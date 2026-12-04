@@ -401,6 +401,73 @@ def _manifest_line(raw: bytes) -> bytes:
     return raw[:-1]
 
 
+def _verify_sealed_digest(
+    descriptor: int, *, expected_sha256: str, expected_bytes: int
+) -> None:
+    digest = hashlib.sha256()
+    total_compressed = 0
+    while True:
+        chunk = os.read(descriptor, 1024 * 1024)
+        if not chunk:
+            break
+        digest.update(chunk)
+        total_compressed += len(chunk)
+    if (
+        total_compressed != expected_bytes
+        or digest.hexdigest() != expected_sha256
+    ):
+        raise BundleError("sealed artifact digest differs from its manifest")
+
+
+def _gzip_line_exceeds_bounds(
+    line: bytes, expanded: int, records: int, max_expanded_bytes: int
+) -> bool:
+    return (
+        len(line) > MAX_DOCUMENT_LINE_BYTES
+        or expanded > max_expanded_bytes
+        or records > MAX_DOCUMENTS
+        or not line.endswith(b"\n")
+        or line == b"\n"
+        or b"\r" in line
+    )
+
+
+def _read_gzip_lines(
+    descriptor: int, *, max_expanded_bytes: int, collect: bool
+) -> Tuple[List[bytes], int, int]:
+    os.lseek(descriptor, 0, os.SEEK_SET)
+    duplicate = os.dup(descriptor)
+    lines: List[bytes] = []
+    expanded = 0
+    records = 0
+    try:
+        with os.fdopen(duplicate, "rb", closefd=True) as raw:
+            duplicate = -1
+            with gzip.GzipFile(fileobj=raw, mode="rb") as stream:
+                while True:
+                    line = stream.readline(MAX_DOCUMENT_LINE_BYTES + 1)
+                    if not line:
+                        break
+                    expanded += len(line)
+                    records += 1
+                    if _gzip_line_exceeds_bounds(
+                        line, expanded, records, max_expanded_bytes
+                    ):
+                        raise BundleError(
+                            "sealed gzip JSON Lines exceeds its bounds"
+                        )
+                    if collect:
+                        lines.append(line[:-1])
+    except (gzip.BadGzipFile, EOFError, OSError):
+        raise BundleError(
+            "sealed artifact is not a valid bounded gzip stream"
+        ) from None
+    finally:
+        if duplicate >= 0:
+            os.close(duplicate)
+    return lines, expanded, records
+
+
 def _secure_gzip_lines(
     path: Path,
     *,
@@ -420,56 +487,16 @@ def _secure_gzip_lines(
             raise BundleError(
                 "sealed artifact compressed size differs from its manifest"
             )
-        digest = hashlib.sha256()
-        total_compressed = 0
-        while True:
-            chunk = os.read(descriptor, 1024 * 1024)
-            if not chunk:
-                break
-            digest.update(chunk)
-            total_compressed += len(chunk)
-        if (
-            total_compressed != expected_bytes
-            or digest.hexdigest() != expected_sha256
-        ):
-            raise BundleError(
-                "sealed artifact digest differs from its manifest"
-            )
-        os.lseek(descriptor, 0, os.SEEK_SET)
-        duplicate = os.dup(descriptor)
-        lines: List[bytes] = []
-        expanded = 0
-        records = 0
-        try:
-            with os.fdopen(duplicate, "rb", closefd=True) as raw:
-                duplicate = -1
-                with gzip.GzipFile(fileobj=raw, mode="rb") as stream:
-                    while True:
-                        line = stream.readline(MAX_DOCUMENT_LINE_BYTES + 1)
-                        if not line:
-                            break
-                        expanded += len(line)
-                        records += 1
-                        if (
-                            len(line) > MAX_DOCUMENT_LINE_BYTES
-                            or expanded > max_expanded_bytes
-                            or records > MAX_DOCUMENTS
-                            or not line.endswith(b"\n")
-                            or line == b"\n"
-                            or b"\r" in line
-                        ):
-                            raise BundleError(
-                                "sealed gzip JSON Lines exceeds its bounds"
-                            )
-                        if collect:
-                            lines.append(line[:-1])
-        except (gzip.BadGzipFile, EOFError, OSError):
-            raise BundleError(
-                "sealed artifact is not a valid bounded gzip stream"
-            ) from None
-        finally:
-            if duplicate >= 0:
-                os.close(duplicate)
+        _verify_sealed_digest(
+            descriptor,
+            expected_sha256=expected_sha256,
+            expected_bytes=expected_bytes,
+        )
+        lines, expanded, records = _read_gzip_lines(
+            descriptor,
+            max_expanded_bytes=max_expanded_bytes,
+            collect=collect,
+        )
         if expanded != expected_expanded_bytes or records != expected_records:
             raise BundleError(
                 "sealed artifact expanded size or record count "
@@ -599,6 +626,428 @@ def _validated_document(value: Any) -> Dict[str, Any]:
     return result
 
 
+def _operator_uid(operator_uid: Optional[int]) -> int:
+    uid = os.geteuid() if operator_uid is None else operator_uid
+    if not _exact_int(uid, minimum=0):
+        raise BundleError("operator UID is invalid")
+    return uid
+
+
+def _assert_sealed_directory(directory: Path, uid: int) -> None:
+    try:
+        root = directory.lstat()
+        names = set(os.listdir(str(directory)))
+    except OSError:
+        raise BundleError(
+            "cannot inspect the catalog bundle directory"
+        ) from None
+    if (
+        not stat.S_ISDIR(root.st_mode)
+        or stat.S_ISLNK(root.st_mode)
+        or root.st_uid != uid
+        or stat.S_IMODE(root.st_mode) != 0o500
+        or names != set(ARTIFACT_NAMES + (MANIFEST_NAME,))
+    ):
+        raise BundleError("catalog bundle directory is not sealed")
+
+
+def _read_manifest(
+    directory: Path, uid: int, expected_manifest_sha256: str
+) -> Mapping[str, Any]:
+    manifest_raw = _secure_read(
+        directory / MANIFEST_NAME,
+        expected_uid=uid,
+        max_bytes=MAX_MANIFEST_BYTES,
+    )
+    if hashlib.sha256(manifest_raw).hexdigest() != expected_manifest_sha256:
+        raise BundleError("catalog bundle manifest digest mismatch")
+    try:
+        manifest = _strict_json(_manifest_line(manifest_raw))
+    except ProtocolError:
+        raise BundleError(
+            "catalog bundle manifest JSON is malformed"
+        ) from None
+    if not isinstance(manifest, Mapping) or set(manifest) != _MANIFEST_KEYS:
+        raise BundleError("catalog bundle manifest shape is invalid")
+    return manifest
+
+
+def _manifest_header_valid(
+    manifest: Mapping[str, Any], directory: Path
+) -> bool:
+    bundle_id = manifest.get("bundle_id")
+    artifacts = manifest.get("artifacts")
+    return (
+        _exact_int(manifest.get("schema_version"), minimum=1, maximum=1)
+        and manifest.get("bundle_format") == "depositar-public-metadata-v3"
+        and isinstance(bundle_id, str)
+        and SHA256_RE.fullmatch(bundle_id) is not None
+        and directory.name == "sha256-" + bundle_id
+        and isinstance(artifacts, Mapping)
+        and set(artifacts) == set(ARTIFACT_NAMES)
+        and _exact_int(
+            manifest.get("dataset_count"), minimum=1, maximum=MAX_DOCUMENTS
+        )
+        and _exact_int(
+            manifest.get("resource_count"), maximum=MAX_DOCUMENTS * 256
+        )
+        and isinstance(manifest.get("dataset_ids_sha256"), str)
+        and SHA256_RE.fullmatch(manifest["dataset_ids_sha256"]) is not None
+    )
+
+
+def _manifest_builder_valid(builder: Any) -> bool:
+    return (
+        isinstance(builder, Mapping)
+        and set(builder) == {"name", "source_sha256", "python_minimum"}
+        and builder.get("name") == BUNDLE_BUILDER_NAME
+        and isinstance(builder.get("source_sha256"), str)
+        and SHA256_RE.fullmatch(builder["source_sha256"]) is not None
+        and builder.get("python_minimum") == "3.9"
+    )
+
+
+def _manifest_counters_valid(manifest: Mapping[str, Any]) -> bool:
+    counters = manifest.get("normalization_counters")
+    return (
+        isinstance(counters, Mapping)
+        and set(counters).issubset(_NORMALIZATION_COUNTERS)
+        and all(
+            isinstance(key, str) and _exact_int(value, minimum=0)
+            for key, value in counters.items()
+        )
+        and sum(
+            counters.get("bbox_" + status, 0)
+            for status in ("absent", "partial", "invalid", "complete")
+        )
+        == manifest.get("dataset_count")
+        and sum(
+            counters.get("temporal_" + status, 0)
+            for status in ("absent", "partial", "complete")
+        )
+        == manifest.get("dataset_count")
+    )
+
+
+def _validate_manifest_values(
+    manifest: Mapping[str, Any], directory: Path
+) -> None:
+    if not (
+        _manifest_header_valid(manifest, directory)
+        and _manifest_builder_valid(manifest.get("builder"))
+        and _exact_json_equal(manifest.get("policy"), CATALOG_MANIFEST_POLICY)
+        and _manifest_counters_valid(manifest)
+    ):
+        raise BundleError("catalog bundle manifest values are invalid")
+
+
+def _verify_bundle_identity(manifest: Mapping[str, Any]) -> None:
+    core = dict(manifest)
+    del core["bundle_id"]
+    try:
+        calculated_bundle_id = hashlib.sha256(
+            _canonical_json(core)
+        ).hexdigest()
+    except ProtocolError:
+        raise BundleError(
+            "catalog bundle identity cannot be reproduced"
+        ) from None
+    if calculated_bundle_id != manifest["bundle_id"]:
+        raise BundleError("catalog bundle content identity is invalid")
+
+
+_ARTIFACT_SCHEMA_VERSIONS = {
+    "source.jsonl.gz": 1,
+    "corpus.v2.jsonl.gz": 2,
+    DOCUMENTS_NAME: 1,
+    RESOURCE_CONTEXT_NAME: 1,
+}
+
+
+def _artifact_expanded_limit(name: str) -> int:
+    if name == DOCUMENTS_NAME:
+        return MAX_DOCUMENT_EXPANDED_BYTES
+    return MAX_ARTIFACT_EXPANDED_BYTES
+
+
+def _validate_artifact_descriptor(
+    name: str, descriptor: Any, dataset_count: Any
+) -> None:
+    if (
+        not isinstance(descriptor, Mapping)
+        or set(descriptor) != _ARTIFACT_KEYS
+    ):
+        raise BundleError("catalog artifact descriptor shape is invalid")
+    if (
+        not isinstance(descriptor.get("sha256"), str)
+        or SHA256_RE.fullmatch(descriptor["sha256"]) is None
+        or not _exact_int(
+            descriptor.get("bytes"),
+            minimum=1,
+            maximum=MAX_ARTIFACT_FILE_BYTES,
+        )
+        or not _exact_int(
+            descriptor.get("expanded_bytes"),
+            minimum=2,
+            maximum=_artifact_expanded_limit(name),
+        )
+        or not _exact_int(
+            descriptor.get("records"), minimum=1, maximum=MAX_DOCUMENTS
+        )
+        or descriptor["records"] != dataset_count
+        or not _exact_int(
+            descriptor.get("schema_version"),
+            minimum=_ARTIFACT_SCHEMA_VERSIONS[name],
+            maximum=_ARTIFACT_SCHEMA_VERSIONS[name],
+        )
+        or descriptor.get("media_type") != "application/x-ndjson+gzip"
+    ):
+        raise BundleError("catalog artifact descriptor values are invalid")
+
+
+def _load_artifact_lines(
+    directory: Path, uid: int, manifest: Mapping[str, Any]
+) -> Dict[str, List[bytes]]:
+    artifacts = manifest["artifacts"]
+    artifact_lines: Dict[str, List[bytes]] = {}
+    for name in ARTIFACT_NAMES:
+        descriptor = artifacts.get(name)
+        _validate_artifact_descriptor(
+            name, descriptor, manifest["dataset_count"]
+        )
+        artifact_lines[name] = _secure_gzip_lines(
+            directory / name,
+            expected_uid=uid,
+            expected_sha256=descriptor["sha256"],
+            expected_bytes=descriptor["bytes"],
+            expected_expanded_bytes=descriptor["expanded_bytes"],
+            expected_records=descriptor["records"],
+            max_expanded_bytes=_artifact_expanded_limit(name),
+            collect=True,
+        )
+    return artifact_lines
+
+
+def _parse_row(
+    source_line: bytes,
+    corpus_line: bytes,
+    document_line: bytes,
+    context_line: bytes,
+) -> Tuple[Any, Any, Dict[str, Any], Any]:
+    try:
+        source = _strict_json(source_line)
+        corpus = _strict_json(corpus_line)
+        document = _validated_document(_strict_json(document_line))
+        context_row = _strict_json(context_line)
+    except ProtocolError:
+        raise BundleError("catalog artifact JSON is malformed") from None
+    return source, corpus, document, context_row
+
+
+def _validate_source_and_corpus(
+    source: Any, corpus: Any
+) -> Tuple[str, List[Mapping[str, Any]]]:
+    source_id = source.get("id") if isinstance(source, Mapping) else None
+    if (
+        not isinstance(source, Mapping)
+        or not isinstance(source_id, str)
+        or DATASET_ID_RE.fullmatch(source_id.casefold()) is None
+        or source.get("private") is not False
+        or source.get("state") != "active"
+        or source.get("type") != "dataset"
+        or not isinstance(corpus, Mapping)
+        or set(corpus) != _CORPUS_KEYS
+        or not _exact_int(corpus.get("schema_version"), minimum=2, maximum=2)
+        or corpus.get("visibility") != "public"
+        or corpus.get("state") != "active"
+        or corpus.get("dataset_type") != "dataset"
+        or not isinstance(corpus.get("resources"), list)
+        or len(corpus["resources"]) > 256
+        or not _exact_int(corpus.get("resource_count"), maximum=256)
+        or corpus["resource_count"] != len(corpus["resources"])
+    ):
+        raise BundleError("catalog source or corpus semantics are invalid")
+    source_resources = source.get("resources")
+    if source_resources is None:
+        source_resources = []
+    if (
+        not isinstance(source_resources, list)
+        or len(source_resources) > 256
+        or not all(
+            isinstance(resource, Mapping) for resource in source_resources
+        )
+        or len(source_resources) != corpus["resource_count"]
+    ):
+        raise BundleError("catalog source and corpus resource counts disagree")
+    return source_id, source_resources
+
+
+def _validate_dataset_identity(
+    source_id: str, corpus: Mapping[str, Any], document: Mapping[str, Any]
+) -> None:
+    if (
+        source_id.casefold() != document["dataset_id"]
+        or corpus.get("dataset_id") != document["dataset_id"]
+        or corpus.get("name") != document["name"]
+        or corpus.get("url") != document["url"]
+        or corpus.get("resource_count") != document["resource_count"]
+    ):
+        raise BundleError("catalog artifacts disagree on dataset identity")
+
+
+def _validated_enrichment(
+    context_row: Any, document: Mapping[str, Any]
+) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    if (
+        not isinstance(context_row, Mapping)
+        or set(context_row) != {"schema_version", "dataset_id", "resources"}
+        or not _exact_int(
+            context_row.get("schema_version"), minimum=1, maximum=1
+        )
+        or context_row.get("dataset_id") != document["dataset_id"]
+    ):
+        raise BundleError("catalog resource context row is invalid")
+    try:
+        enrichment = resource_contract.validate_enrichment_resources(
+            context_row["resources"]
+        )
+    except ValueError as exc:
+        raise BundleError(
+            "catalog resource enrichment is invalid: %s" % exc
+        ) from exc
+    contexts = [entry["context"] for entry in enrichment]
+    if not _exact_json_equal(contexts, document["resource_context"]):
+        raise BundleError("catalog document and resource context disagree")
+    return enrichment, contexts
+
+
+def _validate_context_resources(
+    url: str,
+    contexts: List[Dict[str, Any]],
+    corpus: Mapping[str, Any],
+    source_resources: List[Mapping[str, Any]],
+) -> None:
+    resources_by_id = {
+        resource.get("id"): resource
+        for resource in corpus["resources"]
+        if isinstance(resource, Mapping)
+        and isinstance(resource.get("id"), str)
+    }
+    source_resource_ids = {
+        resource["id"]
+        for resource in source_resources
+        if isinstance(resource.get("id"), str)
+    }
+    for context in contexts:
+        resource = resources_by_id.get(context["resource_id"])
+        if (
+            resource is None
+            or context["resource_id"] not in source_resource_ids
+            or not isinstance(resource.get("format"), str)
+            or resource["format"].upper() != context["format"]
+            or context["url"]
+            != resource_contract.resource_url(url, context["resource_id"])
+        ):
+            raise BundleError(
+                "catalog enrichment does not match its dataset resource"
+            )
+
+
+def _bound_row(
+    source_line: bytes,
+    corpus_line: bytes,
+    document_line: bytes,
+    context_line: bytes,
+) -> Tuple[Dict[str, Any], List[Dict[str, Any]], Mapping[str, Any]]:
+    source, corpus, document, context_row = _parse_row(
+        source_line, corpus_line, document_line, context_line
+    )
+    source_id, source_resources = _validate_source_and_corpus(source, corpus)
+    _validate_dataset_identity(source_id, corpus, document)
+    enrichment, contexts = _validated_enrichment(context_row, document)
+    _validate_context_resources(
+        document["url"], contexts, corpus, source_resources
+    )
+    if any(
+        entry["index_text"] not in document["content"] for entry in enrichment
+    ):
+        raise BundleError("catalog indexed content omits resource enrichment")
+    return document, contexts, corpus
+
+
+def _frozen_document(
+    document: Mapping[str, Any],
+    contexts: List[Dict[str, Any]],
+    bundle_id: str,
+) -> Mapping[str, Any]:
+    document_sha256 = hashlib.sha256(_canonical_json(document)).hexdigest()
+    outbound = dict(document)
+    outbound["depositar_bundle_id"] = bundle_id
+    outbound["depositar_document_sha256"] = document_sha256
+    outbound["resource_context"] = tuple(
+        MappingProxyType({**context, "columns": tuple(context["columns"])})
+        for context in contexts
+    )
+    return MappingProxyType(
+        {
+            key: tuple(value) if isinstance(value, list) else value
+            for key, value in outbound.items()
+        }
+    )
+
+
+def _condition_entry(corpus: Mapping[str, Any]) -> Mapping[str, Any]:
+    if not isinstance(corpus.get("temporal"), dict) or not isinstance(
+        corpus.get("bbox"), dict
+    ):
+        raise BundleError("condition metadata shape is invalid")
+    return MappingProxyType(
+        {
+            "temporal": MappingProxyType(dict(corpus["temporal"])),
+            "bbox": MappingProxyType(dict(corpus["bbox"])),
+            "resource_formats": tuple(corpus["resource_formats"]),
+        }
+    )
+
+
+def _load_documents(
+    artifact_lines: Mapping[str, List[bytes]], manifest: Mapping[str, Any]
+) -> Tuple[
+    Tuple[Mapping[str, Any], ...],
+    Dict[str, Mapping[str, Any]],
+    Dict[str, Mapping[str, Any]],
+]:
+    documents: List[Mapping[str, Any]] = []
+    by_url: Dict[str, Mapping[str, Any]] = {}
+    condition_metadata: Dict[str, Mapping[str, Any]] = {}
+    dataset_ids = set()
+    dataset_id_digest = hashlib.sha256()
+    summed_resource_count = 0
+    for row_lines in zip(
+        artifact_lines["source.jsonl.gz"],
+        artifact_lines["corpus.v2.jsonl.gz"],
+        artifact_lines[DOCUMENTS_NAME],
+        artifact_lines[RESOURCE_CONTEXT_NAME],
+    ):
+        document, contexts, corpus = _bound_row(*row_lines)
+        url = document["url"]
+        dataset_id = document["dataset_id"]
+        if url in by_url or dataset_id in dataset_ids:
+            raise BundleError("catalog bundle contains duplicate datasets")
+        frozen = _frozen_document(document, contexts, manifest["bundle_id"])
+        documents.append(frozen)
+        by_url[url] = frozen
+        condition_metadata[dataset_id] = _condition_entry(corpus)
+        dataset_ids.add(dataset_id)
+        summed_resource_count += document["resource_count"]
+        dataset_id_digest.update(dataset_id.encode("ascii") + b"\n")
+    if dataset_id_digest.hexdigest() != manifest["dataset_ids_sha256"]:
+        raise BundleError("catalog dataset identity digest is invalid")
+    if summed_resource_count != manifest["resource_count"]:
+        raise BundleError("catalog resource count differs from its manifest")
+    return tuple(documents), by_url, condition_metadata
+
+
 @dataclass(frozen=True)
 class CatalogBundle:
     bundle_id: str
@@ -631,348 +1080,21 @@ class CatalogBundle:
     ) -> "CatalogBundle":
         if SHA256_RE.fullmatch(expected_manifest_sha256 or "") is None:
             raise BundleError("expected manifest digest is malformed")
-        uid = os.geteuid() if operator_uid is None else operator_uid
-        if not _exact_int(uid, minimum=0):
-            raise BundleError("operator UID is invalid")
+        uid = _operator_uid(operator_uid)
         directory = Path(directory)
-        try:
-            root = directory.lstat()
-            names = set(os.listdir(str(directory)))
-        except OSError:
-            raise BundleError(
-                "cannot inspect the catalog bundle directory"
-            ) from None
-        if (
-            not stat.S_ISDIR(root.st_mode)
-            or stat.S_ISLNK(root.st_mode)
-            or root.st_uid != uid
-            or stat.S_IMODE(root.st_mode) != 0o500
-            or names != set(ARTIFACT_NAMES + (MANIFEST_NAME,))
-        ):
-            raise BundleError("catalog bundle directory is not sealed")
-        manifest_raw = _secure_read(
-            directory / MANIFEST_NAME,
-            expected_uid=uid,
-            max_bytes=MAX_MANIFEST_BYTES,
+        _assert_sealed_directory(directory, uid)
+        manifest = _read_manifest(directory, uid, expected_manifest_sha256)
+        _validate_manifest_values(manifest, directory)
+        _verify_bundle_identity(manifest)
+        artifact_lines = _load_artifact_lines(directory, uid, manifest)
+        documents, by_url, condition_metadata = _load_documents(
+            artifact_lines, manifest
         )
-        if (
-            hashlib.sha256(manifest_raw).hexdigest()
-            != expected_manifest_sha256
-        ):
-            raise BundleError("catalog bundle manifest digest mismatch")
-        try:
-            manifest = _strict_json(_manifest_line(manifest_raw))
-        except ProtocolError:
-            raise BundleError(
-                "catalog bundle manifest JSON is malformed"
-            ) from None
-        if (
-            not isinstance(manifest, Mapping)
-            or set(manifest) != _MANIFEST_KEYS
-        ):
-            raise BundleError("catalog bundle manifest shape is invalid")
-        bundle_id = manifest.get("bundle_id")
-        artifacts = manifest.get("artifacts")
-        builder = manifest.get("builder")
-        policy = manifest.get("policy")
-        counters = manifest.get("normalization_counters")
-        if (
-            not _exact_int(
-                manifest.get("schema_version"), minimum=1, maximum=1
-            )
-            or manifest.get("bundle_format") != "depositar-public-metadata-v3"
-            or not isinstance(bundle_id, str)
-            or SHA256_RE.fullmatch(bundle_id) is None
-            or directory.name != "sha256-" + bundle_id
-            or not isinstance(artifacts, Mapping)
-            or set(artifacts) != set(ARTIFACT_NAMES)
-            or not _exact_int(
-                manifest.get("dataset_count"), minimum=1, maximum=MAX_DOCUMENTS
-            )
-            or not _exact_int(
-                manifest.get("resource_count"), maximum=MAX_DOCUMENTS * 256
-            )
-            or not isinstance(manifest.get("dataset_ids_sha256"), str)
-            or SHA256_RE.fullmatch(manifest["dataset_ids_sha256"]) is None
-            or not isinstance(builder, Mapping)
-            or set(builder) != {"name", "source_sha256", "python_minimum"}
-            or builder.get("name") != BUNDLE_BUILDER_NAME
-            or not isinstance(builder.get("source_sha256"), str)
-            or SHA256_RE.fullmatch(builder["source_sha256"]) is None
-            or builder.get("python_minimum") != "3.9"
-            or not _exact_json_equal(policy, CATALOG_MANIFEST_POLICY)
-            or not isinstance(counters, Mapping)
-            or not set(counters).issubset(_NORMALIZATION_COUNTERS)
-            or any(
-                not isinstance(key, str) or not _exact_int(value, minimum=0)
-                for key, value in counters.items()
-            )
-            or sum(
-                counters.get("bbox_" + status, 0)
-                for status in ("absent", "partial", "invalid", "complete")
-            )
-            != manifest.get("dataset_count")
-            or sum(
-                counters.get("temporal_" + status, 0)
-                for status in ("absent", "partial", "complete")
-            )
-            != manifest.get("dataset_count")
-        ):
-            raise BundleError("catalog bundle manifest values are invalid")
-        core = dict(manifest)
-        del core["bundle_id"]
-        try:
-            calculated_bundle_id = hashlib.sha256(
-                _canonical_json(core)
-            ).hexdigest()
-        except ProtocolError:
-            raise BundleError(
-                "catalog bundle identity cannot be reproduced"
-            ) from None
-        if calculated_bundle_id != bundle_id:
-            raise BundleError("catalog bundle content identity is invalid")
-
-        artifact_lines: Dict[str, List[bytes]] = {}
-        expected_versions = {
-            "source.jsonl.gz": 1,
-            "corpus.v2.jsonl.gz": 2,
-            DOCUMENTS_NAME: 1,
-            RESOURCE_CONTEXT_NAME: 1,
-        }
-        for name in ARTIFACT_NAMES:
-            descriptor = artifacts.get(name)
-            if (
-                not isinstance(descriptor, Mapping)
-                or set(descriptor) != _ARTIFACT_KEYS
-            ):
-                raise BundleError(
-                    "catalog artifact descriptor shape is invalid"
-                )
-            if (
-                not isinstance(descriptor.get("sha256"), str)
-                or SHA256_RE.fullmatch(descriptor["sha256"]) is None
-                or not _exact_int(
-                    descriptor.get("bytes"),
-                    minimum=1,
-                    maximum=MAX_ARTIFACT_FILE_BYTES,
-                )
-                or not _exact_int(
-                    descriptor.get("expanded_bytes"),
-                    minimum=2,
-                    maximum=(
-                        MAX_DOCUMENT_EXPANDED_BYTES
-                        if name == DOCUMENTS_NAME
-                        else MAX_ARTIFACT_EXPANDED_BYTES
-                    ),
-                )
-                or not _exact_int(
-                    descriptor.get("records"), minimum=1, maximum=MAX_DOCUMENTS
-                )
-                or descriptor["records"] != manifest["dataset_count"]
-                or not _exact_int(
-                    descriptor.get("schema_version"),
-                    minimum=expected_versions[name],
-                    maximum=expected_versions[name],
-                )
-                or descriptor.get("media_type") != "application/x-ndjson+gzip"
-            ):
-                raise BundleError(
-                    "catalog artifact descriptor values are invalid"
-                )
-            lines = _secure_gzip_lines(
-                directory / name,
-                expected_uid=uid,
-                expected_sha256=descriptor["sha256"],
-                expected_bytes=descriptor["bytes"],
-                expected_expanded_bytes=descriptor["expanded_bytes"],
-                expected_records=descriptor["records"],
-                max_expanded_bytes=(
-                    MAX_DOCUMENT_EXPANDED_BYTES
-                    if name == DOCUMENTS_NAME
-                    else MAX_ARTIFACT_EXPANDED_BYTES
-                ),
-                collect=True,
-            )
-            artifact_lines[name] = lines
-
-        documents: List[Mapping[str, Any]] = []
-        by_url: Dict[str, Mapping[str, Any]] = {}
-        condition_metadata: Dict[str, Mapping[str, Any]] = {}
-        dataset_ids = set()
-        dataset_id_digest = hashlib.sha256()
-        summed_resource_count = 0
-        for source_line, corpus_line, document_line, context_line in zip(
-            artifact_lines["source.jsonl.gz"],
-            artifact_lines["corpus.v2.jsonl.gz"],
-            artifact_lines[DOCUMENTS_NAME],
-            artifact_lines[RESOURCE_CONTEXT_NAME],
-        ):
-            try:
-                source = _strict_json(source_line)
-                corpus = _strict_json(corpus_line)
-                document = _validated_document(_strict_json(document_line))
-                context_row = _strict_json(context_line)
-            except ProtocolError:
-                raise BundleError(
-                    "catalog artifact JSON is malformed"
-                ) from None
-            source_id = (
-                source.get("id") if isinstance(source, Mapping) else None
-            )
-            if (
-                not isinstance(source, Mapping)
-                or not isinstance(source_id, str)
-                or DATASET_ID_RE.fullmatch(source_id.casefold()) is None
-                or source.get("private") is not False
-                or source.get("state") != "active"
-                or source.get("type") != "dataset"
-                or not isinstance(corpus, Mapping)
-                or set(corpus) != _CORPUS_KEYS
-                or not _exact_int(
-                    corpus.get("schema_version"), minimum=2, maximum=2
-                )
-                or corpus.get("visibility") != "public"
-                or corpus.get("state") != "active"
-                or corpus.get("dataset_type") != "dataset"
-                or not isinstance(corpus.get("resources"), list)
-                or len(corpus["resources"]) > 256
-                or not _exact_int(corpus.get("resource_count"), maximum=256)
-                or corpus["resource_count"] != len(corpus["resources"])
-            ):
-                raise BundleError(
-                    "catalog source or corpus semantics are invalid"
-                )
-            source_resources = source.get("resources")
-            if source_resources is None:
-                source_resources = []
-            if (
-                not isinstance(source_resources, list)
-                or len(source_resources) > 256
-                or not all(
-                    isinstance(resource, Mapping)
-                    for resource in source_resources
-                )
-                or len(source_resources) != corpus["resource_count"]
-            ):
-                raise BundleError(
-                    "catalog source and corpus resource counts disagree"
-                )
-            url = document["url"]
-            dataset_id = document["dataset_id"]
-            if (
-                source_id.casefold() != dataset_id
-                or corpus.get("dataset_id") != dataset_id
-                or corpus.get("name") != document["name"]
-                or corpus.get("url") != url
-                or corpus.get("resource_count") != document["resource_count"]
-            ):
-                raise BundleError(
-                    "catalog artifacts disagree on dataset identity"
-                )
-            if (
-                not isinstance(context_row, Mapping)
-                or set(context_row)
-                != {"schema_version", "dataset_id", "resources"}
-                or not _exact_int(
-                    context_row.get("schema_version"), minimum=1, maximum=1
-                )
-                or context_row.get("dataset_id") != dataset_id
-            ):
-                raise BundleError("catalog resource context row is invalid")
-            try:
-                enrichment = resource_contract.validate_enrichment_resources(
-                    context_row["resources"]
-                )
-            except ValueError as exc:
-                raise BundleError(
-                    "catalog resource enrichment is invalid: %s" % exc
-                ) from exc
-            contexts = [entry["context"] for entry in enrichment]
-            if not _exact_json_equal(contexts, document["resource_context"]):
-                raise BundleError(
-                    "catalog document and resource context disagree"
-                )
-            resources_by_id = {
-                resource.get("id"): resource
-                for resource in corpus["resources"]
-                if isinstance(resource, Mapping)
-                and isinstance(resource.get("id"), str)
-            }
-            source_resource_ids = {
-                resource["id"]
-                for resource in source_resources
-                if isinstance(resource.get("id"), str)
-            }
-            for context in contexts:
-                resource = resources_by_id.get(context["resource_id"])
-                if (
-                    resource is None
-                    or context["resource_id"] not in source_resource_ids
-                    or not isinstance(resource.get("format"), str)
-                    or resource["format"].upper() != context["format"]
-                    or context["url"]
-                    != resource_contract.resource_url(
-                        url, context["resource_id"]
-                    )
-                ):
-                    raise BundleError(
-                        "catalog enrichment does not match "
-                        "its dataset resource"
-                    )
-            if any(
-                entry["index_text"] not in document["content"]
-                for entry in enrichment
-            ):
-                raise BundleError(
-                    "catalog indexed content omits resource enrichment"
-                )
-            if url in by_url or dataset_id in dataset_ids:
-                raise BundleError("catalog bundle contains duplicate datasets")
-            document_sha256 = hashlib.sha256(
-                _canonical_json(document)
-            ).hexdigest()
-            outbound = dict(document)
-            outbound["depositar_bundle_id"] = bundle_id
-            outbound["depositar_document_sha256"] = document_sha256
-            outbound["resource_context"] = tuple(
-                MappingProxyType(
-                    {**context, "columns": tuple(context["columns"])}
-                )
-                for context in contexts
-            )
-            frozen = MappingProxyType(
-                {
-                    key: tuple(value) if isinstance(value, list) else value
-                    for key, value in outbound.items()
-                }
-            )
-            documents.append(frozen)
-            by_url[url] = frozen
-            if not isinstance(corpus.get("temporal"), dict) or not isinstance(
-                corpus.get("bbox"), dict
-            ):
-                raise BundleError("condition metadata shape is invalid")
-            condition_metadata[dataset_id] = MappingProxyType(
-                {
-                    "temporal": MappingProxyType(dict(corpus["temporal"])),
-                    "bbox": MappingProxyType(dict(corpus["bbox"])),
-                    "resource_formats": tuple(corpus["resource_formats"]),
-                }
-            )
-            dataset_ids.add(dataset_id)
-            summed_resource_count += document["resource_count"]
-            dataset_id_digest.update(dataset_id.encode("ascii") + b"\n")
-        if dataset_id_digest.hexdigest() != manifest["dataset_ids_sha256"]:
-            raise BundleError("catalog dataset identity digest is invalid")
-        if summed_resource_count != manifest["resource_count"]:
-            raise BundleError(
-                "catalog resource count differs from its manifest"
-            )
         return cls(
-            bundle_id=bundle_id,
+            bundle_id=manifest["bundle_id"],
             manifest_sha256=expected_manifest_sha256,
-            documents_sha256=artifacts[DOCUMENTS_NAME]["sha256"],
-            documents=tuple(documents),
+            documents_sha256=manifest["artifacts"][DOCUMENTS_NAME]["sha256"],
+            documents=documents,
             by_url=MappingProxyType(by_url),
             condition_metadata=MappingProxyType(condition_metadata),
         )
