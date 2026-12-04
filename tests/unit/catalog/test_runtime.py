@@ -90,155 +90,183 @@ class CatalogRuntimeTests(unittest.TestCase):
     def runner(self, argv, *, timeout):
         self.calls.append((argv, timeout))
         if argv[0] == "git":
-            if argv[-2:] == ["rev-parse", "HEAD"]:
-                return self.completed(argv, self.source_revision + "\n")
-            if "status" in argv:
-                return self.completed(argv)
-            return self.fixture.runner(argv, timeout=timeout)
+            return self.git_command(argv, timeout)
         self.assertEqual("docker", argv[0])
-        if argv[1] in {"volume", "run"}:
-            return self.volume.runner(argv, timeout=timeout)
-        if argv[1] == "build":
-            tag = argv[argv.index("--tag") + 1]
-            service = next(
-                name
-                for name in (*runtime.SERVICES, "catalog-admin")
-                if tag.endswith("-" + name + ":1")
-            )
-            if service == self.build_failure_service:
-                return self.completed(
-                    argv, code=1, stderr="private build failure"
-                )
-            number = {
-                "fess-search": "1",
-                "opensearch-search": "2",
-                "catalog-admin": "3",
-            }[service]
-            image_id = "sha256:" + number * 64
-            iid = Path(argv[argv.index("--iidfile") + 1])
-            # Both real Docker builders remove the old iidfile first.
-            iid.unlink()
-            descriptor = os.open(
-                iid, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644
-            )
-            os.fchmod(
-                descriptor, 0o644
-            )  # Observed builder mode, independent of umask.
-            with os.fdopen(descriptor, "w") as stream:
-                stream.write(
-                    image_id
-                )  # Actual Docker IID is 71 bytes without LF.
-            labels = dict(
-                argv[number + 1].split("=", 1)
-                for number, argument in enumerate(argv)
-                if argument == "--label"
-            )
-            image = {
-                "Id": image_id,
-                "Config": {"Labels": labels, "Cmd": None, "Entrypoint": None},
-            }
-            if service == "catalog-admin":
-                image["Config"]["Entrypoint"] = [
-                    "python3",
-                    "-E",
-                    "-s",
-                    "-B",
-                    "-u",
-                    "-m",
-                    "search.catalog_admin",
-                ]
-                image["Config"]["WorkingDir"] = "/opt/depositar-search"
-            self.images[tag] = self.images[image_id] = image
-            if service == "fess-search" and self.after_build_mutation:
-                self.after_build_mutation()
+        # Two-word subcommands never share argv[1] with a one-word family,
+        # so lookup order cannot change which fake handles a command.
+        handler = self.docker_commands.get(
+            tuple(argv[1:3])
+        ) or self.docker_commands.get(argv[1])
+        if handler is None:
+            self.fail("Unexpected command: " + repr(argv))
+        return handler(self, argv, timeout)
+
+    def git_command(self, argv, timeout):
+        if argv[-2:] == ["rev-parse", "HEAD"]:
+            return self.completed(argv, self.source_revision + "\n")
+        if "status" in argv:
             return self.completed(argv)
-        if argv[1:3] == ["image", "inspect"]:
-            if argv[-1] not in self.images:
-                return self.completed(argv, code=1, stderr="image unavailable")
-            image = copy.deepcopy(self.images[argv[-1]])
-            if self.image_metadata_mutation:
-                self.image_metadata_mutation(image)
-            return self.completed(argv, [image])
-        if argv[1] == "compose":
-            if "config" in argv:
-                normalized = copy.deepcopy(self.compose)
-                overlay = json.loads(
-                    (self.root / "image-lock.json").read_text()
-                )
-                for name, entry in overlay["services"].items():
-                    normalized["services"][name].update(entry)
-                return self.completed(argv, normalized)
-            self.assertIn("up", argv)
-            self.assertIn("--no-build", argv)
-            self.assertEqual("never", argv[argv.index("--pull") + 1])
-            self.assertEqual(660, timeout)
-            self.create_services()
-            if self.startup_mutation:
-                self.startup_mutation()
-            return self.completed(argv)
-        if argv[1] == "ps":
-            label = argv[-1]
-            ids = (
-                list(self.helpers)
-                if runtime.LABEL_PREFIX + "admin-project" in label
-                else [row["Id"] for row in self.containers]
-            )
-            return self.completed(argv, "\n".join(ids))
-        if argv[1] == "inspect":
-            rows = {row["Id"]: row for row in self.containers}
-            rows.update(self.helpers)
-            return self.completed(argv, [rows[value] for value in argv[2:]])
-        if argv[1:3] == ["network", "inspect"]:
-            return self.completed(argv, [self.network])
-        if argv[1] == "create":
-            self.create_helper(argv)
-            if self.helper_mutation:
-                self.helper_mutation(self.helpers["d" * 64])
-            return self.completed(argv, "d" * 64 + "\n")
-        if argv[1:3] == ["start", "--attach"]:
-            row = self.helpers[argv[-1]]
-            if self.helper_timeout:
-                row["State"] = {"Status": "running", "Running": True}
-                raise subprocess.TimeoutExpired(argv, timeout)
-            row["State"] = {
-                "Status": "exited",
-                "Running": False,
-                "ExitCode": self.helper_exit,
-            }
-            operation = row["Config"]["Labels"][
-                runtime.LABEL_PREFIX + "admin-operation"
+        return self.fixture.runner(argv, timeout=timeout)
+
+    def volume_command(self, argv, timeout):
+        return self.volume.runner(argv, timeout=timeout)
+
+    def build_command(self, argv, timeout):
+        tag = argv[argv.index("--tag") + 1]
+        service = next(
+            name
+            for name in (*runtime.SERVICES, "catalog-admin")
+            if tag.endswith("-" + name + ":1")
+        )
+        if service == self.build_failure_service:
+            return self.completed(argv, code=1, stderr="private build failure")
+        number = {
+            "fess-search": "1",
+            "opensearch-search": "2",
+            "catalog-admin": "3",
+        }[service]
+        image_id = "sha256:" + number * 64
+        self.write_build_iid(Path(argv[argv.index("--iidfile") + 1]), image_id)
+        labels = dict(
+            argv[number + 1].split("=", 1)
+            for number, argument in enumerate(argv)
+            if argument == "--label"
+        )
+        image = {
+            "Id": image_id,
+            "Config": {"Labels": labels, "Cmd": None, "Entrypoint": None},
+        }
+        if service == "catalog-admin":
+            image["Config"]["Entrypoint"] = [
+                "python3",
+                "-E",
+                "-s",
+                "-B",
+                "-u",
+                "-m",
+                "search.catalog_admin",
             ]
-            self.assertEqual(840 if operation == "import" else 420, timeout)
-            report = {
-                "schema_version": 1,
-                "status": "imported"
-                if operation == "import"
-                else "reconciled-active",
-                "bundle_id": self.fixture.bundle["bundle_id"],
-                "manifest_sha256": self.plan["manifest_sha256"],
-                "document_count": 1,
-                "batch_count": 1 if operation == "import" else 0,
-                "elapsed_seconds": 0.5,
-                "inventory_verified": True,
-            }
-            if self.helper_report_mutation:
-                self.helper_report_mutation(report)
-            outcome = self.completed(
-                argv,
-                json.dumps(report) + "\n",
-                code=self.helper_exit,
-                stderr="private failure" if self.helper_exit else "",
-            )
-            if self.helper_outcome_mutation:
-                self.helper_outcome_mutation(outcome)
-            return outcome
-        if argv[1] == "rm":
-            if self.cleanup_timeout:
-                raise subprocess.TimeoutExpired(argv, timeout)
-            self.assertEqual(3, len(argv))
-            del self.helpers[argv[2]]
-            return self.completed(argv)
-        self.fail("Unexpected command: " + repr(argv))
+            image["Config"]["WorkingDir"] = "/opt/depositar-search"
+        self.images[tag] = self.images[image_id] = image
+        if service == "fess-search" and self.after_build_mutation:
+            self.after_build_mutation()
+        return self.completed(argv)
+
+    def write_build_iid(self, iid, image_id):
+        # Both real Docker builders remove the old iidfile first.
+        iid.unlink()
+        descriptor = os.open(iid, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+        os.fchmod(
+            descriptor, 0o644
+        )  # Observed builder mode, independent of umask.
+        with os.fdopen(descriptor, "w") as stream:
+            stream.write(image_id)  # Actual Docker IID is 71 bytes without LF.
+
+    def image_inspect_command(self, argv, timeout):
+        if argv[-1] not in self.images:
+            return self.completed(argv, code=1, stderr="image unavailable")
+        image = copy.deepcopy(self.images[argv[-1]])
+        if self.image_metadata_mutation:
+            self.image_metadata_mutation(image)
+        return self.completed(argv, [image])
+
+    def compose_command(self, argv, timeout):
+        if "config" in argv:
+            normalized = copy.deepcopy(self.compose)
+            overlay = json.loads((self.root / "image-lock.json").read_text())
+            for name, entry in overlay["services"].items():
+                normalized["services"][name].update(entry)
+            return self.completed(argv, normalized)
+        self.assertIn("up", argv)
+        self.assertIn("--no-build", argv)
+        self.assertEqual("never", argv[argv.index("--pull") + 1])
+        self.assertEqual(660, timeout)
+        self.create_services()
+        if self.startup_mutation:
+            self.startup_mutation()
+        return self.completed(argv)
+
+    def ps_command(self, argv, timeout):
+        label = argv[-1]
+        ids = (
+            list(self.helpers)
+            if runtime.LABEL_PREFIX + "admin-project" in label
+            else [row["Id"] for row in self.containers]
+        )
+        return self.completed(argv, "\n".join(ids))
+
+    def inspect_command(self, argv, timeout):
+        rows = {row["Id"]: row for row in self.containers}
+        rows.update(self.helpers)
+        return self.completed(argv, [rows[value] for value in argv[2:]])
+
+    def network_inspect_command(self, argv, timeout):
+        return self.completed(argv, [self.network])
+
+    def create_command(self, argv, timeout):
+        self.create_helper(argv)
+        if self.helper_mutation:
+            self.helper_mutation(self.helpers["d" * 64])
+        return self.completed(argv, "d" * 64 + "\n")
+
+    def start_attach_command(self, argv, timeout):
+        row = self.helpers[argv[-1]]
+        if self.helper_timeout:
+            row["State"] = {"Status": "running", "Running": True}
+            raise subprocess.TimeoutExpired(argv, timeout)
+        row["State"] = {
+            "Status": "exited",
+            "Running": False,
+            "ExitCode": self.helper_exit,
+        }
+        operation = row["Config"]["Labels"][
+            runtime.LABEL_PREFIX + "admin-operation"
+        ]
+        self.assertEqual(840 if operation == "import" else 420, timeout)
+        report = {
+            "schema_version": 1,
+            "status": "imported"
+            if operation == "import"
+            else "reconciled-active",
+            "bundle_id": self.fixture.bundle["bundle_id"],
+            "manifest_sha256": self.plan["manifest_sha256"],
+            "document_count": 1,
+            "batch_count": 1 if operation == "import" else 0,
+            "elapsed_seconds": 0.5,
+            "inventory_verified": True,
+        }
+        if self.helper_report_mutation:
+            self.helper_report_mutation(report)
+        outcome = self.completed(
+            argv,
+            json.dumps(report) + "\n",
+            code=self.helper_exit,
+            stderr="private failure" if self.helper_exit else "",
+        )
+        if self.helper_outcome_mutation:
+            self.helper_outcome_mutation(outcome)
+        return outcome
+
+    def remove_command(self, argv, timeout):
+        if self.cleanup_timeout:
+            raise subprocess.TimeoutExpired(argv, timeout)
+        self.assertEqual(3, len(argv))
+        del self.helpers[argv[2]]
+        return self.completed(argv)
+
+    docker_commands = {
+        "volume": volume_command,
+        "run": volume_command,
+        "build": build_command,
+        ("image", "inspect"): image_inspect_command,
+        "compose": compose_command,
+        "ps": ps_command,
+        "inspect": inspect_command,
+        ("network", "inspect"): network_inspect_command,
+        "create": create_command,
+        ("start", "--attach"): start_attach_command,
+        "rm": remove_command,
+    }
 
     def create_services(self):
         ids = {
