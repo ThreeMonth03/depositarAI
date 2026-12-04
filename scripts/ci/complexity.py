@@ -59,6 +59,8 @@ GATED_PATHS = (
     "search/operations/deployment/gpu",
     "search/operations/deployment/credentials.py",
     "search/operations/deployment/gateway/probe_runtime.py",
+    "search/operations/deployment/gateway/activation.py",
+    "tests/unit/deployment/gateway/test_activation.py",
     "search/operations/deployment/payload/contract.py",
     "search/operations/deployment/payload/plan.py",
     "search/operations/deployment/payload/archive.py",

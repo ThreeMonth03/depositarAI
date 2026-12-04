@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from contextlib import contextmanager, nullcontext
+from functools import partial
 import builtins
 import copy
 import json
@@ -279,6 +280,57 @@ class RoutedHostTests(unittest.TestCase):
                     )
                 with self.assertRaises(ValueError):
                     routed.observe()
+
+
+def _observe_budget_host(test, host, routed):
+    """Observe catalog mounts and record the budget fixture's runtime proof."""
+    # Preserve the production observer's storage-prefix calls while
+    # this existing fixture isolates native collector/probe budgets.
+    storage = activation.execution.require_storage(host.context)
+    actual_groups, _networks = host.collect(clients=True)
+    activation.execution.validate_storage_mounts(
+        storage, actual_groups[test.plan["project"]]
+    )
+    test.events.append("routed-proof" if routed else "private-proof")
+    host.last = (
+        {"fixture": "gpu-proof"},
+        copy.deepcopy(test.routed_proof if routed else test.private_proof),
+    )
+    return {}, [], {}
+
+
+def _run_budget_command(
+    test,
+    native,
+    snapshots,
+    inspections,
+    all_calls,
+    argv,
+    *,
+    timeout,
+    environment,
+):
+    """Route the budget fixture's commands through the existing fake owners."""
+    arguments = argv[5:]
+    all_calls.append(arguments)
+    probe_started = (
+        test.gateway_root / "activation/probe/intent.json"
+    ).exists()
+    if probe_started and len(native.calls) < 12:
+        output = native.call(arguments, timeout=timeout)
+    elif arguments[:2] == ["image", "inspect"]:
+        output = json.dumps(inspections[arguments[-1]]).encode()
+    elif arguments[0] == "info":
+        output = b'"linux"'
+    elif arguments[0] in {"compose", "exec"}:
+        output = test.command(arguments)
+        if arguments[0] == "compose" and "up" in arguments:
+            snapshots.groups[composition.GATEWAY_PROJECT] = [{"Id": "d" * 64}]
+            name = composition.GATEWAY_PROJECT + "_ingress"
+            snapshots.networks[name] = {"Id": "0" * 64, "Name": name}
+    else:
+        output = snapshots.call(arguments)
+    return SimpleNamespace(stdout=output, stderr=b"", returncode=0)
 
 
 @unittest.skipIf(os.geteuid() == 0, "gateway operator requires non-root")
@@ -818,26 +870,8 @@ class GatewayActivationTests(unittest.TestCase):
         )
         native = native_tests.FakeDocker(web)
         all_calls, transports = [], []
-        fixture = self
 
-        def observe(host, routed):
-            # Preserve the production observer's storage-prefix calls while
-            # this existing fixture isolates native collector/probe budgets.
-            storage = activation.execution.require_storage(host.context)
-            actual_groups, _networks = host.collect(clients=True)
-            activation.execution.validate_storage_mounts(
-                storage, actual_groups[self.plan["project"]]
-            )
-            fixture.events.append(
-                "routed-proof" if routed else "private-proof"
-            )
-            host.last = (
-                {"fixture": "gpu-proof"},
-                copy.deepcopy(
-                    fixture.routed_proof if routed else fixture.private_proof
-                ),
-            )
-            return {}, [], {}
+        observe = partial(_observe_budget_host, self)
 
         class Host(REAL_HOST):
             def observe(self, *args, **kwargs):
@@ -847,29 +881,14 @@ class GatewayActivationTests(unittest.TestCase):
             def observe(self, *args, **kwargs):
                 return observe(self, True)
 
-        def runner(argv, *, timeout, environment):
-            arguments = argv[5:]
-            all_calls.append(arguments)
-            probe_started = (
-                self.gateway_root / "activation/probe/intent.json"
-            ).exists()
-            if probe_started and len(native.calls) < 12:
-                output = native.call(arguments, timeout=timeout)
-            elif arguments[:2] == ["image", "inspect"]:
-                output = json.dumps(inspections[arguments[-1]]).encode()
-            elif arguments[0] == "info":
-                output = b'"linux"'
-            elif arguments[0] in {"compose", "exec"}:
-                output = self.command(arguments)
-                if arguments[0] == "compose" and "up" in arguments:
-                    snapshots.groups[composition.GATEWAY_PROJECT] = [
-                        {"Id": "d" * 64}
-                    ]
-                    name = composition.GATEWAY_PROJECT + "_ingress"
-                    snapshots.networks[name] = {"Id": "0" * 64, "Name": name}
-            else:
-                output = snapshots.call(arguments)
-            return SimpleNamespace(stdout=output, stderr=b"", returncode=0)
+        runner = partial(
+            _run_budget_command,
+            self,
+            native,
+            snapshots,
+            inspections,
+            all_calls,
+        )
 
         def docker(*args, **kwargs):
             value = REAL_DOCKER(args[0], runner, **kwargs)
@@ -969,6 +988,146 @@ class GatewayActivationTests(unittest.TestCase):
         ):
             self.activate()
         self.assertFalse((self.config.state_root / "active.json").exists())
+
+    def test_image_and_tag_proofs_are_refreshed_before_intent_and_after_http(
+        self,
+    ):
+        # Each subcase needs a fresh preparation before activation mocks exist.
+        self.doCleanups()
+        for phase, invocation, target in (
+            ("before-intent", 1, "image"),
+            ("before-intent", 1, "tag"),
+            ("after-http", 3, "image"),
+            ("after-http", 3, "tag"),
+        ):
+            with self.subTest(phase=phase, target=target):
+                case = type(self)()
+                try:
+                    case.setUp()
+                    image_id = case.proof["image_id"]
+                    tag = activation.image_build.TAGS["web-nginx"]
+                    tag += case.revision
+                    inspections = []
+
+                    def inspect(identity):
+                        row = copy.deepcopy(case.values["gateway_image"])
+                        if identity in (image_id, tag):
+                            inspections.append(identity)
+                            expected = image_id if target == "image" else tag
+                            if (
+                                identity == expected
+                                and inspections.count(identity) == invocation
+                            ):
+                                row["Id"] = "sha256:" + "0" * 64
+                        return row
+
+                    case.docker.inspect.side_effect = inspect
+                    case.image_check.side_effect = (
+                        lambda plan, role, identity, row: {
+                            **case.proof,
+                            "image_id": row["Id"],
+                        }
+                    )
+                    with case.assertRaisesRegex(
+                        activation.GatewayActivationError,
+                        "^gateway_activation_gateway_image_changed$",
+                    ):
+                        case.activate()
+                    case.assertEqual([image_id, tag] * invocation, inspections)
+                    case.assertEqual(invocation == 3, case.started)
+                    case.assertEqual(invocation == 3, case.http.called)
+                    case.assertEqual(
+                        invocation == 3,
+                        (
+                            case.gateway_root / "activation/intent.json"
+                        ).exists(),
+                    )
+                    case.assertFalse(
+                        (
+                            case.gateway_root / "activation/complete.json"
+                        ).exists()
+                    )
+                    case.assertFalse(
+                        (case.config.state_root / "active.json").exists()
+                    )
+                finally:
+                    case.doCleanups()
+
+    def test_post_up_inventory_and_network_refuse_before_candidate_route(self):
+        self.doCleanups()
+        ingress = composition.GATEWAY_PROJECT + "_ingress"
+        valid_network = {"Id": "0" * 64, "Name": ingress}
+        for kind, inventory, network in (
+            ("no-cid", ([], {ingress}), [valid_network]),
+            ("duplicate-cid", (["d" * 64] * 2, {ingress}), [valid_network]),
+            ("wrong-network-set", (["d" * 64], {"other"}), [valid_network]),
+            ("network-object", None, valid_network),
+            ("no-network", None, []),
+            ("duplicate-network", None, [valid_network] * 2),
+            ("network-not-object", None, ["invalid"]),
+            ("wrong-network-name", None, [{**valid_network, "Name": "other"}]),
+        ):
+            with self.subTest(kind=kind):
+                case = type(self)()
+                try:
+                    case.setUp()
+
+                    def project_inventory(docker, project):
+                        if case.started and inventory is not None:
+                            return inventory
+                        return case.runtime_inventory(docker, project)
+
+                    def command(arguments, **options):
+                        if arguments[:2] == ["network", "inspect"]:
+                            return json.dumps(network).encode()
+                        return case.command(arguments, **options)
+
+                    with mock.patch.object(
+                        activation.runtime_docker,
+                        "project_inventory",
+                        side_effect=project_inventory,
+                    ):
+                        case.docker.call.side_effect = command
+                        expected = (
+                            "created_inventory_changed"
+                            if inventory is not None
+                            else "created_network_invalid"
+                        )
+                        with case.assertRaisesRegex(
+                            activation.GatewayActivationError,
+                            "^gateway_activation_" + expected + "$",
+                        ):
+                            case.activate()
+                    case.assertTrue(case.started)
+                    case.assertTrue(
+                        (case.gateway_root / "activation/intent.json").exists()
+                    )
+                    case.assertEqual(
+                        activation.BOOTSTRAP,
+                        (
+                            case.gateway_root / "routes/active.conf"
+                        ).read_bytes(),
+                    )
+                    case.assertFalse(
+                        (
+                            case.gateway_root / "activation/created.json"
+                        ).exists()
+                    )
+                    case.assertFalse(
+                        (case.config.state_root / "active.json").exists()
+                    )
+                    case.assertFalse(
+                        any(
+                            call[0] == "exec"
+                            for call in (
+                                args[0][0]
+                                for args in case.docker.call.call_args_list
+                            )
+                        )
+                    )
+                    case.http.assert_not_called()
+                finally:
+                    case.doCleanups()
 
     def test_probe_report_without_complete_receipt_is_not_authority(self):
         def incomplete(docker, **options):
