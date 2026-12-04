@@ -24,6 +24,23 @@ from tests.unit.deployment.release.test_runtime import (
 )
 
 
+def remap_inference_ids(containers, networks, network_ids):
+    """Rewrite synthetic inference container and network rows in place."""
+    replaced_ids = {}
+    for row, character in zip(containers, "abc"):
+        replaced_ids[row["Id"]] = character * 64
+        row["Id"] = character * 64
+    for network in networks:
+        network["Id"] = network_ids[network["Name"]]
+        network["Containers"] = {
+            replaced_ids[identifier]: member
+            for identifier, member in network["Containers"].items()
+        }
+    for row in containers:
+        for name, attachment in row["NetworkSettings"]["Networks"].items():
+            attachment["NetworkID"] = network_ids[name]
+
+
 def evidence(test):
     """Align existing catalog, GPU and website fixtures to one actual topology.
 
@@ -46,20 +63,9 @@ def evidence(test):
     for role, image in gpu_images.items():
         gpu_compose["services"][role]["image"] = image["Id"]
     gpu_containers, gpu_networks = snapshot(gpu_compose, gpu_images)
-    replaced_ids = {}
-    for row, character in zip(gpu_containers, "abc"):
-        replaced_ids[row["Id"]] = character * 64
-        row["Id"] = character * 64
-    network_ids = cpu["lease"]["network_ids"]
-    for network in gpu_networks:
-        network["Id"] = network_ids[network["Name"]]
-        network["Containers"] = {
-            replaced_ids[identifier]: member
-            for identifier, member in network["Containers"].items()
-        }
-    for row in gpu_containers:
-        for name, attachment in row["NetworkSettings"]["Networks"].items():
-            attachment["NetworkID"] = network_ids[name]
+    remap_inference_ids(
+        gpu_containers, gpu_networks, cpu["lease"]["network_ids"]
+    )
     catalog_containers = catalog["core_containers"]
     for row in catalog_containers:
         if (
