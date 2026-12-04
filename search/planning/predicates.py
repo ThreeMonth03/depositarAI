@@ -10,8 +10,12 @@ from __future__ import annotations
 import calendar
 from datetime import date
 import re
+from typing import Literal, get_args
 
-FORMATS = ("CSV", "PDF", "XLSX", "ZIP", "JSON", "GEOJSON", "SHP", "JPEG")
+FormatName = Literal[
+    "CSV", "PDF", "XLSX", "ZIP", "JSON", "GEOJSON", "SHP", "JPEG"
+]
+FORMATS: tuple[FormatName, ...] = get_args(FormatName)
 MIN_DAY, MAX_DAY = date.min.toordinal(), date.max.toordinal()
 
 

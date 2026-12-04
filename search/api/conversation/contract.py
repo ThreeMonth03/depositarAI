@@ -8,7 +8,7 @@ from typing import Annotated, Literal
 from pydantic import Field, field_validator, model_validator
 
 from search.planning.contract import checked_query
-from search.planning.predicates import validate_conditions
+from search.planning.predicates import FormatName, validate_conditions
 from ..retrieval.schemas import RetrievalResponse, QueryContext
 from ..shared.schemas import StrictModel
 from .time import RelativeTime
@@ -182,18 +182,7 @@ class ModelTurnPlan(StrictModel):
     formats: (
         Literal["keep", "clear"]
         | Annotated[
-            list[
-                Literal[
-                    "CSV",
-                    "PDF",
-                    "XLSX",
-                    "ZIP",
-                    "JSON",
-                    "GEOJSON",
-                    "SHP",
-                    "JPEG",
-                ]
-            ],
+            list[FormatName],
             Field(
                 min_length=1,
                 max_length=4,
