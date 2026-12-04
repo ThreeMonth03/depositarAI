@@ -709,6 +709,69 @@ class StabilityTests(unittest.TestCase):
                     self.assertIs(error, caught.exception)
                     self.assertEqual(len(prefix) + 1, fetch.call_count)
 
+    def observe(self, fetch_times, *, completion_tick=None, second=None):
+        """Run one-page scans whose injected effects advance the clock."""
+        now = [0]
+        page = {"count": 1, "results": [dataset()]}
+        pages = iter([page, dict(page) if second is None else second])
+        times = iter(fetch_times)
+        operator = iter([1000, 1002])
+
+        def fetch(start, rows, deadline):
+            now[0] = next(times)
+            return next(pages)
+
+        def operator_clock():
+            value = next(operator)
+            if value == 1002 and completion_tick is not None:
+                now[0] = completion_tick
+            return value
+
+        with (
+            patch.object(source.time, "monotonic", side_effect=lambda: now[0]),
+            patch.object(source.time, "time", side_effect=operator_clock),
+        ):
+            return source.observed_download(11, fetch), now[0]
+
+    def test_in_time_repeat_scans_and_completion_succeed(self):
+        (records, interval), _ = self.observe((10, 10), completion_tick=10)
+        self.assertEqual(1, len(records))
+        self.assertEqual((1000, 1002), interval)
+
+    def test_late_final_page_rejects_even_with_valid_matching_record(self):
+        for fetch_times in ((10, 12), (12, 12)):
+            with self.subTest(fetch_times=fetch_times):
+                with self.assertRaisesRegex(
+                    source.MetadataSourceError, "^refresh deadline exceeded$"
+                ) as caught:
+                    self.observe(fetch_times)
+                self.assertEqual("timeout", caught.exception.code)
+
+    def test_late_completed_observation_rejects(self):
+        with self.assertRaises(source.MetadataSourceError) as caught:
+            self.observe((10, 10), completion_tick=11)
+        self.assertEqual(("refresh deadline exceeded",), caught.exception.args)
+        self.assertEqual("timeout", caught.exception.code)
+
+    def test_existing_failures_keep_precedence_over_late_deadline(self):
+        changed = {"count": 1, "results": [dataset(unindexed="after")]}
+        with self.assertRaises(source.MetadataSourceError) as caught:
+            self.observe((10, 12), second=changed)
+        self.assertEqual("source_content_changed", caught.exception.code)
+        with self.assertRaises(source.MetadataSourceError) as caught:
+            self.observe((10, 12), second={"count": 2, "results": []})
+        self.assertEqual("source_incomplete", caught.exception.code)
+        with (
+            patch.object(source.time, "time", side_effect=[1002, 1000]),
+            patch.object(source.time, "monotonic", side_effect=[0, 0, 0, 12]),
+            self.assertRaises(source.MetadataSourceError) as caught,
+        ):
+            source.observed_download(
+                11,
+                Mock(side_effect=[{"count": 1, "results": [dataset()]}] * 2),
+            )
+        self.assertEqual("clock_reversed", caught.exception.code)
+
     def test_changed_scan_count_and_partial_page_have_closed_codes(self):
         with self.assertRaises(source.MetadataSourceError) as caught:
             self.stable(

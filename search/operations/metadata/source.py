@@ -213,6 +213,8 @@ def stable_download(deadline, fetch=None):
             "CKAN metadata changed between complete scans",
             code="source_content_changed",
         )
+    if time.monotonic() >= deadline:
+        raise MetadataSourceError("refresh deadline exceeded", code="timeout")
     return first
 
 
@@ -225,4 +227,6 @@ def observed_download(deadline, fetch=None):
         raise MetadataSourceError(
             "operator observation clock reversed", code="clock_reversed"
         )
+    if time.monotonic() >= deadline:
+        raise MetadataSourceError("refresh deadline exceeded", code="timeout")
     return records, (started, completed)
