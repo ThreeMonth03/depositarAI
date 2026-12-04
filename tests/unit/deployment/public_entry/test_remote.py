@@ -524,6 +524,37 @@ class RemoteAdmissionTests(RemoteFixture):
         )
 
 
+def version_identity(mode):
+    """Return the version identity served for an authenticated request."""
+    value = {
+        "revision": "f" * 40 if mode == "revision" else REVISION,
+        "catalog_manifest_sha256": "f" * 64
+        if mode == "manifest"
+        else MANIFEST,
+        "conversation_contract_version": 1 if mode == "contract" else 4,
+    }
+    if mode == "legacy_contract":
+        value.pop("conversation_contract_version")
+    elif mode == "old_contract":
+        value["conversation_contract_version"] = 2
+    elif mode == "untyped_contract":
+        value["conversation_contract_version"] = 4.0
+    return value
+
+
+def version_response(mode, authenticated):
+    """Return the status and body the mocked backend sends for a scenario."""
+    if mode == "redirect":
+        return 302, b"PRIVATE_RESPONSE"
+    if not authenticated:
+        return (200 if mode == "anonymous_allowed" else 401), b"{}"
+    if mode == "oversize":
+        return 200, b"PRIVATE_RESPONSE" * 2000
+    if mode == "invalid_json":
+        return 200, b"PRIVATE_RESPONSE"
+    return 200, json.dumps(version_identity(mode)).encode()
+
+
 class RemoteTLSProbeTests(RemoteFixture):
     def setUp(self):
         super().setUp()
@@ -537,36 +568,7 @@ class RemoteTLSProbeTests(RemoteFixture):
                     self.headers.get("Authorization") == "Bearer " + API_KEY
                 )
                 case.requests.append((self.command, self.path, authenticated))
-                if case.mode == "redirect":
-                    status, raw = 302, b"PRIVATE_RESPONSE"
-                elif case.mode == "anonymous_allowed" and not authenticated:
-                    status, raw = 200, b"{}"
-                elif not authenticated:
-                    status, raw = 401, b"{}"
-                else:
-                    status = 200
-                    value = {
-                        "revision": REVISION
-                        if case.mode != "revision"
-                        else "f" * 40,
-                        "catalog_manifest_sha256": MANIFEST
-                        if case.mode != "manifest"
-                        else "f" * 64,
-                        "conversation_contract_version": 4
-                        if case.mode != "contract"
-                        else 1,
-                    }
-                    if case.mode == "legacy_contract":
-                        value.pop("conversation_contract_version")
-                    elif case.mode == "old_contract":
-                        value["conversation_contract_version"] = 2
-                    elif case.mode == "untyped_contract":
-                        value["conversation_contract_version"] = 4.0
-                    raw = json.dumps(value).encode()
-                    if case.mode == "oversize":
-                        raw = b"PRIVATE_RESPONSE" * 2000
-                    elif case.mode == "invalid_json":
-                        raw = b"PRIVATE_RESPONSE"
+                status, raw = version_response(case.mode, authenticated)
                 self.send_response(status)
                 self.send_header("Content-Length", str(len(raw)))
                 self.send_header("Connection", "close")
