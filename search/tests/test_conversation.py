@@ -4,6 +4,7 @@ import asyncio
 import json
 import tempfile
 from pathlib import Path
+from typing import get_args
 import unittest
 from unittest.mock import patch
 
@@ -24,6 +25,7 @@ from search.api.conversation.engine import (
     has_spatial_constraint,
     literal_refinement,
 )
+from search.planning.predicates import FORMATS, FormatName
 from search.api.shared.admission import Busy
 from search.api.conversation.worker import plan as worker_plan
 from search.tests.fixtures import (
@@ -162,6 +164,86 @@ class ContractTests(unittest.TestCase):
                         **changed,
                     }
                 ).compile()
+
+    def test_format_vocabulary_has_one_ordered_source(self):
+        self.assertEqual(
+            FORMATS,
+            ("CSV", "PDF", "XLSX", "ZIP", "JSON", "GEOJSON", "SHP", "JPEG"),
+        )
+        self.assertEqual(FORMATS, get_args(FormatName))
+        self.assertEqual(len(set(FORMATS)), len(FORMATS))
+
+    def test_model_schema_and_runtime_accept_the_same_formats(self):
+        def format_array(fields):
+            return next(
+                option
+                for option in fields["formats"]["anyOf"]
+                if option.get("type") == "array"
+            )
+
+        arrays = [
+            format_array(ModelTurnPlan.model_json_schema()["properties"])
+        ]
+        for branch in model_plan_schema()["anyOf"]:
+            action = branch["properties"]["action"]["enum"][0]
+            if action in {"new_search", "refine"}:
+                arrays.append(format_array(branch["properties"]))
+        self.assertEqual(len(arrays), 3)
+        for array in arrays:
+            self.assertEqual(array["items"]["enum"], list(FORMATS))
+            self.assertEqual(array["minItems"], 1)
+            self.assertEqual(array["maxItems"], 4)
+            self.assertTrue(array["uniqueItems"])
+
+        def plan(formats):
+            return ModelTurnPlan.model_validate(
+                {
+                    "action": "refine",
+                    "topic": None,
+                    "time": "keep",
+                    "formats": formats,
+                    "reason": "none",
+                }
+            )
+
+        for name in FORMATS:
+            with self.subTest(name=name):
+                self.assertEqual(plan([name]).compile().formats, [name])
+        for formats in (list(FORMATS[:4]), list(reversed(FORMATS))[:4]):
+            with self.subTest(formats=formats):
+                self.assertEqual(plan(formats).compile().formats, formats)
+        for formats in (
+            ["csv"],
+            ["EXE"],
+            [],
+            ["CSV", "CSV"],
+            list(FORMATS[:5]),
+        ):
+            with self.subTest(formats=formats), self.assertRaises(ValueError):
+                plan(formats)
+
+    def test_model_format_edits_keep_clear_or_set(self):
+        old = SearchState(topic="氣候", formats=["CSV", "PDF"])
+
+        def edit(formats):
+            return (
+                ModelTurnPlan.model_validate(
+                    {
+                        "action": "refine",
+                        "topic": None,
+                        "time": "keep",
+                        "formats": formats,
+                        "reason": "none",
+                    }
+                )
+                .compile()
+                .apply(old)
+            )
+
+        self.assertEqual(edit("keep").formats, ["CSV", "PDF"])
+        self.assertEqual(edit("clear").formats, [])
+        self.assertEqual(edit(["GEOJSON", "SHP"]).formats, ["GEOJSON", "SHP"])
+        self.assertEqual(old.formats, ["CSV", "PDF"])
 
     def test_refine_keeps_unmentioned_state(self):
         old = SearchState(
