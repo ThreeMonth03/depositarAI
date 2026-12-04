@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
   AssistantRuntimeProvider,
@@ -10,7 +10,7 @@ import {
 import type { AppendMessage, ThreadMessageLike } from "@assistant-ui/react";
 import { useSearchSession } from "./search/session";
 import type { SearchMessage } from "./search/session";
-import { Results } from "./search-results";
+import { Results, TurnNotice } from "./search-results";
 import { SearchProgress } from "./search-progress";
 import { SearchAccess } from "./search-access";
 import { TraceChoice } from "./trace-choice";
@@ -69,14 +69,31 @@ function SearchApp() {
     recheckAccess,
   } = useSearchSession(topK);
 
+  // The input is disabled during a turn, which drops keyboard focus to <body>.
+  // Return it only if the user submitted from the input and nothing else took it.
+  const composer = useRef<HTMLTextAreaElement>(null);
+  const submittedFromInput = useRef(false);
+  const restoreFocus = useRef(false);
+
   async function onNew(message: AppendMessage) {
     const text = message.content
       .filter((part) => part.type === "text")
       .map((part) => part.text)
       .join(" ")
       .trim();
+    submittedFromInput.current = document.activeElement === composer.current;
     await submit(text);
   }
+
+  useEffect(() => {
+    if (isRunning) {
+      restoreFocus.current = submittedFromInput.current;
+      submittedFromInput.current = false;
+    } else if (restoreFocus.current) {
+      restoreFocus.current = false;
+      if (document.activeElement === document.body) composer.current?.focus();
+    }
+  }, [isRunning]);
 
   const runtime = useExternalStoreRuntime({
     messages,
@@ -84,9 +101,32 @@ function SearchApp() {
     isRunning,
     onNew,
   });
-  const latestResultId = [...messages]
-    .reverse()
-    .find((message) => message.result?.search)?.id;
+  const newestFirst = [...messages].reverse();
+  const latestResultId = newestFirst.find(
+    (message) => message.result?.search,
+  )?.id;
+  // A rejected turn leaves the question pending. A successful turn clears it.
+  const latestScopeTurn = newestFirst.find(
+    ({ result }) =>
+      result?.status === "ok" || result?.status === "clarification_required",
+  );
+  const pendingClarificationId =
+    latestScopeTurn?.result?.status === "clarification_required"
+      ? latestScopeTurn.id
+      : undefined;
+  const composerDisabled =
+    isRunning ||
+    isResetting ||
+    captureBlocked ||
+    mustReset ||
+    access !== "ready";
+  // One polite region speaks a clarification once; the visible note is silent.
+  const latest = messages[messages.length - 1];
+  const announcement =
+    latest?.role === "assistant" &&
+    latest.result?.status === "clarification_required"
+      ? `需要補充：${latest.text} 新條件尚未套用。`
+      : "";
   return (
     <AssistantRuntimeProvider runtime={runtime}>
       <div
@@ -149,10 +189,20 @@ function SearchApp() {
                   withdraw={withdrawCapture}
                 />
               )}
+              <p className="sr-only" aria-live="polite" aria-atomic="true">
+                {announcement}
+              </p>
               <div className="transcript" aria-label="本次搜尋對話">
                 <ThreadPrimitive.Messages>
                   {({ message }) => {
-                    const source = messages.find((m) => m.id === message.id);
+                    const position = messages.findIndex(
+                      (m) => m.id === message.id,
+                    );
+                    const source = messages[position];
+                    const previous = messages
+                      .slice(0, Math.max(position, 0))
+                      .reverse()
+                      .find((m) => m.result?.search)?.result;
                     return (
                       <MessagePrimitive.Root
                         className={`message ${message.role}`}
@@ -169,6 +219,16 @@ function SearchApp() {
                             ),
                           }}
                         />
+                        {source?.result && (
+                          <TurnNotice
+                            result={source.result}
+                            previous={previous}
+                            showReplyGuidance={
+                              source.id === pendingClarificationId &&
+                              !composerDisabled
+                            }
+                          />
+                        )}
                         {source?.result?.search &&
                         source.id !== latestResultId ? (
                           <details className="previous-results">
@@ -228,6 +288,7 @@ function SearchApp() {
               <ThreadPrimitive.ViewportFooter className="composer-area">
                 <ComposerPrimitive.Root className="composer">
                   <ComposerPrimitive.Input
+                    ref={composer}
                     aria-label="搜尋或追問"
                     placeholder={
                       messages.length
@@ -235,13 +296,7 @@ function SearchApp() {
                         : "想研究什麼？例如：2020 年以後的河川水質資料"
                     }
                     maxLength={512}
-                    disabled={
-                      isRunning ||
-                      isResetting ||
-                      captureBlocked ||
-                      mustReset ||
-                      access !== "ready"
-                    }
+                    disabled={composerDisabled}
                   />
                   <div className="composer-bottom">
                     <label>

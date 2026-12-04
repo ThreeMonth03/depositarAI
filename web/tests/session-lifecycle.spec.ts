@@ -274,3 +274,351 @@ for (const outcome of ["success", "unavailable", "login_required"] as const)
       release();
     }
   });
+
+type Result = Reply["result"];
+
+// A valid, exportable reply, so a later turn shows the existing snapshot rule.
+function appliedReply(
+  version: number,
+  time: { start: string; end: string },
+  format: string,
+): Reply {
+  const conditions = {
+    time: {
+      ...time,
+      field: "data_coverage" as const,
+      relation: "overlaps" as const,
+      endpoints: "inclusive" as const,
+    },
+    place: null,
+    formats: [format],
+  };
+  const base = reply(version, "2026-12-04");
+  return {
+    ...base,
+    context_used: {
+      ...base.context_used,
+      reference_time: "2026-12-04T08:00:00+00:00",
+    },
+    result: {
+      ...base.result,
+      state: { topic: "河川水質", time, formats: [format] },
+      search: {
+        ...base.result.search!,
+        cards: [
+          {
+            ...base.result.search!.cards[0],
+            rank: 1,
+            metadata_modified: "2025-01-01T00:00:00Z",
+            resource_formats: [format],
+          },
+        ],
+        catalog_manifest_sha256: "a".repeat(64),
+        parsed_conditions: conditions,
+        applied_conditions: conditions,
+      },
+    },
+  };
+}
+
+function withoutSearch(
+  status: "clarification_required" | "rejected",
+  message: string,
+  reason: string,
+  previous: Result,
+): Result {
+  return {
+    status,
+    message,
+    state: previous.state,
+    reason,
+    revision: "test",
+    timing_ms: { total: 5 },
+    search: null,
+  };
+}
+
+async function scriptTurns(
+  page: Page,
+  respond: (query: string, version: number) => Reply,
+) {
+  const turns: { query: string; version: number }[] = [];
+  await page.route("**/api/**", (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path === "/api/access") return route.fulfill({ json: privateAccess });
+    if (path === "/api/session")
+      return route.fulfill({
+        json: {
+          token: "conditions-session",
+          version: 0,
+          expires_in: 1800,
+          max_turns: 20,
+          revision: "test",
+        },
+      });
+    const { query, version } = request.postDataJSON();
+    turns.push({ query, version });
+    return route.fulfill({ json: respond(query, version) });
+  });
+  return turns;
+}
+
+const RIVER = "找 2024 年河川水質資料，只要 CSV";
+const REPLY_GUIDANCE = "請在下方搜尋框回覆上述問題。";
+
+function riverTurns(query: string, version: number): Reply {
+  const first = appliedReply(1, { start: "2024", end: "2024" }, "CSV");
+  if (query === RIVER) return first;
+  const base = (result: Result): Reply => ({
+    version: version + 1,
+    context_used: { reference_date: "2026-12-04", timezone: "Asia/Taipei" },
+    result,
+  });
+  if (query === "改成最近，只要 PDF")
+    return base(
+      withoutSearch(
+        "clarification_required",
+        "「最近」指多久？",
+        "ambiguous_time",
+        first.result,
+      ),
+    );
+  if (query === "今天天氣如何")
+    return base(
+      withoutSearch(
+        "rejected",
+        "這個問題不在資料集搜尋範圍。",
+        "off_topic",
+        first.result,
+      ),
+    );
+  if (query === "還是最近")
+    return base(
+      withoutSearch(
+        "clarification_required",
+        "可以指定「最近」的時間範圍嗎？",
+        "ambiguous_time",
+        first.result,
+      ),
+    );
+  if (query === "最近一年")
+    return appliedReply(
+      version + 1,
+      { start: "2025-12-04", end: "2026-12-04" },
+      "PDF",
+    );
+  throw new Error(`unscripted query: ${query}`);
+}
+
+test("a clarification and a rejected reply keep the earlier result and its conditions", async ({
+  page,
+}) => {
+  const turns = await scriptTurns(page, riverTurns);
+  await page.goto("/");
+  await submit(page, RIVER);
+  await expect(page.locator(".result-card:visible")).toHaveCount(1);
+  const csv = page.getByRole("button", { name: "下載清單 CSV" });
+  await expect(csv).toBeEnabled();
+
+  await submit(page, "改成最近，只要 PDF");
+  const notice = page.locator(".turn-notice").first();
+  const guidance = page.getByText(REPLY_GUIDANCE);
+  await expect(notice).toContainText("需要補充");
+  await expect(notice).toContainText("新條件尚未套用");
+  await expect(notice).toContainText(REPLY_GUIDANCE);
+  await expect(notice).toContainText("上次結果");
+  await expect(notice).toContainText("仍可閱讀");
+  await expect(notice).toContainText("資料涵蓋與 2024 年重疊");
+  await expect(notice).toContainText("至少列有 CSV");
+  await expect(page.locator(".message.assistant").last()).toContainText(
+    "「最近」指多久？",
+  );
+  // The earlier cards stay open and readable; export keeps its snapshot rule,
+  // which this turn invalidates.
+  await expect(page.locator(".previous-results")).toHaveCount(0);
+  await expect(page.locator(".result-card:visible")).toHaveCount(1);
+  await expect(page.locator(".result-card")).toContainText("測試河川水質");
+  await expect(csv).toBeDisabled();
+  await expect(page.locator(".results")).toContainText("本輪已套用");
+
+  await submit(page, "今天天氣如何");
+  await expect(page.locator(".message")).toHaveCount(6);
+  const rejected = page.locator(".turn-notice").last();
+  await expect(rejected).toContainText("這次輸入未採用");
+  await expect(rejected).toContainText("原搜尋條件維持不變");
+  await expect(rejected).toContainText("資料涵蓋與 2024 年重疊");
+  await expect(page.locator(".message.assistant").last()).toContainText(
+    "這個問題不在資料集搜尋範圍。",
+  );
+  // The clarification text remains in the transcript beside the new reply.
+  await expect(page.locator(".message.assistant").nth(1)).toContainText(
+    "「最近」指多久？",
+  );
+  await expect(notice).toContainText(REPLY_GUIDANCE);
+  await expect(guidance).toHaveCount(1);
+  await expect(page.locator(".result-card:visible")).toHaveCount(1);
+  await expect(csv).toBeDisabled();
+
+  await submit(page, "還是最近");
+  await expect(page.locator(".message")).toHaveCount(8);
+  const latestQuestion = page.locator(".message.assistant").last();
+  await expect(latestQuestion).toContainText("可以指定「最近」的時間範圍嗎？");
+  await expect(latestQuestion).toContainText(REPLY_GUIDANCE);
+  await expect(notice).not.toContainText(REPLY_GUIDANCE);
+  await expect(guidance).toHaveCount(1);
+
+  await submit(page, "最近一年");
+  await expect(page.locator(".message")).toHaveCount(10);
+  await expect(guidance).toHaveCount(0);
+  await expect(notice).toContainText("新條件尚未套用");
+  await expect(notice).toContainText("仍可閱讀");
+  await expect(notice).toContainText("資料涵蓋與 2024 年重疊");
+  await expect(page.locator(".message.assistant").nth(1)).toContainText(
+    "「最近」指多久？",
+  );
+  await expect(page.locator(".result-card:visible")).toHaveCount(1);
+  await expect(csv).toBeEnabled();
+  // The BFF advances the version on every admitted turn, whatever its status.
+  expect(turns).toEqual([
+    { query: RIVER, version: 0 },
+    { query: "改成最近，只要 PDF", version: 1 },
+    { query: "今天天氣如何", version: 2 },
+    { query: "還是最近", version: 3 },
+    { query: "最近一年", version: 4 },
+  ]);
+});
+
+test("a stale reply is a protocol error and never restores the old session", async ({
+  page,
+}) => {
+  let stale = true;
+  const turns = await scriptTurns(page, (query, version) => {
+    const first = appliedReply(1, { start: "2024", end: "2024" }, "CSV");
+    if (query === RIVER || query === "改成最近，只要 PDF")
+      return riverTurns(query, version);
+    if (stale) {
+      stale = false;
+      // The version repeats the request: a clarification that did not advance.
+      return {
+        ...first,
+        version,
+        result: withoutSearch(
+          "clarification_required",
+          "「最近」指多久？",
+          "ambiguous_time",
+          first.result,
+        ),
+      };
+    }
+    throw new Error(`unscripted query: ${query}`);
+  });
+  await page.goto("/");
+  await submit(page, RIVER);
+  await expect(page.locator(".result-card:visible")).toHaveCount(1);
+
+  await submit(page, "改成最近，只要 PDF");
+  const question = page.locator(".message.assistant").nth(1);
+  await expect(question).toContainText("「最近」指多久？");
+  await expect(question).toContainText(REPLY_GUIDANCE);
+
+  await submit(page, "最近一年");
+  await expect(page.getByRole("alert")).toContainText("連線中斷");
+  // The failed turn adds its question only; no assistant reply is committed.
+  await expect(page.locator(".message")).toHaveCount(5);
+  await expect(page.locator(".message.assistant")).toHaveCount(2);
+  await expect(
+    page.getByRole("textbox", { name: "搜尋或追問" }),
+  ).toBeDisabled();
+  await expect(page.getByText(REPLY_GUIDANCE)).toHaveCount(0);
+  await expect(question).toContainText("「最近」指多久？");
+  await expect(question).toContainText("新條件尚未套用");
+  await expect(question).toContainText("資料涵蓋與 2024 年重疊");
+
+  await page.getByRole("button", { name: "＋ 新搜尋" }).click();
+  await expect(page.locator(".message")).toHaveCount(0);
+  await expect(page.locator(".result-card")).toHaveCount(0);
+  await expect(page.getByRole("alert")).toHaveCount(0);
+
+  await submit(page, RIVER);
+  await expect(page.locator(".message")).toHaveCount(2);
+  await expect(page.locator(".result-card:visible")).toHaveCount(1);
+  expect(turns).toEqual([
+    { query: RIVER, version: 0 },
+    { query: "改成最近，只要 PDF", version: 1 },
+    { query: "最近一年", version: 2 },
+    { query: RIVER, version: 0 },
+  ]);
+});
+
+test("a clarification is answered from the same input at 320 CSS px without a pointer", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 780 });
+  const turns = await scriptTurns(page, riverTurns);
+  await page.goto("/");
+  const input = page.getByRole("textbox", { name: "搜尋或追問" });
+  await expect(input).toBeEnabled();
+  // Record what the single polite region would announce.
+  await page.evaluate(() => {
+    const region = document.querySelector("p.sr-only")!;
+    const spoken: string[] = [];
+    Object.assign(window, { spoken });
+    new MutationObserver(() => {
+      const text = region.textContent?.trim();
+      if (text) spoken.push(text);
+    }).observe(region, {
+      childList: true,
+      characterData: true,
+      subtree: true,
+    });
+  });
+  const spoken = () =>
+    page.evaluate(() => (window as unknown as { spoken: string[] }).spoken);
+
+  await input.focus();
+  await page.keyboard.type(RIVER);
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".result-card:visible")).toHaveCount(1);
+  await expect(input).toBeEnabled();
+  await expect(input).toBeFocused();
+  await page.keyboard.type("改成最近，只要 PDF");
+  await page.keyboard.press("Enter");
+  const notice = page.locator(".turn-notice").last();
+  await expect(notice).toContainText("新條件尚未套用");
+  await expect(input).toBeEnabled();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  // The note is plain text: it adds no control and takes no focus.
+  await expect(notice.locator("a, button, input, [tabindex]")).toHaveCount(0);
+  await expect(page.locator(".sr-only")).toHaveText(
+    "需要補充：「最近」指多久？ 新條件尚未套用。",
+  );
+  // One polite region only; the existing progress status is not running now.
+  await expect(page.locator("[aria-live], [role='status']")).toHaveCount(1);
+  await expect(page.getByRole("status")).toHaveCount(0);
+
+  // The note and live region never take focus: typing continues in the input.
+  await expect(input).toBeFocused();
+  await page.keyboard.type("最近一年");
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".result-card:visible")).toHaveCount(1);
+  await expect(page.locator(".result-card")).toHaveCount(2);
+  const latest = page.locator(".results").last();
+  await expect(latest).toContainText("至少列有 PDF");
+  await expect(latest).toContainText(
+    "資料涵蓋與 2025 年 12 月 4 日～2026 年 12 月 4 日重疊",
+  );
+  await expect(page.locator(".sr-only")).toHaveText("");
+  expect(await spoken()).toEqual([
+    "需要補充：「最近」指多久？ 新條件尚未套用。",
+  ]);
+  expect(turns.map(({ query }) => query)).toEqual([
+    RIVER,
+    "改成最近，只要 PDF",
+    "最近一年",
+  ]);
+});
