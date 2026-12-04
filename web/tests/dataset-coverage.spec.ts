@@ -1,6 +1,11 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
-import type { TemporalCoverage } from "../src/api";
+import type {
+  Card,
+  SearchConditions,
+  TemporalCoverage,
+  TurnResult,
+} from "../src/api";
 import { privateAccess } from "./access-fixture";
 
 async function mockSearch(page: Page, coverage: TemporalCoverage) {
@@ -141,4 +146,314 @@ test("changing the requested year never rewrites the dataset coverage", async ({
     "資料涵蓋：2020～2025 年",
   );
   await expect(latest.getByLabel("資料集資訊")).not.toContainText("2023");
+});
+
+type Turn = {
+  state: TurnResult["state"];
+  search: Partial<NonNullable<TurnResult["search"]>>;
+};
+
+// Scripted by query so each case controls whether applied_conditions is
+// omitted, null or an object; JSON keeps that distinction on the wire.
+async function mockTurns(page: Page, turns: Record<string, Turn>) {
+  await page.route("**/api/**", (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path === "/api/access") return route.fulfill({ json: privateAccess });
+    if (path === "/api/session")
+      return route.fulfill({
+        json: {
+          token: "conditions-test-session",
+          version: 0,
+          expires_in: 1800,
+          max_turns: 20,
+          revision: "test",
+        },
+      });
+    const body = request.postDataJSON();
+    const turn = turns[body.query];
+    if (!turn) throw new Error(`unscripted query: ${body.query}`);
+    return route.fulfill({
+      json: {
+        version: body.version + 1,
+        context_used: { reference_date: "2026-10-21", timezone: "Asia/Taipei" },
+        result: {
+          status: "ok",
+          message: "搜尋完成",
+          state: turn.state,
+          reason: "none",
+          revision: "test",
+          timing_ms: { total: 10 },
+          search: {
+            cards: [],
+            filter_scope: "index_prefilter",
+            warnings: [],
+            catalog_manifest_sha256: "test-snapshot",
+            ...turn.search,
+          },
+        },
+      },
+    });
+  });
+}
+
+function overlap(
+  start: string | null,
+  end: string | null,
+  formats: string[],
+): SearchConditions {
+  return {
+    time: {
+      start,
+      end,
+      field: "data_coverage",
+      relation: "overlaps",
+      endpoints: "inclusive",
+    },
+    place: null,
+    formats,
+  };
+}
+
+function datasetCard(
+  id: string,
+  title: string,
+  coverage: TemporalCoverage,
+  formats: string[],
+  status: Card["condition_status"],
+): Card {
+  return {
+    rank: Number(id.slice(-1)),
+    dataset_id: id,
+    title,
+    url: `https://data.depositar.io/dataset/${id}`,
+    snippet: "合成資料集說明",
+    organization_title: "測試資料機構",
+    resource_formats: formats,
+    resource_context: [],
+    temporal_coverage: coverage,
+    condition_status: status,
+  };
+}
+
+const group = (page: Page, name: string) =>
+  page.locator(".results").last().getByRole("group", { name });
+
+test("applied conditions are separate from dataset coverage and unknown status", async ({
+  page,
+}) => {
+  const query = "找 2024 年河川水質資料，只要 CSV";
+  await mockTurns(page, {
+    [query]: {
+      state: {
+        topic: "河川水質",
+        time: { start: "2024", end: "2024" },
+        formats: ["CSV"],
+      },
+      search: {
+        applied_conditions: overlap("2024", "2024", ["CSV"]),
+        cards: [
+          datasetCard(
+            "river-monthly-1",
+            "河川水質月報",
+            { start: "2020", end: "2025", status: "complete" },
+            ["CSV", "PDF"],
+            "match",
+          ),
+          datasetCard(
+            "river-sampling-2",
+            "河川水質採樣清單",
+            { start: null, end: null, status: "absent" },
+            ["CSV"],
+            "unknown",
+          ),
+        ],
+      },
+    },
+  });
+  await page.goto("/");
+  await ask(page, query);
+
+  // The input stays in the existing user message, not in the result area.
+  await expect(page.locator(".message.user")).toContainText(`你的搜尋${query}`);
+  const applied = group(page, "本輪搜尋條件");
+  await expect(applied).toContainText("本輪已套用");
+  await expect(applied.locator(".applied-item")).toHaveText([
+    "資料涵蓋與 2024 年重疊",
+    "· 至少列有 CSV",
+  ]);
+  await expect(applied).not.toContainText("本輪條件");
+  await expect(applied).not.toContainText("套用狀態未知");
+
+  const [monthly, sampling] = await page.locator(".result-card").all();
+  await expect(monthly.getByLabel("資料集資訊").locator("span")).toHaveText([
+    "資料涵蓋：2020～2025 年",
+    "CSV",
+    "PDF",
+  ]);
+  await expect(monthly).not.toContainText("部分條件待確認");
+  await expect(sampling.getByLabel("資料集資訊").locator("span")).toHaveText([
+    "資料涵蓋：未提供",
+    "CSV",
+  ]);
+  await expect(sampling.getByText("部分條件待確認")).toBeVisible();
+  // Card wording never borrows the requested year or invents a per-card result.
+  await expect(monthly).not.toContainText("重疊");
+  await expect(monthly).not.toContainText("已套用");
+});
+
+test("open-ended time and several formats keep their stated meaning", async ({
+  page,
+}) => {
+  await mockTurns(page, {
+    open: {
+      state: {
+        topic: "河川水質",
+        time: { start: "2024", end: null },
+        formats: ["CSV", "PDF"],
+      },
+      search: { applied_conditions: overlap("2024", null, ["CSV", "PDF"]) },
+    },
+    "no filters": {
+      state: { topic: "河川水質", time: null, formats: [] },
+      search: { applied_conditions: { time: null, place: null, formats: [] } },
+    },
+  });
+  await page.goto("/");
+  await ask(page, "open");
+  await expect(group(page, "本輪搜尋條件").locator(".applied-item")).toHaveText(
+    ["資料涵蓋與 2024 年起的期間重疊", "· 至少列有 CSV 或 PDF"],
+  );
+  await ask(page, "no filters");
+  await expect(group(page, "本輪搜尋條件").locator(".applied-item")).toHaveText(
+    ["無日期或格式篩選"],
+  );
+});
+
+test("omitted, null and lunar applied conditions render differently", async ({
+  page,
+}) => {
+  const base = { topic: "河川水質", time: null, formats: ["CSV"] };
+  const lunar = {
+    topic: "河川水質",
+    time: null,
+    formats: [],
+    unapplied_time: { calendar: "lunar" as const, text: "農曆三月" },
+  };
+  await mockTurns(page, {
+    omitted: { state: base, search: {} },
+    null: { state: base, search: { applied_conditions: null } },
+    lunar: { state: lunar, search: { applied_conditions: null } },
+    "lunar csv": {
+      state: { ...lunar, formats: ["CSV"] },
+      search: {
+        applied_conditions: { time: null, place: null, formats: ["CSV"] },
+      },
+    },
+  });
+  await page.goto("/");
+
+  await ask(page, "omitted");
+  const unknown = group(page, "本輪條件");
+  await expect(unknown).toContainText("套用狀態未知");
+  await expect(unknown.locator(".chip")).toHaveText(["河川水質", "CSV"]);
+  await expect(page.getByText("本輪已套用")).toHaveCount(0);
+  await expect(page.getByText("未套用任何篩選")).toHaveCount(0);
+
+  await ask(page, "null");
+  const none = group(page, "本輪搜尋條件");
+  await expect(none).toContainText("本輪已套用");
+  await expect(none).toContainText("無（未套用任何篩選）");
+  await expect(none.locator(".chip")).toHaveText(["河川水質"]);
+  await expect(page.locator(".results").last()).not.toContainText(
+    "套用狀態未知",
+  );
+
+  await ask(page, "lunar");
+  await expect(page.locator(".results").last().locator(".chip")).toHaveText([
+    "河川水質",
+    "農曆三月（僅文字搜尋）",
+  ]);
+  await expect(group(page, "本輪搜尋條件")).toContainText("未套用任何篩選");
+
+  await ask(page, "lunar csv");
+  const mixed = group(page, "本輪搜尋條件");
+  await expect(mixed.locator(".chip")).toHaveText([
+    "河川水質",
+    "農曆三月（僅文字搜尋）",
+  ]);
+  await expect(mixed.locator(".applied-item")).toHaveText(["至少列有 CSV"]);
+});
+
+test("conditions and dataset tags wrap in one column at 320 CSS px", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 780 });
+  const longFormat = "VeryLongResourceFormatNameWithoutSpaces".repeat(3);
+  const coverage = {
+    start: "2020-01-01",
+    end: "2024-12-31",
+    status: "complete" as const,
+  };
+  await mockTurns(page, {
+    narrow: {
+      state: {
+        topic: "河川水質",
+        time: { start: "2020-01-01", end: "2024-12-31" },
+        formats: ["CSV", "PDF", "JSON", "XLSX"],
+      },
+      search: {
+        applied_conditions: overlap("2020-01-01", "2024-12-31", [
+          "CSV",
+          "PDF",
+          "JSON",
+          "XLSX",
+        ]),
+        cards: [
+          datasetCard(
+            "narrow-card-1",
+            "第一筆",
+            coverage,
+            [longFormat],
+            "unknown",
+          ),
+          datasetCard(
+            "narrow-card-2",
+            "第二筆",
+            coverage,
+            ["CSV", "PDF"],
+            "match",
+          ),
+        ],
+      },
+    },
+  });
+  await page.goto("/");
+  await ask(page, "narrow");
+  await expect(group(page, "本輪搜尋條件")).toContainText(
+    "資料涵蓋與 2020 年 1 月 1 日～2024 年 12 月 31 日重疊",
+  );
+  await expect(page.getByText("部分條件待確認")).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  const boxes = await page.locator(".result-card").evaluateAll((cards) =>
+    cards.map((card) => {
+      const { left, right, top } = card.getBoundingClientRect();
+      return { left, right, top };
+    }),
+  );
+  expect(boxes).toHaveLength(2);
+  expect(boxes[1].left).toBe(boxes[0].left);
+  expect(boxes[1].top).toBeGreaterThan(boxes[0].top);
+  for (const { right } of boxes) expect(right).toBeLessThanOrEqual(320);
+  const overflow = await page
+    .locator(".conditions-line, .format-tags > span")
+    .evaluateAll(
+      (items) =>
+        items.filter((item) => item.getBoundingClientRect().right > 320).length,
+    );
+  expect(overflow).toBe(0);
 });

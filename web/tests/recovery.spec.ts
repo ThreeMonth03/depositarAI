@@ -188,6 +188,28 @@ test("malformed successful turns keep prior results and require an explicit new 
         search: { ...reply.result.search, warnings: {} },
       },
     },
+    ...[
+      {},
+      { time: null, place: null, formats: [1] },
+      {
+        time: {
+          start: "2024",
+          end: "2024",
+          field: "publication",
+          relation: "overlaps",
+          endpoints: "inclusive",
+        },
+        place: null,
+        formats: ["CSV"],
+      },
+    ].map((applied_conditions) => ({
+      ...reply,
+      version: 2,
+      result: {
+        ...reply.result,
+        search: { ...reply.result.search, applied_conditions },
+      },
+    })),
   ];
   let invalid: unknown = null;
   let sessions = 0;

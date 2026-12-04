@@ -6,6 +6,22 @@ async function ask(page: import("@playwright/test").Page, query: string) {
   await expect(page.getByRole("textbox", { name: "搜尋或追問" })).toBeEnabled();
 }
 
+// The applied-conditions group of the newest result. Dates and formats are
+// `.applied-item`s here; `.chips` only carry the topic and unapplied lunar text.
+function applied(page: import("@playwright/test").Page) {
+  return page
+    .locator(".results")
+    .last()
+    .getByRole("group", { name: "本輪搜尋條件" })
+    .locator(".applied-item");
+}
+
+const overlap = (label: string) => new RegExp(`^資料涵蓋與 ${label}重疊$`);
+// A year filter reaches the UI as the whole-year date range.
+const wholeYear = (year: string) =>
+  overlap(`${year} 年 1 月 1 日～${year} 年 12 月 31 日`);
+const listsFormat = (format: string) => new RegExp(`^(· )?至少列有 ${format}$`);
+
 test("search → format → year, reset; real website and private API HTTP", async ({
   page,
 }) => {
@@ -30,21 +46,27 @@ test("search → format → year, reset; real website and private API HTTP", asy
     Number(firstBody.context_used.reference_date.slice(0, 4)) - 1,
   );
   await expect(page.locator(".results")).toHaveCount(1);
-  await expect(page.locator(".chip").filter({ hasText: lastYear })).toHaveCount(
-    1,
-  );
+  await expect(applied(page)).toHaveCount(1);
+  await expect(
+    applied(page).filter({ hasText: wholeYear(lastYear) }),
+  ).toHaveCount(1);
   await expect(page.locator(".result-card")).toHaveCount(5);
   await ask(page, "只要 CSV");
+  await expect(applied(page)).toHaveCount(2);
   await expect(
-    page.locator(".results").last().locator(".chip").filter({ hasText: "CSV" }),
+    applied(page).filter({ hasText: wholeYear(lastYear) }),
+  ).toHaveCount(1);
+  await expect(
+    applied(page).filter({ hasText: listsFormat("CSV") }),
   ).toHaveCount(1);
   await ask(page, "改成 2024 年");
+  // Exactly one time item, and it is 2024: the previous year was replaced.
+  await expect(applied(page).filter({ hasText: /資料涵蓋/ })).toHaveCount(1);
   await expect(
-    page
-      .locator(".results")
-      .last()
-      .locator(".chip")
-      .filter({ hasText: "2024" }),
+    applied(page).filter({ hasText: wholeYear("2024") }),
+  ).toHaveCount(1);
+  await expect(
+    applied(page).filter({ hasText: listsFormat("CSV") }),
   ).toHaveCount(1);
   await expect(page.locator(".results").last()).toContainText("CSV");
   await expect(page.locator(".previous-results")).toHaveCount(2);
@@ -257,18 +279,26 @@ test("short year asks for era; ROC reply resolves the topic and later keeps CSV"
   await expect(page.locator(".result-card")).toHaveCount(0);
   await ask(page, "民國111年");
   await expect(page.locator(".results").last()).toContainText("澎湖古蹟");
-  await expect(page.locator(".results").last().locator(".chip")).toContainText([
-    "澎湖古蹟",
-    "2022",
-  ]);
+  await expect(
+    page.locator(".results").last().locator(".chips .topic"),
+  ).toHaveText("澎湖古蹟");
+  await expect(applied(page).filter({ hasText: /資料涵蓋/ })).toHaveCount(1);
+  await expect(
+    applied(page).filter({ hasText: wholeYear("2022") }),
+  ).toHaveCount(1);
   await expect(page.locator(".calendar-note").last()).toContainText(
     "換算為西元 2022",
   );
   await ask(page, "只要 CSV");
   await ask(page, "改成民國112年");
-  const latest = page.locator(".results").last();
-  await expect(latest.locator(".chips")).toContainText("2023");
-  await expect(latest.locator(".chips")).toContainText("CSV");
+  await expect(applied(page).filter({ hasText: /資料涵蓋/ })).toHaveCount(1);
+  await expect(
+    applied(page).filter({ hasText: wholeYear("2023") }),
+  ).toHaveCount(1);
+  await expect(
+    applied(page).filter({ hasText: listsFormat("CSV") }),
+  ).toHaveCount(1);
+  await expect(applied(page).filter({ hasText: "2022" })).toHaveCount(0);
 });
 
 test("lunar searches explain unapplied dates; Gregorian correction remains searchable", async ({
@@ -281,16 +311,25 @@ test("lunar searches explain unapplied dates; Gregorian correction remains searc
   );
   await expect(page.locator(".results")).toHaveCount(1);
   await expect(page.getByRole("alert")).toHaveCount(0);
+  // The lunar date is only text search: no date in the applied conditions.
+  await expect(
+    page.locator(".results").last().locator(".chips .chip:not(.topic)"),
+  ).toContainText("僅文字搜尋");
+  await expect(applied(page).filter({ hasText: /資料涵蓋與/ })).toHaveCount(0);
+  await expect(applied(page).filter({ hasText: "2022" })).toHaveCount(0);
   await ask(page, "找西元2022年2月1日的澎湖古蹟資料");
-  await expect(page.locator(".results").last().locator(".chips")).toContainText(
-    "2022 年 2 月 1 日",
-  );
+  await expect(applied(page).filter({ hasText: /資料涵蓋/ })).toHaveCount(1);
+  await expect(
+    applied(page).filter({ hasText: overlap("2022 年 2 月 1 日") }),
+  ).toHaveCount(1);
   await ask(page, "改成民國111年2月29日");
   await expect(page.locator(".assistant").last()).toContainText("日期無效");
   await expect(page.getByRole("alert")).toHaveCount(0);
-  await expect(page.locator(".results").last().locator(".chips")).toContainText(
-    "2022 年 2 月 1 日",
-  );
+  // The rejected correction left the Gregorian search as the newest result.
+  await expect(applied(page).filter({ hasText: /資料涵蓋/ })).toHaveCount(1);
+  await expect(
+    applied(page).filter({ hasText: overlap("2022 年 2 月 1 日") }),
+  ).toHaveCount(1);
 });
 
 test("lunar range replaces old year, retains format and warning across turns; subjects still search", async ({
@@ -307,26 +346,27 @@ test("lunar range replaces old year, retains format and warning across turns; su
     "未套用日期篩選",
   );
   await expect(page.locator(".results")).toHaveCount(count + 1);
+  // The old 2024 filter is gone; only the CSV filter remains applied.
+  await expect(applied(page).filter({ hasText: /資料涵蓋與/ })).toHaveCount(0);
+  await expect(applied(page).filter({ hasText: "2024" })).toHaveCount(0);
   await expect(
-    page
-      .locator(".results")
-      .last()
-      .locator(".chip")
-      .filter({ hasText: /^2024 年$/ }),
-  ).toHaveCount(0);
-  await expect(page.locator(".results").last().locator(".chips")).toContainText(
-    "僅文字搜尋",
-  );
-  await expect(page.locator(".results").last().locator(".chips")).toContainText(
-    "CSV",
-  );
+    applied(page).filter({ hasText: listsFormat("CSV") }),
+  ).toHaveCount(1);
+  await expect(
+    page.locator(".results").last().locator(".chips .chip:not(.topic)"),
+  ).toContainText("僅文字搜尋");
   await expect(page.getByRole("alert")).toHaveCount(0);
   await ask(page, "只要 CSV");
   await expect(page.locator(".results").last()).toContainText("未套用日期篩選");
+  await expect(applied(page).filter({ hasText: /資料涵蓋與/ })).toHaveCount(0);
   await ask(page, "改成2024年");
-  await expect(page.locator(".results").last().locator(".chips")).toContainText(
-    "2024 年",
-  );
+  await expect(applied(page).filter({ hasText: /資料涵蓋/ })).toHaveCount(1);
+  await expect(
+    applied(page).filter({ hasText: wholeYear("2024") }),
+  ).toHaveCount(1);
+  await expect(
+    applied(page).filter({ hasText: listsFormat("CSV") }),
+  ).toHaveCount(1);
   await expect(page.locator(".results").last()).not.toContainText(
     "未套用日期篩選",
   );

@@ -5,6 +5,7 @@ import type { ResultExportSnapshot } from "./search/export";
 import type {
   Card,
   ResourceContext,
+  SearchConditions,
   SearchState,
   TemporalCoverage,
   TurnResult,
@@ -34,16 +35,122 @@ function coverageLabel({ start, end, status }: TemporalCoverage): string {
   return timeLabel({ start, end });
 }
 
-function Conditions({ state }: { state: SearchState }) {
+type AppliedConditions = SearchConditions | null | undefined;
+
+function appliedParts({ time, formats }: SearchConditions): string[] {
+  const parts: string[] = [];
+  if (time) {
+    if (time.start === null && time.end === null)
+      parts.push("不限資料涵蓋時間");
+    else {
+      const open = time.start === null || time.end === null;
+      parts.push(`資料涵蓋與 ${timeLabel(time)}${open ? "的期間" : ""}重疊`);
+    }
+  }
+  // The API's format filter matches a dataset listing any requested format.
+  if (formats.length > 0) parts.push(`至少列有 ${formats.join(" 或 ")}`);
+  return parts;
+}
+
+// An omitted field means the API did not report it; null means no filter ran.
+function appliedSummary(result: TurnResult): string {
+  const applied: AppliedConditions = result.search?.applied_conditions;
+  if (applied === null) return "未套用任何篩選";
+  if (applied !== undefined)
+    return appliedParts(applied).join(" · ") || "無日期或格式篩選";
+  const { time, formats } = result.state;
+  return [
+    "套用狀態未知",
+    ...(time ? [timeLabel(time)] : []),
+    ...(formats.length > 0 ? [formats.join(" / ")] : []),
+  ].join(" · ");
+}
+
+function Conditions({ result }: { result: TurnResult }) {
+  const { state } = result;
+  const applied: AppliedConditions = result.search?.applied_conditions;
+  const lunar = state.unapplied_time && (
+    <span className="chip">{state.unapplied_time.text}（僅文字搜尋）</span>
+  );
+  if (applied === undefined)
+    return (
+      <div className="conditions" role="group" aria-label="本輪條件">
+        <p className="conditions-line">
+          <strong>本輪條件</strong>
+          <span className="status-text">
+            套用狀態未知：回應未提供實際套用的篩選。
+          </span>
+        </p>
+        <div className="chips">
+          <span className="chip topic">{state.topic}</span>
+          {state.time && <span className="chip">{timeLabel(state.time)}</span>}
+          {lunar}
+          {state.formats.length > 0 && (
+            <span className="chip">{state.formats.join(" / ")}</span>
+          )}
+        </div>
+      </div>
+    );
+  const parts = applied === null ? [] : appliedParts(applied);
   return (
-    <div className="chips" aria-label="本次搜尋條件">
-      <span className="chip topic">{state.topic}</span>
-      {state.time && <span className="chip">{timeLabel(state.time)}</span>}
-      {state.unapplied_time && (
-        <span className="chip">{state.unapplied_time.text}（僅文字搜尋）</span>
-      )}
-      {state.formats.length > 0 && (
-        <span className="chip">{state.formats.join(" / ")}</span>
+    <div className="conditions" role="group" aria-label="本輪搜尋條件">
+      <div className="chips">
+        <span className="chip topic">{state.topic}</span>
+        {lunar}
+      </div>
+      <p className="conditions-line">
+        <strong>本輪已套用</strong>
+        {parts.length === 0 ? (
+          <span className="applied-item">
+            {applied === null ? "無（未套用任何篩選）" : "無日期或格式篩選"}
+          </span>
+        ) : (
+          parts.map((part, index) => (
+            <span className="applied-item" key={part}>
+              {index > 0 && <span aria-hidden="true">· </span>}
+              {part}
+            </span>
+          ))
+        )}
+      </p>
+    </div>
+  );
+}
+
+/** Explain a turn that kept the earlier conditions instead of searching. */
+export function TurnNotice({
+  result,
+  previous,
+  showReplyGuidance,
+}: {
+  result: TurnResult;
+  previous?: TurnResult;
+  showReplyGuidance: boolean;
+}) {
+  if (
+    result.search ||
+    (result.status !== "clarification_required" && result.status !== "rejected")
+  )
+    return null;
+  const clarification = result.status === "clarification_required";
+  return (
+    <div className="turn-notice">
+      <p>
+        <strong>{clarification ? "需要補充" : "這次輸入未採用"}</strong>
+        <span className="status-text">
+          {clarification
+            ? "新條件尚未套用。"
+            : "新條件尚未套用，原搜尋條件維持不變。"}
+          {clarification && showReplyGuidance && "請在下方搜尋框回覆上述問題。"}
+        </span>
+      </p>
+      {previous && (
+        <p>
+          <strong>上次結果</strong>
+          <span className="status-text">
+            仍可閱讀 · {appliedSummary(previous)}
+          </span>
+        </p>
       )}
     </div>
   );
@@ -241,7 +348,7 @@ export function Results({
   if (!result.search) return null;
   return (
     <div className="results">
-      <Conditions state={result.state} />
+      <Conditions result={result} />
       {result.notices?.map((notice) => (
         <p className="calendar-note" key={notice}>
           {notice}

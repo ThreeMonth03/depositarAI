@@ -135,6 +135,20 @@ function time(value: unknown): boolean {
   );
 }
 
+function searchConditions(value: unknown): boolean {
+  if (!record(value) || value.place !== null || !strings(value.formats))
+    return false;
+  const range = value.time;
+  return (
+    range === null ||
+    (record(range) &&
+      time(range) &&
+      range.field === "data_coverage" &&
+      range.relation === "overlaps" &&
+      range.endpoints === "inclusive")
+  );
+}
+
 function state(value: unknown): boolean {
   return (
     record(value) &&
@@ -254,6 +268,8 @@ function result(value: unknown): boolean {
         Array.isArray(value.search.cards) &&
         value.search.cards.every(card) &&
         strings(value.search.warnings) &&
+        (value.search.applied_conditions == null ||
+          searchConditions(value.search.applied_conditions)) &&
         typeof value.search.catalog_manifest_sha256 === "string"))
   );
 }
