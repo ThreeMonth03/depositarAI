@@ -98,140 +98,137 @@ class CatalogBackendTests(unittest.TestCase):
 
     def runner(self, argv, *, timeout):
         self.calls.append((argv, timeout))
-        if argv[:1] == ["git"]:
-            if "ls-tree" in argv:
-                if self.missing_history:
-                    return subprocess.CompletedProcess(
-                        argv, 1, "", "missing old tree"
-                    )
-                paths = (
-                    *backend.STAGED_FILES,
-                    *backend.BUILD_FILES,
-                    *backend.DATA_FILES,
-                )
-                return subprocess.CompletedProcess(
-                    argv,
-                    0,
-                    "\0".join(
-                        p for p in paths if p not in self.missing_origin_files
-                    )
-                    + "\0",
-                    "",
-                )
-            revision, relative = argv[-1].split(":", 1)
-            if self.missing_history and revision == REVISION:
-                return subprocess.CompletedProcess(
-                    argv, 1, "", "missing old object"
-                )
-            if (
-                revision == REVISION
-                and relative in self.unreadable_origin_files
-            ):
-                return subprocess.CompletedProcess(
-                    argv, 1, "", "unreadable old blob"
-                )
-            content = self.original_sources.get(
-                (revision, relative), (ROOT / relative).read_text()
-            )
-            if relative == self.dirty_source:
-                content += "\n# Not committed\n"
-            return subprocess.CompletedProcess(argv, 0, content, "")
-        if argv[:1] == ["bash"]:
-            receipt = json.loads(
-                (Path(argv[3]).parents[2] / "hash-image.json").read_text()
-            )
-            self.assertEqual(argv[7], receipt["reference"])
-            self.assertEqual(argv[9], receipt["image_id"])
-            if self.fail_bootstrap:
-                return subprocess.CompletedProcess(
-                    argv, 1, "", "private failure"
-                )
-            self.assertEqual("--isolated-project", argv[4])
-            tooling = Path(argv[3]).parents[1]
-            values = dict(
-                line.split("=", 1)
-                for line in (tooling / ".env.catalog").read_text().splitlines()
-                if line and not line.startswith("#")
-            )
-            self.assertEqual(argv[5], values["COMPOSE_PROJECT_NAME"])
-            self.assertEqual("--hash-image", argv[6])
-            self.assertRegex(
-                argv[7], r"\Adepositar-opensearch-search-hash:[0-9a-f]{40}\Z"
-            )
-            self.assertEqual(
-                argv[5].rsplit("-", 1)[1], argv[7].split(":")[1][:12]
-            )
-            self.assertEqual(["--hash-image-id", HASH_IMAGE_ID], argv[8:])
-            data = Path(values["SEARCH_CATALOG_DATA_ROOT"])
-            data.mkdir(mode=0o700)
-            for name in (
-                "state",
-                "secrets",
-                "opensearch",
-                "opensearch/config",
-            ):
-                (data / name).mkdir(mode=0o700)
-            (data / "state/operations.lock").touch(mode=0o600)
-            for number, name in enumerate(backend.SECRET_NAMES, 1):
-                secret = data / "secrets" / name
-                secret.write_text(
-                    str(number) * (32 if name == "fess_app_cipher_key" else 64)
-                    + "\n"
-                )
-                secret.chmod(0o600)
-            for name in (*backend.SECURITY_FILES, "security-material.sha256"):
-                target = data / "opensearch/config" / name
-                target.write_text(
-                    "nonsecret fake bootstrap material: " + name + "\n"
-                )
-                target.chmod(0o600 if name.endswith(".sha256") else 0o400)
-            return subprocess.CompletedProcess(
-                argv, 0, "isolated bootstrap\n", ""
-            )
-        if argv[:2] == ["docker", "build"]:
-            self.assertEqual(300, timeout)
-            self.assertIn("--network=none", argv)
-            self.assertIn("--pull=false", argv)
-            context = Path(argv[-1])
-            self.assertEqual(
-                str(context / "Dockerfile"), argv[argv.index("--file") + 1]
-            )
-            self.assertEqual(
-                "OPENSEARCH_BASE_IMAGE=" + backend.APPROVED_OPENSEARCH_BASE,
-                argv[argv.index("--build-arg") + 1],
-            )
-            self.assertEqual("tooling", context.parents[2].name)
-            for name in (
-                "Dockerfile",
-                ".dockerignore",
-                "opensearch_healthcheck.py",
-            ):
-                self.assertEqual(
-                    (ROOT / "deploy/docker/opensearch" / name).read_bytes(),
-                    (context / name).read_bytes(),
-                )
-            if self.hash_context_mutation:
-                (context / "Dockerfile").write_text("unsealed build source\n")
-            return subprocess.CompletedProcess(
-                argv, int(self.fail_hash_build), "", "private build failure"
-            )
-        if argv[:3] == ["docker", "image", "inspect"]:
-            revision = argv[-1].split(":", 1)[1]
-            metadata = {"id": HASH_IMAGE_ID, "revision": revision}
-            if self.hash_metadata_mutation:
-                self.hash_metadata_mutation(metadata)
-            return subprocess.CompletedProcess(
-                argv, 0, json.dumps(metadata), ""
-            )
-        if argv[:2] == ["docker", "compose"]:
-            self.assertEqual(["config", "--format", "json"], argv[-3:])
-            env = Path(argv[argv.index("--env-file") + 1])
-            project = argv[argv.index("--project-name") + 1]
-            config = adapted_config(env.parent.parent / "data", project)
-            if self.compose_mutation:
-                self.compose_mutation(config)
-            return subprocess.CompletedProcess(argv, 0, json.dumps(config), "")
+        handlers = (
+            (argv[:1] == ["git"], self.run_git),
+            (argv[:1] == ["bash"], self.run_bootstrap),
+            (argv[:2] == ["docker", "build"], self.run_hash_build),
+            (argv[:3] == ["docker", "image", "inspect"], self.run_inspect),
+            (argv[:2] == ["docker", "compose"], self.run_compose_config),
+        )
+        for matches, handler in handlers:
+            if matches:
+                return handler(argv, timeout)
         self.fail("unexpected runtime command: " + repr(argv))
+
+    def run_git(self, argv, timeout):
+        if "ls-tree" in argv:
+            return self.run_git_tree(argv)
+        revision, relative = argv[-1].split(":", 1)
+        if self.missing_history and revision == REVISION:
+            return subprocess.CompletedProcess(
+                argv, 1, "", "missing old object"
+            )
+        if revision == REVISION and relative in self.unreadable_origin_files:
+            return subprocess.CompletedProcess(
+                argv, 1, "", "unreadable old blob"
+            )
+        content = self.original_sources.get(
+            (revision, relative), (ROOT / relative).read_text()
+        )
+        if relative == self.dirty_source:
+            content += "\n# Not committed\n"
+        return subprocess.CompletedProcess(argv, 0, content, "")
+
+    def run_git_tree(self, argv):
+        if self.missing_history:
+            return subprocess.CompletedProcess(argv, 1, "", "missing old tree")
+        paths = (
+            *backend.STAGED_FILES,
+            *backend.BUILD_FILES,
+            *backend.DATA_FILES,
+        )
+        listing = "\0".join(
+            p for p in paths if p not in self.missing_origin_files
+        )
+        return subprocess.CompletedProcess(argv, 0, listing + "\0", "")
+
+    def run_bootstrap(self, argv, timeout):
+        receipt = json.loads(
+            (Path(argv[3]).parents[2] / "hash-image.json").read_text()
+        )
+        self.assertEqual(argv[7], receipt["reference"])
+        self.assertEqual(argv[9], receipt["image_id"])
+        if self.fail_bootstrap:
+            return subprocess.CompletedProcess(argv, 1, "", "private failure")
+        self.assertEqual("--isolated-project", argv[4])
+        tooling = Path(argv[3]).parents[1]
+        values = dict(
+            line.split("=", 1)
+            for line in (tooling / ".env.catalog").read_text().splitlines()
+            if line and not line.startswith("#")
+        )
+        self.assertEqual(argv[5], values["COMPOSE_PROJECT_NAME"])
+        self.assertEqual("--hash-image", argv[6])
+        self.assertRegex(
+            argv[7], r"\Adepositar-opensearch-search-hash:[0-9a-f]{40}\Z"
+        )
+        self.assertEqual(argv[5].rsplit("-", 1)[1], argv[7].split(":")[1][:12])
+        self.assertEqual(["--hash-image-id", HASH_IMAGE_ID], argv[8:])
+        self.write_bootstrap_data(Path(values["SEARCH_CATALOG_DATA_ROOT"]))
+        return subprocess.CompletedProcess(argv, 0, "isolated bootstrap\n", "")
+
+    def write_bootstrap_data(self, data):
+        data.mkdir(mode=0o700)
+        for name in ("state", "secrets", "opensearch", "opensearch/config"):
+            (data / name).mkdir(mode=0o700)
+        (data / "state/operations.lock").touch(mode=0o600)
+        for number, name in enumerate(backend.SECRET_NAMES, 1):
+            secret = data / "secrets" / name
+            secret.write_text(
+                str(number) * (32 if name == "fess_app_cipher_key" else 64)
+                + "\n"
+            )
+            secret.chmod(0o600)
+        for name in (*backend.SECURITY_FILES, "security-material.sha256"):
+            target = data / "opensearch/config" / name
+            target.write_text(
+                "nonsecret fake bootstrap material: " + name + "\n"
+            )
+            target.chmod(0o600 if name.endswith(".sha256") else 0o400)
+
+    def run_hash_build(self, argv, timeout):
+        self.assertEqual(300, timeout)
+        self.assertIn("--network=none", argv)
+        self.assertIn("--pull=false", argv)
+        context = Path(argv[-1])
+        self.assertEqual(
+            str(context / "Dockerfile"), argv[argv.index("--file") + 1]
+        )
+        self.assertEqual(
+            "OPENSEARCH_BASE_IMAGE=" + backend.APPROVED_OPENSEARCH_BASE,
+            argv[argv.index("--build-arg") + 1],
+        )
+        self.assertEqual("tooling", context.parents[2].name)
+        for name in (
+            "Dockerfile",
+            ".dockerignore",
+            "opensearch_healthcheck.py",
+        ):
+            self.assertEqual(
+                (ROOT / "deploy/docker/opensearch" / name).read_bytes(),
+                (context / name).read_bytes(),
+            )
+        if self.hash_context_mutation:
+            (context / "Dockerfile").write_text("unsealed build source\n")
+        return subprocess.CompletedProcess(
+            argv, int(self.fail_hash_build), "", "private build failure"
+        )
+
+    def run_inspect(self, argv, timeout):
+        revision = argv[-1].split(":", 1)[1]
+        metadata = {"id": HASH_IMAGE_ID, "revision": revision}
+        if self.hash_metadata_mutation:
+            self.hash_metadata_mutation(metadata)
+        return subprocess.CompletedProcess(argv, 0, json.dumps(metadata), "")
+
+    def run_compose_config(self, argv, timeout):
+        self.assertEqual(["config", "--format", "json"], argv[-3:])
+        env = Path(argv[argv.index("--env-file") + 1])
+        project = argv[argv.index("--project-name") + 1]
+        config = adapted_config(env.parent.parent / "data", project)
+        if self.compose_mutation:
+            self.compose_mutation(config)
+        return subprocess.CompletedProcess(argv, 0, json.dumps(config), "")
 
     def prepare(self, **options):
         return backend.prepare(
@@ -896,8 +893,69 @@ class CatalogBackendTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.prepare()
         slot = next((self.config.state_root / "catalogs").iterdir())
-        self.assertTrue((slot / "failure.json").exists())
+        failure = json.loads((slot / "failure.json").read_text())
+        self.assertEqual("validate_compose", failure["phase"])
         self.assertFalse((slot / "plan.json").exists())
+        self.assertFalse((slot / "compose.json").exists())
+
+    def quarantined_phase(self):
+        slot = next((self.config.state_root / "catalogs").iterdir())
+        failure = json.loads((slot / "failure.json").read_text())
+        self.assertFalse((slot / "plan.json").exists())
+        return slot, failure
+
+    def test_staging_failure_is_quarantined_before_any_build(self):
+        with patch.object(backend, "_write_file", side_effect=OSError("disk")):
+            with self.assertRaises(OSError):
+                self.prepare()
+        _, failure = self.quarantined_phase()
+        self.assertEqual(
+            ("stage_sources", "OSError"),
+            (
+                failure["phase"],
+                failure["error_type"],
+            ),
+        )
+        self.assertTrue(all(argv[0] == "git" for argv, _ in self.calls))
+
+    def test_render_failure_is_quarantined_without_publishing_compose(self):
+        def failing_render(argv, *, timeout):
+            if argv[:2] == ["docker", "compose"]:
+                return subprocess.CompletedProcess(
+                    argv, 1, "", "private render failure"
+                )
+            return self.runner(argv, timeout=timeout)
+
+        with self.assertRaises(commands.BackendError):
+            backend.prepare(
+                self.config,
+                repo_root=ROOT,
+                bundle_path=Path(self.bundle["bundle_path"]),
+                manifest_sha256=self.bundle["manifest_sha256"],
+                revision=REVISION,
+                runner=failing_render,
+            )
+        slot, failure = self.quarantined_phase()
+        self.assertEqual("render_compose", failure["phase"])
+        self.assertNotIn("private render failure", json.dumps(failure))
+        self.assertFalse((slot / "compose.json").exists())
+
+    def snapshot_tree(self, root):
+        entries = {}
+        for path in sorted(root.rglob("*")):
+            info = path.lstat()
+            content = path.read_bytes() if path.is_file() else None
+            entries[str(path)] = (info.st_mode, info.st_mtime_ns, content)
+        return entries
+
+    def test_repeat_and_readonly_load_leave_the_slot_tree_unchanged(self):
+        prepared = self.prepare()
+        before = self.snapshot_tree(self.config.state_root)
+        self.calls.clear()
+        self.assertEqual(prepared, self.load_prepared())
+        self.assertEqual(prepared, self.prepare())
+        self.assertEqual(before, self.snapshot_tree(self.config.state_root))
+        self.assertTrue(all(argv[0] == "git" for argv, _ in self.calls))
 
     def test_sealed_plan_and_staged_sources_cannot_be_rewritten(self):
         result = self.prepare()
@@ -919,6 +977,24 @@ class CatalogBackendTests(unittest.TestCase):
         path.write_bytes(path.read_bytes() + b"SECRET=not-allowed\n")
         with self.assertRaisesRegex(
             commands.BackendError, "environment changed"
+        ):
+            self.prepare()
+
+    def test_retained_environment_is_computed_before_staged_file_is_read(self):
+        result = self.prepare()
+        (Path(result["tooling_root"]) / ".env.catalog").unlink()
+        with (
+            patch.object(
+                backend,
+                "_environment",
+                side_effect=commands.BackendError(
+                    "synthetic approved environment failure"
+                ),
+            ),
+            self.assertRaisesRegex(
+                commands.BackendError,
+                "synthetic approved environment failure",
+            ),
         ):
             self.prepare()
 
@@ -1054,6 +1130,111 @@ class CatalogBackendTests(unittest.TestCase):
             mutate(altered)
             with self.subTest(mutation=number), self.assertRaises(ValueError):
                 backend.validate_compose(altered, **arguments)
+
+    def test_compose_checks_keep_their_order_and_diagnostics(self):
+        project = "depositar-ai-catalog-" + "a" * 12 + "-" + "b" * 12
+        data = self.root / "data"
+        config = adapted_config(data, project)
+        # A stub policy isolates the checks owned by validate_compose itself.
+        accepting = (
+            "def validate(config):\n    pass\n\n\n"
+            f"def derive_catalog_root(service):\n    return {str(data)!r}\n"
+        ).encode()
+        rejecting = (
+            b"def validate(config):\n    raise RuntimeError('policy')\n"
+        )
+
+        def check(altered, policy=accepting):
+            backend.validate_compose(
+                altered,
+                repo_root=ROOT,
+                data_root=data,
+                project=project,
+                uid=os.geteuid(),
+                gid=os.getegid(),
+                policy_source=policy,
+            )
+
+        check(config)
+        bind = next(
+            mount
+            for service in config["services"].values()
+            for mount in service.get("volumes", [])
+            if mount["type"] != "volume"
+        )
+        fess = "fess-search"
+        cases = (
+            (
+                "project identity mismatch",
+                lambda c: c.update(name="depositar-catalog"),
+            ),
+            (
+                "network must be unique",
+                lambda c: c["networks"]["search_backend"].update(
+                    internal=False
+                ),
+            ),
+            (
+                "CPU-only",
+                lambda c: c["services"][fess].update(ports=["80:8080"]),
+            ),
+            (
+                "CPU-only",
+                lambda c: c["services"][fess].update(privileged=True),
+            ),
+            ("CPU-only", lambda c: c["services"][fess].update(user="0:0")),
+            (
+                "CPU-only",
+                lambda c: c["services"][fess].update(devices=["/dev/gpu"]),
+            ),
+            ("CPU-only", lambda c: c["services"][fess].update(gpus="all")),
+            (
+                "CPU-only",
+                lambda c: c["services"][fess].update(
+                    deploy={"resources": {"reservations": {"devices": [{}]}}}
+                ),
+            ),
+            (
+                "mount escapes",
+                lambda c: next(
+                    mount
+                    for service in c["services"].values()
+                    for mount in service.get("volumes", [])
+                    if mount["source"] == bind["source"]
+                ).update(source="/run/active"),
+            ),
+            (
+                "secret points outside",
+                lambda c: next(iter(c["secrets"].values())).update(
+                    file="/run/active-secret"
+                ),
+            ),
+        )
+        for number, (message, mutate) in enumerate(cases):
+            altered = copy.deepcopy(config)
+            mutate(altered)
+            with self.subTest(case=number):
+                with self.assertRaisesRegex(commands.BackendError, message):
+                    check(altered)
+        moved = (
+            "def validate(config):\n    pass\n\n\n"
+            "def derive_catalog_root(service):\n    return '/other'\n"
+        ).encode()
+        with self.assertRaisesRegex(
+            commands.BackendError, "data root changed"
+        ):
+            check(config, moved)
+        # Order: network, then sealed policy, then services, then data root.
+        altered = copy.deepcopy(config)
+        altered["networks"]["search_backend"]["internal"] = False
+        with self.assertRaisesRegex(commands.BackendError, "network"):
+            check(altered, rejecting)
+        altered = copy.deepcopy(config)
+        altered["services"][fess]["ports"] = ["80:8080"]
+        with self.assertRaisesRegex(RuntimeError, "policy"):
+            check(altered, rejecting)
+        with self.assertRaisesRegex(commands.BackendError, "CPU-only"):
+            check(altered, moved)
 
     def test_repository_source_reader_refuses_fifo_before_blocking(self):
         path = self.root / "repository-source"

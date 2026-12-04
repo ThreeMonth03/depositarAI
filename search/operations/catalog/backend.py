@@ -16,6 +16,7 @@ from pathlib import Path
 import re
 import stat
 import types
+from typing import Any, NamedTuple
 
 from search.catalog.build import storage as build_storage
 from search.catalog.bundle import CatalogBundle
@@ -375,20 +376,7 @@ def _source_bytes(path):
         os.close(parent_fd)
 
 
-def validate_compose(
-    config,
-    *,
-    repo_root,
-    data_root,
-    project,
-    uid,
-    gid,
-    policy_source,
-    sealed_build_root=None,
-):
-    """Validate sealed catalog policy and the isolated slot source paths."""
-    if PROJECT.fullmatch(project) is None or config.get("name") != project:
-        raise commands.BackendError("catalog slot project identity mismatch")
+def _check_slot_network(config, project):
     networks = config.get("networks")
     network = (
         networks.get("search_backend") if type(networks) is dict else None
@@ -407,6 +395,9 @@ def validate_compose(
         raise commands.BackendError(
             "catalog slot network must be unique, internal and non-external"
         )
+
+
+def _sealed_policy_module(repo_root, policy_source, sealed_build_root):
     module = types.ModuleType("depositar_sealed_catalog_policy")
     module.__file__ = str(repo_root / "scripts/validate_catalog_compose.py")
     exec(compile(policy_source, module.__file__, "exec"), module.__dict__)
@@ -423,31 +414,55 @@ def validate_compose(
         ):
             raise commands.BackendError("sealed catalog build root is invalid")
         module.PROJECT_ROOT = Path(sealed_build_root)
+    return module
+
+
+def _check_service_isolation(service, *, data_root, uid, gid):
+    if (
+        service.get("ports")
+        or service.get("privileged")
+        or service.get("user") != f"{uid}:{gid}"
+        or service.get("deploy", {})
+        .get("resources", {})
+        .get("reservations", {})
+        .get("devices")
+        or service.get("devices")
+        or service.get("gpus")
+    ):
+        raise commands.BackendError(
+            "catalog slot must remain CPU-only, non-root and unpublished"
+        )
+    for mount in service.get("volumes", []):
+        if mount["type"] == "volume":
+            # The closed policy permits only the fixed index volume.
+            continue
+        if data_root not in Path(mount["source"]).parents:
+            raise commands.BackendError(
+                "catalog slot mount escapes its isolated data root"
+            )
+
+
+def validate_compose(
+    config,
+    *,
+    repo_root,
+    data_root,
+    project,
+    uid,
+    gid,
+    policy_source,
+    sealed_build_root=None,
+):
+    """Validate sealed catalog policy and the isolated slot source paths."""
+    if PROJECT.fullmatch(project) is None or config.get("name") != project:
+        raise commands.BackendError("catalog slot project identity mismatch")
+    _check_slot_network(config, project)
+    module = _sealed_policy_module(repo_root, policy_source, sealed_build_root)
     module.validate(config)
     for service in config["services"].values():
-        if (
-            service.get("ports")
-            or service.get("privileged")
-            or service.get("user") != f"{uid}:{gid}"
-            or service.get("deploy", {})
-            .get("resources", {})
-            .get("reservations", {})
-            .get("devices")
-            or service.get("devices")
-            or service.get("gpus")
-        ):
-            raise commands.BackendError(
-                "catalog slot must remain CPU-only, non-root and unpublished"
-            )
-        for mount in service.get("volumes", []):
-            if mount["type"] == "volume":
-                # The closed policy above permits only the fixed index volume.
-                continue
-            path = Path(mount["source"])
-            if data_root not in path.parents:
-                raise commands.BackendError(
-                    "catalog slot mount escapes its isolated data root"
-                )
+        _check_service_isolation(
+            service, data_root=data_root, uid=uid, gid=gid
+        )
     if str(
         module.derive_catalog_root(config["services"]["opensearch-search"])
     ) != str(data_root):
@@ -669,18 +684,33 @@ def security_material_digest(data_root):
             os.close(descriptor)
 
 
-def _prepare_or_load(
-    config,
-    *,
-    repo_root,
-    bundle_path,
-    manifest_sha256,
-    revision,
-    runner,
-    allow_create,
-    catalog_revision=None,
-):
-    """Share all sealed-source checks; readonly mode cannot create a slot."""
+class _Slot(NamedTuple):
+    """One sealed slot's names, paths, identity and verified inputs."""
+
+    config: ProductConfig
+    repo_root: Path
+    runner: Any
+    sources: dict
+    revision: str
+    project: str
+    work_name: str
+    work_root: Path
+    identity: dict
+
+    @property
+    def data_root(self):
+        return self.work_root / "data"
+
+    @property
+    def tooling(self):
+        return self.work_root / "tooling"
+
+    @property
+    def catalogs_root(self):
+        return self.config.state_root / "catalogs"
+
+
+def _checked_request(config, repo_root, revision):
     if (
         not isinstance(config, ProductConfig)
         or not isinstance(revision, str)
@@ -695,12 +725,21 @@ def _prepare_or_load(
         raise commands.BackendError(
             "catalog preparation requires the non-root product operator"
         )
-    bundle_path = storage.real_path(bundle_path)
-    catalog = CatalogBundle.load(
-        bundle_path, expected_manifest_sha256=manifest_sha256
-    )
-    runner = commands.default_runner(repo_root) if runner is None else runner
-    sources = _sealed_sources(repo_root, revision, runner)
+    return config, repo_root
+
+
+def _slot_revision(
+    config,
+    catalog,
+    *,
+    bundle_path,
+    manifest_sha256,
+    repo_root,
+    revision,
+    runner,
+    catalog_revision,
+):
+    """Return the catalog revision a new or retained slot is keyed by."""
     if catalog_revision is not None:
         validate_compatibility(
             {"revision": catalog_revision},
@@ -708,42 +747,53 @@ def _prepare_or_load(
             revision=revision,
             runner=runner,
         )
-        revision = catalog_revision
-    else:
-        state = private_io.open_directory(config.state_root)
-        catalogs = None
+        return catalog_revision
+    state = private_io.open_directory(config.state_root)
+    catalogs = None
+    try:
         try:
-            try:
-                catalogs = storage.private_directory(state, "catalogs")
-            except FileNotFoundError:
-                pass
-            else:
-                revision = _compatible_slot(
-                    catalogs,
-                    catalog,
-                    bundle_path,
-                    manifest_sha256,
-                    repo_root=repo_root,
-                    revision=revision,
-                    runner=runner,
-                )
-            private_io.verify_directory(state, config.state_root)
-        finally:
-            if catalogs is not None:
-                os.close(catalogs)
-            os.close(state)
+            catalogs = storage.private_directory(state, "catalogs")
+        except FileNotFoundError:
+            pass
+        else:
+            revision = _compatible_slot(
+                catalogs,
+                catalog,
+                bundle_path,
+                manifest_sha256,
+                repo_root=repo_root,
+                revision=revision,
+                runner=runner,
+            )
+        private_io.verify_directory(state, config.state_root)
+    finally:
+        if catalogs is not None:
+            os.close(catalogs)
+        os.close(state)
+    return revision
+
+
+def _slot_layout(
+    config,
+    catalog,
+    *,
+    bundle_path,
+    manifest_sha256,
+    repo_root,
+    revision,
+    runner,
+    sources,
+):
     work_name = catalog.bundle_id[:12] + "-" + revision[:12]
     project = "depositar-ai-catalog-" + work_name
     work_root = config.state_root / "catalogs" / work_name
-    data_root, tooling = work_root / "data", work_root / "tooling"
-    compose_file = work_root / "compose.json"
     identity = {
         "schema_version": 1,
         "project": project,
         "work_root": str(work_root),
-        "data_root": str(data_root),
-        "tooling_root": str(tooling),
-        "compose_file": str(compose_file),
+        "data_root": str(work_root / "data"),
+        "tooling_root": str(work_root / "tooling"),
+        "compose_file": str(work_root / "compose.json"),
         "bundle_path": str(bundle_path),
         "manifest_sha256": manifest_sha256,
         "revision": revision,
@@ -754,219 +804,299 @@ def _prepare_or_load(
             for name, raw in sources.items()
         },
     }
+    return _Slot(
+        config,
+        repo_root,
+        runner,
+        sources,
+        revision,
+        project,
+        work_name,
+        work_root,
+        identity,
+    )
+
+
+def _open_catalogs(state_fd, allow_create):
+    try:
+        return storage.private_directory(state_fd, "catalogs")
+    except FileNotFoundError:
+        if not allow_create:
+            raise commands.BackendError(
+                "catalog must be prepared before it can be loaded"
+            ) from None
+        return storage.private_directory(state_fd, "catalogs", create=True)
+
+
+def _slot_environment(slot):
+    return _environment(
+        slot.sources["deploy/env/catalog.env.example"],
+        data_root=slot.data_root,
+        config=slot.config,
+        uid=os.geteuid(),
+        gid=os.getegid(),
+        project=slot.project,
+    )
+
+
+def _compose_digest(compose):
+    return hashlib.sha256(
+        metadata_source.canonical(compose) + b"\n"
+    ).hexdigest()
+
+
+def _validate_slot_compose(slot, compose, **options):
+    validate_compose(
+        compose,
+        repo_root=slot.repo_root,
+        data_root=slot.data_root,
+        project=slot.project,
+        uid=os.geteuid(),
+        gid=os.getegid(),
+        policy_source=slot.sources["scripts/validate_catalog_compose.py"],
+        **options,
+    )
+
+
+def _verify_slot_directories(slot, state_fd, catalogs_fd, work_fd):
+    private_io.verify_directory(state_fd, slot.config.state_root)
+    private_io.verify_directory(catalogs_fd, slot.catalogs_root)
+    private_io.verify_directory(work_fd, slot.work_root)
+
+
+def _read_matching_plan(slot, work_fd):
+    if "failure.json" in os.listdir(work_fd):
+        raise commands.BackendError(
+            "catalog slot is quarantined; inspect it before reuse"
+        )
+    plan = storage.read_record(work_fd, "plan.json")
+    identity = slot.identity
+    if (
+        type(plan) is not dict
+        or set(plan)
+        != {*identity, "compose_sha256", "security_material_sha256"}
+        or type(plan.get("schema_version")) is not int
+        or type(plan.get("document_count")) is not int
+        or any(plan.get(key) != value for key, value in identity.items())
+    ):
+        raise commands.BackendError("existing catalog plan identity mismatch")
+    return plan
+
+
+def _verify_existing_slot(slot, state_fd, catalogs_fd):
+    """Reverify a retained slot read-only; never write, build or bootstrap."""
+    work_fd = storage.private_directory(catalogs_fd, slot.work_name)
+    try:
+        plan = _read_matching_plan(slot, work_fd)
+        data_fd = private_io.open_directory(slot.data_root)
+        os.close(data_fd)
+        if plan.get("security_material_sha256") != security_material_digest(
+            slot.data_root
+        ):
+            raise commands.BackendError(
+                "sealed catalog security material digest mismatch"
+            )
+        compose = storage.read_record(work_fd, "compose.json")
+        if _compose_digest(compose) != plan.get("compose_sha256"):
+            raise commands.BackendError(
+                "sealed catalog Compose digest mismatch"
+            )
+        _validate_slot_compose(
+            slot,
+            compose,
+            sealed_build_root=compose.get("services", {})
+            .get("fess-search", {})
+            .get("build", {})
+            .get("context"),
+        )
+        _verify_staged_sources(slot.tooling, slot.sources)
+        expected_environment = _slot_environment(slot)
+        if _staged_bytes(slot.tooling, ".env.catalog") != expected_environment:
+            raise commands.BackendError("sealed bootstrap environment changed")
+        _verify_slot_directories(slot, state_fd, catalogs_fd, work_fd)
+        return plan
+    finally:
+        os.close(work_fd)
+
+
+def _stage_tooling(slot, work_fd):
+    tooling_fd = storage.private_directory(work_fd, "tooling", create=True)
+    os.close(tooling_fd)
+    for name in (*STAGED_FILES, *BUILD_FILES):
+        _write_file(slot.tooling / name, slot.sources[name])
+    _write_file(slot.tooling / ".env.catalog", _slot_environment(slot))
+
+
+def _build_helper_image(slot, work_fd):
+    hash_image, hash_image_id = _build_hash_image(
+        slot.tooling, slot.sources, slot.revision, slot.runner
+    )
+    storage.write_record(
+        work_fd,
+        "hash-image.json",
+        {
+            "image_id": hash_image_id,
+            "reference": hash_image,
+            "revision": slot.revision,
+            "sources": {
+                name: hashlib.sha256(slot.sources[name]).hexdigest()
+                for name in BUILD_FILES
+                if name.startswith("deploy/docker/opensearch/")
+            },
+            "base": APPROVED_OPENSEARCH_BASE,
+        },
+    )
+    return hash_image, hash_image_id
+
+
+def _bootstrap_slot(slot, hash_image, hash_image_id):
+    commands.command_output(
+        slot.runner,
+        [
+            "bash",
+            "--noprofile",
+            "--norc",
+            str(slot.tooling / "scripts/bootstrap-catalog.sh"),
+            "--isolated-project",
+            slot.project,
+            "--hash-image",
+            hash_image,
+            "--hash-image-id",
+            hash_image_id,
+        ],
+        timeout=900,
+    )
+    data_fd = private_io.open_directory(slot.data_root)
+    os.close(data_fd)
+
+
+def _render_compose(slot):
+    rendered = commands.command_output(
+        slot.runner,
+        [
+            "docker",
+            "compose",
+            "--project-name",
+            slot.project,
+            "--project-directory",
+            str(slot.repo_root / "deploy/compose"),
+            "--env-file",
+            str(slot.tooling / ".env.catalog"),
+            "-f",
+            str(slot.tooling / "deploy/compose/compose.catalog.yaml"),
+            "config",
+            "--format",
+            "json",
+        ],
+    )
+    return metadata_source.strict_json(rendered.encode("utf-8"))
+
+
+def _build_slot(slot, state_fd, catalogs_fd, work_fd):
+    """Run the creation steps; any failure quarantines the slot by phase."""
+    phase = "stage_sources"
+    try:
+        _stage_tooling(slot, work_fd)
+        phase = "build_hash_helper"
+        hash_image, hash_image_id = _build_helper_image(slot, work_fd)
+        phase = "bootstrap"
+        _bootstrap_slot(slot, hash_image, hash_image_id)
+        phase = "render_compose"
+        compose = _render_compose(slot)
+        phase = "validate_compose"
+        _validate_slot_compose(slot, compose)
+        _verify_slot_directories(slot, state_fd, catalogs_fd, work_fd)
+        storage.write_record(work_fd, "compose.json", compose)
+        plan = {
+            **slot.identity,
+            "security_material_sha256": security_material_digest(
+                slot.data_root
+            ),
+            "compose_sha256": _compose_digest(compose),
+        }
+        storage.write_record(work_fd, "plan.json", plan)
+        return plan
+    except Exception as error:
+        storage.write_record(
+            work_fd,
+            "failure.json",
+            {
+                "schema_version": 1,
+                "status": "quarantined",
+                "error_type": type(error).__name__,
+                "phase": phase,
+                "active_modified": False,
+            },
+        )
+        raise
+
+
+def _create_slot(slot, state_fd, catalogs_fd):
+    if len(os.listdir(catalogs_fd)) >= MAX_SLOTS:
+        raise commands.BackendError(
+            "catalog slot limit reached; archive retained slots first"
+        )
+    work_fd = storage.private_directory(
+        catalogs_fd, slot.work_name, create=True
+    )
+    try:
+        storage.write_record(work_fd, "started.json", slot.identity)
+        return _build_slot(slot, state_fd, catalogs_fd, work_fd)
+    finally:
+        os.close(work_fd)
+
+
+def _prepare_or_load(
+    config,
+    *,
+    repo_root,
+    bundle_path,
+    manifest_sha256,
+    revision,
+    runner,
+    allow_create,
+    catalog_revision=None,
+):
+    """Share all sealed-source checks; readonly mode cannot create a slot."""
+    config, repo_root = _checked_request(config, repo_root, revision)
+    bundle_path = storage.real_path(bundle_path)
+    catalog = CatalogBundle.load(
+        bundle_path, expected_manifest_sha256=manifest_sha256
+    )
+    runner = commands.default_runner(repo_root) if runner is None else runner
+    sources = _sealed_sources(repo_root, revision, runner)
+    revision = _slot_revision(
+        config,
+        catalog,
+        bundle_path=bundle_path,
+        manifest_sha256=manifest_sha256,
+        repo_root=repo_root,
+        revision=revision,
+        runner=runner,
+        catalog_revision=catalog_revision,
+    )
+    slot = _slot_layout(
+        config,
+        catalog,
+        bundle_path=bundle_path,
+        manifest_sha256=manifest_sha256,
+        repo_root=repo_root,
+        revision=revision,
+        runner=runner,
+        sources=sources,
+    )
     state_fd = private_io.open_directory(config.state_root)
     catalogs_fd = None
-    work_fd = None
     try:
-        try:
-            catalogs_fd = storage.private_directory(state_fd, "catalogs")
-        except FileNotFoundError:
-            if not allow_create:
-                raise commands.BackendError(
-                    "catalog must be prepared before it can be loaded"
-                ) from None
-            catalogs_fd = storage.private_directory(
-                state_fd, "catalogs", create=True
-            )
-        if work_name in os.listdir(catalogs_fd):
-            work_fd = storage.private_directory(catalogs_fd, work_name)
-            if "failure.json" in os.listdir(work_fd):
-                raise commands.BackendError(
-                    "catalog slot is quarantined; inspect it before reuse"
-                )
-            plan = storage.read_record(work_fd, "plan.json")
-            if (
-                type(plan) is not dict
-                or set(plan)
-                != {*identity, "compose_sha256", "security_material_sha256"}
-                or type(plan.get("schema_version")) is not int
-                or type(plan.get("document_count")) is not int
-                or any(
-                    plan.get(key) != value for key, value in identity.items()
-                )
-            ):
-                raise commands.BackendError(
-                    "existing catalog plan identity mismatch"
-                )
-            data_fd = private_io.open_directory(data_root)
-            os.close(data_fd)
-            if plan.get(
-                "security_material_sha256"
-            ) != security_material_digest(data_root):
-                raise commands.BackendError(
-                    "sealed catalog security material digest mismatch"
-                )
-            compose = storage.read_record(work_fd, "compose.json")
-            if hashlib.sha256(
-                metadata_source.canonical(compose) + b"\n"
-            ).hexdigest() != plan.get("compose_sha256"):
-                raise commands.BackendError(
-                    "sealed catalog Compose digest mismatch"
-                )
-            validate_compose(
-                compose,
-                repo_root=repo_root,
-                data_root=data_root,
-                project=project,
-                uid=os.geteuid(),
-                gid=os.getegid(),
-                policy_source=sources["scripts/validate_catalog_compose.py"],
-                sealed_build_root=compose.get("services", {})
-                .get("fess-search", {})
-                .get("build", {})
-                .get("context"),
-            )
-            _verify_staged_sources(tooling, sources)
-            env = _environment(
-                sources["deploy/env/catalog.env.example"],
-                data_root=data_root,
-                config=config,
-                uid=os.geteuid(),
-                gid=os.getegid(),
-                project=project,
-            )
-            if _staged_bytes(tooling, ".env.catalog") != env:
-                raise commands.BackendError(
-                    "sealed bootstrap environment changed"
-                )
-            private_io.verify_directory(state_fd, config.state_root)
-            private_io.verify_directory(
-                catalogs_fd, config.state_root / "catalogs"
-            )
-            private_io.verify_directory(work_fd, work_root)
-            return plan
+        catalogs_fd = _open_catalogs(state_fd, allow_create)
+        if slot.work_name in os.listdir(catalogs_fd):
+            return _verify_existing_slot(slot, state_fd, catalogs_fd)
         if not allow_create:
             raise commands.BackendError(
                 "catalog must be prepared before it can be loaded"
             )
-        if len(os.listdir(catalogs_fd)) >= MAX_SLOTS:
-            raise commands.BackendError(
-                "catalog slot limit reached; archive retained slots first"
-            )
-        work_fd = storage.private_directory(
-            catalogs_fd, work_name, create=True
-        )
-        storage.write_record(work_fd, "started.json", identity)
-        phase = "stage_sources"
-        try:
-            tooling_fd = storage.private_directory(
-                work_fd, "tooling", create=True
-            )
-            os.close(tooling_fd)
-            for name in (*STAGED_FILES, *BUILD_FILES):
-                _write_file(tooling / name, sources[name])
-            _write_file(
-                tooling / ".env.catalog",
-                _environment(
-                    sources["deploy/env/catalog.env.example"],
-                    data_root=data_root,
-                    config=config,
-                    uid=os.geteuid(),
-                    gid=os.getegid(),
-                    project=project,
-                ),
-            )
-            phase = "build_hash_helper"
-            hash_image, hash_image_id = _build_hash_image(
-                tooling, sources, revision, runner
-            )
-            storage.write_record(
-                work_fd,
-                "hash-image.json",
-                {
-                    "image_id": hash_image_id,
-                    "reference": hash_image,
-                    "revision": revision,
-                    "sources": {
-                        name: hashlib.sha256(sources[name]).hexdigest()
-                        for name in BUILD_FILES
-                        if name.startswith("deploy/docker/opensearch/")
-                    },
-                    "base": APPROVED_OPENSEARCH_BASE,
-                },
-            )
-            phase = "bootstrap"
-            commands.command_output(
-                runner,
-                [
-                    "bash",
-                    "--noprofile",
-                    "--norc",
-                    str(tooling / "scripts/bootstrap-catalog.sh"),
-                    "--isolated-project",
-                    project,
-                    "--hash-image",
-                    hash_image,
-                    "--hash-image-id",
-                    hash_image_id,
-                ],
-                timeout=900,
-            )
-            data_fd = private_io.open_directory(data_root)
-            os.close(data_fd)
-            phase = "render_compose"
-            rendered = commands.command_output(
-                runner,
-                [
-                    "docker",
-                    "compose",
-                    "--project-name",
-                    project,
-                    "--project-directory",
-                    str(repo_root / "deploy/compose"),
-                    "--env-file",
-                    str(tooling / ".env.catalog"),
-                    "-f",
-                    str(tooling / "deploy/compose/compose.catalog.yaml"),
-                    "config",
-                    "--format",
-                    "json",
-                ],
-            )
-            compose = metadata_source.strict_json(rendered.encode("utf-8"))
-            phase = "validate_compose"
-            validate_compose(
-                compose,
-                repo_root=repo_root,
-                data_root=data_root,
-                project=project,
-                uid=os.geteuid(),
-                gid=os.getegid(),
-                policy_source=sources["scripts/validate_catalog_compose.py"],
-            )
-            private_io.verify_directory(state_fd, config.state_root)
-            private_io.verify_directory(
-                catalogs_fd, config.state_root / "catalogs"
-            )
-            private_io.verify_directory(work_fd, work_root)
-            storage.write_record(work_fd, "compose.json", compose)
-            plan = {
-                **identity,
-                "security_material_sha256": security_material_digest(
-                    data_root
-                ),
-                "compose_sha256": hashlib.sha256(
-                    metadata_source.canonical(compose) + b"\n"
-                ).hexdigest(),
-            }
-            storage.write_record(work_fd, "plan.json", plan)
-            return plan
-        except Exception as error:
-            storage.write_record(
-                work_fd,
-                "failure.json",
-                {
-                    "schema_version": 1,
-                    "status": "quarantined",
-                    "error_type": type(error).__name__,
-                    "phase": phase,
-                    "active_modified": False,
-                },
-            )
-            raise
+        return _create_slot(slot, state_fd, catalogs_fd)
     finally:
-        if work_fd is not None:
-            os.close(work_fd)
         if catalogs_fd is not None:
             os.close(catalogs_fd)
         os.close(state_fd)
