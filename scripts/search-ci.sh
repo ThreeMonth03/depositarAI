@@ -107,6 +107,7 @@ python3 -m unittest -v "${unittest_timing[@]}" \
   tests.unit.deployment.frontend.test_delivery \
   tests.unit.deployment.frontend.test_binding \
   tests.unit.deployment.frontend.test_publisher \
+  tests.unit.deployment.frontend.test_monitor_receipt \
   tests.unit.deployment.test_python_package_layout \
   tests.unit.deployment.test_product_module_boundaries \
   tests.unit.deployment.test_runtime_import_gate \
