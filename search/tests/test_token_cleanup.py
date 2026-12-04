@@ -4,6 +4,8 @@ from search.catalog.admin import (
     AdminAccess,
     AdminSession,
     VECTOR_TOKEN_LIFETIME_MINUTES,
+    _AdminHTML,
+    _CleanupNotes,
 )
 from search.catalog.errors import (
     FessBusy,
@@ -312,6 +314,57 @@ class TokenCleanupTests(unittest.TestCase):
         self.assertEqual(self.transport.count(create), 1)
         self.assertEqual(self.transport.count(BULK), 0)
         self.assertFalse(self.transport.token_active)
+
+
+class AdminHelperBoundaryTests(unittest.TestCase):
+    def test_html_controls_keep_defaults_and_ignore_controls_outside_forms(
+        self,
+    ):
+        parser = _AdminHTML()
+        parser.feed(
+            '<input name="outside"><form action="/a" method="POST">'
+            '<input name="n"><button name="b"></button>'
+            '<textarea name="t">v</textarea>'
+            '<input type="HIDDEN" name="h" value="1"></form>'
+            '<textarea name="late">x</textarea>'
+        )
+        parser.close()
+        self.assertEqual(len(parser.forms), 1)
+        self.assertEqual(parser.forms[0]["method"], "post")
+        self.assertEqual(
+            parser.forms[0]["controls"],
+            [
+                {"name": "n", "type": "text", "value": ""},
+                {"name": "b", "type": "submit", "value": ""},
+                {"name": "t", "type": "textarea", "value": "v"},
+                {"name": "h", "type": "hidden", "value": "1"},
+            ],
+        )
+
+    def test_html_nested_forms_rows_and_cells_still_fail(self):
+        for markup in (
+            "<form><form>",
+            "<table><tr><tr>",
+            "<table><tr><td><td>",
+        ):
+            with self.subTest(markup=markup):
+                with self.assertRaises(ProtocolError):
+                    _AdminHTML().feed(markup)
+
+    def test_cleanup_notes_keep_only_the_first_diagnostic(self):
+        notes = _CleanupNotes()
+        self.assertFalse(notes.failed)
+        notes.note(TokenCleanupError("first"), stage="token_journal")
+        notes.note(TransportError("second"), stage="logout")
+        self.assertTrue(notes.failed)
+        self.assertEqual(
+            notes.diagnostic,
+            {
+                "error_type": "TokenCleanupError",
+                "stage": "token_journal",
+                "cause": "cleanup_unverified",
+            },
+        )
 
 
 if __name__ == "__main__":
