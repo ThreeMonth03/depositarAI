@@ -463,6 +463,39 @@ class ProcessTests(unittest.TestCase):
                 finally:
                     tunnel.close()
 
+    def test_scan_ready_waits_for_complete_line_and_rejects_duplicate(self):
+        own = self.spawn("pass")
+        tunnel = demo.Tunnel(own, NONCE)
+        try:
+            tunnel.reader.join(timeout=5)
+            self.assertFalse(tunnel.reader.is_alive())
+            marker = b"DEPOSITAR_DEMO_READY_" + NONCE.encode("ascii")
+            pending = bytearray()
+            self.assertTrue(tunnel._scan_ready(pending, marker[:30]))
+            self.assertFalse(tunnel.ready.is_set())
+            self.assertTrue(tunnel._scan_ready(pending, marker[30:] + b"\r"))
+            self.assertFalse(tunnel.ready.is_set())
+            self.assertTrue(tunnel._scan_ready(pending, b"\n"))
+            self.assertTrue(tunnel.ready.is_set())
+            self.assertIsNone(tunnel.failure)
+            self.assertFalse(tunnel._scan_ready(pending, marker + b"\n"))
+            self.assertEqual(tunnel.failure, "forward_readiness_invalid")
+        finally:
+            tunnel.close()
+
+    def test_stderr_only_marker_never_signals_ready_or_failure(self):
+        own = self.spawn(
+            "import sys;sys.stderr.write('DEPOSITAR_DEMO_READY_'+'f'*64+'\\n')"
+        )
+        tunnel = demo.Tunnel(own, NONCE)
+        try:
+            tunnel.reader.join(timeout=5)
+            self.assertFalse(tunnel.reader.is_alive())
+            self.assertFalse(tunnel.ready.is_set())
+            self.assertIsNone(tunnel.failure)
+        finally:
+            tunnel.close()
+
     def test_cli_prints_fixed_errors_without_private_arguments(self):
         stdout, stderr = io.StringIO(), io.StringIO()
         with (
