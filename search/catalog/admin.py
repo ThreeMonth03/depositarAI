@@ -145,54 +145,66 @@ class _AdminHTML(HTMLParser):
     ) -> None:
         values = dict(attrs)
         if tag == "a":
-            href = values.get("href")
-            if href is not None:
-                self.links.append(href)
+            self._start_link(values)
         elif tag == "form":
-            if self._form is not None:
-                raise ProtocolError("nested Fess admin forms are not accepted")
-            self._form = {
-                "action": values.get("action"),
-                "method": (values.get("method") or "get").lower(),
-                "controls": [],
-            }
-            self.forms.append(self._form)
-        elif tag == "input" and self._form is not None:
-            self._form["controls"].append(
-                {
-                    "name": values.get("name"),
-                    "type": (values.get("type") or "text").lower(),
-                    "value": values.get("value") or "",
-                }
-            )
-        elif tag == "textarea" and self._form is not None:
+            self._start_form(values)
+        elif tag in ("input", "textarea", "button") and self._form is not None:
+            self._start_control(tag, values)
+        elif tag == "tr":
+            self._start_row(values)
+        elif tag in ("td", "th") and self._row is not None:
+            self._start_cell()
+
+    def _start_link(self, values: Mapping[str, Optional[str]]) -> None:
+        href = values.get("href")
+        if href is not None:
+            self.links.append(href)
+
+    def _start_form(self, values: Mapping[str, Optional[str]]) -> None:
+        if self._form is not None:
+            raise ProtocolError("nested Fess admin forms are not accepted")
+        self._form = {
+            "action": values.get("action"),
+            "method": (values.get("method") or "get").lower(),
+            "controls": [],
+        }
+        self.forms.append(self._form)
+
+    def _start_control(
+        self, tag: str, values: Mapping[str, Optional[str]]
+    ) -> None:
+        assert self._form is not None
+        if tag == "textarea":
             self._textarea = {
                 "name": values.get("name"),
                 "type": "textarea",
                 "parts": [],
             }
             self._form["controls"].append(self._textarea)
-        elif tag == "button" and self._form is not None:
-            self._form["controls"].append(
-                {
-                    "name": values.get("name"),
-                    "type": (values.get("type") or "submit").lower(),
-                    "value": values.get("value") or "",
-                }
+            return
+        default_type = "text" if tag == "input" else "submit"
+        self._form["controls"].append(
+            {
+                "name": values.get("name"),
+                "type": (values.get("type") or default_type).lower(),
+                "value": values.get("value") or "",
+            }
+        )
+
+    def _start_row(self, values: Mapping[str, Optional[str]]) -> None:
+        if self._row is not None:
+            raise ProtocolError(
+                "nested Fess admin table rows are not accepted"
             )
-        elif tag == "tr":
-            if self._row is not None:
-                raise ProtocolError(
-                    "nested Fess admin table rows are not accepted"
-                )
-            self._row = {"href": values.get("data-href"), "cells": []}
-            self.rows.append(self._row)
-        elif tag in ("td", "th") and self._row is not None:
-            if self._cell is not None:
-                raise ProtocolError(
-                    "nested Fess admin table cells are not accepted"
-                )
-            self._cell = []
+        self._row = {"href": values.get("data-href"), "cells": []}
+        self.rows.append(self._row)
+
+    def _start_cell(self) -> None:
+        if self._cell is not None:
+            raise ProtocolError(
+                "nested Fess admin table cells are not accepted"
+            )
+        self._cell = []
 
     def handle_data(self, data: str) -> None:
         if self._textarea is not None:
@@ -334,57 +346,61 @@ class AdminSession(FessSession):
         for page_number in range(1, MAX_ACCESS_TOKEN_PAGES + 1):
             path = "/admin/accesstoken/list/%d" % page_number
             parser = self._parse_admin_html(self._admin_html(path, deadline))
-            page_records: List[Tuple[str, str]] = []
-            for row in parser.rows:
-                href = row.get("href")
-                if href is None:
-                    continue
-                cells = row.get("cells")
-                if (
-                    not isinstance(cells, list)
-                    or not 1 <= len(cells) <= 16
-                    or not isinstance(cells[0], str)
-                    or not 1 <= len(cells[0]) <= 256
-                    or any(
-                        unicodedata.category(character) in ("Cc", "Cf")
-                        for character in cells[0]
-                    )
-                ):
-                    raise ProtocolError("Fess token listing row changed")
-                detail_path = self._token_detail_path(href)
-                if detail_path in seen_paths:
-                    raise ProtocolError(
-                        "Fess token listing contains a duplicate identifier"
-                    )
-                seen_paths.add(detail_path)
-                page_records.append((cells[0], detail_path))
-            if len(page_records) > ACCESS_TOKEN_PAGE_SIZE:
-                raise ProtocolError(
-                    "Fess token listing exceeded its pinned page size"
-                )
-            records.extend(page_records)
-
-            next_page = page_number + 1
-            next_path = "/admin/accesstoken/list/%d" % next_page
-            has_next = False
-            for href in parser.links:
-                split = urllib.parse.urlsplit(href)
-                if (
-                    split.scheme
-                    or split.netloc
-                    or split.query
-                    or split.fragment
-                ):
-                    continue
-                if split.path == next_path:
-                    has_next = True
-                elif split.path == "list/%d" % next_page:
-                    has_next = True
-            if not has_next:
+            records.extend(self._token_page_records(parser, seen_paths))
+            if not self._has_next_token_page(parser, page_number + 1):
                 return tuple(records)
             if page_number == MAX_ACCESS_TOKEN_PAGES:
                 raise ProtocolError("Fess token listing exceeded its page cap")
         raise ProtocolError("Fess token listing traversal did not terminate")
+
+    @staticmethod
+    def _token_row_name(cells: Any) -> str:
+        if (
+            not isinstance(cells, list)
+            or not 1 <= len(cells) <= 16
+            or not isinstance(cells[0], str)
+            or not 1 <= len(cells[0]) <= 256
+            or any(
+                unicodedata.category(character) in ("Cc", "Cf")
+                for character in cells[0]
+            )
+        ):
+            raise ProtocolError("Fess token listing row changed")
+        return cells[0]
+
+    def _token_page_records(
+        self, parser: _AdminHTML, seen_paths: set
+    ) -> List[Tuple[str, str]]:
+        page_records: List[Tuple[str, str]] = []
+        for row in parser.rows:
+            href = row.get("href")
+            if href is None:
+                continue
+            name = self._token_row_name(row.get("cells"))
+            detail_path = self._token_detail_path(href)
+            if detail_path in seen_paths:
+                raise ProtocolError(
+                    "Fess token listing contains a duplicate identifier"
+                )
+            seen_paths.add(detail_path)
+            page_records.append((name, detail_path))
+        if len(page_records) > ACCESS_TOKEN_PAGE_SIZE:
+            raise ProtocolError(
+                "Fess token listing exceeded its pinned page size"
+            )
+        return page_records
+
+    @staticmethod
+    def _has_next_token_page(parser: _AdminHTML, next_page: int) -> bool:
+        next_path = "/admin/accesstoken/list/%d" % next_page
+        has_next = False
+        for href in parser.links:
+            split = urllib.parse.urlsplit(href)
+            if split.scheme or split.netloc or split.query or split.fragment:
+                continue
+            if split.path in (next_path, "list/%d" % next_page):
+                has_next = True
+        return has_next
 
     def _listed_token_paths(
         self, token_name: str, deadline: Deadline
@@ -449,14 +465,9 @@ class AdminSession(FessSession):
             raise ProtocolError("Fess token detail is invalid")
         return token_id, token
 
-    def create_ephemeral_admin_token(
-        self,
-        nonce: str,
-        deadline: Deadline,
-        *,
-        utcnow: Callable[[], _datetime.datetime],
-        lifetime_minutes: int = TOKEN_LIFETIME_MINUTES,
-    ) -> Tuple[str, str, str]:
+    def _validate_token_request(
+        self, nonce: str, lifetime_minutes: int
+    ) -> None:
         self.require_admin()
         if NONCE_RE.fullmatch(nonce or "") is None:
             raise ConfigurationError(
@@ -469,14 +480,9 @@ class AdminSession(FessSession):
             raise ConfigurationError(
                 "ephemeral token lifetime is outside its allowlist"
             )
-        token_name = "depositar-import-" + nonce
-        if self._listed_token_paths(token_name, deadline):
-            raise TokenCleanupError(
-                "an import token with this nonce already exists"
-            )
-        create = self._parse_admin_html(
-            self._admin_html("/admin/accesstoken/createnew/", deadline)
-        )
+
+    @staticmethod
+    def _create_form_hidden_fields(create: _AdminHTML) -> Dict[str, str]:
         forms = []
         for form in create.forms:
             action = urllib.parse.urlsplit(str(form.get("action") or ""))
@@ -506,13 +512,39 @@ class AdminSession(FessSession):
             hidden[name] = value
         if not 1 <= len(hidden) <= 8 or hidden.get("crudMode") != "1":
             raise ProtocolError("Fess access-token create state changed")
+        return hidden
+
+    @staticmethod
+    def _token_expiry(
+        utcnow: Callable[[], _datetime.datetime], lifetime_minutes: int
+    ) -> str:
         now = utcnow()
         if not isinstance(now, _datetime.datetime) or now.tzinfo is None:
             raise ConfigurationError("utcnow must return an aware datetime")
-        expiry = (
+        return (
             now.astimezone(_datetime.timezone.utc)
             + _datetime.timedelta(minutes=lifetime_minutes)
         ).strftime("%Y-%m-%dT%H:%M:%S")
+
+    def create_ephemeral_admin_token(
+        self,
+        nonce: str,
+        deadline: Deadline,
+        *,
+        utcnow: Callable[[], _datetime.datetime],
+        lifetime_minutes: int = TOKEN_LIFETIME_MINUTES,
+    ) -> Tuple[str, str, str]:
+        self._validate_token_request(nonce, lifetime_minutes)
+        token_name = "depositar-import-" + nonce
+        if self._listed_token_paths(token_name, deadline):
+            raise TokenCleanupError(
+                "an import token with this nonce already exists"
+            )
+        create = self._parse_admin_html(
+            self._admin_html("/admin/accesstoken/createnew/", deadline)
+        )
+        hidden = self._create_form_hidden_fields(create)
+        expiry = self._token_expiry(utcnow, lifetime_minutes)
         hidden.update(
             {
                 "crudMode": "1",
@@ -774,6 +806,24 @@ class AdminSession(FessSession):
         raise TokenCleanupError("revoked access token still authenticates")
 
 
+class _CleanupNotes:
+    """Record whether cleanup failed, keeping only the first diagnostic."""
+
+    def __init__(self) -> None:
+        self.failed = False
+        self.diagnostic: Optional[Dict[str, str]] = None
+
+    def note(
+        self,
+        error: Optional[BaseException] = None,
+        *,
+        stage: str = "token_cleanup",
+    ) -> None:
+        if not self.failed:
+            self.diagnostic = _failure_detail(error, stage=stage)
+        self.failed = True
+
+
 class AdminAccess:
     """Own administrator credentials only for one bounded operation."""
 
@@ -906,108 +956,161 @@ class AdminAccess:
             yield session, token
         except BaseException as exc:
             primary = exc
-        cleanup_failed = False
-        cleanup_diagnostic = None
-
-        def note_cleanup_failure(error=None, *, stage="token_cleanup"):
-            nonlocal cleanup_failed, cleanup_diagnostic
-            if not cleanup_failed:
-                cleanup_diagnostic = _failure_detail(error, stage=stage)
-            cleanup_failed = True
-
+        notes = _CleanupNotes()
         if logged_in:
-            cleanup_deadline = Deadline(
-                min(
-                    self.clock() + MAX_TOKEN_CLEANUP_SECONDS, token_cleanup_end
-                ),
-                self.clock,
+            self._cleanup_session(
+                session,
+                token_name,
+                token_id,
+                token,
+                primary,
+                journal,
+                token_cleanup_end,
+                notes,
             )
-            token_deadline = Deadline(
-                cleanup_deadline.end - TOKEN_CLEANUP_LOGOUT_RESERVE_SECONDS,
-                self.clock,
-            )
-            try:
-                _vector_event(
-                    journal, "token-cleanup-intent", {"token_name": token_name}
-                )
-            except CatalogError as error:
-                # The durable create intent already obliges cleanup. Evidence
-                # failure must block a clean result, not strand a credential.
-                note_cleanup_failure(error, stage="token_journal")
-            creation_dispatched = session._token_creation_dispatched
-            if creation_dispatched and (token_id is None or token is None):
-                try:
-                    recovered = self._cleanup_retry(
-                        lambda: session.recover_ephemeral_token(
-                            token_name, token_deadline
-                        ),
-                        token_deadline,
-                    )
-                    if recovered is not None:
-                        token_id, token = recovered
-                except CatalogError as error:
-                    note_cleanup_failure(error, stage="token_recovery")
-            if token_id is not None and token is not None:
-                try:
-                    self._cleanup_token(
-                        session, token_name, token_id, token, token_deadline
-                    )
-                except CatalogError as error:
-                    note_cleanup_failure(error)
-            elif creation_dispatched and primary is not None:
-                # A failed create request may have committed.  Absence was
-                # established only when recovery completed successfully.
-                try:
-                    if self._cleanup_retry(
-                        lambda: session._listed_token_paths(
-                            token_name, token_deadline
-                        ),
-                        token_deadline,
-                    ):
-                        note_cleanup_failure(
-                            TokenCleanupError("cleanup token remains listed")
-                        )
-                except CatalogError as error:
-                    note_cleanup_failure(error)
-            if not cleanup_failed:
-                try:
-                    _vector_event(
-                        journal, "token-revoked", {"token_name": token_name}
-                    )
-                except CatalogError as error:
-                    note_cleanup_failure(error, stage="token_journal")
-            try:
-                _vector_event(journal, "logout-intent", {})
-            except CatalogError as error:
-                note_cleanup_failure(error, stage="token_journal")
-            try:
-                self._cleanup_retry(
-                    lambda: session.logout(cleanup_deadline), cleanup_deadline
-                )
-                _vector_event(journal, "session-logged-out", {})
-            except CatalogError as error:
-                note_cleanup_failure(error, stage="logout")
-            finally:
-                session._forget_session()
-        if cleanup_failed:
-            error = TokenCleanupError(
-                "ephemeral access-token cleanup could not be verified",
-                possibly_polluted=(
-                    session._document_bulk_dispatched
-                    or bool(getattr(primary, "possibly_polluted", False))
-                ),
-            )
-            error.primary_diagnostic = _failure_detail(primary)
-            error.cleanup_diagnostic = cleanup_diagnostic
-            _diagnosed(
-                error,
-                stage="token_cleanup",
-                cause=(
-                    cleanup_diagnostic["cause"]
-                    if cleanup_diagnostic is not None
-                    else "cleanup_unverified"
-                ),
-            )
-            raise error from None
+        if notes.failed:
+            raise self._cleanup_error(session, primary, notes) from None
         if primary is not None:
             raise primary
+
+    @staticmethod
+    def _journal_cleanup_event(
+        journal: Optional[VectorJournal],
+        event: str,
+        payload: Mapping[str, Any],
+        notes: "_CleanupNotes",
+    ) -> None:
+        try:
+            _vector_event(journal, event, payload)
+        except CatalogError as error:
+            notes.note(error, stage="token_journal")
+
+    def _cleanup_session(
+        self,
+        session: AdminSession,
+        token_name: str,
+        token_id: Optional[str],
+        token: Optional[str],
+        primary: Optional[BaseException],
+        journal: Optional[VectorJournal],
+        token_cleanup_end: float,
+        notes: "_CleanupNotes",
+    ) -> None:
+        cleanup_deadline = Deadline(
+            min(self.clock() + MAX_TOKEN_CLEANUP_SECONDS, token_cleanup_end),
+            self.clock,
+        )
+        token_deadline = Deadline(
+            cleanup_deadline.end - TOKEN_CLEANUP_LOGOUT_RESERVE_SECONDS,
+            self.clock,
+        )
+        # The durable create intent already obliges cleanup. Evidence
+        # failure must block a clean result, not strand a credential.
+        self._journal_cleanup_event(
+            journal, "token-cleanup-intent", {"token_name": token_name}, notes
+        )
+        creation_dispatched = session._token_creation_dispatched
+        if creation_dispatched and (token_id is None or token is None):
+            recovered = self._recover_cleanup_token(
+                session, token_name, token_deadline, notes
+            )
+            if recovered is not None:
+                token_id, token = recovered
+        if token_id is not None and token is not None:
+            try:
+                self._cleanup_token(
+                    session, token_name, token_id, token, token_deadline
+                )
+            except CatalogError as error:
+                notes.note(error)
+        elif creation_dispatched and primary is not None:
+            self._check_token_absent(
+                session, token_name, token_deadline, notes
+            )
+        if not notes.failed:
+            self._journal_cleanup_event(
+                journal, "token-revoked", {"token_name": token_name}, notes
+            )
+        self._journal_cleanup_event(journal, "logout-intent", {}, notes)
+        self._logout_cleanup(session, journal, cleanup_deadline, notes)
+
+    def _recover_cleanup_token(
+        self,
+        session: AdminSession,
+        token_name: str,
+        token_deadline: Deadline,
+        notes: "_CleanupNotes",
+    ) -> Optional[Tuple[str, str]]:
+        try:
+            return self._cleanup_retry(
+                lambda: session.recover_ephemeral_token(
+                    token_name, token_deadline
+                ),
+                token_deadline,
+            )
+        except CatalogError as error:
+            notes.note(error, stage="token_recovery")
+            return None
+
+    def _check_token_absent(
+        self,
+        session: AdminSession,
+        token_name: str,
+        token_deadline: Deadline,
+        notes: "_CleanupNotes",
+    ) -> None:
+        # A failed create request may have committed.  Absence was
+        # established only when recovery completed successfully.
+        try:
+            if self._cleanup_retry(
+                lambda: session._listed_token_paths(
+                    token_name, token_deadline
+                ),
+                token_deadline,
+            ):
+                notes.note(TokenCleanupError("cleanup token remains listed"))
+        except CatalogError as error:
+            notes.note(error)
+
+    def _logout_cleanup(
+        self,
+        session: AdminSession,
+        journal: Optional[VectorJournal],
+        cleanup_deadline: Deadline,
+        notes: "_CleanupNotes",
+    ) -> None:
+        try:
+            self._cleanup_retry(
+                lambda: session.logout(cleanup_deadline), cleanup_deadline
+            )
+            _vector_event(journal, "session-logged-out", {})
+        except CatalogError as error:
+            notes.note(error, stage="logout")
+        finally:
+            session._forget_session()
+
+    @staticmethod
+    def _cleanup_error(
+        session: AdminSession,
+        primary: Optional[BaseException],
+        notes: "_CleanupNotes",
+    ) -> TokenCleanupError:
+        cleanup_diagnostic = notes.diagnostic
+        error = TokenCleanupError(
+            "ephemeral access-token cleanup could not be verified",
+            possibly_polluted=(
+                session._document_bulk_dispatched
+                or bool(getattr(primary, "possibly_polluted", False))
+            ),
+        )
+        error.primary_diagnostic = _failure_detail(primary)
+        error.cleanup_diagnostic = cleanup_diagnostic
+        return _diagnosed(
+            error,
+            stage="token_cleanup",
+            cause=(
+                cleanup_diagnostic["cause"]
+                if cleanup_diagnostic is not None
+                else "cleanup_unverified"
+            ),
+        )
