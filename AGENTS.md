@@ -50,6 +50,12 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) for Issue, sub-issue and PR examples,
 - For shared contracts, test producer and consumer together. Fixture tests,
   real-model captures, human relevance judgments and deployment acceptance are
   different evidence; report which actually ran and what remains unknown.
+- For related changes, use separate, reviewable commits in one integration PR.
+  Assemble the batch on current `main` before running full CI and coordinate
+  merge order to avoid base-only reruns. Split work with different release
+  boundaries or materially different risk. Aim for about 1,000–2,000 changed
+  lines when the work fits the same scope. Keep final-head and post-merge
+  verification.
 - Write PR **Issue, Motivation, Method and Results** sections against the final
   diff. Map each acceptance criterion to evidence for the tested source version.
   Use concise examples, diffs, diagrams or sanitized screenshots where useful.

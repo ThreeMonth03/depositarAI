@@ -475,6 +475,55 @@ class WebsiteDeploymentTests(unittest.TestCase):
                 validate(value)
 
 
+def drift_intranet_origin(value, mutation):
+    """Apply one project, access-mode or origin mutation."""
+    web = value["services"]["web"]
+    if mutation == "project":
+        value["name"] = "depositar-search-web"
+    elif mutation == "missing-mode":
+        web["environment"].pop("WEB_ACCESS_MODE")
+    elif mutation == "public-origin":
+        web["environment"]["WEB_ORIGIN"] = "http://8.8.8.8:18082"
+
+
+def drift_intranet_ports(value, mutation):
+    """Apply one published-port or network mutation."""
+    web = value["services"]["web"]
+    nginx = value["services"]["web-nginx"]
+    if mutation == "bind-ip":
+        nginx["ports"][0]["host_ip"] = "0.0.0.0"
+    elif mutation == "bind-port":
+        nginx["ports"][0]["published"] = "18081"
+    elif mutation == "udp":
+        nginx["ports"][0]["protocol"] = "udp"
+    elif mutation == "extra-port":
+        nginx["ports"].append(copy.deepcopy(nginx["ports"][0]))
+    elif mutation == "backend-port":
+        web["ports"] = [{"target": 8000, "published": "18083"}]
+    elif mutation == "extra-network":
+        value["networks"]["other-service"] = {"external": True}
+
+
+def drift_intranet_mount(value, mutation, access_file):
+    """Apply one admission-file bind-mount mutation."""
+    nginx = value["services"]["web-nginx"]
+    mount = nginx["volumes"][0]
+    if mutation == "missing-mount":
+        nginx["volumes"] = []
+    elif mutation == "extra-mount":
+        nginx["volumes"].append(copy.deepcopy(mount))
+    elif mutation == "mount-target":
+        mount["target"] = "/etc/nginx/nginx.conf"
+    elif mutation == "mount-relative":
+        mount["source"] = "intranet-allow.conf"
+    elif mutation == "mount-name":
+        mount["source"] = str(access_file.parent / "other.conf")
+    elif mutation == "mount-writable":
+        mount["read_only"] = False
+    elif mutation == "mount-auto-create":
+        mount["bind"]["create_host_path"] = True
+
+
 class IntranetDeploymentTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -539,19 +588,33 @@ class IntranetDeploymentTests(unittest.TestCase):
         )
         self.assertEqual(0o444, self.access_file.stat().st_mode & 0o777)
 
+    def reject_before_writing(self, value, mutation):
+        with (
+            self.subTest(mutation=mutation),
+            self.assertRaises(ValueError),
+        ):
+            validate(value, intranet=True, prepare=True)
+        self.assertFalse(self.access_file.exists(), mutation)
+
     def test_entry_rejects_origin_bind_mount_and_runtime_drift_before_writing(
         self,
     ):
+        for mutation in ("project", "missing-mode", "public-origin"):
+            value = copy.deepcopy(self.config)
+            drift_intranet_origin(value, mutation)
+            self.reject_before_writing(value, mutation)
         for mutation in (
-            "project",
-            "missing-mode",
-            "public-origin",
             "bind-ip",
             "bind-port",
             "udp",
             "extra-port",
             "backend-port",
             "extra-network",
+        ):
+            value = copy.deepcopy(self.config)
+            drift_intranet_ports(value, mutation)
+            self.reject_before_writing(value, mutation)
+        for mutation in (
             "missing-mount",
             "extra-mount",
             "mount-target",
@@ -561,47 +624,8 @@ class IntranetDeploymentTests(unittest.TestCase):
             "mount-auto-create",
         ):
             value = copy.deepcopy(self.config)
-            web = value["services"]["web"]
-            nginx = value["services"]["web-nginx"]
-            mount = nginx["volumes"][0]
-            if mutation == "project":
-                value["name"] = "depositar-search-web"
-            elif mutation == "missing-mode":
-                web["environment"].pop("WEB_ACCESS_MODE")
-            elif mutation == "public-origin":
-                web["environment"]["WEB_ORIGIN"] = "http://8.8.8.8:18082"
-            elif mutation == "bind-ip":
-                nginx["ports"][0]["host_ip"] = "0.0.0.0"
-            elif mutation == "bind-port":
-                nginx["ports"][0]["published"] = "18081"
-            elif mutation == "udp":
-                nginx["ports"][0]["protocol"] = "udp"
-            elif mutation == "extra-port":
-                nginx["ports"].append(copy.deepcopy(nginx["ports"][0]))
-            elif mutation == "backend-port":
-                web["ports"] = [{"target": 8000, "published": "18083"}]
-            elif mutation == "extra-network":
-                value["networks"]["other-service"] = {"external": True}
-            elif mutation == "missing-mount":
-                nginx["volumes"] = []
-            elif mutation == "extra-mount":
-                nginx["volumes"].append(copy.deepcopy(mount))
-            elif mutation == "mount-target":
-                mount["target"] = "/etc/nginx/nginx.conf"
-            elif mutation == "mount-relative":
-                mount["source"] = "intranet-allow.conf"
-            elif mutation == "mount-name":
-                mount["source"] = str(self.access_file.parent / "other.conf")
-            elif mutation == "mount-writable":
-                mount["read_only"] = False
-            elif mutation == "mount-auto-create":
-                mount["bind"]["create_host_path"] = True
-            with (
-                self.subTest(mutation=mutation),
-                self.assertRaises(ValueError),
-            ):
-                validate(value, intranet=True, prepare=True)
-            self.assertFalse(self.access_file.exists(), mutation)
+            drift_intranet_mount(value, mutation, self.access_file)
+            self.reject_before_writing(value, mutation)
 
     def test_intranet_requires_explicit_canonical_private_client_cidrs(self):
         for cidrs in (
