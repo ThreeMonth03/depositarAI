@@ -426,6 +426,64 @@ def _cleanup_directory_entry(
         os.rmdir(name, dir_fd=root_fd)
 
 
+def _check_portable_reservation(destination_fd: int) -> None:
+    metadata = os.fstat(destination_fd)
+    if (
+        not stat.S_ISDIR(metadata.st_mode)
+        or metadata.st_uid != os.geteuid()
+        or stat.S_IMODE(metadata.st_mode) != 0o700
+    ):
+        raise policy.BundleError(
+            "portable bundle publication reservation is unsafe"
+        )
+
+
+def _move_portable_artifacts(source_fd: int, destination_fd: int) -> None:
+    """Move the fsynced artifacts, then seal the destination to 0500."""
+
+    # The staging directory was sealed to 0500 before its final fsync.
+    # Directory-entry moves require owner write permission; consumers never
+    # reference this random private staging name.
+    os.fchmod(source_fd, 0o700)
+    for name in policy.ARTIFACT_NAMES + (policy.MANIFEST_NAME,):
+        os.rename(
+            name,
+            name,
+            src_dir_fd=source_fd,
+            dst_dir_fd=destination_fd,
+        )
+    _fsync_directory(destination_fd)
+    os.fchmod(destination_fd, 0o500)
+    _fsync_directory(destination_fd)
+
+
+def _retire_portable_staging(
+    root_fd: int, source: str, source_fd: int
+) -> None:
+    if os.listdir(source_fd):
+        raise policy.BundleError(
+            "portable publication left unexpected staging entries"
+        )
+    source_named = os.stat(source, dir_fd=root_fd, follow_symlinks=False)
+    if _inode_identity(source_named) != _inode_identity(os.fstat(source_fd)):
+        raise policy.BundleError(
+            "staging directory changed during portable publication"
+        )
+    os.rmdir(source, dir_fd=root_fd)
+
+
+def _discard_portable_reservation(
+    root_fd: int, destination: str, destination_fd: int
+) -> None:
+    try:
+        os.fchmod(destination_fd, 0o700)
+        _cleanup_directory_entry(root_fd, destination, destination_fd)
+    except OSError:
+        # Keep an owner-only, non-consumer-accepted reservation for
+        # explicit inspection; never guess that it is safe to publish.
+        pass
+
+
 def _portable_publish_directory(
     root_fd: int,
     source: str,
@@ -453,52 +511,14 @@ def _portable_publish_directory(
             "portable bundle publication reservation changed "
             "while it was opened",
         )
-        metadata = os.fstat(destination_fd)
-        if (
-            not stat.S_ISDIR(metadata.st_mode)
-            or metadata.st_uid != os.geteuid()
-            or stat.S_IMODE(metadata.st_mode) != 0o700
-        ):
-            raise policy.BundleError(
-                "portable bundle publication reservation is unsafe"
-            )
-        # The staging directory was sealed to 0500 before its final fsync.
-        # Directory-entry moves require owner write permission; consumers never
-        # reference this random private staging name.
-        os.fchmod(source_fd, 0o700)
-        for name in policy.ARTIFACT_NAMES + (policy.MANIFEST_NAME,):
-            os.rename(
-                name,
-                name,
-                src_dir_fd=source_fd,
-                dst_dir_fd=destination_fd,
-            )
-        _fsync_directory(destination_fd)
-        os.fchmod(destination_fd, 0o500)
-        _fsync_directory(destination_fd)
-        if os.listdir(source_fd):
-            raise policy.BundleError(
-                "portable publication left unexpected staging entries"
-            )
-        source_named = os.stat(source, dir_fd=root_fd, follow_symlinks=False)
-        if _inode_identity(source_named) != _inode_identity(
-            os.fstat(source_fd)
-        ):
-            raise policy.BundleError(
-                "staging directory changed during portable publication"
-            )
-        os.rmdir(source, dir_fd=root_fd)
+        _check_portable_reservation(destination_fd)
+        _move_portable_artifacts(source_fd, destination_fd)
+        _retire_portable_staging(root_fd, source, source_fd)
     except Exception as exc:
         if isinstance(exc, FileExistsError) and not created:
             raise
         if destination_fd is not None:
-            try:
-                os.fchmod(destination_fd, 0o700)
-                _cleanup_directory_entry(root_fd, destination, destination_fd)
-            except OSError:
-                # Keep an owner-only, non-consumer-accepted reservation for
-                # explicit inspection; never guess that it is safe to publish.
-                pass
+            _discard_portable_reservation(root_fd, destination, destination_fd)
         if isinstance(exc, FileExistsError):
             raise policy.BundleError(
                 "portable publication encountered "

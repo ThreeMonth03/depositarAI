@@ -33,31 +33,43 @@ def sha256_bytes(value: bytes) -> str:
     return hashlib.sha256(value).hexdigest()
 
 
+def _string_state(byte: int, escaped: bool) -> Tuple[bool, bool]:
+    """Return ``(in_string, escaped)`` after one byte inside a JSON string."""
+
+    if escaped:
+        return True, False
+    if byte == 0x5C:
+        return True, True
+    return byte != 0x22, False
+
+
+def _depth_after(depth: int, byte: int) -> int:
+    """Apply one structural byte outside a string to the nesting depth."""
+
+    if byte in (0x7B, 0x5B):
+        depth += 1
+        if depth > policy.MAX_NESTING:
+            raise policy.BundleError(
+                "JSON nesting exceeds the configured limit"
+            )
+    elif byte in (0x7D, 0x5D):
+        depth -= 1
+        if depth < 0:
+            raise policy.BundleError("malformed JSON nesting")
+    return depth
+
+
 def check_json_nesting(data: bytes) -> None:
     depth = 0
     in_string = False
     escaped = False
     for byte in data:
         if in_string:
-            if escaped:
-                escaped = False
-            elif byte == 0x5C:
-                escaped = True
-            elif byte == 0x22:
-                in_string = False
-            continue
-        if byte == 0x22:
+            in_string, escaped = _string_state(byte, escaped)
+        elif byte == 0x22:
             in_string = True
-        elif byte in (0x7B, 0x5B):
-            depth += 1
-            if depth > policy.MAX_NESTING:
-                raise policy.BundleError(
-                    "JSON nesting exceeds the configured limit"
-                )
-        elif byte in (0x7D, 0x5D):
-            depth -= 1
-            if depth < 0:
-                raise policy.BundleError("malformed JSON nesting")
+        else:
+            depth = _depth_after(depth, byte)
 
 
 def reject_json_constant(value: str) -> Any:
