@@ -249,6 +249,21 @@ class VectorPassReport:
         }
 
 
+@dataclass
+class _VectorJobAttempt:
+    """Durable-intent latches and evidence of one non-retried vector start.
+
+    The latches are set in the exact order the state machine requires and
+    survive a failure at any point, because recovery is derived from them.
+    """
+
+    scheduler_may_be_enabled: bool = False
+    start_dispatched: bool = False
+    start_response_confirmed: bool = False
+    declared_job_id: Optional[str] = None
+    completed: Optional[Mapping[str, Any]] = None
+
+
 class VectorBuilder:
     """Run and verify bounded vector jobs with durable recovery evidence."""
 
@@ -503,111 +518,171 @@ class VectorBuilder:
     ) -> bool:
         recovery = recovery_deadline
         try:
-            response = session.scheduler_setting(token, scheduler_id, recovery)
-            setting = response.get("setting")
-            if not isinstance(setting, Mapping):
-                raise VectorBuildError("scheduler recovery detail is invalid")
-            availability = setting.get("available")
-            if availability not in ("true", "false"):
-                raise VectorBuildError("scheduler recovery state is invalid")
-            checked = self._scheduler_detail(
-                response,
-                scheduler_id,
-                expected_available=availability,
+            self._disable_recovered_scheduler(
+                session, token, scheduler_id, recovery
             )
-            # Disable first.  A launchNow() call may have been accepted but not
-            # reached isExecutingNow when its HTTP response was lost.  Waiting
-            # for one false running sample before disabling cannot distinguish
-            # that queued launch from genuine quiescence.
-            if checked["available"] == "true":
-                self._set_vector_scheduler_available(
-                    session, token, scheduler_id, "false", recovery
-                )
-
             if stop_job_id is not None:
-                # stopNow is non-idempotent. Dispatch it once, only after the
-                # start response bound this scheduler to an exact job-log ID.
-                # A lost stop response is resolved from state, never by retry.
-                evidence_ok = True
-                try:
-                    _vector_event(
-                        journal,
-                        "scheduler-stop-intent",
-                        {"scheduler_id": scheduler_id, "job_id": stop_job_id},
-                    )
-                except CatalogError:
-                    # The durable start intent also obliges bounded recovery.
-                    # Continue emergency cleanup, but never report it as clean.
-                    evidence_ok = False
-                try:
-                    session.stop_scheduler(token, scheduler_id, recovery)
-                except CatalogError:
-                    pass
-
-                while True:
-                    terminal = False
-                    try:
-                        rows = self._job_rows(
-                            session.job_logs(token, stop_job_id, recovery),
-                            stop_job_id,
-                        )
-                        if len(rows) == 1:
-                            terminal = self._terminal_vector_job(
-                                rows[0], stop_job_id
-                            )
-                    except CatalogError:
-                        terminal = False
-                    try:
-                        response = session.scheduler_setting(
-                            token, scheduler_id, recovery
-                        )
-                        checked = self._scheduler_detail(
-                            response,
-                            scheduler_id,
-                            expected_available="false",
-                        )
-                        stopped = checked["running"] is False
-                    except CatalogError:
-                        stopped = False
-                    if terminal and stopped:
-                        return evidence_ok
-                    self.access.sleep(recovery.remaining(float(poll_seconds)))
-
-            quiet_since: Optional[float] = None
-            while True:
-                response = session.scheduler_setting(
-                    token, scheduler_id, recovery
-                )
-                checked = self._scheduler_detail(
-                    response,
+                return self._stop_recovered_job(
+                    session,
+                    token,
                     scheduler_id,
-                    expected_available="false",
+                    stop_job_id,
+                    poll_seconds,
+                    recovery,
+                    journal,
                 )
-                if checked["running"] is True:
-                    quiet_since = None
-                elif not require_quiescence:
-                    return True
-                elif quiet_since is None:
-                    quiet_since = self.access.clock()
-                else:
-                    quiet_remaining = VECTOR_START_QUIESCENCE_SECONDS - (
-                        self.access.clock() - quiet_since
-                    )
-                    if quiet_remaining <= 0:
-                        return True
-                wait = float(poll_seconds)
-                if quiet_since is not None:
-                    wait = min(
-                        wait,
-                        max(
-                            0.001,
-                            VECTOR_START_QUIESCENCE_SECONDS
-                            - (self.access.clock() - quiet_since),
-                        ),
-                    )
-                self.access.sleep(recovery.remaining(wait))
+            return self._await_scheduler_idle(
+                session,
+                token,
+                scheduler_id,
+                poll_seconds,
+                recovery,
+                require_quiescence,
+            )
         except CatalogError:
             return False
+
+    def _disable_recovered_scheduler(
+        self,
+        session: AdminSession,
+        token: str,
+        scheduler_id: str,
+        recovery: Deadline,
+    ) -> None:
+        response = session.scheduler_setting(token, scheduler_id, recovery)
+        setting = response.get("setting")
+        if not isinstance(setting, Mapping):
+            raise VectorBuildError("scheduler recovery detail is invalid")
+        availability = setting.get("available")
+        if availability not in ("true", "false"):
+            raise VectorBuildError("scheduler recovery state is invalid")
+        checked = self._scheduler_detail(
+            response,
+            scheduler_id,
+            expected_available=availability,
+        )
+        # Disable first.  A launchNow() call may have been accepted but not
+        # reached isExecutingNow when its HTTP response was lost.  Waiting
+        # for one false running sample before disabling cannot distinguish
+        # that queued launch from genuine quiescence.
+        if checked["available"] == "true":
+            self._set_vector_scheduler_available(
+                session, token, scheduler_id, "false", recovery
+            )
+
+    def _stop_recovered_job(
+        self,
+        session: AdminSession,
+        token: str,
+        scheduler_id: str,
+        stop_job_id: str,
+        poll_seconds: float,
+        recovery: Deadline,
+        journal: Optional[VectorJournal],
+    ) -> bool:
+        # stopNow is non-idempotent. Dispatch it once, only after the
+        # start response bound this scheduler to an exact job-log ID.
+        # A lost stop response is resolved from state, never by retry.
+        evidence_ok = True
+        try:
+            _vector_event(
+                journal,
+                "scheduler-stop-intent",
+                {"scheduler_id": scheduler_id, "job_id": stop_job_id},
+            )
+        except CatalogError:
+            # The durable start intent also obliges bounded recovery.
+            # Continue emergency cleanup, but never report it as clean.
+            evidence_ok = False
+        try:
+            session.stop_scheduler(token, scheduler_id, recovery)
+        except CatalogError:
+            pass
+
+        while True:
+            terminal = self._job_is_terminal(
+                session, token, stop_job_id, recovery
+            )
+            stopped = self._scheduler_is_stopped(
+                session, token, scheduler_id, recovery
+            )
+            if terminal and stopped:
+                return evidence_ok
+            self.access.sleep(recovery.remaining(float(poll_seconds)))
+
+    def _job_is_terminal(
+        self,
+        session: AdminSession,
+        token: str,
+        job_id: str,
+        recovery: Deadline,
+    ) -> bool:
+        try:
+            rows = self._job_rows(
+                session.job_logs(token, job_id, recovery), job_id
+            )
+            return len(rows) == 1 and self._terminal_vector_job(
+                rows[0], job_id
+            )
+        except CatalogError:
+            return False
+
+    def _scheduler_is_stopped(
+        self,
+        session: AdminSession,
+        token: str,
+        scheduler_id: str,
+        recovery: Deadline,
+    ) -> bool:
+        try:
+            checked = self._scheduler_detail(
+                session.scheduler_setting(token, scheduler_id, recovery),
+                scheduler_id,
+                expected_available="false",
+            )
+            return checked["running"] is False
+        except CatalogError:
+            return False
+
+    def _await_scheduler_idle(
+        self,
+        session: AdminSession,
+        token: str,
+        scheduler_id: str,
+        poll_seconds: float,
+        recovery: Deadline,
+        require_quiescence: bool,
+    ) -> bool:
+        quiet_since: Optional[float] = None
+        while True:
+            checked = self._scheduler_detail(
+                session.scheduler_setting(token, scheduler_id, recovery),
+                scheduler_id,
+                expected_available="false",
+            )
+            if checked["running"] is True:
+                quiet_since = None
+            elif not require_quiescence:
+                return True
+            elif quiet_since is None:
+                quiet_since = self.access.clock()
+            elif (
+                VECTOR_START_QUIESCENCE_SECONDS
+                - (self.access.clock() - quiet_since)
+                <= 0
+            ):
+                return True
+            wait = float(poll_seconds)
+            if quiet_since is not None:
+                wait = min(
+                    wait,
+                    max(
+                        0.001,
+                        VECTOR_START_QUIESCENCE_SECONDS
+                        - (self.access.clock() - quiet_since),
+                    ),
+                )
+            self.access.sleep(recovery.remaining(wait))
 
     def _run_vector_job(
         self,
@@ -637,76 +712,22 @@ class VectorBuilder:
             raise VectorBuildError(
                 "vector scheduler is not disabled and stopped"
             )
-        declared_job_id: Optional[str] = None
-        completed: Optional[Mapping[str, Any]] = None
+        attempt = _VectorJobAttempt()
         failure: Optional[CatalogError] = None
-        scheduler_may_be_enabled = False
-        start_dispatched = False
-        start_response_confirmed = False
         try:
-            _vector_event(
+            job_id = self._enable_and_start_vector_job(
+                session, token, scheduler_id, deadline, journal, attempt
+            )
+            self._await_vector_job_completion(
+                session,
+                token,
+                scheduler_id,
+                job_id,
+                deadline,
+                poll_seconds,
                 journal,
-                "scheduler-enable-intent",
-                {"scheduler_id": scheduler_id},
+                attempt,
             )
-            scheduler_may_be_enabled = True
-            enabled = self._set_vector_scheduler_available(
-                session, token, scheduler_id, "true", deadline
-            )
-            if enabled["running"] is not False:
-                raise VectorBuildError(
-                    "vector scheduler became active before explicit start"
-                )
-            _vector_event(
-                journal, "scheduler-enabled", {"scheduler_id": scheduler_id}
-            )
-            # The asynchronous Fess monitor registers DB-enabled schedules.
-            # Never retry a start, including a generic status-9 response.
-            self.access.sleep(deadline.remaining(VECTOR_REGISTRATION_SECONDS))
-            _vector_event(
-                journal, "job-start-intent", {"scheduler_id": scheduler_id}
-            )
-            start_dispatched = True
-            start_response = session.start_scheduler(
-                token, scheduler_id, deadline
-            )
-            if start_response.get("status") != 0:
-                raise VectorBuildError("vector scheduler start failed")
-            raw_declared_job_id = start_response.get("job_log_id")
-            if (
-                not isinstance(raw_declared_job_id, str)
-                or ID_RE.fullmatch(raw_declared_job_id) is None
-            ):
-                raise VectorBuildError(
-                    "vector scheduler returned an invalid new job ID"
-                )
-            declared_job_id = raw_declared_job_id
-            start_response_confirmed = True
-            _vector_event(
-                journal,
-                "job-started",
-                {"scheduler_id": scheduler_id, "job_id": declared_job_id},
-            )
-            while True:
-                deadline.remaining(self.access.request_timeout)
-                rows = self._job_rows(
-                    session.job_logs(token, declared_job_id, deadline),
-                    declared_job_id,
-                )
-                if rows and self._completed_vector_job(
-                    rows[0], declared_job_id
-                ):
-                    completed = rows[0]
-                    _vector_event(
-                        journal,
-                        "job-completed",
-                        {
-                            "scheduler_id": scheduler_id,
-                            "job_id": declared_job_id,
-                        },
-                    )
-                    break
-                self.access.sleep(float(poll_seconds))
         except CatalogError as exc:
             failure = exc
         recovery_deadline = Deadline(
@@ -716,48 +737,19 @@ class VectorBuilder:
             ),
             self.access.clock,
         )
-        evidence_ok = True
-        if scheduler_may_be_enabled:
-            try:
-                _vector_event(
-                    journal,
-                    "scheduler-restore-intent",
-                    {"scheduler_id": scheduler_id, "job_id": declared_job_id},
-                )
-            except CatalogError:
-                evidence_ok = False
-            scheduler_safe = self._restore_vector_scheduler(
-                session,
-                token,
-                scheduler_id,
-                float(poll_seconds),
-                recovery_deadline=recovery_deadline,
-                require_quiescence=start_dispatched
-                and not start_response_confirmed,
-                stop_job_id=(
-                    declared_job_id
-                    if failure is not None and start_response_confirmed
-                    else None
-                ),
-                journal=journal,
-            )
-        else:
-            scheduler_safe = True
-        if start_dispatched and not start_response_confirmed:
-            # Quiescence is not proof of termination without an exact job ID.
-            scheduler_safe = False
-        if scheduler_safe and scheduler_may_be_enabled:
-            try:
-                _vector_event(
-                    journal,
-                    "scheduler-restored",
-                    {"scheduler_id": scheduler_id, "job_id": declared_job_id},
-                )
-            except CatalogError:
-                evidence_ok = False
+        scheduler_safe, evidence_ok = self._recover_vector_job_scheduler(
+            session,
+            token,
+            scheduler_id,
+            float(poll_seconds),
+            recovery_deadline,
+            journal,
+            attempt,
+            failed=failure is not None,
+        )
         if (
             failure is not None
-            or completed is None
+            or attempt.completed is None
             or not scheduler_safe
             or not evidence_ok
         ):
@@ -766,7 +758,147 @@ class VectorBuilder:
                 "could not be re-established",
                 possibly_polluted=not scheduler_safe,
             ) from None
-        return completed, scheduler_id
+        return attempt.completed, scheduler_id
+
+    def _enable_and_start_vector_job(
+        self,
+        session: AdminSession,
+        token: str,
+        scheduler_id: str,
+        deadline: Deadline,
+        journal: Optional[VectorJournal],
+        attempt: _VectorJobAttempt,
+    ) -> str:
+        # Each latch is set only after its durable intent event, and before
+        # the request it covers, so recovery never misses an ambiguous call.
+        _vector_event(
+            journal,
+            "scheduler-enable-intent",
+            {"scheduler_id": scheduler_id},
+        )
+        attempt.scheduler_may_be_enabled = True
+        enabled = self._set_vector_scheduler_available(
+            session, token, scheduler_id, "true", deadline
+        )
+        if enabled["running"] is not False:
+            raise VectorBuildError(
+                "vector scheduler became active before explicit start"
+            )
+        _vector_event(
+            journal, "scheduler-enabled", {"scheduler_id": scheduler_id}
+        )
+        # The asynchronous Fess monitor registers DB-enabled schedules.
+        # Never retry a start, including a generic status-9 response.
+        self.access.sleep(deadline.remaining(VECTOR_REGISTRATION_SECONDS))
+        _vector_event(
+            journal, "job-start-intent", {"scheduler_id": scheduler_id}
+        )
+        attempt.start_dispatched = True
+        start_response = session.start_scheduler(token, scheduler_id, deadline)
+        if start_response.get("status") != 0:
+            raise VectorBuildError("vector scheduler start failed")
+        raw_declared_job_id = start_response.get("job_log_id")
+        if (
+            not isinstance(raw_declared_job_id, str)
+            or ID_RE.fullmatch(raw_declared_job_id) is None
+        ):
+            raise VectorBuildError(
+                "vector scheduler returned an invalid new job ID"
+            )
+        attempt.declared_job_id = raw_declared_job_id
+        attempt.start_response_confirmed = True
+        _vector_event(
+            journal,
+            "job-started",
+            {"scheduler_id": scheduler_id, "job_id": raw_declared_job_id},
+        )
+        return raw_declared_job_id
+
+    def _await_vector_job_completion(
+        self,
+        session: AdminSession,
+        token: str,
+        scheduler_id: str,
+        job_id: str,
+        deadline: Deadline,
+        poll_seconds: float,
+        journal: Optional[VectorJournal],
+        attempt: _VectorJobAttempt,
+    ) -> None:
+        while True:
+            deadline.remaining(self.access.request_timeout)
+            rows = self._job_rows(
+                session.job_logs(token, job_id, deadline), job_id
+            )
+            if rows and self._completed_vector_job(rows[0], job_id):
+                attempt.completed = rows[0]
+                _vector_event(
+                    journal,
+                    "job-completed",
+                    {"scheduler_id": scheduler_id, "job_id": job_id},
+                )
+                return
+            self.access.sleep(float(poll_seconds))
+
+    def _recover_vector_job_scheduler(
+        self,
+        session: AdminSession,
+        token: str,
+        scheduler_id: str,
+        poll_seconds: float,
+        recovery_deadline: Deadline,
+        journal: Optional[VectorJournal],
+        attempt: _VectorJobAttempt,
+        *,
+        failed: bool,
+    ) -> Tuple[bool, bool]:
+        """Return ``(scheduler_safe, evidence_ok)`` after bounded recovery."""
+
+        evidence_ok = True
+        scheduler_safe = True
+        if attempt.scheduler_may_be_enabled:
+            try:
+                _vector_event(
+                    journal,
+                    "scheduler-restore-intent",
+                    {
+                        "scheduler_id": scheduler_id,
+                        "job_id": attempt.declared_job_id,
+                    },
+                )
+            except CatalogError:
+                evidence_ok = False
+            scheduler_safe = self._restore_vector_scheduler(
+                session,
+                token,
+                scheduler_id,
+                poll_seconds,
+                recovery_deadline=recovery_deadline,
+                require_quiescence=attempt.start_dispatched
+                and not attempt.start_response_confirmed,
+                stop_job_id=(
+                    attempt.declared_job_id
+                    if failed and attempt.start_response_confirmed
+                    else None
+                ),
+                journal=journal,
+            )
+        if attempt.start_dispatched and not attempt.start_response_confirmed:
+            # Quiescence is not proof of termination without an exact job ID.
+            scheduler_safe = False
+        if scheduler_safe and attempt.scheduler_may_be_enabled:
+            try:
+                _vector_event(
+                    journal,
+                    "scheduler-restored",
+                    {
+                        "scheduler_id": scheduler_id,
+                        "job_id": attempt.declared_job_id,
+                    },
+                )
+            except CatalogError:
+                evidence_ok = False
+        return scheduler_safe, evidence_ok
 
     def _progress_snapshot(
         self, session: AdminSession, token: str, deadline: Deadline
