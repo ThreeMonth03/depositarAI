@@ -85,6 +85,7 @@ CI 使用相同入口與根目錄設定；只掛載部分來源的網站與曆�
 - `search/operations/deployment/inference.py`、`inference_runtime.py`、
   `runtime_docker.py`。
 - `tests/unit/deployment/test_inference.py`。
+- `tests/unit/deployment/release/test_host.py`。
 - `search/operations/deployment/gpu` 的完整目錄。
 - `search/operations/deployment/credentials.py`。
 - `search/operations/deployment/gateway/probe_runtime.py`、`activation.py` 與
