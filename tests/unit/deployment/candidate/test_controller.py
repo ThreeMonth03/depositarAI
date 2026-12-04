@@ -69,6 +69,18 @@ class FakeDocker:
     def call(self, arguments, *, timeout=30):
         args = list(arguments)
         self.calls.append(args)
+        for family in (
+            self.list_resources,
+            self.inspect_resources,
+            self.remove_resources,
+            self.compose_resources,
+        ):
+            output = family(args)
+            if output is not None:
+                return output
+        raise AssertionError(f"unexpected Docker operation: {args}")
+
+    def list_resources(self, args):
         if args[0] == "ps":
             project = args[-1].split("label=com.docker.compose.project=", 1)[1]
             identifiers = [
@@ -87,6 +99,9 @@ class FakeDocker:
                 for n in self.networks
                 if n["Name"].startswith(prefix)
             )
+        return None
+
+    def inspect_resources(self, args):
         if args[0] == "inspect":
             rows = [
                 r
@@ -111,6 +126,9 @@ class FakeDocker:
                 changed[0]["Id"] = "e" * 64
                 return self.encoded(changed)
             return self.encoded(rows)
+        return None
+
+    def remove_resources(self, args):
         if args[:2] == ["rm", "--force"]:
             if args[2] == self.fail_removal:
                 raise OSError("simulated interrupted cleanup")
@@ -123,6 +141,9 @@ class FakeDocker:
             self.mutations.append(args)
             self.networks[:] = [n for n in self.networks if n["Id"] != args[2]]
             return b""
+        return None
+
+    def compose_resources(self, args):
         if args[0] == "compose" and "create" in args:
             self.mutations.append(args)
             self.rows.extend(copy.deepcopy(self.seed_rows))
@@ -131,7 +152,7 @@ class FakeDocker:
         if args[0] == "compose" and "start" in args:
             self.mutations.append(args)
             return b""
-        raise AssertionError(f"unexpected Docker operation: {args}")
+        return None
 
     def assert_production_unchanged(self, test):
         test.assertIn(self.production_row, self.rows)
