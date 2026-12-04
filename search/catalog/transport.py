@@ -111,63 +111,84 @@ class UrllibTransport:
     ) -> HTTPResponse:
         if timeout <= 0 or max_bytes <= 0:
             raise ConfigurationError("transport bounds must be positive")
+        response = self._open_response(request, timeout)
+        try:
+            return _read_framed_response(response, max_bytes)
+        except CatalogError:
+            raise
+        except Exception as error:
+            raise _transport_failure(error) from None
+        finally:
+            _close_response(response)
+
+    def _open_response(self, request: HTTPRequest, timeout: float) -> Any:
+        """Open the request; the caller owns closing the returned object."""
         raw_request = urllib.request.Request(
             request.url,
             data=request.body,
             headers=dict(request.headers),
             method=request.method,
         )
-        response: Any
         try:
-            response = self._opener.open(raw_request, timeout=timeout)
+            return self._opener.open(raw_request, timeout=timeout)
         except urllib.error.HTTPError as exc:
             # Redirects and ordinary HTTP errors are data for the strict
             # protocol layer. Never include their body or request headers in
             # an exception.
-            response = exc
+            return exc
         except (OSError, TimeoutError, urllib.error.URLError) as error:
             raise _transport_failure(error) from None
-        try:
-            header_pairs = tuple(
-                (str(key), str(value))
-                for key, value in response.headers.items()
-            )
-            header_bytes = sum(
-                len(key) + len(value) + 4 for key, value in header_pairs
-            )
-            if header_bytes > MAX_RESPONSE_HEADER_BYTES:
-                raise ProtocolError("Fess response headers exceeded their cap")
-            lengths = [
-                value
-                for key, value in header_pairs
-                if key.casefold() == "content-length"
-            ]
-            if len(lengths) > 1:
-                raise ProtocolError(
-                    "Fess response has ambiguous content length"
-                )
-            if lengths:
-                if not lengths[0].isascii() or not lengths[0].isdigit():
-                    raise ProtocolError(
-                        "Fess response content length is malformed"
-                    )
-                if int(lengths[0]) > max_bytes:
-                    raise ProtocolError("Fess response exceeded its byte cap")
-            body = response.read(max_bytes + 1)
-            if len(body) > max_bytes:
-                raise ProtocolError("Fess response exceeded its byte cap")
-            return HTTPResponse(
-                status=int(response.code),
-                headers=header_pairs,
-                body=body,
-                url=str(response.geturl()),
-            )
-        except CatalogError:
-            raise
-        except Exception as error:
-            raise _transport_failure(error) from None
-        finally:
-            try:
-                response.close()
-            except Exception:
-                pass
+
+
+def _read_framed_response(response: Any, max_bytes: int) -> HTTPResponse:
+    """Read one response whose headers and body satisfy the byte caps."""
+    header_pairs = _bounded_headers(response)
+    _check_declared_length(header_pairs, max_bytes)
+    body = response.read(max_bytes + 1)
+    if len(body) > max_bytes:
+        raise ProtocolError("Fess response exceeded its byte cap")
+    return HTTPResponse(
+        status=int(response.code),
+        headers=header_pairs,
+        body=body,
+        url=str(response.geturl()),
+    )
+
+
+def _bounded_headers(response: Any) -> Tuple[Tuple[str, str], ...]:
+    header_pairs = tuple(
+        (str(key), str(value)) for key, value in response.headers.items()
+    )
+    header_bytes = sum(
+        len(key) + len(value) + 4 for key, value in header_pairs
+    )
+    if header_bytes > MAX_RESPONSE_HEADER_BYTES:
+        raise ProtocolError("Fess response headers exceeded their cap")
+    return header_pairs
+
+
+def _check_declared_length(
+    header_pairs: Tuple[Tuple[str, str], ...], max_bytes: int
+) -> None:
+    """Reject a duplicate, malformed or over-cap Content-Length."""
+    lengths = [
+        value
+        for key, value in header_pairs
+        if key.casefold() == "content-length"
+    ]
+    if len(lengths) > 1:
+        raise ProtocolError("Fess response has ambiguous content length")
+    if not lengths:
+        return
+    if not lengths[0].isascii() or not lengths[0].isdigit():
+        raise ProtocolError("Fess response content length is malformed")
+    if int(lengths[0]) > max_bytes:
+        raise ProtocolError("Fess response exceeded its byte cap")
+
+
+def _close_response(response: Any) -> None:
+    # Closing is best effort so it never replaces the real outcome.
+    try:
+        response.close()
+    except Exception:
+        pass
