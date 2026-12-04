@@ -503,7 +503,10 @@ class HostToolBoundaryTests(unittest.TestCase):
                 )
 
     def test_model_and_metadata_tools_do_not_load_api_modules(self):
-        for module in ("scripts.prepare_search_models",):
+        for module in (
+            "scripts.prepare_search_models",
+            "search.operations.metadata.sync",
+        ):
             with self.subTest(module=module):
                 script = (
                     "import importlib, sys\n"
