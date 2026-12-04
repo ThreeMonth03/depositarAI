@@ -848,6 +848,30 @@ class DurableVectorHistoryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "progress_checkpoint_changed"):
             self.history()
 
+    def test_history_rejects_gapped_or_duplicate_pass_numbers(self):
+        self.run_pass(1)
+        directory = self.directory(self.run_pass(1))
+        names = ("started.json", "container.json", "complete.json")
+        originals = {
+            name: execution.read_record(directory, name) for name in names
+        }
+        for pass_number, error in (
+            (5, "history_sequence_invalid"),
+            (1, "started_receipt_changed"),
+        ):
+            for name in names:
+                execution.write_record(
+                    directory,
+                    name,
+                    {**originals[name], "pass_number": pass_number},
+                    replace=True,
+                )
+            with (
+                self.subTest(pass_number=pass_number),
+                self.assertRaisesRegex(ValueError, error),
+            ):
+                self.history()
+
     def test_history_rejects_report_detached_from_durable_result(self):
         report = self.run_pass(1)
         self.replace_record(

@@ -289,6 +289,30 @@ def _admin_records(context, *, read_only=False, image=None):
             if image is not None
             else _admin_image(context, read_only=True)
         )
+    starts, names = _admin_evidence_names(directory, read_only)
+    pending = set()
+    complete_records = {}
+    for run_id in starts:
+        started, complete = _admin_run_evidence(
+            context, directory, names, run_id, image, read_only
+        )
+        if complete is not None:
+            complete_records[run_id] = complete
+        elif started["operation"] == "import":
+            pending.add(run_id)
+        elif read_only:
+            raise RuntimeError("catalog_admin_operation_requires_recovery")
+    resolved_runs = _admin_reconciled_runs(
+        directory, starts, complete_records, read_only
+    )
+    pending -= resolved_runs
+    if read_only and not complete_records:
+        raise RuntimeError("catalog_admin_completion_evidence_missing")
+    return directory, pending, resolved_runs
+
+
+def _admin_evidence_names(directory, read_only):
+    """Return started run ids and all names after closed-set checks."""
     entries = list(directory.iterdir())
     names = {path.name for path in entries}
     if any(
@@ -300,8 +324,12 @@ def _admin_records(context, *, read_only=False, image=None):
         for name in names
     ):
         raise RuntimeError("catalog_admin_unknown_evidence")
-    starts = [path for path in entries if path.name.endswith("-started.json")]
-    start_ids = {path.name[:32] for path in starts}
+    starts = [
+        path.name[:32]
+        for path in entries
+        if path.name.endswith("-started.json")
+    ]
+    start_ids = set(starts)
     if any(
         name != "reconciled.json" and name[:32] not in start_ids
         for name in names
@@ -313,110 +341,128 @@ def _admin_records(context, *, read_only=False, image=None):
         and len(starts) == MAX_OPERATIONS
     ):
         raise RuntimeError("catalog_admin_retention_limit")
-    pending = set()
-    complete_records = {}
-    for path in starts:
-        run_id = path.name[:32]
-        started = execution.read_record(directory, path.name)
-        _validate_admin_receipt(context, started, run_id, status="started")
-        if read_only and started["admin_image_id"] != image["image_id"]:
-            raise RuntimeError("catalog_admin_evidence_image_changed")
-        fixed = {
-            key: value for key, value in started.items() if key != "status"
-        }
-        container = None
-        container_name = run_id + "-container.json"
-        if container_name in names:
-            container = execution.read_record(directory, container_name)
-            if type(container) is not dict:
-                raise RuntimeError("catalog_admin_container_evidence_changed")
-            identifier = container.get("container_id")
-            if (
-                type(identifier) is not str
-                or CONTAINER_ID.fullmatch(identifier) is None
-                or read_only
-                and (
-                    type(container.get("schema_version")) is not int
-                    or container.get("active_changed") is not False
-                )
-                or container != {**fixed, "container_id": identifier}
-            ):
-                raise RuntimeError("catalog_admin_container_evidence_changed")
-        failure_name = run_id + "-failure.json"
-        if failure_name in names:
-            failure = execution.read_record(directory, failure_name)
-            if type(failure) is not dict:
-                raise RuntimeError("catalog_admin_failure_evidence_changed")
-            error_type = failure.get("error_type")
-            if (
-                type(error_type) is not str
-                or re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,99}", error_type)
-                is None
-                or read_only
-                and (
-                    type(failure.get("schema_version")) is not int
-                    or failure.get("active_changed") is not False
-                )
-                or failure
-                != {**fixed, "status": "quarantined", "error_type": error_type}
-            ):
-                raise RuntimeError("catalog_admin_failure_evidence_changed")
-        complete_name = run_id + "-complete.json"
-        if complete_name in names:
-            if read_only and failure_name in names:
-                raise RuntimeError("catalog_admin_operation_requires_recovery")
-            complete = execution.read_record(directory, complete_name)
-            _validate_admin_receipt(
-                context, complete, run_id, status="completed"
-            )
-            if (
-                container is None
-                or complete["container_id"] != container["container_id"]
-            ):
-                raise RuntimeError("catalog_admin_container_evidence_changed")
-            if any(
-                complete[key] != value
-                for key, value in started.items()
-                if key != "status"
-            ):
-                raise RuntimeError("catalog_admin_evidence_identity_changed")
-            complete_records[run_id] = complete
-        elif started["operation"] == "import":
-            pending.add(run_id)
-        elif read_only:
-            raise RuntimeError("catalog_admin_operation_requires_recovery")
-    resolved_runs = set()
-    if (directory / "reconciled.json").exists():
-        reconciled = execution.read_record(directory, "reconciled.json")
-        if type(reconciled) is not dict:
-            raise RuntimeError("catalog_reconciliation_identity_changed")
-        resolved = reconciled.get("resolved_import_runs")
-        run_id = reconciled.get("run_id")
-        if (
-            type(resolved) is not list
-            or any(
-                type(value) is not str
-                or re.fullmatch(r"[0-9a-f]{32}", value) is None
-                for value in resolved
-            )
-            or resolved != sorted(set(resolved))
-            or read_only
-            and (
-                type(reconciled.get("schema_version")) is not int
-                or reconciled.get("active_changed") is not False
-                or not set(resolved) <= start_ids
-            )
-            or run_id not in complete_records
-            or reconciled
-            != {**complete_records[run_id], "resolved_import_runs": resolved}
-            or reconciled.get("operation") != "reconcile"
-        ):
-            raise RuntimeError("catalog_reconciliation_identity_changed")
-        resolved_runs = set(resolved)
-        pending -= resolved_runs
-    if read_only and not complete_records:
-        raise RuntimeError("catalog_admin_completion_evidence_missing")
-    return directory, pending, resolved_runs
+    return starts, names
+
+
+def _admin_run_evidence(context, directory, names, run_id, image, read_only):
+    """Validate one run's receipts; return its start and any completion."""
+    started = execution.read_record(directory, run_id + "-started.json")
+    _validate_admin_receipt(context, started, run_id, status="started")
+    if read_only and started["admin_image_id"] != image["image_id"]:
+        raise RuntimeError("catalog_admin_evidence_image_changed")
+    fixed = {key: value for key, value in started.items() if key != "status"}
+    container = _admin_container_evidence(
+        directory, names, run_id, fixed, read_only
+    )
+    _validate_admin_failure_evidence(
+        directory, names, run_id, fixed, read_only
+    )
+    complete = _admin_complete_evidence(
+        context, directory, names, run_id, started, container, read_only
+    )
+    return started, complete
+
+
+def _admin_container_evidence(directory, names, run_id, fixed, read_only):
+    container_name = run_id + "-container.json"
+    if container_name not in names:
+        return None
+    container = execution.read_record(directory, container_name)
+    if type(container) is not dict:
+        raise RuntimeError("catalog_admin_container_evidence_changed")
+    identifier = container.get("container_id")
+    if (
+        type(identifier) is not str
+        or CONTAINER_ID.fullmatch(identifier) is None
+        or read_only
+        and (
+            type(container.get("schema_version")) is not int
+            or container.get("active_changed") is not False
+        )
+        or container != {**fixed, "container_id": identifier}
+    ):
+        raise RuntimeError("catalog_admin_container_evidence_changed")
+    return container
+
+
+def _validate_admin_failure_evidence(
+    directory, names, run_id, fixed, read_only
+):
+    failure_name = run_id + "-failure.json"
+    if failure_name not in names:
+        return
+    failure = execution.read_record(directory, failure_name)
+    if type(failure) is not dict:
+        raise RuntimeError("catalog_admin_failure_evidence_changed")
+    error_type = failure.get("error_type")
+    if (
+        type(error_type) is not str
+        or re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,99}", error_type) is None
+        or read_only
+        and (
+            type(failure.get("schema_version")) is not int
+            or failure.get("active_changed") is not False
+        )
+        or failure
+        != {**fixed, "status": "quarantined", "error_type": error_type}
+    ):
+        raise RuntimeError("catalog_admin_failure_evidence_changed")
+
+
+def _admin_complete_evidence(
+    context, directory, names, run_id, started, container, read_only
+):
+    complete_name = run_id + "-complete.json"
+    if complete_name not in names:
+        return None
+    if read_only and run_id + "-failure.json" in names:
+        raise RuntimeError("catalog_admin_operation_requires_recovery")
+    complete = execution.read_record(directory, complete_name)
+    _validate_admin_receipt(context, complete, run_id, status="completed")
+    if (
+        container is None
+        or complete["container_id"] != container["container_id"]
+    ):
+        raise RuntimeError("catalog_admin_container_evidence_changed")
+    if any(
+        complete[key] != value
+        for key, value in started.items()
+        if key != "status"
+    ):
+        raise RuntimeError("catalog_admin_evidence_identity_changed")
+    return complete
+
+
+def _admin_reconciled_runs(directory, starts, complete_records, read_only):
+    """Return import runs that an existing reconciliation resolves."""
+    if not (directory / "reconciled.json").exists():
+        return set()
+    reconciled = execution.read_record(directory, "reconciled.json")
+    if type(reconciled) is not dict:
+        raise RuntimeError("catalog_reconciliation_identity_changed")
+    resolved = reconciled.get("resolved_import_runs")
+    run_id = reconciled.get("run_id")
+    if (
+        type(resolved) is not list
+        or any(
+            type(value) is not str
+            or re.fullmatch(r"[0-9a-f]{32}", value) is None
+            for value in resolved
+        )
+        or resolved != sorted(set(resolved))
+        or read_only
+        and (
+            type(reconciled.get("schema_version")) is not int
+            or reconciled.get("active_changed") is not False
+            or not set(resolved) <= set(starts)
+        )
+        or run_id not in complete_records
+        or reconciled
+        != {**complete_records[run_id], "resolved_import_runs": resolved}
+        or reconciled.get("operation") != "reconcile"
+    ):
+        raise RuntimeError("catalog_reconciliation_identity_changed")
+    return set(resolved)
 
 
 def _validate_admin_receipt(context, receipt, run_id, *, status):
@@ -455,6 +501,80 @@ def _validate_admin_receipt(context, receipt, run_id, *, status):
             != context["plan"]["document_count"]
         ):
             raise RuntimeError("catalog_admin_document_count_changed")
+
+
+def _require_admin_exit(outcome, after):
+    """Accept only a clean exit; attach a closed diagnostic to a failure."""
+    if (
+        after["State"].get("Status") != "exited"
+        or outcome.returncode != 0
+        or after["State"].get("ExitCode") != 0
+        or outcome.stderr
+        or type(outcome.stdout) is not str
+    ):
+        diagnostic = _admin_failure_diagnostic(outcome, after["State"])
+        error = RuntimeError(
+            "catalog_admin_diagnostic_failed"
+            if diagnostic is not None
+            else "catalog_admin_operation_failed"
+        )
+        if diagnostic is not None:
+            error.catalog_diagnostic = diagnostic
+        raise error
+
+
+def _admin_result(context, plan, operation, outcome):
+    result = results.parse_record(outcome.stdout.encode("utf-8"))
+    results.validate_import(
+        result,
+        context["bundle"].bundle_id,
+        plan["manifest_sha256"],
+        operation=operation,
+    )
+    if result["document_count"] != plan["document_count"]:
+        raise RuntimeError("catalog_admin_document_count_changed")
+    return result
+
+
+def _write_admin_completion(directory, receipt, resolved_import_runs):
+    """Write the completion receipt, then the reconcile pointer if needed."""
+    execution.write_record(
+        directory, receipt["run_id"] + "-complete.json", receipt
+    )
+    if receipt["operation"] == "reconcile":
+        execution.write_record(
+            directory,
+            "reconciled.json",
+            {
+                **receipt,
+                "resolved_import_runs": sorted(resolved_import_runs),
+            },
+            replace=True,
+        )
+
+
+def _remove_exited_admin(
+    context, image, identity, container_id, runtime, secret
+):
+    if container_id is None or not CONTAINER_ID.fullmatch(container_id):
+        return
+    # Never force-remove a running or identity/resource-mismatched helper.
+    # Failure evidence remains immutable even after an exited helper is
+    # removed.
+    try:
+        _inspect_admin(
+            context,
+            image,
+            identity,
+            container_id,
+            runtime["container_ids"]["fess-search"],
+            secret,
+        )
+        commands.command_output(
+            context["runner"], ["docker", "rm", container_id]
+        )
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
 
 
 def admin(config, plan, *, repo_root, operation, runner=None):
@@ -530,31 +650,8 @@ def admin(config, plan, *, repo_root, operation, runner=None):
             after = _inspect_admin(
                 context, image, identity, container_id, fess_id, secret
             )
-            if (
-                after["State"].get("Status") != "exited"
-                or outcome.returncode != 0
-                or after["State"].get("ExitCode") != 0
-                or outcome.stderr
-                or type(outcome.stdout) is not str
-            ):
-                diagnostic = _admin_failure_diagnostic(outcome, after["State"])
-                error = RuntimeError(
-                    "catalog_admin_diagnostic_failed"
-                    if diagnostic is not None
-                    else "catalog_admin_operation_failed"
-                )
-                if diagnostic is not None:
-                    error.catalog_diagnostic = diagnostic
-                raise error
-            result = results.parse_record(outcome.stdout.encode("utf-8"))
-            results.validate_import(
-                result,
-                context["bundle"].bundle_id,
-                plan["manifest_sha256"],
-                operation=operation,
-            )
-            if result["document_count"] != plan["document_count"]:
-                raise RuntimeError("catalog_admin_document_count_changed")
+            _require_admin_exit(outcome, after)
+            result = _admin_result(context, plan, operation, outcome)
             execution.verify_image(
                 context, image["reference"], image["image_id"], image["labels"]
             )
@@ -565,21 +662,9 @@ def admin(config, plan, *, repo_root, operation, runner=None):
                 "container_id": container_id,
                 "result": result,
             }
-            execution.write_record(
-                directory, run_id + "-complete.json", receipt
+            _write_admin_completion(
+                directory, receipt, pending | resolved_runs
             )
-            if operation == "reconcile":
-                execution.write_record(
-                    directory,
-                    "reconciled.json",
-                    {
-                        **receipt,
-                        "resolved_import_runs": sorted(
-                            pending | resolved_runs
-                        ),
-                    },
-                    replace=True,
-                )
             return receipt
         except Exception as error:
             execution.write_record(
@@ -593,23 +678,6 @@ def admin(config, plan, *, repo_root, operation, runner=None):
             )
             raise
         finally:
-            if container_id is not None and CONTAINER_ID.fullmatch(
-                container_id
-            ):
-                # Never force-remove a running or identity/resource-mismatched
-                # helper. Failure evidence remains immutable even after an
-                # exited helper is removed.
-                try:
-                    _inspect_admin(
-                        context,
-                        image,
-                        identity,
-                        container_id,
-                        runtime["container_ids"]["fess-search"],
-                        secret,
-                    )
-                    commands.command_output(
-                        runner, ["docker", "rm", container_id]
-                    )
-                except (OSError, ValueError, subprocess.SubprocessError):
-                    pass
+            _remove_exited_admin(
+                context, image, identity, container_id, runtime, secret
+            )

@@ -180,6 +180,23 @@ def _history(context, image, recipe, *, read_only=False):
     root = context["root"] / "vector-operations"
     os.close(private_io.open_directory(root, create=not read_only))
     recipe_hash = execution.digest_record(recipe)
+    _history_recipe(root, recipe, recipe_hash, read_only)
+    runs = _history_runs(root, read_only)
+    completed, checkpoint_before = {}, {}
+    for directory in runs:
+        expected = _history_started(
+            context, image, recipe_hash, directory, completed
+        )
+        result = _history_cleanup(context, directory, expected)
+        ordinal = expected["pass_number"]
+        completed[ordinal] = result
+        checkpoint_before[ordinal] = expected["expected_before_state_sha256"]
+    previous = _history_progress(completed, checkpoint_before)
+    return root, recipe_hash, len(completed), previous
+
+
+def _history_recipe(root, recipe, recipe_hash, read_only):
+    """Match the sealed recipe; only a build may seed an empty history."""
     if (root / "recipe.json").exists():
         if (
             execution.digest_record(execution.read_record(root, "recipe.json"))
@@ -192,74 +209,81 @@ def _history(context, image, recipe, *, read_only=False):
         if list(root.iterdir()):
             raise RuntimeError("catalog_vector_orphan_evidence")
         execution.write_record(root, "recipe.json", recipe)
+
+
+def _history_runs(root, read_only):
     runs = [path for path in root.iterdir() if path.name != "recipe.json"]
     if (
         len(runs) > MAX_HISTORY or not read_only and len(runs) == MAX_HISTORY
     ) or any(not RUN_ID.fullmatch(path.name) for path in runs):
         raise RuntimeError("catalog_vector_history_invalid_or_full")
-    completed, checkpoint_before = {}, {}
-    for directory in runs:
-        os.close(private_io.open_directory(directory))
-        names = {path.name for path in directory.iterdir()}
-        if names != {
-            "started.json",
-            "container.json",
-            "complete.json",
-            "events",
-        }:
-            raise RuntimeError(
-                "catalog_vector_pass_requires_explicit_recovery"
-            )
-        started = _host_record(directory, "started.json")
-        ordinal = started.get("pass_number")
-        expected = {
-            **execution.catalog_identity(context),
-            "operation": "vector-pass",
-            "run_id": directory.name,
-            "admin_image_id": image["image_id"],
-            "recipe_sha256": recipe_hash,
-            "pass_number": ordinal,
-            "expected_before_state_sha256": started.get(
-                "expected_before_state_sha256"
-            ),
+    return runs
+
+
+def _history_started(context, image, recipe_hash, directory, completed):
+    """Return the identity a pass directory's started receipt must match."""
+    os.close(private_io.open_directory(directory))
+    names = {path.name for path in directory.iterdir()}
+    if names != {"started.json", "container.json", "complete.json", "events"}:
+        raise RuntimeError("catalog_vector_pass_requires_explicit_recovery")
+    started = _host_record(directory, "started.json")
+    ordinal = started.get("pass_number")
+    expected = {
+        **execution.catalog_identity(context),
+        "operation": "vector-pass",
+        "run_id": directory.name,
+        "admin_image_id": image["image_id"],
+        "recipe_sha256": recipe_hash,
+        "pass_number": ordinal,
+        "expected_before_state_sha256": started.get(
+            "expected_before_state_sha256"
+        ),
+    }
+    if (
+        type(ordinal) is not int
+        or not 1 <= ordinal <= MAX_HISTORY
+        or ordinal in completed
+        or started != {**expected, "status": "started"}
+    ):
+        raise RuntimeError("catalog_vector_started_receipt_changed")
+    return expected
+
+
+def _history_cleanup(context, directory, expected):
+    """Verify one pass's cleanup receipts and journal; return its result."""
+    complete = _host_record(directory, "complete.json")
+    container = _host_record(directory, "container.json")
+    container_id = container.get("container_id")
+    if (
+        type(container_id) is not str
+        or not CONTAINER_ID.fullmatch(container_id)
+        or type(container.get("pass_number")) is not int
+        or type(complete.get("pass_number")) is not int
+        or complete.get("helper_removed_verified") is not True
+        or container != {**expected, "container_id": container_id}
+        or complete
+        != {
+            **expected,
+            "status": "completed",
+            "container_id": container_id,
+            "helper_removed_verified": True,
+            "result": complete.get("result"),
         }
-        if (
-            type(ordinal) is not int
-            or not 1 <= ordinal <= MAX_HISTORY
-            or ordinal in completed
-            or started != {**expected, "status": "started"}
-        ):
-            raise RuntimeError("catalog_vector_started_receipt_changed")
-        complete = _host_record(directory, "complete.json")
-        container = _host_record(directory, "container.json")
-        container_id = container.get("container_id")
-        if (
-            type(container_id) is not str
-            or not CONTAINER_ID.fullmatch(container_id)
-            or type(container.get("pass_number")) is not int
-            or type(complete.get("pass_number")) is not int
-            or complete.get("helper_removed_verified") is not True
-            or container != {**expected, "container_id": container_id}
-            or complete
-            != {
-                **expected,
-                "status": "completed",
-                "container_id": container_id,
-                "helper_removed_verified": True,
-                "result": complete.get("result"),
-            }
-        ):
-            raise RuntimeError("catalog_vector_host_cleanup_receipt_changed")
-        result = complete["result"]
-        _validate_result(result, expected, context["plan"]["document_count"])
-        _clean_events(
-            directory,
-            expected,
-            result,
-            context["bundle"].expected_inventory_entries,
-        )
-        completed[ordinal] = result
-        checkpoint_before[ordinal] = expected["expected_before_state_sha256"]
+    ):
+        raise RuntimeError("catalog_vector_host_cleanup_receipt_changed")
+    result = complete["result"]
+    _validate_result(result, expected, context["plan"]["document_count"])
+    _clean_events(
+        directory,
+        expected,
+        result,
+        context["bundle"].expected_inventory_entries,
+    )
+    return result
+
+
+def _history_progress(completed, checkpoint_before):
+    """Require contiguous passes whose checkpoints chain; return the last."""
     if set(completed) != set(range(1, len(completed) + 1)):
         raise RuntimeError("catalog_vector_history_sequence_invalid")
     previous = None
@@ -273,7 +297,7 @@ def _history(context, image, recipe, *, read_only=False):
         ):
             raise RuntimeError("catalog_vector_progress_checkpoint_changed")
         previous = result
-    return root, recipe_hash, len(completed), previous
+    return previous
 
 
 def _complete_evidence(context, runtime):
@@ -540,6 +564,42 @@ def _one_pass(context, image, secret, root, recipe_hash, ordinal, previous):
         raise
 
 
+def _validate_build_request(max_passes, wall_seconds, expected_inputs_sha256):
+    if (
+        type(max_passes) is not int
+        or not 1 <= max_passes <= MAX_PASSES
+        or type(wall_seconds) is not int
+        or not HELPER_TIMEOUT <= wall_seconds <= 36000
+    ):
+        raise RuntimeError("catalog_vector_budget_invalid")
+    if expected_inputs_sha256 is not None and (
+        type(expected_inputs_sha256) is not str
+        or re.fullmatch(r"[0-9a-f]{64}", expected_inputs_sha256) is None
+    ):
+        raise RuntimeError("catalog_vector_expected_inputs_invalid")
+
+
+def _expected_admin_image(context, expected_inputs_sha256):
+    """Authenticate runtime; return the admin image if inputs are bound."""
+    if expected_inputs_sha256 is None:
+        execution.require_runtime(context)
+        return None
+    identity = _input_identity(context)
+    if execution.digest_record(identity) != expected_inputs_sha256:
+        raise RuntimeError("catalog_vector_inputs_changed")
+    return identity["admin_image"]
+
+
+def _seed_reuse(context, opensearch_factory):
+    runtime, images = execution.require_runtime(context)
+    options = (
+        {}
+        if opensearch_factory is None
+        else {"opensearch_factory": opensearch_factory}
+    )
+    return reuse.seed(context, runtime, images, **options)
+
+
 def build(
     config,
     plan,
@@ -553,31 +613,13 @@ def build(
     expected_inputs_sha256=None,
 ):
     """Resume proven clean passes within count and invocation bounds."""
-    if (
-        type(max_passes) is not int
-        or not 1 <= max_passes <= MAX_PASSES
-        or type(wall_seconds) is not int
-        or not HELPER_TIMEOUT <= wall_seconds <= 36000
-    ):
-        raise RuntimeError("catalog_vector_budget_invalid")
-    if expected_inputs_sha256 is not None and (
-        type(expected_inputs_sha256) is not str
-        or re.fullmatch(r"[0-9a-f]{64}", expected_inputs_sha256) is None
-    ):
-        raise RuntimeError("catalog_vector_expected_inputs_invalid")
+    _validate_build_request(max_passes, wall_seconds, expected_inputs_sha256)
     context = execution.load_context(
         config, plan, repo_root=repo_root, runner=runner
     )
     expires = clock() + wall_seconds
     with execution.operation_lock(context):
-        image = None
-        if expected_inputs_sha256 is None:
-            execution.require_runtime(context)
-        else:
-            identity = _input_identity(context)
-            if execution.digest_record(identity) != expected_inputs_sha256:
-                raise RuntimeError("catalog_vector_inputs_changed")
-            image = identity["admin_image"]
+        image = _expected_admin_image(context, expected_inputs_sha256)
         from search.operations.doctor import _embedding_model
 
         _embedding_model(context["data"] / "ollama/models", deep=True)
@@ -608,13 +650,7 @@ def build(
             and clock() + HELPER_TIMEOUT <= expires
         ):
             if ordinal == 0:
-                runtime, images = execution.require_runtime(context)
-                options = (
-                    {}
-                    if opensearch_factory is None
-                    else {"opensearch_factory": opensearch_factory}
-                )
-                reuse_report = reuse.seed(context, runtime, images, **options)
+                reuse_report = _seed_reuse(context, opensearch_factory)
                 if clock() + HELPER_TIMEOUT > expires:
                     break
             result = _one_pass(
