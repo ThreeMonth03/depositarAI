@@ -718,6 +718,56 @@ class ProductRestoreTests(unittest.TestCase):
         self.rejected("archive_invalid")
         self.assertFalse(self.destination.exists())
 
+    def replace_web_config(self, **changes):
+        """Re-save the classic archive with a changed web config and ID."""
+        entry = self.manifest["images"]["web"]
+        config = json.loads(self.docker.configs.pop(entry["image_id"]))
+        del self.docker.images[entry["image_id"]]
+        config.update(changes)
+        raw = private_io.canonical(config)
+        entry["image_id"] = "sha256:" + record(raw)["sha256"]
+        self.docker.configs[entry["image_id"]] = raw
+        self.docker.images[entry["image_id"]] = {}
+        self.make_archive()
+        self.manifest["image_archive"].update(
+            record((self.package / "images.tar").read_bytes())
+        )
+
+    def test_classic_archive_identity_matches_the_manifest_images(self):
+        descriptor = os.open(self.package / "images.tar", os.O_RDONLY)
+        try:
+            self.assertEqual(
+                "docker-save-classic",
+                image_archive.check_archive(
+                    descriptor, self.manifest["images"]
+                ),
+            )
+        finally:
+            os.close(descriptor)
+
+    def test_reanchored_classic_archive_identity_mismatch_is_rejected(self):
+        self.manifest["images"]["web"]["image_environment_sha256"] = "0" * 64
+        self.publish_manifest()
+        self.rejected("archive_invalid")
+        self.assertFalse(self.destination.exists())
+
+        for label, changes in (
+            ("architecture", {"architecture": "arm64"}),
+            ("os", {"os": "windows"}),
+        ):
+            with self.subTest(change=label):
+                self.manifest["images"]["web"]["image_environment_sha256"] = (
+                    record(private_io.canonical({"PATH": "/usr/bin"}))[
+                        "sha256"
+                    ]
+                )
+                self.replace_web_config(
+                    **{"architecture": "amd64", "os": "linux", **changes}
+                )
+                self.publish_manifest()
+                self.rejected("archive_invalid")
+                self.assertFalse(self.destination.exists())
+
     def test_real_ollama_pin_validation_rejects_reanchored_bad_manifest(self):
         name = next(
             name
