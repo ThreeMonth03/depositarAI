@@ -108,6 +108,28 @@ API_FIELDS = frozenset(
     }
 )
 EMPTY = (None, [])
+UNGRANTED_HOST_FIELDS = (
+    "DeviceRequests",
+    "Devices",
+    "DeviceCgroupRules",
+    "CapAdd",
+    "VolumesFrom",
+    "Links",
+    "ExtraHosts",
+    "Dns",
+    "DnsOptions",
+    "DnsSearch",
+)
+# Malformed-shape failures that every public validator maps to its own fixed
+# LeaseError code, never exposing the underlying message.
+MALFORMED_EVIDENCE = (
+    ValueError,
+    TypeError,
+    KeyError,
+    AttributeError,
+    OverflowError,
+    RecursionError,
+)
 # This closed service profile matches the canonical API Dockerfile. A
 # source-image update that changes its startup must update this contract and
 # its drift test.
@@ -475,17 +497,19 @@ def _service_plan(lease, compose):
     return expected, _mount_plan(lease, expected)
 
 
-def _actual(lease, expected, mounts, network_ids, image_environment, row):
+def _container_sections(row):
     if type(row) is not dict:
         raise LeaseError("catalog_client_container_invalid")
-    config, host, state, network = (
+    sections = tuple(
         row.get(key)
         for key in ("Config", "HostConfig", "State", "NetworkSettings")
     )
-    if any(
-        type(value) is not dict for value in (config, host, state, network)
-    ):
+    if any(type(value) is not dict for value in sections):
         raise LeaseError("catalog_client_container_invalid")
+    return sections
+
+
+def _check_container_identity(lease, row, config):
     labels = config.get("Labels")
     approved_labels = {
         "com.docker.compose.project": lease["release_project"],
@@ -503,38 +527,37 @@ def _actual(lease, expected, mounts, network_ids, image_environment, row):
         )
     ):
         raise LeaseError("catalog_client_container_identity_changed")
-    if (
+
+
+def _startup_changed(expected, config):
+    return (
         config.get("User") != expected["user"]
         or config.get("Cmd") != list(API_COMMAND)
         or config.get("Entrypoint") not in EMPTY
         or config.get("WorkingDir") != "/app"
         or config.get("Tty") is not False
         or config.get("OpenStdin") is not False
-        or host.get("ReadonlyRootfs") is not True
+    )
+
+
+def _host_hardening_changed(host):
+    return (
+        host.get("ReadonlyRootfs") is not True
         or host.get("Privileged") is not False
         or host.get("AutoRemove") is not False
         or host.get("Init") is not True
         or host.get("Annotations") not in (None, {})
-        or any(
-            host.get(key) not in EMPTY
-            for key in (
-                "DeviceRequests",
-                "Devices",
-                "DeviceCgroupRules",
-                "CapAdd",
-                "VolumesFrom",
-                "Links",
-                "ExtraHosts",
-                "Dns",
-                "DnsOptions",
-                "DnsSearch",
-            )
-        )
+        or any(host.get(key) not in EMPTY for key in UNGRANTED_HOST_FIELDS)
         or host.get("CapDrop") != ["ALL"]
         or host.get("SecurityOpt") != ["no-new-privileges:true"]
         or not policy._private_namespaces(host)
         or host.get("CgroupnsMode", "") not in {"", "private"}
-        or not _number(host.get("NanoCpus"), 2 * 10**9)
+    )
+
+
+def _host_limits_changed(expected, host):
+    return (
+        not _number(host.get("NanoCpus"), 2 * 10**9)
         or policy._memory_bytes(host.get("Memory")) != 2 * 1024**3
         or policy._memory_bytes(host.get("MemorySwap")) != 2 * 1024**3
         or not _number(host.get("PidsLimit"), 96)
@@ -546,8 +569,19 @@ def _actual(lease, expected, mounts, network_ids, image_environment, row):
         }
         or policy._tmpfs(host.get("Tmpfs")) != policy._tmpfs(expected["tmpfs"])
         or policy._ulimits(host.get("Ulimits") or []) != {}
+    )
+
+
+def _check_resource_policy(expected, config, host):
+    if (
+        _startup_changed(expected, config)
+        or _host_hardening_changed(host)
+        or _host_limits_changed(expected, host)
     ):
         raise LeaseError("catalog_client_resource_policy_changed")
+
+
+def _check_running(state):
     if (
         state.get("Running") is not True
         or state.get("Paused") is not False
@@ -555,6 +589,9 @@ def _actual(lease, expected, mounts, network_ids, image_environment, row):
         or state.get("Health", {}).get("Status") != "healthy"
     ):
         raise LeaseError("catalog_client_not_healthy")
+
+
+def _check_healthcheck(expected, config):
     health = config.get("Healthcheck")
     approved = expected["healthcheck"]
     if (
@@ -575,17 +612,26 @@ def _actual(lease, expected, mounts, network_ids, image_environment, row):
         )
     ):
         raise LeaseError("catalog_client_healthcheck_changed")
+
+
+def _check_no_published_ports(host, network):
     for ports in (host.get("PortBindings"), network.get("Ports")):
         if type(ports) is not dict or any(
             value is not None for value in ports.values()
         ):
             raise LeaseError("catalog_client_publishes_a_port")
+
+
+def _check_environment(expected, image_environment, config):
     try:
         env = source_bundle.parse_image_environment(config.get("Env"))
     except source_bundle.SourceBundleError:
         raise LeaseError("catalog_client_environment_changed") from None
     if env != image_environment | expected["environment"]:
         raise LeaseError("catalog_client_environment_changed")
+
+
+def _check_mounts(mounts, row):
     actual_mounts = row.get("Mounts")
     if type(actual_mounts) is not list:
         raise LeaseError("catalog_client_mounts_changed")
@@ -611,6 +657,9 @@ def _actual(lease, expected, mounts, network_ids, image_environment, row):
         or temporary not in ([], [("/tmp", True)])
     ):
         raise LeaseError("catalog_client_mounts_changed")
+
+
+def _check_attachments(network_ids, host, network):
     attachments = network.get("Networks")
     if (
         host.get("NetworkMode") not in network_ids
@@ -623,6 +672,19 @@ def _actual(lease, expected, mounts, network_ids, image_environment, row):
         )
     ):
         raise LeaseError("catalog_client_network_attachments_changed")
+
+
+def _actual(lease, expected, mounts, network_ids, image_environment, row):
+    """Check the observed API container in the established rejection order."""
+    config, host, state, network = _container_sections(row)
+    _check_container_identity(lease, row, config)
+    _check_resource_policy(expected, config, host)
+    _check_running(state)
+    _check_healthcheck(expected, config)
+    _check_no_published_ports(host, network)
+    _check_environment(expected, image_environment, config)
+    _check_mounts(mounts, row)
+    _check_attachments(network_ids, host, network)
 
 
 def _validate_client_member(
@@ -733,14 +795,7 @@ def _validate_client_member(
         }
     except LeaseError:
         raise
-    except (
-        ValueError,
-        TypeError,
-        KeyError,
-        AttributeError,
-        OverflowError,
-        RecursionError,
-    ):
+    except MALFORMED_EVIDENCE:
         raise LeaseError("catalog_client_evidence_invalid") from None
 
 
@@ -773,6 +828,66 @@ def validate_client_lease(
     return proof
 
 
+def _claim_unique_identity(proof, api_ids, release_projects):
+    api_id, project = proof["api_container_id"], proof["release_project"]
+    if api_id in api_ids or project in release_projects:
+        raise LeaseError("catalog_client_identity_duplicate")
+    api_ids.add(api_id)
+    release_projects.add(project)
+
+
+def _join_catalog_group(member, proof, groups, catalog_projects):
+    """Bind a member to its catalog's shared identity and network snapshot."""
+    catalog_id = proof["catalog_network_id"]
+    catalog_project = proof["catalog_project"]
+    if (
+        catalog_project in catalog_projects
+        and catalog_projects[catalog_project] != catalog_id
+    ):
+        raise LeaseError("catalog_client_catalog_group_changed")
+    catalog_projects[catalog_project] = catalog_id
+    identity = {
+        **{key: proof[key] for key in CATALOG_FIELDS},
+        "catalog_revision": member["lease"].get(
+            "catalog_revision", proof["revision"]
+        ),
+    }
+    if catalog_id not in groups:
+        groups[catalog_id] = {
+            "identity": identity,
+            "network": member["catalog_network"],
+            "peers": set(proof["core_container_ids"].values()),
+        }
+    group = groups[catalog_id]
+    if group["identity"] != identity:
+        raise LeaseError("catalog_client_catalog_group_changed")
+    if group["network"] != member["catalog_network"]:
+        raise LeaseError("catalog_client_network_snapshot_changed")
+    group["peers"].add(proof["api_container_id"])
+
+
+def _check_core_ownership(proofs, api_ids):
+    core_ids = set().union(
+        *(set(p["core_container_ids"].values()) for p in proofs)
+    )
+    if api_ids & core_ids:
+        raise LeaseError("catalog_client_identity_duplicate")
+    core_owners = {}
+    for proof in proofs:
+        for identifier in proof["core_container_ids"].values():
+            owner = core_owners.setdefault(
+                identifier, proof["catalog_network_id"]
+            )
+            if owner != proof["catalog_network_id"]:
+                raise LeaseError("catalog_client_identity_duplicate")
+
+
+def _check_group_peers(groups):
+    for group in groups.values():
+        if set(group["network"]["Containers"]) != group["peers"]:
+            raise LeaseError("catalog_client_network_peers_changed")
+
+
 def validate_clients(clients):
     """Prove one or two explicitly registered clients without filtering peers.
 
@@ -790,62 +905,15 @@ def validate_clients(clients):
         if type(clients) is not list or not 1 <= len(clients) <= 2:
             raise LeaseError("catalog_client_set_invalid")
         proofs, groups = [], {}
-        api_ids, release_projects = set(), set()
-        catalog_projects = {}
+        api_ids, release_projects, catalog_projects = set(), set(), {}
         for member in clients:
             _closed(member, CLIENT_FIELDS, "catalog_client_set_invalid")
             proof = _validate_client_member(**member)
-            api_id, project = (
-                proof["api_container_id"],
-                proof["release_project"],
-            )
-            if api_id in api_ids or project in release_projects:
-                raise LeaseError("catalog_client_identity_duplicate")
-            api_ids.add(api_id)
-            release_projects.add(project)
-            catalog_id = proof["catalog_network_id"]
-            catalog_project = proof["catalog_project"]
-            if (
-                catalog_project in catalog_projects
-                and catalog_projects[catalog_project] != catalog_id
-            ):
-                raise LeaseError("catalog_client_catalog_group_changed")
-            catalog_projects[catalog_project] = catalog_id
-            identity = {
-                **{key: proof[key] for key in CATALOG_FIELDS},
-                "catalog_revision": member["lease"].get(
-                    "catalog_revision", proof["revision"]
-                ),
-            }
-            if catalog_id not in groups:
-                groups[catalog_id] = {
-                    "identity": identity,
-                    "network": member["catalog_network"],
-                    "peers": set(proof["core_container_ids"].values()),
-                }
-            group = groups[catalog_id]
-            if group["identity"] != identity:
-                raise LeaseError("catalog_client_catalog_group_changed")
-            if group["network"] != member["catalog_network"]:
-                raise LeaseError("catalog_client_network_snapshot_changed")
-            group["peers"].add(api_id)
+            _claim_unique_identity(proof, api_ids, release_projects)
+            _join_catalog_group(member, proof, groups, catalog_projects)
             proofs.append(proof)
-        core_ids = set().union(
-            *(set(p["core_container_ids"].values()) for p in proofs)
-        )
-        if api_ids & core_ids:
-            raise LeaseError("catalog_client_identity_duplicate")
-        core_owners = {}
-        for proof in proofs:
-            for identifier in proof["core_container_ids"].values():
-                owner = core_owners.setdefault(
-                    identifier, proof["catalog_network_id"]
-                )
-                if owner != proof["catalog_network_id"]:
-                    raise LeaseError("catalog_client_identity_duplicate")
-        for group in groups.values():
-            if set(group["network"]["Containers"]) != group["peers"]:
-                raise LeaseError("catalog_client_network_peers_changed")
+        _check_core_ownership(proofs, api_ids)
+        _check_group_peers(groups)
         for proof in proofs:
             proof["expected_peer_ids"] = sorted(
                 groups[proof["catalog_network_id"]]["peers"]
@@ -853,15 +921,124 @@ def validate_clients(clients):
         return proofs
     except LeaseError:
         raise
-    except (
-        ValueError,
-        TypeError,
-        KeyError,
-        AttributeError,
-        OverflowError,
-        RecursionError,
-    ):
+    except MALFORMED_EVIDENCE:
         raise LeaseError("catalog_client_evidence_invalid") from None
+
+
+def _core_runtime(core_plan, core_compose, core_images, core_containers):
+    try:
+        return policy.validate_core_containers(
+            core_plan, core_compose, core_images, core_containers
+        )
+    except policy.RuntimeError:
+        raise LeaseError("catalog_client_core_runtime_changed") from None
+
+
+def _core_role(row):
+    return row["Config"]["Labels"]["com.docker.compose.service"]
+
+
+def _check_core_image_startup(core_images, core_containers, inspections):
+    _closed(
+        inspections,
+        policy.SERVICES,
+        "catalog_client_core_image_inspections_invalid",
+    )
+    for row in core_containers:
+        role = _core_role(row)
+        inspection = inspections[role]
+        if (
+            type(inspection) is not dict
+            or inspection.get("Id") != core_images[role]["image_id"]
+            or type(inspection.get("Config")) is not dict
+            or any(
+                row["Config"].get(name) != inspection["Config"].get(name)
+                for name in ("Cmd", "Entrypoint")
+            )
+        ):
+            raise LeaseError("catalog_client_core_image_startup_changed")
+
+
+def _selected_client(member, shared_clients):
+    """Return this call's client proof and every admitted API container ID."""
+    if shared_clients is None:
+        proof = validate_client_lease(**member)
+        return proof, {proof["api_container_id"]}
+    proofs = validate_clients(shared_clients)
+    matches = [
+        proof
+        for evidence, proof in zip(shared_clients, proofs)
+        if evidence == member
+    ]
+    if len(matches) != 1:
+        raise LeaseError("catalog_client_shared_member_changed")
+    return matches[0], {item["api_container_id"] for item in proofs}
+
+
+def _check_catalog_network_driver(catalog_network):
+    if (
+        catalog_network.get("Driver") != "bridge"
+        or catalog_network.get("Scope") != "local"
+        or catalog_network.get("Ingress") is not False
+    ):
+        raise LeaseError("catalog_client_network_driver_changed")
+
+
+def _check_core_network_attachments(lease, core_containers):
+    network_name = lease["catalog_project"] + "_search_backend"
+    for row in core_containers:
+        if _core_role(row) not in CORES:
+            continue  # The CPU embedding shares Fess's verified namespace.
+        attachment = row["NetworkSettings"]["Networks"][network_name]
+        if (
+            type(attachment) is not dict
+            or attachment.get("NetworkID") != lease["catalog_network_id"]
+        ):
+            raise LeaseError("catalog_client_core_network_identity_changed")
+
+
+def _check_core_catalog_binding(core_plan, core_ids, lease):
+    if (
+        type(core_plan) is not dict
+        or not _number(core_plan.get("schema_version"), 1)
+        or core_plan.get("project") != lease["catalog_project"]
+        or core_plan.get("revision")
+        != lease.get("catalog_revision", lease["revision"])
+        or core_plan.get("manifest_sha256") != lease["manifest_sha256"]
+        or {role: core_ids[role] for role in CORES}
+        != lease["core_container_ids"]
+        or len(set(core_ids.values()) | {lease["api_container_id"]}) != 4
+    ):
+        raise LeaseError("catalog_client_core_catalog_binding_changed")
+
+
+def _check_core_catalog_paths(core_plan, lease, release_compose):
+    work = _path(core_plan["work_root"])
+    data = _path(core_plan["data_root"])
+    bundle = _path(core_plan["bundle_path"])
+    state = work.parent.parent
+    query_root = work / "query-access"
+    approved = {
+        ("bind", str(source), target, False)
+        for target, source in {
+            policy.catalog_bundle_target(lease["bundle_id"]): bundle,
+            "/run/secrets/api_key": state / "secrets/api_key",
+            "/run/secrets/index_query_password": query_root
+            / "index-query-password",
+            "/run/index/binding.json": query_root / "binding.json",
+            "/run/index/root-ca.pem": data / "opensearch/config/root-ca.pem",
+        }.items()
+    }
+    if (
+        work
+        != state
+        / "catalogs"
+        / lease["catalog_project"].removeprefix("depositar-ai-catalog-")
+        or data != work / "data"
+        or bundle != state / "cache/bundles" / ("sha256-" + lease["bundle_id"])
+        or _mount_plan(lease, release_compose["services"][SERVICE]) != approved
+    ):
+        raise LeaseError("catalog_client_core_catalog_paths_changed")
 
 
 def validate_leased_runtime(
@@ -907,30 +1084,12 @@ def validate_leased_runtime(
     The default remains exactly one client; no bare proof authorizes sharing.
     """
     try:
-        try:
-            core_ids = policy.validate_core_containers(
-                core_plan, core_compose, core_images, core_containers
-            )
-        except policy.RuntimeError:
-            raise LeaseError("catalog_client_core_runtime_changed") from None
-        _closed(
-            core_image_inspections,
-            policy.SERVICES,
-            "catalog_client_core_image_inspections_invalid",
+        core_ids = _core_runtime(
+            core_plan, core_compose, core_images, core_containers
         )
-        for row in core_containers:
-            role = row["Config"]["Labels"]["com.docker.compose.service"]
-            inspection = core_image_inspections[role]
-            if (
-                type(inspection) is not dict
-                or inspection.get("Id") != core_images[role]["image_id"]
-                or type(inspection.get("Config")) is not dict
-                or any(
-                    row["Config"].get(name) != inspection["Config"].get(name)
-                    for name in ("Cmd", "Entrypoint")
-                )
-            ):
-                raise LeaseError("catalog_client_core_image_startup_changed")
+        _check_core_image_startup(
+            core_images, core_containers, core_image_inspections
+        )
         member = {
             "lease": lease,
             "catalog_identity": catalog_identity,
@@ -940,102 +1099,13 @@ def validate_leased_runtime(
             "api_container": api_container,
             "catalog_network": catalog_network,
         }
-        if shared_clients is None:
-            proof = validate_client_lease(**member)
-            api_ids = {proof["api_container_id"]}
-        else:
-            proofs = validate_clients(shared_clients)
-            matches = [
-                proof
-                for evidence, proof in zip(shared_clients, proofs)
-                if evidence == member
-            ]
-            if len(matches) != 1:
-                raise LeaseError("catalog_client_shared_member_changed")
-            proof = matches[0]
-            api_ids = {item["api_container_id"] for item in proofs}
+        proof, api_ids = _selected_client(member, shared_clients)
         if set(core_ids.values()) & api_ids:
             raise LeaseError("catalog_client_core_catalog_binding_changed")
-        if (
-            catalog_network.get("Driver") != "bridge"
-            or catalog_network.get("Scope") != "local"
-            or catalog_network.get("Ingress") is not False
-        ):
-            raise LeaseError("catalog_client_network_driver_changed")
-        network_name = lease["catalog_project"] + "_search_backend"
-        for row in core_containers:
-            role = row["Config"]["Labels"]["com.docker.compose.service"]
-            if role not in CORES:
-                continue  # The CPU embedding shares Fess's verified namespace.
-            attachment = row["NetworkSettings"]["Networks"][network_name]
-            if (
-                type(attachment) is not dict
-                or attachment.get("NetworkID") != lease["catalog_network_id"]
-            ):
-                raise LeaseError(
-                    "catalog_client_core_network_identity_changed"
-                )
-        if (
-            type(core_plan) is not dict
-            or not _number(core_plan.get("schema_version"), 1)
-            or core_plan.get("project") != lease["catalog_project"]
-            or core_plan.get("revision")
-            != lease.get("catalog_revision", lease["revision"])
-            or core_plan.get("manifest_sha256") != lease["manifest_sha256"]
-            or {role: core_ids[role] for role in CORES}
-            != lease["core_container_ids"]
-            or len(set(core_ids.values()) | {lease["api_container_id"]}) != 4
-        ):
-            raise LeaseError("catalog_client_core_catalog_binding_changed")
-        work = _path(core_plan["work_root"])
-        data = _path(core_plan["data_root"])
-        bundle = _path(core_plan["bundle_path"])
-        state = work.parent.parent
-        query_root = work / "query-access"
-        approved = {
-            (
-                "bind",
-                str(bundle),
-                policy.catalog_bundle_target(lease["bundle_id"]),
-                False,
-            ),
-            (
-                "bind",
-                str(state / "secrets/api_key"),
-                "/run/secrets/api_key",
-                False,
-            ),
-            (
-                "bind",
-                str(query_root / "index-query-password"),
-                "/run/secrets/index_query_password",
-                False,
-            ),
-            (
-                "bind",
-                str(query_root / "binding.json"),
-                "/run/index/binding.json",
-                False,
-            ),
-            (
-                "bind",
-                str(data / "opensearch/config/root-ca.pem"),
-                "/run/index/root-ca.pem",
-                False,
-            ),
-        }
-        if (
-            work
-            != state
-            / "catalogs"
-            / lease["catalog_project"].removeprefix("depositar-ai-catalog-")
-            or data != work / "data"
-            or bundle
-            != state / "cache/bundles" / ("sha256-" + lease["bundle_id"])
-            or _mount_plan(lease, release_compose["services"][SERVICE])
-            != approved
-        ):
-            raise LeaseError("catalog_client_core_catalog_paths_changed")
+        _check_catalog_network_driver(catalog_network)
+        _check_core_network_attachments(lease, core_containers)
+        _check_core_catalog_binding(core_plan, core_ids, lease)
+        _check_core_catalog_paths(core_plan, lease, release_compose)
         return {
             **proof,
             "core_runtime_verified": True,
@@ -1043,14 +1113,7 @@ def validate_leased_runtime(
         }
     except LeaseError:
         raise
-    except (
-        ValueError,
-        TypeError,
-        KeyError,
-        AttributeError,
-        OverflowError,
-        RecursionError,
-    ):
+    except MALFORMED_EVIDENCE:
         raise LeaseError(
             "catalog_client_leased_runtime_evidence_invalid"
         ) from None

@@ -353,6 +353,14 @@ def leased_runtime_evidence(*, catalog_revision=REVISION):
     }
 
 
+def core_row(values, role):
+    return next(
+        row
+        for row in values["core_containers"]
+        if row["Config"]["Labels"]["com.docker.compose.service"] == role
+    )
+
+
 def shared_leased_runtime_evidence():
     values = leased_runtime_evidence()
     second = shared_evidence()[1]
@@ -469,14 +477,7 @@ class LeasedRuntimeTests(unittest.TestCase):
             for value in ("f" * 64, None, False, "missing"):
                 with self.subTest(role=role, value=value):
                     self.values = leased_runtime_evidence()
-                    row = next(
-                        row
-                        for row in self.values["core_containers"]
-                        if row["Config"]["Labels"][
-                            "com.docker.compose.service"
-                        ]
-                        == role
-                    )
+                    row = core_row(self.values, role)
                     name = (
                         self.values["lease"]["catalog_project"]
                         + "_search_backend"
@@ -533,14 +534,7 @@ class LeasedRuntimeTests(unittest.TestCase):
             for case in ("image", "inspection", "command", "entrypoint"):
                 with self.subTest(role=role, case=case):
                     self.values = leased_runtime_evidence()
-                    row = next(
-                        row
-                        for row in self.values["core_containers"]
-                        if row["Config"]["Labels"][
-                            "com.docker.compose.service"
-                        ]
-                        == role
-                    )
+                    row = core_row(self.values, role)
                     if case == "image":
                         row["Image"] = "sha256:" + "f" * 64
                         self.reject("catalog_client_core_runtime_changed")
@@ -560,11 +554,7 @@ class LeasedRuntimeTests(unittest.TestCase):
 
     def test_native_image_omitted_command_matches_container_null(self):
         role = "fess-search"
-        row = next(
-            row
-            for row in self.values["core_containers"]
-            if row["Config"]["Labels"]["com.docker.compose.service"] == role
-        )
+        row = core_row(self.values, role)
         image = self.values["core_image_inspections"][role]
         entrypoint = ["/usr/local/bin/depositar-fess-entrypoint"]
         image["Config"].pop("Cmd")
@@ -583,14 +573,7 @@ class LeasedRuntimeTests(unittest.TestCase):
                 for omitted in ("image", "container", "both"):
                     with self.subTest(role=role, field=field, omitted=omitted):
                         self.values = leased_runtime_evidence()
-                        row = next(
-                            row
-                            for row in self.values["core_containers"]
-                            if row["Config"]["Labels"][
-                                "com.docker.compose.service"
-                            ]
-                            == role
-                        )
+                        row = core_row(self.values, role)
                         image = self.values["core_image_inspections"][role]
                         other = "Entrypoint" if field == "Cmd" else "Cmd"
                         for config in (row["Config"], image["Config"]):
@@ -617,14 +600,7 @@ class LeasedRuntimeTests(unittest.TestCase):
                             change=change,
                         ):
                             self.values = leased_runtime_evidence()
-                            row = next(
-                                row
-                                for row in self.values["core_containers"]
-                                if row["Config"]["Labels"][
-                                    "com.docker.compose.service"
-                                ]
-                                == role
-                            )
+                            row = core_row(self.values, role)
                             image = self.values["core_image_inspections"][role]
                             for config in (row["Config"], image["Config"]):
                                 config[field] = ["/immutable-image-command"]
@@ -680,23 +656,11 @@ class LeasedRuntimeTests(unittest.TestCase):
                 self.reject()
 
     def test_core_container_id_must_match_the_sealed_lease(self):
-        row = next(
-            row
-            for row in self.values["core_containers"]
-            if row["Config"]["Labels"]["com.docker.compose.service"]
-            == "opensearch-search"
-        )
-        row["Id"] = "f" * 64
+        core_row(self.values, "opensearch-search")["Id"] = "f" * 64
         self.reject("catalog_client_core_catalog_binding_changed")
 
     def test_all_four_container_identities_must_be_distinct(self):
-        embedding = next(
-            row
-            for row in self.values["core_containers"]
-            if row["Config"]["Labels"]["com.docker.compose.service"]
-            == "ollama-embedding"
-        )
-        embedding["Id"] = API_ID
+        core_row(self.values, "ollama-embedding")["Id"] = API_ID
         self.reject("catalog_client_core_catalog_binding_changed")
 
     def test_catalog_manifest_source_and_project_bindings_are_distinct(
@@ -723,6 +687,57 @@ class LeasedRuntimeTests(unittest.TestCase):
                 self.values = leased_runtime_evidence()
                 self.values["core_plan"][field] = "/srv/another-catalog"
                 self.reject("catalog_client_core_catalog_paths_changed")
+
+    def test_runtime_faults_report_the_first_failed_validation_step(self):
+        def attachment(values):
+            name = values["lease"]["catalog_project"] + "_search_backend"
+            core_row(values, "fess-search")["NetworkSettings"]["Networks"][
+                name
+            ]["NetworkID"] = "f" * 64
+
+        steps = (
+            (
+                lambda values: core_row(values, "fess-search")[
+                    "HostConfig"
+                ].update(Memory=1),
+                "catalog_client_core_runtime_changed",
+            ),
+            (
+                lambda values: values["core_image_inspections"][
+                    "fess-search"
+                ].update(Id="sha256:" + "f" * 64),
+                "catalog_client_core_image_startup_changed",
+            ),
+            (
+                lambda values: values["api_container"].update(Id="f" * 64),
+                "catalog_client_container_identity_changed",
+            ),
+            (
+                lambda values: values["catalog_network"].update(
+                    Driver="overlay"
+                ),
+                "catalog_client_network_driver_changed",
+            ),
+            (attachment, "catalog_client_core_network_identity_changed"),
+            (
+                lambda values: values["core_plan"].update(
+                    manifest_sha256="f" * 64
+                ),
+                "catalog_client_core_catalog_binding_changed",
+            ),
+            (
+                lambda values: values["core_plan"].update(
+                    bundle_path="/srv/another-catalog"
+                ),
+                "catalog_client_core_catalog_paths_changed",
+            ),
+        )
+        for first in range(len(steps)):
+            with self.subTest(first=steps[first][1]):
+                self.values = leased_runtime_evidence()
+                for mutate, _ in steps[first:]:
+                    mutate(self.values)
+                self.reject(steps[first][1])
 
     def test_other_api_container_or_wrong_lease_retains_existing_rejections(
         self,
@@ -1407,6 +1422,52 @@ class ClientLeaseTests(unittest.TestCase):
                 else:
                     row["HostConfig"]["NetworkMode"] = "host"
                 self.reject("catalog_client_network_attachments_changed")
+
+    def test_observed_container_faults_report_the_first_failed_step(self):
+        steps = (
+            (
+                lambda row: row.update(Id="f" * 64),
+                "catalog_client_container_identity_changed",
+            ),
+            (
+                lambda row: row["HostConfig"].update(Privileged=True),
+                "catalog_client_resource_policy_changed",
+            ),
+            (
+                lambda row: row["State"].update(Running=False),
+                "catalog_client_not_healthy",
+            ),
+            (
+                lambda row: row["Config"]["Healthcheck"].update(Retries=4),
+                "catalog_client_healthcheck_changed",
+            ),
+            (
+                lambda row: row["HostConfig"].update(
+                    PortBindings={"8000/tcp": [{"HostPort": "18081"}]}
+                ),
+                "catalog_client_publishes_a_port",
+            ),
+            (
+                lambda row: row["Config"]["Env"].append("PYTHONPATH=/tmp"),
+                "catalog_client_environment_changed",
+            ),
+            (
+                lambda row: row["Mounts"][0].update(RW=True),
+                "catalog_client_mounts_changed",
+            ),
+            (
+                lambda row: row["NetworkSettings"]["Networks"].update(
+                    unknown={"NetworkID": "f" * 64}
+                ),
+                "catalog_client_network_attachments_changed",
+            ),
+        )
+        for first in range(len(steps)):
+            with self.subTest(first=steps[first][1]):
+                self.values = evidence()
+                for mutate, _ in steps[first:]:
+                    mutate(self.values["api_container"])
+                self.reject(steps[first][1])
 
     def test_malformed_evidence_raises_fixed_code_without_private_text(self):
         for record in self.values:
