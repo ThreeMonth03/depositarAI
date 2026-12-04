@@ -378,6 +378,117 @@ def activate_gateway(
         raise GatewayActivationError("gateway_activation_failed") from None
 
 
+def _verify_activation_epoch(
+    root, activation_fd, activation_records, probe_fd, probe_records
+):
+    """
+    Verify this activation epoch's borrowed directories and frozen receipts.
+    """
+    if activation_fd is not None:
+        private_io.verify_directory(activation_fd, root / "activation")
+        _require(
+            set(os.listdir(activation_fd))
+            == set(activation_records)
+            | ({"probe"} if probe_fd is not None else set()),
+            "state_changed",
+        )
+        for filename, value in activation_records.items():
+            _same(image_build._record(activation_fd, filename), value)
+    if probe_fd is not None:
+        private_io.verify_directory(probe_fd, root / "activation/probe")
+        _require(
+            set(os.listdir(probe_fd)) == set(probe_records),
+            "probe_changed",
+        )
+        for filename, raw in probe_records.items():
+            _require(
+                private_io.read_file(
+                    probe_fd, filename, mode=0o600, max_bytes=16384
+                )
+                == raw,
+                "probe_changed",
+            )
+
+
+def _gateway_image(docker, source_plan, proof, revision):
+    """Refresh both immutable-image and revision-tag proofs."""
+    image = docker.inspect(proof["image_id"])
+    for row in (
+        image,
+        docker.inspect(image_build.TAGS[gateway_runtime.ROLE] + revision),
+    ):
+        _same(
+            source_bundle.validate_built_image(
+                source_plan,
+                gateway_runtime.ROLE,
+                proof["image_id"],
+                row,
+            ),
+            proof,
+            "gateway_image_changed",
+        )
+    return image
+
+
+def _start_gateway(docker, root, state_check):
+    """
+    Start the bootstrap gateway and admit its exact container and network.
+    """
+    prefix = [
+        "compose",
+        "--env-file",
+        "/dev/null",
+        "--project-directory",
+        str(root / "activation"),
+        "--project-name",
+        composition.GATEWAY_PROJECT,
+        "--file",
+        str(root / "activation/compose.json"),
+    ]
+    docker.call([*prefix, "config", "--quiet"])
+    state_check()
+    _require(
+        not any(
+            runtime_docker.project_inventory(
+                docker, composition.GATEWAY_PROJECT
+            )
+        ),
+        "existing_gateway_not_adopted",
+    )
+    docker.call(
+        [
+            *prefix,
+            "up",
+            "--detach",
+            "--no-build",
+            "--pull",
+            "never",
+            "--wait",
+            "--wait-timeout",
+            "120",
+            gateway_runtime.ROLE,
+        ],
+        timeout=150,
+    )
+    ids, names = runtime_docker.project_inventory(
+        docker, composition.GATEWAY_PROJECT
+    )
+    ingress = composition.GATEWAY_PROJECT + "_ingress"
+    _require(
+        len(ids) == 1 and names == {ingress},
+        "created_inventory_changed",
+    )
+    network = image_build._json(docker.call(["network", "inspect", ingress]))
+    _require(
+        type(network) is list
+        and len(network) == 1
+        and type(network[0]) is dict
+        and network[0].get("Name") == ingress,
+        "created_network_invalid",
+    )
+    return ids, network
+
+
 def _activate(
     config,
     store,
@@ -505,32 +616,13 @@ def _activate(
             )
             for filename, value in preparation.items():
                 _same(image_build._record(gateway_fd, filename), value)
-            if activation_fd is not None:
-                private_io.verify_directory(activation_fd, root / "activation")
-                _require(
-                    set(os.listdir(activation_fd))
-                    == set(activation_records)
-                    | ({"probe"} if probe_fd is not None else set()),
-                    "state_changed",
-                )
-                for filename, value in activation_records.items():
-                    _same(image_build._record(activation_fd, filename), value)
-            if probe_fd is not None:
-                private_io.verify_directory(
-                    probe_fd, root / "activation/probe"
-                )
-                _require(
-                    set(os.listdir(probe_fd)) == set(probe_records),
-                    "probe_changed",
-                )
-                for filename, raw in probe_records.items():
-                    _require(
-                        private_io.read_file(
-                            probe_fd, filename, mode=0o600, max_bytes=16384
-                        )
-                        == raw,
-                        "probe_changed",
-                    )
+            _verify_activation_epoch(
+                root,
+                activation_fd,
+                activation_records,
+                probe_fd,
+                probe_records,
+            )
             _require(
                 set(os.listdir(routes_fd))
                 == gateway.ROUTES
@@ -653,27 +745,7 @@ def _activate(
             host = release._Host(*host_args)
             host.lease = lease
 
-            def gateway_image():
-                image = docker.inspect(proof["image_id"])
-                for row in (
-                    image,
-                    docker.inspect(
-                        image_build.TAGS[gateway_runtime.ROLE] + revision
-                    ),
-                ):
-                    _same(
-                        source_bundle.validate_built_image(
-                            source_plan,
-                            gateway_runtime.ROLE,
-                            proof["image_id"],
-                            row,
-                        ),
-                        proof,
-                        "gateway_image_changed",
-                    )
-                return image
-
-            built = gateway_image()
+            built = _gateway_image(docker, source_plan, proof, revision)
             _same(
                 query.verify_authority(context, observe_runtime=host.observe),
                 authority,
@@ -727,7 +799,9 @@ def _activate(
                     },
                     catalog_inspections,
                 )
-                _same(gateway_image(), built)
+                _same(
+                    _gateway_image(docker, source_plan, proof, revision), built
+                )
 
             authority_check()
             state_check()
@@ -783,60 +857,7 @@ def _activate(
             )
             route_bytes = BOOTSTRAP
             state_check()
-            prefix = [
-                "compose",
-                "--env-file",
-                "/dev/null",
-                "--project-directory",
-                str(root / "activation"),
-                "--project-name",
-                composition.GATEWAY_PROJECT,
-                "--file",
-                str(root / "activation/compose.json"),
-            ]
-            docker.call([*prefix, "config", "--quiet"])
-            state_check()
-            _require(
-                not any(
-                    runtime_docker.project_inventory(
-                        docker, composition.GATEWAY_PROJECT
-                    )
-                ),
-                "existing_gateway_not_adopted",
-            )
-            docker.call(
-                [
-                    *prefix,
-                    "up",
-                    "--detach",
-                    "--no-build",
-                    "--pull",
-                    "never",
-                    "--wait",
-                    "--wait-timeout",
-                    "120",
-                    gateway_runtime.ROLE,
-                ],
-                timeout=150,
-            )
-            ids, names = runtime_docker.project_inventory(
-                docker, composition.GATEWAY_PROJECT
-            )
-            ingress = composition.GATEWAY_PROJECT + "_ingress"
-            _require(
-                len(ids) == 1 and names == {ingress},
-                "created_inventory_changed",
-            )
-            network = image_build._json(
-                docker.call(["network", "inspect", ingress])
-            )
-            _require(
-                type(network) is list
-                and len(network) == 1
-                and type(network[0]) is dict
-                and network[0].get("Name") == ingress,
-                "created_network_invalid",
-            )
+            ids, network = _start_gateway(docker, root, state_check)
             routed = _RoutedHost(
                 *host_args,
                 gateway_compose=gateway_compose,
