@@ -738,10 +738,8 @@ class CatalogBundleTests(unittest.TestCase):
                 finally:
                     unknown.unlink()
 
-    def test_builder_imports_match_sealed_stdlib_recipe(
-        self,
-    ):
-        root = Path(__file__).resolve().parents[2]
+    @staticmethod
+    def builder_source_modules():
         sources = {}
         packages = set()
         for path in EXPECTED_BUILDER_SOURCES:
@@ -750,81 +748,113 @@ class CatalogBundleTests(unittest.TestCase):
                 name = name.removesuffix(".__init__")
                 packages.add(name)
             sources[name] = path
-        standard_library = Path(sysconfig.get_path("stdlib")).resolve()
-        graph = {}
-        for module, path in sources.items():
-            dependencies = set()
-            package = (
-                module if module in packages else module.rpartition(".")[0]
+        return sources, packages
+
+    @staticmethod
+    def dynamic_import_aliases(tree):
+        return {
+            alias.asname or alias.name
+            for node in ast.walk(tree)
+            if isinstance(node, ast.ImportFrom)
+            for alias in node.names
+            if (node.module, alias.name)
+            in {("importlib", "import_module"), ("builtins", "__import__")}
+        }
+
+    def assert_not_dynamic_import_call(self, node, dynamic_imports, module):
+        function = node.func
+        self.assertFalse(
+            isinstance(function, ast.Name)
+            and function.id in dynamic_imports | {"__import__"},
+            (module, node.lineno),
+        )
+        self.assertFalse(
+            isinstance(function, ast.Attribute)
+            and function.attr in {"import_module", "__import__"},
+            (module, node.lineno),
+        )
+
+    @staticmethod
+    def imported_module_names(node, package, packages):
+        if isinstance(node, ast.Import):
+            return [alias.name for alias in node.names]
+        if not isinstance(node, ast.ImportFrom):
+            return []
+        name = node.module or ""
+        if node.level:
+            name = importlib.util.resolve_name(
+                "." * node.level + name, package
             )
-            tree = ast.parse((root / path).read_bytes())
-            dynamic_imports = {
-                alias.asname or alias.name
-                for node in ast.walk(tree)
-                if isinstance(node, ast.ImportFrom)
-                for alias in node.names
-                if (node.module, alias.name)
-                in {("importlib", "import_module"), ("builtins", "__import__")}
-            }
-            for node in ast.walk(tree):
-                if isinstance(node, ast.Call):
-                    function = node.func
-                    self.assertFalse(
-                        isinstance(function, ast.Name)
-                        and function.id in dynamic_imports | {"__import__"},
-                        (module, node.lineno),
+        imports = [name]
+        if name in packages:
+            imports.extend(name + "." + alias.name for alias in node.names)
+        return imports
+
+    def assert_stdlib_import(self, name, module, standard_library):
+        spec = importlib.util.find_spec(name.split(".")[0])
+        self.assertIsNotNone(spec, (module, name))
+        if spec.origin in ("built-in", "frozen"):
+            return
+        origin = Path(spec.origin).resolve()
+        self.assertIn(standard_library, origin.parents, (module, name))
+        self.assertFalse(
+            {"site-packages", "dist-packages"} & set(origin.parts),
+            (module, name),
+        )
+
+    def sealed_module_dependencies(
+        self, tree, module, sources, packages, standard_library
+    ):
+        dependencies = set()
+        package = module if module in packages else module.rpartition(".")[0]
+        dynamic_imports = self.dynamic_import_aliases(tree)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call):
+                self.assert_not_dynamic_import_call(
+                    node, dynamic_imports, module
+                )
+            for name in self.imported_module_names(node, package, packages):
+                if name == "search" or name.startswith("search."):
+                    self.assertIn(name, sources, (module, name))
+                    parts = name.split(".")
+                    dependencies.update(
+                        ".".join(parts[:count])
+                        for count in range(1, len(parts) + 1)
                     )
-                    self.assertFalse(
-                        isinstance(function, ast.Attribute)
-                        and function.attr in {"import_module", "__import__"},
-                        (module, node.lineno),
-                    )
-                if isinstance(node, ast.Import):
-                    imports = [alias.name for alias in node.names]
-                elif isinstance(node, ast.ImportFrom):
-                    name = node.module or ""
-                    if node.level:
-                        name = importlib.util.resolve_name(
-                            "." * node.level + name, package
-                        )
-                    imports = [name]
-                    if name in packages:
-                        imports.extend(
-                            name + "." + alias.name for alias in node.names
-                        )
                 else:
-                    continue
-                for name in imports:
-                    if name == "search" or name.startswith("search."):
-                        self.assertIn(name, sources, (module, name))
-                        parts = name.split(".")
-                        dependencies.update(
-                            ".".join(parts[:count])
-                            for count in range(1, len(parts) + 1)
-                        )
-                    else:
-                        top_level = name.split(".")[0]
-                        spec = importlib.util.find_spec(top_level)
-                        self.assertIsNotNone(spec, (module, name))
-                        if spec.origin in ("built-in", "frozen"):
-                            continue
-                        origin = Path(spec.origin).resolve()
-                        self.assertIn(
-                            standard_library, origin.parents, (module, name)
-                        )
-                        self.assertFalse(
-                            {"site-packages", "dist-packages"}
-                            & set(origin.parts),
-                            (module, name),
-                        )
-            graph[module] = dependencies
-        pending = ["search.catalog.build.__main__"]
+                    self.assert_stdlib_import(name, module, standard_library)
+        return dependencies
+
+    @staticmethod
+    def reachable_modules(graph, entry):
+        pending = [entry]
         closure = set()
         while pending:
             module = pending.pop()
             if module not in closure:
                 closure.add(module)
                 pending.extend(graph[module] - closure)
+        return closure
+
+    def test_builder_imports_match_sealed_stdlib_recipe(
+        self,
+    ):
+        root = Path(__file__).resolve().parents[2]
+        sources, packages = self.builder_source_modules()
+        standard_library = Path(sysconfig.get_path("stdlib")).resolve()
+        graph = {
+            module: self.sealed_module_dependencies(
+                ast.parse((root / path).read_bytes()),
+                module,
+                sources,
+                packages,
+                standard_library,
+            )
+            for module, path in sources.items()
+        }
+        closure = self.reachable_modules(
+            graph, "search.catalog.build.__main__"
+        )
         self.assertEqual(
             set(identity.SOURCE_FILES), {sources[name] for name in closure}
         )

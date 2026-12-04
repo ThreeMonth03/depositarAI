@@ -53,6 +53,41 @@ def _token_operation_deadline(
     return Deadline.after(float(seconds), clock)
 
 
+def _bulk_response_partial(cause: str) -> ImportFailed:
+    return _diagnosed(
+        ImportFailed(
+            "document bulk response was partial; catalog may be polluted"
+        ),
+        stage="bulk_response",
+        cause=cause,
+    )
+
+
+def _bulk_item_accepted(item: Any) -> bool:
+    return (
+        isinstance(item, Mapping)
+        and item.get("result") in ("CREATED", "OK")
+        and isinstance(item.get("id"), str)
+        and ID_RE.fullmatch(item["id"]) is not None
+    )
+
+
+def _check_bulk_response(response: Mapping[str, Any], batch: Any) -> None:
+    items = response.get("items")
+    if (
+        response.get("status") != 0
+        or not isinstance(items, list)
+        or len(items) != len(batch)
+    ):
+        raise _bulk_response_partial(
+            "api_rejected"
+            if response.get("status") != 0
+            else "bulk_response_partial"
+        )
+    if not all(_bulk_item_accepted(item) for item in items):
+        raise _bulk_response_partial("bulk_response_partial")
+
+
 @dataclass(frozen=True)
 class ImportReport:
     status: str
@@ -138,6 +173,88 @@ class CatalogImporter:
             self.access.sleep(deadline.remaining(delay))
             delay = min(1.0, delay * 2.0)
 
+    def _existing_inventory_report(
+        self,
+        before: InventorySnapshot,
+        expected_entries: Tuple[Tuple[str, str, str], ...],
+        started: float,
+    ) -> ImportReport:
+        """Accept an exact existing copy; refuse any other non-empty one."""
+
+        if before.entries != expected_entries:
+            raise InventoryConflict(
+                "Fess inventory is not a complete copy of this bundle"
+            )
+        return ImportReport(
+            status="already-active-no-op",
+            bundle_id=self.bundle.bundle_id,
+            manifest_sha256=self.bundle.manifest_sha256,
+            document_count=before.count,
+            batch_count=0,
+            elapsed_seconds=self.access.clock() - started,
+        )
+
+    def _write_batches(
+        self,
+        session: AdminSession,
+        token: str,
+        deadline: Deadline,
+        batch_size: int,
+    ) -> int:
+        """Send every document batch in order and return the batch count."""
+
+        batch_count = 0
+        for offset in range(0, len(self.bundle.documents), batch_size):
+            batch = self.bundle.documents[offset : offset + batch_size]
+            self._send_batch(session, token, batch, deadline, batch_count)
+            batch_count += 1
+        return batch_count
+
+    def _send_batch(
+        self,
+        session: AdminSession,
+        token: str,
+        batch: Any,
+        deadline: Deadline,
+        prior_batches: int,
+    ) -> None:
+        try:
+            response = session.documents_bulk(token, batch, deadline)
+        except ImportFailed:
+            raise
+        except CatalogError as error:
+            if prior_batches == 0:
+                raise
+            raise _diagnosed(
+                ImportFailed(
+                    "document bulk request failed; "
+                    "catalog may be partially imported"
+                ),
+                stage="bulk_after_prior_batch",
+                cause=_failure_cause(error),
+            ) from None
+        _check_bulk_response(response, batch)
+
+    def _verify_imported_inventory(
+        self,
+        session: AdminSession,
+        token: str,
+        deadline: Deadline,
+        expected_entries: Tuple[Tuple[str, str, str], ...],
+    ) -> InventorySnapshot:
+        try:
+            return self._wait_for_import_visibility(
+                session, token, deadline, expected_entries
+            )
+        except ImportFailed:
+            raise
+        except CatalogError as error:
+            raise _diagnosed(
+                ImportFailed("post-import inventory could not be verified"),
+                stage="post_import_inventory",
+                cause=_failure_cause(error),
+            ) from None
+
     def import_bundle(
         self,
         admin_username: str,
@@ -158,7 +275,6 @@ class CatalogImporter:
             deadline_seconds, self.access.clock
         )
         started = self.access.clock()
-        batch_count = 0
         with self.access.token(
             admin_username, admin_password, nonce, deadline
         ) as values:
@@ -168,83 +284,15 @@ class CatalogImporter:
             )
             expected_entries = self.bundle.expected_inventory_entries
             if before.count:
-                if before.entries == expected_entries:
-                    return ImportReport(
-                        status="already-active-no-op",
-                        bundle_id=self.bundle.bundle_id,
-                        manifest_sha256=self.bundle.manifest_sha256,
-                        document_count=before.count,
-                        batch_count=0,
-                        elapsed_seconds=self.access.clock() - started,
-                    )
-                raise InventoryConflict(
-                    "Fess inventory is not a complete copy of this bundle"
+                return self._existing_inventory_report(
+                    before, expected_entries, started
                 )
-            for offset in range(0, len(self.bundle.documents), batch_size):
-                batch = self.bundle.documents[offset : offset + batch_size]
-                try:
-                    response = session.documents_bulk(token, batch, deadline)
-                except ImportFailed:
-                    raise
-                except CatalogError as error:
-                    if batch_count == 0:
-                        raise
-                    raise _diagnosed(
-                        ImportFailed(
-                            "document bulk request failed; "
-                            "catalog may be partially imported"
-                        ),
-                        stage="bulk_after_prior_batch",
-                        cause=_failure_cause(error),
-                    ) from None
-                items = response.get("items")
-                if (
-                    response.get("status") != 0
-                    or not isinstance(items, list)
-                    or len(items) != len(batch)
-                ):
-                    raise _diagnosed(
-                        ImportFailed(
-                            "document bulk response was partial; "
-                            "catalog may be polluted"
-                        ),
-                        stage="bulk_response",
-                        cause=(
-                            "api_rejected"
-                            if response.get("status") != 0
-                            else "bulk_response_partial"
-                        ),
-                    )
-                for item in items:
-                    if (
-                        not isinstance(item, Mapping)
-                        or item.get("result") not in ("CREATED", "OK")
-                        or not isinstance(item.get("id"), str)
-                        or ID_RE.fullmatch(item["id"]) is None
-                    ):
-                        raise _diagnosed(
-                            ImportFailed(
-                                "document bulk response was partial; "
-                                "catalog may be polluted"
-                            ),
-                            stage="bulk_response",
-                            cause="bulk_response_partial",
-                        )
-                batch_count += 1
-            try:
-                after = self._wait_for_import_visibility(
-                    session, token, deadline, expected_entries
-                )
-            except ImportFailed:
-                raise
-            except CatalogError as error:
-                raise _diagnosed(
-                    ImportFailed(
-                        "post-import inventory could not be verified"
-                    ),
-                    stage="post_import_inventory",
-                    cause=_failure_cause(error),
-                ) from None
+            batch_count = self._write_batches(
+                session, token, deadline, batch_size
+            )
+            after = self._verify_imported_inventory(
+                session, token, deadline, expected_entries
+            )
             return ImportReport(
                 status="imported",
                 bundle_id=self.bundle.bundle_id,
