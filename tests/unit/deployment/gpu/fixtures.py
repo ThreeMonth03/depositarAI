@@ -188,55 +188,66 @@ class FakeRunner:
         if self.result_override is not None:
             return self.result_override
         if argv[0] == "nvidia-smi":
-            result = (
-                INVENTORY
-                if argv[1] == "--query-gpu=uuid,index"
-                else self.compute
-            )
+            result = self._nvidia_output(argv)
         elif argv[0] == "python3":
-            if argv[1:5] != ["-I", "-S", "-B", "-c"]:
-                raise AssertionError("metadata probe must use isolated Python")
-            result = "ok\n"
+            result = self._python_probe_output(argv)
         else:
-            if (
-                tuple(argv[: len(gpu_collect.DOCKER_PREFIX)])
-                != gpu_collect.DOCKER_PREFIX
-            ):
-                raise AssertionError("wrong local Docker command prefix")
-            command = argv[len(gpu_collect.DOCKER_PREFIX)]
-            if command == "info":
-                result = json.dumps(
-                    {"OSType": "linux", "DefaultRuntime": self.default_runtime}
-                )
-            elif command == "ps":
-                self.ps_count += 1
-                ids = (
-                    self.containers
-                    if self.ps_count == 1 or self.new_ids is None
-                    else self.new_ids
-                )
-                result = "\n".join(sorted(ids))
-            elif command == "inspect":
-                identifier = argv[-1]
-                self.inspect_count[identifier] = (
-                    self.inspect_count.get(identifier, 0) + 1
-                )
-                row = copy.deepcopy(self.containers[identifier])
-                if (
-                    self.inspect_count[identifier] > 1
-                    and self.changed_inspect is not None
-                ):
-                    self.changed_inspect(row)
-                row["HostConfig"]["DeviceRequests"].append(None)
-                row["NVIDIAEnv"].append(None)
-                result = json.dumps(row)
-            elif command == "top":
-                if argv[-2:] != ["-eo", "pid"]:
-                    raise AssertionError("top must omit secret command lines")
-                result = self.pids[argv[-3]]
-            else:
-                raise AssertionError("mutating or unsupported Docker command")
+            result = self._docker_output(argv)
         return gpu_contract.CommandResult(0, result)
+
+    def _nvidia_output(self, argv):
+        if argv[1] == "--query-gpu=uuid,index":
+            return INVENTORY
+        return self.compute
+
+    def _python_probe_output(self, argv):
+        if argv[1:5] != ["-I", "-S", "-B", "-c"]:
+            raise AssertionError("metadata probe must use isolated Python")
+        return "ok\n"
+
+    def _docker_output(self, argv):
+        if (
+            tuple(argv[: len(gpu_collect.DOCKER_PREFIX)])
+            != gpu_collect.DOCKER_PREFIX
+        ):
+            raise AssertionError("wrong local Docker command prefix")
+        command = argv[len(gpu_collect.DOCKER_PREFIX)]
+        if command == "info":
+            return json.dumps(
+                {"OSType": "linux", "DefaultRuntime": self.default_runtime}
+            )
+        if command == "ps":
+            return self._docker_ps_output()
+        if command == "inspect":
+            return self._docker_inspect_output(argv[-1])
+        if command == "top":
+            if argv[-2:] != ["-eo", "pid"]:
+                raise AssertionError("top must omit secret command lines")
+            return self.pids[argv[-3]]
+        raise AssertionError("mutating or unsupported Docker command")
+
+    def _docker_ps_output(self):
+        self.ps_count += 1
+        ids = (
+            self.containers
+            if self.ps_count == 1 or self.new_ids is None
+            else self.new_ids
+        )
+        return "\n".join(sorted(ids))
+
+    def _docker_inspect_output(self, identifier):
+        self.inspect_count[identifier] = (
+            self.inspect_count.get(identifier, 0) + 1
+        )
+        row = copy.deepcopy(self.containers[identifier])
+        if (
+            self.inspect_count[identifier] > 1
+            and self.changed_inspect is not None
+        ):
+            self.changed_inspect(row)
+        row["HostConfig"]["DeviceRequests"].append(None)
+        row["NVIDIAEnv"].append(None)
+        return json.dumps(row)
 
 
 def local_volume_proof(name="catalog-index", root="/var/lib/docker"):
