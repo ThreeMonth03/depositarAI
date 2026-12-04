@@ -33,47 +33,56 @@ class AccessClient:
             (method, path, copy.deepcopy(payload), copy.deepcopy(kwargs))
         )
         if kwargs:
-            assert set(kwargs) == {"username", "password"}
-            assert kwargs["username"] == access.USER
-            if kwargs["password"] != self.password:
-                return 401, None
-            if method == "POST" and path == "/" + INDEX + "/_search":
-                response = {
-                    "timed_out": False,
-                    "_shards": shards(),
-                    "hits": {
-                        "total": {"value": self.count, "relation": "eq"},
-                        "hits": [],
-                    },
-                }
-                if self.search_fault:
-                    self.search_fault(response)
-                return self.probe_status.get((method, path), 200), response
-            return self.probe_status.get((method, path), 403), None
+            return self.query_user_response(method, path, kwargs)
         for kind in access.KINDS:
             if path != access.SECURITY_PATH + kind + "/" + access.USER:
                 continue
             if method == "GET":
-                if kind not in self.values:
-                    return 404, None
-                value = copy.deepcopy(self.values[kind])
-                if self.role_fault and kind == "roles":
-                    self.role_fault(value)
-                return 200, {access.USER: value}
+                return self.read_security_value(kind)
             if method == "PUT":
-                if self.fail_put == kind:
-                    return 500, None
-                value = copy.deepcopy(payload)
-                if kind == "internalusers":
-                    self.password = value.pop("password")
-                    value.update(
-                        hash="redacted-private-hash",
-                        opendistro_security_roles=[],
-                    )
-                value.update(reserved=False, hidden=False, static=False)
-                self.values[kind] = value
-                return 201, {"status": "CREATED"}
+                return self.write_security_value(kind, payload)
         raise AssertionError("unexpected fixed operator request")
+
+    def query_user_response(self, method, path, credentials):
+        assert set(credentials) == {"username", "password"}
+        assert credentials["username"] == access.USER
+        if credentials["password"] != self.password:
+            return 401, None
+        if method == "POST" and path == "/" + INDEX + "/_search":
+            response = {
+                "timed_out": False,
+                "_shards": shards(),
+                "hits": {
+                    "total": {"value": self.count, "relation": "eq"},
+                    "hits": [],
+                },
+            }
+            if self.search_fault:
+                self.search_fault(response)
+            return self.probe_status.get((method, path), 200), response
+        return self.probe_status.get((method, path), 403), None
+
+    def read_security_value(self, kind):
+        if kind not in self.values:
+            return 404, None
+        value = copy.deepcopy(self.values[kind])
+        if self.role_fault and kind == "roles":
+            self.role_fault(value)
+        return 200, {access.USER: value}
+
+    def write_security_value(self, kind, payload):
+        if self.fail_put == kind:
+            return 500, None
+        value = copy.deepcopy(payload)
+        if kind == "internalusers":
+            self.password = value.pop("password")
+            value.update(
+                hash="redacted-private-hash",
+                opendistro_security_roles=[],
+            )
+        value.update(reserved=False, hidden=False, static=False)
+        self.values[kind] = value
+        return 201, {"status": "CREATED"}
 
     def admin_writes(self):
         return [
