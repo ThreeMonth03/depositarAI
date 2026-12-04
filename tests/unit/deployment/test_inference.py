@@ -82,35 +82,7 @@ class FakeInferenceDocker:
                 for row in self.networks
             )
         elif arguments[0] == "compose":
-            path = Path(arguments[arguments.index("--file") + 1])
-            self.compose = json.loads(path.read_bytes())
-            slot = path.parent
-            self.fixture.test.assertTrue((slot / "started.json").is_file())
-            self.fixture.test.assertFalse((slot / "complete.json").exists())
-            self.fixture.test.assertNotIn("ports", str(self.compose))
-            if "up" in arguments:
-                self.fixture.test.assertIn("--no-build", arguments)
-                self.fixture.test.assertEqual(
-                    "never", arguments[arguments.index("--pull") + 1]
-                )
-                self.fixture.test.assertEqual(
-                    {"scope-model", "answer-model", "reranker"},
-                    set(arguments[-3:]),
-                )
-                image_records = {
-                    "scope-model": self.ollama,
-                    "answer-model": self.ollama,
-                    "reranker": self.fixture.docker.images["reranker"],
-                }
-                self.containers, self.networks = snapshot(
-                    self.compose, image_records
-                )
-                if self.on_up:
-                    self.on_up(slot)
-                if self.up_failed:
-                    return subprocess.CompletedProcess(
-                        argv, 1, b"", b"PRIVATE_SENTINEL failed up"
-                    )
+            return self.compose_call(argv, arguments)
         elif arguments[0] == "inspect":
             if self.on_inspect:
                 self.on_inspect(self)
@@ -120,6 +92,37 @@ class FakeInferenceDocker:
         else:
             raise AssertionError(arguments)
         return subprocess.CompletedProcess(argv, 0, value, b"")
+
+    def compose_call(self, argv, arguments):
+        path = Path(arguments[arguments.index("--file") + 1])
+        self.compose = json.loads(path.read_bytes())
+        slot = path.parent
+        self.fixture.test.assertTrue((slot / "started.json").is_file())
+        self.fixture.test.assertFalse((slot / "complete.json").exists())
+        self.fixture.test.assertNotIn("ports", str(self.compose))
+        if "up" not in arguments:
+            return subprocess.CompletedProcess(argv, 0, b"", b"")
+        self.fixture.test.assertIn("--no-build", arguments)
+        self.fixture.test.assertEqual(
+            "never", arguments[arguments.index("--pull") + 1]
+        )
+        self.fixture.test.assertEqual(
+            {"scope-model", "answer-model", "reranker"},
+            set(arguments[-3:]),
+        )
+        image_records = {
+            "scope-model": self.ollama,
+            "answer-model": self.ollama,
+            "reranker": self.fixture.docker.images["reranker"],
+        }
+        self.containers, self.networks = snapshot(self.compose, image_records)
+        if self.on_up:
+            self.on_up(slot)
+        if self.up_failed:
+            return subprocess.CompletedProcess(
+                argv, 1, b"", b"PRIVATE_SENTINEL failed up"
+            )
+        return subprocess.CompletedProcess(argv, 0, b"", b"")
 
 
 @unittest.skipIf(
