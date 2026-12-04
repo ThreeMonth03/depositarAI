@@ -55,6 +55,26 @@ def _read_members(fd):
     return digests, sizes, small
 
 
+def _check_config_identity(config, expected):
+    """Bind an archived image config to its planned platform and environment.
+
+    Classic and OCI archives share this check so the same planned image
+    receives the same diagnostics regardless of the Docker save layout.
+    """
+    if (
+        type(config) is not dict
+        or config.get("os") != "linux"
+        or config.get("architecture") != "amd64"
+    ):
+        contract.fail("archive_platform_incomplete")
+    environment, _ = contract.image_environment(config.get("config"))
+    if (
+        hashlib.sha256(private_io.canonical(environment)).hexdigest()
+        != expected["image_environment_sha256"]
+    ):
+        contract.fail("archive_environment_mismatch")
+
+
 def _classic_layers(config, layers, digests):
     rootfs = config.get("rootfs", {})
     diff_ids = rootfs.get("diff_ids") if type(rootfs) is dict else None
@@ -74,7 +94,7 @@ def _check_classic(digests, small, images):
     manifest = image_build._json(small.get("manifest.json"))
     if type(manifest) is not list or len(manifest) != len(images):
         contract.fail("archive_inventory_incomplete")
-    expected = {entry["image_id"] for entry in images.values()}
+    expected = {entry["image_id"]: entry for entry in images.values()}
     found = set()
     for row in manifest:
         contract.keys(
@@ -85,12 +105,10 @@ def _check_classic(digests, small, images):
         if image_id not in expected or image_id in found:
             contract.fail("archive_image_mismatch")
         config = image_build._json(small.get(config_name))
-        contract.image_environment(
-            config.get("config") if type(config) is dict else None
-        )
+        _check_config_identity(config, expected[image_id])
         _classic_layers(config, row["Layers"], digests)
         found.add(image_id)
-    if found != expected:
+    if found != set(expected):
         contract.fail("archive_inventory_incomplete")
     return "docker-save-classic"
 
@@ -221,18 +239,7 @@ def _oci_layers(value, config, digests, sizes, small):
 def _oci_image(value, root, expected, digests, sizes, small):
     config_descriptor = value.get("config")
     config = _blob(config_descriptor, digests, sizes, small, json_value=True)
-    if (
-        type(config) is not dict
-        or config.get("os") != "linux"
-        or config.get("architecture") != "amd64"
-    ):
-        contract.fail("archive_platform_incomplete")
-    environment, _ = contract.image_environment(config.get("config"))
-    if (
-        hashlib.sha256(private_io.canonical(environment)).hexdigest()
-        != expected[root["digest"]]["image_environment_sha256"]
-    ):
-        contract.fail("archive_environment_mismatch")
+    _check_config_identity(config, expected[root["digest"]])
     layers = _oci_layers(value, config, digests, sizes, small)
     return (
         config_descriptor["digest"][7:],

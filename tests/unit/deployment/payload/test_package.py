@@ -14,7 +14,7 @@ import tempfile
 import unittest
 
 from scripts import search_model_source, validate_catalog_compose
-from search.operations.deployment import composition
+from search.operations.deployment import composition, source_bundle
 from search.operations.deployment.payload import archive as image_archive
 from search.operations.deployment.payload import contract, export
 from search.operations.deployment.payload import plan as package_plan
@@ -856,6 +856,115 @@ class ProductPackageTests(unittest.TestCase):
                 self.assertRaisesRegex(contract.ProductPackageError, error),
             ):
                 self.check_oci_fixture(**options)
+
+    def check_classic_fixture(self, mutate=None, environment=None):
+        """Check a Docker-save classic archive whose web config is changed.
+
+        The image ID follows the changed config bytes. ``environment`` also
+        rebinds the planned environment digest to the new config.
+        """
+        configs, images = {}, copy.deepcopy(self.images)
+        for role, entry in images.items():
+            config = json.loads(self.configs[entry["image_id"]])
+            if role == "web" and mutate is not None:
+                mutate(config)
+            if role == "web" and environment is not None:
+                entry["image_environment_sha256"] = hashlib.sha256(
+                    private_io.canonical(environment)
+                ).hexdigest()
+            raw = private_io.canonical(config)
+            entry["image_id"] = "sha256:" + hashlib.sha256(raw).hexdigest()
+            configs[entry["image_id"]] = raw
+        client = self.root / "classic-docker-client"
+        client.mkdir(mode=0o700, exist_ok=True)
+        path = self.root / "classic-fixture.tar"
+        path.unlink(missing_ok=True)
+        docker = FakeDocker(
+            self.plan,
+            {identifier: {} for identifier in configs},
+            configs,
+            self.layer,
+        )
+        docker(
+            [
+                "docker",
+                "--host",
+                "fixture-never-executed",
+                "--config",
+                str(client),
+                "image",
+                "save",
+                "--output",
+                str(path),
+                *configs,
+            ],
+            timeout=1,
+            environment={
+                "PATH": "/usr/local/bin:/usr/bin:/bin",
+                "LANG": "C.UTF-8",
+                "LC_ALL": "C.UTF-8",
+            },
+        )
+        descriptor = os.open(path, os.O_RDONLY)
+        try:
+            return image_archive.check_archive(descriptor, images)
+        finally:
+            os.close(descriptor)
+
+    def assert_classic_rejected(self, code, **options):
+        with self.assertRaisesRegex(
+            contract.ProductPackageError, "^product_package_" + code + "$"
+        ):
+            self.check_classic_fixture(**options)
+
+    def test_classic_archive_with_planned_identity_is_accepted(self):
+        self.assertEqual("docker-save-classic", self.check_classic_fixture())
+
+        def other_environment(config):
+            config["config"]["Env"] = ["PATH=/opt/bin"]
+
+        # Each planned environment is selected by its own image ID.
+        self.assertEqual(
+            "docker-save-classic",
+            self.check_classic_fixture(
+                other_environment, environment={"PATH": "/opt/bin"}
+            ),
+        )
+
+    def test_classic_archive_rejects_environment_digest_mismatch(self):
+        def other_environment(config):
+            config["config"]["Env"] = ["PATH=/opt/bin"]
+
+        self.assert_classic_rejected(
+            "archive_environment_mismatch", mutate=other_environment
+        )
+
+    def test_classic_archive_rejects_unsupported_or_missing_platform(self):
+        def architecture(config):
+            config["architecture"] = "arm64"
+
+        def system(config):
+            config["os"] = "windows"
+
+        def missing(config):
+            del config["os"]
+            del config["architecture"]
+
+        for mutate in (architecture, system, missing):
+            with self.subTest(change=mutate.__name__):
+                self.assert_classic_rejected(
+                    "archive_platform_incomplete", mutate=mutate
+                )
+
+    def test_classic_archive_keeps_environment_syntax_check(self):
+        def malformed(config):
+            config["config"]["Env"] = ["PATH"]
+
+        with self.assertRaisesRegex(
+            source_bundle.SourceBundleError,
+            "^source_bundle_image_environment_invalid$",
+        ):
+            self.check_classic_fixture(malformed)
 
     def test_archive_members_reject_duplicates_links_and_traversal(self):
         cases = (
