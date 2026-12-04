@@ -59,7 +59,9 @@ CI 使用相同入口與根目錄設定；只掛載部分來源的網站與曆�
 - `search/operations/local_status.py`。
 - `search/operations/state.py`。
 - `search/operations/shared` 下的 `runtime_probe.py`、`bounded_process.py`。
-- `search/operations/catalog/policy.py`、`transport.py`。
+- `search/operations/catalog` 下的 `policy.py`、`transport.py`、
+  `backend.py`、`client_lease.py`。
+- `tests/unit/catalog` 下的 `test_backend.py`、`test_client_lease.py`。
 - `search/catalog/session.py`。
 - `search/catalog/build/builder.py`、`normalize.py`、`codec.py`、
   `snapshot.py`、`storage.py`。

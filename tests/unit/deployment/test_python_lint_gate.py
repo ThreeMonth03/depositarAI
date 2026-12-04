@@ -67,6 +67,10 @@ class PythonLintGateTests(unittest.TestCase):
         self.write("search/operations/shared/bounded_process.py", "")
         self.write("search/operations/catalog/policy.py", "")
         self.write("search/operations/catalog/transport.py", "")
+        self.write("search/operations/catalog/backend.py", "")
+        self.write("search/operations/catalog/client_lease.py", "")
+        self.write("tests/unit/catalog/test_backend.py", "")
+        self.write("tests/unit/catalog/test_client_lease.py", "")
         self.write("search/catalog/session.py", "")
         self.write("search/catalog/build/builder.py", "")
         self.write("search/catalog/build/normalize.py", "")
@@ -349,6 +353,10 @@ class PythonLintGateTests(unittest.TestCase):
             "search/operations/shared/bounded_process.py",
             "search/operations/catalog/policy.py",
             "search/operations/catalog/transport.py",
+            "search/operations/catalog/backend.py",
+            "search/operations/catalog/client_lease.py",
+            "tests/unit/catalog/test_backend.py",
+            "tests/unit/catalog/test_client_lease.py",
             "search/catalog/session.py",
             "search/catalog/build/builder.py",
             "search/catalog/build/normalize.py",
