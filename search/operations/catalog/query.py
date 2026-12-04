@@ -247,97 +247,124 @@ def read_authority(context):
     This entry accepts no caller-supplied runtime/query dictionaries as facts.
     Returned credential hashes bind private files; no password is returned.
     """
-    if require_clean_revision(
-        context["repo"], runner=context["runner"]
-    ) != context.get("source_revision", context["plan"]["revision"]):
+    if _source_revision_changed(context):
         raise RuntimeError("catalog_query_source_changed")
     try:
         gate, runtime, _images = vectors.read_complete_evidence(context)
-        root, history = (
-            context["root"] / name
-            for name in ("query-access", "query-operations")
+        identity, ready, hashes, projected, indexed = _read_sealed_receipts(
+            context, gate
         )
-        root_fd, history_fd = private_io.open_directory(root), None
-        try:
-            history_fd = private_io.open_directory(history)
-            if set(os.listdir(root_fd)) != QUERY_FILES:
-                raise RuntimeError("catalog_query_inventory_changed")
-            ready = _read(root, "ready.json")
-            if (
-                type(ready) is not dict
-                or set(ready) != {"identity", "run_id", "complete_sha256"}
-                or type(ready["run_id"]) is not str
-                or re.fullmatch(r"[0-9a-f]{32}", ready["run_id"]) is None
-            ):
-                raise RuntimeError("catalog_query_receipt_changed")
-            identity = ready["identity"]
-            scan = _sealed_scan(context, gate, identity)
-            if not projection.same_json(
-                _read(history, "identity.json"), identity
-            ):
-                raise RuntimeError("catalog_query_identity_changed")
-            _index, hashes = _credentials(
-                root, context["bundle"], identity["index"]
-            )
-            if (
-                _history(history, identity, scan, context["bundle"], hashes)
-                < 1
-            ):
-                raise RuntimeError("catalog_query_receipt_changed")
-            complete = _read(history / ready["run_id"], "complete.json")
-            if ready["complete_sha256"] != execution.digest_record(complete):
-                raise RuntimeError("catalog_query_receipt_changed")
-            projected = {
-                **complete["reports"]["projection"],
-                "projection_updated_count": 0,
-            }
-            indexed = {**complete["reports"]["access"], "created": False}
-            _index, final_hashes = _credentials(
-                root, context["bundle"], identity["index"]
-            )
-            if (
-                hashes != final_hashes
-                or not projection.same_json(_read(root, "ready.json"), ready)
-                or set(os.listdir(root_fd)) != QUERY_FILES
-            ):
-                raise RuntimeError("catalog_query_receipt_changed")
-            private_io.verify_directory(root_fd, root)
-            private_io.verify_directory(history_fd, history)
-        finally:
-            if history_fd is not None:
-                os.close(history_fd)
-            os.close(root_fd)
     except FileNotFoundError:
         raise RuntimeError("catalog_query_complete_evidence_missing") from None
-    if require_clean_revision(
-        context["repo"], runner=context["runner"]
-    ) != context.get("source_revision", context["plan"]["revision"]):
+    if _source_revision_changed(context):
         raise RuntimeError("catalog_query_source_changed")
     return {
-        "catalog_identity": {
-            **(
-                {"catalog_revision": identity["revision"]}
-                if context.get("source_revision", identity["revision"])
-                != identity["revision"]
-                else {}
-            ),
-            "catalog_project": identity["project"],
-            "catalog_network_id": runtime["network_id"],
-            "core_container_ids": {
-                role: runtime["container_ids"][role]
-                for role in ("fess-search", "opensearch-search")
-            },
-            "bundle_id": identity["bundle_id"],
-            "manifest_sha256": identity["manifest_sha256"],
-            "physical_index": identity["index"],
-            "projection_sha256": execution.digest_record(projected),
-            "access_sha256": execution.digest_record(indexed),
-        },
+        "catalog_identity": _authority_identity(
+            context, identity, runtime, projected, indexed
+        ),
         "runtime": runtime,
         "runtime_sha256": execution.digest_record(runtime),
         "query_receipt_sha256": execution.digest_record(ready),
         "credential_sha256": hashes,
         "vector_evidence_sha256": execution.digest_record(gate),
+    }
+
+
+def _source_revision_changed(context):
+    return require_clean_revision(
+        context["repo"], runner=context["runner"]
+    ) != context.get("source_revision", context["plan"]["revision"])
+
+
+def _read_sealed_receipts(context, gate):
+    """Hold both directory descriptors until their paths are verified again."""
+    root, history = (
+        context["root"] / name for name in ("query-access", "query-operations")
+    )
+    root_fd, history_fd = private_io.open_directory(root), None
+    try:
+        history_fd = private_io.open_directory(history)
+        sealed = _recheck_sealed_receipts(
+            context, gate, root, history, root_fd
+        )
+        private_io.verify_directory(root_fd, root)
+        private_io.verify_directory(history_fd, history)
+        return sealed
+    finally:
+        if history_fd is not None:
+            os.close(history_fd)
+        os.close(root_fd)
+
+
+def _recheck_sealed_receipts(context, gate, root, history, root_fd):
+    if set(os.listdir(root_fd)) != QUERY_FILES:
+        raise RuntimeError("catalog_query_inventory_changed")
+    ready = _read_sealed_ready(root)
+    identity = ready["identity"]
+    scan = _sealed_scan(context, gate, identity)
+    if not projection.same_json(_read(history, "identity.json"), identity):
+        raise RuntimeError("catalog_query_identity_changed")
+    _index, hashes = _credentials(root, context["bundle"], identity["index"])
+    complete = _read_sealed_complete(
+        context, history, identity, scan, hashes, ready
+    )
+    projected = {
+        **complete["reports"]["projection"],
+        "projection_updated_count": 0,
+    }
+    indexed = {**complete["reports"]["access"], "created": False}
+    _index, final_hashes = _credentials(
+        root, context["bundle"], identity["index"]
+    )
+    if (
+        hashes != final_hashes
+        or not projection.same_json(_read(root, "ready.json"), ready)
+        or set(os.listdir(root_fd)) != QUERY_FILES
+    ):
+        raise RuntimeError("catalog_query_receipt_changed")
+    return identity, ready, hashes, projected, indexed
+
+
+def _read_sealed_ready(root):
+    ready = _read(root, "ready.json")
+    if (
+        type(ready) is not dict
+        or set(ready) != {"identity", "run_id", "complete_sha256"}
+        or type(ready["run_id"]) is not str
+        or re.fullmatch(r"[0-9a-f]{32}", ready["run_id"]) is None
+    ):
+        raise RuntimeError("catalog_query_receipt_changed")
+    return ready
+
+
+def _read_sealed_complete(context, history, identity, scan, hashes, ready):
+    if _history(history, identity, scan, context["bundle"], hashes) < 1:
+        raise RuntimeError("catalog_query_receipt_changed")
+    complete = _read(history / ready["run_id"], "complete.json")
+    if ready["complete_sha256"] != execution.digest_record(complete):
+        raise RuntimeError("catalog_query_receipt_changed")
+    return complete
+
+
+def _authority_identity(context, identity, runtime, projected, indexed):
+    return {
+        **(
+            {"catalog_revision": identity["revision"]}
+            if context.get("source_revision", identity["revision"])
+            != identity["revision"]
+            else {}
+        ),
+        "catalog_project": identity["project"],
+        "catalog_network_id": runtime["network_id"],
+        "core_container_ids": {
+            role: runtime["container_ids"][role]
+            for role in ("fess-search", "opensearch-search")
+        },
+        "bundle_id": identity["bundle_id"],
+        "manifest_sha256": identity["manifest_sha256"],
+        "physical_index": identity["index"],
+        "projection_sha256": execution.digest_record(projected),
+        "access_sha256": execution.digest_record(indexed),
     }
 
 
