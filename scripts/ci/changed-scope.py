@@ -11,9 +11,20 @@ import subprocess
 
 JOBS = frozenset({"private-website"})
 SHA = re.compile(r"[0-9a-f]{40}\Z")
+# Exact core-host test code that the website runner neither runs nor imports.
+# The release/test_host fixture is imported by the website runner through
+# gateway.test_activation, so it stays out of this list.
+CORE_ONLY_TESTS = frozenset(
+    {"tests/unit/deployment/test_product_module_boundaries.py"}
+)
+RAW_CHANGE = re.compile(
+    r":([0-7]{6}) ([0-7]{6}) [0-9a-f]{40} [0-9a-f]{40} ([ADMT])\Z"
+)
 
 
-def required_jobs(paths: list[str]) -> frozenset[str]:
+def required_jobs(
+    paths: list[str], verified_content_edits: frozenset[str] = frozenset()
+) -> frozenset[str]:
     if not paths:
         return JOBS
     required = set()
@@ -27,6 +38,8 @@ def required_jobs(paths: list[str]) -> frozenset[str]:
             return JOBS
         if path == "README.md" or path.startswith("docs/"):
             continue
+        if path in CORE_ONLY_TESTS and path in verified_content_edits:
+            continue
         if path.startswith("web/") or path == "scripts/test-search-web.sh":
             required.add("private-website")
         else:
@@ -34,6 +47,23 @@ def required_jobs(paths: list[str]) -> frozenset[str]:
             # paths conservatively keep every specialist gate.
             return JOBS
     return frozenset(required)
+
+
+def content_edits(output: bytes) -> tuple[list[str], frozenset[str]] | None:
+    """Return changed paths and exact files with only a 100644 content edit."""
+    fields = output.decode("utf-8").split("\0")
+    if fields.pop() != "" or len(fields) % 2:
+        return None
+    paths = fields[1::2]
+    edits = set()
+    for header, path in zip(fields[::2], paths):
+        match = RAW_CHANGE.fullmatch(header)
+        if match is None:
+            return None
+        old_mode, new_mode, status = match.groups()
+        if status == "M" and old_mode == new_mode == "100644":
+            edits.add(path)
+    return paths, frozenset(edits)
 
 
 def changed_jobs(environment: dict[str, str], *, cwd: Path) -> frozenset[str]:
@@ -53,12 +83,24 @@ def changed_jobs(environment: dict[str, str], *, cwd: Path) -> frozenset[str]:
         )
         if current.stdout.strip().decode("ascii") != head:
             return JOBS
+        # The base must itself be a commit; a tree (or a tag that peels to a
+        # commit) would otherwise still be comparable by `git diff`.
+        peeled = subprocess.run(
+            ["git", "rev-parse", "--verify", "--quiet", base + "^{commit}"],
+            cwd=cwd,
+            capture_output=True,
+            check=True,
+            timeout=10,
+        )
+        if peeled.stdout.strip().decode("ascii") != base:
+            return JOBS
         diff = subprocess.run(
             [
                 "git",
                 "diff",
                 "--no-renames",
-                "--name-only",
+                "--raw",
+                "--no-abbrev",
                 "-z",
                 base,
                 head,
@@ -69,11 +111,12 @@ def changed_jobs(environment: dict[str, str], *, cwd: Path) -> frozenset[str]:
             check=True,
             timeout=10,
         )
-        # NUL-separated names include both old and new paths for renames.
-        paths = diff.stdout.decode("utf-8").split("\0")
-        if paths[-1] != "" or len(diff.stdout) > 1024 * 1024:
+        # Without renames, a move is a removal plus an addition: both paths are
+        # classified and neither counts as a content edit.
+        changes = content_edits(diff.stdout)
+        if changes is None or len(diff.stdout) > 1024 * 1024:
             return JOBS
-        return required_jobs(paths[:-1])
+        return required_jobs(*changes)
     except (OSError, subprocess.SubprocessError, UnicodeError):
         # Missing shallow base or an unreadable diff must never skip checks.
         return JOBS

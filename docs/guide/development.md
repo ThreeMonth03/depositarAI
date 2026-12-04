@@ -95,6 +95,25 @@ make search-web-ci
 Builder 來源及 package 邊界也納入 manifest 與資料配方；改動這些輸入時，即使
 搜尋文件內容相同，仍須準備新 catalog，重新匯入並建立向量。
 
+## CI 範圍判斷
+
+核心 CPU gate 每次都完整執行。只有 pull request 中，`scripts/ci/changed-scope.py`
+才能略過網站的專項步驟（四個 website job 與彙總 job 仍會執行並回報）。僅文件、
+`README.md`，或下列唯一的 core-host 測試檔，在整個 PR 沒有其他變動時可略過：
+
+- `tests/unit/deployment/test_product_module_boundaries.py`
+
+這個檔案只由核心 host 測試執行，網站 runner 不執行也不 import 它。
+`release/test_host` 會經由 `gateway.test_activation` 被網站 runner import，因此
+不在名單內。新增名單項目前，先確認網站 runner、Dockerfile 與 production 程式都
+沒有引用該檔，並使用精確路徑，不用目錄或 glob。
+
+測試檔必須是既有一般檔案（mode `100644`）的內容修改，且新舊 mode 相同。新增、刪除、
+搬移、mode 或型別變更、符號連結、空 diff、非 pull request、SHA 缺漏或不符、
+無法解析的 diff 與任何未知路徑，都維持完整執行。
+修改這個分類器本身會觸發完整 workflow，所以節省時間要由之後真正只改 fixture 的
+PR 量測。
+
 ## 編輯與預覽手冊
 
 這個手冊使用 MkDocs，來源僅限 `docs/guide/`。先建立獨立環境並安裝固定依賴：
