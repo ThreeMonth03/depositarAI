@@ -70,6 +70,12 @@ class PythonLintGateTests(unittest.TestCase):
         self.write("search/catalog/session.py", "")
         self.write("search/catalog/build/builder.py", "")
         self.write("search/catalog/build/normalize.py", "")
+        self.write("search/catalog/build/codec.py", "")
+        self.write("search/catalog/build/snapshot.py", "")
+        self.write("search/catalog/build/storage.py", "")
+        self.write("search/catalog/bundle.py", "")
+        self.write("search/catalog/importer.py", "")
+        self.write("search/tests/test_catalog_bundle.py", "")
         self.write("search/api/shared/middleware.py", "")
         self.write("search/http/__init__.py", "")
         self.write("search/web/app.py", "")
@@ -346,6 +352,12 @@ class PythonLintGateTests(unittest.TestCase):
             "search/catalog/session.py",
             "search/catalog/build/builder.py",
             "search/catalog/build/normalize.py",
+            "search/catalog/build/codec.py",
+            "search/catalog/build/snapshot.py",
+            "search/catalog/build/storage.py",
+            "search/catalog/bundle.py",
+            "search/catalog/importer.py",
+            "search/tests/test_catalog_bundle.py",
             "search/api/conversation/engine.py",
             "search/api/worker.py",
             "search/scope.py",
