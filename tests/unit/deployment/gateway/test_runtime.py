@@ -168,6 +168,99 @@ def evidence():
     }
 
 
+def drift_network_topology(values, kind):
+    """Apply one network-set or attachment mutation to fresh evidence."""
+    row = values["containers"][-1]
+    if kind == "extra_network":
+        values["networks"].append(copy.deepcopy(values["catalog_network"]))
+    elif kind == "missing_network":
+        values["networks"].pop()
+    elif kind == "duplicate":
+        values["networks"][1] = copy.deepcopy(values["networks"][0])
+    elif kind == "endpoint":
+        values["networks"][0]["Containers"][GATEWAY_ID]["EndpointID"] = (
+            "c" * 64
+        )
+    elif kind == "attachment_id":
+        next(iter(row["NetworkSettings"]["Networks"].values()))[
+            "NetworkID"
+        ] = "c" * 64
+    elif kind == "extra_attachment":
+        row["NetworkSettings"]["Networks"]["catalog-or-gpu"] = {
+            "NetworkID": "c" * 64
+        }
+    elif kind == "host_mode":
+        row["HostConfig"]["NetworkMode"] = "host"
+
+
+def drift_effective_mount(row, kind):
+    """Apply one mutation to the mount Docker reports as effective."""
+    effective = row["Mounts"][0]
+    if kind == "secret":
+        effective["Destination"] = "/run/secrets/api_key"
+    elif kind == "writable":
+        effective["RW"] = True
+    elif kind == "source":
+        effective["Source"] = "/srv/private/secret"
+    elif kind == "effective_bool_spoof":
+        effective["RW"] = 0
+    elif kind == "extra_mount":
+        row["Mounts"].append(copy.deepcopy(effective))
+
+
+def drift_requested_mount(row, kind):
+    """Apply one mutation to the mount requested in the host configuration."""
+    requested = row["HostConfig"]["Mounts"][0]
+    if kind == "binds":
+        row["HostConfig"]["Binds"] = ["/srv/private/secret:/secret:ro"]
+    elif kind == "request_write":
+        requested["ReadOnly"] = False
+    elif kind == "request_bool_spoof":
+        requested["ReadOnly"] = 1
+    elif kind == "create":
+        requested["BindOptions"] = {"CreateMountpoint": True}
+    elif kind == "create_bool_spoof":
+        requested["BindOptions"] = {"CreateMountpoint": 0}
+    elif kind == "propagation":
+        requested["BindOptions"] = {"Propagation": "shared"}
+    elif kind == "extra_option":
+        requested["VolumeOptions"] = {"NoCopy": True}
+
+
+def drift_gateway_plan(values, kind):
+    """Apply one mutation to the rendered gateway Compose plan."""
+    gateway = values["gateway_compose"]
+    service = gateway["services"]["web-nginx"]
+    if kind == "extra_service":
+        gateway["services"]["sidecar"] = {}
+    elif kind == "port":
+        service["ports"][0]["host_ip"] = "0.0.0.0"
+    elif kind == "image_tag":
+        service["image"] = "nginx:latest"
+    elif kind == "route":
+        gateway["x-depositar-plan"]["approved_upstream"] = "foreign:8000"
+    elif kind == "mount":
+        service["volumes"][0]["source"] = "/srv/private/secret"
+    elif kind == "resource":
+        service["cpus"] = True
+    elif kind == "network":
+        gateway["networks"]["route"]["name"] = "catalog"
+
+
+def drift_release_proofs(values, kind):
+    """Apply one mutation to the image, release or ingress proof."""
+    if kind == "proof_extra":
+        values["gateway_image_proof"]["runtime_verified"] = True
+    elif kind == "proof_image":
+        values["gateway_image_proof"]["image_id"] = "nginx:latest"
+    elif kind == "release_proof":
+        values["release_proof"]["start_identity_sha256"] = "f" * 64
+    elif kind == "ingress_collision":
+        values["ingress_network_id"] = next(
+            iter(values["lease"]["network_ids"].values())
+        )
+
+
 class GatewayRuntimeTests(unittest.TestCase):
     def reject(self, values):
         before = copy.deepcopy(values)
@@ -435,11 +528,12 @@ class GatewayRuntimeTests(unittest.TestCase):
                     values["networks"][index][key] = value
                     self.reject(values)
             for label in ("project", "network"):
-                values = evidence()
-                values["networks"][index]["Labels"][
-                    "com.docker.compose." + label
-                ] = "substitute"
-                self.reject(values)
+                with self.subTest(index=index, label=label):
+                    values = evidence()
+                    values["networks"][index]["Labels"][
+                        "com.docker.compose." + label
+                    ] = "substitute"
+                    self.reject(values)
         for kind in (
             "extra_network",
             "missing_network",
@@ -451,31 +545,7 @@ class GatewayRuntimeTests(unittest.TestCase):
         ):
             with self.subTest(kind=kind):
                 values = evidence()
-                row = values["containers"][-1]
-                if kind == "extra_network":
-                    values["networks"].append(
-                        copy.deepcopy(values["catalog_network"])
-                    )
-                elif kind == "missing_network":
-                    values["networks"].pop()
-                elif kind == "duplicate":
-                    values["networks"][1] = copy.deepcopy(
-                        values["networks"][0]
-                    )
-                elif kind == "endpoint":
-                    values["networks"][0]["Containers"][GATEWAY_ID][
-                        "EndpointID"
-                    ] = "c" * 64
-                elif kind == "attachment_id":
-                    next(iter(row["NetworkSettings"]["Networks"].values()))[
-                        "NetworkID"
-                    ] = "c" * 64
-                elif kind == "extra_attachment":
-                    row["NetworkSettings"]["Networks"]["catalog-or-gpu"] = {
-                        "NetworkID": "c" * 64
-                    }
-                else:
-                    row["HostConfig"]["NetworkMode"] = "host"
+                drift_network_topology(values, kind)
                 self.reject(values)
 
     def test_gateway_source_image_command_identity_and_environment_closed(
@@ -589,49 +659,25 @@ class GatewayRuntimeTests(unittest.TestCase):
             "secret",
             "writable",
             "source",
-            "binds",
-            "request_write",
-            "request_bool_spoof",
             "effective_bool_spoof",
-            "create",
-            "create_bool_spoof",
-            "propagation",
-            "extra_option",
             "extra_mount",
         ):
             with self.subTest(kind=kind):
                 values = evidence()
-                row = values["containers"][-1]
-                effective = row["Mounts"][0]
-                requested = row["HostConfig"]["Mounts"][0]
-                if kind == "secret":
-                    effective["Destination"] = "/run/secrets/api_key"
-                elif kind == "writable":
-                    effective["RW"] = True
-                elif kind == "source":
-                    effective["Source"] = "/srv/private/secret"
-                elif kind == "binds":
-                    row["HostConfig"]["Binds"] = [
-                        "/srv/private/secret:/secret:ro"
-                    ]
-                elif kind == "request_write":
-                    requested["ReadOnly"] = False
-                elif kind == "request_bool_spoof":
-                    requested["ReadOnly"] = 1
-                elif kind == "effective_bool_spoof":
-                    effective["RW"] = 0
-                elif kind == "create_bool_spoof":
-                    requested["BindOptions"] = {"CreateMountpoint": 0}
-                elif kind in {"create", "propagation"}:
-                    requested["BindOptions"] = (
-                        {"CreateMountpoint": True}
-                        if kind == "create"
-                        else {"Propagation": "shared"}
-                    )
-                elif kind == "extra_option":
-                    requested["VolumeOptions"] = {"NoCopy": True}
-                else:
-                    row["Mounts"].append(copy.deepcopy(effective))
+                drift_effective_mount(values["containers"][-1], kind)
+                self.reject(values)
+        for kind in (
+            "binds",
+            "request_write",
+            "request_bool_spoof",
+            "create",
+            "create_bool_spoof",
+            "propagation",
+            "extra_option",
+        ):
+            with self.subTest(kind=kind):
+                values = evidence()
+                drift_requested_mount(values["containers"][-1], kind)
                 self.reject(values)
 
     def test_malformed_snapshot_and_unapproved_image_exposed_ports_are_closed(
@@ -693,6 +739,12 @@ class GatewayRuntimeTests(unittest.TestCase):
             "mount",
             "resource",
             "network",
+        ):
+            with self.subTest(kind=kind):
+                values = evidence()
+                drift_gateway_plan(values, kind)
+                self.reject(values)
+        for kind in (
             "proof_extra",
             "proof_image",
             "release_proof",
@@ -700,34 +752,7 @@ class GatewayRuntimeTests(unittest.TestCase):
         ):
             with self.subTest(kind=kind):
                 values = evidence()
-                gateway = values["gateway_compose"]
-                service = gateway["services"]["web-nginx"]
-                if kind == "extra_service":
-                    gateway["services"]["sidecar"] = {}
-                elif kind == "port":
-                    service["ports"][0]["host_ip"] = "0.0.0.0"
-                elif kind == "image_tag":
-                    service["image"] = "nginx:latest"
-                elif kind == "route":
-                    gateway["x-depositar-plan"]["approved_upstream"] = (
-                        "foreign:8000"
-                    )
-                elif kind == "mount":
-                    service["volumes"][0]["source"] = "/srv/private/secret"
-                elif kind == "resource":
-                    service["cpus"] = True
-                elif kind == "network":
-                    gateway["networks"]["route"]["name"] = "catalog"
-                elif kind == "proof_extra":
-                    values["gateway_image_proof"]["runtime_verified"] = True
-                elif kind == "proof_image":
-                    values["gateway_image_proof"]["image_id"] = "nginx:latest"
-                elif kind == "release_proof":
-                    values["release_proof"]["start_identity_sha256"] = "f" * 64
-                else:
-                    values["ingress_network_id"] = next(
-                        iter(values["lease"]["network_ids"].values())
-                    )
+                drift_release_proofs(values, kind)
                 self.reject(values)
 
 
