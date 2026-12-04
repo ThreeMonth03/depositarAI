@@ -45,6 +45,7 @@ HEX40 = re.compile(r"[0-9a-f]{40}\Z")
 HEX64 = re.compile(r"[0-9a-f]{64}\Z")
 IMAGE = re.compile(r"sha256:[0-9a-f]{64}\Z")
 READY_PREFIX = "DEPOSITAR_DEMO_READY_"
+READY_PREFIX_BYTES = READY_PREFIX.encode("ascii")
 
 
 class DemoConnectionError(ValueError):
@@ -446,7 +447,7 @@ class Tunnel:
     def __init__(self, process, nonce):
         self.process = process
         self.failure = None
-        self.marker = (READY_PREFIX + nonce).encode("ascii")
+        self.marker = READY_PREFIX_BYTES + nonce.encode("ascii")
         self.ready = threading.Event()
         self.stop = threading.Event()
         self.reader = threading.Thread(target=self._drain, daemon=True)
@@ -479,27 +480,31 @@ class Tunnel:
                         if size > SSH_OUTPUT_BYTES:
                             self.failure = "tunnel_output_limit"
                             return
-                        if key.data == "stdout":
-                            pending.extend(data)
-                            while b"\n" in pending:
-                                line, _, rest = pending.partition(b"\n")
-                                pending = bytearray(rest)
-                                # Each intermediate PTY may add another CR.
-                                line = bytes(line).rstrip(b"\r")
-                                if line.startswith(
-                                    READY_PREFIX.encode("ascii")
-                                ):
-                                    if (
-                                        line != self.marker
-                                        or self.ready.is_set()
-                                    ):
-                                        self.failure = (
-                                            "forward_readiness_invalid"
-                                        )
-                                        return
-                                    self.ready.set()
+                        if key.data == "stdout" and not self._scan_ready(
+                            pending, data
+                        ):
+                            return
         except (OSError, ValueError):
             self.failure = "tunnel_output_failed"
+
+    def _scan_ready(self, pending, data):
+        """Consume complete stdout lines; return False on a bad marker.
+
+        Only stdout can prove readiness; a trailing partial line stays in
+        ``pending`` for the next read.
+        """
+        pending.extend(data)
+        while (end := pending.find(b"\n")) >= 0:
+            # Each intermediate PTY may add another CR.
+            line = bytes(pending[:end]).rstrip(b"\r")
+            del pending[: end + 1]
+            if not line.startswith(READY_PREFIX_BYTES):
+                continue
+            if line != self.marker or self.ready.is_set():
+                self.failure = "forward_readiness_invalid"
+                return False
+            self.ready.set()
+        return True
 
     def verify(self):
         require(
