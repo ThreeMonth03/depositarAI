@@ -71,6 +71,14 @@ def module_context(relative):
     return module, module.rpartition(".")[0]
 
 
+def from_import_module(node, package):
+    """Resolve the absolute module named by an ``ast.ImportFrom``."""
+    module = node.module or ""
+    if node.level:
+        return resolve_name("." * node.level + module, package)
+    return module
+
+
 def dependencies(tree, package):
     """Include deferred imports and members of relative ``from`` imports."""
     found = set()
@@ -78,9 +86,7 @@ def dependencies(tree, package):
         if isinstance(node, ast.Import):
             found.update(alias.name for alias in node.names)
         elif isinstance(node, ast.ImportFrom):
-            module = node.module or ""
-            if node.level:
-                module = resolve_name("." * node.level + module, package)
+            module = from_import_module(node, package)
             found.add(module)
             found.update(module + "." + alias.name for alias in node.names)
     return found
@@ -115,9 +121,7 @@ def imported_attributes(tree, package):
                     else alias.name.partition(".")[0]
                 )
         elif isinstance(node, ast.ImportFrom):
-            module = node.module or ""
-            if node.level:
-                module = resolve_name("." * node.level + module, package)
+            module = from_import_module(node, package)
             for alias in node.names:
                 bindings[alias.asname or alias.name] = (
                     module + "." + alias.name
