@@ -49,19 +49,28 @@ timeout --signal=TERM --kill-after=10s 120s \
     --config "$frontend_config" >"$check_tmp" 2>&1
 run_code=$?
 
+# The receipt names the SHA-256 of the exact private output and is published
+# only after that output is in place, so a reader can reject a mismatched pair.
+# The two renames are still not one atomic transaction.
+record_run() {
+    output_sha256=$(sha256sum <"$check_tmp") || return 1
+    output_sha256=${output_sha256%% *}
+    [ "${#output_sha256}" -eq 64 ] || return 1
+    # -T makes each canonical name a file target: a directory already at that
+    # name is an error instead of a place to move the temporary file into.
+    mv -fT -- "$check_tmp" "$monitor_root/last-check.json" || return 1
+    check_tmp=
+    checked_at=$(date -u '+%Y-%m-%dT%H:%M:%SZ') || return 1
+    [ -n "$checked_at" ] || return 1
+    printf '{"checked_at":"%s","exit_code":%s,"output_sha256":"%s"}\n' \
+        "$checked_at" "$run_code" "$output_sha256" >"$run_tmp" || return 1
+    mv -fT -- "$run_tmp" "$monitor_root/last-run.json" || return 1
+    run_tmp=
+}
+
 # A nonzero checker result, including timeout's 124, remains the exit status.
 # Receipt write failures must not turn a failed check into success.
-if mv -f -- "$check_tmp" "$monitor_root/last-check.json"; then
-    check_tmp=
-elif [ "$run_code" -eq 0 ]; then
-    run_code=74
-fi
-checked_at=$(date -u '+%Y-%m-%dT%H:%M:%SZ')
-if [ -n "$checked_at" ] &&
-    printf '{"checked_at":"%s","exit_code":%s}\n' "$checked_at" "$run_code" >"$run_tmp" &&
-    mv -f -- "$run_tmp" "$monitor_root/last-run.json"; then
-    run_tmp=
-elif [ "$run_code" -eq 0 ]; then
+if ! record_run && [ "$run_code" -eq 0 ]; then
     run_code=74
 fi
 

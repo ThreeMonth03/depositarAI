@@ -53,13 +53,60 @@ operator source 的 revision 可以與現役前端不同；受檢版本與 image
 | Cron wrapper 退出 74 | 暫存或結果寫入失敗；checker 可能尚未執行 | 核對私有結果目錄的空間、權限與可用性 |
 | Cron wrapper 退出 78 | 私有結果目錄不符要求，checker 尚未執行 | 核對指定目錄的擁有者、0700 與非 symlink；不直接修改不明目錄 |
 | Wrapper 退出 0，但沒有新檢查完成 | 可能因鎖已占用而略過 | 查既有執行與最近結果；不能送出健康 heartbeat |
-| 結果不完整或兩檔無法配對 | 可能仍在更新或曾中斷，不能視為完整成功 | 保留原檔與時間，核對該次執行，不拿舊成功補齊 |
+| `last-run.json` 沒有 `output_sha256`，或與 `last-check.json` 的 SHA-256 不符 | 未確認：舊版收據、更新中或曾中斷，不能視為完整成功 | 保留原檔與時間，核對該次執行，不拿舊成功補齊 |
 
 `last-check.json` 先替換，`last-run.json` 隨後替換，兩檔不是原子配對，也沒有共同 run ID。
-因此不能只靠檔名與退出碼 0，認定讀到的是同一次成功。鎖占用時 wrapper 直接退出 0，
-不跑 checker、不更新結果；這也不是一次成功檢查。systemd timer 為 active 或歷史
-`Result=success` 同樣不足以證明目前健康。
+`last-run.json` 另記錄該次輸出的 `output_sha256`（由私有暫存輸出計算，並在輸出已就位後才
+發布），讀者可據此確認收據對應的是哪一份位元組。不能只靠檔名與退出碼 0，認定讀到的是同一次成功。
+鎖占用時 wrapper 直接退出 0，不跑 checker、不更新結果；這也不是一次成功檢查。
+systemd timer 為 active 或歷史 `Result=success` 同樣不足以證明目前健康。
 Checker 已非零退出時，後續結果寫入失敗仍保留原退出碼，不一定會看到 74。
+成功的 checker 若遇到摘要或結果寫入失敗，wrapper 退出 74，且不發布新收據。
+
+相同輸出位元組在不同次執行會有相同摘要，所以摘要只證明配對，不證明新鮮；
+仍須檢查 `checked_at` 沒有過期。摘要也不使通知通道或外部告警成為已實作。
+
+讀取時只取一次快照，再只驗證快照，不要對仍會被替換的檔案重複讀取、分別解析：
+
+```bash
+(
+    umask 077
+    monitor=/absolute/private/frontend-monitor
+    snapshot=
+    cleanup() { [ -z "$snapshot" ] || rm -rf -- "$snapshot"; }
+    trap cleanup EXIT
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    snapshot=$(mktemp -d) || exit 1
+    [ -n "$snapshot" ] && [ -d "$snapshot" ] || exit 1
+    chmod 700 -- "$snapshot" || exit 1
+    cp -- "$monitor/last-run.json" "$snapshot/run.json" || exit 1
+    cp -- "$monitor/last-check.json" "$snapshot/check.json" || exit 1
+    actual=$(sha256sum <"$snapshot/check.json") || exit 1
+    actual=${actual%% *}
+    expected=$(python3 -I -S -B -c 'import json, sys
+with open(sys.argv[1], encoding="utf-8") as stream:
+    value = json.load(stream)["output_sha256"]
+if not isinstance(value, str):
+    raise SystemExit(1)
+print(value)' "$snapshot/run.json" 2>/dev/null) || exit 1
+    [ "${#actual}" -eq 64 ] && [ "$actual" = "$expected" ] || exit 1
+    cat -- "$snapshot/run.json" "$snapshot/check.json" || exit 1
+) || echo '快照未確認：不採用健康結論' >&2
+```
+
+每個步驟都以明確的 `|| exit 1` 結束，不依賴 `set -e`（它在 `||` 之後的子 shell 內不生效），
+所以任何一步失敗，包含 `mktemp` 或 `chmod`，都會在複製前離開，不會因快照路徑為空而讀寫
+`/run.json`、`/check.json`。子 shell 無論成功、失敗或收到 HUP／INT／TERM，結束時都移除
+私有快照目錄。
+
+只有當 `run.json` 的 `output_sha256` 與 `check.json` 的 SHA-256 相同，才會印出
+`run.json` 與 `check.json`；再以其中的 `exit_code`、`checked_at` 判讀，並檢查 `checked_at`
+未過期。缺少欄位、格式不符、複製或摘要失敗、兩者不相同，或印出未確認訊息，一律視為未確認，
+不採用健康結論；可稍後重新取一次快照，但不要用舊收據配新輸出。未升級 wrapper 前留下的舊收據沒有摘要，
+同樣是未確認：不要手動補寫摘要或修改收據，等待升級後 wrapper 完成下一次檢查，以其新的
+`checked_at` 與相符摘要取代。
 
 過期門檻須由維護者約定。例如每五分鐘執行一次，以十五分鐘未更新為失聯門檻時：
 
@@ -124,8 +171,12 @@ cat /absolute/private/frontend-monitor/last-check.json
 wrapper 使用 `umask 077` 與非阻塞 `flock`（fd 9）避免重疊。每次 checker 最長執行 120 秒，
 逾時先送 TERM，另給 10 秒後才強制結束。正常逾時退出碼為 124；若必須強制 KILL，可能是 137，
 會保留實際非零退出碼。stdout／stderr 僅存私有暫存檔，完成後以同目錄 `mv` 取代
-`last-check.json`；另一份原子更新的 `last-run.json` 記錄 UTC `checked_at` 與 `exit_code`。
-兩份檔案分開更新，檢查途中或寫入失敗時可能暫時不同步。wrapper 退出時清除自己的暫存檔。
+`last-check.json`；輸出就位後，另一份原子更新的 `last-run.json` 才記錄 UTC `checked_at`、
+`exit_code` 與該輸出的 `output_sha256`。
+兩份檔案分開更新，檢查途中或寫入失敗時可能暫時不同步，此時摘要不符即為未確認。
+兩個正式檔名都以 `mv -fT --` 當成檔案路徑目標；若該名稱已是目錄，`mv` 失敗（成功的 checker
+得 74，非零 checker 碼保留），不會把暫存檔移進目錄，也不發布新收據。須由操作者查明該目錄，不要讓 wrapper 代為刪除。
+wrapper 退出時清除自己的暫存檔。
 `last-check.json` 保留原始輸出；逾時或程序異常時可能是空檔或不完整 JSON，不能只靠它解析健康。
 
 排程前先備份目前 crontab，備份也須放在私有目錄，因為其他 jobs 可能含機敏參數：
@@ -158,7 +209,8 @@ stat -c '%a %n' /absolute/private/frontend-monitor/last-run.json \
 journalctl -t depositarai-frontend-check --no-pager -n 10
 ```
 
-正常時 `exit_code` 為 0、兩份結果權限為 600，`checked_at` 必須是排程新增後的新時間；
+正常時 `exit_code` 為 0、`output_sha256` 與 `last-check.json` 相符（見上方快照步驟）、
+兩份結果權限為 600，`checked_at` 必須是排程新增後的新時間；
 視排程刻度與檢查時間，最多先等一個五分鐘週期加約 130 秒。能讀到舊成功檔案不能證明 cron
 正在運作。日誌讀取權限及 `logger` 的儲存位置由主機政策決定；以私有結果檔及時間作為本機驗證依據。
 本方案不另外輪替歷史 checker 輸出，只保留最近一次結果。
