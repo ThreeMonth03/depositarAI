@@ -244,83 +244,92 @@ def _valid_failure_detail(value):
     )
 
 
-def valid_failure_record(value):
-    """Validate bounded helper failures; keep unknown shapes generic."""
+_FAILURE_RECORD_KEYS = frozenset(
+    {
+        "schema_version",
+        "status",
+        "error_type",
+        "possibly_polluted",
+        "diagnostic",
+        "primary_diagnostic",
+        "cleanup_diagnostic",
+    }
+)
+
+
+_PRIMARY_STAGES = frozenset({"operation", *_IMPORT_STAGES})
+
+
+_CLEANUP_STAGES = frozenset(
+    {"token_cleanup", "token_recovery", "token_journal", "logout"}
+)
+
+
+def _valid_failure_envelope(value):
+    """Check the record's exact keys, constants and top-level diagnostic."""
     if (
         type(value) is not dict
         or any(type(key) is not str for key in value)
-        or set(value)
-        != {
-            "schema_version",
-            "status",
-            "error_type",
-            "possibly_polluted",
-            "diagnostic",
-            "primary_diagnostic",
-            "cleanup_diagnostic",
-        }
+        or set(value) != _FAILURE_RECORD_KEYS
     ):
         return False
-    if (
-        type(value["schema_version"]) is not int
-        or value["schema_version"] != 1
-        or type(value["status"]) is not str
-        or value["status"] != "failed"
-        or type(value["error_type"]) is not str
-        or value["error_type"] not in _DIAGNOSTIC_NAMES
-        or type(value["possibly_polluted"]) is not bool
-        or not _valid_failure_detail(value["diagnostic"])
-        or value["diagnostic"]["error_type"] != value["error_type"]
-    ):
-        return False
+    return (
+        type(value["schema_version"]) is int
+        and value["schema_version"] == 1
+        and type(value["status"]) is str
+        and value["status"] == "failed"
+        and type(value["error_type"]) is str
+        and value["error_type"] in _DIAGNOSTIC_NAMES
+        and type(value["possibly_polluted"]) is bool
+        and _valid_failure_detail(value["diagnostic"])
+        and value["diagnostic"]["error_type"] == value["error_type"]
+    )
+
+
+def _valid_failure_kind(value):
+    """Check the stage and pollution flag allowed for this error type."""
     kind = value["error_type"]
-    if (
-        kind not in {"ImportFailed", "TokenCleanupError"}
-        and value["diagnostic"]["stage"] != "operation"
-    ):
-        return False
-    if kind == "TokenCleanupError" and value["diagnostic"]["stage"] not in {
-        "operation",
-        "token_cleanup",
-    }:
-        return False
-    if kind == "ImportFailed" and not value["possibly_polluted"]:
-        return False
-    if (
-        kind not in {"ImportFailed", "TokenCleanupError"}
-        and value["possibly_polluted"]
-    ):
-        return False
-    for name in ("primary_diagnostic", "cleanup_diagnostic"):
-        detail = value[name]
-        if detail is not None and (
-            kind != "TokenCleanupError" or not _valid_failure_detail(detail)
-        ):
-            return False
-    if value["primary_diagnostic"] is not None and value["primary_diagnostic"][
-        "stage"
-    ] not in {"operation", *_IMPORT_STAGES}:
-        return False
-    if value["cleanup_diagnostic"] is not None and value["cleanup_diagnostic"][
-        "stage"
-    ] not in {"token_cleanup", "token_recovery", "token_journal", "logout"}:
-        return False
+    stage = value["diagnostic"]["stage"]
+    if kind == "ImportFailed":
+        return value["possibly_polluted"]
     if kind == "TokenCleanupError":
-        primary, cleanup = (
-            value["primary_diagnostic"],
-            value["cleanup_diagnostic"],
-        )
-        if (
-            primary is not None
-            and primary["error_type"] == "ImportFailed"
-            and not value["possibly_polluted"]
-        ):
-            return False
-        if value["diagnostic"]["cause"] != (
-            cleanup["cause"] if cleanup is not None else "cleanup_unverified"
-        ):
-            return False
-    return True
+        return stage in {"operation", "token_cleanup"}
+    return stage == "operation" and not value["possibly_polluted"]
+
+
+def _valid_nested_diagnostics(value):
+    """Check primary/cleanup details, which only a cleanup failure carries."""
+    primary = value["primary_diagnostic"]
+    cleanup = value["cleanup_diagnostic"]
+    if value["error_type"] != "TokenCleanupError":
+        return primary is None and cleanup is None
+    if any(
+        detail is not None and not _valid_failure_detail(detail)
+        for detail in (primary, cleanup)
+    ):
+        return False
+    if primary is not None and primary["stage"] not in _PRIMARY_STAGES:
+        return False
+    if cleanup is not None and cleanup["stage"] not in _CLEANUP_STAGES:
+        return False
+    if (
+        primary is not None
+        and primary["error_type"] == "ImportFailed"
+        and not value["possibly_polluted"]
+    ):
+        return False
+    return value["diagnostic"]["cause"] == (
+        cleanup["cause"] if cleanup is not None else "cleanup_unverified"
+    )
+
+
+def valid_failure_record(value):
+    """Validate bounded helper failures; keep unknown shapes generic."""
+    return (
+        _valid_failure_envelope(value)
+        and _valid_failure_kind(value)
+        and _valid_nested_diagnostics(value)
+    )
 
 
 def failure_record(error, *, possibly_polluted):

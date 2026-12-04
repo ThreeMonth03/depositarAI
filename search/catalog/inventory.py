@@ -70,6 +70,50 @@ class InventoryAdapter(Protocol):
     ) -> InventorySnapshot: ...
 
 
+def _page_headers(response: Mapping[str, Any], start: int) -> Tuple[list, int]:
+    """Return the page's docs and total after checking its pagination."""
+    docs = response.get("docs")
+    total = response.get("record_count")
+    relation = response.get("record_count_relation")
+    partial = response.get("partial")
+    page_size = response.get("page_size")
+    page_number = response.get("page_number")
+    start_record = response.get("start_record_number")
+    end_record = response.get("end_record_number")
+    if (
+        not isinstance(docs, list)
+        or not _exact_int(total, minimum=0, maximum=MAX_DOCUMENTS)
+        or relation != "EQUAL_TO"
+        or partial is not False
+        or page_size != MAX_INVENTORY_PAGE
+        or page_number != (start // MAX_INVENTORY_PAGE) + 1
+        or start_record != (start + 1 if docs else 0)
+        or end_record != start + len(docs)
+    ):
+        raise ProtocolError("SearchList inventory response is incomplete")
+    return docs, total
+
+
+def _row_identity(document: Any) -> Tuple[str, Tuple[str, str, Optional[str]]]:
+    """Return one document's URL and its catalog identity values."""
+    if not isinstance(document, Mapping):
+        raise ProtocolError("SearchList returned a non-document")
+    url = document.get("url")
+    bundle_id = document.get("depositar_bundle_id")
+    document_sha256 = document.get("depositar_document_sha256")
+    status_value = document.get("content_chunk_status")
+    if (
+        not isinstance(url, str)
+        or not isinstance(bundle_id, str)
+        or SHA256_RE.fullmatch(bundle_id) is None
+        or not isinstance(document_sha256, str)
+        or SHA256_RE.fullmatch(document_sha256) is None
+        or (status_value is not None and not isinstance(status_value, str))
+    ):
+        raise ProtocolError("SearchList document lacks catalog identity")
+    return url, (bundle_id, document_sha256, status_value)
+
+
 def _search_list_rows(
     session: FessSession, token: str, deadline: Deadline
 ) -> Tuple[Tuple[str, str, str, Optional[str]], ...]:
@@ -82,25 +126,7 @@ def _search_list_rows(
         response = session.search_list(
             token, start, MAX_INVENTORY_PAGE, deadline
         )
-        docs = response.get("docs")
-        total = response.get("record_count")
-        relation = response.get("record_count_relation")
-        partial = response.get("partial")
-        page_size = response.get("page_size")
-        page_number = response.get("page_number")
-        start_record = response.get("start_record_number")
-        end_record = response.get("end_record_number")
-        if (
-            not isinstance(docs, list)
-            or not _exact_int(total, minimum=0, maximum=MAX_DOCUMENTS)
-            or relation != "EQUAL_TO"
-            or partial is not False
-            or page_size != MAX_INVENTORY_PAGE
-            or page_number != (start // MAX_INVENTORY_PAGE) + 1
-            or start_record != (start + 1 if docs else 0)
-            or end_record != start + len(docs)
-        ):
-            raise ProtocolError("SearchList inventory response is incomplete")
+        docs, total = _page_headers(response, start)
         if expected_total is None:
             expected_total = total
         elif total != expected_total:
@@ -110,33 +136,14 @@ def _search_list_rows(
         if len(docs) > MAX_INVENTORY_PAGE or (start < total and not docs):
             raise ProtocolError("SearchList inventory page is invalid")
         for document in docs:
-            if not isinstance(document, Mapping):
-                raise ProtocolError("SearchList returned a non-document")
-            url = document.get("url")
-            bundle_id = document.get("depositar_bundle_id")
-            document_sha256 = document.get("depositar_document_sha256")
-            status_value = document.get("content_chunk_status")
-            if (
-                not isinstance(url, str)
-                or not isinstance(bundle_id, str)
-                or SHA256_RE.fullmatch(bundle_id) is None
-                or not isinstance(document_sha256, str)
-                or SHA256_RE.fullmatch(document_sha256) is None
-                or (
-                    status_value is not None
-                    and not isinstance(status_value, str)
-                )
-            ):
-                raise ProtocolError(
-                    "SearchList document lacks catalog identity"
-                )
+            url, identity = _row_identity(document)
             # Inventory is deliberately global. Any non-catalog document blocks
             # activation instead of being hidden by the product query scope.
             if url in entries:
                 raise InventoryUnstable(
                     "SearchList inventory changed while paging"
                 )
-            entries[url] = (bundle_id, document_sha256, status_value)
+            entries[url] = identity
         start += len(docs)
         if expected_total == 0:
             break

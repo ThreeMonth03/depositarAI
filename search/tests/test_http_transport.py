@@ -170,6 +170,79 @@ class SharedHTTPTransportTests(unittest.TestCase):
                 body.close.assert_not_called()
 
 
+def write_loopback_body(wfile, body, *, drip, stop):
+    """Send the fixture body whole, or one byte at a time until stopped."""
+    try:
+        if drip:
+            for value in body:
+                wfile.write(bytes([value]))
+                wfile.flush()
+                if stop.wait(0.04):
+                    break
+        else:
+            wfile.write(body)
+            wfile.flush()
+    except (BrokenPipeError, ConnectionResetError):
+        pass
+
+
+def loopback_handler(status, body, *, drip, location, stop, paths):
+    """Build a GET-only handler that records each requested path."""
+
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def do_GET(self):
+            paths.append(self.path)
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("X-Transport-Fixture", "loopback")
+            if location:
+                self.send_header("Location", location)
+            self.end_headers()
+            write_loopback_body(self.wfile, body, drip=drip, stop=stop)
+
+        def log_message(self, *_args):
+            pass
+
+    return Handler
+
+
+def serve_loopback(handler):
+    """Start the daemon server; return it with its stop-and-join cleanup."""
+    server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    server.daemon_threads = True
+    thread = threading.Thread(
+        target=lambda: server.serve_forever(poll_interval=0.01),
+        daemon=True,
+    )
+    thread.start()
+
+    def cleanup():
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=1)
+
+    return server, cleanup
+
+
+def capture_http_errors(transport):
+    """Wrap the real opener so each raised HTTPError is also recorded."""
+    native_opener = transport._opener
+    errors = []
+
+    def open_request(request, *, timeout):
+        try:
+            return native_opener.open(request, timeout=timeout)
+        except urllib.error.HTTPError as error:
+            errors.append(error)
+            raise
+
+    transport._opener = SimpleNamespace(open=open_request)
+    return errors
+
+
 class UrllibTransportTests(unittest.TestCase):
     def loopback(self, status, body, *, drip=False, location=None):
         """Use real urllib HTTPError/socket wrappers, never a model or
@@ -177,62 +250,23 @@ class UrllibTransportTests(unittest.TestCase):
         """
         stop = threading.Event()
         paths = []
-
-        class Handler(BaseHTTPRequestHandler):
-            protocol_version = "HTTP/1.1"
-
-            def do_GET(self):
-                paths.append(self.path)
-                self.send_response(status)
-                self.send_header("Content-Type", "application/json")
-                self.send_header("Content-Length", str(len(body)))
-                self.send_header("X-Transport-Fixture", "loopback")
-                if location:
-                    self.send_header("Location", location)
-                self.end_headers()
-                try:
-                    if drip:
-                        for value in body:
-                            self.wfile.write(bytes([value]))
-                            self.wfile.flush()
-                            if stop.wait(0.04):
-                                break
-                    else:
-                        self.wfile.write(body)
-                        self.wfile.flush()
-                except (BrokenPipeError, ConnectionResetError):
-                    pass
-
-            def log_message(self, *_args):
-                pass
-
-        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        server.daemon_threads = True
-        thread = threading.Thread(
-            target=lambda: server.serve_forever(poll_interval=0.01),
-            daemon=True,
+        handler = loopback_handler(
+            status,
+            body,
+            drip=drip,
+            location=location,
+            stop=stop,
+            paths=paths,
         )
-        thread.start()
+        server, shutdown = serve_loopback(handler)
 
         def cleanup():
             stop.set()
-            server.shutdown()
-            server.server_close()
-            thread.join(timeout=1)
+            shutdown()
 
         self.addCleanup(cleanup)
         transport = UrllibTransport()
-        native_opener = transport._opener
-        errors = []
-
-        def open_request(request, *, timeout):
-            try:
-                return native_opener.open(request, timeout=timeout)
-            except urllib.error.HTTPError as error:
-                errors.append(error)
-                raise
-
-        transport._opener = SimpleNamespace(open=open_request)
+        errors = capture_http_errors(transport)
         url = f"http://127.0.0.1:{server.server_port}/expired"
         return transport, HTTPRequest("GET", url, ()), errors, paths
 
