@@ -18,7 +18,7 @@
 {
   "topic": "交通",
   "time": null,
-  "formats": ["CSV"],
+  "formats": {"mode": "any", "include": ["CSV"], "exclude": []},
   "unapplied_time": {"calendar": "lunar", "text": "農曆三月"}
 }
 ```

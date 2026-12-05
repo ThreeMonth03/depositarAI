@@ -15,7 +15,7 @@ const reply = {
   result: {
     status: "rejected",
     message: "測試搜尋回覆",
-    state: { topic: "", time: null, formats: [] },
+    state: { topic: "", time: null, formats: null },
     reason: "test",
     revision: "test",
     timing_ms: {},
@@ -333,7 +333,11 @@ const searchReply = {
   result: {
     ...reply.result,
     status: "ok",
-    state: { topic: "河川水質", time: null, formats: ["CSV"] },
+    state: {
+      topic: "河川水質",
+      time: null,
+      formats: { mode: "any" as const, include: ["CSV"], exclude: [] },
+    },
     timing_ms: { total: 25 },
     search: {
       cards: [
@@ -347,6 +351,7 @@ const searchReply = {
           resource_context: [],
           temporal_coverage: { start: null, end: null, status: "absent" },
           condition_status: "match",
+          condition_parts: {},
         },
       ],
       filter_scope: "index_prefilter",

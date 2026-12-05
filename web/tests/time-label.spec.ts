@@ -31,7 +31,11 @@ async function mockSearch(page: Page, times: Time[]) {
         result: {
           status: "ok",
           message: "搜尋完成",
-          state: { topic: "河川水質", time: times[turn++], formats: ["CSV"] },
+          state: {
+            topic: "河川水質",
+            time: times[turn++],
+            formats: { mode: "any" as const, include: ["CSV"], exclude: [] },
+          },
           reason: "none",
           revision: "test",
           timing_ms: { total: 10 },

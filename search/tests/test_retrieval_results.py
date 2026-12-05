@@ -12,7 +12,7 @@ import urllib.parse
 
 from search.api.retrieval.results import ResultError, TOP_K, ValidatedSearch
 from search.catalog.query import normalize_query
-from search.tests.fixtures import IDS, report, result
+from search.tests.fixtures import IDS, report, result, formats
 
 
 class RetrievalResultTests(unittest.TestCase):
@@ -135,7 +135,7 @@ class RetrievalResultTests(unittest.TestCase):
         for field, value in (
             ("manifest_sha256", "c" * 64),
             ("manifest_sha256", True),
-            ("conditions", {"formats": ["CSV"]}),
+            ("conditions", {"formats": formats(["CSV"])}),
             ("conditions", None),
             ("ranking", "fess-rrf"),
         ):
@@ -418,7 +418,7 @@ class RetrievalResultTests(unittest.TestCase):
         for conditions in (
             {},
             {"time": {"start": "2025-01-01", "end": None}},
-            {"formats": ["CSV", "PDF"]},
+            {"formats": formats(["CSV", "PDF"], exclude=["ZIP"])},
         ):
             with self.subTest(conditions=conditions):
                 source = report("水質", conditions=conditions)
@@ -429,7 +429,7 @@ class RetrievalResultTests(unittest.TestCase):
                     manifest_sha256="b" * 64,
                 )
                 self.assertEqual(len(found.cards()), TOP_K)
-                different = {"formats": ["ZIP"]}
+                different = {"formats": formats(["ZIP"])}
                 with self.assertRaises(ResultError):
                     ValidatedSearch.from_report(
                         "水質",

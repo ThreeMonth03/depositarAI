@@ -30,7 +30,12 @@ def conditions(value):
     """
     if type(value) is not dict or not {"time", "formats"} <= set(value):
         raise ValueError("condition fields missing")
-    if value.get("place") is not None or type(value["formats"]) is not list:
+    # conditions-v1: formats is null or {mode, include, exclude}. A legacy
+    # format array is refused rather than reread with different semantics.
+    formats = value["formats"]
+    if value.get("place") is not None or (
+        formats is not None and type(formats) is not dict
+    ):
         raise ValueError("unsupported conditions")
     result = {}
     if value["time"] is not None:
@@ -47,19 +52,25 @@ def conditions(value):
             if key in interval and interval[key] != expected:
                 raise ValueError("unsupported temporal semantics")
         result["time"] = {key: interval[key] for key in ("start", "end")}
-    if value["formats"]:
-        result["formats"] = value["formats"]
+    if formats is not None:
+        result["formats"] = formats
     validate_conditions(result)
     return result
 
 
 def normalized(value):
     """Compare supported time bounds and format
-    sets using production predicates.
+    groups using production predicates.
     """
     result = validate_conditions(conditions(value))
     if "formats" in result:
-        result["formats"] = tuple(sorted(result["formats"]))
+        mode, include, exclude = result["formats"]
+        # "all" over one value means "any"; group order carries no meaning.
+        result["formats"] = (
+            "any" if len(include) <= 1 else mode,
+            tuple(sorted(include)),
+            tuple(sorted(exclude)),
+        )
     return result
 
 

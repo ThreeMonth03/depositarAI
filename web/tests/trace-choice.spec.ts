@@ -140,7 +140,7 @@ async function installAPI(page: Page) {
         result: {
           status: "rejected",
           message: "合成搜尋回覆",
-          state: { topic: "", time: null, formats: [] },
+          state: { topic: "", time: null, formats: null },
           reason: "off_topic",
           revision: "fixture",
           timing_ms: {},

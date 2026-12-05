@@ -16,6 +16,7 @@ from search.api.conversation.engine import ConversationEngine
 from search.api.shared.config import Settings
 from search.tests.asgi_client import ASGITestClient
 from search.tests.fixtures import ConversationFixture, PLAN
+from search.tests.fixtures import formats, include
 from search.tests.test_search_web_identity import public_headers
 from search.tests.web_support import FakeUpstream, ORIGIN, SETTINGS
 from search.trace.contract import NOTICE_VERSION, validate_event
@@ -87,8 +88,7 @@ class EngineUpstream:
                 "start": "2024" if self.number == 1 else "2023",
                 "end": "2024" if self.number == 1 else "2023",
             },
-            "formats_op": "set" if self.number == 1 else "keep",
-            "formats": ["CSV"] if self.number == 1 else [],
+            "formats": include("CSV") if self.number == 1 else "keep",
         }
         return await self.engine.turn(
             TurnRequest.model_validate(payload), f"upstream-{self.number}"
@@ -232,7 +232,7 @@ class ConsentedWebsiteTests(unittest.TestCase):
         self.assertEqual(first["state_after"]["time"]["start"], "2024")
         self.assertEqual(second["state_before"], first["state_after"])
         self.assertEqual(second["state_after"]["time"]["start"], "2023")
-        self.assertEqual(second["state_after"]["formats"], ["CSV"])
+        self.assertEqual(second["state_after"]["formats"], formats(["CSV"]))
         self.assertEqual(second["input"]["query"], "改2023年")
         self.assertEqual(second["execution"]["kind"], "legacy_conditions")
         search = second["output"]["search"]
@@ -245,8 +245,8 @@ class ConsentedWebsiteTests(unittest.TestCase):
         self.assertIsNone(second["identities"]["model_identity"])
         self.assertNotIn("url", search["cards"][0])
         self.assertNotIn("snippet", search["cards"][0])
-        self.sessions.get(value["token"]).state.formats.clear()
-        self.assertEqual(first["state_after"]["formats"], ["CSV"])
+        self.sessions.get(value["token"]).state.formats.include.clear()
+        self.assertEqual(first["state_after"]["formats"], formats(["CSV"]))
         self.assertTrue(second["capture"]["complete"])
 
     def test_real_writer_round_trip_keeps_default_payload_absent(self):

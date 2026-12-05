@@ -601,10 +601,11 @@ class APIScriptTests(unittest.TestCase):
                 0,
                 2,
                 3,
-                5,
+                4,
+                6,
                 -1,
-                "4",
-                4.0,
+                "5",
+                5.0,
                 PRIVATE,
             )
         )
@@ -717,6 +718,15 @@ class WebControlFlowTests(unittest.TestCase):
         self.token, self.replacement = "a" * 43, "b" * 43
 
     def result(self, formats):
+        values = list(formats)
+
+        def group():
+            return (
+                SimpleNamespace(mode="any", include=list(values), exclude=[])
+                if values
+                else None
+            )
+
         card = SimpleNamespace(
             rank=1,
             dataset_id="12345678-1234-1234-1234-123456789abc",
@@ -724,7 +734,7 @@ class WebControlFlowTests(unittest.TestCase):
             condition_status="match",
         )
         state = SimpleNamespace(
-            topic="降雨", formats=formats, time=None, unapplied_time=None
+            topic="降雨", formats=group(), time=None, unapplied_time=None
         )
         search = SimpleNamespace(
             status="ok",
@@ -732,16 +742,16 @@ class WebControlFlowTests(unittest.TestCase):
             catalog_manifest_sha256=MANIFEST,
             mode="ai",
             decision="search",
-            filter_scope="index_prefilter" if formats else "none",
+            filter_scope="index_prefilter" if values else "none",
             ranking="nvidia-rerank",
             rerank_status="applied",
             context_used=self.context,
             cards=[card],
             candidate_count=2,
-            applied_conditions=SimpleNamespace(formats=formats)
-            if formats
+            applied_conditions=SimpleNamespace(formats=group())
+            if values
             else None,
-            parsed_conditions=SimpleNamespace(formats=formats),
+            parsed_conditions=SimpleNamespace(formats=group()),
             timing_ms={},
         )
         return SimpleNamespace(
@@ -955,9 +965,9 @@ class WebControlFlowTests(unittest.TestCase):
             with self.subTest(invalid=invalid):
                 results = [self.result([]), self.result(["CSV"])]
                 if invalid == "state":
-                    results[1].state.formats = []
+                    results[1].state.formats.exclude = ["ZIP"]
                 elif invalid == "applied_filter":
-                    results[1].search.applied_conditions.formats = []
+                    results[1].search.applied_conditions.formats = None
                 else:
                     results[1].search.cards[0].condition_status = "unknown"
                 self.modules[

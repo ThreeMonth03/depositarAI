@@ -6,9 +6,11 @@ from copy import deepcopy
 import unittest
 
 from search.api.shared.backend import BackendFailure
-from search.planning.predicates import classify, project
+from search.planning.predicates import classify_parts, combine, project
 from search.reranker.contract import MODEL_REVISION
 from search.tests.fixtures import (
+    formats,
+    include,
     ConversationFixture,
     ConversationHTTPFixture,
     condition_document,
@@ -98,6 +100,10 @@ class ConversationRetrievalTests(unittest.TestCase):
             value = await original(operation, payload, timeout)
             if operation == "condition_states":
                 value["states"] = dict.fromkeys(value["states"], "unknown")
+                value["parts"] = {
+                    key: dict.fromkeys(parts, "unknown")
+                    for key, parts in value["parts"].items()
+                }
             return value
 
         self.backend.call = unknown
@@ -152,26 +158,25 @@ class MetadataBackend(ConversationFixture):
     metadata.
     """
 
-    def __init__(self):
+    PROFILES = (
+        ("2020", "2025", "complete", ["CSV"]),
+        ("2020", "2020", "complete", ["CSV"]),
+        ("2024", None, "partial", ["CSV"]),
+        (None, None, "absent", ["CSV"]),
+        ("2024-02-30", "2024", "invalid", ["CSV"]),
+        ("2024", "2024", "complete", ["PDF"]),
+        ("2026", "2026", "complete", []),
+    )
+
+    def __init__(self, profiles=PROFILES):
         super().__init__()
-        self.rows = report("氣候", count=7)["results"]
+        self.rows = report("氣候", count=len(profiles))["results"]
         self.metadata = {}
-        for row, (start, end, status, formats) in zip(
-            self.rows,
-            (
-                ("2020", "2025", "complete", ["CSV"]),
-                ("2020", "2020", "complete", ["CSV"]),
-                ("2024", None, "partial", ["CSV"]),
-                (None, None, "absent", ["CSV"]),
-                ("2024-02-30", "2024", "invalid", ["CSV"]),
-                ("2024", "2024", "complete", ["PDF"]),
-                ("2026", "2026", "complete", []),
-            ),
-        ):
+        for row, (start, end, status, declared) in zip(self.rows, profiles):
             row.update(
                 title="2020 年上架的氣候資料",
                 metadata_created="2020-01-01T00:00:00",
-                resource_formats=formats,
+                resource_formats=sorted({f for f in declared if f}),
                 temporal_coverage={
                     "start": start,
                     "end": end,
@@ -179,11 +184,14 @@ class MetadataBackend(ConversationFixture):
                 },
             )
             self.metadata[row["dataset_id"]] = condition_document(
-                start, end, formats=formats
+                start, end, formats=declared
             )
 
+    def parts(self, identifier, conditions):
+        return classify_parts(project(self.metadata[identifier]), conditions)
+
     def condition(self, identifier, conditions):
-        return classify(project(self.metadata[identifier]), conditions)
+        return combine(self.parts(identifier, conditions).values())
 
     async def call(self, operation, payload, timeout):
         if operation not in {"retrieve", "condition_states", "rerank"}:
@@ -199,14 +207,14 @@ class MetadataBackend(ConversationFixture):
             ][: payload["top_k"]]
             return value
         if operation == "condition_states":
+            parts = {
+                identifier: self.parts(identifier, payload["conditions"])
+                for identifier in payload["ids"]
+            }
             return {
                 "manifest_sha256": "b" * 64,
-                "states": {
-                    identifier: self.condition(
-                        identifier, payload["conditions"]
-                    )
-                    for identifier in payload["ids"]
-                },
+                "states": {k: combine(v.values()) for k, v in parts.items()},
+                "parts": parts,
             }
         return {
             "model_revision": MODEL_REVISION,
@@ -307,8 +315,7 @@ class ConversationConditionRegressionTests(unittest.TestCase):
             "找 2020 到 2025 年的氣候 CSV 資料",
             time_op="set",
             time={"start": "2020", "end": "2025"},
-            formats_op="set",
-            formats=["CSV"],
+            formats=include("CSV"),
         )
         second = self.turn(
             "我要2024年的",
@@ -318,7 +325,7 @@ class ConversationConditionRegressionTests(unittest.TestCase):
             time_op="set",
             time={"start": "2024", "end": "2024"},
         )
-        self.assertEqual(second["state"]["formats"], ["CSV"])
+        self.assertEqual(second["state"]["formats"], formats(["CSV"]))
         self.assertEqual(
             [
                 (c["dataset_id"], c["condition_status"])
@@ -336,14 +343,14 @@ class ConversationConditionRegressionTests(unittest.TestCase):
             state=second["state"],
             action="refine",
             topic=None,
-            formats_op="set",
-            formats=["PDF"],
+            formats=include("PDF"),
         )
         self.assertEqual(
             third["state"]["time"], {"start": "2024", "end": "2024"}
         )
         self.assertEqual(
-            third["search"]["applied_conditions"]["formats"], ["PDF"]
+            third["search"]["applied_conditions"]["formats"],
+            formats(["PDF"]),
         )
         self.assertEqual(
             [
@@ -358,8 +365,7 @@ class ConversationConditionRegressionTests(unittest.TestCase):
             "找 2024 年的氣候 CSV 資料",
             time_op="set",
             time={"start": "2024", "end": "2024"},
-            formats_op="set",
-            formats=["CSV"],
+            formats=include("CSV"),
         )
         second = self.turn(
             "取消時間限制",
@@ -369,7 +375,7 @@ class ConversationConditionRegressionTests(unittest.TestCase):
             time_op="clear",
         )
         self.assertIsNone(second["state"]["time"])
-        self.assertEqual(second["state"]["formats"], ["CSV"])
+        self.assertEqual(second["state"]["formats"], formats(["CSV"]))
         self.assertEqual(second["search"]["cards"][0]["dataset_id"], IDS[6])
         self.assertEqual(
             second["search"]["cards"][0]["condition_status"], "unknown"
@@ -379,7 +385,7 @@ class ConversationConditionRegressionTests(unittest.TestCase):
             state=second["state"],
             action="refine",
             topic=None,
-            formats_op="clear",
+            formats="clear",
         )
         self.assertEqual(third["search"]["filter_scope"], "none")
         self.assertIsNone(third["search"]["applied_conditions"])
@@ -396,6 +402,113 @@ class ConversationConditionRegressionTests(unittest.TestCase):
                 fresh = self.turn(query, state=state, topic=topic)
                 self.assertEqual(fresh["state"]["topic"], topic)
                 self.assertIsNone(fresh["state"]["time"])
-                self.assertEqual(fresh["state"]["formats"], [])
+                self.assertIsNone(fresh["state"]["formats"])
                 self.assertEqual(fresh["search"]["filter_scope"], "none")
                 self.assertEqual(len(fresh["search"]["cards"]), 7)
+
+
+class FormatConditionAcceptanceTests(unittest.TestCase):
+    """#304 multi-turn example over declared metadata, CPU only.
+
+    One entry per resource; "" is a resource without a declared format.
+    """
+
+    PROFILES = (
+        ("2024", "2024", "complete", ["CSV", "PDF"]),  # A
+        ("2024", "2024", "complete", ["JSON"]),  # B
+        ("2024", "2024", "complete", ["JSON", ""]),  # C: incomplete
+        ("2024", "2024", "complete", ["CSV", "ZIP"]),  # D
+        ("2025", "2025", "complete", ["CSV", "JSON"]),  # E
+        ("2025", "2025", "complete", ["CSV", "JSON", "ZIP"]),  # F
+        ("2025", "2025", "complete", ["CSV", "PDF"]),  # G
+    )
+
+    def setUp(self):
+        self.backend = MetadataBackend(self.PROFILES)
+        self.fixture = ConversationHTTPFixture(self, self.backend)
+
+    def turn(self, query, *, state=None, **plan):
+        self.backend.plan = {**PLAN, **plan}
+        response = self.fixture.turn(query=query, state=state or {}, top_k=20)
+        self.assertEqual(response.status_code, 200, response.text)
+        return response.json()
+
+    def cards(self, value):
+        return {
+            IDS.index(c["dataset_id"]): (
+                c["condition_status"],
+                c["condition_parts"],
+            )
+            for c in value["search"]["cards"]
+        }
+
+    def test_any_all_exclude_followups_keep_and_replace_groups(self):
+        year = {"time": "match", "formats": "match"}
+        first = self.turn(
+            "找2024年的水質資料，CSV或JSON，但整個資料集不要ZIP",
+            time_op="set",
+            time={"start": "2024", "end": "2024"},
+            formats=include("CSV", "JSON", exclude=["ZIP"]),
+        )
+        self.assertEqual(
+            first["state"]["formats"],
+            formats(["CSV", "JSON"], exclude=["ZIP"]),
+        )
+        self.assertEqual(
+            self.cards(first),
+            {
+                0: ("match", year),
+                1: ("match", year),
+                2: ("unknown", {"time": "match", "formats": "unknown"}),
+            },
+        )
+        second = self.turn(
+            "改成2025年，其他條件一樣",
+            state=first["state"],
+            action="refine",
+            topic=None,
+            time_op="set",
+            time={"start": "2025", "end": "2025"},
+        )
+        self.assertEqual(second["state"]["formats"], first["state"]["formats"])
+        self.assertEqual(
+            self.cards(second), {4: ("match", year), 6: ("match", year)}
+        )
+        third = self.turn(
+            "格式改為CSV和JSON都要，其他條件一樣",
+            state=second["state"],
+            action="refine",
+            topic=None,
+            formats=include("CSV", "JSON", mode="all"),
+        )
+        self.assertEqual(
+            third["state"]["formats"],
+            formats(["CSV", "JSON"], mode="all", exclude=["ZIP"]),
+        )
+        self.assertEqual(third["state"]["time"], second["state"]["time"])
+        self.assertEqual(self.cards(third), {4: ("match", year)})
+        fourth = self.turn(
+            "取消格式排除",
+            state=third["state"],
+            action="refine",
+            topic=None,
+            formats={"include": "keep", "exclude": "clear"},
+        )
+        self.assertEqual(
+            fourth["state"]["formats"],
+            formats(["CSV", "JSON"], mode="all"),
+        )
+        self.assertEqual(
+            self.cards(fourth), {4: ("match", year), 5: ("match", year)}
+        )
+        conflict = self.turn(
+            "也不要CSV",
+            state=fourth["state"],
+            action="refine",
+            topic=None,
+            formats={"include": "keep", "exclude": ["CSV"]},
+        )
+        self.assertEqual(conflict["status"], "clarification_required")
+        self.assertEqual(conflict["reason"], "unsupported_condition")
+        self.assertEqual(conflict["state"], fourth["state"])
+        self.assertIsNone(conflict["search"])

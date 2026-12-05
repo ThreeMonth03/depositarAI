@@ -10,7 +10,7 @@ function reply(version: number, referenceDate: string): Reply {
     result: {
       status: "ok",
       message: "搜尋完成",
-      state: { topic: "河川水質", time: null, formats: [] },
+      state: { topic: "河川水質", time: null, formats: null },
       reason: "none",
       revision: "test",
       timing_ms: { total: 20 },
@@ -26,6 +26,7 @@ function reply(version: number, referenceDate: string): Reply {
             resource_context: [],
             temporal_coverage: { start: null, end: null, status: "absent" },
             condition_status: "match",
+            condition_parts: {},
           },
         ],
         filter_scope: "index_prefilter",
@@ -291,7 +292,7 @@ function appliedReply(
       endpoints: "inclusive" as const,
     },
     place: null,
-    formats: [format],
+    formats: { mode: "any" as const, include: [format], exclude: [] },
   };
   const base = reply(version, "2026-12-04");
   return {
@@ -302,7 +303,11 @@ function appliedReply(
     },
     result: {
       ...base.result,
-      state: { topic: "河川水質", time, formats: [format] },
+      state: {
+        topic: "河川水質",
+        time,
+        formats: { mode: "any" as const, include: [format], exclude: [] },
+      },
       search: {
         ...base.result.search!,
         cards: [

@@ -70,7 +70,7 @@ class BatchTests(unittest.TestCase):
                 {"start": "2024", "end": "2024"},
                 version=3,
                 retain_topic=True,
-                formats=["CSV"],
+                formats={"mode": "any", "include": ["CSV"], "exclude": []},
             ),
         ]
         self.specification = {

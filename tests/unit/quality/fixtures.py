@@ -6,19 +6,19 @@ import copy
 
 from search.api.retrieval.engine import public_conditions
 from search.api.retrieval.results import ValidatedSearch
-from search.planning.predicates import classify, project
+from search.planning.predicates import classify_parts, combine, project
 from search.tests.fixtures import IDS, condition_document, report
 
 
 def turn(time, *, version=1, formats=None, source=None, retain_topic=False):
-    formats = formats or []
+    """formats is a conditions-v1 format group or None."""
     source = source or condition_document(
         "2020", "2025", formats=["CSV", "PDF"]
     )
     conditions = {}
     if time is not None:
         conditions["time"] = time
-    if formats:
+    if formats is not None:
         conditions["formats"] = formats
     card = ValidatedSearch.from_report(
         "氣候",
@@ -27,7 +27,8 @@ def turn(time, *, version=1, formats=None, source=None, retain_topic=False):
         manifest_sha256="b" * 64,
     ).cards()[0]
     projected = project(source)
-    label = classify(projected, conditions) if conditions else "not_checked"
+    parts = classify_parts(projected, conditions) if conditions else {}
+    label = combine(parts.values()) if conditions else "not_checked"
     card.update(
         temporal_coverage={
             "start": source["temporal"]["start"],
@@ -36,6 +37,7 @@ def turn(time, *, version=1, formats=None, source=None, retain_topic=False):
         },
         resource_formats=source["resource_formats"],
         condition_status=label,
+        condition_parts=parts,
     )
     parsed = public_conditions({"time": time, "formats": formats})
     counts = dict.fromkeys(("match", "unknown", "outside", "not_checked"), 0)
@@ -89,7 +91,7 @@ def non_search(status, reason, *, version=1, state=None, retain_topic=False):
     state = copy.deepcopy(
         state
         if state is not None
-        else {"topic": "", "time": None, "formats": []}
+        else {"topic": "", "time": None, "formats": None}
     )
     value = turn(
         state["time"],

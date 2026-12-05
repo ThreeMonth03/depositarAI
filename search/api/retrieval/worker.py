@@ -5,7 +5,12 @@ conversation state has been verified.
 from search.catalog.bundle import CatalogBundle
 
 
-from search.planning.predicates import classify, project, validate_conditions
+from search.planning.predicates import (
+    classify_parts,
+    combine,
+    project,
+    validate_conditions,
+)
 from ..shared.backend import SubprocessBackend
 from ..shared.config import Settings
 from ..shared.worker_io import run_worker
@@ -38,12 +43,16 @@ def run(operation, payload, settings):
             settings.bundle_path,
             expected_manifest_sha256=settings.manifest_sha256,
         )
+        parts = {
+            k: classify_parts(
+                project(bundle.condition_metadata[k]), conditions
+            )
+            for k in ids
+        }
         return {
             "manifest_sha256": bundle.manifest_sha256,
-            "states": {
-                k: classify(project(bundle.condition_metadata[k]), conditions)
-                for k in ids
-            },
+            "states": {k: combine(v.values()) for k, v in parts.items()},
+            "parts": parts,
         }
     return api_run(operation, payload, settings)
 

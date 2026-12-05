@@ -10,14 +10,14 @@ from .predicates import FORMATS, project
 
 
 FIELD = "depositar_conditions"
-VERSION = "time-format-v2"
+VERSION = "time-format-v3"
 VECTOR_PATH = "content_chunk_vector"
 VECTOR_FIELD = VECTOR_PATH + ".vector"
 BOOLEAN_FIELDS = (
     "record",
     "start_known",
     "end_known",
-    "formats_known",
+    "formats_complete",
 ) + tuple("format_" + f for f in FORMATS)
 INTEGER_FIELDS = ("start_lo", "start_hi", "end_lo", "end_hi")
 KEYWORD_FIELDS = ("time_status", "start_precision", "end_precision")

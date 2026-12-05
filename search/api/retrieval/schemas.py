@@ -17,7 +17,7 @@ from pydantic import Field, field_validator, model_validator
 
 
 from search.planning.clock import normalize_context
-from search.planning.predicates import validate_conditions
+from search.planning.predicates import FormatName, combine, validate_conditions
 from .metadata import validate_temporal_coverage
 from ..shared.schemas import StrictModel
 
@@ -61,18 +61,50 @@ class TimeRange(StrictModel):
     endpoints: Literal["inclusive"] = "inclusive"
 
 
+class FormatCondition(StrictModel):
+    """Dataset-level CKAN-declared formats (conditions-v1).
+
+    include: the dataset must list any one (mode=any) or every (mode=all)
+    value. exclude: the dataset must not list any value. Values may be met
+    by different resources of the same dataset.
+    """
+
+    mode: Literal["any", "all"] = "any"
+    include: list[FormatName] = Field(default_factory=list, max_length=4)
+    exclude: list[FormatName] = Field(default_factory=list, max_length=4)
+
+    @model_validator(mode="before")
+    @classmethod
+    def canonical_mode(cls, value):
+        # "all" over at most one value means the same as "any". Anything
+        # else, including a malformed include, is left for field validation.
+        if (
+            isinstance(value, dict)
+            and value.get("mode") == "all"
+            and isinstance(value.get("include"), list)
+            and len(value["include"]) <= 1
+        ):
+            value = {**value, "mode": "any"}
+        return value
+
+    @model_validator(mode="after")
+    def supported(self):
+        validate_conditions({"formats": self.model_dump()})
+        return self
+
+
 class Conditions(StrictModel):
     time: TimeRange | None = None
     place: None = None
-    formats: list[str] = Field(default_factory=list)
+    formats: FormatCondition | None = None
 
     @model_validator(mode="after")
     def supported_conditions(self):
         value = {}
         if self.time is not None:
             value["time"] = self.time.model_dump(include={"start", "end"})
-        if self.formats:
-            value["formats"] = self.formats
+        if self.formats is not None:
+            value["formats"] = self.formats.model_dump()
         validate_conditions(value)
         return self
 
@@ -131,11 +163,24 @@ class Card(StrictModel):
     temporal_coverage: TemporalCoverage
     resource_context: list[ResourceContext] = Field(max_length=MAX_RESOURCES)
     condition_status: Literal["match", "unknown", "not_checked"]
+    # Per applied condition; outside results never reach a card.
+    condition_parts: dict[
+        Literal["time", "formats"], Literal["match", "unknown"]
+    ] = Field(default_factory=dict)
 
     @field_validator("resource_context", mode="before")
     @classmethod
     def valid_resource_context(cls, value):
         return validate_resource_context(value)
+
+    @model_validator(mode="after")
+    def parts_agree_with_status(self):
+        if self.condition_parts and (
+            self.condition_status == "not_checked"
+            or combine(self.condition_parts.values()) != self.condition_status
+        ):
+            raise ValueError("condition parts disagree with status")
+        return self
 
     @model_validator(mode="after")
     def resource_context_belongs_to_dataset(self):
@@ -166,3 +211,22 @@ class RetrievalResponse(StrictModel):
     applied_conditions: Conditions | None
     filter_scope: Literal["none", "index_prefilter"]
     condition_counts: ConditionCounts
+
+    @model_validator(mode="after")
+    def card_parts_name_applied_conditions(self):
+        # Every card is labelled for exactly the conditions that ran.
+        applied = self.applied_conditions
+        fields = (
+            set()
+            if applied is None
+            else {
+                name
+                for name in ("time", "formats")
+                if getattr(applied, name) is not None
+            }
+        )
+        for card in self.cards:
+            checked = card.condition_status != "not_checked"
+            if checked != bool(fields) or set(card.condition_parts) != fields:
+                raise ValueError("card condition parts mismatch")
+        return self

@@ -161,7 +161,7 @@ class FixtureTests(unittest.TestCase):
                 {
                     "revision": "a" * 40,
                     "catalog_manifest_sha256": "b" * 64,
-                    "conversation_contract_version": 4,
+                    "conversation_contract_version": 5,
                 },
             ),
         )
@@ -288,7 +288,7 @@ class FixtureTests(unittest.TestCase):
         self.assertEqual(result[0], 200)
         self.assertEqual(
             result[1]["state"],
-            {"topic": "fixture", "time": None, "formats": []},
+            {"topic": "fixture", "time": None, "formats": None},
         )
         self.assertEqual(
             self.request(handler, "GET", "/__calls")[0], (200, {"calls": 1})

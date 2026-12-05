@@ -15,7 +15,7 @@ from search.api.shared.config import Settings
 from search.api import worker
 from search.model_policy import PLANNER_MODEL, PLANNER_MODEL_DIGEST
 from search.reranker.contract import MODEL_REVISION
-from search.tests.fixtures import report
+from search.tests.fixtures import report, formats
 
 
 class Backend:
@@ -189,7 +189,7 @@ class WorkerReadinessTests(unittest.TestCase):
     def test_retrieve_uses_one_adapter_for_all_condition_shapes(
         self,
     ):
-        for conditions in ({}, {"formats": ["CSV"]}):
+        for conditions in ({}, {"formats": formats(["CSV"])}):
             payload = {"query": "水質", "top_k": 5, "conditions": conditions}
             value = worker.run("retrieve", payload, self.settings)
             self.assertEqual(

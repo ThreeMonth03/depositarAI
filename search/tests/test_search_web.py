@@ -26,7 +26,7 @@ from search.api.conversation.contract import (
 )
 from search.api.conversation.engine import ConversationEngine
 from search.api.shared.config import Settings
-from search.tests.fixtures import ConversationFixture
+from search.tests.fixtures import ConversationFixture, formats, include
 from search.web.app import WebBoundary, create_app
 from search.web.identity import EdgeIdentity
 from search.web.sessions import SessionError, Sessions
@@ -115,7 +115,10 @@ class WebHTTPTests(unittest.TestCase):
         value = response.json()
         self.assertEqual(value["version"], 1)
         self.assertEqual(value["context_used"]["timezone"], "Asia/Taipei")
-        self.assertEqual(self.store.get(self.token).state.formats, ["CSV"])
+        self.assertEqual(
+            self.store.get(self.token).state.formats.model_dump(),
+            formats(["CSV"]),
+        )
         self.turn(query="改為 PDF", version=1)
         self.assertEqual(self.upstream.calls[-1]["state"]["topic"], "氣候")
         self.assertEqual(self.upstream.calls[0]["top_k"], 20)
@@ -640,7 +643,7 @@ class WebsiteFixtureTests(unittest.IsolatedAsyncioTestCase):
             ("農曆文化", "", None, {"topic": "農曆文化"}),
             ("最近三年", "", None, {"time_op": "relative", "topic": "氣候"}),
             ("最近三年", "氣候", None, {"action": "refine", "topic": None}),
-            ("CSV", "氣候", None, {"formats_op": "set", "formats": ["CSV"]}),
+            ("CSV", "氣候", None, {"formats": include("CSV")}),
             (
                 "2024",
                 "氣候",

@@ -8,8 +8,11 @@ from unittest.mock import patch
 
 from search.quality import contract, evaluator
 from search.api.conversation.calendar import calendar_text
-from search.tests.fixtures import IDS, condition_document
+from search.tests.fixtures import formats, IDS, condition_document
 from tests.unit.quality.fixtures import capture, non_search, plan_for, turn
+
+
+CSV_ONLY = formats(["CSV"])
 
 
 class SearchQualityTests(unittest.TestCase):
@@ -33,7 +36,7 @@ class SearchQualityTests(unittest.TestCase):
                     version=3,
                     source=source,
                     retain_topic=True,
-                    formats=["CSV"],
+                    formats=CSV_ONLY,
                 ),
             )
         )
@@ -67,7 +70,7 @@ class SearchQualityTests(unittest.TestCase):
     def test_known_outside_cannot_be_hidden_behind_a_match_label(self):
         value = turn(
             {"start": "2024", "end": "2024"},
-            source=condition_document("2020", "2020", formats=["CSV"]),
+            source=condition_document("2020", "2020", formats=CSV_ONLY),
         )
         search = value["response"]["result"]["search"]
         search["cards"][0]["condition_status"] = "match"
@@ -87,7 +90,7 @@ class SearchQualityTests(unittest.TestCase):
             with self.subTest(start=start, end=end):
                 value = turn(
                     {"start": "2024", "end": "2024"},
-                    source=condition_document(start, end, formats=["CSV"]),
+                    source=condition_document(start, end, formats=CSV_ONLY),
                 )
                 result = self.check(value)
                 self.assertEqual(result["issues"], [])
@@ -97,6 +100,34 @@ class SearchQualityTests(unittest.TestCase):
                     ],
                     1,
                 )
+
+    def test_condition_parts_must_match_source_labels(self):
+        value = turn(
+            {"start": "2020", "end": "2025"},
+            formats=formats(["CSV"], exclude=["ZIP"]),
+            source=condition_document("2020", "2025", formats=["CSV", ""]),
+        )
+        card = value["response"]["result"]["search"]["cards"][0]
+        self.assertEqual(
+            card["condition_parts"], {"time": "match", "formats": "unknown"}
+        )
+        self.assertEqual(
+            evaluator.evaluate(capture(value), plan_for(capture(value)))[
+                "status"
+            ],
+            "passed",
+        )
+        card["condition_parts"] = {"time": "unknown", "formats": "match"}
+        result = evaluator.evaluate(capture(value), plan_for(capture(value)))
+        issues = result["cases"][0]["turns"][0]["issues"]
+        self.assertIn("condition_parts_mismatch", issues)
+
+    def test_legacy_format_arrays_are_refused_not_reread(self):
+        value = turn({"start": "2020", "end": "2025"}, formats=CSV_ONLY)
+        value["response"]["result"]["state"]["formats"] = ["CSV"]
+        result = evaluator.evaluate(capture(value), plan_for(capture(value)))
+        issues = result["cases"][0]["turns"][0]["issues"]
+        self.assertIn("state_conditions_invalid", issues)
 
     def test_dates_and_formats_must_come_from_same_source_document(self):
         value = turn({"start": "2024", "end": "2024"})
@@ -127,11 +158,11 @@ class SearchQualityTests(unittest.TestCase):
     ):
         for source, counts in (
             (
-                condition_document(None, None, formats=["CSV"]),
+                condition_document(None, None, formats=CSV_ONLY),
                 {"match": 20, "unknown": 0},
             ),
             (
-                condition_document("2020", "2025", formats=["CSV"]),
+                condition_document("2020", "2025", formats=CSV_ONLY),
                 {"match": 0, "unknown": 20},
             ),
         ):
@@ -288,7 +319,7 @@ class QualityBoundaryTests(unittest.TestCase):
             self.assertEqual(card, original)
 
     def test_early_returns_preserve_exact_committed_state(self):
-        previous = {"topic": "earlier", "time": None, "formats": []}
+        previous = {"topic": "earlier", "time": None, "formats": None}
         missing = turn(None)
         missing["response"].pop("result")
         unavailable = turn(None)
@@ -580,7 +611,7 @@ class QualityPlanTests(unittest.TestCase):
     def test_non_search_outcomes_advance_version_without_state_commit(
         self,
     ):
-        first = turn({"start": "2020", "end": "2025"}, formats=["CSV"])
+        first = turn({"start": "2020", "end": "2025"}, formats=CSV_ONLY)
         state = first["response"]["result"]["state"]
         value = capture(
             first,
@@ -597,7 +628,7 @@ class QualityPlanTests(unittest.TestCase):
             turn(
                 {"start": "2024", "end": "2024"},
                 version=4,
-                formats=["CSV"],
+                formats=CSV_ONLY,
                 retain_topic=True,
             ),
         )
@@ -634,12 +665,12 @@ class QualityPlanTests(unittest.TestCase):
             for field, wrong in (
                 ("topic", "另一個主題"),
                 ("time", {"start": "2022", "end": "2022"}),
-                ("formats", ["PDF"]),
+                ("formats", formats(["PDF"])),
                 ("unapplied_time", {"calendar": "lunar", "text": "農曆112年"}),
             ):
                 with self.subTest(status=status, field=field):
                     first = turn(
-                        {"start": "2020", "end": "2025"}, formats=["CSV"]
+                        {"start": "2020", "end": "2025"}, formats=CSV_ONLY
                     )
                     second = non_search(
                         status,
@@ -651,7 +682,7 @@ class QualityPlanTests(unittest.TestCase):
                     third = turn(
                         {"start": "2024", "end": "2024"},
                         version=3,
-                        formats=["CSV"],
+                        formats=CSV_ONLY,
                         retain_topic=True,
                     )
                     value = capture(first, second, third)
@@ -907,7 +938,7 @@ class QualityPlanTests(unittest.TestCase):
         )
         self.assertRegex(contract.plan_digest(plan), r"^[0-9a-f]{64}$")
         self.assertEqual(
-            "946f04a2c4e5cdf283e7a10c78ed19ad4030e34dd4e2fcef82684e5a8f8a8d21",
+            "39c929e8defe75d960d3f04b92584f95976d2e13c6a07f07a6c6053ec1d1b734",
             contract.plan_digest(plan),
         )
 

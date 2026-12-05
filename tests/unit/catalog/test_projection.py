@@ -24,6 +24,7 @@ from search.operations.catalog.transport import (
 )
 from search.operations.shared import private_io
 from search.planning import index_filters as filters
+from search.planning.predicates import classify, project
 from search.vector_journal import state_sha256
 from tests.unit.operations.test_metadata_sync import dataset
 
@@ -1441,3 +1442,48 @@ class CatalogVectorVerificationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DeclaredFormatBundleTests(unittest.TestCase):
+    """The sealed bundle, not a fixture, must carry per-resource formats."""
+
+    def test_completeness_comes_from_each_sealed_resource_format(self):
+        def resource(number, declared):
+            identifier = f"11111111-1111-4111-8111-{number:012d}"
+            return {
+                "id": identifier,
+                "name": f"resource-{number}",
+                "format": declared,
+                "url": "https://data.depositar.io/" + identifier,
+            }
+
+        rows = [
+            dataset(1, resources=[resource(1, "csv"), resource(2, "PDF")]),
+            dataset(2, resources=[resource(3, "CSV"), resource(4, "")]),
+            dataset(3),
+        ]
+        with tempfile.TemporaryDirectory(prefix="depositar-formats-") as name:
+            root = Path(name)
+            source = root / "snapshot.jsonl"
+            source.write_text("".join(json.dumps(row) + "\n" for row in rows))
+            destination = root / "bundles"
+            destination.mkdir(mode=0o700)
+            report = builder.build_bundle(source, destination)
+            bundle = CatalogBundle.load(
+                Path(report["bundle_path"]),
+                expected_manifest_sha256=report["manifest_sha256"],
+            )
+        exclude_zip = {
+            "formats": {"mode": "any", "include": [], "exclude": ["ZIP"]}
+        }
+        labels = {}
+        for row in rows:
+            metadata = bundle.condition_metadata[row["id"]]
+            self.assertEqual(
+                list(metadata["resource_declared_formats"]),
+                [item["format"] for item in row["resources"]],
+            )
+            labels[row["id"]] = classify(project(metadata), exclude_zip)
+        self.assertEqual(
+            list(labels.values()), ["match", "unknown", "unknown"]
+        )

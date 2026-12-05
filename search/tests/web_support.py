@@ -29,7 +29,7 @@ class FakeUpstream:
         return TurnResponse(
             status=self.status,
             message="測試訊息",
-            state=SearchState(topic="氣候", formats=["CSV"]),
+            state=SearchState(topic="氣候", formats={"include": ["CSV"]}),
             revision="b" * 40,
             reason=self.reason,
         )

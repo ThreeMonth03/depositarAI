@@ -42,7 +42,7 @@ async function mockSearch(page: Page, context: unknown) {
         result: {
           status: "ok",
           message: "搜尋完成",
-          state: { topic: "河川水質", time: null, formats: [] },
+          state: { topic: "河川水質", time: null, formats: null },
           revision: "test",
           timing_ms: { total: 10 },
           search: {
@@ -56,6 +56,7 @@ async function mockSearch(page: Page, context: unknown) {
                 resource_formats: ["CSV", "PDF"],
                 temporal_coverage: { start: null, end: null, status: "absent" },
                 condition_status: "unknown",
+                condition_parts: {},
                 ...(context === undefined ? {} : { resource_context: context }),
               },
             ],

@@ -37,7 +37,7 @@ pending 或不確定的變更會拒絕批次，不會自動採納／清除狀態
           "query": "找 2020 到 2025 年的氣候資料",
           "expected": {
             "time": {"start": "2020", "end": "2025"},
-            "formats": [],
+            "formats": null,
             "retain_topic": false
           }
         },
@@ -45,7 +45,7 @@ pending 或不確定的變更會拒絕批次，不會自動採納／清除狀態
           "query": "我要 2024 年的 CSV",
           "expected": {
             "time": {"start": "2024", "end": "2024"},
-            "formats": ["CSV"],
+            "formats": {"mode": "any", "include": ["CSV"], "exclude": []},
             "retain_topic": true
           }
         }

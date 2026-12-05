@@ -12,6 +12,9 @@ from search.trace.store import TraceStore
 from .fixtures import DATASET, event, IDENTIFIER, plan, sealed_bundle
 
 
+PDF = {"mode": "any", "include": ["PDF"], "exclude": []}
+
+
 class QualityTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
@@ -84,10 +87,10 @@ class QualityTests(unittest.TestCase):
 
     def test_expected_is_never_derived_from_actual(self):
         expected = plan()
-        expected["cases"][0]["turns"][1]["expected"]["formats"] = ["PDF"]
+        expected["cases"][0]["turns"][1]["expected"]["formats"] = PDF
         value = self.convert(expected=expected)
         self.assertEqual(
-            value["cases"][0]["turns"][1]["expected"]["formats"], ["PDF"]
+            value["cases"][0]["turns"][1]["expected"]["formats"], PDF
         )
         self.assertEqual(evaluate(value, expected)["status"], "failed")
 

@@ -9,7 +9,13 @@ import unittest
 from unittest.mock import patch
 
 from search.api.retrieval.engine import RetrievalEngine
-from search.api.retrieval.schemas import RetrievalRequest, RetrievalResponse
+from pydantic import ValidationError
+
+from search.api.retrieval.schemas import (
+    Conditions,
+    RetrievalRequest,
+    RetrievalResponse,
+)
 from search.api.retrieval.worker import RetrievalBackend, run as worker_run
 from search.api.shared.backend import (
     BackendFailure,
@@ -18,7 +24,74 @@ from search.api.shared.backend import (
 )
 from search.api.shared.config import Settings
 from search.reranker.contract import MODEL_REVISION, REQUEST_DEADLINE_S
-from search.tests.fixtures import CONDITIONS, IDS, RetrievalFixture, report
+from search.tests.fixtures import (
+    CONDITIONS,
+    IDS,
+    RetrievalFixture,
+    condition_parts,
+    formats,
+    report,
+)
+
+CSV = {"formats": {"include": ["CSV"]}}
+
+
+class ConditionSchemaTests(unittest.IsolatedAsyncioTestCase):
+    def test_malformed_format_groups_are_validation_errors(self):
+        for value in (
+            {"mode": "all", "include": None, "exclude": []},
+            {"mode": "all", "include": 3, "exclude": []},
+            {"mode": "all", "include": True, "exclude": []},
+            {"mode": "bogus", "include": ["CSV"], "exclude": []},
+            {"mode": "any", "include": [], "exclude": []},
+            {"mode": "any", "include": ["CSV"], "exclude": ["CSV"]},
+        ):
+            with self.subTest(value=value), self.assertRaises(ValidationError):
+                Conditions.model_validate({"formats": value})
+        single = Conditions.model_validate(
+            {"formats": {"mode": "all", "include": ["CSV"], "exclude": []}}
+        )
+        self.assertEqual(single.formats.mode, "any")
+
+    async def test_cards_name_exactly_the_applied_conditions(self):
+        engine = RetrievalEngine(
+            RetrievalFixture(),
+            Settings("a" * 40, "b" * 64, Path("/catalog"), Path("/key"), True),
+        )
+        result = await engine.search(
+            RetrievalRequest(query="氣候", conditions=CSV), "test"
+        )
+        RetrievalResponse.model_validate(result)
+        plain = await engine.search(RetrievalRequest(query="氣候"), "test")
+        RetrievalResponse.model_validate(plain)
+        for source, change in (
+            (result, {"condition_parts": {}}),
+            (result, {"condition_parts": {"time": "match"}}),
+            (
+                result,
+                {"condition_parts": {"time": "match", "formats": "match"}},
+            ),
+            (
+                result,
+                {"condition_status": "not_checked", "condition_parts": {}},
+            ),
+            (
+                plain,
+                {"condition_status": "match", "condition_parts": {}},
+            ),
+            (
+                plain,
+                {
+                    "condition_status": "match",
+                    "condition_parts": {"formats": "match"},
+                },
+            ),
+        ):
+            with self.subTest(change=change):
+                tampered = copy.deepcopy(source)
+                tampered["cards"][0].update(change)
+                with self.assertRaises(ValidationError):
+                    RetrievalResponse.model_validate(tampered)
 
 
 class RetrievalTests(unittest.IsolatedAsyncioTestCase):
@@ -242,7 +315,7 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
         for field, value in (
             ("query_sha256", "c" * 64),
             ("manifest_sha256", "c" * 64),
-            ("conditions", {"formats": ["CSV"]}),
+            ("conditions", {"formats": formats(["CSV"])}),
             ("url", "https://evil.invalid"),
         ):
             self.backend.retrieval = copy.deepcopy(original)
@@ -257,7 +330,7 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_filter_failure_never_returns_unfiltered_cards(self):
         self.backend.state_error = BackendTimeout("PRIVATE")
-        result = await self.search(conditions={"formats": ["CSV"]})
+        result = await self.search(conditions=CSV)
         self.assertEqual(result["status"], "unavailable")
         self.assertEqual(result["cards"], [])
         self.assertIsNone(result["applied_conditions"])
@@ -275,26 +348,42 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
             {**original, IDS[0]: True},
         ):
             self.backend.states = states
-            result = await self.search(conditions={"formats": ["CSV"]})
+            result = await self.search(conditions=CSV)
             self.assertEqual(result["status"], "unavailable")
             self.assertEqual(result["cards"], [])
         self.backend.states = original
+        good = condition_parts(original, {"formats": None})
+        for parts in (
+            {**good, IDS[0]: {"formats": "match"}},
+            {**good, IDS[0]: {}},
+            {**good, IDS[0]: {"formats": "unknown", "time": "match"}},
+            {k: v for k, v in good.items() if k != IDS[0]},
+        ):
+            self.backend.parts = parts
+            result = await self.search(conditions=CSV)
+            self.assertEqual(result["status"], "unavailable")
+            self.assertEqual(result["cards"], [])
+        self.backend.parts = None
         self.backend.state_digest = "c" * 64
-        result = await self.search(conditions={"formats": ["CSV"]})
+        result = await self.search(conditions=CSV)
         self.assertEqual(result["status"], "unavailable")
         self.assertEqual(result["cards"], [])
 
     async def test_unknowns_and_prefilter_disagreement_fail_closed(self):
         self.backend.states = dict.fromkeys(self.backend.states, "unknown")
-        result = await self.search(conditions={"formats": ["CSV"]})
+        result = await self.search(conditions=CSV)
         self.assertEqual(len(result["cards"]), 5)
         self.assertTrue(
             all(c["condition_status"] == "unknown" for c in result["cards"])
         )
+        self.assertEqual(
+            [c["condition_parts"] for c in result["cards"]],
+            [{"formats": "unknown"}] * 5,
+        )
         self.assertIn("unknown_condition_results_retained", result["warnings"])
         self.backend.calls.clear()
         self.backend.states = dict.fromkeys(self.backend.states, "outside")
-        result = await self.search(top_k=20, conditions={"formats": ["CSV"]})
+        result = await self.search(top_k=20, conditions=CSV)
         self.assertEqual(result["status"], "unavailable")
         self.assertEqual(result["cards"], [])
         self.assertIn("condition_filter_unavailable", result["warnings"])
@@ -317,7 +406,7 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
             "search.api.retrieval.engine.time",
             SimpleNamespace(monotonic=lambda: elapsed[0]),
         ):
-            result = await self.search(conditions={"formats": ["CSV"]})
+            result = await self.search(conditions=CSV)
         self.assertEqual(result["status"], "ok")
         self.assertEqual(self.backend.calls[1][2], 5)
         self.assertEqual(self.backend.calls[2][2], 4)

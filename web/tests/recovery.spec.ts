@@ -14,7 +14,11 @@ const reply = {
   result: {
     status: "ok",
     message: "搜尋完成",
-    state: { topic: "河川水質", time: null, formats: ["CSV"] },
+    state: {
+      topic: "河川水質",
+      time: null,
+      formats: { mode: "any" as const, include: ["CSV"], exclude: [] },
+    },
     revision: "test",
     timing_ms: { total: 20 },
     search: {
@@ -29,6 +33,7 @@ const reply = {
           resource_context: [],
           temporal_coverage: { start: null, end: null, status: "absent" },
           condition_status: "match",
+          condition_parts: {},
         },
       ],
       filter_scope: "index_prefilter",
@@ -126,7 +131,8 @@ test("malformed successful turns keep prior results and require an explicit new 
       version: 2,
       result: {
         ...reply.result,
-        state: { ...reply.result.state, formats: null },
+        // conditions-v1: null means no format filter; a bare array is legacy.
+        state: { ...reply.result.state, formats: ["CSV"] },
       },
     },
     { ...reply, version: "2" },
@@ -190,7 +196,22 @@ test("malformed successful turns keep prior results and require an explicit new 
     },
     ...[
       {},
-      { time: null, place: null, formats: [1] },
+      { time: null, place: null, formats: ["CSV"] },
+      {
+        time: null,
+        place: null,
+        formats: { mode: "any", include: [1], exclude: [] },
+      },
+      {
+        time: null,
+        place: null,
+        formats: { mode: "one", include: ["CSV"], exclude: [] },
+      },
+      {
+        time: null,
+        place: null,
+        formats: { mode: "any", include: [], exclude: [] },
+      },
       {
         time: {
           start: "2024",
@@ -200,7 +221,7 @@ test("malformed successful turns keep prior results and require an explicit new 
           endpoints: "inclusive",
         },
         place: null,
-        formats: ["CSV"],
+        formats: { mode: "any" as const, include: ["CSV"], exclude: [] },
       },
     ].map((applied_conditions) => ({
       ...reply,

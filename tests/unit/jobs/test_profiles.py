@@ -50,7 +50,7 @@ class ProfileTests(unittest.TestCase):
                             "query": "  找２０２４年的\n氣候資料  ",
                             "expected": {
                                 "time": {"start": "2024", "end": "2024"},
-                                "formats": [],
+                                "formats": None,
                                 "retain_topic": number > 0,
                             },
                         }

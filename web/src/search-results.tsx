@@ -4,6 +4,8 @@ import { ResultExportError, serializeResultExport } from "./search/export";
 import type { ResultExportSnapshot } from "./search/export";
 import type {
   Card,
+  ConditionField,
+  FormatCondition,
   ResourceContext,
   SearchConditions,
   SearchState,
@@ -47,9 +49,44 @@ function appliedParts({ time, formats }: SearchConditions): string[] {
       parts.push(`資料涵蓋與 ${timeLabel(time)}${open ? "的期間" : ""}重疊`);
     }
   }
-  // The API's format filter matches a dataset listing any requested format.
-  if (formats.length > 0) parts.push(`至少列有 ${formats.join(" 或 ")}`);
+  if (formats) parts.push(...formatParts(formats));
   return parts;
+}
+
+// Dataset-level wording: "lists" means some resource of the dataset declares
+// the format; exclusion holds only when every resource declares a format.
+function formatParts({ mode, include, exclude }: FormatCondition): string[] {
+  const parts: string[] = [];
+  if (include.length > 0)
+    parts.push(
+      mode === "all" && include.length > 1
+        ? `同時列有 ${include.join(" 和 ")}`
+        : `至少列有 ${include.join(" 或 ")}`,
+    );
+  if (exclude.length > 0) parts.push(`不含 ${exclude.join("、")}`);
+  return parts;
+}
+
+function formatChip({ mode, include, exclude }: FormatCondition): string {
+  return [
+    ...(include.length > 0
+      ? [include.join(mode === "all" ? " + " : " / ")]
+      : []),
+    ...(exclude.length > 0 ? [`不含 ${exclude.join("、")}`] : []),
+  ].join(" · ");
+}
+
+const CONDITION_NAMES: Record<ConditionField, string> = {
+  time: "時間",
+  formats: "格式",
+};
+
+// Name the conditions the metadata cannot yet confirm for this dataset.
+function unknownLabel(card: Card): string {
+  const names = (Object.keys(CONDITION_NAMES) as ConditionField[])
+    .filter((field) => card.condition_parts[field] === "unknown")
+    .map((field) => CONDITION_NAMES[field]);
+  return names.length > 0 ? `${names.join("與")}待確認` : "部分條件待確認";
 }
 
 // An omitted field means the API did not report it; null means no filter ran.
@@ -62,7 +99,7 @@ function appliedSummary(result: TurnResult): string {
   return [
     "套用狀態未知",
     ...(time ? [timeLabel(time)] : []),
-    ...(formats.length > 0 ? [formats.join(" / ")] : []),
+    ...(formats ? [formatChip(formats)] : []),
   ].join(" · ");
 }
 
@@ -85,8 +122,8 @@ function Conditions({ result }: { result: TurnResult }) {
           <span className="chip topic">{state.topic}</span>
           {state.time && <span className="chip">{timeLabel(state.time)}</span>}
           {lunar}
-          {state.formats.length > 0 && (
-            <span className="chip">{state.formats.join(" / ")}</span>
+          {state.formats && (
+            <span className="chip">{formatChip(state.formats)}</span>
           )}
         </div>
       </div>
@@ -251,7 +288,7 @@ function ResultCard({ card, rank }: { card: Card; rank: number }) {
             className="unknown"
             title="資料的時間或格式資訊不完整，尚無法確認所有搜尋條件。"
           >
-            部分條件待確認
+            {unknownLabel(card)}
           </span>
         )}
         {url && (

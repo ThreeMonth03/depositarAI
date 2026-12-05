@@ -8,7 +8,7 @@ import unicodedata
 
 from .results import RANKING, ValidatedSearch
 
-from search.planning.predicates import validate_conditions
+from search.planning.predicates import combine, validate_conditions
 from search.reranker.contract import (
     REQUEST_DEADLINE_S,
     passage,
@@ -36,7 +36,7 @@ def public_conditions(plan):
         if interval
         else None,
         "place": None,
-        "formats": list(plan["formats"]),
+        "formats": plan["formats"],
     }
 
 
@@ -46,10 +46,45 @@ def executable_conditions(parsed):
         conditions["time"] = {
             key: parsed["time"][key] for key in ("start", "end")
         }
-    if parsed["formats"]:
+    if parsed["formats"] is not None:
         conditions["formats"] = parsed["formats"]
     validate_conditions(conditions)
     return conditions
+
+
+_STATES = {"match", "outside", "unknown"}
+
+
+def _checked_condition_states(response, ids, conditions, manifest_sha256):
+    """Accept only complete, self-consistent labels for the asked IDs."""
+    if (
+        type(response) is not dict
+        or set(response) != {"states", "parts", "manifest_sha256"}
+        or response["manifest_sha256"] != manifest_sha256
+    ):
+        raise ValueError("condition metadata identity mismatch")
+    states, parts = response["states"], response["parts"]
+    if (
+        type(states) is not dict
+        or type(parts) is not dict
+        or set(states) != set(ids)
+        or set(parts) != set(ids)
+    ):
+        raise ValueError("incomplete or invalid condition labels")
+    for key in ids:
+        state, part = states[key], parts[key]
+        if (
+            type(state) is not str
+            or state not in _STATES
+            or type(part) is not dict
+            or set(part) != set(conditions)
+            or any(
+                type(s) is not str or s not in _STATES for s in part.values()
+            )
+            or combine(part.values()) != state
+        ):
+            raise ValueError("incomplete or invalid condition labels")
+    return states, parts
 
 
 class RetrievalEngine:
@@ -91,29 +126,16 @@ class RetrievalEngine:
             result["condition_counts"]["not_checked"] = len(found.rows)
             return found
         ids = [row["dataset_id"] for row in found.rows]
-        states = {}
+        states, parts = {}, {}
         if ids:
             response = await call(
                 "condition_states", {"ids": ids, "conditions": conditions}, 10
             )
-            if (
-                type(response) is not dict
-                or set(response) != {"states", "manifest_sha256"}
-                or response["manifest_sha256"] != self.settings.manifest_sha256
-            ):
-                raise ValueError("condition metadata identity mismatch")
-            states = response["states"]
-            if (
-                type(states) is not dict
-                or set(states) != set(ids)
-                or any(
-                    type(s) is not str
-                    or s not in {"match", "outside", "unknown"}
-                    for s in states.values()
-                )
-            ):
-                raise ValueError("incomplete or invalid condition labels")
+            states, parts = _checked_condition_states(
+                response, ids, conditions, self.settings.manifest_sha256
+            )
         result["_condition_states"] = states
+        result["_condition_parts"] = parts
         if "outside" in states.values():
             raise ValueError("index prefilter disagrees with sealed metadata")
         result["applied_conditions"] = result["parsed_conditions"]
@@ -198,6 +220,7 @@ class RetrievalEngine:
 
         def finish():
             result.pop("_condition_states", None)
+            result.pop("_condition_parts", None)
             result["timing_ms"]["total"] = round(
                 (time.monotonic() - start) * 1000, 3
             )
@@ -226,8 +249,10 @@ class RetrievalEngine:
         )
         result["cards"] = found.cards()
         states = result.get("_condition_states", {})
+        parts = result.get("_condition_parts", {})
         for card in result["cards"]:
             card["condition_status"] = states.get(
                 card["dataset_id"], "not_checked"
             )
+            card["condition_parts"] = parts.get(card["dataset_id"], {})
         return finish()

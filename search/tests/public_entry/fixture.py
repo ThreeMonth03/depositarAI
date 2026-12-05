@@ -76,7 +76,7 @@ def _backend_get(handler, path, root, version_requests, counter, counter_lock):
             else {
                 "revision": "a" * 40,
                 "catalog_manifest_sha256": "b" * 64,
-                "conversation_contract_version": 4,
+                "conversation_contract_version": 5,
             }
         )
         return handler.reply(200, value)
@@ -211,7 +211,7 @@ def _turn_response(handler, counter, counter_lock):
         {
             "status": "ok",
             "message": "isolated fixture",
-            "state": {"topic": "fixture", "time": None, "formats": []},
+            "state": {"topic": "fixture", "time": None, "formats": None},
             "reason": "none",
             "revision": "a" * 40,
             "timing_ms": {},

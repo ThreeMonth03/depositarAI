@@ -9,7 +9,7 @@ import unittest
 from search.planning import index_filters as index
 from search.api.retrieval import query as compiler
 from search.planning.predicates import classify, project
-from search.tests.fixtures import condition_document
+from search.tests.fixtures import condition_document, formats
 
 
 def evaluate(query, flat):
@@ -71,14 +71,31 @@ class IndexFilterTests(unittest.TestCase):
             {"time": {"start": "2020-06", "end": "2020-06"}},
             {"time": {"start": None, "end": "2020"}},
             {"time": {"start": "2020", "end": None}},
-            {"formats": ["CSV"]},
-            {"formats": ["CSV", "PDF"]},
-            {"time": {"start": "2020", "end": "2020"}, "formats": ["CSV"]},
+            {"formats": formats(["CSV"])},
+            {"formats": formats(["CSV", "PDF"])},
+            {"formats": formats(["CSV", "PDF"], mode="all")},
+            {"formats": formats(exclude=["ZIP"])},
+            {"formats": formats(["CSV"], exclude=["ZIP", "PDF"])},
+            {
+                "time": {"start": "2020", "end": "2020"},
+                "formats": formats(["CSV", "JSON"], exclude=["ZIP"]),
+            },
         ]
-        for start, end, formats, cond in itertools.product(
-            dates, dates, ([], ["CSV"], ["pdf"], ["XML"]), conditions
+        declared = (
+            [],
+            ["CSV"],
+            ["pdf"],
+            ["XML"],
+            ["CSV", ""],
+            ["CSV", "PDF"],
+            ["CSV", "ZIP"],
+            ["URL"],
+            ["CSV.GZ", "PDF"],
+        )
+        for start, end, listed, cond in itertools.product(
+            dates, dates, declared, conditions
         ):
-            doc = condition_document(start, end, formats=formats)
+            doc = condition_document(start, end, formats=listed)
             state = classify(project(doc), cond)
             flat = {
                 index.FIELD + "." + k: v
@@ -94,7 +111,8 @@ class IndexFilterTests(unittest.TestCase):
             (
                 {},
                 {"time": {"start": "2020", "end": None}},
-                {"formats": ["CSV"]},
+                {"formats": formats(["CSV"])},
+                {"formats": formats(exclude=["ZIP"])},
             ),
             ({}, {index.FIELD + ".schema": "unsupported-schema"}),
         ):
@@ -107,14 +125,21 @@ class IndexFilterTests(unittest.TestCase):
         for value in (
             None,
             {"query": {"match_all": {}}},
-            {"formats": ["CSV OR *"]},
+            {"formats": ["CSV"]},
+            {"formats": formats(["CSV OR *"])},
+            {"formats": formats()},
+            {"formats": formats(mode="all", exclude=["ZIP"])},
+            {"formats": formats(["CSV"], exclude=["CSV"])},
+            {"formats": formats(["CSV"] * 2)},
+            {"formats": formats(["CSV", "PDF", "ZIP", "JSON", "SHP"])},
+            {"formats": {**formats(["CSV"]), "scope": "resource"}},
             {"bbox": [0, 0, 1, 1]},
         ):
             with self.assertRaises(ValueError):
                 compiler.condition_filter(value)
 
     def test_same_filter_in_lexical_vector_and_outer_boundary(self):
-        args = ("去年水質 CSV", {"formats": ["CSV"]}, "a" * 64)
+        args = ("去年水質 CSV", {"formats": formats(["CSV"])}, "a" * 64)
         lexical = compiler.retrieval_query(*args, branch="lexical")
         vector = compiler.retrieval_query(
             *args, branch="vector", vector=[0.1] * 768

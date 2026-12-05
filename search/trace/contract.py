@@ -16,7 +16,8 @@ from search.api.retrieval.schemas import (
 from search.api.shared.schemas import StrictModel
 
 
-TRACE_VERSION = 1
+# Event schema. 2: conditions-v1 format groups and per-condition card labels.
+TRACE_VERSION = 2
 NOTICE_VERSION = "search-trace-v1"
 CaptureStatus = Literal[
     "disabled",
@@ -135,6 +136,9 @@ class TraceCard(StrictModel):
     resource_formats: list[str] = Field(max_length=256)
     temporal_coverage: TemporalCoverage
     condition_status: Literal["match", "unknown", "not_checked"]
+    condition_parts: dict[
+        Literal["time", "formats"], Literal["match", "unknown"]
+    ]
 
 
 class TraceSearch(StrictModel):
@@ -183,7 +187,7 @@ class CaptureCompleteness(StrictModel):
 
 
 class TraceEvent(StrictModel):
-    trace_version: Literal[1]
+    trace_version: Literal[2]
     test_session_id: str = Field(pattern=r"^[0-9a-f]{32}$")
     epoch: int = Field(ge=0)
     turn: int = Field(ge=1, le=100)

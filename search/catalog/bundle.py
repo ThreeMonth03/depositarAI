@@ -1006,6 +1006,9 @@ def _condition_entry(corpus: Mapping[str, Any]) -> Mapping[str, Any]:
             "temporal": MappingProxyType(dict(corpus["temporal"])),
             "bbox": MappingProxyType(dict(corpus["bbox"])),
             "resource_formats": tuple(corpus["resource_formats"]),
+            "resource_declared_formats": tuple(
+                item["format"] for item in corpus["resources"]
+            ),
         }
     )
 

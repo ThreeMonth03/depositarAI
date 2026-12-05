@@ -1,7 +1,17 @@
+// conditions-v1: a dataset-level format group, or null for no format filter.
+// include+any: lists at least one; include+all: lists every one;
+// exclude: lists none of them. Absence counts only with complete metadata.
+export type FormatCondition = {
+  mode: "any" | "all";
+  include: string[];
+  exclude: string[];
+};
+export type ConditionField = "time" | "formats";
+export type ConditionPart = "match" | "unknown";
 export type SearchState = {
   topic: string;
   time: { start: string | null; end: string | null } | null;
-  formats: string[];
+  formats: FormatCondition | null;
   unapplied_time?: { calendar: "lunar"; text: string } | null;
 };
 export type TemporalCoverage = {
@@ -28,6 +38,8 @@ export type Card = {
   temporal_coverage: TemporalCoverage;
   resource_context: ResourceContext[];
   condition_status: "match" | "unknown" | "not_checked";
+  // One label per checked condition; which one is still unconfirmed.
+  condition_parts: Partial<Record<ConditionField, ConditionPart>>;
   metadata_modified?: string;
 };
 export type SearchConditions = {
@@ -39,7 +51,7 @@ export type SearchConditions = {
     endpoints: "inclusive";
   } | null;
   place: null;
-  formats: string[];
+  formats: FormatCondition | null;
 };
 export type TurnResult = {
   status: "ok" | "rejected" | "clarification_required" | "unavailable";
@@ -125,6 +137,29 @@ function strings(value: unknown): value is string[] {
   );
 }
 
+function formatCondition(value: unknown): boolean {
+  return (
+    value === null ||
+    (record(value) &&
+      Object.keys(value).length === 3 &&
+      (value.mode === "any" || value.mode === "all") &&
+      strings(value.include) &&
+      strings(value.exclude) &&
+      value.include.length + value.exclude.length > 0)
+  );
+}
+
+function conditionParts(value: unknown): boolean {
+  return (
+    record(value) &&
+    Object.entries(value).every(
+      ([field, label]) =>
+        (field === "time" || field === "formats") &&
+        (label === "match" || label === "unknown"),
+    )
+  );
+}
+
 function time(value: unknown): boolean {
   return (
     value === null ||
@@ -136,7 +171,7 @@ function time(value: unknown): boolean {
 }
 
 function searchConditions(value: unknown): boolean {
-  if (!record(value) || value.place !== null || !strings(value.formats))
+  if (!record(value) || value.place !== null || !formatCondition(value.formats))
     return false;
   const range = value.time;
   return (
@@ -154,7 +189,7 @@ function state(value: unknown): boolean {
     record(value) &&
     typeof value.topic === "string" &&
     time(value.time) &&
-    strings(value.formats) &&
+    formatCondition(value.formats) &&
     (value.unapplied_time == null ||
       (record(value.unapplied_time) &&
         value.unapplied_time.calendar === "lunar" &&
@@ -243,7 +278,8 @@ function card(value: unknown): boolean {
     resourceContexts(value.resource_context) &&
     ["match", "unknown", "not_checked"].includes(
       value.condition_status as string,
-    )
+    ) &&
+    conditionParts(value.condition_parts)
   );
 }
 

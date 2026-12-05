@@ -50,7 +50,12 @@ def _fresh_prefix(events):
     first = events[0]
     if first["identities"]["bff_revision"] is None:
         raise ValueError("trace_quality_source_identity_unavailable")
-    empty = {"topic": "", "time": None, "formats": [], "unapplied_time": None}
+    empty = {
+        "topic": "",
+        "time": None,
+        "formats": None,
+        "unapplied_time": None,
+    }
     if first["state_before"] != empty or first["pending_before"] is not None:
         raise ValueError("trace_quality_fresh_prefix_required")
     for event in events:

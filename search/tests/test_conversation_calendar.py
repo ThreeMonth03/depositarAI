@@ -25,8 +25,12 @@ from search.api.conversation.engine import (
     ConversationEngine,
     literal_refinement,
 )
-from search.tests.fixtures import ConversationFixture, PLAN
+from search.api.retrieval.schemas import FormatCondition
+from search.tests.fixtures import ConversationFixture, PLAN, include
 from search.planning.contract import checked_query
+
+
+CSV_ONLY = FormatCondition(include=["CSV"])
 
 
 class CalendarTextTests(unittest.TestCase):
@@ -397,12 +401,12 @@ class FormatSchemaTests(unittest.TestCase):
         old = SearchState(
             topic="交通",
             time={"start": "2024", "end": "2024"},
-            formats=["CSV"],
+            formats=CSV_ONLY,
         )
         state = plan.apply(old)
         self.assertIsNone(state.time)
         self.assertEqual(state.unapplied_time.text, "農曆三月")
-        self.assertEqual(state.formats, ["CSV"])
+        self.assertEqual(state.formats, CSV_ONLY)
         with self.assertRaises(ValueError):
             SearchState(
                 topic="交通",
@@ -461,26 +465,41 @@ class FormatSchemaTests(unittest.TestCase):
         )
 
     def test_generation_forbids_empty_or_unbounded_format_arrays(self):
-        for branch in model_plan_schema()["anyOf"]:
-            field = branch["properties"]["formats"]
-            if "anyOf" not in field:
-                continue
-            array = next(
-                item for item in field["anyOf"] if item.get("type") == "array"
-            )
+        schema = model_plan_schema()
+        definitions = schema["$defs"]
+        arrays = [
+            definitions["IncludeEdit"]["properties"]["values"],
+            next(
+                item
+                for item in definitions["FormatEdit"]["properties"]["exclude"][
+                    "anyOf"
+                ]
+                if item.get("type") == "array"
+            ),
+        ]
+        for array in arrays:
             self.assertEqual(array["minItems"], 1)
             self.assertEqual(array["maxItems"], 4)
             self.assertTrue(array["uniqueItems"])
+        for branch in schema["anyOf"]:
+            field = branch["properties"]["formats"]
+            if "anyOf" in field:
+                self.assertIn({"$ref": "#/$defs/FormatEdit"}, field["anyOf"])
 
     def test_validation_rejects_empty_before_compilation(self):
-        for formats in ([], ["CSV", "CSV"], ["CSV"] * 5):
-            with self.subTest(formats=formats), self.assertRaises(ValueError):
+        for edit in (
+            include(),
+            include("CSV", "CSV"),
+            include(*["CSV"] * 5),
+            {"include": "keep", "exclude": []},
+        ):
+            with self.subTest(edit=edit), self.assertRaises(ValueError):
                 ModelTurnPlan.model_validate(
                     {
                         "action": "new_search",
                         "topic": "澎湖古蹟",
                         "time": {"start": "2022", "end": "2022"},
-                        "formats": formats,
+                        "formats": edit,
                         "reason": "none",
                     }
                 )
@@ -495,8 +514,8 @@ class FormatSchemaTests(unittest.TestCase):
                 "reason": "none",
             }
         ).compile()
-        old = SearchState(topic="澎湖古蹟", formats=["CSV"])
-        self.assertEqual(plan.apply(old).formats, ["CSV"])
+        old = SearchState(topic="澎湖古蹟", formats=CSV_ONLY)
+        self.assertEqual(plan.apply(old).formats, CSV_ONLY)
 
 
 class CalendarEngineTests(unittest.TestCase):
@@ -530,12 +549,12 @@ class CalendarEngineTests(unittest.TestCase):
         previous = SearchState(
             topic="澎湖古蹟",
             time={"start": "2024", "end": "2024"},
-            formats=["CSV"],
+            formats=CSV_ONLY,
         )
         result = self.turn("改成民國111年", state=previous)
         self.assertEqual(result.status, "ok")
         self.assertEqual(result.state.time.start, "2022")
-        self.assertEqual(result.state.formats, ["CSV"])
+        self.assertEqual(result.state.formats, CSV_ONLY)
         self.assertEqual(previous.time.start, "2024")
         self.assertIn("換算", result.notices[0])
         self.assertEqual(
@@ -558,12 +577,12 @@ class CalendarEngineTests(unittest.TestCase):
         state = SearchState(
             topic="澎湖古蹟",
             time={"start": "2024", "end": "2024"},
-            formats=["CSV"],
+            formats=CSV_ONLY,
         )
         result = self.turn("改成民國111年農曆正月初一", state=state)
         self.assertEqual(result.status, "ok")
         self.assertIsNone(result.state.time)
-        self.assertEqual(result.state.formats, ["CSV"])
+        self.assertEqual(result.state.formats, CSV_ONLY)
         self.assertEqual(state.time.start, "2024")
         self.assertEqual(
             result.state.unapplied_time.text, "民國111年農曆正月初一"
@@ -582,7 +601,7 @@ class CalendarEngineTests(unittest.TestCase):
         state = SearchState(
             topic="水質",
             time={"start": "2024", "end": "2024"},
-            formats=["CSV"],
+            formats=CSV_ONLY,
         )
         for query in (
             "農曆區間的水質資料",
@@ -601,7 +620,7 @@ class CalendarEngineTests(unittest.TestCase):
                 result = self.turn(query, state=state)
                 self.assertEqual(result.status, "ok")
                 self.assertIsNone(result.state.time)
-                self.assertEqual(result.state.formats, ["CSV"])
+                self.assertEqual(result.state.formats, CSV_ONLY)
                 self.assertIsNotNone(result.search)
                 self.assertIn(
                     "retrieve", [call[0] for call in self.backend.calls]
@@ -618,8 +637,7 @@ class CalendarEngineTests(unittest.TestCase):
             **PLAN,
             "action": "refine",
             "topic": None,
-            "formats_op": "set",
-            "formats": ["CSV"],
+            "formats": include("CSV"),
         }
         result = self.turn("CSV", state=state)
         self.assertEqual(result.status, "ok")
@@ -630,7 +648,7 @@ class CalendarEngineTests(unittest.TestCase):
         self.assertEqual(revised.status, "ok")
         self.assertEqual(revised.state.time.start, "2026-04")
         self.assertIsNone(revised.state.unapplied_time)
-        self.assertEqual(revised.state.formats, ["CSV"])
+        self.assertEqual(revised.state.formats, CSV_ONLY)
         self.assertNotIn(MESSAGES["lunar_time_unapplied"], revised.notices)
 
     def test_model_cannot_invent_lunar_text_or_convert_lunar_to_civil(self):
@@ -677,7 +695,7 @@ class CalendarEngineTests(unittest.TestCase):
         state = SearchState(
             topic="氣候",
             time={"start": "2024", "end": "2024"},
-            formats=["CSV"],
+            formats=CSV_ONLY,
         )
         result = self.turn("用傳統陰陽合曆限定日期範圍", state=state)
         self.assertEqual(result.status, "unavailable")
@@ -795,7 +813,7 @@ class CalendarEngineTests(unittest.TestCase):
 
     def test_lunar_correction_preserves_state_and_planner_only_pending(self):
         self.backend.plan = {**PLAN, "action": "refine", "topic": None}
-        old = SearchState(topic="澎湖古蹟", formats=["CSV"])
+        old = SearchState(topic="澎湖古蹟", formats=CSV_ONLY)
         request = TurnRequest(
             query="西元2024年2月10日",
             state=old,
@@ -804,7 +822,7 @@ class CalendarEngineTests(unittest.TestCase):
         result = asyncio.run(self.engine.turn(request, "correction"))
         self.assertEqual(result.status, "ok")
         self.assertEqual(result.state.time.start, "2024-02-10")
-        self.assertEqual(result.state.formats, ["CSV"])
+        self.assertEqual(result.state.formats, CSV_ONLY)
         self.assertEqual(self.backend.calls[0][1]["pending"], "改成2024-02-10")
         self.assertEqual(request.pending, "改成民國113年農曆正月初一")
         self.assertEqual(request.state, old)

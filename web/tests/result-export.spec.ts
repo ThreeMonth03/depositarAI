@@ -22,7 +22,7 @@ function reply(count = 2, version = 1): Reply {
       endpoints: "inclusive" as const,
     },
     place: null,
-    formats: ["CSV"],
+    formats: { mode: "any" as const, include: ["CSV"], exclude: [] },
   };
   return {
     version,
@@ -40,7 +40,7 @@ function reply(count = 2, version = 1): Reply {
       state: {
         topic: "氣候",
         time: { start: "2024", end: "2024" },
-        formats: ["CSV"],
+        formats: { mode: "any" as const, include: ["CSV"], exclude: [] },
         unapplied_time: null,
       },
       search: {
@@ -62,6 +62,10 @@ function reply(count = 2, version = 1): Reply {
             metadata_modified: "2025-01-01T00:00:00Z",
             condition_status:
               index === 0 ? ("match" as const) : ("unknown" as const),
+            condition_parts:
+              index === 0
+                ? { time: "match" as const, formats: "match" as const }
+                : { time: "unknown" as const, formats: "match" as const },
           };
         }),
         filter_scope: "index_prefilter",
@@ -159,7 +163,7 @@ test("export projects one reply deeply and excludes unapproved fields", () => {
   const saved = snapshot(wire);
   wire.result.state.topic = "later mutation";
   wire.result.search!.cards[0].title = "later title";
-  wire.result.search!.parsed_conditions!.formats.push("JSON");
+  wire.result.search!.parsed_conditions!.formats!.include.push("JSON");
   const file = serializeResultExport(saved, "json", EXPORTED);
   const data = JSON.parse(file.content);
   expect(file.content).not.toContain("forbidden-");
@@ -176,6 +180,15 @@ test("export projects one reply deeply and excludes unapproved fields", () => {
   expect(data.metadata.received_at).toBe(RECEIVED);
   expect(data.metadata.exported_at).toBe(EXPORTED);
   expect(data.items[1].organization_title).toBe("");
+  expect(data.items[1].condition_parts).toEqual({
+    time: "unknown",
+    formats: "match",
+  });
+  expect(data.metadata.state.formats).toEqual({
+    mode: "any",
+    include: ["CSV"],
+    exclude: [],
+  });
   expect(data.items[1].temporal_coverage).toEqual({
     start: null,
     end: null,
@@ -203,8 +216,10 @@ test("empty results retain metadata in both ordinary CSV and JSON", () => {
   expect(json.items).toEqual([]);
   expect(json.metadata.result_count).toBe(0);
   expect(csv).toHaveLength(2);
-  expect(csv[0]).toHaveLength(13);
-  expect(csv[1]).toHaveLength(13);
+  expect(csv[0]).toHaveLength(14);
+  expect(csv[1]).toHaveLength(14);
+  expect(csv[0][12]).toBe("condition_parts_json");
+  expect(json.metadata.schema_version).toBe(2);
   expect(csv[1][0]).toBe("metadata");
   expect(JSON.parse(csv[1][1])).toEqual(json.metadata);
 });
@@ -271,7 +286,7 @@ for (const value of [
     item.temporal_coverage = { start: value, end: value, status: "invalid" };
     const csv = csvRows(serializeResultExport(saved, "csv", EXPORTED).content);
     const expected = value.startsWith("中文") ? value : "'" + value;
-    for (const index of [3, 4, 5, 9, 10, 12])
+    for (const index of [3, 4, 5, 9, 10, 13])
       expect(csv[2][index]).toBe(expected);
     const json = JSON.parse(
       serializeResultExport(saved, "json", EXPORTED).content,
@@ -279,6 +294,7 @@ for (const value of [
     expect(json.items[0].title).toBe(value);
     expect(json.items[0].temporal_coverage.start).toBe(value);
     expect(JSON.parse(csv[2][7])).toEqual(["CSV", "PDF"]);
+    expect(JSON.parse(csv[2][12])).toEqual({ time: "match", formats: "match" });
   });
 
 for (const format of ["json", "csv"] as const)

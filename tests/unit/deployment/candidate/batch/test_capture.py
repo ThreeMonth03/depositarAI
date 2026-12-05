@@ -27,7 +27,7 @@ def cases():
                         "query": "找氣候資料",
                         "expected": {
                             "time": {"start": "2020", "end": "2025"},
-                            "formats": [],
+                            "formats": None,
                             "retain_topic": False,
                         },
                     },
@@ -35,7 +35,11 @@ def cases():
                         "query": "我要2024年的",
                         "expected": {
                             "time": {"start": "2024", "end": "2024"},
-                            "formats": ["CSV"],
+                            "formats": {
+                                "mode": "any",
+                                "include": ["CSV"],
+                                "exclude": [],
+                            },
                             "retain_topic": True,
                         },
                     },
@@ -88,11 +92,13 @@ class CaptureTests(unittest.TestCase):
         normalized = copy.deepcopy(value)
         normalized["cases"][0]["turns"][0]["query"] = "找 CSV 資料"
         self.assertNotEqual(plan_digest(actual), plan_digest(normalized))
-        actual["cases"][0]["turns"][1]["expected"]["formats"].append("PDF")
+        actual["cases"][0]["turns"][1]["expected"]["formats"][
+            "include"
+        ].append("PDF")
         self.assertEqual(
             capture.load_cases(self.input)["cases"][0]["turns"][1]["expected"][
                 "formats"
-            ],
+            ]["include"],
             ["CSV"],
         )
 
@@ -201,7 +207,21 @@ class CaptureTests(unittest.TestCase):
                     {},
                 ],
             ),
-            ("formats", [["csv"], ["CSV", "CSV"], ["EXE"], "CSV"]),
+            (
+                "formats",
+                [
+                    ["CSV"],
+                    [],
+                    "CSV",
+                    {"mode": "any", "include": ["csv"], "exclude": []},
+                    {"mode": "any", "include": ["CSV", "CSV"], "exclude": []},
+                    {"mode": "any", "include": ["EXE"], "exclude": []},
+                    {"mode": "all", "include": [], "exclude": ["ZIP"]},
+                    {"mode": "any", "include": ["CSV"], "exclude": ["CSV"]},
+                    {"mode": "any", "include": [], "exclude": []},
+                    {"include": ["CSV"], "exclude": []},
+                ],
+            ),
             ("retain_topic", [True, 1, None]),
         ):
             for item in invalid:

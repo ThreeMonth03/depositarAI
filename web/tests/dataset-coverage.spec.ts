@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import type {
   Card,
+  FormatCondition,
   SearchConditions,
   TemporalCoverage,
   TurnResult,
@@ -35,7 +36,7 @@ async function mockSearch(page: Page, coverage: TemporalCoverage) {
           state: {
             topic: "氣候",
             time: { start: year, end: year },
-            formats: [],
+            formats: null,
           },
           reason: "none",
           revision: "test",
@@ -53,6 +54,7 @@ async function mockSearch(page: Page, coverage: TemporalCoverage) {
                 temporal_coverage: coverage,
                 metadata_modified: "2020-01-01",
                 condition_status: "unknown",
+                condition_parts: {},
               },
             ],
             filter_scope: "index_prefilter",
@@ -197,10 +199,16 @@ async function mockTurns(page: Page, turns: Record<string, Turn>) {
   });
 }
 
+const anyOf = (...include: string[]): FormatCondition => ({
+  mode: "any",
+  include,
+  exclude: [],
+});
+
 function overlap(
   start: string | null,
   end: string | null,
-  formats: string[],
+  formats: string[] | FormatCondition,
 ): SearchConditions {
   return {
     time: {
@@ -211,7 +219,11 @@ function overlap(
       endpoints: "inclusive",
     },
     place: null,
-    formats,
+    formats: Array.isArray(formats)
+      ? formats.length > 0
+        ? anyOf(...formats)
+        : null
+      : formats,
   };
 }
 
@@ -233,6 +245,7 @@ function datasetCard(
     resource_context: [],
     temporal_coverage: coverage,
     condition_status: status,
+    condition_parts: {},
   };
 }
 
@@ -248,7 +261,7 @@ test("applied conditions are separate from dataset coverage and unknown status",
       state: {
         topic: "河川水質",
         time: { start: "2024", end: "2024" },
-        formats: ["CSV"],
+        formats: anyOf("CSV"),
       },
       search: {
         applied_conditions: overlap("2024", "2024", ["CSV"]),
@@ -310,13 +323,15 @@ test("open-ended time and several formats keep their stated meaning", async ({
       state: {
         topic: "河川水質",
         time: { start: "2024", end: null },
-        formats: ["CSV", "PDF"],
+        formats: anyOf("CSV", "PDF"),
       },
       search: { applied_conditions: overlap("2024", null, ["CSV", "PDF"]) },
     },
     "no filters": {
-      state: { topic: "河川水質", time: null, formats: [] },
-      search: { applied_conditions: { time: null, place: null, formats: [] } },
+      state: { topic: "河川水質", time: null, formats: null },
+      search: {
+        applied_conditions: { time: null, place: null, formats: null },
+      },
     },
   });
   await page.goto("/");
@@ -330,14 +345,103 @@ test("open-ended time and several formats keep their stated meaning", async ({
   );
 });
 
+test("format groups and per-condition unknown badges keep their meaning", async ({
+  page,
+}) => {
+  const query = "2024 年 CSV 和 JSON 都要，整個資料集不要 ZIP";
+  const formats: FormatCondition = {
+    mode: "all",
+    include: ["CSV", "JSON"],
+    exclude: ["ZIP"],
+  };
+  const complete = { start: "2024", end: "2024", status: "complete" as const };
+  const absent = { start: null, end: null, status: "absent" as const };
+  await mockTurns(page, {
+    [query]: {
+      state: {
+        topic: "河川水質",
+        time: { start: "2024", end: "2024" },
+        formats,
+      },
+      search: {
+        applied_conditions: overlap("2024", "2024", formats),
+        cards: [
+          {
+            ...datasetCard(
+              "format-gap-1",
+              "格式未完整",
+              complete,
+              ["CSV", "JSON"],
+              "unknown",
+            ),
+            condition_parts: { time: "match", formats: "unknown" },
+          },
+          {
+            ...datasetCard(
+              "date-gap-2",
+              "時間未提供",
+              absent,
+              ["CSV", "JSON"],
+              "unknown",
+            ),
+            condition_parts: { time: "unknown", formats: "match" },
+          },
+          {
+            ...datasetCard(
+              "both-gap-3",
+              "兩者未確認",
+              absent,
+              ["CSV"],
+              "unknown",
+            ),
+            condition_parts: { time: "unknown", formats: "unknown" },
+          },
+        ],
+      },
+    },
+    "exclude only": {
+      state: {
+        topic: "河川水質",
+        time: null,
+        formats: { mode: "any", include: [], exclude: ["ZIP", "RAR"] },
+      },
+      search: {
+        applied_conditions: {
+          time: null,
+          place: null,
+          formats: { mode: "any", include: [], exclude: ["ZIP", "RAR"] },
+        },
+      },
+    },
+  });
+  await page.goto("/");
+  await ask(page, query);
+  await expect(group(page, "本輪搜尋條件").locator(".applied-item")).toHaveText(
+    ["資料涵蓋與 2024 年重疊", "· 同時列有 CSV 和 JSON", "· 不含 ZIP"],
+  );
+  const badges = page
+    .locator(".results")
+    .last()
+    .locator(".result-card .unknown");
+  await expect(badges).toHaveText([
+    "格式待確認",
+    "時間待確認",
+    "時間與格式待確認",
+  ]);
+  await ask(page, "exclude only");
+  await expect(group(page, "本輪搜尋條件").locator(".applied-item")).toHaveText(
+    ["不含 ZIP、RAR"],
+  );
+});
+
 test("omitted, null and lunar applied conditions render differently", async ({
   page,
 }) => {
-  const base = { topic: "河川水質", time: null, formats: ["CSV"] };
+  const base = { topic: "河川水質", time: null, formats: anyOf("CSV") };
   const lunar = {
     topic: "河川水質",
     time: null,
-    formats: [],
+    formats: null,
     unapplied_time: { calendar: "lunar" as const, text: "農曆三月" },
   };
   await mockTurns(page, {
@@ -345,9 +449,9 @@ test("omitted, null and lunar applied conditions render differently", async ({
     null: { state: base, search: { applied_conditions: null } },
     lunar: { state: lunar, search: { applied_conditions: null } },
     "lunar csv": {
-      state: { ...lunar, formats: ["CSV"] },
+      state: { ...lunar, formats: anyOf("CSV") },
       search: {
-        applied_conditions: { time: null, place: null, formats: ["CSV"] },
+        applied_conditions: { time: null, place: null, formats: anyOf("CSV") },
       },
     },
   });
@@ -400,7 +504,7 @@ test("conditions and dataset tags wrap in one column at 320 CSS px", async ({
       state: {
         topic: "河川水質",
         time: { start: "2020-01-01", end: "2024-12-31" },
-        formats: ["CSV", "PDF", "JSON", "XLSX"],
+        formats: anyOf("CSV", "PDF", "JSON", "XLSX"),
       },
       search: {
         applied_conditions: overlap("2020-01-01", "2024-12-31", [
