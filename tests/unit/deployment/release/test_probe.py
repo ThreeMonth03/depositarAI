@@ -33,6 +33,19 @@ IDS = {
 }
 PRIVATE = "never-emit-private-http-body"
 
+# The probe never opts into traces; the BFF still reports the status.
+TRACE_OFF = {
+    "enabled": False,
+    "test_session_id": None,
+    "notice_version": "search-trace-v1",
+    "retention_days": 7.0,
+    "capture_status": "disabled",
+    "deletion_status": "none",
+}
+CLEARED = {"status": "cleared", "trace": TRACE_OFF}
+# Deleting an already deleted session has no trace status left.
+CLEARED_GONE = {"status": "cleared", "trace": None}
+
 
 def identity():
     return {
@@ -769,6 +782,7 @@ class WebControlFlowTests(unittest.TestCase):
             "expires_in": 1800,
             "max_turns": 20,
             "revision": REVISION,
+            "trace": TRACE_OFF,
         }
         checks = [("/healthz", 200, {"status": "ok"})]
         if include_assets:
@@ -780,18 +794,28 @@ class WebControlFlowTests(unittest.TestCase):
             (
                 "/api/turn",
                 200,
-                {"version": 1, "result": {}, "context_used": {}},
+                {
+                    "version": 1,
+                    "result": {},
+                    "context_used": {},
+                    "trace": TRACE_OFF,
+                },
             ),
             (
                 "/api/turn",
                 200,
-                {"version": 2, "result": {}, "context_used": {}},
+                {
+                    "version": 2,
+                    "result": {},
+                    "context_used": {},
+                    "trace": TRACE_OFF,
+                },
             ),
-            ("/api/session", 200, {"status": "cleared"}),
+            ("/api/session", 200, CLEARED),
             ("/api/turn", 410, {"error": {"code": "session_expired"}}),
             ("/api/session", 200, {**session, "token": self.replacement}),
-            ("/api/session", 200, {"status": "cleared"}),
-            ("/api/session", 200, {"status": "cleared"}),
+            ("/api/session", 200, CLEARED),
+            ("/api/session", 200, CLEARED_GONE),
         ]
 
     def run_script(self, responses=None):
@@ -863,7 +887,7 @@ class WebControlFlowTests(unittest.TestCase):
     ):
         responses = self.responses()[:4]
         responses[3] = ("/api/turn", 503, {"error": PRIVATE})
-        responses.append(("/api/session", 200, {"status": "cleared"}))
+        responses.append(("/api/session", 200, CLEARED))
         value, fixture = self.run_script(responses)
         self.assertTrue(value["website_ready"])
         self.assertFalse(value["two_turn_search_verified"])
@@ -876,9 +900,7 @@ class WebControlFlowTests(unittest.TestCase):
         self,
     ):
         self.results[1].state.topic = "unrelated topic"
-        responses = self.responses()[:4] + [
-            ("/api/session", 200, {"status": "cleared"})
-        ]
+        responses = self.responses()[:4] + [("/api/session", 200, CLEARED)]
         value, _fixture = self.run_script(responses)
         self.assertEqual(value["code"], "web_probe_failed")
         self.assertFalse(value["two_turn_search_verified"])
@@ -887,20 +909,40 @@ class WebControlFlowTests(unittest.TestCase):
     def test_old_token_must_fail_before_claiming_reset(self):
         responses = self.responses()[:6]
         responses[5] = ("/api/turn", 200, {"private": PRIVATE})
-        responses.append(("/api/session", 200, {"status": "cleared"}))
+        responses.append(("/api/session", 200, CLEARED))
         value, _fixture = self.run_script(responses)
         self.assertTrue(value["two_turn_search_verified"])
         self.assertFalse(value["session_reset_verified"])
         self.assertEqual(value["code"], "web_probe_failed")
+
+    def test_trace_status_must_be_reported_and_stay_disabled(self):
+        for bad in ({**TRACE_OFF, "enabled": True}, None):
+            with self.subTest(stage="session", bad=bad):
+                responses = self.responses()[:2]
+                path, status, body = responses[1]
+                responses[1] = (path, status, {**body, "trace": bad})
+                value, fixture = self.run_script(responses)
+                self.assertEqual(value["code"], "web_probe_failed")
+                self.assertEqual(value["turns"], [])
+                self.assertEqual(len(fixture.calls), 2)
+        for bad in ({**TRACE_OFF, "capture_status": "captured"}, None):
+            with self.subTest(stage="turn", bad=bad):
+                responses = self.responses()[:3] + [
+                    ("/api/session", 200, CLEARED)
+                ]
+                path, status, body = responses[2]
+                responses[2] = (path, status, {**body, "trace": bad})
+                value, fixture = self.run_script(responses)
+                self.assertEqual(value["code"], "web_probe_failed")
+                self.assertEqual(value["turns"], [])
+                self.assertEqual(fixture.calls[-1][0].method, "DELETE")
 
     def assert_first_search_blocked(self, result):
         validator = self.modules[
             "search.api.conversation.contract"
         ].TurnResponse.model_validate
         validator.side_effect = [result, self.result(["CSV"])]
-        responses = self.responses()[:3] + [
-            ("/api/session", 200, {"status": "cleared"})
-        ]
+        responses = self.responses()[:3] + [("/api/session", 200, CLEARED)]
         value, fixture = self.run_script(responses)
         self.assertEqual(value["code"], "web_probe_failed")
         self.assertFalse(value["two_turn_search_verified"])
@@ -974,7 +1016,7 @@ class WebControlFlowTests(unittest.TestCase):
                     "search.api.conversation.contract"
                 ].TurnResponse.model_validate.side_effect = results
                 responses = self.responses()[:4] + [
-                    ("/api/session", 200, {"status": "cleared"})
+                    ("/api/session", 200, CLEARED)
                 ]
                 value, fixture = self.run_script(responses)
                 self.assertEqual(value["code"], "web_probe_failed")
