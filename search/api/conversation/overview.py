@@ -33,18 +33,21 @@ PROMPT = (
     "Use only facts present in the metadata. Do not answer the user's "
     "underlying\nquestion, give advice, or invent values, URLs or datasets.\n"
     "Each sentence lists in sources the numbers of the datasets it "
-    "describes. Return\nan empty list only when every dataset is clearly "
-    "unrelated to the request."
+    "describes. The\ndatasets were already judged relevant to the request, "
+    "so write at least one\nsentence."
 )
 MAX_SENTENCES = 3
 MAX_SENTENCE_CHARS = 200
 _UNSAFE = re.compile(r"[\r\n<>`#|]|\*\*|\]\(|https?:|www\.", re.IGNORECASE)
 _DATASET_NUMBER = re.compile(r"(?:資料集|dataset)\s*#?\d", re.IGNORECASE)
 # The interface renders citations from sources; drop the model's own.
-_CITATION = re.compile(r"\s*[\[［【]\s*\d+(?:\s*[,，、]\s*\d+)*\s*[\]］】]")
+_CITATION = re.compile(
+    r"\s*[\[［【(（]\s*\d+(?:\s*[,，、]\s*\d+)*\s*[\]］】)）]"
+)
 _NUMBER = re.compile(r"\d+(?:\.\d+)?")
 # A sentence cut by the length bound has no closing punctuation.
 _COMPLETE = re.compile(r"[。．.！!？?）)」』]$")
+_HAN = re.compile(r"[\u3400-\u9fff\U00020000-\U0003ffff]")
 
 
 def schema(count):
@@ -53,6 +56,10 @@ def schema(count):
         "properties": {
             "sentences": {
                 "type": "array",
+                # gpt-oss returned an empty list for most clearly relevant
+                # results when allowed to; the checks still drop anything
+                # unsupported, which yields status "none".
+                "minItems": 1,
                 "maxItems": MAX_SENTENCES,
                 "items": {
                     "type": "object",
@@ -106,6 +113,22 @@ def _normalized(text):
     return unicodedata.normalize("NFKC", text)
 
 
+def _rare(char):
+    """Han characters outside Big5's 5,401 common characters.
+
+    The model sometimes swaps a title character for a rare look-alike, such
+    as 礚 for 礁, or writes a simplified form Big5 lacks. A rare character is
+    kept only when the cited metadata has it.
+    """
+    try:
+        code = char.encode("big5")
+    except UnicodeEncodeError:
+        return True
+    return not (
+        len(code) == 2 and 0xA440 <= int.from_bytes(code, "big") <= 0xC67E
+    )
+
+
 def _numbers(text):
     """Whole numbers by value, so "4" is not grounded by "2024" and "05"
     matches "5"."""
@@ -143,17 +166,23 @@ def checked_sentences(value, grounding):
             )
         ):
             continue
-        text = _CITATION.sub("", _normalized(text)).strip()
+        # Checks read the NFKC form; readers see the model's own punctuation,
+        # which NFKC would turn from "，" into ",".
+        text = _CITATION.sub("", text).strip()
+        checked = _CITATION.sub("", _normalized(text)).strip()
         if (
             not 1 <= len(text) <= MAX_SENTENCE_CHARS
-            or not _COMPLETE.search(text)
-            or _UNSAFE.search(text)
-            or _DATASET_NUMBER.search(text)
+            or not _COMPLETE.search(checked)
+            or _UNSAFE.search(checked)
+            or _DATASET_NUMBER.search(checked)
         ):
             continue
         sources = sorted(set(sources))
-        if not _numbers(text) <= set().union(
+        cited = "".join(grounding[i - 1] for i in sources)
+        if not _numbers(checked) <= set().union(
             *(numbers[i - 1] for i in sources)
+        ) or any(
+            _rare(char) and char not in cited for char in _HAN.findall(checked)
         ):
             continue
         sentences.append({"text": text, "sources": sources})
