@@ -118,6 +118,11 @@ python3 -m unittest -v "${unittest_timing[@]}" \
   tests.unit.operations.test_doctor \
   tests.unit.operations.test_cli \
   tests.unit.operations.test_lifecycle \
+  tests.unit.operations.test_lifecycle_diagnostics \
+  tests.unit.operations.test_bounded_json \
+  tests.unit.operations.test_phase_timer \
+  tests.unit.deployment.test_teardown \
+  tests.unit.catalog.test_resource_context \
   tests.unit.operations.test_recovery_boundaries \
   tests.unit.operations.test_private_up \
   tests.unit.operations.test_activation_outcome \
