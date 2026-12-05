@@ -15,7 +15,7 @@ from search.api.retrieval.results import ValidatedSearch
 from search.catalog.build import builder
 from search.planning import index_filters
 from search.tests.fixtures import IDS, CONDITIONS, report
-from search.tests.fixtures import condition_document
+from search.tests.fixtures import condition_document, formats
 
 
 class IndexBoundaryTests(unittest.TestCase):
@@ -398,8 +398,8 @@ class IndexPipelineTests(unittest.TestCase):
         for conditions in (
             {},
             CONDITIONS,
-            {"formats": ["CSV"]},
-            {**CONDITIONS, "formats": ["CSV"]},
+            {"formats": formats(["CSV"])},
+            {**CONDITIONS, "formats": formats(["CSV"], exclude=["ZIP"])},
         ):
             calls = []
 

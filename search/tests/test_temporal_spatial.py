@@ -6,7 +6,7 @@ from copy import deepcopy
 from datetime import date
 import unittest
 
-from search.tests.fixtures import condition_document
+from search.tests.fixtures import condition_document, formats
 from search.planning.predicates import (
     checked_bbox,
     classify,
@@ -177,26 +177,80 @@ class ConditionTests(unittest.TestCase):
                     project(condition_document(bbox=bbox))["bbox_known"]
                 )
 
-    def test_format_alternatives_and_unknown(self):
-        conditions = {"formats": ["PDF", "CSV"]}
-        for formats, state in (
-            (["pdf"], "match"),
-            (["XLSX"], "outside"),
-            ([], "unknown"),
-        ):
-            with self.subTest(formats=formats):
+    def test_format_any_all_exclude_three_values(self):
+        cases = (
+            (formats(["PDF", "CSV"]), ["pdf"], "match"),
+            (formats(["PDF", "CSV"]), ["XLSX"], "outside"),
+            (formats(["PDF", "CSV"]), ["XLSX", ""], "unknown"),
+            (formats(["PDF", "CSV"]), [], "unknown"),
+            (formats(["PDF", "CSV"], mode="all"), ["CSV", "PDF"], "match"),
+            (formats(["PDF", "CSV"], mode="all"), ["CSV"], "outside"),
+            (formats(["PDF", "CSV"], mode="all"), ["CSV", ""], "unknown"),
+            (formats(exclude=["ZIP"]), ["CSV", "PDF"], "match"),
+            (formats(exclude=["ZIP"]), ["CSV", "ZIP"], "outside"),
+            (formats(exclude=["ZIP"]), ["CSV", ""], "unknown"),
+            (formats(exclude=["ZIP"]), ["CSV", "URL"], "unknown"),
+            (formats(exclude=["ZIP"]), ["RAR、.CSV、.PDF"], "unknown"),
+            (formats(exclude=["ZIP"]), ["application/zip"], "unknown"),
+            (formats(exclude=["JPEG"]), ["jpg"], "outside"),
+            (formats(["CSV"]), ["CSV.GZ"], "unknown"),
+            (formats(["CSV"], exclude=["ZIP"]), ["CSV", "ZIP"], "outside"),
+            (formats(["CSV"], exclude=["ZIP"]), ["CSV", ""], "unknown"),
+        )
+        for condition, declared, state in cases:
+            with self.subTest(condition=condition, declared=declared):
                 self.assertEqual(
                     classify(
-                        project(condition_document(formats=formats)),
-                        conditions,
+                        project(condition_document(formats=declared)),
+                        {"formats": condition},
                     ),
                     state,
                 )
 
+    def test_merged_format_set_never_proves_absence(self):
+        document = condition_document(formats=["CSV"])
+        del document["resource_declared_formats"]
+        projected = project(document)
+        self.assertFalse(projected["formats_complete"])
+        self.assertEqual(
+            classify(projected, {"formats": formats(["CSV"])}), "match"
+        )
+        self.assertEqual(
+            classify(projected, {"formats": formats(exclude=["ZIP"])}),
+            "unknown",
+        )
+
+    def test_declared_tokens_prove_formats_only_when_recognizable(self):
+        exclude_zip = {"formats": formats(exclude=["ZIP"])}
+        for declared, state in (
+            ([" csv ", ".PDF"], "match"),
+            (["Shapefile", "jpg"], "match"),
+            (["SHAPEFILE", "ZIP"], "outside"),
+            (["CSV", ".zip"], "outside"),
+            (["GeoJSON", "RAR"], "match"),
+            (["CSV", ""], "unknown"),
+            (["CSV", "text/csv"], "unknown"),
+            (["CSV", "CSV, PDF"], "unknown"),
+            (["CSV", "CSV.GZ"], "unknown"),
+            ([], "unknown"),
+        ) + tuple(
+            (["CSV", generic], "unknown")
+            for generic in (
+                *("DATA", "DATALESS", "EXCEL", "EXL", "FILE"),
+                *("LINK", "OTHER", "TEXT", "URL", "data"),
+            )
+        ):
+            with self.subTest(declared=declared):
+                projected = project(condition_document(formats=declared))
+                self.assertEqual(classify(projected, exclude_zip), state)
+        aliases = project(condition_document(formats=["jpg", ".Shapefile"]))
+        self.assertTrue(aliases["formats_complete"])
+        self.assertTrue(aliases["format_JPEG"] and aliases["format_SHP"])
+
     def test_unknown_and_false_is_outside(self):
         conditions = {
             "time": {"start": "2020", "end": "2020"},
-            "formats": ["PDF"],
+            "formats": formats(["PDF"]),
         }
         self.assertEqual(
             classify(project(condition_document(formats=["CSV"])), conditions),

@@ -22,10 +22,17 @@ PLAN = {
     "topic": "氣候",
     "time_op": "keep",
     "time": None,
-    "formats_op": "keep",
-    "formats": [],
+    "formats": "keep",
     "reason": "none",
 }
+
+
+def include(*values, mode="any", exclude="keep"):
+    """A planner format edit replacing the required group."""
+    return {
+        "include": {"mode": mode, "values": list(values)},
+        "exclude": exclude,
+    }
 
 
 def result(index: int, score: float) -> dict:
@@ -71,7 +78,14 @@ def report(query: str, count: int = TOP_K, *, conditions=None) -> dict:
     }
 
 
+def formats(include=(), mode="any", exclude=()):
+    """One dataset-level format condition in the conditions-v1 shape."""
+    return {"mode": mode, "include": list(include), "exclude": list(exclude)}
+
+
 def condition_document(start=None, end=None, bbox=None, formats=None):
+    """Each listed value is one resource's declared format ("" = none)."""
+    declared = list(formats or [])
     return {
         "temporal": {"start": start, "end": end},
         "bbox": {
@@ -80,11 +94,24 @@ def condition_document(start=None, end=None, bbox=None, formats=None):
                 zip(("x_min", "y_min", "x_max", "y_max"), bbox or [None] * 4)
             ),
         },
-        "resource_formats": formats or [],
+        "resource_formats": sorted({f for f in declared if f}),
+        "resource_declared_formats": declared,
     }
 
 
 CONDITIONS = {"time": {"start": "2025-01-01", "end": "2025-12-31"}}
+
+
+def condition_parts(states, conditions):
+    """Per-condition labels whose three-valued AND equals each state."""
+    fields = sorted(conditions)
+    return {
+        key: {
+            field: state if index == 0 else "match"
+            for index, field in enumerate(fields)
+        }
+        for key, state in states.items()
+    }
 
 
 class RetrievalFixture:
@@ -104,6 +131,7 @@ class RetrievalFixture:
         }
         self.state_digest = "b" * 64
         self.state_error = None
+        self.parts = None
 
     async def call(self, operation, payload, timeout):
         self.calls.append((operation, payload, timeout))
@@ -119,6 +147,11 @@ class RetrievalFixture:
                 "condition_states": self.state_error
                 or {
                     "states": self.states,
+                    "parts": self.parts
+                    if self.parts is not None
+                    else condition_parts(
+                        self.states, payload.get("conditions", {})
+                    ),
                     "manifest_sha256": self.state_digest,
                 },
                 "ready": {"ready": True, "documents": 5},
@@ -155,12 +188,14 @@ class ConversationFixture:
                 else report(payload["query"], conditions=payload["conditions"])
             )
         if operation == "condition_states":
+            states = {
+                k: "unknown" if i == 0 else "match"
+                for i, k in enumerate(payload["ids"])
+            }
             return {
                 "manifest_sha256": "b" * 64,
-                "states": {
-                    k: "unknown" if i == 0 else "match"
-                    for i, k in enumerate(payload["ids"])
-                },
+                "states": states,
+                "parts": condition_parts(states, payload["conditions"]),
             }
         if operation == "rerank":
             return {
