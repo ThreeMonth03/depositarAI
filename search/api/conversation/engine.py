@@ -18,6 +18,7 @@ from .contract import (
     MESSAGES,
     FormatConflict,
     Interval,
+    OverviewResponse,
     TurnPlan,
     TurnResponse,
 )
@@ -25,6 +26,8 @@ from ..retrieval.engine import RetrievalEngine, public_conditions
 from ..retrieval.schemas import RetrievalRequest, RetrievalResponse
 
 LOGGER = logging.getLogger(__name__)
+# One planner generation with a short prompt; well under the turn deadline.
+OVERVIEW_DEADLINE_S = 30
 
 
 def has_bare_recent(query):
@@ -451,4 +454,46 @@ class ConversationEngine:
                 return response(
                     "unavailable",
                     "搜尋暫時無法完成；本輪未更改搜尋條件，請稍後重試。",
+                )
+
+
+class OverviewEngine:
+    """Run one bounded overview without holding a turn's admission slot."""
+
+    def __init__(self, settings, backend, *, slots=None):
+        self.settings, self.backend = settings, backend
+        self.slots = slots if slots is not None else Slots(1)
+
+    async def overview(self, request, request_id):
+        async with self.slots.claim():
+            start = time.monotonic()
+            try:
+                value = await self.backend.call(
+                    "conversation_overview",
+                    request.model_dump(),
+                    OVERVIEW_DEADLINE_S,
+                )
+                return OverviewResponse(
+                    status=value["status"],
+                    sentences=value["sentences"],
+                    revision=self.settings.revision,
+                    timing_ms={
+                        "overview_model": value["model_ms"],
+                        "total": round((time.monotonic() - start) * 1000, 3),
+                    },
+                )
+            except (BackendFailure, KeyError, TypeError, ValueError) as error:
+                # Model output and adapter diagnostics stay private.
+                LOGGER.warning(
+                    "overview_failed request_id=%s kind=%s",
+                    request_id,
+                    type(error).__name__,
+                )
+                return OverviewResponse(
+                    status="unavailable",
+                    sentences=[],
+                    revision=self.settings.revision,
+                    timing_ms={
+                        "total": round((time.monotonic() - start) * 1000, 3)
+                    },
                 )

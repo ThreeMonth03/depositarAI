@@ -168,6 +168,13 @@ class ConversationFixture:
         self.scope = {"decision": "search"}
         self.fail = None
         self.retrieval = None
+        self.overview = {
+            "status": "ok",
+            "sentences": [
+                {"text": "氣候觀測資料涵蓋 2020 年。", "sources": [1]}
+            ],
+            "model_ms": 1.0,
+        }
 
     async def call(self, operation, payload, timeout):
         self.calls.append((operation, copy.deepcopy(payload), timeout))
@@ -202,6 +209,8 @@ class ConversationFixture:
                 "model_revision": MODEL_REVISION,
                 "order": list(range(len(payload["passages"]))),
             }
+        if operation == "conversation_overview":
+            return copy.deepcopy(self.overview)
         raise AssertionError(operation)
 
 
@@ -240,6 +249,18 @@ class ConversationHTTPFixture:
             "/v1/turn",
             headers=self.headers,
             json={"query": "找氣候資料", **body},
+        )
+
+    def overview(self, **body):
+        return self.client.post(
+            "/v1/overview",
+            headers=self.headers,
+            json={
+                "query": "找氣候資料",
+                "catalog_manifest_sha256": "b" * 64,
+                "dataset_ids": [IDS[0], IDS[1]],
+                **body,
+            },
         )
 
 

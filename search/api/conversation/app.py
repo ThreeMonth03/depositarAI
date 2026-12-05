@@ -14,8 +14,8 @@ from ..shared.admission import Busy, Slots
 from ..shared.backend import BackendFailure
 from ..shared.readiness import BackendReadiness
 from ..shared.middleware import BoundaryMiddleware, error_details
-from .contract import TurnRequest
-from .engine import ConversationEngine
+from .contract import OverviewRequest, TurnRequest
+from .engine import ConversationEngine, OverviewEngine
 from .worker import ConversationBackend
 
 
@@ -41,6 +41,9 @@ def create_app(settings=None, backend=None):
     backend = backend or ConversationBackend()
     slots = Slots(1)
     engine = ConversationEngine(settings, backend, slots=slots)
+    # Overviews share the planner model but never take a turn's slot; the
+    # model server queues the two.
+    overviews = OverviewEngine(settings, backend, slots=Slots(1))
     readiness = BackendReadiness(backend, slots=slots)
 
     class Health(PrivateView):
@@ -63,6 +66,7 @@ def create_app(settings=None, backend=None):
                     "geography": False,
                     "persistent_memory": False,
                     "generated_answers": False,
+                    "dataset_overview": True,
                     "filter_scope": "index_prefilter",
                 }
             )
@@ -96,6 +100,24 @@ def create_app(settings=None, backend=None):
                 status=503 if value.status == "unavailable" else 200,
             )
 
+    class Overview(PrivateView):
+        http_method_names = ["post"]
+
+        async def post(self, request):
+            request_id = request.scope["state"]["request_id"]
+            try:
+                payload = OverviewRequest.model_validate(request.data)
+            except ValidationError:
+                return error_response(422, request_id)
+            try:
+                value = await overviews.overview(payload, request_id)
+            except Busy:
+                return error_response(429, request_id)
+            return Response(
+                value.model_dump(),
+                status=503 if value.status == "unavailable" else 200,
+            )
+
     async def missing_endpoint(request):
         data, headers = error_details(
             404, request.scope["state"]["request_id"]
@@ -108,6 +130,7 @@ def create_app(settings=None, backend=None):
             path("v1/version", Version.as_view()),
             path("readyz", Ready.as_view()),
             path("v1/turn", Turn.as_view()),
+            path("v1/overview", Overview.as_view()),
             re_path(r"^", missing_endpoint),
         ]
     )

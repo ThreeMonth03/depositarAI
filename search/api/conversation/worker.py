@@ -10,6 +10,7 @@ from search.planning.predicates import FORMATS
 from ..shared.config import Settings
 from search.serialization import strict_json
 from .contract import ModelTurnPlan, TurnRequest, model_plan_schema
+from . import overview
 from .calendar import calendar_text
 from .time import RELATIVE_POLICY, relative_literals
 from ..retrieval.worker import RetrievalBackend, run as retrieval_run
@@ -264,13 +265,16 @@ def plan(payload):
 
 
 class ConversationBackend(RetrievalBackend):
-    operations = RetrievalBackend.operations | {"conversation_plan"}
+    operations = RetrievalBackend.operations | {
+        "conversation_plan",
+        "conversation_overview",
+    }
 
     def dispatch(self, operation, payload):
         if operation not in ConversationBackend.operations:
             raise ValueError("unsupported operation")
-        return (
-            plan(payload)
-            if operation == "conversation_plan"
-            else retrieval_run(operation, payload, Settings.from_environment())
-        )
+        if operation == "conversation_plan":
+            return plan(payload)
+        if operation == "conversation_overview":
+            return overview.generate(payload)
+        return retrieval_run(operation, payload, Settings.from_environment())

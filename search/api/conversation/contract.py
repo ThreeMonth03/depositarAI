@@ -235,6 +235,66 @@ class TurnResponse(StrictModel):
     notices: list[str] = Field(default_factory=list, max_length=4)
 
 
+DatasetId = Annotated[
+    str, Field(pattern=r"^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$")
+]
+MAX_OVERVIEW_DATASETS = 5
+
+
+class OverviewRequest(StrictModel):
+    """Ask for a cited overview of datasets already returned by a turn.
+
+    The API reads the datasets' metadata from its own sealed catalog; the
+    caller supplies only their identities, in card order.
+    """
+
+    query: str = Field(min_length=1, max_length=512)
+    catalog_manifest_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    dataset_ids: list[DatasetId] = Field(
+        min_length=1, max_length=MAX_OVERVIEW_DATASETS
+    )
+
+    @field_validator("query")
+    @classmethod
+    def query_text(cls, value):
+        return checked_query(value)
+
+    @field_validator("dataset_ids")
+    @classmethod
+    def distinct(cls, value):
+        if len(set(value)) != len(value):
+            raise ValueError("duplicate dataset")
+        return value
+
+
+class OverviewSentence(StrictModel):
+    text: str = Field(min_length=1, max_length=200)
+    # 1-based positions in OverviewRequest.dataset_ids.
+    sources: list[int] = Field(min_length=1, max_length=3)
+
+    @field_validator("sources")
+    @classmethod
+    def ordered_sources(cls, value):
+        if value != sorted(set(value)) or not all(
+            type(i) is int and 1 <= i <= MAX_OVERVIEW_DATASETS for i in value
+        ):
+            raise ValueError("invalid sources")
+        return value
+
+
+class OverviewResponse(StrictModel):
+    status: Literal["ok", "none", "unavailable"]
+    sentences: list[OverviewSentence] = Field(max_length=3)
+    revision: str
+    timing_ms: dict[str, float] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def sentences_need_ok(self):
+        if (self.status == "ok") != bool(self.sentences):
+            raise ValueError("overview status disagrees with sentences")
+        return self
+
+
 class ModelTurnPlan(StrictModel):
     """One value per field prevents contradictory
     operation/value pairs in JSON.

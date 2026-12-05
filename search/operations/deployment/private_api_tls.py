@@ -508,7 +508,11 @@ def _nginx(config, backend, *, inner):
         )
     )
     locations = []
-    for path, method in (("/v1/turn", "POST"), ("/v1/version", "GET")):
+    for path, method in (
+        ("/v1/turn", "POST"),
+        ("/v1/overview", "POST"),
+        ("/v1/version", "GET"),
+    ):
         locations.append(
             (
                 "location = "
