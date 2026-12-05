@@ -80,6 +80,7 @@ python3 -m unittest -v "${unittest_timing[@]}" \
   search.tests.test_admission \
   search.tests.test_serialization \
   search.tests.test_secrets \
+  search.tests.test_eligibility \
   search.tests.test_local_backend \
   search.tests.test_readiness \
   search.tests.test_fess_catalog \

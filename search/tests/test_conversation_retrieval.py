@@ -3,8 +3,12 @@ shape.
 """
 
 from copy import deepcopy
+from pathlib import Path
+import tempfile
 import unittest
 
+from search import eligibility
+from search.api.shared import catalog
 from search.api.shared.backend import BackendFailure
 from search.planning.predicates import classify_parts, combine, project
 from search.api.retrieval.schemas import RetrievalResponse
@@ -641,3 +645,99 @@ class FormatConditionAcceptanceTests(unittest.TestCase):
         self.assertEqual(conflict["reason"], "unsupported_condition")
         self.assertEqual(conflict["state"], fourth["state"])
         self.assertIsNone(conflict["search"])
+
+
+AT = "2026-12-05T12:00:00Z"
+
+
+class WithdrawalTests(unittest.TestCase):
+    def setUp(self):
+        root = tempfile.TemporaryDirectory()
+        self.addCleanup(root.cleanup)
+        self.root = Path(root.name)
+        catalog.clear()
+        self.addCleanup(catalog.clear)
+        self.backend = ConversationFixture()
+        self.backend.plan.update(
+            time_op="set", time={"start": "2025", "end": "2025"}
+        )
+        self.fixture = ConversationHTTPFixture(
+            self, self.backend, eligibility_root=self.root
+        )
+
+    def withdraw(self, *ids, version=1):
+        (self.root / eligibility.FILE_NAME).write_bytes(
+            eligibility.encode(
+                version,
+                {
+                    key: {"evidence": "private", "observed_at": AT}
+                    for key in ids
+                },
+            )
+        )
+
+    def test_withdrawn_datasets_never_reach_cards_or_condition_checks(self):
+        before = self.fixture.turn(top_k=5).json()["search"]["cards"]
+        withdrawn = before[0]["dataset_id"]
+        self.withdraw(withdrawn)
+        self.backend.calls.clear()
+        response = self.fixture.turn(top_k=5)
+        self.assertEqual(200, response.status_code, response.text)
+        ids = [
+            card["dataset_id"] for card in response.json()["search"]["cards"]
+        ]
+        self.assertNotIn(withdrawn, ids)
+        self.assertEqual(
+            [card["dataset_id"] for card in before[1:]], ids[: len(before) - 1]
+        )
+        checked = [
+            call[1]["ids"]
+            for call in self.backend.calls
+            if call[0] == "condition_states"
+        ]
+        self.assertTrue(checked)
+        self.assertNotIn(withdrawn, checked[0])
+        version = self.fixture.client.get(
+            "/v1/version", headers=self.fixture.headers
+        ).json()
+        self.assertEqual(
+            {"version": 1, "count": 1},
+            {key: version["eligibility"][key] for key in ("version", "count")},
+        )
+
+    def test_unreadable_or_unmounted_list_fails_closed(self):
+        for prepare in (
+            lambda: (self.root / eligibility.FILE_NAME).write_bytes(b"{}"),
+            lambda: self.withdraw(IDS[0], version=0),
+        ):
+            with self.subTest(prepare=prepare):
+                prepare()
+                self.backend.calls.clear()
+                response = self.fixture.turn()
+                self.assertEqual(503, response.status_code, response.text)
+                self.assertEqual("unavailable", response.json()["status"])
+                self.assertIsNone(response.json()["search"])
+                # Nothing retrieved goes on to conditions or reranking.
+                self.assertFalse(
+                    {"condition_states", "rerank"}
+                    & {call[0] for call in self.backend.calls}
+                )
+                self.assertEqual(
+                    503,
+                    self.fixture.client.get(
+                        "/v1/version", headers=self.fixture.headers
+                    ).status_code,
+                )
+        unmounted = ConversationHTTPFixture(
+            self, ConversationFixture(), eligibility_root=self.root / "absent"
+        )
+        response = unmounted.turn()
+        self.assertEqual(503, response.status_code, response.text)
+
+    def test_no_file_in_the_mounted_directory_withdraws_nothing(self):
+        response = self.fixture.turn()
+        self.assertEqual(200, response.status_code, response.text)
+        version = self.fixture.client.get(
+            "/v1/version", headers=self.fixture.headers
+        ).json()
+        self.assertEqual(eligibility.EMPTY.report(), version["eligibility"])

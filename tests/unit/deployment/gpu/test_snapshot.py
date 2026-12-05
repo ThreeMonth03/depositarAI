@@ -385,6 +385,7 @@ class GPUOwnershipTests(unittest.TestCase):
             "/run/index/binding.json",
             "/run/index/root-ca.pem",
             "/run/opensearch-ca/root-ca.pem",
+            "/run/eligibility",
         ):
             with self.subTest(target=target):
                 row = bind(container(), "/private/query-file", target)
@@ -416,6 +417,8 @@ class GPUOwnershipTests(unittest.TestCase):
             ),
             ("/private", "/run/secrets/docker.sock"),
             ("/private", "/run/index/containerd.sock"),
+            ("/run/eligibility", "/run/eligibility"),
+            ("/private", "/run/eligibility/docker.sock"),
         ):
             with self.subTest(source=source, target=target):
                 self.blocked(

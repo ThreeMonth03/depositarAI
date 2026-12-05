@@ -1,13 +1,18 @@
 """Overviews cite returned datasets and keep only checked sentences."""
 
 import json
+from pathlib import Path
+import tempfile
 from types import MappingProxyType, SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+from search import eligibility
 from search.api.conversation import overview
+from search.api.shared import catalog
 from search.tests.fixtures import IDS, ConversationHTTPFixture
 
+AT = "2026-12-05T12:00:00Z"
 GROUNDING = [
     '{"title": "綠島溪流水質", "coverage": {"start": "2023", "end": "2025"}}',
     '{"title": "珊瑚礁魚類", "description": "設置 4 組監測站"}',
@@ -200,7 +205,13 @@ def document(dataset_id, **values):
 
 class GenerateTests(unittest.TestCase):
     def setUp(self):
-        self.settings = SimpleNamespace(manifest_sha256="b" * 64)
+        self.root = tempfile.TemporaryDirectory()
+        self.addCleanup(self.root.cleanup)
+        self.settings = SimpleNamespace(
+            manifest_sha256="b" * 64, eligibility_root=Path(self.root.name)
+        )
+        catalog.clear()
+        self.addCleanup(catalog.clear)
         self.bundle = SimpleNamespace(
             documents=(
                 document(IDS[0]),
@@ -298,6 +309,25 @@ class GenerateTests(unittest.TestCase):
             with self.subTest(payload=payload), self.assertRaises(ValueError):
                 overview.generate(payload, planner, self.settings)
         self.assertEqual([], planner.calls)
+
+    def test_withdrawn_or_unreadable_eligibility_never_reaches_model(self):
+        planner = FakePlanner({"sentences": []})
+        withdrawn = {IDS[0]: {"evidence": "private", "observed_at": AT}}
+        list_path = Path(self.root.name) / eligibility.FILE_NAME
+        list_path.write_bytes(eligibility.encode(1, withdrawn))
+        with self.assertRaisesRegex(ValueError, "withdrawn"):
+            overview.generate(self.payload(), planner, self.settings)
+        list_path.write_bytes(b"{}")
+        with self.assertRaises(eligibility.EligibilityError):
+            overview.generate(self.payload(), planner, self.settings)
+        self.assertEqual([], planner.calls)
+        # Another dataset's withdrawal does not affect this request.
+        list_path.write_bytes(
+            eligibility.encode(1, {IDS[3]: withdrawn[IDS[0]]})
+        )
+        planner = FakePlanner({"sentences": []})
+        overview.generate(self.payload(), planner, self.settings)
+        self.assertEqual(1, len(planner.calls))
 
 
 class OverviewHTTPTests(unittest.TestCase):

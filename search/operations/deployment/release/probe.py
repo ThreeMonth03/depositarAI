@@ -206,6 +206,7 @@ BASE_URL = "http://127.0.0.1:8000"
 
 _API_SCRIPT = _COMMON_SCRIPT + (
     r"""
+from search import eligibility
 from search.api.shared.config import Settings
 from search.transport.version import CONVERSATION_CONTRACT_VERSION
 from search.secrets import read_secret
@@ -251,6 +252,10 @@ def run():
         "generated_answers": False,
         "dataset_overview": True,
         "filter_scope": "index_prefilter",
+        # The API must apply the withdrawal list mounted from the state root.
+        "eligibility": eligibility.Reader(
+            settings.eligibility_root
+        ).current().report(),
     }
     if (
         type(version) is not dict or set(version) != set(expected_version)

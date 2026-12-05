@@ -8,10 +8,12 @@ A different binding replaces the cached copy instead of growing a cache.
 
 import threading
 
+from search import eligibility
 from search.catalog.bundle import CatalogBundle
 
 _lock = threading.Lock()
 _cached = {}
+_readers = {}
 
 
 def sealed_bundle(settings):
@@ -28,7 +30,25 @@ def sealed_bundle(settings):
         return bundle
 
 
+def withdrawals(settings):
+    """Return the current withdrawal list for this process's binding.
+
+    Without a configured root (tests and development) nothing is withdrawn.
+    :raises eligibility.EligibilityError: when a configured list is absent
+        or invalid; callers fail closed.
+    """
+    root = settings.eligibility_root
+    if root is None:
+        return eligibility.EMPTY
+    with _lock:
+        reader = _readers.get(root)
+        if reader is None:
+            reader = _readers[root] = eligibility.Reader(root)
+        return reader.current()
+
+
 def clear():
     """Forget the verified copy; tests use this between fixture catalogs."""
     with _lock:
         _cached.clear()
+        _readers.clear()

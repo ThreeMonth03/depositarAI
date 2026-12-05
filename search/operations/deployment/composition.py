@@ -15,6 +15,7 @@ import json
 from pathlib import Path
 import re
 
+from search import eligibility
 from search.operations.config import GPU_UUID, GPUConfig, ProductConfig
 
 
@@ -54,6 +55,8 @@ class QueryBindingPaths:
     index_password: Path
     binding: Path
     root_ca: Path
+    # A directory, so a replaced list reaches the running API.
+    eligibility: Path
 
     @classmethod
     def for_catalog(cls, config, plan):
@@ -64,6 +67,7 @@ class QueryBindingPaths:
             query_root / "index-query-password",
             query_root / "binding.json",
             Path(plan["data_root"]) / "opensearch/config/root-ca.pem",
+            config.state_root / eligibility.DIRECTORY,
         )
 
 
@@ -510,6 +514,7 @@ def render_composition(
                 ),
                 _mount(query_paths.binding, "/run/index/binding.json"),
                 _mount(query_paths.root_ca, "/run/index/root-ca.pem"),
+                _mount(query_paths.eligibility, eligibility.CONTAINER_ROOT),
             ],
             "healthcheck": _http_health(8000),
         },

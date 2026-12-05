@@ -15,8 +15,10 @@ from search.reranker.contract import (
     passage,
     validate_ranking,
 )
+from search.eligibility import EligibilityError
 from ..shared.admission import Busy, Slots
 from ..shared.backend import BackendFailure, BackendTimeout
+from ..shared.catalog import withdrawals
 
 
 def public_conditions(plan):
@@ -185,6 +187,22 @@ class RetrievalEngine:
             result["warnings"].append("rerank_unavailable")
         return found
 
+    def without_withdrawn(self, found):
+        """Drop withdrawn datasets before conditions and reranking, so no
+        card, excerpt, overview or browser export can include them.
+
+        :raises EligibilityError: when the withdrawal list cannot be read.
+        """
+        withdrawn = withdrawals(self.settings).ids
+        if not withdrawn:
+            return found
+        return ValidatedSearch(
+            tuple(
+                row for row in found.rows if row["dataset_id"] not in withdrawn
+            ),
+            found.query_sha256,
+        )
+
     async def search(self, request, request_id):
         start = time.monotonic()
         result = {
@@ -241,13 +259,19 @@ class RetrievalEngine:
 
         try:
             async with self.retrieval_slots.claim():
-                found = await self.retrieve_candidates(request, result, call)
+                found = self.without_withdrawn(
+                    await self.retrieve_candidates(request, result, call)
+                )
         except Busy:
             raise
-        except (BackendFailure, ValueError, TypeError, KeyError):
-            result.update(
-                status="unavailable", warnings=["retrieval_unavailable"]
+        except (BackendFailure, ValueError, TypeError, KeyError) as error:
+            # An unreadable withdrawal list never serves withdrawn datasets.
+            warning = (
+                "eligibility_unavailable"
+                if isinstance(error, EligibilityError)
+                else "retrieval_unavailable"
             )
+            result.update(status="unavailable", warnings=[warning])
             return finish()
         result["candidate_count"] = len(found.rows)
         try:

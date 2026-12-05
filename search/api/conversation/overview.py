@@ -12,7 +12,7 @@ import unicodedata
 
 from search.planning.model import LocalPlanner
 from search.serialization import strict_json
-from ..shared.catalog import sealed_bundle
+from ..shared.catalog import sealed_bundle, withdrawals
 from ..shared.config import Settings
 from ..shared.model_transport import ModelTransport
 from .contract import OverviewRequest
@@ -201,6 +201,9 @@ def generate(payload, planner=None, settings=None):
     }
     if not set(request.dataset_ids) <= documents.keys():
         raise ValueError("overview dataset is not in the sealed catalog")
+    # A dataset withdrawn after its turn was shown is not summarized.
+    if set(request.dataset_ids) & withdrawals(settings).ids:
+        raise ValueError("overview dataset is withdrawn")
     datasets = [
         dataset_input(
             number,
