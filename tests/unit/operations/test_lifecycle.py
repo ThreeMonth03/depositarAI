@@ -1083,6 +1083,208 @@ class ProductLifecycleTests(unittest.TestCase):
         )
         self.assertEqual("failed", receipt["status"])
 
+    def stage_candidate_from(self, staged_revision):
+        plan = self.stage_index_plan()
+        with locked_state(self.config) as store:
+            candidate = store.read("candidate.json")
+            candidate["source_revision"] = staged_revision
+            store.write("candidate.json", candidate, replace=True)
+        return plan
+
+    def test_compatible_candidate_from_another_revision_is_reused(self):
+        from search.operations.catalog import backend
+        from search.operations.deployment.gateway import preparation as gateway
+        from search.operations.deployment.release import controller as release
+
+        plan = self.stage_candidate_from("b" * 40)
+        proof = {
+            "from_revision": "b" * 40,
+            "to_revision": REVISION,
+            "inputs": [
+                {"path": "search/catalog/bundle.py", "mode": "bytes"},
+            ],
+        }
+        runner = object()
+        for name, owner, function, status in (
+            (
+                "start_release",
+                release,
+                "start_private_release",
+                "private_release_running",
+            ),
+            (
+                "prepare_gateway",
+                gateway,
+                "prepare_gateway",
+                "gateway_prepared",
+            ),
+        ):
+            with self.subTest(command=name):
+                with (
+                    patch.object(
+                        backend, "validate_compatibility", return_value=proof
+                    ) as validate,
+                    patch.object(
+                        owner,
+                        function,
+                        return_value={
+                            "status": status,
+                            "active_changed": False,
+                            "activation_performed": False,
+                            "gateway_started": False,
+                        },
+                    ) as start,
+                ):
+                    report = getattr(lifecycle, name)(
+                        self.config, catalog_runner=runner
+                    )
+                validate.assert_called_once_with(
+                    {"revision": "b" * 40},
+                    repo_root=lifecycle.ROOT,
+                    revision=REVISION,
+                    runner=runner,
+                )
+                self.assertEqual(plan, start.call_args.args[3])
+                self.assertEqual(proof, report["catalog_compatibility"])
+                receipt = [
+                    row
+                    for row in lifecycle.status(self.config)["operations"]
+                    if row["operation"] == name.replace("_", "-")
+                ][-1]
+                self.assertEqual("staged", receipt["status"])
+                self.assertEqual(
+                    "b" * 40, receipt["candidate_source_revision"]
+                )
+
+    def test_same_revision_candidate_records_no_compatibility_proof(self):
+        from search.operations.catalog import backend
+        from search.operations.deployment.release import controller as release
+
+        self.stage_index_plan()
+        with (
+            patch.object(backend, "validate_compatibility") as validate,
+            patch.object(
+                release,
+                "start_private_release",
+                return_value={
+                    "status": "private_release_running",
+                    "active_changed": False,
+                    "gateway_started": False,
+                },
+            ),
+        ):
+            report = lifecycle.start_release(self.config)
+        validate.assert_not_called()
+        self.assertNotIn("catalog_compatibility", report)
+        receipt = next(
+            row
+            for row in lifecycle.status(self.config)["operations"]
+            if row["operation"] == "start-release"
+        )
+        self.assertNotIn("candidate_source_revision", receipt)
+
+    def test_catalog_changing_revision_is_refused_before_start(self):
+        from search.operations.catalog import backend, commands
+        from search.operations.deployment.gateway import activation
+        from search.operations.deployment.gateway import preparation as gateway
+        from search.operations.deployment.release import controller as release
+
+        self.stage_candidate_from("b" * 40)
+        for error in (
+            backend.IncompatibleCatalog("catalog data recipe changed"),
+            commands.BackendError("missing history"),
+        ):
+            for name, owner, function, code in (
+                (
+                    "start_release",
+                    release,
+                    "start_private_release",
+                    "product_release_candidate_source_changed",
+                ),
+                (
+                    "prepare_gateway",
+                    gateway,
+                    "prepare_gateway",
+                    "product_gateway_candidate_source_changed",
+                ),
+                (
+                    "activate_gateway",
+                    activation,
+                    "activate_gateway",
+                    "product_gateway_candidate_source_changed",
+                ),
+            ):
+                with self.subTest(error=type(error), command=name):
+                    with (
+                        patch.object(
+                            backend,
+                            "validate_compatibility",
+                            side_effect=error,
+                        ),
+                        patch.object(owner, function) as start,
+                        self.assertRaises(
+                            lifecycle.ProductLifecycleError
+                        ) as raised,
+                    ):
+                        getattr(lifecycle, name)(self.config)
+                    self.assertEqual((code,), raised.exception.args)
+                    self.assertIsNone(raised.exception.__cause__)
+                    start.assert_not_called()
+        self.assertIsNone(lifecycle.status(self.config)["active_release"])
+
+    def test_gateway_report_prints_phase_timings_without_persisting_them(
+        self,
+    ):
+        from search.operations.deployment.gateway import preparation as gateway
+        from search.operations.shared import phase_timer
+
+        self.stage_index_plan()
+
+        def prepare(*_arguments, **_options):
+            with phase_timer.phase("query_authority"):
+                pass
+            return {
+                "status": "gateway_prepared",
+                "activation_performed": False,
+                "active_changed": False,
+            }
+
+        with patch.object(gateway, "prepare_gateway", side_effect=prepare):
+            report = lifecycle.prepare_gateway(self.config)
+        self.assertEqual({"query_authority"}, set(report["phase_timings"]))
+        self.assertEqual(
+            1, report["phase_timings"]["query_authority"]["count"]
+        )
+        receipt = next(
+            row
+            for row in lifecycle.status(self.config)["operations"]
+            if row["operation"] == "prepare-gateway"
+        )
+        self.assertNotIn("phase_timings", receipt)
+
+    def test_receipt_rejects_forged_candidate_source_revision(self):
+        self.stage_index_plan()
+        for forged in (REVISION, "B" * 40, 7):
+            with self.subTest(forged=forged):
+                with locked_state(self.config) as store:
+                    name = "op-" + "f" * 32 + ".json"
+                    store.write(
+                        name,
+                        {
+                            "schema_version": 1,
+                            "operation": "start-release",
+                            "source_revision": REVISION,
+                            "status": "staged",
+                            "active_changed": False,
+                            "candidate_source_revision": forged,
+                        },
+                        replace=True,
+                    )
+                    with self.assertRaisesRegex(
+                        ValueError, "product_operation_receipt_invalid"
+                    ):
+                        state.operation_receipts(store)
+
     def test_gateway_activation_keeps_lock_and_records_pointer_change(
         self,
     ):

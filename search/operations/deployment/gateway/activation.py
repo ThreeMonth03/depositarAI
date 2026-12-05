@@ -38,6 +38,7 @@ from search.operations.deployment.release import (
 )
 from search.operations.deployment import runtime_docker, source_bundle
 from search.operations.shared import private_io
+from search.operations.shared import phase_timer
 from search.operations.state import StateStore
 
 
@@ -77,6 +78,47 @@ http {
     }
 }
 """
+
+
+# Closed codes the CLI may report; a test keeps this in step with every
+# literal passed to _require/_same.
+ERROR_CODES = frozenset(
+    {"gateway_activation_failed"}
+    | {
+        "gateway_activation_" + code
+        for code in (
+            "active_route_changed",
+            "candidate_changed",
+            "client_changed",
+            "command_budget",
+            "compose_interpolation_forbidden",
+            "created_inventory_changed",
+            "created_network_invalid",
+            "daemon_unsupported",
+            "deadline",
+            "evidence_changed",
+            "existing_active_not_adopted",
+            "existing_gateway_not_adopted",
+            "gateway_image_changed",
+            "gateway_inventory_changed",
+            "gateway_snapshot_changed",
+            "http_acceptance_blocked",
+            "http_contract_invalid",
+            "http_probe_invalid",
+            "identity_collision",
+            "partial_state_recovery_required",
+            "prepared_candidate_required",
+            "private_lease_required",
+            "private_release_changed",
+            "probe_changed",
+            "probe_receipts_invalid",
+            "product_state_invalid",
+            "release_changed",
+            "runtime_changed_during_acceptance",
+            "state_changed",
+        )
+    }
+)
 
 
 class GatewayActivationError(ValueError):
@@ -430,6 +472,7 @@ def _gateway_image(docker, source_plan, proof, revision):
     return image
 
 
+@phase_timer.timed("gateway_start")
 def _start_gateway(docker, root, state_check):
     """
     Start the bootstrap gateway and admit its exact container and network.
@@ -936,8 +979,8 @@ def _activate(
             )
             state.callback(os.close, probe_fd)
             state_check()
-            acceptance = _http_report(
-                http_probe(
+            with phase_timer.phase("http_probe"):
+                probed = http_probe(
                     docker,
                     source_plan=source_plan,
                     image_inspection=images["web"],
@@ -948,7 +991,9 @@ def _activate(
                     directory_fd=probe_fd,
                     directory_path=root / "activation/probe",
                     run_id=identity["probe_run_id"],
-                ),
+                )
+            acceptance = _http_report(
+                probed,
                 revision=revision,
                 bundle_id=identity["bundle_id"],
                 manifest_sha256=identity["manifest_sha256"],

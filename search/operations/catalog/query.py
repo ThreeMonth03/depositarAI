@@ -25,6 +25,7 @@ from search.operations.catalog import (
 from search.operations.catalog.policy import RuntimeError
 from search.operations.catalog.transport import OpenSearchClient
 from search.operations.shared import private_io
+from search.operations.shared import phase_timer
 from search.operations.shared.source_identity import require_clean_revision
 from search.planning import index_filters
 
@@ -368,6 +369,7 @@ def _authority_identity(context, identity, runtime, projected, indexed):
     }
 
 
+@phase_timer.timed("query_authority")
 def verify_authority(
     context,
     *,

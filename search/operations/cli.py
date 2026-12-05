@@ -54,6 +54,10 @@ _RUNTIME_DOCKER_CODES = frozenset(
     }
 )
 
+_GATEWAY_COMMANDS = frozenset(
+    {"up-private", "prepare-gateway", "activate-gateway"}
+)
+
 _INFERENCE_RUNTIME_CODES = frozenset(
     {
         "inference_runtime_resource_or_health_changed",
@@ -186,6 +190,23 @@ def _product_error_policy(owner):
         return product_restore.ProductRestoreError, product_restore.ERROR_CODES
 
 
+def _lifecycle_error_policy(_owner):
+    from search.operations import lifecycle_errors
+
+    return lifecycle_errors.ProductLifecycleError, lifecycle_errors.ERROR_CODES
+
+
+def _gateway_error_policy(owner):
+    if owner == "search.operations.deployment.gateway.preparation":
+        from search.operations.deployment.gateway import preparation
+
+        return preparation.GatewayError, preparation.ERROR_CODES
+    else:
+        from search.operations.deployment.gateway import activation
+
+        return activation.GatewayActivationError, activation.ERROR_CODES
+
+
 def _public_entry_error_policy(owner):
     if owner == "search.operations.deployment.public_entry.preflight":
         from search.operations.deployment.public_entry import preflight
@@ -249,6 +270,15 @@ _ERROR_POLICIES = {
     "search.operations.lifecycle": (
         frozenset({"up-private"}),
         _product_error_policy,
+    ),
+    "search.operations.lifecycle_errors": (None, _lifecycle_error_policy),
+    "search.operations.deployment.gateway.preparation": (
+        _GATEWAY_COMMANDS,
+        _gateway_error_policy,
+    ),
+    "search.operations.deployment.gateway.activation": (
+        _GATEWAY_COMMANDS,
+        _gateway_error_policy,
     ),
     "search.operations.deployment.payload.restore": (
         frozenset({"restore-product"}),

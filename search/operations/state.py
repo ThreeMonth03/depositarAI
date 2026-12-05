@@ -155,7 +155,12 @@ def operation_receipts(store):
             or not base <= set(value)
             or set(value)
             - base
-            - {"bundle_id", "manifest_sha256", "error_type"}
+            - {
+                "bundle_id",
+                "manifest_sha256",
+                "error_type",
+                "candidate_source_revision",
+            }
             or type(value.get("schema_version")) is not int
             or value["schema_version"] != 1
             or type(value["operation"]) is not str
@@ -169,6 +174,15 @@ def operation_receipts(store):
                 value["operation"] == "activate-gateway"
                 and value["status"] == "staged"
             )
+        ):
+            raise ValueError("product_operation_receipt_invalid")
+        if "candidate_source_revision" in value and (
+            type(value["candidate_source_revision"]) is not str
+            or re.fullmatch(
+                r"[0-9a-f]{40}", value["candidate_source_revision"]
+            )
+            is None
+            or value["candidate_source_revision"] == value["source_revision"]
         ):
             raise ValueError("product_operation_receipt_invalid")
         for key in ("bundle_id", "manifest_sha256"):

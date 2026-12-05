@@ -30,12 +30,37 @@ from search.operations.deployment.release import (
 )
 from search.operations.deployment import runtime_docker, source_bundle
 from search.operations.shared import private_io
+from search.operations.shared import phase_timer
 from search.operations.state import StateStore
 
 
 FILES = {"intent.json", "compose.json", "prepared.json", "routes"}
 ROUTES = {"candidate.conf"}
 MAX_ROUTE_BYTES = 16 * 1024
+
+
+# Closed codes the CLI may report; a test keeps this in step with every
+# literal passed to _require/_same.
+ERROR_CODES = frozenset(
+    {"gateway_preparation_failed"}
+    | {
+        "gateway_" + code
+        for code in (
+            "client_changed",
+            "completed_release_required",
+            "evidence_changed",
+            "existing_runtime_not_adopted",
+            "image_changed",
+            "partial_state_recovery_required",
+            "preparation_deadline",
+            "product_state_invalid",
+            "release_changed",
+            "route_changed",
+            "route_invalid",
+            "state_changed",
+        )
+    }
+)
 
 
 class GatewayError(ValueError):
@@ -110,6 +135,7 @@ def prepare_gateway(
         raise GatewayError("gateway_preparation_failed") from None
 
 
+@phase_timer.timed("gateway_preparation")
 def _prepare(
     config,
     store,

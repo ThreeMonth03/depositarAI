@@ -150,6 +150,9 @@ def validate_compatibility(plan, *, repo_root, revision, runner=None):
     This grants source compatibility only. Loading the sealed plan and proving
     the actual images, runtime, inventory and ACL remain separate requirements.
     Missing Git history is an error, never permission to trust old labels.
+
+    :return: ``None`` for the same revision; otherwise the compared inputs
+        with their comparison mode and SHA-256 of the compared bytes.
     """
     origin = plan.get("revision") if type(plan) is dict else None
     if (
@@ -162,8 +165,9 @@ def validate_compatibility(plan, *, repo_root, revision, runner=None):
             "catalog compatibility revision is invalid"
         )
     if origin == revision:
-        return
+        return None
     runner = commands.default_runner(repo_root) if runner is None else runner
+    inputs = []
     # A readable tree may predate a newly required recipe input. That is an
     # incompatible recipe, unlike missing Git history or an unreadable blob.
     original_paths = set(
@@ -199,12 +203,19 @@ def validate_compatibility(plan, *, repo_root, revision, runner=None):
             runner,
             ["git", "-C", str(repo_root), "show", origin + ":" + relative],
         ).encode("utf-8")
-        if _recipe_source(relative, original) != _recipe_source(
-            relative, committed
-        ):
+        compared = _recipe_source(relative, committed)
+        if _recipe_source(relative, original) != compared:
             raise IncompatibleCatalog(
                 "catalog data recipe changed; rebuild required"
             )
+        inputs.append(
+            {
+                "path": relative,
+                "mode": "bytes" if compared is committed else "recipe-ast",
+                "sha256": hashlib.sha256(compared).hexdigest(),
+            }
+        )
+    return {"from_revision": origin, "to_revision": revision, "inputs": inputs}
 
 
 def _compatible_slot(
