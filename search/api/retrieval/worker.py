@@ -2,24 +2,23 @@
 conversation state has been verified.
 """
 
-from search.catalog.bundle import CatalogBundle
-
-
 from search.planning.predicates import (
     classify_parts,
     combine,
     project,
     validate_conditions,
 )
-from ..shared.backend import SubprocessBackend
+from ..shared.backend import LocalBackend
+from ..shared.catalog import sealed_bundle
 from ..shared.config import Settings
-from ..shared.worker_io import run_worker
 from ..worker import run as api_run
 
 
-class RetrievalBackend(SubprocessBackend):
-    operations = SubprocessBackend.operations | {"condition_states"}
-    worker_module = "search.api.retrieval.worker"
+class RetrievalBackend(LocalBackend):
+    operations = LocalBackend.operations | {"condition_states"}
+
+    def dispatch(self, operation, payload):
+        return run(operation, payload, Settings.from_environment())
 
 
 def run(operation, payload, settings):
@@ -39,10 +38,7 @@ def run(operation, payload, settings):
         validate_conditions(conditions)
         if "bbox" in conditions:
             raise ValueError("spatial filtering is not enabled")
-        bundle = CatalogBundle.load(
-            settings.bundle_path,
-            expected_manifest_sha256=settings.manifest_sha256,
-        )
+        bundle = sealed_bundle(settings)
         parts = {
             k: classify_parts(
                 project(bundle.condition_metadata[k]), conditions
@@ -55,15 +51,3 @@ def run(operation, payload, settings):
             "parts": parts,
         }
     return api_run(operation, payload, settings)
-
-
-def main():
-    return run_worker(
-        lambda operation, payload: run(
-            operation, payload, Settings.from_environment()
-        )
-    )
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

@@ -174,7 +174,6 @@ MODULE_MOVES = {
     "search/api/config.py": "search/api/shared/config.py",
     "search/api/middleware.py": "search/api/shared/middleware.py",
     "search/api/backend.py": "search/api/shared/backend.py",
-    "search/api/worker_io.py": "search/api/shared/worker_io.py",
 }
 
 RETIRED_PATHS = (
@@ -188,6 +187,8 @@ RETIRED_PATHS = (
     "search/api/selector.py",
     "search/api/planned",
     "search/api/planned_app.py",
+    "search/api/worker_io.py",
+    "search/api/shared/worker_io.py",
     "research/deployment",
 )
 

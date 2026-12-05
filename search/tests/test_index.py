@@ -13,6 +13,7 @@ from unittest.mock import patch
 from search.api.retrieval import index
 from search.api.retrieval.results import ValidatedSearch
 from search.catalog.build import builder
+from search.catalog.bundle import CatalogBundle
 from search.planning import index_filters
 from search.tests.fixtures import IDS, CONDITIONS, report
 from search.tests.fixtures import condition_document, formats
@@ -320,7 +321,7 @@ class IndexBoundaryTests(unittest.TestCase):
         for artifact in bundle_path.iterdir():
             self.addCleanup(artifact.chmod, 0o600)
         self.addCleanup(bundle_path.chmod, 0o700)
-        bundle = index.CatalogBundle.load(
+        bundle = CatalogBundle.load(
             bundle_path, expected_manifest_sha256=built["manifest_sha256"]
         )
         by_id = {row["dataset_id"]: row for row in bundle.documents}
@@ -416,7 +417,7 @@ class IndexPipelineTests(unittest.TestCase):
 
             with (
                 self.subTest(conditions=conditions),
-                patch.object(index.CatalogBundle, "load", return_value=bundle),
+                patch.object(index, "sealed_bundle", return_value=bundle),
                 patch.object(index, "IndexClient", return_value=Client()),
             ):
                 result = index.search(

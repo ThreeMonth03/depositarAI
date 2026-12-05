@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, call, patch
 
+from search.api.shared import catalog
 from search.api.shared.admission import Busy
 from search.api.shared.backend import BackendFailure
 from search.api.shared.readiness import BackendReadiness
@@ -143,7 +144,12 @@ class WorkerReadinessTests(unittest.TestCase):
             Path("/key"),
             rerank_enabled=True,
         )
-        self.bundle = self.patch("search.api.worker.CatalogBundle.load")
+        # Readiness shares the process-wide verified catalog copy.
+        catalog.clear()
+        self.addCleanup(catalog.clear)
+        self.bundle = self.patch(
+            "search.api.shared.catalog.CatalogBundle.load"
+        )
         self.bundle.return_value = SimpleNamespace(documents=[{}] * 5)
         self.query = self.patch("search.api.retrieval.index.search")
         self.query.side_effect = lambda payload, _settings: report(

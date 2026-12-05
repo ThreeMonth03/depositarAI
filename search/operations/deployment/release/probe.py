@@ -325,12 +325,33 @@ report = {
     "code": "web_probe_failed",
 }
 
+def no_capture(value):
+    # The probe never opts into test traces, so every status stays disabled.
+    return (
+        type(value) is dict
+        and value.get("enabled") is False
+        and value.get("test_session_id") is None
+        and value.get("capture_status") == "disabled"
+        and value.get("deletion_status") == "none"
+    )
+
+def cleared(value, *, known=True):
+    return (
+        type(value) is dict and set(value) == {"status", "trace"}
+        and value["status"] == "cleared"
+        and (
+            no_capture(value["trace"]) if known
+            else value["trace"] is None or no_capture(value["trace"])
+        )
+    )
+
 def session():
     value = request("POST", "/api/session", payload={})
     if (
         type(value) is not dict
         or set(value) != {"token", "version", "expires_in", """
-    r""""max_turns", "revision"}
+    r""""max_turns", "revision", "trace"}
+        or not no_capture(value["trace"])
         or type(value["token"]) is not str
         or re.fullmatch(r"[A-Za-z0-9_-]{43}", value["token"]) is None
         or type(value["version"]) is not int or value["version"] != 0
@@ -353,7 +374,8 @@ def turn(token, query, version):
     )
     if (
         type(value) is not dict or set(value) != {"version", """
-    r""""result", "context_used"}
+    r""""result", "context_used", "trace"}
+        or not no_capture(value["trace"])
         or type(value["version"]) is not int or value["version"] != """
     r"""version + 1
     ):
@@ -435,8 +457,7 @@ def run():
         ):
             raise ValueError("refinement")
         report["two_turn_search_verified"] = True
-        if request("DELETE", "/api/session", token=token) != """
-    r"""{"status": "cleared"}:
+        if not cleared(request("DELETE", "/api/session", token=token)):
             raise ValueError("reset")
         # Reject the old token before a new turn can reach GPU inference.
         if request(
@@ -452,8 +473,9 @@ def run():
             request("DELETE", "/api/session", token=replacement)
     finally:
         # Cleanup is safe after deletion and also on partial search failure.
-        if request("DELETE", "/api/session", token=token) != """
-    r"""{"status": "cleared"}:
+        if not cleared(
+            request("DELETE", "/api/session", token=token), known=False
+        ):
             raise ValueError("cleanup")
     report["session_reset_verified"] = True
     report["code"] = "ready"
