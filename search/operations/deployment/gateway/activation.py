@@ -368,16 +368,15 @@ def activate_gateway(
                 set(os.listdir(routes)) == gateway.ROUTES,
                 "partial_state_recovery_required",
             )
-        prepared = gateway.prepare_gateway(
+        # _activate verifies the runtime itself; only the sealed records of
+        # the preparation are rechecked here.
+        prepared = gateway.read_prepared_gateway(
             config,
             store,
             revision,
             catalog_plan,
             repo_root=repo_root,
             source_runner=source_runner,
-            docker_runner=docker_runner,
-            catalog_runner=catalog_runner,
-            gpu_runner=gpu_runner,
         )
         _require(
             prepared.get("preparation_reused") is True,

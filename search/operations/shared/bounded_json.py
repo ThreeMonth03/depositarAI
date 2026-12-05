@@ -11,6 +11,7 @@ constants.
 from __future__ import annotations
 
 import math
+import re
 
 
 MAX_DEPTH = 64
@@ -21,37 +22,36 @@ class BoundsError(ValueError):
     """No input text, values or credentials in errors."""
 
 
+# A quoted segment ends at the next unescaped quote or at the end of input;
+# an unterminated string is left for the strict decoder to reject.
+_QUOTED = re.compile(rb'"[^"\\]*(?:\\[\s\S][^"\\]*)*(?:"|\\?\Z)')
+# Numeric-token bytes map to "0" and every other byte to a space, so a too
+# long token is a plain substring search.
+_NUMBER_MASK = bytes(
+    48 if value in b"-+0123456789.eE" else 32 for value in range(256)
+)
+_LONG_NUMBER = b"0" * (MAX_NUMBER_BYTES + 1)
+_NOT_BRACKET = bytes(value for value in range(256) if value not in b"[]{}")
+_STEP = {91: 1, 123: 1, 93: -1, 125: -1}
+
+
 def predecode(raw):
+    """Reject deep nesting or long numeric tokens outside quoted text.
+
+    Equivalent to scanning byte by byte, but the scan runs in the regular
+    expression engine: catalog responses carrying vectors are megabytes.
+    """
     if type(raw) is not bytes:
         raise BoundsError("operator_json_bounds_invalid")
-    quoted, escaped, depth, number = False, False, 0, 0
-    for byte in raw:
-        if quoted:
-            if escaped:
-                escaped = False
-            elif byte == 92:
-                escaped = True
-            elif byte == 34:
-                quoted = False
-            continue
-        if byte == 34:
-            quoted, number = True, 0
-        elif byte in (91, 123):
-            depth += 1
-            number = 0
-            if depth > MAX_DEPTH:
-                raise BoundsError("operator_json_bounds_invalid")
-        elif byte in (93, 125):
-            depth -= 1
-            number = 0
-            if depth < 0:
-                raise BoundsError("operator_json_bounds_invalid")
-        elif byte in b"-+0123456789.eE":
-            number += 1
-            if number > MAX_NUMBER_BYTES:
-                raise BoundsError("operator_json_bounds_invalid")
-        else:
-            number = 0
+    # Each string becomes one separator, which also ends a numeric token.
+    bare = _QUOTED.sub(b" ", raw)
+    if _LONG_NUMBER in bare.translate(_NUMBER_MASK):
+        raise BoundsError("operator_json_bounds_invalid")
+    depth = 0
+    for byte in bare.translate(None, _NOT_BRACKET):
+        depth += _STEP[byte]
+        if not 0 <= depth <= MAX_DEPTH:
+            raise BoundsError("operator_json_bounds_invalid")
 
 
 def decoded_depth(value):

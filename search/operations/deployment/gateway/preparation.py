@@ -80,6 +80,31 @@ def _same(actual, expected, code="evidence_changed"):
     )
 
 
+def _guarded(config, store, run):
+    try:
+        _require(
+            isinstance(config, ProductConfig)
+            and isinstance(store, StateStore)
+            and store.root == config.state_root
+            and os.geteuid() != 0,
+            "product_state_invalid",
+        )
+        return run()
+    except GatewayError:
+        raise
+    except (
+        OSError,
+        ValueError,
+        TypeError,
+        KeyError,
+        AttributeError,
+        RecursionError,
+        OverflowError,
+        subprocess.SubprocessError,
+    ):
+        raise GatewayError("gateway_preparation_failed") from None
+
+
 def prepare_gateway(
     config,
     store,
@@ -101,15 +126,10 @@ def prepare_gateway(
     bound to that exact running identity; preparation does not repeat it. A
     missing/partial release is rejected without starting or repairing services.
     """
-    try:
-        _require(
-            isinstance(config, ProductConfig)
-            and isinstance(store, StateStore)
-            and store.root == config.state_root
-            and os.geteuid() != 0,
-            "product_state_invalid",
-        )
-        return _prepare(
+    return _guarded(
+        config,
+        store,
+        lambda: _prepare(
             config,
             store,
             revision,
@@ -119,20 +139,142 @@ def prepare_gateway(
             docker_runner,
             catalog_runner,
             gpu_runner,
+        ),
+    )
+
+
+def read_prepared_gateway(
+    config,
+    store,
+    revision,
+    catalog_plan,
+    *,
+    repo_root,
+    source_runner=None,
+):
+    """Recheck an existing preparation's records without the runtime.
+
+    Activation verifies the same release, catalog, inference and models
+    itself before it starts the gateway, so repeating the runtime half of
+    preparation there only doubled the wait. This still requires the exact
+    sealed candidate, release records and source revision; a missing or
+    partial preparation is rejected.
+    """
+    return _guarded(
+        config,
+        store,
+        lambda: _prepare(
+            config,
+            store,
+            revision,
+            catalog_plan,
+            Path(repo_root),
+            source_runner,
+            None,
+            None,
+            None,
+            verify_runtime=False,
+        ),
+    )
+
+
+def _verify_runtime(
+    config,
+    store,
+    revision,
+    catalog_plan,
+    repo,
+    runners,
+    *,
+    deadline,
+    proof,
+    authority,
+    source_plan,
+    completed,
+):
+    """Reverify the completed release and the absent gateway runtime."""
+    source_runner, docker_runner, catalog_runner, gpu_runner = runners
+    # Every client handle exits successfully before any candidate
+    # publication.
+    with ExitStack() as transport:
+        client = Path(
+            transport.enter_context(
+                tempfile.TemporaryDirectory(prefix="depositar-gateway-client-")
+            )
         )
-    except GatewayError:
-        raise
-    except (
-        OSError,
-        ValueError,
-        TypeError,
-        KeyError,
-        AttributeError,
-        RecursionError,
-        OverflowError,
-        subprocess.SubprocessError,
-    ):
-        raise GatewayError("gateway_preparation_failed") from None
+        client_fd = private_io.open_directory(client)
+        transport.callback(os.close, client_fd)
+
+        def verify_client():
+            private_io.verify_directory(client_fd, client)
+            _require(not os.listdir(client_fd), "client_changed")
+
+        docker = runtime_docker.Docker(
+            client,
+            docker_runner,
+            deadline=deadline,
+            max_commands=16,
+            verify_client=verify_client,
+        )
+
+        def verify_gateway_image():
+            for reference in (
+                proof["image_id"],
+                image_build.TAGS[gateway_runtime.ROLE] + revision,
+            ):
+                _same(
+                    source_bundle.validate_built_image(
+                        source_plan,
+                        gateway_runtime.ROLE,
+                        proof["image_id"],
+                        docker.inspect(reference),
+                    ),
+                    proof,
+                    "image_changed",
+                )
+
+        def no_gateway_runtime():
+            _require(
+                not any(
+                    runtime_docker.project_inventory(
+                        docker, composition.GATEWAY_PROJECT
+                    )
+                ),
+                "existing_runtime_not_adopted",
+            )
+
+        verify_gateway_image()
+        no_gateway_runtime()
+        accepted = release.verify_completed_private_release(
+            config,
+            store,
+            revision,
+            catalog_plan,
+            repo_root=repo,
+            source_runner=source_runner,
+            docker_runner=docker_runner,
+            catalog_runner=catalog_runner,
+            gpu_runner=gpu_runner,
+        )
+        _require(
+            accepted.get("runtime_reused") is True,
+            "completed_release_required",
+        )
+        _same(
+            {
+                key: value
+                for key, value in accepted.items()
+                if key != "runtime_reused"
+            },
+            completed,
+        )
+        verify_gateway_image()
+        no_gateway_runtime()
+        _same(
+            image_evidence.read_completed_images(config, store, source_plan),
+            authority,
+        )
+        verify_client()
 
 
 @phase_timer.timed("gateway_preparation")
@@ -146,6 +288,8 @@ def _prepare(
     docker_runner,
     catalog_runner,
     gpu_runner,
+    *,
+    verify_runtime=True,
 ):
     inference._source_revision(repo, revision, source_runner)
     source_plan = source_bundle.committed_source_plan(
@@ -205,91 +349,21 @@ def _prepare(
             config, store, source_plan
         )
         proof = authority["images"][gateway_runtime.ROLE]
-        # Every client handle exits successfully before any candidate
-        # publication.
-        with ExitStack() as transport:
-            client = Path(
-                transport.enter_context(
-                    tempfile.TemporaryDirectory(
-                        prefix="depositar-gateway-client-"
-                    )
-                )
-            )
-            client_fd = private_io.open_directory(client)
-            transport.callback(os.close, client_fd)
-
-            def verify_client():
-                private_io.verify_directory(client_fd, client)
-                _require(not os.listdir(client_fd), "client_changed")
-
-            docker = runtime_docker.Docker(
-                client,
-                docker_runner,
-                deadline=deadline,
-                max_commands=16,
-                verify_client=verify_client,
-            )
-
-            def verify_gateway_image():
-                for reference in (
-                    proof["image_id"],
-                    image_build.TAGS[gateway_runtime.ROLE] + revision,
-                ):
-                    _same(
-                        source_bundle.validate_built_image(
-                            source_plan,
-                            gateway_runtime.ROLE,
-                            proof["image_id"],
-                            docker.inspect(reference),
-                        ),
-                        proof,
-                        "image_changed",
-                    )
-
-            def no_gateway_runtime():
-                _require(
-                    not any(
-                        runtime_docker.project_inventory(
-                            docker, composition.GATEWAY_PROJECT
-                        )
-                    ),
-                    "existing_runtime_not_adopted",
-                )
-
-            verify_gateway_image()
-            no_gateway_runtime()
-            accepted = release.verify_completed_private_release(
+        _require(reused or verify_runtime, "partial_state_recovery_required")
+        if verify_runtime:
+            _verify_runtime(
                 config,
                 store,
                 revision,
                 catalog_plan,
-                repo_root=repo,
-                source_runner=source_runner,
-                docker_runner=docker_runner,
-                catalog_runner=catalog_runner,
-                gpu_runner=gpu_runner,
+                repo,
+                (source_runner, docker_runner, catalog_runner, gpu_runner),
+                deadline=deadline,
+                proof=proof,
+                authority=authority,
+                source_plan=source_plan,
+                completed=completed,
             )
-            _require(
-                accepted.get("runtime_reused") is True,
-                "completed_release_required",
-            )
-            _same(
-                {
-                    key: value
-                    for key, value in accepted.items()
-                    if key != "runtime_reused"
-                },
-                completed,
-            )
-            verify_gateway_image()
-            no_gateway_runtime()
-            _same(
-                image_evidence.read_completed_images(
-                    config, store, source_plan
-                ),
-                authority,
-            )
-            verify_client()
         gateway = copy.deepcopy(plans["gateway"])
         service = gateway["services"][gateway_runtime.ROLE]
         service.update(
