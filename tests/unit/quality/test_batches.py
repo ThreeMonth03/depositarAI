@@ -584,7 +584,11 @@ class BatchAggregationTests(unittest.TestCase):
             elif mutation == "query":
                 case["turns"][0]["query"] = "PRIVATE_CHANGED_QUERY"
             elif mutation == "expected":
-                case["turns"][0]["expected"]["formats"] = ["CSV"]
+                case["turns"][0]["expected"]["formats"] = {
+                    "mode": "any",
+                    "include": [],
+                    "exclude": ["ZIP"],
+                }
             else:
                 case["id"] = "unplanned"
             run = json.loads(records[0]["files"]["run.json"])

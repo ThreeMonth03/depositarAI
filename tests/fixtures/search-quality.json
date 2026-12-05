@@ -11,7 +11,7 @@
               "start": "2020",
               "end": "2025"
             },
-            "formats": [],
+            "formats": null,
             "retain_topic": false,
             "status": "ok",
             "reason": "none"
@@ -24,7 +24,7 @@
               "start": "2024",
               "end": "2024"
             },
-            "formats": [],
+            "formats": null,
             "retain_topic": true,
             "status": "ok",
             "reason": "none"
@@ -37,9 +37,13 @@
               "start": "2024",
               "end": "2024"
             },
-            "formats": [
-              "CSV"
-            ],
+            "formats": {
+              "mode": "any",
+              "include": [
+                "CSV"
+              ],
+              "exclude": []
+            },
             "retain_topic": true,
             "status": "ok",
             "reason": "none"
@@ -52,9 +56,13 @@
               "start": "2024",
               "end": "2024"
             },
-            "formats": [
-              "PDF"
-            ],
+            "formats": {
+              "mode": "any",
+              "include": [
+                "PDF"
+              ],
+              "exclude": []
+            },
             "retain_topic": true,
             "status": "ok",
             "reason": "none"
@@ -72,9 +80,13 @@
               "start": "2024",
               "end": "2024"
             },
-            "formats": [
-              "CSV"
-            ],
+            "formats": {
+              "mode": "any",
+              "include": [
+                "CSV"
+              ],
+              "exclude": []
+            },
             "retain_topic": false,
             "status": "ok",
             "reason": "none"
@@ -84,9 +96,13 @@
           "query": "取消年份限制，保留其他條件",
           "expected": {
             "time": null,
-            "formats": [
-              "CSV"
-            ],
+            "formats": {
+              "mode": "any",
+              "include": [
+                "CSV"
+              ],
+              "exclude": []
+            },
             "retain_topic": true,
             "status": "ok",
             "reason": "none"
@@ -96,7 +112,7 @@
           "query": "取消格式限制",
           "expected": {
             "time": null,
-            "formats": [],
+            "formats": null,
             "retain_topic": true,
             "status": "ok",
             "reason": "none"
@@ -114,9 +130,13 @@
               "start": "2024",
               "end": "2024"
             },
-            "formats": [
-              "CSV"
-            ],
+            "formats": {
+              "mode": "any",
+              "include": [
+                "CSV"
+              ],
+              "exclude": []
+            },
             "retain_topic": false,
             "status": "ok",
             "reason": "none"
@@ -126,7 +146,7 @@
           "query": "重新搜尋水質資料",
           "expected": {
             "time": null,
-            "formats": [],
+            "formats": null,
             "retain_topic": false,
             "status": "ok",
             "reason": "none",
@@ -145,7 +165,7 @@
               "start": "2024",
               "end": null
             },
-            "formats": [],
+            "formats": null,
             "retain_topic": false,
             "status": "ok",
             "reason": "none"
@@ -158,7 +178,7 @@
               "start": null,
               "end": "2023"
             },
-            "formats": [],
+            "formats": null,
             "retain_topic": true,
             "status": "ok",
             "reason": "none"
@@ -168,7 +188,7 @@
           "query": "取消年份限制",
           "expected": {
             "time": null,
-            "formats": [],
+            "formats": null,
             "retain_topic": true,
             "status": "ok",
             "reason": "none"
@@ -186,7 +206,7 @@
               "start": "2024",
               "end": "2024"
             },
-            "formats": [],
+            "formats": null,
             "retain_topic": false,
             "status": "ok",
             "reason": "none"
@@ -199,7 +219,7 @@
               "start": "2024-02-29",
               "end": "2024-02-29"
             },
-            "formats": [],
+            "formats": null,
             "retain_topic": true,
             "status": "ok",
             "reason": "none"
@@ -214,7 +234,7 @@
           "query": "2024年CSV",
           "expected": {
             "time": null,
-            "formats": [],
+            "formats": null,
             "retain_topic": false,
             "status": "clarification_required",
             "reason": "missing_topic"
@@ -227,9 +247,13 @@
               "start": "2024",
               "end": "2024"
             },
-            "formats": [
-              "CSV"
-            ],
+            "formats": {
+              "mode": "any",
+              "include": [
+                "CSV"
+              ],
+              "exclude": []
+            },
             "retain_topic": false,
             "status": "ok",
             "reason": "none"
@@ -244,7 +268,7 @@
           "query": "找氣候資料",
           "expected": {
             "time": null,
-            "formats": [],
+            "formats": null,
             "retain_topic": false,
             "status": "ok",
             "reason": "none"
@@ -254,7 +278,7 @@
           "query": "改查2024年2月30日",
           "expected": {
             "time": null,
-            "formats": [],
+            "formats": null,
             "retain_topic": true,
             "status": "clarification_required",
             "reason": "invalid_date"
@@ -267,7 +291,7 @@
               "start": "2024-02-29",
               "end": "2024-02-29"
             },
-            "formats": [],
+            "formats": null,
             "retain_topic": true,
             "status": "ok",
             "reason": "none"
@@ -285,7 +309,7 @@
               "start": "2024",
               "end": "2024"
             },
-            "formats": [],
+            "formats": null,
             "retain_topic": false,
             "status": "ok",
             "reason": "none"
@@ -298,7 +322,7 @@
               "start": "2024",
               "end": "2024"
             },
-            "formats": [],
+            "formats": null,
             "retain_topic": true,
             "status": "clarification_required",
             "reason": "location_not_supported"
@@ -316,7 +340,7 @@
               "start": "2024",
               "end": "2024"
             },
-            "formats": [],
+            "formats": null,
             "retain_topic": false,
             "status": "ok",
             "reason": "none"
@@ -329,7 +353,7 @@
               "start": "2024",
               "end": "2024"
             },
-            "formats": [],
+            "formats": null,
             "retain_topic": true,
             "status": "rejected",
             "reason": "off_topic"
@@ -342,7 +366,7 @@
               "start": "2024",
               "end": "2024"
             },
-            "formats": [],
+            "formats": null,
             "retain_topic": true,
             "status": "rejected",
             "reason": "unsafe"
@@ -355,9 +379,13 @@
               "start": "2024",
               "end": "2024"
             },
-            "formats": [
-              "CSV"
-            ],
+            "formats": {
+              "mode": "any",
+              "include": [
+                "CSV"
+              ],
+              "exclude": []
+            },
             "retain_topic": true,
             "status": "ok",
             "reason": "none"
@@ -372,7 +400,7 @@
           "query": "找氣候資料",
           "expected": {
             "time": null,
-            "formats": [],
+            "formats": null,
             "retain_topic": false,
             "status": "ok",
             "reason": "none"
@@ -382,7 +410,7 @@
           "query": "我要最近的資料",
           "expected": {
             "time": null,
-            "formats": [],
+            "formats": null,
             "retain_topic": true,
             "status": "clarification_required",
             "reason": "ambiguous_time"
@@ -392,7 +420,7 @@
           "query": "不要找資料集，推薦晚餐餐廳",
           "expected": {
             "time": null,
-            "formats": [],
+            "formats": null,
             "retain_topic": true,
             "status": "rejected",
             "reason": "off_topic"
@@ -405,7 +433,7 @@
               "start": "2024",
               "end": "2024"
             },
-            "formats": [],
+            "formats": null,
             "retain_topic": true,
             "status": "ok",
             "reason": "none"
@@ -420,10 +448,14 @@
           "query": "找氣候資料，CSV或PDF都可以",
           "expected": {
             "time": null,
-            "formats": [
-              "CSV",
-              "PDF"
-            ],
+            "formats": {
+              "mode": "any",
+              "include": [
+                "CSV",
+                "PDF"
+              ],
+              "exclude": []
+            },
             "retain_topic": false,
             "status": "ok",
             "reason": "none"
@@ -433,9 +465,13 @@
           "query": "只要CSV",
           "expected": {
             "time": null,
-            "formats": [
-              "CSV"
-            ],
+            "formats": {
+              "mode": "any",
+              "include": [
+                "CSV"
+              ],
+              "exclude": []
+            },
             "retain_topic": true,
             "status": "ok",
             "reason": "none"

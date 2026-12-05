@@ -8,7 +8,7 @@ from search.api.retrieval.metadata import (
     bounded_text,
     validate_temporal_coverage,
 )
-from search.planning.predicates import classify, project
+from search.planning.predicates import classify_parts, combine, project
 
 from .contract import (
     OUTCOMES,
@@ -36,13 +36,12 @@ def _source_evidence(source, expected):
         "status": projected["time_status"],
     }
     validate_temporal_coverage(coverage)
-    source_status = (
-        classify(projected, expected) if expected else "not_checked"
-    )
-    return coverage, source_status
+    parts = classify_parts(projected, expected) if expected else {}
+    source_status = combine(parts.values()) if expected else "not_checked"
+    return coverage, source_status, parts
 
 
-def _card_evidence_issues(card, source, coverage, source_status):
+def _card_evidence_issues(card, source, coverage, source_status, parts):
     """Compare displayed fields with evidence from one source document."""
     issues = []
     try:
@@ -55,6 +54,8 @@ def _card_evidence_issues(card, source, coverage, source_status):
         issues.append("known_outside_result")
     if card.get("condition_status") != source_status:
         issues.append("condition_label_mismatch")
+    if card.get("condition_parts") != parts:
+        issues.append("condition_parts_mismatch")
     formats = card.get("resource_formats")
     if type(formats) is not list or any(
         not bounded_text(f, 128) for f in formats
@@ -81,18 +82,24 @@ def check_card(card, metadata, expected, rank):
     source = metadata.get(identifier)
     if type(source) is not dict:
         return issues + ["source_metadata_missing"], None
-    source_formats = source.get("resource_formats")
-    if (
-        type(source_formats) is not list
-        or len(source_formats) > 256
-        or any(not bounded_text(value, 128) for value in source_formats)
+    for field, required in (
+        ("resource_formats", True),
+        ("resource_declared_formats", False),
     ):
-        return issues + ["source_metadata_invalid"], None
+        values = source.get(field)
+        if (values is not None or required) and (
+            type(values) is not list
+            or len(values) > 256
+            or any(not bounded_text(value, 128) for value in values)
+        ):
+            return issues + ["source_metadata_invalid"], None
     try:
-        coverage, source_status = _source_evidence(source, expected)
+        coverage, source_status, parts = _source_evidence(source, expected)
     except (AttributeError, KeyError, TypeError, ValueError):
         return issues + ["source_metadata_invalid"], None
-    issues.extend(_card_evidence_issues(card, source, coverage, source_status))
+    issues.extend(
+        _card_evidence_issues(card, source, coverage, source_status, parts)
+    )
     return issues, {
         "rank": rank,
         "dataset_id": identifier,
@@ -142,7 +149,7 @@ def _state_condition_issues(state, status, expected_normalized):
 def _non_search_issues(turn, result, state, topic, previous_state):
     """Check that a non-search outcome preserves the committed state."""
     issues = []
-    previous = previous_state or {"topic": "", "time": None, "formats": []}
+    previous = previous_state or {"topic": "", "time": None, "formats": None}
     try:
         if (
             topic != previous["topic"]

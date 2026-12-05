@@ -6,6 +6,7 @@ import secrets
 import time
 
 from search.trace.contract import (
+    TRACE_VERSION,
     NOTICE_VERSION,
     CAPTURE_STATUSES,
     DELETION_STATUSES,
@@ -35,6 +36,7 @@ CARD_FIELDS = {
     "resource_formats",
     "temporal_coverage",
     "condition_status",
+    "condition_parts",
 }
 
 
@@ -143,7 +145,7 @@ class SearchTrace:
             return None
         session.trace_attempt += 1
         return {
-            "trace_version": 1,
+            "trace_version": TRACE_VERSION,
             "test_session_id": session.test_session_id,
             "epoch": session.trace_epoch,
             "turn": session.trace_attempt,

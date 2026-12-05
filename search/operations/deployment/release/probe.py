@@ -406,6 +406,12 @@ def turn(token, query, version):
     })
     return result
 
+def csv_only(value):
+    # conditions-v1: "CSV" alone is an include-any group with no exclusions.
+    return value is not None and (
+        value.mode, value.include, value.exclude
+    ) == ("any", ["CSV"], [])
+
 def run():
     check_website()
     if request("GET", "/healthz") != {"status": "ok"}:
@@ -417,13 +423,13 @@ def run():
         first = turn(token, "尋找公開的降雨資料集", 0)
         second = turn(token, "CSV", 1)
         if (
-            first.state.formats != [] or first.state.time is not None
+            first.state.formats is not None or first.state.time is not None
             or first.state.unapplied_time is not None
             or second.state.topic != first.state.topic
             or second.state.time != first.state.time
             or second.state.unapplied_time != first.state.unapplied_time
-            or second.state.formats != ["CSV"]
-            or second.search.applied_conditions.formats != ["CSV"]
+            or not csv_only(second.state.formats)
+            or not csv_only(second.search.applied_conditions.formats)
             or any(card.condition_status != "match" for card in """
     r"""second.search.cards)
         ):

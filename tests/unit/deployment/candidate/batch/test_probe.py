@@ -21,6 +21,9 @@ TOKEN = "S" * 43
 PRIVATE = "PRIVATE_SENTINEL_DO_NOT_REFLECT"
 
 
+CSV = {"mode": "any", "include": ["CSV"], "exclude": []}
+
+
 def session(token=TOKEN, revision=REVISION):
     return {
         "token": token,
@@ -52,7 +55,7 @@ def response(version=1, *, status="ok"):
                 }
             ],
             "ranking": "nvidia-rerank",
-            "parsed_conditions": {"formats": ["CSV"]},
+            "parsed_conditions": {"formats": CSV},
         }
         if status == "ok"
         else None
@@ -67,7 +70,7 @@ def response(version=1, *, status="ok"):
             "message": "實際回覆",
             "state": {
                 "topic": "氣候",
-                "formats": ["CSV"],
+                "formats": CSV,
                 "time": None,
                 "unapplied_time": None,
             },

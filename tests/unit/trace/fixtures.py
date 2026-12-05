@@ -9,6 +9,7 @@ DATASET = "00000000-0000-4000-8000-000000000001"
 STAMP = "2026-11-12T00:00:00+00:00"
 REVISION = "a" * 40
 MANIFEST = "b" * 64
+CSV = {"mode": "any", "include": ["CSV"], "exclude": []}
 
 
 def state(year=None):
@@ -17,7 +18,7 @@ def state(year=None):
         "time": {"start": f"{year}-01-01", "end": f"{year}-12-31"}
         if year
         else None,
-        "formats": ["CSV"] if year else [],
+        "formats": CSV if year else None,
         "unapplied_time": None,
     }
 
@@ -33,10 +34,10 @@ def event(turn=1, *, identifier=IDENTIFIER, manifest=MANIFEST):
             endpoints="inclusive",
         ),
         "place": None,
-        "formats": ["CSV"],
+        "formats": copy.deepcopy(CSV),
     }
     return {
-        "trace_version": 1,
+        "trace_version": 2,
         "test_session_id": identifier,
         "epoch": 0,
         "turn": turn,
@@ -85,6 +86,10 @@ def event(turn=1, *, identifier=IDENTIFIER, manifest=MANIFEST):
                             "status": "complete",
                         },
                         "condition_status": "match",
+                        "condition_parts": {
+                            "time": "match",
+                            "formats": "match",
+                        },
                     }
                 ],
                 "ranking": "opensearch-haystack-rrf",
@@ -129,7 +134,7 @@ def plan():
                                 "start": "2024-01-01",
                                 "end": "2024-12-31",
                             },
-                            "formats": ["CSV"],
+                            "formats": copy.deepcopy(CSV),
                             "retain_topic": False,
                         },
                     },
@@ -140,7 +145,7 @@ def plan():
                                 "start": "2023-01-01",
                                 "end": "2023-12-31",
                             },
-                            "formats": ["CSV"],
+                            "formats": copy.deepcopy(CSV),
                             "retain_topic": True,
                         },
                     },
