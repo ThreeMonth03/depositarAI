@@ -1187,6 +1187,7 @@ class ProductLifecycleTests(unittest.TestCase):
         from search.operations.catalog import backend, commands
         from search.operations.deployment.gateway import activation
         from search.operations.deployment.gateway import preparation as gateway
+        from search.operations.deployment.images import staging
         from search.operations.deployment.release import controller as release
 
         self.stage_candidate_from("b" * 40)
@@ -1195,6 +1196,13 @@ class ProductLifecycleTests(unittest.TestCase):
             commands.BackendError("missing history"),
         ):
             for name, owner, function, code in (
+                # An upgrade builds images before stopping the live site.
+                (
+                    "build_images",
+                    staging,
+                    "stage_product_images",
+                    "product_release_candidate_source_changed",
+                ),
                 (
                     "start_release",
                     release,
@@ -1231,6 +1239,36 @@ class ProductLifecycleTests(unittest.TestCase):
                     self.assertIsNone(raised.exception.__cause__)
                     start.assert_not_called()
         self.assertIsNone(lifecycle.status(self.config)["active_release"])
+
+    def test_build_images_accepts_a_compatible_candidate(self):
+        from search.operations.catalog import backend
+        from search.operations.deployment.images import staging
+
+        self.stage_candidate_from("b" * 40)
+        with (
+            patch.object(
+                backend, "validate_compatibility", return_value={}
+            ) as compatible,
+            patch.object(
+                staging,
+                "stage_product_images",
+                return_value={
+                    "status": "images_staged",
+                    "active_changed": False,
+                },
+            ) as stage,
+        ):
+            self.assertEqual(
+                "images_staged", lifecycle.build_images(self.config)["status"]
+            )
+        compatible.assert_called_once()
+        stage.assert_called_once()
+        receipt = next(
+            row
+            for row in lifecycle.status(self.config)["operations"]
+            if row["operation"] == "build-images"
+        )
+        self.assertEqual("b" * 40, receipt["candidate_source_revision"])
 
     def test_gateway_report_prints_phase_timings_without_persisting_them(
         self,

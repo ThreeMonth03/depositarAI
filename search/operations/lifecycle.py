@@ -859,6 +859,7 @@ def build_images(
     repo_root=ROOT,
     source_runner=None,
     docker_runner=None,
+    catalog_runner=None,
 ):
     """Build/reverify committed private product images; never start
     services.
@@ -872,6 +873,7 @@ def build_images(
             repo_root=repo_root,
             source_runner=source_runner,
             docker_runner=docker_runner,
+            catalog_runner=catalog_runner,
         )
 
 
@@ -883,13 +885,29 @@ def _build_images_locked(
     repo_root,
     source_runner=None,
     docker_runner=None,
+    catalog_runner=None,
 ):
     from search.operations.deployment.images.staging import (
         stage_product_images,
     )
 
     _require_revision(source_revision, repo_root)
-    with operation(store, "build-images", source_revision):
+    with operation(store, "build-images", source_revision) as outcome:
+        # An upgrade builds images before it stops the live site. Refuse here
+        # what start-release would refuse only after the outage began.
+        try:
+            candidate = _candidate(store)
+        except FileNotFoundError:
+            candidate = None
+        if candidate is not None:
+            _compatible_candidate(
+                candidate,
+                source_revision,
+                "product_release_candidate_source_changed",
+                outcome,
+                repo_root=repo_root,
+                runner=catalog_runner,
+            )
         result = stage_product_images(
             config,
             store,

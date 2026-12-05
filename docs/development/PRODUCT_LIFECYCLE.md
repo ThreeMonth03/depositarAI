@@ -241,10 +241,11 @@ inventory、helper cleanup 與完整 journal，才回報本次沒有新增 pass�
 
 ### 只改程式時沿用已 staged 的 catalog
 
-`start-release`、`prepare-gateway` 與 `activate-gateway` 接受由較早 revision staged
-的 `candidate.json`，前提是兩個 revision 之間所有 catalog 產生來源都沒變
-（與 catalog cache 用同一套相容性規則）。因此只改 API、BFF 或前端時，`build-images`
-之後可直接 `start-release`，不必重跑 `stage-catalog` 與 `prepare-query`。
+`build-images`、`start-release`、`prepare-gateway` 與 `activate-gateway` 接受由較早
+revision staged 的 `candidate.json`，前提是兩個 revision 之間所有 catalog 產生來源都
+沒變（與 catalog cache 用同一套相容性規則）。因此只改 API、BFF 或前端時，
+`build-images` 之後可直接 `start-release`，不必重跑 `stage-catalog` 與 `prepare-query`。
+更新時 `build-images` 在停止網站之前執行，所以不相容會在網站中斷前就被擋下。
 
 - 成功時，輸出多一個 `catalog_compatibility`：兩個 revision，以及每個比對檔案的路徑、
   比對方式（`bytes` 或 `recipe-ast`）與 SHA-256。操作收據記錄
