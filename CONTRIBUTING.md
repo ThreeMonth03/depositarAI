@@ -52,7 +52,8 @@ Observed: the selected format disappears from state.
 
 ### Expected outcome
 ```json
-{"topic": "climate", "time": {"start": "2024", "end": "2024"}, "formats": ["CSV"]}
+{"topic": "climate", "time": {"start": "2024", "end": "2024"},
+ "formats": {"mode": "any", "include": ["CSV"], "exclude": []}}
 ```
 
 ### Scope and coordination

@@ -31,8 +31,9 @@ API 不提供公開 Swagger UI；request／response 型別以
 API 與 BFF 共用嚴格的回應型別。變更契約時，兩者須協調切換；回退也須選回
 對應的 API 與 BFF。不要只更新其中一端，再把回應驗證失敗當成暫時網路問題。
 
-`/v1/version` 的整數 `conversation_contract_version` 目前為 `4`，表示使用目前的
-`TurnRequest`／`TurnResponse`，其中資料集卡片必須包含 `temporal_coverage` 與 `resource_context`。
+`/v1/version` 的整數 `conversation_contract_version` 目前為 `5`，表示使用目前的
+`TurnRequest`／`TurnResponse`：格式條件是下述的 `{mode, include, exclude}` 群組，
+資料集卡片必須包含 `temporal_coverage`、`resource_context` 與 `condition_parts`。
 跨主機入口只接受此版本，同時核對固定的 API revision 與 catalog manifest；
 舊 API 沒有此欄位時拒絕啟用。
 相容的網站更新可以使用不同的 source revision；破壞性 wire 契約變更須同時調整
@@ -44,7 +45,7 @@ API 與 BFF 共用嚴格的回應型別。變更契約時，兩者須協調切�
 ```json
 {
   "query": "河川水質觀測資料，只要 CSV",
-  "state": {"topic": "", "time": null, "formats": [], "unapplied_time": null},
+  "state": {"topic": "", "time": null, "formats": null, "unapplied_time": null},
   "pending": null,
   "context": {"reference_time": "2026-10-16T08:00:00+00:00", "timezone": "Asia/Taipei"},
   "top_k": 5
@@ -66,6 +67,28 @@ API 與 BFF 共用嚴格的回應型別。變更契約時，兩者須協調切�
 時間條件比對資料涵蓋期間的重疊，不是 metadata 修改日。已知不符合的候選不會
 補回來湊足 `top_k`；日期資訊不足的候選可能保留並標為 `unknown`。曆法、相對日期
 與澄清規則見[搜尋說明](guide/using-search.md)。
+
+### 格式條件
+
+`formats` 是 `null`（不篩格式）或一個資料集層級的群組，最多各 4 個白名單格式：
+
+```json
+{"mode": "any", "include": ["CSV", "JSON"], "exclude": ["ZIP"]}
+```
+
+| 部分 | 符合 | 已知不符 | 無法確認 |
+|---|---|---|---|
+| `include` + `any` | 列有其中任一格式 | 完整 metadata 中全部都沒有 | 其餘 |
+| `include` + `all` | 每種都列有 | 完整 metadata 中至少缺一種 | 其餘 |
+| `exclude` | 完整 metadata 中都沒有 | 列有其中任一格式 | 有資源未宣告可辨識格式 |
+
+「沒有某格式」只在每個資源都宣告可辨識格式時成立；資源格式空白、MIME、
+`DATA`／`OTHER` 等泛稱或零資源都算資訊不完整。各部分與時間條件以 AND 合併：
+任一部分已知不符就排除，否則任一部分無法確認時標為 `unknown`。`include` 只有
+一個值時，`all` 一律正規化為 `any`；同一格式不能同時出現在兩組。
+
+追問時，模型對 `include` 與 `exclude` 各自選擇保留、清除或整組取代；要加減單一
+格式時重述整組。同一格式同時要與不要時回 `clarification_required`，不提交新狀態。
 
 ## 回應與狀態
 
@@ -102,7 +125,10 @@ API 與 BFF 共用嚴格的回應型別。變更契約時，兩者須協調切�
 ```
 
 `start`／`end` 為原始精度的日期字串或 `null`，保留年、月或日，不補造缺失端點。
-`status` 描述這兩個日期欄位的品質，與本次查詢的 `condition_status` 分開：
+`status` 描述這兩個日期欄位的品質，與本次查詢的 `condition_status` 分開。
+`condition_parts` 依本次已套用的條件逐項給出 `match` 或 `unknown`，例如
+`{"time": "match", "formats": "unknown"}`；合併結果必須等於 `condition_status`，
+未套用條件時為 `{}`。介面據此標示「格式待確認」等，而非只說部分條件未確認。
 
 | `status` | 含義 |
 |---|---|
