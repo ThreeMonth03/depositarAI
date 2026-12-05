@@ -1,0 +1,90 @@
+import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
+
+// The CI fixture scores the first two "颱風路徑" results as relevant and returns
+// one overview sentence citing both; "摘要失敗" makes the overview model fail.
+// "火星探測影像" has no relevant result.
+async function ask(page: Page, query: string) {
+  await page.getByRole("textbox", { name: "搜尋或追問" }).fill(query);
+  await page.getByRole("button", { name: "送出搜尋" }).click();
+  await expect(page.getByRole("textbox", { name: "搜尋或追問" })).toBeEnabled();
+}
+
+function overview(page: Page) {
+  return page.getByRole("region", { name: "AI 摘要" });
+}
+
+test("summarizes relevant results with citations to their cards", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await ask(page, "颱風路徑");
+  const panel = overview(page);
+  await expect(panel).toContainText("兩筆資料都整理了颱風路徑的觀測紀錄。");
+  await expect(panel).toContainText("可能不完整");
+  const cards = page.locator(".results").last().locator(".result-card");
+  const titles = await cards.locator("h3").allInnerTexts();
+  const citations = panel.locator("a.overview-cite");
+  await expect(citations).toHaveText(["1", "2"]);
+  for (const rank of [1, 2]) {
+    const citation = citations.nth(rank - 1);
+    await expect(citation).toHaveAccessibleName(
+      `來源：第 ${rank} 筆「${titles[rank - 1].replace("↗", "").trim()}」`,
+    );
+    const target = (await citation.getAttribute("href"))!.slice(1);
+    await expect(cards.nth(rank - 1)).toHaveAttribute("id", target);
+  }
+  await citations.nth(1).click();
+  await expect(cards.nth(1)).toBeInViewport();
+});
+
+test("asks for no overview when nothing is clearly relevant", async ({
+  page,
+}) => {
+  const overviews: string[] = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/api/overview")
+      overviews.push(request.url());
+  });
+  await page.goto("/");
+  await ask(page, "火星探測影像");
+  await expect(
+    page.locator(".results").last().locator(".result-card"),
+  ).toHaveCount(5);
+  await expect(overview(page)).toHaveCount(0);
+  expect(overviews).toEqual([]);
+});
+
+test("a failed overview leaves the results usable", async ({ page }) => {
+  await page.goto("/");
+  await ask(page, "颱風路徑 摘要失敗");
+  await expect(overview(page)).toContainText(
+    "這次無法產生 AI 摘要，下方搜尋結果不受影響。",
+  );
+  await expect(
+    overview(page).getByRole("button", { name: "再試一次" }),
+  ).toHaveCount(0);
+  await expect(
+    page.locator(".results").last().locator(".result-card"),
+  ).toHaveCount(5);
+});
+
+test("a busy overview can be retried", async ({ page }) => {
+  let rejected = false;
+  await page.route("**/api/overview", async (route) => {
+    if (rejected) return route.continue();
+    rejected = true;
+    await route.fulfill({
+      status: 429,
+      contentType: "application/json",
+      body: JSON.stringify({ error: { code: "busy" } }),
+    });
+  });
+  await page.goto("/");
+  await ask(page, "颱風路徑");
+  await expect(overview(page)).toContainText("AI 摘要正在處理其他請求。");
+  await overview(page).getByRole("button", { name: "再試一次" }).click();
+  await expect(overview(page)).toContainText(
+    "兩筆資料都整理了颱風路徑的觀測紀錄。",
+  );
+});

@@ -73,6 +73,14 @@ export type TurnResult = {
     relevant_count: number | null;
   };
 };
+// The overview cites the first min(relevant_count, OVERVIEW_DATASETS) cards;
+// sources are their 1-based ranks.
+export const OVERVIEW_DATASETS = 5;
+export type OverviewSentence = { text: string; sources: number[] };
+export type Overview = {
+  status: "ok" | "none";
+  sentences: OverviewSentence[];
+};
 export type TracePolicy = {
   available: boolean;
   notice_version: "search-trace-v1";
@@ -393,6 +401,52 @@ export function decodeReply(value: unknown, session: Session): Reply {
     throw new Error("invalid_turn_response");
   optionalTrace(value);
   return value as Reply;
+}
+
+export function overviewSources(search: TurnResult["search"]): number {
+  return search?.relevant_count
+    ? Math.min(search.relevant_count, OVERVIEW_DATASETS)
+    : 0;
+}
+
+function overviewSentence(value: unknown, cited: number): boolean {
+  return (
+    record(value) &&
+    Object.keys(value).length === 2 &&
+    boundedText(value.text, 200) &&
+    value.text.trim().length > 0 &&
+    Array.isArray(value.sources) &&
+    value.sources.length >= 1 &&
+    value.sources.length <= 3 &&
+    value.sources.every(
+      (source, index, all) =>
+        Number.isInteger(source) &&
+        source >= 1 &&
+        source <= cited &&
+        (index === 0 || source > all[index - 1]),
+    )
+  );
+}
+
+export function decodeOverview(
+  value: unknown,
+  version: number,
+  cited: number,
+): Overview {
+  if (
+    !record(value) ||
+    value.version !== version ||
+    !record(value.overview) ||
+    (value.overview.status !== "ok" && value.overview.status !== "none") ||
+    !Array.isArray(value.overview.sentences) ||
+    value.overview.sentences.length > 3 ||
+    (value.overview.status === "ok") !== value.overview.sentences.length > 0 ||
+    !value.overview.sentences.every((sentence) =>
+      overviewSentence(sentence, cited),
+    )
+  )
+    throw new Error("invalid_overview_response");
+  return value.overview as Overview;
 }
 
 export function decodeAccess(value: unknown): Access {

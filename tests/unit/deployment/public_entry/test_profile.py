@@ -249,7 +249,7 @@ class PublicEntryTests(unittest.TestCase):
         ]
         self.assertEqual(
             {route["uri"] for route in api},
-            {"/api/access", "/api/session", "/api/turn"},
+            {"/api/access", "/api/session", "/api/turn", "/api/overview"},
         )
         for route in api:
             oidc = route["plugins"]["openid-connect"]
@@ -342,6 +342,8 @@ class PublicEntryTests(unittest.TestCase):
         self.assertNotIn(
             "limit-count", self.routes()["session-delete"]["plugins"]
         )
+        # One overview per committed turn: the turn quota bounds it.
+        self.assertNotIn("limit-count", self.routes()["overview"]["plugins"])
 
     def test_only_loopback_is_published_and_private_services_are_bounded(self):
         plan = self.plan()
@@ -554,6 +556,7 @@ class PublicEntryTests(unittest.TestCase):
             ("session-withdraw", "/api/session", ["PATCH"]),
             ("session-delete", "/api/session", ["DELETE"]),
             ("turn", "/api/turn", ["POST"]),
+            ("overview", "/api/overview", ["POST"]),
             ("login", "/auth/login", ["GET"]),
             ("callback", "/auth/callback", ["GET"]),
             ("logout", "/auth/logout", ["GET"]),

@@ -249,12 +249,14 @@ def run():
         "geography": False,
         "persistent_memory": False,
         "generated_answers": False,
+        "dataset_overview": True,
         "filter_scope": "index_prefilter",
     }
     if (
         type(version) is not dict or set(version) != set(expected_version)
         or version != expected_version
         or type(version["conversation_contract_version"]) is not int
+        or version["dataset_overview"] is not True
         or any(version[key] is not False for key in (
             "geography", "persistent_memory", "generated_answers",
         ))
@@ -309,7 +311,9 @@ _WEB_ACCEPTANCE_SCRIPT = (
     r"""
 import re
 from urllib.parse import urlsplit
-from search.api.conversation.contract import TurnResponse
+from search.api.conversation.contract import (
+    MAX_OVERVIEW_DATASETS, OverviewSentence, TurnResponse,
+)
 from search.api.retrieval.schemas import ContextUsed
 
 report = {
@@ -322,6 +326,7 @@ report = {
     "session_reset_verified": False,
     "search_quality_verified": False,
     "turns": [],
+    "overview": None,
     "code": "web_probe_failed",
 }
 
@@ -428,6 +433,48 @@ def turn(token, query, version):
     })
     return result
 
+def overview(token, version, result):
+    # Real model output may be "none"; the route, contract and checks may not
+    # fail. Without relevant cards the website must refuse the request.
+    cited = min(result.search.relevant_count or 0, MAX_OVERVIEW_DATASETS)
+    tick = time.monotonic()
+    if not cited:
+        if request(
+            "POST", "/api/overview", token=token, expected=409,
+            payload={"version": version},
+        ) != {"error": {"code": "overview_unavailable"}}:
+            raise ValueError("overview_refusal")
+        status, sentences = "not_relevant", []
+    else:
+        value = request(
+            "POST", "/api/overview", token=token,
+            payload={"version": version}, timeout=45,
+        )
+        if (
+            type(value) is not dict or set(value) != {"version", "overview"}
+            or type(value["version"]) is not int or value["version"] != version
+            or type(value["overview"]) is not dict
+            or set(value["overview"]) != {"status", "sentences"}
+            or value["overview"]["status"] not in {"ok", "none"}
+            or type(value["overview"]["sentences"]) is not list
+            or not len(value["overview"]["sentences"]) <= 3
+            or (value["overview"]["status"] == "ok")
+            != bool(value["overview"]["sentences"])
+        ):
+            raise ValueError("overview")
+        status = value["overview"]["status"]
+        sentences = [
+            OverviewSentence.model_validate(item)
+            for item in value["overview"]["sentences"]
+        ]
+        if any(max(item.sources) > cited for item in sentences):
+            raise ValueError("overview_sources")
+    report["overview"] = {
+        "status": status,
+        "sentences": len(sentences),
+        "elapsed_ms": round((time.monotonic() - tick) * 1000, 3),
+    }
+
 def csv_only(value):
     # conditions-v1: "CSV" alone is an include-any group with no exclusions.
     return value is not None and (
@@ -443,6 +490,7 @@ def run():
     token = session()
     try:
         first = turn(token, "尋找公開的降雨資料集", 0)
+        overview(token, 1, first)
         second = turn(token, "CSV", 1)
         if (
             first.state.formats is not None or first.state.time is not None
@@ -677,6 +725,7 @@ def _web(value, revision, bundle_id, manifest_sha256):
             "bundle_id",
             "manifest_sha256",
             "turns",
+            "overview",
             "code",
         }
         or not _identity(value, revision, bundle_id, manifest_sha256)
@@ -700,6 +749,21 @@ def _web(value, revision, bundle_id, manifest_sha256):
             or not 0 <= row["elapsed_ms"] <= WEB_SECONDS * 1000
         ):
             raise ReleaseProbeError("release_probe_web_contract_invalid")
+    overview = value["overview"]
+    # The overview follows the first turn; it cannot exist without one.
+    if overview is not None and (
+        not value["turns"]
+        or type(overview) is not dict
+        or set(overview) != {"status", "sentences", "elapsed_ms"}
+        or overview["status"] not in {"ok", "none", "not_relevant"}
+        or type(overview["sentences"]) is not int
+        or not 0 <= overview["sentences"] <= 3
+        or (overview["status"] == "ok") != (overview["sentences"] > 0)
+        or type(overview["elapsed_ms"]) not in {int, float}
+        or not math.isfinite(overview["elapsed_ms"])
+        or not 0 <= overview["elapsed_ms"] <= WEB_SECONDS * 1000
+    ):
+        raise ReleaseProbeError("release_probe_web_contract_invalid")
     if (
         (value["code"] == "ready")
         != (
@@ -709,7 +773,11 @@ def _web(value, revision, bundle_id, manifest_sha256):
         or value["session_reset_verified"]
         and not value["two_turn_search_verified"]
         or value["two_turn_search_verified"]
-        and (not value["website_ready"] or len(value["turns"]) != 2)
+        and (
+            not value["website_ready"]
+            or len(value["turns"]) != 2
+            or overview is None
+        )
     ):
         raise ReleaseProbeError("release_probe_web_contract_invalid")
     return value

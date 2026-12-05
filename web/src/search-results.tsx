@@ -2,6 +2,7 @@ import { Fragment, useState } from "react";
 import { safeDatasetUrl } from "./api";
 import { ResultExportError, serializeResultExport } from "./search/export";
 import type { ResultExportSnapshot } from "./search/export";
+import type { OverviewView } from "./search/session";
 import { weakFrom } from "./search/summary";
 import type {
   Card,
@@ -237,12 +238,91 @@ function ResourcePreview({ resource }: { resource: ResourceContext }) {
   );
 }
 
-function ResultCard({ card, rank }: { card: Card; rank: number }) {
+function cardAnchor(anchor: string, rank: number): string {
+  return `result-${anchor}-${rank}`;
+}
+
+// Model text is rendered as text; citations come only from checked sources.
+function OverviewPanel({
+  overview,
+  cards,
+  anchor,
+  onRetry,
+}: {
+  overview: OverviewView;
+  cards: Card[];
+  anchor: string;
+  onRetry?: () => void;
+}) {
+  if (overview.state === "none") return null;
+  return (
+    <section
+      className="overview"
+      aria-label="AI 摘要"
+      aria-live="polite"
+      aria-busy={overview.state === "loading"}
+    >
+      <h2 className="overview-title">
+        <span aria-hidden="true">✦</span> AI 摘要
+      </h2>
+      {overview.state === "loading" && (
+        <p className="overview-status">正在整理相關資料的重點…</p>
+      )}
+      {overview.state === "ready" && (
+        <>
+          <p className="overview-text">
+            {overview.sentences.map((sentence, index) => (
+              <Fragment key={index}>
+                {sentence.text}
+                {sentence.sources.map((rank) => (
+                  <a
+                    className="overview-cite"
+                    key={rank}
+                    href={`#${cardAnchor(anchor, rank)}`}
+                    aria-label={`來源：第 ${rank} 筆「${cards[rank - 1]?.title ?? ""}」`}
+                  >
+                    {rank}
+                  </a>
+                ))}{" "}
+              </Fragment>
+            ))}
+          </p>
+          <p className="overview-note">
+            由 AI 依下列資料集的描述整理，可能不完整，請以資料集頁面為準。
+          </p>
+        </>
+      )}
+      {overview.state === "failed" && (
+        <p className="overview-status">
+          {overview.message}
+          {overview.retry && onRetry && (
+            <>
+              {" "}
+              <button className="text-button" onClick={onRetry}>
+                再試一次
+              </button>
+            </>
+          )}
+        </p>
+      )}
+    </section>
+  );
+}
+
+function ResultCard({
+  card,
+  rank,
+  id,
+}: {
+  card: Card;
+  rank: number;
+  id?: string;
+}) {
   const [expanded, setExpanded] = useState(false);
   const url = safeDatasetUrl(card.url);
   const collapsible = card.snippet.length > 120;
   return (
-    <article className="result-card">
+    <article className="result-card" id={id}>
       <div className="card-eyebrow">
         <span>{card.organization_title || "depositar"}</span>
         <span className="card-rank">{String(rank).padStart(2, "0")}</span>
@@ -378,10 +458,16 @@ export function Results({
   result,
   exportSnapshot,
   canExportSnapshot,
+  anchor,
+  overview,
+  onRetryOverview,
 }: {
   result: TurnResult;
   exportSnapshot?: ResultExportSnapshot | null;
   canExportSnapshot?: (snapshot: ResultExportSnapshot) => boolean;
+  anchor?: string;
+  overview?: OverviewView;
+  onRetryOverview?: () => void;
 }) {
   if (!result.search) return null;
   const weak = weakFrom(result.search);
@@ -393,6 +479,14 @@ export function Results({
           {notice}
         </p>
       ))}
+      {overview && anchor && (
+        <OverviewPanel
+          overview={overview}
+          cards={result.search.cards}
+          anchor={anchor}
+          onRetry={onRetryOverview}
+        />
+      )}
       <div className="result-note">
         <span>
           資料集{" "}
@@ -418,7 +512,11 @@ export function Results({
                 : "以下結果與你的描述關聯較弱。"}
             </p>
           )}
-          <ResultCard card={card} rank={index + 1} />
+          <ResultCard
+            card={card}
+            rank={index + 1}
+            id={anchor && cardAnchor(anchor, index + 1)}
+          />
         </Fragment>
       ))}
       <details className="diagnostics">

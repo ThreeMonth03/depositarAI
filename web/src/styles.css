@@ -458,6 +458,51 @@ main {
   color: #876338;
   font-size: 13px;
 }
+.overview {
+  margin: 14px 0 6px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--brand);
+  border-radius: 10px;
+  background: #f6fbf8;
+}
+.overview-title {
+  margin: 0 0 6px;
+  color: var(--green);
+  font-size: 14px;
+  font-weight: 600;
+}
+.overview-text {
+  margin: 0;
+  color: var(--ink);
+  line-height: 1.75;
+  overflow-wrap: anywhere;
+}
+.overview-cite {
+  display: inline-block;
+  min-width: 1.4em;
+  margin-left: 2px;
+  padding: 0 4px;
+  border-radius: 6px;
+  background: #e2f3ea;
+  color: var(--green);
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: center;
+  text-decoration: none;
+  vertical-align: 2px;
+}
+.overview-cite:hover,
+.overview-cite:focus-visible {
+  background: var(--green);
+  color: #fff;
+}
+.overview-status,
+.overview-note {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+}
 .source-link {
   margin-left: auto;
   color: var(--green);

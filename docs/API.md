@@ -20,6 +20,7 @@ HTTP 層使用 Django／DRF，非同步工作由 ADRF view 呼叫既有對話與
 | `GET /readyz` | 檢查依賴；需 key。模型或 reranker 的狀態須讀取回應，不能只看 HTTP 200。 |
 | `GET /v1/version` | 回報來源 revision、catalog manifest、filter scope 及功能旗標；需 key。 |
 | `POST /v1/turn` | 執行一輪搜尋或條件調整；需 key。 |
+| `POST /v1/overview` | 為一輪已回傳的相關資料集產生附引用的簡短摘要；需 key。 |
 
 端點使用表列的精確路徑，不加結尾斜線；通過驗證後，其他路徑回404。
 JSON 內容以 UTF-8 解碼；只有 POST 接受 body，其他方法的 body 必須為空。
@@ -31,10 +32,11 @@ API 不提供公開 Swagger UI；request／response 型別以
 API 與 BFF 共用嚴格的回應型別。變更契約時，兩者須協調切換；回退也須選回
 對應的 API 與 BFF。不要只更新其中一端，再把回應驗證失敗當成暫時網路問題。
 
-`/v1/version` 的整數 `conversation_contract_version` 目前為 `6`，表示使用目前的
+`/v1/version` 的整數 `conversation_contract_version` 目前為 `7`，表示使用目前的
 `TurnRequest`／`TurnResponse`：格式條件是下述的 `{mode, include, exclude}` 群組，
 資料集卡片必須包含 `temporal_coverage`、`resource_context` 與 `condition_parts`，
-搜尋結果必須包含 `relevant_count`（見下方「結果相關性」）。
+搜尋結果必須包含 `relevant_count`（見下方「結果相關性」），並提供
+`POST /v1/overview`（見下方「AI 摘要」，`/v1/version` 的 `dataset_overview` 為 `true`）。
 跨主機入口只接受此版本，同時核對固定的 API revision 與 catalog manifest；
 舊 API 沒有此欄位時拒絕啟用。
 相容的網站更新可以使用不同的 source revision；破壞性 wire 契約變更須同時調整
@@ -196,11 +198,34 @@ PDF 的 `columns` 為空，`excerpt` 是同一份正規化索引文字的前 320
 另有 `X-Request-ID`。不要依賴自由文字判斷錯誤，也不要記錄 service key 或完整輸入。
 API 本身不保存 session；網站的版本衝突、到期與 session 所有權由 BFF 管理。
 
+## AI 摘要
+
+`POST /v1/overview` 用 1～3 句話說明一輪搜尋找到的相關資料集各自包含什麼，
+每句都附上引用。它只整理 catalog 中的 metadata，不回答使用者背後的問題。
+
+```json
+{"query":"綠島水質","catalog_manifest_sha256":"<64 位 hex>","dataset_ids":["<uuid>","<uuid>"]}
+```
+
+- `dataset_ids` 是該輪前 `relevant_count` 張卡片（最多 5 筆，不可重複），依卡片順序。
+  API 只從自己已驗證的 catalog 讀取這些資料集的 metadata；呼叫端不能傳入標題或描述。
+  格式錯誤回 422；manifest 不符或資料集不在 catalog 中時，不呼叫模型，回
+  `unavailable`。
+- 模型輸出視為不可信。每句必須引用 1～3 個輸入資料集；含換行、網址、Markdown、
+  HTML 或「資料集 N」編號的句子會被丟棄，模型自行加上的 `[1]` 引用標記會被移除。
+  句中的數字必須出現在所引用資料集的 metadata 中，否則整句丟棄，不會改寫內容。
+- 回應的 `status` 為 `ok`（`sentences` 至少一句）、`none`（沒有通過檢查的句子，
+  HTTP 200）或 `unavailable`（模型失敗、逾時或請求的資料集不可用，HTTP 503）。
+  `sentences[].sources` 是 `dataset_ids` 中的 1-based 位置，已排序且不重複。
+- 摘要與搜尋共用同一個本機模型，但使用各自的 admission slot，所以摘要不會讓下一輪
+  搜尋回 429；兩者在模型伺服器排隊。單次期限 30 秒。
+
 ## 呈現與資料權限
 
 所有 title、snippet 與 metadata 都當成不可信文字，以文字 escaping 呈現。
 資料集連結只接受核准的 depositar HTTPS 路徑。搜尋使用公開 metadata 快照，
 不代表來源目前的 ACL；其他系統整合時，須在顯示前核對資料仍可見。
 
-模型只協助判斷意圖與整理條件。服務不執行任意工具、不生成自由答案，
+模型只協助判斷意圖、整理條件，以及為已回傳的資料集產生經檢查、附引用的摘要。
+服務不執行任意工具、不生成自由答案，
 可搜尋已納入 catalog 的 CSV 欄位及 PDF 文字節錄；不提供檔案內文問答、永久對話記憶或地理距離篩選。

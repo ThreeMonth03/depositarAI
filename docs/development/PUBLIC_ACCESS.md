@@ -66,7 +66,7 @@ conversation API key。它不重啟模型、不重新 embedding，也不修改�
 | 項目 | 預設與行為 |
 |---|---|
 | 公開瀏覽 | 首頁、靜態素材與說明可讀；開首頁只查 `/api/access`，不建立搜尋 session |
-| AI 搜尋 | 同一組 `/api/session`、`/api/turn`；混合模式允許 guest 或已驗證 user |
+| AI 搜尋 | 同一組 `/api/session`、`/api/turn`、`/api/overview`；混合模式允許 guest 或已驗證 user。每輪最多一次摘要，因此 turn 額度同時限制摘要次數，摘要不另計額度 |
 | 每個訪客 | 每個視窗最多 3 次 turn；使用獨立加密 cookie，非 IP 或瀏覽器指紋 |
 | 每個帳號 | 每個視窗最多 10 次 turn；使用驗證後的 issuer + sub |
 | 訪客共用／登入者共用 | 每個視窗分別最多 20／80 次，第一版不互相借用 |
@@ -136,7 +136,7 @@ Secure／HttpOnly／SameSite=Lax，與登入 cookie 分開。CPU BFF 的
 將搜尋 session 綁定 `guest:<id>` 或 `user:<id>`。公眾模式不接受空 owner；
 其他身分即使取得搜尋 token，也不能讀取、撤回、使用或刪除該 session。
 
-OIDC 登入 cookie 與搜尋 session bearer 各自處理；入口會保留 `/api/session`、`/api/turn` 的
+OIDC 登入 cookie 與搜尋 session bearer 各自處理；入口會保留 `/api/session`、`/api/turn`、`/api/overview` 的
 `Authorization: Bearer <search-session>`，不以 provider token 覆蓋。
 前端只將搜尋 token 與對話留在記憶體，不寫入 localStorage／sessionStorage。
 登入、登出或其他分頁造成身分改變時，前端清除舊搜尋狀態並建立新對話，不移交原 token。
@@ -308,12 +308,12 @@ APISIX 仍處理所有公開路由的登入、配額、身分清理與限速，�
 - 已獨立取得後端的可信 API revision、catalog manifest、API key 與 CA 公開憑證。
   CA 私鑰留在後端，前端不需要它。API key 與 CA 複本皆放入操作帳號擁有的
   `0700` 私有目錄，檔案使用 `0400`／`0600`，不放進 Git。
-- 後端 `/v1/version` 回傳整數 `conversation_contract_version: 6`。
-  第 6 版使用 `{mode, include, exclude}` 格式群組，卡片必須提供 `temporal_coverage`、
-  `resource_context` 與 `condition_parts`，搜尋結果必須提供 `relevant_count`；
-  不接受第 1–5 版。
+- 後端 `/v1/version` 回傳整數 `conversation_contract_version: 7`。
+  第 7 版使用 `{mode, include, exclude}` 格式群組，卡片必須提供 `temporal_coverage`、
+  `resource_context` 與 `condition_parts`，搜尋結果必須提供 `relevant_count`，
+  並提供 `POST /v1/overview`；不接受第 1–6 版。
   舊版 API 不符合時，先協調 API／BFF 遷移，不停用這項檢查。
-- BFF 映像另有 `io.depositar.ai.conversation.version=5`，其餘網站 image pair
+- BFF 映像另有 `io.depositar.ai.conversation.version=7`，其餘網站 image pair
   規則與上方相同。保留真實 HTTPS／OIDC 的前置設定與驗收。
 
 將 [遠端 backend 範例](../../deploy/env/public-backend.example.json) 複製到

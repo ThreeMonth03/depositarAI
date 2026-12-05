@@ -140,6 +140,16 @@ http {
             error_page 401 403 = @challenge_required;
             proxy_pass $gateway;
         }
+        location = /api/overview {
+            if ($request_method != POST) { return 405; }
+            limit_req zone=entry_ip burst=40 nodelay;
+            limit_req zone=entry_global burst=100 nodelay;
+            limit_req zone=expensive_ip burst=6 nodelay;
+            auth_request /_antibot_check;
+            include /etc/nginx/antibot-errors.conf;
+            error_page 401 403 = @challenge_required;
+            proxy_pass $gateway;
+        }
         location = /auth/login {
             if ($request_method != GET) { return 405; }
             limit_req zone=entry_ip burst=40 nodelay;

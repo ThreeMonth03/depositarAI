@@ -5,15 +5,34 @@ import time
 
 from rest_framework.response import Response
 
-from search.api.conversation.contract import TurnRequest
+from search.api.conversation.contract import (
+    MAX_OVERVIEW_DATASETS,
+    OverviewRequest,
+    TurnRequest,
+)
+from search.api.shared.admission import Busy
 from search.planning.clock import normalize_context
 from search.web.upstream import UpstreamError
 
 
-def _commit(session, result):
+def _commit(session, result, query):
     if result.status == "ok":
         session.state, session.pending = result.state, None
     session.version += 1
+    session.overview, session.overview_version = None, None
+    search = result.search
+    if result.status == "ok" and search is not None and search.relevant_count:
+        session.overview = OverviewRequest(
+            query=query,
+            catalog_manifest_sha256=search.catalog_manifest_sha256,
+            dataset_ids=[
+                card.dataset_id
+                for card in search.cards[
+                    : min(search.relevant_count, MAX_OVERVIEW_DATASETS)
+                ]
+            ],
+        )
+        session.overview_version = session.version
 
 
 async def admitted_turn(payload, session, upstream, trace, context, problem):
@@ -38,7 +57,7 @@ async def admitted_turn(payload, session, upstream, trace, context, problem):
         else:
             if result.status == "clarification_required":
                 session.pending = session.pending or payload.query
-            _commit(session, result)
+            _commit(session, result, payload.query)
             response = Response(
                 {
                     "version": session.version,
@@ -56,3 +75,31 @@ async def admitted_turn(payload, session, upstream, trace, context, problem):
         trace.finish(session, snapshot, result, started, reason)
     response.data["trace"] = trace.status(session)
     return response
+
+
+async def admitted_overview(session, version, upstream, slots, problem):
+    """Summarize the latest turn once; never change the search session."""
+    if version != session.overview_version or session.overview is None:
+        return problem(409, "overview_unavailable")
+    request, session.overview = session.overview, None
+    try:
+        async with slots.claim():
+            result = await upstream.overview(request.model_dump())
+    except Busy:
+        session.overview = request
+        return problem(429, "busy")
+    except UpstreamError as error:
+        return problem(error.status, "upstream_unavailable")
+    if result.status == "unavailable":
+        return problem(503, "upstream_unavailable")
+    return Response(
+        {
+            "version": version,
+            "overview": {
+                "status": result.status,
+                "sentences": [
+                    sentence.model_dump() for sentence in result.sentences
+                ],
+            },
+        }
+    )

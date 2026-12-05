@@ -1,7 +1,7 @@
 {
   "schema_version": 3,
   "deployment_mode": "intranet-http",
-  "conversation_contract_version": 6,
+  "conversation_contract_version": 7,
   "frontend_env_file": "/absolute/private/frontend/search-web.env",
   "frontend_revision": "1111111111111111111111111111111111111111",
   "web_platform_manifest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",

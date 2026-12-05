@@ -45,6 +45,21 @@ TRACE_OFF = {
 CLEARED = {"status": "cleared", "trace": TRACE_OFF}
 # Deleting an already deleted session has no trace status left.
 CLEARED_GONE = {"status": "cleared", "trace": None}
+# The website refuses an overview when the turn found nothing relevant.
+REFUSAL = {"error": {"code": "overview_unavailable"}}
+
+
+def overview_body(*sources, version=1):
+    """Return one sentence per source list; generated text never escapes."""
+    return {
+        "version": version,
+        "overview": {
+            "status": "ok" if sources else "none",
+            "sentences": [
+                {"text": PRIVATE, "sources": list(item)} for item in sources
+            ],
+        },
+    }
 
 
 def identity():
@@ -128,6 +143,7 @@ def web_ready():
             {"version": 1, "cards": 2, "elapsed_ms": 15000.125},
             {"version": 2, "cards": 1, "elapsed_ms": 15000.125},
         ],
+        "overview": {"status": "ok", "sentences": 2, "elapsed_ms": 8000.125},
         "code": "ready",
     }
 
@@ -384,6 +400,82 @@ class HostProbeTests(unittest.TestCase):
             ):
                 self.verify(FakeDocker(website=value))
 
+    def test_web_overview_evidence_is_closed_and_required_for_search(self):
+        limit = probe.WEB_SECONDS * 1000
+        for overview in (
+            {"status": "none", "sentences": 0, "elapsed_ms": 0},
+            {"status": "not_relevant", "sentences": 0, "elapsed_ms": 1.5},
+            {"status": "ok", "sentences": 3, "elapsed_ms": limit},
+        ):
+            with self.subTest(accepted=overview):
+                result = self.verify(
+                    FakeDocker(website=web_ready() | {"overview": overview})
+                )
+                self.assertEqual(result["status"], "ready")
+                self.assertEqual(result["website"]["overview"], overview)
+        # A rejected overview leaves one turn and no overview evidence.
+        partial = web_ready() | {
+            "two_turn_search_verified": False,
+            "session_reset_verified": False,
+            "turns": web_ready()["turns"][:1],
+            "overview": None,
+            "code": "web_probe_failed",
+        }
+        result = self.verify(FakeDocker(website=partial))
+        self.assertEqual(result["status"], "blocked")
+        self.assertIsNone(result["website"]["overview"])
+        missing = web_ready()
+        del missing["overview"]
+        values = [
+            missing,
+            web_ready() | {"overview": None},
+            web_ready()
+            | {
+                "session_reset_verified": False,
+                "overview": None,
+                "code": "web_probe_failed",
+            },
+            web_ready() | {"overview": []},
+            partial | {"overview": {"status": "ok"}},
+            # An overview follows the first turn and cannot exist without it.
+            partial
+            | {
+                "turns": [],
+                "overview": {
+                    "status": "none",
+                    "sentences": 0,
+                    "elapsed_ms": 1,
+                },
+            },
+        ]
+        for changes in (
+            {"status": "unavailable"},
+            {"status": "ok", "sentences": 0},
+            {"status": "none", "sentences": 1},
+            {"status": "not_relevant", "sentences": 1},
+            {"sentences": 4},
+            {"sentences": -1},
+            {"sentences": True},
+            {"sentences": 2.0},
+            {"elapsed_ms": -1},
+            {"elapsed_ms": float("nan")},
+            {"elapsed_ms": True},
+            {"elapsed_ms": "1"},
+            {"elapsed_ms": limit + 1},
+            {"private": PRIVATE},
+        ):
+            value = web_ready()
+            value["overview"].update(changes)
+            values.append(value)
+        for value in values:
+            with (
+                self.subTest(value=value),
+                self.assertRaisesRegex(
+                    probe.ReleaseProbeError, "web_contract_invalid"
+                ),
+            ):
+                probe._web(value, REVISION, BUNDLE, MANIFEST)
+
     def test_command_failure_is_sanitized(self):
         docker = FakeDocker()
         docker.error = ValueError(PRIVATE)
@@ -551,6 +643,7 @@ class APIScriptTests(unittest.TestCase):
             "geography": False,
             "persistent_memory": False,
             "generated_answers": False,
+            "dataset_overview": True,
             "filter_scope": "index_prefilter",
         }
         self.ready = {"ready": True, "documents": 7, "reranker_ready": True}
@@ -616,10 +709,11 @@ class APIScriptTests(unittest.TestCase):
                 3,
                 4,
                 5,
-                7,
+                6,
+                8,
                 -1,
-                "6",
-                6.0,
+                "7",
+                7.0,
                 PRIVATE,
             )
         )
@@ -678,6 +772,8 @@ class APIScriptTests(unittest.TestCase):
             {"geography": 0},
             {"generated_answers": 0},
             {"generated_answers": True},
+            {"dataset_overview": 1},
+            {"dataset_overview": False},
             {"revision": "f" * 40},
         ):
             with self.subTest(changes=changes):
@@ -716,6 +812,10 @@ class WebControlFlowTests(unittest.TestCase):
         )
         contracts.TurnResponse = SimpleNamespace(
             model_validate=mock.Mock(side_effect=self.results)
+        )
+        contracts.MAX_OVERVIEW_DATASETS = 5
+        contracts.OverviewSentence = SimpleNamespace(
+            model_validate=lambda value: SimpleNamespace(**value)
         )
         schemas.ContextUsed = SimpleNamespace(
             model_validate=lambda _value: self.context
@@ -766,6 +866,7 @@ class WebControlFlowTests(unittest.TestCase):
             if values
             else None,
             parsed_conditions=SimpleNamespace(formats=group()),
+            relevant_count=1,
             timing_ms={},
         )
         return SimpleNamespace(
@@ -802,6 +903,7 @@ class WebControlFlowTests(unittest.TestCase):
                     "trace": TRACE_OFF,
                 },
             ),
+            ("/api/overview", 200, overview_body([1])),
             (
                 "/api/turn",
                 200,
@@ -829,7 +931,7 @@ class WebControlFlowTests(unittest.TestCase):
     def test_direct_bff_keeps_8000_target_and_settings_gate_before_http(self):
         report, fixture = self.run_script()
         self.assertEqual(report["code"], "ready")
-        self.assertEqual(len(fixture.calls), 9)
+        self.assertEqual(len(fixture.calls), 10)
         self.assertTrue(
             all(
                 request.url.startswith("http://127.0.0.1:8000/")
@@ -874,7 +976,7 @@ class WebControlFlowTests(unittest.TestCase):
         ]
         self.assertEqual([turn["version"] for turn in turns], [0, 1, 2])
         self.assertEqual(turns[1]["query"], "CSV")
-        self.assertEqual(len(fixture.calls), 9)
+        self.assertEqual(len(fixture.calls), 10)
         for request, timeout, max_bytes in fixture.calls:
             self.assertEqual(
                 dict(request.headers)["Origin"], "http://127.0.0.1:18083"
@@ -886,14 +988,15 @@ class WebControlFlowTests(unittest.TestCase):
     def test_failed_second_turn_cleans_session_and_keeps_partial_evidence(
         self,
     ):
-        responses = self.responses()[:4]
-        responses[3] = ("/api/turn", 503, {"error": PRIVATE})
+        responses = self.responses()[:5]
+        responses[4] = ("/api/turn", 503, {"error": PRIVATE})
         responses.append(("/api/session", 200, CLEARED))
         value, fixture = self.run_script(responses)
         self.assertTrue(value["website_ready"])
         self.assertFalse(value["two_turn_search_verified"])
         self.assertFalse(value["session_reset_verified"])
         self.assertEqual(len(value["turns"]), 1)
+        self.assertEqual(value["overview"]["status"], "ok")
         self.assertEqual(fixture.calls[-1][0].method, "DELETE")
         probe._web(value, REVISION, BUNDLE, MANIFEST)
 
@@ -901,15 +1004,15 @@ class WebControlFlowTests(unittest.TestCase):
         self,
     ):
         self.results[1].state.topic = "unrelated topic"
-        responses = self.responses()[:4] + [("/api/session", 200, CLEARED)]
+        responses = self.responses()[:5] + [("/api/session", 200, CLEARED)]
         value, _fixture = self.run_script(responses)
         self.assertEqual(value["code"], "web_probe_failed")
         self.assertFalse(value["two_turn_search_verified"])
         self.assertEqual(len(value["turns"]), 2)
 
     def test_old_token_must_fail_before_claiming_reset(self):
-        responses = self.responses()[:6]
-        responses[5] = ("/api/turn", 200, {"private": PRIVATE})
+        responses = self.responses()[:7]
+        responses[6] = ("/api/turn", 200, {"private": PRIVATE})
         responses.append(("/api/session", 200, CLEARED))
         value, _fixture = self.run_script(responses)
         self.assertTrue(value["two_turn_search_verified"])
@@ -1016,7 +1119,7 @@ class WebControlFlowTests(unittest.TestCase):
                 self.modules[
                     "search.api.conversation.contract"
                 ].TurnResponse.model_validate.side_effect = results
-                responses = self.responses()[:4] + [
+                responses = self.responses()[:5] + [
                     ("/api/session", 200, CLEARED)
                 ]
                 value, fixture = self.run_script(responses)
@@ -1025,6 +1128,134 @@ class WebControlFlowTests(unittest.TestCase):
                 self.assertFalse(value["session_reset_verified"])
                 self.assertEqual(len(value["turns"]), 2)
                 self.assertEqual(fixture.calls[-1][0].method, "DELETE")
+
+    def first_turn(self, relevant_count):
+        first = self.result([])
+        first.search.relevant_count = relevant_count
+        self.modules[
+            "search.api.conversation.contract"
+        ].TurnResponse.model_validate.side_effect = [
+            first,
+            self.result(["CSV"]),
+        ]
+
+    def assert_overview_request(self, fixture):
+        # The overview sits between the two turns and names the first one.
+        request, timeout, _ = fixture.calls[3]
+        self.assertEqual(request.method, "POST")
+        self.assertEqual(request.url, "http://127.0.0.1:8000/api/overview")
+        self.assertEqual(json.loads(request.body), {"version": 1})
+        self.assertEqual(
+            dict(request.headers)["Authorization"], "Bearer " + self.token
+        )
+        self.assertLessEqual(timeout, 45)
+        self.assertTrue(fixture.calls[2][0].url.endswith("/api/turn"))
+
+    def assert_overview_blocked(self, step, *, relevant_count=1):
+        self.first_turn(relevant_count)
+        responses = self.responses()[:3] + [
+            step,
+            ("/api/session", 200, CLEARED),
+        ]
+        value, fixture = self.run_script(responses)
+        self.assertEqual(value["code"], "web_probe_failed")
+        self.assertFalse(value["two_turn_search_verified"])
+        self.assertFalse(value["session_reset_verified"])
+        self.assertIsNone(value["overview"])
+        self.assertEqual(len(value["turns"]), 1)
+        self.assert_overview_request(fixture)
+        # The refinement turn is never sent after a rejected overview.
+        self.assertEqual(len(fixture.calls), 5)
+        self.assertEqual(fixture.calls[-1][0].method, "DELETE")
+        probe._web(value, REVISION, BUNDLE, MANIFEST)
+
+    def test_relevant_first_turn_verifies_cited_overview_before_refinement(
+        self,
+    ):
+        for relevant, body, status, sentences in (
+            (1, overview_body([1]), "ok", 1),
+            (2, overview_body([1], [1, 2], [2]), "ok", 3),
+            # Citations are bounded by the five datasets an overview reads.
+            (9, overview_body([5]), "ok", 1),
+            (1, overview_body(), "none", 0),
+        ):
+            with self.subTest(relevant=relevant, status=status):
+                self.first_turn(relevant)
+                responses = self.responses()
+                responses[3] = ("/api/overview", 200, body)
+                value, fixture = self.run_script(responses)
+                self.assertEqual(value["code"], "ready")
+                self.assertTrue(value["two_turn_search_verified"])
+                self.assertEqual(
+                    {
+                        key: value["overview"][key]
+                        for key in ("status", "sentences")
+                    },
+                    {"status": status, "sentences": sentences},
+                )
+                self.assertGreaterEqual(value["overview"]["elapsed_ms"], 0)
+                self.assert_overview_request(fixture)
+                self.assertEqual(
+                    json.loads(fixture.calls[4][0].body)["version"], 1
+                )
+                probe._web(value, REVISION, BUNDLE, MANIFEST)
+
+    def test_irrelevant_first_turn_requires_exact_overview_refusal(self):
+        for relevant in (0, None):
+            with self.subTest(relevant=relevant):
+                self.first_turn(relevant)
+                responses = self.responses()
+                responses[3] = ("/api/overview", 409, REFUSAL)
+                value, fixture = self.run_script(responses)
+                self.assertEqual(value["code"], "ready")
+                self.assertEqual(
+                    {
+                        key: value["overview"][key]
+                        for key in ("status", "sentences")
+                    },
+                    {"status": "not_relevant", "sentences": 0},
+                )
+                self.assert_overview_request(fixture)
+                probe._web(value, REVISION, BUNDLE, MANIFEST)
+        for step in (
+            ("/api/overview", 200, overview_body([1])),
+            ("/api/overview", 200, REFUSAL),
+            ("/api/overview", 409, {"error": {"code": "other"}}),
+            ("/api/overview", 409, REFUSAL | {"private": PRIVATE}),
+            ("/api/overview", 410, {"error": {"code": "session_expired"}}),
+        ):
+            for relevant in (0, None):
+                with self.subTest(step=step, relevant=relevant):
+                    self.assert_overview_blocked(step, relevant_count=relevant)
+
+    def test_invalid_overview_blocks_refinement_turn(self):
+        def changed(**changes):
+            body = overview_body([1])
+            body["overview"].update(changes)
+            return body
+
+        for relevant, status, body in (
+            (1, 200, overview_body([1], version=2)),
+            (1, 200, overview_body([1], version=0)),
+            (1, 200, overview_body([1], version=True)),
+            (1, 200, changed(status="unavailable")),
+            (1, 200, changed(sentences=[])),
+            (1, 200, changed(status="none")),
+            (1, 200, overview_body([1], [1], [1], [1])),
+            (1, 200, changed(sentences={})),
+            (1, 200, changed(revision=REVISION)),
+            (1, 200, overview_body([1]) | {"private": PRIVATE}),
+            (1, 200, {"version": 1, "overview": None}),
+            (1, 200, overview_body([2])),
+            (2, 200, overview_body([1, 3])),
+            (9, 200, overview_body([6])),
+            (1, 409, REFUSAL),
+            (1, 503, {"error": PRIVATE}),
+        ):
+            with self.subTest(relevant=relevant, status=status, body=body):
+                self.assert_overview_blocked(
+                    ("/api/overview", status, body), relevant_count=relevant
+                )
 
 
 if __name__ == "__main__":

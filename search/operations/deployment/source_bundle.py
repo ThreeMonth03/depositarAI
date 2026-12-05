@@ -110,8 +110,8 @@ API = (
     )
     | _paths(
         "search/api/conversation/",
-        "__init__.py app.py calendar.py contract.py engine.py time.py "
-        "worker.py",
+        "__init__.py app.py calendar.py contract.py engine.py overview.py "
+        "time.py worker.py",
     )
     | _paths(
         "search/api/retrieval/",
@@ -175,8 +175,8 @@ API_PATTERNS = (
 RECIPES = {
     "conversation-api": {
         "dockerfile": "deploy/docker/api/Dockerfile",
-        "dockerfile_sha256": "fb8571cae8cc2d23a2baa24b2e42aa7d"
-        "954bbe3dd5f15d33ff4310ac00b792ff",
+        "dockerfile_sha256": "b9ca8a8d685a585bf35fc25c41ce0f98"
+        "b0e4917c4145584c51209d6f20acc5b7",
         "dockerignore_sha256": "ffd1200d640569735ed1997397cd12e7"
         "aafb78a5427a2720c50e85797f7e96fb",
         "bases": (PYTHON_BASE,),
@@ -197,8 +197,8 @@ RECIPES = {
     },
     "web": {
         "dockerfile": "deploy/docker/web/Dockerfile",
-        "dockerfile_sha256": "7ee4b287983412b1737fabdf78a9b424"
-        "8cd00224f85731157835942324a1ff05",
+        "dockerfile_sha256": "9180b2457b8a0dd89a4b7768cce89029"
+        "a35f9104e80347ce12e870548dfb662f",
         "dockerignore_sha256": "6afc05da9bd76d10b8f13289bcaf5cbf"
         "fd5c29a43ee9436ddb50e4273f815e8f",
         "bases": (PYTHON_BASE,),

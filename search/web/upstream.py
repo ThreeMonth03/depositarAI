@@ -13,11 +13,12 @@ import httpx
 from search.secrets import read_secret
 from search.serialization import strict_json
 from search.trace.limits import TraceLimits
-from search.api.conversation.contract import TurnResponse
+from search.api.conversation.contract import OverviewResponse, TurnResponse
 from search.web.origin import validate_origin
 
 
 MAX_TURN_RESPONSE_BYTES = 1024 * 1024
+MAX_OVERVIEW_RESPONSE_BYTES = 16 * 1024
 
 
 @dataclass(frozen=True)
@@ -118,17 +119,31 @@ class Upstream:
             )
 
     async def turn(self, payload):
+        return await self._post(
+            "/v1/turn", payload, TurnResponse, MAX_TURN_RESPONSE_BYTES, 125
+        )
+
+    async def overview(self, payload):
+        return await self._post(
+            "/v1/overview",
+            payload,
+            OverviewResponse,
+            MAX_OVERVIEW_RESPONSE_BYTES,
+            35,
+        )
+
+    async def _post(self, path, payload, model, limit, deadline):
         try:
-            async with asyncio.timeout(125):
+            async with asyncio.timeout(deadline):
                 async with httpx.AsyncClient(
                     verify=self.tls_context,
                     trust_env=False,
                     follow_redirects=False,
-                    timeout=httpx.Timeout(122, connect=5),
+                    timeout=httpx.Timeout(deadline - 3, connect=5),
                 ) as client:
                     async with client.stream(
                         "POST",
-                        self.settings.upstream + "/v1/turn",
+                        self.settings.upstream + path,
                         json=payload,
                         headers={
                             "Authorization": "Bearer "
@@ -142,11 +157,9 @@ class Upstream:
                         raw = bytearray()
                         async for block in response.aiter_bytes():
                             raw.extend(block)
-                            if len(raw) > MAX_TURN_RESPONSE_BYTES:
+                            if len(raw) > limit:
                                 raise ValueError("upstream response limit")
-                        value = TurnResponse.model_validate(
-                            strict_json(bytes(raw))
-                        )
+                        value = model.model_validate(strict_json(bytes(raw)))
                         if (response.status_code == 503) != (
                             value.status == "unavailable"
                         ):

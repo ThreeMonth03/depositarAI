@@ -211,7 +211,7 @@ class FrontendDeliveryTests(unittest.TestCase):
         self.initial = {
             "schema_version": 3,
             "deployment_mode": "intranet-http",
-            "conversation_contract_version": 6,
+            "conversation_contract_version": 7,
             "frontend_env_file": str(env),
             "frontend_revision": FRONT,
             "api_revision": API,
@@ -237,7 +237,7 @@ class FrontendDeliveryTests(unittest.TestCase):
         self.fetches = 0
         self.manifest = {
             "revision": NEXT,
-            "conversation_contract_version": 6,
+            "conversation_contract_version": 7,
             "images": {
                 role: {
                     "archive": role + ".oci.tar",
