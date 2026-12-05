@@ -602,6 +602,7 @@ class GatewayActivationTests(unittest.TestCase):
                     {"version": 1, "cards": 1, "elapsed_ms": 1},
                     {"version": 2, "cards": 1, "elapsed_ms": 1},
                 ],
+                "overview": {"status": "ok", "sentences": 1, "elapsed_ms": 1},
             },
         }
         native_identity = {

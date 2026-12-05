@@ -68,10 +68,15 @@ class GatewayScriptTests(unittest.TestCase):
                 "turns": [
                     {"version": 1, "cards": 1, "elapsed_ms": 0.0},
                     {"version": 2, "cards": 1, "elapsed_ms": 0.0},
-                ]
+                ],
+                "overview": {
+                    "status": "ok",
+                    "sentences": 1,
+                    "elapsed_ms": 0.0,
+                },
             },
         )
-        self.assertEqual(len(fixture.calls), 10)
+        self.assertEqual(len(fixture.calls), 11)
         self.assertNotIn("search.operations", probe.SCRIPT)
         self.assertIn(release_probe._WEB_ACCEPTANCE_SCRIPT, probe.SCRIPT)
         self.assertIn(release_probe._STATIC_ACCEPTANCE_SCRIPT, probe.SCRIPT)
@@ -93,6 +98,12 @@ class GatewayScriptTests(unittest.TestCase):
         ]
         self.assertEqual([row["version"] for row in turns], [0, 1, 2])
         self.assertEqual(turns[1]["query"], "CSV")
+        request = fixture.calls[4][0]
+        self.assertEqual(
+            (request.method, request.url),
+            ("POST", "http://127.0.0.1:18083/api/overview"),
+        )
+        self.assertEqual(json.loads(request.body), {"version": 1})
 
     def test_session_revision_drift_rejects_before_any_gpu_turn(self):
         responses = self.contract.responses(include_assets=True)[:3]
@@ -127,12 +138,13 @@ class GatewayScriptTests(unittest.TestCase):
                 )
 
     def test_second_turn_failure_preserves_partial_counts_and_cleans(self):
-        responses = self.contract.responses(include_assets=True)[:5]
-        responses[4] = ("/api/turn", 503, {"error": private.PRIVATE})
+        responses = self.contract.responses(include_assets=True)[:6]
+        responses[5] = ("/api/turn", 503, {"error": private.PRIVATE})
         responses.append(("/api/session", 200, {"status": "cleared"}))
         report, fixture = self.verify(responses)
         self.assertEqual(report["code"], "web_probe_failed")
         self.assertEqual(len(report["turns"]), 1)
+        self.assertEqual(report["overview"]["status"], "ok")
         self.assertEqual(fixture.calls[-1][0].method, "DELETE")
 
     def test_old_token_must_return_exact_410_and_new_token_must_differ(self):
@@ -146,23 +158,23 @@ class GatewayScriptTests(unittest.TestCase):
                 self.setUp()
                 responses = self.contract.responses(include_assets=True)
                 if change == "old_status":
-                    responses[6] = (
+                    responses[7] = (
                         "/api/turn",
                         200,
                         {"error": private.PRIVATE},
                     )
-                    responses = responses[:7] + responses[-1:]
+                    responses = responses[:8] + responses[-1:]
                 elif change == "old_body":
-                    responses[6] = (
+                    responses[7] = (
                         "/api/turn",
                         410,
                         {"error": {"code": "other"}},
                     )
-                    responses = responses[:7] + responses[-1:]
+                    responses = responses[:8] + responses[-1:]
                 elif change == "replacement":
-                    responses[7][2]["token"] = self.contract.token
+                    responses[8][2]["token"] = self.contract.token
                 else:
-                    responses[9] = (
+                    responses[10] = (
                         "/api/session",
                         503,
                         {"error": private.PRIVATE},
@@ -233,10 +245,12 @@ class GatewayScriptTests(unittest.TestCase):
         fixture.send = slow_send
         report, _ = self.verify(transport=fixture, clock=lambda: now[0])
         self.assertEqual(report["code"], "web_probe_failed")
-        self.assertEqual(len(fixture.calls), 5)
+        self.assertEqual(len(fixture.calls), 6)
         self.assertFalse(report["session_reset_verified"])
-        # The second request sees only 139 seconds left, and its own 130 cap.
-        self.assertEqual(fixture.calls[4][1], 130)
+        # The overview keeps its own 45 second cap within the 139 left.
+        self.assertEqual(fixture.calls[4][1], 45)
+        # The second turn sees only 139 seconds left, and its own 130 cap.
+        self.assertEqual(fixture.calls[5][1], 130)
 
 
 if __name__ == "__main__":
