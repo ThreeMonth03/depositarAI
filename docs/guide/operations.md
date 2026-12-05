@@ -132,6 +132,18 @@ Metadata builder 或資料配方變更時，需要新 catalog、重新匯入及�
 已完成的資源摘要可在原計畫與抽取身分不變時沿用；向量匯出則另依同一 state、
 文件內容及模型配方核對，不能搬移收據來取得相容性。
 
+## 撤下不再公開的資料
+
+封存的 catalog 不會隨來源改變。來源撤下或轉為私有的資料集，由撤下清單立即從
+搜尋結果與 AI 摘要排除，不必重建 catalog：
+
+- `check-visibility` 查證來源並更新清單；可依範例安裝成每小時一次的 systemd user timer。
+- `withdraw-dataset --dataset-id UUID` 處理人工撤下請求，`restore-dataset` 恢復。
+- `status` 的 `withdrawals` 顯示目前清單與最近一次檢查。
+
+判定規則、最長延遲與故障處理見
+[資料新鮮度與撤下](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/DATA_FRESHNESS.md)。
+
 ## 管理共用模型的後端權責
 
 後端程式更新前，先把已驗證的模型服務與現役 API 登記為獨立權責。

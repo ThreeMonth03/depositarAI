@@ -37,6 +37,9 @@ API 與 BFF 共用嚴格的回應型別。變更契約時，兩者須協調切�
 資料集卡片必須包含 `temporal_coverage`、`resource_context` 與 `condition_parts`，
 搜尋結果必須包含 `relevant_count`（見下方「結果相關性」），並提供
 `POST /v1/overview`（見下方「AI 摘要」，`/v1/version` 的 `dataset_overview` 為 `true`）。
+`eligibility` 回報目前套用的撤下清單 `{version, sha256, count}`；清單無法讀取時
+`/v1/version` 回 503，搜尋與摘要回 `unavailable`，不會改用舊清單。撤下的資料集
+不會出現在卡片或摘要中，見[資料新鮮度與撤下](development/DATA_FRESHNESS.md)。
 跨主機入口只接受此版本，同時核對固定的 API revision 與 catalog manifest；
 舊 API 沒有此欄位時拒絕啟用。
 相容的網站更新可以使用不同的 source revision；破壞性 wire 契約變更須同時調整
