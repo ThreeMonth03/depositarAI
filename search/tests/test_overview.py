@@ -46,6 +46,51 @@ class CheckedSentenceTests(unittest.TestCase):
             self.check(sentence("兩筆都在綠島 [1, 2]。", 1, 2)),
         )
 
+    def test_readers_see_original_punctuation_while_checks_use_nfkc(self):
+        self.assertEqual(
+            [sentence("綠島溪流水質涵蓋 2023 到 2025 年，格式為 CSV。", 1)],
+            self.check(
+                sentence("綠島溪流水質涵蓋 2023 到 2025 年，格式為 CSV。", 1)
+            ),
+        )
+        # Full-width forms are still checked in their normalized form.
+        for text in (
+            "詳見 ｈｔｔｐｓ：／／evil.example 。",
+            "共有 ９９９ 筆紀錄。",
+            "資料集 ２ 涵蓋綠島。",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual([], self.check(sentence(text, 1, 2)))
+
+    def test_rare_characters_must_appear_in_the_cited_metadata(self):
+        grounding = ['{"title": "造礁珊瑚多樣性"}', '{"title": "硓𥑮石調查"}']
+        check = overview.checked_sentences
+        # 礚 is a rare look-alike of 礁; 资 is a simplified form.
+        for text in ("造礚珊瑚多樣性資料。", "造礁珊瑚资料。"):
+            with self.subTest(text=text):
+                self.assertEqual(
+                    [], check({"sentences": [sentence(text, 1)]}, grounding)
+                )
+        # A rare character is fine when the cited metadata has it.
+        self.assertEqual(
+            [sentence("硓𥑮石調查資料。", 2)],
+            check({"sentences": [sentence("硓𥑮石調查資料。", 2)]}, grounding),
+        )
+        self.assertEqual(
+            [],
+            check({"sentences": [sentence("硓𥑮石調查資料。", 1)]}, grounding),
+        )
+
+    def test_parenthesized_model_citations_are_removed(self):
+        self.assertEqual(
+            [sentence("珊瑚礁魚類設置 4 組監測站。", 2)],
+            self.check(sentence("珊瑚礁魚類設置 4 組監測站 (2)。", 2)),
+        )
+        self.assertEqual(
+            [sentence("兩筆都在綠島。", 1, 2)],
+            self.check(sentence("兩筆都在綠島（1、2）。", 1, 2)),
+        )
+
     def test_numbers_must_appear_in_the_cited_metadata(self):
         # 4 appears only in dataset 2, so citing dataset 1 is not enough.
         self.assertEqual([], self.check(sentence("共有 4 組監測站。", 1)))
@@ -210,6 +255,10 @@ class GenerateTests(unittest.TestCase):
         )
         sources = schema["properties"]["sentences"]["items"]["properties"]
         self.assertEqual(2, sources["sources"]["items"]["maximum"])
+        # The turn already judged these datasets relevant; an empty list is
+        # not an allowed answer, and the checks decide what is shown.
+        self.assertEqual(1, schema["properties"]["sentences"]["minItems"])
+        self.assertIn("at least one", overview.PROMPT)
 
     def test_injected_instructions_stay_data_and_unsafe_output_is_dropped(
         self,
