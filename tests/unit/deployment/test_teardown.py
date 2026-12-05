@@ -410,16 +410,37 @@ class TeardownTests(unittest.TestCase):
             self.receipt(store, "2", "start-release", "staged")
             self.receipt(store, "3", "prepare-gateway", "failed")
             self.receipt(store, "4", "activate-gateway", "failed")
+            self.receipt(store, "5", "prepare-secrets", "staged")
+            for number, bundle in (("6", "e"), ("7", "9")):
+                self.receipt(
+                    store,
+                    number,
+                    "import-index",
+                    "staged",
+                    bundle_id=bundle * 64,
+                    manifest_sha256="f" * 64,
+                )
         self.assertEqual(
             "recovery_required", lifecycle.status(self.config)["status"]
         )
+        # Retirement reads only the candidate identity; status validates a
+        # complete candidate, so this partial one exists only meanwhile.
+        candidate = self.config.state_root / "candidate.json"
+        with locked_state(self.config) as store:
+            store.write(
+                "candidate.json",
+                {"bundle_id": "e" * 64, "manifest_sha256": "f" * 64},
+            )
         report = lifecycle.retire_receipts(self.config)
+        candidate.unlink()
         self.assertEqual(
-            ({"staged": 1, "failed": 2}, 1),
+            ({"staged": 2, "failed": 2}, 3),
             (report["counts"], report["kept"]),
         )
+        # Kept: the active justification, the key-generation history and
+        # the current candidate's import.
         self.assertEqual(
-            ["op-" + "1" * 32 + ".json"],
+            ["op-" + n * 32 + ".json" for n in "156"],
             [name for name in self.names() if name.startswith("op-")],
         )
         # The synthetic pointer lacks sealed activation files, so only the

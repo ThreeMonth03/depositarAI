@@ -335,7 +335,7 @@ recovery。更新到另一版本時，先以 `stop-gateway` 停止現有 gateway
 | `stop-gateway` | 移除 gateway 容器與 ingress 網路，把 `gateway/`、`active.json` 與對應的啟用收據移到 `retired/NNNN-gateway/`；沒有 gateway 狀態時回報 `teardown_gateway_absent` |
 | `stop-release --release SLOT` | 移除該 release 的容器與自有網路，把 slot（以及指向它的 `release-candidate.json`）移到 `retired/`；被 `active.json` 或 `gateway/intent.json` 綁定時回報 `teardown_release_routed` |
 | `stop-inference --inference SLOT` | 移除推論容器與網路；仍有 release 連線時回報 `teardown_inference_clients_attached` |
-| `retire-receipts` | 把已完成與失敗的操作收據移到 `retired/NNNN-receipts/`，保留支撐 `active.json` 的啟用收據；有 `started` 收據時回報 `teardown_receipt_recovery_required` |
+| `retire-receipts` | 把已完成與失敗的操作收據移到 `retired/NNNN-receipts/`；保留支撐 `active.json` 的啟用收據、所有 `prepare-secrets` 收據（防止遺失 key 紀錄後被悄悄重建）與目前 candidate 的 import／reconcile 收據；有 `started` 收據時回報 `teardown_receipt_recovery_required` |
 
 三個停止命令都會寫操作收據。它們只處理 Docker label
 `com.docker.compose.project` 等於該紀錄專案的容器與網路；網路上若有其他專案的

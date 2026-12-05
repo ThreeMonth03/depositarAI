@@ -396,7 +396,10 @@ def retire_receipts(config, store):
     """Archive finished and acknowledged failed operation receipts.
 
     A started receipt still means an interrupted operation, so nothing moves
-    while one exists. Receipts that justify the current active pointer stay.
+    while one exists. Receipts that other commands read as evidence stay:
+    the activation receipt behind the current pointer, every prepare-secrets
+    receipt (it forbids silently regenerating a lost API key) and the import
+    receipts of the current candidate (they let staging skip a re-import).
     """
     receipts = {}
     for name in sorted(os.listdir(store.fd)):
@@ -409,15 +412,28 @@ def retire_receipts(config, store):
         "receipt_recovery_required",
     )
     active = _read_optional(store, "active.json")
+    candidate = _read_optional(store, "candidate.json")
+
+    def same(value, record, revision_key):
+        return (
+            type(record) is dict
+            and value["status"] == "staged"
+            and value.get("bundle_id") == record.get("bundle_id")
+            and value.get("manifest_sha256") == record.get("manifest_sha256")
+            and (
+                revision_key is None
+                or value["source_revision"] == record.get(revision_key)
+            )
+        )
 
     def keeps(value):
+        operation = value["operation"]
         return (
-            type(active) is dict
-            and value["operation"] == "activate-gateway"
-            and value["status"] == "staged"
-            and value["source_revision"] == active.get("revision")
-            and value.get("bundle_id") == active.get("bundle_id")
-            and value.get("manifest_sha256") == active.get("manifest_sha256")
+            operation == "prepare-secrets"
+            or operation == "activate-gateway"
+            and same(value, active, "revision")
+            or operation in {"import-index", "reconcile-index"}
+            and same(value, candidate, None)
         )
 
     moves = [
