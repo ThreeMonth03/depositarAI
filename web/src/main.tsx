@@ -67,6 +67,7 @@ function SearchApp() {
     reset,
     submit,
     recheckAccess,
+    retryOverview,
   } = useSearchSession(topK);
 
   // The input is disabled during a turn, which drops keyboard focus to <body>.
@@ -236,7 +237,11 @@ function SearchApp() {
                               查看這次的 {source.result.search.cards.length}{" "}
                               筆結果
                             </summary>
-                            <Results result={source.result} />
+                            <Results
+                              result={source.result}
+                              anchor={source.id}
+                              overview={source.overview}
+                            />
                           </details>
                         ) : (
                           source?.result && (
@@ -244,6 +249,9 @@ function SearchApp() {
                               result={source.result}
                               exportSnapshot={source.exportSnapshot ?? null}
                               canExportSnapshot={canExportSnapshot}
+                              anchor={source.id}
+                              overview={source.overview}
+                              onRetryOverview={() => retryOverview(source.id)}
                             />
                           )
                         )}
@@ -382,7 +390,8 @@ function SearchApp() {
               可追問主題、資料涵蓋時間或格式。目前不提供附近、距離篩選或檔案內文問答。各次結果的「搜尋詳情」提供來源與搜尋範圍。
             </p>
             <p>
-              與描述明顯相關的結果排在前面；找不到明顯相關的資料時會直接說明，並把關聯較弱的結果列在分隔線之後。相關性由排序模型估計，可能有誤。
+              與描述明顯相關的結果排在前面；找不到明顯相關的資料時會直接說明，並把關聯較弱的結果列在分隔線之後。相關性由排序模型估計，可能有誤。有相關結果時，AI
+              摘要會用幾句話整理這些資料集的內容，並標出依據的是第幾筆結果；摘要只根據資料集描述，不回答資料以外的問題。
             </p>
             <p>
               年份可寫「民國111年」或「西元2022年」。農曆相關主題可以搜尋；農曆日期僅作文字搜尋，不換算或套用日期篩選。

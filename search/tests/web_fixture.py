@@ -5,6 +5,7 @@ boundary.
 from pathlib import Path
 import os
 
+from search.api.shared.backend import BackendFailure
 from search.api.shared.config import Settings
 from search.api.conversation.calendar import calendar_text
 from search.api.conversation.app import create_app as gpu_app
@@ -83,6 +84,21 @@ RELEVANCE_TOPICS = {
 }
 
 
+def _overview(payload):
+    """A checked overview for "颱風路徑"; "摘要失敗" makes the model fail."""
+    if "摘要失敗" in payload["query"]:
+        raise BackendFailure("overview fixture failure")
+    if not payload["query"].startswith("颱風路徑"):
+        return {"status": "none", "sentences": [], "model_ms": 1.0}
+    return {
+        "status": "ok",
+        "sentences": [
+            {"text": "兩筆資料都整理了颱風路徑的觀測紀錄。", "sources": [1, 2]}
+        ],
+        "model_ms": 1.0,
+    }
+
+
 def _relevance_plan(payload):
     if payload["state"]["topic"]:
         return None
@@ -99,6 +115,8 @@ class Backend(ConversationFixture):
             )
         if operation == "conversation_plan" and _relevance_plan(payload):
             return _relevance_plan(payload)
+        if operation == "conversation_overview":
+            return _overview(payload)
         if operation == "scope":
             return {
                 "decision": "out_of_scope"

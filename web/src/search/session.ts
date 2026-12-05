@@ -3,15 +3,29 @@ import {
   ApiError,
   classifySearchError,
   decodeAccess,
+  decodeOverview,
   decodeReply,
   decodeSession,
   decodeTraceReply,
+  overviewSources,
   request,
 } from "../api";
-import type { Access, Session, TraceStatus, TurnResult } from "../api";
+import type {
+  Access,
+  OverviewSentence,
+  Session,
+  TraceStatus,
+  TurnResult,
+} from "../api";
 import { createResultExport } from "./export";
 import type { ResultExportSnapshot } from "./export";
 import { resultSummary } from "./summary";
+
+export type OverviewView =
+  | { state: "loading" }
+  | { state: "ready"; sentences: OverviewSentence[] }
+  | { state: "none" }
+  | { state: "failed"; message: string; retry: boolean };
 
 export type SearchMessage = {
   id: string;
@@ -19,7 +33,10 @@ export type SearchMessage = {
   text: string;
   result?: TurnResult;
   exportSnapshot?: ResultExportSnapshot | null;
+  overview?: OverviewView;
 };
+
+type OverviewTarget = { session: Session; version: number; cited: number };
 
 export function useSearchSession(topK: number) {
   const [messages, setMessages] = useState<SearchMessage[]>([]);
@@ -54,6 +71,7 @@ export function useSearchSession(topK: number) {
   const traceBusy = useRef(false);
   const resetting = useRef(false);
   const traceGeneration = useRef(0);
+  const overviewTargets = useRef(new Map<string, OverviewTarget>());
   const expiry = useRef<ReturnType<typeof setTimeout> | null>(null);
   const timezone =
     Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Taipei";
@@ -138,6 +156,7 @@ export function useSearchSession(topK: number) {
     setCaptureBlocked(false);
     session.current = null;
     activeExport.current = null;
+    overviewTargets.current.clear();
     if (expiry.current) clearTimeout(expiry.current);
     expiry.current = null;
     setMessages([]);
@@ -352,6 +371,8 @@ export function useSearchSession(topK: number) {
         `${reply.context_used.reference_date} · ${reply.context_used.timezone}`,
       );
       const id = String(++nextMessageId.current);
+      const cited =
+        reply.result.status === "ok" ? overviewSources(reply.result.search) : 0;
       setMessages((prev) => [
         ...prev,
         {
@@ -363,8 +384,17 @@ export function useSearchSession(topK: number) {
               : reply.result.message,
           result: reply.result,
           exportSnapshot,
+          ...(cited ? { overview: { state: "loading" as const } } : {}),
         },
       ]);
+      if (cited) {
+        overviewTargets.current.set(id, {
+          session: current,
+          version: reply.version,
+          cited,
+        });
+        void loadOverview(id);
+      }
       if (current.version >= current.max_turns) {
         setMustReset(true);
         setError("已完成本次搜尋的 20 輪上限，請開始新搜尋。");
@@ -404,8 +434,67 @@ export function useSearchSession(topK: number) {
     }
   }
 
+  function setOverview(id: string, overview: OverviewView) {
+    setMessages((prev) =>
+      prev.map((message) =>
+        message.id === id ? { ...message, overview } : message,
+      ),
+    );
+  }
+
+  // The website allows one overview per turn. It runs beside the next turn,
+  // so it never sets the turn's busy flag; a reset or expiry discards it.
+  async function loadOverview(id: string) {
+    const target = overviewTargets.current.get(id);
+    if (!target) return;
+    const ownerGeneration = generation.current;
+    setOverview(id, { state: "loading" });
+    try {
+      const overview = decodeOverview(
+        await request<unknown>(
+          "/api/overview",
+          { version: target.version },
+          target.session.token,
+          "POST",
+          45_000,
+        ),
+        target.version,
+        target.cited,
+      );
+      if (
+        generation.current !== ownerGeneration ||
+        session.current !== target.session
+      )
+        return;
+      overviewTargets.current.delete(id);
+      setOverview(
+        id,
+        overview.status === "ok"
+          ? { state: "ready", sentences: overview.sentences }
+          : { state: "none" },
+      );
+    } catch (err) {
+      if (
+        generation.current !== ownerGeneration ||
+        session.current !== target.session
+      )
+        return;
+      // Only a request the website did not accept can be sent again.
+      const retry = err instanceof ApiError && err.status === 429;
+      if (!retry) overviewTargets.current.delete(id);
+      setOverview(id, {
+        state: "failed",
+        message: retry
+          ? "AI 摘要正在處理其他請求。"
+          : "這次無法產生 AI 摘要，下方搜尋結果不受影響。",
+        retry,
+      });
+    }
+  }
+
   return {
     messages,
+    retryOverview: (id: string) => void loadOverview(id),
     canExportSnapshot: (snapshot: ResultExportSnapshot) =>
       session.current !== null && activeExport.current === snapshot,
     isRunning,
