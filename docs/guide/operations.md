@@ -96,10 +96,14 @@ $cli activate-gateway
 - slot 名稱是 `state_root` 下 `releases/` 或 `inference/` 的目錄名。
 - `start-inference` 在推論配方未變時直接重用現有服務。配方改變時，舊服務仍占用
   GPU，命令會拒絕；先執行 `stop-inference --inference OLD_INFERENCE_SLOT` 再重跑。
-- 新版本若改了 catalog 的產生來源，`start-release` 會回報
+- 新版本若改了 catalog 的產生來源，`build-images` 會在網站停止之前回報
   `product_release_candidate_source_changed`；這時須完整執行 `stage-catalog`。
-- 回退是在舊版本的 clean checkout 中執行同一串命令，並停止新版本的 release slot。
-  舊映像仍在時，`build-images` 只重新核對。
+- 回退是在舊版本的 clean checkout 中執行同一串命令（包括第一步 `build-images`），
+  並停止新版本的 release slot。舊映像仍在時，`build-images` 只重新核對；略過它的話，
+  舊版本的 `start-inference` 會看到新版本的映像紀錄而失敗。
+- 舊版本若還沒有停止命令，先用新版本執行 `stop-gateway`、`stop-release` 與
+  `retire-receipts`，再到舊版本從 `build-images` 開始執行；舊版本不認得停止命令的
+  收據。
 
 停止命令只移除 Docker 標記為該 Compose 專案的容器與網路，並拒絕仍在使用中的
 目標：gateway 正在路由或已準備路由的 release、仍有 release 連線的推論服務，以及

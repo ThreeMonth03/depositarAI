@@ -17,7 +17,7 @@ from search.catalog.codec import _json_wire_copy
 from search.catalog.inventory import InventorySnapshot
 from search.catalog.resources import validate_resource_context
 from search.catalog.vectors import VectorProgressSnapshot
-from search.operations.catalog import projection
+from search.operations.catalog import projection, query
 from search.operations.catalog.transport import (
     MAX_REQUEST_BYTES,
     MAX_RESPONSE_BYTES,
@@ -591,9 +591,7 @@ class CatalogProjectionTests(unittest.TestCase):
         self.client.calls.clear()
         self.assertEqual(
             (vectors, projected),
-            projection.verify_vectors_and_projection(
-                self.client, self.bundle, INDEX
-            ),
+            query._vectors_and_projection(self.client, self.bundle, INDEX),
         )
         searches = [
             path
@@ -607,9 +605,7 @@ class CatalogProjectionTests(unittest.TestCase):
         with self.assertRaisesRegex(
             projection.ProjectionError, "catalog_projection_mapping_changed"
         ):
-            projection.verify_vectors_and_projection(
-                self.client, self.bundle, INDEX
-            )
+            query._vectors_and_projection(self.client, self.bundle, INDEX)
 
     def test_doc_order_changes_between_pages_do_not_change_complete_scans(
         self,
