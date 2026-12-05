@@ -14,6 +14,12 @@ MAX_REQUEST_BYTES = 1024 * 1024
 MAX_RESPONSE_BYTES = 4096
 REQUEST_DEADLINE_S = 8
 INFERENCE_BUDGET_S = 6
+# Provisional floor on this model revision's logit. In a 12-query offline
+# calibration, queries with relevant datasets peaked at 0.33..11.1, while
+# topics absent from the catalog or filtered down to unrelated datasets peaked
+# at -4.1..-16.8. Recalibrate with human relevance judgments and whenever
+# MODEL_REVISION changes.
+RELEVANCE_FLOOR = -2.0
 
 
 def passage(card):
@@ -66,10 +72,17 @@ def validate_request(value):
     return query, passages
 
 
-def validate_order(value, count):
+def _finite(scores):
+    return all(type(s) in (float, int) and math.isfinite(s) for s in scores)
+
+
+def validate_ranking(value, count):
+    """Return the permutation and per-passage scores, or None for a server
+    that predates scores.
+    """
     if (
         type(value) is not dict
-        or set(value) != {"order", "model_revision"}
+        or set(value) - {"scores"} != {"order", "model_revision"}
         or value["model_revision"] != MODEL_REVISION
     ):
         raise ValueError("invalid ranking response")
@@ -81,15 +94,29 @@ def validate_order(value, count):
         or sorted(order) != list(range(count))
     ):
         raise ValueError("ranking is not a complete permutation")
-    return order
+    scores = value.get("scores")
+    if scores is None and "scores" not in value:
+        return order, None
+    if type(scores) is not list or len(scores) != count or not _finite(scores):
+        raise ValueError("invalid ranking scores")
+    # The order must be the one the scores imply.
+    if order != sorted(range(count), key=lambda i: (-scores[i], i)):
+        raise ValueError("ranking order disagrees with scores")
+    return order, scores
+
+
+def validate_order(value, count):
+    return validate_ranking(value, count)[0]
 
 
 def rank_scores(scores):
-    if not scores or any(
-        type(s) not in (float, int) or not math.isfinite(s) for s in scores
-    ):
+    if not scores or not _finite(scores):
         raise ValueError("invalid ranking scores")
+    # Rounding keeps the response small; the order follows rounded scores so
+    # a client can check one against the other.
+    rounded = [round(float(s), 4) for s in scores]
     return {
-        "order": sorted(range(len(scores)), key=lambda i: (-scores[i], i)),
+        "order": sorted(range(len(rounded)), key=lambda i: (-rounded[i], i)),
+        "scores": rounded,
         "model_revision": MODEL_REVISION,
     }

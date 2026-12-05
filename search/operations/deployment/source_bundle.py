@@ -175,8 +175,8 @@ API_PATTERNS = (
 RECIPES = {
     "conversation-api": {
         "dockerfile": "deploy/docker/api/Dockerfile",
-        "dockerfile_sha256": "87dd43486be6ef7102f55c4cc5b45d0f"
-        "e567c66dd19a427dc5164e2d6ed573f5",
+        "dockerfile_sha256": "fb8571cae8cc2d23a2baa24b2e42aa7d"
+        "954bbe3dd5f15d33ff4310ac00b792ff",
         "dockerignore_sha256": "ffd1200d640569735ed1997397cd12e7"
         "aafb78a5427a2720c50e85797f7e96fb",
         "bases": (PYTHON_BASE,),
@@ -197,8 +197,8 @@ RECIPES = {
     },
     "web": {
         "dockerfile": "deploy/docker/web/Dockerfile",
-        "dockerfile_sha256": "8844e41f9a424d6e1af943722d5b4b1d"
-        "2752c39c9b9ef1ab6129bf53da663de7",
+        "dockerfile_sha256": "7ee4b287983412b1737fabdf78a9b424"
+        "8cd00224f85731157835942324a1ff05",
         "dockerignore_sha256": "6afc05da9bd76d10b8f13289bcaf5cbf"
         "fd5c29a43ee9436ddb50e4273f815e8f",
         "bases": (PYTHON_BASE,),

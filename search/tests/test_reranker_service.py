@@ -98,6 +98,35 @@ class ContractTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 contract.rank_scores(scores)
 
+    def test_scores_match_the_order_and_older_servers_stay_valid(self):
+        good = contract.rank_scores([0.123456, 3, -2.5])
+        self.assertEqual([0.1235, 3.0, -2.5], good["scores"])
+        self.assertEqual(
+            ([1, 0, 2], [0.1235, 3.0, -2.5]),
+            contract.validate_ranking(good, 3),
+        )
+        legacy = {"order": [1, 0], "model_revision": contract.MODEL_REVISION}
+        self.assertEqual(([1, 0], None), contract.validate_ranking(legacy, 2))
+        for scores in (
+            None,
+            [1.0],
+            [1.0, 2.0, float("nan")],
+            [1.0, 2.0, True],
+            [1.0, 2.0, "3"],
+            # Scores that imply a different order than the one reported.
+            [3.0, 0.0, -1.0],
+        ):
+            with self.subTest(scores=scores), self.assertRaises(ValueError):
+                contract.validate_ranking({**good, "scores": scores}, 3)
+        # Ties keep the earlier passage first, as the server orders them.
+        self.assertEqual(
+            [0, 1], contract.validate_order(contract.rank_scores([1, 1]), 2)
+        )
+        self.assertLessEqual(
+            len(json.dumps(contract.rank_scores([-123.456789] * 20))),
+            contract.MAX_RESPONSE_BYTES,
+        )
+
     def test_request_bounds(self):
         for query, passages in (
             ("", ["a"]),

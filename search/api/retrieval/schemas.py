@@ -211,6 +211,18 @@ class RetrievalResponse(StrictModel):
     applied_conditions: Conditions | None
     filter_scope: Literal["none", "index_prefilter"]
     condition_counts: ConditionCounts
+    # The first relevant_count cards reach the reranker's relevance floor;
+    # null when no reranker scores were applied.
+    relevant_count: int | None = Field(ge=0, le=20)
+
+    @model_validator(mode="after")
+    def relevance_needs_applied_scores(self):
+        if self.relevant_count is not None and (
+            self.rerank_status != "applied"
+            or self.relevant_count > len(self.cards)
+        ):
+            raise ValueError("relevant count disagrees with ranking")
+        return self
 
     @model_validator(mode="after")
     def card_parts_name_applied_conditions(self):

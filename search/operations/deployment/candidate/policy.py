@@ -66,9 +66,10 @@ WIRE_IMPORTS = {
         "time",
         "unicodedata",
         "ValidatedSearch",
+        "RELEVANCE_FLOOR",
         "REQUEST_DEADLINE_S",
         "passage",
-        "validate_order",
+        "validate_ranking",
         "Busy",
         "BackendFailure",
         "BackendTimeout",
@@ -105,6 +106,8 @@ WIRE_IMPORTS = {
 WIRE_NODES = {
     "search/reranker/contract.py": (
         (ast.FunctionDef, "validate_request"),
+        (ast.FunctionDef, "_finite"),
+        (ast.FunctionDef, "validate_ranking"),
         (ast.FunctionDef, "validate_order"),
     ),
     "search/api/shared/backend.py": (
@@ -131,7 +134,10 @@ WIRE_DECLARATIONS = {
     ),
 }
 WIRE_ASSIGNMENTS = {
-    "search/reranker/contract.py": tuple(RERANKER_FIELDS.values()),
+    "search/reranker/contract.py": (
+        *RERANKER_FIELDS.values(),
+        "RELEVANCE_FLOOR",
+    ),
     "search/api/shared/backend.py": (
         "MAX_WORKER_BYTES",
         "MAX_WORKER_THREADS",
@@ -573,6 +579,9 @@ def _reranker_wire(trees):
         *_engine_rerank(trees["search/api/retrieval/engine.py"]),
         _assignment(
             trees["search/api/shared/backend.py"].body, "MAX_WORKER_BYTES"
+        ),
+        _assignment(
+            trees["search/reranker/contract.py"].body, "RELEVANCE_FLOOR"
         ),
     ]
     for relative, names in WIRE_NODES.items():

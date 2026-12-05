@@ -127,7 +127,7 @@ class PrivateApiTlsRuntimeTests(unittest.TestCase):
             "com.docker.compose.service=" + role,
         ]
         if role == "conversation-api":
-            labels += ["--label", "io.depositar.ai.conversation.version=5"]
+            labels += ["--label", "io.depositar.ai.conversation.version=6"]
         argv = [
             "docker",
             "run",
