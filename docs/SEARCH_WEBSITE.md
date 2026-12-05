@@ -239,7 +239,7 @@ Playwright 清理目錄之前拒絕舊輸出，保留原有證據。驗收核對
 
 ## 瀏覽器 HTTP 契約
 
-網站 API 由 [BFF app](../search/web/app.py)提供；私有 `POST /v1/turn` 使用服務 key，
+網站 API 由 [BFF app](../search/web/app.py)提供；私有 `POST /v1/turn` 與 `POST /v1/overview` 使用服務 key，
 不經網站 Nginx 公開。網站 session 的 Bearer token 與這個 key 是兩種不同憑證。
 
 | 請求 | 輸入與回應 |
@@ -249,6 +249,7 @@ Playwright 清理目錄之前拒絕舊輸出，保留原有證據。驗收核對
 | `GET /api/session` | 帶臨時 Bearer token，僅回報自己的擷取／刪除 metadata；不建立或推進搜尋。 |
 | `PATCH /api/session` | 帶臨時 Bearer token，body 僅接受 `{"capture":false}`；回報停止／刪除狀態並保留搜尋 session，可在 turn 尚未結束時使用。 |
 | `POST /api/turn` | 帶臨時 Bearer token 與下方 JSON；回傳下一個 `version`、`result` 及實際 `context_used`。 |
+| `POST /api/overview` | 帶臨時 Bearer token 與 `{"version":N}`，N 必須是最近一輪回傳的 `version`；回傳該輪相關結果的 AI 摘要。每輪只能要求一次；沒有相關結果、已要求過或版本不是最新時回 `409 overview_unavailable`，忙碌時回 `429 busy` 並可重試。不改變搜尋 session。 |
 | `DELETE /api/session` | 帶臨時 Bearer token，清除本次搜尋；不需 JSON body。 |
 
 透過受支援公眾 profile 部署時，擷取預設停用，設定與 host binding 未提供 trace

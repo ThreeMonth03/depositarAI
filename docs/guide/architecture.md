@@ -30,7 +30,7 @@ depositar AI 將網站互動、搜尋處理與資料準備分開。使用者只�
 | Fess 與資料準備工具 | 匯入 metadata、核對 inventory 及執行向量工作；由維護流程使用。 |
 | 本機模型與 reranker | 協助判斷搜尋意圖、整理條件與重排候選資料。 |
 
-瀏覽器呼叫網站的 `/api/session` 與 `/api/turn`；網站後端再呼叫私有的 `/v1/turn`。服務憑證由後端持有，不交給瀏覽器。
+瀏覽器呼叫網站的 `/api/session`、`/api/turn` 與 `/api/overview`；網站後端再呼叫私有的 `/v1/turn` 與 `/v1/overview`。服務憑證由後端持有，不交給瀏覽器。
 
 ## 資料從哪裡來
 

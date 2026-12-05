@@ -22,7 +22,7 @@ from .sessions import SessionError, Sessions
 from search.trace.contract import CaptureChoice, WithdrawChoice
 from search.trace.worker import TraceSink
 from .trace import SearchTrace, utc_now
-from .turn import admitted_turn
+from .turn import admitted_overview, admitted_turn
 from .upstream import Upstream, WebSettings
 
 
@@ -36,6 +36,10 @@ class UserTurn(StrictModel):
     @classmethod
     def valid_query(cls, value):
         return checked_query(value)
+
+
+class UserOverview(StrictModel):
+    version: int = Field(ge=1, le=20)
 
 
 def problem(status, code):
@@ -295,6 +299,9 @@ def create_app(settings=None, upstream=None, sessions=None, trace_sink=None):
     identity = EdgeIdentity(settings.edge_secret_file)
     upstream, sessions = upstream or Upstream(settings), sessions or Sessions()
     slots = Slots(1)
+    # Overviews queue at the model server behind turns, never take a turn's
+    # slot, and stay one per session turn.
+    overview_slots = Slots(1)
     sink = trace_sink or TraceSink(settings.trace_root, settings.trace_limits)
     trace = SearchTrace(settings, sink)
 
@@ -313,6 +320,18 @@ def create_app(settings=None, upstream=None, sessions=None, trace_sink=None):
                     **request.scope["state"]["access"].payload(),
                     "trace_policy": trace.policy(),
                 }
+            )
+
+    class OverviewView(WebsiteView):
+        http_method_names = ["post"]
+
+        async def post(self, request):
+            payload = UserOverview.model_validate(request.data)
+            session = sessions.get(
+                _token(request), request.scope["state"]["owner"]
+            )
+            return await admitted_overview(
+                session, payload.version, upstream, overview_slots, problem
             )
 
     class TurnView(WebsiteView):
@@ -338,6 +357,7 @@ def create_app(settings=None, upstream=None, sessions=None, trace_sink=None):
                     _session_view(sessions, trace, settings).as_view(),
                 ),
                 path("api/turn", TurnView.as_view()),
+                path("api/overview", OverviewView.as_view()),
             ],
             lifespan=_lifecycle(sessions, sink, settings.trace_limits),
         ),

@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 import secrets
 import time
 
-from search.api.conversation.contract import SearchState
+from search.api.conversation.contract import OverviewRequest, SearchState
 
 
 class SessionError(Exception):
@@ -30,6 +30,9 @@ class Session:
     trace_attempt: int = 0
     capture_status: str = "disabled"
     deletion_status: str = "none"
+    # The latest turn's relevant datasets; one overview per turn version.
+    overview: OverviewRequest | None = None
+    overview_version: int | None = None
 
 
 class Sessions:
