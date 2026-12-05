@@ -1,6 +1,4 @@
-"""Single bounded operation; model text and exceptions never reach stdout."""
-
-from search.catalog.bundle import CatalogBundle
+"""Single bounded operation; model text and exceptions never leave it."""
 
 import json
 
@@ -17,17 +15,16 @@ from search.reranker.contract import (
     validate_order,
     validate_request,
 )
-from .shared.config import Settings
 from .shared.model_transport import ModelTransport
 from .shared.peers import service_address
 from search.serialization import strict_json
-from .shared.backend import SubprocessBackend
+from .shared.backend import LocalBackend
+from .shared.catalog import sealed_bundle
 from search.transport.http import HTTPRequest, UrllibTransport
-from .shared.worker_io import run_worker
 
 
 def run(operation, payload, settings):
-    if operation not in SubprocessBackend.operations:
+    if operation not in LocalBackend.operations:
         raise ValueError("unsupported operation")
     if operation == "rerank":
         if not settings.rerank_enabled:
@@ -71,10 +68,7 @@ def _ready(settings):
     """Check required catalog and models before optional reranker health."""
     from .retrieval.index import search
 
-    bundle = CatalogBundle.load(
-        settings.bundle_path,
-        expected_manifest_sha256=settings.manifest_sha256,
-    )
+    bundle = sealed_bundle(settings)
     # Both requests use the same query-only index and catalog authority.
     for conditions in ({}, {"time": {"start": "2025", "end": "2025"}}):
         search(
@@ -122,15 +116,3 @@ def _ready(settings):
             # Optional ranking may degrade without taking search offline.
             pass
     return result
-
-
-def main():
-    return run_worker(
-        lambda operation, payload: run(
-            operation, payload, Settings.from_environment()
-        )
-    )
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

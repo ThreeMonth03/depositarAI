@@ -1,6 +1,6 @@
 """Query one sealed OpenSearch catalog with shared lexical/vector filters."""
 
-from search.catalog.bundle import CatalogBundle
+from ..shared.catalog import sealed_bundle
 from search.catalog.codec import _json_wire_copy
 from search.catalog.embedding import MODEL, MODEL_DIGEST
 from search.catalog.query import normalize_query
@@ -229,9 +229,7 @@ def search(payload, settings):
     validate_conditions(conditions)
     if "bbox" in conditions:
         raise ValueError("geographic retrieval is not enabled")
-    bundle = CatalogBundle.load(
-        settings.bundle_path, expected_manifest_sha256=settings.manifest_sha256
-    )
+    bundle = sealed_bundle(settings)
     client = IndexClient(bundle)
     from .pipeline import retrieve
 

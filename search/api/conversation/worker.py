@@ -14,7 +14,6 @@ from .calendar import calendar_text
 from .time import RELATIVE_POLICY, relative_literals
 from ..retrieval.worker import RetrievalBackend, run as retrieval_run
 from ..shared.model_transport import ModelTransport
-from ..shared.worker_io import run_worker
 
 PROMPT = (
     "You are a bounded multi-turn search planner for depositar PUBLIC "
@@ -266,11 +265,8 @@ def plan(payload):
 
 class ConversationBackend(RetrievalBackend):
     operations = RetrievalBackend.operations | {"conversation_plan"}
-    worker_module = "search.api.conversation.worker"
 
-
-def main():
-    def dispatch(operation, payload):
+    def dispatch(self, operation, payload):
         if operation not in ConversationBackend.operations:
             raise ValueError("unsupported operation")
         return (
@@ -278,9 +274,3 @@ def main():
             if operation == "conversation_plan"
             else retrieval_run(operation, payload, Settings.from_environment())
         )
-
-    return run_worker(dispatch)
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

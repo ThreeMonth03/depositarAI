@@ -320,13 +320,13 @@ class SharedRequestPolicyTests(unittest.TestCase):
             ),
             (
                 "search/api/shared/backend.py",
-                "asyncio.wait_for(exchange(), timeout=timeout)",
-                "asyncio.wait_for(exchange(), timeout=timeout * 10)",
+                "asyncio.wait_for(future, timeout=timeout)",
+                "asyncio.wait_for(future, timeout=timeout * 10)",
             ),
             (
                 "search/api/shared/backend.py",
-                'worker_module = "search.api.worker"',
-                'worker_module = "search.api.other_worker"',
+                "from search.api.worker import run",
+                "from search.api.other_worker import run",
             ),
             (
                 "search/api/shared/backend.py",
@@ -573,7 +573,7 @@ class SharedRequestPolicyTests(unittest.TestCase):
                 "from synthetic import other as service_address",
             ),
             ("search/serialization.py", "strict_json = lambda raw: {}"),
-            ("search/api/shared/backend.py", "SubprocessBackend = object"),
+            ("search/api/shared/backend.py", "LocalBackend = object"),
             ("search/transport/http.py", "UrllibTransport = object"),
             (
                 "search/api/shared/model_transport.py",
@@ -627,7 +627,7 @@ class SharedRequestPolicyTests(unittest.TestCase):
             ),
             (
                 "search/api/shared/backend.py",
-                "SubprocessBackend.call = replacement",
+                "LocalBackend.call = replacement",
             ),
             ("search/api/worker.py", "json.dumps = replacement"),
             ("search/api/worker.py", "json.__dict__['dumps'] = replacement"),

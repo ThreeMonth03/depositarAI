@@ -244,12 +244,18 @@ class RetrievalEngine:
             result["warnings"].append("condition_filter_unavailable")
             return finish()
         found = await self.rerank_candidates(request, result, found, call)
-        found = ValidatedSearch(
-            found.rows[: request.top_k], found.query_sha256
-        )
-        result["cards"] = found.cards()
         states = result.get("_condition_states", {})
         parts = result.get("_condition_parts", {})
+        # A requested condition outranks relevance: confirmed matches come
+        # first, then unconfirmed results, each in their ranked order.
+        rows = sorted(
+            found.rows,
+            key=lambda row: states.get(row["dataset_id"]) == "unknown",
+        )
+        found = ValidatedSearch(
+            tuple(rows[: request.top_k]), found.query_sha256
+        )
+        result["cards"] = found.cards()
         for card in result["cards"]:
             card["condition_status"] = states.get(
                 card["dataset_id"], "not_checked"

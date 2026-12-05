@@ -516,12 +516,15 @@ class ConversationHTTPTests(unittest.TestCase):
         self.assertEqual(value["state"]["time"]["start"], "2025")
         self.assertEqual(value["state"]["formats"], format_state(["CSV"]))
         self.assertEqual(value["search"]["filter_scope"], "index_prefilter")
-        self.assertEqual(
-            value["search"]["cards"][0]["condition_status"], "unknown"
-        )
+        statuses = [c["condition_status"] for c in value["search"]["cards"]]
+        self.assertIn("unknown", statuses)
+        self.assertEqual(statuses, sorted(statuses, key="unknown".__eq__))
         self.assertIn("只要 CSV", self.backend.calls[0][1]["query"])
         self.assertEqual(self.backend.calls[2][1]["query"], "氣候")
-        self.assertEqual(value["search"]["cards"][0]["dataset_id"], IDS[0])
+        self.assertEqual(
+            value["search"]["cards"][statuses.index("unknown")]["dataset_id"],
+            IDS[0],
+        )
 
     def test_rejection_stops_before_planner(self):
         self.backend.scope = {"decision": "unsafe"}
@@ -819,7 +822,13 @@ class PlanningBoundaryTests(unittest.TestCase):
                             "rerank_unavailable",
                         ],
                     )
-                    self.assertEqual(result.search.cards[0].dataset_id, IDS[0])
+                    # Retrieval order is kept within each condition label.
+                    unknown = [
+                        card.dataset_id
+                        for card in result.search.cards
+                        if card.condition_status == "unknown"
+                    ]
+                    self.assertEqual(unknown[0], IDS[0])
 
     def test_planner_cancellation_releases_capacity(self):
         async def scenario():

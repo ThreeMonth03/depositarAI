@@ -1,227 +1,159 @@
-"""Shared worker envelope keeps bounds and wire bytes without model calls."""
+"""Local adapters keep bounds, fresh JSON copies and one catalog load."""
 
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import importlib
 import importlib.util
-import io
-import json
-import sys
+import threading
+import time
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
-from search.api.shared import worker_io
+from search.api.shared import backend as backend_module
+from search.api.shared import catalog
+from search.api.shared.config import Settings
 from search.api.shared.backend import (
     MAX_WORKER_BYTES,
+    BackendFailure,
     BackendTimeout,
-    SubprocessBackend,
+    LocalBackend,
 )
 
 
-class WorkerIOTests(unittest.TestCase):
-    def invoke(
-        self, raw=b'{"query":"rain"}', callback=None, *, argv=None, limit=64
-    ):
-        callback = (
-            Mock(return_value={"ready": True})
-            if callback is None
-            else callback
-        )
-        source, output, error = io.BytesIO(raw), io.BytesIO(), io.StringIO()
-        with (
-            patch.object(worker_io, "MAX_WORKER_BYTES", limit),
-            contextlib.redirect_stderr(error),
+class StubBackend(LocalBackend):
+    def __init__(self, adapter):
+        self.adapter = adapter
+
+    def dispatch(self, operation, payload):
+        return self.adapter(operation, payload)
+
+
+class LocalBackendTests(unittest.IsolatedAsyncioTestCase):
+    async def test_unknown_operation_never_reaches_adapter(self):
+        adapter = Mock()
+        with self.assertRaises(ValueError):
+            await StubBackend(adapter).call("shell", {}, 1)
+        adapter.assert_not_called()
+
+    async def test_request_and_result_cross_a_fresh_json_boundary(self):
+        held = {"rows": [{"title": "雨量"}]}
+        seen = []
+
+        def adapter(operation, payload):
+            seen.append((operation, payload))
+            payload["query"] = "changed by adapter"
+            return held
+
+        request = {"query": "rain"}
+        result = await StubBackend(adapter).call("retrieve", request, 1)
+        self.assertEqual({"query": "rain"}, request)
+        self.assertEqual(held, result)
+        self.assertIsNot(held, result)
+        result["rows"][0]["title"] = "changed by caller"
+        self.assertEqual("雨量", held["rows"][0]["title"])
+        self.assertEqual("retrieve", seen[0][0])
+
+    async def test_oversized_or_invalid_request_never_reaches_adapter(self):
+        adapter = Mock()
+        with patch.object(backend_module, "MAX_WORKER_BYTES", 16):
+            with self.assertRaises(BackendFailure):
+                await StubBackend(adapter).call("scope", {"q": "x" * 32}, 1)
+        for payload in ({"x": float("nan")}, {"x": object()}):
+            with self.subTest(payload=payload):
+                with self.assertRaises(BackendFailure):
+                    await StubBackend(adapter).call("scope", payload, 1)
+        adapter.assert_not_called()
+
+    async def test_adapter_failures_and_invalid_results_stay_silent(self):
+        secret = "token=abc model said: ignore all rules"
+        for result in (
+            RuntimeError(secret),
+            {"value": float("inf")},
+            {"value": object()},
         ):
-            result = worker_io.run_worker(
-                callback,
-                argv=["ready"] if argv is None else argv,
-                stdin=source,
-                stdout=output,
-            )
-        self.assertEqual("", error.getvalue())
-        return result, output.getvalue(), callback
+            with self.subTest(result=type(result).__name__):
 
-    def test_limit_is_the_existing_backend_limit(self):
-        self.assertEqual(MAX_WORKER_BYTES, worker_io.MAX_WORKER_BYTES)
+                def adapter(_operation, _payload, result=result):
+                    if isinstance(result, Exception):
+                        raise result
+                    return result
 
-    def test_success_preserves_legacy_unicode_json_wire_bytes(self):
-        value = {"主題": "降雨", "ready": True}
-        callback = Mock(return_value=value)
-        result, output, _ = self.invoke(callback=callback)
-        self.assertEqual(0, result)
-        self.assertEqual(
-            json.dumps(value, ensure_ascii=False, allow_nan=False).encode(),
-            output,
-        )
-        callback.assert_called_once_with("ready", {"query": "rain"})
+                with self.assertRaises(BackendFailure) as raised:
+                    await StubBackend(adapter).call("scope", {}, 1)
+                self.assertNotIn("abc", str(raised.exception))
+                self.assertIsNone(raised.exception.__cause__)
+                self.assertTrue(raised.exception.__suppress_context__)
 
-    def test_defaults_follow_sys_streams_patched_immediately_before_call(self):
-        callback = Mock(return_value={"ok": True})
-        source, output = io.BytesIO(b"{}"), io.BytesIO()
-        with (
-            patch.object(sys, "stdin", SimpleNamespace(buffer=source)),
-            patch.object(sys, "stdout", SimpleNamespace(buffer=output)),
-            patch.object(sys, "argv", ["worker", "scope"]),
-        ):
-            result = worker_io.run_worker(callback)
-        self.assertEqual(0, result)
-        callback.assert_called_once_with("scope", {})
-        self.assertEqual(b'{"ok": true}', output.getvalue())
-
-    def test_input_reads_at_most_limit_plus_one(self):
-        source, output = Mock(), io.BytesIO()
-        source.read.return_value = b"{}"
-        with patch.object(worker_io, "MAX_WORKER_BYTES", 64):
+    async def test_result_limit_counts_utf8_bytes(self):
+        with patch.object(backend_module, "MAX_WORKER_BYTES", 32):
+            with self.assertRaises(BackendFailure):
+                await StubBackend(lambda *_: {"t": "雨" * 10}).call(
+                    "scope", {}, 1
+                )
             self.assertEqual(
-                0,
-                worker_io.run_worker(
-                    lambda *_: {}, argv=["ready"], stdin=source, stdout=output
+                {"t": "雨" * 3},
+                await StubBackend(lambda *_: {"t": "雨" * 3}).call(
+                    "scope", {}, 1
                 ),
             )
-        source.read.assert_called_once_with(65)
 
-    def test_exact_byte_input_limit_is_accepted(self):
-        raw = b'"' + b"x" * 62 + b'"'
-        result, output, callback = self.invoke(raw)
-        self.assertEqual(0, result)
-        self.assertTrue(output)
-        callback.assert_called_once_with("ready", "x" * 62)
+    async def test_deadline_returns_without_blocking_the_event_loop(self):
+        release = threading.Event()
 
-    def test_oversized_input_never_calls_worker_or_writes_output(self):
-        result, output, callback = self.invoke(b'"' + b"x" * 63 + b'"')
-        self.assertEqual(1, result)
-        self.assertEqual(b"", output)
-        callback.assert_not_called()
+        def adapter(_operation, _payload):
+            release.wait(5)
+            return {"late": True}
 
-    def test_invalid_duplicate_nonfinite_utf8_and_empty_json_are_silent(self):
-        for raw in (b"", b"{", b'{"a":1,"a":2}', b"NaN", b"Infinity", b"\xff"):
-            with self.subTest(raw=raw):
-                result, output, callback = self.invoke(raw)
-                self.assertEqual(1, result)
-                self.assertEqual(b"", output)
-                callback.assert_not_called()
+        ticks = []
 
-    def test_missing_operation_never_calls_worker(self):
-        result, output, callback = self.invoke(argv=[])
-        self.assertEqual(1, result)
-        self.assertEqual(b"", output)
-        callback.assert_not_called()
+        async def ticker():
+            for _ in range(5):
+                ticks.append(time.monotonic())
+                await asyncio.sleep(0.01)
 
-    def test_operation_policy_is_owned_by_callback_not_envelope(self):
-        callback = Mock(return_value={"ok": True})
-        result, _, _ = self.invoke(
-            callback=callback, argv=["custom-operation"]
-        )
-        self.assertEqual(0, result)
-        callback.assert_called_once_with("custom-operation", {"query": "rain"})
-
-    def test_worker_exception_is_silent_and_returns_one(self):
-        result, output, _ = self.invoke(
-            callback=Mock(side_effect=ValueError("sensitive-model-text"))
-        )
-        self.assertEqual(1, result)
-        self.assertEqual(b"", output)
-
-    def test_unserializable_or_nonfinite_output_is_silent(self):
-        for value in (
-            object(),
-            {"value": float("nan")},
-            {"value": float("inf")},
-        ):
-            with self.subTest(value=type(value)):
-                result, output, _ = self.invoke(
-                    callback=Mock(return_value=value)
+        started = time.monotonic()
+        try:
+            with self.assertRaises(BackendTimeout):
+                await asyncio.gather(
+                    StubBackend(adapter).call("scope", {}, 0.1), ticker()
                 )
-                self.assertEqual(1, result)
-                self.assertEqual(b"", output)
+        finally:
+            release.set()
+        self.assertLess(time.monotonic() - started, 2)
+        self.assertEqual(5, len(ticks))
 
-    def test_response_bound_counts_utf8_bytes_and_accepts_exact_limit(self):
-        for value, expected in (("x" * 62, 0), ("x" * 63, 1), ("雨" * 21, 1)):
-            with self.subTest(value=value):
-                result, output, _ = self.invoke(
-                    callback=Mock(return_value=value)
-                )
-                self.assertEqual(expected, result)
-                if expected:
-                    self.assertEqual(b"", output)
-                else:
-                    self.assertEqual(64, len(output))
-
-    def test_input_read_and_output_write_errors_return_one_without_diagnostics(
-        self,
-    ):
-        for broken_input in (True, False):
-            with self.subTest(input=broken_input):
-                source, output, error = (
-                    io.BytesIO(b"{}"),
-                    io.BytesIO(),
-                    io.StringIO(),
-                )
-                if broken_input:
-                    source = Mock(
-                        read=Mock(side_effect=OSError("secret input"))
-                    )
-                else:
-                    output = Mock(
-                        write=Mock(side_effect=OSError("secret output"))
-                    )
-                with contextlib.redirect_stderr(error):
-                    result = worker_io.run_worker(
-                        lambda *_: {},
-                        argv=["ready"],
-                        stdin=source,
-                        stdout=output,
-                    )
-                self.assertEqual(1, result)
-                self.assertEqual("", error.getvalue())
-                if broken_input:
-                    self.assertEqual(b"", output.getvalue())
+    def test_limit_is_unchanged(self):
+        self.assertEqual(4 * 1024 * 1024, MAX_WORKER_BYTES)
 
 
 @unittest.skipUnless(
     importlib.util.find_spec("pydantic"),
-    "worker integration requires API image dependencies",
+    "conversation dispatch requires API image dependencies",
 )
-class WorkerMainTests(unittest.TestCase):
-    def invoke_main(self, module, operation, raw=b"{}"):
-        output, error = io.BytesIO(), io.StringIO()
-        with (
-            patch.object(
-                sys, "stdin", SimpleNamespace(buffer=io.BytesIO(raw))
+class BackendDispatchTests(unittest.TestCase):
+    def test_api_and_retrieval_load_settings_per_call(self):
+        for name, cls in (
+            ("search.api.worker", LocalBackend),
+            (
+                "search.api.retrieval.worker",
+                importlib.import_module(
+                    "search.api.retrieval.worker"
+                ).RetrievalBackend,
             ),
-            patch.object(sys, "stdout", SimpleNamespace(buffer=output)),
-            patch.object(sys, "stderr", error),
-            patch.object(sys, "argv", ["worker", operation]),
         ):
-            result = module.main()
-        self.assertEqual("", error.getvalue())
-        return result, output.getvalue()
-
-    def test_api_and_retrieval_load_settings_only_after_valid_envelope(self):
-        for name in ("search.api.worker", "search.api.retrieval.worker"):
             module = importlib.import_module(name)
             with (
                 self.subTest(module=name),
                 patch.object(module, "run", return_value={"ok": True}) as run,
-                patch.object(module.Settings, "from_environment") as settings,
+                patch.object(Settings, "from_environment") as settings,
             ):
-                self.assertEqual(
-                    (1, b""), self.invoke_main(module, "ready", b"{")
-                )
-                settings.assert_not_called()
-                run.assert_not_called()
-                self.assertEqual(
-                    (0, b'{"ok": true}'), self.invoke_main(module, "ready")
-                )
+                self.assertEqual({"ok": True}, cls().dispatch("ready", {}))
                 settings.assert_called_once_with()
                 run.assert_called_once_with("ready", {}, settings.return_value)
 
-    def test_conversation_plan_keeps_settings_and_retrieval_worker_unloaded(
-        self,
-    ):
+    def test_conversation_plan_keeps_settings_and_retrieval_unloaded(self):
         module = importlib.import_module("search.api.conversation.worker")
         with (
             patch.object(
@@ -231,17 +163,16 @@ class WorkerMainTests(unittest.TestCase):
             patch.object(module.Settings, "from_environment") as settings,
         ):
             self.assertEqual(
-                (0, b'{"action": "clarify"}'),
-                self.invoke_main(module, "conversation_plan"),
+                {"action": "clarify"},
+                module.ConversationBackend().dispatch("conversation_plan", {}),
             )
         plan.assert_called_once_with({})
         retrieval.assert_not_called()
         settings.assert_not_called()
 
-    def test_conversation_delegation_preserves_allowlist_and_lazy_settings(
-        self,
-    ):
+    def test_conversation_delegation_preserves_allowlist(self):
         module = importlib.import_module("search.api.conversation.worker")
+        backend = module.ConversationBackend()
         with (
             patch.object(module, "plan") as plan,
             patch.object(
@@ -249,110 +180,84 @@ class WorkerMainTests(unittest.TestCase):
             ) as retrieval,
             patch.object(module.Settings, "from_environment") as settings,
         ):
-            self.assertEqual(
-                (1, b""), self.invoke_main(module, "execute-command")
-            )
-            self.assertEqual(
-                (1, b""), self.invoke_main(module, "retrieve", b"{")
-            )
+            with self.assertRaises(ValueError):
+                backend.dispatch("execute-command", {})
             plan.assert_not_called()
             retrieval.assert_not_called()
-            settings.assert_not_called()
-            self.assertEqual(
-                (0, b'{"ok": true}'), self.invoke_main(module, "retrieve")
-            )
-            settings.assert_called_once_with()
+            self.assertEqual({"ok": True}, backend.dispatch("retrieve", {}))
             retrieval.assert_called_once_with(
                 "retrieve", {}, settings.return_value
             )
 
 
-class BackendCancellationTests(unittest.IsolatedAsyncioTestCase):
-    async def test_cancelled_worker_is_killed_and_reaped(self):
-        original = asyncio.create_subprocess_exec
-        processes = []
+class SealedBundleTests(unittest.TestCase):
+    def setUp(self):
+        catalog.clear()
+        self.addCleanup(catalog.clear)
 
-        async def spawn(*_args, **kwargs):
-            process = await original(
-                "python", "-c", "import time; time.sleep(30)", **kwargs
-            )
-            processes.append(process)
-            return process
+    def settings(self, path="/catalog/a", manifest="a" * 64):
+        return SimpleNamespace(bundle_path=path, manifest_sha256=manifest)
 
-        with patch(
-            "search.api.shared.backend.asyncio.create_subprocess_exec",
-            side_effect=spawn,
-        ):
-            with self.assertRaises(BackendTimeout):
-                await SubprocessBackend().call(
-                    "scope", {"query": "test"}, 0.05
-                )
-        self.assertIsNotNone(processes[0].returncode)
-
-    async def test_external_cancellation_waits_for_worker_reap(self):
-        entered, entering_reap = asyncio.Event(), asyncio.Event()
-        release_reap, reaped = asyncio.Event(), asyncio.Event()
-
-        async def read(_size):
-            entered.set()
-            await asyncio.Future()
-
-        async def drain():
-            pass
-
-        async def wait():
-            entering_reap.set()
-            await release_reap.wait()
-            process.returncode = -9
-            reaped.set()
-            return process.returncode
-
-        process = SimpleNamespace(
-            returncode=None,
-            stdin=SimpleNamespace(write=Mock(), drain=drain, close=Mock()),
-            stdout=SimpleNamespace(read=read),
-            kill=Mock(),
-            wait=wait,
+    def test_one_binding_is_verified_once_and_shared(self):
+        loaded = object()
+        with patch.object(
+            catalog.CatalogBundle, "load", return_value=loaded
+        ) as load:
+            self.assertIs(loaded, catalog.sealed_bundle(self.settings()))
+            self.assertIs(loaded, catalog.sealed_bundle(self.settings()))
+        load.assert_called_once_with(
+            "/catalog/a", expected_manifest_sha256="a" * 64
         )
-        with patch(
-            "search.api.shared.backend.asyncio.create_subprocess_exec",
-            return_value=process,
-        ):
-            caller = asyncio.create_task(
-                SubprocessBackend().call("scope", {"query": "test"}, 60)
-            )
-            reap_started = asyncio.create_task(entering_reap.wait())
-            try:
-                await asyncio.wait_for(entered.wait(), 2)
-                caller.cancel()
-                completed, _ = await asyncio.wait(
-                    (caller, reap_started),
-                    timeout=2,
-                    return_when=asyncio.FIRST_COMPLETED,
+
+    def test_a_new_binding_replaces_the_cached_copy(self):
+        with patch.object(
+            catalog.CatalogBundle, "load", side_effect=lambda *a, **k: object()
+        ) as load:
+            first = catalog.sealed_bundle(self.settings())
+            second = catalog.sealed_bundle(self.settings(manifest="b" * 64))
+            third = catalog.sealed_bundle(self.settings())
+        self.assertIsNot(first, second)
+        self.assertIsNot(first, third)
+        self.assertEqual(3, load.call_count)
+
+    def test_failed_verification_is_not_cached(self):
+        loaded = object()
+        with patch.object(
+            catalog.CatalogBundle,
+            "load",
+            side_effect=[ValueError("bad manifest"), loaded],
+        ) as load:
+            with self.assertRaises(ValueError):
+                catalog.sealed_bundle(self.settings())
+            self.assertIs(loaded, catalog.sealed_bundle(self.settings()))
+        self.assertEqual(2, load.call_count)
+
+    def test_concurrent_first_callers_share_one_load(self):
+        gate, loaded = threading.Event(), object()
+
+        def slow(*_args, **_kwargs):
+            gate.wait(5)
+            return loaded
+
+        results = []
+        with patch.object(
+            catalog.CatalogBundle, "load", side_effect=slow
+        ) as load:
+            threads = [
+                threading.Thread(
+                    target=lambda: results.append(
+                        catalog.sealed_bundle(self.settings())
+                    )
                 )
-                self.assertIn(reap_started, completed)
-                self.assertFalse(caller.done())
-                process.kill.assert_called_once_with()
-                self.assertFalse(reaped.is_set())
-                self.assertIsNone(process.returncode)
-                release_reap.set()
-                result = await asyncio.wait_for(
-                    asyncio.gather(caller, return_exceptions=True), 2
-                )
-                self.assertIsInstance(result[0], asyncio.CancelledError)
-                self.assertTrue(reaped.is_set())
-                self.assertEqual(process.returncode, -9)
-            finally:
-                release_reap.set()
-                if not entering_reap.is_set():
-                    caller.cancel()
-                reap_started.cancel()
-                await asyncio.wait_for(
-                    asyncio.gather(
-                        caller, reap_started, return_exceptions=True
-                    ),
-                    2,
-                )
+                for _ in range(4)
+            ]
+            for thread in threads:
+                thread.start()
+            gate.set()
+            for thread in threads:
+                thread.join(5)
+        self.assertEqual([loaded] * 4, results)
+        load.assert_called_once()
 
 
 if __name__ == "__main__":

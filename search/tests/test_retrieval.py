@@ -20,7 +20,7 @@ from search.api.retrieval.worker import RetrievalBackend, run as worker_run
 from search.api.shared.backend import (
     BackendFailure,
     BackendTimeout,
-    SubprocessBackend,
+    LocalBackend,
 )
 from search.api.shared.config import Settings
 from search.reranker.contract import MODEL_REVISION, REQUEST_DEADLINE_S
@@ -495,12 +495,12 @@ class RetrievalBoundaryTests(unittest.TestCase):
 
     def test_worker_allowlist_contains_only_current_operations(self):
         self.assertEqual(
-            SubprocessBackend.operations,
+            LocalBackend.operations,
             {"scope", "retrieve", "rerank", "ready"},
         )
         self.assertEqual(
             RetrievalBackend.operations,
-            SubprocessBackend.operations | {"condition_states"},
+            LocalBackend.operations | {"condition_states"},
         )
         for operation, payload in (
             ("plan", {}),

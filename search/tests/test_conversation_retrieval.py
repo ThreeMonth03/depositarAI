@@ -116,6 +116,41 @@ class ConversationRetrievalTests(unittest.TestCase):
         self.assertEqual(value["condition_counts"]["match"], 0)
         self.assertIn("unknown_condition_results_retained", value["warnings"])
 
+    def test_confirmed_matches_rank_before_unconfirmed_results(self):
+        original = self.backend.call
+        unknown = set()
+
+        async def mixed(operation, payload, timeout):
+            value = await original(operation, payload, timeout)
+            if operation == "condition_states":
+                for index, key in enumerate(value["states"]):
+                    if index % 2 == 0:
+                        unknown.add(key)
+                        value["states"][key] = "unknown"
+                        value["parts"][key] = dict.fromkeys(
+                            value["parts"][key], "unknown"
+                        )
+            if operation == "rerank":
+                self.reranked = list(value)
+            return value
+
+        self.backend.call = mixed
+        response = self.fixture.turn(top_k=3)
+        self.assertEqual(response.status_code, 200, response.text)
+        cards = response.json()["search"]["cards"]
+        statuses = [card["condition_status"] for card in cards]
+        self.assertEqual("match", statuses[0])
+        self.assertIn("unknown", statuses)
+        self.assertEqual(
+            statuses, sorted(statuses, key=lambda status: status == "unknown")
+        )
+        ids = [card["dataset_id"] for card in cards]
+        self.assertEqual(
+            {i for i in ids if i in unknown},
+            {ids[i] for i, s in enumerate(statuses) if s == "unknown"},
+        )
+        self.assertEqual([1, 2, 3], [card["rank"] for card in cards])
+
     def test_clearing_the_last_condition_keeps_the_same_retrieval_operation(
         self,
     ):
@@ -250,8 +285,18 @@ class ConversationConditionRegressionTests(unittest.TestCase):
             time={"start": "2020", "end": "2025"},
         )
         self.assertEqual(
-            [card["dataset_id"] for card in first["search"]["cards"]],
-            [IDS[5], IDS[4], IDS[3], IDS[2], IDS[1], IDS[0]],
+            [
+                (IDS.index(card["dataset_id"]), card["condition_status"])
+                for card in first["search"]["cards"]
+            ],
+            [
+                (5, "match"),
+                (1, "match"),
+                (0, "match"),
+                (4, "unknown"),
+                (3, "unknown"),
+                (2, "unknown"),
+            ],
         )
         second = self.turn(
             "我要2024年的",
@@ -288,26 +333,30 @@ class ConversationConditionRegressionTests(unittest.TestCase):
             [(c["dataset_id"], c["condition_status"]) for c in cards],
             [
                 (IDS[5], "match"),
+                (IDS[0], "match"),
                 (IDS[4], "unknown"),
                 (IDS[3], "unknown"),
                 (IDS[2], "unknown"),
-                (IDS[0], "match"),
             ],
         )
         self.assertEqual(
             [c["temporal_coverage"] for c in cards],
             [
                 {"start": "2024", "end": "2024", "status": "complete"},
+                {"start": "2020", "end": "2025", "status": "complete"},
                 {"start": "2024-02-30", "end": "2024", "status": "invalid"},
                 {"start": None, "end": None, "status": "absent"},
                 {"start": "2024", "end": None, "status": "partial"},
-                {"start": "2020", "end": "2025", "status": "complete"},
             ],
         )
         self.assertIn("unknown_condition_results_retained", search["warnings"])
-        self.assertEqual(cards[-1]["resource_context"], [context])
+        self.assertEqual(cards[1]["resource_context"], [context])
         self.assertTrue(
-            all(card["resource_context"] == [] for card in cards[:-1])
+            all(
+                card["resource_context"] == []
+                for index, card in enumerate(cards)
+                if index != 1
+            )
         )
 
     def test_year_and_format_refinements_preserve_the_other_condition(self):
@@ -332,10 +381,10 @@ class ConversationConditionRegressionTests(unittest.TestCase):
                 for c in second["search"]["cards"]
             ],
             [
+                (IDS[0], "match"),
                 (IDS[4], "unknown"),
                 (IDS[3], "unknown"),
                 (IDS[2], "unknown"),
-                (IDS[0], "match"),
             ],
         )
         third = self.turn(
@@ -376,9 +425,20 @@ class ConversationConditionRegressionTests(unittest.TestCase):
         )
         self.assertIsNone(second["state"]["time"])
         self.assertEqual(second["state"]["formats"], formats(["CSV"]))
-        self.assertEqual(second["search"]["cards"][0]["dataset_id"], IDS[6])
         self.assertEqual(
-            second["search"]["cards"][0]["condition_status"], "unknown"
+            [
+                (IDS.index(c["dataset_id"]), c["condition_status"])
+                for c in second["search"]["cards"]
+            ],
+            # Confirmed CSV matches first; the possible CSV dataset stays.
+            [
+                (4, "match"),
+                (3, "match"),
+                (2, "match"),
+                (1, "match"),
+                (0, "match"),
+                (6, "unknown"),
+            ],
         )
         third = self.turn(
             "不限格式",

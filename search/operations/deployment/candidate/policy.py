@@ -57,7 +57,7 @@ WIRE_IMPORTS = {
         "validate_request",
         "service_address",
         "strict_json",
-        "SubprocessBackend",
+        "LocalBackend",
         "ModelTransport",
         "HTTPRequest",
         "UrllibTransport",
@@ -76,7 +76,7 @@ WIRE_IMPORTS = {
     "search/api/shared/backend.py": (
         "asyncio",
         "json",
-        "sys",
+        "ThreadPoolExecutor",
         "strict_json",
     ),
     "search/api/shared/model_transport.py": (
@@ -110,7 +110,8 @@ WIRE_NODES = {
     "search/api/shared/backend.py": (
         (ast.ClassDef, "BackendFailure"),
         (ast.ClassDef, "BackendTimeout"),
-        (ast.ClassDef, "SubprocessBackend"),
+        (ast.FunctionDef, "_bounded"),
+        (ast.ClassDef, "LocalBackend"),
     ),
     "search/transport/http.py": (
         (ast.ClassDef, "HTTPRequest"),
@@ -131,7 +132,10 @@ WIRE_DECLARATIONS = {
 }
 WIRE_ASSIGNMENTS = {
     "search/reranker/contract.py": tuple(RERANKER_FIELDS.values()),
-    "search/api/shared/backend.py": ("MAX_WORKER_BYTES",),
+    "search/api/shared/backend.py": (
+        "MAX_WORKER_BYTES",
+        "MAX_WORKER_THREADS",
+    ),
 }
 BINDING_FIELDS = {
     "arg": "arg",
