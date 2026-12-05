@@ -1,5 +1,7 @@
 import { safeDatasetUrl } from "../api";
 import type {
+  Card,
+  FormatCondition,
   Reply,
   SearchConditions,
   SearchState,
@@ -17,12 +19,14 @@ type ExportItem = {
   resource_formats: string[];
   temporal_coverage: TemporalCoverage;
   condition_status: "match" | "unknown" | "not_checked";
+  condition_parts: Card["condition_parts"];
   metadata_modified: string;
 };
 
 export type ResultExportSnapshot = {
   metadata: {
-    schema_version: 1;
+    // 2: conditions-v1 format groups and per-condition labels.
+    schema_version: 2;
     scope: "displayed_top_k";
     turn_version: number;
     requested_top_k: number;
@@ -68,6 +72,34 @@ function strings(value: unknown, maximum = 256): string[] {
   return value.map((item) => text(item, 512));
 }
 
+function formats(value: unknown): FormatCondition | null {
+  if (value === null) return null;
+  const source = record(value);
+  if (
+    Object.keys(source).length !== 3 ||
+    (source.mode !== "any" && source.mode !== "all")
+  )
+    throw new ResultExportError("invalid_metadata");
+  return {
+    mode: source.mode,
+    include: strings(source.include, 4),
+    exclude: strings(source.exclude, 4),
+  };
+}
+
+function parts(value: Card["condition_parts"]): Card["condition_parts"] {
+  const result: Card["condition_parts"] = {};
+  for (const [field, label] of Object.entries(record(value))) {
+    if (
+      (field !== "time" && field !== "formats") ||
+      (label !== "match" && label !== "unknown")
+    )
+      throw new ResultExportError("invalid_metadata");
+    result[field] = label;
+  }
+  return result;
+}
+
 function endpoint(value: unknown): string | null {
   return value === null ? null : text(value, 128);
 }
@@ -104,7 +136,7 @@ function conditions(value: unknown): SearchConditions {
       endpoints: "inclusive",
     };
   }
-  return { time, place: null, formats: strings(source.formats, 8) };
+  return { time, place: null, formats: formats(source.formats) };
 }
 
 function state(value: SearchState): SearchState {
@@ -117,7 +149,7 @@ function state(value: SearchState): SearchState {
             start: endpoint(value.time.start),
             end: endpoint(value.time.end),
           },
-    formats: strings(value.formats, 8),
+    formats: formats(value.formats),
     ...(value.unapplied_time
       ? {
           unapplied_time: {
@@ -180,12 +212,13 @@ export function createResultExport(
           status: card.temporal_coverage.status,
         },
         condition_status: card.condition_status,
+        condition_parts: parts(card.condition_parts),
         metadata_modified: text(card.metadata_modified, 128),
       };
     });
     return {
       metadata: {
-        schema_version: 1,
+        schema_version: 2,
         scope: "displayed_top_k",
         turn_version: reply.version,
         requested_top_k: requestedTopK,
@@ -232,6 +265,7 @@ const CSV_FIELDS = [
   "coverage_start",
   "coverage_end",
   "condition_status",
+  "condition_parts_json",
   "metadata_modified",
 ] as const;
 
@@ -267,7 +301,11 @@ export function serializeResultExport(
   } else {
     const rows: (string | number | null)[][] = [
       [...CSV_FIELDS],
-      ["metadata", JSON.stringify(metadata), ...Array(11).fill("")],
+      [
+        "metadata",
+        JSON.stringify(metadata),
+        ...Array(CSV_FIELDS.length - 2).fill(""),
+      ],
       ...snapshot.items.map((item) => [
         "dataset",
         "",
@@ -281,6 +319,7 @@ export function serializeResultExport(
         item.temporal_coverage.start,
         item.temporal_coverage.end,
         item.condition_status,
+        JSON.stringify(item.condition_parts),
         item.metadata_modified,
       ]),
     ];
