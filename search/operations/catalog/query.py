@@ -14,6 +14,9 @@ import os
 import re
 import uuid
 
+from search.catalog.inventory import InventorySnapshot
+from search.catalog.vectors import VectorProgressSnapshot
+
 from search.operations.catalog import (
     access,
     connection,
@@ -369,6 +372,37 @@ def _authority_identity(context, identity, runtime, projected, indexed):
     }
 
 
+def _vectors_and_projection(client, bundle, index):
+    """Return the verify_vectors and verify_projection reports from one scan.
+
+    A projected scan checks every field the vector scan checks, so reading
+    every document once proves both. This stays out of projection.py: that
+    file is a catalog recipe input compared byte for byte, and any edit there
+    makes every staged catalog incompatible with the new revision.
+    """
+    projection._bundle(bundle)
+    projection.require_index(index)
+    max_url_length = max(len(row["url"]) for row in bundle.documents)
+    mapping = {"projected": True, "max_url_length": max_url_length}
+    projection._mapping(client, index, **mapping)
+    _rows, chunks, digest = projection._inventory(
+        client, bundle, index, projected=True
+    )
+    projection._mapping(client, index, **mapping)
+    entries = bundle.expected_inventory_entries
+    state = VectorProgressSnapshot(
+        InventorySnapshot(entries), done_entries=entries, pending_entries=()
+    )
+    vectors = {
+        **projection._vector_report(bundle, index, chunks, digest),
+        "acl_verified": True,
+        "done_count": state.inventory.count,
+        "pending_count": 0,
+        "after_state_sha256": state.sha256,
+    }
+    return vectors, projection._report(bundle, index, chunks, digest, 0)
+
+
 @phase_timer.timed("query_authority")
 def verify_authority(
     context,
@@ -396,9 +430,7 @@ def verify_authority(
     root = context["root"] / "query-access"
     catalog = authority["catalog_identity"]
     index = catalog["physical_index"]
-    scan, projected = projection.verify_vectors_and_projection(
-        client, context["bundle"], index
-    )
+    scan, projected = _vectors_and_projection(client, context["bundle"], index)
     ready = _read(root, "ready.json")
     if type(ready) is not dict:
         raise RuntimeError("catalog_query_receipt_changed")

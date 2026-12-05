@@ -253,6 +253,10 @@ inventory、helper cleanup 與完整 journal，才回報本次沒有新增 pass�
   `product_release_candidate_source_changed` 或
   `product_gateway_candidate_source_changed`；這時須完整 `stage-catalog`。
 - release、gateway 與 query 的實際 runtime、映像與權限仍照常重新核對。
+- 比對範圍是 `search/operations/catalog/backend.py` 列出的 catalog 產生來源。除了
+  `vectors.py` 只比對 `_recipe` 函式之外，其餘檔案逐 byte 比對，連註解都算變更。
+  只用來驗證的程式不要放進這些檔案，例如 `projection.py`；否則每個已 staged 的
+  catalog 都會被判定不相容，更新時就必須重建 catalog。
 
 `start-release`、`prepare-gateway` 與 `activate-gateway` 的輸出另含 `phase_timings`：
 主要驗證階段（例如 `query_authority`、`model_files`、`release_verification`、
