@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import re
 import stat
+import time
 
 from search.catalog.bundle import CatalogBundle
 from search.operations.config import ProductConfig
@@ -265,11 +266,14 @@ def status(config: ProductConfig):
             else None
         )
         operations = operation_receipts(store)
+        from search.operations import withdrawals
+
         return {
             "schema_version": 1,
             **classify_local_state(store, operations),
             "candidate": candidate,
             "operations": operations,
+            "withdrawals": withdrawals.summary(store),
             "runtime_verified": False,
         }
 
@@ -1358,6 +1362,103 @@ def retire_receipts(config: ProductConfig):
 
     with locked_state(config) as store:
         return teardown.retire_receipts(config, store)
+
+
+def withdraw_dataset(
+    config: ProductConfig, *, dataset_id, repo_root=ROOT, clock=None
+):
+    """Withdraw one catalogued dataset from results until restored."""
+    from search.operations import withdrawals
+
+    return _change_withdrawals(
+        config,
+        "withdraw-dataset",
+        repo_root,
+        lambda store: withdrawals.withdrawal(
+            store, dataset_id, now=(clock or time.time)()
+        ),
+        "withdrawn",
+    )
+
+
+def restore_dataset(config: ProductConfig, *, dataset_id, repo_root=ROOT):
+    """Return one withdrawn dataset to results."""
+    from search.operations import withdrawals
+
+    return _change_withdrawals(
+        config,
+        "restore-dataset",
+        repo_root,
+        lambda store: withdrawals.restoration(store, dataset_id),
+        "restored",
+    )
+
+
+def _change_withdrawals(config, name, repo_root, plan, action):
+    from search.operations import withdrawals
+
+    source_revision = revision(repo_root)
+    with locked_state(config) as store:
+        previous, datasets = plan(store)
+        with operation(store, name, source_revision):
+            report = withdrawals.publish(store, previous, datasets, action)
+            _require_revision(source_revision, repo_root)
+            return report
+
+
+def check_visibility(
+    config: ProductConfig,
+    *,
+    repo_root=ROOT,
+    names=None,
+    state=None,
+    clock=None,
+):
+    """Apply upstream withdrawals and reappearances to the withdrawal list.
+
+    A busy product lock skips this run, so a timer never waits behind a
+    deployment. Receipts are written only when the list changes.
+    """
+    from search.operations import withdrawals
+    from search.operations.metadata import visibility
+
+    source_revision = revision(repo_root)
+    try:
+        with locked_state(config) as store:
+            now = (clock or time.time)()
+            try:
+                plan = withdrawals.plan_check(
+                    store,
+                    names=names or visibility.public_names,
+                    state=state or visibility.dataset_state,
+                    now=now,
+                    deadline=time.monotonic() + withdrawals.CHECK_SECONDS,
+                )
+            except withdrawals.WithdrawalError as error:
+                withdrawals.record_check(
+                    store,
+                    {"status": "failed", "error_code": error.args[0]},
+                    now=now,
+                )
+                raise
+            if plan["withdraw"] or plan["restore"]:
+                with operation(store, "check-visibility", source_revision):
+                    report = withdrawals.apply_check(store, plan)
+                    _require_revision(source_revision, repo_root)
+            else:
+                report = withdrawals.apply_check(store, plan)
+            withdrawals.record_check(store, report, now=now)
+            return report
+    except ValueError as error:
+        if type(error) is not ValueError or error.args != (
+            "product_operation_busy",
+        ):
+            raise
+        return {
+            "schema_version": 1,
+            "status": "skipped",
+            "reason": "product_operation_busy",
+        }
 
 
 def up_private(

@@ -196,6 +196,22 @@ def _lifecycle_error_policy(_owner):
     return lifecycle_errors.ProductLifecycleError, lifecycle_errors.ERROR_CODES
 
 
+# Commands that act on one named target: lifecycle function, its keyword
+# and the option that supplies it.
+_NAMED_TARGETS = {
+    "stop-release": ("stop_release", "slot", "release"),
+    "stop-inference": ("stop_inference", "slot", "inference"),
+    "withdraw-dataset": ("withdraw_dataset", "dataset_id", "dataset_id"),
+    "restore-dataset": ("restore_dataset", "dataset_id", "dataset_id"),
+}
+
+
+def _withdrawal_error_policy(_owner):
+    from search.operations import withdrawals
+
+    return withdrawals.WithdrawalError, withdrawals.ERROR_CODES
+
+
 def _teardown_error_policy(_owner):
     from search.operations.deployment import teardown
 
@@ -279,6 +295,10 @@ _ERROR_POLICIES = {
     ),
     "search.operations.lifecycle_errors": (None, _lifecycle_error_policy),
     "search.operations.deployment.teardown": (None, _teardown_error_policy),
+    "search.operations.withdrawals": (
+        frozenset({"check-visibility", "withdraw-dataset", "restore-dataset"}),
+        _withdrawal_error_policy,
+    ),
     "search.operations.deployment.gateway.preparation": (
         _GATEWAY_COMMANDS,
         _gateway_error_policy,
@@ -611,6 +631,20 @@ def parser():
         help="inference slot name under inference/",
     )
     commands.add_parser(
+        "check-visibility",
+        help=(
+            "withdraw catalogued datasets that the public source no longer "
+            "shows and restore those public again; an anomaly changes "
+            "nothing and exits 1"
+        ),
+    )
+    for name, text in (
+        ("withdraw-dataset", "withdraw one catalogued dataset until restored"),
+        ("restore-dataset", "return one withdrawn dataset to results"),
+    ):
+        command = commands.add_parser(name, help=text)
+        command.add_argument("--dataset-id", required=True)
+    commands.add_parser(
         "retire-receipts",
         help=(
             "archive finished and acknowledged failed operation receipts; "
@@ -880,13 +914,15 @@ def _runtime_report(options):
             scanner=options.scanner,
             include_models=not options.external_models,
         )
-    elif options.command == "stop-release":
-        return lifecycle.stop_release(config, slot=options.release)
-    elif options.command == "stop-inference":
-        return lifecycle.stop_inference(config, slot=options.inference)
+    elif options.command in _NAMED_TARGETS:
+        action, keyword, option = _NAMED_TARGETS[options.command]
+        return getattr(lifecycle, action)(
+            config, **{keyword: getattr(options, option)}
+        )
     actions = {
         "stop-gateway": lifecycle.stop_gateway,
         "retire-receipts": lifecycle.retire_receipts,
+        "check-visibility": lifecycle.check_visibility,
         "prepare-secrets": lifecycle.prepare_secrets,
         "start-inference": lifecycle.start_inference,
         "start-release": lifecycle.start_release,
@@ -1020,6 +1056,8 @@ def _exit_status(options, report):
         return 0
     if report.get("status") == "checkpoint":
         return 2
+    if options.command == "check-visibility":
+        return 1 if report.get("status") == "anomaly" else 0
     return 1 if report.get("status") in {"blocked", "recovery_required"} else 0
 
 

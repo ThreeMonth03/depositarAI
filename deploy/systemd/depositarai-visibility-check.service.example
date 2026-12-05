@@ -1,0 +1,16 @@
+[Unit]
+Description=Withdraw depositar AI results that are no longer public
+
+[Service]
+Type=oneshot
+WorkingDirectory=/absolute/pinned/operator-source
+ExecStart=/usr/bin/python3 -I -S -B /absolute/pinned/operator-source/scripts/depositarai.py --config /absolute/private/product.json check-visibility
+TimeoutStartSec=300
+TimeoutStopSec=10
+KillMode=control-group
+UMask=0077
+NoNewPrivileges=yes
+Restart=no
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=depositarai-visibility-check

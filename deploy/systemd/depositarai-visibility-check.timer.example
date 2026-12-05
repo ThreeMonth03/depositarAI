@@ -1,0 +1,12 @@
+[Unit]
+Description=Check every hour whether catalogued datasets are still public
+
+[Timer]
+OnStartupSec=10min
+OnUnitActiveSec=1h
+RandomizedDelaySec=5min
+AccuracySec=1min
+Unit=depositarai-visibility-check.service
+
+[Install]
+WantedBy=timers.target
