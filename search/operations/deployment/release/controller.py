@@ -806,6 +806,153 @@ def _verify_completed(
             os.close(parent_fd)
 
 
+def _require_no_runtime(docker, compose):
+    if any(runtime_docker.project_inventory(docker, compose["name"])):
+        raise ReleaseError("release_existing_runtime_not_adopted")
+
+
+def _require_fresh_start(store, docker, compose, slot_count):
+    if slot_count >= inference.MAX_SLOTS:
+        raise ReleaseError("release_retention_limit")
+    try:
+        prior = store.read("release-candidate.json")
+    except FileNotFoundError:
+        prior = None
+    if type(prior) is dict and prior.get("project") == compose["name"]:
+        raise ReleaseError("release_partial_state_recovery_required")
+    _require_no_runtime(docker, compose)
+
+
+def _start_services(config, inputs, parent_fd, slot_fd, name, gpu_runner):
+    host, identity = inputs.host, inputs.identity
+    docker, compose = host.docker, host.compose
+    parent = config.state_root / "releases"
+    for filename, value in (
+        ("started.json", identity),
+        ("compose.json", compose),
+    ):
+        private_io.write_json(
+            slot_fd,
+            filename,
+            value,
+            max_bytes=image_build.MAX_RECORD_BYTES,
+        )
+    prefix = [
+        "compose",
+        "--env-file",
+        "/dev/null",
+        "--project-directory",
+        str(parent / name),
+        "--project-name",
+        compose["name"],
+        "--file",
+        str(parent / name / "compose.json"),
+    ]
+    docker.call([*prefix, "config", "--quiet"])
+    _same(image_build._record(slot_fd, "started.json"), identity)
+    _same(image_build._record(slot_fd, "compose.json"), compose)
+    host.observe()
+    inference._gpu(
+        config,
+        inference_runtime.ownership_proofs(
+            host.inference_compose, host.last[0], host.inference_images
+        ),
+        gpu_runner,
+    )
+    _require_no_runtime(docker, compose)
+    private_io.verify_directory(parent_fd, parent)
+    private_io.verify_directory(slot_fd, parent / name)
+    docker.call(
+        [
+            *prefix,
+            "up",
+            "--detach",
+            "--no-build",
+            "--pull",
+            "never",
+            "--wait",
+            "--wait-timeout",
+            "600",
+            *sorted(release_runtime.SERVICES),
+        ],
+        timeout=660,
+    )
+    snapshot = host.collect(clients=True)
+    host.lease = host.make_lease(snapshot)
+    host.observe(snapshot=snapshot)
+    private_io.write_json(
+        slot_fd,
+        "lease.json",
+        host.lease,
+        max_bytes=image_build.MAX_RECORD_BYTES,
+    )
+
+
+def _accept_probe(inputs, revision, proof):
+    identity = inputs.identity
+    try:
+        probe = release_probe.verify_private_release(
+            inputs.host.docker,
+            proof["container_ids"],
+            revision=revision,
+            bundle_id=identity["bundle_id"],
+            manifest_sha256=identity["manifest_sha256"],
+        )
+    except release_probe.ReleaseProbeError:
+        raise ReleaseError("release_acceptance_probe_failed") from None
+    for field in (
+        "model_warmup_verified",
+        "readiness_verified",
+        "two_turn_search_verified",
+        "session_reset_verified",
+    ):
+        if probe.get(field) is not True:
+            raise ReleaseError("release_acceptance_blocked")
+    if (
+        probe.get("status") != "ready"
+        or probe.get("search_quality_verified") is not False
+        or probe.get("gateway_verified") is not False
+    ):
+        raise ReleaseError("release_acceptance_invalid")
+
+
+def _recheck_after_acceptance(config, context, inputs, proof, gpu_runner):
+    host = inputs.host
+    _same(
+        query.verify_authority(context, observe_runtime=host.observe),
+        inputs.authority,
+    )
+    _same(
+        host.last[1],
+        proof,
+        "release_runtime_changed_during_acceptance",
+    )
+    inference._gpu(
+        config,
+        inference_runtime.ownership_proofs(
+            host.inference_compose, host.last[0], host.inference_images
+        ),
+        gpu_runner,
+    )
+    inputs.refresh()
+    host.observe()
+    _same(
+        host.last[1],
+        proof,
+        "release_runtime_changed_during_acceptance",
+    )
+
+
+def _publish_completion(store, slot_fd, result):
+    private_io.write_json(
+        slot_fd,
+        "complete.json",
+        result,
+        max_bytes=image_build.MAX_RECORD_BYTES,
+    )
+    store.write("release-candidate.json", result, replace=True)
+
+
 def _start(
     config,
     store,
@@ -831,9 +978,7 @@ def _start(
             deadline,
         )
         host, identity = inputs.host, inputs.identity
-        docker, compose = host.docker, host.compose
-        gpu_compose, gpu_images = host.inference_compose, host.inference_images
-        name = compose["name"].removeprefix("depositar-ai-")
+        name = host.compose["name"].removeprefix("depositar-ai-")
         parent = config.state_root / "releases"
         parent_fd = private_io.open_child_directory(
             store.fd, "releases", create="releases" not in os.listdir(store.fd)
@@ -847,23 +992,9 @@ def _start(
                 slot_fd = private_io.open_child_directory(parent_fd, name)
                 completed = _load_completed(slot_fd, inputs)
             else:
-                if len(names) >= inference.MAX_SLOTS:
-                    raise ReleaseError("release_retention_limit")
-                try:
-                    prior = store.read("release-candidate.json")
-                except FileNotFoundError:
-                    prior = None
-                if (
-                    type(prior) is dict
-                    and prior.get("project") == compose["name"]
-                ):
-                    raise ReleaseError(
-                        "release_partial_state_recovery_required"
-                    )
-                if any(
-                    runtime_docker.project_inventory(docker, compose["name"])
-                ):
-                    raise ReleaseError("release_existing_runtime_not_adopted")
+                _require_fresh_start(
+                    store, host.docker, host.compose, len(names)
+                )
             _verify_runtime(config, context, inputs, gpu_runner)
 
             if not reused:
@@ -872,67 +1003,8 @@ def _start(
                 slot_fd = private_io.open_child_directory(
                     parent_fd, name, create=True
                 )
-                for filename, value in (
-                    ("started.json", identity),
-                    ("compose.json", compose),
-                ):
-                    private_io.write_json(
-                        slot_fd,
-                        filename,
-                        value,
-                        max_bytes=image_build.MAX_RECORD_BYTES,
-                    )
-                prefix = [
-                    "compose",
-                    "--env-file",
-                    "/dev/null",
-                    "--project-directory",
-                    str(parent / name),
-                    "--project-name",
-                    compose["name"],
-                    "--file",
-                    str(parent / name / "compose.json"),
-                ]
-                docker.call([*prefix, "config", "--quiet"])
-                _same(image_build._record(slot_fd, "started.json"), identity)
-                _same(image_build._record(slot_fd, "compose.json"), compose)
-                host.observe()
-                inference._gpu(
-                    config,
-                    inference_runtime.ownership_proofs(
-                        gpu_compose, host.last[0], gpu_images
-                    ),
-                    gpu_runner,
-                )
-                if any(
-                    runtime_docker.project_inventory(docker, compose["name"])
-                ):
-                    raise ReleaseError("release_existing_runtime_not_adopted")
-                private_io.verify_directory(parent_fd, parent)
-                private_io.verify_directory(slot_fd, parent / name)
-                docker.call(
-                    [
-                        *prefix,
-                        "up",
-                        "--detach",
-                        "--no-build",
-                        "--pull",
-                        "never",
-                        "--wait",
-                        "--wait-timeout",
-                        "600",
-                        *sorted(release_runtime.SERVICES),
-                    ],
-                    timeout=660,
-                )
-                snapshot = host.collect(clients=True)
-                host.lease = host.make_lease(snapshot)
-                host.observe(snapshot=snapshot)
-                private_io.write_json(
-                    slot_fd,
-                    "lease.json",
-                    host.lease,
-                    max_bytes=image_build.MAX_RECORD_BYTES,
+                _start_services(
+                    config, inputs, parent_fd, slot_fd, name, gpu_runner
                 )
             else:
                 host.observe()
@@ -941,52 +1013,9 @@ def _start(
             if reused:
                 _same(completed, result, "release_completed_runtime_changed")
                 _same(store.read("release-candidate.json"), result)
-            try:
-                probe = release_probe.verify_private_release(
-                    docker,
-                    proof["container_ids"],
-                    revision=revision,
-                    bundle_id=identity["bundle_id"],
-                    manifest_sha256=identity["manifest_sha256"],
-                )
-            except release_probe.ReleaseProbeError:
-                raise ReleaseError("release_acceptance_probe_failed") from None
-            for field in (
-                "model_warmup_verified",
-                "readiness_verified",
-                "two_turn_search_verified",
-                "session_reset_verified",
-            ):
-                if probe.get(field) is not True:
-                    raise ReleaseError("release_acceptance_blocked")
-            if (
-                probe.get("status") != "ready"
-                or probe.get("search_quality_verified") is not False
-                or probe.get("gateway_verified") is not False
-            ):
-                raise ReleaseError("release_acceptance_invalid")
-            _same(
-                query.verify_authority(context, observe_runtime=host.observe),
-                inputs.authority,
-            )
-            _same(
-                host.last[1],
-                proof,
-                "release_runtime_changed_during_acceptance",
-            )
-            inference._gpu(
-                config,
-                inference_runtime.ownership_proofs(
-                    gpu_compose, host.last[0], gpu_images
-                ),
-                gpu_runner,
-            )
-            inputs.refresh()
-            host.observe()
-            _same(
-                host.last[1],
-                proof,
-                "release_runtime_changed_during_acceptance",
+            _accept_probe(inputs, revision, proof)
+            _recheck_after_acceptance(
+                config, context, inputs, proof, gpu_runner
             )
             inputs.verify_client()
             # Exit every model/source handle before a completion can be
@@ -1010,13 +1039,7 @@ def _start(
                 _same(image_build._record(slot_fd, "complete.json"), result)
                 _same(store.read("release-candidate.json"), result)
             else:
-                private_io.write_json(
-                    slot_fd,
-                    "complete.json",
-                    result,
-                    max_bytes=image_build.MAX_RECORD_BYTES,
-                )
-                store.write("release-candidate.json", result, replace=True)
+                _publish_completion(store, slot_fd, result)
             return {**result, "runtime_reused": reused}
         finally:
             if slot_fd is not None:
