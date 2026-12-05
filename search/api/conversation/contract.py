@@ -9,7 +9,11 @@ from pydantic import Field, field_validator, model_validator
 
 from search.planning.contract import checked_query
 from search.planning.predicates import FormatName, validate_conditions
-from ..retrieval.schemas import RetrievalResponse, QueryContext
+from ..retrieval.schemas import (
+    FormatCondition,
+    QueryContext,
+    RetrievalResponse,
+)
 from ..shared.schemas import StrictModel
 from .time import RelativeTime
 
@@ -36,10 +40,84 @@ class LunarTime(StrictModel):
         return checked_query(value)
 
 
+FormatValues = Annotated[
+    list[FormatName],
+    Field(min_length=1, max_length=4, json_schema_extra={"uniqueItems": True}),
+]
+
+
+def _unique(values):
+    if len(values) != len(set(values)):
+        raise ValueError("duplicate formats")
+    return values
+
+
+class IncludeEdit(StrictModel):
+    """Replace the required-format group: any one, or every listed format."""
+
+    mode: Literal["any", "all"]
+    values: FormatValues
+
+    @field_validator("values")
+    @classmethod
+    def unique_values(cls, value):
+        return _unique(value)
+
+
+class FormatEdit(StrictModel):
+    """Edit each format group: keep it, clear it, or replace it whole."""
+
+    include: Literal["keep", "clear"] | IncludeEdit
+    exclude: Literal["keep", "clear"] | FormatValues
+
+    @field_validator("exclude")
+    @classmethod
+    def unique_exclusions(cls, value):
+        return value if isinstance(value, str) else _unique(value)
+
+
+class FormatConflict(ValueError):
+    """One format would be both required and excluded."""
+
+
+def apply_format_edit(current, edit):
+    """Return the committed format condition after one validated edit."""
+    if edit == "keep":
+        return current
+    if edit == "clear":
+        return None
+    mode, include, exclude = (
+        (current.mode, list(current.include), list(current.exclude))
+        if current is not None
+        else ("any", [], [])
+    )
+    if edit.include == "clear":
+        mode, include = "any", []
+    elif edit.include != "keep":
+        mode, include = edit.include.mode, list(edit.include.values)
+    if edit.exclude == "clear":
+        exclude = []
+    elif edit.exclude != "keep":
+        exclude = list(edit.exclude)
+    if not include and not exclude:
+        return None
+    if set(include) & set(exclude):
+        raise FormatConflict("format included and excluded")
+    return FormatCondition(mode=mode, include=include, exclude=exclude)
+
+
+def canonical_format_edit(value):
+    """Collapse an edit that keeps or clears both groups to one keyword."""
+    if isinstance(value, FormatEdit) and value.include == value.exclude:
+        if value.include in ("keep", "clear"):
+            return value.include
+    return value
+
+
 class SearchState(StrictModel):
     topic: str = Field(default="", max_length=256)
     time: Interval | None = None
-    formats: list[str] = Field(default_factory=list, max_length=4)
+    formats: FormatCondition | None = None
     unapplied_time: LunarTime | None = None
 
     @model_validator(mode="after")
@@ -54,13 +132,6 @@ class SearchState(StrictModel):
     @classmethod
     def topic_text(cls, value):
         return checked_query(value) if value else value
-
-    @field_validator("formats")
-    @classmethod
-    def allowed_formats(cls, value):
-        if value:
-            validate_conditions({"formats": value})
-        return value
 
 
 class TurnRequest(StrictModel):
@@ -83,8 +154,7 @@ class TurnPlan(StrictModel):
     time: Interval | None
     lunar_time: LunarTime | None = None
     relative_time: RelativeTime | None = None
-    formats_op: Literal["keep", "set", "clear"]
-    formats: list[str] = Field(max_length=4)
+    formats: Literal["keep", "clear"] | FormatEdit
     reason: Literal[
         "none",
         "ambiguous_time",
@@ -105,10 +175,7 @@ class TurnPlan(StrictModel):
             raise ValueError("lunar operation mismatch")
         if (self.time_op == "relative") != (self.relative_time is not None):
             raise ValueError("relative operation mismatch")
-        if (self.formats_op == "set") != bool(self.formats):
-            raise ValueError("format operation mismatch")
-        if self.formats:
-            validate_conditions({"formats": self.formats})
+        self.formats = canonical_format_edit(self.formats)
         allowed = {
             "new_search": {"none"},
             "refine": {"none"},
@@ -125,7 +192,7 @@ class TurnPlan(StrictModel):
         if self.action in {"clarify", "reject"} and (
             self.topic is not None
             or self.time_op != "keep"
-            or self.formats_op != "keep"
+            or self.formats != "keep"
         ):
             raise ValueError("non-search cannot change state")
         if self.action == "new_search" and not self.topic:
@@ -151,10 +218,7 @@ class TurnPlan(StrictModel):
             state.unapplied_time = (
                 self.lunar_time if self.time_op == "lunar" else None
             )
-        if self.formats_op != "keep":
-            state.formats = (
-                list(self.formats) if self.formats_op == "set" else []
-            )
+        state.formats = apply_format_edit(state.formats, self.formats)
         if not state.topic:
             raise ValueError("refinement needs an existing topic")
         return SearchState.model_validate(state.model_dump())
@@ -179,17 +243,7 @@ class ModelTurnPlan(StrictModel):
     action: Literal["new_search", "refine", "clarify", "reject"]
     topic: str | None = Field(max_length=256)
     time: Literal["keep", "clear"] | Interval | LunarTime | RelativeTime
-    formats: (
-        Literal["keep", "clear"]
-        | Annotated[
-            list[FormatName],
-            Field(
-                min_length=1,
-                max_length=4,
-                json_schema_extra={"uniqueItems": True},
-            ),
-        ]
-    )
+    formats: Literal["keep", "clear"] | FormatEdit
     reason: Literal[
         "none",
         "ambiguous_time",
@@ -199,13 +253,6 @@ class ModelTurnPlan(StrictModel):
         "off_topic",
         "unsafe",
     ]
-
-    @field_validator("formats")
-    @classmethod
-    def unique_formats(cls, value):
-        if isinstance(value, list) and len(value) != len(set(value)):
-            raise ValueError("duplicate formats")
-        return value
 
     def compile(self):
         return TurnPlan.model_validate(
@@ -229,12 +276,9 @@ class ModelTurnPlan(StrictModel):
                 "relative_time": self.time.model_dump()
                 if isinstance(self.time, RelativeTime)
                 else None,
-                "formats_op": self.formats
+                "formats": self.formats
                 if isinstance(self.formats, str)
-                else "set",
-                "formats": []
-                if isinstance(self.formats, str)
-                else self.formats,
+                else self.formats.model_dump(),
             }
         )
 
@@ -325,8 +369,13 @@ MESSAGES = {
     ),
     "missing_topic": "你想找哪一類資料集？例如河川水質、氣候觀測或土地利用。",
     "unsupported_condition": (
-        "這個條件目前不支援。可搜尋主題、資料涵蓋時間與檔案格式；"
-        "不支援更新日、排除條件或直接解讀檔案內容。"
+        "這個條件目前不支援。可搜尋主題、資料涵蓋時間，以及檔案格式的"
+        "任一、全部或排除；不支援更新日、跨條件的「或」、指定單一檔案的"
+        "格式組合，或直接解讀檔案內容。"
+    ),
+    "format_conflict": (
+        "同一種格式不能同時「要」和「不要」。請確認要保留哪一個；"
+        "本輪未更改搜尋條件。"
     ),
     "location_not_supported": (
         "這版未啟用座標、附近或距離篩選。可以將地名當作文字搜尋，"

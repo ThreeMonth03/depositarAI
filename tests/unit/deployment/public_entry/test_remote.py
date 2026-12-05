@@ -142,7 +142,7 @@ class RemoteConfigurationTests(RemoteFixture):
                 "origin": self.value["origin"],
                 "api_revision": REVISION,
                 "catalog_manifest_sha256": MANIFEST,
-                "conversation_contract_version": 4,
+                "conversation_contract_version": 5,
             },
         )
         self.assertNotIn(API_KEY, repr(backend))
@@ -385,8 +385,8 @@ class RemoteAdmissionTests(RemoteFixture):
             {"conversation_contract_version": 2},
             {"conversation_contract_version": 3},
             {"conversation_contract_version": True},
-            {"conversation_contract_version": "4"},
-            {"conversation_contract_version": 4.0},
+            {"conversation_contract_version": "5"},
+            {"conversation_contract_version": 5.0},
         ):
             value = copy.deepcopy(original)
             value["x-depositar-plan"]["private_backend"].update(change)
@@ -531,7 +531,7 @@ def version_identity(mode):
         "catalog_manifest_sha256": "f" * 64
         if mode == "manifest"
         else MANIFEST,
-        "conversation_contract_version": 1 if mode == "contract" else 4,
+        "conversation_contract_version": 1 if mode == "contract" else 5,
     }
     if mode == "legacy_contract":
         value.pop("conversation_contract_version")

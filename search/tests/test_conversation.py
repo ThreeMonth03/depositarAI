@@ -13,6 +13,7 @@ from search.tests.asgi_client import ASGITestClient
 from search.api.shared.config import Settings
 from search.api.conversation.app import create_app
 from search.api.conversation.contract import (
+    FormatConflict,
     ModelTurnPlan,
     SearchState,
     TurnPlan,
@@ -33,6 +34,8 @@ from search.tests.fixtures import (
     PLAN as PLAN,
     KEY,
     IDS,
+    formats as format_state,
+    include,
 )
 
 CLOCK = {"reference_time": "2026-09-18T01:00:00Z", "timezone": "Asia/Taipei"}
@@ -122,15 +125,17 @@ class ContractTests(unittest.TestCase):
                 "action": "refine",
                 "topic": None,
                 "time": "keep",
-                "formats": ["CSV"],
+                "formats": include("CSV"),
                 "reason": "none",
             }
         ).compile()
         self.assertEqual(plan.time_op, "keep")
-        self.assertEqual(plan.formats_op, "set")
+        self.assertEqual(plan.formats.model_dump(), include("CSV"))
         old = SearchState(topic="氣候", time={"start": "2025", "end": "2025"})
         self.assertEqual(plan.apply(old).time, old.time)
-        self.assertEqual(plan.apply(old).formats, ["CSV"])
+        self.assertEqual(
+            plan.apply(old).formats.model_dump(), format_state(["CSV"])
+        )
 
     def test_new_model_plan_retains_explicit_new_year(self):
         plan = ModelTurnPlan.model_validate(
@@ -138,20 +143,31 @@ class ContractTests(unittest.TestCase):
                 "action": "new_search",
                 "topic": "森林",
                 "time": {"start": "2021", "end": "2021"},
-                "formats": ["PDF"],
+                "formats": include("PDF"),
                 "reason": "none",
             }
         ).compile()
-        state = plan.apply(SearchState(topic="舊主題", formats=["CSV"]))
+        state = plan.apply(
+            SearchState(
+                topic="舊主題", formats=format_state(["CSV"], exclude=["ZIP"])
+            )
+        )
         self.assertEqual(state.time.start, "2021")
-        self.assertEqual(state.formats, ["PDF"])
+        # A new search starts empty, so the old exclusion is not inherited.
+        self.assertEqual(state.formats.model_dump(), format_state(["PDF"]))
 
     def test_model_rejection_cannot_patch_and_formats_are_allowlisted(self):
         for changed in (
             {"action": "reject", "reason": "unsafe"},
-            {"formats": ["EXE"]},
-            {"formats": []},
-            {"formats": ["CSV"] * 5},
+            {"formats": ["CSV"]},
+            {"formats": include("EXE")},
+            {"formats": include()},
+            {"formats": include(*["CSV"] * 5)},
+            {"formats": include("CSV", mode="some")},
+            {"formats": {"include": "keep", "exclude": []}},
+            {"formats": {"include": "keep", "exclude": ["CSV", "CSV"]}},
+            {"formats": {"include": "keep"}},
+            {"formats": {**include("CSV"), "scope": "resource"}},
         ):
             with self.subTest(changed=changed), self.assertRaises(ValueError):
                 ModelTurnPlan.model_validate(
@@ -159,7 +175,7 @@ class ContractTests(unittest.TestCase):
                         "action": "refine",
                         "topic": None,
                         "time": "keep",
-                        "formats": ["CSV"],
+                        "formats": include("CSV"),
                         "reason": "none",
                         **changed,
                     }
@@ -174,21 +190,28 @@ class ContractTests(unittest.TestCase):
         self.assertEqual(len(set(FORMATS)), len(FORMATS))
 
     def test_model_schema_and_runtime_accept_the_same_formats(self):
-        def format_array(fields):
-            return next(
+        def format_arrays(fields, definitions):
+            edit = definitions["FormatEdit"]["properties"]
+            exclude = next(
                 option
-                for option in fields["formats"]["anyOf"]
+                for option in edit["exclude"]["anyOf"]
                 if option.get("type") == "array"
             )
+            values = definitions["IncludeEdit"]["properties"]["values"]
+            refs = [o.get("$ref") for o in fields["formats"]["anyOf"]]
+            self.assertIn("#/$defs/FormatEdit", refs)
+            return [exclude, values]
 
-        arrays = [
-            format_array(ModelTurnPlan.model_json_schema()["properties"])
-        ]
-        for branch in model_plan_schema()["anyOf"]:
+        schema = ModelTurnPlan.model_json_schema()
+        arrays = format_arrays(schema["properties"], schema["$defs"])
+        generation = model_plan_schema()
+        for branch in generation["anyOf"]:
             action = branch["properties"]["action"]["enum"][0]
             if action in {"new_search", "refine"}:
-                arrays.append(format_array(branch["properties"]))
-        self.assertEqual(len(arrays), 3)
+                arrays += format_arrays(
+                    branch["properties"], generation["$defs"]
+                )
+        self.assertEqual(len(arrays), 6)
         for array in arrays:
             self.assertEqual(array["items"]["enum"], list(FORMATS))
             self.assertEqual(array["minItems"], 1)
@@ -208,22 +231,30 @@ class ContractTests(unittest.TestCase):
 
         for name in FORMATS:
             with self.subTest(name=name):
-                self.assertEqual(plan([name]).compile().formats, [name])
-        for formats in (list(FORMATS[:4]), list(reversed(FORMATS))[:4]):
-            with self.subTest(formats=formats):
-                self.assertEqual(plan(formats).compile().formats, formats)
-        for formats in (
+                edit = include(name, exclude=[name])
+                self.assertEqual(
+                    plan(edit).compile().formats.model_dump(), edit
+                )
+        for values in (list(FORMATS[:4]), list(reversed(FORMATS))[:4]):
+            with self.subTest(values=values):
+                edit = include(*values, mode="all")
+                self.assertEqual(
+                    plan(edit).compile().formats.model_dump(), edit
+                )
+        for values in (
             ["csv"],
             ["EXE"],
             [],
             ["CSV", "CSV"],
             list(FORMATS[:5]),
         ):
-            with self.subTest(formats=formats), self.assertRaises(ValueError):
-                plan(formats)
+            with self.subTest(values=values), self.assertRaises(ValueError):
+                plan(include(*values))
 
     def test_model_format_edits_keep_clear_or_set(self):
-        old = SearchState(topic="氣候", formats=["CSV", "PDF"])
+        old = SearchState(
+            topic="氣候", formats=format_state(["CSV", "PDF"], exclude=["ZIP"])
+        )
 
         def edit(formats):
             return (
@@ -238,18 +269,72 @@ class ContractTests(unittest.TestCase):
                 )
                 .compile()
                 .apply(old)
+                .formats
             )
 
-        self.assertEqual(edit("keep").formats, ["CSV", "PDF"])
-        self.assertEqual(edit("clear").formats, [])
-        self.assertEqual(edit(["GEOJSON", "SHP"]).formats, ["GEOJSON", "SHP"])
-        self.assertEqual(old.formats, ["CSV", "PDF"])
+        def dump(value):
+            return None if value is None else value.model_dump()
+
+        cases = (
+            ("keep", format_state(["CSV", "PDF"], exclude=["ZIP"])),
+            ({"include": "keep", "exclude": "keep"}, dump(old.formats)),
+            ("clear", None),
+            ({"include": "clear", "exclude": "clear"}, None),
+            (
+                include("GEOJSON", "SHP"),
+                format_state(["GEOJSON", "SHP"], exclude=["ZIP"]),
+            ),
+            (
+                include("CSV", "PDF", mode="all"),
+                format_state(["CSV", "PDF"], mode="all", exclude=["ZIP"]),
+            ),
+            (
+                {"include": "keep", "exclude": "clear"},
+                format_state(["CSV", "PDF"]),
+            ),
+            (
+                {"include": "clear", "exclude": "keep"},
+                format_state(exclude=["ZIP"]),
+            ),
+            (
+                {"include": "keep", "exclude": ["XLSX", "JPEG"]},
+                format_state(["CSV", "PDF"], exclude=["XLSX", "JPEG"]),
+            ),
+            # "all" over one value is stored as the equivalent "any".
+            (
+                include("CSV", mode="all"),
+                format_state(["CSV"], exclude=["ZIP"]),
+            ),
+        )
+        for change, expected in cases:
+            with self.subTest(change=change):
+                self.assertEqual(dump(edit(change)), expected)
+        self.assertEqual(
+            old.formats.model_dump(),
+            format_state(["CSV", "PDF"], exclude=["ZIP"]),
+        )
+
+    def test_format_conflict_keeps_the_last_valid_state(self):
+        old = SearchState(topic="氣候", formats=format_state(["CSV"]))
+        for change in (
+            {"include": "keep", "exclude": ["CSV"]},
+            include("ZIP", exclude=["ZIP"]),
+        ):
+            plan = TurnPlan.model_validate(
+                {**PLAN, "action": "refine", "topic": None, "formats": change}
+            )
+            with self.subTest(change=change):
+                with self.assertRaises(FormatConflict):
+                    plan.apply(old)
+                self.assertEqual(
+                    old.formats.model_dump(), format_state(["CSV"])
+                )
 
     def test_refine_keeps_unmentioned_state(self):
         old = SearchState(
             topic="河川水質",
             time={"start": "2025", "end": "2025"},
-            formats=["CSV"],
+            formats=format_state(["CSV"], exclude=["ZIP"]),
         )
         patch = TurnPlan.model_validate(
             {
@@ -262,7 +347,7 @@ class ContractTests(unittest.TestCase):
         )
         new = patch.apply(old)
         self.assertEqual(new.topic, old.topic)
-        self.assertEqual(new.formats, ["CSV"])
+        self.assertEqual(new.formats, old.formats)
         self.assertEqual(new.time.start, "2024")
         self.assertEqual(old.time.start, "2025")
 
@@ -270,7 +355,7 @@ class ContractTests(unittest.TestCase):
         old = SearchState(
             topic="河川水質",
             time={"start": "2025", "end": "2025"},
-            formats=["CSV"],
+            formats=format_state(["CSV"]),
         )
         patch = TurnPlan.model_validate(
             {**PLAN, "action": "refine", "topic": None, "time_op": "clear"}
@@ -280,7 +365,7 @@ class ContractTests(unittest.TestCase):
             {
                 "topic": "河川水質",
                 "time": None,
-                "formats": ["CSV"],
+                "formats": format_state(["CSV"]),
                 "unapplied_time": None,
             },
         )
@@ -289,7 +374,7 @@ class ContractTests(unittest.TestCase):
         state = SearchState(
             topic="河川水質",
             time={"start": "2025", "end": "2025"},
-            formats=["CSV"],
+            formats=format_state(["CSV"], exclude=["ZIP"]),
         )
         self.assertEqual(
             TurnPlan.model_validate(PLAN).apply(state),
@@ -305,8 +390,9 @@ class ContractTests(unittest.TestCase):
             {"time": {"start": "2025", "end": "2025"}},
             {"formats_op": "set"},
             {"formats": ["CSV"]},
-            {"formats_op": "set", "formats": ["EXE"]},
-            {"formats_op": "set", "formats": ["CSV", "CSV"]},
+            {"formats": include("EXE")},
+            {"formats": include("CSV", "CSV")},
+            {"formats": {"include": "keep", "exclude": "drop"}},
             {"time_op": "set", "time": {"start": "2025-02-30", "end": "2025"}},
             {"time_op": "set", "time": {"start": "2026", "end": "2025"}},
             {"action": "reject", "reason": "unsafe"},
@@ -380,7 +466,7 @@ class ConversationHTTPTests(unittest.TestCase):
         )
         self.assertFalse(version["persistent_memory"])
         self.assertFalse(version["generated_answers"])
-        self.assertEqual(version["conversation_contract_version"], 4)
+        self.assertEqual(version["conversation_contract_version"], 5)
 
     def test_ready_failure_does_not_echo_or_become_cached_success(self):
         self.backend.fail = "ready"
@@ -419,8 +505,7 @@ class ConversationHTTPTests(unittest.TestCase):
             **PLAN,
             "action": "refine",
             "topic": None,
-            "formats_op": "set",
-            "formats": ["CSV"],
+            "formats": include("CSV"),
         }
         response = self.send(
             query="只要 CSV",
@@ -429,7 +514,7 @@ class ConversationHTTPTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         value = response.json()
         self.assertEqual(value["state"]["time"]["start"], "2025")
-        self.assertEqual(value["state"]["formats"], ["CSV"])
+        self.assertEqual(value["state"]["formats"], format_state(["CSV"]))
         self.assertEqual(value["search"]["filter_scope"], "index_prefilter")
         self.assertEqual(
             value["search"]["cards"][0]["condition_status"], "unknown"
@@ -668,7 +753,7 @@ class PlanningBoundaryTests(unittest.TestCase):
             state=SearchState(
                 topic="氣候",
                 time={"start": "2020", "end": "2020"},
-                formats=["CSV"],
+                formats=format_state(["CSV"]),
             ),
             context=CLOCK,
         )
@@ -686,7 +771,9 @@ class PlanningBoundaryTests(unittest.TestCase):
         )
         self.assertEqual(sum(event[0] == "calendar" for event in events), 2)
         self.assertEqual(result.state.time.start, "2022")
-        self.assertEqual(result.state.formats, ["CSV"])
+        self.assertEqual(
+            result.state.formats.model_dump(), format_state(["CSV"])
+        )
         self.assertIn("民國111年已換算", result.notices[0])
         self.assertIn("2022年", self.backend.calls[0][1]["query"])
         self.assertEqual(request.model_dump(), original)
@@ -700,8 +787,7 @@ class PlanningBoundaryTests(unittest.TestCase):
                     **PLAN,
                     "action": "refine",
                     "topic": None,
-                    "formats_op": "set",
-                    "formats": ["CSV"],
+                    "formats": include("CSV"),
                 }
                 backend.fail = failing
                 engine = ConversationEngine(self.settings, backend)
@@ -721,7 +807,10 @@ class PlanningBoundaryTests(unittest.TestCase):
                     self.assertEqual(result.notices, [])
                 else:
                     self.assertEqual(result.status, "ok")
-                    self.assertEqual(result.state.formats, ["CSV"])
+                    self.assertEqual(
+                        result.state.formats.model_dump(),
+                        format_state(["CSV"]),
+                    )
                     self.assertEqual(result.search.rerank_status, "fallback")
                     self.assertEqual(
                         result.search.warnings,

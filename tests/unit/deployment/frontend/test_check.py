@@ -143,7 +143,7 @@ class Runner:
                     "org.opencontainers.image.revision": FRONT,
                     "io.depositar.ai.public-entry.version": "2",
                     **(
-                        {"io.depositar.ai.conversation.version": "4"}
+                        {"io.depositar.ai.conversation.version": "5"}
                         if web
                         else {"io.depositar.ai.frontend.version": "1"}
                     ),
@@ -332,7 +332,7 @@ class FrontendCheckTests(unittest.TestCase):
         self.config = {
             "schema_version": 3,
             "deployment_mode": "private",
-            "conversation_contract_version": 4,
+            "conversation_contract_version": 5,
             "frontend_env_file": str(self.env),
             "frontend_revision": FRONT,
             "web_platform_manifest": WEB_IMAGE,
@@ -441,7 +441,7 @@ class FrontendCheckTests(unittest.TestCase):
     def test_current_schema_checks_platform_identity_and_exact_contract(self):
         result = self.run_check()
         self.assertEqual(result["schema_version"], 3)
-        self.assertEqual(result["conversation_contract_version"], 4)
+        self.assertEqual(result["conversation_contract_version"], 5)
         self.assertEqual(result["deployment_mode"], "private")
         self.assertEqual(
             result["runtime"]["web"]["platform_manifest"], WEB_IMAGE
@@ -452,7 +452,7 @@ class FrontendCheckTests(unittest.TestCase):
         source = next(
             c[c.index("-c") + 1] for c in self.runner.calls if "exec" in c
         )
-        self.assertIn("EXPECTED_CONTRACT_VERSION=4\n", source)
+        self.assertIn("EXPECTED_CONTRACT_VERSION=5\n", source)
 
     def test_trace_runtime_only_allows_the_configured_output_writable(self):
         from search.operations.deployment.frontend import traces
@@ -493,8 +493,8 @@ class FrontendCheckTests(unittest.TestCase):
             ("deployment_mode", None),
             ("conversation_contract_version", 3),
             ("conversation_contract_version", True),
-            ("conversation_contract_version", 4.0),
-            ("conversation_contract_version", "4"),
+            ("conversation_contract_version", 5.0),
+            ("conversation_contract_version", "5"),
             ("extra", "refuse"),
         ):
             original = dict(self.config)
@@ -521,9 +521,9 @@ class FrontendCheckTests(unittest.TestCase):
         self,
     ):
         for role, label, value in (
-            ("web", "io.depositar.ai.conversation.version", "3"),
+            ("web", "io.depositar.ai.conversation.version", "4"),
             ("web", "io.depositar.ai.conversation.version", None),
-            ("web", "io.depositar.ai.conversation.version", 4),
+            ("web", "io.depositar.ai.conversation.version", 5),
             ("web", "io.depositar.ai.public-entry.version", None),
             ("web-nginx", "io.depositar.ai.frontend.version", None),
             ("web-nginx", "org.opencontainers.image.revision", "f" * 40),
@@ -993,10 +993,10 @@ class VersionTLSFixtureTests(unittest.TestCase):
                             "invalid-contract": True,
                             "unsupported-contract": 1,
                             "old-contract": 2,
-                            "float-contract": 4.0,
-                            "string-contract": "4",
-                            "prior-contract": 3,
-                        }.get(case.mode, 4)
+                            "float-contract": 5.0,
+                            "string-contract": "5",
+                            "prior-contract": 4,
+                        }.get(case.mode, 5)
                     body = (
                         b"x" * 16385
                         if case.mode == "oversize"
@@ -1027,7 +1027,7 @@ class VersionTLSFixtureTests(unittest.TestCase):
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
 
-    def probe(self, *, hostname="localhost", ca=True, contract_version=4):
+    def probe(self, *, hostname="localhost", ca=True, contract_version=5):
         environment = dict(
             os.environ,
             WEB_UPSTREAM=f"https://{hostname}:{self.server.server_port}",
@@ -1071,7 +1071,7 @@ class VersionTLSFixtureTests(unittest.TestCase):
     def test_remote_contract_check_allows_different_website_revision(
         self,
     ):
-        result = self.probe(contract_version=4)
+        result = self.probe(contract_version=5)
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertEqual(json.loads(result.stdout), PROOF)
         for mode in (
@@ -1085,7 +1085,7 @@ class VersionTLSFixtureTests(unittest.TestCase):
         ):
             with self.subTest(mode=mode):
                 self.mode = mode
-                result = self.probe(contract_version=4)
+                result = self.probe(contract_version=5)
                 self.assertEqual(result.returncode, 1)
                 self.assertEqual(
                     json.loads(result.stdout),

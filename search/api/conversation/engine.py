@@ -16,6 +16,7 @@ from .calendar import calendar_text, corrected_pending
 from .time import relative_literals, resolve_relative
 from .contract import (
     MESSAGES,
+    FormatConflict,
     Interval,
     TurnPlan,
     TurnResponse,
@@ -367,7 +368,14 @@ class ConversationEngine:
                         return planned
                     plan, calendar = planned
                     stage = "state_application"
-                    state = plan.apply(request.state)
+                    try:
+                        state = plan.apply(request.state)
+                    except FormatConflict:
+                        return response(
+                            "clarification_required",
+                            MESSAGES["format_conflict"],
+                            reason="unsupported_condition",
+                        )
                     retrieval_query = state.topic
                     notices = (
                         [] if state.unapplied_time else list(calendar.notices)
@@ -385,7 +393,9 @@ class ConversationEngine:
                                 "time": state.time.model_dump()
                                 if state.time
                                 else None,
-                                "formats": state.formats,
+                                "formats": state.formats.model_dump()
+                                if state.formats
+                                else None,
                             }
                         ),
                     )

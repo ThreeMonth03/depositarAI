@@ -9,7 +9,7 @@ from search.api.shared.config import Settings
 from search.api.conversation.calendar import calendar_text
 from search.api.conversation.app import create_app as gpu_app
 from search.api.conversation.time import literal_spec, relative_literals
-from search.tests.fixtures import KEY, ConversationFixture, PLAN
+from search.tests.fixtures import KEY, ConversationFixture, PLAN, include
 from search.web.app import create_app as website_app
 from search.web.upstream import WebSettings
 
@@ -59,7 +59,7 @@ def _conversation_plan(payload):
     if payload["state"]["topic"]:
         result = {**PLAN, "action": "refine", "topic": None}
         if "CSV" in query:
-            result.update(formats_op="set", formats=["CSV"])
+            result.update(formats=include("CSV"))
         elif "2024" in query:
             result.update(time_op="set", time={"start": "2024", "end": "2024"})
         elif "取消時間" in query:

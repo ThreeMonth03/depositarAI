@@ -23,7 +23,8 @@ from search.api.conversation.time import (
     resolve_relative,
 )
 from search.api.conversation.worker import plan as worker_plan
-from search.tests.fixtures import ConversationFixture, PLAN
+from search.api.retrieval.schemas import FormatCondition
+from search.tests.fixtures import ConversationFixture, PLAN, include
 
 CLOCK = {"reference_time": "2026-09-18T00:00:00Z", "timezone": "Asia/Taipei"}
 
@@ -33,6 +34,9 @@ def spec(text):
     return RelativeTime(
         kind="relative", mode=mode, unit=unit, value=value, text=text
     )
+
+
+CSV_ONLY = FormatCondition(include=["CSV"])
 
 
 class RelativeArithmeticTests(unittest.TestCase):
@@ -205,12 +209,11 @@ class RelativeConversationTests(unittest.TestCase):
             **PLAN,
             "action": "refine",
             "topic": None,
-            "formats_op": "set",
-            "formats": ["CSV"],
+            "formats": include("CSV"),
         }
         second = self.turn("只要CSV", state=first.state)
         self.assertEqual(second.state.time, first.state.time)
-        self.assertEqual(second.state.formats, ["CSV"])
+        self.assertEqual(second.state.formats, CSV_ONLY)
         self.assertNotIn("relative_time", second.state.model_dump())
 
     def test_wrong_quantity_cannot_search_or_change_previous_state(self):
@@ -281,12 +284,12 @@ class RelativeConversationTests(unittest.TestCase):
         self.backend.plan.update(action="refine", topic=None)
         previous = SearchState(
             topic="水質",
-            formats=["CSV"],
+            formats=CSV_ONLY,
             unapplied_time={"calendar": "lunar", "text": "農曆三月"},
         )
         result = self.turn("改成最近三年", state=previous)
         self.assertEqual(result.status, "ok")
-        self.assertEqual(result.state.formats, ["CSV"])
+        self.assertEqual(result.state.formats, CSV_ONLY)
         self.assertEqual(result.state.topic, "水質")
         self.assertIsNone(result.state.unapplied_time)
 

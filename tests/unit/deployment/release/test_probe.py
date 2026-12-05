@@ -601,10 +601,11 @@ class APIScriptTests(unittest.TestCase):
                 0,
                 2,
                 3,
-                5,
+                4,
+                6,
                 -1,
-                "4",
-                4.0,
+                "5",
+                5.0,
                 PRIVATE,
             )
         )
