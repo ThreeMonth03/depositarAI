@@ -30,6 +30,7 @@ function reply(version: number, referenceDate: string): Reply {
           },
         ],
         filter_scope: "index_prefilter",
+        relevant_count: null,
         warnings: [],
         catalog_manifest_sha256: "test-snapshot",
       },

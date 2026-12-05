@@ -11,6 +11,7 @@ import {
 import type { Access, Session, TraceStatus, TurnResult } from "../api";
 import { createResultExport } from "./export";
 import type { ResultExportSnapshot } from "./export";
+import { resultSummary } from "./summary";
 
 export type SearchMessage = {
   id: string;
@@ -358,9 +359,7 @@ export function useSearchSession(topK: number) {
           role: "assistant",
           text:
             reply.result.status === "ok"
-              ? reply.result.search?.cards.length
-                ? `這次找到 ${reply.result.search.cards.length} 筆資料，看看有沒有適合你的。`
-                : "這次沒有找到結果，可以試著調整條件。"
+              ? resultSummary(reply.result.search)
               : reply.result.message,
           result: reply.result,
           exportSnapshot,

@@ -61,6 +61,7 @@ async function mockSearch(page: Page, context: unknown) {
               },
             ],
             filter_scope: "none",
+            relevant_count: null,
             warnings: [],
             catalog_manifest_sha256: "test-snapshot",
           },

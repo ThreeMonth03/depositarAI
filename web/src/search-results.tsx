@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { safeDatasetUrl } from "./api";
 import { ResultExportError, serializeResultExport } from "./search/export";
 import type { ResultExportSnapshot } from "./search/export";
+import { weakFrom } from "./search/summary";
 import type {
   Card,
   ConditionField,
@@ -383,6 +384,7 @@ export function Results({
   canExportSnapshot?: (snapshot: ResultExportSnapshot) => boolean;
 }) {
   if (!result.search) return null;
+  const weak = weakFrom(result.search);
   return (
     <div className="results">
       <Conditions result={result} />
@@ -408,7 +410,16 @@ export function Results({
         <p className="notice">試著放寬年份、移除格式限制，或換個主題再找找。</p>
       )}
       {result.search.cards.map((card, index) => (
-        <ResultCard key={card.dataset_id} card={card} rank={index + 1} />
+        <Fragment key={card.dataset_id}>
+          {index === weak && (
+            <p className="weak-divider" role="note">
+              {weak === 0
+                ? "沒有明顯相關的結果，以下結果關聯較弱。"
+                : "以下結果與你的描述關聯較弱。"}
+            </p>
+          )}
+          <ResultCard card={card} rank={index + 1} />
+        </Fragment>
       ))}
       <details className="diagnostics">
         <summary>搜尋詳情</summary>

@@ -69,6 +69,7 @@ function reply(count = 2, version = 1): Reply {
           };
         }),
         filter_scope: "index_prefilter",
+        relevant_count: null,
         warnings: ["unknown_condition_results_retained"],
         catalog_manifest_sha256: "a".repeat(64),
         parsed_conditions: conditions,

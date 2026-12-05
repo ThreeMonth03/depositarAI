@@ -156,7 +156,7 @@ ASSETS = (
         "trace-choice.tsx "
         "search-results.tsx styles.css",
     )
-    | _paths("web/src/search/", "session.ts export.ts")
+    | _paths("web/src/search/", "session.ts export.ts summary.ts")
     | _paths("web/src/assets/", "search-symbol.svg search-logo.svg")
 )
 API_PATTERNS = (
@@ -233,8 +233,8 @@ RECIPES = {
         "dockerfile": "deploy/docker/web-nginx/Dockerfile",
         "dockerfile_sha256": "832598580d7978ac2c2797361d934e34"
         "6c424b6e31f3b0c1479972da3da5a785",
-        "dockerignore_sha256": "09c228c634e9217263f299475ca059f5"
-        "a19f707d6ce074a4463894ca02c6c2a8",
+        "dockerignore_sha256": "2c6e4195ac164f750d7a1ef6a9e7fdae"
+        "be16c6b87794ed77a8d0c72c98fffe1f",
         "bases": (NODE_BASE, NGINX_BASE),
         "inputs": ASSETS
         | _paths(
