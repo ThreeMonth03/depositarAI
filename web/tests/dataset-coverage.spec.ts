@@ -58,6 +58,7 @@ async function mockSearch(page: Page, coverage: TemporalCoverage) {
               },
             ],
             filter_scope: "index_prefilter",
+            relevant_count: null,
             warnings: [],
             catalog_manifest_sha256: "test-snapshot",
           },
@@ -189,6 +190,7 @@ async function mockTurns(page: Page, turns: Record<string, Turn>) {
           search: {
             cards: [],
             filter_scope: "index_prefilter",
+            relevant_count: null,
             warnings: [],
             catalog_manifest_sha256: "test-snapshot",
             ...turn.search,

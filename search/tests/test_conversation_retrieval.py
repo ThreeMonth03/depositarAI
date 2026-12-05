@@ -7,7 +7,12 @@ import unittest
 
 from search.api.shared.backend import BackendFailure
 from search.planning.predicates import classify_parts, combine, project
-from search.reranker.contract import MODEL_REVISION
+from search.api.retrieval.schemas import RetrievalResponse
+from search.reranker.contract import (
+    MODEL_REVISION,
+    RELEVANCE_FLOOR,
+    rank_scores,
+)
 from search.tests.fixtures import (
     formats,
     include,
@@ -150,6 +155,70 @@ class ConversationRetrievalTests(unittest.TestCase):
             {ids[i] for i, s in enumerate(statuses) if s == "unknown"},
         )
         self.assertEqual([1, 2, 3], [card["rank"] for card in cards])
+
+    def test_relevant_results_precede_weaker_ones_then_confirmed_matches(
+        self,
+    ):
+        original = self.backend.call
+        unknown, order = set(), []
+
+        async def scored(operation, payload, timeout):
+            if operation == "rerank":
+                # Every third passage falls below the relevance floor.
+                return rank_scores(
+                    [
+                        RELEVANCE_FLOOR - 1 - i if i % 3 == 2 else 5.0 - i
+                        for i in range(len(payload["passages"]))
+                    ]
+                )
+            value = await original(operation, payload, timeout)
+            if operation == "condition_states":
+                order.extend(payload["ids"])
+                for index, key in enumerate(value["states"]):
+                    if index % 2 == 0:
+                        unknown.add(key)
+                        value["states"][key] = "unknown"
+                        value["parts"][key] = dict.fromkeys(
+                            value["parts"][key], "unknown"
+                        )
+            return value
+
+        self.backend.call = scored
+        response = self.fixture.turn(top_k=5)
+        self.assertEqual(response.status_code, 200, response.text)
+        search = response.json()["search"]
+        relevant = {key for i, key in enumerate(order) if i % 3 != 2}
+        ids = [card["dataset_id"] for card in search["cards"]]
+        count = search["relevant_count"]
+        self.assertEqual(sum(i in relevant for i in ids), count)
+        self.assertTrue(0 < count < len(ids))
+        self.assertTrue(all(i in relevant for i in ids[:count]))
+        self.assertFalse(any(i in relevant for i in ids[count:]))
+        for group in (ids[:count], ids[count:]):
+            flags = [i in unknown for i in group]
+            self.assertEqual(flags, sorted(flags))
+        self.assertEqual("applied", search["rerank_status"])
+
+    def test_unscored_or_failed_reranking_reports_no_relevance(self):
+        response = self.fixture.turn()
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertIsNone(response.json()["search"]["relevant_count"])
+        self.assertEqual("applied", response.json()["search"]["rerank_status"])
+        self.backend.fail = "rerank"
+        response = self.fixture.turn()
+        self.assertEqual(response.status_code, 200, response.text)
+        search = response.json()["search"]
+        self.assertIsNone(search["relevant_count"])
+        self.assertEqual("fallback", search["rerank_status"])
+        valid = dict(search, rerank_status="applied", relevant_count=0)
+        RetrievalResponse.model_validate(valid)
+        for change in (
+            {"relevant_count": 1, "rerank_status": "fallback"},
+            {"relevant_count": len(search["cards"]) + 1},
+            {"relevant_count": -1},
+        ):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                RetrievalResponse.model_validate({**valid, **change})
 
     def test_clearing_the_last_condition_keeps_the_same_retrieval_operation(
         self,

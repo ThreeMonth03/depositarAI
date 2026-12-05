@@ -31,9 +31,10 @@ API 不提供公開 Swagger UI；request／response 型別以
 API 與 BFF 共用嚴格的回應型別。變更契約時，兩者須協調切換；回退也須選回
 對應的 API 與 BFF。不要只更新其中一端，再把回應驗證失敗當成暫時網路問題。
 
-`/v1/version` 的整數 `conversation_contract_version` 目前為 `5`，表示使用目前的
+`/v1/version` 的整數 `conversation_contract_version` 目前為 `6`，表示使用目前的
 `TurnRequest`／`TurnResponse`：格式條件是下述的 `{mode, include, exclude}` 群組，
-資料集卡片必須包含 `temporal_coverage`、`resource_context` 與 `condition_parts`。
+資料集卡片必須包含 `temporal_coverage`、`resource_context` 與 `condition_parts`，
+搜尋結果必須包含 `relevant_count`（見下方「結果相關性」）。
 跨主機入口只接受此版本，同時核對固定的 API revision 與 catalog manifest；
 舊 API 沒有此欄位時拒絕啟用。
 相容的網站更新可以使用不同的 source revision；破壞性 wire 契約變更須同時調整
@@ -114,6 +115,26 @@ API 與 BFF 共用嚴格的回應型別。變更契約時，兩者須協調切�
 `nvidia-rerank`。Reranker 故障時保留 RRF 排序並回報降級，呼叫端應查看
 `rerank_status`／warnings。查詢不經過 Fess；Fess 負責資料匯入、inventory
 與向量管理工作。
+
+### 結果相關性
+
+Reranker 在同一次推論回傳每筆候選的分數。分數達到 `RELEVANCE_FLOOR`
+（[reranker/contract.py](../search/reranker/contract.py)）的結果排在前面；
+在同一組內，條件確定符合的結果排在待確認之前，其餘依 reranker 順序排列。
+`relevant_count` 是回傳卡片中達到門檻的筆數，因此前 `relevant_count` 張卡片
+是相關結果，之後是關聯較弱的結果。結果不會因為門檻而被隱藏。
+沒有實際套用 reranker 分數時（停用、故障或舊版 reranker），值為 `null`。
+
+| `relevant_count` | 呼叫端處理 |
+|---|---|
+| `null` | 只依排序顯示，不判斷相關性。 |
+| `0`，有卡片 | 說明沒有找到明顯相關的資料，建議換個說法或放寬條件。 |
+| 小於卡片數 | 在第 `relevant_count` 張之後標示關聯較弱的結果。 |
+
+門檻是依 12 個查詢離線校準的暫定值：有相關資料的查詢最高分在
+0.33～11.1，catalog 沒有的主題或條件下只剩無關資料時，最高分在 −4.1～−16.8。
+這不是人工相關性結論；取得人工相關性標註或更換 reranker 模型版本時，
+須重新校準。
 
 每張 card 的 `temporal_coverage` 來自同一 sealed catalog 的資料涵蓋欄位，
 與查詢年份無關，也不使用建立或更新日期補值：

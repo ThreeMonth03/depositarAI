@@ -451,6 +451,13 @@ main {
   color: #876338;
   overflow-wrap: anywhere;
 }
+.weak-divider {
+  margin: 18px 0 10px;
+  padding-top: 10px;
+  border-top: 1px dashed #c9b48f;
+  color: #876338;
+  font-size: 13px;
+}
 .source-link {
   margin-left: auto;
   color: var(--green);

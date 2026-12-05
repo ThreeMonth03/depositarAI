@@ -10,9 +10,10 @@ from .results import RANKING, ValidatedSearch
 
 from search.planning.predicates import combine, validate_conditions
 from search.reranker.contract import (
+    RELEVANCE_FLOOR,
     REQUEST_DEADLINE_S,
     passage,
-    validate_order,
+    validate_ranking,
 )
 from ..shared.admission import Busy, Slots
 from ..shared.backend import BackendFailure, BackendTimeout
@@ -147,7 +148,11 @@ class RetrievalEngine:
         return found
 
     async def rerank_candidates(self, request, result, found, call):
-        """Rerank verified candidates, retaining their order on failure."""
+        """Rerank verified candidates, retaining their order on failure.
+
+        When the reranker reports scores, the IDs reaching the relevance
+        floor are kept for ordering; an older reranker leaves them unknown.
+        """
         if not self.settings.rerank_enabled or not found.rows:
             return found
         result["rerank_status"] = "fallback"
@@ -161,7 +166,13 @@ class RetrievalEngine:
                     },
                     REQUEST_DEADLINE_S,
                 )
-            order = validate_order(ranked, len(found.rows))
+            order, scores = validate_ranking(ranked, len(found.rows))
+            if scores is not None:
+                result["_relevant"] = {
+                    found.rows[i]["dataset_id"]
+                    for i, score in enumerate(scores)
+                    if score >= RELEVANCE_FLOOR
+                }
             found = ValidatedSearch(
                 tuple(found.rows[i] for i in order), found.query_sha256
             )
@@ -202,6 +213,7 @@ class RetrievalEngine:
                 "outside": 0,
                 "not_checked": 0,
             },
+            "relevant_count": None,
         }
 
         async def call(stage, payload, timeout):
@@ -221,6 +233,7 @@ class RetrievalEngine:
         def finish():
             result.pop("_condition_states", None)
             result.pop("_condition_parts", None)
+            result.pop("_relevant", None)
             result["timing_ms"]["total"] = round(
                 (time.monotonic() - start) * 1000, 3
             )
@@ -246,15 +259,24 @@ class RetrievalEngine:
         found = await self.rerank_candidates(request, result, found, call)
         states = result.get("_condition_states", {})
         parts = result.get("_condition_parts", {})
-        # A requested condition outranks relevance: confirmed matches come
-        # first, then unconfirmed results, each in their ranked order.
+        relevant = result.get("_relevant")
+
+        def weak(row):
+            return relevant is not None and row["dataset_id"] not in relevant
+
+        # The described topic comes first: results reaching the relevance
+        # floor precede weaker ones. Within each group a confirmed condition
+        # match precedes an unconfirmed one, each in ranked order.
         rows = sorted(
             found.rows,
-            key=lambda row: states.get(row["dataset_id"]) == "unknown",
-        )
-        found = ValidatedSearch(
-            tuple(rows[: request.top_k]), found.query_sha256
-        )
+            key=lambda row: (
+                weak(row),
+                states.get(row["dataset_id"]) == "unknown",
+            ),
+        )[: request.top_k]
+        if relevant is not None:
+            result["relevant_count"] = sum(not weak(row) for row in rows)
+        found = ValidatedSearch(tuple(rows), found.query_sha256)
         result["cards"] = found.cards()
         for card in result["cards"]:
             card["condition_status"] = states.get(

@@ -288,9 +288,10 @@ class SharedRequestPolicyTests(unittest.TestCase):
             ("REQUEST_DEADLINE_S,", "REQUEST_DEADLINE_S * 10,"),
             ("min(timeout, remaining)", "max(timeout, remaining)"),
             (
-                "validate_order(ranked, len(found.rows))",
-                'ranked["order"]',
+                "validate_ranking(ranked, len(found.rows))",
+                '(ranked["order"], None)',
             ),
+            ("score >= RELEVANCE_FLOOR", "score >= RELEVANCE_FLOOR - 5"),
             (
                 "tuple(found.rows[i] for i in order)",
                 "tuple(found.rows[i] for i in reversed(order))",
@@ -317,6 +318,16 @@ class SharedRequestPolicyTests(unittest.TestCase):
                 "search/reranker/contract.py",
                 'value["model_revision"] != MODEL_REVISION',
                 "False",
+            ),
+            (
+                "search/reranker/contract.py",
+                "RELEVANCE_FLOOR = -2.0",
+                "RELEVANCE_FLOOR = -9.0",
+            ),
+            (
+                "search/reranker/contract.py",
+                'raise ValueError("ranking order disagrees with scores")',
+                "pass",
             ),
             (
                 "search/api/shared/backend.py",

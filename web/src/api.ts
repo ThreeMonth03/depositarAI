@@ -68,6 +68,9 @@ export type TurnResult = {
     catalog_manifest_sha256: string;
     parsed_conditions?: SearchConditions;
     applied_conditions?: SearchConditions | null;
+    // The first relevant_count cards reach the reranker relevance floor;
+    // null when the reranker did not score this search.
+    relevant_count: number | null;
   };
 };
 export type TracePolicy = {
@@ -303,6 +306,11 @@ function result(value: unknown): boolean {
         Number.isFinite(value.timing_ms.total) &&
         Array.isArray(value.search.cards) &&
         value.search.cards.every(card) &&
+        (value.search.relevant_count === null ||
+          (Number.isInteger(value.search.relevant_count) &&
+            (value.search.relevant_count as number) >= 0 &&
+            (value.search.relevant_count as number) <=
+              value.search.cards.length)) &&
         strings(value.search.warnings) &&
         (value.search.applied_conditions == null ||
           searchConditions(value.search.applied_conditions)) &&

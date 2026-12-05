@@ -37,6 +37,7 @@ const reply = {
         },
       ],
       filter_scope: "index_prefilter",
+      relevant_count: null,
       warnings: [],
       catalog_manifest_sha256: "test-snapshot",
     },

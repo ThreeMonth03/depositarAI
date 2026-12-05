@@ -9,6 +9,7 @@ from search.api.shared.config import Settings
 from search.api.conversation.calendar import calendar_text
 from search.api.conversation.app import create_app as gpu_app
 from search.api.conversation.time import literal_spec, relative_literals
+from search.reranker.contract import rank_scores
 from search.tests.fixtures import KEY, ConversationFixture, PLAN, include
 from search.web.app import create_app as website_app
 from search.web.upstream import WebSettings
@@ -74,8 +75,30 @@ def _conversation_plan(payload):
     }
 
 
+# Reranker scores for topics that exercise relevance groups in the browser:
+# nothing relevant, or the first two results relevant and the rest weaker.
+RELEVANCE_TOPICS = {
+    "火星探測影像": lambda i: -10.0 - i,
+    "颱風路徑": lambda i: 5.0 - i if i < 2 else -5.0 - i,
+}
+
+
+def _relevance_plan(payload):
+    if payload["state"]["topic"]:
+        return None
+    topic = next((t for t in RELEVANCE_TOPICS if t in payload["query"]), None)
+    return None if topic is None else {**PLAN, "topic": topic}
+
+
 class Backend(ConversationFixture):
     async def call(self, operation, payload, timeout):
+        score = RELEVANCE_TOPICS.get(payload.get("query"))
+        if operation == "rerank" and score is not None:
+            return rank_scores(
+                [score(i) for i in range(len(payload["passages"]))]
+            )
+        if operation == "conversation_plan" and _relevance_plan(payload):
+            return _relevance_plan(payload)
         if operation == "scope":
             return {
                 "decision": "out_of_scope"
