@@ -25,6 +25,7 @@ from search.operations.catalog import (
 from search.operations.catalog.policy import RuntimeError
 from search.operations.catalog.transport import OpenSearchClient
 from search.operations.shared import private_io
+from search.operations.shared import phase_timer
 from search.operations.shared.source_identity import require_clean_revision
 from search.planning import index_filters
 
@@ -368,6 +369,7 @@ def _authority_identity(context, identity, runtime, projected, indexed):
     }
 
 
+@phase_timer.timed("query_authority")
 def verify_authority(
     context,
     *,
@@ -394,7 +396,9 @@ def verify_authority(
     root = context["root"] / "query-access"
     catalog = authority["catalog_identity"]
     index = catalog["physical_index"]
-    scan = projection.verify_vectors(client, context["bundle"], index)
+    scan, projected = projection.verify_vectors_and_projection(
+        client, context["bundle"], index
+    )
     ready = _read(root, "ready.json")
     if type(ready) is not dict:
         raise RuntimeError("catalog_query_receipt_changed")
@@ -407,7 +411,6 @@ def verify_authority(
         ),
     ):
         raise RuntimeError("catalog_query_vector_evidence_changed")
-    projected = projection.verify_projection(client, context["bundle"], index)
     indexed = access.verify_access(client, context["bundle"], index, root)
     if (
         execution.digest_record(projected) != catalog["projection_sha256"]

@@ -36,6 +36,7 @@ from search.operations.deployment.release import (
 )
 from search.operations.deployment import runtime_docker, source_bundle
 from search.operations.shared import private_io
+from search.operations.shared import phase_timer
 from search.operations.state import StateStore
 
 
@@ -366,6 +367,7 @@ def start_private_release(
     )
 
 
+@phase_timer.timed("release_verification")
 def verify_completed_private_release(
     config,
     store,
@@ -674,6 +676,7 @@ def _load_completed(slot_fd, inputs):
     return image_build._record(slot_fd, "complete.json")
 
 
+@phase_timer.timed("release_runtime")
 def _verify_runtime(config, context, inputs, gpu_runner):
     host = inputs.host
     _same(

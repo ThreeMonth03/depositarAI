@@ -239,6 +239,26 @@ inventory、helper cleanup 與完整 journal，才回報本次沒有新增 pass�
 不會自動改選其他 slot。只改 host orchestration 不必然重建資料，但必須通過既有
 相容性規則。query／release 仍須重新證明實際索引、向量、權限與 client lease。
 
+### 只改程式時沿用已 staged 的 catalog
+
+`start-release`、`prepare-gateway` 與 `activate-gateway` 接受由較早 revision staged
+的 `candidate.json`，前提是兩個 revision 之間所有 catalog 產生來源都沒變
+（與 catalog cache 用同一套相容性規則）。因此只改 API、BFF 或前端時，`build-images`
+之後可直接 `start-release`，不必重跑 `stage-catalog` 與 `prepare-query`。
+
+- 成功時，輸出多一個 `catalog_compatibility`：兩個 revision，以及每個比對檔案的路徑、
+  比對方式（`bytes` 或 `recipe-ast`）與 SHA-256。操作收據記錄
+  `candidate_source_revision`。
+- 資料來源有變，或缺少比對所需的 Git 歷史時，改回報
+  `product_release_candidate_source_changed` 或
+  `product_gateway_candidate_source_changed`；這時須完整 `stage-catalog`。
+- release、gateway 與 query 的實際 runtime、映像與權限仍照常重新核對。
+
+`start-release`、`prepare-gateway` 與 `activate-gateway` 的輸出另含 `phase_timings`：
+主要驗證階段（例如 `query_authority`、`model_files`、`release_verification`、
+`http_probe`）的次數與累計毫秒。巢狀階段會同時計入外層；這些數字只出現在輸出，
+不寫入任何持久紀錄。
+
 `build-vectors`、`stage-catalog`、`up-private` 都接受以下參數；它們限制向量階段，
 不是整個資料準備或啟用流程的總執行時間：
 
@@ -304,7 +324,23 @@ GPU residency，再檢查 API readiness、兩輪搜尋及 session reset；重用
 `activate-gateway` 是首次啟用入口：先開啟只提供健康檢查的 loopback bootstrap，
 通過實際 runtime、`127.0.0.1:18083` 的 HTTP 搜尋／reset 檢查後才寫入 active authority。
 中斷或 partial activation 要求明確
-recovery；此命令不是完整產品 update／rollback 介面。
+recovery。更新到另一版本時，先以 `stop-gateway` 停止現有 gateway，再重新
+`prepare-gateway` 與 `activate-gateway`；完整順序見
+[部署與維護](../guide/operations.md)。
+
+### 停止命令
+
+| 命令 | 效果與拒絕條件 |
+|---|---|
+| `stop-gateway` | 移除 gateway 容器與 ingress 網路，把 `gateway/`、`active.json` 與對應的啟用收據移到 `retired/NNNN-gateway/`；沒有 gateway 狀態時回報 `teardown_gateway_absent` |
+| `stop-release --release SLOT` | 移除該 release 的容器與自有網路，把 slot（以及指向它的 `release-candidate.json`）移到 `retired/`；被 `active.json` 或 `gateway/intent.json` 綁定時回報 `teardown_release_routed` |
+| `stop-inference --inference SLOT` | 移除推論容器與網路；仍有 release 連線時回報 `teardown_inference_clients_attached` |
+| `retire-receipts` | 把已完成與失敗的操作收據移到 `retired/NNNN-receipts/`；保留支撐 `active.json` 的啟用收據、所有 `prepare-secrets` 收據（防止遺失 key 紀錄後被悄悄重建）與目前 candidate 的 import／reconcile 收據；有 `started` 收據時回報 `teardown_receipt_recovery_required` |
+
+三個停止命令都會寫操作收據。它們只處理 Docker label
+`com.docker.compose.project` 等於該紀錄專案的容器與網路；網路上若有其他專案的
+容器，回報 `teardown_network_shared`，不移除任何東西。`stop-gateway` 的收據以
+`active_changed` 記錄是否移除了 active pointer。
 
 ### timeout、readiness 與併發
 
@@ -393,6 +429,9 @@ python3 scripts/depositarai.py --config "$product_config" start-index \
 CLI 成功結果以 JSON 寫入 stdout；被捕捉的操作錯誤以安全摘要寫入 stderr。
 錯誤摘要不輸出秘密、原始 Docker output 或任意 exception 文字；只有受允許的固定
 `error_code` 與 catalog diagnostic 會額外公開，其他錯誤使用 `product_operation_failed`。
+產品生命週期（`ProductLifecycleError`）、gateway 準備（`gateway_*`）與 gateway 啟用
+（`gateway_activation_*`）的固定代碼都會出現在 `error_code`，例如
+`gateway_partial_state_recovery_required`。
 參數／缺少設定等 argparse 錯誤使用一般 CLI 用法訊息，不是操作結果 JSON。
 
 啟用指標寫入後，若操作無法完成，會回報 `recovery_required` 與

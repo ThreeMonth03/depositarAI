@@ -2,7 +2,8 @@
 
 目前的正常部署方式是在同一台已備好模型與 GPU 的 Linux 主機上進行私有試用。
 `up-private` 串接資料準備與首次私有網站啟用；主機軟體與模型須預先備妥。
-完整產品更新與回退仍未提供。以下命令都在 repository 根目錄，以操作帳號執行。
+更新與回退採「先停止、再以另一版本啟用」，期間網站會中斷（見下方）。
+以下命令都在 repository 根目錄，以操作帳號執行。
 
 文件描述來源提供的操作；GitHub `main` 不代表正在服務的版本。確認網站能力時，
 須核對實際 release 與所綁定的 catalog；候選程式、資料或測試完成，都不會自動切換線上服務。
@@ -47,7 +48,7 @@ python3 scripts/depositarai.py --config "$product_config" up-private
 若已用細項 CLI 準備應用映像、API key、推論、查詢或 release，也改由細項命令
 診斷及完成；`up-private` 不接管已開始的服務準備流程。
 任何一步失敗就停止，保留狀態供調查，不自動修復或回退。這是首次私有啟用入口；
-既有網站的更新、回退與公眾 OIDC 入口須另行管理。
+既有網站的更新與回退見下一節，公眾 OIDC 入口須另行管理。
 
 若輸出 `status=checkpoint` 且退出碼為2，表示向量預算用完；本輪不繼續建置應用
 映像、啟動 GPU 或啟用網站。保持同一來源、設定與 candidate，以 `build-vectors`
@@ -73,6 +74,41 @@ catalog 版本；它不略過相容性或收據檢查。
 `prepare-query`、`start-release`、`prepare-gateway` 與 `activate-gateway` 仍可用於
 診斷及明確的分段操作，參數與前置條件見
 [產品 CLI 參考](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PRODUCT_LIFECYCLE.md)。
+
+## 更新到新版本與回退
+
+目前的更新方式是停止網站後，以新版本重新啟用；從 `stop-gateway` 到
+`activate-gateway` 完成之間網站會中斷。只改 API、BFF 或前端時，新版本沿用已
+staged 的 catalog 與查詢權限，不必重跑 `stage-catalog` 或 `prepare-query`。
+在新版本的 clean checkout 中依序執行：
+
+```sh
+cli="python3 scripts/depositarai.py --config $product_config"
+$cli build-images
+$cli stop-gateway
+$cli stop-release --release OLD_RELEASE_SLOT
+$cli start-inference
+$cli start-release
+$cli prepare-gateway
+$cli activate-gateway
+```
+
+- slot 名稱是 `state_root` 下 `releases/` 或 `inference/` 的目錄名。
+- `start-inference` 在推論配方未變時直接重用現有服務。配方改變時，舊服務仍占用
+  GPU，命令會拒絕；先執行 `stop-inference --inference OLD_INFERENCE_SLOT` 再重跑。
+- 新版本若改了 catalog 的產生來源，`start-release` 會回報
+  `product_release_candidate_source_changed`；這時須完整執行 `stage-catalog`。
+- 回退是在舊版本的 clean checkout 中執行同一串命令，並停止新版本的 release slot。
+  舊映像仍在時，`build-images` 只重新核對。
+
+停止命令只移除 Docker 標記為該 Compose 專案的容器與網路，並拒絕仍在使用中的
+目標：gateway 正在路由或已準備路由的 release、仍有 release 連線的推論服務，以及
+網路上有其他容器時。被停止服務的紀錄會移到 `state_root/retired/`，不會刪除。
+
+操作收據累積到 128 份後，新的操作會被拒絕；處理完失敗原因後，執行
+`retire-receipts`，把已完成與失敗的收據移到 `retired/`。其他命令仍會讀取的收據
+會保留：支撐現役網站的啟用收據、所有 API key 建立紀錄，以及目前 candidate 的匯入
+紀錄。有中斷中的操作時，命令會拒絕。
 
 ## 資料重用與配方變更
 

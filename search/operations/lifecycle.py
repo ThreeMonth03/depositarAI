@@ -12,7 +12,7 @@ import stat
 from search.catalog.bundle import CatalogBundle
 from search.operations.config import ProductConfig
 from search.operations.metadata import sync as catalog_sync
-from search.operations.shared import private_io
+from search.operations.shared import phase_timer, private_io
 from search.operations.shared.source_identity import require_clean_revision
 from search.operations.state import (
     locked_state,
@@ -20,6 +20,8 @@ from search.operations.state import (
     operation_receipts,
 )
 
+
+from search.operations.lifecycle_errors import ProductLifecycleError
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -55,7 +57,45 @@ def revision(repo_root=ROOT):
 
 def _require_revision(source_revision, repo_root):
     if revision(repo_root) != source_revision:
-        raise ValueError("product_invocation_source_changed")
+        raise ProductLifecycleError("product_invocation_source_changed")
+
+
+def _compatible_candidate(
+    candidate, source_revision, code, outcome, *, repo_root, runner
+):
+    """Accept metadata staged by another revision when no catalog-producing
+    input changed.
+
+    The staged bundle and its query candidate depend only on catalog inputs,
+    so an application-only revision reuses them. The receipt records the
+    reused revision; the returned proof lists every compared input.
+    """
+    staged = candidate["source_revision"]
+    if staged == source_revision:
+        return None
+    from search.operations.catalog.backend import validate_compatibility
+
+    try:
+        proof = validate_compatibility(
+            {"revision": staged},
+            repo_root=repo_root,
+            revision=source_revision,
+            runner=runner,
+        )
+    except ValueError:
+        raise ProductLifecycleError(code) from None
+    outcome["candidate_source_revision"] = staged
+    return proof
+
+
+def _with_evidence(report, compatibility, timings):
+    """Add printed operator evidence; persisted records keep their schema."""
+    extra = {}
+    if compatibility is not None:
+        extra["catalog_compatibility"] = compatibility
+    if timings:
+        extra["phase_timings"] = timings
+    return {**report, **extra} if extra else report
 
 
 def _outcome(candidate):
@@ -84,12 +124,12 @@ def _candidate(store):
         or not re.fullmatch(r"[0-9a-f]{64}", value["bundle_id"])
         or type(value["document_count"]) is not int
     ):
-        raise ValueError("product_candidate_invalid")
+        raise ProductLifecycleError("product_candidate_invalid")
     expected_path = (
         store.root / "cache/bundles" / ("sha256-" + value["bundle_id"])
     )
     if value["bundle_path"] != str(expected_path):
-        raise ValueError("product_candidate_path_invalid")
+        raise ProductLifecycleError("product_candidate_path_invalid")
     bundle = CatalogBundle.load(
         expected_path, expected_manifest_sha256=value["manifest_sha256"]
     )
@@ -97,7 +137,7 @@ def _candidate(store):
         bundle.bundle_id != value["bundle_id"]
         or len(bundle.documents) != value["document_count"]
     ):
-        raise ValueError("product_candidate_identity_mismatch")
+        raise ProductLifecycleError("product_candidate_identity_mismatch")
     return value
 
 
@@ -361,10 +401,19 @@ def _start_release_locked(
     )
 
     _require_revision(source_revision, repo_root)
-    with operation(store, "start-release", source_revision) as outcome:
+    with (
+        operation(store, "start-release", source_revision) as outcome,
+        phase_timer.recording() as timings,
+    ):
         candidate = _candidate(store)
-        if candidate["source_revision"] != source_revision:
-            raise ValueError("product_release_candidate_source_changed")
+        compatibility = _compatible_candidate(
+            candidate,
+            source_revision,
+            "product_release_candidate_source_changed",
+            outcome,
+            repo_root=repo_root,
+            runner=catalog_runner,
+        )
         plan = _index_plan(
             store,
             candidate,
@@ -386,7 +435,7 @@ def _start_release_locked(
         _require_revision(source_revision, repo_root)
         outcome.update(_outcome(candidate))
         _inactive_step(report, "private_release_running")
-        return report
+        return _with_evidence(report, compatibility, timings)
 
 
 def prepare_gateway(
@@ -431,10 +480,19 @@ def _prepare_gateway_locked(
     )
 
     _require_revision(source_revision, repo_root)
-    with operation(store, "prepare-gateway", source_revision) as outcome:
+    with (
+        operation(store, "prepare-gateway", source_revision) as outcome,
+        phase_timer.recording() as timings,
+    ):
         candidate = _candidate(store)
-        if candidate["source_revision"] != source_revision:
-            raise ValueError("product_gateway_candidate_source_changed")
+        compatibility = _compatible_candidate(
+            candidate,
+            source_revision,
+            "product_gateway_candidate_source_changed",
+            outcome,
+            repo_root=repo_root,
+            runner=catalog_runner,
+        )
         plan = _index_plan(
             store,
             candidate,
@@ -456,7 +514,7 @@ def _prepare_gateway_locked(
         _require_revision(source_revision, repo_root)
         outcome.update(_outcome(candidate))
         _inactive_step(report, "gateway_prepared")
-        return report
+        return _with_evidence(report, compatibility, timings)
 
 
 def activate_gateway(
@@ -502,10 +560,19 @@ def _activate_gateway_locked(
     )
 
     _require_revision(source_revision, repo_root)
-    with operation(store, "activate-gateway", source_revision) as outcome:
+    with (
+        operation(store, "activate-gateway", source_revision) as outcome,
+        phase_timer.recording() as timings,
+    ):
         candidate = _candidate(store)
-        if candidate["source_revision"] != source_revision:
-            raise ValueError("product_gateway_candidate_source_changed")
+        compatibility = _compatible_candidate(
+            candidate,
+            source_revision,
+            "product_gateway_candidate_source_changed",
+            outcome,
+            repo_root=repo_root,
+            runner=catalog_runner,
+        )
         plan = _index_plan(
             store,
             candidate,
@@ -532,10 +599,12 @@ def _activate_gateway_locked(
             or report.get("confers_runtime_authority") is not True
             or report.get("status") != "gateway_active"
         ):
-            raise ValueError("product_gateway_activation_result_invalid")
+            raise ProductLifecycleError(
+                "product_gateway_activation_result_invalid"
+            )
         outcome.update(metadata)
         outcome["active_changed"] = True
-        return report
+        return _with_evidence(report, compatibility, timings)
 
 
 def prepare_index(
@@ -609,7 +678,9 @@ def _index_plan(
             for key in ("bundle_path", "manifest_sha256", "document_count")
         )
     ):
-        raise ValueError("product_index_candidate_changed_prepare_required")
+        raise ProductLifecycleError(
+            "product_index_candidate_changed_prepare_required"
+        )
     if plan["revision"] != source_revision:
         from search.operations.catalog.backend import validate_compatibility
 
@@ -621,7 +692,7 @@ def _index_plan(
                 runner=runner,
             )
         except ValueError:
-            raise ValueError(
+            raise ProductLifecycleError(
                 "product_index_candidate_changed_prepare_required"
             ) from None
     return plan
@@ -874,7 +945,9 @@ def _prepare_query_locked(
             or result.get("status") != "query-ready"
             or result.get("active_changed") is not False
         ):
-            raise ValueError("product_query_preparation_not_verified")
+            raise ProductLifecycleError(
+                "product_query_preparation_not_verified"
+            )
         store.write("query-candidate.json", result, replace=True)
         outcome.update(_outcome(candidate))
         return result
@@ -984,7 +1057,7 @@ def _validate_vector_outcome(result, candidate, source_revision):
             for key, value in _outcome(candidate).items()
         )
     ):
-        raise ValueError("product_stage_vector_outcome_invalid")
+        raise ProductLifecycleError("product_stage_vector_outcome_invalid")
     if result["status"] == "vectors-complete" and (
         result["host_cleanup_verified"] is not True
         or type(result.get("done_count")) is not int
@@ -992,7 +1065,7 @@ def _validate_vector_outcome(result, candidate, source_revision):
         or type(result.get("pending_count")) is not int
         or result["pending_count"] != 0
     ):
-        raise ValueError("product_stage_vector_outcome_unverified")
+        raise ProductLifecycleError("product_stage_vector_outcome_unverified")
 
 
 def _inventory_staged(
@@ -1022,7 +1095,7 @@ def _validate_stage_budget(max_passes, wall_seconds):
         or type(wall_seconds) is not int
         or not HELPER_TIMEOUT <= wall_seconds <= 36000
     ):
-        raise ValueError("catalog_vector_budget_invalid")
+        raise ProductLifecycleError("catalog_vector_budget_invalid")
 
 
 def stage_catalog(
@@ -1130,7 +1203,7 @@ def _stage_catalog_locked(
         except FileNotFoundError:
             continue
         if not stat.S_ISREG(metadata.st_mode):
-            raise ValueError("product_stage_catalog_hint_invalid")
+            raise ProductLifecycleError("product_stage_catalog_hint_invalid")
         present.add(name)
     image_staging_skipped = "runtime.json" in present and not present & markers
     if not image_staging_skipped:
@@ -1206,6 +1279,67 @@ def _stage_catalog_locked(
             )
         ],
     }
+
+
+def _stop(config, name, action, repo_root, **options):
+    from search.operations.deployment import teardown
+
+    source_revision = revision(repo_root)
+    with (
+        locked_state(config) as store,
+        operation(store, name, source_revision) as outcome,
+    ):
+        report = getattr(teardown, action)(config, store, **options)
+        _require_revision(source_revision, repo_root)
+        outcome["active_changed"] = report["active_changed"]
+        return report
+
+
+def stop_gateway(config: ProductConfig, *, repo_root=ROOT, docker_runner=None):
+    """Take the site offline: remove the gateway and retire its pointer."""
+    return _stop(
+        config,
+        "stop-gateway",
+        "stop_gateway",
+        repo_root,
+        docker_runner=docker_runner,
+    )
+
+
+def stop_release(
+    config: ProductConfig, *, slot, repo_root=ROOT, docker_runner=None
+):
+    """Remove one unrouted release and retire its slot."""
+    return _stop(
+        config,
+        "stop-release",
+        "stop_release",
+        repo_root,
+        slot=slot,
+        docker_runner=docker_runner,
+    )
+
+
+def stop_inference(
+    config: ProductConfig, *, slot, repo_root=ROOT, docker_runner=None
+):
+    """Remove one inference project with no attached client."""
+    return _stop(
+        config,
+        "stop-inference",
+        "stop_inference",
+        repo_root,
+        slot=slot,
+        docker_runner=docker_runner,
+    )
+
+
+def retire_receipts(config: ProductConfig):
+    """Archive finished and acknowledged failed operation receipts."""
+    from search.operations.deployment import teardown
+
+    with locked_state(config) as store:
+        return teardown.retire_receipts(config, store)
 
 
 def up_private(

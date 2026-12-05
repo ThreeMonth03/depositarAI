@@ -54,6 +54,10 @@ _RUNTIME_DOCKER_CODES = frozenset(
     }
 )
 
+_GATEWAY_COMMANDS = frozenset(
+    {"up-private", "prepare-gateway", "activate-gateway"}
+)
+
 _INFERENCE_RUNTIME_CODES = frozenset(
     {
         "inference_runtime_resource_or_health_changed",
@@ -186,6 +190,29 @@ def _product_error_policy(owner):
         return product_restore.ProductRestoreError, product_restore.ERROR_CODES
 
 
+def _lifecycle_error_policy(_owner):
+    from search.operations import lifecycle_errors
+
+    return lifecycle_errors.ProductLifecycleError, lifecycle_errors.ERROR_CODES
+
+
+def _teardown_error_policy(_owner):
+    from search.operations.deployment import teardown
+
+    return teardown.TeardownError, teardown.ERROR_CODES
+
+
+def _gateway_error_policy(owner):
+    if owner == "search.operations.deployment.gateway.preparation":
+        from search.operations.deployment.gateway import preparation
+
+        return preparation.GatewayError, preparation.ERROR_CODES
+    else:
+        from search.operations.deployment.gateway import activation
+
+        return activation.GatewayActivationError, activation.ERROR_CODES
+
+
 def _public_entry_error_policy(owner):
     if owner == "search.operations.deployment.public_entry.preflight":
         from search.operations.deployment.public_entry import preflight
@@ -249,6 +276,16 @@ _ERROR_POLICIES = {
     "search.operations.lifecycle": (
         frozenset({"up-private"}),
         _product_error_policy,
+    ),
+    "search.operations.lifecycle_errors": (None, _lifecycle_error_policy),
+    "search.operations.deployment.teardown": (None, _teardown_error_policy),
+    "search.operations.deployment.gateway.preparation": (
+        _GATEWAY_COMMANDS,
+        _gateway_error_policy,
+    ),
+    "search.operations.deployment.gateway.activation": (
+        _GATEWAY_COMMANDS,
+        _gateway_error_policy,
     ),
     "search.operations.deployment.payload.restore": (
         frozenset({"restore-product"}),
@@ -551,6 +588,36 @@ def parser():
         ),
     )
     commands.add_parser(
+        "stop-gateway",
+        help=(
+            "take the site offline: remove the gateway and retire its "
+            "state and active pointer"
+        ),
+    )
+    stop = commands.add_parser(
+        "stop-release",
+        help="remove one release that the gateway does not route",
+    )
+    stop.add_argument(
+        "--release", required=True, help="release slot name under releases/"
+    )
+    stop = commands.add_parser(
+        "stop-inference",
+        help="remove one inference project with no attached release",
+    )
+    stop.add_argument(
+        "--inference",
+        required=True,
+        help="inference slot name under inference/",
+    )
+    commands.add_parser(
+        "retire-receipts",
+        help=(
+            "archive finished and acknowledged failed operation receipts; "
+            "refused while an operation is interrupted"
+        ),
+    )
+    commands.add_parser(
         "build-images",
         help=(
             "build/reverify sealed committed private images; no "
@@ -813,7 +880,13 @@ def _runtime_report(options):
             scanner=options.scanner,
             include_models=not options.external_models,
         )
+    elif options.command == "stop-release":
+        return lifecycle.stop_release(config, slot=options.release)
+    elif options.command == "stop-inference":
+        return lifecycle.stop_inference(config, slot=options.inference)
     actions = {
+        "stop-gateway": lifecycle.stop_gateway,
+        "retire-receipts": lifecycle.retire_receipts,
         "prepare-secrets": lifecycle.prepare_secrets,
         "start-inference": lifecycle.start_inference,
         "start-release": lifecycle.start_release,

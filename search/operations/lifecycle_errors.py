@@ -1,0 +1,27 @@
+"""Closed diagnostics for product lifecycle commands.
+
+The CLI reports these codes verbatim; they never carry state bytes, paths or
+Docker output.
+"""
+
+ERROR_CODES = frozenset(
+    {
+        "product_invocation_source_changed",
+        "product_candidate_invalid",
+        "product_candidate_path_invalid",
+        "product_candidate_identity_mismatch",
+        "product_index_candidate_changed_prepare_required",
+        "product_stage_vector_outcome_invalid",
+        "product_stage_vector_outcome_unverified",
+        "catalog_vector_budget_invalid",
+        "product_release_candidate_source_changed",
+        "product_gateway_candidate_source_changed",
+        "product_gateway_activation_result_invalid",
+        "product_query_preparation_not_verified",
+        "product_stage_catalog_hint_invalid",
+    }
+)
+
+
+class ProductLifecycleError(ValueError):
+    """A product lifecycle invariant failed; ``args[0]`` is a closed code."""

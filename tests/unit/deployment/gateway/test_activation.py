@@ -401,7 +401,7 @@ class GatewayActivationTests(unittest.TestCase):
             },
         }
         patches = (
-            (activation.gateway, "prepare_gateway", self.prepared),
+            (activation.gateway, "read_prepared_gateway", self.prepared),
             (activation.execution, "load_context", self.context),
             (activation.execution, "operation_lock", nullcontext()),
             (activation.query, "read_authority", self.authority),

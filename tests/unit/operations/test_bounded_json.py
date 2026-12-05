@@ -1,0 +1,114 @@
+"""The fast predecoder accepts and rejects exactly what a byte scan does."""
+
+from __future__ import annotations
+
+import json
+import random
+import time
+import unittest
+
+from search.operations.shared import bounded_json
+
+
+def _quoted_step(byte, escaped):
+    """Return (still quoted, escaped) after one byte inside a string."""
+    if escaped:
+        return True, False
+    if byte == 92:
+        return True, True
+    return byte != 34, False
+
+
+def reference(raw):
+    """The original byte-by-byte scan, kept as the specification."""
+    quoted, escaped, depth, number = False, False, 0, 0
+    for byte in raw:
+        if quoted:
+            quoted, escaped = _quoted_step(byte, escaped)
+            continue
+        if byte in (34, 91, 123, 93, 125):
+            quoted = byte == 34
+            depth += {91: 1, 123: 1, 93: -1, 125: -1}.get(byte, 0)
+            number = 0
+            if not 0 <= depth <= bounded_json.MAX_DEPTH:
+                return False
+        elif byte in b"-+0123456789.eE":
+            number += 1
+            if number > bounded_json.MAX_NUMBER_BYTES:
+                return False
+        else:
+            number = 0
+    return True
+
+
+def accepted(raw):
+    try:
+        bounded_json.predecode(raw)
+    except bounded_json.BoundsError:
+        return False
+    return True
+
+
+class PredecodeTests(unittest.TestCase):
+    def test_fixed_cases_match_the_byte_scan(self):
+        limit = bounded_json.MAX_NUMBER_BYTES
+        depth = bounded_json.MAX_DEPTH
+        for raw in (
+            b"",
+            b"{}",
+            b"]",
+            b"}{",
+            b"[" * depth + b"]" * depth,
+            b"[" * (depth + 1) + b"]" * (depth + 1),
+            b'["' + b"[" * 100 + b'"]',
+            b"[" + b"1" * limit + b"]",
+            b"[" + b"1" * (limit + 1) + b"]",
+            b'["' + b"1" * 500 + b'"]',
+            b'[1"x"' + b"2" * limit + b"]",
+            b"[" + b"1" * 40 + b'"' + b'"' + b"2" * 40 + b"]",
+            b'"unterminated [[[',
+            b'"escaped \\" quote" ]',
+            b'"ends with backslash\\',
+            b'"\\\\" ]',
+            b'"\\\\\\" ]"',
+            b"1e5" * 30,
+            '["é中" , 1]'.encode(),
+            b"\xff\xfe[]",
+        ):
+            with self.subTest(raw=raw[:40]):
+                self.assertEqual(reference(raw), accepted(raw))
+
+    def test_random_inputs_match_the_byte_scan(self):
+        alphabet = b'[]{}"\\\\-+0123456789.eE ,:xa\n\xc3\xa9'
+        generator = random.Random(20261205)
+        for _ in range(4000):
+            length = generator.randrange(0, 160)
+            raw = bytes(generator.choice(alphabet) for _ in range(length))
+            if generator.random() < 0.2:
+                raw = b"1" * generator.randrange(60, 70) + raw
+            if generator.random() < 0.2:
+                raw = b"[" * generator.randrange(60, 70) + raw
+            with self.subTest(raw=raw):
+                self.assertEqual(reference(raw), accepted(raw))
+
+    def test_vector_sized_response_is_fast(self):
+        rows = [
+            {"_source": {"content": "x" * 200, "vector": [0.1234567] * 1024}}
+            for _ in range(50)
+        ]
+        raw = json.dumps({"hits": {"hits": rows}}).encode()
+        self.assertTrue(reference(raw))
+        started = time.monotonic()
+        bounded_json.predecode(raw)
+        # The byte scan took seconds per megabyte; generous bound for CI.
+        self.assertLess(time.monotonic() - started, 0.5)
+
+    def test_non_bytes_are_rejected(self):
+        for value in ("[]", bytearray(b"[]"), None):
+            with self.subTest(value=value):
+                with self.assertRaises(bounded_json.BoundsError):
+                    bounded_json.predecode(value)
+
+
+if __name__ == "__main__":
+    unittest.main()

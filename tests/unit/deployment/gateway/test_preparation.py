@@ -231,6 +231,43 @@ class GatewayPreparationTests(unittest.TestCase):
         self.private_probe.assert_not_called()
         self.docker.call.assert_not_called()
 
+    def read_prepared(self):
+        with locked_state(self.config) as store:
+            return gateway.read_prepared_gateway(
+                self.config,
+                store,
+                self.revision,
+                self.plan,
+                repo_root=self.root,
+            )
+
+    def test_records_only_check_returns_preparation_without_runtime(self):
+        prepared = self.prepare()
+        self.acceptance.reset_mock()
+        self.inventory.reset_mock()
+        self.image_check.reset_mock()
+        self.assertEqual(
+            {**prepared, "preparation_reused": True}, self.read_prepared()
+        )
+        self.acceptance.assert_not_called()
+        self.inventory.assert_not_called()
+        self.image_check.assert_not_called()
+        self.docker.call.assert_not_called()
+
+    def test_records_only_check_requires_a_complete_preparation(self):
+        with self.assertRaisesRegex(
+            gateway.GatewayError, "^gateway_partial_state_recovery_required$"
+        ):
+            self.read_prepared()
+        self.assertFalse((self.config.state_root / "gateway").exists())
+        self.acceptance.assert_not_called()
+        self.prepare()
+        (self.config.state_root / "gateway/routes/candidate.conf").write_bytes(
+            b"untrusted\n"
+        )
+        with self.assertRaisesRegex(gateway.GatewayError, "route_changed"):
+            self.read_prepared()
+
     def test_candidate_files_preserve_real_exact_three_release_host_boundary(
         self,
     ):

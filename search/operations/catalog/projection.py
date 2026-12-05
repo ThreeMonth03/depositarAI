@@ -435,6 +435,10 @@ def verify_vectors(client, bundle, index=None, *, capture=None):
     )
     if repeated != physical:
         raise ProjectionError("catalog_projection_index_changed")
+    return _vector_result(bundle, physical, chunks, digest)
+
+
+def _vector_result(bundle, physical, chunks, digest):
     entries = bundle.expected_inventory_entries
     state = VectorProgressSnapshot(
         InventorySnapshot(entries), done_entries=entries, pending_entries=()
@@ -457,6 +461,25 @@ def verify_projection(client, bundle, index):
     _rows, chunks, digest = _inventory(client, bundle, index, projected=True)
     _mapping(client, index, projected=True, max_url_length=max_url_length)
     return _report(bundle, index, chunks, digest, 0)
+
+
+def verify_vectors_and_projection(client, bundle, index):
+    """Return the verify_vectors and verify_projection reports from one scan.
+
+    A projected scan checks every field the vector scan checks, so a caller
+    that needs both proofs for one projected physical index reads every
+    document once instead of twice.
+    """
+    _bundle(bundle)
+    require_index(index)
+    max_url_length = max(len(row["url"]) for row in bundle.documents)
+    _mapping(client, index, projected=True, max_url_length=max_url_length)
+    _rows, chunks, digest = _inventory(client, bundle, index, projected=True)
+    _mapping(client, index, projected=True, max_url_length=max_url_length)
+    return (
+        _vector_result(bundle, index, chunks, digest),
+        _report(bundle, index, chunks, digest, 0),
+    )
 
 
 def provision_projection(client, bundle):

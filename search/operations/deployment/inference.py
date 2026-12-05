@@ -35,6 +35,7 @@ from search.operations.deployment.runtime_docker import (
     InferenceError,
 )
 from search.operations.shared import private_io
+from search.operations.shared import phase_timer
 from search.operations.shared.source_identity import require_clean_revision
 from search.operations.state import StateStore
 
@@ -206,6 +207,7 @@ def _model_plan(config):
 
 
 @contextmanager
+@phase_timer.timed("model_files")
 def _verified_models(config, *, deadline=None, include_embedding=False):
     """Deep verify fixed pin authority via retained no-follow ancestry/file
     FDs.
@@ -217,6 +219,7 @@ def _verified_models(config, *, deadline=None, include_embedding=False):
 
 
 @contextmanager
+@phase_timer.timed("model_files_resident")
 def _resident_models(
     config,
     expected_file_identity_sha256,

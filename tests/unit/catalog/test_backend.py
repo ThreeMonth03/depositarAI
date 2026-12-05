@@ -696,6 +696,52 @@ class CatalogBackendTests(unittest.TestCase):
         )
         self.assertEqual(first, self.prepare(revision="b" * 40))
 
+    def test_compatibility_returns_the_compared_inputs(self):
+        first = self.prepare()
+        self.assertIsNone(
+            backend.validate_compatibility(
+                first, repo_root=ROOT, revision=REVISION, runner=self.runner
+            )
+        )
+        proof = backend.validate_compatibility(
+            first, repo_root=ROOT, revision="b" * 40, runner=self.runner
+        )
+        self.assertEqual(
+            (REVISION, "b" * 40),
+            (proof["from_revision"], proof["to_revision"]),
+        )
+        inputs = {row["path"]: row for row in proof["inputs"]}
+        self.assertEqual(
+            list(
+                (
+                    *backend.STAGED_FILES,
+                    *backend.BUILD_FILES,
+                    *backend.DATA_FILES,
+                )
+            ),
+            [row["path"] for row in proof["inputs"]],
+        )
+        vectors = "search/operations/catalog/vectors.py"
+        self.assertEqual("recipe-ast", inputs[vectors]["mode"])
+        self.assertEqual(
+            {"bytes"},
+            {row["mode"] for path, row in inputs.items() if path != vectors},
+        )
+        bundle = "search/catalog/bundle.py"
+        self.assertEqual(
+            hashlib.sha256((ROOT / bundle).read_bytes()).hexdigest(),
+            inputs[bundle]["sha256"],
+        )
+
+    def test_bundle_builder_sources_are_compatibility_inputs(self):
+        # A reused staged bundle is only valid while its builder is unchanged.
+        from search.catalog.build import identity
+
+        self.assertLessEqual(
+            set(identity.SOURCE_FILES),
+            {*backend.STAGED_FILES, *backend.BUILD_FILES, *backend.DATA_FILES},
+        )
+
     def test_vector_profile_has_no_unsealed_external_constant_dependency(self):
         tree = ast.parse(
             (ROOT / "search/operations/catalog/vectors.py").read_text()

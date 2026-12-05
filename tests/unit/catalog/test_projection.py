@@ -582,6 +582,35 @@ class CatalogProjectionTests(unittest.TestCase):
         self.assertEqual(0, second["projection_updated_count"])
         self.assertEqual(first["vectors_sha256"], second["vectors_sha256"])
 
+    def test_one_scan_returns_both_vector_and_projection_reports(self):
+        self.provision()
+        vectors = projection.verify_vectors(self.client, self.bundle, INDEX)
+        projected = projection.verify_projection(
+            self.client, self.bundle, INDEX
+        )
+        self.client.calls.clear()
+        self.assertEqual(
+            (vectors, projected),
+            projection.verify_vectors_and_projection(
+                self.client, self.bundle, INDEX
+            ),
+        )
+        searches = [
+            path
+            for _, path, _, _ in self.client.calls
+            if path.endswith("/_search")
+        ]
+        pages = -(-len(self.bundle.documents) // projection.PAGE_SIZE)
+        self.assertEqual(pages, len(searches))
+
+    def test_one_scan_still_requires_a_projected_index(self):
+        with self.assertRaisesRegex(
+            projection.ProjectionError, "catalog_projection_mapping_changed"
+        ):
+            projection.verify_vectors_and_projection(
+                self.client, self.bundle, INDEX
+            )
+
     def test_doc_order_changes_between_pages_do_not_change_complete_scans(
         self,
     ):

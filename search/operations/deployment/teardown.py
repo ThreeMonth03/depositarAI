@@ -1,0 +1,460 @@
+"""Stop recorded product runtimes and retire their state records.
+
+A new revision replaces the live one by stopping the gateway, stopping the
+old release (and the old inference when its recipe changed), then running
+the ordinary start-release, prepare-gateway and activate-gateway steps.
+Rolling back is the same sequence from the previous operator checkout.
+
+Each stop removes only containers and networks that Docker labels with one
+recorded Compose project, after proving that nothing routed or attached
+still depends on them. The state records then move under ``retired/``, so
+the evidence is kept and later starts see clean slots. The caller holds the
+product lock and the operation receipt.
+"""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+import time
+
+from search.operations.config import ProductConfig
+from search.operations.deployment import composition, inference
+from search.operations.deployment import runtime_docker
+from search.operations.deployment.images import build as image_build
+from search.operations.deployment.release import controller as release
+from search.operations.shared import private_io
+from search.operations.state import MAX_BYTES, StateStore, operation_receipts
+
+RETIRED = "retired"
+ENTRY = re.compile(
+    r"(?P<index>[0-9]{4})-(?:gateway|release|inference|receipts)"
+)
+MAX_RETIRED = 9999
+DOCKER_SECONDS = 300
+GATEWAY_INGRESS = composition.GATEWAY_PROJECT + "_ingress"
+_PREFIX = "depositar-ai-"
+
+ERROR_CODES = frozenset(
+    "teardown_" + code
+    for code in (
+        "failed",
+        "product_state_invalid",
+        "gateway_absent",
+        "release_unknown",
+        "release_routed",
+        "inference_unknown",
+        "inference_clients_attached",
+        "inventory_changed",
+        "network_changed",
+        "network_shared",
+        "retired_state_invalid",
+        "receipt_recovery_required",
+    )
+)
+
+
+class TeardownError(ValueError):
+    """A stop precondition failed; ``args[0]`` is a closed code."""
+
+
+def _require(condition, code):
+    if not condition:
+        raise TeardownError("teardown_" + code)
+
+
+def _guard(function):
+    """Map unexpected local or Docker failures to one closed code."""
+
+    def run(config, store, *arguments, **options):
+        _require(
+            isinstance(config, ProductConfig)
+            and isinstance(store, StateStore)
+            and store.root == config.state_root
+            and os.geteuid() != 0,
+            "product_state_invalid",
+        )
+        try:
+            return function(config, store, *arguments, **options)
+        except TeardownError:
+            raise
+        except (
+            OSError,
+            ValueError,
+            TypeError,
+            KeyError,
+            AttributeError,
+            RecursionError,
+            OverflowError,
+            subprocess.SubprocessError,
+        ):
+            raise TeardownError("teardown_failed") from None
+
+    run.__name__ = function.__name__
+    run.__doc__ = function.__doc__
+    return run
+
+
+class _Docker:
+    """A bounded Docker client in a private, empty configuration directory."""
+
+    def __init__(self, runner):
+        self.runner = runner
+
+    def __enter__(self):
+        self._directory = tempfile.TemporaryDirectory(
+            prefix="depositar-teardown-"
+        )
+        client = Path(self._directory.name)
+        return runtime_docker.Docker(
+            client,
+            self.runner,
+            deadline=time.monotonic() + DOCKER_SECONDS,
+            max_commands=64,
+        )
+
+    def __exit__(self, *_details):
+        self._directory.cleanup()
+
+
+def _network(docker, name, project):
+    rows = image_build._json(docker.call(["network", "inspect", name]))
+    _require(
+        type(rows) is list
+        and len(rows) == 1
+        and type(rows[0]) is dict
+        and rows[0].get("Name") == name
+        and type(rows[0].get("Id")) is str
+        and (rows[0].get("Labels") or {}).get("com.docker.compose.project")
+        == project,
+        "network_changed",
+    )
+    return rows[0]
+
+
+def _remove_project(docker, project, *, networks, max_containers):
+    """Remove one project's containers, then its now-empty networks.
+
+    :param networks: every network name the project may own.
+    :return: the removed container and network IDs.
+    """
+    ids, names = runtime_docker.project_inventory(docker, project)
+    _require(
+        len(ids) <= max_containers and names <= set(networks),
+        "inventory_changed",
+    )
+    owned = []
+    for name in sorted(names):
+        row = _network(docker, name, project)
+        # A container of another project (for example the gateway on a
+        # release's website network) means the project is still in use.
+        _require(
+            set(row.get("Containers") or {}) <= set(ids), "network_shared"
+        )
+        owned.append((name, row["Id"]))
+    for identifier in ids:
+        docker.call(["rm", "--force", identifier], timeout=60)
+    for name, identifier in owned:
+        row = _network(docker, name, project)
+        _require(
+            row["Id"] == identifier and not row.get("Containers"),
+            "network_shared",
+        )
+        docker.call(["network", "rm", identifier])
+    _require(
+        runtime_docker.project_inventory(docker, project) == ([], set()),
+        "inventory_changed",
+    )
+    return {
+        "project": project,
+        "container_ids": sorted(ids),
+        "network_ids": sorted(identifier for _name, identifier in owned),
+    }
+
+
+def _open_retired(store):
+    """Create the next ``retired/NNNN-kind`` index without reusing one."""
+    parent = private_io.open_child_directory(
+        store.fd, RETIRED, create=RETIRED not in os.listdir(store.fd)
+    )
+    try:
+        names = os.listdir(parent)
+        matches = [ENTRY.fullmatch(name) for name in names]
+        _require(
+            all(matches) and len(names) < MAX_RETIRED,
+            "retired_state_invalid",
+        )
+        index = 1 + max((int(m["index"]) for m in matches), default=0)
+        private_io.verify_directory(parent, store.root / RETIRED)
+    except BaseException:
+        os.close(parent)
+        raise
+    return parent, index
+
+
+def _retire(store, kind, moves, record):
+    """Move state entries under ``retired/NNNN-kind`` and seal the record.
+
+    :param moves: ``(source_fd, name)`` pairs to move; directories keep
+        their contents.
+    """
+    parent, index = _open_retired(store)
+    name = f"{index:04d}-{kind}"
+    try:
+        entry = private_io.open_child_directory(parent, name, create=True)
+        try:
+            for source_fd, item in moves:
+                os.rename(item, item, src_dir_fd=source_fd, dst_dir_fd=entry)
+                os.fsync(source_fd)
+            os.fsync(entry)
+            private_io.write_json(
+                entry,
+                "retired.json",
+                {"schema_version": 1, "kind": kind, **record},
+                max_bytes=MAX_BYTES,
+            )
+        finally:
+            os.close(entry)
+        os.fsync(parent)
+    finally:
+        os.close(parent)
+    return RETIRED + "/" + name
+
+
+def _read_optional(store, name):
+    try:
+        return store.read(name)
+    except FileNotFoundError:
+        return None
+
+
+def _project_name(value):
+    return value.get("project") if type(value) is dict else None
+
+
+@_guard
+def stop_gateway(config, store, *, docker_runner=None):
+    """Stop the gateway and retire its state with the active pointer.
+
+    The activation receipts that justified the retired pointer move with it,
+    so status and later first activations see no dangling activation.
+    """
+    names = set(os.listdir(store.fd))
+    _require("gateway" in names or "active.json" in names, "gateway_absent")
+    active = _read_optional(store, "active.json")
+    with _Docker(docker_runner) as docker:
+        removed = _remove_project(
+            docker,
+            composition.GATEWAY_PROJECT,
+            networks={GATEWAY_INGRESS},
+            max_containers=1,
+        )
+    moves = [(store.fd, item) for item in ("gateway", "active.json")]
+    moves = [move for move in moves if move[1] in names]
+    if type(active) is dict:
+        for receipt in sorted(os.listdir(store.fd)):
+            if not receipt.startswith("op-"):
+                continue
+            value = store.read(receipt)
+            if (
+                value.get("operation") == "activate-gateway"
+                and value.get("status") == "staged"
+                and value.get("source_revision") == active.get("revision")
+                and value.get("bundle_id") == active.get("bundle_id")
+                and value.get("manifest_sha256")
+                == active.get("manifest_sha256")
+            ):
+                moves.append((store.fd, receipt))
+    retired = _retire(
+        store,
+        "gateway",
+        moves,
+        {"removed": removed, "active": active},
+    )
+    return {
+        "schema_version": 1,
+        "status": "gateway_stopped",
+        "active_changed": "active.json" in names,
+        "retired": retired,
+        "removed": removed,
+    }
+
+
+def _routed_release_projects(store):
+    projects = set()
+    active = _read_optional(store, "active.json")
+    if type(active) is dict:
+        projects.add(active.get("release_project"))
+    if "gateway" in os.listdir(store.fd):
+        gateway = private_io.open_child_directory(store.fd, "gateway")
+        try:
+            if "intent.json" in os.listdir(gateway):
+                intent = image_build._record(gateway, "intent.json")
+                projects.add(intent.get("release_project"))
+        finally:
+            os.close(gateway)
+    return projects
+
+
+@_guard
+def stop_release(config, store, slot, *, docker_runner=None):
+    """Stop one release that neither the gateway nor the pointer routes."""
+    _require(
+        type(slot) is str and release.SLOT.fullmatch(slot) is not None,
+        "release_unknown",
+    )
+    _require("releases" in os.listdir(store.fd), "release_unknown")
+    project = _PREFIX + slot
+    _require(project not in _routed_release_projects(store), "release_routed")
+    parent = private_io.open_child_directory(store.fd, "releases")
+    try:
+        _require(slot in os.listdir(parent), "release_unknown")
+        slot_fd = private_io.open_child_directory(parent, slot)
+        try:
+            compose = image_build._record(slot_fd, "compose.json")
+        finally:
+            os.close(slot_fd)
+        _require(compose.get("name") == project, "release_unknown")
+        owned = {
+            value["name"]
+            for value in compose["networks"].values()
+            if value.get("external") is not True
+        }
+        with _Docker(docker_runner) as docker:
+            removed = _remove_project(
+                docker, project, networks=owned, max_containers=3
+            )
+        moves = [(parent, slot)]
+        if _project_name(_read_optional(store, "release-candidate.json")) == (
+            project
+        ):
+            moves.append((store.fd, "release-candidate.json"))
+        retired = _retire(store, "release", moves, {"removed": removed})
+    finally:
+        os.close(parent)
+    return {
+        "schema_version": 1,
+        "status": "release_stopped",
+        "active_changed": False,
+        "retired": retired,
+        "removed": removed,
+    }
+
+
+@_guard
+def stop_inference(config, store, slot, *, docker_runner=None):
+    """Stop one inference project that has no attached client."""
+    _require(
+        type(slot) is str and inference.SLOT.fullmatch(slot) is not None,
+        "inference_unknown",
+    )
+    _require("inference" in os.listdir(store.fd), "inference_unknown")
+    project = _PREFIX + slot
+    parent = private_io.open_child_directory(store.fd, "inference")
+    try:
+        _require(slot in os.listdir(parent), "inference_unknown")
+        slot_fd = private_io.open_child_directory(parent, slot)
+        try:
+            compose = image_build._record(slot_fd, "compose.json")
+        finally:
+            os.close(slot_fd)
+        _require(compose.get("name") == project, "inference_unknown")
+        owned = {value["name"] for value in compose["networks"].values()}
+        with _Docker(docker_runner) as docker:
+            ids, names = runtime_docker.project_inventory(docker, project)
+            for name in sorted(names & owned):
+                row = _network(docker, name, project)
+                _require(
+                    set(row.get("Containers") or {}) <= set(ids),
+                    "inference_clients_attached",
+                )
+            removed = _remove_project(
+                docker, project, networks=owned, max_containers=3
+            )
+        moves = [(parent, slot)]
+        if _project_name(
+            _read_optional(store, "inference-candidate.json")
+        ) == (project):
+            moves.append((store.fd, "inference-candidate.json"))
+        retired = _retire(store, "inference", moves, {"removed": removed})
+    finally:
+        os.close(parent)
+    return {
+        "schema_version": 1,
+        "status": "inference_stopped",
+        "active_changed": False,
+        "retired": retired,
+        "removed": removed,
+    }
+
+
+@_guard
+def retire_receipts(config, store):
+    """Archive finished and acknowledged failed operation receipts.
+
+    A started receipt still means an interrupted operation, so nothing moves
+    while one exists. Receipts that other commands read as evidence stay:
+    the activation receipt behind the current pointer, every prepare-secrets
+    receipt (it forbids silently regenerating a lost API key) and the import
+    receipts of the current candidate (they let staging skip a re-import).
+    """
+    receipts = {}
+    for name in sorted(os.listdir(store.fd)):
+        if name.startswith("op-"):
+            receipts[name] = store.read(name)
+    # The full validator rejects malformed receipts before any move.
+    operation_receipts(store)
+    _require(
+        all(value["status"] != "started" for value in receipts.values()),
+        "receipt_recovery_required",
+    )
+    active = _read_optional(store, "active.json")
+    candidate = _read_optional(store, "candidate.json")
+
+    def same(value, record, revision_key):
+        return (
+            type(record) is dict
+            and value["status"] == "staged"
+            and value.get("bundle_id") == record.get("bundle_id")
+            and value.get("manifest_sha256") == record.get("manifest_sha256")
+            and (
+                revision_key is None
+                or value["source_revision"] == record.get(revision_key)
+            )
+        )
+
+    def keeps(value):
+        operation = value["operation"]
+        return (
+            operation == "prepare-secrets"
+            or operation == "activate-gateway"
+            and same(value, active, "revision")
+            or operation in {"import-index", "reconcile-index"}
+            and same(value, candidate, None)
+        )
+
+    moves = [
+        (store.fd, name)
+        for name, value in receipts.items()
+        if not keeps(value)
+    ]
+    counts = {}
+    for _fd, name in moves:
+        status = receipts[name]["status"]
+        counts[status] = counts.get(status, 0) + 1
+    retired = (
+        _retire(store, "receipts", moves, {"counts": counts})
+        if moves
+        else None
+    )
+    return {
+        "schema_version": 1,
+        "status": "receipts_retired",
+        "active_changed": False,
+        "retired": retired,
+        "counts": counts,
+        "kept": len(receipts) - len(moves),
+    }
