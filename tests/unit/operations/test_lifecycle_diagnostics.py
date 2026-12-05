@@ -147,6 +147,69 @@ class FailureReportTests(unittest.TestCase):
                 self.assertEqual(code, report["error_code"])
                 self.assertEqual("ProductLifecycleError", report["error_type"])
 
+    def test_teardown_codes_are_reported(self):
+        from search.operations.deployment import teardown
+
+        for command, code in (
+            ("stop-release", "teardown_release_routed"),
+            ("stop-inference", "teardown_inference_clients_attached"),
+            ("stop-gateway", "teardown_gateway_absent"),
+            ("retire-receipts", "teardown_receipt_recovery_required"),
+        ):
+            with self.subTest(command=command):
+                arguments = {
+                    "stop-release": ["--release", "release-x"],
+                    "stop-inference": ["--inference", "inference-x"],
+                }.get(command, [])
+                output, errors = io.StringIO(), io.StringIO()
+                with (
+                    patch.object(
+                        cli,
+                        "_runtime_report",
+                        side_effect=teardown.TeardownError(code),
+                    ),
+                    redirect_stdout(output),
+                    redirect_stderr(errors),
+                ):
+                    result = cli.main(
+                        ["--config", "/unused/product.json", command]
+                        + arguments
+                    )
+                self.assertEqual(1, result)
+                self.assertEqual(
+                    code, json.loads(errors.getvalue())["error_code"]
+                )
+
+    def test_stop_commands_dispatch_their_slot_arguments(self):
+        from search.operations import config as product_config
+
+        config = object()
+        for command, function, flag in (
+            ("stop-release", "stop_release", "--release"),
+            ("stop-inference", "stop_inference", "--inference"),
+            ("stop-gateway", "stop_gateway", None),
+            ("retire-receipts", "retire_receipts", None),
+        ):
+            with self.subTest(command=command):
+                argv = ["--config", "/private/product.json", command]
+                if flag is not None:
+                    argv += [flag, "slot-name"]
+                output = io.StringIO()
+                with (
+                    patch.object(
+                        product_config, "load_config", return_value=config
+                    ),
+                    patch.object(
+                        lifecycle, function, return_value={"status": "ok"}
+                    ) as action,
+                    redirect_stdout(output),
+                ):
+                    self.assertEqual(0, cli.main(argv))
+                if flag is None:
+                    action.assert_called_once_with(config)
+                else:
+                    action.assert_called_once_with(config, slot="slot-name")
+
     def test_untrusted_codes_types_and_commands_stay_closed(self):
         class Subclass(preparation.GatewayError):
             pass

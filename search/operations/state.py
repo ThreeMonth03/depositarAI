@@ -37,6 +37,9 @@ OPERATIONS = frozenset(
         "start-release",
         "prepare-gateway",
         "activate-gateway",
+        "stop-gateway",
+        "stop-release",
+        "stop-inference",
     }
 )
 
@@ -132,6 +135,19 @@ def _marker(config):
     }
 
 
+def _receipt_active_changed(value):
+    """Only a finished activation sets the pointer; a finished gateway stop
+    may have removed it. Every other receipt leaves it unchanged.
+    """
+    changed = value["active_changed"]
+    if value["status"] == "staged" and value["operation"] == "stop-gateway":
+        return changed is True or changed is False
+    return changed is (
+        value["operation"] == "activate-gateway"
+        and value["status"] == "staged"
+    )
+
+
 def operation_receipts(store):
     """Strict receipt validation before interpreting a possibly interrupted
     run.
@@ -169,11 +185,7 @@ def operation_receipts(store):
             or re.fullmatch(r"[0-9a-f]{40}", value["source_revision"]) is None
             or type(value["status"]) is not str
             or value["status"] not in {"started", "staged", "failed"}
-            or value["active_changed"]
-            is not (
-                value["operation"] == "activate-gateway"
-                and value["status"] == "staged"
-            )
+            or not _receipt_active_changed(value)
         ):
             raise ValueError("product_operation_receipt_invalid")
         if "candidate_source_revision" in value and (

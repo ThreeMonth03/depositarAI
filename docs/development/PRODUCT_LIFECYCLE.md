@@ -324,7 +324,23 @@ GPU residency，再檢查 API readiness、兩輪搜尋及 session reset；重用
 `activate-gateway` 是首次啟用入口：先開啟只提供健康檢查的 loopback bootstrap，
 通過實際 runtime、`127.0.0.1:18083` 的 HTTP 搜尋／reset 檢查後才寫入 active authority。
 中斷或 partial activation 要求明確
-recovery；此命令不是完整產品 update／rollback 介面。
+recovery。更新到另一版本時，先以 `stop-gateway` 停止現有 gateway，再重新
+`prepare-gateway` 與 `activate-gateway`；完整順序見
+[部署與維護](../guide/operations.md)。
+
+### 停止命令
+
+| 命令 | 效果與拒絕條件 |
+|---|---|
+| `stop-gateway` | 移除 gateway 容器與 ingress 網路，把 `gateway/`、`active.json` 與對應的啟用收據移到 `retired/NNNN-gateway/`；沒有 gateway 狀態時回報 `teardown_gateway_absent` |
+| `stop-release --release SLOT` | 移除該 release 的容器與自有網路，把 slot（以及指向它的 `release-candidate.json`）移到 `retired/`；被 `active.json` 或 `gateway/intent.json` 綁定時回報 `teardown_release_routed` |
+| `stop-inference --inference SLOT` | 移除推論容器與網路；仍有 release 連線時回報 `teardown_inference_clients_attached` |
+| `retire-receipts` | 把已完成與失敗的操作收據移到 `retired/NNNN-receipts/`，保留支撐 `active.json` 的啟用收據；有 `started` 收據時回報 `teardown_receipt_recovery_required` |
+
+三個停止命令都會寫操作收據。它們只處理 Docker label
+`com.docker.compose.project` 等於該紀錄專案的容器與網路；網路上若有其他專案的
+容器，回報 `teardown_network_shared`，不移除任何東西。`stop-gateway` 的收據以
+`active_changed` 記錄是否移除了 active pointer。
 
 ### timeout、readiness 與併發
 

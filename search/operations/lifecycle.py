@@ -1281,6 +1281,67 @@ def _stage_catalog_locked(
     }
 
 
+def _stop(config, name, action, repo_root, **options):
+    from search.operations.deployment import teardown
+
+    source_revision = revision(repo_root)
+    with (
+        locked_state(config) as store,
+        operation(store, name, source_revision) as outcome,
+    ):
+        report = getattr(teardown, action)(config, store, **options)
+        _require_revision(source_revision, repo_root)
+        outcome["active_changed"] = report["active_changed"]
+        return report
+
+
+def stop_gateway(config: ProductConfig, *, repo_root=ROOT, docker_runner=None):
+    """Take the site offline: remove the gateway and retire its pointer."""
+    return _stop(
+        config,
+        "stop-gateway",
+        "stop_gateway",
+        repo_root,
+        docker_runner=docker_runner,
+    )
+
+
+def stop_release(
+    config: ProductConfig, *, slot, repo_root=ROOT, docker_runner=None
+):
+    """Remove one unrouted release and retire its slot."""
+    return _stop(
+        config,
+        "stop-release",
+        "stop_release",
+        repo_root,
+        slot=slot,
+        docker_runner=docker_runner,
+    )
+
+
+def stop_inference(
+    config: ProductConfig, *, slot, repo_root=ROOT, docker_runner=None
+):
+    """Remove one inference project with no attached client."""
+    return _stop(
+        config,
+        "stop-inference",
+        "stop_inference",
+        repo_root,
+        slot=slot,
+        docker_runner=docker_runner,
+    )
+
+
+def retire_receipts(config: ProductConfig):
+    """Archive finished and acknowledged failed operation receipts."""
+    from search.operations.deployment import teardown
+
+    with locked_state(config) as store:
+        return teardown.retire_receipts(config, store)
+
+
 def up_private(
     config: ProductConfig,
     *,
