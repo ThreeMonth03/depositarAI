@@ -17,6 +17,11 @@ SEARCH_WAIT_SECONDS = 30
 # A missing client key: trusted direct callers, such as release probes, share
 # one place in the queue instead of taking one each.
 DIRECT_CLIENT = ""
+# Admission keys the website sends the API with each turn. Both are opaque
+# HMACs: of the session or owner, and of the source network the public
+# entrance reports under the same network header name.
+CLIENT_HEADER = "X-Depositar-Client"
+NETWORK_HEADER = "X-Depositar-Client-Network"
 # Bounds of the Retry-After hint, in seconds.
 RETRY_AFTER_SECONDS = (2, 30)
 
@@ -53,9 +58,12 @@ class FairQueue:
 
     Each client key has at most one claim waiting or running, so arrival
     order alternates between clients and one client cannot fill the line or
-    keep the slot. A priority claim (readiness) waits ahead of every client,
-    one at a time. A waiter that times out or is cancelled leaves the line at
-    once. The state is owned by one event loop and is process-local.
+    keep the slot. A network key, when given, holds at most one waiting
+    place for all its clients, so the line also alternates between source
+    networks: many identities from one network still wait in one place.
+    A priority claim (readiness) waits ahead of every client, one at a time.
+    A waiter that times out or is cancelled leaves the line at once. The
+    state is owned by one event loop and is process-local.
     """
 
     def __init__(
@@ -72,6 +80,8 @@ class FairQueue:
         # At most a handful of entries each, so plain lists suffice.
         self._line, self._first = [], []
         self._clients = set()
+        # Each network key's one waiting turn; a handed-off turn is done.
+        self._networks = {}
         self._average = None
 
     def retry_after(self):
@@ -82,16 +92,24 @@ class FairQueue:
         return min(high, max(low, math.ceil(self._average)))
 
     @asynccontextmanager
-    async def claim(self, client=None):
-        """Wait in line for a slot; raise ``Busy`` beyond the bounds."""
+    async def claim(self, client=None, network=None):
+        """Wait in line for a slot; raise ``Busy`` beyond the bounds.
+
+        :param client: opaque client key; None for a direct caller.
+        :param network: opaque source-network key; None keeps fairness
+            between clients only.
+        """
         key = DIRECT_CLIENT if client is None else client
         if key in self._clients:
             raise Busy("client already admitted", self.retry_after())
+        waiter = self._networks.get(network)
+        if waiter is not None and not waiter.done():
+            raise Busy("network already waiting", self.retry_after())
         if self.used >= self.capacity and len(self._line) >= self.waiting:
             raise Busy("waiting line full", self.retry_after())
         self._clients.add(key)
         try:
-            await self._acquire(self._line, self.wait_seconds)
+            await self._acquire(self._line, self.wait_seconds, network)
             started = self.clock()
             try:
                 yield
@@ -112,7 +130,7 @@ class FairQueue:
         finally:
             self._release()
 
-    async def _acquire(self, line, seconds):
+    async def _acquire(self, line, seconds, network=None):
         # Waiters exist only while every slot is used, so a free slot means
         # nobody is ahead of this claim.
         if self.used < self.capacity:
@@ -120,6 +138,8 @@ class FairQueue:
             return
         turn = asyncio.get_running_loop().create_future()
         line.append(turn)
+        if network is not None:
+            self._networks[network] = turn
         try:
             async with asyncio.timeout(seconds):
                 await turn
@@ -135,6 +155,9 @@ class FairQueue:
             else:
                 self._leave(line, turn)
             raise
+        finally:
+            if network is not None and self._networks.get(network) is turn:
+                del self._networks[network]
 
     @staticmethod
     def _leave(line, turn):

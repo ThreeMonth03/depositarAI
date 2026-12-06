@@ -3,10 +3,12 @@
 from dataclasses import dataclass
 import hashlib
 import hmac
+import ipaddress
 import re
 import secrets
 from typing import Literal
 
+from search.api.shared.admission import NETWORK_HEADER
 from search.secrets import read_secret
 from .sessions import SessionError
 
@@ -15,6 +17,32 @@ from .sessions import SessionError
 # quota only for a 429 that carries this proof of that nonce.
 QUOTA_NONCE = b"x-depositar-quota-nonce"
 QUOTA_REFUND = "X-Depositar-Quota-Refund"
+# The source network the entrance counts a request under, in canonical CIDR
+# form such as 203.0.113.0/24 or 2001:db8:abcd:1200::/56. The entrance drops
+# any browser copy, so only an edge-authenticated request is trusted with it.
+CLIENT_NETWORK = NETWORK_HEADER.lower().encode("ascii")
+
+
+def client_network(headers):
+    """Return the entrance's canonical source network, or None without one.
+
+    The entrance chooses the prefix length; this only requires one exact,
+    canonical network so equal networks always yield equal keys.
+
+    :param headers: raw ASGI request headers of an edge-authenticated call.
+    :raises ValueError: for a repeated, oversized or non-canonical value.
+    """
+    values = [
+        value for name, value in headers if name.lower() == CLIENT_NETWORK
+    ]
+    if not values:
+        return None
+    if len(values) != 1 or len(values[0]) > 64:
+        raise ValueError("invalid client network")
+    text = values[0].decode("ascii")
+    if str(ipaddress.ip_network(text, strict=True)) != text:
+        raise ValueError("non-canonical client network")
+    return text
 
 
 @dataclass(frozen=True)
@@ -46,6 +74,8 @@ class AccessIdentity:
     mode: Literal["private", "mixed", "login_required"]
     turns: int | None = None
     window_seconds: int | None = None
+    # The entrance's source network; never part of the browser payload.
+    network: str | None = None
 
     def payload(self):
         """Limits describe policy; this read never checks or spends quota."""
@@ -114,9 +144,10 @@ class EdgeIdentity:
             window = self._limit(
                 values[b"x-depositar-window-seconds"], 60, 604800
             )
+            network = client_network(headers)
         except (UnicodeError, ValueError):
             raise SessionError(401, "authentication_required") from None
-        return AccessIdentity(principal, mode, turns, window)
+        return AccessIdentity(principal, mode, turns, window, network)
 
     def refund_proof(self, headers):
         """Prove to the entrance that this request's turn never ran.

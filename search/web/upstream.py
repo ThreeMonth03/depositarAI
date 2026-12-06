@@ -15,6 +15,7 @@ from search.secrets import read_secret
 from search.serialization import strict_json
 from search.trace.limits import TraceLimits
 from search.api.conversation.contract import OverviewResponse, TurnResponse
+from search.api.shared.admission import CLIENT_HEADER, NETWORK_HEADER
 from search.web.origin import validate_origin
 
 
@@ -126,15 +127,16 @@ class Upstream:
                 cafile=settings.upstream_ca_file
             )
 
-    async def turn(self, payload, client=None):
-        """Run one turn; ``client`` is the opaque admission key, if any."""
+    async def turn(self, payload, client=None, network=None):
+        """Run one turn with the opaque client and network keys, if any."""
+        keys = {CLIENT_HEADER: client, NETWORK_HEADER: network}
         return await self._post(
             "/v1/turn",
             payload,
             TurnResponse,
             MAX_TURN_RESPONSE_BYTES,
             125,
-            admission_key=client,
+            admission={k: v for k, v in keys.items() if v is not None},
         )
 
     async def overview(self, payload):
@@ -147,7 +149,7 @@ class Upstream:
         )
 
     async def _post(
-        self, path, payload, model, limit, deadline, *, admission_key=None
+        self, path, payload, model, limit, deadline, *, admission=None
     ):
         try:
             async with asyncio.timeout(deadline):
@@ -158,11 +160,10 @@ class Upstream:
                     timeout=httpx.Timeout(deadline - 3, connect=5),
                 ) as client:
                     headers = {
+                        **(admission or {}),
                         "Authorization": "Bearer "
-                        + read_secret(self.settings.key_file)
+                        + read_secret(self.settings.key_file),
                     }
-                    if admission_key is not None:
-                        headers["X-Depositar-Client"] = admission_key
                     async with client.stream(
                         "POST",
                         self.settings.upstream + path,

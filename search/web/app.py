@@ -228,6 +228,9 @@ async def _turn(payload, request, upstream, sessions, slots, trace):
                 context,
                 problem,
                 client=sessions.client_key(session),
+                network=sessions.network_key(
+                    request.scope["state"]["access"].network
+                ),
             )
     except Busy:
         return problem(429, "busy")

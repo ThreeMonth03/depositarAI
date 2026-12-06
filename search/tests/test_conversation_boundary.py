@@ -778,15 +778,17 @@ class WorkflowAdmissionHTTPTests(unittest.IsolatedAsyncioTestCase):
         )
         self.addAsyncCleanup(self.client.aclose)
 
-    async def turn(self, client=None):
+    async def turn(self, client=None, network=None):
+        keys = {"X-Depositar-Client": client}
+        keys["X-Depositar-Client-Network"] = network
         return await self.client.post(
             "/v1/turn",
             json={"query": "找氣候資料"},
-            headers={} if client is None else {"X-Depositar-Client": client},
+            headers={k: v for k, v in keys.items() if v is not None},
         )
 
-    def queued(self, client):
-        task = asyncio.create_task(self.turn(client))
+    def queued(self, client, network=None):
+        task = asyncio.create_task(self.turn(client, network))
         self.addAsyncCleanup(self.stop_owner, task)
         return task
 
@@ -897,6 +899,26 @@ class WorkflowAdmissionHTTPTests(unittest.IsolatedAsyncioTestCase):
             response = await asyncio.wait_for(request, 2)
             self.assertEqual(response.status_code, 200)
         self.assertEqual(self.started.count("scope"), 3)
+
+    async def test_one_network_waits_in_one_place_for_its_clients(self):
+        task = await self.hold_owner("scope")
+        network = "d" * 64
+        first = self.queued("b" * 64, network)
+        await self.waiting(1)
+        refused = await asyncio.wait_for(self.turn("c" * 64, network), 2)
+        self.assertEqual(refused.status_code, 429)
+        other = self.queued("c" * 64, "e" * 64)
+        await self.waiting(2)
+        for invalid in ("D" * 64, "d" * 63, "203.0.113.0/24"):
+            with self.subTest(network=invalid):
+                response = await self.turn("f" * 64, invalid)
+                self.assertEqual(response.status_code, 400)
+        self.assertEqual(self.started, ["scope"])
+        self.release.set()
+        for request in (task, first, other):
+            response = await asyncio.wait_for(request, 2)
+            self.assertEqual(response.status_code, 200)
+        self.assertEqual({}, self.line._networks)
 
     async def test_waiting_line_is_bounded_and_a_cancelled_waiter_leaves(self):
         task = await self.hold_owner("scope")

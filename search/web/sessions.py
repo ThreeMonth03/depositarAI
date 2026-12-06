@@ -115,11 +115,17 @@ class Sessions:
         A per-process secret keys the digest, so the API sees neither the
         subject nor the token, and keys do not link across restarts.
         """
-        source = (
+        return self._digest(
             "session:" + session.client
             if session.owner is None
             else "owner:" + session.owner
         )
+
+    def network_key(self, network):
+        """Return the API's opaque key for an entrance network, or None."""
+        return None if network is None else self._digest("network:" + network)
+
+    def _digest(self, source):
         return hmac.new(
             self._client_secret, source.encode(), "sha256"
         ).hexdigest()

@@ -463,10 +463,10 @@ class WebConcurrencyTests(unittest.IsolatedAsyncioTestCase):
         entered, release = asyncio.Event(), asyncio.Event()
         original_turn = upstream.turn
 
-        async def blocked_turn(payload, client=None):
+        async def blocked_turn(payload, client=None, network=None):
             entered.set()
             await release.wait()
-            return await original_turn(payload, client)
+            return await original_turn(payload, client, network)
 
         upstream.turn = blocked_turn
         token = store.create()
@@ -617,10 +617,10 @@ class WebAdmissionTests(unittest.IsolatedAsyncioTestCase):
         entered, release = asyncio.Event(), asyncio.Event()
         original_turn = self.upstream.turn
 
-        async def blocked_turn(payload, client=None):
+        async def blocked_turn(payload, client=None, network=None):
             entered.set()
             await release.wait()
-            return await original_turn(payload, client)
+            return await original_turn(payload, client, network)
 
         self.upstream.turn = blocked_turn
         with patch("search.web.app.UPSTREAM_TURNS", 1):
@@ -639,7 +639,7 @@ class WebAdmissionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await asyncio.wait_for(task, 2)).status_code, 200)
         self.assertEqual(1, len(self.upstream.calls))
 
-    async def upstream_turn(self, handler, client):
+    async def upstream_turn(self, handler, client, network=None):
         factory = httpx.AsyncClient
         with (
             patch("search.web.upstream.read_secret", return_value="1" * 64),
@@ -650,7 +650,9 @@ class WebAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 ),
             ),
         ):
-            return await Upstream(SETTINGS).turn({"query": "氣候"}, client)
+            return await Upstream(SETTINGS).turn(
+                {"query": "氣候"}, client, network
+            )
 
     async def test_upstream_sends_the_key_and_keeps_a_bounded_hint(self):
         for value, expected in (
@@ -686,6 +688,30 @@ class WebAdmissionTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(UpstreamError):
             await self.upstream_turn(unkeyed, None)
         self.assertEqual([None], seen)
+
+    async def test_upstream_sends_the_network_key_beside_the_client_key(self):
+        seen = []
+
+        def handler(request):
+            seen.append(
+                (
+                    request.headers.get("x-depositar-client"),
+                    request.headers.get("x-depositar-client-network"),
+                    request.headers["authorization"],
+                )
+            )
+            return httpx.Response(429)
+
+        for network in ("d" * 64, None):
+            with self.assertRaises(UpstreamError):
+                await self.upstream_turn(handler, "c" * 64, network)
+        self.assertEqual(
+            [
+                ("c" * 64, "d" * 64, "Bearer " + "1" * 64),
+                ("c" * 64, None, "Bearer " + "1" * 64),
+            ],
+            seen,
+        )
 
 
 class WebBodyDeadlineTests(unittest.IsolatedAsyncioTestCase):

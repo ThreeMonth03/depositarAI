@@ -83,9 +83,9 @@ class FairQueueTests(unittest.IsolatedAsyncioTestCase):
             task.cancel()
         await asyncio.gather(*self.tasks, return_exceptions=True)
 
-    def start(self, client, *, hold=True):
+    def start(self, client, *, hold=True, network=None):
         async def run():
-            async with self.queue.claim(client):
+            async with self.queue.claim(client, network):
                 self.order.append(client)
                 if hold:
                     await self.release.wait()
@@ -138,6 +138,88 @@ class FairQueueTests(unittest.IsolatedAsyncioTestCase):
         await until(lambda: self.queue.used == 0)
         async with self.queue.claim("a"):
             self.assertEqual(1, self.queue.used)
+
+    async def test_one_network_waits_in_one_place_for_all_its_clients(self):
+        self.queue.waiting = 4
+        self.start("a", network="n")
+        await until(lambda: self.order == ["a"])
+        # The running claim holds no waiting place, so one more may wait.
+        self.start("b", network="n")
+        await self.waiting(1)
+        for client in ("c", "d", None):
+            with (
+                self.subTest(client=client),
+                self.assertRaisesRegex(Busy, "^network already waiting$"),
+            ):
+                async with self.queue.claim(client, "n"):
+                    self.fail("a second waiter from one network ran")
+        self.assertEqual({"a", "b"}, self.queue._clients)
+        # Other networks and callers without a network still find places.
+        self.start("e", network="m")
+        self.start("f")
+        await self.waiting(3)
+        self.release.set()
+        await until(lambda: self.queue.used == 0)
+        self.assertEqual(["a", "b", "e", "f"], self.order)
+        self.assertEqual({}, self.queue._networks)
+
+    async def test_networks_take_turns_while_one_keeps_sending(self):
+        self.queue.waiting = 4
+        done = {}
+
+        def hold(client, network):
+            done[client] = asyncio.Event()
+
+            async def run():
+                async with self.queue.claim(client, network):
+                    self.order.append(client)
+                    await done[client].wait()
+
+            self.tasks.append(asyncio.create_task(run()))
+
+        async def finish(client, running):
+            done[client].set()
+            await until(lambda: self.order[-1] == running)
+
+        hold("a1", "n")
+        await until(lambda: self.order == ["a1"])
+        # Network n sends from two new clients whenever it may queue again;
+        # only one of them gets a place.
+        hold("a2", "n"), hold("a2x", "n"), hold("b1", "m")
+        await self.waiting(2)
+        await finish("a1", "a2")
+        hold("a3", "n"), hold("a3x", "n")
+        await finish("a2", "b1")
+        hold("b2", "m")
+        await finish("b1", "a3")
+        hold("a4", "n"), hold("a4x", "n")
+        await finish("a3", "b2")
+        self.assertEqual(["a1", "a2", "b1", "a3", "b2"], self.order)
+        for client in ("b2", "a4"):
+            done[client].set()
+        await until(lambda: self.queue.used == 0)
+        self.assertEqual(["a1", "a2", "b1", "a3", "b2", "a4"], self.order)
+
+    async def test_a_network_place_frees_when_its_waiter_leaves(self):
+        self.start("a")
+        await until(lambda: self.order == ["a"])
+        self.queue.wait_seconds = 0.01
+        with self.assertRaisesRegex(Busy, "^waited too long$"):
+            async with self.queue.claim("b", "n"):
+                self.fail("a request ran after its wait deadline")
+        self.assertEqual({}, self.queue._networks)
+        self.queue.wait_seconds = 5
+        gone = self.start("c", network="n")
+        await self.waiting(1)
+        gone.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await gone
+        self.assertEqual({}, self.queue._networks)
+        self.start("d", network="n")
+        await self.waiting(1)
+        self.release.set()
+        await until(lambda: self.queue.used == 0)
+        self.assertEqual(["a", "d"], self.order)
 
     async def test_wait_deadline_rejects_and_leaves_the_line(self):
         self.queue.wait_seconds = 0.01

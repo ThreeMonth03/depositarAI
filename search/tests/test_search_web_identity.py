@@ -452,6 +452,66 @@ class PublicIdentityHTTPTests(unittest.TestCase):
             ],
         )
 
+    def test_entrance_network_reaches_the_api_only_as_an_opaque_key(self):
+        owners = {
+            ALICE: (self.store.create("user:" + ALICE), self.headers),
+            BOB: (
+                self.store.create("guest:" + BOB),
+                public_headers(kind="guest", subject=BOB, mode="mixed"),
+            ),
+        }
+        for subject, network in (
+            (ALICE, "203.0.113.0/24"),
+            (BOB, "203.0.113.0/24"),
+            (ALICE, "2001:db8:abcd:1200::/56"),
+            (BOB, None),
+        ):
+            token, headers = owners[subject]
+            headers = {**headers, "Authorization": "Bearer " + token}
+            if network is not None:
+                headers["X-Depositar-Client-Network"] = network
+            response = self.client.post(
+                "/api/turn",
+                json={
+                    "query": "氣候",
+                    "version": self.store.items[token].version,
+                },
+                headers=headers,
+            )
+            self.assertEqual(response.status_code, 200, response.text)
+        keys = self.upstream.networks
+        # Owners in one network share a key; another network differs, and
+        # a request without the header keeps fairness between owners only.
+        self.assertEqual(keys[0], keys[1])
+        self.assertEqual(keys[0], self.store.network_key("203.0.113.0/24"))
+        self.assertNotEqual(keys[0], keys[2])
+        self.assertIsNone(keys[3])
+        for key in keys[:3]:
+            self.assertRegex(key, "^[0-9a-f]{64}$")
+        self.assertNotEqual(self.upstream.clients[0], self.upstream.clients[1])
+
+    def test_malformed_entrance_network_fails_closed(self):
+        token = self.store.create("user:" + ALICE)
+        network = "X-Depositar-Client-Network"
+        for headers in (
+            [(network, "203.0.113.7/24")],
+            [(network, "203.0.113.0")],
+            [(network, "2001:DB8::/56")],
+            [(network, "2001:0db8::/56")],
+            [(network, "203.0.113.0/24 ")],
+            [(network, "example.test/24")],
+            [(network, "1" * 65)],
+            [(network, "203.0.113.0/24"), (network, "198.51.100.0/24")],
+        ):
+            with self.subTest(headers=headers):
+                response = self.turn(token, headers=headers)
+                self.assertEqual(response.status_code, 401)
+                self.assertEqual(
+                    response.json()["error"]["code"],
+                    "authentication_required",
+                )
+        self.assertEqual(self.upstream.calls, [])
+
     def test_only_busy_turns_prove_the_entrance_nonce(self):
         token = self.store.create("user:" + ALICE)
         nonce = [("X-Depositar-Quota-Nonce", NONCE)]
@@ -727,14 +787,28 @@ class IdentityConfigurationTests(unittest.TestCase):
                     )
 
     def test_private_mode_ignores_unverified_caller_identity(self):
-        store = Sessions()
-        with ASGITestClient(
-            create_app(SETTINGS, FakeUpstream(), store)
-        ) as client:
+        store, upstream = Sessions(), FakeUpstream()
+        with ASGITestClient(create_app(SETTINGS, upstream, store)) as client:
             response = client.post(
                 "/api/session",
                 json={},
                 headers={"Origin": ORIGIN, "X-Depositar-Subject": ALICE},
             )
             self.assertEqual(response.status_code, 200)
-            self.assertIsNone(store.get(response.json()["token"]).owner)
+            token = response.json()["token"]
+            self.assertIsNone(store.get(token).owner)
+            # Without an entrance a browser could name any network.
+            response = client.post(
+                "/api/turn",
+                json={"query": "氣候", "version": 0},
+                headers={
+                    "Origin": ORIGIN,
+                    "Authorization": "Bearer " + token,
+                    "X-Depositar-Client-Network": "203.0.113.0/24",
+                },
+            )
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertEqual(
+                upstream.clients, [store.client_key(store.get(token))]
+            )
+        self.assertEqual(upstream.networks, [None])

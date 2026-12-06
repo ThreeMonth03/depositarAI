@@ -507,6 +507,7 @@ def _sanitize(config, *, api=False, mutating=False, cookie_auth=False):
   'X-Depositar-Quota-Bucket','X-ID-Token','X-Raw-ID-Token',"""
         """'X-Userinfo','X-Access-Token',
   'X-Refresh-Token','X-Depositar-Quota-Nonce','X-Depositar-Quota-Refund',
+  'X-Depositar-Client-Network',
   'Forwarded','X-Forwarded-Host','X-Forwarded-Proto',
   'X-Forwarded-Port','X-Forwarded-For','X-Real-IP'}) do
   core.request.set_header(ctx, name, nil)

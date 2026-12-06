@@ -660,14 +660,17 @@ class PublicEntryTests(unittest.TestCase):
                 self.assertIn(
                     "depositar-quota-refund", plan["apisix_config"]["plugins"]
                 )
-                # A browser's nonce or proof never reaches the website.
+                # A browser's nonce, proof or source network never reaches
+                # the website.
                 for route in routes.values():
+                    function = route["plugins"]["serverless-pre-function"][
+                        "functions"
+                    ][0]
                     self.assertIn(
                         "'X-Depositar-Quota-Nonce','X-Depositar-Quota-Refund'",
-                        route["plugins"]["serverless-pre-function"][
-                            "functions"
-                        ][0],
+                        function,
                     )
+                    self.assertIn("'X-Depositar-Client-Network'", function)
                 self.assertIn(
                     'name = "depositar-quota-refund"',
                     plan["assets"]["depositar-quota-refund.lua"],

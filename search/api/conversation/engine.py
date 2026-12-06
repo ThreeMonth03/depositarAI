@@ -535,10 +535,10 @@ class ConversationEngine:
         self.search = RetrievalEngine(backend, settings)
         self.slots = slots if slots is not None else FairQueue()
 
-    async def turn(self, request, request_id, client=None):
+    async def turn(self, request, request_id, client=None, network=None):
         arrived = time.monotonic()
         deadline = asyncio.get_running_loop().time() + TURN_DEADLINE_S
-        async with self.slots.claim(client):
+        async with self.slots.claim(client, network):
             start = time.monotonic()
             timing = {"queue": round((start - arrived) * 1000, 3)}
             stage = "scope"

@@ -44,7 +44,15 @@ def _upstream_problem(error, problem):
 
 
 async def admitted_turn(
-    payload, session, upstream, trace, context, problem, *, client=None
+    payload,
+    session,
+    upstream,
+    trace,
+    context,
+    problem,
+    *,
+    client=None,
+    network=None,
 ):
     started, result, reason = time.monotonic(), None, "upstream_unavailable"
     snapshot, response = None, None
@@ -60,7 +68,7 @@ async def admitted_turn(
             snapshot = trace.begin(session, data)
         except Exception:
             trace.gap(session, "projection_invalid")
-        result = await upstream.turn(data, client)
+        result = await upstream.turn(data, client, network)
         if result.status == "unavailable":
             reason = "result_unavailable"
             response = problem(503, "upstream_unavailable")
