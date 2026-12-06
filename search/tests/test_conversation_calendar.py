@@ -12,8 +12,10 @@ from search.api.conversation.calendar import (
     CalendarText,
     calendar_text,
     corrected_pending,
+    literal_interval,
     number,
     ordered_range,
+    range_text,
 )
 from search.api.conversation.contract import (
     ModelTurnPlan,
@@ -25,7 +27,9 @@ from search.api.conversation.contract import (
 )
 from search.api.conversation.engine import (
     ConversationEngine,
+    added_period,
     literal_refinement,
+    plain_text,
 )
 from search.api.retrieval.schemas import FormatCondition
 from search.tests.fixtures import ConversationFixture, PLAN, include
@@ -378,6 +382,42 @@ class CalendarTextTests(unittest.TestCase):
                 self.assertEqual(ordered_range(query), expected)
                 # The rewrite needs no second question.
                 self.assertFalse(calendar_text(expected).reason)
+
+    def test_literal_intervals_are_one_whole_date_or_ordered_range(self):
+        for text, expected in (
+            ("2020 年", ("2020", "2020")),
+            ("2020", ("2020", "2020")),
+            ("民國109年", ("2020", "2020")),
+            ("2020年3月", ("2020-03", "2020-03")),
+            ("2020 到 2021 年", ("2020", "2021")),
+            ("2021 到 2020 年", None),
+            ("2020 年的雨量", None),
+            ("最近三年", None),
+            ("PDF", None),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(expected, literal_interval(text))
+        self.assertEqual("2020 年", range_text("2020", "2020"))
+        self.assertEqual("2010～2020 年", range_text("2010", "2020"))
+
+    def test_added_periods_are_short_replies_with_one_date(self):
+        for query, expected in (
+            ("再加上 2020 年", ("2020", "2020")),
+            ("再加2020年的資料", ("2020", "2020")),
+            ("也要2020年", ("2020", "2020")),
+            ("2020 年的也要", ("2020", "2020")),
+            ("還要 2020 到 2021 年", ("2020", "2021")),
+            ("also 2020", ("2020", "2020")),
+            ("2020 too", ("2020", "2020")),
+            # A replacement, a format or more than a date is not one.
+            ("只要 2020 年", None),
+            ("要2020年", None),
+            ("再加PDF也可以", None),
+            ("再加上 2020 年的人口資料", None),
+            ("再加上最近三年", None),
+        ):
+            with self.subTest(query=query):
+                self.assertEqual(expected, added_period(query))
 
     def test_non_date_numbers_do_not_set_time(self):
         for query in (
@@ -1000,3 +1040,125 @@ class CalendarEngineTests(unittest.TestCase):
                 self.assertEqual(
                     [call[0] for call in self.backend.calls], ["scope"]
                 )
+
+
+class AddedTimeTests(unittest.TestCase):
+    """A second period cannot be kept beside the current one: ask first."""
+
+    STATE = SearchState(
+        topic="河川",
+        time={"start": "2010", "end": "2015"},
+        formats=CSV_ONLY,
+    )
+
+    def setUp(self):
+        self.backend = ConversationFixture()
+        settings = Settings(
+            "a" * 40, "b" * 64, Path("/catalog"), Path("/unused"), True, 20
+        )
+        self.engine = ConversationEngine(settings, self.backend)
+
+    def turn(self, query, **kwargs):
+        request = TurnRequest(query=query, **{"state": self.STATE, **kwargs})
+        return asyncio.run(self.engine.turn(request, "added"))
+
+    def refine(self, start, end):
+        self.backend.plan = {
+            **PLAN,
+            "action": "refine",
+            "topic": None,
+            "time_op": "set",
+            "time": {"start": start, "end": end},
+        }
+
+    def test_an_added_year_asks_instead_of_replacing_the_range(self):
+        # Reported: the planner replaced 2010-2015 with 2020 alone.
+        self.refine("2020", "2020")
+        for query in ("再加上 2020 年", "2020 年的也要", "also 2020"):
+            with self.subTest(query=query):
+                self.backend.calls.clear()
+                result = self.turn(query)
+                self.assertEqual(
+                    ("clarification_required", "unsupported_condition"),
+                    (result.status, result.reason),
+                )
+                self.assertIn("請回覆「只要 2020 年」", result.message)
+                self.assertIn("涵蓋兩者的 2010～2020 年", result.message)
+                self.assertEqual(
+                    (self.STATE, None, None),
+                    (result.state, result.search, result.plan),
+                )
+                self.assertEqual(
+                    ["scope"], [call[0] for call in self.backend.calls]
+                )
+
+    def test_yes_widens_to_the_offered_covering_range(self):
+        self.refine("2010", "2020")
+        result = self.turn("是", pending="再加上 2020 年")
+        self.assertEqual("ok", result.status)
+        self.assertEqual(
+            ("2010", "2020", CSV_ONLY),
+            (
+                result.state.time.start,
+                result.state.time.end,
+                result.state.formats,
+            ),
+        )
+        (scope, plan) = [c for c in self.backend.calls if c[0] != "retrieve"][
+            :2
+        ]
+        # The gate and planner read the offered range, not a bare yes.
+        self.assertEqual(
+            "找資料集：河川；本輪搜尋條件：時間改為2010年到2020年",
+            scope[1]["query"],
+        )
+        self.assertEqual(
+            ("時間改為2010年到2020年", None),
+            (plan[1]["query"], plan[1]["pending"]),
+        )
+
+    def test_other_replies_ask_again_or_replace_on_request(self):
+        result = self.turn("CSV", pending="再加上 2020 年")
+        self.assertEqual("unsupported_condition", result.reason)
+        self.assertNotIn(
+            "conversation_plan", [call[0] for call in self.backend.calls]
+        )
+        self.refine("2020", "2020")
+        result = self.turn("只要 2020 年", pending="再加上 2020 年")
+        self.assertEqual("ok", result.status)
+        self.assertEqual(
+            ("2020", "2020", CSV_ONLY),
+            (
+                result.state.time.start,
+                result.state.time.end,
+                result.state.formats,
+            ),
+        )
+
+    def test_an_open_range_offers_no_yes(self):
+        state = SearchState(topic="河川", time={"start": "2015", "end": None})
+        self.refine("2010", "2010")
+        result = self.turn("再加上 2010 年", state=state)
+        self.assertEqual("unsupported_condition", result.reason)
+        self.assertIn("請回覆「只要 2010 年」", result.message)
+        self.assertNotIn("請回覆「是」", result.message)
+        result = self.turn("是", state=state, pending="再加上 2010 年")
+        self.assertEqual(
+            ("clarification_required", state),
+            (result.status, result.state),
+        )
+        self.assertNotIn(
+            "conversation_plan", [call[0] for call in self.backend.calls]
+        )
+
+    def test_without_a_current_time_the_year_is_planned(self):
+        self.refine("2020", "2020")
+        result = self.turn("再加上 2020 年", state=SearchState(topic="河川"))
+        self.assertEqual("ok", result.status)
+        self.assertEqual("2020", result.state.time.start)
+
+    def test_a_plain_search_for_a_yes_reads_the_current_subject(self):
+        request = TurnRequest(
+            query="是", state=self.STATE, pending="再加上 2020 年"
+        )
+        self.assertEqual("河川", plain_text(request))

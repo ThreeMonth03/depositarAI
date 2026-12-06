@@ -130,7 +130,7 @@ python3 scripts/measure_search_capacity.py \
 | `completed_per_minute` | 每分鐘完成的 HTTP 200 搜尋（含澄清與拒絕回覆，不含一般搜尋）。 |
 | `latency_seconds` | 完成搜尋從送出到收到回應的 p50、p95 與最大秒數，含 API 排隊；429 之後的等待另計為新的請求。 |
 | `rejected_429_ratio` | 429 占全部搜尋請求的比例；`outcomes` 列出各狀態與錯誤碼次數，例如 `200 degraded`。 |
-| `degraded`、`degraded_ratio`、`degraded_latency_seconds` | 改做一般搜尋的次數、比例與 p50／p95／最大秒數（含等待逾時前的排隊）。 |
+| `degraded`、`degraded_ratio`、`degraded_latency_seconds` | 改做一般搜尋的次數、比例與 p50／p95／最大秒數（含等待逾時前的排隊）。規劃模型兩次都讀不出條件時也回 `degraded`（`reason` 為 `plan_unavailable`）；報告不區分兩者，比率異常時以 API 日誌 `conversation_degraded` 的 `cause` 分辨。 |
 | `server_stage_median_ms` | API 回報的各階段中位數；`queue` 是排隊時間。 |
 | `slowest_stage` | 中位數最長的元件階段（不含 `queue` 與各 total），作為瓶頸的第一個檢查點。 |
 | `flood.probe` | 有人灌搜尋時另一個 client 的結果：延遲應在上面寫明的上限內，且沒有 429。 |

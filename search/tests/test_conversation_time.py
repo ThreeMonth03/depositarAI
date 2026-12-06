@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 from search.api.shared.config import Settings
 from search.api.conversation.contract import (
+    MESSAGES,
     ModelTurnPlan,
     SearchState,
     TurnRequest,
@@ -215,6 +216,35 @@ class RelativeConversationTests(unittest.TestCase):
         self.assertEqual(second.state.time, first.state.time)
         self.assertEqual(second.state.formats, CSV_ONLY)
         self.assertNotIn("relative_time", second.state.model_dump())
+
+    def test_own_recent_activity_keeps_the_stated_duration(self):
+        # Reported: 最近在寫論文 was asked about although 近十年 was stated.
+        query = (
+            "嗨，我是研究生，最近在寫論文，主題是台灣東部海岸的珊瑚白化跟"
+            "海水溫度的關係，老師說要找近十年的資料，最好是政府或研究機構"
+            "公開的，格式沒差但不要 PDF，謝謝！"
+        )
+        self.use_relative("近十年")
+        self.backend.plan["formats"] = {"include": "keep", "exclude": ["PDF"]}
+        result = self.turn(query)
+        self.assertEqual("ok", result.status, result.message)
+        self.assertEqual(
+            ("2016-09-18", "2026-09-18", ["PDF"]),
+            (
+                result.state.time.start,
+                result.state.time.end,
+                result.state.formats.exclude,
+            ),
+        )
+        self.assertEqual([MESSAGES["preference_unapplied"]], result.notices)
+        # Bare recency is still asked, before any planner.
+        self.backend.calls.clear()
+        result = self.turn("找最近的氣象資料")
+        self.assertEqual(
+            ("clarification_required", "ambiguous_time"),
+            (result.status, result.reason),
+        )
+        self.assertEqual(["scope"], [c[0] for c in self.backend.calls])
 
     def test_wrong_quantity_cannot_search_or_change_previous_state(self):
         self.use_relative(value=2)

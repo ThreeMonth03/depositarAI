@@ -62,6 +62,8 @@ PROMPT = (
     "For ABSOLUTE civil dates use {start,end}, with\n"
     'at least one non-null endpoint. Otherwise use the string "keep" or '
     '"clear".\n'
+    'An open end is null, never "keep": 2015年以後 or since 2015 -> '
+    '{"start":"2015","end":null}.\n'
     "For relative dates use the relative-time DSL specified below, NEVER date "
     "arithmetic.\n"
     'formats: "keep", "clear" (remove every format restriction) or an object\n'
@@ -71,7 +73,7 @@ PROMPT = (
     "is enough\n"
     '(CSV或JSON); {"mode":"all","values":[...]} when every listed format is '
     "required\n"
-    "(CSV和JSON都要, 都要有).\n"
+    "(CSV和JSON都要, 要有CSV也要有JSON).\n"
     "exclude: formats the dataset must NOT list (不要ZIP), as an array.\n"
     'Each group is "keep", "clear" or a COMPLETE replacement of 1 to 4 '
     "distinct values.\n"
@@ -167,12 +169,14 @@ PROMPT = (
     "places.\n"
     "Dataset LANGUAGE (英文資料集, English data) is not a condition, and a "
     "place\n"
-    "EXCLUSION (除了台北市以外, 不要台北市的, except Taipei) cannot be "
+    "EXCLUSION (除了台北市以外, 不要台北市的, 不是台北的, except Taipei) "
+    "cannot be "
     "applied: search\n"
     "the remaining subject; never put the language word or the excluded "
     "place in topic.\n"
     "The program tells the user they were not applied.\n"
-    "Unclear recent dates: clarify/ambiguous_time. Missing subject with no "
+    "Unclear recent dates: clarify/ambiguous_time; 最近 telling what the "
+    "user is doing\n(我最近在寫論文) is not a date. Missing subject with no "
     "state or\n"
     "pending subject: clarify/missing_topic. Unsupported constraints (update "
     "date,\n"
@@ -279,6 +283,10 @@ PROMPT = (
     '"time":"keep","formats":{"include":'
     '{"mode":"all","values":["CSV","JSON"]},"exclude":"keep"},'
     '"extensions":"keep","reason":"none"}\n'
+    'Empty state + "河川資料，要有CSV也要有PDF，但不要ZIP" ->\n'
+    '{"action":"new_search","topic":"河川","time":"keep",'
+    '"formats":{"include":{"mode":"all","values":["CSV","PDF"]},'
+    '"exclude":["ZIP"]},"extensions":"keep","reason":"none"}\n'
     'Same state + "取消排除" ->\n'
     '{"action":"refine","topic":null,'
     '"time":"keep","formats":{"include":'
@@ -332,6 +340,15 @@ PROMPT = (
     'Empty state + "找除了高雄市以外的空氣品質資料" ->\n'
     '{"action":"new_search","topic":"空氣品質",'
     '"time":"keep","formats":"keep","extensions":"keep","reason":"none"}\n'
+    'Empty state + "我最近在寫論文，要找近十年的海溫資料" ->\n'
+    '{"action":"new_search","topic":"海溫",'
+    '"time":{"kind":"relative","mode":"rolling","unit":"year","value":10,'
+    '"text":"近十年"},"formats":"keep","extensions":"keep",'
+    '"reason":"none"}\n'
+    'Empty state + "找不是台北的空氣品質資料，2020年以後的" ->\n'
+    '{"action":"new_search","topic":"空氣品質",'
+    '"time":{"start":"2020","end":null},"formats":"keep",'
+    '"extensions":"keep","reason":"none"}\n'
     'Empty state + "幫我寫一首關於下雨的詩" ->\n'
     '{"action":"reject","topic":null,"time":"keep",'
     '"formats":"keep","extensions":"keep","reason":"off_topic"}\n'
@@ -360,6 +377,22 @@ VALUE_NOTE = (
 )
 
 
+# For a second attempt in the same turn, named by the first attempt's
+# worker error; a fixed program note, never model or user text.
+RETRY_NOTES = {
+    "planner_incomplete": (
+        "\nProgram note: the first attempt for this turn ended before any "
+        "visible JSON.\nReason briefly, then output only the JSON object.\n"
+    ),
+    "planner_invalid_output": (
+        "\nProgram note: the first attempt for this turn did not match the "
+        "schema.\nInside {start,end} each value is a date or null for an "
+        'open end; "keep" and\n"clear" are values of time itself, never '
+        "inside {start,end}.\n"
+    ),
+}
+
+
 def plan(payload):
     request = PlanRequest.model_validate(payload)
     clock = normalize_context(
@@ -375,6 +408,8 @@ def plan(payload):
     )
     if request.value_question:
         prompt += VALUE_NOTE
+    if request.retry_after:
+        prompt += RETRY_NOTES[request.retry_after]
     relative = (
         tuple(relative_literals(request.query))
         if not calendar_text(request.query).lunar_date
@@ -383,7 +418,8 @@ def plan(payload):
     result = LocalPlanner(ModelTransport("answer", keep_alive=-1)).generate(
         prompt,
         json.dumps(
-            request.model_dump(exclude={"value_question"}), ensure_ascii=False
+            request.model_dump(exclude={"value_question", "retry_after"}),
+            ensure_ascii=False,
         ),
         model_plan_schema(
             allow_refine=bool(request.state.topic),

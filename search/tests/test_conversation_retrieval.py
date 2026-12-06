@@ -594,6 +594,51 @@ class FormatConditionAcceptanceTests(unittest.TestCase):
             for c in value["search"]["cards"]
         }
 
+    def test_explicit_all_wording_commits_every_format(self):
+        # Reported: the model read 要有 CSV 也要有 PDF as any one of them.
+        value = self.turn(
+            "河川資料，要有 CSV 也要有 PDF，但不要 ZIP 跟 SHP，2023 年第一季",
+            topic="河川",
+            time_op="set",
+            time={"start": "2023-01", "end": "2023-03"},
+            formats=include("CSV", "PDF", exclude=["ZIP", "SHP"]),
+        )
+        self.assertEqual(
+            (
+                formats(["CSV", "PDF"], mode="all", exclude=["ZIP", "SHP"]),
+                {"start": "2023-01", "end": "2023-03"},
+            ),
+            (value["state"]["formats"], value["state"]["time"]),
+        )
+        self.assertEqual(
+            value["search"]["applied_conditions"]["formats"],
+            value["state"]["formats"],
+        )
+        # The reported plan still replays to the committed state.
+        self.assertEqual("all", value["plan"]["formats"]["include"]["mode"])
+        for query, mode in (
+            ("找河川資料，CSV 和 PDF 兩個都要", "all"),
+            ("找河川資料，CSV 或 PDF 任一即可", "any"),
+            ("找河川資料，CSV 和 PDF 其中一個可有可無", "any"),
+        ):
+            with self.subTest(query=query):
+                value = self.turn(query, formats=include("CSV", "PDF"))
+                self.assertEqual(
+                    formats(["CSV", "PDF"], mode=mode),
+                    value["state"]["formats"],
+                )
+        # Merely naming two formats leaves the model's reading either way.
+        for mode in ("any", "all"):
+            with self.subTest(mode=mode):
+                value = self.turn(
+                    "找有 CSV 和 PDF 的河川資料",
+                    formats=include("CSV", "PDF", mode=mode),
+                )
+                self.assertEqual(
+                    formats(["CSV", "PDF"], mode=mode),
+                    value["state"]["formats"],
+                )
+
     def test_any_all_exclude_followups_keep_and_replace_groups(self):
         year = {"time": "match", "formats": "match"}
         first = self.turn(

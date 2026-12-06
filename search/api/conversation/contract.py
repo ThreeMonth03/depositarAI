@@ -11,7 +11,11 @@ from pydantic import Field, field_validator, model_validator
 
 from search.catalog.formats import MAX_EXTENSION_CHARS, literal_extension
 from search.planning.contract import checked_query
-from search.planning.predicates import FormatName, validate_conditions
+from search.planning.predicates import (
+    FORMATS,
+    FormatName,
+    validate_conditions,
+)
 from ..retrieval.schemas import (
     ExtensionCondition,
     FormatCondition,
@@ -188,6 +192,60 @@ def ungrounded_extensions(plan, state, texts):
     )
 
 
+_FORMAT_NAME = (
+    r"(?<![a-z0-9])(?:"
+    + "|".join(sorted(FORMATS, key=len, reverse=True))
+    + r")(?![a-z0-9])"
+)
+_FORMAT_AND = r"\s*(?:和|跟|與|与|及|以及|還有|还有|、|/|,|&|\band\b)?\s*"
+# Wording that requires each listed format: 要有 CSV 也要有 PDF, CSV 和 PDF
+# 都要, 同時有 CSV 和 PDF, both CSV and PDF. Naming formats is not enough.
+_ALL_FORMATS = re.compile(
+    rf"(?<!不)要有?\s*{_FORMAT_NAME}"
+    rf"(?:\s*,?\s*(?:也|還|还)(?:要|需要)有?\s*{_FORMAT_NAME})+"
+    rf"|{_FORMAT_NAME}(?:{_FORMAT_AND}{_FORMAT_NAME})+\s*"
+    r"(?:兩種|两种|兩個|两个|全部)?\s*都\s*(?:要|需要|必須|必须|得)"
+    r"(?!排除|去掉|移除|剔除)"
+    rf"|同[時时]\s*(?:要|需要)?\s*(?:有|包含|包括|列有)?\s*{_FORMAT_NAME}"
+    rf"(?:{_FORMAT_AND}{_FORMAT_NAME})+"
+    rf"|\bboth\s+{_FORMAT_NAME}(?:{_FORMAT_AND}{_FORMAT_NAME})+",
+    re.IGNORECASE,
+)
+
+
+def required_together(text):
+    """Formats the text says are each required, by fixed wording only."""
+    text = unicodedata.normalize("NFKC", text)
+    return frozenset(
+        name.upper()
+        for match in _ALL_FORMATS.finditer(text)
+        for name in re.findall(_FORMAT_NAME, match[0], re.IGNORECASE)
+    )
+
+
+def stated_format_mode(plan, texts):
+    """Require every listed format when the user's wording says so.
+
+    A small model may read 「要有 CSV 也要有 PDF」 as any one of them. Only
+    an edit listing exactly the formats such wording names changes, and
+    only its mode; any other edit, and wording that merely names formats,
+    stays as planned.
+    """
+    edit = plan.formats
+    if isinstance(edit, str) or isinstance(edit.include, str):
+        return plan
+    stated = frozenset().union(*map(required_together, texts))
+    if (
+        edit.include.mode == "all"
+        or len(stated) < 2
+        or set(edit.include.values) != stated
+    ):
+        return plan
+    formats = edit.model_dump()
+    formats["include"]["mode"] = "all"
+    return TurnPlan.model_validate({**plan.model_dump(), "formats": formats})
+
+
 class FormatConflict(ValueError):
     """One format or extension would be both required and excluded."""
 
@@ -266,12 +324,17 @@ class TurnRequest(StrictModel):
 class PlanRequest(TurnRequest):
     """A turn as the engine hands it to the planner.
 
-    value_question is the engine's closed cue reading, never client input:
-    the public API reads a TurnRequest, which forbids the field. The planner
-    receives it as a program note, not as part of the untrusted turn.
+    value_question is the engine's closed cue reading, and retry_after the
+    worker error of this turn's first, unreadable plan; neither is client
+    input: the public API reads a TurnRequest, which forbids both fields.
+    The planner receives them as program notes, not as part of the
+    untrusted turn.
     """
 
     value_question: bool = False
+    retry_after: (
+        Literal["planner_incomplete", "planner_invalid_output"] | None
+    ) = None
 
 
 class TurnPlan(StrictModel):
@@ -712,6 +775,10 @@ MESSAGES = {
         "目前使用人數多，先顯示一般搜尋結果；條件與 AI 摘要暫不套用，"
         "原搜尋條件維持不變。"
     ),
+    "plan_unavailable": (
+        "這次沒能讀出你的搜尋條件，先以你輸入的原文做一般搜尋；時間、格式等"
+        "條件都沒有套用，原本的搜尋條件維持不變。可以換個說法再試一次。"
+    ),
     "lunar_time_unapplied": (
         "已保留農曆文字搜尋相關資料；未換算國曆，也未套用日期篩選，"
         "結果不保證符合該農曆期間。若需精確篩選，請補充國曆日期或起訖範圍。"
@@ -748,6 +815,10 @@ MESSAGES = {
     "place_exclusion_unapplied": (
         "未套用地點排除：目前無法排除特定地點；被排除的地名不會用來搜尋，"
         "但結果仍可能包含該地點的資料。"
+    ),
+    "preference_unapplied": (
+        "未套用偏好條件：「最好有…」這類非必要的偏好不會當成篩選條件，"
+        "結果不一定符合，請在資料集頁面確認。"
     ),
     "value_not_answered": (
         "這裡不直接回答數值或比較；以下是可能含有相關數據的資料集。"

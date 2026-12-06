@@ -18,10 +18,12 @@ from . import cues
 from .calendar import (
     calendar_text,
     corrected_pending,
+    literal_interval,
     ordered_range,
+    range_text,
     reversed_range_message,
 )
-from .time import relative_literals, resolve_relative
+from .time import durations, relative_literals, resolve_relative
 from .translation import checked_translation, needs_translation
 from .contract import (
     MESSAGES,
@@ -31,6 +33,7 @@ from .contract import (
     PlanRequest,
     TurnPlan,
     TurnResponse,
+    stated_format_mode,
     ungrounded_extensions,
 )
 from ..retrieval.engine import RetrievalEngine, public_conditions
@@ -51,6 +54,29 @@ VALUE_FRAME = "找可能含有所需數據的公開資料集，不直接回答�
 # The planner reads a reply waiving a pending time question as this phrase.
 ANY_TIME = "不限時間"
 UNAVAILABLE = "搜尋暫時無法完成；本輪未更改搜尋條件，請稍後重試。"
+# Worker errors for a plan that cannot be read. The turn asks once more
+# with a note naming the error, then searches the user's own text plainly.
+UNREADABLE_PLANS = ("planner_incomplete", "planner_invalid_output")
+# One planner generation; well under the turn deadline.
+PLAN_TIMEOUT_S = 60
+# Kept back from a retry, so the plain search after it fits the deadline.
+PLAIN_RESERVE_S = 10
+# A retry with less time than this cannot finish; search plainly instead.
+MIN_RETRY_S = 5
+
+
+class UnreadablePlan(Exception):
+    """The planner gave no readable plan, also when asked again."""
+
+
+# 最近 telling what the user is doing (我最近在寫論文), not how recent the
+# data is: a clause start or a person, then an ongoing activity.
+_NARRATIVE_RECENT = re.compile(
+    r"(?:^|(?<=[,.;!?。、\s])|(?<=我|們|们|師|师|授))最近"
+    r"(?:都|也|一直)?(?:正在|在|忙著|忙着|忙|開始|开始|打算|準備|准备)"
+    r"(?=寫|写|做|讀|读|研究|整理|撰寫|撰写|規劃|规划|進行|进行|修|學|学"
+    r"|上課|上课|趕|赶|處理|处理|分析|找|查|蒐集|收集|搜集|看)"
+)
 
 
 def has_bare_recent(query):
@@ -58,18 +84,20 @@ def has_bare_recent(query):
 
     A quantified duration still goes to the planner. Unqualified recency must
     be clarified even if the model would silently drop it or invent a range.
+    A rolling duration in the same text (近十年) is the time the user
+    means: it ends today, so it keeps the recent data bare recency asks
+    for. A named period or a date could leave that out and is still asked
+    about. 最近 telling the user's own activity is no time condition.
     Inspect only this turn, so an explicit answer can resolve pending recency.
     """
-    quantified = re.sub(
-        r"(?:最近|近期)\s*[0-9一二兩三四五六七八九十百]+\s*(?:年|個?月|天|日|週|周)"
-        r"|\brecent\s+(?:[0-9]+|one|two|three|four|five|six|seven|eight|nine|ten)"
-        r"\s+(?:years?|months?|days?|weeks?)\b",
-        "",
-        query,
-        flags=re.IGNORECASE,
-    )
+    if durations(query):
+        return False
     return bool(
-        re.search(r"最近|近期|\brecent(?:ly)?\b", quantified, re.IGNORECASE)
+        re.search(
+            r"最近|近期|\brecent(?:ly)?\b",
+            _NARRATIVE_RECENT.sub("", query),
+            re.IGNORECASE,
+        )
     )
 
 
@@ -101,21 +129,95 @@ def short_non_date_reply(query):
     )
 
 
+# A short reply adding a date or range to the current time: 再加上 2020 年,
+# 2020 年的也要, also 2020. Nothing but the date may go with the cue.
+_ADD_BEFORE = (
+    r"(?:再|也|還|还|另外)\s*(?:加上|加入|納入|纳入|加|要|包含|包括)"
+    r"|加上|加入|納入|纳入|(?:also|add|plus)\b"
+)
+_ADD_AFTER = r"也要|也可以|也加上|也加入|(?<![a-z])too|as\s+well"
+_ADD_FILLER = r"\s*的?\s*(?:資料|资料|數據|数据|data)?\s*"
+_ADDED_TIME = re.compile(
+    rf"(?:{_ADD_BEFORE})\s*(?P<before>[^,.;!?。]+?){_ADD_FILLER}"
+    rf"|(?P<after>[^,.;!?。]+?){_ADD_FILLER}(?:{_ADD_AFTER})",
+    re.IGNORECASE,
+)
+
+
+def added_period(query):
+    """The (start, end) of the one period a short reply adds, or None."""
+    match = _ADDED_TIME.fullmatch(query.rstrip("。.!~ "))
+    if match is None:
+        return None
+    return literal_interval((match["before"] or match["after"]).strip())
+
+
+def covering_range(time, added):
+    """The one range covering the current interval and an added period.
+
+    An open end of the current interval stays open.
+    """
+    start, end = time.start, time.end
+    if start is not None and date_bounds(added[0])[0] < date_bounds(start)[0]:
+        start = added[0]
+    if end is not None and date_bounds(added[1])[1] > date_bounds(end)[1]:
+        end = added[1]
+    return start, end
+
+
+def added_time_question(query, state):
+    """Ask before a reply adds a second period to the current time.
+
+    The state holds one interval, so the added period cannot be kept
+    beside it, and replacing the interval would silently drop it. The
+    question keeps the state and offers the added period alone or, when
+    both ends are known, the range covering both. Only digits from
+    checked dates enter it.
+    """
+    added = added_period(query) if state.time is not None else None
+    if added is None:
+        return None
+    alone = range_text(*added)
+    message = (
+        "目前只能設定一段連續的時間範圍，原本的時間條件先保留。"
+        f"若只要 {alone}，請回覆「只要 {alone}」"
+    )
+    covering = covering_range(state.time, added)
+    if None in covering:
+        return message + "；也可以輸入涵蓋兩者的完整時間範圍。"
+    return (
+        message + f"；若要改成涵蓋兩者的 {range_text(*covering)}"
+        "（包含中間的時間），請回覆「是」。"
+    )
+
+
+def covering_query(request):
+    """The offered covering range as a time refinement, or None."""
+    added = added_period(request.pending) if request.state.time else None
+    covering = added and covering_range(request.state.time, added)
+    if not covering or None in covering:
+        return None
+    start, end = (v + ("年" if len(v) == 4 else "") for v in covering)
+    return f"時間改為{start}到{end}"
+
+
 _AFFIRMATIVE = re.compile(
     r"(?:是|對|对|好|沒錯|没错)(?:的|啊|喔)?[。!]?|yes|ok", re.IGNORECASE
 )
 
 
 def confirmed_range(request):
-    """Apply a yes to the range order a clarification just offered.
+    """Apply a yes to the range a clarification just offered.
 
-    The pending query, with its reversed range rewritten in order, becomes
-    this turn's query, so the scope gate reads all of it. Any other reply
-    keeps the usual pending handling.
+    The offer is either a reversed range in order or the range covering
+    the current time and an added period. The pending query with its
+    reversed range in order, or that covering range as a time refinement,
+    becomes this turn's query, so the scope gate reads all of it. Any
+    other reply keeps the usual pending handling.
     """
     if not (request.pending and _AFFIRMATIVE.fullmatch(request.query)):
         return request
-    ordered = ordered_range(request.pending)
+    ordered = ordered_range(request.pending) or covering_query(request)
     if ordered is None:
         return request
     return request.model_copy(update={"query": ordered, "pending": None})
@@ -144,11 +246,14 @@ def plain_text(request):
     """The text a plain search reads in place of a bare answer.
 
     A yes to the offered range order reads the pending text with that
-    order, and a time waiver reads the pending text it answers, so neither
-    searches the answer's own words. Any other reply is read as written.
+    order, a yes to a covering range reads the current subject, and a time
+    waiver reads the pending text it answers, so none searches the
+    answer's own words. Any other reply is read as written.
     """
     confirmed = confirmed_range(request)
     if confirmed is not request:
+        if ordered_range(request.pending) is None:
+            return request.state.topic or request.query
         return confirmed.query
     if request.pending and cues.waives_time(request.query):
         return request.pending
@@ -229,6 +334,19 @@ async def _scope_response(request, call, response):
     return None
 
 
+def _time_question(text, state, calendar=None):
+    """The time question a text leaves open, as (message, reason), or None.
+
+    A calendar question comes from the date wording alone; a second period
+    added to the current time cannot be applied, so it is asked about.
+    """
+    calendar = calendar or calendar_text(text)
+    if calendar.reason:
+        return calendar.message, calendar.reason
+    added = added_time_question(text, state)
+    return (added, "unsupported_condition") if added else None
+
+
 def _planning_inputs(request, calendar, found, response):
     """Keep the guards before planning and the planner input together."""
     if found.result_contents:
@@ -239,25 +357,18 @@ def _planning_inputs(request, calendar, found, response):
             MESSAGES["result_contents"],
             reason="unsupported_condition",
         )
-    if calendar.reason:
-        return response(
-            "clarification_required",
-            calendar.message,
-            reason=calendar.reason,
-        )
-    # A bare format cannot resolve a pending calendar
-    # ambiguity.
-    # Keep the original pending query until a supported date or
-    # a
-    # complete new subject is supplied; never guess its year.
-    if request.pending and short_non_date_reply(request.query):
-        pending_calendar = calendar_text(request.pending)
-        if pending_calendar.reason:
-            return response(
-                "clarification_required",
-                pending_calendar.message,
-                reason=pending_calendar.reason,
-            )
+    asked = _time_question(request.query, request.state, calendar)
+    # A bare format or acknowledgement cannot resolve a pending time
+    # question either. Keep the original pending query until a supported
+    # date or a complete new subject is supplied; never guess its year.
+    if (
+        asked is None
+        and request.pending
+        and short_non_date_reply(request.query)
+    ):
+        asked = _time_question(request.pending, request.state)
+    if asked is not None:
+        return response("clarification_required", asked[0], reason=asked[1])
     if has_bare_recent(request.query):
         return response(
             "clarification_required",
@@ -409,7 +520,37 @@ def _planner_error(output, request_id, response):
             reversed_range_message(time.start, time.end),
             reason="reversed_time",
         )
-    raise BackendFailure("planner did not produce an executable plan")
+    raise UnreadablePlan(code)
+
+
+async def _planner_output(planning_request, request_id, call, deadline):
+    """Ask the planner, and once more when its plan cannot be read.
+
+    The retry names the first error so the planner can avoid it, and gets
+    only the time the turn can spare: a plain search must still fit before
+    the deadline when the retry fails too. Its output is checked like the
+    first; an unreadable plan is never repaired into conditions.
+    """
+    payload = planning_request.model_dump()
+    output = await call("conversation_plan", payload, PLAN_TIMEOUT_S)
+    code = output.get("error") if type(output) is dict else None
+    budget = deadline - asyncio.get_running_loop().time() - PLAIN_RESERVE_S
+    if code not in UNREADABLE_PLANS or budget < MIN_RETRY_S:
+        return output
+    LOGGER.warning(
+        "conversation_plan_retry request_id=%s code=%s", request_id, code
+    )
+    try:
+        return await call(
+            "conversation_plan",
+            {**payload, "retry_after": code},
+            min(PLAN_TIMEOUT_S, budget),
+            timed="conversation_plan_retry",
+        )
+    except BackendFailure:
+        # A retry cut off by its budget, or lost in transport, leaves the
+        # first, unreadable plan.
+        return output
 
 
 def _cue_text(request, waived):
@@ -428,6 +569,7 @@ def _cue_notices(found, waived):
             ("time_unapplied", waived),
             ("language_unapplied", found.language),
             ("place_exclusion_unapplied", bool(found.places)),
+            ("preference_unapplied", found.preference),
         )
         if present
     ]
@@ -497,7 +639,8 @@ def _model_plan(output, request, request_id, waived, response):
         )
     # A waived time question searches without time, whatever the model
     # kept, set or chose from the pending text.
-    return without_time(plan) if waived else plan
+    plan = without_time(plan) if waived else plan
+    return stated_format_mode(plan, (request.query, request.pending or ""))
 
 
 async def _chinese_topic_plan(request, plan, found, translate):
@@ -542,9 +685,12 @@ def _resumable(request):
     return request
 
 
-async def _plan(request, request_id, call, response, translate):
-    """Plan while borrowing the turn's timed call, reply factory and topic
-    translator."""
+async def _plan(request, request_id, call, response, translate, deadline):
+    """Plan while borrowing the turn's timed call, reply factory, topic
+    translator and deadline.
+
+    :raises UnreadablePlan: when the planner gave no readable plan twice.
+    """
     # A yes takes the offered order before any gate reads the turn.
     request = confirmed_range(_resumable(request))
     calendar = calendar_text(request.query)
@@ -568,7 +714,9 @@ async def _plan(request, request_id, call, response, translate):
     if isinstance(inputs, TurnResponse):
         return inputs
     planning_request, calendar, relative_cues = inputs
-    output = await call("conversation_plan", planning_request.model_dump(), 60)
+    output = await _planner_output(
+        planning_request, request_id, call, deadline
+    )
     plan = _model_plan(output, request, request_id, waived, response)
     if isinstance(plan, TurnResponse):
         return plan
@@ -640,7 +788,8 @@ class ConversationEngine:
         return value
 
     async def turn(self, request, request_id, client=None, network=None):
-        """Plan and search one turn, or search plainly when the line is full.
+        """Plan and search one turn, or search plainly when the line is full
+        or the planner gives no readable plan.
 
         :raises Busy: when neither the line nor a plain search has room;
             the turn never started.
@@ -669,16 +818,15 @@ class ConversationEngine:
             timing = {"queue": round((start - arrived) * 1000, 3)}
             stage = "scope"
 
-            async def call(operation, payload, timeout):
+            async def call(operation, payload, timeout, timed=None):
+                # timed names a repeated call's own timing and stage.
                 nonlocal stage
-                stage = operation
+                stage = key = timed or operation
                 tick = time.monotonic()
                 try:
                     return await self.backend.call(operation, payload, timeout)
                 finally:
-                    timing[operation] = round(
-                        (time.monotonic() - tick) * 1000, 3
-                    )
+                    timing[key] = round((time.monotonic() - tick) * 1000, 3)
 
             def response(
                 status,
@@ -718,6 +866,7 @@ class ConversationEngine:
                         lambda topic: self.chinese_topic(
                             topic, call, request_id
                         ),
+                        deadline,
                     )
                     if isinstance(planned, TurnResponse):
                         return planned
@@ -793,6 +942,15 @@ class ConversationEngine:
                         notices=notices,
                         plan=plan,
                     )
+            except UnreadablePlan as unreadable:
+                LOGGER.warning(
+                    "conversation_degraded request_id=%s cause=%s",
+                    request_id,
+                    unreadable,
+                )
+                return await self._unplanned(
+                    request, request_id, deadline, start, timing
+                )
             except (
                 BackendFailure,
                 # Capacity lost after admission: the turn already ran, so it
@@ -837,13 +995,48 @@ class ConversationEngine:
         if key is not None:
             self.plain_keys.add(key)
         try:
-            return await self._plain(request, request_id, arrived, deadline)
+            start = time.monotonic()
+            timing = {"queue": round((start - arrived) * 1000, 3)}
+            return await self._plain(
+                request, request_id, deadline, start, timing
+            )
         finally:
             self.plain_keys.discard(key)
 
-    async def _plain(self, request, request_id, arrived, deadline):
-        start = time.monotonic()
-        timing = {"queue": round((start - arrived) * 1000, 3)}
+    async def _unplanned(self, request, request_id, deadline, start, timing):
+        """Search the user's own text after the planner gave no readable plan.
+
+        The same plain search as for a full line, within the turn's own
+        deadline; its reason tells the two apart. The turn already ran, so
+        a plain search without room is unavailable, not busy.
+        """
+        try:
+            return await self._plain(
+                request,
+                request_id,
+                deadline,
+                start,
+                timing,
+                "plan_unavailable",
+            )
+        except Busy:
+            LOGGER.warning(
+                "conversation_failed request_id=%s stage=plain_search",
+                request_id,
+            )
+            timing["total"] = round((time.monotonic() - start) * 1000, 3)
+            return TurnResponse(
+                status="unavailable",
+                message=UNAVAILABLE,
+                state=request.state,
+                timing_ms=timing,
+                revision=self.settings.revision,
+            )
+
+    async def _plain(
+        self, request, request_id, deadline, start, timing, reason="none"
+    ):
+        """Run one plain search; reason "none" means the line was full."""
 
         def response(status, message, search=None):
             timing["total"] = round((time.monotonic() - start) * 1000, 3)
@@ -852,6 +1045,7 @@ class ConversationEngine:
                 message=message,
                 state=request.state,
                 search=search,
+                reason=reason if search is not None else "none",
                 timing_ms=timing,
                 revision=self.settings.revision,
             )
@@ -877,7 +1071,8 @@ class ConversationEngine:
         )
         if search.status != "ok":
             return response("unavailable", UNAVAILABLE)
-        return response("degraded", MESSAGES["degraded"], search)
+        message = MESSAGES["degraded" if reason == "none" else reason]
+        return response("degraded", message, search)
 
 
 class OverviewEngine:
