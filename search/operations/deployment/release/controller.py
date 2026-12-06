@@ -164,36 +164,40 @@ class _Host:
         self.lease = None
         self.last = None
 
-    def collect(self, *, clients):
-        projects = [
-            self.context["plan"]["project"],
-            self.inference_compose["name"],
-        ]
-        if clients:
-            projects.append(self.compose["name"])
-        expected_networks = {
-            projects[0]: {projects[0] + "_search_backend"},
-            projects[1]: {
+    def _expected_projects(self, clients):
+        """Each Compose project to read, with its exact network names."""
+        catalog = self.context["plan"]["project"]
+        expected = {
+            catalog: {catalog + "_search_backend"},
+            self.inference_compose["name"]: {
                 item["name"]
                 for item in self.inference_compose["networks"].values()
             },
-            self.compose["name"]: {
-                self.compose["networks"]["website"]["name"]
-            },
         }
-        gateway_ids, gateway_networks = [], set()
+        if clients:
+            expected[self.compose["name"]] = {
+                self.compose["networks"]["website"]["name"]
+            }
         if self.peer is not None:
-            projects.append(self.peer.project)
-            expected_networks[self.peer.project] = {self.peer.website}
-            gateway_ids, gateway_networks = self._peer_gateway()
-        inventories = {}
-        for project in projects:
-            ids, names = runtime_docker.project_inventory(self.docker, project)
-            if len(ids) != 3 or names != expected_networks[project]:
+            expected[self.peer.project] = {self.peer.website}
+            expected[composition.GATEWAY_PROJECT] = {release_peer.INGRESS}
+        return expected
+
+    def _inventory(self, expected):
+        # One bulk read for every project keeps each snapshot at four calls.
+        found = runtime_docker.project_inventories(self.docker, list(expected))
+        for project, (ids, names) in found.items():
+            if project == composition.GATEWAY_PROJECT:
+                if ids != [self.peer.gateway_id] or names != expected[project]:
+                    raise ReleaseError("release_peer_gateway_changed")
+            elif len(ids) != 3 or names != expected[project]:
                 raise ReleaseError("release_runtime_inventory_changed")
-            inventories[project] = set(ids)
+        return {project: set(ids) for project, (ids, _names) in found.items()}
+
+    def collect(self, *, clients):
+        expected = self._expected_projects(clients)
+        inventories = self._inventory(expected)
         all_ids = [value for ids in inventories.values() for value in ids]
-        all_ids += gateway_ids
         if len(set(all_ids)) != len(all_ids):
             raise ReleaseError("release_runtime_identity_collision")
         rows = image_build._json(
@@ -206,10 +210,7 @@ class _Host:
             or {row.get("Id") for row in rows} != set(all_ids)
         ):
             raise ReleaseError("release_runtime_snapshot_invalid")
-        names = sorted(
-            set().union(*(expected_networks[p] for p in projects))
-            | gateway_networks
-        )
+        names = sorted(set().union(*expected.values()))
         networks = image_build._json(
             self.docker.call(["network", "inspect", *names])
         )
@@ -226,18 +227,10 @@ class _Host:
         }
         if self.peer is not None:
             # As in activation, the gateway is checked with its release.
-            groups[self.peer.project] += [
-                row for row in rows if row["Id"] in gateway_ids
-            ]
+            groups[self.peer.project] += groups.pop(
+                composition.GATEWAY_PROJECT
+            )
         return groups, {row["Name"]: row for row in networks}
-
-    def _peer_gateway(self):
-        ids, names = runtime_docker.project_inventory(
-            self.docker, composition.GATEWAY_PROJECT
-        )
-        if ids != [self.peer.gateway_id] or names != {release_peer.INGRESS}:
-            raise ReleaseError("release_peer_gateway_changed")
-        return ids, names
 
     def _peer_networks(self):
         if self.peer is None:

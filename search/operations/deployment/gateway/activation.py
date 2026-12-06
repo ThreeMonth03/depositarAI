@@ -44,12 +44,12 @@ from search.operations.state import StateStore
 
 TOTAL_SECONDS = runtime_docker.TOTAL_SECONDS + 600
 MAX_COMMANDS = 128
-# Before the first singleton inventory there are 43 native calls: initial
-# image/daemon proof 14, two private host snapshots 16, authority refresh 13.
+# Before the first singleton inventory there are 35 native calls: initial
+# image/daemon proof 14, two private host snapshots 8, authority refresh 13.
 # Remaining: singleton inventory 2, config/recheck/up/inventory/network 7,
-# bootstrap snapshot 12, nginx test/test/reload 3, native probe 12, two routed
-# query snapshots 24, authority refresh 13, and final routed snapshot 12.
-REMAINING_COMMANDS = 85
+# bootstrap snapshot 8, nginx test/test/reload 3, native probe 12, two routed
+# query snapshots 16, authority refresh 13, and final routed snapshot 8.
+REMAINING_COMMANDS = 69
 PROBE_FILES = {"intent.json", "container.json", "complete.json"}
 ACTIVATION_FILES = {
     "intent.json",

@@ -230,6 +230,23 @@ class SnapshotDocker:
 
     def call(self, arguments, *, timeout=30):
         self.calls.append((list(arguments), timeout))
+        if "--format" in arguments and arguments[0] == "ps":
+            # Bulk inventory; extra IDs join the first (catalog) project.
+            rows = [
+                {"Id": row["Id"], "Project": project}
+                for project, group in self.groups.items()
+                for row in group
+            ]
+            rows += [
+                {"Id": identifier, "Project": next(iter(self.groups))}
+                for identifier in self.extra_ids
+            ]
+            return "".join(json.dumps(row) + "\n" for row in rows).encode()
+        if "--filter" not in arguments and arguments[:2] == ["network", "ls"]:
+            names = [*self.networks, *self.extra_networks]
+            return "".join(
+                json.dumps({"Name": name}) + "\n" for name in names
+            ).encode()
         if arguments[0] == "ps":
             project = arguments[-1].split("=", 2)[-1]
             ids = [row["Id"] for row in self.groups.get(project, [])]
