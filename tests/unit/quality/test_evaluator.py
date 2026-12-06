@@ -129,6 +129,23 @@ class SearchQualityTests(unittest.TestCase):
         issues = result["cases"][0]["turns"][0]["issues"]
         self.assertIn("state_conditions_invalid", issues)
 
+    def test_extension_groups_are_part_of_the_state_oracle(self):
+        group = {"mode": "any", "include": ["abc123"], "exclude": []}
+        value = turn({"start": "2020", "end": "2025"})
+        value["response"]["result"]["state"]["extensions"] = group
+        result = evaluator.evaluate(capture(value), plan_for(capture(value)))
+        issues = result["cases"][0]["turns"][0]["issues"]
+        self.assertIn("state_conditions_mismatch", issues)
+        expected = {"time": None, "formats": None, "extensions": group}
+        self.assertEqual(
+            contract.normalized(expected),
+            {"extensions": ("any", ("abc123",), ())},
+        )
+        for bad in (["abc123"], {**group, "include": ["ABC123"]}):
+            with self.subTest(bad=bad):
+                with self.assertRaises(ValueError):
+                    contract.normalized({**expected, "extensions": bad})
+
     def test_dates_and_formats_must_come_from_same_source_document(self):
         value = turn({"start": "2024", "end": "2024"})
         card = value["response"]["result"]["search"]["cards"][0]

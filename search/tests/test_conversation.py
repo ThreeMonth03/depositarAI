@@ -19,6 +19,8 @@ from search.api.conversation.contract import (
     TurnPlan,
     TurnRequest,
     model_plan_schema,
+    stated_extension,
+    ungrounded_extensions,
 )
 from search.api.conversation.engine import (
     TURN_DEADLINE_S,
@@ -367,8 +369,155 @@ class ContractTests(unittest.TestCase):
                 "topic": "河川水質",
                 "time": None,
                 "formats": format_state(["CSV"]),
+                "extensions": None,
                 "unapplied_time": None,
             },
+        )
+
+    def test_model_extension_edits_keep_clear_or_set(self):
+        old = SearchState(
+            topic="水質",
+            formats=format_state(["CSV"]),
+            extensions=format_state(["abc123"], exclude=["zip"]),
+        )
+
+        def edit(**extensions):
+            plan = ModelTurnPlan.model_validate(
+                {
+                    "action": "refine",
+                    "topic": None,
+                    "time": "keep",
+                    "formats": "keep",
+                    "reason": "none",
+                    **extensions,
+                }
+            ).compile()
+            state = plan.apply(old)
+            self.assertEqual(state.formats, old.formats)
+            return (
+                None
+                if state.extensions is None
+                else (state.extensions.model_dump())
+            )
+
+        kept = format_state(["abc123"], exclude=["zip"])
+        for change, expected in (
+            ({}, kept),
+            ({"extensions": "keep"}, kept),
+            ({"extensions": "clear"}, None),
+            (
+                {"extensions": {"include": "clear", "exclude": "keep"}},
+                format_state(exclude=["zip"]),
+            ),
+            (
+                # Case and a leading dot are written in one canonical form.
+                {"extensions": include(".ABC123", "Csv.GZ")},
+                format_state(["abc123", "csv.gz"], exclude=["zip"]),
+            ),
+            (
+                {"extensions": {"include": "keep", "exclude": [".tar.gz"]}},
+                format_state(["abc123"], exclude=["tar.gz"]),
+            ),
+        ):
+            with self.subTest(change=change):
+                self.assertEqual(edit(**change), expected)
+        with self.assertRaises(FormatConflict):
+            edit(extensions={"include": "keep", "exclude": ["ABC123"]})
+        for values in (
+            ["abc123", ".ABC123"],
+            ["a.b.c.d"],
+            ["*"],
+            ["csv gz"],
+            ["meta/role"],
+            ["a", "b", "c", "d", "e"],
+            [],
+        ):
+            with self.subTest(values=values):
+                with self.assertRaises(ValueError):
+                    edit(extensions={"include": "keep", "exclude": values})
+        with self.assertRaises(ValueError):
+            edit(extensions={"field": "meta.role", "value": "admin"})
+
+    def test_generation_schema_bounds_extensions(self):
+        schema = model_plan_schema()
+        for branch in schema["anyOf"]:
+            action = branch["properties"]["action"]["enum"][0]
+            with self.subTest(action=action):
+                self.assertNotIn("extensions", branch["required"])
+                if action in {"clarify", "reject"}:
+                    self.assertEqual(
+                        branch["properties"]["extensions"],
+                        {"type": "string", "enum": ["keep"]},
+                    )
+        values = schema["$defs"]["ExtensionEdit"]["properties"]["exclude"]
+        text = next(v for v in values["anyOf"] if v.get("type") == "array")
+        self.assertEqual(text["maxItems"], 4)
+        self.assertIn("pattern", text["items"])
+        with self.assertRaises(ValueError):
+            TurnPlan.model_validate(
+                {
+                    **PLAN,
+                    "action": "clarify",
+                    "topic": None,
+                    "reason": "unsupported_condition",
+                    "extensions": "clear",
+                }
+            )
+
+    def test_extension_grounding_needs_the_users_own_text(self):
+        for text, value, stated in (
+            ("找 .ABC123 的資料", "abc123", True),
+            ("副檔名 abc123", "abc123", True),
+            ("file extension TAR.GZ", "tar.gz", True),
+            ("monitoring.csv.gz 的檔案", "csv.gz", True),
+            ("monitoring.csv.gz 的檔案", "gz", True),
+            ("monitoring.csv.gz 的檔案", "csv", False),
+            ("找 .xabc123", "abc123", False),
+            ("找 .abc1234", "abc123", False),
+            ("找 abc123", "abc123", False),
+            ("只要 CSV", "csv", False),
+            ("水質資料", "zip", False),
+        ):
+            with self.subTest(text=text, value=value):
+                self.assertIs(stated_extension(value, text), stated)
+        state = SearchState(
+            topic="水質", extensions=format_state(exclude=["zip"])
+        )
+
+        def plan(action, extensions):
+            return TurnPlan.model_validate(
+                {
+                    **PLAN,
+                    "action": action,
+                    "topic": "水質" if action == "new_search" else None,
+                    "extensions": extensions,
+                }
+            )
+
+        restated = {"include": "keep", "exclude": ["zip", "rar"]}
+        self.assertFalse(
+            ungrounded_extensions(
+                plan("refine", restated), state, ("也不要 .rar",)
+            )
+        )
+        # A new search starts over, so the old value is not grounded.
+        self.assertTrue(
+            ungrounded_extensions(
+                plan("new_search", restated), state, ("也不要 .rar",)
+            )
+        )
+        self.assertTrue(
+            ungrounded_extensions(
+                plan("refine", include("abc123")), state, ("只要 CSV", "")
+            )
+        )
+        self.assertFalse(
+            ungrounded_extensions(
+                plan("refine", include("abc123")), state, ("", "副檔名 abc123")
+            )
+        )
+        self.assertFalse(
+            ungrounded_extensions(plan("refine", "clear"), state, ("",))
         )
 
     def test_new_topic_resets_old_filters(self):
@@ -467,7 +616,7 @@ class ConversationHTTPTests(unittest.TestCase):
         )
         self.assertFalse(version["persistent_memory"])
         self.assertFalse(version["generated_answers"])
-        self.assertEqual(version["conversation_contract_version"], 8)
+        self.assertEqual(version["conversation_contract_version"], 9)
 
     def test_ready_failure_does_not_echo_or_become_cached_success(self):
         self.backend.fail = "ready"
@@ -537,6 +686,135 @@ class ConversationHTTPTests(unittest.TestCase):
             {"topic": "氣候", "time": {"start": "2025", "end": "2025"}}
         )
         self.assertEqual(value["state"], plan.apply(before).model_dump())
+
+    def test_extension_turns_filter_keep_and_clear(self):
+        self.backend.plan = {
+            **PLAN,
+            "topic": "水質",
+            "extensions": include("abc123", exclude=["zip"]),
+        }
+        value = self.send(query="找水質資料，副檔名 .ABC123，不要 .zip").json()
+        self.assertEqual(value["status"], "ok", value)
+        group = format_state(["abc123"], exclude=["zip"])
+        self.assertEqual(value["state"]["extensions"], group)
+        self.assertEqual(
+            value["search"]["applied_conditions"]["extensions"], group
+        )
+        retrieve = [c for c in self.backend.calls if c[0] == "retrieve"][-1]
+        self.assertEqual(retrieve[1]["conditions"], {"extensions": group})
+        parts = [c["condition_parts"] for c in value["search"]["cards"]]
+        self.assertTrue(parts and all(set(p) == {"extensions"} for p in parts))
+        state = value["state"]
+
+        # A later turn about time keeps the extension group unchanged.
+        self.backend.plan = {
+            **PLAN,
+            "action": "refine",
+            "topic": None,
+            "time_op": "set",
+            "time": {"start": "2024", "end": "2024"},
+        }
+        value = self.send(query="改成2024年", state=state).json()
+        self.assertEqual(value["state"]["extensions"], group)
+        self.assertEqual(
+            set(value["search"]["cards"][0]["condition_parts"]),
+            {"time", "extensions"},
+        )
+
+        self.backend.plan = {
+            **PLAN,
+            "action": "refine",
+            "topic": None,
+            "extensions": "clear",
+        }
+        value = self.send(query="取消副檔名限制", state=value["state"]).json()
+        self.assertIsNone(value["state"]["extensions"])
+        self.assertIsNone(value["search"]["applied_conditions"]["extensions"])
+
+    def test_model_cannot_introduce_an_extension(self):
+        state = {"topic": "水質"}
+        for query, extensions in (
+            ("只要 CSV", include("csv")),
+            ("找 .abc123", include("abc1234")),
+            ("不要壓縮檔", {"include": "keep", "exclude": ["zip"]}),
+        ):
+            self.backend.calls.clear()
+            self.backend.plan = {
+                **PLAN,
+                "action": "refine",
+                "topic": None,
+                "extensions": extensions,
+            }
+            with self.subTest(query=query):
+                value = self.send(query=query, state=state).json()
+                self.assertEqual(value["status"], "clarification_required")
+                self.assertEqual(value["reason"], "unsupported_condition")
+                self.assertIn("副檔名", value["message"])
+                self.assertIsNone(value["state"]["extensions"])
+                self.assertIsNone(value["search"])
+                self.assertNotIn(
+                    "retrieve", [call[0] for call in self.backend.calls]
+                )
+
+    def test_malformed_model_extension_asks_and_keeps_the_state(self):
+        state = {
+            "topic": "水質",
+            "time": {"start": "2024", "end": "2024"},
+            "formats": format_state(["CSV"]),
+            "extensions": format_state(exclude=["zip"]),
+        }
+        model_output = {
+            "action": "refine",
+            "topic": "河川水質",
+            # A valid time change in the same plan must not apply either.
+            "time": {"start": "2020", "end": "2020"},
+            "formats": "clear",
+            "extensions": {"include": "keep", "exclude": ["c*"]},
+            "reason": "none",
+        }
+        with (
+            patch("search.api.conversation.worker.ModelTransport"),
+            patch("search.api.conversation.worker.LocalPlanner") as model,
+        ):
+            model.return_value.generate.return_value = {
+                "status": "ok",
+                "visible_output": json.dumps(model_output),
+            }
+            self.backend.plan = worker_plan(
+                TurnRequest(
+                    query="改成2020年，不要 .c*", state=state
+                ).model_dump()
+            )
+        self.assertEqual(
+            self.backend.plan, {"error": "planner_invalid_extensions"}
+        )
+        response = self.send(query="改成2020年，不要 .c*", state=state)
+        self.assertEqual(response.status_code, 200, response.text)
+        value = response.json()
+        self.assertEqual(
+            (value["status"], value["reason"]),
+            ("clarification_required", "unsupported_condition"),
+        )
+        self.assertIn("副檔名", value["message"])
+        self.assertEqual(
+            value["state"], SearchState.model_validate(state).model_dump()
+        )
+        self.assertIsNone(value["search"])
+        self.assertIsNone(value["plan"])
+        self.assertEqual(
+            [call[0] for call in self.backend.calls],
+            ["scope", "conversation_plan"],
+        )
+
+    def test_client_state_extensions_are_still_validated(self):
+        response = self.send(
+            state={
+                "topic": "水質",
+                "extensions": format_state(["ABC123"]),
+            }
+        )
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(self.backend.calls, [])
 
     def test_rejection_stops_before_planner(self):
         self.backend.scope = {"decision": "unsafe"}
@@ -747,6 +1025,65 @@ class WorkerTests(unittest.TestCase):
                 model.return_value.generate.return_value = output
                 self.assertEqual(
                     worker_plan(TurnRequest(query="氣候").model_dump()),
+                    {"error": expected},
+                )
+
+    def test_only_a_malformed_extension_edit_is_a_clarification(self):
+        search = {
+            "action": "refine",
+            "topic": None,
+            "time": "keep",
+            "formats": "keep",
+            "reason": "none",
+        }
+        malformed = (
+            ["zip"],
+            "zip",
+            {"include": {"mode": "any", "values": ["c*"]}, "exclude": "keep"},
+            {"include": "keep", "exclude": ["a", "b", "c", "d", "e"]},
+            {"include": "keep", "exclude": ["a.b.c.d"]},
+            {"include": "keep", "exclude": ["x" * 17]},
+            {"include": "keep", "exclude": [".ABC123", "abc123"]},
+            {"include": "keep", "exclude": [1]},
+            {"include": "keep", "exclude": []},
+            {"include": "keep", "exclude": "zip"},
+            {"field": "meta.role", "value": "admin"},
+        )
+        cases = [
+            ({**search, "extensions": value}, "planner_invalid_extensions")
+            for value in malformed
+        ] + [
+            # Another invalid field keeps the existing failure.
+            (
+                {**search, "time": "soon", "extensions": ["zip"]},
+                "planner_invalid_output",
+            ),
+            # A non-search decision cannot carry any edit.
+            (
+                {
+                    **search,
+                    "action": "clarify",
+                    "reason": "unsupported_condition",
+                    "extensions": ["zip"],
+                },
+                "planner_invalid_output",
+            ),
+        ]
+        for output, expected in cases:
+            with (
+                self.subTest(output=output),
+                patch("search.api.conversation.worker.LocalPlanner") as model,
+            ):
+                model.return_value.generate.return_value = {
+                    "status": "ok",
+                    "visible_output": json.dumps(output),
+                }
+                self.assertEqual(
+                    worker_plan(
+                        TurnRequest(
+                            query="不要 .zip", state={"topic": "水質"}
+                        ).model_dump()
+                    ),
                     {"error": expected},
                 )
 

@@ -9,6 +9,7 @@ from pydantic import Field, field_validator, model_validator
 from search.api.conversation.contract import SearchState, TurnPlan
 from search.api.retrieval.schemas import (
     ConditionCounts,
+    ConditionName,
     Conditions,
     QueryContext,
     TemporalCoverage,
@@ -144,9 +145,7 @@ class TraceCard(StrictModel):
     resource_formats: list[str] = Field(max_length=256)
     temporal_coverage: TemporalCoverage
     condition_status: Literal["match", "unknown", "not_checked"]
-    condition_parts: dict[
-        Literal["time", "formats"], Literal["match", "unknown"]
-    ]
+    condition_parts: dict[ConditionName, Literal["match", "unknown"]]
 
 
 class TraceSearch(StrictModel):

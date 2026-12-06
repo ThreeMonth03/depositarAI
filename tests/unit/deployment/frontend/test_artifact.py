@@ -51,7 +51,7 @@ def oci_archive(path, role="web", *, mutate=None, architecture="amd64"):
         "org.opencontainers.image.revision": REVISION,
         "io.depositar.ai.public-entry.version": "2",
         **(
-            {"io.depositar.ai.conversation.version": "8"}
+            {"io.depositar.ai.conversation.version": "9"}
             if role == "web"
             else {"io.depositar.ai.frontend.version": "1"}
         ),
@@ -348,7 +348,7 @@ class ReleaseTests(unittest.TestCase):
             "source_ref": "refs/heads/main",
             "workflow": artifact.WORKFLOW,
             "platform": "linux/amd64",
-            "conversation_contract_version": 8,
+            "conversation_contract_version": 9,
             "images": entries,
         }
         self.assets[artifact.MANIFEST_FILE] = encoded(self.manifest)

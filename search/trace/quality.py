@@ -54,6 +54,7 @@ def _fresh_prefix(events):
         "topic": "",
         "time": None,
         "formats": None,
+        "extensions": None,
         "unapplied_time": None,
     }
     if first["state_before"] != empty or first["pending_before"] is not None:

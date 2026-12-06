@@ -44,7 +44,7 @@ class PublicEntryBindingTests(unittest.TestCase):
             "Id": IMAGE,
             "Labels": {
                 host.CAPABILITY: "2",
-                host.CONVERSATION_CAPABILITY: "8",
+                host.CONVERSATION_CAPABILITY: "9",
                 "org.opencontainers.image.revision": REVISION,
             },
         }

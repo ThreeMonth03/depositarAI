@@ -14,6 +14,27 @@ class EventVersionTests(unittest.TestCase):
             with self.subTest(version=value["trace_version"]):
                 self.assertEqual(value, validate_event(copy.deepcopy(value)))
 
+    def test_events_without_extensions_read_as_none_and_keep(self):
+        for value in (event(1), event_v3(2)):
+            old = copy.deepcopy(value)
+            for state in (
+                old["state_before"],
+                old["state_after"],
+                old["output"]["state"],
+            ):
+                del state["extensions"]
+            for conditions in (
+                old["execution"]["parsed_conditions"],
+                old["execution"]["applied_conditions"],
+                old["output"]["search"]["parsed_conditions"],
+                old["output"]["search"]["applied_conditions"],
+            ):
+                del conditions["extensions"]
+            if "plan" in old["execution"]:
+                del old["execution"]["plan"]["extensions"]
+            with self.subTest(version=value["trace_version"]):
+                self.assertEqual(value, validate_event(old))
+
     def test_unknown_or_mistyped_versions_are_rejected(self):
         for version in (None, True, 1, 4, "3", 3.0):
             value = event_v3()

@@ -19,6 +19,7 @@ def state(year=None):
         if year
         else None,
         "formats": CSV if year else None,
+        "extensions": None,
         "unapplied_time": None,
     }
 
@@ -35,6 +36,7 @@ def event(turn=1, *, identifier=IDENTIFIER, manifest=MANIFEST):
         ),
         "place": None,
         "formats": copy.deepcopy(CSV),
+        "extensions": None,
     }
     return {
         "trace_version": 2,
@@ -205,6 +207,7 @@ PLANS = {
             "include": {"mode": "any", "values": ["CSV"]},
             "exclude": "keep",
         },
+        "extensions": "keep",
         "reason": "none",
     },
     2: {
@@ -215,6 +218,7 @@ PLANS = {
         "lunar_time": None,
         "relative_time": None,
         "formats": "keep",
+        "extensions": "keep",
         "reason": "none",
     },
 }

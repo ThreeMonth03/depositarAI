@@ -38,7 +38,7 @@ API 不提供公開 Swagger UI；request／response 型別以
 API 與 BFF 共用嚴格的回應型別。變更契約時，兩者須協調切換；回退也須選回
 對應的 API 與 BFF。不要只更新其中一端，再把回應驗證失敗當成暫時網路問題。
 
-`/v1/version` 的整數 `conversation_contract_version` 目前為 `8`，表示使用目前的
+`/v1/version` 的整數 `conversation_contract_version` 目前為 `9`，表示使用目前的
 `TurnRequest`／`TurnResponse`：格式條件是下述的 `{mode, include, exclude}` 群組，
 資料集卡片必須包含 `temporal_coverage`、`resource_context` 與 `condition_parts`，
 搜尋結果必須包含 `relevant_count`（見下方「結果相關性」），並提供
@@ -107,6 +107,30 @@ API 與 BFF 共用嚴格的回應型別。變更契約時，兩者須協調切�
 
 追問時，模型對 `include` 與 `exclude` 各自選擇保留、清除或整組取代；要加減單一
 格式時重述整組。同一格式同時要與不要時回 `clarification_required`，不提交新狀態。
+
+### 副檔名條件
+
+`extensions` 是 `null`（不篩副檔名）或與格式相同形狀的群組，比對資源檔名的字面
+副檔名，不限白名單：
+
+```json
+{"mode": "any", "include": ["abc123", "csv.gz"], "exclude": ["zip"]}
+```
+
+值必須是正規形式：小寫英數字、不含開頭的點，最多三段、每段 1–16 字元，例如
+`csv.gz`；每組最多 4 個值，其他寫法回 422。比對是索引中固定欄位的完全相符，
+不做前綴、萬用字元或模糊比對：`.xabc123` 不符合 `abc123`，`monitoring.csv.gz`
+同時有 `csv.gz` 與 `gz`，但沒有 `csv`。`include`／`exclude` 的三值規則與格式相同；
+「沒有某副檔名」只在每個資源都有可信檔名或屬於可辨識網頁連結時成立，檔名取自
+URL 路徑，不讀查詢參數或 MIME，規則見
+[資料新鮮度](development/DATA_FRESHNESS.md#身分與分類)。副檔名與格式、時間條件以
+AND 合併，卡片的 `condition_parts` 另列 `extensions`。
+
+模型只能抄寫使用者在本輪或待澄清文字中寫出的副檔名：帶點（`.abc123`），或緊接
+「副檔名」、extension 等字。追問時可沿用已提交的值；其他值一律回
+`clarification_required`（`unsupported_condition`），不提交新狀態也不搜尋；模型寫出
+格式不正確的副檔名時也一樣，同一輪的其他條件操作都不套用。
+`CSV`、`PDF` 等不帶點的格式名稱屬於格式條件。
 
 ## 回應與狀態
 

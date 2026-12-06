@@ -9,7 +9,12 @@ from search.planning.model import LocalPlanner
 from search.planning.predicates import FORMATS
 from ..shared.config import Settings
 from search.serialization import strict_json
-from .contract import ModelTurnPlan, TurnRequest, model_plan_schema
+from .contract import (
+    InvalidModelExtensions,
+    TurnRequest,
+    compile_model_plan,
+    model_plan_schema,
+)
 from . import overview
 from .calendar import calendar_text
 from .time import RELATIVE_POLICY, relative_literals
@@ -75,6 +80,21 @@ PROMPT = (
     "output an\n"
     "empty array [].\n"
     "Never infer CSV just because a dataset contains observations.\n"
+    "extensions are LITERAL file-name suffixes, matched exactly. Use them "
+    "ONLY for a\n"
+    "suffix the user writes with a leading dot (.abc123, .csv.gz) or right "
+    "after the\n"
+    "word 副檔名 or extension. Write each value without the dot; a "
+    "compound suffix\n"
+    "such as .csv.gz is ONE value. Groups work like formats. A format name "
+    "without a\n"
+    "dot (CSV, PDF) belongs to formats, never extensions. NEVER invent, "
+    "correct,\n"
+    "complete or translate an extension, and never derive one from a topic, "
+    "format\n"
+    "or MIME type; the program refuses values the user did not write. "
+    "Omit extensions\n"
+    "(meaning keep) when the latest query does not change them.\n"
     "When the latest query only supplies a corrected date, it resolves an "
     "older\n"
     "pending temporal clarification. Use the pending subject, even if the "
@@ -216,6 +236,17 @@ PROMPT = (
     'Current include all CSV/JSON + "也不要CSV" (conflict; program asks) ->\n'
     '{"action":"refine","topic":null,"time":"keep","formats":{"include":'
     '"keep","exclude":["CSV"]},"reason":"none"}\n'
+    'Empty state + "找水質監測資料，副檔名是 .ABC123" ->\n'
+    '{"action":"new_search","topic":"水質監測","time":"keep",'
+    '"formats":"keep","extensions":{"include":{"mode":"any",'
+    '"values":["abc123"]},"exclude":"keep"},"reason":"none"}\n'
+    'Current topic + "不要 .zip 和 .csv.gz 的" ->\n'
+    '{"action":"refine","topic":null,"time":"keep","formats":"keep",'
+    '"extensions":{"include":"keep","exclude":["zip","csv.gz"]},'
+    '"reason":"none"}\n'
+    'Current topic with extension abc123 + "取消副檔名限制" ->\n'
+    '{"action":"refine","topic":null,"time":"keep","formats":"keep",'
+    '"extensions":"clear","reason":"none"}\n'
     'Current topic + "CSV、PDF、XLSX、ZIP、JSON都可以" (5 formats) ->\n'
     '{"action":"clarify","topic":null,"time":"keep","formats":"keep",'
     '"reason":"unsupported_condition"}\n'
@@ -253,13 +284,11 @@ def plan(payload):
     if result["status"] != "ok":
         return {"error": "planner_incomplete"}
     try:
-        return (
-            ModelTurnPlan.model_validate(
-                strict_json(result["visible_output"].encode())
-            )
-            .compile()
-            .model_dump()
-        )
+        return compile_model_plan(
+            strict_json(result["visible_output"].encode())
+        ).model_dump()
+    except InvalidModelExtensions:
+        return {"error": "planner_invalid_extensions"}
     except (ValueError, TypeError, KeyError):
         return {"error": "planner_invalid_output"}
 

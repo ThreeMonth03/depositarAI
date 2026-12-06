@@ -5,4 +5,6 @@
 # 7: /v1/overview returns cited, checked sentences about returned datasets.
 # 8: turns return the plan they executed and the reranker scores of their
 #    cards; the website keeps both for consented traces only.
-CONVERSATION_CONTRACT_VERSION = 8
+# 9: literal file-extension condition groups in states, plans, conditions
+#    and card labels.
+CONVERSATION_CONTRACT_VERSION = 9

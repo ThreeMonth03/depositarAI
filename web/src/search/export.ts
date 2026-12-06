@@ -26,7 +26,8 @@ type ExportItem = {
 export type ResultExportSnapshot = {
   metadata: {
     // 2: conditions-v1 format groups and per-condition labels.
-    schema_version: 2;
+    // 3: literal file-name extension groups and their labels.
+    schema_version: 3;
     scope: "displayed_top_k";
     turn_version: number;
     requested_top_k: number;
@@ -91,7 +92,7 @@ function parts(value: Card["condition_parts"]): Card["condition_parts"] {
   const result: Card["condition_parts"] = {};
   for (const [field, label] of Object.entries(record(value))) {
     if (
-      (field !== "time" && field !== "formats") ||
+      (field !== "time" && field !== "formats" && field !== "extensions") ||
       (label !== "match" && label !== "unknown")
     )
       throw new ResultExportError("invalid_metadata");
@@ -136,7 +137,17 @@ function conditions(value: unknown): SearchConditions {
       endpoints: "inclusive",
     };
   }
-  return { time, place: null, formats: formats(source.formats) };
+  return {
+    time,
+    place: null,
+    formats: formats(source.formats),
+    ...extensions(source.extensions),
+  };
+}
+
+// Keep the extension group exactly when the reply carried the field.
+function extensions(value: unknown): { extensions?: FormatCondition | null } {
+  return value === undefined ? {} : { extensions: formats(value) };
 }
 
 function state(value: SearchState): SearchState {
@@ -150,6 +161,7 @@ function state(value: SearchState): SearchState {
             end: endpoint(value.time.end),
           },
     formats: formats(value.formats),
+    ...extensions(value.extensions),
     ...(value.unapplied_time
       ? {
           unapplied_time: {
@@ -218,7 +230,7 @@ export function createResultExport(
     });
     return {
       metadata: {
-        schema_version: 2,
+        schema_version: 3,
         scope: "displayed_top_k",
         turn_version: reply.version,
         requested_top_k: requestedTopK,
