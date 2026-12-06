@@ -379,13 +379,80 @@ def load(config, store, docker, pointer, *, identity, source_plan, render):
         and pointer["manifest_sha256"] == identity["manifest_sha256"],
         "release_peer_catalog_not_shared",
     )
+    gateway_compose, prepared, routed = _gateway(store, pointer)
+    return _peer(
+        config,
+        store,
+        docker,
+        pointer,
+        (gateway_compose, prepared.get("gateway_image_proof")),
+        routed,
+        source_plan=source_plan,
+        render=render,
+    )
+
+
+def load_recorded(
+    config,
+    store,
+    docker,
+    release,
+    binding,
+    routed=None,
+    *,
+    identity,
+    source_plan,
+    render,
+):
+    """Return the other release of an interrupted switch from its records.
+
+    A switch recovery cannot read this release from the active pointer:
+    its activation may have moved into the journal, or it never completed
+    one. ``release`` names its ``release_project`` and ``revision``;
+    ``binding`` is the ``(compose.json, prepared.json)`` pair of its gateway
+    binding, which must name its release completion. ``routed`` is the
+    proof recorded when its gateway started, while that gateway still runs;
+    without it the release runs as standby with no gateway.
+    """
+    _require(
+        release["release_project"] != identity["project"],
+        "release_peer_records_invalid",
+    )
+    gateway_compose, prepared = binding
+    complete = _release(store, release)["complete.json"]
+    _require(
+        prepared.get("release_project") == release["release_project"]
+        and prepared.get("release_complete_sha256")
+        == execution.digest_record(complete),
+        "release_peer_records_invalid",
+    )
+    return _peer(
+        config,
+        store,
+        docker,
+        release,
+        (gateway_compose, prepared.get("gateway_image_proof")),
+        routed,
+        source_plan=source_plan,
+        render=render,
+    )
+
+
+def _peer(
+    config, store, docker, pointer, gateway, routed, *, source_plan, render
+):
+    """Build the peer from its release records and gateway binding.
+
+    ``pointer`` supplies its project and revision; ``routed`` is its
+    recorded routed proof, or None for a release without a gateway.
+    """
     records = _release(store, pointer)
     complete = records["complete.json"]
-    gateway_compose, prepared, routed = _gateway(store, pointer)
+    gateway_compose, gateway_proof = gateway
     release_proof = {key: complete[key] for key in RELEASE_PROOF}
-    gateway_proof = prepared.get("gateway_image_proof")
     _require(
-        client_lease.lease_digest(release_proof)
+        routed is None
+        or client_lease.lease_digest(release_proof)
         == routed.get("release_proof_sha256")
         and client_lease.lease_digest(gateway_compose)
         == routed.get("gateway_compose_sha256")
@@ -427,10 +494,13 @@ def load(config, store, docker, pointer, *, identity, source_plan, render):
         gateway_compose=gateway_compose,
         gateway_image=_inspect(docker, gateway_proof["image_id"]),
         gateway_image_proof=gateway_proof,
-        gateway_id=routed["container_ids"][gateway_runtime.ROLE],
-        ingress_id=routed["network_ids"][INGRESS],
+        gateway_id=None
+        if routed is None
+        else routed["container_ids"][gateway_runtime.ROLE],
+        ingress_id=None if routed is None else routed["network_ids"][INGRESS],
         release_proof=release_proof,
         routed_proof=routed,
+        routed=routed is not None,
     )
     _require_profile(peer, render(pointer["revision"]), authority)
     return peer

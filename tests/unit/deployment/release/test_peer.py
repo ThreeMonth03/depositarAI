@@ -298,6 +298,77 @@ class LoadPeerTests(unittest.TestCase):
         )
         self.reject("inference_not_shared")
 
+    def load_recorded(self, routed=None, **changes):
+        """Load A as a switch recovery does, from its binding records."""
+        prepared = {
+            **self.prepared,
+            "release_project": self.peer.project,
+            "release_complete_sha256": execution.digest_record(self.complete),
+            **changes,
+        }
+        with locked_state(self.config) as store:
+            return release_peer.load_recorded(
+                self.config,
+                store,
+                self.docker,
+                {
+                    "release_project": self.peer.project,
+                    "revision": self.identity["revision"],
+                },
+                (self.peer.gateway_compose, prepared),
+                routed,
+                identity=self.beside,
+                source_plan={"revision": "fixture"},
+                render=lambda revision: copy.deepcopy(self.plans),
+            )
+
+    def test_recorded_release_matches_the_pointer_loader(self):
+        """A recovery reads A without its pointer or activation records."""
+        routed = self.load_recorded(copy.deepcopy(self.peer.routed_proof))
+        self.assertEqual(
+            dataclasses.replace(self.load(), pointer={}),
+            dataclasses.replace(routed, pointer={}),
+        )
+        standby = self.load_recorded()
+        self.assertEqual(
+            dataclasses.replace(
+                self.peer,
+                pointer={},
+                gateway_id=None,
+                ingress_id=None,
+                routed_proof=None,
+                routed=False,
+            ),
+            dataclasses.replace(standby, pointer={}),
+        )
+
+    def test_recorded_release_must_be_bound_to_its_records(self):
+        changed_proof = {
+            **self.peer.routed_proof,
+            "release_proof_sha256": "0" * 64,
+        }
+        for name, load in (
+            (
+                "this release",
+                lambda: self.load_recorded(release_project="other"),
+            ),
+            (
+                "completion",
+                lambda: self.load_recorded(release_complete_sha256="0" * 64),
+            ),
+            ("routed proof", lambda: self.load_recorded(changed_proof)),
+        ):
+            with self.subTest(name=name):
+                with self.assertRaisesRegex(
+                    release_peer.PeerError, "^release_peer_records_invalid$"
+                ):
+                    load()
+        self.beside["project"] = self.peer.project
+        with self.assertRaisesRegex(
+            release_peer.PeerError, "^release_peer_records_invalid$"
+        ):
+            self.load_recorded()
+
     def test_member_names_the_shared_catalog(self):
         identity = {
             key: self.peer.lease[key] for key in client_lease.CATALOG_FIELDS

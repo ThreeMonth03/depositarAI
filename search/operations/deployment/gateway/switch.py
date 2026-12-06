@@ -247,12 +247,10 @@ class _Switch:
 
     # Sealed records ------------------------------------------------------
 
-    def _read_target(self, state):
-        """B's standby binding and release slot, bound to its preparation."""
+    def _read_target(self, state, at=bindings.STANDBY):
+        """B's binding and release slot, bound to its preparation."""
         store, prepared = self.store, self.prepared
-        self.target_fd = private_io.open_child_directory(
-            store.fd, bindings.STANDBY
-        )
+        self.target_fd = private_io.open_child_directory(store.fd, at)
         state.callback(os.close, self.target_fd)
         self.target_routes_fd = private_io.open_child_directory(
             self.target_fd, "routes"
@@ -321,11 +319,12 @@ class _Switch:
         )
         return previous
 
-    def _read_routed(self, state):
-        """A's binding: what the peer loader verifies, kept for each check."""
-        self.routed_fd = private_io.open_child_directory(
-            self.store.fd, bindings.ROUTED
-        )
+    def _read_routed(self, state, at=bindings.ROUTED, project=None):
+        """A's binding: what the peer loader verifies, kept for each check.
+
+        A recovery passes the other release's place and project.
+        """
+        self.routed_fd = private_io.open_child_directory(self.store.fd, at)
         state.callback(os.close, self.routed_fd)
         self.routed_routes_fd = private_io.open_child_directory(
             self.routed_fd, "routes"
@@ -336,7 +335,7 @@ class _Switch:
         )
         _require(
             self.routed_prepared.get("release_project")
-            == self.pointer["release_project"],
+            == (project or self.pointer["release_project"]),
             "routed_changed",
         )
 
@@ -465,19 +464,10 @@ class _Switch:
 
     def run(self, docker_runner, gpu_runner, http_probe):
         _require(callable(http_probe), "http_probe_invalid")
-        config, store, context = self.config, self.store, self.context
         # Switching back: the previous release was built before the latest
         # image candidate, so its own sealed build is read.
-        switching_back = bindings.standby_is_previous(store)
-        auth = activation._read_authorities(
-            config,
-            store,
-            context,
-            self.repo,
-            self.revision,
-            self.source_runner,
-            own_images=switching_back,
-        )
+        switching_back = bindings.standby_is_previous(self.store)
+        auth = self._authorities(own_images=switching_back)
         with ExitStack() as state:
             previous = self._read_target(state)
             _require(
@@ -485,99 +475,56 @@ class _Switch:
             )
             self._read_routed(state)
             self.layout = _Layout(previous)
-            _same(
-                auth.images["source_manifest_sha256"],
-                self.prepared["source_manifest_sha256"],
-                "standby_changed",
-            )
-            proof = auth.images["images"][gateway_runtime.ROLE]
-            _same(
-                proof, self.prepared["gateway_image_proof"], "standby_changed"
-            )
-            gateway_compose = self.preparation["compose.json"]
-            gateway_runtime._plan(
-                gateway_compose, self.compose, self.lease, proof
-            )
-            native = {
-                field: copy.deepcopy(gateway_compose[field])
-                for field in ("name", "services", "networks")
-            }
-            _require(
-                b"$" not in private_io.canonical(native), "standby_changed"
-            )
+            plan = self._gateway_plan(auth)
             with ExitStack() as transport:
                 result = self._switch(
                     state,
                     transport,
                     auth,
-                    proof,
-                    native,
-                    gateway_compose,
+                    plan,
                     docker_runner,
                     gpu_runner,
                     http_probe,
                 )
             return self._finish(auth, *result)
 
-    def _verified_host(self, runtime, auth, proof, gpu_runner):
-        """Prove everything once while A still serves."""
-        docker = runtime.docker
-        routed_peer = release_peer.load(
+    def _authorities(self, *, own_images):
+        return activation._read_authorities(
             self.config,
             self.store,
-            docker,
-            self.pointer,
-            identity={
-                "project": self.compose["name"],
-                "bundle_id": self.context["bundle"].bundle_id,
-                "manifest_sha256": self.context["plan"]["manifest_sha256"],
-            },
-            source_plan=auth.source_plan,
-            render=runtime.render,
+            self.context,
+            self.repo,
+            self.revision,
+            self.source_runner,
+            own_images=own_images,
         )
-        _require(routed_peer is not None, "route_required")
-        host = release._Host(*runtime.host_args, peer=routed_peer)
-        host.lease = self.lease
-        built = activation._gateway_image(
-            docker, auth.source_plan, proof, self.revision
-        )
-        _same(
-            query.verify_authority(self.context, observe_runtime=host.observe),
-            auth.catalog,
-            "authority_changed",
-        )
-        private_proof = host.last[1]
-        _same(
-            {field: self.completed[field] for field in private_proof},
-            private_proof,
-            "release_changed",
-        )
-        inference._gpu(
-            self.config,
-            inference_runtime.ownership_proofs(
-                runtime.gpu_compose, host.last[0], runtime.gpu_images
-            ),
-            gpu_runner,
-        )
-        return routed_peer, built, private_proof
 
-    def _switch(
-        self,
-        state,
-        transport,
-        auth,
-        proof,
-        native,
-        gateway_compose,
-        docker_runner,
-        gpu_runner,
-        http_probe,
-    ):
-        config, store = self.config, self.store
-        runtime = activation._open_runtime(
+    def _gateway_plan(self, auth):
+        """The target's gateway image proof and compose files.
+
+        :return: ``(proof, native, gateway_compose)``.
+        """
+        _same(
+            auth.images["source_manifest_sha256"],
+            self.prepared["source_manifest_sha256"],
+            "standby_changed",
+        )
+        proof = auth.images["images"][gateway_runtime.ROLE]
+        _same(proof, self.prepared["gateway_image_proof"], "standby_changed")
+        gateway_compose = self.preparation["compose.json"]
+        gateway_runtime._plan(gateway_compose, self.compose, self.lease, proof)
+        native = {
+            field: copy.deepcopy(gateway_compose[field])
+            for field in ("name", "services", "networks")
+        }
+        _require(b"$" not in private_io.canonical(native), "standby_changed")
+        return proof, native, gateway_compose
+
+    def _open(self, transport, auth, docker_runner):
+        return activation._open_runtime(
             transport,
-            config,
-            store,
+            self.config,
+            self.store,
             self.context,
             self.revision,
             auth,
@@ -585,15 +532,56 @@ class _Switch:
             docker_runner=docker_runner,
             deadline=self.deadline,
         )
-        docker = runtime.docker
-        routed_peer, built, private_proof = self._verified_host(
-            runtime, auth, proof, gpu_runner
-        )
 
+    def _peer_identity(self):
+        """The fields the peer loaders compare with this release."""
+        return {
+            "project": self.compose["name"],
+            "bundle_id": self.context["bundle"].bundle_id,
+            "manifest_sha256": self.context["plan"]["manifest_sha256"],
+        }
+
+    def _verified_host(
+        self, runtime, auth, proof, gpu_runner, host_for, *, private=True
+    ):
+        """Prove everything once through one view of the host.
+
+        ``host_for(built)`` returns that view. A private view sees this
+        release without a gateway, so its proof must be the one the release
+        completion recorded.
+
+        :return: ``(built, host)``, the gateway image and the host view.
+        """
+        built = activation._gateway_image(
+            runtime.docker, auth.source_plan, proof, self.revision
+        )
+        host = host_for(built)
+        host.lease = self.lease
+        _same(
+            query.verify_authority(self.context, observe_runtime=host.observe),
+            auth.catalog,
+            "authority_changed",
+        )
+        if private:
+            _same(
+                {field: self.completed[field] for field in host.last[1]},
+                host.last[1],
+                "release_changed",
+            )
+        inference._gpu(
+            self.config,
+            inference_runtime.ownership_proofs(
+                runtime.gpu_compose, host.last[0], runtime.gpu_images
+            ),
+            gpu_runner,
+        )
+        return built, host
+
+    def _checker(self, runtime, auth, built):
         def check():
             activation._check_authorities(
-                config,
-                store,
+                self.config,
+                self.store,
                 self.context,
                 self.revision,
                 auth,
@@ -601,13 +589,17 @@ class _Switch:
                 built,
             )
 
-        check()
-        self.state_check()
+        return check
+
+    def _require_budget(self, docker):
         _require(
             docker.max_commands - docker.calls >= REMAINING_COMMANDS,
             "command_budget",
         )
-        identity = {
+
+    def _identity(self, auth, native, private_proof):
+        """A fresh activation identity with its own probe run."""
+        return {
             **activation._identity(
                 self.revision,
                 self.compose,
@@ -624,6 +616,44 @@ class _Switch:
             "active_changed": False,
             "confers_runtime_authority": False,
         }
+
+    def _switch(
+        self,
+        state,
+        transport,
+        auth,
+        plan,
+        docker_runner,
+        gpu_runner,
+        http_probe,
+    ):
+        store = self.store
+        proof, native, gateway_compose = plan
+        runtime = self._open(transport, auth, docker_runner)
+        docker = runtime.docker
+        routed_peer = release_peer.load(
+            self.config,
+            store,
+            docker,
+            self.pointer,
+            identity=self._peer_identity(),
+            source_plan=auth.source_plan,
+            render=runtime.render,
+        )
+        _require(routed_peer is not None, "route_required")
+        built, host = self._verified_host(
+            runtime,
+            auth,
+            proof,
+            gpu_runner,
+            lambda _built: release._Host(*runtime.host_args, peer=routed_peer),
+        )
+        private_proof = host.last[1]
+        check = self._checker(runtime, auth, built)
+        check()
+        self.state_check()
+        self._require_budget(docker)
+        identity = self._identity(auth, native, private_proof)
         self.journal_fd = private_io.open_child_directory(
             store.fd, bindings.JOURNAL, create=True
         )
@@ -646,52 +676,76 @@ class _Switch:
         with phase_timer.phase("gateway_outage"):
             self._remove_gateway(docker, routed_peer)
             self._exchange()
-            ids, network, routed = self._start(
+            gateway_id, routed = self._start(
                 state,
                 runtime,
-                identity,
-                native,
-                gateway_compose,
-                built,
-                proof,
-                private_proof,
-                routed_peer,
+                (identity, native, gateway_compose),
+                (built, proof, private_proof),
+                routed_peer.unrouted(),
+                routed_peer.ingress_id,
             )
-            routed_proof = routed.last[1]
-            self.publish(
-                "created.json",
-                {
-                    **identity,
-                    "status": "bootstrap_running",
-                    "proof": routed_proof,
-                },
+            routed_proof = self._serve(
+                docker, gateway_id, routed.last[1], identity
             )
-            self.state_check()
-            activation._route(
-                docker,
-                ids[0],
-                self.target_routes_fd,
-                self.candidate,
-                self.state_check,
-                self.routes,
-            )
-            self.publish(
-                "routed.json",
-                {
-                    **identity,
-                    "status": "route_reloaded",
-                    "created_sha256": execution.digest_record(
-                        self.activation_records["created.json"]
-                    ),
-                },
-            )
+        acceptance = self._acceptance(
+            state,
+            runtime,
+            auth,
+            identity,
+            routed,
+            check,
+            gpu_runner,
+            http_probe,
+        )
+        transport.close()
+        return identity, routed_proof, acceptance, routed_peer.project
+
+    def _serve(self, docker, gateway_id, proof, identity, *, status=None):
+        """Record the running gateway, then load and record the route.
+
+        :return: the recorded routed proof.
+        """
+        self.publish(
+            "created.json",
+            {
+                **identity,
+                "status": status or "bootstrap_running",
+                "proof": proof,
+            },
+        )
+        self.state_check()
+        activation._route(
+            docker,
+            gateway_id,
+            self.target_routes_fd,
+            self.candidate,
+            self.state_check,
+            self.routes,
+        )
+        self.publish(
+            "routed.json",
+            {
+                **identity,
+                "status": "route_reloaded",
+                "created_sha256": execution.digest_record(
+                    self.activation_records["created.json"]
+                ),
+            },
+        )
+        return proof
+
+    def _acceptance(
+        self, state, runtime, auth, identity, routed, check, gpu_runner, probe
+    ):
+        """Search through the new route, then prove the runtime again."""
+        routed_proof = self.activation_records["created.json"]["proof"]
         self.probe_fd = private_io.open_child_directory(
             self.activation_fd, "probe", create=True
         )
         state.callback(os.close, self.probe_fd)
         self.state_check()
         acceptance, self.probe_records = activation._accept(
-            http_probe,
+            probe,
             runtime,
             auth,
             identity,
@@ -706,7 +760,7 @@ class _Switch:
             routed.last[1], routed_proof, "runtime_changed_during_acceptance"
         )
         inference._gpu(
-            config,
+            self.config,
             inference_runtime.ownership_proofs(
                 runtime.gpu_compose, routed.last[0], runtime.gpu_images
             ),
@@ -714,23 +768,11 @@ class _Switch:
         )
         check()
         runtime.verify_client()
-        transport.close()
-        return identity, routed_proof, acceptance, routed_peer
+        return acceptance
 
     def _remove_gateway(self, docker, routed_peer):
         """Drain and remove A's gateway; its ingress network stays."""
-        docker.call(
-            ["stop", "--time", str(DRAIN_SECONDS), routed_peer.gateway_id],
-            timeout=DRAIN_SECONDS + 30,
-        )
-        docker.call(["rm", routed_peer.gateway_id])
-        _require(
-            runtime_docker.project_inventory(
-                docker, composition.GATEWAY_PROJECT
-            )
-            == ([], {INGRESS}),
-            "gateway_not_removed",
-        )
+        _drain(docker, routed_peer.gateway_id)
         self.journal(
             "stopped.json",
             {
@@ -778,16 +820,7 @@ class _Switch:
         self._move(store.fd, bindings.STANDBY, store.fd, bindings.ROUTED)
         self._move(self.journal_fd, "from", store.fd, bindings.STANDBY)
         layout.target_at, layout.routed_at = bindings.ROUTED, bindings.STANDBY
-        previous = {
-            "schema_version": 1,
-            "status": "previous_binding",
-            "release_project": self.pointer["release_project"],
-            "revision": self.pointer["revision"],
-            "prepared_sha256": execution.digest_record(self.routed_prepared),
-            "activation_complete_sha256": self.pointer[
-                "activation_complete_sha256"
-            ],
-        }
+        previous = self._previous_record(self.routed_prepared)
         self.state_check()
         private_io.write_json(
             self.routed_fd,
@@ -802,19 +835,21 @@ class _Switch:
             {"schema_version": 1, "status": "bindings_exchanged"},
         )
 
-    def _start(
-        self,
-        state,
-        runtime,
-        identity,
-        native,
-        gateway_compose,
-        built,
-        proof,
-        private_proof,
-        routed_peer,
-    ):
-        """Start B's gateway on the bootstrap route and prove it."""
+    def _previous_record(self, prepared):
+        """The record that marks the routed release's binding as previous."""
+        return {
+            "schema_version": 1,
+            "status": "previous_binding",
+            "release_project": self.pointer["release_project"],
+            "revision": self.pointer["revision"],
+            "prepared_sha256": execution.digest_record(prepared),
+            "activation_complete_sha256": self.pointer[
+                "activation_complete_sha256"
+            ],
+        }
+
+    def _begin_epoch(self, state, identity, native):
+        """Open the routed binding's activation records for one attempt."""
         self.activation_fd = private_io.open_child_directory(
             self.target_fd, "activation", create=True
         )
@@ -823,6 +858,19 @@ class _Switch:
         self.publish("intent.json", identity)
         self.publish("compose.json", native)
         self.state_check()
+
+    def _start(self, state, runtime, records, images, peer, ingress_id):
+        """Start B's gateway on the bootstrap route and prove it.
+
+        :param records: ``(identity, native, gateway_compose)``.
+        :param images: ``(built, proof, private_proof)``.
+        :param peer: the other release, which runs without a gateway.
+        :param ingress_id: the kept ingress network.
+        :return: ``(gateway_id, routed)``, the container and its host view.
+        """
+        identity, native, gateway_compose = records
+        built, proof, private_proof = images
+        self._begin_epoch(state, identity, native)
         private_io.write_file(
             self.target_routes_fd,
             "active.conf",
@@ -835,7 +883,7 @@ class _Switch:
             runtime.docker,
             self.root / bindings.ROUTED,
             self.state_check,
-            ingress_id=routed_peer.ingress_id,
+            ingress_id=ingress_id,
         )
         routed = activation._RoutedHost(
             *runtime.host_args,
@@ -845,13 +893,20 @@ class _Switch:
             gateway_id=ids[0],
             ingress_id=network[0]["Id"],
             release_proof=private_proof,
-            peer=routed_peer.unrouted(),
+            peer=peer,
         )
         routed.lease = self.lease
         routed.observe()
-        return ids, network, routed
+        return ids[0], routed
 
-    def _finish(self, auth, identity, routed_proof, acceptance, routed_peer):
+    def _finish(
+        self, auth, identity, routed_proof, acceptance, previous, record=None
+    ):
+        """Publish the completion and pointer, then retire the journal.
+
+        :param previous: the project of the release that stays as standby.
+        :param record: extra fields for the retired journal's record.
+        """
         config, store = self.config, self.store
         _same(
             query.read_authority(self.context),
@@ -879,14 +934,34 @@ class _Switch:
             "switch",
             [(store.fd, bindings.JOURNAL)],
             {
-                "from_release_project": routed_peer.project,
+                "from_release_project": previous,
                 "to_release_project": identity["release_project"],
+                **(record or {}),
             },
         )
         return {
             **result,
             "active_changed": True,
             "activation_performed": True,
-            "previous_release_project": routed_peer.project,
+            "previous_release_project": previous,
             "journal_retired": retired,
+            **(record or {}),
         }
+
+
+def _drain(docker, gateway_id):
+    """Let a gateway finish its requests, then remove it.
+
+    Nginx stops gracefully on ``docker stop``; its ingress network stays
+    for the next gateway.
+    """
+    docker.call(
+        ["stop", "--time", str(DRAIN_SECONDS), gateway_id],
+        timeout=DRAIN_SECONDS + 30,
+    )
+    docker.call(["rm", gateway_id])
+    _require(
+        runtime_docker.project_inventory(docker, composition.GATEWAY_PROJECT)
+        == ([], {INGRESS}),
+        "gateway_not_removed",
+    )
