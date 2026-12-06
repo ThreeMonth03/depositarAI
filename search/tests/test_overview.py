@@ -223,6 +223,120 @@ class CheckedSentenceTests(unittest.TestCase):
                     ),
                 )
 
+    def test_format_aliases_use_the_cited_list_in_either_language(self):
+        datasets = [
+            model_input(
+                title="珊瑚礁魚類",
+                formats=["網址", "ｃＳｖ", "可攜式文件格式"],
+            ),
+            model_input(
+                title="珊瑚礁魚類", description="網址與可攜式文件格式"
+            ),
+        ]
+        for text in (
+            "珊瑚礁魚類提供 URL 與逗號分隔值格式。",
+            "珊瑚礁魚類格式為 Comma-Separated Values 及 PDF。",
+            "珊瑚礁魚類提供網址與 Portable Document Format。",
+        ):
+            with self.subTest(text=text):
+                supported, unsupported = sentence(text, 1), sentence(text, 2)
+                self.assertEqual(
+                    [supported],
+                    overview.checked_sentences(
+                        {"sentences": [supported, unsupported]}, datasets
+                    ),
+                )
+
+    def test_format_names_inside_other_labels_do_not_count_as_offered(self):
+        datasets = [
+            model_input(
+                title="測站",
+                formats=["XLSX (converted from CSV)", "converted from JSON"],
+            )
+        ]
+        claims = [
+            sentence("測站提供 CSV。", 1),
+            sentence("測站提供 JSON。", 1),
+            sentence("測站提供 XLSX。", 1),
+        ]
+        self.assertEqual(
+            [], overview.checked_sentences({"sentences": claims}, datasets)
+        )
+
+    def test_format_labels_accept_file_words_annotations_and_types(self):
+        for label, name in (
+            ("CSV file", "CSV"),
+            ("csv (utf-8)", "CSV"),
+            ("．ＣＳＶ檔案", "CSV"),
+            ("CSV (UTF-8) 格式", "CSV"),
+            ("Shapefile (ZIP)", "ZIP"),
+            ("image/heic", "HEIC"),
+            ("application/vnd.rar", "RAR"),
+            ("application/x-7z-compressed", "7Z"),
+            ("video/mp4", "MP4"),
+            ("audio/x-wav", "WAV"),
+        ):
+            with self.subTest(label=label):
+                dataset = model_input(title="測站", formats=[label])
+                claim = sentence(f"測站提供{name}。", 1)
+                unsupported = sentence("測站提供PDF。", 1)
+                self.assertEqual(
+                    [claim],
+                    overview.checked_sentences(
+                        {"sentences": [claim, unsupported]}, [dataset]
+                    ),
+                )
+
+    def test_format_annotations_require_a_known_encoding_or_wrapper(self):
+        claim = sentence("測站提供CSV。", 1)
+        for label, supported in (
+            ("CSV (not supported)", False),
+            ("CSV (converted to Parquet)", False),
+            ("CSV (UTF-8 compatible)", False),
+            ("CSV (not supported) (UTF-8)", False),
+            ("CSV (UTF-8) file", True),
+            ("CSV file (Big5)", True),
+            ("CSV (ZIP)", False),
+        ):
+            with self.subTest(label=label):
+                dataset = model_input(title="測站", formats=[label])
+                self.assertEqual(
+                    [claim] if supported else [],
+                    overview.checked_sentences(
+                        {"sentences": [claim]}, [dataset]
+                    ),
+                )
+
+    def test_link_words_require_format_evidence_only_in_format_context(self):
+        for text, is_format in (
+            ("雨量觀測可由網址下載。", False),
+            ("雨量觀測的CSV檔可由網址下載。", False),
+            ("雨量觀測提供CSV，網址可用於下載。", False),
+            ("Rainfall can be downloaded from the URL.", False),
+            ("雨量觀測提供網址格式。", True),
+            ("雨量觀測格式：網址。", True),
+            ("雨量觀測格式為 CSV、網址。", True),
+            ("Rainfall is available in CSV, URL.", True),
+            ("Rainfall is available in URL format.", True),
+        ):
+            for offered in (["CSV"], ["CSV", "URL"]):
+                with self.subTest(text=text, offered=offered):
+                    claim = sentence(text, 1)
+                    dataset = model_input(
+                        title="雨量觀測 Rainfall",
+                        description=text,
+                        formats=offered,
+                    )
+                    expected = (
+                        [claim] if not is_format or "URL" in offered else []
+                    )
+                    self.assertEqual(
+                        expected,
+                        overview.checked_sentences(
+                            {"sentences": [claim]}, [dataset]
+                        ),
+                    )
+
     def test_exclusive_or_negative_format_claims_are_dropped(self):
         # Every format named here is listed; the claim alone drops each one.
         for text in (
@@ -240,6 +354,31 @@ class CheckedSentenceTests(unittest.TestCase):
         ):
             with self.subTest(text=text):
                 self.assertEqual([], self.check(sentence(text, 2)))
+
+    def test_format_aliases_do_not_allow_negative_or_exclusive_claims(self):
+        dataset = model_input(
+            title="珊瑚礁魚類",
+            description=(
+                "Coral fish counts offer neither CSV nor URL."
+                "珊瑚礁魚類未提供檔案。"
+            ),
+            formats=["網址", "CSV"],
+        )
+        for text in (
+            "珊瑚礁魚類無「網址」。",
+            "珊瑚礁魚類僅提供：逗號分隔值。",
+            "珊瑚礁魚類未提供網址。",
+            "Coral fish counts do not come in comma-separated values.",
+            "Coral fish counts have no URL.",
+            "Coral fish counts offer neither CSV nor URL.",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(
+                    [],
+                    overview.checked_sentences(
+                        {"sentences": [sentence(text, 1)]}, [dataset]
+                    ),
+                )
 
     def test_limit_words_outside_a_format_claim_are_kept(self):
         for text in (
@@ -349,6 +488,256 @@ class CheckedSentenceTests(unittest.TestCase):
                     [sentence(text, 1)] if kept else [],
                     overview.checked_sentences(
                         {"sentences": [sentence(text, 1)]}, datasets
+                    ),
+                )
+
+    def test_coral_summary_does_not_bridge_a_gap_in_file_years(self):
+        title = "LTSER Lyudao 生態觀測–珊瑚礁底棲群聚"
+        datasets = [
+            model_input(
+                title=title,
+                description="珊瑚群聚組成變動。Coral surveys.",
+                coverage={"start": "2007-01-01", "end": None},
+                file_years=[2007, 2008, 2023, 2024, 2025],
+                formats=["CSV"],
+            )
+        ]
+        kept = sentence(
+            "珊瑚礁底棲群聚有 2007–2008 年與 2023–2025 年的檔案。", 1
+        )
+        for text in (
+            f"{title}提供自2007年起的珊瑚群聚組成變動，格式為CSV。",
+            "珊瑚礁底棲群聚提供自二〇〇七年起的資料。",
+            "珊瑚礁底棲群聚資料涵蓋 2007–2025 年。",
+            "珊瑚礁底棲群聚資料涵蓋 2007 年至 2025 年。",
+            "珊瑚礁底棲群聚資料涵蓋 2007-01-01 至 2025-01-01。",
+            "珊瑚礁底棲群聚資料涵蓋二〇〇七年至二〇二五年。",
+            "Coral surveys cover from 2007 to 2025.",
+            "Coral surveys cover between 2007 and 2025.",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(
+                    [kept],
+                    overview.checked_sentences(
+                        {"sentences": [sentence(text, 1), kept]}, datasets
+                    ),
+                )
+
+    def test_a_recorded_day_range_survives_newer_files(self):
+        dataset = model_input(
+            title="珊瑚入添",
+            coverage={"start": "2023-03-20", "end": "2023-03-26"},
+            file_years=[2023, 2025],
+            formats=["CSV"],
+        )
+        claim = sentence("珊瑚入添涵蓋2023年3月20日至26日，格式為CSV。", 1)
+        open_start = sentence("珊瑚入添自2023年起提供CSV。", 1)
+        self.assertEqual(
+            [claim],
+            overview.checked_sentences(
+                {"sentences": [claim, open_start]}, [dataset]
+            ),
+        )
+
+    def test_year_range_requires_evidence_from_one_source(self):
+        datasets = [
+            model_input(title="鳥類調查", file_years=[2007, 2008]),
+            model_input(title="鳥類調查", file_years=[2009, 2010]),
+            model_input(
+                title="鳥類調查", description="調查年份：2007、2010。"
+            ),
+        ]
+        for sources in ([1, 2], [3]):
+            with self.subTest(sources=sources):
+                claim = sentence("鳥類調查涵蓋2007–2010年。", *sources)
+                self.assertEqual(
+                    [],
+                    overview.checked_sentences(
+                        {"sentences": [claim]}, datasets
+                    ),
+                )
+
+    def test_month_date_range_checks_both_endpoints_at_claimed_precision(self):
+        dataset = model_input(
+            title="鳥類調查",
+            coverage={"start": "2020-07", "end": "2021-06"},
+            description="樣區編號為3、10、12、30。",
+        )
+        for span, supported in (
+            ("2020年7月至2021年6月", True),
+            ("2020-07 至 2021-06", True),
+            ("2020.07 至 2021.06", True),
+            ("2020年至2021年6月", True),
+            ("2020年至2021年", True),
+            ("2020年3月至2021年10月", False),
+            ("2020年7月至2021年10月", False),
+            ("2020年7月12日至2021年6月30日", False),
+        ):
+            with self.subTest(span=span):
+                claim = sentence(f"鳥類調查涵蓋{span}。", 1)
+                self.assertEqual(
+                    [claim] if supported else [],
+                    overview.checked_sentences(
+                        {"sentences": [claim]}, [dataset]
+                    ),
+                )
+
+    def test_day_date_range_checks_full_and_abbreviated_endpoints(self):
+        dataset = model_input(
+            title="鳥類調查",
+            coverage={"start": "2020-07-12", "end": "2020-07-24"},
+            description="樣區編號為2、29、32。",
+        )
+        for span, supported in (
+            ("2020年7月12日至2020年7月24日", True),
+            ("2020/07/12 至 2020/07/24", True),
+            ("2020年7月12日至24日", True),
+            ("2020年7月12日至7月24日", True),
+            ("2020年7月12日至29日", False),
+            ("2020年7月2日至2020年7月29日", False),
+            ("2020年7月12日至2020年7月32日", False),
+        ):
+            with self.subTest(span=span):
+                claim = sentence(f"鳥類調查涵蓋{span}。", 1)
+                self.assertEqual(
+                    [claim] if supported else [],
+                    overview.checked_sentences(
+                        {"sentences": [claim]}, [dataset]
+                    ),
+                )
+
+    def test_precise_date_range_cannot_combine_citations_or_file_years(self):
+        datasets = [
+            model_input(
+                title="鳥類調查", coverage={"start": start, "end": end}
+            )
+            for start, end in (("2020-07", "2021-03"), ("2020-10", "2021-06"))
+        ]
+        datasets.append(
+            model_input(
+                title="鳥類調查",
+                description="樣區編號為6與7。",
+                file_years=[2020, 2021],
+            )
+        )
+        for sources in ((1, 2), (3,)):
+            with self.subTest(sources=sources):
+                month = sentence(
+                    "鳥類調查涵蓋2020年7月至2021年6月。", *sources
+                )
+                years = sentence("鳥類調查涵蓋2020年至2021年。", *sources)
+                self.assertEqual(
+                    [years],
+                    overview.checked_sentences(
+                        {"sentences": [month, years]}, datasets
+                    ),
+                )
+
+    def test_stated_date_range_cannot_borrow_precision_from_other_numbers(
+        self,
+    ):
+        dataset = model_input(
+            title="鳥類調查",
+            description="觀測期間為2020年7月12日至2021年6月24日，樣區3至10。",
+        )
+        days = sentence("鳥類調查涵蓋2020年7月12日至2021年6月24日。", 1)
+        months = sentence("鳥類調查涵蓋2020年7月至2021年6月。", 1)
+        wrong = sentence("鳥類調查涵蓋2020年3月至2021年10月。", 1)
+        self.assertEqual(
+            [days, months],
+            overview.checked_sentences(
+                {"sentences": [days, months, wrong]}, [dataset]
+            ),
+        )
+
+    def test_numeric_ranges_with_units_keep_grounded_descriptions(self):
+        for details, span in (
+            ("樣區海拔介於1500與2000公尺之間", "樣區海拔1500–2000公尺"),
+            ("每區記錄1200筆，全區共1500筆", "每區1200至1500筆"),
+            ("樣區海拔1800與2100公尺", "樣區海拔1800–2100公尺"),
+            ("記錄1800筆與2100筆", "記錄1800至2100筆"),
+            ("記錄1800件與2100件", "記錄1800至2100件"),
+            ("記錄1800人與2100人", "記錄1800至2100人"),
+            (
+                "樣區海拔一八〇〇與二一〇〇公尺",
+                "樣區海拔一八〇〇–二一〇〇公尺",
+            ),
+            ("altitude spans 1800 and 2100 m", "altitude 1800–2100 m"),
+            ("distance spans 1800 and 2100 km", "distance 1800–2100 km"),
+            ("spectrum spans 1800 and 2100 nm", "spectrum 1800–2100 nm"),
+            ("spectrum spans 1000 and 2500 nm", "spectrum 1000–2500 nm"),
+        ):
+            with self.subTest(span=span):
+                dataset = model_input(
+                    title="測站 Survey",
+                    description=details,
+                    coverage={"start": "2015", "end": "2018"},
+                )
+                claim = sentence(f"測站 Survey {span}。", 1)
+                self.assertEqual(
+                    [claim],
+                    overview.checked_sentences(
+                        {"sentences": [claim]}, [dataset]
+                    ),
+                )
+
+    def test_year_range_requires_plausible_gregorian_endpoints(self):
+        dataset = model_input(
+            title="測站",
+            coverage={"start": "1800", "end": "2199"},
+            description="記錄範圍的端點為1799、1800、2199、2200。",
+        )
+        for span in (
+            "1799–1800",
+            "2199–2200",
+            "一七九九至一八〇〇",
+            "1800–2199",
+        ):
+            with self.subTest(span=span):
+                claim = sentence(f"測站記錄範圍為{span}。", 1)
+                self.assertEqual(
+                    [claim],
+                    overview.checked_sentences(
+                        {"sentences": [claim]}, [dataset]
+                    ),
+                )
+
+    def test_value_questions_drop_four_digit_measurements(self):
+        measurement = sentence("測站海拔2000公尺。", 1)
+        year = sentence("測站在2020年調查。", 1)
+        dataset = model_input(
+            title="測站", description=f"{measurement['text']}{year['text']}"
+        )
+        self.assertEqual(
+            [year],
+            overview.checked_sentences(
+                {"sentences": [measurement, year]}, [dataset], question=True
+            ),
+        )
+
+    def test_recorded_range_can_be_reported_without_a_continuity_claim(self):
+        dataset = model_input(
+            title="降雨觀測",
+            description=(
+                "連續觀測63年，另有連續雨日統計。"
+                "Rainfall recorded annually for 63 consecutive years."
+            ),
+            coverage={"start": "1960", "end": "2022"},
+            file_years=[1960, 1961, 2022, 2024],
+        )
+        kept = sentence("降雨觀測涵蓋1960至2022年，包含連續雨日統計。", 1)
+        for text in (
+            "降雨觀測自1960年起。",
+            "降雨觀測自1960年至2022年連續觀測。",
+            "降雨觀測涵蓋1960至2022年，連續63年。",
+            "Rainfall was recorded annually from 1960 to 2022.",
+            "Rainfall was recorded for 63 consecutive years.",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(
+                    [kept],
+                    overview.checked_sentences(
+                        {"sentences": [sentence(text, 1), kept]}, [dataset]
                     ),
                 )
 
