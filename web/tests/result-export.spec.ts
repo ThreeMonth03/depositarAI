@@ -217,12 +217,41 @@ test("empty results retain metadata in both ordinary CSV and JSON", () => {
   expect(json.items).toEqual([]);
   expect(json.metadata.result_count).toBe(0);
   expect(csv).toHaveLength(2);
-  expect(csv[0]).toHaveLength(14);
-  expect(csv[1]).toHaveLength(14);
+  expect(csv[0]).toHaveLength(15);
+  expect(csv[1]).toHaveLength(15);
   expect(csv[0][12]).toBe("condition_parts_json");
-  expect(json.metadata.schema_version).toBe(3);
+  expect(csv[0][14]).toBe("relevance");
+  expect(json.metadata.schema_version).toBe(4);
   expect(csv[1][0]).toBe("metadata");
   expect(JSON.parse(csv[1][1])).toEqual(json.metadata);
+});
+
+test("each item keeps the relevance the page shows, weak ones included", () => {
+  const judged = reply(3);
+  judged.result.search!.relevant_count = 1;
+  const saved = snapshot(judged);
+  const json = JSON.parse(
+    serializeResultExport(saved, "json", EXPORTED).content,
+  );
+  expect(
+    json.items.map((item: { relevance: string }) => item.relevance),
+  ).toEqual(["relevant", "weak", "weak"]);
+  const csv = csvRows(serializeResultExport(saved, "csv", EXPORTED).content);
+  expect(csv.slice(2).map((row) => row[14])).toEqual([
+    "relevant",
+    "weak",
+    "weak",
+  ]);
+  // Without reranker scores nothing is judged either way.
+  expect(snapshot(reply(2)).items.map((item) => item.relevance)).toEqual([
+    "not_judged",
+    "not_judged",
+  ]);
+  for (const count of [-1, 4, 1.5]) {
+    const invalid = reply(3);
+    invalid.result.search!.relevant_count = count;
+    expect(createResultExport(invalid, 5, "bff", RECEIVED)).toBeNull();
+  }
 });
 
 test("export-only guards reject missing identities, bounds and ambiguous ranks", () => {

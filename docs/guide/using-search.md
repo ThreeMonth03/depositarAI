@@ -97,7 +97,7 @@
 
 最新結果區的「下載清單 CSV」與「下載清單 JSON」可保存已顯示的資料集 ID、順序、標題、組織、連結、格式與涵蓋狀態，以及當次條件、版本與時間。下載只使用這次已送達的清單，不重新搜尋、不下載原始檔案，也不代表全部符合結果。
 
-JSON 包含 `metadata` 與 `items`，目前為 `schema_version: 3`；每筆另附各條件的確認狀態 `condition_parts`，例如格式或副檔名待確認。CSV 使用 UTF-8；`record_type=metadata` 的一列保存條件與版本等資料，`dataset` 列才是資料集清單。即使零結果，兩種格式仍保留 metadata。CSV 對可能被試算表當成公式的文字加上文字前綴；JSON 保留原值。
+JSON 包含 `metadata` 與 `items`，目前為 `schema_version: 4`；每筆另附各條件的確認狀態 `condition_parts`，例如格式或副檔名待確認，以及和描述的相關性 `relevance`：`relevant`（相關）、`weak`（關聯較弱，畫面上預設收合的結果也會列入清單）或 `not_judged`（這次沒有相關性分數）。CSV 使用 UTF-8；`record_type=metadata` 的一列保存條件與版本等資料，`dataset` 列才是資料集清單。即使零結果，兩種格式仍保留 metadata。CSV 對可能被試算表當成公式的文字加上文字前綴；JSON 保留原值。
 
 清單保存原 catalog 快照身分，不保證來源在下載時仍公開。查詢參考時間與瀏覽器的接收／匯出時間分開標示；來源觀測時間未提供時保留未知，不以其他日期代填。API／BFF 版本保留服務回報的標籤，未宣稱另行驗證該標籤。
 
