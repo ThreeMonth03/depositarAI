@@ -9,7 +9,7 @@ catalog，以及已知的撤下如何不必重建 catalog 就生效。命令細�
 
 | 資料 | 更新方式 | 最長預期延遲 |
 |---|---|---|
-| Dataset／resource metadata | `refresh-catalog` 每日排程：`sync` 匿名完整掃描兩次並一致後封存；搜尋文件有變更時重建 catalog，停站換上新 release（見[每日更新 catalog](#每日更新-catalog)） | 設定上限約 1 天 15 分鐘加一次執行時間；暫停或失敗時直到有人處理 |
+| Dataset／resource metadata | `refresh-catalog` 每日排程：`sync` 匿名完整掃描兩次並一致後封存；搜尋文件有變更時在新 slot 重建 catalog，在旁邊啟動新 release 後切換 gateway（見[每日更新 catalog](#每日更新-catalog)） | 設定上限約 1 天 15 分鐘加一次執行時間；暫停或失敗時直到有人處理 |
 | CSV 欄名、PDF 節錄 | 離線 `profile-resources`；原檔取得 cache 24 小時 | 同上；通過身分核對不代表原檔未變 |
 | Metadata TTL cache | `cache_ttl_seconds`，0–3600 秒 | 只重用先前觀測，不代表重新查過來源 |
 | 撤下清單（自動） | `check-visibility`，範例 timer 每小時一次 | 設定上限約 70 分鐘（見下） |
@@ -26,15 +26,13 @@ catalog，以及已知的撤下如何不必重建 catalog 就生效。命令細�
 命令與收據，不另寫部署流程；整次執行持有同一把 product lock，其他產品操作不會
 插在中間。
 
-### 為什麼要停站
+### 換上新 catalog 的順序
 
 資料改變就是新的 bundle，而 `stage-catalog` 依 bundle 開新的 catalog slot（slot
-名稱是 bundle 與配方 revision 各取前 12 碼），一個 slot 只封存一份 bundle。
-[切換 gateway](PRODUCT_LIFECYCLE.md#切換-gateway)只適用於共用同一份 catalog 與推論
-服務的兩個版本：在路由中的 release 旁邊啟動新 release 時，兩者的 bundle 不同會回報
-`release_peer_catalog_not_shared`，`switch-gateway` 也用同一個檢查。因此資料更新
-無法無停機切換，改用[停機順序](../guide/operations.md#更新到新版本與回退)，並把
-能先做的事都放在停站之前：
+名稱是 bundle 與配方 revision 各取前 12 碼），一個 slot 只封存一份 bundle。新
+release 使用新 slot，在路由中的 release 旁邊啟動，兩者共用推論服務、各自使用自己的
+catalog；每個 catalog 只登記自己的 release，各項保護見
+[兩個 release 使用不同 catalog](PRODUCT_LIFECYCLE.md#兩個-release-使用不同-catalog)。
 
 1. **檢查**：只讀本地紀錄，任一項不符就暫停，不同步也不寫收據（代碼見下表）。
    操作收據快滿時，先以 `retire-receipts` 移走已完成的收據。
@@ -43,13 +41,24 @@ catalog，以及已知的撤下如何不必重建 catalog 就生效。命令細�
    `recover-runtime` 恢復。
 3. **準備**（網站照常服務）：`stage-catalog` 其餘步驟（不再同步）在新 slot 匯入並
    建立向量；內容相同的文件可沿用其他 slot 在 `prepare-query` 時匯出的向量。再執行
-   `prepare-query` 與 `build-images`；`build-images` 指出推論 slot 要換時停止。
-4. **停站換版**：`stop-gateway`、`stop-release`（舊版本）、`start-inference`
-   （配方不變，重新核對）、`start-release`、`prepare-gateway`、`activate-gateway`。
-   網站從第一步停止到最後一步完成，摘要的 `outage_seconds` 記錄這段時間。
-5. **停止舊 slot**：`stop-catalog` 停止舊版本使用的 catalog slot；資料與紀錄保留。
+   `prepare-query` 與 `build-images`。
+4. **切換**（推論 slot 不變時）：`start-release` 在舊 release 旁邊啟動新 release 並
+   完成模型與搜尋驗收，`prepare-gateway` 準備待命 gateway，`switch-gateway` 讓舊
+   gateway 處理完進行中的請求後換成新的。網站只在交換 gateway 時中斷，摘要的
+   `outage_seconds` 是 `switch-gateway` 量到的這段時間。之後以
+   `stop-release --end-rollback` 停止舊 release，結束回退期。
+5. **停止舊 slot**：`stop-catalog` 停止舊 release 使用的 catalog slot；資料與紀錄
+   保留。
 
-停站換版沒有回退期：舊 release 在第 4 步停止並移到 `retired/`。
+`build-images` 指出推論 slot 要換時，兩個 release 無法共用推論服務，第 4 步改用
+[停機順序](../guide/operations.md#更新到新版本與回退)：
+`stop-gateway`、`stop-release`、`stop-inference`、`start-inference`、
+`start-release`、`prepare-gateway`、`activate-gateway`，網站從第一步停止到最後一步
+完成，`outage_seconds` 記錄這段時間。摘要的 `path` 是 `switch` 或 `outage`。
+
+從開始啟動新 release 到舊 slot 停止，兩個 release 與兩個 catalog 同時執行，比平常多
+一份 catalog 與一份 CPU release 的記憶體。換版完成後排程立即結束回退期，不保留
+回退。
 
 ### 安全規則
 
@@ -65,10 +74,10 @@ catalog，以及已知的撤下如何不必重建 catalog 就生效。命令細�
 ### 最長延遲
 
 範例 timer 每天 04:00（台北時間）啟動，最多 15 分鐘隨機延遲。剛錯過一次同步的
-變更要等約 1 天 15 分鐘，加上該次執行時間（向量預算預設最多 2 小時，加上停站
-換版）。這是設定值相加，不是實測值。暫停、失敗或向量 checkpoint 時，直到有人處理
-都不會更新。執行期間 product lock 被占用，`check-visibility` 每次都跳過，自動撤下
-的延遲也會延長同樣的時間。
+變更要等約 1 天 15 分鐘，加上該次執行時間（向量預算預設最多 2 小時，加上新
+release 的啟動、驗收與切換）。這是設定值相加，不是實測值。暫停、失敗或向量
+checkpoint 時，直到有人處理都不會更新。執行期間 product lock 被占用，
+`check-visibility` 每次都跳過，自動撤下的延遲也會延長同樣的時間。
 
 ### 安裝與停用
 
@@ -82,8 +91,10 @@ catalog，以及已知的撤下如何不必重建 catalog 就生效。命令細�
 - 排程時間沒有產品以外的 GPU 程序（例如研究工作），主機也沒有接在 release 上的
   其他服務，例如同主機的[公眾入口](PUBLIC_ACCESS.md)（`stop-release` 回報
   `teardown_network_shared`）或[私有 API TLS 代理](PRIVATE_API_TLS.md)（GPU 檢查
-  不接受）。推論服務有 release 連著時無法核對，`start-inference` 只能在
-  `stop-release` 之後核對 GPU，所以這些情況會在停站後才失敗，網站維持停止。
+  不接受）。切換時這些情況讓切換前的步驟或切換後的 `stop-release` 失敗，網站
+  狀態依摘要的 `site_offline` 判斷（見下）；公眾入口與 TLS 代理不會自動改接新
+  release。停機順序中 `start-inference` 只能在 `stop-release` 之後核對 GPU，這些
+  情況會在停站後才失敗，網站維持停止。
 
 ```sh
 install -d -m 700 "$HOME/.config/systemd/user"
@@ -96,7 +107,7 @@ systemctl --user daemon-reload
 systemctl --user enable --now depositarai-catalog-refresh.timer
 ```
 
-`Persistent=false`：主機在 04:00 關機時不補跑，避免開機後在任意時間停站。停用排程
+`Persistent=false`：主機在 04:00 關機時不補跑，避免開機後在任意時間換版。停用排程
 用 `systemctl --user disable --now depositarai-catalog-refresh.timer`。執行中的
 那一次會繼續到結束；不要 `systemctl --user stop` 它的 service：中止的步驟會留下
 `started` 收據，`status` 回報 `recovery_required`，之後的排程都會暫停，
@@ -107,8 +118,8 @@ systemctl --user enable --now depositarai-catalog-refresh.timer
 
 | 項目 | 處理 |
 |---|---|
-| 操作收據 | 剩餘容量不足一次執行（15 份）時自動 `retire-receipts`，移到 `retired/NNNN-receipts/` |
-| 舊 release、gateway 紀錄 | `stop-release`、`stop-gateway` 移到 `retired/`；每次換版增加兩個項目，上限 9999 |
+| 操作收據 | 剩餘容量不足一次執行（16 份）時自動 `retire-receipts`，移到 `retired/NNNN-receipts/` |
+| 舊 release、gateway 紀錄 | `stop-release` 與切換紀錄（停機順序為 `stop-gateway`、`stop-inference`）移到 `retired/`；每次換版增加兩個項目（停機順序三個），上限 9999 |
 | 舊 catalog slot | `stop-catalog` 只停止容器；容器、網路、索引 volume 與紀錄留在磁碟，仍計入 16 個 slot 的上限 |
 | metadata cache | 每次同步在 `cache/runs/` 增加一筆（上限 128）；有變更時另增一份快照與 bundle |
 
@@ -130,7 +141,7 @@ slot，所以排程最多再換 16 減去現有 slot 數次，之後以 `refresh
 | `refreshed` | 0 | 已換上新 catalog；`replaced` 是被換下的 release 與 catalog slot |
 | `skipped` | 0 | Product lock 被占用，本次未執行 |
 | `paused` | 1 | 見 `reason`，下表 |
-| `checkpoint` | 2 | 向量預算用完，網站未動。候選已是新 bundle，`recover-runtime` 會拒絕；以 `build-vectors` 續跑，完成後依停機順序執行 `prepare-query` 之後的步驟 |
+| `checkpoint` | 2 | 向量預算用完，網站未動。候選已是新 bundle，`recover-runtime` 會拒絕；以 `build-vectors` 續跑，完成後依[換上新 catalog 的順序](#換上新-catalog-的順序)執行 `prepare-query` 之後的步驟 |
 | `failed` | 1 | `failed_step` 失敗，`error_code` 與 stderr 相同 |
 
 | `reason` | 處理 |
@@ -143,17 +154,21 @@ slot，所以排程最多再換 16 減去現有 slot 數次，之後以 `refresh
 | `refresh_release_unrouted` | `releases/` 還有其他 release；不需要時 `stop-release` |
 | `refresh_catalog_slots_full`、`refresh_metadata_runs_full`、`refresh_receipts_full` | 見[舊資料保留](#舊資料保留) |
 | `refresh_missing_limit`、`refresh_changed_limit` | 先看 `sync_run` 的差異並確認來源正常。接受時手動執行一次並放寬門檻，例如 `refresh-catalog --max-missing 500`；它會重新同步、重新判斷 |
-| `refresh_count_anomaly`、`refresh_profiles_changed`、`refresh_baseline_missing` | 排程不處理；確認後以 `stage-catalog` 與停機順序手動更新。資源摘要須帶與現役 catalog 相同的 `--profile-set` 或 `--profile-file` |
+| `refresh_count_anomaly`、`refresh_profiles_changed`、`refresh_baseline_missing` | 排程不處理；確認後以 `stage-catalog` 與[換上新 catalog 的順序](#換上新-catalog-的順序)手動更新。資源摘要須帶與現役 catalog 相同的 `--profile-set` 或 `--profile-file` |
 
 `failed` 時依 `site_offline` 判斷網站狀態：
 
-- `false`：舊網站（或 `stop-catalog` 失敗時的新網站）照常服務。候選可能已是新
-  bundle，查明原因後以細項命令完成剩下的步驟。
-- `true`：網站已停止，失敗在 `stop-release` 到 `prepare-gateway` 之間。舊 catalog
-  slot 仍在執行，但舊 release 可能已停止，沒有自動回到舊版本的方法。查明
-  `error_code` 後在同一 checkout 從失敗的那一步依序執行剩下的命令。
-- `null`：`stop-gateway` 或 `activate-gateway` 本身失敗，結果不確定；先以 `status`
-  與 gateway 容器確認網站是否在服務。
+- `false`：舊網站（或 `switch-gateway` 之後的新網站）照常服務。候選可能已是新
+  bundle，查明原因後以細項命令完成剩下的步驟。切換前失敗時，旁邊已啟動的新
+  release 可以 `stop-release --release NEW_SLOT` 收拾；切換後 `stop-release` 失敗
+  時，舊 release 仍在待命，可以 `switch-gateway` 回退。
+- `true`：停機順序中網站已停止，失敗在 `stop-release` 到 `prepare-gateway` 之間。
+  舊 catalog slot 仍在執行，但舊 release 可能已停止，沒有自動回到舊版本的方法。
+  查明 `error_code` 後在同一 checkout 從失敗的那一步依序執行剩下的命令。
+- `null`：`switch-gateway`、`stop-gateway` 或 `activate-gateway` 本身失敗，結果
+  不確定；先以 `status` 與 gateway 容器確認網站是否在服務。中斷的切換依
+  [切換 gateway](PRODUCT_LIFECYCLE.md#切換-gateway) 以 `--resume` 或 `--abort`
+  收尾。
 
 ## 身分與分類
 
