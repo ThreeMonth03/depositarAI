@@ -140,14 +140,18 @@ class Conditions(StrictModel):
 
 class RetrievalRequest(StrictModel):
     query: str = Field(min_length=1, max_length=512)
+    # The query in Chinese, for ranking Chinese metadata when the query
+    # itself is not written in Chinese; never used for retrieval.
+    query_zh: str | None = Field(default=None, min_length=1, max_length=512)
     top_k: int = Field(default=5, ge=1, le=20)
     conditions: Conditions = Field(default_factory=Conditions)
 
-    @field_validator("query")
+    @field_validator("query", "query_zh")
     @classmethod
     def valid_query(cls, value):
         try:
-            normalize_query(value)
+            if value is not None:
+                normalize_query(value)
         except UnsafeQuery:
             raise ValueError("invalid search query") from None
         return value

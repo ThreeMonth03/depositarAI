@@ -284,13 +284,22 @@ class SharedRequestPolicyTests(unittest.TestCase):
     def test_actual_reranker_payload_deadline_and_order_are_bound(self):
         for before, after in (
             ('normalize("NFKC", request.query)', 'normalize("NFC", "x")'),
-            ("[passage(row) for row in found.rows]", "[passage(row)]"),
+            (
+                "passage(found.rows[i]) for i in group",
+                "passage(found.rows[0])",
+            ),
             ("REQUEST_DEADLINE_S,", "REQUEST_DEADLINE_S * 10,"),
             ("min(timeout, remaining)", "max(timeout, remaining)"),
             (
-                "validate_ranking(ranked, len(found.rows))",
+                "validate_ranking(ranked, len(group))",
                 '(ranked["order"], None)',
             ),
+            # Which text ranks a passage, and how separate calls merge.
+            ("query_zh is None or _chinese(query)", "query_zh is None"),
+            ("chinese\n        if _chinese", "query\n        if _chinese"),
+            ('"[A-Za-z]+|', '"[a-z]+|'),
+            ("> len(_OTHER", ">= len(_OTHER"),
+            ("(-scores[i], i)", "(scores[i], i)"),
             ("score >= RELEVANCE_FLOOR", "score >= RELEVANCE_FLOOR - 5"),
             (
                 "tuple(found.rows[i] for i in order)",

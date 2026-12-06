@@ -3,6 +3,7 @@
 from search.catalog.query import normalize_query
 
 from datetime import date
+import re
 import time
 import unicodedata
 
@@ -19,6 +20,60 @@ from search.eligibility import EligibilityError
 from ..shared.admission import Busy, Slots
 from ..shared.backend import BackendFailure, BackendTimeout
 from ..shared.catalog import withdrawals
+
+
+# Han ideographs; Latin words, kana and Hangul mark other languages.
+_HAN = re.compile("[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
+_OTHER = re.compile("[A-Za-z]+|[\u3040-\u30ff\uac00-\ud7af]")
+
+
+def _chinese(text):
+    """Whether Han characters outnumber Latin words, kana and Hangul."""
+    return len(_HAN.findall(text)) > len(_OTHER.findall(text))
+
+
+def ranking_queries(request, rows):
+    """Return the query text that ranks each row.
+
+    The reranker scores a query and metadata in different languages far
+    lower for the same need, often below the relevance floor. A query not
+    written in Chinese therefore ranks rows whose title, tags and
+    description are mostly Chinese with its Chinese form, when one was
+    supplied.
+    """
+    query = unicodedata.normalize("NFKC", request.query)
+    if request.query_zh is None or _chinese(query):
+        return [query] * len(rows)
+    chinese = unicodedata.normalize("NFKC", request.query_zh)
+    return [
+        chinese
+        if _chinese(" ".join([row["title"], *row["tags"], row["notes"]]))
+        else query
+        for row in rows
+    ]
+
+
+def merged_ranking(parts, count):
+    """Combine the rankings of disjoint row groups into one.
+
+    The reranker scores each passage on its own, so scores from separate
+    calls compare directly.
+
+    :param parts: ``(row indices, order, scores)`` for each call.
+    :param count: the number of rows, all covered by the parts.
+    :return: the order and per-row scores; a single call from a reranker
+        that predates scores keeps its order and returns ``None`` scores.
+    :raises ValueError: when separate calls lack scores to compare.
+    """
+    if len(parts) == 1:
+        return parts[0][1:]
+    if any(scores is None for _, _, scores in parts):
+        raise ValueError("rankings without scores cannot be merged")
+    scores = [0.0] * count
+    for indices, _, values in parts:
+        for index, value in zip(indices, values, strict=True):
+            scores[index] = value
+    return sorted(range(count), key=lambda i: (-scores[i], i)), scores
 
 
 def public_conditions(plan):
@@ -154,23 +209,40 @@ class RetrievalEngine:
     async def rerank_candidates(self, request, result, found, call):
         """Rerank verified candidates, retaining their order on failure.
 
-        When the reranker reports scores, the IDs reaching the relevance
-        floor are kept for ordering; an older reranker leaves them unknown.
+        Rows ranked with different query texts (see ranking_queries) are
+        merged by score. When the reranker reports scores, the IDs reaching
+        the relevance floor are kept for ordering; an older reranker leaves
+        them unknown.
         """
         if not self.settings.rerank_enabled or not found.rows:
             return found
         result["rerank_status"] = "fallback"
         try:
+            texts, parts = ranking_queries(request, found.rows), []
             async with self.rerank_slots.claim():
-                ranked = await call(
-                    "rerank",
-                    {
-                        "query": unicodedata.normalize("NFKC", request.query),
-                        "passages": [passage(row) for row in found.rows],
-                    },
-                    REQUEST_DEADLINE_S,
+                clock = time.monotonic()
+                # One call per query text, each over its own rows.
+                for text in dict.fromkeys(texts):
+                    group = [
+                        i for i, value in enumerate(texts) if value == text
+                    ]
+                    ranked = await call(
+                        "rerank",
+                        {
+                            "query": text,
+                            "passages": [
+                                passage(found.rows[i]) for i in group
+                            ],
+                        },
+                        REQUEST_DEADLINE_S,
+                    )
+                    order, scores = validate_ranking(ranked, len(group))
+                    parts.append((group, order, scores))
+                # Each call records only its own time.
+                result["timing_ms"]["rerank"] = round(
+                    (time.monotonic() - clock) * 1000, 3
                 )
-            order, scores = validate_ranking(ranked, len(found.rows))
+            order, scores = merged_ranking(parts, len(found.rows))
             if scores is not None:
                 result["_scores"] = {
                     found.rows[i]["dataset_id"]: score
