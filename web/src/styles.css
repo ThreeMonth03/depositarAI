@@ -323,22 +323,22 @@ main {
   color: #657f6d;
   font-variant-numeric: tabular-nums;
 }
-.result-card h3 {
+.result-card .card-title {
   font-size: 19px;
   font-weight: 600;
   line-height: 1.55;
   margin: 9px 0 11px;
   overflow-wrap: anywhere;
 }
-.result-card h3 a {
+.result-card .card-title a {
   color: var(--ink);
   text-decoration: none;
 }
-.result-card h3 a:hover {
+.result-card .card-title a:hover {
   text-decoration: underline;
   text-underline-offset: 5px;
 }
-.result-card h3 span {
+.result-card .card-title span {
   margin-left: 8px;
   font-size: 16px;
   color: #52745d;
@@ -448,8 +448,43 @@ main {
   min-width: 0;
 }
 .unknown {
+  margin: 12px 0 0;
   color: #876338;
+  font-size: 13px;
   overflow-wrap: anywhere;
+}
+.result-group-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  margin: 20px 0 10px;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.result-group-count {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.condition-notice {
+  margin: 14px 0;
+  padding: 12px 16px;
+  border: 1px dashed #c9b48f;
+  border-radius: 10px;
+  background: #fdf9f1;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.condition-notice p {
+  margin: 0;
+}
+.condition-notice p + p {
+  margin-top: 4px;
+  color: var(--muted);
 }
 .weak-divider {
   margin: 18px 0 10px;
@@ -957,7 +992,7 @@ main {
     padding: 18px 18px 14px;
     border-radius: 14px;
   }
-  .result-card h3 {
+  .result-card .card-title {
     font-size: 17px;
   }
   .card-foot {

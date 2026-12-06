@@ -12,7 +12,13 @@ from search.planning.predicates import FORMATS, date_bounds
 
 from ..shared.admission import Busy, FairQueue, Slots
 from ..shared.backend import BackendFailure
-from .calendar import calendar_text, corrected_pending
+from . import cues
+from .calendar import (
+    calendar_text,
+    corrected_pending,
+    ordered_range,
+    reversed_range_message,
+)
 from .time import relative_literals, resolve_relative
 from .contract import (
     MESSAGES,
@@ -31,6 +37,11 @@ LOGGER = logging.getLogger(__name__)
 TURN_DEADLINE_S = 120
 # One planner generation with a short prompt; well under the turn deadline.
 OVERVIEW_DEADLINE_S = 30
+# Tells the scope classifier how a question about data is handled: it is
+# searched for datasets that may hold the answer, never answered.
+VALUE_FRAME = "找可能含有所需數據的公開資料集，不直接回答："
+# The planner reads a reply waiving a pending time question as this phrase.
+ANY_TIME = "不限時間"
 
 
 def has_bare_recent(query):
@@ -81,6 +92,45 @@ def short_non_date_reply(query):
     )
 
 
+_AFFIRMATIVE = re.compile(
+    r"(?:是|對|对|好|沒錯|没错)(?:的|啊|喔)?[。!]?|yes|ok", re.IGNORECASE
+)
+
+
+def confirmed_range(request):
+    """Apply a yes to the range order a clarification just offered.
+
+    The pending query, with its reversed range rewritten in order, becomes
+    this turn's query, so the scope gate reads all of it. Any other reply
+    keeps the usual pending handling.
+    """
+    if not (request.pending and _AFFIRMATIVE.fullmatch(request.query)):
+        return request
+    ordered = ordered_range(request.pending)
+    if ordered is None:
+        return request
+    return request.model_copy(update={"query": ordered, "pending": None})
+
+
+def waived_time(request):
+    """Whether the latest reply waives a pending time question.
+
+    The pending text, which passed the scope gate when it was asked, must
+    itself ask for time. A waiver of any other question, or a reply with
+    more than a waiver, still goes through the gate. So does a waiver of
+    a range order question, which is asked before the gate.
+    """
+    pending = request.pending
+    if not (pending and cues.waives_time(request.query)):
+        return False
+    reason = calendar_text(pending).reason
+    return bool(
+        reason != "reversed_time"
+        and not has_spatial_constraint(pending)
+        and (has_bare_recent(pending) or relative_literals(pending) or reason)
+    )
+
+
 def literal_refinement(request):
     """Already-scoped session + an entire date/format literal, never free text.
 
@@ -104,31 +154,48 @@ def literal_refinement(request):
     return True
 
 
+def _scope_text(text, context=""):
+    """Frame one text for the classifier without shortening it.
+
+    A question about data is framed as the dataset search it becomes;
+    context names the subject a follow-up refines.
+    """
+    prefix = VALUE_FRAME if cues.read(text).value_question else ""
+    if context:
+        prefix += f"找資料集：{context}；本輪搜尋條件："
+    return prefix[: max(0, 512 - len(text))] + text
+
+
+def _scope_queries(request):
+    """Texts the scope gate reads this turn, in order."""
+    queries = []
+    if request.pending and calendar_text(request.pending).reason == (
+        "reversed_time"
+    ):
+        # The order question came before the gate, so the gate reads that
+        # pending text whole, even before a literal reply.
+        queries.append(_scope_text(request.pending))
+    if not literal_refinement(request):
+        context = request.state.topic or request.pending or ""
+        queries.append(_scope_text(request.query, context))
+    return queries
+
+
 async def _scope_response(request, call, response):
     """Return an admission reply before planning, or None."""
-    scope_query = request.query
-    if request.state.topic or request.pending:
-        prefix = (
-            "找資料集："
-            f"{request.state.topic or request.pending}"
-            "；本輪搜尋條件："
-        )
-        budget = max(0, 512 - len(scope_query))
-        scope_query = prefix[:budget] + scope_query
-    verdict = (
-        {"decision": "search"}
-        if literal_refinement(request)
-        else await call("scope", {"query": scope_query}, 20)
-    )
-    if (
-        type(verdict) is not dict
-        or set(verdict) != {"decision"}
-        or verdict["decision"] not in {"search", "unsafe", "out_of_scope"}
-    ):
-        raise ValueError("invalid scope verdict")
-    if verdict["decision"] != "search":
-        reason = "unsafe" if verdict["decision"] == "unsafe" else "off_topic"
-        return response("rejected", MESSAGES[reason], reason=reason)
+    for query in _scope_queries(request):
+        verdict = await call("scope", {"query": query}, 20)
+        if (
+            type(verdict) is not dict
+            or set(verdict) != {"decision"}
+            or verdict["decision"] not in {"search", "unsafe", "out_of_scope"}
+        ):
+            raise ValueError("invalid scope verdict")
+        if verdict["decision"] != "search":
+            reason = (
+                "unsafe" if verdict["decision"] == "unsafe" else "off_topic"
+            )
+            return response("rejected", MESSAGES[reason], reason=reason)
     if has_spatial_constraint(request.query):
         return response(
             "clarification_required",
@@ -138,9 +205,8 @@ async def _scope_response(request, call, response):
     return None
 
 
-def _planning_inputs(request, response):
+def _planning_inputs(request, calendar, response):
     """Keep calendar guards and planner input construction together."""
-    calendar = calendar_text(request.query)
     if calendar.reason:
         return response(
             "clarification_required",
@@ -278,13 +344,14 @@ _EXTENSION_ERRORS = {
 }
 
 
-def _planner_error(output, request_id):
-    """Return the message key for a malformed extension edit, or None for
-    a plan; raise for other planner errors."""
+def _planner_error(output, request_id, response):
+    """Return a clarification for a recoverable planner error, or None for
+    a plan; raise for other errors. Nothing of a failed plan applies."""
     code = output.get("error") if type(output) is dict else None
     if code not in {
         "planner_incomplete",
         "planner_invalid_output",
+        "planner_reversed_time",
         *_EXTENSION_ERRORS,
     }:
         return None
@@ -292,29 +359,84 @@ def _planner_error(output, request_id):
         "conversation_plan_failed request_id=%s code=%s", request_id, code
     )
     if code in _EXTENSION_ERRORS:
-        return _EXTENSION_ERRORS[code]
+        # Ask, as for an unstated value, instead of failing the turn.
+        return response(
+            "clarification_required",
+            MESSAGES[_EXTENSION_ERRORS[code]],
+            reason="unsupported_condition",
+        )
+    if code == "planner_reversed_time":
+        # The worker reports the interval in order; check it again.
+        time = Interval.model_validate(output.get("time"))
+        return response(
+            "clarification_required",
+            reversed_range_message(time.start, time.end),
+            reason="reversed_time",
+        )
     raise BackendFailure("planner did not produce an executable plan")
 
 
-async def _plan(request, request_id, call, response):
-    """Plan while borrowing the turn's timed call and reply factory."""
-    scoped = await _scope_response(request, call, response)
-    if scoped is not None:
-        return scoped
-    inputs = _planning_inputs(request, response)
-    if isinstance(inputs, TurnResponse):
-        return inputs
-    planning_request, calendar, relative_cues = inputs
-    output = await call("conversation_plan", planning_request.model_dump(), 60)
-    message = _planner_error(output, request_id)
-    if message is not None:
-        # Only the extension edit was malformed: ask instead of failing
-        # the turn. Nothing of the plan applies.
+def _cue_text(request, waived):
+    """A bare answer to a pending question carries that question's cues."""
+    if request.pending and (waived or literal_refinement(request)):
+        return request.pending
+    return request.query
+
+
+def _cue_notices(found, waived):
+    """Fixed notices for wording this turn does not apply or answer."""
+    return [
+        MESSAGES[key]
+        for key, present in (
+            ("value_not_answered", found.value_question),
+            ("time_unapplied", waived),
+            ("language_unapplied", found.language),
+            ("place_exclusion_unapplied", bool(found.places)),
+        )
+        if present
+    ]
+
+
+def without_time(plan):
+    """The same search plan with every time condition removed."""
+    return TurnPlan.model_validate(
+        {
+            **plan.model_dump(),
+            "time_op": "clear",
+            "time": None,
+            "lunar_time": None,
+            "relative_time": None,
+        }
+    )
+
+
+def _cue_plan(request, plan, found, response):
+    """Keep excluded places and language-only words out of the topic.
+
+    Neither applies as a condition, and an excluded place left in the topic
+    would rank that place first. The plan changes, not the state, so the
+    reported plan still replays to the reply's state.
+    """
+    current = plan.topic if plan.topic is not None else request.state.topic
+    topic = cues.without_places(current, found.places)
+    if found.language:
+        topic = cues.without_language(topic)
+    if topic == current:
+        return plan
+    if not topic:
         return response(
             "clarification_required",
-            MESSAGES[message],
-            reason="unsupported_condition",
+            MESSAGES["missing_topic"],
+            reason="missing_topic",
         )
+    return TurnPlan.model_validate({**plan.model_dump(), "topic": topic})
+
+
+def _model_plan(output, request, request_id, waived, response):
+    """Validate the planner output, or return the reply it decides."""
+    failed = _planner_error(output, request_id, response)
+    if failed is not None:
+        return failed
     plan = TurnPlan.model_validate(output)
     if plan.action in {"reject", "clarify"}:
         return response(
@@ -337,10 +459,57 @@ async def _plan(request, request_id, call, response):
             MESSAGES["missing_topic"],
             reason="missing_topic",
         )
+    # A waived time question searches without time, whatever the model
+    # kept, set or chose from the pending text.
+    return without_time(plan) if waived else plan
+
+
+def _turn_notices(cue_notices, state, calendar):
+    """Cue notices first; a reply carries at most four."""
+    notices = list(cue_notices)
+    if state.unapplied_time:
+        notices.append(MESSAGES["lunar_time_unapplied"])
+    else:
+        notices.extend(calendar.notices)
+    return notices[:4]
+
+
+async def _plan(request, request_id, call, response):
+    """Plan while borrowing the turn's timed call and reply factory."""
+    # A yes takes the offered order before any gate reads the turn.
+    request = confirmed_range(request)
+    calendar = calendar_text(request.query)
+    if calendar.reason == "reversed_time":
+        # Only digits from the user's own dates; no model reads the turn.
+        return response(
+            "clarification_required", calendar.message, reason=calendar.reason
+        )
+    waived = waived_time(request)
+    found = cues.read(_cue_text(request, waived))
+    if waived:
+        # Skips the scope gate: the closed reply cannot carry an
+        # instruction, and the planner sees only the fixed phrase.
+        request = request.model_copy(update={"query": ANY_TIME})
+        calendar = calendar_text(ANY_TIME)
+    else:
+        scoped = await _scope_response(request, call, response)
+        if scoped is not None:
+            return scoped
+    inputs = _planning_inputs(request, calendar, response)
+    if isinstance(inputs, TurnResponse):
+        return inputs
+    planning_request, calendar, relative_cues = inputs
+    output = await call("conversation_plan", planning_request.model_dump(), 60)
+    plan = _model_plan(output, request, request_id, waived, response)
+    if isinstance(plan, TurnResponse):
+        return plan
     plan = _relative_plan(request, plan, calendar, relative_cues, response)
     if isinstance(plan, TurnResponse):
         return plan
     plan = _calendar_plan(request, planning_request, plan, calendar, response)
+    if isinstance(plan, TurnResponse):
+        return plan
+    plan = _cue_plan(request, plan, found, response)
     if isinstance(plan, TurnResponse):
         return plan
     if ungrounded_extensions(
@@ -354,7 +523,7 @@ async def _plan(request, request_id, call, response):
             reason="unsupported_condition",
             plan=plan,
         )
-    return plan, calendar
+    return plan, calendar, _cue_notices(found, waived)
 
 
 class ConversationEngine:
@@ -415,7 +584,7 @@ class ConversationEngine:
                     planned = await _plan(request, request_id, call, response)
                     if isinstance(planned, TurnResponse):
                         return planned
-                    plan, calendar = planned
+                    plan, calendar, cue_notices = planned
                     stage = "state_application"
                     try:
                         state = plan.apply(request.state)
@@ -428,12 +597,9 @@ class ConversationEngine:
                         )
                     applied = plan
                     retrieval_query = state.topic
-                    notices = (
-                        [] if state.unapplied_time else list(calendar.notices)
-                    )
+                    notices = _turn_notices(cue_notices, state, calendar)
                     if state.unapplied_time:
                         retrieval_query += " " + state.unapplied_time.text
-                        notices.append(MESSAGES["lunar_time_unapplied"])
                     # Retrieval accepts only verified state, not another LLM
                     # request.
                     query = RetrievalRequest(

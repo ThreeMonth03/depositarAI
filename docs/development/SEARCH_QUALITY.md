@@ -102,8 +102,9 @@ digest；詳細報告含 case、卡片與來源身分，寫入指定的 `0600` �
 | `reason` | 預設 `none`，核對回應原因。澄清／拒絕必填，且必須是該狀態的產品原因，例如 `ambiguous_time`／`off_topic`。 |
 | `topic_changed` | 預設 `false`；明確新搜尋可設為 `true`，要求主題異於上一個已提交主題，不能與 `retain_topic` 同時使用。 |
 
-不存在的日期使用 `invalid_date`，短年份未標示紀年使用 `ambiguous_era`，時間條件不夠
-明確使用 `ambiguous_time`。這些澄清原因分別核對，不能互相替代。
+不存在的日期使用 `invalid_date`，短年份未標示紀年使用 `ambiguous_era`，起訖時間
+寫反使用 `reversed_time`，時間條件不夠明確使用 `ambiguous_time`。這些澄清原因分別
+核對，不能互相替代。
 
 `time` 只接受 `start`、`end`，以及可選的 `field: data_coverage`、
 `relation: overlaps`、`endpoints: inclusive`。其他欄位（例如 `calendar`）會被拒絕，

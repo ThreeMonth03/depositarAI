@@ -547,17 +547,43 @@ def _valid_without_extensions(value):
     return True
 
 
+class ReversedModelTime(ValueError):
+    """A search plan valid apart from an interval written end first."""
+
+    def __init__(self, interval):
+        super().__init__("reversed model interval")
+        self.interval = interval
+
+
+def _ordered_model_time(value):
+    """The model's interval in order, when only its order is wrong."""
+    time = value.get("time") if type(value) is dict else None
+    if type(time) is not dict or set(time) != {"start", "end"}:
+        return None
+    ordered = {"start": time["end"], "end": time["start"]}
+    try:
+        ModelTurnPlan.model_validate({**value, "time": ordered}).compile()
+    except (ValueError, TypeError, KeyError):
+        return None
+    return Interval.model_validate(ordered)
+
+
 def compile_model_plan(value):
     """Validate one model output and compile it to a TurnPlan.
 
-    A grammar may ignore the extension pattern. When only the extension
-    edit is malformed, raise InvalidModelExtensions so the turn asks the
-    user, as for an unstated value, or TooManyModelExtensions for a group
-    the contract cannot hold; the plan is never partly applied.
+    A grammar may ignore the extension pattern or copy a range written end
+    first. When only the extension edit is malformed, raise
+    InvalidModelExtensions so the turn asks the user, as for an unstated
+    value, or TooManyModelExtensions for a group the contract cannot hold;
+    when only the interval order is, raise ReversedModelTime. The plan is
+    never partly applied.
     """
     try:
         return ModelTurnPlan.model_validate(value).compile()
     except (ValueError, TypeError, KeyError) as error:
+        ordered = _ordered_model_time(value)
+        if ordered is not None:
+            raise ReversedModelTime(ordered) from error
         if not _valid_without_extensions(value):
             raise
         if _over_extension_limit(value["extensions"]):
@@ -650,7 +676,12 @@ MESSAGES = {
         "結果不保證符合該農曆期間。若需精確篩選，請補充國曆日期或起訖範圍。"
     ),
     "ambiguous_time": (
-        "請提供明確年份或日期範圍，例如「2025 年」或「最近三年」。"
+        "請提供明確年份或日期範圍，例如「2025 年」或「最近三年」，"
+        "或回覆「不限時間」。"
+    ),
+    "time_unapplied": (
+        "未套用時間條件：以下結果不限資料涵蓋時間，也沒有依新舊排序。"
+        "需要時可再補充年份或範圍，例如「2024 年」。"
     ),
     "missing_topic": "你想找哪一類資料集？例如河川水質、氣候觀測或土地利用。",
     "unsupported_condition": (
@@ -669,6 +700,16 @@ MESSAGES = {
     "location_not_supported": (
         "這版未啟用座標、附近或距離篩選。可以將地名當作文字搜尋，"
         "但不能保證地理範圍。"
+    ),
+    "language_unapplied": (
+        "未套用語言條件：目前無法依資料集語言篩選，結果可能包含其他語言的資料集。"
+    ),
+    "place_exclusion_unapplied": (
+        "未套用地點排除：目前無法排除特定地點；被排除的地名不會用來搜尋，"
+        "但結果仍可能包含該地點的資料。"
+    ),
+    "value_not_answered": (
+        "這裡不直接回答數值或比較；以下是可能含有相關數據的資料集。"
     ),
     "off_topic": (
         "這裡只協助尋找 depositar 的公開資料集，不提供一般問答或程式解題。"

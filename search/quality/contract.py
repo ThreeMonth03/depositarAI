@@ -17,6 +17,7 @@ OUTCOMES = {
         "ambiguous_time",
         "invalid_date",
         "missing_topic",
+        "reversed_time",
         "unsupported_condition",
         "location_not_supported",
     },

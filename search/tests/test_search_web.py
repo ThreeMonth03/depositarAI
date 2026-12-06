@@ -20,6 +20,8 @@ import httpx
 
 from search.tests.asgi_client import ASGITestClient
 from search.api.conversation.contract import (
+    MESSAGES,
+    TRACE_ONLY,
     BrowserTurnResponse,
     SearchState,
     TurnRequest,
@@ -27,7 +29,12 @@ from search.api.conversation.contract import (
 )
 from search.api.conversation.engine import ConversationEngine
 from search.api.shared.config import Settings
-from search.tests.fixtures import ConversationFixture, formats, include
+from search.tests.fixtures import (
+    PLAN,
+    ConversationFixture,
+    formats,
+    include,
+)
 from search.web.app import WebBoundary, create_app
 from search.web.identity import EdgeIdentity
 from search.web.sessions import SessionError, Sessions
@@ -1086,6 +1093,39 @@ class TransportTests(unittest.TestCase):
         )
         result = self.invoke(lambda _request: httpx.Response(200, json=value))
         self.assertEqual(result.model_dump(), value)
+
+    def test_unapplied_wording_notices_reach_the_browser_reply(self):
+        backend = ConversationFixture()
+        backend.plan = {**PLAN, "topic": "除了台北市以外的河川監測"}
+        engine = ConversationEngine(
+            Settings(
+                "a" * 40, "b" * 64, Path("/catalog"), Path("/unused"), True, 20
+            ),
+            backend,
+        )
+        produced = asyncio.run(
+            engine.turn(
+                TurnRequest(
+                    query="請直接告訴我除了台北市以外的河川英文資料哪個比較好？"
+                ),
+                "bff-notice-test",
+            )
+        )
+        result = self.invoke(
+            lambda _request: httpx.Response(200, json=produced.model_dump())
+        )
+        browser = BrowserTurnResponse.model_validate(
+            result.model_dump(exclude=TRACE_ONLY)
+        )
+        self.assertEqual(
+            [
+                MESSAGES["value_not_answered"],
+                MESSAGES["language_unapplied"],
+                MESSAGES["place_exclusion_unapplied"],
+            ],
+            browser.notices,
+        )
+        self.assertEqual("河川監測", browser.state.topic)
 
     def test_dataset_coverage_passes_through_without_inferred_dates(self):
         for coverage in (
