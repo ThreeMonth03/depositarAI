@@ -48,18 +48,24 @@ def ranking_queries(request, rows):
     """Return the query text that ranks each row.
 
     The reranker scores a query and metadata in different languages far
-    lower for the same need, often below the relevance floor. A query not
-    written in Chinese therefore ranks rows whose title, tags and
-    description are mostly Chinese with its Chinese form, when one was
-    supplied.
+    lower for the same need, often below the relevance floor. Rows whose
+    title, tags and description are not in the query's language, Chinese
+    or not, are therefore ranked with the query's translation when one was
+    supplied: the Chinese form of a query not written in Chinese, or the
+    first English form of a Chinese query. Other forms never rank.
     """
     query = unicodedata.normalize("NFKC", request.query)
-    if request.query_zh is None or _chinese(query):
+    chinese = _chinese(query)
+    other = request.query_en[0] if request.query_en else None
+    if not chinese:
+        other = request.query_zh
+    if other is None:
         return [query] * len(rows)
-    chinese = unicodedata.normalize("NFKC", request.query_zh)
+    other = unicodedata.normalize("NFKC", other)
     return [
-        chinese
+        other
         if _chinese(" ".join([row["title"], *row["tags"], row["notes"]]))
+        != chinese
         else query
         for row in rows
     ]
@@ -71,17 +77,18 @@ def alternate_queries(request):
     Metadata in one language shares few words with a query in another, and
     its vectors are often not the nearest either, so neither index branch
     finds it. A query not written in Chinese therefore also retrieves with
-    its Chinese form, when one was supplied. These forms only add
-    candidates; ranking_queries decides which text ranks each.
+    its Chinese form, and a Chinese query with its English forms, when they
+    were supplied. These forms only add candidates; ranking_queries
+    decides which text ranks each.
     """
-    query = normalize_query(request.query)
-    forms = []
-    if request.query_zh is not None and not _chinese(
-        unicodedata.normalize("NFKC", request.query)
-    ):
-        forms.append(request.query_zh)
-    texts = dict.fromkeys(normalize_query(form) for form in forms)
-    return [text for text in texts if text != query]
+    forms = request.query_en
+    if not _chinese(unicodedata.normalize("NFKC", request.query)):
+        forms = [request.query_zh] if request.query_zh is not None else []
+    # Case differences retrieve the same keywords: search each text once.
+    texts = {normalize_query(request.query).casefold(): None}
+    for form in map(normalize_query, forms):
+        texts.setdefault(form.casefold(), form)
+    return [text for text in texts.values() if text is not None]
 
 
 def ranking_calls(texts):

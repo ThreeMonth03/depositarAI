@@ -11,6 +11,7 @@ import copy
 import hashlib
 
 from search.api.shared.backend import BackendFailure
+from search.api.conversation.translation import needs_translation
 from search.api.retrieval.results import RANKING, TOP_K
 
 from search.reranker.contract import MODEL_REVISION
@@ -208,6 +209,8 @@ class ConversationFixture:
         self.fail = None
         self.retrieval = None
         self.translation = {"topic_zh": None}
+        # The reply for a Chinese topic, which asks for English forms.
+        self.english = {"topic_en": []}
         self.overview = {
             "status": "ok",
             "sentences": [
@@ -228,6 +231,10 @@ class ConversationFixture:
         self.calls.append((operation, copy.deepcopy(payload), timeout))
         if operation == self.fail:
             raise BackendFailure("private error must not escape")
+        if operation == "conversation_translate" and not needs_translation(
+            payload["topic"]
+        ):
+            return copy.deepcopy(self.english)
         if operation in self.MODEL_REPLIES:
             return copy.deepcopy(getattr(self, self.MODEL_REPLIES[operation]))
         if operation == "ready":

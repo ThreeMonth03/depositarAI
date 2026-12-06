@@ -542,22 +542,57 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual("applied", result["rerank_status"])
                 self.assertIn("rerank", result["timing_ms"])
 
-    async def test_a_query_in_another_language_also_retrieves_in_chinese(
+    async def test_english_rows_of_a_chinese_query_rank_in_english(self):
+        # The first English form ranks English rows; the others never rank.
+        self.mixed_scripts(
+            {"coral reef": [2.0, -3.0], "珊瑚礁": [-1.0, -5.0]}, "珊瑚礁"
+        )
+        result = await self.engine.search(
+            RetrievalRequest(
+                query="珊瑚礁", query_en=["coral reef", "reef", "coral"]
+            ),
+            "test",
+        )
+        RetrievalResponse.model_validate(result)
+        self.assertEqual(
+            [("coral reef", 2), ("珊瑚礁", 2)], self.rerank_calls()
+        )
+        self.assertEqual(
+            [IDS[0], IDS[2], IDS[1], IDS[3]],
+            [card["dataset_id"] for card in result["cards"]],
+        )
+        self.assertEqual([2.0, -1.0, -3.0, -5.0], result["rerank_scores"])
+        self.assertEqual(2, result["relevant_count"])
+
+    async def test_a_query_also_retrieves_with_its_other_language_forms(
         self,
     ):
-        for query, query_zh, alternates in (
-            ("coral reef", "珊瑚礁 調查", ["珊瑚礁 調查"]),
-            ("サンゴ礁", "珊瑚礁", ["珊瑚礁"]),
-            # The Chinese form of a Chinese query adds nothing.
-            ("珊瑚礁", "珊瑚礁調查", None),
-            ("coral reef", None, None),
-            ("coral reef", "coral reef", None),
+        for query, query_zh, query_en, alternates in (
+            ("coral reef", "珊瑚礁 調查", [], ["珊瑚礁 調查"]),
+            ("サンゴ礁", "珊瑚礁", [], ["珊瑚礁"]),
+            ("珊瑚礁", None, ["coral reef", "reef"], ["coral reef", "reef"]),
+            # Forms are normalized; case variants and the query add nothing.
+            (
+                "珊瑚礁",
+                None,
+                ["Coral  Reef", "coral reef", "珊瑚礁"],
+                ["Coral Reef"],
+            ),
+            # Only forms in the other language: a Chinese query's Chinese
+            # form and an English query's English forms are unused.
+            ("珊瑚礁", "珊瑚礁調查", [], None),
+            ("coral reef", None, ["reef"], None),
+            ("coral reef", None, [], None),
+            ("coral reef", "coral reef", [], None),
         ):
-            with self.subTest(query=query, query_zh=query_zh):
+            with self.subTest(query=query, query_zh=query_zh, en=query_en):
                 self.backend.calls.clear()
                 self.backend.retrieval = report(query)
                 await self.engine.search(
-                    RetrievalRequest(query=query, query_zh=query_zh), "test"
+                    RetrievalRequest(
+                        query=query, query_zh=query_zh, query_en=query_en
+                    ),
+                    "test",
                 )
                 payload = self.backend.calls[0][1]
                 self.assertEqual(alternates, payload.get("alternates"))
@@ -568,15 +603,19 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
                 )
 
     async def test_one_ranking_text_when_scripts_agree_or_none_is_given(self):
-        for query, query_zh in (
-            ("coral reef", None),
-            ("珊瑚礁", "珊瑚礁調查"),
-            ("珊瑚礁調查 coral", "珊瑚礁"),
+        for query, query_zh, query_en in (
+            ("coral reef", None, []),
+            ("coral reef", None, ["reef"]),
+            ("珊瑚礁", "珊瑚礁調查", []),
+            ("珊瑚礁調查 coral", "珊瑚礁", []),
         ):
-            with self.subTest(query=query):
+            with self.subTest(query=query, query_en=query_en):
                 self.mixed_scripts(query=query)
                 result = await self.engine.search(
-                    RetrievalRequest(query=query, query_zh=query_zh), "test"
+                    RetrievalRequest(
+                        query=query, query_zh=query_zh, query_en=query_en
+                    ),
+                    "test",
                 )
                 self.assertEqual([(query, 4)], self.rerank_calls())
                 self.assertEqual(
@@ -885,6 +924,12 @@ class RetrievalBoundaryTests(unittest.TestCase):
             {"query_zh": ""},
             {"query_zh": "珊瑚\u200b礁"},
             {"query_zh": "x" * 513},
+            {"query_en": "climate"},
+            {"query_en": [""]},
+            {"query_en": ["climate\u200b"]},
+            {"query_en": ["x" * 513]},
+            {"query_en": ["a", "b", "c", "d"]},
+            {"query_en": [None]},
         ):
             with self.subTest(extra=extra), self.assertRaises(ValueError):
                 RetrievalRequest(query="氣候", **extra)

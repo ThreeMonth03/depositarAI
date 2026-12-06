@@ -297,8 +297,9 @@ class SharedRequestPolicyTests(unittest.TestCase):
                 '(ranked["order"], None)',
             ),
             # Which text ranks a passage, and how separate calls merge.
-            ("query_zh is None or _chinese(query)", "query_zh is None"),
-            ("chinese\n        if _chinese", "query\n        if _chinese"),
+            ("if not chinese:", "if chinese:"),
+            ("query_en[0] if", "query_en[-1] if"),
+            ("other\n        if _chinese", "query\n        if _chinese"),
             ('"[A-Za-z]+|', '"[a-z]+|'),
             ("> len(_OTHER", ">= len(_OTHER"),
             # How many passages one call carries.

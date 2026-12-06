@@ -21,6 +21,7 @@ from search.planning.clock import normalize_context
 from search.planning.predicates import FormatName, combine, validate_conditions
 from search.reranker.contract import RELEVANCE_FLOOR
 from .metadata import validate_temporal_coverage
+from search.catalog.query import MAX_ALTERNATES
 from ..shared.schemas import StrictModel
 
 
@@ -143,6 +144,11 @@ class RetrievalRequest(StrictModel):
     # The query in Chinese, when the query itself is not written in
     # Chinese: it also retrieves candidates and ranks Chinese metadata.
     query_zh: str | None = Field(default=None, min_length=1, max_length=512)
+    # English forms of a Chinese query, its translation first: each also
+    # retrieves candidates, and the translation ranks other metadata.
+    query_en: list[Annotated[str, Field(min_length=1, max_length=512)]] = (
+        Field(default_factory=list, max_length=MAX_ALTERNATES)
+    )
     top_k: int = Field(default=5, ge=1, le=20)
     conditions: Conditions = Field(default_factory=Conditions)
 
@@ -154,6 +160,13 @@ class RetrievalRequest(StrictModel):
                 normalize_query(value)
         except UnsafeQuery:
             raise ValueError("invalid search query") from None
+        return value
+
+    @field_validator("query_en")
+    @classmethod
+    def valid_forms(cls, value):
+        for form in value:
+            cls.valid_query(form)
         return value
 
 

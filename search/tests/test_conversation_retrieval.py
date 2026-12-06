@@ -50,12 +50,13 @@ class ConversationRetrievalTests(unittest.TestCase):
             [
                 "scope",
                 "conversation_plan",
+                "conversation_translate",
                 "retrieve",
                 "condition_states",
                 "rerank",
             ],
         )
-        self.assertEqual(self.backend.calls[2][1]["conditions"], CONDITIONS)
+        self.assertEqual(self.backend.calls[3][1]["conditions"], CONDITIONS)
         self.assertTrue(
             {"answer", "planning_status", "clarification"}.isdisjoint(value)
         )
@@ -70,7 +71,12 @@ class ConversationRetrievalTests(unittest.TestCase):
         self.assertNotIn("PRIVATE", response.text)
         self.assertEqual(
             [c[0] for c in self.backend.calls],
-            ["scope", "conversation_plan", "retrieve"],
+            [
+                "scope",
+                "conversation_plan",
+                "conversation_translate",
+                "retrieve",
+            ],
         )
         self.assertIsNone(response.json()["search"])
         self.assertEqual(response.json()["state"]["topic"], "")
@@ -97,10 +103,16 @@ class ConversationRetrievalTests(unittest.TestCase):
         response = self.fixture.turn()
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(response.json()["search"]["filter_scope"], "none")
-        self.assertEqual(self.backend.calls[2][1]["conditions"], {})
+        self.assertEqual(self.backend.calls[3][1]["conditions"], {})
         self.assertEqual(
             [c[0] for c in self.backend.calls],
-            ["scope", "conversation_plan", "retrieve", "rerank"],
+            [
+                "scope",
+                "conversation_plan",
+                "conversation_translate",
+                "retrieve",
+                "rerank",
+            ],
         )
 
     def test_unknowns_are_visible_and_not_reported_as_confirmed_matches(self):
@@ -276,7 +288,12 @@ class ConversationRetrievalTests(unittest.TestCase):
         self.assertIsNone(response.json()["search"])
         self.assertEqual(
             [c[0] for c in self.backend.calls],
-            ["scope", "conversation_plan", "retrieve"],
+            [
+                "scope",
+                "conversation_plan",
+                "conversation_translate",
+                "retrieve",
+            ],
         )
 
 
