@@ -270,8 +270,6 @@ def status(config: ProductConfig):
     """Report local receipt identities; do not pretend they are runtime
     health.
     """
-    from search.operations.local_status import classify_local_state
-
     try:
         config.state_root.lstat()
     except FileNotFoundError:
@@ -290,27 +288,14 @@ def status(config: ProductConfig):
             if "candidate.json" in os.listdir(store.fd)
             else None
         )
-        operations = operation_receipts(store)
         from search.operations import withdrawals
         from search.operations.deployment import catalog_stop
         from search.operations.deployment.images import staging
-        from search.operations.deployment.restart import epoch
 
-        runtime_epoch, reasons, superseded = epoch.status(store)
-        # A completed recovery supersedes its own earlier failed attempts.
-        names = sorted(
-            name for name in os.listdir(store.fd) if name.startswith("op-")
-        )
-        current = [
-            value
-            for name, value in zip(names, operations)
-            if name not in superseded
-            or value["operation"] != "recover-runtime"
-            or value["status"] != "failed"
-        ]
+        local, operations, runtime_epoch = _local_state(store)
         return {
             "schema_version": 1,
-            **classify_local_state(store, current, reasons),
+            **local,
             "candidate": candidate,
             "operations": operations,
             "runtime_epoch": runtime_epoch,
@@ -319,6 +304,31 @@ def status(config: ProductConfig):
             "catalog_slots": catalog_stop.summary(store),
             "runtime_verified": False,
         }
+
+
+def _local_state(store):
+    """Classify local records as ``status`` does.
+
+    :return: ``(classification, operations, runtime_epoch)``.
+    """
+    from search.operations.deployment.restart import epoch
+    from search.operations.local_status import classify_local_state
+
+    operations = operation_receipts(store)
+    runtime_epoch, reasons, superseded = epoch.status(store)
+    # A completed recovery supersedes its own earlier failed attempts.
+    names = sorted(
+        name for name in os.listdir(store.fd) if name.startswith("op-")
+    )
+    current = [
+        value
+        for name, value in zip(names, operations)
+        if name not in superseded
+        or value["operation"] != "recover-runtime"
+        or value["status"] != "failed"
+    ]
+    local = classify_local_state(store, current, reasons)
+    return local, operations, runtime_epoch
 
 
 def prepare_secrets(config: ProductConfig, *, repo_root=ROOT, runner=None):
@@ -1429,6 +1439,30 @@ def _stage_catalog_locked(
         baseline=None,
         fetch=fetch,
     )
+    return _stage_synced_locked(
+        config,
+        store,
+        source_revision,
+        repo_root=repo_root,
+        runner=runner,
+        max_passes=max_passes,
+        wall_seconds=wall_seconds,
+        catalog_revision=catalog_revision,
+    )
+
+
+def _stage_synced_locked(
+    config,
+    store,
+    source_revision,
+    *,
+    repo_root,
+    runner=None,
+    max_passes=16,
+    wall_seconds=7200,
+    catalog_revision=None,
+):
+    """Stage the published candidate: every stage-catalog step after sync."""
     _prepare_locked(
         config,
         store,
@@ -1535,13 +1569,19 @@ def _stage_catalog_locked(
 
 
 def _stop(config, name, action, repo_root, **options):
+    source_revision = revision(repo_root)
+    with locked_state(config) as store:
+        return _stop_locked(
+            config, store, source_revision, name, action, repo_root, **options
+        )
+
+
+def _stop_locked(
+    config, store, source_revision, name, action, repo_root, **options
+):
     from search.operations.deployment import teardown
 
-    source_revision = revision(repo_root)
-    with (
-        locked_state(config) as store,
-        operation(store, name, source_revision) as outcome,
-    ):
+    with operation(store, name, source_revision) as outcome:
         report = getattr(teardown, action)(config, store, **options)
         _require_revision(source_revision, repo_root)
         outcome["active_changed"] = report["active_changed"]
@@ -1604,11 +1644,24 @@ def stop_catalog(
 
     Every refusal comes before the operation receipt and changes nothing.
     """
+    source_revision = revision(repo_root)
+    with locked_state(config) as store:
+        return _stop_catalog_locked(
+            config,
+            store,
+            source_revision,
+            slot=slot,
+            repo_root=repo_root,
+            docker_runner=docker_runner,
+        )
+
+
+def _stop_catalog_locked(
+    config, store, source_revision, *, slot, repo_root, docker_runner=None
+):
     from search.operations.deployment import catalog_stop
 
-    source_revision = revision(repo_root)
     with (
-        locked_state(config) as store,
         catalog_stop.session(
             config, store, slot, docker_runner=docker_runner
         ) as stop,
