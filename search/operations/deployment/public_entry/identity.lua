@@ -207,7 +207,11 @@ end
 local function principal(options, ctx)
     if options.access_mode == "anonymous" then
         local subject, failure = guest_subject(options, ctx.depositar_challenge)
-        if failure then return nil, nil, 403, CHALLENGE_REQUIRED end
+        if failure then
+            -- APISIX serializes the table without setting its content type.
+            ngx.header["Content-Type"] = "application/json"
+            return nil, nil, 403, CHALLENGE_REQUIRED
+        end
         if not subject then return nil, nil, 503, UNAVAILABLE end
         return subject, "guest"
     end

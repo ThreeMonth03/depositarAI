@@ -124,8 +124,10 @@ local function guest(challenge, remote, sent)
 end
 local function denied(challenge)
     local before = saves
+    ngx.header["Content-Type"] = nil
     local status, body = guest(challenge)
     assert(status == 403, tostring(status))
+    assert(ngx.header["Content-Type"] == "application/json")
     assert(body.error.code == "challenge_required")
     assert(body.error.verification_path == "/verify")
     assert(saves == before and headers["x-depositar-subject"] == nil)
