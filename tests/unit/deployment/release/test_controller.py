@@ -461,6 +461,19 @@ class PrivateReleaseTests(unittest.TestCase):
         self.assertFalse(self.docker.started)
         self.assertFalse(self.slot().exists())
 
+    def test_an_open_switch_blocks_a_release_start(self):
+        self.route()
+        os.mkdir(self.config.state_root / "gateway-switch", 0o700)
+        with mock.patch.object(
+            release.release_peer, "load", side_effect=AssertionError
+        ):
+            with self.assertRaisesRegex(
+                release.ReleaseError, "^release_peer_switch_open$"
+            ):
+                self.invoke()
+        self.assertFalse(self.docker.started)
+        self.assertFalse(self.slot().exists())
+
     def test_fresh_start_seals_private_receipts_only_after_required_probe(
         self,
     ):

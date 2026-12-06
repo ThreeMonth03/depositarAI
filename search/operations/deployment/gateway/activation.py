@@ -19,6 +19,7 @@ import re
 import subprocess
 import tempfile
 import time
+from types import SimpleNamespace
 import uuid
 
 from search.operations.catalog import execution, query
@@ -151,8 +152,9 @@ class _RoutedHost(release._Host):
         gateway_id,
         ingress_id,
         release_proof,
+        peer=None,
     ):
-        super().__init__(*args)
+        super().__init__(*args, peer=peer)
         self.gateway_compose, self.gateway_image = (
             gateway_compose,
             gateway_image,
@@ -202,7 +204,9 @@ class _RoutedHost(release._Host):
         networks[ingress] = network[0]
         return groups, networks
 
-    def _validate_release(self, clients, networks, catalog_network):
+    def _validate_release(
+        self, clients, networks, catalog_network, *, shared_clients=None
+    ):
         names = {
             self.compose["networks"]["website"]["name"],
             composition.GATEWAY_PROJECT + "_ingress",
@@ -223,6 +227,7 @@ class _RoutedHost(release._Host):
             image_proof=self.image_proof,
             image_environment=self.images["conversation-api"]["Config"]["Env"],
             catalog_network=catalog_network,
+            shared_clients=shared_clients,
         )
 
 
@@ -472,9 +477,12 @@ def _gateway_image(docker, source_plan, proof, revision):
 
 
 @phase_timer.timed("gateway_start")
-def _start_gateway(docker, root, state_check):
+def _start_gateway(docker, root, state_check, *, ingress_id=None):
     """
     Start the bootstrap gateway and admit its exact container and network.
+
+    A switch keeps the ingress network of the gateway it removed; pass its
+    ID so that network, and nothing else, may already exist.
     """
     prefix = [
         "compose",
@@ -489,12 +497,12 @@ def _start_gateway(docker, root, state_check):
     ]
     docker.call([*prefix, "config", "--quiet"])
     state_check()
+    ingress = composition.GATEWAY_PROJECT + "_ingress"
+    existing = runtime_docker.project_inventory(
+        docker, composition.GATEWAY_PROJECT
+    )
     _require(
-        not any(
-            runtime_docker.project_inventory(
-                docker, composition.GATEWAY_PROJECT
-            )
-        ),
+        existing == ([], set() if ingress_id is None else {ingress}),
         "existing_gateway_not_adopted",
     )
     docker.call(
@@ -515,7 +523,6 @@ def _start_gateway(docker, root, state_check):
     ids, names = runtime_docker.project_inventory(
         docker, composition.GATEWAY_PROJECT
     )
-    ingress = composition.GATEWAY_PROJECT + "_ingress"
     _require(
         len(ids) == 1 and names == {ingress},
         "created_inventory_changed",
@@ -525,10 +532,322 @@ def _start_gateway(docker, root, state_check):
         type(network) is list
         and len(network) == 1
         and type(network[0]) is dict
-        and network[0].get("Name") == ingress,
+        and network[0].get("Name") == ingress
+        and ingress_id in (None, network[0].get("Id")),
         "created_network_invalid",
     )
     return ids, network
+
+
+def _read_authorities(
+    config, store, context, repo, revision, source_runner, *, own_images=False
+):
+    """Every authority an activation or a switch holds for its whole run.
+
+    ``own_images`` reads the release's own image build instead of the latest
+    candidate, for a switch back to the previous release.
+    """
+    catalog = query.read_authority(context)
+    key = credentials.read_api_key_authority(config, store)
+    source_plan = source_bundle.committed_source_plan(
+        repo, revision, runner=source_runner
+    )
+    images = image_evidence.read_completed_images(
+        config, store, source_plan, own=own_images
+    )
+    inference_plan = composition._inference(
+        config,
+        revision,
+        os.geteuid(),
+        os.getegid(),
+        inference_source_sha256=source_plan["services"]["reranker"][
+            "source_sha256"
+        ],
+    )
+    return SimpleNamespace(
+        catalog=catalog,
+        key=key,
+        source_plan=source_plan,
+        images=images,
+        own_images=own_images,
+        gpu=inference._authority(config, store, source_plan, inference_plan),
+    )
+
+
+def _open_runtime(
+    transport,
+    config,
+    store,
+    context,
+    revision,
+    auth,
+    compose,
+    *,
+    docker_runner,
+    deadline,
+):
+    """Open the private Docker client and seal every image it relies on."""
+    models, verify_models = transport.enter_context(
+        inference._verified_models(
+            config, deadline=deadline, include_embedding=True
+        )
+    )
+    client = Path(
+        transport.enter_context(
+            tempfile.TemporaryDirectory(
+                prefix="depositar-gateway-activation-client-"
+            )
+        )
+    )
+    client_fd = private_io.open_directory(client)
+    transport.callback(os.close, client_fd)
+
+    def verify_client():
+        private_io.verify_directory(client_fd, client)
+        _require(not os.listdir(client_fd), "client_changed")
+
+    docker = runtime_docker.Docker(
+        client,
+        docker_runner,
+        deadline=deadline,
+        max_commands=MAX_COMMANDS,
+        verify_client=verify_client,
+    )
+    _require(
+        image_build._json(
+            docker.call(["info", "--format", "{{json .OSType}}"])
+        )
+        == "linux",
+        "daemon_unsupported",
+    )
+    gpu_images = inference._images(docker, auth.source_plan, auth.gpu)
+    images = release._images(docker, auth.source_plan, auth.images)
+    images["filtered-embedding"] = gpu_images["scope-model"]
+    catalog_images = execution.load_images(context)
+    catalog_inspections = {
+        role: docker.inspect(item["image_id"])
+        for role, item in catalog_images.items()
+    }
+
+    def render(source_revision):
+        return composition.render_composition(
+            config,
+            context["plan"],
+            composition.QueryBindingPaths.for_catalog(config, context["plan"]),
+            source_revision,
+            uid=os.geteuid(),
+            gid=os.getegid(),
+            inference_source_sha256=auth.source_plan["services"]["reranker"][
+                "source_sha256"
+            ],
+        )
+
+    gpu_compose = copy.deepcopy(render(revision)["inference"])
+    for role, image in gpu_images.items():
+        gpu_compose["services"][role]["image"] = image["Id"]
+    gpu_identity = inference._runtime_identity(
+        gpu_compose,
+        {role: models[role] for role in ("api", "reranker")},
+        auth.gpu,
+        gpu_images,
+    )
+    verify_inference = release._sealed_inference(
+        transport, config, store, gpu_compose, gpu_identity
+    )
+    return SimpleNamespace(
+        docker=docker,
+        verify_client=verify_client,
+        verify_models=verify_models,
+        render=render,
+        gpu_images=gpu_images,
+        images=images,
+        catalog_images=catalog_images,
+        catalog_inspections=catalog_inspections,
+        gpu_compose=gpu_compose,
+        host_args=(
+            docker,
+            context,
+            auth.catalog,
+            catalog_images,
+            catalog_inspections,
+            gpu_compose,
+            gpu_images,
+            verify_inference,
+            compose,
+            images,
+            auth.images["images"]["conversation-api"],
+        ),
+    )
+
+
+def _check_authorities(config, store, context, revision, auth, runtime, built):
+    """Every authority and image must still be the one first read."""
+    proof = auth.images["images"][gateway_runtime.ROLE]
+    docker = runtime.docker
+    runtime.verify_models()
+    _same(query.read_authority(context), auth.catalog)
+    _same(credentials.read_api_key_authority(config, store), auth.key)
+    _same(
+        image_evidence.read_completed_images(
+            config, store, auth.source_plan, own=auth.own_images
+        ),
+        auth.images,
+    )
+    _same(execution.load_images(context), runtime.catalog_images)
+    _same(
+        inference._refresh_authority(
+            config, store, auth.source_plan, auth.gpu
+        ),
+        auth.gpu,
+    )
+    _same(
+        inference._images(docker, auth.source_plan, auth.gpu),
+        runtime.gpu_images,
+    )
+    _same(
+        release._images(docker, auth.source_plan, auth.images),
+        {role: runtime.images[role] for role in ("web", "conversation-api")},
+    )
+    _same(
+        {
+            role: docker.inspect(item["image_id"])
+            for role, item in runtime.catalog_images.items()
+        },
+        runtime.catalog_inspections,
+    )
+    _same(_gateway_image(docker, auth.source_plan, proof, revision), built)
+
+
+def _identity(revision, compose, context, auth, preparation, native, route):
+    """The activation receipt identity shared by every activation record."""
+    return {
+        "schema_version": 1,
+        "revision": revision,
+        "project": composition.GATEWAY_PROJECT,
+        "release_project": compose["name"],
+        "bundle_id": context["bundle"].bundle_id,
+        "manifest_sha256": context["plan"]["manifest_sha256"],
+        "source_manifest_sha256": auth.images["source_manifest_sha256"],
+        "prepared_sha256": execution.digest_record(
+            preparation["prepared.json"]
+        ),
+        "native_compose_sha256": execution.digest_record(native),
+        "bootstrap_sha256": hashlib.sha256(BOOTSTRAP).hexdigest(),
+        "route_sha256": hashlib.sha256(route).hexdigest(),
+    }
+
+
+def _route(docker, gateway_id, routes_fd, candidate, state_check, routes):
+    """Test the candidate, publish it as active.conf and reload Nginx.
+
+    ``routes["active"]`` tracks the published bytes for ``state_check``.
+    """
+    docker.call(
+        [
+            "exec",
+            gateway_id,
+            "nginx",
+            "-t",
+            "-c",
+            "/etc/nginx/routes/candidate.conf",
+        ]
+    )
+    state_check()
+    private_io.write_file(
+        routes_fd,
+        "active.conf",
+        candidate,
+        replace=True,
+        max_bytes=gateway.MAX_ROUTE_BYTES,
+    )
+    routes["active"] = candidate
+    state_check()
+    docker.call(
+        [
+            "exec",
+            gateway_id,
+            "nginx",
+            "-t",
+            "-c",
+            "/etc/nginx/routes/active.conf",
+        ]
+    )
+    state_check()
+    docker.call(
+        [
+            "exec",
+            gateway_id,
+            "nginx",
+            "-s",
+            "reload",
+            "-c",
+            "/etc/nginx/routes/active.conf",
+        ]
+    )
+
+
+def _accept(http_probe, runtime, auth, identity, probe_fd, probe_path):
+    """Search through the loopback port and seal the probe receipts."""
+    with phase_timer.phase("http_probe"):
+        probed = http_probe(
+            runtime.docker,
+            source_plan=auth.source_plan,
+            image_inspection=runtime.images["web"],
+            image_proof=auth.images["images"]["web"],
+            revision=identity["revision"],
+            bundle_id=identity["bundle_id"],
+            manifest_sha256=identity["manifest_sha256"],
+            directory_fd=probe_fd,
+            directory_path=probe_path,
+            run_id=identity["probe_run_id"],
+        )
+    acceptance = _http_report(
+        probed,
+        revision=identity["revision"],
+        bundle_id=identity["bundle_id"],
+        manifest_sha256=identity["manifest_sha256"],
+        run_id=identity["probe_run_id"],
+    )
+    records = _probe_records(
+        probe_fd,
+        probe_path,
+        acceptance,
+        image_id=auth.images["images"]["web"]["image_id"],
+    )
+    return acceptance, records
+
+
+def _completion(identity, routed_proof, acceptance):
+    return {
+        **identity,
+        "status": "gateway_active",
+        "proof": routed_proof,
+        "http_acceptance": acceptance,
+        "runtime_verified": True,
+        "gateway_verified": True,
+        "loopback_verified": True,
+        "two_turn_search_verified": True,
+        "session_reset_verified": True,
+        "ports_published": True,
+        "private_release_acceptance_verified": True,
+        "search_quality_verified": False,
+        "activation_performed": True,
+        "confers_runtime_authority": True,
+    }
+
+
+def _pointer(identity, result):
+    return {
+        "schema_version": 1,
+        "status": "gateway_active",
+        "revision": identity["revision"],
+        "project": composition.GATEWAY_PROJECT,
+        "release_project": identity["release_project"],
+        "bundle_id": identity["bundle_id"],
+        "manifest_sha256": identity["manifest_sha256"],
+        "activation_complete_sha256": execution.digest_record(result),
+        "active_changed": True,
+    }
 
 
 def _activate(
@@ -545,25 +864,8 @@ def _activate(
     http_probe,
 ):
     _require(callable(http_probe), "http_probe_invalid")
-    authority = query.read_authority(context)
-    key = credentials.read_api_key_authority(config, store)
-    source_plan = source_bundle.committed_source_plan(
-        repo, revision, runner=source_runner
-    )
-    image_authority = image_evidence.read_completed_images(
-        config, store, source_plan
-    )
-    inference_plan = composition._inference(
-        config,
-        revision,
-        os.geteuid(),
-        os.getegid(),
-        inference_source_sha256=source_plan["services"]["reranker"][
-            "source_sha256"
-        ],
-    )
-    gpu_authority = inference._authority(
-        config, store, source_plan, inference_plan
+    auth = _read_authorities(
+        config, store, context, repo, revision, source_runner
     )
     root = config.state_root / "gateway"
     with ExitStack() as state:
@@ -611,10 +913,10 @@ def _activate(
         )
         _same(execution.digest_record(lease), prepared["release_lease_sha256"])
         _same(
-            image_authority["source_manifest_sha256"],
+            auth.images["source_manifest_sha256"],
             prepared["source_manifest_sha256"],
         )
-        proof = image_authority["images"][gateway_runtime.ROLE]
+        proof = auth.images["images"][gateway_runtime.ROLE]
         _same(proof, prepared["gateway_image_proof"])
         gateway_runtime._plan(gateway_compose, compose, lease, proof)
         native = {
@@ -629,7 +931,7 @@ def _activate(
         probe_fd = None
         probe_records = {}
         activation_records = {}
-        route_bytes = None
+        routes = {"active": None}
 
         def state_check():
             inference._source_revision(repo, revision, source_runner)
@@ -665,33 +967,7 @@ def _activate(
                 probe_fd,
                 probe_records,
             )
-            _require(
-                set(os.listdir(routes_fd))
-                == gateway.ROUTES
-                | ({"active.conf"} if route_bytes is not None else set()),
-                "state_changed",
-            )
-            _require(
-                private_io.read_file(
-                    routes_fd,
-                    "candidate.conf",
-                    mode=0o600,
-                    max_bytes=gateway.MAX_ROUTE_BYTES,
-                )
-                == candidate,
-                "candidate_changed",
-            )
-            if route_bytes is not None:
-                _require(
-                    private_io.read_file(
-                        routes_fd,
-                        "active.conf",
-                        mode=0o600,
-                        max_bytes=gateway.MAX_ROUTE_BYTES,
-                    )
-                    == route_bytes,
-                    "active_route_changed",
-                )
+            _verify_routes(routes_fd, candidate, routes["active"])
             _require(time.monotonic() < deadline, "deadline")
 
         def publish(filename, value):
@@ -705,92 +981,25 @@ def _activate(
             activation_records[filename] = value
 
         with ExitStack() as transport:
-            models, verify_models = transport.enter_context(
-                inference._verified_models(
-                    config, deadline=deadline, include_embedding=True
-                )
-            )
-            client = Path(
-                transport.enter_context(
-                    tempfile.TemporaryDirectory(
-                        prefix="depositar-gateway-activation-client-"
-                    )
-                )
-            )
-            client_fd = private_io.open_directory(client)
-            transport.callback(os.close, client_fd)
-
-            def verify_client():
-                private_io.verify_directory(client_fd, client)
-                _require(not os.listdir(client_fd), "client_changed")
-
-            docker = runtime_docker.Docker(
-                client,
-                docker_runner,
-                deadline=deadline,
-                max_commands=MAX_COMMANDS,
-                verify_client=verify_client,
-            )
-            _require(
-                image_build._json(
-                    docker.call(["info", "--format", "{{json .OSType}}"])
-                )
-                == "linux",
-                "daemon_unsupported",
-            )
-            gpu_images = inference._images(docker, source_plan, gpu_authority)
-            images = release._images(docker, source_plan, image_authority)
-            images["filtered-embedding"] = gpu_images["scope-model"]
-            catalog_images = execution.load_images(context)
-            catalog_inspections = {
-                role: docker.inspect(item["image_id"])
-                for role, item in catalog_images.items()
-            }
-            plans = composition.render_composition(
+            runtime = _open_runtime(
+                transport,
                 config,
-                context["plan"],
-                composition.QueryBindingPaths.for_catalog(
-                    config, context["plan"]
-                ),
-                revision,
-                uid=os.geteuid(),
-                gid=os.getegid(),
-                inference_source_sha256=source_plan["services"]["reranker"][
-                    "source_sha256"
-                ],
-            )
-            gpu_compose = copy.deepcopy(plans["inference"])
-            for role, image in gpu_images.items():
-                gpu_compose["services"][role]["image"] = image["Id"]
-            gpu_identity = inference._runtime_identity(
-                gpu_compose,
-                {role: models[role] for role in ("api", "reranker")},
-                gpu_authority,
-                gpu_images,
-            )
-            verify_inference = release._sealed_inference(
-                transport, config, store, gpu_compose, gpu_identity
-            )
-            host_args = (
-                docker,
+                store,
                 context,
-                authority,
-                catalog_images,
-                catalog_inspections,
-                gpu_compose,
-                gpu_images,
-                verify_inference,
+                revision,
+                auth,
                 compose,
-                images,
-                image_authority["images"]["conversation-api"],
+                docker_runner=docker_runner,
+                deadline=deadline,
             )
-            host = release._Host(*host_args)
+            docker = runtime.docker
+            host = release._Host(*runtime.host_args)
             host.lease = lease
 
-            built = _gateway_image(docker, source_plan, proof, revision)
+            built = _gateway_image(docker, auth.source_plan, proof, revision)
             _same(
                 query.verify_authority(context, observe_runtime=host.observe),
-                authority,
+                auth.catalog,
             )
             private_proof = host.last[1]
             _same(
@@ -801,48 +1010,14 @@ def _activate(
             inference._gpu(
                 config,
                 inference_runtime.ownership_proofs(
-                    gpu_compose, host.last[0], gpu_images
+                    runtime.gpu_compose, host.last[0], runtime.gpu_images
                 ),
                 gpu_runner,
             )
 
             def authority_check():
-                verify_models()
-                _same(query.read_authority(context), authority)
-                _same(credentials.read_api_key_authority(config, store), key)
-                _same(
-                    image_evidence.read_completed_images(
-                        config, store, source_plan
-                    ),
-                    image_authority,
-                )
-                _same(execution.load_images(context), catalog_images)
-                _same(
-                    inference._refresh_authority(
-                        config, store, source_plan, gpu_authority
-                    ),
-                    gpu_authority,
-                )
-                _same(
-                    inference._images(docker, source_plan, gpu_authority),
-                    gpu_images,
-                )
-                _same(
-                    release._images(docker, source_plan, image_authority),
-                    {
-                        role: images[role]
-                        for role in ("web", "conversation-api")
-                    },
-                )
-                _same(
-                    {
-                        role: docker.inspect(item["image_id"])
-                        for role, item in catalog_images.items()
-                    },
-                    catalog_inspections,
-                )
-                _same(
-                    _gateway_image(docker, source_plan, proof, revision), built
+                _check_authorities(
+                    config, store, context, revision, auth, runtime, built
                 )
 
             authority_check()
@@ -862,21 +1037,15 @@ def _activate(
                 "existing_gateway_not_adopted",
             )
             identity = {
-                "schema_version": 1,
-                "revision": revision,
-                "project": composition.GATEWAY_PROJECT,
-                "release_project": compose["name"],
-                "bundle_id": context["bundle"].bundle_id,
-                "manifest_sha256": context["plan"]["manifest_sha256"],
-                "source_manifest_sha256": image_authority[
-                    "source_manifest_sha256"
-                ],
-                "prepared_sha256": execution.digest_record(
-                    preparation["prepared.json"]
+                **_identity(
+                    revision,
+                    compose,
+                    context,
+                    auth,
+                    preparation,
+                    native,
+                    candidate,
                 ),
-                "native_compose_sha256": execution.digest_record(native),
-                "bootstrap_sha256": hashlib.sha256(BOOTSTRAP).hexdigest(),
-                "route_sha256": hashlib.sha256(candidate).hexdigest(),
                 "private_release_proof_sha256": execution.digest_record(
                     private_proof
                 ),
@@ -897,11 +1066,11 @@ def _activate(
                 BOOTSTRAP,
                 max_bytes=gateway.MAX_ROUTE_BYTES,
             )
-            route_bytes = BOOTSTRAP
+            routes["active"] = BOOTSTRAP
             state_check()
             ids, network = _start_gateway(docker, root, state_check)
             routed = _RoutedHost(
-                *host_args,
+                *runtime.host_args,
                 gateway_compose=gateway_compose,
                 gateway_image=built,
                 gateway_proof=proof,
@@ -921,48 +1090,7 @@ def _activate(
                 },
             )
             state_check()
-            docker.call(
-                [
-                    "exec",
-                    ids[0],
-                    "nginx",
-                    "-t",
-                    "-c",
-                    "/etc/nginx/routes/candidate.conf",
-                ]
-            )
-            state_check()
-            private_io.write_file(
-                routes_fd,
-                "active.conf",
-                candidate,
-                replace=True,
-                max_bytes=gateway.MAX_ROUTE_BYTES,
-            )
-            route_bytes = candidate
-            state_check()
-            docker.call(
-                [
-                    "exec",
-                    ids[0],
-                    "nginx",
-                    "-t",
-                    "-c",
-                    "/etc/nginx/routes/active.conf",
-                ]
-            )
-            state_check()
-            docker.call(
-                [
-                    "exec",
-                    ids[0],
-                    "nginx",
-                    "-s",
-                    "reload",
-                    "-c",
-                    "/etc/nginx/routes/active.conf",
-                ]
-            )
+            _route(docker, ids[0], routes_fd, candidate, state_check, routes)
             publish(
                 "routed.json",
                 {
@@ -978,38 +1106,20 @@ def _activate(
             )
             state.callback(os.close, probe_fd)
             state_check()
-            with phase_timer.phase("http_probe"):
-                probed = http_probe(
-                    docker,
-                    source_plan=source_plan,
-                    image_inspection=images["web"],
-                    image_proof=image_authority["images"]["web"],
-                    revision=revision,
-                    bundle_id=identity["bundle_id"],
-                    manifest_sha256=identity["manifest_sha256"],
-                    directory_fd=probe_fd,
-                    directory_path=root / "activation/probe",
-                    run_id=identity["probe_run_id"],
-                )
-            acceptance = _http_report(
-                probed,
-                revision=revision,
-                bundle_id=identity["bundle_id"],
-                manifest_sha256=identity["manifest_sha256"],
-                run_id=identity["probe_run_id"],
-            )
-            probe_records = _probe_records(
+            acceptance, probe_records = _accept(
+                http_probe,
+                runtime,
+                auth,
+                identity,
                 probe_fd,
                 root / "activation/probe",
-                acceptance,
-                image_id=image_authority["images"]["web"]["image_id"],
             )
             state_check()
             _same(
                 query.verify_authority(
                     context, observe_runtime=routed.observe
                 ),
-                authority,
+                auth.catalog,
             )
             _same(
                 routed.last[1],
@@ -1019,7 +1129,7 @@ def _activate(
             inference._gpu(
                 config,
                 inference_runtime.ownership_proofs(
-                    gpu_compose, routed.last[0], gpu_images
+                    runtime.gpu_compose, routed.last[0], runtime.gpu_images
                 ),
                 gpu_runner,
             )
@@ -1030,44 +1140,19 @@ def _activate(
                 routed_proof,
                 "runtime_changed_during_acceptance",
             )
-            verify_client()
+            runtime.verify_client()
             transport.close()
-        _same(query.read_authority(context), authority)
-        _same(credentials.read_api_key_authority(config, store), key)
+        _same(query.read_authority(context), auth.catalog)
+        _same(credentials.read_api_key_authority(config, store), auth.key)
         state_check()
-        result = {
-            **identity,
-            "status": "gateway_active",
-            "proof": routed_proof,
-            "http_acceptance": acceptance,
-            "runtime_verified": True,
-            "gateway_verified": True,
-            "loopback_verified": True,
-            "two_turn_search_verified": True,
-            "session_reset_verified": True,
-            "ports_published": True,
-            "private_release_acceptance_verified": True,
-            "search_quality_verified": False,
-            "activation_performed": True,
-            "confers_runtime_authority": True,
-        }
+        result = _completion(identity, routed_proof, acceptance)
         publish("complete.json", result)
         _require(
             set(activation_records) | {"probe"} == ACTIVATION_FILES,
             "state_changed",
         )
         state_check()
-        pointer = {
-            "schema_version": 1,
-            "status": "gateway_active",
-            "revision": revision,
-            "project": composition.GATEWAY_PROJECT,
-            "release_project": compose["name"],
-            "bundle_id": identity["bundle_id"],
-            "manifest_sha256": identity["manifest_sha256"],
-            "activation_complete_sha256": execution.digest_record(result),
-            "active_changed": True,
-        }
+        pointer = _pointer(identity, result)
         returned = {
             **result,
             "active_changed": True,
@@ -1075,3 +1160,33 @@ def _activate(
         }
         store.write("active.json", pointer)
         return returned
+
+
+def _verify_routes(routes_fd, candidate, active):
+    """The candidate never changes; active.conf holds exactly ``active``."""
+    _require(
+        set(os.listdir(routes_fd))
+        == gateway.ROUTES | ({"active.conf"} if active is not None else set()),
+        "state_changed",
+    )
+    _require(
+        private_io.read_file(
+            routes_fd,
+            "candidate.conf",
+            mode=0o600,
+            max_bytes=gateway.MAX_ROUTE_BYTES,
+        )
+        == candidate,
+        "candidate_changed",
+    )
+    if active is not None:
+        _require(
+            private_io.read_file(
+                routes_fd,
+                "active.conf",
+                mode=0o600,
+                max_bytes=gateway.MAX_ROUTE_BYTES,
+            )
+            == active,
+            "active_route_changed",
+        )

@@ -14,6 +14,7 @@ import unittest
 from unittest import mock
 
 from search.operations.deployment import composition
+from search.operations.deployment.gateway import bindings
 from search.operations.deployment.gateway import preparation as gateway
 from search.operations.deployment.release import runtime as release_runtime
 from search.operations.shared import private_io
@@ -287,6 +288,58 @@ class GatewayPreparationTests(unittest.TestCase):
         reused = self.prepare()
         self.assertTrue(reused["preparation_reused"])
         self.assertEqual("gateway-standby", reused["binding"])
+
+    def test_previous_binding_left_by_a_switch_is_reused(self):
+        self.route_another_release()
+        self.prepare()
+        standby = self.config.state_root / "gateway-standby"
+        previous = {"release_project": self.compose["name"]}
+        descriptor = private_io.open_directory(standby)
+        try:
+            private_io.write_json(
+                descriptor, bindings.PREVIOUS, previous, max_bytes=1024
+            )
+        finally:
+            os.close(descriptor)
+        # A newer release started since; only the binding's own sealed
+        # preparation names this release's completion now.
+        with locked_state(self.config) as store:
+            store.write(
+                "release-candidate.json",
+                {**self.completed, "project": "depositar-ai-release-newer"},
+                replace=True,
+            )
+        images = gateway.image_evidence.read_completed_images
+        images.reset_mock()
+        reused = self.read_prepared()
+        self.assertTrue(reused["preparation_reused"])
+        self.assertEqual("gateway-standby", reused["binding"])
+        self.assertEqual({"own": True}, images.call_args.kwargs)
+        self.assertEqual(
+            previous,
+            json.loads((standby / bindings.PREVIOUS).read_bytes()),
+        )
+        # A full preparation would recheck it as the latest started release.
+        with self.assertRaisesRegex(
+            gateway.GatewayError, "^gateway_previous_binding$"
+        ):
+            self.prepare()
+        # Without previous.json the newer release must be the one prepared.
+        os.unlink(standby / bindings.PREVIOUS)
+        with self.assertRaisesRegex(
+            gateway.GatewayError, "^gateway_evidence_changed$"
+        ):
+            self.read_prepared()
+
+    def test_an_open_switch_blocks_preparation(self):
+        self.route_another_release()
+        os.mkdir(self.config.state_root / bindings.JOURNAL, 0o700)
+        with self.assertRaisesRegex(
+            gateway.GatewayError, "^gateway_switch_open$"
+        ):
+            self.prepare()
+        self.acceptance.assert_not_called()
+        self.assertFalse((self.config.state_root / "gateway-standby").exists())
 
     def test_standby_of_another_release_is_refused(self):
         self.route_another_release()

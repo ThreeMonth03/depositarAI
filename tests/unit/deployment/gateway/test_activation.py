@@ -334,6 +334,73 @@ def _run_budget_command(
 
 
 @unittest.skipIf(os.geteuid() == 0, "gateway operator requires non-root")
+def probe_report(identity, options):
+    """A successful native probe report with its sealed receipts."""
+    report = {
+        "schema_version": 1,
+        **identity,
+        "status": "ready",
+        "code": "ready",
+        "gateway_http_verified": True,
+        "model_warmup_verified": False,
+        "readiness_verified": False,
+        "private_release_acceptance_required": True,
+        "gateway_runtime_validation_required": True,
+        "confers_runtime_authority": False,
+        "active_changed": False,
+        "search_quality_verified": False,
+        "probe_runtime": {
+            "container_id": "f" * 64,
+            "run_id": options["run_id"],
+            "helper_removed_verified": True,
+            "host_network_verified": True,
+        },
+        "website": {
+            "schema_version": 1,
+            **identity,
+            "website_ready": True,
+            "two_turn_search_verified": True,
+            "session_reset_verified": True,
+            "search_quality_verified": False,
+            "code": "ready",
+            "turns": [
+                {"version": 1, "cards": 1, "elapsed_ms": 1},
+                {"version": 2, "cards": 1, "elapsed_ms": 1},
+            ],
+            "overview": {"status": "ok", "sentences": 1, "elapsed_ms": 1},
+        },
+    }
+    native_identity = {
+        "schema_version": 1,
+        **identity,
+        "run_id": options["run_id"],
+        "image_id": options["image_proof"]["image_id"],
+        "container_name": "depositar-ai-gateway-probe-" + options["run_id"],
+        "probe_sha256": activation.hashlib.sha256(
+            activation.gateway_probe_runtime.SCRIPT.encode()
+        ).hexdigest(),
+        "confers_runtime_authority": False,
+        "active_changed": False,
+    }
+    for filename, record in {
+        "intent.json": {**native_identity, "status": "probe_started"},
+        "container.json": {
+            **native_identity,
+            "status": "probe_created",
+            "container_id": "f" * 64,
+        },
+        "complete.json": {
+            **native_identity,
+            "status": "probe_complete",
+            "report": report,
+        },
+    }.items():
+        private_io.write_json(
+            options["directory_fd"], filename, record, max_bytes=16384
+        )
+    return report
+
+
 class GatewayActivationTests(unittest.TestCase):
     prepare = preparation_tests.GatewayPreparationTests.prepare
 
@@ -571,70 +638,7 @@ class GatewayActivationTests(unittest.TestCase):
             (self.gateway_root / "routes/candidate.conf").read_bytes(),
             (self.gateway_root / "routes/active.conf").read_bytes(),
         )
-        report = {
-            "schema_version": 1,
-            **identity,
-            "status": "ready",
-            "code": "ready",
-            "gateway_http_verified": True,
-            "model_warmup_verified": False,
-            "readiness_verified": False,
-            "private_release_acceptance_required": True,
-            "gateway_runtime_validation_required": True,
-            "confers_runtime_authority": False,
-            "active_changed": False,
-            "search_quality_verified": False,
-            "probe_runtime": {
-                "container_id": "f" * 64,
-                "run_id": options["run_id"],
-                "helper_removed_verified": True,
-                "host_network_verified": True,
-            },
-            "website": {
-                "schema_version": 1,
-                **identity,
-                "website_ready": True,
-                "two_turn_search_verified": True,
-                "session_reset_verified": True,
-                "search_quality_verified": False,
-                "code": "ready",
-                "turns": [
-                    {"version": 1, "cards": 1, "elapsed_ms": 1},
-                    {"version": 2, "cards": 1, "elapsed_ms": 1},
-                ],
-                "overview": {"status": "ok", "sentences": 1, "elapsed_ms": 1},
-            },
-        }
-        native_identity = {
-            "schema_version": 1,
-            **identity,
-            "run_id": options["run_id"],
-            "image_id": options["image_proof"]["image_id"],
-            "container_name": "depositar-ai-gateway-probe-"
-            + options["run_id"],
-            "probe_sha256": activation.hashlib.sha256(
-                activation.gateway_probe_runtime.SCRIPT.encode()
-            ).hexdigest(),
-            "confers_runtime_authority": False,
-            "active_changed": False,
-        }
-        for filename, record in {
-            "intent.json": {**native_identity, "status": "probe_started"},
-            "container.json": {
-                **native_identity,
-                "status": "probe_created",
-                "container_id": "f" * 64,
-            },
-            "complete.json": {
-                **native_identity,
-                "status": "probe_complete",
-                "report": report,
-            },
-        }.items():
-            private_io.write_json(
-                options["directory_fd"], filename, record, max_bytes=16384
-            )
-        return report
+        return probe_report(identity, options)
 
     def activate(self):
         with locked_state(self.config) as store:

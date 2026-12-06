@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 from pathlib import Path
 import subprocess
 import tempfile
@@ -214,8 +215,9 @@ class TeardownTests(unittest.TestCase):
                 manifest_sha256="c" * 64,
             )
 
-    def standby(self, release_project):
-        """Record the standby binding prepared for a release."""
+    def standby(self, release_project, *, previous=False):
+        """Record the standby binding prepared for a release, or the binding
+        a switch left behind for the release it routed before."""
         with locked_state(self.config) as store:
             standby = private_io.open_child_directory(
                 store.fd, "gateway-standby", create=True
@@ -226,6 +228,13 @@ class TeardownTests(unittest.TestCase):
                 {"release_project": release_project, "revision": REVISION},
                 max_bytes=1 << 20,
             )
+            if previous:
+                private_io.write_json(
+                    standby,
+                    "previous.json",
+                    {"release_project": release_project},
+                    max_bytes=1 << 20,
+                )
             os.close(standby)
 
     def receipt(self, store, number, name, status, **fields):
@@ -432,6 +441,94 @@ class TeardownTests(unittest.TestCase):
         )
         self.assertNotIn("gateway-standby", self.names())
         # Neither release is routed or bound now.
+        self.stop("stop_release", slot=RELEASE)
+
+    def test_previous_release_stops_only_when_the_rollback_ends(self):
+        routed, _, _ = self.release(OTHER_RELEASE)
+        self.gateway(routed)
+        project, _, _ = self.release()
+        self.standby(project, previous=True)
+        self.refused("release_previous", "stop_release", slot=RELEASE)
+        self.assertEqual([], self.docker.calls)
+        self.stop("stop_release", slot=RELEASE, end_rollback=True)
+        self.assertEqual(
+            ["gateway-standby", RELEASE, "retired.json"],
+            self.names("retired", "0001-release"),
+        )
+        self.assertEqual(
+            ["intent.json", "previous.json"],
+            self.names("retired", "0001-release", "gateway-standby"),
+        )
+
+    def test_end_rollback_without_a_previous_release_is_refused(self):
+        routed, _, _ = self.release(OTHER_RELEASE)
+        self.gateway(routed)
+        project, _, _ = self.release()
+        for standby in (None, project, "depositar-ai-release-other"):
+            with self.subTest(standby=standby):
+                if standby is not None:
+                    shutil.rmtree(
+                        self.config.state_root / "gateway-standby",
+                        ignore_errors=True,
+                    )
+                    self.standby(standby)
+                self.refused(
+                    "rollback_not_open",
+                    "stop_release",
+                    slot=RELEASE,
+                    end_rollback=True,
+                )
+        self.assertEqual([], self.docker.calls)
+
+    def test_an_open_switch_blocks_release_stops(self):
+        routed, _, _ = self.release(OTHER_RELEASE)
+        self.gateway(routed)
+        self.release()
+        os.mkdir(self.config.state_root / "gateway-switch", 0o700)
+        self.refused("switch_open", "stop_release", slot=RELEASE)
+        self.assertEqual([], self.docker.calls)
+
+    def test_gateway_stop_recovers_an_interrupted_switch(self):
+        routed, _, _ = self.release(OTHER_RELEASE)
+        self.gateway(routed)
+        project, _, _ = self.release()
+        self.standby(project, previous=True)
+        with locked_state(self.config) as store:
+            journal = private_io.open_child_directory(
+                store.fd, "gateway-switch", create=True
+            )
+            private_io.write_json(
+                journal, "intent.json", {"fixture": True}, max_bytes=4096
+            )
+            os.close(journal)
+            # Receipts of earlier routes, not only the current pointer's.
+            self.receipt(
+                store,
+                "2",
+                "switch-gateway",
+                "staged",
+                active_changed=True,
+                bundle_id="e" * 64,
+                manifest_sha256="f" * 64,
+            )
+        self.stop("stop_gateway")
+        self.assertEqual(
+            [
+                "active.json",
+                "gateway",
+                "gateway-standby",
+                "gateway-switch",
+                "op-" + "1" * 32 + ".json",
+                "op-" + "2" * 32 + ".json",
+                "retired.json",
+            ],
+            self.names("retired", "0001-gateway"),
+        )
+        summary = lifecycle.status(self.config)
+        self.assertNotIn(
+            "gateway_switch_open", summary.get("recovery_reasons", [])
+        )
+        # Nothing is routed now, so neither release needs end_rollback.
         self.stop("stop_release", slot=RELEASE)
 
     def test_gateway_stop_without_gateway_state_is_refused(self):

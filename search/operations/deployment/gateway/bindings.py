@@ -4,7 +4,8 @@
 compose file mounts its ``routes`` directory, so that directory is never
 renamed while a gateway container runs. ``gateway-standby/`` holds a binding
 prepared for a release that runs beside the routed one; ``prepare-gateway``
-writes it with the same files as a first preparation.
+writes it with the same files as a first preparation. A switch exchanges
+the two directory names while no gateway runs.
 """
 
 from __future__ import annotations
@@ -17,6 +18,20 @@ from search.operations.shared import private_io
 
 ROUTED = "gateway"
 STANDBY = "gateway-standby"
+# Open while a switch runs; its presence blocks every other gateway or
+# release command until stop-gateway retires it.
+JOURNAL = "gateway-switch"
+# In a standby binding that the gateway routed before the last switch.
+PREVIOUS = "previous.json"
+
+
+def standby_is_previous(store):
+    """Whether the standby binding is the one routed before the last switch."""
+    descriptor = private_io.open_child_directory(store.fd, STANDBY)
+    try:
+        return PREVIOUS in os.listdir(descriptor)
+    finally:
+        os.close(descriptor)
 
 
 def standby_release(store):

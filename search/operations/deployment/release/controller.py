@@ -147,7 +147,8 @@ class _Host:
         peer=None,
     ):
         self.docker, self.context = docker, context
-        # The routed release this one starts beside, or None.
+        # The other release running on the same catalog, or None. It is
+        # routed while this one starts and standby after a switch.
         self.peer = peer
         self.authority, self.catalog_images = catalog_authority, catalog_images
         self.catalog_inspections = catalog_inspections
@@ -180,7 +181,8 @@ class _Host:
             }
         if self.peer is not None:
             expected[self.peer.project] = {self.peer.website}
-            expected[composition.GATEWAY_PROJECT] = {release_peer.INGRESS}
+            if self.peer.routed:
+                expected[composition.GATEWAY_PROJECT] = {release_peer.INGRESS}
         return expected
 
     def _inventory(self, expected):
@@ -225,7 +227,7 @@ class _Host:
             project: [row for row in rows if row["Id"] in ids]
             for project, ids in inventories.items()
         }
-        if self.peer is not None:
+        if self.peer is not None and self.peer.routed:
             # As in activation, the gateway is checked with its release.
             groups[self.peer.project] += groups.pop(
                 composition.GATEWAY_PROJECT
@@ -235,6 +237,8 @@ class _Host:
     def _peer_networks(self):
         if self.peer is None:
             return set()
+        if not self.peer.routed:
+            return {self.peer.website}
         return {self.peer.website, release_peer.INGRESS}
 
     def _member(self, groups, catalog_network):
@@ -259,10 +263,10 @@ class _Host:
         }
 
     def _beside_peer(self, groups, networks, catalog, gpu, gpu_networks):
-        """Validate both releases' clients together while A stays routed.
+        """Validate both releases' clients together.
 
         The shared client checks run first, so a fault in this release or an
-        extra client keeps its own code; only then is A held to its routed
+        extra client keeps its own code; only then is A held to its recorded
         proof.
         """
         catalog_network = networks[
@@ -303,19 +307,14 @@ class _Host:
             raise ReleaseError(error.args[0]) from None
         release_proof = None
         if self.lease is not None:
-            own = sorted(set(networks) - self._peer_networks())
-            release_proof = release_runtime.validate_runtime(
-                self.compose,
-                self.images,
+            own = {
+                name: networks[name]
+                for name in sorted(set(networks) - self._peer_networks())
+            }
+            release_proof = self._validate_release(
                 groups[self.compose["name"]],
-                [networks[name] for name in own],
-                self.lease,
-                catalog_identity=self.authority["catalog_identity"],
-                image_proof=self.image_proof,
-                image_environment=self.images["conversation-api"]["Config"][
-                    "Env"
-                ],
-                catalog_network=catalog_network,
+                own,
+                catalog_network,
                 shared_clients=clients,
             )
         catalog_proof = {
@@ -407,7 +406,9 @@ class _Host:
         self.last = (gpu_proof, release_proof)
         return catalog_proof, catalog, catalog_network
 
-    def _validate_release(self, clients, networks, catalog_network):
+    def _validate_release(
+        self, clients, networks, catalog_network, *, shared_clients=None
+    ):
         return release_runtime.validate_runtime(
             self.compose,
             self.images,
@@ -418,6 +419,7 @@ class _Host:
             image_proof=self.image_proof,
             image_environment=self.images["conversation-api"]["Config"]["Env"],
             catalog_network=catalog_network,
+            shared_clients=shared_clients,
         )
 
     def make_lease(self, snapshot):

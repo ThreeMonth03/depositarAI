@@ -11,7 +11,7 @@ import stat
 from search.operations.deployment.composition import GATEWAY_PROJECT
 from search.operations.deployment.gateway import bindings
 from search.operations.shared import private_io
-from search.operations.state import MAX_BYTES
+from search.operations.state import MAX_BYTES, ROUTING_OPERATIONS
 from search.serialization import strict_json
 
 
@@ -33,6 +33,7 @@ _APP_DIRECTORIES = {
     "releases",
     "gateway",
     "gateway-standby",
+    "gateway-switch",
 }
 _APP_RECORDS = {
     "image-candidate.json",
@@ -189,7 +190,7 @@ def _activation_evidence(store, operations, names, reasons):
             reasons.add("activation_record_invalid")
         else:
             if not any(
-                item["operation"] == "activate-gateway"
+                item["operation"] in ROUTING_OPERATIONS
                 and item["status"] == "staged"
                 and item["active_changed"] is True
                 and item["source_revision"] == active["revision"]
@@ -198,7 +199,7 @@ def _activation_evidence(store, operations, names, reasons):
                 for item in operations
             ):
                 reasons.add("activation_operation_unconfirmed")
-    elif any(item["operation"] == "activate-gateway" for item in operations):
+    elif any(item["operation"] in ROUTING_OPERATIONS for item in operations):
         reasons.add("activation_pointer_missing")
     elif "gateway" in names and "artifact_invalid" not in reasons:
         gateway = private_io.open_child_directory(store.fd, "gateway")
@@ -253,6 +254,8 @@ def classify_local_state(store, operations):
             reasons.add("artifact_invalid")
     active = _activation_evidence(store, operations, names, reasons)
     standby = _standby_evidence(store, names, active, reasons)
+    if bindings.JOURNAL in names:
+        reasons.add("gateway_switch_open")
     if reasons:
         status = "recovery_required"
     elif active is not None:

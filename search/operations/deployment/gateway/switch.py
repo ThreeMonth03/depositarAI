@@ -1,0 +1,891 @@
+"""Route the standby binding with an outage of seconds.
+
+Run from the checkout of the release to route (B) while the gateway routes
+release A. ``start-release`` started B beside A and ``prepare-gateway``
+sealed B's binding in ``gateway-standby/``. While A still serves, the
+switch proves the catalog authority, every image, B's release and A with
+its gateway exactly as A's activation recorded them. Only then does the
+outage start:
+
+1. ``gateway-switch/intent.json`` records the switch;
+2. A's gateway stops with a bounded graceful drain;
+3. A's activation records and route move into the journal, the two binding
+   directories exchange names, and A's binding gets ``previous.json``;
+4. B's gateway starts with the bootstrap route, its runtime is proved with
+   A as a standby peer, and Nginx reloads B's route.
+
+The site serves again after step 4. The loopback search probe, a second
+runtime proof and the pointer follow; the journal is then retired. A keeps
+running, so rolling back is the same command from A's checkout and never
+restarts A. Any failure after step 1 leaves the journal: gateway and
+release commands then refuse, and ``stop-gateway`` is the recovery.
+"""
+
+from __future__ import annotations
+
+from contextlib import ExitStack
+import copy
+import hashlib
+import os
+from pathlib import Path
+import subprocess
+import time
+import uuid
+
+from search.operations.catalog import execution, query
+from search.operations.config import ProductConfig
+from search.operations.deployment import (
+    composition,
+    credentials,
+    inference,
+    inference_runtime,
+    runtime_docker,
+    teardown,
+)
+from search.operations.deployment.gateway import (
+    activation,
+    bindings,
+    preparation as gateway,
+    probe_runtime,
+    runtime as gateway_runtime,
+)
+from search.operations.deployment.images import build as image_build
+from search.operations.deployment.release import controller as release
+from search.operations.deployment.release import peer as release_peer
+from search.operations.shared import phase_timer, private_io
+from search.operations.state import StateStore
+
+
+DRAIN_SECONDS = 30
+INGRESS = composition.GATEWAY_PROJECT + "_ingress"
+# After the journal opens: remove 2, inventory 2, start 7, routed snapshot
+# 8, nginx test/test/reload 3, native probe 12, routed snapshot 8, authority
+# refresh 13.
+REMAINING_COMMANDS = 55
+
+# Codes this module raises; a test keeps them in step with its literals.
+OWN_CODES = frozenset(
+    {"gateway_switch_failed"}
+    | {
+        "gateway_switch_" + code
+        for code in (
+            "authority_changed",
+            "command_budget",
+            "deadline",
+            "gateway_not_removed",
+            "http_probe_invalid",
+            "journal_changed",
+            "journal_open",
+            "pointer_changed",
+            "product_state_invalid",
+            "release_changed",
+            "route_required",
+            "routed_changed",
+            "runtime_changed_during_acceptance",
+            "standby_changed",
+            "standby_required",
+        )
+    }
+)
+# The switch reports the preparation, activation steps and peer checks it
+# reuses with their own codes.
+ERROR_CODES = (
+    OWN_CODES
+    | gateway.ERROR_CODES
+    | activation.ERROR_CODES
+    | release_peer.ERROR_CODES
+    | {"release_peer_gateway_changed"}
+)
+
+
+class SwitchError(ValueError):
+    """Closed switch failures; an open journal never implies success."""
+
+
+def _require(condition, code):
+    if not condition:
+        raise SwitchError("gateway_switch_" + code)
+
+
+def _same(left, right, code="standby_changed"):
+    _require(private_io.canonical(left) == private_io.canonical(right), code)
+
+
+def switch_gateway(
+    config,
+    store,
+    revision,
+    catalog_plan,
+    *,
+    repo_root,
+    source_runner=None,
+    docker_runner=None,
+    catalog_runner=None,
+    gpu_runner=None,
+    http_probe=None,
+):
+    """Route this checkout's standby binding; never retry after the intent."""
+    try:
+        _require(
+            isinstance(config, ProductConfig)
+            and isinstance(store, StateStore)
+            and store.root == config.state_root
+            and os.geteuid() != 0,
+            "product_state_invalid",
+        )
+        deadline = time.monotonic() + activation.TOTAL_SECONDS
+        _require(bindings.JOURNAL not in os.listdir(store.fd), "journal_open")
+        pointer = release_peer.read_pointer(store)
+        _require(pointer is not None, "route_required")
+        standby = bindings.standby_release(store)
+        _require(
+            standby is not None and standby["revision"] == revision,
+            "standby_required",
+        )
+        prepared = gateway.read_prepared_gateway(
+            config,
+            store,
+            revision,
+            catalog_plan,
+            repo_root=repo_root,
+            source_runner=source_runner,
+        )
+        _require(
+            prepared.get("binding") == bindings.STANDBY
+            and prepared.get("preparation_reused") is True,
+            "standby_required",
+        )
+        context = execution.load_context(
+            config,
+            catalog_plan,
+            repo_root=Path(repo_root),
+            runner=catalog_runner,
+        )
+        with execution.operation_lock(context):
+            return _Switch(
+                config,
+                store,
+                revision,
+                context,
+                Path(repo_root),
+                prepared,
+                pointer,
+                deadline,
+                source_runner,
+            ).run(
+                docker_runner,
+                gpu_runner,
+                probe_runtime.verify_gateway_from_image
+                if http_probe is None
+                else http_probe,
+            )
+    except SwitchError:
+        raise
+    except (
+        activation.GatewayActivationError,
+        gateway.GatewayError,
+        release_peer.PeerError,
+        release.ReleaseError,
+    ) as error:
+        code = error.args[0] if len(error.args) == 1 else None
+        if type(code) is str and code in ERROR_CODES:
+            raise SwitchError(code) from None
+        raise SwitchError("gateway_switch_failed") from None
+    except (
+        OSError,
+        ValueError,
+        TypeError,
+        KeyError,
+        AttributeError,
+        RecursionError,
+        OverflowError,
+        subprocess.SubprocessError,
+    ):
+        raise SwitchError("gateway_switch_failed") from None
+
+
+class _Layout:
+    """The names each directory must hold at the current switch step."""
+
+    def __init__(self, previous):
+        self.target = gateway.FILES | (
+            {bindings.PREVIOUS} if previous else set()
+        )
+        self.routed = gateway.FILES | {"activation"}
+        self.routed_routes = gateway.ROUTES | {"active.conf"}
+        self.journal = None
+        # Where each binding directory is, relative to the state root.
+        self.target_at, self.routed_at = bindings.STANDBY, bindings.ROUTED
+        self.target_previous = previous
+        self.routed_previous = None
+
+
+class _Switch:
+    def __init__(
+        self,
+        config,
+        store,
+        revision,
+        context,
+        repo,
+        prepared,
+        pointer,
+        deadline,
+        source_runner,
+    ):
+        self.config, self.store, self.revision = config, store, revision
+        self.context, self.repo, self.prepared = context, repo, prepared
+        self.pointer, self.deadline = pointer, deadline
+        self.source_runner = source_runner
+        self.root = config.state_root
+        self.journal_fd = None
+        self.journal_records = {}
+        self.activation_fd = self.probe_fd = None
+        self.activation_records, self.probe_records = {}, {}
+        self.routes = {"active": None}
+
+    # Sealed records ------------------------------------------------------
+
+    def _read_target(self, state):
+        """B's standby binding and release slot, bound to its preparation."""
+        store, prepared = self.store, self.prepared
+        self.target_fd = private_io.open_child_directory(
+            store.fd, bindings.STANDBY
+        )
+        state.callback(os.close, self.target_fd)
+        self.target_routes_fd = private_io.open_child_directory(
+            self.target_fd, "routes"
+        )
+        state.callback(os.close, self.target_routes_fd)
+        names = set(os.listdir(self.target_fd))
+        previous = None
+        if bindings.PREVIOUS in names:
+            previous = image_build._record(self.target_fd, bindings.PREVIOUS)
+        self.preparation = {
+            name: image_build._record(self.target_fd, name)
+            for name in gateway.FILES - {"routes"}
+        }
+        _same(
+            self.preparation["prepared.json"],
+            {
+                key: value
+                for key, value in prepared.items()
+                if key not in {"preparation_reused", "binding"}
+            },
+            "standby_changed",
+        )
+        _require(
+            previous is None
+            or previous.get("release_project") == prepared["release_project"]
+            and previous.get("prepared_sha256")
+            == execution.digest_record(self.preparation["prepared.json"]),
+            "standby_changed",
+        )
+        self.candidate = private_io.read_file(
+            self.target_routes_fd,
+            "candidate.conf",
+            mode=0o600,
+            max_bytes=gateway.MAX_ROUTE_BYTES,
+        )
+        _same(
+            hashlib.sha256(self.candidate).hexdigest(),
+            prepared["route_sha256"],
+            "standby_changed",
+        )
+        self.parents = private_io.open_child_directory(store.fd, "releases")
+        state.callback(os.close, self.parents)
+        self.slot_name = prepared["release_project"].removeprefix(
+            "depositar-ai-"
+        )
+        self.slot = private_io.open_child_directory(
+            self.parents, self.slot_name
+        )
+        state.callback(os.close, self.slot)
+        self.records = {
+            filename: image_build._record(self.slot, filename)
+            for filename in release.FILES
+        }
+        self.completed = self.records["complete.json"]
+        self.lease = self.records["lease.json"]
+        self.compose = self.records["compose.json"]
+        _same(
+            execution.digest_record(self.completed),
+            prepared["release_complete_sha256"],
+            "standby_changed",
+        )
+        _same(
+            execution.digest_record(self.lease),
+            prepared["release_lease_sha256"],
+            "standby_changed",
+        )
+        return previous
+
+    def _read_routed(self, state):
+        """A's binding: what the peer loader verifies, kept for each check."""
+        self.routed_fd = private_io.open_child_directory(
+            self.store.fd, bindings.ROUTED
+        )
+        state.callback(os.close, self.routed_fd)
+        self.routed_routes_fd = private_io.open_child_directory(
+            self.routed_fd, "routes"
+        )
+        state.callback(os.close, self.routed_routes_fd)
+        self.routed_prepared = image_build._record(
+            self.routed_fd, "prepared.json"
+        )
+        _require(
+            self.routed_prepared.get("release_project")
+            == self.pointer["release_project"],
+            "routed_changed",
+        )
+
+    # Checks between steps ------------------------------------------------
+
+    def state_check(self):
+        store, layout = self.store, self.layout
+        inference._source_revision(
+            self.repo, self.revision, self.source_runner
+        )
+        store._check_directory()
+        _same(store.read("active.json"), self.pointer, "pointer_changed")
+        private_io.verify_directory(self.parents, self.root / "releases")
+        private_io.verify_directory(
+            self.slot, self.root / "releases" / self.slot_name
+        )
+        _require(
+            set(os.listdir(self.slot)) == release.FILES, "release_changed"
+        )
+        for filename, value in self.records.items():
+            _same(
+                image_build._record(self.slot, filename),
+                value,
+                "release_changed",
+            )
+        self._check_target(layout)
+        self._check_routed(layout)
+        if self.journal_fd is not None:
+            private_io.verify_directory(
+                self.journal_fd, self.root / bindings.JOURNAL
+            )
+            _require(
+                set(os.listdir(self.journal_fd)) == layout.journal,
+                "journal_changed",
+            )
+            for filename, value in self.journal_records.items():
+                _same(
+                    image_build._record(self.journal_fd, filename),
+                    value,
+                    "journal_changed",
+                )
+        _require(time.monotonic() < self.deadline, "deadline")
+
+    def _check_target(self, layout):
+        private_io.verify_directory(
+            self.target_fd, self.root / layout.target_at
+        )
+        _require(
+            set(os.listdir(self.target_fd)) == layout.target,
+            "standby_changed",
+        )
+        for filename, value in self.preparation.items():
+            _same(
+                image_build._record(self.target_fd, filename),
+                value,
+                "standby_changed",
+            )
+        if layout.target_previous is not None:
+            _same(
+                image_build._record(self.target_fd, bindings.PREVIOUS),
+                layout.target_previous,
+                "standby_changed",
+            )
+        private_io.verify_directory(
+            self.target_routes_fd, self.root / layout.target_at / "routes"
+        )
+        activation._verify_activation_epoch(
+            self.root / layout.target_at,
+            self.activation_fd,
+            self.activation_records,
+            self.probe_fd,
+            self.probe_records,
+        )
+        activation._verify_routes(
+            self.target_routes_fd, self.candidate, self.routes["active"]
+        )
+
+    def _check_routed(self, layout):
+        if layout.routed is None:
+            return
+        private_io.verify_directory(
+            self.routed_fd, self.root / layout.routed_at
+        )
+        _require(
+            set(os.listdir(self.routed_fd)) == layout.routed,
+            "routed_changed",
+        )
+        _same(
+            image_build._record(self.routed_fd, "prepared.json"),
+            self.routed_prepared,
+            "routed_changed",
+        )
+        _require(
+            set(os.listdir(self.routed_routes_fd)) == layout.routed_routes,
+            "routed_changed",
+        )
+        if layout.routed_previous is not None:
+            _same(
+                image_build._record(self.routed_fd, bindings.PREVIOUS),
+                layout.routed_previous,
+                "routed_changed",
+            )
+
+    def publish(self, filename, value):
+        self.state_check()
+        private_io.write_json(
+            self.activation_fd,
+            filename,
+            value,
+            max_bytes=image_build.MAX_RECORD_BYTES,
+        )
+        self.activation_records[filename] = value
+
+    def journal(self, filename, value):
+        self.state_check()
+        private_io.write_json(
+            self.journal_fd,
+            filename,
+            value,
+            max_bytes=image_build.MAX_RECORD_BYTES,
+        )
+        self.journal_records[filename] = value
+        self.layout.journal.add(filename)
+
+    # The switch ----------------------------------------------------------
+
+    def run(self, docker_runner, gpu_runner, http_probe):
+        _require(callable(http_probe), "http_probe_invalid")
+        config, store, context = self.config, self.store, self.context
+        # Switching back: the previous release was built before the latest
+        # image candidate, so its own sealed build is read.
+        switching_back = bindings.standby_is_previous(store)
+        auth = activation._read_authorities(
+            config,
+            store,
+            context,
+            self.repo,
+            self.revision,
+            self.source_runner,
+            own_images=switching_back,
+        )
+        with ExitStack() as state:
+            previous = self._read_target(state)
+            _require(
+                (previous is not None) == switching_back, "standby_changed"
+            )
+            self._read_routed(state)
+            self.layout = _Layout(previous)
+            _same(
+                auth.images["source_manifest_sha256"],
+                self.prepared["source_manifest_sha256"],
+                "standby_changed",
+            )
+            proof = auth.images["images"][gateway_runtime.ROLE]
+            _same(
+                proof, self.prepared["gateway_image_proof"], "standby_changed"
+            )
+            gateway_compose = self.preparation["compose.json"]
+            gateway_runtime._plan(
+                gateway_compose, self.compose, self.lease, proof
+            )
+            native = {
+                field: copy.deepcopy(gateway_compose[field])
+                for field in ("name", "services", "networks")
+            }
+            _require(
+                b"$" not in private_io.canonical(native), "standby_changed"
+            )
+            with ExitStack() as transport:
+                result = self._switch(
+                    state,
+                    transport,
+                    auth,
+                    proof,
+                    native,
+                    gateway_compose,
+                    docker_runner,
+                    gpu_runner,
+                    http_probe,
+                )
+            return self._finish(auth, *result)
+
+    def _verified_host(self, runtime, auth, proof, gpu_runner):
+        """Prove everything once while A still serves."""
+        docker = runtime.docker
+        routed_peer = release_peer.load(
+            self.config,
+            self.store,
+            docker,
+            self.pointer,
+            identity={
+                "project": self.compose["name"],
+                "bundle_id": self.context["bundle"].bundle_id,
+                "manifest_sha256": self.context["plan"]["manifest_sha256"],
+            },
+            source_plan=auth.source_plan,
+            render=runtime.render,
+        )
+        _require(routed_peer is not None, "route_required")
+        host = release._Host(*runtime.host_args, peer=routed_peer)
+        host.lease = self.lease
+        built = activation._gateway_image(
+            docker, auth.source_plan, proof, self.revision
+        )
+        _same(
+            query.verify_authority(self.context, observe_runtime=host.observe),
+            auth.catalog,
+            "authority_changed",
+        )
+        private_proof = host.last[1]
+        _same(
+            {field: self.completed[field] for field in private_proof},
+            private_proof,
+            "release_changed",
+        )
+        inference._gpu(
+            self.config,
+            inference_runtime.ownership_proofs(
+                runtime.gpu_compose, host.last[0], runtime.gpu_images
+            ),
+            gpu_runner,
+        )
+        return routed_peer, built, private_proof
+
+    def _switch(
+        self,
+        state,
+        transport,
+        auth,
+        proof,
+        native,
+        gateway_compose,
+        docker_runner,
+        gpu_runner,
+        http_probe,
+    ):
+        config, store = self.config, self.store
+        runtime = activation._open_runtime(
+            transport,
+            config,
+            store,
+            self.context,
+            self.revision,
+            auth,
+            self.compose,
+            docker_runner=docker_runner,
+            deadline=self.deadline,
+        )
+        docker = runtime.docker
+        routed_peer, built, private_proof = self._verified_host(
+            runtime, auth, proof, gpu_runner
+        )
+
+        def check():
+            activation._check_authorities(
+                config,
+                store,
+                self.context,
+                self.revision,
+                auth,
+                runtime,
+                built,
+            )
+
+        check()
+        self.state_check()
+        _require(
+            docker.max_commands - docker.calls >= REMAINING_COMMANDS,
+            "command_budget",
+        )
+        identity = {
+            **activation._identity(
+                self.revision,
+                self.compose,
+                self.context,
+                auth,
+                self.preparation,
+                native,
+                self.candidate,
+            ),
+            "private_release_proof_sha256": execution.digest_record(
+                private_proof
+            ),
+            "probe_run_id": uuid.uuid4().hex,
+            "active_changed": False,
+            "confers_runtime_authority": False,
+        }
+        self.journal_fd = private_io.open_child_directory(
+            store.fd, bindings.JOURNAL, create=True
+        )
+        state.callback(os.close, self.journal_fd)
+        self.layout.journal = set()
+        self.journal(
+            "intent.json",
+            {
+                "schema_version": 1,
+                "status": "switch_started",
+                "pointer_sha256": execution.digest_record(self.pointer),
+                "from_release_project": self.pointer["release_project"],
+                "from_revision": self.pointer["revision"],
+                "to_release_project": self.compose["name"],
+                "to_revision": self.revision,
+                "to_prepared_sha256": identity["prepared_sha256"],
+                "drain_seconds": DRAIN_SECONDS,
+            },
+        )
+        with phase_timer.phase("gateway_outage"):
+            self._remove_gateway(docker, routed_peer)
+            self._exchange()
+            ids, network, routed = self._start(
+                state,
+                runtime,
+                identity,
+                native,
+                gateway_compose,
+                built,
+                proof,
+                private_proof,
+                routed_peer,
+            )
+            routed_proof = routed.last[1]
+            self.publish(
+                "created.json",
+                {
+                    **identity,
+                    "status": "bootstrap_running",
+                    "proof": routed_proof,
+                },
+            )
+            self.state_check()
+            activation._route(
+                docker,
+                ids[0],
+                self.target_routes_fd,
+                self.candidate,
+                self.state_check,
+                self.routes,
+            )
+            self.publish(
+                "routed.json",
+                {
+                    **identity,
+                    "status": "route_reloaded",
+                    "created_sha256": execution.digest_record(
+                        self.activation_records["created.json"]
+                    ),
+                },
+            )
+        self.probe_fd = private_io.open_child_directory(
+            self.activation_fd, "probe", create=True
+        )
+        state.callback(os.close, self.probe_fd)
+        self.state_check()
+        acceptance, self.probe_records = activation._accept(
+            http_probe,
+            runtime,
+            auth,
+            identity,
+            self.probe_fd,
+            self.root / bindings.ROUTED / "activation/probe",
+        )
+        self.state_check()
+        # The catalog cannot change with a route; one cheap snapshot proves
+        # the new gateway and both releases again.
+        routed.observe()
+        _same(
+            routed.last[1], routed_proof, "runtime_changed_during_acceptance"
+        )
+        inference._gpu(
+            config,
+            inference_runtime.ownership_proofs(
+                runtime.gpu_compose, routed.last[0], runtime.gpu_images
+            ),
+            gpu_runner,
+        )
+        check()
+        runtime.verify_client()
+        transport.close()
+        return identity, routed_proof, acceptance, routed_peer
+
+    def _remove_gateway(self, docker, routed_peer):
+        """Drain and remove A's gateway; its ingress network stays."""
+        docker.call(
+            ["stop", "--time", str(DRAIN_SECONDS), routed_peer.gateway_id],
+            timeout=DRAIN_SECONDS + 30,
+        )
+        docker.call(["rm", routed_peer.gateway_id])
+        _require(
+            runtime_docker.project_inventory(
+                docker, composition.GATEWAY_PROJECT
+            )
+            == ([], {INGRESS}),
+            "gateway_not_removed",
+        )
+        self.journal(
+            "stopped.json",
+            {
+                "schema_version": 1,
+                "status": "gateway_removed",
+                "container_id": routed_peer.gateway_id,
+                "ingress_network_id": routed_peer.ingress_id,
+            },
+        )
+
+    def _move(self, source_fd, name, target_fd, target_name):
+        os.rename(
+            name, target_name, src_dir_fd=source_fd, dst_dir_fd=target_fd
+        )
+        os.fsync(source_fd)
+        os.fsync(target_fd)
+
+    def _exchange(self):
+        """Give B's binding the routed name and keep A's as previous."""
+        store, layout = self.store, self.layout
+        self.state_check()
+        self._move(self.routed_fd, "activation", self.journal_fd, "activation")
+        layout.routed -= {"activation"}
+        layout.journal.add("activation")
+        self._move(
+            self.routed_routes_fd,
+            "active.conf",
+            self.journal_fd,
+            "active.conf",
+        )
+        layout.routed_routes = set(gateway.ROUTES)
+        layout.journal.add("active.conf")
+        if layout.target_previous is not None:
+            self._move(
+                self.target_fd,
+                bindings.PREVIOUS,
+                self.journal_fd,
+                bindings.PREVIOUS,
+            )
+            layout.target -= {bindings.PREVIOUS}
+            layout.target_previous = None
+            layout.journal.add(bindings.PREVIOUS)
+        self.state_check()
+        self._move(store.fd, bindings.ROUTED, self.journal_fd, "from")
+        self._move(store.fd, bindings.STANDBY, store.fd, bindings.ROUTED)
+        self._move(self.journal_fd, "from", store.fd, bindings.STANDBY)
+        layout.target_at, layout.routed_at = bindings.ROUTED, bindings.STANDBY
+        previous = {
+            "schema_version": 1,
+            "status": "previous_binding",
+            "release_project": self.pointer["release_project"],
+            "revision": self.pointer["revision"],
+            "prepared_sha256": execution.digest_record(self.routed_prepared),
+            "activation_complete_sha256": self.pointer[
+                "activation_complete_sha256"
+            ],
+        }
+        self.state_check()
+        private_io.write_json(
+            self.routed_fd,
+            bindings.PREVIOUS,
+            previous,
+            max_bytes=image_build.MAX_RECORD_BYTES,
+        )
+        layout.routed |= {bindings.PREVIOUS}
+        layout.routed_previous = previous
+        self.journal(
+            "exchanged.json",
+            {"schema_version": 1, "status": "bindings_exchanged"},
+        )
+
+    def _start(
+        self,
+        state,
+        runtime,
+        identity,
+        native,
+        gateway_compose,
+        built,
+        proof,
+        private_proof,
+        routed_peer,
+    ):
+        """Start B's gateway on the bootstrap route and prove it."""
+        self.activation_fd = private_io.open_child_directory(
+            self.target_fd, "activation", create=True
+        )
+        state.callback(os.close, self.activation_fd)
+        self.layout.target |= {"activation"}
+        self.publish("intent.json", identity)
+        self.publish("compose.json", native)
+        self.state_check()
+        private_io.write_file(
+            self.target_routes_fd,
+            "active.conf",
+            activation.BOOTSTRAP,
+            max_bytes=gateway.MAX_ROUTE_BYTES,
+        )
+        self.routes["active"] = activation.BOOTSTRAP
+        self.state_check()
+        ids, network = activation._start_gateway(
+            runtime.docker,
+            self.root / bindings.ROUTED,
+            self.state_check,
+            ingress_id=routed_peer.ingress_id,
+        )
+        routed = activation._RoutedHost(
+            *runtime.host_args,
+            gateway_compose=gateway_compose,
+            gateway_image=built,
+            gateway_proof=proof,
+            gateway_id=ids[0],
+            ingress_id=network[0]["Id"],
+            release_proof=private_proof,
+            peer=routed_peer.unrouted(),
+        )
+        routed.lease = self.lease
+        routed.observe()
+        return ids, network, routed
+
+    def _finish(self, auth, identity, routed_proof, acceptance, routed_peer):
+        config, store = self.config, self.store
+        _same(
+            query.read_authority(self.context),
+            auth.catalog,
+            "authority_changed",
+        )
+        _same(
+            credentials.read_api_key_authority(config, store),
+            auth.key,
+            "authority_changed",
+        )
+        self.state_check()
+        result = activation._completion(identity, routed_proof, acceptance)
+        self.publish("complete.json", result)
+        _require(
+            set(self.activation_records) | {"probe"}
+            == activation.ACTIVATION_FILES,
+            "journal_changed",
+        )
+        self.state_check()
+        pointer = activation._pointer(identity, result)
+        store.write("active.json", pointer, replace=True)
+        retired = teardown._retire(
+            store,
+            "switch",
+            [(store.fd, bindings.JOURNAL)],
+            {
+                "from_release_project": routed_peer.project,
+                "to_release_project": identity["release_project"],
+            },
+        )
+        return {
+            **result,
+            "active_changed": True,
+            "activation_performed": True,
+            "previous_release_project": routed_peer.project,
+            "journal_retired": retired,
+        }

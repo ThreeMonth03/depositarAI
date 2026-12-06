@@ -125,6 +125,7 @@ _RELEASE_PEER_CODES = frozenset(
         "release_peer_records_invalid",
         "release_peer_standby_recorded",
         "release_peer_runtime_changed",
+        "release_peer_switch_open",
     }
 )
 
@@ -311,7 +312,6 @@ def _lifecycle_error_policy(_owner):
 # Commands that act on one named target: lifecycle function, its keyword
 # and the option that supplies it.
 _NAMED_TARGETS = {
-    "stop-release": ("stop_release", "slot", "release"),
     "stop-inference": ("stop_inference", "slot", "inference"),
     "withdraw-dataset": ("withdraw_dataset", "dataset_id", "dataset_id"),
     "restore-dataset": ("restore_dataset", "dataset_id", "dataset_id"),
@@ -335,6 +335,10 @@ def _gateway_error_policy(owner):
         from search.operations.deployment.gateway import preparation
 
         return preparation.GatewayError, preparation.ERROR_CODES
+    elif owner == "search.operations.deployment.gateway.switch":
+        from search.operations.deployment.gateway import switch
+
+        return switch.SwitchError, switch.ERROR_CODES
     else:
         from search.operations.deployment.gateway import activation
 
@@ -427,6 +431,10 @@ _ERROR_POLICIES = {
         _GATEWAY_COMMANDS,
         _gateway_error_policy,
     ),
+    "search.operations.deployment.gateway.switch": (
+        frozenset({"switch-gateway"}),
+        _gateway_error_policy,
+    ),
     "search.operations.deployment.payload.restore": (
         frozenset({"restore-product"}),
         _product_error_policy,
@@ -511,7 +519,7 @@ def _operator_error_code(error, command):
 
 def _activation_outcome(error, command):
     if (
-        command not in {"activate-gateway", "up-private"}
+        command not in {"activate-gateway", "switch-gateway", "up-private"}
         or type(error).__module__ != "search.operations.state"
     ):
         return None
@@ -728,10 +736,17 @@ def parser():
         ),
     )
     commands.add_parser(
+        "switch-gateway",
+        help=(
+            "route this checkout's standby binding; the routed release "
+            "keeps running as previous and the outage lasts seconds"
+        ),
+    )
+    commands.add_parser(
         "stop-gateway",
         help=(
             "take the site offline: remove the gateway and retire its "
-            "state and active pointer"
+            "state, active pointer and any interrupted switch"
         ),
     )
     stop = commands.add_parser(
@@ -740,6 +755,14 @@ def parser():
     )
     stop.add_argument(
         "--release", required=True, help="release slot name under releases/"
+    )
+    stop.add_argument(
+        "--end-rollback",
+        action="store_true",
+        help=(
+            "stop the previous release of the last switch; a switch back "
+            "to it is no longer possible"
+        ),
     )
     stop = commands.add_parser(
         "stop-inference",
@@ -1034,6 +1057,10 @@ def _runtime_report(options):
             scanner=options.scanner,
             include_models=not options.external_models,
         )
+    elif options.command == "stop-release":
+        return lifecycle.stop_release(
+            config, slot=options.release, end_rollback=options.end_rollback
+        )
     elif options.command in _NAMED_TARGETS:
         action, keyword, option = _NAMED_TARGETS[options.command]
         return getattr(lifecycle, action)(
@@ -1048,6 +1075,7 @@ def _runtime_report(options):
         "start-release": lifecycle.start_release,
         "prepare-gateway": lifecycle.prepare_gateway,
         "activate-gateway": lifecycle.activate_gateway,
+        "switch-gateway": lifecycle.switch_gateway,
         "build-images": lifecycle.build_images,
         "build-catalog-images": lifecycle.build_catalog_images,
         "prepare-query": lifecycle.prepare_query,

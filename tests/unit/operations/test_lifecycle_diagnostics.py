@@ -11,7 +11,11 @@ import unittest
 from unittest.mock import patch
 
 from search.operations import cli, lifecycle, lifecycle_errors
-from search.operations.deployment.gateway import activation, preparation
+from search.operations.deployment.gateway import (
+    activation,
+    preparation,
+    switch,
+)
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -57,6 +61,12 @@ class ClosedCodeInventoryTests(unittest.TestCase):
                 "GatewayActivationError",
                 "gateway_activation_",
                 activation.ERROR_CODES,
+            ),
+            (
+                "search/operations/deployment/gateway/switch.py",
+                "SwitchError",
+                "gateway_switch_",
+                switch.OWN_CODES,
             ),
         ):
             with self.subTest(path=path):
@@ -135,6 +145,30 @@ class FailureReportTests(unittest.TestCase):
                         self.run_error(command, error),
                     )
 
+    def test_switch_codes_are_reported_for_the_switch_only(self):
+        for code in (
+            "gateway_switch_journal_open",
+            "gateway_switch_open",
+            "gateway_activation_http_probe_invalid",
+            "release_peer_profile_incompatible",
+        ):
+            with self.subTest(code=code):
+                report = self.run_error(
+                    "switch-gateway", switch.SwitchError(code)
+                )
+                self.assertEqual(code, report["error_code"])
+                self.assertEqual("SwitchError", report["error_type"])
+                self.assertFalse(report["active_changed"])
+        report = self.run_error(
+            "switch-gateway", switch.SwitchError("private-detail")
+        )
+        self.assertNotIn("error_code", report)
+        report = self.run_error(
+            "activate-gateway",
+            switch.SwitchError("gateway_switch_journal_open"),
+        )
+        self.assertNotIn("error_code", report)
+
     def test_lifecycle_codes_are_reported(self):
         for code in (
             "product_release_candidate_source_changed",
@@ -184,15 +218,33 @@ class FailureReportTests(unittest.TestCase):
         from search.operations import config as product_config
 
         config = object()
-        for command, function, flag in (
-            ("stop-release", "stop_release", "--release"),
-            ("stop-inference", "stop_inference", "--inference"),
-            ("stop-gateway", "stop_gateway", None),
-            ("retire-receipts", "retire_receipts", None),
+        for command, function, flag, expected in (
+            (
+                "stop-release",
+                "stop_release",
+                "--release",
+                {"slot": "slot-name", "end_rollback": False},
+            ),
+            (
+                "stop-release",
+                "stop_release",
+                "--release slot-name --end-rollback",
+                {"slot": "slot-name", "end_rollback": True},
+            ),
+            (
+                "stop-inference",
+                "stop_inference",
+                "--inference",
+                {"slot": "slot-name"},
+            ),
+            ("stop-gateway", "stop_gateway", None, {}),
+            ("retire-receipts", "retire_receipts", None, {}),
         ):
-            with self.subTest(command=command):
+            with self.subTest(command=command, flag=flag):
                 argv = ["--config", "/private/product.json", command]
-                if flag is not None:
+                if flag is not None and " " in flag:
+                    argv += flag.split()
+                elif flag is not None:
                     argv += [flag, "slot-name"]
                 output = io.StringIO()
                 with (
@@ -205,10 +257,7 @@ class FailureReportTests(unittest.TestCase):
                     redirect_stdout(output),
                 ):
                     self.assertEqual(0, cli.main(argv))
-                if flag is None:
-                    action.assert_called_once_with(config)
-                else:
-                    action.assert_called_once_with(config, slot="slot-name")
+                action.assert_called_once_with(config, **expected)
 
     def test_untrusted_codes_types_and_commands_stay_closed(self):
         class Subclass(preparation.GatewayError):

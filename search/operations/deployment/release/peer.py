@@ -12,7 +12,7 @@ refused.
 from __future__ import annotations
 
 import copy
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import hashlib
 import os
 
@@ -48,6 +48,24 @@ RELEASE_PROOF = (
     "lease_sha256",
 )
 ROLES = ("conversation-api", "filtered-embedding", "web")
+# Closed codes the CLI may report; a test keeps this in step with every
+# literal passed to _require.
+ERROR_CODES = frozenset(
+    "release_peer_" + code
+    for code in (
+        "api_identity_changed",
+        "catalog_not_shared",
+        "image_changed",
+        "images_unverified",
+        "inference_not_shared",
+        "pointer_unsupported",
+        "profile_incompatible",
+        "records_invalid",
+        "runtime_changed",
+        "standby_recorded",
+        "switch_open",
+    )
+)
 
 
 class PeerError(ValueError):
@@ -61,7 +79,12 @@ def _require(condition, code):
 
 @dataclass(frozen=True)
 class Peer:
-    """Routed release A as its own sealed records describe it."""
+    """Release A as its own sealed records describe it.
+
+    A routed peer keeps its gateway and exactly its routed proof. Once a
+    switch removes that gateway, the peer runs on as standby and must keep
+    the release proof it started with.
+    """
 
     pointer: dict
     compose: dict
@@ -75,6 +98,11 @@ class Peer:
     ingress_id: str
     release_proof: dict
     routed_proof: dict
+    routed: bool = True
+
+    def unrouted(self):
+        """The same release after its gateway has been removed."""
+        return replace(self, routed=False)
 
     @property
     def project(self):
@@ -122,7 +150,9 @@ class Peer:
         }
 
     def validate(self, rows, networks, clients, member):
-        """Prove A, still routed, unchanged since its activation."""
+        """Prove A unchanged since its activation, or its start as standby."""
+        if not self.routed:
+            return self._standby(rows, networks, clients, member)
         try:
             proof = gateway_runtime.validate_runtime(
                 self.compose,
@@ -151,6 +181,29 @@ class Peer:
         )
         return proof
 
+    def _standby(self, rows, networks, clients, member):
+        try:
+            proof = release_runtime.validate_runtime(
+                self.compose,
+                self.images,
+                rows,
+                [networks[self.website]],
+                self.lease,
+                catalog_identity=member["catalog_identity"],
+                image_proof=self.image_proof,
+                image_environment=member["image_environment"],
+                catalog_network=member["catalog_network"],
+                shared_clients=clients,
+            )
+        except (release_runtime.ReleaseRuntimeError, client_lease.LeaseError):
+            raise PeerError("release_peer_runtime_changed") from None
+        _require(
+            {key: proof.get(key) for key in RELEASE_PROOF}
+            == self.release_proof,
+            "release_peer_runtime_changed",
+        )
+        return proof
+
 
 def read_pointer(store):
     """Return the active pointer, or None when nothing is routed."""
@@ -169,11 +222,15 @@ def read_pointer(store):
 
 
 def require_standby_free(store, project):
-    """Refuse while the standby binding belongs to another release.
+    """Refuse during a switch, or while another release owns the standby.
 
     That release still runs beside the routed one, so starting this release
     would add a third client.
     """
+    _require(
+        bindings.JOURNAL not in os.listdir(store.fd),
+        "release_peer_switch_open",
+    )
     standby = bindings.standby_release(store)
     _require(
         standby is None or standby["release_project"] == project,
