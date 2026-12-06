@@ -80,6 +80,7 @@ python3 -m unittest -v "${unittest_timing[@]}" \
   search.tests.test_admission \
   search.tests.test_serialization \
   search.tests.test_secrets \
+  search.tests.test_eligibility \
   search.tests.test_local_backend \
   search.tests.test_readiness \
   search.tests.test_fess_catalog \
@@ -117,6 +118,11 @@ python3 -m unittest -v "${unittest_timing[@]}" \
   tests.unit.operations.test_doctor \
   tests.unit.operations.test_cli \
   tests.unit.operations.test_lifecycle \
+  tests.unit.operations.test_lifecycle_diagnostics \
+  tests.unit.operations.test_bounded_json \
+  tests.unit.operations.test_phase_timer \
+  tests.unit.deployment.test_teardown \
+  tests.unit.catalog.test_resource_context \
   tests.unit.operations.test_recovery_boundaries \
   tests.unit.operations.test_private_up \
   tests.unit.operations.test_activation_outcome \
@@ -129,6 +135,8 @@ python3 -m unittest -v "${unittest_timing[@]}" \
   tests.unit.operations.test_metadata_sync \
   tests.unit.operations.test_metadata_storage \
   tests.unit.operations.metadata.test_source \
+  tests.unit.operations.metadata.test_visibility \
+  tests.unit.operations.test_withdrawals \
   tests.unit.operations.documents.test_source \
   tests.unit.operations.documents.test_cache \
   tests.unit.operations.documents.test_derivation \

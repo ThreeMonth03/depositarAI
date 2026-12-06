@@ -207,8 +207,9 @@ Failure receipt 的 `failure_code` 是固定分類：`timeout`、`source_incompl
 保留原始收據與實際指標，先檢查故障，不自動 rollback 或把隔離結果改成成功。
 
 `sync` 的下載範圍是公開 dataset／resource metadata；CSV 欄名與 PDF 節錄需走上述
-離線摘要流程。Metadata snapshot 不能證明來源現在仍公開；目前沒有自動更新排程，
-資料移除或轉私有的處理須另行管理。下載、候選準備、線上切換及備份是不同操作。
+離線摘要流程。Metadata snapshot 不能證明來源現在仍公開；已撤下或轉私有的資料集由
+[撤下清單](DATA_FRESHNESS.md)立即排除，不必重建。下載、候選準備、線上切換及備份是
+不同操作。
 
 全新的 `prepare-index` 會由 sealed source 建置 password-hash helper，將固定來源
 qualified tag 與 immutable image ID 成對傳給內部 bootstrap helper。操作者使用
@@ -347,6 +348,17 @@ recovery。更新到另一版本時，先以 `stop-gateway` 停止現有 gateway
 容器，回報 `teardown_network_shared`，不移除任何東西。`stop-gateway` 的收據以
 `active_changed` 記錄是否移除了 active pointer。
 
+### 撤下資料集
+
+| 命令 | 效果 |
+|---|---|
+| `check-visibility` | 查證來源已不公開的資料集並加入撤下清單，再次公開的自動項目移出；有變更才寫收據；來源異常時不改清單並以 1 結束 |
+| `withdraw-dataset --dataset-id UUID` | 人工撤下一筆 catalog 中的資料集，直到 `restore-dataset` |
+| `restore-dataset --dataset-id UUID` | 從撤下清單移除一筆資料集 |
+
+清單由 conversation API 在每個請求讀取，換版或回退都繼續套用。判定規則、排程與
+故障處理見[資料新鮮度與撤下](DATA_FRESHNESS.md)。
+
 ### timeout、readiness 與併發
 
 | 範圍 | 固定界限與含義 |
@@ -451,6 +463,7 @@ CLI 成功結果以 JSON 寫入 stdout；被捕捉的操作錯誤以安全摘要
 | `2` 且只有 CLI 用法訊息 | 修正參數；不可當成向量 checkpoint |
 | `1`、`blocked` | 修正列出的主機、模型、儲存或權限條件，再執行檢查 |
 | `1`、`failed`／`recovery_required` | 停止後續操作，保留 stderr、state、intent 與 helper/runtime 證據，先查明原因 |
+| `1`、`anomaly` | `check-visibility` 發現過多缺漏，未改撤下清單；先確認來源狀態 |
 | `1`、`deployment_failed` | 公眾入口部署失敗，未自動回退；確認入口已停止，保留 pending，依[公眾入口指南](PUBLIC_ACCESS.md#更新與人工回退)人工回退或重試首次啟動 |
 
 ### 故障診斷與人工停用

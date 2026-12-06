@@ -114,7 +114,7 @@ docker run --rm --network none --user "$(id -u):$(id -g)" --workdir /app \
   --mount "type=bind,src=$project_dir/search/trace,dst=/app/search/trace,readonly" \
   --mount "type=bind,src=$project_dir/search/operations/shared/private_io.py,dst=/app/search/operations/shared/private_io.py,readonly" \
   --mount "type=bind,src=$project_dir/search/catalog/build,dst=/app/search/catalog/build,readonly" \
-  depositar-search-api:ci python -m unittest --durations 25 search.tests.test_http_application search.tests.test_conversation search.tests.test_conversation_calendar search.tests.test_conversation_time search.tests.test_search_web search.tests.test_search_web_trace search.tests.test_search_web_identity search.tests.test_local_backend -v
+  depositar-search-api:ci python -m unittest --durations 25 search.tests.test_http_application search.tests.test_conversation search.tests.test_conversation_calendar search.tests.test_conversation_time search.tests.test_search_web search.tests.test_search_web_trace search.tests.test_search_web_identity search.tests.test_web_overview search.tests.test_local_backend -v
 docker run --rm --network none --user "$(id -u):$(id -g)" --workdir /repo \
   --mount "type=bind,src=$project_dir,dst=/repo,readonly" \
   depositar-search-api:ci python -m unittest --durations 25 \

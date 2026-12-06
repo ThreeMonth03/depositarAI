@@ -12,11 +12,14 @@ from contextlib import redirect_stdout
 import copy
 import io
 import json
+from pathlib import Path
 import sys
+import tempfile
 from types import ModuleType, SimpleNamespace
 import unittest
 from unittest import mock
 
+from search import eligibility
 from search.api.shared.config import CONVERSATION_CONTRACT_VERSION, Settings
 from search.transport.http import HTTPResponse
 from search.catalog.bundle import CatalogBundle
@@ -629,12 +632,16 @@ class WarmupScriptTests(unittest.TestCase):
 
 class APIScriptTests(unittest.TestCase):
     def setUp(self):
+        root = tempfile.TemporaryDirectory()
+        self.addCleanup(root.cleanup)
+        self.eligibility = Path(root.name)
         self.settings = SimpleNamespace(
             revision=REVISION,
             manifest_sha256=MANIFEST,
             rerank_enabled=True,
             bundle_path="/sealed",
             key_file="/secret",
+            eligibility_root=self.eligibility,
         )
         self.version = {
             "revision": REVISION,
@@ -645,6 +652,7 @@ class APIScriptTests(unittest.TestCase):
             "generated_answers": False,
             "dataset_overview": True,
             "filter_scope": "index_prefilter",
+            "eligibility": eligibility.EMPTY.report(),
         }
         self.ready = {"ready": True, "documents": 7, "reranker_ready": True}
 
@@ -734,6 +742,36 @@ class APIScriptTests(unittest.TestCase):
                 )
                 probe._api(value, REVISION, BUNDLE, MANIFEST)
                 self.assertNotIn(PRIVATE, json.dumps(value))
+
+    def test_api_must_apply_the_mounted_withdrawal_list(self):
+        withdrawn = eligibility.encode(
+            2,
+            {
+                "11111111-1111-4111-8111-111111111111": {
+                    "evidence": "manual",
+                    "observed_at": "2026-12-05T12:00:00Z",
+                }
+            },
+        )
+        (self.eligibility / eligibility.FILE_NAME).write_bytes(withdrawn)
+        current = eligibility.parse(withdrawn).report()
+        value, _fixture = self.run_script(
+            [
+                ("/v1/version", 200, {**self.version, "eligibility": current}),
+                ("/readyz", 200, self.ready),
+            ]
+        )
+        self.assertEqual(value, api_ready())
+        # An API still reporting the previous list, or no mount at all,
+        # never becomes ready.
+        stale, _fixture = self.run_script([("/v1/version", 200, self.version)])
+        self.assertIs(stale["api_version_verified"], False)
+        self.settings.eligibility_root = self.eligibility / "absent"
+        missing, fixture = self.run_script(
+            [("/v1/version", 200, {**self.version, "eligibility": current})]
+        )
+        self.assertEqual("api_probe_failed", missing["code"])
+        self.assertIs(missing["api_version_verified"], False)
 
     def test_api_bad_readiness_cannot_become_ready(self):
         for ready in (

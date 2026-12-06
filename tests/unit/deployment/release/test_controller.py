@@ -50,6 +50,10 @@ class Docker:
             self.fixture.assertEqual(
                 set(arguments[-3:]), release.release_runtime.SERVICES
             )
+            # Docker may not create the withdrawal list's mount source.
+            listing = self.fixture.config.state_root / "eligibility"
+            self.fixture.assertTrue(listing.is_dir())
+            self.fixture.assertEqual(0o700, listing.stat().st_mode & 0o777)
             self.started = True
             if self.fail_up:
                 raise ValueError("PRIVATE_SENTINEL compose failed")

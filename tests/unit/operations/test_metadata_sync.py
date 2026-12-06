@@ -939,6 +939,27 @@ class CatalogSyncTests(unittest.TestCase):
         )
         self.assertEqual(previous, self.pointer().read_bytes())
 
+    def test_new_and_changed_datasets_are_classified_by_id(self):
+        first = self.sync()
+        # A rename keeps the UUID, so it is a change, not a removal plus an
+        # addition.
+        self.rows = [
+            dataset(name="renamed-dataset", title="Renamed"),
+            dataset(2),
+            dataset(3),
+        ]
+        report = self.sync(baseline=self.baseline(first))
+        diff = report["diff"]
+        self.assertEqual("review_required", diff["status"])
+        self.assertEqual([dataset(3)["id"]], diff["added"])
+        self.assertEqual([], diff["missing"])
+        self.assertEqual(
+            [dataset()["id"]], [row["dataset_id"] for row in diff["changed"]]
+        )
+        self.assertIn("title", diff["changed"][0]["fields"])
+        self.assertEqual(1, diff["unchanged_count"])
+        self.assertFalse(report["promotion_allowed"])
+
     def test_missing_metadata_remains_review_not_confirmed_withdrawal(self):
         first = self.sync()
         self.rows.pop()

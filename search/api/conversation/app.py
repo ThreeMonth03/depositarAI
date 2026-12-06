@@ -8,10 +8,12 @@ from rest_framework.response import Response
 
 from search.http.application import application
 from search.http.views import APIView
+from search.eligibility import EligibilityError
 
 from ..shared.config import CONVERSATION_CONTRACT_VERSION, Settings
 from ..shared.admission import Busy, Slots
 from ..shared.backend import BackendFailure
+from ..shared.catalog import withdrawals
 from ..shared.readiness import BackendReadiness
 from ..shared.middleware import BoundaryMiddleware, error_details
 from .contract import OverviewRequest, TurnRequest
@@ -55,7 +57,13 @@ def create_app(settings=None, backend=None):
     class Version(PrivateView):
         http_method_names = ["get"]
 
-        async def get(self, _request):
+        async def get(self, request):
+            try:
+                eligibility = withdrawals(settings).report()
+            except EligibilityError:
+                return error_response(
+                    503, request.scope["state"]["request_id"]
+                )
             return Response(
                 {
                     "revision": settings.revision,
@@ -68,6 +76,8 @@ def create_app(settings=None, backend=None):
                     "generated_answers": False,
                     "dataset_overview": True,
                     "filter_scope": "index_prefilter",
+                    # Release acceptance compares this with the state file.
+                    "eligibility": eligibility,
                 }
             )
 

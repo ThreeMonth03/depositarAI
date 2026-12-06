@@ -209,6 +209,7 @@ def _path(value, *, target=False, tls_targets=()):
             for root in (
                 PurePosixPath("/run/secrets"),
                 PurePosixPath("/run/index"),
+                PurePosixPath("/run/eligibility"),
             )
         )
     )

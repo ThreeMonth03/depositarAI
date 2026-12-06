@@ -42,6 +42,50 @@ def literal_run_blocks(source: str) -> list[str]:
     return blocks
 
 
+# Test modules that CI deliberately does not run, with the reason.
+CI_OPT_IN_TESTS = {
+    # Builds and runs the extractor image; see RESOURCE_PROFILES.md.
+    "tests.integration.documents.test_extractor": (
+        "DEPOSITAR_TEST_DOCUMENT_EXTRACTOR_RUNTIME"
+    ),
+}
+
+
+class TestInventoryTests(unittest.TestCase):
+    def test_every_test_module_is_named_by_a_ci_command(self) -> None:
+        commands = "\n".join(
+            path.read_text(encoding="utf-8")
+            for pattern in (
+                "scripts/*.sh",
+                "scripts/ci/*.sh",
+                ".github/workflows/*.yml",
+            )
+            for path in sorted(ROOT.glob(pattern))
+        )
+        modules = sorted(
+            ".".join(path.relative_to(ROOT).with_suffix("").parts)
+            for root in ("search/tests", "tests")
+            for path in (ROOT / root).rglob("test_*.py")
+        )
+        self.assertGreater(len(modules), 100)
+        for module in modules:
+            with self.subTest(module=module):
+                named = re.search(
+                    r"(?<![\w.])" + re.escape(module) + r"(?![\w.])",
+                    commands,
+                )
+                if module in CI_OPT_IN_TESTS:
+                    self.assertIsNone(named)
+                    source = (
+                        ROOT / (module.replace(".", "/") + ".py")
+                    ).read_text(encoding="utf-8")
+                    self.assertIn(CI_OPT_IN_TESTS[module], source)
+                else:
+                    self.assertIsNotNone(
+                        named, "no CI command runs this module"
+                    )
+
+
 class WorkflowSyntaxTests(unittest.TestCase):
     def test_feature_updates_use_pr_ci_without_duplicate_push_runs(
         self,

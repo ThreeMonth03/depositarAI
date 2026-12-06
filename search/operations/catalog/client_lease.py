@@ -377,8 +377,9 @@ def _mount_plan(lease, expected):
         "/run/secrets/index_query_password",
         "/run/index/binding.json",
         "/run/index/root-ca.pem",
+        "/run/eligibility",
     }
-    if type(volumes) is not list or len(volumes) != 5:
+    if type(volumes) is not list or len(volumes) != 6:
         raise LeaseError("catalog_client_mount_plan_invalid")
     sources = {}
     for mount in volumes:
@@ -411,6 +412,7 @@ def _mount_plan(lease, expected):
         / "index-query-password",
         "/run/index/binding.json": query_root / "binding.json",
         "/run/index/root-ca.pem": work / "data/opensearch/config/root-ca.pem",
+        "/run/eligibility": state / "eligibility",
     }
     if (
         query_root.name != "query-access"
@@ -651,8 +653,8 @@ def _check_mounts(mounts, row):
                 )
             )
     if (
-        len(binds) != 5
-        or len(set(binds)) != 5
+        len(binds) != len(mounts)
+        or len(set(binds)) != len(binds)
         or set(binds) != mounts
         or temporary not in ([], [("/tmp", True)])
     ):
@@ -1027,6 +1029,7 @@ def _check_core_catalog_paths(core_plan, lease, release_compose):
             / "index-query-password",
             "/run/index/binding.json": query_root / "binding.json",
             "/run/index/root-ca.pem": data / "opensearch/config/root-ca.pem",
+            "/run/eligibility": state / "eligibility",
         }.items()
     }
     if (

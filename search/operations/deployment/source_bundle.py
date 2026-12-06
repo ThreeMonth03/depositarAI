@@ -75,7 +75,7 @@ COMMON = _paths(
     "search/",
     "__init__.py serialization.py secrets.py transport/__init__.py "
     "transport/http.py transport/version.py "
-    "model_policy.py scope.py",
+    "model_policy.py scope.py eligibility.py",
 )
 HTTP = _paths(
     "search/http/",
@@ -175,10 +175,10 @@ API_PATTERNS = (
 RECIPES = {
     "conversation-api": {
         "dockerfile": "deploy/docker/api/Dockerfile",
-        "dockerfile_sha256": "b9ca8a8d685a585bf35fc25c41ce0f98"
-        "b0e4917c4145584c51209d6f20acc5b7",
-        "dockerignore_sha256": "ffd1200d640569735ed1997397cd12e7"
-        "aafb78a5427a2720c50e85797f7e96fb",
+        "dockerfile_sha256": "83b8943c79bdf018da98c731300d2d51"
+        "d0d5924900afd7cbf7a40e00ecb97004",
+        "dockerignore_sha256": "b739467379e2df4a5a65da51bd394055"
+        "49bd8c3bf9575d5debac97a9e040af8d",
         "bases": (PYTHON_BASE,),
         "inputs": COMMON
         | HTTP

@@ -35,6 +35,7 @@ from search.operations.deployment.release import (
     runtime as release_runtime,
 )
 from search.operations.deployment import runtime_docker, source_bundle
+from search import eligibility
 from search.operations.shared import private_io
 from search.operations.shared import phase_timer
 from search.operations.state import StateStore
@@ -865,6 +866,13 @@ def _start_services(config, inputs, parent_fd, slot_fd, name, gpu_runner):
     _require_no_runtime(docker, compose)
     private_io.verify_directory(parent_fd, parent)
     private_io.verify_directory(slot_fd, parent / name)
+    # Docker must not create mount sources; an empty directory means
+    # nothing has been withdrawn yet.
+    os.close(
+        private_io.open_directory(
+            config.state_root / eligibility.DIRECTORY, create=True
+        )
+    )
     docker.call(
         [
             *prefix,

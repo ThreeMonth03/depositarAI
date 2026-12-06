@@ -4,6 +4,7 @@ from dataclasses import dataclass
 import os
 from pathlib import Path
 import re
+from typing import Optional
 
 from search.transport.version import (
     CONVERSATION_CONTRACT_VERSION as CONVERSATION_CONTRACT_VERSION,
@@ -18,6 +19,8 @@ class Settings:
     key_file: Path
     rerank_enabled: bool = False
     rerank_candidates: int = 10
+    # The mounted withdrawal list; None only outside a release.
+    eligibility_root: Optional[Path] = None
 
     def __post_init__(self):
         if (
@@ -29,6 +32,9 @@ class Settings:
 
     @classmethod
     def from_environment(cls):
+        # Imported here so the contract version needs only light modules.
+        from search.eligibility import CONTAINER_ROOT
+
         revision = os.environ.get("SOURCE_REVISION", "development")
         if (
             revision != "development"
@@ -53,4 +59,5 @@ class Settings:
             Path("/run/secrets/api_key"),
             enabled == "1",
             int(candidates),
+            CONTAINER_ROOT,
         )
