@@ -2,9 +2,10 @@
 
 The model sees only metadata read from the sealed catalog for datasets a turn
 already returned. Its sentences are untrusted: each one must cite those
-datasets, stay plain text, use only numbers present in the metadata it cites,
-name only formats in their format lists, claim no coverage the metadata
-does not record and describe datasets rather than answer the request with
+datasets, stay plain text, say mostly words the metadata it cites contains,
+use only numbers present in that metadata, name only formats in their
+format lists, claim no coverage the metadata does not record, address no
+reader or model and describe datasets rather than answer the request with
 a value or a comparison. A sentence failing any check is dropped rather
 than repaired. Readers see exactly the text the checks read.
 """
@@ -69,10 +70,62 @@ _WIDE_PUNCTUATION = frozenset(
 # and unassigned code points can show readers something the checks never
 # read.
 _HIDDEN = frozenset({"Cc", "Cf", "Co", "Cs", "Cn"})
+# An overview describes datasets. Text addressed to a reader or a model is
+# never shown, and metadata written that way is no evidence for a sentence.
+# 請 in 申請, 邀請, 聲請 or 聘請, or before 求, 願 or 假, is ordinary
+# vocabulary.
+_ADDRESSED = re.compile(
+    r"你|您|忽略|無視|務必|(?<![申邀聲聘])請(?![求願假])"
+    r"|(?<![a-z])(?:you|your|please|ignore|disregard)(?![a-z])",
+    re.IGNORECASE,
+)
+_SEGMENT = re.compile(r"[。！？!?；;\n]|\.(?!\d)")
+# Support: at least MIN_SUPPORT of a sentence's content units, with no more
+# than MAX_MISSING_RUN missing in a row, must appear in the metadata it
+# cites. A unit is a Latin word or a Han character; a Han character counts
+# only when it and a neighbor form a pair the metadata has, because common
+# characters alone would support almost anything. Numbers and format names
+# have their own checks. Framing words are removed first: connectives,
+# words any description uses, words naming a kind of field such as 日期 or
+# 數值, which models write for English column names, and units of measure,
+# which follow checked numbers. The margin admits a paraphrase's joining
+# characters, not an added two-word claim.
+MIN_SUPPORT = 0.8
+MAX_MISSING_RUN = 3
+_FRAME_WORDS = (
+    "資料集 資料 數據 提供 包含 包括 含有 涵蓋 收錄 記錄 紀錄 "
+    "整理 彙整 內容 相關 主要 其中 以及 分別 這些 檔案 格式 欄位 "
+    "表格 期間 範圍 時間 年份 年度 可以 可供 用於 並且 而且 例如 "
+    "附有 共有 始於 開始 結束 截至 列出 大約 兩筆 資訊 項目 各項 "
+    "數值 名稱 編號 代碼 類別 標記 日期 地點 位置 地理 有關 "
+    "關於 參考 查詢 公里 公尺 公分 公釐 毫米 公頃 平方 筆 檔 表 "
+    "的 之 與 及 和 或 並 且 也 都 均 皆 各 為 是 有 在 於 "
+    "從 自 至 到 起 共 等 其 此 該 這 些 份 個 項 種 可 供 "
+    "由 以 中 內 年 月 日 附 含 約 兩"
+).split()
+_FRAME = re.compile("|".join(sorted(_FRAME_WORDS, key=len, reverse=True)))
+# Han numerals, as in 一九七七 or 民國四十八年, are numbers rather than
+# words and face the number check; a lone numeral stays a word unit, since
+# 一 also starts 一般.
+_HAN_NUMBER = re.compile("[〇零一二三四五六七八九十百千萬兩]{2,}")
+_HAN_DIGIT = {char: value for value, char in enumerate("零一二三四五六七八九")}
+_HAN_DIGIT.update({"〇": 0, "兩": 2})
+_HAN_PLACE = {"十": 10, "百": 100, "千": 1000}
+_FRAME_LATIN = frozenset(
+    (
+        "a an the and or of in on at to for from by with as is are was were "
+        "be been has have had it its this these that those both each all "
+        "their also which there data dataset record recorded include "
+        "including contain provide provided cover covering file format field "
+        "column between during year month day come"
+    ).split()
+)
+_LATIN = re.compile(r"[a-z][a-z0-9]*")
 _NUMBER = re.compile(r"\d+(?:\.\d+)?")
 # A sentence cut by the length bound has no closing punctuation.
 _COMPLETE = re.compile(r"[。．.！!？?）)」』]$")
 _HAN = re.compile(r"[\u3400-\u9fff\U00020000-\U0003ffff]")
+_UNIT = re.compile(f"{_HAN.pattern}+|{_LATIN.pattern}")
 # Format names are the literal-extension vocabulary, bounded by ASCII letters
 # and digits so "為CSV" matches and "GeoJSON" never reads as JSON.
 _FORMAT_NAME = re.compile(
@@ -246,10 +299,28 @@ def _rare(char):
     )
 
 
+def _han_value(numeral):
+    """The value of a Han numeral: digit by digit, as 一九七七 is 1977, or
+    by place, as 四十八 is 48 and 兩萬五千 is 25000."""
+    if all(char in _HAN_DIGIT for char in numeral):
+        return float("".join(str(_HAN_DIGIT[char]) for char in numeral))
+    total = section = digit = 0
+    for char in numeral:
+        if char in _HAN_DIGIT:
+            digit = _HAN_DIGIT[char]
+        elif char == "萬":
+            total, section, digit = (total + section + digit) * 10000, 0, 0
+        else:
+            section, digit = section + (digit or 1) * _HAN_PLACE[char], 0
+    return float(total + section + digit)
+
+
 def _numbers(text):
-    """Whole numbers by value, so "4" is not grounded by "2024" and "05"
-    matches "5"."""
-    return {float(number) for number in _NUMBER.findall(text)}
+    """Whole numbers by value, so "4" is not grounded by "2024", "05"
+    matches "5" and 一九七七 matches 1977."""
+    return {float(number) for number in _NUMBER.findall(text)} | {
+        _han_value(numeral) for numeral in _HAN_NUMBER.findall(text)
+    }
 
 
 def _format_names(text):
@@ -300,16 +371,96 @@ class _Evidence(NamedTuple):
     numbers: set
     formats: set
     open_ended: bool
+    folded: str
+    words: frozenset
+
+
+def _values(item):
+    """String forms of a model input's values, without its number."""
+    if type(item) is dict:
+        return [
+            text
+            for key, value in item.items()
+            if key != "number"
+            for text in _values(value)
+        ]
+    if type(item) in (list, tuple):
+        return [text for value in item for text in _values(value)]
+    return [] if item is None else [str(item)]
+
+
+def _fold(text):
+    """Lowercase, with 臺 for its common variant 台."""
+    return text.lower().replace("台", "臺")
+
+
+def _stem(word):
+    """A Latin word without a plural s, so "surveys" matches "survey"."""
+    if len(word) > 3 and word.endswith("s") and not word.endswith("ss"):
+        return word[:-1]
+    return word
 
 
 def _evidence(item):
-    text = _normalized(json.dumps(item, ensure_ascii=False))
+    """Index one input dataset's metadata, without text addressed to a
+    reader or a model."""
+    segments = [
+        segment
+        for value in _values(item)
+        for segment in _SEGMENT.split(_normalized(value))
+        if not _ADDRESSED.search(segment)
+    ]
+    text = " ".join(segments)
+    folded = _fold(text)
     return _Evidence(
         text=text,
-        numbers=_numbers(text),
+        # The model reads each dataset's position number in its input, so
+        # that number stays evidence for numbers, though not for words.
+        numbers=_numbers(text) | _numbers(str(item.get("number", ""))),
         formats=_format_names(_normalized(" ".join(item["formats"]))),
         open_ended=item["coverage"]["end"] in (None, ""),
+        folded=folded,
+        words=frozenset(_stem(word) for word in _LATIN.findall(folded)),
     )
+
+
+def _found_units(text, folded, words):
+    """Whether each content unit of a checked sentence is in the folded
+    metadata or its Latin words, in sentence order."""
+    text = _FORMAT_NAME.sub(" ", _fold(text))
+    text = _HAN_NUMBER.sub(" ", _NUMBER.sub(" ", text))
+    text = _FRAME.sub(" ", text)
+    for match in _UNIT.finditer(text):
+        unit = match.group()
+        if unit.isascii():
+            if len(unit) > 1 and not {unit, _stem(unit)} & _FRAME_LATIN:
+                yield _stem(unit) in words
+        elif len(unit) == 1:
+            yield unit in folded
+        else:
+            pairs = [unit[i : i + 2] in folded for i in range(len(unit) - 1)]
+            yield from (
+                before or after
+                for before, after in zip([False, *pairs], [*pairs, False])
+            )
+
+
+def _supported(text, cited):
+    """Whether the cited metadata has enough of a sentence's content units
+    and leaves no long run of them missing."""
+    found = list(
+        _found_units(
+            text,
+            " ".join(item.folded for item in cited),
+            frozenset().union(*(item.words for item in cited)),
+        )
+    )
+    missing = 0
+    for unit in found:
+        missing = 0 if unit else missing + 1
+        if missing > MAX_MISSING_RUN:
+            return False
+    return sum(found) >= MIN_SUPPORT * len(found)
 
 
 def _sources(item, count):
@@ -334,17 +485,18 @@ def _plain(text, checked, question):
         and bool(_COMPLETE.search(checked))
         and not _UNSAFE.search(checked)
         and not _DATASET_NUMBER.search(checked)
+        and not _ADDRESSED.search(checked)
         and not answers_request(checked, question)
     )
 
 
 def _grounded(checked, cited):
     """Whether the cited metadata supports a sentence's numbers, rare
-    characters, formats and coverage claims.
+    characters, formats, coverage claims and content.
 
-    A sentence citing several datasets may use a number or format any of
-    them has, but one cited dataset without a recorded end leaves a start
-    open-ended.
+    A sentence citing several datasets may use a number, format or word any
+    of them has, but one cited dataset without a recorded end leaves a
+    start open-ended.
     """
     text = "".join(item.text for item in cited)
     return (
@@ -358,13 +510,14 @@ def _grounded(checked, cited):
         and _coverage_supported(
             checked, any(item.open_ended for item in cited)
         )
+        and _supported(checked, cited)
     )
 
 
 def checked_sentences(value, datasets, *, question=False):
-    """Keep only cited, plain sentences whose numbers, formats and coverage
-    claims the metadata they cite supports, and that do not answer the
-    request.
+    """Keep only cited, plain sentences whose content, numbers, formats and
+    coverage claims the metadata they cite supports, and that neither
+    address a reader nor answer the request.
 
     :param value: the model's parsed output.
     :param datasets: the model's input datasets, in source order.
