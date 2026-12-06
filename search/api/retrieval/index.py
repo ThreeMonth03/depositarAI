@@ -18,7 +18,12 @@ import stat
 import urllib.request
 
 from .metadata import card_coverage
-from .results import METADATA_FIELDS, RANKING, ValidatedSearch
+from .results import (
+    MAX_RETRIEVED,
+    METADATA_FIELDS,
+    RANKING,
+    ValidatedSearch,
+)
 from .query import retrieval_query
 from search.transport.http import HTTPRequest, UrllibTransport, _NoRedirect
 
@@ -263,7 +268,10 @@ def search(payload, settings):
     }:
         raise ValueError("index request shape")
     query = normalize_query(payload["query"])
-    if type(payload["top_k"]) is not int or not 1 <= payload["top_k"] <= 20:
+    if (
+        type(payload["top_k"]) is not int
+        or not 1 <= payload["top_k"] <= MAX_RETRIEVED
+    ):
         raise ValueError("index top_k bound")
     conditions = payload["conditions"]
     validate_conditions(conditions)

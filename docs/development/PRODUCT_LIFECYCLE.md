@@ -822,7 +822,7 @@ bundle 為基準、略過 TTL）、`stage-catalog` 其餘步驟、`prepare-query
 | 私有模型暖機 | 共用 300 秒；scope 最多 120 秒、planner 最多 180 秒 |
 | conversation turn | `Slots(1)`，每個 API process 一次一個 turn；整輪最多 120 秒 |
 | backend readiness | `Slots(1)`，單次 probe 最多 25 秒；只快取成功結果 30 秒 |
-| reranker 排序 | GPU 一次一個排序；請求最多等 2 秒才回 busy，API 在同一個 8 秒期限內重問，見[兩個 release 共用 reranker](#兩個-release-共用-reranker) |
+| reranker 排序 | GPU 一次一個排序；請求最多等 2 秒才回 busy，API 在一輪排序共用的 8 秒期限內重問，見[兩個 release 共用 reranker](#兩個-release-共用-reranker) |
 
 process health、backend readiness、GPU residency 與完整 HTTP 搜尋各檢查不同條件。
 不要以增加 API workers、重試使用者請求或延長搜尋 timeout 來掩蓋冷啟動／ownership 問題；
@@ -837,7 +837,7 @@ process health、backend readiness、GPU residency 與完整 HTTP 搜尋各檢�
 | 層 | 行為 | 上限 |
 |---|---|---|
 | reranker | 通過驗證的請求等待 GPU 鎖；等不到就回 503 `{"error": "busy"}`，這時沒有執行推論 | `LOCK_WAIT_S` 2 秒。加上 6 秒推論預算不超過 API 的 8 秒期限，所以等到鎖的請求仍能在期限內回覆；9 秒 watchdog 從取得鎖才開始計時 |
-| conversation API | 只有 reranker 自己的 busy 回覆會重問，間隔 0.25、0.5、1 秒；仍忙碌時保留檢索順序並回報 `rerank_busy`。逾時與其他錯誤不重問，分別回報 `rerank_timeout`、`rerank_unavailable` | 每段排序共用 8 秒（`REQUEST_DEADLINE_S`），每次重問只拿剩下的時間；剩下的時間容不下 reranker 的 2 秒等待就不再重問 |
+| conversation API | 只有 reranker 自己的 busy 回覆會重問，間隔 0.25、0.5、1 秒；仍忙碌時保留檢索順序並回報 `rerank_busy`。逾時與其他錯誤不重問，分別回報 `rerank_timeout`、`rerank_unavailable` | 一輪搜尋的所有排序呼叫（每次最多 20 筆）共用 8 秒（`REQUEST_DEADLINE_S`），後面的呼叫與每次重問只拿剩下的時間；剩下的時間容不下 reranker 的 2 秒等待就不再重問，用完就回報 `rerank_timeout` |
 | release 驗收 | 排序因 `rerank_busy` 退回的那一輪，和 `degraded` 一樣以下一個 session 版本重送 | 兩者共用 5 次重送與 90 秒；最後採用的那一輪仍須 `rerank_status` 為 `applied`，其他退回原因立即失敗 |
 
 這些等待都在既有期限內，不延長搜尋 timeout，也不用來掩蓋冷啟動或 GPU ownership 問題。

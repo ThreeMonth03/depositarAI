@@ -221,6 +221,13 @@ AND 合併，卡片的 `condition_parts` 另列 `extensions`。
 沒有條件時為 `none`。每路檢索及合併候選都有上限，不能宣稱找齊所有符合條件的
 資料。`condition_counts` 只計本輪候選，不能當成整個 catalog 的命中數。
 
+每路最多取 20 筆。RRF 依兩路名次合併，合併後的前 20 筆大約是每路的前一半，只有
+一路排在後段的資料（例如只有關鍵字命中、排第 17 名）會被截掉。因此啟用 reranker
+時，API 取合併後最多 40 筆，每次最多 20 筆分次送 reranker，依分數合併後保留前
+20 筆作為本輪候選；`candidate_count` 與 `condition_counts` 只計保留的候選。
+Reranker 未執行或故障時，保留合併順序的前 20 筆，與只取 20 筆相同；一般搜尋
+（`degraded`）不送 reranker，只取 20 筆。
+
 `ranking` 為 `opensearch-haystack-rrf`，已啟用的 reranker 完成重排後為
 `nvidia-rerank`。Reranker 故障時保留 RRF 排序並回報降級，呼叫端應查看
 `rerank_status`／warnings。查詢不經過 Fess；Fess 負責資料匯入、inventory
