@@ -592,6 +592,9 @@ def model_plan_schema(
                     {"type": "string", "enum": ["clear"]},
                 ]
             }
+        # Required in generation, so a model cannot drop a change by
+        # omitting the field; recorded plans without it still read as keep.
+        branch["required"] = sorted({*branch["required"], "extensions"})
         if action in {"clarify", "reject"}:
             fields["topic"] = {"type": "null"}
             for key in ("time", "formats", "extensions"):
