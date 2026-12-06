@@ -726,6 +726,7 @@ def _runtime_inputs(
         "active_changed": False,
     }
     pointer = _peer_step(release_peer.read_pointer, store)
+    _peer_step(release_peer.require_standby_free, store, compose["name"])
     peer = _peer_step(
         release_peer.load,
         config,

@@ -214,6 +214,20 @@ class TeardownTests(unittest.TestCase):
                 manifest_sha256="c" * 64,
             )
 
+    def standby(self, release_project):
+        """Record the standby binding prepared for a release."""
+        with locked_state(self.config) as store:
+            standby = private_io.open_child_directory(
+                store.fd, "gateway-standby", create=True
+            )
+            private_io.write_json(
+                standby,
+                "intent.json",
+                {"release_project": release_project, "revision": REVISION},
+                max_bytes=1 << 20,
+            )
+            os.close(standby)
+
     def receipt(self, store, number, name, status, **fields):
         value = {
             "schema_version": 1,
@@ -377,6 +391,48 @@ class TeardownTests(unittest.TestCase):
         self.assertEqual(
             ["0001-gateway", "0002-release"], self.names("retired")
         )
+
+    def test_release_stop_retires_its_standby_binding(self):
+        routed, _, _ = self.release(OTHER_RELEASE)
+        self.gateway(routed)
+        project, _, _ = self.release()
+        self.standby(project)
+        self.stop("stop_release", slot=RELEASE)
+        self.assertNotIn("gateway-standby", self.names())
+        self.assertEqual(
+            ["gateway-standby", RELEASE, "retired.json"],
+            self.names("retired", "0001-release"),
+        )
+        self.assertIn("gateway", self.names())
+        self.assertIn("active.json", self.names())
+
+    def test_another_releases_standby_binding_stays(self):
+        routed, _, _ = self.release(OTHER_RELEASE)
+        self.gateway(routed)
+        self.release()
+        self.standby("depositar-ai-release-other")
+        self.stop("stop_release", slot=RELEASE)
+        self.assertIn("gateway-standby", self.names())
+
+    def test_gateway_stop_retires_the_standby_binding_too(self):
+        routed, _, _ = self.release(OTHER_RELEASE)
+        self.gateway(routed)
+        project, _, _ = self.release()
+        self.standby(project)
+        self.stop("stop_gateway")
+        self.assertEqual(
+            [
+                "active.json",
+                "gateway",
+                "gateway-standby",
+                "op-" + "1" * 32 + ".json",
+                "retired.json",
+            ],
+            self.names("retired", "0001-gateway"),
+        )
+        self.assertNotIn("gateway-standby", self.names())
+        # Neither release is routed or bound now.
+        self.stop("stop_release", slot=RELEASE)
 
     def test_gateway_stop_without_gateway_state_is_refused(self):
         self.refused("gateway_absent", "stop_gateway")

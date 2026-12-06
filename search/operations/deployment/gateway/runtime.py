@@ -109,16 +109,7 @@ def _plan(gateway, release, lease, image_proof):
             }
         ],
         "volumes": [composition._mount(route_root, "/etc/nginx/routes")],
-        "healthcheck": composition._health(
-            [
-                "CMD",
-                "wget",
-                "-q",
-                "-O",
-                "/dev/null",
-                "http://127.0.0.1:8080/healthz",
-            ]
-        ),
+        "healthcheck": composition.gateway_health(),
     }
     _require(
         _same(gateway["services"][ROLE], expected), "service_plan_invalid"

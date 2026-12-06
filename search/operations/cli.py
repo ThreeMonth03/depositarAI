@@ -123,6 +123,7 @@ _RELEASE_PEER_CODES = frozenset(
         "release_peer_pointer_unsupported",
         "release_peer_profile_incompatible",
         "release_peer_records_invalid",
+        "release_peer_standby_recorded",
         "release_peer_runtime_changed",
     }
 )

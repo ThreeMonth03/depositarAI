@@ -291,6 +291,22 @@ class CompositionTests(unittest.TestCase):
         )
         self.assertEqual(18083, LOOPBACK_PORT)
 
+    def test_only_the_gateway_probes_every_second_while_it_starts(self):
+        """A switched gateway is healthy in about a second, not 20 s."""
+        result = self.render()
+        intervals = {
+            (plane, name): service["healthcheck"].get("start_interval")
+            for plane in ("inference", "release", "gateway")
+            for name, service in result[plane]["services"].items()
+            if "healthcheck" in service
+        }
+        self.assertEqual("1s", intervals.pop(("gateway", "web-nginx")))
+        self.assertEqual({None}, set(intervals.values()))
+        health = result["gateway"]["services"]["web-nginx"]["healthcheck"]
+        self.assertEqual(
+            ("20s", "30s"), (health["interval"], health["start_period"])
+        )
+
     def test_exact_uuid_allocation_is_disjoint_one_two_one(self):
         services = self.render()["inference"]["services"]
         expected = {

@@ -9,6 +9,7 @@ import re
 import stat
 
 from search.operations.deployment.composition import GATEWAY_PROJECT
+from search.operations.deployment.gateway import bindings
 from search.operations.shared import private_io
 from search.operations.state import MAX_BYTES
 from search.serialization import strict_json
@@ -31,6 +32,7 @@ _APP_DIRECTORIES = {
     "inference",
     "releases",
     "gateway",
+    "gateway-standby",
 }
 _APP_RECORDS = {
     "image-candidate.json",
@@ -209,6 +211,20 @@ def _activation_evidence(store, operations, names, reasons):
     return active
 
 
+def _standby_evidence(store, names, active, reasons):
+    """Name the standby binding's release; it needs a routed release."""
+    if bindings.STANDBY not in names:
+        return None
+    try:
+        standby = bindings.standby_release(store)
+    except (OSError, ValueError, TypeError, RecursionError):
+        reasons.add("standby_record_invalid")
+        return None
+    if active is None:
+        reasons.add("standby_without_route")
+    return standby
+
+
 def classify_local_state(store, operations):
     """Return a local summary; failed or ambiguous evidence requires
     recovery.
@@ -236,6 +252,7 @@ def classify_local_state(store, operations):
         ):
             reasons.add("artifact_invalid")
     active = _activation_evidence(store, operations, names, reasons)
+    standby = _standby_evidence(store, names, active, reasons)
     if reasons:
         status = "recovery_required"
     elif active is not None:
@@ -249,5 +266,6 @@ def classify_local_state(store, operations):
     return {
         "status": status,
         "active_release": active,
+        "standby_release": standby,
         "recovery_reasons": sorted(reasons),
     }

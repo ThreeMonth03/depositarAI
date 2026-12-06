@@ -580,7 +580,7 @@ def _activate(
             {
                 key: value
                 for key, value in prepared.items()
-                if key != "preparation_reused"
+                if key not in {"preparation_reused", "binding"}
             },
         )
         gateway_compose = preparation["compose.json"]

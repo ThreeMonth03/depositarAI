@@ -18,6 +18,7 @@ import os
 
 from search.operations.catalog import client_lease, execution
 from search.operations.deployment import composition
+from search.operations.deployment.gateway import bindings
 from search.operations.deployment.gateway import preparation as gateway
 from search.operations.deployment.gateway import runtime as gateway_runtime
 from search.operations.deployment.images import authority as image_evidence
@@ -165,6 +166,19 @@ def read_pointer(store):
         "release_peer_pointer_unsupported",
     )
     return pointer
+
+
+def require_standby_free(store, project):
+    """Refuse while the standby binding belongs to another release.
+
+    That release still runs beside the routed one, so starting this release
+    would add a third client.
+    """
+    standby = bindings.standby_release(store)
+    _require(
+        standby is None or standby["release_project"] == project,
+        "release_peer_standby_recorded",
+    )
 
 
 def _records(parent_fd, name, files):

@@ -243,14 +243,37 @@ def _gpu_request(identifiers):
     }
 
 
-def _health(command, *, start_period="0s"):
-    return {
+def _health(command, *, start_period="0s", start_interval=None):
+    health = {
         "test": command,
         "interval": "20s",
         "timeout": "5s",
         "retries": 5,
         "start_period": start_period,
     }
+    if start_interval is not None:
+        health["start_interval"] = start_interval
+    return health
+
+
+def gateway_health():
+    """Report a started gateway healthy within about a second.
+
+    Docker probes every ``start_interval`` during the start period, so a
+    gateway switch does not wait for the first 20 s interval.
+    """
+    return _health(
+        [
+            "CMD",
+            "wget",
+            "-q",
+            "-O",
+            "/dev/null",
+            "http://127.0.0.1:8080/healthz",
+        ],
+        start_period="30s",
+        start_interval="1s",
+    )
 
 
 def _http_health(port):
@@ -611,16 +634,7 @@ def render_composition(
                         "/etc/nginx/routes",
                     )
                 ],
-                "healthcheck": _health(
-                    [
-                        "CMD",
-                        "wget",
-                        "-q",
-                        "-O",
-                        "/dev/null",
-                        "http://127.0.0.1:8080/healthz",
-                    ]
-                ),
+                "healthcheck": gateway_health(),
             }
         },
         "networks": {

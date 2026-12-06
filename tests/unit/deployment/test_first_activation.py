@@ -196,7 +196,7 @@ class FirstActivationTests(unittest.TestCase):
     def test_activation_names_reject_every_file_type_including_broken_links(
         self,
     ):
-        for name in ("active.json", "gateway"):
+        for name in ("active.json", "gateway", "gateway-standby"):
             for kind in ("file", "directory", "broken-link", "fifo"):
                 with self.subTest(name=name, kind=kind):
                     path = self.config.state_root / name

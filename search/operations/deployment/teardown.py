@@ -24,6 +24,7 @@ import time
 from search.operations.config import ProductConfig
 from search.operations.deployment import composition, inference
 from search.operations.deployment import runtime_docker
+from search.operations.deployment.gateway import bindings
 from search.operations.deployment.images import build as image_build
 from search.operations.deployment.release import controller as release
 from search.operations.shared import private_io
@@ -240,10 +241,12 @@ def stop_gateway(config, store, *, docker_runner=None):
     """Stop the gateway and retire its state with the active pointer.
 
     The activation receipts that justified the retired pointer move with it,
-    so status and later first activations see no dangling activation.
+    so status and later first activations see no dangling activation. A
+    standby binding means nothing without a routed one and moves too.
     """
     names = set(os.listdir(store.fd))
-    _require("gateway" in names or "active.json" in names, "gateway_absent")
+    gateway_state = (bindings.ROUTED, bindings.STANDBY, "active.json")
+    _require(names & set(gateway_state), "gateway_absent")
     active = _read_optional(store, "active.json")
     with _Docker(docker_runner) as docker:
         removed = _remove_project(
@@ -252,8 +255,7 @@ def stop_gateway(config, store, *, docker_runner=None):
             networks={GATEWAY_INGRESS},
             max_containers=1,
         )
-    moves = [(store.fd, item) for item in ("gateway", "active.json")]
-    moves = [move for move in moves if move[1] in names]
+    moves = [(store.fd, item) for item in gateway_state if item in names]
     if type(active) is dict:
         for receipt in sorted(os.listdir(store.fd)):
             if not receipt.startswith("op-"):
@@ -332,6 +334,10 @@ def stop_release(config, store, slot, *, docker_runner=None):
             project
         ):
             moves.append((store.fd, "release-candidate.json"))
+        standby = bindings.standby_release(store)
+        if standby is not None and standby["release_project"] == project:
+            # The binding prepared for this release can never be routed now.
+            moves.append((store.fd, bindings.STANDBY))
         retired = _retire(store, "release", moves, {"removed": removed})
     finally:
         os.close(parent)

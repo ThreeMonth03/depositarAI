@@ -256,6 +256,7 @@ def status(config: ProductConfig):
             "schema_version": 1,
             "status": "not_initialized",
             "active_release": None,
+            "standby_release": None,
             "candidate": None,
             "runtime_verified": False,
         }
