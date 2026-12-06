@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import tempfile
 import threading
+import time
 import unittest
 from unittest.mock import Mock, patch
 
@@ -125,6 +126,15 @@ class ContractTests(unittest.TestCase):
         self.assertLessEqual(
             len(json.dumps(contract.rank_scores([-123.456789] * 20))),
             contract.MAX_RESPONSE_BYTES,
+        )
+
+    def test_lock_wait_and_inference_fit_the_request_deadline(self):
+        # A request admitted after the longest wait must still be answered
+        # before the API's deadline, or its ranking would only waste the GPU.
+        self.assertGreater(contract.LOCK_WAIT_S, 0)
+        self.assertLessEqual(
+            contract.LOCK_WAIT_S + contract.INFERENCE_BUDGET_S,
+            contract.REQUEST_DEADLINE_S,
         )
 
     def test_request_bounds(self):
@@ -253,20 +263,113 @@ class HTTPTests(unittest.TestCase):
         )
         self.ranker.rank.assert_not_called()
 
-    def test_busy_fails_without_queue_or_releasing_existing_slot(self):
+    def in_background(self, raw):
+        """Send ``raw`` from another thread; join it for the reply."""
+        reply = {}
+        thread = threading.Thread(
+            target=lambda: reply.update(value=self.request(raw)), daemon=True
+        )
+        thread.start()
+
+        def join():
+            thread.join(5)
+            return reply["value"]
+
+        return join
+
+    def test_busy_after_the_bounded_wait_keeps_the_existing_slot(self):
+        self.server.lock_wait = 0.2
+        raw = json.dumps({"query": "x", "passages": ["y"]})
         with self.server.inference:
-            self.assertEqual(
-                self.request(json.dumps({"query": "x", "passages": ["y"]}))[0],
-                503,
-            )
+            started = time.monotonic()
+            self.assertEqual(self.request(raw), (503, {"error": "busy"}))
+            self.assertGreaterEqual(time.monotonic() - started, 0.2)
             self.assertTrue(self.server.inference.locked())
         self.ranker.rank.assert_not_called()
 
-    def test_watchdog_is_armed_and_cancelled_for_admitted_inference(self):
+    def test_concurrent_request_waits_for_the_running_ranking(self):
+        self.server.inference = ObservedLock()
+        entered, finish = threading.Event(), threading.Event()
+        running, overlap = [], []
+
+        def rank(_query, passages):
+            overlap.append(bool(running))
+            running.append(True)
+            if len(overlap) == 1:
+                entered.set()
+                finish.wait(5)
+            running.pop()
+            return contract.rank_scores([1] * len(passages))
+
+        self.ranker.rank.side_effect = rank
+        raw = json.dumps({"query": "find data", "passages": ["one", "two"]})
+        first = self.in_background(raw)
+        self.assertTrue(entered.wait(3))
+        second = self.in_background(raw)
+        # The second request reached the held GPU slot before it was freed.
+        self.assertTrue(self.server.inference.contended.wait(3))
+        finish.set()
+        self.assertEqual(first()[0], 200)
+        self.assertEqual(second(), (200, contract.rank_scores([1, 1])))
+        self.assertEqual(overlap, [False, False])
+
+    def test_watchdog_is_armed_only_for_the_slot_holder(self):
+        self.server.inference = ObservedLock()
         raw = json.dumps({"query": "find data", "passages": ["one", "two"]})
         with patch("search.reranker.server.threading.Timer") as timer:
-            self.assertEqual(self.request(raw)[0], 200)
+            with self.server.inference:
+                reply = self.in_background(raw)
+                self.assertTrue(self.server.inference.contended.wait(3))
+                # Waiting for the slot is not GPU work.
+                timer.assert_not_called()
+            self.assertEqual(reply()[0], 200)
         self.assertEqual(timer.call_args.args[0], 9)
         self.assertEqual(timer.call_args.kwargs["args"], (70,))
         timer.return_value.start.assert_called_once()
         timer.return_value.cancel.assert_called_once()
+
+    def test_watchdog_exits_when_admitted_inference_is_stuck(self):
+        stuck = threading.Event()
+        self.ranker.rank.side_effect = lambda *_: stuck.wait(5) and {}
+        real_timer = threading.Timer
+
+        def shortened(_interval, function, args):
+            return real_timer(0.1, function, args=args)
+
+        with (
+            patch("search.reranker.server.threading.Timer", shortened),
+            patch("search.reranker.server.os._exit") as exit_process,
+        ):
+            # The stand-in exit lets the stuck call return so the test ends.
+            exit_process.side_effect = lambda _code: stuck.set()
+            status, _ = self.request(
+                json.dumps({"query": "find data", "passages": ["one"]})
+            )
+        exit_process.assert_called_once_with(70)
+        self.assertEqual(status, 503)
+        self.assertFalse(self.server.inference.locked())
+
+
+class ObservedLock:
+    """The GPU lock, noting when a request has to wait for it."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self.contended = threading.Event()
+
+    def acquire(self, blocking=True, timeout=-1):
+        if self._lock.acquire(blocking=False):
+            return True
+        self.contended.set()
+        return self._lock.acquire(blocking, timeout)
+
+    def release(self):
+        self._lock.release()
+
+    def locked(self):
+        return self._lock.locked()
+
+    __enter__ = acquire
+
+    def __exit__(self, *_exception):
+        self.release()
