@@ -150,6 +150,7 @@ class FailureReportTests(unittest.TestCase):
             "gateway_switch_journal_open",
             "gateway_switch_open",
             "gateway_activation_http_probe_invalid",
+            "gateway_probe_runtime_failed",
             "release_peer_profile_incompatible",
         ):
             with self.subTest(code=code):

@@ -105,6 +105,54 @@ class GatewayScriptTests(unittest.TestCase):
         )
         self.assertEqual(json.loads(request.body), {"version": 1})
 
+    def with_busy(self, paths, count):
+        """Insert busy refusals before the first request to each path."""
+        responses = self.contract.responses(include_assets=True)
+        for path in paths:
+            index = next(
+                position
+                for position, row in enumerate(responses)
+                if row[0] == path
+            )
+            responses[index:index] = [
+                (path, 429, {"error": {"code": "busy"}})
+            ] * count
+        return responses
+
+    def test_busy_search_and_overview_wait_for_the_slot(self):
+        """Live traffic can hold a release's only search slot."""
+        report, fixture = self.verify(
+            self.with_busy(("/api/turn", "/api/overview"), 2)
+        )
+        self.assertEqual(report["code"], "ready")
+        self.assertTrue(report["two_turn_search_verified"])
+        self.assertEqual(len(fixture.calls), 15)
+        turns = [
+            json.loads(row.body)["version"]
+            for row, _, _ in fixture.calls
+            if row.url.endswith("/api/turn")
+        ]
+        # A refused turn changed nothing, so the same version is resent.
+        self.assertEqual(turns, [0, 0, 0, 1, 2])
+
+    def test_busy_beyond_the_wait_or_outside_searches_fails(self):
+        clock = iter(float(second) for second in range(10_000))
+        report, fixture = self.verify(
+            self.with_busy(("/api/turn",), 200),
+            clock=lambda: next(clock),
+        )
+        self.assertEqual(report["code"], "web_probe_failed")
+        self.assertFalse(report["two_turn_search_verified"])
+        self.assertLess(len(fixture.calls), 100)
+        report, fixture = self.verify(self.with_busy(("/api/session",), 1))
+        self.assertEqual(report["code"], "web_probe_failed")
+        self.assertEqual(
+            1,
+            sum(
+                row.url.endswith("/api/session") for row, _, _ in fixture.calls
+            ),
+        )
+
     def test_session_revision_drift_rejects_before_any_gpu_turn(self):
         responses = self.contract.responses(include_assets=True)[:3]
         responses[2][2]["revision"] = "f" * 40

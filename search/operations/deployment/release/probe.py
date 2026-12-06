@@ -149,7 +149,9 @@ def remaining(cap):
     return min(cap, left)
 
 def request(method, path, *, payload=None, token=None, expected=200,"""
-    r""" timeout=5):
+    r""" timeout=5, busy=False):
+    # With busy, a 429 is retried: each release admits one search at a time
+    # and refuses others before any work, so live traffic can hold the slot.
     headers = [("Accept", "application/json")]
     if ORIGIN is not None:
         headers.append(("Origin", ORIGIN))
@@ -161,11 +163,19 @@ def request(method, path, *, payload=None, token=None, expected=200,"""
         body = json.dumps(payload, ensure_ascii=False, """
     r"""allow_nan=False).encode()
     url = BASE_URL + path
-    response = transport.send(
-        HTTPRequest(method, url, tuple(headers), body),
-        timeout=remaining(timeout), max_bytes=MAX_RESPONSE_BYTES,
-    )
-    remaining(timeout)
+    busy_until = time.monotonic() + BUSY_SECONDS
+    while True:
+        response = transport.send(
+            HTTPRequest(method, url, tuple(headers), body),
+            timeout=remaining(timeout), max_bytes=MAX_RESPONSE_BYTES,
+        )
+        remaining(timeout)
+        if (
+            not busy or not isinstance(response, HTTPResponse)
+            or response.status != 429 or time.monotonic() >= busy_until
+        ):
+            break
+        time.sleep(remaining(BUSY_RETRY_SECONDS))
     if (
         not isinstance(response, HTTPResponse)
         or type(response.status) is not int
@@ -196,6 +206,7 @@ from search.transport.http import HTTPRequest, HTTPResponse, UrllibTransport
 
 REVISION, BUNDLE_ID, MANIFEST = sys.argv[1:4]
 MAX_RESPONSE_BYTES = 256 * 1024
+BUSY_SECONDS, BUSY_RETRY_SECONDS = 90, 2
 transport = UrllibTransport()
 started = time.monotonic()
 
@@ -380,7 +391,7 @@ def turn(token, query, version):
         "POST", "/api/turn", token=token,
         payload={"query": query, "version": version, "top_k": 3, """
     r""""timezone": "Asia/Taipei"},
-        timeout=130,
+        timeout=130, busy=True,
     )
     if (
         type(value) is not dict or set(value) != {"version", """
@@ -446,14 +457,14 @@ def overview(token, version, result):
     if not cited:
         if request(
             "POST", "/api/overview", token=token, expected=409,
-            payload={"version": version},
+            payload={"version": version}, busy=True,
         ) != {"error": {"code": "overview_unavailable"}}:
             raise ValueError("overview_refusal")
         status, sentences = "not_relevant", []
     else:
         value = request(
             "POST", "/api/overview", token=token,
-            payload={"version": version}, timeout=45,
+            payload={"version": version}, timeout=45, busy=True,
         )
         if (
             type(value) is not dict or set(value) != {"version", "overview"}

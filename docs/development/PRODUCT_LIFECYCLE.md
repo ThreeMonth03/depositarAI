@@ -364,7 +364,10 @@ recovery。更新到另一版本時，新版本先在舊版本旁邊完成 `star
    名稱，A 的設定加上 `previous.json`；
 5. 以 bootstrap 路由啟動 B 的 gateway，把 A 當作沒有 gateway 的待命 release 核對整個
    runtime，再以 `nginx -t` 與 reload 載入 B 的路由；
-6. 從 loopback 執行兩輪搜尋與 reset 驗收，再拍一次 runtime 快照、核對 GPU 與權限；
+6. 從 loopback 執行兩輪搜尋與 reset 驗收，再拍一次 runtime 快照、核對 GPU 與權限。
+   B 此時已接收真實流量，而每個 release 同一時間只處理一個搜尋，其他搜尋立即收到
+   429；驗收的搜尋與摘要遇到 429 時每 2 秒重試，最多等 90 秒。驗收失敗回報
+   `gateway_probe_runtime_failed`，並留下 `gateway/activation/probe/failure.json`；
 7. 寫入完成紀錄與 `active.json`，切換紀錄移到 `retired/NNNN-switch/`。
 
 步驟 3 到 5 是網站中斷的時間，輸出的 `phase_timings.gateway_outage` 記錄實測時間。

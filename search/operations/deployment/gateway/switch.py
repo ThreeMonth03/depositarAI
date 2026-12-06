@@ -87,14 +87,14 @@ OWN_CODES = frozenset(
         )
     }
 )
-# The switch reports the preparation, activation steps and peer checks it
-# reuses with their own codes.
+# The switch reports the preparation, activation steps, search probe and
+# peer checks it reuses with their own codes.
 ERROR_CODES = (
     OWN_CODES
     | gateway.ERROR_CODES
     | activation.ERROR_CODES
     | release_peer.ERROR_CODES
-    | {"release_peer_gateway_changed"}
+    | {"release_peer_gateway_changed", "gateway_probe_runtime_failed"}
 )
 
 
@@ -186,6 +186,7 @@ def switch_gateway(
         gateway.GatewayError,
         release_peer.PeerError,
         release.ReleaseError,
+        probe_runtime.GatewayProbeRuntimeError,
     ) as error:
         code = error.args[0] if len(error.args) == 1 else None
         if type(code) is str and code in ERROR_CODES:

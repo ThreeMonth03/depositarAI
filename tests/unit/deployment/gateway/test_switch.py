@@ -498,6 +498,17 @@ class GatewaySwitchTests(unittest.TestCase):
     def test_failed_reload_keeps_the_journal_and_blocks_a_retry(self):
         self.fail_after_intent("reload")
 
+    def test_failed_search_probe_keeps_its_code_and_the_journal(self):
+        """B already serves; the probe's own code points to its receipts."""
+        self.http.side_effect = switch.probe_runtime.GatewayProbeRuntimeError(
+            "gateway_probe_runtime_failed"
+        )
+        self.refused("gateway_probe_runtime_failed")
+        self.assertIn("reload", self.events)
+        self.assertIn(bindings.JOURNAL, self.names())
+        with locked_state(self.config) as store:
+            self.assertEqual(self.pointer, store.read("active.json"))
+
     def test_runtime_change_after_the_probe_is_never_promoted(self):
         def probe(docker, **options):
             report = self.probe(docker, **options)
