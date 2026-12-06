@@ -11,6 +11,7 @@ test("one real private search, responsive results and session reset", async ({
   let sessionCreated = false;
   const calls: string[] = [];
   const failures: { path: string; status: number }[] = [];
+  const overviews: number[] = [];
   const proof = {
     completed: false,
     origin,
@@ -42,6 +43,8 @@ test("one real private search, responsive results and session reset", async ({
       response.status() === 200
     )
       sessionCreated = true;
+    if (url.origin === origin && url.pathname === "/api/overview")
+      overviews.push(response.status());
     if (url.origin === origin && response.status() >= 400)
       failures.push({ path: url.pathname, status: response.status() });
   });
@@ -143,6 +146,12 @@ test("one real private search, responsive results and session reset", async ({
       path: testInfo.outputPath("mobile.png"),
       fullPage: true,
     });
+    // A relevant result starts the AI overview at once; let it finish so
+    // the reset does not cancel it.
+    const overview = Number.isInteger(relevant) && relevant > 0;
+    if (overview)
+      await expect.poll(() => overviews.length, { timeout: 60_000 }).toBe(1);
+    expect(overviews).toEqual(overview ? [200] : []);
     await resetSession();
     await expect(page.locator(".result-card")).toHaveCount(0);
     await expect(page.locator(".message")).toHaveCount(0);
@@ -153,6 +162,7 @@ test("one real private search, responsive results and session reset", async ({
       "GET /api/access",
       "POST /api/session",
       "POST /api/turn",
+      ...(overview ? ["POST /api/overview"] : []),
       "DELETE /api/session",
     ]);
     expect(failures).toEqual([]);

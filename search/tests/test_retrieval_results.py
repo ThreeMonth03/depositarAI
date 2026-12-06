@@ -10,7 +10,12 @@ import sys
 import unittest
 import urllib.parse
 
-from search.api.retrieval.results import ResultError, TOP_K, ValidatedSearch
+from search.api.retrieval.results import (
+    MAX_RETRIEVED,
+    ResultError,
+    TOP_K,
+    ValidatedSearch,
+)
 from search.catalog.query import normalize_query
 from search.tests.fixtures import IDS, report, result, formats
 
@@ -312,7 +317,20 @@ class RetrievalResultTests(unittest.TestCase):
             ),
             6,
         )
-        for maximum in (False, 0, 21):
+        # The worker may return up to twice the cards for ranking.
+        self.assertEqual(
+            len(
+                ValidatedSearch.from_report(
+                    query,
+                    report(query, count=6),
+                    maximum=MAX_RETRIEVED,
+                    conditions={},
+                    manifest_sha256="b" * 64,
+                ).cards()
+            ),
+            6,
+        )
+        for maximum in (False, 0, MAX_RETRIEVED + 1):
             with self.subTest(maximum=maximum), self.assertRaises(ResultError):
                 ValidatedSearch.from_report(
                     query,

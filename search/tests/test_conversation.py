@@ -1145,7 +1145,13 @@ class ConversationHTTPTests(unittest.TestCase):
         self.assertEqual(value["status"], "ok")
         self.assertEqual(
             [c[0] for c in self.backend.calls],
-            ["scope", "conversation_plan", "retrieve", "rerank"],
+            [
+                "scope",
+                "conversation_plan",
+                "conversation_translate",
+                "retrieve",
+                "rerank",
+            ],
         )
         self.assertEqual(value["state"]["topic"], "氣候")
         self.assertEqual(
@@ -1228,7 +1234,7 @@ class ConversationHTTPTests(unittest.TestCase):
         self.assertIn("unknown", statuses)
         self.assertEqual(statuses, sorted(statuses, key="unknown".__eq__))
         self.assertIn("只要 CSV", self.backend.calls[0][1]["query"])
-        self.assertEqual(self.backend.calls[2][1]["query"], "氣候")
+        self.assertEqual(self.backend.calls[3][1]["query"], "氣候")
         self.assertEqual(
             value["search"]["cards"][statuses.index("unknown")]["dataset_id"],
             IDS[0],
@@ -2843,10 +2849,14 @@ class ChineseTopicTests(unittest.TestCase):
             ({"topic": "coral reef survey"}, TRANSLATION_DEADLINE_S),
             self.backend.calls[2][1:],
         )
-        # Retrieval and the state keep the topic; the fixture's rows are
-        # Chinese, so all of them rank with its Chinese form.
+        # Retrieval and the state keep the topic, and retrieval also
+        # searches with its Chinese form. The fixture's rows are Chinese, so
+        # all of them rank with that form.
         self.assertEqual(
             "coral reef survey", self.backend.calls[3][1]["query"]
+        )
+        self.assertEqual(
+            ["珊瑚礁調查"], self.backend.calls[3][1]["alternates"]
         )
         self.assertEqual(["珊瑚礁調查"], self.ranked())
         self.assertEqual("珊瑚礁調查", value["plan"]["topic_zh"])
@@ -2878,20 +2888,99 @@ class ChineseTopicTests(unittest.TestCase):
                     "conversation_translate" in value["timing_ms"],
                 )
 
-    def test_chinese_topics_need_no_translation(self):
-        for plan, state in (
-            ({**PLAN, "topic": "珊瑚礁 PM2.5 調查"}, {}),
-            ({**PLAN, "action": "refine", "topic": None}, {"topic": "珊瑚礁"}),
-            # A Chinese form already in the plan is kept.
-            ({**PLAN, "topic": "coral reef", "topic_zh": "珊瑚礁"}, {}),
+    def test_a_plan_with_a_chinese_form_keeps_it(self):
+        self.backend.plan = {
+            **PLAN,
+            "topic": "coral reef",
+            "topic_zh": "珊瑚礁",
+        }
+        value = self.turn(query="coral reef data")
+        self.assertEqual([], self.translated())
+        self.assertEqual("珊瑚礁", value["plan"]["topic_zh"])
+
+    def retrieved(self):
+        return [
+            payload.get("alternates")
+            for operation, payload, _ in self.backend.calls
+            if operation == "retrieve"
+        ]
+
+    def test_a_chinese_topic_also_retrieves_and_ranks_in_english(self):
+        self.backend.english = {
+            "topic_en": [
+                "coral reef survey",
+                "reef survey",
+                "Coral Reef Survey",
+            ]
+        }
+        retrieval = report("珊瑚礁調查", count=4)
+        for row in retrieval["results"][:2]:
+            row.update(
+                title="Coral reef fish survey",
+                notes="Monthly fish counts on two reef transects.",
+                tags=["coral reef"],
+            )
+        self.backend.retrieval = retrieval
+        for plan, state, translated in (
+            ({**PLAN, "topic": "珊瑚礁調查"}, {}, ["珊瑚礁調查"]),
+            # A refinement keeps the topic and its English forms.
+            (
+                {**PLAN, "action": "refine", "topic": None},
+                {"topic": "珊瑚礁調查"},
+                [],
+            ),
         ):
-            with self.subTest(plan=plan, state=state):
+            with self.subTest(plan=plan):
                 self.backend.plan = plan
                 value = self.turn(query="珊瑚礁調查資料", state=state)
-                self.assertEqual([], self.translated())
+                self.assertEqual(translated, self.translated())
                 self.assertEqual(
-                    plan.get("topic_zh"), value["plan"]["topic_zh"]
+                    [["coral reef survey", "reef survey"]], self.retrieved()
                 )
+                # English rows rank with the translation, Chinese rows
+                # with the topic; the synonym only retrieves.
+                self.assertEqual(
+                    ["coral reef survey", "珊瑚礁調查"], self.ranked()
+                )
+                self.assertIsNone(value["plan"]["topic_zh"])
+                self.assertEqual("珊瑚礁調查", value["state"]["topic"])
+                self.assertEqual(
+                    bool(translated),
+                    "conversation_translate" in value["timing_ms"],
+                )
+
+    def test_unusable_english_forms_search_as_before(self):
+        for index, reply in enumerate(
+            (
+                {"topic_en": []},
+                {"topic_en": ["珊瑚礁", "coral reef"]},
+                {"topic_en": ["null", "coral reef"]},
+                {"topic_en": ["/", "coral reef"]},
+                {"topic_en": ["coral\u200breef"]},
+                {"topic_en": ["x" * 129]},
+                {"topic_en": "coral reef"},
+                {"topic_en": ["a", "b", "c", "d"]},
+                {"topic_en": [1]},
+                {"topic_zh": "珊瑚礁"},
+            )
+        ):
+            with self.subTest(reply=reply):
+                topic = f"珊瑚礁調查 {index}"
+                self.backend.plan = {**PLAN, "topic": topic}
+                self.backend.english = reply
+                value = self.turn(query=f"{topic} 資料")
+                self.assertEqual([topic], self.translated())
+                self.assertEqual([None], self.retrieved())
+                self.assertEqual([topic], self.ranked())
+                self.assertEqual(topic, value["state"]["topic"])
+
+    def test_a_place_exclusion_or_language_wording_translates_nothing(self):
+        self.backend.plan = {**PLAN, "topic": "河川水質"}
+        for query in ("河川水質資料，不要台北", "河川水質，只要英文資料"):
+            with self.subTest(query=query):
+                self.turn(query=query)
+                self.assertEqual([], self.translated())
+                self.assertEqual([None], self.retrieved())
 
     def test_a_reply_that_is_not_one_checked_chinese_phrase_is_unused(self):
         for index, reply in enumerate(
@@ -3031,6 +3120,47 @@ class TranslationWorkerTests(unittest.TestCase):
                 self.assertRaises((ValueError, TypeError)),
             ):
                 self.generate(output, payload)
+
+    def test_a_chinese_topic_gets_checked_english_forms(self):
+        for output, expected in (
+            (
+                [
+                    "sea surface temperature",
+                    " SST ",
+                    "sea  surface temperature",
+                ],
+                ["sea surface temperature", "SST"],
+            ),
+            (["Sun Moon Lake", "日月潭", "PM2.5"], ["Sun Moon Lake", "PM2.5"]),
+            (["日月潭", "Sun Moon Lake"], []),
+            (["None"], []),
+        ):
+            with self.subTest(output=output):
+                value, call = self.generate(
+                    {
+                        "status": "ok",
+                        "visible_output": json.dumps({"topic_en": output}),
+                    },
+                    {"topic": "海水表面溫度"},
+                )
+                self.assertEqual({"topic_en": expected}, value)
+                prompt, message, schema = call.args
+                self.assertEqual(translation.ENGLISH_PROMPT, prompt)
+                self.assertEqual(
+                    {"topic": "海水表面溫度"}, json.loads(message)
+                )
+                self.assertEqual(translation.ENGLISH_SCHEMA, schema)
+                self.assertEqual({"think": "low"}, call.kwargs)
+        for output in (
+            '{"topic_en": "SST"}',
+            '{"topic_en": ["a", "b", "c", "d"]}',
+            '{"topic_zh": "海溫"}',
+        ):
+            with self.subTest(output=output), self.assertRaises(ValueError):
+                self.generate(
+                    {"status": "ok", "visible_output": output},
+                    {"topic": "海水表面溫度"},
+                )
 
     def test_the_worker_dispatches_to_the_answer_model(self):
         with (

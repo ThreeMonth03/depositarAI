@@ -12,6 +12,7 @@ from ..shared.backend import LocalBackend
 from ..shared.catalog import sealed_bundle
 from ..shared.config import Settings
 from ..worker import run as api_run
+from .results import MAX_RETRIEVED
 
 
 class RetrievalBackend(LocalBackend):
@@ -30,7 +31,7 @@ def run(operation, payload, settings):
         ids, conditions = payload["ids"], payload["conditions"]
         if (
             type(ids) is not list
-            or not 1 <= len(ids) <= 20
+            or not 1 <= len(ids) <= MAX_RETRIEVED
             or any(type(k) is not str for k in ids)
             or len(set(ids)) != len(ids)
         ):

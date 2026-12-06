@@ -17,6 +17,9 @@ from .metadata import bounded_text, validate_temporal_coverage
 
 TOP_K = 5
 RANKING = "opensearch-haystack-rrf"
+# The most candidates one search retrieves for ranking: twice the cards it
+# can return, so the hits of both index branches can reach the reranker.
+MAX_RETRIEVED = 2 * MAX_TOP_K
 
 
 MAX_SNIPPET_CHARS = 2_000
@@ -207,7 +210,7 @@ def _validated_rows(
     manifest_sha256: str,
     maximum: int,
 ) -> list[dict[str, Any]]:
-    if not _exact_int(maximum, 1, MAX_TOP_K):
+    if not _exact_int(maximum, 1, MAX_RETRIEVED):
         raise ResultError("invalid candidate bound")
     if type(report) is not dict or not _exact_keys(report, _RETRIEVAL_FIELDS):
         raise ResultError("invalid retrieval envelope")

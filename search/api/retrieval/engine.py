@@ -14,6 +14,7 @@ from .results import RANKING, ValidatedSearch
 from search.planning.predicates import combine, validate_conditions
 from search.reranker.contract import (
     LOCK_WAIT_S,
+    MAX_CANDIDATES,
     RELEVANCE_FLOOR,
     REQUEST_DEADLINE_S,
     passage,
@@ -47,21 +48,65 @@ def ranking_queries(request, rows):
     """Return the query text that ranks each row.
 
     The reranker scores a query and metadata in different languages far
-    lower for the same need, often below the relevance floor. A query not
-    written in Chinese therefore ranks rows whose title, tags and
-    description are mostly Chinese with its Chinese form, when one was
-    supplied.
+    lower for the same need, often below the relevance floor. Rows whose
+    title, tags and description are not in the query's language, Chinese
+    or not, are therefore ranked with the query's translation when one was
+    supplied: the Chinese form of a query not written in Chinese, or the
+    first English form of a Chinese query. Other forms never rank.
     """
     query = unicodedata.normalize("NFKC", request.query)
-    if request.query_zh is None or _chinese(query):
+    chinese = _chinese(query)
+    other = request.query_en[0] if request.query_en else None
+    if not chinese:
+        other = request.query_zh
+    if other is None:
         return [query] * len(rows)
-    chinese = unicodedata.normalize("NFKC", request.query_zh)
+    other = unicodedata.normalize("NFKC", other)
     return [
-        chinese
+        other
         if _chinese(" ".join([row["title"], *row["tags"], row["notes"]]))
+        != chinese
         else query
         for row in rows
     ]
+
+
+def alternate_queries(request):
+    """Return the other forms of a query that also retrieve candidates.
+
+    Metadata in one language shares few words with a query in another, and
+    its vectors are often not the nearest either, so neither index branch
+    finds it. A query not written in Chinese therefore also retrieves with
+    its Chinese form, and a Chinese query with its English forms, when they
+    were supplied. These forms only add candidates; ranking_queries
+    decides which text ranks each.
+    """
+    forms = request.query_en
+    if not _chinese(unicodedata.normalize("NFKC", request.query)):
+        forms = [request.query_zh] if request.query_zh is not None else []
+    # Case differences retrieve the same keywords: search each text once.
+    texts = {normalize_query(request.query).casefold(): None}
+    for form in map(normalize_query, forms):
+        texts.setdefault(form.casefold(), form)
+    return [text for text in texts.values() if text is not None]
+
+
+def ranking_calls(texts):
+    """Split rows into reranker calls: one query text and at most
+    ``MAX_CANDIDATES`` passages each.
+
+    :param texts: the query text that ranks each row (see ranking_queries).
+    :return: ``(text, row indices)`` for each call, texts in the order of
+        their first row and each text's rows in retrieval order.
+    """
+    calls = []
+    for text in dict.fromkeys(texts):
+        group = [i for i, value in enumerate(texts) if value == text]
+        calls.extend(
+            (text, group[start : start + MAX_CANDIDATES])
+            for start in range(0, len(group), MAX_CANDIDATES)
+        )
+    return calls
 
 
 def merged_ranking(parts, count):
@@ -194,33 +239,51 @@ class RetrievalEngine:
         self.plain_slots = Slots(PLAIN_SEARCH_SLOTS)
 
     def candidate_limit(self, request):
+        """Return how many candidates a search keeps and reports."""
         return (
             max(request.top_k, self.settings.rerank_candidates)
             if self.settings.rerank_enabled
             else request.top_k
         )
 
+    def retrieval_limit(self, request):
+        """Return how many candidates a search retrieves.
+
+        Fusion orders the hits of both index branches by combined rank, so
+        a hit that only one branch ranks well falls past the first
+        candidate_limit, which hold roughly the best half of each branch. A
+        reranked search therefore retrieves twice as many and keeps the
+        best ranked (see kept_candidates); a search without the reranker
+        keeps the fused order and needs no more.
+        """
+        limit = self.candidate_limit(request)
+        if not self.settings.rerank_enabled or _PLAIN.get():
+            return limit
+        return 2 * limit
+
     async def retrieve_candidates(self, request, result, call):
         """Retrieve candidates that exclude withdrawn datasets at recall.
 
         Both index branches exclude the current withdrawal list, so
         withdrawn datasets never take candidate slots that eligible ones
-        would fill.
+        would fill. Both also search with the query's other forms (see
+        alternate_queries).
 
         :raises EligibilityError: when the withdrawal list cannot be read.
         """
         conditions = executable_conditions(result["parsed_conditions"])
-        maximum = self.candidate_limit(request)
-        envelope = await call(
-            "retrieve",
-            {
-                "query": normalize_query(request.query),
-                "top_k": maximum,
-                "conditions": conditions,
-                "withdrawn": sorted(withdrawals(self.settings).ids),
-            },
-            25,
-        )
+        maximum = self.retrieval_limit(request)
+        payload = {
+            "query": normalize_query(request.query),
+            "top_k": maximum,
+            "conditions": conditions,
+            "withdrawn": sorted(withdrawals(self.settings).ids),
+        }
+        alternates = alternate_queries(request)
+        if alternates:
+            # Omitted otherwise: a search without them sends what it did.
+            payload["alternates"] = alternates
+        envelope = await call("retrieve", payload, 25)
         return ValidatedSearch.from_report(
             request.query,
             envelope,
@@ -230,9 +293,12 @@ class RetrievalEngine:
         )
 
     async def verify_conditions(self, result, found, call):
+        """Label every retrieved candidate with its condition states.
+
+        kept_candidates counts the labels of the candidates kept.
+        """
         conditions = executable_conditions(result["parsed_conditions"])
         if not conditions:
-            result["condition_counts"]["not_checked"] = len(found.rows)
             return found
         ids = [row["dataset_id"] for row in found.rows]
         states, parts = {}, {}
@@ -249,10 +315,6 @@ class RetrievalEngine:
             raise ValueError("index prefilter disagrees with sealed metadata")
         result["applied_conditions"] = result["parsed_conditions"]
         result["filter_scope"] = "index_prefilter"
-        for status in states.values():
-            result["condition_counts"][status] += 1
-        if "unknown" in states.values():
-            result["warnings"].append("unknown_condition_results_retained")
         return found
 
     async def rerank_candidates(self, request, result, found, call):
@@ -261,8 +323,9 @@ class RetrievalEngine:
         Rows ranked with different query texts (see ranking_queries) are
         merged by score. When the reranker reports scores, the IDs reaching
         the relevance floor are kept for ordering; an older reranker leaves
-        them unknown. A reranker busy with another client is asked again
-        within the same request deadline (see rank_when_free).
+        them unknown. All calls share one request deadline, within which a
+        reranker busy with another client is asked again (see
+        rank_when_free).
         """
         if not self.settings.rerank_enabled or not found.rows or _PLAIN.get():
             return found
@@ -270,22 +333,22 @@ class RetrievalEngine:
         try:
             texts, parts = ranking_queries(request, found.rows), []
             async with self.rerank_slots.claim():
-                clock = time.monotonic()
-                # One call per query text, each over its own rows.
-                for text in dict.fromkeys(texts):
-                    group = [
-                        i for i, value in enumerate(texts) if value == text
-                    ]
+                clock, spent = time.monotonic(), 0.0
+                # Each call has one query text and its own rows.
+                for text, group in ranking_calls(texts):
+                    if spent >= REQUEST_DEADLINE_S:
+                        raise BackendTimeout("rerank deadline")
                     payload = {
                         "query": text,
                         "passages": [passage(found.rows[i]) for i in group],
                     }
                     ranked = await rank_when_free(
                         lambda left: call("rerank", payload, left),
-                        REQUEST_DEADLINE_S,
+                        REQUEST_DEADLINE_S - spent,
                     )
                     order, scores = validate_ranking(ranked, len(group))
                     parts.append((group, order, scores))
+                    spent = time.monotonic() - clock
                 # Each call records only its own time.
                 result["timing_ms"]["rerank"] = round(
                     (time.monotonic() - clock) * 1000, 3
@@ -311,6 +374,28 @@ class RetrievalEngine:
             result["warnings"].append("rerank_busy")
         except (BackendFailure, ValueError, TypeError):
             result["warnings"].append("rerank_unavailable")
+        return found
+
+    def kept_candidates(self, request, result, found):
+        """Keep the best ranked candidate_limit candidates and count their
+        condition states.
+
+        Without a ranking these are the first in fused order, as when no
+        more were retrieved (see retrieval_limit).
+        """
+        found = ValidatedSearch(
+            found.rows[: self.candidate_limit(request)], found.query_sha256
+        )
+        states = result.get("_condition_states")
+        counts = result["condition_counts"]
+        for row in found.rows:
+            status = "not_checked"
+            if states is not None:
+                status = states[row["dataset_id"]]
+            counts[status] += 1
+        if counts["unknown"]:
+            # First, as when conditions were counted before ranking.
+            result["warnings"].insert(0, "unknown_condition_results_retained")
         return found
 
     def without_withdrawn(self, found):
@@ -421,7 +506,10 @@ class RetrievalEngine:
             )
             result.update(status="unavailable", warnings=[warning])
             return finish()
-        result["candidate_count"] = len(found.rows)
+        # The candidates kept after ranking (see kept_candidates).
+        result["candidate_count"] = min(
+            len(found.rows), self.candidate_limit(request)
+        )
         try:
             found = await self.verify_conditions(result, found, call)
         except (BackendFailure, ValueError, TypeError, KeyError):
@@ -429,6 +517,7 @@ class RetrievalEngine:
             result["warnings"].append("condition_filter_unavailable")
             return finish()
         found = await self.rerank_candidates(request, result, found, call)
+        found = self.kept_candidates(request, result, found)
         states = result.get("_condition_states", {})
         relevant = result.get("_relevant")
 

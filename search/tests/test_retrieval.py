@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from search.api.retrieval.engine import RetrievalEngine
+from search.api.retrieval.engine import RetrievalEngine, ranking_calls
 from pydantic import ValidationError
 
 from search.api.retrieval.schemas import (
@@ -144,7 +144,7 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
             [c[0] for c in self.backend.calls],
             ["retrieve", "condition_states", "rerank"],
         )
-        self.assertEqual(self.backend.calls[0][1]["top_k"], 10)
+        self.assertEqual(self.backend.calls[0][1]["top_k"], 20)
         self.assertEqual(self.backend.calls[0][1]["conditions"], CONDITIONS)
         self.assertEqual(result["filter_scope"], "index_prefilter")
         self.assertEqual(len(self.backend.calls[2][1]["passages"]), 3)
@@ -167,7 +167,7 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_server_owned_candidate_count_and_top_k(self):
         result = await self.search(top_k=2)
-        self.assertEqual(self.backend.calls[0][1]["top_k"], 10)
+        self.assertEqual(self.backend.calls[0][1]["top_k"], 20)
         self.assertEqual(self.backend.calls[0][1]["conditions"], {})
         self.assertEqual(result["filter_scope"], "none")
         self.assertEqual(
@@ -183,7 +183,7 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("https://", str(payload))
         self.backend.calls.clear()
         await self.search(top_k=20)
-        self.assertEqual(self.backend.calls[0][1]["top_k"], 20)
+        self.assertEqual(self.backend.calls[0][1]["top_k"], 40)
 
     async def test_card_coverage_is_required_and_preserved_after_reranking(
         self,
@@ -309,6 +309,175 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(result["cards"]), 1)
         self.assertEqual(result["rerank_status"], "applied")
 
+    def fused_pool(self, count, scores, query="氣候"):
+        """Retrieve up to *count* rows in fused order, as many as asked.
+
+        :param scores: the reranker score of each row, by its 1-based rank
+            in fused order; other rows score -9.
+        """
+        rows = []
+        for index in range(1, count + 1):
+            row = report(query, count=1)["results"][0]
+            row.update(
+                dataset_id=f"00000000-0000-4000-8000-{index:012d}",
+                name=f"pool-{index}",
+                url=f"https://data.depositar.io/dataset/pool-{index}",
+                title=f"Fused rank {index}",
+                rank_fusion_score=1.0 / index,
+            )
+            rows.append(row)
+        original = type(self.backend).call.__get__(self.backend)
+
+        async def call(operation, payload, timeout):
+            if operation == "retrieve":
+                self.backend.calls.append((operation, payload, timeout))
+                retrieval = report(query, conditions=payload["conditions"])
+                retrieval["results"] = rows[: payload["top_k"]]
+                return copy.deepcopy(retrieval)
+            value = await original(operation, payload, timeout)
+            if operation != "rerank":
+                return value
+            return rank_scores(
+                [
+                    scores.get(int(text.split("\n")[0].split()[-1]), -9.0)
+                    for text in payload["passages"]
+                ]
+            )
+
+        self.backend.call = call
+        return [row["dataset_id"] for row in rows]
+
+    async def test_a_hit_past_the_fused_cut_still_reaches_the_reranker(self):
+        # Fusion keeps about the best half of each index branch in its
+        # first 20, so a dataset only the keyword branch finds, ranked
+        # 31st, used to be cut before the reranker could see it.
+        self.engine = RetrievalEngine(
+            self.backend,
+            dataclasses.replace(self.settings, rerank_candidates=20),
+        )
+        ids = self.fused_pool(45, {31: 4.0})
+        self.backend.states = {
+            key: "unknown" if index < 5 else "match"
+            for index, key in enumerate(ids[:40])
+        }
+        result = await self.search(top_k=5, conditions=CSV)
+        retrieve, states = self.backend.calls[0], self.backend.calls[1]
+        self.assertEqual(40, retrieve[1]["top_k"])
+        self.assertEqual(ids[:40], states[1]["ids"])
+        self.assertEqual(
+            [20, 20],
+            [len(c[1]["passages"]) for c in self.backend.calls[2:]],
+        )
+        # The relevant one first, then confirmed matches before unknowns.
+        self.assertEqual(
+            [ids[30], *ids[5:9]],
+            [card["dataset_id"] for card in result["cards"]],
+        )
+        self.assertEqual(1, result["relevant_count"])
+        # Only the 20 best ranked, ids[30] and ids[:19], are kept and counted.
+        self.assertEqual(20, result["candidate_count"])
+        self.assertEqual(
+            {"match": 15, "unknown": 5, "outside": 0, "not_checked": 0},
+            result["condition_counts"],
+        )
+        self.assertEqual(
+            ["unknown_condition_results_retained"], result["warnings"]
+        )
+
+    async def test_all_calls_of_a_ranking_share_one_deadline(self):
+        # 40 rows take two calls; a slow first call leaves the second less
+        # time, and none when the deadline has passed.
+        for seconds, timeouts, status in (
+            (5.0, [REQUEST_DEADLINE_S, REQUEST_DEADLINE_S - 5.0], "applied"),
+            (REQUEST_DEADLINE_S, [REQUEST_DEADLINE_S], "fallback"),
+        ):
+            with self.subTest(seconds=seconds):
+                self.backend = RetrievalFixture()
+                self.engine = RetrievalEngine(
+                    self.backend,
+                    dataclasses.replace(self.settings, rerank_candidates=20),
+                )
+                ids = self.fused_pool(45, {})
+                pooled = self.backend.call
+                clock = [0.0]
+
+                async def call(operation, payload, timeout):
+                    value = await pooled(operation, payload, timeout)
+                    if operation == "rerank":
+                        clock[0] += seconds
+                    return value
+
+                self.backend.call = call
+                with patch(
+                    "search.api.retrieval.engine.time",
+                    SimpleNamespace(monotonic=lambda: clock[0]),
+                ):
+                    result = await self.engine.search(
+                        RetrievalRequest(query="氣候", top_k=5), "test"
+                    )
+                self.assertEqual(
+                    timeouts,
+                    [c[2] for c in self.backend.calls if c[0] == "rerank"],
+                )
+                self.assertEqual(status, result["rerank_status"])
+                if status == "fallback":
+                    self.assertEqual(["rerank_timeout"], result["warnings"])
+                    self.assertEqual(
+                        ids[:5], [c["dataset_id"] for c in result["cards"]]
+                    )
+
+    async def test_without_ranking_the_fused_order_keeps_its_bound(self):
+        ids = self.fused_pool(45, {31: 4.0})
+        self.backend.rerank = BackendFailure("private")
+        result = await self.search(top_k=5)
+        self.assertEqual(20, self.backend.calls[0][1]["top_k"])
+        self.assertEqual("fallback", result["rerank_status"])
+        self.assertEqual(10, result["candidate_count"])
+        self.assertEqual(
+            ids[:5], [card["dataset_id"] for card in result["cards"]]
+        )
+        self.assertEqual(10, result["condition_counts"]["not_checked"])
+        for settings in (
+            dataclasses.replace(self.settings, rerank_enabled=False),
+            self.settings,
+        ):
+            with self.subTest(rerank=settings.rerank_enabled):
+                self.backend.calls.clear()
+                engine = RetrievalEngine(self.backend, settings)
+                search = (
+                    engine.search
+                    if not settings.rerank_enabled
+                    else engine.plain_search
+                )
+                result = await search(
+                    RetrievalRequest(query="氣候", top_k=5), "test"
+                )
+                self.assertEqual(
+                    5 if not settings.rerank_enabled else 10,
+                    self.backend.calls[0][1]["top_k"],
+                )
+                self.assertEqual(
+                    ["retrieve"], [c[0] for c in self.backend.calls]
+                )
+                self.assertEqual(
+                    ids[:5], [card["dataset_id"] for card in result["cards"]]
+                )
+
+    def test_reranker_calls_have_one_text_and_at_most_its_bound(self):
+        texts = ["氣候"] * 25 + ["climate"] * 15
+        self.assertEqual(
+            [
+                ("氣候", list(range(20))),
+                ("氣候", list(range(20, 25))),
+                ("climate", list(range(25, 40))),
+            ],
+            ranking_calls(texts),
+        )
+        self.assertEqual(
+            [("b", [0, 2]), ("a", [1])], ranking_calls(["b", "a", "b"])
+        )
+        self.assertEqual([], ranking_calls([]))
+
     def mixed_scripts(self, scores=None, query="coral reef"):
         """Retrieve two English rows, then two Chinese rows.
 
@@ -373,16 +542,80 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual("applied", result["rerank_status"])
                 self.assertIn("rerank", result["timing_ms"])
 
-    async def test_one_ranking_text_when_scripts_agree_or_none_is_given(self):
-        for query, query_zh in (
-            ("coral reef", None),
-            ("珊瑚礁", "珊瑚礁調查"),
-            ("珊瑚礁調查 coral", "珊瑚礁"),
+    async def test_english_rows_of_a_chinese_query_rank_in_english(self):
+        # The first English form ranks English rows; the others never rank.
+        self.mixed_scripts(
+            {"coral reef": [2.0, -3.0], "珊瑚礁": [-1.0, -5.0]}, "珊瑚礁"
+        )
+        result = await self.engine.search(
+            RetrievalRequest(
+                query="珊瑚礁", query_en=["coral reef", "reef", "coral"]
+            ),
+            "test",
+        )
+        RetrievalResponse.model_validate(result)
+        self.assertEqual(
+            [("coral reef", 2), ("珊瑚礁", 2)], self.rerank_calls()
+        )
+        self.assertEqual(
+            [IDS[0], IDS[2], IDS[1], IDS[3]],
+            [card["dataset_id"] for card in result["cards"]],
+        )
+        self.assertEqual([2.0, -1.0, -3.0, -5.0], result["rerank_scores"])
+        self.assertEqual(2, result["relevant_count"])
+
+    async def test_a_query_also_retrieves_with_its_other_language_forms(
+        self,
+    ):
+        for query, query_zh, query_en, alternates in (
+            ("coral reef", "珊瑚礁 調查", [], ["珊瑚礁 調查"]),
+            ("サンゴ礁", "珊瑚礁", [], ["珊瑚礁"]),
+            ("珊瑚礁", None, ["coral reef", "reef"], ["coral reef", "reef"]),
+            # Forms are normalized; case variants and the query add nothing.
+            (
+                "珊瑚礁",
+                None,
+                ["Coral  Reef", "coral reef", "珊瑚礁"],
+                ["Coral Reef"],
+            ),
+            # Only forms in the other language: a Chinese query's Chinese
+            # form and an English query's English forms are unused.
+            ("珊瑚礁", "珊瑚礁調查", [], None),
+            ("coral reef", None, ["reef"], None),
+            ("coral reef", None, [], None),
+            ("coral reef", "coral reef", [], None),
         ):
-            with self.subTest(query=query):
+            with self.subTest(query=query, query_zh=query_zh, en=query_en):
+                self.backend.calls.clear()
+                self.backend.retrieval = report(query)
+                await self.engine.search(
+                    RetrievalRequest(
+                        query=query, query_zh=query_zh, query_en=query_en
+                    ),
+                    "test",
+                )
+                payload = self.backend.calls[0][1]
+                self.assertEqual(alternates, payload.get("alternates"))
+                self.assertEqual(
+                    {"query", "top_k", "conditions", "withdrawn"}
+                    | ({"alternates"} if alternates else set()),
+                    set(payload),
+                )
+
+    async def test_one_ranking_text_when_scripts_agree_or_none_is_given(self):
+        for query, query_zh, query_en in (
+            ("coral reef", None, []),
+            ("coral reef", None, ["reef"]),
+            ("珊瑚礁", "珊瑚礁調查", []),
+            ("珊瑚礁調查 coral", "珊瑚礁", []),
+        ):
+            with self.subTest(query=query, query_en=query_en):
                 self.mixed_scripts(query=query)
                 result = await self.engine.search(
-                    RetrievalRequest(query=query, query_zh=query_zh), "test"
+                    RetrievalRequest(
+                        query=query, query_zh=query_zh, query_en=query_en
+                    ),
+                    "test",
                 )
                 self.assertEqual([(query, 4)], self.rerank_calls())
                 self.assertEqual(
@@ -691,6 +924,12 @@ class RetrievalBoundaryTests(unittest.TestCase):
             {"query_zh": ""},
             {"query_zh": "珊瑚\u200b礁"},
             {"query_zh": "x" * 513},
+            {"query_en": "climate"},
+            {"query_en": [""]},
+            {"query_en": ["climate\u200b"]},
+            {"query_en": ["x" * 513]},
+            {"query_en": ["a", "b", "c", "d"]},
+            {"query_en": [None]},
         ):
             with self.subTest(extra=extra), self.assertRaises(ValueError):
                 RetrievalRequest(query="氣候", **extra)
@@ -710,7 +949,10 @@ class RetrievalBoundaryTests(unittest.TestCase):
             ("shell", {}),
             ("retrieve_filtered", {}),
             ("condition_states", {"ids": [], "conditions": {}}),
-            ("condition_states", {"ids": ["x"] * 21, "conditions": {}}),
+            (
+                "condition_states",
+                {"ids": [f"x{i}" for i in range(41)], "conditions": {}},
+            ),
             ("condition_states", {"ids": ["x", "x"], "conditions": {}}),
             (
                 "condition_states",

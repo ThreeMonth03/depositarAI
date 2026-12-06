@@ -71,6 +71,7 @@ WIRE_IMPORTS = {
         "unicodedata",
         "ValidatedSearch",
         "LOCK_WAIT_S",
+        "MAX_CANDIDATES",
         "RELEVANCE_FLOOR",
         "REQUEST_DEADLINE_S",
         "passage",
@@ -131,11 +132,12 @@ WIRE_NODES = {
     ),
     "search/api/shared/peers.py": ((ast.FunctionDef, "service_address"),),
     "search/serialization.py": ((ast.FunctionDef, "strict_json"),),
-    # Which query text ranks each passage, how separate calls merge, and
-    # how often a busy reranker is asked again.
+    # Which query text ranks each passage, how passages split into calls,
+    # how separate calls merge, and how often a busy reranker is asked again.
     "search/api/retrieval/engine.py": (
         (ast.FunctionDef, "_chinese"),
         (ast.FunctionDef, "ranking_queries"),
+        (ast.FunctionDef, "ranking_calls"),
         (ast.FunctionDef, "merged_ranking"),
         (ast.AsyncFunctionDef, "rank_when_free"),
     ),

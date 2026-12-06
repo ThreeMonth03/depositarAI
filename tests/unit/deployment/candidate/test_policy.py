@@ -297,10 +297,16 @@ class SharedRequestPolicyTests(unittest.TestCase):
                 '(ranked["order"], None)',
             ),
             # Which text ranks a passage, and how separate calls merge.
-            ("query_zh is None or _chinese(query)", "query_zh is None"),
-            ("chinese\n        if _chinese", "query\n        if _chinese"),
+            ("if not chinese:", "if chinese:"),
+            ("query_en[0] if", "query_en[-1] if"),
+            ("other\n        if _chinese", "query\n        if _chinese"),
             ('"[A-Za-z]+|', '"[a-z]+|'),
             ("> len(_OTHER", ">= len(_OTHER"),
+            # How many passages one call carries.
+            (
+                "range(0, len(group), MAX_CANDIDATES)",
+                "range(0, len(group), 2 * MAX_CANDIDATES)",
+            ),
             ("(-scores[i], i)", "(scores[i], i)"),
             ("score >= RELEVANCE_FLOOR", "score >= RELEVANCE_FLOOR - 5"),
             (
@@ -365,6 +371,7 @@ class SharedRequestPolicyTests(unittest.TestCase):
             ("search/api/retrieval/engine.py", "rank_when_free = replacement"),
             ("search/api/retrieval/engine.py", "asyncio = replacement"),
             ("search/api/retrieval/engine.py", "LOCK_WAIT_S = 0"),
+            ("search/api/retrieval/engine.py", "MAX_CANDIDATES = 40"),
             ("search/api/shared/backend.py", "BackendBusy = BackendFailure"),
             ("search/api/worker.py", "BackendBusy = ValueError"),
         ):

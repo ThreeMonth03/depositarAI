@@ -1,48 +1,33 @@
 """Shared lexical/vector retrieval with the pinned upstream RRF component."""
 
-from haystack import Document, Pipeline, component
+from haystack import Document
 from haystack.components.joiners import DocumentJoiner
 
-
-@component
-class IndexRetriever:
-    def __init__(self, client, branch):
-        self.client, self.branch = client, branch
-        self.ids = []
-
-    @component.output_types(documents=list[Document])
-    def run(self, query: str, conditions: dict, vector: list[float]):
-        hits = self.client.retrieve(query, conditions, self.branch, vector)
-        self.ids = [identifier for identifier, _ in hits]
-        return {
-            "documents": [
-                Document(id=identifier, score=score)
-                for identifier, score in hits
-            ]
-        }
+BRANCHES = ("lexical", "vector")
 
 
-def retrieve(client, query, conditions, vector, top_k):
-    pipeline = Pipeline()
-    pipeline.add_component(
-        "fusion",
-        DocumentJoiner(join_mode="reciprocal_rank_fusion", top_k=top_k),
-    )
-    branches = {}
-    for branch in ("lexical", "vector"):
-        branches[branch] = IndexRetriever(client, branch)
-        pipeline.add_component(branch, branches[branch])
-        pipeline.connect(branch + ".documents", "fusion.documents")
-    result = pipeline.run(
-        {
-            branch: {
-                "query": query,
-                "conditions": conditions,
-                "vector": vector,
-            }
-            for branch in branches
-        }
-    )["fusion"]["documents"]
-    return result, {
-        branch: adapter.ids for branch, adapter in branches.items()
-    }
+def retrieve(client, queries, conditions, vectors, top_k):
+    """Search both branches with each query text and fuse every ranking.
+
+    Reciprocal rank fusion weighs each ranking equally, taken in a fixed
+    order: each text's lexical, then vector hits. A failing branch fails
+    the search rather than returning one-sided results.
+
+    :param queries: the query, then the other forms it also retrieves with.
+    :param vectors: the embedding of each query text, in the same order.
+    :return: the fused documents, best first, and the IDs each branch found
+        with any text.
+    """
+    rankings, found = [], {branch: [] for branch in BRANCHES}
+    for query, vector in zip(queries, vectors, strict=True):
+        for branch in BRANCHES:
+            hits = client.retrieve(query, conditions, branch, vector)
+            found[branch].extend(identifier for identifier, _ in hits)
+            rankings.append(
+                [
+                    Document(id=identifier, score=score)
+                    for identifier, score in hits
+                ]
+            )
+    fusion = DocumentJoiner(join_mode="reciprocal_rank_fusion", top_k=top_k)
+    return fusion.run(documents=rankings)["documents"], found

@@ -3,7 +3,8 @@
 from ..shared.catalog import sealed_bundle
 from search.catalog.codec import _json_wire_copy
 from search.catalog.embedding import MODEL, MODEL_DIGEST
-from search.catalog.query import normalize_query
+from search.catalog.errors import UnsafeQuery
+from search.catalog.query import MAX_ALTERNATES, normalize_query
 from search.catalog.resources import validate_resource_context
 
 import base64
@@ -18,7 +19,12 @@ import stat
 import urllib.request
 
 from .metadata import card_coverage
-from .results import METADATA_FIELDS, RANKING, ValidatedSearch
+from .results import (
+    MAX_RETRIEVED,
+    METADATA_FIELDS,
+    RANKING,
+    ValidatedSearch,
+)
 from .query import retrieval_query
 from search.transport.http import HTTPRequest, UrllibTransport, _NoRedirect
 
@@ -105,7 +111,8 @@ class IndexClient:
             raise ValueError("index dependency unavailable")
         return strict_json(response.body)
 
-    def embed(self, query):
+    def embed(self, queries):
+        """Return the embedding of each query text, from one request."""
         tags = self.json_request(
             self.embedding_transport, self.embedding_origin + "/api/tags"
         )
@@ -120,15 +127,17 @@ class IndexClient:
             self.embedding_origin + "/api/embed",
             {
                 "model": MODEL,
-                "input": normalize_query(query),
+                "input": [normalize_query(query) for query in queries],
                 "truncate": False,
                 "keep_alive": "5m",
                 "options": {"num_gpu": 0, "num_thread": 8},
             },
         )
-        if data.get("model") != MODEL or len(data.get("embeddings", [])) != 1:
+        if data.get("model") != MODEL or len(
+            data.get("embeddings", [])
+        ) != len(queries):
             raise ValueError("embedding response mismatch")
-        return data["embeddings"][0]
+        return data["embeddings"]
 
     def retrieve(self, query, conditions, branch, vector):
         body = retrieval_query(
@@ -254,8 +263,37 @@ def withdrawn_ids(value):
     return frozenset(value)
 
 
+def alternate_queries(value, query):
+    """Validate the other forms a retrieve request also searches with.
+
+    :param query: the request's normalized query.
+    :raises ValueError: unless *value* is a list of at most
+        ``MAX_ALTERNATES`` distinct normalized query texts other than
+        *query*.
+    """
+    if (
+        type(value) is not list
+        or len(value) > MAX_ALTERNATES
+        or any(type(text) is not str for text in value)
+    ):
+        raise ValueError("invalid alternate queries")
+    try:
+        texts = [normalize_query(text) for text in value]
+    except UnsafeQuery:
+        raise ValueError("invalid alternate queries") from None
+    if texts != value or len(set(texts)) != len(texts) or query in texts:
+        raise ValueError("invalid alternate queries")
+    return texts
+
+
 def search(payload, settings):
-    if type(payload) is not dict or set(payload) != {
+    """Retrieve fused candidates for one bounded request.
+
+    ``alternates`` is optional: other forms of the query, such as its
+    translation, that both branches also search with (see
+    RetrievalEngine.retrieve_candidates).
+    """
+    if type(payload) is not dict or set(payload) - {"alternates"} != {
         "query",
         "top_k",
         "conditions",
@@ -263,7 +301,11 @@ def search(payload, settings):
     }:
         raise ValueError("index request shape")
     query = normalize_query(payload["query"])
-    if type(payload["top_k"]) is not int or not 1 <= payload["top_k"] <= 20:
+    queries = [query, *alternate_queries(payload.get("alternates", []), query)]
+    if (
+        type(payload["top_k"]) is not int
+        or not 1 <= payload["top_k"] <= MAX_RETRIEVED
+    ):
         raise ValueError("index top_k bound")
     conditions = payload["conditions"]
     validate_conditions(conditions)
@@ -275,7 +317,7 @@ def search(payload, settings):
     from .pipeline import retrieve
 
     fused, branches = retrieve(
-        client, query, conditions, client.embed(query), payload["top_k"]
+        client, queries, conditions, client.embed(queries), payload["top_k"]
     )
     by_id = client.by_id
     results = []
