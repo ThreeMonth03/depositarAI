@@ -256,6 +256,7 @@ def status(config: ProductConfig):
             "schema_version": 1,
             "status": "not_initialized",
             "active_release": None,
+            "standby_release": None,
             "candidate": None,
             "runtime_verified": False,
         }
@@ -609,6 +610,71 @@ def _activate_gateway_locked(
         outcome.update(metadata)
         outcome["active_changed"] = True
         return _with_evidence(report, compatibility, timings)
+
+
+def switch_gateway(
+    config: ProductConfig,
+    *,
+    repo_root=ROOT,
+    source_runner=None,
+    docker_runner=None,
+    catalog_runner=None,
+    gpu_runner=None,
+    http_probe=None,
+):
+    """Route this checkout's standby binding; the old release keeps running."""
+    from search.operations.deployment.gateway.switch import (
+        switch_gateway as switch,
+    )
+
+    source_revision = revision(repo_root)
+    with locked_state(config) as store:
+        _require_revision(source_revision, repo_root)
+        with (
+            operation(store, "switch-gateway", source_revision) as outcome,
+            phase_timer.recording() as timings,
+        ):
+            candidate = _candidate(store)
+            compatibility = _compatible_candidate(
+                candidate,
+                source_revision,
+                "product_gateway_candidate_source_changed",
+                outcome,
+                repo_root=repo_root,
+                runner=catalog_runner,
+            )
+            plan = _index_plan(
+                store,
+                candidate,
+                source_revision,
+                repo_root=repo_root,
+                runner=catalog_runner,
+            )
+            metadata = _outcome(candidate)
+            report = switch(
+                config,
+                store,
+                source_revision,
+                plan,
+                repo_root=repo_root,
+                source_runner=source_runner,
+                docker_runner=docker_runner,
+                catalog_runner=catalog_runner,
+                gpu_runner=gpu_runner,
+                http_probe=http_probe,
+            )
+            if (
+                report.get("active_changed") is not True
+                or report.get("activation_performed") is not True
+                or report.get("confers_runtime_authority") is not True
+                or report.get("status") != "gateway_active"
+            ):
+                raise ProductLifecycleError(
+                    "product_gateway_activation_result_invalid"
+                )
+            outcome.update(metadata)
+            outcome["active_changed"] = True
+            return _with_evidence(report, compatibility, timings)
 
 
 def prepare_index(
@@ -1329,15 +1395,25 @@ def stop_gateway(config: ProductConfig, *, repo_root=ROOT, docker_runner=None):
 
 
 def stop_release(
-    config: ProductConfig, *, slot, repo_root=ROOT, docker_runner=None
+    config: ProductConfig,
+    *,
+    slot,
+    end_rollback=False,
+    repo_root=ROOT,
+    docker_runner=None,
 ):
-    """Remove one unrouted release and retire its slot."""
+    """Remove one unrouted release and retire its slot.
+
+    ``end_rollback`` is required for the previous release of the last
+    switch, the one a switch from its own checkout would route again.
+    """
     return _stop(
         config,
         "stop-release",
         "stop_release",
         repo_root,
         slot=slot,
+        end_rollback=end_rollback,
         docker_runner=docker_runner,
     )
 

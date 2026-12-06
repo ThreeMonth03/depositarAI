@@ -160,6 +160,7 @@ class LocalStatusTests(unittest.TestCase):
                 {
                     "status": "recovery_required",
                     "active_release": None,
+                    "standby_release": None,
                     "recovery_reasons": ["activation_record_invalid"],
                 },
                 result,
@@ -467,6 +468,47 @@ class LocalStatusTests(unittest.TestCase):
                 if path.is_file()
             },
         )
+
+    def standby(self, value):
+        standby = self.config.state_root / "gateway-standby"
+        standby.mkdir(mode=0o700)
+        self.write(standby / "intent.json", value)
+
+    def test_standby_binding_is_reported_beside_the_active_release(self):
+        pointer, _ = self.activation()
+        self.standby(
+            {"release_project": "depositar-ai-release-b", "revision": "b" * 40}
+        )
+        result = self.status()
+        self.assertEqual("active_recorded", result["status"])
+        self.assertEqual(pointer, result["active_release"])
+        self.assertEqual(
+            {
+                "release_project": "depositar-ai-release-b",
+                "revision": "b" * 40,
+            },
+            result["standby_release"],
+        )
+        self.assertEqual([], result["recovery_reasons"])
+
+    def test_standby_binding_without_a_route_or_intent_requires_recovery(self):
+        self.initialize()
+        self.standby({"release_project": "depositar-ai-release-b"})
+        result = self.status()
+        self.assertEqual("recovery_required", result["status"])
+        self.assertEqual(
+            ["standby_record_invalid"], result["recovery_reasons"]
+        )
+        (self.config.state_root / "gateway-standby/intent.json").unlink()
+        self.write(
+            self.config.state_root / "gateway-standby/intent.json",
+            {
+                "release_project": "depositar-ai-release-b",
+                "revision": "b" * 40,
+            },
+        )
+        result = self.status()
+        self.assertEqual(["standby_without_route"], result["recovery_reasons"])
 
     def test_active_record_survives_failed_or_missing_completion(
         self,

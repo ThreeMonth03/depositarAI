@@ -14,6 +14,7 @@ import unittest
 from unittest import mock
 
 from search.operations.deployment import composition
+from search.operations.deployment.gateway import bindings
 from search.operations.deployment.gateway import preparation as gateway
 from search.operations.deployment.release import runtime as release_runtime
 from search.operations.shared import private_io
@@ -230,6 +231,150 @@ class GatewayPreparationTests(unittest.TestCase):
         self.start_release.assert_not_called()
         self.private_probe.assert_not_called()
         self.docker.call.assert_not_called()
+
+    ROUTED_RELEASE = "depositar-ai-release-" + "0" * 12 + "-" + "1" * 12
+
+    def route_another_release(self):
+        """Record a routed release A and its gateway binding."""
+        with locked_state(self.config) as store:
+            store.write(
+                "active.json",
+                {
+                    "schema_version": 1,
+                    "status": "gateway_active",
+                    "revision": "1" * 40,
+                    "project": "depositar-ai-gateway",
+                    "release_project": self.ROUTED_RELEASE,
+                    "bundle_id": "b" * 64,
+                    "manifest_sha256": "c" * 64,
+                    "activation_complete_sha256": "d" * 64,
+                    "active_changed": True,
+                },
+            )
+            routed = private_io.open_child_directory(
+                store.fd, "gateway", create=True
+            )
+            try:
+                private_io.write_json(
+                    routed, "intent.json", {"routed": True}, max_bytes=1024
+                )
+            finally:
+                os.close(routed)
+        # A's gateway runs; the completed-release check proves it.
+        self.inventory.return_value = (
+            ["f" * 64],
+            {"depositar-ai-gateway_ingress"},
+        )
+
+    def test_beside_a_routed_release_prepares_the_standby_binding(self):
+        self.route_another_release()
+        routed = self.config.state_root / "gateway"
+        before = sorted(routed.rglob("*"))
+        result = self.prepare()
+        self.assertEqual("gateway-standby", result["binding"])
+        self.assertFalse(result["preparation_reused"])
+        standby = self.config.state_root / "gateway-standby"
+        self.assertEqual(gateway.FILES, set(os.listdir(standby)))
+        self.assertEqual(
+            {"candidate.conf"}, set(os.listdir(standby / "routes"))
+        )
+        self.assertEqual(before, sorted(routed.rglob("*")))
+        self.assertEqual(
+            {"routed": True},
+            json.loads((routed / "intent.json").read_bytes()),
+        )
+        self.acceptance.assert_called_once()
+        self.docker.call.assert_not_called()
+        reused = self.prepare()
+        self.assertTrue(reused["preparation_reused"])
+        self.assertEqual("gateway-standby", reused["binding"])
+
+    def test_previous_binding_left_by_a_switch_is_reused(self):
+        self.route_another_release()
+        self.prepare()
+        standby = self.config.state_root / "gateway-standby"
+        previous = {"release_project": self.compose["name"]}
+        descriptor = private_io.open_directory(standby)
+        try:
+            private_io.write_json(
+                descriptor, bindings.PREVIOUS, previous, max_bytes=1024
+            )
+        finally:
+            os.close(descriptor)
+        # A newer release started since; only the binding's own sealed
+        # preparation names this release's completion now.
+        with locked_state(self.config) as store:
+            store.write(
+                "release-candidate.json",
+                {**self.completed, "project": "depositar-ai-release-newer"},
+                replace=True,
+            )
+        images = gateway.image_evidence.read_completed_images
+        images.reset_mock()
+        reused = self.read_prepared()
+        self.assertTrue(reused["preparation_reused"])
+        self.assertEqual("gateway-standby", reused["binding"])
+        self.assertEqual({"own": True}, images.call_args.kwargs)
+        self.assertEqual(
+            previous,
+            json.loads((standby / bindings.PREVIOUS).read_bytes()),
+        )
+        # A full preparation would recheck it as the latest started release.
+        with self.assertRaisesRegex(
+            gateway.GatewayError, "^gateway_previous_binding$"
+        ):
+            self.prepare()
+        # Without previous.json the newer release must be the one prepared.
+        os.unlink(standby / bindings.PREVIOUS)
+        with self.assertRaisesRegex(
+            gateway.GatewayError, "^gateway_evidence_changed$"
+        ):
+            self.read_prepared()
+
+    def test_an_open_switch_blocks_preparation(self):
+        self.route_another_release()
+        os.mkdir(self.config.state_root / bindings.JOURNAL, 0o700)
+        with self.assertRaisesRegex(
+            gateway.GatewayError, "^gateway_switch_open$"
+        ):
+            self.prepare()
+        self.acceptance.assert_not_called()
+        self.assertFalse((self.config.state_root / "gateway-standby").exists())
+
+    def test_standby_of_another_release_is_refused(self):
+        self.route_another_release()
+        with locked_state(self.config) as store:
+            standby = private_io.open_child_directory(
+                store.fd, "gateway-standby", create=True
+            )
+            try:
+                private_io.write_json(
+                    standby,
+                    "intent.json",
+                    {"release_project": "other", "revision": "f" * 40},
+                    max_bytes=1024,
+                )
+            finally:
+                os.close(standby)
+        with self.assertRaisesRegex(
+            gateway.GatewayError, "gateway_standby_other_release"
+        ):
+            self.prepare()
+        self.acceptance.assert_not_called()
+
+    def test_standby_without_a_routed_release_is_refused(self):
+        with locked_state(self.config) as store:
+            os.close(
+                private_io.open_child_directory(
+                    store.fd, "gateway-standby", create=True
+                )
+            )
+        with self.assertRaisesRegex(
+            gateway.GatewayError, "partial_state_recovery_required"
+        ):
+            self.prepare()
+        self.acceptance.assert_not_called()
+        self.assertFalse((self.config.state_root / "gateway").exists())
 
     def read_prepared(self):
         with locked_state(self.config) as store:

@@ -24,14 +24,20 @@ import time
 from search.operations.config import ProductConfig
 from search.operations.deployment import composition, inference
 from search.operations.deployment import runtime_docker
+from search.operations.deployment.gateway import bindings
 from search.operations.deployment.images import build as image_build
 from search.operations.deployment.release import controller as release
 from search.operations.shared import private_io
-from search.operations.state import MAX_BYTES, StateStore, operation_receipts
+from search.operations.state import (
+    MAX_BYTES,
+    ROUTING_OPERATIONS,
+    StateStore,
+    operation_receipts,
+)
 
 RETIRED = "retired"
 ENTRY = re.compile(
-    r"(?P<index>[0-9]{4})-(?:gateway|release|inference|receipts)"
+    r"(?P<index>[0-9]{4})-(?:gateway|release|inference|receipts|switch)"
 )
 MAX_RETIRED = 9999
 DOCKER_SECONDS = 300
@@ -53,6 +59,9 @@ ERROR_CODES = frozenset(
         "network_shared",
         "retired_state_invalid",
         "receipt_recovery_required",
+        "release_previous",
+        "rollback_not_open",
+        "switch_open",
     )
 )
 
@@ -239,11 +248,20 @@ def _project_name(value):
 def stop_gateway(config, store, *, docker_runner=None):
     """Stop the gateway and retire its state with the active pointer.
 
-    The activation receipts that justified the retired pointer move with it,
-    so status and later first activations see no dangling activation.
+    The activation and switch receipts that justified this or an earlier
+    pointer move with it, so status and later first activations see no
+    dangling activation. A standby binding means nothing without a routed
+    one and moves too. So does an interrupted switch's journal: this is its
+    recovery, after which the outage order starts over.
     """
     names = set(os.listdir(store.fd))
-    _require("gateway" in names or "active.json" in names, "gateway_absent")
+    gateway_state = (
+        bindings.ROUTED,
+        bindings.STANDBY,
+        bindings.JOURNAL,
+        "active.json",
+    )
+    _require(names & set(gateway_state), "gateway_absent")
     active = _read_optional(store, "active.json")
     with _Docker(docker_runner) as docker:
         removed = _remove_project(
@@ -252,20 +270,15 @@ def stop_gateway(config, store, *, docker_runner=None):
             networks={GATEWAY_INGRESS},
             max_containers=1,
         )
-    moves = [(store.fd, item) for item in ("gateway", "active.json")]
-    moves = [move for move in moves if move[1] in names]
+    moves = [(store.fd, item) for item in gateway_state if item in names]
     if type(active) is dict:
         for receipt in sorted(os.listdir(store.fd)):
             if not receipt.startswith("op-"):
                 continue
             value = store.read(receipt)
             if (
-                value.get("operation") == "activate-gateway"
+                value.get("operation") in ROUTING_OPERATIONS
                 and value.get("status") == "staged"
-                and value.get("source_revision") == active.get("revision")
-                and value.get("bundle_id") == active.get("bundle_id")
-                and value.get("manifest_sha256")
-                == active.get("manifest_sha256")
             ):
                 moves.append((store.fd, receipt))
     retired = _retire(
@@ -300,15 +313,31 @@ def _routed_release_projects(store):
 
 
 @_guard
-def stop_release(config, store, slot, *, docker_runner=None):
-    """Stop one release that neither the gateway nor the pointer routes."""
+def stop_release(
+    config, store, slot, *, docker_runner=None, end_rollback=False
+):
+    """Stop one release that neither the gateway nor the pointer routes.
+
+    The previous release of the last switch stops only with
+    ``end_rollback``: that ends the window in which a switch from its
+    checkout returns the site to it.
+    """
     _require(
         type(slot) is str and release.SLOT.fullmatch(slot) is not None,
         "release_unknown",
     )
-    _require("releases" in os.listdir(store.fd), "release_unknown")
+    names = set(os.listdir(store.fd))
+    _require(bindings.JOURNAL not in names, "switch_open")
+    _require("releases" in names, "release_unknown")
     project = _PREFIX + slot
     _require(project not in _routed_release_projects(store), "release_routed")
+    standby = bindings.standby_release(store)
+    owns_standby = (
+        standby is not None and standby["release_project"] == project
+    )
+    previous = owns_standby and bindings.standby_is_previous(store)
+    _require(not previous or end_rollback, "release_previous")
+    _require(previous or not end_rollback, "rollback_not_open")
     parent = private_io.open_child_directory(store.fd, "releases")
     try:
         _require(slot in os.listdir(parent), "release_unknown")
@@ -332,6 +361,9 @@ def stop_release(config, store, slot, *, docker_runner=None):
             project
         ):
             moves.append((store.fd, "release-candidate.json"))
+        if owns_standby:
+            # The binding prepared for this release can never be routed now.
+            moves.append((store.fd, bindings.STANDBY))
         retired = _retire(store, "release", moves, {"removed": removed})
     finally:
         os.close(parent)
@@ -430,7 +462,7 @@ def retire_receipts(config, store):
         operation = value["operation"]
         return (
             operation == "prepare-secrets"
-            or operation == "activate-gateway"
+            or operation in ROUTING_OPERATIONS
             and same(value, active, "revision")
             or operation in {"import-index", "reconcile-index"}
             and same(value, candidate, None)

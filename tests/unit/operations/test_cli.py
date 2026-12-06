@@ -853,6 +853,13 @@ class ReleaseDiagnosticBoundaryTests(unittest.TestCase):
             with self.subTest(module=path.name):
                 self.assertEqual(raised_codes(path), codes)
 
+    def test_peer_codes_are_one_list(self):
+        """The switch reports peer codes from the module's own list."""
+        from search.operations import cli
+        from search.operations.deployment.release import peer
+
+        self.assertEqual(cli._RELEASE_PEER_CODES, peer.ERROR_CODES)
+
 
 def chained(outer, inner):
     """Raise outer while handling inner, as controllers do with from None."""

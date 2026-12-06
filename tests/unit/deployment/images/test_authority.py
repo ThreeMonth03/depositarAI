@@ -246,6 +246,37 @@ class CompletedImageAuthorityTests(unittest.TestCase):
         ):
             self.read()
 
+    def test_own_build_is_read_after_another_build_became_the_candidate(
+        self,
+    ):
+        """The previous release of a switch was built before the latest
+        image candidate; its own sealed completion is still checked."""
+        own = self.fixture.read("image-complete")
+        with locked_state(self.fixture.config) as store:
+            store.write(
+                "image-candidate.json",
+                {**own, "revision": "f" * 40},
+                replace=True,
+            )
+            self.assertEqual(
+                own,
+                image_authority.read_completed_images(
+                    self.fixture.config, store, self.fixture.plan, own=True
+                ),
+            )
+        with self.assertRaises(image_authority.InferenceError):
+            self.read()
+        record = dict(own, images_sha256="f" * 64)
+        self.fixture.change_record("image-complete", record)
+        with locked_state(self.fixture.config) as store:
+            with self.assertRaisesRegex(
+                image_authority.InferenceError,
+                "^inference_source_receipt_changed$",
+            ):
+                image_authority.read_completed_images(
+                    self.fixture.config, store, self.fixture.plan, own=True
+                )
+
     def test_per_image_receipt_must_match_the_completed_authority(self):
         path = self.fixture.slot / "images/reranker/complete.json"
         record = image_build._json(path.read_bytes())

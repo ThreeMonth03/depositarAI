@@ -229,6 +229,7 @@ python3 -m unittest -v "${unittest_timing[@]}" \
   tests.unit.deployment.gateway.test_runtime \
   tests.unit.deployment.gateway.test_preparation \
   tests.unit.deployment.gateway.test_activation \
+  tests.unit.deployment.gateway.test_switch \
   tests.unit.deployment.release.test_host \
   tests.unit.deployment.release.test_peer \
   tests.unit.deployment.release.test_controller \

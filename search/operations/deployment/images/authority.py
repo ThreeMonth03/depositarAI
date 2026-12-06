@@ -30,12 +30,16 @@ def _equal(actual, expected, code):
         raise InferenceError(code)
 
 
-def read_completed_images(config, store, source_plan):
+def read_completed_images(config, store, source_plan, *, own=False):
     """Read closed completed source/image evidence, never attest its own
     source.
+
+    The build must be the latest image candidate unless ``own``: the
+    previous release of a gateway switch was built before the candidate,
+    and its own sealed completion record passes the same checks.
     """
     return _read_completed_images(
-        config, store, source_plan, candidate_required=True
+        config, store, source_plan, candidate_required=not own
     )
 
 

@@ -203,6 +203,22 @@ def peer_evidence(test):
     return host, baseline, leased, lease, verified
 
 
+def standby_evidence(test):
+    """Release A beside the routed release after a switch: A's gateway is
+    gone and A keeps only its release proof."""
+    host, baseline, leased, lease, verified = peer_evidence(test)
+    host.peer = host.peer.unrouted()
+    ingress = composition.GATEWAY_PROJECT + "_ingress"
+    for groups, named in (baseline, leased):
+        groups[host.peer.project] = [
+            row for row in groups[host.peer.project] if row["Id"] != GATEWAY
+        ]
+        named.pop(ingress, None)
+        for network in named.values():
+            network["Containers"].pop(GATEWAY, None)
+    return host, baseline, leased, lease, verified
+
+
 def docker_view(snapshot, peer):
     """Split the gateway back into its own Compose project for collect."""
     groups, networks = copy.deepcopy(snapshot)
@@ -685,6 +701,51 @@ class ReleaseBesideRoutedPeerTests(unittest.TestCase):
                     release.ReleaseError, "^release_peer_gateway_changed$"
                 ):
                     host.collect(clients=False)
+
+
+class ReleaseBesideStandbyPeerTests(unittest.TestCase):
+    """After a switch, the previous release keeps running without a
+    gateway; it must stay exactly the release its start proved."""
+
+    def test_standby_peer_is_proved_without_a_gateway(self):
+        host, baseline, leased, expected_lease, _verified = standby_evidence(
+            self
+        )
+        host.observe(snapshot=baseline)
+        host.lease = host.make_lease(leased)
+        self.assertEqual(host.lease, expected_lease)
+        host.observe(snapshot=leased)
+        self.assertEqual(
+            host.last[0]["api_container_ids"],
+            sorted([PEER_API, host.lease["api_container_id"]]),
+        )
+
+    def test_standby_peer_with_a_gateway_left_running_is_refused(self):
+        host, baseline, _leased, _lease, _verified = peer_evidence(self)
+        host.peer = host.peer.unrouted()
+        with self.assertRaises(ValueError):
+            host.observe(snapshot=baseline)
+
+    def test_standby_peer_change_is_refused(self):
+        for kind in ("api_restart", "web_restart", "proof"):
+            with self.subTest(kind=kind):
+                host, _baseline, leased, lease, _verified = standby_evidence(
+                    self
+                )
+                host.lease = lease
+                rows = leased[0][host.peer.project]
+                if kind == "proof":
+                    proof = copy.deepcopy(host.peer.release_proof)
+                    proof["start_identity_sha256"] = "0" * 64
+                    object.__setattr__(host.peer, "release_proof", proof)
+                else:
+                    target = PEER_API if kind == "api_restart" else PEER_CPU[0]
+                    row = next(row for row in rows if row["Id"] == target)
+                    row["State"]["Pid"] += 100
+                with self.assertRaisesRegex(
+                    ValueError, "^release_peer_runtime_changed$"
+                ):
+                    host.observe(snapshot=leased)
 
 
 if __name__ == "__main__":

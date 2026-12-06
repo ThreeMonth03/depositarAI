@@ -96,8 +96,8 @@ def evidence(values=None, *, gateway_id=GATEWAY_ID, ingress_id=INGRESS_ID):
             "Retries": 5,
             "Interval": 20 * 10**9,
             "Timeout": 5 * 10**9,
-            "StartPeriod": 0,
-            "StartInterval": 0,
+            "StartPeriod": 30 * 10**9,
+            "StartInterval": 10**9,
         },
     )
     mount = service["volumes"][0]

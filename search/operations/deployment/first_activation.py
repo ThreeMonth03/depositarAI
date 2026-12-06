@@ -80,7 +80,12 @@ def _require_local_state(store):
         ) from None
     if any(receipt["status"] in {"started", "failed"} for receipt in receipts):
         raise FirstActivationError("product_private_recovery_required")
-    if names & {"active.json", "gateway"} or any(
+    if names & {
+        "active.json",
+        "gateway",
+        "gateway-standby",
+        "gateway-switch",
+    } or any(
         receipt["operation"] == "activate-gateway" for receipt in receipts
     ):
         raise FirstActivationError("product_private_existing_activation")

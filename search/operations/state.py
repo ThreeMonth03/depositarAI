@@ -37,6 +37,7 @@ OPERATIONS = frozenset(
         "start-release",
         "prepare-gateway",
         "activate-gateway",
+        "switch-gateway",
         "stop-gateway",
         "stop-release",
         "stop-inference",
@@ -45,6 +46,10 @@ OPERATIONS = frozenset(
         "restore-dataset",
     }
 )
+
+
+# Operations whose success writes the active pointer.
+ROUTING_OPERATIONS = frozenset({"activate-gateway", "switch-gateway"})
 
 
 class ActivationOutcomeError(ValueError):
@@ -139,14 +144,15 @@ def _marker(config):
 
 
 def _receipt_active_changed(value):
-    """Only a finished activation sets the pointer; a finished gateway stop
-    may have removed it. Every other receipt leaves it unchanged.
+    """Only a finished activation or switch sets the pointer; a finished
+    gateway stop may have removed it. Every other receipt leaves it
+    unchanged.
     """
     changed = value["active_changed"]
     if value["status"] == "staged" and value["operation"] == "stop-gateway":
         return changed is True or changed is False
     return changed is (
-        value["operation"] == "activate-gateway"
+        value["operation"] in ROUTING_OPERATIONS
         and value["status"] == "staged"
     )
 
@@ -309,7 +315,7 @@ def operation(store: StateStore, name: str, revision: str):
         "status": "started",
         "active_changed": False,
     }
-    if name == "activate-gateway":
+    if name in ROUTING_OPERATIONS:
         store._activation_changed = False
     store.write(receipt, value)
     outcome = {}
@@ -317,7 +323,7 @@ def operation(store: StateStore, name: str, revision: str):
         yield outcome
     except Exception as error:
         if (
-            name == "activate-gateway"
+            name in ROUTING_OPERATIONS
             and store._activation_changed is not False
         ):
             # Retain the started intent: a failed/unchanged receipt would lie,
@@ -338,7 +344,7 @@ def operation(store: StateStore, name: str, revision: str):
             )
         except Exception as error:
             if (
-                name == "activate-gateway"
+                name in ROUTING_OPERATIONS
                 and outcome.get("active_changed") is True
             ):
                 raise ActivationOutcomeError(active_changed=True) from error

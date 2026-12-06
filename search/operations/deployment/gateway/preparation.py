@@ -2,9 +2,11 @@
 Prepare the singleton gateway for an authenticated completed private release.
 
 This first gateway lifecycle step writes a candidate route and pinned plan
-only. It never starts Nginx, publishes active.conf, reloads routing or changes
-active state. Activation must freshly authenticate routed peers and probe the
-host's loopback endpoint; these prepared records grant neither capability.
+only. Beside a routed release it writes them as the standby binding
+(``gateway-standby/``) and leaves the routed binding alone. It never starts
+Nginx, publishes active.conf, reloads routing or changes active state.
+Activation must freshly authenticate routed peers and probe the host's
+loopback endpoint; these prepared records grant neither capability.
 """
 
 from __future__ import annotations
@@ -21,6 +23,7 @@ import time
 from search.operations.config import ProductConfig
 from search.operations.deployment import composition
 from search.operations.deployment.images import authority as image_evidence
+from search.operations.deployment.gateway import bindings
 from search.operations.deployment.gateway import runtime as gateway_runtime
 from search.operations.deployment import inference
 from search.operations.deployment.images import build as image_build
@@ -53,11 +56,14 @@ ERROR_CODES = frozenset(
             "image_changed",
             "partial_state_recovery_required",
             "preparation_deadline",
+            "previous_binding",
             "product_state_invalid",
             "release_changed",
             "route_changed",
             "route_invalid",
+            "standby_other_release",
             "state_changed",
+            "switch_open",
         )
     }
 )
@@ -72,6 +78,18 @@ class GatewayError(ValueError):
 def _require(condition, code):
     if not condition:
         raise GatewayError("gateway_" + code)
+
+
+def _require_candidate(store, completed, previous, verify_runtime):
+    """Prepare only the latest started release, or reread the previous
+    release of the last switch: a newer release has started since, and its
+    sealed preparation names its completion instead. Only switch-gateway
+    rereads that binding; a full preparation would recheck the release as
+    the latest started one."""
+    if previous:
+        _require(not verify_runtime, "previous_binding")
+    else:
+        _same(store.read("release-candidate.json"), completed)
 
 
 def _same(actual, expected, code="evidence_changed"):
@@ -191,8 +209,13 @@ def _verify_runtime(
     authority,
     source_plan,
     completed,
+    standby,
 ):
-    """Reverify the completed release and the absent gateway runtime."""
+    """Reverify the completed release and the absent gateway runtime.
+
+    For a standby binding the routed gateway stays; the completed-release
+    check proves it with the routed release.
+    """
     source_runner, docker_runner, catalog_runner, gpu_runner = runners
     # Every client handle exits successfully before any candidate
     # publication.
@@ -244,7 +267,10 @@ def _verify_runtime(
             )
 
         verify_gateway_image()
-        no_gateway_runtime()
+        if not standby:
+            no_gateway_runtime()
+        # Beside a routed release, this check also holds the routed release
+        # and its gateway to their recorded proof.
         accepted = release.verify_completed_private_release(
             config,
             store,
@@ -269,7 +295,8 @@ def _verify_runtime(
             completed,
         )
         verify_gateway_image()
-        no_gateway_runtime()
+        if not standby:
+            no_gateway_runtime()
         _same(
             image_evidence.read_completed_images(config, store, source_plan),
             authority,
@@ -308,7 +335,25 @@ def _prepare(
     )
     cpu_project = plans["release"]["name"]
     slot_name = cpu_project.removeprefix("depositar-ai-")
-    root = config.state_root / "gateway"
+    pointer = release.release_peer.read_pointer(store)
+    # Beside a routed release this preparation becomes the standby binding.
+    standby = pointer is not None and pointer["release_project"] != cpu_project
+    binding = bindings.STANDBY if standby else bindings.ROUTED
+    root = config.state_root / binding
+    names = set(os.listdir(store.fd))
+    _require(bindings.JOURNAL not in names, "switch_open")
+    _require(
+        standby or bindings.STANDBY not in names,
+        "partial_state_recovery_required",
+    )
+    if standby and binding in names:
+        _require(
+            bindings.standby_release(store)["release_project"] == cpu_project,
+            "standby_other_release",
+        )
+    previous = (
+        standby and binding in names and bindings.standby_is_previous(store)
+    )
     with ExitStack() as stack:
         parent = private_io.open_child_directory(store.fd, "releases")
         stack.callback(os.close, parent)
@@ -322,20 +367,24 @@ def _prepare(
             name: image_build._record(slot, name) for name in release.FILES
         }
         completed = records["complete.json"]
-        _same(store.read("release-candidate.json"), completed)
+        _require_candidate(store, completed, previous, verify_runtime)
         _require(
             completed.get("status") == "private_release_running"
             and completed.get("revision") == revision
             and completed.get("project") == cpu_project,
             "completed_release_required",
         )
-        reused = "gateway" in os.listdir(store.fd)
+        reused = binding in names
         gateway_fd = routes_fd = None
+        # A standby binding the gateway routed before keeps previous.json.
+        files = FILES
         if reused:
-            gateway_fd = private_io.open_child_directory(store.fd, "gateway")
+            gateway_fd = private_io.open_child_directory(store.fd, binding)
             stack.callback(os.close, gateway_fd)
+            if previous:
+                files = FILES | {bindings.PREVIOUS}
             _require(
-                set(os.listdir(gateway_fd)) == FILES,
+                set(os.listdir(gateway_fd)) == files,
                 "partial_state_recovery_required",
             )
             routes_fd = private_io.open_child_directory(gateway_fd, "routes")
@@ -346,7 +395,7 @@ def _prepare(
             )
         deadline = time.monotonic() + runtime_docker.TOTAL_SECONDS + 600
         authority = image_evidence.read_completed_images(
-            config, store, source_plan
+            config, store, source_plan, own=previous
         )
         proof = authority["images"][gateway_runtime.ROLE]
         _require(reused or verify_runtime, "partial_state_recovery_required")
@@ -363,6 +412,7 @@ def _prepare(
                 authority=authority,
                 source_plan=source_plan,
                 completed=completed,
+                standby=standby,
             )
         gateway = copy.deepcopy(plans["gateway"])
         service = gateway["services"][gateway_runtime.ROLE]
@@ -421,7 +471,7 @@ def _prepare(
             _require(set(os.listdir(slot)) == release.FILES, "release_changed")
             for name, value in records.items():
                 _same(image_build._record(slot, name), value)
-            _same(store.read("release-candidate.json"), completed)
+            _require_candidate(store, completed, previous, verify_runtime)
             _require(time.monotonic() < deadline, "preparation_deadline")
 
         check_release()
@@ -448,11 +498,11 @@ def _prepare(
             )
 
         if reused:
-            check_candidate(FILES)
+            check_candidate(files)
             _same(image_build._record(gateway_fd, "prepared.json"), result)
         else:
             gateway_fd = private_io.open_child_directory(
-                store.fd, "gateway", create=True
+                store.fd, binding, create=True
             )
             stack.callback(os.close, gateway_fd)
             private_io.write_json(
@@ -487,6 +537,6 @@ def _prepare(
         private_io.verify_directory(routes_fd, root / "routes")
         check_release()
         _same(image_build._record(gateway_fd, "prepared.json"), result)
-        check_candidate(FILES)
+        check_candidate(files)
         _require(time.monotonic() < deadline, "preparation_deadline")
-        return {**result, "preparation_reused": reused}
+        return {**result, "preparation_reused": reused, "binding": binding}

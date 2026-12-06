@@ -89,6 +89,8 @@ probe 可能建立有界、無網路／無 GPU 的臨時容器，所需 probe im
 | `active_recorded` | 啟用指標、完成紀錄與成功操作收據的身分相符 |
 | `recovery_required` | 有失敗、中斷、不完整啟用或不安全的應用紀錄；先依 `recovery_reasons` 與操作收據診斷 |
 
+`standby_release` 列出在 `gateway-standby/` 待命的 release 與版本，沒有時為 `null`；
+它只表示本地有待命設定，不代表該 release 正在執行。
 `active_release` 只列出已核對的本地啟用身分；若指標與完成紀錄相符，但操作收據
 未完成，仍保留此身分並回報 `recovery_required`。`active_release=null` 不表示
 gateway 一定停止。所有結果的 `runtime_verified` 都是 `false`，不能當成網頁、
@@ -260,7 +262,8 @@ revision staged 的 `candidate.json`，前提是兩個 revision 之間所有 cat
   只用來驗證的程式不要放進這些檔案，例如 `projection.py`；否則每個已 staged 的
   catalog 都會被判定不相容，更新時就必須重建 catalog。
 
-`start-release`、`prepare-gateway` 與 `activate-gateway` 的輸出另含 `phase_timings`：
+`start-release`、`prepare-gateway`、`activate-gateway` 與 `switch-gateway` 的輸出另含
+`phase_timings`：
 主要驗證階段（例如 `query_authority`、`model_files`、`release_verification`、
 `http_probe`）的次數與累計毫秒。巢狀階段會同時計入外層；這些數字只出現在輸出，
 不寫入任何持久紀錄。
@@ -340,18 +343,57 @@ GPU residency，再檢查 API readiness、兩輪搜尋及 session reset；重用
 `activate-gateway` 是首次啟用入口：先開啟只提供健康檢查的 loopback bootstrap，
 通過實際 runtime、`127.0.0.1:18083` 的 HTTP 搜尋／reset 檢查後才寫入 active authority。
 中斷或 partial activation 要求明確
-recovery。更新到另一版本時，新版本可先在舊版本旁邊完成 `start-release`，再以
-`stop-gateway` 停止現有 gateway、停止舊 release，然後 `prepare-gateway` 與
-`activate-gateway`；完整順序見[部署與維護](../guide/operations.md)。
+recovery。更新到另一版本時，新版本先在舊版本旁邊完成 `start-release`；此時
+`prepare-gateway` 把新版本的路由候選寫到 `gateway-standby/`，不改動正在路由的
+`gateway/`，再以 `switch-gateway` 切換。另一個 release 已擁有 `gateway-standby/` 時
+回報 `gateway_standby_other_release`；沒有路由中的 release 卻留有
+`gateway-standby/` 時回報 `gateway_partial_state_recovery_required`。完整順序見
+[部署與維護](../guide/operations.md)。
+
+### 切換 gateway
+
+`switch-gateway` 在待命 release（B）的 checkout 執行，把 gateway 從路由中的 release
+（A）切到 B，A 繼續執行：
+
+1. A 仍在服務時，以 `start-release` 的旁邊啟動檢查核對 catalog 權限、映像、GPU、
+   B 的 release、A 的 release 與 gateway，並確認剩下的 Docker 命令預算足夠；
+2. 寫入 `gateway-switch/intent.json`，之後任何失敗都保留這個紀錄；
+3. 以 `docker stop --time 30` 讓 A 的 gateway 處理完進行中的請求，移除容器但保留
+   ingress 網路；
+4. A 的啟用紀錄與 `active.conf` 移入切換紀錄，`gateway/` 與 `gateway-standby/` 交換
+   名稱，A 的設定加上 `previous.json`；
+5. 以 bootstrap 路由啟動 B 的 gateway，把 A 當作沒有 gateway 的待命 release 核對整個
+   runtime，再以 `nginx -t` 與 reload 載入 B 的路由；
+6. 從 loopback 執行兩輪搜尋與 reset 驗收，再拍一次 runtime 快照、核對 GPU 與權限。
+   B 此時已接收真實流量，而每個 release 同一時間只處理一個搜尋，其他搜尋立即收到
+   429；驗收的搜尋與摘要遇到 429 時每 2 秒重試，最多等 90 秒。驗收失敗回報
+   `gateway_probe_runtime_failed`，並留下 `gateway/activation/probe/failure.json`；
+7. 寫入完成紀錄與 `active.json`，切換紀錄移到 `retired/NNNN-switch/`。
+
+步驟 3 到 5 是網站中斷的時間，輸出的 `phase_timings.gateway_outage` 記錄實測時間。
+`gateway/` 永遠是 gateway 實際掛載的目錄，執行中的容器不會看到目錄改名。
+
+回退是在 A 的 checkout 執行同一個命令，A 不會重新啟動。A 的 `gateway-standby/`
+帶著 `previous.json`；A 已不是最近啟動或最近建置的版本，所以切換改讀 A 自己封存的
+準備、release 完成與映像建置紀錄，而不是 `release-candidate.json` 與
+`image-candidate.json`。回退不必也不能重跑 `prepare-gateway`：完整準備會把 A 當成
+最新啟動的版本重新核對，因此回報 `gateway_previous_binding`。`stop-release` 對帶
+`previous.json` 的 release 要求 `--end-rollback`，用來明確結束回退期；回退期間
+啟動第三個 release 會被 `release_peer_standby_recorded` 拒絕。
+
+切換紀錄存在時，`start-release`、`prepare-gateway`、`activate-gateway`、
+`switch-gateway` 與 `stop-release` 都會拒絕，`status` 回報 `gateway_switch_open`。
+不支援中斷後續跑或自動復原；`stop-gateway` 把切換紀錄與其他 gateway 狀態一起移到
+`retired/`，之後停止不保留的 release，以首次啟用重新開站。
 
 ### 停止命令
 
 | 命令 | 效果與拒絕條件 |
 |---|---|
-| `stop-gateway` | 移除 gateway 容器與 ingress 網路，把 `gateway/`、`active.json` 與對應的啟用收據移到 `retired/NNNN-gateway/`；沒有 gateway 狀態時回報 `teardown_gateway_absent` |
-| `stop-release --release SLOT` | 移除該 release 的容器與自有網路，把 slot（以及指向它的 `release-candidate.json`）移到 `retired/`；被 `active.json` 或 `gateway/intent.json` 綁定時回報 `teardown_release_routed` |
+| `stop-gateway` | 移除 gateway 容器與 ingress 網路，把 `gateway/`、`gateway-standby/`、`gateway-switch/`、`active.json` 與所有已完成的啟用或切換收據移到 `retired/NNNN-gateway/`；沒有 gateway 狀態時回報 `teardown_gateway_absent` |
+| `stop-release --release SLOT [--end-rollback]` | 移除該 release 的容器與自有網路，把 slot、指向它的 `release-candidate.json` 與它的 `gateway-standby/` 移到 `retired/`；被 `active.json` 或 `gateway/intent.json` 綁定時回報 `teardown_release_routed`；上次切換前路由的 release 須加 `--end-rollback`（否則 `teardown_release_previous`），對其他 release 加上它回報 `teardown_rollback_not_open`；切換紀錄存在時回報 `teardown_switch_open` |
 | `stop-inference --inference SLOT` | 移除推論容器與網路；仍有 release 連線時回報 `teardown_inference_clients_attached` |
-| `retire-receipts` | 把已完成與失敗的操作收據移到 `retired/NNNN-receipts/`；保留支撐 `active.json` 的啟用收據、所有 `prepare-secrets` 收據（防止遺失 key 紀錄後被悄悄重建）與目前 candidate 的 import／reconcile 收據；有 `started` 收據時回報 `teardown_receipt_recovery_required` |
+| `retire-receipts` | 把已完成與失敗的操作收據移到 `retired/NNNN-receipts/`；保留支撐 `active.json` 的啟用或切換收據、所有 `prepare-secrets` 收據（防止遺失 key 紀錄後被悄悄重建）與目前 candidate 的 import／reconcile 收據；有 `started` 收據時回報 `teardown_receipt_recovery_required` |
 
 三個停止命令都會寫操作收據。它們只處理 Docker label
 `com.docker.compose.project` 等於該紀錄專案的容器與網路；網路上若有其他專案的
@@ -459,9 +501,14 @@ CLI 成功結果以 JSON 寫入 stdout；被捕捉的操作錯誤以安全摘要
 Release 以摘要碼取代元件錯誤時，若被直接取代的錯誤帶有同樣受允許的固定碼，
 另以 `cause_code` 公開，例如 `error_code=release_verification_failed`、
 `cause_code=inference_gpu_ownership_blocked`。
-產品生命週期（`ProductLifecycleError`）、gateway 準備（`gateway_*`）與 gateway 啟用
-（`gateway_activation_*`）的固定代碼都會出現在 `error_code`，例如
-`gateway_partial_state_recovery_required`。
+產品生命週期（`ProductLifecycleError`）、gateway 準備（`gateway_*`）、gateway 啟用
+（`gateway_activation_*`）與 gateway 切換（`gateway_switch_*`）的固定代碼都會出現在
+`error_code`，例如 `gateway_partial_state_recovery_required`。`switch-gateway`
+重用的準備、啟用步驟與旁邊啟動檢查保留各自的代碼，例如
+`gateway_activation_http_acceptance_blocked` 或 `release_peer_runtime_changed`。
+`gateway_switch_journal_open` 表示上一次切換沒有完成，依上文的中斷處理恢復；
+`gateway_switch_standby_required` 表示這個 checkout 沒有準備好的待命設定，先執行
+`start-release` 與 `prepare-gateway`。
 參數／缺少設定等 argparse 錯誤使用一般 CLI 用法訊息，不是操作結果 JSON。
 
 啟用指標寫入後，若操作無法完成，會回報 `recovery_required` 與
@@ -592,7 +639,7 @@ CLI 可回報以下固定 `error_code`，協助定位原 owner 拒絕的原因�
 | `release_acceptance_invalid` | 驗收回報的結構或識別資訊不符；核對 operator 與應用介面版本，不放寬欄位檢查或補寫成功收據。 |
 | `release_acceptance_probe_failed` | 容器內驗收程式無法執行，或其回報未通過結構驗證；核對映像是否包含驗收相依模組，保留失敗 slot，不補寫成功收據。 |
 | `release_verification_failed` | Release 流程中某個元件拒絕了目前狀態，但沒有自己的 release 碼；先看 `cause_code`（例如 GPU ownership、runtime 或驗收碼），保留失敗 slot。 |
-| `release_peer_*` | 在路由中的舊 release 旁邊啟動被拒絕：舊 release、gateway 或其紀錄與啟用時不符（`records_invalid`、`runtime_changed`、`image_changed`、`gateway_changed`），兩者不共用 catalog 或推論服務（`catalog_not_shared`、`inference_not_shared`），新版本產生 release 或 gateway 設定的方式與舊版本不同（`profile_incompatible`：新版本無法用自己的規則核對舊版本），或 `active.json` 改變或格式不支援。新版本自己或第三個 client 的問題保留各自的錯誤碼。不修改舊 release 來配合；共用條件不成立時改用停機更新順序。 |
+| `release_peer_*` | 在路由中的舊 release 旁邊啟動被拒絕：舊 release、gateway 或其紀錄與啟用時不符（`records_invalid`、`runtime_changed`、`image_changed`、`gateway_changed`），兩者不共用 catalog 或推論服務（`catalog_not_shared`、`inference_not_shared`），新版本產生 release 或 gateway 設定的方式與舊版本不同（`profile_incompatible`：新版本無法用自己的規則核對舊版本），或 `active.json` 改變或格式不支援。另一個 release 仍在 `gateway-standby/` 待命時回報 `standby_recorded`，切換紀錄存在時回報 `switch_open`。新版本自己或第三個 client 的問題保留各自的錯誤碼。不修改舊 release 來配合；共用條件不成立時改用停機更新順序。 |
 | `release_runtime_*` | 執行中的 release 容器、網路、映像或掛載與計畫不符，名稱指出哪一項；核對實際容器與 compose 計畫，不修改容器來符合。 |
 | `release_probe_*` | 容器內驗收程式的執行、期限或回報結構有誤；與 `release_acceptance_probe_failed` 一起出現時是它的原因。 |
 | 其他 `release_*` | 啟動前後的身分、紀錄、期限或 inventory 檢查未通過，名稱指出哪一項；保留收據，查明原因後再用 `stop-release` 收拾失敗的 slot。 |
