@@ -93,6 +93,11 @@ test("real BFF consent captures two turns, polls status, withdraws and resets to
   expect(first.version).toBe(1);
   expect(second.version).toBe(2);
   expect(second.result.state.topic).toBe(first.result.state.topic);
+  // The plan and scores reach the private trace, never the browser.
+  for (const reply of [first, second]) {
+    expect(reply.result).not.toHaveProperty("plan");
+    expect(reply.result.search).not.toHaveProperty("rerank_scores");
+  }
   expect((await readStatus()).trace.capture_status).toBe("captured");
   expect(statuses.some((value) => value.capture_status === "captured")).toBe(
     true,
@@ -108,8 +113,20 @@ test("real BFF consent captures two turns, polls status, withdraws and resets to
     expect(one.input.query).toBe("找 2024 年的氣候資料");
     expect(two.input.query).toBe("只要 CSV");
     expect(two.state_before).toEqual(one.state_after);
-    expect(one.execution.kind).toBe("legacy_conditions");
-    expect(two.execution.kind).toBe("legacy_conditions");
+    for (const [event, reply] of [
+      [one, first],
+      [two, second],
+    ]) {
+      expect(event.trace_version).toBe(3);
+      expect(event.execution.kind).toBe("condition_edits");
+      expect(event.output.state).toEqual(event.state_after);
+      expect(event.output.search.relevant_count).toBe(
+        reply.result.search.relevant_count,
+      );
+    }
+    expect(one.execution.plan.action).toBe("new_search");
+    expect(two.execution.plan.action).toBe("refine");
+    expect(two.execution.plan.formats.include.values).toEqual(["CSV"]);
     expect(
       one.output.search.cards.map(
         (card: { dataset_id: string }) => card.dataset_id,

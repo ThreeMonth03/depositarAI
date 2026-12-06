@@ -9,7 +9,15 @@ from search.catalog.errors import BundleError
 from search.quality.evaluator import evaluate
 from search.trace.quality import capture
 from search.trace.store import TraceStore
-from .fixtures import DATASET, event, IDENTIFIER, plan, sealed_bundle
+from .fixtures import (
+    DATASET,
+    event,
+    event_v3,
+    IDENTIFIER,
+    OTHER,
+    plan,
+    sealed_bundle,
+)
 
 
 PDF = {"mode": "any", "include": ["PDF"], "exclude": []}
@@ -42,6 +50,28 @@ class QualityTests(unittest.TestCase):
         self.assertEqual(report["summary"]["passed_turn_count"], 2)
         metadata = value["cases"][0]["turns"][0]["source_metadata"][DATASET]
         self.assertEqual(metadata["resource_formats"], ["CSV"])
+
+    def test_version_three_traces_bind_like_version_two(self):
+        store = TraceStore(self.base / "v3")
+        store.append(event_v3(identifier=OTHER, manifest=self.manifest))
+        store.append(
+            event_v3(2, identifier=OTHER, manifest=self.manifest, score=3.5)
+        )
+        self.assertTrue(store.seal(OTHER))
+        value = self.convert(exported=store.export(OTHER))
+        report = evaluate(value, plan())
+        self.assertEqual(report["status"], "passed", report)
+        self.assertEqual(report["summary"]["passed_turn_count"], 2)
+        search = value["cases"][0]["turns"][1]["response"]["result"]["search"]
+        self.assertEqual(3.5, search["cards"][0]["rerank_score"])
+        self.assertEqual(1, search["relevant_count"])
+        # Turn one has no scores, so the report still lists them.
+        self.assertIn("reranker_scores", report["unavailable_trace"])
+        first = value["cases"][0]["turns"][0]["response"]["result"]["search"]
+        first["cards"][0]["rerank_score"] = 1.5
+        self.assertNotIn(
+            "reranker_scores", evaluate(value, plan())["unavailable_trace"]
+        )
 
     def test_actual_card_error_survives_adapter_and_fails_evaluator(self):
         exported = self.store.export(IDENTIFIER)
@@ -123,11 +153,11 @@ class QualityTests(unittest.TestCase):
         exported = self.store.export(IDENTIFIER)
         exported["events"][0]["output"]["status"] = "unavailable"
         exported["events"][0]["output"]["version"] = 0
-        with self.assertRaisesRegex(ValueError, "legacy_prefix_required"):
+        with self.assertRaisesRegex(ValueError, "search_prefix_required"):
             self.convert(exported=exported)
         exported = self.store.export(IDENTIFIER)
         exported["events"][1]["output"]["version"] = 1
-        with self.assertRaisesRegex(ValueError, "legacy_prefix_required"):
+        with self.assertRaisesRegex(ValueError, "search_prefix_required"):
             self.convert(exported=exported)
 
     def test_full_prefix_only_and_no_arbitrary_twenty_turn_split(self):

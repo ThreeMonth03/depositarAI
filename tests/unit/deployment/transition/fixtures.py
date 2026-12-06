@@ -96,7 +96,7 @@ def frontend_projection(revision):
         "frontend_env_file": "/private/web.env",
         "frontend_revision": "e" * 40,
         "deployment_mode": "private",
-        "conversation_contract_version": 7,
+        "conversation_contract_version": 8,
         "web_platform_manifest": "sha256:" + "1" * 64,
         "web_nginx_platform_manifest": "sha256:" + "2" * 64,
         "api_revision": revision,

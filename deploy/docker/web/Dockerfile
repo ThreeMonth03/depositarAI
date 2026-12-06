@@ -17,6 +17,7 @@ COPY search/api/shared/__init__.py search/api/shared/admission.py \
     search/api/shared/schemas.py /app/search/api/shared/
 COPY search/planning/__init__.py search/planning/clock.py \
     search/planning/contract.py search/planning/predicates.py /app/search/planning/
+COPY search/reranker/__init__.py search/reranker/contract.py /app/search/reranker/
 COPY search/http /app/search/http/
 COPY search/operations/__init__.py /app/search/operations/
 COPY search/operations/shared/__init__.py \
@@ -27,7 +28,7 @@ COPY search/web /app/search/web/
 ARG SOURCE_REVISION=development
 LABEL org.opencontainers.image.revision=$SOURCE_REVISION
 LABEL io.depositar.ai.public-entry.version="2"
-LABEL io.depositar.ai.conversation.version="7"
+LABEL io.depositar.ai.conversation.version="8"
 ENV SOURCE_REVISION=$SOURCE_REVISION
 USER 1000:1000
 CMD ["python", "-m", "uvicorn", "search.web.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--workers", "1", "--no-access-log", "--no-proxy-headers", "--limit-concurrency", "32", "--timeout-keep-alive", "5"]

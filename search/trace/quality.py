@@ -77,15 +77,20 @@ def _case(plan, identifier):
     return plan["cases"][0]
 
 
+# Trace versions 2 and 3 record the conditions a search ran; SQL fixtures
+# never become evaluator turns.
+SEARCH_EXECUTIONS = frozenset({"legacy_conditions", "condition_edits"})
+
+
 def _reply(event, number, manifest):
     output = copy.deepcopy(event["output"])
     if (
-        event["execution"]["kind"] != "legacy_conditions"
+        event["execution"]["kind"] not in SEARCH_EXECUTIONS
         or output["status"] == "unavailable"
         or output["version"] != number
         or event["identities"]["backend_revision"] is None
     ):
-        raise ValueError("trace_quality_legacy_prefix_required")
+        raise ValueError("trace_quality_search_prefix_required")
     search = output["search"]
     if search is not None:
         if (

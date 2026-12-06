@@ -6,7 +6,7 @@ from typing import Annotated, Literal, get_args
 
 from pydantic import Field, field_validator, model_validator
 
-from search.api.conversation.contract import SearchState
+from search.api.conversation.contract import SearchState, TurnPlan
 from search.api.retrieval.schemas import (
     ConditionCounts,
     Conditions,
@@ -14,10 +14,13 @@ from search.api.retrieval.schemas import (
     TemporalCoverage,
 )
 from search.api.shared.schemas import StrictModel
+from search.reranker.contract import RELEVANCE_FLOOR
 
 
 # Event schema. 2: conditions-v1 format groups and per-condition card labels.
-TRACE_VERSION = 2
+# 3: the executed plan, relevant_count and each card's reranker score.
+# Readers accept 2 and 3; producers write only TRACE_VERSION.
+TRACE_VERSION = 3
 NOTICE_VERSION = "search-trace-v1"
 CaptureStatus = Literal[
     "disabled",
@@ -49,11 +52,16 @@ UnavailableField = Literal[
     "bff_identity",
     "backend_timing",
     "legacy_conditions",
+    "reranker_complete_order",
+    "reranker_scores",
+    "executed_plan",
 ]
+# What a version 3 event never holds. Version 2 events listed
+# reranker_scores_and_complete_order instead of the last two.
 UNAVAILABLE_TRACE = [
     "branch_candidates_and_scores",
     "rrf_candidate_order_and_scores",
-    "reranker_scores_and_complete_order",
+    "reranker_complete_order",
     "model_identity",
     "runtime_config_identity",
 ]
@@ -232,6 +240,68 @@ class TraceEvent(StrictModel):
         return value
 
 
+class TraceCardV3(TraceCard):
+    rerank_score: Annotated[float, Field(allow_inf_nan=False)] | None
+
+
+class TraceSearchV3(TraceSearch):
+    cards: list[TraceCardV3] = Field(max_length=20)
+    relevant_count: int | None = Field(ge=0, le=20)
+
+    @model_validator(mode="after")
+    def scores_agree_with_relevance(self):
+        scores = [card.rerank_score for card in self.cards]
+        if all(score is None for score in scores):
+            return self
+        if any(score is None for score in scores) or (
+            self.relevant_count
+            != sum(score >= RELEVANCE_FLOOR for score in scores)
+        ):
+            raise ValueError("trace_scores_invalid")
+        return self
+
+
+class TraceOutputV3(TraceOutput):
+    search: TraceSearchV3 | None
+
+
+class ConditionEdits(StrictModel):
+    """The validated plan the API reported and the conditions it ran."""
+
+    kind: Literal["condition_edits"] = "condition_edits"
+    plan: TurnPlan | None
+    parsed_conditions: Conditions | None
+    applied_conditions: Conditions | None
+
+
+class TraceEventV3(TraceEvent):
+    trace_version: Literal[3]
+    execution: ConditionEdits
+    output: TraceOutputV3
+
+    @model_validator(mode="after")
+    def replayable(self):
+        """A committed turn equals its plan applied to the prior state;
+        any other turn leaves the state unchanged."""
+        plan = self.execution.plan
+        if self.output.status != "ok":
+            expected = self.state_before
+        elif plan is None or plan.action not in {"new_search", "refine"}:
+            raise ValueError("trace_plan_missing")
+        else:
+            expected = plan.apply(self.state_before)
+        if expected != self.state_after or expected != self.output.state:
+            raise ValueError("trace_replay_mismatch")
+        return self
+
+
+EVENT_MODELS = {2: TraceEvent, 3: TraceEventV3}
+
+
 def validate_event(value):
     """Return a detached whitelist, rejecting additional fields."""
-    return TraceEvent.model_validate(value).model_dump()
+    version = value.get("trace_version") if type(value) is dict else None
+    model = EVENT_MODELS.get(version) if type(version) is int else None
+    if model is None:
+        raise ValueError("trace_version_invalid")
+    return model.model_validate(value).model_dump()

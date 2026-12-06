@@ -205,7 +205,16 @@ class BatchAggregationTests(unittest.TestCase):
         self.assertEqual(0, report["summary"]["evidence_missing_turn_count"])
         self.assertEqual(0, report["summary"]["quality_failed_turn_count"])
         self.assertEqual("not_evaluated", report["topical_relevance"])
-        self.assertEqual(3, len(report["unavailable_trace"]))
+        # Batches read browser replies, which carry no reranker scores.
+        self.assertEqual(
+            [
+                "branch_candidates_and_scores",
+                "rrf_candidate_order_and_scores",
+                "reranker_complete_order",
+                "reranker_scores",
+            ],
+            report["unavailable_trace"],
+        )
         self.assertEqual(fixture_identity(), report["evidence"]["baseline"])
         self.assertEqual(
             [1, 2], [case["batch"] for case in report["evidence"]["cases"]]

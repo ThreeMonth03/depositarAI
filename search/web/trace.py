@@ -28,6 +28,7 @@ SEARCH_FIELDS = {
     "filter_scope",
     "parsed_conditions",
     "applied_conditions",
+    "relevant_count",
 }
 CARD_FIELDS = {
     "rank",
@@ -52,8 +53,10 @@ def _search_projection(result):
     if result is None or result.search is None:
         return None
     value = result.search.model_dump(include=SEARCH_FIELDS)
+    scores = result.search.rerank_scores or [None] * len(result.search.cards)
     value["cards"] = [
-        card.model_dump(include=CARD_FIELDS) for card in result.search.cards
+        {**card.model_dump(include=CARD_FIELDS), "rerank_score": score}
+        for card, score in zip(result.search.cards, scores, strict=True)
     ]
     return value
 
@@ -207,8 +210,13 @@ class SearchTrace:
             timing["backend_total"] = result.timing_ms["total"]
         else:
             missing.append("backend_timing")
+        plan = result.plan if result is not None else None
+        if plan is None:
+            missing.append("executed_plan")
         if search is None:
-            missing.extend(["catalog_identity", "legacy_conditions"])
+            missing.append("catalog_identity")
+        elif result.search.rerank_scores is None:
+            missing.append("reranker_scores")
         bff_revision = source_revision(self.settings.revision)
         backend_revision = source_revision(result.revision) if result else None
         if bff_revision is None:
@@ -222,7 +230,8 @@ class SearchTrace:
             "state_after": session.state.model_dump(),
             "pending_after": session.pending,
             "execution": {
-                "kind": "legacy_conditions",
+                "kind": "condition_edits",
+                "plan": plan.model_dump() if plan is not None else None,
                 "parsed_conditions": search["parsed_conditions"]
                 if search
                 else None,

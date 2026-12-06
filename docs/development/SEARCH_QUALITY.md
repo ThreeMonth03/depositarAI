@@ -146,9 +146,11 @@ revision 與 manifest，避免把不同部署或快照混成同一個對話基�
 有 unknown 時，回應也必須保留資訊不足的 warning。候選為零時可以沒有卡片，
 候選為正數卻回傳零張卡片則不符合目前 top-k 契約。
 
-現有 API 沒有完整 branch 候選、RRF 候選順序／分數與 reranker 分數；報告將這些
-列為 `unavailable_trace`。只有最終 top-k，無法證明 RRF 加 reranker 比 RRF 單獨
-更好，也無法回推未召回資料。要做這類比較，須另保存同一份候選與完整比較條件。
+測試紀錄只保存最終 top-k 卡片的 reranker 分數；完整 branch 候選、RRF 候選
+順序／分數與 reranker 對全部候選的排序列為 `unavailable_trace`。不是每張卡片都有
+分數時（例如批次讀取的網站回覆、第 2 版紀錄或未套用 reranker），報告另列
+`reranker_scores`。只有最終
+top-k，無法證明 RRF 加 reranker 比 RRF 單獨更好，也無法回推未召回資料。要做這類比較，須另保存同一份候選與完整比較條件。
 
 相關性標註另外保存於 Git 外，依 `plan_sha256 + case ID + turn + catalog manifest`
 識別問題，以 `dataset_id` 識別候選。人工檢查來源後記錄相關／部分相關／不相關、

@@ -718,10 +718,11 @@ class APIScriptTests(unittest.TestCase):
                 4,
                 5,
                 6,
-                8,
+                7,
+                9,
                 -1,
-                "7",
-                7.0,
+                "8",
+                8.0,
                 PRIVATE,
             )
         )
@@ -848,7 +849,7 @@ class WebControlFlowTests(unittest.TestCase):
                 "search.web.upstream",
             )
         )
-        contracts.TurnResponse = SimpleNamespace(
+        contracts.BrowserTurnResponse = SimpleNamespace(
             model_validate=mock.Mock(side_effect=self.results)
         )
         contracts.MAX_OVERVIEW_DATASETS = 5
@@ -1082,7 +1083,7 @@ class WebControlFlowTests(unittest.TestCase):
     def assert_first_search_blocked(self, result):
         validator = self.modules[
             "search.api.conversation.contract"
-        ].TurnResponse.model_validate
+        ].BrowserTurnResponse.model_validate
         validator.side_effect = [result, self.result(["CSV"])]
         responses = self.responses()[:3] + [("/api/session", 200, CLEARED)]
         value, fixture = self.run_script(responses)
@@ -1156,7 +1157,7 @@ class WebControlFlowTests(unittest.TestCase):
                     results[1].search.cards[0].condition_status = "unknown"
                 self.modules[
                     "search.api.conversation.contract"
-                ].TurnResponse.model_validate.side_effect = results
+                ].BrowserTurnResponse.model_validate.side_effect = results
                 responses = self.responses()[:5] + [
                     ("/api/session", 200, CLEARED)
                 ]
@@ -1172,7 +1173,7 @@ class WebControlFlowTests(unittest.TestCase):
         first.search.relevant_count = relevant_count
         self.modules[
             "search.api.conversation.contract"
-        ].TurnResponse.model_validate.side_effect = [
+        ].BrowserTurnResponse.model_validate.side_effect = [
             first,
             self.result(["CSV"]),
         ]

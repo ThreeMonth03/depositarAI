@@ -190,3 +190,59 @@ def sealed_bundle(test, base):
         test.addCleanup(artifact.chmod, 0o600)
     test.addCleanup(bundle.chmod, 0o700)
     return bundle, built["manifest_sha256"]
+
+
+# The plans that turn the version 2 fixture's states into each other.
+PLANS = {
+    1: {
+        "action": "new_search",
+        "topic": "climate",
+        "time_op": "set",
+        "time": {"start": "2024-01-01", "end": "2024-12-31"},
+        "lunar_time": None,
+        "relative_time": None,
+        "formats": {
+            "include": {"mode": "any", "values": ["CSV"]},
+            "exclude": "keep",
+        },
+        "reason": "none",
+    },
+    2: {
+        "action": "refine",
+        "topic": None,
+        "time_op": "set",
+        "time": {"start": "2023-01-01", "end": "2023-12-31"},
+        "lunar_time": None,
+        "relative_time": None,
+        "formats": "keep",
+        "reason": "none",
+    },
+}
+
+
+def event_v3(turn=1, *, identifier=IDENTIFIER, manifest=MANIFEST, score=None):
+    """The same turn as event(), written by a version 3 producer."""
+    value = event(turn, identifier=identifier, manifest=manifest)
+    value["trace_version"] = 3
+    value["execution"] = {
+        "kind": "condition_edits",
+        "plan": copy.deepcopy(PLANS[turn]),
+        "parsed_conditions": value["execution"]["parsed_conditions"],
+        "applied_conditions": value["execution"]["applied_conditions"],
+    }
+    search = value["output"]["search"]
+    search["relevant_count"] = None
+    for card in search["cards"]:
+        card["rerank_score"] = score
+    if score is not None:
+        search["ranking"] = "nvidia-rerank"
+        search["rerank_status"] = "applied"
+        search["relevant_count"] = int(score >= -2.0)
+    value["unavailable_trace"] = [
+        "branch_candidates_and_scores",
+        "rrf_candidate_order_and_scores",
+        "reranker_complete_order",
+        "model_identity",
+        "runtime_config_identity",
+    ] + ([] if score is not None else ["reranker_scores"])
+    return value

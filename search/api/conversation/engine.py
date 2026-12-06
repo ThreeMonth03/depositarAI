@@ -296,6 +296,7 @@ async def _plan(request, request_id, call, response):
             else "clarification_required",
             MESSAGES[plan.reason],
             reason=plan.reason,
+            plan=plan,
         )
     if plan.action == "refine" and not request.state.topic:
         # A model cannot refine a subject that was never
@@ -347,6 +348,7 @@ class ConversationEngine:
                 search=None,
                 reason="none",
                 notices=(),
+                plan=None,
             ):
                 timing["total"] = round((time.monotonic() - start) * 1000, 3)
                 return TurnResponse(
@@ -358,8 +360,11 @@ class ConversationEngine:
                     timing_ms=timing,
                     revision=self.settings.revision,
                     notices=list(notices),
+                    plan=plan,
                 )
 
+            # A failure after the plan applied still reports that plan.
+            applied = None
             try:
                 async with asyncio.timeout(120):
                     # Latest request must stay intact. Context only helps
@@ -378,7 +383,9 @@ class ConversationEngine:
                             "clarification_required",
                             MESSAGES["format_conflict"],
                             reason="unsupported_condition",
+                            plan=plan,
                         )
+                    applied = plan
                     retrieval_query = state.topic
                     notices = (
                         [] if state.unapplied_time else list(calendar.notices)
@@ -427,6 +434,7 @@ class ConversationEngine:
                         return response(
                             "unavailable",
                             "搜尋暫時無法完成；本輪未更改搜尋條件，請稍後重試。",
+                            plan=plan,
                         )
                     return response(
                         "ok",
@@ -435,6 +443,7 @@ class ConversationEngine:
                         state,
                         search,
                         notices=notices,
+                        plan=plan,
                     )
             except (
                 BackendFailure,
@@ -454,6 +463,7 @@ class ConversationEngine:
                 return response(
                     "unavailable",
                     "搜尋暫時無法完成；本輪未更改搜尋條件，請稍後重試。",
+                    plan=applied,
                 )
 
 

@@ -119,7 +119,8 @@ docker run --rm --network none --user "$(id -u):$(id -g)" --workdir /repo \
   --mount "type=bind,src=$project_dir,dst=/repo,readonly" \
   depositar-search-api:ci python -m unittest --durations 25 \
   tests.unit.trace.test_store tests.unit.trace.test_worker \
-  tests.unit.trace.test_quality tests.unit.trace.test_cli -v
+  tests.unit.trace.test_quality tests.unit.trace.test_cli \
+  tests.unit.trace.test_contract -v
 begin_phase python-style
 for action in check format; do
   options=(--no-cache)

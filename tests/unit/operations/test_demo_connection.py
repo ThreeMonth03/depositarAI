@@ -45,7 +45,7 @@ def profile():
         "expected": {
             "frontend_revision": "a" * 40,
             "api_revision": "b" * 40,
-            "conversation_contract_version": 7,
+            "conversation_contract_version": 8,
             "catalog_manifest_sha256": "c" * 64,
         },
     }

@@ -271,7 +271,7 @@ class PythonPackageLayoutTests(unittest.TestCase):
                 f"sys.path.insert(0, {str(ROOT)!r})\n"
                 f"from {module} import CONVERSATION_CONTRACT_VERSION\n"
                 "assert type(CONVERSATION_CONTRACT_VERSION) is int\n"
-                "assert CONVERSATION_CONTRACT_VERSION == 7\n"
+                "assert CONVERSATION_CONTRACT_VERSION == 8\n"
                 f"allowed = {allowed!r}\n"
                 "loaded = {name for name in sys.modules "
                 "if name == 'search' or name.startswith('search.')}\n"
