@@ -997,6 +997,26 @@ class RefreshCLITests(unittest.TestCase):
         self.assertIn("Persistent=false", timer)
         self.assertIn("Restart=no", service)
 
+    def test_runbook_scopes_failure_guidance_to_the_cutover_policy(self):
+        root = Path(__file__).resolve().parents[3]
+        guide = (root / "docs/development/DATA_FRESHNESS.md").read_text(
+            encoding="utf-8"
+        )
+        safety = guide.split("### 安全規則\n", 1)[1].split("\n### ", 1)[0]
+        bullets = safety.split("\n- ")
+        shared = next(
+            (item for item in bullets if "`shared-only`" in item), ""
+        )
+        outage = next(
+            (item for item in bullets if "`allow-outage`" in item), ""
+        )
+        self.assertIn("`switch-gateway`", shared)
+        self.assertIn("`stop-release`", shared)
+        self.assertIn(f"`{refresh.OUTAGE[0]}`", outage)
+        self.assertLess(
+            outage.index("`stop-gateway`"), outage.index("`stop-release`")
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
