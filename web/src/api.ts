@@ -155,6 +155,24 @@ export type Reply = {
   };
 };
 
+export type TurnSubmission = {
+  query: string;
+  top_k: number;
+  timezone: string;
+  version: number;
+  attempt: string | null;
+};
+
+type TurnResponse = { reply: unknown; revision: string | null };
+type TurnReconciliation =
+  TurnResponse | { committedVersion: number } | "uncommitted";
+
+export function newTurnAttempt(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
+}
+
 function record(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -541,6 +559,7 @@ export class ApiError extends Error {
     public code: string,
     public retryAfterSeconds?: number,
     public trace?: TraceStatus,
+    public hasErrorCode = true,
   ) {
     super(code);
   }
@@ -661,6 +680,12 @@ export function classifySearchError(
           message: "輸入格式無法處理，請調整問題後再試。",
         };
       case 503:
+        if (error.code === "session_store_unavailable")
+          return {
+            recovery: "reset",
+            message:
+              "搜尋對話暫時無法確認。請在服務恢復後開始新搜尋。原有對話暫時保留。",
+          };
         return {
           recovery: "retry",
           message: "搜尋服務暫時無法使用。條件未修改，請稍後再試。",
@@ -704,11 +729,12 @@ function busyRetrySeconds(
   retries: number,
   attempts: number,
   elapsedMs: number,
+  budgetMs: number,
 ): number | null {
   const hint = busyRetryAfter(error);
   if (hint === null || retries >= attempts) return null;
   const seconds = Math.min(hint, BUSY_RETRY_MAX_SECONDS);
-  return elapsedMs + seconds * 1000 > BUSY_RETRY_BUDGET_MS ? null : seconds;
+  return elapsedMs + seconds * 1000 > budgetMs ? null : seconds;
 }
 
 /**
@@ -722,6 +748,7 @@ export async function retryWhileBusy<T>(
   isCurrent: () => boolean,
   attempts: number,
   onWait: (wait: BusyWait | null) => void = () => {},
+  budgetMs = BUSY_RETRY_BUDGET_MS,
 ): Promise<T | null> {
   const started = performance.now();
   for (let retries = 0; ; retries++) {
@@ -733,6 +760,7 @@ export async function retryWhileBusy<T>(
         retries,
         attempts,
         performance.now() - started,
+        budgetMs,
       );
       if (seconds === null || !isCurrent()) throw error;
       onWait({ seconds, retry: retries + 1, attempts });
@@ -773,19 +801,21 @@ function retryAfter(response: Response, error: unknown): number | undefined {
   return resets.length ? Math.ceil(Math.max(...resets)) : undefined;
 }
 
-export async function request<T>(
+async function fetchApi(
   path: string,
-  body?: unknown,
-  token?: string,
-  method = "POST",
-  timeoutMs = 135_000,
-): Promise<T> {
+  body: unknown,
+  token: string | undefined,
+  method: string,
+  timeoutMs: number,
+  headers?: Record<string, string>,
+): Promise<Response> {
   const response = await fetch(path, {
     method,
     credentials: "same-origin",
     cache: "no-store",
     redirect: "error",
     headers: {
+      ...headers,
       ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
@@ -794,15 +824,108 @@ export async function request<T>(
   });
   if (!response.ok) {
     const value = await response.json().catch(() => null);
+    const code = value?.error?.code;
+    const hasErrorCode = typeof code === "string";
     throw new ApiError(
       response.status,
-      typeof value?.error?.code === "string" ? value.error.code : "unavailable",
+      hasErrorCode ? code : "unavailable",
       retryAfter(response, value?.error),
       optionalTrace(value),
+      hasErrorCode,
     );
   }
+  return response;
+}
+
+export async function request<T>(
+  path: string,
+  body?: unknown,
+  token?: string,
+  method = "POST",
+  timeoutMs = 135_000,
+): Promise<T> {
+  const response = await fetchApi(path, body, token, method, timeoutMs);
   if (response.status === 204) return null as T;
   return response.json() as Promise<T>;
+}
+
+async function readTurn(response: Response): Promise<TurnResponse> {
+  return {
+    reply: await response.json(),
+    revision: response.headers.get("X-BFF-Revision"),
+  };
+}
+
+async function readReconciliation(
+  response: Response,
+  version: number,
+): Promise<TurnReconciliation> {
+  if (response.status === 204) return "uncommitted";
+  const turn = await readTurn(response);
+  if (record(turn.reply) && turn.reply.status === "committed") {
+    if (turn.reply.version !== version + 1)
+      throw new Error("invalid_committed_version");
+    return { committedVersion: turn.reply.version };
+  }
+  return turn;
+}
+
+function mayHaveCommitted(error: unknown): boolean {
+  return (
+    !(error instanceof ApiError) ||
+    (!error.hasErrorCode && [502, 503, 504].includes(error.status)) ||
+    error.code === "session_busy" ||
+    error.code === "session_changed"
+  );
+}
+
+export async function sendTurn(
+  submission: TurnSubmission,
+  token: string,
+  isCurrent: () => boolean,
+  onWait: (wait: BusyWait | null) => void,
+): Promise<TurnReconciliation | null> {
+  const { attempt, ...body } = submission;
+  const headers = attempt
+    ? { "X-Search-Turn": `${body.version}:${attempt}` }
+    : undefined;
+  try {
+    return await retryWhileBusy(
+      async () =>
+        readTurn(
+          await fetchApi("/api/turn", body, token, "POST", 135_000, headers),
+        ),
+      isCurrent,
+      BUSY_RETRY_ATTEMPTS,
+      onWait,
+    );
+  } catch (error) {
+    if (!isCurrent()) return null;
+    if (!headers || !mayHaveCommitted(error)) throw error;
+    // A disconnected worker can still hold the 150-second Redis write lease.
+    // Poll just the read while the store reports a turn in flight.
+    try {
+      return await retryWhileBusy(
+        async () => {
+          const response = await fetchApi(
+            "/api/session",
+            undefined,
+            token,
+            "GET",
+            10_000,
+            headers,
+          );
+          return readReconciliation(response, body.version);
+        },
+        isCurrent,
+        80,
+        onWait,
+        160_000,
+      );
+    } catch {
+      throw new Error("turn_reconciliation_failed");
+    }
+  }
 }
 
 export function safeDatasetUrl(value: string): string | undefined {

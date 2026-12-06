@@ -385,6 +385,7 @@ type MockOptions = {
   count?: number;
   expires?: number;
   failReset?: boolean;
+  turnRevision?: (version: number) => string;
   access?: () => Access;
   turn?: (
     value: Reply,
@@ -419,7 +420,13 @@ async function mockWebsite(page: Page, options: MockOptions = {}) {
     const body = request.postDataJSON();
     let value = reply(options.count ?? 2, body.version + 1);
     value = await (options.turn?.(value, body) ?? value);
-    return route.fulfill({ json: value });
+    return route.fulfill({
+      headers: {
+        "X-BFF-Revision":
+          options.turnRevision?.(value.version) ?? "reported-bff",
+      },
+      json: value,
+    });
   });
   return calls;
 }
@@ -441,6 +448,29 @@ async function download(page: Page, format: "CSV" | "JSON", info?: TestInfo) {
     await file.saveAs(info.outputPath(`results.${format.toLowerCase()}`));
   return readFile((await file.path())!, "utf8");
 }
+
+test("exports the processing BFF revision across A to B and back to A", async ({
+  page,
+}) => {
+  const calls = await mockWebsite(page, {
+    turnRevision: (version) => (version === 2 ? "release-b" : "reported-bff"),
+  });
+  await page.goto("/");
+  for (const [version, revision] of [
+    "reported-bff",
+    "release-b",
+    "reported-bff",
+  ].entries()) {
+    await ask(page, `河川水質 ${version + 1}`);
+    const { metadata } = JSON.parse(await download(page, "JSON"));
+    expect(metadata).toMatchObject({
+      turn_version: version + 1,
+      bff_revision: revision,
+      api_revision: "reported-api",
+    });
+  }
+  expect(calls.filter((call) => call === "POST /api/session")).toHaveLength(1);
+});
 
 test("browser downloads the displayed snapshot without API, storage or link fetches", async ({
   page,
