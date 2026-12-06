@@ -21,6 +21,7 @@ from .contract import (
     OverviewResponse,
     TurnPlan,
     TurnResponse,
+    ungrounded_extensions,
 )
 from ..retrieval.engine import RetrievalEngine, public_conditions
 from ..retrieval.schemas import RetrievalRequest, RetrievalResponse
@@ -270,6 +271,23 @@ def _calendar_plan(request, planning_request, plan, calendar, response):
     return plan
 
 
+def _planner_error(output, request_id):
+    """Return True for a malformed extension edit; raise for other errors."""
+    code = output.get("error") if type(output) is dict else None
+    if code not in {
+        "planner_incomplete",
+        "planner_invalid_output",
+        "planner_invalid_extensions",
+    }:
+        return False
+    LOGGER.warning(
+        "conversation_plan_failed request_id=%s code=%s", request_id, code
+    )
+    if code == "planner_invalid_extensions":
+        return True
+    raise BackendFailure("planner did not produce an executable plan")
+
+
 async def _plan(request, request_id, call, response):
     """Plan while borrowing the turn's timed call and reply factory."""
     scoped = await _scope_response(request, call, response)
@@ -280,16 +298,14 @@ async def _plan(request, request_id, call, response):
         return inputs
     planning_request, calendar, relative_cues = inputs
     output = await call("conversation_plan", planning_request.model_dump(), 60)
-    if type(output) is dict and output.get("error") in {
-        "planner_incomplete",
-        "planner_invalid_output",
-    }:
-        LOGGER.warning(
-            "conversation_plan_failed request_id=%s code=%s",
-            request_id,
-            output["error"],
+    if _planner_error(output, request_id):
+        # Only the extension edit was malformed: ask, as for an unstated
+        # value, instead of failing the turn. Nothing of the plan applies.
+        return response(
+            "clarification_required",
+            MESSAGES["extension_not_stated"],
+            reason="unsupported_condition",
         )
-        raise BackendFailure("planner did not produce an executable plan")
     plan = TurnPlan.model_validate(output)
     if plan.action in {"reject", "clarify"}:
         return response(
@@ -318,6 +334,17 @@ async def _plan(request, request_id, call, response):
     plan = _calendar_plan(request, planning_request, plan, calendar, response)
     if isinstance(plan, TurnResponse):
         return plan
+    if ungrounded_extensions(
+        plan, request.state, (request.query, request.pending or "")
+    ):
+        # Literal values are matched exactly, so the model may copy them
+        # from the user's words but never supply or correct one.
+        return response(
+            "clarification_required",
+            MESSAGES["extension_not_stated"],
+            reason="unsupported_condition",
+            plan=plan,
+        )
     return plan, calendar
 
 
@@ -410,6 +437,9 @@ class ConversationEngine:
                                 else None,
                                 "formats": state.formats.model_dump()
                                 if state.formats
+                                else None,
+                                "extensions": state.extensions.model_dump()
+                                if state.extensions
                                 else None,
                             }
                         ),

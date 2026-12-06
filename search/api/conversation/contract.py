@@ -3,13 +3,17 @@ never a transcript or a model summary.
 """
 
 import copy
+import re
+import unicodedata
 from typing import Annotated, Literal
 
 from pydantic import Field, field_validator, model_validator
 
+from search.catalog.resources import MAX_EXTENSION_CHARS, literal_extension
 from search.planning.contract import checked_query
 from search.planning.predicates import FormatName, validate_conditions
 from ..retrieval.schemas import (
+    ExtensionCondition,
     FormatCondition,
     QueryContext,
     RetrievalResponse,
@@ -76,12 +80,101 @@ class FormatEdit(StrictModel):
         return value if isinstance(value, str) else _unique(value)
 
 
+# A model may write ".CSV" or "csv"; the edit stores the canonical form.
+ExtensionText = Annotated[
+    str,
+    Field(
+        max_length=MAX_EXTENSION_CHARS + 1,
+        pattern=r"^\.?[A-Za-z0-9]{1,16}(?:\.[A-Za-z0-9]{1,16}){0,2}$",
+    ),
+]
+ExtensionValues = Annotated[
+    list[ExtensionText],
+    Field(min_length=1, max_length=4, json_schema_extra={"uniqueItems": True}),
+]
+
+
+def _canonical_extensions(values):
+    return _unique([literal_extension(value) for value in values])
+
+
+class ExtensionInclude(StrictModel):
+    """Replace the required-extension group: any one, or every value."""
+
+    mode: Literal["any", "all"]
+    values: ExtensionValues
+
+    @field_validator("values")
+    @classmethod
+    def canonical_values(cls, value):
+        return _canonical_extensions(value)
+
+
+class ExtensionEdit(StrictModel):
+    """Edit each literal-extension group: keep, clear or replace it whole."""
+
+    include: Literal["keep", "clear"] | ExtensionInclude
+    exclude: Literal["keep", "clear"] | ExtensionValues
+
+    @field_validator("exclude")
+    @classmethod
+    def canonical_exclusions(cls, value):
+        return (
+            value if isinstance(value, str) else _canonical_extensions(value)
+        )
+
+    def values(self):
+        """Every extension this edit writes into the state."""
+        include = [] if isinstance(self.include, str) else self.include.values
+        exclude = [] if isinstance(self.exclude, str) else self.exclude
+        return [*include, *exclude]
+
+
+_EXTENSION_CUE = re.compile(
+    r"副檔名|副档名|延伸檔名|擴展名|扩展名|\bextensions?\b|\bsuffix(?:es)?\b"
+)
+
+
+def stated_extension(value, text):
+    """Whether text states one canonical extension: dotted, or bare after
+    an explicit extension word. Model output alone never grounds one."""
+    text = unicodedata.normalize("NFKC", text).casefold()
+    # Whole suffix only: "csv" is not stated by ".csv.gz" or ".csv2".
+    body = re.escape(value) + r"(?![a-z0-9]|\.[a-z0-9])"
+    if re.search(r"\." + body, text):
+        return True
+    return bool(
+        _EXTENSION_CUE.search(text)
+        and re.search(r"(?<![a-z0-9.])" + body, text)
+    )
+
+
+def ungrounded_extensions(plan, state, texts):
+    """Whether a plan writes an extension the user did not state.
+
+    A refinement may restate the committed values; a new search starts
+    from nothing. Every other value must appear in the user's own text.
+    """
+    if isinstance(plan.extensions, str):
+        return False
+    committed = (
+        {*state.extensions.include, *state.extensions.exclude}
+        if plan.action == "refine" and state.extensions is not None
+        else set()
+    )
+    return any(
+        value not in committed
+        and not any(stated_extension(value, text) for text in texts)
+        for value in plan.extensions.values()
+    )
+
+
 class FormatConflict(ValueError):
-    """One format would be both required and excluded."""
+    """One format or extension would be both required and excluded."""
 
 
-def apply_format_edit(current, edit):
-    """Return the committed format condition after one validated edit."""
+def apply_format_edit(current, edit, condition=FormatCondition):
+    """Return the committed value group after one validated edit."""
     if edit == "keep":
         return current
     if edit == "clear":
@@ -102,13 +195,16 @@ def apply_format_edit(current, edit):
     if not include and not exclude:
         return None
     if set(include) & set(exclude):
-        raise FormatConflict("format included and excluded")
-    return FormatCondition(mode=mode, include=include, exclude=exclude)
+        raise FormatConflict("value included and excluded")
+    return condition(mode=mode, include=include, exclude=exclude)
 
 
 def canonical_format_edit(value):
     """Collapse an edit that keeps or clears both groups to one keyword."""
-    if isinstance(value, FormatEdit) and value.include == value.exclude:
+    if (
+        isinstance(value, (FormatEdit, ExtensionEdit))
+        and value.include == value.exclude
+    ):
         if value.include in ("keep", "clear"):
             return value.include
     return value
@@ -118,6 +214,7 @@ class SearchState(StrictModel):
     topic: str = Field(default="", max_length=256)
     time: Interval | None = None
     formats: FormatCondition | None = None
+    extensions: ExtensionCondition | None = None
     unapplied_time: LunarTime | None = None
 
     @model_validator(mode="after")
@@ -155,6 +252,8 @@ class TurnPlan(StrictModel):
     lunar_time: LunarTime | None = None
     relative_time: RelativeTime | None = None
     formats: Literal["keep", "clear"] | FormatEdit
+    # Defaults to keep so that recorded plans without it still replay.
+    extensions: Literal["keep", "clear"] | ExtensionEdit = "keep"
     reason: Literal[
         "none",
         "ambiguous_time",
@@ -176,6 +275,7 @@ class TurnPlan(StrictModel):
         if (self.time_op == "relative") != (self.relative_time is not None):
             raise ValueError("relative operation mismatch")
         self.formats = canonical_format_edit(self.formats)
+        self.extensions = canonical_format_edit(self.extensions)
         allowed = {
             "new_search": {"none"},
             "refine": {"none"},
@@ -193,6 +293,7 @@ class TurnPlan(StrictModel):
             self.topic is not None
             or self.time_op != "keep"
             or self.formats != "keep"
+            or self.extensions != "keep"
         ):
             raise ValueError("non-search cannot change state")
         if self.action == "new_search" and not self.topic:
@@ -219,6 +320,9 @@ class TurnPlan(StrictModel):
                 self.lunar_time if self.time_op == "lunar" else None
             )
         state.formats = apply_format_edit(state.formats, self.formats)
+        state.extensions = apply_format_edit(
+            state.extensions, self.extensions, ExtensionCondition
+        )
         if not state.topic:
             raise ValueError("refinement needs an existing topic")
         return SearchState.model_validate(state.model_dump())
@@ -343,6 +447,8 @@ class ModelTurnPlan(StrictModel):
     topic: str | None = Field(max_length=256)
     time: Literal["keep", "clear"] | Interval | LunarTime | RelativeTime
     formats: Literal["keep", "clear"] | FormatEdit
+    # Optional: most turns never mention a file extension.
+    extensions: Literal["keep", "clear"] | ExtensionEdit = "keep"
     reason: Literal[
         "none",
         "ambiguous_time",
@@ -378,8 +484,44 @@ class ModelTurnPlan(StrictModel):
                 "formats": self.formats
                 if isinstance(self.formats, str)
                 else self.formats.model_dump(),
+                "extensions": self.extensions
+                if isinstance(self.extensions, str)
+                else self.extensions.model_dump(),
             }
         )
+
+
+class InvalidModelExtensions(ValueError):
+    """A search plan valid apart from a malformed extension edit."""
+
+
+def _valid_without_extensions(value):
+    if (
+        type(value) is not dict
+        or value.get("action") not in {"new_search", "refine"}
+        or value.get("extensions", "keep") == "keep"
+    ):
+        return False
+    try:
+        ModelTurnPlan.model_validate({**value, "extensions": "keep"}).compile()
+    except (ValueError, TypeError, KeyError):
+        return False
+    return True
+
+
+def compile_model_plan(value):
+    """Validate one model output and compile it to a TurnPlan.
+
+    A grammar may ignore the extension pattern. When only the extension
+    edit is malformed, raise InvalidModelExtensions so the turn asks the
+    user, as for an unstated value; the plan is never partly applied.
+    """
+    try:
+        return ModelTurnPlan.model_validate(value).compile()
+    except (ValueError, TypeError, KeyError) as error:
+        if _valid_without_extensions(value):
+            raise InvalidModelExtensions("invalid model extensions") from error
+        raise
 
 
 def model_plan_schema(
@@ -452,7 +594,7 @@ def model_plan_schema(
             }
         if action in {"clarify", "reject"}:
             fields["topic"] = {"type": "null"}
-            for key in ("time", "formats"):
+            for key in ("time", "formats", "extensions"):
                 fields[key] = {"type": "string", "enum": ["keep"]}
         branches.append(branch)
     return {"$defs": definitions, "anyOf": branches}
@@ -468,13 +610,17 @@ MESSAGES = {
     ),
     "missing_topic": "你想找哪一類資料集？例如河川水質、氣候觀測或土地利用。",
     "unsupported_condition": (
-        "這個條件目前不支援。可搜尋主題、資料涵蓋時間，以及檔案格式的"
-        "任一、全部或排除；不支援更新日、跨條件的「或」、指定單一檔案的"
-        "格式組合，或直接解讀檔案內容。"
+        "這個條件目前不支援。可搜尋主題、資料涵蓋時間，以及檔案格式或"
+        "副檔名的任一、全部或排除；不支援更新日、跨條件的「或」、指定單一"
+        "檔案的格式組合，或直接解讀檔案內容。"
     ),
     "format_conflict": (
-        "同一種格式不能同時「要」和「不要」。請確認要保留哪一個；"
+        "同一種格式或副檔名不能同時「要」和「不要」。請確認要保留哪一個；"
         "本輪未更改搜尋條件。"
+    ),
+    "extension_not_stated": (
+        "副檔名條件只採用你寫出的副檔名，例如「.abc123」或「副檔名 abc123」。"
+        "請直接寫出要找或排除的副檔名；本輪未更改搜尋條件。"
     ),
     "location_not_supported": (
         "這版未啟用座標、附近或距離篩選。可以將地名當作文字搜尋，"

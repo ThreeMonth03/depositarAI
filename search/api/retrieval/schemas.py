@@ -5,13 +5,14 @@ from search.catalog.query import normalize_query
 from search.catalog.resources import (
     MAX_COLUMNS,
     MAX_EXCERPT_CHARS,
+    MAX_EXTENSION_CHARS,
     MAX_RESOURCE_NAME_CHARS,
     MAX_RESOURCES,
     MAX_URL_CHARS,
     validate_resource_context,
 )
 
-from typing import Annotated, Literal
+from typing import Annotated, Literal, get_args
 
 from pydantic import Field, field_validator, model_validator
 
@@ -62,17 +63,15 @@ class TimeRange(StrictModel):
     endpoints: Literal["inclusive"] = "inclusive"
 
 
-class FormatCondition(StrictModel):
-    """Dataset-level CKAN-declared formats (conditions-v1).
+class _ValueGroup(StrictModel):
+    """One dataset-level value group (conditions-v1).
 
-    include: the dataset must list any one (mode=any) or every (mode=all)
-    value. exclude: the dataset must not list any value. Values may be met
+    include: the dataset must have any one (mode=any) or every (mode=all)
+    value. exclude: the dataset must have none of them. Values may be met
     by different resources of the same dataset.
     """
 
     mode: Literal["any", "all"] = "any"
-    include: list[FormatName] = Field(default_factory=list, max_length=4)
-    exclude: list[FormatName] = Field(default_factory=list, max_length=4)
 
     @model_validator(mode="before")
     @classmethod
@@ -88,9 +87,36 @@ class FormatCondition(StrictModel):
             value = {**value, "mode": "any"}
         return value
 
+
+class FormatCondition(_ValueGroup):
+    """Formats named by a resource's declared format, file extension or
+    profiled content."""
+
+    include: list[FormatName] = Field(default_factory=list, max_length=4)
+    exclude: list[FormatName] = Field(default_factory=list, max_length=4)
+
     @model_validator(mode="after")
     def supported(self):
         validate_conditions({"formats": self.model_dump()})
+        return self
+
+
+# Canonical literal: lowercase ASCII parts without the leading dot.
+EXTENSION_PATTERN = r"^[a-z0-9]{1,16}(?:\.[a-z0-9]{1,16}){0,2}$"
+ExtensionName = Annotated[
+    str, Field(max_length=MAX_EXTENSION_CHARS, pattern=EXTENSION_PATTERN)
+]
+
+
+class ExtensionCondition(_ValueGroup):
+    """Literal file-name extensions, matched exactly, e.g. "csv.gz"."""
+
+    include: list[ExtensionName] = Field(default_factory=list, max_length=4)
+    exclude: list[ExtensionName] = Field(default_factory=list, max_length=4)
+
+    @model_validator(mode="after")
+    def supported(self):
+        validate_conditions({"extensions": self.model_dump()})
         return self
 
 
@@ -98,14 +124,16 @@ class Conditions(StrictModel):
     time: TimeRange | None = None
     place: None = None
     formats: FormatCondition | None = None
+    extensions: ExtensionCondition | None = None
 
     @model_validator(mode="after")
     def supported_conditions(self):
         value = {}
         if self.time is not None:
             value["time"] = self.time.model_dump(include={"start", "end"})
-        if self.formats is not None:
-            value["formats"] = self.formats.model_dump()
+        for name in ("formats", "extensions"):
+            if getattr(self, name) is not None:
+                value[name] = getattr(self, name).model_dump()
         validate_conditions(value)
         return self
 
@@ -152,6 +180,10 @@ class ResourceContext(StrictModel):
     excerpt: str = Field(max_length=MAX_EXCERPT_CHARS)
 
 
+# Applied conditions a card is labelled for.
+ConditionName = Literal["time", "formats", "extensions"]
+
+
 class Card(StrictModel):
     rank: int
     dataset_id: str
@@ -165,9 +197,9 @@ class Card(StrictModel):
     resource_context: list[ResourceContext] = Field(max_length=MAX_RESOURCES)
     condition_status: Literal["match", "unknown", "not_checked"]
     # Per applied condition; outside results never reach a card.
-    condition_parts: dict[
-        Literal["time", "formats"], Literal["match", "unknown"]
-    ] = Field(default_factory=dict)
+    condition_parts: dict[ConditionName, Literal["match", "unknown"]] = Field(
+        default_factory=dict
+    )
 
     @field_validator("resource_context", mode="before")
     @classmethod
@@ -246,7 +278,7 @@ class RetrievalResponse(StrictModel):
             if applied is None
             else {
                 name
-                for name in ("time", "formats")
+                for name in get_args(ConditionName)
                 if getattr(applied, name) is not None
             }
         )

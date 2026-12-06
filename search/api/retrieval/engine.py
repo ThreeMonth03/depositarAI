@@ -40,6 +40,7 @@ def public_conditions(plan):
         else None,
         "place": None,
         "formats": plan["formats"],
+        "extensions": plan["extensions"],
     }
 
 
@@ -49,8 +50,9 @@ def executable_conditions(parsed):
         conditions["time"] = {
             key: parsed["time"][key] for key in ("start", "end")
         }
-    if parsed["formats"] is not None:
-        conditions["formats"] = parsed["formats"]
+    for name in ("formats", "extensions"):
+        if parsed[name] is not None:
+            conditions[name] = parsed[name]
     validate_conditions(conditions)
     return conditions
 

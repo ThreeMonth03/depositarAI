@@ -30,11 +30,16 @@ def conditions(value):
     """
     if type(value) is not dict or not {"time", "formats"} <= set(value):
         raise ValueError("condition fields missing")
-    # conditions-v1: formats is null or {mode, include, exclude}. A legacy
-    # format array is refused rather than reread with different semantics.
-    formats = value["formats"]
-    if value.get("place") is not None or (
-        formats is not None and type(formats) is not dict
+    # conditions-v1: formats and extensions are null or {mode, include,
+    # exclude}; an absent extensions field means null. A legacy format
+    # array is refused rather than reread with different semantics.
+    groups = {
+        name: value.get(name)
+        for name in ("formats", "extensions")
+        if value.get(name) is not None
+    }
+    if value.get("place") is not None or any(
+        type(group) is not dict for group in groups.values()
     ):
         raise ValueError("unsupported conditions")
     result = {}
@@ -52,8 +57,7 @@ def conditions(value):
             if key in interval and interval[key] != expected:
                 raise ValueError("unsupported temporal semantics")
         result["time"] = {key: interval[key] for key in ("start", "end")}
-    if formats is not None:
-        result["formats"] = formats
+    result.update(groups)
     validate_conditions(result)
     return result
 
@@ -63,14 +67,15 @@ def normalized(value):
     groups using production predicates.
     """
     result = validate_conditions(conditions(value))
-    if "formats" in result:
-        mode, include, exclude = result["formats"]
-        # "all" over one value means "any"; group order carries no meaning.
-        result["formats"] = (
-            "any" if len(include) <= 1 else mode,
-            tuple(sorted(include)),
-            tuple(sorted(exclude)),
-        )
+    for name in ("formats", "extensions"):
+        if name in result:
+            mode, include, exclude = result[name]
+            # "all" over one value means "any"; group order has no meaning.
+            result[name] = (
+                "any" if len(include) <= 1 else mode,
+                tuple(sorted(include)),
+                tuple(sorted(exclude)),
+            )
     return result
 
 
@@ -113,10 +118,9 @@ def validate_cases(value, *, captured=False, allow_empty=False):
             checked_query(turn["query"])
             expected = turn["expected"]
             required = {"time", "formats", "retain_topic"}
+            optional = {"extensions", "status", "reason", "topic_changed"}
             if (
-                not required
-                <= set(expected)
-                <= required | {"status", "reason", "topic_changed"}
+                not required <= set(expected) <= required | optional
                 or type(expected["retain_topic"]) is not bool
                 or (number == 1 and expected["retain_topic"])
                 or type(expected.get("topic_changed", False)) is not bool

@@ -39,7 +39,9 @@ def turn(time, *, version=1, formats=None, source=None, retain_topic=False):
         condition_status=label,
         condition_parts=parts,
     )
-    parsed = public_conditions({"time": time, "formats": formats})
+    parsed = public_conditions(
+        {"time": time, "formats": formats, "extensions": None}
+    )
     counts = dict.fromkeys(("match", "unknown", "outside", "not_checked"), 0)
     counts[label] = 1
     return {
