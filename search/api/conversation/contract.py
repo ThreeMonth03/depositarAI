@@ -263,6 +263,17 @@ class TurnRequest(StrictModel):
         return checked_query(value) if value is not None else None
 
 
+class PlanRequest(TurnRequest):
+    """A turn as the engine hands it to the planner.
+
+    value_question is the engine's closed cue reading, never client input:
+    the public API reads a TurnRequest, which forbids the field. The planner
+    receives it as a program note, not as part of the untrusted turn.
+    """
+
+    value_question: bool = False
+
+
 class TurnPlan(StrictModel):
     action: Literal["new_search", "refine", "clarify", "reject"]
     topic: str | None = Field(max_length=256)

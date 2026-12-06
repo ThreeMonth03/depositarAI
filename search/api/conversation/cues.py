@@ -1,9 +1,9 @@
 """Closed lexical cues for wording a search cannot apply or answer.
 
 These are conservative patterns, not a natural-language parser. A cue only
-adds a fixed notice or clarification, frames text for the scope gate or
-removes literal words from the searched topic; it never creates a condition,
-resolves a place or answers a question.
+adds a fixed notice or clarification, frames text for the scope gate and the
+planner or removes literal words from the searched topic; it never creates a
+condition, resolves a place or answers a question.
 """
 
 from dataclasses import dataclass
