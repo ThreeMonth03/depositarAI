@@ -2843,10 +2843,14 @@ class ChineseTopicTests(unittest.TestCase):
             ({"topic": "coral reef survey"}, TRANSLATION_DEADLINE_S),
             self.backend.calls[2][1:],
         )
-        # Retrieval and the state keep the topic; the fixture's rows are
-        # Chinese, so all of them rank with its Chinese form.
+        # Retrieval and the state keep the topic, and retrieval also
+        # searches with its Chinese form. The fixture's rows are Chinese, so
+        # all of them rank with that form.
         self.assertEqual(
             "coral reef survey", self.backend.calls[3][1]["query"]
+        )
+        self.assertEqual(
+            ["珊瑚礁調查"], self.backend.calls[3][1]["alternates"]
         )
         self.assertEqual(["珊瑚礁調查"], self.ranked())
         self.assertEqual("珊瑚礁調查", value["plan"]["topic_zh"])

@@ -140,8 +140,8 @@ class Conditions(StrictModel):
 
 class RetrievalRequest(StrictModel):
     query: str = Field(min_length=1, max_length=512)
-    # The query in Chinese, for ranking Chinese metadata when the query
-    # itself is not written in Chinese; never used for retrieval.
+    # The query in Chinese, when the query itself is not written in
+    # Chinese: it also retrieves candidates and ranks Chinese metadata.
     query_zh: str | None = Field(default=None, min_length=1, max_length=512)
     top_k: int = Field(default=5, ge=1, le=20)
     conditions: Conditions = Field(default_factory=Conditions)

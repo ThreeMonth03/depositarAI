@@ -17,6 +17,9 @@ MAX_QUERY_TERMS = 64
 
 
 MAX_TOP_K = 20
+# Other-language forms of a query that a search also retrieves with: one
+# translation and at most two common synonyms or abbreviations.
+MAX_ALTERNATES = 3
 
 
 _QUERY_OPERATOR_WORDS = frozenset(("AND", "OR", "NOT", "TO"))

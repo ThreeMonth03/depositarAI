@@ -249,6 +249,35 @@ class IndexBoundaryTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 index.load_binding(path, self.bundle)
 
+    def test_invalid_alternates_cannot_reach_network(self):
+        payload = {
+            "query": "air quality",
+            "top_k": 5,
+            "conditions": {},
+            "withdrawn": [],
+        }
+        with patch.object(index, "IndexClient") as client:
+            for alternates in (
+                "空氣品質",
+                ["空氣品質"] * 2,
+                ["空氣品質", "PM2 5", "AQI", "air pollution"],
+                ["PM2.5"],
+                ["air quality"],
+                [1],
+                [""],
+                ["空氣\u200b品質"],
+            ):
+                with (
+                    self.subTest(alternates=alternates),
+                    self.assertRaises(ValueError),
+                ):
+                    index.search({**payload, "alternates": alternates}, None)
+            client.assert_not_called()
+        self.assertEqual(
+            ["空氣品質", "PM2 5"],
+            index.alternate_queries(["空氣品質", "PM2 5"], "air quality"),
+        )
+
     def test_invalid_payload_cannot_reach_network(self):
         with patch.object(index, "IndexClient") as client:
             for payload in (
@@ -271,23 +300,36 @@ class IndexBoundaryTests(unittest.TestCase):
         tags = {
             "models": [{"name": index.MODEL, "digest": index.MODEL_DIGEST}]
         }
+        vectors = [[1.0] * 768, [0.5] * 768]
         with patch.object(
             client,
             "json_request",
             side_effect=[
                 tags,
-                {"model": index.MODEL, "embeddings": [[1.0] * 768]},
+                {"model": index.MODEL, "embeddings": vectors},
             ],
         ) as send:
-            self.assertEqual(len(client.embed("水質")), 768)
+            # One request embeds every query text, in order.
+            self.assertEqual(vectors, client.embed(["水質", "water quality"]))
             payload = send.call_args.args[2]
+            self.assertEqual(["水質", "water quality"], payload["input"])
             self.assertIs(payload["truncate"], False)
             self.assertEqual(payload["options"]["num_gpu"], 0)
+        with patch.object(
+            client,
+            "json_request",
+            side_effect=[
+                tags,
+                {"model": index.MODEL, "embeddings": vectors[:1]},
+            ],
+        ):
+            with self.assertRaises(ValueError):
+                client.embed(["水質", "water quality"])
         with patch.object(
             client, "json_request", return_value={"models": []}
         ) as send:
             with self.assertRaises(ValueError):
-                client.embed("水質")
+                client.embed(["水質"])
             self.assertEqual(send.call_count, 1)
 
     def test_cards_use_sealed_coverage_without_index_or_query_date_inference(
@@ -635,9 +677,9 @@ class IndexPipelineTests(unittest.TestCase):
             class Client:
                 by_id = {row["dataset_id"]: row}
 
-                def embed(self, query):
-                    self.query = query
-                    return [1.0] * 768
+                def embed(self, queries):
+                    self.queries = queries
+                    return [[1.0] * 768 for _ in queries]
 
                 def retrieve(self, query, received_conditions, branch, vector):
                     calls.append((query, received_conditions, branch, vector))
@@ -670,14 +712,10 @@ class IndexPipelineTests(unittest.TestCase):
                     [row["dataset_id"]], [r["dataset_id"] for r in found.rows]
                 )
                 self.assertEqual(
-                    {"lexical", "vector"}, {call[2] for call in calls}
+                    [("氣候", "lexical"), ("氣候", "vector")],
+                    [(call[0], call[2]) for call in calls],
                 )
-                self.assertTrue(
-                    all(
-                        call[0] == "氣候" and call[1] == conditions
-                        for call in calls
-                    )
-                )
+                self.assertTrue(all(call[1] == conditions for call in calls))
                 self.assertEqual(
                     ["opensearch-bm25", "opensearch-knn"],
                     found.rows[0]["searchers"],
@@ -699,3 +737,78 @@ class IndexPipelineTests(unittest.TestCase):
                 self.assertEqual(
                     found.cards()[0]["resource_context"], [context]
                 )
+
+    def test_alternates_search_both_branches_and_add_their_hits(self):
+        # The English row is found only by the Chinese form's keywords.
+        rows = report("air quality", count=2)["results"]
+        rows[1].update(title="空氣品質監測", notes="測站逐時空氣品質。")
+        for value in rows:
+            value["resource_context"] = ()
+        by_id = {
+            value["dataset_id"]: MappingProxyType(value) for value in rows
+        }
+        bundle = SimpleNamespace(
+            manifest_sha256="b" * 64,
+            condition_metadata={key: condition_document() for key in by_id},
+        )
+        calls = []
+
+        class Client:
+            def embed(self, queries):
+                calls.append(("embed", queries))
+                return [[float(len(calls))] * 768 for _ in queries]
+
+            def retrieve(self, query, conditions, branch, vector):
+                calls.append((query, branch, vector[0]))
+                if query == "空氣品質" and branch == "lexical":
+                    return [(rows[1]["dataset_id"], 3.0)]
+                return (
+                    []
+                    if query == "空氣品質"
+                    else [(rows[0]["dataset_id"], 1.0)]
+                )
+
+        client = Client()
+        client.by_id = by_id
+        with (
+            patch.object(index, "sealed_bundle", return_value=bundle),
+            patch.object(index, "IndexClient", return_value=client),
+        ):
+            result = index.search(
+                {
+                    "query": "air quality",
+                    "top_k": 20,
+                    "conditions": {},
+                    "withdrawn": [],
+                    "alternates": ["空氣品質"],
+                },
+                SimpleNamespace(
+                    bundle_path=Path("/catalog"), manifest_sha256="b" * 64
+                ),
+            )
+        self.assertEqual(
+            [
+                ("embed", ["air quality", "空氣品質"]),
+                ("air quality", "lexical", 1.0),
+                ("air quality", "vector", 1.0),
+                ("空氣品質", "lexical", 1.0),
+                ("空氣品質", "vector", 1.0),
+            ],
+            calls,
+        )
+        # The envelope still identifies the user's own query.
+        found = ValidatedSearch.from_report(
+            "air quality",
+            result,
+            conditions={},
+            manifest_sha256="b" * 64,
+            maximum=20,
+        )
+        self.assertEqual(
+            [rows[0]["dataset_id"], rows[1]["dataset_id"]],
+            [value["dataset_id"] for value in found.rows],
+        )
+        self.assertEqual(
+            [["opensearch-bm25", "opensearch-knn"], ["opensearch-bm25"]],
+            [value["searchers"] for value in found.rows],
+        )

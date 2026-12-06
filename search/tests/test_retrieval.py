@@ -542,6 +542,31 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual("applied", result["rerank_status"])
                 self.assertIn("rerank", result["timing_ms"])
 
+    async def test_a_query_in_another_language_also_retrieves_in_chinese(
+        self,
+    ):
+        for query, query_zh, alternates in (
+            ("coral reef", "珊瑚礁 調查", ["珊瑚礁 調查"]),
+            ("サンゴ礁", "珊瑚礁", ["珊瑚礁"]),
+            # The Chinese form of a Chinese query adds nothing.
+            ("珊瑚礁", "珊瑚礁調查", None),
+            ("coral reef", None, None),
+            ("coral reef", "coral reef", None),
+        ):
+            with self.subTest(query=query, query_zh=query_zh):
+                self.backend.calls.clear()
+                self.backend.retrieval = report(query)
+                await self.engine.search(
+                    RetrievalRequest(query=query, query_zh=query_zh), "test"
+                )
+                payload = self.backend.calls[0][1]
+                self.assertEqual(alternates, payload.get("alternates"))
+                self.assertEqual(
+                    {"query", "top_k", "conditions", "withdrawn"}
+                    | ({"alternates"} if alternates else set()),
+                    set(payload),
+                )
+
     async def test_one_ranking_text_when_scripts_agree_or_none_is_given(self):
         for query, query_zh in (
             ("coral reef", None),

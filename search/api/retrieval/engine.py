@@ -65,6 +65,25 @@ def ranking_queries(request, rows):
     ]
 
 
+def alternate_queries(request):
+    """Return the other forms of a query that also retrieve candidates.
+
+    Metadata in one language shares few words with a query in another, and
+    its vectors are often not the nearest either, so neither index branch
+    finds it. A query not written in Chinese therefore also retrieves with
+    its Chinese form, when one was supplied. These forms only add
+    candidates; ranking_queries decides which text ranks each.
+    """
+    query = normalize_query(request.query)
+    forms = []
+    if request.query_zh is not None and not _chinese(
+        unicodedata.normalize("NFKC", request.query)
+    ):
+        forms.append(request.query_zh)
+    texts = dict.fromkeys(normalize_query(form) for form in forms)
+    return [text for text in texts if text != query]
+
+
 def ranking_calls(texts):
     """Split rows into reranker calls: one query text and at most
     ``MAX_CANDIDATES`` passages each.
@@ -240,22 +259,24 @@ class RetrievalEngine:
 
         Both index branches exclude the current withdrawal list, so
         withdrawn datasets never take candidate slots that eligible ones
-        would fill.
+        would fill. Both also search with the query's other forms (see
+        alternate_queries).
 
         :raises EligibilityError: when the withdrawal list cannot be read.
         """
         conditions = executable_conditions(result["parsed_conditions"])
         maximum = self.retrieval_limit(request)
-        envelope = await call(
-            "retrieve",
-            {
-                "query": normalize_query(request.query),
-                "top_k": maximum,
-                "conditions": conditions,
-                "withdrawn": sorted(withdrawals(self.settings).ids),
-            },
-            25,
-        )
+        payload = {
+            "query": normalize_query(request.query),
+            "top_k": maximum,
+            "conditions": conditions,
+            "withdrawn": sorted(withdrawals(self.settings).ids),
+        }
+        alternates = alternate_queries(request)
+        if alternates:
+            # Omitted otherwise: a search without them sends what it did.
+            payload["alternates"] = alternates
+        envelope = await call("retrieve", payload, 25)
         return ValidatedSearch.from_report(
             request.query,
             envelope,
