@@ -170,7 +170,35 @@ $cli retire-images
 `switch-gateway` 在停止舊 gateway 之前寫下 `gateway-switch/` 紀錄，成功後才移走。
 程序被中斷或某一步失敗時，紀錄留下，`status` 回報
 `recovery_reasons=["gateway_switch_open", ...]`；其他 gateway 與 release 命令都會
-拒絕，`switch-gateway` 也不會自動重試。網站可能停在任一步，恢復方式是：
+拒絕，`switch-gateway` 也不會自動重試。程序被 Ctrl-C 或強制終止時，操作收據
+還停在 `started`，處理方式相同。先決定由哪個版本服務，再在該版本的 clean
+checkout 執行一次：
+
+```sh
+# 完成切換：在新版本的 checkout
+$cli switch-gateway --resume
+# 放棄切換：在舊版本的 checkout
+$cli switch-gateway --abort
+```
+
+兩個命令讀切換紀錄、兩份入口設定、`active.json` 與實際的 gateway 容器，判斷切換
+停在哪一步，重新完成切換的全部檢查後才動 gateway：
+
+- 要服務的版本的 gateway 仍在執行（放棄時舊 gateway 還沒停，或完成時新 gateway
+  已啟動）：保留這個容器，重新載入路由並重跑搜尋驗收，網站不中斷。
+- 另一個版本的 gateway 仍在執行：在它服務時完成檢查，之後才換 gateway，中斷只有
+  幾秒。
+- 沒有 gateway 在服務：網站已經停止，須等檢查（含模型與 catalog 核對）完成才重新
+  開站。
+
+成功的結果與一般切換相同：新的啟用紀錄與 `active.json` 生效，切換紀錄移到
+`retired/NNNN-switch/`。原先失敗的切換收據仍在，`status` 回報 `operation_failed`；
+確認網站正常後執行 `retire-receipts`；被中止的切換收據會先記為失敗，同樣留到
+那時。`--resume` 或 `--abort` 失敗時紀錄仍保留，可再執行任一個。各步驟的處理與拒絕代碼見
+[切換 gateway](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PRODUCT_LIFECYCLE.md#切換-gateway)。
+
+紀錄被改動、出現別的版本或不明的 gateway 容器時，兩個命令都會在改動前拒絕。只有
+這時才用最後手段，網站會停止到重新啟用完成：
 
 ```sh
 $cli stop-gateway

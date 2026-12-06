@@ -50,6 +50,8 @@ OPERATIONS = frozenset(
 
 # Operations whose success writes the active pointer.
 ROUTING_OPERATIONS = frozenset({"activate-gateway", "switch-gateway"})
+# The error type of an operation whose process ended without an outcome.
+INTERRUPTED = "OperationInterrupted"
 
 
 class ActivationOutcomeError(ValueError):
@@ -222,6 +224,42 @@ def operation_receipts(store):
     return values
 
 
+def started_receipts(store):
+    """Each started receipt by name, after strict validation of all."""
+    operation_receipts(store)
+    receipts = {}
+    for name in sorted(os.listdir(store.fd)):
+        if name.startswith("op-"):
+            value = store.read(name)
+            if value["status"] == "started":
+                receipts[name] = value
+    return receipts
+
+
+def _failed(value, error_type):
+    """Close a started receipt as failed; its original fields stay."""
+    return {**value, "status": "failed", "error_type": error_type}
+
+
+def close_interrupted(store, name, value):
+    """Record an operation whose process is gone as failed.
+
+    The caller holds the product lock, which the original process held for
+    its whole run, so that process has exited without an outcome. The
+    receipt closes as ``operation`` closes a failure. Only for a run known
+    not to have written the active pointer: a failed routing receipt
+    records ``active_changed=false``.
+    """
+    if (
+        type(value) is not dict
+        or value.get("status") != "started"
+        or value.get("active_changed") is not False
+        or store.read(name) != value
+    ):
+        raise ValueError("product_operation_receipt_invalid")
+    store.write(name, _failed(value, INTERRUPTED), replace=True)
+
+
 def _admit_marker(store, config, *, create):
     """Verify or initialize the marker using the retained state directory."""
     try:
@@ -332,9 +370,7 @@ def operation(store: StateStore, name: str, revision: str):
                 active_changed=store._activation_changed
             ) from error
         store.write(
-            receipt,
-            {**value, "status": "failed", "error_type": type(error).__name__},
-            replace=True,
+            receipt, _failed(value, type(error).__name__), replace=True
         )
         raise
     else:

@@ -309,9 +309,10 @@ def _lifecycle_error_policy(_owner):
     return lifecycle_errors.ProductLifecycleError, lifecycle_errors.ERROR_CODES
 
 
-# Commands that act on one named target: lifecycle function, its keyword
-# and the option that supplies it.
+# Commands that take one option: lifecycle function, its keyword and the
+# option that supplies it.
 _NAMED_TARGETS = {
+    "switch-gateway": ("switch_gateway", "recover", "recover"),
     "stop-inference": ("stop_inference", "slot", "inference"),
     "withdraw-dataset": ("withdraw_dataset", "dataset_id", "dataset_id"),
     "restore-dataset": ("restore_dataset", "dataset_id", "dataset_id"),
@@ -350,6 +351,10 @@ def _gateway_error_policy(owner):
         from search.operations.deployment.gateway import switch
 
         return switch.SwitchError, switch.ERROR_CODES
+    elif owner == "search.operations.deployment.gateway.recovery":
+        from search.operations.deployment.gateway import recovery
+
+        return recovery.RecoveryError, recovery.ERROR_CODES
     else:
         from search.operations.deployment.gateway import activation
 
@@ -452,6 +457,10 @@ _ERROR_POLICIES = {
         _gateway_error_policy,
     ),
     "search.operations.deployment.gateway.switch": (
+        frozenset({"switch-gateway"}),
+        _gateway_error_policy,
+    ),
+    "search.operations.deployment.gateway.recovery": (
         frozenset({"switch-gateway"}),
         _gateway_error_policy,
     ),
@@ -755,11 +764,32 @@ def parser():
             "partial state requires recovery"
         ),
     )
-    commands.add_parser(
+    switch = commands.add_parser(
         "switch-gateway",
         help=(
             "route this checkout's standby binding; the routed release "
             "keeps running as previous and the outage lasts seconds"
+        ),
+    )
+    recover = switch.add_mutually_exclusive_group()
+    recover.add_argument(
+        "--resume",
+        dest="recover",
+        action="store_const",
+        const="resume",
+        help=(
+            "finish an interrupted switch; run from the checkout of the "
+            "release it was routing to"
+        ),
+    )
+    recover.add_argument(
+        "--abort",
+        dest="recover",
+        action="store_const",
+        const="abort",
+        help=(
+            "undo an interrupted switch; run from the checkout of the "
+            "release it was routing from"
         ),
     )
     commands.add_parser(
@@ -1104,7 +1134,6 @@ def _runtime_report(options):
         "start-release": lifecycle.start_release,
         "prepare-gateway": lifecycle.prepare_gateway,
         "activate-gateway": lifecycle.activate_gateway,
-        "switch-gateway": lifecycle.switch_gateway,
         "build-images": lifecycle.build_images,
         "build-catalog-images": lifecycle.build_catalog_images,
         "prepare-query": lifecycle.prepare_query,

@@ -385,7 +385,47 @@ recovery。更新到另一版本時，新版本先在舊版本旁邊完成 `star
 
 切換紀錄存在時，`start-release`、`prepare-gateway`、`activate-gateway`、
 `switch-gateway` 與 `stop-release` 都會拒絕，`status` 回報 `gateway_switch_open`。
-不支援中斷後續跑或自動復原；`stop-gateway` 把切換紀錄與其他 gateway 狀態一起移到
+切換不會自動重試；操作者在 B 的 checkout 執行 `switch-gateway --resume` 完成切換，
+或在 A 的 checkout 執行 `switch-gateway --abort` 讓 A 重新服務，每次只做一輪：
+
+| 中斷位置 | `--resume` | `--abort` |
+|---|---|---|
+| 寫入紀錄後、A 的 gateway 停止前 | 檢查完成後停止 A 的 gateway，啟動 B 的（中斷數秒） | 保留 A 的 gateway，重新載入 A 的路由並驗收（不中斷） |
+| A 的 gateway 已停止但未移除 | 移除殘留容器，啟動 B 的 gateway | 移除殘留容器，啟動 A 的 gateway |
+| A 的 gateway 已移除、紀錄已移入一半或設定已交換 | 需要時交換兩份設定，啟動 B 的 gateway | 需要時把兩份設定換回原位，啟動 A 的 gateway |
+| B 的 gateway 已啟動但尚未記錄 | 移除該容器，再啟動 B 的 gateway | 移除該容器，再啟動 A 的 gateway |
+| B 的 gateway 已記錄、路由已載入或驗收已完成 | 保留 B 的 gateway，重新載入路由並驗收（不中斷） | 檢查完成後停止 B 的 gateway，啟動 A 的（中斷數秒） |
+| 兩份設定目錄改名到一半（`gateway-switch/from` 存在） | 拒絕：`gateway_switch_journal_invalid` | 同左 |
+| 已寫入新指標 | 拒絕：`gateway_switch_pointer_changed`；收據停在 `started` 時為 `gateway_switch_interrupted_after_pointer` | 同左 |
+| 只有空的切換紀錄（寫入紀錄前失敗） | 拒絕：`gateway_switch_intent_missing` | 保留 A 的 gateway，重新載入並驗收 |
+
+兩個命令先確認目前狀態正是切換，或前一次失敗的 `--resume`／`--abort`，會留下的
+樣子：A 的啟用紀錄與路由仍是 `active.json` 所指的那份，B 的準備仍是切換紀錄所指的
+那份，兩份設定只屬於這兩個版本，gateway 專案最多一個容器，且是紀錄預期的容器。
+上一次搜尋驗收若留下 helper 容器，回報 `gateway_switch_probe_unresolved`。接著沿用
+切換的檢查：catalog 權限、映像、GPU、兩個 release，保留的 gateway 須與它啟動時記錄
+的 runtime 證明相同（否則 `gateway_switch_gateway_changed`）。這些都在改動 gateway
+前完成；沒有 gateway 在服務時，網站在檢查期間維持停止。
+
+切換或 `--resume`／`--abort` 的程序被 Ctrl-C 或 SIGKILL 中止時，收據停在
+`started`，其他命令都會拒絕。`--resume`／`--abort` 取得產品鎖後先處理這份收據：
+原程序整段執行都持有產品鎖，取得鎖表示它已結束；仍在執行時回報
+`product_operation_busy`。收據只在下列條件都成立時，才像一般捕捉到的失敗那樣改為
+`failed`（原有欄位不變，`error_type=OperationInterrupted`），之後照常恢復：它是唯一
+的 `started` 收據、屬於 `switch-gateway`、版本是切換紀錄中兩個版本之一，而且
+`active.json` 仍是切換開始時的指標。其他情況回報 `gateway_switch_receipt_unmatched`。
+指標已改寫時回報 `gateway_switch_interrupted_after_pointer`：`failed` 的路由收據表示
+指標沒有改變，無法如實記錄這種中斷，須依故障診斷處理。被中止的程序所啟動的
+`docker` 命令不受產品鎖限制，可能還在執行；恢復核對到 Docker 狀態不符時會拒絕，
+等這些命令結束後再執行一次。
+
+每次成功都建立新的啟用紀錄、跑一次搜尋驗收，寫入 `switch-gateway` 收據與
+`active.json`，所以 `status` 照常辨認目前版本。完成時 A 的設定帶著
+`previous.json`；放棄時 B 回到 `gateway-standby/`，若 B 原本就是可切回的版本，它的
+`previous.json` 也放回原處。被換下的啟用紀錄、路由與 `previous.json` 放在
+`gateway-switch/recovery-N/`，隨切換紀錄移到 `retired/NNNN-switch/`。原先失敗的
+切換收據留到 `retire-receipts`。`--resume`／`--abort` 都拒絕時，`stop-gateway` 是
+最後手段：它把切換紀錄（含 `recovery-N/`）與其他 gateway 狀態一起移到
 `retired/`，之後停止不保留的 release，以首次啟用重新開站。
 
 ### 停止命令
@@ -557,7 +597,11 @@ Release 以摘要碼取代元件錯誤時，若被直接取代的錯誤帶有同
 `gateway_activation_http_acceptance_blocked` 或 `release_peer_runtime_changed`。
 `gateway_switch_journal_open` 表示上一次切換沒有完成，依上文的中斷處理恢復；
 `gateway_switch_standby_required` 表示這個 checkout 沒有準備好的待命設定，先執行
-`start-release` 與 `prepare-gateway`。
+`start-release` 與 `prepare-gateway`。`switch-gateway --resume`／`--abort` 回報
+`gateway_switch_journal_required` 表示沒有中斷的切換；
+`gateway_switch_recovery_revision` 表示 checkout 不是該命令要服務的版本。這兩個
+命令重用切換步驟時，`gateway_switch_standby_changed` 指要服務版本的設定，
+`gateway_switch_routed_changed` 指另一個版本的設定。
 參數／缺少設定等 argparse 錯誤使用一般 CLI 用法訊息，不是操作結果 JSON。
 
 啟用指標寫入後，若操作無法完成，會回報 `recovery_required` 與
@@ -592,7 +636,7 @@ native intent、完成紀錄、容器與網路身分。設定、憑證及原始 
 |---|---|
 | 在建立操作收據與 native intent 前失敗 | 修正參數或前置條件後，再執行原命令。 |
 | 已捕捉的 `failed` 操作，沒有 `started` 收據 | 依該命令的 native 證據判斷；只有符合原控制器前置條件的分段命令能繼續，不能直接重跑整套啟用。 |
-| 任何 `started` 操作收據 | 同一 state 的產品變更命令都會拒絕，包含 `reconcile-index`；目前沒有解決這類收據的 CLI。保留原狀，安排人工診斷。 |
+| 任何 `started` 操作收據 | 同一 state 的產品變更命令都會拒絕，包含 `reconcile-index`。切換紀錄仍在時，被中止的 `switch-gateway` 收據由 `switch-gateway --resume`／`--abort` 結束，見[切換 gateway](#切換-gateway)；其他收據沒有解決的 CLI，保留原狀，安排人工診斷。 |
 | inference、release 或 gateway 有不完整的 native intent／完成紀錄 | 原控制器不接管或重建；目前沒有 partial start／activation 的修復入口。 |
 | 完成紀錄仍在，但容器已停止或 process 已重新啟動 | `start-inference`、`start-release` 的重用只核對原本仍在執行的 process，不會重啟或重新封存。 |
 | activation 失敗或 pointer 寫入結果不確定 | 一起核對 gateway intent、路由與實際容器；missing pointer 或 `active_changed=false` 仍可能已有路由流量。 |

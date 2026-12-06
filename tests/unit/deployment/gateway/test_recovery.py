@@ -1,0 +1,1079 @@
+"""Resuming and aborting an interrupted switch with real private records.
+
+The switch fixture runs a real switch from release A to this checkout's
+release B and injects one failure; each test then resumes the switch from
+B's checkout or aborts it from A's. A has sealed records of its own here,
+so an abort can route it again. Docker is a small fake that tracks gateway
+containers, so each test shows which gateway serves and when.
+"""
+
+from __future__ import annotations
+
+from contextlib import ExitStack
+import copy
+import hashlib
+import json
+import os
+import unittest
+from unittest import mock
+
+from search.operations import lifecycle
+from search.operations.deployment.gateway import (
+    activation,
+    bindings,
+    recovery,
+    switch,
+)
+from search.operations.shared import private_io
+from search.operations import state
+from search.operations.state import locked_state
+from tests.unit.deployment.gateway import test_activation as activation_tests
+from tests.unit.deployment.gateway import test_switch as switch_tests
+
+A_REVISION = "1" * 40
+A_RELEASE = "depositar-ai-release-" + "b" * 12 + "-" + A_REVISION[:12]
+A_ROUTE = b"A\n"
+A_GATEWAY = switch_tests.ROUTED_GATEWAY
+INGRESS, INGRESS_ID = switch_tests.INGRESS, switch_tests.INGRESS_ID
+# Containers each `compose up` creates, in order.
+STARTED = ("e" * 64, "c" * 64, "9" * 64)
+OUTAGE = {"stop", "rm", "rm-force", "config", "up"}
+
+
+def _write(parent_fd, records):
+    """Write ``{path: value}``; bytes are written raw, dicts as JSON."""
+    for path, value in records.items():
+        *directories, name = path.split("/")
+        opened = []
+        fd = parent_fd
+        try:
+            for directory in directories:
+                fd = private_io.open_child_directory(
+                    fd, directory, create=directory not in os.listdir(fd)
+                )
+                opened.append(fd)
+            if type(value) is bytes:
+                private_io.write_file(fd, name, value, max_bytes=4096)
+            else:
+                private_io.write_json(fd, name, value, max_bytes=1024**2)
+        finally:
+            for descriptor in reversed(opened):
+                os.close(descriptor)
+
+
+@unittest.skipIf(os.geteuid() == 0, "gateway operator requires non-root")
+class SwitchRecoveryTests(unittest.TestCase):
+    prepare = activation_tests.GatewayActivationTests.prepare
+    models = activation_tests.GatewayActivationTests.models
+    query = activation_tests.GatewayActivationTests.query
+    runtime_inventory = (
+        activation_tests.GatewayActivationTests.runtime_inventory
+    )
+    probe = switch_tests.GatewaySwitchTests.probe
+    names = switch_tests.GatewaySwitchTests.names
+
+    def setUp(self):
+        self.containers = {A_GATEWAY: True}
+        self.next_ids = list(STARTED)
+        self.identities = {}
+        self.helpers = b""
+        self.refuse_phase = self.kill_phase = None
+        switch_tests.GatewaySwitchTests.setUp(self)
+        self.load.return_value = switch_tests.FakePeer(project=A_RELEASE)
+        self.loaded = []
+        mock.patch.object(
+            recovery.release_peer,
+            "load_recorded",
+            side_effect=self.load_recorded,
+        ).start()
+        fixture = self
+
+        class Host:
+            """A host view; a routed one proves its gateway's container."""
+
+            def __init__(self, *args, **kwargs):
+                self.lease = self.last = None
+                self.gateway_id = kwargs.get("gateway_id")
+                fixture.hosts.append((self.gateway_id, kwargs.get("peer")))
+
+            def observe(self, *args, **kwargs):
+                routed = self.gateway_id is not None
+                fixture.events.append(
+                    "routed-proof" if routed else "private-proof"
+                )
+                self.last = (
+                    {"fixture": "gpu-proof"},
+                    fixture.proof_for(self.gateway_id)
+                    if routed
+                    else copy.deepcopy(fixture.private_proof),
+                )
+                return {}, [], {}
+
+        mock.patch.object(activation.release, "_Host", Host).start()
+        mock.patch.object(activation, "_RoutedHost", Host).start()
+        # The fixture's image proofs and lease are B's; A's compose plan is
+        # proved by the activation tests.
+        plan = switch.gateway_runtime._plan
+
+        def gateway_plan(gateway_compose, release, *args):
+            if release["name"] != A_RELEASE:
+                return plan(gateway_compose, release, *args)
+            return None
+
+        mock.patch.object(
+            switch.gateway_runtime, "_plan", side_effect=gateway_plan
+        ).start()
+
+    def reset(self):
+        """A fresh fixture for the next subtest."""
+        mock.patch.stopall()
+        self.setUp()
+
+    def proof_for(self, gateway_id):
+        """The routed proof of the release behind ``gateway_id``."""
+        return {
+            "container_ids": {
+                **self.private_proof["container_ids"],
+                "web-nginx": gateway_id,
+            },
+            "network_ids": {
+                **self.private_proof["network_ids"],
+                INGRESS: INGRESS_ID,
+            },
+            "start_identity_sha256": self.identities.get(gateway_id, "a" * 64),
+        }
+
+    def route_a(self):
+        """A's sealed release, activated binding in gateway/ and pointer."""
+        root = self.config.state_root
+        standby = root / "gateway-standby"
+        compose = {**copy.deepcopy(self.compose), "name": A_RELEASE}
+        complete = {
+            **self.completed,
+            "project": A_RELEASE,
+            "revision": A_REVISION,
+        }
+        digest = activation.execution.digest_record
+        self.a_prepared = {
+            **json.loads((standby / "prepared.json").read_bytes()),
+            "revision": A_REVISION,
+            "release_project": A_RELEASE,
+            "release_complete_sha256": digest(complete),
+            "release_lease_sha256": digest(self.lease),
+            "route_sha256": hashlib.sha256(A_ROUTE).hexdigest(),
+        }
+        self.a_activation = {
+            "status": "gateway_active",
+            "release_project": A_RELEASE,
+            "revision": A_REVISION,
+            "prepared_sha256": digest(self.a_prepared),
+            "route_sha256": self.a_prepared["route_sha256"],
+            "proof": self.proof_for(A_GATEWAY),
+        }
+        pointer = {
+            "schema_version": 1,
+            "status": "gateway_active",
+            "revision": A_REVISION,
+            "project": activation.composition.GATEWAY_PROJECT,
+            "release_project": A_RELEASE,
+            "bundle_id": self.lease["bundle_id"],
+            "manifest_sha256": self.plan["manifest_sha256"],
+            "activation_complete_sha256": digest(self.a_activation),
+            "active_changed": True,
+        }
+        slot = "releases/" + A_RELEASE.removeprefix("depositar-ai-")
+        with locked_state(self.config) as store:
+            _write(
+                store.fd,
+                {
+                    slot + "/started.json": {"revision": A_REVISION},
+                    slot + "/compose.json": compose,
+                    slot + "/lease.json": self.lease,
+                    slot + "/complete.json": complete,
+                    "gateway/intent.json": {
+                        "release_project": A_RELEASE,
+                        "revision": A_REVISION,
+                    },
+                    "gateway/compose.json": json.loads(
+                        (standby / "compose.json").read_bytes()
+                    ),
+                    "gateway/prepared.json": self.a_prepared,
+                    "gateway/routes/candidate.conf": A_ROUTE,
+                    "gateway/routes/active.conf": A_ROUTE,
+                    "gateway/activation/complete.json": self.a_activation,
+                },
+            )
+            store.write("active.json", pointer)
+        return pointer
+
+    def load_recorded(
+        self, config, store, docker, release, binding, routed, **rendering
+    ):
+        self.assertEqual(self.config, config)
+        self.assertEqual(
+            {"project", "bundle_id", "manifest_sha256"},
+            set(rendering["identity"]),
+        )
+        self.loaded.append((release["release_project"], routed is not None))
+        return switch_tests.FakePeer(
+            project=release["release_project"],
+            gateway_id=None
+            if routed is None
+            else routed["container_ids"]["web-nginx"],
+            routed=routed is not None,
+        )
+
+    # Docker --------------------------------------------------------------
+
+    def inventory_now(self, docker, project):
+        self.assertEqual(activation.composition.GATEWAY_PROJECT, project)
+        return sorted(self.containers), {INGRESS}
+
+    def command(self, arguments, **kwargs):
+        if arguments[0] == "info":
+            return b'"linux"'
+        if arguments[:2] == ["network", "inspect"]:
+            return json.dumps([{"Id": INGRESS_ID, "Name": INGRESS}]).encode()
+        if arguments[0] == "inspect":
+            running = self.containers[arguments[1]]
+            return json.dumps(
+                [{"Id": arguments[1], "State": {"Running": running}}]
+            ).encode()
+        if arguments[0] == "ps":
+            self.events.append("ps")
+            return self.helpers
+        phase = self.phase(arguments)
+        self.events.append(phase)
+        # A refused command changes nothing; a failed one takes effect.
+        if phase == self.refuse_phase:
+            raise ValueError("PRIVATE_SENTINEL")
+        if phase == self.kill_phase:
+            raise KeyboardInterrupt
+        self.take_effect(phase, arguments)
+        if phase == self.fail_phase:
+            raise ValueError("PRIVATE_SENTINEL")
+        return b""
+
+    def take_effect(self, phase, arguments):
+        if phase == "stop":
+            self.containers[arguments[-1]] = False
+        elif phase in {"rm", "rm-force"}:
+            del self.containers[arguments[-1]]
+        elif phase == "up":
+            self.containers[self.next_ids.pop(0)] = True
+        elif arguments[0] == "exec":
+            self.assertTrue(self.containers[arguments[1]])
+
+    @staticmethod
+    def phase(arguments):
+        if arguments[0] == "compose":
+            return "up" if "up" in arguments else "config"
+        if arguments[0] == "exec":
+            if "reload" in arguments:
+                return "reload"
+            if arguments[-1].endswith("candidate.conf"):
+                return "candidate-t"
+            return "active-t"
+        if arguments[:2] == ["rm", "--force"]:
+            return "rm-force"
+        if arguments[0] in {"stop", "rm"}:
+            return arguments[0]
+        raise AssertionError("unexpected native command")
+
+    # Steps ---------------------------------------------------------------
+
+    def interrupt(self, code="gateway_switch_failed"):
+        """Run the switch to B into its injected failure."""
+        with self.assertRaises(switch.SwitchError) as raised:
+            with locked_state(self.config) as store:
+                switch.switch_gateway(
+                    self.config,
+                    store,
+                    self.revision,
+                    self.plan,
+                    repo_root=self.root,
+                    http_probe=self.http,
+                )
+        self.assertEqual((code,), raised.exception.args)
+        self.assertIn(bindings.JOURNAL, self.names())
+        self.fail_phase = self.refuse_phase = None
+        self.http.side_effect = self.probe
+        del self.events[:], self.hosts[:]
+
+    def recover(self, action):
+        revision = self.revision if action == "resume" else A_REVISION
+        with locked_state(self.config) as store:
+            return recovery.recover_switch(
+                self.config,
+                store,
+                revision,
+                self.plan,
+                action=action,
+                repo_root=self.root,
+                http_probe=self.http,
+            )
+
+    def refused(self, action, code):
+        journal = self.tree(bindings.JOURNAL)
+        with self.assertRaises(recovery.RecoveryError) as raised:
+            self.recover(action)
+        self.assertEqual((code,), raised.exception.args)
+        self.assertFalse(OUTAGE & set(self.events))
+        self.assertEqual(journal, self.tree(bindings.JOURNAL))
+
+    def tree(self, *parts):
+        top = self.config.state_root.joinpath(*parts)
+        return sorted(str(path.relative_to(top)) for path in top.rglob("*"))
+
+    def record(self, *parts):
+        path = self.config.state_root.joinpath(*parts)
+        return json.loads(path.read_bytes())
+
+    def routed(self, project, gateway_id, *, previous):
+        """``project`` is routed by ``gateway_id``; the other is standby."""
+        root = self.config.state_root
+        with locked_state(self.config) as store:
+            pointer = store.read("active.json")
+        self.assertEqual(project, pointer["release_project"])
+        complete = self.record("gateway/activation/complete.json")
+        self.assertEqual(
+            activation.execution.digest_record(complete),
+            pointer["activation_complete_sha256"],
+        )
+        self.assertEqual(
+            gateway_id, complete["proof"]["container_ids"]["web-nginx"]
+        )
+        self.assertEqual({gateway_id: True}, self.containers)
+        self.assertEqual(
+            activation.ACTIVATION_FILES,
+            set(os.listdir(root / "gateway/activation")),
+        )
+        self.assertEqual(
+            (root / "gateway/routes/candidate.conf").read_bytes(),
+            (root / "gateway/routes/active.conf").read_bytes(),
+        )
+        self.assertEqual(
+            ["candidate.conf"], self.names("gateway-standby/routes")
+        )
+        self.assertEqual(
+            sorted(
+                {"compose.json", "intent.json", "prepared.json", "routes"}
+                | ({bindings.PREVIOUS} if previous else set())
+            ),
+            self.names("gateway-standby"),
+        )
+        self.assertNotIn(bindings.JOURNAL, self.names())
+        retired = sorted(self.names("retired"))[-1]
+        self.assertTrue(retired.endswith("-switch"))
+        return root / "retired" / retired / bindings.JOURNAL
+
+    def outage(self):
+        return [event for event in self.events if event in OUTAGE]
+
+    def resumed(self, gateway_id, outage, run=None):
+        """Resume, then B serves with A as the previous release."""
+        result = (run or self.recover)("resume")
+        self.assertEqual("resume", result["recovery"])
+        self.assertEqual(A_RELEASE, result["previous_release_project"])
+        journal = self.routed(self.compose["name"], gateway_id, previous=True)
+        previous = self.record("gateway-standby", bindings.PREVIOUS)
+        self.assertEqual(A_RELEASE, previous["release_project"])
+        self.assertEqual(
+            self.pointer["activation_complete_sha256"],
+            previous["activation_complete_sha256"],
+        )
+        self.assertEqual(outage, self.outage())
+        # A's activation behind the old pointer is retired with the journal.
+        self.assertEqual(
+            self.a_activation,
+            json.loads((journal / "activation/complete.json").read_bytes()),
+        )
+        return journal
+
+    def aborted(self, gateway_id, outage, run=None, *, previous=False):
+        """Abort, then A serves again with B as standby."""
+        result = (run or self.recover)("abort")
+        self.assertEqual("abort", result["recovery"])
+        self.assertEqual(
+            self.compose["name"], result["previous_release_project"]
+        )
+        journal = self.routed(A_RELEASE, gateway_id, previous=previous)
+        self.assertEqual(
+            self.target_prepared, self.record("gateway-standby/prepared.json")
+        )
+        self.assertEqual(outage, self.outage())
+        self.assertEqual(
+            self.a_activation,
+            json.loads((journal / "activation/complete.json").read_bytes()),
+        )
+        return journal
+
+    # Before A's gateway stops --------------------------------------------
+
+    def test_before_stop_resume_drains_a_after_every_check(self):
+        self.refuse_phase = "stop"
+        self.interrupt()
+        journal = self.resumed(STARTED[0], ["stop", "rm", "config", "up"])
+        # A was still routed, so it was proved with its gateway first.
+        self.assertEqual([(A_RELEASE, True)], self.loaded)
+        self.assertLess(
+            self.events.index("private-proof"), self.events.index("stop")
+        )
+        self.assertEqual(
+            {"recovery.json", "removed.json"},
+            set(os.listdir(journal / "recovery-1")),
+        )
+
+    def test_before_stop_abort_keeps_a_serving(self):
+        self.refuse_phase = "stop"
+        self.interrupt()
+        journal = self.aborted(A_GATEWAY, [])
+        self.assertEqual(
+            "gateway_kept",
+            self.record("gateway/activation/created.json")["status"],
+        )
+        self.assertIn("reload", self.events)
+        self.assertEqual(
+            {"recovery.json"}, set(os.listdir(journal / "recovery-1"))
+        )
+
+    def test_stopped_but_not_removed_gateway_is_removed_first(self):
+        for action, check in (
+            ("resume", self.resumed),
+            ("abort", self.aborted),
+        ):
+            with self.subTest(action=action):
+                self.reset()
+                self.refuse_phase = "rm"
+                self.interrupt()
+                self.assertEqual({A_GATEWAY: False}, self.containers)
+                check(STARTED[0], ["rm-force", "config", "up"])
+
+    # After A's gateway is removed ----------------------------------------
+
+    def test_after_removal_both_ways_start_the_routed_gateway(self):
+        for action, check in (
+            ("resume", self.resumed),
+            ("abort", self.aborted),
+        ):
+            with self.subTest(action=action):
+                self.reset()
+                mock.patch.object(
+                    switch._Switch, "_exchange", side_effect=OSError
+                ).start()
+                self.interrupt()
+                mock.patch.object(
+                    switch._Switch, "_exchange", switch._Switch._exchange
+                ).start()
+                self.assertEqual({}, self.containers)
+                check(STARTED[0], ["config", "up"])
+
+    def test_a_half_moved_exchange_completes_or_returns(self):
+        real = switch._Switch._move
+
+        def move(switching, source, name, target, target_name):
+            if name == "active.conf":
+                raise OSError("PRIVATE_SENTINEL")
+            return real(switching, source, name, target, target_name)
+
+        for action, check in (
+            ("resume", self.resumed),
+            ("abort", self.aborted),
+        ):
+            with self.subTest(action=action):
+                self.reset()
+                with mock.patch.object(switch._Switch, "_move", move):
+                    self.interrupt()
+                self.assertIn("activation", self.names(bindings.JOURNAL))
+                self.assertIn("active.conf", self.names("gateway/routes"))
+                check(STARTED[0], ["config", "up"])
+
+    # After the bindings exchange -----------------------------------------
+
+    def test_after_exchange_resume_starts_b_in_a_new_attempt(self):
+        self.fail_phase = "config"
+        self.interrupt()
+        journal = self.resumed(STARTED[0], ["config", "up"])
+        # B's first attempt and its bootstrap route are kept as evidence.
+        self.assertEqual(
+            ["activation", "active.conf", "recovery.json"],
+            sorted(os.listdir(journal / "recovery-1")),
+        )
+        self.assertEqual(
+            activation.BOOTSTRAP,
+            (journal / "recovery-1/active.conf").read_bytes(),
+        )
+
+    def test_after_exchange_abort_returns_both_bindings(self):
+        self.fail_phase = "config"
+        self.interrupt()
+        journal = self.aborted(STARTED[0], ["config", "up"])
+        # A's previous record and B's attempt are set aside.
+        self.assertEqual(
+            ["activation", "active.conf", "previous.json", "recovery.json"],
+            sorted(os.listdir(journal / "recovery-1")),
+        )
+
+    def test_an_unrecorded_bootstrap_gateway_is_removed(self):
+        for action, check in (
+            ("resume", self.resumed),
+            ("abort", self.aborted),
+        ):
+            with self.subTest(action=action):
+                self.reset()
+                self.fail_phase = "up"
+                self.interrupt()
+                self.assertEqual({STARTED[0]: True}, self.containers)
+                journal = check(STARTED[1], ["rm-force", "config", "up"])
+                self.assertEqual(
+                    STARTED[0],
+                    json.loads(
+                        (journal / "recovery-1/removed.json").read_bytes()
+                    )["container_id"],
+                )
+
+    # Once B's gateway runs -----------------------------------------------
+
+    def interrupt_after_start(self, step):
+        if step == "started":
+            self.fail_phase = "candidate-t"
+            self.interrupt()
+        elif step == "routed":
+            self.http.side_effect = self.failed_probe
+            self.interrupt("gateway_probe_runtime_failed")
+        else:
+            with mock.patch.object(
+                activation, "_pointer", side_effect=ValueError
+            ):
+                self.interrupt()
+            self.assertIn("complete.json", self.names("gateway/activation"))
+        self.assertEqual({STARTED[0]: True}, self.containers)
+
+    def failed_probe(self, docker, **options):
+        """The native probe's records after a failure it cleaned up."""
+        private_io.write_json(
+            options["directory_fd"],
+            "failure.json",
+            {"status": "probe_failed", "helper_removed_verified": True},
+            max_bytes=4096,
+        )
+        raise switch.probe_runtime.GatewayProbeRuntimeError(
+            "gateway_probe_runtime_failed"
+        )
+
+    def test_once_b_runs_resume_keeps_its_gateway(self):
+        for step in ("started", "routed", "accepted"):
+            with self.subTest(step=step):
+                self.reset()
+                self.interrupt_after_start(step)
+                journal = self.resumed(STARTED[0], [])
+                self.assertEqual(
+                    "gateway_kept",
+                    self.record("gateway/activation/created.json")["status"],
+                )
+                self.assertIn("reload", self.events)
+                # B's earlier attempt is evidence, not the new one.
+                self.assertIn(
+                    "created.json",
+                    os.listdir(journal / "recovery-1/activation"),
+                )
+                # A probe's helper must be gone before another probe.
+                self.assertEqual(step != "started", "ps" in self.events)
+
+    def test_once_b_runs_abort_drains_b_after_every_check(self):
+        for step in ("started", "routed", "accepted"):
+            with self.subTest(step=step):
+                self.reset()
+                self.interrupt_after_start(step)
+                self.aborted(STARTED[1], ["stop", "rm", "config", "up"])
+                self.assertEqual([(self.compose["name"], True)], self.loaded)
+                self.assertLess(
+                    self.events.index("private-proof"),
+                    self.events.index("stop"),
+                )
+
+    # Switching back to the previous release -----------------------------
+
+    def test_switching_back_keeps_or_returns_the_earlier_previous_record(self):
+        """B was routed before A, so its binding was marked previous."""
+        for action, step, outage in (
+            ("resume", "stop", ["stop", "rm", "config", "up"]),
+            ("resume", "config", ["config", "up"]),
+            ("abort", "stop", []),
+            ("abort", "config", ["config", "up"]),
+        ):
+            with self.subTest(action=action, step=step):
+                self.reset()
+                earlier = {
+                    "schema_version": 1,
+                    "status": "previous_binding",
+                    "release_project": self.compose["name"],
+                    "prepared_sha256": activation.execution.digest_record(
+                        self.target_prepared
+                    ),
+                }
+                with locked_state(self.config) as store:
+                    _write(
+                        store.fd,
+                        {"gateway-standby/" + bindings.PREVIOUS: earlier},
+                    )
+                if step == "stop":
+                    self.refuse_phase = step
+                else:
+                    self.fail_phase = step
+                self.interrupt()
+                images = activation.image_evidence.read_completed_images
+                images.reset_mock()
+                if action == "resume":
+                    gateway = STARTED[0]
+                    journal = self.resumed(gateway, outage)
+                    kept = journal / bindings.PREVIOUS
+                else:
+                    gateway = A_GATEWAY if step == "stop" else STARTED[0]
+                    self.aborted(gateway, outage, previous=True)
+                    kept = self.config.state_root.joinpath(
+                        "gateway-standby", bindings.PREVIOUS
+                    )
+                self.assertEqual(earlier, json.loads(kept.read_bytes()))
+                # Either release was routed before: each reads its own build.
+                self.assertTrue(images.call_args_list)
+                for call in images.call_args_list:
+                    self.assertEqual({"own": True}, call.kwargs)
+
+    # Refusals ------------------------------------------------------------
+
+    def test_each_command_runs_only_from_its_target_checkout(self):
+        self.fail_phase = "config"
+        self.interrupt()
+        for action, revision in (
+            ("resume", A_REVISION),
+            ("abort", self.revision),
+        ):
+            with self.subTest(action=action):
+                with self.assertRaises(recovery.RecoveryError) as raised:
+                    with locked_state(self.config) as store:
+                        recovery.recover_switch(
+                            self.config,
+                            store,
+                            revision,
+                            self.plan,
+                            action=action,
+                            repo_root=self.root,
+                            http_probe=self.http,
+                        )
+                self.assertEqual(
+                    ("gateway_switch_recovery_revision",),
+                    raised.exception.args,
+                )
+        self.assertEqual([], self.events)
+
+    def test_without_a_journal_there_is_nothing_to_recover(self):
+        self.refused("abort", "gateway_switch_journal_required")
+
+    def test_changed_records_are_refused_before_any_change(self):
+        digest = activation.execution.digest_record
+
+        def tamper_a_activation():
+            root = self.config.state_root
+            path = root / bindings.JOURNAL / "activation/complete.json"
+            path.write_bytes(
+                private_io.canonical({**self.a_activation, "extra": 1})
+            )
+
+        def tamper_intent():
+            path = self.config.state_root / bindings.JOURNAL / "intent.json"
+            intent = json.loads(path.read_bytes())
+            intent["to_prepared_sha256"] = "0" * 64
+            path.write_bytes(private_io.canonical(intent))
+
+        def tamper_pointer():
+            path = self.config.state_root / "active.json"
+            pointer = json.loads(path.read_bytes())
+            pointer["activation_complete_sha256"] = digest({})
+            path.write_bytes(private_io.canonical(pointer))
+
+        def other_release():
+            path = self.config.state_root / "gateway/intent.json"
+            path.write_bytes(
+                private_io.canonical({"release_project": "other"})
+            )
+
+        def unknown_entry():
+            root = self.config.state_root
+            (root / bindings.JOURNAL / "from").mkdir(mode=0o700)
+
+        for change, code in (
+            (tamper_a_activation, "journal_changed"),
+            (tamper_intent, "journal_changed"),
+            (tamper_pointer, "pointer_changed"),
+            (other_release, "bindings_changed"),
+            (unknown_entry, "journal_invalid"),
+        ):
+            for action in ("resume", "abort"):
+                with self.subTest(change=change.__name__, action=action):
+                    self.reset()
+                    self.fail_phase = "config"
+                    self.interrupt()
+                    change()
+                    self.refused(action, "gateway_switch_" + code)
+
+    def test_an_unexpected_gateway_container_is_refused(self):
+        for step in ("removed", "started"):
+            with self.subTest(step=step):
+                self.reset()
+                if step == "removed":
+                    with mock.patch.object(
+                        switch._Switch, "_exchange", side_effect=OSError
+                    ):
+                        self.interrupt()
+                else:
+                    self.fail_phase = "candidate-t"
+                    self.interrupt()
+                self.containers = {"f" * 64: True}
+                for action in ("resume", "abort"):
+                    self.refused(action, "gateway_switch_gateway_unexpected")
+
+    def test_a_changed_running_gateway_is_never_kept(self):
+        self.fail_phase = "candidate-t"
+        self.interrupt()
+        self.identities[STARTED[0]] = "b" * 64
+        self.refused("resume", "gateway_switch_gateway_changed")
+        self.assertNotIn("reload", self.events)
+
+    def test_a_failed_probe_helper_must_be_gone(self):
+        self.http.side_effect = self.failed_probe
+        self.interrupt("gateway_probe_runtime_failed")
+        self.helpers = b"f" * 64 + b"\n"
+        for action in ("resume", "abort"):
+            with self.subTest(action=action):
+                self.refused(action, "gateway_switch_probe_unresolved")
+
+    def test_an_empty_journal_can_only_be_aborted(self):
+        """The switch never wrote its intent; A was never touched."""
+        os.mkdir(self.config.state_root / bindings.JOURNAL, 0o700)
+        self.refused("resume", "gateway_switch_intent_missing")
+        self.aborted(A_GATEWAY, [])
+
+    # A recovery that fails is recovered again ---------------------------
+
+    def test_a_failed_abort_can_still_be_resumed(self):
+        self.fail_phase = "candidate-t"
+        self.interrupt()
+        self.http.side_effect = self.failed_probe
+        with self.assertRaises(recovery.RecoveryError) as raised:
+            self.recover("abort")
+        self.assertEqual(
+            ("gateway_probe_runtime_failed",), raised.exception.args
+        )
+        # A serves on a new gateway; B waits without its attempt.
+        self.assertEqual({STARTED[1]: True}, self.containers)
+        self.http.side_effect = self.probe
+        del self.events[:], self.loaded[:]
+        journal = self.resumed(STARTED[2], ["stop", "rm", "config", "up"])
+        self.assertEqual([(A_RELEASE, True)], self.loaded)
+        self.assertEqual(
+            ["recovery-1", "recovery-2"],
+            sorted(
+                name
+                for name in os.listdir(journal)
+                if name.startswith("recovery-")
+            ),
+        )
+
+    # Receipts and status -------------------------------------------------
+
+    def lifecycle(self, revision, **options):
+        with (
+            mock.patch.object(lifecycle, "revision", return_value=revision),
+            mock.patch.object(lifecycle, "_candidate"),
+            mock.patch.object(lifecycle, "_compatible_candidate"),
+            mock.patch.object(
+                lifecycle, "_index_plan", return_value=self.plan
+            ),
+            mock.patch.object(
+                lifecycle,
+                "_outcome",
+                return_value={
+                    "bundle_id": self.lease["bundle_id"],
+                    "manifest_sha256": self.plan["manifest_sha256"],
+                },
+            ),
+            mock.patch.object(
+                lifecycle, "_with_evidence", side_effect=lambda r, *a: r
+            ),
+        ):
+            return lifecycle.switch_gateway(
+                self.config,
+                repo_root=self.root,
+                http_probe=self.http,
+                **options,
+            )
+
+    def test_receipts_confirm_the_recovered_pointer_in_status(self):
+        for action, revision, active, standby in (
+            ("resume", None, None, A_RELEASE),
+            ("abort", A_REVISION, A_RELEASE, None),
+        ):
+            with self.subTest(action=action):
+                self.reset()
+                self.http.side_effect = self.failed_probe
+                with self.assertRaises(switch.SwitchError):
+                    self.lifecycle(self.revision)
+                summary = lifecycle.status(self.config)
+                self.assertIn(
+                    "gateway_switch_open", summary["recovery_reasons"]
+                )
+                self.http.side_effect = self.probe
+                self.lifecycle(revision or self.revision, recover=action)
+                summary = lifecycle.status(self.config)
+                # Only the failed switch's receipt remains to retire.
+                self.assertEqual(
+                    ["operation_failed"], summary["recovery_reasons"]
+                )
+                lifecycle.retire_receipts(self.config)
+                summary = lifecycle.status(self.config)
+                self.assertEqual("active_recorded", summary["status"])
+                self.assertEqual(
+                    active or self.compose["name"],
+                    summary["active_release"]["release_project"],
+                )
+                self.assertEqual(
+                    standby or self.compose["name"],
+                    summary["standby_release"]["release_project"],
+                )
+
+    # A killed switch or recovery -----------------------------------------
+
+    def receipts(self, status=None):
+        return {
+            path.name: value
+            for path in sorted(self.config.state_root.glob("op-*.json"))
+            for value in (json.loads(path.read_bytes()),)
+            if status is None or value["status"] == status
+        }
+
+    def via_lifecycle(self, action):
+        revision = self.revision if action == "resume" else A_REVISION
+        return self.lifecycle(revision, recover=action)
+
+    def kill(self, step, run=None):
+        """Kill a switch, or ``run``, at ``step``; its receipt stays started.
+
+        KeyboardInterrupt passes every ``except Exception``, as Ctrl-C or a
+        SIGKILL leaves the receipt.
+        """
+        patches = {
+            "exchange": (switch._Switch, "_exchange"),
+            "pointer": (activation, "_pointer"),
+            "retire": (switch.teardown, "_retire"),
+        }
+        with ExitStack() as stack:
+            if step in patches:
+                stack.enter_context(
+                    mock.patch.object(
+                        *patches[step], side_effect=KeyboardInterrupt
+                    )
+                )
+            elif step == "probe":
+                self.http.side_effect = KeyboardInterrupt
+            else:
+                self.kill_phase = step
+            with self.assertRaises(KeyboardInterrupt):
+                (run or (lambda: self.lifecycle(self.revision)))()
+        self.kill_phase = None
+        self.http.side_effect = self.probe
+        del self.events[:], self.hosts[:], self.loaded[:]
+        ((name, started),) = self.receipts("started").items()
+        self.assertEqual("switch-gateway", started["operation"])
+        return name, started
+
+    def test_a_killed_switch_is_resumed_or_aborted_from_each_step(self):
+        drained = ["stop", "rm", "config", "up"]
+        for step, resume, abort in (
+            ("stop", (STARTED[0], drained), (A_GATEWAY, [])),
+            ("rm", (STARTED[0], ["rm-force", "config", "up"]), None),
+            ("exchange", (STARTED[0], ["config", "up"]), None),
+            ("config", (STARTED[0], ["config", "up"]), None),
+            ("candidate-t", (STARTED[0], []), (STARTED[1], drained)),
+            ("probe", (STARTED[0], []), (STARTED[1], drained)),
+            ("pointer", (STARTED[0], []), (STARTED[1], drained)),
+        ):
+            for action, check, expected in (
+                ("resume", self.resumed, resume),
+                ("abort", self.aborted, abort or resume),
+            ):
+                with self.subTest(step=step, action=action):
+                    self.reset()
+                    name, started = self.kill(step)
+                    reasons = lifecycle.status(self.config)["recovery_reasons"]
+                    self.assertLessEqual(
+                        {"gateway_switch_open", "operation_incomplete"},
+                        set(reasons),
+                    )
+                    journal = check(*expected, run=self.via_lifecycle)
+                    # The killed run is closed as failed, fields kept.
+                    receipts = self.receipts()
+                    self.assertEqual(
+                        {
+                            **started,
+                            "status": "failed",
+                            "error_type": "OperationInterrupted",
+                        },
+                        receipts.pop(name),
+                    )
+                    ((_name, own),) = receipts.items()
+                    self.assertEqual(
+                        ("switch-gateway", "staged", True),
+                        (
+                            own["operation"],
+                            own["status"],
+                            own["active_changed"],
+                        ),
+                    )
+                    self.assertEqual(
+                        name,
+                        json.loads(
+                            (journal / "recovery-1/recovery.json").read_bytes()
+                        )["interrupted_receipt"],
+                    )
+                    self.assertEqual(
+                        ["operation_failed"],
+                        lifecycle.status(self.config)["recovery_reasons"],
+                    )
+
+    def test_a_killed_recovery_is_closed_by_the_next_one(self):
+        self.fail_phase = "config"
+        self.interrupt()
+        name, started = self.kill(
+            "up", run=lambda: self.via_lifecycle("abort")
+        )
+        self.assertEqual(A_REVISION, started["source_revision"])
+        self.resumed(STARTED[0], ["config", "up"], run=self.via_lifecycle)
+        self.assertEqual(
+            "OperationInterrupted", self.receipts()[name]["error_type"]
+        )
+
+    def test_receipts_that_did_not_leave_the_journal_still_block(self):
+        name, started = self.kill("config")
+        second = "op-" + "f" * 32 + ".json"
+        for case, changes, extra in (
+            ("another operation", {"operation": "start-release"}, False),
+            ("another revision", {"source_revision": "2" * 40}, False),
+            ("a second started receipt", {}, True),
+        ):
+            with self.subTest(case=case):
+                with locked_state(self.config) as store:
+                    store.write(name, {**started, **changes}, replace=True)
+                    if extra:
+                        store.write(
+                            second, {**started, "operation": "start-release"}
+                        )
+                before = self.receipts()
+                for action in ("resume", "abort"):
+                    with self.assertRaises(recovery.RecoveryError) as raised:
+                        self.via_lifecycle(action)
+                    self.assertEqual(
+                        ("gateway_switch_receipt_unmatched",),
+                        raised.exception.args,
+                    )
+                    self.assertEqual(before, self.receipts())
+                with locked_state(self.config) as store:
+                    store.write(name, started, replace=True)
+                    if extra:
+                        os.unlink(second, dir_fd=store.fd)
+        # The wrong checkout is refused before the receipt is closed.
+        with self.assertRaises(recovery.RecoveryError) as raised:
+            self.lifecycle(A_REVISION, recover="resume")
+        self.assertEqual(
+            ("gateway_switch_recovery_revision",), raised.exception.args
+        )
+        self.assertEqual({name: started}, self.receipts())
+        self.assertFalse(OUTAGE & set(self.events))
+        # Only a started receipt read as it is closes.
+        with locked_state(self.config) as store:
+            for value in (
+                {**started, "status": "failed"},
+                {**started, "x": 1},
+            ):
+                with self.assertRaisesRegex(
+                    ValueError, "^product_operation_receipt_invalid$"
+                ):
+                    state.close_interrupted(store, name, value)
+
+    def test_a_switch_still_running_is_never_taken_over(self):
+        name, started = self.kill("candidate-t")
+        # A running switch holds the product lock for its whole run.
+        with locked_state(self.config):
+            for action in ("resume", "abort"):
+                with self.assertRaisesRegex(
+                    ValueError, "^product_operation_busy$"
+                ):
+                    self.via_lifecycle(action)
+        self.assertEqual({name: started}, self.receipts())
+        self.assertEqual([], self.events)
+
+    def test_a_switch_killed_after_its_pointer_stays_blocked(self):
+        name, started = self.kill("retire")
+        with locked_state(self.config) as store:
+            pointer = store.read("active.json")
+        self.assertEqual(self.compose["name"], pointer["release_project"])
+        for action in ("resume", "abort"):
+            with self.subTest(action=action):
+                with self.assertRaises(recovery.RecoveryError) as raised:
+                    self.via_lifecycle(action)
+                self.assertEqual(
+                    ("gateway_switch_interrupted_after_pointer",),
+                    raised.exception.args,
+                )
+        self.assertEqual({name: started}, self.receipts())
+        self.assertEqual([], self.events)
+
+
+class RecoveryCodeTests(unittest.TestCase):
+    def test_reused_codes_are_reported_and_others_closed(self):
+        self.assertLessEqual(switch.ERROR_CODES, recovery.ERROR_CODES)
+        for error, expected in (
+            (
+                switch.SwitchError("gateway_switch_command_budget"),
+                "gateway_switch_command_budget",
+            ),
+            (
+                switch.release_peer.PeerError(
+                    "release_peer_profile_incompatible"
+                ),
+                "release_peer_profile_incompatible",
+            ),
+            (
+                activation.GatewayActivationError("private", "detail"),
+                "gateway_switch_failed",
+            ),
+            (OSError("PRIVATE_SENTINEL"), "gateway_switch_failed"),
+        ):
+            with self.subTest(error=type(error).__name__):
+                with (
+                    mock.patch.object(
+                        recovery.execution, "load_context", side_effect=error
+                    ),
+                    mock.patch.object(
+                        recovery.os, "listdir", return_value=[bindings.JOURNAL]
+                    ),
+                    mock.patch.object(recovery.os, "geteuid", return_value=1),
+                ):
+                    config = mock.Mock(spec=recovery.ProductConfig)
+                    config.state_root = "/unused"
+                    store = mock.Mock(spec=recovery.StateStore)
+                    store.root, store.fd = config.state_root, -1
+                    with self.assertRaises(recovery.RecoveryError) as raised:
+                        recovery.recover_switch(
+                            config,
+                            store,
+                            "a" * 40,
+                            {},
+                            action="resume",
+                            repo_root="/unused",
+                        )
+                self.assertEqual((expected,), raised.exception.args)
+
+
+if __name__ == "__main__":
+    unittest.main()
