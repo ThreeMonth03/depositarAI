@@ -226,37 +226,102 @@ test("says plainly when nothing can be confirmed, and why", async ({
   await expect(notice(page)).not.toContainText("比對的");
 });
 
-test("confirmed results keep the relevance divider between their groups", async ({
+test("weaker groups collapse after the relevant ones and keep their headings", async ({
   page,
 }) => {
   const match = { time: "match" as const };
+  const unknown = { time: "unknown" as const };
   await mockTurns(page, {
     confirmed: {
       applied_conditions: applied("2024-03-01", "2024-03-31"),
+      condition_counts: { match: 2, unknown: 1, outside: 0, not_checked: 0 },
       relevant_count: 1,
-      cards: [card("g1", match), card("h2", match)],
+      cards: [
+        card("g1", match),
+        card("h2", match),
+        card("i3", unknown, { coverage: "absent" }),
+      ],
     },
   });
   await page.goto("/");
   await ask(page, "confirmed");
   await expect(answer(page)).toContainText(
-    "找到 1 筆相關資料。另有 1 筆關聯較弱的結果。列出的結果都確定符合篩選條件。",
+    "找到 1 筆相關資料。另有 2 筆關聯較弱的結果，預設收合。篩選條件方面，2 筆確定符合，1 筆待確認。",
   );
   await expect(latest(page).locator(".applied-item")).toHaveText([
     "資料涵蓋與 2024 年 3 月重疊",
   ]);
   await expect(notice(page)).toHaveCount(0);
-  await expect(latest(page).locator(".unknown")).toHaveCount(0);
+  // Only the relevant group is in view.
   await expect(latest(page).getByRole("heading", { level: 3 })).toHaveText([
     "符合條件 1 筆",
-    "符合條件 1 筆",
   ]);
+  const toggle = latest(page).getByRole("button", {
+    name: "顯示 2 筆關聯較弱的結果",
+  });
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await toggle.click();
   await expect(
-    latest(page)
-      .locator(".result-group")
-      .nth(1)
-      .locator("xpath=preceding-sibling::*[1]"),
-  ).toHaveClass(/weak-divider/);
+    latest(page).getByRole("button", { name: "收合 2 筆關聯較弱的結果" }),
+  ).toHaveAttribute("aria-expanded", "true");
+  // Expanded, the weaker cards keep their condition groups, counts and ranks.
+  const weak = latest(page).getByRole("group", { name: "關聯較弱的結果" });
+  await expect(weak.getByRole("heading", { level: 3 })).toHaveText([
+    "符合條件 1 筆",
+    "條件待確認（資料沒有標示涵蓋時間） 1 筆",
+  ]);
+  await expect(weak.locator(".card-rank")).toHaveText(["02", "03"]);
+  await expect(weak.locator(".weak-label")).toHaveCount(2);
+  await expect(weak.locator(".unknown")).toHaveText(
+    "時間待確認：資料沒有標示涵蓋時間，不能確定是否涵蓋 2024 年 3 月。",
+  );
+  await expect(
+    latest(page).locator(".result-group").first().locator(".weak-label"),
+  ).toHaveCount(0);
+});
+
+test("with nothing relevant, the honest notice and a filter hint come first", async ({
+  page,
+}) => {
+  const unknown = { time: "unknown" as const, formats: "match" as const };
+  await mockTurns(page, {
+    none: {
+      applied_conditions: applied("2035-01-01", "2035-12-31", true),
+      condition_counts: { match: 0, unknown: 20, outside: 0, not_checked: 0 },
+      relevant_count: 0,
+      cards: [
+        card("n1", unknown, { coverage: "absent" }),
+        card("o2", unknown, { coverage: "absent" }),
+      ],
+    },
+  });
+  await page.goto("/");
+  await ask(page, "none");
+  await expect(answer(page)).toContainText(
+    "沒有找到和這次描述明顯相關的資料，可以換個說法再試。2 筆關聯較弱的結果預設收合。",
+  );
+  const relevance = latest(page).getByRole("note", { name: "相關性說明" });
+  await expect(relevance).toContainText(
+    "可以換個說法或改用更常見的名稱再試，也可以放寬時間、格式或副檔名條件。",
+  );
+  // The relevance notice precedes the condition notice and the results.
+  const order = await latest(page)
+    .locator(".relevance-notice, .condition-notice, .weak-results")
+    .evaluateAll((items) => items.map((item) => item.className));
+  expect(order).toEqual([
+    "relevance-notice",
+    "condition-notice",
+    "weak-results",
+  ]);
+  await expect(latest(page).getByRole("heading", { level: 3 })).toHaveCount(0);
+  await expect(latest(page).locator(".result-card:visible")).toHaveCount(0);
+  await latest(page)
+    .getByRole("button", { name: "顯示 2 筆關聯較弱的結果" })
+    .click();
+  await expect(latest(page).getByRole("heading", { level: 3 })).toHaveText([
+    "條件待確認（資料沒有標示涵蓋時間） 2 筆",
+  ]);
+  await expect(latest(page).locator(".result-card:visible")).toHaveCount(2);
 });
 
 test("results without conditions are not grouped", async ({ page }) => {

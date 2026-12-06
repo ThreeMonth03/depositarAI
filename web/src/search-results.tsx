@@ -1,4 +1,5 @@
-import { Fragment, useState } from "react";
+import { Fragment, useId, useState } from "react";
+import type { ReactNode } from "react";
 import { safeDatasetUrl } from "./api";
 import { ResultExportError, serializeResultExport } from "./search/export";
 import type { ResultExportSnapshot } from "./search/export";
@@ -502,12 +503,14 @@ function ResultCard({
   rank,
   id,
   applied,
+  weak,
   level = 3,
 }: {
   card: Card;
   rank: number;
   id?: string;
   applied: AppliedConditions;
+  weak: boolean;
   level?: 3 | 4;
 }) {
   const [expanded, setExpanded] = useState(false);
@@ -518,7 +521,10 @@ function ResultCard({
     <article className="result-card" id={id}>
       <div className="card-eyebrow">
         <span>{card.organization_title || "depositar"}</span>
-        <span className="card-rank">{String(rank).padStart(2, "0")}</span>
+        <span className="card-marks">
+          {weak && <span className="weak-label">關聯較弱</span>}
+          <span className="card-rank">{String(rank).padStart(2, "0")}</span>
+        </span>
       </div>
       <Title className="card-title">
         {url ? (
@@ -592,13 +598,48 @@ function conditionRuns(cards: Card[], weak: number | null): Run[] {
   return runs;
 }
 
-function WeakDivider({ weak }: { weak: number }) {
+// Shown first when no result reaches the relevance floor: the honest
+// answer and what to try, before the collapsed weaker results.
+function NoRelevantNotice({ filtered }: { filtered: boolean }) {
   return (
-    <p className="weak-divider" role="note">
-      {weak === 0
-        ? "沒有明顯相關的結果，以下結果關聯較弱。"
-        : "以下結果與你的描述關聯較弱。"}
-    </p>
+    <div className="relevance-notice" role="note" aria-label="相關性說明">
+      <p>
+        <strong>沒有找到和這次描述明顯相關的資料</strong>
+      </p>
+      <p>
+        可以換個說法或改用更常見的名稱再試
+        {filtered && "，也可以放寬時間、格式或副檔名條件"}
+        。關聯較弱的結果預設收合在下方。
+      </p>
+    </div>
+  );
+}
+
+// Weaker results stay in the page, ranked and labelled, behind one button.
+function WeakResults({
+  count,
+  children,
+}: {
+  count: number;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const region = useId();
+  return (
+    <div className="weak-results">
+      <button
+        type="button"
+        className="weak-toggle"
+        aria-expanded={open}
+        aria-controls={region}
+        onClick={() => setOpen(!open)}
+      >
+        {`${open ? "收合" : "顯示"} ${count} 筆關聯較弱的結果`}
+      </button>
+      <div id={region} role="group" aria-label="關聯較弱的結果" hidden={!open}>
+        {children}
+      </div>
+    </div>
   );
 }
 
@@ -696,9 +737,27 @@ export function Results({
       rank={index + 1}
       id={anchor && cardAnchor(anchor, index + 1)}
       applied={applied}
+      weak={weak !== null && index >= weak}
       level={level}
     />
   );
+  const group = (run: Run) => (
+    <div className="result-group" key={run.start}>
+      <h3 className="result-group-title">
+        {run.confirmed ? "符合條件" : `條件待確認（${gaps(run.cards)}）`}{" "}
+        <span className="result-group-count">{run.cards.length} 筆</span>
+      </h3>
+      {run.cards.map((item, offset) => card(item, run.start + offset, 4))}
+    </div>
+  );
+  // The cards ranked in [from, to); no condition group crosses the first
+  // weaker card, so the relevant tier and the weaker tier render apart.
+  const tier = (from: number, to: number) =>
+    grouped
+      ? conditionRuns(cards, weak)
+          .filter((run) => run.start >= from && run.start < to)
+          .map(group)
+      : cards.slice(from, to).map((item, offset) => card(item, from + offset));
   return (
     <div className="results">
       {result.status === "degraded" ? (
@@ -711,6 +770,7 @@ export function Results({
           {notice}
         </p>
       ))}
+      {weak === 0 && <NoRelevantNotice filtered={grouped !== null} />}
       {grouped &&
         cards.length > 0 &&
         cards.every((item) => item.condition_status !== "match") && (
@@ -740,31 +800,12 @@ export function Results({
       {result.search.cards.length === 0 && (
         <p className="notice">試著放寬年份、移除格式限制，或換個主題再找找。</p>
       )}
-      {grouped
-        ? conditionRuns(cards, weak).map((run) => (
-            <Fragment key={run.start}>
-              {run.start === weak && <WeakDivider weak={weak} />}
-              <div className="result-group">
-                <h3 className="result-group-title">
-                  {run.confirmed
-                    ? "符合條件"
-                    : `條件待確認（${gaps(run.cards)}）`}{" "}
-                  <span className="result-group-count">
-                    {run.cards.length} 筆
-                  </span>
-                </h3>
-                {run.cards.map((item, offset) =>
-                  card(item, run.start + offset, 4),
-                )}
-              </div>
-            </Fragment>
-          ))
-        : cards.map((item, index) => (
-            <Fragment key={item.dataset_id}>
-              {index === weak && <WeakDivider weak={weak} />}
-              {card(item, index)}
-            </Fragment>
-          ))}
+      {tier(0, weak ?? cards.length)}
+      {weak !== null && (
+        <WeakResults count={cards.length - weak}>
+          {tier(weak, cards.length)}
+        </WeakResults>
+      )}
       <details className="diagnostics">
         <summary>搜尋詳情</summary>
         <p>

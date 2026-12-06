@@ -21,9 +21,9 @@ function relevanceSentence(search: Search): string {
   if (relevant === null)
     return `這次找到 ${total} 筆資料，看看有沒有適合你的。`;
   if (relevant === 0)
-    return "沒有找到和這次描述明顯相關的資料。下面是關聯較弱的結果，可以換個說法再試。";
+    return `沒有找到和這次描述明顯相關的資料，可以換個說法再試。${total} 筆關聯較弱的結果預設收合。`;
   const weak = total - relevant;
-  return `找到 ${relevant} 筆相關資料。${weak > 0 ? `另有 ${weak} 筆關聯較弱的結果。` : ""}`;
+  return `找到 ${relevant} 筆相關資料。${weak > 0 ? `另有 ${weak} 筆關聯較弱的結果，預設收合。` : ""}`;
 }
 
 // Kept apart from relevance: a related dataset may lack the metadata that
