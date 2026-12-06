@@ -11,6 +11,7 @@ than repaired.
 
 import json
 import re
+from typing import NamedTuple
 import unicodedata
 
 from search.catalog.formats import EXTENSION_FORMATS
@@ -251,6 +252,74 @@ def answers_request(text, question):
     return question and bool(re.search(r"\d", _DATE_NUMBER.sub("", text)))
 
 
+class _Evidence(NamedTuple):
+    """What one input dataset's metadata supports."""
+
+    text: str
+    numbers: set
+    formats: set
+    open_ended: bool
+
+
+def _evidence(item):
+    text = _normalized(json.dumps(item, ensure_ascii=False))
+    return _Evidence(
+        text=text,
+        numbers=_numbers(text),
+        formats=_format_names(_normalized(" ".join(item["formats"]))),
+        open_ended=item["coverage"]["end"] in (None, ""),
+    )
+
+
+def _sources(item, count):
+    """The sorted, distinct sources of a well-formed sentence, or None."""
+    if type(item) is not dict or set(item) != {"text", "sources"}:
+        return None
+    text, sources = item["text"], item["sources"]
+    if (
+        type(text) is not str
+        or type(sources) is not list
+        or not 1 <= len(sources) <= 3
+        or any(type(i) is not int or not 1 <= i <= count for i in sources)
+    ):
+        return None
+    return sorted(set(sources))
+
+
+def _plain(text, checked, question):
+    """Whether a sentence is complete, plain text that describes datasets."""
+    return (
+        1 <= len(text) <= MAX_SENTENCE_CHARS
+        and bool(_COMPLETE.search(checked))
+        and not _UNSAFE.search(checked)
+        and not _DATASET_NUMBER.search(checked)
+        and not answers_request(checked, question)
+    )
+
+
+def _grounded(checked, cited):
+    """Whether the cited metadata supports a sentence's numbers, rare
+    characters, formats and coverage claims.
+
+    A sentence citing several datasets may use a number or format any of
+    them has, but one cited dataset without a recorded end leaves a start
+    open-ended.
+    """
+    text = "".join(item.text for item in cited)
+    return (
+        _numbers(checked) <= set().union(*(item.numbers for item in cited))
+        and not any(
+            _rare(char) and char not in text for char in _HAN.findall(checked)
+        )
+        and _formats_supported(
+            checked, set().union(*(item.formats for item in cited))
+        )
+        and _coverage_supported(
+            checked, any(item.open_ended for item in cited)
+        )
+    )
+
+
 def checked_sentences(value, datasets, *, question=False):
     """Keep only cited, plain sentences whose numbers, formats and coverage
     claims the metadata they cite supports, and that do not answer the
@@ -268,60 +337,20 @@ def checked_sentences(value, datasets, *, question=False):
         or type(value["sentences"]) is not list
     ):
         raise ValueError("invalid overview output")
-    grounding = [
-        _normalized(json.dumps(item, ensure_ascii=False)) for item in datasets
-    ]
-    numbers = [_numbers(text) for text in grounding]
-    offered = [
-        _format_names(_normalized(" ".join(item["formats"])))
-        for item in datasets
-    ]
-    open_ended = [item["coverage"]["end"] in (None, "") for item in datasets]
+    evidence = [_evidence(item) for item in datasets]
     sentences = []
     for item in value["sentences"][:MAX_SENTENCES]:
-        if type(item) is not dict or set(item) != {"text", "sources"}:
-            continue
-        text, sources = item["text"], item["sources"]
-        if (
-            type(text) is not str
-            or type(sources) is not list
-            or not 1 <= len(sources) <= 3
-            or any(
-                type(i) is not int or not 1 <= i <= len(grounding)
-                for i in sources
-            )
-        ):
+        sources = _sources(item, len(evidence))
+        if sources is None:
             continue
         # Checks read the NFKC form; readers see the model's own punctuation,
         # which NFKC would turn from "，" into ",".
-        text = _CITATION.sub("", text).strip()
+        text = _CITATION.sub("", item["text"]).strip()
         checked = _CITATION.sub("", _normalized(text)).strip()
-        if (
-            not 1 <= len(text) <= MAX_SENTENCE_CHARS
-            or not _COMPLETE.search(checked)
-            or _UNSAFE.search(checked)
-            or _DATASET_NUMBER.search(checked)
-            or answers_request(checked, question)
+        if _plain(text, checked, question) and _grounded(
+            checked, [evidence[i - 1] for i in sources]
         ):
-            continue
-        sources = sorted(set(sources))
-        cited = "".join(grounding[i - 1] for i in sources)
-        if not _numbers(checked) <= set().union(
-            *(numbers[i - 1] for i in sources)
-        ) or any(
-            _rare(char) and char not in cited for char in _HAN.findall(checked)
-        ):
-            continue
-        # A sentence citing several datasets may name a format any of them
-        # offers, as numbers may come from any cited dataset, but one cited
-        # dataset without a recorded end leaves a start open-ended.
-        if not _formats_supported(
-            checked, set().union(*(offered[i - 1] for i in sources))
-        ) or not _coverage_supported(
-            checked, any(open_ended[i - 1] for i in sources)
-        ):
-            continue
-        sentences.append({"text": text, "sources": sources})
+            sentences.append({"text": text, "sources": sources})
     return sentences
 
 
