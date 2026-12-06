@@ -390,6 +390,8 @@ def _cue_notices(found, waived):
         for key, present in (
             ("value_not_answered", found.value_question),
             ("time_unapplied", waived),
+            ("language_unapplied", found.language),
+            ("place_exclusion_unapplied", bool(found.places)),
         )
         if present
     ]
@@ -406,6 +408,28 @@ def without_time(plan):
             "relative_time": None,
         }
     )
+
+
+def _cue_plan(request, plan, found, response):
+    """Keep excluded places and language-only words out of the topic.
+
+    Neither applies as a condition, and an excluded place left in the topic
+    would rank that place first. The plan changes, not the state, so the
+    reported plan still replays to the reply's state.
+    """
+    current = plan.topic if plan.topic is not None else request.state.topic
+    topic = cues.without_places(current, found.places)
+    if found.language:
+        topic = cues.without_language(topic)
+    if topic == current:
+        return plan
+    if not topic:
+        return response(
+            "clarification_required",
+            MESSAGES["missing_topic"],
+            reason="missing_topic",
+        )
+    return TurnPlan.model_validate({**plan.model_dump(), "topic": topic})
 
 
 def _model_plan(output, request, request_id, waived, response):
@@ -483,6 +507,9 @@ async def _plan(request, request_id, call, response):
     if isinstance(plan, TurnResponse):
         return plan
     plan = _calendar_plan(request, planning_request, plan, calendar, response)
+    if isinstance(plan, TurnResponse):
+        return plan
+    plan = _cue_plan(request, plan, found, response)
     if isinstance(plan, TurnResponse):
         return plan
     if ungrounded_extensions(

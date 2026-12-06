@@ -1,8 +1,9 @@
 """Closed lexical cues for wording a search cannot apply or answer.
 
 These are conservative patterns, not a natural-language parser. A cue only
-adds a fixed notice or frames text for the scope gate; it never creates a
-condition, resolves a place or answers a question.
+adds a fixed notice, frames text for the scope gate or removes literal words
+from the searched topic; it never creates a condition, resolves a place or
+answers a question.
 """
 
 from dataclasses import dataclass
@@ -28,6 +29,67 @@ _VALUE_QUESTION = re.compile(
     r"|\b(?:calculate|compute)\b",
     re.IGNORECASE,
 )
+
+_LANGUAGE_CONDITION = re.compile(
+    r"(?:英文|英語|英语|中文|華語|华语|漢語|汉语|日文|日語|日语)(?:版本?)?的?\s*"
+    r"(?:資料集|资料集|資料|资料|數據|数据)"
+    r"|(?:語言|语言)(?:是|為|为|要|限|限定)?\s*(?:英文|英語|中文|華語|日文)"
+    r"|(?:以|用)(?:英文|英語|中文|日文)(?:撰寫|撰写|寫成|写成|書寫|描述|呈現)"
+    r"|\b(?:english|chinese|mandarin|japanese)(?:-language)?\s+"
+    r"(?:datasets?|data|metadata)\b"
+    r"|\b(?:datasets?|data)\s+(?:written\s+)?in\s+"
+    r"(?:english|chinese|mandarin|japanese)\b",
+    re.IGNORECASE,
+)
+# Only a whole topic token: "英文能力測驗" is a subject, not a condition.
+_LANGUAGE_TOKEN = re.compile(
+    r"(?:英文|英語|英语|中文|華語|华语|漢語|汉语|日文|日語|日语"
+    r"|english|chinese|mandarin|japanese)(?:-language|版本?)?的?"
+    r"(?:資料集|资料集|資料|资料|數據|数据|datasets?|data)?",
+    re.IGNORECASE,
+)
+
+# Known Taiwanese places and regions, or two characters before an
+# administrative suffix. Never geocoded; only kept out of the topic.
+_PLACE = (
+    r"(?:臺北|台北|新北|桃園|臺中|台中|臺南|台南|高雄|基隆|新竹|苗栗|彰化|南投"
+    r"|雲林|嘉義|屏東|宜蘭|花蓮|臺東|台東|澎湖|金門|連江|馬祖|綠島|蘭嶼|小琉球"
+    r"|臺灣|台灣)(?:市|縣|县)?"
+    r"|北部|中部|南部|東部|东部|西部|離島|离岛|外島|外岛|本島|本岛"
+    r"|[\u4e00-\u9fff]{2}(?:市|縣|县|鄉|乡|鎮|镇|區|区|島|岛|省|州)"
+)
+_ENGLISH_PLACE = re.compile(
+    r"\b(?:new\s+taipei|taipei|taoyuan|taichung|tainan|kaohsiung|keelung"
+    r"|hsinchu|miaoli|changhua|nantou|yunlin|chiayi|pingtung|yilan|hualien"
+    r"|taitung|penghu|kinmen|matsu|lienchiang|green\s+island|orchid\s+island"
+    r"|taiwan)(?:\s+(?:city|county))?\b",
+    re.IGNORECASE,
+)
+# 除了X以外 and 除X外: the excluded text lies between the markers.
+_BETWEEN = re.compile(
+    r"(?:除了|除去|除開|除开|(?<![清移刪删去排扣解免剔])除)\s*"
+    r"(?P<x>[^,.。;!?]{1,24}?)\s*(?:以外|之外|外)"
+)
+# 排除X and 不要X的: up to the end of the clause or the first 的.
+_AFTER = re.compile(
+    r"(?:排除|扣除|剔除|去掉|不要|不含|不包括|不包含|不需要)\s*"
+    r"(?P<x>[^,.。;!?的]{1,24})"
+)
+# X以外: only a place right before the marker.
+_BEFORE = re.compile(rf"(?P<x>{_PLACE})\s*(?:以外|之外)")
+_ENGLISH_EXCLUSION = re.compile(
+    r"\b(?:except(?:\s+for)?|excluding|exclude|other\s+than|apart\s+from"
+    r"|outside(?:\s+of)?|not\s+in)\s+(?P<x>[^,.;!?]{1,40})",
+    re.IGNORECASE,
+)
+# Exclusion wording left in a topic once its place is removed.
+_EXCLUSION_WORDS = re.compile(
+    r"除了|除去|除開|以外|之外|排除|扣除|剔除|去掉|不要|不含|不包括|不包含"
+    r"|\b(?:except(?:\s+for)?|excluding|other\s+than|apart\s+from"
+    r"|outside(?:\s+of)?|not\s+in)\b",
+    re.IGNORECASE,
+)
+_EDGE_FILLER = re.compile(r"^[\s的、,和與与及]+|[\s的、,和與与及]+$")
 
 # A reply waiving a pending time question: every clause is filler around a
 # waiver, so the reply cannot carry another condition or an instruction.
@@ -66,6 +128,8 @@ class Cues:
     """Wording in one request that the search will not apply or answer."""
 
     value_question: bool = False
+    language: bool = False
+    places: tuple[str, ...] = ()
 
 
 def _normalized(text):
@@ -83,7 +147,54 @@ def waives_time(reply):
     )
 
 
+def excluded_places(text):
+    """Places the text asks to exclude, in order of first appearance."""
+    text = _normalized(text)
+    found = []
+    for pattern in (_BETWEEN, _AFTER, _BEFORE):
+        for match in pattern.finditer(text):
+            found.extend(re.findall(_PLACE, match["x"]))
+    for match in _ENGLISH_EXCLUSION.finditer(text):
+        found.extend(place[0] for place in _ENGLISH_PLACE.finditer(match["x"]))
+    return tuple(dict.fromkeys(found))
+
+
 def read(text):
     """Read the cues of one user text."""
     text = _normalized(text)
-    return Cues(value_question=bool(_VALUE_QUESTION.search(text)))
+    return Cues(
+        value_question=bool(_VALUE_QUESTION.search(text)),
+        language=bool(_LANGUAGE_CONDITION.search(text)),
+        places=excluded_places(text),
+    )
+
+
+def _place_forms(place):
+    """An excluded place with and without its suffix, in 台 and 臺."""
+    base = re.sub(r"(?:市|縣|县|\s+(?:city|county))$", "", place, flags=re.I)
+    forms = {place, base} if len(base) >= 2 else {place}
+    forms |= {form.replace("台", "臺") for form in forms}
+    forms |= {form.replace("臺", "台") for form in forms}
+    return sorted(forms, key=len, reverse=True)
+
+
+def without_places(topic, places):
+    """Remove excluded places, and the exclusion wording around them."""
+    result = topic
+    for place in places:
+        for form in _place_forms(place):
+            words = r"\s+".join(map(re.escape, form.split()))
+            result = re.sub(words, " ", result, flags=re.IGNORECASE)
+    if result == topic:
+        return topic
+    result = " ".join(_EXCLUSION_WORDS.sub(" ", result).split())
+    return _EDGE_FILLER.sub("", result)
+
+
+def without_language(topic):
+    """Drop whole topic tokens that only name a dataset language."""
+    return " ".join(
+        token
+        for token in topic.split()
+        if not _LANGUAGE_TOKEN.fullmatch(_normalized(token))
+    )

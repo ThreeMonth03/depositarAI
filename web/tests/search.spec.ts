@@ -301,6 +301,30 @@ test("short year asks for era; ROC reply resolves the topic and later keeps CSV"
   await expect(applied(page).filter({ hasText: "2022" })).toHaveCount(0);
 });
 
+test("a waived time and an excluded place search with visible notices", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await ask(page, "找最近的氣候資料");
+  await expect(page.locator(".assistant").last()).toContainText("不限時間");
+  await expect(page.locator(".result-card")).toHaveCount(0);
+  await ask(page, "隨便，最新的就好");
+  await expect(page.locator(".calendar-note").last()).toContainText(
+    "未套用時間條件",
+  );
+  await expect(
+    page.locator(".results").last().locator(".chips .topic"),
+  ).toHaveText("氣候");
+  await expect(applied(page).filter({ hasText: /資料涵蓋/ })).toHaveCount(0);
+  await ask(page, "除了台北市以外的資料");
+  await expect(page.locator(".calendar-note").last()).toContainText(
+    "未套用地點排除",
+  );
+  await expect(
+    page.locator(".results").last().locator(".chips .topic"),
+  ).toHaveText("氣候");
+});
+
 test("lunar searches explain unapplied dates; Gregorian correction remains searchable", async ({
   page,
 }) => {

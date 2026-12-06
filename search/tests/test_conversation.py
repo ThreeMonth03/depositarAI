@@ -174,6 +174,82 @@ class CueTests(unittest.TestCase):
         self.assertNotIn("vague recency, future dates", RELATIVE_POLICY)
         self.assertIn("relative future dates (明年", RELATIVE_POLICY)
 
+    def test_language_conditions_are_read_but_never_applied(self):
+        for query in (
+            "包含 Tainan 的英文資料集",
+            "找高雄空氣品質的英文資料集",
+            "中文資料",
+            "資料語言要英文",
+            "English datasets about Tainan",
+            "rainfall data in English",
+        ):
+            with self.subTest(query=query):
+                self.assertTrue(cues.read(query).language)
+        for query in (
+            "找英文能力測驗資料",
+            "Chinese medicine datasets",
+            "找台南的水質資料",
+        ):
+            with self.subTest(query=query):
+                self.assertFalse(cues.read(query).language)
+        for topic, expected in (
+            ("Tainan 英文", "Tainan"),
+            ("英文資料集 Tainan", "Tainan"),
+            ("Tainan English", "Tainan"),
+            ("英文能力測驗", "英文能力測驗"),
+            ("英文", ""),
+        ):
+            with self.subTest(topic=topic):
+                self.assertEqual(expected, cues.without_language(topic))
+
+    def test_place_exclusions_name_only_the_excluded_places(self):
+        for query, places in (
+            ("找除了台北市以外的河川監測資料", ("台北市",)),
+            ("除台北市外的水質", ("台北市",)),
+            ("台北市以外的河川", ("台北市",)),
+            ("不要台北的河川資料", ("台北",)),
+            ("排除台北市和新北市的資料", ("台北市", "新北市")),
+            ("找大安區以外的資料", ("大安區",)),
+            ("river data except Taipei", ("Taipei",)),
+            ("除了水質以外的台北市資料", ()),
+            ("找2024年的水質資料，CSV或JSON，但不要ZIP", ()),
+            ("除了 CSV 以外", ()),
+            ("不要找資料集，推薦晚餐餐廳", ()),
+            ("找台北市的河川資料", ()),
+        ):
+            with self.subTest(query=query):
+                self.assertEqual(places, cues.read(query).places)
+
+    def test_excluded_places_never_stay_in_the_topic(self):
+        for topic, places, expected in (
+            ("除了台北市以外的河川監測", ("台北市",), "河川監測"),
+            ("臺北市 河川", ("台北市",), "河川"),
+            ("台北 河川", ("台北市",), "河川"),
+            ("新北市 台北市 空品", ("台北市",), "新北市 空品"),
+            ("Taipei river", ("Taipei",), "river"),
+            ("河川監測", ("台北市",), "河川監測"),
+            ("台北市", ("台北市",), ""),
+        ):
+            with self.subTest(topic=topic):
+                self.assertEqual(expected, cues.without_places(topic, places))
+
+    def test_planner_examples_drop_language_and_excluded_places(self):
+        for query, topic in (
+            ("找高雄空氣品質的英文資料集", "高雄 空氣品質"),
+            ("找除了高雄市以外的空氣品質資料", "空氣品質"),
+        ):
+            with self.subTest(query=query):
+                example = prompt_example(query)
+                self.assertEqual(
+                    ("new_search", topic),
+                    (example["action"], example["topic"]),
+                )
+        self.assertTrue(cues.read("找高雄空氣品質的英文資料集").language)
+        self.assertEqual(
+            ("高雄市",), cues.read("找除了高雄市以外的空氣品質資料").places
+        )
+        self.assertIn("never put the language word", PLANNER_PROMPT)
+
     def test_every_planner_example_is_a_valid_model_plan(self):
         examples = [
             json.loads(line)
@@ -1380,6 +1456,93 @@ class ConversationHTTPTests(unittest.TestCase):
         self.assertEqual(
             ("土地規劃", {"start": "2035", "end": "2035"}),
             (value["state"]["topic"], value["state"]["time"]),
+        )
+
+    def test_language_and_place_exclusion_search_the_rest_with_notices(self):
+        for query, model_topic, topic, notice in (
+            (
+                "包含 Tainan 的英文資料集",
+                "Tainan 英文",
+                "Tainan",
+                "language_unapplied",
+            ),
+            (
+                "找除了台北市以外的河川監測資料",
+                "除了台北市以外的河川監測",
+                "河川監測",
+                "place_exclusion_unapplied",
+            ),
+            (
+                "river monitoring data except Taipei",
+                "Taipei river monitoring",
+                "river monitoring",
+                "place_exclusion_unapplied",
+            ),
+        ):
+            with self.subTest(query=query):
+                self.backend.calls.clear()
+                self.backend.plan = {**PLAN, "topic": model_topic}
+                value = self.send(query=query).json()
+                self.assertEqual("ok", value["status"], value)
+                self.assertEqual(
+                    (topic, [MESSAGES[notice]]),
+                    (value["state"]["topic"], value["notices"]),
+                )
+                self.assertEqual(topic, value["plan"]["topic"])
+                self.assertEqual(topic, self.backend.calls[2][1]["query"])
+
+    def test_an_excluded_place_leaves_a_kept_topic(self):
+        self.backend.plan = {**PLAN, "action": "refine", "topic": None}
+        before = {"topic": "臺北市 河川", "formats": format_state(["CSV"])}
+        value = self.send(query="排除台北市", state=before).json()
+        self.assertEqual("ok", value["status"], value)
+        self.assertEqual("河川", value["state"]["topic"])
+        self.assertEqual(format_state(["CSV"]), value["state"]["formats"])
+        plan = TurnPlan.model_validate(value["plan"])
+        self.assertEqual(
+            value["state"],
+            plan.apply(SearchState.model_validate(before)).model_dump(),
+        )
+        # Nothing but the excluded place: ask for a subject instead.
+        value = self.send(
+            query="除了台北市以外", state={"topic": "台北市"}
+        ).json()
+        self.assertEqual(
+            ("clarification_required", "missing_topic", "台北市"),
+            (value["status"], value["reason"], value["state"]["topic"]),
+        )
+
+    def test_all_unapplied_wording_fits_one_reply(self):
+        self.backend.plan = {**PLAN, "topic": "河川"}
+        value = self.send(
+            query="請直接告訴我民國111年除了台北市以外的河川英文資料哪個比較好？"
+        ).json()
+        self.assertEqual("ok", value["status"], value)
+        self.assertEqual(4, len(value["notices"]))
+        self.assertEqual(
+            [
+                MESSAGES["value_not_answered"],
+                MESSAGES["language_unapplied"],
+                MESSAGES["place_exclusion_unapplied"],
+            ],
+            value["notices"][:3],
+        )
+        self.assertIn("民國111年", value["notices"][3])
+        value = self.send(
+            query="隨便",
+            pending="請直接告訴我最近除了台北市以外的河川英文資料哪個比較好？",
+        ).json()
+        self.assertEqual(
+            [
+                MESSAGES[key]
+                for key in (
+                    "value_not_answered",
+                    "time_unapplied",
+                    "language_unapplied",
+                    "place_exclusion_unapplied",
+                )
+            ],
+            value["notices"],
         )
 
     def test_rejection_stops_before_planner(self):

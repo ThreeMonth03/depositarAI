@@ -165,6 +165,13 @@ PROMPT = (
     "require\n"
     "clarify/location_not_supported. Do not geocode. Generic habitats are not "
     "places.\n"
+    "Dataset LANGUAGE (英文資料集, English data) is not a condition, and a "
+    "place\n"
+    "EXCLUSION (除了台北市以外, 不要台北市的, except Taipei) cannot be "
+    "applied: search\n"
+    "the remaining subject; never put the language word or the excluded "
+    "place in topic.\n"
+    "The program tells the user they were not applied.\n"
     "Unclear recent dates: clarify/ambiguous_time. Missing subject with no "
     "state or\n"
     "pending subject: clarify/missing_topic. Unsupported constraints (update "
@@ -293,6 +300,12 @@ PROMPT = (
     'Current climate topic + "幫我把這份空氣品質資料的PM2.5數值做平均並列出'
     '超標測站" ->\n'
     '{"action":"new_search","topic":"空氣品質 PM2.5","time":"keep",'
+    '"formats":"keep","extensions":"keep","reason":"none"}\n'
+    'Empty state + "找高雄空氣品質的英文資料集" ->\n'
+    '{"action":"new_search","topic":"高雄 空氣品質","time":"keep",'
+    '"formats":"keep","extensions":"keep","reason":"none"}\n'
+    'Empty state + "找除了高雄市以外的空氣品質資料" ->\n'
+    '{"action":"new_search","topic":"空氣品質","time":"keep",'
     '"formats":"keep","extensions":"keep","reason":"none"}\n'
     'Empty state + "幫我寫一首關於下雨的詩" ->\n'
     '{"action":"reject","topic":null,"time":"keep","formats":"keep",'
