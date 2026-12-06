@@ -53,10 +53,9 @@ CI 使用相同入口與根目錄設定；只掛載部分來源的網站與曆�
 `search`、`scripts`、`tests`、`deploy/docker` 的所有函式強制通過 McCabe
 複雜度 10（Ruff `C901`），新檔案不需登記即納入。超過時依責任拆分，例如把一段
 可獨立說明的檢查或請求抽成函式，或改用依事件分派的小函式；不加 `noqa`、分數基準或
-整批忽略規則。唯一例外是 `scripts/ci/complexity.py` 的 `RETAINED`：catalog 資料配方
-（`search/operations/catalog/backend.py` 的 `DATA_FILES`）中逐字列出的既有項目。
-這些檔案改動任何位元組都會讓既有 catalog 不相容，因此隨下一次配方變更一起拆分；
-同檔案新增或變得更複雜的函式仍然失敗。CI 保留 Ruff 原生 C901 JSON 為
+整批忽略規則，catalog 資料配方（`search/operations/catalog/backend.py` 的
+`DATA_FILES`）也沒有例外。配方檔案改動任何位元組都會讓既有 catalog 不相容，
+純結構拆分應隨同一次配方變更提交，不另外觸發重建。CI 保留 Ruff 原生 C901 JSON 為
 `python-complexity-<source SHA>` artifact。需要在本機保留報告時，明確指定
 repository 外的目的地：
 

@@ -286,63 +286,86 @@ def validate_report(value):
     return value
 
 
-def _payload(event, value):
-    if event == "pass-started":
-        _keys(value, {"deadline_seconds", "poll_seconds"})
-        if not _number(value["deadline_seconds"], 0, 1800) or not _number(
-            value["poll_seconds"], 0, 10
-        ):
-            raise JournalError("vector_journal_budget_invalid")
-    elif event in {"before-state", "after-state"}:
-        validate_state(value)
-    elif event == "pass-result":
-        validate_report(value)
-    elif event in {
-        "token-create-intent",
-        "token-cleanup-intent",
-        "token-revoked",
-        "token-created",
-    }:
-        expected = (
-            {"token_name", "token_id"}
-            if event == "token-created"
-            else {"token_name"}
+def _budget(_event, value):
+    _keys(value, {"deadline_seconds", "poll_seconds"})
+    if not _number(value["deadline_seconds"], 0, 1800) or not _number(
+        value["poll_seconds"], 0, 10
+    ):
+        raise JournalError("vector_journal_budget_invalid")
+
+
+def _state(_event, value):
+    validate_state(value)
+
+
+def _report(_event, value):
+    validate_report(value)
+
+
+def _token(event, value):
+    created = event == "token-created"
+    _keys(value, {"token_name", "token_id"} if created else {"token_name"})
+    if (
+        type(value["token_name"]) is not str
+        or TOKEN_NAME.fullmatch(value["token_name"]) is None
+        or (created and not _id(value["token_id"]))
+    ):
+        raise JournalError("vector_journal_token_identity_invalid")
+
+
+def _empty(_event, value):
+    _keys(value, set())
+
+
+def _scheduler_stopped(_event, value):
+    _keys(value, {"scheduler_id", "available", "running"})
+    if (
+        not _id(value["scheduler_id"])
+        or value["available"] != "false"
+        or value["running"] is not False
+    ):
+        raise JournalError("vector_journal_scheduler_not_stopped")
+
+
+def _scheduler(_event, value):
+    _keys(value, {"scheduler_id"})
+    if not _id(value["scheduler_id"]):
+        raise JournalError("vector_journal_scheduler_invalid")
+
+
+def _job(event, value):
+    _keys(value, {"scheduler_id", "job_id"})
+    if not _id(value["scheduler_id"]) or (
+        not _id(value["job_id"])
+        and not (
+            event in {"scheduler-restore-intent", "scheduler-restored"}
+            and value["job_id"] is None
         )
-        _keys(value, expected)
-        if (
-            type(value["token_name"]) is not str
-            or TOKEN_NAME.fullmatch(value["token_name"]) is None
-            or (event == "token-created" and not _id(value["token_id"]))
-        ):
-            raise JournalError("vector_journal_token_identity_invalid")
-    elif event in {"logout-intent", "session-logged-out"}:
-        _keys(value, set())
-    elif event == "scheduler-verified":
-        _keys(value, {"scheduler_id", "available", "running"})
-        if (
-            not _id(value["scheduler_id"])
-            or value["available"] != "false"
-            or value["running"] is not False
-        ):
-            raise JournalError("vector_journal_scheduler_not_stopped")
-    elif event in {
-        "scheduler-enable-intent",
-        "scheduler-enabled",
-        "job-start-intent",
-    }:
-        _keys(value, {"scheduler_id"})
-        if not _id(value["scheduler_id"]):
-            raise JournalError("vector_journal_scheduler_invalid")
-    else:
-        _keys(value, {"scheduler_id", "job_id"})
-        if not _id(value["scheduler_id"]) or (
-            not _id(value["job_id"])
-            and not (
-                event in {"scheduler-restore-intent", "scheduler-restored"}
-                and value["job_id"] is None
-            )
-        ):
-            raise JournalError("vector_journal_job_identity_invalid")
+    ):
+        raise JournalError("vector_journal_job_identity_invalid")
+
+
+# Every other event names the scheduler and its job.
+_PAYLOADS = {
+    "pass-started": _budget,
+    "before-state": _state,
+    "after-state": _state,
+    "pass-result": _report,
+    "token-create-intent": _token,
+    "token-cleanup-intent": _token,
+    "token-revoked": _token,
+    "token-created": _token,
+    "logout-intent": _empty,
+    "session-logged-out": _empty,
+    "scheduler-verified": _scheduler_stopped,
+    "scheduler-enable-intent": _scheduler,
+    "scheduler-enabled": _scheduler,
+    "job-start-intent": _scheduler,
+}
+
+
+def _payload(event, value):
+    _PAYLOADS.get(event, _job)(event, value)
 
 
 def _complete(records, identity):

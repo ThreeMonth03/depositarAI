@@ -75,7 +75,7 @@ class ComplexityEntryTests(unittest.TestCase):
             result.stdout.splitlines(),
             [
                 "search/legacy.py:1:1: C901 `legacy` is too complex (12 > 10)",
-                "C901: 1 findings, 0 retained in the data recipe.",
+                "C901: 1 findings.",
             ],
         )
         self.assertEqual(
@@ -91,37 +91,24 @@ class ComplexityEntryTests(unittest.TestCase):
         result = self.invoke({"returncode": 0, "stdout": "[]\n"})
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(self.report.read_text()), [])
-        self.assertEqual(
-            result.stdout, "C901: 0 findings, 0 retained in the data recipe.\n"
-        )
+        self.assertEqual(result.stdout, "C901: 0 findings.\n")
 
-    def test_only_the_exact_retained_findings_pass(self):
-        retained = {
+    def test_catalog_data_recipe_has_no_exception(self):
+        recipe = {
             **FINDING,
             "filename": "search/vector_journal.py",
             "message": "`_payload` is too complex (13 > 10)",
         }
-        result = self.invoke(
-            {"returncode": 1, "stdout": json.dumps([retained])}
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
+        result = self.invoke({"returncode": 1, "stdout": json.dumps([recipe])})
+        self.assertEqual(result.returncode, 1, result.stderr)
         self.assertEqual(
-            result.stdout,
-            "C901: 0 findings, 1 retained in the data recipe.\n",
+            result.stdout.splitlines(),
+            [
+                "search/vector_journal.py:1:1: C901 "
+                "`_payload` is too complex (13 > 10)",
+                "C901: 1 findings.",
+            ],
         )
-        self.assertEqual(json.loads(self.report.read_text()), [retained])
-        for changed in (
-            {"message": "`_payload` is too complex (14 > 10)"},
-            {"message": "`_other` is too complex (13 > 10)"},
-            {"filename": "search/operations/catalog/vectors.py"},
-        ):
-            with self.subTest(changed=changed):
-                row = {**retained, **changed}
-                result = self.invoke(
-                    {"returncode": 1, "stdout": json.dumps([retained, row])}
-                )
-                self.assertEqual(result.returncode, 1)
-                self.assertIn("C901: 1 findings, 1 retained", result.stdout)
 
     def test_report_execution_failure_cannot_be_a_clean_or_stale_report(self):
         self.report.write_text("[]\n")
