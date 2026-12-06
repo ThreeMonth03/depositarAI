@@ -12,14 +12,17 @@ import copy
 from dataclasses import dataclass, replace
 import json
 import os
+import re
 import unittest
 from unittest import mock
 
 from search.operations import lifecycle
+from search.operations.catalog import execution, projection, query
 from search.operations.deployment import composition
 from search.operations.deployment.gateway import activation, bindings, switch
 from search.operations.shared import private_io
 from search.operations.state import locked_state
+from tests.unit.catalog import test_query as query_tests
 from tests.unit.deployment.gateway import test_activation as activation_tests
 
 ROUTED_RELEASE = "depositar-ai-release-" + "0" * 12 + "-" + "1" * 12
@@ -27,6 +30,43 @@ ROUTED_GATEWAY = "d" * 64
 NEW_GATEWAY = "e" * 64
 INGRESS_ID = "0" * 64
 INGRESS = composition.GATEWAY_PROJECT + "_ingress"
+READ_QUERY_AUTHORITY = query.read_authority
+
+
+def _legacy_query_history(root, identity, scan, bundle, credential_hashes):
+    """The pre-recovery release's strict active-history reader."""
+    runs = [path for path in root.iterdir() if path.name != "identity.json"]
+    if len(runs) > 128 or any(
+        re.fullmatch(r"[0-9a-f]{32}", path.name) is None for path in runs
+    ):
+        raise query.RuntimeError("catalog_query_history_invalid_or_full")
+    for path in runs:
+        fd = private_io.open_directory(path)
+        try:
+            names = set(os.listdir(fd))
+        finally:
+            os.close(fd)
+        if names != {"started.json", "complete.json"}:
+            raise query.RuntimeError("catalog_query_recovery_required")
+        started, completed = (
+            execution.read_record(path, "started.json"),
+            execution.read_record(path, "complete.json"),
+        )
+        if (
+            not projection.same_json(
+                started, {"identity": identity, "run_id": path.name}
+            )
+            or type(completed) is not dict
+            or set(completed)
+            != {"started_sha256", "credential_sha256", "reports"}
+            or completed["started_sha256"] != execution.digest_record(started)
+            or not projection.same_json(
+                completed["credential_sha256"], credential_hashes
+            )
+        ):
+            raise query.RuntimeError("catalog_query_receipt_changed")
+        query._reports(identity, scan, completed["reports"], bundle)
+    return len(runs), []
 
 
 @dataclass(frozen=True)
@@ -595,6 +635,77 @@ class GatewaySwitchTests(unittest.TestCase):
             earlier,
             json.loads((retired / bindings.PREVIOUS).read_bytes()),
         )
+
+    def test_old_checkout_switches_back_from_a_resumed_catalog(self):
+        # The switch fixture starts with the newer release routed. Its target
+        # is the earlier release on a separate catalog.
+        producer, ready = self.resumed_catalog()
+        before = producer.authority_snapshot()
+        context = producer.context
+        plan = context["plan"]
+        lease = {
+            "catalog_project": plan["project"],
+            "manifest_sha256": plan["manifest_sha256"],
+            "bundle_id": producer.bundle.bundle_id,
+        }
+        self.context.update(repo=self.root, runner=None)
+        context.update(repo=self.root, source_revision=self.revision)
+        producer.source_mock.return_value = self.revision
+        self.load.side_effect = self.load_resumed_peer(lease, ready)
+
+        def load_context(config, selected, *, repo_root, runner):
+            self.assertEqual(self.root, repo_root)
+            return context if selected is plan else self.context
+
+        execution.load_context.side_effect = load_context
+        query.read_authority.side_effect = lambda selected: (
+            READ_QUERY_AUTHORITY(context)
+            if selected is context
+            else self.authority
+        )
+        with (
+            mock.patch.object(
+                switch.release_peer, "sealed_plan", return_value=plan
+            ),
+            mock.patch.object(
+                query.vectors,
+                "read_complete_evidence",
+                return_value=(producer.gate, producer.runtime, {}),
+            ),
+            mock.patch.object(query, "_history", _legacy_query_history),
+        ):
+            result = self.switch()
+        self.assertEqual(self.revision, result["revision"])
+        self.assertEqual(ROUTED_RELEASE, result["previous_release_project"])
+        with locked_state(self.config) as store:
+            self.assertEqual(
+                self.revision, store.read("active.json")["revision"]
+            )
+        self.assertEqual(before, producer.authority_snapshot())
+
+    def resumed_catalog(self):
+        fixture = query_tests.CatalogQueryTests
+        fixture.setUpClass()
+        self.addCleanup(fixture.tearDownClass)
+        producer = fixture()
+        self.addCleanup(producer.doCleanups)
+        producer.setUp()
+        producer.interrupt_before_ready()
+        return producer, producer.provision()
+
+    def load_resumed_peer(self, lease, ready):
+        def load(config, store, docker, pointer, *, catalogs, **kwargs):
+            self.assertEqual(self.pointer, pointer)
+            self.assertNotIn("stop", self.events)
+            peer_catalog = catalogs(lease)
+            self.assertEqual(
+                ready["query_receipt_sha256"],
+                peer_catalog.authority["query_receipt_sha256"],
+            )
+            peer_catalog.recheck()
+            return self.peer
+
+        return load
 
     # Refusals before the outage -----------------------------------------
 

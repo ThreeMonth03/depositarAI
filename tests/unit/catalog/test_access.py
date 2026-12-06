@@ -24,6 +24,7 @@ class AccessClient:
         self.password = None
         self.calls = []
         self.fail_put = None
+        self.after_delete = None
         self.role_fault = None
         self.probe_status = {}
         self.search_fault = None
@@ -41,6 +42,8 @@ class AccessClient:
                 return self.read_security_value(kind)
             if method == "PUT":
                 return self.write_security_value(kind, payload)
+            if method == "DELETE":
+                return self.delete_security_value(kind)
         raise AssertionError("unexpected fixed operator request")
 
     def query_user_response(self, method, path, credentials):
@@ -48,6 +51,8 @@ class AccessClient:
         assert credentials["username"] == access.USER
         if credentials["password"] != self.password:
             return 401, None
+        if "rolesmapping" not in self.values or "roles" not in self.values:
+            return 403, None
         if method == "POST" and path == "/" + INDEX + "/_search":
             response = {
                 "timed_out": False,
@@ -86,8 +91,20 @@ class AccessClient:
 
     def admin_writes(self):
         return [
-            call for call in self.calls if call[0] == "PUT" and not call[3]
+            call
+            for call in self.calls
+            if call[0] in {"PUT", "DELETE"} and not call[3]
         ]
+
+    def delete_security_value(self, kind):
+        if kind not in self.values:
+            return 404, None
+        del self.values[kind]
+        if kind == "internalusers":
+            self.password = None
+        if self.after_delete is not None:
+            self.after_delete(kind)
+        return 200, {"status": "OK"}
 
 
 class CatalogAccessTests(unittest.TestCase):

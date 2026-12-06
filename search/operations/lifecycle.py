@@ -1322,7 +1322,12 @@ def _prepare_query_locked(
             raise ProductLifecycleError(
                 "product_query_preparation_not_verified"
             )
-        store.write("query-candidate.json", result, replace=True)
+        sealed = {
+            key: value
+            for key, value in result.items()
+            if key != "phase_timings"
+        }
+        store.write("query-candidate.json", sealed, replace=True)
         outcome.update(_outcome(candidate))
         return result
 

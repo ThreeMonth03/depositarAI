@@ -246,6 +246,8 @@ class OperatorTransportTests(unittest.TestCase):
             ("POST", "/_bulk"),
             ("PUT", "/" + INDEX + "/_doc/arbitrary"),
             ("GET", transport.SECURITY + "internalusers/other"),
+            ("DELETE", transport.SECURITY + "internalusers/other"),
+            ("DELETE", transport.SECURITY + "internalusers"),
         ):
             with (
                 self.subTest(method=method, path=path),
@@ -256,6 +258,58 @@ class OperatorTransportTests(unittest.TestCase):
             ):
                 self.client.request(method, path)
         self.factory.assert_not_called()
+
+    def test_only_admin_can_delete_the_three_fixed_query_resources(self):
+        for kind in ("rolesmapping", "internalusers", "roles"):
+            path = transport.SECURITY + kind + "/" + transport.QUERY_USER
+            with self.subTest(kind=kind):
+                with self.assertRaisesRegex(
+                    ValueError, "credentials_operation_invalid"
+                ):
+                    self.client.request(
+                        "DELETE",
+                        path,
+                        username=transport.QUERY_USER,
+                        password=PASSWORD,
+                    )
+                with self.assertRaisesRegex(ValueError, "payload_invalid"):
+                    self.client.request("DELETE", path, {})
+                self.response = Response()
+                self.assertEqual(
+                    (200, {"ok": True}), self.client.request("DELETE", path)
+                )
+
+    def test_bounded_response_classifies_declared_and_streamed_overflow(self):
+        for declared in ("33", None):
+            with self.subTest(declared=declared):
+                self.response = Response(
+                    b"private response" * 3,
+                    headers={"Content-Length": declared},
+                )
+                with (
+                    patch.object(transport, "MAX_RESPONSE_BYTES", 32),
+                    self.assertRaisesRegex(
+                        transport.TransportError,
+                        "^catalog_transport_request_failed$",
+                    ) as caught,
+                ):
+                    self.request()
+                self.assertEqual("too_large", caught.exception.transport)
+
+    def test_socket_errors_keep_only_the_fixed_classification(self):
+        for error, kind in (
+            (TimeoutError("private upstream"), "timeout"),
+            (ConnectionRefusedError("private upstream"), "refused"),
+            (ConnectionResetError("private upstream"), "reset"),
+        ):
+            with self.subTest(kind=kind):
+                self.connection.request.side_effect = error
+                with self.assertRaisesRegex(
+                    transport.TransportError,
+                    "^catalog_transport_request_failed$",
+                ) as caught:
+                    self.request()
+                self.assertEqual(kind, caught.exception.transport)
 
     def test_ndjson_only_for_physical_bulk(self):
         self.assertEqual(

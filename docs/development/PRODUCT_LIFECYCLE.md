@@ -313,7 +313,27 @@ revision staged 的 `candidate.json`，前提是兩個 revision 之間所有 cat
 `prepare-query` 同時持有 product／catalog lock；確認完整 inventory、vectors、projection
 及 runtime 後才授權。OpenSearch query-only role 僅涵單一 physical index；Fess
 管理身分僅供資料準備使用。完成前須重新核對索引投影、唯讀權限與資料身分。
-未知狀態不自動重建帳號、rotate 密碼或重送不確定操作；query-ready 不等於 client lease。
+
+投影或授權中斷後，可對同一份 catalog 重跑 `prepare-query`。命令先核對 catalog、
+physical index、向量證據、投影 schema 與執行中的容器和網路，確認沒有 release client，
+再檢查上一次的操作紀錄。若第一次準備尚未發布 `ready.json`，命令撤銷該次已建立的
+query-only role mapping、user 和 role，確認舊密碼無法登入，再移除舊的本機權限檔。
+它把每筆身分相符的舊 run 連同原收據搬到同一 catalog 的 `query-abandoned/`，並加寫
+`abandoned.json`。舊版讀取端只掃描 `query-operations/`，可照常核對續跑後的
+ready 收據。命令另開一個 run，從投影核對開始並產生新的查詢憑證。
+舊密碼會保留到撤銷核對完成。若在撤銷或封存中途再中斷，重跑同一命令即可續跑。
+若中斷的是已 ready catalog 的複核，重跑會沿用已封存的憑證。
+
+證據損壞、未能證明權限屬於該 run、有其他未完成的操作，或有 client 時，應保留
+收據並依錯誤碼調查。請把本機權限檔和操作收據留在原位，撤銷需要用它們核對遠端權限。
+程序遭終止後，在同一操作程式版本重跑可結束外層留下的
+`started` 操作收據。Catalog 的 `query-ready` 是查詢權限證據，release 仍須建立自己的 client lease。
+
+成功結果中的 `phase_timings` 以毫秒記錄整次準備、投影的 mapping／update／refresh／verify
+請求、準備或複核（含權限檢查）、最後狀態核對、向量快取匯出，以及需要時的撤銷。
+內層階段會計入外層時間。
+
+沿用單次請求 20 秒、核對共用 600 秒的上限。匯出有獨立的 HTTP 預算。
 
 `start-inference` 不下載模型、不 pull image、不發布 host ports，也不建立 API client
 連線。模型存在或 `/api/tags` digest 正確不代表已載入 VRAM；成功回報
@@ -816,6 +836,7 @@ bundle 為基準、略過 TTL）、`stage-catalog` 其餘步驟、`prepare-query
 | 範圍 | 固定界限與含義 |
 |---|---|
 | metadata sync | 共用 600 秒下載／處理 deadline，不是每頁各有 600 秒 |
+| `prepare-query` OpenSearch 核對 | 單一請求上限 20 秒，若共用期限剩餘較少則取剩餘時間；初始向量核對、投影、權限與最後全量核對共用 600 秒。向量快取匯出另有 600 秒 HTTP 預算；每份回應上限 32 MiB。 |
 | app image build | workflow 4000 秒；單次 build 最多 900 秒，另有命令數與輸出上限 |
 | inference／private release | workflow 1800 秒，模型完整 hash 與 Docker 操作共用 deadline |
 | gateway prepare／activation | workflow 2400 秒，不是無限等待既有服務恢復 |
@@ -923,8 +944,8 @@ python3 scripts/depositarai.py --config "$product_config" start-index \
 ## 退出碼與故障處理
 
 CLI 成功結果以 JSON 寫入 stdout；被捕捉的操作錯誤以安全摘要寫入 stderr。
-錯誤摘要不輸出秘密、原始 Docker output 或任意 exception 文字；只有受允許的固定
-`error_code` 與 catalog diagnostic 會額外公開，其他錯誤使用 `product_operation_failed`。
+錯誤摘要可附固定的 `error_code` 與受允許的診斷欄位。秘密、catalog 文字、原始 Docker
+output 和上游例外訊息都留在輸出之外，其他錯誤使用 `product_operation_failed`。
 Release 以摘要碼取代元件錯誤時，若被直接取代的錯誤帶有同樣受允許的固定碼，
 另以 `cause_code` 公開，例如 `error_code=release_verification_failed`、
 `cause_code=inference_gpu_ownership_blocked`。
@@ -1055,8 +1076,8 @@ CLI 可回報以下固定 `error_code`，協助定位原 owner 拒絕的原因�
 `release_acceptance_probe_failed` 這兩個摘要碼會附上 `cause_code`：取被它直接
 取代的錯誤，且該錯誤的固定碼要通過同一份允許清單。其他錯誤不從 exception chain
 推論原因，因為 chain 只表示當時正在處理哪個錯誤，不代表它造成了後來的失敗。例外
-訊息、路徑與其他參數一律不輸出；唯一例外是 `inference_recorded_slot_holds_gpu`
-的 slot 名稱，CLI 先核對它符合 slot 名稱格式，不符時連同錯誤碼一起省略。
+訊息、路徑與其他參數一律不輸出。`inference_recorded_slot_holds_gpu` 可以附上符合
+格式的 slot 名稱。`prepare-query` 的投影傳輸錯誤可以附上兩個固定分類欄位。
 沒有細項碼時，仍依失敗步驟與私有紀錄調查。
 這些診斷不授權重啟、認領或改寫完成證據。
 
@@ -1065,6 +1086,9 @@ CLI 可回報以下固定 `error_code`，協助定位原 owner 拒絕的原因�
 | `catalog_runtime_not_healthy` | Catalog 容器未執行、暫停、OOM 或健康狀態不符；核對實際服務狀態與資源。 |
 | `catalog_requires_exactly_three_services` | Catalog 容器數量不等於三個；核對 project 與三個預期服務，不刪容器來補齊條件。 |
 | `catalog_runtime_receipt_changed` | 即時容器、網路、映像或完成紀錄不一致；保留原收據，核對部署來源與 ownership。 |
+| `catalog_projection_transport_failed` | 投影請求的 `phase` 為 `mapping`（讀寫映射）、`update`（批次更新）、`refresh`（更新可見性）或 `verify`（分頁全量核對）。`transport` 為 `timeout`（請求或共用期限）、`refused`（連線遭拒）、`reset`（連線或回應中斷）、`too_large`（回應超過上限）或 `other`。排除原因後可依上文的身分與 client 條件重跑。 |
+| `catalog_query_identity_changed` / `catalog_query_receipt_changed` | Catalog 身分或操作收據無法通過比對。保留原收據，核對 slot、索引與向量證據。 |
+| `catalog_query_recovery_required` | 無法證明未完成紀錄或既有權限可由這次操作撤銷。保留歷程和權限，核對私有紀錄。 |
 | `catalog_runtime_network_peers_changed` | Catalog 的 backend 網路成員不是只有 catalog 自己的 Fess 與 OpenSearch。最常見的原因是已有 release 以 client 身分接上這份 catalog：`prepare-query` 只接受沒有 client 的 catalog，所以網站上線後從新 checkout 執行它會被拒絕。只改程式、catalog 沒變時不必重跑 `prepare-query`，既有查詢權限仍然有效，`start-release` 會在 client 接著時重新核對它；依序執行 `build-images`、在舊版本旁邊 `start-release`、`prepare-gateway`、`switch-gateway`（見[部署與維護](../guide/operations.md)）。沒有 release 接著卻出現此碼時，查明多出或缺少的容器，不要把容器移出網路來通過檢查。 |
 | `inference_runtime_resource_or_health_changed` | 推論的資源或程序健康條件不符；此碼未細分停止、OOM、重啟或資源漂移，須核對私有 runtime。 |
 | `inference_runtime_network_peers_changed` | 推論網路的身分、屬性或完整 peer 集合不符；先確認 baseline 或 lease-aware 流程，不隱藏 peer。 |

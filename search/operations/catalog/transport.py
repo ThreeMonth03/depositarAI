@@ -13,6 +13,7 @@ caller. The endpoint allowlist alone is not a query DSL or bulk-body sandbox.
 from __future__ import annotations
 
 import base64
+import errno
 import http.client
 import ipaddress
 import math
@@ -43,6 +44,49 @@ QUERY_USER = "depositar_filtered"
 class TransportError(ValueError):
     """Fixed codes only; never include a URL, credential or response body."""
 
+    def __init__(self, code, *, transport="other"):
+        super().__init__(code)
+        self.transport = transport
+
+
+FAILURE_KINDS = frozenset(
+    {"timeout", "refused", "reset", "too_large", "other"}
+)
+_SOCKET_FAILURES = {
+    errno.ETIMEDOUT: "timeout",
+    errno.ECONNREFUSED: "refused",
+    errno.ECONNRESET: "reset",
+    errno.ECONNABORTED: "reset",
+    errno.EPIPE: "reset",
+}
+
+
+def failure_kind(error):
+    """Classify a failure without reading its message or arguments."""
+    if type(error) is TransportError:
+        kind = error.transport
+        if type(kind) is str and kind in FAILURE_KINDS:
+            return kind
+    if isinstance(error, TimeoutError):
+        return "timeout"
+    if isinstance(error, ConnectionRefusedError):
+        return "refused"
+    if isinstance(
+        error,
+        (
+            ConnectionResetError,
+            ConnectionAbortedError,
+            BrokenPipeError,
+            http.client.RemoteDisconnected,
+            http.client.IncompleteRead,
+            ssl.SSLEOFError,
+        ),
+    ):
+        return "reset"
+    if isinstance(error, OSError) and type(error.errno) is int:
+        return _SOCKET_FAILURES.get(error.errno, "other")
+    return "other"
+
 
 def _response_depth(value):
     """Bound nesting explicitly; decoder recursion limits vary by Python
@@ -69,6 +113,18 @@ def _peer(value):
     return value
 
 
+def _query_security_resource(path):
+    return (
+        re.fullmatch(
+            re.escape(SECURITY)
+            + r"(?:roles|internalusers|rolesmapping)/"
+            + QUERY_USER,
+            path,
+        )
+        is not None
+    )
+
+
 def _operation(method, path):
     if type(method) is not str or type(path) is not str or len(path) > 256:
         raise TransportError("catalog_transport_operation_invalid")
@@ -77,11 +133,7 @@ def _operation(method, path):
         and (
             path == "/fess.search/_mapping"
             or re.fullmatch("/" + INDEX + "/_mapping", path)
-            or re.fullmatch(
-                re.escape(SECURITY)
-                + r"(?:roles|internalusers|rolesmapping)/depositar_filtered",
-                path,
-            )
+            or _query_security_resource(path)
             or path == SECURITY + "internalusers"
         )
         or method == "POST"
@@ -93,12 +145,10 @@ def _operation(method, path):
         and (
             re.fullmatch("/" + INDEX + r"/_mapping", path)
             or re.fullmatch("/" + INDEX + r"/_doc/authorization-probe", path)
-            or re.fullmatch(
-                re.escape(SECURITY)
-                + r"(?:roles|internalusers|rolesmapping)/depositar_filtered",
-                path,
-            )
+            or _query_security_resource(path)
         )
+        or method == "DELETE"
+        and _query_security_resource(path)
     )
     if not allowed:
         raise TransportError("catalog_transport_operation_invalid")
@@ -194,7 +244,9 @@ class OpenSearchClient:
             or tick < self._last_tick
             or tick >= self._deadline
         ):
-            raise TransportError("catalog_transport_deadline_exceeded")
+            raise TransportError(
+                "catalog_transport_deadline_exceeded", transport="timeout"
+            )
         self._last_tick = tick
         return min(REQUEST_SECONDS, self._deadline - tick)
 
@@ -238,7 +290,7 @@ class OpenSearchClient:
         if (
             body is not None
             and len(body) > MAX_REQUEST_BYTES
-            or method == "GET"
+            or method in {"GET", "DELETE"}
             and body is not None
         ):
             raise TransportError("catalog_transport_payload_invalid")
@@ -255,10 +307,12 @@ class OpenSearchClient:
         ):
             raise TransportError("catalog_transport_response_invalid")
         declared = response.getheader("Content-Length")
-        if declared is not None and (
-            not declared.isdecimal() or int(declared) > MAX_RESPONSE_BYTES
-        ):
+        if declared is not None and not declared.isdecimal():
             raise TransportError("catalog_transport_response_invalid")
+        if declared is not None and int(declared) > MAX_RESPONSE_BYTES:
+            raise TransportError(
+                "catalog_transport_response_invalid", transport="too_large"
+            )
         data = bytearray()
         while not response.isclosed():
             channel.settimeout(self._remaining())
@@ -269,12 +323,18 @@ class OpenSearchClient:
                 break
             data.extend(chunk)
             if len(data) > MAX_RESPONSE_BYTES:
-                raise TransportError("catalog_transport_response_invalid")
+                raise TransportError(
+                    "catalog_transport_response_invalid", transport="too_large"
+                )
         self._remaining()
         if expired.is_set():
-            raise TransportError("catalog_transport_deadline_exceeded")
+            raise TransportError(
+                "catalog_transport_deadline_exceeded", transport="timeout"
+            )
         if declared is not None and len(data) != int(declared):
-            raise TransportError("catalog_transport_response_invalid")
+            raise TransportError(
+                "catalog_transport_response_invalid", transport="reset"
+            )
         return data
 
     def _response_value(self, response, data, expired):
@@ -295,7 +355,9 @@ class OpenSearchClient:
         _response_depth(value)
         self._remaining()
         if expired.is_set():
-            raise TransportError("catalog_transport_deadline_exceeded")
+            raise TransportError(
+                "catalog_transport_deadline_exceeded", transport="timeout"
+            )
         return response.status, value
 
     def request(
@@ -355,8 +417,11 @@ class OpenSearchClient:
             OverflowError,
             RecursionError,
             http.client.HTTPException,
-        ):
-            raise TransportError("catalog_transport_request_failed") from None
+        ) as error:
+            kind = "timeout" if expired.is_set() else failure_kind(error)
+            raise TransportError(
+                "catalog_transport_request_failed", transport=kind
+            ) from None
         finally:
             timer.cancel()
             timer.join(timeout=1)

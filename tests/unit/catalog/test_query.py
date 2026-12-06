@@ -4,9 +4,10 @@ Docker/OpenSearch."""
 from __future__ import annotations
 
 import base64
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager, nullcontext, redirect_stderr
 import copy
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -18,12 +19,13 @@ from search.operations.catalog import (
     access,
     connection,
     execution,
+    policy,
     projection,
     query,
     reuse,
     transport,
 )
-from search.operations import lifecycle
+from search.operations import cli, lifecycle
 from search.operations.shared import private_io
 from tests.unit.catalog.test_access import AccessClient
 from tests.unit.catalog.test_projection import (
@@ -172,6 +174,9 @@ class CatalogQueryTests(unittest.TestCase):
             key=lambda p: p.stat().st_mtime_ns,
         )
 
+    def archived(self, run):
+        return self.root / "query-abandoned" / run.name
+
     def provision(self):
         return query._provision(self.context, self.os_factory)
 
@@ -300,19 +305,422 @@ class CatalogQueryTests(unittest.TestCase):
         self.assertEqual([], self.client.access.admin_writes())
         self.assertEqual(2, self.cache_mock.call_count)
 
-    def test_interrupted_access_never_publishes_ready_or_auto_retries(self):
-        self.client.after_access = lambda _: (_ for _ in ()).throw(
-            ValueError("controlled-failure")
-        )
-        with self.assertRaisesRegex(access.AccessError, "transport_failed"):
+    def interrupt_before_ready(self):
+        original_write = query._write
+
+        def write(root, name, value, **kwargs):
+            if name == "complete.json":
+                raise KeyboardInterrupt
+            original_write(root, name, value, **kwargs)
+
+        with (
+            patch.object(query, "_write", side_effect=write),
+            self.assertRaises(KeyboardInterrupt),
+        ):
             self.provision()
-        self.assertIsNone(self.client.after_access)
-        self.assertFalse((self.root / "query-access/ready.json").exists())
-        self.assertFalse((self.runs()[0] / "complete.json").exists())
-        self.client.after_access = None
+        root = self.root / "query-access"
+        self.assertEqual(
+            {access.SECRET_NAME, access.BINDING_NAME},
+            {path.name for path in root.iterdir()},
+        )
+        (run,) = self.runs()
+        self.assertEqual(
+            {"started.json"}, {path.name for path in run.iterdir()}
+        )
+        return run, self.client.access.password
+
+    def test_recovery_revokes_bound_access_and_seals_new_authority(self):
+        run, old_password = self.interrupt_before_ready()
+        original_intent = (run / "started.json").read_bytes()
+        self.client.access.calls.clear()
+        ready = self.provision()
+        self.assertEqual("query-ready", ready["status"])
+        self.assertNotEqual(old_password, self.client.access.password)
+        self.assertFalse(run.exists())
+        run = self.archived(run)
+        self.assertEqual(original_intent, (run / "started.json").read_bytes())
+        self.assertEqual(
+            "abandoned", execution.read_record(run, "abandoned.json")["status"]
+        )
+        raw_client = self.client.access
+        self.assertEqual(
+            ["DELETE"] * 3 + ["PUT"] * 3,
+            [method for method, *_ in raw_client.admin_writes()],
+        )
+        self.assertEqual(
+            (401, None),
+            raw_client.request(
+                "POST",
+                "/" + INDEX + "/_search",
+                {"size": 0},
+                username=access.USER,
+                password=old_password,
+            ),
+        )
+        self.assertEqual(1, len(self.runs()))
+        with patch.object(
+            query.vectors,
+            "read_complete_evidence",
+            return_value=(self.gate, self.runtime, {}),
+        ):
+            authority = query.read_authority(self.context)
+        self.assertEqual(
+            ready["query_receipt_sha256"], authority["query_receipt_sha256"]
+        )
+
+    def test_recovery_refuses_a_changed_catalog_identity(self):
+        run, password = self.interrupt_before_ready()
+        self.gate["recipe_sha256"] = "8" * 64
+        self.client.access.calls.clear()
+        with self.assertRaisesRegex(query.RuntimeError, "identity_changed"):
+            self.provision()
+        self.assertFalse((run / "abandoned.json").exists())
+        self.assertEqual([], self.client.access.admin_writes())
+        self.assertEqual(password, self.client.access.password)
+
+    def test_recovery_preserves_multiple_matching_incomplete_runs(self):
+        first, old_password = self.interrupt_before_ready()
+        started = execution.read_record(first, "started.json")
+        second = first.parent / ("f" * 32)
+        second.mkdir(mode=0o700)
+        self.replace_record(
+            second / "started.json", {**started, "run_id": second.name}
+        )
+        self.client.access.calls.clear()
+        self.assertEqual("query-ready", self.provision()["status"])
+        for run in (first, second):
+            self.assertFalse(run.exists())
+            self.assertEqual(
+                "abandoned",
+                execution.read_record(self.archived(run), "abandoned.json")[
+                    "status"
+                ],
+            )
+        self.assertEqual(1, len(self.runs()))
+        self.assertNotEqual(old_password, self.client.access.password)
+        self.assertEqual(
+            ["DELETE"] * 3 + ["PUT"] * 3,
+            [method for method, *_ in self.client.access.admin_writes()],
+        )
+
+    def interrupt_abandonment(self, *, publish):
+        original_write = query._write
+        written = []
+
+        def write(root, name, value, **kwargs):
+            if name != "abandoned.json":
+                return original_write(root, name, value, **kwargs)
+            written.append(root)
+            if publish:
+                original_write(root, name, value, **kwargs)
+            else:
+                # Simulate a process killed while writing the private record.
+                temporary = root / (".record-" + "a" * 32)
+                temporary.touch(mode=0o600)
+                temporary.write_bytes(private_io.canonical(value)[:16])
+            raise KeyboardInterrupt
+
+        with (
+            patch.object(query, "_write", side_effect=write),
+            self.assertRaises(KeyboardInterrupt),
+        ):
+            self.provision()
+        (interrupted,) = written
+        return interrupted
+
+    def test_recovery_retries_an_interrupted_abandonment_record_write(self):
+        run, _ = self.interrupt_before_ready()
+        intent = (run / "started.json").read_bytes()
+        interrupted = self.interrupt_abandonment(publish=False)
+        self.assertEqual(1, len(list(interrupted.glob(".record-*"))))
+        self.assertEqual("query-ready", self.provision()["status"])
+        archived = self.archived(run)
+        self.assertEqual(intent, (archived / "started.json").read_bytes())
+        self.assertEqual(
+            {"started.json", "abandoned.json"},
+            {path.name for path in archived.iterdir()},
+        )
+        self.assertFalse(run.exists())
+
+    def test_recovery_retries_after_publishing_an_abandonment_record(self):
+        run, _ = self.interrupt_before_ready()
+        interrupted = self.interrupt_abandonment(publish=True)
+        receipt = (interrupted / "abandoned.json").stat()
+        self.client.access.calls.clear()
+        self.assertEqual("query-ready", self.provision()["status"])
+        self.assertEqual(
+            receipt.st_ino,
+            (self.archived(run) / "abandoned.json").stat().st_ino,
+        )
+        self.assertFalse(run.exists())
+        self.assertEqual(
+            ["PUT"] * 3,
+            [method for method, *_ in self.client.access.admin_writes()],
+        )
+
+    def test_recovery_refuses_an_unrelated_file_in_a_pending_run(self):
+        run, password = self.interrupt_before_ready()
+        unknown = run / (".record-" + "a" * 32)
+        unknown.touch(mode=0o600)
+        self.client.access.calls.clear()
         with self.assertRaisesRegex(query.RuntimeError, "recovery_required"):
             self.provision()
-        self.assertEqual(1, len(self.runs()))
+        self.assertTrue(unknown.is_file())
+        self.assertEqual(password, self.client.access.password)
+        self.assertEqual([], self.client.access.admin_writes())
+
+    def test_recovery_refuses_unrelated_temporary_contents_in_archive(self):
+        self.interrupt_before_ready()
+        interrupted = self.interrupt_abandonment(publish=False)
+        (temporary,) = interrupted.glob(".record-*")
+        temporary.write_bytes(b"unrelated private data")
+        self.client.access.calls.clear()
+        with self.assertRaisesRegex(query.RuntimeError, "recovery_required"):
+            self.provision()
+        self.assertEqual(b"unrelated private data", temporary.read_bytes())
+        self.assertFalse((interrupted / "abandoned.json").exists())
+        self.assertEqual([], self.client.access.admin_writes())
+
+    def test_recovery_refuses_an_attached_release(self):
+        run, password = self.interrupt_before_ready()
+        self.network.update(
+            Name=self.context["plan"]["project"] + "_search_backend",
+            Internal=True,
+            Attachable=False,
+            Id=self.runtime["network_id"],
+            Labels={
+                "com.docker.compose.project": self.context["plan"]["project"]
+            },
+        )
+        self.network["Containers"]["8" * 64] = {"IPv4Address": "172.19.0.8/16"}
+        self.client.access.calls.clear()
+
+        def observed(context, images, *, include_snapshot):
+            policy.validate_runtime(
+                context["plan"],
+                context["compose"],
+                images,
+                self.containers,
+                self.network,
+            )
+            return self.snapshot(
+                context, images, include_snapshot=include_snapshot
+            )
+
+        with (
+            patch.object(
+                policy,
+                "validate_core_containers",
+                return_value=self.runtime["container_ids"],
+            ),
+            patch.object(execution, "inspect_runtime", side_effect=observed),
+            self.assertRaisesRegex(
+                query.RuntimeError, "network_peers_changed"
+            ),
+        ):
+            self.provision()
+        self.assertFalse((run / "abandoned.json").exists())
+        self.assertEqual([], self.client.access.calls)
+        self.assertEqual(password, self.client.access.password)
+
+    def test_recovery_can_retry_after_losing_the_user_deletion_reply(self):
+        run, password = self.interrupt_before_ready()
+
+        def lose_reply(kind):
+            if kind == "internalusers":
+                raise ConnectionResetError("synthetic dropped reply")
+
+        self.client.access.after_delete = lose_reply
+        with self.assertRaisesRegex(access.AccessError, "transport_failed"):
+            self.provision()
+        self.assertFalse((run / "abandoned.json").exists())
+        self.assertEqual({"roles"}, set(self.client.access.values))
+        self.assertEqual(
+            password,
+            (self.root / "query-access" / access.SECRET_NAME)
+            .read_text()
+            .strip(),
+        )
+        self.client.access.after_delete = None
+        self.assertEqual("query-ready", self.provision()["status"])
+        self.assertTrue((self.archived(run) / "abandoned.json").exists())
+
+    def test_recovery_refuses_a_remote_user_with_a_different_password(self):
+        run, _ = self.interrupt_before_ready()
+        self.client.access.password = "f" * 64
+        self.client.access.calls.clear()
+        with self.assertRaisesRegex(query.RuntimeError, "recovery_required"):
+            self.provision()
+        self.assertFalse((run / "abandoned.json").exists())
+        self.assertEqual([], self.client.access.admin_writes())
+
+    def test_recovery_revokes_partial_grant_before_creating_a_new_identity(
+        self,
+    ):
+        self.client.access.fail_put = "rolesmapping"
+        with self.assertRaisesRegex(access.AccessError, "provision_failed"):
+            self.provision()
+        old_password = self.client.access.password
+        self.assertEqual(
+            {"roles", "internalusers"}, set(self.client.access.values)
+        )
+        self.assertFalse(
+            (self.root / "query-access" / access.BINDING_NAME).exists()
+        )
+        self.client.access.fail_put = None
+        self.assertEqual("query-ready", self.provision()["status"])
+        self.assertNotEqual(old_password, self.client.access.password)
+        self.assertEqual(
+            ["PUT"] * 3 + ["DELETE"] * 2 + ["PUT"] * 3,
+            [method for method, *_ in self.client.access.admin_writes()],
+        )
+
+    def test_recovery_preserves_unpublished_completion_record(
+        self,
+    ):
+        original_write = query._write
+
+        def write(root, name, value, **kwargs):
+            if name == "ready.json":
+                raise KeyboardInterrupt
+            return original_write(root, name, value, **kwargs)
+
+        with (
+            patch.object(query, "_write", side_effect=write),
+            self.assertRaises(KeyboardInterrupt),
+        ):
+            self.provision()
+        (run,) = self.runs()
+        original_complete = execution.read_record(run, "complete.json")
+        original_bytes = (run / "complete.json").read_bytes()
+        self.assertEqual("query-ready", self.provision()["status"])
+        self.assertFalse(run.exists())
+        run = self.archived(run)
+        self.assertEqual(original_bytes, (run / "complete.json").read_bytes())
+        self.assertEqual(
+            original_complete, execution.read_record(run, "complete.json")
+        )
+        self.assertEqual(
+            execution.digest_record(original_complete),
+            execution.read_record(run, "abandoned.json")["complete_sha256"],
+        )
+
+    def test_recovery_of_read_only_repeat_keeps_the_sealed_credential(self):
+        original = self.provision()
+        password = self.client.access.password
+        self.client.access.calls.clear()
+        with (
+            patch.object(
+                query, "_verify_final_state", side_effect=KeyboardInterrupt
+            ),
+            self.assertRaises(KeyboardInterrupt),
+        ):
+            self.provision()
+        pending = next(
+            path for path in self.runs() if path.name != original["run_id"]
+        )
+        self.assertEqual("query-ready", self.provision()["status"])
+        self.assertEqual(password, self.client.access.password)
+        self.assertEqual([], self.client.access.admin_writes())
+        self.assertFalse(pending.exists())
+        self.assertTrue((self.archived(pending) / "abandoned.json").is_file())
+
+    def test_mapping_timeout_receipt(self):
+        self.assert_projection_failure_receipt(
+            "PUT",
+            "_mapping",
+            TimeoutError("private upstream"),
+            "mapping",
+            "timeout",
+        )
+
+    def test_bulk_connection_refused_receipt(self):
+        self.assert_projection_failure_receipt(
+            "POST",
+            "_bulk",
+            ConnectionRefusedError("private upstream"),
+            "update",
+            "refused",
+        )
+
+    def test_refresh_connection_reset_receipt(self):
+        self.assert_projection_failure_receipt(
+            "POST",
+            "_refresh",
+            ConnectionResetError("private upstream"),
+            "refresh",
+            "reset",
+        )
+
+    def test_inventory_response_too_large_receipt(self):
+        error = transport.TransportError("private upstream")
+        error.transport = "too_large"
+        self.assert_projection_failure_receipt(
+            "POST",
+            "_search",
+            error,
+            "verify",
+            "too_large",
+        )
+
+    def test_unclassified_transport_failure_receipt(self):
+        self.assert_projection_failure_receipt(
+            "GET",
+            "_mapping",
+            ValueError("private upstream"),
+            "mapping",
+            "other",
+        )
+
+    def test_cli_omits_unrecognized_projection_diagnostics(self):
+        error = projection.ProjectionError(
+            "catalog_projection_transport_failed"
+        )
+        for phase, transport_kind in (
+            ("private upstream", "timeout"),
+            ("mapping", "private upstream"),
+            ("mapping", ["timeout"]),
+        ):
+            with self.subTest(phase=phase, transport=transport_kind):
+                error.phase, error.transport = phase, transport_kind
+                report = cli._failure_report(error, "prepare-query")
+                self.assertEqual(
+                    "catalog_projection_transport_failed", report["error_code"]
+                )
+                self.assertNotIn("phase", report)
+                self.assertNotIn("transport", report)
+
+    def assert_projection_failure_receipt(
+        self, method, endpoint, failure, phase, kind
+    ):
+        downstream = self.client.request
+
+        def request(action, path, payload=None, **kwargs):
+            if action == method and path.endswith("/" + endpoint):
+                raise failure
+            return downstream(action, path, payload, **kwargs)
+
+        stderr = io.StringIO()
+        with (
+            patch("search.operations.config.load_config"),
+            patch.object(self.client, "request", side_effect=request),
+            patch.object(
+                lifecycle,
+                "prepare_query",
+                side_effect=lambda _: self.provision(),
+            ),
+            redirect_stderr(stderr),
+        ):
+            self.assertEqual(
+                1, cli.main(["--config", "fixture.json", "prepare-query"])
+            )
+        report = json.loads(stderr.getvalue())
+        self.assertEqual(
+            "catalog_projection_transport_failed", report["error_code"]
+        )
+        self.assertEqual(phase, report["phase"])
+        self.assertEqual(kind, report["transport"])
+        self.assertNotIn("private upstream", stderr.getvalue())
 
     def test_checkpoint_gate_blocks_before_credentials_or_query_files(self):
         self.gate_mock.side_effect = query.RuntimeError(

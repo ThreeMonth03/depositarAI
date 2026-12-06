@@ -2,9 +2,8 @@
 
 The lifecycle caller holds the product lock. This facade owns the catalog lock,
 binds transports to the same validated Docker snapshot, and records intent
-before
-any projection/account write. An incomplete run requires operator recovery;
-neither passwords nor remote identities are rotated or retried automatically.
+before any projection/account write. A matching incomplete run can be
+abandoned under the same locks after revoking its unsealed query access.
 """
 
 from __future__ import annotations
@@ -12,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import os
 import re
+import stat
 import uuid
 
 from search.catalog.inventory import InventorySnapshot
@@ -26,7 +26,7 @@ from search.operations.catalog import (
     vectors,
 )
 from search.operations.catalog.policy import RuntimeError
-from search.operations.catalog.transport import OpenSearchClient
+from search.operations.catalog.transport import OpenSearchClient, failure_kind
 from search.operations.shared import private_io
 from search.operations.shared import phase_timer
 from search.operations.shared.source_identity import require_clean_revision
@@ -35,7 +35,18 @@ from search.planning import index_filters
 
 MAX_RUNS = 128
 MAX_RECORD_BYTES = 32 * 1024
+RUN_ID = re.compile(r"[0-9a-f]{32}")
+RECORD_TEMP = re.compile(r"\.record-[0-9a-f]{32}")
+ARCHIVE_NAME = "query-abandoned"
+ABANDONED = "abandoned.json"
+RUN_RECEIPTS = {"started.json", "complete.json"}
 QUERY_FILES = {access.SECRET_NAME, access.BINDING_NAME, "ready.json"}
+PROJECTION_PHASES = {
+    "_mapping": "mapping",
+    "_bulk": "update",
+    "_refresh": "refresh",
+    "_search": "verify",
+}
 VECTOR_FIELDS = {
     "schema_version",
     "status",
@@ -54,6 +65,32 @@ VECTOR_FIELDS = {
 
 def _read(root, name):
     return execution.read_record(root, name)
+
+
+class _ProjectionRequests:
+    """Classify failures before the sealed projection code sanitizes them."""
+
+    def __init__(self, client):
+        self.client = client
+        self.failure = None
+
+    def request(self, method, path, payload=None, **kwargs):
+        phase = PROJECTION_PHASES[path.rsplit("/", 1)[-1]]
+        with phase_timer.phase("query_" + phase):
+            try:
+                return self.client.request(method, path, payload, **kwargs)
+            except Exception as error:
+                self.failure = (phase, failure_kind(error))
+                raise
+
+    def run(self, operation, *args):
+        self.failure = None
+        try:
+            return operation(self, *args)
+        except projection.ProjectionError as error:
+            if self.failure is not None:
+                error.phase, error.transport = self.failure
+            raise
 
 
 def _write(root, name, value, *, replace=False):
@@ -164,41 +201,189 @@ def _credentials(root, bundle, index):
 
 
 def _history(
-    root, identity, scan, bundle, credential_hashes, *, reserve=False
+    root, identity, scan, bundle, credential_hashes, *, recovering=False
 ):
     runs = [path for path in root.iterdir() if path.name != "identity.json"]
-    if (len(runs) > MAX_RUNS or reserve and len(runs) == MAX_RUNS) or any(
-        re.fullmatch(r"[0-9a-f]{32}", path.name) is None for path in runs
+    if len(runs) > MAX_RUNS or any(
+        RUN_ID.fullmatch(path.name) is None for path in runs
     ):
         raise RuntimeError("catalog_query_history_invalid_or_full")
+    completed_runs, pending = 0, []
     for path in runs:
-        fd = private_io.open_directory(path)
-        try:
-            names = set(os.listdir(fd))
-        finally:
-            os.close(fd)
-        if names != {"started.json", "complete.json"}:
-            raise RuntimeError("catalog_query_recovery_required")
-        started, completed = (
-            _read(path, "started.json"),
-            _read(path, "complete.json"),
-        )
-        if (
-            type(started) is not dict
-            or set(started) != {"identity", "run_id"}
-            or not projection.same_json(started["identity"], identity)
-            or started["run_id"] != path.name
-            or type(completed) is not dict
-            or set(completed)
-            != {"started_sha256", "credential_sha256", "reports"}
-            or completed["started_sha256"] != execution.digest_record(started)
-            or not projection.same_json(
-                completed["credential_sha256"], credential_hashes
-            )
+        started, completed, _ = _history_run(path, identity)
+        if completed is not None:
+            _completed_evidence(completed, started, identity, scan, bundle)
+        if completed is None or credential_hashes is None:
+            pending.append((path, started, completed))
+        elif not projection.same_json(
+            completed["credential_sha256"], credential_hashes
         ):
             raise RuntimeError("catalog_query_receipt_changed")
-        _reports(identity, scan, completed["reports"], bundle)
-    return len(runs)
+        else:
+            completed_runs += 1
+    if pending and not recovering:
+        raise RuntimeError("catalog_query_recovery_required")
+    return completed_runs, pending
+
+
+def _history_run(path, identity, *, archived=False):
+    fd = private_io.open_directory(path)
+    try:
+        names = set(os.listdir(fd))
+        extra = names - RUN_RECEIPTS
+        if "started.json" not in names or (extra and not archived):
+            raise RuntimeError("catalog_query_recovery_required")
+        started = _read(path, "started.json")
+        if not projection.same_json(
+            started, {"identity": identity, "run_id": path.name}
+        ):
+            raise RuntimeError("catalog_query_receipt_changed")
+        completed = _history_record(path, names, "complete.json")
+        private_io.verify_directory(fd, path)
+        return started, completed, extra
+    finally:
+        os.close(fd)
+
+
+def _history_record(path, names, name):
+    if name not in names:
+        return None
+    value = _read(path, name)
+    if type(value) is not dict:
+        raise RuntimeError("catalog_query_receipt_changed")
+    return value
+
+
+def _completed_evidence(completed, started, identity, scan, bundle):
+    hashes = completed.get("credential_sha256")
+    if (
+        set(completed) != {"started_sha256", "credential_sha256", "reports"}
+        or completed["started_sha256"] != execution.digest_record(started)
+        or type(hashes) is not dict
+        or set(hashes) != {access.SECRET_NAME, access.BINDING_NAME}
+        or any(
+            type(value) is not str
+            or re.fullmatch(r"[0-9a-f]{64}", value) is None
+            for value in hashes.values()
+        )
+    ):
+        raise RuntimeError("catalog_query_receipt_changed")
+    _reports(identity, scan, completed["reports"], bundle)
+
+
+def _abandoned_record(started, completed):
+    return {
+        "status": "abandoned",
+        "started_sha256": execution.digest_record(started),
+        "complete_sha256": (
+            execution.digest_record(completed)
+            if completed is not None
+            else None
+        ),
+    }
+
+
+def _archived_runs(history, identity, scan, bundle, active_count):
+    archive = history.with_name(ARCHIVE_NAME)
+    try:
+        fd = private_io.open_directory(archive)
+    except FileNotFoundError:
+        names = []
+    else:
+        try:
+            names = os.listdir(fd)
+            private_io.verify_directory(fd, archive)
+        finally:
+            os.close(fd)
+    if active_count + len(names) >= MAX_RUNS or any(
+        RUN_ID.fullmatch(name) is None for name in names
+    ):
+        raise RuntimeError("catalog_query_history_invalid_or_full")
+    if set(names).intersection(path.name for path in history.iterdir()):
+        raise RuntimeError("catalog_query_receipt_changed")
+
+    unfinished = []
+    for name in names:
+        path = archive / name
+        started, completed, extra = _history_run(path, identity, archived=True)
+        if completed is not None:
+            _completed_evidence(completed, started, identity, scan, bundle)
+        record = _abandoned_record(started, completed)
+        if _has_abandonment(path, record, extra):
+            continue
+        unfinished.append((path, record, next(iter(extra), None)))
+    return archive, unfinished
+
+
+def _has_abandonment(path, record, extra):
+    if extra == {ABANDONED}:
+        if not projection.same_json(_read(path, ABANDONED), record):
+            raise RuntimeError("catalog_query_receipt_changed")
+        return True
+    if extra and (
+        len(extra) != 1 or RECORD_TEMP.fullmatch(next(iter(extra))) is None
+    ):
+        raise RuntimeError("catalog_query_recovery_required")
+    return False
+
+
+def _remove_abandonment_temp(path, name, record):
+    fd = private_io.open_directory(path)
+    try:
+        encoded = private_io.canonical(record)
+        info = os.stat(name, dir_fd=fd, follow_symlinks=False)
+        if (
+            not stat.S_ISREG(info.st_mode)
+            or stat.S_IMODE(info.st_mode) != 0o600
+            or info.st_uid != os.geteuid()
+            or info.st_nlink != 1
+            or info.st_size > len(encoded)
+        ):
+            raise RuntimeError("catalog_query_recovery_required")
+        if info.st_size and not encoded.startswith(
+            private_io.read_file(fd, name, mode=0o600, max_bytes=len(encoded))
+        ):
+            raise RuntimeError("catalog_query_recovery_required")
+        private_io.verify_directory(fd, path)
+        os.unlink(name, dir_fd=fd)
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def _finish_abandonment(path, record, temporary=None):
+    # Only abandonment writes inside an archived run. The temporary may be
+    # empty or partial after a process death. Replace publishes the marker
+    # without a window where it and the temporary are hard links.
+    if temporary is not None:
+        _remove_abandonment_temp(path, temporary, record)
+    _write(path, ABANDONED, record, replace=True)
+
+
+def _archive_run(path, archive, record):
+    source_fd = private_io.open_directory(path.parent)
+    try:
+        archive_fd = private_io.open_directory(archive, create=True)
+        try:
+            private_io.verify_directory(source_fd, path.parent)
+            private_io.verify_directory(archive_fd, archive)
+            if path.name in os.listdir(archive_fd):
+                raise RuntimeError("catalog_query_receipt_changed")
+            # Move the original directory out of the legacy reader's scan
+            # before writing the new record format.
+            os.rename(
+                path.name,
+                path.name,
+                src_dir_fd=source_fd,
+                dst_dir_fd=archive_fd,
+            )
+            os.fsync(archive_fd)
+            os.fsync(source_fd)
+        finally:
+            os.close(archive_fd)
+    finally:
+        os.close(source_fd)
+    _finish_abandonment(archive / path.name, record)
 
 
 def _sealed_scan(context, gate, identity):
@@ -335,19 +520,17 @@ def _read_sealed_ready(root):
         type(ready) is not dict
         or set(ready) != {"identity", "run_id", "complete_sha256"}
         or type(ready["run_id"]) is not str
-        or re.fullmatch(r"[0-9a-f]{32}", ready["run_id"]) is None
+        or RUN_ID.fullmatch(ready["run_id"]) is None
     ):
         raise RuntimeError("catalog_query_receipt_changed")
     return ready
 
 
 def _read_sealed_complete(context, history, identity, scan, hashes, ready):
-    if _history(history, identity, scan, context["bundle"], hashes) < 1:
-        raise RuntimeError("catalog_query_receipt_changed")
-    complete = _read(history / ready["run_id"], "complete.json")
-    if ready["complete_sha256"] != execution.digest_record(complete):
-        raise RuntimeError("catalog_query_receipt_changed")
-    return complete
+    completed_runs, _ = _history(
+        history, identity, scan, context["bundle"], hashes
+    )
+    return _require_ready_receipt(history, identity, ready, completed_runs)
 
 
 def _authority_identity(context, identity, runtime, projected, indexed):
@@ -522,6 +705,15 @@ def _export_client(
 
 
 def _provision(context, opensearch_factory):
+    with (
+        phase_timer.recording() as timings,
+        phase_timer.phase("prepare_query"),
+    ):
+        result = _provision_recorded(context, opensearch_factory)
+    return {**result, "phase_timings": timings}
+
+
+def _provision_recorded(context, opensearch_factory):
     gate = vectors.verify_complete(context)
     runtime, images = execution.require_runtime(context)
     before = execution.digest_record((runtime, images))
@@ -530,27 +722,39 @@ def _provision(context, opensearch_factory):
     peers = connection.peers(context, runtime, images)
     admin, ca = connection.materials(context)
     client = opensearch_factory(peers["opensearch-search"], ca, admin)
-    scan = projection.verify_vectors(client, context["bundle"])
+    requests = _ProjectionRequests(client)
+    scan = requests.run(projection.verify_vectors, context["bundle"])
     identity = _identity(context, gate, scan)
     root, history = _query_directories(context)
     _bind_query_identity(root, history, identity)
     ready, hashes = _read_query_ready(context, root, identity)
-    completed_runs = _history(
-        history, identity, scan, context["bundle"], hashes, reserve=True
+    completed_runs, pending = _history(
+        history, identity, scan, context["bundle"], hashes, recovering=True
     )
     _require_ready_receipt(history, identity, ready, completed_runs)
-    # Recheck the peer/security proof immediately before publishing write
-    # intent.
-    if _runtime_changed(context, before, runtime, images, peers):
+    archive, unfinished = _archived_runs(
+        history,
+        identity,
+        scan,
+        context["bundle"],
+        completed_runs + len(pending),
+    )
+    # Recheck the peer/security proof before modifying the query evidence.
+    if _runtime_changed(
+        context, before, runtime, images, peers
+    ) or _source_revision_changed(context):
         raise RuntimeError("catalog_query_runtime_changed")
+    for path, record, temporary in unfinished:
+        _finish_abandonment(path, record, temporary)
+    _recover_run(requests, context, root, identity, ready, pending, archive)
     run_id, run_root, started = _publish_intent(history, identity)
-    projected, indexed = _run_reports(client, context, identity, root, ready)
+    projected, indexed = _run_reports(requests, context, identity, root, ready)
 
     reports = {"projection": projected, "access": indexed}
     _reports(identity, scan, reports, context["bundle"])
     observed_hashes = _observe_credentials(context, root, identity, hashes)
     after_scan = _verify_final_state(
-        client, context, root, identity, scan, gate, projected, indexed
+        requests, context, root, identity, scan, gate, projected, indexed
     )
     if _runtime_changed(
         context, before, runtime, images, peers
@@ -591,9 +795,10 @@ def _provision(context, opensearch_factory):
         credential_hashes=observed_hashes,
         index=identity["index"],
     )
-    cache = reuse.export(
-        context, export_client, after_scan, _read(root, "ready.json")
-    )
+    with phase_timer.phase("query_export"):
+        cache = reuse.export(
+            context, export_client, after_scan, _read(root, "ready.json")
+        )
     return {
         **identity,
         "status": "query-ready",
@@ -628,7 +833,11 @@ def _bind_query_identity(root, history, identity):
     try:
         saved = _read(history, "identity.json")
     except FileNotFoundError:
-        if list(root.iterdir()) or list(history.iterdir()):
+        if (
+            list(root.iterdir())
+            or list(history.iterdir())
+            or os.path.lexists(history.with_name(ARCHIVE_NAME))
+        ):
             raise RuntimeError("catalog_query_orphan_evidence")
         _write(history, "identity.json", identity)
     else:
@@ -639,12 +848,8 @@ def _bind_query_identity(root, history, identity):
 def _read_query_ready(context, root, identity):
     """Return the existing ready receipt and credential hashes, if any."""
     try:
-        ready = _read(root, "ready.json")
+        ready = _read_sealed_ready(root)
     except FileNotFoundError:
-        ready = None
-    if ready is None:
-        if list(root.iterdir()):
-            raise RuntimeError("catalog_query_recovery_required")
         return None, None
     if set(path.name for path in root.iterdir()) != QUERY_FILES:
         raise RuntimeError("catalog_query_inventory_changed")
@@ -653,19 +858,160 @@ def _read_query_ready(context, root, identity):
 
 
 def _require_ready_receipt(history, identity, ready, completed_runs):
-    if ready is not None and (
-        type(ready) is not dict
-        or set(ready) != {"identity", "run_id", "complete_sha256"}
-        or not projection.same_json(ready["identity"], identity)
-        or type(ready["run_id"]) is not str
-        or re.fullmatch(r"[0-9a-f]{32}", ready["run_id"]) is None
-        or completed_runs < 1
-        or ready["complete_sha256"]
-        != execution.digest_record(
-            _read(history / ready["run_id"], "complete.json")
-        )
+    if ready is None:
+        return None
+    path = history / ready["run_id"]
+    if completed_runs < 1 or not projection.same_json(
+        ready["identity"], identity
     ):
         raise RuntimeError("catalog_query_receipt_changed")
+    complete = _read(path, "complete.json")
+    if ready["complete_sha256"] != execution.digest_record(complete):
+        raise RuntimeError("catalog_query_receipt_changed")
+    return complete
+
+
+def _recover_run(requests, context, root, identity, ready, pending, archive):
+    if not pending:
+        if ready is None and list(root.iterdir()):
+            raise RuntimeError("catalog_query_recovery_required")
+        return
+    if ready is None:
+        unpublished = [
+            complete for _, _, complete in pending if complete is not None
+        ]
+        if len(unpublished) > 1:
+            raise RuntimeError("catalog_query_recovery_required")
+        with phase_timer.phase("query_revoke"):
+            _revoke_access(
+                requests.client,
+                context["bundle"],
+                root,
+                identity,
+                next(iter(unpublished), None),
+            )
+        # A lost bulk or refresh reply can leave writes invisible to search.
+        # Refresh before reading sequence numbers for the next bulk.
+        response = requests.run(
+            projection._ok, "POST", "/" + identity["index"] + "/_refresh"
+        )
+        projection.require_complete_shards(response)
+    # Runs begun with existing ready evidence are read-only. Keep that
+    # authority and its credentials when abandoning a repeat verification.
+    for path, started, completed in pending:
+        _archive_run(path, archive, _abandoned_record(started, completed))
+
+
+def _recovery_password(fd, root, bundle, index):
+    names = set(os.listdir(fd))
+    if not names:
+        return None
+    if names == {access.SECRET_NAME, access.BINDING_NAME}:
+        return access._local(
+            fd, root, access._binding(bundle, index), require_complete=True
+        )
+    if names != {access.SECRET_NAME}:
+        raise RuntimeError("catalog_query_recovery_required")
+    raw = private_io.read_file(
+        fd, access.SECRET_NAME, mode=0o600, max_bytes=65
+    )
+    if re.fullmatch(rb"[0-9a-f]{64}\n", raw) is None:
+        raise RuntimeError("catalog_query_secret_invalid")
+    return raw[:-1].decode("ascii")
+
+
+def _old_query_status(client, index, password):
+    status, _ = access._request(
+        client,
+        "POST",
+        "/" + index + "/_search",
+        {"size": 0},
+        username=access.USER,
+        password=password,
+    )
+    return status
+
+
+def _prove_revocable(client, index, password, remote):
+    if not any(value is not None for value in remote.values()):
+        return
+    if password is None:
+        raise RuntimeError("catalog_query_recovery_required")
+    # A crash can leave any prefix of the three provisioning or deletion
+    # calls. Validate each surviving object against the same closed policy.
+    defaults = {
+        "roles": access.role_definition(index),
+        "internalusers": {"backend_roles": []},
+        "rolesmapping": {
+            "users": [access.USER],
+            "backend_roles": [],
+            "hosts": [],
+        },
+    }
+    access._verify_remote(
+        {
+            kind: defaults[kind] if value is None else value
+            for kind, value in remote.items()
+        },
+        index,
+    )
+    if remote["internalusers"] is not None and _old_query_status(
+        client, index, password
+    ) not in {200, 403}:
+        raise RuntimeError("catalog_query_recovery_required")
+
+
+def _revoke_access(client, bundle, root, identity, completed):
+    """Revoke the journaled credential, retaining it until denial is proved."""
+    fd = private_io.open_directory(root)
+    try:
+        index = identity["index"]
+        password = _recovery_password(fd, root, bundle, index)
+        if completed is not None and password is not None:
+            digest = hashlib.sha256(
+                (password + "\n").encode("ascii")
+            ).hexdigest()
+            if digest != completed["credential_sha256"][access.SECRET_NAME]:
+                raise RuntimeError("catalog_query_secret_changed")
+        remote = access._remote(client)
+        _prove_revocable(client, index, password, remote)
+        _delete_query_access(client, index, password, remote)
+        _remove_local_access(fd, root, bundle, index, password)
+    finally:
+        os.close(fd)
+
+
+def _delete_query_access(client, index, password, remote):
+    # Revoke the grant and then the user before removing the role. Read back
+    # absence and authentication denial even if a prior DELETE already ran.
+    for kind in reversed(access.KINDS):
+        if remote[kind] is not None:
+            status, _ = access._request(
+                client,
+                "DELETE",
+                access.SECURITY_PATH + kind + "/" + access.USER,
+            )
+            if status not in {200, 404}:
+                raise RuntimeError("catalog_query_recovery_required")
+    if any(value is not None for value in access._remote(client).values()) or (
+        password is not None
+        and _old_query_status(client, index, password) != 401
+    ):
+        raise RuntimeError("catalog_query_recovery_required")
+
+
+def _remove_local_access(fd, root, bundle, index, password):
+    private_io.verify_directory(fd, root)
+    if _recovery_password(fd, root, bundle, index) != password:
+        raise RuntimeError("catalog_query_secret_changed")
+    # If cleanup is interrupted, a remaining secret can still prove denial.
+    for name in (access.BINDING_NAME, access.SECRET_NAME):
+        try:
+            os.unlink(name, dir_fd=fd)
+        except FileNotFoundError:
+            pass
+        os.fsync(fd)
+    private_io.verify_directory(fd, root)
 
 
 def _publish_intent(history, identity):
@@ -678,19 +1024,22 @@ def _publish_intent(history, identity):
     return run_id, run_root, started
 
 
-def _run_reports(client, context, identity, root, ready):
+@phase_timer.timed("query_provision_or_verify")
+def _run_reports(requests, context, identity, root, ready):
     """Provision a first run; a ready repeat only verifies, never writes."""
     if ready is None:
-        projected = projection.provision_projection(client, context["bundle"])
+        projected = requests.run(
+            projection.provision_projection, context["bundle"]
+        )
         indexed = access.provision_access(
-            client, context["bundle"], identity["index"], root
+            requests.client, context["bundle"], identity["index"], root
         )
     else:
-        projected = projection.verify_projection(
-            client, context["bundle"], identity["index"]
+        projected = requests.run(
+            projection.verify_projection, context["bundle"], identity["index"]
         )
         indexed = access.verify_access(
-            client, context["bundle"], identity["index"], root
+            requests.client, context["bundle"], identity["index"], root
         )
     return projected, indexed
 
@@ -704,25 +1053,26 @@ def _observe_credentials(context, root, identity, hashes):
     return observed_hashes
 
 
+@phase_timer.timed("query_final_state")
 def _verify_final_state(
-    client, context, root, identity, scan, gate, projected, indexed
+    requests, context, root, identity, scan, gate, projected, indexed
 ):
     """Return the vector scan after projection, access and gate recheck."""
     # A valid vector scan alone also permits absent projection fields. Recheck
     # their strict mapping/content and query privilege boundaries before
     # publishing any completion authority.
-    final_projection = projection.verify_projection(
-        client, context["bundle"], identity["index"]
+    final_projection = requests.run(
+        projection.verify_projection, context["bundle"], identity["index"]
     )
     final_access = access.verify_access(
-        client, context["bundle"], identity["index"], root
+        requests.client, context["bundle"], identity["index"], root
     )
     if not projection.same_json(
         final_projection, {**projected, "projection_updated_count": 0}
     ) or not projection.same_json(final_access, {**indexed, "created": False}):
         raise RuntimeError("catalog_query_permissions_or_projection_changed")
-    after_scan = projection.verify_vectors(
-        client, context["bundle"], identity["index"]
+    after_scan = requests.run(
+        projection.verify_vectors, context["bundle"], identity["index"]
     )
     if not projection.same_json(scan, after_scan) or not projection.same_json(
         gate, vectors.verify_complete(context)
