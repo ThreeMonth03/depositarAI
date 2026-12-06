@@ -2,9 +2,11 @@
 boundary.
 """
 
+import asyncio
 from pathlib import Path
 import os
 
+from search.api.shared.admission import FairQueue
 from search.api.shared.backend import BackendFailure
 from search.api.shared.config import Settings
 from search.api.conversation.calendar import calendar_text
@@ -106,8 +108,16 @@ def _relevance_plan(payload):
     return None if topic is None else {**PLAN, "topic": topic}
 
 
+# A turn with this text holds the only search slot for HOLD_SECONDS, so a
+# browser test can see the plain search a full line answers with.
+HOLD = "佔用名額"
+HOLD_SECONDS = 6
+
+
 class Backend(ConversationFixture):
     async def call(self, operation, payload, timeout):
+        if operation == "scope" and HOLD in payload["query"]:
+            await asyncio.sleep(HOLD_SECONDS)
         score = RELEVANCE_TOPICS.get(payload.get("query"))
         if operation == "rerank" and score is not None:
             return rank_scores(
@@ -133,6 +143,8 @@ def conversation():
     return gpu_app(
         Settings("a" * 40, "b" * 64, Path("/catalog"), path, True, 20),
         Backend(),
+        # A short wait, so a turn behind HOLD turns plain within the test.
+        queue=FairQueue(wait_seconds=2),
     )
 
 

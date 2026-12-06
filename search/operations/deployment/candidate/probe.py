@@ -243,6 +243,9 @@ try:
             and (type(result["search"]) is not dict or """
     r"""result["search"].get("revision") != revision))):
         raise ProbeError("shared_backend_query_identity_changed")
+    # A degraded plain search ran no model: report it as busy.
+    if result.get("status") == "degraded":
+        raise ProbeError("shared_backend_query_busy")
     if result.get("status") not in {"ok", "rejected", """
     r""""clarification_required"}:
         raise ProbeError("shared_backend_query_failed")

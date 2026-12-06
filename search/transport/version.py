@@ -9,4 +9,7 @@
 #    and card labels.
 # 10: plans carry the Chinese topic that ranks Chinese metadata when the
 #     topic is written in another language.
-CONVERSATION_CONTRACT_VERSION = 10
+# 11: a turn the waiting line cannot take returns status degraded: a plain
+#     search of the latest text with no conditions, reranking or overview,
+#     keeping the state.
+CONVERSATION_CONTRACT_VERSION = 11

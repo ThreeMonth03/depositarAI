@@ -27,8 +27,10 @@ HTTP 層使用 Django／DRF，非同步工作由 ADRF view 呼叫既有對話與
 搜尋在 API 內排隊：一次執行一輪，其餘依到達順序在有上限的隊伍中等待，
 每個 client 最多一個位置。網站以 `X-Depositar-Client: <64 位小寫 hex>` 傳入
 它自行產生的不透明 client 鍵；格式不符回 400。其他可信呼叫端可以省略，
-省略者共用同一個位置。等待時間計入 120 秒總期限，回應的 `timing_ms.queue`
-是排隊毫秒數。容量、身分鍵與調整方式見[搜尋容量](development/SEARCH_CAPACITY.md)。
+省略者共用同一個位置。公眾入口回報來源網段時，網站另以
+`X-Depositar-Client-Network: <64 位小寫 hex>` 傳入網段的不透明鍵，同一網段只占
+一個等待位置；格式不符同樣回 400。隊伍收不下或等待逾時的一輪改回 `degraded` 一般搜尋。
+等待時間計入 120 秒總期限，回應的 `timing_ms.queue` 是排隊毫秒數。容量、身分鍵與調整方式見[搜尋容量](development/SEARCH_CAPACITY.md)。
 JSON 內容以 UTF-8 解碼；只有 POST 接受 body，其他方法的 body 必須為空。
 
 API 不提供公開 Swagger UI；request／response 型別以
@@ -38,8 +40,8 @@ API 不提供公開 Swagger UI；request／response 型別以
 API 與 BFF 共用嚴格的回應型別。變更契約時，兩者須協調切換；回退也須選回
 對應的 API 與 BFF。不要只更新其中一端，再把回應驗證失敗當成暫時網路問題。
 
-`/v1/version` 的整數 `conversation_contract_version` 目前為 `10`，表示使用目前的
-`TurnRequest`／`TurnResponse`：格式條件是下述的 `{mode, include, exclude}` 群組，
+`/v1/version` 的整數 `conversation_contract_version` 目前為 `11`，表示使用目前的
+`TurnRequest`／`TurnResponse`（第 11 版加入 `degraded` 狀態）：格式條件是下述的 `{mode, include, exclude}` 群組，
 資料集卡片必須包含 `temporal_coverage`、`resource_context` 與 `condition_parts`，
 搜尋結果必須包含 `relevant_count`（見下方「結果相關性」），並提供
 `POST /v1/overview`（見下方「AI 摘要」，`/v1/version` 的 `dataset_overview` 為 `true`）。
@@ -167,6 +169,7 @@ AND 合併，卡片的 `condition_parts` 另列 `extensions`。
 | `clarification_required` | 顯示問題，保存待澄清輸入；不要自行猜測條件。 |
 | `rejected` | 顯示拒絕原因，沿用回傳的既有條件。 |
 | `unavailable` | 暫時無法完成，HTTP 503；不要提交這一輪狀態。 |
+| `degraded` | 隊伍收不下這輪，改以本輪原文做一般搜尋；若本輪只是對待澄清起訖順序說「是」，或只表示不限時間（與上述固定說法相同），則改搜待澄清的原句（確認起訖時已排好順序）。只有文字與向量檢索，沒有條件、reranker、AI 摘要或 `plan`，`applied_conditions` 與 `relevant_count` 為 `null`。回傳的 `state` 與請求相同；顯示結果並提示使用者條件暫不套用。這輪已執行，不是 busy。 |
 
 `search` 包含資料集卡片、解析／套用條件、實際參考時間、排序及降級資訊。
 需要澄清時，使用對話層的 `status`、`message` 與 `reason`；不另在檢索結果保存
@@ -271,7 +274,7 @@ PDF 的 `columns` 為空，`excerpt` 是同一份正規化索引文字的前 320
 |---|---|
 | 400／408／411／413／415／422 | 修正格式、長度、欄位或時區；不要原樣重送。 |
 | 401 | 檢查後端 key，不把 key 或驗證細節交給瀏覽器。 |
-| 429 | 隊伍已滿、同一 client 已有搜尋在排隊或執行，或等待逾時；這輪一定沒有開始，可依 `Retry-After` 秒數再送，並限制重試次數。開始後才失去容量時回 503 `unavailable`。 |
+| 429 | 隊伍收不下這輪，同時一般搜尋的名額也已滿，或同一網段（沒有網段時同一 client）已有一般搜尋在跑；這輪一定沒有開始，可依 `Retry-After` 秒數再送，並限制重試次數。只有隊伍收不下時回 200 `degraded`；開始後才失去容量時回 503 `unavailable`。 |
 | 503 | 依賴或本輪工作不可用；保留原本狀態，稍後再試。 |
 | 500、連線中斷或無法解析回應 | 記錄 request ID；完成狀態不確定時，由上層開始新搜尋。 |
 

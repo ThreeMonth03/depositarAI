@@ -33,12 +33,15 @@ def policy(**changes):
     )
 
 
+def adapter_options(config):
+    rendered = render_identity(config)
+    marker = "require('cjson.safe').decode("
+    return json.loads(json.loads(rendered.split(marker, 1)[1][:-2]))
+
+
 class AdapterRenderingTests(unittest.TestCase):
     def test_adapter_passes_only_public_policy_to_the_lua_module(self):
-        rendered = render_identity(policy(oidc_client_id='quoted"client'))
-        marker = "require('cjson.safe').decode("
-        encoded = rendered.split(marker, 1)[1][:-2]
-        options = json.loads(json.loads(encoded))
+        options = adapter_options(policy(oidc_client_id='quoted"client'))
         self.assertEqual(options["client_id"], 'quoted"client')
         self.assertEqual(options["quota_per_guest"], 3)
         self.assertEqual(options["quota_user_pool"], 80)
@@ -57,15 +60,16 @@ class AdapterRenderingTests(unittest.TestCase):
         self.assertIn("principal_kind", individual["key"])
         self.assertIn("principal_kind", pool["key"])
         self.assertEqual(len({rule["key"] for rule in config["rules"]}), 3)
-        self.assertTrue(
-            all("quota_period" in rule["key"] for rule in config["rules"])
-        )
-        self.assertTrue(
-            all(
-                rule["time_window"] == "$http_x_depositar_quota_ttl"
-                for rule in config["rules"]
+        for rule, name in zip(
+            config["rules"], ("individual", "pool", "global")
+        ):
+            # Each rule counts in its own window and names it in its key.
+            self.assertTrue(
+                rule["key"].endswith(":$http_x_depositar_" + name + "_period")
             )
-        )
+            self.assertEqual(
+                rule["time_window"], "$http_x_depositar_" + name + "_ttl"
+            )
         self.assertFalse(config["allow_degradation"])
         self.assertEqual(config["sync_interval"], -1)
 
@@ -82,9 +86,9 @@ class AdapterRenderingTests(unittest.TestCase):
         )
 
     def test_refund_names_exactly_the_turn_counters_in_rule_order(self):
-        for mode in ("mixed", "login_required"):
+        for mode in ("mixed", "login_required", "anonymous"):
             with self.subTest(mode=mode):
-                config = policy(access_mode=mode)
+                config = policy(access_mode=mode, quota_per_network=60)
                 counter = render_counter(config)
                 refund = render_refund(config)
                 self.assertEqual(
@@ -94,11 +98,17 @@ class AdapterRenderingTests(unittest.TestCase):
                 # The plugin checks the last counter against limit-count's
                 # own record of the key it counted.
                 self.assertTrue(refund["counters"][-1].startswith("global:"))
-                # Each key names its window, so a release after the window
-                # rolls over cannot reach the next window's counts.
+                # Each key names its own window, so a release after that
+                # window rolls over cannot reach the next window's counts.
                 for key in refund["counters"]:
+                    rule = key.split(":", 1)[0]
                     self.assertTrue(
-                        key.endswith(":$http_x_depositar_quota_period")
+                        key.endswith(":$http_x_depositar_" + rule + "_period")
+                    )
+                if mode == "anonymous":
+                    self.assertIn(
+                        "network:$http_x_depositar_network_key:",
+                        refund["counters"][1],
                     )
                 for field in (
                     "redis_host",
@@ -119,3 +129,80 @@ class AdapterRenderingTests(unittest.TestCase):
             [rule["header_prefix"] for rule in rules], ["Individual", "Global"]
         )
         self.assertEqual(rules[-1]["count"], 4)
+
+    def test_anonymous_counts_guest_network_and_global_without_a_pool(self):
+        config = policy(
+            access_mode="anonymous",
+            quota_per_guest=20,
+            quota_per_network=60,
+            quota_global=300,
+            quota_window_seconds=3600,
+            quota_global_window_seconds=600,
+            trusted_proxy_cidrs=("10.253.250.49/32",),
+            network_subnets={"website": "10.253.250.0/28"},
+        )
+        individual, network, total = render_counter(config)["rules"]
+        self.assertEqual(
+            [rule["header_prefix"] for rule in (individual, network, total)],
+            ["Individual", "Network", "Global"],
+        )
+        self.assertEqual(individual["count"], "$http_x_depositar_turn_limit")
+        self.assertEqual(network["count"], 60)
+        self.assertEqual(total["count"], 300)
+        # Redis keeps counter keys on disk, so they name an HMAC of the
+        # network, never the network itself.
+        self.assertEqual(
+            network["key"],
+            "network:$http_x_depositar_network_key:"
+            "$http_x_depositar_quota_bucket:$http_x_depositar_network_period",
+        )
+        # The network key names no principal: every guest there shares it.
+        self.assertNotIn("subject", network["key"])
+        options = adapter_options(config)
+        self.assertEqual(
+            options["windows"],
+            {
+                "Individual": 3600,
+                "Network": 3600,
+                "Global": 600,
+                "Session": 3600,
+            },
+        )
+        self.assertEqual(options["access_mode"], "anonymous")
+        self.assertEqual(
+            options["internal_networks"],
+            ["10.253.250.49/32", "10.253.250.0/28"],
+        )
+        # A guest's cookie lasts as long as the challenge pass it came from.
+        self.assertEqual(options["guest_lifetime_seconds"], 86400)
+        for absent in (
+            "issuer",
+            "client_id",
+            "quota_per_account",
+            "quota_guest_pool",
+            "quota_user_pool",
+        ):
+            self.assertNotIn(absent, options)
+
+    def test_login_modes_keep_their_window_and_guest_lifetime(self):
+        options = adapter_options(
+            policy(quota_window_seconds=7200, quota_pool_window_seconds=3600)
+        )
+        self.assertEqual(
+            options["windows"],
+            {
+                "Individual": 7200,
+                "Pool": 3600,
+                "Global": 7200,
+                "Session": 3600,
+            },
+        )
+        self.assertEqual(options["guest_lifetime_seconds"], 7200)
+        self.assertEqual(options["access_mode"], "mixed")
+        required = adapter_options(policy(access_mode="login_required"))
+        # Only the guest-only mode refuses internal client addresses.
+        self.assertNotIn("internal_networks", required)
+        self.assertEqual(required["access_mode"], "login_required")
+        self.assertEqual(
+            set(required["windows"]), {"Individual", "Global", "Session"}
+        )

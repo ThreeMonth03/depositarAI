@@ -155,6 +155,32 @@ class WebHTTPTests(unittest.TestCase):
         self.turn(query="2025年", version=2)
         self.assertIsNone(item.pending)
 
+    def test_degraded_turn_counts_but_keeps_state_pending_and_overview(self):
+        self.assertEqual(self.turn().status_code, 200)
+        committed = self.store.get(self.token).state.model_dump()
+        self.upstream.status = "clarification_required"
+        self.turn(query="最近的水質", version=1)
+        self.upstream.status = "degraded"
+        response = self.turn(query="只要 CSV", version=2)
+        self.assertEqual(response.status_code, 200, response.text)
+        value = response.json()
+        self.assertEqual(value["version"], 3)
+        self.assertEqual(value["result"]["status"], "degraded")
+        BrowserTurnResponse.model_validate(value["result"])
+        item = self.store.get(self.token)
+        self.assertEqual(item.state.model_dump(), committed)
+        self.assertEqual(item.pending, "最近的水質")
+        # No AI overview follows a plain search.
+        self.assertIsNone(item.overview)
+        overview = self.client.post(
+            "/api/overview", json={"version": 3}, headers=self.headers
+        )
+        self.assertEqual(overview.status_code, 409)
+        self.upstream.status = "ok"
+        self.turn(query="2024", version=3)
+        self.assertEqual(self.upstream.calls[-1]["state"], committed)
+        self.assertEqual(self.upstream.calls[-1]["pending"], "最近的水質")
+
     def test_rejection_does_not_change_state(self):
         self.upstream.status = "rejected"
         self.turn()
@@ -463,10 +489,10 @@ class WebConcurrencyTests(unittest.IsolatedAsyncioTestCase):
         entered, release = asyncio.Event(), asyncio.Event()
         original_turn = upstream.turn
 
-        async def blocked_turn(payload, client=None):
+        async def blocked_turn(payload, client=None, network=None):
             entered.set()
             await release.wait()
-            return await original_turn(payload, client)
+            return await original_turn(payload, client, network)
 
         upstream.turn = blocked_turn
         token = store.create()
@@ -617,10 +643,10 @@ class WebAdmissionTests(unittest.IsolatedAsyncioTestCase):
         entered, release = asyncio.Event(), asyncio.Event()
         original_turn = self.upstream.turn
 
-        async def blocked_turn(payload, client=None):
+        async def blocked_turn(payload, client=None, network=None):
             entered.set()
             await release.wait()
-            return await original_turn(payload, client)
+            return await original_turn(payload, client, network)
 
         self.upstream.turn = blocked_turn
         with patch("search.web.app.UPSTREAM_TURNS", 1):
@@ -639,7 +665,7 @@ class WebAdmissionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await asyncio.wait_for(task, 2)).status_code, 200)
         self.assertEqual(1, len(self.upstream.calls))
 
-    async def upstream_turn(self, handler, client):
+    async def upstream_turn(self, handler, client, network=None):
         factory = httpx.AsyncClient
         with (
             patch("search.web.upstream.read_secret", return_value="1" * 64),
@@ -650,7 +676,9 @@ class WebAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 ),
             ),
         ):
-            return await Upstream(SETTINGS).turn({"query": "氣候"}, client)
+            return await Upstream(SETTINGS).turn(
+                {"query": "氣候"}, client, network
+            )
 
     async def test_upstream_sends_the_key_and_keeps_a_bounded_hint(self):
         for value, expected in (
@@ -686,6 +714,30 @@ class WebAdmissionTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(UpstreamError):
             await self.upstream_turn(unkeyed, None)
         self.assertEqual([None], seen)
+
+    async def test_upstream_sends_the_network_key_beside_the_client_key(self):
+        seen = []
+
+        def handler(request):
+            seen.append(
+                (
+                    request.headers.get("x-depositar-client"),
+                    request.headers.get("x-depositar-client-network"),
+                    request.headers["authorization"],
+                )
+            )
+            return httpx.Response(429)
+
+        for network in ("d" * 64, None):
+            with self.assertRaises(UpstreamError):
+                await self.upstream_turn(handler, "c" * 64, network)
+        self.assertEqual(
+            [
+                ("c" * 64, "d" * 64, "Bearer " + "1" * 64),
+                ("c" * 64, None, "Bearer " + "1" * 64),
+            ],
+            seen,
+        )
 
 
 class WebBodyDeadlineTests(unittest.IsolatedAsyncioTestCase):

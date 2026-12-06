@@ -11,11 +11,12 @@ import unittest
 from unittest.mock import patch
 
 from search.tests.asgi_client import ASGITestClient
+from search.tests.public_entry.networks import CLIENT_NETWORKS, REFUSED
 
 from search.tests.web_support import FakeUpstream, ORIGIN, SETTINGS
 from search.trace.contract import NOTICE_VERSION
 from search.web.app import create_app
-from search.web.identity import EdgeIdentity, Principal
+from search.web.identity import EdgeIdentity, Principal, client_network
 from search.web.sessions import SessionError, Sessions
 from search.web.upstream import UpstreamError, WebSettings
 
@@ -37,6 +38,12 @@ def public_headers(*, kind="user", subject=ALICE, mode="login_required"):
         "X-Depositar-Access-Mode": mode,
         "X-Depositar-Turn-Limit": "10",
         "X-Depositar-Window-Seconds": "86400",
+        # The guest-only entrance always reports the source network.
+        **(
+            {"X-Depositar-Client-Network": "192.0.2.0/24"}
+            if mode == "anonymous"
+            else {}
+        ),
     }
 
 
@@ -45,7 +52,9 @@ def access_payload(*, kind="user", subject=ALICE, mode="login_required"):
         "mode": mode,
         "principal": {"kind": kind, "id": subject},
         "can_search": True,
-        "login_url": "/auth/login" if kind == "guest" else None,
+        "login_url": "/auth/login"
+        if kind == "guest" and mode == "mixed"
+        else None,
         "logout_url": "/auth/logout" if kind == "user" else None,
         "limits": {"turns": 10, "window_seconds": 86400},
         "trace_policy": {
@@ -54,6 +63,48 @@ def access_payload(*, kind="user", subject=ALICE, mode="login_required"):
             "retention_days": 7.0,
         },
     }
+
+
+class ClientNetworkContractTests(unittest.TestCase):
+    """The website accepts exactly the networks the entrance reports.
+
+    The entrance's real identity adapter must produce the same samples; see
+    tests.integration.public_entry.test_identity_adapter.
+    """
+
+    def test_every_reported_network_is_accepted_unchanged(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        secret = Path(directory.name) / "edge-key"
+        secret.write_text(KEY + "\n")
+        secret.chmod(0o600)
+        identity = EdgeIdentity(secret)
+        for address, network in CLIENT_NETWORKS:
+            header = [(b"x-depositar-client-network", network.encode())]
+            with self.subTest(address=address):
+                self.assertEqual(client_network(header), network)
+                headers = [
+                    (name.lower().encode(), value.encode())
+                    for name, value in public_headers(
+                        kind="guest", mode="anonymous"
+                    ).items()
+                    if name != "X-Depositar-Client-Network"
+                ]
+                access = identity.authenticate(headers + header)
+                self.assertEqual(access.network, network)
+                # The guest-only entrance must report the network.
+                with self.assertRaises(SessionError):
+                    identity.authenticate(headers)
+
+    def test_other_networks_are_refused(self):
+        for value in REFUSED:
+            with (
+                self.subTest(value=value),
+                self.assertRaises(ValueError),
+            ):
+                client_network(
+                    [(b"x-depositar-client-network", value.encode())]
+                )
 
 
 class PrincipalTests(unittest.TestCase):
@@ -142,6 +193,24 @@ class OwnerSessionTests(unittest.TestCase):
         now[0] = 10
         self.assertNotEqual(store.create(ALICE), first)
 
+    def test_a_capped_network_holds_only_its_share_of_sessions(self):
+        store = Sessions(network_capacity=2)
+        for subject in (ALICE, BOB):
+            store.create("guest:" + subject, network="203.0.113.0/24")
+        with self.assertRaises(SessionError) as caught:
+            store.create("guest:" + "c" * 64, network="203.0.113.0/24")
+        self.assertEqual(caught.exception.code, "session_capacity")
+        # Another network, or a session without a capped network, still fits.
+        self.assertIsNotNone(
+            store.create("guest:" + "c" * 64, network="198.51.100.0/24")
+        )
+        self.assertIsNotNone(store.create("guest:" + "e" * 64))
+        # The store keeps only an opaque key of the network.
+        self.assertNotIn(
+            "203.0.113.0/24",
+            {session.network for session in store.items.values()},
+        )
+
     def test_private_capacity_remains_unchanged(self):
         store = Sessions(capacity=3)
         for _ in range(3):
@@ -209,6 +278,8 @@ class PublicIdentityHTTPTests(unittest.TestCase):
             ("X-Depositar-Principal-Kind", "admin"),
             ("X-Depositar-Access-Mode", "private"),
             ("X-Depositar-Access-Mode", "invalid"),
+            # The guest-only mode has no users.
+            ("X-Depositar-Access-Mode", "anonymous"),
             ("X-Depositar-Turn-Limit", "0"),
             ("X-Depositar-Turn-Limit", "10001"),
             ("X-Depositar-Turn-Limit", "01"),
@@ -316,6 +387,23 @@ class PublicIdentityHTTPTests(unittest.TestCase):
         self.assertEqual(self.store.items, {})
         self.assertEqual(self.upstream.calls, [])
 
+    def test_anonymous_access_reports_a_guest_without_login_or_logout(self):
+        headers = public_headers(kind="guest", mode="anonymous")
+        response = self.client.get("/api/access", headers=headers)
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertEqual(
+            payload, access_payload(kind="guest", mode="anonymous")
+        )
+        self.assertEqual(
+            (payload["mode"], payload["login_url"], payload["logout_url"]),
+            ("anonymous", None, None),
+        )
+        response = self.client.post("/api/session", json={}, headers=headers)
+        self.assertEqual(response.status_code, 200, response.text)
+        self.store.get(response.json()["token"], "guest:" + ALICE)
+        self.assertEqual(self.upstream.calls, [])
+
     def test_public_policy_limits_are_validated_and_remain_descriptive(self):
         for turns, window in ((1, 60), (10000, 604800)):
             headers = {
@@ -411,6 +499,32 @@ class PublicIdentityHTTPTests(unittest.TestCase):
         self.assertIsNotNone(self.store.get(bob_token, "guest:" + BOB))
         self.assertEqual(self.upstream.calls, [])
 
+    def test_anonymous_sessions_are_capped_per_network_and_refunded(self):
+        self.store.network_capacity = 1
+        network = "203.0.113.0/24"
+
+        def create(subject, mode="anonymous", where=network):
+            return self.client.post(
+                "/api/session",
+                json={},
+                headers={
+                    **public_headers(kind="guest", subject=subject, mode=mode),
+                    "X-Depositar-Client-Network": where,
+                    "X-Depositar-Quota-Nonce": NONCE,
+                },
+            )
+
+        self.assertEqual(create(ALICE).status_code, 200)
+        refused = create(BOB)
+        self.assertEqual(refused.status_code, 429)
+        self.assertEqual(refused.json()["error"]["code"], "session_capacity")
+        # Nothing was created, so the entrance may release its count.
+        self.assertEqual(refused.headers["x-depositar-quota-refund"], PROOF)
+        self.assertEqual(create(BOB, where="198.51.100.0/24").status_code, 200)
+        # Accounts and the login modes keep only the site and owner bounds.
+        self.assertEqual(create("c" * 64, mode="mixed").status_code, 200)
+        self.assertEqual(len(self.store.items), 3)
+
     def test_owner_capacity_is_enforced_before_model_calls(self):
         for _ in range(2):
             self.assertEqual(
@@ -452,6 +566,67 @@ class PublicIdentityHTTPTests(unittest.TestCase):
             ],
         )
 
+    def test_entrance_network_reaches_the_api_only_as_an_opaque_key(self):
+        owners = {
+            ALICE: (self.store.create("user:" + ALICE), self.headers),
+            BOB: (
+                self.store.create("guest:" + BOB),
+                public_headers(kind="guest", subject=BOB, mode="mixed"),
+            ),
+        }
+        for subject, network in (
+            (ALICE, "203.0.113.0/24"),
+            (BOB, "203.0.113.0/24"),
+            (ALICE, "2001:db8:abcd::/48"),
+            (BOB, None),
+        ):
+            token, headers = owners[subject]
+            headers = {**headers, "Authorization": "Bearer " + token}
+            if network is not None:
+                headers["X-Depositar-Client-Network"] = network
+            response = self.client.post(
+                "/api/turn",
+                json={
+                    "query": "氣候",
+                    "version": self.store.items[token].version,
+                },
+                headers=headers,
+            )
+            self.assertEqual(response.status_code, 200, response.text)
+        keys = self.upstream.networks
+        # Owners in one network share a key; another network differs, and
+        # a request without the header keeps fairness between owners only.
+        self.assertEqual(keys[0], keys[1])
+        self.assertEqual(keys[0], self.store.network_key("203.0.113.0/24"))
+        self.assertNotEqual(keys[0], keys[2])
+        self.assertIsNone(keys[3])
+        for key in keys[:3]:
+            self.assertRegex(key, "^[0-9a-f]{64}$")
+        self.assertNotEqual(self.upstream.clients[0], self.upstream.clients[1])
+
+    def test_malformed_entrance_network_fails_closed(self):
+        token = self.store.create("user:" + ALICE)
+        network = "X-Depositar-Client-Network"
+        for headers in (
+            [(network, "203.0.113.7/24")],
+            [(network, "203.0.113.0")],
+            [(network, "2001:DB8::/48")],
+            [(network, "2001:0db8::/48")],
+            [(network, "2001:db8::/56")],
+            [(network, "203.0.113.0/24 ")],
+            [(network, "example.test/24")],
+            [(network, "1" * 65)],
+            [(network, "203.0.113.0/24"), (network, "198.51.100.0/24")],
+        ):
+            with self.subTest(headers=headers):
+                response = self.turn(token, headers=headers)
+                self.assertEqual(response.status_code, 401)
+                self.assertEqual(
+                    response.json()["error"]["code"],
+                    "authentication_required",
+                )
+        self.assertEqual(self.upstream.calls, [])
+
     def test_only_busy_turns_prove_the_entrance_nonce(self):
         token = self.store.create("user:" + ALICE)
         nonce = [("X-Depositar-Quota-Nonce", NONCE)]
@@ -483,6 +658,12 @@ class PublicIdentityHTTPTests(unittest.TestCase):
             response = self.turn(token, headers=nonce)
             self.assertEqual(response.status_code, status, response.text)
             self.assertNotIn("x-depositar-quota-refund", response.headers)
+        # A plain search when the line was full ran, so it is one turn.
+        self.upstream.status = "degraded"
+        response = self.turn(token, 1, nonce)
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["result"]["status"], "degraded")
+        self.assertNotIn("x-depositar-quota-refund", response.headers)
 
     def test_website_capacity_busy_also_proves_the_nonce(self):
         with patch("search.web.app.UPSTREAM_TURNS", 0):
@@ -727,14 +908,28 @@ class IdentityConfigurationTests(unittest.TestCase):
                     )
 
     def test_private_mode_ignores_unverified_caller_identity(self):
-        store = Sessions()
-        with ASGITestClient(
-            create_app(SETTINGS, FakeUpstream(), store)
-        ) as client:
+        store, upstream = Sessions(), FakeUpstream()
+        with ASGITestClient(create_app(SETTINGS, upstream, store)) as client:
             response = client.post(
                 "/api/session",
                 json={},
                 headers={"Origin": ORIGIN, "X-Depositar-Subject": ALICE},
             )
             self.assertEqual(response.status_code, 200)
-            self.assertIsNone(store.get(response.json()["token"]).owner)
+            token = response.json()["token"]
+            self.assertIsNone(store.get(token).owner)
+            # Without an entrance a browser could name any network.
+            response = client.post(
+                "/api/turn",
+                json={"query": "氣候", "version": 0},
+                headers={
+                    "Origin": ORIGIN,
+                    "Authorization": "Bearer " + token,
+                    "X-Depositar-Client-Network": "203.0.113.0/24",
+                },
+            )
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertEqual(
+                upstream.clients, [store.client_key(store.get(token))]
+            )
+        self.assertEqual(upstream.networks, [None])

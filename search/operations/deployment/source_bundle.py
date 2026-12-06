@@ -176,8 +176,8 @@ API_PATTERNS = (
 RECIPES = {
     "conversation-api": {
         "dockerfile": "deploy/docker/api/Dockerfile",
-        "dockerfile_sha256": "5efdfef0cbfdc0c0c753b2110944dc37"
-        "39965d57bb8983f33d378dd7f178e38e",
+        "dockerfile_sha256": "ca72607827cfde607ea2d367983a56cb"
+        "4f9d868d7ed656cdae23e26528e409fb",
         "dockerignore_sha256": "833f71857457239d190209aecbfd7b98"
         "20004b164674dc67043652070e683208",
         "bases": (PYTHON_BASE,),
@@ -198,8 +198,8 @@ RECIPES = {
     },
     "web": {
         "dockerfile": "deploy/docker/web/Dockerfile",
-        "dockerfile_sha256": "ce41173d8ef93cf758558509754112d7"
-        "bd8d4bb6d942cc69b11150005bb5ce0a",
+        "dockerfile_sha256": "5e7fcdcb49138f56c87c51dd9fc99b52"
+        "177ea922e81dfe600bb80c106234b917",
         "dockerignore_sha256": "e81d7e4ab33dd8ad371f1117f670512f"
         "3bba0f2e4d28f9fbea96bf422a1c9969",
         "bases": (PYTHON_BASE,),
@@ -234,8 +234,8 @@ RECIPES = {
     },
     "web-nginx": {
         "dockerfile": "deploy/docker/web-nginx/Dockerfile",
-        "dockerfile_sha256": "1706ad085eec6e78a51ccfeb6d97156d"
-        "ad8cfe8217835457022fe07fdc947934",
+        "dockerfile_sha256": "a3c4b48a32f3aceea3fda08ff2258a75"
+        "dc6324ca6b6d1614bfc065c71de09a77",
         "dockerignore_sha256": "2c6e4195ac164f750d7a1ef6a9e7fdae"
         "be16c6b87794ed77a8d0c72c98fffe1f",
         "bases": (NODE_BASE, NGINX_BASE),

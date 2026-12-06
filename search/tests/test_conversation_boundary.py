@@ -606,7 +606,10 @@ class ConversationASGITests(unittest.IsolatedAsyncioTestCase):
         started, cancelled, disconnect = (asyncio.Event() for _ in range(3))
         original_call = self.backend.call
 
-        async def blocking_call(_operation, _payload, _timeout):
+        async def blocking_call(operation, payload, timeout):
+            # Only the admitted turn blocks; a plain search still runs.
+            if operation != "scope":
+                return await original_call(operation, payload, timeout)
             started.set()
             try:
                 await asyncio.Future()
@@ -648,10 +651,9 @@ class ConversationASGITests(unittest.IsolatedAsyncioTestCase):
             overloaded = await asyncio.wait_for(
                 self.exchange(self.scope(), second_receive), timeout=2
             )
-            status, headers, value = self.response(overloaded)
-            self.assertEqual(status, 429)
-            self.assertEqual(headers[b"retry-after"], b"2")
-            self.assertEqual(value["error"]["code"], "busy")
+            status, _headers, value = self.response(overloaded)
+            self.assertEqual(status, 200)
+            self.assertEqual(value["status"], "degraded")
             disconnect.set()
             await asyncio.wait_for(task, timeout=2)
         self.assertTrue(cancelled.is_set())
@@ -778,15 +780,23 @@ class WorkflowAdmissionHTTPTests(unittest.IsolatedAsyncioTestCase):
         )
         self.addAsyncCleanup(self.client.aclose)
 
-    async def turn(self, client=None):
+    async def turn(self, client=None, network=None):
+        keys = {"X-Depositar-Client": client}
+        keys["X-Depositar-Client-Network"] = network
         return await self.client.post(
             "/v1/turn",
             json={"query": "找氣候資料"},
-            headers={} if client is None else {"X-Depositar-Client": client},
+            headers={k: v for k, v in keys.items() if v is not None},
         )
 
-    def queued(self, client):
-        task = asyncio.create_task(self.turn(client))
+    def assert_plain(self, response):
+        """A turn the line cannot take is answered by a plain search."""
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["status"], "degraded")
+        self.assertIsNone(response.json()["plan"])
+
+    def queued(self, client, network=None):
+        task = asyncio.create_task(self.turn(client, network))
         self.addAsyncCleanup(self.stop_owner, task)
         return task
 
@@ -885,26 +895,42 @@ class WorkflowAdmissionHTTPTests(unittest.IsolatedAsyncioTestCase):
         await self.waiting(2)
         for client in ("b" * 64, None):
             with self.subTest(client=client):
-                response = await asyncio.wait_for(self.turn(client), 2)
-                self.assertEqual(response.status_code, 429)
-                self.assertEqual(response.json()["error"]["code"], "busy")
-                self.assertEqual(response.headers["retry-after"], "2")
+                self.assert_plain(await asyncio.wait_for(self.turn(client), 2))
         invalid = await self.turn("B" * 64)
         self.assertEqual(invalid.status_code, 400)
-        self.assertEqual(self.started, ["scope"])
+        self.assertEqual(self.started, ["scope", "retrieve", "retrieve"])
         self.release.set()
         for request in (task, first, second):
             response = await asyncio.wait_for(request, 2)
             self.assertEqual(response.status_code, 200)
         self.assertEqual(self.started.count("scope"), 3)
 
+    async def test_one_network_waits_in_one_place_for_its_clients(self):
+        task = await self.hold_owner("scope")
+        network = "d" * 64
+        first = self.queued("b" * 64, network)
+        await self.waiting(1)
+        self.assert_plain(
+            await asyncio.wait_for(self.turn("c" * 64, network), 2)
+        )
+        other = self.queued("c" * 64, "e" * 64)
+        await self.waiting(2)
+        for invalid in ("D" * 64, "d" * 63, "203.0.113.0/24"):
+            with self.subTest(network=invalid):
+                response = await self.turn("f" * 64, invalid)
+                self.assertEqual(response.status_code, 400)
+        self.assertEqual(self.started, ["scope", "retrieve"])
+        self.release.set()
+        for request in (task, first, other):
+            response = await asyncio.wait_for(request, 2)
+            self.assertEqual(response.status_code, 200)
+        self.assertEqual({}, self.line._networks)
+
     async def test_waiting_line_is_bounded_and_a_cancelled_waiter_leaves(self):
         task = await self.hold_owner("scope")
         waiting = [self.queued(str(n) * 64) for n in range(4)]
         await self.waiting(4)
-        full = await asyncio.wait_for(self.turn("e" * 64), 2)
-        self.assertEqual(full.status_code, 429)
-        self.assertEqual(full.json()["error"]["code"], "busy")
+        self.assert_plain(await asyncio.wait_for(self.turn("e" * 64), 2))
         waiting[0].cancel()
         with self.assertRaises(asyncio.CancelledError):
             await waiting[0]
@@ -917,13 +943,13 @@ class WorkflowAdmissionHTTPTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(response.status_code, 200)
         self.assertEqual(0, self.line.used)
 
-    async def test_wait_deadline_returns_busy_without_backend_work(self):
+    async def test_wait_deadline_returns_a_plain_search_without_models(self):
         self.line.wait_seconds = 0.01
         task = await self.hold_owner("scope")
         response = await asyncio.wait_for(self.turn("b" * 64), 2)
-        self.assertEqual(response.status_code, 429)
-        self.assertEqual(response.json()["error"]["code"], "busy")
-        self.assertEqual(self.started, ["scope"])
+        self.assert_plain(response)
+        self.assertGreaterEqual(response.json()["timing_ms"]["queue"], 10)
+        self.assertEqual(self.started, ["scope", "retrieve"])
         self.release.set()
         self.assertEqual((await asyncio.wait_for(task, 2)).status_code, 200)
 

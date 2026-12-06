@@ -193,6 +193,8 @@ def _turn(value, version, revision, manifest, token):
         "response_invalid",
     )
     _require(result["revision"] == revision, "identity_changed")
+    # A degraded plain search ran no model, so it is no evidence of one.
+    _require(result["status"] != "degraded", "busy")
     _require(
         result["status"] in {"ok", "rejected", "clarification_required"}
         and type(result["message"]) is str

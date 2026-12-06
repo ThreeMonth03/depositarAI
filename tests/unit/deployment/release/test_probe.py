@@ -721,10 +721,11 @@ class APIScriptTests(unittest.TestCase):
                 7,
                 8,
                 9,
-                11,
+                10,
+                12,
                 -1,
-                "10",
-                10.0,
+                "11",
+                11.0,
                 PRIVATE,
             )
         )
@@ -1025,6 +1026,79 @@ class WebControlFlowTests(unittest.TestCase):
             self.assertNotEqual(request.url, "http://127.0.0.1:8000/")
             self.assertLessEqual(timeout, 130)
             self.assertEqual(max_bytes, 256 * 1024)
+
+    def turn_reply(self, version):
+        return (
+            "/api/turn",
+            200,
+            {
+                "version": version,
+                "result": {},
+                "context_used": {},
+                "trace": TRACE_OFF,
+            },
+        )
+
+    def test_degraded_turns_are_sent_again_with_the_next_version(self):
+        # A full line answers with a plain search that kept the session's
+        # conditions, so the probe repeats the same turn.
+        degraded = SimpleNamespace(status="degraded")
+        self.modules[
+            "search.api.conversation.contract"
+        ].BrowserTurnResponse.model_validate.side_effect = [
+            degraded,
+            self.results[0],
+            degraded,
+            self.results[1],
+        ]
+        responses = self.responses()
+        responses[2:5] = [
+            self.turn_reply(1),
+            self.turn_reply(2),
+            ("/api/overview", 200, overview_body([1], version=2)),
+            self.turn_reply(3),
+            self.turn_reply(4),
+        ]
+        value, fixture = self.run_script(responses)
+        self.assertEqual(value["code"], "ready")
+        self.assertTrue(value["two_turn_search_verified"])
+        self.assertEqual([row["version"] for row in value["turns"]], [2, 4])
+        probe._web(value, REVISION, BUNDLE, MANIFEST)
+        sent = [
+            (request.url.rsplit("/", 1)[1], json.loads(request.body))
+            for request, _, _ in fixture.calls
+            if request.url.endswith(("/api/turn", "/api/overview"))
+        ]
+        first = "尋找公開的降雨資料集"
+        self.assertEqual(
+            [
+                (path, body.get("query"), body["version"])
+                for path, body in sent
+            ],
+            [
+                ("turn", first, 0),
+                ("turn", first, 1),
+                ("overview", None, 2),
+                ("turn", "CSV", 2),
+                ("turn", "CSV", 3),
+                ("turn", first, 4),
+            ],
+        )
+
+    def test_degraded_retries_stay_within_the_turn_budget(self):
+        self.modules[
+            "search.api.conversation.contract"
+        ].BrowserTurnResponse.model_validate.side_effect = [
+            SimpleNamespace(status="degraded")
+        ] * 6
+        responses = self.responses()[:2]
+        responses += [self.turn_reply(version) for version in range(1, 7)]
+        responses.append(("/api/session", 200, CLEARED))
+        value, fixture = self.run_script(responses)
+        self.assertEqual(value["code"], "web_probe_failed")
+        self.assertEqual(value["turns"], [])
+        self.assertEqual(fixture.calls[-1][0].method, "DELETE")
+        probe._web(value, REVISION, BUNDLE, MANIFEST)
 
     def test_failed_second_turn_cleans_session_and_keeps_partial_evidence(
         self,

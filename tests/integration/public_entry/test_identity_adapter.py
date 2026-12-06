@@ -1,11 +1,13 @@
 """Opt-in pinned OpenResty adapter checks without networks, Redis or a GPU."""
 
+import json
 import os
 from pathlib import Path
 import subprocess
 import unittest
 
 from search.operations.deployment.public_entry.profile import APISIX_IMAGE
+from search.tests.public_entry.networks import CLIENT_NETWORKS
 
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -47,6 +49,10 @@ class IdentityAdapterRuntimeTests(unittest.TestCase):
                 "NVIDIA_VISIBLE_DEVICES=void",
                 "--env",
                 "DEPOSITAR_EDGE_KEY=" + "d" * 64,
+                "--env",
+                "DEPOSITAR_GUEST_SESSION_SECRET=" + "b" * 64,
+                "--env",
+                "DEPOSITAR_TEST_NETWORKS=" + json.dumps(CLIENT_NETWORKS),
                 "--mount",
                 f"type=bind,src={ROOT},dst=/source,readonly",
                 "--entrypoint",
@@ -65,3 +71,13 @@ class IdentityAdapterRuntimeTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr[-3000:])
         self.assertIn("Lua contracts passed", result.stdout)
+        # The adapter produced exactly the shared samples, each of which
+        # search.tests.test_search_web_identity feeds to the website's parser.
+        produced = json.loads(
+            next(
+                line.removeprefix("client networks: ")
+                for line in result.stdout.splitlines()
+                if line.startswith("client networks: ")
+            )
+        )
+        self.assertEqual(produced, dict(CLIENT_NETWORKS))

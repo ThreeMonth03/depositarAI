@@ -87,7 +87,8 @@ def _reply(event, number, manifest):
     output = copy.deepcopy(event["output"])
     if (
         event["execution"]["kind"] not in SEARCH_EXECUTIONS
-        or output["status"] == "unavailable"
+        # A degraded turn ran no model, so it is not evidence of one.
+        or output["status"] in {"unavailable", "degraded"}
         or output["version"] != number
         or event["identities"]["backend_revision"] is None
     ):
@@ -111,8 +112,9 @@ def _reply(event, number, manifest):
 def capture(exported, plan, identifier, bundle_directory, manifest):
     """Bind actual evidence to an independent plan and matching sealed bundle.
 
-    Only a continuous prefix from turn one is supported. SQL fixtures and
-    unavailable attempts cannot be compressed into evaluator-compatible turns.
+    Only a continuous prefix from turn one is supported. SQL fixtures,
+    unavailable attempts and degraded plain searches cannot be compressed
+    into evaluator-compatible turns.
     """
     events, case = _events(exported), _case(plan, identifier)
     _fresh_prefix(events)

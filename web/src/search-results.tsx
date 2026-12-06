@@ -249,19 +249,45 @@ function UnconfirmedNotice({
   );
 }
 
+function stateParts({ time, formats, extensions }: SearchState): string[] {
+  return [
+    ...(time ? [timeLabel(time)] : []),
+    ...(formats ? [formatChip(formats)] : []),
+    ...(extensions ? [extensionChip(extensions)] : []),
+  ];
+}
+
 // An omitted field means the API did not report it; null means no filter ran.
 function appliedSummary(result: TurnResult): string {
   const applied: AppliedConditions = result.search?.applied_conditions;
   if (applied === null) return "未套用任何篩選";
   if (applied !== undefined)
     return appliedParts(applied).join(" · ") || "無日期或格式篩選";
-  const { time, formats, extensions } = result.state;
-  return [
-    "套用狀態未知",
-    ...(time ? [timeLabel(time)] : []),
-    ...(formats ? [formatChip(formats)] : []),
-    ...(extensions ? [extensionChip(extensions)] : []),
-  ].join(" · ");
+  return ["套用狀態未知", ...stateParts(result.state)].join(" · ");
+}
+
+/** A busy service searched the user's text alone; the conditions wait. */
+function PlainSearch({ state }: { state: SearchState }) {
+  const kept = [state.topic, ...stateParts(state)].filter(Boolean);
+  return (
+    <div className="conditions" role="group" aria-label="一般搜尋">
+      <p className="conditions-line">
+        <strong>一般搜尋</strong>
+        <span className="status-text">
+          只依你輸入的文字搜尋，未套用條件、未依相關度重新排序，也不產生 AI
+          摘要。
+        </span>
+      </p>
+      {kept.length > 0 && (
+        <p className="conditions-line">
+          <strong>保留的條件</strong>
+          <span className="status-text">
+            {kept.join(" · ")}（下一輪搜尋時沿用）
+          </span>
+        </p>
+      )}
+    </div>
+  );
 }
 
 function Conditions({ result }: { result: TurnResult }) {
@@ -675,7 +701,11 @@ export function Results({
   );
   return (
     <div className="results">
-      <Conditions result={result} />
+      {result.status === "degraded" ? (
+        <PlainSearch state={result.state} />
+      ) : (
+        <Conditions result={result} />
+      )}
       {result.notices?.map((notice) => (
         <p className="calendar-note" key={notice}>
           {notice}
