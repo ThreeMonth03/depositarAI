@@ -45,6 +45,11 @@ MAX_MODEL_FILES = 32
 MAX_MODEL_BYTES = 64 * 1024**3
 RESIDENT_METADATA_BYTES = 32 * 1024**2
 SLOT = re.compile(r"inference-[0-9a-f]{12}\Z")
+SLOT_FILES = frozenset({"started.json", "compose.json", "complete.json"})
+PROJECT_PREFIX = "depositar-ai-"
+# The refusal that names another recorded slot holding the GPUs. The CLI
+# prints its validated ``inference_slot_to_stop`` with the code.
+SLOT_HOLDS_GPU = "inference_recorded_slot_holds_gpu"
 
 
 def _digest(value):
@@ -533,6 +538,71 @@ def _completed_slot(slot_fd, identity, compose):
     return complete
 
 
+def _recorded_slot_proofs(docker, parent_fd, name):
+    """Return GPU proofs of one completed slot whose containers all exist.
+
+    A slot without its complete records or exact container inventory
+    returns no proofs.
+    """
+    slot_fd = private_io.open_child_directory(parent_fd, name)
+    try:
+        if set(os.listdir(slot_fd)) != SLOT_FILES:
+            return ()
+        compose = image_build._record(slot_fd, "compose.json")
+        complete = image_build._record(slot_fd, "complete.json")
+    finally:
+        os.close(slot_fd)
+    if compose["name"] != PROJECT_PREFIX + name:
+        return ()
+    ids, _networks = runtime_docker.project_inventory(docker, compose["name"])
+    if set(ids) != set(complete["container_ids"].values()):
+        return ()
+    images = {
+        service: {"Id": image_id}
+        for service, image_id in complete["image_ids"].items()
+    }
+    return inference_runtime.ownership_proofs(compose, complete, images)
+
+
+def _gpu_holder(config, docker, gpu_runner, parent_fd, planned):
+    """Name the other recorded slot whose sealed containers alone hold GPUs.
+
+    This only selects the refusal code and never authorizes a start. Any
+    doubt, such as an unknown GPU process beside the slot, a stopped slot or
+    unreadable records, keeps ``inference_gpu_ownership_blocked``.
+    """
+    for name in sorted(set(os.listdir(parent_fd)) - {planned}):
+        try:
+            proofs = _recorded_slot_proofs(docker, parent_fd, name)
+            if proofs:
+                _gpu(config, proofs, gpu_runner)
+                return name
+        except (
+            OSError,
+            ValueError,
+            LookupError,
+            TypeError,
+            AttributeError,
+            subprocess.SubprocessError,
+        ):
+            continue
+    return None
+
+
+def _require_free_gpus(config, docker, compose, gpu_runner, parent_fd):
+    """Refuse a start whose GPUs are held, naming a recorded holder."""
+    try:
+        _gpu(config, (), gpu_runner)
+    except InferenceError:
+        planned = compose["name"].removeprefix(PROJECT_PREFIX)
+        holder = _gpu_holder(config, docker, gpu_runner, parent_fd, planned)
+        if holder is None:
+            raise
+        error = InferenceError(SLOT_HOLDS_GPU)
+        error.inference_slot_to_stop = holder
+        raise error from None
+
+
 def _require_empty_project(
     config, docker, compose, gpu_runner, parent_fd, parent
 ):
@@ -542,7 +612,7 @@ def _require_empty_project(
     )
     if ids or network_names:
         raise InferenceError("inference_legacy_runtime_not_adopted")
-    _gpu(config, (), gpu_runner)
+    _require_free_gpus(config, docker, compose, gpu_runner, parent_fd)
     if any(runtime_docker.project_inventory(docker, compose["name"])):
         raise InferenceError("inference_legacy_runtime_not_adopted")
     private_io.verify_directory(parent_fd, parent)

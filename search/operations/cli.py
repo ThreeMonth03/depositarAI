@@ -7,6 +7,7 @@ import importlib
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 
@@ -46,6 +47,7 @@ _RUNTIME_DOCKER_CODES = frozenset(
         "inference_command_timeout",
         "inference_command_failed",
         "inference_gpu_ownership_blocked",
+        "inference_recorded_slot_holds_gpu",
         "inference_image_inspection_invalid",
         "inference_container_inventory_invalid",
         "inference_network_inventory_invalid",
@@ -54,6 +56,10 @@ _RUNTIME_DOCKER_CODES = frozenset(
         "inference_start_identity_changed",
     }
 )
+
+# The slot a GPU refusal names; equal to the inference owner's pattern, which
+# the failure path does not import.
+_INFERENCE_SLOT = re.compile(r"inference-[0-9a-f]{12}\Z")
 
 _GATEWAY_COMMANDS = frozenset(
     {"up-private", "prepare-gateway", "activate-gateway"}
@@ -537,6 +543,13 @@ def _valid_catalog_diagnostic(error, candidate):
     return valid_failure_record(error.__dict__.get("catalog_diagnostic"))
 
 
+def _valid_slot_diagnostic(error, candidate):
+    if candidate != "inference_recorded_slot_holds_gpu":
+        return True
+    slot = error.__dict__.get("inference_slot_to_stop")
+    return type(slot) is str and _INFERENCE_SLOT.fullmatch(slot) is not None
+
+
 def _operator_error_code(error, command):
     error_type = type(error)
     owner = error_type.__module__
@@ -549,7 +562,11 @@ def _operator_error_code(error, command):
     if error_type is not canonical_type:
         return None
     candidate = _diagnostic_argument(error)
-    if candidate is None or not _valid_catalog_diagnostic(error, candidate):
+    if (
+        candidate is None
+        or not _valid_catalog_diagnostic(error, candidate)
+        or not _valid_slot_diagnostic(error, candidate)
+    ):
         return None
     return candidate if candidate in codes else None
 
@@ -1332,6 +1349,10 @@ def _failure_report(error, command):
         report["error_code"] = error_code
         if error_code == "catalog_admin_diagnostic_failed":
             report["catalog_diagnostic"] = error.__dict__["catalog_diagnostic"]
+        if error_code == "inference_recorded_slot_holds_gpu":
+            report["inference_slot_to_stop"] = error.__dict__[
+                "inference_slot_to_stop"
+            ]
     cause_code = _cause_code(error, error_code, command)
     if cause_code is not None:
         report["cause_code"] = cause_code
