@@ -103,7 +103,11 @@ $cli switch-gateway
 - `switch-gateway` 先在舊版本仍服務時核對 catalog、映像、兩個版本與現有 gateway，
   然後讓舊 gateway 在 30 秒內處理完進行中的請求再停止，啟動新版本的 gateway、
   重新載入路由並跑一次搜尋驗收，最後改寫 `active.json`。中斷時間是舊 gateway 停止
-  到新路由載入為止，不含驗收。
+  到新路由載入為止，不含驗收：沒有進行中的請求時約 2 秒的 Docker 命令，舊
+  gateway 正在處理的最長請求會加在上面。輸出的 `phase_timings` 以
+  `gateway_outage` 記錄總時間，`gateway_outage_stop`、`_exchange`、`_start`、
+  `_ready`、`_proof`、`_route` 記錄各段，各段內容見
+  [切換 gateway](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PRODUCT_LIFECYCLE.md#切換-gateway)。
 - 新版本啟動與驗收期間，舊版本的搜尋與新版本的驗收共用模型，回應會暫時變慢。
 - 回退：在舊版本的 clean checkout 只執行 `$cli switch-gateway`，不必
   `build-images` 或 `prepare-gateway`。舊版本一直在執行，不必重新啟動；兩個方向的

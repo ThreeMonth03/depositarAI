@@ -199,8 +199,27 @@ def _plan(compose, lease):
         raise ReleaseRuntimeError("release_runtime_mount_plan_invalid")
 
 
-def _running(row):
-    """Bind healthy observations to one process start, including the API."""
+def _healthy(state, starting):
+    health = state.get("Health", {})
+    if health.get("Status") == "healthy":
+        return True
+    # Docker has run no check yet: a failure inside the start period would
+    # leave the status and streak alone but add a log entry.
+    return (
+        starting
+        and health.get("Status") == "starting"
+        and _integer(health.get("FailingStreak"), 0)
+        and health.get("Log") == []
+    )
+
+
+def _running(row, *, starting=False):
+    """Bind healthy observations to one process start, including the API.
+
+    ``starting`` also accepts a container on which Docker has run no
+    health check yet; the caller must have run that check's command in the
+    container and seen it pass.
+    """
     state, host, config = row["State"], row["HostConfig"], row["Config"]
     if (
         config.get("StdinOnce") is not False
@@ -210,7 +229,7 @@ def _running(row):
         or state.get("Restarting") is not False
         or state.get("Dead") is not False
         or state.get("OOMKilled") is not False
-        or state.get("Health", {}).get("Status") != "healthy"
+        or not _healthy(state, starting)
         or type(state.get("Pid")) is not int
         or state["Pid"] <= 0
         or not _integer(row.get("RestartCount"), 0)

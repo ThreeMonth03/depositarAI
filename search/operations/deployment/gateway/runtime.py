@@ -144,7 +144,7 @@ def _validated(shared_clients):
     return list(zip(shared_clients, proofs))
 
 
-def _gateway(row, service, image, proof, container_id):
+def _gateway(row, service, image, proof, container_id, *, starting=False):
     _require(
         type(row) is dict
         and all(
@@ -207,7 +207,7 @@ def _gateway(row, service, image, proof, container_id):
         == environment | service["environment"],
         "environment_changed",
     )
-    release_runtime._running(row)
+    release_runtime._running(row, starting=starting)
     release_runtime._runtime_resources(row, service, RESOURCE_PROFILE)
     _require(
         type(row.get("Mounts")) is list
@@ -301,6 +301,7 @@ def validate_runtime(
     image_environment,
     catalog_network,
     shared_clients=None,
+    gateway_starting=False,
 ):
     """Verify exact four website peers and a gateway-only ingress, without IO.
 
@@ -314,6 +315,11 @@ def validate_runtime(
     ``shared_clients`` has the release check's meaning: while a second
     release starts beside this routed one, both registered API clients are
     validated together and this release must match one of them exactly.
+
+    ``gateway_starting`` also accepts a gateway on which Docker has run no
+    health check yet. Only a switch passes it, after running that check's
+    command in the gateway itself and before routing it; every later
+    snapshot requires Docker's own healthy state.
     """
     try:
         _require(
@@ -366,6 +372,7 @@ def validate_runtime(
             gateway_image,
             gateway_image_proof,
             gateway_container_id,
+            starting=gateway_starting,
         )
         expected_ids = {
             website: client["network_ids"][website],

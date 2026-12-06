@@ -412,13 +412,16 @@ recovery。更新到另一版本時，新版本先在舊版本旁邊完成 `star
 （A）切到 B，A 繼續執行：
 
 1. A 仍在服務時，以 `start-release` 的旁邊啟動檢查核對 catalog 權限、映像、GPU、
-   B 的 release、A 的 release 與 gateway，並確認剩下的 Docker 命令預算足夠；
+   B 的 release、A 的 release 與 gateway；Compose 從標準輸入檢查 B 的 gateway
+   設定檔（`docker compose config`），內容與步驟 5 寫入的 `compose.json` 逐 byte
+   相同；最後確認剩下的 Docker 命令預算足夠；
 2. 寫入 `gateway-switch/intent.json`，之後任何失敗都保留這個紀錄；
 3. 以 `docker stop --time 30` 讓 A 的 gateway 處理完進行中的請求，移除容器但保留
    ingress 網路；
 4. A 的啟用紀錄與 `active.conf` 移入切換紀錄，`gateway/` 與 `gateway-standby/` 交換
    名稱，A 的設定加上 `previous.json`；
-5. 以 bootstrap 路由啟動 B 的 gateway，把 A 當作沒有 gateway 的待命 release 核對整個
+5. 以 bootstrap 路由啟動 B 的 gateway，不等 Docker 的健康檢查，而是在容器內執行
+   同一個健康檢查命令，通過後把 A 當作沒有 gateway 的待命 release 核對整個
    runtime，再以 `nginx -t` 與 reload 載入 B 的路由；
 6. 從 loopback 執行兩輪搜尋與 reset 驗收，再拍一次 runtime 快照、核對 GPU 與權限。
    B 此時已接收真實流量，而每個 release 同一時間只處理一個搜尋，其他搜尋立即收到
@@ -426,7 +429,37 @@ recovery。更新到另一版本時，新版本先在舊版本旁邊完成 `star
    `gateway_probe_runtime_failed`，並留下 `gateway/activation/probe/failure.json`；
 7. 寫入完成紀錄與 `active.json`，切換紀錄移到 `retired/NNNN-switch/`。
 
-步驟 3 到 5 是網站中斷的時間，輸出的 `phase_timings.gateway_outage` 記錄實測時間。
+步驟 3 到 5 是網站中斷的時間。`phase_timings.gateway_outage` 記錄總時間，以下各段
+是其中的部分，`--resume`／`--abort` 啟動新 gateway 時也同樣記錄：
+
+| 階段 | 內容 |
+|---|---|
+| `gateway_outage_stop` | 步驟 3：等 A 處理完進行中的請求（最多 30 秒）、移除容器、確認 gateway 專案只剩 ingress 網路 |
+| `gateway_outage_exchange` | 步驟 4：搬移紀錄與交換兩份設定，只有檔案操作 |
+| `gateway_outage_start` | 寫入 B 的啟用紀錄與 bootstrap 路由，確認沒有 gateway 容器後 `compose up --detach` |
+| `gateway_outage_ready` | 在容器內執行健康檢查命令，通過即繼續 |
+| `gateway_outage_proof` | runtime 快照，寫入 `created.json` |
+| `gateway_outage_route` | 兩次 `nginx -t` 與 reload |
+
+中斷期間只留下必須在沒有 gateway 服務時做的步驟：
+
+- loopback 連接埠與 Compose 的容器身分（專案、服務、容器編號）同時只能屬於一個
+  gateway，所以 B 的容器只能在 A 移除後建立，無法預先建立；
+- B 的路由只載入已通過 runtime 快照的容器，所以快照留在 reload 之前；
+- Compose 對設定檔的檢查移到中斷前；中斷期間的狀態檢查不讀 checkout，所以 Git
+  的 checkout 檢查在中斷前與恢復服務後各做一次，不在中斷中的每一步重做；
+- Docker 自己的第一次健康檢查在容器啟動約 1 秒後才執行。切換在容器內執行同一個
+  命令（間隔從 0 逐步拉長，最多 10 次、合計 30 秒，與健康檢查的啟動期相同），
+  通過後，只有接下來這一次快照接受 Docker 仍是 `starting`、而且還沒執行過任何
+  檢查（沒有檢查紀錄）的 gateway；之後的快照，包括步驟 6 與 `recover-runtime`，
+  都要求 Docker 回報 `healthy`。命令始終沒有通過時回報
+  `gateway_switch_gateway_unready`，切換紀錄保留；
+- `routed.json` 在 reload 之後才寫入，不算在中斷時間內。
+
+沒有進行中的請求時，中斷主要是 Docker 命令本身的時間：停止與移除容器、建立並
+啟動容器、四次 `docker exec` 與快照的八次唯讀查詢，在開發主機上合計約 2 秒。
+A 正在處理的請求會讓步驟 3 等到它完成，期間新連線被拒絕，所以最長的請求（最多
+30 秒）直接加在中斷時間上；`gateway_outage_stop` 顯示這段時間。
 `gateway/` 永遠是 gateway 實際掛載的目錄，執行中的容器不會看到目錄改名。
 
 回退是在 A 的 checkout 執行同一個命令，A 不會重新啟動。A 的 `gateway-standby/`
@@ -454,7 +487,7 @@ release 的 lease 找到 slot，讀取它封存的 plan，而不是 `candidate.j
 | 寫入紀錄後、A 的 gateway 停止前 | 檢查完成後停止 A 的 gateway，啟動 B 的（中斷數秒） | 保留 A 的 gateway，重新載入 A 的路由並驗收（不中斷） |
 | A 的 gateway 已停止但未移除 | 移除殘留容器，啟動 B 的 gateway | 移除殘留容器，啟動 A 的 gateway |
 | A 的 gateway 已移除、紀錄已移入一半或設定已交換 | 需要時交換兩份設定，啟動 B 的 gateway | 需要時把兩份設定換回原位，啟動 A 的 gateway |
-| B 的 gateway 已啟動但尚未記錄 | 移除該容器，再啟動 B 的 gateway | 移除該容器，再啟動 A 的 gateway |
+| B 的 gateway 已啟動但尚未記錄，包括健康檢查命令一直沒通過（`gateway_switch_gateway_unready`） | 移除該容器，再啟動 B 的 gateway | 移除該容器，再啟動 A 的 gateway |
 | B 的 gateway 已記錄、路由已載入或驗收已完成 | 保留 B 的 gateway，重新載入路由並驗收（不中斷） | 檢查完成後停止 B 的 gateway，啟動 A 的（中斷數秒） |
 | 兩份設定目錄改名到一半（`gateway-switch/from` 存在） | 拒絕：`gateway_switch_journal_invalid` | 同左 |
 | 已寫入新指標 | 拒絕：`gateway_switch_pointer_changed`；收據停在 `started` 時為 `gateway_switch_interrupted_after_pointer` | 同左 |

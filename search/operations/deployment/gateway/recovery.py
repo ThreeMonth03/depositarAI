@@ -1008,6 +1008,8 @@ class _Recovery(switch._Switch):
             )
         check = self._checker(runtime, auth, built)
         check()
+        if mode != "kept":
+            self._validate_compose(docker, native)
         self.state_check()
         self._require_budget(docker)
         identity = self._identity(auth, native, self._release_proof())
@@ -1024,20 +1026,22 @@ class _Recovery(switch._Switch):
                 status="gateway_kept",
             )
         else:
-            with phase_timer.phase("gateway_outage"):
+            with self._outage():
                 if mode == "replaced":
-                    switch._drain(docker, gateway_id)
-                    self._aside_record(
-                        "removed.json",
-                        {
-                            "schema_version": 1,
-                            "status": "gateway_removed",
-                            "container_id": gateway_id,
-                        },
-                    )
-                self._set_aside(keep_route=False)
-                self._arrange()
-                started, routed = self._start(
+                    with phase_timer.phase("gateway_outage_stop"):
+                        switch._drain(docker, gateway_id)
+                        self._aside_record(
+                            "removed.json",
+                            {
+                                "schema_version": 1,
+                                "status": "gateway_removed",
+                                "container_id": gateway_id,
+                            },
+                        )
+                with phase_timer.phase("gateway_outage_exchange"):
+                    self._set_aside(keep_route=False)
+                    self._arrange()
+                routed = self._start(
                     state,
                     runtime,
                     (identity, native, gateway_compose),
@@ -1045,7 +1049,7 @@ class _Recovery(switch._Switch):
                     other.unrouted(),
                     self.ingress_id,
                 )
-                self._serve(docker, started, routed.last[1], identity)
+        self._routed(identity)
         acceptance = self._acceptance(
             state,
             runtime,
