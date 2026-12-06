@@ -23,7 +23,8 @@ from search.transport.http import HTTPRequest, UrllibTransport, _NoRedirect
 
 from search import eligibility
 from search.planning import index_filters as filters
-from search.planning.predicates import classify, project, validate_conditions
+from search.planning.conditions import classify
+from search.planning.predicates import project, validate_conditions
 from search.secrets import read_secret
 from search.serialization import strict_json
 from ..shared.peers import service_address

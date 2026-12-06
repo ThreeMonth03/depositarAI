@@ -10,7 +10,8 @@ import unittest
 from search import eligibility
 from search.api.shared import catalog
 from search.api.shared.backend import BackendFailure
-from search.planning.predicates import classify_parts, combine, project
+from search.planning.conditions import classify_parts
+from search.planning.predicates import combine, project
 from search.api.retrieval.schemas import RetrievalResponse
 from search.reranker.contract import (
     MODEL_REVISION,

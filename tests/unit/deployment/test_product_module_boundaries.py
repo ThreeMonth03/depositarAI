@@ -430,6 +430,27 @@ class ProductModuleBoundaryTests(unittest.TestCase):
                     forbidden_dependencies(source_dependencies(path), retired),
                 )
 
+    def test_condition_states_and_filters_come_from_the_query_time_module(
+        self,
+    ):
+        # predicates.py is catalog recipe source, so its own copies of these
+        # entry points may keep an older time rule.
+        stale = tuple(
+            "search.planning.predicates." + name
+            for name in ("classify", "classify_parts", "compile_filters")
+        )
+        paths = []
+        for directory in ("search", "scripts", "tests"):
+            paths += sorted((ROOT / directory).rglob("*.py"))
+        for path in paths:
+            relative = path.relative_to(ROOT)
+            _, package = module_context(relative)
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            found = dependencies(tree, package)
+            found |= imported_attributes(tree, package)
+            with self.subTest(source=str(relative)):
+                self.assertEqual([], forbidden_dependencies(found, stale))
+
     def test_bff_and_readiness_do_not_import_execution_engines(self):
         paths = sorted((ROOT / "search/web").rglob("*.py"))
         self.assertTrue(paths)
