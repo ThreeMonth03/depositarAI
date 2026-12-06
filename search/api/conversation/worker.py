@@ -71,7 +71,7 @@ PROMPT = (
     "is enough\n"
     '(CSV或JSON); {"mode":"all","values":[...]} when every listed format is '
     "required\n"
-    "(CSV和JSON都要, 都要有).\n"
+    "(CSV和JSON都要, 要有CSV也要有JSON).\n"
     "exclude: formats the dataset must NOT list (不要ZIP), as an array.\n"
     'Each group is "keep", "clear" or a COMPLETE replacement of 1 to 4 '
     "distinct values.\n"
@@ -279,6 +279,10 @@ PROMPT = (
     '"time":"keep","formats":{"include":'
     '{"mode":"all","values":["CSV","JSON"]},"exclude":"keep"},'
     '"extensions":"keep","reason":"none"}\n'
+    'Empty state + "河川資料，要有CSV也要有PDF，但不要ZIP" ->\n'
+    '{"action":"new_search","topic":"河川","time":"keep",'
+    '"formats":{"include":{"mode":"all","values":["CSV","PDF"]},'
+    '"exclude":["ZIP"]},"extensions":"keep","reason":"none"}\n'
     'Same state + "取消排除" ->\n'
     '{"action":"refine","topic":null,'
     '"time":"keep","formats":{"include":'

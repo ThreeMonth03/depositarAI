@@ -11,7 +11,11 @@ from pydantic import Field, field_validator, model_validator
 
 from search.catalog.formats import MAX_EXTENSION_CHARS, literal_extension
 from search.planning.contract import checked_query
-from search.planning.predicates import FormatName, validate_conditions
+from search.planning.predicates import (
+    FORMATS,
+    FormatName,
+    validate_conditions,
+)
 from ..retrieval.schemas import (
     ExtensionCondition,
     FormatCondition,
@@ -186,6 +190,60 @@ def ungrounded_extensions(plan, state, texts):
         and not any(stated_extension(value, text) for text in texts)
         for value in plan.extensions.values()
     )
+
+
+_FORMAT_NAME = (
+    r"(?<![a-z0-9])(?:"
+    + "|".join(sorted(FORMATS, key=len, reverse=True))
+    + r")(?![a-z0-9])"
+)
+_FORMAT_AND = r"\s*(?:和|跟|與|与|及|以及|還有|还有|、|/|,|&|\band\b)?\s*"
+# Wording that requires each listed format: 要有 CSV 也要有 PDF, CSV 和 PDF
+# 都要, 同時有 CSV 和 PDF, both CSV and PDF. Naming formats is not enough.
+_ALL_FORMATS = re.compile(
+    rf"(?<!不)要有?\s*{_FORMAT_NAME}"
+    rf"(?:\s*,?\s*(?:也|還|还)(?:要|需要)有?\s*{_FORMAT_NAME})+"
+    rf"|{_FORMAT_NAME}(?:{_FORMAT_AND}{_FORMAT_NAME})+\s*"
+    r"(?:兩種|两种|兩個|两个|全部)?\s*都\s*(?:要|需要|必須|必须|得)"
+    r"(?!排除|去掉|移除|剔除)"
+    rf"|同[時时]\s*(?:要|需要)?\s*(?:有|包含|包括|列有)?\s*{_FORMAT_NAME}"
+    rf"(?:{_FORMAT_AND}{_FORMAT_NAME})+"
+    rf"|\bboth\s+{_FORMAT_NAME}(?:{_FORMAT_AND}{_FORMAT_NAME})+",
+    re.IGNORECASE,
+)
+
+
+def required_together(text):
+    """Formats the text says are each required, by fixed wording only."""
+    text = unicodedata.normalize("NFKC", text)
+    return frozenset(
+        name.upper()
+        for match in _ALL_FORMATS.finditer(text)
+        for name in re.findall(_FORMAT_NAME, match[0], re.IGNORECASE)
+    )
+
+
+def stated_format_mode(plan, texts):
+    """Require every listed format when the user's wording says so.
+
+    A small model may read 「要有 CSV 也要有 PDF」 as any one of them. Only
+    an edit listing exactly the formats such wording names changes, and
+    only its mode; any other edit, and wording that merely names formats,
+    stays as planned.
+    """
+    edit = plan.formats
+    if isinstance(edit, str) or isinstance(edit.include, str):
+        return plan
+    stated = frozenset().union(*map(required_together, texts))
+    if (
+        edit.include.mode == "all"
+        or len(stated) < 2
+        or set(edit.include.values) != stated
+    ):
+        return plan
+    formats = edit.model_dump()
+    formats["include"]["mode"] = "all"
+    return TurnPlan.model_validate({**plan.model_dump(), "formats": formats})
 
 
 class FormatConflict(ValueError):

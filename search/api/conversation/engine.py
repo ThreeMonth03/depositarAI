@@ -31,6 +31,7 @@ from .contract import (
     PlanRequest,
     TurnPlan,
     TurnResponse,
+    stated_format_mode,
     ungrounded_extensions,
 )
 from ..retrieval.engine import RetrievalEngine, public_conditions
@@ -497,7 +498,8 @@ def _model_plan(output, request, request_id, waived, response):
         )
     # A waived time question searches without time, whatever the model
     # kept, set or chose from the pending text.
-    return without_time(plan) if waived else plan
+    plan = without_time(plan) if waived else plan
+    return stated_format_mode(plan, (request.query, request.pending or ""))
 
 
 async def _chinese_topic_plan(request, plan, found, translate):

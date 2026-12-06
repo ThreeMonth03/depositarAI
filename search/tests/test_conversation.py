@@ -23,6 +23,7 @@ from search.api.conversation.contract import (
     TurnRequest,
     compile_model_plan,
     model_plan_schema,
+    required_together,
     stated_extension,
     ungrounded_extensions,
 )
@@ -252,6 +253,16 @@ class CueTests(unittest.TestCase):
             with self.subTest(query=query):
                 self.assertEqual(places, cues.read(query).places)
 
+    def test_planner_example_requires_each_stated_format(self):
+        example = prompt_example("河川資料，要有CSV也要有PDF，但不要ZIP")
+        self.assertEqual(
+            {
+                "include": {"mode": "all", "values": ["CSV", "PDF"]},
+                "exclude": ["ZIP"],
+            },
+            example["formats"],
+        )
+
     def test_excluded_places_never_stay_in_the_topic(self):
         for topic, places, expected in (
             ("除了台北市以外的河川監測", ("台北市",), "河川監測"),
@@ -379,6 +390,28 @@ class ContractTests(unittest.TestCase):
             "secret",
         ):
             self.assertFalse(has_bare_recent(query))
+
+    def test_only_explicit_wording_requires_every_format(self):
+        for query, names in (
+            (
+                "河川資料，要有 CSV 也要有 PDF，但不要 ZIP 跟 SHP",
+                {"CSV", "PDF"},
+            ),
+            ("CSV 和 PDF 兩個都要", {"CSV", "PDF"}),
+            ("CSV、JSON都要有", {"CSV", "JSON"}),
+            ("同時有CSV和PDF", {"CSV", "PDF"}),
+            ("both CSV and PDF", {"CSV", "PDF"}),
+            ("GEOJSON和JSON都要", {"GEOJSON", "JSON"}),
+            # Any one, or merely naming formats, is not this wording.
+            ("CSV 或 PDF 任一即可", set()),
+            ("CSV 和 PDF 其中一個可有可無", set()),
+            ("找有 CSV 和 PDF 的河川資料", set()),
+            ("CSV和PDF都可以", set()),
+            ("CSV和PDF都要排除", set()),
+            ("不要CSV也要PDF", set()),
+        ):
+            with self.subTest(query=query):
+                self.assertEqual(names, required_together(query))
 
     def test_literal_clarification_is_bounded_not_a_prompt_bypass(self):
         for query in ("2025", "2025年", "2024-02-29", "2026-9", "CSV", "pdf"):
