@@ -18,6 +18,7 @@ from unittest import mock
 
 from search.catalog.build import builder, cli, identity, policy, storage
 from search.catalog.bundle import CatalogBundle
+from search.planning import index_filters
 
 
 UUID_1 = "00000000-0000-4000-8000-000000000001"
@@ -479,6 +480,107 @@ class CatalogBundleTests(unittest.TestCase):
             metadata["temporal"]["start"] = "2099"
         with self.assertRaises(TypeError):
             bundle.condition_metadata[UUID_1] = {}
+
+    def test_format_evidence_keeps_each_source_and_reaches_projection(self):
+        package = _dataset()
+        upload = (
+            "https://data.depositar.io/dataset/dataset-one/resource/"
+            + RESOURCE_UUID
+            + "/download/"
+        )
+        package["resources"] = [
+            {"id": RESOURCE_UUID, "format": "CSV", "url": upload + "a.csv"},
+            {
+                "id": "resource-b",
+                "format": "",
+                "url": "https://example.test/monitoring.xabc123",
+            },
+            {
+                "id": "resource-c",
+                "format": "",
+                "mimetype": "application/zip",
+                "url": "https://example.test/download?filename=x.abc123",
+            },
+            {
+                "id": "resource-d",
+                "format": "",
+                "url": "https://example.test/monitoring.CSV.GZ",
+            },
+            {
+                "id": "resource-e",
+                "format": "SHP",
+                "url": "https://example.test/boundaries.zip",
+            },
+            {
+                "id": "resource-f",
+                "format": "",
+                "url": "https://www.youtube.com/watch?v=fixture1",
+            },
+        ]
+        result = builder.build_bundle(
+            self.write_jsonl([package]),
+            self.output,
+            resource_context={UUID_1: [_resource_enrichment()]},
+        )
+        bundle = CatalogBundle.load(
+            Path(result["bundle_path"]),
+            expected_manifest_sha256=result["manifest_sha256"],
+        )
+        metadata = bundle.condition_metadata[UUID_1]
+        self.assertNotIn("resource_declared_formats", metadata)
+        evidence = {
+            resource["id"]: dict(entry)
+            for resource, entry in zip(
+                self.read_jsonl(
+                    Path(result["bundle_path"]) / "corpus.v2.jsonl.gz"
+                )[0]["resources"],
+                metadata["resource_evidence"],
+            )
+        }
+        none = {"link": None, "content": None}
+        self.assertEqual(
+            evidence,
+            {
+                RESOURCE_UUID: {
+                    "declared": "CSV",
+                    "extensions": ("csv",),
+                    "link": None,
+                    "content": "CSV",
+                },
+                "resource-b": {
+                    "declared": "",
+                    "extensions": ("xabc123",),
+                    **none,
+                },
+                "resource-c": {"declared": "", "extensions": None, **none},
+                "resource-d": {
+                    "declared": "",
+                    "extensions": ("gz", "csv.gz"),
+                    **none,
+                },
+                "resource-e": {
+                    "declared": "SHP",
+                    "extensions": ("zip",),
+                    **none,
+                },
+                "resource-f": {
+                    "declared": "",
+                    "extensions": None,
+                    "link": "video",
+                    "content": None,
+                },
+            },
+        )
+        with self.assertRaises(TypeError):
+            metadata["resource_evidence"][0]["declared"] = "ZIP"
+        projected = index_filters.metadata(metadata, bundle.bundle_id)
+        self.assertEqual(
+            projected["extensions"], ["csv", "csv.gz", "gz", "xabc123", "zip"]
+        )
+        self.assertFalse(projected["extensions_complete"])
+        self.assertFalse(projected["formats_complete"])
+        self.assertTrue(projected["format_ZIP"] and projected["format_SHP"])
+        self.assertEqual(projected["schema"], index_filters.VERSION)
 
     def test_nested_script_close_cannot_reopen_outer_noscript(self):
         package = _dataset()

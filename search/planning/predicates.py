@@ -8,9 +8,17 @@ Geographic predicates compare declared bboxes, not administrative boundaries.
 from __future__ import annotations
 
 import calendar
+from collections.abc import Mapping
 from datetime import date
 import re
 from typing import Literal, get_args
+
+from search.catalog.resources import (
+    EVIDENCE_SOURCES,
+    LINK_KINDS,
+    MAX_EXTENSION_PARTS,
+    literal_extension,
+)
 
 FormatName = Literal[
     "CSV", "PDF", "XLSX", "ZIP", "JSON", "GEOJSON", "SHP", "JPEG"
@@ -26,6 +34,32 @@ _UNRESOLVED_FORMATS = frozenset(
         *("LINK", "OTHER", "TEXT", "URL"),
     }
 )
+# Literal extensions that name one concrete file format. Unlisted suffixes,
+# such as split-archive parts (.aa) or unknown ones, prove no format.
+_EXTENSION_FORMATS = {
+    "jpg": "JPEG",
+    "tif": "TIFF",
+    "htm": "HTML",
+    "yml": "YAML",
+    **{
+        name: name.upper()
+        for name in (
+            *("7z", "asc", "avi", "bmp", "bz2", "cpg", "csv", "dbf", "doc"),
+            *("docx", "dwg", "dxf", "epub", "fasta", "flac", "geojson"),
+            *("gif", "gml", "gpkg", "gpx", "gz", "h5", "hdf5", "heic"),
+            *("html", "ipynb", "jgw", "jp2", "jpeg", "json", "kml", "kmz"),
+            *("las", "laz", "m4a", "mat", "md", "mkv", "mov", "mp3", "mp4"),
+            *("mpeg", "mpg", "nc", "odp", "ods", "odt", "ogg", "pdf", "png"),
+            *("ppt", "pptx", "prj", "qgs", "qgz", "rar", "rmd", "rtf", "sav"),
+            *("sbn", "sbx", "shp", "shx", "sqlite", "svg", "tar", "tfw"),
+            *("tgz", "tiff", "tsv", "txt", "wav", "webm", "webp", "xls"),
+            *("xlsm", "xlsx", "xml", "xz", "yaml", "zip"),
+        )
+    },
+}
+# A compressed pair (csv.gz) names neither format alone, like a declared
+# CSV.GZ; an archive container (shp.zip) is that archive.
+_STREAM_COMPRESSION = frozenset({"br", "bz2", "gz", "lz", "lzma", "xz", "z"})
 
 
 def _declared(value):
@@ -127,20 +161,108 @@ def project(document):
         coordinates = (0, 0, 0, 0)
         result["bbox_known"] = False
     result.update(zip(("west", "south", "east", "north"), coordinates))
+    result.update(_project_formats(document))
+    return result
+
+
+def _checked_evidence(value):
+    """Validate one resource's per-source evidence from a bundle or capture."""
+    if not isinstance(value, Mapping) or set(value) != set(EVIDENCE_SOURCES):
+        raise ValueError("resource evidence shape")
+    extensions, link = value["extensions"], value["link"]
+    if not isinstance(value["declared"], str) or (
+        extensions is not None
+        and (
+            not isinstance(extensions, (list, tuple))
+            or len(extensions) > MAX_EXTENSION_PARTS
+            or any(literal_extension(v) != v for v in extensions)
+        )
+    ):
+        raise ValueError("resource evidence values")
+    content = value["content"]
+    if (link is not None and link not in LINK_KINDS) or content not in (
+        None,
+        "CSV",
+        "PDF",
+    ):
+        raise ValueError("resource evidence values")
+    return value
+
+
+def _resource_evidence(document):
+    """Each resource's evidence; older captures carry fewer sources."""
+    evidence = document.get("resource_evidence")
+    if evidence is not None:
+        if not isinstance(evidence, (list, tuple)):
+            raise ValueError("resource evidence must be a list")
+        return [_checked_evidence(entry) for entry in evidence]
     declared = document.get("resource_declared_formats")
     if declared is None:
+        return None
+    if not isinstance(declared, (list, tuple)):
+        raise ValueError("declared formats must be a list")
+    return [
+        {"declared": value, "extensions": None, "link": None, "content": None}
+        for value in declared
+    ]
+
+
+def _extension_format(values):
+    """The format one resource's literal extensions name, or None."""
+    if not values:
+        return None
+    inner = values[1].split(".")[0] if len(values) > 1 else None
+    if values[0] in _STREAM_COMPRESSION and inner in _EXTENSION_FORMATS:
+        return None
+    return _EXTENSION_FORMATS.get(values[0])
+
+
+def _resource_formats(entry):
+    """Formats one resource shows by any source, and whether it is resolved.
+
+    Sources are combined, never ranked: a declared SHP in a .zip file is
+    both. A recognized web page resolves its resource without a file format.
+    """
+    name, proves = _declared(entry["declared"])
+    extension = _extension_format(entry["extensions"])
+    names = {name, extension, entry["content"]} - {None}
+    resolved = (
+        proves
+        or extension is not None
+        or entry["link"] is not None
+        or entry["content"] is not None
+    )
+    return names, resolved
+
+
+def _project_formats(document):
+    """Dataset-level format presence, literal extensions and completeness."""
+    evidence = _resource_evidence(document)
+    if evidence is None:
         # Older captures keep only the merged set: presence, never absence.
         formats = {_declared(f)[0] for f in document["resource_formats"]}
-        result["formats_complete"] = False
+        result = {
+            "formats_complete": False,
+            "extensions": [],
+            "extensions_complete": False,
+        }
     else:
-        if not isinstance(declared, (list, tuple)):
-            raise ValueError("declared formats must be a list")
-        parsed = [_declared(f) for f in declared]
-        formats = {name for name, _ in parsed}
-        # Absence is provable only when every resource names one clear format.
-        result["formats_complete"] = bool(parsed) and all(
-            proves for _, proves in parsed
-        )
+        judged = [_resource_formats(entry) for entry in evidence]
+        formats = set().union(*(names for names, _ in judged))
+        # Absence is provable only when every resource is resolved: one
+        # clear format from some source, or a recognized web page.
+        result = {
+            "formats_complete": bool(judged)
+            and all(resolved for _, resolved in judged),
+            "extensions": sorted(
+                {v for entry in evidence for v in entry["extensions"] or ()}
+            ),
+            "extensions_complete": bool(evidence)
+            and all(
+                entry["extensions"] is not None or entry["link"] is not None
+                for entry in evidence
+            ),
+        }
     for name in FORMATS:
         result["format_" + name] = name in formats
     return result

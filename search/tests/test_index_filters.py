@@ -9,7 +9,13 @@ import unittest
 from search.planning import index_filters as index
 from search.api.retrieval import query as compiler
 from search.planning.predicates import classify, project
-from search.tests.fixtures import condition_document, formats
+from search.tests.fixtures import (
+    condition_document,
+    evidence_document,
+    formats,
+    resource,
+    upload,
+)
 
 
 def evaluate(query, flat):
@@ -27,7 +33,9 @@ def evaluate(query, flat):
     if kind == "term":
         return actual == expected
     if kind == "terms":
-        return actual in expected
+        # A keyword array matches when any one of its values does.
+        values = actual if isinstance(actual, list) else [actual]
+        return any(value in expected for value in values)
     if kind == "range":
         op, limit = next(iter(expected.items()))
         return (
@@ -52,6 +60,22 @@ class IndexFilterTests(unittest.TestCase):
         self.assertEqual(set(projected), set(fields["properties"]))
         self.assertEqual(source, before)
         self.assertEqual(projected["schema"], index.VERSION)
+
+    def test_literal_extensions_are_one_exact_keyword_field(self):
+        properties = index.mapping()["properties"][index.FIELD]["properties"]
+        self.assertEqual(properties["extensions"], {"type": "keyword"})
+        self.assertEqual(
+            properties["extensions_complete"], {"type": "boolean"}
+        )
+        projected = index.metadata(
+            evidence_document(
+                resource(upload("Monitoring.ABC123")),
+                resource("https://www.youtube.com/watch?v=fixture1"),
+            ),
+            "a" * 64,
+        )
+        self.assertEqual(projected["extensions"], ["abc123"])
+        self.assertIs(projected["extensions_complete"], True)
 
     def test_filter_retains_matches_and_unknowns_from_independent_reference(
         self,

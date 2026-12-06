@@ -13,6 +13,7 @@ perform administration.
 | `build/identity.py` | Exact builder source closure and its manifest source digest |
 | [bundle.py](bundle.py), [inventory.py](inventory.py) | Sealed bundle integrity and exact remote document identity/pagination |
 | [query.py](query.py) | Literal query normalization and input/result-count limits, without IO |
+| [resources.py](resources.py) | Public resource context bounds and per-resource format evidence: declared format, URL-path file extensions, recognized web-page links and profiled content |
 | [embedding.py](embedding.py) | Fixed embedding model identity shared by catalog vectors and API query embedding |
 | [transport.py](transport.py), [session.py](session.py) | Bounded request deadlines and common authenticated Fess session behavior |
 | [admin.py](admin.py) | Administrative endpoints and the single `AdminAccess` token lifecycle |

@@ -5,6 +5,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 from search.catalog.query import normalize_query
+from search.catalog.resources import format_evidence
 
 import copy
 import hashlib
@@ -97,6 +98,31 @@ def condition_document(start=None, end=None, bbox=None, formats=None):
         "resource_formats": sorted({f for f in declared if f}),
         "resource_declared_formats": declared,
     }
+
+
+def upload(name):
+    """A platform upload URL whose stored file name is *name*."""
+    return (
+        "https://data.depositar.io/dataset/fixture/resource/"
+        "00000000-0000-4000-8000-000000000009/download/" + name
+    )
+
+
+def resource(url="", declared="", content=None):
+    """One resource's format evidence from the catalog producer."""
+    return format_evidence({"format": declared, "url": url}, content)
+
+
+def evidence_document(*resources, start=None, end=None):
+    """Condition metadata as a sealed bundle derives it, one entry per
+    resource."""
+    document = condition_document(start, end)
+    del document["resource_declared_formats"]
+    document["resource_formats"] = sorted(
+        {r["declared"] for r in resources if r["declared"]}
+    )
+    document["resource_evidence"] = list(resources)
+    return document
 
 
 CONDITIONS = {"time": {"start": "2025-01-01", "end": "2025-12-31"}}

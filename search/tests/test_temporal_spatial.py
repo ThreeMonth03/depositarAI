@@ -6,7 +6,13 @@ from copy import deepcopy
 from datetime import date
 import unittest
 
-from search.tests.fixtures import condition_document, formats
+from search.tests.fixtures import (
+    condition_document,
+    evidence_document,
+    formats,
+    resource,
+    upload,
+)
 from search.planning.predicates import (
     checked_bbox,
     classify,
@@ -297,6 +303,126 @@ class ConditionTests(unittest.TestCase):
 
     def test_no_conditions_does_not_exclude_missing_metadata(self):
         self.assertEqual(classify(project(condition_document()), {}), "match")
+
+
+class ResourceEvidenceTests(unittest.TestCase):
+    """Format completeness combines sources; each source stays separate."""
+
+    VIDEO = "https://www.youtube.com/watch?v=fixture1"
+
+    def state(self, condition, *resources):
+        return classify(
+            project(evidence_document(*resources)), {"formats": condition}
+        )
+
+    def test_declared_and_file_extension_are_both_true(self):
+        # Synthetic case E: a zipped shapefile declared SHP.
+        zipped = resource(upload("boundaries.zip"), "SHP")
+        projected = project(evidence_document(zipped))
+        self.assertTrue(projected["format_SHP"] and projected["format_ZIP"])
+        self.assertTrue(projected["formats_complete"])
+        self.assertEqual(self.state(formats(["SHP"]), zipped), "match")
+        self.assertEqual(self.state(formats(["ZIP"]), zipped), "match")
+        self.assertEqual(
+            self.state(formats(exclude=["ZIP"]), zipped), "outside"
+        )
+
+    def test_web_page_link_resolves_without_a_file_format(self):
+        # Synthetic case F: a video page is not a download.
+        table = resource(upload("table.csv"), "CSV")
+        for video in (resource(self.VIDEO), resource(self.VIDEO, "URL")):
+            with self.subTest(video=video):
+                self.assertEqual(
+                    self.state(formats(exclude=["ZIP"]), table, video),
+                    "match",
+                )
+                self.assertEqual(
+                    self.state(
+                        formats(["CSV", "PDF"], mode="all"), table, video
+                    ),
+                    "outside",
+                )
+        unknown_page = resource("https://www.example.test/watch?v=1")
+        self.assertEqual(
+            self.state(formats(exclude=["ZIP"]), table, unknown_page),
+            "unknown",
+        )
+
+    def test_undeclared_files_resolve_only_with_a_named_format(self):
+        exclude_zip = formats(exclude=["ZIP"])
+        for name, state in (
+            ("data.csv", "match"),
+            ("scan.JPG", "match"),
+            ("archive.zip", "outside"),
+            ("boundaries.shp.zip", "outside"),
+            ("data.csv.gz", "unknown"),
+            ("bundle.tar.gz", "unknown"),
+            ("bundle.tgz", "match"),
+            ("monitoring.abc123", "unknown"),
+            ("volume.tar.gz.aa", "unknown"),
+            ("README", "unknown"),
+        ):
+            with self.subTest(name=name):
+                self.assertEqual(
+                    self.state(exclude_zip, resource(upload(name))), state
+                )
+        self.assertEqual(
+            self.state(formats(["JPEG"]), resource(upload("scan.JPG"))),
+            "match",
+        )
+
+    def test_content_profile_is_its_own_source(self):
+        profiled = resource(upload("measurements"), "", "PDF")
+        projected = project(evidence_document(profiled))
+        self.assertTrue(projected["format_PDF"])
+        self.assertTrue(projected["formats_complete"])
+        self.assertEqual(
+            self.state(formats(exclude=["PDF"]), profiled), "outside"
+        )
+
+    def test_literal_extensions_and_their_completeness(self):
+        complete = project(
+            evidence_document(
+                resource(upload("monitoring.csv.gz")),
+                resource(upload("README")),
+                resource(self.VIDEO),
+                resource(upload("Monitoring.ABC123"), "DATA"),
+            )
+        )
+        self.assertEqual(complete["extensions"], ["abc123", "csv.gz", "gz"])
+        self.assertTrue(complete["extensions_complete"])
+        for resources in (
+            (resource(upload("a.csv")), resource("https://example.test/get")),
+            (resource(upload("a.csv")), resource("")),
+            (),
+        ):
+            with self.subTest(resources=resources):
+                projected = project(evidence_document(*resources))
+                self.assertFalse(projected["extensions_complete"])
+        legacy = project(condition_document(formats=["CSV"]))
+        self.assertEqual(legacy["extensions"], [])
+        self.assertFalse(legacy["extensions_complete"])
+
+    def test_captured_evidence_is_validated(self):
+        good = resource(upload("a.csv"), "CSV")
+        for change in (
+            {"declared": None},
+            {"extensions": "csv"},
+            {"extensions": ["CSV"]},
+            {"extensions": [".csv"]},
+            {"extensions": ["a", "b", "c", "d"]},
+            {"link": "download"},
+            {"content": "ZIP"},
+            {"url": "https://example.test/a.csv"},
+        ):
+            with self.subTest(change=change):
+                document = evidence_document({**good, **change})
+                with self.assertRaises(ValueError):
+                    project(document)
+        missing = evidence_document(good)
+        del missing["resource_evidence"][0]["link"]
+        with self.assertRaises(ValueError):
+            project(missing)
 
 
 if __name__ == "__main__":

@@ -1516,7 +1516,7 @@ class DeclaredFormatBundleTests(unittest.TestCase):
         for row in rows:
             metadata = bundle.condition_metadata[row["id"]]
             self.assertEqual(
-                list(metadata["resource_declared_formats"]),
+                [entry["declared"] for entry in metadata["resource_evidence"]],
                 [item["format"] for item in row["resources"]],
             )
             labels[row["id"]] = classify(project(metadata), exclude_zip)
