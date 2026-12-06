@@ -2,10 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import {
   ApiError,
   BUSY_RETRY_ATTEMPTS,
-  busyRetries,
   busyRetryAfter,
   classifySearchError,
-  countsQuota,
   decodeAccess,
   decodeOverview,
   decodeReply,
@@ -362,7 +360,7 @@ export function useSearchSession(topK: number) {
           ),
         () =>
           generation.current === ownerGeneration && session.current === active,
-        busyRetries(accessInfo),
+        BUSY_RETRY_ATTEMPTS,
         setWaiting,
       );
       if (
@@ -433,7 +431,7 @@ export function useSearchSession(topK: number) {
         if (err.trace.capture_status === "queued")
           pollTraceStatus(current, turnTraceGeneration);
       }
-      const failure = classifySearchError(err, countsQuota(accessInfo));
+      const failure = classifySearchError(err);
       if (failure.recovery === "login") {
         clearSession();
         setMustReset(false);
@@ -485,8 +483,6 @@ export function useSearchSession(topK: number) {
             45_000,
           ),
         isCurrent,
-        // The public entrance counts searches and new sessions, never
-        // overviews, so a busy overview retries in every access mode.
         BUSY_RETRY_ATTEMPTS,
       );
       if (sent === null || !isCurrent()) return;

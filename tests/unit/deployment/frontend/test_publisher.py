@@ -120,7 +120,7 @@ class PublisherTests(unittest.TestCase):
                         "Config": {
                             "Labels": {
                                 "org.opencontainers.image.revision": REVISION,
-                                "io.depositar.ai.public-entry.version": "2",
+                                "io.depositar.ai.public-entry.version": "3",
                                 "io.depositar.ai.conversation.version": "9",
                                 "io.depositar.ai.frontend.version": "1",
                             }

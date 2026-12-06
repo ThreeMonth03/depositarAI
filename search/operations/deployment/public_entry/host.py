@@ -28,6 +28,9 @@ from search.operations.shared import private_io
 IMAGE = re.compile(r"sha256:[0-9a-f]{64}\Z")
 RELEASE = re.compile(r"depositar-ai-release-[0-9a-f]{12}-[0-9a-f]{12}\Z")
 CAPABILITY = "io.depositar.ai.public-entry.version"
+# Version 3 websites prove busy turns, so the entrance can return their
+# quota; older ones would leave every automatic busy retry counted.
+CAPABILITY_VERSION = "3"
 FRONTEND_CAPABILITY = "io.depositar.ai.frontend.version"
 CONVERSATION_CAPABILITY = "io.depositar.ai.conversation.version"
 
@@ -82,7 +85,7 @@ def _web_revision(image, image_proof, frontend_image, frontend_proof):
         or type(image_proof) is not dict
         or image_proof.get("Id") != image
         or type(labels) is not dict
-        or labels.get(CAPABILITY) != "2"
+        or labels.get(CAPABILITY) != CAPABILITY_VERSION
         or labels.get(CONVERSATION_CAPABILITY)
         != str(CONVERSATION_CONTRACT_VERSION)
         or type(revision) is not str
@@ -96,7 +99,7 @@ def _web_revision(image, image_proof, frontend_image, frontend_proof):
         or frontend_proof.get("Id") != frontend_image
         or type(frontend_labels) is not dict
         or frontend_labels.get(FRONTEND_CAPABILITY) != "1"
-        or frontend_labels.get(CAPABILITY) != "2"
+        or frontend_labels.get(CAPABILITY) != CAPABILITY_VERSION
         or frontend_labels.get("org.opencontainers.image.revision") != revision
     ):
         raise ValueError("public_entry_frontend_image_invalid")

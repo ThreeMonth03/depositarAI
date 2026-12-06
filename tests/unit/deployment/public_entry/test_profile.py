@@ -631,9 +631,66 @@ class PublicEntryTests(unittest.TestCase):
                     self.assertEqual(plugins, routes[reference]["plugins"])
                     self.assertNotIn("limit-count", plugins)
                     self.assertNotIn("depositar-quota-response", plugins)
+                    self.assertNotIn("depositar-quota-refund", plugins)
                     self.assertEqual(plugins["limit-req"]["rate"], 3)
                     self.assertEqual(plugins["limit-req"]["burst"], 12)
                     self.assertFalse(plugins["limit-req"]["allow_degradation"])
+
+    def test_only_counted_turns_can_return_a_busy_reservation(self):
+        for raw in (self.raw, self.mixed_raw()):
+            config = edge.validate_public_entry_config(raw)
+            plan = edge.render_public_entry(config)
+            routes = {
+                route["id"]: route for route in plan["apisix_routes"]["routes"]
+            }
+            with self.subTest(mode=config.access_mode):
+                turn = routes["turn"]["plugins"]
+                self.assertEqual(
+                    turn["depositar-quota-refund"]["counters"],
+                    [rule["key"] for rule in turn["limit-count"]["rules"]],
+                )
+                self.assertEqual(
+                    [
+                        identifier
+                        for identifier, route in routes.items()
+                        if "depositar-quota-refund" in route["plugins"]
+                    ],
+                    ["turn"],
+                )
+                self.assertIn(
+                    "depositar-quota-refund", plan["apisix_config"]["plugins"]
+                )
+                # A browser's nonce or proof never reaches the website.
+                for route in routes.values():
+                    self.assertIn(
+                        "'X-Depositar-Quota-Nonce','X-Depositar-Quota-Refund'",
+                        route["plugins"]["serverless-pre-function"][
+                            "functions"
+                        ][0],
+                    )
+                self.assertIn(
+                    'name = "depositar-quota-refund"',
+                    plan["assets"]["depositar-quota-refund.lua"],
+                )
+                mounts = {
+                    mount["target"]: mount
+                    for mount in plan["compose"]["services"]["public-entry"][
+                        "volumes"
+                    ]
+                }
+                mount = mounts[
+                    "/usr/local/apisix/apisix/plugins/"
+                    "depositar-quota-refund.lua"
+                ]
+                self.assertTrue(mount["read_only"])
+                self.assertEqual(
+                    Path(mount["source"]).name, "depositar-quota-refund.lua"
+                )
+                # The refund uses only commands the gateway user already has.
+                self.assertIn(
+                    "+eval +evalsha +pttl +set +incrby",
+                    plan["assets"]["redis-start.sh"],
+                )
 
     def test_public_profile_cannot_enable_trace_capture(self):
         for field, value in (

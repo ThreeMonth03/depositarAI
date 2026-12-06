@@ -27,7 +27,7 @@ COPY search/trace/__init__.py search/trace/limits.py search/trace/contract.py \
 COPY search/web /app/search/web/
 ARG SOURCE_REVISION=development
 LABEL org.opencontainers.image.revision=$SOURCE_REVISION
-LABEL io.depositar.ai.public-entry.version="2"
+LABEL io.depositar.ai.public-entry.version="3"
 LABEL io.depositar.ai.conversation.version="9"
 ENV SOURCE_REVISION=$SOURCE_REVISION
 USER 1000:1000

@@ -36,14 +36,14 @@ class PublicEntryBindingTests(unittest.TestCase):
             "Id": FRONTEND,
             "Labels": {
                 host.FRONTEND_CAPABILITY: "1",
-                host.CAPABILITY: "2",
+                host.CAPABILITY: "3",
                 "org.opencontainers.image.revision": REVISION,
             },
         }
         self.proof = {
             "Id": IMAGE,
             "Labels": {
-                host.CAPABILITY: "2",
+                host.CAPABILITY: "3",
                 host.CONVERSATION_CAPABILITY: "9",
                 "org.opencontainers.image.revision": REVISION,
             },
@@ -176,10 +176,15 @@ class PublicEntryBindingTests(unittest.TestCase):
             {},
             {**self.proof, "Id": "sha256:" + "d" * 64},
             {**self.proof, "Labels": {}},
+            # A version 2 website never proves a busy refund.
+            {
+                **self.proof,
+                "Labels": {**self.proof["Labels"], host.CAPABILITY: "2"},
+            },
             {
                 **self.proof,
                 "Labels": {
-                    host.CAPABILITY: "2",
+                    host.CAPABILITY: "3",
                     "org.opencontainers.image.revision": "development",
                 },
             },
@@ -213,10 +218,17 @@ class PublicEntryBindingTests(unittest.TestCase):
             {"Id": FRONTEND, "Labels": ["invalid"]},
             {**self.frontend_proof, "Id": IMAGE},
             {
+                **self.frontend_proof,
+                "Labels": {
+                    **self.frontend_proof["Labels"],
+                    host.CAPABILITY: "2",
+                },
+            },
+            {
                 "Id": FRONTEND,
                 "Labels": {
                     host.FRONTEND_CAPABILITY: "1",
-                    host.CAPABILITY: "2",
+                    host.CAPABILITY: "3",
                     "org.opencontainers.image.revision": "c" * 40,
                 },
             },

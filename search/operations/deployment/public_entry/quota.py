@@ -1,16 +1,21 @@
-"""Render native APISIX counters; the adapter supplies validated request
-variables.
+"""Render native APISIX counters and the busy-turn refund that undoes them;
+the adapter supplies validated request variables.
 """
 
 from pathlib import Path
 
 
-def quota_response_lua():
-    return (
-        Path(__file__)
-        .with_name("quota_response.lua")
-        .read_text(encoding="utf-8")
-    )
+# The refund connects as the same restricted Redis user as limit-count.
+REDIS = {
+    "redis_host": "quota-redis",
+    "redis_port": 6379,
+    "redis_username": "gateway",
+    "redis_timeout": 1000,
+}
+
+
+def lua_source(name):
+    return Path(__file__).with_name(name).read_text(encoding="utf-8")
 
 
 def render_counter(config, *, session=False):
@@ -52,12 +57,9 @@ def render_counter(config, *, session=False):
     )
     return {
         "policy": "redis",
-        "redis_host": "quota-redis",
-        "redis_port": 6379,
-        "redis_username": "gateway",
+        **REDIS,
         "redis_password": "$ENV://DEPOSITAR_REDIS_PASSWORD",
         "redis_database": 0,
-        "redis_timeout": 1000,
         "allow_degradation": False,
         "sync_interval": -1,
         "window_type": "fixed",
@@ -69,4 +71,12 @@ def render_counter(config, *, session=False):
         # transaction.
         "rules": rules,
         "_meta": {"error_response": {"error": {"code": "quota_exceeded"}}},
+    }
+
+
+def render_refund(config):
+    """Name every turn counter, in rule order, for a proven busy refund."""
+    return {
+        "counters": [rule["key"] for rule in render_counter(config)["rules"]],
+        **REDIS,
     }

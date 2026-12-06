@@ -202,7 +202,6 @@ for (const [code, message] of [
   ["quota_exceeded", "AI 搜尋額度已用完"],
   ["session_capacity", "搜尋連線已滿"],
   ["rate_limited", "頻率較高"],
-  ["busy", "每次重試都會計入搜尋額度"],
 ] as const)
   test(`${code} is explained without automatic retries or allocating a session`, async ({
     page,

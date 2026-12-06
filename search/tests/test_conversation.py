@@ -6,7 +6,7 @@ import tempfile
 from pathlib import Path
 from typing import get_args
 import unittest
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from search.tests.asgi_client import ASGITestClient
 
@@ -1165,6 +1165,20 @@ class PlanningBoundaryTests(unittest.TestCase):
         self.assertIn("2022年", self.backend.calls[0][1]["query"])
         self.assertEqual(request.model_dump(), original)
         self.assertIn("conversation_plan", result.timing_ms)
+
+    def test_capacity_lost_after_admission_is_not_a_busy_reply(self):
+        # Callers read 429 busy as "never admitted"; a planned turn has run.
+        request = TurnRequest(query="氣候", context=CLOCK)
+        with patch.object(
+            self.engine.search,
+            "search",
+            AsyncMock(side_effect=Busy("retrieval busy")),
+        ):
+            result = asyncio.run(self.engine.turn(request, "busy-after-plan"))
+        self.assertEqual(result.status, "unavailable")
+        self.assertIn("conversation_plan", result.timing_ms)
+        self.assertIs(result.state, request.state)
+        self.assertEqual(self.engine.slots.used, 0)
 
     def test_failure_fallback_and_timing_keep_commit_boundary(self):
         for failing in ("retrieve", "rerank"):

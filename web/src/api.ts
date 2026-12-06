@@ -529,11 +529,7 @@ function retryHint(seconds: number | undefined): string {
 }
 
 // Recovery describes the user's next step once any automatic retries ended.
-// `countsQuota` marks an entrance that counts every attempt against quota.
-export function classifySearchError(
-  error: unknown,
-  countsQuota = false,
-): SearchErrorPolicy {
+export function classifySearchError(error: unknown): SearchErrorPolicy {
   if (error instanceof ApiError) {
     if (error.status === 401 && error.code === "authentication_required")
       return { recovery: "login" };
@@ -582,13 +578,6 @@ export function classifySearchError(
             recovery: "retry",
             message: "目前搜尋連線已滿，請稍後再試。",
           };
-        if (error.code === "busy" && countsQuota)
-          return {
-            recovery: "retry",
-            message:
-              "目前搜尋的人較多，這次搜尋還沒開始，條件也沒有修改。" +
-              "每次重試都會計入搜尋額度，所以網站不會自動重送。",
-          };
         if (error.code === "rate_limited")
           return {
             recovery: "retry",
@@ -619,26 +608,15 @@ export function classifySearchError(
 }
 
 // Only `busy` is retried: the service did not admit the request, so sending it
-// again cannot repeat a turn. A public entrance counts every search attempt
-// against a small quota, so only private mode retries searches by itself and
-// elsewhere the user decides. Overviews are not counted and retry in every
-// mode. Retries stay few and stop after a minute.
+// again cannot repeat a turn, and a public entrance returns the quota it
+// counted for a busy reply. Searches and overviews therefore retry in every
+// access mode. Retries stay few and stop after a minute.
 export const BUSY_RETRY_ATTEMPTS = 3;
 const BUSY_RETRY_MAX_SECONDS = 15;
 const BUSY_RETRY_BUDGET_MS = 60_000;
 const BUSY_HINT_MAX_SECONDS = 60;
 
 export type BusyWait = { seconds: number; retry: number; attempts: number };
-
-/** Whether the entrance counts every attempt; assume so while unknown. */
-export function countsQuota(access: Access | null): boolean {
-  return access?.mode !== "private";
-}
-
-/** Automatic busy retries of a search: none where attempts spend quota. */
-export function busyRetries(access: Access | null): number {
-  return countsQuota(access) ? 0 : BUSY_RETRY_ATTEMPTS;
-}
 
 /** Whole seconds a `busy` refusal suggests waiting, or null for others. */
 export function busyRetryAfter(error: unknown): number | null {
