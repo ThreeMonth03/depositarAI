@@ -271,20 +271,28 @@ def _calendar_plan(request, planning_request, plan, calendar, response):
     return plan
 
 
+# Malformed extension edits ask the user instead of failing the turn.
+_EXTENSION_ERRORS = {
+    "planner_invalid_extensions": "extension_not_stated",
+    "planner_extension_limit": "unsupported_condition",
+}
+
+
 def _planner_error(output, request_id):
-    """Return True for a malformed extension edit; raise for other errors."""
+    """Return the message key for a malformed extension edit, or None for
+    a plan; raise for other planner errors."""
     code = output.get("error") if type(output) is dict else None
     if code not in {
         "planner_incomplete",
         "planner_invalid_output",
-        "planner_invalid_extensions",
+        *_EXTENSION_ERRORS,
     }:
-        return False
+        return None
     LOGGER.warning(
         "conversation_plan_failed request_id=%s code=%s", request_id, code
     )
-    if code == "planner_invalid_extensions":
-        return True
+    if code in _EXTENSION_ERRORS:
+        return _EXTENSION_ERRORS[code]
     raise BackendFailure("planner did not produce an executable plan")
 
 
@@ -298,12 +306,13 @@ async def _plan(request, request_id, call, response):
         return inputs
     planning_request, calendar, relative_cues = inputs
     output = await call("conversation_plan", planning_request.model_dump(), 60)
-    if _planner_error(output, request_id):
-        # Only the extension edit was malformed: ask, as for an unstated
-        # value, instead of failing the turn. Nothing of the plan applies.
+    message = _planner_error(output, request_id)
+    if message is not None:
+        # Only the extension edit was malformed: ask instead of failing
+        # the turn. Nothing of the plan applies.
         return response(
             "clarification_required",
-            MESSAGES["extension_not_stated"],
+            MESSAGES[message],
             reason="unsupported_condition",
         )
     plan = TurnPlan.model_validate(output)

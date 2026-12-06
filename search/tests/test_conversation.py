@@ -13,6 +13,7 @@ from search.tests.asgi_client import ASGITestClient
 from search.api.shared.config import Settings
 from search.api.conversation.app import create_app
 from search.api.conversation.contract import (
+    MESSAGES,
     FormatConflict,
     ModelTurnPlan,
     SearchState,
@@ -418,13 +419,21 @@ class ContractTests(unittest.TestCase):
                 {"extensions": {"include": "keep", "exclude": [".tar.gz"]}},
                 format_state(["abc123"], exclude=["tar.gz"]),
             ),
+            (
+                # One literal value written twice is kept once.
+                {"extensions": include("CSV", ".csv", "csv")},
+                format_state(["csv"], exclude=["zip"]),
+            ),
+            (
+                {"extensions": {"include": "keep", "exclude": ["ZIP", "zip"]}},
+                format_state(["abc123"], exclude=["zip"]),
+            ),
         ):
             with self.subTest(change=change):
                 self.assertEqual(edit(**change), expected)
         with self.assertRaises(FormatConflict):
             edit(extensions={"include": "keep", "exclude": ["ABC123"]})
         for values in (
-            ["abc123", ".ABC123"],
             ["a.b.c.d"],
             ["*"],
             ["csv gz"],
@@ -845,6 +854,47 @@ class ConversationHTTPTests(unittest.TestCase):
             ["scope", "conversation_plan"],
         )
 
+    def test_model_extension_duplicates_and_limit(self):
+        state = {"topic": "水質"}
+        for query, extensions, expected in (
+            ("副檔名 .CSV", include("CSV", ".csv"), format_state(["csv"])),
+            (
+                "副檔名不要 a、b、c、d、e",
+                {"include": "keep", "exclude": ["a", "b", "c", "d", "e"]},
+                None,
+            ),
+        ):
+            output = {
+                "action": "refine",
+                "topic": None,
+                "time": "keep",
+                "formats": "keep",
+                "extensions": extensions,
+                "reason": "none",
+            }
+            with (
+                self.subTest(query=query),
+                patch("search.api.conversation.worker.ModelTransport"),
+                patch("search.api.conversation.worker.LocalPlanner") as model,
+            ):
+                model.return_value.generate.return_value = {
+                    "status": "ok",
+                    "visible_output": json.dumps(output),
+                }
+                self.backend.plan = worker_plan(
+                    TurnRequest(query=query, state=state).model_dump()
+                )
+                value = self.send(query=query, state=state).json()
+                self.assertEqual(value["state"]["extensions"], expected)
+                if expected is None:
+                    self.assertEqual(
+                        (value["status"], value["reason"]),
+                        ("clarification_required", "unsupported_condition"),
+                    )
+                    self.assertEqual(
+                        value["message"], MESSAGES["unsupported_condition"]
+                    )
+
     def test_client_state_extensions_are_still_validated(self):
         response = self.send(
             state={
@@ -1079,10 +1129,8 @@ class WorkerTests(unittest.TestCase):
             ["zip"],
             "zip",
             {"include": {"mode": "any", "values": ["c*"]}, "exclude": "keep"},
-            {"include": "keep", "exclude": ["a", "b", "c", "d", "e"]},
             {"include": "keep", "exclude": ["a.b.c.d"]},
             {"include": "keep", "exclude": ["x" * 17]},
-            {"include": "keep", "exclude": [".ABC123", "abc123"]},
             {"include": "keep", "exclude": [1]},
             {"include": "keep", "exclude": []},
             {"include": "keep", "exclude": "zip"},
@@ -1107,6 +1155,18 @@ class WorkerTests(unittest.TestCase):
                 },
                 "planner_invalid_output",
             ),
+        ]
+        # More values than a group holds is not an unstated value.
+        five = ["a", "b", "c", "d", "e"]
+        cases += [
+            ({**search, "extensions": value}, "planner_extension_limit")
+            for value in (
+                {"include": "keep", "exclude": five},
+                {
+                    "include": {"mode": "any", "values": five},
+                    "exclude": "keep",
+                },
+            )
         ]
         for output, expected in cases:
             with (

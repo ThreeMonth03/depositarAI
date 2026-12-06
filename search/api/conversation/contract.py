@@ -88,14 +88,20 @@ ExtensionText = Annotated[
         pattern=r"^\.?[A-Za-z0-9]{1,16}(?:\.[A-Za-z0-9]{1,16}){0,2}$",
     ),
 ]
+MAX_EXTENSION_VALUES = 4
 ExtensionValues = Annotated[
     list[ExtensionText],
-    Field(min_length=1, max_length=4, json_schema_extra={"uniqueItems": True}),
+    Field(
+        min_length=1,
+        max_length=MAX_EXTENSION_VALUES,
+        json_schema_extra={"uniqueItems": True},
+    ),
 ]
 
 
 def _canonical_extensions(values):
-    return _unique([literal_extension(value) for value in values])
+    # ".CSV" and "csv" are one literal value; keep it once, in order.
+    return list(dict.fromkeys(literal_extension(value) for value in values))
 
 
 class ExtensionInclude(StrictModel):
@@ -508,6 +514,25 @@ class InvalidModelExtensions(ValueError):
     """A search plan valid apart from a malformed extension edit."""
 
 
+class TooManyModelExtensions(InvalidModelExtensions):
+    """A search plan valid apart from an extension group over the limit."""
+
+
+def _over_extension_limit(edit):
+    """Whether a raw extension edit lists more values than a group holds."""
+    if type(edit) is not dict:
+        return False
+    include = edit.get("include")
+    lists = (
+        include.get("values") if type(include) is dict else None,
+        edit.get("exclude"),
+    )
+    return any(
+        type(values) is list and len(values) > MAX_EXTENSION_VALUES
+        for values in lists
+    )
+
+
 def _valid_without_extensions(value):
     if (
         type(value) is not dict
@@ -527,14 +552,17 @@ def compile_model_plan(value):
 
     A grammar may ignore the extension pattern. When only the extension
     edit is malformed, raise InvalidModelExtensions so the turn asks the
-    user, as for an unstated value; the plan is never partly applied.
+    user, as for an unstated value, or TooManyModelExtensions for a group
+    the contract cannot hold; the plan is never partly applied.
     """
     try:
         return ModelTurnPlan.model_validate(value).compile()
     except (ValueError, TypeError, KeyError) as error:
-        if _valid_without_extensions(value):
-            raise InvalidModelExtensions("invalid model extensions") from error
-        raise
+        if not _valid_without_extensions(value):
+            raise
+        if _over_extension_limit(value["extensions"]):
+            raise TooManyModelExtensions("too many extensions") from error
+        raise InvalidModelExtensions("invalid model extensions") from error
 
 
 def model_plan_schema(
