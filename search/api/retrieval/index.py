@@ -17,6 +17,7 @@ import ssl
 import stat
 import urllib.request
 
+from .metadata import card_coverage
 from .results import METADATA_FIELDS, RANKING, ValidatedSearch
 from .query import retrieval_query
 from search.transport.http import HTTPRequest, UrllibTransport, _NoRedirect
@@ -280,16 +281,11 @@ def search(payload, settings):
     results = []
     for hit in fused:
         row = {k: _json_wire_copy(by_id[hit.id][k]) for k in METADATA_FIELDS}
-        metadata = bundle.condition_metadata[hit.id]
         row.update(
             resource_context=_json_wire_copy(
                 by_id[hit.id]["resource_context"]
             ),
-            temporal_coverage={
-                "start": metadata["temporal"]["start"],
-                "end": metadata["temporal"]["end"],
-                "status": project(metadata)["time_status"],
-            },
+            temporal_coverage=card_coverage(bundle.condition_metadata[hit.id]),
             rank_fusion_score=hit.score,
             searchers=[
                 label

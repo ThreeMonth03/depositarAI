@@ -1,6 +1,6 @@
 """Pure metadata validation shared by retrieval results and wire schemas."""
 
-from typing import Any
+from typing import Any, Mapping
 import unicodedata
 
 from search.planning.predicates import date_bounds
@@ -23,6 +23,28 @@ def bounded_text(value: Any, maximum: int) -> bool:
     )
 
 
+def coverage_status(start: Any, end: Any) -> str:
+    """Return the status two coverage endpoints have on a card."""
+    known = sum(side is not None for side in (start, end))
+    try:
+        low = date_bounds(start) if start is not None else None
+        high = date_bounds(end) if end is not None else None
+    except ValueError:
+        return "invalid"
+    if low is not None and high is not None and low[0] > high[1]:
+        return "invalid"
+    return ("absent", "partial", "complete")[known]
+
+
+def card_coverage(document: Mapping[str, Any]) -> dict[str, Any]:
+    """Return the coverage a card shows for one dataset's condition metadata.
+
+    It is the declared coverage, never a publication or query date.
+    """
+    start, end = document["temporal"]["start"], document["temporal"]["end"]
+    return {"start": start, "end": end, "status": coverage_status(start, end)}
+
+
 def validate_temporal_coverage(value: Any) -> dict[str, Any]:
     """Validate declared coverage without
     borrowing publication or query dates.
@@ -35,18 +57,8 @@ def validate_temporal_coverage(value: Any) -> dict[str, Any]:
         for endpoint in (value["start"], value["end"])
     ):
         raise ValueError("invalid temporal coverage endpoint")
-
-    known = sum(value[side] is not None for side in ("start", "end"))
-    expected = ("absent", "partial", "complete")[known]
-    try:
-        start = (
-            date_bounds(value["start"]) if value["start"] is not None else None
-        )
-        end = date_bounds(value["end"]) if value["end"] is not None else None
-        if start is not None and end is not None and start[0] > end[1]:
-            expected = "invalid"
-    except ValueError:
-        expected = "invalid"
-    if type(value["status"]) is not str or value["status"] != expected:
+    if type(value["status"]) is not str or value["status"] != coverage_status(
+        value["start"], value["end"]
+    ):
         raise ValueError("inconsistent temporal coverage status")
     return dict(value)

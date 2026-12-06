@@ -94,12 +94,42 @@ def checked_bbox(value):
 
 
 def project(document):
-    """Flat research metadata for Haystack; never writes back to the corpus."""
+    """Flat research metadata for Haystack; never writes back to the corpus.
+
+    Declared coverage comes first. Only when neither date is declared does
+    a period the title names stand in, with ``time_source`` "title"; one
+    declared date, or an unreadable one, keeps the title out.
+    """
     temporal = document["temporal"]
-    result = {"record": True}
+    result = {"record": True, "time_source": "metadata"}
+    result.update(_coverage_fields(temporal["start"], temporal["end"]))
+    title = _title_coverage(document)
+    if result["time_status"] == "absent" and title is not None:
+        result.update(_coverage_fields(title["start"], title["end"]))
+        result["time_source"] = "title"
+    result["file_years_outside_coverage"] = _years_outside_coverage(
+        result, _file_years(document)
+    )
+    bbox = document["bbox"]
+    coordinates = [bbox.get(k) for k in ("x_min", "y_min", "x_max", "y_max")]
+    try:
+        if bbox["status"] != "complete":
+            raise ValueError("bbox incomplete")
+        coordinates = checked_bbox(coordinates)
+        result["bbox_known"] = True
+    except ValueError:
+        coordinates = (0, 0, 0, 0)
+        result["bbox_known"] = False
+    result.update(zip(("west", "south", "east", "north"), coordinates))
+    result.update(_project_formats(document))
+    return result
+
+
+def _coverage_fields(first, last):
+    """Index fields for one coverage's endpoint texts and its status."""
+    result = {}
     invalid = False
-    for side in ("start", "end"):
-        value = temporal[side]
+    for side, value in (("start", first), ("end", last)):
         known = value not in (None, "")
         try:
             low, high, precision = (
@@ -128,22 +158,22 @@ def project(document):
         if start or end
         else "absent"
     )
-    result["file_years_outside_coverage"] = _years_outside_coverage(
-        result, _file_years(document)
-    )
-    bbox = document["bbox"]
-    coordinates = [bbox.get(k) for k in ("x_min", "y_min", "x_max", "y_max")]
-    try:
-        if bbox["status"] != "complete":
-            raise ValueError("bbox incomplete")
-        coordinates = checked_bbox(coordinates)
-        result["bbox_known"] = True
-    except ValueError:
-        coordinates = (0, 0, 0, 0)
-        result["bbox_known"] = False
-    result.update(zip(("west", "south", "east", "north"), coordinates))
-    result.update(_project_formats(document))
     return result
+
+
+def _title_coverage(document):
+    """The period the title names, or None; older captures carry none."""
+    value = document.get("title_coverage")
+    if value is None:
+        return None
+    if (
+        not isinstance(value, Mapping)
+        or set(value) != {"start", "end"}
+        or _coverage_fields(value["start"], value["end"])["time_status"]
+        != "complete"
+    ):
+        raise ValueError("title coverage must be one ordered period")
+    return value
 
 
 def _file_years(document):
@@ -157,11 +187,12 @@ def _file_years(document):
 
 
 def _years_outside_coverage(result, years):
-    """File-name years outside the declared coverage's years, ascending.
+    """File-name years outside the projected coverage's years, ascending.
 
-    Such a year cannot prove a match, but the declared coverage cannot
-    prove a mismatch for a query that includes it. Without valid coverage
-    the time state is unknown anyway, so no year is kept.
+    Such a year cannot prove a match, but the coverage, declared or named
+    by the title, cannot prove a mismatch for a query that includes it.
+    Without valid coverage the time state is unknown anyway, so no year is
+    kept.
     """
     if result["time_status"] not in ("complete", "partial"):
         return []

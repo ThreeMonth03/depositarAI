@@ -10,7 +10,8 @@ from .predicates import FORMATS, project
 
 
 FIELD = "depositar_conditions"
-VERSION = "time-format-v5"
+# v6: a period the title names in ROC years stands in for absent coverage.
+VERSION = "time-format-v6"
 VECTOR_PATH = "content_chunk_vector"
 VECTOR_FIELD = VECTOR_PATH + ".vector"
 BOOLEAN_FIELDS = (

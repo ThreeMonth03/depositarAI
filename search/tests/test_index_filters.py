@@ -343,6 +343,66 @@ class IndexFilterTests(unittest.TestCase):
             {(b, a) for b, a, _ in seen if b != a}, {("outside", "unknown")}
         )
 
+    def test_title_periods_agree_in_both_prefilters_and_the_recheck(self):
+        # Every branch filter and both compiled filters give the state the
+        # reference classifier computes from the same projection.
+        dates = (None, "2019", "2024-06", "invalid")
+        titles = (None, ("2025-05", "2025-05"), ("2019", "2020"))
+        years = ((), (2023,))
+        queries = (
+            {"start": "2023", "end": "2023"},
+            {"start": "2025", "end": "2025"},
+            {"start": "2025-05-10", "end": "2025-05-10"},
+            {"start": "2020", "end": "2020"},
+            {"start": None, "end": "2018"},
+            {"start": "2024", "end": None},
+        )
+        seen = set()
+        for start, end, title, found, time in itertools.product(
+            dates, dates, titles, years, queries
+        ):
+            doc = condition_document(start, end, file_years=found, title=title)
+            cond = {"time": time}
+            state = classify(project(doc), cond)
+            before = classify(
+                project(condition_document(start, end, file_years=found)),
+                cond,
+            )
+            seen.add((start is None and end is None, before, state))
+            flat = {
+                index.FIELD + "." + k: v
+                for k, v in index.metadata(doc, "a" * 64).items()
+            }
+            args = ("水質", cond, "a" * 64)
+            lexical = compiler.retrieval_query(*args, branch="lexical")
+            vector = compiler.retrieval_query(
+                *args, branch="vector", vector=[0.1] * 768
+            )
+            nested = vector["query"]["bool"]["must"][0]["nested"]
+            compiled = compile_filters(cond)
+            with self.subTest(start=start, end=end, title=title, q=time):
+                for filt in (
+                    lexical["query"]["bool"]["filter"][0],
+                    nested["query"]["knn"][index.VECTOR_FIELD]["filter"],
+                ):
+                    self.assertEqual(
+                        evaluate(filt["bool"]["filter"][1], flat),
+                        state != "outside",
+                    )
+                for name in ("match", "outside"):
+                    self.assertEqual(
+                        evaluate(compiler._translate(compiled[name]), flat),
+                        state == name,
+                    )
+        # A title only turns an absent coverage's unknown into a match or a
+        # mismatch; declared dates keep every state.
+        changed = {(absent, b, a) for absent, b, a in seen if b != a}
+        self.assertEqual(
+            changed,
+            {(True, "unknown", "match"), (True, "unknown", "outside")},
+        )
+        self.assertIn((True, "unknown", "unknown"), seen)
+
     def test_time_match_and_outside_filters_agree_with_the_classifier(self):
         # Both translated filters, evaluated on the indexed fields, give the
         # state the classifier computes from the same projection.

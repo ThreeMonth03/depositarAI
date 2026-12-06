@@ -6,6 +6,7 @@ import re
 
 from search.api.retrieval.metadata import (
     bounded_text,
+    card_coverage,
     validate_temporal_coverage,
 )
 from search.planning.conditions import classify_parts
@@ -50,11 +51,7 @@ def _trace_limits(capture):
 def _source_evidence(source, expected):
     """Project coverage and condition labels from one source document."""
     projected = project(source)
-    coverage = {
-        "start": source["temporal"]["start"],
-        "end": source["temporal"]["end"],
-        "status": projected["time_status"],
-    }
+    coverage = card_coverage(source)
     validate_temporal_coverage(coverage)
     parts = classify_parts(projected, expected) if expected else {}
     source_status = combine(parts.values()) if expected else "not_checked"

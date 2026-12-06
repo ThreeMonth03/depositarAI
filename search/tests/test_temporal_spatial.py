@@ -424,6 +424,86 @@ class FileYearTests(unittest.TestCase):
                 project(document)
 
 
+class TitlePeriodTests(unittest.TestCase):
+    """A period the title names decides time only without declared dates."""
+
+    def state(self, query, until=..., **document):
+        meta = project(condition_document(**document))
+        until = query if until is ... else until
+        return classify(meta, {"time": {"start": query, "end": until}})
+
+    def test_absent_coverage_takes_the_title_period(self):
+        for title, query, until, expected in (
+            (("2025-05", "2025-05"), "2023", "2023", "outside"),
+            (("2025-05", "2025-05"), "2025", "2025", "match"),
+            (("2025-05", "2025-05"), "2025-05-10", "2025-05-10", "unknown"),
+            (("2019", "2020"), "2020", "2020", "match"),
+            (("2019", "2020"), "2020-06", "2020-06", "unknown"),
+            (("2019", "2020"), "2021", None, "outside"),
+            (("2019", "2020"), None, "2018", "outside"),
+            (("2021-01-14", "2021-01-14"), "2021-01", "2021-01", "match"),
+        ):
+            with self.subTest(title=title, query=(query, until)):
+                self.assertEqual(self.state(query, until), "unknown")
+                self.assertEqual(
+                    self.state(query, until, title=title), expected
+                )
+        meta = project(condition_document(title=("2019", "2020")))
+        self.assertEqual(
+            (meta["time_status"], meta["time_source"]), ("complete", "title")
+        )
+
+    def test_declared_dates_ignore_the_title(self):
+        # One declared date, an unreadable one or a reversed range keeps
+        # the metadata's own state.
+        for start, end in (
+            ("2023", "2024"),
+            ("2023", None),
+            (None, "2010"),
+            ("invalid", None),
+            ("2025", "2020"),
+        ):
+            plain = project(condition_document(start, end))
+            titled = project(
+                condition_document(start, end, title=("2025-05", "2025-05"))
+            )
+            with self.subTest(start=start, end=end):
+                self.assertEqual(titled, plain)
+                self.assertEqual(titled["time_source"], "metadata")
+
+    def test_file_years_withhold_a_title_mismatch(self):
+        # 113年度 with 2023 report files: a 2023 query is unknown, not
+        # outside; years the query misses keep the mismatch.
+        title = ("2024", "2024")
+        for years, query, expected in (
+            ((), "2023", "outside"),
+            ((2023,), "2023", "unknown"),
+            ((2023,), "2022", "outside"),
+            ((2023,), "2024", "match"),
+            ((2024,), "2023", "outside"),
+        ):
+            with self.subTest(years=years, query=query):
+                self.assertEqual(
+                    self.state(query, title=title, file_years=years), expected
+                )
+
+    def test_older_captures_have_no_title_and_values_are_checked(self):
+        document = condition_document()
+        del document["title_coverage"]
+        self.assertEqual(project(document)["time_status"], "absent")
+        for value in (
+            ("2019", "2020"),
+            {"start": "2019"},
+            {"start": "2019", "end": None},
+            {"start": "2021", "end": "2020"},
+            {"start": "2019", "end": "2020", "source": "title"},
+            {"start": 2019, "end": 2020},
+        ):
+            document["title_coverage"] = value
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                project(document)
+
+
 class ResourceEvidenceTests(unittest.TestCase):
     """Format completeness combines sources; each source stays separate."""
 
