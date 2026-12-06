@@ -29,6 +29,8 @@ from search.api.conversation.contract import (
 )
 from search.api.conversation.engine import (
     ANY_TIME,
+    PLAIN_RESERVE_S,
+    PLAN_TIMEOUT_S,
     TRANSLATION_DEADLINE_S,
     TURN_DEADLINE_S,
     VALUE_FRAME,
@@ -38,11 +40,13 @@ from search.api.conversation.engine import (
     literal_refinement,
     waived_time,
 )
+from search.catalog.query import normalize_query
 from search.planning.predicates import FORMATS, FormatName
 from search.api.shared.admission import Busy
 from search.api.shared.backend import BackendFailure, BackendTimeout
 from search.api.conversation.time import RELATIVE_POLICY
 from search.api.conversation.worker import PROMPT as PLANNER_PROMPT
+from search.api.conversation.worker import RETRY_NOTES
 from search.api.conversation.worker import VALUE_NOTE
 from search.api.conversation.worker import ConversationBackend
 from search.api.conversation.worker import plan as worker_plan
@@ -89,6 +93,23 @@ def prompt_example(query):
         if f'"{query}"' in line and line.endswith("->")
     )
     return json.loads(lines[index + 1])
+
+
+class PlanSequence(ConversationFixture):
+    """Answer each planner call with the next listed output or error."""
+
+    def __init__(self, *outputs):
+        super().__init__()
+        self.outputs = list(outputs)
+
+    async def call(self, operation, payload, timeout):
+        if operation == "conversation_plan":
+            output = self.outputs.pop(0)
+            if isinstance(output, Exception):
+                self.calls.append((operation, payload, timeout))
+                raise output
+            self.plan = output
+        return await super().call(operation, payload, timeout)
 
 
 class CueTests(unittest.TestCase):
@@ -1993,16 +2014,163 @@ class ConversationHTTPTests(unittest.TestCase):
             self.assertEqual(planned, response.json()["plan"] is not None)
 
     def test_worker_error_envelope_never_reaches_retrieval(self):
+        # An unreadable plan is asked once more, then the original text is
+        # searched plainly: no condition comes from either envelope.
         self.backend.plan = {"error": "planner_incomplete"}
         with self.assertLogs(
             "search.api.conversation.engine", level="WARNING"
         ) as logs:
-            response = self.send()
-        self.assertEqual(response.status_code, 503)
+            response = self.send(state={"topic": "河川"})
+        self.assertEqual(response.status_code, 200, response.text)
         self.assertIn("planner_incomplete", " ".join(logs.output))
+        value = response.json()
         self.assertEqual(
-            [c[0] for c in self.backend.calls], ["scope", "conversation_plan"]
+            ("degraded", "plan_unavailable", {"topic": "河川"}),
+            (
+                value["status"],
+                value["reason"],
+                {"topic": value["state"]["topic"]},
+            ),
         )
+        self.assertEqual(
+            [c[0] for c in self.backend.calls],
+            ["scope", "conversation_plan", "conversation_plan", "retrieve"],
+        )
+        retrieve = self.backend.calls[-1][1]
+        self.assertEqual(
+            ("找氣候資料", {}), (retrieve["query"], retrieve["conditions"])
+        )
+
+    def run_turn(self, backend, **request):
+        engine = ConversationEngine(self.settings, backend)
+        return asyncio.run(
+            engine.turn(TurnRequest(context=CLOCK, **request), "retry")
+        )
+
+    def test_an_unreadable_plan_is_asked_again_with_its_error(self):
+        # Reported: the planner sometimes ends without visible JSON.
+        query = "find coral bleaching data near 綠島 since 2015, CSV only"
+        backend = PlanSequence(
+            {"error": "planner_incomplete"},
+            {
+                **PLAN,
+                "topic": "coral bleaching 綠島",
+                "time_op": "set",
+                "time": {"start": "2015", "end": None},
+                "formats": include("CSV"),
+            },
+        )
+        with self.assertLogs("search.api.conversation.engine", "WARNING"):
+            result = self.run_turn(backend, query=query)
+        self.assertEqual("ok", result.status)
+        self.assertEqual(
+            ({"start": "2015", "end": None}, format_state(["CSV"])),
+            (
+                result.state.time.model_dump(),
+                result.state.formats.model_dump(),
+            ),
+        )
+        plans = [c for c in backend.calls if c[0] == "conversation_plan"]
+        self.assertEqual(
+            [None, "planner_incomplete"],
+            [payload["retry_after"] for _, payload, _ in plans],
+        )
+        self.assertEqual(query, plans[1][1]["query"])
+        self.assertIn("conversation_plan_retry", result.timing_ms)
+
+    def test_a_twice_invalid_plan_searches_the_original_text_plainly(self):
+        # Reported: "end":"keep" inside the interval, twice.
+        query = "找不是台北的空氣品質資料，也不要 2020 年以前的"
+        state = {"topic": "河川", "formats": format_state(["CSV"])}
+        self.backend.plan = {"error": "planner_invalid_output"}
+        with self.assertLogs("search.api.conversation.engine", "WARNING"):
+            response = self.send(query=query, state=state)
+        self.assertEqual(response.status_code, 200, response.text)
+        value = response.json()
+        self.assertEqual(
+            (
+                "degraded",
+                "plan_unavailable",
+                MESSAGES["plan_unavailable"],
+                [],
+                None,
+            ),
+            (
+                value["status"],
+                value["reason"],
+                value["message"],
+                value["notices"],
+                value["plan"],
+            ),
+        )
+        self.assertEqual(
+            SearchState.model_validate(state).model_dump(), value["state"]
+        )
+        self.assertIsNone(value["search"]["applied_conditions"])
+        self.assertIsNone(value["search"]["relevant_count"])
+        self.assertEqual(
+            ["scope", "conversation_plan", "conversation_plan", "retrieve"],
+            [c[0] for c in self.backend.calls],
+        )
+        retrieve = self.backend.calls[-1][1]
+        self.assertEqual(
+            (normalize_query(query), {}),
+            (retrieve["query"], retrieve["conditions"]),
+        )
+
+    def test_retry_and_plain_search_fit_the_turn_deadline(self):
+        backend = ConversationFixture()
+        backend.plan = {"error": "planner_invalid_output"}
+        with (
+            patch("search.api.conversation.engine.TURN_DEADLINE_S", 40),
+            self.assertLogs("search.api.conversation.engine", "WARNING"),
+        ):
+            result = self.run_turn(backend, query="氣候")
+        self.assertEqual("degraded", result.status)
+        timeouts = [
+            t for op, _, t in backend.calls if op == "conversation_plan"
+        ]
+        self.assertEqual(PLAN_TIMEOUT_S, timeouts[0])
+        self.assertLessEqual(timeouts[1], 40 - PLAIN_RESERVE_S)
+        # A retry that runs out of its share leaves the first plan.
+        backend = PlanSequence(
+            {"error": "planner_incomplete"}, BackendTimeout("late")
+        )
+        with self.assertLogs("search.api.conversation.engine", "WARNING"):
+            result = self.run_turn(backend, query="氣候")
+        self.assertEqual(
+            ("degraded", "plan_unavailable"), (result.status, result.reason)
+        )
+        # Without time to spare, the turn searches plainly at once.
+        backend = ConversationFixture()
+        backend.plan = {"error": "planner_incomplete"}
+        with (
+            patch(
+                "search.api.conversation.engine.PLAIN_RESERVE_S",
+                TURN_DEADLINE_S,
+            ),
+            self.assertLogs("search.api.conversation.engine", "WARNING"),
+        ):
+            result = self.run_turn(backend, query="氣候")
+        self.assertEqual("degraded", result.status)
+        self.assertEqual(
+            ["scope", "conversation_plan", "retrieve"],
+            [c[0] for c in backend.calls],
+        )
+
+    def test_plain_search_without_room_after_a_failed_plan_is_unavailable(
+        self,
+    ):
+        # The turn already ran, so it must not answer busy.
+        backend = ConversationFixture()
+        backend.plan = {"error": "planner_invalid_output"}
+        engine = ConversationEngine(self.settings, backend)
+        engine.search.plain_slots.used = engine.search.plain_slots.capacity
+        with self.assertLogs("search.api.conversation.engine", "WARNING"):
+            result = asyncio.run(
+                engine.turn(TurnRequest(query="氣候", context=CLOCK), "full")
+            )
+        self.assertEqual(("unavailable", None), (result.status, result.search))
 
     def test_authentication_and_invalid_payload(self):
         self.assertEqual(
@@ -2123,6 +2291,69 @@ class WorkerTests(unittest.TestCase):
                     worker_plan(TurnRequest(query="氣候").model_dump()),
                     {"error": expected},
                 )
+
+    def test_a_retry_names_the_first_error_outside_the_turn(self):
+        output = {
+            "status": "ok",
+            "visible_output": json.dumps(
+                {
+                    "action": "new_search",
+                    "topic": "氣候",
+                    "time": "keep",
+                    "formats": "keep",
+                    "reason": "none",
+                }
+            ),
+        }
+        for code, words in (
+            ("planner_incomplete", "before any visible JSON"),
+            ("planner_invalid_output", "never inside {start,end}"),
+        ):
+            with (
+                self.subTest(code=code),
+                patch("search.api.conversation.worker.LocalPlanner") as model,
+            ):
+                model.return_value.generate.return_value = output
+                worker_plan(
+                    PlanRequest(query="氣候", retry_after=code).model_dump()
+                )
+                prompt, message = model.return_value.generate.call_args.args[
+                    :2
+                ]
+                self.assertTrue(prompt.endswith(RETRY_NOTES[code]))
+                self.assertIn(words, prompt)
+                self.assertNotIn("retry_after", message)
+        with patch("search.api.conversation.worker.LocalPlanner") as model:
+            model.return_value.generate.return_value = output
+            worker_plan(TurnRequest(query="氣候").model_dump())
+            prompt = model.return_value.generate.call_args.args[0]
+        self.assertNotIn("the first attempt for this turn", prompt)
+        # Clients cannot send the note's field.
+        with self.assertRaises(ValueError):
+            TurnRequest(query="氣候", retry_after="planner_incomplete")
+
+    def test_keep_inside_an_interval_is_invalid_and_never_repaired(self):
+        output = {
+            "action": "new_search",
+            "topic": "空氣品質",
+            "time": {"start": "2021", "end": "keep"},
+            "formats": "keep",
+            "extensions": "keep",
+            "reason": "none",
+        }
+        with patch("search.api.conversation.worker.LocalPlanner") as model:
+            model.return_value.generate.return_value = {
+                "status": "ok",
+                "visible_output": json.dumps(output),
+            }
+            self.assertEqual(
+                {"error": "planner_invalid_output"},
+                worker_plan(
+                    TurnRequest(
+                        query="找不是台北的空氣品質資料，也不要 2020 年以前的"
+                    ).model_dump()
+                ),
+            )
 
     def test_only_a_malformed_extension_edit_is_a_clarification(self):
         search = {

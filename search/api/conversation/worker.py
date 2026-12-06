@@ -62,6 +62,8 @@ PROMPT = (
     "For ABSOLUTE civil dates use {start,end}, with\n"
     'at least one non-null endpoint. Otherwise use the string "keep" or '
     '"clear".\n'
+    'An open end is null, never "keep": 2015年以後 or since 2015 -> '
+    '{"start":"2015","end":null}.\n'
     "For relative dates use the relative-time DSL specified below, NEVER date "
     "arithmetic.\n"
     'formats: "keep", "clear" (remove every format restriction) or an object\n'
@@ -364,6 +366,22 @@ VALUE_NOTE = (
 )
 
 
+# For a second attempt in the same turn, named by the first attempt's
+# worker error; a fixed program note, never model or user text.
+RETRY_NOTES = {
+    "planner_incomplete": (
+        "\nProgram note: the first attempt for this turn ended before any "
+        "visible JSON.\nReason briefly, then output only the JSON object.\n"
+    ),
+    "planner_invalid_output": (
+        "\nProgram note: the first attempt for this turn did not match the "
+        "schema.\nInside {start,end} each value is a date or null for an "
+        'open end; "keep" and\n"clear" are values of time itself, never '
+        "inside {start,end}.\n"
+    ),
+}
+
+
 def plan(payload):
     request = PlanRequest.model_validate(payload)
     clock = normalize_context(
@@ -379,6 +397,8 @@ def plan(payload):
     )
     if request.value_question:
         prompt += VALUE_NOTE
+    if request.retry_after:
+        prompt += RETRY_NOTES[request.retry_after]
     relative = (
         tuple(relative_literals(request.query))
         if not calendar_text(request.query).lunar_date
@@ -387,7 +407,8 @@ def plan(payload):
     result = LocalPlanner(ModelTransport("answer", keep_alive=-1)).generate(
         prompt,
         json.dumps(
-            request.model_dump(exclude={"value_question"}), ensure_ascii=False
+            request.model_dump(exclude={"value_question", "retry_after"}),
+            ensure_ascii=False,
         ),
         model_plan_schema(
             allow_refine=bool(request.state.topic),

@@ -193,7 +193,13 @@ AND 合併，卡片的 `condition_parts` 另列 `extensions`。
 | `clarification_required` | 顯示問題，保存待澄清輸入；不要自行猜測條件。 |
 | `rejected` | 顯示拒絕原因，沿用回傳的既有條件。 |
 | `unavailable` | 暫時無法完成，HTTP 503；不要提交這一輪狀態。 |
-| `degraded` | 隊伍收不下這輪，改以本輪原文做一般搜尋；若本輪只是對待澄清起訖順序說「是」，或只表示不限時間（與上述固定說法相同），則改搜待澄清的原句（確認起訖時已排好順序）。只有文字與向量檢索，沒有條件、reranker、AI 摘要或 `plan`，`applied_conditions` 與 `relevant_count` 為 `null`。回傳的 `state` 與請求相同；顯示結果並提示使用者條件暫不套用。這輪已執行，不是 busy。 |
+| `degraded` | 隊伍收不下這輪（`reason` 為 `none`），或規劃模型兩次都沒有產生可讀的條件（`reason` 為 `plan_unavailable`），改以本輪原文做一般搜尋；若本輪只是對待澄清起訖順序說「是」，或只表示不限時間（與上述固定說法相同），則改搜待澄清的原句（確認起訖時已排好順序）。只有文字與向量檢索，沒有條件、reranker、AI 摘要或 `plan`，`applied_conditions` 與 `relevant_count` 為 `null`。回傳的 `state` 與請求相同；顯示結果並提示使用者條件暫不套用。這輪已執行，不是 busy。 |
+
+規劃模型的輸出不完整或不符格式時，API 在同一輪內再問一次，並以固定說明告訴模型
+第一次的錯誤類型；第二次的輸出照同樣規則驗證，不把無效輸出修補成條件。重試只在
+120 秒期限扣掉一般搜尋所需的時間後仍夠用時進行，逾時也算失敗。仍失敗時回上表的
+`degraded`（`plan_unavailable`），`message` 說明條件沒有套用；這時一般搜尋的名額
+已滿則回 503 `unavailable`，不回 429。模型服務本身無法連線仍回 503。
 
 `search` 包含資料集卡片、解析／套用條件、實際參考時間、排序及降級資訊。
 需要澄清時，使用對話層的 `status`、`message` 與 `reason`；不另在檢索結果保存

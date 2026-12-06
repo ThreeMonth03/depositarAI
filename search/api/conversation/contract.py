@@ -324,12 +324,17 @@ class TurnRequest(StrictModel):
 class PlanRequest(TurnRequest):
     """A turn as the engine hands it to the planner.
 
-    value_question is the engine's closed cue reading, never client input:
-    the public API reads a TurnRequest, which forbids the field. The planner
-    receives it as a program note, not as part of the untrusted turn.
+    value_question is the engine's closed cue reading, and retry_after the
+    worker error of this turn's first, unreadable plan; neither is client
+    input: the public API reads a TurnRequest, which forbids both fields.
+    The planner receives them as program notes, not as part of the
+    untrusted turn.
     """
 
     value_question: bool = False
+    retry_after: (
+        Literal["planner_incomplete", "planner_invalid_output"] | None
+    ) = None
 
 
 class TurnPlan(StrictModel):
@@ -769,6 +774,10 @@ MESSAGES = {
     "degraded": (
         "目前使用人數多，先顯示一般搜尋結果；條件與 AI 摘要暫不套用，"
         "原搜尋條件維持不變。"
+    ),
+    "plan_unavailable": (
+        "這次沒能讀出你的搜尋條件，先以你輸入的原文做一般搜尋；時間、格式等"
+        "條件都沒有套用，原本的搜尋條件維持不變。可以換個說法再試一次。"
     ),
     "lunar_time_unapplied": (
         "已保留農曆文字搜尋相關資料；未換算國曆，也未套用日期篩選，"

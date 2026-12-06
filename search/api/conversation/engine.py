@@ -54,6 +54,19 @@ VALUE_FRAME = "找可能含有所需數據的公開資料集，不直接回答�
 # The planner reads a reply waiving a pending time question as this phrase.
 ANY_TIME = "不限時間"
 UNAVAILABLE = "搜尋暫時無法完成；本輪未更改搜尋條件，請稍後重試。"
+# Worker errors for a plan that cannot be read. The turn asks once more
+# with a note naming the error, then searches the user's own text plainly.
+UNREADABLE_PLANS = ("planner_incomplete", "planner_invalid_output")
+# One planner generation; well under the turn deadline.
+PLAN_TIMEOUT_S = 60
+# Kept back from a retry, so the plain search after it fits the deadline.
+PLAIN_RESERVE_S = 10
+# A retry with less time than this cannot finish; search plainly instead.
+MIN_RETRY_S = 5
+
+
+class UnreadablePlan(Exception):
+    """The planner gave no readable plan, also when asked again."""
 
 
 def has_bare_recent(query):
@@ -495,7 +508,37 @@ def _planner_error(output, request_id, response):
             reversed_range_message(time.start, time.end),
             reason="reversed_time",
         )
-    raise BackendFailure("planner did not produce an executable plan")
+    raise UnreadablePlan(code)
+
+
+async def _planner_output(planning_request, request_id, call, deadline):
+    """Ask the planner, and once more when its plan cannot be read.
+
+    The retry names the first error so the planner can avoid it, and gets
+    only the time the turn can spare: a plain search must still fit before
+    the deadline when the retry fails too. Its output is checked like the
+    first; an unreadable plan is never repaired into conditions.
+    """
+    payload = planning_request.model_dump()
+    output = await call("conversation_plan", payload, PLAN_TIMEOUT_S)
+    code = output.get("error") if type(output) is dict else None
+    budget = deadline - asyncio.get_running_loop().time() - PLAIN_RESERVE_S
+    if code not in UNREADABLE_PLANS or budget < MIN_RETRY_S:
+        return output
+    LOGGER.warning(
+        "conversation_plan_retry request_id=%s code=%s", request_id, code
+    )
+    try:
+        return await call(
+            "conversation_plan",
+            {**payload, "retry_after": code},
+            min(PLAN_TIMEOUT_S, budget),
+            timed="conversation_plan_retry",
+        )
+    except BackendFailure:
+        # A retry cut off by its budget, or lost in transport, leaves the
+        # first, unreadable plan.
+        return output
 
 
 def _cue_text(request, waived):
@@ -629,9 +672,12 @@ def _resumable(request):
     return request
 
 
-async def _plan(request, request_id, call, response, translate):
-    """Plan while borrowing the turn's timed call, reply factory and topic
-    translator."""
+async def _plan(request, request_id, call, response, translate, deadline):
+    """Plan while borrowing the turn's timed call, reply factory, topic
+    translator and deadline.
+
+    :raises UnreadablePlan: when the planner gave no readable plan twice.
+    """
     # A yes takes the offered order before any gate reads the turn.
     request = confirmed_range(_resumable(request))
     calendar = calendar_text(request.query)
@@ -655,7 +701,9 @@ async def _plan(request, request_id, call, response, translate):
     if isinstance(inputs, TurnResponse):
         return inputs
     planning_request, calendar, relative_cues = inputs
-    output = await call("conversation_plan", planning_request.model_dump(), 60)
+    output = await _planner_output(
+        planning_request, request_id, call, deadline
+    )
     plan = _model_plan(output, request, request_id, waived, response)
     if isinstance(plan, TurnResponse):
         return plan
@@ -727,7 +775,8 @@ class ConversationEngine:
         return value
 
     async def turn(self, request, request_id, client=None, network=None):
-        """Plan and search one turn, or search plainly when the line is full.
+        """Plan and search one turn, or search plainly when the line is full
+        or the planner gives no readable plan.
 
         :raises Busy: when neither the line nor a plain search has room;
             the turn never started.
@@ -756,16 +805,15 @@ class ConversationEngine:
             timing = {"queue": round((start - arrived) * 1000, 3)}
             stage = "scope"
 
-            async def call(operation, payload, timeout):
+            async def call(operation, payload, timeout, timed=None):
+                # timed names a repeated call's own timing and stage.
                 nonlocal stage
-                stage = operation
+                stage = key = timed or operation
                 tick = time.monotonic()
                 try:
                     return await self.backend.call(operation, payload, timeout)
                 finally:
-                    timing[operation] = round(
-                        (time.monotonic() - tick) * 1000, 3
-                    )
+                    timing[key] = round((time.monotonic() - tick) * 1000, 3)
 
             def response(
                 status,
@@ -805,6 +853,7 @@ class ConversationEngine:
                         lambda topic: self.chinese_topic(
                             topic, call, request_id
                         ),
+                        deadline,
                     )
                     if isinstance(planned, TurnResponse):
                         return planned
@@ -880,6 +929,15 @@ class ConversationEngine:
                         notices=notices,
                         plan=plan,
                     )
+            except UnreadablePlan as unreadable:
+                LOGGER.warning(
+                    "conversation_degraded request_id=%s cause=%s",
+                    request_id,
+                    unreadable,
+                )
+                return await self._unplanned(
+                    request, request_id, deadline, start, timing
+                )
             except (
                 BackendFailure,
                 # Capacity lost after admission: the turn already ran, so it
@@ -924,13 +982,48 @@ class ConversationEngine:
         if key is not None:
             self.plain_keys.add(key)
         try:
-            return await self._plain(request, request_id, arrived, deadline)
+            start = time.monotonic()
+            timing = {"queue": round((start - arrived) * 1000, 3)}
+            return await self._plain(
+                request, request_id, deadline, start, timing
+            )
         finally:
             self.plain_keys.discard(key)
 
-    async def _plain(self, request, request_id, arrived, deadline):
-        start = time.monotonic()
-        timing = {"queue": round((start - arrived) * 1000, 3)}
+    async def _unplanned(self, request, request_id, deadline, start, timing):
+        """Search the user's own text after the planner gave no readable plan.
+
+        The same plain search as for a full line, within the turn's own
+        deadline; its reason tells the two apart. The turn already ran, so
+        a plain search without room is unavailable, not busy.
+        """
+        try:
+            return await self._plain(
+                request,
+                request_id,
+                deadline,
+                start,
+                timing,
+                "plan_unavailable",
+            )
+        except Busy:
+            LOGGER.warning(
+                "conversation_failed request_id=%s stage=plain_search",
+                request_id,
+            )
+            timing["total"] = round((time.monotonic() - start) * 1000, 3)
+            return TurnResponse(
+                status="unavailable",
+                message=UNAVAILABLE,
+                state=request.state,
+                timing_ms=timing,
+                revision=self.settings.revision,
+            )
+
+    async def _plain(
+        self, request, request_id, deadline, start, timing, reason="none"
+    ):
+        """Run one plain search; reason "none" means the line was full."""
 
         def response(status, message, search=None):
             timing["total"] = round((time.monotonic() - start) * 1000, 3)
@@ -939,6 +1032,7 @@ class ConversationEngine:
                 message=message,
                 state=request.state,
                 search=search,
+                reason=reason if search is not None else "none",
                 timing_ms=timing,
                 revision=self.settings.revision,
             )
@@ -964,7 +1058,8 @@ class ConversationEngine:
         )
         if search.status != "ok":
             return response("unavailable", UNAVAILABLE)
-        return response("degraded", MESSAGES["degraded"], search)
+        message = MESSAGES["degraded" if reason == "none" else reason]
+        return response("degraded", message, search)
 
 
 class OverviewEngine:
