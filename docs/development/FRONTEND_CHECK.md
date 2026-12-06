@@ -22,7 +22,7 @@ revision，可以與現役 frontend revision 不同。
 | `frontend_revision` | 已建置的 frontend／BFF 完整 source commit。 |
 | `web_platform_manifest` | BFF 的 immutable linux/amd64 platform manifest digest。 |
 | `web_nginx_platform_manifest` | Nginx 的 immutable linux/amd64 platform manifest digest。 |
-| `conversation_contract_version` | 必須與此 checkout 的 shared contract constant 相同，目前為整數 `8`。 |
+| `conversation_contract_version` | 必須與此 checkout 的 shared contract constant 相同，目前為整數 `9`。 |
 | `api_revision` | 配對的現役 API 完整 source commit。 |
 | `catalog_manifest_sha256` | 該 API 已驗證的 catalog manifest。 |
 

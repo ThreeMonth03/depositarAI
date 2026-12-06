@@ -21,7 +21,7 @@ BACKEND_ORIGIN = "https://backend.test:9443"
 EXPECTED_VERSION = {
     "revision": "a" * 40,
     "catalog_manifest_sha256": "b" * 64,
-    "conversation_contract_version": 8,
+    "conversation_contract_version": 9,
 }
 
 
