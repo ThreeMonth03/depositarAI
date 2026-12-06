@@ -976,8 +976,12 @@ def _render_apisix_routes(config):
             }
         if turn or session:
             plugins["limit-count"] = render_counter(config, session=session)
-        if turn and config.access_mode != "login_required":
-            plugins["depositar-quota-response"] = {}
+        if turn or session:
+            # Every counted route hides shared counts; only the turns of
+            # guest modes rename a native quota failure.
+            plugins["depositar-quota-response"] = {
+                "translate": turn and config.access_mode != "login_required"
+            }
         if turn or session:
             plugins["depositar-quota-refund"] = render_refund(
                 config, session=session

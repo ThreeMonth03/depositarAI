@@ -226,7 +226,8 @@ end
 assert(headers["x-depositar-pool-period"] == nil)
 ngx.time = real_ngx.time
 
-local function filtered(prefix, kind, body, reset, chunk_size, others)
+local function filtered(prefix, kind, body, reset, chunk_size, others, conf)
+    conf = conf or {translate = true}
     ngx.status, ngx.header = 429, {
         ["X-" .. prefix .. "-RateLimit-Remaining"] = 0,
         ["X-" .. prefix .. "-RateLimit-Reset"] = reset or 12.2,
@@ -235,15 +236,20 @@ local function filtered(prefix, kind, body, reset, chunk_size, others)
     for name, value in pairs(others or {}) do ngx.header[name] = value end
     headers = {["x-depositar-principal-kind"] = kind}
     local ctx = {}
-    response.header_filter({}, ctx)
+    response.header_filter(conf, ctx)
     local output = {}
     chunk_size = chunk_size or #body
     for offset = 1, #body, chunk_size do
         ngx.arg = {body:sub(offset, offset + chunk_size - 1), offset + chunk_size > #body}
-        response.body_filter({}, ctx)
+        response.body_filter(conf, ctx)
         output[#output + 1] = ngx.arg[1] or ""
     end
     assert(ngx.header["Retry-After"] == "2")
+    -- Shared counts never reach the browser; its own count and resets do.
+    for _, shared in ipairs({"Global", "Pool", "Network"}) do
+        assert(ngx.header["X-" .. shared .. "-RateLimit-Remaining"] == nil, shared)
+    end
+    assert(ngx.header["X-" .. prefix .. "-RateLimit-Reset"] == (reset or 12.2))
     return table.concat(output)
 end
 local native = '{"error":{"code":"quota_exceeded"}}'
@@ -268,4 +274,14 @@ for _, original in ipairs({
     "invalid-json", string.rep("x", 5000),
 }) do assert(filtered("Global", "guest", original, 10, 17) == original) end
 assert(filtered("Individual", "invalid", native) == native)
+assert(ngx.header["X-Individual-RateLimit-Remaining"] == 0)
+-- Session creation and the login-only mode keep the native body.
+assert(filtered("Global", "guest", native, 10, 7, nil, {translate = false}) == native)
+-- An admitted request hides shared counts too.
+ngx.status, ngx.header = 200, {["X-Global-RateLimit-Remaining"] = 41,
+    ["X-Network-RateLimit-Remaining"] = 7, ["X-Individual-RateLimit-Remaining"] = 3}
+response.header_filter({translate = true}, {})
+assert(ngx.header["X-Global-RateLimit-Remaining"] == nil)
+assert(ngx.header["X-Network-RateLimit-Remaining"] == nil)
+assert(ngx.header["X-Individual-RateLimit-Remaining"] == 3)
 print("identity and quota response Lua contracts passed")

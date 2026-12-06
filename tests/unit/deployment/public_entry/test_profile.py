@@ -636,6 +636,35 @@ class PublicEntryTests(unittest.TestCase):
                     self.assertEqual(plugins["limit-req"]["burst"], 12)
                     self.assertFalse(plugins["limit-req"]["allow_degradation"])
 
+    def test_counted_routes_hide_shared_counts_from_browsers(self):
+        for raw in (self.raw, self.mixed_raw(), self.anonymous_raw()):
+            config = edge.validate_public_entry_config(raw)
+            routes = {
+                route["id"]: route
+                for route in edge.render_public_entry(config)["apisix_routes"][
+                    "routes"
+                ]
+            }
+            with self.subTest(mode=config.access_mode):
+                # Each counted route strips the site's, pool's and network's
+                # remaining counts; only guest-mode turns rename a native
+                # quota failure, as before.
+                self.assertEqual(
+                    {
+                        identifier: route["plugins"][
+                            "depositar-quota-response"
+                        ]
+                        for identifier, route in routes.items()
+                        if "depositar-quota-response" in route["plugins"]
+                    },
+                    {
+                        "session-create": {"translate": False},
+                        "turn": {
+                            "translate": config.access_mode != "login_required"
+                        },
+                    },
+                )
+
     def test_only_counted_requests_can_return_their_reservation(self):
         for raw in (self.raw, self.mixed_raw(), self.anonymous_raw()):
             config = edge.validate_public_entry_config(raw)

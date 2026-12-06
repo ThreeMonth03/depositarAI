@@ -1,19 +1,27 @@
--- Translate native quota failures only. No counters or admission decisions live here.
+-- Translate native quota failures and keep shared counts private. No counters
+-- or admission decisions live here.
 local core = require("apisix.core")
 local _M = {
     version = 0.1,
     priority = -1001,
     name = "depositar-quota-response",
-    schema = {type = "object", properties = {}, additionalProperties = false},
+    schema = {
+        type = "object",
+        properties = {translate = {type = "boolean", default = true}},
+        additionalProperties = false,
+    },
 }
 local MAX_BODY = 4096
+-- Counts every visitor shares; a browser sees only its own remaining count.
+-- Reset times stay: they follow from the window alone and the screen reads
+-- them as a retry hint.
+local SHARED = {"Global", "Pool", "Network"}
 
 function _M.check_schema(conf)
     return core.schema.check(_M.schema, conf)
 end
 
-function _M.header_filter(_, ctx)
-    if ngx.status ~= 429 then return end
+local function translate(ctx)
     for _, prefix in ipairs({"Global", "Pool", "Network", "Individual"}) do
         local remaining = ngx.header["X-" .. prefix .. "-RateLimit-Remaining"]
         if remaining ~= nil then
@@ -29,6 +37,13 @@ function _M.header_filter(_, ctx)
             ngx.header["Content-Length"] = nil
             return
         end
+    end
+end
+
+function _M.header_filter(conf, ctx)
+    if ngx.status == 429 and conf.translate ~= false then translate(ctx) end
+    for _, prefix in ipairs(SHARED) do
+        ngx.header["X-" .. prefix .. "-RateLimit-Remaining"] = nil
     end
 end
 
