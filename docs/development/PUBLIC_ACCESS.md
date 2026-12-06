@@ -1,8 +1,9 @@
 # 公眾入口：登入、使用額度與部署維護
 
-公眾入口提供兩種模式：`mixed` 讓訪客小額試用、登入者取得較多額度；
-`login_required` 維持必須登入的行為。既有設定未指定模式時仍為 `login_required`。
-新範例採 `mixed`，並啟用選用的 Anubis 挑戰。登入使用 APISIX OIDC，計數使用
+公眾入口提供三種模式：`anonymous` 只有訪客、不設登入；`mixed` 讓訪客小額試用、
+登入者取得較多額度；`login_required` 維持必須登入的行為。既有設定未指定模式時仍為
+`login_required`。新範例採 `anonymous`，必須啟用 Anubis 挑戰，見
+[匿名模式](#匿名模式挑戰綁定與來源網段)。登入使用 APISIX OIDC，計數使用
 APISIX 原生 limit-count 與持久化 Redis；專案只實作身分與搜尋 session 的銜接、
 設定渲染及錯誤提示，不自行維護密碼、OAuth 協定或另一套額度資料庫。
 
@@ -14,6 +15,7 @@ APISIX 原生 limit-count 與持久化 Redis；專案只實作身分與搜尋 se
 | 操作者要做的事 | 閱讀位置 |
 |---|---|
 | 確認登入、配額與網路前提 | [元件與網路邊界](#元件與網路邊界)、[控制範圍與配額語意](#控制範圍與配額語意) |
+| 評估只有訪客的公開方式 | [匿名模式](#匿名模式挑戰綁定與來源網段) |
 | 第一次設定與啟動 | [同主機準備與啟動](#同主機準備與啟動) |
 | 更新或回退網站版本 | [更新與人工回退](#更新與人工回退)、[私有版本與狀態](#私有版本與狀態) |
 | 檢查可否放行流量或人工暫停 | [驗收與暫停](#驗收與暫停) |
@@ -29,7 +31,7 @@ flowchart LR
     APISIX --> Frontend[Nginx public-frontend]
     Frontend --> Web[Django public-web]
     APISIX --> Redis[私有 Redis 使用額度]
-    APISIX --> OIDC[外部 OIDC 登入服務]
+    APISIX -. 登入模式 .-> OIDC[外部 OIDC 登入服務]
     Web --> Conversation[既有私有 conversation API]
     Conversation --> Search[私有模型與搜尋索引]
 ```
@@ -66,11 +68,12 @@ conversation API key。它不重啟模型、不重新 embedding，也不修改�
 | 項目 | 預設與行為 |
 |---|---|
 | 公開瀏覽 | 首頁、靜態素材與說明可讀；開首頁只查 `/api/access`，不建立搜尋 session |
-| AI 搜尋 | 同一組 `/api/session`、`/api/turn`、`/api/overview`；混合模式允許 guest 或已驗證 user。每輪最多一次摘要，因此 turn 額度同時限制摘要次數，摘要不另計額度 |
-| 每個訪客 | 每個視窗最多 3 次 turn；使用獨立加密 cookie，非 IP 或瀏覽器指紋 |
+| AI 搜尋 | 同一組 `/api/session`、`/api/turn`、`/api/overview`；混合模式允許 guest 或已驗證 user，匿名模式只有 guest。每輪最多一次摘要，因此 turn 額度同時限制摘要次數，摘要不另計額度 |
+| 每個訪客 | 每個視窗最多 3 次 turn（匿名模式每小時 20 次）；使用獨立加密 cookie，非 IP 或瀏覽器指紋 |
+| 每個來源網段 | 僅匿名模式：同一 IPv4 /24 或 IPv6 /56 每小時最多 60 次 turn，見[匿名模式](#匿名模式挑戰綁定與來源網段) |
 | 每個帳號 | 每個視窗最多 10 次 turn；使用驗證後的 issuer + sub |
-| 訪客共用／登入者共用 | 每個視窗分別最多 20／80 次，第一版不互相借用 |
-| 公眾入口全站 | 每個視窗最多 100 次；同一條 turn 路由共用全站計數器 |
+| 訪客共用／登入者共用 | 僅混合模式：每個視窗分別最多 20／80 次，第一版不互相借用 |
+| 公眾入口全站 | 每個視窗最多 100 次（匿名模式每小時 300 次）；同一條 turn 路由共用全站計數器 |
 | session 建立 | 每個身分每 3,600 秒最多 10 次建立；全站最多 100 次建立 |
 | session 管理 | GET 讀自己的 metadata、PATCH 撤回擷取、DELETE 清除；保留身分與 Bearer owner 驗證，不消耗搜尋或 session 建立額度 |
 | 暫存 session | 每個身分最多 2 個同時存活的搜尋 session；30 分鐘期限與 20 輪上限保留 |
@@ -78,10 +81,20 @@ conversation API key。它不重啟模型、不重新 embedding，也不修改�
 | 計數故障 | Redis 不可用時拒絕受配額控制的請求，沒有無限使用的降級路徑 |
 
 上述額度是初始範例，可由單一設定檔調整。設定必須滿足訪客個人額度低於帳號額度、
-各個人額度不大於對應共用池、兩個池相加不超過全站額度。
-視窗依 Unix epoch 對齊：預設 86,400 秒，即 UTC 午夜（台灣 08:00）重置。
-各規則共用相同 period，剩餘秒數作為原生計數器 TTL，不會因新帳號或池的第一個請求
-產生不同重置時間。固定視窗交界仍可能接連使用前後兩窗額度，短期限速及後端併發上限繼續保留。
+各個人額度不大於對應共用池、兩個池相加不超過全站額度；匿名模式則為個人不大於網段、
+網段不大於全站。
+
+每條規則可用自己的視窗：`quota_individual_window_seconds`、
+`quota_network_window_seconds`、`quota_pool_window_seconds`、
+`quota_global_window_seconds`，各為 60–604,800 秒；未設定的規則使用
+`quota_window_seconds`。登入模式預設 86,400 秒，即 UTC 午夜（台灣 08:00）重置；
+匿名模式預設 3,600 秒，用完的額度在下一個整點恢復。每條規則各自依 Unix epoch 對齊：
+counter key 以該規則的視窗編號結尾，剩餘秒數作為該 counter 的 TTL，不會因新身分、
+新網段或池的第一個請求產生不同重置時間。視窗不同時，比較上下層的方法是看較窄的規則
+在自己一個視窗內，較寬的規則最多放行多少：`窄額度 ≤ 寬額度 × ceil(窄視窗 ÷ 寬視窗)`。
+例如個人每 10 分鐘 20 次可放在網段每小時 60 次之下；全站每 10 分鐘 50 次相當於
+每小時最多 300 次，網段每小時 400 次則被拒絕。驗證失敗時入口不啟動。
+固定視窗交界仍可能接連使用前後兩窗額度，短期限速及後端併發上限繼續保留。
 
 換 IP、重設搜尋或重新登入不重置相同身分的配額。訪客 cookie 可被刪除，Google 帳號也
 可能大量建立，因此它們都不代表唯一真人；共用池與全站上限才是限制總提交量的邊界。
@@ -89,7 +102,7 @@ conversation API key。它不重啟模型、不重新 embedding，也不修改�
 計數規則使用 APISIX 的 [limit-count plugin](https://apisix.apache.org/docs/apisix/plugins/limit-count/)。
 
 配額計的是 HTTP turn 提交請求，**不是實測 GPU 秒數、模型呼叫數或成功搜尋數**。
-入口先在 Redis 為每條規則各計一次（預留），才把請求轉給網站，所以同時湧入的請求不會超過
+入口先在 Redis 為每條規則各計一次（預留；匿名模式包含來源網段），才把請求轉給網站，所以同時湧入的請求不會超過
 剩餘額度。只有網站證明「這輪從未開始」的 `429 busy` 會退回該請求預留的那一次；完成、
 隊伍已滿時改做的一般搜尋（`degraded`）、失敗、逾時、輸入驗證錯誤、`session_busy`、版本衝突
 與其他回應都照常計數，建立 session 也不退回。[退回外掛](../../search/operations/deployment/public_entry/quota_refund.lua)
@@ -105,7 +118,7 @@ conversation API key。它不重啟模型、不重新 embedding，也不修改�
 
 瀏覽器沒有入口金鑰，無法偽造證明；每個 nonce 只屬於一次請求，抄下的證明不適用於其他請求。
 要退回的 key 由原生 limit-count 記下的 key 重建，對不上就不退，因此只會退回同一身分、
-同一池與同一視窗。每個 key 都以 epoch 視窗編號結尾，新視窗使用新的 key；跨過視窗邊界
+同一池或網段，以及各規則自己的同一視窗。每個 key 都以 epoch 視窗編號結尾，新視窗使用新的 key；跨過視窗邊界
 才執行的退回只會找到已過期的舊 key，不退，也碰不到新視窗的計數。
 Redis 中斷或 key 已過期時保留計數，只會多計、不會少計。
 多個計數規則仍不是會自動回滾的交易；原生 limit-count 拒絕超額請求時也會累加 counter，
@@ -116,6 +129,7 @@ Redis 中斷或 key 已過期時保留計數，只會多計、不會少計。
 也自動重試。
 混合模式的 turn 錯誤分成 `guest_quota_exceeded`、`user_quota_exceeded`、
 `pool_quota_exceeded`、`global_quota_exceeded`；只有訪客個人額度用完提示可登入。
+匿名模式的網段額度用完也回 `pool_quota_exceeded`，因為同一網段的人共用它。
 小型回應 adapter 僅轉換原生 limit-count 的確定拒絕回應，不改計數，不把 BFF 的 `busy`
 或 session 容量錯誤誤判為配額。額度用完的等待時間只是提示，前端不自動重送。
 
@@ -127,8 +141,9 @@ Redis 使用私有 bind mount、AOF、`appendfsync always` 與 `noeviction`，�
 
 ## 初期容量與過載政策
 
-初期公開建議先選 `login_required`，確認容量與入口保護後再評估 `mixed`；這是部署建議，
-不變更既有預設或範例。限速控制請求到達率，額度限制 HTTP attempt；兩者都不保證隨時有空位。
+需要追蹤到帳號時選 `login_required`，確認容量與入口保護後再評估 `mixed`；不設登入的
+公開試用使用 `anonymous` 的短視窗與網段額度。這是部署建議，不變更既有設定的預設模式。
+限速控制請求到達率，額度限制 HTTP attempt；兩者都不保證隨時有空位。
 
 | 邊界 | 現有容量與期限 |
 |---|---|
@@ -165,7 +180,8 @@ Redis 使用私有 bind mount、AOF、`appendfsync always` 與 `noeviction`，�
 APISIX 處理 OIDC authorization code flow、state／nonce／PKCE 與安全登入 cookie，並驗證
 issuer／audience。小段入口銜接程式只從驗證完成的 claims 取得 issuer 與 `sub`，產生穩定的
 雜湊帳號鍵，清除外來身分標頭，再加入受保護的 subject 與入口金鑰。
-訪客使用 lua-resty-session 的獨立加密 `__Host-depositar-guest` cookie；採安全亂數身分、
+訪客使用 lua-resty-session 的獨立加密 `__Host-depositar-guest` cookie；採安全亂數身分
+（匿名模式改由通過的挑戰推導，見[匿名模式](#匿名模式挑戰綁定與來源網段)）、
 Secure／HttpOnly／SameSite=Lax，與登入 cookie 分開。CPU BFF 的
 [identity.py](../../search/web/identity.py) 同時驗證入口金鑰、身分類型、subject 與額度描述，
 將搜尋 session 綁定 `guest:<id>` 或 `user:<id>`。公眾模式不接受空 owner；
@@ -196,7 +212,8 @@ account／guest／pool／global turn 與 session 建立額度。搜尋額度已�
 最小索引權限、單一併發與逾時限制繼續提供程式邊界。這些限制不依賴模型遵守指令。
 
 選用 Anubis 固定在 v1.28.1 與映像 digest，採 bbolt 持久化、獨立簽署金鑰及有限 CPU／記憶體。
-外層 Nginx 對 session 建立與 turn 呼叫執行 auth_request；尚未通過或挑戰過期時，API
+外層 Nginx 對 session 建立、turn 與 overview 呼叫執行 auth_request（匿名模式另含
+`/api/access`）；尚未通過或挑戰過期時，API
 只回 `403 challenge_required` JSON，不把驗證 HTML 塞入搜尋回應。瀏覽器由明確的
 `/verify` 新分頁完成挑戰後回首頁，原分頁保留問題與結果，必須由使用者再次提交。
 登入入口也先驗證；OIDC callback 與登出保留原本的 state／nonce 處理。
@@ -209,9 +226,83 @@ PoW 只能提高自動抓取成本，不能保證擋住分散式爬蟲或證明�
 大量流量若塞滿對外頻寬，本機容器無法自行解決；正式公開前仍需確認機構或上游
 HTTPS 入口的流量保護與聯絡方式。
 
+## 匿名模式：挑戰綁定與來源網段
+
+`anonymous` 讓任何人不登入就能使用 AI 搜尋。設定不得含任何 `oidc_*` 欄位、帳號額度或
+共用池欄位，否則拒絕啟動；必須提供 `guest_session_secret_file`，並啟用 Anubis
+（`antibot_enabled` 與簽署金鑰）。`/auth/*` 沒有路由，回 404。
+
+**要防的是 GPU 被占用，不是金錢成本。** 模型在本機 GPU 上一次只跑一輪；攻擊者想做的是
+大量提交 turn，讓其他人一直等或收到 busy。下列規則限制每個訪客、每個來源網段及全站
+每個視窗可提交的 turn 數；被退回的 busy 沒有執行模型。
+
+| 規則 | 範例預設 | 作用 |
+|---|---|---|
+| 每個訪客 | 每小時 20 次 | 一次挑戰換得的身分最多能用多少 |
+| 每個來源網段 | 每小時 60 次 | 大量解挑戰、換身分的人仍受所在網段限制 |
+| 全站 | 每小時 300 次 | 所有人加起來的上限，也是分散攻擊下 GPU 工作量的最後上限 |
+| session 建立 | 每個訪客每小時 10 次、全站 100 次 | 與登入模式相同 |
+
+匿名模式沒有共用池：所有請求都是訪客，訪客池只會重複全站規則。
+
+### 新身分必須來自剛通過的挑戰
+
+1. 外層 Nginx 對 `/api/access`、建立 session、`/api/turn` 與 `/api/overview` 執行
+   Anubis 檢查。檢查完成後，以 `auth_request_set` 把 Anubis 通行 cookie
+   （`techaro.lol-anubis-auth`）的已簽署 `header.payload` 放進
+   `X-Depositar-Challenge`。Cookie 標頭中只要有兩個以上同名或同前綴的候選 cookie，
+   或值帶引號，就不放：Anubis 只檢查第一個同名 cookie，入口無法確定其他候選是否就是
+   通過檢查的那一個。其他路徑一律送出空值，瀏覽器自帶的同名標頭永遠被覆寫。
+2. `/api/access` 檢查失敗時仍轉給 APISIX，但先清掉剛讀到的值；這樣已有訪客 cookie
+   的人不必重解挑戰就能讀取狀態。其他三條路徑檢查失敗時，外層直接回
+   `403 challenge_required` JSON。
+3. APISIX 的邊界程式先移除瀏覽器送來的所有 `X-Depositar-*` 標頭，再由身分銜接程式判斷：
+   - 有效的匿名訪客 cookie（與混合模式的 cookie 互不通用）：沿用該身分。
+   - 沒有 cookie，但有檢查通過的挑戰：身分為
+     `HMAC-SHA256(訪客 secret, "depositar-guest-challenge:" + 網站 bucket + ":" + header.payload)`，
+     並發出 24 小時的加密 cookie，與 Anubis 通行 cookie 的 24 小時期限相同。
+   - 兩者皆無：回與外層相同的 `403 challenge_required` JSON，不建立身分。
+
+Anubis 簽署的 payload 含有這次挑戰的唯一編號，簽章有效時內容就不會變。因此刪除訪客
+cookie 後，同一張通行證只會換回**同一個身分與同一組計數**；要拿到新身分，必須重新解一次
+挑戰。
+
+### 來源網段
+
+網段取自 nginx 已接受的來源位址：外層 Nginx 只從 `trusted_proxy_cidrs` 中的代理接受
+`X-Real-IP`，再以自己的 `$remote_addr` 覆寫轉送給 APISIX；APISIX 只信任 `public-edge`。
+瀏覽器送來的 `X-Real-IP`、`X-Forwarded-For`、`Forwarded` 都不會被採用。IPv4 取 /24，
+IPv6 取 /56，IPv4-mapped IPv6 視為 IPv4。
+
+網站收到的網段標頭契約如下，三種模式都會送出：
+
+| 項目 | 內容 |
+|---|---|
+| 名稱 | `X-Depositar-Client-Network`，恰好一個 |
+| 值 | 正規 CIDR，例如 `203.0.113.0/24`、`2001:db8:abcd:1200::/56`；與 Python `str(ipaddress.ip_network(value, strict=True))` 的結果相同，最多 64 字元 |
+| 設定者 | 只有 APISIX 身分銜接程式，在清除瀏覽器標頭之後設定；含 `/api/access`、`/api/session`、`/api/turn`、`/api/overview` |
+| 可信條件 | 只在同一請求的入口金鑰驗證通過時採用 |
+
+### 剩下的風險
+
+- **解挑戰很便宜。** 目前 Anubis 難度為 2，一般電腦不到一秒就能解完。每解一次就有新的
+  訪客身分，所以個人額度不是安全邊界；真正的上限是網段與全站額度。
+- **網段不等於一個人。** 同一學校、公司或行動網路 NAT 後的人共用 60 次；擁有大量 /24
+  或 IPv6 位址（一個 /48 就含 256 個 /56）的攻擊者能繞過網段額度。
+- **分散式攻擊仍能耗盡全站額度。** 全站上限保證 GPU 每小時最多執行 300 輪，但攻擊者可以
+  用光它，讓其他人收到 `global_quota_exceeded`。防止這種情況需要機構或上游 CDN 的
+  流量保護，本機容器無法解決。
+- **代理設定錯誤會讓網段失準。** `trusted_proxy_cidrs` 留空時，所有人共用代理的網段；
+  填入過寬的範圍則可能讓瀏覽器自稱任意來源。對外代理必須覆寫 `X-Real-IP`。
+- **網站仍以 `mixed` 看待匿名模式。** 網站目前只接受 `mixed` 與 `login_required`，
+  入口因此對網站報告 `mixed`。畫面可能顯示登入連結，訪客個人額度用完時也可能提示登入；
+  這兩點需由網站端調整，入口這一側不提供登入。
+
 ## 同主機準備與啟動
 
 ### 1. 準備外部登入與 HTTPS
+
+匿名模式不需要登入服務，略過本節的 OIDC 部分，只完成最後的 HTTPS 代理要求。
 
 沒有可用 SSO 時，可以先註冊 Google 的 **Web application** OAuth client；這是外部
 身分服務，並非專案自行架設的開源帳號系統。到 Google Cloud 的 OAuth 設定建立
@@ -235,7 +326,8 @@ Google 的 Testing 清單不能作本產品的邀請名單：只要求 `openid`�
 `Authorization`，以設定好的 host 轉送；覆寫 `X-Real-IP` 為實際訪客 IP，設定 HTTPS 的
 forwarded scheme／port，清除訪客提供的 Forwarded／X-Forwarded 身分資訊。
 `trusted_proxy_cidrs` 只填 APISIX 實際看到的代理來源，不能使用 `0.0.0.0/0`。
-若空白，入口不信任轉送 IP；所有請求可能共用代理 IP 的限速桶。
+若空白，入口不信任轉送 IP；所有請求可能共用代理 IP 的限速桶，匿名模式也會共用
+同一個網段額度。
 實際代理來源可能是 Docker bridge 位址，不能單憑代理的 loopback 目標猜測。
 
 本工具不綁定主機 443、不申請憑證、不修改 DNS 或機構防火牆。
@@ -252,12 +344,12 @@ forwarded scheme／port，清除訪客提供的 Forwarded／X-Forwarded 身分�
 
 | Secret file 欄位 | 內容 |
 |---|---|
-| `oidc_client_secret_file` | Provider 發出的 client secret，單行、不含空白的 1–4,096 個可列印 ASCII 字元 |
-| `oidc_session_secret_file` | 新產生的 64 個小寫十六進位字元，用於登入 session |
+| `oidc_client_secret_file` | 登入模式必要；Provider 發出的 client secret，單行、不含空白的 1–4,096 個可列印 ASCII 字元 |
+| `oidc_session_secret_file` | 登入模式必要；新產生的 64 個小寫十六進位字元，用於登入 session |
 | `edge_secret_file` | 另一組獨立的 64 個小寫十六進位字元，保護入口至 BFF 的身分 |
 | `redis_password_file` | 另一組獨立的 64 個小寫十六進位字元，供 Redis ACL 使用 |
-| `guest_session_secret_file` | 混合模式必要；獨立的 64 個小寫十六進位字元，供訪客 cookie 加密 |
-| `antibot_signing_key_file` | 啟用防爬時必要；獨立的 64 個小寫十六進位字元，供 Anubis Ed25519 seed |
+| `guest_session_secret_file` | 混合與匿名模式必要；獨立的 64 個小寫十六進位字元，供訪客 cookie 加密與匿名身分推導 |
+| `antibot_signing_key_file` | 啟用防爬時必要（匿名模式必須啟用）；獨立的 64 個小寫十六進位字元，供 Anubis Ed25519 seed |
 
 各個隨機 secret 可各自使用 Python `secrets.token_hex(32)` 產生，存檔時採 `0600`，
 不要列印到日誌或覆寫既有檔案。Provider client secret 另行填入。
@@ -303,6 +395,8 @@ docker image inspect --format '{{.Id}}' "depositar-public-web-nginx:$revision"
 版本 3 的 BFF 會證明 busy 的 turn，入口才能退回額度；前端也依此自動重送 busy。
 舊 BFF／前端不相容，不混用映像。由先前來源準備的入口不能直接換成版本 3 的映像，
 更新命令會拒絕；已封存的舊入口需另行安排設定遷移，並保留 `redis-data/`。
+各規則改用自己的視窗標頭後，APISIX 路由與啟動腳本也不同，先前來源準備的入口同樣
+須重新準備，不能只換網站映像。
 這些建置不下載模型、不重建索引。
 
 ### 4. 準備並啟動入口
@@ -448,6 +542,12 @@ Redis 資料來重試。
 loopback HTTP 檢查不代替正式 HTTPS/OIDC 驗收。開放流量前，從真正的外網入口檢查：
 
 - 首頁、JavaScript、CSS 與圖片能載入，瀏覽器沒有 CSP 或 MIME 錯誤。
+- `anonymous` 驗證：沒有通行 cookie 的 `/api/access` 回 `403 challenge_required`；
+  `/verify` 完成挑戰後取得訪客身分；刪除訪客 cookie 但保留通行 cookie 時身分與剩餘
+  額度不變，兩者都刪除則要求重新挑戰；`/auth/login` 回 404。
+- `anonymous` 驗證網段：從兩個不同來源 IP 確認網段計數分開，同一網段換訪客身分仍共用
+  網段額度；瀏覽器自帶 `X-Real-IP`／`X-Forwarded-For`／`X-Depositar-Client-Network`
+  不改變網段。
 - `mixed` 驗證訪客小額搜尋與個人配額用完的登入提示；`login_required` 驗證匿名及舊訪客
   cookie 皆被拒絕。兩種模式都須驗證登入、callback、登出與重新登入正常。
 - `mixed` 驗證訪客池耗盡仍保留登入者池；共用池耗盡不誤導使用者登入。
@@ -487,12 +587,13 @@ docker compose -f /absolute/private/public-entry/versions/GENERATION/compose.jso
 優先執行人工 rollback。不要使用 `down -v`、清空 Redis 或重建空的資料目錄。
 HTTP 逾時、取消、本地 slot 釋放或停止入口，都不證明遠端 GPU 已停止或既有請求已完成。
 恢復前須由操作者確認上游狀態；不因 readiness 快取成功就重新放流量。
-`login_required` 可作為停用訪客的部署政策；已上線模式變更須另安排設定維護，
-不是只換網站映像，也沒有 guest-only 熱切換。緊急暫停沿用上述全入口停止方式。
+`login_required` 可作為停用訪客的部署政策；已上線模式變更（包括改為或改離
+`anonymous`）須另安排設定維護，不是只換網站映像，也沒有熱切換。
+緊急暫停沿用上述全入口停止方式。
 
 ## 程式邊界與離線驗證
 
-- `public_entry/identity.py`／`identity.lua`：將驗證過的登入 claims 或訪客 cookie 轉為可信 principal。
+- `public_entry/identity.py`／`identity.lua`：將驗證過的登入 claims、訪客 cookie 或檢查通過的挑戰轉為可信 principal，並設定來源網段。
 - `public_entry/quota.py`：唯一額度規則渲染；計數與原子寫入交給 APISIX／Redis。
 - `public_entry/quota_response.lua`：將確定的原生配額拒絕轉成前端錯誤碼。
 - `public_entry/quota_refund.lua`：只為網站證明未開始的 `busy` 退回同一請求預留的計數。
@@ -502,4 +603,6 @@ HTTP 逾時、取消、本地 slot 釋放或停止入口，都不證明遠端 GP
 
 現有 CPU 測試可驗證真實 APISIX／Redis／假 OIDC provider 與 Anubis；所有測試服務
 使用獨立 Compose project、私有網路、不發布主機 port、不載入模型。瀏覽器整合使用
-模擬搜尋上游。這些測試不取代真實 Google client、正式 HTTPS、手機與機構入口驗收。
+模擬搜尋上游。挑戰邊界測試在一個無網路的 OpenResty 容器中，執行渲染出的匿名模式外層
+設定、各路由的邊界程式與身分銜接程式及真實加密 cookie；Anubis 的判定與 APISIX 本體由
+替身代替。這些測試不取代真實 Google client、正式 HTTPS、手機與機構入口驗收。
