@@ -28,11 +28,27 @@ from search.planning.predicates import (
 
 def _time_filters(low, high):
     c, logic = _comparison, _logic
+    # A known endpoint whose whole precision interval lies in the query
+    # proves overlap, whatever the other endpoint is.
+    endpoints = (
+        logic(
+            "AND",
+            c("time_status", "in", ["complete", "partial"]),
+            c(side + "_known", "==", True),
+            c(side + "_lo", ">=", low),
+            c(side + "_hi", "<=", high),
+        )
+        for side in ("start", "end")
+    )
     match = logic(
-        "AND",
-        c("time_status", "==", "complete"),
-        c("start_hi", "<=", high),
-        c("end_lo", ">=", low),
+        "OR",
+        logic(
+            "AND",
+            c("time_status", "==", "complete"),
+            c("start_hi", "<=", high),
+            c("end_lo", ">=", low),
+        ),
+        *endpoints,
     )
     outside = logic(
         "AND",
@@ -54,6 +70,20 @@ def _time_filters(low, high):
     return [match], [outside]
 
 
+def _endpoint_inside(meta, low, high):
+    """Whether a known endpoint's whole precision interval is in the query.
+
+    The coverage includes that endpoint, so it overlaps the query even when
+    the other endpoint is missing.
+    """
+    return any(
+        meta[side + "_known"]
+        and low <= meta[side + "_lo"]
+        and meta[side + "_hi"] <= high
+        for side in ("start", "end")
+    )
+
+
 def _time_state(meta, low, high):
     if meta["time_status"] not in ("complete", "partial"):
         return "unknown"
@@ -71,7 +101,7 @@ def _time_state(meta, low, high):
         meta["time_status"] == "complete"
         and meta["start_hi"] <= high
         and meta["end_lo"] >= low
-    ):
+    ) or _endpoint_inside(meta, low, high):
         return "match"
     return "unknown"
 

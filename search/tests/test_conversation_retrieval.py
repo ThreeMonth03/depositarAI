@@ -383,11 +383,11 @@ class ConversationConditionRegressionTests(unittest.TestCase):
             ],
             [
                 (5, "match"),
+                (2, "match"),
                 (1, "match"),
                 (0, "match"),
                 (4, "unknown"),
                 (3, "unknown"),
-                (2, "unknown"),
             ],
         )
         second = self.turn(
@@ -418,36 +418,36 @@ class ConversationConditionRegressionTests(unittest.TestCase):
         self.assertEqual(search["filter_scope"], "index_prefilter")
         self.assertEqual(
             search["condition_counts"],
-            {"match": 2, "unknown": 3, "outside": 0, "not_checked": 0},
+            {"match": 3, "unknown": 2, "outside": 0, "not_checked": 0},
         )
         cards = search["cards"]
         self.assertEqual(
             [(c["dataset_id"], c["condition_status"]) for c in cards],
             [
                 (IDS[5], "match"),
+                (IDS[2], "match"),
                 (IDS[0], "match"),
                 (IDS[4], "unknown"),
                 (IDS[3], "unknown"),
-                (IDS[2], "unknown"),
             ],
         )
         self.assertEqual(
             [c["temporal_coverage"] for c in cards],
             [
                 {"start": "2024", "end": "2024", "status": "complete"},
+                {"start": "2024", "end": None, "status": "partial"},
                 {"start": "2020", "end": "2025", "status": "complete"},
                 {"start": "2024-02-30", "end": "2024", "status": "invalid"},
                 {"start": None, "end": None, "status": "absent"},
-                {"start": "2024", "end": None, "status": "partial"},
             ],
         )
         self.assertIn("unknown_condition_results_retained", search["warnings"])
-        self.assertEqual(cards[1]["resource_context"], [context])
+        self.assertEqual(cards[2]["resource_context"], [context])
         self.assertTrue(
             all(
                 card["resource_context"] == []
                 for index, card in enumerate(cards)
-                if index != 1
+                if index != 2
             )
         )
 
@@ -473,10 +473,10 @@ class ConversationConditionRegressionTests(unittest.TestCase):
                 for c in second["search"]["cards"]
             ],
             [
+                (IDS[2], "match"),
                 (IDS[0], "match"),
                 (IDS[4], "unknown"),
                 (IDS[3], "unknown"),
-                (IDS[2], "unknown"),
             ],
         )
         third = self.turn(
