@@ -169,7 +169,8 @@ PROMPT = (
     "places.\n"
     "Dataset LANGUAGE (英文資料集, English data) is not a condition, and a "
     "place\n"
-    "EXCLUSION (除了台北市以外, 不要台北市的, except Taipei) cannot be "
+    "EXCLUSION (除了台北市以外, 不要台北市的, 不是台北的, except Taipei) "
+    "cannot be "
     "applied: search\n"
     "the remaining subject; never put the language word or the excluded "
     "place in topic.\n"
@@ -338,6 +339,10 @@ PROMPT = (
     'Empty state + "找除了高雄市以外的空氣品質資料" ->\n'
     '{"action":"new_search","topic":"空氣品質",'
     '"time":"keep","formats":"keep","extensions":"keep","reason":"none"}\n'
+    'Empty state + "找不是台北的空氣品質資料，2020年以後的" ->\n'
+    '{"action":"new_search","topic":"空氣品質",'
+    '"time":{"start":"2020","end":null},"formats":"keep",'
+    '"extensions":"keep","reason":"none"}\n'
     'Empty state + "幫我寫一首關於下雨的詩" ->\n'
     '{"action":"reject","topic":null,"time":"keep",'
     '"formats":"keep","extensions":"keep","reason":"off_topic"}\n'

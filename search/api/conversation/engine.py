@@ -557,6 +557,7 @@ def _cue_notices(found, waived):
             ("time_unapplied", waived),
             ("language_unapplied", found.language),
             ("place_exclusion_unapplied", bool(found.places)),
+            ("preference_unapplied", found.preference),
         )
         if present
     ]

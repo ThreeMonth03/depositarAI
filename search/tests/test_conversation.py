@@ -274,6 +274,41 @@ class CueTests(unittest.TestCase):
             with self.subTest(query=query):
                 self.assertEqual(places, cues.read(query).places)
 
+    def test_not_before_a_place_excludes_it_but_not_a_publisher(self):
+        for query, places in (
+            ("找不是台北的空氣品質資料，也不要 2020 年以前的", ("台北",)),
+            ("不是台北的資料", ("台北",)),
+            ("不在台北和新北的測站資料", ("台北", "新北")),
+            # A publisher or a question is not a place condition.
+            ("不是台北市政府發布的資料", ()),
+            ("是不是台北市的資料", ()),
+            ("不是只有台北的資料", ()),
+        ):
+            with self.subTest(query=query):
+                self.assertEqual(places, cues.read(query).places)
+        self.assertEqual(
+            "空氣品質", cues.without_places("不是台北的空氣品質", ("台北",))
+        )
+
+    def test_soft_preferences_are_read_apart_from_conditions(self):
+        for query in (
+            "找臺南的地下水位資料，最好有測站經緯度",
+            "最好是政府或研究機構公開的",
+            "rainfall data, preferably with station coordinates",
+        ):
+            with self.subTest(query=query):
+                self.assertTrue(cues.read(query).preference)
+        # A format or time may be a condition the planner applies.
+        for query in (
+            "最好是 CSV",
+            "最好是近五年的",
+            "哪個水庫水質最好？",
+            "最好的大學排名資料",
+            "找台北的雨量資料",
+        ):
+            with self.subTest(query=query):
+                self.assertFalse(cues.read(query).preference)
+
     def test_planner_example_requires_each_stated_format(self):
         example = prompt_example("河川資料，要有CSV也要有PDF，但不要ZIP")
         self.assertEqual(
@@ -283,6 +318,14 @@ class CueTests(unittest.TestCase):
             },
             example["formats"],
         )
+
+    def test_planner_example_writes_an_open_end_as_null(self):
+        example = prompt_example("找不是台北的空氣品質資料，2020年以後的")
+        self.assertEqual(
+            ("空氣品質", {"start": "2020", "end": None}),
+            (example["topic"], example["time"]),
+        )
+        self.assertIn('An open end is null, never "keep"', PLANNER_PROMPT)
 
     def test_excluded_places_never_stay_in_the_topic(self):
         for topic, places, expected in (
@@ -1871,6 +1914,37 @@ class ConversationHTTPTests(unittest.TestCase):
                         for c in self.backend.calls
                         if c[0] == "rerank"
                     ],
+                )
+
+    def test_not_a_place_and_soft_preferences_get_notices(self):
+        for query, model_topic, topic, notices in (
+            (
+                "找不是台北的空氣品質資料",
+                "不是台北的空氣品質",
+                "空氣品質",
+                [MESSAGES["place_exclusion_unapplied"]],
+            ),
+            (
+                "找臺南的地下水位資料，最好有測站經緯度",
+                "臺南 地下水位",
+                "臺南 地下水位",
+                [MESSAGES["preference_unapplied"]],
+            ),
+            # A publisher keeps its name and gets no place notice.
+            (
+                "找不是台北市政府發布的空氣品質資料",
+                "台北市政府 空氣品質",
+                "台北市政府 空氣品質",
+                [],
+            ),
+        ):
+            with self.subTest(query=query):
+                self.backend.plan = {**PLAN, "topic": model_topic}
+                value = self.send(query=query).json()
+                self.assertEqual("ok", value["status"], value)
+                self.assertEqual(
+                    (topic, notices),
+                    (value["state"]["topic"], value["notices"]),
                 )
 
     def test_an_excluded_place_leaves_a_kept_topic(self):

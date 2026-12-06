@@ -11,6 +11,7 @@ import re
 import unicodedata
 
 from search.catalog.formats import EXTENSION_FORMATS
+from search.planning.predicates import FORMATS
 
 # Question or operation wording only: a dataset request may name a statistic
 # ("平均雨量資料") without asking for its value.
@@ -107,6 +108,13 @@ _AFTER = re.compile(
 )
 # X以外: only a place right before the marker.
 _BEFORE = re.compile(rf"(?P<x>{_PLACE})\s*(?:以外|之外)")
+# 不是X的 and 不在X: only places right after the marker, ending the phrase,
+# so 不是台北市政府發布的 names a publisher, not a place; 是不是 asks.
+_NOT = re.compile(
+    rf"(?<!是)不[是在]\s*(?:在\s*)?"
+    rf"(?P<x>(?:{_PLACE})(?:\s*(?:和|跟|與|与|及|或|、)\s*(?:{_PLACE}))*)"
+    r"(?=\s*(?:的|$|[,.;!?。]))"
+)
 _ENGLISH_EXCLUSION = re.compile(
     r"\b(?:except(?:\s+for)?|excluding|exclude|other\s+than|apart\s+from"
     r"|outside(?:\s+of)?|not\s+in)\s+(?P<x>[^,.;!?]{1,40})",
@@ -114,12 +122,28 @@ _ENGLISH_EXCLUSION = re.compile(
 )
 # Exclusion wording left in a topic once its place is removed.
 _EXCLUSION_WORDS = re.compile(
-    r"除了|除去|除開|以外|之外|排除|扣除|剔除|去掉|不要|不含|不包括|不包含"
+    r"除了|除去|除開|以外|之外|排除|扣除|剔除|去掉|不要|不含|不包括|不包含|不是|不在"
     r"|\b(?:except(?:\s+for)?|excluding|other\s+than|apart\s+from"
     r"|outside(?:\s+of)?|not\s+in)\b",
     re.IGNORECASE,
 )
 _EDGE_FILLER = re.compile(r"^[\s的、,和與与及]+|[\s的、,和與与及]+$")
+
+# A soft preference (最好有測站經緯度, preferably with coordinates) is
+# never a condition. A clause naming a format, an extension or a time may
+# hold one the planner applies, so it adds no notice.
+_PREFERENCE = re.compile(
+    r"最好(?:是|有|能|可以|要|附|包含|包括)|\b(?:preferably|ideally)\b"
+    r"|\bif\s+possible\b",
+    re.IGNORECASE,
+)
+_CONDITION_WORDS = re.compile(
+    r"(?<![a-z0-9])(?:" + "|".join(FORMATS) + r")(?![a-z0-9])"
+    r"|\.[a-z0-9]|副檔名|副档名|[0-9]|年|月|日|季|週|周|天|最近|近期|今|去年"
+    r"|\b(?:years?|months?|weeks?|days?|since|before|after|recent)\b",
+    re.IGNORECASE,
+)
+_CLAUSE = re.compile(r"[^,.;!?。]+")
 
 # A reply waiving a pending time question: every clause is filler around a
 # waiver, so the reply cannot carry another condition or an instruction.
@@ -163,6 +187,7 @@ class Cues:
     result_contents: bool = False
     language: bool = False
     places: tuple[str, ...] = ()
+    preference: bool = False
 
 
 def _normalized(text):
@@ -184,12 +209,20 @@ def excluded_places(text):
     """Places the text asks to exclude, in order of first appearance."""
     text = _normalized(text)
     found = []
-    for pattern in (_BETWEEN, _AFTER, _BEFORE):
+    for pattern in (_BETWEEN, _AFTER, _BEFORE, _NOT):
         for match in pattern.finditer(text):
             found.extend(re.findall(_PLACE, match["x"]))
     for match in _ENGLISH_EXCLUSION.finditer(text):
         found.extend(place[0] for place in _ENGLISH_PLACE.finditer(match["x"]))
     return tuple(dict.fromkeys(found))
+
+
+def has_preference(text):
+    """Whether a clause states a soft preference that is not a condition."""
+    return any(
+        _PREFERENCE.search(clause) and not _CONDITION_WORDS.search(clause)
+        for clause in _CLAUSE.findall(_normalized(text))
+    )
 
 
 def read(text):
@@ -204,6 +237,7 @@ def read(text):
         ),
         language=bool(_LANGUAGE_CONDITION.search(text)),
         places=excluded_places(text),
+        preference=has_preference(text),
     )
 
 
