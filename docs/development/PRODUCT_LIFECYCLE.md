@@ -91,6 +91,8 @@ probe 可能建立有界、無網路／無 GPU 的臨時容器，所需 probe im
 
 `standby_release` 列出在 `gateway-standby/` 待命的 release 與版本，沒有時為 `null`；
 它只表示本地有待命設定，不代表該 release 正在執行。
+`image_sources` 是 `image-builds/` 中 staged 版本的數量（`staged`）與上限
+（`limit`）；`staged` 為 `null` 表示該目錄無法安全讀取。
 `active_release` 只列出已核對的本地啟用身分；若指標與完成紀錄相符，但操作收據
 未完成，仍保留此身分並回報 `recovery_required`。`active_release=null` 不表示
 gateway 一定停止。所有結果的 `runtime_verified` 都是 `false`，不能當成網頁、
@@ -286,7 +288,7 @@ revision staged 的 `candidate.json`，前提是兩個 revision 之間所有 cat
 
 | 命令 | 前置條件與結果 |
 |---|---|
-| `build-images` | 從 clean committed source 建置 conversation API、web、reranker、Nginx；封存 immutable image IDs，不啟動服務或推送 registry |
+| `build-images` | 從 clean committed source 建置 conversation API、web、reranker、Nginx；封存 immutable image IDs，不啟動服務或推送 registry；每個版本保留一組 staged source，最多 16 組（見[映像來源保留](#映像來源保留)） |
 | `prepare-secrets` | 在 product lock 下建立或核對 `state_root/secrets/api_key`；不輸出 key、不啟動 API |
 | `start-inference` | 要求已封存的推論映像、本機 pinned Ollama image 與完整模型；核對 GPU ownership 後啟動或重用三個私有 GPU 服務 |
 | `prepare-query` | 要求完整 catalog／vectors；建立條件投影與 query-only 身分，完成正／負權限檢查，不啟動網站 |
@@ -393,12 +395,59 @@ recovery。更新到另一版本時，新版本先在舊版本旁邊完成 `star
 | `stop-gateway` | 移除 gateway 容器與 ingress 網路，把 `gateway/`、`gateway-standby/`、`gateway-switch/`、`active.json` 與所有已完成的啟用或切換收據移到 `retired/NNNN-gateway/`；沒有 gateway 狀態時回報 `teardown_gateway_absent` |
 | `stop-release --release SLOT [--end-rollback]` | 移除該 release 的容器與自有網路，把 slot、指向它的 `release-candidate.json` 與它的 `gateway-standby/` 移到 `retired/`；被 `active.json` 或 `gateway/intent.json` 綁定時回報 `teardown_release_routed`；上次切換前路由的 release 須加 `--end-rollback`（否則 `teardown_release_previous`），對其他 release 加上它回報 `teardown_rollback_not_open`；切換紀錄存在時回報 `teardown_switch_open` |
 | `stop-inference --inference SLOT` | 移除推論容器與網路；仍有 release 連線時回報 `teardown_inference_clients_attached` |
+| `retire-images` | 把沒有紀錄使用的 staged source 連同收據移到 `retired-images/NNNN/`；規則與拒絕條件見下節 |
 | `retire-receipts` | 把已完成與失敗的操作收據移到 `retired/NNNN-receipts/`；保留支撐 `active.json` 的啟用或切換收據、所有 `prepare-secrets` 收據（防止遺失 key 紀錄後被悄悄重建）與目前 candidate 的 import／reconcile 收據；有 `started` 收據時回報 `teardown_receipt_recovery_required` |
 
 三個停止命令都會寫操作收據。它們只處理 Docker label
 `com.docker.compose.project` 等於該紀錄專案的容器與網路；網路上若有其他專案的
 容器，回報 `teardown_network_shared`，不移除任何東西。`stop-gateway` 的收據以
 `active_changed` 記錄是否移除了 active pointer。
+
+### 映像來源保留
+
+`build-images` 在 `image-builds/` 為每個版本保留 `source-<revision>/` 與
+`stage-started`、`stage-complete`、`image-complete` 三份紀錄。`image-builds/` 最多
+16 個版本；第 17 個版本回報 `image_staging_retention_limit`。
+
+`retire-images` 在 product lock 下把沒有紀錄使用的版本移到
+`state_root/retired-images/NNNN/`，並寫入 `retired.json`。每個讀取 staged 紀錄的
+命令都從同一 state 的紀錄取得版本，下列紀錄寫到的版本一律保留：
+
+| 紀錄 | 讀取該版本建置紀錄的命令 |
+|---|---|
+| `image-candidate.json` | `start-inference`、`start-release`、`prepare-gateway`、`activate-gateway`、`package-product` 與共用後端 provider，讀最新的建置 |
+| `active.json` | 在路由中的 release 旁邊啟動新 release 時，讀路由中版本自己的建置 |
+| `releases/` 的 slot、`gateway/`、`gateway-standby/`、`release-candidate.json` | 回退期間的 `switch-gateway` 讀待命舊版本自己的建置；release 可能沿用其他版本建置的推論映像，由下一列保留 |
+| `inference/` 的 slot、`inference-candidate.json` | 推論服務的原始建置版本；只改網站的更新會繼續使用比網站舊的推論映像 |
+
+沒有任何紀錄寫到的版本不會被任何命令讀取。輸出的 `sources` 是這次移走的版本，
+`kept` 是保留的版本與寫到它的紀錄，`staged` 是剩下的數量。保留的版本本身達到 16 個
+時，先停止不再需要的 release 或推論服務。退役紀錄放在 `retired-images/`，不放在
+`retired/`，所以回退到較舊版本後，它的停止與切換命令仍能使用 `retired/`。
+
+拒絕時不移動任何東西：
+
+| `error_code` | 含義與下一步 |
+|---|---|
+| `image_retention_operation_incomplete` | 有 `started` 操作收據，可能有建置中斷；先查明該操作 |
+| `image_retention_switch_open` | `gateway-switch/` 存在；先依切換中斷的步驟恢復 |
+| `image_retention_provider_managed` | 此 state 由共用後端 provider 管理 |
+| `image_retention_unknown_state` | `image-builds/` 有不屬於 staged source 的項目或類型 |
+| `image_retention_partial_source` | 某版本只有部分來源或紀錄，通常是來源 staging 中斷；`build-images` 對該版本也回報 `image_staging_partial_source_state`。保留紀錄並查明原因 |
+| `image_retention_reference_invalid` | 上表的紀錄無法讀取、缺 `revision`、slot 名稱不明，或 slot 有檔案卻缺第一份紀錄（`started.json`、`intent.json`） |
+| `image_retention_retired_state_invalid` | `retired-images/` 有不明項目、多個未完成的退役，或未完成的退役與 `image-builds/` 不一致 |
+| `image_retention_failed` | 其他讀寫錯誤；若已開始移動，見下段 |
+
+每個版本依 `stage-started`、`image-complete`、`stage-complete`、來源目錄的順序移動，
+完成後才寫 `retired.json`。中途中斷時，`build-images` 會把該版本視為不完整而拒絕；
+下次執行 `retire-images` 先完成那個沒有 `retired.json` 的項目（輸出 `resumed`），
+再退役其他版本。
+
+`build-images` 失敗時，CLI 以 `error_code` 回報 `image_staging_*` 固定碼，例如
+`image_staging_retention_limit`（版本數已滿）、`image_staging_partial_source_state`
+（該版本的 staging 不完整）、`image_staging_unknown_state`（`image-builds/` 有不明
+項目）；其他碼表示來源、紀錄或建置結果與預期不符。讀取 staged 紀錄的其他命令遇到
+相同問題時回報相同的碼。
 
 ### 撤下資料集
 
@@ -604,8 +653,8 @@ Catalog 核對容器、網路、映像與儲存身分，沒有相同的 process-
 取代包含 client 的 release 驗證，更不能過濾額外 peers 來通過檢查。
 
 產品操作採 nonblocking lock；同一 state 正在操作時，不另開另一個命令競爭。
-product 操作收據最多 128 筆、catalog slots 最多 16 個、向量歷史最多 128 輪，
-沒有自動 prune；達上限時先規劃封存與明確退役，不能手動刪 lock／receipt 或
+product 操作收據最多 128 筆、catalog slots 最多 16 個、staged 映像來源最多 16 組、
+向量歷史最多 128 輪，沒有自動 prune；達上限時先規劃封存與明確退役，不能手動刪 lock／receipt 或
 `docker rm -f` 來跳過狀態檢查。
 SIGKILL 可留下 started intent；失敗收據不會改寫成成功，也不會套用其他 commit 的完成紀錄。
 

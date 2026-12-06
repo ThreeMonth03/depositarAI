@@ -72,6 +72,24 @@ class ClosedCodeInventoryTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(codes, _literal_codes(path, error, prefix))
 
+    def test_retention_codes_are_every_literal_it_names(self):
+        from search.operations.deployment.images import retention
+
+        tree = ast.parse(
+            (
+                ROOT / "search/operations/deployment/images/retention.py"
+            ).read_text(encoding="utf-8")
+        )
+        named = {
+            node.value
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Constant)
+            and type(node.value) is str
+            and node.value.startswith("image_retention_")
+            and node.value != "image_retention_"
+        }
+        self.assertEqual(retention.ERROR_CODES, named)
+
     def test_lifecycle_codes_cover_every_raised_literal(self):
         tree = ast.parse(
             (ROOT / "search/operations/lifecycle.py").read_text(
@@ -215,6 +233,28 @@ class FailureReportTests(unittest.TestCase):
                     code, json.loads(errors.getvalue())["error_code"]
                 )
 
+    def test_retire_images_reports_retention_codes(self):
+        from search.operations.deployment.images import retention
+
+        for code in sorted(retention.ERROR_CODES):
+            with self.subTest(code=code):
+                report = self.run_error(
+                    "retire-images", retention.RetentionError(code)
+                )
+                self.assertEqual(code, report["error_code"])
+                self.assertEqual("RetentionError", report["error_type"])
+                self.assertNotIn(
+                    "error_code",
+                    self.run_error(
+                        "build-images", retention.RetentionError(code)
+                    ),
+                )
+        report = self.run_error(
+            "retire-images", retention.RetentionError("/private/state")
+        )
+        self.assertNotIn("error_code", report)
+        self.assertNotIn("/private/", json.dumps(report))
+
     def test_stop_commands_dispatch_their_slot_arguments(self):
         from search.operations import config as product_config
 
@@ -240,6 +280,7 @@ class FailureReportTests(unittest.TestCase):
             ),
             ("stop-gateway", "stop_gateway", None, {}),
             ("retire-receipts", "retire_receipts", None, {}),
+            ("retire-images", "retire_images", None, {}),
         ):
             with self.subTest(command=command, flag=flag):
                 argv = ["--config", "/private/product.json", command]

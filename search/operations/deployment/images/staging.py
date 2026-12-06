@@ -27,6 +27,29 @@ RECORD = re.compile(
     "source-[0-9a-f]{40}\\.(stage-started|stage-complete|image-complete)\\.jso"
     "n\\Z"
 )
+# Closed codes the CLI may report; a test keeps this equal to every code
+# this module raises.
+ERROR_CODES = frozenset(
+    "image_staging_" + code
+    for code in (
+        "builder_result_changed",
+        "builder_result_invalid",
+        "committed_manifest_changed",
+        "committed_source_changed",
+        "completed_images_changed",
+        "image_identity_overlap",
+        "image_proof_changed",
+        "image_proof_invalid",
+        "invocation_source_changed",
+        "partial_source_state",
+        "product_state_invalid",
+        "retention_limit",
+        "source_intent_changed",
+        "source_receipt_changed",
+        "state_unsafe",
+        "unknown_state",
+    )
+)
 
 
 class ImageStagingError(ValueError):
@@ -61,6 +84,32 @@ def _identity(plan, slot):
         "source_manifest_sha256": _digest(plan),
         "source_map_sha256": plan["source_map_sha256"],
     }
+
+
+def retained_sources(store):
+    """Count staged source revisions against ``MAX_SOURCE_SLOTS``.
+
+    ``staged`` is None when ``image-builds/`` cannot be read safely.
+    """
+    names = []
+    try:
+        if "image-builds" in os.listdir(store.fd):
+            descriptor = private_io.open_child_directory(
+                store.fd, "image-builds"
+            )
+            try:
+                names = os.listdir(descriptor)
+            finally:
+                os.close(descriptor)
+    except (OSError, ValueError):
+        return {"staged": None, "limit": MAX_SOURCE_SLOTS}
+    staged = {
+        name[:47]
+        for name in names
+        if SLOT.fullmatch(name) is not None
+        or RECORD.fullmatch(name) is not None
+    }
+    return {"staged": len(staged), "limit": MAX_SOURCE_SLOTS}
 
 
 def _inventory(descriptor):

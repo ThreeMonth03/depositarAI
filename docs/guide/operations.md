@@ -147,6 +147,24 @@ $cli switch-gateway
 會保留：支撐現役網站的啟用收據、所有 API key 建立紀錄，以及目前 candidate 的匯入
 紀錄。有中斷中的操作時，命令會拒絕。
 
+`build-images` 為每個建置過的版本在 `state_root/image-builds/` 保留一組來源與建置
+紀錄，最多 16 個版本；滿了之後，新版本的 `build-images` 回報
+`image_staging_retention_limit`。`status` 的 `image_sources` 顯示目前的數量
+（`staged`）與上限（`limit`）。停止舊版本（`stop-release`、`stop-inference`，或結束
+回退期的 `stop-release --end-rollback`）之後，或 `build-images` 回報上限時，執行：
+
+```sh
+$cli retire-images
+```
+
+它把沒有任何紀錄仍在使用的版本連同紀錄移到 `state_root/retired-images/`，不刪除；
+輸出的 `kept` 列出保留的版本與使用它的紀錄。仍在使用的一律保留：最新的映像候選、
+路由中的版本、每個 release 與推論服務的建置版本（推論服務可能沿用較舊版本建置的
+映像），以及回退期間待命的舊版本。被保留的版本本身就占滿 16 個時，先停止不再需要
+的 release 或推論服務。有中斷中的操作、切換紀錄未收尾，或建置中斷留下不完整的來源
+時，命令拒絕且不移動任何東西；錯誤碼見
+[產品 CLI 參考](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PRODUCT_LIFECYCLE.md#映像來源保留)。
+
 ### 切換中斷時
 
 `switch-gateway` 在停止舊 gateway 之前寫下 `gateway-switch/` 紀錄，成功後才移走。

@@ -268,6 +268,7 @@ def status(config: ProductConfig):
         )
         operations = operation_receipts(store)
         from search.operations import withdrawals
+        from search.operations.deployment.images import staging
 
         return {
             "schema_version": 1,
@@ -275,6 +276,7 @@ def status(config: ProductConfig):
             "candidate": candidate,
             "operations": operations,
             "withdrawals": withdrawals.summary(store),
+            "image_sources": staging.retained_sources(store),
             "runtime_verified": False,
         }
 
@@ -1438,6 +1440,14 @@ def retire_receipts(config: ProductConfig):
 
     with locked_state(config) as store:
         return teardown.retire_receipts(config, store)
+
+
+def retire_images(config: ProductConfig):
+    """Archive staged image sources that no product record names."""
+    from search.operations.deployment.images import retention
+
+    with locked_state(config) as store:
+        return retention.retire_images(config, store)
 
 
 def withdraw_dataset(
