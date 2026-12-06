@@ -46,7 +46,7 @@ _G.ngx = setmetatable({
 local identity = dofile("/source/search/operations/deployment/public_entry/identity.lua")
 local response = dofile("/source/search/operations/deployment/public_entry/quota_response.lua")
 local options = {
-    access_mode = "mixed", website_mode = "mixed",
+    access_mode = "mixed",
     issuer = "https://identity.example.org", client_id = "test-client",
     bucket = string.rep("a", 64), quota_per_guest = 3, quota_per_account = 10,
     quota_guest_pool = 20, quota_user_pool = 80, guest_lifetime_seconds = 86400,
@@ -103,7 +103,7 @@ assert(call(nil, false) == 401)
 
 -- The guest-only mode: a new identity only from a challenge the edge verified.
 local anonymous = {
-    access_mode = "anonymous", website_mode = "mixed", bucket = string.rep("a", 64),
+    access_mode = "anonymous", bucket = string.rep("a", 64),
     quota_per_guest = 20, guest_lifetime_seconds = 86400,
     windows = {Individual = 3600, Network = 3600, Global = 600, Session = 3600},
 }
@@ -134,8 +134,7 @@ assert(guest(pass_a) == nil)
 local first = headers["x-depositar-subject"]
 assert(#first == 64 and saves == 1)
 assert(headers["x-depositar-principal-kind"] == "guest")
--- The website still knows this mode as the one where guests may search.
-assert(headers["x-depositar-access-mode"] == "mixed")
+assert(headers["x-depositar-access-mode"] == "anonymous")
 assert(headers["x-depositar-turn-limit"] == "20")
 assert(headers["x-depositar-window-seconds"] == "3600")
 assert(headers["x-depositar-quota-pool-limit"] == nil)

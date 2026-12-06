@@ -45,7 +45,9 @@ def access_payload(*, kind="user", subject=ALICE, mode="login_required"):
         "mode": mode,
         "principal": {"kind": kind, "id": subject},
         "can_search": True,
-        "login_url": "/auth/login" if kind == "guest" else None,
+        "login_url": "/auth/login"
+        if kind == "guest" and mode == "mixed"
+        else None,
         "logout_url": "/auth/logout" if kind == "user" else None,
         "limits": {"turns": 10, "window_seconds": 86400},
         "trace_policy": {
@@ -209,6 +211,8 @@ class PublicIdentityHTTPTests(unittest.TestCase):
             ("X-Depositar-Principal-Kind", "admin"),
             ("X-Depositar-Access-Mode", "private"),
             ("X-Depositar-Access-Mode", "invalid"),
+            # The guest-only mode has no users.
+            ("X-Depositar-Access-Mode", "anonymous"),
             ("X-Depositar-Turn-Limit", "0"),
             ("X-Depositar-Turn-Limit", "10001"),
             ("X-Depositar-Turn-Limit", "01"),
@@ -314,6 +318,23 @@ class PublicIdentityHTTPTests(unittest.TestCase):
                 response.json(), access_payload(kind=kind, mode="mixed")
             )
         self.assertEqual(self.store.items, {})
+        self.assertEqual(self.upstream.calls, [])
+
+    def test_anonymous_access_reports_a_guest_without_login_or_logout(self):
+        headers = public_headers(kind="guest", mode="anonymous")
+        response = self.client.get("/api/access", headers=headers)
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertEqual(
+            payload, access_payload(kind="guest", mode="anonymous")
+        )
+        self.assertEqual(
+            (payload["mode"], payload["login_url"], payload["logout_url"]),
+            ("anonymous", None, None),
+        )
+        response = self.client.post("/api/session", json={}, headers=headers)
+        self.assertEqual(response.status_code, 200, response.text)
+        self.store.get(response.json()["token"], "guest:" + ALICE)
         self.assertEqual(self.upstream.calls, [])
 
     def test_public_policy_limits_are_validated_and_remain_descriptive(self):

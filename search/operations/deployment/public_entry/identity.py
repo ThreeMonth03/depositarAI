@@ -12,13 +12,6 @@ from .quota import TURN_RULES, rule_window
 # An Anubis pass lasts this long. A guest identity in the anonymous mode is
 # derived from one pass, so its cookie lasts as long as the pass can.
 CHALLENGE_HOURS = 24
-# The website accepts only its own mode names; to it the guest-only entrance
-# is the mode in which guests may search.
-WEBSITE_MODE = {
-    "anonymous": "mixed",
-    "mixed": "mixed",
-    "login_required": "login_required",
-}
 
 
 def identity_lua():
@@ -34,7 +27,6 @@ def render_identity(config, *, redirect=False):
     windows["Session"] = config.session_window_seconds
     options = {
         "access_mode": config.access_mode,
-        "website_mode": WEBSITE_MODE[config.access_mode],
         "bucket": hashlib.sha256(
             config.public_origin.encode("ascii")
         ).hexdigest(),

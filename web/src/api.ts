@@ -133,7 +133,8 @@ export type Session = {
 };
 export type Access = {
   trace_policy?: TracePolicy;
-  mode: "private" | "mixed" | "login_required";
+  // "anonymous" has guests only and nothing to log in to.
+  mode: "private" | "anonymous" | "mixed" | "login_required";
   principal: { kind: "private" | "guest" | "user"; id: string | null };
   can_search: true;
   login_url: "/auth/login" | null;
@@ -492,7 +493,9 @@ export function decodeOverview(
 export function decodeAccess(value: unknown): Access {
   if (
     !record(value) ||
-    !["private", "mixed", "login_required"].includes(value.mode as string) ||
+    !["private", "anonymous", "mixed", "login_required"].includes(
+      value.mode as string,
+    ) ||
     !record(value.principal) ||
     value.can_search !== true ||
     !record(value.limits) ||
@@ -516,10 +519,11 @@ export function decodeAccess(value: unknown): Access {
         Number.isSafeInteger(limits.window_seconds) &&
         (limits.window_seconds as number) >= 60 &&
         ((principal.kind === "guest" &&
-          value.mode === "mixed" &&
-          value.login_url === "/auth/login" &&
+          ((value.mode === "mixed" && value.login_url === "/auth/login") ||
+            (value.mode === "anonymous" && value.login_url === null)) &&
           value.logout_url === null) ||
           (principal.kind === "user" &&
+            value.mode !== "anonymous" &&
             value.login_url === null &&
             value.logout_url === "/auth/logout"));
   if (!valid) throw new Error("invalid_access_response");
@@ -552,10 +556,33 @@ function retryHint(seconds: number | undefined): string {
   return `請約 ${Math.ceil(seconds / 3600)} 小時後再試。`;
 }
 
+// Without login, quota messages name only waiting, never logging in.
+function anonymousQuotaMessage(
+  code: string,
+  windowSeconds: number | null,
+): string | undefined {
+  const period = windowSeconds === 3600 ? "本小時" : "目前時段";
+  return {
+    guest_quota_exceeded: `${period}的搜尋次數已用完，`,
+    pool_quota_exceeded:
+      "你所在網路共用的搜尋次數已用完，同一網路（例如同一學校或公司）的訪客共用這個額度。",
+    global_quota_exceeded: "目前全站的搜尋次數已用完，所有訪客共用這個上限。",
+  }[code];
+}
+
 // Recovery describes the user's next step once any automatic retries ended.
-export function classifySearchError(error: unknown): SearchErrorPolicy {
+export function classifySearchError(
+  error: unknown,
+  access: Access | null = null,
+): SearchErrorPolicy {
   if (error instanceof ApiError) {
-    if (error.status === 401 && error.code === "authentication_required")
+    const anonymous = access?.mode === "anonymous";
+    // The guest-only mode has no login: a refused identity starts over.
+    if (
+      error.status === 401 &&
+      error.code === "authentication_required" &&
+      !anonymous
+    )
       return { recovery: "login" };
 
     if (error.code === "challenge_required")
@@ -572,6 +599,16 @@ export function classifySearchError(error: unknown): SearchErrorPolicy {
       pool_quota_exceeded: "目前共用搜尋額度已用完，請稍後再試。",
       global_quota_exceeded: "目前全站搜尋額度已用完，請稍後再試。",
     };
+    const anonymousMessage = anonymous
+      ? anonymousQuotaMessage(error.code, access.limits.window_seconds)
+      : undefined;
+    if (error.status === 429 && anonymousMessage)
+      return {
+        recovery: "retry",
+        message:
+          anonymousMessage +
+          (retryHint(error.retryAfterSeconds) || "請稍後再試。"),
+      };
     if (error.status === 429 && quotaMessages[error.code])
       return {
         recovery: "retry",

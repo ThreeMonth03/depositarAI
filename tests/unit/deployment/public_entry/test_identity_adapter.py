@@ -164,7 +164,7 @@ class AdapterRenderingTests(unittest.TestCase):
                 "Session": 3600,
             },
         )
-        self.assertEqual(options["website_mode"], "mixed")
+        self.assertEqual(options["access_mode"], "anonymous")
         # A guest's cookie lasts as long as the challenge pass it came from.
         self.assertEqual(options["guest_lifetime_seconds"], 86400)
         for absent in (
@@ -190,9 +190,9 @@ class AdapterRenderingTests(unittest.TestCase):
             },
         )
         self.assertEqual(options["guest_lifetime_seconds"], 7200)
-        self.assertEqual(options["website_mode"], "mixed")
+        self.assertEqual(options["access_mode"], "mixed")
         required = adapter_options(policy(access_mode="login_required"))
-        self.assertEqual(required["website_mode"], "login_required")
+        self.assertEqual(required["access_mode"], "login_required")
         self.assertEqual(
             set(required["windows"]), {"Individual", "Global", "Session"}
         )

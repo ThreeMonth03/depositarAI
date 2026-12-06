@@ -203,7 +203,7 @@ function _M.handler(options)
         set_header(ctx, "X-Depositar-Subject", subject)
         set_header(ctx, "X-Depositar-Edge-Key", edge_key)
         set_header(ctx, "X-Depositar-Principal-Kind", kind)
-        set_header(ctx, "X-Depositar-Access-Mode", options.website_mode)
+        set_header(ctx, "X-Depositar-Access-Mode", options.access_mode)
         set_header(ctx, "X-Depositar-Turn-Limit",
             kind == "guest" and options.quota_per_guest or options.quota_per_account)
         set_header(ctx, "X-Depositar-Window-Seconds", options.windows.Individual)

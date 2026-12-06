@@ -21,6 +21,13 @@ QUOTA_REFUND = "X-Depositar-Quota-Refund"
 # form such as 203.0.113.0/24 or 2001:db8:abcd:1200::/56. The entrance drops
 # any browser copy, so only an edge-authenticated request is trusted with it.
 CLIENT_NETWORK = NETWORK_HEADER.lower().encode("ascii")
+# The principal kinds each public entrance mode admits; only "mixed" offers
+# a login to its guests.
+PUBLIC_MODES = {
+    "anonymous": {"guest"},
+    "mixed": {"guest", "user"},
+    "login_required": {"user"},
+}
 
 
 def client_network(headers):
@@ -71,7 +78,7 @@ class Principal:
 @dataclass(frozen=True)
 class AccessIdentity:
     principal: Principal
-    mode: Literal["private", "mixed", "login_required"]
+    mode: Literal["private", "anonymous", "mixed", "login_required"]
     turns: int | None = None
     window_seconds: int | None = None
     # The entrance's source network; never part of the browser payload.
@@ -87,7 +94,7 @@ class AccessIdentity:
             },
             "can_search": True,
             "login_url": "/auth/login"
-            if self.principal.kind == "guest"
+            if self.principal.kind == "guest" and self.mode == "mixed"
             else None,
             "logout_url": "/auth/logout"
             if self.principal.kind == "user"
@@ -135,9 +142,7 @@ class EdgeIdentity:
             }
             kind = values[b"x-depositar-principal-kind"]
             mode = values[b"x-depositar-access-mode"]
-            if mode not in {"mixed", "login_required"} or (
-                mode == "login_required" and kind != "user"
-            ):
+            if kind not in PUBLIC_MODES.get(mode, ()):
                 raise ValueError("invalid public access mode")
             principal = Principal(kind, values[b"x-depositar-subject"])
             turns = self._limit(values[b"x-depositar-turn-limit"], 1, 10000)

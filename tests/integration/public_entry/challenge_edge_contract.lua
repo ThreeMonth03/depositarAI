@@ -48,7 +48,7 @@ local function admitted(result, label)
     assert(result.reached, label)
     local headers = result.value.headers
     assert(headers["x-depositar-principal-kind"] == "guest", label)
-    assert(headers["x-depositar-access-mode"] == "mixed", label)
+    assert(headers["x-depositar-access-mode"] == "anonymous", label)
     -- The challenge stays between the edge and the identity adapter.
     assert(headers["x-depositar-challenge"] == nil, label)
     -- Exactly one client network, set by the adapter.

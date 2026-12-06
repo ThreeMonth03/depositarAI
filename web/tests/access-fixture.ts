@@ -26,3 +26,12 @@ export const userAccess: Access = {
   logout_url: "/auth/logout",
   limits: { turns: 30, window_seconds: 86400 },
 };
+
+export const anonymousAccess: Access = {
+  mode: "anonymous",
+  principal: { kind: "guest", id: "c".repeat(64) },
+  can_search: true,
+  login_url: null,
+  logout_url: null,
+  limits: { turns: 20, window_seconds: 3600 },
+};
