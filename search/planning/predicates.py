@@ -13,7 +13,7 @@ from datetime import date
 import re
 from typing import Literal, get_args
 
-from search.catalog.resources import (
+from search.catalog.formats import (
     EVIDENCE_SOURCES,
     LINK_KINDS,
     MAX_EXTENSION_PARTS,

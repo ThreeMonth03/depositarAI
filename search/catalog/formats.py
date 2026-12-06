@@ -1,0 +1,214 @@
+"""Per-resource format evidence for condition metadata and projection.
+
+The reranker image does not include this module, so changing these rules
+changes the catalog data recipe and the API images, never a model image.
+"""
+
+import re
+import unicodedata
+from urllib.parse import unquote, urlsplit
+
+
+# Per-resource format evidence keeps each source separate: the CKAN-declared
+# text, literal file extensions from the URL path, a recognized web-page link,
+# and the format a pinned extractor read from the resource content.
+EVIDENCE_SOURCES = ("declared", "extensions", "link", "content")
+LINK_KINDS = (
+    "dashboard",
+    "dataset_page",
+    "document_editor",
+    "map",
+    "notebook",
+    "photo_album",
+    "social_post",
+    "story_map",
+    "video",
+)
+MAX_EXTENSION_PARTS = 3
+MAX_EXTENSION_PART_CHARS = 16
+MAX_EXTENSION_CHARS = (
+    MAX_EXTENSION_PARTS * MAX_EXTENSION_PART_CHARS + MAX_EXTENSION_PARTS - 1
+)
+_EXTENSION_PART = re.compile(r"[a-z0-9]{1,%d}" % MAX_EXTENSION_PART_CHARS)
+# A path ending in a server program names the program, not the file it sends.
+_PAGE_SUFFIXES = frozenset(
+    {"action", "ashx", "asp", "aspx", "cfm", "cgi", "do", "jsp", "php", "pl"}
+)
+_LOCALE = r"(?:/[A-Za-z]{2}(?:_[A-Za-z]{2})?)?"
+_UUID_PATH = r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}"
+_UPLOAD_PATH = re.compile(
+    _LOCALE + r"/dataset/[^/]+/resource/" + _UUID_PATH + r"/download/([^/]+)"
+)
+_ID = r"[A-Za-z0-9_-]+"
+# Exact hosts and path shapes of public pages that are viewed, not
+# downloaded. Anything else, including file-sharing pages, stays unknown.
+_LINK_RULES = (
+    (
+        "video",
+        ("www.youtube.com", "youtube.com", "m.youtube.com"),
+        r"/(?:watch|playlist|(?:shorts|embed|live)/" + _ID + r")/?"
+        r"|/(?:channel/|c/|@)[^/]+(?:/[a-z]+)?/?",
+    ),
+    ("video", ("youtu.be",), r"/" + _ID + r"/?"),
+    ("video", ("vimeo.com", "www.vimeo.com"), r"/[0-9]+/?"),
+    ("map", ("map.openaerialmap.org",), r"/?"),
+    ("map", ("webodm.twgrid.org",), r"/public/task/[0-9a-f-]+/(?:map|3d)/?"),
+    ("map", ("www.mapillary.com",), r"/app/?"),
+    ("map", ("www.google.com", "google.com"), r"/maps(?:/.*)?"),
+    ("map", ("maps.app.goo.gl",), r"/" + _ID + r"/?"),
+    ("map", ("goo.gl",), r"/maps/" + _ID + r"/?"),
+    ("map", ("www.tgos.tw",), r"/MapSites/Web/Map/\w+\.aspx"),
+    ("dashboard", ("public.tableau.com",), r"/(?:views|app/profile)/.+"),
+    (
+        "dashboard",
+        ("public.flourish.studio",),
+        r"/(?:visualisation|story)/[0-9]+/?",
+    ),
+    (
+        "story_map",
+        ("storymaps.arcgis.com",),
+        r"/(?:stories|collections)/[0-9a-f]{32}(?:/.*)?",
+    ),
+    ("photo_album", ("photos.app.goo.gl",), r"/" + _ID + r"/?"),
+    ("photo_album", ("photos.google.com",), r"/(?:share|album)/.+"),
+    ("notebook", ("colab.research.google.com",), r"/(?:drive|github)/.+"),
+    (
+        "document_editor",
+        ("docs.google.com",),
+        r"/(?:document|spreadsheets|presentation|forms|drawings)/d/"
+        + _ID
+        + r"/(?:edit|view|viewform|preview)?",
+    ),
+    ("social_post", ("www.facebook.com", "facebook.com"), r"/.+"),
+    (
+        "dataset_page",
+        ("data.depositar.io",),
+        _LOCALE + r"/dataset/[^/]+(?:/resource/" + _UUID_PATH + r")?/?",
+    ),
+    ("dataset_page", ("pid.depositar.io",), r"/ark:[0-9]+/[a-z0-9]+/?"),
+)
+_LINKS = tuple(
+    (kind, frozenset(hosts), re.compile(path))
+    for kind, hosts, path in _LINK_RULES
+)
+
+
+def literal_extension(value):
+    """Return one canonical literal file extension or raise ``ValueError``.
+
+    Canonical form is lowercase ASCII without the leading dot, e.g.
+    ``csv.gz``: one to three dot-separated parts of 1-16 letters or digits.
+    """
+    if type(value) is not str or len(value) > 4 * MAX_EXTENSION_CHARS:
+        raise ValueError("invalid file extension")
+    text = unicodedata.normalize("NFKC", value).strip().lower()
+    parts = text.removeprefix(".").split(".")
+    if len(parts) > MAX_EXTENSION_PARTS or not all(
+        _EXTENSION_PART.fullmatch(part) for part in parts
+    ):
+        raise ValueError("invalid file extension")
+    return ".".join(parts)
+
+
+def _web_url(url):
+    """Split a well-formed http(s) URL without credentials, or return None."""
+    try:
+        parts = urlsplit(url)
+        parts.port
+    except (TypeError, ValueError):
+        return None
+    if (
+        parts.scheme not in ("http", "https")
+        or not parts.hostname
+        or parts.username is not None
+        or parts.password is not None
+    ):
+        return None
+    return parts
+
+
+def _suffixes(name):
+    """Trailing literal extensions of one file name, last part first."""
+    pieces = unicodedata.normalize("NFKC", name).strip().split(".")
+    values = []
+    for index in range(len(pieces) - 1, 0, -1):
+        part = pieces[index].lower()
+        if (
+            len(values) == MAX_EXTENSION_PARTS
+            or not _EXTENSION_PART.fullmatch(part)
+            or not ".".join(pieces[:index]).strip()
+        ):
+            break
+        values.append(part + ("." + values[-1] if values else ""))
+    return tuple(values)
+
+
+def file_extensions(url):
+    """Literal extensions named by a resource URL path, last part first.
+
+    Only the path is read: never the host, query, fragment or a MIME type.
+    A platform upload names its stored file, so its tuple may be empty. An
+    external path is trusted only when its last segment has an extension
+    that is not a server program. Return None when no file name is trusted.
+    """
+    parts = _web_url(url)
+    if parts is None:
+        return None
+    upload = (
+        _UPLOAD_PATH.fullmatch(parts.path)
+        if parts.hostname == "data.depositar.io"
+        else None
+    )
+    segment = upload.group(1) if upload else parts.path.rsplit("/", 1)[-1]
+    try:
+        name = unquote(segment, errors="strict")
+    except UnicodeError:
+        return None
+    if "/" in name or "\\" in name:
+        return None
+    values = _suffixes(name)
+    if upload:
+        return values
+    if not values or values[0] in _PAGE_SUFFIXES:
+        return None
+    return values
+
+
+def link_kind(url):
+    """Name a recognized public web page that is not a downloadable file.
+
+    Rules match an exact host and path shape. Unrecognized pages, file
+    previews and shared folders return None: unknown, never a guess.
+    """
+    parts = _web_url(url)
+    if parts is None:
+        return None
+    for kind, hosts, path in _LINKS:
+        if parts.hostname in hosts and path.fullmatch(parts.path or "/"):
+            return kind
+    return None
+
+
+def format_evidence(resource, content_format=None):
+    """Return one resource's format evidence, one entry per source.
+
+    :param resource: a normalized catalog resource with ``format`` and
+        ``url`` text.
+    :param content_format: ``CSV`` or ``PDF`` when the pinned extractor read
+        this resource's content as that format, else None.
+    :return: ``declared`` CKAN text, ``extensions`` (None without a trusted
+        file name), ``link`` kind or None, and ``content`` or None.
+    """
+    if (
+        not isinstance(resource.get("format"), str)
+        or not isinstance(resource.get("url"), str)
+        or content_format not in (None, "CSV", "PDF")
+    ):
+        raise ValueError("invalid resource format evidence input")
+    extensions = file_extensions(resource["url"])
+    return {
+        "declared": resource["format"],
+        "extensions": None if extensions is None else list(extensions),
+        "link": link_kind(resource["url"]),
+        "content": content_format,
+    }

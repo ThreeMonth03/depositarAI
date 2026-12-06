@@ -29,8 +29,9 @@ digest 比對，改名仍是同一筆資料的修改。資源摘要以 resource 
 [metadata 與候選索引](PRODUCT_LIFECYCLE.md#metadata-與候選索引)。
 
 資源格式證據依來源分開保存。載入封存 bundle 時由已封存的 metadata 與資源摘要推導，
-不下載或探測其他檔案；規則在 [resources.py](../../search/catalog/resources.py) 與
-[predicates.py](../../search/planning/predicates.py)。
+不下載或探測其他檔案；規則在 [formats.py](../../search/catalog/formats.py) 與
+[predicates.py](../../search/planning/predicates.py)。兩者都屬於 catalog 資料配方，
+修改規則須重建 catalog；reranker 映像不含它們，不會因此重啟 GPU 模型服務。
 
 | 來源 | 取自 | 規則 |
 |---|---|---|

@@ -5,7 +5,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 from search.catalog.query import normalize_query
-from search.catalog.resources import format_evidence
+from search.catalog.formats import format_evidence
 
 import copy
 import hashlib

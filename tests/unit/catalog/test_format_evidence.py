@@ -2,7 +2,7 @@
 
 import unittest
 
-from search.catalog import resources
+from search.catalog import formats
 from search.tests.fixtures import upload
 
 
@@ -30,7 +30,7 @@ class LiteralExtensionTests(unittest.TestCase):
             (upload("archive."), ()),
         ):
             with self.subTest(url=url):
-                self.assertEqual(resources.file_extensions(url), expected)
+                self.assertEqual(formats.file_extensions(url), expected)
 
     def test_extensions_are_normalized_and_bounded(self):
         for url, expected in (
@@ -54,7 +54,7 @@ class LiteralExtensionTests(unittest.TestCase):
             ("", None),
         ):
             with self.subTest(url=url):
-                self.assertEqual(resources.file_extensions(url), expected)
+                self.assertEqual(formats.file_extensions(url), expected)
 
     def test_condition_values_have_one_canonical_form(self):
         for value, expected in (
@@ -64,7 +64,7 @@ class LiteralExtensionTests(unittest.TestCase):
             ("ＣＳＶ", "csv"),
         ):
             with self.subTest(value=value):
-                self.assertEqual(resources.literal_extension(value), expected)
+                self.assertEqual(formats.literal_extension(value), expected)
         for value in (
             "",
             ".",
@@ -82,7 +82,7 @@ class LiteralExtensionTests(unittest.TestCase):
         ):
             with self.subTest(value=value):
                 with self.assertRaises(ValueError):
-                    resources.literal_extension(value)
+                    formats.literal_extension(value)
 
 
 class LinkKindTests(unittest.TestCase):
@@ -111,8 +111,8 @@ class LinkKindTests(unittest.TestCase):
             ),
         ):
             with self.subTest(url=url):
-                self.assertEqual(resources.link_kind(url), kind)
-                self.assertIn(kind, resources.LINK_KINDS)
+                self.assertEqual(formats.link_kind(url), kind)
+                self.assertIn(kind, formats.LINK_KINDS)
 
     def test_unknown_pages_and_file_shares_stay_unknown(self):
         for url in (
@@ -130,13 +130,13 @@ class LinkKindTests(unittest.TestCase):
             "",
         ):
             with self.subTest(url=url):
-                self.assertIsNone(resources.link_kind(url))
+                self.assertIsNone(formats.link_kind(url))
 
 
 class FormatEvidenceTests(unittest.TestCase):
     def test_each_source_is_kept_separately(self):
         self.assertEqual(
-            resources.format_evidence(
+            formats.format_evidence(
                 {"format": "SHP", "url": upload("boundaries.zip")}
             ),
             {
@@ -147,7 +147,7 @@ class FormatEvidenceTests(unittest.TestCase):
             },
         )
         self.assertEqual(
-            resources.format_evidence(
+            formats.format_evidence(
                 {"format": "", "url": "https://youtu.be/fixture1"}
             ),
             {
@@ -158,14 +158,14 @@ class FormatEvidenceTests(unittest.TestCase):
             },
         )
         self.assertEqual(
-            resources.format_evidence(
+            formats.format_evidence(
                 {"format": "CSV", "url": upload("measurements")}, "CSV"
             )["content"],
             "CSV",
         )
 
     def test_mime_type_is_never_read(self):
-        value = resources.format_evidence(
+        value = formats.format_evidence(
             {
                 "format": "",
                 "url": "https://example.test/download?id=1",
@@ -184,7 +184,7 @@ class FormatEvidenceTests(unittest.TestCase):
         ):
             with self.subTest(value=value, content=content):
                 with self.assertRaises(ValueError):
-                    resources.format_evidence(value, content)
+                    formats.format_evidence(value, content)
 
 
 if __name__ == "__main__":

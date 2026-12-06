@@ -83,7 +83,7 @@ HTTP = _paths(
 )
 CATALOG_QUERY = _paths(
     "search/catalog/",
-    "__init__.py errors.py policy.py query.py resources.py",
+    "__init__.py errors.py formats.py policy.py query.py resources.py",
 )
 CATALOG_RETRIEVAL = _paths(
     "search/catalog/", "bundle.py codec.py embedding.py"
@@ -176,10 +176,10 @@ API_PATTERNS = (
 RECIPES = {
     "conversation-api": {
         "dockerfile": "deploy/docker/api/Dockerfile",
-        "dockerfile_sha256": "d54d4026c7adf33c413d5deff97cc749"
-        "2d4a814433163a1ddd71ff656d524e71",
-        "dockerignore_sha256": "b739467379e2df4a5a65da51bd394055"
-        "49bd8c3bf9575d5debac97a9e040af8d",
+        "dockerfile_sha256": "30684285a32447ba4ffc45c5466328c0"
+        "f77b8692aa5d4990a6d1a0b43790985a",
+        "dockerignore_sha256": "833f71857457239d190209aecbfd7b98"
+        "20004b164674dc67043652070e683208",
         "bases": (PYTHON_BASE,),
         "inputs": COMMON
         | HTTP
@@ -198,10 +198,10 @@ RECIPES = {
     },
     "web": {
         "dockerfile": "deploy/docker/web/Dockerfile",
-        "dockerfile_sha256": "f88a64f666addb68425751175e9e19f1"
-        "b12f53f5c6576d37d9bb7a4cbc91ed9f",
-        "dockerignore_sha256": "e829619eb2a0ef5dc404949fedf45bae"
-        "1d8399910990cefb849a03d4521f41eb",
+        "dockerfile_sha256": "4b3a7e73e0d77e03c54c61f673e40d03"
+        "e097859d8ceb0dd353d22de01ef942a3",
+        "dockerignore_sha256": "e81d7e4ab33dd8ad371f1117f670512f"
+        "3bba0f2e4d28f9fbea96bf422a1c9969",
         "bases": (PYTHON_BASE,),
         "inputs": WEB_CONTRACT
         | HTTP
@@ -226,6 +226,8 @@ RECIPES = {
             "search/serialization.py",
             "search/secrets.py",
             "search/catalog/__init__.py",
+            # Only the resource-context contract. Format evidence lives in
+            # catalog/formats.py so its rules never restart the GPU model.
             "search/catalog/resources.py",
         },
         "patterns": ("search/reranker/*.py",),

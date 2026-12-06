@@ -9,7 +9,7 @@ from typing import Annotated, Literal
 
 from pydantic import Field, field_validator, model_validator
 
-from search.catalog.resources import MAX_EXTENSION_CHARS, literal_extension
+from search.catalog.formats import MAX_EXTENSION_CHARS, literal_extension
 from search.planning.contract import checked_query
 from search.planning.predicates import FormatName, validate_conditions
 from ..retrieval.schemas import (

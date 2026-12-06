@@ -1,11 +1,11 @@
 """Internal retrieval inputs and the result embedded in a conversation turn."""
 
 from search.catalog.errors import UnsafeQuery
+from search.catalog.formats import MAX_EXTENSION_CHARS
 from search.catalog.query import normalize_query
 from search.catalog.resources import (
     MAX_COLUMNS,
     MAX_EXCERPT_CHARS,
-    MAX_EXTENSION_CHARS,
     MAX_RESOURCE_NAME_CHARS,
     MAX_RESOURCES,
     MAX_URL_CHARS,

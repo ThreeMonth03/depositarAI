@@ -233,6 +233,59 @@ class SourceBundlePlanTests(unittest.TestCase):
             after["services"]["conversation-api"],
         )
 
+    def test_format_evidence_change_keeps_the_reranker_image_inputs(self):
+        # Format rules are catalog data; a rule change must not alter the
+        # reranker identity and force a GPU model restart during upgrades.
+        path = "search/catalog/formats.py"
+        before = self.plan()
+        self.assertNotIn(path, before["services"]["reranker"]["source_map"])
+        self.sources[path] += b"\n# changed format evidence rule\n"
+        self.tree[path]["object"] = blob(self.sources[path])
+        after = self.plan()
+        self.assertEqual(
+            before["services"]["reranker"], after["services"]["reranker"]
+        )
+        for service in ("conversation-api", "web"):
+            self.assertNotEqual(
+                before["services"][service]["source_sha256"],
+                after["services"][service]["source_sha256"],
+            )
+
+    def test_reranker_server_imports_from_its_sealed_sources_alone(self):
+        sources = self.plan()["services"]["reranker"]["source_map"]
+        with tempfile.TemporaryDirectory() as directory:
+            staged = Path(directory)
+            for relative in sources:
+                if relative.endswith(".py"):
+                    target = staged / relative
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_bytes((ROOT / relative).read_bytes())
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    "-I",
+                    "-S",
+                    "-B",
+                    "-c",
+                    (
+                        "import pathlib, sys; sys.path.insert(0, "
+                        "sys.argv[1]); import search.reranker.server as "
+                        "server; assert pathlib.Path(server.__file__)"
+                        ".is_relative_to(sys.argv[1]); assert "
+                        "'search.catalog.formats' not in sys.modules"
+                    ),
+                    str(staged),
+                ],
+                cwd=staged,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                timeout=10,
+                check=False,
+            )
+            self.assertEqual(0, result.returncode, result.stderr.decode())
+            self.assertEqual(b"", result.stdout)
+
     def test_result_export_module_is_bound_only_to_frontend_source(self):
         before = self.plan()
         path = "web/src/search/export.ts"

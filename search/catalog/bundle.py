@@ -25,6 +25,7 @@ import urllib.request
 
 from .codec import _canonical_json, _exact_int, _exact_json_equal, _strict_json
 from .errors import BundleError, ProtocolError
+from . import formats as format_contract
 from . import resources as resource_contract
 from .policy import (
     BUNDLE_BUILDER_NAME,
@@ -1012,7 +1013,7 @@ def _resource_evidence(
         if not isinstance(resource, Mapping):
             raise BundleError("condition metadata shape is invalid")
         try:
-            value = resource_contract.format_evidence(
+            value = format_contract.format_evidence(
                 resource, profiled.get(resource.get("id"))
             )
         except ValueError:

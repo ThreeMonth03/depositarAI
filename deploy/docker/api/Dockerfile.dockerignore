@@ -18,6 +18,7 @@ search/catalog/**
 !search/catalog/codec.py
 !search/catalog/embedding.py
 !search/catalog/errors.py
+!search/catalog/formats.py
 !search/catalog/policy.py
 !search/catalog/query.py
 !search/model_policy.py

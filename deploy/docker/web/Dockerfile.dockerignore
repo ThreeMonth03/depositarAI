@@ -16,6 +16,7 @@ search/catalog/**
 !search/catalog/__init__.py
 !search/catalog/resources.py
 !search/catalog/errors.py
+!search/catalog/formats.py
 !search/catalog/policy.py
 !search/catalog/query.py
 !search/api/
