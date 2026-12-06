@@ -861,6 +861,52 @@ class ReleaseDiagnosticBoundaryTests(unittest.TestCase):
         self.assertEqual(cli._RELEASE_PEER_CODES, peer.ERROR_CODES)
 
 
+class ImageStagingDiagnosticTests(unittest.TestCase):
+    run_error = ReleaseDiagnosticBoundaryTests.run_error
+
+    def test_staging_lists_every_code_its_source_can_raise(self):
+        from search.operations.deployment.images import staging
+
+        self.assertEqual(
+            raised_codes(
+                ROOT / "search/operations/deployment/images/staging.py"
+            ),
+            staging.ERROR_CODES,
+        )
+
+    def test_build_images_reports_every_staging_code(self):
+        from search.operations.deployment.images import staging
+
+        for code in sorted(staging.ERROR_CODES):
+            with self.subTest(code=code):
+                self.assertEqual(
+                    {
+                        "schema_version": 1,
+                        "status": "failed",
+                        "code": "product_operation_failed",
+                        "error_type": "ImageStagingError",
+                        "active_changed": False,
+                        "error_code": code,
+                    },
+                    self.run_error(
+                        "build-images", staging.ImageStagingError(code)
+                    ),
+                )
+
+    def test_unknown_staging_text_is_not_reported(self):
+        from search.operations.deployment.images import staging
+
+        for error in (
+            staging.ImageStagingError("/private/state/image-builds"),
+            staging.ImageStagingError("image_staging_retention_limit", "x"),
+            ValueError("image_staging_retention_limit"),
+        ):
+            with self.subTest(error=repr(error)):
+                report = self.run_error("build-images", error)
+                self.assertNotIn("error_code", report)
+                self.assertNotIn("/private/", json.dumps(report))
+
+
 def chained(outer, inner):
     """Raise outer while handling inner, as controllers do with from None."""
     try:
@@ -1426,6 +1472,7 @@ class OperatorErrorOwnerTests(unittest.TestCase):
             inference_runtime,
             runtime_docker,
         )
+        from search.operations.deployment.images import staging
         from search.operations.deployment.payload import restore
         from search.operations.deployment.provider import contract as provider
         from search.operations.deployment.public_entry import (
@@ -1471,6 +1518,7 @@ class OperatorErrorOwnerTests(unittest.TestCase):
                 "product_private_existing_activation",
                 "up-private",
             ),
+            (staging.ImageStagingError, "image_staging_retention_limit", None),
             (
                 restore.ProductRestoreError,
                 "product_restore_manifest_invalid",

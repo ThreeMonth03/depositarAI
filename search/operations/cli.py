@@ -330,6 +330,12 @@ def _teardown_error_policy(_owner):
     return teardown.TeardownError, teardown.ERROR_CODES
 
 
+def _image_error_policy(_owner):
+    from search.operations.deployment.images import staging
+
+    return staging.ImageStagingError, staging.ERROR_CODES
+
+
 def _gateway_error_policy(owner):
     if owner == "search.operations.deployment.gateway.preparation":
         from search.operations.deployment.gateway import preparation
@@ -419,6 +425,11 @@ _ERROR_POLICIES = {
     ),
     "search.operations.lifecycle_errors": (None, _lifecycle_error_policy),
     "search.operations.deployment.teardown": (None, _teardown_error_policy),
+    # Staged-evidence readers in other commands raise the same fixed codes.
+    "search.operations.deployment.images.staging": (
+        None,
+        _image_error_policy,
+    ),
     "search.operations.withdrawals": (
         frozenset({"check-visibility", "withdraw-dataset", "restore-dataset"}),
         _withdrawal_error_policy,

@@ -27,6 +27,29 @@ RECORD = re.compile(
     "source-[0-9a-f]{40}\\.(stage-started|stage-complete|image-complete)\\.jso"
     "n\\Z"
 )
+# Closed codes the CLI may report; a test keeps this equal to every code
+# this module raises.
+ERROR_CODES = frozenset(
+    "image_staging_" + code
+    for code in (
+        "builder_result_changed",
+        "builder_result_invalid",
+        "committed_manifest_changed",
+        "committed_source_changed",
+        "completed_images_changed",
+        "image_identity_overlap",
+        "image_proof_changed",
+        "image_proof_invalid",
+        "invocation_source_changed",
+        "partial_source_state",
+        "product_state_invalid",
+        "retention_limit",
+        "source_intent_changed",
+        "source_receipt_changed",
+        "state_unsafe",
+        "unknown_state",
+    )
+)
 
 
 class ImageStagingError(ValueError):
