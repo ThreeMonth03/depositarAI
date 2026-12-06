@@ -713,23 +713,19 @@ def switch_gateway(
             operation(store, "switch-gateway", source_revision) as outcome,
             phase_timer.recording() as timings,
         ):
-            candidate = _candidate(store)
-            compatibility = _compatible_candidate(
-                candidate,
+            target = (
+                _standby_target(store)
+                if recover is None
+                else _journal_target(store, recover)
+            )
+            plan, metadata, compatibility = _routed_catalog(
+                store,
+                target,
                 source_revision,
-                "product_gateway_candidate_source_changed",
                 outcome,
                 repo_root=repo_root,
                 runner=catalog_runner,
             )
-            plan = _index_plan(
-                store,
-                candidate,
-                source_revision,
-                repo_root=repo_root,
-                runner=catalog_runner,
-            )
-            metadata = _outcome(candidate)
             report = switch(
                 config,
                 store,
@@ -775,27 +771,22 @@ def recover_runtime(
     """
     from search.operations.deployment.restart import controller as restart
 
+    from search.operations.deployment.release import peer
+
     source_revision = revision(repo_root)
     with locked_state(config) as store:
         _require_revision(source_revision, repo_root)
         interrupted = restart.close_interrupted(store, source_revision)
-        candidate = _candidate(store)
-        outcome = _outcome(candidate)
-        compatibility = _compatible_candidate(
-            candidate,
-            source_revision,
-            "product_gateway_candidate_source_changed",
-            outcome,
-            repo_root=repo_root,
-            runner=catalog_runner,
-        )
-        plan = _index_plan(
+        evidence = {}
+        plan, outcome, compatibility = _routed_catalog(
             store,
-            candidate,
+            _target(lambda: peer.read_pointer(store)),
             source_revision,
+            evidence,
             repo_root=repo_root,
             runner=catalog_runner,
         )
+        outcome.update(evidence)
         with (
             restart.session(
                 config,
@@ -866,6 +857,85 @@ def _prepare_locked(
         store.write("index-candidate.json", result, replace=True)
         outcome.update(_outcome(candidate))
         return result
+
+
+def _routed_catalog(
+    store, target, source_revision, evidence, *, repo_root, runner
+):
+    """The catalog plan for routing ``target`` and its receipt metadata.
+
+    A release on the staged candidate's slot keeps the candidate, as for an
+    application-only update. A release on another slot, such as the
+    previous release of a metadata refresh in its rollback window, uses
+    that slot's sealed plan; the command verifies the slot again from this
+    checkout. Without a readable target or a staged index plan the
+    candidate applies, and the command's own checks report the records.
+
+    :param target: the ``release_project`` and ``revision`` to route.
+    :return: ``(plan, metadata, compatibility)``.
+    """
+    from search.operations.deployment.release import peer
+
+    lease = _target(lambda: peer.release_lease(store, target))
+    names = set(os.listdir(store.fd))
+    staged = (
+        store.read("index-candidate.json").get("project")
+        if "index-candidate.json" in names
+        else None
+    )
+    if lease is None or staged in (None, lease.get("catalog_project")):
+        candidate = _candidate(store)
+        compatibility = _compatible_candidate(
+            candidate,
+            source_revision,
+            "product_gateway_candidate_source_changed",
+            evidence,
+            repo_root=repo_root,
+            runner=runner,
+        )
+        plan = _index_plan(
+            store,
+            candidate,
+            source_revision,
+            repo_root=repo_root,
+            runner=runner,
+        )
+        return plan, _outcome(candidate), compatibility
+    try:
+        plan = peer.sealed_plan(store.fd, lease)
+        compatibility = _compatible_candidate(
+            {"source_revision": plan["revision"]},
+            source_revision,
+            "product_release_catalog_invalid",
+            {},
+            repo_root=repo_root,
+            runner=runner,
+        )
+    except (OSError, ValueError, TypeError, KeyError):
+        raise ProductLifecycleError(
+            "product_release_catalog_invalid"
+        ) from None
+    return plan, _outcome(lease), compatibility
+
+
+def _target(read):
+    """``read()``'s record, or None when it cannot be read here."""
+    try:
+        return read()
+    except (OSError, ValueError, TypeError, KeyError):
+        return None
+
+
+def _standby_target(store):
+    from search.operations.deployment.gateway import bindings
+
+    return _target(lambda: bindings.standby_release(store))
+
+
+def _journal_target(store, action):
+    from search.operations.deployment.gateway import recovery
+
+    return _target(lambda: recovery.target_release(store, action))
 
 
 def _index_plan(

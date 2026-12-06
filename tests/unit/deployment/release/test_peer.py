@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from contextlib import ExitStack, contextmanager
 import copy
 import dataclasses
 from dataclasses import replace
 import hashlib
 from pathlib import Path
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest import mock
 
@@ -184,7 +186,7 @@ class LoadPeerTests(unittest.TestCase):
                 replace=True,
             )
 
-    def load(self, identity=None):
+    def load(self, identity=None, *, catalogs=None):
         with locked_state(self.config) as store:
             pointer = release_peer.read_pointer(store)
             return release_peer.load(
@@ -194,7 +196,8 @@ class LoadPeerTests(unittest.TestCase):
                 pointer,
                 identity=identity or self.beside,
                 source_plan={"revision": "fixture"},
-                render=lambda revision: copy.deepcopy(self.plans),
+                render=lambda revision, plan=None: copy.deepcopy(self.plans),
+                catalogs=catalogs,
             )
 
     def reject(self, code):
@@ -233,6 +236,45 @@ class LoadPeerTests(unittest.TestCase):
     def test_another_catalog_is_refused(self):
         self.beside["bundle_id"] = "f" * 64
         self.reject("catalog_not_shared")
+
+    def test_another_catalog_loads_with_the_peer_catalog_loader(self):
+        """B on a new slot loads A's own catalog from A's lease."""
+        self.beside["bundle_id"] = "f" * 64
+        plan = {"project": self.peer.lease["catalog_project"]}
+        catalog = SimpleNamespace(context={"plan": plan})
+        leases = []
+
+        def catalogs(lease):
+            leases.append(lease)
+            return catalog
+
+        loaded = self.load(catalogs=catalogs)
+        self.assertIs(loaded.catalog, catalog)
+        self.assertEqual(leases, [self.peer.lease])
+        # A shared catalog keeps the loader's None.
+        self.assertIsNone(self.load(catalogs=lambda lease: None).catalog)
+
+    def test_a_peer_catalog_is_rendered_with_its_own_plan(self):
+        self.beside["bundle_id"] = "f" * 64
+        plan = {"project": "own"}
+        calls = []
+
+        def render(revision, plan=None):
+            calls.append((revision, plan))
+            return copy.deepcopy(self.plans)
+
+        with locked_state(self.config) as store:
+            release_peer.load(
+                self.config,
+                store,
+                self.docker,
+                release_peer.read_pointer(store),
+                identity=self.beside,
+                source_plan={"revision": "fixture"},
+                render=render,
+                catalogs=lambda lease: SimpleNamespace(context={"plan": plan}),
+            )
+        self.assertEqual(calls, [(self.identity["revision"], plan)])
 
     def test_changed_records_are_refused(self):
         changes = {
@@ -381,6 +423,153 @@ class LoadPeerTests(unittest.TestCase):
             release_peer.PeerError, "^release_peer_catalog_not_shared$"
         ):
             self.peer.catalog_identity({**identity, "physical_index": "other"})
+
+
+class PeerCatalogLoaderTests(unittest.TestCase):
+    """A's own catalog slot, read from its sealed plan."""
+
+    SLOT = "b" * 12 + "-" + "7" * 12
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory(prefix="depositar-peer-")
+        self.addCleanup(temporary.cleanup)
+        self.config = replace(
+            product(), state_root=Path(temporary.name) / "state"
+        )
+        with locked_state(self.config, create=True) as store:
+            write(store.fd, f"catalogs/{self.SLOT}/plan.json", self.plan())
+        self.own = {
+            "plan": {
+                "project": "depositar-ai-catalog-" + "b" * 12 + "-" + "a" * 12
+            },
+            "repo": Path("/srv/checkout"),
+            "runner": object(),
+        }
+        self.lease = {
+            "catalog_project": "depositar-ai-catalog-" + self.SLOT,
+            "bundle_id": "b" * 64,
+            "manifest_sha256": "c" * 64,
+        }
+        self.locks, self.loaded = [], []
+        self.authority = {"catalog_identity": {"fixture": 1}}
+        self.images = {"fess-search": {"image_id": "sha256:" + "1" * 64}}
+
+        def load_context(config, plan, *, repo_root, runner):
+            self.loaded.append((plan, repo_root, runner))
+            return {
+                "plan": plan,
+                "bundle": SimpleNamespace(bundle_id=plan["bundle_id"]),
+            }
+
+        @contextmanager
+        def lock(context):
+            self.locks.append("held")
+            yield
+            self.locks.append("released")
+
+        for target, name, value in (
+            (release_peer.execution, "load_context", load_context),
+            (release_peer.execution, "operation_lock", lock),
+            (
+                release_peer.query,
+                "read_authority",
+                lambda context: copy.deepcopy(self.authority),
+            ),
+            (
+                release_peer.execution,
+                "load_images",
+                lambda context: copy.deepcopy(self.images),
+            ),
+        ):
+            mock.patch.object(target, name, value).start()
+        self.addCleanup(mock.patch.stopall)
+        self.docker = Docker([{"Id": "sha256:" + "1" * 64, "Config": {}}])
+
+    def plan(self, **changes):
+        return {
+            "project": "depositar-ai-catalog-" + self.SLOT,
+            "bundle_id": "b" * 64,
+            "manifest_sha256": "c" * 64,
+            **changes,
+        }
+
+    def load(self, lease=None):
+        with ExitStack() as stack:
+            loader = release_peer.catalogs(
+                self.config, stack, self.docker, self.own
+            )
+            return loader(lease or self.lease)
+
+    def test_own_slot_needs_no_second_catalog(self):
+        self.assertIsNone(
+            self.load(
+                {**self.lease, "catalog_project": self.own["plan"]["project"]}
+            )
+        )
+        self.assertEqual(self.loaded, [])
+
+    def test_another_slot_is_verified_locked_and_rechecked(self):
+        with ExitStack() as stack:
+            catalog = release_peer.catalogs(
+                self.config, stack, self.docker, self.own
+            )(self.lease)
+            self.assertEqual(self.locks, ["held"])
+            self.assertEqual(catalog.project, self.lease["catalog_project"])
+            self.assertEqual(
+                catalog.network,
+                self.lease["catalog_project"] + "_search_backend",
+            )
+            self.assertEqual(catalog.authority, self.authority)
+            self.assertEqual(
+                catalog.inspections["fess-search"]["Id"], "sha256:" + "1" * 64
+            )
+            # The slot is verified with this checkout and runner.
+            plan, repo, runner = self.loaded[0]
+            self.assertEqual(plan, self.plan())
+            self.assertEqual(
+                (repo, runner), (self.own["repo"], self.own["runner"])
+            )
+            catalog.recheck()
+            self.authority["catalog_identity"]["fixture"] = 2
+            with self.assertRaisesRegex(
+                release_peer.PeerError, "^release_peer_catalog_changed$"
+            ):
+                catalog.recheck()
+        self.assertEqual(self.locks, ["held", "released"])
+
+    def test_a_slot_that_does_not_match_the_lease_is_unverified(self):
+        cases = {
+            "bundle": {**self.lease, "bundle_id": "f" * 64},
+            "manifest": {**self.lease, "manifest_sha256": "f" * 64},
+            "name": {
+                **self.lease,
+                "catalog_project": "depositar-ai-catalog-x",
+            },
+            "missing": {
+                **self.lease,
+                "catalog_project": "depositar-ai-catalog-"
+                + "c" * 12
+                + "-"
+                + "7" * 12,
+            },
+        }
+        for kind, lease in cases.items():
+            with self.subTest(kind=kind):
+                with self.assertRaisesRegex(
+                    release_peer.PeerError, "^release_peer_catalog_unverified$"
+                ):
+                    self.load(lease)
+        self.assertNotIn("held", self.locks)
+
+    def test_a_slot_this_checkout_cannot_verify_is_unverified(self):
+        def refuse(*args, **kwargs):
+            raise release_peer.execution.RuntimeError("catalog_fixture")
+
+        with mock.patch.object(release_peer.execution, "load_context", refuse):
+            with self.assertRaisesRegex(
+                release_peer.PeerError, "^release_peer_catalog_unverified$"
+            ):
+                self.load()
 
 
 if __name__ == "__main__":

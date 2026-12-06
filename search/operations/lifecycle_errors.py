@@ -24,6 +24,7 @@ ERROR_CODES = frozenset(
         "product_refresh_limits_invalid",
         "product_refresh_targets_invalid",
         "product_refresh_inference_changed",
+        "product_release_catalog_invalid",
     }
 )
 

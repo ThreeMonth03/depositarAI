@@ -87,6 +87,7 @@ OWN_CODES = frozenset(
         "revision",
         "route_required",
         "runtime_changed",
+        "standby_catalog_differs",
         "standby_not_ready",
         "switch_open",
     )
@@ -430,6 +431,13 @@ class _Recovery(switch._Switch):
             self.parents,
             self.root / "releases" / project.removeprefix("depositar-ai-"),
             release.FILES,
+        )
+        # Recovery starts and proves one catalog; a standby release on
+        # another catalog must first end its rollback window.
+        _require(
+            self.standby_records["lease.json"].get("catalog_project")
+            == self.context["plan"]["project"],
+            "standby_catalog_differs",
         )
 
     def _read_inference(self, state):

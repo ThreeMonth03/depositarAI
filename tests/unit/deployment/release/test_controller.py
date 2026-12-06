@@ -378,12 +378,16 @@ class PrivateReleaseTests(unittest.TestCase):
 
     def test_start_beside_a_routed_release_loads_it_as_the_peer(self):
         pointer = self.route()
-        routed, hosts = object(), []
+        routed, hosts, checks = SimpleNamespace(catalog=None), [], []
 
         class Recording(release._Host):
             def __init__(self, *args, **kwargs):
                 super().__init__(*args, **kwargs)
                 hosts.append(self)
+
+            def verify_peer_authority(self):
+                checks.append(self)
+                return super().verify_peer_authority()
 
         with (
             mock.patch.object(release, "_Host", Recording),
@@ -399,6 +403,9 @@ class PrivateReleaseTests(unittest.TestCase):
         )
         self.assertTrue(hosts)
         self.assertTrue(all(host.peer is routed for host in hosts))
+        # A peer on another catalog is loaded with it and checked live.
+        self.assertTrue(callable(load.call_args.kwargs["catalogs"]))
+        self.assertTrue(checks)
         with locked_state(self.config) as store:
             self.assertEqual(store.read("active.json"), pointer)
 

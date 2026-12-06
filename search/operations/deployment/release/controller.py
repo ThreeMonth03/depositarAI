@@ -147,9 +147,13 @@ class _Host:
         peer=None,
     ):
         self.docker, self.context = docker, context
-        # The other release running on the same catalog, or None. It is
-        # routed while this one starts and standby after a switch.
+        # The other release running beside this one, or None. It is routed
+        # while this one starts and standby after a switch; it uses this
+        # catalog or, with ``peer.catalog``, its own.
         self.peer = peer
+        # The peer catalog's (proof, containers, network) from the last
+        # snapshot, for its query authority check.
+        self.peer_catalog = None
         self.authority, self.catalog_images = catalog_authority, catalog_images
         self.catalog_inspections = catalog_inspections
         self.inference_compose, self.inference_images = (
@@ -183,6 +187,10 @@ class _Host:
             expected[self.peer.project] = {self.peer.website}
             if self.peer.routed:
                 expected[composition.GATEWAY_PROJECT] = {release_peer.INGRESS}
+            if self.peer.catalog is not None:
+                expected[self.peer.catalog.project] = {
+                    self.peer.catalog.network
+                }
         return expected
 
     def _inventory(self, expected):
@@ -237,9 +245,12 @@ class _Host:
     def _peer_networks(self):
         if self.peer is None:
             return set()
-        if not self.peer.routed:
-            return {self.peer.website}
-        return {self.peer.website, release_peer.INGRESS}
+        names = {self.peer.website}
+        if self.peer.routed:
+            names.add(release_peer.INGRESS)
+        if self.peer.catalog is not None:
+            names.add(self.peer.catalog.network)
+        return names
 
     def _member(self, groups, catalog_network):
         """This release's registered client record, from one snapshot."""
@@ -267,33 +278,51 @@ class _Host:
 
         The shared client checks run first, so a fault in this release or an
         extra client keeps its own code; only then is A held to its recorded
-        proof.
+        proof. A peer with its own catalog is A's single client there; this
+        release's catalog then holds this release alone, or no client before
+        it starts.
         """
         catalog_network = networks[
             self.context["plan"]["project"] + "_search_backend"
         ]
+        own = self.peer.catalog
+        peer_network = (
+            catalog_network if own is None else networks[own.network]
+        )
         peer_rows = groups[self.peer.project]
         try:
             peer_member = self.peer.member(
-                peer_rows, self.authority["catalog_identity"], catalog_network
+                peer_rows, self.authority["catalog_identity"], peer_network
             )
         except release_peer.PeerError as error:
             raise ReleaseError(error.args[0]) from None
         clients = [peer_member]
         if self.lease is not None:
             clients.append(self._member(groups, catalog_network))
-        selected = clients[-1]
-        leased = client_lease.validate_leased_runtime(
-            self.context["plan"],
-            self.context["compose"],
-            self.catalog_images,
-            catalog,
-            catalog_network,
-            selected["lease"],
-            core_image_inspections=self.catalog_inspections,
-            shared_clients=clients,
-            **{key: selected[key] for key in CLIENT_ARGUMENTS},
-        )
+        members = clients if own is None else clients[1:]
+        if members:
+            selected = members[-1]
+            leased = client_lease.validate_leased_runtime(
+                self.context["plan"],
+                self.context["compose"],
+                self.catalog_images,
+                catalog,
+                catalog_network,
+                selected["lease"],
+                core_image_inspections=self.catalog_inspections,
+                shared_clients=clients,
+                **{key: selected[key] for key in CLIENT_ARGUMENTS},
+            )
+            catalog_proof = {
+                "container_ids": leased["catalog_container_ids"],
+                "network_id": leased["catalog_network_id"],
+            }
+        else:
+            catalog_proof = self._baseline_catalog(catalog, catalog_network)
+        if own is not None:
+            self.peer_catalog = self._peer_catalog(
+                groups[own.project], peer_network, peer_member, clients
+            )
         gpu_proof = inference_runtime.validate_shared_runtime(
             self.inference_compose,
             self.inference_images,
@@ -317,13 +346,86 @@ class _Host:
                 catalog_network,
                 shared_clients=clients,
             )
-        catalog_proof = {
+        return catalog_proof, gpu_proof, release_proof
+
+    def _baseline_catalog(self, catalog, catalog_network):
+        """This catalog with no client: exactly its own core peers."""
+        for row in catalog:
+            role = row["Config"]["Labels"]["com.docker.compose.service"]
+            for key in ("Cmd", "Entrypoint"):
+                _same(
+                    row["Config"].get(key),
+                    self.catalog_inspections[role]["Config"].get(key),
+                )
+        return policy.validate_runtime(
+            self.context["plan"],
+            self.context["compose"],
+            self.catalog_images,
+            catalog,
+            catalog_network,
+        )
+
+    def _peer_catalog(self, rows, network, member, clients):
+        """The peer's own catalog, with the peer as its one client.
+
+        :return: ``(proof, containers, network)`` from this snapshot.
+        """
+        own = self.peer.catalog
+        try:
+            own.recheck()
+        except release_peer.PeerError as error:
+            raise ReleaseError(error.args[0]) from None
+        execution.validate_storage_mounts(
+            execution.require_storage(own.context), rows
+        )
+        leased = client_lease.validate_leased_runtime(
+            own.context["plan"],
+            own.context["compose"],
+            own.images,
+            rows,
+            network,
+            member["lease"],
+            core_image_inspections=own.inspections,
+            shared_clients=clients,
+            **{key: member[key] for key in CLIENT_ARGUMENTS},
+        )
+        proof = {
             "container_ids": leased["catalog_container_ids"],
             "network_id": leased["catalog_network_id"],
         }
-        return catalog_proof, gpu_proof, release_proof
+        _same(
+            proof,
+            {
+                key: own.authority["runtime"][key]
+                for key in ("container_ids", "network_id")
+            },
+            "release_peer_catalog_changed",
+        )
+        return proof, rows, network
+
+    def verify_peer_authority(self):
+        """Check the peer's own catalog as this catalog is checked.
+
+        The live query check reads the peer catalog through a full host
+        snapshot. Nothing happens for a peer on this release's catalog,
+        which ``query.verify_authority`` already covers.
+        """
+        own = None if self.peer is None else self.peer.catalog
+        if own is None:
+            return
+
+        def observe(_context):
+            self.observe()
+            return self.peer_catalog
+
+        _same(
+            query.verify_authority(own.context, observe_runtime=observe),
+            own.authority,
+            "release_peer_catalog_changed",
+        )
 
     def observe(self, _context=None, *, snapshot=None):
+        self.peer_catalog = None
         storage_proof = execution.require_storage(self.context)
         groups, networks = snapshot or self.collect(
             clients=self.lease is not None
@@ -343,20 +445,7 @@ class _Host:
                 groups, networks, catalog, gpu, gpu_networks
             )
         elif self.lease is None:
-            for row in catalog:
-                role = row["Config"]["Labels"]["com.docker.compose.service"]
-                for key in ("Cmd", "Entrypoint"):
-                    _same(
-                        row["Config"].get(key),
-                        self.catalog_inspections[role]["Config"].get(key),
-                    )
-            catalog_proof = policy.validate_runtime(
-                self.context["plan"],
-                self.context["compose"],
-                self.catalog_images,
-                catalog,
-                catalog_network,
-            )
+            catalog_proof = self._baseline_catalog(catalog, catalog_network)
             gpu_proof = inference_runtime.validate_runtime(
                 self.inference_compose,
                 self.inference_images,
@@ -668,11 +757,12 @@ def _runtime_inputs(
         for role, proof in catalog_images.items()
     }
 
-    def render(revision):
+    def render(revision, plan=None):
+        plan = context["plan"] if plan is None else plan
         return composition.render_composition(
             config,
-            context["plan"],
-            composition.QueryBindingPaths.for_catalog(config, context["plan"]),
+            plan,
+            composition.QueryBindingPaths.for_catalog(config, plan),
             revision,
             uid=os.geteuid(),
             gid=os.getegid(),
@@ -738,6 +828,7 @@ def _runtime_inputs(
         identity=identity,
         source_plan=source_plan,
         render=render,
+        catalogs=release_peer.catalogs(config, stack, docker, context),
     )
     host = _Host(
         docker,
@@ -827,6 +918,7 @@ def _verify_runtime(config, context, inputs, gpu_runner):
         query.verify_authority(context, observe_runtime=host.observe),
         inputs.authority,
     )
+    host.verify_peer_authority()
     inference._gpu(
         config,
         inference_runtime.ownership_proofs(

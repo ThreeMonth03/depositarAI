@@ -629,11 +629,12 @@ def _open_runtime(
         for role, item in catalog_images.items()
     }
 
-    def render(source_revision):
+    def render(source_revision, plan=None):
+        plan = context["plan"] if plan is None else plan
         return composition.render_composition(
             config,
-            context["plan"],
-            composition.QueryBindingPaths.for_catalog(config, context["plan"]),
+            plan,
+            composition.QueryBindingPaths.for_catalog(config, plan),
             source_revision,
             uid=os.geteuid(),
             gid=os.getegid(),
