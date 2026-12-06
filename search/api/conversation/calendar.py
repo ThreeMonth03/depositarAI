@@ -262,18 +262,56 @@ def _date_text(value):
     )
 
 
-def reversed_range_message(start, end):
-    """Ask whether the user meant start～end; both are checked dates."""
+def range_text(start, end):
+    """A range of two checked dates, or one date, as a reply shows it."""
     for value in (start, end):
         date_bounds(value)
+    if start == end:
+        return _date_text(start)
     if len(start) == len(end) == 4:
-        text = f"{start}～{end} 年"
-    else:
-        text = f"{_date_text(start)}～{_date_text(end)}"
+        return f"{start}～{end} 年"
+    return f"{_date_text(start)}～{_date_text(end)}"
+
+
+def reversed_range_message(start, end):
+    """Ask whether the user meant start～end; both are checked dates."""
     return (
-        f"起訖時間前後顛倒，是要找 {text}嗎？"
+        f"起訖時間前後顛倒，是要找 {range_text(start, end)}嗎？"
         "若是，請回覆「是」；也可以重新輸入時間範圍。"
     )
+
+
+def literal_interval(text):
+    """(start, end) when text is entirely one date or one ordered range.
+
+    Dates are Gregorian, as the calendar rules read them; anything else,
+    including a reversed range, returns None.
+    """
+    try:
+        calendar = calendar_text(text)
+    except ValueError:
+        return None
+    if calendar.reason:
+        return None
+    if calendar.literal and calendar.exact:
+        return calendar.exact, calendar.exact
+    matches = list(_DATE.finditer(text))
+    if (
+        len(matches) != 2
+        or matches[0].start() != 0
+        or matches[1].end() != len(text)
+        or not _RANGE_LINK.fullmatch(
+            text, matches[0].end(), matches[1].start()
+        )
+    ):
+        return None
+    first, second = matches
+    try:
+        start = _range_endpoint(text, first, second)
+        end = _range_endpoint(text, second, first)
+    except ValueError:
+        return None
+    return (start, end) if start and end else None
 
 
 def ordered_range(query):

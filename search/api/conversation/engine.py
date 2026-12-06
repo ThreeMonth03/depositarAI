@@ -18,7 +18,9 @@ from . import cues
 from .calendar import (
     calendar_text,
     corrected_pending,
+    literal_interval,
     ordered_range,
+    range_text,
     reversed_range_message,
 )
 from .time import relative_literals, resolve_relative
@@ -102,21 +104,95 @@ def short_non_date_reply(query):
     )
 
 
+# A short reply adding a date or range to the current time: 再加上 2020 年,
+# 2020 年的也要, also 2020. Nothing but the date may go with the cue.
+_ADD_BEFORE = (
+    r"(?:再|也|還|还|另外)\s*(?:加上|加入|納入|纳入|加|要|包含|包括)"
+    r"|加上|加入|納入|纳入|(?:also|add|plus)\b"
+)
+_ADD_AFTER = r"也要|也可以|也加上|也加入|(?<![a-z])too|as\s+well"
+_ADD_FILLER = r"\s*的?\s*(?:資料|资料|數據|数据|data)?\s*"
+_ADDED_TIME = re.compile(
+    rf"(?:{_ADD_BEFORE})\s*(?P<before>[^,.;!?。]+?){_ADD_FILLER}"
+    rf"|(?P<after>[^,.;!?。]+?){_ADD_FILLER}(?:{_ADD_AFTER})",
+    re.IGNORECASE,
+)
+
+
+def added_period(query):
+    """The (start, end) of the one period a short reply adds, or None."""
+    match = _ADDED_TIME.fullmatch(query.rstrip("。.!~ "))
+    if match is None:
+        return None
+    return literal_interval((match["before"] or match["after"]).strip())
+
+
+def covering_range(time, added):
+    """The one range covering the current interval and an added period.
+
+    An open end of the current interval stays open.
+    """
+    start, end = time.start, time.end
+    if start is not None and date_bounds(added[0])[0] < date_bounds(start)[0]:
+        start = added[0]
+    if end is not None and date_bounds(added[1])[1] > date_bounds(end)[1]:
+        end = added[1]
+    return start, end
+
+
+def added_time_question(query, state):
+    """Ask before a reply adds a second period to the current time.
+
+    The state holds one interval, so the added period cannot be kept
+    beside it, and replacing the interval would silently drop it. The
+    question keeps the state and offers the added period alone or, when
+    both ends are known, the range covering both. Only digits from
+    checked dates enter it.
+    """
+    added = added_period(query) if state.time is not None else None
+    if added is None:
+        return None
+    alone = range_text(*added)
+    message = (
+        "目前只能設定一段連續的時間範圍，原本的時間條件先保留。"
+        f"若只要 {alone}，請回覆「只要 {alone}」"
+    )
+    covering = covering_range(state.time, added)
+    if None in covering:
+        return message + "；也可以輸入涵蓋兩者的完整時間範圍。"
+    return (
+        message + f"；若要改成涵蓋兩者的 {range_text(*covering)}"
+        "（包含中間的時間），請回覆「是」。"
+    )
+
+
+def covering_query(request):
+    """The offered covering range as a time refinement, or None."""
+    added = added_period(request.pending) if request.state.time else None
+    covering = added and covering_range(request.state.time, added)
+    if not covering or None in covering:
+        return None
+    start, end = (v + ("年" if len(v) == 4 else "") for v in covering)
+    return f"時間改為{start}到{end}"
+
+
 _AFFIRMATIVE = re.compile(
     r"(?:是|對|对|好|沒錯|没错)(?:的|啊|喔)?[。!]?|yes|ok", re.IGNORECASE
 )
 
 
 def confirmed_range(request):
-    """Apply a yes to the range order a clarification just offered.
+    """Apply a yes to the range a clarification just offered.
 
-    The pending query, with its reversed range rewritten in order, becomes
-    this turn's query, so the scope gate reads all of it. Any other reply
-    keeps the usual pending handling.
+    The offer is either a reversed range in order or the range covering
+    the current time and an added period. The pending query with its
+    reversed range in order, or that covering range as a time refinement,
+    becomes this turn's query, so the scope gate reads all of it. Any
+    other reply keeps the usual pending handling.
     """
     if not (request.pending and _AFFIRMATIVE.fullmatch(request.query)):
         return request
-    ordered = ordered_range(request.pending)
+    ordered = ordered_range(request.pending) or covering_query(request)
     if ordered is None:
         return request
     return request.model_copy(update={"query": ordered, "pending": None})
@@ -145,11 +221,14 @@ def plain_text(request):
     """The text a plain search reads in place of a bare answer.
 
     A yes to the offered range order reads the pending text with that
-    order, and a time waiver reads the pending text it answers, so neither
-    searches the answer's own words. Any other reply is read as written.
+    order, a yes to a covering range reads the current subject, and a time
+    waiver reads the pending text it answers, so none searches the
+    answer's own words. Any other reply is read as written.
     """
     confirmed = confirmed_range(request)
     if confirmed is not request:
+        if ordered_range(request.pending) is None:
+            return request.state.topic or request.query
         return confirmed.query
     if request.pending and cues.waives_time(request.query):
         return request.pending
@@ -230,6 +309,19 @@ async def _scope_response(request, call, response):
     return None
 
 
+def _time_question(text, state, calendar=None):
+    """The time question a text leaves open, as (message, reason), or None.
+
+    A calendar question comes from the date wording alone; a second period
+    added to the current time cannot be applied, so it is asked about.
+    """
+    calendar = calendar or calendar_text(text)
+    if calendar.reason:
+        return calendar.message, calendar.reason
+    added = added_time_question(text, state)
+    return (added, "unsupported_condition") if added else None
+
+
 def _planning_inputs(request, calendar, found, response):
     """Keep the guards before planning and the planner input together."""
     if found.result_contents:
@@ -240,25 +332,18 @@ def _planning_inputs(request, calendar, found, response):
             MESSAGES["result_contents"],
             reason="unsupported_condition",
         )
-    if calendar.reason:
-        return response(
-            "clarification_required",
-            calendar.message,
-            reason=calendar.reason,
-        )
-    # A bare format cannot resolve a pending calendar
-    # ambiguity.
-    # Keep the original pending query until a supported date or
-    # a
-    # complete new subject is supplied; never guess its year.
-    if request.pending and short_non_date_reply(request.query):
-        pending_calendar = calendar_text(request.pending)
-        if pending_calendar.reason:
-            return response(
-                "clarification_required",
-                pending_calendar.message,
-                reason=pending_calendar.reason,
-            )
+    asked = _time_question(request.query, request.state, calendar)
+    # A bare format or acknowledgement cannot resolve a pending time
+    # question either. Keep the original pending query until a supported
+    # date or a complete new subject is supplied; never guess its year.
+    if (
+        asked is None
+        and request.pending
+        and short_non_date_reply(request.query)
+    ):
+        asked = _time_question(request.pending, request.state)
+    if asked is not None:
+        return response("clarification_required", asked[0], reason=asked[1])
     if has_bare_recent(request.query):
         return response(
             "clarification_required",
