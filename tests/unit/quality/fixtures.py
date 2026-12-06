@@ -6,7 +6,8 @@ import copy
 
 from search.api.retrieval.engine import public_conditions
 from search.api.retrieval.results import ValidatedSearch
-from search.planning.predicates import classify_parts, combine, project
+from search.planning.conditions import classify_parts
+from search.planning.predicates import combine, project
 from search.tests.fixtures import IDS, condition_document, report
 
 

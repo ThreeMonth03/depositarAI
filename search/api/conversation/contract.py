@@ -263,6 +263,17 @@ class TurnRequest(StrictModel):
         return checked_query(value) if value is not None else None
 
 
+class PlanRequest(TurnRequest):
+    """A turn as the engine hands it to the planner.
+
+    value_question is the engine's closed cue reading, never client input:
+    the public API reads a TurnRequest, which forbids the field. The planner
+    receives it as a program note, not as part of the untrusted turn.
+    """
+
+    value_question: bool = False
+
+
 class TurnPlan(StrictModel):
     action: Literal["new_search", "refine", "clarify", "reject"]
     topic: str | None = Field(max_length=256)
@@ -744,6 +755,11 @@ MESSAGES = {
     ),
     "value_not_answered": (
         "這裡不直接回答數值或比較；以下是可能含有相關數據的資料集。"
+    ),
+    "result_contents": (
+        "這裡不開啟或計算個別結果的檔案內容，例如某一筆的平均值或比較。"
+        "可以改說想找哪類數據，例如「各測站的水質監測資料」，"
+        "系統會找出可能含有這些數據的資料集；本輪未更改搜尋條件。"
     ),
     "off_topic": (
         "這裡只協助尋找 depositar 的公開資料集，不提供一般問答或程式解題。"

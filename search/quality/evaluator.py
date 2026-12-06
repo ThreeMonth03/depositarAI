@@ -8,7 +8,8 @@ from search.api.retrieval.metadata import (
     bounded_text,
     validate_temporal_coverage,
 )
-from search.planning.predicates import classify_parts, combine, project
+from search.planning.conditions import classify_parts
+from search.planning.predicates import combine, project
 
 from .contract import (
     OUTCOMES,

@@ -2,8 +2,8 @@
 conversation state has been verified.
 """
 
+from search.planning.conditions import classify_parts
 from search.planning.predicates import (
-    classify_parts,
     combine,
     project,
     validate_conditions,

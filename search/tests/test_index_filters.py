@@ -10,7 +10,8 @@ import unittest
 from search.eligibility import MAX_DATASETS
 from search.planning import index_filters as index
 from search.api.retrieval import query as compiler
-from search.planning.predicates import classify, project
+from search.planning.conditions import classify, compile_filters
+from search.planning.predicates import project
 from search.tests.fixtures import (
     condition_document,
     evidence_document,
@@ -341,6 +342,52 @@ class IndexFilterTests(unittest.TestCase):
         self.assertEqual(
             {(b, a) for b, a, _ in seen if b != a}, {("outside", "unknown")}
         )
+
+    def test_time_match_and_outside_filters_agree_with_the_classifier(self):
+        # Both translated filters, evaluated on the indexed fields, give the
+        # state the classifier computes from the same projection.
+        dates = (
+            None,
+            "2021",
+            "2021-12",
+            "2022",
+            "2022-02",
+            "2022-06-15",
+            "2023-01",
+            "invalid",
+        )
+        queries = (
+            ("2022", "2022"),
+            ("2022-06", "2022-06"),
+            ("2022-02", "2022-12"),
+            ("2021", "2023"),
+            (None, "2022"),
+            ("2022", None),
+        )
+        seen = set()
+        for start, end, years, (low, high) in itertools.product(
+            dates, dates, ((), (2022,)), queries
+        ):
+            doc = condition_document(start, end, file_years=years)
+            cond = {"time": {"start": low, "end": high}}
+            meta = project(doc)
+            state = classify(meta, cond)
+            seen.add((meta["time_status"], state))
+            flat = {
+                index.FIELD + "." + k: v
+                for k, v in index.metadata(doc, "a" * 64).items()
+            }
+            compiled = compile_filters(cond)
+            with self.subTest(start=start, end=end, years=years, q=cond):
+                for name in ("match", "outside"):
+                    self.assertEqual(
+                        evaluate(compiler._translate(compiled[name]), flat),
+                        state == name,
+                        name,
+                    )
+        for status in ("complete", "partial"):
+            for state in ("match", "unknown", "outside"):
+                self.assertIn((status, state), seen)
 
     def test_unsafe_limits_and_vectors_rejected(self):
         for size in (0, 21, True, "5"):

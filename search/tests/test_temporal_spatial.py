@@ -13,11 +13,13 @@ from search.tests.fixtures import (
     resource,
     upload,
 )
-from search.planning.predicates import (
-    checked_bbox,
+from search.planning.conditions import (
     classify,
     classify_parts,
     compile_filters,
+)
+from search.planning.predicates import (
+    checked_bbox,
     date_bounds,
     project,
     validate_conditions,
@@ -117,7 +119,7 @@ class DateTests(unittest.TestCase):
             "outside",
         )
         self.assertEqual(
-            classify(meta, {"time": {"start": "2026", "end": "2028"}}),
+            classify(meta, {"time": {"start": "2027", "end": "2028"}}),
             "unknown",
         )
         meta = project(condition_document(None, "2000"))
@@ -125,6 +127,41 @@ class DateTests(unittest.TestCase):
             classify(meta, {"time": {"start": "2025", "end": "2025"}}),
             "outside",
         )
+
+    def test_known_endpoint_inside_the_query_proves_overlap(self):
+        # The coverage includes that endpoint, whatever the other one is.
+        for start, end, query, until in (
+            ("2022-02", None, "2022", "2022"),
+            ("2022", None, "2022", "2022"),
+            ("2026-03", None, "2026", "2028"),
+            (None, "2022-06-15", "2022", "2022"),
+            (None, "2000", None, "2000"),
+            ("2022-02", None, "2020", None),
+            # Complete coverage whose end is coarser than the query.
+            ("2022-02", "2022", "2022-02", "2022-12"),
+        ):
+            meta = project(condition_document(start, end))
+            condition = {"time": {"start": query, "end": until}}
+            with self.subTest(start=start, end=end, query=(query, until)):
+                self.assertEqual(classify(meta, condition), "match")
+
+    def test_coarse_or_outlying_endpoint_stays_unknown(self):
+        for start, end, query, until in (
+            # A year does not show which month the coverage starts in.
+            ("2022", None, "2022-06", "2022-06"),
+            (None, "2022", "2022-06", "2022-06"),
+            ("2021", None, "2021-06", None),
+            # The known endpoint lies before or after the query.
+            ("2021-12", None, "2022", "2022"),
+            (None, "2023-01", "2022", "2022"),
+            # Unordered or unreadable coverage proves nothing.
+            ("2022-02", "2021", "2022", "2022"),
+            ("2022-02", "2022-13", "2022", "2022"),
+        ):
+            meta = project(condition_document(start, end))
+            condition = {"time": {"start": query, "end": until}}
+            with self.subTest(start=start, end=end, query=(query, until)):
+                self.assertEqual(classify(meta, condition), "unknown")
 
     def test_missing_and_invalid_remain_unknown(self):
         for start, end in (
