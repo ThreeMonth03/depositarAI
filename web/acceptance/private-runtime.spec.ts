@@ -111,7 +111,20 @@ test("one real private search, responsive results and session reset", async ({
       : 0;
     expect(proof.cards).toBeGreaterThan(0);
     expect(proof.cards).toBeLessThanOrEqual(5);
-    await expect(page.locator(".result-card:visible")).toHaveCount(proof.cards);
+    // Results below the relevance floor start collapsed behind one button.
+    const relevant = reply.result.search.relevant_count;
+    const shown = Number.isInteger(relevant) ? relevant : proof.cards;
+    await expect(page.locator(".result-card:visible")).toHaveCount(shown);
+    if (shown < proof.cards) {
+      const weak = page.getByRole("button", {
+        name: `顯示 ${proof.cards - shown} 筆關聯較弱的結果`,
+      });
+      await expect(weak).toHaveAttribute("aria-expanded", "false");
+      await weak.click();
+      await expect(page.locator(".result-card:visible")).toHaveCount(
+        proof.cards,
+      );
+    }
     await expect(
       page.getByRole("textbox", { name: "搜尋或追問" }),
     ).toBeEnabled();

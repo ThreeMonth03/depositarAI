@@ -21,13 +21,16 @@ type ExportItem = {
   condition_status: "match" | "unknown" | "not_checked";
   condition_parts: Card["condition_parts"];
   metadata_modified: string;
+  // By the reranker's relevance floor; not_judged when it gave no scores.
+  relevance: "relevant" | "weak" | "not_judged";
 };
 
 export type ResultExportSnapshot = {
   metadata: {
     // 2: conditions-v1 format groups and per-condition labels.
     // 3: literal file-name extension groups and their labels.
-    schema_version: 3;
+    // 4: each item's relevance to the description.
+    schema_version: 4;
     scope: "displayed_top_k";
     turn_version: number;
     requested_top_k: number;
@@ -208,6 +211,14 @@ export function createResultExport(
       !timezone.trim()
     )
       return null;
+    const relevant = search.relevant_count;
+    if (
+      relevant !== null &&
+      (!Number.isInteger(relevant) ||
+        relevant < 0 ||
+        relevant > search.cards.length)
+    )
+      return null;
     const items = search.cards.map((card, index): ExportItem => {
       if (card.rank !== index + 1)
         throw new ResultExportError("invalid_metadata");
@@ -226,11 +237,17 @@ export function createResultExport(
         condition_status: card.condition_status,
         condition_parts: parts(card.condition_parts),
         metadata_modified: text(card.metadata_modified, 128),
+        relevance:
+          relevant === null
+            ? "not_judged"
+            : index < relevant
+              ? "relevant"
+              : "weak",
       };
     });
     return {
       metadata: {
-        schema_version: 3,
+        schema_version: 4,
         scope: "displayed_top_k",
         turn_version: reply.version,
         requested_top_k: requestedTopK,
@@ -279,6 +296,7 @@ const CSV_FIELDS = [
   "condition_status",
   "condition_parts_json",
   "metadata_modified",
+  "relevance",
 ] as const;
 
 function csvCell(value: string | number | null): string {
@@ -333,6 +351,7 @@ export function serializeResultExport(
         item.condition_status,
         JSON.stringify(item.condition_parts),
         item.metadata_modified,
+        item.relevance,
       ]),
     ];
     content =

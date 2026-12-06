@@ -214,7 +214,7 @@ node acceptance/run-private-runtime.mjs
 ```
 
 輸出父目錄須由執行帳號擁有且為 0700，`result` 不可已存在。使用 launcher 可在
-Playwright 清理目錄之前拒絕舊輸出，保留原有證據。驗收核對實際版本、非空結果卡片、
+Playwright 清理目錄之前拒絕舊輸出，保留原有證據。驗收核對實際版本、非空結果卡片（關聯較弱的結果須展開後全部可見）、
 桌面與手機版、清除 session 及瀏覽器錯誤；私有輸出含截圖與不含 token／header 的 proof。
 前端來源還須搭配映像及 committed-source 建置紀錄核對，不能只憑 session 回報的 revision。
 
