@@ -118,11 +118,11 @@ def _run(argv, *, timeout, environment, input_bytes=None):
 
 
 class _Docker:
-    def __init__(self, client_root, runner):
+    def __init__(self, client_root, runner, *, host=DOCKER_HOST):
         self.prefix = [
             "docker",
             "--host",
-            DOCKER_HOST,
+            host,
             "--config",
             str(client_root),
         ]

@@ -110,7 +110,7 @@ def _check_classic(digests, small, images):
         found.add(image_id)
     if found != set(expected):
         contract.fail("archive_inventory_incomplete")
-    return "docker-save-classic"
+    return "docker-save-classic", {image_id: image_id for image_id in found}
 
 
 def _check_blob_names(digests):
@@ -286,16 +286,25 @@ def _check_oci(digests, sizes, small, images):
         contract.fail("archive_layout_invalid")
     _check_blob_names(digests)
     descriptors, expected = _oci_roots(small, images)
-    selected = set()
+    selected, configs = set(), {}
     for root in descriptors:
         value = _oci_manifest(root, digests, sizes, small)
-        selected.add(_oci_image(value, root, expected, digests, sizes, small))
+        config, layers = _oci_image(
+            value, root, expected, digests, sizes, small
+        )
+        selected.add((config, layers))
+        configs[root["digest"]] = "sha256:" + config
     _check_compatibility(digests, small, selected)
-    return "docker-save-oci-linux-amd64"
+    return "docker-save-oci-linux-amd64", configs
 
 
 def check_archive(fd, images):
     """Verify the bounded archive graph through a duplicate of the given FD."""
+    return inspect_archive(fd, images)[0]
+
+
+def inspect_archive(fd, images):
+    """Return the verified format and config digest for each planned ID."""
     digests, sizes, small = _read_members(fd)
     if "index.json" in small or "oci-layout" in small:
         return _check_oci(digests, sizes, small, images)

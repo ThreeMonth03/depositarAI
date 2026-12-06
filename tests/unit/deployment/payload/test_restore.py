@@ -413,13 +413,30 @@ class ProductRestoreTests(unittest.TestCase):
                         }
                     )
                 )["sha256"]
+            revision = (
+                self.catalog_revision
+                if role in CATALOG_PATHS
+                else self.revision
+            )
+            labels = {"fixture-role": role}
+            if role != "ollama":
+                labels["org.opencontainers.image.revision"] = revision
+            if role in APP_PATHS:
+                labels[source_bundle.LABEL_PREFIX + "sha256"] = digest
+            if role in CATALOG_PATHS and role != "opensearch-hash":
+                labels.update(
+                    {
+                        "io.depositar.ai.catalog.project": catalog["project"],
+                        "io.depositar.ai.catalog.source-sha256": digest,
+                    }
+                )
             config = private_io.canonical(
                 {
                     "architecture": "amd64",
                     "os": "linux",
                     "config": {
                         "Env": ["PATH=/usr/bin"],
-                        "Labels": {"fixture-role": role},
+                        "Labels": labels,
                     },
                     "rootfs": {
                         "type": "layers",
@@ -437,9 +454,7 @@ class ProductRestoreTests(unittest.TestCase):
                 {"reference": composition.OLLAMA_IMAGE}
                 if role == "ollama"
                 else {
-                    "revision": self.catalog_revision
-                    if role in CATALOG_PATHS
-                    else self.revision,
+                    "revision": revision,
                     "source_sha256": digest,
                 }
             )
@@ -659,7 +674,7 @@ class ProductRestoreTests(unittest.TestCase):
         self.rejected("inventory_invalid")
         unexpected.unlink()
         (self.package / "source/SOURCE_REVISION").unlink()
-        self.rejected("inventory_invalid")
+        self.rejected("asset_missing")
         self.assertFalse(self.destination.exists())
 
     def test_missing_completion_manifest_is_not_adopted(self):
@@ -974,8 +989,8 @@ sys.meta_path.insert(0, RejectBuilder())
             ),
             mock.patch.object(
                 image_archive,
-                "check_archive",
-                wraps=image_archive.check_archive,
+                "inspect_archive",
+                wraps=image_archive.inspect_archive,
             ) as parsed,
         ):
             self.rejected("dependency_changed")
@@ -986,7 +1001,7 @@ sys.meta_path.insert(0, RejectBuilder())
     def test_parser_identity_drift_closes_fds_before_destination_creation(
         self,
     ):
-        original = image_archive.check_archive
+        original = image_archive.inspect_archive
         archive = self.package / "images.tar"
         for parser_error, code in (
             (False, "dependency_changed"),
@@ -1022,7 +1037,7 @@ sys.meta_path.insert(0, RejectBuilder())
                             os, "close", wraps=os.close
                         ) as closed,
                         mock.patch.object(
-                            image_archive, "check_archive", side_effect=parse
+                            image_archive, "inspect_archive", side_effect=parse
                         ),
                         mock.patch.object(
                             product_restore,

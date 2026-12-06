@@ -125,6 +125,10 @@ class ProductRestoreCLITests(unittest.TestCase):
             report = json.loads(error.getvalue())
             self.assertIs(report["active_changed"], False)
             self.assertEqual(expected, report.get("error_code"))
+            if expected is None:
+                self.assertNotIn("install_complete", report)
+            else:
+                self.assertIs(report["install_complete"], False)
 
 
 if __name__ == "__main__":

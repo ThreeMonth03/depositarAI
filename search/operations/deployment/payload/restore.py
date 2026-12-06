@@ -6,12 +6,13 @@ which a later installer must revalidate. This is never installed authority.
 
 from __future__ import annotations
 
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 import hashlib
 import os
 from pathlib import Path
 import stat
 import sys
+import time
 
 from scripts.ci import source_artifact
 from search.catalog.bundle import ARTIFACT_NAMES, MANIFEST_NAME, CatalogBundle
@@ -27,10 +28,13 @@ ERROR_CODES = frozenset(
     "product_restore_" + code
     for code in (
         "anchors_invalid",
+        "package_missing",
+        "manifest_missing",
         "manifest_digest_mismatch",
         "manifest_invalid",
         "external_models_unsupported",
         "inventory_invalid",
+        "asset_missing",
         "asset_unsafe",
         "asset_digest_mismatch",
         "checksums_invalid",
@@ -383,7 +387,7 @@ def _inventory(root_fd, files):
 
     walk(root_fd, "")
     if set(result) != directories | files:
-        _fail("inventory_invalid")
+        _fail("asset_missing")
     return result
 
 
@@ -563,16 +567,40 @@ def _destination(package, destination):
 
 def _read_manifest(package_fd, expected_revision, expected_manifest_sha256):
     """Authenticate package bytes before interpreting the manifest."""
-    raw = private_io.read_file(
-        package_fd,
-        "package.json",
-        mode=0o600,
-        max_bytes=contract.MAX_RECORD_BYTES,
-    )
+    try:
+        raw = private_io.read_file(
+            package_fd,
+            "package.json",
+            mode=0o600,
+            max_bytes=contract.MAX_RECORD_BYTES,
+        )
+    except FileNotFoundError:
+        _fail("manifest_missing")
     if hashlib.sha256(raw).hexdigest() != expected_manifest_sha256:
         _fail("manifest_digest_mismatch")
     manifest = _manifest(raw, expected_revision)
     return raw, manifest
+
+
+@contextmanager
+def authenticated_package(package, revision, manifest_sha256):
+    """Borrow a private directory and its independently anchored manifest."""
+    if (
+        type(revision) is not str
+        or source_bundle.REVISION.fullmatch(revision) is None
+        or type(manifest_sha256) is not str
+        or source_bundle.DIGEST.fullmatch(manifest_sha256) is None
+    ):
+        _fail("anchors_invalid")
+    try:
+        descriptor = private_io.open_directory(package)
+    except FileNotFoundError:
+        _fail("package_missing")
+    try:
+        raw, manifest = _read_manifest(descriptor, revision, manifest_sha256)
+        yield descriptor, raw, manifest
+    finally:
+        os.close(descriptor)
 
 
 def _verify_payload(
@@ -602,12 +630,15 @@ def _verify_payload(
         "sha256": expected_manifest_sha256,
     }
     if manifest["catalog_image_receipt"] is not None:
-        receipt = private_io.read_file(
-            package_fd,
-            "catalog-images.json",
-            mode=0o600,
-            max_bytes=contract.MAX_RECORD_BYTES,
-        )
+        try:
+            receipt = private_io.read_file(
+                package_fd,
+                "catalog-images.json",
+                mode=0o600,
+                max_bytes=contract.MAX_RECORD_BYTES,
+            )
+        except FileNotFoundError:
+            _fail("asset_missing")
         # Historical source/file policy is checked by the restored
         # revision's _catalog_images, not this controller's policy.
         assets["catalog-images.json"] = {
@@ -632,25 +663,66 @@ def _verify_payload(
         _fail("checksums_invalid")
     for name, record in assets.items():
         _stream(package_fd, name, record, snapshot)
+    _archive_configs(package_fd, manifest, snapshot["images.tar"])
+    _models(package, manifest)
+    return names, snapshot
+
+
+def _archive_configs(package_fd, manifest, expected_identity):
     descriptor = _open_asset(package_fd, "images.tar")
     try:
-        if private_io.identity(os.fstat(descriptor)) != snapshot["images.tar"]:
+        if private_io.identity(os.fstat(descriptor)) != expected_identity:
             _fail("dependency_changed")
-        if (
-            archive.check_archive(descriptor, manifest["images"])
-            != manifest["image_archive"]["format"]
-        ):
+        archive_format, configs = archive.inspect_archive(
+            descriptor, manifest["images"]
+        )
+        if archive_format != manifest["image_archive"]["format"]:
             _fail("archive_invalid")
-        if private_io.identity(os.fstat(descriptor)) != snapshot["images.tar"]:
+        if private_io.identity(os.fstat(descriptor)) != expected_identity:
             _fail("dependency_changed")
+        return configs
     except ProductRestoreError:
         raise
     except Exception:
         _fail("archive_invalid")
     finally:
         os.close(descriptor)
-    _models(package, manifest)
-    return names, snapshot
+
+
+def verify_retained_archive(fd, package, manifest):
+    """Authenticate the archive bytes and project their config identities."""
+    name = "images.tar"
+    try:
+        info = os.stat(name, dir_fd=fd, follow_symlinks=False)
+    except FileNotFoundError:
+        _fail("asset_missing")
+    if (
+        not stat.S_ISREG(info.st_mode)
+        or info.st_uid != os.geteuid()
+        or info.st_nlink != 1
+        or stat.S_IMODE(info.st_mode) != 0o600
+    ):
+        _fail("asset_unsafe")
+    expected_identity = private_io.identity(info)
+    _stream(fd, name, manifest["image_archive"], {name: expected_identity})
+    configs = _archive_configs(fd, manifest, expected_identity)
+    if (
+        private_io.identity(os.stat(name, dir_fd=fd, follow_symlinks=False))
+        != expected_identity
+    ):
+        _fail("dependency_changed")
+    _recheck_directory(fd, package)
+    return configs
+
+
+def verify_retained_payload(fd, package, manifest, raw, manifest_sha256):
+    """Recheck the retained assets named by an authenticated manifest."""
+    names, snapshot = _verify_payload(
+        fd, package, manifest, raw, manifest_sha256
+    )
+    if snapshot != _inventory(fd, names):
+        _fail("dependency_changed")
+    _recheck_directory(fd, package)
 
 
 def _restore_and_validate_source(
@@ -703,26 +775,22 @@ def restore_product(
     Failure preserves a new partial destination and never publishes
     restore.json.
     """
+    started = time.monotonic()
     try:
-        if (
-            type(expected_revision) is not str
-            or source_bundle.REVISION.fullmatch(expected_revision) is None
-            or type(expected_manifest_sha256) is not str
-            or source_bundle.DIGEST.fullmatch(expected_manifest_sha256) is None
-            or (source_restorer is not None and not callable(source_restorer))
-        ):
+        if source_restorer is not None and not callable(source_restorer):
             _fail("anchors_invalid")
         package = Path(package_directory)
-        destination = _destination(package, destination)
         with ExitStack() as stack:
-            package_fd = private_io.open_directory(package)
-            stack.callback(os.close, package_fd)
-            raw, manifest = _read_manifest(
-                package_fd, expected_revision, expected_manifest_sha256
+            package_fd, raw, manifest = stack.enter_context(
+                authenticated_package(
+                    package, expected_revision, expected_manifest_sha256
+                )
             )
+            destination = _destination(package, destination)
             names, snapshot = _verify_payload(
                 package_fd, package, manifest, raw, expected_manifest_sha256
             )
+            verified_at = time.monotonic()
             parent_fd = private_io.open_directory(destination.parent)
             stack.callback(os.close, parent_fd)
             try:
@@ -824,6 +892,10 @@ def restore_product(
                 "install_complete": False,
                 "deployment_performed": False,
                 "active_changed": False,
+                "phase_timings_seconds": {
+                    "payload_verification": round(verified_at - started, 3),
+                    "source_restore": round(time.monotonic() - verified_at, 3),
+                },
             }
             private_io.write_json(
                 root_fd,

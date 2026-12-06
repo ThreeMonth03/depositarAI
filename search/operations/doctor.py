@@ -403,6 +403,7 @@ def run_doctor(
     repo_root: Path = ROOT,
     runner=None,
     deep_verify: bool = False,
+    probe_storage: bool = True,
     uid: int | None = None,
 ) -> dict:
     """Return sanitized readiness evidence; success does not deploy anything.
@@ -476,7 +477,7 @@ def run_doctor(
     ):
         _check(report, name, action)
 
-    _storage_checks(report, config, runner, uid, docker_ok)
+    _storage_checks(report, config, runner, uid, docker_ok and probe_storage)
     if all(item["status"] == "ok" for item in report["checks"]):
         report["status"] = "ok"
     return report

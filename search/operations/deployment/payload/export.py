@@ -12,9 +12,8 @@ import tarfile
 import tempfile
 
 from scripts import search_model_source
-from search.operations.deployment import composition, source_bundle
 from search.operations.deployment.images import build as image_build
-from search.operations.deployment.payload import archive, contract
+from search.operations.deployment.payload import archive, contract, identity
 from search.operations.deployment.payload import plan as package_plan
 from search.operations.shared import private_io
 
@@ -97,47 +96,6 @@ def _verify_copies(destination, copies):
                 ):
                     contract.fail("copied_asset_changed")
             root.verify()
-
-
-def _check_image(role, entry, inspected, plan):
-    if (
-        type(inspected) is not dict
-        or inspected.get("Id") != entry["image_id"]
-        or inspected.get("Os") != "linux"
-        or inspected.get("Architecture") != "amd64"
-    ):
-        contract.fail("image_identity_mismatch")
-    environment, labels = contract.image_environment(inspected.get("Config"))
-    if (
-        hashlib.sha256(private_io.canonical(environment)).hexdigest()
-        != entry["image_environment_sha256"]
-    ):
-        contract.fail("image_environment_changed")
-    if role == "ollama":
-        digest = "ollama/ollama@" + composition.OLLAMA_IMAGE.split("@", 1)[1]
-        repo_digests = inspected.get("RepoDigests")
-        if (
-            type(repo_digests) is not list
-            or any(type(value) is not str for value in repo_digests)
-            or digest not in repo_digests
-        ):
-            contract.fail("registry_digest_mismatch")
-        return
-    if labels.get("org.opencontainers.image.revision") != entry["revision"]:
-        contract.fail("image_source_mismatch")
-    if role in image_build.SERVICES:
-        if (
-            labels.get(source_bundle.LABEL_PREFIX + "sha256")
-            != entry["source_sha256"]
-        ):
-            contract.fail("image_source_digest_mismatch")
-    elif role != "opensearch-hash":
-        prefix = "io.depositar.ai.catalog."
-        if (
-            labels.get(prefix + "project") != plan["catalog"]["project"]
-            or labels.get(prefix + "source-sha256") != entry["source_sha256"]
-        ):
-            contract.fail("catalog_image_mismatch")
 
 
 def _inputs(plan, runner, before_publish, model_files, catalog_images):
@@ -283,7 +241,7 @@ class _DockerImages:
                     entry["image_id"],
                 ]
             )
-            _check_image(role, entry, image_build._json(raw), plan)
+            identity.check_image(role, entry, image_build._json(raw), plan)
 
 
 def _archive_digest(archive_fd, before, root_fd):
