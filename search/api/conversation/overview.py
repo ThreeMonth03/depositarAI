@@ -2,9 +2,9 @@
 
 The model sees only metadata read from the sealed catalog for datasets a turn
 already returned. Its sentences are untrusted: each one must cite those
-datasets, stay plain text, use only numbers present in the metadata it cites
-and name only formats in their format lists. A sentence failing any check is
-dropped rather than repaired.
+datasets, stay plain text, use only numbers present in the metadata it cites,
+name only formats in their format lists and claim no coverage the metadata
+does not record. A sentence failing any check is dropped rather than repaired.
 """
 
 import json
@@ -34,6 +34,8 @@ PROMPT = (
     "breaks, markdown\nor URLs.\n"
     "Use only facts present in the metadata. Do not answer the user's "
     "underlying\nquestion, give advice, or invent values, URLs or datasets.\n"
+    "A coverage end of null means the end is not recorded: never imply "
+    "continuous\nor ongoing collection, and state only the recorded range.\n"
     "Each sentence lists in sources the numbers of the datasets it "
     "describes. The\ndatasets were already judged relevant to the request, "
     "so write at least one\nsentence."
@@ -70,6 +72,20 @@ _FORMAT_LIMIT = re.compile(
     re.IGNORECASE,
 )
 _CLAUSE = re.compile(r"[,;:。!?]")
+# Metadata records a period, never that collection was continuous or goes
+# on, so these claims are always dropped.
+_ONGOING = re.compile(
+    r"至今|迄今|持續|每年|逐年|長期連續|(?<![a-z])(?:ongoing|continuous(?:ly)?"
+    r"|every\s+year|to\s+date|up\s+to\s+now)(?![a-z])",
+    re.IGNORECASE,
+)
+# A start without an end in the same phrase reads as "up to now".
+_SINCE = re.compile(
+    r"(?:(?:自|從)\s*\d[\d\s年月日./-]*(?:起|開始|以來)"
+    r"|\d[\d\s年月日./-]*年\s*(?:起|以來|以後))(?![,\s]*(?:至|到|迄)\s*\d)"
+    r"|(?<![a-z])since\s+(?:the\s+)?\d|\d\s*onwards?(?![a-z])",
+    re.IGNORECASE,
+)
 
 
 def schema(count):
@@ -178,9 +194,17 @@ def _formats_supported(text, offered):
     )
 
 
+def _coverage_supported(text, open_ended):
+    """Whether a sentence claims neither ongoing coverage nor, when a cited
+    dataset records no coverage end, an open-ended start."""
+    return not _ONGOING.search(text) and not (
+        open_ended and _SINCE.search(text)
+    )
+
+
 def checked_sentences(value, datasets):
-    """Keep only cited, plain sentences whose numbers and formats appear in
-    the metadata they cite.
+    """Keep only cited, plain sentences whose numbers, formats and coverage
+    claims the metadata they cite supports.
 
     :param value: the model's parsed output.
     :param datasets: the model's input datasets, in source order.
@@ -201,6 +225,7 @@ def checked_sentences(value, datasets):
         _format_names(_normalized(" ".join(item["formats"])))
         for item in datasets
     ]
+    open_ended = [item["coverage"]["end"] in (None, "") for item in datasets]
     sentences = []
     for item in value["sentences"][:MAX_SENTENCES]:
         if type(item) is not dict or set(item) != {"text", "sources"}:
@@ -236,9 +261,12 @@ def checked_sentences(value, datasets):
         ):
             continue
         # A sentence citing several datasets may name a format any of them
-        # offers, as numbers may come from any cited dataset.
+        # offers, as numbers may come from any cited dataset, but one cited
+        # dataset without a recorded end leaves a start open-ended.
         if not _formats_supported(
             checked, set().union(*(offered[i - 1] for i in sources))
+        ) or not _coverage_supported(
+            checked, any(open_ended[i - 1] for i in sources)
         ):
             continue
         sentences.append({"text": text, "sources": sources})

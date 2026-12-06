@@ -16,12 +16,14 @@ AT = "2026-12-05T12:00:00Z"
 
 
 def model_input(**values):
-    """One dataset as the model input shows it, with no format by default."""
-    return {"formats": [], **values}
+    """One dataset as the model input shows it; by default it lists no
+    format and records no coverage."""
+    return {"coverage": {"start": None, "end": None}, "formats": [], **values}
 
 
 # Dataset 2 has the formats of a deployed dataset whose overview claimed it
-# had only CSV.
+# had only CSV, and the coverage of one whose overview claimed data "since
+# 2007" when it has 2007-2008 and 2023-2025 and records no end.
 DATASETS = [
     model_input(
         title="綠島溪流水質",
@@ -31,6 +33,7 @@ DATASETS = [
     model_input(
         title="珊瑚礁魚類",
         description="設置 4 組監測站",
+        coverage={"start": "2007", "end": None},
         formats=["CSV", "KML", "ZIP", "URL"],
     ),
 ]
@@ -124,7 +127,9 @@ class CheckedSentenceTests(unittest.TestCase):
         )
         # Whole numbers by value: 2025 does not ground 5, but 05 grounds 5.
         self.assertEqual([], self.check(sentence("共有 5 個測站。", 1)))
-        grounding = [model_input(coverage={"start": "2023-05-01"})]
+        grounding = [
+            model_input(coverage={"start": "2023-05-01", "end": None})
+        ]
         self.assertEqual(
             [sentence("資料始於 2023 年 5 月 1 日。", 1)],
             overview.checked_sentences(
@@ -262,6 +267,80 @@ class CheckedSentenceTests(unittest.TestCase):
             ),
         )
 
+    def test_continuous_or_ongoing_coverage_claims_are_dropped(self):
+        # Dataset 1 records both ends; these claims are dropped anyway.
+        for text in (
+            "綠島溪流水質持續監測水溫。",
+            "綠島溪流水質至今仍在更新。",
+            "綠島溪流水質迄今涵蓋綠島。",
+            "綠島溪流水質每年調查一次。",
+            "綠島溪流水質逐年記錄水溫。",
+            "綠島溪流水質是長期連續觀測。",
+            "The stream survey is ongoing.",
+            "The stream survey is Continuous.",
+            "The stream survey runs every year.",
+            "The stream survey covers Green Island to date.",
+            "The stream survey is updated up to now.",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual([], self.check(sentence(text, 1)))
+
+    def test_open_starts_are_dropped_when_a_cited_end_is_not_recorded(self):
+        # Dataset 2 starts in 2007 and records no end.
+        for text in (
+            "提供自2007年起的珊瑚群聚組成變動。",
+            "珊瑚礁魚類從 2007 年開始記錄。",
+            "珊瑚礁魚類為 2007 年以來的紀錄。",
+            "珊瑚礁魚類收錄 2007 年起的調查。",
+            "Coral fish counts since 2007.",
+            "Coral fish counts from 2007 onwards.",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual([], self.check(sentence(text, 2)))
+        # One open-ended cited dataset is enough.
+        self.assertEqual(
+            [], self.check(sentence("兩筆資料自 2023 年起記錄。", 1, 2))
+        )
+
+    def test_recorded_or_closed_coverage_is_kept(self):
+        for text, source in (
+            # Dataset 1 records its end, so its start may read as "since".
+            ("綠島溪流水質自 2023 年起記錄水溫。", 1),
+            ("綠島溪流水質自2023年起至2025年。", 1),
+            ("綠島溪流水質涵蓋 2023 至 2025 年。", 1),
+            ("綠島溪流水質從 2023 年開始，到 2025 年。", 1),
+            # A start alone is no claim about the end.
+            ("珊瑚礁魚類始於 2007 年。", 2),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(
+                    [sentence(text, source)],
+                    self.check(sentence(text, source)),
+                )
+        # An end in the same phrase closes a start even when the coverage
+        # records no end; the number check still requires that end year.
+        datasets = [
+            model_input(
+                title="珊瑚群聚",
+                description="2007 至 2008 年與 2023 年調查",
+                coverage={"start": "2007", "end": None},
+            )
+        ]
+        for text, kept in (
+            ("珊瑚群聚自2007年起至2008年。", True),
+            ("珊瑚群聚自 2007 年起，到 2008 年。", True),
+            ("珊瑚群聚涵蓋 2007 至 2008 年。", True),
+            ("珊瑚群聚自2007年起。", False),
+            ("珊瑚群聚自2007年起至2009年。", False),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(
+                    [sentence(text, 1)] if kept else [],
+                    overview.checked_sentences(
+                        {"sentences": [sentence(text, 1)]}, datasets
+                    ),
+                )
+
     def test_sources_must_be_one_to_three_existing_datasets(self):
         for sources in ([], [0], [3], [True], ["1"], [1, 1, 2, 2]):
             with self.subTest(sources=sources):
@@ -391,6 +470,7 @@ class GenerateTests(unittest.TestCase):
         # not an allowed answer, and the checks decide what is shown.
         self.assertEqual(1, schema["properties"]["sentences"]["minItems"])
         self.assertIn("at least one", overview.PROMPT)
+        self.assertIn("end of null", overview.PROMPT)
 
     def test_formats_are_checked_against_the_model_input(self):
         self.bundle.documents = (
@@ -409,6 +489,24 @@ class GenerateTests(unittest.TestCase):
         result = overview.generate(self.payload(), planner, self.settings)
         self.assertEqual(
             [sentence("綠島溪流水質提供 CSV 與 KML。", 2)], result["sentences"]
+        )
+
+    def test_open_starts_are_checked_against_the_model_input(self):
+        self.bundle.condition_metadata[IDS[1]] = {
+            "temporal": {"start": "2007", "end": None}
+        }
+        planner = FakePlanner(
+            {
+                "sentences": [
+                    sentence("珊瑚礁魚類自 2007 年起記錄。", 1),
+                    sentence("綠島溪流水質自 2023 年起至 2025 年。", 2),
+                ]
+            }
+        )
+        result = overview.generate(self.payload(), planner, self.settings)
+        self.assertEqual(
+            [sentence("綠島溪流水質自 2023 年起至 2025 年。", 2)],
+            result["sentences"],
         )
 
     def test_injected_instructions_stay_data_and_unsafe_output_is_dropped(

@@ -282,6 +282,13 @@ API 本身不保存 session；網站的版本衝突、到期與 session 所有�
   only、no、without 時，整句丟棄：排他或否定的格式說法需要完整的格式證據，也等於
   回答格式條件。「無」只在後面接英數字、「其他」「任何」「格式」或「法」時才算否定，
   因此「無人機」「無脊椎」不受影響。
+- metadata 只記錄期間，無法證明資料連續或仍在更新，所以含「至今」「迄今」「持續」
+  「每年」「逐年」「長期連續」或 ongoing、continuous、every year、to date、up to now
+  的句子一律丟棄。所引用的資料集中有任何一筆沒有記錄涵蓋期間結束（`coverage.end`
+  為 `null`）時，沒有結束年份的起始說法也丟棄，例如「自 X 年起」「從 X 年開始」
+  「X 年以來」「X 年以後」、since X、X onwards；同一說法接著寫出結束年份（「自 X 年起
+  至 Y 年」）時保留，Y 仍須通過數字檢查。提示詞也說明 `null` 表示未記錄結束，要求
+  模型只寫已記錄的範圍。
 - 回應的 `status` 為 `ok`（`sentences` 至少一句）、`none`（沒有通過檢查的句子，
   HTTP 200）或 `unavailable`（模型失敗、逾時或請求的資料集不可用，HTTP 503）。
   `sentences[].sources` 是 `dataset_ids` 中的 1-based 位置，已排序且不重複。
