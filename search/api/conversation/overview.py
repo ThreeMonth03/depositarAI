@@ -17,6 +17,7 @@ import unicodedata
 
 from search.catalog.formats import EXTENSION_FORMATS
 from search.planning.model import LocalPlanner
+from search.planning.predicates import date_bounds
 from search.serialization import strict_json
 from ..shared.catalog import sealed_bundle, withdrawals
 from ..shared.config import Settings
@@ -216,16 +217,50 @@ _CLAUSE = re.compile(r"[^,;。!?]+")
 # Metadata records a period, never that collection was continuous or goes
 # on, so these claims are always dropped.
 _ONGOING = re.compile(
-    r"至今|迄今|持續|每年|逐年|長期連續|(?<![a-z])(?:ongoing|continuous(?:ly)?"
-    r"|every\s+year|to\s+date|up\s+to\s+now)(?![a-z])",
-    re.IGNORECASE,
+    r"至今|迄今|持續|每年|逐年|長期連續|不間斷|不中斷"
+    r"|連續\s*(?:觀測|監測|調查|採樣|蒐集|收集|記錄|紀錄|更新|涵蓋|多年"
+    r"|[0-9〇零一二三四五六七八九十百兩]+\s*年)"
+    r"|\b(?:ongoing|continuous(?:ly)?|uninterrupted|annually|yearly"
+    r"|every\s+year|consecutive\s+years|to\s+date|to\s+the\s+present"
+    r"|up\s+to\s+now)\b",
+    re.IGNORECASE | re.ASCII,
 )
-# A start without an end in the same phrase reads as "up to now".
+_HAN_YEAR = (
+    r"(?:[一二][〇零一二三四五六七八九]{3}"
+    r"|[一二兩]千[〇零一二三四五六七八九十百兩]{0,6})"
+)
+_GREGORIAN_YEAR = r"(?:1[89]|2[01])[0-9]{2}"
+_MEASUREMENT = (
+    r"(?:[.,][0-9]+)?\s*(?:公[里尺分釐厘頃]|毫[米克]|[奈微]米|英尺"
+    r"|平方|立方|[米筆件人個組條點份株隻]"
+    r"|(?:km|cm|mm|nm|um|μm|m[23]?|ft|mi|kg|mg|g|ha)(?![a-z0-9]))"
+)
+_YEAR = (
+    rf"(?<![a-z0-9])(?:{_GREGORIAN_YEAR}|{_HAN_YEAR})"
+    rf"(?![a-z0-9]|{_MEASUREMENT})"
+)
+_DATE_TAIL = r"(?:[-/.][0-9]{1,2}(?![0-9])){0,2}"
+_DATE_END = rf"(?:\s*年(?:\s*[0-9]+\s*月(?:\s*[0-9]+\s*日)?)?|{_DATE_TAIL})"
+_DATE_PART = re.compile(r"[0-9]+")
+_YEAR_RANGE = re.compile(
+    rf"(?:(?P<between>\bbetween\s+))?(?P<first>{_YEAR})"
+    rf"(?P<first_tail>{_DATE_END})\s*"
+    r"(?:(?:起|開始)\s*,?\s*)?"
+    r"(?(between)\band\b|(?:[-–—−~至到迄]|\b(?:to|through|until)\b))\s*"
+    rf"(?:(?P<last>{_YEAR})(?P<last_tail>{_DATE_END})"
+    r"|(?P<short>[0-9]{1,2}\s*(?:月(?:\s*[0-9]+\s*日)?|日)))",
+    re.IGNORECASE | re.ASCII,
+)
+_START_DATE = rf"(?:\d[\d\s年月日./-]*|{_HAN_YEAR}\s*年?\s*)"
+# A start without an end in the same phrase reads as "up to now". The
+# lookahead also keeps closed short-year and month/day phrases neutral.
 _SINCE = re.compile(
-    r"(?:(?:自|從)\s*\d[\d\s年月日./-]*(?:起|開始|以來)"
-    r"|\d[\d\s年月日./-]*年\s*(?:起|以來|以後))(?![,\s]*(?:至|到|迄)\s*\d)"
-    r"|(?<![a-z])since\s+(?:the\s+)?\d|\d\s*onwards?(?![a-z])",
-    re.IGNORECASE,
+    rf"(?:(?:自|從)\s*(?:民國\s*)?{_START_DATE}(?:起|開始|以來)"
+    rf"|(?:\d[\d\s年月日./-]*|{_HAN_YEAR}\s*)年\s*(?:起|以來|以後))"
+    r"(?![,\s]*(?:至|到|迄)\s*\d)"
+    rf"|\b(?:since|starting\s+in|beginning\s+in)\s+(?:the\s+)?(?:\d|{_HAN_YEAR})"
+    r"|\d\s*onwards?\b",
+    re.IGNORECASE | re.ASCII,
 )
 # Sentences that answer the request instead of describing datasets: a
 # comparison conclusion, or a statistic stated as a value. Grounded numbers
@@ -248,8 +283,9 @@ _STATED_VALUE = re.compile(
 )
 # Calendar numbers; any other number may be the value a question asked for.
 _DATE_NUMBER = re.compile(
-    r"(?<!\d)(?:(?:1[89]|2[01])\d{2}(?:[-/.]\d{1,2}){0,2}"
-    r"|\d{1,4}\s*年|\d{1,2}\s*(?:月|日|號))(?!\d)"
+    rf"(?<!\d)(?:{_GREGORIAN_YEAR}(?!{_MEASUREMENT})(?:[-/.]\d{{1,2}}){{0,2}}"
+    r"|\d{1,4}\s*年|\d{1,2}\s*(?:月|日|號))(?!\d)",
+    re.IGNORECASE,
 )
 
 
@@ -448,7 +484,7 @@ def _format_matches(text):
             yield match
 
 
-def _omit_formats(text, matches):
+def _omit_matches(text, matches):
     parts = []
     start = 0
     for match in matches:
@@ -479,12 +515,99 @@ def _formats_supported(text, matches, offered):
     )
 
 
-def _coverage_supported(text, open_ended):
-    """Whether a sentence claims neither ongoing coverage nor, when a cited
-    dataset records no coverage end, an open-ended start."""
-    return not _ONGOING.search(text) and not (
-        open_ended and _SINCE.search(text)
+def _year_value(text):
+    return int(text) if text.isascii() else int(_han_value(text))
+
+
+_DateSpan = tuple[tuple[int, ...], tuple[int, ...]]
+
+
+def _date_span(start, end):
+    """Validate both endpoints and keep only their stated components."""
+    try:
+        low = date_bounds(start)[0]
+        high = date_bounds(end)[1]
+    except ValueError:
+        return None
+    if low <= high:
+        return tuple(map(int, start.split("-"))), tuple(
+            map(int, end.split("-"))
+        )
+
+
+def _matched_span(match, first, last):
+    first_tail = _DATE_PART.findall(match["first_tail"])
+    short = match["short"]
+    last_tail = _DATE_PART.findall(short or match["last_tail"])
+    if short and "月" not in short:
+        if not first_tail:
+            return None
+        last_tail.insert(0, first_tail[0])
+    return _date_span(
+        "-".join([str(first), *first_tail]), "-".join([str(last), *last_tail])
     )
+
+
+def _date_ranges(text):
+    """Find Gregorian ranges, including invalid dates in recognised shapes."""
+    for match in _YEAR_RANGE.finditer(text):
+        first = _year_value(match["first"])
+        last = _year_value(match["last"]) if match["last"] else first
+        if 1800 <= first <= 2199 and 1800 <= last <= 2199:
+            yield match, _matched_span(match, first, last)
+
+
+def _matches_precision(claim, recorded):
+    return recorded is not None and all(
+        endpoint == evidence[: len(endpoint)]
+        for endpoint, evidence in zip(claim, recorded)
+    )
+
+
+def _range_supported(span, item):
+    if _matches_precision(span, item.declared_span) or any(
+        _matches_precision(span, stated) for stated in item.stated_ranges
+    ):
+        return True
+    start, end = span
+    return (
+        len(start) == len(end) == 1
+        and end[0] - start[0] < len(item.file_years)
+        and all(
+            year in item.file_years for year in range(start[0], end[0] + 1)
+        )
+    )
+
+
+def _open_start_supported(item):
+    """An open start requires recorded bounds and no conflicting years."""
+    if item.declared_span is None:
+        return False
+    start, end = (endpoint[0] for endpoint in item.declared_span)
+    years = [year for year in item.file_years if year >= start]
+    if not years:
+        return True
+    last = max(years)
+    return last <= end and last - min(years) < len(years)
+
+
+def _text_without_supported_ranges(text, cited):
+    """Remove verified spans from the number check, or reject the claim."""
+    if _ONGOING.search(text):
+        return None
+    matches = []
+    for match, span in _date_ranges(text):
+        if span is None or not any(
+            _range_supported(span, item) for item in cited
+        ):
+            return None
+        matches.append(match)
+    remaining = _omit_matches(text, matches)
+    if _SINCE.search(remaining) and not all(
+        _open_start_supported(item) for item in cited
+    ):
+        return None
+    return remaining
 
 
 def answers_request(text, question):
@@ -505,7 +628,9 @@ class _Evidence(NamedTuple):
     text: str
     numbers: set
     formats: set
-    open_ended: bool
+    declared_span: _DateSpan | None
+    stated_ranges: set[_DateSpan]
+    file_years: frozenset[int]
     folded: str
     words: frozenset
 
@@ -547,6 +672,14 @@ def _evidence(item):
     ]
     text = " ".join(segments)
     folded = _fold(text)
+    stated_ranges = {
+        span
+        for field in ("title", "description")
+        for segment in _SEGMENT.split(_normalized(item.get(field, "")))
+        if not _ADDRESSED.search(segment)
+        for _match, span in _date_ranges(segment)
+        if span is not None
+    }
     return _Evidence(
         text=text,
         # The model reads each dataset's position number in its input, so
@@ -555,7 +688,11 @@ def _evidence(item):
         formats={
             name for label in item["formats"] if (name := _label_format(label))
         },
-        open_ended=item["coverage"]["end"] in (None, ""),
+        declared_span=_date_span(
+            item["coverage"]["start"], item["coverage"]["end"]
+        ),
+        stated_ranges=stated_ranges,
+        file_years=frozenset(item.get("file_years", ())),
         folded=folded,
         words=frozenset(_stem(word) for word in _LATIN.findall(folded)),
     )
@@ -631,23 +768,22 @@ def _grounded(checked, cited):
     characters, formats, coverage claims and content.
 
     A sentence citing several datasets may use a number, format or word any
-    of them has, but one cited dataset without a recorded end leaves a
-    start open-ended.
+    of them has. A date range needs evidence from one dataset.
     """
     text = "".join(item.text for item in cited)
     formats = list(_format_matches(checked))
+    remaining = _text_without_supported_ranges(checked, cited)
     return (
-        _numbers(checked) <= set().union(*(item.numbers for item in cited))
+        remaining is not None
+        and _numbers(remaining)
+        <= set().union(*(item.numbers for item in cited))
         and not any(
             _rare(char) and char not in text for char in _HAN.findall(checked)
         )
         and _formats_supported(
             checked, formats, set().union(*(item.formats for item in cited))
         )
-        and _coverage_supported(
-            checked, any(item.open_ended for item in cited)
-        )
-        and _supported(_omit_formats(checked, formats), cited)
+        and _supported(_omit_matches(checked, formats), cited)
     )
 
 
