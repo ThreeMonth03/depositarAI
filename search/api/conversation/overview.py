@@ -3,8 +3,10 @@
 The model sees only metadata read from the sealed catalog for datasets a turn
 already returned. Its sentences are untrusted: each one must cite those
 datasets, stay plain text, use only numbers present in the metadata it cites,
-name only formats in their format lists and claim no coverage the metadata
-does not record. A sentence failing any check is dropped rather than repaired.
+name only formats in their format lists, claim no coverage the metadata
+does not record and describe datasets rather than answer the request with
+a value or a comparison. A sentence failing any check is dropped rather
+than repaired.
 """
 
 import json
@@ -17,6 +19,7 @@ from search.serialization import strict_json
 from ..shared.catalog import sealed_bundle, withdrawals
 from ..shared.config import Settings
 from ..shared.model_transport import ModelTransport
+from . import cues
 from .contract import OverviewRequest
 
 PROMPT = (
@@ -39,6 +42,9 @@ PROMPT = (
     "file_years lists the years resource file names show. When they differ "
     "from\ncoverage, say which years the file names show, never one "
     "continuous range.\n"
+    "Never state a measured value, total or average, or which place or "
+    "dataset is\nbetter, higher or lower; when the request asks for one, say "
+    "which datasets may\ncontain the data.\n"
     "Each sentence lists in sources the numbers of the datasets it "
     "describes. The\ndatasets were already judged relevant to the request, "
     "so write at least one\nsentence."
@@ -89,6 +95,30 @@ _SINCE = re.compile(
     r"|\d[\d\s年月日./-]*年\s*(?:起|以來|以後))(?![,\s]*(?:至|到|迄)\s*\d)"
     r"|(?<![a-z])since\s+(?:the\s+)?\d|\d\s*onwards?(?![a-z])",
     re.IGNORECASE,
+)
+# Sentences that answer the request instead of describing datasets: a
+# comparison conclusion, or a statistic stated as a value. Grounded numbers
+# do not make such an answer acceptable.
+_CONCLUSION = re.compile(
+    r"(?:比較|比较|較|较|更)(?:好|佳|差|優|优|高|低|多|少|乾淨|干净|嚴重|严重)"
+    r"|優於|优于|劣於|劣于|勝過|胜过|不如|好於|好于|差於|差于"
+    r"|\b(?:better|worse|higher|lower|cleaner)\b[^,.;]{0,30}?\bthan\b"
+    r"|\b(?:outperforms?|superior\s+to|inferior\s+to)\b",
+    re.IGNORECASE,
+)
+_STATED_VALUE = re.compile(
+    r"(?:平均|均值|總和|总和|總計|总计|合計|合计|累計|累计|加總|加总|中位數|中位数"
+    r"|最大值|最小值|最高|最低|標準差|标准差)[^,.;:。]{0,16}?"
+    r"(?:為|为|是|約|约|達|达|=|:)\s*(?:約|约|大約|大约)?\s*[-+]?\d"
+    r"|\b(?:average|mean|median|total|sum|maximum|minimum|highest|lowest)\b"
+    r"[^,.;]{0,30}?\b(?:is|was|were|of|reached)\s+"
+    r"(?:about\s+|approximately\s+|around\s+)?[-+]?\d",
+    re.IGNORECASE,
+)
+# Calendar numbers; any other number may be the value a question asked for.
+_DATE_NUMBER = re.compile(
+    r"(?<!\d)(?:(?:1[89]|2[01])\d{2}(?:[-/.]\d{1,2}){0,2}"
+    r"|\d{1,4}\s*年|\d{1,2}\s*(?:月|日|號))(?!\d)"
 )
 
 
@@ -209,12 +239,26 @@ def _coverage_supported(text, open_ended):
     )
 
 
-def checked_sentences(value, datasets):
+def answers_request(text, question):
+    """Whether a checked sentence answers instead of describing datasets.
+
+    :param text: the NFKC sentence without model citations.
+    :param question: whether the request asks for a value or comparison;
+        then any number other than a date may be that value.
+    """
+    if _CONCLUSION.search(text) or _STATED_VALUE.search(text):
+        return True
+    return question and bool(re.search(r"\d", _DATE_NUMBER.sub("", text)))
+
+
+def checked_sentences(value, datasets, *, question=False):
     """Keep only cited, plain sentences whose numbers, formats and coverage
-    claims the metadata they cite supports.
+    claims the metadata they cite supports, and that do not answer the
+    request.
 
     :param value: the model's parsed output.
     :param datasets: the model's input datasets, in source order.
+    :param question: whether the request asks for a value or comparison.
     :return: at most three ``{"text", "sources"}`` sentences.
     :raises ValueError: when the output is not the requested object.
     """
@@ -257,6 +301,7 @@ def checked_sentences(value, datasets):
             or not _COMPLETE.search(checked)
             or _UNSAFE.search(checked)
             or _DATASET_NUMBER.search(checked)
+            or answers_request(checked, question)
         ):
             continue
         sources = sorted(set(sources))
@@ -316,7 +361,9 @@ def generate(payload, planner=None, settings=None):
     if result["status"] != "ok":
         return {"status": "unavailable", "sentences": [], "model_ms": 0.0}
     sentences = checked_sentences(
-        strict_json(result["visible_output"].encode()), datasets
+        strict_json(result["visible_output"].encode()),
+        datasets,
+        question=cues.read(request.query).value_question,
     )
     return {
         "status": "ok" if sentences else "none",

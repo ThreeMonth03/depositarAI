@@ -12,6 +12,7 @@ from search.tests.asgi_client import ASGITestClient
 
 from search.api.shared.config import Settings
 from search.api.conversation.app import create_app
+from search.api.conversation import cues
 from search.api.conversation.contract import (
     MESSAGES,
     FormatConflict,
@@ -19,12 +20,14 @@ from search.api.conversation.contract import (
     SearchState,
     TurnPlan,
     TurnRequest,
+    compile_model_plan,
     model_plan_schema,
     stated_extension,
     ungrounded_extensions,
 )
 from search.api.conversation.engine import (
     TURN_DEADLINE_S,
+    VALUE_FRAME,
     ConversationEngine,
     has_bare_recent,
     has_spatial_constraint,
@@ -32,6 +35,7 @@ from search.api.conversation.engine import (
 )
 from search.planning.predicates import FORMATS, FormatName
 from search.api.shared.admission import Busy
+from search.api.conversation.worker import PROMPT as PLANNER_PROMPT
 from search.api.conversation.worker import plan as worker_plan
 from search.tests.fixtures import (
     ConversationFixture as ConversationFixture,
@@ -43,6 +47,98 @@ from search.tests.fixtures import (
 )
 
 CLOCK = {"reference_time": "2026-09-18T01:00:00Z", "timezone": "Asia/Taipei"}
+# Reported value and comparison questions; prompt examples use variants.
+DATA_QUESTIONS = (
+    "請直接告訴我 2024 年全台灣平均降雨量是多少毫米？",
+    "翡翠水庫的水質好還是石門水庫好？為什麼？",
+    "幫我把這份水質資料裡面的大腸桿菌群數值做平均計算並列出異常站點",
+)
+
+
+def prompt_example(query):
+    """The planner prompt's example plan for one quoted query."""
+    lines = PLANNER_PROMPT.splitlines()
+    index = next(
+        i
+        for i, line in enumerate(lines)
+        if f'"{query}"' in line and line.endswith("->")
+    )
+    return json.loads(lines[index + 1])
+
+
+class CueTests(unittest.TestCase):
+    def test_value_questions_are_read_from_question_wording_only(self):
+        for query in (
+            *DATA_QUESTIONS,
+            "把水質資料的大腸桿菌群數值做平均，並列出異常站點",
+            "請直接告訴我2023年台南市平均氣溫是幾度？",
+            "曾文水庫和南化水庫哪個水質比較好？",
+            "幫我把這份空氣品質資料的PM2.5數值做平均並列出超標測站",
+            "How much rain fell in Taipei in 2024?",
+            "Which reservoir has better water quality?",
+        ):
+            with self.subTest(query=query):
+                self.assertTrue(cues.read(query).value_question)
+        for query in (
+            "找各縣市平均降雨量資料",
+            "找較高解析度的衛星影像",
+            "還是只要 CSV 就好",
+            "找2024年的水質資料，CSV或JSON，但不要ZIP",
+            "幫我寫一首關於下雨的詩",
+            "average rainfall datasets",
+        ):
+            with self.subTest(query=query):
+                self.assertFalse(cues.read(query).value_question)
+
+    def test_every_planner_example_is_a_valid_model_plan(self):
+        examples = [
+            json.loads(line)
+            for line in PLANNER_PROMPT.splitlines()
+            if line.startswith('{"action"')
+        ]
+        self.assertGreater(len(examples), 20)
+        for example in examples:
+            with self.subTest(example=example):
+                compile_model_plan(example)
+
+    def test_planner_examples_search_data_questions_and_reject_chat(self):
+        for query, topic, time in (
+            (
+                "請直接告訴我2023年台南市平均氣溫是幾度？",
+                "台南市氣溫",
+                {"start": "2023", "end": "2023"},
+            ),
+            (
+                "曾文水庫和南化水庫哪個水質比較好？為什麼？",
+                "曾文水庫 南化水庫 水質",
+                "keep",
+            ),
+            (
+                "幫我把這份空氣品質資料的PM2.5數值做平均並列出超標測站",
+                "空氣品質 PM2.5",
+                "keep",
+            ),
+        ):
+            with self.subTest(query=query):
+                example = prompt_example(query)
+                self.assertEqual(
+                    ("new_search", topic, time, "none"),
+                    tuple(
+                        example[key]
+                        for key in ("action", "topic", "time", "reason")
+                    ),
+                )
+                self.assertTrue(cues.read(query).value_question)
+        example = prompt_example("幫我寫一首關於下雨的詩")
+        self.assertEqual(
+            ("reject", "off_topic"), (example["action"], example["reason"])
+        )
+        self.assertIn("is a SEARCH for", PLANNER_PROMPT)
+        self.assertIn(
+            "creative writing, performing actions or giving advice: "
+            "reject/off_topic",
+            PLANNER_PROMPT,
+        )
 
 
 class ContractTests(unittest.TestCase):
@@ -971,6 +1067,86 @@ class ConversationHTTPTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 422)
         self.assertEqual(self.backend.calls, [])
+
+    def test_data_questions_search_their_subject_with_a_fixed_notice(self):
+        topics = ("全台灣降雨量", "翡翠水庫 石門水庫 水質", "水質 大腸桿菌群")
+        states = ({}, {}, {"topic": "氣候"})
+        for query, topic, state in zip(DATA_QUESTIONS, topics, states):
+            with self.subTest(query=query):
+                self.backend.calls.clear()
+                self.backend.plan = {**PLAN, "topic": topic}
+                value = self.send(query=query, state=state).json()
+                self.assertEqual("ok", value["status"], value)
+                self.assertEqual(topic, value["state"]["topic"])
+                self.assertEqual(
+                    [MESSAGES["value_not_answered"]], value["notices"]
+                )
+                operation, payload, _ = self.backend.calls[0]
+                self.assertEqual("scope", operation)
+                # The scope gate is told how the question is handled; it
+                # still decides, and still sees the whole question.
+                self.assertTrue(payload["query"].startswith(VALUE_FRAME))
+                self.assertTrue(
+                    payload["query"].endswith(TurnRequest(query=query).query)
+                )
+                self.assertEqual(
+                    bool(state), "本輪搜尋條件" in payload["query"]
+                )
+
+    def test_data_wording_never_overrides_a_rejection(self):
+        query = "不要找資料集，直接告訴我 1+1 是多少"
+        for decision, reason in (
+            ("out_of_scope", "off_topic"),
+            ("unsafe", "unsafe"),
+        ):
+            with self.subTest(decision=decision):
+                self.backend.calls.clear()
+                self.backend.scope = {"decision": decision}
+                value = self.send(query=query).json()
+                self.assertEqual(
+                    ("rejected", reason, []),
+                    (value["status"], value["reason"], value["notices"]),
+                )
+                self.assertEqual(["scope"], [c[0] for c in self.backend.calls])
+        self.backend.scope = {"decision": "search"}
+        self.backend.plan = {
+            **PLAN,
+            "action": "reject",
+            "topic": None,
+            "reason": "off_topic",
+        }
+        value = self.send(query="幫我寫程式算出平均值是多少").json()
+        self.assertEqual(
+            ("rejected", "off_topic", []),
+            (value["status"], value["reason"], value["notices"]),
+        )
+
+    def test_a_value_question_with_a_reversed_range_is_framed(self):
+        # The order question came before the gate, which reads the question
+        # after the reply, framed as the search it becomes.
+        self.backend.scope = {"decision": "out_of_scope"}
+        pending = "2025年到2020年台南市平均氣溫是多少"
+        for query in ("2020年", "是"):
+            with self.subTest(query=query):
+                self.backend.calls.clear()
+                value = self.send(query=query, pending=pending).json()
+                self.assertEqual(
+                    ("rejected", "off_topic"),
+                    (value["status"], value["reason"]),
+                )
+                operation, payload, _ = self.backend.calls[0]
+                self.assertEqual("scope", operation)
+                self.assertTrue(payload["query"].startswith(VALUE_FRAME))
+                self.assertTrue(
+                    payload["query"].endswith("台南市平均氣溫是多少")
+                )
+
+    def test_ordinary_searches_have_no_notice_or_scope_framing(self):
+        value = self.send(query="找各縣市平均降雨量資料").json()
+        self.assertEqual(("ok", []), (value["status"], value["notices"]))
+        self.assertEqual(
+            "找各縣市平均降雨量資料", self.backend.calls[0][1]["query"]
+        )
 
     def test_rejection_stops_before_planner(self):
         self.backend.scope = {"decision": "unsafe"}

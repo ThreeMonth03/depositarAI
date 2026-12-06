@@ -111,8 +111,8 @@ API = (
     )
     | _paths(
         "search/api/conversation/",
-        "__init__.py app.py calendar.py contract.py engine.py overview.py "
-        "time.py worker.py",
+        "__init__.py app.py calendar.py contract.py cues.py engine.py "
+        "overview.py time.py worker.py",
     )
     | _paths(
         "search/api/retrieval/",

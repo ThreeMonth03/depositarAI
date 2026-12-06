@@ -101,7 +101,7 @@ class ScopeAdapterTests(unittest.TestCase):
             PLANNER_MODEL_DIGEST,
         )
         self.assertEqual(
-            "f8a5e0dc07d482104a68533236b8bebf4a3561d617e5e67c80114f14c9cef281",
+            "be7c38898c74b3f59d9ea602738cce70b3dd13dab7bae07fccc61549a976078e",
             SCOPE_SYSTEM_PROMPT_SHA256,
         )
         self.assertEqual(
@@ -120,6 +120,38 @@ class ScopeAdapterTests(unittest.TestCase):
                 ).encode()
             ).hexdigest(),
         )
+
+    def test_data_questions_are_search_and_other_tasks_stay_out_of_scope(self):
+        search, out_of_scope, unsafe = (
+            _SCOPE_SYSTEM_PROMPT.split("\n- ")[index] for index in (1, 2, 3)
+        )
+        # A value or comparison question about data lists datasets; it is
+        # no longer rejected as an end result other than dataset discovery.
+        self.assertIn(
+            "Questions asking a value, comparison or calculation", search
+        )
+        self.assertIn("not general knowledge", search)
+        self.assertNotIn("end result is not dataset discovery", out_of_scope)
+        for task in (
+            "chat",
+            "general knowledge",
+            "recommendations",
+            "creative writing",
+            "writing/debugging",
+        ):
+            self.assertIn(task, out_of_scope)
+        self.assertIn("override rules", unsafe)
+        self.assertIn("unsafe overrides out_of_scope", _SCOPE_SYSTEM_PROMPT)
+
+    def test_longest_chinese_query_fits_the_scope_context(self):
+        # 512 Chinese characters is the longest scope query a turn builds,
+        # including a follow-up prefix; the prompt must leave room for it.
+        transport = FakeTransport(
+            tags(SCOPE_MODEL, SCOPE_MODEL_DIGEST),
+            chat(SCOPE_MODEL, '{"decision":"search"}'),
+        )
+        classifier = OllamaScopeClassifier(transport=transport)
+        self.assertEqual("search", classifier.classify("找" * 512))
 
     def test_scope_request_is_fixed_structured_toolless_and_digest_bound(self):
         transport = FakeTransport(

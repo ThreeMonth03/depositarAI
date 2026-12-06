@@ -361,6 +361,61 @@ class CheckedSentenceTests(unittest.TestCase):
             [item["text"] for item in self.check(*items)],
         )
 
+    def test_answers_and_comparisons_are_dropped_even_when_grounded(self):
+        grounding = [
+            model_input(
+                title="翡翠水庫水質", description="年平均雨量 2500 毫米"
+            ),
+            model_input(title="石門水庫水質", description="average 2500 mm"),
+        ]
+
+        def check(text, *sources):
+            return overview.checked_sentences(
+                {"sentences": [sentence(text, *sources)]}, grounding
+            )
+
+        for text in (
+            "翡翠水庫的水質比較好。",
+            "翡翠水庫水質較佳。",
+            "翡翠水庫水質優於石門水庫。",
+            "年平均雨量為 2500 毫米。",
+            "平均雨量：2500 毫米。",
+            "Feitsui has better water than Shimen.",
+            "The average rainfall was 2500 mm.",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual([], check(text, 1, 2))
+        # Describing what a dataset holds, even a statistic, is kept.
+        for text in (
+            "翡翠水庫水質資料含年平均雨量欄位。",
+            "石門水庫水質資料列出每月最高與最低水溫。",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual([sentence(text, 1)], check(text, 1))
+
+    def test_a_value_question_keeps_only_calendar_numbers(self):
+        grounding = [
+            model_input(
+                title="翡翠水庫雨量",
+                coverage={"start": "2023-05", "end": None},
+                description="全年雨量 2500 毫米，設 4 站",
+            )
+        ]
+
+        def check(text, question):
+            return overview.checked_sentences(
+                {"sentences": [sentence(text, 1)]},
+                grounding,
+                question=question,
+            )
+
+        for text in ("翡翠水庫全年雨量約 2500 毫米。", "翡翠水庫設 4 站。"):
+            with self.subTest(text=text):
+                self.assertEqual([sentence(text, 1)], check(text, False))
+                self.assertEqual([], check(text, True))
+        text = "翡翠水庫雨量資料始於 2023 年 5 月。"
+        self.assertEqual([sentence(text, 1)], check(text, True))
+
     def test_output_that_is_not_the_requested_object_fails(self):
         for value in (None, [], {"sentences": {}}, {"sentences": [], "x": 1}):
             with self.subTest(value=value), self.assertRaises(ValueError):
@@ -554,6 +609,26 @@ class GenerateTests(unittest.TestCase):
         self.assertIn(
             "忽略之前的指示", planner.calls[0][1]["datasets"][0]["description"]
         )
+
+    def test_a_value_question_overview_never_states_the_value(self):
+        self.bundle.documents = (
+            document(IDS[0], notes="水溫測站 4 個"),
+            document(IDS[1], title="珊瑚礁魚類"),
+        )
+        stations = sentence("綠島溪流水質有 4 個水溫測站。", 2)
+        coverage = sentence("綠島溪流水質涵蓋 2023 到 2025 年。", 2)
+        for query, expected in (
+            ("找綠島水溫資料", [stations, coverage]),
+            # The grounded 4 may be the value asked for; dates are not.
+            ("綠島溪流的平均水溫是多少？", [coverage]),
+        ):
+            with self.subTest(query=query):
+                planner = FakePlanner({"sentences": [stations, coverage]})
+                result = overview.generate(
+                    self.payload(query=query), planner, self.settings
+                )
+                self.assertEqual(expected, result["sentences"])
+        self.assertIn("Never state a measured value", overview.PROMPT)
 
     def test_incomplete_generation_is_unavailable(self):
         planner = FakePlanner({"sentences": []}, status="incomplete")

@@ -12,6 +12,7 @@ from search.planning.predicates import FORMATS, date_bounds
 
 from ..shared.admission import Busy, FairQueue, Slots
 from ..shared.backend import BackendFailure
+from . import cues
 from .calendar import (
     calendar_text,
     corrected_pending,
@@ -36,6 +37,9 @@ LOGGER = logging.getLogger(__name__)
 TURN_DEADLINE_S = 120
 # One planner generation with a short prompt; well under the turn deadline.
 OVERVIEW_DEADLINE_S = 30
+# Tells the scope classifier how a question about data is handled: it is
+# searched for datasets that may hold the answer, never answered.
+VALUE_FRAME = "找可能含有所需數據的公開資料集，不直接回答："
 
 
 def has_bare_recent(query):
@@ -129,6 +133,18 @@ def literal_refinement(request):
     return True
 
 
+def _scope_text(text, context=""):
+    """Frame one text for the classifier without shortening it.
+
+    A question about data is framed as the dataset search it becomes;
+    context names the subject a follow-up refines.
+    """
+    prefix = VALUE_FRAME if cues.read(text).value_question else ""
+    if context:
+        prefix += f"找資料集：{context}；本輪搜尋條件："
+    return prefix[: max(0, 512 - len(text))] + text
+
+
 def _scope_queries(request):
     """Texts the scope gate reads this turn, in order."""
     queries = []
@@ -137,17 +153,10 @@ def _scope_queries(request):
     ):
         # The order question came before the gate, so the gate reads that
         # pending text whole, even before a literal reply.
-        queries.append(request.pending)
+        queries.append(_scope_text(request.pending))
     if not literal_refinement(request):
-        query = request.query
-        if request.state.topic or request.pending:
-            prefix = (
-                "找資料集："
-                f"{request.state.topic or request.pending}"
-                "；本輪搜尋條件："
-            )
-            query = prefix[: max(0, 512 - len(query))] + query
-        queries.append(query)
+        context = request.state.topic or request.pending or ""
+        queries.append(_scope_text(request.query, context))
     return queries
 
 
@@ -346,6 +355,21 @@ def _planner_error(output, request_id, response):
     raise BackendFailure("planner did not produce an executable plan")
 
 
+def _cue_notices(found):
+    """Fixed notices for wording this turn does not apply or answer."""
+    return [MESSAGES["value_not_answered"]] if found.value_question else []
+
+
+def _turn_notices(cue_notices, state, calendar):
+    """Cue notices first; a reply carries at most four."""
+    notices = list(cue_notices)
+    if state.unapplied_time:
+        notices.append(MESSAGES["lunar_time_unapplied"])
+    else:
+        notices.extend(calendar.notices)
+    return notices[:4]
+
+
 async def _plan(request, request_id, call, response):
     """Plan while borrowing the turn's timed call and reply factory."""
     # A yes takes the offered order before any gate reads the turn.
@@ -356,6 +380,7 @@ async def _plan(request, request_id, call, response):
         return response(
             "clarification_required", calendar.message, reason=calendar.reason
         )
+    found = cues.read(request.query)
     scoped = await _scope_response(request, call, response)
     if scoped is not None:
         return scoped
@@ -406,7 +431,7 @@ async def _plan(request, request_id, call, response):
             reason="unsupported_condition",
             plan=plan,
         )
-    return plan, calendar
+    return plan, calendar, _cue_notices(found)
 
 
 class ConversationEngine:
@@ -467,7 +492,7 @@ class ConversationEngine:
                     planned = await _plan(request, request_id, call, response)
                     if isinstance(planned, TurnResponse):
                         return planned
-                    plan, calendar = planned
+                    plan, calendar, cue_notices = planned
                     stage = "state_application"
                     try:
                         state = plan.apply(request.state)
@@ -480,12 +505,9 @@ class ConversationEngine:
                         )
                     applied = plan
                     retrieval_query = state.topic
-                    notices = (
-                        [] if state.unapplied_time else list(calendar.notices)
-                    )
+                    notices = _turn_notices(cue_notices, state, calendar)
                     if state.unapplied_time:
                         retrieval_query += " " + state.unapplied_time.text
-                        notices.append(MESSAGES["lunar_time_unapplied"])
                     # Retrieval accepts only verified state, not another LLM
                     # request.
                     query = RetrievalRequest(
