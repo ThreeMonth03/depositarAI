@@ -97,8 +97,8 @@ reset 驗收，最後才啟動 TLS 與對應版本的 VM 前端。以後重跑�
 一般 API 搜尋不會執行該 host preflight。
 
 這不是整套產品的自動 update／rollback。停止模型容器可保留 exact container IDs，
-但重啟後 PID／StartedAt 改變，原 native 完成收據不會恢復；新候選停止後也沒有
-自動 resume／reseal。維護者須另外保存相容的 API／BFF／前端、修復後的模型容器
+但重啟後 PID／StartedAt 改變；`recover-runtime` 只恢復 gateway 路由中與待命的
+native release，不涵蓋此處的候選，新候選停止後也沒有自動 resume／reseal。維護者須另外保存相容的 API／BFF／前端、修復後的模型容器
 身分與驗收證據，安排人工回退，不刪除或改寫原收據。API 契約改動時，VM 前端
 與 API 必須配對切換／回退，維持暫停入口至驗收完成。
 

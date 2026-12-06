@@ -84,5 +84,64 @@ class ProcessIdentityTests(unittest.TestCase):
                         )
 
 
+class SuccessorTests(unittest.TestCase):
+    """A recovery maps exactly the attested containers and processes."""
+
+    def setUp(self):
+        self.rows = {
+            role: dict(row, Id=str(index) * 64)
+            for index, (role, row) in enumerate(rows().items(), 1)
+        }
+        self.roles = {role: self.rows[role] for role in ROLES[:3]}
+        self.sealed = process_identity.start_identity_sha256(self.roles)
+        for row in self.roles.values():
+            row["State"] = dict(row["State"], Pid=row["State"]["Pid"] + 50)
+        self.entry = {
+            "container_ids": {
+                role: row["Id"] for role, row in self.roles.items()
+            },
+            "observed_sha256": process_identity.observed_sha256(self.roles),
+            "sealed_sha256": self.sealed,
+        }
+
+    def identity(self, entries, by_role=None):
+        with process_identity.successors(entries):
+            return process_identity.start_identity_sha256(
+                self.roles if by_role is None else by_role
+            )
+
+    def test_attested_successor_reads_as_the_sealed_start(self):
+        self.assertNotEqual(
+            self.sealed, process_identity.start_identity_sha256(self.roles)
+        )
+        self.assertEqual(self.sealed, self.identity([self.entry]))
+        # The table applies only inside its context.
+        self.assertNotEqual(
+            self.sealed, process_identity.start_identity_sha256(self.roles)
+        )
+
+    def test_another_start_container_or_role_set_keeps_its_own_digest(self):
+        restarted = {
+            role: dict(row, State=dict(row["State"], Pid=1))
+            for role, row in self.roles.items()
+        }
+        moved = dict(self.roles)
+        moved[ROLES[0]] = dict(moved[ROLES[0]], Id="f" * 64)
+        fewer = {role: self.roles[role] for role in ROLES[:2]}
+        for name, by_role in (
+            ("restarted", restarted),
+            ("moved", moved),
+            ("fewer", fewer),
+        ):
+            with self.subTest(name=name):
+                self.assertEqual(
+                    process_identity.observed_sha256(by_role),
+                    self.identity([self.entry], by_role),
+                )
+                self.assertNotEqual(
+                    self.sealed, self.identity([self.entry], by_role)
+                )
+
+
 if __name__ == "__main__":
     unittest.main()

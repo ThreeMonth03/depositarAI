@@ -314,6 +314,35 @@ python3 scripts/depositarai.py restore-product \
 `restore-product` 不使用 `--config`，不載入映像或啟動服務；大型素材仍留在原包，
 須持續保留。真正移到另一台主機時，仍需重新準備主機與驗證部署。
 
+## 容器或主機重新啟動後
+
+主機重開、Docker daemon 重啟或 `docker restart` 後，Docker 依 `restart: unless-stopped`
+在同一批容器裡啟動新的程序。推論、release 與 gateway 的紀錄綁定原本的程序，之後的
+`start-release`、`prepare-gateway`、`switch-gateway` 等命令會拒絕；`status` 只讀本地
+紀錄，看不出這種情況。確認沒有其他操作正在進行後，在路由中版本的 clean checkout
+執行：
+
+```sh
+python3 scripts/depositarai.py --config "$product_config" recover-runtime
+```
+
+它先確認主機上正好是紀錄中的容器、映像與網路，再只啟動其中停止的容器（catalog、
+推論、release、gateway 的順序），重跑模型暖機、兩輪搜尋與經過網站的搜尋驗收，最後
+在 `state_root/runtime-epochs/` 寫入新的恢復紀錄；原紀錄與收據都不改寫，之後的命令
+依這份紀錄辨認重新啟動後的程序。成功時輸出 `status=runtime_recovered`，
+`recovered_layers` 列出程序改變的層；之後 `status` 為 `active_recorded`，並在
+`runtime_epoch` 顯示這次恢復。驗收會送出幾次真實搜尋，期間其他搜尋可能收到 429。
+沒有任何重新啟動時執行也安全，只是再驗收一次。
+
+出現不明的容器或 project、映像或網路改變、紀錄缺漏、切換未收尾或其他命令中斷時，
+命令在改動前拒絕。被 restart policy 自動重啟過的容器（例如 OOM 後）也會拒絕，須先
+查明原因，再以 `docker stop` 停下該容器後重新執行。需要停服務時，依
+[人工維護停用](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PRODUCT_LIFECYCLE.md#人工維護停用)
+以 Compose `stop` 停用，恢復時同樣執行 `recover-runtime`；`start-inference`、
+`start-release` 或 Compose `up`／`start` 不能代替它。硬體故障、GPU 裝置更換與
+state 目錄遺失不在此範圍。步驟與拒絕代碼見
+[重新啟動後恢復 runtime](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PRODUCT_LIFECYCLE.md#重新啟動後恢復-runtime)。
+
 ## 失敗時先看什麼
 
 1. 停止提交後續變更，保留 stderr、使用的 Git revision、私有設定與 state。
@@ -337,10 +366,9 @@ python3 scripts/depositarai.py restore-product \
 並要求恢復診斷；若無法確定指標是否發布，則為 `active_changed=null`。兩種情況都
 須核對實際路由；missing pointer 或 `active_changed=false` 也不表示沒有流量。
 
-已停止或重新啟動的容器沒有受支援的產品 restart／reseal 流程。需要隔離故障時，
-先核對 ownership、原 Compose 與沒有並行變更，再依上述參考人工停用；
-`start-inference`、`start-release` 不能當作 restart 命令。成功的後續操作也不會
-清除歷史失敗，`status` 與 `up-private` 仍可能要求診斷。
+容器或主機重新啟動後，依上文〈容器或主機重新啟動後〉執行 `recover-runtime`；
+`start-inference`、`start-release` 不能當作 restart 命令。成功的後續操作不會清除
+其他命令的歷史失敗，`status` 與 `up-private` 仍可能要求診斷。
 
 若 CLI 回報 Docker client 錯誤碼，依
 [錯誤碼說明](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PRODUCT_LIFECYCLE.md#共用-docker-client-錯誤碼)

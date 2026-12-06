@@ -34,6 +34,7 @@ _APP_DIRECTORIES = {
     "gateway",
     "gateway-standby",
     "gateway-switch",
+    "runtime-epochs",
 }
 _APP_RECORDS = {
     "image-candidate.json",
@@ -226,12 +227,14 @@ def _standby_evidence(store, names, active, reasons):
     return standby
 
 
-def classify_local_state(store, operations):
+def classify_local_state(store, operations, reasons=()):
     """Return a local summary; failed or ambiguous evidence requires
     recovery.
+
+    :param reasons: recovery reasons the caller already found.
     """
     names = set(os.listdir(store.fd))
-    reasons = set()
+    reasons = set(reasons)
     for status, reason in (
         ("started", "operation_incomplete"),
         ("failed", "operation_failed"),

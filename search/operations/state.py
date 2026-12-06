@@ -38,6 +38,7 @@ OPERATIONS = frozenset(
         "prepare-gateway",
         "activate-gateway",
         "switch-gateway",
+        "recover-runtime",
         "stop-gateway",
         "stop-release",
         "stop-inference",
