@@ -1906,6 +1906,8 @@ def refresh_catalog(
     *,
     max_missing=None,
     max_changed=None,
+    allow_inference_outage=False,
+    deadline_seconds=None,
     max_passes=16,
     wall_seconds=7200,
     profile_files=(),
@@ -1930,10 +1932,19 @@ def refresh_catalog(
 
     :param max_missing: most datasets one run may remove; default 20.
     :param max_changed: most datasets one run may change; default 200.
+    :param allow_inference_outage: allow stopping the site to replace
+        inference during manual maintenance.
+    :param deadline_seconds: optional seconds from entry by which the
+        release cutover and cleanup must fit.
     :param describe: maps a step's error to its fixed CLI code.
     """
     from search.operations import refresh
 
+    if deadline_seconds is not None and (
+        type(deadline_seconds) is not int or deadline_seconds <= 0
+    ):
+        raise ProductLifecycleError("product_refresh_deadline_invalid")
+    deadline = refresh.cutover_deadline(deadline_seconds)
     limits = (
         refresh.DEFAULT_MAX_MISSING if max_missing is None else max_missing,
         refresh.DEFAULT_MAX_CHANGED if max_changed is None else max_changed,
@@ -1944,6 +1955,8 @@ def refresh_catalog(
     options = {
         "repo_root": repo_root,
         "limits": limits,
+        "allow_inference_outage": allow_inference_outage,
+        "deadline": deadline,
         "max_passes": max_passes,
         "wall_seconds": wall_seconds,
         "profiles": {
@@ -1980,10 +1993,13 @@ def _refresh_locked(config, store, source_revision, run, options):
         "preflight",
         lambda: _refresh_preflight(config, store, source_revision, options),
     )
+    receipts = targets.get("receipts")
+    if receipts is not None and not _refresh_room(
+        config, store, run, receipts
+    ):
+        return run.finish("paused", reason="refresh_receipts_full")
     if targets["status"] == "paused":
         return run.finish("paused", reason=targets["reason"])
-    if not _refresh_room(config, store, run, targets["receipts"]):
-        return run.finish("paused", reason="refresh_receipts_full")
     decision, reason = _refresh_sync(
         config, store, source_revision, run, options
     )
@@ -2023,7 +2039,27 @@ def _refresh_locked(config, store, source_revision, run, options):
             **{key: runtime[key] for key in runtime if key != "gpu_runner"},
         ),
     )
-    to_stop = images["inference_slot"]["to_stop"]
+    return _refresh_cutover(
+        config, store, source_revision, run, targets, images, options
+    )
+
+
+def _refresh_cutover(
+    config, store, source_revision, run, targets, images, options
+):
+    from search.operations import refresh
+
+    inference_slot = images["inference_slot"]
+    to_stop = inference_slot["to_stop"]
+    if inference_slot["new_slot_required"] and (
+        to_stop is None or not options["allow_inference_outage"]
+    ):
+        return run.finish("paused", reason="refresh_inference_slot_changed")
+    if not refresh.cutover_fits(
+        options["deadline"], inference_outage=to_stop is not None
+    ):
+        return run.finish("paused", reason="refresh_cutover_deadline")
+    run.note(path="switch" if to_stop is None else "outage")
     for name, action in _refresh_steps(
         config,
         store,
@@ -2034,7 +2070,6 @@ def _refresh_locked(config, store, source_revision, run, options):
         run.step(name, action)
     return run.finish(
         "refreshed",
-        path="switch" if to_stop is None else "outage",
         replaced={
             "release": targets["release_slot"],
             "catalog": targets["catalog_slot"],
@@ -2051,6 +2086,13 @@ def _refresh_preflight(config, store, source_revision, options):
     reason = refresh.preflight(facts)
     if reason is not None:
         return {"status": "paused", "reason": reason}
+    reason = refresh.sync_pause(facts)
+    if reason is not None:
+        return {
+            "status": "paused",
+            "reason": reason,
+            "receipts": facts["receipts"],
+        }
     plan = _index_plan(
         store,
         facts["candidate"],
@@ -2121,7 +2163,7 @@ def _child_names(store, *path):
 
 
 def _refresh_room(config, store, run, receipts):
-    """Retire finished receipts when one run might not fit; True if it fits.
+    """Reserve receipts for sync and any stages that follow.
 
     The preflight already required a clean local state, so no failed or
     started receipt is moved away from an operator's attention.
@@ -2129,7 +2171,7 @@ def _refresh_room(config, store, run, receipts):
     from search.operations import refresh
     from search.operations.deployment import teardown
 
-    limit = MAX_OPERATIONS - refresh.RECEIPTS_PER_RUN
+    limit = MAX_OPERATIONS - 1 - refresh.RECEIPTS_AFTER_SYNC
     if receipts <= limit:
         return True
     run.step(
@@ -2193,7 +2235,7 @@ def _refresh_steps(config, store, source_revision, targets, options):
 
     With the same inference slot the new release starts beside the routed
     one and the gateway switches; the replaced release then stops and its
-    rollback window ends. A changed inference slot takes the outage order.
+    rollback window ends. Manual maintenance can opt into the outage order.
     """
     runtime = _refresh_runtime(options)
 

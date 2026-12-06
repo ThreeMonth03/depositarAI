@@ -12,8 +12,9 @@ gateway switches to it while both share the inference service.
    ``build-images``;
 3. when the inference slot stays: ``start-release``, ``prepare-gateway``
    and ``switch-gateway``, whose outage lasts seconds, then
-   ``stop-release --end-rollback`` for the replaced release; when the
-   inference slot changes, the outage order ``stop-gateway``,
+   ``stop-release --end-rollback`` for the replaced release. A changed
+   inference slot pauses by default; manual maintenance can opt into
+   the outage order ``stop-gateway``,
    ``stop-release``, ``stop-inference``, ``start-inference``,
    ``start-release``, ``prepare-gateway`` and ``activate-gateway``;
 4. ``stop-catalog`` on the slot the replaced release used.
@@ -26,6 +27,7 @@ module holds the decisions and the summary; it never observes Docker.
 from __future__ import annotations
 
 import time
+from time import monotonic_ns
 
 from search.operations.withdrawals import observed_at
 
@@ -34,9 +36,10 @@ SUMMARY = "catalog-refresh.json"
 DEFAULT_MAX_MISSING = 20
 DEFAULT_MAX_CHANGED = 200
 MAX_LIMIT = 100_000
-# Receipts of a refreshing run: sync, at most five more staging steps,
+# After sync: at most five more staging steps,
 # prepare-query, build-images, seven outage steps and stop-catalog.
-RECEIPTS_PER_RUN = 16
+RECEIPTS_AFTER_SYNC = 15
+_NS_PER_SECOND = 1_000_000_000
 OUTAGE = (
     "stop-gateway",
     "stop-release",
@@ -70,21 +73,49 @@ def valid_limit(value):
     return type(value) is int and 0 <= value <= MAX_LIMIT
 
 
+def cutover_deadline(seconds):
+    """Convert an optional run budget to an absolute monotonic deadline."""
+    if seconds is None:
+        return None
+    return monotonic_ns() + seconds * _NS_PER_SECOND
+
+
+def cutover_fits(deadline, *, inference_outage):
+    """Reserve a whole cutover, including cleanup, before it starts."""
+    if deadline is None:
+        return True
+    from search.operations.deployment import runtime_docker, teardown
+    from search.operations.deployment.gateway import activation, preparation
+
+    # Start release, prepare gateway, switch or activate, and stop the
+    # replaced release and catalog. Allow 15 minutes for local validation,
+    # source checks and receipt writes outside the runtime budgets.
+    seconds = (
+        runtime_docker.TOTAL_SECONDS
+        + preparation.TOTAL_SECONDS
+        + activation.TOTAL_SECONDS
+        + 2 * teardown.DOCKER_SECONDS
+        + 15 * 60
+    )
+    if inference_outage:
+        # Also stop gateway and inference, then start the new inference.
+        seconds += 2 * teardown.DOCKER_SECONDS + runtime_docker.TOTAL_SECONDS
+    return monotonic_ns() + seconds * _NS_PER_SECOND <= deadline
+
+
 def preflight(facts):
-    """Return why this run must not start, or None.
+    """Return why local state is unsafe for refresh and receipt retirement.
 
     :param facts: local records only: ``status``, ``active`` and
         ``standby`` as ``status`` reports them, ``revision`` of this
-        checkout, ``candidate``, ``release_slot`` of the routed release,
-        ``releases`` (slot names, None when unreadable) and the booleans
-        ``catalog_room`` and ``metadata_room``.
+        checkout, ``release_slot`` of the routed release, and
+        ``releases`` (slot names, None when unreadable).
     """
     if facts["status"] == "recovery_required":
         return "refresh_recovery_required"
     active = facts["active"]
     if facts["status"] != "active_recorded" or active is None:
         return "refresh_not_routed"
-    candidate = facts["candidate"] or {}
     checks = (
         (facts["standby"] is None, "refresh_rollback_open"),
         (
@@ -92,13 +123,22 @@ def preflight(facts):
             "refresh_revision_not_routed",
         ),
         (
+            facts["releases"] == [facts["release_slot"]],
+            "refresh_release_unrouted",
+        ),
+    )
+    return next((reason for passed, reason in checks if not passed), None)
+
+
+def sync_pause(facts):
+    """Identify sync blockers that allow receipt retirement."""
+    active = facts["active"]
+    candidate = facts["candidate"] or {}
+    checks = (
+        (
             candidate.get("bundle_id") == active["bundle_id"]
             and candidate.get("manifest_sha256") == active["manifest_sha256"],
             "refresh_candidate_pending",
-        ),
-        (
-            facts["releases"] == [facts["release_slot"]],
-            "refresh_release_unrouted",
         ),
         (facts["catalog_room"], "refresh_catalog_slots_full"),
         (facts["metadata_room"], "refresh_metadata_runs_full"),
@@ -245,6 +285,9 @@ class Run:
         try:
             report = action()
         except Exception as error:
+            self.summary["steps"].append(
+                _entry(name, {"status": "failed"}, self.timer() - started)
+            )
             self.finish("failed", **self._failure(name, error))
             raise
         self.summary["steps"].append(

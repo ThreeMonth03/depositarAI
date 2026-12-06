@@ -794,12 +794,15 @@ python3 scripts/depositarai.py --config "$product_config" refresh-catalog \
 bundle 為基準、略過 TTL）、`stage-catalog` 其餘步驟、`prepare-query`、`build-images`，
 然後：
 
-- 推論 slot 不變（`build-images` 的 `inference_slot.to_stop` 為 `null`）：
+- 推論 slot 不變（`build-images` 的 `inference_slot.new_slot_required` 為 `false`）：
   `start-release`（在舊 release 旁邊，使用新 catalog）、`prepare-gateway`、
   `switch-gateway`，再以 `stop-release --end-rollback` 停止舊 release；網站只在
   交換 gateway 時中斷；
-- 推論 slot 要換：停機順序 `stop-gateway`、`stop-release`、`stop-inference`、
-  `start-inference`、`start-release`、`prepare-gateway`、`activate-gateway`。
+- 推論 slot 要換時預設暫停。人工維護可在開始更新時加上
+  `--inference-policy allow-outage`；
+  有可辨認的舊推論 slot 時，依序執行 `stop-gateway`、`stop-release`、
+  `stop-inference`、`start-inference`、`start-release`、`prepare-gateway`、
+  `activate-gateway`。
 
 最後以 `stop-catalog` 停止舊 release 使用的 slot。每一步保留自己的收據與錯誤碼；
 本命令不寫自己的操作收據。排程、安全規則、最長延遲與故障處理見
@@ -809,10 +812,14 @@ bundle 為基準、略過 TTL）、`stage-catalog` 其餘步驟、`prepare-query
 |---|---|---|
 | `--max-missing` | `20` | 消失的資料集超過此數時暫停，範圍 0–100000 |
 | `--max-changed` | `200` | 修改的資料集超過此數時暫停，範圍同上 |
+| `--inference-policy` | `shared-only` | 沿用現役推論 slot；人工維護可指定 `allow-outage`，允許停站更換已知的舊推論 slot |
+| `--deadline-seconds` | 無 | 整次 refresh 的時間預算（正整數秒）；剩餘時間不足以切換與清理時，在啟動新 release 或停止舊 gateway 前暫停 |
 | `--profile-set`、`--profile-file`、`--profile-baseline-bundle` | 無 | 與 `sync` 相同；須與現役 catalog 的選取相同 |
 | `--max-passes`、`--wall-seconds` | `16`、`7200` | 與 `stage-catalog` 相同，只限制向量階段 |
 
-- 沒有變更時只寫一份 `sync` 收據，不改 `candidate.json`；暫停時也一樣。
+- 同步前先確認收據容量，必要時退役已完成的收據。搜尋文件沒有變更或差異超過門檻時，
+  寫一份 `sync` 收據並保留 `candidate.json`。推論 slot 不相容、或時間不足以切換
+  的暫停發生在候選準備之後，候選已是新 bundle。
 - 輸出與 `state_root/catalog-refresh.json` 相同：`status`（`unchanged`、
   `refreshed`、`skipped`、`paused`、`checkpoint`、`failed`、執行中為 `running`）、
   `steps`、`diff`、`sync_run`、`path`（`switch` 或 `outage`）、`outage_started_at`、
@@ -829,6 +836,7 @@ bundle 為基準、略過 TTL）、`stage-catalog` 其餘步驟、`prepare-query
 | `error_code` | 含義 |
 |---|---|
 | `product_refresh_limits_invalid` | 門檻不是 0–100000 的整數；不取得 lock |
+| `product_refresh_deadline_invalid` | 時間預算不是正整數；不取得 lock |
 | `product_refresh_targets_invalid` | 候選的 index 紀錄沒有指向可辨認的 catalog slot |
 
 ### timeout、readiness 與併發
@@ -867,7 +875,7 @@ process health、backend readiness、GPU residency 與完整 HTTP 搜尋各檢�
 
 | 改動 | 所在映像 | 升級方式 |
 |---|---|---|
-| reranker 的等待（`search/reranker/server.py`）或 `search/reranker/contract.py` 的上限 | reranker，屬於推論 slot 的來源 | 換推論 slot：`build-images` 回報 `inference_slot.new_slot_required` 為 `true`，走停機順序 `stop-gateway`、`stop-release`、`stop-inference --inference` 輸出的 `to_stop`、`start-inference`、`start-release`、`prepare-gateway`、`activate-gateway`；`refresh-catalog` 會自動改走這條路（`path` 為 `outage`） |
+| reranker 的等待（`search/reranker/server.py`）或 `search/reranker/contract.py` 的上限 | reranker，屬於推論 slot 的來源 | 換推論 slot：`build-images` 回報 `inference_slot.new_slot_required` 為 `true`，走停機順序 `stop-gateway`、`stop-release`、`stop-inference --inference` 輸出的 `to_stop`、`start-inference`、`start-release`、`prepare-gateway`、`activate-gateway`；排程會暫停並保留現役網站 |
 | API 的重問（`search/api/worker.py`、`search/api/retrieval/engine.py`、`search/api/shared/backend.py`） | conversation API | 不換 slot：在舊 release 旁邊 `start-release`，再 `prepare-gateway`、`switch-gateway` |
 
 同一版本兩邊都改時，以 reranker 為準走停機順序；網站從 `stop-gateway` 到 `activate-gateway`
