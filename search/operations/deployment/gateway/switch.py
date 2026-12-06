@@ -18,7 +18,9 @@ The site serves again after step 4. The loopback search probe, a second
 runtime proof and the pointer follow; the journal is then retired. A keeps
 running, so rolling back is the same command from A's checkout and never
 restarts A. Any failure after step 1 leaves the journal: gateway and
-release commands then refuse, and ``stop-gateway`` is the recovery.
+release commands then refuse until ``switch-gateway --resume`` from B's
+checkout or ``--abort`` from A's (``recovery``) routes one release again.
+``stop-gateway`` stays the last resort.
 """
 
 from __future__ import annotations

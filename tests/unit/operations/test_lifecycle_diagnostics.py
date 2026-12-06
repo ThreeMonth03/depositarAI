@@ -14,6 +14,7 @@ from search.operations import cli, lifecycle, lifecycle_errors
 from search.operations.deployment.gateway import (
     activation,
     preparation,
+    recovery,
     switch,
 )
 
@@ -67,6 +68,12 @@ class ClosedCodeInventoryTests(unittest.TestCase):
                 "SwitchError",
                 "gateway_switch_",
                 switch.OWN_CODES,
+            ),
+            (
+                "search/operations/deployment/gateway/recovery.py",
+                "RecoveryError",
+                "gateway_switch_",
+                recovery.OWN_CODES,
             ),
         ):
             with self.subTest(path=path):
@@ -188,6 +195,29 @@ class FailureReportTests(unittest.TestCase):
         )
         self.assertNotIn("error_code", report)
 
+    def test_recovery_codes_are_reported_for_the_switch_only(self):
+        for code in (
+            "gateway_switch_journal_changed",
+            "gateway_switch_probe_unresolved",
+            "gateway_switch_receipt_unmatched",
+            "gateway_switch_standby_changed",
+            "gateway_probe_runtime_failed",
+            "release_peer_records_invalid",
+        ):
+            with self.subTest(code=code):
+                report = self.run_error(
+                    "switch-gateway", recovery.RecoveryError(code)
+                )
+                self.assertEqual(code, report["error_code"])
+                self.assertEqual("RecoveryError", report["error_type"])
+        for command, code in (
+            ("switch-gateway", "private-detail"),
+            ("stop-gateway", "gateway_switch_journal_changed"),
+        ):
+            with self.subTest(command=command):
+                report = self.run_error(command, recovery.RecoveryError(code))
+                self.assertNotIn("error_code", report)
+
     def test_lifecycle_codes_are_reported(self):
         for code in (
             "product_release_candidate_source_changed",
@@ -300,6 +330,48 @@ class FailureReportTests(unittest.TestCase):
                 ):
                     self.assertEqual(0, cli.main(argv))
                 action.assert_called_once_with(config, **expected)
+
+    def test_switch_gateway_dispatches_resume_or_abort(self):
+        from search.operations import config as product_config
+
+        config = object()
+        for flags, recover in (
+            ([], None),
+            (["--resume"], "resume"),
+            (["--abort"], "abort"),
+        ):
+            with self.subTest(recover=recover):
+                with (
+                    patch.object(
+                        product_config, "load_config", return_value=config
+                    ),
+                    patch.object(
+                        lifecycle,
+                        "switch_gateway",
+                        return_value={"status": "ok"},
+                    ) as action,
+                    redirect_stdout(io.StringIO()),
+                ):
+                    argv = ["--config", "/private/product.json"]
+                    self.assertEqual(
+                        0, cli.main([*argv, "switch-gateway", *flags])
+                    )
+                action.assert_called_once_with(config, recover=recover)
+        with (
+            patch.object(lifecycle, "switch_gateway") as action,
+            redirect_stderr(io.StringIO()),
+            self.assertRaises(SystemExit),
+        ):
+            cli.main(
+                [
+                    "--config",
+                    "/private/product.json",
+                    "switch-gateway",
+                    "--resume",
+                    "--abort",
+                ]
+            )
+        action.assert_not_called()
 
     def test_untrusted_codes_types_and_commands_stay_closed(self):
         class Subclass(preparation.GatewayError):

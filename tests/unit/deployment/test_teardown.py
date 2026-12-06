@@ -500,6 +500,14 @@ class TeardownTests(unittest.TestCase):
             private_io.write_json(
                 journal, "intent.json", {"fixture": True}, max_bytes=4096
             )
+            # A failed resume or abort leaves its own records inside.
+            attempt = private_io.open_child_directory(
+                journal, "recovery-1", create=True
+            )
+            private_io.write_json(
+                attempt, "recovery.json", {"fixture": True}, max_bytes=4096
+            )
+            os.close(attempt)
             os.close(journal)
             # Receipts of earlier routes, not only the current pointer's.
             self.receipt(
@@ -523,6 +531,10 @@ class TeardownTests(unittest.TestCase):
                 "retired.json",
             ],
             self.names("retired", "0001-gateway"),
+        )
+        self.assertEqual(
+            ["intent.json", "recovery-1"],
+            self.names("retired", "0001-gateway", "gateway-switch"),
         )
         summary = lifecycle.status(self.config)
         self.assertNotIn(

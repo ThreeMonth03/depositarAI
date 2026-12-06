@@ -617,6 +617,7 @@ def _activate_gateway_locked(
 def switch_gateway(
     config: ProductConfig,
     *,
+    recover=None,
     repo_root=ROOT,
     source_runner=None,
     docker_runner=None,
@@ -624,14 +625,29 @@ def switch_gateway(
     gpu_runner=None,
     http_probe=None,
 ):
-    """Route this checkout's standby binding; the old release keeps running."""
-    from search.operations.deployment.gateway.switch import (
-        switch_gateway as switch,
-    )
+    """Route this checkout's standby binding; the old release keeps running.
 
+    ``recover`` is ``"resume"`` or ``"abort"`` for an interrupted switch:
+    route this checkout's release from the state the journal shows.
+    """
+    from functools import partial
+
+    from search.operations.deployment.gateway import recovery, switch as step
+
+    switch = step.switch_gateway
     source_revision = revision(repo_root)
     with locked_state(config) as store:
         _require_revision(source_revision, repo_root)
+        if recover is not None:
+            # Close the receipt a killed switch or recovery left started.
+            interrupted = recovery.close_interrupted(
+                store, recover, source_revision
+            )
+            switch = partial(
+                recovery.recover_switch,
+                action=recover,
+                interrupted=interrupted,
+            )
         with (
             operation(store, "switch-gateway", source_revision) as outcome,
             phase_timer.recording() as timings,
