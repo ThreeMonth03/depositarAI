@@ -807,6 +807,32 @@ def _provider_parsers(commands):
             entry.add_argument("--expected-bootstrap-sha256", required=True)
 
 
+def _package_admission_options(command):
+    command.add_argument(
+        "--package",
+        type=Path,
+        help="check an already restored private package",
+    )
+    command.add_argument("--expected-revision")
+    command.add_argument("--expected-manifest-sha256")
+    command.add_argument(
+        "--docker-socket",
+        type=Path,
+        help="absolute local Unix socket for the product's Docker daemon",
+    )
+
+
+def _restore_limits(command):
+    command.add_argument("--min-driver-version")
+    command.add_argument("--min-state-free-bytes", type=int)
+    command.add_argument("--min-docker-free-bytes", type=int)
+    command.add_argument(
+        "--restored-source",
+        type=Path,
+        help="check the restored checkout's revision instead of this checkout",
+    )
+
+
 def parser():
     result = argparse.ArgumentParser(description=__doc__)
     result.add_argument(
@@ -905,6 +931,8 @@ def parser():
     doctor.add_argument(
         "--deep", action="store_true", help="SHA256-check all model blobs"
     )
+    _package_admission_options(doctor)
+    _restore_limits(doctor)
     sync = commands.add_parser(
         "sync", help="cache public metadata; never alter the live index"
     )
@@ -1085,13 +1113,11 @@ def parser():
             "operation is interrupted"
         ),
     )
-    commands.add_parser(
+    build_images = commands.add_parser(
         "build-images",
-        help=(
-            "build/reverify sealed committed private images; no "
-            "services or registry"
-        ),
+        help=("build sealed private images or verify loaded package images"),
     )
+    _package_admission_options(build_images)
     commands.add_parser(
         "build-catalog-images",
         help=(
@@ -1492,6 +1518,12 @@ def _command_report(options):
         return _profile_report(options)
     if options.command in PUBLIC_COMMANDS:
         return _public_entry_report(options)
+    if _admission_mode(options):
+        from search.operations.deployment.payload import admission
+
+        if options.command == "doctor":
+            return admission.preflight(options, repo_root=ROOT)
+        return admission.verify_loaded(options)
     if options.command == "restore-product":
         from search.operations.deployment.payload import (
             restore as product_restore,
@@ -1526,7 +1558,58 @@ def _exit_status(options, report):
     return 1 if report.get("status") in {"blocked", "recovery_required"} else 0
 
 
+def _admission_mode(options):
+    return (
+        options.command in {"doctor", "build-images"}
+        and options.package is not None
+    )
+
+
+def _validate_admission_options(arguments, options):
+    anchor_fields = (
+        "expected_revision",
+        "expected_manifest_sha256",
+        "docker_socket",
+    )
+    limits = (
+        "min_driver_version",
+        "min_state_free_bytes",
+        "min_docker_free_bytes",
+    )
+    required = anchor_fields + (limits if options.command == "doctor" else ())
+    values = [getattr(options, name) for name in required]
+    if options.package is None:
+        if (
+            any(value is not None for value in values)
+            or getattr(options, "restored_source", None) is not None
+        ):
+            arguments.error("package admission options require --package")
+        return
+    if any(value is None for value in values):
+        arguments.error(
+            "--package requires both anchors, --docker-socket "
+            "and applicable restore limits"
+        )
+    if options.command == "build-images":
+        if options.config is not None:
+            arguments.error("build-images --package does not use --config")
+        return
+    from search.operations.deployment.payload import admission
+
+    if (
+        admission.DRIVER_VERSION.fullmatch(options.min_driver_version) is None
+        or not 0 < options.min_state_free_bytes <= 2**63 - 1
+        or not 0 < options.min_docker_free_bytes <= 2**63 - 1
+    ):
+        arguments.error(
+            "restore limits require positive byte counts "
+            "and a numeric driver version"
+        )
+
+
 def _validate_options(arguments, options):
+    if options.command in {"doctor", "build-images"}:
+        _validate_admission_options(arguments, options)
     independent = {
         "restore-product",
         "profile-resources",
@@ -1536,7 +1619,7 @@ def _validate_options(arguments, options):
     if options.command in independent:
         if options.config is not None:
             arguments.error(f"{options.command} does not use --config")
-    elif options.config is None:
+    elif options.config is None and not _admission_mode(options):
         arguments.error("--config is required for runtime commands")
     if (
         options.command in _CATALOG_REPORTS
@@ -1572,6 +1655,8 @@ def _failure_report(error, command):
     error_code = _operator_error_code(error, command)
     if error_code is not None:
         report["error_code"] = error_code
+        if command == "restore-product":
+            report["install_complete"] = False
         if error_code == "catalog_admin_diagnostic_failed":
             report["catalog_diagnostic"] = error.__dict__["catalog_diagnostic"]
         if error_code == "inference_recorded_slot_holds_gpu":
@@ -1614,8 +1699,8 @@ def main(argv=None):
     except Exception as error:
         if not _handled_error(error):
             raise
-        print(
-            json.dumps(_failure_report(error, options.command)),
-            file=sys.stderr,
-        )
+        failure = _failure_report(error, options.command)
+        if _admission_mode(options):
+            failure["install_complete"] = False
+        print(json.dumps(failure), file=sys.stderr)
         return 1

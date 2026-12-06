@@ -391,8 +391,99 @@ python3 scripts/depositarai.py restore-product \
   --destination /absolute/path/restored-source
 ```
 
-`restore-product` 不使用 `--config`，不載入映像或啟動服務；大型素材仍留在原包，
-須持續保留。真正移到另一台主機時，仍需重新準備主機與驗證部署。
+`restore-product` 離線核對素材並還原來源與 metadata。大型素材仍留在原包，
+`restore.json` 中的 `retained_package` 指向這份私有依賴。保留原包及外部交付的
+revision 和 manifest SHA256，供後續準入再次核對。
+
+### 在新的 daemon 上驗證部署準入
+
+在目標主機提供上述三項輸入（`package`、`revision`、`manifest_sha256`）、
+還原好的 `restored_source`、目標的 0600 `product_config` 與獨立 daemon 的本機
+Unix socket `docker_socket`。先用 `prepare-secrets` 備好目標設定專屬的 API key
+權威紀錄。三個模型目錄須含核准的固定版本。依目標模型、硬體和還原方式，提供
+已核准的最低 driver 版本與兩個容量門檻。Docker 容量門檻應涵蓋解開後的映像與
+新 volume，state 容量門檻應涵蓋 metadata、憑證和模型工作副本等 state 用量。
+兩者共用檔案系統時，檢查合計容量。
+
+```sh
+python3 scripts/depositarai.py --config "$product_config" doctor \
+  --package "$package" --expected-revision "$revision" \
+  --expected-manifest-sha256 "$manifest_sha256" \
+  --restored-source "$restored_source" --docker-socket "$docker_socket" \
+  --min-driver-version "$min_driver_version" \
+  --min-state-free-bytes "$min_state_free_bytes" \
+  --min-docker-free-bytes "$min_docker_free_bytes"
+```
+
+此模式重新讀取素材，深度核對模型，並檢查設定、API key、Docker、Compose、
+NVIDIA runtime 登記、配置的四張 GPU、driver 版本及可用容量。使用 daemon 主機上
+能核對 Docker 資料目錄容量的操作帳號。略過 `--restored-source` 時會檢查執行
+CLI 的 checkout。`checks` 提供固定診斷，例如 `product_restore_asset_missing`、
+`configuration_missing`、`credentials_missing`、`docker_failed`、`gpus_failed`、
+`driver_minimum_unmet`、`space_insufficient`、`space_unverified` 及
+`space_read_only`。Docker 資料或 state 所在的檔案系統為唯讀時會拒絕準入。
+`status=blocked` 時先處理列出的原因。此模式以唯讀檢查收集主機資料，
+容器掛載與實際 GPU 執行留到後續演練。
+
+受驗 daemon 必須是隔離主機的產品預設 daemon，後續部署 CLI 也會使用它。
+準入及載入後核對都會比對指定 socket 與產品固定端點的 daemon ID。
+`docker_product_daemon_unavailable` 或 `docker_product_daemon_mismatch` 時，
+請確認產品預設端點連到受驗 daemon，並重跑核對。
+
+主機準入回報 `status=ok` 後，將報告的 `daemon_id_sha256` 設為
+`admitted_daemon_id_sha256`。載入前比對目前 daemon 的 ID 摘要。相符時載入已核對的
+`images.tar`，記下載入耗時與結果，再用同一份信任錨與 socket 核對映像身分：
+
+```sh
+check_restore_daemon() (
+  id=$(docker --host "$1" info --format '{{.ID}}') || exit 1
+  [ -n "$id" ] || exit 1
+  digest=$(printf '%s' "$id" | sha256sum) || exit 1
+  [ "${digest%% *}" = "$admitted_daemon_id_sha256" ]
+)
+product_docker_host=$(python3 -c \
+  'from search.operations.deployment.images.build import DOCKER_HOST; print(DOCKER_HOST)') &&
+  check_restore_daemon "$product_docker_host" &&
+  check_restore_daemon "unix://$docker_socket" &&
+  docker --host "unix://$docker_socket" image load --input "$package/images.tar"
+```
+
+比對失敗時停止寫入並重跑主機準入。載入成功後執行：
+
+```sh
+python3 scripts/depositarai.py build-images \
+  --package "$package" --expected-revision "$revision" \
+  --expected-manifest-sha256 "$manifest_sha256" --docker-socket "$docker_socket"
+```
+
+此模式再次驗證 archive 的 SHA256 並取得 `linux/amd64` 的 image config SHA256。
+Classic archive 的 image ID 就是 config SHA256。OCI archive 的 image ID 指向
+index 或 manifest；以載入後的 target descriptor 核對，並沿 archive 的摘要鏈
+取得 config SHA256。還原時使用與套件格式相容的 Docker 映像庫。每個映像也核對
+`Config.Env` 指紋及適用的 revision 與來源標籤。來源編譯的
+四個應用映像使用應用 revision。Fess、OpenSearch、catalog admin 與 OpenSearch
+hash helper 使用 catalog revision，其中前三者也核對 catalog 專案及來源標籤。
+Ollama 另須在 `RepoDigests` 中包含產品 pin 的 repository digest，且完整 pin
+必須解析到同一個 image ID。`docker image load` 可能省略這項 registry 身分。
+此時報告 `product_package_registry_digest_mismatch` 或
+`registry_reference_unavailable`。由有權限的操作者在同一 daemon 按產品 pin
+取得映像。比照載入前核對兩個端點，取得映像後重跑映像核對。核對模式只讀本機。
+開始後續會寫入的產品 CLI 步驟前，確認映像核對回報 `status=ok`，且
+`daemon_id_sha256` 與主機準入相同。執行 `check_restore_daemon "$product_docker_host"`
+再次核對產品預設端點。操作中若 daemon 或 socket 有變動，先停止寫入，重跑準入
+與映像核對。照後續 CLI 的既有程序建立所需權威後，才啟動資料與服務。
+
+同一次還原的交接表可使用下列欄位。保留去機密摘要，私有路徑、設定、key、映像
+原始 config 及原始收據留在操作環境。
+
+| 階段 | 記錄身分與結果 | 時間與拒絕原因 |
+| --- | --- | --- |
+| 離線來源還原 | `revision`、`source_tree`、`catalog_revision`、`package_manifest_sha256` | `phase_timings_seconds.payload_verification`、`phase_timings_seconds.source_restore` 與退出碼 |
+| 部署準入 | 同一 manifest、`daemon_id_sha256`、各項 `checks` | `phase_timings_seconds` 的素材、私有設定與主機秒數，記下 `blocked` 的 `code` |
+| 映像載入與核對 | 比對同一 `daemon_id_sha256`，逐角色保留 `image_id`、`config_digest`、環境指紋、適用的 `revision` 和 Ollama 的 `repo_digest` | 自行記錄載入秒數，另記 `phase_timings_seconds.loaded_images` 與各角色的拒絕 `code` |
+| 後續還原演練 | 以 `not_run` 帶交接；記錄實際 registry 存取、資料與權限、新環境搜尋、GPU 及服務結果 | 視同一場演練結果填寫耗時與 fallback |
+
+來源還原、主機準入與映像核對三階段一律保留 `install_complete=false`。
 
 ## 容器或主機重新啟動後
 
