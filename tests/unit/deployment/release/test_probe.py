@@ -909,6 +909,7 @@ class WebControlFlowTests(unittest.TestCase):
             else None,
             parsed_conditions=SimpleNamespace(formats=group()),
             relevant_count=1,
+            warnings=[],
             timing_ms={},
         )
         return SimpleNamespace(
@@ -1097,6 +1098,87 @@ class WebControlFlowTests(unittest.TestCase):
         value, fixture = self.run_script(responses)
         self.assertEqual(value["code"], "web_probe_failed")
         self.assertEqual(value["turns"], [])
+        self.assertEqual(fixture.calls[-1][0].method, "DELETE")
+        probe._web(value, REVISION, BUNDLE, MANIFEST)
+
+    def busy_ranking(self, formats, warnings=("rerank_busy",)):
+        """A turn whose ranking fell back, by default as busy."""
+        result = self.result(formats)
+        result.search.ranking = "opensearch-haystack-rrf"
+        result.search.rerank_status = "fallback"
+        result.search.relevant_count = None
+        result.search.warnings = list(warnings)
+        return result
+
+    def test_turns_ranked_without_a_free_reranker_are_sent_again(self):
+        # The other release held the shared reranker past the API's own
+        # retries; this release did nothing wrong, so the turn is repeated
+        # and the accepted turn is still ranked.
+        self.modules[
+            "search.api.conversation.contract"
+        ].BrowserTurnResponse.model_validate.side_effect = [
+            self.busy_ranking([]),
+            self.results[0],
+            self.busy_ranking(
+                ["CSV"], ("unknown_condition_results_retained", "rerank_busy")
+            ),
+            self.results[1],
+        ]
+        responses = self.responses()
+        responses[2:5] = [
+            self.turn_reply(1),
+            self.turn_reply(2),
+            ("/api/overview", 200, overview_body([1], version=2)),
+            self.turn_reply(3),
+            self.turn_reply(4),
+        ]
+        value, fixture = self.run_script(responses)
+        self.assertEqual(value["code"], "ready")
+        self.assertEqual([row["version"] for row in value["turns"]], [2, 4])
+        probe._web(value, REVISION, BUNDLE, MANIFEST)
+        sent = [
+            json.loads(request.body)
+            for request, _, _ in fixture.calls
+            if request.url.endswith("/api/turn")
+        ]
+        self.assertEqual(
+            [(body["query"], body["version"]) for body in sent[:4]],
+            [
+                ("尋找公開的降雨資料集", 0),
+                ("尋找公開的降雨資料集", 1),
+                ("CSV", 2),
+                ("CSV", 3),
+            ],
+        )
+
+    def test_other_ranking_fallbacks_fail_without_being_sent_again(self):
+        for warnings in (
+            ("rerank_unavailable",),
+            ("rerank_timeout",),
+            ("rerank_busy", "rerank_unavailable"),
+            (),
+        ):
+            with self.subTest(warnings=warnings):
+                self.assert_first_search_blocked(
+                    self.busy_ranking([], warnings)
+                )
+
+    def test_busy_ranking_retries_share_the_turn_budget(self):
+        self.modules[
+            "search.api.conversation.contract"
+        ].BrowserTurnResponse.model_validate.side_effect = [
+            self.busy_ranking([]),
+            SimpleNamespace(status="degraded"),
+        ] * 3
+        responses = self.responses()[:2]
+        responses += [self.turn_reply(version) for version in range(1, 7)]
+        responses.append(("/api/session", 200, CLEARED))
+        value, fixture = self.run_script(responses)
+        self.assertEqual(value["code"], "web_probe_failed")
+        self.assertEqual(value["turns"], [])
+        self.assertEqual(
+            sum(c[0].url.endswith("/api/turn") for c in fixture.calls), 6
+        )
         self.assertEqual(fixture.calls[-1][0].method, "DELETE")
         probe._web(value, REVISION, BUNDLE, MANIFEST)
 
