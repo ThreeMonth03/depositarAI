@@ -74,15 +74,17 @@ conversation API key。它不重啟模型、不重新 embedding，也不修改�
 | 每個帳號 | 每個視窗最多 10 次 turn；使用驗證後的 issuer + sub |
 | 訪客共用／登入者共用 | 僅混合模式：每個視窗分別最多 20／80 次，第一版不互相借用 |
 | 公眾入口全站 | 每個視窗最多 100 次（匿名模式每小時 300 次）；同一條 turn 路由共用全站計數器 |
-| session 建立 | 每個身分每 3,600 秒最多 10 次建立；全站最多 100 次建立 |
+| session 建立 | 每個身分每 3,600 秒最多 10 次建立；全站最多 100 次建立（匿名模式另限每個來源網段 40 次，全站 1,000 次） |
 | session 管理 | GET 讀自己的 metadata、PATCH 撤回擷取、DELETE 清除；保留身分與 Bearer owner 驗證，不消耗搜尋或 session 建立額度 |
-| 暫存 session | 每個身分最多 2 個同時存活的搜尋 session；30 分鐘期限與 20 輪上限保留 |
+| 暫存 session | 網站最多 1,000 個同時存活的搜尋 session；每個身分最多 2 個，匿名模式每個來源網段最多 20 個；30 分鐘期限與 20 輪上限保留 |
 | 請求限速 | APISIX 每來源 IP 每秒 3 次、burst 12；防爬外層另有全站／IP 連線和速率限制 |
 | 計數故障 | Redis 不可用時拒絕受配額控制的請求，沒有無限使用的降級路徑 |
 
 上述額度是初始範例，可由單一設定檔調整。設定必須滿足訪客個人額度低於帳號額度、
 各個人額度不大於對應共用池、兩個池相加不超過全站額度；匿名模式則為個人不大於網段、
-網段不大於全站。
+網段不大於全站。匿名模式的 session 建立另有 `session_per_network`（預設 40）與
+`session_global`（預設 1,000），與 `session_limit` 共用 `session_window_seconds`，
+且須滿足 `session_limit` ≤ `session_per_network` ≤ `session_global`；登入模式不接受這兩個欄位。
 
 每條規則可用自己的視窗：`quota_individual_window_seconds`、
 `quota_network_window_seconds`、`quota_pool_window_seconds`、
@@ -105,12 +107,12 @@ counter key 以該規則的視窗編號結尾，剩餘秒數作為該 counter �
 入口先在 Redis 為每條規則各計一次（預留；匿名模式包含來源網段），才把請求轉給網站，所以同時湧入的請求不會超過
 剩餘額度。只有網站證明「這輪從未開始」的 `429 busy` 會退回該請求預留的那一次；完成、
 隊伍已滿時改做的一般搜尋（`degraded`）、失敗、逾時、輸入驗證錯誤、`session_busy`、版本衝突
-與其他回應都照常計數，建立 session 也不退回。[退回外掛](../../search/operations/deployment/public_entry/quota_refund.lua)
+與其他回應都照常計數。建立 session 只在網站已沒有空位、回 `429 session_capacity` 時退回，其餘照常計數。[退回外掛](../../search/operations/deployment/public_entry/quota_refund.lua)
 的步驟如下：
 
-1. 入口為每個已計數的 turn 產生 128-bit 隨機 nonce，放在 `X-Depositar-Quota-Nonce`
+1. 入口為每個已計數的 turn 與 session 建立產生 128-bit 隨機 nonce，放在 `X-Depositar-Quota-Nonce`
    送給網站；瀏覽器送來的同名標頭在每條路由都先清除。
-2. 網站只在 API 或自身容量拒絕、這輪沒有執行時，回傳 `X-Depositar-Quota-Refund`：
+2. 網站只在 API 或自身容量拒絕、這輪沒有執行，或沒有空位建立 session 時，回傳 `X-Depositar-Quota-Refund`：
    用入口金鑰對這個 nonce 算出的 HMAC-SHA256。
 3. 入口只在狀態碼為 429 且證明完全相符時，於回應送出後把同一請求剛計入的每個 counter
    各減 1。Redis script 只減仍在有效期內的 key，不建立 key，也不讓計數低於 0。
@@ -169,7 +171,7 @@ Redis 使用私有 bind mount、AOF、`appendfsync always` 與 `noeviction`，�
 - 每個請求在轉送前都先計數，同時進行的 turn 不超過剩餘額度；真正執行過的 turn 都留下計數。
 - 忙碌請求雖不花額度，仍受 APISIX 每 IP 每秒 3 次、burst 12 的限速；啟用防爬時，外層另有
   每 IP 20 個連線與全站 100 requests/s。網站每個 session 同時只處理一輪，其餘回
-  `session_busy` 並計數；每個身分最多 2 個 session，建立 session 計數且不退回。
+  `session_busy` 並計數；每個身分最多 2 個 session，建立 session 計數，只有網站沒有空位時退回。
 - API 每個 owner 只占一個等待位置、全部 4 個、最多等 30 秒；忙碌判斷只在記憶體中進行，不呼叫模型。
 - 剩下的風險：許多身分可以不花額度地反覆占住等待位置，在隊伍中等到 30 秒上限後收到
   busy，讓其他人較常遇到忙碌。排在最前面的請求仍會執行並計數；這種免費負載的上限是上述
@@ -241,7 +243,7 @@ HTTPS 入口的流量保護與聯絡方式。
 | 每個訪客 | 每小時 20 次 | 一次挑戰換得的身分最多能用多少 |
 | 每個來源網段 | 每小時 60 次 | 大量解挑戰、換身分的人仍受所在網段限制 |
 | 全站 | 每小時 300 次 | 所有人加起來的上限，也是分散攻擊下 GPU 工作量的最後上限 |
-| session 建立 | 每個訪客每小時 10 次、全站 100 次 | 與登入模式相同 |
+| session 建立 | 每個訪客每小時 10 次、每個來源網段 40 次、全站 1,000 次 | 挑戰很便宜，所以網段也限制能開多少 session；網站另限每個網段同時最多 20 個 session |
 
 匿名模式沒有共用池：所有請求都是訪客，訪客池只會重複全站規則。
 入口對網站如實報告 `anonymous`；網站只接受訪客身分，`/api/access` 不提供登入或登出
@@ -292,6 +294,10 @@ IPv6 取 /56，IPv4-mapped IPv6 視為 IPv4。
   訪客身分，所以個人額度不是安全邊界；真正的上限是網段與全站額度。
 - **網段不等於一個人。** 同一學校、公司或行動網路 NAT 後的人共用 60 次；擁有大量 /24
   或 IPv6 位址（一個 /48 就含 256 個 /56）的攻擊者能繞過網段額度。
+- **session 名額有限。** 網站最多同時保存 1,000 個 session，每個來源網段最多 20 個，
+  所以單一網段解再多挑戰也只能占 20 個；網站沒有空位時回 `session_capacity`，入口退回
+  這次建立的計數。擁有 50 個以上網段的攻擊者仍能占滿全部名額，直到 session 在 30 分鐘後
+  到期；`session_per_network` 與 `session_global` 可調整建立額度。
 - **分散式攻擊仍能耗盡全站額度。** 全站上限保證 GPU 每小時最多執行 300 輪，但攻擊者可以
   用光它，讓其他人收到 `global_quota_exceeded`。防止這種情況需要機構或上游 CDN 的
   流量保護，本機容器無法解決。

@@ -11,6 +11,8 @@
   "quota_global": 300,
   "quota_window_seconds": 3600,
   "session_limit": 10,
+  "session_per_network": 40,
+  "session_global": 1000,
   "session_window_seconds": 3600,
   "trusted_proxy_cidrs": [],
   "network_subnets": {

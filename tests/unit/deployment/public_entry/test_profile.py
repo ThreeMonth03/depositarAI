@@ -636,26 +636,32 @@ class PublicEntryTests(unittest.TestCase):
                     self.assertEqual(plugins["limit-req"]["burst"], 12)
                     self.assertFalse(plugins["limit-req"]["allow_degradation"])
 
-    def test_only_counted_turns_can_return_a_busy_reservation(self):
-        for raw in (self.raw, self.mixed_raw()):
+    def test_only_counted_requests_can_return_their_reservation(self):
+        for raw in (self.raw, self.mixed_raw(), self.anonymous_raw()):
             config = edge.validate_public_entry_config(raw)
             plan = edge.render_public_entry(config)
             routes = {
                 route["id"]: route for route in plan["apisix_routes"]["routes"]
             }
             with self.subTest(mode=config.access_mode):
-                turn = routes["turn"]["plugins"]
-                self.assertEqual(
-                    turn["depositar-quota-refund"]["counters"],
-                    [rule["key"] for rule in turn["limit-count"]["rules"]],
-                )
+                # A busy turn, or a session the website had no room for,
+                # releases exactly the counts its own route made.
+                for identifier in ("turn", "session-create"):
+                    plugins = routes[identifier]["plugins"]
+                    self.assertEqual(
+                        plugins["depositar-quota-refund"]["counters"],
+                        [
+                            rule["key"]
+                            for rule in plugins["limit-count"]["rules"]
+                        ],
+                    )
                 self.assertEqual(
                     [
                         identifier
                         for identifier, route in routes.items()
                         if "depositar-quota-refund" in route["plugins"]
                     ],
-                    ["turn"],
+                    ["session-create", "turn"],
                 )
                 self.assertIn(
                     "depositar-quota-refund", plan["apisix_config"]["plugins"]
@@ -750,7 +756,33 @@ class PublicEntryTests(unittest.TestCase):
         self.assertIn("/run/secrets/guest-session-secret", mounts)
         self.assertFalse(any("oidc" in target for target in mounts))
         self.assertTrue(plan["compose"]["x-depositar-plan"]["anonymous_ai"])
-        login = edge.render_public_entry(self.config)["assets"]
+        # A challenge is cheap, so one network cannot start every session.
+        sessions = routes["session-create"]["plugins"]["limit-count"]["rules"]
+        self.assertEqual(
+            [(rule["header_prefix"], rule["count"]) for rule in sessions],
+            [("Individual", 10), ("Network", 40), ("Global", 1000)],
+        )
+        self.assertTrue(
+            sessions[1]["key"].startswith(
+                "network:$http_x_depositar_client_network:"
+            )
+        )
+        for rule in sessions:
+            self.assertEqual(
+                rule["time_window"], "$http_x_depositar_session_ttl"
+            )
+        login = edge.render_public_entry(self.config)
+        self.assertEqual(
+            [
+                (rule["header_prefix"], rule["count"])
+                for rule in {
+                    route["id"]: route
+                    for route in login["apisix_routes"]["routes"]
+                }["session-create"]["plugins"]["limit-count"]["rules"]
+            ],
+            [("Individual", 10), ("Global", 100)],
+        )
+        login = login["assets"]
         self.assertIn("DEPOSITAR_OIDC_CLIENT_SECRET", login["apisix-start.sh"])
 
     def test_anonymous_mode_rejects_login_settings_and_needs_a_challenge(self):
@@ -772,6 +804,14 @@ class PublicEntryTests(unittest.TestCase):
             ({"quota_pool_window_seconds": 600}, "mode_fields"),
             ({"quota_per_network": 0}, "limits_invalid"),
             ({"quota_network_window_seconds": 59}, "limits_invalid"),
+            ({"session_per_network": 0}, "limits_invalid"),
+            # Sessions nest like turns: guest, network, site.
+            ({"session_per_network": 9}, "session_limits_invalid"),
+            ({"session_global": 39}, "session_limits_invalid"),
+            (
+                {"session_limit": 50, "session_per_network": 45},
+                "session_limits_invalid",
+            ),
         ):
             with (
                 self.subTest(extra=extra),
@@ -790,6 +830,8 @@ class PublicEntryTests(unittest.TestCase):
         for extra, code in (
             ({"quota_per_network": 60}, "mode_fields"),
             ({"quota_network_window_seconds": 600}, "mode_fields"),
+            ({"session_per_network": 40}, "mode_fields"),
+            ({"session_global": 1000}, "mode_fields"),
             ({"access_mode": "public"}, "access_mode_invalid"),
         ):
             with (

@@ -183,6 +183,24 @@ class OwnerSessionTests(unittest.TestCase):
         now[0] = 10
         self.assertNotEqual(store.create(ALICE), first)
 
+    def test_a_capped_network_holds_only_its_share_of_sessions(self):
+        store = Sessions(network_capacity=2)
+        for subject in (ALICE, BOB):
+            store.create("guest:" + subject, network="203.0.113.0/24")
+        with self.assertRaises(SessionError) as caught:
+            store.create("guest:" + "c" * 64, network="203.0.113.0/24")
+        self.assertEqual(caught.exception.code, "session_capacity")
+        # Another network, or a session without a capped network, still fits.
+        self.assertIsNotNone(
+            store.create("guest:" + "c" * 64, network="198.51.100.0/24")
+        )
+        self.assertIsNotNone(store.create("guest:" + "e" * 64))
+        # The store keeps only an opaque key of the network.
+        self.assertNotIn(
+            "203.0.113.0/24",
+            {session.network for session in store.items.values()},
+        )
+
     def test_private_capacity_remains_unchanged(self):
         store = Sessions(capacity=3)
         for _ in range(3):
@@ -470,6 +488,32 @@ class PublicIdentityHTTPTests(unittest.TestCase):
         )
         self.assertIsNotNone(self.store.get(bob_token, "guest:" + BOB))
         self.assertEqual(self.upstream.calls, [])
+
+    def test_anonymous_sessions_are_capped_per_network_and_refunded(self):
+        self.store.network_capacity = 1
+        network = "203.0.113.0/24"
+
+        def create(subject, mode="anonymous", where=network):
+            return self.client.post(
+                "/api/session",
+                json={},
+                headers={
+                    **public_headers(kind="guest", subject=subject, mode=mode),
+                    "X-Depositar-Client-Network": where,
+                    "X-Depositar-Quota-Nonce": NONCE,
+                },
+            )
+
+        self.assertEqual(create(ALICE).status_code, 200)
+        refused = create(BOB)
+        self.assertEqual(refused.status_code, 429)
+        self.assertEqual(refused.json()["error"]["code"], "session_capacity")
+        # Nothing was created, so the entrance may release its count.
+        self.assertEqual(refused.headers["x-depositar-quota-refund"], PROOF)
+        self.assertEqual(create(BOB, where="198.51.100.0/24").status_code, 200)
+        # Accounts and the login modes keep only the site and owner bounds.
+        self.assertEqual(create("c" * 64, mode="mixed").status_code, 200)
+        self.assertEqual(len(self.store.items), 3)
 
     def test_owner_capacity_is_enforced_before_model_calls(self):
         for _ in range(2):

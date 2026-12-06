@@ -12,6 +12,9 @@ REDIS = {
     "redis_username": "gateway",
     "redis_timeout": 1000,
 }
+# Session creations per window across the site in the login modes; the
+# anonymous mode configures its own.
+SESSION_GLOBAL = 100
 # Turn rules in counting order. The guest-only mode has no pool: every
 # request is a guest, so a guest pool would only repeat the global rule.
 TURN_RULES = {
@@ -68,23 +71,39 @@ def render_counter(config, *, session=False):
     if session:
         window = "$http_x_depositar_session_ttl"
         period = "$http_x_depositar_session_period"
+        scopes = [
+            (
+                "Individual",
+                config.session_limit,
+                "individual:$http_x_depositar_principal_kind:"
+                "$http_x_depositar_subject:",
+            )
+        ]
+        if config.access_mode == "anonymous":
+            # Each challenge yields a new identity, so the source network
+            # bounds how many sessions one place can start.
+            scopes.append(
+                (
+                    "Network",
+                    config.session_per_network,
+                    "network:$http_x_depositar_client_network:",
+                )
+            )
+        scopes.append(
+            (
+                "Global",
+                getattr(config, "session_global", None) or SESSION_GLOBAL,
+                "global:",
+            )
+        )
         rules = [
             {
-                "count": config.session_limit,
+                "count": count,
                 "time_window": window,
-                "key": (
-                    "individual:$http_x_depositar_principal_kind:"
-                    "$http_x_depositar_subject:"
-                )
-                + f"{suffix}:{period}",
-                "header_prefix": "Individual",
-            },
-            {
-                "count": 100,
-                "time_window": window,
-                "key": f"global:{suffix}:{period}",
-                "header_prefix": "Global",
-            },
+                "key": f"{scope}{suffix}:{period}",
+                "header_prefix": prefix,
+            }
+            for prefix, count, scope in scopes
         ]
     else:
         rules = [
@@ -110,9 +129,11 @@ def render_counter(config, *, session=False):
     }
 
 
-def render_refund(config):
-    """Name every turn counter, in rule order, for a proven busy refund."""
-    return {
-        "counters": [rule["key"] for rule in render_counter(config)["rules"]],
-        **REDIS,
-    }
+def render_refund(config, *, session=False):
+    """Name every counter of the route, in rule order, for a proven refund.
+
+    The website proves a turn the API never admitted, or a session it had
+    no room to create.
+    """
+    rules = render_counter(config, session=session)["rules"]
+    return {"counters": [rule["key"] for rule in rules], **REDIS}

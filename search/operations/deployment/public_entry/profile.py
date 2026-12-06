@@ -62,6 +62,8 @@ OPTIONAL_FIELDS = frozenset(
         "quota_global",
         "quota_window_seconds",
         "session_limit",
+        "session_per_network",
+        "session_global",
         "session_window_seconds",
         "trusted_proxy_cidrs",
         "oidc_ca_file",
@@ -83,7 +85,12 @@ OPTIONAL_FIELDS = frozenset(
 ACCESS_MODES = ("login_required", "mixed", "anonymous")
 # Settings for rules a mode does not have are rejected, not ignored.
 ANONYMOUS_ONLY_FIELDS = frozenset(
-    {"quota_per_network", "quota_network_window_seconds"}
+    {
+        "quota_per_network",
+        "quota_network_window_seconds",
+        "session_per_network",
+        "session_global",
+    }
 )
 LOGIN_ONLY_FIELDS = OIDC_FIELDS | {
     "oidc_ca_file",
@@ -106,6 +113,8 @@ LIMIT_BOUNDS = {
     "quota_pool_window_seconds": (60, 604800),
     "quota_global_window_seconds": (60, 604800),
     "session_limit": (1, 1000),
+    "session_per_network": (1, 10000),
+    "session_global": (1, 100000),
     "session_window_seconds": (60, 86400),
 }
 # The login modes keep their earlier defaults; the anonymous mode starts
@@ -119,11 +128,16 @@ DEFAULT_LIMITS = {
     "quota_user_pool": 80,
     "quota_window_seconds": 86400,
 }
+# A new session costs one cheap challenge, so the guest-only mode bounds
+# session creation per source network too, below a site-wide budget sized
+# for the website's session capacity.
 ANONYMOUS_LIMITS = {
     "quota_per_guest": 20,
     "quota_per_network": 60,
     "quota_global": 300,
     "quota_window_seconds": 3600,
+    "session_per_network": 40,
+    "session_global": 1000,
 }
 
 
@@ -163,6 +177,10 @@ class PublicEntryConfig:
     quota_pool_window_seconds: int | None = None
     quota_global_window_seconds: int | None = None
     session_limit: int = 10
+    # Only the anonymous mode sets these; the login modes keep a site-wide
+    # budget of quota.SESSION_GLOBAL creations.
+    session_per_network: int | None = None
+    session_global: int | None = None
     session_window_seconds: int = 3600
     trusted_proxy_cidrs: tuple[str, ...] = ()
     oidc_ca_file: Path | None = None
@@ -324,6 +342,11 @@ def _validate_quota_limits(value, access_mode):
             and _fits(guest, total),
             "network_limits_invalid",
         )
+        sessions = [
+            limits.get(name, PublicEntryConfig.session_limit)
+            for name in ("session_limit", "session_per_network")
+        ] + [limits["session_global"]]
+        _require(sessions == sorted(sessions), "session_limits_invalid")
         return
     account = limit("quota_per_account", "individual")
     _require(_fits(account, total), "limits_invalid")
@@ -891,8 +914,10 @@ def _render_apisix_routes(config):
             plugins["limit-count"] = render_counter(config, session=session)
         if turn and config.access_mode != "login_required":
             plugins["depositar-quota-response"] = {}
-        if turn:
-            plugins["depositar-quota-refund"] = render_refund(config)
+        if turn or session:
+            plugins["depositar-quota-refund"] = render_refund(
+                config, session=session
+            )
         routes.append(
             {
                 "id": identifier,

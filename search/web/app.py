@@ -263,7 +263,7 @@ def _lifecycle(sessions, sink, limits):
     return lifespan
 
 
-def _session_view(sessions, trace, settings):
+def _session_view(sessions, trace, settings, identity):
     class SessionView(WebsiteView):
         http_method_names = ["get", "post", "patch", "delete"]
 
@@ -277,11 +277,27 @@ def _session_view(sessions, trace, settings):
             choice = CaptureChoice.model_validate(request.data)
             if choice.capture and settings.trace_root is None:
                 return problem(503, "capture_unavailable")
-            token = sessions.create(
-                request.scope["state"]["owner"],
-                capture=choice.capture,
-                consented_at=utc_now(),
-            )
+            access = request.scope["state"]["access"]
+            try:
+                token = sessions.create(
+                    request.scope["state"]["owner"],
+                    # Challenge identities are cheap, so their sessions are
+                    # also bounded by source network.
+                    network=access.network
+                    if access.mode == "anonymous"
+                    else None,
+                    capture=choice.capture,
+                    consented_at=utc_now(),
+                )
+            except SessionError as error:
+                response = problem(error.status, error.code)
+                if error.code == "session_capacity":
+                    # Nothing was created: the entrance may release the
+                    # creation it counted for this request.
+                    proof = identity.refund_proof(request.scope["headers"])
+                    if proof is not None:
+                        response[QUOTA_REFUND] = proof
+                return response
             return Response(
                 {
                     "token": token,
@@ -381,7 +397,9 @@ def create_app(settings=None, upstream=None, sessions=None, trace_sink=None):
                 path("api/access", AccessView.as_view()),
                 path(
                     "api/session",
-                    _session_view(sessions, trace, settings).as_view(),
+                    _session_view(
+                        sessions, trace, settings, identity
+                    ).as_view(),
                 ),
                 path("api/turn", TurnView.as_view()),
                 path("api/overview", OverviewView.as_view()),

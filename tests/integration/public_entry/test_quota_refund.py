@@ -83,6 +83,9 @@ class QuotaRefundRuntimeTests(unittest.TestCase):
             quota_global=300,
             quota_window_seconds=3600,
             quota_global_window_seconds=600,
+            session_limit=10,
+            session_per_network=40,
+            session_global=1000,
         )
         # The website's proof; its own tests use the same construction.
         proof = hmac.new(
@@ -102,6 +105,9 @@ class QuotaRefundRuntimeTests(unittest.TestCase):
                 "--env",
                 "DEPOSITAR_TEST_ANONYMOUS_REFUND_CONF="
                 + json.dumps(render_refund(anonymous)),
+                "--env",
+                "DEPOSITAR_TEST_SESSION_REFUND_CONF="
+                + json.dumps(render_refund(anonymous, session=True)),
                 "--env",
                 "DEPOSITAR_TEST_REFUND_NONCE=" + NONCE,
                 "--env",

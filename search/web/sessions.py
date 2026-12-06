@@ -36,14 +36,24 @@ class Session:
     overview_version: int | None = None
     # Admission identity of an owner-less session; never its bearer token.
     client: str = field(default_factory=lambda: secrets.token_hex(16))
+    # Opaque key of the source network a capped session counts under.
+    network: str | None = None
 
 
 class Sessions:
+    """Hold live search sessions within site, owner and network bounds.
+
+    A session is small, so the site holds many. Each owner holds at most
+    ``owner_capacity`` and each capped source network ``network_capacity``,
+    so identities from one place cannot take every session.
+    """
+
     def __init__(
         self,
         *,
-        capacity=100,
+        capacity=1000,
         owner_capacity=2,
+        network_capacity=20,
         ttl=1800,
         max_turns=20,
         clock=time.monotonic,
@@ -55,6 +65,7 @@ class Sessions:
             clock,
         )
         self.owner_capacity = owner_capacity
+        self.network_capacity = network_capacity
         self.items = {}
         self._client_secret = secrets.token_bytes(32)
 
@@ -67,20 +78,36 @@ class Sessions:
             ):
                 del self.items[token]
 
-    def create(self, owner=None, *, capture=False, consented_at=None):
+    def create(
+        self, owner=None, *, network=None, capture=False, consented_at=None
+    ):
+        """Create a session, or raise 429 ``session_capacity`` without one.
+
+        :param network: the entrance's source network when it caps sessions;
+            None leaves only the site and owner bounds.
+        """
         self.reap()
-        if len(self.items) >= self.capacity:
-            raise SessionError(429, "session_capacity")
+        network = None if network is None else self._digest("cap:" + network)
+        held = list(self.items.values())
         if (
-            owner is not None
-            and sum(session.owner == owner for session in self.items.values())
-            >= self.owner_capacity
+            len(held) >= self.capacity
+            or (
+                owner is not None
+                and sum(item.owner == owner for item in held)
+                >= self.owner_capacity
+            )
+            or (
+                network is not None
+                and sum(item.network == network for item in held)
+                >= self.network_capacity
+            )
         ):
             raise SessionError(429, "session_capacity")
         token = secrets.token_urlsafe(32)
         self.items[token] = Session(
             self.clock() + self.ttl,
             owner=owner,
+            network=network,
             capture_enabled=capture,
             consented_at=consented_at if capture else None,
             test_session_id=secrets.token_hex(16) if capture else None,

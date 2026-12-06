@@ -203,6 +203,30 @@ for _, network in ipairs({"203.0.113.0/24", "2001:db8:abcd:1200::/56"}) do
     for index, key in ipairs(reserved) do assert(calls[4][index + 3] == key) end
 end
 
+-- A session the website had no room for releases the counts of its own
+-- route: guest, source network and site, in the session window.
+local sessions = assert(json.decode(os.getenv("DEPOSITAR_TEST_SESSION_REFUND_CONF")))
+do
+    local route = "/routes/session-create:2193716452:"
+    local network = "203.0.113.0/24"
+    local global = "global:" .. bucket .. ":480"
+    local ctx = {var = request_var("20000", network)}
+    ctx.var.http_x_depositar_session_period = "480"
+    ctx.var.rate_limiting_info = native(route .. global)
+    headers, fixed_bytes = {}, nonce_bytes
+    assert(plugin.access(sessions, ctx) == nil)
+    local keys = assert(ctx.depositar_quota_refund).keys
+    local base = "plugin-limit-count:v1:" .. route
+    local reserved = {
+        base .. "individual:guest:" .. subject .. ":" .. bucket .. ":480",
+        base .. "network:" .. network .. ":" .. bucket .. ":480",
+        base .. global,
+    }
+    assert(#sessions.counters == #reserved and #keys == #reserved)
+    for index, key in ipairs(reserved) do assert(keys[index] == key, keys[index]) end
+    assert(respond(ctx, 429, proof, sessions) == 1)
+end
+
 for failure, sequence in pairs({
     connect = "set_timeouts,connect",
     auth = "set_timeouts,connect,auth,close",

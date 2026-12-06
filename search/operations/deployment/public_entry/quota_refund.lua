@@ -1,4 +1,5 @@
--- Release a turn's native quota reservation when the website proves it never ran.
+-- Release a request's native quota reservation when the website proves it had
+-- no effect: a turn the API never admitted, or a session it had no room for.
 --
 -- limit-count counts every rule in Redis before forwarding, so concurrent
 -- requests cannot overshoot. This plugin only undoes those same counts, once,
@@ -34,7 +35,7 @@ return released
 
 local _M = {
     version = 0.1,
-    -- Below limit-count (1002) and limit-req (1001): only admitted turns arm.
+    -- Below limit-count (1002) and limit-req (1001): only counted requests arm.
     priority = -1000,
     name = "depositar-quota-refund",
     schema = {
