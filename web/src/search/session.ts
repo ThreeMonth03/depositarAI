@@ -122,7 +122,9 @@ export function useSearchSession(topK: number) {
         if (
           err instanceof ApiError &&
           err.status === 401 &&
-          err.code === "authentication_required"
+          err.code === "authentication_required" &&
+          // A guest-only site has no login to offer.
+          previousAccess.current?.mode !== "anonymous"
         ) {
           clearSession();
           setAccessInfo(null);
@@ -431,7 +433,7 @@ export function useSearchSession(topK: number) {
         if (err.trace.capture_status === "queued")
           pollTraceStatus(current, turnTraceGeneration);
       }
-      const failure = classifySearchError(err);
+      const failure = classifySearchError(err, previousAccess.current);
       if (failure.recovery === "login") {
         clearSession();
         setMustReset(false);

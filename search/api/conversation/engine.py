@@ -3,6 +3,7 @@ patch, then existing retrieval/reranking.
 """
 
 import asyncio
+from contextlib import AsyncExitStack
 import logging
 import re
 import time
@@ -42,6 +43,7 @@ OVERVIEW_DEADLINE_S = 30
 VALUE_FRAME = "找可能含有所需數據的公開資料集，不直接回答："
 # The planner reads a reply waiving a pending time question as this phrase.
 ANY_TIME = "不限時間"
+UNAVAILABLE = "搜尋暫時無法完成；本輪未更改搜尋條件，請稍後重試。"
 
 
 def has_bare_recent(query):
@@ -129,6 +131,21 @@ def waived_time(request):
         and not has_spatial_constraint(pending)
         and (has_bare_recent(pending) or relative_literals(pending) or reason)
     )
+
+
+def plain_text(request):
+    """The text a plain search reads in place of a bare answer.
+
+    A yes to the offered range order reads the pending text with that
+    order, and a time waiver reads the pending text it answers, so neither
+    searches the answer's own words. Any other reply is read as written.
+    """
+    confirmed = confirmed_range(request)
+    if confirmed is not request:
+        return confirmed.query
+    if request.pending and cues.waives_time(request.query):
+        return request.pending
+    return request.query
 
 
 def literal_refinement(request):
@@ -534,11 +551,36 @@ class ConversationEngine:
         self.settings, self.backend = settings, backend
         self.search = RetrievalEngine(backend, settings)
         self.slots = slots if slots is not None else FairQueue()
+        # Admission keys with a plain search running: one each, so one
+        # network or client cannot hold every plain search.
+        self.plain_keys = set()
 
-    async def turn(self, request, request_id, client=None):
+    async def turn(self, request, request_id, client=None, network=None):
+        """Plan and search one turn, or search plainly when the line is full.
+
+        :raises Busy: when neither the line nor a plain search has room;
+            the turn never started.
+        """
         arrived = time.monotonic()
         deadline = asyncio.get_running_loop().time() + TURN_DEADLINE_S
-        async with self.slots.claim(client):
+        async with AsyncExitStack() as admitted:
+            try:
+                await admitted.enter_async_context(
+                    self.slots.claim(client, network)
+                )
+            except Busy as busy:
+                LOGGER.warning(
+                    "conversation_degraded request_id=%s cause=%s",
+                    request_id,
+                    busy,
+                )
+                return await self.plain(
+                    request,
+                    request_id,
+                    arrived,
+                    deadline,
+                    key=client if network is None else network,
+                )
             start = time.monotonic()
             timing = {"queue": round((start - arrived) * 1000, 3)}
             stage = "scope"
@@ -647,7 +689,7 @@ class ConversationEngine:
                         )
                         return response(
                             "unavailable",
-                            "搜尋暫時無法完成；本輪未更改搜尋條件，請稍後重試。",
+                            UNAVAILABLE,
                             plan=plan,
                         )
                     return response(
@@ -679,9 +721,71 @@ class ConversationEngine:
                 )
                 return response(
                     "unavailable",
-                    "搜尋暫時無法完成；本輪未更改搜尋條件，請稍後重試。",
+                    UNAVAILABLE,
                     plan=applied,
                 )
+
+    async def plain(self, request, request_id, arrived, deadline, key=None):
+        """Search the latest text with no model, condition or state change.
+
+        A bare answer to a pending range order or time question searches
+        that question's text instead; see plain_text.
+
+        Only the CPU index and embedding services run: no scope check,
+        planner, reranker or overview. The reply keeps the request's state,
+        so the next turn continues from the last applied conditions.
+
+        :param key: the request's network key, else its client key; each
+            key runs one plain search at a time. None is not limited.
+        :raises Busy: when plain searches are at capacity or the key already
+            runs one; nothing ran.
+        """
+        if key in self.plain_keys:
+            raise Busy("plain search already running")
+        if key is not None:
+            self.plain_keys.add(key)
+        try:
+            return await self._plain(request, request_id, arrived, deadline)
+        finally:
+            self.plain_keys.discard(key)
+
+    async def _plain(self, request, request_id, arrived, deadline):
+        start = time.monotonic()
+        timing = {"queue": round((start - arrived) * 1000, 3)}
+
+        def response(status, message, search=None):
+            timing["total"] = round((time.monotonic() - start) * 1000, 3)
+            return TurnResponse(
+                status=status,
+                message=message,
+                state=request.state,
+                search=search,
+                timing_ms=timing,
+                revision=self.settings.revision,
+            )
+
+        try:
+            query = RetrievalRequest(
+                query=plain_text(request), top_k=request.top_k
+            )
+            async with asyncio.timeout_at(deadline):
+                result = await self.search.plain_search(query, request_id)
+            result["context_used"] = normalize_context(
+                request.context.model_dump() if request.context else None
+            )
+            search = RetrievalResponse.model_validate(result)
+        except (BackendFailure, ValueError, TypeError, KeyError, TimeoutError):
+            LOGGER.warning(
+                "conversation_failed request_id=%s stage=plain_search",
+                request_id,
+            )
+            return response("unavailable", UNAVAILABLE)
+        timing.update(
+            {"search_" + k: v for k, v in result["timing_ms"].items()}
+        )
+        if search.status != "ok":
+            return response("unavailable", UNAVAILABLE)
+        return response("degraded", MESSAGES["degraded"], search)
 
 
 class OverviewEngine:

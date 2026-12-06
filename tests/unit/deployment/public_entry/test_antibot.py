@@ -22,6 +22,12 @@ from search.operations.deployment.public_entry.antibot import (
 from search.tests.public_entry import fixture
 
 
+# Set once the check completes, never before it in the rewrite phase.
+CHALLENGE_SET = (
+    "auth_request_set $depositar_challenge $depositar_challenge_pass;"
+)
+
+
 class AntibotTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory(
@@ -152,6 +158,56 @@ class AntibotTests(unittest.TestCase):
         self.assertEqual(overrides["ports"], [])
         self.assertEqual(overrides["real_ip_from"], ["public-edge"])
         self.assertEqual(overrides["add_networks"], [NETWORK])
+
+    def test_only_verified_challenges_reach_the_gateway(self):
+        nginx = self.plan()["assets"]["antibot-nginx.conf"]
+        # Every proxied request names a challenge, empty unless a check
+        # passed in that location; a browser's own copy is overwritten.
+        self.assertIn(
+            "        set $depositar_challenge '';\n"
+            "        proxy_set_header X-Depositar-Challenge "
+            "$depositar_challenge;",
+            nginx,
+        )
+        self.assertIn("proxy_set_header X-Depositar-Client-Network '';", nginx)
+        for location in (
+            "location @session_create {",
+            "location = /api/turn {",
+            "location = /api/overview {",
+        ):
+            block = nginx.split(location, 1)[1].split("\n        }", 1)[0]
+            with self.subTest(location=location):
+                self.assertIn("auth_request /_antibot_check;", block)
+                self.assertIn(
+                    "error_page 401 403 = @challenge_required;", block
+                )
+                self.assertIn(CHALLENGE_SET, block)
+        # Only the challenge-free routes of the login modes stay unchanged.
+        self.assertNotIn("location = /api/access", nginx)
+        self.assertNotIn("@access_without_challenge", nginx)
+        self.assertNotIn("@@", nginx)
+
+    def test_anonymous_access_takes_a_challenge_when_one_passed(self):
+        self.config.access_mode = "anonymous"
+        nginx = self.plan()["assets"]["antibot-nginx.conf"]
+        self.assertNotIn("@@", nginx)
+        access = nginx.split("location = /api/access {", 1)[1].split(
+            "\n        }", 1
+        )[0]
+        self.assertIn("auth_request /_antibot_check;", access)
+        self.assertIn(
+            "error_page 401 403 = @access_without_challenge;", access
+        )
+        self.assertIn(
+            CHALLENGE_SET,
+            access,
+        )
+        fallback = nginx.split("location @access_without_challenge {", 1)[
+            1
+        ].split("\n        }", 1)[0]
+        # The value set before a failed check must not survive the redirect.
+        self.assertIn("set $depositar_challenge '';", fallback)
+        self.assertIn("proxy_pass $gateway;", fallback)
 
     def test_enabled_requires_dedicated_key_and_nonroot_container_identity(
         self,

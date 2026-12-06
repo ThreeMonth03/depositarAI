@@ -103,7 +103,7 @@ class EngineUpstream:
         )
         self.number = 0
 
-    async def turn(self, payload, _client=None):
+    async def turn(self, payload, _client=None, _network=None):
         self.number += 1
         self.backend.plan = {
             **PLAN,
@@ -126,10 +126,10 @@ class GatedUpstream(FakeUpstream):
         super().__init__()
         self.started, self.release = threading.Event(), threading.Event()
 
-    async def turn(self, payload, client=None):
+    async def turn(self, payload, client=None, network=None):
         self.started.set()
         await asyncio.to_thread(self.release.wait, 5)
-        return await super().turn(payload, client)
+        return await super().turn(payload, client, network)
 
 
 class ConsentedWebsiteTests(unittest.TestCase):
@@ -434,6 +434,21 @@ class ConsentedWebsiteTests(unittest.TestCase):
         self.assertEqual(second["pending_before"], second["pending_after"])
         self.assertEqual(second["state_before"], second["state_after"])
 
+    def test_degraded_turn_is_a_complete_unchanged_state_record(self):
+        client = self.start()
+        _, headers = self.session(client)
+        self.assertEqual(self.turn(client, headers).status_code, 200)
+        self.upstream.status = "degraded"
+        response = self.turn(client, headers, version=1, query="只要 PDF")
+        self.assertEqual(response.status_code, 200, response.text)
+        event = validate_event(self.sink.events[-1])
+        self.assertTrue(event["capture"]["complete"], event["capture"])
+        self.assertEqual(event["output"]["status"], "degraded")
+        self.assertIsNone(event["execution"]["plan"])
+        self.assertEqual(event["state_before"], event["state_after"])
+        self.assertEqual(event["state_before"], event["output"]["state"])
+        self.assertIsNone(event["output"]["search"]["applied_conditions"])
+
     def test_sink_and_projection_failure_preserve_search_and_mark_gaps(self):
         client = self.start()
         value, headers = self.session(client)
@@ -549,8 +564,8 @@ class ConsentedWebsiteTests(unittest.TestCase):
 
     def test_development_labels_are_unavailable_source_identities(self):
         class UnboundUpstream(FakeUpstream):
-            async def turn(self, payload, client=None):
-                result = await super().turn(payload, client)
+            async def turn(self, payload, client=None, network=None):
+                result = await super().turn(payload, client, network)
                 result.revision = "development"
                 return result
 

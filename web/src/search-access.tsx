@@ -80,7 +80,11 @@ export function SearchAccess({
   return (
     <div className="access-status access-summary">
       <p>
-        {info.principal.kind === "guest" ? "訪客試用" : "已登入"}
+        {info.mode === "anonymous"
+          ? "訪客使用"
+          : info.principal.kind === "guest"
+            ? "訪客試用"
+            : "已登入"}
         {" · "}
         {allowance(info.limits)}
       </p>

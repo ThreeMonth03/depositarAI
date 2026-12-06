@@ -13,7 +13,13 @@ from search.http.views import APIView
 from search.eligibility import EligibilityError
 
 from ..shared.config import CONVERSATION_CONTRACT_VERSION, Settings
-from ..shared.admission import Busy, FairQueue, Slots
+from ..shared.admission import (
+    CLIENT_HEADER,
+    NETWORK_HEADER,
+    Busy,
+    FairQueue,
+    Slots,
+)
 from ..shared.backend import BackendFailure
 from ..shared.catalog import withdrawals
 from ..shared.readiness import BackendReadiness
@@ -23,22 +29,24 @@ from .engine import ConversationEngine, OverviewEngine
 from .worker import ConversationBackend
 
 
-# Set only by the website from its own session or owner, over the
-# authenticated service channel; a browser cannot reach this API.
-CLIENT_HEADER = "X-Depositar-Client"
-
-
 def error_response(status, request_id, retry_after=2):
     data, headers = error_details(status, request_id, retry_after)
     return Response(data, status=status, headers=headers)
 
 
-def client_key(request):
-    """Return the caller's opaque admission key, or None for a direct call."""
-    value = request.headers.get(CLIENT_HEADER)
-    if value is not None and re.fullmatch(r"[0-9a-f]{64}", value) is None:
-        raise ValueError("invalid client key")
-    return value
+def admission_keys(request):
+    """Return the caller's opaque client and network keys, None if absent.
+
+    Only the website sets them, over the authenticated service channel; a
+    browser cannot reach this API. A direct call may omit both.
+    """
+    keys = tuple(
+        request.headers.get(name) for name in (CLIENT_HEADER, NETWORK_HEADER)
+    )
+    for value in keys:
+        if value is not None and re.fullmatch(r"[0-9a-f]{64}", value) is None:
+            raise ValueError("invalid admission key")
+    return keys
 
 
 class PrivateView(APIView):
@@ -107,13 +115,13 @@ class SlotSearch(PrivateView):
     request_model = None
     engine = None
 
-    async def run(self, payload, request_id, client):
+    async def run(self, payload, request_id, keys):
         raise NotImplementedError
 
     async def post(self, request):
         request_id = request.scope["state"]["request_id"]
         try:
-            client = client_key(request)
+            keys = admission_keys(request)
         except ValueError:
             return error_response(400, request_id)
         try:
@@ -121,7 +129,7 @@ class SlotSearch(PrivateView):
         except ValidationError:
             return error_response(422, request_id)
         try:
-            value = await self.run(payload, request_id, client)
+            value = await self.run(payload, request_id, keys)
         except Busy as busy:
             return error_response(429, request_id, busy.retry_after)
         return Response(
@@ -133,14 +141,14 @@ class SlotSearch(PrivateView):
 class Turn(SlotSearch):
     request_model = TurnRequest
 
-    async def run(self, payload, request_id, client):
-        return await self.engine.turn(payload, request_id, client)
+    async def run(self, payload, request_id, keys):
+        return await self.engine.turn(payload, request_id, *keys)
 
 
 class Overview(SlotSearch):
     request_model = OverviewRequest
 
-    async def run(self, payload, request_id, client):
+    async def run(self, payload, request_id, keys):
         # Overviews follow admitted turns one to one, so turn fairness
         # already bounds them per client.
         return await self.engine.overview(payload, request_id)
@@ -151,11 +159,11 @@ async def missing_endpoint(request):
     return JsonResponse(data, status=404, headers=headers)
 
 
-def create_app(settings=None, backend=None):
+def create_app(settings=None, backend=None, queue=None):
     settings = settings or Settings.from_environment()
     backend = backend or ConversationBackend()
     # Turns and uncached readiness share the turn slots and waiting line.
-    slots = FairQueue()
+    slots = queue if queue is not None else FairQueue()
     engine = ConversationEngine(settings, backend, slots=slots)
     # Overviews share the planner model but never take a turn's slot; the
     # model server queues the two.

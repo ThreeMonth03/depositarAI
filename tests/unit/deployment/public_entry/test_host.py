@@ -36,15 +36,15 @@ class PublicEntryBindingTests(unittest.TestCase):
             "Id": FRONTEND,
             "Labels": {
                 host.FRONTEND_CAPABILITY: "1",
-                host.CAPABILITY: "3",
+                host.CAPABILITY: "4",
                 "org.opencontainers.image.revision": REVISION,
             },
         }
         self.proof = {
             "Id": IMAGE,
             "Labels": {
-                host.CAPABILITY: "3",
-                host.CONVERSATION_CAPABILITY: "10",
+                host.CAPABILITY: "4",
+                host.CONVERSATION_CAPABILITY: "11",
                 "org.opencontainers.image.revision": REVISION,
             },
         }
@@ -181,10 +181,15 @@ class PublicEntryBindingTests(unittest.TestCase):
                 **self.proof,
                 "Labels": {**self.proof["Labels"], host.CAPABILITY: "2"},
             },
+            # A version 3 website refuses the guest-only mode.
+            {
+                **self.proof,
+                "Labels": {**self.proof["Labels"], host.CAPABILITY: "3"},
+            },
             {
                 **self.proof,
                 "Labels": {
-                    host.CAPABILITY: "3",
+                    host.CAPABILITY: "4",
                     "org.opencontainers.image.revision": "development",
                 },
             },
@@ -225,10 +230,17 @@ class PublicEntryBindingTests(unittest.TestCase):
                 },
             },
             {
+                **self.frontend_proof,
+                "Labels": {
+                    **self.frontend_proof["Labels"],
+                    host.CAPABILITY: "3",
+                },
+            },
+            {
                 "Id": FRONTEND,
                 "Labels": {
                     host.FRONTEND_CAPABILITY: "1",
-                    host.CAPABILITY: "3",
+                    host.CAPABILITY: "4",
                     "org.opencontainers.image.revision": "c" * 40,
                 },
             },

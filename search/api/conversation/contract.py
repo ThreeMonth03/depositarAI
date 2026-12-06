@@ -355,7 +355,12 @@ class TurnPlan(StrictModel):
 
 
 class TurnResponse(StrictModel):
-    status: Literal["ok", "rejected", "clarification_required", "unavailable"]
+    # degraded: the line could not take the turn, so a plain search of the
+    # latest text ran instead, with no conditions, reranking or overview,
+    # and the state is unchanged.
+    status: Literal[
+        "ok", "rejected", "clarification_required", "unavailable", "degraded"
+    ]
     message: str
     state: SearchState
     search: RetrievalResponse | None = None
@@ -376,6 +381,19 @@ class TurnResponse(StrictModel):
             or self.plan.action not in {"new_search", "refine"}
         ):
             raise ValueError("search result needs its executed plan")
+        return self
+
+    @model_validator(mode="after")
+    def degraded_is_a_plain_search(self):
+        if self.status == "degraded" and (
+            self.search is None
+            or self.search.status != "ok"
+            or self.search.applied_conditions is not None
+            or self.search.relevant_count is not None
+            or self.plan is not None
+            or self.notices
+        ):
+            raise ValueError("a degraded reply is one plain search")
         return self
 
 
@@ -683,6 +701,10 @@ def model_plan_schema(
 
 
 MESSAGES = {
+    "degraded": (
+        "目前使用人數多，先顯示一般搜尋結果；條件與 AI 摘要暫不套用，"
+        "原搜尋條件維持不變。"
+    ),
     "lunar_time_unapplied": (
         "已保留農曆文字搜尋相關資料；未換算國曆，也未套用日期篩選，"
         "結果不保證符合該農曆期間。若需精確篩選，請補充國曆日期或起訖範圍。"

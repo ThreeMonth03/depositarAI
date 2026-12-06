@@ -12,6 +12,7 @@ from search.api.shared.admission import (
     SEARCH_SLOTS,
     SEARCH_WAITING,
     Busy,
+    FairQueue,
     Slots,
 )
 from search.http.application import application
@@ -228,6 +229,9 @@ async def _turn(payload, request, upstream, sessions, slots, trace):
                 context,
                 problem,
                 client=sessions.client_key(session),
+                network=sessions.network_key(
+                    request.scope["state"]["access"].network
+                ),
             )
     except Busy:
         return problem(429, "busy")
@@ -260,7 +264,7 @@ def _lifecycle(sessions, sink, limits):
     return lifespan
 
 
-def _session_view(sessions, trace, settings):
+def _session_view(sessions, trace, settings, identity):
     class SessionView(WebsiteView):
         http_method_names = ["get", "post", "patch", "delete"]
 
@@ -274,11 +278,27 @@ def _session_view(sessions, trace, settings):
             choice = CaptureChoice.model_validate(request.data)
             if choice.capture and settings.trace_root is None:
                 return problem(503, "capture_unavailable")
-            token = sessions.create(
-                request.scope["state"]["owner"],
-                capture=choice.capture,
-                consented_at=utc_now(),
-            )
+            access = request.scope["state"]["access"]
+            try:
+                token = sessions.create(
+                    request.scope["state"]["owner"],
+                    # Challenge identities are cheap, so their sessions are
+                    # also bounded by source network.
+                    network=access.network
+                    if access.mode == "anonymous"
+                    else None,
+                    capture=choice.capture,
+                    consented_at=utc_now(),
+                )
+            except SessionError as error:
+                response = problem(error.status, error.code)
+                if error.code == "session_capacity":
+                    # Nothing was created: the entrance may release the
+                    # creation it counted for this request.
+                    proof = identity.refund_proof(request.scope["headers"])
+                    if proof is not None:
+                        response[QUOTA_REFUND] = proof
+                return response
             return Response(
                 {
                     "token": token,
@@ -311,6 +331,13 @@ def _session_view(sessions, trace, settings):
     return SessionView
 
 
+# Overviews wait briefly in a fair line with one place per owner and per
+# source network, so one network cannot keep the only overview running. The
+# wait and the overview call together stay within the proxies' timeouts.
+OVERVIEW_WAITING = 4
+OVERVIEW_WAIT_SECONDS = 15
+
+
 def create_app(settings=None, upstream=None, sessions=None, trace_sink=None):
     settings = settings or WebSettings.from_environment()
     identity = EdgeIdentity(settings.edge_secret_file)
@@ -318,7 +345,9 @@ def create_app(settings=None, upstream=None, sessions=None, trace_sink=None):
     slots = Slots(UPSTREAM_TURNS)
     # Overviews queue at the model server behind turns, never take a turn's
     # slot, and stay one per session turn.
-    overview_slots = Slots(1)
+    overview_line = FairQueue(
+        1, waiting=OVERVIEW_WAITING, wait_seconds=OVERVIEW_WAIT_SECONDS
+    )
     sink = trace_sink or TraceSink(settings.trace_root, settings.trace_limits)
     trace = SearchTrace(settings, sink)
 
@@ -348,7 +377,15 @@ def create_app(settings=None, upstream=None, sessions=None, trace_sink=None):
                 _token(request), request.scope["state"]["owner"]
             )
             return await admitted_overview(
-                session, payload.version, upstream, overview_slots, problem
+                session,
+                payload.version,
+                upstream,
+                overview_line,
+                problem,
+                client=sessions.client_key(session),
+                network=sessions.network_key(
+                    request.scope["state"]["access"].network
+                ),
             )
 
     class TurnView(WebsiteView):
@@ -378,7 +415,9 @@ def create_app(settings=None, upstream=None, sessions=None, trace_sink=None):
                 path("api/access", AccessView.as_view()),
                 path(
                     "api/session",
-                    _session_view(sessions, trace, settings).as_view(),
+                    _session_view(
+                        sessions, trace, settings, identity
+                    ).as_view(),
                 ),
                 path("api/turn", TurnView.as_view()),
                 path("api/overview", OverviewView.as_view()),

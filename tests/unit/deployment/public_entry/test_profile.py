@@ -282,8 +282,10 @@ class PublicEntryTests(unittest.TestCase):
             "ctx.depositar_authorization = h.authorization",
             before["functions"][0],
         )
+        self.assertIn("'Authorization','X-ID-Token'", before["functions"][0])
+        # Every browser X-Depositar-* header is dropped, whatever its name.
         self.assertIn(
-            "'Authorization','X-Depositar-Subject','X-Depositar-Edge-Key'",
+            "if string.sub(name, 1, 12) == 'x-depositar-' then",
             before["functions"][0],
         )
         self.assertIn("if h.origin ~=", before["functions"][0])
@@ -293,8 +295,6 @@ class PublicEntryTests(unittest.TestCase):
         adapter = self.plan()["assets"]["depositar_identity.lua"]
         self.assertIn("claims.iss ~=", adapter)
         self.assertIn("'__Host-depositar-login'", before["functions"][0])
-        self.assertIn("X-Depositar-Principal-Kind", before["functions"][0])
-        self.assertIn("X-Depositar-Quota-Pool-Limit", before["functions"][0])
         public_before = self.routes()["public-home"]["plugins"][
             "serverless-pre-function"
         ]["functions"][0]
@@ -319,10 +319,10 @@ class PublicEntryTests(unittest.TestCase):
             counter["rules"][0]["count"], "$http_x_depositar_turn_limit"
         )
         self.assertEqual(counter["rules"][1]["count"], 100)
-        for rule in counter["rules"]:
-            self.assertIn("$http_x_depositar_quota_period", rule["key"])
+        for rule, name in zip(counter["rules"], ("individual", "global")):
+            self.assertIn("$http_x_depositar_" + name + "_period", rule["key"])
             self.assertEqual(
-                rule["time_window"], "$http_x_depositar_quota_ttl"
+                rule["time_window"], "$http_x_depositar_" + name + "_ttl"
             )
         changed = edge.render_public_entry(
             replace(self.config, quota_global=200)
@@ -493,7 +493,7 @@ class PublicEntryTests(unittest.TestCase):
             ({"loopback_port": 18083}, "private_port_reserved"),
             ({"quota_per_account": 101}, "limits_invalid"),
             ({"quota_guest_pool": 2}, "pool_limits_invalid"),
-            ({}, "configuration_invalid"),
+            ({}, "trusted_proxy_invalid"),
         ):
             raw = self.mixed_raw(
                 **extra, trusted_proxy_cidrs=["not-a-network"]
@@ -636,37 +636,74 @@ class PublicEntryTests(unittest.TestCase):
                     self.assertEqual(plugins["limit-req"]["burst"], 12)
                     self.assertFalse(plugins["limit-req"]["allow_degradation"])
 
-    def test_only_counted_turns_can_return_a_busy_reservation(self):
-        for raw in (self.raw, self.mixed_raw()):
+    def test_counted_routes_hide_shared_counts_from_browsers(self):
+        for raw in (self.raw, self.mixed_raw(), self.anonymous_raw()):
+            config = edge.validate_public_entry_config(raw)
+            routes = {
+                route["id"]: route
+                for route in edge.render_public_entry(config)["apisix_routes"][
+                    "routes"
+                ]
+            }
+            with self.subTest(mode=config.access_mode):
+                # Each counted route strips the site's, pool's and network's
+                # remaining counts; only guest-mode turns rename a native
+                # quota failure, as before.
+                self.assertEqual(
+                    {
+                        identifier: route["plugins"][
+                            "depositar-quota-response"
+                        ]
+                        for identifier, route in routes.items()
+                        if "depositar-quota-response" in route["plugins"]
+                    },
+                    {
+                        "session-create": {"translate": False},
+                        "turn": {
+                            "translate": config.access_mode != "login_required"
+                        },
+                    },
+                )
+
+    def test_only_counted_requests_can_return_their_reservation(self):
+        for raw in (self.raw, self.mixed_raw(), self.anonymous_raw()):
             config = edge.validate_public_entry_config(raw)
             plan = edge.render_public_entry(config)
             routes = {
                 route["id"]: route for route in plan["apisix_routes"]["routes"]
             }
             with self.subTest(mode=config.access_mode):
-                turn = routes["turn"]["plugins"]
-                self.assertEqual(
-                    turn["depositar-quota-refund"]["counters"],
-                    [rule["key"] for rule in turn["limit-count"]["rules"]],
-                )
+                # A busy turn, or a session the website had no room for,
+                # releases exactly the counts its own route made.
+                for identifier in ("turn", "session-create"):
+                    plugins = routes[identifier]["plugins"]
+                    self.assertEqual(
+                        plugins["depositar-quota-refund"]["counters"],
+                        [
+                            rule["key"]
+                            for rule in plugins["limit-count"]["rules"]
+                        ],
+                    )
                 self.assertEqual(
                     [
                         identifier
                         for identifier, route in routes.items()
                         if "depositar-quota-refund" in route["plugins"]
                     ],
-                    ["turn"],
+                    ["session-create", "turn"],
                 )
                 self.assertIn(
                     "depositar-quota-refund", plan["apisix_config"]["plugins"]
                 )
-                # A browser's nonce or proof never reaches the website.
+                # A browser's nonce, proof or source network never reaches
+                # the website.
                 for route in routes.values():
+                    function = route["plugins"]["serverless-pre-function"][
+                        "functions"
+                    ][0]
+                    # Every browser X-Depositar-* header is dropped.
                     self.assertIn(
-                        "'X-Depositar-Quota-Nonce','X-Depositar-Quota-Refund'",
-                        route["plugins"]["serverless-pre-function"][
-                            "functions"
-                        ][0],
+                        "string.sub(name, 1, 12) == 'x-depositar-'", function
                     )
                 self.assertIn(
                     'name = "depositar-quota-refund"',
@@ -691,6 +728,408 @@ class PublicEntryTests(unittest.TestCase):
                     "+eval +evalsha +pttl +set +incrby",
                     plan["assets"]["redis-start.sh"],
                 )
+
+    def anonymous_raw(self, **extra):
+        raw = self.mixed_raw(
+            access_mode="anonymous",
+            antibot_enabled=True,
+            antibot_signing_key_file=str(
+                self.root / "antibot_signing_key_file"
+            ),
+            trusted_proxy_cidrs=["10.253.250.49/32"],
+            network_subnets={
+                "website": "10.253.250.0/28",
+                "quota": "10.253.250.16/28",
+                "outbound": "10.253.250.32/28",
+                "antibot-gateway": "10.253.250.48/28",
+            },
+        )
+        for field in edge.OIDC_FIELDS:
+            raw.pop(field)
+        return {**raw, **extra}
+
+    def test_anonymous_mode_has_only_guests_and_short_default_windows(self):
+        config = edge.validate_public_entry_config(self.anonymous_raw())
+        self.assertEqual(
+            (
+                config.quota_per_guest,
+                config.quota_per_network,
+                config.quota_global,
+                config.quota_window_seconds,
+            ),
+            (20, 60, 300, 3600),
+        )
+        self.assertFalse(any("oidc" in field for field in config.to_dict()))
+        plan = edge.render_public_entry(config)
+        routes = {
+            route["id"]: route for route in plan["apisix_routes"]["routes"]
+        }
+        self.assertFalse({"login", "callback", "logout"} & set(routes))
+        for route in routes.values():
+            self.assertNotIn("openid-connect", route["plugins"])
+        turn = routes["turn"]["plugins"]
+        self.assertEqual(
+            [rule["header_prefix"] for rule in turn["limit-count"]["rules"]],
+            ["Individual", "Network", "Global"],
+        )
+        self.assertEqual(turn["limit-count"]["rules"][1]["count"], 60)
+        self.assertIn("depositar-quota-response", turn)
+        self.assertEqual(
+            turn["depositar-quota-refund"]["counters"],
+            [rule["key"] for rule in turn["limit-count"]["rules"]],
+        )
+        start = plan["assets"]["apisix-start.sh"]
+        self.assertNotIn("OIDC", start)
+        self.assertNotIn("openid-connect", plan["apisix_config"]["plugins"])
+        self.assertNotIn("OIDC", plan["assets"]["config.yaml"])
+        self.assertIn("exec /docker-entrypoint.sh docker-start", start)
+        mounts = [
+            volume["target"]
+            for volume in plan["compose"]["services"]["public-entry"][
+                "volumes"
+            ]
+        ]
+        self.assertIn("/run/secrets/guest-session-secret", mounts)
+        self.assertFalse(any("oidc" in target for target in mounts))
+        self.assertTrue(plan["compose"]["x-depositar-plan"]["anonymous_ai"])
+        # A challenge is cheap, so one network cannot start every session.
+        sessions = routes["session-create"]["plugins"]["limit-count"]["rules"]
+        self.assertEqual(
+            [(rule["header_prefix"], rule["count"]) for rule in sessions],
+            [("Individual", 10), ("Network", 40), ("Global", 1000)],
+        )
+        self.assertTrue(
+            sessions[1]["key"].startswith(
+                "network:$http_x_depositar_network_key:"
+            )
+        )
+        for rule in sessions:
+            self.assertEqual(
+                rule["time_window"], "$http_x_depositar_session_ttl"
+            )
+        login = edge.render_public_entry(self.config)
+        self.assertEqual(
+            [
+                (rule["header_prefix"], rule["count"])
+                for rule in {
+                    route["id"]: route
+                    for route in login["apisix_routes"]["routes"]
+                }["session-create"]["plugins"]["limit-count"]["rules"]
+            ],
+            [("Individual", 10), ("Global", 100)],
+        )
+        login = login["assets"]
+        self.assertIn("DEPOSITAR_OIDC_CLIENT_SECRET", login["apisix-start.sh"])
+
+    def test_anonymous_mode_trusts_only_named_private_proxies(self):
+        for cidrs in (
+            ["10.253.250.49/32"],
+            ["127.0.0.1/32", "172.16.0.0/16", "192.168.1.0/24"],
+            ["fd00:1:2::/48", "::1/128"],
+        ):
+            with self.subTest(accepted=cidrs):
+                config = edge.validate_public_entry_config(
+                    self.anonymous_raw(trusted_proxy_cidrs=cidrs)
+                )
+                self.assertEqual(list(config.trusted_proxy_cidrs), cidrs)
+        for extra, code in (
+            # Without a proxy, every visitor shares the proxy's network.
+            ({"trusted_proxy_cidrs": []}, "trusted_proxy_required"),
+            ({"trusted_proxy_cidrs": None}, "trusted_proxy_required"),
+            # A public or wide range would let browsers name any address.
+            ({"trusted_proxy_cidrs": ["0.0.0.0/1"]}, "trusted_proxy_invalid"),
+            (
+                {"trusted_proxy_cidrs": ["192.0.2.0/24"]},
+                "trusted_proxy_invalid",
+            ),
+            ({"trusted_proxy_cidrs": ["10.0.0.0/8"]}, "trusted_proxy_invalid"),
+            ({"trusted_proxy_cidrs": ["fc00::/7"]}, "trusted_proxy_invalid"),
+            (
+                {"trusted_proxy_cidrs": ["2001:db8::/48"]},
+                "trusted_proxy_invalid",
+            ),
+            # The example's placeholder fails until an operator replaces it.
+            (
+                {"trusted_proxy_cidrs": ["REPLACE-WITH-PROXY-ADDRESS/32"]},
+                "trusted_proxy_invalid",
+            ),
+        ):
+            raw = self.anonymous_raw(**extra)
+            if extra["trusted_proxy_cidrs"] is None:
+                raw.pop("trusted_proxy_cidrs")
+            with (
+                self.subTest(rejected=extra),
+                self.assertRaisesRegex(
+                    edge.PublicEntryError, "^public_entry_" + code + "$"
+                ),
+            ):
+                edge.validate_public_entry_config(raw)
+        # The edge's fixed address needs the gateway subnet.
+        raw = self.anonymous_raw()
+        del raw["network_subnets"]["antibot-gateway"]
+        for value in (raw, {**raw, "network_subnets": None}):
+            if value["network_subnets"] is None:
+                value = {
+                    key: item
+                    for key, item in value.items()
+                    if key != "network_subnets"
+                }
+            with self.assertRaisesRegex(
+                edge.PublicEntryError,
+                "^public_entry_network_subnets_required$",
+            ):
+                edge.validate_public_entry_config(value)
+        # The login modes keep their earlier proxy rules.
+        edge.validate_public_entry_config(
+            self.mixed_raw(trusted_proxy_cidrs=["192.0.2.0/24"])
+        )
+
+    def test_anonymous_gateway_trusts_the_pinned_edge_only(self):
+        config = edge.validate_public_entry_config(self.anonymous_raw())
+        plan = edge.render_public_entry(config)
+        compose = plan["compose"]
+        self.assertEqual(
+            compose["services"]["public-edge"]["networks"],
+            {"antibot-gateway": {"ipv4_address": "10.253.250.62"}},
+        )
+        self.assertEqual(
+            compose["networks"]["antibot-gateway"]["ipam"]["config"],
+            [{"subnet": "10.253.250.48/28", "ip_range": "10.253.250.48/29"}],
+        )
+        self.assertEqual(
+            plan["apisix_config"]["nginx_config"]["http"]["real_ip_from"],
+            ["10.253.250.62"],
+        )
+        # The login modes keep their deployed networks and host-name trust.
+        mixed = edge.render_public_entry(
+            edge.validate_public_entry_config(
+                self.mixed_raw(
+                    antibot_enabled=True,
+                    antibot_signing_key_file=str(
+                        self.root / "antibot_signing_key_file"
+                    ),
+                    network_subnets=self.anonymous_raw()["network_subnets"],
+                )
+            )
+        )
+        self.assertEqual(
+            mixed["compose"]["services"]["public-edge"]["networks"],
+            ["antibot-gateway"],
+        )
+        self.assertEqual(
+            mixed["compose"]["networks"]["antibot-gateway"]["ipam"],
+            {"config": [{"subnet": "10.253.250.48/28"}]},
+        )
+        self.assertEqual(
+            mixed["apisix_config"]["nginx_config"]["http"]["real_ip_from"],
+            ["public-edge"],
+        )
+        # The adapter refuses a request still from a proxy or a container.
+        (options,) = {
+            route["plugins"]["serverless-post-function"]["functions"][0]
+            for route in plan["apisix_routes"]["routes"]
+            if "serverless-post-function" in route["plugins"]
+        }
+        decoded = json.loads(
+            json.loads(options.split("decode(", 1)[1].rsplit("))", 1)[0])
+        )
+        self.assertEqual(
+            decoded["internal_networks"],
+            [
+                "10.253.250.49/32",
+                "10.253.250.0/28",
+                "10.253.250.16/28",
+                "10.253.250.32/28",
+                "10.253.250.48/28",
+            ],
+        )
+
+    def test_anonymous_api_requests_are_rate_limited_per_network(self):
+        config = edge.validate_public_entry_config(self.anonymous_raw())
+        routes = {
+            route["id"]: route
+            for route in edge.render_public_entry(config)["apisix_routes"][
+                "routes"
+            ]
+        }
+        for identifier, route in routes.items():
+            limit = route["plugins"]["limit-req"]
+            with self.subTest(route=identifier):
+                if identifier.startswith("public-"):
+                    self.assertEqual(
+                        (limit["key"], limit["rate"], limit["burst"]),
+                        ("remote_addr", 3, 12),
+                    )
+                else:
+                    # The adapter sets the network before this access phase.
+                    self.assertEqual(
+                        (limit["key"], limit["rate"], limit["burst"]),
+                        ("http_x_depositar_client_network", 10, 40),
+                    )
+                self.assertFalse(limit["allow_degradation"])
+
+    def test_anonymous_mode_rejects_login_settings_and_needs_a_challenge(self):
+        for extra, code in (
+            ({"oidc_issuer": self.raw["oidc_issuer"]}, "anonymous_oidc"),
+            ({"oidc_client_id": "depositar-public"}, "anonymous_oidc"),
+            (
+                {
+                    "oidc_session_secret_file": self.raw[
+                        "oidc_session_secret_file"
+                    ]
+                },
+                "anonymous_oidc",
+            ),
+            ({"oidc_ca_file": str(self.root / "ca.pem")}, "anonymous_oidc"),
+            ({"antibot_enabled": False}, "anonymous_antibot_required"),
+            ({"quota_per_account": 10}, "mode_fields"),
+            ({"quota_guest_pool": 20}, "mode_fields"),
+            ({"quota_pool_window_seconds": 600}, "mode_fields"),
+            ({"quota_per_network": 0}, "limits_invalid"),
+            ({"quota_network_window_seconds": 59}, "limits_invalid"),
+            ({"session_per_network": 0}, "limits_invalid"),
+            # Sessions nest like turns: guest, network, site.
+            ({"session_per_network": 9}, "session_limits_invalid"),
+            ({"session_global": 39}, "session_limits_invalid"),
+            (
+                {"session_limit": 50, "session_per_network": 45},
+                "session_limits_invalid",
+            ),
+            # One network may start at most a quarter of the site's sessions.
+            ({"session_global": 159}, "session_limits_invalid"),
+        ):
+            with (
+                self.subTest(extra=extra),
+                self.assertRaisesRegex(
+                    edge.PublicEntryError, "^public_entry_" + code + "$"
+                ),
+            ):
+                edge.validate_public_entry_config(self.anonymous_raw(**extra))
+        raw = self.anonymous_raw()
+        raw.pop("guest_session_secret_file")
+        with self.assertRaisesRegex(
+            edge.PublicEntryError, "guest_secret_required"
+        ):
+            edge.validate_public_entry_config(raw)
+        # The login modes still need OIDC and know no network rule.
+        for extra, code in (
+            ({"quota_per_network": 60}, "mode_fields"),
+            ({"quota_network_window_seconds": 600}, "mode_fields"),
+            ({"session_per_network": 40}, "mode_fields"),
+            ({"session_global": 1000}, "mode_fields"),
+            ({"access_mode": "public"}, "access_mode_invalid"),
+        ):
+            with (
+                self.subTest(login=extra),
+                self.assertRaisesRegex(
+                    edge.PublicEntryError, "^public_entry_" + code + "$"
+                ),
+            ):
+                edge.validate_public_entry_config(self.mixed_raw(**extra))
+        missing = dict(self.raw)
+        missing.pop("oidc_issuer")
+        with self.assertRaisesRegex(edge.PublicEntryError, "_fields$"):
+            edge.validate_public_entry_config(missing)
+
+    def test_each_rule_window_may_differ_but_limits_must_nest(self):
+        accepted = (
+            {},
+            # A personal burst window inside the hourly network allowance.
+            {"quota_individual_window_seconds": 600},
+            # A short global window: 50 per 10 minutes is 300 per hour.
+            {"quota_global": 50, "quota_global_window_seconds": 600},
+            # A two-hour personal allowance may exceed one network hour.
+            {
+                "quota_per_guest": 100,
+                "quota_individual_window_seconds": 7200,
+            },
+            {"quota_per_guest": 60},
+            # One network may use up to a quarter of the site's turns.
+            {"quota_per_network": 75},
+        )
+        for extra in accepted:
+            with self.subTest(accepted=extra):
+                edge.validate_public_entry_config(self.anonymous_raw(**extra))
+        for extra in (
+            {"quota_per_guest": 61},
+            {"quota_per_network": 76},
+            {"quota_per_network": 301},
+            {"quota_per_network": 10, "quota_per_guest": 20},
+            {
+                "quota_per_network": 400,
+                "quota_global": 50,
+                "quota_global_window_seconds": 600,
+            },
+            {
+                "quota_per_guest": 130,
+                "quota_individual_window_seconds": 7200,
+            },
+        ):
+            with (
+                self.subTest(rejected=extra),
+                self.assertRaisesRegex(
+                    edge.PublicEntryError,
+                    "^public_entry_network_limits_invalid$",
+                ),
+            ):
+                edge.validate_public_entry_config(self.anonymous_raw(**extra))
+        config = edge.validate_public_entry_config(
+            self.anonymous_raw(
+                quota_global=50, quota_global_window_seconds=600
+            )
+        )
+        rules = {
+            route["id"]: route
+            for route in edge.render_public_entry(config)["apisix_routes"][
+                "routes"
+            ]
+        }["turn"]["plugins"]["limit-count"]["rules"]
+        self.assertEqual(
+            [rule["time_window"] for rule in rules],
+            [
+                "$http_x_depositar_individual_ttl",
+                "$http_x_depositar_network_ttl",
+                "$http_x_depositar_global_ttl",
+            ],
+        )
+        # The login modes compare their pools across windows the same way:
+        # a daily pool of 100 needs at least 100 global turns per day.
+        self.assertRaisesRegex(
+            edge.PublicEntryError,
+            "pool_limits_invalid",
+            edge.validate_public_entry_config,
+            self.mixed_raw(quota_global=4, quota_global_window_seconds=3600),
+        )
+        edge.validate_public_entry_config(
+            self.mixed_raw(quota_global=5, quota_global_window_seconds=3600)
+        )
+
+    def test_earlier_configurations_keep_their_canonical_form(self):
+        before = {
+            "schema_version",
+            "state_root",
+            "public_origin",
+            "oidc_issuer",
+            "oidc_discovery",
+            "oidc_client_id",
+            "oidc_client_secret_file",
+            "oidc_session_secret_file",
+            "edge_secret_file",
+            "redis_password_file",
+            "access_mode",
+            "quota_per_guest",
+            "quota_guest_pool",
+            "quota_user_pool",
+            "antibot_enabled",
+            "loopback_port",
+            "quota_per_account",
+            "quota_global",
+            "quota_window_seconds",
+            "session_limit",
+            "session_window_seconds",
+            "trusted_proxy_cidrs",
+        }
+        self.assertEqual(set(self.config.to_dict()), before)
 
     def test_public_profile_cannot_enable_trace_capture(self):
         for field, value in (

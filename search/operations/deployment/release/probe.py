@@ -207,6 +207,8 @@ from search.transport.http import HTTPRequest, HTTPResponse, UrllibTransport
 REVISION, BUNDLE_ID, MANIFEST = sys.argv[1:4]
 MAX_RESPONSE_BYTES = 256 * 1024
 BUSY_SECONDS, BUSY_RETRY_SECONDS = 90, 2
+# Degraded turns still count against the session's turn limit.
+DEGRADED_RETRIES = 5
 transport = UrllibTransport()
 started = time.monotonic()
 
@@ -385,24 +387,36 @@ def session():
         raise ValueError("session")
     return value["token"]
 
-def turn(token, query, version):
+def turn(token, query, version, filtered):
+    # Live searches may fill the line; the website then answers with a
+    # degraded plain search that ran no model and kept the conditions, so
+    # the same turn is sent again, within the busy wait and turn budget.
     tick = time.monotonic()
-    value = request(
-        "POST", "/api/turn", token=token,
-        payload={"query": query, "version": version, "top_k": 3, """
+    busy_until, retries = tick + BUSY_SECONDS, DEGRADED_RETRIES
+    while True:
+        value = request(
+            "POST", "/api/turn", token=token,
+            payload={"query": query, "version": version, "top_k": 3, """
     r""""timezone": "Asia/Taipei"},
-        timeout=130, busy=True,
-    )
-    if (
-        type(value) is not dict or set(value) != {"version", """
+            timeout=130, busy=True,
+        )
+        if (
+            type(value) is not dict or set(value) != {"version", """
     r""""result", "context_used", "trace"}
-        or not no_capture(value["trace"])
-        or type(value["version"]) is not int or value["version"] != """
+            or not no_capture(value["trace"])
+            or type(value["version"]) is not int or value["version"] != """
     r"""version + 1
-    ):
-        raise ValueError("turn")
+        ):
+            raise ValueError("turn")
+        result = BrowserTurnResponse.model_validate(value["result"])
+        if (
+            result.status != "degraded" or not retries
+            or time.monotonic() >= busy_until
+        ):
+            break
+        version, retries = value["version"], retries - 1
+        time.sleep(remaining(BUSY_RETRY_SECONDS))
     context = ContextUsed.model_validate(value["context_used"])
-    result = BrowserTurnResponse.model_validate(value["result"])
     search = result.search
     if (
         context.timezone != "Asia/Taipei"
@@ -412,8 +426,8 @@ def turn(token, query, version):
     r"""search.revision != REVISION
         or search.catalog_manifest_sha256 != MANIFEST or search.mode != "ai"
         or search.decision != "search"
-        or search.filter_scope != ("none" if version == 0 else """
-    r""""index_prefilter")
+        or search.filter_scope != ("index_prefilter" if filtered else """
+    r""""none")
         or search.ranking != "nvidia-rerank" or """
     r"""search.rerank_status != "applied"
         or search.context_used != context
@@ -423,7 +437,7 @@ def turn(token, query, version):
     r"""enumerate(search.cards, 1))
         or len({card.dataset_id for card in search.cards}) != """
     r"""len(search.cards)
-        or (search.applied_conditions is None) != (version == 0)
+        or (search.applied_conditions is None) == filtered
         or search.parsed_conditions is None
         or any(not math.isfinite(n) or n < 0 for n in """
     r"""result.timing_ms.values())
@@ -447,7 +461,7 @@ def turn(token, query, version):
         "cards": len(search.cards),
         "elapsed_ms": round((time.monotonic() - tick) * 1000, 3),
     })
-    return result
+    return result, version + 1
 
 def overview(token, version, result):
     # Real model output may be "none"; the route, contract and checks may not
@@ -505,9 +519,9 @@ def run():
     report["website_ready"] = True
     token = session()
     try:
-        first = turn(token, "尋找公開的降雨資料集", 0)
-        overview(token, 1, first)
-        second = turn(token, "CSV", 1)
+        first, version = turn(token, "尋找公開的降雨資料集", 0, False)
+        overview(token, version, first)
+        second, version = turn(token, "CSV", version, True)
         if (
             first.state.formats is not None or first.state.time is not None
             or first.state.unapplied_time is not None
@@ -526,7 +540,7 @@ def run():
         # Reject the old token before a new turn can reach GPU inference.
         if request(
             "POST", "/api/turn", token=token, expected=410,
-            payload={"query": "尋找公開的降雨資料集", "version": 2},
+            payload={"query": "尋找公開的降雨資料集", "version": version},
         ) != {"error": {"code": "session_expired"}}:
             raise ValueError("reset_old_token")
         replacement = session()
@@ -752,12 +766,14 @@ def _web(value, revision, bundle_id, manifest_sha256):
         or value["code"] not in {"ready", "web_probe_failed"}
     ):
         raise ReleaseProbeError("release_probe_web_contract_invalid")
-    for version, row in enumerate(value["turns"], 1):
+    # Degraded retries advance the session version between the two turns.
+    version = 0
+    for row in value["turns"]:
         if (
             type(row) is not dict
             or set(row) != {"version", "cards", "elapsed_ms"}
             or type(row["version"]) is not int
-            or row["version"] != version
+            or not version < row["version"] <= 20
             or type(row["cards"]) is not int
             or not 1 <= row["cards"] <= 3
             or type(row["elapsed_ms"]) not in {int, float}
@@ -765,6 +781,7 @@ def _web(value, revision, bundle_id, manifest_sha256):
             or not 0 <= row["elapsed_ms"] <= WEB_SECONDS * 1000
         ):
             raise ReleaseProbeError("release_probe_web_contract_invalid")
+        version = row["version"]
     overview = value["overview"]
     # The overview follows the first turn; it cannot exist without one.
     if overview is not None and (

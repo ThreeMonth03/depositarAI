@@ -44,7 +44,15 @@ def _upstream_problem(error, problem):
 
 
 async def admitted_turn(
-    payload, session, upstream, trace, context, problem, *, client=None
+    payload,
+    session,
+    upstream,
+    trace,
+    context,
+    problem,
+    *,
+    client=None,
+    network=None,
 ):
     started, result, reason = time.monotonic(), None, "upstream_unavailable"
     snapshot, response = None, None
@@ -60,7 +68,7 @@ async def admitted_turn(
             snapshot = trace.begin(session, data)
         except Exception:
             trace.gap(session, "projection_invalid")
-        result = await upstream.turn(data, client)
+        result = await upstream.turn(data, client, network)
         if result.status == "unavailable":
             reason = "result_unavailable"
             response = problem(503, "upstream_unavailable")
@@ -88,17 +96,23 @@ async def admitted_turn(
     return response
 
 
-async def admitted_overview(session, version, upstream, slots, problem):
-    """Summarize the latest turn once; never change the search session."""
+async def admitted_overview(
+    session, version, upstream, line, problem, *, client=None, network=None
+):
+    """Summarize the latest turn once; never change the search session.
+
+    :param line: the website's fair overview line, claimed with the
+        session's admission ``client`` and source ``network`` keys.
+    """
     if version != session.overview_version or session.overview is None:
         return problem(409, "overview_unavailable")
     request, session.overview = session.overview, None
     try:
-        async with slots.claim():
+        async with line.claim(client, network):
             result = await upstream.overview(request.model_dump())
-    except Busy:
+    except Busy as busy:
         session.overview = request
-        return problem(429, "busy")
+        return problem(429, "busy", busy.retry_after)
     except UpstreamError as error:
         if error.status == 429:
             # Not admitted upstream: keep the request for a retry.

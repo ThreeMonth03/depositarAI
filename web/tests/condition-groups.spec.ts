@@ -4,7 +4,8 @@ import type { Card, SearchConditions, TurnResult } from "../src/api";
 import { privateAccess } from "./access-fixture";
 
 type Search = NonNullable<TurnResult["search"]>;
-type Turn = Partial<Search> & { cards: Card[] };
+// reply overrides the turn result around the search, e.g. its status.
+type Turn = Partial<Search> & { cards: Card[]; reply?: Partial<TurnResult> };
 
 // Scripted by query; applied time uses the API's whole-day endpoints.
 async function mockTurns(page: Page, turns: Record<string, Turn>) {
@@ -30,8 +31,8 @@ async function mockTurns(page: Page, turns: Record<string, Turn>) {
           overview: { status: "none", sentences: [] },
         },
       });
-    const turn = turns[body.query];
-    if (!turn) throw new Error(`unscripted query: ${body.query}`);
+    if (!turns[body.query]) throw new Error(`unscripted query: ${body.query}`);
+    const { reply, ...turn } = turns[body.query];
     return route.fulfill({
       json: {
         version: body.version + 1,
@@ -43,6 +44,7 @@ async function mockTurns(page: Page, turns: Record<string, Turn>) {
           reason: "none",
           revision: "test",
           timing_ms: { total: 10 },
+          ...reply,
           search: {
             filter_scope: "index_prefilter",
             relevant_count: null,
@@ -276,6 +278,66 @@ test("results without conditions are not grouped", async ({ page }) => {
   await expect(latest(page).getByRole("heading", { level: 3 })).toHaveText([
     "資料集 i1↗",
     "資料集 j2↗",
+  ]);
+});
+
+test("a plain search under load keeps the conditions but groups nothing", async ({
+  page,
+}) => {
+  const kept = {
+    topic: "河川水質",
+    time: { start: "2022-01-01", end: "2022-12-31" },
+    formats: { mode: "any" as const, include: ["CSV"], exclude: [] },
+  };
+  await mockTurns(page, {
+    filtered: {
+      reply: { state: kept },
+      applied_conditions: applied("2022-01-01", "2022-12-31", true),
+      condition_counts: { match: 0, unknown: 1, outside: 0, not_checked: 0 },
+      cards: [
+        card(
+          "k1",
+          { time: "unknown", formats: "match" },
+          { coverage: "absent" },
+        ),
+      ],
+    },
+    // The API checked no condition: every card is not_checked.
+    busy: {
+      reply: {
+        status: "degraded",
+        message:
+          "目前使用人數多，先顯示一般搜尋結果；條件與 AI 摘要暫不套用，原搜尋條件維持不變。",
+        state: kept,
+      },
+      applied_conditions: null,
+      filter_scope: "none",
+      condition_counts: { match: 0, unknown: 0, outside: 0, not_checked: 2 },
+      cards: [
+        card("l1", {}, { coverage: "absent" }),
+        card("m2", {}, { formats: ["PDF"] }),
+      ],
+    },
+  });
+  await page.goto("/");
+  await ask(page, "filtered");
+  await expect(notice(page)).toHaveCount(1);
+  await expect(latest(page).locator(".result-group")).toHaveCount(1);
+
+  await ask(page, "busy");
+  await expect(answer(page)).toContainText("先顯示一般搜尋結果");
+  await expect(answer(page)).not.toContainText("篩選條件");
+  await expect(
+    latest(page).getByRole("group", { name: "一般搜尋" }),
+  ).toContainText("保留的條件河川水質 · 2022 年 · CSV（下一輪搜尋時沿用）");
+  // Unchecked conditions are neither confirmed nor awaiting confirmation.
+  await expect(latest(page).locator(".applied-item")).toHaveCount(0);
+  await expect(latest(page).locator(".result-group")).toHaveCount(0);
+  await expect(latest(page).locator(".unknown")).toHaveCount(0);
+  await expect(notice(page)).toHaveCount(0);
+  await expect(latest(page).getByRole("heading", { level: 3 })).toHaveText([
+    "資料集 l1↗",
+    "資料集 m2↗",
   ]);
 });
 

@@ -299,11 +299,25 @@ def _stage_medians(samples):
     }
 
 
+def _latency(samples):
+    seconds = [sample.seconds for sample in samples]
+    return {
+        "p50": _rounded(percentile(seconds, 0.5)),
+        "p95": _rounded(percentile(seconds, 0.95)),
+        "max": _rounded(max(seconds, default=None)),
+    }
+
+
 def summarize(samples, window):
-    """Return throughput, latency, 429 ratio and stage medians."""
+    """Return throughput, latency, 429 and degraded ratios, stage medians.
+
+    A degraded turn is a plain search the full line answered without the
+    models, so it is counted apart from completed turns.
+    """
     turns = [sample for sample in samples if sample.kind == "turn"]
-    done = [sample for sample in turns if sample.status == 200]
-    latency = [sample.seconds for sample in done]
+    answered = [sample for sample in turns if sample.status == 200]
+    plain = [sample for sample in answered if sample.code == "degraded"]
+    done = [sample for sample in answered if sample.code != "degraded"]
     busy = sum(sample.status == 429 for sample in turns)
     medians = _stage_medians(done)
     # Queue time and totals are not components; the slowest remaining stage
@@ -314,13 +328,12 @@ def summarize(samples, window):
         "turn_attempts": len(turns),
         "completed": len(done),
         "completed_per_minute": _rounded(len(done) * 60 / window),
-        "latency_seconds": {
-            "p50": _rounded(percentile(latency, 0.5)),
-            "p95": _rounded(percentile(latency, 0.95)),
-            "max": _rounded(max(latency, default=None)),
-        },
+        "latency_seconds": _latency(done),
         "rejected_429": busy,
         "rejected_429_ratio": _rounded(busy / len(turns), 3) if turns else 0,
+        "degraded": len(plain),
+        "degraded_ratio": _rounded(len(plain) / len(turns), 3) if turns else 0,
+        "degraded_latency_seconds": _latency(plain),
         "outcomes": dict(
             sorted(Counter(f"{s.status} {s.code}" for s in turns).items())
         ),

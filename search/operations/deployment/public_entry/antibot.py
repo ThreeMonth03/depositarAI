@@ -10,9 +10,11 @@ from __future__ import annotations
 import ipaddress
 import os
 from pathlib import Path
+import re
 from urllib.parse import urlsplit
 
 from search.operations.deployment.source_bundle import NGINX_BASE
+from .identity import CHALLENGE_HOURS
 
 
 ANUBIS_IMAGE = (
@@ -23,6 +25,26 @@ ASSET_ROOT = (
     Path(__file__).resolve().parents[4] / "deploy/config/public-entry/antibot"
 )
 NETWORK = "antibot-gateway"
+
+
+def pinned_edge(subnet):
+    """Return the dynamic range and the edge's fixed address in ``subnet``.
+
+    The gateway trusts the edge's address, which nginx would otherwise
+    resolve once at start and keep after the edge restarts elsewhere.
+    Other containers draw from the lower half, so the last host address
+    stays free for the edge.
+    """
+    network = ipaddress.ip_network(subnet, strict=True)
+    lower = next(network.subnets(prefixlen_diff=1))
+    return str(lower), str(network.broadcast_address - 1)
+
+
+# The guest-only mode alone lets a passed challenge create a guest identity
+# on the access route.
+ANONYMOUS_ACCESS = re.compile(
+    r"@@ANONYMOUS_BEGIN@@\n(.*?)@@ANONYMOUS_END@@\n", re.S
+)
 
 
 def _mount(source, target, *, read_only=True):
@@ -69,6 +91,12 @@ def render_antibot(config, *, uid=None, gid=None):
         for cidr in config.trusted_proxy_cidrs
     )
     template = (ASSET_ROOT / "nginx.conf.template").read_text(encoding="utf-8")
+    anonymous = getattr(config, "access_mode", None) == "anonymous"
+    template, blocks = ANONYMOUS_ACCESS.subn(
+        lambda block: block.group(1) if anonymous else "", template
+    )
+    if blocks != 1:
+        raise ValueError("public_entry_antibot_template_invalid")
     for key, value in {
         "HOST": origin.hostname,
         "AUTHORITY": origin.netloc,
@@ -77,6 +105,12 @@ def render_antibot(config, *, uid=None, gid=None):
     }.items():
         template = template.replace("@@" + key + "@@", value)
     root = config.state_root / "public-entry"
+    # Only the guest-only mode, which requires the subnet, pins the edge; the
+    # login modes keep their networks as deployed.
+    subnet = (getattr(config, "network_subnets", None) or {}).get(NETWORK)
+    edge_address = (
+        pinned_edge(subnet)[1] if subnet is not None and anonymous else None
+    )
     runtime = {
         "user": f"{uid}:{gid}",
         "runtime": "runc",
@@ -105,6 +139,13 @@ def render_antibot(config, *, uid=None, gid=None):
             "public-edge": {
                 **runtime,
                 "image": NGINX_BASE,
+                **(
+                    {}
+                    if edge_address is None
+                    else {
+                        "networks": {NETWORK: {"ipv4_address": edge_address}}
+                    }
+                ),
                 "entrypoint": ["nginx"],
                 "command": ["-g", "daemon off;"],
                 "cpus": 0.5,
@@ -160,7 +201,7 @@ def render_antibot(config, *, uid=None, gid=None):
                     ("ED25519_PRIVATE_KEY_HEX_FILE"): (
                         "/run/secrets/antibot-signing-key"
                     ),
-                    "COOKIE_EXPIRATION_TIME": "24h",
+                    "COOKIE_EXPIRATION_TIME": f"{CHALLENGE_HOURS}h",
                     "COOKIE_SECURE": "true",
                     "COOKIE_HTTP_ONLY": "true",
                     "COOKIE_SAME_SITE": "Lax",
@@ -195,6 +236,6 @@ def render_antibot(config, *, uid=None, gid=None):
             "ports": [],
             "add_networks": [NETWORK],
             "depends_on": {"public-edge": {"condition": "service_healthy"}},
-            "real_ip_from": ["public-edge"],
+            "real_ip_from": [edge_address or "public-edge"],
         },
     }

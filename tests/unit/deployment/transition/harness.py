@@ -491,7 +491,7 @@ class ControllerHarness:
         profile = {
             "schema_version": 3,
             "deployment_mode": "intranet-http",
-            "conversation_contract_version": 10,
+            "conversation_contract_version": 11,
             "frontend_env_file": str(env),
             "frontend_revision": FRONT,
             "api_revision": self.data.hosts[0].source_revision,

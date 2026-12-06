@@ -332,8 +332,15 @@ class QueryScriptTests(unittest.TestCase):
         self.assertEqual([row[3] for row in http.calls], ["POST", "DELETE"])
 
     def test_busy_timeout_and_bad_turn_reset_without_retry_or_error_body(self):
+        degraded = {
+            "version": 1,
+            "result": {**RESULT, "status": "degraded"},
+            "context_used": CONTEXT,
+        }
         for response, expected in (
             ((429, b"PRIVATE_SENTINEL"), "shared_backend_query_busy"),
+            # A plain search when the line was full ran no model.
+            ((200, degraded), "shared_backend_query_busy"),
             (
                 socket.timeout("PRIVATE_SENTINEL"),
                 "shared_backend_query_timeout",

@@ -279,8 +279,8 @@ session 或版本，也不渲染損壞的結果。新增而未使用的回應欄
 ## 暫存狀態與錯誤處理
 
 [Sessions](../search/web/sessions.py)使用 RAM，不設聊天資料庫。預設為
-30 分鐘絕對有效期、不因追問續期，最多 20 輪；每個 BFF process 最多 100 個 session。
-啟用入口身分時，每個 owner 最多 2 個 session。狀態只含主題／時間／格式等條件
+30 分鐘絕對有效期、不因追問續期，最多 20 輪；每個 BFF process 最多 1,000 個 session。
+啟用入口身分時，每個 owner 最多 2 個 session；匿名模式每個來源網段最多 20 個。狀態只含主題／時間／格式等條件
 與最多一筆待澄清輸入。BFF 重啟會清空；前端對話及結果也只放在頁面記憶體，
 不寫 localStorage／sessionStorage，重新整理便開始新搜尋。
 

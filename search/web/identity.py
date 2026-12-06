@@ -3,10 +3,12 @@
 from dataclasses import dataclass
 import hashlib
 import hmac
+import ipaddress
 import re
 import secrets
 from typing import Literal
 
+from search.api.shared.admission import NETWORK_HEADER
 from search.secrets import read_secret
 from .sessions import SessionError
 
@@ -15,6 +17,49 @@ from .sessions import SessionError
 # quota only for a 429 that carries this proof of that nonce.
 QUOTA_NONCE = b"x-depositar-quota-nonce"
 QUOTA_REFUND = "X-Depositar-Quota-Refund"
+# The source network the entrance counts a request under, in canonical CIDR
+# form such as 203.0.113.0/24 or 2001:db8:abcd::/48. The entrance drops any
+# browser copy, so only an edge-authenticated request is trusted with it.
+CLIENT_NETWORK = NETWORK_HEADER.lower().encode("ascii")
+# The entrance reports an IPv4 /24 or an IPv6 /48; it reports a 6to4 address
+# as the IPv4 network it carries.
+NETWORK_PREFIXES = {4: 24, 6: 48}
+SIX_TO_FOUR = ipaddress.ip_network("2002::/16")
+# The principal kinds each public entrance mode admits; only "mixed" offers
+# a login to its guests.
+PUBLIC_MODES = {
+    "anonymous": {"guest"},
+    "mixed": {"guest", "user"},
+    "login_required": {"user"},
+}
+
+
+def client_network(headers):
+    """Return the entrance's canonical source network, or None without one.
+
+    Only one exact, canonical network of the entrance's prefix lengths is
+    accepted, so equal networks always yield equal keys.
+
+    :param headers: raw ASGI request headers of an edge-authenticated call.
+    :raises ValueError: for a repeated, oversized or non-canonical value, or
+        one the entrance never reports.
+    """
+    values = [
+        value for name, value in headers if name.lower() == CLIENT_NETWORK
+    ]
+    if not values:
+        return None
+    if len(values) != 1 or len(values[0]) > 64:
+        raise ValueError("invalid client network")
+    text = values[0].decode("ascii")
+    network = ipaddress.ip_network(text, strict=True)
+    if str(network) != text:
+        raise ValueError("non-canonical client network")
+    if network.prefixlen != NETWORK_PREFIXES[network.version] or (
+        network.version == 6 and network.subnet_of(SIX_TO_FOUR)
+    ):
+        raise ValueError("unexpected client network")
+    return text
 
 
 @dataclass(frozen=True)
@@ -43,9 +88,11 @@ class Principal:
 @dataclass(frozen=True)
 class AccessIdentity:
     principal: Principal
-    mode: Literal["private", "mixed", "login_required"]
+    mode: Literal["private", "anonymous", "mixed", "login_required"]
     turns: int | None = None
     window_seconds: int | None = None
+    # The entrance's source network; never part of the browser payload.
+    network: str | None = None
 
     def payload(self):
         """Limits describe policy; this read never checks or spends quota."""
@@ -57,7 +104,7 @@ class AccessIdentity:
             },
             "can_search": True,
             "login_url": "/auth/login"
-            if self.principal.kind == "guest"
+            if self.principal.kind == "guest" and self.mode == "mixed"
             else None,
             "logout_url": "/auth/logout"
             if self.principal.kind == "user"
@@ -105,18 +152,21 @@ class EdgeIdentity:
             }
             kind = values[b"x-depositar-principal-kind"]
             mode = values[b"x-depositar-access-mode"]
-            if mode not in {"mixed", "login_required"} or (
-                mode == "login_required" and kind != "user"
-            ):
+            if kind not in PUBLIC_MODES.get(mode, ()):
                 raise ValueError("invalid public access mode")
             principal = Principal(kind, values[b"x-depositar-subject"])
             turns = self._limit(values[b"x-depositar-turn-limit"], 1, 10000)
             window = self._limit(
                 values[b"x-depositar-window-seconds"], 60, 604800
             )
+            network = client_network(headers)
+            # The guest-only entrance counts every request by network, so
+            # one without it was not counted as the entrance intends.
+            if network is None and mode == "anonymous":
+                raise ValueError("missing client network")
         except (UnicodeError, ValueError):
             raise SessionError(401, "authentication_required") from None
-        return AccessIdentity(principal, mode, turns, window)
+        return AccessIdentity(principal, mode, turns, window, network)
 
     def refund_proof(self, headers):
         """Prove to the entrance that this request's turn never ran.
