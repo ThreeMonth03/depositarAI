@@ -263,6 +263,34 @@ class FailureReportTests(unittest.TestCase):
                     code, json.loads(errors.getvalue())["error_code"]
                 )
 
+    def test_stop_catalog_reports_its_codes_only_for_itself(self):
+        from search.operations.deployment import catalog_stop
+
+        for code in sorted(catalog_stop.ERROR_CODES):
+            for command, arguments, reported in (
+                ("stop-catalog", ["--catalog", "slot-x"], True),
+                ("stop-release", ["--release", "release-x"], False),
+            ):
+                with self.subTest(code=code, command=command):
+                    errors = io.StringIO()
+                    with (
+                        patch.object(
+                            cli,
+                            "_runtime_report",
+                            side_effect=catalog_stop.CatalogStopError(code),
+                        ),
+                        redirect_stdout(io.StringIO()),
+                        redirect_stderr(errors),
+                    ):
+                        result = cli.main(
+                            ["--config", "/unused/product.json", command]
+                            + arguments
+                        )
+                    self.assertEqual(1, result)
+                    report = json.loads(errors.getvalue())
+                    self.assertEqual(reported, "error_code" in report)
+                    self.assertEqual(code, report.get("error_code", code))
+
     def test_retire_images_reports_retention_codes(self):
         from search.operations.deployment.images import retention
 
@@ -306,6 +334,12 @@ class FailureReportTests(unittest.TestCase):
                 "stop-inference",
                 "stop_inference",
                 "--inference",
+                {"slot": "slot-name"},
+            ),
+            (
+                "stop-catalog",
+                "stop_catalog",
+                "--catalog",
                 {"slot": "slot-name"},
             ),
             ("stop-gateway", "stop_gateway", None, {}),

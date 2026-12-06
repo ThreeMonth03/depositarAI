@@ -320,6 +320,7 @@ def _lifecycle_error_policy(_owner):
 _NAMED_TARGETS = {
     "switch-gateway": ("switch_gateway", "recover", "recover"),
     "stop-inference": ("stop_inference", "slot", "inference"),
+    "stop-catalog": ("stop_catalog", "slot", "catalog"),
     "withdraw-dataset": ("withdraw_dataset", "dataset_id", "dataset_id"),
     "restore-dataset": ("restore_dataset", "dataset_id", "dataset_id"),
 }
@@ -331,7 +332,11 @@ def _withdrawal_error_policy(_owner):
     return withdrawals.WithdrawalError, withdrawals.ERROR_CODES
 
 
-def _teardown_error_policy(_owner):
+def _teardown_error_policy(owner):
+    if owner == "search.operations.deployment.catalog_stop":
+        from search.operations.deployment import catalog_stop
+
+        return catalog_stop.CatalogStopError, catalog_stop.ERROR_CODES
     from search.operations.deployment import teardown
 
     return teardown.TeardownError, teardown.ERROR_CODES
@@ -445,6 +450,10 @@ _ERROR_POLICIES = {
     ),
     "search.operations.lifecycle_errors": (None, _lifecycle_error_policy),
     "search.operations.deployment.teardown": (None, _teardown_error_policy),
+    "search.operations.deployment.catalog_stop": (
+        frozenset({"stop-catalog"}),
+        _teardown_error_policy,
+    ),
     # Staged-evidence readers in other commands raise the same fixed codes.
     "search.operations.deployment.images.staging": (
         None,
@@ -855,6 +864,17 @@ def parser():
         "--inference",
         required=True,
         help="inference slot name under inference/",
+    )
+    stop = commands.add_parser(
+        "stop-catalog",
+        help=(
+            "stop one catalog slot that no release, gateway binding or "
+            "candidate uses; its containers, network, index data and "
+            "records stay"
+        ),
+    )
+    stop.add_argument(
+        "--catalog", required=True, help="catalog slot name under catalogs/"
     )
     commands.add_parser(
         "check-visibility",

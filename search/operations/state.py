@@ -42,6 +42,7 @@ OPERATIONS = frozenset(
         "stop-gateway",
         "stop-release",
         "stop-inference",
+        "stop-catalog",
         "check-visibility",
         "withdraw-dataset",
         "restore-dataset",

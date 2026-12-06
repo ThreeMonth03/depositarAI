@@ -123,6 +123,7 @@ python3 -m unittest -v "${unittest_timing[@]}" \
   tests.unit.operations.test_bounded_json \
   tests.unit.operations.test_phase_timer \
   tests.unit.deployment.test_teardown \
+  tests.unit.deployment.test_catalog_stop \
   tests.unit.catalog.test_resource_context \
   tests.unit.catalog.test_format_evidence \
   tests.unit.operations.test_recovery_boundaries \

@@ -292,6 +292,7 @@ def status(config: ProductConfig):
         )
         operations = operation_receipts(store)
         from search.operations import withdrawals
+        from search.operations.deployment import catalog_stop
         from search.operations.deployment.images import staging
         from search.operations.deployment.restart import epoch
 
@@ -315,6 +316,7 @@ def status(config: ProductConfig):
             "runtime_epoch": runtime_epoch,
             "withdrawals": withdrawals.summary(store),
             "image_sources": staging.retained_sources(store),
+            "catalog_slots": catalog_stop.summary(store),
             "runtime_verified": False,
         }
 
@@ -1593,6 +1595,28 @@ def stop_inference(
         slot=slot,
         docker_runner=docker_runner,
     )
+
+
+def stop_catalog(
+    config: ProductConfig, *, slot, repo_root=ROOT, docker_runner=None
+):
+    """Stop one catalog slot that no record uses; keep its data and records.
+
+    Every refusal comes before the operation receipt and changes nothing.
+    """
+    from search.operations.deployment import catalog_stop
+
+    source_revision = revision(repo_root)
+    with (
+        locked_state(config) as store,
+        catalog_stop.session(
+            config, store, slot, docker_runner=docker_runner
+        ) as stop,
+        operation(store, "stop-catalog", source_revision),
+    ):
+        report = stop.run()
+        _require_revision(source_revision, repo_root)
+        return report
 
 
 def retire_receipts(config: ProductConfig):
