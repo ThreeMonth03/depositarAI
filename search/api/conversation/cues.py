@@ -1,14 +1,16 @@
 """Closed lexical cues for wording a search cannot apply or answer.
 
 These are conservative patterns, not a natural-language parser. A cue only
-adds a fixed notice, frames text for the scope gate or removes literal words
-from the searched topic; it never creates a condition, resolves a place or
-answers a question.
+adds a fixed notice or clarification, frames text for the scope gate or
+removes literal words from the searched topic; it never creates a condition,
+resolves a place or answers a question.
 """
 
 from dataclasses import dataclass
 import re
 import unicodedata
+
+from search.catalog.formats import EXTENSION_FORMATS
 
 # Question or operation wording only: a dataset request may name a statistic
 # ("平均雨量資料") without asking for its value.
@@ -27,6 +29,34 @@ _VALUE_QUESTION = re.compile(
     r"(?:average|mean|total|median|maximum|minimum)\b"
     r"|\bwhich\b[^?]{0,60}\b(?:better|worse|higher|lower|cleaner)\b"
     r"|\b(?:calculate|compute)\b",
+    re.IGNORECASE,
+)
+
+# One shown result named by its position (第二筆, 前三筆, 第2個結果, the
+# second result) or one file by its name (stations.csv). 這份 or this data
+# alone names a kind of data, which can still be searched.
+_NUMERAL = r"[0-9一二兩两三四五六七八九十]+"
+# Chinese text has no word boundary, so an extension ends at the first
+# character that cannot continue it.
+_EXTENSION = "(?:" + "|".join(EXTENSION_FORMATS) + ")(?![a-z0-9])"
+_SHOWN_RESULT = re.compile(
+    rf"(?:第|前)\s*{_NUMERAL}\s*筆"
+    rf"|第\s*{_NUMERAL}\s*(?:個|个|份|項|项)\s*"
+    rf"(?:結果|结果|資料集|资料集|資料|资料|檔案|档案|資源|资源|{_EXTENSION})"
+    r"|\b(?:first|second|third|fourth|fifth|last|[1-9](?:st|nd|rd|th))\s+"
+    r"(?:result|dataset|file|record|csv|json)s?\b"
+    r"|\b(?:result|dataset|record)\s*(?:#|no\.)?\s*[1-9]\b"
+    rf"|[\w-]+\.{_EXTENSION}",
+    re.IGNORECASE,
+)
+# Statistic or comparison wording: about one shown result, it asks about
+# that file's contents even without a question word.
+_STATISTIC = re.compile(
+    r"平均|總和|总和|加總|加总|合計|合计|中位數|中位数|最大值|最小值|標準差"
+    r"|數值|数值|比較|比较|對比|对比|異常|异常|統計|统计|計算|计算|多少"
+    r"|最高|最低|最多|最少|最大|最小"
+    r"|\b(?:average|mean|sum|total|median|maximum|minimum|compare"
+    r"|highest|lowest)\b",
     re.IGNORECASE,
 )
 
@@ -128,6 +158,9 @@ class Cues:
     """Wording in one request that the search will not apply or answer."""
 
     value_question: bool = False
+    # Asks about values inside one shown result or named file, which no
+    # search can answer; see _SHOWN_RESULT.
+    result_contents: bool = False
     language: bool = False
     places: tuple[str, ...] = ()
 
@@ -162,8 +195,13 @@ def excluded_places(text):
 def read(text):
     """Read the cues of one user text."""
     text = _normalized(text)
+    value_question = bool(_VALUE_QUESTION.search(text))
     return Cues(
-        value_question=bool(_VALUE_QUESTION.search(text)),
+        value_question=value_question,
+        result_contents=bool(
+            _SHOWN_RESULT.search(text)
+            and (value_question or _STATISTIC.search(text))
+        ),
         language=bool(_LANGUAGE_CONDITION.search(text)),
         places=excluded_places(text),
     )
