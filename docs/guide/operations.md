@@ -155,6 +155,21 @@ $cli switch-gateway
   `inference_gpu_ownership_blocked`，須先查明那個程式，不能用停止 slot 解決。
 - 新版本若改了 catalog 的產生來源，`build-images` 會在網站停止之前回報
   `product_release_candidate_source_changed`；這時須完整執行 `stage-catalog`。
+- catalog 配方改變時，`stage-catalog` 會開新的 catalog slot，舊 slot 的 OpenSearch、
+  Fess 與 embedding 容器繼續執行、占用記憶體。`activate-gateway` 成功、舊版本已停止，
+  且確定不再回退到舊配方後，停止舊 slot：
+
+  ```sh
+  $cli stop-catalog --catalog OLD_CATALOG_SLOT
+  ```
+
+  slot 名稱是 `state_root` 下 `catalogs/` 的目錄名；`status` 的 `catalog_slots` 列出
+  全部 slot 與已停止的 slot。仍被路由中或待命的版本、任何 release 或候選紀錄使用的
+  slot，命令在改動前拒絕。它只停止容器，容器、網路、索引資料與 slot 紀錄都保留，
+  重複執行是安全的；目前沒有重新啟用的命令，回到舊配方的命令會因容器未執行而拒絕。
+  沒有停止的舊 slot 會在主機重開後被 Docker 帶起來，讓 `recover-runtime` 拒絕。
+  拒絕代碼見
+  [停止舊 catalog slot](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PRODUCT_LIFECYCLE.md#停止舊-catalog-slot)。
 - 用停機順序回退時，在舊版本的 clean checkout 執行同一串命令（包括第一步
   `build-images`），並停止新版本的 release slot；推論配方不同時，`to_stop` 指出
   新版本的推論 slot。舊映像仍在時，`build-images` 只
@@ -360,8 +375,10 @@ python3 scripts/depositarai.py --config "$product_config" recover-runtime
 沒有任何重新啟動時執行也安全，只是再驗收一次。
 
 出現不明的容器或 project、映像或網路改變、紀錄缺漏、切換未收尾或其他命令中斷時，
-命令在改動前拒絕。被 restart policy 自動重啟過的容器（例如 OOM 後）也會拒絕，須先
-查明原因，再以 `docker stop` 停下該容器後重新執行。需要停服務時，依
+命令在改動前拒絕。配方改變後留下的舊 catalog slot 仍在執行時也會拒絕
+（`runtime_recovery_project_unknown`）；先依上文以 `stop-catalog` 停止，再重新執行。
+被 restart policy 自動重啟過的容器（例如 OOM 後）也會拒絕，須先查明原因，再以
+`docker stop` 停下該容器後重新執行。需要停服務時，依
 [人工維護停用](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PRODUCT_LIFECYCLE.md#人工維護停用)
 以 Compose `stop` 停用，恢復時同樣執行 `recover-runtime`；`start-inference`、
 `start-release` 或 Compose `up`／`start` 不能代替它。硬體故障、GPU 裝置更換與

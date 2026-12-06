@@ -97,6 +97,9 @@ probe 可能建立有界、無網路／無 GPU 的臨時容器，所需 probe im
 [重新啟動後恢復 runtime](#重新啟動後恢復-runtime)。
 `image_sources` 是 `image-builds/` 中 staged 版本的數量（`staged`）與上限
 （`limit`）；`staged` 為 `null` 表示該目錄無法安全讀取。
+`catalog_slots` 列出 `catalogs/` 下的 slot（`slots`）、有 `stopped.json` 的 slot
+（`stopped`）與上限（`limit`）；無法安全讀取時前兩者為 `null`。它只讀紀錄，見
+[停止舊 catalog slot](#停止舊-catalog-slot)。
 `active_release` 只列出已核對的本地啟用身分；若指標與完成紀錄相符，但操作收據
 未完成，仍保留此身分並回報 `recovery_required`。`active_release=null` 不表示
 gateway 一定停止。所有結果的 `runtime_verified` 都是 `false`，不能當成網頁、
@@ -532,7 +535,7 @@ project），並略過
 | `runtime_recovery_records_changed` | 執行期間紀錄、權限或 epoch 被改動。 |
 | `runtime_recovery_epoch_invalid`、`runtime_recovery_epoch_limit` | epoch 無法讀取，或已達 128 個；後者先確認網站正常再 `retire-receipts`。 |
 | `runtime_recovery_container_missing`、`runtime_recovery_container_unknown` | 紀錄中的容器不在（被移除或重建），或紀錄的 project 多出容器。 |
-| `runtime_recovery_project_unknown` | 其他 `depositar-ai-*` project 有未停止的容器，例如旁邊啟動但尚未 `prepare-gateway` 的 release；先以 `stop-release` 收拾。 |
+| `runtime_recovery_project_unknown` | 其他 `depositar-ai-*` project 有未停止的容器，例如旁邊啟動但尚未 `prepare-gateway` 的 release，或配方改變後留下的舊 catalog slot（`depositar-ai-catalog-*`）；前者以 `stop-release` 收拾，後者以 `stop-catalog` 停止，見[停止舊 catalog slot](#停止舊-catalog-slot)。 |
 | `runtime_recovery_container_changed`、`runtime_recovery_image_changed`、`runtime_recovery_network_changed` | Compose label、映像、網路或網路 ID 與紀錄不同；回到原部署步驟調查。 |
 | `runtime_recovery_peer_unknown` | 紀錄中的網路上有其他容器；不從清單中過濾。 |
 | `runtime_recovery_container_state_ambiguous` | 容器暫停、重啟中、dead 或尚未啟動過；等狀態穩定後再查。 |
@@ -565,13 +568,78 @@ project），並略過
 | `stop-gateway` | 移除 gateway 容器與 ingress 網路，把 `gateway/`、`gateway-standby/`、`gateway-switch/`、`active.json` 與所有已完成的啟用或切換收據移到 `retired/NNNN-gateway/`；沒有 gateway 狀態時回報 `teardown_gateway_absent` |
 | `stop-release --release SLOT [--end-rollback]` | 移除該 release 的容器與自有網路，把 slot、指向它的 `release-candidate.json` 與它的 `gateway-standby/` 移到 `retired/`；被 `active.json` 或 `gateway/intent.json` 綁定時回報 `teardown_release_routed`；上次切換前路由的 release 須加 `--end-rollback`（否則 `teardown_release_previous`），對其他 release 加上它回報 `teardown_rollback_not_open`；切換紀錄存在時回報 `teardown_switch_open` |
 | `stop-inference --inference SLOT` | 移除推論容器與網路；仍有 release 連線時回報 `teardown_inference_clients_attached` |
+| `stop-catalog --catalog SLOT` | 停止沒有紀錄使用的 catalog slot 的容器，容器、網路、索引資料與 slot 紀錄都保留；見[停止舊 catalog slot](#停止舊-catalog-slot) |
 | `retire-images` | 把沒有紀錄使用的 staged source 連同收據移到 `retired-images/NNNN/`；規則與拒絕條件見下節 |
 | `retire-receipts` | 把已完成與失敗的操作收據移到 `retired/NNNN-receipts/`；保留支撐 `active.json` 的啟用或切換收據、所有 `prepare-secrets` 收據（防止遺失 key 紀錄後被悄悄重建）與目前 candidate 的 import／reconcile 收據；生效中以外的 runtime epoch 一併移入；有 `started` 收據時回報 `teardown_receipt_recovery_required` |
 
-三個停止命令都會寫操作收據。它們只處理 Docker label
-`com.docker.compose.project` 等於該紀錄專案的容器與網路；網路上若有其他專案的
+`stop-gateway`、`stop-release` 與 `stop-inference` 都會寫操作收據。它們只處理
+Docker label `com.docker.compose.project` 等於該紀錄專案的容器與網路；網路上若有其他專案的
 容器，回報 `teardown_network_shared`，不移除任何東西。`stop-gateway` 的收據以
 `active_changed` 記錄是否移除了 active pointer。
+
+### 停止舊 catalog slot
+
+catalog 資料配方改變時，`stage-catalog` 在 `catalogs/` 開新的 slot：OpenSearch、Fess
+與 Ollama embedding 三個容器，Compose project 為 `depositar-ai-catalog-<slot>`。舊
+slot 不會自動停止，仍占用記憶體；主機重開後 Docker 也會把它帶起來，`recover-runtime`
+因此回報 `runtime_recovery_project_unknown`。停機順序的 `activate-gateway` 成功、舊
+release 已以 `stop-release` 停止，且確定不再回退到舊配方後，在新版本的 checkout
+執行：
+
+```sh
+python3 scripts/depositarai.py --config "$product_config" \
+  stop-catalog --catalog OLD_CATALOG_SLOT
+```
+
+slot 名稱是 `catalogs/` 下的目錄名（bundle 與配方 revision 各取前 12 碼）；`status`
+的 `catalog_slots` 列出全部與已停止的 slot。
+
+命令在 product lock 下讀紀錄並以唯讀 Docker 查詢核對；寫入操作收據前任何一項不符
+都拒絕，不改動任何東西：
+
+1. 沒有切換紀錄或 `started` 收據。
+2. slot 有 `plan.json` 與完成的 `runtime.json`；已有的 `stopped.json` 須與這次相同。
+3. 沒有紀錄使用這個 slot。紀錄寫到 slot 的 Compose project 或 `catalogs/<slot>/`
+   路徑就算使用：`active.json`、`gateway/`、`gateway-standby/` 與它們指向的
+   release，`releases/` 下的任何 release，`release-candidate.json`、
+   `index-candidate.json` 與 `query-candidate.json`。`candidate.json` 只寫 bundle；
+   slot 的 bundle 與它相同，而 `index-candidate.json` 還沒把它綁到別的 slot 時也算
+   使用，因為下一次 `prepare-index` 可能選到這個 slot。
+4. 不等待地取得該 slot 的 catalog 操作鎖（`data/state/operations.lock`）。
+5. 主機上該 project 正好是 `runtime.json` 的三個容器，容器 ID、Compose label 與映像
+   ID 都相符；`_search_backend` 網路的 ID 相符，網路上沒有其他容器。
+
+通過後寫入 `stop-catalog` 收據，依 Ollama embedding、Fess、OpenSearch 的順序對執行
+中的容器執行 `docker stop --time 30`，再查一次確認三個容器都已停止，最後在 slot 寫入
+`stopped.json`。輸出的 `stopped_container_ids` 是這次停止的容器，`kept` 列出保留的
+slot 紀錄、容器、網路與索引 volume。
+
+命令只停止、不移除：容器、網路、索引 volume（`<project>-index`）與 slot 紀錄都保留，
+`runtime.json` 仍指向同一組容器，資料不會遺失。Docker 的 `restart: unless-stopped`
+不會在 daemon 或主機重啟後帶起已停止的容器；`recover-runtime` 把它們列在
+`stopped_unrecorded_projects`，不再拒絕。重複執行是安全的：容器已停止時不送
+`docker stop`，`stopped.json` 保持原樣；先前以 Compose `stop` 人工停止的舊 slot 也可
+以用本命令核對並補上紀錄。
+
+停止的 slot 仍計入 16 個 slot 的上限；目前沒有重新啟用或刪除 slot 的命令。之後的
+命令若選到已停止的 slot（例如回到舊配方的 `stage-catalog`），catalog 核對會因容器未
+執行而拒絕，不會自動啟動它。較舊的 operator checkout 不認得 `stop-catalog` 收據；
+回到那些版本前先執行 `retire-receipts`。
+
+| `error_code` | 含義與下一步 |
+|---|---|
+| `catalog_stop_unknown` | slot 名稱格式不符，或 `catalogs/` 下沒有這個 slot。 |
+| `catalog_stop_runtime_unrecorded` | slot 沒有完成的 `runtime.json`，本命令無法核對它的容器。 |
+| `catalog_stop_records_invalid` | slot、release、gateway 或候選紀錄無法讀取或不符、`stopped.json` 與這次不同，或路由中的 release 沒有 slot 紀錄。 |
+| `catalog_stop_routed` | 路由中或待命的 release 使用這個 slot，或 `active.json`、gateway 紀錄寫到它。 |
+| `catalog_stop_release_referenced` | 其他 release 或 `release-candidate.json` 寫到它；不再需要那個 release 時先以 `stop-release` 停止。 |
+| `catalog_stop_candidate` | `index-candidate.json`、`query-candidate.json` 或尚未綁定的 `candidate.json` 使用它。 |
+| `catalog_stop_switch_open`、`catalog_stop_operation_started` | 切換紀錄未收尾或有 `started` 收據；依[切換 gateway](#切換-gateway)或故障診斷處理。 |
+| `catalog_stop_busy` | 另一個 catalog 操作正持有該 slot 的鎖；等它結束再執行。 |
+| `catalog_stop_runtime_changed` | 容器、映像、Compose label 或網路與 `runtime.json` 不符，例如容器被移除或重建；不接手，回到原部署步驟調查。 |
+| `catalog_stop_container_state_ambiguous` | 容器暫停、重啟中或 dead；等狀態穩定後再執行。 |
+| `catalog_stop_clients_attached` | slot 的網路上還有其他容器，例如未記錄的 release API。 |
+| `catalog_stop_failed` | 其他讀寫或 Docker 錯誤；在收據之後發生時收據為 `failed`。查明後重新執行。 |
 
 ### 映像來源保留
 
@@ -829,7 +897,8 @@ peers 來通過檢查。
 
 產品操作採 nonblocking lock；同一 state 正在操作時，不另開另一個命令競爭。
 product 操作收據最多 128 筆、catalog slots 最多 16 個、staged 映像來源最多 16 組、
-向量歷史最多 128 輪，沒有自動 prune；達上限時先規劃封存與明確退役，不能手動刪 lock／receipt 或
+向量歷史最多 128 輪，沒有自動 prune；`stop-catalog` 只停止舊 slot 的容器，slot 仍計入
+上限。達上限時先規劃封存與明確退役，不能手動刪 lock／receipt 或
 `docker rm -f` 來跳過狀態檢查。
 SIGKILL 可留下 started intent；失敗收據不會改寫成成功，也不會套用其他 commit 的完成紀錄。
 
