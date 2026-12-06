@@ -46,9 +46,11 @@ intent、created／routed／complete 紀錄、路由及實際容器，不能只�
 判斷是否停服。任何 activation partial 狀態或既有 pointer 都會拒絕再次啟用；
 人工停用與目前支援的恢復邊界見[故障診斷與人工停用](PRODUCT_LIFECYCLE.md#故障診斷與人工停用)。
 
-這個命令只處理首次同主機私有 gateway 啟用，不提供完整產品 update、rollback、
-deactivation 或零停機保證。拆機 CPU 前端見[網站設定](../SEARCH_WEBSITE.md)，
+`activate-gateway` 只處理首次同主機私有 gateway 啟用。更新與回退由
+`switch-gateway` 處理：它重用上述 bootstrap、路由與 HTTP 驗收步驟，網站中斷只在
+舊 gateway 停止到新路由載入之間，見[切換 gateway](PRODUCT_LIFECYCLE.md#切換-gateway)。
+兩者都不提供零停機保證。拆機 CPU 前端見[網站設定](../SEARCH_WEBSITE.md)，
 選用公眾入口有獨立的[更新及人工回退流程](PUBLIC_ACCESS.md)。
 
-來源責任分別是 `deployment/gateway/preparation.py`、`activation.py`、`runtime.py`
-與 probes；測試鏡射於 `tests/unit/deployment/gateway/`。
+來源責任分別是 `deployment/gateway/preparation.py`、`activation.py`、`switch.py`、
+`bindings.py`、`runtime.py` 與 probes；測試鏡射於 `tests/unit/deployment/gateway/`。

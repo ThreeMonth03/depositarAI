@@ -78,18 +78,17 @@ catalog 版本；它不略過相容性或收據檢查。
 ## 更新到新版本與回退
 
 只改 API、BFF 或前端時，新版本沿用已 staged 的 catalog、查詢權限與推論服務，
-不必重跑 `stage-catalog`、`prepare-query` 或 `start-inference`。新版本先在舊版本
-旁邊啟動並通過驗收，網站只在 `stop-gateway` 到 `activate-gateway` 完成之間中斷。
+不必重跑 `stage-catalog`、`prepare-query` 或 `start-inference`。新版本在舊版本
+旁邊啟動、準備好自己的入口設定並通過驗收後，才把網站切過去；網站只在
+`switch-gateway` 換 gateway 的幾秒內中斷，舊版本繼續執行，可隨時切回。
 在新版本的 clean checkout 中依序執行：
 
 ```sh
 cli="python3 scripts/depositarai.py --config $product_config"
 $cli build-images
 $cli start-release
-$cli stop-gateway
-$cli stop-release --release OLD_RELEASE_SLOT
 $cli prepare-gateway
-$cli activate-gateway
+$cli switch-gateway
 ```
 
 - `start-release` 讀取目前路由中的舊版本自己的封存紀錄，兩個版本的 API 一起核對；
@@ -97,8 +96,25 @@ $cli activate-gateway
   同一份 catalog 與推論服務，否則回報 `release_peer_catalog_not_shared` 或
   `release_peer_inference_not_shared`。新版本改了 release 或 gateway 的容器設定時
   回報 `release_peer_profile_incompatible`。這些情況改用下方的停機順序。
+- `prepare-gateway` 把新版本的入口設定寫到 `gateway-standby/`，不碰正在路由的
+  `gateway/`。
+- `switch-gateway` 先在舊版本仍服務時核對 catalog、映像、兩個版本與現有 gateway，
+  然後讓舊 gateway 在 30 秒內處理完進行中的請求再停止，啟動新版本的 gateway、
+  重新載入路由並跑一次搜尋驗收，最後改寫 `active.json`。中斷時間是舊 gateway 停止
+  到新路由載入為止，不含驗收。
 - 新版本啟動與驗收期間，舊版本的搜尋與新版本的驗收共用模型，回應會暫時變慢。
-- 推論配方或 catalog 改變時，先停網站再更新：
+- 回退：在舊版本的 clean checkout 只執行 `$cli switch-gateway`，不必
+  `build-images` 或 `prepare-gateway`。舊版本一直在執行，不必重新啟動；兩個方向的
+  切換可以重複。確定不再回退後，在新版本執行
+  `$cli stop-release --release OLD_RELEASE_SLOT --end-rollback` 停止舊版本。
+  沒有 `--end-rollback` 時，`stop-release` 對可切回的版本回報
+  `teardown_release_previous`。
+- 舊版本還在待命時，不能再啟動第三個版本（`release_peer_standby_recorded`）；
+  先結束回退期。
+- 第一次更新到支援切換的版本時，gateway 的健康檢查設定改變，`start-release` 會回報
+  `release_peer_profile_incompatible`；這次改用停機順序。舊版本沒有
+  `switch-gateway` 時，回退也用停機順序。
+- 推論配方或 catalog 改變時，先停網站再更新（停機順序）：
 
   ```sh
   $cli build-images
@@ -115,9 +131,9 @@ $cli activate-gateway
   GPU，命令會拒絕；先執行 `stop-inference --inference OLD_INFERENCE_SLOT` 再重跑。
 - 新版本若改了 catalog 的產生來源，`build-images` 會在網站停止之前回報
   `product_release_candidate_source_changed`；這時須完整執行 `stage-catalog`。
-- 回退是在舊版本的 clean checkout 中執行同一串命令（包括第一步 `build-images`），
-  並停止新版本的 release slot。舊版本不支援在旁邊啟動時，改用停機順序。舊映像仍在時，`build-images` 只重新核對；略過它的話，
-  舊版本的 `start-inference` 會看到新版本的映像紀錄而失敗。
+- 用停機順序回退時，在舊版本的 clean checkout 執行同一串命令（包括第一步
+  `build-images`），並停止新版本的 release slot。舊映像仍在時，`build-images` 只
+  重新核對；略過它的話，舊版本的 `start-inference` 會看到新版本的映像紀錄而失敗。
 - 舊版本若還沒有停止命令，先用新版本執行 `stop-gateway`、`stop-release` 與
   `retire-receipts`，再到舊版本從 `build-images` 開始執行；舊版本不認得停止命令的
   收據。
@@ -130,6 +146,24 @@ $cli activate-gateway
 `retire-receipts`，把已完成與失敗的收據移到 `retired/`。其他命令仍會讀取的收據
 會保留：支撐現役網站的啟用收據、所有 API key 建立紀錄，以及目前 candidate 的匯入
 紀錄。有中斷中的操作時，命令會拒絕。
+
+### 切換中斷時
+
+`switch-gateway` 在停止舊 gateway 之前寫下 `gateway-switch/` 紀錄，成功後才移走。
+程序被中斷或某一步失敗時，紀錄留下，`status` 回報
+`recovery_reasons=["gateway_switch_open", ...]`；其他 gateway 與 release 命令都會
+拒絕，`switch-gateway` 也不會自動重試。網站可能停在任一步，恢復方式是：
+
+```sh
+$cli stop-gateway
+$cli stop-release --release SLOT_NOT_KEPT
+$cli prepare-gateway
+$cli activate-gateway
+```
+
+`stop-gateway` 把 gateway、兩份入口設定、切換紀錄與 `active.json` 一起移到
+`retired/`；兩個 release 仍在執行，停止不保留的那個，再在保留版本的 checkout 走
+首次啟用。
 
 ## 資料重用與配方變更
 
