@@ -113,12 +113,20 @@ local function internal_address(matcher, address)
         and true or false
 end
 
+-- A key for one purpose, derived from the guest secret under a fixed label,
+-- so the cookie's secret is never also the key of another construction.
+local function derived_key(secret, label)
+    local mac = hmac:new(secret, hmac.ALGOS.SHA256)
+    return mac and mac:final("depositar-key:" .. label)
+end
+
 local function challenge_subject(secret, options, signed)
     if type(signed) ~= "string" or #signed > 4096
         or not string.find(signed, "^[%w_-]+%.[%w_-]+$") then
         return nil
     end
-    local mac = hmac:new(secret, hmac.ALGOS.SHA256)
+    local key = derived_key(secret, "guest-challenge")
+    local mac = key and hmac:new(key, hmac.ALGOS.SHA256)
     return mac and mac:final("depositar-guest-challenge:" .. options.bucket
         .. ":" .. signed, true)
 end

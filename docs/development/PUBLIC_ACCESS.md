@@ -267,8 +267,10 @@ HTTPS 入口的流量保護與聯絡方式。
 3. APISIX 的邊界程式先移除瀏覽器送來的所有 `X-Depositar-*` 標頭，再由身分銜接程式判斷：
    - 有效的匿名訪客 cookie（與混合模式的 cookie 互不通用）：沿用該身分。
    - 沒有 cookie，但有檢查通過的挑戰：身分為
-     `HMAC-SHA256(訪客 secret, "depositar-guest-challenge:" + 網站 bucket + ":" + header.payload)`，
-     並發出 24 小時的加密 cookie，與 Anubis 通行 cookie 的 24 小時期限相同。
+     `HMAC-SHA256(K, "depositar-guest-challenge:" + 網站 bucket + ":" + header.payload)`，
+     其中 `K = HMAC-SHA256(訪客 secret, "depositar-key:guest-challenge")`，所以加密 cookie
+     的 secret 不直接用來推導身分；並發出 24 小時的加密 cookie，與 Anubis 通行 cookie 的
+     24 小時期限相同。
    - 兩者皆無：回與外層相同的 `403 challenge_required` JSON，不建立身分。
 
 Anubis 簽署的 payload 含有這次挑戰的唯一編號，簽章有效時內容就不會變。因此刪除訪客

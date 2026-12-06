@@ -6,7 +6,10 @@ local real_ngx = ngx
 local json = require("cjson.safe")
 -- Load the real network and HMAC libraries before ngx is narrowed below.
 require("resty.ipmatcher")
-require("resty.hmac")
+local hmac = require("resty.hmac")
+local function sha256_mac(key, message, hex)
+    return assert(hmac:new(key, hmac.ALGOS.SHA256)):final(message, hex)
+end
 local headers = {}
 package.preload["apisix.core"] = function()
     return {
@@ -134,6 +137,13 @@ assert(jar == nil)
 assert(guest(pass_a) == nil)
 local first = headers["x-depositar-subject"]
 assert(#first == 64 and saves == 1)
+-- The identity is keyed by its own derivation of the guest secret, never by
+-- the secret that also encrypts the cookie.
+local challenge = "depositar-guest-challenge:" .. anonymous.bucket .. ":" .. pass_a
+local guest_secret = string.rep("b", 64)
+assert(first == sha256_mac(sha256_mac(guest_secret, "depositar-key:guest-challenge"),
+    challenge, true))
+assert(first ~= sha256_mac(guest_secret, challenge, true))
 assert(headers["x-depositar-principal-kind"] == "guest")
 assert(headers["x-depositar-access-mode"] == "anonymous")
 assert(headers["x-depositar-turn-limit"] == "20")
