@@ -17,7 +17,7 @@ type ExportItem = {
   organization_title: string;
   url: string | null;
   resource_formats: string[];
-  temporal_coverage: TemporalCoverage;
+  temporal_coverage: Required<TemporalCoverage>;
   condition_status: "match" | "unknown" | "not_checked";
   condition_parts: Card["condition_parts"];
   metadata_modified: string;
@@ -30,7 +30,8 @@ export type ResultExportSnapshot = {
     // 2: conditions-v1 format groups and per-condition labels.
     // 3: literal file-name extension groups and their labels.
     // 4: each item's relevance to the description.
-    schema_version: 4;
+    // 5: coverage source, metadata or the period the title names.
+    schema_version: 5;
     scope: "displayed_top_k";
     turn_version: number;
     requested_top_k: number;
@@ -233,6 +234,7 @@ export function createResultExport(
           start: endpoint(card.temporal_coverage.start),
           end: endpoint(card.temporal_coverage.end),
           status: card.temporal_coverage.status,
+          source: card.temporal_coverage.source ?? "metadata",
         },
         condition_status: card.condition_status,
         condition_parts: parts(card.condition_parts),
@@ -247,7 +249,7 @@ export function createResultExport(
     });
     return {
       metadata: {
-        schema_version: 4,
+        schema_version: 5,
         scope: "displayed_top_k",
         turn_version: reply.version,
         requested_top_k: requestedTopK,
@@ -297,6 +299,7 @@ const CSV_FIELDS = [
   "condition_parts_json",
   "metadata_modified",
   "relevance",
+  "coverage_source",
 ] as const;
 
 function csvCell(value: string | number | null): string {
@@ -352,6 +355,7 @@ export function serializeResultExport(
         JSON.stringify(item.condition_parts),
         item.metadata_modified,
         item.relevance,
+        item.temporal_coverage.source,
       ]),
     ];
     content =

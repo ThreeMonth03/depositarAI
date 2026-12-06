@@ -65,7 +65,11 @@ def _card_evidence_issues(card, source, coverage, source_status, parts):
         validate_temporal_coverage(card.get("temporal_coverage"))
     except ValueError:
         issues.append("card_coverage_invalid")
-    if card.get("temporal_coverage") != coverage:
+    shown = card.get("temporal_coverage")
+    if type(shown) is dict and "source" not in shown:
+        # Older captures showed only declared coverage, without a source.
+        shown = {**shown, "source": "metadata"}
+    if shown != coverage:
         issues.append("coverage_source_mismatch")
     if source_status == "outside":
         issues.append("known_outside_result")

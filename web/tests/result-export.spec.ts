@@ -194,6 +194,7 @@ test("export projects one reply deeply and excludes unapproved fields", () => {
     start: null,
     end: null,
     status: "absent",
+    source: "metadata",
   });
 });
 
@@ -217,11 +218,12 @@ test("empty results retain metadata in both ordinary CSV and JSON", () => {
   expect(json.items).toEqual([]);
   expect(json.metadata.result_count).toBe(0);
   expect(csv).toHaveLength(2);
-  expect(csv[0]).toHaveLength(15);
-  expect(csv[1]).toHaveLength(15);
+  expect(csv[0]).toHaveLength(16);
+  expect(csv[1]).toHaveLength(16);
   expect(csv[0][12]).toBe("condition_parts_json");
   expect(csv[0][14]).toBe("relevance");
-  expect(json.metadata.schema_version).toBe(4);
+  expect(csv[0][15]).toBe("coverage_source");
+  expect(json.metadata.schema_version).toBe(5);
   expect(csv[1][0]).toBe("metadata");
   expect(JSON.parse(csv[1][1])).toEqual(json.metadata);
 });
@@ -252,6 +254,29 @@ test("each item keeps the relevance the page shows, weak ones included", () => {
     invalid.result.search!.relevant_count = count;
     expect(createResultExport(invalid, 5, "bff", RECEIVED)).toBeNull();
   }
+});
+
+test("a title's period keeps its source in both formats", () => {
+  const input = reply(1);
+  input.result.search!.cards[0].temporal_coverage = {
+    start: "2025-05",
+    end: "2025-05",
+    status: "complete",
+    source: "title",
+  };
+  const saved = snapshot(input);
+  const json = JSON.parse(
+    serializeResultExport(saved, "json", EXPORTED).content,
+  );
+  const csv = csvRows(serializeResultExport(saved, "csv", EXPORTED).content);
+  expect(json.items[0].temporal_coverage).toEqual({
+    start: "2025-05",
+    end: "2025-05",
+    status: "complete",
+    source: "title",
+  });
+  expect(csv[2].slice(8, 11)).toEqual(["complete", "2025-05", "2025-05"]);
+  expect(csv[2][15]).toBe("title");
 });
 
 test("export-only guards reject missing identities, bounds and ambiguous ranks", () => {
@@ -313,7 +338,12 @@ for (const value of [
     item.organization_title = value;
     item.dataset_id = value;
     item.metadata_modified = value;
-    item.temporal_coverage = { start: value, end: value, status: "invalid" };
+    item.temporal_coverage = {
+      start: value,
+      end: value,
+      status: "invalid",
+      source: "metadata",
+    };
     const csv = csvRows(serializeResultExport(saved, "csv", EXPORTED).content);
     const expected = value.startsWith("中文") ? value : "'" + value;
     for (const index of [3, 4, 5, 9, 10, 13])

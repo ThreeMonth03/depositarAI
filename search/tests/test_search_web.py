@@ -1188,6 +1188,7 @@ class TransportTests(unittest.TestCase):
             {"start": None, "end": None, "status": "absent"},
             {"start": "not a date", "end": None, "status": "invalid"},
         ):
+            coverage = {**coverage, "source": "metadata"}
             with self.subTest(coverage=coverage):
                 value = self.search_response()
                 value["state"]["time"] = {"start": "2024", "end": "2024"}
@@ -1203,6 +1204,21 @@ class TransportTests(unittest.TestCase):
                     ],
                     coverage,
                 )
+
+    def test_title_coverage_passes_through_with_its_source(self):
+        coverage = {
+            "start": "2025-05",
+            "end": "2025-05",
+            "status": "complete",
+            "source": "title",
+        }
+        value = self.search_response()
+        value["search"]["cards"][0]["temporal_coverage"] = coverage
+        result = self.invoke(lambda _request: httpx.Response(200, json=value))
+        self.assertEqual(
+            result.model_dump()["search"]["cards"][0]["temporal_coverage"],
+            coverage,
+        )
 
     def resource_context(self, dataset_url):
         return [
@@ -1341,6 +1357,25 @@ class TransportTests(unittest.TestCase):
             {"start": 2024, "end": None, "status": "partial"},
             {"start": "2024", "end": "2024", "status": "estimated"},
             {"start": "2024-13", "end": "2025", "status": "complete"},
+            # A title's period is always complete; no other source exists.
+            {
+                "start": "2024",
+                "end": None,
+                "status": "partial",
+                "source": "title",
+            },
+            {
+                "start": "2024",
+                "end": "2024",
+                "status": "complete",
+                "source": "file",
+            },
+            {
+                "start": "2024",
+                "end": "2024",
+                "status": "complete",
+                "source": None,
+            },
         ):
             with self.subTest(coverage=coverage):
                 value = self.search_response()

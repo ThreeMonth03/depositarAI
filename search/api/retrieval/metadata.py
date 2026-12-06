@@ -3,7 +3,10 @@
 from typing import Any, Mapping
 import unicodedata
 
-from search.planning.predicates import date_bounds
+from search.planning.predicates import date_bounds, project
+
+COVERAGE_KEYS = frozenset({"start", "end", "status"})
+COVERAGE_SOURCES = ("metadata", "title")
 
 
 def bounded_text(value: Any, maximum: int) -> bool:
@@ -39,18 +42,37 @@ def coverage_status(start: Any, end: Any) -> str:
 def card_coverage(document: Mapping[str, Any]) -> dict[str, Any]:
     """Return the coverage a card shows for one dataset's condition metadata.
 
-    It is the declared coverage, never a publication or query date.
+    It is the declared coverage or, when the condition check used it, the
+    period the title names; ``source`` says which. It is never a
+    publication or query date.
     """
-    start, end = document["temporal"]["start"], document["temporal"]["end"]
-    return {"start": start, "end": end, "status": coverage_status(start, end)}
+    source = project(document)["time_source"]
+    dates = document["title_coverage" if source == "title" else "temporal"]
+    start, end = dates["start"], dates["end"]
+    return {
+        "start": start,
+        "end": end,
+        "status": coverage_status(start, end),
+        "source": source,
+    }
 
 
 def validate_temporal_coverage(value: Any) -> dict[str, Any]:
-    """Validate declared coverage without
+    """Validate shown coverage without
     borrowing publication or query dates.
+
+    ``source`` is optional for older captures, where it is the metadata;
+    a title's period is always complete.
     """
-    if type(value) is not dict or set(value) != {"start", "end", "status"}:
+    if type(value) is not dict or set(value) - {"source"} != COVERAGE_KEYS:
         raise ValueError("invalid temporal coverage")
+    source = value.get("source", "metadata")
+    if (
+        type(source) is not str
+        or source not in COVERAGE_SOURCES
+        or (source == "title" and value["status"] != "complete")
+    ):
+        raise ValueError("invalid temporal coverage source")
     if any(
         endpoint is not None
         and (not bounded_text(endpoint, 128) or not endpoint)

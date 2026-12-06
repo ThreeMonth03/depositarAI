@@ -12,4 +12,6 @@
 # 11: a turn the waiting line cannot take returns status degraded: a plain
 #     search of the latest text with no conditions, reranking or overview,
 #     keeping the state.
-CONVERSATION_CONTRACT_VERSION = 11
+# 12: a card's temporal_coverage has source metadata or title; a title's
+#     period stands in when the metadata declares no dates.
+CONVERSATION_CONTRACT_VERSION = 12

@@ -86,6 +86,7 @@ def event(turn=1, *, identifier=IDENTIFIER, manifest=MANIFEST):
                             "start": "2020",
                             "end": "2025",
                             "status": "complete",
+                            "source": "metadata",
                         },
                         "condition_status": "match",
                         "condition_parts": {

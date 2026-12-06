@@ -5,6 +5,7 @@ regression tests.
 import copy
 
 from search.api.retrieval.engine import public_conditions
+from search.api.retrieval.metadata import card_coverage
 from search.api.retrieval.results import ValidatedSearch
 from search.planning.conditions import classify_parts
 from search.planning.predicates import combine, project
@@ -31,11 +32,7 @@ def turn(time, *, version=1, formats=None, source=None, retain_topic=False):
     parts = classify_parts(projected, conditions) if conditions else {}
     label = combine(parts.values()) if conditions else "not_checked"
     card.update(
-        temporal_coverage={
-            "start": source["temporal"]["start"],
-            "end": source["temporal"]["end"],
-            "status": projected["time_status"],
-        },
+        temporal_coverage=card_coverage(source),
         resource_formats=source["resource_formats"],
         condition_status=label,
         condition_parts=parts,

@@ -136,6 +136,68 @@ for (const { name, coverage, label } of cases)
     await expect(card.locator("img, script")).toHaveCount(0);
   });
 
+test("a period the title names is marked as coming from the title", async ({
+  page,
+}) => {
+  const query = "找2025年5月的鳥類調查";
+  const title = {
+    start: "2025",
+    end: "2025",
+    status: "complete" as const,
+    source: "title" as const,
+  };
+  await mockTurns(page, {
+    [query]: {
+      state: {
+        topic: "鳥類調查",
+        time: { start: "2025-05", end: "2025-05" },
+        formats: null,
+      },
+      search: {
+        applied_conditions: overlap("2025-05", "2025-05", []),
+        cards: [
+          {
+            ...datasetCard(
+              "title-year-1",
+              "114年度鳥類監測",
+              title,
+              ["CSV"],
+              "unknown",
+            ),
+            condition_parts: { time: "unknown" },
+          },
+          {
+            ...datasetCard(
+              "metadata-year-2",
+              "鳥類監測",
+              { ...title, source: "metadata" },
+              ["CSV"],
+              "unknown",
+            ),
+            condition_parts: { time: "unknown" },
+          },
+        ],
+      },
+    },
+  });
+  await page.goto("/");
+  await ask(page, query);
+  const cards = page.locator(".results").last().locator(".result-card");
+  await expect(cards.first().getByLabel("資料集資訊")).toContainText(
+    "資料涵蓋：2025 年（取自標題）",
+  );
+  await expect(cards.last().getByLabel("資料集資訊")).toContainText(
+    "資料涵蓋：2025 年",
+  );
+  await expect(cards.last().getByLabel("資料集資訊")).not.toContainText(
+    "取自標題",
+  );
+  await expect(cards.locator(".unknown")).toHaveText([
+    "時間待確認：標題的年份不夠精確，不能確定是否涵蓋 2025 年 5 月。",
+    "時間待確認：涵蓋時間不夠精確，不能確定是否涵蓋 2025 年 5 月。",
+  ]);
+});
+
 test("changing the requested year never rewrites the dataset coverage", async ({
   page,
 }) => {

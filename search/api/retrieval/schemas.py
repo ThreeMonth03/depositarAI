@@ -168,6 +168,8 @@ class TemporalCoverage(StrictModel):
     start: str | None = Field(max_length=128)
     end: str | None = Field(max_length=128)
     status: Literal["complete", "partial", "absent", "invalid"]
+    # title: no declared date, so the period the title names was used.
+    source: Literal["metadata", "title"] = "metadata"
 
     @model_validator(mode="after")
     def valid_coverage(self):

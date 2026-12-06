@@ -434,11 +434,18 @@ class ConversationConditionRegressionTests(unittest.TestCase):
         self.assertEqual(
             [c["temporal_coverage"] for c in cards],
             [
-                {"start": "2024", "end": "2024", "status": "complete"},
-                {"start": "2024", "end": None, "status": "partial"},
-                {"start": "2020", "end": "2025", "status": "complete"},
-                {"start": "2024-02-30", "end": "2024", "status": "invalid"},
-                {"start": None, "end": None, "status": "absent"},
+                {**coverage, "source": "metadata"}
+                for coverage in (
+                    {"start": "2024", "end": "2024", "status": "complete"},
+                    {"start": "2024", "end": None, "status": "partial"},
+                    {"start": "2020", "end": "2025", "status": "complete"},
+                    {
+                        "start": "2024-02-30",
+                        "end": "2024",
+                        "status": "invalid",
+                    },
+                    {"start": None, "end": None, "status": "absent"},
+                )
             ],
         )
         self.assertIn("unknown_condition_results_retained", search["warnings"])
