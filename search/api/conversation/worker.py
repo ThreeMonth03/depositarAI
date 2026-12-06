@@ -111,6 +111,9 @@ PROMPT = (
     "formats.\n"
     "Do not re-use the pending query's ambiguous year or lunar date after "
     "correction.\n"
+    'A latest query "不限時間" answers a pending time clarification: search '
+    "the pending\n"
+    'subject with time="clear"; never clarify the pending time again.\n'
     "Lunar calendar requests are SEARCHABLE, but this version has no "
     "conversion tool.\n"
     "For a requested lunar date/month/year/range, output "
@@ -215,6 +218,9 @@ PROMPT = (
     'Pending "找近期的海溫資料", latest "2022年" with empty state ->\n'
     '{"action":"new_search","topic":"海溫",'
     '"time":{"start":"2022","end":"2022"},"formats":"keep",'
+    '"extensions":"keep","reason":"none"}\n'
+    'Pending "找近期的海溫資料", latest "不限時間" with empty state ->\n'
+    '{"action":"new_search","topic":"海溫","time":"clear","formats":"keep",'
     '"extensions":"keep","reason":"none"}\n'
     'Empty state + "找陰曆制度的歷史研究資料" (subject, not a date filter) '
     "->\n"

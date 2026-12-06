@@ -40,6 +40,8 @@ OVERVIEW_DEADLINE_S = 30
 # Tells the scope classifier how a question about data is handled: it is
 # searched for datasets that may hold the answer, never answered.
 VALUE_FRAME = "找可能含有所需數據的公開資料集，不直接回答："
+# The planner reads a reply waiving a pending time question as this phrase.
+ANY_TIME = "不限時間"
 
 
 def has_bare_recent(query):
@@ -108,6 +110,25 @@ def confirmed_range(request):
     if ordered is None:
         return request
     return request.model_copy(update={"query": ordered, "pending": None})
+
+
+def waived_time(request):
+    """Whether the latest reply waives a pending time question.
+
+    The pending text, which passed the scope gate when it was asked, must
+    itself ask for time. A waiver of any other question, or a reply with
+    more than a waiver, still goes through the gate. So does a waiver of
+    a range order question, which is asked before the gate.
+    """
+    pending = request.pending
+    if not (pending and cues.waives_time(request.query)):
+        return False
+    reason = calendar_text(pending).reason
+    return bool(
+        reason != "reversed_time"
+        and not has_spatial_constraint(pending)
+        and (has_bare_recent(pending) or relative_literals(pending) or reason)
+    )
 
 
 def literal_refinement(request):
@@ -355,40 +376,40 @@ def _planner_error(output, request_id, response):
     raise BackendFailure("planner did not produce an executable plan")
 
 
-def _cue_notices(found):
+def _cue_text(request, waived):
+    """A bare answer to a pending question carries that question's cues."""
+    if request.pending and (waived or literal_refinement(request)):
+        return request.pending
+    return request.query
+
+
+def _cue_notices(found, waived):
     """Fixed notices for wording this turn does not apply or answer."""
-    return [MESSAGES["value_not_answered"]] if found.value_question else []
-
-
-def _turn_notices(cue_notices, state, calendar):
-    """Cue notices first; a reply carries at most four."""
-    notices = list(cue_notices)
-    if state.unapplied_time:
-        notices.append(MESSAGES["lunar_time_unapplied"])
-    else:
-        notices.extend(calendar.notices)
-    return notices[:4]
-
-
-async def _plan(request, request_id, call, response):
-    """Plan while borrowing the turn's timed call and reply factory."""
-    # A yes takes the offered order before any gate reads the turn.
-    request = confirmed_range(request)
-    calendar = calendar_text(request.query)
-    if calendar.reason == "reversed_time":
-        # Only digits from the user's own dates; no model reads the turn.
-        return response(
-            "clarification_required", calendar.message, reason=calendar.reason
+    return [
+        MESSAGES[key]
+        for key, present in (
+            ("value_not_answered", found.value_question),
+            ("time_unapplied", waived),
         )
-    found = cues.read(request.query)
-    scoped = await _scope_response(request, call, response)
-    if scoped is not None:
-        return scoped
-    inputs = _planning_inputs(request, calendar, response)
-    if isinstance(inputs, TurnResponse):
-        return inputs
-    planning_request, calendar, relative_cues = inputs
-    output = await call("conversation_plan", planning_request.model_dump(), 60)
+        if present
+    ]
+
+
+def without_time(plan):
+    """The same search plan with every time condition removed."""
+    return TurnPlan.model_validate(
+        {
+            **plan.model_dump(),
+            "time_op": "clear",
+            "time": None,
+            "lunar_time": None,
+            "relative_time": None,
+        }
+    )
+
+
+def _model_plan(output, request, request_id, waived, response):
+    """Validate the planner output, or return the reply it decides."""
     failed = _planner_error(output, request_id, response)
     if failed is not None:
         return failed
@@ -414,6 +435,50 @@ async def _plan(request, request_id, call, response):
             MESSAGES["missing_topic"],
             reason="missing_topic",
         )
+    # A waived time question searches without time, whatever the model
+    # kept, set or chose from the pending text.
+    return without_time(plan) if waived else plan
+
+
+def _turn_notices(cue_notices, state, calendar):
+    """Cue notices first; a reply carries at most four."""
+    notices = list(cue_notices)
+    if state.unapplied_time:
+        notices.append(MESSAGES["lunar_time_unapplied"])
+    else:
+        notices.extend(calendar.notices)
+    return notices[:4]
+
+
+async def _plan(request, request_id, call, response):
+    """Plan while borrowing the turn's timed call and reply factory."""
+    # A yes takes the offered order before any gate reads the turn.
+    request = confirmed_range(request)
+    calendar = calendar_text(request.query)
+    if calendar.reason == "reversed_time":
+        # Only digits from the user's own dates; no model reads the turn.
+        return response(
+            "clarification_required", calendar.message, reason=calendar.reason
+        )
+    waived = waived_time(request)
+    found = cues.read(_cue_text(request, waived))
+    if waived:
+        # Skips the scope gate: the closed reply cannot carry an
+        # instruction, and the planner sees only the fixed phrase.
+        request = request.model_copy(update={"query": ANY_TIME})
+        calendar = calendar_text(ANY_TIME)
+    else:
+        scoped = await _scope_response(request, call, response)
+        if scoped is not None:
+            return scoped
+    inputs = _planning_inputs(request, calendar, response)
+    if isinstance(inputs, TurnResponse):
+        return inputs
+    planning_request, calendar, relative_cues = inputs
+    output = await call("conversation_plan", planning_request.model_dump(), 60)
+    plan = _model_plan(output, request, request_id, waived, response)
+    if isinstance(plan, TurnResponse):
+        return plan
     plan = _relative_plan(request, plan, calendar, relative_cues, response)
     if isinstance(plan, TurnResponse):
         return plan
@@ -431,7 +496,7 @@ async def _plan(request, request_id, call, response):
             reason="unsupported_condition",
             plan=plan,
         )
-    return plan, calendar, _cue_notices(found)
+    return plan, calendar, _cue_notices(found, waived)
 
 
 class ConversationEngine:
