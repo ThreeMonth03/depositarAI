@@ -1,0 +1,13 @@
+[Unit]
+Description=Refresh the depositar AI catalog once a day at a quiet hour
+
+[Timer]
+OnCalendar=*-*-* 04:00:00 Asia/Taipei
+RandomizedDelaySec=15min
+AccuracySec=1min
+# A missed run waits for the next quiet hour instead of an outage at boot.
+Persistent=false
+Unit=depositarai-catalog-refresh.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,18 @@
+[Unit]
+Description=Replace the depositar AI catalog when public metadata changed
+
+[Service]
+Type=oneshot
+# The clean checkout of the routed release; other revisions pause.
+WorkingDirectory=/absolute/pinned/operator-source
+ExecStart=/usr/bin/python3 -I -S -B /absolute/pinned/operator-source/scripts/depositarai.py --config /absolute/private/product.json refresh-catalog --max-missing 20 --max-changed 200
+# Longer than the bounded steps together; a kill leaves started receipts.
+TimeoutStartSec=12h
+TimeoutStopSec=10
+KillMode=control-group
+UMask=0077
+NoNewPrivileges=yes
+Restart=no
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=depositarai-catalog-refresh

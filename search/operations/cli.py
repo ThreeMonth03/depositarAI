@@ -30,6 +30,7 @@ PROVIDER_COMMANDS = frozenset(
 _PRIVATE_RUNTIME_COMMANDS = frozenset(
     {
         "up-private",
+        "refresh-catalog",
         "start-inference",
         "start-release",
         "prepare-gateway",
@@ -62,7 +63,7 @@ _RUNTIME_DOCKER_CODES = frozenset(
 _INFERENCE_SLOT = re.compile(r"inference-[0-9a-f]{12}\Z")
 
 _GATEWAY_COMMANDS = frozenset(
-    {"up-private", "prepare-gateway", "activate-gateway"}
+    {"up-private", "refresh-catalog", "prepare-gateway", "activate-gateway"}
 )
 
 _INFERENCE_RUNTIME_CODES = frozenset(
@@ -451,7 +452,7 @@ _ERROR_POLICIES = {
     "search.operations.lifecycle_errors": (None, _lifecycle_error_policy),
     "search.operations.deployment.teardown": (None, _teardown_error_policy),
     "search.operations.deployment.catalog_stop": (
-        frozenset({"stop-catalog"}),
+        frozenset({"stop-catalog", "refresh-catalog"}),
         _teardown_error_policy,
     ),
     # Staged-evidence readers in other commands raise the same fixed codes.
@@ -525,12 +526,18 @@ _ERROR_POLICIES = {
     ),
     "search.operations.documents.sets": (
         frozenset(
-            {"profile-resources", "sync", "stage-catalog", "up-private"}
+            {
+                "profile-resources",
+                "sync",
+                "stage-catalog",
+                "up-private",
+                "refresh-catalog",
+            }
         ),
         _document_error_policy,
     ),
     "search.operations.documents.enrichment": (
-        frozenset({"sync", "stage-catalog", "up-private"}),
+        frozenset({"sync", "stage-catalog", "up-private", "refresh-catalog"}),
         _document_error_policy,
     ),
 }
@@ -582,7 +589,13 @@ def _operator_error_code(error, command):
 
 def _activation_outcome(error, command):
     if (
-        command not in {"activate-gateway", "switch-gateway", "up-private"}
+        command
+        not in {
+            "activate-gateway",
+            "switch-gateway",
+            "up-private",
+            "refresh-catalog",
+        }
         or type(error).__module__ != "search.operations.state"
     ):
         return None
@@ -884,6 +897,27 @@ def parser():
             "nothing and exits 1"
         ),
     )
+    refresh = commands.add_parser(
+        "refresh-catalog",
+        help=(
+            "sync public metadata; when searches would change within the "
+            "limits, stage a new catalog and replace the routed release "
+            "during a short outage; a busy product lock skips the run"
+        ),
+    )
+    refresh.add_argument(
+        "--max-missing",
+        type=int,
+        help="pause when more datasets disappear; default 20",
+    )
+    refresh.add_argument(
+        "--max-changed",
+        type=int,
+        help="pause when more datasets change; default 200",
+    )
+    _profile_selection(refresh)
+    refresh.add_argument("--max-passes", type=int, default=16)
+    refresh.add_argument("--wall-seconds", type=int, default=7200)
     for name, text in (
         ("withdraw-dataset", "withdraw one catalogued dataset until restored"),
         ("restore-dataset", "return one withdrawn dataset to results"),
@@ -1124,6 +1158,29 @@ def _stage_report(lifecycle, config, options):
     )
 
 
+def _refresh_report(lifecycle, config, options):
+    return lifecycle.refresh_catalog(
+        config,
+        max_missing=options.max_missing,
+        max_changed=options.max_changed,
+        max_passes=options.max_passes,
+        wall_seconds=options.wall_seconds,
+        # The summary records the same closed code stderr reports.
+        describe=lambda error: _failure_report(error, options.command).get(
+            "error_code"
+        ),
+        **_selected_profiles(options),
+    )
+
+
+_CATALOG_REPORTS = {
+    "sync": _sync_report,
+    "stage-catalog": _stage_report,
+    "up-private": _stage_report,
+    "refresh-catalog": _refresh_report,
+}
+
+
 def _runtime_report(options):
     from search.operations import config as product_config
 
@@ -1136,10 +1193,8 @@ def _runtime_report(options):
         )
     from search.operations import lifecycle
 
-    if options.command == "sync":
-        return _sync_report(lifecycle, config, options)
-    elif options.command in {"stage-catalog", "up-private"}:
-        return _stage_report(lifecycle, config, options)
+    if options.command in _CATALOG_REPORTS:
+        return _CATALOG_REPORTS[options.command](lifecycle, config, options)
     elif options.command == "build-vectors":
         return lifecycle.build_vectors(
             config,
@@ -1305,6 +1360,10 @@ def _command_report(options):
     return _runtime_report(options)
 
 
+# Outcomes that change nothing yet need a person; the exit code shows them.
+_ATTENTION = {"check-visibility": "anomaly", "refresh-catalog": "paused"}
+
+
 def _exit_status(options, report):
     if options.command == "profile-resources":
         if options.profile_action in {"run", "derive"}:
@@ -1316,8 +1375,8 @@ def _exit_status(options, report):
         return 0
     if report.get("status") == "checkpoint":
         return 2
-    if options.command == "check-visibility":
-        return 1 if report.get("status") == "anomaly" else 0
+    if options.command in _ATTENTION:
+        return 1 if report.get("status") == _ATTENTION[options.command] else 0
     return 1 if report.get("status") in {"blocked", "recovery_required"} else 0
 
 
@@ -1334,7 +1393,7 @@ def _validate_options(arguments, options):
     elif options.config is None:
         arguments.error("--config is required for runtime commands")
     if (
-        options.command in {"sync", "stage-catalog", "up-private"}
+        options.command in _CATALOG_REPORTS
         and options.profile_baseline_bundle is not None
         and options.profile_set is None
     ):

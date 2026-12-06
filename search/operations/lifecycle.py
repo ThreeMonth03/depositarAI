@@ -4,7 +4,7 @@ service.
 
 from __future__ import annotations
 
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 import os
 from pathlib import Path
 import re
@@ -17,6 +17,7 @@ from search.operations.metadata import sync as catalog_sync
 from search.operations.shared import phase_timer, private_io
 from search.operations.shared.source_identity import require_clean_revision
 from search.operations.state import (
+    MAX_OPERATIONS,
     locked_state,
     operation,
     operation_receipts,
@@ -213,9 +214,13 @@ def _sync_locked(
     profile_files=(),
     profile_set=None,
     profile_baseline_bundle=None,
+    accept=None,
 ):
     """The public command and one-click staging share one sync
     implementation.
+
+    ``accept(report)`` may decline to publish the result as the candidate;
+    the metadata cache and the sync receipt still record the run.
     """
     _require_revision(source_revision, repo_root)
     with operation(store, "sync", source_revision) as outcome:
@@ -242,28 +247,33 @@ def _sync_locked(
             fetch=fetch,
         )
         _require_revision(source_revision, repo_root)
-        value = {
-            key: report[key]
-            for key in (
-                "bundle_path",
-                "bundle_id",
-                "manifest_sha256",
-                "document_count",
-                "receipt_path",
-            )
-        }
-        store.write(
-            "candidate.json",
-            {"schema_version": 1, "source_revision": source_revision, **value},
-            replace=True,
-        )
-        outcome.update(_outcome(report))
+        if accept is None or accept(report):
+            _publish_candidate(store, source_revision, report)
+            outcome.update(_outcome(report))
         return {
             **report,
             "source_revision": source_revision,
             "comparison_baseline": comparison,
             "active_changed": False,
         }
+
+
+def _publish_candidate(store, source_revision, report):
+    value = {
+        key: report[key]
+        for key in (
+            "bundle_path",
+            "bundle_id",
+            "manifest_sha256",
+            "document_count",
+            "receipt_path",
+        )
+    }
+    store.write(
+        "candidate.json",
+        {"schema_version": 1, "source_revision": source_revision, **value},
+        replace=True,
+    )
 
 
 def status(config: ProductConfig):
@@ -288,7 +298,7 @@ def status(config: ProductConfig):
             if "candidate.json" in os.listdir(store.fd)
             else None
         )
-        from search.operations import withdrawals
+        from search.operations import refresh, withdrawals
         from search.operations.deployment import catalog_stop
         from search.operations.deployment.images import staging
 
@@ -302,6 +312,7 @@ def status(config: ProductConfig):
             "withdrawals": withdrawals.summary(store),
             "image_sources": staging.retained_sources(store),
             "catalog_slots": catalog_stop.summary(store),
+            "catalog_refresh": refresh.summary(store),
             "runtime_verified": False,
         }
 
@@ -1783,6 +1794,371 @@ def check_visibility(
             "status": "skipped",
             "reason": "product_operation_busy",
         }
+
+
+def refresh_catalog(
+    config: ProductConfig,
+    *,
+    max_missing=None,
+    max_changed=None,
+    max_passes=16,
+    wall_seconds=7200,
+    profile_files=(),
+    profile_set=None,
+    profile_baseline_bundle=None,
+    repo_root=ROOT,
+    fetch=None,
+    runner=None,
+    source_runner=None,
+    docker_runner=None,
+    gpu_runner=None,
+    http_probe=None,
+    describe=None,
+    clock=None,
+):
+    """Replace the routed catalog when public metadata changed.
+
+    Run from the routed release's checkout. A busy product lock skips the
+    run; otherwise one lock covers every step, so no other operation runs
+    between them. The order, limits and outage are described in
+    ``search.operations.refresh``; each step keeps its own receipt.
+
+    :param max_missing: most datasets one run may remove; default 20.
+    :param max_changed: most datasets one run may change; default 200.
+    :param describe: maps a step's error to its fixed CLI code.
+    """
+    from search.operations import refresh
+
+    limits = (
+        refresh.DEFAULT_MAX_MISSING if max_missing is None else max_missing,
+        refresh.DEFAULT_MAX_CHANGED if max_changed is None else max_changed,
+    )
+    if not all(refresh.valid_limit(value) for value in limits):
+        raise ProductLifecycleError("product_refresh_limits_invalid")
+    _validate_stage_budget(max_passes, wall_seconds)
+    options = {
+        "repo_root": repo_root,
+        "limits": limits,
+        "max_passes": max_passes,
+        "wall_seconds": wall_seconds,
+        "profiles": {
+            "profile_files": profile_files,
+            "profile_set": profile_set,
+            "profile_baseline_bundle": profile_baseline_bundle,
+        },
+        "fetch": fetch,
+        "runner": runner,
+        "source_runner": source_runner,
+        "docker_runner": docker_runner,
+        "gpu_runner": gpu_runner,
+        "http_probe": http_probe,
+    }
+    source_revision = revision(repo_root)
+    with ExitStack() as stack:
+        try:
+            store = stack.enter_context(_runtime_state(config))
+        except ValueError as error:
+            if type(error) is not ValueError or error.args != (
+                "product_operation_busy",
+            ):
+                raise
+            return refresh.skipped()
+        _require_revision(source_revision, repo_root)
+        run = refresh.Run(
+            store, source_revision, clock=clock, describe=describe
+        )
+        return _refresh_locked(config, store, source_revision, run, options)
+
+
+def _refresh_locked(config, store, source_revision, run, options):
+    targets = run.step(
+        "preflight",
+        lambda: _refresh_preflight(config, store, source_revision, options),
+    )
+    if targets["status"] == "paused":
+        return run.finish("paused", reason=targets["reason"])
+    if not _refresh_room(config, store, run, targets["receipts"]):
+        return run.finish("paused", reason="refresh_receipts_full")
+    decision, reason = _refresh_sync(
+        config, store, source_revision, run, options
+    )
+    if decision != "changed":
+        return run.finish(decision, **({"reason": reason} if reason else {}))
+    staged = run.step(
+        "stage-catalog",
+        lambda: _stage_synced_locked(
+            config,
+            store,
+            source_revision,
+            repo_root=options["repo_root"],
+            runner=options["runner"],
+            max_passes=options["max_passes"],
+            wall_seconds=options["wall_seconds"],
+        ),
+    )
+    if staged.get("status") != "vectors-complete":
+        return run.finish("checkpoint")
+    for name, action in _refresh_steps(
+        config, store, source_revision, targets, options
+    ):
+        run.step(name, action)
+    return run.finish(
+        "refreshed",
+        replaced={
+            "release": targets["release_slot"],
+            "catalog": targets["catalog_slot"],
+        },
+    )
+
+
+def _refresh_preflight(config, store, source_revision, options):
+    """Check local records; name the release and catalog slot to replace."""
+    from search.operations import refresh
+    from search.operations.deployment import catalog_stop
+
+    facts = _refresh_facts(store, source_revision)
+    reason = refresh.preflight(facts)
+    if reason is not None:
+        return {"status": "paused", "reason": reason}
+    plan = _index_plan(
+        store,
+        facts["candidate"],
+        source_revision,
+        repo_root=options["repo_root"],
+        runner=options["runner"],
+    )
+    project = plan.get("project")
+    catalog = (
+        project.removeprefix(catalog_stop.PREFIX)
+        if type(project) is str
+        else ""
+    )
+    if catalog_stop.SLOT.fullmatch(catalog) is None:
+        raise ProductLifecycleError("product_refresh_targets_invalid")
+    return {
+        "status": "ready",
+        "release_slot": facts["release_slot"],
+        "catalog_slot": catalog,
+        "receipts": facts["receipts"],
+    }
+
+
+def _refresh_facts(store, source_revision):
+    """Local records the preflight decides on; never Docker."""
+    from search.operations.catalog.backend import MAX_SLOTS
+    from search.operations.deployment import catalog_stop
+    from search.operations.deployment.release import controller as release
+
+    local, operations, _epoch = _local_state(store)
+    active = local["active_release"]
+    release_slot = None
+    if active is not None:
+        slot = active["release_project"].removeprefix("depositar-ai-")
+        release_slot = slot if release.SLOT.fullmatch(slot) else None
+    slots = catalog_stop.summary(store)["slots"]
+    runs = _child_names(store, "cache", "runs")
+    return {
+        "status": local["status"],
+        "active": active,
+        "standby": local["standby_release"],
+        "revision": source_revision,
+        "candidate": _candidate(store)
+        if "candidate.json" in os.listdir(store.fd)
+        else None,
+        "release_slot": release_slot,
+        "releases": _child_names(store, "releases"),
+        "catalog_room": slots is not None and len(slots) < MAX_SLOTS,
+        "metadata_room": runs is not None
+        and len(runs) < catalog_sync.MAX_RUNS,
+        "receipts": len(operations),
+    }
+
+
+def _child_names(store, *path):
+    """Names in a private state directory; [] if absent, None if unsafe."""
+    with ExitStack() as stack:
+        parent = store.fd
+        try:
+            for name in path:
+                parent = private_io.open_child_directory(parent, name)
+                stack.callback(os.close, parent)
+            return sorted(os.listdir(parent))
+        except FileNotFoundError:
+            return []
+        except (OSError, ValueError):
+            return None
+
+
+def _refresh_room(config, store, run, receipts):
+    """Retire finished receipts when one run might not fit; True if it fits.
+
+    The preflight already required a clean local state, so no failed or
+    started receipt is moved away from an operator's attention.
+    """
+    from search.operations import refresh
+    from search.operations.deployment import teardown
+
+    limit = MAX_OPERATIONS - refresh.RECEIPTS_PER_RUN
+    if receipts <= limit:
+        return True
+    run.step(
+        "retire-receipts", lambda: teardown.retire_receipts(config, store)
+    )
+    return len(operation_receipts(store)) <= limit
+
+
+def _refresh_sync(config, store, source_revision, run, options):
+    """Sync against the routed bundle; publish it only for a change.
+
+    :return: the review's ``(status, reason)``.
+    """
+    from search.operations import refresh
+
+    decision = {}
+
+    def accept(report):
+        decision["review"] = refresh.review(report["diff"], *options["limits"])
+        return decision["review"][0] == "changed"
+
+    report = run.step(
+        "sync",
+        lambda: _sync_locked(
+            config,
+            store,
+            source_revision,
+            repo_root=options["repo_root"],
+            snapshot=None,
+            force=True,
+            baseline=None,
+            fetch=options["fetch"],
+            accept=accept,
+            **options["profiles"],
+        ),
+    )
+    status, reason, counts = decision["review"]
+    # The run's result.json in the metadata cache keeps the full diff.
+    run.note(diff=counts, sync_run=report["run_id"])
+    if status == "changed":
+        run.note(
+            bundle_id=report["bundle_id"],
+            manifest_sha256=report["manifest_sha256"],
+        )
+    return status, reason
+
+
+def _refresh_steps(config, store, source_revision, targets, options):
+    """The steps after staging: query, images, outage and old slot."""
+    repo_root = options["repo_root"]
+    docker_runner = options["docker_runner"]
+    runtime = {
+        "repo_root": repo_root,
+        "source_runner": options["source_runner"],
+        "docker_runner": docker_runner,
+        "catalog_runner": options["runner"],
+        "gpu_runner": options["gpu_runner"],
+    }
+    return (
+        (
+            "prepare-query",
+            lambda: _prepare_query_locked(
+                config,
+                store,
+                source_revision,
+                repo_root=repo_root,
+                runner=options["runner"],
+            ),
+        ),
+        (
+            "build-images",
+            lambda: _refresh_images(config, store, source_revision, runtime),
+        ),
+        (
+            "stop-gateway",
+            lambda: _stop_locked(
+                config,
+                store,
+                source_revision,
+                "stop-gateway",
+                "stop_gateway",
+                repo_root,
+                docker_runner=docker_runner,
+            ),
+        ),
+        (
+            "stop-release",
+            lambda: _stop_locked(
+                config,
+                store,
+                source_revision,
+                "stop-release",
+                "stop_release",
+                repo_root,
+                slot=targets["release_slot"],
+                docker_runner=docker_runner,
+            ),
+        ),
+        (
+            "start-inference",
+            lambda: _start_inference_locked(
+                config,
+                store,
+                source_revision,
+                repo_root=repo_root,
+                source_runner=options["source_runner"],
+                docker_runner=docker_runner,
+                gpu_runner=options["gpu_runner"],
+            ),
+        ),
+        (
+            "start-release",
+            lambda: _start_release_locked(
+                config, store, source_revision, **runtime
+            ),
+        ),
+        (
+            "prepare-gateway",
+            lambda: _prepare_gateway_locked(
+                config, store, source_revision, **runtime
+            ),
+        ),
+        (
+            "activate-gateway",
+            lambda: _activate_gateway_locked(
+                config,
+                store,
+                source_revision,
+                **runtime,
+                http_probe=options["http_probe"],
+            ),
+        ),
+        (
+            "stop-catalog",
+            lambda: _stop_catalog_locked(
+                config,
+                store,
+                source_revision,
+                slot=targets["catalog_slot"],
+                repo_root=repo_root,
+                docker_runner=docker_runner,
+            ),
+        ),
+    )
+
+
+def _refresh_images(config, store, source_revision, runtime):
+    """Reverify this revision's images; a data refresh keeps inference."""
+    report = _build_images_locked(
+        config,
+        store,
+        source_revision,
+        repo_root=runtime["repo_root"],
+        source_runner=runtime["source_runner"],
+        docker_runner=runtime["docker_runner"],
+        catalog_runner=runtime["catalog_runner"],
+    )
+    if report["inference_slot"]["to_stop"] is not None:
+        raise ProductLifecycleError("product_refresh_inference_changed")
+    return report
 
 
 def up_private(

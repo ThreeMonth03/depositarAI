@@ -1,0 +1,262 @@
+"""Decide and record a scheduled refresh of the routed catalog.
+
+A data change cannot switch beside the routed release. A new bundle is
+staged in a new catalog slot named after the bundle, while a release
+started beside the routed one, and ``switch-gateway``, must share the
+routed bundle and catalog. ``lifecycle.refresh_catalog`` therefore prepares
+everything it can while the site serves and then replaces the release in
+the documented outage order:
+
+1. ``sync`` against the routed bundle. No search change, or a change past
+   the limits, ends the run before the candidate is published, so the
+   routed release stays recoverable from its own candidate;
+2. the remaining ``stage-catalog`` steps, ``prepare-query`` and
+   ``build-images``;
+3. ``stop-gateway``, ``stop-release``, ``start-inference``,
+   ``start-release``, ``prepare-gateway`` and ``activate-gateway``;
+4. ``stop-catalog`` on the slot the replaced release used.
+
+Every step is an existing lifecycle step with its own receipt. The first
+failure ends the run: nothing is retried, removed or rolled back. This
+module holds the decisions and the summary; it never observes Docker.
+"""
+
+from __future__ import annotations
+
+import time
+
+from search.operations.withdrawals import observed_at
+
+
+SUMMARY = "catalog-refresh.json"
+DEFAULT_MAX_MISSING = 20
+DEFAULT_MAX_CHANGED = 200
+MAX_LIMIT = 100_000
+# Receipts of a refreshing run: sync, at most five more staging steps,
+# prepare-query, build-images, six outage steps and stop-catalog.
+RECEIPTS_PER_RUN = 15
+OUTAGE = (
+    "stop-gateway",
+    "stop-release",
+    "start-inference",
+    "start-release",
+    "prepare-gateway",
+    "activate-gateway",
+)
+# A resource profile of the routed catalog would be lost or replaced; the
+# selection the routed catalog was staged with is not recorded, so a person
+# checks it.
+PROFILE_FIELD = "resource_context"
+# Outcomes after which an earlier failure no longer needs attention.
+HEALTHY = frozenset({"refreshed", "unchanged"})
+FAILURE_FIELDS = (
+    "status",
+    "started_at",
+    "finished_at",
+    "failed_step",
+    "error_type",
+    "error_code",
+    "site_offline",
+    "outage_started_at",
+)
+
+
+def valid_limit(value):
+    return type(value) is int and 0 <= value <= MAX_LIMIT
+
+
+def preflight(facts):
+    """Return why this run must not start, or None.
+
+    :param facts: local records only: ``status``, ``active`` and
+        ``standby`` as ``status`` reports them, ``revision`` of this
+        checkout, ``candidate``, ``release_slot`` of the routed release,
+        ``releases`` (slot names, None when unreadable) and the booleans
+        ``catalog_room`` and ``metadata_room``.
+    """
+    if facts["status"] == "recovery_required":
+        return "refresh_recovery_required"
+    active = facts["active"]
+    if facts["status"] != "active_recorded" or active is None:
+        return "refresh_not_routed"
+    candidate = facts["candidate"] or {}
+    checks = (
+        (facts["standby"] is None, "refresh_rollback_open"),
+        (
+            facts["revision"] == active["revision"],
+            "refresh_revision_not_routed",
+        ),
+        (
+            candidate.get("bundle_id") == active["bundle_id"]
+            and candidate.get("manifest_sha256") == active["manifest_sha256"],
+            "refresh_candidate_pending",
+        ),
+        (
+            facts["releases"] == [facts["release_slot"]],
+            "refresh_release_unrouted",
+        ),
+        (facts["catalog_room"], "refresh_catalog_slots_full"),
+        (facts["metadata_room"], "refresh_metadata_runs_full"),
+    )
+    return next((reason for passed, reason in checks if not passed), None)
+
+
+def review(diff, max_missing, max_changed):
+    """Decide what a sync diff against the routed bundle allows.
+
+    Missing datasets come first: a source outage that hides datasets must
+    not withdraw them from search. Sync's own anomaly for a doubled count
+    always pauses.
+
+    :return: ``(status, reason, counts)``; ``status`` is ``changed``,
+        ``unchanged`` or ``paused`` and ``reason`` names a pause.
+    """
+    counts = {key: len(diff[key]) for key in ("added", "missing", "changed")}
+    if diff["status"] == "no_search_change":
+        return "unchanged", None, counts
+    checks = (
+        (diff["status"] == "review_required", "refresh_baseline_missing"),
+        (counts["missing"] <= max_missing, "refresh_missing_limit"),
+        (counts["changed"] <= max_changed, "refresh_changed_limit"),
+        (
+            "dataset_count_more_than_doubled" not in diff["review_reasons"],
+            "refresh_count_anomaly",
+        ),
+        (
+            not any(
+                PROFILE_FIELD in item["fields"] for item in diff["changed"]
+            ),
+            "refresh_profiles_changed",
+        ),
+    )
+    for passed, reason in checks:
+        if not passed:
+            return "paused", reason, counts
+    return "changed", None, counts
+
+
+def skipped():
+    """The result when another product operation holds the lock."""
+    return {
+        "schema_version": 1,
+        "status": "skipped",
+        "reason": "product_operation_busy",
+    }
+
+
+def summary(store):
+    """Return the last run's summary for ``status``; None before any run."""
+    try:
+        return store.read(SUMMARY)
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError):
+        return {"status": "invalid"}
+
+
+def _unresolved(previous):
+    """The failure an earlier run left, kept until a healthy run."""
+    if type(previous) is not dict:
+        return None
+    if previous.get("status") in {"failed", "running"}:
+        return {
+            key: previous[key] for key in FAILURE_FIELDS if key in previous
+        }
+    if previous.get("status") in HEALTHY:
+        return None
+    return previous.get("last_failure")
+
+
+def _entry(name, report, seconds):
+    entry = {"step": name, "seconds": round(seconds, 3)}
+    status = report.get("status") if type(report) is dict else None
+    if type(status) is str:
+        entry["status"] = status
+    return entry
+
+
+class Run:
+    """One refresh's summary, rewritten after every step.
+
+    A run killed between steps leaves ``status=running``, and the started
+    receipt of the killed step makes ``status`` report recovery. The
+    caller holds the product lock.
+
+    :param describe: maps a step's error to its fixed CLI code, or None.
+    """
+
+    def __init__(self, store, revision, *, clock=None, describe=None):
+        self.store = store
+        self.clock = clock or time.time
+        self.timer = time.monotonic
+        self.describe = describe
+        # False while the site serves, True once the gateway is gone and
+        # None while a gateway step's outcome is unknown.
+        self.offline = False
+        self.outage_started = None
+        self.summary = {
+            "schema_version": 1,
+            "status": "running",
+            "source_revision": revision,
+            "started_at": observed_at(self.clock()),
+            "steps": [],
+        }
+        failure = _unresolved(summary(store))
+        if failure is not None:
+            self.summary["last_failure"] = failure
+        self._write()
+
+    def note(self, **fields):
+        """Add fields to the summary the next write records."""
+        self.summary.update(fields)
+
+    def step(self, name, action):
+        """Run one existing step once; record its status and seconds."""
+        if name in (OUTAGE[0], OUTAGE[-1]):
+            self.offline = None
+        if name == OUTAGE[0]:
+            self.outage_started = self.timer()
+            self.summary["outage_started_at"] = observed_at(self.clock())
+        started = self.timer()
+        try:
+            report = action()
+        except Exception as error:
+            self.finish("failed", **self._failure(name, error))
+            raise
+        self.summary["steps"].append(
+            _entry(name, report, self.timer() - started)
+        )
+        if name == OUTAGE[0]:
+            self.offline = True
+        elif name == OUTAGE[-1]:
+            self.offline = False
+            self.summary["outage_seconds"] = round(
+                self.timer() - self.outage_started, 3
+            )
+        self._write()
+        return report
+
+    def finish(self, status, **fields):
+        """Record the outcome and return the summary."""
+        self.summary.update(fields)
+        self.summary.update(
+            status=status, finished_at=observed_at(self.clock())
+        )
+        if status in HEALTHY:
+            self.summary.pop("last_failure", None)
+        self._write()
+        return dict(self.summary)
+
+    def _failure(self, name, error):
+        fields = {
+            "failed_step": name,
+            "error_type": type(error).__name__,
+            "site_offline": self.offline,
+        }
+        code = self.describe(error) if self.describe is not None else None
+        if type(code) is str:
+            fields["error_code"] = code
+        return fields
+
+    def _write(self):
+        self.store.write(SUMMARY, self.summary, replace=True)
