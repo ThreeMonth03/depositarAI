@@ -481,27 +481,46 @@ def _gateway_image(docker, source_plan, proof, revision):
     return image
 
 
+def compose_prefix(directory, file):
+    """The gateway project's Compose arguments.
+
+    :param file: the compose file, or ``"-"`` to read it from standard
+        input.
+    """
+    return [
+        "compose",
+        "--env-file",
+        "/dev/null",
+        "--project-directory",
+        str(directory),
+        "--project-name",
+        composition.GATEWAY_PROJECT,
+        "--file",
+        str(file),
+    ]
+
+
 @phase_timer.timed("gateway_start")
-def _start_gateway(docker, root, state_check, *, ingress_id=None):
+def _start_gateway(
+    docker, root, state_check, *, ingress_id=None, validated=False, wait=True
+):
     """
     Start the bootstrap gateway and admit its exact container and network.
 
     A switch keeps the ingress network of the gateway it removed; pass its
     ID so that network, and nothing else, may already exist.
+
+    :param validated: Compose already validated the same file bytes, which
+        ``state_check`` holds unchanged.
+    :param wait: wait for Docker to report the gateway healthy; without
+        it, the caller must prove the gateway ready itself.
     """
-    prefix = [
-        "compose",
-        "--env-file",
-        "/dev/null",
-        "--project-directory",
-        str(root / "activation"),
-        "--project-name",
-        composition.GATEWAY_PROJECT,
-        "--file",
-        str(root / "activation/compose.json"),
-    ]
-    docker.call([*prefix, "config", "--quiet"])
-    state_check()
+    prefix = compose_prefix(
+        root / "activation", root / "activation/compose.json"
+    )
+    if not validated:
+        docker.call([*prefix, "config", "--quiet"])
+        state_check()
     ingress = composition.GATEWAY_PROJECT + "_ingress"
     existing = runtime_docker.project_inventory(
         docker, composition.GATEWAY_PROJECT
@@ -518,9 +537,7 @@ def _start_gateway(docker, root, state_check, *, ingress_id=None):
             "--no-build",
             "--pull",
             "never",
-            "--wait",
-            "--wait-timeout",
-            "120",
+            *(["--wait", "--wait-timeout", "120"] if wait else []),
             gateway_runtime.ROLE,
         ],
         timeout=150,

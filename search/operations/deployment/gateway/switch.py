@@ -4,15 +4,16 @@ Run from the checkout of the release to route (B) while the gateway routes
 release A. ``start-release`` started B beside A and ``prepare-gateway``
 sealed B's binding in ``gateway-standby/``. While A still serves, the
 switch proves the catalog authority, every image, B's release and A with
-its gateway exactly as A's activation recorded them. Only then does the
-outage start:
+its gateway exactly as A's activation recorded them, and lets Compose
+validate B's gateway file. Only then does the outage start:
 
 1. ``gateway-switch/intent.json`` records the switch;
 2. A's gateway stops with a bounded graceful drain;
 3. A's activation records and route move into the journal, the two binding
    directories exchange names, and A's binding gets ``previous.json``;
-4. B's gateway starts with the bootstrap route, its runtime is proved with
-   A as a standby peer, and Nginx reloads B's route.
+4. B's gateway starts with the bootstrap route; once it answers its own
+   health check, its runtime is proved with A as a standby peer, and Nginx
+   tests and reloads B's route.
 
 The site serves again after step 4. The loopback search probe, a second
 runtime proof and the pointer follow; the journal is then retired. A keeps
@@ -21,11 +22,15 @@ restarts A. Any failure after step 1 leaves the journal: gateway and
 release commands then refuse until ``switch-gateway --resume`` from B's
 checkout or ``--abort`` from A's (``recovery``) routes one release again.
 ``stop-gateway`` stays the last resort.
+
+The outage holds only the steps that must run while no gateway serves:
+the drain, the exchange, and B's start, proof and reload. Each part is
+timed as its own ``gateway_outage_*`` phase inside ``gateway_outage``.
 """
 
 from __future__ import annotations
 
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 import copy
 import hashlib
 import os
@@ -60,10 +65,15 @@ from search.operations.state import StateStore
 
 DRAIN_SECONDS = 30
 INGRESS = composition.GATEWAY_PROJECT + "_ingress"
-# After the journal opens: remove 2, inventory 2, start 7, routed snapshot
-# 8, nginx test/test/reload 3, native probe 12, routed snapshot 8, authority
-# refresh 13.
-REMAINING_COMMANDS = 55
+# Pauses before each run of the health command in a started gateway: 30 s
+# in all, as long as the health check's start period. Nginx answers within
+# milliseconds; Docker's own first check waits a second.
+READY_DELAYS = (0, 0.05, 0.1, 0.2, 0.4, 0.8, 1.6, 3.2, 6.4, 17.25)
+# After the journal opens: remove 2, inventory 2, start 6, health command
+# up to 10, routed snapshot 8, nginx test/test/reload 3, native probe 12,
+# routed snapshot 8, authority refresh 13. Compose checks the gateway file
+# before the journal.
+REMAINING_COMMANDS = 64
 
 # Codes this module raises; a test keeps them in step with its literals.
 OWN_CODES = frozenset(
@@ -75,6 +85,7 @@ OWN_CODES = frozenset(
             "command_budget",
             "deadline",
             "gateway_not_removed",
+            "gateway_unready",
             "http_probe_invalid",
             "journal_changed",
             "journal_open",
@@ -246,6 +257,8 @@ class _Switch:
         self.activation_fd = self.probe_fd = None
         self.activation_records, self.probe_records = {}, {}
         self.routes = {"active": None}
+        # True only inside the outage; see state_check.
+        self.in_outage = False
 
     # Sealed records ------------------------------------------------------
 
@@ -345,9 +358,13 @@ class _Switch:
 
     def state_check(self):
         store, layout = self.store, self.layout
-        inference._source_revision(
-            self.repo, self.revision, self.source_runner
-        )
+        # Nothing in the outage reads the checkout, so its two Git commands
+        # run before the outage and at the first check after it instead of
+        # at each of its steps.
+        if not self.in_outage:
+            inference._source_revision(
+                self.repo, self.revision, self.source_runner
+            )
         store._check_directory()
         _same(store.read("active.json"), self.pointer, "pointer_changed")
         private_io.verify_directory(self.parents, self.root / "releases")
@@ -657,6 +674,7 @@ class _Switch:
         private_proof = host.last[1]
         check = self._checker(runtime, auth, built)
         check()
+        self._validate_compose(docker, native)
         self.state_check()
         self._require_budget(docker)
         identity = self._identity(auth, native, private_proof)
@@ -679,10 +697,12 @@ class _Switch:
                 "drain_seconds": DRAIN_SECONDS,
             },
         )
-        with phase_timer.phase("gateway_outage"):
-            self._remove_gateway(docker, routed_peer)
-            self._exchange()
-            gateway_id, routed = self._start(
+        with self._outage():
+            with phase_timer.phase("gateway_outage_stop"):
+                self._remove_gateway(docker, routed_peer)
+            with phase_timer.phase("gateway_outage_exchange"):
+                self._exchange()
+            routed = self._start(
                 state,
                 runtime,
                 (identity, native, gateway_compose),
@@ -690,9 +710,7 @@ class _Switch:
                 routed_peer.unrouted(),
                 routed_peer.ingress_id,
             )
-            routed_proof = self._serve(
-                docker, gateway_id, routed.last[1], identity
-            )
+        routed_proof = self._routed(identity)
         acceptance = self._acceptance(
             state,
             runtime,
@@ -706,18 +724,41 @@ class _Switch:
         transport.close()
         return identity, routed_proof, acceptance, routed_peer.project
 
-    def _serve(self, docker, gateway_id, proof, identity, *, status=None):
-        """Record the running gateway, then load and record the route.
+    @contextmanager
+    def _outage(self):
+        """Time the outage; its state checks skip the checkout."""
+        with phase_timer.phase("gateway_outage"):
+            self.in_outage = True
+            try:
+                yield
+            finally:
+                self.in_outage = False
 
-        :return: the recorded routed proof.
+    def _validate_compose(self, docker, native):
+        """Let Compose validate the gateway file before the outage.
+
+        ``_start`` publishes the same canonical bytes as ``compose.json``,
+        and each state check holds them unchanged until ``compose up``
+        reads that file. The file names only absolute paths, so the state
+        root, which always exists, serves as its project directory here.
+        """
+        docker.call(
+            [
+                *activation.compose_prefix(self.root, "-"),
+                "config",
+                "--quiet",
+            ],
+            input_bytes=private_io.canonical(native),
+        )
+
+    def _serve(self, docker, gateway_id, proof, identity, *, status):
+        """Record the running gateway with its proof, then load the route.
+
+        The caller records the reload with ``_routed``.
         """
         self.publish(
             "created.json",
-            {
-                **identity,
-                "status": status or "bootstrap_running",
-                "proof": proof,
-            },
+            {**identity, "status": status, "proof": proof},
         )
         self.state_check()
         activation._route(
@@ -728,17 +769,19 @@ class _Switch:
             self.state_check,
             self.routes,
         )
+
+    def _routed(self, identity):
+        """Record the reload; return the proof recorded with the gateway."""
+        created = self.activation_records["created.json"]
         self.publish(
             "routed.json",
             {
                 **identity,
                 "status": "route_reloaded",
-                "created_sha256": execution.digest_record(
-                    self.activation_records["created.json"]
-                ),
+                "created_sha256": execution.digest_record(created),
             },
         )
-        return proof
+        return created["proof"]
 
     def _acceptance(
         self, state, runtime, auth, identity, routed, check, gpu_runner, probe
@@ -866,44 +909,64 @@ class _Switch:
         self.state_check()
 
     def _start(self, state, runtime, records, images, peer, ingress_id):
-        """Start B's gateway on the bootstrap route and prove it.
+        """Start, prove and route the target's gateway inside the outage.
 
         :param records: ``(identity, native, gateway_compose)``.
         :param images: ``(built, proof, private_proof)``.
         :param peer: the other release, which runs without a gateway.
         :param ingress_id: the kept ingress network.
-        :return: ``(gateway_id, routed)``, the container and its host view.
+        :return: ``routed``, the gateway's host view; ``routed.last[1]``
+            is the proof ``created.json`` records.
         """
         identity, native, gateway_compose = records
         built, proof, private_proof = images
-        self._begin_epoch(state, identity, native)
-        private_io.write_file(
-            self.target_routes_fd,
-            "active.conf",
-            activation.BOOTSTRAP,
-            max_bytes=gateway.MAX_ROUTE_BYTES,
-        )
-        self.routes["active"] = activation.BOOTSTRAP
-        self.state_check()
-        ids, network = activation._start_gateway(
-            runtime.docker,
-            self.root / bindings.ROUTED,
-            self.state_check,
-            ingress_id=ingress_id,
-        )
-        routed = activation._RoutedHost(
-            *runtime.host_args,
-            gateway_compose=gateway_compose,
-            gateway_image=built,
-            gateway_proof=proof,
-            gateway_id=ids[0],
-            ingress_id=network[0]["Id"],
-            release_proof=private_proof,
-            peer=peer,
-        )
-        routed.lease = self.lease
-        routed.observe()
-        return ids[0], routed
+        docker = runtime.docker
+        with phase_timer.phase("gateway_outage_start"):
+            self._begin_epoch(state, identity, native)
+            private_io.write_file(
+                self.target_routes_fd,
+                "active.conf",
+                activation.BOOTSTRAP,
+                max_bytes=gateway.MAX_ROUTE_BYTES,
+            )
+            self.routes["active"] = activation.BOOTSTRAP
+            self.state_check()
+            # _validate_compose checked these bytes before the outage.
+            ids, network = activation._start_gateway(
+                docker,
+                self.root / bindings.ROUTED,
+                self.state_check,
+                ingress_id=ingress_id,
+                validated=True,
+                wait=False,
+            )
+        with phase_timer.phase("gateway_outage_ready"):
+            _ready(docker, ids[0])
+        with phase_timer.phase("gateway_outage_proof"):
+            routed = activation._RoutedHost(
+                *runtime.host_args,
+                gateway_compose=gateway_compose,
+                gateway_image=built,
+                gateway_proof=proof,
+                gateway_id=ids[0],
+                ingress_id=network[0]["Id"],
+                release_proof=private_proof,
+                peer=peer,
+                gateway_starting=True,
+            )
+            routed.lease = self.lease
+            routed.observe()
+            # Every later snapshot needs Docker's own healthy state.
+            routed.gateway_starting = False
+        with phase_timer.phase("gateway_outage_route"):
+            self._serve(
+                docker,
+                ids[0],
+                routed.last[1],
+                identity,
+                status="bootstrap_running",
+            )
+        return routed
 
     def _finish(
         self, auth, identity, routed_proof, acceptance, previous, record=None
@@ -953,6 +1016,27 @@ class _Switch:
             "journal_retired": retired,
             **(record or {}),
         }
+
+
+def _ready(docker, gateway_id):
+    """Run the gateway's own health command in it until it passes.
+
+    Docker first runs the same command one ``start_interval`` after the
+    start; running it here instead lets the switch go on as soon as Nginx
+    answers. The pauses add up to the health check's start period.
+    """
+    command = composition.gateway_health()["test"][1:]
+    for delay in READY_DELAYS:
+        time.sleep(delay)
+        try:
+            # The health check's own timeout.
+            docker.call(["exec", gateway_id, *command], timeout=5)
+        except runtime_docker.InferenceError as error:
+            if str(error) != "inference_command_failed":
+                raise
+            continue
+        return
+    raise SwitchError("gateway_switch_gateway_unready")
 
 
 def _drain(docker, gateway_id):

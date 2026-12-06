@@ -37,7 +37,8 @@ A_GATEWAY = switch_tests.ROUTED_GATEWAY
 INGRESS, INGRESS_ID = switch_tests.INGRESS, switch_tests.INGRESS_ID
 # Containers each `compose up` creates, in order.
 STARTED = ("e" * 64, "c" * 64, "9" * 64)
-OUTAGE = {"stop", "rm", "rm-force", "config", "up"}
+# Commands that remove or start a gateway.
+OUTAGE = {"stop", "rm", "rm-force", "up"}
 
 
 def _write(parent_fd, records):
@@ -78,6 +79,8 @@ class SwitchRecoveryTests(unittest.TestCase):
         self.identities = {}
         self.helpers = b""
         self.refuse_phase = self.kill_phase = None
+        # Whether a started gateway's health command fails.
+        self.unready = False
         switch_tests.GatewaySwitchTests.setUp(self)
         self.load.return_value = switch_tests.FakePeer(project=A_RELEASE)
         self.loaded = []
@@ -257,6 +260,10 @@ class SwitchRecoveryTests(unittest.TestCase):
         self.take_effect(phase, arguments)
         if phase == self.fail_phase:
             raise ValueError("PRIVATE_SENTINEL")
+        if phase == "health" and self.unready:
+            raise switch.runtime_docker.InferenceError(
+                "inference_command_failed"
+            )
         return b""
 
     def take_effect(self, phase, arguments):
@@ -274,11 +281,7 @@ class SwitchRecoveryTests(unittest.TestCase):
         if arguments[0] == "compose":
             return "up" if "up" in arguments else "config"
         if arguments[0] == "exec":
-            if "reload" in arguments:
-                return "reload"
-            if arguments[-1].endswith("candidate.conf"):
-                return "candidate-t"
-            return "active-t"
+            return switch_tests.GatewaySwitchTests.exec_phase(arguments)
         if arguments[:2] == ["rm", "--force"]:
             return "rm-force"
         if arguments[0] in {"stop", "rm"}:
@@ -302,6 +305,7 @@ class SwitchRecoveryTests(unittest.TestCase):
         self.assertEqual((code,), raised.exception.args)
         self.assertIn(bindings.JOURNAL, self.names())
         self.fail_phase = self.refuse_phase = None
+        self.unready = False
         self.http.side_effect = self.probe
         del self.events[:], self.hosts[:]
 
@@ -388,6 +392,7 @@ class SwitchRecoveryTests(unittest.TestCase):
             previous["activation_complete_sha256"],
         )
         self.assertEqual(outage, self.outage())
+        self.started_after_checks(outage)
         # A's activation behind the old pointer is retired with the journal.
         self.assertEqual(
             self.a_activation,
@@ -407,18 +412,33 @@ class SwitchRecoveryTests(unittest.TestCase):
             self.target_prepared, self.record("gateway-standby/prepared.json")
         )
         self.assertEqual(outage, self.outage())
+        self.started_after_checks(outage)
         self.assertEqual(
             self.a_activation,
             json.loads((journal / "activation/complete.json").read_bytes()),
         )
         return journal
 
+    def started_after_checks(self, outage):
+        """Compose checks the file before the outage; health before proof.
+
+        A stale gateway that serves no release is removed before both.
+        """
+        if "up" not in outage:
+            self.assertNotIn("config", self.events)
+            return
+        events = self.events
+        first = "stop" if "stop" in outage else "up"
+        self.assertLess(events.index("config"), events.index(first))
+        self.assertLess(events.index("up"), events.index("health"))
+        self.assertLess(events.index("health"), events.index("routed-proof"))
+
     # Before A's gateway stops --------------------------------------------
 
     def test_before_stop_resume_drains_a_after_every_check(self):
         self.refuse_phase = "stop"
         self.interrupt()
-        journal = self.resumed(STARTED[0], ["stop", "rm", "config", "up"])
+        journal = self.resumed(STARTED[0], ["stop", "rm", "up"])
         # A was still routed, so it was proved with its gateway first.
         self.assertEqual([(A_RELEASE, True)], self.loaded)
         self.assertLess(
@@ -452,7 +472,7 @@ class SwitchRecoveryTests(unittest.TestCase):
                 self.refuse_phase = "rm"
                 self.interrupt()
                 self.assertEqual({A_GATEWAY: False}, self.containers)
-                check(STARTED[0], ["rm-force", "config", "up"])
+                check(STARTED[0], ["rm-force", "up"])
 
     # After A's gateway is removed ----------------------------------------
 
@@ -471,7 +491,7 @@ class SwitchRecoveryTests(unittest.TestCase):
                     switch._Switch, "_exchange", switch._Switch._exchange
                 ).start()
                 self.assertEqual({}, self.containers)
-                check(STARTED[0], ["config", "up"])
+                check(STARTED[0], ["up"])
 
     def test_a_half_moved_exchange_completes_or_returns(self):
         real = switch._Switch._move
@@ -491,14 +511,27 @@ class SwitchRecoveryTests(unittest.TestCase):
                     self.interrupt()
                 self.assertIn("activation", self.names(bindings.JOURNAL))
                 self.assertIn("active.conf", self.names("gateway/routes"))
-                check(STARTED[0], ["config", "up"])
+                check(STARTED[0], ["up"])
 
     # After the bindings exchange -----------------------------------------
 
     def test_after_exchange_resume_starts_b_in_a_new_attempt(self):
-        self.fail_phase = "config"
+        self.refuse_phase = "up"
         self.interrupt()
-        journal = self.resumed(STARTED[0], ["config", "up"])
+        with switch.phase_timer.recording() as timings:
+            journal = self.resumed(STARTED[0], ["up"])
+        # The outage is timed in the same parts as a switch's.
+        self.assertEqual(
+            {
+                "gateway_outage",
+                "gateway_outage_exchange",
+                "gateway_outage_start",
+                "gateway_outage_ready",
+                "gateway_outage_proof",
+                "gateway_outage_route",
+            },
+            {name for name in timings if name.startswith("gateway_outage")},
+        )
         # B's first attempt and its bootstrap route are kept as evidence.
         self.assertEqual(
             ["activation", "active.conf", "recovery.json"],
@@ -510,9 +543,9 @@ class SwitchRecoveryTests(unittest.TestCase):
         )
 
     def test_after_exchange_abort_returns_both_bindings(self):
-        self.fail_phase = "config"
+        self.refuse_phase = "up"
         self.interrupt()
-        journal = self.aborted(STARTED[0], ["config", "up"])
+        journal = self.aborted(STARTED[0], ["up"])
         # A's previous record and B's attempt are set aside.
         self.assertEqual(
             ["activation", "active.conf", "previous.json", "recovery.json"],
@@ -520,22 +553,37 @@ class SwitchRecoveryTests(unittest.TestCase):
         )
 
     def test_an_unrecorded_bootstrap_gateway_is_removed(self):
-        for action, check in (
-            ("resume", self.resumed),
-            ("abort", self.aborted),
+        """B's gateway runs the bootstrap route without a proof yet."""
+        for step, code in (
+            ("up", "gateway_switch_failed"),
+            ("health", "gateway_switch_failed"),
+            ("unready", "gateway_switch_gateway_unready"),
         ):
-            with self.subTest(action=action):
-                self.reset()
-                self.fail_phase = "up"
-                self.interrupt()
-                self.assertEqual({STARTED[0]: True}, self.containers)
-                journal = check(STARTED[1], ["rm-force", "config", "up"])
-                self.assertEqual(
-                    STARTED[0],
-                    json.loads(
-                        (journal / "recovery-1/removed.json").read_bytes()
-                    )["container_id"],
-                )
+            for action, check in (
+                ("resume", self.resumed),
+                ("abort", self.aborted),
+            ):
+                with self.subTest(step=step, action=action):
+                    self.reset()
+                    self.interrupt_unrecorded(step, code)
+                    self.assertEqual({STARTED[0]: True}, self.containers)
+                    self.assertNotIn(
+                        "created.json", self.names("gateway/activation")
+                    )
+                    journal = check(STARTED[1], ["rm-force", "up"])
+                    self.assertEqual(
+                        STARTED[0],
+                        json.loads(
+                            (journal / "recovery-1/removed.json").read_bytes()
+                        )["container_id"],
+                    )
+
+    def interrupt_unrecorded(self, step, code):
+        if step == "unready":
+            self.unready = True
+        else:
+            self.fail_phase = step
+        self.interrupt(code)
 
     # Once B's gateway runs -----------------------------------------------
 
@@ -590,7 +638,7 @@ class SwitchRecoveryTests(unittest.TestCase):
             with self.subTest(step=step):
                 self.reset()
                 self.interrupt_after_start(step)
-                self.aborted(STARTED[1], ["stop", "rm", "config", "up"])
+                self.aborted(STARTED[1], ["stop", "rm", "up"])
                 self.assertEqual([(self.compose["name"], True)], self.loaded)
                 self.assertLess(
                     self.events.index("private-proof"),
@@ -602,10 +650,10 @@ class SwitchRecoveryTests(unittest.TestCase):
     def test_switching_back_keeps_or_returns_the_earlier_previous_record(self):
         """B was routed before A, so its binding was marked previous."""
         for action, step, outage in (
-            ("resume", "stop", ["stop", "rm", "config", "up"]),
-            ("resume", "config", ["config", "up"]),
+            ("resume", "stop", ["stop", "rm", "up"]),
+            ("resume", "up", ["up"]),
             ("abort", "stop", []),
-            ("abort", "config", ["config", "up"]),
+            ("abort", "up", ["up"]),
         ):
             with self.subTest(action=action, step=step):
                 self.reset()
@@ -622,10 +670,7 @@ class SwitchRecoveryTests(unittest.TestCase):
                         store.fd,
                         {"gateway-standby/" + bindings.PREVIOUS: earlier},
                     )
-                if step == "stop":
-                    self.refuse_phase = step
-                else:
-                    self.fail_phase = step
+                self.refuse_phase = step
                 self.interrupt()
                 images = activation.image_evidence.read_completed_images
                 images.reset_mock()
@@ -648,7 +693,7 @@ class SwitchRecoveryTests(unittest.TestCase):
     # Refusals ------------------------------------------------------------
 
     def test_each_command_runs_only_from_its_target_checkout(self):
-        self.fail_phase = "config"
+        self.refuse_phase = "up"
         self.interrupt()
         for action, revision in (
             ("resume", A_REVISION),
@@ -717,7 +762,7 @@ class SwitchRecoveryTests(unittest.TestCase):
             for action in ("resume", "abort"):
                 with self.subTest(change=change.__name__, action=action):
                     self.reset()
-                    self.fail_phase = "config"
+                    self.refuse_phase = "up"
                     self.interrupt()
                     change()
                     self.refused(action, "gateway_switch_" + code)
@@ -774,7 +819,7 @@ class SwitchRecoveryTests(unittest.TestCase):
         self.assertEqual({STARTED[1]: True}, self.containers)
         self.http.side_effect = self.probe
         del self.events[:], self.loaded[:]
-        journal = self.resumed(STARTED[2], ["stop", "rm", "config", "up"])
+        journal = self.resumed(STARTED[2], ["stop", "rm", "up"])
         self.assertEqual([(A_RELEASE, True)], self.loaded)
         self.assertEqual(
             ["recovery-1", "recovery-2"],
@@ -893,12 +938,13 @@ class SwitchRecoveryTests(unittest.TestCase):
         return name, started
 
     def test_a_killed_switch_is_resumed_or_aborted_from_each_step(self):
-        drained = ["stop", "rm", "config", "up"]
+        drained = ["stop", "rm", "up"]
         for step, resume, abort in (
             ("stop", (STARTED[0], drained), (A_GATEWAY, [])),
-            ("rm", (STARTED[0], ["rm-force", "config", "up"]), None),
-            ("exchange", (STARTED[0], ["config", "up"]), None),
-            ("config", (STARTED[0], ["config", "up"]), None),
+            ("rm", (STARTED[0], ["rm-force", "up"]), None),
+            ("exchange", (STARTED[0], ["up"]), None),
+            ("up", (STARTED[0], ["up"]), None),
+            ("health", (STARTED[1], ["rm-force", "up"]), None),
             ("candidate-t", (STARTED[0], []), (STARTED[1], drained)),
             ("probe", (STARTED[0], []), (STARTED[1], drained)),
             ("pointer", (STARTED[0], []), (STARTED[1], drained)),
@@ -947,19 +993,19 @@ class SwitchRecoveryTests(unittest.TestCase):
                     )
 
     def test_a_killed_recovery_is_closed_by_the_next_one(self):
-        self.fail_phase = "config"
+        self.refuse_phase = "up"
         self.interrupt()
         name, started = self.kill(
             "up", run=lambda: self.via_lifecycle("abort")
         )
         self.assertEqual(A_REVISION, started["source_revision"])
-        self.resumed(STARTED[0], ["config", "up"], run=self.via_lifecycle)
+        self.resumed(STARTED[0], ["up"], run=self.via_lifecycle)
         self.assertEqual(
             "OperationInterrupted", self.receipts()[name]["error_type"]
         )
 
     def test_receipts_that_did_not_leave_the_journal_still_block(self):
-        name, started = self.kill("config")
+        name, started = self.kill("up")
         second = "op-" + "f" * 32 + ".json"
         for case, changes, extra in (
             ("another operation", {"operation": "start-release"}, False),

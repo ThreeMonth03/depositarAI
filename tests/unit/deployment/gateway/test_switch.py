@@ -7,6 +7,7 @@ answered in order, so every test also shows when A's gateway stops.
 
 from __future__ import annotations
 
+import contextlib
 import copy
 from dataclasses import dataclass, replace
 import json
@@ -65,6 +66,12 @@ class GatewaySwitchTests(unittest.TestCase):
         ).start()
         self.gateway = "routed"
         self.hosts = []
+        # gateway_starting at each routed snapshot.
+        self.starting = []
+        # Health command results before the one that passes.
+        self.unready = []
+        self.compose_input = None
+        self.sleep = mock.patch.object(switch.time, "sleep").start()
         # Events seen when each host checked the peer's own catalog.
         self.peer_checks = []
         fixture = self
@@ -75,6 +82,7 @@ class GatewaySwitchTests(unittest.TestCase):
             def __init__(self, *args, **kwargs):
                 self.lease = self.last = None
                 self.routed = "gateway_id" in kwargs
+                self.gateway_starting = kwargs.get("gateway_starting")
                 fixture.hosts.append((self.routed, kwargs.get("peer")))
 
             def verify_peer_authority(self):
@@ -84,6 +92,8 @@ class GatewaySwitchTests(unittest.TestCase):
                 fixture.events.append(
                     "routed-proof" if self.routed else "private-proof"
                 )
+                if self.routed:
+                    fixture.starting.append(self.gateway_starting)
                 self.last = (
                     {"fixture": "gpu-proof"},
                     copy.deepcopy(
@@ -180,7 +190,25 @@ class GatewaySwitchTests(unittest.TestCase):
         if arguments[:2] == ["network", "inspect"]:
             return json.dumps([{"Id": INGRESS_ID, "Name": INGRESS}]).encode()
         journal = self.config.state_root / bindings.JOURNAL
-        self.assertTrue((journal / "intent.json").exists())
+        if "config" in arguments:
+            # Before the outage, Compose reads B's file from its input.
+            self.assertFalse(journal.exists())
+            self.assertEqual(
+                ["--file", "-", "config", "--quiet"], arguments[-4:]
+            )
+            self.compose_input = kwargs["input_bytes"]
+            phase = "config"
+        else:
+            self.assertTrue((journal / "intent.json").exists())
+            phase = self.outage_phase(arguments)
+        self.events.append(phase)
+        if phase == self.fail_phase:
+            raise ValueError("PRIVATE_SENTINEL")
+        if phase == "health" and self.unready:
+            raise self.unready.pop(0)
+        return b""
+
+    def outage_phase(self, arguments):
         if arguments[0] == "stop":
             self.assertEqual(
                 ["stop", "--time", "30", ROUTED_GATEWAY], arguments
@@ -196,30 +224,37 @@ class GatewaySwitchTests(unittest.TestCase):
                 self.target_prepared,
                 json.loads((self.gateway_root / "prepared.json").read_bytes()),
             )
-            phase = "up" if "up" in arguments else "config"
-            if phase == "up":
-                self.assertEqual(
-                    activation.BOOTSTRAP,
-                    (self.gateway_root / "routes/active.conf").read_bytes(),
-                )
-                self.gateway = "started"
+            self.assertIn("up", arguments)
+            self.assertNotIn("--wait", arguments)
+            # Compose validated these exact bytes before the outage.
+            self.assertEqual(
+                self.compose_input,
+                (self.gateway_root / "activation/compose.json").read_bytes(),
+            )
+            self.assertEqual(
+                activation.BOOTSTRAP,
+                (self.gateway_root / "routes/active.conf").read_bytes(),
+            )
+            self.gateway = "started"
+            phase = "up"
         elif arguments[0] == "exec":
             self.assertEqual(NEW_GATEWAY, arguments[1])
-            phase = (
-                "reload"
-                if "reload" in arguments
-                else (
-                    "candidate-t"
-                    if arguments[-1].endswith("candidate.conf")
-                    else "active-t"
-                )
-            )
+            phase = self.exec_phase(arguments)
         else:
             raise AssertionError("unexpected native command")
-        self.events.append(phase)
-        if phase == self.fail_phase:
-            raise ValueError("PRIVATE_SENTINEL")
-        return b""
+        return phase
+
+    @staticmethod
+    def exec_phase(arguments):
+        if "reload" in arguments:
+            return "reload"
+        if "nginx" not in arguments:
+            # The gateway's own health command.
+            assert arguments[2:] == composition.gateway_health()["test"][1:]
+            return "health"
+        if arguments[-1].endswith("candidate.conf"):
+            return "candidate-t"
+        return "active-t"
 
     def probe(self, docker, **options):
         self.events.append("http")
@@ -316,22 +351,25 @@ class GatewaySwitchTests(unittest.TestCase):
         )
         self.assertEqual(
             [
+                "config",
                 "stop",
                 "rm",
-                "config",
                 "up",
+                "health",
+                "routed-proof",
                 "candidate-t",
                 "active-t",
                 "reload",
+                "http",
+                "routed-proof",
             ],
-            [event for event in self.events if "proof" not in event][:7],
+            self.events[2:],
         )
         # One full catalog check, before the outage; one snapshot after.
-        self.assertEqual(
-            ["private-proof", "private-proof", "stop"],
-            self.events[:3],
-        )
-        self.assertEqual("routed-proof", self.events[-1])
+        self.assertEqual(["private-proof", "private-proof"], self.events[:2])
+        # The first routed snapshot admits a gateway Docker has not checked
+        # yet, since the switch ran its health command; the second does not.
+        self.assertEqual([True, False], self.starting)
         self.assertEqual(
             [(False, self.peer), (True, self.peer.unrouted())], self.hosts
         )
@@ -339,6 +377,150 @@ class GatewaySwitchTests(unittest.TestCase):
         # after this catalog, before the outage.
         self.assertTrue(callable(self.load.call_args.kwargs["catalogs"]))
         self.assertEqual([self.events[:2]], self.peer_checks)
+
+    def test_outage_holds_only_the_steps_that_need_no_gateway(self):
+        timeline = self.events
+        real = switch.phase_timer.phase
+
+        @contextlib.contextmanager
+        def phase(name):
+            timeline.append("<" + name)
+            with real(name):
+                yield
+            timeline.append(name + ">")
+
+        checkout = mock.patch.object(
+            switch.inference,
+            "_source_revision",
+            side_effect=lambda *args: timeline.append("git"),
+        )
+        publish = switch._Switch.publish
+
+        def record(switching, filename, value):
+            timeline.append(filename)
+            return publish(switching, filename, value)
+
+        with (
+            mock.patch.object(switch.phase_timer, "phase", phase),
+            checkout,
+            mock.patch.object(switch._Switch, "publish", record),
+            switch.phase_timer.recording() as timings,
+        ):
+            self.switch()
+        window = timeline[
+            timeline.index("<gateway_outage") : timeline.index(
+                "gateway_outage>"
+            )
+            + 1
+        ]
+        self.assertEqual(
+            [
+                "<gateway_outage",
+                "<gateway_outage_stop",
+                "stop",
+                "rm",
+                "gateway_outage_stop>",
+                "<gateway_outage_exchange",
+                "gateway_outage_exchange>",
+                "<gateway_outage_start",
+                "intent.json",
+                "compose.json",
+                "<gateway_start",
+                "up",
+                "gateway_start>",
+                "gateway_outage_start>",
+                "<gateway_outage_ready",
+                "health",
+                "gateway_outage_ready>",
+                "<gateway_outage_proof",
+                "routed-proof",
+                "gateway_outage_proof>",
+                "<gateway_outage_route",
+                "created.json",
+                "candidate-t",
+                "active-t",
+                "reload",
+                "gateway_outage_route>",
+                "gateway_outage>",
+            ],
+            window,
+        )
+        # Compose checked B's file and Git the checkout before the outage;
+        # Git checks it again as soon as the gateway serves.
+        before = timeline[: timeline.index("<gateway_outage")]
+        commands = [e for e in before if e != "git" and "_" not in e]
+        self.assertEqual("config", commands[-1])
+        self.assertEqual("git", before[-1])
+        after = timeline[timeline.index("gateway_outage>") :]
+        self.assertEqual(["routed.json", "git"], after[1:3])
+        self.assertLess(after.index("git"), after.index("http"))
+        # Every phase is timed once; the parts fit inside the outage.
+        parts = [
+            name for name in timings if name.startswith("gateway_outage_")
+        ]
+        self.assertEqual(
+            sorted(
+                "gateway_outage_" + part
+                for part in (
+                    "stop",
+                    "exchange",
+                    "start",
+                    "ready",
+                    "proof",
+                    "route",
+                )
+            ),
+            sorted(parts),
+        )
+        self.assertLessEqual(
+            sum(timings[name]["ms"] for name in parts),
+            timings["gateway_outage"]["ms"] + len(parts),
+        )
+        self.assertEqual(
+            {1},
+            {timings[name]["count"] for name in [*parts, "gateway_outage"]},
+        )
+
+    def test_readiness_runs_the_health_command_until_it_passes(self):
+        failed = switch.runtime_docker.InferenceError(
+            "inference_command_failed"
+        )
+        self.unready = [failed, failed]
+        self.switch()
+        self.assertEqual(
+            ["up", "health", "health", "health", "routed-proof"],
+            self.events[
+                self.events.index("up") : self.events.index("routed-proof") + 1
+            ],
+        )
+        self.assertEqual(
+            [mock.call(delay) for delay in switch.READY_DELAYS[:3]],
+            self.sleep.call_args_list,
+        )
+
+    def test_a_gateway_that_never_answers_keeps_the_journal(self):
+        failed = switch.runtime_docker.InferenceError(
+            "inference_command_failed"
+        )
+        self.unready = [failed] * len(switch.READY_DELAYS)
+        self.refused("gateway_switch_gateway_unready")
+        self.assertEqual(len(switch.READY_DELAYS), self.events.count("health"))
+        # As long as Docker's start period, never routed or recorded.
+        self.assertEqual(30, sum(switch.READY_DELAYS))
+        self.assertNotIn("routed-proof", self.events)
+        self.assertNotIn("candidate-t", self.events)
+        self.assertIn(bindings.JOURNAL, self.names())
+        self.assertNotIn("created.json", self.names("gateway/activation"))
+
+    def test_other_docker_failures_of_the_health_command_are_not_retried(
+        self,
+    ):
+        self.unready = [
+            switch.runtime_docker.InferenceError("inference_command_timeout")
+        ]
+        self.refused("gateway_switch_failed")
+        self.assertEqual(1, self.events.count("health"))
+        self.assertIn(bindings.JOURNAL, self.names())
 
     def test_forward_switch_requires_the_latest_image_candidate(self):
         images = activation.image_evidence.read_completed_images
@@ -467,6 +649,13 @@ class GatewaySwitchTests(unittest.TestCase):
                 self.load.side_effect = error
                 self.refused(expected)
         self.assertNotIn("stop", self.events)
+
+    def test_compose_refusing_b_file_keeps_a_serving(self):
+        self.fail_phase = "config"
+        self.refused("gateway_switch_failed")
+        self.assertEqual("config", self.events[-1])
+        self.assertNotIn(bindings.JOURNAL, self.names())
+        self.assertIn("gateway-standby", self.names())
 
     def test_short_command_budget_refuses_before_the_journal(self):
         self.docker.calls += 1
