@@ -468,6 +468,30 @@ class ExtensionConditionTests(unittest.TestCase):
         )
         self.assertEqual(self.state(formats(["mp4"]), f), "outside")
 
+    def test_untrusted_links_leave_extensions_unknown(self):
+        # A DOI, a repository page, a page program, a map export or an
+        # unknown external suffix proves neither presence nor absence.
+        table = resource(upload("table.csv"), "CSV")
+        for url in (
+            "https://doi.org/10.5281/zenodo.1234567",
+            "https://github.com/fixture/d3.js",
+            "https://example.test/ows.fcgi?outputformat=shape-zip",
+            "https://www.google.com/maps/d/kml?mid=Fixture1",
+            "https://example.test/files/monitoring.abc123",
+        ):
+            other = resource(url)
+            meta = project(evidence_document(table, other))
+            with self.subTest(url=url):
+                self.assertFalse(meta["extensions_complete"])
+                self.assertFalse(meta["formats_complete"])
+                for condition in (
+                    {"extensions": formats(exclude=["zip"])},
+                    {"extensions": formats(["zip"])},
+                    {"extensions": formats(["abc123"])},
+                    {"formats": formats(exclude=["ZIP"])},
+                ):
+                    self.assertEqual(classify(meta, condition), "unknown")
+
     def test_groups_follow_the_format_quantifiers(self):
         table = resource(upload("table.csv"))
         packed = resource(upload("bundle.tar.gz"))

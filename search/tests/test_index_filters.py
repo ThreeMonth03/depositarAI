@@ -140,6 +140,9 @@ class IndexFilterTests(unittest.TestCase):
             "E": resource(upload("boundaries.zip"), "SHP"),
             "F": video,
             "N": resource(upload("README")),
+            # Links without a trusted file name stay unknown in both paths.
+            "R": resource("https://doi.org/10.5281/zenodo.1234567"),
+            "K": resource("https://www.google.com/maps/d/kml?mid=Fixture1"),
         }
         conditions = [
             {"extensions": formats(["abc123"])},

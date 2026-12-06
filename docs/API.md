@@ -122,7 +122,8 @@ API 與 BFF 共用嚴格的回應型別。變更契約時，兩者須協調切�
 不做前綴、萬用字元或模糊比對：`.xabc123` 不符合 `abc123`，`monitoring.csv.gz`
 同時有 `csv.gz` 與 `gz`，但沒有 `csv`。`include`／`exclude` 的三值規則與格式相同；
 「沒有某副檔名」只在每個資源都有可信檔名或屬於可辨識網頁連結時成立，檔名取自
-URL 路徑，不讀查詢參數或 MIME，規則見
+URL 路徑，不讀查詢參數或 MIME。外部連結的尾碼不代表已知檔案格式時（例如 DOI
+編號或 `.php`），該資源沒有可信檔名，「有」與「沒有」都無法確認，規則見
 [資料新鮮度](development/DATA_FRESHNESS.md#身分與分類)。副檔名與格式、時間條件以
 AND 合併，卡片的 `condition_parts` 另列 `extensions`。
 

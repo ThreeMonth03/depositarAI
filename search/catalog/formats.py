@@ -30,10 +30,35 @@ MAX_EXTENSION_CHARS = (
     MAX_EXTENSION_PARTS * MAX_EXTENSION_PART_CHARS + MAX_EXTENSION_PARTS - 1
 )
 _EXTENSION_PART = re.compile(r"[a-z0-9]{1,%d}" % MAX_EXTENSION_PART_CHARS)
-# A path ending in a server program names the program, not the file it sends.
-_PAGE_SUFFIXES = frozenset(
-    {"action", "ashx", "asp", "aspx", "cfm", "cgi", "do", "jsp", "php", "pl"}
+# Literal extensions that name one concrete file format. Unlisted suffixes,
+# such as split-archive parts (.aa) or unknown ones, prove no format.
+EXTENSION_FORMATS = {
+    "jpg": "JPEG",
+    "tif": "TIFF",
+    "htm": "HTML",
+    "yml": "YAML",
+    **{
+        name: name.upper()
+        for name in (
+            *("7z", "asc", "avi", "bmp", "bz2", "cpg", "csv", "dbf", "doc"),
+            *("docx", "dwg", "dxf", "epub", "fasta", "flac", "geojson"),
+            *("gif", "gml", "gpkg", "gpx", "gz", "h5", "hdf5", "heic"),
+            *("html", "ipynb", "jgw", "jp2", "jpeg", "json", "kml", "kmz"),
+            *("las", "laz", "m4a", "mat", "md", "mkv", "mov", "mp3", "mp4"),
+            *("mpeg", "mpg", "nc", "odp", "ods", "odt", "ogg", "pdf", "png"),
+            *("ppt", "pptx", "prj", "qgs", "qgz", "rar", "rmd", "rtf", "sav"),
+            *("sbn", "sbx", "shp", "shx", "sqlite", "svg", "tar", "tfw"),
+            *("tgz", "tiff", "tsv", "txt", "wav", "webm", "webp", "xls"),
+            *("xlsm", "xlsx", "xml", "xz", "yaml", "zip"),
+        )
+    },
+}
+# Identifier resolvers and web archives: the path names a record or another
+# URL, never the file this host sends.
+_RESOLVER_HOSTS = frozenset(
+    {"doi.org", "dx.doi.org", "hdl.handle.net", "web.archive.org"}
 )
+_EMBEDDED_URL = re.compile(r"://|/https?:")
 _LOCALE = r"(?:/[A-Za-z]{2}(?:_[A-Za-z]{2})?)?"
 _UUID_PATH = r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}"
 _UPLOAD_PATH = re.compile(
@@ -54,7 +79,14 @@ _LINK_RULES = (
     ("map", ("map.openaerialmap.org",), r"/?"),
     ("map", ("webodm.twgrid.org",), r"/public/task/[0-9a-f-]+/(?:map|3d)/?"),
     ("map", ("www.mapillary.com",), r"/app/?"),
-    ("map", ("www.google.com", "google.com"), r"/maps(?:/.*)?"),
+    # Viewer paths only: My Maps KML/KMZ exports (/maps/d/kml),
+    # thumbnails, tiles and API paths under /maps are downloads.
+    (
+        "map",
+        ("www.google.com", "google.com"),
+        r"/maps/?|/maps/(?:@|(?:place|search|dir)/).*"
+        r"|/maps/(?:d/(?:u/[0-9]+/)?(?:viewer|edit|embed)|embed)/?",
+    ),
     ("map", ("maps.app.goo.gl",), r"/" + _ID + r"/?"),
     ("map", ("goo.gl",), r"/maps/" + _ID + r"/?"),
     ("map", ("www.tgos.tw",), r"/MapSites/Web/Map/\w+\.aspx"),
@@ -143,13 +175,30 @@ def _suffixes(name):
     return tuple(values)
 
 
+def _external_file_name(parts, values):
+    """Whether an external URL's path suffixes name the file it sends.
+
+    Only a suffix that names a file format counts: an unknown one is more
+    often a page program (.php5), a repository (d3.js), a version (/v1.2)
+    or a record number (zenodo.1234567) than a file, and trusting it would
+    make the resource's extensions look complete.
+    """
+    return (
+        bool(values)
+        and values[0] in EXTENSION_FORMATS
+        and parts.hostname not in _RESOLVER_HOSTS
+        and not _EMBEDDED_URL.search(unquote(parts.path).lower())
+    )
+
+
 def file_extensions(url):
     """Literal extensions named by a resource URL path, last part first.
 
     Only the path is read: never the host, query, fragment or a MIME type.
-    A platform upload names its stored file, so its tuple may be empty. An
-    external path is trusted only when its last segment has an extension
-    that is not a server program. Return None when no file name is trusted.
+    A platform upload names its stored file, so any suffix counts and its
+    tuple may be empty. An external path is trusted only when its last
+    suffix is in EXTENSION_FORMATS, outside identifier resolvers and web
+    archives. Return None when no file name is trusted.
     """
     parts = _web_url(url)
     if parts is None:
@@ -167,11 +216,9 @@ def file_extensions(url):
     if "/" in name or "\\" in name:
         return None
     values = _suffixes(name)
-    if upload:
+    if upload or _external_file_name(parts, values):
         return values
-    if not values or values[0] in _PAGE_SUFFIXES:
-        return None
-    return values
+    return None
 
 
 def link_kind(url):

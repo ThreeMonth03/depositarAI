@@ -493,7 +493,7 @@ class CatalogBundleTests(unittest.TestCase):
             {
                 "id": "resource-b",
                 "format": "",
-                "url": "https://example.test/monitoring.xabc123",
+                "url": upload + "monitoring.xabc123",
             },
             {
                 "id": "resource-c",
@@ -515,6 +515,12 @@ class CatalogBundleTests(unittest.TestCase):
                 "id": "resource-f",
                 "format": "",
                 "url": "https://www.youtube.com/watch?v=fixture1",
+            },
+            {
+                # A record number is not a file name.
+                "id": "resource-g",
+                "format": "",
+                "url": "https://doi.org/10.5281/zenodo.1234567",
             },
         ]
         result = builder.build_bundle(
@@ -569,6 +575,7 @@ class CatalogBundleTests(unittest.TestCase):
                     "link": "video",
                     "content": None,
                 },
+                "resource-g": {"declared": "", "extensions": None, **none},
             },
         )
         with self.assertRaises(TypeError):

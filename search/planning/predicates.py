@@ -15,6 +15,7 @@ from typing import Literal, get_args
 
 from search.catalog.formats import (
     EVIDENCE_SOURCES,
+    EXTENSION_FORMATS,
     LINK_KINDS,
     MAX_EXTENSION_PARTS,
     literal_extension,
@@ -34,29 +35,6 @@ _UNRESOLVED_FORMATS = frozenset(
         *("LINK", "OTHER", "TEXT", "URL"),
     }
 )
-# Literal extensions that name one concrete file format. Unlisted suffixes,
-# such as split-archive parts (.aa) or unknown ones, prove no format.
-_EXTENSION_FORMATS = {
-    "jpg": "JPEG",
-    "tif": "TIFF",
-    "htm": "HTML",
-    "yml": "YAML",
-    **{
-        name: name.upper()
-        for name in (
-            *("7z", "asc", "avi", "bmp", "bz2", "cpg", "csv", "dbf", "doc"),
-            *("docx", "dwg", "dxf", "epub", "fasta", "flac", "geojson"),
-            *("gif", "gml", "gpkg", "gpx", "gz", "h5", "hdf5", "heic"),
-            *("html", "ipynb", "jgw", "jp2", "jpeg", "json", "kml", "kmz"),
-            *("las", "laz", "m4a", "mat", "md", "mkv", "mov", "mp3", "mp4"),
-            *("mpeg", "mpg", "nc", "odp", "ods", "odt", "ogg", "pdf", "png"),
-            *("ppt", "pptx", "prj", "qgs", "qgz", "rar", "rmd", "rtf", "sav"),
-            *("sbn", "sbx", "shp", "shx", "sqlite", "svg", "tar", "tfw"),
-            *("tgz", "tiff", "tsv", "txt", "wav", "webm", "webp", "xls"),
-            *("xlsm", "xlsx", "xml", "xz", "yaml", "zip"),
-        )
-    },
-}
 # A compressed pair (csv.gz) names neither format alone, like a declared
 # CSV.GZ; an archive container (shp.zip) is that archive.
 _STREAM_COMPRESSION = frozenset({"br", "bz2", "gz", "lz", "lzma", "xz", "z"})
@@ -212,9 +190,9 @@ def _extension_format(values):
     if not values:
         return None
     inner = values[1].split(".")[0] if len(values) > 1 else None
-    if values[0] in _STREAM_COMPRESSION and inner in _EXTENSION_FORMATS:
+    if values[0] in _STREAM_COMPRESSION and inner in EXTENSION_FORMATS:
         return None
-    return _EXTENSION_FORMATS.get(values[0])
+    return EXTENSION_FORMATS.get(values[0])
 
 
 def _resource_formats(entry):
