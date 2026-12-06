@@ -1121,8 +1121,8 @@ class PublicEntryConcurrencyTests(PublicEntryRuntimeFixture):
         calls = self.calls()
         self.assertGreaterEqual(calls, 2)
         self.assertLessEqual(calls, 3)
-        # BFF busy/version failures count as admitted HTTP requests. Comparing
-        # only successful model calls would let its single slot hide overshoot.
+        # Busy and version failures count as admitted HTTP requests. Comparing
+        # only successful model calls would let a busy reply hide overshoot.
         for account in ("alice", "bob", "carol", "dave"):
             rejected = self.probe(
                 "turn", account, {"query": "氣候", "version": 0}
@@ -1266,8 +1266,8 @@ class PublicEntryMixedConcurrencyTests(PublicEntryRuntimeFixture):
         self.assertEqual(
             sum(admitted_guests.values()) + sum(admitted_users.values()), 6
         )
-        # Count admissions, including BFF busy/version errors; GPU calls alone
-        # could hide an overshoot behind the BFF's independent single slot.
+        # Count admissions, including busy/version errors; GPU calls alone
+        # could hide an overshoot behind a busy reply.
         self.assertLessEqual(self.calls(), 6)
 
 

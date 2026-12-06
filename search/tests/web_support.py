@@ -21,13 +21,14 @@ SETTINGS = WebSettings(
 
 class FakeUpstream:
     def __init__(self):
-        self.calls = []
+        self.calls, self.clients = [], []
         self.error = None
         self.status = "ok"
         self.reason = "none"
 
-    async def turn(self, payload):
+    async def turn(self, payload, client=None):
         self.calls.append(payload)
+        self.clients.append(client)
         if self.error:
             raise self.error
         if self.status != "ok":

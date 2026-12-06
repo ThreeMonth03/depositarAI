@@ -758,6 +758,10 @@ main {
 .error > p {
   margin: 0;
 }
+.error > p.retry-countdown {
+  margin-top: 6px;
+  font-variant-numeric: tabular-nums;
+}
 .error-actions {
   display: flex;
   align-items: center;

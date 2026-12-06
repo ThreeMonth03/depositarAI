@@ -1,5 +1,6 @@
+import { guestAccess, privateAccess, userAccess } from "./access-fixture";
 import { expect, test } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import type { Page, Route } from "@playwright/test";
 
 // The CI fixture scores the first two "颱風路徑" results as relevant and returns
 // one overview sentence citing both; "摘要失敗" makes the overview model fail.
@@ -69,20 +70,52 @@ test("a failed overview leaves the results usable", async ({ page }) => {
   ).toHaveCount(5);
 });
 
-test("a busy overview can be retried", async ({ page }) => {
-  let rejected = false;
-  await page.route("**/api/overview", async (route) => {
-    if (rejected) return route.continue();
-    rejected = true;
-    await route.fulfill({
-      status: 429,
-      contentType: "application/json",
-      body: JSON.stringify({ error: { code: "busy" } }),
-    });
+function busyOverview(route: Route) {
+  return route.fulfill({
+    status: 429,
+    headers: { "Retry-After": "1" },
+    contentType: "application/json",
+    body: JSON.stringify({ error: { code: "busy" } }),
   });
+}
+
+// Overviews never count toward public quota, so every mode retries them.
+for (const access of [privateAccess, guestAccess, userAccess])
+  test(`${access.principal.kind} access: a busy overview is retried automatically`, async ({
+    page,
+  }) => {
+    let calls = 0;
+    await page.route("**/api/access", (route) =>
+      route.fulfill({ json: access }),
+    );
+    await page.route("**/api/overview", (route) =>
+      ++calls > 1 ? route.continue() : busyOverview(route),
+    );
+    await page.goto("/");
+    await ask(page, "颱風路徑");
+    await expect(overview(page)).toContainText(
+      "兩筆資料都整理了颱風路徑的觀測紀錄。",
+    );
+    await expect(
+      overview(page).getByRole("button", { name: "再試一次" }),
+    ).toHaveCount(0);
+    expect(calls).toBe(2);
+  });
+
+test("a public overview that stays busy can be retried by hand", async ({
+  page,
+}) => {
+  let calls = 0;
+  await page.route("**/api/access", (route) =>
+    route.fulfill({ json: guestAccess }),
+  );
+  await page.route("**/api/overview", (route) =>
+    ++calls > 4 ? route.continue() : busyOverview(route),
+  );
   await page.goto("/");
   await ask(page, "颱風路徑");
   await expect(overview(page)).toContainText("AI 摘要正在處理其他請求。");
+  expect(calls).toBe(4);
   await overview(page).getByRole("button", { name: "再試一次" }).click();
   await expect(overview(page)).toContainText(
     "兩筆資料都整理了颱風路徑的觀測紀錄。",
