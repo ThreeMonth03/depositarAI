@@ -464,7 +464,7 @@ class GatewayActivationTests(unittest.TestCase):
             activation.query, "verify_authority", side_effect=self.query
         ).start()
         self.docker.call.side_effect = self.command
-        self.docker.calls = 43
+        self.docker.calls = 128 - activation.REMAINING_COMMANDS
         self.docker.max_commands = 128
         fixture = self
 
@@ -733,7 +733,7 @@ class GatewayActivationTests(unittest.TestCase):
     def test_insufficient_shared_native_budget_refuses_before_intent_or_ports(
         self,
     ):
-        self.docker.calls = 44
+        self.docker.calls = 129 - activation.REMAINING_COMMANDS
         with self.assertRaisesRegex(
             activation.GatewayActivationError, "command_budget"
         ):
@@ -742,7 +742,7 @@ class GatewayActivationTests(unittest.TestCase):
         self.assertNotIn("up", self.events)
         self.http.assert_not_called()
 
-    def test_native_collection_and_probe_keep_128_calls_and_six_volumes(
+    def test_native_collection_and_probe_keep_104_calls_and_six_volumes(
         self,
     ):
         self.native_call_budget()
@@ -969,8 +969,8 @@ class GatewayActivationTests(unittest.TestCase):
                 repo_root=self.root,
             )
         self.assertIs(result["active_changed"], True)
-        self.assertEqual(128, len(all_calls))
-        self.assertEqual(128, transports[0].calls)
+        self.assertEqual(104, len(all_calls))
+        self.assertEqual(104, transports[0].calls)
         self.assertEqual(128, transports[0].max_commands)
         self.assertEqual(12, len(native.calls))
         self.assertEqual(4, self.events.count("routed-proof"))

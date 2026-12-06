@@ -319,8 +319,18 @@ catalog／vectors／query authority。它啟動 web BFF、conversation API、CPU
 核對 immutable images、resource／mount／network identities，再封存 API client lease。
 此階段不發布 host ports；未知 peer 不能因名字看似正確就被接受或從 inventory 過濾。
 
+gateway 正在路由另一個 release 時，新 release 在它旁邊啟動。舊 release 從自己的封存
+紀錄載入：`active.json`、release slot、gateway 準備紀錄與啟用完成紀錄須彼此對上，
+並以舊版本自己的建置紀錄核對其映像；不讀舊版本的 checkout。每次 runtime 快照同時
+收集兩個 release 與 gateway，用既有的雙 client 檢查一起核對兩個 API；舊 release 與
+gateway 須維持啟用時記錄的 proof，新 release 只把自己的網路寫進 client lease。兩者
+須共用同一份 catalog 與推論服務（reranker 來源相同），且新版本為舊版本產生的
+release 與 gateway 設定須與舊版本封存的相同。第三個 client、未登記的 peer、
+`active.json` 在過程中改變，或舊 release 有任何變動都會拒絕。
+
 完成前從已核對的 API namespace 執行固定模型暖機，確認 pinned digest、實際推論與
 GPU residency，再檢查 API readiness、兩輪搜尋及 session reset；重用也須重新通過。
+暖機請求與正式請求使用相同的模型載入設定，否則下一個正式請求會讓模型重新載入。
 憑證留在容器內，收據不保存 prompt、搜尋卡片或回應原文。這些檢查用來確認啟動契約，
 不能代替搜尋品質、容量或任意輸入的評估。
 
@@ -330,9 +340,9 @@ GPU residency，再檢查 API readiness、兩輪搜尋及 session reset；重用
 `activate-gateway` 是首次啟用入口：先開啟只提供健康檢查的 loopback bootstrap，
 通過實際 runtime、`127.0.0.1:18083` 的 HTTP 搜尋／reset 檢查後才寫入 active authority。
 中斷或 partial activation 要求明確
-recovery。更新到另一版本時，先以 `stop-gateway` 停止現有 gateway，再重新
-`prepare-gateway` 與 `activate-gateway`；完整順序見
-[部署與維護](../guide/operations.md)。
+recovery。更新到另一版本時，新版本可先在舊版本旁邊完成 `start-release`，再以
+`stop-gateway` 停止現有 gateway、停止舊 release，然後 `prepare-gateway` 與
+`activate-gateway`；完整順序見[部署與維護](../guide/operations.md)。
 
 ### 停止命令
 
@@ -582,6 +592,7 @@ CLI 可回報以下固定 `error_code`，協助定位原 owner 拒絕的原因�
 | `release_acceptance_invalid` | 驗收回報的結構或識別資訊不符；核對 operator 與應用介面版本，不放寬欄位檢查或補寫成功收據。 |
 | `release_acceptance_probe_failed` | 容器內驗收程式無法執行，或其回報未通過結構驗證；核對映像是否包含驗收相依模組，保留失敗 slot，不補寫成功收據。 |
 | `release_verification_failed` | Release 流程中某個元件拒絕了目前狀態，但沒有自己的 release 碼；先看 `cause_code`（例如 GPU ownership、runtime 或驗收碼），保留失敗 slot。 |
+| `release_peer_*` | 在路由中的舊 release 旁邊啟動被拒絕：舊 release、gateway 或其紀錄與啟用時不符（`records_invalid`、`runtime_changed`、`image_changed`、`gateway_changed`），兩者不共用 catalog 或推論服務（`catalog_not_shared`、`inference_not_shared`），新版本產生 release 或 gateway 設定的方式與舊版本不同（`profile_incompatible`：新版本無法用自己的規則核對舊版本），或 `active.json` 改變或格式不支援。新版本自己或第三個 client 的問題保留各自的錯誤碼。不修改舊 release 來配合；共用條件不成立時改用停機更新順序。 |
 | `release_runtime_*` | 執行中的 release 容器、網路、映像或掛載與計畫不符，名稱指出哪一項；核對實際容器與 compose 計畫，不修改容器來符合。 |
 | `release_probe_*` | 容器內驗收程式的執行、期限或回報結構有誤；與 `release_acceptance_probe_failed` 一起出現時是它的原因。 |
 | 其他 `release_*` | 啟動前後的身分、紀錄、期限或 inventory 檢查未通過，名稱指出哪一項；保留收據，查明原因後再用 `stop-release` 收拾失敗的 slot。 |

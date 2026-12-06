@@ -11,7 +11,9 @@ import unittest
 
 from search.operations.catalog import client_lease, policy
 from search.operations.deployment import composition, inference_runtime
+from search.operations.deployment.gateway import runtime as gateway_runtime
 from search.operations.deployment.release import controller as release
+from search.operations.deployment.release import peer as release_peer
 from tests.unit.catalog.test_client_lease import (
     REVISION,
     leased_runtime_evidence as catalog_evidence,
@@ -19,9 +21,15 @@ from tests.unit.catalog.test_client_lease import (
 from tests.unit.deployment.test_composition import product
 from tests.unit.deployment.catalog_fixtures import sealed_catalog_storage
 from tests.unit.deployment.test_inference_runtime import images, snapshot
+from tests.unit.deployment.gateway.test_runtime import (
+    evidence as gateway_evidence,
+)
 from tests.unit.deployment.release.test_runtime import (
     evidence as release_evidence,
 )
+
+PEER_API, PEER_CPU = "d" * 64, ("de" * 32, "ad" * 32)
+PEER_WEBSITE, GATEWAY, INGRESS = "a" * 64, "9a" * 32, "b" * 64
 
 
 def remap_inference_ids(containers, networks, network_ids):
@@ -143,6 +151,71 @@ def evidence(test):
     return host, baseline, leased, cpu["lease"], verified
 
 
+def routed_release():
+    """Release A and its gateway, with the proof its activation recorded."""
+    values = release_evidence(
+        revision="6" * 40,
+        api_id=PEER_API,
+        image_id="sha256:" + "f" * 64,
+        cpu_ids=PEER_CPU,
+    )
+    website = values["compose"]["networks"]["website"]["name"]
+    values["lease"]["network_ids"][website] = PEER_WEBSITE
+    values["networks"][0]["Id"] = PEER_WEBSITE
+    for row in values["containers"]:
+        row["NetworkSettings"]["Networks"][website]["NetworkID"] = PEER_WEBSITE
+    routed = gateway_evidence(values, gateway_id=GATEWAY, ingress_id=INGRESS)
+    peer = release_peer.Peer(
+        pointer={},
+        compose=routed["compose"],
+        images=routed["images"],
+        lease=routed["lease"],
+        image_proof=routed["image_proof"],
+        gateway_compose=routed["gateway_compose"],
+        gateway_image=routed["gateway_image"],
+        gateway_image_proof=routed["gateway_image_proof"],
+        gateway_id=GATEWAY,
+        ingress_id=INGRESS,
+        release_proof=routed["release_proof"],
+        routed_proof=gateway_runtime.validate_runtime(**routed),
+    )
+    return peer, routed["containers"], routed["networks"]
+
+
+def peer_evidence(test):
+    """The host topology with routed release A running beside B's slot."""
+    host, baseline, leased, lease, verified = evidence(test)
+    peer, rows, networks = routed_release()
+    host.peer = peer
+    shared = [
+        host.context["plan"]["project"] + "_search_backend",
+        *(
+            item["name"]
+            for item in host.inference_compose["networks"].values()
+        ),
+    ]
+    for groups, named in (baseline, leased):
+        groups[peer.project] = copy.deepcopy(rows)
+        for network in networks:
+            named[network["Name"]] = copy.deepcopy(network)
+        for name in shared:
+            named[name]["Containers"][PEER_API] = {"Name": "not-authority"}
+    return host, baseline, leased, lease, verified
+
+
+def docker_view(snapshot, peer):
+    """Split the gateway back into its own Compose project for collect."""
+    groups, networks = copy.deepcopy(snapshot)
+    rows = groups[peer.project]
+    groups[composition.GATEWAY_PROJECT] = [
+        row for row in rows if row["Id"] == peer.gateway_id
+    ]
+    groups[peer.project] = [
+        row for row in rows if row["Id"] != peer.gateway_id
+    ]
+    return groups, networks
+
+
 class SnapshotDocker:
     """Exercise the host collector's real unfiltered inspect/ls argument
     flow.
@@ -157,6 +230,23 @@ class SnapshotDocker:
 
     def call(self, arguments, *, timeout=30):
         self.calls.append((list(arguments), timeout))
+        if "--format" in arguments and arguments[0] == "ps":
+            # Bulk inventory; extra IDs join the first (catalog) project.
+            rows = [
+                {"Id": row["Id"], "Project": project}
+                for project, group in self.groups.items()
+                for row in group
+            ]
+            rows += [
+                {"Id": identifier, "Project": next(iter(self.groups))}
+                for identifier in self.extra_ids
+            ]
+            return "".join(json.dumps(row) + "\n" for row in rows).encode()
+        if "--filter" not in arguments and arguments[:2] == ["network", "ls"]:
+            names = [*self.networks, *self.extra_networks]
+            return "".join(
+                json.dumps({"Name": name}) + "\n" for name in names
+            ).encode()
         if arguments[0] == "ps":
             project = arguments[-1].split("=", 2)[-1]
             ids = [row["Id"] for row in self.groups.get(project, [])]
@@ -454,6 +544,147 @@ class ReleaseHostIntegrationTests(unittest.TestCase):
                     release.ReleaseError, "release_api_identity_changed"
                 ):
                     host.make_lease(leased)
+
+
+class ReleaseBesideRoutedPeerTests(unittest.TestCase):
+    """B starts while the gateway still routes A; A must stay unchanged."""
+
+    def reject(self, host, snapshot, code):
+        with self.assertRaisesRegex(ValueError, "^" + code + "$"):
+            host.observe(snapshot=snapshot)
+
+    def test_both_releases_are_proved_together_and_b_leases_only_its_own(
+        self,
+    ):
+        host, baseline, leased, expected_lease, verified = peer_evidence(self)
+        original = copy.deepcopy((baseline, leased))
+        result = host.observe(snapshot=baseline)
+        self.assertEqual(result[0], host.authority["runtime"])
+        self.assertIsNone(host.last[1])
+        self.assertEqual(host.last[0]["api_container_ids"], [PEER_API])
+        host.lease = host.make_lease(leased)
+        self.assertEqual(host.lease, expected_lease)
+        result = host.observe(snapshot=leased)
+        self.assertEqual(result[0], host.authority["runtime"])
+        gpu, cpu = host.last
+        self.assertEqual(
+            gpu["api_container_ids"],
+            sorted([PEER_API, host.lease["api_container_id"]]),
+        )
+        self.assertIn(cpu["lease_sha256"], gpu["client_lease_sha256s"])
+        self.assertEqual(
+            set(cpu["container_ids"].values()),
+            {row["Id"] for row in leased[0][host.compose["name"]]},
+        )
+        self.assertEqual(len(verified), 2)
+        self.assertEqual((baseline, leased), original)
+
+    def test_without_peer_mode_the_routed_release_is_an_unknown_peer(self):
+        host, baseline, leased, _lease, _verified = peer_evidence(self)
+        host.peer = None
+        with self.assertRaises(ValueError):
+            host.observe(snapshot=baseline)
+
+    def test_routed_release_or_gateway_change_is_refused(self):
+        for kind in ("api_restart", "gateway_restart", "web_restart"):
+            with self.subTest(kind=kind):
+                host, _baseline, leased, lease, _verified = peer_evidence(self)
+                host.lease = lease
+                rows = leased[0][host.peer.project]
+                target = {
+                    "api_restart": PEER_API,
+                    "gateway_restart": GATEWAY,
+                    "web_restart": PEER_CPU[0],
+                }[kind]
+                row = next(row for row in rows if row["Id"] == target)
+                row["State"]["Pid"] += 100
+                self.reject(host, leased, "release_peer_runtime_changed")
+
+    def test_third_api_or_b_on_the_routed_website_is_refused(self):
+        for kind in ("third", "website"):
+            with self.subTest(kind=kind):
+                host, _baseline, leased, lease, _verified = peer_evidence(self)
+                host.lease = lease
+                networks = leased[1]
+                if kind == "third":
+                    networks[
+                        host.context["plan"]["project"] + "_search_backend"
+                    ]["Containers"]["f" * 64] = {}
+                else:
+                    networks[host.peer.website]["Containers"][
+                        lease["api_container_id"]
+                    ] = {}
+                with self.assertRaises(ValueError):
+                    host.observe(snapshot=leased)
+
+    def test_faults_outside_the_routed_release_keep_their_own_codes(self):
+        """A fault in B or a third client must not blame the live release."""
+        for kind in ("third", "b_resources"):
+            with self.subTest(kind=kind):
+                host, _baseline, leased, lease, _verified = peer_evidence(self)
+                host.lease = lease
+                if kind == "third":
+                    leased[1][
+                        host.context["plan"]["project"] + "_search_backend"
+                    ]["Containers"]["f" * 64] = {}
+                else:
+                    api = next(
+                        row
+                        for row in leased[0][host.compose["name"]]
+                        if row["Id"] == lease["api_container_id"]
+                    )
+                    api["HostConfig"]["Memory"] += 1
+                with self.assertRaises(ValueError) as raised:
+                    host.observe(snapshot=leased)
+                self.assertNotIn("release_peer", str(raised.exception))
+
+    def test_peer_on_another_catalog_is_refused(self):
+        host, baseline, _leased, _lease, _verified = peer_evidence(self)
+        lease = copy.deepcopy(host.peer.lease)
+        lease["physical_index"] = "fess.20261009050000"
+        object.__setattr__(host.peer, "lease", lease)
+        self.reject(host, baseline, "release_peer_catalog_not_shared")
+
+    def test_collect_reads_the_routed_release_and_gateway_in_one_snapshot(
+        self,
+    ):
+        host, baseline, leased, expected, _verified = peer_evidence(self)
+        host.docker = SnapshotDocker(docker_view(baseline, host.peer))
+        host.observe(snapshot=host.collect(clients=False))
+        host.docker = SnapshotDocker(docker_view(leased, host.peer))
+        collected = host.collect(clients=True)
+        host.lease = host.make_lease(collected)
+        self.assertEqual(host.lease, expected)
+        host.observe()
+        self.assertEqual(len(collected[0][host.peer.project]), 4)
+        self.assertEqual(set(collected[1]), set(leased[1]))
+        for name, network in collected[1].items():
+            self.assertEqual(
+                network["Containers"], leased[1][name]["Containers"]
+            )
+
+    def test_collect_refuses_a_changed_gateway_project(self):
+        for kind in ("container", "network", "missing"):
+            with self.subTest(kind=kind):
+                host, baseline, _leased, _expected, _verified = peer_evidence(
+                    self
+                )
+                groups, networks = docker_view(baseline, host.peer)
+                if kind == "container":
+                    extra = copy.deepcopy(
+                        groups[composition.GATEWAY_PROJECT][0]
+                    )
+                    extra["Id"] = "f" * 64
+                    groups[composition.GATEWAY_PROJECT].append(extra)
+                elif kind == "network":
+                    networks[composition.GATEWAY_PROJECT + "_other"] = {}
+                else:
+                    groups[composition.GATEWAY_PROJECT] = []
+                host.docker = SnapshotDocker((groups, networks))
+                with self.assertRaisesRegex(
+                    release.ReleaseError, "^release_peer_gateway_changed$"
+                ):
+                    host.collect(clients=False)
 
 
 if __name__ == "__main__":

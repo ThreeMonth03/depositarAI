@@ -141,6 +141,18 @@ def _plan(gateway, release, lease, image_proof):
     return expected, website, ingress
 
 
+def _validated(shared_clients):
+    if shared_clients is None:
+        return None
+    try:
+        proofs = client_lease.validate_clients(shared_clients)
+    except client_lease.LeaseError:
+        raise GatewayRuntimeError(
+            "gateway_runtime_client_lease_invalid"
+        ) from None
+    return list(zip(shared_clients, proofs))
+
+
 def _gateway(row, service, image, proof, container_id):
     _require(
         type(row) is dict
@@ -297,6 +309,7 @@ def validate_runtime(
     image_proof,
     image_environment,
     catalog_network,
+    shared_clients=None,
 ):
     """Verify exact four website peers and a gateway-only ingress, without IO.
 
@@ -306,6 +319,10 @@ def validate_runtime(
     existing lease; the entire website and ingress peer sets are then checked
     without filtering. The caller separately proves unfiltered catalog/GPU
     networks and route bytes.
+
+    ``shared_clients`` has the release check's meaning: while a second
+    release starts beside this routed one, both registered API clients are
+    validated together and this release must match one of them exactly.
     """
     try:
         _require(
@@ -335,6 +352,7 @@ def validate_runtime(
             image_proof=image_proof,
             image_environment=image_environment,
             catalog_network=catalog_network,
+            validated_clients=_validated(shared_clients),
         )
         current_release = release_runtime._proof(by_role, client)
         _require(

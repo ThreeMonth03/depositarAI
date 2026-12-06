@@ -77,21 +77,38 @@ catalog 版本；它不略過相容性或收據檢查。
 
 ## 更新到新版本與回退
 
-目前的更新方式是停止網站後，以新版本重新啟用；從 `stop-gateway` 到
-`activate-gateway` 完成之間網站會中斷。只改 API、BFF 或前端時，新版本沿用已
-staged 的 catalog 與查詢權限，不必重跑 `stage-catalog` 或 `prepare-query`。
+只改 API、BFF 或前端時，新版本沿用已 staged 的 catalog、查詢權限與推論服務，
+不必重跑 `stage-catalog`、`prepare-query` 或 `start-inference`。新版本先在舊版本
+旁邊啟動並通過驗收，網站只在 `stop-gateway` 到 `activate-gateway` 完成之間中斷。
 在新版本的 clean checkout 中依序執行：
 
 ```sh
 cli="python3 scripts/depositarai.py --config $product_config"
 $cli build-images
+$cli start-release
 $cli stop-gateway
 $cli stop-release --release OLD_RELEASE_SLOT
-$cli start-inference
-$cli start-release
 $cli prepare-gateway
 $cli activate-gateway
 ```
+
+- `start-release` 讀取目前路由中的舊版本自己的封存紀錄，兩個版本的 API 一起核對；
+  舊版本、gateway 與其啟用時的紀錄須完全不變，新版本只登記自己的網路。兩者須共用
+  同一份 catalog 與推論服務，否則回報 `release_peer_catalog_not_shared` 或
+  `release_peer_inference_not_shared`。新版本改了 release 或 gateway 的容器設定時
+  回報 `release_peer_profile_incompatible`。這些情況改用下方的停機順序。
+- 新版本啟動與驗收期間，舊版本的搜尋與新版本的驗收共用模型，回應會暫時變慢。
+- 推論配方或 catalog 改變時，先停網站再更新：
+
+  ```sh
+  $cli build-images
+  $cli stop-gateway
+  $cli stop-release --release OLD_RELEASE_SLOT
+  $cli start-inference
+  $cli start-release
+  $cli prepare-gateway
+  $cli activate-gateway
+  ```
 
 - slot 名稱是 `state_root` 下 `releases/` 或 `inference/` 的目錄名。
 - `start-inference` 在推論配方未變時直接重用現有服務。配方改變時，舊服務仍占用
@@ -99,7 +116,7 @@ $cli activate-gateway
 - 新版本若改了 catalog 的產生來源，`build-images` 會在網站停止之前回報
   `product_release_candidate_source_changed`；這時須完整執行 `stage-catalog`。
 - 回退是在舊版本的 clean checkout 中執行同一串命令（包括第一步 `build-images`），
-  並停止新版本的 release slot。舊映像仍在時，`build-images` 只重新核對；略過它的話，
+  並停止新版本的 release slot。舊版本不支援在旁邊啟動時，改用停機順序。舊映像仍在時，`build-images` 只重新核對；略過它的話，
   舊版本的 `start-inference` 會看到新版本的映像紀錄而失敗。
 - 舊版本若還沒有停止命令，先用新版本執行 `stop-gateway`、`stop-release` 與
   `retire-receipts`，再到舊版本從 `build-images` 開始執行；舊版本不認得停止命令的

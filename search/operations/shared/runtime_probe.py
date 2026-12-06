@@ -111,8 +111,9 @@ def _payload(role):
         "options": dict(PLANNER_OPTIONS),
         "think": "low",
         "stream": False,
-        "truncate": False,
-        "shift": False,
+        # No truncate/shift, like the planner's own requests: the server
+        # restarts a model whose context-shift setting changes, and the
+        # answer model takes 6-11 s to load again.
         "keep_alive": KEEP_ALIVE,
     }
 

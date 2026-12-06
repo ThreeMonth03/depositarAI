@@ -666,6 +666,9 @@ class ReleaseDiagnosticBoundaryTests(unittest.TestCase):
                 "release_acceptance_blocked",
                 "release_acceptance_invalid",
                 "release_acceptance_probe_failed",
+                # A refusal to start beside the routed release keeps its code.
+                "release_peer_catalog_not_shared",
+                "release_peer_pointer_changed",
             ):
                 with self.subTest(command=command, code=code):
                     self.assertEqual(
@@ -845,6 +848,7 @@ class ReleaseDiagnosticBoundaryTests(unittest.TestCase):
             (release / "controller.py", cli._RELEASE_CODES),
             (release / "runtime.py", cli._RELEASE_RUNTIME_CODES),
             (release / "probe.py", cli._RELEASE_PROBE_CODES),
+            (release / "peer.py", cli._RELEASE_PEER_CODES),
         ):
             with self.subTest(module=path.name):
                 self.assertEqual(raised_codes(path), codes)

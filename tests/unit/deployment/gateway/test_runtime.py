@@ -16,6 +16,7 @@ from search.operations.deployment.release import runtime as release_runtime
 from tests.unit.deployment.test_composition import catalog, product
 from tests.unit.deployment.release.test_runtime import (
     evidence as release_evidence,
+    shared_runtime_evidence,
 )
 
 
@@ -23,8 +24,9 @@ GATEWAY_ID = "a" * 64
 INGRESS_ID = "b" * 64
 
 
-def evidence():
-    values = release_evidence()
+def evidence(values=None, *, gateway_id=GATEWAY_ID, ingress_id=INGRESS_ID):
+    """A release routed by the gateway; ``values`` is its release fixture."""
+    values = release_evidence() if values is None else values
     accepted = release_runtime.validate_runtime(**values)
     config = product()
     plan = catalog(config)
@@ -67,7 +69,7 @@ def evidence():
     }
     row = copy.deepcopy(values["containers"][1])
     row.update(
-        Id=GATEWAY_ID,
+        Id=gateway_id,
         Image=image["Id"],
         Name="/depositar-ai-gateway-web-nginx-1",
     )
@@ -130,7 +132,7 @@ def evidence():
     website["EnableIPv6"] = False
     ingress_name = "depositar-ai-gateway_ingress"
     ingress = {
-        "Id": INGRESS_ID,
+        "Id": ingress_id,
         "Name": ingress_name,
         "Driver": "bridge",
         "Scope": "local",
@@ -142,9 +144,9 @@ def evidence():
             "com.docker.compose.project": "depositar-ai-gateway",
             "com.docker.compose.network": "ingress",
         },
-        "Containers": {GATEWAY_ID: {"EndpointID": "e" * 64}},
+        "Containers": {gateway_id: {"EndpointID": "e" * 64}},
     }
-    website["Containers"][GATEWAY_ID] = {"EndpointID": "f" * 64}
+    website["Containers"][gateway_id] = {"EndpointID": "f" * 64}
     row["NetworkSettings"] = {
         "Ports": {"80/tcp": None, "8080/tcp": binding},
         "Networks": {
@@ -152,7 +154,7 @@ def evidence():
                 "NetworkID": website["Id"],
                 "EndpointID": "f" * 64,
             },
-            ingress_name: {"NetworkID": INGRESS_ID, "EndpointID": "e" * 64},
+            ingress_name: {"NetworkID": ingress_id, "EndpointID": "e" * 64},
         },
     }
     values["containers"].append(row)
@@ -162,8 +164,8 @@ def evidence():
         "gateway_compose": gateway,
         "gateway_image": image,
         "gateway_image_proof": image_proof,
-        "gateway_container_id": GATEWAY_ID,
-        "ingress_network_id": INGRESS_ID,
+        "gateway_container_id": gateway_id,
+        "ingress_network_id": ingress_id,
         "release_proof": accepted,
     }
 
@@ -754,6 +756,48 @@ class GatewayRuntimeTests(unittest.TestCase):
                 values = evidence()
                 drift_release_proofs(values, kind)
                 self.reject(values)
+
+
+class SharedGatewayRuntimeTests(unittest.TestCase):
+    """A routed release while a second release starts beside it."""
+
+    def test_routed_proof_is_unchanged_beside_a_registered_second_client(
+        self,
+    ):
+        values = evidence(shared_runtime_evidence())
+        before = copy.deepcopy(values)
+        self.assertEqual(
+            gateway_runtime.validate_runtime(**values),
+            gateway_runtime.validate_runtime(**evidence()),
+        )
+        self.assertEqual(values, before)
+        values.pop("shared_clients")
+        with self.assertRaises(gateway_runtime.GatewayRuntimeError):
+            gateway_runtime.validate_runtime(**values)
+
+    def test_third_client_changed_member_or_second_on_website_rejects(self):
+        for kind in ("third", "changed", "website", "invalid"):
+            with self.subTest(kind=kind):
+                values = evidence(shared_runtime_evidence())
+                clients = values["shared_clients"]
+                if kind == "third":
+                    clients.append(copy.deepcopy(clients[1]))
+                elif kind == "changed":
+                    clients[0]["api_container"]["State"]["Pid"] += 1
+                elif kind == "website":
+                    second = clients[1]["lease"]["api_container_id"]
+                    values["networks"][0]["Containers"][second] = {}
+                else:
+                    clients[:] = []
+                with self.assertRaises(
+                    gateway_runtime.GatewayRuntimeError
+                ) as raised:
+                    gateway_runtime.validate_runtime(**values)
+                if kind in ("third", "invalid"):
+                    self.assertEqual(
+                        str(raised.exception),
+                        "gateway_runtime_client_lease_invalid",
+                    )
 
 
 if __name__ == "__main__":
