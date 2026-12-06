@@ -15,8 +15,9 @@ from tests.unit.catalog.test_client_lease import evidence as client_evidence
 from tests.unit.catalog.test_client_lease import shared_evidence
 
 
-def evidence():
-    values = client_evidence()
+def evidence(*, cpu_ids=("4" * 64, "5" * 64), **release):
+    """One sealed CPU release; ``release`` selects another client identity."""
+    values = client_evidence(**release)
     compose = values.pop("release_compose")
     api = values.pop("api_container")
     web = compose["services"]["web"]
@@ -83,7 +84,7 @@ def evidence():
     for index, role in enumerate(("web", "filtered-embedding"), 2):
         service, image = compose["services"][role], images[role]
         row = copy.deepcopy(api)
-        row.update(Id=str(index + 2) * 64, Image=image["Id"])
+        row.update(Id=cpu_ids[index - 2], Image=image["Id"])
         row["State"]["Pid"] = 1000 + index
         row["Config"].update(
             Image=image["Id"],

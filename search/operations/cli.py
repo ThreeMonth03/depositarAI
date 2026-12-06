@@ -95,6 +95,8 @@ _RELEASE_CODES = frozenset(
         "release_network_snapshot_invalid",
         "release_operation_deadline",
         "release_partial_state_recovery_required",
+        "release_peer_gateway_changed",
+        "release_peer_pointer_changed",
         "release_product_state_invalid",
         "release_retention_limit",
         "release_runtime_changed_during_acceptance",
@@ -106,6 +108,22 @@ _RELEASE_CODES = frozenset(
         "release_state_inventory_changed",
         "release_unknown_state",
         "release_verification_failed",
+    }
+)
+
+# Refusals to start beside the routed release; the controller reraises
+# them as release errors with the same code.
+_RELEASE_PEER_CODES = frozenset(
+    {
+        "release_peer_api_identity_changed",
+        "release_peer_catalog_not_shared",
+        "release_peer_image_changed",
+        "release_peer_images_unverified",
+        "release_peer_inference_not_shared",
+        "release_peer_pointer_unsupported",
+        "release_peer_profile_incompatible",
+        "release_peer_records_invalid",
+        "release_peer_runtime_changed",
     }
 )
 
@@ -248,7 +266,7 @@ _PRIVATE_RUNTIME_POLICIES = {
     ),
     "search.operations.deployment.release.controller": (
         "ReleaseError",
-        _RELEASE_CODES,
+        _RELEASE_CODES | _RELEASE_PEER_CODES,
     ),
     "search.operations.deployment.release.runtime": (
         "ReleaseRuntimeError",

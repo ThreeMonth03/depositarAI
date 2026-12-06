@@ -31,6 +31,7 @@ from search.operations.deployment import (
 from search.operations.deployment.images import authority as image_evidence
 from search.operations.deployment.images import build as image_build
 from search.operations.deployment.release import (
+    peer as release_peer,
     probe as release_probe,
     runtime as release_runtime,
 )
@@ -44,6 +45,14 @@ from search.operations.state import StateStore
 SLOT = re.compile(r"release-[0-9a-f]{12}-[0-9a-f]{12}\Z")
 FILES = {"started.json", "compose.json", "lease.json", "complete.json"}
 PROOF_FIELDS = {"container_ids", "network_ids", "start_identity_sha256"}
+# Client record fields the leased catalog and GPU checks take by name.
+CLIENT_ARGUMENTS = (
+    "catalog_identity",
+    "release_compose",
+    "image_proof",
+    "image_environment",
+    "api_container",
+)
 
 
 class ReleaseError(ValueError):
@@ -134,8 +143,12 @@ class _Host:
         compose,
         images,
         image_proof,
+        *,
+        peer=None,
     ):
         self.docker, self.context = docker, context
+        # The routed release this one starts beside, or None.
+        self.peer = peer
         self.authority, self.catalog_images = catalog_authority, catalog_images
         self.catalog_inspections = catalog_inspections
         self.inference_compose, self.inference_images = (
@@ -168,6 +181,11 @@ class _Host:
                 self.compose["networks"]["website"]["name"]
             },
         }
+        gateway_ids, gateway_networks = [], set()
+        if self.peer is not None:
+            projects.append(self.peer.project)
+            expected_networks[self.peer.project] = {self.peer.website}
+            gateway_ids, gateway_networks = self._peer_gateway()
         inventories = {}
         for project in projects:
             ids, names = runtime_docker.project_inventory(self.docker, project)
@@ -175,6 +193,7 @@ class _Host:
                 raise ReleaseError("release_runtime_inventory_changed")
             inventories[project] = set(ids)
         all_ids = [value for ids in inventories.values() for value in ids]
+        all_ids += gateway_ids
         if len(set(all_ids)) != len(all_ids):
             raise ReleaseError("release_runtime_identity_collision")
         rows = image_build._json(
@@ -187,7 +206,10 @@ class _Host:
             or {row.get("Id") for row in rows} != set(all_ids)
         ):
             raise ReleaseError("release_runtime_snapshot_invalid")
-        names = sorted(set().union(*(expected_networks[p] for p in projects)))
+        names = sorted(
+            set().union(*(expected_networks[p] for p in projects))
+            | gateway_networks
+        )
         networks = image_build._json(
             self.docker.call(["network", "inspect", *names])
         )
@@ -198,13 +220,116 @@ class _Host:
             or {row.get("Name") for row in networks} != set(names)
         ):
             raise ReleaseError("release_network_snapshot_invalid")
-        return (
-            {
-                project: [row for row in rows if row["Id"] in ids]
-                for project, ids in inventories.items()
-            },
-            {row["Name"]: row for row in networks},
+        groups = {
+            project: [row for row in rows if row["Id"] in ids]
+            for project, ids in inventories.items()
+        }
+        if self.peer is not None:
+            # As in activation, the gateway is checked with its release.
+            groups[self.peer.project] += [
+                row for row in rows if row["Id"] in gateway_ids
+            ]
+        return groups, {row["Name"]: row for row in networks}
+
+    def _peer_gateway(self):
+        ids, names = runtime_docker.project_inventory(
+            self.docker, composition.GATEWAY_PROJECT
         )
+        if ids != [self.peer.gateway_id] or names != {release_peer.INGRESS}:
+            raise ReleaseError("release_peer_gateway_changed")
+        return ids, names
+
+    def _peer_networks(self):
+        if self.peer is None:
+            return set()
+        return {self.peer.website, release_peer.INGRESS}
+
+    def _member(self, groups, catalog_network):
+        """This release's registered client record, from one snapshot."""
+        api = [
+            row
+            for row in groups[self.compose["name"]]
+            if row["Id"] == self.lease["api_container_id"]
+        ]
+        if len(api) != 1:
+            raise ReleaseError("release_api_identity_changed")
+        return {
+            "lease": self.lease,
+            "catalog_identity": self.authority["catalog_identity"],
+            "release_compose": self.compose,
+            "image_proof": self.image_proof,
+            "image_environment": self.images["conversation-api"]["Config"][
+                "Env"
+            ],
+            "api_container": api[0],
+            "catalog_network": catalog_network,
+        }
+
+    def _beside_peer(self, groups, networks, catalog, gpu, gpu_networks):
+        """Validate both releases' clients together while A stays routed.
+
+        The shared client checks run first, so a fault in this release or an
+        extra client keeps its own code; only then is A held to its routed
+        proof.
+        """
+        catalog_network = networks[
+            self.context["plan"]["project"] + "_search_backend"
+        ]
+        peer_rows = groups[self.peer.project]
+        try:
+            peer_member = self.peer.member(
+                peer_rows, self.authority["catalog_identity"], catalog_network
+            )
+        except release_peer.PeerError as error:
+            raise ReleaseError(error.args[0]) from None
+        clients = [peer_member]
+        if self.lease is not None:
+            clients.append(self._member(groups, catalog_network))
+        selected = clients[-1]
+        leased = client_lease.validate_leased_runtime(
+            self.context["plan"],
+            self.context["compose"],
+            self.catalog_images,
+            catalog,
+            catalog_network,
+            selected["lease"],
+            core_image_inspections=self.catalog_inspections,
+            shared_clients=clients,
+            **{key: selected[key] for key in CLIENT_ARGUMENTS},
+        )
+        gpu_proof = inference_runtime.validate_shared_runtime(
+            self.inference_compose,
+            self.inference_images,
+            gpu,
+            gpu_networks,
+            clients,
+        )
+        try:
+            self.peer.validate(peer_rows, networks, clients, peer_member)
+        except release_peer.PeerError as error:
+            raise ReleaseError(error.args[0]) from None
+        release_proof = None
+        if self.lease is not None:
+            own = sorted(set(networks) - self._peer_networks())
+            release_proof = release_runtime.validate_runtime(
+                self.compose,
+                self.images,
+                groups[self.compose["name"]],
+                [networks[name] for name in own],
+                self.lease,
+                catalog_identity=self.authority["catalog_identity"],
+                image_proof=self.image_proof,
+                image_environment=self.images["conversation-api"]["Config"][
+                    "Env"
+                ],
+                catalog_network=catalog_network,
+                shared_clients=clients,
+            )
+        catalog_proof = {
+            "container_ids": leased["catalog_container_ids"],
+            "network_id": leased["catalog_network_id"],
+        }
+        return catalog_proof, gpu_proof, release_proof
 
     def observe(self, _context=None, *, snapshot=None):
         storage_proof = execution.require_storage(self.context)
@@ -221,7 +346,11 @@ class _Host:
             networks[entry["name"]]
             for entry in self.inference_compose["networks"].values()
         ]
-        if self.lease is None:
+        if self.peer is not None:
+            catalog_proof, gpu_proof, release_proof = self._beside_peer(
+                groups, networks, catalog, gpu, gpu_networks
+            )
+        elif self.lease is None:
             for row in catalog:
                 role = row["Config"]["Labels"]["com.docker.compose.service"]
                 for key in ("Cmd", "Entrypoint"):
@@ -245,22 +374,8 @@ class _Host:
             release_proof = None
         else:
             clients = groups[self.compose["name"]]
-            api = [
-                row
-                for row in clients
-                if row["Id"] == self.lease["api_container_id"]
-            ]
-            if len(api) != 1:
-                raise ReleaseError("release_api_identity_changed")
-            arguments = {
-                "catalog_identity": self.authority["catalog_identity"],
-                "release_compose": self.compose,
-                "image_proof": self.image_proof,
-                "image_environment": self.images["conversation-api"]["Config"][
-                    "Env"
-                ],
-                "api_container": api[0],
-            }
+            member = self._member(groups, catalog_network)
+            arguments = {key: member[key] for key in CLIENT_ARGUMENTS}
             leased = client_lease.validate_leased_runtime(
                 self.context["plan"],
                 self.context["compose"],
@@ -335,7 +450,11 @@ class _Host:
             "source_sha256": self.image_proof["source_sha256"],
             "api_container_id": api[0]["Id"],
             "api_image_id": self.image_proof["image_id"],
-            "network_ids": {name: row["Id"] for name, row in networks.items()},
+            "network_ids": {
+                name: row["Id"]
+                for name, row in networks.items()
+                if name not in self._peer_networks()
+            },
         }
 
 
@@ -553,17 +672,21 @@ def _runtime_inputs(
         role: docker.inspect(proof["image_id"])
         for role, proof in catalog_images.items()
     }
-    plans = composition.render_composition(
-        config,
-        context["plan"],
-        composition.QueryBindingPaths.for_catalog(config, context["plan"]),
-        revision,
-        uid=os.geteuid(),
-        gid=os.getegid(),
-        inference_source_sha256=source_plan["services"]["reranker"][
-            "source_sha256"
-        ],
-    )
+
+    def render(revision):
+        return composition.render_composition(
+            config,
+            context["plan"],
+            composition.QueryBindingPaths.for_catalog(config, context["plan"]),
+            revision,
+            uid=os.geteuid(),
+            gid=os.getegid(),
+            inference_source_sha256=source_plan["services"]["reranker"][
+                "source_sha256"
+            ],
+        )
+
+    plans = render(revision)
     gpu_compose, compose = (
         copy.deepcopy(plans["inference"]),
         copy.deepcopy(plans["release"]),
@@ -591,19 +714,6 @@ def _runtime_inputs(
     verify_inference = _sealed_inference(
         stack, config, store, gpu_compose, gpu_identity
     )
-    host = _Host(
-        docker,
-        context,
-        authority,
-        catalog_images,
-        catalog_inspections,
-        gpu_compose,
-        gpu_images,
-        verify_inference,
-        compose,
-        images,
-        image_authority["images"]["conversation-api"],
-    )
     identity = {
         "schema_version": 1,
         "revision": revision,
@@ -622,10 +732,40 @@ def _runtime_inputs(
         },
         "active_changed": False,
     }
+    pointer = _peer_step(release_peer.read_pointer, store)
+    peer = _peer_step(
+        release_peer.load,
+        config,
+        store,
+        docker,
+        pointer,
+        identity=identity,
+        source_plan=source_plan,
+        render=render,
+    )
+    host = _Host(
+        docker,
+        context,
+        authority,
+        catalog_images,
+        catalog_inspections,
+        gpu_compose,
+        gpu_images,
+        verify_inference,
+        compose,
+        images,
+        image_authority["images"]["conversation-api"],
+        peer=peer,
+    )
 
     def authority_check():
         verify_models()
         inference._source_revision(repo, revision, source_runner)
+        _same(
+            _peer_step(release_peer.read_pointer, store),
+            pointer,
+            "release_peer_pointer_changed",
+        )
         _same(query.read_authority(context), authority)
         _same(credentials.read_api_key_authority(config, store), key)
         _same(
@@ -656,6 +796,13 @@ def _runtime_inputs(
         authority_check,
         getattr(verify_models, "file_identity_sha256", None),
     )
+
+
+def _peer_step(function, *args, **kwargs):
+    try:
+        return function(*args, **kwargs)
+    except release_peer.PeerError as error:
+        raise ReleaseError(error.args[0]) from None
 
 
 def _release_slots(parent_fd):

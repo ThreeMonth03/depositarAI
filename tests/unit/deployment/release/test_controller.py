@@ -345,6 +345,96 @@ class PrivateReleaseTests(unittest.TestCase):
             / self.project.removeprefix("depositar-ai-")
         )
 
+    def route(self, **changes):
+        """Publish an active pointer to another release on the same catalog."""
+        pointer = {
+            "schema_version": 1,
+            "status": "gateway_active",
+            "revision": "6" * 40,
+            "project": release.composition.GATEWAY_PROJECT,
+            "release_project": "depositar-ai-release-"
+            + self.values["lease"]["bundle_id"][:12]
+            + "-"
+            + "6" * 12,
+            "bundle_id": self.values["lease"]["bundle_id"],
+            "manifest_sha256": self.values["lease"]["manifest_sha256"],
+            "activation_complete_sha256": "7" * 64,
+            "active_changed": True,
+            **changes,
+        }
+        # Not through locked_state: a running operation may hold it.
+        root = os.open(self.config.state_root, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            private_io.write_json(
+                root,
+                "active.json",
+                pointer,
+                replace=os.path.exists(self.config.state_root / "active.json"),
+                max_bytes=1024 * 1024,
+            )
+        finally:
+            os.close(root)
+        return pointer
+
+    def test_start_beside_a_routed_release_loads_it_as_the_peer(self):
+        pointer = self.route()
+        routed, hosts = object(), []
+
+        class Recording(release._Host):
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, **kwargs)
+                hosts.append(self)
+
+        with (
+            mock.patch.object(release, "_Host", Recording),
+            mock.patch.object(
+                release.release_peer, "load", return_value=routed
+            ) as load,
+        ):
+            result = self.invoke()
+        self.assertEqual("private_release_running", result["status"])
+        self.assertEqual(load.call_args.args[3], pointer)
+        self.assertEqual(
+            load.call_args.kwargs["identity"]["project"], self.project
+        )
+        self.assertTrue(hosts)
+        self.assertTrue(all(host.peer is routed for host in hosts))
+        with locked_state(self.config) as store:
+            self.assertEqual(store.read("active.json"), pointer)
+
+    def test_pointer_change_during_start_blocks_completion(self):
+        self.route()
+
+        def switch(call):
+            if self.docker.started:
+                self.route(activation_complete_sha256="8" * 64)
+
+        self.on_observe = switch
+        with mock.patch.object(
+            release.release_peer, "load", return_value=None
+        ):
+            with self.assertRaisesRegex(
+                release.ReleaseError, "^release_peer_pointer_changed$"
+            ):
+                self.invoke()
+        self.assertTrue(self.docker.started)
+        self.assertFalse((self.slot() / "complete.json").exists())
+
+    def test_peer_refusal_keeps_its_code_and_starts_nothing(self):
+        self.route()
+        refusal = release.release_peer.PeerError(
+            "release_peer_catalog_not_shared"
+        )
+        with mock.patch.object(
+            release.release_peer, "load", side_effect=refusal
+        ):
+            with self.assertRaisesRegex(
+                release.ReleaseError, "^release_peer_catalog_not_shared$"
+            ):
+                self.invoke()
+        self.assertFalse(self.docker.started)
+        self.assertFalse(self.slot().exists())
+
     def test_fresh_start_seals_private_receipts_only_after_required_probe(
         self,
     ):
