@@ -13,9 +13,26 @@ from search.api.shared import catalog
 from search.tests.fixtures import IDS, ConversationHTTPFixture
 
 AT = "2026-12-05T12:00:00Z"
-GROUNDING = [
-    '{"title": "綠島溪流水質", "coverage": {"start": "2023", "end": "2025"}}',
-    '{"title": "珊瑚礁魚類", "description": "設置 4 組監測站"}',
+
+
+def model_input(**values):
+    """One dataset as the model input shows it, with no format by default."""
+    return {"formats": [], **values}
+
+
+# Dataset 2 has the formats of a deployed dataset whose overview claimed it
+# had only CSV.
+DATASETS = [
+    model_input(
+        title="綠島溪流水質",
+        coverage={"start": "2023", "end": "2025"},
+        formats=["CSV", "JPG"],
+    ),
+    model_input(
+        title="珊瑚礁魚類",
+        description="設置 4 組監測站",
+        formats=["CSV", "KML", "ZIP", "URL"],
+    ),
 ]
 
 
@@ -25,9 +42,7 @@ def sentence(text, *sources):
 
 class CheckedSentenceTests(unittest.TestCase):
     def check(self, *items):
-        return overview.checked_sentences(
-            {"sentences": list(items)}, GROUNDING
-        )
+        return overview.checked_sentences({"sentences": list(items)}, DATASETS)
 
     def test_cited_plain_sentences_keep_sorted_unique_sources(self):
         self.assertEqual(
@@ -68,7 +83,10 @@ class CheckedSentenceTests(unittest.TestCase):
                 self.assertEqual([], self.check(sentence(text, 1, 2)))
 
     def test_rare_characters_must_appear_in_the_cited_metadata(self):
-        grounding = ['{"title": "造礁珊瑚多樣性"}', '{"title": "硓𥑮石調查"}']
+        grounding = [
+            model_input(title="造礁珊瑚多樣性"),
+            model_input(title="硓𥑮石調查"),
+        ]
         check = overview.checked_sentences
         # 礚 is a rare look-alike of 礁; 资 is a simplified form.
         for text in ("造礚珊瑚多樣性資料。", "造礁珊瑚资料。"):
@@ -106,7 +124,7 @@ class CheckedSentenceTests(unittest.TestCase):
         )
         # Whole numbers by value: 2025 does not ground 5, but 05 grounds 5.
         self.assertEqual([], self.check(sentence("共有 5 個測站。", 1)))
-        grounding = ['{"coverage": {"start": "2023-05-01"}}']
+        grounding = [model_input(coverage={"start": "2023-05-01"})]
         self.assertEqual(
             [sentence("資料始於 2023 年 5 月 1 日。", 1)],
             overview.checked_sentences(
@@ -141,6 +159,109 @@ class CheckedSentenceTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual([], self.check(sentence(text, 1)))
 
+    def test_named_formats_must_be_in_the_cited_format_list(self):
+        for text in (
+            "珊瑚礁魚類格式為 CSV。",
+            "珊瑚礁魚類提供 KML 與 ZIP 檔。",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(
+                    [sentence(text, 2)], self.check(sentence(text, 2))
+                )
+        for text in ("珊瑚礁魚類格式為 JSON。", "珊瑚礁魚類提供 CSV 與 PDF。"):
+            with self.subTest(text=text):
+                self.assertEqual([], self.check(sentence(text, 2)))
+
+    def test_format_names_ignore_case_width_and_adjacent_chinese(self):
+        for text, source in (
+            ("珊瑚礁魚類提供kml圖層。", 2),
+            ("珊瑚礁魚類為ＣＳＶ格式。", 2),
+            ("Coral fish counts come as Csv and Zip files.", 2),
+            # JPEG and JPG name one format.
+            ("綠島溪流水質附 JPEG 照片。", 1),
+            # Words that contain a format name are not format names.
+            ("Coral fish surveys cover Matsu and the docks.", 2),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(
+                    [sentence(text, source)],
+                    self.check(sentence(text, source)),
+                )
+        for text in (
+            "珊瑚礁魚類提供Json檔。",
+            "Coral fish counts come as PDF.",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual([], self.check(sentence(text, 2)))
+        # GeoJSON is its own name, never JSON.
+        datasets = [model_input(title="測站", formats=["GeoJSON"])]
+        for text, kept in (
+            ("測站提供 GeoJSON。", True),
+            ("測站提供 JSON。", False),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(
+                    [sentence(text, 1)] if kept else [],
+                    overview.checked_sentences(
+                        {"sentences": [sentence(text, 1)]}, datasets
+                    ),
+                )
+
+    def test_exclusive_or_negative_format_claims_are_dropped(self):
+        # Every format named here is listed; the claim alone drops each one.
+        for text in (
+            "珊瑚礁魚類只提供 CSV 格式，無 JSON。",
+            "珊瑚礁魚類只提供 CSV 格式。",
+            "珊瑚礁魚類僅有 CSV 檔。",
+            "CSV 是珊瑚礁魚類唯一的格式。",
+            "珊瑚礁魚類提供 CSV，沒有其他格式。",
+            "珊瑚礁魚類提供 CSV，無KML圖層。",
+            "珊瑚礁魚類不含 ZIP 檔。",
+            "珊瑚礁魚類不提供 KML 以外的格式。",
+            "Coral fish counts come only as CSV.",
+            "Coral fish counts have no KML layer.",
+            "Coral fish counts come without ZIP files.",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual([], self.check(sentence(text, 2)))
+
+    def test_limit_words_outside_a_format_claim_are_kept(self):
+        for text in (
+            "珊瑚礁魚類僅記錄綠島，格式為 CSV。",
+            "珊瑚礁魚類沒有記錄水溫。",
+            "無人機影像提供 KML 圖層。",
+            "珊瑚礁魚類記錄無脊椎動物，附 CSV 表。",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(
+                    [sentence(text, 2)], self.check(sentence(text, 2))
+                )
+
+    def test_a_sentence_citing_two_datasets_may_name_either_format(self):
+        # Like numbers, a format may come from any cited dataset: JPG is
+        # only in dataset 1 and KML only in dataset 2.
+        both = sentence("兩筆資料分別附 JPG 照片與 KML 圖層。", 1, 2)
+        self.assertEqual([both], self.check(both))
+        for item in (
+            sentence("綠島溪流水質附 KML 圖層。", 1),
+            sentence("兩筆資料都有 PDF 報告。", 1, 2),
+        ):
+            with self.subTest(item=item):
+                self.assertEqual([], self.check(item))
+
+    def test_other_sentences_survive_a_dropped_format_claim(self):
+        self.assertEqual(
+            [
+                sentence("綠島溪流水質涵蓋 2023 到 2025 年。", 1),
+                sentence("珊瑚礁魚類格式為 CSV 與 KML。", 2),
+            ],
+            self.check(
+                sentence("綠島溪流水質涵蓋 2023 到 2025 年。", 1),
+                sentence("珊瑚礁魚類只提供 CSV 格式，無 JSON。", 2),
+                sentence("珊瑚礁魚類格式為 CSV 與 KML。", 2),
+            ),
+        )
+
     def test_sources_must_be_one_to_three_existing_datasets(self):
         for sources in ([], [0], [3], [True], ["1"], [1, 1, 2, 2]):
             with self.subTest(sources=sources):
@@ -164,7 +285,7 @@ class CheckedSentenceTests(unittest.TestCase):
     def test_output_that_is_not_the_requested_object_fails(self):
         for value in (None, [], {"sentences": {}}, {"sentences": [], "x": 1}):
             with self.subTest(value=value), self.assertRaises(ValueError):
-                overview.checked_sentences(value, GROUNDING)
+                overview.checked_sentences(value, DATASETS)
 
 
 class FakePlanner:
@@ -270,6 +391,25 @@ class GenerateTests(unittest.TestCase):
         # not an allowed answer, and the checks decide what is shown.
         self.assertEqual(1, schema["properties"]["sentences"]["minItems"])
         self.assertIn("at least one", overview.PROMPT)
+
+    def test_formats_are_checked_against_the_model_input(self):
+        self.bundle.documents = (
+            document(IDS[0], resource_formats=("CSV", "KML")),
+            document(IDS[1], title="珊瑚礁魚類", resource_formats=("PDF",)),
+        )
+        planner = FakePlanner(
+            {
+                "sentences": [
+                    sentence("綠島溪流水質提供 CSV 與 KML。", 2),
+                    sentence("珊瑚礁魚類提供 CSV。", 1),
+                    sentence("綠島溪流水質只提供 CSV 格式。", 2),
+                ]
+            }
+        )
+        result = overview.generate(self.payload(), planner, self.settings)
+        self.assertEqual(
+            [sentence("綠島溪流水質提供 CSV 與 KML。", 2)], result["sentences"]
+        )
 
     def test_injected_instructions_stay_data_and_unsafe_output_is_dropped(
         self,

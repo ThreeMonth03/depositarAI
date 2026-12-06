@@ -2,14 +2,16 @@
 
 The model sees only metadata read from the sealed catalog for datasets a turn
 already returned. Its sentences are untrusted: each one must cite those
-datasets, stay plain text and use only numbers present in the metadata it
-cites. A sentence failing any check is dropped rather than repaired.
+datasets, stay plain text, use only numbers present in the metadata it cites
+and name only formats in their format lists. A sentence failing any check is
+dropped rather than repaired.
 """
 
 import json
 import re
 import unicodedata
 
+from search.catalog.formats import EXTENSION_FORMATS
 from search.planning.model import LocalPlanner
 from search.serialization import strict_json
 from ..shared.catalog import sealed_bundle, withdrawals
@@ -48,6 +50,26 @@ _NUMBER = re.compile(r"\d+(?:\.\d+)?")
 # A sentence cut by the length bound has no closing punctuation.
 _COMPLETE = re.compile(r"[。．.！!？?）)」』]$")
 _HAN = re.compile(r"[\u3400-\u9fff\U00020000-\U0003ffff]")
+# Format names are the literal-extension vocabulary, bounded by ASCII letters
+# and digits so "為CSV" matches and "GeoJSON" never reads as JSON.
+_FORMAT_NAME = re.compile(
+    r"(?<![a-z0-9])(%s)(?![a-z0-9])"
+    % "|".join(sorted(EXTENSION_FORMATS, key=len, reverse=True)),
+    re.IGNORECASE,
+)
+_FORMAT_WORD = re.compile(
+    r"格式|(?<![a-z0-9])formats?(?![a-z0-9])", re.IGNORECASE
+)
+# Exclusive (只, only) or negative (無, no) format wording needs complete
+# format evidence the input lacks, and it answers a format condition. 無
+# also starts nouns such as 無人機 or 無脊椎, so it counts only before Latin
+# letters, digits, 其他, 任何, 格式 or 法.
+_FORMAT_LIMIT = re.compile(
+    r"只|僅|唯一|沒有|不含|不提供|無(?=\s*(?:[a-z0-9]|其他|任何|格式|法))"
+    r"|(?<![a-z0-9])(?:only|no|without)(?![a-z0-9])",
+    re.IGNORECASE,
+)
+_CLAUSE = re.compile(r"[,;:。!?]")
 
 
 def schema(count):
@@ -135,12 +157,33 @@ def _numbers(text):
     return {float(number) for number in _NUMBER.findall(text)}
 
 
-def checked_sentences(value, grounding):
-    """Keep only cited, plain sentences whose numbers appear in the
-    metadata they cite.
+def _format_names(text):
+    """Canonical format names, so JPG and jpeg are the same name."""
+    return {
+        EXTENSION_FORMATS[name.lower()] for name in _FORMAT_NAME.findall(text)
+    }
+
+
+def _formats_supported(text, offered):
+    """Whether a sentence names only offered formats and makes no exclusive
+    or negative format claim.
+
+    A claim is a clause, split at commas, semicolons, colons and sentence
+    marks, that has both a limit word and a format name or the word 格式.
+    """
+    return _format_names(text) <= offered and not any(
+        _FORMAT_LIMIT.search(clause)
+        and (_FORMAT_NAME.search(clause) or _FORMAT_WORD.search(clause))
+        for clause in _CLAUSE.split(text)
+    )
+
+
+def checked_sentences(value, datasets):
+    """Keep only cited, plain sentences whose numbers and formats appear in
+    the metadata they cite.
 
     :param value: the model's parsed output.
-    :param grounding: model input text per dataset, in source order.
+    :param datasets: the model's input datasets, in source order.
     :return: at most three ``{"text", "sources"}`` sentences.
     :raises ValueError: when the output is not the requested object.
     """
@@ -150,7 +193,14 @@ def checked_sentences(value, grounding):
         or type(value["sentences"]) is not list
     ):
         raise ValueError("invalid overview output")
+    grounding = [
+        _normalized(json.dumps(item, ensure_ascii=False)) for item in datasets
+    ]
     numbers = [_numbers(text) for text in grounding]
+    offered = [
+        _format_names(_normalized(" ".join(item["formats"])))
+        for item in datasets
+    ]
     sentences = []
     for item in value["sentences"][:MAX_SENTENCES]:
         if type(item) is not dict or set(item) != {"text", "sources"}:
@@ -185,6 +235,12 @@ def checked_sentences(value, grounding):
             _rare(char) and char not in cited for char in _HAN.findall(checked)
         ):
             continue
+        # A sentence citing several datasets may name a format any of them
+        # offers, as numbers may come from any cited dataset.
+        if not _formats_supported(
+            checked, set().union(*(offered[i - 1] for i in sources))
+        ):
+            continue
         sentences.append({"text": text, "sources": sources})
     return sentences
 
@@ -212,9 +268,6 @@ def generate(payload, planner=None, settings=None):
         )
         for number, dataset_id in enumerate(request.dataset_ids, 1)
     ]
-    grounding = [
-        _normalized(json.dumps(item, ensure_ascii=False)) for item in datasets
-    ]
     planner = planner or LocalPlanner(ModelTransport("answer", keep_alive=-1))
     result = planner.generate(
         PROMPT,
@@ -228,7 +281,7 @@ def generate(payload, planner=None, settings=None):
     if result["status"] != "ok":
         return {"status": "unavailable", "sentences": [], "model_ms": 0.0}
     sentences = checked_sentences(
-        strict_json(result["visible_output"].encode()), grounding
+        strict_json(result["visible_output"].encode()), datasets
     )
     return {
         "status": "ok" if sentences else "none",
