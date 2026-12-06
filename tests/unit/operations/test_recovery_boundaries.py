@@ -13,7 +13,7 @@ import unittest
 from unittest.mock import patch
 
 from search.catalog.bundle import CatalogBundle
-from search.operations import lifecycle
+from search.operations import lifecycle, state
 from search.operations.catalog import backend, runtime, vectors
 from search.operations.config import GPUConfig, ProductConfig
 from search.operations.state import (
@@ -264,6 +264,37 @@ class RecoveryBoundaryTests(unittest.TestCase):
                     "import",
                     self.owners["admin"].call_args.kwargs["operation"],
                 )
+
+    def test_killed_prepare_query_only_allows_the_same_operator_to_resume(
+        self,
+    ):
+        self.prepare_candidate()
+        with locked_state(self.config) as store:
+            with (
+                self.assertRaises(KeyboardInterrupt),
+                operation(store, "prepare-query", REVISION),
+            ):
+                raise KeyboardInterrupt
+            (stopped,) = state.started_receipts(store)
+            for name, revision in (
+                ("prepare-query", "f" * 40),
+                ("start-index", REVISION),
+            ):
+                with (
+                    self.subTest(name=name, revision=revision),
+                    self.assertRaisesRegex(
+                        ValueError, "product_operation_recovery_required"
+                    ),
+                    operation(store, name, revision),
+                ):
+                    self.fail("unrelated operation entered")
+            self.assertEqual("started", store.read(stopped)["status"])
+            with operation(store, "prepare-query", REVISION):
+                self.assertEqual("failed", store.read(stopped)["status"])
+                self.assertEqual(
+                    "OperationInterrupted", store.read(stopped)["error_type"]
+                )
+            self.assertEqual({}, state.started_receipts(store))
 
     def test_started_intent_blocks_all_operation_names_and_catalog_entrypoints(
         self,

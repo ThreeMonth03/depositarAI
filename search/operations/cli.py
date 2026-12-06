@@ -1663,10 +1663,27 @@ def _failure_report(error, command):
             report["inference_slot_to_stop"] = error.__dict__[
                 "inference_slot_to_stop"
             ]
+        if error_code == "catalog_projection_transport_failed":
+            report.update(_projection_diagnostic(error))
     cause_code = _cause_code(error, error_code, command)
     if cause_code is not None:
         report["cause_code"] = cause_code
     return report
+
+
+def _projection_diagnostic(error):
+    from search.operations.catalog.transport import FAILURE_KINDS
+
+    phase = error.__dict__.get("phase")
+    transport = error.__dict__.get("transport")
+    if (
+        type(phase) is str
+        and phase in {"mapping", "update", "refresh", "verify"}
+        and type(transport) is str
+        and transport in FAILURE_KINDS
+    ):
+        return {"phase": phase, "transport": transport}
+    return {}
 
 
 def _cause_code(error, error_code, command):

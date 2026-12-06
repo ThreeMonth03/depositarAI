@@ -278,7 +278,7 @@ def _admit_marker(store, config, *, create):
             raise ValueError("product_state_configuration_mismatch")
 
 
-def _admit_operation(store, name):
+def _admit_operation(store, name, *, resume_revision=None):
     """Validate an operation and all prior intents before a new receipt."""
     if name not in OPERATIONS:
         raise ValueError("product_operation_invalid")
@@ -291,9 +291,24 @@ def _admit_operation(store, name):
     receipts = operation_receipts(store)
     if len(receipts) >= MAX_OPERATIONS:
         raise ValueError("product_operation_retention_limit")
-    for receipt in receipts:
-        if receipt["status"] == "started":
-            raise ValueError("product_operation_recovery_required")
+    if any(receipt["status"] == "started" for receipt in receipts):
+        _resume_prepare_query(store, name, resume_revision)
+
+
+def _resume_prepare_query(store, name, revision):
+    """Unblock only a killed query command from the same operator revision."""
+    started = started_receipts(store)
+    (receipt, value), *others = started.items()
+    if (
+        others
+        or name != "prepare-query"
+        or value["operation"] != name
+        or value["source_revision"] != revision
+    ):
+        raise ValueError("product_operation_recovery_required")
+    # The product lock proves the original process exited. Catalog recovery
+    # independently validates its identity, journal and client-free runtime.
+    close_interrupted(store, receipt, value)
 
 
 @contextmanager
@@ -346,7 +361,7 @@ def operation(store: StateStore, name: str, revision: str):
     """Leave a started receipt on SIGKILL; failures never become success
     receipts.
     """
-    _admit_operation(store, name)
+    _admit_operation(store, name, resume_revision=revision)
     receipt = "op-" + uuid.uuid4().hex + ".json"
     value = {
         "schema_version": 1,
