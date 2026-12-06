@@ -668,6 +668,41 @@ class FormatConditionAcceptanceTests(unittest.TestCase):
 AT = "2026-12-05T12:00:00Z"
 
 
+class RankedIndex(ConversationFixture):
+    """An index of ranked datasets that excludes, during recall, the
+    withdrawn IDs a retrieve request names."""
+
+    def __init__(self, count):
+        super().__init__()
+        template = report("氣候", count=1)["results"][0]
+        self.rows = []
+        for number in range(1, count + 1):
+            name = f"ranked-{number}"
+            self.rows.append(
+                {
+                    **deepcopy(template),
+                    "dataset_id": f"00000000-0000-4000-8000-{number:012d}",
+                    "name": name,
+                    "title": f"第 {number} 名的氣候資料",
+                    "url": "https://data.depositar.io/dataset/" + name,
+                    "rank_fusion_score": 1.0 / number,
+                }
+            )
+
+    async def call(self, operation, payload, timeout):
+        if operation != "retrieve":
+            return await super().call(operation, payload, timeout)
+        self.calls.append((operation, deepcopy(payload), timeout))
+        excluded = set(payload.get("withdrawn", ()))
+        value = report(payload["query"], conditions=payload["conditions"])
+        value["results"] = [
+            deepcopy(row)
+            for row in self.rows
+            if row["dataset_id"] not in excluded
+        ][: payload["top_k"]]
+        return value
+
+
 class WithdrawalTests(unittest.TestCase):
     def setUp(self):
         root = tempfile.TemporaryDirectory()
@@ -695,6 +730,8 @@ class WithdrawalTests(unittest.TestCase):
         )
 
     def test_withdrawn_datasets_never_reach_cards_or_condition_checks(self):
+        # This index ignores the exclusion, as when a dataset is withdrawn
+        # after recall; the final recheck must still remove it.
         before = self.fixture.turn(top_k=5).json()["search"]["cards"]
         withdrawn = before[0]["dataset_id"]
         self.withdraw(withdrawn)
@@ -721,6 +758,32 @@ class WithdrawalTests(unittest.TestCase):
         self.assertEqual(
             {"version": 1, "count": 1},
             {key: version["eligibility"][key] for key in ("version", "count")},
+        )
+
+    def test_withdrawn_top_candidates_leave_full_eligible_results(self):
+        # Twenty withdrawn datasets rank first, as many as the largest
+        # candidate request; public datasets follow them.
+        backend = RankedIndex(30)
+        fixture = ConversationHTTPFixture(
+            self, backend, eligibility_root=self.root
+        )
+        withdrawn = [row["dataset_id"] for row in backend.rows[:20]]
+        self.withdraw(*withdrawn)
+        response = fixture.turn(top_k=5)
+        self.assertEqual(200, response.status_code, response.text)
+        value = response.json()["search"]
+        self.assertEqual(
+            [row["dataset_id"] for row in backend.rows[20:25]],
+            [card["dataset_id"] for card in value["cards"]],
+        )
+        self.assertEqual(10, value["candidate_count"])
+        self.assertEqual(
+            [sorted(withdrawn)],
+            [
+                payload["withdrawn"]
+                for operation, payload, _ in backend.calls
+                if operation == "retrieve"
+            ],
         )
 
     def test_unreadable_or_unmounted_list_fails_closed(self):

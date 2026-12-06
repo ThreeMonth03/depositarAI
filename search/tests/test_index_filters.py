@@ -7,6 +7,7 @@ import itertools
 from operator import ge, gt, le, lt
 import unittest
 
+from search.eligibility import MAX_DATASETS
 from search.planning import index_filters as index
 from search.api.retrieval import query as compiler
 from search.planning.predicates import classify, project
@@ -245,6 +246,48 @@ class IndexFilterTests(unittest.TestCase):
                 nested = vector["query"]["bool"]["must"][0]["nested"]
                 self.assertEqual(
                     nested["query"]["knn"][index.VECTOR_FIELD]["filter"], filt
+                )
+
+    def test_withdrawn_urls_are_excluded_in_every_filter_copy(self):
+        urls = [f"https://data.depositar.io/dataset/d-{n}" for n in range(4)]
+        args = ("水質", {"formats": formats(["CSV"])}, "a" * 64)
+        plain = compiler.retrieval_query(*args, branch="lexical")
+        self.assertNotIn("must_not", plain["query"]["bool"]["filter"][0])
+        lexical = compiler.retrieval_query(
+            *args, branch="lexical", withdrawn_urls=urls[2:]
+        )
+        vector = compiler.retrieval_query(
+            *args, branch="vector", vector=[0.1] * 768, withdrawn_urls=urls[2:]
+        )
+        nested = vector["query"]["bool"]["must"][0]["nested"]
+        copies = (
+            lexical["query"]["bool"]["filter"][0],
+            vector["query"]["bool"]["filter"][0],
+            nested["query"]["knn"][index.VECTOR_FIELD]["filter"],
+        )
+        for filt in copies:
+            self.assertEqual(
+                filt["bool"]["must_not"],
+                [{"terms": {"url": urls[2:]}}],
+            )
+            self.assertEqual(
+                [
+                    evaluate(
+                        {"bool": {"must_not": filt["bool"]["must_not"]}},
+                        {"url": url},
+                    )
+                    for url in urls
+                ],
+                [True, True, False, False],
+            )
+        for invalid in (
+            [""],
+            [None],
+            ["https://data.depositar.io/dataset/d"] * (MAX_DATASETS + 1),
+        ):
+            with self.assertRaises(ValueError):
+                compiler.retrieval_query(
+                    *args, branch="lexical", withdrawn_urls=invalid
                 )
 
     def test_file_years_agree_in_both_prefilters_and_the_recheck(self):

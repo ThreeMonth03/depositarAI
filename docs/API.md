@@ -172,6 +172,7 @@ AND 合併，卡片的 `condition_parts` 另列 `extensions`。
 需要澄清時，使用對話層的 `status`、`message` 與 `reason`；不另在檢索結果保存
 澄清或答案物件。是否提供生成式回答等功能，由 `/v1/version` 的功能旗標表示。
 每次搜尋都透過 OpenSearch 進行文字及向量檢索，兩路使用相同的時間與格式條件，
+也都排除[撤下](development/DATA_FRESHNESS.md#撤下清單)的資料集，
 再以 Haystack RRF 合併候選。成功套用條件時，`filter_scope` 為 `index_prefilter`；
 沒有條件時為 `none`。每路檢索及合併候選都有上限，不能宣稱找齊所有符合條件的
 資料。`condition_counts` 只計本輪候選，不能當成整個 catalog 的命中數。

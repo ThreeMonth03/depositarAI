@@ -161,6 +161,14 @@ class RetrievalEngine:
         )
 
     async def retrieve_candidates(self, request, result, call):
+        """Retrieve candidates that exclude withdrawn datasets at recall.
+
+        Both index branches exclude the current withdrawal list, so
+        withdrawn datasets never take candidate slots that eligible ones
+        would fill.
+
+        :raises EligibilityError: when the withdrawal list cannot be read.
+        """
         conditions = executable_conditions(result["parsed_conditions"])
         maximum = self.candidate_limit(request)
         envelope = await call(
@@ -169,6 +177,7 @@ class RetrievalEngine:
                 "query": normalize_query(request.query),
                 "top_k": maximum,
                 "conditions": conditions,
+                "withdrawn": sorted(withdrawals(self.settings).ids),
             },
             25,
         )
@@ -266,8 +275,9 @@ class RetrievalEngine:
         return found
 
     def without_withdrawn(self, found):
-        """Drop withdrawn datasets before conditions and reranking, so no
-        card, excerpt, overview or browser export can include them.
+        """Recheck retrieved candidates against the list read again now,
+        before conditions and reranking, so no card, excerpt, overview or
+        browser export includes a dataset withdrawn during the request.
 
         :raises EligibilityError: when the withdrawal list cannot be read.
         """
