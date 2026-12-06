@@ -37,6 +37,7 @@ from search.api.conversation.engine import (
 )
 from search.planning.predicates import FORMATS, FormatName
 from search.api.shared.admission import Busy
+from search.api.conversation.time import RELATIVE_POLICY
 from search.api.conversation.worker import PROMPT as PLANNER_PROMPT
 from search.api.conversation.worker import plan as worker_plan
 from search.tests.fixtures import (
@@ -159,6 +160,19 @@ class CueTests(unittest.TestCase):
             ("new_search", "海溫", "clear"),
             (example["action"], example["topic"], example["time"]),
         )
+
+    def test_planner_applies_an_explicit_future_year_as_coverage(self):
+        example = prompt_example("找2040年的都市計畫資料")
+        self.assertEqual(
+            ("new_search", "都市計畫", {"start": "2040", "end": "2040"}),
+            (example["action"], example["topic"], example["time"]),
+        )
+        self.assertIn(
+            "Never clarify or reject an absolute date only", PLANNER_PROMPT
+        )
+        # Only relative future dates (明年) are clarified.
+        self.assertNotIn("vague recency, future dates", RELATIVE_POLICY)
+        self.assertIn("relative future dates (明年", RELATIVE_POLICY)
 
     def test_every_planner_example_is_a_valid_model_plan(self):
         examples = [
@@ -1357,6 +1371,16 @@ class ConversationHTTPTests(unittest.TestCase):
         self.backend.calls.clear()
         self.send(query="隨便")
         self.assertEqual("scope", self.backend.calls[0][0])
+
+    def test_explicit_future_year_is_applied_as_coverage(self):
+        # The exact year applies even if the model keeps time.
+        self.backend.plan = {**PLAN, "topic": "土地規劃"}
+        value = self.send(query="找 2035 年的土地規劃資料").json()
+        self.assertEqual("ok", value["status"], value)
+        self.assertEqual(
+            ("土地規劃", {"start": "2035", "end": "2035"}),
+            (value["state"]["topic"], value["state"]["time"]),
+        )
 
     def test_rejection_stops_before_planner(self):
         self.backend.scope = {"decision": "unsafe"}

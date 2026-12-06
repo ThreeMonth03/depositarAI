@@ -54,6 +54,11 @@ PROMPT = (
     "time: DATA COVERAGE, never publication/update/creation date. Gregorian\n"
     "YYYY[-MM[-DD]], inclusive overlap. Convert explicit ROC years with "
     "+1911.\n"
+    "An explicit future year or date (2035年) is valid coverage for plans, "
+    "projections\n"
+    "or scenarios: apply it as time. Never clarify or reject an absolute "
+    "date only\n"
+    "because it is in the future.\n"
     "For ABSOLUTE civil dates use {start,end}, with\n"
     'at least one non-null endpoint. Otherwise use the string "keep" or '
     '"clear".\n'
@@ -204,6 +209,10 @@ PROMPT = (
     'Empty state + "2022年的澎湖古蹟資料" ->\n'
     '{"action":"new_search","topic":"澎湖古蹟",'
     '"time":{"start":"2022","end":"2022"},"formats":"keep",'
+    '"extensions":"keep","reason":"none"}\n'
+    'Empty state + "找2040年的都市計畫資料" (future coverage) ->\n'
+    '{"action":"new_search","topic":"都市計畫",'
+    '"time":{"start":"2040","end":"2040"},"formats":"keep",'
     '"extensions":"keep","reason":"none"}\n'
     'Current forest topic + "改成JSON格式" ->\n'
     '{"action":"refine","topic":null,"time":"keep","formats":'
