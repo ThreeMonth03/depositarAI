@@ -20,6 +20,7 @@ import httpx
 
 from search.tests.asgi_client import ASGITestClient
 from search.api.conversation.contract import (
+    BrowserTurnResponse,
     SearchState,
     TurnRequest,
     TurnResponse,
@@ -115,6 +116,10 @@ class WebHTTPTests(unittest.TestCase):
         value = response.json()
         self.assertEqual(value["version"], 1)
         self.assertEqual(value["context_used"]["timezone"], "Asia/Taipei")
+        # The upstream reply had a plan; the browser reply, which release
+        # acceptance reads with this model, does not.
+        self.assertNotIn("plan", value["result"])
+        BrowserTurnResponse.model_validate(value["result"])
         self.assertEqual(
             self.store.get(self.token).state.formats.model_dump(),
             formats(["CSV"]),

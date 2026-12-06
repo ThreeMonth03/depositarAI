@@ -170,6 +170,10 @@ class RetrievalEngine:
                 )
             order, scores = validate_ranking(ranked, len(found.rows))
             if scores is not None:
+                result["_scores"] = {
+                    found.rows[i]["dataset_id"]: score
+                    for i, score in enumerate(scores)
+                }
                 result["_relevant"] = {
                     found.rows[i]["dataset_id"]
                     for i, score in enumerate(scores)
@@ -232,6 +236,7 @@ class RetrievalEngine:
                 "not_checked": 0,
             },
             "relevant_count": None,
+            "rerank_scores": None,
         }
 
         async def call(stage, payload, timeout):
@@ -252,6 +257,7 @@ class RetrievalEngine:
             result.pop("_condition_states", None)
             result.pop("_condition_parts", None)
             result.pop("_relevant", None)
+            result.pop("_scores", None)
             result["timing_ms"]["total"] = round(
                 (time.monotonic() - start) * 1000, 3
             )
@@ -282,7 +288,6 @@ class RetrievalEngine:
             return finish()
         found = await self.rerank_candidates(request, result, found, call)
         states = result.get("_condition_states", {})
-        parts = result.get("_condition_parts", {})
         relevant = result.get("_relevant")
 
         def weak(row):
@@ -300,11 +305,25 @@ class RetrievalEngine:
         )[: request.top_k]
         if relevant is not None:
             result["relevant_count"] = sum(not weak(row) for row in rows)
-        found = ValidatedSearch(tuple(rows), found.query_sha256)
+        self.label_cards(
+            result, ValidatedSearch(tuple(rows), found.query_sha256)
+        )
+        return finish()
+
+    @staticmethod
+    def label_cards(result, found):
+        """Write the cards with their condition labels and, when the
+        reranker reported them, their scores in card order."""
+        states = result.get("_condition_states", {})
+        parts = result.get("_condition_parts", {})
         result["cards"] = found.cards()
         for card in result["cards"]:
             card["condition_status"] = states.get(
                 card["dataset_id"], "not_checked"
             )
             card["condition_parts"] = parts.get(card["dataset_id"], {})
-        return finish()
+        scores = result.get("_scores")
+        if scores is not None:
+            result["rerank_scores"] = [
+                scores[card["dataset_id"]] for card in result["cards"]
+            ]

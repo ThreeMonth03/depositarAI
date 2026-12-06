@@ -202,17 +202,35 @@ class ConversationRetrievalTests(unittest.TestCase):
             flags = [i in unknown for i in group]
             self.assertEqual(flags, sorted(flags))
         self.assertEqual("applied", search["rerank_status"])
+        # Each card keeps the score the reranker gave its passage.
+        expected = {
+            key: RELEVANCE_FLOOR - 1 - i if i % 3 == 2 else 5.0 - i
+            for i, key in enumerate(order)
+        }
+        self.assertEqual([expected[i] for i in ids], search["rerank_scores"])
+        valid = RetrievalResponse.model_validate(search).model_dump()
+        for change in (
+            {"rerank_scores": search["rerank_scores"][:-1]},
+            {"relevant_count": count - 1},
+            {"rerank_scores": [float("nan")] * len(ids)},
+            {"rerank_scores": [float("inf")] * len(ids)},
+        ):
+            with self.subTest(change=sorted(change)):
+                with self.assertRaises(ValueError):
+                    RetrievalResponse.model_validate({**valid, **change})
 
     def test_unscored_or_failed_reranking_reports_no_relevance(self):
         response = self.fixture.turn()
         self.assertEqual(response.status_code, 200, response.text)
         self.assertIsNone(response.json()["search"]["relevant_count"])
+        self.assertIsNone(response.json()["search"]["rerank_scores"])
         self.assertEqual("applied", response.json()["search"]["rerank_status"])
         self.backend.fail = "rerank"
         response = self.fixture.turn()
         self.assertEqual(response.status_code, 200, response.text)
         search = response.json()["search"]
         self.assertIsNone(search["relevant_count"])
+        self.assertIsNone(search["rerank_scores"])
         self.assertEqual("fallback", search["rerank_status"])
         valid = dict(search, rerank_status="applied", relevant_count=0)
         RetrievalResponse.model_validate(valid)

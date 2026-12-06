@@ -233,6 +233,45 @@ class TurnResponse(StrictModel):
     timing_ms: dict[str, float] = Field(default_factory=dict)
     revision: str
     notices: list[str] = Field(default_factory=list, max_length=4)
+    # The validated plan behind this reply: the one applied to the state,
+    # or the model's own reject/clarify decision; null when a rule or
+    # failure ended the turn before a plan was used. Only the website trace
+    # keeps it.
+    plan: TurnPlan | None = None
+
+    @model_validator(mode="after")
+    def search_has_its_plan(self):
+        if self.status == "ok" and (
+            self.plan is None
+            or self.plan.action not in {"new_search", "refine"}
+        ):
+            raise ValueError("search result needs its executed plan")
+        return self
+
+
+# Fields only the website's consented trace keeps, in model_dump(exclude=)
+# form; the website removes them before replying to the browser.
+TRACE_ONLY = {"plan": True, "search": {"rerank_scores": True}}
+
+
+class BrowserTurnResponse(TurnResponse):
+    """A turn as the website returns it to the browser."""
+
+    @model_validator(mode="before")
+    @classmethod
+    def without_trace_fields(cls, value):
+        search = value.get("search") if isinstance(value, dict) else None
+        if isinstance(value, dict) and (
+            "plan" in value
+            or (isinstance(search, dict) and "rerank_scores" in search)
+        ):
+            raise ValueError("trace-only field in a browser reply")
+        return value
+
+    @model_validator(mode="after")
+    def search_has_its_plan(self):
+        # Replaces the API's rule: the website removed the plan.
+        return self
 
 
 DatasetId = Annotated[

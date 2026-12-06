@@ -466,7 +466,7 @@ class ConversationHTTPTests(unittest.TestCase):
         )
         self.assertFalse(version["persistent_memory"])
         self.assertFalse(version["generated_answers"])
-        self.assertEqual(version["conversation_contract_version"], 7)
+        self.assertEqual(version["conversation_contract_version"], 8)
 
     def test_ready_failure_does_not_echo_or_become_cached_success(self):
         self.backend.fail = "ready"
@@ -525,6 +525,17 @@ class ConversationHTTPTests(unittest.TestCase):
             value["search"]["cards"][statuses.index("unknown")]["dataset_id"],
             IDS[0],
         )
+        # The reply carries the plan it applied, and replaying it on the
+        # request's state gives the reply's state.
+        plan = TurnPlan.model_validate(value["plan"])
+        self.assertEqual(
+            ("refine", include("CSV")),
+            (plan.action, plan.model_dump()["formats"]),
+        )
+        before = SearchState.model_validate(
+            {"topic": "氣候", "time": {"start": "2025", "end": "2025"}}
+        )
+        self.assertEqual(value["state"], plan.apply(before).model_dump())
 
     def test_rejection_stops_before_planner(self):
         self.backend.scope = {"decision": "unsafe"}
@@ -532,6 +543,7 @@ class ConversationHTTPTests(unittest.TestCase):
         self.assertEqual(value["status"], "rejected")
         self.assertEqual(value["state"]["topic"], "氣候")
         self.assertEqual(len(self.backend.calls), 1)
+        self.assertIsNone(value["plan"])
 
     def test_clarification_does_not_mutate_or_retrieve(self):
         self.backend.plan = {
@@ -545,6 +557,10 @@ class ConversationHTTPTests(unittest.TestCase):
         self.assertEqual(value["state"]["topic"], "氣候")
         self.assertIsNone(value["search"])
         self.assertEqual(len(self.backend.calls), 2)
+        self.assertEqual(
+            ("clarify", "ambiguous_time"),
+            (value["plan"]["action"], value["plan"]["reason"]),
+        )
 
     def test_spatial_clarification_after_scope_does_not_reach_planner(self):
         value = self.send(
@@ -588,11 +604,11 @@ class ConversationHTTPTests(unittest.TestCase):
         self.assertNotIn("scope", [c[0] for c in self.backend.calls])
 
     def test_failures_do_not_commit_plan(self):
-        for stage in (
-            "scope",
-            "conversation_plan",
-            "retrieve",
-            "condition_states",
+        for stage, planned in (
+            ("scope", False),
+            ("conversation_plan", False),
+            ("retrieve", True),
+            ("condition_states", True),
         ):
             self.backend.fail = stage
             self.backend.plan = {
@@ -604,6 +620,8 @@ class ConversationHTTPTests(unittest.TestCase):
             self.assertEqual(response.status_code, 503)
             self.assertEqual(response.json()["state"]["topic"], "河川")
             self.assertNotIn("private error", response.text)
+            # A failure after the plan applied reports it, uncommitted.
+            self.assertEqual(planned, response.json()["plan"] is not None)
 
     def test_worker_error_envelope_never_reaches_retrieval(self):
         self.backend.plan = {"error": "planner_incomplete"}

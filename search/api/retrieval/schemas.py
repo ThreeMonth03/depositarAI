@@ -11,13 +11,14 @@ from search.catalog.resources import (
     validate_resource_context,
 )
 
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import Field, field_validator, model_validator
 
 
 from search.planning.clock import normalize_context
 from search.planning.predicates import FormatName, combine, validate_conditions
+from search.reranker.contract import RELEVANCE_FLOOR
 from .metadata import validate_temporal_coverage
 from ..shared.schemas import StrictModel
 
@@ -214,6 +215,11 @@ class RetrievalResponse(StrictModel):
     # The first relevant_count cards reach the reranker's relevance floor;
     # null when no reranker scores were applied.
     relevant_count: int | None = Field(ge=0, le=20)
+    # Reranker score of each card, in card order; null when the reranker
+    # reported none. Only the website trace keeps them.
+    rerank_scores: (
+        list[Annotated[float, Field(allow_inf_nan=False)]] | None
+    ) = Field(default=None, max_length=20)
 
     @model_validator(mode="after")
     def relevance_needs_applied_scores(self):
@@ -222,6 +228,13 @@ class RetrievalResponse(StrictModel):
             or self.relevant_count > len(self.cards)
         ):
             raise ValueError("relevant count disagrees with ranking")
+        scores = self.rerank_scores
+        if scores is not None and (
+            len(scores) != len(self.cards)
+            or self.relevant_count
+            != sum(score >= RELEVANCE_FLOOR for score in scores)
+        ):
+            raise ValueError("rerank scores disagree with ranking")
         return self
 
     @model_validator(mode="after")

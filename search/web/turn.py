@@ -8,6 +8,7 @@ from rest_framework.response import Response
 from search.api.conversation.contract import (
     MAX_OVERVIEW_DATASETS,
     OverviewRequest,
+    TRACE_ONLY,
     TurnRequest,
 )
 from search.api.shared.admission import Busy
@@ -61,7 +62,8 @@ async def admitted_turn(payload, session, upstream, trace, context, problem):
             response = Response(
                 {
                     "version": session.version,
-                    "result": result.model_dump(),
+                    # Plan and scores serve consented traces only.
+                    "result": result.model_dump(exclude=TRACE_ONLY),
                     "context_used": normalize_context(context),
                 }
             )

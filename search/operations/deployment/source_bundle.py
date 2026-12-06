@@ -102,6 +102,7 @@ WEB_CONTRACT = (
     | _paths(
         "search/planning/", "__init__.py clock.py contract.py predicates.py"
     )
+    | _paths("search/reranker/", "__init__.py contract.py")
 )
 API = (
     _paths(
@@ -175,8 +176,8 @@ API_PATTERNS = (
 RECIPES = {
     "conversation-api": {
         "dockerfile": "deploy/docker/api/Dockerfile",
-        "dockerfile_sha256": "83b8943c79bdf018da98c731300d2d51"
-        "d0d5924900afd7cbf7a40e00ecb97004",
+        "dockerfile_sha256": "bbc2e6ea211327505f1589dff2d9a475"
+        "8f1ff046b61b4998a12b7d6c101fa46f",
         "dockerignore_sha256": "b739467379e2df4a5a65da51bd394055"
         "49bd8c3bf9575d5debac97a9e040af8d",
         "bases": (PYTHON_BASE,),
@@ -197,10 +198,10 @@ RECIPES = {
     },
     "web": {
         "dockerfile": "deploy/docker/web/Dockerfile",
-        "dockerfile_sha256": "9180b2457b8a0dd89a4b7768cce89029"
-        "a35f9104e80347ce12e870548dfb662f",
-        "dockerignore_sha256": "6afc05da9bd76d10b8f13289bcaf5cbf"
-        "fd5c29a43ee9436ddb50e4273f815e8f",
+        "dockerfile_sha256": "5d1d64a61a024acd3a3b27061a1d671d"
+        "b42eda85df8b1b84f3de361fda93b1f6",
+        "dockerignore_sha256": "e829619eb2a0ef5dc404949fedf45bae"
+        "1d8399910990cefb849a03d4521f41eb",
         "bases": (PYTHON_BASE,),
         "inputs": WEB_CONTRACT
         | HTTP

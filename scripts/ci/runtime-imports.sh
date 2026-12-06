@@ -123,6 +123,13 @@ if role == "web":
         assert (
             path.relative_to(search_root / "trace").as_posix() in allowed_traces
         ), "offline trace code in web image"
+    # The website validates reranker scores; it never runs the model.
+    for path in (search_root / "reranker").rglob("*"):
+        assert not path.is_symlink(), "linked reranker code in web image"
+        assert (
+            path.relative_to(search_root / "reranker").as_posix()
+            in {"__init__.py", "contract.py"}
+        ), "reranker runtime in web image"
 
 if role == "catalog-admin":
     for relative in ("api", "web", "catalog/query.py", "catalog/client.py"):

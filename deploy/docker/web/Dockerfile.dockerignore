@@ -43,6 +43,10 @@ search/planning/**
 !search/planning/clock.py
 !search/planning/contract.py
 !search/planning/predicates.py
+!search/reranker/
+search/reranker/**
+!search/reranker/__init__.py
+!search/reranker/contract.py
 !search/operations/
 search/operations/**
 !search/operations/__init__.py

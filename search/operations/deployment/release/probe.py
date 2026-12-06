@@ -317,7 +317,7 @@ _WEB_ACCEPTANCE_SCRIPT = (
 import re
 from urllib.parse import urlsplit
 from search.api.conversation.contract import (
-    MAX_OVERVIEW_DATASETS, OverviewSentence, TurnResponse,
+    MAX_OVERVIEW_DATASETS, BrowserTurnResponse, OverviewSentence,
 )
 from search.api.retrieval.schemas import ContextUsed
 
@@ -391,7 +391,7 @@ def turn(token, query, version):
     ):
         raise ValueError("turn")
     context = ContextUsed.model_validate(value["context_used"])
-    result = TurnResponse.model_validate(value["result"])
+    result = BrowserTurnResponse.model_validate(value["result"])
     search = result.search
     if (
         context.timezone != "Asia/Taipei"
