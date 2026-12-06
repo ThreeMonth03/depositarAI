@@ -59,7 +59,10 @@ export type SearchConditions = {
   extensions?: ExtensionCondition | null;
 };
 export type TurnResult = {
-  status: "ok" | "rejected" | "clarification_required" | "unavailable";
+  // degraded: the service was busy, so a plain search of the latest text ran
+  // with no conditions, reranking or overview; the conditions are unchanged.
+  status:
+    "ok" | "rejected" | "clarification_required" | "unavailable" | "degraded";
   message: string;
   state: SearchState;
   reason: string;
@@ -327,9 +330,14 @@ function conditionCounts(value: unknown): boolean {
 function result(value: unknown): boolean {
   return (
     record(value) &&
-    ["ok", "rejected", "clarification_required", "unavailable"].includes(
-      value.status as string,
-    ) &&
+    [
+      "ok",
+      "rejected",
+      "clarification_required",
+      "unavailable",
+      "degraded",
+    ].includes(value.status as string) &&
+    (value.status !== "degraded" || value.search !== null) &&
     typeof value.message === "string" &&
     typeof value.revision === "string" &&
     state(value.state) &&

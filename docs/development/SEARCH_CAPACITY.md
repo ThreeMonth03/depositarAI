@@ -6,21 +6,24 @@
 ## 容量模型
 
 GPU 上的規劃模型與 reranker 是瓶頸。每個 API process 一次只執行一輪搜尋；
-其他搜尋在 API 內一條有上限的隊伍中等待，依到達順序輪流執行。
+其他搜尋在 API 內一條有上限的隊伍中等待，依到達順序輪流執行。隊伍收不下或等太久的
+搜尋改做一般搜尋（`degraded`）：只用 CPU 上的關鍵字與向量檢索，不經 GPU。
 
 ```mermaid
 flowchart LR
     B[瀏覽器] -->|搜尋 429 busy：自動重試，公眾入口退回額度| W[網站 BFF]
-    W -->|X-Depositar-Client| Q[API 等待隊伍]
+    W -->|X-Depositar-Client／Client-Network| Q[API 等待隊伍]
     Q -->|一次一輪| G[GPU 模型與 reranker]
+    Q -->|收不下或等太久| P[一般搜尋：BM25 與向量，CPU]
 ```
 
 | 項目 | 預設 | 行為 |
 |---|---|---|
 | 同時執行 | 1 輪 | 由 `SEARCH_SLOTS` 決定，未經量測不調高。 |
-| 等待位置 | 4 個 | 每個 client 最多占一個位置（排隊或執行中），所以先到先處理就是各 client 輪流。 |
+| 等待位置 | 4 個 | 每個 client 最多占一個位置（排隊或執行中）；入口回報來源網段時，同一網段也只占一個等待位置。先到先處理，所以各 client、各網段輪流。 |
 | 等待上限 | 30 秒 | 計入原本 120 秒的搜尋總期限；BFF 125 秒、代理 130 秒、瀏覽器 135 秒的期限不變。 |
-| 超過上限 | 429 `busy` | 隊伍已滿或同一 client 已有搜尋在排隊／執行時立即回 429；等待逾時也回 429。都附 `Retry-After`。 |
+| 超過上限 | 一般搜尋 | 隊伍已滿、同一 client 已有搜尋在排隊／執行、同一網段已有搜尋在排隊，或等待逾時時，立即改做一般搜尋，回 200 與 `status: "degraded"`。 |
+| 一般搜尋 | 2 輪 | `PLAIN_SEARCH_SLOTS`；只用原文查詢，不套條件、不重新排序、不產生 AI 摘要，也不改變搜尋條件。若這輪只是回答「是」確認起訖順序，或只表示不限時間，改搜被回答的原句（確認起訖時已排好順序），不只搜「是」這類字。滿了才回 429 `busy`（附 `Retry-After`）。 |
 | `Retry-After` | 2～30 秒 | 近期每輪搜尋秒數的加權平均，無條件進位；尚無紀錄時為 2 秒。 |
 | 網站 BFF | 不排隊 | 只限制同時開著的上游請求（預設 10 個），避免超過 API server 的 16 個連線；其餘交給 API 判斷，不會兩層排隊。 |
 
@@ -28,7 +31,7 @@ flowchart LR
 約等 *k*·*t* 秒才開始。以 *t* ≈ 7 秒為例，第 4 個等待位置約等 28 秒，接近等待上限。
 
 有人持續送搜尋時，另一個 client 的搜尋最多排在每個其他 client 各一輪之後：
-最晚 30 秒內開始，否則收到附等待提示的 429；開始後仍受 120 秒總期限約束。
+最晚 30 秒內開始，否則改收到一般搜尋結果；開始後仍受 120 秒總期限約束。
 只有一個 client 持續送搜尋時，另一個 client 通常只需等它目前那一輪，
 約一輪搜尋的時間後開始。
 
@@ -47,8 +50,14 @@ AI 摘要另有一個不排隊的名額；每輪搜尋最多一次摘要，所�
 - 私有模式：沒有入口身分，以每個搜尋 session 的隨機 id 計算，每個 session 一個位置。
 - API 看不到 subject 或 session token；BFF 重啟後產生的鍵與先前無關。
 
-瀏覽器送來的同名 header 不會轉送；BFF 自己建立上游請求，私有 API 只接受帶 service key
-的呼叫。沒有這個 header 的可信直接呼叫（例如 release probe）共用同一個位置。
+公眾入口另以 `X-Depositar-Client-Network` 告訴 BFF 來源網段，值是標準寫法的 CIDR，
+例如 `203.0.113.0/24` 或 `2001:db8:abcd:1200::/56`。BFF 只在入口金鑰驗證通過時採用它，
+格式不符或重複就拒絕這個請求（401）；再以同一把亂數金鑰把網段算成 HMAC，用同名 header
+送給 API，所以 API 看不到位址。同一網段的多個 owner 只占一個等待位置。私有模式不讀這個
+header，行為與先前相同。
+
+瀏覽器送來的同名 header 不會轉送：APISIX 會先刪掉，BFF 自己建立上游請求，私有 API 只接受
+帶 service key 的呼叫。沒有 client header 的可信直接呼叫（例如 release probe）共用同一個位置。
 
 限制：公平性只和身分一樣可靠。更換 cookie 的訪客會得到新的 owner，須由入口的限速與
 共用池額度約束；私有模式下開多個 session 的 client 也會占多個位置。隊伍只在單一 API
@@ -59,7 +68,8 @@ process 內有效，多個 worker 或 release 不共用同一條隊伍。
 | 情況 | 畫面 |
 |---|---|
 | 在 API 隊伍中等待 | 與搜尋中相同的進度畫面；超過 10 秒提示「同時搜尋的人較多時會依序處理」。 |
-| 收到 429 `busy` | 私有模式與公眾入口相同：顯示「正在等候搜尋名額」及預計幾秒後自動重試；同一請求最多自動重送 3 次，每次最多等 15 秒，從送出起算 60 秒內停止。 |
+| 隊伍收不下或等太久 | 回覆「目前使用人數多，先顯示一般搜尋結果；條件與 AI 摘要暫不套用，原搜尋條件維持不變。」結果上方標示「一般搜尋」與保留的條件，不顯示 AI 摘要。這輪計入額度與 20 輪上限。 |
+| 收到 429 `busy`（一般搜尋也已滿） | 私有模式與公眾入口相同：顯示「正在等候搜尋名額」及預計幾秒後自動重試；同一請求最多自動重送 3 次，每次最多等 15 秒，從送出起算 60 秒內停止。 |
 | 自動重試後仍忙碌 | 顯示忙碌說明、倒數與「重試這次搜尋」，條件不變。 |
 | AI 摘要忙碌 | 所有模式都自動重試（摘要請求不計額度），之後才顯示「再試一次」。 |
 
@@ -79,6 +89,7 @@ process 內有效，多個 worker 或 release 不共用同一條隊伍。
 | `SEARCH_SLOTS` | `search/api/shared/admission.py` | 調高前先在測試站量測 GPU 記憶體、延遲與錯誤率。 |
 | `SEARCH_WAITING` | 同上 | 位置數 × 一輪秒數應約等於等待上限，否則後段位置常會逾時。 |
 | `SEARCH_WAIT_SECONDS` | 同上 | 必須明顯小於 `TURN_DEADLINE_S`，保留足夠的執行時間。 |
+| `PLAIN_SEARCH_SLOTS` | 同上 | 一般搜尋同時執行的上限，用來限制 OpenSearch 與 CPU embedding 的負載。 |
 | `TURN_DEADLINE_S` | `search/api/conversation/engine.py` | 從抵達 API 起算；要低於 BFF 的 125 秒上游期限。 |
 | `WAIT_SECONDS` | `search/api/shared/readiness.py` | 加上 25 秒 backend 期限須小於 readiness 請求的 30 秒。 |
 | `UPSTREAM_TURNS` | `search/web/app.py` | 預設為 API 可接受數量的兩倍；與 readiness、摘要合計須低於 API 的 16 個連線。 |
@@ -111,9 +122,10 @@ python3 scripts/measure_search_capacity.py \
 
 | 欄位 | 意義 |
 |---|---|
-| `completed_per_minute` | 每分鐘完成的 HTTP 200 搜尋（含澄清與拒絕回覆）。 |
+| `completed_per_minute` | 每分鐘完成的 HTTP 200 搜尋（含澄清與拒絕回覆，不含一般搜尋）。 |
 | `latency_seconds` | 完成搜尋從送出到收到回應的 p50、p95 與最大秒數，含 API 排隊；429 之後的等待另計為新的請求。 |
-| `rejected_429_ratio` | 429 占全部搜尋請求的比例；`outcomes` 列出各狀態與錯誤碼次數。 |
+| `rejected_429_ratio` | 429 占全部搜尋請求的比例；`outcomes` 列出各狀態與錯誤碼次數，例如 `200 degraded`。 |
+| `degraded`、`degraded_ratio`、`degraded_latency_seconds` | 改做一般搜尋的次數、比例與 p50／p95／最大秒數（含等待逾時前的排隊）。 |
 | `server_stage_median_ms` | API 回報的各階段中位數；`queue` 是排隊時間。 |
 | `slowest_stage` | 中位數最長的元件階段（不含 `queue` 與各 total），作為瓶頸的第一個檢查點。 |
 | `flood.probe` | 有人灌搜尋時另一個 client 的結果：延遲應在上面寫明的上限內，且沒有 429。 |

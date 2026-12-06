@@ -91,8 +91,8 @@ conversation API key。它不重啟模型、不重新 embedding，也不修改�
 配額計的是 HTTP turn 提交請求，**不是實測 GPU 秒數、模型呼叫數或成功搜尋數**。
 入口先在 Redis 為每條規則各計一次（預留），才把請求轉給網站，所以同時湧入的請求不會超過
 剩餘額度。只有網站證明「這輪從未開始」的 `429 busy` 會退回該請求預留的那一次；完成、
-失敗、逾時、輸入驗證錯誤、`session_busy`、版本衝突與其他回應都照常計數，建立 session
-也不退回。[退回外掛](../../search/operations/deployment/public_entry/quota_refund.lua)
+隊伍已滿時改做的一般搜尋（`degraded`）、失敗、逾時、輸入驗證錯誤、`session_busy`、版本衝突
+與其他回應都照常計數，建立 session 也不退回。[退回外掛](../../search/operations/deployment/public_entry/quota_refund.lua)
 的步驟如下：
 
 1. 入口為每個已計數的 turn 產生 128-bit 隨機 nonce，放在 `X-Depositar-Quota-Nonce`
