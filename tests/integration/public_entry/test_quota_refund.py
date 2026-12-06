@@ -173,8 +173,9 @@ admin TTL "$2live"
                 script,
                 prefix,
                 rules,
-                # A source network's key carries its address punctuation.
-                "network:2001:db8:abcd::/48:" + "b" * 64 + ":20000",
+                # A source network's key carries the HMAC the adapter names
+                # it by.
+                "network:" + "c" * 64 + ":" + "b" * 64 + ":20000",
             ]
         )
         self.assertEqual(result.returncode, 0, result.stderr[-3000:])

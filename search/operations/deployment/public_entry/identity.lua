@@ -131,6 +131,16 @@ local function challenge_subject(secret, options, signed)
         .. ":" .. signed, true)
 end
 
+-- The opaque name the quota counts a source network under, so the
+-- persistent counter store never holds a visitor's address range.
+local function network_key(network)
+    local secret = os.getenv("DEPOSITAR_GUEST_SESSION_SECRET")
+    if not hex_subject(secret) then return nil end
+    local key = derived_key(secret, "client-network")
+    local mac = key and hmac:new(key, hmac.ALGOS.SHA256)
+    return mac and mac:final(network, true)
+end
+
 local function new_guest(secret, options, challenge)
     if options.access_mode == "anonymous" then
         return challenge_subject(secret, options, challenge)
@@ -229,6 +239,8 @@ function _M.handler(options)
         end
         local network = client_network(address)
         if not network then return 503, UNAVAILABLE end
+        local counted = options.access_mode == "anonymous" and network_key(network)
+        if counted == nil then return 503, UNAVAILABLE end
         local subject, kind, status, body = principal(options, ctx)
         if not subject then return status, body end
         for _, name in ipairs({"X-ID-Token", "X-Raw-ID-Token", "X-Userinfo",
@@ -245,6 +257,7 @@ function _M.handler(options)
         set_header(ctx, "X-Depositar-Window-Seconds", options.windows.Individual)
         set_header(ctx, "X-Depositar-Quota-Bucket", options.bucket)
         set_header(ctx, "X-Depositar-Client-Network", network)
+        if counted then set_header(ctx, "X-Depositar-Network-Key", counted) end
         if options.quota_guest_pool then
             set_header(ctx, "X-Depositar-Quota-Pool-Limit",
                 kind == "guest" and options.quota_guest_pool or options.quota_user_pool)

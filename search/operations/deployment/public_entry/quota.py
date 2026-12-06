@@ -47,7 +47,8 @@ def _turn_rule(config, rule, suffix):
         ),
         "network": (
             getattr(config, "quota_per_network", None),
-            "$http_x_depositar_client_network",
+            # An HMAC of the network: Redis persists counter keys.
+            "$http_x_depositar_network_key",
         ),
         "pool": (
             "$http_x_depositar_quota_pool_limit",
@@ -86,7 +87,7 @@ def render_counter(config, *, session=False):
                 (
                     "Network",
                     config.session_per_network,
-                    "network:$http_x_depositar_client_network:",
+                    "network:$http_x_depositar_network_key:",
                 )
             )
         scopes.append(

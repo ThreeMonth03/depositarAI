@@ -771,7 +771,7 @@ class PublicEntryTests(unittest.TestCase):
         )
         self.assertTrue(
             sessions[1]["key"].startswith(
-                "network:$http_x_depositar_client_network:"
+                "network:$http_x_depositar_network_key:"
             )
         )
         for rule in sessions:

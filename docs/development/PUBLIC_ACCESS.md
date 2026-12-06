@@ -71,7 +71,7 @@ conversation API key。它不重啟模型、不重新 embedding，也不修改�
 |---|---|
 | 公開瀏覽 | 首頁、靜態素材與說明可讀；開首頁只查 `/api/access`，不建立搜尋 session |
 | AI 搜尋 | 同一組 `/api/session`、`/api/turn`、`/api/overview`；混合模式允許 guest 或已驗證 user，匿名模式只有 guest。每輪最多一次摘要，因此 turn 額度同時限制摘要次數，摘要不另計額度 |
-| 每個訪客 | 每個視窗最多 3 次 turn（匿名模式每小時 20 次）；使用獨立加密 cookie，非 IP 或瀏覽器指紋 |
+| 每個訪客 | 每個視窗最多 3 次 turn（匿名模式每小時 20 次）；身分存於獨立加密 cookie，不以 IP 或瀏覽器指紋識別訪客；匿名模式另以來源網段計數 |
 | 每個來源網段 | 僅匿名模式：同一 IPv4 /24 或 IPv6 /48 每小時最多 60 次 turn，見[匿名模式](#匿名模式挑戰綁定與來源網段) |
 | 每個帳號 | 每個視窗最多 10 次 turn；使用驗證後的 issuer + sub |
 | 訪客共用／登入者共用 | 僅混合模式：每個視窗分別最多 20／80 次，第一版不互相借用 |
@@ -141,6 +141,10 @@ Redis 中斷或 key 已過期時保留計數，只會多計、不會少計。
 Redis 使用私有 bind mount、AOF、`appendfsync always` 與 `noeviction`，讓正常重啟沿用
 計數；每次寫入同步到磁碟會增加延遲，仍需保留底層儲存的可靠性。
 不可刪除 `redis-data`、執行清空資料或改用空目錄來更新入口，否則配額狀態會遺失。
+Redis 的 key 只含額度種類、視窗編號、網站 bucket 與身分或網段的雜湊：訪客與帳號是
+subject 雜湊，匿名模式的來源網段則是以訪客 secret 推導出的金鑰對網段算出的 HMAC，
+所以 AOF 檔案不含 IP 位址或網段。每個 key 在自己的視窗結束時到期，AOF 改寫後便不再
+保留；更換訪客 secret 會讓既有網段計數改用新名稱，等同重設網段額度。
 磁碟損壞、遺失及人為清空仍須有備份／復原安排；持久化不等於異地備援。
 參考 [Redis 持久化與 fsync 語意](https://redis.io/docs/latest/operate/oss_and_stack/management/persistence/)。
 

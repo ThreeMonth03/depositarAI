@@ -51,8 +51,11 @@ local function admitted(result, label)
     assert(headers["x-depositar-access-mode"] == "anonymous", label)
     -- The challenge stays between the edge and the identity adapter.
     assert(headers["x-depositar-challenge"] == nil, label)
-    -- Exactly one client network, set by the adapter.
+    -- Exactly one client network, set by the adapter, and the opaque key the
+    -- quota counts it under.
     assert(type(headers["x-depositar-client-network"]) == "string", label)
+    assert(type(headers["x-depositar-network-key"]) == "string", label)
+    assert(#headers["x-depositar-network-key"] == 64, label)
     assert(#headers["x-depositar-subject"] == 64, label)
     return headers["x-depositar-subject"], headers
 end

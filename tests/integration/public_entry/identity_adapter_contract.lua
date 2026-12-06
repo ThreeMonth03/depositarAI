@@ -71,6 +71,8 @@ assert(#headers["x-depositar-subject"] == 64)
 assert(headers["x-depositar-turn-limit"] == "10")
 assert(headers["x-depositar-quota-pool-limit"] == "80")
 assert(headers["x-depositar-client-network"] == "192.0.2.0/24")
+-- Only the guest-only mode counts by network.
+assert(headers["x-depositar-network-key"] == nil)
 assert(headers["authorization"] == "Bearer fixture-search-token")
 assert(headers["x-id-token"] == nil and headers["cookie"] == nil)
 assert(tonumber(headers["x-depositar-individual-ttl"]) >= 1)
@@ -178,11 +180,18 @@ assert(guest(nil) == nil and headers["x-depositar-subject"] == string.rep("c", 6
 local spoofed = {["x-real-ip"] = "198.51.100.1", ["forwarded"] = "for=192.0.2.1",
     ["x-forwarded-for"] = "192.0.2.2", ["x-depositar-client-network"] = "192.0.2.0/24"}
 local produced = {}
+-- The quota counts each network under an HMAC with its own derived key.
+local network_key = sha256_mac(guest_secret, "depositar-key:client-network")
+local counted = {}
 for _, case in ipairs(assert(json.decode(os.getenv("DEPOSITAR_TEST_NETWORKS")))) do
     assert(guest(nil, case[1], spoofed) == nil, case[1])
     produced[case[1]] = headers["x-depositar-client-network"]
     assert(headers["x-depositar-client-network"] == case[2],
         case[1] .. " -> " .. tostring(headers["x-depositar-client-network"]))
+    local key = headers["x-depositar-network-key"]
+    assert(key == sha256_mac(network_key, case[2], true), case[1])
+    assert(counted[key] == nil or counted[key] == case[2], case[1])
+    counted[key] = case[2]
 end
 -- The harness hands these to the website's parser.
 print("client networks: " .. json.encode(produced))

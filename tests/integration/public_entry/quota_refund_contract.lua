@@ -72,7 +72,7 @@ local function request_var(period, network)
         http_x_depositar_principal_kind = "guest",
         http_x_depositar_subject = subject,
         http_x_depositar_quota_bucket = bucket,
-        http_x_depositar_client_network = network,
+        http_x_depositar_network_key = network,
         http_x_depositar_individual_period = period,
         http_x_depositar_network_period = period,
         http_x_depositar_pool_period = period,
@@ -178,8 +178,9 @@ reused = 0
 
 -- The guest-only mode also reserved its source network's count: each request
 -- releases its own network's key, each rule in the number of its own window.
+-- The adapter names a network by an HMAC, so no address reaches Redis.
 local anonymous = assert(json.decode(os.getenv("DEPOSITAR_TEST_ANONYMOUS_REFUND_CONF")))
-for _, network in ipairs({"203.0.113.0/24", "2001:db8:abcd::/48"}) do
+for _, network in ipairs({string.rep("c", 64), string.rep("e", 64)}) do
     -- Here the global rule counts in 10-minute windows, the others hourly.
     local global = "global:" .. bucket .. ":120003"
     local ctx = {var = request_var("20000", network)}
@@ -208,7 +209,7 @@ end
 local sessions = assert(json.decode(os.getenv("DEPOSITAR_TEST_SESSION_REFUND_CONF")))
 do
     local route = "/routes/session-create:2193716452:"
-    local network = "203.0.113.0/24"
+    local network = string.rep("c", 64)
     local global = "global:" .. bucket .. ":480"
     local ctx = {var = request_var("20000", network)}
     ctx.var.http_x_depositar_session_period = "480"

@@ -107,7 +107,7 @@ class AdapterRenderingTests(unittest.TestCase):
                     )
                 if mode == "anonymous":
                     self.assertIn(
-                        "network:$http_x_depositar_client_network:",
+                        "network:$http_x_depositar_network_key:",
                         refund["counters"][1],
                     )
                 for field in (
@@ -149,9 +149,11 @@ class AdapterRenderingTests(unittest.TestCase):
         self.assertEqual(individual["count"], "$http_x_depositar_turn_limit")
         self.assertEqual(network["count"], 60)
         self.assertEqual(total["count"], 300)
+        # Redis keeps counter keys on disk, so they name an HMAC of the
+        # network, never the network itself.
         self.assertEqual(
             network["key"],
-            "network:$http_x_depositar_client_network:"
+            "network:$http_x_depositar_network_key:"
             "$http_x_depositar_quota_bucket:$http_x_depositar_network_period",
         )
         # The network key names no principal: every guest there shares it.
