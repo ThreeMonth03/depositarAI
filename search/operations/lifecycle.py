@@ -4,6 +4,7 @@ service.
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 import os
 from pathlib import Path
 import re
@@ -50,6 +51,28 @@ def _inactive_step(report, status):
         or report.get("active_changed") is not False
     ):
         raise UpPrivateError("product_private_step_unverified")
+
+
+@contextmanager
+def _runtime_state(config):
+    """Hold the product lock with the newest runtime epoch in force.
+
+    A completed ``recover-runtime`` attests the processes that restarted
+    in recorded containers; every runtime proof then reads them as the
+    starts their records sealed.
+    """
+    from search.operations.deployment import process_identity
+    from search.operations.deployment.restart import epoch
+
+    with locked_state(config) as store:
+        try:
+            successors = epoch.in_force(store)
+        except (OSError, ValueError, TypeError, KeyError, RecursionError):
+            raise ProductLifecycleError(
+                "product_runtime_epoch_invalid"
+            ) from None
+        with process_identity.successors(successors):
+            yield store
 
 
 def revision(repo_root=ROOT):
@@ -258,6 +281,7 @@ def status(config: ProductConfig):
             "active_release": None,
             "standby_release": None,
             "candidate": None,
+            "runtime_epoch": None,
             "runtime_verified": False,
         }
     with locked_state(config) as store:
@@ -269,12 +293,26 @@ def status(config: ProductConfig):
         operations = operation_receipts(store)
         from search.operations import withdrawals
         from search.operations.deployment.images import staging
+        from search.operations.deployment.restart import epoch
 
+        runtime_epoch, reasons, superseded = epoch.status(store)
+        # A completed recovery supersedes its own earlier failed attempts.
+        names = sorted(
+            name for name in os.listdir(store.fd) if name.startswith("op-")
+        )
+        current = [
+            value
+            for name, value in zip(names, operations)
+            if name not in superseded
+            or value["operation"] != "recover-runtime"
+            or value["status"] != "failed"
+        ]
         return {
             "schema_version": 1,
-            **classify_local_state(store, operations),
+            **classify_local_state(store, current, reasons),
             "candidate": candidate,
             "operations": operations,
+            "runtime_epoch": runtime_epoch,
             "withdrawals": withdrawals.summary(store),
             "image_sources": staging.retained_sources(store),
             "runtime_verified": False,
@@ -326,7 +364,7 @@ def start_inference(
 ):
     """Start/reverify unpublished GPU services; runtime is not model warmup."""
     source_revision = revision(repo_root)
-    with locked_state(config) as store:
+    with _runtime_state(config) as store:
         return _start_inference_locked(
             config,
             store,
@@ -379,7 +417,7 @@ def start_release(
     activation.
     """
     source_revision = revision(repo_root)
-    with locked_state(config) as store:
+    with _runtime_state(config) as store:
         return _start_release_locked(
             config,
             store,
@@ -458,7 +496,7 @@ def prepare_gateway(
     routing.
     """
     source_revision = revision(repo_root)
-    with locked_state(config) as store:
+    with _runtime_state(config) as store:
         return _prepare_gateway_locked(
             config,
             store,
@@ -536,7 +574,7 @@ def activate_gateway(
 ):
     """First activation only; partial attempts require explicit recovery."""
     source_revision = revision(repo_root)
-    with locked_state(config) as store:
+    with _runtime_state(config) as store:
         return _activate_gateway_locked(
             config,
             store,
@@ -636,7 +674,7 @@ def switch_gateway(
 
     switch = step.switch_gateway
     source_revision = revision(repo_root)
-    with locked_state(config) as store:
+    with _runtime_state(config) as store:
         _require_revision(source_revision, repo_root)
         if recover is not None:
             # Close the receipt a killed switch or recovery left started.

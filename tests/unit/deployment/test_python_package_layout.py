@@ -30,6 +30,7 @@ PACKAGE_PATHS = (
     "search/operations/deployment/frontend",
     "search/operations/deployment/gateway",
     "search/operations/deployment/release",
+    "search/operations/deployment/restart",
     "search/operations/deployment/public_entry",
     "search/operations/metadata",
     "search/operations/documents",

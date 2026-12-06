@@ -14,6 +14,7 @@ product lock and the operation receipt.
 
 from __future__ import annotations
 
+from contextlib import ExitStack
 import os
 from pathlib import Path
 import re
@@ -27,6 +28,7 @@ from search.operations.deployment import runtime_docker
 from search.operations.deployment.gateway import bindings
 from search.operations.deployment.images import build as image_build
 from search.operations.deployment.release import controller as release
+from search.operations.deployment.restart import epoch as runtime_epoch
 from search.operations.shared import private_io
 from search.operations.state import (
     MAX_BYTES,
@@ -441,6 +443,7 @@ def retire_receipts(config, store):
     the activation receipt behind the current pointer, every prepare-secrets
     receipt (it forbids silently regenerating a lost API key) and the import
     receipts of the current candidate (they let staging skip a re-import).
+    Runtime epochs move with them, except the completed one in force.
     """
     receipts = {}
     for name in sorted(os.listdir(store.fd)):
@@ -486,16 +489,24 @@ def retire_receipts(config, store):
     for _fd, name in moves:
         status = receipts[name]["status"]
         counts[status] = counts.get(status, 0) + 1
-    retired = (
-        _retire(store, "receipts", moves, {"counts": counts})
-        if moves
-        else None
-    )
+    kept = len(receipts) - len(moves)
+    epochs = runtime_epoch.retirable(store)
+    record = {"counts": counts}
+    with ExitStack() as stack:
+        if epochs:
+            parent = private_io.open_child_directory(
+                store.fd, runtime_epoch.ROOT
+            )
+            stack.callback(os.close, parent)
+            moves += [(parent, name) for name in epochs]
+            record["runtime_epochs"] = epochs
+        retired = _retire(store, "receipts", moves, record) if moves else None
     return {
         "schema_version": 1,
         "status": "receipts_retired",
         "active_changed": False,
         "retired": retired,
         "counts": counts,
-        "kept": len(receipts) - len(moves),
+        "kept": kept,
+        "runtime_epochs_retired": len(epochs),
     }
