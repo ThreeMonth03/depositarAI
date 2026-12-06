@@ -23,7 +23,7 @@ from .calendar import (
     range_text,
     reversed_range_message,
 )
-from .time import relative_literals, resolve_relative
+from .time import durations, relative_literals, resolve_relative
 from .translation import checked_translation, needs_translation
 from .contract import (
     MESSAGES,
@@ -69,23 +69,35 @@ class UnreadablePlan(Exception):
     """The planner gave no readable plan, also when asked again."""
 
 
+# 最近 telling what the user is doing (我最近在寫論文), not how recent the
+# data is: a clause start or a person, then an ongoing activity.
+_NARRATIVE_RECENT = re.compile(
+    r"(?:^|(?<=[,.;!?。、\s])|(?<=我|們|们|師|师|授))最近"
+    r"(?:都|也|一直)?(?:正在|在|忙著|忙着|忙|開始|开始|打算|準備|准备)"
+    r"(?=寫|写|做|讀|读|研究|整理|撰寫|撰写|規劃|规划|進行|进行|修|學|学"
+    r"|上課|上课|趕|赶|處理|处理|分析|找|查|蒐集|收集|搜集|看)"
+)
+
+
 def has_bare_recent(query):
     """Conservative lexical guard, not a general natural-language date parser.
 
     A quantified duration still goes to the planner. Unqualified recency must
     be clarified even if the model would silently drop it or invent a range.
+    A rolling duration in the same text (近十年) is the time the user
+    means: it ends today, so it keeps the recent data bare recency asks
+    for. A named period or a date could leave that out and is still asked
+    about. 最近 telling the user's own activity is no time condition.
     Inspect only this turn, so an explicit answer can resolve pending recency.
     """
-    quantified = re.sub(
-        r"(?:最近|近期)\s*[0-9一二兩三四五六七八九十百]+\s*(?:年|個?月|天|日|週|周)"
-        r"|\brecent\s+(?:[0-9]+|one|two|three|four|five|six|seven|eight|nine|ten)"
-        r"\s+(?:years?|months?|days?|weeks?)\b",
-        "",
-        query,
-        flags=re.IGNORECASE,
-    )
+    if durations(query):
+        return False
     return bool(
-        re.search(r"最近|近期|\brecent(?:ly)?\b", quantified, re.IGNORECASE)
+        re.search(
+            r"最近|近期|\brecent(?:ly)?\b",
+            _NARRATIVE_RECENT.sub("", query),
+            re.IGNORECASE,
+        )
     )
 
 

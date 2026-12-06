@@ -151,6 +151,13 @@ def relative_literals(query):
     return [text for _, _, text in sorted(spans)]
 
 
+def durations(query):
+    """Rolling durations ending today (近十年, past 3 years) in the text."""
+    return [
+        text for text in relative_literals(query) if _ROLLING.fullmatch(text)
+    ]
+
+
 def month_shift(value, offset):
     month_index = value.year * 12 + value.month - 1 + offset
     year, month = divmod(month_index, 12)

@@ -319,6 +319,13 @@ class CueTests(unittest.TestCase):
             example["formats"],
         )
 
+    def test_planner_example_reads_own_activity_beside_a_duration(self):
+        example = prompt_example("我最近在寫論文，要找近十年的海溫資料")
+        self.assertEqual(
+            ("rolling", 10, "近十年"),
+            tuple(example["time"][k] for k in ("mode", "value", "text")),
+        )
+
     def test_planner_example_writes_an_open_end_as_null(self):
         example = prompt_example("找不是台北的空氣品質資料，2020年以後的")
         self.assertEqual(
@@ -454,6 +461,30 @@ class ContractTests(unittest.TestCase):
             "secret",
         ):
             self.assertFalse(has_bare_recent(query))
+
+    def test_recency_paired_with_a_duration_or_own_activity(self):
+        # A rolling duration ends today, so it keeps what 最近 asks for;
+        # 最近 telling the user's own activity is no time condition.
+        for query in (
+            "嗨，我是研究生，最近在寫論文，主題是台灣東部海岸的珊瑚白化跟"
+            "海水溫度的關係，老師說要找近十年的資料，最好是政府或研究機構"
+            "公開的，格式沒差但不要 PDF，謝謝！",
+            "我最近在寫論文，要找珊瑚白化的資料",
+            "老師最近在研究颱風，要雨量資料",
+            "找最近的雨量資料，近五年就好",
+        ):
+            with self.subTest(query=query):
+                self.assertFalse(has_bare_recent(query))
+        # Bare recency, or recency beside a named period or one date that
+        # could leave it out, is still asked about.
+        for query in (
+            "找最近的氣象資料",
+            "最近在台北發生的地震資料",
+            "我今天想找最近的雨量資料",
+            "找最近的雨量資料，跟2020年比較",
+        ):
+            with self.subTest(query=query):
+                self.assertTrue(has_bare_recent(query))
 
     def test_only_explicit_wording_requires_every_format(self):
         for query, names in (

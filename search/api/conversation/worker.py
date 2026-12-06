@@ -175,7 +175,8 @@ PROMPT = (
     "the remaining subject; never put the language word or the excluded "
     "place in topic.\n"
     "The program tells the user they were not applied.\n"
-    "Unclear recent dates: clarify/ambiguous_time. Missing subject with no "
+    "Unclear recent dates: clarify/ambiguous_time; 最近 telling what the "
+    "user is doing\n(我最近在寫論文) is not a date. Missing subject with no "
     "state or\n"
     "pending subject: clarify/missing_topic. Unsupported constraints (update "
     "date,\n"
@@ -339,6 +340,11 @@ PROMPT = (
     'Empty state + "找除了高雄市以外的空氣品質資料" ->\n'
     '{"action":"new_search","topic":"空氣品質",'
     '"time":"keep","formats":"keep","extensions":"keep","reason":"none"}\n'
+    'Empty state + "我最近在寫論文，要找近十年的海溫資料" ->\n'
+    '{"action":"new_search","topic":"海溫",'
+    '"time":{"kind":"relative","mode":"rolling","unit":"year","value":10,'
+    '"text":"近十年"},"formats":"keep","extensions":"keep",'
+    '"reason":"none"}\n'
     'Empty state + "找不是台北的空氣品質資料，2020年以後的" ->\n'
     '{"action":"new_search","topic":"空氣品質",'
     '"time":{"start":"2020","end":null},"formats":"keep",'
