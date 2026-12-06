@@ -10,7 +10,8 @@ import unittest
 from search.eligibility import MAX_DATASETS
 from search.planning import index_filters as index
 from search.api.retrieval import query as compiler
-from search.planning.predicates import classify, project
+from search.planning.conditions import classify
+from search.planning.predicates import project
 from search.tests.fixtures import (
     condition_document,
     evidence_document,

@@ -13,11 +13,13 @@ from search.tests.fixtures import (
     resource,
     upload,
 )
-from search.planning.predicates import (
-    checked_bbox,
+from search.planning.conditions import (
     classify,
     classify_parts,
     compile_filters,
+)
+from search.planning.predicates import (
+    checked_bbox,
     date_bounds,
     project,
     validate_conditions,

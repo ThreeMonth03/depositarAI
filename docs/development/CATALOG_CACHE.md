@@ -109,7 +109,10 @@ Runtime queries use `search/api/retrieval/index.py` and `pipeline.py` for
 OpenSearch lexical/vector retrieval and Haystack RRF.
 The admin/import/vector source closure, Docker COPY inputs and helper entrypoint
 belong to the data recipe. API retrieval code stays outside that admin closure, so
-a query change need not invalidate persisted data. Moving the data-producing
+a query change need not invalidate persisted data. Likewise,
+`search/planning/predicates.py` projects the condition fields and is a recipe
+input, while condition states and filters over those fields live in
+`search/planning/conditions.py`, outside the recipe. Moving the data-producing
 inputs changes their identity; no old-module forwarding or legacy hash allowlist
 makes a prior slot compatible.
 

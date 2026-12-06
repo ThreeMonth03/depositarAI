@@ -200,7 +200,8 @@ digest 比對，改名仍是同一筆資料的修改。資源摘要以 resource 
 
 宣告的涵蓋期間常與實際檔案不一致，上游不會修正，所以資源檔名中的年份另存為時間證據，
 同樣在載入 bundle 時推導。抽取規則在 [bundle.py](../../search/catalog/bundle.py) 的
-`file_years`，判定在 predicates.py，兩者都屬於 catalog 資料配方。只讀資源名稱，不讀
+`file_years`，投影在 predicates.py，兩者都屬於 catalog 資料配方；查詢時的判定在
+[conditions.py](../../search/planning/conditions.py)，修改它不需重建 catalog。只讀資源名稱，不讀
 描述、網址或內容；只取前後不緊鄰英文字母或數字的四位數，範圍是 1950 到資料集最後修改
 年份的下一年，所以 `v2023a`、`JPEG2000`、`20240320` 與規劃年 `2050` 都不算。範圍內的
 編號無法和年份區分，不推算連續範圍。
