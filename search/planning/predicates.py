@@ -128,6 +128,9 @@ def project(document):
         if start or end
         else "absent"
     )
+    result["file_years_outside_coverage"] = _years_outside_coverage(
+        result, _file_years(document)
+    )
     bbox = document["bbox"]
     coordinates = [bbox.get(k) for k in ("x_min", "y_min", "x_max", "y_max")]
     try:
@@ -141,6 +144,33 @@ def project(document):
     result.update(zip(("west", "south", "east", "north"), coordinates))
     result.update(_project_formats(document))
     return result
+
+
+def _file_years(document):
+    """Years resource names show; older captures carry none."""
+    years = document.get("file_years", ())
+    if not isinstance(years, (list, tuple)) or any(
+        type(year) is not int for year in years
+    ):
+        raise ValueError("file years must be a list of integers")
+    return years
+
+
+def _years_outside_coverage(result, years):
+    """File-name years outside the declared coverage's years, ascending.
+
+    Such a year cannot prove a match, but the declared coverage cannot
+    prove a mismatch for a query that includes it. Without valid coverage
+    the time state is unknown anyway, so no year is kept.
+    """
+    if result["time_status"] not in ("complete", "partial"):
+        return []
+    first, last = date.min.year, date.max.year
+    if result["start_known"]:
+        first = date.fromordinal(result["start_lo"]).year
+    if result["end_known"]:
+        last = date.fromordinal(result["end_hi"]).year
+    return sorted({year for year in years if not first <= year <= last})
 
 
 def _checked_evidence(value):
@@ -346,6 +376,11 @@ def _logic(operator, *conditions):
     return {"operator": operator, "conditions": list(conditions)}
 
 
+def _query_years(low, high):
+    """Calendar years an ordinal query interval touches, inclusive."""
+    return date.fromordinal(low).year, date.fromordinal(high).year
+
+
 def _time_filters(low, high):
     c, logic = _comparison, _logic
     match = logic(
@@ -357,6 +392,12 @@ def _time_filters(low, high):
     outside = logic(
         "AND",
         c("time_status", "in", ["complete", "partial"]),
+        # No out-of-coverage file year inside the query's years.
+        c(
+            "file_years_outside_coverage",
+            "not between",
+            list(_query_years(low, high)),
+        ),
         logic(
             "OR",
             logic(
@@ -468,6 +509,12 @@ def _time_state(meta, low, high):
     if (meta["start_known"] and meta["start_lo"] > high) or (
         meta["end_known"] and meta["end_hi"] < low
     ):
+        # A file-name year in the query withholds the mismatch; file-name
+        # years never create a match.
+        first, last = _query_years(low, high)
+        years = meta["file_years_outside_coverage"]
+        if any(first <= year <= last for year in years):
+            return "unknown"
         return "outside"
     if (
         meta["time_status"] == "complete"

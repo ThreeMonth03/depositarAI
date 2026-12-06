@@ -20,7 +20,14 @@ BOOLEAN_FIELDS = (
     "formats_complete",
     "extensions_complete",
 ) + tuple("format_" + f for f in FORMATS)
-INTEGER_FIELDS = ("start_lo", "start_hi", "end_lo", "end_hi")
+# file_years_outside_coverage holds zero or more years.
+INTEGER_FIELDS = (
+    "start_lo",
+    "start_hi",
+    "end_lo",
+    "end_hi",
+    "file_years_outside_coverage",
+)
 KEYWORD_FIELDS = (
     "time_status",
     "start_precision",

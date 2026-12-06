@@ -4,6 +4,7 @@ boundaries.
 
 from copy import deepcopy
 import itertools
+from operator import ge, gt, le, lt
 import unittest
 
 from search.planning import index_filters as index
@@ -37,15 +38,15 @@ def evaluate(query, flat):
         values = actual if isinstance(actual, list) else [actual]
         return any(value in expected for value in values)
     if kind == "range":
-        op, limit = next(iter(expected.items()))
-        return (
-            actual is not None
-            and {
-                "lt": lambda: actual < limit,
-                "lte": lambda: actual <= limit,
-                "gt": lambda: actual > limit,
-                "gte": lambda: actual >= limit,
-            }[op]()
+        # One range matches when a single value meets all its bounds.
+        compare = {"lt": lt, "lte": le, "gt": gt, "gte": ge}
+        values = actual if isinstance(actual, list) else [actual]
+        return any(
+            value is not None
+            and all(
+                compare[op](value, limit) for op, limit in expected.items()
+            )
+            for value in values
         )
     raise AssertionError(kind)
 
@@ -245,6 +246,58 @@ class IndexFilterTests(unittest.TestCase):
                 self.assertEqual(
                     nested["query"]["knn"][index.VECTOR_FIELD]["filter"], filt
                 )
+
+    def test_file_years_agree_in_both_prefilters_and_the_recheck(self):
+        # Each branch's condition filter keeps exactly what the reference
+        # classifier does not call outside. 2010 and 2030 straddle a 2020
+        # query without lying in it.
+        dates = (None, "2019", "2020-06", "2025", "invalid")
+        years = ((), (2020,), (2018, 2026), (2010, 2030), (2015,))
+        queries = (
+            {"start": "2020", "end": "2020"},
+            {"start": "2015", "end": "2015"},
+            {"start": "2021", "end": "2024"},
+            {"start": None, "end": "2018"},
+            {"start": "2026", "end": None},
+        )
+        seen = set()
+        for start, end, found, time in itertools.product(
+            dates, dates, years, queries
+        ):
+            doc = condition_document(start, end, file_years=found)
+            cond = {"time": time}
+            meta = project(doc)
+            state = classify(meta, cond)
+            before = classify(project(condition_document(start, end)), cond)
+            seen.add(
+                (before, state, bool(meta["file_years_outside_coverage"]))
+            )
+            flat = {
+                index.FIELD + "." + k: v
+                for k, v in index.metadata(doc, "a" * 64).items()
+            }
+            args = ("水質", cond, "a" * 64)
+            lexical = compiler.retrieval_query(*args, branch="lexical")
+            vector = compiler.retrieval_query(
+                *args, branch="vector", vector=[0.1] * 768
+            )
+            nested = vector["query"]["bool"]["must"][0]["nested"]
+            for filt in (
+                lexical["query"]["bool"]["filter"][0],
+                nested["query"]["knn"][index.VECTOR_FIELD]["filter"],
+            ):
+                with self.subTest(start=start, end=end, years=found, q=time):
+                    self.assertEqual(
+                        evaluate(filt["bool"]["filter"][1], flat),
+                        state != "outside",
+                    )
+        # Out-of-coverage years withhold some mismatches and keep others;
+        # they change no other state.
+        self.assertIn(("outside", "unknown", True), seen)
+        self.assertIn(("outside", "outside", True), seen)
+        self.assertEqual(
+            {(b, a) for b, a, _ in seen if b != a}, {("outside", "unknown")}
+        )
 
     def test_unsafe_limits_and_vectors_rejected(self):
         for size in (0, 21, True, "5"):

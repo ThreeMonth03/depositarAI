@@ -84,11 +84,15 @@ def formats(include=(), mode="any", exclude=()):
     return {"mode": mode, "include": list(include), "exclude": list(exclude)}
 
 
-def condition_document(start=None, end=None, bbox=None, formats=None):
-    """Each listed value is one resource's declared format ("" = none)."""
+def condition_document(
+    start=None, end=None, bbox=None, formats=None, file_years=()
+):
+    """Each listed value is one resource's declared format ("" = none);
+    *file_years* are the years resource names show."""
     declared = list(formats or [])
     return {
         "temporal": {"start": start, "end": end},
+        "file_years": list(file_years),
         "bbox": {
             "status": "complete" if bbox is not None else "absent",
             **dict(

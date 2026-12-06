@@ -42,6 +42,14 @@ def _translate(node):
         return {"terms": {field: value}}
     if op == "not in":
         return {"bool": {"must_not": [{"terms": {field: value}}]}}
+    if op == "not between":
+        # One two-sided range matches when any single value lies in it.
+        low, high = value
+        return {
+            "bool": {
+                "must_not": [{"range": {field: {"gte": low, "lte": high}}}]
+            }
+        }
     if op in ("<", "<=", ">", ">="):
         return {
             "range": {
