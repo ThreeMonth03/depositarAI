@@ -17,6 +17,8 @@ from search.model_policy import (
 from search.transport.http import HTTPRequest, HTTPResponse
 from search.operations.shared import runtime_probe
 from search.operations.shared.runtime_probe import ProbeTransport, probe_models
+from search.planning.model import LocalPlanner
+from search.scope import OllamaScopeClassifier
 
 
 class Clock:
@@ -158,6 +160,50 @@ class RuntimeProbeTests(unittest.TestCase):
         self.assertEqual(
             json.loads(self.planner.requests[2][0].body)["think"], "low"
         )
+
+    def test_warmup_loads_each_model_as_real_requests_do(self):
+        """A differing load setting restarts the model on the next request."""
+        self.run_probe()
+        real = {}
+
+        class Capture:
+            def __init__(self, role, upstream):
+                self.role, self.upstream = role, upstream
+
+            def send(self, request, **_options):
+                if request.method == "POST":
+                    real[self.role] = json.loads(request.body)
+                    raise RuntimeError("captured")
+                return self.upstream.send(request, timeout=5, max_bytes=65536)
+
+        planner = LocalPlanner(
+            Capture("planner", ModelHTTP("planner", Clock()))
+        )
+        with self.assertRaisesRegex(RuntimeError, "captured"):
+            planner.generate("prompt", "query", {"type": "object"})
+        scope = OllamaScopeClassifier(
+            transport=Capture("scope", ModelHTTP("scope", Clock()))
+        )
+        try:
+            scope.classify("尋找公開的降雨資料集")
+        except Exception:
+            pass
+        for role, upstream in (
+            ("scope", self.scope),
+            ("planner", self.planner),
+        ):
+            warmup = next(
+                json.loads(request.body)
+                for request, _, _ in upstream.requests
+                if request.method == "POST"
+            )
+            with self.subTest(role=role):
+                for field in ("truncate", "shift"):
+                    self.assertEqual(warmup.get(field), real[role].get(field))
+                self.assertEqual(
+                    warmup["options"]["num_ctx"],
+                    real[role]["options"]["num_ctx"],
+                )
 
     def test_pre_and_post_pin_checks_and_post_residency_are_required(self):
         self.run_probe()

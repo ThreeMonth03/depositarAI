@@ -330,6 +330,7 @@ release 與 gateway 設定須與舊版本封存的相同。第三個 client、�
 
 完成前從已核對的 API namespace 執行固定模型暖機，確認 pinned digest、實際推論與
 GPU residency，再檢查 API readiness、兩輪搜尋及 session reset；重用也須重新通過。
+暖機請求與正式請求使用相同的模型載入設定，否則下一個正式請求會讓模型重新載入。
 憑證留在容器內，收據不保存 prompt、搜尋卡片或回應原文。這些檢查用來確認啟動契約，
 不能代替搜尋品質、容量或任意輸入的評估。
 
