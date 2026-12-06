@@ -1,10 +1,10 @@
 """Scheduled catalog refresh with a real sync and receipts; no Docker/GPU.
 
 Every step after sync is a fake that writes the receipt its real command
-would and records its call. A fake stop-gateway removes ``active.json`` and
-a fake activate-gateway writes the new pointer, so a test can see whether
-the routed release changed. These fakes prove orchestration only: order,
-locking, stopping and the summary, not a deployed refresh.
+would and records its call. A fake switch-gateway or activate-gateway
+writes the new pointer and a fake stop-gateway removes it, so a test can
+see whether the routed release changed. These fakes prove orchestration
+only: order, locking, stopping and the summary, not a deployed refresh.
 """
 
 from __future__ import annotations
@@ -32,26 +32,44 @@ from search.operations.state import (
 
 REVISION = "a" * 40
 IDS = [f"00000000-0000-4000-8000-00000000000{index}" for index in (1, 2, 3)]
+# The same inference slot: B starts beside A and the gateway switches.
 STEPS = (
+    "stage-catalog",
+    "prepare-query",
+    "build-images",
+    "start-release",
+    "prepare-gateway",
+    "switch-gateway",
+    "stop-release",
+    "stop-catalog",
+)
+# A new inference slot: the outage order.
+OUTAGE_STEPS = (
     "stage-catalog",
     "prepare-query",
     "build-images",
     "stop-gateway",
     "stop-release",
+    "stop-inference",
     "start-inference",
     "start-release",
     "prepare-gateway",
     "activate-gateway",
     "stop-catalog",
 )
+INFERENCE = "inference-" + "1" * 12
 # The receipt each fake writes, as its real command would.
-RECEIPTS = {name: name for name in STEPS} | {"stage-catalog": "build-vectors"}
+RECEIPTS = {name: name for name in OUTAGE_STEPS + STEPS} | {
+    "stage-catalog": "build-vectors"
+}
 STATUSES = {
     "stage-catalog": "vectors-complete",
     "prepare-query": "query-ready",
     "build-images": "images_staged",
+    "switch-gateway": "gateway_active",
     "stop-gateway": "gateway_stopped",
     "stop-release": "release_stopped",
+    "stop-inference": "inference_stopped",
     "start-inference": "runtime_running",
     "start-release": "private_release_running",
     "prepare-gateway": "gateway_prepared",
@@ -107,6 +125,7 @@ class RefreshTests(unittest.TestCase):
             ("_start_release_locked", self.fake("start-release")),
             ("_prepare_gateway_locked", self.fake("prepare-gateway")),
             ("_activate_gateway_locked", self.activate),
+            ("_switch_gateway_locked", self.switch),
             ("_stop_catalog_locked", self.stop_catalog),
         ):
             self.patches.enter_context(
@@ -237,7 +256,13 @@ class RefreshTests(unittest.TestCase):
     def stop(self, _config, store, _revision, name, _action, _root, **options):
         if name == "stop-release":
             self.assertEqual(self.release_slot, options["slot"])
-            self.assertNotIn("end_rollback", options)
+            # Only the switch path leaves A standing by.
+            self.assertEqual(
+                self.to_stop is None, options.get("end_rollback", False)
+            )
+            return self.step(store, name)
+        if name == "stop-inference":
+            self.assertEqual(self.to_stop, options["slot"])
             return self.step(store, name)
         report = self.step(store, name, {"active_changed": True})
         os.unlink("active.json", dir_fd=store.fd)
@@ -247,6 +272,20 @@ class RefreshTests(unittest.TestCase):
         report = self.step(store, "activate-gateway", {"active_changed": True})
         store.write("active.json", self.routed(store.read("candidate.json")))
         return {**report, "active_changed": True}
+
+    def switch(self, _config, store, _revision, **options):
+        self.assertIn("http_probe", options)
+        report = self.step(store, "switch-gateway", {"active_changed": True})
+        store.write(
+            "active.json",
+            self.routed(store.read("candidate.json")),
+            replace=True,
+        )
+        return {
+            **report,
+            "active_changed": True,
+            "phase_timings": {"gateway_outage": {"count": 1, "ms": 1500}},
+        }
 
     def stop_catalog(self, _config, store, _revision, *, slot, **_options):
         self.assertEqual(self.catalog_slot, slot)
@@ -300,14 +339,17 @@ class RefreshTests(unittest.TestCase):
         )
         self.assertEqual(report, self.record(refresh.SUMMARY))
 
-    def test_a_change_runs_every_step_once_in_the_outage_order(self):
+    def test_a_change_switches_beside_the_routed_release(self):
         report = self.refresh(self.changed_rows())
         self.assertEqual("refreshed", report["status"])
+        self.assertEqual("switch", report["path"])
         self.assertEqual(list(STEPS), self.events)
         self.assertEqual(
             ["preflight", "sync", *STEPS],
             [item["step"] for item in report["steps"]],
         )
+        # The outage is the gateway exchange the switch measured.
+        self.assertEqual(1.5, report["outage_seconds"])
         self.assertEqual(
             {"added": 0, "missing": 0, "changed": 1}, report["diff"]
         )
@@ -321,73 +363,92 @@ class RefreshTests(unittest.TestCase):
             candidate["bundle_id"], self.record("active.json")["bundle_id"]
         )
         self.assertNotEqual(self.pointer["bundle_id"], report["bundle_id"])
-        self.assertGreaterEqual(report["outage_seconds"], 0)
         self.assertEqual("2026-12-06T00:00:00Z", report["outage_started_at"])
         self.assertNotIn("site_offline", report)
         self.assertEqual(report, self.record(refresh.SUMMARY))
 
-    def test_each_failure_stops_at_its_step_without_retry_or_removal(self):
-        # site_offline: False while the old gateway serves, None while a
-        # gateway step's outcome is unknown, True between the two.
-        expected = dict.fromkeys(STEPS, True)
-        expected.update(
-            {
-                "stage-catalog": False,
-                "prepare-query": False,
-                "build-images": False,
-                "stop-gateway": None,
-                "activate-gateway": None,
-                "stop-catalog": False,
-            }
+    def test_a_new_inference_slot_takes_the_outage_order(self):
+        self.to_stop = INFERENCE
+        report = self.refresh(self.changed_rows())
+        self.assertEqual(
+            ("refreshed", "outage"), (report["status"], report["path"])
         )
-        for index, name in enumerate(STEPS):
-            with self.subTest(step=name):
-                self.new_case()
-                self.failing = name
-                with self.assertRaises(StepFailure):
-                    self.refresh(self.changed_rows())
-                self.assertEqual(list(STEPS[: index + 1]), self.events)
-                summary = self.record(refresh.SUMMARY)
-                self.assertEqual(
-                    {
-                        "status": "failed",
-                        "failed_step": name,
-                        "error_type": "StepFailure",
-                        "site_offline": expected[name],
-                    },
-                    {
-                        key: summary.get(key)
-                        for key in (
-                            "status",
-                            "failed_step",
-                            "error_type",
-                            "site_offline",
-                        )
-                    },
+        self.assertEqual(list(OUTAGE_STEPS), self.events)
+        self.assertGreaterEqual(report["outage_seconds"], 0)
+        self.assertNotEqual(
+            self.pointer["bundle_id"], self.record("active.json")["bundle_id"]
+        )
+
+    def test_each_failure_stops_at_its_step_without_retry_or_removal(self):
+        # site_offline: False while a gateway serves, None while a gateway
+        # step's outcome is unknown, True between stop and activation.
+        switch = dict.fromkeys(STEPS, False) | {"switch-gateway": None}
+        outage = dict.fromkeys(OUTAGE_STEPS, True) | {
+            "stage-catalog": False,
+            "prepare-query": False,
+            "build-images": False,
+            "stop-gateway": None,
+            "activate-gateway": None,
+            "stop-catalog": False,
+        }
+        for to_stop, steps, expected, first in (
+            (None, STEPS, switch, "switch-gateway"),
+            (INFERENCE, OUTAGE_STEPS, outage, "stop-gateway"),
+        ):
+            for index, name in enumerate(steps):
+                with self.subTest(path=first, step=name):
+                    self.new_case()
+                    self.to_stop = to_stop
+                    self.failing = name
+                    self.assert_stops_at(steps, index, expected, first)
+
+    def assert_stops_at(self, steps, index, expected, first):
+        """One failing step: the run stops there and pauses the next."""
+        name = steps[index]
+        with self.assertRaises(StepFailure):
+            self.refresh(self.changed_rows())
+        self.assertEqual(list(steps[: index + 1]), self.events)
+        summary = self.record(refresh.SUMMARY)
+        self.assertEqual(
+            {
+                "status": "failed",
+                "failed_step": name,
+                "error_type": "StepFailure",
+                "site_offline": expected[name],
+            },
+            {
+                key: summary.get(key)
+                for key in (
+                    "status",
+                    "failed_step",
+                    "error_type",
+                    "site_offline",
                 )
-                self.assertNotIn("private detail", json.dumps(summary))
-                # Nothing is rolled back: the changed candidate stays.
-                self.assertNotEqual(
-                    self.pointer["bundle_id"],
-                    self.record("candidate.json")["bundle_id"],
-                )
-                active = self.record("active.json")
-                if index <= STEPS.index("stop-gateway"):
-                    self.assertEqual(self.pointer, active)
-                elif name != "stop-catalog":
-                    self.assertIsNone(active)
-                else:
-                    self.assertNotEqual(self.pointer, active)
-                # The failed receipt pauses later runs until a person
-                # resolves it; the summary keeps the failure.
-                self.events = []
-                report = self.refresh(self.changed_rows())
-                self.assertEqual(
-                    ("paused", "refresh_recovery_required"),
-                    (report["status"], report["reason"]),
-                )
-                self.assertEqual([], self.events)
-                self.assertEqual(name, report["last_failure"]["failed_step"])
+            },
+        )
+        self.assertNotIn("private detail", json.dumps(summary))
+        # Nothing is rolled back: the changed candidate stays.
+        self.assertNotEqual(
+            self.pointer["bundle_id"],
+            self.record("candidate.json")["bundle_id"],
+        )
+        active = self.record("active.json")
+        if index <= steps.index(first):
+            self.assertEqual(self.pointer, active)
+        elif first == "switch-gateway" or name == "stop-catalog":
+            self.assertNotEqual(self.pointer, active)
+        else:
+            self.assertIsNone(active)
+        # The failed receipt pauses later runs until a person
+        # resolves it; the summary keeps the failure.
+        self.events = []
+        report = self.refresh(self.changed_rows())
+        self.assertEqual(
+            ("paused", "refresh_recovery_required"),
+            (report["status"], report["reason"]),
+        )
+        self.assertEqual([], self.events)
+        self.assertEqual(name, report["last_failure"]["failed_step"])
 
     def test_a_failed_sync_changes_neither_candidate_nor_route(self):
         candidate = self.record("candidate.json")
@@ -541,22 +602,11 @@ class RefreshTests(unittest.TestCase):
         self.assertEqual(1, len(self.receipts()))
         self.assertTrue((self.config.state_root / teardown.RETIRED).is_dir())
 
-    def test_a_vector_checkpoint_or_new_inference_stops_before_the_outage(
-        self,
-    ):
+    def test_a_vector_checkpoint_stops_before_any_release_step(self):
         self.vector_status = "checkpoint"
         report = self.refresh(self.changed_rows())
         self.assertEqual("checkpoint", report["status"])
         self.assertEqual(["stage-catalog"], self.events)
-        self.assertEqual(self.pointer, self.record("active.json"))
-        self.new_case()
-        self.to_stop = "inference-" + "1" * 12
-        with self.assertRaises(ProductLifecycleError) as caught:
-            self.refresh(self.changed_rows())
-        self.assertEqual(
-            ("product_refresh_inference_changed",), caught.exception.args
-        )
-        self.assertEqual(list(STEPS[:3]), self.events)
         self.assertEqual(self.pointer, self.record("active.json"))
 
     def test_status_reports_the_last_run(self):

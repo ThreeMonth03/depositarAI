@@ -691,69 +691,92 @@ def switch_gateway(
     ``recover`` is ``"resume"`` or ``"abort"`` for an interrupted switch:
     route this checkout's release from the state the journal shows.
     """
+    source_revision = revision(repo_root)
+    with _runtime_state(config) as store:
+        _require_revision(source_revision, repo_root)
+        return _switch_gateway_locked(
+            config,
+            store,
+            source_revision,
+            recover=recover,
+            repo_root=repo_root,
+            source_runner=source_runner,
+            docker_runner=docker_runner,
+            catalog_runner=catalog_runner,
+            gpu_runner=gpu_runner,
+            http_probe=http_probe,
+        )
+
+
+def _switch_gateway_locked(
+    config,
+    store,
+    source_revision,
+    *,
+    recover=None,
+    repo_root,
+    source_runner=None,
+    docker_runner=None,
+    catalog_runner=None,
+    gpu_runner=None,
+    http_probe=None,
+):
     from functools import partial
 
     from search.operations.deployment.gateway import recovery, switch as step
 
     switch = step.switch_gateway
-    source_revision = revision(repo_root)
-    with _runtime_state(config) as store:
-        _require_revision(source_revision, repo_root)
-        if recover is not None:
-            # Close the receipt a killed switch or recovery left started.
-            interrupted = recovery.close_interrupted(
-                store, recover, source_revision
-            )
-            switch = partial(
-                recovery.recover_switch,
-                action=recover,
-                interrupted=interrupted,
-            )
-        with (
-            operation(store, "switch-gateway", source_revision) as outcome,
-            phase_timer.recording() as timings,
+    if recover is not None:
+        # Close the receipt a killed switch or recovery left started.
+        interrupted = recovery.close_interrupted(
+            store, recover, source_revision
+        )
+        switch = partial(
+            recovery.recover_switch,
+            action=recover,
+            interrupted=interrupted,
+        )
+    with (
+        operation(store, "switch-gateway", source_revision) as outcome,
+        phase_timer.recording() as timings,
+    ):
+        target = (
+            _standby_target(store)
+            if recover is None
+            else _journal_target(store, recover)
+        )
+        plan, metadata, compatibility = _routed_catalog(
+            store,
+            target,
+            source_revision,
+            outcome,
+            repo_root=repo_root,
+            runner=catalog_runner,
+        )
+        report = switch(
+            config,
+            store,
+            source_revision,
+            plan,
+            repo_root=repo_root,
+            source_runner=source_runner,
+            docker_runner=docker_runner,
+            catalog_runner=catalog_runner,
+            gpu_runner=gpu_runner,
+            http_probe=http_probe,
+        )
+        if (
+            report.get("active_changed") is not True
+            or report.get("activation_performed") is not True
+            or report.get("confers_runtime_authority") is not True
+            or report.get("status") != "gateway_active"
         ):
-            candidate = _candidate(store)
-            compatibility = _compatible_candidate(
-                candidate,
-                source_revision,
-                "product_gateway_candidate_source_changed",
-                outcome,
-                repo_root=repo_root,
-                runner=catalog_runner,
+            raise ProductLifecycleError(
+                "product_gateway_activation_result_invalid"
             )
-            plan = _index_plan(
-                store,
-                candidate,
-                source_revision,
-                repo_root=repo_root,
-                runner=catalog_runner,
-            )
-            metadata = _outcome(candidate)
-            report = switch(
-                config,
-                store,
-                source_revision,
-                plan,
-                repo_root=repo_root,
-                source_runner=source_runner,
-                docker_runner=docker_runner,
-                catalog_runner=catalog_runner,
-                gpu_runner=gpu_runner,
-                http_probe=http_probe,
-            )
-            if (
-                report.get("active_changed") is not True
-                or report.get("activation_performed") is not True
-                or report.get("confers_runtime_authority") is not True
-                or report.get("status") != "gateway_active"
-            ):
-                raise ProductLifecycleError(
-                    "product_gateway_activation_result_invalid"
-                )
-            outcome.update(metadata)
-            outcome["active_changed"] = True
-            return _with_evidence(report, compatibility, timings)
+        outcome.update(metadata)
+        outcome["active_changed"] = True
+        return _with_evidence(report, compatibility, timings)
 
 
 def recover_runtime(
@@ -775,27 +798,22 @@ def recover_runtime(
     """
     from search.operations.deployment.restart import controller as restart
 
+    from search.operations.deployment.release import peer
+
     source_revision = revision(repo_root)
     with locked_state(config) as store:
         _require_revision(source_revision, repo_root)
         interrupted = restart.close_interrupted(store, source_revision)
-        candidate = _candidate(store)
-        outcome = _outcome(candidate)
-        compatibility = _compatible_candidate(
-            candidate,
-            source_revision,
-            "product_gateway_candidate_source_changed",
-            outcome,
-            repo_root=repo_root,
-            runner=catalog_runner,
-        )
-        plan = _index_plan(
+        evidence = {}
+        plan, outcome, compatibility = _routed_catalog(
             store,
-            candidate,
+            _target(lambda: peer.read_pointer(store)),
             source_revision,
+            evidence,
             repo_root=repo_root,
             runner=catalog_runner,
         )
+        outcome.update(evidence)
         with (
             restart.session(
                 config,
@@ -866,6 +884,85 @@ def _prepare_locked(
         store.write("index-candidate.json", result, replace=True)
         outcome.update(_outcome(candidate))
         return result
+
+
+def _routed_catalog(
+    store, target, source_revision, evidence, *, repo_root, runner
+):
+    """The catalog plan for routing ``target`` and its receipt metadata.
+
+    A release on the staged candidate's slot keeps the candidate, as for an
+    application-only update. A release on another slot, such as the
+    previous release of a metadata refresh in its rollback window, uses
+    that slot's sealed plan; the command verifies the slot again from this
+    checkout. Without a readable target or a staged index plan the
+    candidate applies, and the command's own checks report the records.
+
+    :param target: the ``release_project`` and ``revision`` to route.
+    :return: ``(plan, metadata, compatibility)``.
+    """
+    from search.operations.deployment.release import peer
+
+    lease = _target(lambda: peer.release_lease(store, target))
+    names = set(os.listdir(store.fd))
+    staged = (
+        store.read("index-candidate.json").get("project")
+        if "index-candidate.json" in names
+        else None
+    )
+    if lease is None or staged in (None, lease.get("catalog_project")):
+        candidate = _candidate(store)
+        compatibility = _compatible_candidate(
+            candidate,
+            source_revision,
+            "product_gateway_candidate_source_changed",
+            evidence,
+            repo_root=repo_root,
+            runner=runner,
+        )
+        plan = _index_plan(
+            store,
+            candidate,
+            source_revision,
+            repo_root=repo_root,
+            runner=runner,
+        )
+        return plan, _outcome(candidate), compatibility
+    try:
+        plan = peer.sealed_plan(store.fd, lease)
+        compatibility = _compatible_candidate(
+            {"source_revision": plan["revision"]},
+            source_revision,
+            "product_release_catalog_invalid",
+            {},
+            repo_root=repo_root,
+            runner=runner,
+        )
+    except (OSError, ValueError, TypeError, KeyError):
+        raise ProductLifecycleError(
+            "product_release_catalog_invalid"
+        ) from None
+    return plan, _outcome(lease), compatibility
+
+
+def _target(read):
+    """``read()``'s record, or None when it cannot be read here."""
+    try:
+        return read()
+    except (OSError, ValueError, TypeError, KeyError):
+        return None
+
+
+def _standby_target(store):
+    from search.operations.deployment.gateway import bindings
+
+    return _target(lambda: bindings.standby_release(store))
+
+
+def _journal_target(store, action):
+    from search.operations.deployment.gateway import recovery
+
+    return _target(lambda: recovery.target_release(store, action))
 
 
 def _index_plan(
@@ -1901,12 +1998,38 @@ def _refresh_locked(config, store, source_revision, run, options):
     )
     if staged.get("status") != "vectors-complete":
         return run.finish("checkpoint")
+    runtime = _refresh_runtime(options)
+    run.step(
+        "prepare-query",
+        lambda: _prepare_query_locked(
+            config,
+            store,
+            source_revision,
+            repo_root=options["repo_root"],
+            runner=options["runner"],
+        ),
+    )
+    images = run.step(
+        "build-images",
+        lambda: _build_images_locked(
+            config,
+            store,
+            source_revision,
+            **{key: runtime[key] for key in runtime if key != "gpu_runner"},
+        ),
+    )
+    to_stop = images["inference_slot"]["to_stop"]
     for name, action in _refresh_steps(
-        config, store, source_revision, targets, options
+        config,
+        store,
+        source_revision,
+        {**targets, "inference": to_stop},
+        options,
     ):
         run.step(name, action)
     return run.finish(
         "refreshed",
+        path="switch" if to_stop is None else "outage",
         replaced={
             "release": targets["release_slot"],
             "catalog": targets["catalog_slot"],
@@ -2049,91 +2172,85 @@ def _refresh_sync(config, store, source_revision, run, options):
     return status, reason
 
 
-def _refresh_steps(config, store, source_revision, targets, options):
-    """The steps after staging: query, images, outage and old slot."""
-    repo_root = options["repo_root"]
-    docker_runner = options["docker_runner"]
-    runtime = {
-        "repo_root": repo_root,
+def _refresh_runtime(options):
+    """The runners every release and gateway step takes."""
+    return {
+        "repo_root": options["repo_root"],
         "source_runner": options["source_runner"],
-        "docker_runner": docker_runner,
+        "docker_runner": options["docker_runner"],
         "catalog_runner": options["runner"],
         "gpu_runner": options["gpu_runner"],
     }
+
+
+def _refresh_steps(config, store, source_revision, targets, options):
+    """The steps after the images, then the replaced release's slot.
+
+    With the same inference slot the new release starts beside the routed
+    one and the gateway switches; the replaced release then stops and its
+    rollback window ends. A changed inference slot takes the outage order.
+    """
+    runtime = _refresh_runtime(options)
+
+    def stop(name, **fields):
+        return (
+            name,
+            lambda: _stop_locked(
+                config,
+                store,
+                source_revision,
+                name,
+                name.replace("-", "_"),
+                runtime["repo_root"],
+                docker_runner=runtime["docker_runner"],
+                **fields,
+            ),
+        )
+
+    def step(name, function, **fields):
+        return (
+            name,
+            lambda: function(
+                config, store, source_revision, **runtime, **fields
+            ),
+        )
+
+    start = step("start-release", _start_release_locked)
+    prepare = step("prepare-gateway", _prepare_gateway_locked)
+    probe = {"http_probe": options["http_probe"]}
+    if targets["inference"] is None:
+        steps = (
+            start,
+            prepare,
+            step("switch-gateway", _switch_gateway_locked, **probe),
+            stop(
+                "stop-release", slot=targets["release_slot"], end_rollback=True
+            ),
+        )
+    else:
+        steps = (
+            stop("stop-gateway"),
+            stop("stop-release", slot=targets["release_slot"]),
+            stop("stop-inference", slot=targets["inference"]),
+            (
+                "start-inference",
+                lambda: _start_inference_locked(
+                    config,
+                    store,
+                    source_revision,
+                    **{
+                        key: runtime[key]
+                        for key in runtime
+                        if key != "catalog_runner"
+                    },
+                ),
+            ),
+            start,
+            prepare,
+            step("activate-gateway", _activate_gateway_locked, **probe),
+        )
     return (
-        (
-            "prepare-query",
-            lambda: _prepare_query_locked(
-                config,
-                store,
-                source_revision,
-                repo_root=repo_root,
-                runner=options["runner"],
-            ),
-        ),
-        (
-            "build-images",
-            lambda: _refresh_images(config, store, source_revision, runtime),
-        ),
-        (
-            "stop-gateway",
-            lambda: _stop_locked(
-                config,
-                store,
-                source_revision,
-                "stop-gateway",
-                "stop_gateway",
-                repo_root,
-                docker_runner=docker_runner,
-            ),
-        ),
-        (
-            "stop-release",
-            lambda: _stop_locked(
-                config,
-                store,
-                source_revision,
-                "stop-release",
-                "stop_release",
-                repo_root,
-                slot=targets["release_slot"],
-                docker_runner=docker_runner,
-            ),
-        ),
-        (
-            "start-inference",
-            lambda: _start_inference_locked(
-                config,
-                store,
-                source_revision,
-                repo_root=repo_root,
-                source_runner=options["source_runner"],
-                docker_runner=docker_runner,
-                gpu_runner=options["gpu_runner"],
-            ),
-        ),
-        (
-            "start-release",
-            lambda: _start_release_locked(
-                config, store, source_revision, **runtime
-            ),
-        ),
-        (
-            "prepare-gateway",
-            lambda: _prepare_gateway_locked(
-                config, store, source_revision, **runtime
-            ),
-        ),
-        (
-            "activate-gateway",
-            lambda: _activate_gateway_locked(
-                config,
-                store,
-                source_revision,
-                **runtime,
-                http_probe=options["http_probe"],
-            ),
-        ),
+        *steps,
         (
             "stop-catalog",
             lambda: _stop_catalog_locked(
@@ -2141,27 +2258,11 @@ def _refresh_steps(config, store, source_revision, targets, options):
                 store,
                 source_revision,
                 slot=targets["catalog_slot"],
-                repo_root=repo_root,
-                docker_runner=docker_runner,
+                repo_root=runtime["repo_root"],
+                docker_runner=runtime["docker_runner"],
             ),
         ),
     )
-
-
-def _refresh_images(config, store, source_revision, runtime):
-    """Reverify this revision's images; a data refresh keeps inference."""
-    report = _build_images_locked(
-        config,
-        store,
-        source_revision,
-        repo_root=runtime["repo_root"],
-        source_runner=runtime["source_runner"],
-        docker_runner=runtime["docker_runner"],
-        catalog_runner=runtime["catalog_runner"],
-    )
-    if report["inference_slot"]["to_stop"] is not None:
-        raise ProductLifecycleError("product_refresh_inference_changed")
-    return report
 
 
 def up_private(

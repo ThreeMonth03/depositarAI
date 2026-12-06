@@ -362,9 +362,30 @@ gateway 正在路由另一個 release 時，新 release 在它旁邊啟動。舊
 並以舊版本自己的建置紀錄核對其映像；不讀舊版本的 checkout。每次 runtime 快照同時
 收集兩個 release 與 gateway，用既有的雙 client 檢查一起核對兩個 API；舊 release 與
 gateway 須維持啟用時記錄的 proof，新 release 只把自己的網路寫進 client lease。兩者
-須共用同一份 catalog 與推論服務（reranker 來源相同），且新版本為舊版本產生的
-release 與 gateway 設定須與舊版本封存的相同。第三個 client、未登記的 peer、
-`active.json` 在過程中改變，或舊 release 有任何變動都會拒絕。
+須共用推論服務（reranker 來源相同），且新版本為舊版本產生的 release 與 gateway
+設定須與舊版本封存的相同。第三個 client、未登記的 peer、`active.json` 在過程中
+改變，或舊 release 有任何變動都會拒絕。catalog 可以共用，也可以不同：metadata
+更新後，新 release 使用 `stage-catalog` 新開的 slot，舊 release 留在原本的 slot。
+
+#### 兩個 release 使用不同 catalog
+
+以前旁邊啟動要求共用 catalog，因為每次 runtime 快照只讀一個 catalog，舊 release
+的 API 也以新 release 的 catalog 核對。雙 client 檢查本身已依 catalog 網路分組：
+每組只能有自己的 core 容器與自己的 API，core 容器不能屬於兩個 catalog。開放不同
+catalog 後，各項保護如下：
+
+| 保護 | 共用 catalog | 不同 catalog |
+|---|---|---|
+| 每個 catalog 的 client | catalog 網路上剛好兩個 core 與兩個 API | 每個 catalog 網路上剛好兩個 core 與自己 release 的 API；新 release 啟動前它的 catalog 沒有 client。第三個 client，或 API 連到另一個 catalog，都會拒絕 |
+| 舊 release 的 catalog | 與新 release 相同 | 從舊 slot 自己封存的 plan 載入，以這個 checkout 重新驗證（catalog 產生來源須相容，否則 `release_peer_catalog_unverified`，改用停機順序），並持有它的 catalog lock；每次快照核對 core 容器、映像、啟動命令、儲存掛載，以及查詢權限與映像紀錄，runtime 須等於查詢權限封存的 |
+| 查詢權限 | 即時檢查共用 catalog 的索引、投影、權限與密碼 | `start-release`、`prepare-gateway` 與切換開始前，對兩個 catalog 各做一次同樣的即時檢查 |
+| 推論服務 | 兩個 API 一起核對 | 不變 |
+| 舊 release 與 gateway | 須等於啟用時的 proof | 不變；新版本以舊 catalog 的 plan 產生舊 release 的設定來比對 |
+| 回退 | 同一個 catalog | `switch-gateway` 從待命 release 的 lease 找到它自己的 slot，即使 `candidate.json` 已是新 bundle；`--resume`／`--abort` 依切換紀錄選要路由的 release。收據記錄該 release 的 bundle |
+| 舊 catalog 停止 | — | 舊 release 的紀錄仍指向它，`stop-catalog` 以 `catalog_stop_release_referenced` 拒絕；`stop-release --end-rollback` 之後才能停止 |
+| `recover-runtime` | 恢復兩個 release | 只恢復一個 catalog；待命 release 在另一個 catalog 時，收據前以 `runtime_recovery_standby_catalog_differs` 拒絕 |
+
+兩個 catalog 同時執行時多占一份 catalog 記憶體，直到舊 slot 停止。
 
 完成前從已核對的 API namespace 執行固定模型暖機，確認 pinned digest、實際推論與
 GPU residency，再檢查 API readiness、兩輪搜尋及 session reset；重用也須重新通過。
@@ -415,6 +436,13 @@ recovery。更新到另一版本時，新版本先在舊版本旁邊完成 `star
 最新啟動的版本重新核對，因此回報 `gateway_previous_binding`。`stop-release` 對帶
 `previous.json` 的 release 要求 `--end-rollback`，用來明確結束回退期；回退期間
 啟動第三個 release 會被 `release_peer_standby_recorded` 拒絕。
+
+A 與 B 使用不同 catalog slot 時（例如 metadata 更新），切換與回退都路由該 release
+自己的 slot：`switch-gateway`、`--resume`／`--abort` 與 `recover-runtime` 從要路由的
+release 的 lease 找到 slot，讀取它封存的 plan，而不是 `candidate.json`。slot 的 plan
+不存在、與 lease 的 manifest 不符，或配方與這個 checkout 不相容時，回報
+`product_release_catalog_invalid`。同一個 revision 的兩個 release 也能互相切換，
+在同一個 checkout 重複執行 `switch-gateway` 即可。
 
 切換紀錄存在時，`start-release`、`prepare-gateway`、`activate-gateway`、
 `switch-gateway` 與 `stop-release` 都會拒絕，`status` 回報 `gateway_switch_open`。
@@ -547,6 +575,7 @@ project），並略過
 | `runtime_recovery_container_unhealthy`、`runtime_recovery_health_timeout` | 啟動的容器不健康或 15 分鐘內未變成 `healthy`。 |
 | `runtime_recovery_runtime_changed` | 驗收期間又有 process 改變；確認沒有人在操作後再執行。 |
 | `runtime_recovery_standby_not_ready` | S 沒有通過 readiness。 |
+| `runtime_recovery_standby_catalog_differs` | S 使用另一個 catalog slot，本命令只恢復 R 的 catalog。確定不再回退時，以 `stop-release --release S_SLOT --end-rollback` 結束回退期再執行；要回到 S 時，先在 R 的 catalog 恢復服務。 |
 | `runtime_recovery_deadline`、`runtime_recovery_failed` | 超過整體期限，或其他未分類的失敗；保留收據與 epoch 查明原因。 |
 
 重用的檢查保留各自的代碼，例如 `release_acceptance_blocked`、
@@ -586,8 +615,8 @@ catalog 資料配方改變時，`stage-catalog` 在 `catalogs/` 開新的 slot�
 與 Ollama embedding 三個容器，Compose project 為 `depositar-ai-catalog-<slot>`。舊
 slot 不會自動停止，仍占用記憶體；主機重開後 Docker 也會把它帶起來，`recover-runtime`
 因此回報 `runtime_recovery_project_unknown`。停機順序的 `activate-gateway` 成功、舊
-release 已以 `stop-release` 停止，且確定不再回退到舊配方後，在新版本的 checkout
-執行：
+release 已以 `stop-release` 停止（切換後以 `--end-rollback` 結束回退期），且確定不再
+回退到舊 slot 後，在新版本的 checkout 執行：
 
 ```sh
 python3 scripts/depositarai.py --config "$product_config" \
@@ -709,12 +738,18 @@ python3 scripts/depositarai.py --config "$product_config" refresh-catalog \
 ```
 
 在路由中版本的 clean checkout 執行，持有同一 product lock 串接：`sync`（以路由中的
-bundle 為基準、略過 TTL）、`stage-catalog` 其餘步驟、`prepare-query`、`build-images`、
-`stop-gateway`、`stop-release`、`start-inference`、`start-release`、
-`prepare-gateway`、`activate-gateway` 與 `stop-catalog`。資料變更會開新的 catalog
-slot，不能與路由中的 release 並存切換，所以從 `stop-gateway` 到 `activate-gateway`
-完成之間網站停止。每一步保留自己的收據與錯誤碼；本命令不寫自己的操作收據。
-排程、安全規則、最長延遲與故障處理見
+bundle 為基準、略過 TTL）、`stage-catalog` 其餘步驟、`prepare-query`、`build-images`，
+然後：
+
+- 推論 slot 不變（`build-images` 的 `inference_slot.to_stop` 為 `null`）：
+  `start-release`（在舊 release 旁邊，使用新 catalog）、`prepare-gateway`、
+  `switch-gateway`，再以 `stop-release --end-rollback` 停止舊 release；網站只在
+  交換 gateway 時中斷；
+- 推論 slot 要換：停機順序 `stop-gateway`、`stop-release`、`stop-inference`、
+  `start-inference`、`start-release`、`prepare-gateway`、`activate-gateway`。
+
+最後以 `stop-catalog` 停止舊 release 使用的 slot。每一步保留自己的收據與錯誤碼；
+本命令不寫自己的操作收據。排程、安全規則、最長延遲與故障處理見
 [資料新鮮度](DATA_FRESHNESS.md#每日更新-catalog)。
 
 | 參數 | 預設 | 含義 |
@@ -727,8 +762,10 @@ slot，不能與路由中的 release 並存切換，所以從 `stop-gateway` 到
 - 沒有變更時只寫一份 `sync` 收據，不改 `candidate.json`；暫停時也一樣。
 - 輸出與 `state_root/catalog-refresh.json` 相同：`status`（`unchanged`、
   `refreshed`、`skipped`、`paused`、`checkpoint`、`failed`、執行中為 `running`）、
-  `steps`、`diff`、`sync_run`、`outage_started_at`、`outage_seconds`，以及暫停的
-  `reason` 或失敗的 `failed_step`、`error_type`、`error_code`、`site_offline`。
+  `steps`、`diff`、`sync_run`、`path`（`switch` 或 `outage`）、`outage_started_at`、
+  `outage_seconds`，以及暫停的 `reason` 或失敗的 `failed_step`、`error_type`、
+  `error_code`、`site_offline`。切換時 `outage_started_at` 是 `switch-gateway`
+  開始的時間，`outage_seconds` 是它自己量到的 gateway 中斷時間。
   上次失敗或中止的結果保留在 `last_failure`，直到某次結果為 `unchanged` 或
   `refreshed`。`status` 以 `catalog_refresh` 回報它。
 - `skipped`、`unchanged`、`refreshed` 以 0 結束，`paused` 與 `failed` 以 1，
@@ -740,7 +777,6 @@ slot，不能與路由中的 release 並存切換，所以從 `stop-gateway` 到
 |---|---|
 | `product_refresh_limits_invalid` | 門檻不是 0–100000 的整數；不取得 lock |
 | `product_refresh_targets_invalid` | 候選的 index 紀錄沒有指向可辨認的 catalog slot |
-| `product_refresh_inference_changed` | `build-images` 回報推論 slot 要換；這不是資料更新，改用停機順序手動換版 |
 
 ### timeout、readiness 與併發
 
@@ -982,7 +1018,7 @@ CLI 可回報以下固定 `error_code`，協助定位原 owner 拒絕的原因�
 | `release_acceptance_invalid` | 驗收回報的結構或識別資訊不符；核對 operator 與應用介面版本，不放寬欄位檢查或補寫成功收據。 |
 | `release_acceptance_probe_failed` | 容器內驗收程式無法執行，或其回報未通過結構驗證；核對映像是否包含驗收相依模組，保留失敗 slot，不補寫成功收據。 |
 | `release_verification_failed` | Release 流程中某個元件拒絕了目前狀態，但沒有自己的 release 碼；先看 `cause_code`（例如 GPU ownership、runtime 或驗收碼），保留失敗 slot。 |
-| `release_peer_*` | 在路由中的舊 release 旁邊啟動被拒絕：舊 release、gateway 或其紀錄與啟用時不符（`records_invalid`、`runtime_changed`、`image_changed`、`gateway_changed`），兩者不共用 catalog 或推論服務（`catalog_not_shared`、`inference_not_shared`），新版本產生 release 或 gateway 設定的方式與舊版本不同（`profile_incompatible`：新版本無法用自己的規則核對舊版本），或 `active.json` 改變或格式不支援。另一個 release 仍在 `gateway-standby/` 待命時回報 `standby_recorded`，切換紀錄存在時回報 `switch_open`。新版本自己或第三個 client 的問題保留各自的錯誤碼。不修改舊 release 來配合；共用條件不成立時改用停機更新順序。 |
+| `release_peer_*` | 在路由中的舊 release 旁邊啟動被拒絕：舊 release、gateway 或其紀錄與啟用時不符（`records_invalid`、`runtime_changed`、`image_changed`、`gateway_changed`），舊 release 的 catalog 無法從它封存的 plan 驗證或與其查詢權限紀錄不符（`catalog_unverified`、`catalog_changed`），兩者在同一個 catalog slot 卻記錄不同的 catalog（`catalog_not_shared`），兩者不共用推論服務（`inference_not_shared`），新版本產生 release 或 gateway 設定的方式與舊版本不同（`profile_incompatible`：新版本無法用自己的規則核對舊版本），或 `active.json` 改變或格式不支援。另一個 release 仍在 `gateway-standby/` 待命時回報 `standby_recorded`，切換紀錄存在時回報 `switch_open`。新版本自己或第三個 client 的問題保留各自的錯誤碼。不修改舊 release 來配合；共用條件不成立時改用停機更新順序。 |
 | `release_runtime_*` | 執行中的 release 容器、網路、映像或掛載與計畫不符，名稱指出哪一項；核對實際容器與 compose 計畫，不修改容器來符合。 |
 | `release_probe_*` | 容器內驗收程式的執行、期限或回報結構有誤；與 `release_acceptance_probe_failed` 一起出現時是它的原因。 |
 | 其他 `release_*` | 啟動前後的身分、紀錄、期限或 inventory 檢查未通過，名稱指出哪一項；保留收據，查明原因後再用 `stop-release` 收拾失敗的 slot。 |

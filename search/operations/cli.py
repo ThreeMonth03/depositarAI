@@ -102,6 +102,7 @@ _RELEASE_CODES = frozenset(
         "release_network_snapshot_invalid",
         "release_operation_deadline",
         "release_partial_state_recovery_required",
+        "release_peer_catalog_changed",
         "release_peer_gateway_changed",
         "release_peer_pointer_changed",
         "release_product_state_invalid",
@@ -123,7 +124,9 @@ _RELEASE_CODES = frozenset(
 _RELEASE_PEER_CODES = frozenset(
     {
         "release_peer_api_identity_changed",
+        "release_peer_catalog_changed",
         "release_peer_catalog_not_shared",
+        "release_peer_catalog_unverified",
         "release_peer_image_changed",
         "release_peer_images_unverified",
         "release_peer_inference_not_shared",
@@ -1042,8 +1045,10 @@ def parser():
         "refresh-catalog",
         help=(
             "sync public metadata; when searches would change within the "
-            "limits, stage a new catalog and replace the routed release "
-            "during a short outage; a busy product lock skips the run"
+            "limits, stage a new catalog, start a release on it beside the "
+            "routed one and switch the gateway, or take the outage order "
+            "when the inference slot changes; a busy product lock skips "
+            "the run"
         ),
     )
     refresh.add_argument(

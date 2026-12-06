@@ -259,6 +259,7 @@ class FakeDocker:
 @unittest.skipIf(os.geteuid() == 0, "product operator requires non-root")
 class RuntimeRecoveryTests(unittest.TestCase):
     standby = True
+    standby_catalog = CATALOG
 
     def setUp(self):
         temporary = tempfile.TemporaryDirectory(prefix="depositar-restart-")
@@ -306,6 +307,9 @@ class RuntimeRecoveryTests(unittest.TestCase):
         }
         lease = {
             "release_project": project,
+            "catalog_project": self.standby_catalog
+            if layer == "standby"
+            else CATALOG,
             "api_container_id": self.docker.ids[layer]["conversation-api"],
             "network_ids": self.networks(*shared),
         }
@@ -628,6 +632,9 @@ class RuntimeRecoveryTests(unittest.TestCase):
                 self.docker = "runtime-docker"
                 fixture.events.append(("host", kwargs["gateway_id"], peer))
 
+            def verify_peer_authority(self):
+                pass
+
             def observe(self, *args, **kwargs):
                 fixture.require("inference")
                 if self.peer is not None:
@@ -852,6 +859,16 @@ class SingleReleaseTests(RuntimeRecoveryTests):
         self.assertEqual(
             [("host", self.docker.ids["gateway"]["web-nginx"], None)], hosts
         )
+
+
+class StandbyOnAnotherCatalogTests(RuntimeRecoveryTests):
+    """After a metadata refresh A may stand by on its own catalog."""
+
+    standby_catalog = "depositar-ai-catalog-" + "c" * 12 + "-" + "a" * 12
+
+    def test_recovery_refuses_until_the_rollback_window_ends(self):
+        self.docker.restart("standby")
+        self.refused("runtime_recovery_standby_catalog_differs")
 
 
 class RefusalTests(RuntimeRecoveryTests):

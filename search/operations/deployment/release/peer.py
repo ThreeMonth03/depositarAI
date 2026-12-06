@@ -7,16 +7,24 @@ read from A's checkout. While B starts, A must keep exactly the routed proof
 its activation recorded. Both API clients are validated together with the
 existing two-client checks, so a third client or an unknown peer is still
 refused.
+
+A and B share the inference service. They may use different catalog slots,
+as after a metadata change: the caller then passes ``catalogs``, which
+loads A's slot from its own sealed plan and holds that slot's lock. Each
+catalog's network must then hold exactly its two core containers and its
+one release's API, and every host snapshot proves both catalogs.
 """
 
 from __future__ import annotations
 
+from contextlib import ExitStack
 import copy
 from dataclasses import dataclass, replace
 import hashlib
 import os
+import re
 
-from search.operations.catalog import client_lease, execution
+from search.operations.catalog import client_lease, execution, query
 from search.operations.deployment import composition
 from search.operations.deployment.gateway import bindings
 from search.operations.deployment.gateway import preparation as gateway
@@ -54,7 +62,9 @@ ERROR_CODES = frozenset(
     "release_peer_" + code
     for code in (
         "api_identity_changed",
+        "catalog_changed",
         "catalog_not_shared",
+        "catalog_unverified",
         "image_changed",
         "images_unverified",
         "inference_not_shared",
@@ -75,6 +85,128 @@ class PeerError(ValueError):
 def _require(condition, code):
     if not condition:
         raise PeerError(code)
+
+
+CATALOG_PROJECT = re.compile(
+    r"depositar-ai-catalog-([0-9a-f]{12}-[0-9a-f]{12})\Z"
+)
+
+
+@dataclass(frozen=True)
+class Catalog:
+    """The peer's own catalog slot, verified from its sealed records.
+
+    ``recheck()`` reads its query authority and image records again and
+    refuses any change; every host snapshot calls it.
+    """
+
+    context: dict
+    authority: dict
+    images: dict
+    inspections: dict
+    recheck: object
+
+    @property
+    def project(self):
+        return self.context["plan"]["project"]
+
+    @property
+    def network(self):
+        return self.project + "_search_backend"
+
+
+def catalogs(config, stack, docker, context):
+    """Return a loader for a peer's catalog when it is not ``context``'s.
+
+    The loader returns None for a peer on ``context``'s own slot. Another
+    slot is loaded with ``context``'s checkout and runner, which also
+    requires its recipe to be compatible with this checkout, and ``stack``
+    holds that slot's catalog lock until the caller leaves.
+    """
+
+    def load(lease):
+        project = lease.get("catalog_project")
+        if project == context["plan"]["project"]:
+            return None
+        try:
+            return _catalog(config, stack, docker, context, lease)
+        except PeerError:
+            raise
+        except (OSError, ValueError, TypeError, KeyError, AttributeError):
+            raise PeerError("release_peer_catalog_unverified") from None
+
+    return load
+
+
+def sealed_plan(state_fd, lease):
+    """The sealed plan of the catalog slot ``lease`` names.
+
+    Only the slot's own record is read; ``execution.load_context`` must
+    still verify the slot before it is used.
+    """
+    project = lease.get("catalog_project")
+    match = CATALOG_PROJECT.fullmatch(project if type(project) is str else "")
+    _require(match is not None, "release_peer_catalog_unverified")
+    with ExitStack() as files:
+        descriptor = state_fd
+        for name in ("catalogs", match.group(1)):
+            descriptor = private_io.open_child_directory(descriptor, name)
+            files.callback(os.close, descriptor)
+        plan = image_build._record(descriptor, "plan.json")
+    _require(
+        type(plan) is dict
+        and plan.get("project") == project
+        and plan.get("manifest_sha256") == lease.get("manifest_sha256"),
+        "release_peer_catalog_unverified",
+    )
+    return plan
+
+
+def release_lease(store, release):
+    """The sealed lease of a completed release.
+
+    ``release`` names its ``release_project`` and ``revision``.
+    """
+    return _release(store, release)["lease.json"]
+
+
+def _catalog(config, stack, docker, own, lease):
+    with ExitStack() as files:
+        root = private_io.open_directory(config.state_root)
+        files.callback(os.close, root)
+        plan = sealed_plan(root, lease)
+    context = execution.load_context(
+        config, plan, repo_root=own["repo"], runner=own["runner"]
+    )
+    _require(
+        context["plan"]["project"] == lease["catalog_project"]
+        and context["bundle"].bundle_id == lease["bundle_id"]
+        and context["plan"]["manifest_sha256"] == lease["manifest_sha256"],
+        "release_peer_catalog_unverified",
+    )
+    stack.enter_context(execution.operation_lock(context))
+    authority = query.read_authority(context)
+    images = execution.load_images(context)
+
+    def recheck():
+        _require(
+            private_io.canonical(query.read_authority(context))
+            == private_io.canonical(authority)
+            and private_io.canonical(execution.load_images(context))
+            == private_io.canonical(images),
+            "release_peer_catalog_changed",
+        )
+
+    return Catalog(
+        context=context,
+        authority=authority,
+        images=images,
+        inspections={
+            role: docker.inspect(proof["image_id"])
+            for role, proof in images.items()
+        },
+        recheck=recheck,
+    )
 
 
 @dataclass(frozen=True)
@@ -99,6 +231,8 @@ class Peer:
     release_proof: dict
     routed_proof: dict
     routed: bool = True
+    # Its own catalog when it is not the starting release's; see Catalog.
+    catalog: Catalog | None = None
 
     def unrouted(self):
         """The same release after its gateway has been removed."""
@@ -113,18 +247,26 @@ class Peer:
         return self.compose["networks"]["website"]["name"]
 
     def catalog_identity(self, shared):
-        """A's own catalog identity, which must name the shared catalog."""
+        """A's own catalog identity.
+
+        It must name the shared catalog, or with its own catalog the one
+        that catalog's query authority sealed.
+        """
         identity = {
             key: self.lease[key]
             for key in client_lease.CATALOG_FIELDS | {"catalog_revision"}
             if key in self.lease
         }
+        expected, code = shared, "release_peer_catalog_not_shared"
+        if self.catalog is not None:
+            expected = self.catalog.authority["catalog_identity"]
+            code = "release_peer_catalog_changed"
         _require(
             all(
-                identity[key] == shared.get(key)
+                identity[key] == expected.get(key)
                 for key in client_lease.CATALOG_FIELDS
             ),
-            "release_peer_catalog_not_shared",
+            code,
         )
         return identity
 
@@ -364,18 +506,30 @@ def _require_profile(peer, plans, authority):
     )
 
 
-def load(config, store, docker, pointer, *, identity, source_plan, render):
+def load(
+    config,
+    store,
+    docker,
+    pointer,
+    *,
+    identity,
+    source_plan,
+    render,
+    catalogs=None,
+):
     """Return routed release A for new release B, or None.
 
     ``pointer`` is the caller's read_pointer result. None when nothing is
     routed, or when B is itself the routed release; both keep the existing
-    single-release rules. B must use A's catalog. ``render(revision)``
-    returns B's renderer output for a revision.
+    single-release rules. Without ``catalogs`` B must use A's catalog.
+    ``render(revision, plan=None)`` returns B's renderer output for a
+    revision, with another catalog's plan when given.
     """
     if pointer is None or pointer["release_project"] == identity["project"]:
         return None
     _require(
-        pointer["bundle_id"] == identity["bundle_id"]
+        catalogs is not None
+        or pointer["bundle_id"] == identity["bundle_id"]
         and pointer["manifest_sha256"] == identity["manifest_sha256"],
         "release_peer_catalog_not_shared",
     )
@@ -389,6 +543,7 @@ def load(config, store, docker, pointer, *, identity, source_plan, render):
         routed,
         source_plan=source_plan,
         render=render,
+        catalogs=catalogs,
     )
 
 
@@ -403,6 +558,7 @@ def load_recorded(
     identity,
     source_plan,
     render,
+    catalogs=None,
 ):
     """Return the other release of an interrupted switch from its records.
 
@@ -435,11 +591,21 @@ def load_recorded(
         routed,
         source_plan=source_plan,
         render=render,
+        catalogs=catalogs,
     )
 
 
 def _peer(
-    config, store, docker, pointer, gateway, routed, *, source_plan, render
+    config,
+    store,
+    docker,
+    pointer,
+    gateway,
+    routed,
+    *,
+    source_plan,
+    render,
+    catalogs=None,
 ):
     """Build the peer from its release records and gateway binding.
 
@@ -447,6 +613,7 @@ def _peer(
     recorded routed proof, or None for a release without a gateway.
     """
     records = _release(store, pointer)
+    catalog = None if catalogs is None else catalogs(records["lease.json"])
     complete = records["complete.json"]
     gateway_compose, gateway_proof = gateway
     release_proof = {key: complete[key] for key in RELEASE_PROOF}
@@ -501,6 +668,12 @@ def _peer(
         release_proof=release_proof,
         routed_proof=routed,
         routed=routed is not None,
+        catalog=catalog,
     )
-    _require_profile(peer, render(pointer["revision"]), authority)
+    plans = (
+        render(pointer["revision"])
+        if catalog is None
+        else render(pointer["revision"], catalog.context["plan"])
+    )
+    _require_profile(peer, plans, authority)
     return peer

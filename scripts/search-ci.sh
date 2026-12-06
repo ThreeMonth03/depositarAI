@@ -141,6 +141,7 @@ python3 -m unittest -v "${unittest_timing[@]}" \
   tests.unit.operations.metadata.test_visibility \
   tests.unit.operations.test_withdrawals \
   tests.unit.operations.test_refresh \
+  tests.unit.operations.test_routed_catalog \
   tests.unit.operations.documents.test_source \
   tests.unit.operations.documents.test_cache \
   tests.unit.operations.documents.test_derivation \

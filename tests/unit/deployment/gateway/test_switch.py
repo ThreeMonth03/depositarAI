@@ -65,6 +65,8 @@ class GatewaySwitchTests(unittest.TestCase):
         ).start()
         self.gateway = "routed"
         self.hosts = []
+        # Events seen when each host checked the peer's own catalog.
+        self.peer_checks = []
         fixture = self
 
         class Host:
@@ -74,6 +76,9 @@ class GatewaySwitchTests(unittest.TestCase):
                 self.lease = self.last = None
                 self.routed = "gateway_id" in kwargs
                 fixture.hosts.append((self.routed, kwargs.get("peer")))
+
+            def verify_peer_authority(self):
+                fixture.peer_checks.append(list(fixture.events))
 
             def observe(self, *args, **kwargs):
                 fixture.events.append(
@@ -330,6 +335,10 @@ class GatewaySwitchTests(unittest.TestCase):
         self.assertEqual(
             [(False, self.peer), (True, self.peer.unrouted())], self.hosts
         )
+        # A peer on another catalog is loaded with it and checked live
+        # after this catalog, before the outage.
+        self.assertTrue(callable(self.load.call_args.kwargs["catalogs"]))
+        self.assertEqual([self.events[:2]], self.peer_checks)
 
     def test_forward_switch_requires_the_latest_image_candidate(self):
         images = activation.image_evidence.read_completed_images

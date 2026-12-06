@@ -564,6 +564,7 @@ class _Switch:
             auth.catalog,
             "authority_changed",
         )
+        host.verify_peer_authority()
         if private:
             _same(
                 {field: self.completed[field] for field in host.last[1]},
@@ -641,6 +642,9 @@ class _Switch:
             identity=self._peer_identity(),
             source_plan=auth.source_plan,
             render=runtime.render,
+            catalogs=release_peer.catalogs(
+                self.config, state, docker, self.context
+            ),
         )
         _require(routed_peer is not None, "route_required")
         built, host = self._verified_host(

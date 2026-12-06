@@ -182,6 +182,26 @@ def recover_switch(
             )
 
 
+def target_release(store, action):
+    """The release ``action`` routes from the open journal, or None.
+
+    :return: its ``release_project`` and ``revision``.
+    """
+    with _closed():
+        if bindings.JOURNAL not in os.listdir(store.fd):
+            return None
+        journal_fd = private_io.open_child_directory(
+            store.fd, bindings.JOURNAL
+        )
+        try:
+            *_records, origin, destination = _journal(
+                store, journal_fd, action
+            )
+        finally:
+            os.close(journal_fd)
+        return destination if action == "resume" else origin
+
+
 def close_interrupted(store, action, revision):
     """Close the receipt of a run killed while the journal was open.
 
@@ -715,7 +735,7 @@ class _Recovery(switch._Switch):
             },
         )
 
-    def _other_peer(self, runtime, auth, routed=None):
+    def _other_peer(self, state, runtime, auth, routed=None):
         """The release that stays, from its own records.
 
         :param routed: its recorded proof while its gateway still serves.
@@ -730,6 +750,9 @@ class _Recovery(switch._Switch):
             identity=self._peer_identity(),
             source_plan=auth.source_plan,
             render=runtime.render,
+            catalogs=release_peer.catalogs(
+                self.config, state, runtime.docker, self.context
+            ),
         )
 
     def _release_proof(self):
@@ -954,7 +977,7 @@ class _Recovery(switch._Switch):
             self._remove_stale(state, docker, gateway_id)
         recorded = self._recorded_gateway()
         other = self._other_peer(
-            runtime, auth, recorded[1] if mode == "replaced" else None
+            state, runtime, auth, recorded[1] if mode == "replaced" else None
         )
         if mode == "kept":
             built, host = self._verified_host(

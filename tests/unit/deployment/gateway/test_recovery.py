@@ -96,6 +96,9 @@ class SwitchRecoveryTests(unittest.TestCase):
                 self.gateway_id = kwargs.get("gateway_id")
                 fixture.hosts.append((self.gateway_id, kwargs.get("peer")))
 
+            def verify_peer_authority(self):
+                pass
+
             def observe(self, *args, **kwargs):
                 routed = self.gateway_id is not None
                 fixture.events.append(
@@ -214,6 +217,8 @@ class SwitchRecoveryTests(unittest.TestCase):
             {"project", "bundle_id", "manifest_sha256"},
             set(rendering["identity"]),
         )
+        # The other release may use its own catalog slot.
+        self.assertTrue(callable(rendering["catalogs"]))
         self.loaded.append((release["release_project"], routed is not None))
         return switch_tests.FakePeer(
             project=release["release_project"],

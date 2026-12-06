@@ -1,18 +1,20 @@
 """Decide and record a scheduled refresh of the routed catalog.
 
-A data change cannot switch beside the routed release. A new bundle is
-staged in a new catalog slot named after the bundle, while a release
-started beside the routed one, and ``switch-gateway``, must share the
-routed bundle and catalog. ``lifecycle.refresh_catalog`` therefore prepares
-everything it can while the site serves and then replaces the release in
-the documented outage order:
+A new bundle is staged in a new catalog slot. A release on that slot
+starts beside the routed release, which keeps its own slot, and the
+gateway switches to it while both share the inference service.
+``lifecycle.refresh_catalog`` runs:
 
 1. ``sync`` against the routed bundle. No search change, or a change past
    the limits, ends the run before the candidate is published, so the
    routed release stays recoverable from its own candidate;
 2. the remaining ``stage-catalog`` steps, ``prepare-query`` and
    ``build-images``;
-3. ``stop-gateway``, ``stop-release``, ``start-inference``,
+3. when the inference slot stays: ``start-release``, ``prepare-gateway``
+   and ``switch-gateway``, whose outage lasts seconds, then
+   ``stop-release --end-rollback`` for the replaced release; when the
+   inference slot changes, the outage order ``stop-gateway``,
+   ``stop-release``, ``stop-inference``, ``start-inference``,
    ``start-release``, ``prepare-gateway`` and ``activate-gateway``;
 4. ``stop-catalog`` on the slot the replaced release used.
 
@@ -33,16 +35,19 @@ DEFAULT_MAX_MISSING = 20
 DEFAULT_MAX_CHANGED = 200
 MAX_LIMIT = 100_000
 # Receipts of a refreshing run: sync, at most five more staging steps,
-# prepare-query, build-images, six outage steps and stop-catalog.
-RECEIPTS_PER_RUN = 15
+# prepare-query, build-images, seven outage steps and stop-catalog.
+RECEIPTS_PER_RUN = 16
 OUTAGE = (
     "stop-gateway",
     "stop-release",
+    "stop-inference",
     "start-inference",
     "start-release",
     "prepare-gateway",
     "activate-gateway",
 )
+# The step whose gateway outage lasts seconds on the beside path.
+SWITCH = "switch-gateway"
 # A resource profile of the routed catalog would be lost or replaced; the
 # selection the routed catalog was staged with is not recorded, so a person
 # checks it.
@@ -167,6 +172,20 @@ def _unresolved(previous):
     return previous.get("last_failure")
 
 
+def _outage_seconds(report, elapsed):
+    """The gateway outage a switch measured, else the whole elapsed time.
+
+    ``switch-gateway`` verifies the host for minutes while the old gateway
+    still serves; its ``phase_timings`` time only the gateway exchange.
+    """
+    timings = report.get("phase_timings") if type(report) is dict else None
+    outage = timings.get("gateway_outage") if type(timings) is dict else None
+    milliseconds = outage.get("ms") if type(outage) is dict else None
+    if type(milliseconds) is int and milliseconds >= 0:
+        return round(milliseconds / 1000, 3)
+    return round(elapsed, 3)
+
+
 def _entry(name, report, seconds):
     entry = {"step": name, "seconds": round(seconds, 3)}
     status = report.get("status") if type(report) is dict else None
@@ -191,7 +210,8 @@ class Run:
         self.timer = time.monotonic
         self.describe = describe
         # False while the site serves, True once the gateway is gone and
-        # None while a gateway step's outcome is unknown.
+        # None while a gateway step's outcome is unknown. A switch takes
+        # the site offline and back within one step.
         self.offline = False
         self.outage_started = None
         self.summary = {
@@ -212,9 +232,13 @@ class Run:
 
     def step(self, name, action):
         """Run one existing step once; record its status and seconds."""
-        if name in (OUTAGE[0], OUTAGE[-1]):
+        starts, ends = (
+            name in (OUTAGE[0], SWITCH),
+            name in (OUTAGE[-1], SWITCH),
+        )
+        if starts or ends:
             self.offline = None
-        if name == OUTAGE[0]:
+        if starts:
             self.outage_started = self.timer()
             self.summary["outage_started_at"] = observed_at(self.clock())
         started = self.timer()
@@ -226,13 +250,13 @@ class Run:
         self.summary["steps"].append(
             _entry(name, report, self.timer() - started)
         )
-        if name == OUTAGE[0]:
-            self.offline = True
-        elif name == OUTAGE[-1]:
+        if ends:
             self.offline = False
-            self.summary["outage_seconds"] = round(
-                self.timer() - self.outage_started, 3
+            self.summary["outage_seconds"] = _outage_seconds(
+                report, self.timer() - self.outage_started
             )
+        elif starts:
+            self.offline = True
         self._write()
         return report
 

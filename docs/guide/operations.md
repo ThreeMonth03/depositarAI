@@ -93,9 +93,11 @@ $cli switch-gateway
 
 - `start-release` 讀取目前路由中的舊版本自己的封存紀錄，兩個版本的 API 一起核對；
   舊版本、gateway 與其啟用時的紀錄須完全不變，新版本只登記自己的網路。兩者須共用
-  同一份 catalog 與推論服務，否則回報 `release_peer_catalog_not_shared` 或
-  `release_peer_inference_not_shared`。新版本改了 release 或 gateway 的容器設定時
-  回報 `release_peer_profile_incompatible`。這些情況改用下方的停機順序。
+  推論服務，否則回報 `release_peer_inference_not_shared`。catalog 可以不同：新版本
+  使用新的 catalog slot 時，舊版本的 catalog 依它自己的封存紀錄核對；這個版本無法
+  核對時回報 `release_peer_catalog_unverified`，與紀錄不符時回報
+  `release_peer_catalog_changed`。新版本改了 release 或 gateway 的容器設定時回報
+  `release_peer_profile_incompatible`。這些情況改用下方的停機順序。
 - `prepare-gateway` 把新版本的入口設定寫到 `gateway-standby/`，不碰正在路由的
   `gateway/`。
 - `switch-gateway` 先在舊版本仍服務時核對 catalog、映像、兩個版本與現有 gateway，
@@ -114,8 +116,8 @@ $cli switch-gateway
 - 第一次更新到支援切換的版本時，gateway 的健康檢查設定改變，`start-release` 會回報
   `release_peer_profile_incompatible`；這次改用停機順序。舊版本沒有
   `switch-gateway` 時，回退也用停機順序。
-- 推論配方或 catalog 改變時，先停網站再更新（停機順序）。`build-images` 在網站停止
-  之前執行，它的輸出 `inference_slot` 說明這個版本是否需要新的推論服務：
+- 推論配方改變時，先停網站再更新（停機順序）。`build-images` 在網站停止之前執行，
+  它的輸出 `inference_slot` 說明這個版本是否需要新的推論服務：
 
   ```json
   {
@@ -153,24 +155,35 @@ $cli switch-gateway
   回報 `inference_recorded_slot_holds_gpu`，輸出的 `inference_slot_to_stop` 就是要
   停止的 slot；停止後再重跑。GPU 上有不屬於任何已登記 slot 的程式時，仍回報
   `inference_gpu_ownership_blocked`，須先查明那個程式，不能用停止 slot 解決。
-- 新版本若改了 catalog 的產生來源，`build-images` 會在網站停止之前回報
-  `product_release_candidate_source_changed`；這時須完整執行 `stage-catalog`。
-  新的 catalog slot 還沒有查詢權限，`start-release` 讀不到就會拒絕，所以停機前依序
-  執行下列命令；`build-vectors` 只在 `stage-catalog` 回報 `checkpoint` 時才需要：
+- 換上新的 catalog 時，網站照常服務期間先準備新的 catalog slot，再依上面的方式在
+  舊版本旁邊啟動並切換。來源資料更新時 `refresh-catalog` 自動執行這一串（見下方
+  「每日更新 catalog」一節）；新版本改了 catalog 的產生來源時，
+  `build-images` 在網站停止之前回報 `product_release_candidate_source_changed`，
+  須手動從完整的 `stage-catalog` 開始。`build-vectors` 只在 `stage-catalog` 回報
+  `checkpoint` 時才需要：
 
   ```sh
   $cli stage-catalog
   $cli build-vectors
   $cli prepare-query
   $cli build-images
+  $cli start-release
+  $cli prepare-gateway
+  $cli switch-gateway
   ```
 
-  這時還沒有 release 連上新的 slot，所以 `prepare-query` 可以通過。現役 release 連著的
-  slot 會被 `prepare-query` 以 `catalog_runtime_network_peers_changed` 拒絕；只改程式時
-  本來就不需要重跑它。
-- catalog 配方改變時，`stage-catalog` 會開新的 catalog slot，舊 slot 的 OpenSearch、
-  Fess 與 embedding 容器繼續執行、占用記憶體。`activate-gateway` 成功、舊版本已停止，
-  且確定不再回退到舊配方後，停止舊 slot：
+  新的 catalog slot 還沒有查詢權限，`start-release` 讀不到就會拒絕，所以先執行
+  `prepare-query`。這時還沒有 release 連上新的 slot，所以 `prepare-query` 可以通過。
+  現役 release 連著的 slot 會被 `prepare-query` 以
+  `catalog_runtime_network_peers_changed` 拒絕；只改程式時本來就不需要重跑它。
+- 新版本須能核對舊版本的 catalog 才能在它旁邊啟動。新版本改了 catalog 的產生來源
+  時無法核對，`start-release` 在啟動任何服務之前回報
+  `release_peer_catalog_unverified`；這時 `build-images` 之後改用上方的停機順序，
+  從 `stop-gateway` 開始。
+- 新的 catalog slot 開好後，舊 slot 的 OpenSearch、Fess 與 embedding 容器繼續執行、
+  占用記憶體；切換後兩個 catalog 同時執行到舊 slot 停止。`switch-gateway` 或
+  `activate-gateway` 成功、舊版本已停止（切換後以 `--end-rollback` 結束回退期），
+  且確定不再回退到舊 slot 後，停止舊 slot：
 
   ```sh
   $cli stop-catalog --catalog OLD_CATALOG_SLOT
@@ -297,11 +310,11 @@ Metadata builder 或資料配方變更時，需要新 catalog、重新匯入及�
 ## 每日更新 catalog
 
 來源新增或修改的資料要等 catalog 重建才搜得到。`refresh-catalog` 每天同步一次；
-搜尋文件有變更、且消失或修改的筆數在門檻內時，先在現役網站旁準備新 catalog，再依
-停機順序換上新 release（網站在換版期間停止，摘要記錄實際秒數），最後停止舊
-catalog slot。沒有變更、product lock 被占用、變更超過門檻或任何一步失敗時都會停下，
-不重試。可依範例安裝成每日一次的 systemd user timer；安裝條件、最長延遲、停用與
-故障處理見
+搜尋文件有變更、且消失或修改的筆數在門檻內時，先在現役網站旁準備新 catalog 與新
+release，再切換 gateway（網站只在交換 gateway 時中斷，摘要記錄實際秒數），最後
+停止舊 release 與舊 catalog slot。推論服務也要換時改用停機順序。沒有變更、
+product lock 被占用、變更超過門檻或任何一步失敗時都會停下，不重試。可依範例安裝
+成每日一次的 systemd user timer；安裝條件、最長延遲、停用與故障處理見
 [資料新鮮度與撤下](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/DATA_FRESHNESS.md#每日更新-catalog)。
 
 ## 管理共用模型的後端權責

@@ -5,9 +5,11 @@ IO.
 from __future__ import annotations
 
 import copy
+from dataclasses import replace
 import json
 from types import SimpleNamespace
 import unittest
+from unittest import mock
 
 from search.operations.catalog import client_lease, policy
 from search.operations.deployment import composition, inference_runtime
@@ -30,6 +32,10 @@ from tests.unit.deployment.release.test_runtime import (
 
 PEER_API, PEER_CPU = "d" * 64, ("de" * 32, "ad" * 32)
 PEER_WEBSITE, GATEWAY, INGRESS = "a" * 64, "9a" * 32, "b" * 64
+# Release A's own catalog slot when it differs from B's.
+OWN_REVISION, OWN_NETWORK = "7" * 40, "71" * 32
+OWN_CORES = {"fess-search": "72" * 32, "opensearch-search": "73" * 32}
+OWN_EMBEDDING = "74" * 32
 
 
 def remap_inference_ids(containers, networks, network_ids):
@@ -151,19 +157,30 @@ def evidence(test):
     return host, baseline, leased, cpu["lease"], verified
 
 
-def routed_release():
-    """Release A and its gateway, with the proof its activation recorded."""
+def routed_release(*, catalog_network=None):
+    """Release A and its gateway, with the proof its activation recorded.
+
+    With ``catalog_network`` A's lease names its own catalog slot, whose
+    network snapshot this is.
+    """
     values = release_evidence(
         revision="6" * 40,
         api_id=PEER_API,
         image_id="sha256:" + "f" * 64,
         cpu_ids=PEER_CPU,
+        **(
+            {}
+            if catalog_network is None
+            else {"catalog_revision": OWN_REVISION}
+        ),
     )
     website = values["compose"]["networks"]["website"]["name"]
     values["lease"]["network_ids"][website] = PEER_WEBSITE
     values["networks"][0]["Id"] = PEER_WEBSITE
     for row in values["containers"]:
         row["NetworkSettings"]["Networks"][website]["NetworkID"] = PEER_WEBSITE
+    if catalog_network is not None:
+        _own_catalog_ids(values, catalog_network)
     routed = gateway_evidence(values, gateway_id=GATEWAY, ingress_id=INGRESS)
     peer = release_peer.Peer(
         pointer={},
@@ -217,6 +234,101 @@ def standby_evidence(test):
         for network in named.values():
             network["Containers"].pop(GATEWAY, None)
     return host, baseline, leased, lease, verified
+
+
+def _own_catalog_ids(values, network):
+    """Point A's lease and API at its own catalog's network and cores."""
+    lease = values["lease"]
+    name = lease["catalog_project"] + "_search_backend"
+    for record in (lease, values["catalog_identity"]):
+        record["catalog_network_id"] = OWN_NETWORK
+        record["core_container_ids"] = dict(OWN_CORES)
+    lease["network_ids"][name] = OWN_NETWORK
+    for row in values["containers"]:
+        attachment = row["NetworkSettings"]["Networks"].get(name)
+        if attachment is not None:
+            attachment["NetworkID"] = OWN_NETWORK
+    values["catalog_network"] = network
+
+
+def own_catalog(test):
+    """Catalog slot C1 with its own IDs, and the baseline its query
+    authority sealed."""
+    core = catalog_evidence(catalog_revision=OWN_REVISION)
+    project = core["core_plan"]["project"]
+    ids = {**OWN_CORES, "ollama-embedding": OWN_EMBEDDING}
+    for row in core["core_containers"]:
+        role = row["Config"]["Labels"]["com.docker.compose.service"]
+        row["Id"] = ids[role]
+        if role in OWN_CORES:
+            row["NetworkSettings"]["Networks"][project + "_search_backend"][
+                "NetworkID"
+            ] = OWN_NETWORK
+        else:
+            row["HostConfig"]["NetworkMode"] = (
+                "container:" + OWN_CORES["fess-search"]
+            )
+    network = core["catalog_network"]
+    network["Id"] = OWN_NETWORK
+    network["Containers"] = {
+        identifier: {} for identifier in OWN_CORES.values()
+    }
+    context = {
+        "plan": core["core_plan"],
+        "compose": core["core_compose"],
+        "bundle": SimpleNamespace(bundle_id=core["lease"]["bundle_id"]),
+    }
+    sealed_catalog_storage(test, context)
+    runtime = policy.validate_runtime(
+        context["plan"],
+        context["compose"],
+        core["core_images"],
+        core["core_containers"],
+        network,
+    )
+    return core, context, runtime, network
+
+
+def separate_evidence(test):
+    """Routed A on its own catalog C1 beside B on C2; inference is shared.
+
+    Each catalog network holds its two cores and its own release's API.
+    The returned list records every recheck of C1's sealed records.
+    """
+    host, baseline, leased, lease, _verified = evidence(test)
+    core, context, runtime, network = own_catalog(test)
+    member = copy.deepcopy(network)
+    member["Containers"][PEER_API] = {"Name": "not-authority"}
+    peer, rows, networks = routed_release(catalog_network=member)
+    rechecks = []
+    host.peer = replace(
+        peer,
+        catalog=release_peer.Catalog(
+            context=context,
+            authority={
+                "catalog_identity": {
+                    key: peer.lease[key] for key in client_lease.CATALOG_FIELDS
+                },
+                "runtime": runtime,
+            },
+            images=core["core_images"],
+            inspections=core["core_image_inspections"],
+            recheck=lambda: rechecks.append(True),
+        ),
+    )
+    inference = [
+        item["name"] for item in host.inference_compose["networks"].values()
+    ]
+    for groups, named in (baseline, leased):
+        groups[peer.project] = copy.deepcopy(rows)
+        groups[context["plan"]["project"]] = copy.deepcopy(
+            core["core_containers"]
+        )
+        for item in [*networks, member]:
+            named[item["Name"]] = copy.deepcopy(item)
+        for name in inference:
+            named[name]["Containers"][PEER_API] = {"Name": "not-authority"}
+    return host, baseline, leased, lease, rechecks
 
 
 def docker_view(snapshot, peer):
@@ -746,6 +858,163 @@ class ReleaseBesideStandbyPeerTests(unittest.TestCase):
                     ValueError, "^release_peer_runtime_changed$"
                 ):
                     host.observe(snapshot=leased)
+
+
+class ReleaseBesideOwnCatalogTests(unittest.TestCase):
+    """B on a new catalog slot beside A on its own; inference is shared."""
+
+    def reject(self, host, snapshot, code):
+        with self.assertRaisesRegex(ValueError, "^" + code + "$"):
+            host.observe(snapshot=snapshot)
+
+    def test_each_catalog_is_proved_with_only_its_own_release(self):
+        host, baseline, leased, expected_lease, rechecks = separate_evidence(
+            self
+        )
+        original = copy.deepcopy((baseline, leased))
+        result = host.observe(snapshot=baseline)
+        self.assertEqual(result[0], host.authority["runtime"])
+        self.assertEqual(
+            host.peer_catalog[0], host.peer.catalog.authority["runtime"]
+        )
+        host.lease = host.make_lease(leased)
+        # B leases its own catalog only, never A's.
+        self.assertEqual(host.lease, expected_lease)
+        result = host.observe(snapshot=leased)
+        self.assertEqual(result[0], host.authority["runtime"])
+        gpu, _cpu = host.last
+        self.assertEqual(
+            gpu["api_container_ids"],
+            sorted([PEER_API, host.lease["api_container_id"]]),
+        )
+        self.assertEqual(len(rechecks), 2)
+        self.assertEqual((baseline, leased), original)
+
+    def test_a_third_client_or_a_release_on_the_other_catalog_is_refused(
+        self,
+    ):
+        for kind in ("third_on_a", "b_on_a", "a_on_b", "early_on_b"):
+            with self.subTest(kind=kind):
+                host, baseline, leased, lease, _rechecks = separate_evidence(
+                    self
+                )
+                snapshot = baseline if kind == "early_on_b" else leased
+                if kind != "early_on_b":
+                    host.lease = lease
+                a_catalog = snapshot[1][host.peer.catalog.network]
+                b_catalog = snapshot[1][
+                    host.context["plan"]["project"] + "_search_backend"
+                ]
+                if kind == "third_on_a":
+                    a_catalog["Containers"]["f" * 64] = {}
+                elif kind == "b_on_a":
+                    a_catalog["Containers"][lease["api_container_id"]] = {}
+                elif kind == "a_on_b":
+                    b_catalog["Containers"][PEER_API] = {}
+                else:
+                    b_catalog["Containers"]["f" * 64] = {}
+                with self.assertRaises(ValueError):
+                    host.observe(snapshot=snapshot)
+
+    def test_a_changed_peer_catalog_is_refused(self):
+        for kind in ("runtime", "identity", "records"):
+            with self.subTest(kind=kind):
+                host, _baseline, leased, lease, _rechecks = separate_evidence(
+                    self
+                )
+                host.lease = lease
+                catalog = host.peer.catalog
+                authority = copy.deepcopy(catalog.authority)
+                recheck = catalog.recheck
+                if kind == "runtime":
+                    authority["runtime"]["network_id"] = "0" * 64
+                elif kind == "identity":
+                    authority["catalog_identity"]["access_sha256"] = "0" * 64
+                else:
+
+                    def recheck():
+                        raise release_peer.PeerError(
+                            "release_peer_catalog_changed"
+                        )
+
+                host.peer = replace(
+                    host.peer,
+                    catalog=replace(
+                        catalog, authority=authority, recheck=recheck
+                    ),
+                )
+                self.reject(host, leased, "release_peer_catalog_changed")
+
+    def test_a_peer_on_another_catalog_needs_that_catalog_loaded(self):
+        host, baseline, _leased, _lease, _rechecks = separate_evidence(self)
+        host.peer = replace(host.peer, catalog=None)
+        with self.assertRaises(ValueError):
+            host.observe(snapshot=baseline)
+
+    def test_collect_reads_both_catalogs_in_one_snapshot(self):
+        host, baseline, leased, expected, _rechecks = separate_evidence(self)
+        host.docker = SnapshotDocker(docker_view(baseline, host.peer))
+        collected = host.collect(clients=False)
+        self.assertEqual(
+            {row["Id"] for row in collected[0][host.peer.catalog.project]},
+            {*OWN_CORES.values(), OWN_EMBEDDING},
+        )
+        self.assertIn(host.peer.catalog.network, collected[1])
+        host.observe(snapshot=collected)
+        host.docker = SnapshotDocker(docker_view(leased, host.peer))
+        host.lease = host.make_lease(host.collect(clients=True))
+        self.assertEqual(host.lease, expected)
+        host.observe()
+
+    def test_standby_peer_keeps_its_own_catalog(self):
+        """After a switch A runs on as standby; C1 stays proved."""
+        host, baseline, leased, lease, _rechecks = separate_evidence(self)
+        host.peer = host.peer.unrouted()
+        ingress = composition.GATEWAY_PROJECT + "_ingress"
+        for groups, named in (baseline, leased):
+            groups[host.peer.project] = [
+                row
+                for row in groups[host.peer.project]
+                if row["Id"] != GATEWAY
+            ]
+            named.pop(ingress)
+            for network in named.values():
+                network["Containers"].pop(GATEWAY, None)
+        host.lease = lease
+        host.observe(snapshot=leased)
+        self.assertEqual(
+            host.peer_catalog[0], host.peer.catalog.authority["runtime"]
+        )
+
+    def test_peer_query_authority_reads_the_same_host_snapshot(self):
+        host, _baseline, leased, lease, _rechecks = separate_evidence(self)
+        host.lease = lease
+        host.docker = SnapshotDocker(docker_view(leased, host.peer))
+        observed = []
+
+        def verify(context, *, observe_runtime):
+            observed.append((context, observe_runtime(context)))
+            return answer
+
+        answer = host.peer.catalog.authority
+        with mock.patch.object(
+            release.query, "verify_authority", side_effect=verify
+        ):
+            host.verify_peer_authority()
+            context, (proof, rows, network) = observed[0]
+            self.assertIs(context, host.peer.catalog.context)
+            self.assertEqual(proof, host.peer.catalog.authority["runtime"])
+            self.assertEqual(network["Id"], OWN_NETWORK)
+            answer = {"changed": True}
+            with self.assertRaisesRegex(
+                release.ReleaseError, "^release_peer_catalog_changed$"
+            ):
+                host.verify_peer_authority()
+            # A peer on this release's catalog needs no second check.
+            observed.clear()
+            host.peer = replace(host.peer, catalog=None)
+            host.verify_peer_authority()
+            self.assertEqual(observed, [])
 
 
 if __name__ == "__main__":
