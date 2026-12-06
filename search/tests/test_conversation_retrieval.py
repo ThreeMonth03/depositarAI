@@ -580,7 +580,11 @@ class ConversationConditionRegressionTests(unittest.TestCase):
                 self.assertIsNone(fresh["state"]["time"])
                 self.assertIsNone(fresh["state"]["formats"])
                 self.assertEqual(fresh["search"]["filter_scope"], "none")
-                self.assertEqual(len(fresh["search"]["cards"]), 7)
+                self.assertIsNone(fresh["search"]["applied_conditions"])
+                self.assertCountEqual(
+                    [card["dataset_id"] for card in fresh["search"]["cards"]],
+                    IDS[:7],
+                )
 
 
 class FormatConditionAcceptanceTests(unittest.TestCase):

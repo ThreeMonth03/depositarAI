@@ -29,6 +29,7 @@ from search.api.conversation.contract import (
 )
 from search.api.conversation.engine import ConversationEngine
 from search.api.shared.config import Settings
+from search.planning.contract import checked_query
 from search.tests.fixtures import (
     PLAN,
     ConversationFixture,
@@ -366,6 +367,84 @@ class WebHTTPTests(unittest.TestCase):
         ):
             with self.subTest(query=query):
                 self.assert_reference_clarifies(backend, query, version, state)
+
+    def test_dated_format_alternatives_replace_an_older_pending_question(self):
+        backend = self.use_conversation_engine()
+        backend.plan = {
+            **PLAN,
+            "topic": "水質 空氣品質",
+            "formats": include("CSV", "PDF"),
+        }
+        alternatives = (
+            "找 2020 年的水質資料，格式限 CSV；"
+            "或者找 2023 年的空氣品質資料，格式限 PDF"
+        )
+        state = self.reference_turn(
+            "最近的河川水質", 0, "clarification_required"
+        ).state
+        for version, query in enumerate(
+            (alternatives, "不限時間", "CSV 就好"), 1
+        ):
+            with self.subTest(query=query):
+                reply = self.reference_turn(
+                    query, version, "clarification_required"
+                )
+                self.assertEqual(reply.state, state)
+                self.assertIsNone(reply.search)
+                self.assertEqual(
+                    checked_query(alternatives),
+                    self.store.get(self.token).pending,
+                )
+        self.assertNotIn("retrieve", [op for op, _, _ in backend.calls])
+        backend.plan = {**PLAN, "topic": "水質", "formats": include("CSV")}
+        reply = self.reference_turn("找 2020 年的河川水質，格式限 CSV", 4)
+        self.assertEqual("2020", reply.state.time.start)
+        self.assertEqual(["CSV"], reply.state.formats.include)
+        self.assertIsNone(self.store.get(self.token).pending)
+        self.assertIsNone(self.upstream.calls[-1]["state"]["time"])
+
+    def test_compound_period_addition_requires_a_complete_restatement(self):
+        backend = self.use_conversation_engine()
+        backend.plan = {
+            **PLAN,
+            "topic": "河川水質",
+            "time_op": "set",
+            "time": {"start": "2010", "end": "2015"},
+            "formats": include("PDF", exclude=["ZIP"]),
+        }
+        committed = self.reference_turn(
+            "找 2010 到 2015 年的河川水質，只要 PDF，不要 ZIP", 0
+        ).state
+        backend.plan = {
+            **backend.plan,
+            "action": "refine",
+            "topic": None,
+            "time": {"start": "2010", "end": "2017"},
+            "formats": include("CSV"),
+        }
+        addition = checked_query("再加上 2017 年，格式改成 CSV")
+        backend.calls.clear()
+        for version, query in enumerate((addition, "是", "好"), 1):
+            with self.subTest(query=query):
+                reply = self.reference_turn(
+                    query, version, "clarification_required"
+                )
+                self.assertEqual("unsupported_condition", reply.reason)
+                self.assertEqual(committed, reply.state)
+                self.assertEqual(committed, self.store.get(self.token).state)
+                self.assertEqual(addition, self.store.get(self.token).pending)
+                self.assertIsNone(reply.search)
+                self.assertIn("請重述完整的期間與格式", reply.message)
+                self.assertIn("目前已套用的條件", reply.message)
+                self.assertIn("2010～2015 年", reply.message)
+                self.assertIn("PDF", reply.message)
+                self.assertIn("排除 ZIP", reply.message)
+                self.assertNotIn("請回覆「是」", reply.message)
+        self.assertNotIn("retrieve", [op for op, _, _ in backend.calls])
+        reply = self.reference_turn("改為 2010 年到 2017 年，格式限 CSV", 4)
+        self.assertEqual("2017", reply.state.time.end)
+        self.assertEqual(["CSV"], reply.state.formats.include)
+        self.assertIsNone(self.store.get(self.token).pending)
 
     def test_time_queries_match_main(self):
         def interval(start, end):

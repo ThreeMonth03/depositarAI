@@ -64,6 +64,12 @@ PROMPT = (
     '"clear".\n'
     'An open end is null, never "keep": 2015年以後 or since 2015 -> '
     '{"start":"2015","end":null}.\n'
+    "A cutoff without a requested or retained start leaves start=null: "
+    '資料涵蓋截至 2018 年底 -> {"start":null,"end":"2018-12-31"}. '
+    'When the user keeps that cutoff and only edits formats, time="keep".\n'
+    "A request to add a separate time period and keep the previous one "
+    "requires clarify/unsupported_condition until the user chooses a "
+    "single period or confirms that the intervening time should count.\n"
     "For relative dates use the relative-time DSL specified below, NEVER date "
     "arithmetic.\n"
     'formats: "keep", "clear" (remove every format restriction) or an object\n'
@@ -175,8 +181,10 @@ PROMPT = (
     "the remaining subject; never put the language word or the excluded "
     "place in topic.\n"
     "The program tells the user they were not applied.\n"
-    "Unclear recent dates: clarify/ambiguous_time; 最近 telling what the "
-    "user is doing\n(我最近在寫論文) is not a date. Missing subject with no "
+    "Unclear recent dates: clarify/ambiguous_time. Treat first-person "
+    "background such as 我最近在寫論文 or I recently changed teams as context "
+    "about the user. Apply dates in the actual dataset request.\n"
+    "Missing subject with no "
     "state or\n"
     "pending subject: clarify/missing_topic. Unsupported constraints (update "
     "date,\n"
@@ -185,7 +193,9 @@ PROMPT = (
     "specific file, more than 4 formats in one group, comparing the second "
     "result,\n"
     "interpreting the contents of one shown result by its position)\n"
-    "require clarify/unsupported_condition; never silently drop them.\n"
+    "require clarify/unsupported_condition; never silently drop them. "
+    "When every OR branch repeats the same topic and other conditions, "
+    "use one include group with mode=any for the alternative formats.\n"
     "A question asking a value, statistic, comparison or calculation about "
     "some kind\n"
     "of data (平均雨量是多少, 哪座水庫水質較好, 把數值做平均並列出異常) is a "

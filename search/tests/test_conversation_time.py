@@ -246,6 +246,45 @@ class RelativeConversationTests(unittest.TestCase):
         )
         self.assertEqual(["scope"], [c[0] for c in self.backend.calls])
 
+    def test_english_narrative_keeps_explicit_years_and_format(self):
+        query = (
+            "We recently switched labs; find 高雄 light rail ridership "
+            "for 2017 through 2019, CSV files only."
+        )
+        time = {"start": "2017", "end": "2019"}
+        self.backend.plan = {
+            **PLAN,
+            "topic": "高雄 light rail ridership",
+            "time_op": "set",
+            "time": time,
+            "formats": include("CSV"),
+        }
+        result = self.turn(query)
+        self.assertEqual("ok", result.status, result.message)
+        self.assertEqual(time, result.state.time.model_dump())
+        self.assertEqual(CSV_ONLY, result.state.formats)
+        retrieved = next(
+            p for op, p, _ in self.backend.calls if op == "retrieve"
+        )
+        self.assertEqual(
+            {"start": "2017-01-01", "end": "2019-12-31"},
+            retrieved["conditions"]["time"],
+        )
+
+        for query in (
+            "Find recent 高雄 light rail ridership, CSV only.",
+            "We recently switched labs; find recently collected 高雄 data.",
+            "Find 高雄 ridership collected recently or from 2017 to 2019.",
+        ):
+            with self.subTest(query=query):
+                self.backend.calls.clear()
+                result = self.turn(query)
+                self.assertEqual("clarification_required", result.status)
+                self.assertEqual("ambiguous_time", result.reason)
+                self.assertEqual(
+                    ["scope"], [call[0] for call in self.backend.calls]
+                )
+
     def test_wrong_quantity_cannot_search_or_change_previous_state(self):
         self.use_relative(value=2)
         previous = SearchState(

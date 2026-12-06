@@ -100,7 +100,7 @@ test("depositar AI branding, quieter defaults and discoverable search limitation
   ).toBeVisible();
   await expect(page.getByText("私有試用", { exact: true })).toHaveCount(0);
   await expect(page.getByText(/不建立永久對話記憶/)).toBeHidden();
-  await ask(page, "氣候");
+  await ask(page, "找 2025 年的氣候資料");
   await expect(page.locator(".unknown").first()).toBeVisible();
   const details = page.locator(".diagnostics").last();
   await expect(details.getByText(/metadata/)).toBeHidden();
