@@ -446,6 +446,9 @@ python3 scripts/depositarai.py --config "$product_config" start-index \
 CLI 成功結果以 JSON 寫入 stdout；被捕捉的操作錯誤以安全摘要寫入 stderr。
 錯誤摘要不輸出秘密、原始 Docker output 或任意 exception 文字；只有受允許的固定
 `error_code` 與 catalog diagnostic 會額外公開，其他錯誤使用 `product_operation_failed`。
+Release 以摘要碼取代元件錯誤時，若被直接取代的錯誤帶有同樣受允許的固定碼，
+另以 `cause_code` 公開，例如 `error_code=release_verification_failed`、
+`cause_code=inference_gpu_ownership_blocked`。
 產品生命週期（`ProductLifecycleError`）、gateway 準備（`gateway_*`）與 gateway 啟用
 （`gateway_activation_*`）的固定代碼都會出現在 `error_code`，例如
 `gateway_partial_state_recovery_required`。
@@ -556,8 +559,11 @@ SIGKILL 可留下 started intent；失敗收據不會改寫成成功，也不會
 
 CLI 可回報以下固定 `error_code`，協助定位原 owner 拒絕的原因。
 推論與 release 類錯誤碼僅適用於 `up-private`、`start-inference`、`start-release`、
-`prepare-gateway` 與 `activate-gateway`。上層控制器若已轉成自己的摘要，CLI 不再
-拆解 exception chain；沒有細項碼時仍依失敗步驟與私有紀錄調查。
+`prepare-gateway` 與 `activate-gateway`。只有 `release_verification_failed` 與
+`release_acceptance_probe_failed` 這兩個摘要碼會附上 `cause_code`：取被它直接
+取代的錯誤，且該錯誤的固定碼要通過同一份允許清單。其他錯誤不從 exception chain
+推論原因，因為 chain 只表示當時正在處理哪個錯誤，不代表它造成了後來的失敗。例外
+訊息、路徑與其他參數一律不輸出。沒有細項碼時，仍依失敗步驟與私有紀錄調查。
 這些診斷不授權重啟、認領或改寫完成證據。
 
 | `error_code` | 含義與下一步 |
@@ -575,6 +581,10 @@ CLI 可回報以下固定 `error_code`，協助定位原 owner 拒絕的原因�
 | `release_acceptance_blocked` | 暖機、API 版本、readiness 或兩輪搜尋驗收未通過。容器可能已啟動；保留失敗 slot 與操作紀錄，先查明原因，不直接重試部分完成的啟動。 |
 | `release_acceptance_invalid` | 驗收回報的結構或識別資訊不符；核對 operator 與應用介面版本，不放寬欄位檢查或補寫成功收據。 |
 | `release_acceptance_probe_failed` | 容器內驗收程式無法執行，或其回報未通過結構驗證；核對映像是否包含驗收相依模組，保留失敗 slot，不補寫成功收據。 |
+| `release_verification_failed` | Release 流程中某個元件拒絕了目前狀態，但沒有自己的 release 碼；先看 `cause_code`（例如 GPU ownership、runtime 或驗收碼），保留失敗 slot。 |
+| `release_runtime_*` | 執行中的 release 容器、網路、映像或掛載與計畫不符，名稱指出哪一項；核對實際容器與 compose 計畫，不修改容器來符合。 |
+| `release_probe_*` | 容器內驗收程式的執行、期限或回報結構有誤；與 `release_acceptance_probe_failed` 一起出現時是它的原因。 |
+| 其他 `release_*` | 啟動前後的身分、紀錄、期限或 inventory 檢查未通過，名稱指出哪一項；保留收據，查明原因後再用 `stop-release` 收拾失敗的 slot。 |
 
 ### 共用 Docker client 錯誤碼
 
