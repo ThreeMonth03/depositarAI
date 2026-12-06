@@ -89,14 +89,31 @@ conversation API key。它不重啟模型、不重新 embedding，也不修改�
 計數規則使用 APISIX 的 [limit-count plugin](https://apisix.apache.org/docs/apisix/plugins/limit-count/)。
 
 配額計的是 HTTP turn 提交請求，**不是實測 GPU 秒數、模型呼叫數或成功搜尋數**。
-請求通過入口計數後，下游驗證錯誤、忙碌、逾時或手動重試可能仍消耗額度；多個
-計數規則也不是會自動回滾的交易。第一版採保守計數，不自動補回額度，公眾模式的前端也不
-自動重試搜尋，包括 `busy`；它依 `Retry-After` 倒數，並提示每次重試都計入額度。不計額度的
-AI 摘要忙碌時仍會自動重試。
+入口先在 Redis 為每條規則各計一次（預留），才把請求轉給網站，所以同時湧入的請求不會超過
+剩餘額度。只有網站證明「這輪從未開始」的 `429 busy` 會退回該請求預留的那一次；完成、
+失敗、逾時、輸入驗證錯誤、`session_busy`、版本衝突與其他回應都照常計數，建立 session
+也不退回。[退回外掛](../../search/operations/deployment/public_entry/quota_refund.lua)
+的步驟如下：
+
+1. 入口為每個已計數的 turn 產生 128-bit 隨機 nonce，放在 `X-Depositar-Quota-Nonce`
+   送給網站；瀏覽器送來的同名標頭在每條路由都先清除。
+2. 網站只在 API 或自身容量拒絕、這輪沒有執行時，回傳 `X-Depositar-Quota-Refund`：
+   用入口金鑰對這個 nonce 算出的 HMAC-SHA256。
+3. 入口只在狀態碼為 429 且證明完全相符時，於回應送出後把同一請求剛計入的每個 counter
+   各減 1。Redis script 只減仍在有效期內的 key，不建立 key，也不讓計數低於 0。
+   證明標頭一律不回傳給瀏覽器。
+
+瀏覽器沒有入口金鑰，無法偽造證明；每個 nonce 只屬於一次請求，抄下的證明不適用於其他請求。
+要退回的 key 由原生 limit-count 記下的 key 重建，對不上就不退，因此只會退回同一身分、
+同一池與同一視窗。每個 key 都以 epoch 視窗編號結尾，新視窗使用新的 key；跨過視窗邊界
+才執行的退回只會找到已過期的舊 key，不退，也碰不到新視窗的計數。
+Redis 中斷或 key 已過期時保留計數，只會多計、不會少計。
+多個計數規則仍不是會自動回滾的交易；原生 limit-count 拒絕超額請求時也會累加 counter，
+之後的退回可能被這些累加吸收，所以退回後的剩餘額度可能低於實際、不會高於實際。
 混合模式的 turn 錯誤分成 `guest_quota_exceeded`、`user_quota_exceeded`、
 `pool_quota_exceeded`、`global_quota_exceeded`；只有訪客個人額度用完提示可登入。
 小型回應 adapter 僅轉換原生 limit-count 的確定拒絕回應，不改計數，不把 BFF 的 `busy`
-或 session 容量錯誤誤判為配額。額度的等待時間為提示，前端不自動重送。
+或 session 容量錯誤誤判為配額。額度用完的等待時間只是提示，前端不自動重送。
 
 Redis 使用私有 bind mount、AOF、`appendfsync always` 與 `noeviction`，讓正常重啟沿用
 計數；每次寫入同步到磁碟會增加延遲，仍需保留底層儲存的可靠性。
@@ -125,8 +142,19 @@ Redis 使用私有 bind mount、AOF、`appendfsync always` 與 `noeviction`，�
 
 訪客與登入者共用池只隔離提交額度，不保留工作 slot，也沒有登入者優先、訪客只用空閒容量
 或 priority queue。API 隊伍以 owner 為單位依到達順序輪流，不區分訪客或登入者；訪客占滿
-等待位置時，登入者仍可能收到 busy。通過入口計數的 busy、逾時、自動與手動重試仍依前述
-attempt 語意計數，不補回額度。等待提示不保證稍後可用；公眾模式的前端不自動重送搜尋。
+等待位置時，登入者仍可能收到 busy。這些 busy 不花額度；逾時與重試後真正執行的請求
+仍依前述 attempt 語意計數。等待提示不保證稍後可用。
+
+退回 busy 後仍有以下上限，濫用者無法以 busy 換取額外的模型工作：
+
+- 每個請求在轉送前都先計數，同時進行的 turn 不超過剩餘額度；真正執行過的 turn 都留下計數。
+- 忙碌請求雖不花額度，仍受 APISIX 每 IP 每秒 3 次、burst 12 的限速；啟用防爬時，外層另有
+  每 IP 20 個連線與全站 100 requests/s。網站每個 session 同時只處理一輪，其餘回
+  `session_busy` 並計數；每個身分最多 2 個 session，建立 session 計數且不退回。
+- API 每個 owner 只占一個等待位置、全部 4 個、最多等 30 秒；忙碌判斷只在記憶體中進行，不呼叫模型。
+- 剩下的風險：許多身分可以不花額度地反覆占住等待位置，在隊伍中等到 30 秒上限後收到
+  busy，讓其他人較常遇到忙碌。排在最前面的請求仍會執行並計數；這種免費負載的上限是上述
+  限速與連線限制，而不是額度。
 
 ## 身分、session 與惡意輸入
 
@@ -266,9 +294,11 @@ docker image inspect --format '{{.Id}}' "depositar-public-web-nginx:$revision"
 ```
 
 記下兩個 `sha256:<64 hex>` image ID。BFF 必須有
-`io.depositar.ai.public-entry.version=2`；前端必須同時有該版本 2 與
+`io.depositar.ai.public-entry.version=3`；前端必須同時有該版本 3 與
 `io.depositar.ai.frontend.version=1`，兩者來源 revision label 必須相同。
-舊 BFF／前端的 access 契約不相容，不混用映像；已封存的舊入口需另行安排設定遷移。
+版本 3 的 BFF 會證明 busy 的 turn，入口才能退回額度。
+舊 BFF／前端不相容，不混用映像。由先前來源準備的入口不能直接換成版本 3 的映像，
+更新命令會拒絕；已封存的舊入口需另行安排設定遷移，並保留 `redis-data/`。
 這些建置不下載模型、不重建索引。
 
 ### 4. 準備並啟動入口
@@ -421,6 +451,8 @@ loopback HTTP 檢查不代替正式 HTTPS/OIDC 驗收。開放流量前，從真
 - 兩種模式都以新來源 IP、多帳號驗證全站總量；`mixed` 另驗重建訪客 cookie 不能突破訪客池。
 - 搜尋、追問、重設與帳號間 session 隔離正常。
 - 額度用完、Redis 不可用、私有 backend 異常時，不會放行無限 AI 請求。
+- 在受控的忙碌情境中，`busy` 的搜尋不扣額度；完成、失敗與逾時的搜尋仍計數，
+  瀏覽器收不到 `X-Depositar-Quota-Refund`。
 - 只公開核准的 HTTPS 入口，沒有旁路可直接存取私有網站或管理介面。
 - 未啟用 Anubis 時，先核對外部 HTTPS 代理確實提供登入前全站／IP 限速、連線限制及可信
   來源 IP；缺少任一項就不放行公開流量，不能拿 OIDC 後的 APISIX 限速代替。
@@ -432,7 +464,8 @@ loopback HTTP 檢查不代替正式 HTTPS/OIDC 驗收。開放流量前，從真
    同一 session 的第二個 turn 應在兩秒內收到 `session_busy`、假上游呼叫數不增加；結束這組後才驗證
    解除阻塞能恢復。不同身分的排隊與 busy 由私有 API 決定，以 API 的測試驗證。
    假上游須在五秒內解除或取消，不能留下無期限等待；每個情境只跑一次。
-2. 上游逾時、取消各驗一次本地 slot 清理，已通過入口的 attempt 不退款。Redis 不可用另驗一次
+2. 上游逾時、取消各驗一次本地 slot 清理，已通過入口的 attempt 不退款；只有證明未開始的
+   `busy` 退回。Redis 不可用另驗一次
    fail-closed、假上游呼叫數不增，不宣稱故障時配額已寫入。都不自動重試；CPU 證據不代表
    真實 GPU 已取消或正式 HTTPS／OIDC 已驗收。
 3. 真實入口／模型驗收另定總請求上限、總截止與資源門檻；busy 就停止增加請求，不提高併發。
@@ -458,8 +491,9 @@ HTTP 逾時、取消、本地 slot 釋放或停止入口，都不證明遠端 GP
 - `public_entry/identity.py`／`identity.lua`：將驗證過的登入 claims 或訪客 cookie 轉為可信 principal。
 - `public_entry/quota.py`：唯一額度規則渲染；計數與原子寫入交給 APISIX／Redis。
 - `public_entry/quota_response.lua`：將確定的原生配額拒絕轉成前端錯誤碼。
+- `public_entry/quota_refund.lua`：只為網站證明未開始的 `busy` 退回同一請求預留的計數。
 - `public_entry/antibot.py` 與模板：防爬服務與外層代理設定。
-- `search/web/identity.py`／`sessions.py`：BFF 信任邊界與對話 owner；不維護另一份額度。
+- `search/web/identity.py`／`sessions.py`：BFF 信任邊界、對話 owner 與 busy 證明；不維護另一份額度。
 - `web/src/api.ts`／`search/session.ts`／`search-access.tsx`：型別化契約、身分切換與明確恢復操作。
 
 現有 CPU 測試可驗證真實 APISIX／Redis／假 OIDC provider 與 Anubis；所有測試服務

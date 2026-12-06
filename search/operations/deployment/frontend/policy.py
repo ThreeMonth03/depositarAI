@@ -26,7 +26,7 @@ def validate_image_labels(labels, revision, role):
         raise ValueError("frontend_image_labels_invalid")
     expected = {
         "org.opencontainers.image.revision": revision,
-        "io.depositar.ai.public-entry.version": "2",
+        "io.depositar.ai.public-entry.version": "3",
         **(
             {
                 "io.depositar.ai.conversation.version": str(

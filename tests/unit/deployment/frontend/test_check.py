@@ -141,7 +141,7 @@ class Runner:
                 + (["SOURCE_REVISION=" + FRONT] if web else []),
                 "Labels": {
                     "org.opencontainers.image.revision": FRONT,
-                    "io.depositar.ai.public-entry.version": "2",
+                    "io.depositar.ai.public-entry.version": "3",
                     **(
                         {"io.depositar.ai.conversation.version": "9"}
                         if web

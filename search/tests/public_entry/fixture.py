@@ -201,9 +201,14 @@ def _token_response(handler, raw, root, codes, access_tokens):
     )
 
 
-def _turn_response(handler, counter, counter_lock):
+def _turn_response(handler, root, counter, counter_lock):
     if handler.headers.get("Authorization") != "Bearer " + API_KEY:
         return handler.reply(401, {"error": "invalid_api_key"})
+    # The host test makes this file to have the API turn work away unrun.
+    if (root / "turn-busy").exists():
+        return handler.reply(
+            429, {"error": {"code": "busy"}}, [("Retry-After", "1")]
+        )
     with counter_lock:
         counter["calls"] += 1
     return handler.reply(
@@ -516,7 +521,7 @@ def serve(directory):
             if self.path == "/token":
                 return _token_response(self, raw, root, codes, access_tokens)
             if self.path == "/v1/turn":
-                return _turn_response(self, counter, counter_lock)
+                return _turn_response(self, root, counter, counter_lock)
             return self.reply(404, {})
 
     private = ThreadingHTTPServer(("0.0.0.0", 8000), Handler)

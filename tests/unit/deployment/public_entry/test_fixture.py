@@ -293,6 +293,17 @@ class FixtureTests(unittest.TestCase):
         self.assertEqual(
             self.request(handler, "GET", "/__calls")[0], (200, {"calls": 1})
         )
+        # A busy API never runs or counts the turn.
+        (self.root / "turn-busy").touch()
+        result, _ = self.request(handler, "POST", "/v1/turn", auth)
+        self.assertEqual(
+            result,
+            (429, {"error": {"code": "busy"}}, [("Retry-After", "1")]),
+        )
+        self.assertEqual(
+            self.request(handler, "GET", "/__calls")[0], (200, {"calls": 1})
+        )
+        (self.root / "turn-busy").unlink()
         for method, path in [
             ("GET", "/missing"),
             ("POST", "/token?x=1"),

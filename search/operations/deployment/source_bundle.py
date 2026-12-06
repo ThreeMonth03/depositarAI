@@ -198,8 +198,8 @@ RECIPES = {
     },
     "web": {
         "dockerfile": "deploy/docker/web/Dockerfile",
-        "dockerfile_sha256": "c24c76d62df5044d4fc4e7cd2dda844c"
-        "46afb9be58566a0b120b04f653508890",
+        "dockerfile_sha256": "f88a64f666addb68425751175e9e19f1"
+        "b12f53f5c6576d37d9bb7a4cbc91ed9f",
         "dockerignore_sha256": "e829619eb2a0ef5dc404949fedf45bae"
         "1d8399910990cefb849a03d4521f41eb",
         "bases": (PYTHON_BASE,),
@@ -232,8 +232,8 @@ RECIPES = {
     },
     "web-nginx": {
         "dockerfile": "deploy/docker/web-nginx/Dockerfile",
-        "dockerfile_sha256": "832598580d7978ac2c2797361d934e34"
-        "6c424b6e31f3b0c1479972da3da5a785",
+        "dockerfile_sha256": "1706ad085eec6e78a51ccfeb6d97156d"
+        "ad8cfe8217835457022fe07fdc947934",
         "dockerignore_sha256": "2c6e4195ac164f750d7a1ef6a9e7fdae"
         "be16c6b87794ed77a8d0c72c98fffe1f",
         "bases": (NODE_BASE, NGINX_BASE),

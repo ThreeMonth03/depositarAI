@@ -7,7 +7,10 @@ from types import SimpleNamespace
 import unittest
 
 from search.operations.deployment.public_entry.identity import render_identity
-from search.operations.deployment.public_entry.quota import render_counter
+from search.operations.deployment.public_entry.quota import (
+    render_counter,
+    render_refund,
+)
 
 
 def policy(**changes):
@@ -77,6 +80,34 @@ class AdapterRenderingTests(unittest.TestCase):
                 for rule in rules
             )
         )
+
+    def test_refund_names_exactly_the_turn_counters_in_rule_order(self):
+        for mode in ("mixed", "login_required"):
+            with self.subTest(mode=mode):
+                config = policy(access_mode=mode)
+                counter = render_counter(config)
+                refund = render_refund(config)
+                self.assertEqual(
+                    refund["counters"],
+                    [rule["key"] for rule in counter["rules"]],
+                )
+                # The plugin checks the last counter against limit-count's
+                # own record of the key it counted.
+                self.assertTrue(refund["counters"][-1].startswith("global:"))
+                # Each key names its window, so a release after the window
+                # rolls over cannot reach the next window's counts.
+                for key in refund["counters"]:
+                    self.assertTrue(
+                        key.endswith(":$http_x_depositar_quota_period")
+                    )
+                for field in (
+                    "redis_host",
+                    "redis_port",
+                    "redis_username",
+                    "redis_timeout",
+                ):
+                    self.assertEqual(refund[field], counter[field])
+                self.assertNotIn("redis_password", refund)
 
     def test_login_required_keeps_account_global_limits_without_pool(
         self,

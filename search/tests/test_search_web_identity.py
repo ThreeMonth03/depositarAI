@@ -2,6 +2,8 @@
 
 import copy
 from dataclasses import replace
+import hashlib
+import hmac
 import os
 from pathlib import Path
 import tempfile
@@ -15,11 +17,15 @@ from search.trace.contract import NOTICE_VERSION
 from search.web.app import create_app
 from search.web.identity import EdgeIdentity, Principal
 from search.web.sessions import SessionError, Sessions
-from search.web.upstream import WebSettings
+from search.web.upstream import UpstreamError, WebSettings
 
 
 KEY = "d" * 64
 ALICE, BOB = "a" * 64, "b" * 64
+NONCE = "0123456789abcdef" * 2
+PROOF = hmac.new(
+    KEY.encode(), b"depositar-quota-refund:" + NONCE.encode(), hashlib.sha256
+).hexdigest()
 
 
 def public_headers(*, kind="user", subject=ALICE, mode="login_required"):
@@ -64,6 +70,10 @@ class PrincipalTests(unittest.TestCase):
         ):
             with self.subTest(kind=kind), self.assertRaises(ValueError):
                 Principal(kind, subject)
+
+    def test_private_identity_never_proves_a_refund(self):
+        headers = [(b"x-depositar-quota-nonce", NONCE.encode())]
+        self.assertIsNone(EdgeIdentity().refund_proof(headers))
 
     def test_private_identity_ignores_untrusted_public_headers(self):
         headers = [
@@ -430,6 +440,74 @@ class PublicIdentityHTTPTests(unittest.TestCase):
                 403,
             )
         self.assertEqual(self.store.items, {})
+
+    def turn(self, token, version=0, headers=()):
+        return self.client.post(
+            "/api/turn",
+            json={"query": "氣候", "version": version},
+            headers=[
+                *self.headers.items(),
+                ("Authorization", "Bearer " + token),
+                *headers,
+            ],
+        )
+
+    def test_only_busy_turns_prove_the_entrance_nonce(self):
+        token = self.store.create("user:" + ALICE)
+        nonce = [("X-Depositar-Quota-Nonce", NONCE)]
+        self.upstream.error = UpstreamError(429, 7)
+        response = self.turn(token, headers=nonce)
+        self.assertEqual(response.status_code, 429)
+        self.assertEqual(response.json()["error"]["code"], "busy")
+        self.assertEqual(response.headers["x-depositar-quota-refund"], PROOF)
+        for headers in (
+            [],
+            [("X-Depositar-Quota-Nonce", NONCE.upper())],
+            [("X-Depositar-Quota-Nonce", NONCE[:-1])],
+            [("X-Depositar-Quota-Nonce", NONCE + "0")],
+            nonce * 2,
+        ):
+            with self.subTest(headers=headers):
+                response = self.turn(token, headers=headers)
+                self.assertEqual(response.status_code, 429)
+                self.assertNotIn("x-depositar-quota-refund", response.headers)
+        # Turns that ran, failed upstream or never started for another
+        # reason keep their quota.
+        self.store.get(token, "user:" + ALICE).busy = True
+        response = self.turn(token, headers=nonce)
+        self.assertEqual(response.json()["error"]["code"], "session_busy")
+        self.assertNotIn("x-depositar-quota-refund", response.headers)
+        self.store.get(token, "user:" + ALICE).busy = False
+        for error, status in ((UpstreamError(), 503), (None, 200)):
+            self.upstream.error = error
+            response = self.turn(token, headers=nonce)
+            self.assertEqual(response.status_code, status, response.text)
+            self.assertNotIn("x-depositar-quota-refund", response.headers)
+
+    def test_website_capacity_busy_also_proves_the_nonce(self):
+        with patch("search.web.app.UPSTREAM_TURNS", 0):
+            client = ASGITestClient(
+                create_app(
+                    replace(SETTINGS, edge_secret_file=self.secret),
+                    self.upstream,
+                    self.store,
+                ),
+                raise_app_exceptions=False,
+            )
+        self.addCleanup(client.close)
+        token = self.store.create("user:" + ALICE)
+        response = client.post(
+            "/api/turn",
+            json={"query": "氣候", "version": 0},
+            headers={
+                **self.headers,
+                "Authorization": "Bearer " + token,
+                "X-Depositar-Quota-Nonce": NONCE,
+            },
+        )
+        self.assertEqual(response.json()["error"]["code"], "busy")
+        self.assertEqual(response.headers["x-depositar-quota-refund"], PROOF)
+        self.assertEqual(self.upstream.calls, [])
 
     def test_session_management_keeps_public_owner_and_search_state(self):
         for kind, mode in (

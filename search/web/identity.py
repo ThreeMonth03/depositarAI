@@ -1,12 +1,20 @@
 """Validate the entrance's principal and descriptive access policy."""
 
 from dataclasses import dataclass
+import hashlib
+import hmac
 import re
 import secrets
 from typing import Literal
 
 from search.secrets import read_secret
 from .sessions import SessionError
+
+
+# The entrance names each counted turn with a random nonce and releases its
+# quota only for a 429 that carries this proof of that nonce.
+QUOTA_NONCE = b"x-depositar-quota-nonce"
+QUOTA_REFUND = "X-Depositar-Quota-Refund"
 
 
 @dataclass(frozen=True)
@@ -109,6 +117,29 @@ class EdgeIdentity:
         except (UnicodeError, ValueError):
             raise SessionError(401, "authentication_required") from None
         return AccessIdentity(principal, mode, turns, window)
+
+    def refund_proof(self, headers):
+        """Prove to the entrance that this request's turn never ran.
+
+        Call only for a turn the API never admitted. The proof is an HMAC of
+        the entrance's nonce under the edge key, so a browser cannot forge it
+        and it fits no other request.
+
+        :param headers: raw ASGI request headers.
+        :return: the hex proof, or None without one valid entrance nonce.
+        """
+        if not self.required:
+            return None
+        nonces = [
+            value for name, value in headers if name.lower() == QUOTA_NONCE
+        ]
+        if len(nonces) != 1 or not re.fullmatch(rb"[0-9a-f]{32}", nonces[0]):
+            return None
+        return hmac.new(
+            self.secret.encode("ascii"),
+            b"depositar-quota-refund:" + nonces[0],
+            hashlib.sha256,
+        ).hexdigest()
 
     @staticmethod
     def _limit(value, minimum, maximum):

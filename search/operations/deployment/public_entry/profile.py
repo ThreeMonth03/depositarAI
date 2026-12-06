@@ -21,7 +21,7 @@ from urllib.parse import urlsplit
 from search.operations.shared import private_io
 from search.serialization import strict_json
 from .identity import identity_lua, render_identity
-from .quota import render_counter, quota_response_lua
+from .quota import lua_source, render_counter, render_refund
 
 
 APISIX_IMAGE = (
@@ -506,7 +506,8 @@ def _sanitize(config, *, api=False, mutating=False, cookie_auth=False):
         """'X-Depositar-Session-TTL',
   'X-Depositar-Quota-Bucket','X-ID-Token','X-Raw-ID-Token',"""
         """'X-Userinfo','X-Access-Token',
-  'X-Refresh-Token','Forwarded','X-Forwarded-Host','X-Forwarded-Proto',
+  'X-Refresh-Token','X-Depositar-Quota-Nonce','X-Depositar-Quota-Refund',
+  'Forwarded','X-Forwarded-Host','X-Forwarded-Proto',
   'X-Forwarded-Port','X-Forwarded-For','X-Real-IP'}) do
   core.request.set_header(ctx, name, nil)
  end
@@ -758,6 +759,8 @@ def _render_apisix_routes(config):
             plugins["limit-count"] = render_counter(config, session=session)
         if turn and config.access_mode == "mixed":
             plugins["depositar-quota-response"] = {}
+        if turn:
+            plugins["depositar-quota-refund"] = render_refund(config)
         routes.append(
             {
                 "id": identifier,
@@ -847,6 +850,7 @@ def render_public_entry(config, *, uid=None, gid=None):
             "serverless-post-function",
             "limit-count",
             "depositar-quota-response",
+            "depositar-quota-refund",
             "limit-req",
             "response-rewrite",
         ],
@@ -892,7 +896,8 @@ def render_public_entry(config, *, uid=None, gid=None):
         "apisix-start.sh": APISIX_START,
         "redis-start.sh": REDIS_START,
         "depositar_identity.lua": identity_lua(),
-        "depositar-quota-response.lua": quota_response_lua(),
+        "depositar-quota-response.lua": lua_source("quota_response.lua"),
+        "depositar-quota-refund.lua": lua_source("quota_refund.lua"),
     }
     runtime = {
         "user": f"{uid}:{gid}",
@@ -981,6 +986,13 @@ def render_public_entry(config, *, uid=None, gid=None):
                         ),
                     ),
                     _mount(
+                        root / "depositar-quota-refund.lua",
+                        (
+                            "/usr/local/apisix/apisix/plugins/"
+                            "depositar-quota-refund.lua"
+                        ),
+                    ),
+                    _mount(
                         config.oidc_client_secret_file,
                         "/run/secrets/oidc-client-secret",
                     ),
@@ -1045,7 +1057,7 @@ def render_public_entry(config, *, uid=None, gid=None):
             "runtime_verified": False,
             "upstream": "public-frontend:8080",
             "external_https_proxy_required": True,
-            "quota_counts": "admitted_http_requests_not_gpu_calls",
+            "quota_counts": "admitted_requests_except_proven_busy",
             "anonymous_ai": config.access_mode == "mixed",
             "access_mode": config.access_mode,
             "antibot_enabled": config.antibot_enabled,

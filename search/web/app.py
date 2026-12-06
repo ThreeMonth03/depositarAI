@@ -22,7 +22,7 @@ from search.serialization import strict_json
 from search.api.shared.schemas import StrictModel
 from search.planning.clock import normalize_context
 from search.planning.contract import checked_query
-from .identity import EdgeIdentity
+from .identity import QUOTA_REFUND, EdgeIdentity
 from .sessions import SessionError, Sessions
 from search.trace.contract import CaptureChoice, WithdrawChoice
 from search.trace.worker import TraceSink
@@ -355,7 +355,7 @@ def create_app(settings=None, upstream=None, sessions=None, trace_sink=None):
         http_method_names = ["post"]
 
         async def post(self, request):
-            return await _turn(
+            response = await _turn(
                 UserTurn.model_validate(request.data),
                 request,
                 upstream,
@@ -363,6 +363,13 @@ def create_app(settings=None, upstream=None, sessions=None, trace_sink=None):
                 slots,
                 trace,
             )
+            # The API never admitted a busy turn, so the entrance may
+            # release the quota it counted for this request.
+            if response.data.get("error") == {"code": "busy"}:
+                proof = identity.refund_proof(request.scope["headers"])
+                if proof is not None:
+                    response[QUOTA_REFUND] = proof
+            return response
 
     return WebBoundary(
         application(

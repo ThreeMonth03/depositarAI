@@ -588,10 +588,14 @@ class WebAdmissionTests(unittest.IsolatedAsyncioTestCase):
     async def test_api_busy_reaches_the_browser_with_its_hint(self):
         token = self.store.create()
         self.upstream.error = UpstreamError(429, 7)
-        response = await self.turn(token)
+        # Without a public entrance no quota exists to return.
+        response = await self.turn(
+            token, **{"X-Depositar-Quota-Nonce": "0" * 32}
+        )
         self.assertEqual(response.status_code, 429)
         self.assertEqual(response.json()["error"]["code"], "busy")
         self.assertEqual(response.headers["retry-after"], "7")
+        self.assertNotIn("x-depositar-quota-refund", response.headers)
         session = self.store.get(token)
         self.assertEqual(
             (0, False, ""),

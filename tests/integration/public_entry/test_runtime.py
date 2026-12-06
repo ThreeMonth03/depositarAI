@@ -198,6 +198,7 @@ class PublicEntryRuntimeFixture(unittest.TestCase):
         )
         cls.project = "depositar-public-test-" + uuid.uuid4().hex[:12]
         cls.compose_file = root / "runtime-compose.json"
+        cls.fixture_root = root
         uid, gid = os.geteuid(), os.getegid()
         if uid == 0:
             raise unittest.SkipTest(
@@ -636,6 +637,43 @@ return values"""
             self.assertEqual(self.probe("session", account)["status"], 200)
         return owners
 
+    def assert_busy_turns_keep_allowance(self, account, allowance):
+        """A turn the API never ran gives its counted quota back."""
+        before = self.counter_snapshot()
+        calls = self.calls()
+        busy = self.fixture_root / "turn-busy"
+        busy.touch()
+        try:
+            # More busy replies than the allowance: none may use it up, and
+            # none advances the session.
+            for _ in range(allowance + 1):
+                response = self.probe(
+                    "turn", account, {"query": "氣候", "version": 0}
+                )
+                self.assertEqual(response["status"], 429, response)
+                self.assertEqual(response["value"]["error"]["code"], "busy")
+        finally:
+            busy.unlink()
+        self.assertEqual(self.calls(), calls)
+        # Refunds run just after each reply; a key first made by these
+        # turns must fall back to zero.
+        expected = {
+            key: before.get(key, 0)
+            for key in self.counter_snapshot()
+            if "/routes/turn:" in key
+        }
+        deadline = time.monotonic() + 5
+        while True:
+            now = {
+                key: value
+                for key, value in self.counter_snapshot().items()
+                if "/routes/turn:" in key
+            }
+            if now == expected or time.monotonic() > deadline:
+                break
+            time.sleep(0.2)
+        self.assertEqual(now, expected)
+
     def exhaust_turn_allowances(self, owners):
         exhausted = {}
         for account, allowance in owners:
@@ -644,6 +682,7 @@ return values"""
                     self.probe("verify", account, {"renew": True})["status"],
                     200,
                 )
+            self.assert_busy_turns_keep_allowance(account, allowance)
             for version in range(allowance):
                 response = self.probe(
                     "turn", account, {"query": "氣候", "version": version}
@@ -1064,8 +1103,9 @@ class PublicEntryConcurrencyTests(PublicEntryRuntimeFixture):
         admitted = Counter()
         for result in results:
             status, code = result["status"], result["code"]
+            # The fixture API is never busy here, and a proven busy reply
+            # would be refunded rather than admitted.
             if status == 200 or (status, code) in {
-                (429, "busy"),
                 (429, "session_busy"),
                 (409, "session_changed"),
             }:
@@ -1121,8 +1161,8 @@ class PublicEntryConcurrencyTests(PublicEntryRuntimeFixture):
         calls = self.calls()
         self.assertGreaterEqual(calls, 2)
         self.assertLessEqual(calls, 3)
-        # Busy and version failures count as admitted HTTP requests. Comparing
-        # only successful model calls would let a busy reply hide overshoot.
+        # Version failures count as admitted HTTP requests. Comparing only
+        # successful model calls would let a failed reply hide overshoot.
         for account in ("alice", "bob", "carol", "dave"):
             rejected = self.probe(
                 "turn", account, {"query": "氣候", "version": 0}

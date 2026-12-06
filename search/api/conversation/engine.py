@@ -10,7 +10,7 @@ import time
 from search.planning.clock import normalize_context
 from search.planning.predicates import FORMATS, date_bounds
 
-from ..shared.admission import FairQueue, Slots
+from ..shared.admission import Busy, FairQueue, Slots
 from ..shared.backend import BackendFailure
 from .calendar import calendar_text, corrected_pending
 from .time import relative_literals, resolve_relative
@@ -482,6 +482,9 @@ class ConversationEngine:
                     )
             except (
                 BackendFailure,
+                # Capacity lost after admission: the turn already ran, so it
+                # must not answer 429, which callers read as never admitted.
+                Busy,
                 ValueError,
                 TypeError,
                 KeyError,

@@ -161,6 +161,7 @@ def _base(root):
             "redis-start.sh",
             "depositar_identity.lua",
             "depositar-quota-response.lua",
+            "depositar-quota-refund.lua",
             "antibot-nginx.conf",
             "antibot-errors.conf",
             "antibot-policy.yaml",
@@ -327,8 +328,12 @@ def _verify(config, root, snapshot, inspector):
             and type(labels) is dict
             and profile["services"][role]["image"] == image
             and labels.get(capability)
-            == ("2" if capability == host.CAPABILITY else "1")
-            and labels.get(host.CAPABILITY) == "2"
+            == (
+                host.CAPABILITY_VERSION
+                if capability == host.CAPABILITY
+                else "1"
+            )
+            and labels.get(host.CAPABILITY) == host.CAPABILITY_VERSION
             and labels.get("org.opencontainers.image.revision")
             == snapshot["revision"],
             "profile_changed",

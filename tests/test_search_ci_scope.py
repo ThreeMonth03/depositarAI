@@ -1065,6 +1065,10 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
         original = {
             "public_entry.test_identity_adapter.IdentityAdapterRuntimeTests."
             "test_real_lua_identity_and_bounded_quota_response",
+            "public_entry.test_quota_refund.QuotaRefundRuntimeTests."
+            "test_real_lua_releases_only_proven_busy_reservations",
+            "public_entry.test_quota_refund.QuotaRefundRuntimeTests."
+            "test_real_redis_release_never_creates_or_underflows_counters",
             "public_entry.test_antibot_runtime.AntibotRuntimeTests."
             "test_real_challenge_gate_keeps_json_and_post_boundaries_across_restart",
             "public_entry.test_antibot_gateway.AntibotGatewayTests."
@@ -1131,6 +1135,7 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
                 )
         policy_modules = {
             "tests.integration.public_entry.test_identity_adapter",
+            "tests.integration.public_entry.test_quota_refund",
             "tests.integration.public_entry.test_antibot_runtime",
             "tests.integration.public_entry.test_runtime",
             "tests.integration.test_gpu_local_volume",
@@ -1144,7 +1149,7 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
         self.assertEqual(original, set(selected["oss"]))
         self.assertEqual(policy, set(selected["oss-policy"]))
         self.assertEqual(original - policy, set(selected["oss-gateway"]))
-        self.assertEqual(8, len(selected["oss-policy"]))
+        self.assertEqual(10, len(selected["oss-policy"]))
         self.assertEqual(8, len(selected["oss-gateway"]))
         self.assertFalse(
             set(selected["oss-policy"]) & set(selected["oss-gateway"])
