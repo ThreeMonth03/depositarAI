@@ -654,6 +654,43 @@ class GatewayRuntimeTests(unittest.TestCase):
                 row["Config"]["Healthcheck"]["Test"] = ["CMD", "true"]
             self.reject(values)
 
+    def test_only_a_switch_admits_a_gateway_before_its_first_health_check(
+        self,
+    ):
+        """A switch ran the health command itself; Docker has not yet."""
+        values = evidence()
+        healthy = gateway_runtime.validate_runtime(**values)
+        state = values["containers"][-1]["State"]
+        # As Docker reports a gateway before its first check.
+        starting = {"Status": "starting", "FailingStreak": 0, "Log": []}
+        state["Health"] = copy.deepcopy(starting)
+        self.reject(values)
+        self.assertEqual(
+            healthy,
+            gateway_runtime.validate_runtime(**values, gateway_starting=True),
+        )
+        failed = {"ExitCode": 1, "Output": "private"}
+        for health in (
+            # A failure inside the start period keeps the streak at zero.
+            {**starting, "Log": [failed]},
+            {**starting, "Log": None},
+            {**starting, "FailingStreak": 1},
+            {**starting, "FailingStreak": True},
+            {"Status": "starting", "Log": []},
+            {**starting, "Status": "unhealthy"},
+        ):
+            with self.subTest(health=health):
+                state["Health"] = health
+                with self.assertRaises(gateway_runtime.GatewayRuntimeError):
+                    gateway_runtime.validate_runtime(
+                        **values, gateway_starting=True
+                    )
+        # The release's own containers still need Docker's healthy state.
+        values = evidence()
+        values["containers"][0]["State"]["Health"] = starting
+        with self.assertRaises(gateway_runtime.GatewayRuntimeError):
+            gateway_runtime.validate_runtime(**values, gateway_starting=True)
+
     def test_gateway_mounts_cannot_gain_secrets_write_or_new_bind_semantics(
         self,
     ):

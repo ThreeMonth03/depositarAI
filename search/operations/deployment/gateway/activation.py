@@ -153,6 +153,7 @@ class _RoutedHost(release._Host):
         ingress_id,
         release_proof,
         peer=None,
+        gateway_starting=False,
     ):
         super().__init__(*args, peer=peer)
         self.gateway_compose, self.gateway_image = (
@@ -161,6 +162,9 @@ class _RoutedHost(release._Host):
         )
         self.gateway_proof, self.gateway_id = gateway_proof, gateway_id
         self.ingress_id, self.release_proof = ingress_id, release_proof
+        # See gateway_runtime.validate_runtime; a switch clears it after
+        # its first snapshot.
+        self.gateway_starting = gateway_starting
 
     def collect(self, *, clients):
         _require(
@@ -228,6 +232,7 @@ class _RoutedHost(release._Host):
             image_environment=self.images["conversation-api"]["Config"]["Env"],
             catalog_network=catalog_network,
             shared_clients=shared_clients,
+            gateway_starting=self.gateway_starting,
         )
 
 
