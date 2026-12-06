@@ -268,7 +268,7 @@ HTTPS 入口的流量保護與聯絡方式。
 
 1. 外層 Nginx 對 `/api/access`、建立 session、`/api/turn` 與 `/api/overview` 執行
    Anubis 檢查。檢查完成後，以 `auth_request_set` 把 Anubis 通行 cookie
-   （`techaro.lol-anubis-auth`）的已簽署 `header.payload` 放進
+   （`techaro.lol-anubis-auth-<8 位十六進位字元>`）的已簽署 `header.payload` 放進
    `X-Depositar-Challenge`。Cookie 標頭中只要有兩個以上同名或同前綴的候選 cookie，
    或值帶引號，就不放：Anubis 只檢查第一個同名 cookie，入口無法確定其他候選是否就是
    通過檢查的那一個。其他路徑一律送出空值，瀏覽器自帶的同名標頭永遠被覆寫。
@@ -644,4 +644,20 @@ HTTP 逾時、取消、本地 slot 釋放或停止入口，都不證明遠端 GP
 使用獨立 Compose project、私有網路、不發布主機 port、不載入模型。瀏覽器整合使用
 模擬搜尋上游。挑戰邊界測試在一個無網路的 OpenResty 容器中，執行渲染出的匿名模式外層
 設定、各路由的邊界程式與身分銜接程式及真實加密 cookie；Anubis 的判定與 APISIX 本體由
-替身代替。這些測試不取代真實 Google client、正式 HTTPS、手機與機構入口驗收。
+替身代替。
+
+網站 CI 的 `oss-policy` 另外以固定 digest 的 Anubis、正式渲染的 Nginx／APISIX 設定及
+Redis 執行 `tests.integration.public_entry.test_anubis_identity`。測試解真實挑戰，檢查通行
+cookie 的名稱、屬性與 24 小時期限，以及狀態查詢、建立 session 和搜尋收到的訪客身分。
+重送竄改、逾期或從另一來源位址送來的通行證，必須回 `403 challenge_required`，且不能發出訪客 cookie。
+逾期案例只縮短測試容器的通行期限，直接重送原先有效的通行證。
+
+本機可先拉取 `APISIX_IMAGE`、`REDIS_IMAGE`、`NGINX_BASE`、`ANUBIS_IMAGE` 和測試模組的
+`PROBE_IMAGE` 所指定的映像，再以一般使用者執行同一模組：
+
+```sh
+DEPOSITAR_TEST_PUBLIC_ENTRY_RUNTIME=1 \
+  python3 -m unittest -v tests.integration.public_entry.test_anubis_identity
+```
+
+正式 HTTPS、真實 Google client、手機與機構入口仍需個別驗收。

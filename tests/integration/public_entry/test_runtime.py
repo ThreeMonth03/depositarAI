@@ -115,14 +115,16 @@ class PublicEntryRuntimeFixture(unittest.TestCase):
         return identifier
 
     @classmethod
-    def networks(cls):
+    def networks(cls, *, extra=(), default_pool="198.18.0.0/15"):
         """Avoid exhausted default pools without removing any existing
         network.
         """
+        names = ("website", "quota", "outbound")
+        if cls.antibot:
+            names += ("antibot-gateway",)
+        names += extra
         pool = ipaddress.ip_network(
-            os.environ.get(
-                "DEPOSITAR_TEST_PUBLIC_SUBNET_POOL", "198.18.0.0/15"
-            )
+            os.environ.get("DEPOSITAR_TEST_PUBLIC_SUBNET_POOL", default_pool)
         )
         if pool.version != 4 or not 8 <= pool.prefixlen <= 24:
             raise AssertionError(
@@ -164,20 +166,18 @@ class PublicEntryRuntimeFixture(unittest.TestCase):
             if any(candidate.overlaps(existing) for existing in used):
                 continue
             selected.append(candidate)
-            if len(selected) == (4 if cls.antibot else 3):
+            if len(selected) == len(names):
                 break
-        if len(selected) != (4 if cls.antibot else 3):
+        if len(selected) != len(names):
             raise AssertionError(
-                "no three nonoverlapping disposable test subnets available"
+                "not enough nonoverlapping disposable test subnets"
             )
         return {
             name: {
                 "internal": True,
                 "ipam": {"config": [{"subnet": str(subnet)}]},
             }
-            for name, subnet in zip(
-                ("website", "quota", "outbound", "antibot-gateway"), selected
-            )
+            for name, subnet in zip(names, selected)
         }
 
     @classmethod
