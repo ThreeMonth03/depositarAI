@@ -255,7 +255,12 @@ class WorkerReadinessTests(unittest.TestCase):
             self.query.call_args_list,
             [
                 call(
-                    {"query": "氣候", "top_k": 1, "conditions": {}},
+                    {
+                        "query": "氣候",
+                        "top_k": 1,
+                        "conditions": {},
+                        "withdrawn": [],
+                    },
                     self.settings,
                 ),
                 call(
@@ -265,6 +270,7 @@ class WorkerReadinessTests(unittest.TestCase):
                         "conditions": {
                             "time": {"start": "2025", "end": "2025"}
                         },
+                        "withdrawn": [],
                     },
                     self.settings,
                 ),
@@ -356,7 +362,13 @@ class WorkerReadinessTests(unittest.TestCase):
                     expected_manifest_sha256=original.manifest_sha256,
                 ),
                 call.search(
-                    {"query": "氣候", "top_k": 1, "conditions": {}}, settings
+                    {
+                        "query": "氣候",
+                        "top_k": 1,
+                        "conditions": {},
+                        "withdrawn": [],
+                    },
+                    settings,
                 ),
                 call.search(
                     {
@@ -365,6 +377,7 @@ class WorkerReadinessTests(unittest.TestCase):
                         "conditions": {
                             "time": {"start": "2025", "end": "2025"}
                         },
+                        "withdrawn": [],
                     },
                     settings,
                 ),

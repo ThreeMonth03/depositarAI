@@ -155,6 +155,19 @@ $cli switch-gateway
   `inference_gpu_ownership_blocked`，須先查明那個程式，不能用停止 slot 解決。
 - 新版本若改了 catalog 的產生來源，`build-images` 會在網站停止之前回報
   `product_release_candidate_source_changed`；這時須完整執行 `stage-catalog`。
+  新的 catalog slot 還沒有查詢權限，`start-release` 讀不到就會拒絕，所以停機前依序
+  執行下列命令；`build-vectors` 只在 `stage-catalog` 回報 `checkpoint` 時才需要：
+
+  ```sh
+  $cli stage-catalog
+  $cli build-vectors
+  $cli prepare-query
+  $cli build-images
+  ```
+
+  這時還沒有 release 連上新的 slot，所以 `prepare-query` 可以通過。現役 release 連著的
+  slot 會被 `prepare-query` 以 `catalog_runtime_network_peers_changed` 拒絕；只改程式時
+  本來就不需要重跑它。
 - catalog 配方改變時，`stage-catalog` 會開新的 catalog slot，舊 slot 的 OpenSearch、
   Fess 與 embedding 容器繼續執行、占用記憶體。`activate-gateway` 成功、舊版本已停止，
   且確定不再回退到舊配方後，停止舊 slot：

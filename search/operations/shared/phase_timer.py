@@ -10,6 +10,7 @@ from __future__ import annotations
 import contextlib
 import contextvars
 import functools
+import inspect
 import time
 
 _CURRENT = contextvars.ContextVar("phase_timings", default=None)
@@ -39,10 +40,28 @@ def phase(name):
             row["ms"] += round((time.monotonic() - started) * 1000)
 
 
+@contextlib.contextmanager
+def entering(name, manager):
+    """Enter ``manager``, recording only its setup as phase ``name``.
+
+    The caller's body and the manager's exit are not part of the phase. A
+    failed setup is still recorded before its error propagates.
+    """
+    with contextlib.ExitStack() as stack:
+        with phase(name):
+            value = stack.enter_context(manager)
+        yield value
+
+
 def timed(name):
     """Record every call of the decorated function as phase ``name``."""
 
     def decorate(function):
+        # Calling a generator function only creates the generator; its work
+        # runs later, outside this wrapper, and would be timed as zero.
+        if inspect.isgeneratorfunction(function):
+            raise TypeError("time the work inside a generator with phase()")
+
         @functools.wraps(function)
         def wrapper(*arguments, **options):
             with phase(name):

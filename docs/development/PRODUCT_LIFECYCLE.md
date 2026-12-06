@@ -261,9 +261,10 @@ revision staged 的 `candidate.json`，前提是兩個 revision 之間所有 cat
 `build-images` 之後可直接 `start-release`，不必重跑 `stage-catalog` 與 `prepare-query`。
 更新時 `build-images` 在停止網站之前執行，所以不相容會在網站中斷前就被擋下。
 
-- 成功時，輸出多一個 `catalog_compatibility`：兩個 revision，以及每個比對檔案的路徑、
-  比對方式（`bytes` 或 `recipe-ast`）與 SHA-256。操作收據記錄
-  `candidate_source_revision`。
+- 這四個命令成功時，輸出多一個 `catalog_compatibility`：兩個 revision，以及每個
+  比對檔案的路徑、比對方式（`bytes` 或 `recipe-ast`）與 SHA-256。操作收據只記錄
+  `candidate_source_revision`，不保存比對內容。candidate 與目前 revision 相同，
+  或 `build-images` 時還沒有 candidate，就不做比對，也沒有這個欄位。
 - 資料來源有變，或缺少比對所需的 Git 歷史時，改回報
   `product_release_candidate_source_changed` 或
   `product_gateway_candidate_source_changed`；這時須完整 `stage-catalog`。
@@ -297,7 +298,7 @@ revision staged 的 `candidate.json`，前提是兩個 revision 之間所有 cat
 
 | 命令 | 前置條件與結果 |
 |---|---|
-| `build-images` | 從 clean committed source 建置 conversation API、web、reranker、Nginx；封存 immutable image IDs，不啟動服務或推送 registry；每個版本保留一組 staged source，最多 16 組（見[映像來源保留](#映像來源保留)）；輸出的 `inference_slot` 指出推論服務是否須換 slot（見下文） |
+| `build-images` | 從 clean committed source 建置 conversation API、web、reranker、Nginx；封存 immutable image IDs，不啟動服務或推送 registry；每個版本保留一組 staged source，最多 16 組（見[映像來源保留](#映像來源保留)）；輸出的 `inference_slot` 指出推論服務是否須換 slot（見下文）；沿用較早 revision staged 的 candidate 時另含 `catalog_compatibility`（見上文） |
 | `prepare-secrets` | 在 product lock 下建立或核對 `state_root/secrets/api_key`；不輸出 key、不啟動 API |
 | `start-inference` | 要求已封存的推論映像、本機 pinned Ollama image 與完整模型；核對 GPU ownership 後啟動或重用三個私有 GPU 服務 |
 | `prepare-query` | 要求完整 catalog／vectors；建立條件投影與 query-only 身分，完成正／負權限檢查，不啟動網站 |
@@ -953,7 +954,8 @@ SIGKILL 可留下 started intent；失敗收據不會改寫成成功，也不會
 
 CLI 可回報以下固定 `error_code`，協助定位原 owner 拒絕的原因。
 推論與 release 類錯誤碼僅適用於 `up-private`、`start-inference`、`start-release`、
-`prepare-gateway`、`activate-gateway` 與 `recover-runtime`。只有 `release_verification_failed` 與
+`prepare-gateway`、`activate-gateway` 與 `recover-runtime`；catalog 類（`catalog_*`）
+在任何命令都會回報。只有 `release_verification_failed` 與
 `release_acceptance_probe_failed` 這兩個摘要碼會附上 `cause_code`：取被它直接
 取代的錯誤，且該錯誤的固定碼要通過同一份允許清單。其他錯誤不從 exception chain
 推論原因，因為 chain 只表示當時正在處理哪個錯誤，不代表它造成了後來的失敗。例外
@@ -967,6 +969,7 @@ CLI 可回報以下固定 `error_code`，協助定位原 owner 拒絕的原因�
 | `catalog_runtime_not_healthy` | Catalog 容器未執行、暫停、OOM 或健康狀態不符；核對實際服務狀態與資源。 |
 | `catalog_requires_exactly_three_services` | Catalog 容器數量不等於三個；核對 project 與三個預期服務，不刪容器來補齊條件。 |
 | `catalog_runtime_receipt_changed` | 即時容器、網路、映像或完成紀錄不一致；保留原收據，核對部署來源與 ownership。 |
+| `catalog_runtime_network_peers_changed` | Catalog 的 backend 網路成員不是只有 catalog 自己的 Fess 與 OpenSearch。最常見的原因是已有 release 以 client 身分接上這份 catalog：`prepare-query` 只接受沒有 client 的 catalog，所以網站上線後從新 checkout 執行它會被拒絕。只改程式、catalog 沒變時不必重跑 `prepare-query`，既有查詢權限仍然有效，`start-release` 會在 client 接著時重新核對它；依序執行 `build-images`、在舊版本旁邊 `start-release`、`prepare-gateway`、`switch-gateway`（見[部署與維護](../guide/operations.md)）。沒有 release 接著卻出現此碼時，查明多出或缺少的容器，不要把容器移出網路來通過檢查。 |
 | `inference_runtime_resource_or_health_changed` | 推論的資源或程序健康條件不符；此碼未細分停止、OOM、重啟或資源漂移，須核對私有 runtime。 |
 | `inference_runtime_network_peers_changed` | 推論網路的身分、屬性或完整 peer 集合不符；先確認 baseline 或 lease-aware 流程，不隱藏 peer。 |
 | `inference_runtime_snapshot_invalid` | Runtime snapshot 結構不符；核對檢查來源與 Docker 格式，不以空集合代替失敗查詢。 |

@@ -409,7 +409,7 @@ class CLIStartupTests(unittest.TestCase):
                     }}[{metadata!r}]
                     config.load_config = lambda *args, **kwargs: object()
                     def fail(*args, **kwargs):
-                        raise Foreign('catalog_admin_authentication_failed')
+                        raise Foreign('catalog_runtime_not_healthy')
                     doctor.run_doctor = fail
                     with """
                         f"""contextlib.redirect_stdout(output), """
@@ -905,6 +905,147 @@ class ImageStagingDiagnosticTests(unittest.TestCase):
                 report = self.run_error("build-images", error)
                 self.assertNotIn("error_code", report)
                 self.assertNotIn("/private/", json.dumps(report))
+
+
+class CatalogDiagnosticTests(unittest.TestCase):
+    run_error = ReleaseDiagnosticBoundaryTests.run_error
+
+    def test_cli_lists_every_catalog_code_the_source_can_raise(self):
+        from search.operations import cli
+
+        for owner, name, listed in (
+            (
+                "search.operations.catalog.policy",
+                "RuntimeError",
+                cli._CATALOG_RUNTIME_CODES,
+            ),
+            (
+                "search.operations.catalog.access",
+                "AccessError",
+                cli._CATALOG_ACCESS_CODES,
+            ),
+            (
+                "search.operations.catalog.projection",
+                "ProjectionError",
+                cli._CATALOG_PROJECTION_CODES,
+            ),
+        ):
+            with self.subTest(error=name):
+                codes, unresolved = catalog_raised_codes(owner, name)
+                self.assertEqual([], unresolved)
+                self.assertEqual(codes, listed)
+
+    def test_prepare_query_reports_an_attached_catalog_client(self):
+        from search.operations import cli
+        from search.operations.catalog import policy
+
+        self.assertEqual(
+            {
+                "schema_version": 1,
+                "status": "failed",
+                "code": "product_operation_failed",
+                "error_type": "RuntimeError",
+                "active_changed": False,
+                "error_code": "catalog_runtime_network_peers_changed",
+            },
+            self.run_error(
+                "prepare-query",
+                policy.RuntimeError("catalog_runtime_network_peers_changed"),
+            ),
+        )
+        # This one also needs a valid diagnostic record; tested elsewhere.
+        for code in sorted(
+            cli._CATALOG_RUNTIME_CODES - {"catalog_admin_diagnostic_failed"}
+        ):
+            with self.subTest(code=code):
+                report = self.run_error(
+                    "prepare-query", policy.RuntimeError(code)
+                )
+                self.assertEqual(code, report["error_code"])
+
+
+def catalog_raised_codes(owner, name):
+    """Collect the codes product modules pass to one catalog error class.
+
+    The class is shared by many modules, so every product file that binds it
+    is scanned. A code reaches the call as a literal, a conditional between
+    literals, or a name assigned only such values; anything else is returned
+    as unresolved so that no dynamic code can bypass the list.
+    """
+    import ast
+
+    codes, unresolved = set(), []
+    for path in sorted((ROOT / "search").rglob("*.py")):
+        if "tests" in path.relative_to(ROOT).parts:
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        own = path == ROOT / (owner.replace(".", "/") + ".py")
+        assigned = {}
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Assign):
+                for target in node.targets:
+                    if isinstance(target, ast.Name):
+                        assigned.setdefault(target.id, []).append(node.value)
+        for call in _error_calls(tree, owner, name, own):
+            found = _call_codes(call, assigned)
+            if found:
+                codes |= found
+            else:
+                unresolved.append(f"{path.relative_to(ROOT)}:{call.lineno}")
+    return codes, unresolved
+
+
+def _error_calls(tree, owner, name, own):
+    """Yield calls of the class, imported directly or through its module."""
+    import ast
+
+    package, _, leaf = owner.rpartition(".")
+    classes, modules = {name} if own else set(), set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module in (
+            owner,
+            package,
+        ):
+            wanted, bound = (
+                (name, classes) if node.module == owner else (leaf, modules)
+            )
+            bound |= {
+                alias.asname or alias.name
+                for alias in node.names
+                if alias.name == wanted
+            }
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and (
+            isinstance(node.func, ast.Name)
+            and node.func.id in classes
+            or isinstance(node.func, ast.Attribute)
+            and node.func.attr == name
+            and getattr(node.func.value, "id", None) in modules
+        ):
+            yield node
+
+
+def _call_codes(call, assigned):
+    import ast
+
+    if len(call.args) != 1:
+        return set()
+    argument = call.args[0]
+    if isinstance(argument, ast.Name):
+        values = [_literals(value) for value in assigned.get(argument.id, ())]
+        return set().union(*values) if values and all(values) else set()
+    return _literals(argument)
+
+
+def _literals(value):
+    import ast
+
+    if isinstance(value, ast.Constant) and type(value.value) is str:
+        return {value.value}
+    if isinstance(value, ast.IfExp):
+        body, other = _literals(value.body), _literals(value.orelse)
+        return body | other if body and other else set()
+    return set()
 
 
 def chained(outer, inner):

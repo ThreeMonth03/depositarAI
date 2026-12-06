@@ -231,19 +231,20 @@ def _model_plan(config):
 
 
 @contextmanager
-@phase_timer.timed("model_files")
 def _verified_models(config, *, deadline=None, include_embedding=False):
     """Deep verify fixed pin authority via retained no-follow ancestry/file
     FDs.
     """
-    with _model_files(
-        config, deadline=deadline, include_embedding=include_embedding
+    with phase_timer.entering(
+        "model_files",
+        _model_files(
+            config, deadline=deadline, include_embedding=include_embedding
+        ),
     ) as verified:
         yield verified
 
 
 @contextmanager
-@phase_timer.timed("model_files_resident")
 def _resident_models(
     config,
     expected_file_identity_sha256,
@@ -263,11 +264,14 @@ def _resident_models(
         or re.fullmatch(r"[0-9a-f]{64}", expected_file_identity_sha256) is None
     ):
         raise InferenceError("inference_model_file_identity_invalid")
-    with _model_files(
-        config,
-        deadline=deadline,
-        include_embedding=include_embedding,
-        expected_file_identity_sha256=expected_file_identity_sha256,
+    with phase_timer.entering(
+        "model_files_resident",
+        _model_files(
+            config,
+            deadline=deadline,
+            include_embedding=include_embedding,
+            expected_file_identity_sha256=expected_file_identity_sha256,
+        ),
     ) as verified:
         yield verified
 

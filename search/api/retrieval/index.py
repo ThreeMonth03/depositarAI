@@ -21,6 +21,7 @@ from .results import METADATA_FIELDS, RANKING, ValidatedSearch
 from .query import retrieval_query
 from search.transport.http import HTTPRequest, UrllibTransport, _NoRedirect
 
+from search import eligibility
 from search.planning import index_filters as filters
 from search.planning.predicates import classify, project, validate_conditions
 from search.secrets import read_secret
@@ -62,8 +63,9 @@ def load_binding(path, bundle):
 
 
 class IndexClient:
-    def __init__(self, bundle):
+    def __init__(self, bundle, withdrawn):
         self.bundle = bundle
+        self.withdrawn = withdrawn
         self.binding = load_binding(Path("/run/index/binding.json"), bundle)
         # DNS must resolve to one private peer; the fixed CA AND TLS hostname
         # authenticate OpenSearch. No proxy, redirect or caller-chosen URL.
@@ -133,6 +135,11 @@ class IndexClient:
             self.bundle.bundle_id,
             branch=branch,
             vector=vector,
+            withdrawn_urls=[
+                row["url"]
+                for row in self.bundle.documents
+                if row["dataset_id"] in self.withdrawn
+            ],
         )
         body["_source"] = [
             "dataset_id",
@@ -158,11 +165,21 @@ class IndexClient:
             authorization=auth,
         )
         return validate_hits(
-            response, self.bundle, self.binding["index"], conditions
+            response,
+            self.bundle,
+            self.binding["index"],
+            conditions,
+            self.withdrawn,
         )
 
 
-def validate_hits(response, bundle, index, conditions):
+def validate_hits(response, bundle, index, conditions, withdrawn):
+    """Return ``(dataset ID, score)`` for hits that obey the sealed catalog.
+
+    The query excluded proven condition mismatches and withdrawn datasets,
+    so a hit that is either means the index ignored its filter. That fails
+    the search rather than quietly returning fewer results.
+    """
     shards = response.get("_shards", {})
     if (
         response.get("timed_out") is not False
@@ -193,6 +210,7 @@ def validate_hits(response, bundle, index, conditions):
         if (
             hit["_index"] != index
             or identifier in seen
+            or identifier in withdrawn
             or source.get("url") != document["url"]
             or source.get("depositar_document_sha256")
             != hashes[document["url"]]
@@ -215,11 +233,31 @@ def validate_hits(response, bundle, index, conditions):
     return result
 
 
+def withdrawn_ids(value):
+    """Validate the withdrawn dataset IDs a retrieve request excludes.
+
+    :raises ValueError: unless *value* is a list of at most
+        ``eligibility.MAX_DATASETS`` distinct dataset IDs.
+    """
+    if (
+        type(value) is not list
+        or len(value) > eligibility.MAX_DATASETS
+        or any(
+            type(key) is not str or not eligibility.DATASET_ID.fullmatch(key)
+            for key in value
+        )
+        or len(set(value)) != len(value)
+    ):
+        raise ValueError("invalid withdrawn dataset IDs")
+    return frozenset(value)
+
+
 def search(payload, settings):
     if type(payload) is not dict or set(payload) != {
         "query",
         "top_k",
         "conditions",
+        "withdrawn",
     }:
         raise ValueError("index request shape")
     query = normalize_query(payload["query"])
@@ -229,8 +267,9 @@ def search(payload, settings):
     validate_conditions(conditions)
     if "bbox" in conditions:
         raise ValueError("geographic retrieval is not enabled")
+    withdrawn = withdrawn_ids(payload["withdrawn"])
     bundle = sealed_bundle(settings)
-    client = IndexClient(bundle)
+    client = IndexClient(bundle, withdrawn)
     from .pipeline import retrieve
 
     fused, branches = retrieve(

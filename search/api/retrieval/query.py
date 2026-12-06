@@ -12,6 +12,7 @@ from search.catalog.policy import (
     CATALOG_VIRTUAL_HOST,
 )
 from search.catalog.query import normalize_query
+from search.eligibility import MAX_DATASETS
 from search.planning.index_filters import (
     FIELD,
     FIELDS,
@@ -98,6 +99,24 @@ def catalog_filter(bundle_id):
     }
 
 
+def withdrawn_filter(urls):
+    """Match the datasets with these catalog URLs, for exclusion.
+
+    Catalog verification proves ``url`` is an exact keyword holding each
+    sealed URL. Nothing proves that of ``dataset_id``, whose ``_id`` suffix
+    matches Fess's Indonesian text template. The withdrawal list's own size
+    limit keeps the terms within OpenSearch's ``index.max_terms_count``,
+    65,536 by default.
+    """
+    if (
+        type(urls) is not list
+        or not 1 <= len(urls) <= MAX_DATASETS
+        or any(type(url) is not str or not url for url in urls)
+    ):
+        raise ValueError("invalid withdrawn dataset URLs")
+    return {"terms": {"url": sorted(set(urls))}}
+
+
 def retrieval_query(
     query,
     conditions,
@@ -106,12 +125,14 @@ def retrieval_query(
     branch,
     top_k=20,
     vector=None,
+    withdrawn_urls=(),
 ):
     """Both lexical and nested ANN paths enforce the SAME bounded filter.
 
     The kNN copy is an efficient filter during candidate selection; the outer
     copy remains an independent enforcement boundary. BM25 weights here are
-    fixed settings shared by every product query.
+    fixed settings shared by every product query. Withdrawn datasets are
+    excluded inside that filter, so they never take a candidate slot.
     """
     if type(top_k) is not int or not 1 <= top_k <= 20:
         raise ValueError("top_k outside 1..20")
@@ -121,6 +142,8 @@ def retrieval_query(
             "filter": [catalog_filter(bundle_id), condition_filter(conditions)]
         }
     }
+    if withdrawn_urls:
+        filt["bool"]["must_not"] = [withdrawn_filter(list(withdrawn_urls))]
     if branch == "lexical":
         ranked = {
             "multi_match": {

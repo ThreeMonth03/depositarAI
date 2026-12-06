@@ -10,13 +10,23 @@ from types import MappingProxyType, SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+from search import eligibility
 from search.api.retrieval import index
+from search.api.shared import backend
 from search.api.retrieval.results import ValidatedSearch
 from search.catalog.build import builder
 from search.catalog.bundle import CatalogBundle
+from search.catalog.policy import (
+    CATALOG_LABEL,
+    CATALOG_SEARCH_ROLE,
+    CATALOG_VIRTUAL_HOST,
+)
 from search.planning import index_filters
 from search.tests.fixtures import IDS, CONDITIONS, report
 from search.tests.fixtures import condition_document, formats
+from search.tests.test_index_filters import evaluate
+
+INDEX = "fess.20260917120000"
 
 
 class IndexBoundaryTests(unittest.TestCase):
@@ -59,7 +69,7 @@ class IndexBoundaryTests(unittest.TestCase):
 
     def check_hits(self, response):
         return index.validate_hits(
-            response, self.bundle, "fess.20260917120000", CONDITIONS
+            response, self.bundle, "fess.20260917120000", CONDITIONS, set()
         )
 
     def test_valid_native_hit_and_unknown_are_retained(self):
@@ -124,6 +134,7 @@ class IndexBoundaryTests(unittest.TestCase):
         client.binding = {"index": "fess.20260917120000"}
         client.origin = "https://opensearch-search:9200"
         client.transport = object()
+        client.withdrawn = frozenset()
         with (
             patch.object(index, "read_secret", return_value="fixture"),
             patch.object(
@@ -346,6 +357,7 @@ class IndexBoundaryTests(unittest.TestCase):
                     "query": "找 2040 年氣候",
                     "top_k": len(coverage),
                     "conditions": {},
+                    "withdrawn": [],
                 },
                 SimpleNamespace(
                     bundle_path=bundle_path,
@@ -364,6 +376,198 @@ class IndexBoundaryTests(unittest.TestCase):
                 {"start": start, "end": end, "status": status},
             )
             self.assertEqual(card["metadata_modified"], "2026-01-02T00:00:00")
+
+
+class WithdrawnRecallTests(unittest.TestCase):
+    """Both recall branches exclude withdrawn datasets in the index query.
+
+    A stand-in OpenSearch applies each request's own filters to forty
+    ranked documents and returns the best ``size`` that pass, as an
+    efficient kNN filter and the outer filter do.
+    """
+
+    def setUp(self):
+        documents, metadata, self.indexed = [], {}, []
+        for number in range(1, 41):
+            identifier = f"00000000-0000-4000-8000-{number:012d}"
+            url = f"https://data.depositar.io/dataset/ranked-{number}"
+            documents.append(
+                {
+                    "dataset_id": identifier,
+                    "url": url,
+                    "role": [CATALOG_SEARCH_ROLE],
+                    "label": [CATALOG_LABEL],
+                    "virtual_host": [CATALOG_VIRTUAL_HOST],
+                    "resource_context": [],
+                }
+            )
+            metadata[identifier] = condition_document("2025", "2025")
+            projected = index_filters.metadata(metadata[identifier], "a" * 64)
+            fields = {
+                index_filters.FIELD + "." + key: value
+                for key, value in projected.items()
+            }
+            source = {
+                **documents[-1],
+                "depositar_document_sha256": "c" * 64,
+                index_filters.FIELD: projected,
+            }
+            flat = {
+                "url": url,
+                "role": CATALOG_SEARCH_ROLE,
+                "label": CATALOG_LABEL,
+                "virtual_host": CATALOG_VIRTUAL_HOST,
+                **fields,
+            }
+            self.indexed.append((flat, source))
+        self.bundle = SimpleNamespace(
+            documents=documents,
+            bundle_id="a" * 64,
+            manifest_sha256="b" * 64,
+            expected_inventory_entries=[
+                (row["url"], "a" * 64, "c" * 64) for row in documents
+            ],
+            condition_metadata=metadata,
+        )
+        self.ids = [row["dataset_id"] for row in documents]
+
+    def opensearch(self, _transport, _url, body, *, authorization):
+        outer = body["query"]["bool"]["filter"][0]
+        nested = body["query"]["bool"]["must"][0].get("nested")
+        inner = (
+            nested["query"]["knn"][index_filters.VECTOR_FIELD]["filter"]
+            if nested
+            else outer
+        )
+        passed = [
+            source
+            for flat, source in self.indexed
+            if evaluate(inner, flat) and evaluate(outer, flat)
+        ]
+        return self.response(passed[: body["size"]])
+
+    @staticmethod
+    def response(sources):
+        return {
+            "timed_out": False,
+            "_shards": {"total": 1, "successful": 1, "failed": 0},
+            "hits": {
+                "hits": [
+                    {"_index": INDEX, "_score": 1.0 / rank, "_source": source}
+                    for rank, source in enumerate(sources, 1)
+                ]
+            },
+        }
+
+    def client(self, withdrawn):
+        client = index.IndexClient.__new__(index.IndexClient)
+        client.bundle = self.bundle
+        client.binding = {"index": INDEX}
+        client.origin = "https://opensearch-search:9200"
+        client.transport = object()
+        client.withdrawn = frozenset(withdrawn)
+        return client
+
+    def recall(self, client, branch):
+        vector = [0.1] * 768 if branch == "vector" else None
+        with (
+            patch.object(index, "read_secret", return_value="fixture"),
+            patch.object(client, "json_request", side_effect=self.opensearch),
+        ):
+            hits = client.retrieve("氣候", {}, branch, vector)
+        return [identifier for identifier, _ in hits]
+
+    def test_withdrawn_top_documents_leave_every_slot_to_eligible_ones(self):
+        # The twenty best-ranked documents fill a whole request.
+        client = self.client(self.ids[:20])
+        for branch in ("lexical", "vector"):
+            with self.subTest(branch=branch):
+                self.assertEqual(self.ids[20:], self.recall(client, branch))
+
+    def test_ids_outside_the_bundle_change_nothing(self):
+        stranger = "00000000-0000-4000-8000-999999999999"
+        for withdrawn in ((), (stranger,)):
+            with self.subTest(withdrawn=withdrawn):
+                self.assertEqual(
+                    self.ids[:20],
+                    self.recall(self.client(withdrawn), "lexical"),
+                )
+
+    def test_a_withdrawn_hit_fails_instead_of_being_dropped(self):
+        response = self.response([source for _, source in self.indexed[:3]])
+        with self.assertRaises(ValueError):
+            index.validate_hits(
+                response, self.bundle, INDEX, {}, frozenset(self.ids[1:2])
+            )
+        self.assertEqual(
+            self.ids[:3],
+            [
+                identifier
+                for identifier, _ in index.validate_hits(
+                    response, self.bundle, INDEX, {}, frozenset()
+                )
+            ],
+        )
+
+    def test_a_full_withdrawal_list_fits_one_worker_request(self):
+        withdrawn = [
+            f"00000000-0000-4000-8000-{n:012d}"
+            for n in range(eligibility.MAX_DATASETS)
+        ]
+        encoded = backend._bounded(
+            {
+                "query": "氣候",
+                "top_k": 20,
+                "conditions": {},
+                "withdrawn": withdrawn,
+            }
+        )
+        self.assertLess(len(encoded), backend.MAX_WORKER_BYTES)
+        self.assertEqual(
+            eligibility.MAX_DATASETS, len(index.withdrawn_ids(withdrawn))
+        )
+
+    def test_search_passes_valid_withdrawn_ids_to_the_index_client(self):
+        payload = {
+            "query": "氣候",
+            "top_k": 5,
+            "conditions": {},
+            "withdrawn": [self.ids[1], self.ids[0]],
+        }
+        settings = SimpleNamespace(
+            bundle_path=Path("/catalog"), manifest_sha256="b" * 64
+        )
+        with (
+            patch.object(index, "sealed_bundle", return_value=self.bundle),
+            patch.object(
+                index, "IndexClient", side_effect=RuntimeError
+            ) as client,
+        ):
+            with self.assertRaises(RuntimeError):
+                index.search(payload, settings)
+            client.assert_called_once_with(
+                self.bundle, frozenset(self.ids[:2])
+            )
+            client.reset_mock()
+            for withdrawn in (
+                None,
+                (self.ids[0],),
+                [self.ids[0]] * 2,
+                [self.ids[0][:-1] + "A"],
+                [1],
+                ["00000000-0000-4000-8000-%012d" % n for n in range(10001)],
+            ):
+                with (
+                    self.subTest(withdrawn=str(withdrawn)[:60]),
+                    self.assertRaises(ValueError),
+                ):
+                    index.search({**payload, "withdrawn": withdrawn}, settings)
+            with self.assertRaises(ValueError):
+                index.search(
+                    {k: v for k, v in payload.items() if k != "withdrawn"},
+                    settings,
+                )
+            client.assert_not_called()
 
 
 @unittest.skipUnless(
@@ -421,7 +625,12 @@ class IndexPipelineTests(unittest.TestCase):
                 patch.object(index, "IndexClient", return_value=Client()),
             ):
                 result = index.search(
-                    {"query": "氣候", "top_k": 1, "conditions": conditions},
+                    {
+                        "query": "氣候",
+                        "top_k": 1,
+                        "conditions": conditions,
+                        "withdrawn": [],
+                    },
                     SimpleNamespace(
                         bundle_path=Path("/catalog"), manifest_sha256="b" * 64
                     ),

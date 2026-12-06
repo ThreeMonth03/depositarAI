@@ -72,7 +72,12 @@ def _ready(settings):
     # Both requests use the same query-only index and catalog authority.
     for conditions in ({}, {"time": {"start": "2025", "end": "2025"}}):
         search(
-            {"query": "氣候", "top_k": 1, "conditions": conditions},
+            {
+                "query": "氣候",
+                "top_k": 1,
+                "conditions": conditions,
+                "withdrawn": [],
+            },
             settings,
         )
     for role, model_name, model_digest in (
