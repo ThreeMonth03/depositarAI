@@ -6,6 +6,8 @@
 
 已備妥 Docker、GPU 與模型的主機，可用 `up-private` 串接首次私有啟用。
 另保留分段準備、啟動、loopback activation 與素材打包命令，供診斷與維護使用。
+容器或主機重新啟動後，以 `recover-runtime` 重新驗收原有容器，見
+[重新啟動後恢復 runtime](#重新啟動後恢復-runtime)。
 完整產品的 `install`、`update`、`rollback`、stop／retire 尚未提供；公眾入口有自己的
 網站成對更新與人工回退，不能用來更新整套模型、catalog 或私有 release。
 
@@ -91,6 +93,8 @@ probe 可能建立有界、無網路／無 GPU 的臨時容器，所需 probe im
 
 `standby_release` 列出在 `gateway-standby/` 待命的 release 與版本，沒有時為 `null`；
 它只表示本地有待命設定，不代表該 release 正在執行。
+`runtime_epoch` 是生效中的 runtime 恢復紀錄，沒有時為 `null`；見
+[重新啟動後恢復 runtime](#重新啟動後恢復-runtime)。
 `image_sources` 是 `image-builds/` 中 staged 版本的數量（`staged`）與上限
 （`limit`）；`staged` 為 `null` 表示該目錄無法安全讀取。
 `active_release` 只列出已核對的本地啟用身分；若指標與完成紀錄相符，但操作收據
@@ -428,6 +432,109 @@ recovery。更新到另一版本時，新版本先在舊版本旁邊完成 `star
 最後手段：它把切換紀錄（含 `recovery-N/`）與其他 gateway 狀態一起移到
 `retired/`，之後停止不保留的 release，以首次啟用重新開站。
 
+### 重新啟動後恢復 runtime
+
+推論、CPU release 與 gateway 的完成紀錄綁定每個容器 process 的 PID 與啟動時間
+（StartedAt）。服務以 `restart: unless-stopped` 執行，主機重開、Docker daemon 重啟或
+`docker restart` 後，Docker 會在同一個容器裡啟動新的 process：容器 ID、映像、掛載與
+網路都沒變，但之後核對 process 的命令（`start-release` 的旁邊啟動、`prepare-gateway`、
+`switch-gateway` 等）都會拒絕。`recover-runtime` 在路由中 release（R）的 clean
+checkout 執行，重新驗收同一組容器，並把新的 process 記成原紀錄的接續：
+
+```sh
+python3 scripts/depositarai.py --config "$product_config" recover-runtime
+```
+
+1. 讀本地紀錄：`active.json`、`gateway/` 的準備與啟用紀錄、R 的 slot、待命
+   release（S）的 slot 與 `gateway-standby/`（若有）、推論 slot 與
+   `inference-candidate.json`、catalog 權限與映像紀錄。checkout 與最新 catalog
+   候選須是路由中的版本，不能有切換紀錄或其他命令的 `started` 收據。
+2. 以唯讀 Docker 查詢（`ps`、`inspect`、`network ls`、`network inspect`）確認主機上
+   正好是紀錄中的容器與網路：每個紀錄的 project 容器集合、Compose label、映像 ID、
+   所連網路與網路 ID 都相符，網路上沒有紀錄外的容器。其他 `depositar-ai-*`
+   project 只能全部停止，列在 `stopped_unrecorded_projects`，不接手。執行中的容器
+   不能暫停或重啟中，也不能曾由 restart policy 自動重啟（`RestartCount` 須為 0）；
+   停止的容器須為 `exited`。Ollama embedding 共用 Fess 的網路 namespace，若它比
+   Fess 早啟動，表示它還留在舊的 namespace。
+3. 寫入 `recover-runtime` 收據與新的 `runtime-epochs/epoch-NNNN/intent.json`，記下
+   要啟動的容器與它取代的失敗恢復收據。
+4. 只以 `docker start` 啟動紀錄中已停止的容器，依 catalog（OpenSearch、Fess、
+   Ollama embedding 逐一）、推論、R、S、gateway 的順序，每一批等 Docker health
+   變成 `healthy`（每 10 秒查一次，最多 90 次）。不重建、不移除、不重啟執行中的
+   容器，不改路由，也不另起模型服務。
+5. 對 process 已改變的每一層，記下接續：這組容器 ID 加上目前的 PID／StartedAt，
+   對應原紀錄封存的啟動身分。之後的核對都帶著這張接續表。
+6. 重跑原命令的檢查：映像、模型檔、GPU ownership 與推論紀錄；在同一份 host 快照中
+   核對 catalog 權限、兩個 release 的 API lease 與完整 peers、gateway 與啟用證明；
+   在 R 執行容器內驗收（明確的模型暖機、readiness、兩輪搜尋與 reset）；S 只檢查
+   readiness；再經 gateway 做網站搜尋驗收，紀錄寫在 `epoch-NNNN/probe/`。最後重拍
+   一次快照，確認證明、GPU 與權限都沒變。
+7. 寫入 `epoch-NNNN/complete.json`（`status=runtime_recovered`、接續表、驗收結果、
+   `runtime_verified=true`、`active_changed=false`），收據改為完成。
+
+輸出的 `recovered_layers` 列出有接續的層：`inference`、`release`、`standby`、
+`gateway`。Gateway 的啟用證明包含 R 的容器，所以 R 重新啟動時兩者一起列出。
+Catalog 沒有 process 啟動封存，只重新驗收，不會列出。`started_container_ids` 是本次
+啟動的容器。沒有任何重新啟動時也可以執行，結果是一次完整驗收與新的 epoch；重複
+執行是安全的。驗收會送出真實搜尋，其他搜尋在這段時間可能收到 429。
+
+最新一個已完成的 epoch 生效。`start-inference`、`start-release`、`prepare-gateway`、
+`activate-gateway` 與 `switch-gateway`（含 `--resume`／`--abort`）先讀它，把接續表
+交給原本的 process 核對：只有表中那組容器，而且 PID／StartedAt 正是驗收時那一份，
+才算原紀錄的 process；之後再重新啟動就又不相符，須再執行一次 `recover-runtime`。
+Epoch 無法讀取時這些命令回報 `product_runtime_epoch_invalid`。原本的完成紀錄、
+啟用紀錄與收據都不改寫，新的啟用紀錄照常封存當時的證明。
+
+`status` 回報 `runtime_epoch`（生效 epoch 的名稱，與恢復當時的版本及 R、S 的
+project），並略過
+該 epoch `intent.json` 的 `superseded_receipts` 列出的失敗恢復收據。最新的 epoch
+尚未完成時回報 `runtime_recovery_incomplete`，epoch 無法讀取時回報
+`runtime_epoch_invalid`，兩者都是 `recovery_required`。其他命令的失敗收據不會被
+取代，仍回報 `operation_failed`；`status` 仍不呼叫 Docker。`retire-receipts` 把
+生效中以外的 epoch 一起移到 `retired/NNNN-receipts/`；epoch 最多 128 個。
+
+被 Ctrl-C 或 SIGKILL 中止的恢復，收據停在 `started`；下次在同一版本的 checkout
+執行時，若它是唯一的 `started` 收據，先改為 `failed` 再照常恢復。啟動或驗收失敗時，
+已啟動的容器保持執行，收據為 `failed`，未完成的 epoch 保留；查明原因後再執行一次，
+成功的那次取代先前失敗的恢復收據。
+
+| `error_code` | 含義與下一步 |
+|---|---|
+| `runtime_recovery_switch_open` | 切換紀錄未收尾；先執行 `switch-gateway --resume`／`--abort`。 |
+| `runtime_recovery_operation_started` | 有其他命令或另一版本的 `started` 收據；依故障診斷處理。 |
+| `runtime_recovery_route_required` | 沒有 `active.json`；首次啟用前的部分啟動不適用。 |
+| `runtime_recovery_revision` | checkout 不是路由中的版本；改在 R 的 checkout 執行。 |
+| `runtime_recovery_candidate_changed` | 最新 catalog 候選不是路由版本使用的那一份。 |
+| `runtime_recovery_record_missing`、`runtime_recovery_records_invalid` | 紀錄缺少或彼此不符；不補寫紀錄。 |
+| `runtime_recovery_records_changed` | 執行期間紀錄、權限或 epoch 被改動。 |
+| `runtime_recovery_epoch_invalid`、`runtime_recovery_epoch_limit` | epoch 無法讀取，或已達 128 個；後者先確認網站正常再 `retire-receipts`。 |
+| `runtime_recovery_container_missing`、`runtime_recovery_container_unknown` | 紀錄中的容器不在（被移除或重建），或紀錄的 project 多出容器。 |
+| `runtime_recovery_project_unknown` | 其他 `depositar-ai-*` project 有未停止的容器，例如旁邊啟動但尚未 `prepare-gateway` 的 release；先以 `stop-release` 收拾。 |
+| `runtime_recovery_container_changed`、`runtime_recovery_image_changed`、`runtime_recovery_network_changed` | Compose label、映像、網路或網路 ID 與紀錄不同；回到原部署步驟調查。 |
+| `runtime_recovery_peer_unknown` | 紀錄中的網路上有其他容器；不從清單中過濾。 |
+| `runtime_recovery_container_state_ambiguous` | 容器暫停、重啟中、dead 或尚未啟動過；等狀態穩定後再查。 |
+| `runtime_recovery_container_crashed` | 容器曾由 restart policy 自動重啟（例如 OOM）；查明原因後由維護者 `docker stop` 該容器，再執行本命令依順序啟動。 |
+| `runtime_recovery_namespace_stale` | Ollama embedding 比 Fess 早啟動；`docker stop` Ollama embedding 後再執行。 |
+| `runtime_recovery_container_unhealthy`、`runtime_recovery_health_timeout` | 啟動的容器不健康或 15 分鐘內未變成 `healthy`。 |
+| `runtime_recovery_runtime_changed` | 驗收期間又有 process 改變；確認沒有人在操作後再執行。 |
+| `runtime_recovery_standby_not_ready` | S 沒有通過 readiness。 |
+| `runtime_recovery_deadline`、`runtime_recovery_failed` | 超過整體期限，或其他未分類的失敗；保留收據與 epoch 查明原因。 |
+
+重用的檢查保留各自的代碼，例如 `release_acceptance_blocked`、
+`release_inference_receipt_changed`、`release_peer_runtime_changed`、
+`gateway_activation_http_acceptance_blocked`、`gateway_probe_runtime_failed` 與
+`inference_gpu_ownership_blocked`。
+
+這個命令不處理下列情況，維持停止並人工診斷：
+
+- 硬體故障、GPU 裝置更換或驅動改變：GPU ownership 或推論檢查會拒絕，須重新部署推論；
+- state 目錄遺失或損毀：沒有紀錄就無法判斷哪些容器屬於這次部署；
+- 容器被移除或重建、映像或網路改變，或還沒有 `active.json` 的部分啟動；
+- 停止期間被 `docker update` 改過資源設定的容器：啟動前看不出來，啟動後才由原檢查
+  拒絕，容器維持執行；
+- 私有 API TLS 代理與共用模型後端：它們有自己的紀錄與維護流程；GPU 檢查前仍須先
+  停止 TLS 代理。
+
 ### 停止命令
 
 | 命令 | 效果與拒絕條件 |
@@ -436,7 +543,7 @@ recovery。更新到另一版本時，新版本先在舊版本旁邊完成 `star
 | `stop-release --release SLOT [--end-rollback]` | 移除該 release 的容器與自有網路，把 slot、指向它的 `release-candidate.json` 與它的 `gateway-standby/` 移到 `retired/`；被 `active.json` 或 `gateway/intent.json` 綁定時回報 `teardown_release_routed`；上次切換前路由的 release 須加 `--end-rollback`（否則 `teardown_release_previous`），對其他 release 加上它回報 `teardown_rollback_not_open`；切換紀錄存在時回報 `teardown_switch_open` |
 | `stop-inference --inference SLOT` | 移除推論容器與網路；仍有 release 連線時回報 `teardown_inference_clients_attached` |
 | `retire-images` | 把沒有紀錄使用的 staged source 連同收據移到 `retired-images/NNNN/`；規則與拒絕條件見下節 |
-| `retire-receipts` | 把已完成與失敗的操作收據移到 `retired/NNNN-receipts/`；保留支撐 `active.json` 的啟用或切換收據、所有 `prepare-secrets` 收據（防止遺失 key 紀錄後被悄悄重建）與目前 candidate 的 import／reconcile 收據；有 `started` 收據時回報 `teardown_receipt_recovery_required` |
+| `retire-receipts` | 把已完成與失敗的操作收據移到 `retired/NNNN-receipts/`；保留支撐 `active.json` 的啟用或切換收據、所有 `prepare-secrets` 收據（防止遺失 key 紀錄後被悄悄重建）與目前 candidate 的 import／reconcile 收據；生效中以外的 runtime epoch 一併移入；有 `started` 收據時回報 `teardown_receipt_recovery_required` |
 
 三個停止命令都會寫操作收據。它們只處理 Docker label
 `com.docker.compose.project` 等於該紀錄專案的容器與網路；網路上若有其他專案的
@@ -638,7 +745,7 @@ native intent、完成紀錄、容器與網路身分。設定、憑證及原始 
 | 已捕捉的 `failed` 操作，沒有 `started` 收據 | 依該命令的 native 證據判斷；只有符合原控制器前置條件的分段命令能繼續，不能直接重跑整套啟用。 |
 | 任何 `started` 操作收據 | 同一 state 的產品變更命令都會拒絕，包含 `reconcile-index`。切換紀錄仍在時，被中止的 `switch-gateway` 收據由 `switch-gateway --resume`／`--abort` 結束，見[切換 gateway](#切換-gateway)；其他收據沒有解決的 CLI，保留原狀，安排人工診斷。 |
 | inference、release 或 gateway 有不完整的 native intent／完成紀錄 | 原控制器不接管或重建；目前沒有 partial start／activation 的修復入口。 |
-| 完成紀錄仍在，但容器已停止或 process 已重新啟動 | `start-inference`、`start-release` 的重用只核對原本仍在執行的 process，不會重啟或重新封存。 |
+| 完成紀錄仍在，但容器已停止或 process 已重新啟動 | 在路由版本的 checkout 執行 `recover-runtime`，見[重新啟動後恢復 runtime](#重新啟動後恢復-runtime)。`start-inference`、`start-release` 的重用只核對原本仍在執行的 process，不是 restart 命令。 |
 | activation 失敗或 pointer 寫入結果不確定 | 一起核對 gateway intent、路由與實際容器；missing pointer 或 `active_changed=false` 仍可能已有路由流量。 |
 
 `failed` 是已捕捉的失敗，`started` 則可能是中斷或持久化結果不確定。成功執行後續
@@ -679,22 +786,23 @@ inventory 才接受為 `status=completed`、`result.status=reconciled-active`。
 
 #### 人工維護停用
 
-目前沒有整套產品 stop／restart／reseal 命令。確實需要先停服務時，由維護者先
-確認沒有進行中的產品或 catalog 變更，再核對 persisted Compose、exact project、
-容器 ID、映像與 mounts 都屬於這次部署，才使用該 project 的原生 Compose `stop`。
-依 gateway、CPU release、inference 的順序停用，可保留 catalog、容器、網路及資料。
-獨立前端的 `scripts/search-web.sh down` 不管理這些產品 project。
+目前沒有整套產品 stop 命令。確實需要先停服務時，由維護者先確認沒有進行中的
+產品或 catalog 變更，再核對 persisted Compose、exact project、容器 ID、映像與
+mounts 都屬於這次部署，才使用該 project 的原生 Compose `stop`（不是 `down` 或
+`rm`，容器須保留）。依 gateway、CPU release、inference 的順序停用，可保留
+catalog、容器、網路及資料。獨立前端的 `scripts/search-web.sh down` 不管理這些產品
+project。
 
-這是隔離故障的維護動作，尚不是可逆的產品停啟流程。推論、CPU release 與 gateway
-的完成證據綁定 process 的 PID／StartedAt；手動重新啟動，即使保留相同容器 ID，
-也不會恢復原本的 runtime 證據。恢復服務需另外安排重新驗收與 authority 交接，
-不能刪除 intent、改寫收據
-或直接執行 Compose up／start 來繞過檢查。
+恢復服務時在路由版本的 checkout 執行 `recover-runtime`：它依順序只啟動這些停止的
+容器，重新驗收後寫入新的 runtime epoch，見
+[重新啟動後恢復 runtime](#重新啟動後恢復-runtime)。不能刪除 intent、改寫收據，或
+直接執行 Compose up／start 來繞過檢查。
 
-Catalog 核對容器、網路、映像與儲存身分，沒有相同的 process-start 封存規則。
-同 ID 的 catalog 容器恢復健康可能通過原驗證；這不會重新驗收下游的推論、release
-或 gateway。已有 API lease 時，也不能用 baseline `start-index`／`start-inference`
-取代包含 client 的 release 驗證，更不能過濾額外 peers 來通過檢查。
+Catalog 核對容器、網路、映像與儲存身分，沒有 process-start 封存規則。同 ID 的
+catalog 容器恢復健康可能通過原驗證，但不代表下游已重新驗收；catalog 重新啟動後
+同樣執行 `recover-runtime`。已有 API lease 時，不能用 baseline
+`start-index`／`start-inference` 取代包含 client 的 release 驗證，更不能過濾額外
+peers 來通過檢查。
 
 產品操作採 nonblocking lock；同一 state 正在操作時，不另開另一個命令競爭。
 product 操作收據最多 128 筆、catalog slots 最多 16 個、staged 映像來源最多 16 組、
@@ -709,7 +817,7 @@ SIGKILL 可留下 started intent；失敗收據不會改寫成成功，也不會
 
 CLI 可回報以下固定 `error_code`，協助定位原 owner 拒絕的原因。
 推論與 release 類錯誤碼僅適用於 `up-private`、`start-inference`、`start-release`、
-`prepare-gateway` 與 `activate-gateway`。只有 `release_verification_failed` 與
+`prepare-gateway`、`activate-gateway` 與 `recover-runtime`。只有 `release_verification_failed` 與
 `release_acceptance_probe_failed` 這兩個摘要碼會附上 `cause_code`：取被它直接
 取代的錯誤，且該錯誤的固定碼要通過同一份允許清單。其他錯誤不從 exception chain
 推論原因，因為 chain 只表示當時正在處理哪個錯誤，不代表它造成了後來的失敗。例外
@@ -739,8 +847,8 @@ CLI 可回報以下固定 `error_code`，協助定位原 owner 拒絕的原因�
 
 ### 共用 Docker client 錯誤碼
 
-`up-private`、`start-inference`、`start-release`、`prepare-gateway` 或
-`activate-gateway` 回報下列 `error_code` 時，可依此表調查。這些固定碼來自私有 runtime
+`up-private`、`start-inference`、`start-release`、`prepare-gateway`、
+`activate-gateway` 或 `recover-runtime` 回報下列 `error_code` 時，可依此表調查。這些固定碼來自私有 runtime
 共用的 Docker client；`inference_` 前綴也適用於 CPU release 與 gateway。
 上層控制器可能改用自己的錯誤摘要。錯誤碼描述失敗類別，服務狀態與副作用仍須
 現場核對；先保留 state 與操作收據，定位失敗步驟，再決定恢復方式。
