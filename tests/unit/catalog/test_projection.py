@@ -144,90 +144,101 @@ class ProjectionClient:
 
     def request(self, method, path, payload=None, **kwargs):
         self.calls.append((method, path, copy.deepcopy(payload), kwargs))
-        if method == "GET" and path in (
-            "/fess.search/_mapping",
-            "/" + INDEX + "/_mapping",
-        ):
-            response = copy.deepcopy(self.mapping)
-            if self.mapping_fault:
-                self.mapping_fault(response)
-            return 200, response
-        if method == "POST" and path == "/" + INDEX + "/_search":
-            start, size = payload["from"], payload["size"]
-            if start == 0:
-                self.scans += 1
-            if payload["sort"] == [{"url": "asc"}]:
-                ordered = sorted(
-                    self.rows, key=lambda row: row["_source"]["url"]
-                )
-                rows = copy.deepcopy(ordered[start : start + size])
-                for row in rows:
-                    row["sort"] = [row["_source"]["url"]]
-            elif payload["sort"] == ["_doc"]:
-                rows = copy.deepcopy(self.rows[start : start + size])
-                for offset, row in enumerate(rows, start=start):
-                    row["sort"] = [offset]
-            else:
-                raise AssertionError("unexpected inventory sort")
-            response = {
-                "timed_out": False,
-                "_shards": shards(),
-                "hits": {
-                    "total": {"value": len(self.rows), "relation": "eq"},
-                    "hits": rows,
-                },
-            }
-            if self.reorder_between_pages:
-                self.rows.reverse()
-            if self.search_fault:
-                self.search_fault(response, start, self.scans)
-            return 200, response
-        if method == "PUT" and path == "/" + INDEX + "/_mapping":
-            self.mapping[INDEX]["mappings"]["properties"].update(
-                copy.deepcopy(payload["properties"])
-            )
-            return 200, {"acknowledged": self.mapping_ack}
-        if method == "POST" and path == "/" + INDEX + "/_bulk":
-            assert kwargs == {"ndjson": True}
-            lines = payload.splitlines()
-            # Preserve first-match behavior and rebuild after any fixture
-            # mutation.
-            rows_by_id = {}
-            for row in self.rows:
-                rows_by_id.setdefault(row["_id"], row)
-            response = {"errors": False, "items": []}
-            for offset in range(0, len(lines), 2):
-                action = json.loads(lines[offset])["update"]
-                row = rows_by_id.get(action["_id"])
-                if row is None:
-                    raise StopIteration
-                assert action["_index"] == INDEX
-                assert action["if_seq_no"] == row["_seq_no"]
-                assert action["if_primary_term"] == row["_primary_term"]
-                row["_source"].update(json.loads(lines[offset + 1])["doc"])
-                row["_seq_no"] += 1
-                response["items"].append(
-                    {
-                        "update": {
-                            "_index": INDEX,
-                            "_id": row["_id"],
-                            "status": 200,
-                            "result": "updated",
-                            "_shards": shards(),
-                        }
+        operations = {
+            ("GET", "/fess.search/_mapping"): self._read_mapping,
+            ("GET", "/" + INDEX + "/_mapping"): self._read_mapping,
+            ("POST", "/" + INDEX + "/_search"): self._search,
+            ("PUT", "/" + INDEX + "/_mapping"): self._put_mapping,
+            ("POST", "/" + INDEX + "/_bulk"): self._bulk,
+            ("POST", "/" + INDEX + "/_refresh"): self._refresh,
+        }
+        operation = operations.get((method, path))
+        if operation is None:
+            raise AssertionError("unexpected fixed operation")
+        return operation(payload, kwargs)
+
+    def _read_mapping(self, _payload, _kwargs):
+        response = copy.deepcopy(self.mapping)
+        if self.mapping_fault:
+            self.mapping_fault(response)
+        return 200, response
+
+    def _search(self, payload, _kwargs):
+        start, size = payload["from"], payload["size"]
+        if start == 0:
+            self.scans += 1
+        if payload["sort"] == [{"url": "asc"}]:
+            ordered = sorted(self.rows, key=lambda row: row["_source"]["url"])
+            rows = copy.deepcopy(ordered[start : start + size])
+            for row in rows:
+                row["sort"] = [row["_source"]["url"]]
+        elif payload["sort"] == ["_doc"]:
+            rows = copy.deepcopy(self.rows[start : start + size])
+            for offset, row in enumerate(rows, start=start):
+                row["sort"] = [offset]
+        else:
+            raise AssertionError("unexpected inventory sort")
+        response = {
+            "timed_out": False,
+            "_shards": shards(),
+            "hits": {
+                "total": {"value": len(self.rows), "relation": "eq"},
+                "hits": rows,
+            },
+        }
+        if self.reorder_between_pages:
+            self.rows.reverse()
+        if self.search_fault:
+            self.search_fault(response, start, self.scans)
+        return 200, response
+
+    def _put_mapping(self, payload, _kwargs):
+        self.mapping[INDEX]["mappings"]["properties"].update(
+            copy.deepcopy(payload["properties"])
+        )
+        return 200, {"acknowledged": self.mapping_ack}
+
+    def _bulk(self, payload, kwargs):
+        assert kwargs == {"ndjson": True}
+        lines = payload.splitlines()
+        # Preserve first-match behavior and rebuild after any fixture
+        # mutation.
+        rows_by_id = {}
+        for row in self.rows:
+            rows_by_id.setdefault(row["_id"], row)
+        response = {"errors": False, "items": []}
+        for offset in range(0, len(lines), 2):
+            action = json.loads(lines[offset])["update"]
+            row = rows_by_id.get(action["_id"])
+            if row is None:
+                raise StopIteration
+            assert action["_index"] == INDEX
+            assert action["if_seq_no"] == row["_seq_no"]
+            assert action["if_primary_term"] == row["_primary_term"]
+            row["_source"].update(json.loads(lines[offset + 1])["doc"])
+            row["_seq_no"] += 1
+            response["items"].append(
+                {
+                    "update": {
+                        "_index": INDEX,
+                        "_id": row["_id"],
+                        "status": 200,
+                        "result": "updated",
+                        "_shards": shards(),
                     }
-                )
-            if self.after_bulk:
-                self.after_bulk(self.rows)
-            if self.bulk_fault:
-                self.bulk_fault(response)
-            return 200, response
-        if method == "POST" and path == "/" + INDEX + "/_refresh":
-            response = {"_shards": shards()}
-            if self.refresh_fault:
-                self.refresh_fault(response)
-            return 200, response
-        raise AssertionError("unexpected fixed operation")
+                }
+            )
+        if self.after_bulk:
+            self.after_bulk(self.rows)
+        if self.bulk_fault:
+            self.bulk_fault(response)
+        return 200, response
+
+    def _refresh(self, _payload, _kwargs):
+        response = {"_shards": shards()}
+        if self.refresh_fault:
+            self.refresh_fault(response)
+        return 200, response
 
 
 class CatalogConditionMappingTests(unittest.TestCase):

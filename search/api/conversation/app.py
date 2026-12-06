@@ -38,6 +38,98 @@ class PrivateView(APIView):
         )
 
 
+class Health(PrivateView):
+    http_method_names = ["get"]
+
+    async def get(self, _request):
+        return Response({"status": "ok"})
+
+
+class Version(PrivateView):
+    http_method_names = ["get"]
+    # Not ``settings``: DRF views read their framework settings from it.
+    service_settings = None
+
+    async def get(self, request):
+        settings = self.service_settings
+        try:
+            eligibility = withdrawals(settings).report()
+        except EligibilityError:
+            return error_response(503, request.scope["state"]["request_id"])
+        return Response(
+            {
+                "revision": settings.revision,
+                "catalog_manifest_sha256": settings.manifest_sha256,
+                "conversation_contract_version": (
+                    CONVERSATION_CONTRACT_VERSION
+                ),
+                "geography": False,
+                "persistent_memory": False,
+                "generated_answers": False,
+                "dataset_overview": True,
+                "filter_scope": "index_prefilter",
+                # Release acceptance compares this with the state file.
+                "eligibility": eligibility,
+            }
+        )
+
+
+class Ready(PrivateView):
+    http_method_names = ["get"]
+    readiness = None
+
+    async def get(self, request):
+        try:
+            return Response(await self.readiness.check())
+        except (BackendFailure, Busy):
+            return error_response(503, request.scope["state"]["request_id"])
+
+
+class SlotSearch(PrivateView):
+    """Validate one request and run it in a single-slot engine."""
+
+    http_method_names = ["post"]
+    request_model = None
+    engine = None
+
+    async def run(self, payload, request_id):
+        raise NotImplementedError
+
+    async def post(self, request):
+        request_id = request.scope["state"]["request_id"]
+        try:
+            payload = self.request_model.model_validate(request.data)
+        except ValidationError:
+            return error_response(422, request_id)
+        try:
+            value = await self.run(payload, request_id)
+        except Busy:
+            return error_response(429, request_id)
+        return Response(
+            value.model_dump(),
+            status=503 if value.status == "unavailable" else 200,
+        )
+
+
+class Turn(SlotSearch):
+    request_model = TurnRequest
+
+    async def run(self, payload, request_id):
+        return await self.engine.turn(payload, request_id)
+
+
+class Overview(SlotSearch):
+    request_model = OverviewRequest
+
+    async def run(self, payload, request_id):
+        return await self.engine.overview(payload, request_id)
+
+
+async def missing_endpoint(request):
+    data, headers = error_details(404, request.scope["state"]["request_id"])
+    return JsonResponse(data, status=404, headers=headers)
+
+
 def create_app(settings=None, backend=None):
     settings = settings or Settings.from_environment()
     backend = backend or ConversationBackend()
@@ -47,100 +139,13 @@ def create_app(settings=None, backend=None):
     # model server queues the two.
     overviews = OverviewEngine(settings, backend, slots=Slots(1))
     readiness = BackendReadiness(backend, slots=slots)
-
-    class Health(PrivateView):
-        http_method_names = ["get"]
-
-        async def get(self, _request):
-            return Response({"status": "ok"})
-
-    class Version(PrivateView):
-        http_method_names = ["get"]
-
-        async def get(self, request):
-            try:
-                eligibility = withdrawals(settings).report()
-            except EligibilityError:
-                return error_response(
-                    503, request.scope["state"]["request_id"]
-                )
-            return Response(
-                {
-                    "revision": settings.revision,
-                    "catalog_manifest_sha256": settings.manifest_sha256,
-                    "conversation_contract_version": (
-                        CONVERSATION_CONTRACT_VERSION
-                    ),
-                    "geography": False,
-                    "persistent_memory": False,
-                    "generated_answers": False,
-                    "dataset_overview": True,
-                    "filter_scope": "index_prefilter",
-                    # Release acceptance compares this with the state file.
-                    "eligibility": eligibility,
-                }
-            )
-
-    class Ready(PrivateView):
-        http_method_names = ["get"]
-
-        async def get(self, request):
-            try:
-                return Response(await readiness.check())
-            except (BackendFailure, Busy):
-                return error_response(
-                    503, request.scope["state"]["request_id"]
-                )
-
-    class Turn(PrivateView):
-        http_method_names = ["post"]
-
-        async def post(self, request):
-            request_id = request.scope["state"]["request_id"]
-            try:
-                payload = TurnRequest.model_validate(request.data)
-            except ValidationError:
-                return error_response(422, request_id)
-            try:
-                value = await engine.turn(payload, request_id)
-            except Busy:
-                return error_response(429, request_id)
-            return Response(
-                value.model_dump(),
-                status=503 if value.status == "unavailable" else 200,
-            )
-
-    class Overview(PrivateView):
-        http_method_names = ["post"]
-
-        async def post(self, request):
-            request_id = request.scope["state"]["request_id"]
-            try:
-                payload = OverviewRequest.model_validate(request.data)
-            except ValidationError:
-                return error_response(422, request_id)
-            try:
-                value = await overviews.overview(payload, request_id)
-            except Busy:
-                return error_response(429, request_id)
-            return Response(
-                value.model_dump(),
-                status=503 if value.status == "unavailable" else 200,
-            )
-
-    async def missing_endpoint(request):
-        data, headers = error_details(
-            404, request.scope["state"]["request_id"]
-        )
-        return JsonResponse(data, status=404, headers=headers)
-
     app = application(
         [
             path("healthz", Health.as_view()),
-            path("v1/version", Version.as_view()),
-            path("readyz", Ready.as_view()),
-            path("v1/turn", Turn.as_view()),
-            path("v1/overview", Overview.as_view()),
+            path("v1/version", Version.as_view(service_settings=settings)),
+            path("readyz", Ready.as_view(readiness=readiness)),
+            path("v1/turn", Turn.as_view(engine=engine)),
+            path("v1/overview", Overview.as_view(engine=overviews)),
             re_path(r"^", missing_endpoint),
         ]
     )
