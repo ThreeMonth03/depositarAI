@@ -293,14 +293,21 @@ class IndexBoundaryTests(unittest.TestCase):
     def test_cards_use_sealed_coverage_without_index_or_query_date_inference(
         self,
     ):
+        # Declared dates win even over a title naming a period; a title
+        # period stands in only when no date is declared.
         coverage = (
-            ("2020", "2025", "complete"),
-            ("2024-2", "2024-02-29", "complete"),
-            ("2024", None, "partial"),
-            (None, None, "absent"),
-            ("2024-02-30", "2024", "invalid"),
+            ("2020", "2025", "2030 年氣候資料", "complete"),
+            ("2024-2", "2024-02-29", "2030 年氣候資料", "complete"),
+            ("2024", None, "114年5月氣候資料", "partial"),
+            (None, None, "氣候資料", "absent"),
+            ("2024-02-30", "2024", "2030 年氣候資料", "invalid"),
         )
-
+        titled = (
+            ("鳥類監測-114年5月", ("2025-05", "2025-05")),
+            ("(108~109年度)氣候資料", ("2019", "2020")),
+        )
+        dated = [(start, end, title) for start, end, title, _ in coverage]
+        dated += [(None, None, title) for title, _ in titled]
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         base = Path(temporary.name)
@@ -312,14 +319,14 @@ class IndexBoundaryTests(unittest.TestCase):
                 "private": False,
                 "state": "active",
                 "type": "dataset",
-                "title": "2030 年氣候資料",
+                "title": title,
                 "start_time": start,
                 "end_time": end,
                 "created_time": "2010",
                 "metadata_created": "2026-01-01T00:00:00",
                 "metadata_modified": "2026-01-02T00:00:00",
             }
-            for number, (start, end, _status) in enumerate(coverage)
+            for number, (start, end, title) in enumerate(dated)
         ]
         source.write_text(
             "".join(json.dumps(record) + "\n" for record in records)
@@ -355,7 +362,7 @@ class IndexBoundaryTests(unittest.TestCase):
             result = index.search(
                 {
                     "query": "找 2040 年氣候",
-                    "top_k": len(coverage),
+                    "top_k": len(records),
                     "conditions": {},
                     "withdrawn": [],
                 },
@@ -369,12 +376,29 @@ class IndexBoundaryTests(unittest.TestCase):
             result,
             conditions={},
             manifest_sha256=built["manifest_sha256"],
+            maximum=len(records),
         ).cards()
-        for card, (start, end, status) in zip(cards, coverage):
-            self.assertEqual(
-                card["temporal_coverage"],
-                {"start": start, "end": end, "status": status},
-            )
+        expected = [
+            {
+                "start": start,
+                "end": end,
+                "status": status,
+                "source": "metadata",
+            }
+            for start, end, _, status in coverage
+        ] + [
+            {
+                "start": start,
+                "end": end,
+                "status": "complete",
+                "source": "title",
+            }
+            for _, (start, end) in titled
+        ]
+        by_card = {card["dataset_id"]: card for card in cards}
+        for number, coverage_shown in enumerate(expected):
+            card = by_card[IDS[number]]
+            self.assertEqual(card["temporal_coverage"], coverage_shown)
             self.assertEqual(card["metadata_modified"], "2026-01-02T00:00:00")
 
 

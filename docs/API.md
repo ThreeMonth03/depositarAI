@@ -40,8 +40,9 @@ API 不提供公開 Swagger UI；request／response 型別以
 API 與 BFF 共用嚴格的回應型別。變更契約時，兩者須協調切換；回退也須選回
 對應的 API 與 BFF。不要只更新其中一端，再把回應驗證失敗當成暫時網路問題。
 
-`/v1/version` 的整數 `conversation_contract_version` 目前為 `11`，表示使用目前的
-`TurnRequest`／`TurnResponse`（第 11 版加入 `degraded` 狀態）：格式條件是下述的 `{mode, include, exclude}` 群組，
+`/v1/version` 的整數 `conversation_contract_version` 目前為 `12`，表示使用目前的
+`TurnRequest`／`TurnResponse`（第 11 版加入 `degraded` 狀態，第 12 版在卡片的
+`temporal_coverage` 加入 `source`）：格式條件是下述的 `{mode, include, exclude}` 群組，
 資料集卡片必須包含 `temporal_coverage`、`resource_context` 與 `condition_parts`，
 搜尋結果必須包含 `relevant_count`（見下方「結果相關性」），並提供
 `POST /v1/overview`（見下方「AI 摘要」，`/v1/version` 的 `dataset_overview` 為 `true`）。
@@ -90,7 +91,9 @@ API 與 BFF 共用嚴格的回應型別。變更契約時，兩者須協調切�
 補回來湊足 `top_k`；日期資訊不足的候選可能保留並標為 `unknown`。資源檔名中有
 宣告期間以外、但在查詢期間內的年份時，宣告期間不能證明不符，時間條件標為 `unknown`；
 查詢期間外的檔名年份不影響結果，檔名年份也不會讓條件變成符合，規則見
-[資料新鮮度](development/DATA_FRESHNESS.md#身分與分類)。曆法、相對日期
+[資料新鮮度](development/DATA_FRESHNESS.md#身分與分類)。兩端日期都未提供時，
+標題寫明的民國年期間（例如「111年度」、「108~109年度」、「114年5月」）代替涵蓋期間，
+依上述規則判為 `match`、`outside` 或 `unknown`；有任一端日期時不讀標題。曆法、相對日期
 與澄清規則見[搜尋說明](guide/using-search.md)。
 
 ### 格式條件
@@ -270,12 +273,21 @@ API 程序保留最近 256 個主題的翻譯，沿用主題的修正（例如 `
 
 ```json
 {
-  "temporal_coverage": {"start": "2020", "end": "2025", "status": "complete"}
+  "temporal_coverage": {
+    "start": "2020",
+    "end": "2025",
+    "status": "complete",
+    "source": "metadata"
+  }
 }
 ```
 
 `start`／`end` 為原始精度的日期字串或 `null`，保留年、月或日，不補造缺失端點。
 `status` 描述這兩個日期欄位的品質，與本次查詢的 `condition_status` 分開。
+`source` 說明日期的來源：`metadata` 是資料集宣告的涵蓋期間；`title` 表示兩端都未
+宣告，改用標題中的民國年期間（例如「114年5月」為 `2025-05`），此時 `status`
+必為 `complete`，時間條件也依這段期間判斷。介面應標明期間取自標題。較早的紀錄
+沒有 `source` 時視為 `metadata`。
 `condition_parts` 依本次已套用的條件逐項給出 `match` 或 `unknown`，例如
 `{"time": "match", "formats": "unknown"}`；合併結果必須等於 `condition_status`，
 未套用條件時為 `{}`。介面據此標示「格式待確認」等，而非只說部分條件未確認。

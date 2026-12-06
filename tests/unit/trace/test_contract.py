@@ -33,6 +33,8 @@ class EventVersionTests(unittest.TestCase):
             if "plan" in old["execution"]:
                 del old["execution"]["plan"]["extensions"]
                 del old["execution"]["plan"]["topic_zh"]
+            for card in old["output"]["search"]["cards"]:
+                del card["temporal_coverage"]["source"]
             with self.subTest(version=value["trace_version"]):
                 self.assertEqual(value, validate_event(old))
 

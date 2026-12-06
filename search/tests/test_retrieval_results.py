@@ -355,17 +355,35 @@ class RetrievalResultTests(unittest.TestCase):
             ("2025", "2024", "invalid"),
             ("2024-02-30", None, "invalid"),
         ):
-            with self.subTest(start=start, end=end):
-                source = report("氣候", count=1)
-                coverage = {"start": start, "end": end, "status": status}
-                source["results"][0]["temporal_coverage"] = coverage
-                card = ValidatedSearch.from_report(
-                    "氣候", source, conditions={}, manifest_sha256="b" * 64
-                ).cards()[0]
-                self.assertEqual(card["temporal_coverage"], coverage)
-                self.assertEqual(
-                    card["metadata_modified"], "2026-09-10T00:00:00"
-                )
+            for shown in ({}, {"source": "metadata"}):
+                with self.subTest(start=start, end=end, shown=shown):
+                    source = report("氣候", count=1)
+                    coverage = {
+                        "start": start,
+                        "end": end,
+                        "status": status,
+                        **shown,
+                    }
+                    source["results"][0]["temporal_coverage"] = coverage
+                    card = ValidatedSearch.from_report(
+                        "氣候", source, conditions={}, manifest_sha256="b" * 64
+                    ).cards()[0]
+                    self.assertEqual(card["temporal_coverage"], coverage)
+                    self.assertEqual(
+                        card["metadata_modified"], "2026-09-10T00:00:00"
+                    )
+        source = report("氣候", count=1)
+        coverage = {
+            "start": "2025-05",
+            "end": "2025-05",
+            "status": "complete",
+            "source": "title",
+        }
+        source["results"][0]["temporal_coverage"] = coverage
+        card = ValidatedSearch.from_report(
+            "氣候", source, conditions={}, manifest_sha256="b" * 64
+        ).cards()[0]
+        self.assertEqual(card["temporal_coverage"], coverage)
 
     def test_malformed_or_inconsistent_temporal_coverage_fails_closed(self):
         class StringSubclass(str):
@@ -397,6 +415,22 @@ class RetrievalResultTests(unittest.TestCase):
             {**complete, "start": "invalid date"},
             {**complete, "start": "2025"},
             {"start": None, "end": None, "status": "invalid"},
+            # A title's period is always complete; no other source exists.
+            {**complete, "source": "file"},
+            {**complete, "source": None},
+            {**complete, "source": StringSubclass("title")},
+            {
+                "start": "2024",
+                "end": None,
+                "status": "partial",
+                "source": "title",
+            },
+            {
+                "start": None,
+                "end": None,
+                "status": "absent",
+                "source": "title",
+            },
         ):
             with self.subTest(coverage=repr(coverage)):
                 source = report("氣候", count=1)

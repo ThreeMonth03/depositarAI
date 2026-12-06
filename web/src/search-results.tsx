@@ -60,12 +60,18 @@ function timeLabel(time: NonNullable<SearchState["time"]>): string {
   return `${startLabel}～${endLabel}`;
 }
 
-function coverageLabel({ start, end, status }: TemporalCoverage): string {
+function coverageLabel({
+  start,
+  end,
+  status,
+  source,
+}: TemporalCoverage): string {
   if (status === "absent") return "未提供";
   if (status === "invalid") return "日期資訊無法判讀";
   if (status === "partial")
     return `${start === null ? "起始未提供" : dateLabel(start)}～${end === null ? "結束未提供" : dateLabel(end)}`;
-  return timeLabel({ start, end });
+  const label = timeLabel({ start, end });
+  return source === "title" ? `${label}（取自標題）` : label;
 }
 
 type AppliedConditions = SearchConditions | null | undefined;
@@ -170,7 +176,10 @@ const TIME_GAPS: Record<TemporalCoverage["status"], string> = {
 // Why the metadata cannot confirm one condition: missing evidence, which
 // is not evidence of a mismatch.
 function gap(card: Card, field: ConditionField): string {
-  if (field === "time") return TIME_GAPS[card.temporal_coverage.status];
+  if (field === "time")
+    return card.temporal_coverage.source === "title"
+      ? "標題的年份不夠精確"
+      : TIME_GAPS[card.temporal_coverage.status];
   return field === "formats" ? "有檔案無法判定格式" : "有檔案無法判定副檔名";
 }
 

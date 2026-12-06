@@ -155,6 +155,40 @@ class SearchQualityTests(unittest.TestCase):
         self.assertIn("coverage_source_mismatch", issues)
         self.assertIn("formats_source_mismatch", issues)
 
+    def test_title_periods_are_shown_as_the_title_s(self):
+        source = condition_document(title=("2025-05", "2025-05"))
+        value = turn({"start": "2025", "end": "2025"}, source=source)
+        card = value["response"]["result"]["search"]["cards"][0]
+        self.assertEqual(
+            card["temporal_coverage"],
+            {
+                "start": "2025-05",
+                "end": "2025-05",
+                "status": "complete",
+                "source": "title",
+            },
+        )
+        self.assertEqual(card["condition_status"], "match")
+        self.assertEqual(self.check(copy.deepcopy(value))["issues"], [])
+        # Showing no coverage, or the title's period as metadata, misleads.
+        for shown in (
+            {"start": None, "end": None, "status": "absent"},
+            {**card["temporal_coverage"], "source": "metadata"},
+        ):
+            card["temporal_coverage"] = shown
+            with self.subTest(shown=shown):
+                self.assertIn(
+                    "coverage_source_mismatch", self.check(value)["issues"]
+                )
+
+    def test_older_captures_without_a_coverage_source_show_metadata(self):
+        value = turn({"start": "2024", "end": "2024"})
+        card = value["response"]["result"]["search"]["cards"][0]
+        del card["temporal_coverage"]["source"]
+        self.assertNotIn(
+            "coverage_source_mismatch", self.check(value)["issues"]
+        )
+
     def test_candidate_counts_describe_pool_not_just_final_cards(self):
         value = turn({"start": "2024", "end": "2024"})
         search = value["response"]["result"]["search"]

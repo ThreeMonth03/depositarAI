@@ -169,6 +169,8 @@ test("malformed successful turns keep prior results and require an explicit new 
       { start: "2024", end: null, status: "absent" },
       { start: 2024, end: null, status: "partial" },
       { start: "", end: null, status: "partial" },
+      { start: "2024", end: null, status: "partial", source: "title" },
+      { start: "2024", end: "2024", status: "complete", source: "file" },
     ].map((temporal_coverage) => ({
       ...reply,
       version: 2,

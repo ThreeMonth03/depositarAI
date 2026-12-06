@@ -22,6 +22,9 @@ export type TemporalCoverage = {
   start: string | null;
   end: string | null;
   status: "complete" | "partial" | "absent" | "invalid";
+  // "title": no declared dates, so the period the title names; older
+  // replies omit it and mean "metadata".
+  source?: "metadata" | "title";
 };
 export type ResourceContext = {
   resource_id: string;
@@ -240,7 +243,9 @@ function temporalCoverage(value: unknown): boolean {
       (date) =>
         date === null ||
         (typeof date === "string" && date.length > 0 && date.length <= 128),
-    )
+    ) ||
+    ![undefined, "metadata", "title"].includes(value.source as string) ||
+    (value.source === "title" && value.status !== "complete")
   )
     return false;
   switch (value.status) {

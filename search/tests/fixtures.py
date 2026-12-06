@@ -85,14 +85,23 @@ def formats(include=(), mode="any", exclude=()):
 
 
 def condition_document(
-    start=None, end=None, bbox=None, formats=None, file_years=()
+    start=None,
+    end=None,
+    bbox=None,
+    formats=None,
+    file_years=(),
+    title=None,
 ):
     """Each listed value is one resource's declared format ("" = none);
-    *file_years* are the years resource names show."""
+    *file_years* are the years resource names show; *title* is the
+    (start, end) period the title names."""
     declared = list(formats or [])
     return {
         "temporal": {"start": start, "end": end},
         "file_years": list(file_years),
+        "title_coverage": None
+        if title is None
+        else dict(zip(("start", "end"), title)),
         "bbox": {
             "status": "complete" if bbox is not None else "absent",
             **dict(

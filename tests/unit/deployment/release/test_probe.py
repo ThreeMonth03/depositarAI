@@ -722,10 +722,11 @@ class APIScriptTests(unittest.TestCase):
                 8,
                 9,
                 10,
-                12,
+                11,
+                13,
                 -1,
-                "11",
-                11.0,
+                "12",
+                12.0,
                 PRIVATE,
             )
         )

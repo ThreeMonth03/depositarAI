@@ -6,6 +6,7 @@ import re
 
 from search.api.retrieval.metadata import (
     bounded_text,
+    card_coverage,
     validate_temporal_coverage,
 )
 from search.planning.conditions import classify_parts
@@ -50,11 +51,7 @@ def _trace_limits(capture):
 def _source_evidence(source, expected):
     """Project coverage and condition labels from one source document."""
     projected = project(source)
-    coverage = {
-        "start": source["temporal"]["start"],
-        "end": source["temporal"]["end"],
-        "status": projected["time_status"],
-    }
+    coverage = card_coverage(source)
     validate_temporal_coverage(coverage)
     parts = classify_parts(projected, expected) if expected else {}
     source_status = combine(parts.values()) if expected else "not_checked"
@@ -68,7 +65,11 @@ def _card_evidence_issues(card, source, coverage, source_status, parts):
         validate_temporal_coverage(card.get("temporal_coverage"))
     except ValueError:
         issues.append("card_coverage_invalid")
-    if card.get("temporal_coverage") != coverage:
+    shown = card.get("temporal_coverage")
+    if type(shown) is dict and "source" not in shown:
+        # Older captures showed only declared coverage, without a source.
+        shown = {**shown, "source": "metadata"}
+    if shown != coverage:
         issues.append("coverage_source_mismatch")
     if source_status == "outside":
         issues.append("known_outside_result")

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import calendar
 from dataclasses import dataclass
+from datetime import date
 import gzip
 import hashlib
 import os
@@ -1053,6 +1055,130 @@ def file_years(names: List[Any], modified: Any) -> Tuple[int, ...]:
     return tuple(sorted(y for y in found if FIRST_FILE_YEAR <= y <= last))
 
 
+# Republic of China (民國) year N is Western year N + 1911.
+ROC_OFFSET = 1911
+_ROC_TO = r"\s*[~\-〜–—至到]\s*"
+# Leftmost first: a range (108~109年度, 104-111年), a year with its month
+# or day (114年5月, 110年1月14日), a fiscal year (111年度) or a bare year
+# (113年-...). A number after a digit, letter, ".", "+" or "第" is a
+# chainage (1K+450), a code or an ordinal, not a year.
+_ROC_PERIOD = re.compile(
+    r"(?<![0-9A-Za-z.+第])(?P<roc>民國\s*)?(?P<year>[0-9]{2,3})\s*(?:"
+    r"(?:年度?)?" + _ROC_TO + r"(?:民國\s*)?(?P<until>[0-9]{2,3})\s*年"
+    r"(?P<fiscal_until>度)?"
+    r"|年\s*(?P<month>[0-9]{1,2})\s*月(?:\s*(?P<day>[0-9]{1,2})\s*日)?"
+    r"(?P<months>\s*(?:[及和與、,]|" + _ROC_TO + r")\s*[0-9]{1,2}\s*月)?"
+    r"|年(?P<fiscal>度)"
+    r"|年(?P<bare>)"
+    r")"
+)
+# A plain "年" followed by these counts years or names a decade or a
+# semester: 100年來, 100年前, 120年歷史, 民國70年代, 108年下學期.
+_NOT_A_YEAR = re.compile(
+    r"\s*(?:[來来間间內内以多餘余之老]|代(?!表)|前(?!瞻)|後(?!續)|左右"
+    r"|歷史|历史|紀念|纪念|[週周]年|[上下]?[學学]期)"
+)
+
+
+def _reading(match: re.Match, title: str) -> str:
+    """Read one match as a "year", a "count" or "unclear".
+
+    Two-digit numbers are years only with 民國, 年度 or a month. A bare
+    three-digit number right after a CJK character may be a count
+    (創校110年) or a year (107年與110年), so it is unclear.
+    """
+    plain = match["bare"] is not None or (
+        match["until"] is not None and match["fiscal_until"] is None
+    )
+    if plain and _NOT_A_YEAR.match(title, match.end()):
+        return "count"
+    if match["roc"] or match["fiscal"] or match["fiscal_until"]:
+        return "year"
+    if match["month"] is not None:
+        return "year"
+    if len(match["year"]) != 3 or len(match["until"] or "000") != 3:
+        return "count"
+    if match["until"] is not None or match.start() == 0:
+        return "year"
+    before = title[match.start() - 1]
+    if unicodedata.name(before, "").startswith("CJK "):
+        return "unclear"
+    return "year"
+
+
+def _roc_period(match: re.Match, last: int) -> Tuple[date, date, str, str]:
+    """Return one match's first and last days and endpoint texts.
+
+    :raises ValueError: when a year lies outside 1950 to *last*, a range
+        does not ascend, or a month or day does not exist.
+    """
+    first = int(match["year"]) + ROC_OFFSET
+    until = int(match["until"] or match["year"]) + ROC_OFFSET
+    if not FIRST_FILE_YEAR <= first <= until <= last or (
+        match["until"] is not None and first == until
+    ):
+        raise ValueError("implausible ROC year")
+    if match["month"] is None or match["months"]:
+        return date(first, 1, 1), date(until, 12, 31), str(first), str(until)
+    month = int(match["month"])
+    if match["day"] is None:
+        low = date(first, month, 1)
+        high = date(first, month, calendar.monthrange(first, month)[1])
+        return low, high, low.isoformat()[:7], low.isoformat()[:7]
+    day = date(first, month, int(match["day"]))
+    return day, day, day.isoformat(), day.isoformat()
+
+
+def title_coverage(title: Any, modified: Any) -> Optional[Mapping[str, str]]:
+    """Return the period a title names in ROC years, or None.
+
+    Every year must lie from 1950 to the year after the last metadata
+    change, the named years must be consecutive, no number may be unclear
+    and any four-digit year in the title must fall among them; otherwise
+    the title is ambiguous and names no period. Counts (100年來) are
+    skipped. The start keeps the precision of its earliest period, the end
+    that of its latest: 114年5月 is 2025-05 to 2025-05.
+
+    :param title: the sealed corpus title, NFKC-normalized.
+    :param modified: the dataset's ``metadata_modified`` text.
+    :return: ``{"start", "end"}`` date texts or None.
+    :raises BundleError: when the title is not text.
+    """
+    if not isinstance(title, str):
+        raise BundleError("condition metadata shape is invalid")
+    if not isinstance(modified, str) or not _YEAR_PREFIX.match(modified):
+        return None
+    last = int(modified[:4]) + 1
+    readings = [(m, _reading(m, title)) for m in _ROC_PERIOD.finditer(title)]
+    if any(reading == "unclear" for _, reading in readings):
+        return None
+    try:
+        periods = [
+            _roc_period(match, last)
+            for match, reading in readings
+            if reading == "year"
+        ]
+    except ValueError:
+        return None
+    years = {
+        year
+        for low, high, _, _ in periods
+        for year in range(low.year, high.year + 1)
+    }
+    western = {int(year) for year in _FILE_YEAR.findall(title)}
+    if not years or len(years) != max(years) - min(years) + 1:
+        return None
+    if any(
+        FIRST_FILE_YEAR <= year <= last and year not in years
+        for year in western
+    ):
+        return None
+    # On equal days the coarser endpoint wins, so it never claims more.
+    start = min(periods, key=lambda p: (p[0], -p[1].toordinal()))[2]
+    end = max(periods, key=lambda p: (p[1], -p[0].toordinal()))[3]
+    return MappingProxyType({"start": start, "end": end})
+
+
 def _condition_entry(
     corpus: Mapping[str, Any], contexts: List[Dict[str, Any]]
 ) -> Mapping[str, Any]:
@@ -1070,6 +1196,9 @@ def _condition_entry(
             "file_years": file_years(
                 [resource.get("name") for resource in corpus["resources"]],
                 corpus.get("metadata_modified"),
+            ),
+            "title_coverage": title_coverage(
+                corpus.get("title"), corpus.get("metadata_modified")
             ),
         }
     )

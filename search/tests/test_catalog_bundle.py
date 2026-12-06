@@ -1,5 +1,6 @@
 import ast
 import contextlib
+from datetime import date
 import errno
 import gzip
 import hashlib
@@ -17,9 +18,10 @@ from pathlib import Path
 from unittest import mock
 
 from search.catalog.build import builder, cli, identity, policy, storage
-from search.catalog.bundle import CatalogBundle, file_years
+from search.catalog.bundle import CatalogBundle, file_years, title_coverage
 from search.catalog.errors import BundleError
 from search.planning import index_filters
+from search.planning.predicates import project
 
 
 UUID_1 = "00000000-0000-4000-8000-000000000001"
@@ -648,6 +650,50 @@ class CatalogBundleTests(unittest.TestCase):
                 self.assertEqual(file_years(names, modified), ())
         with self.assertRaises(BundleError):
             file_years([None], "2025-06-01")
+
+    def test_title_roc_period_stands_in_only_for_absent_coverage(self):
+        packages = []
+        for number, (start, end) in enumerate(
+            ((None, None), ("2020-01-01", None), ("2023", "2024")), 1
+        ):
+            package = _dataset(
+                "00000000-0000-4000-8000-%012d" % number, "title-%d" % number
+            )
+            package.update(
+                title="雲林海口排水滯洪池鳥類監測工作-114年5月",
+                start_time=start,
+                end_time=end,
+                metadata_modified="2025-06-01T00:00:00",
+            )
+            packages.append(package)
+        result = builder.build_bundle(self.write_jsonl(packages), self.output)
+        bundle = CatalogBundle.load(
+            Path(result["bundle_path"]),
+            expected_manifest_sha256=result["manifest_sha256"],
+        )
+        for package, status, source in zip(
+            packages,
+            ("complete", "partial", "complete"),
+            ("title", "metadata", "metadata"),
+        ):
+            metadata = bundle.condition_metadata[package["id"]]
+            self.assertEqual(
+                dict(metadata["title_coverage"]),
+                {"start": "2025-05", "end": "2025-05"},
+            )
+            projected = index_filters.metadata(metadata, bundle.bundle_id)
+            self.assertEqual(projected["time_status"], status)
+            self.assertEqual(project(metadata)["time_source"], source)
+        # Only the dataset without declared dates takes May 2025.
+        first = project(bundle.condition_metadata[packages[0]["id"]])
+        self.assertEqual(
+            (first["start_precision"], first["end_precision"]),
+            ("month", "month"),
+        )
+        self.assertEqual(
+            project(bundle.condition_metadata[packages[2]["id"]])["end_hi"],
+            date(2024, 12, 31).toordinal(),
+        )
 
     def test_nested_script_close_cannot_reopen_outer_noscript(self):
         package = _dataset()
@@ -1812,6 +1858,113 @@ class CatalogBundleTests(unittest.TestCase):
             counters,
             {"control_characters_removed": 1, "normalized_fields": 1},
         )
+
+
+class TitleCoverageTests(unittest.TestCase):
+    """Titles name periods in ROC years; anything uncertain names none."""
+
+    def coverage(self, title, modified="2026-06-01T00:00:00"):
+        found = title_coverage(title, modified)
+        return None if found is None else (found["start"], found["end"])
+
+    def test_fiscal_years_ranges_and_months(self):
+        for title, expected in (
+            # Fiscal and bare years.
+            ("111年度應急工程", ("2022", "2022")),
+            ("110 年度臺中市石岡區情人木橋整理工程", ("2021", "2021")),
+            ("113年-茅埔圳幹線等強化工程", ("2024", "2024")),
+            ("秀姑巒溪流域調適推動計畫Q2(114年)", ("2025", "2025")),
+            ("竹子門排水護岸新建應急工程(112年提報)", ("2023", "2023")),
+            ("113年前瞻基礎建設計畫", ("2024", "2024")),
+            # Ranges.
+            ("高雄市生態檢核工作計畫(108~109年度)", ("2019", "2020")),
+            ("104-111年生活圈交通建設計畫", ("2015", "2022")),
+            ("新竹市110~111 年度生態檢核", ("2021", "2022")),
+            ("108年度至109年度成果", ("2019", "2020")),
+            ("98-99年度水質監測", ("2009", "2010")),
+            # Months and days.
+            ("鳥類監測工作-114年5月", ("2025-05", "2025-05")),
+            ("臺中市113年01月份交通事故資料", ("2024-01", "2024-01")),
+            ("民國110年1月14日地方說明會", ("2021-01-14", "2021-01-14")),
+            ("113年12月~114年1月鳥類調查", ("2024-12", "2025-01")),
+            # Several months name only their year.
+            ("111年5月及6月豪雨災害復建工程", ("2022", "2022")),
+            # Agreeing mentions merge; a coarser one widens the period.
+            ("計畫(108~109年度) 教育訓練-109年金蘋果獎", ("2019", "2020")),
+            ("114年度鳥類監測-114年5月", ("2025", "2025")),
+            ("100年來最大豪雨：113年度災後調查", ("2024", "2024")),
+        ):
+            with self.subTest(title=title):
+                self.assertEqual(self.coverage(title), expected)
+
+    def test_western_years_must_agree(self):
+        for title, expected in (
+            ("2023年(112年度)水質成果", ("2023", "2023")),
+            ("西元2019年(民國108年)調查", ("2019", "2019")),
+            ("(108~109年度)2020年報", ("2019", "2020")),
+            ("112年度成果(2024年版)", None),
+            ("2022年至113年度", None),
+            # Years before 1950 or after the next year are not checked.
+            ("1911年市街改正圖與110年度調查", ("2021", "2021")),
+            ("110年度淨零路徑(2050)", ("2021", "2021")),
+        ):
+            with self.subTest(title=title):
+                self.assertEqual(self.coverage(title), expected)
+
+    def test_counts_distances_and_codes_name_no_period(self):
+        for title in (
+            "百年老街",
+            "100年來首度清淤",
+            "100 年來的變遷",
+            "23年來首度清淤",
+            "甘為霖在臺長達47年傳教",
+            "建校100年紀念",
+            "100年老店",
+            "120年歷史建築",
+            "民國70年代農村",
+            "USR計畫108年下學期成果",
+            "108年下學期成果",
+            "(施工階段114年)陽明山排水改善工程",
+            "竹子門排水1K+450~1K+550護岸",
+            "台21線120k~140k邊坡",
+            "南港溪堤防(斷面13~14)整建工程",
+            "第4、5次一般災害",
+            "計畫編號110-2621-M-001",
+            "60-80年老樹調查",
+            "第110年",
+            "2023年鳥類調查",
+            "Dataset One",
+        ):
+            with self.subTest(title=title):
+                self.assertIsNone(self.coverage(title))
+
+    def test_implausible_or_disjoint_years_name_no_period(self):
+        for title in (
+            # After the year following the last metadata change.
+            "116年度疏濬作業",
+            "120年淨零目標",
+            # Before 1950, or the month or day does not exist.
+            "民國30年地籍圖",
+            "114年13月調查",
+            "114年2月30日說明會",
+            # A range must ascend.
+            "111-110年度",
+            "110-110年度",
+            # Years with a gap are not one period.
+            "107年與110年比較",
+        ):
+            with self.subTest(title=title):
+                self.assertIsNone(self.coverage(title, "2025-06-01"))
+        self.assertEqual(
+            self.coverage("116年度疏濬作業", "2026-01-01"), ("2027", "2027")
+        )
+
+    def test_modification_year_bounds_and_text_are_required(self):
+        for modified in (None, "unknown", "20250601"):
+            with self.subTest(modified=modified):
+                self.assertIsNone(title_coverage("111年度應急工程", modified))
+        with self.assertRaises(BundleError):
+            title_coverage(None, "2025-06-01")
 
 
 if __name__ == "__main__":
