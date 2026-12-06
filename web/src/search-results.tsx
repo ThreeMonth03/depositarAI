@@ -7,6 +7,7 @@ import { weakFrom } from "./search/summary";
 import type {
   Card,
   ConditionField,
+  ExtensionCondition,
   FormatCondition,
   ResourceContext,
   SearchConditions,
@@ -41,7 +42,11 @@ function coverageLabel({ start, end, status }: TemporalCoverage): string {
 
 type AppliedConditions = SearchConditions | null | undefined;
 
-function appliedParts({ time, formats }: SearchConditions): string[] {
+function appliedParts({
+  time,
+  formats,
+  extensions,
+}: SearchConditions): string[] {
   const parts: string[] = [];
   if (time) {
     if (time.start === null && time.end === null)
@@ -52,6 +57,7 @@ function appliedParts({ time, formats }: SearchConditions): string[] {
     }
   }
   if (formats) parts.push(...formatParts(formats));
+  if (extensions) parts.push(...extensionParts(extensions));
   return parts;
 }
 
@@ -78,9 +84,40 @@ function formatChip({ mode, include, exclude }: FormatCondition): string {
   ].join(" · ");
 }
 
+function dotted(values: string[], separator: string): string {
+  return values.map((value) => `.${value}`).join(separator);
+}
+
+// Literal file-name extensions, shown with their dot as the user wrote them.
+function extensionParts({
+  mode,
+  include,
+  exclude,
+}: ExtensionCondition): string[] {
+  const parts: string[] = [];
+  if (include.length > 0)
+    parts.push(
+      mode === "all" && include.length > 1
+        ? `同時有副檔名 ${dotted(include, " 和 ")}`
+        : `副檔名有 ${dotted(include, " 或 ")}`,
+    );
+  if (exclude.length > 0) parts.push(`不含副檔名 ${dotted(exclude, "、")}`);
+  return parts;
+}
+
+function extensionChip({ mode, include, exclude }: ExtensionCondition): string {
+  return [
+    ...(include.length > 0
+      ? [`副檔名 ${dotted(include, mode === "all" ? " + " : " / ")}`]
+      : []),
+    ...(exclude.length > 0 ? [`不含 ${dotted(exclude, "、")}`] : []),
+  ].join(" · ");
+}
+
 const CONDITION_NAMES: Record<ConditionField, string> = {
   time: "時間",
   formats: "格式",
+  extensions: "副檔名",
 };
 
 // Name the conditions the metadata cannot yet confirm for this dataset.
@@ -97,11 +134,12 @@ function appliedSummary(result: TurnResult): string {
   if (applied === null) return "未套用任何篩選";
   if (applied !== undefined)
     return appliedParts(applied).join(" · ") || "無日期或格式篩選";
-  const { time, formats } = result.state;
+  const { time, formats, extensions } = result.state;
   return [
     "套用狀態未知",
     ...(time ? [timeLabel(time)] : []),
     ...(formats ? [formatChip(formats)] : []),
+    ...(extensions ? [extensionChip(extensions)] : []),
   ].join(" · ");
 }
 
@@ -126,6 +164,9 @@ function Conditions({ result }: { result: TurnResult }) {
           {lunar}
           {state.formats && (
             <span className="chip">{formatChip(state.formats)}</span>
+          )}
+          {state.extensions && (
+            <span className="chip">{extensionChip(state.extensions)}</span>
           )}
         </div>
       </div>

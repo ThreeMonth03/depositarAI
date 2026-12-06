@@ -436,6 +436,51 @@ test("format groups and per-condition unknown badges keep their meaning", async 
   );
 });
 
+test("literal extension groups show their dot and their own badge", async ({
+  page,
+}) => {
+  const query = "水質資料，副檔名 .abc123 或 .csv.gz，不要 .zip";
+  const extensions: FormatCondition = {
+    mode: "any",
+    include: ["abc123", "csv.gz"],
+    exclude: ["zip"],
+  };
+  const complete = { start: "2024", end: "2024", status: "complete" as const };
+  await mockTurns(page, {
+    [query]: {
+      state: { topic: "水質", time: null, formats: null, extensions },
+      search: {
+        applied_conditions: {
+          time: null,
+          place: null,
+          formats: anyOf("CSV"),
+          extensions,
+        },
+        cards: [
+          {
+            ...datasetCard(
+              "ext-gap-1",
+              "副檔名未確認",
+              complete,
+              [],
+              "unknown",
+            ),
+            condition_parts: { formats: "match", extensions: "unknown" },
+          },
+        ],
+      },
+    },
+  });
+  await page.goto("/");
+  await ask(page, query);
+  await expect(group(page, "本輪搜尋條件").locator(".applied-item")).toHaveText(
+    ["至少列有 CSV", "· 副檔名有 .abc123 或 .csv.gz", "· 不含副檔名 .zip"],
+  );
+  await expect(
+    page.locator(".results").last().locator(".result-card .unknown"),
+  ).toHaveText(["副檔名待確認"]);
+});
+
 test("omitted, null and lunar applied conditions render differently", async ({
   page,
 }) => {

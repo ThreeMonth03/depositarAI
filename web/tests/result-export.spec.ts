@@ -220,7 +220,7 @@ test("empty results retain metadata in both ordinary CSV and JSON", () => {
   expect(csv[0]).toHaveLength(14);
   expect(csv[1]).toHaveLength(14);
   expect(csv[0][12]).toBe("condition_parts_json");
-  expect(json.metadata.schema_version).toBe(2);
+  expect(json.metadata.schema_version).toBe(3);
   expect(csv[1][0]).toBe("metadata");
   expect(JSON.parse(csv[1][1])).toEqual(json.metadata);
 });

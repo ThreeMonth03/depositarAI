@@ -6,12 +6,16 @@ export type FormatCondition = {
   include: string[];
   exclude: string[];
 };
-export type ConditionField = "time" | "formats";
+// Literal file-name extensions: lowercase, without the leading dot, matched
+// exactly ("csv.gz" is one value). Same group semantics as formats.
+export type ExtensionCondition = FormatCondition;
+export type ConditionField = "time" | "formats" | "extensions";
 export type ConditionPart = "match" | "unknown";
 export type SearchState = {
   topic: string;
   time: { start: string | null; end: string | null } | null;
   formats: FormatCondition | null;
+  extensions?: ExtensionCondition | null;
   unapplied_time?: { calendar: "lunar"; text: string } | null;
 };
 export type TemporalCoverage = {
@@ -52,6 +56,7 @@ export type SearchConditions = {
   } | null;
   place: null;
   formats: FormatCondition | null;
+  extensions?: ExtensionCondition | null;
 };
 export type TurnResult = {
   status: "ok" | "rejected" | "clarification_required" | "unavailable";
@@ -160,12 +165,17 @@ function formatCondition(value: unknown): boolean {
   );
 }
 
+// A reply without the field has no extension group.
+function optionalGroup(value: unknown): boolean {
+  return value === undefined || formatCondition(value);
+}
+
 function conditionParts(value: unknown): boolean {
   return (
     record(value) &&
     Object.entries(value).every(
       ([field, label]) =>
-        (field === "time" || field === "formats") &&
+        (field === "time" || field === "formats" || field === "extensions") &&
         (label === "match" || label === "unknown"),
     )
   );
@@ -182,7 +192,12 @@ function time(value: unknown): boolean {
 }
 
 function searchConditions(value: unknown): boolean {
-  if (!record(value) || value.place !== null || !formatCondition(value.formats))
+  if (
+    !record(value) ||
+    value.place !== null ||
+    !formatCondition(value.formats) ||
+    !optionalGroup(value.extensions)
+  )
     return false;
   const range = value.time;
   return (
@@ -201,6 +216,7 @@ function state(value: unknown): boolean {
     typeof value.topic === "string" &&
     time(value.time) &&
     formatCondition(value.formats) &&
+    optionalGroup(value.extensions) &&
     (value.unapplied_time == null ||
       (record(value.unapplied_time) &&
         value.unapplied_time.calendar === "lunar" &&
