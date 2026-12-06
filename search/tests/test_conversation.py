@@ -439,11 +439,13 @@ class ContractTests(unittest.TestCase):
             edit(extensions={"field": "meta.role", "value": "admin"})
 
     def test_generation_schema_bounds_extensions(self):
+        # Required in generation: an omitted field would silently keep
+        # the old extensions when the user asked to change them.
         schema = model_plan_schema()
         for branch in schema["anyOf"]:
             action = branch["properties"]["action"]["enum"][0]
             with self.subTest(action=action):
-                self.assertNotIn("extensions", branch["required"])
+                self.assertIn("extensions", branch["required"])
                 if action in {"clarify", "reject"}:
                     self.assertEqual(
                         branch["properties"]["extensions"],
