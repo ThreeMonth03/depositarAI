@@ -17,7 +17,8 @@ from pathlib import Path
 from unittest import mock
 
 from search.catalog.build import builder, cli, identity, policy, storage
-from search.catalog.bundle import CatalogBundle
+from search.catalog.bundle import CatalogBundle, file_years
+from search.catalog.errors import BundleError
 from search.planning import index_filters
 
 
@@ -493,7 +494,7 @@ class CatalogBundleTests(unittest.TestCase):
             {
                 "id": "resource-b",
                 "format": "",
-                "url": "https://example.test/monitoring.xabc123",
+                "url": upload + "monitoring.xabc123",
             },
             {
                 "id": "resource-c",
@@ -515,6 +516,12 @@ class CatalogBundleTests(unittest.TestCase):
                 "id": "resource-f",
                 "format": "",
                 "url": "https://www.youtube.com/watch?v=fixture1",
+            },
+            {
+                # A record number is not a file name.
+                "id": "resource-g",
+                "format": "",
+                "url": "https://doi.org/10.5281/zenodo.1234567",
             },
         ]
         result = builder.build_bundle(
@@ -569,6 +576,7 @@ class CatalogBundleTests(unittest.TestCase):
                     "link": "video",
                     "content": None,
                 },
+                "resource-g": {"declared": "", "extensions": None, **none},
             },
         )
         with self.assertRaises(TypeError):
@@ -581,6 +589,65 @@ class CatalogBundleTests(unittest.TestCase):
         self.assertFalse(projected["formats_complete"])
         self.assertTrue(projected["format_ZIP"] and projected["format_SHP"])
         self.assertEqual(projected["schema"], index_filters.VERSION)
+
+    def test_file_years_come_only_from_resource_names(self):
+        package = _dataset()
+        package["metadata_modified"] = "2025-06-01T00:00:00"
+        names = (
+            "2007至2008年綠島珊瑚群聚組成",
+            "2023綠島珊瑚群聚組成.csv",
+            "自主檢查表_2025年10月.pdf",
+            "Relocated_Catalog_1990-2020.txt",
+            "2026 年預定工作",
+            "1950 年代航照",
+            # Versions, products, long numbers and identifiers.
+            "TurtleSpot2022_v2",
+            "生態檢核工具-V2024.07.zip",
+            "v2023a",
+            "JPEG2000 影像",
+            "20240320 航拍",
+            "photo(12345)",
+            # Outside 1950 to the year after the last metadata change.
+            "編號 2100",
+            "1872 年人口",
+            "2027 年計畫",
+        )
+        package["resources"] = [
+            {
+                "id": "resource-%d" % number,
+                "name": name,
+                "description": "2010 年的描述",
+                "format": "",
+                "url": "https://example.test/%d" % number,
+            }
+            for number, name in enumerate(names)
+        ]
+        result = builder.build_bundle(self.write_jsonl([package]), self.output)
+        bundle = CatalogBundle.load(
+            Path(result["bundle_path"]),
+            expected_manifest_sha256=result["manifest_sha256"],
+        )
+        metadata = bundle.condition_metadata[UUID_1]
+        self.assertEqual(
+            metadata["file_years"],
+            (1950, 1990, 2007, 2008, 2020, 2023, 2025, 2026),
+        )
+        # The declared coverage stays 2020; the years are separate evidence.
+        self.assertEqual(metadata["temporal"]["start"], "2020-01-01")
+        projected = index_filters.metadata(metadata, bundle.bundle_id)
+        self.assertEqual(
+            projected["file_years_outside_coverage"],
+            [1950, 1990, 2007, 2008, 2023, 2025, 2026],
+        )
+        for names, modified in (
+            (["2024 年"], None),
+            (["2024 年"], "unknown"),
+            (["2024 年"], "20250601"),
+        ):
+            with self.subTest(modified=modified):
+                self.assertEqual(file_years(names, modified), ())
+        with self.assertRaises(BundleError):
+            file_years([None], "2025-06-01")
 
     def test_nested_script_close_cannot_reopen_outer_noscript(self):
         package = _dataset()

@@ -2,7 +2,7 @@
 
 import unittest
 
-from search.catalog import resources
+from search.catalog import formats
 from search.tests.fixtures import upload
 
 
@@ -23,14 +23,53 @@ class LiteralExtensionTests(unittest.TestCase):
             ("https://example.test/Results.ASPX", None),
             ("https://example.test/files/", None),
             ("https://example.test/download", None),
-            # A platform upload names its stored file, even a program or
-            # a name without an extension.
+            # A platform upload names its stored file, even a program,
+            # a number or a name without an extension.
             (upload("index.php"), ("php",)),
+            (upload("archive.zip.001"), ("001", "zip.001")),
             (upload("README"), ()),
             (upload("archive."), ()),
         ):
             with self.subTest(url=url):
-                self.assertEqual(resources.file_extensions(url), expected)
+                self.assertEqual(formats.file_extensions(url), expected)
+
+    def test_external_suffix_counts_only_when_it_names_a_format(self):
+        # An unknown external suffix is rarely a file name; trusting it
+        # would make "no .zip" provable for a landing page.
+        for url in (
+            "https://doi.org/10.5281/zenodo.1234567",
+            "https://doi.org/10.6084/m9.figshare.12345",
+            "https://github.com/fixture/d3.js",
+            "https://example.test/api/v1.2",
+            "https://example.test/cgi-bin/ows.fcgi?outputformat=shape-zip",
+            "https://example.test/page.php5",
+            "https://example.test/page.phtml",
+            "https://example.test/index.shtml",
+            "https://example.test/files/monitoring.abc123",
+        ):
+            with self.subTest(url=url):
+                self.assertIsNone(formats.file_extensions(url))
+                self.assertIsNone(formats.link_kind(url))
+
+    def test_resolvers_and_archives_never_name_a_file(self):
+        for url in (
+            "https://doi.org/10.1000/fixture.pdf",
+            "https://dx.doi.org/10.1000/fixture.zip",
+            "https://hdl.handle.net/11536/fixture.csv",
+            # The embedded domain is not a file name.
+            "https://web.archive.org/web/2020/https://www.example.org",
+            "https://web.archive.org/web/2020/example.test/a.csv",
+            "https://archive.example.test/1/https://example.test/a.zip",
+            "https://archive.example.test/1/http:/example.test/a.zip",
+            "https://archive.example.test/1/HTTPS%3A//example.test/a.zip",
+        ):
+            with self.subTest(url=url):
+                self.assertIsNone(formats.file_extensions(url))
+        # The same file names on an ordinary host are trusted.
+        self.assertEqual(
+            formats.file_extensions("https://example.test/fixture.pdf"),
+            ("pdf",),
+        )
 
     def test_extensions_are_normalized_and_bounded(self):
         for url, expected in (
@@ -40,11 +79,11 @@ class LiteralExtensionTests(unittest.TestCase):
                 "https://example.test/v1.2.3.tar.gz",
                 ("gz", "tar.gz", "3.tar.gz"),
             ),
-            ("https://example.test/a.b.c.d.e", ("e", "d.e", "c.d.e")),
+            (upload("a.b.c.d.e"), ("e", "d.e", "c.d.e")),
             ("https://example.test/report.2024-final.pdf", ("pdf",)),
-            ("https://example.test/data." + "x" * 17, None),
-            ("https://example.test/map.地圖", None),
-            ("https://example.test/.bashrc", None),
+            (upload("data." + "x" * 17), ()),
+            (upload("map.地圖"), ()),
+            (upload(".bashrc"), ()),
             ("https://example.test/a%2Fb.csv", None),
             ("https://example.test/%FF.csv", None),
             ("ftp://example.test/a.csv", None),
@@ -54,7 +93,7 @@ class LiteralExtensionTests(unittest.TestCase):
             ("", None),
         ):
             with self.subTest(url=url):
-                self.assertEqual(resources.file_extensions(url), expected)
+                self.assertEqual(formats.file_extensions(url), expected)
 
     def test_condition_values_have_one_canonical_form(self):
         for value, expected in (
@@ -64,7 +103,7 @@ class LiteralExtensionTests(unittest.TestCase):
             ("ＣＳＶ", "csv"),
         ):
             with self.subTest(value=value):
-                self.assertEqual(resources.literal_extension(value), expected)
+                self.assertEqual(formats.literal_extension(value), expected)
         for value in (
             "",
             ".",
@@ -82,7 +121,7 @@ class LiteralExtensionTests(unittest.TestCase):
         ):
             with self.subTest(value=value):
                 with self.assertRaises(ValueError):
-                    resources.literal_extension(value)
+                    formats.literal_extension(value)
 
 
 class LinkKindTests(unittest.TestCase):
@@ -98,6 +137,12 @@ class LinkKindTests(unittest.TestCase):
                 "map",
             ),
             ("https://storymaps.arcgis.com/stories/" + "a" * 32, "story_map"),
+            ("https://www.google.com/maps", "map"),
+            ("https://www.google.com/maps/@25.03,121.56,15z", "map"),
+            ("https://www.google.com/maps/place/Fixture/@25,121,15z", "map"),
+            ("https://www.google.com/maps/d/viewer?mid=Fixture1", "map"),
+            ("https://www.google.com/maps/d/u/0/edit?mid=Fixture1", "map"),
+            ("https://www.google.com/maps/embed?pb=Fixture1", "map"),
             ("https://public.tableau.com/views/Fixture/Sheet1", "dashboard"),
             ("https://photos.app.goo.gl/Fixture1", "photo_album"),
             ("https://colab.research.google.com/drive/Fixture1", "notebook"),
@@ -111,8 +156,8 @@ class LinkKindTests(unittest.TestCase):
             ),
         ):
             with self.subTest(url=url):
-                self.assertEqual(resources.link_kind(url), kind)
-                self.assertIn(kind, resources.LINK_KINDS)
+                self.assertEqual(formats.link_kind(url), kind)
+                self.assertIn(kind, formats.LINK_KINDS)
 
     def test_unknown_pages_and_file_shares_stay_unknown(self):
         for url in (
@@ -124,19 +169,27 @@ class LinkKindTests(unittest.TestCase):
             "https://docs.google.com/spreadsheets/d/Fixture1/export",
             "https://www.youtube.com/",
             "https://map.openaerialmap.org/tiles/1/2/3.png",
+            # Map exports, thumbnails and tiles are downloads.
+            "https://www.google.com/maps/d/kml?mid=Fixture1",
+            "https://www.google.com/maps/d/u/0/kml?mid=Fixture1&forcekml=1",
+            "https://www.google.com/maps/d/thumbnail?mid=Fixture1",
+            "https://www.google.com/maps/ms?msid=Fixture1&output=kml",
+            "https://www.google.com/maps/vt?lyrs=m&x=1&y=2&z=3",
+            "https://www.google.com/maps/api/staticmap?center=Fixture",
+            "https://www.google.com/mapsfixture",
             upload("monitoring.csv"),
             "https://user:secret@www.youtube.com/watch?v=fixture1",
             "ftp://www.youtube.com/watch",
             "",
         ):
             with self.subTest(url=url):
-                self.assertIsNone(resources.link_kind(url))
+                self.assertIsNone(formats.link_kind(url))
 
 
 class FormatEvidenceTests(unittest.TestCase):
     def test_each_source_is_kept_separately(self):
         self.assertEqual(
-            resources.format_evidence(
+            formats.format_evidence(
                 {"format": "SHP", "url": upload("boundaries.zip")}
             ),
             {
@@ -147,7 +200,7 @@ class FormatEvidenceTests(unittest.TestCase):
             },
         )
         self.assertEqual(
-            resources.format_evidence(
+            formats.format_evidence(
                 {"format": "", "url": "https://youtu.be/fixture1"}
             ),
             {
@@ -158,14 +211,14 @@ class FormatEvidenceTests(unittest.TestCase):
             },
         )
         self.assertEqual(
-            resources.format_evidence(
+            formats.format_evidence(
                 {"format": "CSV", "url": upload("measurements")}, "CSV"
             )["content"],
             "CSV",
         )
 
     def test_mime_type_is_never_read(self):
-        value = resources.format_evidence(
+        value = formats.format_evidence(
             {
                 "format": "",
                 "url": "https://example.test/download?id=1",
@@ -184,7 +237,7 @@ class FormatEvidenceTests(unittest.TestCase):
         ):
             with self.subTest(value=value, content=content):
                 with self.assertRaises(ValueError):
-                    resources.format_evidence(value, content)
+                    formats.format_evidence(value, content)
 
 
 if __name__ == "__main__":

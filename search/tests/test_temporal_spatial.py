@@ -306,6 +306,87 @@ class ConditionTests(unittest.TestCase):
         self.assertEqual(classify(project(condition_document()), {}), "match")
 
 
+class FileYearTests(unittest.TestCase):
+    """A file-name year outside the coverage withholds a mismatch only for
+    a query that includes that year."""
+
+    def state(self, start, end, years, query, until=...):
+        meta = project(condition_document(start, end, file_years=years))
+        until = query if until is ... else until
+        return classify(meta, {"time": {"start": query, "end": until}})
+
+    def test_out_of_coverage_years_are_projected(self):
+        for start, end, years, expected in (
+            ("2023-03-20", "2023-03-26", [2023, 2024, 2025], [2024, 2025]),
+            ("2007", None, [2005, 2007, 2008, 2023], [2005]),
+            (None, "2010", [2009, 2015], [2015]),
+            ("2020", "2025", [2020, 2023, 2025], []),
+            (None, None, [2024], []),
+            ("invalid", "2020", [2030], []),
+            ("2025", "2020", [2030], []),
+        ):
+            meta = project(condition_document(start, end, file_years=years))
+            with self.subTest(start=start, end=end, years=years):
+                self.assertEqual(meta["file_years_outside_coverage"], expected)
+
+    def test_a_year_in_the_query_turns_outside_into_unknown(self):
+        for start, end, years, query, until in (
+            ("2023-03-20", "2023-03-26", [2023, 2024, 2025], "2024", "2024"),
+            ("2016", "2023", [2016, 2024], "2024-06", "2024-06"),
+            ("2007", None, [2005, 2008], "2000", "2006"),
+            (None, "2010", [2015], "2015", "2015"),
+            # Open-ended queries reach every earlier or later year.
+            ("2023", "2024", [2010], None, "2018"),
+            ("2023", "2024", [2026], "2026", None),
+        ):
+            with self.subTest(start=start, end=end, query=(query, until)):
+                self.assertEqual(
+                    self.state(start, end, [], query, until), "outside"
+                )
+                self.assertEqual(
+                    self.state(start, end, years, query, until), "unknown"
+                )
+
+    def test_years_outside_the_query_keep_the_mismatch(self):
+        for start, end, years, query, until in (
+            ("2023-03-20", "2023-03-26", [2023, 2024, 2025], "2015", "2015"),
+            # A publication year never reaches a query for other years.
+            ("1950", "1980", [2024], "1990", "1990"),
+            ("2023", "2024", [2025], None, "2018"),
+            ("2023", "2024", [2010], "2026", None),
+            ("2007", None, [2005], "2000", "2004"),
+            # A year inside the coverage contradicts nothing.
+            ("2023-03-20", "2023-03-26", [2023], "2023-01", "2023-01"),
+            ("2020", "2025", [2020, 2023, 2025], "2019", "2019"),
+        ):
+            with self.subTest(start=start, end=end, query=(query, until)):
+                self.assertEqual(
+                    self.state(start, end, years, query, until), "outside"
+                )
+
+    def test_years_never_create_a_match(self):
+        for start, end, years, query, expected in (
+            ("2023", "2024", [2025], "2023", "match"),
+            ("2023", "2024", [2025], "2023-06", "unknown"),
+            ("2023", None, [2025], "2025", "unknown"),
+            (None, None, [2025], "2025", "unknown"),
+            ("2025", "2020", [2025], "2025", "unknown"),
+        ):
+            with self.subTest(start=start, end=end, query=query):
+                self.assertEqual(
+                    self.state(start, end, years, query), expected
+                )
+
+    def test_older_captures_have_no_years_and_values_are_checked(self):
+        document = condition_document("2023", "2024")
+        del document["file_years"]
+        self.assertEqual(project(document)["file_years_outside_coverage"], [])
+        for value in ("2025", ["2025"], [True], [2025.0], None):
+            document["file_years"] = value
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                project(document)
+
+
 class ResourceEvidenceTests(unittest.TestCase):
     """Format completeness combines sources; each source stays separate."""
 
@@ -467,6 +548,30 @@ class ExtensionConditionTests(unittest.TestCase):
             self.state(formats(exclude=["zip"]), table, f), "match"
         )
         self.assertEqual(self.state(formats(["mp4"]), f), "outside")
+
+    def test_untrusted_links_leave_extensions_unknown(self):
+        # A DOI, a repository page, a page program, a map export or an
+        # unknown external suffix proves neither presence nor absence.
+        table = resource(upload("table.csv"), "CSV")
+        for url in (
+            "https://doi.org/10.5281/zenodo.1234567",
+            "https://github.com/fixture/d3.js",
+            "https://example.test/ows.fcgi?outputformat=shape-zip",
+            "https://www.google.com/maps/d/kml?mid=Fixture1",
+            "https://example.test/files/monitoring.abc123",
+        ):
+            other = resource(url)
+            meta = project(evidence_document(table, other))
+            with self.subTest(url=url):
+                self.assertFalse(meta["extensions_complete"])
+                self.assertFalse(meta["formats_complete"])
+                for condition in (
+                    {"extensions": formats(exclude=["zip"])},
+                    {"extensions": formats(["zip"])},
+                    {"extensions": formats(["abc123"])},
+                    {"formats": formats(exclude=["ZIP"])},
+                ):
+                    self.assertEqual(classify(meta, condition), "unknown")
 
     def test_groups_follow_the_format_quantifiers(self):
         table = resource(upload("table.csv"))

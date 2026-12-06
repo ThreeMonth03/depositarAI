@@ -25,6 +25,7 @@ import urllib.request
 
 from .codec import _canonical_json, _exact_int, _exact_json_equal, _strict_json
 from .errors import BundleError, ProtocolError
+from . import formats as format_contract
 from . import resources as resource_contract
 from .policy import (
     BUNDLE_BUILDER_NAME,
@@ -1012,7 +1013,7 @@ def _resource_evidence(
         if not isinstance(resource, Mapping):
             raise BundleError("condition metadata shape is invalid")
         try:
-            value = resource_contract.format_evidence(
+            value = format_contract.format_evidence(
                 resource, profiled.get(resource.get("id"))
             )
         except ValueError:
@@ -1021,6 +1022,35 @@ def _resource_evidence(
             value["extensions"] = tuple(value["extensions"])
         evidence.append(MappingProxyType(value))
     return tuple(evidence)
+
+
+FIRST_FILE_YEAR = 1950
+# A year touching an ASCII letter or digit is more often a version
+# (v2023a), a product (JPEG2000) or part of a longer number (20240320).
+_FILE_YEAR = re.compile(r"(?<![0-9A-Za-z])[0-9]{4}(?![0-9A-Za-z])")
+_YEAR_PREFIX = re.compile(r"[0-9]{4}(?![0-9])")
+
+
+def file_years(names: List[Any], modified: Any) -> Tuple[int, ...]:
+    """Return the distinct years that resource names show, ascending.
+
+    A year counts from 1950 to the year after the dataset's last metadata
+    change, so plans (2050) and lot numbers (2187) stay out. The years are
+    separate time evidence and never replace the declared coverage: a file
+    year may be a publication or report year.
+
+    :param names: resource names from the sealed corpus.
+    :param modified: the dataset's ``metadata_modified`` text; without a
+        leading four-digit year no name year counts.
+    :raises BundleError: when a name is not text.
+    """
+    if any(not isinstance(name, str) for name in names):
+        raise BundleError("condition metadata shape is invalid")
+    if not isinstance(modified, str) or not _YEAR_PREFIX.match(modified):
+        return ()
+    last = int(modified[:4]) + 1
+    found = {int(year) for name in names for year in _FILE_YEAR.findall(name)}
+    return tuple(sorted(y for y in found if FIRST_FILE_YEAR <= y <= last))
 
 
 def _condition_entry(
@@ -1035,7 +1065,12 @@ def _condition_entry(
             "temporal": MappingProxyType(dict(corpus["temporal"])),
             "bbox": MappingProxyType(dict(corpus["bbox"])),
             "resource_formats": tuple(corpus["resource_formats"]),
+            # Validates each resource as a mapping before names are read.
             "resource_evidence": _resource_evidence(corpus, contexts),
+            "file_years": file_years(
+                [resource.get("name") for resource in corpus["resources"]],
+                corpus.get("metadata_modified"),
+            ),
         }
     )
 

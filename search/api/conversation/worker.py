@@ -11,6 +11,7 @@ from ..shared.config import Settings
 from search.serialization import strict_json
 from .contract import (
     InvalidModelExtensions,
+    TooManyModelExtensions,
     TurnRequest,
     compile_model_plan,
     model_plan_schema,
@@ -291,6 +292,8 @@ def plan(payload):
         return compile_model_plan(
             strict_json(result["visible_output"].encode())
         ).model_dump()
+    except TooManyModelExtensions:
+        return {"error": "planner_extension_limit"}
     except InvalidModelExtensions:
         return {"error": "planner_invalid_extensions"}
     except (ValueError, TypeError, KeyError):

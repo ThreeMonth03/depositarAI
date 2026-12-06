@@ -13,9 +13,29 @@ from search.api.shared import catalog
 from search.tests.fixtures import IDS, ConversationHTTPFixture
 
 AT = "2026-12-05T12:00:00Z"
-GROUNDING = [
-    '{"title": "綠島溪流水質", "coverage": {"start": "2023", "end": "2025"}}',
-    '{"title": "珊瑚礁魚類", "description": "設置 4 組監測站"}',
+
+
+def model_input(**values):
+    """One dataset as the model input shows it; by default it lists no
+    format and records no coverage."""
+    return {"coverage": {"start": None, "end": None}, "formats": [], **values}
+
+
+# Dataset 2 has the formats of a deployed dataset whose overview claimed it
+# had only CSV, and the coverage of one whose overview claimed data "since
+# 2007" when it has 2007-2008 and 2023-2025 and records no end.
+DATASETS = [
+    model_input(
+        title="綠島溪流水質",
+        coverage={"start": "2023", "end": "2025"},
+        formats=["CSV", "JPG"],
+    ),
+    model_input(
+        title="珊瑚礁魚類",
+        description="設置 4 組監測站",
+        coverage={"start": "2007", "end": None},
+        formats=["CSV", "KML", "ZIP", "URL"],
+    ),
 ]
 
 
@@ -25,9 +45,7 @@ def sentence(text, *sources):
 
 class CheckedSentenceTests(unittest.TestCase):
     def check(self, *items):
-        return overview.checked_sentences(
-            {"sentences": list(items)}, GROUNDING
-        )
+        return overview.checked_sentences({"sentences": list(items)}, DATASETS)
 
     def test_cited_plain_sentences_keep_sorted_unique_sources(self):
         self.assertEqual(
@@ -68,7 +86,10 @@ class CheckedSentenceTests(unittest.TestCase):
                 self.assertEqual([], self.check(sentence(text, 1, 2)))
 
     def test_rare_characters_must_appear_in_the_cited_metadata(self):
-        grounding = ['{"title": "造礁珊瑚多樣性"}', '{"title": "硓𥑮石調查"}']
+        grounding = [
+            model_input(title="造礁珊瑚多樣性"),
+            model_input(title="硓𥑮石調查"),
+        ]
         check = overview.checked_sentences
         # 礚 is a rare look-alike of 礁; 资 is a simplified form.
         for text in ("造礚珊瑚多樣性資料。", "造礁珊瑚资料。"):
@@ -106,7 +127,9 @@ class CheckedSentenceTests(unittest.TestCase):
         )
         # Whole numbers by value: 2025 does not ground 5, but 05 grounds 5.
         self.assertEqual([], self.check(sentence("共有 5 個測站。", 1)))
-        grounding = ['{"coverage": {"start": "2023-05-01"}}']
+        grounding = [
+            model_input(coverage={"start": "2023-05-01", "end": None})
+        ]
         self.assertEqual(
             [sentence("資料始於 2023 年 5 月 1 日。", 1)],
             overview.checked_sentences(
@@ -141,6 +164,183 @@ class CheckedSentenceTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual([], self.check(sentence(text, 1)))
 
+    def test_named_formats_must_be_in_the_cited_format_list(self):
+        for text in (
+            "珊瑚礁魚類格式為 CSV。",
+            "珊瑚礁魚類提供 KML 與 ZIP 檔。",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(
+                    [sentence(text, 2)], self.check(sentence(text, 2))
+                )
+        for text in ("珊瑚礁魚類格式為 JSON。", "珊瑚礁魚類提供 CSV 與 PDF。"):
+            with self.subTest(text=text):
+                self.assertEqual([], self.check(sentence(text, 2)))
+
+    def test_format_names_ignore_case_width_and_adjacent_chinese(self):
+        for text, source in (
+            ("珊瑚礁魚類提供kml圖層。", 2),
+            ("珊瑚礁魚類為ＣＳＶ格式。", 2),
+            ("Coral fish counts come as Csv and Zip files.", 2),
+            # JPEG and JPG name one format.
+            ("綠島溪流水質附 JPEG 照片。", 1),
+            # Words that contain a format name are not format names.
+            ("Coral fish surveys cover Matsu and the docks.", 2),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(
+                    [sentence(text, source)],
+                    self.check(sentence(text, source)),
+                )
+        for text in (
+            "珊瑚礁魚類提供Json檔。",
+            "Coral fish counts come as PDF.",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual([], self.check(sentence(text, 2)))
+        # GeoJSON is its own name, never JSON.
+        datasets = [model_input(title="測站", formats=["GeoJSON"])]
+        for text, kept in (
+            ("測站提供 GeoJSON。", True),
+            ("測站提供 JSON。", False),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(
+                    [sentence(text, 1)] if kept else [],
+                    overview.checked_sentences(
+                        {"sentences": [sentence(text, 1)]}, datasets
+                    ),
+                )
+
+    def test_exclusive_or_negative_format_claims_are_dropped(self):
+        # Every format named here is listed; the claim alone drops each one.
+        for text in (
+            "珊瑚礁魚類只提供 CSV 格式，無 JSON。",
+            "珊瑚礁魚類只提供 CSV 格式。",
+            "珊瑚礁魚類僅有 CSV 檔。",
+            "CSV 是珊瑚礁魚類唯一的格式。",
+            "珊瑚礁魚類提供 CSV，沒有其他格式。",
+            "珊瑚礁魚類提供 CSV，無KML圖層。",
+            "珊瑚礁魚類不含 ZIP 檔。",
+            "珊瑚礁魚類不提供 KML 以外的格式。",
+            "Coral fish counts come only as CSV.",
+            "Coral fish counts have no KML layer.",
+            "Coral fish counts come without ZIP files.",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual([], self.check(sentence(text, 2)))
+
+    def test_limit_words_outside_a_format_claim_are_kept(self):
+        for text in (
+            "珊瑚礁魚類僅記錄綠島，格式為 CSV。",
+            "珊瑚礁魚類沒有記錄水溫。",
+            "無人機影像提供 KML 圖層。",
+            "珊瑚礁魚類記錄無脊椎動物，附 CSV 表。",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(
+                    [sentence(text, 2)], self.check(sentence(text, 2))
+                )
+
+    def test_a_sentence_citing_two_datasets_may_name_either_format(self):
+        # Like numbers, a format may come from any cited dataset: JPG is
+        # only in dataset 1 and KML only in dataset 2.
+        both = sentence("兩筆資料分別附 JPG 照片與 KML 圖層。", 1, 2)
+        self.assertEqual([both], self.check(both))
+        for item in (
+            sentence("綠島溪流水質附 KML 圖層。", 1),
+            sentence("兩筆資料都有 PDF 報告。", 1, 2),
+        ):
+            with self.subTest(item=item):
+                self.assertEqual([], self.check(item))
+
+    def test_other_sentences_survive_a_dropped_format_claim(self):
+        self.assertEqual(
+            [
+                sentence("綠島溪流水質涵蓋 2023 到 2025 年。", 1),
+                sentence("珊瑚礁魚類格式為 CSV 與 KML。", 2),
+            ],
+            self.check(
+                sentence("綠島溪流水質涵蓋 2023 到 2025 年。", 1),
+                sentence("珊瑚礁魚類只提供 CSV 格式，無 JSON。", 2),
+                sentence("珊瑚礁魚類格式為 CSV 與 KML。", 2),
+            ),
+        )
+
+    def test_continuous_or_ongoing_coverage_claims_are_dropped(self):
+        # Dataset 1 records both ends; these claims are dropped anyway.
+        for text in (
+            "綠島溪流水質持續監測水溫。",
+            "綠島溪流水質至今仍在更新。",
+            "綠島溪流水質迄今涵蓋綠島。",
+            "綠島溪流水質每年調查一次。",
+            "綠島溪流水質逐年記錄水溫。",
+            "綠島溪流水質是長期連續觀測。",
+            "The stream survey is ongoing.",
+            "The stream survey is Continuous.",
+            "The stream survey runs every year.",
+            "The stream survey covers Green Island to date.",
+            "The stream survey is updated up to now.",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual([], self.check(sentence(text, 1)))
+
+    def test_open_starts_are_dropped_when_a_cited_end_is_not_recorded(self):
+        # Dataset 2 starts in 2007 and records no end.
+        for text in (
+            "提供自2007年起的珊瑚群聚組成變動。",
+            "珊瑚礁魚類從 2007 年開始記錄。",
+            "珊瑚礁魚類為 2007 年以來的紀錄。",
+            "珊瑚礁魚類收錄 2007 年起的調查。",
+            "Coral fish counts since 2007.",
+            "Coral fish counts from 2007 onwards.",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual([], self.check(sentence(text, 2)))
+        # One open-ended cited dataset is enough.
+        self.assertEqual(
+            [], self.check(sentence("兩筆資料自 2023 年起記錄。", 1, 2))
+        )
+
+    def test_recorded_or_closed_coverage_is_kept(self):
+        for text, source in (
+            # Dataset 1 records its end, so its start may read as "since".
+            ("綠島溪流水質自 2023 年起記錄水溫。", 1),
+            ("綠島溪流水質自2023年起至2025年。", 1),
+            ("綠島溪流水質涵蓋 2023 至 2025 年。", 1),
+            ("綠島溪流水質從 2023 年開始，到 2025 年。", 1),
+            # A start alone is no claim about the end.
+            ("珊瑚礁魚類始於 2007 年。", 2),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(
+                    [sentence(text, source)],
+                    self.check(sentence(text, source)),
+                )
+        # An end in the same phrase closes a start even when the coverage
+        # records no end; the number check still requires that end year.
+        datasets = [
+            model_input(
+                title="珊瑚群聚",
+                description="2007 至 2008 年與 2023 年調查",
+                coverage={"start": "2007", "end": None},
+            )
+        ]
+        for text, kept in (
+            ("珊瑚群聚自2007年起至2008年。", True),
+            ("珊瑚群聚自 2007 年起，到 2008 年。", True),
+            ("珊瑚群聚涵蓋 2007 至 2008 年。", True),
+            ("珊瑚群聚自2007年起。", False),
+            ("珊瑚群聚自2007年起至2009年。", False),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(
+                    [sentence(text, 1)] if kept else [],
+                    overview.checked_sentences(
+                        {"sentences": [sentence(text, 1)]}, datasets
+                    ),
+                )
+
     def test_sources_must_be_one_to_three_existing_datasets(self):
         for sources in ([], [0], [3], [True], ["1"], [1, 1, 2, 2]):
             with self.subTest(sources=sources):
@@ -164,7 +364,7 @@ class CheckedSentenceTests(unittest.TestCase):
     def test_output_that_is_not_the_requested_object_fails(self):
         for value in (None, [], {"sentences": {}}, {"sentences": [], "x": 1}):
             with self.subTest(value=value), self.assertRaises(ValueError):
-                overview.checked_sentences(value, GROUNDING)
+                overview.checked_sentences(value, DATASETS)
 
 
 class FakePlanner:
@@ -203,6 +403,13 @@ def document(dataset_id, **values):
     )
 
 
+def conditions(start, end, file_years=()):
+    return {
+        "temporal": {"start": start, "end": end},
+        "file_years": tuple(file_years),
+    }
+
+
 class GenerateTests(unittest.TestCase):
     def setUp(self):
         self.root = tempfile.TemporaryDirectory()
@@ -218,8 +425,8 @@ class GenerateTests(unittest.TestCase):
                 document(IDS[1], title="珊瑚礁魚類"),
             ),
             condition_metadata={
-                IDS[0]: {"temporal": {"start": "2023", "end": "2025"}},
-                IDS[1]: {"temporal": {"start": None, "end": None}},
+                IDS[0]: conditions("2023", "2025"),
+                IDS[1]: conditions(None, None),
             },
         )
         patcher = patch.object(
@@ -270,6 +477,70 @@ class GenerateTests(unittest.TestCase):
         # not an allowed answer, and the checks decide what is shown.
         self.assertEqual(1, schema["properties"]["sentences"]["minItems"])
         self.assertIn("at least one", overview.PROMPT)
+        self.assertIn("end of null", overview.PROMPT)
+
+    def test_formats_are_checked_against_the_model_input(self):
+        self.bundle.documents = (
+            document(IDS[0], resource_formats=("CSV", "KML")),
+            document(IDS[1], title="珊瑚礁魚類", resource_formats=("PDF",)),
+        )
+        planner = FakePlanner(
+            {
+                "sentences": [
+                    sentence("綠島溪流水質提供 CSV 與 KML。", 2),
+                    sentence("珊瑚礁魚類提供 CSV。", 1),
+                    sentence("綠島溪流水質只提供 CSV 格式。", 2),
+                ]
+            }
+        )
+        result = overview.generate(self.payload(), planner, self.settings)
+        self.assertEqual(
+            [sentence("綠島溪流水質提供 CSV 與 KML。", 2)], result["sentences"]
+        )
+
+    def test_open_starts_are_checked_against_the_model_input(self):
+        self.bundle.condition_metadata[IDS[1]] = conditions("2007", None)
+        planner = FakePlanner(
+            {
+                "sentences": [
+                    sentence("珊瑚礁魚類自 2007 年起記錄。", 1),
+                    sentence("綠島溪流水質自 2023 年起至 2025 年。", 2),
+                ]
+            }
+        )
+        result = overview.generate(self.payload(), planner, self.settings)
+        self.assertEqual(
+            [sentence("綠島溪流水質自 2023 年起至 2025 年。", 2)],
+            result["sentences"],
+        )
+
+    def test_file_name_years_reach_the_model_and_ground_closed_spans(self):
+        # Coverage starts in 2007 with no end and the files show 2007-2008
+        # and 2023-2025: closed spans are grounded, an open start is not.
+        self.bundle.condition_metadata[IDS[1]] = conditions(
+            "2007", None, (2007, 2008, 2023, 2024, 2025)
+        )
+        self.bundle.condition_metadata[IDS[0]] = conditions(
+            "2023", "2025", range(1990, 2004)
+        )
+        spans = "珊瑚礁魚類有 2007–2008 年與 2023–2025 年的檔案。"
+        planner = FakePlanner(
+            {
+                "sentences": [
+                    sentence(spans, 1),
+                    sentence("珊瑚礁魚類自 2007 年起有檔案。", 1),
+                    sentence("珊瑚礁魚類有 2026 年的檔案。", 1),
+                ]
+            }
+        )
+        result = overview.generate(self.payload(), planner, self.settings)
+        self.assertEqual([sentence(spans, 1)], result["sentences"])
+        datasets = planner.calls[0][1]["datasets"]
+        self.assertEqual(
+            [2007, 2008, 2023, 2024, 2025], datasets[0]["file_years"]
+        )
+        self.assertEqual(list(range(1990, 2002)), datasets[1]["file_years"])
+        self.assertIn("file_years", overview.PROMPT)
 
     def test_injected_instructions_stay_data_and_unsafe_output_is_dropped(
         self,

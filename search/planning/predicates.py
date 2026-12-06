@@ -13,8 +13,9 @@ from datetime import date
 import re
 from typing import Literal, get_args
 
-from search.catalog.resources import (
+from search.catalog.formats import (
     EVIDENCE_SOURCES,
+    EXTENSION_FORMATS,
     LINK_KINDS,
     MAX_EXTENSION_PARTS,
     literal_extension,
@@ -34,29 +35,6 @@ _UNRESOLVED_FORMATS = frozenset(
         *("LINK", "OTHER", "TEXT", "URL"),
     }
 )
-# Literal extensions that name one concrete file format. Unlisted suffixes,
-# such as split-archive parts (.aa) or unknown ones, prove no format.
-_EXTENSION_FORMATS = {
-    "jpg": "JPEG",
-    "tif": "TIFF",
-    "htm": "HTML",
-    "yml": "YAML",
-    **{
-        name: name.upper()
-        for name in (
-            *("7z", "asc", "avi", "bmp", "bz2", "cpg", "csv", "dbf", "doc"),
-            *("docx", "dwg", "dxf", "epub", "fasta", "flac", "geojson"),
-            *("gif", "gml", "gpkg", "gpx", "gz", "h5", "hdf5", "heic"),
-            *("html", "ipynb", "jgw", "jp2", "jpeg", "json", "kml", "kmz"),
-            *("las", "laz", "m4a", "mat", "md", "mkv", "mov", "mp3", "mp4"),
-            *("mpeg", "mpg", "nc", "odp", "ods", "odt", "ogg", "pdf", "png"),
-            *("ppt", "pptx", "prj", "qgs", "qgz", "rar", "rmd", "rtf", "sav"),
-            *("sbn", "sbx", "shp", "shx", "sqlite", "svg", "tar", "tfw"),
-            *("tgz", "tiff", "tsv", "txt", "wav", "webm", "webp", "xls"),
-            *("xlsm", "xlsx", "xml", "xz", "yaml", "zip"),
-        )
-    },
-}
 # A compressed pair (csv.gz) names neither format alone, like a declared
 # CSV.GZ; an archive container (shp.zip) is that archive.
 _STREAM_COMPRESSION = frozenset({"br", "bz2", "gz", "lz", "lzma", "xz", "z"})
@@ -150,6 +128,9 @@ def project(document):
         if start or end
         else "absent"
     )
+    result["file_years_outside_coverage"] = _years_outside_coverage(
+        result, _file_years(document)
+    )
     bbox = document["bbox"]
     coordinates = [bbox.get(k) for k in ("x_min", "y_min", "x_max", "y_max")]
     try:
@@ -163,6 +144,33 @@ def project(document):
     result.update(zip(("west", "south", "east", "north"), coordinates))
     result.update(_project_formats(document))
     return result
+
+
+def _file_years(document):
+    """Years resource names show; older captures carry none."""
+    years = document.get("file_years", ())
+    if not isinstance(years, (list, tuple)) or any(
+        type(year) is not int for year in years
+    ):
+        raise ValueError("file years must be a list of integers")
+    return years
+
+
+def _years_outside_coverage(result, years):
+    """File-name years outside the declared coverage's years, ascending.
+
+    Such a year cannot prove a match, but the declared coverage cannot
+    prove a mismatch for a query that includes it. Without valid coverage
+    the time state is unknown anyway, so no year is kept.
+    """
+    if result["time_status"] not in ("complete", "partial"):
+        return []
+    first, last = date.min.year, date.max.year
+    if result["start_known"]:
+        first = date.fromordinal(result["start_lo"]).year
+    if result["end_known"]:
+        last = date.fromordinal(result["end_hi"]).year
+    return sorted({year for year in years if not first <= year <= last})
 
 
 def _checked_evidence(value):
@@ -212,9 +220,9 @@ def _extension_format(values):
     if not values:
         return None
     inner = values[1].split(".")[0] if len(values) > 1 else None
-    if values[0] in _STREAM_COMPRESSION and inner in _EXTENSION_FORMATS:
+    if values[0] in _STREAM_COMPRESSION and inner in EXTENSION_FORMATS:
         return None
-    return _EXTENSION_FORMATS.get(values[0])
+    return EXTENSION_FORMATS.get(values[0])
 
 
 def _resource_formats(entry):
@@ -368,6 +376,11 @@ def _logic(operator, *conditions):
     return {"operator": operator, "conditions": list(conditions)}
 
 
+def _query_years(low, high):
+    """Calendar years an ordinal query interval touches, inclusive."""
+    return date.fromordinal(low).year, date.fromordinal(high).year
+
+
 def _time_filters(low, high):
     c, logic = _comparison, _logic
     match = logic(
@@ -379,6 +392,12 @@ def _time_filters(low, high):
     outside = logic(
         "AND",
         c("time_status", "in", ["complete", "partial"]),
+        # No out-of-coverage file year inside the query's years.
+        c(
+            "file_years_outside_coverage",
+            "not between",
+            list(_query_years(low, high)),
+        ),
         logic(
             "OR",
             logic(
@@ -490,6 +509,12 @@ def _time_state(meta, low, high):
     if (meta["start_known"] and meta["start_lo"] > high) or (
         meta["end_known"] and meta["end_hi"] < low
     ):
+        # A file-name year in the query withholds the mismatch; file-name
+        # years never create a match.
+        first, last = _query_years(low, high)
+        years = meta["file_years_outside_coverage"]
+        if any(first <= year <= last for year in years):
+            return "unknown"
         return "outside"
     if (
         meta["time_status"] == "complete"

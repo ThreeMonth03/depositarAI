@@ -2,14 +2,16 @@
 
 The model sees only metadata read from the sealed catalog for datasets a turn
 already returned. Its sentences are untrusted: each one must cite those
-datasets, stay plain text and use only numbers present in the metadata it
-cites. A sentence failing any check is dropped rather than repaired.
+datasets, stay plain text, use only numbers present in the metadata it cites,
+name only formats in their format lists and claim no coverage the metadata
+does not record. A sentence failing any check is dropped rather than repaired.
 """
 
 import json
 import re
 import unicodedata
 
+from search.catalog.formats import EXTENSION_FORMATS
 from search.planning.model import LocalPlanner
 from search.serialization import strict_json
 from ..shared.catalog import sealed_bundle, withdrawals
@@ -32,11 +34,17 @@ PROMPT = (
     "breaks, markdown\nor URLs.\n"
     "Use only facts present in the metadata. Do not answer the user's "
     "underlying\nquestion, give advice, or invent values, URLs or datasets.\n"
+    "A coverage end of null means the end is not recorded: never imply "
+    "continuous\nor ongoing collection, and state only the recorded range.\n"
+    "file_years lists the years resource file names show. When they differ "
+    "from\ncoverage, say which years the file names show, never one "
+    "continuous range.\n"
     "Each sentence lists in sources the numbers of the datasets it "
     "describes. The\ndatasets were already judged relevant to the request, "
     "so write at least one\nsentence."
 )
 MAX_SENTENCES = 3
+MAX_FILE_YEARS = 12
 MAX_SENTENCE_CHARS = 200
 _UNSAFE = re.compile(r"[\r\n<>`#|]|\*\*|\]\(|https?:|www\.", re.IGNORECASE)
 _DATASET_NUMBER = re.compile(r"(?:資料集|dataset)\s*#?\d", re.IGNORECASE)
@@ -48,6 +56,40 @@ _NUMBER = re.compile(r"\d+(?:\.\d+)?")
 # A sentence cut by the length bound has no closing punctuation.
 _COMPLETE = re.compile(r"[。．.！!？?）)」』]$")
 _HAN = re.compile(r"[\u3400-\u9fff\U00020000-\U0003ffff]")
+# Format names are the literal-extension vocabulary, bounded by ASCII letters
+# and digits so "為CSV" matches and "GeoJSON" never reads as JSON.
+_FORMAT_NAME = re.compile(
+    r"(?<![a-z0-9])(%s)(?![a-z0-9])"
+    % "|".join(sorted(EXTENSION_FORMATS, key=len, reverse=True)),
+    re.IGNORECASE,
+)
+_FORMAT_WORD = re.compile(
+    r"格式|(?<![a-z0-9])formats?(?![a-z0-9])", re.IGNORECASE
+)
+# Exclusive (只, only) or negative (無, no) format wording needs complete
+# format evidence the input lacks, and it answers a format condition. 無
+# also starts nouns such as 無人機 or 無脊椎, so it counts only before Latin
+# letters, digits, 其他, 任何, 格式 or 法.
+_FORMAT_LIMIT = re.compile(
+    r"只|僅|唯一|沒有|不含|不提供|無(?=\s*(?:[a-z0-9]|其他|任何|格式|法))"
+    r"|(?<![a-z0-9])(?:only|no|without)(?![a-z0-9])",
+    re.IGNORECASE,
+)
+_CLAUSE = re.compile(r"[,;:。!?]")
+# Metadata records a period, never that collection was continuous or goes
+# on, so these claims are always dropped.
+_ONGOING = re.compile(
+    r"至今|迄今|持續|每年|逐年|長期連續|(?<![a-z])(?:ongoing|continuous(?:ly)?"
+    r"|every\s+year|to\s+date|up\s+to\s+now)(?![a-z])",
+    re.IGNORECASE,
+)
+# A start without an end in the same phrase reads as "up to now".
+_SINCE = re.compile(
+    r"(?:(?:自|從)\s*\d[\d\s年月日./-]*(?:起|開始|以來)"
+    r"|\d[\d\s年月日./-]*年\s*(?:起|以來|以後))(?![,\s]*(?:至|到|迄)\s*\d)"
+    r"|(?<![a-z])since\s+(?:the\s+)?\d|\d\s*onwards?(?![a-z])",
+    re.IGNORECASE,
+)
 
 
 def schema(count):
@@ -87,14 +129,17 @@ def schema(count):
     }
 
 
-def dataset_input(number, document, temporal):
-    """Project one sealed catalog document into bounded model input."""
+def dataset_input(number, document, conditions):
+    """Project one sealed catalog document and its condition metadata into
+    bounded model input."""
+    temporal = conditions["temporal"]
     return {
         "number": number,
         "title": document["title"],
         "organization": document["organization_title"],
         "description": document["notes"][:600],
         "coverage": {"start": temporal["start"], "end": temporal["end"]},
+        "file_years": list(conditions["file_years"])[:MAX_FILE_YEARS],
         "formats": list(document["resource_formats"])[:12],
         "tags": list(document["tags"])[:12],
         "resources": [
@@ -135,12 +180,41 @@ def _numbers(text):
     return {float(number) for number in _NUMBER.findall(text)}
 
 
-def checked_sentences(value, grounding):
-    """Keep only cited, plain sentences whose numbers appear in the
-    metadata they cite.
+def _format_names(text):
+    """Canonical format names, so JPG and jpeg are the same name."""
+    return {
+        EXTENSION_FORMATS[name.lower()] for name in _FORMAT_NAME.findall(text)
+    }
+
+
+def _formats_supported(text, offered):
+    """Whether a sentence names only offered formats and makes no exclusive
+    or negative format claim.
+
+    A claim is a clause, split at commas, semicolons, colons and sentence
+    marks, that has both a limit word and a format name or the word 格式.
+    """
+    return _format_names(text) <= offered and not any(
+        _FORMAT_LIMIT.search(clause)
+        and (_FORMAT_NAME.search(clause) or _FORMAT_WORD.search(clause))
+        for clause in _CLAUSE.split(text)
+    )
+
+
+def _coverage_supported(text, open_ended):
+    """Whether a sentence claims neither ongoing coverage nor, when a cited
+    dataset records no coverage end, an open-ended start."""
+    return not _ONGOING.search(text) and not (
+        open_ended and _SINCE.search(text)
+    )
+
+
+def checked_sentences(value, datasets):
+    """Keep only cited, plain sentences whose numbers, formats and coverage
+    claims the metadata they cite supports.
 
     :param value: the model's parsed output.
-    :param grounding: model input text per dataset, in source order.
+    :param datasets: the model's input datasets, in source order.
     :return: at most three ``{"text", "sources"}`` sentences.
     :raises ValueError: when the output is not the requested object.
     """
@@ -150,7 +224,15 @@ def checked_sentences(value, grounding):
         or type(value["sentences"]) is not list
     ):
         raise ValueError("invalid overview output")
+    grounding = [
+        _normalized(json.dumps(item, ensure_ascii=False)) for item in datasets
+    ]
     numbers = [_numbers(text) for text in grounding]
+    offered = [
+        _format_names(_normalized(" ".join(item["formats"])))
+        for item in datasets
+    ]
+    open_ended = [item["coverage"]["end"] in (None, "") for item in datasets]
     sentences = []
     for item in value["sentences"][:MAX_SENTENCES]:
         if type(item) is not dict or set(item) != {"text", "sources"}:
@@ -185,6 +267,15 @@ def checked_sentences(value, grounding):
             _rare(char) and char not in cited for char in _HAN.findall(checked)
         ):
             continue
+        # A sentence citing several datasets may name a format any of them
+        # offers, as numbers may come from any cited dataset, but one cited
+        # dataset without a recorded end leaves a start open-ended.
+        if not _formats_supported(
+            checked, set().union(*(offered[i - 1] for i in sources))
+        ) or not _coverage_supported(
+            checked, any(open_ended[i - 1] for i in sources)
+        ):
+            continue
         sentences.append({"text": text, "sources": sources})
     return sentences
 
@@ -208,12 +299,9 @@ def generate(payload, planner=None, settings=None):
         dataset_input(
             number,
             documents[dataset_id],
-            bundle.condition_metadata[dataset_id]["temporal"],
+            bundle.condition_metadata[dataset_id],
         )
         for number, dataset_id in enumerate(request.dataset_ids, 1)
-    ]
-    grounding = [
-        _normalized(json.dumps(item, ensure_ascii=False)) for item in datasets
     ]
     planner = planner or LocalPlanner(ModelTransport("answer", keep_alive=-1))
     result = planner.generate(
@@ -228,7 +316,7 @@ def generate(payload, planner=None, settings=None):
     if result["status"] != "ok":
         return {"status": "unavailable", "sentences": [], "model_ms": 0.0}
     sentences = checked_sentences(
-        strict_json(result["visible_output"].encode()), grounding
+        strict_json(result["visible_output"].encode()), datasets
     )
     return {
         "status": "ok" if sentences else "none",

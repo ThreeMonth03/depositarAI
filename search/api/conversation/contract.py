@@ -9,7 +9,7 @@ from typing import Annotated, Literal
 
 from pydantic import Field, field_validator, model_validator
 
-from search.catalog.resources import MAX_EXTENSION_CHARS, literal_extension
+from search.catalog.formats import MAX_EXTENSION_CHARS, literal_extension
 from search.planning.contract import checked_query
 from search.planning.predicates import FormatName, validate_conditions
 from ..retrieval.schemas import (
@@ -88,14 +88,20 @@ ExtensionText = Annotated[
         pattern=r"^\.?[A-Za-z0-9]{1,16}(?:\.[A-Za-z0-9]{1,16}){0,2}$",
     ),
 ]
+MAX_EXTENSION_VALUES = 4
 ExtensionValues = Annotated[
     list[ExtensionText],
-    Field(min_length=1, max_length=4, json_schema_extra={"uniqueItems": True}),
+    Field(
+        min_length=1,
+        max_length=MAX_EXTENSION_VALUES,
+        json_schema_extra={"uniqueItems": True},
+    ),
 ]
 
 
 def _canonical_extensions(values):
-    return _unique([literal_extension(value) for value in values])
+    # ".CSV" and "csv" are one literal value; keep it once, in order.
+    return list(dict.fromkeys(literal_extension(value) for value in values))
 
 
 class ExtensionInclude(StrictModel):
@@ -130,22 +136,35 @@ class ExtensionEdit(StrictModel):
         return [*include, *exclude]
 
 
-_EXTENSION_CUE = re.compile(
-    r"副檔名|副档名|延伸檔名|擴展名|扩展名|\bextensions?\b|\bsuffix(?:es)?\b"
+# A bare value is stated only in the list right after an extension word:
+# 「副檔名不要 zip、rar」, "extension: csv". Linking words may come only
+# between the word and the first value; values are separated by commas
+# or conjunctions. Text is NFKC-normalized, so "，" and "：" are ASCII.
+_LISTED = r"\.?[a-z0-9]+(?:\.[a-z0-9]+)*"
+_LIST_SEPARATOR = r"\s*(?:[,、/]|和|與|与|及|或|\band\b|\bor\b)\s*"
+_EXTENSION_LIST = re.compile(
+    r"(?:副檔名|副档名|延伸檔名|擴展名|扩展名|\bextensions?\b|\bsuffix(?:es)?\b)"
+    r"(?:\s|[:=]|是|為|为|不是|不要|只要|要|\bis\b)*"
+    r"(" + _LISTED + r"(?:" + _LIST_SEPARATOR + _LISTED + r")*)"
 )
 
 
 def stated_extension(value, text):
-    """Whether text states one canonical extension: dotted, or bare after
-    an explicit extension word. Model output alone never grounds one."""
+    """Whether text states one canonical extension.
+
+    Dotted anywhere (".abc123", "monitoring.csv.gz"), or bare in the list
+    right after an extension word. Elsewhere a bare word may be a format
+    or topic, as in 「CSV 格式」. Model output alone never grounds one.
+    """
     text = unicodedata.normalize("NFKC", text).casefold()
     # Whole suffix only: "csv" is not stated by ".csv.gz" or ".csv2".
     body = re.escape(value) + r"(?![a-z0-9]|\.[a-z0-9])"
     if re.search(r"\." + body, text):
         return True
-    return bool(
-        _EXTENSION_CUE.search(text)
-        and re.search(r"(?<![a-z0-9.])" + body, text)
+    return any(
+        value == item.removeprefix(".")
+        for listed in _EXTENSION_LIST.finditer(text)
+        for item in re.split(_LIST_SEPARATOR, listed.group(1))
     )
 
 
@@ -495,6 +514,25 @@ class InvalidModelExtensions(ValueError):
     """A search plan valid apart from a malformed extension edit."""
 
 
+class TooManyModelExtensions(InvalidModelExtensions):
+    """A search plan valid apart from an extension group over the limit."""
+
+
+def _over_extension_limit(edit):
+    """Whether a raw extension edit lists more values than a group holds."""
+    if type(edit) is not dict:
+        return False
+    include = edit.get("include")
+    lists = (
+        include.get("values") if type(include) is dict else None,
+        edit.get("exclude"),
+    )
+    return any(
+        type(values) is list and len(values) > MAX_EXTENSION_VALUES
+        for values in lists
+    )
+
+
 def _valid_without_extensions(value):
     if (
         type(value) is not dict
@@ -514,14 +552,17 @@ def compile_model_plan(value):
 
     A grammar may ignore the extension pattern. When only the extension
     edit is malformed, raise InvalidModelExtensions so the turn asks the
-    user, as for an unstated value; the plan is never partly applied.
+    user, as for an unstated value, or TooManyModelExtensions for a group
+    the contract cannot hold; the plan is never partly applied.
     """
     try:
         return ModelTurnPlan.model_validate(value).compile()
     except (ValueError, TypeError, KeyError) as error:
-        if _valid_without_extensions(value):
-            raise InvalidModelExtensions("invalid model extensions") from error
-        raise
+        if not _valid_without_extensions(value):
+            raise
+        if _over_extension_limit(value["extensions"]):
+            raise TooManyModelExtensions("too many extensions") from error
+        raise InvalidModelExtensions("invalid model extensions") from error
 
 
 def model_plan_schema(

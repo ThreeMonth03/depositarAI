@@ -13,6 +13,7 @@ from search.tests.asgi_client import ASGITestClient
 from search.api.shared.config import Settings
 from search.api.conversation.app import create_app
 from search.api.conversation.contract import (
+    MESSAGES,
     FormatConflict,
     ModelTurnPlan,
     SearchState,
@@ -418,13 +419,21 @@ class ContractTests(unittest.TestCase):
                 {"extensions": {"include": "keep", "exclude": [".tar.gz"]}},
                 format_state(["abc123"], exclude=["tar.gz"]),
             ),
+            (
+                # One literal value written twice is kept once.
+                {"extensions": include("CSV", ".csv", "csv")},
+                format_state(["csv"], exclude=["zip"]),
+            ),
+            (
+                {"extensions": {"include": "keep", "exclude": ["ZIP", "zip"]}},
+                format_state(["abc123"], exclude=["zip"]),
+            ),
         ):
             with self.subTest(change=change):
                 self.assertEqual(edit(**change), expected)
         with self.assertRaises(FormatConflict):
             edit(extensions={"include": "keep", "exclude": ["ABC123"]})
         for values in (
-            ["abc123", ".ABC123"],
             ["a.b.c.d"],
             ["*"],
             ["csv gz"],
@@ -479,6 +488,25 @@ class ContractTests(unittest.TestCase):
             ("找 abc123", "abc123", False),
             ("只要 CSV", "csv", False),
             ("水質資料", "zip", False),
+            # Bare values count only in the list right after the word.
+            ("副檔名是 ABC123", "abc123", True),
+            ("副檔名：ＡＢＣ１２３", "abc123", True),
+            ("副檔名不是 zip", "zip", True),
+            ("副檔名只要 abc123。", "abc123", True),
+            ("副檔名要 csv、tsv 或 txt", "txt", True),
+            ("副檔名不要zip和rar的檔案", "rar", True),
+            ("extensions: csv, zip", "zip", True),
+            ("extension is csv.", "csv", True),
+            ("我要 CSV 格式的水質資料，副檔名不要 .zip", "zip", True),
+            ("我要 CSV 格式的水質資料，副檔名不要 .zip", "csv", False),
+            ("要 GeoJSON 的資料，但副檔名不要 zip", "zip", True),
+            ("要 GeoJSON 的資料，但副檔名不要 zip", "geojson", False),
+            ("abc123 副檔名", "abc123", False),
+            ("water quality data without extension .zip", "water", False),
+            ("副檔名 csv and zip files", "files", False),
+            ("extensionless csv", "csv", False),
+            # A later clause needs its own extension word or a dot.
+            ("副檔名要 csv，不要 zip", "zip", False),
         ):
             with self.subTest(text=text, value=value):
                 self.assertIs(stated_extension(value, text), stated)
@@ -511,6 +539,19 @@ class ContractTests(unittest.TestCase):
         self.assertTrue(
             ungrounded_extensions(
                 plan("refine", include("abc123")), state, ("只要 CSV", "")
+            )
+        )
+        # A format named elsewhere in the sentence is not an extension.
+        mixed = include("csv", exclude=["zip"])
+        cue = "我要 CSV 格式的水質資料，副檔名不要 .zip"
+        self.assertTrue(
+            ungrounded_extensions(plan("refine", mixed), state, (cue,))
+        )
+        self.assertFalse(
+            ungrounded_extensions(
+                plan("refine", {"include": "keep", "exclude": ["zip"]}),
+                state,
+                (cue,),
             )
         )
         self.assertFalse(
@@ -739,6 +780,11 @@ class ConversationHTTPTests(unittest.TestCase):
             ("只要 CSV", include("csv")),
             ("找 .abc123", include("abc1234")),
             ("不要壓縮檔", {"include": "keep", "exclude": ["zip"]}),
+            (
+                "我要 CSV 格式的資料，副檔名不要 .zip",
+                include("csv", exclude=["zip"]),
+            ),
+            ("要 GeoJSON 的資料，但副檔名不要 zip", include("geojson")),
         ):
             self.backend.calls.clear()
             self.backend.plan = {
@@ -807,6 +853,47 @@ class ConversationHTTPTests(unittest.TestCase):
             [call[0] for call in self.backend.calls],
             ["scope", "conversation_plan"],
         )
+
+    def test_model_extension_duplicates_and_limit(self):
+        state = {"topic": "水質"}
+        for query, extensions, expected in (
+            ("副檔名 .CSV", include("CSV", ".csv"), format_state(["csv"])),
+            (
+                "副檔名不要 a、b、c、d、e",
+                {"include": "keep", "exclude": ["a", "b", "c", "d", "e"]},
+                None,
+            ),
+        ):
+            output = {
+                "action": "refine",
+                "topic": None,
+                "time": "keep",
+                "formats": "keep",
+                "extensions": extensions,
+                "reason": "none",
+            }
+            with (
+                self.subTest(query=query),
+                patch("search.api.conversation.worker.ModelTransport"),
+                patch("search.api.conversation.worker.LocalPlanner") as model,
+            ):
+                model.return_value.generate.return_value = {
+                    "status": "ok",
+                    "visible_output": json.dumps(output),
+                }
+                self.backend.plan = worker_plan(
+                    TurnRequest(query=query, state=state).model_dump()
+                )
+                value = self.send(query=query, state=state).json()
+                self.assertEqual(value["state"]["extensions"], expected)
+                if expected is None:
+                    self.assertEqual(
+                        (value["status"], value["reason"]),
+                        ("clarification_required", "unsupported_condition"),
+                    )
+                    self.assertEqual(
+                        value["message"], MESSAGES["unsupported_condition"]
+                    )
 
     def test_client_state_extensions_are_still_validated(self):
         response = self.send(
@@ -1042,10 +1129,8 @@ class WorkerTests(unittest.TestCase):
             ["zip"],
             "zip",
             {"include": {"mode": "any", "values": ["c*"]}, "exclude": "keep"},
-            {"include": "keep", "exclude": ["a", "b", "c", "d", "e"]},
             {"include": "keep", "exclude": ["a.b.c.d"]},
             {"include": "keep", "exclude": ["x" * 17]},
-            {"include": "keep", "exclude": [".ABC123", "abc123"]},
             {"include": "keep", "exclude": [1]},
             {"include": "keep", "exclude": []},
             {"include": "keep", "exclude": "zip"},
@@ -1070,6 +1155,18 @@ class WorkerTests(unittest.TestCase):
                 },
                 "planner_invalid_output",
             ),
+        ]
+        # More values than a group holds is not an unstated value.
+        five = ["a", "b", "c", "d", "e"]
+        cases += [
+            ({**search, "extensions": value}, "planner_extension_limit")
+            for value in (
+                {"include": "keep", "exclude": five},
+                {
+                    "include": {"mode": "any", "values": five},
+                    "exclude": "keep",
+                },
+            )
         ]
         for output, expected in cases:
             with (
