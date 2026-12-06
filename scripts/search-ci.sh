@@ -91,6 +91,7 @@ python3 -m unittest -v "${unittest_timing[@]}" \
   search.tests.test_time_context \
   search.tests.test_reranker_service \
   tests.test_prepare_search_models \
+  tests.test_measure_search_capacity \
   tests.test_catalog_bootstrap \
   tests.test_search_ci_scope \
   tests.unit.deployment.test_ci_compose_install \

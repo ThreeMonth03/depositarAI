@@ -90,11 +90,13 @@ conversation API key。它不重啟模型、不重新 embedding，也不修改�
 
 配額計的是 HTTP turn 提交請求，**不是實測 GPU 秒數、模型呼叫數或成功搜尋數**。
 請求通過入口計數後，下游驗證錯誤、忙碌、逾時或手動重試可能仍消耗額度；多個
-計數規則也不是會自動回滾的交易。第一版採保守計數，不自動補回額度，前端不自動重試。
+計數規則也不是會自動回滾的交易。第一版採保守計數，不自動補回額度，公眾模式的前端也不
+自動重試搜尋，包括 `busy`；它依 `Retry-After` 倒數，並提示每次重試都計入額度。不計額度的
+AI 摘要忙碌時仍會自動重試。
 混合模式的 turn 錯誤分成 `guest_quota_exceeded`、`user_quota_exceeded`、
 `pool_quota_exceeded`、`global_quota_exceeded`；只有訪客個人額度用完提示可登入。
 小型回應 adapter 僅轉換原生 limit-count 的確定拒絕回應，不改計數，不把 BFF 的 `busy`
-或 session 容量錯誤誤判為配額。等待時間為提示，前端不自動重送。
+或 session 容量錯誤誤判為配額。額度的等待時間為提示，前端不自動重送。
 
 Redis 使用私有 bind mount、AOF、`appendfsync always` 與 `noeviction`，讓正常重啟沿用
 計數；每次寫入同步到磁碟會增加延遲，仍需保留底層儲存的可靠性。
@@ -111,19 +113,20 @@ Redis 使用私有 bind mount、AOF、`appendfsync always` 與 `noeviction`，�
 |---|---|
 | 啟用防爬的外層 Nginx | 每 IP 20、全站 64 個並發連線；全站 100 requests/s，burst 100 |
 | HTTP server | Web／API 各一個 worker；`--limit-concurrency` 分別為 32／16，並非 AI 工作數 |
-| BFF turn | 同一 app instance 一次一個 turn；滿載立即回 `429 busy`，不排隊 |
-| 私有 API | 同一 app instance 的 turn 與未快取／過期的 `/readyz` 共用一個 slot；忙時分別回 429／503 |
+| BFF turn | 不排隊；同一 app instance 最多 10 個開著的上游 turn，超過立即回 `429 busy` |
+| 私有 API | 一次一輪；最多 4 個 client 排隊、每個 client 一個位置、最多等 30 秒，超過回 `429 busy` 與 `Retry-After`；未快取的 `/readyz` 排最前、最多等 4 秒，否則回 503。見[搜尋容量](SEARCH_CAPACITY.md) |
 | 健康與容量 | `/healthz` 只證明 liveness；cached readiness 不代表有空位，容量 503 不應觸發自動重啟或 GPU 修復 |
 | Body | 公開入口與 BFF 上限 4 KiB，BFF 讀取期限 5 秒；私有 API 另有 8 KiB 邊界 |
-| Turn 期限 | 私有 API 總期限 120 秒、BFF 上游總期限 125 秒；代理 read timeout 為 130 秒 |
+| Turn 期限 | 私有 API 總期限 120 秒（含排隊）、BFF 上游總期限 125 秒；代理 read timeout 為 130 秒 |
 
-代理 read timeout 不是端到端期限。上述 app slot 與 session 狀態只在各自程序內有效，
+代理 read timeout 不是端到端期限。上述隊伍、app slot 與 session 狀態只在各自程序內有效，
 不協調其他 instance 或遠端 GPU 使用者；不可把增加 worker 當成擴充同一個容量池。
 這與[私有離線工作佇列](JOB_QUEUE.md)分開，公眾 turn 不送入該佇列。
 
 訪客與登入者共用池只隔離提交額度，不保留工作 slot，也沒有登入者優先、訪客只用空閒容量
-或 priority queue。訪客占用 slot 時，登入者仍可能收到 busy；通過入口計數的 busy、逾時與
-手動重試仍依前述 attempt 語意計數，不補回額度。等待提示不保證稍後可用，前端不自動重送。
+或 priority queue。API 隊伍以 owner 為單位依到達順序輪流，不區分訪客或登入者；訪客占滿
+等待位置時，登入者仍可能收到 busy。通過入口計數的 busy、逾時、自動與手動重試仍依前述
+attempt 語意計數，不補回額度。等待提示不保證稍後可用；公眾模式的前端不自動重送搜尋。
 
 ## 身分、session 與惡意輸入
 
@@ -426,7 +429,8 @@ loopback HTTP 檢查不代替正式 HTTPS/OIDC 驗收。開放流量前，從真
 兩個並行請求，總截止 30 秒。這是 fixture 驗收界線，不是正式服務 SLA，也不是公開服務壓測：
 
 1. 固定候選來源與設定，記錄上述請求／時間上限、配額、資源停止門檻及監看者。用 Event 阻塞第一個 turn，
-   第二個應在兩秒內收到 busy、假上游呼叫數不增加；結束這組後才驗證解除阻塞能恢復。
+   同一 session 的第二個 turn 應在兩秒內收到 `session_busy`、假上游呼叫數不增加；結束這組後才驗證
+   解除阻塞能恢復。不同身分的排隊與 busy 由私有 API 決定，以 API 的測試驗證。
    假上游須在五秒內解除或取消，不能留下無期限等待；每個情境只跑一次。
 2. 上游逾時、取消各驗一次本地 slot 清理，已通過入口的 attempt 不退款。Redis 不可用另驗一次
    fail-closed、假上游呼叫數不增，不宣稱故障時配額已寫入。都不自動重試；CPU 證據不代表
