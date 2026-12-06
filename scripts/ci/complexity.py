@@ -1,4 +1,4 @@
-"""Gate accepted C901 domains and retain the complete native Ruff report."""
+"""Fail on any C901 finding in the product and keep Ruff's native report."""
 
 import argparse
 import json
@@ -9,83 +9,22 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 PRODUCT_PATHS = ("search", "scripts", "tests", "deploy/docker")
-GATED_PATHS = (
-    "search/planning",
-    "search/api/retrieval",
-    "search/api/conversation/calendar.py",
-    "search/api/conversation/engine.py",
-    "search/api/worker.py",
-    "search/scope.py",
-    "search/operations/cli.py",
-    "search/operations/config.py",
-    "search/operations/doctor.py",
-    "search/operations/local_status.py",
-    "search/operations/state.py",
-    "search/operations/shared/runtime_probe.py",
-    "search/operations/shared/bounded_process.py",
-    "search/operations/catalog/policy.py",
-    "search/operations/catalog/transport.py",
-    "search/operations/catalog/backend.py",
-    "search/operations/catalog/client_lease.py",
-    "tests/unit/catalog/test_backend.py",
-    "tests/unit/catalog/test_client_lease.py",
-    "search/catalog/session.py",
-    "search/catalog/build/builder.py",
-    "search/catalog/build/normalize.py",
-    "search/catalog/build/codec.py",
-    "search/catalog/build/snapshot.py",
-    "search/catalog/build/storage.py",
-    "search/catalog/bundle.py",
-    "search/catalog/importer.py",
-    "search/tests/test_catalog_bundle.py",
-    "search/api/shared/middleware.py",
-    "search/http",
-    "search/transport/http.py",
-    "search/web/app.py",
-    "search/web/trace.py",
-    "search/web/turn.py",
-    "search/tests/web_fixture.py",
-    "search/tests/catalog_fixtures.py",
-    "search/tests/public_entry",
-    "tests/unit/deployment/frontend",
-    "search/quality",
-    "search/trace",
-    "search/operations/deployment/candidate",
-    "search/operations/deployment/provider",
-    "search/operations/deployment/transition",
-    "search/operations/documents",
-    "search/operations/jobs/archive.py",
-    "search/operations/metadata/source.py",
-    "search/operations/metadata/sync.py",
-    "search/operations/deployment/frontend/policy.py",
-    "search/operations/deployment/frontend/binding.py",
-    "search/operations/deployment/frontend/traces.py",
-    "search/operations/deployment/images/build.py",
-    "search/operations/deployment/source_bundle.py",
-    "search/operations/deployment/release/runtime.py",
-    "search/operations/deployment/inference.py",
-    "search/operations/deployment/inference_runtime.py",
-    "search/operations/deployment/runtime_docker.py",
-    "search/operations/deployment/gpu",
-    "search/operations/deployment/credentials.py",
-    "search/operations/deployment/gateway/probe_runtime.py",
-    "search/operations/deployment/gateway/activation.py",
-    "tests/unit/deployment/gateway/test_activation.py",
-    "tests/unit/deployment/test_inference.py",
-    "tests/unit/deployment/release/test_host.py",
-    "search/operations/deployment/payload/contract.py",
-    "search/operations/deployment/payload/plan.py",
-    "search/operations/deployment/payload/archive.py",
-    "search/operations/deployment/payload/export.py",
-    "search/operations/deployment/payload/restore.py",
-    "search/operations/deployment/public_entry/host.py",
-    "search/operations/deployment/public_entry/profile.py",
-    "scripts/ci",
-    "scripts/search_jobs.py",
-    "scripts/search_model_source.py",
-    "scripts/search_dictionary_permissions.py",
-    "scripts/update_search_backend.py",
-    "scripts/participate_backend_binding.py",
+# Exact findings in the catalog data recipe (DATA_FILES in
+# search/operations/catalog/backend.py). Any byte change there makes every
+# existing catalog incompatible, so these are split with the next recipe
+# change. A new or more complex function in the same file still fails.
+RETAINED = frozenset(
+    {
+        (
+            "search/operations/catalog/projection.py",
+            "`_inventory` is too complex (11 > 10)",
+        ),
+        (
+            "search/operations/catalog/reuse.py",
+            "`_seed` is too complex (12 > 10)",
+        ),
+        ("search/vector_journal.py", "`_payload` is too complex (13 > 10)"),
+    }
 )
 
 
@@ -93,7 +32,7 @@ class ComplexityError(ValueError):
     """The complexity report did not come from a successful Ruff check."""
 
 
-def run_ruff(command, paths, output_format):
+def run_ruff(command):
     return subprocess.run(
         [
             *command,
@@ -102,8 +41,8 @@ def run_ruff(command, paths, output_format):
             "--select",
             "C901",
             "--output-format",
-            output_format,
-            *paths,
+            "json",
+            *PRODUCT_PATHS,
         ],
         cwd=ROOT,
         capture_output=True,
@@ -115,7 +54,7 @@ def run_ruff(command, paths, output_format):
 def report_findings(command, destination):
     destination.parent.mkdir(parents=True, exist_ok=True)
     destination.write_bytes(b"")
-    result = run_ruff(command, PRODUCT_PATHS, "json")
+    result = run_ruff(command)
     destination.write_bytes(result.stdout)
     if result.returncode not in (0, 1):
         raise ComplexityError("Ruff could not produce the complexity report")
@@ -131,7 +70,30 @@ def report_findings(command, destination):
         raise ComplexityError("Ruff returned an invalid complexity report")
     if bool(findings) != (result.returncode == 1):
         raise ComplexityError("Ruff report disagrees with its exit status")
-    return len(findings)
+    return findings
+
+
+def relative(row):
+    name = Path(str(row.get("filename")))
+    if name.is_absolute() and name.is_relative_to(ROOT):
+        name = name.relative_to(ROOT)
+    return name.as_posix()
+
+
+def retained(row):
+    return (relative(row), row.get("message")) in RETAINED
+
+
+def describe(row):
+    """One Ruff-style line, relative to the repository when possible."""
+    name = relative(row)
+    location = row.get("location")
+    if type(location) is not dict:
+        location = {}
+    return (
+        f"{name}:{location.get('row')}:{location.get('column')}: "
+        f"C901 {row.get('message')}"
+    )
 
 
 def main(argv=None):
@@ -147,20 +109,19 @@ def main(argv=None):
         else [sys.executable, "-I", "-B", "-m", "ruff"]
     )
     try:
-        count = report_findings(command, options.report)
-        print(
-            f"Whole-project C901 report: {count} findings (informational).",
-            flush=True,
-        )
-        result = run_ruff(command, GATED_PATHS, "concise")
+        findings = report_findings(command, options.report)
     except (ComplexityError, OSError, subprocess.TimeoutExpired) as error:
         print(f"Complexity check failed: {error}", file=sys.stderr)
         return 2
-    sys.stdout.buffer.write(result.stdout)
-    sys.stderr.buffer.write(result.stderr)
-    if result.returncode not in (0, 1):
-        return 2
-    return result.returncode
+    failing = [row for row in findings if not retained(row)]
+    for row in failing:
+        print(describe(row))
+    print(
+        f"C901: {len(failing)} findings, "
+        f"{len(findings) - len(failing)} retained in the data recipe.",
+        flush=True,
+    )
+    return 1 if failing else 0
 
 
 if __name__ == "__main__":

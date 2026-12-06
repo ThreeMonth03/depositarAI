@@ -322,7 +322,7 @@ class PythonLintGateTests(unittest.TestCase):
         )
         self.assertNotIn("Python unused-code checks passed.", result.stdout)
 
-    def test_complexity_debt_is_reported_and_new_domain_debt_fails(self):
+    def test_complexity_anywhere_in_the_product_fails_with_its_report(self):
         report = self.directory / "complexity.json"
         self.environment["COMPLEXITY_REPORT"] = str(report)
         source = "def choose(value):\n" + "".join(
@@ -332,86 +332,28 @@ class PythonLintGateTests(unittest.TestCase):
         self.write("search/legacy.py", source + "    return -1\n")
         formatted = self.run_command("make", "format")
         self.assertEqual(0, formatted.returncode, formatted.stderr)
-        before = self.snapshot()
-        result = self.run_command("make", "lint")
-        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
-        self.assertEqual(before, self.snapshot())
-        self.assertTrue(json.loads(report.read_text()))
-
         for relative in (
-            "search/planning/branch.py",
-            "search/trace/future_policy.py",
-            "search/web/trace.py",
-            "search/web/turn.py",
-            "search/tests/catalog_fixtures.py",
-            "search/tests/public_entry/future_fixture.py",
-            "tests/unit/deployment/frontend/future_fixture.py",
-            "search/operations/doctor.py",
-            "search/operations/local_status.py",
-            "search/operations/state.py",
-            "search/operations/shared/runtime_probe.py",
-            "search/operations/shared/bounded_process.py",
-            "search/operations/catalog/policy.py",
-            "search/operations/catalog/transport.py",
-            "search/operations/catalog/backend.py",
-            "search/operations/catalog/client_lease.py",
-            "tests/unit/catalog/test_backend.py",
-            "tests/unit/catalog/test_client_lease.py",
-            "search/catalog/session.py",
-            "search/catalog/build/builder.py",
-            "search/catalog/build/normalize.py",
-            "search/catalog/build/codec.py",
-            "search/catalog/build/snapshot.py",
-            "search/catalog/build/storage.py",
-            "search/catalog/bundle.py",
-            "search/catalog/importer.py",
-            "search/tests/test_catalog_bundle.py",
-            "search/api/conversation/engine.py",
-            "search/api/worker.py",
-            "search/scope.py",
-            "search/operations/deployment/images/build.py",
-            "search/operations/deployment/source_bundle.py",
-            "search/operations/deployment/release/runtime.py",
-            "search/operations/deployment/inference.py",
-            "search/operations/deployment/inference_runtime.py",
-            "search/operations/deployment/runtime_docker.py",
-            "search/operations/deployment/gpu/future_policy.py",
-            "search/operations/deployment/credentials.py",
-            "search/operations/deployment/gateway/probe_runtime.py",
-            "search/operations/deployment/gateway/activation.py",
-            "tests/unit/deployment/gateway/test_activation.py",
-            "tests/unit/deployment/test_inference.py",
-            "tests/unit/deployment/release/test_host.py",
-            "search/operations/deployment/payload/contract.py",
-            "search/operations/deployment/payload/plan.py",
-            "search/operations/deployment/payload/archive.py",
-            "search/operations/deployment/payload/export.py",
-            "search/operations/deployment/payload/restore.py",
-            "search/operations/deployment/public_entry/host.py",
-            "search/operations/deployment/public_entry/profile.py",
-            "scripts/search_model_source.py",
-            "scripts/search_dictionary_permissions.py",
-            "scripts/update_search_backend.py",
-            "scripts/participate_backend_binding.py",
-            "search/operations/deployment/transition/future_policy.py",
-            "search/operations/deployment/frontend/binding.py",
-            "search/operations/deployment/frontend/traces.py",
-            "search/operations/documents/future_policy.py",
-            "search/transport/http.py",
+            "search/operations/deployment/gateway/new_step.py",
+            "tests/unit/new_feature/test_new.py",
+            "scripts/new_tool.py",
+            "search/legacy.py",
         ):
             with self.subTest(path=relative):
                 path = self.root / relative
-                shutil.move(self.root / "search/legacy.py", path)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                if path != self.root / "search/legacy.py":
+                    shutil.move(self.root / "search/legacy.py", path)
                 before = self.snapshot()
                 result = self.run_command("make", "lint")
                 self.assertNotEqual(0, result.returncode)
-                self.assertIn("C901", result.stdout)
+                self.assertIn(relative + ":1:5: C901", result.stdout)
                 self.assertEqual(before, self.snapshot())
                 findings = json.loads(report.read_text())
                 self.assertEqual(len(findings), 1)
                 self.assertEqual(Path(findings[0]["filename"]), path)
                 self.assertEqual(findings[0]["code"], "C901")
-                shutil.move(path, self.root / "search/legacy.py")
+                if path != self.root / "search/legacy.py":
+                    shutil.move(path, self.root / "search/legacy.py")
 
     def test_wrong_or_missing_tool_version_refuses_before_checks(self):
         for tool, replacement in (("ruff", "0"), ("vulture", None)):

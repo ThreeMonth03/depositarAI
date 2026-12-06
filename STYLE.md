@@ -45,68 +45,20 @@ bash scripts/ci/python-lint.sh install
 make lint
 ```
 
-`make lint` 執行 Ruff check、formatter check、Vulture 與分域複雜度檢查，不改來源或
+`make lint` 執行 Ruff check、formatter check、Vulture 與複雜度檢查，不改來源或
 安裝套件；工具版本不符時拒絕執行。需要明確套用格式時執行 `make format`，
 再檢查 diff。兩個命令沿用已啟用環境中的同一個 `python3`，不需 Docker。
 CI 使用相同入口與根目錄設定；只掛載部分來源的網站與曆法檢查也須掛載 `ruff.toml`。
 
-以下範圍的所有函式強制通過 McCabe 複雜度10：
-
-- `search/planning`、`search/api/retrieval`、`search/operations/cli.py`。
-- `search/api/conversation/calendar.py`、`engine.py`。
-- `search/api/worker.py`、`search/scope.py`。
-- `search/operations/config.py`、`search/operations/doctor.py`。
-- `search/operations/local_status.py`。
-- `search/operations/state.py`。
-- `search/operations/shared` 下的 `runtime_probe.py`、`bounded_process.py`。
-- `search/operations/catalog` 下的 `policy.py`、`transport.py`、
-  `backend.py`、`client_lease.py`。
-- `tests/unit/catalog` 下的 `test_backend.py`、`test_client_lease.py`。
-- `search/catalog/session.py`。
-- `search/catalog/build/builder.py`、`normalize.py`、`codec.py`、
-  `snapshot.py`、`storage.py`。
-- `search/catalog/bundle.py`、`search/catalog/importer.py` 和
-  `search/tests/test_catalog_bundle.py`。
-- `search/http`、`search/api/shared/middleware.py`。
-- `search/transport/http.py`。
-- `search/web/app.py`、`search/tests/web_fixture.py`。
-- `search/tests/catalog_fixtures.py` 的完整模組。
-- `search/tests/public_entry` 的完整目錄。
-- `tests/unit/deployment/frontend` 的完整目錄。
-- `search/web/trace.py`、`turn.py`。
-- `search/quality`、`search/operations/deployment/candidate`。
-- `search/trace` 的完整目錄。
-- `search/operations/deployment/provider`。
-- `search/operations/deployment/transition`。
-- `search/operations/documents` 的完整目錄。
-- `search/operations/metadata` 下的 `source.py`、`sync.py`。
-- `search/operations/jobs/archive.py`。
-- `search/operations/deployment/frontend/policy.py`。
-- `search/operations/deployment/frontend/binding.py`。
-- `search/operations/deployment/frontend/traces.py`。
-- `search/operations/deployment/images/build.py`。
-- `search/operations/deployment/source_bundle.py`。
-- `search/operations/deployment/release/runtime.py`。
-- `search/operations/deployment/inference.py`、`inference_runtime.py`、
-  `runtime_docker.py`。
-- `tests/unit/deployment/test_inference.py`。
-- `tests/unit/deployment/release/test_host.py`。
-- `search/operations/deployment/gpu` 的完整目錄。
-- `search/operations/deployment/credentials.py`。
-- `search/operations/deployment/gateway/probe_runtime.py`、`activation.py` 與
-  `tests/unit/deployment/gateway/test_activation.py`。
-- `search/operations/deployment/payload` 下的 `contract.py`、`plan.py`、
-  `archive.py`、`export.py`、`restore.py`。
-- `search/operations/deployment/public_entry/host.py`、`profile.py`。
-- `scripts/ci` 的完整 Python 工具目錄。
-- `scripts/search_jobs.py`、`scripts/search_model_source.py`。
-- `scripts/search_dictionary_permissions.py`。
-- `scripts/update_search_backend.py`、`scripts/participate_backend_binding.py`。
-
-其餘領域暫以 Ruff 原生 C901 JSON 完整列出，CI 保留
-`python-complexity-<source SHA>` artifact；報告中的既有項目不代表通過全庫守門。
-逐域重構須依責任與失敗契約拆分，完成 review 後擴大同一個 gate，不新增分數基準或
-整批忽略規則。需要在本機保留完整報告時，明確指定 repository 外的目的地：
+`search`、`scripts`、`tests`、`deploy/docker` 的所有函式強制通過 McCabe
+複雜度 10（Ruff `C901`），新檔案不需登記即納入。超過時依責任拆分，例如把一段
+可獨立說明的檢查或請求抽成函式，或改用依事件分派的小函式；不加 `noqa`、分數基準或
+整批忽略規則。唯一例外是 `scripts/ci/complexity.py` 的 `RETAINED`：catalog 資料配方
+（`search/operations/catalog/backend.py` 的 `DATA_FILES`）中逐字列出的既有項目。
+這些檔案改動任何位元組都會讓既有 catalog 不相容，因此隨下一次配方變更一起拆分；
+同檔案新增或變得更複雜的函式仍然失敗。CI 保留 Ruff 原生 C901 JSON 為
+`python-complexity-<source SHA>` artifact。需要在本機保留報告時，明確指定
+repository 外的目的地：
 
 ```sh
 python3 scripts/ci/complexity.py --report /absolute/private/complexity.json
