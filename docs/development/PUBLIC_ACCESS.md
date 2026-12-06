@@ -110,6 +110,10 @@ conversation API key。它不重啟模型、不重新 embedding，也不修改�
 Redis 中斷或 key 已過期時保留計數，只會多計、不會少計。
 多個計數規則仍不是會自動回滾的交易；原生 limit-count 拒絕超額請求時也會累加 counter，
 之後的退回可能被這些累加吸收，所以退回後的剩餘額度可能低於實際、不會高於實際。
+
+公眾模式的前端和私有模式一樣，依 `Retry-After` 自動重送 `busy` 的搜尋，最多 3 次、
+60 秒內停止；仍忙碌時顯示倒數，由使用者按「重試這次搜尋」。不計額度的 AI 摘要忙碌時
+也自動重試。
 混合模式的 turn 錯誤分成 `guest_quota_exceeded`、`user_quota_exceeded`、
 `pool_quota_exceeded`、`global_quota_exceeded`；只有訪客個人額度用完提示可登入。
 小型回應 adapter 僅轉換原生 limit-count 的確定拒絕回應，不改計數，不把 BFF 的 `busy`
@@ -142,8 +146,8 @@ Redis 使用私有 bind mount、AOF、`appendfsync always` 與 `noeviction`，�
 
 訪客與登入者共用池只隔離提交額度，不保留工作 slot，也沒有登入者優先、訪客只用空閒容量
 或 priority queue。API 隊伍以 owner 為單位依到達順序輪流，不區分訪客或登入者；訪客占滿
-等待位置時，登入者仍可能收到 busy。這些 busy 不花額度；逾時與重試後真正執行的請求
-仍依前述 attempt 語意計數。等待提示不保證稍後可用。
+等待位置時，登入者仍可能收到 busy。這些 busy 與其自動重送不花額度；逾時與手動重試後
+真正執行的請求仍依前述 attempt 語意計數。等待提示不保證稍後可用。
 
 退回 busy 後仍有以下上限，濫用者無法以 busy 換取額外的模型工作：
 
@@ -296,7 +300,7 @@ docker image inspect --format '{{.Id}}' "depositar-public-web-nginx:$revision"
 記下兩個 `sha256:<64 hex>` image ID。BFF 必須有
 `io.depositar.ai.public-entry.version=3`；前端必須同時有該版本 3 與
 `io.depositar.ai.frontend.version=1`，兩者來源 revision label 必須相同。
-版本 3 的 BFF 會證明 busy 的 turn，入口才能退回額度。
+版本 3 的 BFF 會證明 busy 的 turn，入口才能退回額度；前端也依此自動重送 busy。
 舊 BFF／前端不相容，不混用映像。由先前來源準備的入口不能直接換成版本 3 的映像，
 更新命令會拒絕；已封存的舊入口需另行安排設定遷移，並保留 `redis-data/`。
 這些建置不下載模型、不重建索引。
@@ -451,7 +455,7 @@ loopback HTTP 檢查不代替正式 HTTPS/OIDC 驗收。開放流量前，從真
 - 兩種模式都以新來源 IP、多帳號驗證全站總量；`mixed` 另驗重建訪客 cookie 不能突破訪客池。
 - 搜尋、追問、重設與帳號間 session 隔離正常。
 - 額度用完、Redis 不可用、私有 backend 異常時，不會放行無限 AI 請求。
-- 在受控的忙碌情境中，`busy` 的搜尋不扣額度；完成、失敗與逾時的搜尋仍計數，
+- 在受控的忙碌情境中，`busy` 的搜尋自動重送且不扣額度；完成、失敗與逾時的搜尋仍計數，
   瀏覽器收不到 `X-Depositar-Quota-Refund`。
 - 只公開核准的 HTTPS 入口，沒有旁路可直接存取私有網站或管理介面。
 - 未啟用 Anubis 時，先核對外部 HTTPS 代理確實提供登入前全站／IP 限速、連線限制及可信
