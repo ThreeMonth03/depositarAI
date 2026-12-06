@@ -36,6 +36,7 @@ docker run --rm --network none --read-only --cap-drop ALL \
   depositar-search-api:ci python -m unittest --durations 25 \
     search.tests.test_http_application \
     search.tests.test_conversation_boundary search.tests.test_retrieval \
+    search.tests.test_degraded_search \
     search.tests.test_conversation_retrieval search.tests.test_model_transport \
     search.tests.test_planning_transport \
     search.tests.test_local_backend search.tests.test_readiness \

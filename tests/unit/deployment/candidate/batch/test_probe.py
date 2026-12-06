@@ -334,6 +334,8 @@ class ConversationTests(unittest.TestCase):
     ):
         for failure, code in (
             ((429, PRIVATE.encode()), "busy"),
+            # A plain search when the line was full ran no model.
+            ((200, response(2, status="degraded")), "busy"),
             (socket.timeout(PRIVATE), "timeout"),
             ((503, PRIVATE.encode()), "http_failed"),
             ((302, PRIVATE.encode()), "http_failed"),

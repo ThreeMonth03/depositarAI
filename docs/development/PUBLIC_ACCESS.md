@@ -345,13 +345,13 @@ APISIX 仍處理所有公開路由的登入、配額、身分清理與限速，�
 - 已獨立取得後端的可信 API revision、catalog manifest、API key 與 CA 公開憑證。
   CA 私鑰留在後端，前端不需要它。API key 與 CA 複本皆放入操作帳號擁有的
   `0700` 私有目錄，檔案使用 `0400`／`0600`，不放進 Git。
-- 後端 `/v1/version` 回傳整數 `conversation_contract_version: 10`。
-  第 10 版使用 `{mode, include, exclude}` 格式與副檔名群組，卡片必須提供 `temporal_coverage`、
+- 後端 `/v1/version` 回傳整數 `conversation_contract_version: 11`。
+  第 11 版使用 `{mode, include, exclude}` 格式與副檔名群組，卡片必須提供 `temporal_coverage`、
   `resource_context` 與 `condition_parts`，搜尋結果必須提供 `relevant_count`，
-  回合結果附上測試紀錄用的 `plan`（含 `topic_zh`）與 `rerank_scores`，並提供
-  `POST /v1/overview`；不接受第 1–9 版。
+  回合結果附上測試紀錄用的 `plan`（含 `topic_zh`）與 `rerank_scores`，忙碌時可回 `degraded`
+  一般搜尋，並提供 `POST /v1/overview`；不接受第 1–10 版。
   舊版 API 不符合時，先協調 API／BFF 遷移，不停用這項檢查。
-- BFF 映像另有 `io.depositar.ai.conversation.version=10`，其餘網站 image pair
+- BFF 映像另有 `io.depositar.ai.conversation.version=11`，其餘網站 image pair
   規則與上方相同。保留真實 HTTPS／OIDC 的前置設定與驗收。
 
 將 [遠端 backend 範例](../../deploy/env/public-backend.example.json) 複製到

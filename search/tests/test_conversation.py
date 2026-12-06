@@ -954,7 +954,7 @@ class ConversationHTTPTests(unittest.TestCase):
         )
         self.assertFalse(version["persistent_memory"])
         self.assertFalse(version["generated_answers"])
-        self.assertEqual(version["conversation_contract_version"], 10)
+        self.assertEqual(version["conversation_contract_version"], 11)
 
     def test_ready_failure_does_not_echo_or_become_cached_success(self):
         self.backend.fail = "ready"
@@ -1776,8 +1776,14 @@ class ConversationHTTPTests(unittest.TestCase):
     def test_global_admission(self):
         async def run():
             engine = ConversationEngine(self.settings, self.backend)
+            engine.search.plain_slots.used = engine.search.plain_slots.capacity
             async with engine.slots.claim():
-                with self.assertRaises(Busy):
+                with (
+                    self.assertRaises(Busy),
+                    self.assertLogs(
+                        "search.api.conversation.engine", level="WARNING"
+                    ),
+                ):
                     await engine.turn(TurnRequest(query="氣候"), "test")
             self.assertEqual(engine.slots.used, 0)
 

@@ -166,7 +166,9 @@ class TraceSearch(StrictModel):
 
 class TraceOutput(StrictModel):
     version: int = Field(ge=0, le=20)
-    status: Literal["ok", "rejected", "clarification_required", "unavailable"]
+    status: Literal[
+        "ok", "rejected", "clarification_required", "unavailable", "degraded"
+    ]
     reason: str = Field(max_length=128)
     message: str = Field(max_length=4096)
     state: SearchState

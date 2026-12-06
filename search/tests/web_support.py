@@ -3,10 +3,12 @@
 from pathlib import Path
 
 from search.api.conversation.contract import (
+    MESSAGES,
     SearchState,
     TurnPlan,
     TurnResponse,
 )
+from search.api.retrieval.schemas import RetrievalResponse
 from search.web.upstream import WebSettings
 
 
@@ -32,6 +34,14 @@ class FakeUpstream:
         self.networks.append(network)
         if self.error:
             raise self.error
+        if self.status == "degraded":
+            return TurnResponse(
+                status="degraded",
+                message=MESSAGES["degraded"],
+                state=SearchState.model_validate(payload["state"]),
+                search=plain_search(),
+                revision="b" * 40,
+            )
         if self.status != "ok":
             # A reply that commits nothing keeps the request's state.
             return TurnResponse(
@@ -63,3 +73,25 @@ SEARCH_PLAN = TurnPlan(
     },
     reason="none",
 )
+
+
+def plain_search():
+    """Return the unranked, unfiltered search of a degraded reply."""
+    return RetrievalResponse(
+        request_id="plain-search",
+        revision="b" * 40,
+        catalog_manifest_sha256="b" * 64,
+        status="ok",
+        cards=[],
+        ranking="opensearch-haystack-rrf",
+        rerank_status="not_run",
+        candidate_count=0,
+        warnings=[],
+        timing_ms={"total": 1.0},
+        context_used=None,
+        parsed_conditions={},
+        applied_conditions=None,
+        filter_scope="none",
+        condition_counts={},
+        relevant_count=None,
+    )

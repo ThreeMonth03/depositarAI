@@ -204,16 +204,28 @@ class SummaryTests(unittest.TestCase):
             for n in range(1, 11)
         ]
         samples += [sample(0.1, 429, "busy"), sample(0.1, 429, "busy")]
+        # Plain searches when the line was full are not completed turns.
+        samples += [sample(2.0, 200, "degraded", search_retrieve=40.0)] * 4
         summary = capacity.summarize(samples, 120)
-        self.assertEqual(12, summary["turn_attempts"])
+        self.assertEqual(16, summary["turn_attempts"])
         self.assertEqual(10, summary["completed"])
         self.assertEqual(5.0, summary["completed_per_minute"])
         self.assertEqual(
             {"p50": 5, "p95": 10, "max": 10}, summary["latency_seconds"]
         )
         self.assertEqual(2, summary["rejected_429"])
-        self.assertEqual(0.167, summary["rejected_429_ratio"])
-        self.assertEqual({"200 ok": 10, "429 busy": 2}, summary["outcomes"])
+        self.assertEqual(0.125, summary["rejected_429_ratio"])
+        self.assertEqual(4, summary["degraded"])
+        self.assertEqual(0.25, summary["degraded_ratio"])
+        self.assertEqual(
+            {"p50": 2.0, "p95": 2.0, "max": 2.0},
+            summary["degraded_latency_seconds"],
+        )
+        self.assertEqual(
+            {"200 degraded": 4, "200 ok": 10, "429 busy": 2},
+            summary["outcomes"],
+        )
+        self.assertNotIn("search_retrieve", summary["server_stage_median_ms"])
         self.assertEqual(5500.0, summary["server_stage_median_ms"]["queue"])
         self.assertEqual("search_rerank", summary["slowest_stage"])
 

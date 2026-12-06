@@ -160,6 +160,12 @@ class QualityTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "search_prefix_required"):
             self.convert(exported=exported)
 
+    def test_degraded_plain_search_is_not_model_evidence(self):
+        exported = self.store.export(IDENTIFIER)
+        exported["events"][0]["output"]["status"] = "degraded"
+        with self.assertRaisesRegex(ValueError, "search_prefix_required"):
+            self.convert(exported=exported)
+
     def test_full_prefix_only_and_no_arbitrary_twenty_turn_split(self):
         expected = plan()
         expected["cases"][0]["turns"] = expected["cases"][0]["turns"][:1]

@@ -2,6 +2,7 @@
 
 from search.catalog.query import normalize_query
 
+import contextvars
 from datetime import date
 import re
 import time
@@ -17,10 +18,15 @@ from search.reranker.contract import (
     validate_ranking,
 )
 from search.eligibility import EligibilityError
-from ..shared.admission import Busy, Slots
+from ..shared.admission import PLAIN_SEARCH_SLOTS, Busy, Slots
 from ..shared.backend import BackendFailure, BackendTimeout
 from ..shared.catalog import withdrawals
 
+
+# True while a plain search runs: CPU retrieval in its own slots, never the
+# reranker. A context variable leaves search() in the form the shared
+# request policy reads, and holds only for the task that set it.
+_PLAIN = contextvars.ContextVar("plain_search", default=False)
 
 # Han ideographs; Latin words, kana and Hangul mark other languages.
 _HAN = re.compile("[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
@@ -152,6 +158,8 @@ class RetrievalEngine:
         self.backend, self.settings = backend, settings
         self.retrieval_slots = Slots(2)
         self.rerank_slots = Slots(1)
+        # Separate, so plain searches never take an admitted turn's room.
+        self.plain_slots = Slots(PLAIN_SEARCH_SLOTS)
 
     def candidate_limit(self, request):
         return (
@@ -223,7 +231,7 @@ class RetrievalEngine:
         the relevance floor are kept for ordering; an older reranker leaves
         them unknown.
         """
-        if not self.settings.rerank_enabled or not found.rows:
+        if not self.settings.rerank_enabled or not found.rows or _PLAIN.get():
             return found
         result["rerank_status"] = "fallback"
         try:
@@ -291,7 +299,25 @@ class RetrievalEngine:
             found.query_sha256,
         )
 
+    async def plain_search(self, request, request_id):
+        """Search with only the CPU index and embedding services.
+
+        It runs within its own slots, so it never takes an admitted turn's
+        room, and never calls the reranker.
+
+        :raises Busy: when no plain slot is free; nothing ran.
+        """
+        token = _PLAIN.set(True)
+        try:
+            return await self.search(request, request_id)
+        finally:
+            _PLAIN.reset(token)
+
     async def search(self, request, request_id):
+        """Retrieve, check and rank candidates for verified conditions.
+
+        :raises Busy: when no retrieval slot is free; nothing ran.
+        """
         start = time.monotonic()
         result = {
             "api_version": "1-draft",
@@ -347,8 +373,9 @@ class RetrievalEngine:
             )
             return result
 
+        slots = self.plain_slots if _PLAIN.get() else self.retrieval_slots
         try:
-            async with self.retrieval_slots.claim():
+            async with slots.claim():
                 found = self.without_withdrawn(
                     await self.retrieve_candidates(request, result, call)
                 )

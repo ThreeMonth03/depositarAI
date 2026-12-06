@@ -155,6 +155,32 @@ class WebHTTPTests(unittest.TestCase):
         self.turn(query="2025年", version=2)
         self.assertIsNone(item.pending)
 
+    def test_degraded_turn_counts_but_keeps_state_pending_and_overview(self):
+        self.assertEqual(self.turn().status_code, 200)
+        committed = self.store.get(self.token).state.model_dump()
+        self.upstream.status = "clarification_required"
+        self.turn(query="最近的水質", version=1)
+        self.upstream.status = "degraded"
+        response = self.turn(query="只要 CSV", version=2)
+        self.assertEqual(response.status_code, 200, response.text)
+        value = response.json()
+        self.assertEqual(value["version"], 3)
+        self.assertEqual(value["result"]["status"], "degraded")
+        BrowserTurnResponse.model_validate(value["result"])
+        item = self.store.get(self.token)
+        self.assertEqual(item.state.model_dump(), committed)
+        self.assertEqual(item.pending, "最近的水質")
+        # No AI overview follows a plain search.
+        self.assertIsNone(item.overview)
+        overview = self.client.post(
+            "/api/overview", json={"version": 3}, headers=self.headers
+        )
+        self.assertEqual(overview.status_code, 409)
+        self.upstream.status = "ok"
+        self.turn(query="2024", version=3)
+        self.assertEqual(self.upstream.calls[-1]["state"], committed)
+        self.assertEqual(self.upstream.calls[-1]["pending"], "最近的水質")
+
     def test_rejection_does_not_change_state(self):
         self.upstream.status = "rejected"
         self.turn()

@@ -14,6 +14,10 @@ SEARCH_WAITING = 4
 # Longest wait before a turn starts. It counts against the turn's own total
 # deadline, so the website and proxy deadlines need no extra room.
 SEARCH_WAIT_SECONDS = 30
+# Plain searches run at once when the line cannot take a turn. They use only
+# the CPU index and embedding services and never wait; beyond this bound the
+# turn is refused as busy.
+PLAIN_SEARCH_SLOTS = 2
 # A missing client key: trusted direct callers, such as release probes, share
 # one place in the queue instead of taking one each.
 DIRECT_CLIENT = ""

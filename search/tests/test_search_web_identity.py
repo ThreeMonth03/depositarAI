@@ -543,6 +543,12 @@ class PublicIdentityHTTPTests(unittest.TestCase):
             response = self.turn(token, headers=nonce)
             self.assertEqual(response.status_code, status, response.text)
             self.assertNotIn("x-depositar-quota-refund", response.headers)
+        # A plain search when the line was full ran, so it is one turn.
+        self.upstream.status = "degraded"
+        response = self.turn(token, 1, nonce)
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["result"]["status"], "degraded")
+        self.assertNotIn("x-depositar-quota-refund", response.headers)
 
     def test_website_capacity_busy_also_proves_the_nonce(self):
         with patch("search.web.app.UPSTREAM_TURNS", 0):

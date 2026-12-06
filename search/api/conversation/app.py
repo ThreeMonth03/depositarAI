@@ -159,11 +159,11 @@ async def missing_endpoint(request):
     return JsonResponse(data, status=404, headers=headers)
 
 
-def create_app(settings=None, backend=None):
+def create_app(settings=None, backend=None, queue=None):
     settings = settings or Settings.from_environment()
     backend = backend or ConversationBackend()
     # Turns and uncached readiness share the turn slots and waiting line.
-    slots = FairQueue()
+    slots = queue if queue is not None else FairQueue()
     engine = ConversationEngine(settings, backend, slots=slots)
     # Overviews share the planner model but never take a turn's slot; the
     # model server queues the two.

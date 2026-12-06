@@ -434,6 +434,21 @@ class ConsentedWebsiteTests(unittest.TestCase):
         self.assertEqual(second["pending_before"], second["pending_after"])
         self.assertEqual(second["state_before"], second["state_after"])
 
+    def test_degraded_turn_is_a_complete_unchanged_state_record(self):
+        client = self.start()
+        _, headers = self.session(client)
+        self.assertEqual(self.turn(client, headers).status_code, 200)
+        self.upstream.status = "degraded"
+        response = self.turn(client, headers, version=1, query="只要 PDF")
+        self.assertEqual(response.status_code, 200, response.text)
+        event = validate_event(self.sink.events[-1])
+        self.assertTrue(event["capture"]["complete"], event["capture"])
+        self.assertEqual(event["output"]["status"], "degraded")
+        self.assertIsNone(event["execution"]["plan"])
+        self.assertEqual(event["state_before"], event["state_after"])
+        self.assertEqual(event["state_before"], event["output"]["state"])
+        self.assertIsNone(event["output"]["search"]["applied_conditions"])
+
     def test_sink_and_projection_failure_preserve_search_and_mark_gaps(self):
         client = self.start()
         value, headers = self.session(client)
