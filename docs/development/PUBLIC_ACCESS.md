@@ -70,21 +70,22 @@ conversation API key。它不重啟模型、不重新 embedding，也不修改�
 | 公開瀏覽 | 首頁、靜態素材與說明可讀；開首頁只查 `/api/access`，不建立搜尋 session |
 | AI 搜尋 | 同一組 `/api/session`、`/api/turn`、`/api/overview`；混合模式允許 guest 或已驗證 user，匿名模式只有 guest。每輪最多一次摘要，因此 turn 額度同時限制摘要次數，摘要不另計額度 |
 | 每個訪客 | 每個視窗最多 3 次 turn（匿名模式每小時 20 次）；使用獨立加密 cookie，非 IP 或瀏覽器指紋 |
-| 每個來源網段 | 僅匿名模式：同一 IPv4 /24 或 IPv6 /56 每小時最多 60 次 turn，見[匿名模式](#匿名模式挑戰綁定與來源網段) |
+| 每個來源網段 | 僅匿名模式：同一 IPv4 /24 或 IPv6 /48 每小時最多 60 次 turn，見[匿名模式](#匿名模式挑戰綁定與來源網段) |
 | 每個帳號 | 每個視窗最多 10 次 turn；使用驗證後的 issuer + sub |
 | 訪客共用／登入者共用 | 僅混合模式：每個視窗分別最多 20／80 次，第一版不互相借用 |
 | 公眾入口全站 | 每個視窗最多 100 次（匿名模式每小時 300 次）；同一條 turn 路由共用全站計數器 |
 | session 建立 | 每個身分每 3,600 秒最多 10 次建立；全站最多 100 次建立（匿名模式另限每個來源網段 40 次，全站 1,000 次） |
 | session 管理 | GET 讀自己的 metadata、PATCH 撤回擷取、DELETE 清除；保留身分與 Bearer owner 驗證，不消耗搜尋或 session 建立額度 |
 | 暫存 session | 網站最多 1,000 個同時存活的搜尋 session；每個身分最多 2 個，匿名模式每個來源網段最多 20 個；30 分鐘期限與 20 輪上限保留 |
-| 請求限速 | APISIX 每來源 IP 每秒 3 次、burst 12；防爬外層另有全站／IP 連線和速率限制 |
+| 請求限速 | APISIX 每來源 IP 每秒 3 次、burst 12；匿名模式的 API 改為每個來源網段每秒 10 次、burst 40；防爬外層另有全站／IP 連線和速率限制 |
 | 計數故障 | Redis 不可用時拒絕受配額控制的請求，沒有無限使用的降級路徑 |
 
 上述額度是初始範例，可由單一設定檔調整。設定必須滿足訪客個人額度低於帳號額度、
 各個人額度不大於對應共用池、兩個池相加不超過全站額度；匿名模式則為個人不大於網段、
-網段不大於全站。匿名模式的 session 建立另有 `session_per_network`（預設 40）與
+網段的四倍不大於全站，也就是一個網段最多用掉全站的四分之一。匿名模式的 session 建立另有 `session_per_network`（預設 40）與
 `session_global`（預設 1,000），與 `session_limit` 共用 `session_window_seconds`，
-且須滿足 `session_limit` ≤ `session_per_network` ≤ `session_global`；登入模式不接受這兩個欄位。
+且須滿足 `session_limit` ≤ `session_per_network`、`session_per_network` × 4 ≤ `session_global`；
+登入模式不接受這兩個欄位。
 
 每條規則可用自己的視窗：`quota_individual_window_seconds`、
 `quota_network_window_seconds`、`quota_pool_window_seconds`、
@@ -276,24 +277,31 @@ cookie 後，同一張通行證只會換回**同一個身分與同一組計數**
 
 網段取自 nginx 已接受的來源位址：外層 Nginx 只從 `trusted_proxy_cidrs` 中的代理接受
 `X-Real-IP`，再以自己的 `$remote_addr` 覆寫轉送給 APISIX；APISIX 只信任 `public-edge`。
-瀏覽器送來的 `X-Real-IP`、`X-Forwarded-For`、`Forwarded` 都不會被採用。IPv4 取 /24，
-IPv6 取 /56，IPv4-mapped IPv6 視為 IPv4。
+瀏覽器送來的 `X-Real-IP`、`X-Forwarded-For`、`Forwarded` 都不會被採用。IPv4 取 /24；
+IPv6 取 /48，也就是一個機構或家庭通常分到的整段位址；IPv4-mapped IPv6 與 6to4
+（`2002::/16`）位址視為其中所含 IPv4 的 /24。
+
+每個網段的額度不得超過全站額度的四分之一（turn 與 session 建立都是），所以至少要四個
+網段才能用光全站額度。匿名模式的 API 請求限速也以網段計算：同一個 /48 換再多位址仍只算
+一處。外層 Nginx 的速率與連線上限仍以單一位址計算，因為同一網段可能是整間學校或公司，
+以網段限制連線會讓 NAT 後的使用者互相擠掉；網段層級的公平由額度與 APISIX 限速負責。
 
 網站收到的網段標頭契約如下，三種模式都會送出：
 
 | 項目 | 內容 |
 |---|---|
 | 名稱 | `X-Depositar-Client-Network`，恰好一個 |
-| 值 | 正規 CIDR，例如 `203.0.113.0/24`、`2001:db8:abcd:1200::/56`；與 Python `str(ipaddress.ip_network(value, strict=True))` 的結果相同，最多 64 字元 |
+| 值 | 正規 CIDR，只能是 IPv4 /24 或 IPv6 /48（6to4 改以 IPv4 /24 表示），例如 `203.0.113.0/24`、`2001:db8:abcd::/48`；與 Python `str(ipaddress.ip_network(value, strict=True))` 的結果相同，最多 64 字元 |
 | 設定者 | 只有 APISIX 身分銜接程式，在清除瀏覽器標頭之後設定；含 `/api/access`、`/api/session`、`/api/turn`、`/api/overview` |
-| 可信條件 | 只在同一請求的入口金鑰驗證通過時採用 |
+| 可信條件 | 只在同一請求的入口金鑰驗證通過時採用；匿名模式缺少這個標頭、格式或前綴長度不符時，網站回 401 |
 
 ### 剩下的風險
 
 - **解挑戰很便宜。** 目前 Anubis 難度為 2，一般電腦不到一秒就能解完。每解一次就有新的
   訪客身分，所以個人額度不是安全邊界；真正的上限是網段與全站額度。
 - **網段不等於一個人。** 同一學校、公司或行動網路 NAT 後的人共用 60 次；擁有大量 /24
-  或 IPv6 位址（一個 /48 就含 256 個 /56）的攻擊者能繞過網段額度。
+  或多個 IPv6 /48 的攻擊者能繞過網段額度，只受全站額度限制。外層 Nginx 以單一位址限速，
+  同一個 /48 內輪換位址可以避開那一層，但避不開網段額度與 APISIX 的網段限速。
 - **session 名額有限。** 網站最多同時保存 1,000 個 session，每個來源網段最多 20 個，
   所以單一網段解再多挑戰也只能占 20 個；網站沒有空位時回 `session_capacity`，入口退回
   這次建立的計數。擁有 50 個以上網段的攻擊者仍能占滿全部名額，直到 session 在 30 分鐘後

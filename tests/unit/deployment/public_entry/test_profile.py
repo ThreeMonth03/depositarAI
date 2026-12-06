@@ -785,6 +785,30 @@ class PublicEntryTests(unittest.TestCase):
         login = login["assets"]
         self.assertIn("DEPOSITAR_OIDC_CLIENT_SECRET", login["apisix-start.sh"])
 
+    def test_anonymous_api_requests_are_rate_limited_per_network(self):
+        config = edge.validate_public_entry_config(self.anonymous_raw())
+        routes = {
+            route["id"]: route
+            for route in edge.render_public_entry(config)["apisix_routes"][
+                "routes"
+            ]
+        }
+        for identifier, route in routes.items():
+            limit = route["plugins"]["limit-req"]
+            with self.subTest(route=identifier):
+                if identifier.startswith("public-"):
+                    self.assertEqual(
+                        (limit["key"], limit["rate"], limit["burst"]),
+                        ("remote_addr", 3, 12),
+                    )
+                else:
+                    # The adapter sets the network before this access phase.
+                    self.assertEqual(
+                        (limit["key"], limit["rate"], limit["burst"]),
+                        ("http_x_depositar_client_network", 10, 40),
+                    )
+                self.assertFalse(limit["allow_degradation"])
+
     def test_anonymous_mode_rejects_login_settings_and_needs_a_challenge(self):
         for extra, code in (
             ({"oidc_issuer": self.raw["oidc_issuer"]}, "anonymous_oidc"),
@@ -812,6 +836,8 @@ class PublicEntryTests(unittest.TestCase):
                 {"session_limit": 50, "session_per_network": 45},
                 "session_limits_invalid",
             ),
+            # One network may start at most a quarter of the site's sessions.
+            ({"session_global": 159}, "session_limits_invalid"),
         ):
             with (
                 self.subTest(extra=extra),
@@ -859,12 +885,15 @@ class PublicEntryTests(unittest.TestCase):
                 "quota_individual_window_seconds": 7200,
             },
             {"quota_per_guest": 60},
+            # One network may use up to a quarter of the site's turns.
+            {"quota_per_network": 75},
         )
         for extra in accepted:
             with self.subTest(accepted=extra):
                 edge.validate_public_entry_config(self.anonymous_raw(**extra))
         for extra in (
             {"quota_per_guest": 61},
+            {"quota_per_network": 76},
             {"quota_per_network": 301},
             {"quota_per_network": 10, "quota_per_guest": 20},
             {

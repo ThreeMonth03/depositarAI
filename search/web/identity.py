@@ -18,9 +18,13 @@ from .sessions import SessionError
 QUOTA_NONCE = b"x-depositar-quota-nonce"
 QUOTA_REFUND = "X-Depositar-Quota-Refund"
 # The source network the entrance counts a request under, in canonical CIDR
-# form such as 203.0.113.0/24 or 2001:db8:abcd:1200::/56. The entrance drops
-# any browser copy, so only an edge-authenticated request is trusted with it.
+# form such as 203.0.113.0/24 or 2001:db8:abcd::/48. The entrance drops any
+# browser copy, so only an edge-authenticated request is trusted with it.
 CLIENT_NETWORK = NETWORK_HEADER.lower().encode("ascii")
+# The entrance reports an IPv4 /24 or an IPv6 /48; it reports a 6to4 address
+# as the IPv4 network it carries.
+NETWORK_PREFIXES = {4: 24, 6: 48}
+SIX_TO_FOUR = ipaddress.ip_network("2002::/16")
 # The principal kinds each public entrance mode admits; only "mixed" offers
 # a login to its guests.
 PUBLIC_MODES = {
@@ -33,11 +37,12 @@ PUBLIC_MODES = {
 def client_network(headers):
     """Return the entrance's canonical source network, or None without one.
 
-    The entrance chooses the prefix length; this only requires one exact,
-    canonical network so equal networks always yield equal keys.
+    Only one exact, canonical network of the entrance's prefix lengths is
+    accepted, so equal networks always yield equal keys.
 
     :param headers: raw ASGI request headers of an edge-authenticated call.
-    :raises ValueError: for a repeated, oversized or non-canonical value.
+    :raises ValueError: for a repeated, oversized or non-canonical value, or
+        one the entrance never reports.
     """
     values = [
         value for name, value in headers if name.lower() == CLIENT_NETWORK
@@ -47,8 +52,13 @@ def client_network(headers):
     if len(values) != 1 or len(values[0]) > 64:
         raise ValueError("invalid client network")
     text = values[0].decode("ascii")
-    if str(ipaddress.ip_network(text, strict=True)) != text:
+    network = ipaddress.ip_network(text, strict=True)
+    if str(network) != text:
         raise ValueError("non-canonical client network")
+    if network.prefixlen != NETWORK_PREFIXES[network.version] or (
+        network.version == 6 and network.subnet_of(SIX_TO_FOUR)
+    ):
+        raise ValueError("unexpected client network")
     return text
 
 
@@ -150,6 +160,10 @@ class EdgeIdentity:
                 values[b"x-depositar-window-seconds"], 60, 604800
             )
             network = client_network(headers)
+            # The guest-only entrance counts every request by network, so
+            # one without it was not counted as the entrance intends.
+            if network is None and mode == "anonymous":
+                raise ValueError("missing client network")
         except (UnicodeError, ValueError):
             raise SessionError(401, "authentication_required") from None
         return AccessIdentity(principal, mode, turns, window, network)

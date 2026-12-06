@@ -66,8 +66,10 @@ local function ipv4_network(value)
         math.floor(value / 65536) % 256, math.floor(value / 256) % 256)
 end
 
--- The client's source network: IPv4 /24 or IPv6 /56, in the compressed text
--- form of RFC 5952. The address is nginx's remote_addr, which realip takes
+-- The client's source network: IPv4 /24 or IPv6 /48, in the compressed text
+-- form of RFC 5952. A /48 is one site's usual allocation, so its 65,536 /64s
+-- count as one place. IPv4-mapped and 6to4 addresses count as the IPv4
+-- network they carry. The address is nginx's remote_addr, which realip takes
 -- only from the trusted edge's X-Real-IP; browser headers never reach it.
 local function client_network(address)
     local value = ipmatcher.parse_ipv4(address)
@@ -77,9 +79,13 @@ local function client_network(address)
     if words[1] == 0 and words[2] == 0 and words[3] == 65535 then
         return ipv4_network(words[4])
     end
+    if math.floor(words[1] / 65536) == 0x2002 then
+        return ipv4_network(words[1] % 65536 * 65536
+            + math.floor(words[2] / 65536))
+    end
     local groups = {math.floor(words[1] / 65536), words[1] % 65536,
-        math.floor(words[2] / 65536), math.floor(words[2] / 256) % 256 * 256}
-    -- At least four zero groups end the prefix, more than any zero run in
+        math.floor(words[2] / 65536)}
+    -- At least five zero groups end the prefix, more than any zero run in
     -- front of them, so only that tail is written as "::".
     local last = 0
     for index, group in ipairs(groups) do
@@ -87,7 +93,7 @@ local function client_network(address)
     end
     local parts = {}
     for index = 1, last do parts[index] = string.format("%x", groups[index]) end
-    return table.concat(parts, ":") .. "::/56"
+    return table.concat(parts, ":") .. "::/48"
 end
 
 -- Anubis signs "header.payload", and the payload names one solved challenge.

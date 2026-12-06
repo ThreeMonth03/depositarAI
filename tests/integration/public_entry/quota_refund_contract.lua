@@ -179,7 +179,7 @@ reused = 0
 -- The guest-only mode also reserved its source network's count: each request
 -- releases its own network's key, each rule in the number of its own window.
 local anonymous = assert(json.decode(os.getenv("DEPOSITAR_TEST_ANONYMOUS_REFUND_CONF")))
-for _, network in ipairs({"203.0.113.0/24", "2001:db8:abcd:1200::/56"}) do
+for _, network in ipairs({"203.0.113.0/24", "2001:db8:abcd::/48"}) do
     -- Here the global rule counts in 10-minute windows, the others hourly.
     local global = "global:" .. bucket .. ":120003"
     local ctx = {var = request_var("20000", network)}

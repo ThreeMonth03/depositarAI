@@ -141,6 +141,14 @@ ANONYMOUS_LIMITS = {
 }
 
 
+# One source network may use at most this fraction of a site-wide budget,
+# so a few networks cannot exhaust it for everyone else.
+NETWORK_SHARE = 4
+# Request rate per source network on the anonymous API routes. A network is
+# a whole /24 or /48 site, so it gets more room than one address does.
+NETWORK_RATE = {"rate": 10, "burst": 40}
+
+
 class PublicEntryError(ValueError):
     """Closed diagnostics: never interpolate secret or operator input bytes."""
 
@@ -336,9 +344,10 @@ def _validate_quota_limits(value, access_mode):
     if access_mode == "anonymous":
         guest = limit("quota_per_guest", "individual")
         network = limit("quota_per_network", "network")
+        share = (network[0] * NETWORK_SHARE, network[1])
         _require(
             _fits(guest, network)
-            and _fits(network, total)
+            and _fits(share, total)
             and _fits(guest, total),
             "network_limits_invalid",
         )
@@ -346,7 +355,11 @@ def _validate_quota_limits(value, access_mode):
             limits.get(name, PublicEntryConfig.session_limit)
             for name in ("session_limit", "session_per_network")
         ] + [limits["session_global"]]
-        _require(sessions == sorted(sessions), "session_limits_invalid")
+        _require(
+            sessions == sorted(sessions)
+            and sessions[1] * NETWORK_SHARE <= sessions[2],
+            "session_limits_invalid",
+        )
         return
     account = limit("quota_per_account", "individual")
     _require(_fits(account, total), "limits_invalid")
@@ -885,6 +898,13 @@ def _render_apisix_routes(config):
                 "rate": 3,
                 "burst": 12,
                 "key": "remote_addr",
+                # Every address of an IPv6 /48 is one place to the quota, so
+                # the guest-only API limits that place, not each address.
+                **(
+                    {**NETWORK_RATE, "key": "http_x_depositar_client_network"}
+                    if authenticated and config.access_mode == "anonymous"
+                    else {}
+                ),
                 "nodelay": True,
                 "allow_degradation": False,
                 "rejected_code": 429,

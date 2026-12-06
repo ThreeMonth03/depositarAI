@@ -114,17 +114,17 @@ refused(send("/api/session"), "session status without guest")
 local spoofed = {
     ["X-Real-IP"] = "198.51.100.7", ["X-Forwarded-For"] = "198.51.100.8",
     ["Forwarded"] = "for=198.51.100.9",
-    ["X-Depositar-Client-Network"] = {"192.0.2.0/24", "2001:db8::/56"},
+    ["X-Depositar-Client-Network"] = {"192.0.2.0/24", "2001:db8::/48"},
 }
 for _, case in ipairs({
     {8080, nil, "127.0.0.0/24", "/api/access", "GET", guest_a},
     {8081, "198.51.100.7", "198.51.100.0/24", "/api/access", "GET", guest_a},
     {8081, "198.51.100.7", "198.51.100.0/24", "/api/turn", "POST", anubis(pass_a)},
-    {8081, "2001:db8:abcd:12ff::1", "2001:db8:abcd:1200::/56", "/api/access", "GET",
+    {8081, "2001:db8:abcd:12ff::1", "2001:db8:abcd::/48", "/api/access", "GET",
         guest_a},
-    {8081, "2001:db8:abcd:12ff::1", "2001:db8:abcd:1200::/56", "/api/overview", "POST",
+    {8081, "2001:db8:abcd:12ff::1", "2001:db8:abcd::/48", "/api/overview", "POST",
         anubis(pass_a)},
-    {8081, "2001:db8:abcd:12ff::1", "2001:db8:abcd:1200::/56", "/api/session", "POST",
+    {8081, "2001:db8:abcd:12ff::1", "2001:db8:abcd::/48", "/api/session", "POST",
         anubis(pass_a)},
 }) do
     local label = case[4] .. " from " .. case[3]

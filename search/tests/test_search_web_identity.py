@@ -11,7 +11,7 @@ import unittest
 from unittest.mock import patch
 
 from search.tests.asgi_client import ASGITestClient
-from search.tests.public_entry.networks import CLIENT_NETWORKS, NON_CANONICAL
+from search.tests.public_entry.networks import CLIENT_NETWORKS, REFUSED
 
 from search.tests.web_support import FakeUpstream, ORIGIN, SETTINGS
 from search.trace.contract import NOTICE_VERSION
@@ -38,6 +38,12 @@ def public_headers(*, kind="user", subject=ALICE, mode="login_required"):
         "X-Depositar-Access-Mode": mode,
         "X-Depositar-Turn-Limit": "10",
         "X-Depositar-Window-Seconds": "86400",
+        # The guest-only entrance always reports the source network.
+        **(
+            {"X-Depositar-Client-Network": "192.0.2.0/24"}
+            if mode == "anonymous"
+            else {}
+        ),
     }
 
 
@@ -82,12 +88,16 @@ class ClientNetworkContractTests(unittest.TestCase):
                     for name, value in public_headers(
                         kind="guest", mode="anonymous"
                     ).items()
+                    if name != "X-Depositar-Client-Network"
                 ]
                 access = identity.authenticate(headers + header)
                 self.assertEqual(access.network, network)
+                # The guest-only entrance must report the network.
+                with self.assertRaises(SessionError):
+                    identity.authenticate(headers)
 
-    def test_non_canonical_networks_are_refused(self):
-        for value in NON_CANONICAL:
+    def test_other_networks_are_refused(self):
+        for value in REFUSED:
             with (
                 self.subTest(value=value),
                 self.assertRaises(ValueError),
@@ -567,7 +577,7 @@ class PublicIdentityHTTPTests(unittest.TestCase):
         for subject, network in (
             (ALICE, "203.0.113.0/24"),
             (BOB, "203.0.113.0/24"),
-            (ALICE, "2001:db8:abcd:1200::/56"),
+            (ALICE, "2001:db8:abcd::/48"),
             (BOB, None),
         ):
             token, headers = owners[subject]
@@ -600,8 +610,9 @@ class PublicIdentityHTTPTests(unittest.TestCase):
         for headers in (
             [(network, "203.0.113.7/24")],
             [(network, "203.0.113.0")],
-            [(network, "2001:DB8::/56")],
-            [(network, "2001:0db8::/56")],
+            [(network, "2001:DB8::/48")],
+            [(network, "2001:0db8::/48")],
+            [(network, "2001:db8::/56")],
             [(network, "203.0.113.0/24 ")],
             [(network, "example.test/24")],
             [(network, "1" * 65)],
