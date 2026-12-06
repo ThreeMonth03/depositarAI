@@ -49,7 +49,7 @@ def oci_archive(path, role="web", *, mutate=None, architecture="amd64"):
     layer = layer.getvalue()
     labels = {
         "org.opencontainers.image.revision": REVISION,
-        "io.depositar.ai.public-entry.version": "3",
+        "io.depositar.ai.public-entry.version": "4",
         **(
             {"io.depositar.ai.conversation.version": "11"}
             if role == "web"

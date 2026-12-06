@@ -134,8 +134,8 @@ class PublicEntryUpdatesTests(unittest.TestCase):
                 if image in (OLD, NEW)
                 else host.FRONTEND_CAPABILITY: "1"
                 if image in (FRONT, NEW_FRONT)
-                else "3",
-                host.CAPABILITY: "3",
+                else "4",
+                host.CAPABILITY: "4",
                 host.CONVERSATION_CAPABILITY: "11",
             },
         }

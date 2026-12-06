@@ -28,9 +28,10 @@ from search.operations.shared import private_io
 IMAGE = re.compile(r"sha256:[0-9a-f]{64}\Z")
 RELEASE = re.compile(r"depositar-ai-release-[0-9a-f]{12}-[0-9a-f]{12}\Z")
 CAPABILITY = "io.depositar.ai.public-entry.version"
-# Version 3 websites prove busy turns, so the entrance can return their
-# quota; older ones would leave every automatic busy retry counted.
-CAPABILITY_VERSION = "3"
+# Version 4 websites know the guest-only "anonymous" mode, which older ones
+# refuse on every request; since version 3 they prove busy turns, so the
+# entrance can return their quota.
+CAPABILITY_VERSION = "4"
 FRONTEND_CAPABILITY = "io.depositar.ai.frontend.version"
 CONVERSATION_CAPABILITY = "io.depositar.ai.conversation.version"
 

@@ -141,7 +141,7 @@ class Runner:
                 + (["SOURCE_REVISION=" + FRONT] if web else []),
                 "Labels": {
                     "org.opencontainers.image.revision": FRONT,
-                    "io.depositar.ai.public-entry.version": "3",
+                    "io.depositar.ai.public-entry.version": "4",
                     **(
                         {"io.depositar.ai.conversation.version": "11"}
                         if web
@@ -526,6 +526,9 @@ class FrontendCheckTests(unittest.TestCase):
             ("web", "io.depositar.ai.conversation.version", None),
             ("web", "io.depositar.ai.conversation.version", 11),
             ("web", "io.depositar.ai.public-entry.version", None),
+            # A version 3 website refuses the guest-only entrance mode.
+            ("web", "io.depositar.ai.public-entry.version", "3"),
+            ("web-nginx", "io.depositar.ai.public-entry.version", "3"),
             ("web-nginx", "io.depositar.ai.frontend.version", None),
             ("web-nginx", "org.opencontainers.image.revision", "f" * 40),
         ):

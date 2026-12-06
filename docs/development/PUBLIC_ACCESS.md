@@ -245,8 +245,8 @@ HTTPS 入口的流量保護與聯絡方式。
 
 匿名模式沒有共用池：所有請求都是訪客，訪客池只會重複全站規則。
 入口對網站如實報告 `anonymous`；網站只接受訪客身分，`/api/access` 不提供登入或登出
-連結，額度提示只說明等待時間，不建議登入。網站映像必須由包含匿名模式的 revision 建置；
-較舊的映像同樣標示版本 3，入口無法分辨，但它會以 401 拒絕所有匿名請求，不會放行。
+連結，額度提示只說明等待時間，不建議登入。網站映像須為版本 4；入口拒絕較舊的映像，
+因為它們不認得 `anonymous`。
 
 ### 新身分必須來自剛通過的挑戰
 
@@ -390,10 +390,11 @@ docker image inspect --format '{{.Id}}' "depositar-public-web-nginx:$revision"
 ```
 
 記下兩個 `sha256:<64 hex>` image ID。BFF 必須有
-`io.depositar.ai.public-entry.version=3`；前端必須同時有該版本 3 與
+`io.depositar.ai.public-entry.version=4`；前端必須同時有該版本 4 與
 `io.depositar.ai.frontend.version=1`，兩者來源 revision label 必須相同。
-版本 3 的 BFF 會證明 busy 的 turn，入口才能退回額度；前端也依此自動重送 busy。
-舊 BFF／前端不相容，不混用映像。由先前來源準備的入口不能直接換成版本 3 的映像，
+版本 4 的網站認得只有訪客的 `anonymous` 模式；自版本 3 起，BFF 會證明 busy 的 turn，
+入口才能退回額度，前端也依此自動重送 busy。
+舊 BFF／前端不相容，不混用映像。由先前來源準備的入口不能直接換成版本 4 的映像，
 更新命令會拒絕；已封存的舊入口需另行安排設定遷移，並保留 `redis-data/`。
 各規則改用自己的視窗標頭後，APISIX 路由與啟動腳本也不同，先前來源準備的入口同樣
 須重新準備，不能只換網站映像。
