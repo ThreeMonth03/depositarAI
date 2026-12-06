@@ -4,6 +4,7 @@ import asyncio
 import copy
 from dataclasses import replace
 import json
+import logging
 from pathlib import Path
 import tempfile
 import threading
@@ -11,7 +12,12 @@ import time
 import unittest
 from unittest.mock import patch
 
-from search.api.conversation.contract import TurnRequest
+from search.api.conversation.contract import (
+    BrowserTurnResponse,
+    SearchState,
+    TurnPlan,
+    TurnRequest,
+)
 from search.api.conversation.engine import ConversationEngine
 from search.api.shared.config import Settings
 from search.tests.asgi_client import ASGITestClient
@@ -21,6 +27,7 @@ from search.tests.test_search_web_identity import public_headers
 from search.tests.web_support import FakeUpstream, ORIGIN, SETTINGS
 from search.trace.contract import NOTICE_VERSION, validate_event
 from search.trace.limits import TraceLimits
+from search.reranker.contract import RELEVANCE_FLOOR, rank_scores
 from search.trace.store import TraceStore
 from search.web.app import create_app
 from search.web.sessions import Sessions
@@ -68,11 +75,30 @@ class MemorySink:
         }
 
 
-class EngineUpstream:
+def event_plan(sink):
+    return sink.events[-1]["execution"]["plan"]
+
+
+class RecordingHandler(logging.Handler):
     def __init__(self):
+        super().__init__(logging.DEBUG)
+        self.messages = []
+
+    def emit(self, record):
+        self.messages.append(record.getMessage())
+
+
+class EngineUpstream:
+    def __init__(self, *, rerank_enabled=False):
         self.backend = ConversationFixture()
         self.engine = ConversationEngine(
-            Settings("b" * 40, "b" * 64, Path("/catalog"), Path("/unused")),
+            Settings(
+                "b" * 40,
+                "b" * 64,
+                Path("/catalog"),
+                Path("/unused"),
+                rerank_enabled=rerank_enabled,
+            ),
             self.backend,
         )
         self.number = 0
@@ -217,7 +243,7 @@ class ConsentedWebsiteTests(unittest.TestCase):
         self.assertEqual(self.sessions.items, {})
         self.assertEqual(self.sink.events, [])
 
-    def test_two_legacy_turns_preserve_actual_whitelisted_evidence(self):
+    def test_two_turns_replay_from_their_executed_plans(self):
         client = self.start(EngineUpstream())
         value, headers = self.session(client)
         self.assertEqual(self.turn(client, headers).status_code, 200)
@@ -234,8 +260,28 @@ class ConsentedWebsiteTests(unittest.TestCase):
         self.assertEqual(second["state_after"]["time"]["start"], "2023")
         self.assertEqual(second["state_after"]["formats"], formats(["CSV"]))
         self.assertEqual(second["input"]["query"], "改2023年")
-        self.assertEqual(second["execution"]["kind"], "legacy_conditions")
+        for event in (first, second):
+            self.assertEqual(3, event["trace_version"])
+            self.assertEqual("condition_edits", event["execution"]["kind"])
+            plan = TurnPlan.model_validate(event["execution"]["plan"])
+            replayed = plan.apply(
+                SearchState.model_validate(event["state_before"])
+            )
+            self.assertEqual(event["state_after"], replayed.model_dump())
+        edit = second["execution"]["plan"]
+        self.assertEqual(
+            ("refine", "set", "keep"),
+            (edit["action"], edit["time_op"], edit["formats"]),
+        )
         search = second["output"]["search"]
+        # This fixture's reranker reports an order without scores.
+        self.assertIsNone(search["relevant_count"])
+        self.assertEqual(
+            [None] * len(search["cards"]),
+            [card["rerank_score"] for card in search["cards"]],
+        )
+        self.assertIn("reranker_scores", second["unavailable_trace"])
+        self.assertNotIn("executed_plan", second["unavailable_trace"])
         self.assertEqual(search["cards"][0]["rank"], 1)
         self.assertIn("unknown_condition_results_retained", search["warnings"])
         self.assertEqual(second["upstream_request_id"], "upstream-2")
@@ -248,6 +294,63 @@ class ConsentedWebsiteTests(unittest.TestCase):
         self.sessions.get(value["token"]).state.formats.include.clear()
         self.assertEqual(first["state_after"]["formats"], formats(["CSV"]))
         self.assertTrue(second["capture"]["complete"])
+
+    def test_reranker_scores_and_plan_reach_the_trace_not_the_browser(
+        self,
+    ):
+        upstream = EngineUpstream(rerank_enabled=True)
+        original = upstream.backend.call
+
+        async def scored(operation, payload, timeout):
+            if operation == "rerank":
+                # Only the first passage reaches the relevance floor.
+                return rank_scores(
+                    [
+                        5.0 if i == 0 else RELEVANCE_FLOOR - 1 - i
+                        for i in range(len(payload["passages"]))
+                    ]
+                )
+            return await original(operation, payload, timeout)
+
+        upstream.backend.call = scored
+        client = self.start(upstream)
+        _, headers = self.session(client)
+        root, records = logging.getLogger(), RecordingHandler()
+        self.addCleanup(root.setLevel, root.level)
+        self.addCleanup(root.removeHandler, records)
+        root.addHandler(records)
+        root.setLevel(logging.DEBUG)
+        response = self.turn(client, headers, query="氣候 sentinel-q")
+        logging.getLogger("search.web").debug("capture-control")
+        self.assertEqual(response.status_code, 200, response.text)
+        # Neither the query, the plan nor a score reaches ordinary logs.
+        logged = "\n".join(records.messages)
+        self.assertIn("capture-control", logged)
+        for secret in ("sentinel-q", "new_search", "5.0", "rerank_score"):
+            self.assertNotIn(secret, logged)
+        result = response.json()["result"]
+        self.assertNotIn("plan", result)
+        self.assertNotIn("rerank_scores", result["search"])
+        self.assertEqual(1, result["search"]["relevant_count"])
+        # Release acceptance reads the browser reply with this model.
+        self.assertEqual(
+            "ok", BrowserTurnResponse.model_validate(result).status
+        )
+        for leaked in (
+            {**result, "plan": event_plan(self.sink)},
+            {**result, "search": {**result["search"], "rerank_scores": None}},
+        ):
+            with self.assertRaisesRegex(ValueError, "trace-only field"):
+                BrowserTurnResponse.model_validate(leaked)
+        event = validate_event(self.sink.events[0])
+        search = event["output"]["search"]
+        scores = [card["rerank_score"] for card in search["cards"]]
+        self.assertEqual(5.0, scores[0])
+        self.assertTrue(all(score < RELEVANCE_FLOOR for score in scores[1:]))
+        self.assertEqual(1, search["relevant_count"])
+        self.assertEqual("new_search", event["execution"]["plan"]["action"])
+        self.assertNotIn("reranker_scores", event["unavailable_trace"])
+        self.assertIn("reranker_complete_order", event["unavailable_trace"])
 
     def test_real_writer_round_trip_keeps_default_payload_absent(self):
         with tempfile.TemporaryDirectory() as temporary:

@@ -1,0 +1,123 @@
+"""Trace event versions: what each accepts, and replay of version 3."""
+
+import copy
+import unittest
+
+from search.trace.contract import TRACE_VERSION, validate_event
+from tests.unit.trace.fixtures import event, event_v3
+
+
+class EventVersionTests(unittest.TestCase):
+    def test_producers_write_three_and_readers_keep_two(self):
+        self.assertEqual(3, TRACE_VERSION)
+        for value in (event(1), event(2), event_v3(1), event_v3(2, score=4.5)):
+            with self.subTest(version=value["trace_version"]):
+                self.assertEqual(value, validate_event(copy.deepcopy(value)))
+
+    def test_unknown_or_mistyped_versions_are_rejected(self):
+        for version in (None, True, 1, 4, "3", 3.0):
+            value = event_v3()
+            if version is None:
+                value.pop("trace_version")
+            else:
+                value["trace_version"] = version
+            with self.subTest(version=version):
+                with self.assertRaisesRegex(ValueError, "trace_version"):
+                    validate_event(value)
+
+    def test_each_version_keeps_its_own_execution_record(self):
+        old, new = event(1), event_v3(1)
+        old["execution"], new["execution"] = new["execution"], old["execution"]
+        for value in (old, new):
+            with self.subTest(version=value["trace_version"]):
+                with self.assertRaises(ValueError):
+                    validate_event(value)
+
+
+class ReplayTests(unittest.TestCase):
+    def test_a_committed_turn_must_equal_its_plan_applied(self):
+        changes = {
+            "missing-plan": lambda v: v["execution"].update(plan=None),
+            "other-year": lambda v: v["execution"]["plan"]["time"].update(
+                start="2022-01-01", end="2022-12-31"
+            ),
+            "kept-topic-dropped": lambda v: v["state_after"].update(
+                topic="other"
+            ),
+            "output-state": lambda v: v["output"]["state"].update(
+                topic="other"
+            ),
+            "clarify-plan": lambda v: v["execution"].update(
+                plan={
+                    **v["execution"]["plan"],
+                    "action": "clarify",
+                    "topic": None,
+                    "time_op": "keep",
+                    "time": None,
+                    "formats": "keep",
+                    "reason": "missing_topic",
+                }
+            ),
+        }
+        for name, change in changes.items():
+            value = event_v3(2)
+            change(value)
+            with (
+                self.subTest(change=name),
+                self.assertRaisesRegex(
+                    ValueError, "trace_replay_mismatch|trace_plan_missing"
+                ),
+            ):
+                validate_event(value)
+
+    def test_an_uncommitted_turn_leaves_the_state_unchanged(self):
+        value = event_v3(2)
+        value["output"].update(
+            status="clarification_required",
+            reason="ambiguous_time",
+            search=None,
+            state=copy.deepcopy(value["state_before"]),
+        )
+        value["state_after"] = copy.deepcopy(value["state_before"])
+        value["execution"]["plan"] = None
+        validate_event(value)
+        value["state_after"]["topic"] = "changed"
+        with self.assertRaisesRegex(ValueError, "trace_replay_mismatch"):
+            validate_event(value)
+
+
+class ScoreTests(unittest.TestCase):
+    def test_scores_cover_every_card_and_match_relevance(self):
+        validate_event(event_v3(1, score=-2.0))
+        changes = {
+            "count-disagrees": (
+                lambda s: s.update(relevant_count=0),
+                "trace_scores_invalid",
+            ),
+            "partial": (
+                lambda s: s["cards"].append(
+                    {**s["cards"][0], "rank": 2, "rerank_score": None}
+                ),
+                "trace_scores_invalid",
+            ),
+            "not-a-number": (
+                lambda s: s["cards"][0].update(rerank_score=float("nan")),
+                "finite",
+            ),
+            "infinite": (
+                lambda s: s["cards"][0].update(rerank_score=float("inf")),
+                "finite",
+            ),
+        }
+        for name, (change, message) in changes.items():
+            value = event_v3(1, score=4.0)
+            change(value["output"]["search"])
+            with (
+                self.subTest(change=name),
+                self.assertRaisesRegex(ValueError, message),
+            ):
+                validate_event(value)
+
+
+if __name__ == "__main__":
+    unittest.main()

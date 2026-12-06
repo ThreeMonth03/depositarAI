@@ -20,11 +20,30 @@ from .contract import (
 )
 
 
+# No capture holds these. Per-card reranker scores come only from version 3
+# traces, so they are listed unless every captured card has one.
 TRACE_LIMITS = [
     "branch_candidates_and_scores",
     "rrf_candidate_order_and_scores",
-    "reranker_scores_and_complete_order",
+    "reranker_complete_order",
 ]
+
+
+def _scored(card):
+    score = card.get("rerank_score") if type(card) is dict else None
+    return type(score) in (int, float)
+
+
+def _trace_limits(capture):
+    cards = []
+    for case in capture["cases"]:
+        for turn in case["turns"]:
+            result = turn.get("response", {}).get("result")
+            search = result.get("search") if type(result) is dict else None
+            if type(search) is dict and type(search.get("cards")) is list:
+                cards.extend(search["cards"])
+    scored = bool(cards) and all(_scored(card) for card in cards)
+    return TRACE_LIMITS + ([] if scored else ["reranker_scores"])
 
 
 def _source_evidence(source, expected):
@@ -418,7 +437,7 @@ def evaluate(capture, plan=None):
         },
         "cases": reports,
         "topical_relevance": "not_evaluated",
-        "unavailable_trace": TRACE_LIMITS,
+        "unavailable_trace": _trace_limits(capture),
     }
     if plan is not None:
         report["plan_sha256"] = plan_digest(plan)

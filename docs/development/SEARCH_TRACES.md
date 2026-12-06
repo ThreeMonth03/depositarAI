@@ -2,7 +2,7 @@
 
 在需要核對多輪搜尋時，先由維護者配置私有保存目錄，再由測試者於新搜尋前明確選擇
 提供測試紀錄。未配置目錄或未選擇時，搜尋照常執行，不保存提問、state 或結果內容。
-此功能使用現有搜尋入口；SQL 事件目前僅有人工契約 fixture，沒有 SQL 執行入口。
+此功能使用現有搜尋入口。
 
 ## 告知與選擇
 
@@ -10,14 +10,16 @@
 同意的對話；重設、登出或搜尋到期會清除瀏覽器記憶體中的選擇。沒有 localStorage
 或以測試 ID 取代身分驗證的查詢入口。
 
-紀錄包含原提問、前後搜尋條件與待澄清文字、實際 parsed／applied 條件、卡片 ID
-與順序、卡片標題／格式／涵蓋日期、警告、狀態／原因、時間脈絡、耗時及可取得的
-來源版本。每個測試 ID 另行隨機產生，與登入憑證和搜尋 token 無關；它是關聯標籤，
+紀錄包含原提問、前後搜尋條件與待澄清文字、本輪實際執行的條件操作（plan）、
+實際 parsed／applied 條件、卡片 ID 與順序、卡片標題／格式／涵蓋日期、
+`relevant_count` 與每張卡片的 reranker 分數、警告、狀態／原因、時間脈絡、耗時及
+可取得的來源版本。條件操作與分數只進紀錄，不回傳給瀏覽器。每個測試 ID 另行隨機產生，與登入憑證和搜尋 token 無關；它是關聯標籤，
 不代表完全匿名，也不賦予遠端讀取或刪除權限。
 
 不擷取 Cookie、token、認證 header、秘密配置、任意連線資訊或模型隱藏推理。
 原提問本身仍可能含敏感內容，測試者應避免輸入秘密；功能不承諾自動辨識並清除任意
-原文中的秘密。BFF 取不到的模型／runtime 配置身分與中間分數會明列 unavailable，
+原文中的秘密。BFF 取不到的模型／runtime 配置身分、分支候選與 RRF 分數、reranker 對全部候選的
+完整排序，以及 reranker 沒有回報的分數，都會明列 unavailable，
 不以本機常數推測遠端模型身分。`development` 等非 commit 標籤會記為未知來源；
 離線品質核對需要 BFF 與 backend 都提供可用的 40 碼來源 revision。
 
@@ -86,8 +88,11 @@ state 提交語意不因擷取失敗而改變。資料不會靜默截斷後標�
 ## 私有維護命令
 
 在有 OS 私有目錄存取權的維護環境，使用相同版本來源及其 Python 依賴執行。
-事件格式目前為 `trace_version: 2`（格式群組與逐項條件標籤）；第 1 版事件不會被
-改寫或重新解讀，需以產生它的版本來源檢視。
+事件格式目前為 `trace_version: 3`：在第 2 版（格式群組與逐項條件標籤）之外，
+記錄本輪執行的 plan、`relevant_count` 與卡片分數。第 3 版事件必須能重放：成功的
+一輪，前一輪 state 套用 plan 後必須等於本輪 state；其他結果不得改變 state，否則
+該輪記為 `projection_invalid`。保存期限內的第 2 版事件仍可讀取、匯出與核對；
+第 1 版事件不會被改寫或重新解讀，需以產生它的版本來源檢視。
 下例 ID 與 manifest 為合成佔位值，實際使用取得的測試 ID 與封存的 catalog digest。
 測試 ID 僅用來選取已驗證的 trace-owned 檔案；CLI 不接受任意待刪除路徑或跟隨
 symlink。命令只輸出狀態、隨機測試 ID 與計數等有限中繼資訊；原文與結果寫入
@@ -118,7 +123,7 @@ limits JSON。
 capture 工具，每個輸出 JSON 檔上限為 8 MiB；預設單輪上限為 1 MiB。若另行放大
 設定而超過匯出檔上限，命令明確失敗，不截斷資料。
 
-## 離線核對 legacy 品質
+## 離線核對品質
 
 先獨立寫出查詢及 expected 計畫，再明確提供與紀錄中的 catalog manifest 相符的
 sealed bundle。adapter 只從 bundle 的 `condition_metadata` 取來源證據，不拿
@@ -136,5 +141,5 @@ python3 scripts/search_traces.py quality --root /private/search-traces \
 quality 只接受從第 1 輪開始、最多 8 輪的完整連續前綴，以及對應的獨立計畫。
 有 unavailable、漏輪、版本不連續、缺漏或未 sealed 的紀錄會被拒絕；不會跳過 503
 重編輪次，也不把 20 輪任意拆開稱為同一段連續評測。每輪的 manifest 都必須配對。
-人工 SQL fixture 只驗共用 schema，不進 legacy evaluator；這些工具不建立 SQL
-executor，也不證明任意 SQL 語意、真模型品質或現役部署已驗收。
+第 2 版與第 3 版紀錄都可核對；第 2 版中只供人工契約 fixture 的 SQL 事件不進
+evaluator。這些工具不證明真模型品質或現役部署已驗收。
