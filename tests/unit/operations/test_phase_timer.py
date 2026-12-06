@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import unittest
 from unittest.mock import patch
 
@@ -47,6 +48,37 @@ class PhaseTimerTests(unittest.TestCase):
             work(1, scale=1)
         self.assertEqual(1, timings["work"]["count"])
         self.assertEqual(1, nested["work"]["count"])
+
+    def test_entering_times_setup_but_not_the_callers_body(self):
+        clock = [0.0]
+
+        @contextlib.contextmanager
+        def resource(cost, error=None):
+            clock[0] += cost
+            if error is not None:
+                raise error
+            yield "ready"
+            clock[0] += 7.0
+
+        with (
+            patch.object(phase_timer.time, "monotonic", lambda: clock[0]),
+            phase_timer.recording() as timings,
+        ):
+            with phase_timer.entering("setup", resource(1.5)) as value:
+                self.assertEqual("ready", value)
+                clock[0] += 100.0
+            with self.assertRaises(KeyError):
+                with phase_timer.entering("setup", resource(0.25, KeyError())):
+                    self.fail("failed setup entered the context")
+        self.assertEqual({"setup": {"count": 2, "ms": 1750}}, timings)
+
+    def test_generators_must_time_the_work_inside_them(self):
+        # A call returns a generator before any of its work has run.
+        def generator():
+            yield
+
+        with self.assertRaises(TypeError):
+            phase_timer.timed("work")(generator)
 
 
 if __name__ == "__main__":

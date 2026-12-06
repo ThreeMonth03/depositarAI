@@ -13,7 +13,7 @@ from unittest import mock
 
 from search.operations.config import GPUConfig, ProductConfig
 from search.operations.deployment import inference
-from search.operations.shared import private_io
+from search.operations.shared import phase_timer, private_io
 
 
 class ResidentModelFilesTests(unittest.TestCase):
@@ -107,6 +107,68 @@ class ResidentModelFilesTests(unittest.TestCase):
 
     def cached(self, stamp, **options):
         return inference._resident_models(self.config, stamp, **options)
+
+    def test_phase_timings_cover_verification_but_not_the_caller(self):
+        clock = [0.0]
+        original = inference._verify_model_file
+
+        def hashed(*arguments):
+            clock[0] += 1.0
+            return original(*arguments)
+
+        with (
+            mock.patch.object(phase_timer.time, "monotonic", lambda: clock[0]),
+            mock.patch.object(
+                inference, "_verify_model_file", side_effect=hashed
+            ) as verify_file,
+            phase_timer.recording() as timings,
+        ):
+            context = inference._verified_models(
+                self.config, include_embedding=True
+            )
+            clock[0] += 50.0
+            with context as (_, verify):
+                files = verify_file.call_count
+                clock[0] += 100.0
+            self.assertGreater(files, 0)
+            with self.cached(verify.file_identity_sha256):
+                clock[0] += 100.0
+        self.assertEqual(
+            {
+                "model_files": {"count": 1, "ms": files * 1000},
+                "model_files_resident": {"count": 1, "ms": files * 1000},
+            },
+            timings,
+        )
+
+        def changed(*_arguments):
+            clock[0] += 2.5
+            raise inference.InferenceError("inference_model_digest_changed")
+
+        for context, name in (
+            (lambda: inference._verified_models(self.config), "model_files"),
+            (
+                lambda: self.cached(verify.file_identity_sha256),
+                "model_files_resident",
+            ),
+        ):
+            with (
+                self.subTest(phase=name),
+                mock.patch.object(
+                    phase_timer.time, "monotonic", lambda: clock[0]
+                ),
+                mock.patch.object(
+                    inference, "_verify_model_file", side_effect=changed
+                ),
+                phase_timer.recording() as failed,
+                self.assertRaisesRegex(
+                    inference.InferenceError,
+                    "^inference_model_digest_changed$",
+                ),
+            ):
+                with context():
+                    self.fail("failed verification entered the context")
+            self.assertEqual({name: {"count": 1, "ms": 2500}}, failed)
 
     def test_deep_reads_all_weights_and_resident_reuse_skips_only_large_data(
         self,
