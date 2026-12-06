@@ -355,6 +355,10 @@ def _gateway_error_policy(owner):
         from search.operations.deployment.gateway import recovery
 
         return recovery.RecoveryError, recovery.ERROR_CODES
+    elif owner == "search.operations.deployment.restart.controller":
+        from search.operations.deployment.restart import controller
+
+        return controller.RestartError, controller.ERROR_CODES
     else:
         from search.operations.deployment.gateway import activation
 
@@ -462,6 +466,10 @@ _ERROR_POLICIES = {
     ),
     "search.operations.deployment.gateway.recovery": (
         frozenset({"switch-gateway"}),
+        _gateway_error_policy,
+    ),
+    "search.operations.deployment.restart.controller": (
+        frozenset({"recover-runtime"}),
         _gateway_error_policy,
     ),
     "search.operations.deployment.payload.restore": (
@@ -790,6 +798,14 @@ def parser():
         help=(
             "undo an interrupted switch; run from the checkout of the "
             "release it was routing from"
+        ),
+    )
+    commands.add_parser(
+        "recover-runtime",
+        help=(
+            "after a container or host restart: start only stopped "
+            "recorded containers, reverify the routed runtime and record "
+            "a runtime epoch; run from the routed release's checkout"
         ),
     )
     commands.add_parser(
@@ -1134,6 +1150,7 @@ def _runtime_report(options):
         "start-release": lifecycle.start_release,
         "prepare-gateway": lifecycle.prepare_gateway,
         "activate-gateway": lifecycle.activate_gateway,
+        "recover-runtime": lifecycle.recover_runtime,
         "build-images": lifecycle.build_images,
         "build-catalog-images": lifecycle.build_catalog_images,
         "prepare-query": lifecycle.prepare_query,

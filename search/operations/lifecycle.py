@@ -733,6 +733,69 @@ def switch_gateway(
             return _with_evidence(report, compatibility, timings)
 
 
+def recover_runtime(
+    config: ProductConfig,
+    *,
+    repo_root=ROOT,
+    source_runner=None,
+    docker_runner=None,
+    catalog_runner=None,
+    gpu_runner=None,
+    http_probe=None,
+    sleep=None,
+):
+    """Re-verify the recorded runtime after a container or host restart.
+
+    Run from the routed release's checkout. Only stopped recorded
+    containers start; nothing is routed, recreated or retired. Refusals
+    before the operation receipt change nothing.
+    """
+    from search.operations.deployment.restart import controller as restart
+
+    source_revision = revision(repo_root)
+    with locked_state(config) as store:
+        _require_revision(source_revision, repo_root)
+        interrupted = restart.close_interrupted(store, source_revision)
+        candidate = _candidate(store)
+        outcome = _outcome(candidate)
+        compatibility = _compatible_candidate(
+            candidate,
+            source_revision,
+            "product_gateway_candidate_source_changed",
+            outcome,
+            repo_root=repo_root,
+            runner=catalog_runner,
+        )
+        plan = _index_plan(
+            store,
+            candidate,
+            source_revision,
+            repo_root=repo_root,
+            runner=catalog_runner,
+        )
+        with (
+            restart.session(
+                config,
+                store,
+                source_revision,
+                plan,
+                interrupted=interrupted,
+                repo_root=repo_root,
+                source_runner=source_runner,
+                docker_runner=docker_runner,
+                catalog_runner=catalog_runner,
+            ) as recovery,
+            operation(store, "recover-runtime", source_revision) as receipt,
+            phase_timer.recording() as timings,
+        ):
+            report = recovery.recover(
+                docker_runner, gpu_runner, http_probe, sleep
+            )
+            _require_revision(source_revision, repo_root)
+            receipt.update(outcome)
+            return _with_evidence(report, compatibility, timings)
+
+
 def prepare_index(
     config: ProductConfig,
     *,

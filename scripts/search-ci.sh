@@ -236,6 +236,7 @@ python3 -m unittest -v "${unittest_timing[@]}" \
   tests.unit.deployment.gateway.test_recovery \
   tests.unit.deployment.restart.test_epoch \
   tests.unit.deployment.restart.test_successors \
+  tests.unit.deployment.restart.test_recovery \
   tests.unit.deployment.release.test_host \
   tests.unit.deployment.release.test_peer \
   tests.unit.deployment.release.test_controller \
