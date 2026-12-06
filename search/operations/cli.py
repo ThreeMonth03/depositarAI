@@ -1045,8 +1045,10 @@ def parser():
         "refresh-catalog",
         help=(
             "sync public metadata; when searches would change within the "
-            "limits, stage a new catalog and replace the routed release "
-            "during a short outage; a busy product lock skips the run"
+            "limits, stage a new catalog, start a release on it beside the "
+            "routed one and switch the gateway, or take the outage order "
+            "when the inference slot changes; a busy product lock skips "
+            "the run"
         ),
     )
     refresh.add_argument(
