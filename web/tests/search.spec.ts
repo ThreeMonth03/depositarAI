@@ -1,3 +1,4 @@
+import { privateAccess } from "./access-fixture";
 import { expect, test } from "@playwright/test";
 
 async function ask(page: import("@playwright/test").Page, query: string) {
@@ -381,21 +382,32 @@ test("lunar range replaces old year, retains format and warning across turns; su
   );
 });
 
-test("busy does not automatically retry or disable reset", async ({ page }) => {
+test("private mode: busy retries a bounded number of times, then leaves reset available", async ({
+  page,
+}) => {
   let calls = 0;
+  await page.route("**/api/access", (route) =>
+    route.fulfill({ json: privateAccess }),
+  );
   await page.goto("/");
   await page.route("**/api/turn", (route) => {
     calls++;
     return route.fulfill({
       status: 429,
+      headers: { "Retry-After": "1" },
       contentType: "application/json",
       body: '{"error":{"code":"busy"}}',
     });
   });
   await ask(page, "氣候");
   await expect(page.getByRole("alert")).toContainText("服務正在處理其他搜尋");
-  expect(calls).toBe(1);
+  // The first attempt plus three automatic retries.
+  expect(calls).toBe(4);
+  await expect(page.locator(".retry-countdown")).toBeVisible();
   await expect(page.getByRole("button", { name: "新搜尋" })).toBeEnabled();
+  await expect(
+    page.getByRole("button", { name: "重試這次搜尋" }),
+  ).toBeEnabled();
 });
 
 test("untrusted text is not HTML, model URLs cannot become executable links", async ({

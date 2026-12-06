@@ -36,7 +36,16 @@ def _commit(session, result, query):
         session.overview_version = session.version
 
 
-async def admitted_turn(payload, session, upstream, trace, context, problem):
+def _upstream_problem(error, problem):
+    """A 429 means the API did not admit the turn: the browser may wait."""
+    if error.status == 429:
+        return problem(429, "busy", error.retry_after)
+    return problem(error.status, "upstream_unavailable")
+
+
+async def admitted_turn(
+    payload, session, upstream, trace, context, problem, *, client=None
+):
     started, result, reason = time.monotonic(), None, "upstream_unavailable"
     snapshot, response = None, None
     try:
@@ -51,7 +60,7 @@ async def admitted_turn(payload, session, upstream, trace, context, problem):
             snapshot = trace.begin(session, data)
         except Exception:
             trace.gap(session, "projection_invalid")
-        result = await upstream.turn(data)
+        result = await upstream.turn(data, client)
         if result.status == "unavailable":
             reason = "result_unavailable"
             response = problem(503, "upstream_unavailable")
@@ -68,7 +77,7 @@ async def admitted_turn(payload, session, upstream, trace, context, problem):
                 }
             )
     except UpstreamError as error:
-        response = problem(error.status, "upstream_unavailable")
+        response = _upstream_problem(error, problem)
     except asyncio.CancelledError:
         reason = "cancelled"
         raise
@@ -91,7 +100,10 @@ async def admitted_overview(session, version, upstream, slots, problem):
         session.overview = request
         return problem(429, "busy")
     except UpstreamError as error:
-        return problem(error.status, "upstream_unavailable")
+        if error.status == 429:
+            # Not admitted upstream: keep the request for a retry.
+            session.overview = request
+        return _upstream_problem(error, problem)
     if result.status == "unavailable":
         return problem(503, "upstream_unavailable")
     return Response(

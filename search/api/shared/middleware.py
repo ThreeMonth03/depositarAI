@@ -31,13 +31,13 @@ ERRORS = {
 }
 
 
-def error_details(status, request_id):
+def error_details(status, request_id, retry_after=2):
     code, message = ERRORS.get(status, ERRORS[500])
     headers = {"X-Request-ID": request_id, "Cache-Control": "no-store"}
     if status == 401:
         headers["WWW-Authenticate"] = "Bearer"
     if status in (429, 503):
-        headers["Retry-After"] = "2"
+        headers["Retry-After"] = str(retry_after)
     return (
         {
             "error": {"code": code, "message": message},

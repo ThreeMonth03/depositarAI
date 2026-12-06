@@ -10,7 +10,7 @@ import time
 from search.planning.clock import normalize_context
 from search.planning.predicates import FORMATS, date_bounds
 
-from ..shared.admission import Slots
+from ..shared.admission import FairQueue, Slots
 from ..shared.backend import BackendFailure
 from .calendar import calendar_text, corrected_pending
 from .time import relative_literals, resolve_relative
@@ -26,6 +26,8 @@ from ..retrieval.engine import RetrievalEngine, public_conditions
 from ..retrieval.schemas import RetrievalRequest, RetrievalResponse
 
 LOGGER = logging.getLogger(__name__)
+# From arrival, including any wait for a slot; below the website's deadline.
+TURN_DEADLINE_S = 120
 # One planner generation with a short prompt; well under the turn deadline.
 OVERVIEW_DEADLINE_S = 30
 
@@ -323,11 +325,14 @@ class ConversationEngine:
     def __init__(self, settings, backend, *, slots=None):
         self.settings, self.backend = settings, backend
         self.search = RetrievalEngine(backend, settings)
-        self.slots = slots if slots is not None else Slots(1)
+        self.slots = slots if slots is not None else FairQueue()
 
-    async def turn(self, request, request_id):
-        async with self.slots.claim():
-            start, timing = time.monotonic(), {}
+    async def turn(self, request, request_id, client=None):
+        arrived = time.monotonic()
+        deadline = asyncio.get_running_loop().time() + TURN_DEADLINE_S
+        async with self.slots.claim(client):
+            start = time.monotonic()
+            timing = {"queue": round((start - arrived) * 1000, 3)}
             stage = "scope"
 
             async def call(operation, payload, timeout):
@@ -366,7 +371,7 @@ class ConversationEngine:
             # A failure after the plan applied still reports that plan.
             applied = None
             try:
-                async with asyncio.timeout(120):
+                async with asyncio.timeout_at(deadline):
                     # Latest request must stay intact. Context only helps
                     # classify a
                     # short follow-up; it does not confer trust on the latest

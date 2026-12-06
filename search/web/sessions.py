@@ -3,6 +3,7 @@ absolute expiry and per-turn fencing.
 """
 
 from dataclasses import dataclass, field
+import hmac
 import secrets
 import time
 
@@ -33,6 +34,8 @@ class Session:
     # The latest turn's relevant datasets; one overview per turn version.
     overview: OverviewRequest | None = None
     overview_version: int | None = None
+    # Admission identity of an owner-less session; never its bearer token.
+    client: str = field(default_factory=lambda: secrets.token_hex(16))
 
 
 class Sessions:
@@ -53,6 +56,7 @@ class Sessions:
         )
         self.owner_capacity = owner_capacity
         self.items = {}
+        self._client_secret = secrets.token_bytes(32)
 
     def reap(self):
         now = self.clock()
@@ -104,6 +108,21 @@ class Sessions:
             raise SessionError(410, "turn_limit")
         session.busy = True
         return session
+
+    def client_key(self, session):
+        """Return the API admission key: one per public owner, else session.
+
+        A per-process secret keys the digest, so the API sees neither the
+        subject nor the token, and keys do not link across restarts.
+        """
+        source = (
+            "session:" + session.client
+            if session.owner is None
+            else "owner:" + session.owner
+        )
+        return hmac.new(
+            self._client_secret, source.encode(), "sha256"
+        ).hexdigest()
 
     def delete(self, token, owner=None):
         session = self.items.get(token)

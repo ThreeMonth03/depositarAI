@@ -14,7 +14,7 @@ service-key authentication belongs to this private API.
 | [retrieval/query.py](retrieval/query.py) | Literal lexical/vector query compilation with shared catalog and condition filters |
 | [retrieval/pipeline.py](retrieval/pipeline.py) | Lexical and vector retrieval with the same index conditions, joined by Haystack reciprocal rank fusion |
 | [shared/schemas.py](shared/schemas.py) | Strict model base used by API contracts |
-| [shared/admission.py](shared/admission.py) | Bounded execution admission without importing an engine |
+| [shared/admission.py](shared/admission.py) | Bounded, per-client fair admission queue and immediate slots, without importing an engine |
 | [shared/peers.py](shared/peers.py), [shared/model_transport.py](shared/model_transport.py) | Reviewed private peers and role-bound model requests |
 | [shared/](shared/config.py) | Runtime settings, service-key middleware, readiness and subprocess worker IO |
 | [worker.py](worker.py) | Bounded retrieval, scope-model, reranker and readiness operations |
@@ -42,7 +42,7 @@ package initializers contain documentation or small static interfaces and do
 not load models, read keys or start services.
 
 Use `search.api.shared.schemas.StrictModel`,
-`search.api.shared.admission.Slots`, `search.transport.http`,
+`search.api.shared.admission.FairQueue` and `Slots`, `search.transport.http`,
 `search.serialization.strict_json` and `search.secrets.read_secret` as their
 canonical owners. Retired module paths have no forwarding packages. Catalog
 source identity is handled by the [catalog recipe](../../docs/development/CATALOG_CACHE.md),

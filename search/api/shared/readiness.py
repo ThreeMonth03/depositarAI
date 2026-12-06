@@ -6,12 +6,15 @@ import asyncio
 import math
 import time
 
-from search.api.shared.admission import Slots
+from search.api.shared.admission import FairQueue
 from search.api.shared.backend import BackendFailure, BackendTimeout
 
 
 CACHE_SECONDS = 30
 BACKEND_SECONDS = 25
+# Longest wait for a running turn before reporting busy. With the backend
+# deadline it stays inside a 30-second readiness request.
+WAIT_SECONDS = 4
 MAX_DOCUMENTS = 10000
 
 
@@ -22,15 +25,18 @@ class BackendReadiness:
     model digests; native mode also probes its filtered index and embedding.
     Actual GPU isolation/residency and full HTTP acceptance remain deployment
     checks. Optional reranker failure is reported, not silently marked healthy.
+
+    An uncached check waits ahead of queued turns for the running one, so a
+    stream of searches cannot starve it; it runs at most once per cache
+    period, so it cannot starve searches either.
     """
 
     def __init__(self, backend, *, slots=None, clock=time.monotonic):
         self.backend, self.clock = backend, clock
-        self.slots = slots if slots is not None else Slots(1)
+        self.slots = slots if slots is not None else FairQueue()
         self._checked, self._value = None, None
 
-    async def check(self):
-        tick = self.clock()
+    def _cached(self, tick):
         if not math.isfinite(tick):
             raise BackendFailure("readiness clock invalid")
         if (
@@ -39,7 +45,18 @@ class BackendReadiness:
             and self._value is not None
         ):
             return dict(self._value)
-        async with self.slots.claim():
+        return None
+
+    async def check(self):
+        cached = self._cached(self.clock())
+        if cached is not None:
+            return cached
+        async with self.slots.priority(WAIT_SECONDS):
+            tick = self.clock()
+            # A check that held the slot meanwhile may have refreshed it.
+            cached = self._cached(tick)
+            if cached is not None:
+                return cached
             try:
                 value = await asyncio.wait_for(
                     self.backend.call("ready", {}, BACKEND_SECONDS),

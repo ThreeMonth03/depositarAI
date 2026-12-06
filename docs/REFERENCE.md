@@ -20,6 +20,7 @@
 | 產品包及來源交接 | [Product restore](development/PRODUCT_RESTORE.md)、[Source package](development/SOURCE_PACKAGE.md) |
 | 模型與索引保存 | [儲存及復原](MODEL_STORAGE_AND_RECOVERY.md) |
 | 登入與公眾入口 | [Public access](development/PUBLIC_ACCESS.md) |
+| 搜尋容量、排隊與壓力測試 | [搜尋容量](development/SEARCH_CAPACITY.md) |
 
 ## API 與程式維護
 

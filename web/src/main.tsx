@@ -11,7 +11,7 @@ import type { AppendMessage, ThreadMessageLike } from "@assistant-ui/react";
 import { useSearchSession } from "./search/session";
 import type { SearchMessage } from "./search/session";
 import { Results, TurnNotice } from "./search-results";
-import { SearchProgress } from "./search-progress";
+import { RetryCountdown, SearchProgress } from "./search-progress";
 import { SearchAccess } from "./search-access";
 import { TraceChoice } from "./trace-choice";
 import searchLogo from "./assets/search-logo.svg?no-inline";
@@ -46,6 +46,7 @@ function SearchApp() {
     messages,
     canExportSnapshot,
     isRunning,
+    waiting,
     isResetting,
     captureChoice,
     setCaptureChoice,
@@ -63,6 +64,7 @@ function SearchApp() {
     accessInfo,
     errorAction,
     canRetry,
+    retryAt,
     retry,
     reset,
     submit,
@@ -260,10 +262,11 @@ function SearchApp() {
                   }}
                 </ThreadPrimitive.Messages>
               </div>
-              {isRunning && <SearchProgress />}
+              {isRunning && <SearchProgress waiting={waiting} />}
               {error && (
                 <div className="error" role="alert">
                   <p>{error}</p>
+                  {retryAt !== null && <RetryCountdown until={retryAt} />}
                   <div className="error-actions">
                     {errorAction === "login" && accessInfo?.login_url && (
                       <a href={accessInfo.login_url}>免費登入，取得較多額度</a>

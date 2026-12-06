@@ -1,10 +1,32 @@
-"""Bound concurrent requests without queuing work on the event loop."""
+"""Bound concurrent requests; let a few clients wait their turn fairly."""
 
+import asyncio
 from contextlib import asynccontextmanager
+import math
+import time
+
+
+# Turns one API process runs at once. The GPU models are the bottleneck, so
+# raise this only after measuring the host at the new concurrency.
+SEARCH_SLOTS = 1
+# Turns that may wait for a slot, at most one per client.
+SEARCH_WAITING = 4
+# Longest wait before a turn starts. It counts against the turn's own total
+# deadline, so the website and proxy deadlines need no extra room.
+SEARCH_WAIT_SECONDS = 30
+# A missing client key: trusted direct callers, such as release probes, share
+# one place in the queue instead of taking one each.
+DIRECT_CLIENT = ""
+# Bounds of the Retry-After hint, in seconds.
+RETRY_AFTER_SECONDS = (2, 30)
 
 
 class Busy(RuntimeError):
-    """The request cannot claim capacity immediately."""
+    """The request cannot claim capacity within the admission bounds."""
+
+    def __init__(self, message="service busy", retry_after=2):
+        super().__init__(message)
+        self.retry_after = retry_after
 
 
 class Slots:
@@ -24,3 +46,116 @@ class Slots:
             yield
         finally:
             self.used -= 1
+
+
+class FairQueue:
+    """Run ``capacity`` claims and keep a bounded line of waiting clients.
+
+    Each client key has at most one claim waiting or running, so arrival
+    order alternates between clients and one client cannot fill the line or
+    keep the slot. A priority claim (readiness) waits ahead of every client,
+    one at a time. A waiter that times out or is cancelled leaves the line at
+    once. The state is owned by one event loop and is process-local.
+    """
+
+    def __init__(
+        self,
+        capacity=SEARCH_SLOTS,
+        *,
+        waiting=SEARCH_WAITING,
+        wait_seconds=SEARCH_WAIT_SECONDS,
+        clock=time.monotonic,
+    ):
+        self.capacity, self.waiting = capacity, waiting
+        self.wait_seconds, self.clock = wait_seconds, clock
+        self.used = 0
+        # At most a handful of entries each, so plain lists suffice.
+        self._line, self._first = [], []
+        self._clients = set()
+        self._average = None
+
+    def retry_after(self):
+        """Estimate whole seconds until a place frees: one average claim."""
+        low, high = RETRY_AFTER_SECONDS
+        if self._average is None:
+            return low
+        return min(high, max(low, math.ceil(self._average)))
+
+    @asynccontextmanager
+    async def claim(self, client=None):
+        """Wait in line for a slot; raise ``Busy`` beyond the bounds."""
+        key = DIRECT_CLIENT if client is None else client
+        if key in self._clients:
+            raise Busy("client already admitted", self.retry_after())
+        if self.used >= self.capacity and len(self._line) >= self.waiting:
+            raise Busy("waiting line full", self.retry_after())
+        self._clients.add(key)
+        try:
+            await self._acquire(self._line, self.wait_seconds)
+            started = self.clock()
+            try:
+                yield
+            finally:
+                self._observe(self.clock() - started)
+                self._release()
+        finally:
+            self._clients.discard(key)
+
+    @asynccontextmanager
+    async def priority(self, seconds):
+        """Claim the next free slot ahead of clients, waiting ``seconds``."""
+        if self.used >= self.capacity and self._first:
+            raise Busy("priority claim pending")
+        await self._acquire(self._first, seconds)
+        try:
+            yield
+        finally:
+            self._release()
+
+    async def _acquire(self, line, seconds):
+        # Waiters exist only while every slot is used, so a free slot means
+        # nobody is ahead of this claim.
+        if self.used < self.capacity:
+            self.used += 1
+            return
+        turn = asyncio.get_running_loop().create_future()
+        line.append(turn)
+        try:
+            async with asyncio.timeout(seconds):
+                await turn
+        except TimeoutError:
+            if turn.done() and not turn.cancelled():
+                return  # The slot arrived together with the deadline.
+            self._leave(line, turn)
+            raise Busy("waited too long", self.retry_after()) from None
+        except BaseException:
+            if turn.done() and not turn.cancelled():
+                # Handed a slot after cancellation began: pass it on.
+                self._release()
+            else:
+                self._leave(line, turn)
+            raise
+
+    @staticmethod
+    def _leave(line, turn):
+        if turn in line:
+            line.remove(turn)
+
+    def _release(self):
+        self.used -= 1
+        for line in (self._first, self._line):
+            while line and self.used < self.capacity:
+                turn = line.pop(0)
+                if not turn.done():
+                    # The slot passes directly, so a new arrival cannot take
+                    # it before the waiter resumes.
+                    turn.set_result(None)
+                    self.used += 1
+
+    def _observe(self, seconds):
+        seconds = max(0.0, seconds)
+        self._average = (
+            seconds
+            if self._average is None
+            else 0.7 * self._average + 0.3 * seconds
+        )

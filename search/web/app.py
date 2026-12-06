@@ -8,7 +8,12 @@ from pydantic import Field, ValidationError, field_validator
 from rest_framework.exceptions import MethodNotAllowed
 from rest_framework.response import Response
 
-from search.api.shared.admission import Busy, Slots
+from search.api.shared.admission import (
+    SEARCH_SLOTS,
+    SEARCH_WAITING,
+    Busy,
+    Slots,
+)
 from search.http.application import application
 from search.http.body import bounded_body, replay_body
 from search.http.responses import json_response
@@ -42,11 +47,17 @@ class UserOverview(StrictModel):
     version: int = Field(ge=1, le=20)
 
 
-def problem(status, code):
+# The API's waiting line is the only queue. This cap only keeps open turn
+# requests well below the API server's 16 connections; with room for every
+# admitted turn, excess requests still reach the API and get its wait hint.
+UPSTREAM_TURNS = 2 * (SEARCH_SLOTS + SEARCH_WAITING)
+
+
+def problem(status, code, retry_after=2):
     return Response(
         {"error": {"code": code}},
         status=status,
-        headers={"Cache-Control": "no-store", "Retry-After": "2"},
+        headers={"Cache-Control": "no-store", "Retry-After": str(retry_after)},
     )
 
 
@@ -210,7 +221,13 @@ async def _turn(payload, request, upstream, sessions, slots, trace):
                 request.scope["state"]["owner"],
             )
             return await admitted_turn(
-                payload, session, upstream, trace, context, problem
+                payload,
+                session,
+                upstream,
+                trace,
+                context,
+                problem,
+                client=sessions.client_key(session),
             )
     except Busy:
         return problem(429, "busy")
@@ -298,7 +315,7 @@ def create_app(settings=None, upstream=None, sessions=None, trace_sink=None):
     settings = settings or WebSettings.from_environment()
     identity = EdgeIdentity(settings.edge_secret_file)
     upstream, sessions = upstream or Upstream(settings), sessions or Sessions()
-    slots = Slots(1)
+    slots = Slots(UPSTREAM_TURNS)
     # Overviews queue at the model server behind turns, never take a turn's
     # slot, and stay one per session turn.
     overview_slots = Slots(1)

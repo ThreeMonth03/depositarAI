@@ -1,0 +1,530 @@
+#!/usr/bin/env python3
+"""Measure website search capacity with a few bounded, concurrent clients.
+
+Run it only against a test site you may load, inside an agreed window. Each
+client opens its own search session and sends searches back to back for a
+fixed time. A client that receives busy waits its Retry-After, as the
+website does; the flood client in the fairness scenario does not. The JSON
+report holds counts, rates, latency and the service's stage timings, never
+the target address, session tokens, cookies or queries.
+
+An optional cookie for a protected test site is read from the
+SEARCH_LOAD_COOKIE environment variable, never from the command line.
+"""
+
+from __future__ import annotations
+
+import argparse
+from collections import Counter
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+import http.client
+import json
+import math
+import os
+from pathlib import Path
+import re
+import ssl
+import statistics
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+
+
+QUERIES = (
+    "找河川水質觀測資料",
+    "找 2020 到 2025 年的氣候資料",
+    "找土地利用的 CSV 資料",
+    "找空氣品質監測資料",
+)
+MAX_CLIENTS = 16
+MAX_LEVELS = 6
+MAX_DURATION_SECONDS = 600
+# Longer than the website's 125-second upstream deadline.
+REQUEST_SECONDS = 140
+MAX_RESPONSE_BYTES = 2 * 1024 * 1024
+MAX_RETRY_SECONDS = 15
+# The flood client ignores Retry-After but never spins without pause.
+FLOOD_PAUSE_SECONDS = 0.2
+ERROR_PAUSE_SECONDS = 1
+# Lets the previous level's line drain before the next one starts.
+SETTLE_SECONDS = 10
+ORIGIN = re.compile(r"https?://[A-Za-z0-9.-]+(?::[0-9]{1,5})?")
+CODE = re.compile(r"[a-z_]{1,40}")
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Report a redirect as its own status instead of following it."""
+
+    def redirect_request(self, *_args):
+        return None
+
+
+class Site:
+    """Send website requests without proxies or redirects, verifying TLS."""
+
+    def __init__(self, origin, url=None, cookie=None, ca_file=None):
+        self.origin, self.base, self.cookie = origin, url or origin, cookie
+        context = ssl.create_default_context(cafile=ca_file)
+        self.opener = urllib.request.build_opener(
+            urllib.request.ProxyHandler({}),
+            urllib.request.HTTPSHandler(context=context),
+            _NoRedirect(),
+        )
+
+    def __call__(self, method, path, body=None, token=None):
+        """Return ``(status, Retry-After, body bytes)`` for one request."""
+        headers = {"Origin": self.origin, "Accept": "application/json"}
+        data = None
+        if body is not None:
+            data = json.dumps(body).encode()
+            headers["Content-Type"] = "application/json"
+        if token is not None:
+            headers["Authorization"] = "Bearer " + token
+        if self.cookie:
+            headers["Cookie"] = self.cookie
+        request = urllib.request.Request(
+            self.base + path, data=data, method=method, headers=headers
+        )
+        try:
+            with self.opener.open(request, timeout=REQUEST_SECONDS) as reply:
+                raw = reply.read(MAX_RESPONSE_BYTES)
+                return reply.status, reply.headers.get("Retry-After"), raw
+        except urllib.error.HTTPError as error:
+            with error:
+                raw = error.read(MAX_RESPONSE_BYTES)
+                return error.code, error.headers.get("Retry-After"), raw
+
+
+@dataclass
+class Sample:
+    kind: str
+    started: float
+    seconds: float
+    status: int
+    code: str
+    stages: dict = field(default_factory=dict)
+
+
+class Budget:
+    """Stop every client once unexpected failures pass the limit."""
+
+    def __init__(self, limit):
+        self.limit, self.failures = limit, 0
+        self.halt, self._lock = threading.Event(), threading.Lock()
+
+    def fail(self):
+        with self._lock:
+            self.failures += 1
+            if self.failures >= self.limit:
+                self.halt.set()
+
+
+def _decode(raw):
+    try:
+        value = json.loads(raw)
+    except (ValueError, UnicodeError):
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def _code(status, value):
+    if value is None:
+        return "invalid_response"
+    if status == 200:
+        # Turns answer under "result", AI overviews under "overview".
+        result = value.get("result", value.get("overview"))
+        code = result.get("status") if isinstance(result, dict) else None
+    else:
+        error = value.get("error")
+        code = error.get("code") if isinstance(error, dict) else None
+    return code if isinstance(code, str) and CODE.fullmatch(code) else "other"
+
+
+def _stages(value):
+    result = (value or {}).get("result")
+    timing = result.get("timing_ms") if isinstance(result, dict) else None
+    if not isinstance(timing, dict):
+        return {}
+    return {
+        name: float(ms)
+        for name, ms in timing.items()
+        if CODE.fullmatch(name)
+        and isinstance(ms, (int, float))
+        and not isinstance(ms, bool)
+        and math.isfinite(ms)
+    }
+
+
+def _retry_seconds(header):
+    try:
+        seconds = float(header)
+    except (TypeError, ValueError):
+        return 2.0
+    return min(max(seconds, 1.0), MAX_RETRY_SECONDS) if seconds >= 0 else 2.0
+
+
+class Client:
+    """One person who searches until ``stop_at``, in one session at a time."""
+
+    def __init__(
+        self,
+        site,
+        *,
+        stop_at,
+        budget,
+        offset=0,
+        think=0.0,
+        patient=True,
+        overview=False,
+        clock=time.monotonic,
+        sleep=time.sleep,
+    ):
+        self.site, self.stop_at = site, stop_at
+        self.budget, self.offset, self.think = budget, offset, think
+        self.patient, self.overview = patient, overview
+        self.clock, self.sleep = clock, sleep
+        self.samples = []
+        self.token, self.version, self.max_turns = None, 0, 0
+
+    def run(self):
+        searches = 0
+        try:
+            while (
+                self.clock() < self.stop_at and not self.budget.halt.is_set()
+            ):
+                if self.token is None and not self._open():
+                    self.sleep(ERROR_PAUSE_SECONDS)
+                    continue
+                query = QUERIES[(self.offset + searches) % len(QUERIES)]
+                self._pause(self._turn(query))
+                searches += 1
+        finally:
+            self._close()
+
+    def _request(self, kind, method, path, body=None):
+        started = self.clock()
+        try:
+            status, retry, raw = self.site(method, path, body, self.token)
+        except (OSError, ValueError, http.client.HTTPException):
+            status, retry, raw = 0, None, b""
+        sample = Sample(kind, started, self.clock() - started, status, "")
+        return sample, retry, _decode(raw) if status else None
+
+    def _open(self):
+        self.token = None
+        sample, _, value = self._request("session", "POST", "/api/session", {})
+        token = (value or {}).get("token")
+        if sample.status != 200 or not isinstance(token, str):
+            self.budget.fail()
+            return False
+        turns = value.get("max_turns")
+        self.token, self.version = token, 0
+        self.max_turns = turns if type(turns) is int else 20
+        return True
+
+    def _close(self):
+        if self.token is not None:
+            self._request("session", "DELETE", "/api/session")
+            self.token = None
+
+    def _turn(self, query):
+        body = {"query": query, "version": self.version, "top_k": 5}
+        sample, retry, value = self._request("turn", "POST", "/api/turn", body)
+        sample.code = _code(sample.status, value) if sample.status else "io"
+        self.samples.append(sample)
+        if sample.status == 200 and value is not None:
+            sample.stages = _stages(value)
+            version = value.get("version")
+            self.version = version if type(version) is int else 0
+            if self.overview and _relevant(value):
+                self._overview()
+            if self.version == 0 or self.version >= self.max_turns:
+                self._close()
+        elif sample.status in (200, 401, 409, 410):
+            # The session state is unknown or gone: start a new one.
+            self._close()
+        return sample, retry
+
+    def _overview(self):
+        body = {"version": self.version}
+        sample, _, value = self._request(
+            "overview", "POST", "/api/overview", body
+        )
+        sample.code = _code(sample.status, value) if sample.status else "io"
+        self.samples.append(sample)
+
+    def _pause(self, outcome):
+        sample, retry = outcome
+        if sample.status == 429:
+            self.sleep(
+                _retry_seconds(retry) if self.patient else FLOOD_PAUSE_SECONDS
+            )
+        elif sample.status == 200:
+            if self.think:
+                self.sleep(self.think)
+        else:
+            self.budget.fail()
+            self.sleep(ERROR_PAUSE_SECONDS)
+
+
+def _relevant(value):
+    result = value.get("result")
+    search = result.get("search") if isinstance(result, dict) else None
+    return isinstance(search, dict) and bool(search.get("relevant_count"))
+
+
+def percentile(values, fraction):
+    """Nearest-rank percentile, or None without values."""
+    ordered = sorted(values)
+    if not ordered:
+        return None
+    return ordered[max(0, math.ceil(fraction * len(ordered)) - 1)]
+
+
+def _rounded(value, digits=2):
+    return None if value is None else round(value, digits)
+
+
+def _stage_medians(samples):
+    stages = {}
+    for sample in samples:
+        for name, ms in sample.stages.items():
+            stages.setdefault(name, []).append(ms)
+    return {
+        name: round(statistics.median(values), 1)
+        for name, values in sorted(stages.items())
+    }
+
+
+def summarize(samples, window):
+    """Return throughput, latency, 429 ratio and stage medians."""
+    turns = [sample for sample in samples if sample.kind == "turn"]
+    done = [sample for sample in turns if sample.status == 200]
+    latency = [sample.seconds for sample in done]
+    busy = sum(sample.status == 429 for sample in turns)
+    medians = _stage_medians(done)
+    # Queue time and totals are not components; the slowest remaining stage
+    # points at the component to look at first.
+    components = [name for name in medians if not name.endswith("total")]
+    components = [name for name in components if name != "queue"]
+    summary = {
+        "turn_attempts": len(turns),
+        "completed": len(done),
+        "completed_per_minute": _rounded(len(done) * 60 / window),
+        "latency_seconds": {
+            "p50": _rounded(percentile(latency, 0.5)),
+            "p95": _rounded(percentile(latency, 0.95)),
+            "max": _rounded(max(latency, default=None)),
+        },
+        "rejected_429": busy,
+        "rejected_429_ratio": _rounded(busy / len(turns), 3) if turns else 0,
+        "outcomes": dict(
+            sorted(Counter(f"{s.status} {s.code}" for s in turns).items())
+        ),
+        "server_stage_median_ms": medians,
+        "slowest_stage": max(components, key=medians.get, default=None),
+    }
+    overviews = [sample for sample in samples if sample.kind == "overview"]
+    if overviews:
+        summary["overviews"] = dict(
+            sorted(Counter(f"{s.status} {s.code}" for s in overviews).items())
+        )
+    return summary
+
+
+def _window(samples, started, duration):
+    ends = [sample.started + sample.seconds for sample in samples]
+    return max([duration, *(end - started for end in ends)])
+
+
+def run_clients(clients, budget):
+    """Run the clients in threads; return False if the error limit hit."""
+    threads = [threading.Thread(target=client.run) for client in clients]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    return not budget.halt.is_set()
+
+
+def measure_levels(site, options, budget, clock, sleep):
+    report = {}
+    for index, level in enumerate(options["levels"]):
+        if index:
+            sleep(SETTLE_SECONDS)
+        started = clock()
+        clients = [
+            Client(
+                site,
+                stop_at=started + options["duration"],
+                budget=budget,
+                offset=number,
+                overview=options["overview"],
+                clock=clock,
+                sleep=sleep,
+            )
+            for number in range(level)
+        ]
+        complete = run_clients(clients, budget)
+        samples = [sample for client in clients for sample in client.samples]
+        report[str(level)] = summarize(
+            samples, _window(samples, started, options["duration"])
+        )
+        if not complete:
+            break
+    return report
+
+
+def measure_flood(site, options, budget, clock, sleep):
+    started = clock()
+    common = {
+        "stop_at": started + options["duration"],
+        "budget": budget,
+        "overview": options["overview"],
+        "clock": clock,
+        "sleep": sleep,
+    }
+    flood = Client(site, patient=False, **common)
+    probe = Client(site, offset=1, think=options["think"], **common)
+    run_clients([flood, probe], budget)
+    return {
+        name: summarize(
+            client.samples,
+            _window(client.samples, started, options["duration"]),
+        )
+        for name, client in (("flood", flood), ("probe", probe))
+    }
+
+
+def measure(site, options, *, clock=time.monotonic, sleep=time.sleep):
+    """Run the selected scenarios and return a report without secrets."""
+    budget = Budget(options["max_errors"])
+    report = {
+        "tool": "measure_search_capacity",
+        "started_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "parameters": {
+            key: options[key]
+            for key in (
+                "scenario",
+                "levels",
+                "duration",
+                "think",
+                "overview",
+                "max_errors",
+            )
+        },
+    }
+    if options["scenario"] in ("levels", "all"):
+        report["levels"] = measure_levels(site, options, budget, clock, sleep)
+    if options["scenario"] in ("flood", "all") and not budget.halt.is_set():
+        report["flood"] = measure_flood(site, options, budget, clock, sleep)
+    report["stopped_by_error_limit"] = budget.halt.is_set()
+    return report
+
+
+def _levels(value):
+    try:
+        levels = [int(part) for part in value.split(",")]
+    except ValueError:
+        raise argparse.ArgumentTypeError("levels must be integers") from None
+    if not 1 <= len(levels) <= MAX_LEVELS or not all(
+        1 <= level <= MAX_CLIENTS for level in levels
+    ):
+        raise argparse.ArgumentTypeError(
+            f"up to {MAX_LEVELS} levels of 1 to {MAX_CLIENTS} clients"
+        )
+    return levels
+
+
+def _origin(value):
+    if ORIGIN.fullmatch(value) is None:
+        raise argparse.ArgumentTypeError("expected scheme://host[:port]")
+    return value
+
+
+def _bounded(kind, low, high):
+    def parse(value):
+        number = kind(value)
+        if not low <= number <= high:
+            raise argparse.ArgumentTypeError(f"expected {low} to {high}")
+        return number
+
+    return parse
+
+
+def parse_arguments(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--origin", required=True, type=_origin, help="website origin"
+    )
+    parser.add_argument(
+        "--url", type=_origin, help="base URL, when it differs from --origin"
+    )
+    parser.add_argument(
+        "--scenario", choices=("levels", "flood", "all"), default="all"
+    )
+    parser.add_argument("--levels", type=_levels, default=[1, 2, 4, 8])
+    parser.add_argument(
+        "--duration",
+        type=_bounded(int, 10, MAX_DURATION_SECONDS),
+        default=60,
+        help="seconds per level and for the flood scenario",
+    )
+    parser.add_argument(
+        "--think",
+        type=_bounded(float, 0, 60),
+        default=5.0,
+        help="pause between the probe client's searches",
+    )
+    parser.add_argument(
+        "--max-errors",
+        type=_bounded(int, 1, 1000),
+        default=20,
+        help="stop everything after this many unexpected failures",
+    )
+    parser.add_argument(
+        "--overview",
+        action="store_true",
+        help="also request the AI overview, as the website does",
+    )
+    parser.add_argument("--ca-file", type=Path)
+    parser.add_argument("--output", type=Path, help="new file for the report")
+    return parser.parse_args(argv)
+
+
+def main(argv=None):
+    args = parse_arguments(argv)
+    options = vars(args)
+    runs = len(args.levels) if args.scenario != "flood" else 0
+    runs += args.scenario != "levels"
+    # Every request ends within REQUEST_SECONDS after its run's duration.
+    longest = runs * (args.duration + REQUEST_SECONDS + SETTLE_SECONDS)
+    print(
+        f"measuring {args.scenario}: levels {args.levels}, "
+        f"{args.duration} s each, at most {longest} s",
+        file=sys.stderr,
+    )
+    site = Site(
+        args.origin,
+        args.url,
+        os.environ.get("SEARCH_LOAD_COOKIE"),
+        args.ca_file,
+    )
+    report = measure(site, options)
+    text = json.dumps(report, ensure_ascii=False, indent=2) + "\n"
+    if args.output is None:
+        sys.stdout.write(text)
+    else:
+        descriptor = os.open(
+            args.output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600
+        )
+        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+            stream.write(text)
+    return 1 if report["stopped_by_error_limit"] else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

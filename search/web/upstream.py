@@ -6,6 +6,7 @@ import asyncio
 from dataclasses import dataclass, field, fields
 import os
 from pathlib import Path
+import re
 from urllib.parse import urlsplit
 
 import httpx
@@ -102,8 +103,15 @@ def _trace_limits():
 
 
 class UpstreamError(Exception):
-    def __init__(self, status=503):
-        self.status = status
+    def __init__(self, status=503, retry_after=2):
+        self.status, self.retry_after = status, retry_after
+
+
+def retry_hint(value):
+    """Keep the API's whole-second Retry-After, or use the default."""
+    if value is not None and re.fullmatch(r"[1-9][0-9]?", value):
+        return int(value)
+    return 2
 
 
 class Upstream:
@@ -118,9 +126,15 @@ class Upstream:
                 cafile=settings.upstream_ca_file
             )
 
-    async def turn(self, payload):
+    async def turn(self, payload, client=None):
+        """Run one turn; ``client`` is the opaque admission key, if any."""
         return await self._post(
-            "/v1/turn", payload, TurnResponse, MAX_TURN_RESPONSE_BYTES, 125
+            "/v1/turn",
+            payload,
+            TurnResponse,
+            MAX_TURN_RESPONSE_BYTES,
+            125,
+            admission_key=client,
         )
 
     async def overview(self, payload):
@@ -132,7 +146,9 @@ class Upstream:
             35,
         )
 
-    async def _post(self, path, payload, model, limit, deadline):
+    async def _post(
+        self, path, payload, model, limit, deadline, *, admission_key=None
+    ):
         try:
             async with asyncio.timeout(deadline):
                 async with httpx.AsyncClient(
@@ -141,19 +157,27 @@ class Upstream:
                     follow_redirects=False,
                     timeout=httpx.Timeout(deadline - 3, connect=5),
                 ) as client:
+                    headers = {
+                        "Authorization": "Bearer "
+                        + read_secret(self.settings.key_file)
+                    }
+                    if admission_key is not None:
+                        headers["X-Depositar-Client"] = admission_key
                     async with client.stream(
                         "POST",
                         self.settings.upstream + path,
                         json=payload,
-                        headers={
-                            "Authorization": "Bearer "
-                            + read_secret(self.settings.key_file)
-                        },
+                        headers=headers,
                     ) as response:
-                        if response.status_code not in {200, 503}:
+                        if response.status_code == 429:
                             raise UpstreamError(
-                                429 if response.status_code == 429 else 503
+                                429,
+                                retry_hint(
+                                    response.headers.get("retry-after")
+                                ),
                             )
+                        if response.status_code not in {200, 503}:
+                            raise UpstreamError()
                         raw = bytearray()
                         async for block in response.aiter_bytes():
                             raw.extend(block)

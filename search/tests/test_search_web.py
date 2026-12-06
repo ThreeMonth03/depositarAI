@@ -451,15 +451,15 @@ class RawWebBoundaryTests(unittest.IsolatedAsyncioTestCase):
 
 
 class WebConcurrencyTests(unittest.IsolatedAsyncioTestCase):
-    async def test_cancelled_turn_releases_session_and_the_only_slot(self):
+    async def test_cancelled_turn_releases_session_and_its_place(self):
         store, upstream = Sessions(), FakeUpstream()
         entered, release = asyncio.Event(), asyncio.Event()
         original_turn = upstream.turn
 
-        async def blocked_turn(payload):
+        async def blocked_turn(payload, client=None):
             entered.set()
             await release.wait()
-            return await original_turn(payload)
+            return await original_turn(payload, client)
 
         upstream.turn = blocked_turn
         token = store.create()
@@ -479,14 +479,16 @@ class WebConcurrencyTests(unittest.IsolatedAsyncioTestCase):
                     "/api/turn", json=payload, headers=headers
                 )
                 self.assertEqual(busy.status_code, 429)
-                self.assertEqual(busy.json()["error"]["code"], "busy")
+                self.assertEqual(busy.json()["error"]["code"], "session_busy")
                 self.assertTrue(store.get(token).busy)
                 bad_token = await client.post(
                     "/api/turn",
                     json=payload,
                     headers={**headers, "Authorization": "Bearer invalid"},
                 )
-                self.assertEqual(bad_token.json()["error"]["code"], "busy")
+                self.assertEqual(
+                    bad_token.json()["error"]["code"], "session_required"
+                )
                 bad_timezone = await client.post(
                     "/api/turn",
                     json={**payload, "timezone": "invalid"},
@@ -526,6 +528,153 @@ class WebConcurrencyTests(unittest.IsolatedAsyncioTestCase):
             )
             self.assertEqual(response.status_code, 200, response.text)
             self.assertEqual(store.get(token).version, 1)
+
+
+class WebAdmissionTests(unittest.IsolatedAsyncioTestCase):
+    """The API's waiting line is the only queue; the website forwards to it."""
+
+    async def asyncSetUp(self):
+        self.store, self.upstream = Sessions(), FakeUpstream()
+        self.client = self.website(
+            create_app(SETTINGS, self.upstream, self.store)
+        )
+
+    def website(self, app):
+        client = httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app),
+            base_url="http://testserver",
+        )
+        self.addAsyncCleanup(client.aclose)
+        return client
+
+    async def turn(self, token, version=0, client=None, **headers):
+        return await (client or self.client).post(
+            "/api/turn",
+            json={"query": "氣候", "version": version},
+            headers={
+                "Origin": ORIGIN,
+                "Authorization": "Bearer " + token,
+                **headers,
+            },
+        )
+
+    async def test_admission_key_is_derived_by_the_website_per_session(self):
+        first, second = self.store.create(), self.store.create()
+        forged = {"X-Depositar-Client": "f" * 64}
+        self.assertEqual(200, (await self.turn(first, **forged)).status_code)
+        self.assertEqual(200, (await self.turn(second)).status_code)
+        self.assertEqual(200, (await self.turn(first, 1)).status_code)
+        keys = self.upstream.clients
+        self.assertEqual(keys[0], self.store.client_key(self.store.get(first)))
+        self.assertEqual(keys[0], keys[2])
+        self.assertNotEqual(keys[0], keys[1])
+        for key in keys:
+            self.assertRegex(key, "^[0-9a-f]{64}$")
+            self.assertNotIn(key, {"f" * 64, first, second})
+
+    def test_public_owner_sessions_share_one_key_per_process(self):
+        alice, bob = "user:" + "a" * 64, "guest:" + "a" * 64
+
+        def key(store, owner):
+            return store.client_key(store.get(store.create(owner), owner))
+
+        first = key(self.store, alice)
+        self.assertEqual(first, key(self.store, alice))
+        self.assertNotEqual(first, key(self.store, bob))
+        self.assertNotIn("a" * 64, first)
+        # Another process (a restart) derives unrelated keys.
+        self.assertNotEqual(first, key(Sessions(), alice))
+
+    async def test_api_busy_reaches_the_browser_with_its_hint(self):
+        token = self.store.create()
+        self.upstream.error = UpstreamError(429, 7)
+        response = await self.turn(token)
+        self.assertEqual(response.status_code, 429)
+        self.assertEqual(response.json()["error"]["code"], "busy")
+        self.assertEqual(response.headers["retry-after"], "7")
+        session = self.store.get(token)
+        self.assertEqual(
+            (0, False, ""),
+            (session.version, session.busy, session.state.topic),
+        )
+        self.upstream.error = None
+        retry = await self.turn(token)
+        self.assertEqual(retry.status_code, 200)
+        self.assertEqual(1, self.store.get(token).version)
+
+    async def test_open_request_cap_rejects_before_any_session_work(self):
+        entered, release = asyncio.Event(), asyncio.Event()
+        original_turn = self.upstream.turn
+
+        async def blocked_turn(payload, client=None):
+            entered.set()
+            await release.wait()
+            return await original_turn(payload, client)
+
+        self.upstream.turn = blocked_turn
+        with patch("search.web.app.UPSTREAM_TURNS", 1):
+            client = self.website(
+                create_app(SETTINGS, self.upstream, self.store)
+            )
+        first, second = self.store.create(), self.store.create()
+        task = asyncio.create_task(self.turn(first, client=client))
+        await asyncio.wait_for(entered.wait(), 2)
+        response = await self.turn(second, client=client)
+        self.assertEqual(response.status_code, 429)
+        self.assertEqual(response.json()["error"]["code"], "busy")
+        self.assertEqual(response.headers["retry-after"], "2")
+        self.assertFalse(self.store.get(second).busy)
+        release.set()
+        self.assertEqual((await asyncio.wait_for(task, 2)).status_code, 200)
+        self.assertEqual(1, len(self.upstream.calls))
+
+    async def upstream_turn(self, handler, client):
+        factory = httpx.AsyncClient
+        with (
+            patch("search.web.upstream.read_secret", return_value="1" * 64),
+            patch(
+                "search.web.upstream.httpx.AsyncClient",
+                side_effect=lambda **kwargs: factory(
+                    transport=httpx.MockTransport(handler), **kwargs
+                ),
+            ),
+        ):
+            return await Upstream(SETTINGS).turn({"query": "氣候"}, client)
+
+    async def test_upstream_sends_the_key_and_keeps_a_bounded_hint(self):
+        for value, expected in (
+            ("7", 7),
+            ("99", 99),
+            (None, 2),
+            ("0", 2),
+            ("100", 2),
+            ("1.5", 2),
+            ("Wed, 21 Oct 2030 07:28:00 GMT", 2),
+        ):
+            seen = []
+
+            def handler(request):
+                seen.append(request.headers.get("x-depositar-client"))
+                headers = {} if value is None else {"Retry-After": value}
+                return httpx.Response(429, headers=headers)
+
+            with (
+                self.subTest(value=value),
+                self.assertRaises(UpstreamError) as caught,
+            ):
+                await self.upstream_turn(handler, "c" * 64)
+            self.assertEqual(429, caught.exception.status)
+            self.assertEqual(expected, caught.exception.retry_after)
+            self.assertEqual(["c" * 64], seen)
+        seen = []
+
+        def unkeyed(request):
+            seen.append(request.headers.get("x-depositar-client"))
+            return httpx.Response(429)
+
+        with self.assertRaises(UpstreamError):
+            await self.upstream_turn(unkeyed, None)
+        self.assertEqual([None], seen)
 
 
 class WebBodyDeadlineTests(unittest.IsolatedAsyncioTestCase):

@@ -45,7 +45,7 @@ class OverviewUpstream(FakeUpstream):
             revision="b" * 40,
         )
 
-    async def turn(self, payload):
+    async def turn(self, payload, _client=None):
         self.calls.append(payload)
         return self.result
 
@@ -215,6 +215,25 @@ class BusyOverviewTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(request, session.overview)
         self.assertEqual([], upstream.overviews)
         done = await admitted_overview(session, 1, upstream, slots, problem)
+        self.assertEqual(200, done.status_code)
+        self.assertIsNone(session.overview)
+
+    async def test_overview_the_api_did_not_admit_is_kept_for_a_retry(self):
+        request = OverviewRequest(
+            query="找氣候資料",
+            catalog_manifest_sha256="b" * 64,
+            dataset_ids=[IDS[0]],
+        )
+        session = SimpleNamespace(overview=request, overview_version=1)
+        upstream = OverviewUpstream(None)
+        upstream.overview_error = UpstreamError(429, 5)
+        busy = await admitted_overview(session, 1, upstream, Slots(1), problem)
+        self.assertEqual(429, busy.status_code)
+        self.assertEqual("busy", busy.data["error"]["code"])
+        self.assertEqual("5", busy.headers["Retry-After"])
+        self.assertIs(request, session.overview)
+        upstream.overview_error = None
+        done = await admitted_overview(session, 1, upstream, Slots(1), problem)
         self.assertEqual(200, done.status_code)
         self.assertIsNone(session.overview)
 

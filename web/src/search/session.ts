@@ -1,7 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import {
   ApiError,
+  BUSY_RETRY_ATTEMPTS,
+  busyRetries,
+  busyRetryAfter,
   classifySearchError,
+  countsQuota,
   decodeAccess,
   decodeOverview,
   decodeReply,
@@ -9,9 +13,11 @@ import {
   decodeTraceReply,
   overviewSources,
   request,
+  retryWhileBusy,
 } from "../api";
 import type {
   Access,
+  BusyWait,
   OverviewSentence,
   Session,
   TraceStatus,
@@ -41,6 +47,7 @@ type OverviewTarget = { session: Session; version: number; cited: number };
 export function useSearchSession(topK: number) {
   const [messages, setMessages] = useState<SearchMessage[]>([]);
   const [isRunning, setRunning] = useState(false);
+  const [waiting, setWaiting] = useState<BusyWait | null>(null);
   const [error, setError] = useState("");
   const [mustReset, setMustReset] = useState(false);
   const [clock, setClock] = useState("");
@@ -60,6 +67,8 @@ export function useSearchSession(topK: number) {
     null,
   );
   const [retryQuery, setRetryQuery] = useState<string | null>(null);
+  // When a busy refusal suggests sending the failed search again.
+  const [retryAt, setRetryAt] = useState<number | null>(null);
   const [accessAttempt, setAccessAttempt] = useState(0);
   const previousAccess = useRef<Access | null>(null);
   const session = useRef<Session | null>(null);
@@ -343,16 +352,26 @@ export function useSearchSession(topK: number) {
           setError("本次搜尋已到期並清除，請開始新搜尋。");
         }, current.expires_in * 1000);
       }
-      const reply = decodeReply(
-        await request<unknown>(
-          "/api/turn",
-          { query: text, top_k: topK, timezone, version: current.version },
-          current.token,
-        ),
-        current,
+      const active = current;
+      const sent = await retryWhileBusy(
+        () =>
+          request<unknown>(
+            "/api/turn",
+            { query: text, top_k: topK, timezone, version: active.version },
+            active.token,
+          ),
+        () =>
+          generation.current === ownerGeneration && session.current === active,
+        busyRetries(accessInfo),
+        setWaiting,
       );
-      if (generation.current !== ownerGeneration || session.current !== current)
+      if (
+        sent === null ||
+        generation.current !== ownerGeneration ||
+        session.current !== current
+      )
         return;
+      const reply = decodeReply(sent, current);
       const exportSnapshot = createResultExport(
         reply,
         topK,
@@ -414,7 +433,7 @@ export function useSearchSession(topK: number) {
         if (err.trace.capture_status === "queued")
           pollTraceStatus(current, turnTraceGeneration);
       }
-      const failure = classifySearchError(err);
+      const failure = classifySearchError(err, countsQuota(accessInfo));
       if (failure.recovery === "login") {
         clearSession();
         setMustReset(false);
@@ -423,6 +442,8 @@ export function useSearchSession(topK: number) {
       } else {
         if (failure.recovery === "reset") setMustReset(true);
         else setRetryQuery(text);
+        const wait = busyRetryAfter(err);
+        setRetryAt(wait === null ? null : Date.now() + wait * 1000);
         if (err instanceof ApiError && err.status === 410)
           setAccessAttempt((value) => value + 1);
         setErrorAction(failure.action ?? null);
@@ -430,6 +451,7 @@ export function useSearchSession(topK: number) {
       }
     } finally {
       busy.current = false;
+      setWaiting(null);
       setRunning(false);
     }
   }
@@ -448,24 +470,27 @@ export function useSearchSession(topK: number) {
     const target = overviewTargets.current.get(id);
     if (!target) return;
     const ownerGeneration = generation.current;
+    const isCurrent = () =>
+      generation.current === ownerGeneration &&
+      session.current === target.session;
     setOverview(id, { state: "loading" });
     try {
-      const overview = decodeOverview(
-        await request<unknown>(
-          "/api/overview",
-          { version: target.version },
-          target.session.token,
-          "POST",
-          45_000,
-        ),
-        target.version,
-        target.cited,
+      const sent = await retryWhileBusy(
+        () =>
+          request<unknown>(
+            "/api/overview",
+            { version: target.version },
+            target.session.token,
+            "POST",
+            45_000,
+          ),
+        isCurrent,
+        // The public entrance counts searches and new sessions, never
+        // overviews, so a busy overview retries in every access mode.
+        BUSY_RETRY_ATTEMPTS,
       );
-      if (
-        generation.current !== ownerGeneration ||
-        session.current !== target.session
-      )
-        return;
+      if (sent === null || !isCurrent()) return;
+      const overview = decodeOverview(sent, target.version, target.cited);
       overviewTargets.current.delete(id);
       setOverview(
         id,
@@ -498,6 +523,7 @@ export function useSearchSession(topK: number) {
     canExportSnapshot: (snapshot: ResultExportSnapshot) =>
       session.current !== null && activeExport.current === snapshot,
     isRunning,
+    waiting,
     isResetting,
     captureChoice,
     setCaptureChoice,
@@ -515,6 +541,7 @@ export function useSearchSession(topK: number) {
     accessInfo,
     errorAction,
     canRetry: retryQuery !== null,
+    retryAt: retryQuery !== null ? retryAt : null,
     retry: () => retryQuery && submit(retryQuery, true),
     reset,
     submit,

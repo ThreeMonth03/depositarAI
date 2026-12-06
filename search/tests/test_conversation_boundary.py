@@ -12,6 +12,7 @@ import httpx
 
 from search.api.conversation import app as conversation_app
 from search.api.conversation.app import create_app
+from search.api.shared.admission import FairQueue
 from search.api.shared.config import Settings
 from search.api.shared.readiness import BackendReadiness
 from search.api.shared.middleware import BoundaryMiddleware
@@ -663,6 +664,64 @@ class ConversationASGITests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(self.response(recovered)[0], 200)
 
+    async def test_disconnect_while_waiting_frees_the_client_place(self):
+        started, release = asyncio.Event(), asyncio.Event()
+        original_call = self.backend.call
+
+        async def first_call_waits(operation, payload, timeout):
+            if not started.is_set():
+                started.set()
+                await release.wait()
+            return await original_call(operation, payload, timeout)
+
+        def receiver(disconnect):
+            consumed = False
+
+            async def receive():
+                nonlocal consumed
+                if not consumed:
+                    consumed = True
+                    return {
+                        "type": "http.request",
+                        "body": self.body,
+                        "more_body": False,
+                    }
+                await disconnect.wait()
+                return {"type": "http.disconnect"}
+
+            return receive
+
+        def request(disconnect, client=b"c" * 64):
+            scope = self.scope()
+            scope["headers"].append((b"x-depositar-client", client))
+            task = asyncio.create_task(
+                self.exchange(scope, receiver(disconnect))
+            )
+            self.addAsyncCleanup(self.cancel_task, task)
+            return task
+
+        with patch.object(self.backend, "call", first_call_waits):
+            first = request(asyncio.Event(), b"a" * 64)
+            await asyncio.wait_for(started.wait(), 2)
+            gone = asyncio.Event()
+            waiting = request(gone)
+            await asyncio.sleep(0.05)
+            self.assertFalse(waiting.done())
+            gone.set()
+            await asyncio.wait_for(waiting, 2)
+            # Its place and client key were released: the same client waits
+            # again instead of being rejected as already admitted.
+            again = request(asyncio.Event())
+            await asyncio.sleep(0.05)
+            self.assertFalse(again.done())
+            release.set()
+            self.assertEqual(
+                self.response(await asyncio.wait_for(first, 2))[0], 200
+            )
+            self.assertEqual(
+                self.response(await asyncio.wait_for(again, 2))[0], 200
+            )
+
     async def cancel_task(self, task):
         if not task.done():
             task.cancel()
@@ -701,8 +760,15 @@ class WorkflowAdmissionHTTPTests(unittest.IsolatedAsyncioTestCase):
         def readiness(backend, **kwargs):
             return BackendReadiness(backend, clock=lambda: self.tick, **kwargs)
 
-        with patch.object(
-            conversation_app, "BackendReadiness", side_effect=readiness
+        def line(*args, **kwargs):
+            self.line = FairQueue(*args, **kwargs)
+            return self.line
+
+        with (
+            patch.object(
+                conversation_app, "BackendReadiness", side_effect=readiness
+            ),
+            patch.object(conversation_app, "FairQueue", side_effect=line),
         ):
             app = conversation_app.create_app(settings, self.backend)
         self.client = httpx.AsyncClient(
@@ -712,8 +778,22 @@ class WorkflowAdmissionHTTPTests(unittest.IsolatedAsyncioTestCase):
         )
         self.addAsyncCleanup(self.client.aclose)
 
-    async def turn(self):
-        return await self.client.post("/v1/turn", json={"query": "找氣候資料"})
+    async def turn(self, client=None):
+        return await self.client.post(
+            "/v1/turn",
+            json={"query": "找氣候資料"},
+            headers={} if client is None else {"X-Depositar-Client": client},
+        )
+
+    def queued(self, client):
+        task = asyncio.create_task(self.turn(client))
+        self.addAsyncCleanup(self.stop_owner, task)
+        return task
+
+    async def waiting(self, count):
+        async with asyncio.timeout(2):
+            while len(self.line._line) + len(self.line._first) != count:
+                await asyncio.sleep(0.001)
 
     async def stop_owner(self, task):
         if not task.done():
@@ -736,49 +816,49 @@ class WorkflowAdmissionHTTPTests(unittest.IsolatedAsyncioTestCase):
         await asyncio.wait_for(self.entered.wait(), 2)
         return task
 
-    async def test_uncached_readiness_excludes_entire_turn(
-        self,
-    ):
+    async def test_uncached_readiness_waits_for_the_entire_turn(self):
         for stage in ("scope", "conversation_plan", "retrieve", "rerank"):
             with self.subTest(stage=stage):
                 self.tick += 30
                 task = await self.hold_owner(stage)
-                before = list(self.started)
-                try:
-                    response = await asyncio.wait_for(
-                        self.client.get("/readyz"), 2
-                    )
-                    self.assertEqual(self.started, before)
-                    self.assertEqual(response.status_code, 503)
-                    self.assertEqual(
-                        response.json()["error"]["code"], "unavailable"
-                    )
-                finally:
-                    self.release.set()
-                    self.assertEqual(
-                        (await asyncio.wait_for(task, 2)).status_code, 200
-                    )
+                ready = asyncio.create_task(self.client.get("/readyz"))
+                self.addAsyncCleanup(self.stop_owner, ready)
+                await self.waiting(1)
+                self.assertNotIn("ready", self.started)
+                self.release.set()
+                self.assertEqual(
+                    (await asyncio.wait_for(task, 2)).status_code, 200
+                )
+                self.assertEqual(
+                    (await asyncio.wait_for(ready, 2)).status_code, 200
+                )
+                self.assertEqual("ready", self.started[-1])
+                self.assertEqual(1, self.started.count("ready"))
 
-    async def test_turn_excludes_expired_readiness(self):
+    async def test_readiness_reports_busy_after_its_bounded_wait(self):
         self.assertEqual((await self.client.get("/readyz")).status_code, 200)
         self.tick = 30
         task = await self.hold_owner("scope")
-        response = await asyncio.wait_for(self.client.get("/readyz"), 2)
+        with patch("search.api.shared.readiness.WAIT_SECONDS", 0.01):
+            response = await asyncio.wait_for(self.client.get("/readyz"), 2)
         self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.headers["retry-after"], "2")
         self.assertEqual(self.started, ["scope"])
         self.release.set()
         self.assertEqual((await asyncio.wait_for(task, 2)).status_code, 200)
         self.assertEqual((await self.client.get("/readyz")).status_code, 200)
 
-    async def test_cold_readiness_excludes_turn_before_any_backend_stage(self):
+    async def test_turn_waits_for_cold_readiness_before_any_stage(self):
         task = await self.hold_owner("ready")
-        response = await asyncio.wait_for(self.turn(), 2)
+        turn = self.queued(None)
+        await self.waiting(1)
         self.assertEqual(self.started, ["ready"])
-        self.assertEqual(response.status_code, 429)
-        self.assertEqual(response.json()["error"]["code"], "busy")
         self.release.set()
         self.assertEqual((await asyncio.wait_for(task, 2)).status_code, 200)
-        self.assertEqual((await self.turn()).status_code, 200)
+        response = await asyncio.wait_for(turn, 2)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.started[:2], ["ready", "scope"])
+        self.assertGreater(response.json()["timing_ms"]["queue"], 0)
 
     async def test_cached_readiness_stays_cheap_and_does_not_renew_its_age(
         self,
@@ -792,7 +872,57 @@ class WorkflowAdmissionHTTPTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.json(), cached.json())
         self.assertEqual(self.started, ["scope"])
         self.tick = 30
-        self.assertEqual((await self.client.get("/readyz")).status_code, 503)
+        with patch("search.api.shared.readiness.WAIT_SECONDS", 0.01):
+            expired = await asyncio.wait_for(self.client.get("/readyz"), 2)
+        self.assertEqual(expired.status_code, 503)
+        self.assertEqual(self.started, ["scope"])
+        self.release.set()
+        self.assertEqual((await asyncio.wait_for(task, 2)).status_code, 200)
+
+    async def test_clients_wait_in_line_one_place_each(self):
+        task = await self.hold_owner("scope")
+        first, second = self.queued("b" * 64), self.queued("c" * 64)
+        await self.waiting(2)
+        for client in ("b" * 64, None):
+            with self.subTest(client=client):
+                response = await asyncio.wait_for(self.turn(client), 2)
+                self.assertEqual(response.status_code, 429)
+                self.assertEqual(response.json()["error"]["code"], "busy")
+                self.assertEqual(response.headers["retry-after"], "2")
+        invalid = await self.turn("B" * 64)
+        self.assertEqual(invalid.status_code, 400)
+        self.assertEqual(self.started, ["scope"])
+        self.release.set()
+        for request in (task, first, second):
+            response = await asyncio.wait_for(request, 2)
+            self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.started.count("scope"), 3)
+
+    async def test_waiting_line_is_bounded_and_a_cancelled_waiter_leaves(self):
+        task = await self.hold_owner("scope")
+        waiting = [self.queued(str(n) * 64) for n in range(4)]
+        await self.waiting(4)
+        full = await asyncio.wait_for(self.turn("e" * 64), 2)
+        self.assertEqual(full.status_code, 429)
+        self.assertEqual(full.json()["error"]["code"], "busy")
+        waiting[0].cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await waiting[0]
+        await self.waiting(3)
+        waiting[0] = self.queued("0" * 64)
+        await self.waiting(4)
+        self.release.set()
+        for request in (task, *waiting):
+            response = await asyncio.wait_for(request, 2)
+            self.assertEqual(response.status_code, 200)
+        self.assertEqual(0, self.line.used)
+
+    async def test_wait_deadline_returns_busy_without_backend_work(self):
+        self.line.wait_seconds = 0.01
+        task = await self.hold_owner("scope")
+        response = await asyncio.wait_for(self.turn("b" * 64), 2)
+        self.assertEqual(response.status_code, 429)
+        self.assertEqual(response.json()["error"]["code"], "busy")
         self.assertEqual(self.started, ["scope"])
         self.release.set()
         self.assertEqual((await asyncio.wait_for(task, 2)).status_code, 200)
