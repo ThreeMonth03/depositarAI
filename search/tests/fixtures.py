@@ -198,6 +198,7 @@ class ConversationFixture:
         self.scope = {"decision": "search"}
         self.fail = None
         self.retrieval = None
+        self.translation = {"topic_zh": None}
         self.overview = {
             "status": "ok",
             "sentences": [
@@ -206,16 +207,22 @@ class ConversationFixture:
             "model_ms": 1.0,
         }
 
+    # Model operations answer a copy of the attribute a test sets.
+    MODEL_REPLIES = {
+        "scope": "scope",
+        "conversation_plan": "plan",
+        "conversation_translate": "translation",
+        "conversation_overview": "overview",
+    }
+
     async def call(self, operation, payload, timeout):
         self.calls.append((operation, copy.deepcopy(payload), timeout))
         if operation == self.fail:
             raise BackendFailure("private error must not escape")
+        if operation in self.MODEL_REPLIES:
+            return copy.deepcopy(getattr(self, self.MODEL_REPLIES[operation]))
         if operation == "ready":
             return {"ready": True, "documents": 5, "reranker_ready": True}
-        if operation == "scope":
-            return self.scope
-        if operation == "conversation_plan":
-            return copy.deepcopy(self.plan)
         if operation == "retrieve":
             if isinstance(self.retrieval, Exception):
                 raise self.retrieval
@@ -239,8 +246,6 @@ class ConversationFixture:
                 "model_revision": MODEL_REVISION,
                 "order": list(range(len(payload["passages"]))),
             }
-        if operation == "conversation_overview":
-            return copy.deepcopy(self.overview)
         raise AssertionError(operation)
 
 

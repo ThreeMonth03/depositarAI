@@ -278,8 +278,9 @@ class TurnPlan(StrictModel):
     action: Literal["new_search", "refine", "clarify", "reject"]
     topic: str | None = Field(max_length=256)
     # The searched topic in Chinese when it is written in another language,
-    # for ranking Chinese metadata; never stored. Defaults to None so that
-    # recorded plans without it still replay.
+    # for ranking Chinese metadata. The turn translates it after planning
+    # and never stores it. Defaults to None so that recorded plans without
+    # it still replay.
     topic_zh: str | None = Field(default=None, max_length=256)
     time_op: Literal["keep", "set", "clear", "lunar", "relative"]
     time: Interval | None
@@ -500,7 +501,6 @@ class ModelTurnPlan(StrictModel):
 
     action: Literal["new_search", "refine", "clarify", "reject"]
     topic: str | None = Field(max_length=256)
-    topic_zh: str | None = Field(default=None, max_length=256)
     time: Literal["keep", "clear"] | Interval | LunarTime | RelativeTime
     formats: Literal["keep", "clear"] | FormatEdit
     # Optional: most turns never mention a file extension.
@@ -520,7 +520,6 @@ class ModelTurnPlan(StrictModel):
             {
                 "action": self.action,
                 "topic": self.topic,
-                "topic_zh": self.topic_zh,
                 "reason": self.reason,
                 "time_op": self.time
                 if isinstance(self.time, str)
@@ -698,13 +697,10 @@ def model_plan_schema(
                 ]
             }
         # Required in generation, so a model cannot drop a change by
-        # omitting the field; recorded plans without it still read as keep
-        # or, for topic_zh, as none.
-        branch["required"] = sorted(
-            {*branch["required"], "extensions", "topic_zh"}
-        )
+        # omitting the field; recorded plans without it still read as keep.
+        branch["required"] = sorted({*branch["required"], "extensions"})
         if action in {"clarify", "reject"}:
-            fields["topic"] = fields["topic_zh"] = {"type": "null"}
+            fields["topic"] = {"type": "null"}
             for key in ("time", "formats", "extensions"):
                 fields[key] = {"type": "string", "enum": ["keep"]}
         branches.append(branch)
