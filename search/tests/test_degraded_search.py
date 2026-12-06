@@ -256,6 +256,52 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(engine.plain_slots.used, 0)
 
+    async def test_each_network_runs_one_plain_search_at_a_time(self):
+        engine, network = self.engine(waiting=0), "n" * 64
+        started, release = asyncio.Event(), asyncio.Event()
+        search = engine.search.plain_search
+
+        async def slow(*arguments, **options):
+            started.set()
+            await release.wait()
+            return await search(*arguments, **options)
+
+        engine.search.plain_search = slow
+        async with engine.slots.claim("a" * 64):
+            with self.assertLogs("search.api.conversation.engine"):
+                first = asyncio.create_task(
+                    engine.turn(self.request(), "first", "b" * 64, network)
+                )
+                await started.wait()
+                # Another identity from the same network is refused as busy,
+                # which the entrance refunds; nothing else ran for it.
+                with self.assertRaises(Busy):
+                    await engine.turn(
+                        self.request(), "same", "c" * 64, network
+                    )
+                self.assertEqual(engine.plain_keys, {network})
+                release.set()
+                self.assert_plain(await first, self.request())
+                # Once it is done, the network may search plainly again.
+                self.backend.calls.clear()
+                again = await engine.turn(
+                    self.request(), "again", "c" * 64, network
+                )
+        self.assert_plain(again, self.request())
+        self.assertEqual(engine.plain_keys, set())
+
+    async def test_without_a_network_each_client_runs_one_plain_search(self):
+        engine = self.engine(waiting=0)
+        engine.plain_keys.add("b" * 64)
+        async with engine.slots.claim("a" * 64):
+            with self.assertLogs("search.api.conversation.engine"):
+                with self.assertRaises(Busy):
+                    await engine.turn(self.request(), "same", "b" * 64)
+                self.assertEqual(self.backend.calls, [])
+                result = await engine.turn(self.request(), "other", "c" * 64)
+        self.assert_plain(result, self.request())
+        self.assertEqual(engine.plain_keys, {"b" * 64})
+
     async def test_a_failed_plain_search_is_unavailable_and_keeps_state(self):
         engine, request = self.engine(waiting=0), self.request()
         self.backend.retrieval = BackendFailure("private")

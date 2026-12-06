@@ -96,17 +96,23 @@ async def admitted_turn(
     return response
 
 
-async def admitted_overview(session, version, upstream, slots, problem):
-    """Summarize the latest turn once; never change the search session."""
+async def admitted_overview(
+    session, version, upstream, line, problem, *, client=None, network=None
+):
+    """Summarize the latest turn once; never change the search session.
+
+    :param line: the website's fair overview line, claimed with the
+        session's admission ``client`` and source ``network`` keys.
+    """
     if version != session.overview_version or session.overview is None:
         return problem(409, "overview_unavailable")
     request, session.overview = session.overview, None
     try:
-        async with slots.claim():
+        async with line.claim(client, network):
             result = await upstream.overview(request.model_dump())
-    except Busy:
+    except Busy as busy:
         session.overview = request
-        return problem(429, "busy")
+        return problem(429, "busy", busy.retry_after)
     except UpstreamError as error:
         if error.status == 429:
             # Not admitted upstream: keep the request for a retry.

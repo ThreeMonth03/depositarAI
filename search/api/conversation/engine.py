@@ -551,6 +551,9 @@ class ConversationEngine:
         self.settings, self.backend = settings, backend
         self.search = RetrievalEngine(backend, settings)
         self.slots = slots if slots is not None else FairQueue()
+        # Admission keys with a plain search running: one each, so one
+        # network or client cannot hold every plain search.
+        self.plain_keys = set()
 
     async def turn(self, request, request_id, client=None, network=None):
         """Plan and search one turn, or search plainly when the line is full.
@@ -571,7 +574,13 @@ class ConversationEngine:
                     request_id,
                     busy,
                 )
-                return await self.plain(request, request_id, arrived, deadline)
+                return await self.plain(
+                    request,
+                    request_id,
+                    arrived,
+                    deadline,
+                    key=client if network is None else network,
+                )
             start = time.monotonic()
             timing = {"queue": round((start - arrived) * 1000, 3)}
             stage = "scope"
@@ -716,7 +725,7 @@ class ConversationEngine:
                     plan=applied,
                 )
 
-    async def plain(self, request, request_id, arrived, deadline):
+    async def plain(self, request, request_id, arrived, deadline, key=None):
         """Search the latest text with no model, condition or state change.
 
         A bare answer to a pending range order or time question searches
@@ -726,8 +735,21 @@ class ConversationEngine:
         planner, reranker or overview. The reply keeps the request's state,
         so the next turn continues from the last applied conditions.
 
-        :raises Busy: when plain searches are at capacity; nothing ran.
+        :param key: the request's network key, else its client key; each
+            key runs one plain search at a time. None is not limited.
+        :raises Busy: when plain searches are at capacity or the key already
+            runs one; nothing ran.
         """
+        if key in self.plain_keys:
+            raise Busy("plain search already running")
+        if key is not None:
+            self.plain_keys.add(key)
+        try:
+            return await self._plain(request, request_id, arrived, deadline)
+        finally:
+            self.plain_keys.discard(key)
+
+    async def _plain(self, request, request_id, arrived, deadline):
         start = time.monotonic()
         timing = {"queue": round((start - arrived) * 1000, 3)}
 
