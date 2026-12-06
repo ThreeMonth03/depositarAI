@@ -1472,7 +1472,7 @@ class OperatorErrorOwnerTests(unittest.TestCase):
             inference_runtime,
             runtime_docker,
         )
-        from search.operations.deployment.images import staging
+        from search.operations.deployment.images import retention, staging
         from search.operations.deployment.payload import restore
         from search.operations.deployment.provider import contract as provider
         from search.operations.deployment.public_entry import (
@@ -1519,6 +1519,11 @@ class OperatorErrorOwnerTests(unittest.TestCase):
                 "up-private",
             ),
             (staging.ImageStagingError, "image_staging_retention_limit", None),
+            (
+                retention.RetentionError,
+                "image_retention_partial_source",
+                "retire-images",
+            ),
             (
                 restore.ProductRestoreError,
                 "product_restore_manifest_invalid",

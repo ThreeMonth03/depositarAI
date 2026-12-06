@@ -86,6 +86,32 @@ def _identity(plan, slot):
     }
 
 
+def retained_sources(store):
+    """Count staged source revisions against ``MAX_SOURCE_SLOTS``.
+
+    ``staged`` is None when ``image-builds/`` cannot be read safely.
+    """
+    names = []
+    try:
+        if "image-builds" in os.listdir(store.fd):
+            descriptor = private_io.open_child_directory(
+                store.fd, "image-builds"
+            )
+            try:
+                names = os.listdir(descriptor)
+            finally:
+                os.close(descriptor)
+    except (OSError, ValueError):
+        return {"staged": None, "limit": MAX_SOURCE_SLOTS}
+    staged = {
+        name[:47]
+        for name in names
+        if SLOT.fullmatch(name) is not None
+        or RECORD.fullmatch(name) is not None
+    }
+    return {"staged": len(staged), "limit": MAX_SOURCE_SLOTS}
+
+
 def _inventory(descriptor):
     names = set(os.listdir(descriptor))
     if any(

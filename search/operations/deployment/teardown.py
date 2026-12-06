@@ -215,22 +215,31 @@ def _retire(store, kind, moves, record):
     try:
         entry = private_io.open_child_directory(parent, name, create=True)
         try:
-            for source_fd, item in moves:
-                os.rename(item, item, src_dir_fd=source_fd, dst_dir_fd=entry)
-                os.fsync(source_fd)
-            os.fsync(entry)
-            private_io.write_json(
-                entry,
-                "retired.json",
-                {"schema_version": 1, "kind": kind, **record},
-                max_bytes=MAX_BYTES,
-            )
+            seal(entry, kind, moves, record)
         finally:
             os.close(entry)
         os.fsync(parent)
     finally:
         os.close(parent)
     return RETIRED + "/" + name
+
+
+def seal(entry, kind, moves, record):
+    """Move entries into an open retirement entry, then write its record.
+
+    An entry without ``retired.json`` is therefore one whose moves were
+    interrupted.
+    """
+    for source_fd, item in moves:
+        os.rename(item, item, src_dir_fd=source_fd, dst_dir_fd=entry)
+        os.fsync(source_fd)
+    os.fsync(entry)
+    private_io.write_json(
+        entry,
+        "retired.json",
+        {"schema_version": 1, "kind": kind, **record},
+        max_bytes=MAX_BYTES,
+    )
 
 
 def _read_optional(store, name):
