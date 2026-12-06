@@ -1111,8 +1111,9 @@ def _build_images_locked(
             candidate = _candidate(store)
         except FileNotFoundError:
             candidate = None
+        compatibility = None
         if candidate is not None:
-            _compatible_candidate(
+            compatibility = _compatible_candidate(
                 candidate,
                 source_revision,
                 "product_release_candidate_source_changed",
@@ -1131,7 +1132,9 @@ def _build_images_locked(
         _require_revision(source_revision, repo_root)
         _inactive_step(result, "images_staged")
         slot = _inference_slot(config, store, source_revision, result)
-        return {**result, "inference_slot": slot}
+        return _with_evidence(
+            {**result, "inference_slot": slot}, compatibility, None
+        )
 
 
 def _recorded_inference_slot(store):

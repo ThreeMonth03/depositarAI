@@ -261,9 +261,10 @@ revision staged 的 `candidate.json`，前提是兩個 revision 之間所有 cat
 `build-images` 之後可直接 `start-release`，不必重跑 `stage-catalog` 與 `prepare-query`。
 更新時 `build-images` 在停止網站之前執行，所以不相容會在網站中斷前就被擋下。
 
-- 成功時，輸出多一個 `catalog_compatibility`：兩個 revision，以及每個比對檔案的路徑、
-  比對方式（`bytes` 或 `recipe-ast`）與 SHA-256。操作收據記錄
-  `candidate_source_revision`。
+- 這四個命令成功時，輸出多一個 `catalog_compatibility`：兩個 revision，以及每個
+  比對檔案的路徑、比對方式（`bytes` 或 `recipe-ast`）與 SHA-256。操作收據只記錄
+  `candidate_source_revision`，不保存比對內容。candidate 與目前 revision 相同，
+  或 `build-images` 時還沒有 candidate，就不做比對，也沒有這個欄位。
 - 資料來源有變，或缺少比對所需的 Git 歷史時，改回報
   `product_release_candidate_source_changed` 或
   `product_gateway_candidate_source_changed`；這時須完整 `stage-catalog`。
@@ -297,7 +298,7 @@ revision staged 的 `candidate.json`，前提是兩個 revision 之間所有 cat
 
 | 命令 | 前置條件與結果 |
 |---|---|
-| `build-images` | 從 clean committed source 建置 conversation API、web、reranker、Nginx；封存 immutable image IDs，不啟動服務或推送 registry；每個版本保留一組 staged source，最多 16 組（見[映像來源保留](#映像來源保留)）；輸出的 `inference_slot` 指出推論服務是否須換 slot（見下文） |
+| `build-images` | 從 clean committed source 建置 conversation API、web、reranker、Nginx；封存 immutable image IDs，不啟動服務或推送 registry；每個版本保留一組 staged source，最多 16 組（見[映像來源保留](#映像來源保留)）；輸出的 `inference_slot` 指出推論服務是否須換 slot（見下文）；沿用較早 revision staged 的 candidate 時另含 `catalog_compatibility`（見上文） |
 | `prepare-secrets` | 在 product lock 下建立或核對 `state_root/secrets/api_key`；不輸出 key、不啟動 API |
 | `start-inference` | 要求已封存的推論映像、本機 pinned Ollama image 與完整模型；核對 GPU ownership 後啟動或重用三個私有 GPU 服務 |
 | `prepare-query` | 要求完整 catalog／vectors；建立條件投影與 query-only 身分，完成正／負權限檢查，不啟動網站 |

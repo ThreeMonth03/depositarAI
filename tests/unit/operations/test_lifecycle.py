@@ -650,9 +650,9 @@ class ProductLifecycleTests(unittest.TestCase):
         with patch.object(
             image_staging, "stage_product_images", side_effect=stage
         ):
-            self.assertEqual(
-                "images_staged", lifecycle.build_images(self.config)["status"]
-            )
+            report = lifecycle.build_images(self.config)
+        self.assertEqual("images_staged", report["status"])
+        self.assertNotIn("catalog_compatibility", report)
         state = lifecycle.status(self.config)
         self.assertIsNone(state["active_release"])
         self.assertEqual("build-images", state["operations"][0]["operation"])
@@ -1327,9 +1327,17 @@ class ProductLifecycleTests(unittest.TestCase):
         from search.operations.deployment.images import staging
 
         self.stage_candidate_from("b" * 40)
+        proof = {
+            "from_revision": "b" * 40,
+            "to_revision": REVISION,
+            "inputs": [
+                {"path": "search/catalog/bundle.py", "mode": "bytes"},
+            ],
+        }
+        runner = object()
         with (
             patch.object(
-                backend, "validate_compatibility", return_value={}
+                backend, "validate_compatibility", return_value=proof
             ) as compatible,
             patch.object(
                 staging,
@@ -1337,10 +1345,15 @@ class ProductLifecycleTests(unittest.TestCase):
                 return_value=staged_images(),
             ) as stage,
         ):
-            self.assertEqual(
-                "images_staged", lifecycle.build_images(self.config)["status"]
-            )
-        compatible.assert_called_once()
+            report = lifecycle.build_images(self.config, catalog_runner=runner)
+        self.assertEqual("images_staged", report["status"])
+        self.assertEqual(proof, report["catalog_compatibility"])
+        compatible.assert_called_once_with(
+            {"revision": "b" * 40},
+            repo_root=lifecycle.ROOT,
+            revision=REVISION,
+            runner=runner,
+        )
         stage.assert_called_once()
         receipt = next(
             row
@@ -1348,6 +1361,23 @@ class ProductLifecycleTests(unittest.TestCase):
             if row["operation"] == "build-images"
         )
         self.assertEqual("b" * 40, receipt["candidate_source_revision"])
+        self.assertNotIn("catalog_compatibility", receipt)
+
+        with locked_state(self.config) as store:
+            candidate = store.read("candidate.json")
+            candidate["source_revision"] = REVISION
+            store.write("candidate.json", candidate, replace=True)
+        with (
+            patch.object(backend, "validate_compatibility") as compatible,
+            patch.object(
+                staging,
+                "stage_product_images",
+                return_value=staged_images(),
+            ),
+        ):
+            report = lifecycle.build_images(self.config)
+        compatible.assert_not_called()
+        self.assertNotIn("catalog_compatibility", report)
 
     def test_gateway_report_prints_phase_timings_without_persisting_them(
         self,
