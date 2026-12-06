@@ -1801,10 +1801,10 @@ class ProductLifecycleTests(unittest.TestCase):
             *(
                 (CatalogRuntimeError(code), code)
                 for code in (
-                    "catalog_admin_inventory_conflict",
-                    "catalog_admin_deadline_exceeded",
-                    "catalog_admin_authentication_failed",
-                    "catalog_admin_transport_failed",
+                    "catalog_runtime_network_peers_changed",
+                    "catalog_admin_operation_failed",
+                    "catalog_query_runtime_changed",
+                    "catalog_vector_inputs_changed",
                 )
             ),
         ):
@@ -2015,17 +2015,17 @@ class ProductLifecycleTests(unittest.TestCase):
             ProjectionError(
                 DiagnosticString("catalog_projection_mapping_changed")
             ),
-            ValueError("catalog_admin_inventory_conflict"),
-            spoofed_runtime_error("catalog_admin_inventory_conflict"),
-            CatalogRuntimeSubclass("catalog_admin_inventory_conflict"),
+            ValueError("catalog_runtime_not_healthy"),
+            spoofed_runtime_error("catalog_runtime_not_healthy"),
+            CatalogRuntimeSubclass("catalog_runtime_not_healthy"),
             CatalogRuntimeError(
                 "catalog_admin_private-response-not-for-output"
             ),
             CatalogRuntimeError(
-                "catalog_admin_inventory_conflict", "private-value"
+                "catalog_runtime_not_healthy", "private-value"
             ),
             CatalogRuntimeError(
-                DiagnosticString("catalog_admin_inventory_conflict")
+                DiagnosticString("catalog_runtime_not_healthy")
             ),
             CatalogRuntimeError(PrivateDiagnostic()),
             CatalogRuntimeError(),
