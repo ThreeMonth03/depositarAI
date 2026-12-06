@@ -479,6 +479,25 @@ class ContractTests(unittest.TestCase):
             ("找 abc123", "abc123", False),
             ("只要 CSV", "csv", False),
             ("水質資料", "zip", False),
+            # Bare values count only in the list right after the word.
+            ("副檔名是 ABC123", "abc123", True),
+            ("副檔名：ＡＢＣ１２３", "abc123", True),
+            ("副檔名不是 zip", "zip", True),
+            ("副檔名只要 abc123。", "abc123", True),
+            ("副檔名要 csv、tsv 或 txt", "txt", True),
+            ("副檔名不要zip和rar的檔案", "rar", True),
+            ("extensions: csv, zip", "zip", True),
+            ("extension is csv.", "csv", True),
+            ("我要 CSV 格式的水質資料，副檔名不要 .zip", "zip", True),
+            ("我要 CSV 格式的水質資料，副檔名不要 .zip", "csv", False),
+            ("要 GeoJSON 的資料，但副檔名不要 zip", "zip", True),
+            ("要 GeoJSON 的資料，但副檔名不要 zip", "geojson", False),
+            ("abc123 副檔名", "abc123", False),
+            ("water quality data without extension .zip", "water", False),
+            ("副檔名 csv and zip files", "files", False),
+            ("extensionless csv", "csv", False),
+            # A later clause needs its own extension word or a dot.
+            ("副檔名要 csv，不要 zip", "zip", False),
         ):
             with self.subTest(text=text, value=value):
                 self.assertIs(stated_extension(value, text), stated)
@@ -511,6 +530,19 @@ class ContractTests(unittest.TestCase):
         self.assertTrue(
             ungrounded_extensions(
                 plan("refine", include("abc123")), state, ("只要 CSV", "")
+            )
+        )
+        # A format named elsewhere in the sentence is not an extension.
+        mixed = include("csv", exclude=["zip"])
+        cue = "我要 CSV 格式的水質資料，副檔名不要 .zip"
+        self.assertTrue(
+            ungrounded_extensions(plan("refine", mixed), state, (cue,))
+        )
+        self.assertFalse(
+            ungrounded_extensions(
+                plan("refine", {"include": "keep", "exclude": ["zip"]}),
+                state,
+                (cue,),
             )
         )
         self.assertFalse(
@@ -739,6 +771,11 @@ class ConversationHTTPTests(unittest.TestCase):
             ("只要 CSV", include("csv")),
             ("找 .abc123", include("abc1234")),
             ("不要壓縮檔", {"include": "keep", "exclude": ["zip"]}),
+            (
+                "我要 CSV 格式的資料，副檔名不要 .zip",
+                include("csv", exclude=["zip"]),
+            ),
+            ("要 GeoJSON 的資料，但副檔名不要 zip", include("geojson")),
         ):
             self.backend.calls.clear()
             self.backend.plan = {

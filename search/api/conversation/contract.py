@@ -130,22 +130,35 @@ class ExtensionEdit(StrictModel):
         return [*include, *exclude]
 
 
-_EXTENSION_CUE = re.compile(
-    r"副檔名|副档名|延伸檔名|擴展名|扩展名|\bextensions?\b|\bsuffix(?:es)?\b"
+# A bare value is stated only in the list right after an extension word:
+# 「副檔名不要 zip、rar」, "extension: csv". Linking words may come only
+# between the word and the first value; values are separated by commas
+# or conjunctions. Text is NFKC-normalized, so "，" and "：" are ASCII.
+_LISTED = r"\.?[a-z0-9]+(?:\.[a-z0-9]+)*"
+_LIST_SEPARATOR = r"\s*(?:[,、/]|和|與|与|及|或|\band\b|\bor\b)\s*"
+_EXTENSION_LIST = re.compile(
+    r"(?:副檔名|副档名|延伸檔名|擴展名|扩展名|\bextensions?\b|\bsuffix(?:es)?\b)"
+    r"(?:\s|[:=]|是|為|为|不是|不要|只要|要|\bis\b)*"
+    r"(" + _LISTED + r"(?:" + _LIST_SEPARATOR + _LISTED + r")*)"
 )
 
 
 def stated_extension(value, text):
-    """Whether text states one canonical extension: dotted, or bare after
-    an explicit extension word. Model output alone never grounds one."""
+    """Whether text states one canonical extension.
+
+    Dotted anywhere (".abc123", "monitoring.csv.gz"), or bare in the list
+    right after an extension word. Elsewhere a bare word may be a format
+    or topic, as in 「CSV 格式」. Model output alone never grounds one.
+    """
     text = unicodedata.normalize("NFKC", text).casefold()
     # Whole suffix only: "csv" is not stated by ".csv.gz" or ".csv2".
     body = re.escape(value) + r"(?![a-z0-9]|\.[a-z0-9])"
     if re.search(r"\." + body, text):
         return True
-    return bool(
-        _EXTENSION_CUE.search(text)
-        and re.search(r"(?<![a-z0-9.])" + body, text)
+    return any(
+        value == item.removeprefix(".")
+        for listed in _EXTENSION_LIST.finditer(text)
+        for item in re.split(_LIST_SEPARATOR, listed.group(1))
     )
 
 
