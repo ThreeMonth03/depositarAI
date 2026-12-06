@@ -36,11 +36,15 @@ PROMPT = (
     "underlying\nquestion, give advice, or invent values, URLs or datasets.\n"
     "A coverage end of null means the end is not recorded: never imply "
     "continuous\nor ongoing collection, and state only the recorded range.\n"
+    "file_years lists the years resource file names show. When they differ "
+    "from\ncoverage, say which years the file names show, never one "
+    "continuous range.\n"
     "Each sentence lists in sources the numbers of the datasets it "
     "describes. The\ndatasets were already judged relevant to the request, "
     "so write at least one\nsentence."
 )
 MAX_SENTENCES = 3
+MAX_FILE_YEARS = 12
 MAX_SENTENCE_CHARS = 200
 _UNSAFE = re.compile(r"[\r\n<>`#|]|\*\*|\]\(|https?:|www\.", re.IGNORECASE)
 _DATASET_NUMBER = re.compile(r"(?:資料集|dataset)\s*#?\d", re.IGNORECASE)
@@ -125,14 +129,17 @@ def schema(count):
     }
 
 
-def dataset_input(number, document, temporal):
-    """Project one sealed catalog document into bounded model input."""
+def dataset_input(number, document, conditions):
+    """Project one sealed catalog document and its condition metadata into
+    bounded model input."""
+    temporal = conditions["temporal"]
     return {
         "number": number,
         "title": document["title"],
         "organization": document["organization_title"],
         "description": document["notes"][:600],
         "coverage": {"start": temporal["start"], "end": temporal["end"]},
+        "file_years": list(conditions["file_years"])[:MAX_FILE_YEARS],
         "formats": list(document["resource_formats"])[:12],
         "tags": list(document["tags"])[:12],
         "resources": [
@@ -292,7 +299,7 @@ def generate(payload, planner=None, settings=None):
         dataset_input(
             number,
             documents[dataset_id],
-            bundle.condition_metadata[dataset_id]["temporal"],
+            bundle.condition_metadata[dataset_id],
         )
         for number, dataset_id in enumerate(request.dataset_ids, 1)
     ]

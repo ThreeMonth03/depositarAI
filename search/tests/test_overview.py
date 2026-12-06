@@ -403,6 +403,13 @@ def document(dataset_id, **values):
     )
 
 
+def conditions(start, end, file_years=()):
+    return {
+        "temporal": {"start": start, "end": end},
+        "file_years": tuple(file_years),
+    }
+
+
 class GenerateTests(unittest.TestCase):
     def setUp(self):
         self.root = tempfile.TemporaryDirectory()
@@ -418,8 +425,8 @@ class GenerateTests(unittest.TestCase):
                 document(IDS[1], title="珊瑚礁魚類"),
             ),
             condition_metadata={
-                IDS[0]: {"temporal": {"start": "2023", "end": "2025"}},
-                IDS[1]: {"temporal": {"start": None, "end": None}},
+                IDS[0]: conditions("2023", "2025"),
+                IDS[1]: conditions(None, None),
             },
         )
         patcher = patch.object(
@@ -492,9 +499,7 @@ class GenerateTests(unittest.TestCase):
         )
 
     def test_open_starts_are_checked_against_the_model_input(self):
-        self.bundle.condition_metadata[IDS[1]] = {
-            "temporal": {"start": "2007", "end": None}
-        }
+        self.bundle.condition_metadata[IDS[1]] = conditions("2007", None)
         planner = FakePlanner(
             {
                 "sentences": [
@@ -508,6 +513,34 @@ class GenerateTests(unittest.TestCase):
             [sentence("綠島溪流水質自 2023 年起至 2025 年。", 2)],
             result["sentences"],
         )
+
+    def test_file_name_years_reach_the_model_and_ground_closed_spans(self):
+        # Coverage starts in 2007 with no end and the files show 2007-2008
+        # and 2023-2025: closed spans are grounded, an open start is not.
+        self.bundle.condition_metadata[IDS[1]] = conditions(
+            "2007", None, (2007, 2008, 2023, 2024, 2025)
+        )
+        self.bundle.condition_metadata[IDS[0]] = conditions(
+            "2023", "2025", range(1990, 2004)
+        )
+        spans = "珊瑚礁魚類有 2007–2008 年與 2023–2025 年的檔案。"
+        planner = FakePlanner(
+            {
+                "sentences": [
+                    sentence(spans, 1),
+                    sentence("珊瑚礁魚類自 2007 年起有檔案。", 1),
+                    sentence("珊瑚礁魚類有 2026 年的檔案。", 1),
+                ]
+            }
+        )
+        result = overview.generate(self.payload(), planner, self.settings)
+        self.assertEqual([sentence(spans, 1)], result["sentences"])
+        datasets = planner.calls[0][1]["datasets"]
+        self.assertEqual(
+            [2007, 2008, 2023, 2024, 2025], datasets[0]["file_years"]
+        )
+        self.assertEqual(list(range(1990, 2002)), datasets[1]["file_years"])
+        self.assertIn("file_years", overview.PROMPT)
 
     def test_injected_instructions_stay_data_and_unsafe_output_is_dropped(
         self,
