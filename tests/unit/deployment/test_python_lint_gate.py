@@ -187,8 +187,15 @@ class PythonLintGateTests(unittest.TestCase):
         self.assertFalse(marker.exists())
         self.assertEqual(before, self.snapshot())
 
+        # Passes the rule check, so only the format check can refuse it.
         self.write("search/example.py", "value=1\n")
         before = self.snapshot()
+        result = self.run_command("make", "lint")
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("Would reformat: search/example.py", result.stdout)
+        self.assertFalse(marker.exists())
+        self.assertEqual(before, self.snapshot())
+
         result = self.run_command("make", "format")
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         after = self.snapshot()
