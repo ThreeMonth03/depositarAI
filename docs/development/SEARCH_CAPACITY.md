@@ -63,7 +63,9 @@ header，行為與先前相同。
 
 限制：公平性只和身分一樣可靠。更換 cookie 的訪客會得到新的 owner，須由入口的限速與
 共用池額度約束；私有模式下開多個 session 的 client 也會占多個位置。隊伍只在單一 API
-process 內有效，多個 worker 或 release 不共用同一條隊伍。
+process 內有效，多個 worker 或 release 不共用同一條隊伍。切換期間兩個 release 共用同一個
+reranker，排序以有上限的等待與重問排隊，見
+[兩個 release 共用 reranker](PRODUCT_LIFECYCLE.md#兩個-release-共用-reranker)。
 
 ## 使用者看到什麼
 

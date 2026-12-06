@@ -162,12 +162,17 @@ sealed recipe、catalog 記錄、Compose 與 query authority；不呼叫舊版 l
 `validate_shared_request_policy(provider_source, candidate_source)` 純讀取固定來源集合，
 不 import 或執行候選。caller 先把兩個 source root 綁定至乾淨的 committed
 source maps 與已驗映像，再比較固定模型名稱/digest、scope context/predict/採樣、
-planner OPTIONS、stream/think、provider `keep_alive=-1`，以及固定 reranker model／
-wire limits／deadline、請求與回傳順序的傳送規則。
+planner OPTIONS、stream/think、provider `keep_alive=-1`、固定 reranker model／
+wire limits／deadline／鎖等待、請求與回傳順序的傳送規則，以及 reranker 忙碌時重問的
+次數、間隔與期限。
 目前 scope 為 4096/64，planner 為 16384/2048，provider planner 使用 `think="low"`。
 prompt、schema 與搜尋流程可以改；未知或動態改寫的 policy 結構會拒絕。
+policy 綁定的宣告增加時（例如新的 reranker 上限），缺少它們的較舊來源以
+`shared_request_policy_unsupported` 拒絕，而不是 `shared_request_policy_changed`；
+provider 與候選都須換成具有相同 policy 的來源。
 
-重用現役 `OLLAMA_MAX_QUEUE=1`、`OLLAMA_NUM_PARALLEL=1` 與 reranker 的既有單鎖，
+重用現役 `OLLAMA_MAX_QUEUE=1`、`OLLAMA_NUM_PARALLEL=1` 與 reranker 的既有單鎖
+（最多等 2 秒，見[兩個 release 共用 reranker](PRODUCT_LIFECYCLE.md#兩個-release-共用-reranker)），
 不增加 broker。少量候選查詢會競爭同一組資源，可能令現役請求變慢或收到 busy；
 這是此開發模式已接受的取捨，不要求每次查詢另排維護時段。
 若要改模型、context、常駐策略或 GPU 分配，需另行驗證部署，不能藉此流程直接套用。
