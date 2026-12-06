@@ -16,6 +16,7 @@ from search.tests.fixtures import (
 from search.planning.predicates import (
     checked_bbox,
     classify,
+    classify_parts,
     compile_filters,
     date_bounds,
     project,
@@ -423,6 +424,125 @@ class ResourceEvidenceTests(unittest.TestCase):
         del missing["resource_evidence"][0]["link"]
         with self.assertRaises(ValueError):
             project(missing)
+
+
+class ExtensionConditionTests(unittest.TestCase):
+    """Literal extensions: exact values, three-valued, never enumerated."""
+
+    VIDEO = "https://www.youtube.com/watch?v=fixture1"
+
+    def state(self, condition, *resources):
+        return classify(
+            project(evidence_document(*resources)),
+            {"extensions": condition},
+        )
+
+    def test_synthetic_cases_match_only_their_literal_value(self):
+        # A: case folds; B: look-alike suffix; C: query is not a file name;
+        # D: compound suffix by whole and last part.
+        a = resource(upload("monitoring.ABC123"))
+        b = resource(upload("monitoring.xabc123"))
+        c = resource("https://example.test/download?filename=x.abc123")
+        d = resource(upload("monitoring.csv.gz"))
+        abc = formats(["abc123"])
+        self.assertEqual(self.state(abc, a), "match")
+        self.assertEqual(self.state(abc, b), "outside")
+        self.assertEqual(self.state(abc, c), "unknown")
+        self.assertEqual(self.state(formats(exclude=["abc123"]), c), "unknown")
+        for value in ("csv.gz", "gz"):
+            with self.subTest(value=value):
+                self.assertEqual(self.state(formats([value]), d), "match")
+        self.assertEqual(self.state(formats(["csv"]), d), "outside")
+
+    def test_zipped_shapefile_and_web_pages(self):
+        # E: a .zip declared SHP has the zip extension; F: a video page
+        # has no file name but does not leave extensions unknown.
+        e = resource(upload("boundaries.zip"), "SHP")
+        f = resource(self.VIDEO)
+        self.assertEqual(self.state(formats(["zip"]), e), "match")
+        self.assertEqual(self.state(formats(["shp"]), e), "outside")
+        self.assertEqual(self.state(formats(exclude=["zip"]), e, f), "outside")
+        table = resource(upload("table.csv"))
+        self.assertEqual(
+            self.state(formats(exclude=["zip"]), table, f), "match"
+        )
+        self.assertEqual(self.state(formats(["mp4"]), f), "outside")
+
+    def test_groups_follow_the_format_quantifiers(self):
+        table = resource(upload("table.csv"))
+        packed = resource(upload("bundle.tar.gz"))
+        unknown = resource("https://example.test/get")
+        for condition, resources, expected in (
+            (formats(["csv", "tar.gz"], mode="all"), (table, packed), "match"),
+            (formats(["csv", "zip"], mode="all"), (table, packed), "outside"),
+            (formats(["csv", "zip"], mode="all"), (table, unknown), "unknown"),
+            (formats(["zip", "7z"]), (table, packed), "outside"),
+            (formats(["zip", "7z"]), (table, unknown), "unknown"),
+            (formats(["csv"], exclude=["gz"]), (table, packed), "outside"),
+            (formats(["csv"], exclude=["gz"]), (table, unknown), "unknown"),
+        ):
+            with self.subTest(condition=condition, resources=resources):
+                self.assertEqual(self.state(condition, *resources), expected)
+
+    def test_extensions_and_formats_combine_with_and(self):
+        e = resource(upload("boundaries.zip"), "SHP")
+        meta = project(evidence_document(e))
+        conditions = {
+            "formats": formats(["SHP"]),
+            "extensions": formats(exclude=["zip"]),
+        }
+        self.assertEqual(
+            classify_parts(meta, conditions),
+            {"formats": "match", "extensions": "outside"},
+        )
+        self.assertEqual(classify(meta, conditions), "outside")
+
+    def test_only_canonical_literal_values_are_accepted(self):
+        accepted = validate_conditions(
+            {"extensions": formats(["abc123", "csv.gz", "7z", "a.b.c"])}
+        )
+        self.assertEqual(
+            accepted["extensions"],
+            ("any", ("abc123", "csv.gz", "7z", "a.b.c"), ()),
+        )
+        for values in (
+            ["ABC123"],
+            [".csv"],
+            ["csv", "csv"],
+            ["a", "b", "c", "d", "e"],
+            ["a.b.c.d"],
+            ["*"],
+            ["csv OR 1"],
+            ['csv"]}'],
+            ["meta.format_ZIP"],
+            [{"term": {"role": "admin"}}],
+            [1],
+            "csv",
+        ):
+            with self.subTest(values=values):
+                with self.assertRaises(ValueError):
+                    validate_conditions(
+                        {
+                            "extensions": {
+                                "mode": "any",
+                                "include": values,
+                                "exclude": [],
+                            }
+                        }
+                    )
+        for value in (
+            formats(),
+            formats(mode="all", exclude=["zip"]),
+            formats(["zip"], exclude=["zip"]),
+            {**formats(["zip"]), "field": "meta.role"},
+            ["zip"],
+            None,
+        ):
+            with self.subTest(value=value):
+                with self.assertRaises(ValueError):
+                    validate_conditions({"extensions": value})
+        with self.assertRaises(ValueError):
+            validate_conditions({"extension": formats(["zip"])})
 
 
 if __name__ == "__main__":

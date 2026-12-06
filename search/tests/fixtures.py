@@ -80,7 +80,7 @@ def report(query: str, count: int = TOP_K, *, conditions=None) -> dict:
 
 
 def formats(include=(), mode="any", exclude=()):
-    """One dataset-level format condition in the conditions-v1 shape."""
+    """One dataset-level format or extension group (conditions-v1 shape)."""
     return {"mode": mode, "include": list(include), "exclude": list(exclude)}
 
 

@@ -274,70 +274,90 @@ def validate_conditions(conditions):
         "time",
         "bbox",
         "formats",
+        "extensions",
     }:
         raise ValueError("unsupported condition fields")
     result = {}
     if "time" in conditions:
-        value = conditions["time"]
-        if not isinstance(value, dict) or set(value) != {"start", "end"}:
-            raise ValueError("time endpoints required")
-        if value["start"] is None and value["end"] is None:
-            raise ValueError("empty time condition")
-        low = (
-            MIN_DAY
-            if value["start"] is None
-            else date_bounds(value["start"])[0]
-        )
-        high = (
-            MAX_DAY if value["end"] is None else date_bounds(value["end"])[1]
-        )
-        if low > high:
-            raise ValueError("reversed query interval")
-        result["time"] = (low, high)
+        result["time"] = _checked_time(conditions["time"])
     if "bbox" in conditions:
         result["bbox"] = checked_bbox(conditions["bbox"])
     if "formats" in conditions:
-        result["formats"] = _checked_formats(conditions["formats"])
+        result["formats"] = _checked_group(conditions["formats"], _format)
+    if "extensions" in conditions:
+        result["extensions"] = _checked_group(
+            conditions["extensions"], _extension
+        )
     return result
 
 
-def _format_list(values, *, allow_empty):
+def _checked_time(value):
+    if not isinstance(value, dict) or set(value) != {"start", "end"}:
+        raise ValueError("time endpoints required")
+    if value["start"] is None and value["end"] is None:
+        raise ValueError("empty time condition")
+    low = MIN_DAY if value["start"] is None else date_bounds(value["start"])[0]
+    high = MAX_DAY if value["end"] is None else date_bounds(value["end"])[1]
+    if low > high:
+        raise ValueError("reversed query interval")
+    return low, high
+
+
+def _format(value):
+    return isinstance(value, str) and value in FORMATS
+
+
+def _extension(value):
+    """Any canonical literal extension: values are never enumerated."""
+    try:
+        return literal_extension(value) == value
+    except ValueError:
+        return False
+
+
+def _group_list(values, valid):
     if (
         not isinstance(values, list)
         or len(values) > 4
-        or (not values and not allow_empty)
-        or any(not isinstance(f, str) or f not in FORMATS for f in values)
+        or not all(valid(value) for value in values)
         or len(set(values)) != len(values)
     ):
-        raise ValueError("unsupported or unbounded format alternatives")
+        raise ValueError("unsupported or unbounded condition alternatives")
     return tuple(values)
 
 
-def _checked_formats(value):
-    """Return (mode, include, exclude) for one dataset-level format group."""
+def _checked_group(value, valid):
+    """Return (mode, include, exclude) for one dataset-level value group."""
     if not isinstance(value, dict) or set(value) != {
         "mode",
         "include",
         "exclude",
     }:
-        raise ValueError("format condition shape")
-    include = _format_list(value["include"], allow_empty=True)
-    exclude = _format_list(value["exclude"], allow_empty=True)
+        raise ValueError("condition group shape")
+    include = _group_list(value["include"], valid)
+    exclude = _group_list(value["exclude"], valid)
     mode = value["mode"]
     if mode not in ("any", "all") or (mode == "all" and not include):
-        raise ValueError("format quantifier")
+        raise ValueError("condition group quantifier")
     if not include and not exclude:
-        raise ValueError("empty format condition")
+        raise ValueError("empty condition group")
     if set(include) & set(exclude):
-        raise ValueError("format included and excluded")
+        raise ValueError("value included and excluded")
     return mode, include, exclude
 
 
 def format_state(meta, name):
-    """Three-valued presence of one declared format in a dataset."""
+    """Three-valued presence of one format in a dataset."""
     if meta["format_" + name]:
         return "present"
     return "absent" if meta["formats_complete"] else "unknown"
+
+
+def extension_state(meta, value):
+    """Three-valued presence of one literal file extension in a dataset."""
+    if value in meta["extensions"]:
+        return "present"
+    return "absent" if meta["extensions_complete"] else "unknown"
 
 
 def _comparison(field, operator, value):
@@ -348,86 +368,104 @@ def _logic(operator, *conditions):
     return {"operator": operator, "conditions": list(conditions)}
 
 
+def _time_filters(low, high):
+    c, logic = _comparison, _logic
+    match = logic(
+        "AND",
+        c("time_status", "==", "complete"),
+        c("start_hi", "<=", high),
+        c("end_lo", ">=", low),
+    )
+    outside = logic(
+        "AND",
+        c("time_status", "in", ["complete", "partial"]),
+        logic(
+            "OR",
+            logic(
+                "AND", c("start_known", "==", True), c("start_lo", ">", high)
+            ),
+            logic("AND", c("end_known", "==", True), c("end_hi", "<", low)),
+        ),
+    )
+    return [match], [outside]
+
+
+def _bbox_filters(box):
+    c, logic = _comparison, _logic
+    west, south, east, north = box
+    match = logic(
+        "AND",
+        c("bbox_known", "==", True),
+        c("west", "<=", east),
+        c("east", ">=", west),
+        c("south", "<=", north),
+        c("north", ">=", south),
+    )
+    outside = logic(
+        "AND",
+        c("bbox_known", "==", True),
+        logic(
+            "OR",
+            c("west", ">", east),
+            c("east", "<", west),
+            c("south", ">", north),
+            c("north", "<", south),
+        ),
+    )
+    return [match], [outside]
+
+
+def _format_terms(name):
+    present = _comparison("format_" + name, "==", True)
+    absent = _logic(
+        "AND",
+        _comparison("formats_complete", "==", True),
+        _comparison("format_" + name, "==", False),
+    )
+    return present, absent
+
+
+def _extension_terms(value):
+    # Exact keyword terms on one fixed field; the value is never parsed.
+    present = _comparison("extensions", "in", [value])
+    absent = _logic(
+        "AND",
+        _comparison("extensions_complete", "==", True),
+        _comparison("extensions", "not in", [value]),
+    )
+    return present, absent
+
+
+def _group_filters(terms, mode, include, exclude):
+    matches, exclusions = [], []
+    if include:
+        present, absent = zip(*map(terms, include))
+        # any: one present matches, all absent excludes; all is the dual.
+        inner, outer = ("OR", "AND") if mode == "any" else ("AND", "OR")
+        matches.append(_logic(inner, *present))
+        exclusions.append(_logic(outer, *absent))
+    if exclude:
+        present, absent = zip(*map(terms, exclude))
+        matches.append(_logic("AND", *absent))
+        exclusions.append(_logic("OR", *present))
+    return matches, exclusions
+
+
 def compile_filters(conditions):
     """Produce disjoint match/outside filters; unknown is their complement."""
     query = validate_conditions(conditions)
-    matches, exclusions = [], []
-    c, logic = _comparison, _logic
+    parts = []
     if "time" in query:
-        low, high = query["time"]
-        matches.append(
-            logic(
-                "AND",
-                c("time_status", "==", "complete"),
-                c("start_hi", "<=", high),
-                c("end_lo", ">=", low),
-            )
-        )
-        exclusions.append(
-            logic(
-                "AND",
-                c("time_status", "in", ["complete", "partial"]),
-                logic(
-                    "OR",
-                    logic(
-                        "AND",
-                        c("start_known", "==", True),
-                        c("start_lo", ">", high),
-                    ),
-                    logic(
-                        "AND",
-                        c("end_known", "==", True),
-                        c("end_hi", "<", low),
-                    ),
-                ),
-            )
-        )
+        parts.append(_time_filters(*query["time"]))
     if "bbox" in query:
-        west, south, east, north = query["bbox"]
-        matches.append(
-            logic(
-                "AND",
-                c("bbox_known", "==", True),
-                c("west", "<=", east),
-                c("east", ">=", west),
-                c("south", "<=", north),
-                c("north", ">=", south),
-            )
-        )
-        exclusions.append(
-            logic(
-                "AND",
-                c("bbox_known", "==", True),
-                logic(
-                    "OR",
-                    c("west", ">", east),
-                    c("east", "<", west),
-                    c("south", ">", north),
-                    c("north", "<", south),
-                ),
-            )
-        )
+        parts.append(_bbox_filters(query["bbox"]))
     if "formats" in query:
-        mode, include, exclude = query["formats"]
-
-        def present(name):
-            return c("format_" + name, "==", True)
-
-        def absent(name):
-            return logic(
-                "AND",
-                c("formats_complete", "==", True),
-                c("format_" + name, "==", False),
-            )
-
-        if include:
-            # any: one present matches, all absent excludes; all is the dual.
-            inner, outer = ("OR", "AND") if mode == "any" else ("AND", "OR")
-            matches.append(logic(inner, *map(present, include)))
-            exclusions.append(logic(outer, *map(absent, include)))
-        if exclude:
-            matches.append(logic("AND", *map(absent, exclude)))
-            exclusions.append(logic("OR", *map(present, exclude)))
+        parts.append(_group_filters(_format_terms, *query["formats"]))
+    if "extensions" in query:
+        parts.append(_group_filters(_extension_terms, *query["extensions"]))
+    matches = [node for match, _ in parts for node in match]
+    exclusions = [node for _, outside in parts for node in outside]
+    c, logic = _comparison, _logic
     return {
         "match": logic("AND", *matches)
         if matches
@@ -476,10 +514,11 @@ def _bbox_state(meta, box):
     return "match"
 
 
-def _formats_state(meta, mode, include, exclude):
+def _group_state(state_of, mode, include, exclude):
+    """One group's state; NOT unknown stays unknown."""
     states = []
     if include:
-        found = [format_state(meta, f) for f in include]
+        found = [state_of(value) for value in include]
         satisfied, refuted = (any, all) if mode == "any" else (all, any)
         if satisfied(f == "present" for f in found):
             states.append("match")
@@ -488,7 +527,7 @@ def _formats_state(meta, mode, include, exclude):
         else:
             states.append("unknown")
     if exclude:
-        found = [format_state(meta, f) for f in exclude]
+        found = [state_of(value) for value in exclude]
         if "present" in found:
             states.append("outside")
         elif all(f == "absent" for f in found):
@@ -507,7 +546,13 @@ def classify_parts(meta, conditions):
     if "bbox" in query:
         parts["bbox"] = _bbox_state(meta, query["bbox"])
     if "formats" in query:
-        parts["formats"] = _formats_state(meta, *query["formats"])
+        parts["formats"] = _group_state(
+            lambda name: format_state(meta, name), *query["formats"]
+        )
+    if "extensions" in query:
+        parts["extensions"] = _group_state(
+            lambda value: extension_state(meta, value), *query["extensions"]
+        )
     return parts
 
 

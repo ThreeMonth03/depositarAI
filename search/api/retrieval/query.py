@@ -40,6 +40,8 @@ def _translate(node):
         return {"term": {field: value}}
     if op == "in":
         return {"terms": {field: value}}
+    if op == "not in":
+        return {"bool": {"must_not": [{"terms": {field: value}}]}}
     if op in ("<", "<=", ">", ">="):
         return {
             "range": {
