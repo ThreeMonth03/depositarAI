@@ -10,9 +10,11 @@ exec >/dev/null 2>&1
 
 check_tmp=
 run_tmp=
+sequence_tmp=
 cleanup() {
     [ -z "$check_tmp" ] || rm -f -- "$check_tmp"
     [ -z "$run_tmp" ] || rm -f -- "$run_tmp"
+    [ -z "$sequence_tmp" ] || rm -f -- "$sequence_tmp"
 }
 trap cleanup 0
 trap 'exit 129' HUP
@@ -49,6 +51,31 @@ timeout --signal=TERM --kill-after=10s 120s \
     --config "$frontend_config" >"$check_tmp" 2>&1
 run_code=$?
 
+# The cron lock serializes allocation and publication. Reserve the sequence
+# independently before replacing the receipt so a damaged receipt cannot roll
+# it back. A failed publication can leave a gap.
+next_run_sequence() {
+    python3 -I -S -B - "$operator_source" "$monitor_root" "$sequence_tmp" <<'PYTHON'
+import json
+from pathlib import Path
+import sys
+
+source, monitor, temporary = sys.argv[1:]
+sys.path.insert(0, source)
+
+from search.operations.deployment.frontend.alert import reserve_cron_sequence
+
+sequence, epoch, *statuses = reserve_cron_sequence(Path(monitor), Path(temporary))
+print(sequence, json.dumps(epoch), *statuses)
+PYTHON
+}
+
+reset_log() {
+    if [ "$2" != ok ]; then
+        logger -t depositarai-frontend-check -- "frontend_monitor_reset file=$1 reason=$2"
+    fi
+}
+
 # The receipt names the SHA-256 of the exact private output and is published
 # only after that output is in place, so a reader can reject a mismatched pair.
 # The two renames are still not one atomic transaction.
@@ -56,15 +83,26 @@ record_run() {
     output_sha256=$(sha256sum <"$check_tmp") || return 1
     output_sha256=${output_sha256%% *}
     [ "${#output_sha256}" -eq 64 ] || return 1
+    IFS= read -r run_id </proc/sys/kernel/random/uuid || return 1
+    sequence_tmp=$(mktemp "$monitor_root/.sequence.XXXXXX") || return 1
+    allocation=$(next_run_sequence) || return 1
+    sequence_tmp=
+    IFS=' ' read -r run_sequence run_epoch receipt_status sequence_status output_status <<EOF
+$allocation
+EOF
     # -T makes each canonical name a file target: a directory already at that
     # name is an error instead of a place to move the temporary file into.
     mv -fT -- "$check_tmp" "$monitor_root/last-check.json" || return 1
     check_tmp=
     checked_at=$(date -u '+%Y-%m-%dT%H:%M:%SZ') || return 1
     [ -n "$checked_at" ] || return 1
-    printf '{"checked_at":"%s","exit_code":%s,"output_sha256":"%s"}\n' \
-        "$checked_at" "$run_code" "$output_sha256" >"$run_tmp" || return 1
+    printf '{"schema_version":1,"checked_at":"%s","exit_code":%s,"output_sha256":"%s","run_id":"%s","run_sequence":%s,"run_epoch":%s}\n' \
+        "$checked_at" "$run_code" "$output_sha256" "$run_id" "$run_sequence" "$run_epoch" \
+        >"$run_tmp" || return 1
     mv -fT -- "$run_tmp" "$monitor_root/last-run.json" || return 1
+    reset_log last-run.json "$receipt_status"
+    reset_log .run-sequence "$sequence_status"
+    reset_log last-check.json "$output_status"
     run_tmp=
 }
 

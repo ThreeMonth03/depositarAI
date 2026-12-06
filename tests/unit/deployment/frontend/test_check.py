@@ -1,6 +1,7 @@
 """Read-only runtime admission and real TLS version-only probe regressions."""
 
 import copy
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import io
 import json
@@ -22,6 +23,8 @@ from search.operations.deployment.frontend.access import (
     ACCESS_TARGET,
     prepare_access,
 )
+from search.operations.deployment.frontend.alert import MockSink, observe_cron
+from tests.unit.deployment.frontend.test_alert import FIRST, receipt_for
 
 
 FRONT = "1" * 40
@@ -453,6 +456,29 @@ class FrontendCheckTests(unittest.TestCase):
             c[c.index("-c") + 1] for c in self.runner.calls if "exec" in c
         )
         self.assertIn("EXPECTED_CONTRACT_VERSION=12\n", source)
+
+    def test_alert_recovers_with_complete_checker_output(self):
+        output = json.dumps(self.run_check()).encode()
+        state = self.root / "alerts"
+        state.mkdir(mode=0o700)
+        sink = MockSink()
+        options = {
+            "now": datetime.fromisoformat(FIRST),
+            "ttl_seconds": 900,
+            "sink": sink,
+            "verified_revisions": {
+                "frontend_revision": FRONT,
+                "api_revision": API,
+            },
+        }
+        observe_cron(state, None, None, **options)
+        result = observe_cron(state, receipt_for(output), output, **options)
+        self.assertEqual(result.status, "ok")
+        fault, recovered = sink.events.values()
+        self.assertEqual(fault["kind"], "fault")
+        self.assertEqual(recovered["kind"], "recovered")
+        self.assertEqual(recovered["frontend_revision"], FRONT)
+        self.assertEqual(recovered["api_revision"], API)
 
     def test_trace_runtime_only_allows_the_configured_output_writable(self):
         from search.operations.deployment.frontend import traces
