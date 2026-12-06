@@ -1107,7 +1107,51 @@ def _build_images_locked(
         )
         _require_revision(source_revision, repo_root)
         _inactive_step(result, "images_staged")
-        return result
+        slot = _inference_slot(config, store, source_revision, result)
+        return {**result, "inference_slot": slot}
+
+
+def _recorded_inference_slot(store):
+    """Read the slot of the last completed ``start-inference``, if any."""
+    from search.operations.deployment import inference
+
+    try:
+        complete = store.read("inference-candidate.json")
+    except FileNotFoundError:
+        return None
+    project = complete.get("project") if type(complete) is dict else None
+    if type(project) is not str or not project.startswith(
+        inference.PROJECT_PREFIX
+    ):
+        raise ProductLifecycleError("product_inference_candidate_invalid")
+    slot = project.removeprefix(inference.PROJECT_PREFIX)
+    if inference.SLOT.fullmatch(slot) is None:
+        raise ProductLifecycleError("product_inference_candidate_invalid")
+    return slot
+
+
+def _inference_slot(config, store, source_revision, staged):
+    """Compare the inference slot of this revision with the recorded one.
+
+    ``build-images`` prints this before an outage: ``start-inference``
+    refuses a new slot while ``to_stop`` holds the GPUs, so the outage order
+    runs ``stop-inference`` on it first. Only records are read.
+    """
+    from search.operations.deployment import inference
+
+    planned = inference.planned_slot(
+        config,
+        source_revision,
+        staged["images"]["reranker"]["source_sha256"],
+    )
+    recorded = _recorded_inference_slot(store)
+    changed = planned != recorded
+    return {
+        "planned": planned,
+        "recorded": recorded,
+        "new_slot_required": changed,
+        "to_stop": recorded if changed else None,
+    }
 
 
 def prepare_query(config: ProductConfig, *, repo_root=ROOT, runner=None):

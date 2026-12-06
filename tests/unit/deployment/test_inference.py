@@ -619,6 +619,28 @@ class PrivateInferenceTests(unittest.TestCase):
         with previous_recipe():
             self.assertTrue(self.invoke()["runtime_reused"])
 
+    def test_build_images_notice_names_the_slots_start_inference_uses(self):
+        from search.operations import lifecycle
+
+        recorded = self.start_previous_recipe()
+        staged = self.fixture.invoke()
+        with locked_state(self.config) as store:
+            notice = lifecycle._inference_slot(
+                self.config, store, self.revision, staged
+            )
+        self.assertEqual(recorded, notice["to_stop"])
+        with self.assertRaises(inference.InferenceError) as raised:
+            self.invoke()
+        self.assertEqual(recorded, raised.exception.inference_slot_to_stop)
+        # What stop-inference leaves: no containers and a retired record.
+        self.docker.containers, self.docker.networks = [], []
+        self.gpu_holders = None
+        state = self.config.state_root
+        (state / "inference" / recorded).rename(self.fixture.root / "retired")
+        (state / "inference-candidate.json").unlink()
+        self.assertFalse(self.invoke()["runtime_reused"])
+        self.assertEqual(notice["planned"], self.slot().name)
+
     def test_unknown_gpu_holder_keeps_the_generic_ownership_code(self):
         recorded = self.start_previous_recipe()
         running = self.docker.containers

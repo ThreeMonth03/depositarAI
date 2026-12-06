@@ -268,6 +268,7 @@ class PrivateUpTests(unittest.TestCase):
             schema_version=1,
             revision=revision,
             status="images_staged",
+            images={"reranker": {"source_sha256": "c" * 64}},
             services_started=False,
             registry_published=False,
             active_changed=False,

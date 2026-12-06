@@ -65,6 +65,25 @@ def _equal(actual, expected, code):
         raise InferenceError(code)
 
 
+def _compose_plan(config, source_revision, inference_source_sha256):
+    return composition._inference(
+        config,
+        source_revision,
+        os.geteuid(),
+        os.getegid(),
+        inference_source_sha256=inference_source_sha256,
+    )
+
+
+def planned_slot(config, source_revision, inference_source_sha256):
+    """Name the slot ``start-inference`` starts or reuses for this recipe.
+
+    :param inference_source_sha256: the staged reranker source digest.
+    """
+    plan = _compose_plan(config, source_revision, inference_source_sha256)
+    return plan["name"].removeprefix(PROJECT_PREFIX)
+
+
 def _source_revision(repo_root, revision, runner):
     if require_clean_revision(repo_root, runner=runner) != revision:
         raise InferenceError("inference_invocation_source_changed")
@@ -756,14 +775,10 @@ def start_private_inference(
         source_plan = source_bundle.committed_source_plan(
             repo_root, source_revision, runner=source_runner
         )
-        compose = composition._inference(
+        compose = _compose_plan(
             config,
             source_revision,
-            os.geteuid(),
-            os.getegid(),
-            inference_source_sha256=source_plan["services"]["reranker"][
-                "source_sha256"
-            ],
+            source_plan["services"]["reranker"]["source_sha256"],
         )
         authority = _authority(config, store, source_plan, compose)
         with (
