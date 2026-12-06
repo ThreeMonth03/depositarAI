@@ -6,7 +6,7 @@ datasets, stay plain text, use only numbers present in the metadata it cites,
 name only formats in their format lists, claim no coverage the metadata
 does not record and describe datasets rather than answer the request with
 a value or a comparison. A sentence failing any check is dropped rather
-than repaired.
+than repaired. Readers see exactly the text the checks read.
 """
 
 import json
@@ -59,6 +59,16 @@ _DATASET_NUMBER = re.compile(r"(?:資料集|dataset)\s*#?\d", re.IGNORECASE)
 _CITATION = re.compile(
     r"\s*[\[［【(（]\s*\d+(?:\s*[,，、]\s*\d+)*\s*[\]］】)）]"
 )
+# Readers keep the width of full-width ASCII punctuation, as in "，"; every
+# other character takes its NFKC form before any check. The checks read the
+# same text with only that punctuation folded, one character for one.
+_WIDE_PUNCTUATION = frozenset(
+    chr(code) for code in range(0xFF01, 0xFF5F) if not chr(code).isalnum()
+)
+# Controls, format characters such as bidirectional overrides, private use
+# and unassigned code points can show readers something the checks never
+# read.
+_HIDDEN = frozenset({"Cc", "Cf", "Co", "Cs", "Cn"})
 _NUMBER = re.compile(r"\d+(?:\.\d+)?")
 # A sentence cut by the length bound has no closing punctuation.
 _COMPLETE = re.compile(r"[。．.！!？?）)」』]$")
@@ -187,6 +197,37 @@ def dataset_input(number, document, conditions):
 
 def _normalized(text):
     return unicodedata.normalize("NFKC", text)
+
+
+def _shown(text):
+    """The text readers see: the model's citations removed, then each
+    character in its NFKC form except full-width punctuation."""
+    return "".join(
+        char if char in _WIDE_PUNCTUATION else _normalized(char)
+        for char in _CITATION.sub("", text)
+    ).strip()
+
+
+def _read(shown):
+    """The text the checks read, or None when it would differ from the shown
+    text in more than the width of punctuation.
+
+    A citation-like mark left after normalization, as "⑵" becomes "(2)",
+    or a hidden character also returns None: the checks would skip or
+    misread what readers see.
+    """
+    checked = _normalized(shown)
+    if (
+        len(checked) != len(shown)
+        or _CITATION.search(checked)
+        or any(unicodedata.category(char) in _HIDDEN for char in checked)
+        or any(
+            seen != read and seen not in _WIDE_PUNCTUATION
+            for seen, read in zip(shown, checked)
+        )
+    ):
+        return None
+    return checked
 
 
 def _rare(char):
@@ -328,7 +369,9 @@ def checked_sentences(value, datasets, *, question=False):
     :param value: the model's parsed output.
     :param datasets: the model's input datasets, in source order.
     :param question: whether the request asks for a value or comparison.
-    :return: at most three ``{"text", "sources"}`` sentences.
+    :return: at most three ``{"text", "sources"}`` sentences. Each text is
+        exactly what the checks read, apart from the width of full-width
+        punctuation, and is shown as it is.
     :raises ValueError: when the output is not the requested object.
     """
     if (
@@ -343,12 +386,12 @@ def checked_sentences(value, datasets, *, question=False):
         sources = _sources(item, len(evidence))
         if sources is None:
             continue
-        # Checks read the NFKC form; readers see the model's own punctuation,
-        # which NFKC would turn from "，" into ",".
-        text = _CITATION.sub("", item["text"]).strip()
-        checked = _CITATION.sub("", _normalized(text)).strip()
-        if _plain(text, checked, question) and _grounded(
-            checked, [evidence[i - 1] for i in sources]
+        text = _shown(item["text"])
+        checked = _read(text)
+        if (
+            checked is not None
+            and _plain(text, checked, question)
+            and _grounded(checked, [evidence[i - 1] for i in sources])
         ):
             sentences.append({"text": text, "sources": sources})
     return sentences
