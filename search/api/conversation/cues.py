@@ -33,13 +33,34 @@ _VALUE_QUESTION = re.compile(
     re.IGNORECASE,
 )
 
-# One shown result named by its position (第二筆, 前三筆, 第2個結果, the
-# second result) or one file by its name (stations.csv). 這份 or this data
-# alone names a kind of data, which can still be searched.
 _NUMERAL = r"[0-9一二兩两三四五六七八九十]+"
+_PREVIOUS_CONDITIONS = re.compile(
+    r"(?:請\s*|请\s*)?(?:(?:改回|換回|换回|切回|恢復|恢复|還原|还原|回到)\s*)?"
+    r"(?:上(?:一)?|前一)\s*(?:(?:個|个)\s*)?版(?:本)?"
+    r"(?:\s*的?\s*(?:搜尋條件|搜索条件|條件|条件|格式|日期|時間|时间))?"
+    r"|(?:please\s+)?(?:go back to|switch back to|revert to|restore)\s+"
+    r"(?:the\s+)?(?:previous|last)\s+(?:version|(?:search\s+)?conditions)",
+    re.IGNORECASE,
+)
+_OPTION = r"(?:選項|选项)"
+_OPTION_REFERENCE = re.compile(
+    r"(?:請\s*|请\s*)?(?:(?:我\s*)?(?:選擇?|选择?|用|要)\s*)?"
+    r"(?:(?:剛才|刚才|剛剛|刚刚|上面)的?\s*)?"
+    rf"(?:第\s*{_NUMERAL}\s*(?:個|个)(?:\s*{_OPTION})?"
+    rf"|第\s*{_NUMERAL}\s*(?:項|项|{_OPTION})|{_OPTION}\s*{_NUMERAL}"
+    rf"|(?:那|這|这)\s*(?:個|个)\s*{_OPTION})"
+    r"|(?:(?:choose|pick|select|use)\s+)?(?:the\s+)?"
+    r"(?:(?:first|second|third|fourth|fifth|[1-9][0-9]*(?:st|nd|rd|th))"
+    r"\s+(?:one|option)|option\s+[1-9][0-9]*)",
+    re.IGNORECASE,
+)
+_REFERENCE_ENDING = re.compile(r"\s*(?:吧|就好|好了|即可|啦)$")
+
 # Chinese text has no word boundary, so an extension ends at the first
 # character that cannot continue it.
 _EXTENSION = "(?:" + "|".join(EXTENSION_FORMATS) + ")(?![a-z0-9])"
+# One result by position (第二筆, 前三筆, 第2個結果, the second result) or one
+# file by name. 這份 or this data alone can still name a searchable subject.
 _SHOWN_RESULT = re.compile(
     rf"(?:第|前)\s*{_NUMERAL}\s*筆"
     rf"|第\s*{_NUMERAL}\s*(?:個|个|份|項|项)\s*"
@@ -192,6 +213,20 @@ class Cues:
 
 def _normalized(text):
     return unicodedata.normalize("NFKC", text)
+
+
+def unresolved_reference(query):
+    """Read a whole reply referring to an earlier state or option.
+
+    The request carries only the committed state and the pending query.
+    Dataset topics and time periods with ordinal wording still go to planning.
+    """
+    text = _REFERENCE_ENDING.sub("", _normalized(query).rstrip(" .!?。"))
+    if _PREVIOUS_CONDITIONS.fullmatch(text):
+        return "previous_conditions"
+    if _OPTION_REFERENCE.fullmatch(text):
+        return "option_reference"
+    return None
 
 
 def waives_time(reply):
