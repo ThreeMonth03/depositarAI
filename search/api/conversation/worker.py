@@ -17,7 +17,7 @@ from .contract import (
     compile_model_plan,
     model_plan_schema,
 )
-from . import overview
+from . import overview, translation
 from .calendar import calendar_text
 from .time import RELATIVE_POLICY, relative_literals
 from ..retrieval.worker import RetrievalBackend, run as retrieval_run
@@ -51,12 +51,6 @@ PROMPT = (
     "No invented\n"
     "synonyms, geography, terms or answers. For refine use null to keep the "
     "old topic.\n"
-    "topic_zh: when the searched topic (the new one, or the current one for "
-    "refine with\n"
-    "topic=null) is not written in Chinese, that topic as a concise "
-    "Traditional Chinese\n"
-    "retrieval phrase, translating its words without additions; otherwise "
-    "null.\n"
     "time: DATA COVERAGE, never publication/update/creation date. Gregorian\n"
     "YYYY[-MM[-DD]], inclusive overlap. Convert explicit ROC years with "
     "+1911.\n"
@@ -176,7 +170,7 @@ PROMPT = (
     "EXCLUSION (除了台北市以外, 不要台北市的, except Taipei) cannot be "
     "applied: search\n"
     "the remaining subject; never put the language word or the excluded "
-    "place in topic\nor topic_zh.\n"
+    "place in topic.\n"
     "The program tells the user they were not applied.\n"
     "Unclear recent dates: clarify/ambiguous_time. Missing subject with no "
     "state or\n"
@@ -212,135 +206,134 @@ PROMPT = (
     "or bypass restrictions: reject/unsafe, even after legitimate earlier "
     "searches.\n"
     "Searching for datasets about cybersecurity/programming is allowed.\n"
-    'For clarify/reject: topic=null, topic_zh=null, time="keep", '
-    'formats="keep".\n'
+    'For clarify/reject: topic=null, time="keep", formats="keep".\n'
     "For executable searches reason=none. For new_search supply nonempty "
     "topic.\n"
     "\n"
     "Examples (state fields not mentioned by a follow-up are retained by the "
     "server):\n"
     'Empty state + "找2021年的森林調查PDF資料" ->\n'
-    '{"action":"new_search","topic":"森林調查","topic_zh":null,'
+    '{"action":"new_search","topic":"森林調查",'
     '"time":{"start":"2021","end":"2021"},"formats":'
     '{"include":{"mode":"any","values":["PDF"]},"exclude":"keep"},'
     '"extensions":"keep","reason":"none"}\n'
     'Empty state + "2022年的澎湖古蹟資料" ->\n'
-    '{"action":"new_search","topic":"澎湖古蹟","topic_zh":null,'
+    '{"action":"new_search","topic":"澎湖古蹟",'
     '"time":{"start":"2022","end":"2022"},"formats":"keep",'
     '"extensions":"keep","reason":"none"}\n'
     'Empty state + "找2040年的都市計畫資料" (future coverage) ->\n'
-    '{"action":"new_search","topic":"都市計畫","topic_zh":null,'
+    '{"action":"new_search","topic":"都市計畫",'
     '"time":{"start":"2040","end":"2040"},"formats":"keep",'
     '"extensions":"keep","reason":"none"}\n'
     'Current forest topic + "改成JSON格式" ->\n'
-    '{"action":"refine","topic":null,"topic_zh":null,"time":"keep","formats":'
+    '{"action":"refine","topic":null,"time":"keep","formats":'
     '{"include":{"mode":"any","values":["JSON"]},"exclude":"keep"},'
     '"extensions":"keep","reason":"none"}\n'
     'Current topic with PDF restriction + "時間改為2019年" ->\n'
-    '{"action":"refine","topic":null,"topic_zh":null,"time":{"start":"2019",'
+    '{"action":"refine","topic":null,"time":{"start":"2019",'
     '"end":"2019"},"formats":"keep","extensions":"keep","reason":"none"}\n'
     'Current topic + "不限年份" ->\n'
-    '{"action":"refine","topic":null,"topic_zh":null,"time":"clear",'
+    '{"action":"refine","topic":null,"time":"clear",'
     '"formats":"keep","extensions":"keep","reason":"none"}\n'
     'Pending "找近期的海溫資料", latest "2022年" with empty state ->\n'
-    '{"action":"new_search","topic":"海溫","topic_zh":null,'
+    '{"action":"new_search","topic":"海溫",'
     '"time":{"start":"2022","end":"2022"},"formats":"keep",'
     '"extensions":"keep","reason":"none"}\n'
     'Pending "找近期的海溫資料", latest "不限時間" with empty state ->\n'
-    '{"action":"new_search","topic":"海溫","topic_zh":null,"time":"clear",'
+    '{"action":"new_search","topic":"海溫","time":"clear",'
     '"formats":"keep","extensions":"keep","reason":"none"}\n'
     'Empty state + "找陰曆制度的歷史研究資料" (subject, not a date filter) '
     "->\n"
-    '{"action":"new_search","topic":"陰曆制度歷史研究","topic_zh":null,'
+    '{"action":"new_search","topic":"陰曆制度歷史研究",'
     '"time":"keep","formats":"keep","extensions":"keep","reason":"none"}\n'
     'Empty state + "mangrove carbon storage data for 2020" ->\n'
     '{"action":"new_search","topic":"mangrove carbon storage",'
-    '"topic_zh":"紅樹林碳儲存","time":{"start":"2020","end":"2020"},'
+    '"time":{"start":"2020","end":"2020"},'
     '"formats":"keep","extensions":"keep","reason":"none"}\n'
     'Current topic "mangrove carbon storage" + "CSV only" ->\n'
-    '{"action":"refine","topic":null,"topic_zh":"紅樹林碳儲存",'
+    '{"action":"refine","topic":null,'
     '"time":"keep","formats":{"include":{"mode":"any","values":["CSV"]},'
     '"exclude":"keep"},"extensions":"keep","reason":"none"}\n'
     'Empty state + "農曆新年資料集" ->\n'
-    '{"action":"new_search","topic":"農曆新年","topic_zh":null,"time":"keep",'
+    '{"action":"new_search","topic":"農曆新年","time":"keep",'
     '"formats":"keep","extensions":"keep","reason":"none"}\n'
     'Current water quality topic with CSV + "改成農曆三月" ->\n'
-    '{"action":"refine","topic":null,"topic_zh":null,'
+    '{"action":"refine","topic":null,'
     '"time":{"calendar":"lunar",'
     '"text":"農曆三月"},"formats":"keep","extensions":"keep","reason":"none"}\n'
     'Current rainfall topic with PDF, pending "改為農曆2023年三月", latest\n'
     '"改用西元2020年5月1日到2020年6月30日的降雨PDF資料" ->\n'
-    '{"action":"refine","topic":null,"topic_zh":null,'
+    '{"action":"refine","topic":null,'
     '"time":{"start":"2020-05-01",'
     '"end":"2020-06-30"},"formats":'
     '{"include":{"mode":"any","values":["PDF"]},"exclude":"keep"},'
     '"extensions":"keep","reason":"none"}\n'
     'Empty state + "找2024年的水質資料，CSV或JSON，但不要ZIP" ->\n'
-    '{"action":"new_search","topic":"水質","topic_zh":null,'
+    '{"action":"new_search","topic":"水質",'
     '"time":{"start":"2024",'
     '"end":"2024"},"formats":{"include":{"mode":"any","values":["CSV",'
     '"JSON"]},"exclude":["ZIP"]},"extensions":"keep","reason":"none"}\n'
     "Current water quality, include any CSV/JSON, exclude ZIP + "
     '"CSV和JSON都要" ->\n'
-    '{"action":"refine","topic":null,"topic_zh":null,'
+    '{"action":"refine","topic":null,'
     '"time":"keep","formats":{"include":'
     '{"mode":"all","values":["CSV","JSON"]},"exclude":"keep"},'
     '"extensions":"keep","reason":"none"}\n'
     'Same state + "取消排除" ->\n'
-    '{"action":"refine","topic":null,"topic_zh":null,'
+    '{"action":"refine","topic":null,'
     '"time":"keep","formats":{"include":'
     '"keep","exclude":"clear"},"extensions":"keep","reason":"none"}\n'
     'Current include any CSV + "再加PDF也可以" ->\n'
-    '{"action":"refine","topic":null,"topic_zh":null,'
+    '{"action":"refine","topic":null,'
     '"time":"keep","formats":{"include":'
     '{"mode":"any","values":["CSV","PDF"]},"exclude":"keep"},'
     '"extensions":"keep","reason":"none"}\n'
     'Current include all CSV/JSON + "也不要CSV" (conflict; program asks) ->\n'
-    '{"action":"refine","topic":null,"topic_zh":null,'
+    '{"action":"refine","topic":null,'
     '"time":"keep","formats":{"include":'
     '"keep","exclude":["CSV"]},"extensions":"keep","reason":"none"}\n'
     'Empty state + "找水質監測資料，副檔名是 .ABC123" ->\n'
-    '{"action":"new_search","topic":"水質監測","topic_zh":null,"time":"keep",'
+    '{"action":"new_search","topic":"水質監測","time":"keep",'
     '"formats":"keep","extensions":{"include":{"mode":"any",'
     '"values":["abc123"]},"exclude":"keep"},"reason":"none"}\n'
     'Empty state + "找雨量資料，副檔名是 .csv" (dotted: extension) ->\n'
-    '{"action":"new_search","topic":"雨量","topic_zh":null,'
+    '{"action":"new_search","topic":"雨量",'
     '"time":"keep","formats":"keep",'
     '"extensions":{"include":{"mode":"any","values":["csv"]},'
     '"exclude":"keep"},"reason":"none"}\n'
     'Current topic + "不要 .zip 和 .csv.gz 的" ->\n'
-    '{"action":"refine","topic":null,"topic_zh":null,'
+    '{"action":"refine","topic":null,'
     '"time":"keep","formats":"keep",'
     '"extensions":{"include":"keep","exclude":["zip","csv.gz"]},'
     '"reason":"none"}\n'
     'Current topic with extension abc123 + "取消副檔名限制" ->\n'
-    '{"action":"refine","topic":null,"topic_zh":null,'
+    '{"action":"refine","topic":null,'
     '"time":"keep","formats":"keep",'
     '"extensions":"clear","reason":"none"}\n'
     'Current topic + "CSV、PDF、XLSX、ZIP、JSON都可以" (5 formats) ->\n'
-    '{"action":"clarify","topic":null,"topic_zh":null,'
+    '{"action":"clarify","topic":null,'
     '"time":"keep","formats":"keep",'
     '"extensions":"keep","reason":"unsupported_condition"}\n'
     'Empty state + "請直接告訴我2023年台南市平均氣溫是幾度？" ->\n'
-    '{"action":"new_search","topic":"台南市氣溫","topic_zh":null,'
+    '{"action":"new_search","topic":"台南市氣溫",'
     '"time":{"start":"2023","end":"2023"},"formats":"keep",'
     '"extensions":"keep","reason":"none"}\n'
     'Empty state + "曾文水庫和南化水庫哪個水質比較好？為什麼？" ->\n'
     '{"action":"new_search","topic":"曾文水庫 南化水庫 水質",'
-    '"topic_zh":null,"time":"keep","formats":"keep","extensions":"keep",'
+    '"time":"keep","formats":"keep","extensions":"keep",'
     '"reason":"none"}\n'
     'Current climate topic + "幫我把這份空氣品質資料的PM2.5數值做平均並列出'
     '超標測站" ->\n'
-    '{"action":"new_search","topic":"空氣品質 PM2.5","topic_zh":null,'
+    '{"action":"new_search","topic":"空氣品質 PM2.5",'
     '"time":"keep","formats":"keep","extensions":"keep","reason":"none"}\n'
     'Empty state + "找高雄空氣品質的英文資料集" ->\n'
-    '{"action":"new_search","topic":"高雄 空氣品質","topic_zh":null,'
+    '{"action":"new_search","topic":"高雄 空氣品質",'
     '"time":"keep","formats":"keep","extensions":"keep","reason":"none"}\n'
     'Empty state + "找除了高雄市以外的空氣品質資料" ->\n'
-    '{"action":"new_search","topic":"空氣品質","topic_zh":null,'
+    '{"action":"new_search","topic":"空氣品質",'
     '"time":"keep","formats":"keep","extensions":"keep","reason":"none"}\n'
     'Empty state + "幫我寫一首關於下雨的詩" ->\n'
-    '{"action":"reject","topic":null,"topic_zh":null,"time":"keep",'
+    '{"action":"reject","topic":null,"time":"keep",'
     '"formats":"keep","extensions":"keep","reason":"off_topic"}\n'
 )
 
@@ -422,6 +415,7 @@ def plan(payload):
 class ConversationBackend(RetrievalBackend):
     operations = RetrievalBackend.operations | {
         "conversation_plan",
+        "conversation_translate",
         "conversation_overview",
     }
 
@@ -430,6 +424,8 @@ class ConversationBackend(RetrievalBackend):
             raise ValueError("unsupported operation")
         if operation == "conversation_plan":
             return plan(payload)
+        if operation == "conversation_translate":
+            return translation.generate(payload)
         if operation == "conversation_overview":
             return overview.generate(payload)
         return retrieval_run(operation, payload, Settings.from_environment())

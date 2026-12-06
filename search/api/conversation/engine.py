@@ -3,6 +3,7 @@ patch, then existing retrieval/reranking.
 """
 
 import asyncio
+from collections import OrderedDict
 from contextlib import AsyncExitStack
 import logging
 import re
@@ -21,6 +22,7 @@ from .calendar import (
     reversed_range_message,
 )
 from .time import relative_literals, resolve_relative
+from .translation import checked_translation, needs_translation
 from .contract import (
     MESSAGES,
     FormatConflict,
@@ -39,6 +41,10 @@ LOGGER = logging.getLogger(__name__)
 TURN_DEADLINE_S = 120
 # One planner generation with a short prompt; well under the turn deadline.
 OVERVIEW_DEADLINE_S = 30
+# One short generation, usually 2-5 s; a slower one ranks without it.
+TRANSLATION_DEADLINE_S = 15
+# Recent searched topics whose Chinese form is kept in process.
+TRANSLATION_CACHE_SIZE = 256
 # Tells the scope classifier how a question about data is handled: it is
 # searched for datasets that may hold the answer, never answered.
 VALUE_FRAME = "找可能含有所需數據的公開資料集，不直接回答："
@@ -445,11 +451,8 @@ def _cue_plan(request, plan, found, response):
 
     Neither applies as a condition, and an excluded place left in the topic
     would rank that place first. The plan changes, not the state, so the
-    reported plan still replays to the reply's state. The Chinese topic
-    cannot be checked for those words, so such a turn ranks without it.
+    reported plan still replays to the reply's state.
     """
-    if found.places or found.language:
-        plan = TurnPlan.model_validate({**plan.model_dump(), "topic_zh": None})
     current = plan.topic if plan.topic is not None else request.state.topic
     topic = cues.without_places(current, found.places)
     if found.language:
@@ -497,6 +500,27 @@ def _model_plan(output, request, request_id, waived, response):
     return without_time(plan) if waived else plan
 
 
+async def _chinese_topic_plan(request, plan, found, translate):
+    """Add the Chinese form of a searched topic that is not Chinese.
+
+    Retrieval ranks Chinese metadata with it (see ranking_queries); the
+    topic, the state and every condition stay as planned. The searched
+    topic is the plan's, or the current one for a refinement that keeps
+    it. A turn with a place exclusion or dataset-language wording ranks
+    without it: the Chinese text cannot be checked for the excluded words.
+    """
+    if found.places or found.language:
+        topic_zh = None
+    else:
+        topic = plan.topic if plan.topic is not None else request.state.topic
+        if not needs_translation(topic) or (
+            plan.topic_zh and not needs_translation(plan.topic_zh)
+        ):
+            return plan
+        topic_zh = await translate(topic)
+    return TurnPlan.model_validate({**plan.model_dump(), "topic_zh": topic_zh})
+
+
 def _turn_notices(cue_notices, state, calendar):
     """Cue notices first; a reply carries at most four."""
     notices = list(cue_notices)
@@ -518,8 +542,9 @@ def _resumable(request):
     return request
 
 
-async def _plan(request, request_id, call, response):
-    """Plan while borrowing the turn's timed call and reply factory."""
+async def _plan(request, request_id, call, response, translate):
+    """Plan while borrowing the turn's timed call, reply factory and topic
+    translator."""
     # A yes takes the offered order before any gate reads the turn.
     request = confirmed_range(_resumable(request))
     calendar = calendar_text(request.query)
@@ -567,6 +592,7 @@ async def _plan(request, request_id, call, response):
             reason="unsupported_condition",
             plan=plan,
         )
+    plan = await _chinese_topic_plan(request, plan, found, translate)
     return plan, calendar, _cue_notices(found, waived)
 
 
@@ -578,6 +604,40 @@ class ConversationEngine:
         # Admission keys with a plain search running: one each, so one
         # network or client cannot hold every plain search.
         self.plain_keys = set()
+        # Searched topic, casefolded -> its checked Chinese form or None;
+        # least recently used first.
+        self.translations = OrderedDict()
+
+    async def chinese_topic(self, topic, call, request_id):
+        """Return the checked Chinese form of a topic, or None.
+
+        A refinement keeps its topic, so a recent topic is not translated
+        again. A failed or late call ranks this turn without the Chinese
+        form and is retried by a later turn; the turn itself goes on.
+        """
+        key = topic.casefold()
+        if key in self.translations:
+            self.translations.move_to_end(key)
+            return self.translations[key]
+        try:
+            value = checked_translation(
+                await call(
+                    "conversation_translate",
+                    {"topic": topic},
+                    TRANSLATION_DEADLINE_S,
+                )
+            )
+        except (BackendFailure, ValueError, TypeError) as error:
+            LOGGER.warning(
+                "conversation_translation_failed request_id=%s kind=%s",
+                request_id,
+                type(error).__name__,
+            )
+            return None
+        self.translations[key] = value
+        if len(self.translations) > TRANSLATION_CACHE_SIZE:
+            self.translations.popitem(last=False)
+        return value
 
     async def turn(self, request, request_id, client=None, network=None):
         """Plan and search one turn, or search plainly when the line is full.
@@ -650,7 +710,15 @@ class ConversationEngine:
                     # classify a
                     # short follow-up; it does not confer trust on the latest
                     # text.
-                    planned = await _plan(request, request_id, call, response)
+                    planned = await _plan(
+                        request,
+                        request_id,
+                        call,
+                        response,
+                        lambda topic: self.chinese_topic(
+                            topic, call, request_id
+                        ),
+                    )
                     if isinstance(planned, TurnResponse):
                         return planned
                     plan, calendar, cue_notices = planned

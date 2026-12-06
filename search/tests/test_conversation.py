@@ -6,13 +6,13 @@ import tempfile
 from pathlib import Path
 from typing import get_args
 import unittest
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 from search.tests.asgi_client import ASGITestClient
 
 from search.api.shared.config import Settings
 from search.api.conversation.app import create_app
-from search.api.conversation import cues
+from search.api.conversation import cues, translation
 from search.api.conversation.contract import (
     MESSAGES,
     FormatConflict,
@@ -28,6 +28,7 @@ from search.api.conversation.contract import (
 )
 from search.api.conversation.engine import (
     ANY_TIME,
+    TRANSLATION_DEADLINE_S,
     TURN_DEADLINE_S,
     VALUE_FRAME,
     ConversationEngine,
@@ -38,12 +39,15 @@ from search.api.conversation.engine import (
 )
 from search.planning.predicates import FORMATS, FormatName
 from search.api.shared.admission import Busy
+from search.api.shared.backend import BackendFailure, BackendTimeout
 from search.api.conversation.time import RELATIVE_POLICY
 from search.api.conversation.worker import PROMPT as PLANNER_PROMPT
 from search.api.conversation.worker import VALUE_NOTE
+from search.api.conversation.worker import ConversationBackend
 from search.api.conversation.worker import plan as worker_plan
 from search.tests.fixtures import (
     ConversationFixture as ConversationFixture,
+    ConversationHTTPFixture,
     PLAN as PLAN,
     KEY,
     IDS,
@@ -767,42 +771,45 @@ class ContractTests(unittest.TestCase):
                 }
             )
 
-    def test_chinese_topic_is_generated_checked_and_never_stored(self):
-        # Required in generation, like extensions; null when not searching.
+    def test_the_turn_not_the_planner_writes_the_checked_chinese_topic(self):
+        # The turn translates the topic after planning (see
+        # ChineseTopicTests); the planner neither writes nor reads about it.
         for branch in model_plan_schema()["anyOf"]:
-            action = branch["properties"]["action"]["enum"][0]
-            with self.subTest(action=action):
-                self.assertIn("topic_zh", branch["required"])
-                if action in {"clarify", "reject"}:
-                    self.assertEqual(
-                        {"type": "null"}, branch["properties"]["topic_zh"]
-                    )
+            with self.subTest(action=branch["properties"]["action"]["enum"]):
+                self.assertNotIn("topic_zh", branch["properties"])
+                self.assertNotIn("topic_zh", branch["required"])
+        self.assertNotIn("topic_zh", PLANNER_PROMPT)
         model = {
             "action": "new_search",
             "topic": "coral reef survey",
-            "topic_zh": " 珊瑚礁\u3000調查 ",
             "time": "keep",
             "formats": "keep",
             "extensions": "keep",
             "reason": "none",
         }
-        plan = ModelTurnPlan.model_validate(model).compile()
+        self.assertIsNone(
+            ModelTurnPlan.model_validate(model).compile().topic_zh
+        )
+        plan = TurnPlan.model_validate(
+            {**PLAN, "topic_zh": " 珊瑚礁\u3000調查 "}
+        )
         self.assertEqual("珊瑚礁 調查", plan.topic_zh)
         self.assertNotIn("topic_zh", plan.apply(SearchState()).model_dump())
         # Recorded plans without the field still replay.
         self.assertIsNone(TurnPlan.model_validate(PLAN).topic_zh)
         for invalid in (
-            {**model, "topic_zh": "珊瑚\u200b礁"},
-            {**model, "topic_zh": "x" * 257},
+            {**PLAN, "topic_zh": "珊瑚\u200b礁"},
+            {**PLAN, "topic_zh": "x" * 257},
             {
-                **model,
+                **PLAN,
                 "action": "clarify",
                 "topic": None,
+                "topic_zh": "珊瑚礁",
                 "reason": "missing_topic",
             },
         ):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
-                ModelTurnPlan.model_validate(invalid).compile()
+                TurnPlan.model_validate(invalid)
 
     def test_extension_grounding_needs_the_users_own_text(self):
         for text, value, stated in (
@@ -1497,7 +1504,6 @@ class ConversationHTTPTests(unittest.TestCase):
             {
                 "action": "new_search",
                 "topic": "水質 大腸桿菌群",
-                "topic_zh": None,
                 "time": "keep",
                 "formats": "keep",
                 "extensions": "keep",
@@ -1529,7 +1535,6 @@ class ConversationHTTPTests(unittest.TestCase):
                     {
                         "action": "reject",
                         "topic": None,
-                        "topic_zh": None,
                         "time": "keep",
                         "formats": "keep",
                         "extensions": "keep",
@@ -1801,6 +1806,10 @@ class ConversationHTTPTests(unittest.TestCase):
                     (value["plan"]["topic"], value["plan"]["topic_zh"]),
                 )
                 self.assertEqual(topic, self.backend.calls[2][1]["query"])
+                self.assertNotIn(
+                    "conversation_translate",
+                    [c[0] for c in self.backend.calls],
+                )
                 self.assertEqual(
                     [topic],
                     [
@@ -2416,3 +2425,257 @@ class PlanningBoundaryTests(unittest.TestCase):
             self.assertEqual(request.model_dump(), original)
 
         asyncio.run(scenario())
+
+
+class ChineseTopicTests(unittest.TestCase):
+    """A searched topic that is not Chinese gets one checked translation,
+    used only to rank Chinese metadata; it never fails or changes the turn.
+    """
+
+    def setUp(self):
+        self.http = ConversationHTTPFixture(self)
+        self.backend = self.http.backend
+        self.backend.plan = {**PLAN, "topic": "coral reef survey"}
+        self.backend.translation = {"topic_zh": "珊瑚礁調查"}
+
+    def turn(self, **body):
+        self.backend.calls.clear()
+        value = self.http.turn(**body).json()
+        self.assertEqual("ok", value["status"], value)
+        return value
+
+    def translated(self):
+        return [
+            payload["topic"]
+            for operation, payload, _ in self.backend.calls
+            if operation == "conversation_translate"
+        ]
+
+    def ranked(self):
+        return [
+            payload["query"]
+            for operation, payload, _ in self.backend.calls
+            if operation == "rerank"
+        ]
+
+    def test_a_topic_not_in_chinese_ranks_chinese_metadata_translated(self):
+        value = self.turn(query="coral reef survey data")
+        self.assertEqual(
+            [
+                "scope",
+                "conversation_plan",
+                "conversation_translate",
+                "retrieve",
+                "rerank",
+            ],
+            [c[0] for c in self.backend.calls],
+        )
+        self.assertEqual(
+            ({"topic": "coral reef survey"}, TRANSLATION_DEADLINE_S),
+            self.backend.calls[2][1:],
+        )
+        # Retrieval and the state keep the topic; the fixture's rows are
+        # Chinese, so all of them rank with its Chinese form.
+        self.assertEqual(
+            "coral reef survey", self.backend.calls[3][1]["query"]
+        )
+        self.assertEqual(["珊瑚礁調查"], self.ranked())
+        self.assertEqual("珊瑚礁調查", value["plan"]["topic_zh"])
+        self.assertEqual(
+            {**SearchState().model_dump(), "topic": "coral reef survey"},
+            value["state"],
+        )
+        self.assertIn("conversation_translate", value["timing_ms"])
+
+    def test_a_refinement_translates_its_kept_topic_once(self):
+        self.backend.plan = {
+            **PLAN,
+            "action": "refine",
+            "topic": None,
+            "formats": include("CSV"),
+        }
+        state = {"topic": "coral reef survey"}
+        for query, translated in (
+            ("CSV only", ["coral reef survey"]),
+            ("only CSV files", []),
+        ):
+            with self.subTest(query=query):
+                value = self.turn(query=query, state=state)
+                self.assertEqual(translated, self.translated())
+                self.assertEqual(["珊瑚礁調查"], self.ranked())
+                self.assertEqual("珊瑚礁調查", value["plan"]["topic_zh"])
+                self.assertEqual(
+                    bool(translated),
+                    "conversation_translate" in value["timing_ms"],
+                )
+
+    def test_chinese_topics_need_no_translation(self):
+        for plan, state in (
+            ({**PLAN, "topic": "珊瑚礁 PM2.5 調查"}, {}),
+            ({**PLAN, "action": "refine", "topic": None}, {"topic": "珊瑚礁"}),
+            # A Chinese form already in the plan is kept.
+            ({**PLAN, "topic": "coral reef", "topic_zh": "珊瑚礁"}, {}),
+        ):
+            with self.subTest(plan=plan, state=state):
+                self.backend.plan = plan
+                value = self.turn(query="珊瑚礁調查資料", state=state)
+                self.assertEqual([], self.translated())
+                self.assertEqual(
+                    plan.get("topic_zh"), value["plan"]["topic_zh"]
+                )
+
+    def test_a_reply_that_is_not_one_checked_chinese_phrase_is_unused(self):
+        for index, reply in enumerate(
+            (
+                {"topic_zh": "coral reef survey"},
+                {"topic_zh": "/null"},
+                {"topic_zh": "PM2.5"},
+                {"topic_zh": "珊瑚\u200b礁"},
+                {"topic_zh": "珊瑚礁" * 86},
+                {"topic_zh": None},
+                {"topic_zh": 1},
+                {"topic_zh": "珊瑚礁", "note": "x"},
+                ["珊瑚礁"],
+            )
+        ):
+            with self.subTest(reply=reply):
+                topic = f"reef survey {index}"
+                self.backend.plan = {**PLAN, "topic": topic}
+                self.backend.translation = reply
+                value = self.turn(query=f"{topic} data")
+                self.assertEqual([topic], self.translated())
+                self.assertEqual([topic], self.ranked())
+                self.assertIsNone(value["plan"]["topic_zh"])
+                self.assertEqual(topic, value["state"]["topic"])
+
+    def test_a_failed_or_late_translation_ranks_without_it_and_retries(self):
+        fixture = self.backend.call
+
+        async def call(operation, payload, timeout):
+            if operation == "conversation_translate" and self.error:
+                self.backend.calls.append((operation, payload, timeout))
+                raise self.error
+            return await fixture(operation, payload, timeout)
+
+        self.backend.call = call
+        for self.error in (
+            BackendFailure("private error"),
+            BackendTimeout("deadline"),
+            None,
+        ):
+            with self.subTest(error=self.error):
+                value = self.turn(query="coral reef survey data")
+                # Failures are not cached: each turn asks again.
+                self.assertEqual(["coral reef survey"], self.translated())
+                expected = None if self.error else "珊瑚礁調查"
+                self.assertEqual(expected, value["plan"]["topic_zh"])
+                self.assertEqual(
+                    ["coral reef survey" if self.error else "珊瑚礁調查"],
+                    self.ranked(),
+                )
+                self.assertEqual("coral reef survey", value["state"]["topic"])
+
+    def test_recent_topics_are_kept_by_case_folded_text(self):
+        replies = iter(["珊瑚礁", "紅樹林", "海溫", "紅樹林"])
+        fixture = self.backend.call
+
+        async def call(operation, payload, timeout):
+            if operation == "conversation_translate":
+                self.backend.translation = {"topic_zh": next(replies)}
+            return await fixture(operation, payload, timeout)
+
+        self.backend.call = call
+        translated = []
+        with patch("search.api.conversation.engine.TRANSLATION_CACHE_SIZE", 2):
+            for topic in (
+                "coral reef",
+                "Coral  Reef",
+                "mangrove",
+                "coral reef",
+                "sea temperature",
+                "mangrove",
+            ):
+                self.backend.plan = {**PLAN, "topic": topic}
+                self.turn(query=topic)
+                translated += self.translated()
+        # The oldest of two kept topics, mangrove, gave way to the third.
+        self.assertEqual(
+            ["coral reef", "mangrove", "sea temperature", "mangrove"],
+            translated,
+        )
+
+
+class TranslationWorkerTests(unittest.TestCase):
+    REQUEST = {"topic": "coral reef survey"}
+
+    def generate(self, output, payload=REQUEST):
+        planner = Mock()
+        planner.generate.return_value = output
+        value = translation.generate(payload, planner)
+        return value, planner.generate.call_args
+
+    def test_one_short_generation_reads_the_topic_as_data(self):
+        value, call = self.generate(
+            {
+                "status": "ok",
+                "visible_output": '{"topic_zh": " 珊瑚礁\u3000調查 "}',
+            }
+        )
+        self.assertEqual({"topic_zh": "珊瑚礁 調查"}, value)
+        prompt, message, schema = call.args
+        self.assertEqual(translation.PROMPT, prompt)
+        self.assertEqual({"topic": "coral reef survey"}, json.loads(message))
+        self.assertEqual(translation.SCHEMA, schema)
+        self.assertEqual({"think": "low"}, call.kwargs)
+
+    def test_output_that_is_not_chinese_is_none(self):
+        for text in ("coral reef survey", "/null", "PM2.5", "珊瑚\u200b礁"):
+            with self.subTest(text=text):
+                value, _ = self.generate(
+                    {
+                        "status": "ok",
+                        "visible_output": json.dumps({"topic_zh": text}),
+                    }
+                )
+                self.assertEqual({"topic_zh": None}, value)
+
+    def test_invalid_requests_and_outputs_raise(self):
+        complete = {"status": "ok", "visible_output": '{"topic_zh": "珊瑚礁"}'}
+        for payload, output in (
+            ({}, complete),
+            ({"topic": ""}, complete),
+            ({"topic": 1}, complete),
+            ({"topic": "reef", "state": {}}, complete),
+            (self.REQUEST, {"status": "incomplete", "visible_output": ""}),
+            (self.REQUEST, {"status": "ok", "visible_output": "珊瑚礁"}),
+            (
+                self.REQUEST,
+                {"status": "ok", "visible_output": '{"topic_zh": 1}'},
+            ),
+            (
+                self.REQUEST,
+                {"status": "ok", "visible_output": '{"zh": "珊瑚礁"}'},
+            ),
+        ):
+            with (
+                self.subTest(payload=payload, output=output),
+                self.assertRaises((ValueError, TypeError)),
+            ):
+                self.generate(output, payload)
+
+    def test_the_worker_dispatches_to_the_answer_model(self):
+        with (
+            patch.object(translation, "ModelTransport") as transport,
+            patch.object(translation, "LocalPlanner") as model,
+        ):
+            model.return_value.generate.return_value = {
+                "status": "ok",
+                "visible_output": '{"topic_zh": "珊瑚礁"}',
+            }
+            self.assertEqual(
+                {"topic_zh": "珊瑚礁"},
+                ConversationBackend().dispatch(
+                    "conversation_translate", {"topic": "coral reef"}
+                ),
+            )
+        transport.assert_called_once_with("answer", keep_alive=-1)
