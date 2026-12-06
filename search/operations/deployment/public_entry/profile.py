@@ -149,6 +149,23 @@ NETWORK_SHARE = 4
 NETWORK_RATE = {"rate": 10, "burst": 40}
 
 
+# The guest-only mode counts visitors by the address its proxies report, so
+# it trusts only named proxies on loopback or a private network, each within
+# one site-sized prefix.
+PROXY_RANGES = tuple(
+    ipaddress.ip_network(cidr)
+    for cidr in (
+        "127.0.0.0/8",
+        "10.0.0.0/8",
+        "172.16.0.0/12",
+        "192.168.0.0/16",
+        "::1/128",
+        "fc00::/7",
+    )
+)
+PROXY_PREFIX_MINIMUM = {4: 16, 6: 48}
+
+
 class PublicEntryError(ValueError):
     """Closed diagnostics: never interpolate secret or operator input bytes."""
 
@@ -500,15 +517,34 @@ def _parse_network_subnets(value):
     return normalized
 
 
-def _normalize_trusted_proxy_cidrs(cidrs):
-    """Return unique canonical proxy CIDRs in the original input order."""
+def _normalize_trusted_proxy_cidrs(cidrs, *, narrow=False):
+    """Return unique canonical proxy CIDRs in the original input order.
+
+    :param narrow: require at least one proxy, each on loopback or a private
+        network within PROXY_PREFIX_MINIMUM.
+    """
     _require(type(cidrs) is list and len(cidrs) <= 16, "trusted_proxy_invalid")
+    _require(not narrow or cidrs, "trusted_proxy_required")
     normalized = []
     for cidr in cidrs:
         _require(type(cidr) is str, "trusted_proxy_invalid")
-        network = ipaddress.ip_network(cidr, strict=True)
+        try:
+            network = ipaddress.ip_network(cidr, strict=True)
+        except ValueError:
+            network = None
+        _require(network is not None, "trusted_proxy_invalid")
         _require(
             network.prefixlen > 0 and not network.is_multicast,
+            "trusted_proxy_invalid",
+        )
+        _require(
+            not narrow
+            or network.prefixlen >= PROXY_PREFIX_MINIMUM[network.version]
+            and any(
+                network.version == private.version
+                and network.subnet_of(private)
+                for private in PROXY_RANGES
+            ),
             "trusted_proxy_invalid",
         )
         normalized.append(str(network))
@@ -571,10 +607,18 @@ def validate_public_entry_config(value, *, repo_root=None, uid=None):
             for name, default in ANONYMOUS_LIMITS.items():
                 parsed.setdefault(name, default)
         parsed["trusted_proxy_cidrs"] = _normalize_trusted_proxy_cidrs(
-            value.get("trusted_proxy_cidrs", [])
+            value.get("trusted_proxy_cidrs", []),
+            narrow=access_mode == "anonymous",
         )
         if "network_subnets" in value:
             parsed["network_subnets"] = _parse_network_subnets(value)
+        # The guest-only mode pins the edge's address in a known subnet, so
+        # the gateway trusts that one address and knows its own networks.
+        _require(
+            access_mode != "anonymous"
+            or "antibot-gateway" in parsed.get("network_subnets", {}),
+            "network_subnets_required",
+        )
         if "oidc_ca_file" in value:
             parsed["oidc_ca_file"] = _path(value["oidc_ca_file"], repo_root)
             certificate = _read_private(
@@ -1277,6 +1321,15 @@ def render_public_entry(config, *, uid=None, gid=None):
             compose["networks"][name]["ipam"] = {
                 "config": [{"subnet": subnet}]
             }
+        if config.access_mode == "anonymous":
+            from .antibot import pinned_edge
+
+            dynamic, _ = pinned_edge(config.network_subnets["antibot-gateway"])
+            # Other containers draw from the lower half; the edge keeps its
+            # fixed address in the upper half.
+            compose["networks"]["antibot-gateway"]["ipam"]["config"][0][
+                "ip_range"
+            ] = dynamic
     return {
         "state_directories": state_directories,
         "compose": compose,

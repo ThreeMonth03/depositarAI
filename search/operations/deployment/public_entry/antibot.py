@@ -25,6 +25,21 @@ ASSET_ROOT = (
     Path(__file__).resolve().parents[4] / "deploy/config/public-entry/antibot"
 )
 NETWORK = "antibot-gateway"
+
+
+def pinned_edge(subnet):
+    """Return the dynamic range and the edge's fixed address in ``subnet``.
+
+    The gateway trusts the edge's address, which nginx would otherwise
+    resolve once at start and keep after the edge restarts elsewhere.
+    Other containers draw from the lower half, so the last host address
+    stays free for the edge.
+    """
+    network = ipaddress.ip_network(subnet, strict=True)
+    lower = next(network.subnets(prefixlen_diff=1))
+    return str(lower), str(network.broadcast_address - 1)
+
+
 # The guest-only mode alone lets a passed challenge create a guest identity
 # on the access route.
 ANONYMOUS_ACCESS = re.compile(
@@ -90,6 +105,12 @@ def render_antibot(config, *, uid=None, gid=None):
     }.items():
         template = template.replace("@@" + key + "@@", value)
     root = config.state_root / "public-entry"
+    # Only the guest-only mode, which requires the subnet, pins the edge; the
+    # login modes keep their networks as deployed.
+    subnet = (getattr(config, "network_subnets", None) or {}).get(NETWORK)
+    edge_address = (
+        pinned_edge(subnet)[1] if subnet is not None and anonymous else None
+    )
     runtime = {
         "user": f"{uid}:{gid}",
         "runtime": "runc",
@@ -118,6 +139,13 @@ def render_antibot(config, *, uid=None, gid=None):
             "public-edge": {
                 **runtime,
                 "image": NGINX_BASE,
+                **(
+                    {}
+                    if edge_address is None
+                    else {
+                        "networks": {NETWORK: {"ipv4_address": edge_address}}
+                    }
+                ),
                 "entrypoint": ["nginx"],
                 "command": ["-g", "daemon off;"],
                 "cpus": 0.5,
@@ -208,6 +236,6 @@ def render_antibot(config, *, uid=None, gid=None):
             "ports": [],
             "add_networks": [NETWORK],
             "depends_on": {"public-edge": {"condition": "service_healthy"}},
-            "real_ip_from": ["public-edge"],
+            "real_ip_from": [edge_address or "public-edge"],
         },
     }

@@ -140,4 +140,13 @@ for _, case in ipairs({
         assert(seen[name] == nil, label .. " " .. name)
     end
 end
+-- A request still from the trusted proxy, which sent no client address, or
+-- from one of the entrance's own container networks is counted nowhere.
+for _, client in ipairs({false, "10.253.250.20", "10.253.250.62"}) do
+    local label = "internal client " .. tostring(client)
+    local result = send("/api/access", {port = 8081, cookie = guest_a,
+        headers = {["X-Test-Client"] = client or nil}})
+    assert(result.status == 503 and result.reached, label .. ": " .. result.status)
+    assert(result.value.error.code == "service_unavailable", label)
+end
 print("challenge edge contracts passed")

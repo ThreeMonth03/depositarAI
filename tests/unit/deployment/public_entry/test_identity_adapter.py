@@ -138,6 +138,8 @@ class AdapterRenderingTests(unittest.TestCase):
             quota_global=300,
             quota_window_seconds=3600,
             quota_global_window_seconds=600,
+            trusted_proxy_cidrs=("10.253.250.49/32",),
+            network_subnets={"website": "10.253.250.0/28"},
         )
         individual, network, total = render_counter(config)["rules"]
         self.assertEqual(
@@ -165,6 +167,10 @@ class AdapterRenderingTests(unittest.TestCase):
             },
         )
         self.assertEqual(options["access_mode"], "anonymous")
+        self.assertEqual(
+            options["internal_networks"],
+            ["10.253.250.49/32", "10.253.250.0/28"],
+        )
         # A guest's cookie lasts as long as the challenge pass it came from.
         self.assertEqual(options["guest_lifetime_seconds"], 86400)
         for absent in (
@@ -192,6 +198,8 @@ class AdapterRenderingTests(unittest.TestCase):
         self.assertEqual(options["guest_lifetime_seconds"], 7200)
         self.assertEqual(options["access_mode"], "mixed")
         required = adapter_options(policy(access_mode="login_required"))
+        # Only the guest-only mode refuses internal client addresses.
+        self.assertNotIn("internal_networks", required)
         self.assertEqual(required["access_mode"], "login_required")
         self.assertEqual(
             set(required["windows"]), {"Individual", "Global", "Session"}

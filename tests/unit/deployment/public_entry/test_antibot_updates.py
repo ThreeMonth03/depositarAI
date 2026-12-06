@@ -252,6 +252,13 @@ class AnonymousUpdatesTests(AntibotUpdatesTests):
         ):
             raw.pop(field)
         raw["access_mode"] = "anonymous"
+        raw["trusted_proxy_cidrs"] = ["10.253.250.49/32"]
+        raw["network_subnets"] = {
+            "website": "10.253.250.0/28",
+            "quota": "10.253.250.16/28",
+            "outbound": "10.253.250.32/28",
+            "antibot-gateway": "10.253.250.48/28",
+        }
         self.config_path.write_text(json.dumps(raw))
 
     def test_guest_only_entrance_mounts_no_login_files(self):

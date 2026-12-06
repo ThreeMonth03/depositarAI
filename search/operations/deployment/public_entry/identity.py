@@ -37,7 +37,14 @@ def render_identity(config, *, redirect=False):
         else windows["Individual"],
         "redirect": redirect,
     }
-    if not anonymous:
+    if anonymous:
+        # Never a visitor: the proxies in front and the entrance's own
+        # networks. A request still from one lost its client address.
+        options["internal_networks"] = [
+            *config.trusted_proxy_cidrs,
+            *(getattr(config, "network_subnets", None) or {}).values(),
+        ]
+    else:
         options.update(
             issuer=config.oidc_issuer,
             client_id=config.oidc_client_id,

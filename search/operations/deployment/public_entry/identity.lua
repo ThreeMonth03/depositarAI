@@ -99,6 +99,20 @@ end
 -- Anubis signs "header.payload", and the payload names one solved challenge.
 -- Neither part changes while the signature still verifies, so one pass
 -- yields one identity however its cookie is re-sent.
+-- Whether the address is in one of the matcher's networks, reading an
+-- IPv4-mapped IPv6 address as its IPv4 address.
+local function internal_address(matcher, address)
+    if matcher:match(address) then return true end
+    local words = ipmatcher.parse_ipv6(address)
+    if not words or words[1] ~= 0 or words[2] ~= 0 or words[3] ~= 65535 then
+        return false
+    end
+    local value = words[4]
+    return matcher:match(string.format("%d.%d.%d.%d", math.floor(value / 16777216),
+        math.floor(value / 65536) % 256, math.floor(value / 256) % 256, value % 256))
+        and true or false
+end
+
 local function challenge_subject(secret, options, signed)
     if type(signed) ~= "string" or #signed > 4096
         or not string.find(signed, "^[%w_-]+%.[%w_-]+$") then
@@ -194,10 +208,18 @@ local function principal(options, ctx)
 end
 
 function _M.handler(options)
+    -- A list that fails to parse leaves no matcher, and every request fails.
+    local internal = options.internal_networks
+        and ipmatcher.new(options.internal_networks)
     return function(_, ctx)
         local edge_key = os.getenv("DEPOSITAR_EDGE_KEY")
         if not hex_subject(edge_key) then return 503, UNAVAILABLE end
-        local network = client_network(ctx.var.remote_addr)
+        local address = ctx.var.remote_addr
+        if options.internal_networks
+            and (not internal or internal_address(internal, address)) then
+            return 503, UNAVAILABLE
+        end
+        local network = client_network(address)
         if not network then return 503, UNAVAILABLE end
         local subject, kind, status, body = principal(options, ctx)
         if not subject then return status, body end

@@ -84,6 +84,12 @@ def render_fixture():
             "access_mode": "anonymous",
             "antibot_enabled": True,
             "trusted_proxy_cidrs": ["127.0.0.2/32"],
+            "network_subnets": {
+                "website": "10.253.250.0/28",
+                "quota": "10.253.250.16/28",
+                "outbound": "10.253.250.32/28",
+                "antibot-gateway": "10.253.250.48/28",
+            },
         }
         for name in (
             "edge_secret_file",

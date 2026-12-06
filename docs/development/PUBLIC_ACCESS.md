@@ -52,7 +52,9 @@ APISIX 與 Anubis 不發布主機 port；未啟用時由 APISIX 發布同一 loo
 HTTPS 代理提供登入前的全站／IP 速率與連線限制。APISIX 自己的 access 階段限速在 OIDC
 之後，不能代替登入前的防護。
 防爬、外層 Nginx 與 APISIX 共用獨立的 `antibot-gateway` 私有網路；APISIX 只信任
-該網路中的 `public-edge` 主機提供的來源 IP。外層只信任明確設定的 HTTPS 代理。
+該網路中的 `public-edge` 提供的來源 IP。匿名模式必須設定 `antibot-gateway` 網段，
+`public-edge` 固定使用該網段最後一個主機位址，其他容器只從前半段取得位址，APISIX 直接
+信任這個位址；登入模式維持原有網路設定，APISIX 在啟動時解析 `public-edge` 主機名稱。外層只信任明確設定的 HTTPS 代理。
 `public-web`、Redis、GPU 服務、OpenSearch、Fess 與管理介面都不發布主機 port。
 新的 `public-web` 接入既有 release 的私有 website network，使用該 release 的
 conversation API key。它不重啟模型、不重新 embedding，也不修改既有私有網站。
@@ -276,7 +278,9 @@ cookie 後，同一張通行證只會換回**同一個身分與同一組計數**
 ### 來源網段
 
 網段取自 nginx 已接受的來源位址：外層 Nginx 只從 `trusted_proxy_cidrs` 中的代理接受
-`X-Real-IP`，再以自己的 `$remote_addr` 覆寫轉送給 APISIX；APISIX 只信任 `public-edge`。
+`X-Real-IP`，再以自己的 `$remote_addr` 覆寫轉送給 APISIX；APISIX 只信任 `public-edge`
+的固定位址。若 APISIX 看到的來源仍是可信代理或入口自己的容器網段，代表代理沒有送出訪客
+位址，身分銜接程式回 503，不把這個請求算進任何網段。
 瀏覽器送來的 `X-Real-IP`、`X-Forwarded-For`、`Forwarded` 都不會被採用。IPv4 取 /24；
 IPv6 取 /48，也就是一個機構或家庭通常分到的整段位址；IPv4-mapped IPv6 與 6to4
 （`2002::/16`）位址視為其中所含 IPv4 的 /24。
@@ -309,8 +313,9 @@ IPv6 取 /48，也就是一個機構或家庭通常分到的整段位址；IPv4-
 - **分散式攻擊仍能耗盡全站額度。** 全站上限保證 GPU 每小時最多執行 300 輪，但攻擊者可以
   用光它，讓其他人收到 `global_quota_exceeded`。防止這種情況需要機構或上游 CDN 的
   流量保護，本機容器無法解決。
-- **代理設定錯誤會讓網段失準。** `trusted_proxy_cidrs` 留空時，所有人共用代理的網段；
-  填入過寬的範圍則可能讓瀏覽器自稱任意來源。對外代理必須覆寫 `X-Real-IP`。
+- **代理設定錯誤會讓網段失準。** 匿名模式拒絕空白、公網或過寬的 `trusted_proxy_cidrs`，
+  並對仍來自代理或容器網段的請求回 503；但列入的代理若沒有覆寫 `X-Real-IP`，或同一主機上
+  其他程式也能連到 loopback port，仍可能讓請求自稱任意來源。對外代理必須覆寫 `X-Real-IP`。
 
 ## 同主機準備與啟動
 
@@ -339,10 +344,14 @@ Google 的 Testing 清單不能作本產品的邀請名單：只要求 `openid`�
 對外 HTTPS 代理必須將網站路徑轉送至 `http://127.0.0.1:18084`，保留登入 cookie 與
 `Authorization`，以設定好的 host 轉送；覆寫 `X-Real-IP` 為實際訪客 IP，設定 HTTPS 的
 forwarded scheme／port，清除訪客提供的 Forwarded／X-Forwarded 身分資訊。
-`trusted_proxy_cidrs` 只填 APISIX 實際看到的代理來源，不能使用 `0.0.0.0/0`。
-若空白，入口不信任轉送 IP；所有請求可能共用代理 IP 的限速桶，匿名模式也會共用
-同一個網段額度。
-實際代理來源可能是 Docker bridge 位址，不能單憑代理的 loopback 目標猜測。
+`trusted_proxy_cidrs` 只填第一個接收公開流量的入口容器實際看到的代理來源：啟用防爬時是
+外層 Nginx（`public-edge`），未啟用時是 APISIX；不能使用 `0.0.0.0/0`。
+登入模式若空白，入口不信任轉送 IP，所有請求可能共用代理 IP 的限速桶。
+匿名模式必須填寫，且每一項都須是 loopback 或私有位址（`10.0.0.0/8`、`172.16.0.0/12`、
+`192.168.0.0/16`、`fc00::/7`），IPv4 前綴至少 /16、IPv6 至少 /48；範例中的
+`REPLACE-WITH-PROXY-ADDRESS/32` 會讓驗證失敗，直到換成實際位址。
+實際代理來源可能是 Docker bridge 位址（例如 `antibot-gateway` 網段的閘道位址），
+不能單憑代理的 loopback 目標猜測。
 
 本工具不綁定主機 443、不申請憑證、不修改 DNS 或機構防火牆。
 缺少以上條件時只完成私有準備，不宣稱已能安全公開。
@@ -369,8 +378,9 @@ forwarded scheme／port，清除訪客提供的 Forwarded／X-Forwarded 身分�
 不要列印到日誌或覆寫既有檔案。Provider client secret 另行填入。
 `oidc_ca_file` 僅供需要私有 CA 的 provider；未設定時使用映像內建系統 CA，TLS 驗證不關閉。
 
-若 Docker 預設位址池不足，可用選用的 `network_subnets` 明確指定小型私有
-IPv4 網段；以下只是設定範例：
+若 Docker 預設位址池不足，可用 `network_subnets` 明確指定小型私有 IPv4 網段；
+匿名模式必須設定，且包含 `antibot-gateway`，入口才能固定外層 Nginx 的位址並辨認自己的
+容器網段。以下只是設定範例：
 
 ```json
 {
@@ -502,8 +512,8 @@ HTTP redirect、錯誤 CA／hostname、逾時、回應過大或身分不符都�
 更新保留 Redis 與 Anubis 持久化資料，也不更新私有 API、catalog 或 GPU 服務。
 跨機更新使用同一個 `--backend-config` 取代 `--release-compose`；回退直接使用
 已封存的 remote binding，不重新選擇後端。
-APISIX 在啟動時解析 `public-edge` 的可信來源 IP；若自行重建外層容器，需隨後重啟
-APISIX。正常部署工具會先啟動外層、再啟動 APISIX，維護時使用同一組工具。
+登入模式的 APISIX 在啟動時解析 `public-edge` 的可信來源 IP；若自行重建外層容器，
+需隨後重啟 APISIX。匿名模式的外層位址固定，不受重建影響。正常部署工具會先啟動外層、再啟動 APISIX，維護時使用同一組工具。
 搜尋 session 留在 BFF 記憶體，網站更新或回退後需要重新搜尋；OIDC 與配額另由入口保存。
 
 ```bash

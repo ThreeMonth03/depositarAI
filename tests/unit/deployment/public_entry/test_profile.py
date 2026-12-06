@@ -493,7 +493,7 @@ class PublicEntryTests(unittest.TestCase):
             ({"loopback_port": 18083}, "private_port_reserved"),
             ({"quota_per_account": 101}, "limits_invalid"),
             ({"quota_guest_pool": 2}, "pool_limits_invalid"),
-            ({}, "configuration_invalid"),
+            ({}, "trusted_proxy_invalid"),
         ):
             raw = self.mixed_raw(
                 **extra, trusted_proxy_cidrs=["not-a-network"]
@@ -707,6 +707,13 @@ class PublicEntryTests(unittest.TestCase):
             antibot_signing_key_file=str(
                 self.root / "antibot_signing_key_file"
             ),
+            trusted_proxy_cidrs=["10.253.250.49/32"],
+            network_subnets={
+                "website": "10.253.250.0/28",
+                "quota": "10.253.250.16/28",
+                "outbound": "10.253.250.32/28",
+                "antibot-gateway": "10.253.250.48/28",
+            },
         )
         for field in edge.OIDC_FIELDS:
             raw.pop(field)
@@ -784,6 +791,129 @@ class PublicEntryTests(unittest.TestCase):
         )
         login = login["assets"]
         self.assertIn("DEPOSITAR_OIDC_CLIENT_SECRET", login["apisix-start.sh"])
+
+    def test_anonymous_mode_trusts_only_named_private_proxies(self):
+        for cidrs in (
+            ["10.253.250.49/32"],
+            ["127.0.0.1/32", "172.16.0.0/16", "192.168.1.0/24"],
+            ["fd00:1:2::/48", "::1/128"],
+        ):
+            with self.subTest(accepted=cidrs):
+                config = edge.validate_public_entry_config(
+                    self.anonymous_raw(trusted_proxy_cidrs=cidrs)
+                )
+                self.assertEqual(list(config.trusted_proxy_cidrs), cidrs)
+        for extra, code in (
+            # Without a proxy, every visitor shares the proxy's network.
+            ({"trusted_proxy_cidrs": []}, "trusted_proxy_required"),
+            ({"trusted_proxy_cidrs": None}, "trusted_proxy_required"),
+            # A public or wide range would let browsers name any address.
+            ({"trusted_proxy_cidrs": ["0.0.0.0/1"]}, "trusted_proxy_invalid"),
+            (
+                {"trusted_proxy_cidrs": ["192.0.2.0/24"]},
+                "trusted_proxy_invalid",
+            ),
+            ({"trusted_proxy_cidrs": ["10.0.0.0/8"]}, "trusted_proxy_invalid"),
+            ({"trusted_proxy_cidrs": ["fc00::/7"]}, "trusted_proxy_invalid"),
+            (
+                {"trusted_proxy_cidrs": ["2001:db8::/48"]},
+                "trusted_proxy_invalid",
+            ),
+            # The example's placeholder fails until an operator replaces it.
+            (
+                {"trusted_proxy_cidrs": ["REPLACE-WITH-PROXY-ADDRESS/32"]},
+                "trusted_proxy_invalid",
+            ),
+        ):
+            raw = self.anonymous_raw(**extra)
+            if extra["trusted_proxy_cidrs"] is None:
+                raw.pop("trusted_proxy_cidrs")
+            with (
+                self.subTest(rejected=extra),
+                self.assertRaisesRegex(
+                    edge.PublicEntryError, "^public_entry_" + code + "$"
+                ),
+            ):
+                edge.validate_public_entry_config(raw)
+        # The edge's fixed address needs the gateway subnet.
+        raw = self.anonymous_raw()
+        del raw["network_subnets"]["antibot-gateway"]
+        for value in (raw, {**raw, "network_subnets": None}):
+            if value["network_subnets"] is None:
+                value = {
+                    key: item
+                    for key, item in value.items()
+                    if key != "network_subnets"
+                }
+            with self.assertRaisesRegex(
+                edge.PublicEntryError,
+                "^public_entry_network_subnets_required$",
+            ):
+                edge.validate_public_entry_config(value)
+        # The login modes keep their earlier proxy rules.
+        edge.validate_public_entry_config(
+            self.mixed_raw(trusted_proxy_cidrs=["192.0.2.0/24"])
+        )
+
+    def test_anonymous_gateway_trusts_the_pinned_edge_only(self):
+        config = edge.validate_public_entry_config(self.anonymous_raw())
+        plan = edge.render_public_entry(config)
+        compose = plan["compose"]
+        self.assertEqual(
+            compose["services"]["public-edge"]["networks"],
+            {"antibot-gateway": {"ipv4_address": "10.253.250.62"}},
+        )
+        self.assertEqual(
+            compose["networks"]["antibot-gateway"]["ipam"]["config"],
+            [{"subnet": "10.253.250.48/28", "ip_range": "10.253.250.48/29"}],
+        )
+        self.assertEqual(
+            plan["apisix_config"]["nginx_config"]["http"]["real_ip_from"],
+            ["10.253.250.62"],
+        )
+        # The login modes keep their deployed networks and host-name trust.
+        mixed = edge.render_public_entry(
+            edge.validate_public_entry_config(
+                self.mixed_raw(
+                    antibot_enabled=True,
+                    antibot_signing_key_file=str(
+                        self.root / "antibot_signing_key_file"
+                    ),
+                    network_subnets=self.anonymous_raw()["network_subnets"],
+                )
+            )
+        )
+        self.assertEqual(
+            mixed["compose"]["services"]["public-edge"]["networks"],
+            ["antibot-gateway"],
+        )
+        self.assertEqual(
+            mixed["compose"]["networks"]["antibot-gateway"]["ipam"],
+            {"config": [{"subnet": "10.253.250.48/28"}]},
+        )
+        self.assertEqual(
+            mixed["apisix_config"]["nginx_config"]["http"]["real_ip_from"],
+            ["public-edge"],
+        )
+        # The adapter refuses a request still from a proxy or a container.
+        (options,) = {
+            route["plugins"]["serverless-post-function"]["functions"][0]
+            for route in plan["apisix_routes"]["routes"]
+            if "serverless-post-function" in route["plugins"]
+        }
+        decoded = json.loads(
+            json.loads(options.split("decode(", 1)[1].rsplit("))", 1)[0])
+        )
+        self.assertEqual(
+            decoded["internal_networks"],
+            [
+                "10.253.250.49/32",
+                "10.253.250.0/28",
+                "10.253.250.16/28",
+                "10.253.250.32/28",
+                "10.253.250.48/28",
+            ],
+        )
 
     def test_anonymous_api_requests_are_rate_limited_per_network(self):
         config = edge.validate_public_entry_config(self.anonymous_raw())

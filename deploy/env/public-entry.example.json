@@ -14,7 +14,7 @@
   "session_per_network": 40,
   "session_global": 1000,
   "session_window_seconds": 3600,
-  "trusted_proxy_cidrs": [],
+  "trusted_proxy_cidrs": ["REPLACE-WITH-PROXY-ADDRESS/32"],
   "network_subnets": {
     "website": "10.253.250.0/28",
     "quota": "10.253.250.16/28",

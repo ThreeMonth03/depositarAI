@@ -106,6 +106,7 @@ local anonymous = {
     access_mode = "anonymous", bucket = string.rep("a", 64),
     quota_per_guest = 20, guest_lifetime_seconds = 86400,
     windows = {Individual = 3600, Network = 3600, Global = 600, Session = 3600},
+    internal_networks = {"10.253.250.49/32", "10.253.250.0/28", "fd00:1:2::/48"},
 }
 -- Anubis's signed header.payload of two different passes.
 local pass_a = "eyJhbGciOiJFZERTQSJ9.eyJjaGFsbGVuZ2UiOiJhIn0"
@@ -179,6 +180,22 @@ for _, invalid in ipairs({"", "unix:", "203.0.113", "2001:db8::g", "::ffff:1.2.3
     local status, body = guest(nil, invalid)
     assert(status == 503 and body.error.code == "service_unavailable", invalid)
 end
+-- A request still from a trusted proxy or the entrance's own networks lost
+-- its client address and is counted nowhere.
+for _, internal in ipairs({"10.253.250.49", "10.253.250.5", "::ffff:10.253.250.49",
+    "fd00:1:2:3::1"}) do
+    headers = {}
+    local status, body = guest(nil, internal)
+    assert(status == 503 and body.error.code == "service_unavailable", internal)
+    assert(headers["x-depositar-client-network"] == nil, internal)
+end
+assert(guest(nil, "10.253.250.50") == nil)
+assert(headers["x-depositar-client-network"] == "10.253.250.0/24")
+-- A list that does not parse refuses every request.
+local listed = anonymous.internal_networks
+anonymous.internal_networks = {"not-a-network"}
+assert(guest(nil) == 503)
+anonymous.internal_networks = listed
 -- Each rule names and expires its own window.
 ngx.time = function() return 7 * 3600 + 650 end
 assert(guest(pass_a) == nil)
