@@ -13,12 +13,19 @@ import unittest
 from unittest.mock import Mock, patch
 
 from search.operations.catalog import execution
-from search.operations.deployment import inference_runtime
+from search.operations.deployment import inference_runtime, session_store
 from search.operations.deployment.provider import runtime, contract
 from search.operations.shared import private_io
 from search.operations.state import locked_state
 from tests.unit.deployment import test_inference_runtime as gpu_fixtures
 from tests.unit.deployment.candidate import test_probe as probe_fixtures
+from tests.unit.deployment.release.test_host import (
+    SnapshotDocker,
+    add_sessions,
+)
+from tests.unit.deployment.test_session_store import (
+    IDENTITY as SESSION_IDENTITY,
+)
 from .test_contract import records
 
 
@@ -41,6 +48,34 @@ class ProviderRuntimeTests(unittest.TestCase):
         )
         self.stack.enter_context(
             patch.object(execution, "validate_storage_mounts")
+        )
+
+    def test_native_release_store_is_collected_and_checked_read_only(self):
+        provider, backend, groups, networks = provider_fixture(
+            shared_sessions=True
+        )
+        add_sessions(backend.compose, groups, networks)
+        provider.docker = SnapshotDocker((groups, networks))
+        provider.deadline = time.monotonic() + 30
+        provider._snapshot.side_effect = (
+            lambda *args: runtime.Provider._snapshot(provider, *args)
+        )
+        with patch.object(
+            session_store, "recorded", return_value=SESSION_IDENTITY
+        ):
+            proof = provider.observe()["backend_proofs"]
+            self.assertEqual(
+                proof[backend.compose["name"]], backend.expected_runtime
+            )
+            peers = provider.docker.networks[session_store.NETWORK][
+                "Containers"
+            ]
+            peers["a" * 64] = {}
+            with self.assertRaises(session_store.SessionStoreError):
+                provider.observe()
+        self.assertEqual(
+            {call[0][0] for call in provider.docker.calls},
+            {"ps", "inspect", "network"},
         )
 
     def native_provider_slot(self, provider):

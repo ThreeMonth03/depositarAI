@@ -380,12 +380,69 @@ catalog／vectors／query authority。它啟動 web BFF、conversation API、CPU
 gateway 正在路由另一個 release 時，新 release 在它旁邊啟動。舊 release 從自己的封存
 紀錄載入：`active.json`、release slot、gateway 準備紀錄與啟用完成紀錄須彼此對上，
 並以舊版本自己的建置紀錄核對其映像；不讀舊版本的 checkout。每次 runtime 快照同時
-收集兩個 release 與 gateway，用既有的雙 client 檢查一起核對兩個 API；舊 release 與
-gateway 須維持啟用時記錄的 proof，新 release 只把自己的網路寫進 client lease。兩者
+收集兩個 release、gateway 和共用 session store，用既有的雙 client 檢查一起核對兩個 API；
+舊 release 與 gateway 須維持啟用時記錄的 proof。兩者
 須共用推論服務（reranker 來源相同），且新版本為舊版本產生的 release 與 gateway
 設定須與舊版本封存的相同。第三個 client、未登記的 peer、`active.json` 在過程中
 改變，或舊 release 有任何變動都會拒絕。catalog 可以共用，也可以不同：metadata
 更新後，新 release 使用 `stage-catalog` 新開的 slot，舊 release 留在原本的 slot。
+
+#### 產品層搜尋對話儲存
+
+`start-release` 在啟動第一個相容 release 前，持有 product lock 建立獨立的
+`depositar-search-sessions` Compose project。Redis 沿用公眾入口固定 digest 的
+映像，首次缺少該映像時會依 digest 拉取。Redis 只加入產品層內部 bridge，只有
+各 release 的 BFF 加入這個網路。沒有主機 port，ACL 停用預設使用者，只開放
+BFF 操作 session keys 所需的指令。密碼從 `state_root/sessions/password` 唯讀掛載。
+網路、密碼、容器識別與 AOF 資料均屬產品層；切換 gateway、停止舊 release 和
+停機順序不會移除它們。公眾入口的配額 Redis 與公眾 BFF 維持各自的部署。
+
+私有 BFF 維持 HTTP contract 12。Redis 記錄使用獨立的 schema 2 和 token 雜湊，
+包含最後確認的條件、待澄清問題、輪次和可供摘要的結果識別。TTL 自建立起算
+30 分鐘，切換與寫入不延長 TTL。Redis 會原子檢查名額與寫入權；重設撤銷 token，
+在途要求不得重建它。摘要繼續核對輪次及送出該輪的 catalog 識別。
+私有頁面會替每輪產生識別。BFF 先以寫入權提交狀態及該輪識別，再盡力把公開回應
+及處理版本寫入獨立快照。對帳沿用原 token，核對 owner、輪次及該輪識別。
+有快照時回傳該輪結果，匯出使用處理該輪的 BFF 版本。快照過期、淘汰或未能寫入時，
+對帳回 HTTP 200 與 `{"status":"committed","version":N}`，瀏覽器更新輪次並
+提示可繼續追問或取得新結果。確認尚未提交且沒有在途寫入時回 HTTP 204。
+
+Redis 使用 `noeviction` 與 72 MiB 的 `maxmemory`，容器上限為 192 MiB，
+為 AOF 重寫時的額外記憶體預留空間。
+
+| 用途 | 計算 | 預算 |
+| --- | --- | --- |
+| 對話狀態 | 1,000 個 session × 24 KiB | 23.44 MiB |
+| 回應快照 | 128 筆 × 164 KiB | 20.5 MiB |
+| Redis 餘裕 | 固定預留 | 24 MiB |
+
+狀態記錄上限 16 KiB。主題、未解析的時間、待澄清文字和摘要查詢，各以
+正規化後最多 512 字、JSON 每字最多 6 bytes 保守估算，共 12 KiB。其餘
+欄位的上限包括 5 個資料集 UUID、至多各 8 個格式和副檔名、固定長度的識別及
+JSON 結構，合計低於 4 KiB。每個 24 KiB 名額另涵蓋配置器、鍵、名額索引與
+寫入租約。快照的 JSON 上限為 2 MiB，zlib 壓縮後最多 128 KiB，164 KiB 名額
+涵蓋配置器、鍵及順序佇列。快照保留最多 10 分鐘，且到期時間不超過原 session。
+預算用完時先淘汰
+最早寫入的快照。三項預算加總 67.94 MiB，向上取到最近的 8 MiB 得 72 MiB。
+1,000 個 session 都在使用時，建立新 session 回 HTTP 429 `session_capacity`，
+已建立的 session 可接續追問。
+
+首次從純記憶體版遷移須依停機順序，舊對話要重開。兩個 release 應共用
+`state_root` 並讀寫相同 Redis schema。讀到不相容資料回 `session_expired`，Redis
+故障回 `session_store_unavailable`，瀏覽器保留已顯示的對話並提示重開。
+需要獨立 trace capture 的網站仍使用原有的本機 session 設定。
+
+Redis 啟用 AOF 並同步每次寫入，重啟後依原到期時間載入。過期和刪除限制即時讀取，
+AOF 壓縮前檔案仍可能含先前的對話內容；保留 `sessions/` 的私有權限。
+Docker restart policy 會在主機重開後帶起原本執行中的容器。
+`recover-runtime` 驗證已登記的容器、映像、掛載與網路；若原容器已停止，先啟動它
+並等待健康，再開始其餘層。停機升級期間，若已移除路由且舊 BFF 已停止，
+`recover-runtime` 可單獨恢復 Redis，回報 `session_store_recovered`。
+接著依停機順序執行 `start-release`。若直接執行 `start-release`，它也會在啟動
+BFF 前驗證 AOF 並等待原 Redis 容器健康。
+AOF manifest 或重播用的檔案缺失、檔名或權限不符時會拒絕。
+容器、網路或設定不符時也會拒絕，並保留資料與識別紀錄供維護者核對。
+Redis 單獨換 process 不需要改寫 release 收據。
 
 #### 兩個 release 使用不同 catalog
 
@@ -571,7 +628,8 @@ python3 scripts/depositarai.py --config "$product_config" recover-runtime
    Fess 早啟動，表示它還留在舊的 namespace。
 3. 寫入 `recover-runtime` 收據與新的 `runtime-epochs/epoch-NNNN/intent.json`，記下
    要啟動的容器與它取代的失敗恢復收據。
-4. 只以 `docker start` 啟動紀錄中已停止的容器，依 catalog（OpenSearch、Fess、
+4. 只以 `docker start` 啟動紀錄中已停止的容器，依產品 session Redis（若配置）、
+   catalog（OpenSearch、Fess、
    Ollama embedding 逐一）、推論、R、S、gateway 的順序，每一批等 Docker health
    變成 `healthy`（每 10 秒查一次，最多 90 次）。不重建、不移除、不重啟執行中的
    容器，不改路由，也不另起模型服務。
@@ -587,7 +645,7 @@ python3 scripts/depositarai.py --config "$product_config" recover-runtime
 
 輸出的 `recovered_layers` 列出有接續的層：`inference`、`release`、`standby`、
 `gateway`。Gateway 的啟用證明包含 R 的容器，所以 R 重新啟動時兩者一起列出。
-Catalog 沒有 process 啟動封存，只重新驗收，不會列出。`started_container_ids` 是本次
+Catalog 和 session Redis 核對既有容器，不封存 process 接續。`started_container_ids` 是本次
 啟動的容器。沒有任何重新啟動時也可以執行，結果是一次完整驗收與新的 epoch；重複
 執行是安全的。驗收會送出真實搜尋，其他搜尋在這段時間可能收到 429。
 

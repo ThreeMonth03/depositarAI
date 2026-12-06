@@ -497,6 +497,7 @@ class Session:
             inference_source_sha256=self.provider.inference_compose[
                 "x-depositar-plan"
             ]["inference_source_sha256"],
+            shared_sessions=False,
         )
         gpu = copy.deepcopy(plans["inference"])
         for role, value in self.provider.inference_images.items():

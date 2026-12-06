@@ -17,6 +17,7 @@ import re
 
 from search import eligibility
 from search.operations.config import GPU_UUID, GPUConfig, ProductConfig
+from search.operations.deployment import session_store
 
 
 OLLAMA_IMAGE = (
@@ -460,6 +461,7 @@ def render_composition(
     uid,
     gid,
     inference_source_sha256,
+    shared_sessions=True,
 ):
     """Return catalog reference, shared inference, CPU release and gateway
     plans.
@@ -470,7 +472,8 @@ def render_composition(
     gateway route text must be safely published before starting the singleton.
     A candidate release can be started alone; it neither publishes 18083 nor
     allocates GPUs. Catalog network access still requires a sealed client
-    lease.
+    lease. An isolated shared-backend candidate uses local sessions until
+    the native product release workflow owns the website.
     """
     if any(
         type(value) is not int or not 1 <= value <= 2**31 - 1
@@ -606,6 +609,15 @@ def render_composition(
             },
         ),
     }
+    if shared_sessions:
+        web = services["web"]
+        web["networks"]["sessions"] = {}
+        web["environment"].update(session_store.web_environment())
+        web["volumes"].append(session_store.web_mount(config.state_root))
+        release["networks"]["sessions"] = {
+            "external": True,
+            "name": session_store.NETWORK,
+        }
     gateway = {
         "name": GATEWAY_PROJECT,
         "services": {

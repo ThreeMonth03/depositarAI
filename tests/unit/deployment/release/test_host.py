@@ -12,7 +12,11 @@ import unittest
 from unittest import mock
 
 from search.operations.catalog import client_lease, policy
-from search.operations.deployment import composition, inference_runtime
+from search.operations.deployment import (
+    composition,
+    inference_runtime,
+    session_store,
+)
 from search.operations.deployment.gateway import runtime as gateway_runtime
 from search.operations.deployment.release import controller as release
 from search.operations.deployment.release import peer as release_peer
@@ -28,6 +32,10 @@ from tests.unit.deployment.gateway.test_runtime import (
 )
 from tests.unit.deployment.release.test_runtime import (
     evidence as release_evidence,
+)
+from tests.unit.deployment.test_session_store import (
+    IDENTITY as SESSION_IDENTITY,
+    snapshot as redis_snapshot,
 )
 
 PEER_API, PEER_CPU = "d" * 64, ("de" * 32, "ad" * 32)
@@ -53,6 +61,18 @@ def remap_inference_ids(containers, networks, network_ids):
     for row in containers:
         for name, attachment in row["NetworkSettings"]["Networks"].items():
             attachment["NetworkID"] = network_ids[name]
+
+
+def add_sessions(compose, groups, networks):
+    webs = [
+        row
+        for group in groups.values()
+        for row in group
+        if row["Config"]["Labels"].get("com.docker.compose.service") == "web"
+    ]
+    rows, network = redis_snapshot(session_store.root_for(compose), webs)
+    groups[session_store.PROJECT] = rows
+    networks[session_store.NETWORK] = network
 
 
 def evidence(test):
@@ -154,6 +174,12 @@ def evidence(test):
         cpu["images"],
         cpu["image_proof"],
     )
+    test.enterContext(
+        mock.patch.object(
+            session_store, "recorded", return_value=SESSION_IDENTITY
+        )
+    )
+    add_sessions(cpu_compose, *leased)
     return host, baseline, leased, cpu["lease"], verified
 
 
@@ -217,6 +243,7 @@ def peer_evidence(test):
             named[network["Name"]] = copy.deepcopy(network)
         for name in shared:
             named[name]["Containers"][PEER_API] = {"Name": "not-authority"}
+        add_sessions(host.compose, groups, named)
     return host, baseline, leased, lease, verified
 
 
@@ -328,6 +355,7 @@ def separate_evidence(test):
             named[item["Name"]] = copy.deepcopy(item)
         for name in inference:
             named[name]["Containers"][PEER_API] = {"Name": "not-authority"}
+        add_sessions(host.compose, groups, named)
     return host, baseline, leased, lease, rechecks
 
 
@@ -512,7 +540,13 @@ class ReleaseHostIntegrationTests(unittest.TestCase):
                     host.observe(snapshot=baseline)
 
     def test_every_plane_rejects_unknown_unfiltered_network_peer(self):
-        for network_kind in ("catalog", "inference", "ranking", "website"):
+        for network_kind in (
+            "catalog",
+            "inference",
+            "ranking",
+            "website",
+            "sessions",
+        ):
             with self.subTest(network_kind=network_kind):
                 host, _baseline, leased, _expected, _verified = evidence(self)
                 host.lease = host.make_lease(leased)
@@ -521,6 +555,7 @@ class ReleaseHostIntegrationTests(unittest.TestCase):
                     "inference": "_inference",
                     "ranking": "_ranking",
                     "website": "_website",
+                    "sessions": "_private",
                 }[network_kind]
                 name = next(
                     name for name in leased[1] if name.endswith(suffix)
@@ -631,8 +666,8 @@ class ReleaseHostIntegrationTests(unittest.TestCase):
         self.assertEqual(host.lease, expected)
         host.observe()
         self.assertIsNotNone(host.last[1])
-        self.assertEqual(len(collected[0]), 3)
-        self.assertEqual(len(collected[1]), 4)
+        self.assertEqual(len(collected[0]), 4)
+        self.assertEqual(len(collected[1]), 5)
         # Actual peer maps are never filtered before any pure plane validator.
         for name, network in collected[1].items():
             self.assertEqual(

@@ -45,6 +45,7 @@ from search.operations.deployment import (
     inference_runtime,
     process_identity,
     runtime_docker,
+    session_store,
 )
 from search.operations.deployment.gateway import (
     activation,
@@ -100,6 +101,7 @@ PASSED_CODES = frozenset(
         "release_acceptance_probe_failed",
         "release_catalog_runtime_changed",
         "release_inference_receipt_changed",
+        "release_session_store_unverified",
         "inference_command_budget",
         "inference_command_failed",
         "inference_command_timeout",
@@ -123,6 +125,7 @@ _REUSED_ERRORS = (
     release.ReleaseError,
     probe_runtime.GatewayProbeRuntimeError,
     runtime_docker.InferenceError,
+    session_store.SessionStoreError,
 )
 _LOCAL_ERRORS = (
     OSError,
@@ -310,6 +313,27 @@ def _routed(store, revision):
     return pointer, prepared
 
 
+@contextmanager
+def unrouted_sessions(store, docker_runner, sleep):
+    """Verify Redis during the outage window before a recovery receipt."""
+    with _closed(), ExitStack() as transport:
+        names = set(os.listdir(store.fd))
+        _require(bindings.JOURNAL not in names, "switch_open")
+        _require(not started_receipts(store), "operation_started")
+        _require(
+            not names & {"active.json", bindings.ROUTED, bindings.STANDBY}
+            and session_store.DIRECTORY in names,
+            "route_required",
+        )
+        docker = _client(
+            transport, docker_runner, time.monotonic() + PREFLIGHT_SECONDS, 128
+        )
+        with session_store.maintenance_recovery(
+            store, docker, time.sleep if sleep is None else sleep
+        ) as recover:
+            yield recover
+
+
 class _Recovery(switch._Switch):
     """The switch's record readers and checks, for the routed release.
 
@@ -344,6 +368,11 @@ class _Recovery(switch._Switch):
                 self.plan[1],
                 "records_invalid",
             )
+            self.session_identity = (
+                session_store.recorded(self.compose)
+                if session_store.enabled(self.compose)
+                else None
+            )
             self.layers, self.networks = self._layers()
         self.state_check()
         with ExitStack() as transport:
@@ -351,9 +380,9 @@ class _Recovery(switch._Switch):
                 transport,
                 docker_runner,
                 time.monotonic() + PREFLIGHT_SECONDS,
-                8,
+                16,
             )
-            host.inspect(docker, self.layers, self.networks)
+            self._inspect(docker)
 
     def _read_activation(self, state):
         """R's activation, bound to the pointer, the binding and R."""
@@ -558,6 +587,21 @@ class _Recovery(switch._Switch):
                     networks.setdefault(name, value) == value,
                     "records_invalid",
                 )
+        if self.session_identity is not None:
+            identity = self.session_identity
+            _require(
+                networks.get(session_store.NETWORK) == identity["network"],
+                "records_invalid",
+            )
+            layers.insert(
+                0,
+                host.Layer(
+                    "sessions",
+                    session_store.PROJECT,
+                    {session_store.SERVICE: identity["container"]},
+                    {session_store.SERVICE: identity["image"]},
+                ),
+            )
         return layers, networks
 
     # Checks between steps ------------------------------------------------
@@ -574,6 +618,8 @@ class _Recovery(switch._Switch):
         _require(
             bindings.JOURNAL not in os.listdir(self.store.fd), "switch_open"
         )
+        if self.session_identity is not None:
+            _same(session_store.recorded(self.compose), self.session_identity)
         for descriptor, path, records in self.fixed:
             private_io.verify_directory(descriptor, path)
             _require(
@@ -633,6 +679,23 @@ class _Recovery(switch._Switch):
 
     # The recovery --------------------------------------------------------
 
+    def _inspect(self, docker):
+        running, others = host.inspect(docker, self.layers, self.networks)
+        if self.session_identity is not None:
+            web_ids = {
+                layer.roles["web"]
+                for layer in self.layers
+                if "web" in layer.roles and running[layer.roles["web"]]
+            }
+            session_store.verify_recoverable(
+                self.compose,
+                docker,
+                web_ids,
+                self.session_identity,
+                running=running[self.session_identity["container"]],
+            )
+        return running, others
+
     def recover(self, docker_runner, gpu_runner, http_probe, sleep=None):
         """Start what is stopped, prove everything and record the epoch."""
         if http_probe is None:
@@ -647,9 +710,7 @@ class _Recovery(switch._Switch):
                     control = _client(
                         transport, docker_runner, self.deadline, 128
                     )
-                    running, others = host.inspect(
-                        control, self.layers, self.networks
-                    )
+                    running, others = self._inspect(control)
                     self._begin(state, running, others)
                     started = host.start(
                         control,

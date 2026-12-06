@@ -18,6 +18,9 @@ import re
 import stat
 from urllib.parse import urlsplit
 
+from search.operations.deployment.session_store import (
+    REDIS_IMAGE as REDIS_IMAGE,
+)
 from search.operations.shared import private_io
 from search.serialization import strict_json
 from .identity import identity_lua, render_identity
@@ -27,10 +30,6 @@ from .quota import lua_source, render_counter, render_refund
 APISIX_IMAGE = (
     "apache/apisix:3.19.0-debian@sha256:"
     "9a7e45dc943fbf10ec916d1232bae4cda9302ae28a4696cfb83c2da01d261141"
-)
-REDIS_IMAGE = (
-    "redis:8.4.2-alpine@sha256:"
-    "e1b6db24cb4fdd89f4bc9be09f671ea3bec92fbd7042554f76c34aa2be9b59ad"
 )
 PROJECT = "depositar-ai-public-entry"
 MAX_CONFIG_BYTES = 16384

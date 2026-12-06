@@ -146,6 +146,12 @@ def evidence(*, cpu_ids=("4" * 64, "5" * 64), **release):
                 }
             },
         }
+        if role == "web" and "sessions" in compose["networks"]:
+            session_network = compose["networks"]["sessions"]["name"]
+            row["NetworkSettings"]["Networks"][session_network] = {
+                "NetworkID": values["lease"]["network_ids"][session_network],
+                "Aliases": ["web"],
+            }
         containers.append(row)
     network = {
         "Id": website_id,

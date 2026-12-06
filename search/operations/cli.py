@@ -112,6 +112,7 @@ _RELEASE_CODES = frozenset(
         "release_runtime_identity_collision",
         "release_runtime_inventory_changed",
         "release_runtime_snapshot_invalid",
+        "release_session_store_unverified",
         "release_source_image_changed",
         "release_state_inventory_changed",
         "release_unknown_state",
@@ -1016,7 +1017,8 @@ def parser():
         help=(
             "after a container or host restart: start only stopped "
             "recorded containers, reverify the routed runtime and record "
-            "a runtime epoch; run from the routed release's checkout"
+            "a runtime epoch from the routed release checkout, or recover "
+            "the session store during a maintenance outage"
         ),
     )
     commands.add_parser(

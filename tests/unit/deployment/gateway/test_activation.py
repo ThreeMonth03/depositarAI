@@ -840,6 +840,8 @@ class GatewayActivationTests(unittest.TestCase):
             ]
             for index, project in enumerate(projects)
         }
+        sessions = activation.composition.session_store
+        groups[sessions.PROJECT] = [{"Id": "f" * 64}]
         index_row = groups[self.plan["project"]][-1]
         index_row.update(
             Config={
@@ -863,6 +865,7 @@ class GatewayActivationTests(unittest.TestCase):
                 for entry in self.gpu_compose["networks"].values()
             ),
             self.compose["networks"]["website"]["name"],
+            sessions.NETWORK,
         ]
         snapshots = SnapshotDocker(
             (

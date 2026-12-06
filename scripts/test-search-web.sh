@@ -44,6 +44,7 @@ cd "$project_dir"
 ci_name="depositar-web-ci-$$"
 browser_fixture_started=0
 browser_pull_pid=''
+session_fixture=''
 tested_images_file="${CI_FRONTEND_TESTED_IMAGES_FILE:-}"
 tested_images_pending=''
 if [[ -n "$tested_images_file" ]]; then
@@ -63,6 +64,16 @@ begin_phase() {
   phase_name="$1"
   phase_started=$SECONDS
 }
+session_unittest() {
+  docker run --rm --name "$session_project-test" --network "${session_project}_private" \
+    --read-only --cap-drop ALL --security-opt no-new-privileges \
+    --user "$(id -u):$(id -g)" -e NVIDIA_VISIBLE_DEVICES=void \
+    -e DEPOSITAR_TEST_SESSION_REDIS_HOST=session-redis \
+    -e DEPOSITAR_TEST_SESSION_REDIS_PASSWORD_FILE=/run/secrets/session_redis_password \
+    --mount "type=bind,src=$session_fixture/sessions/password,dst=/run/secrets/session_redis_password,readonly" \
+    --mount "type=bind,src=$project_dir/search/tests,dst=/app/search/tests,readonly" \
+    "$@"
+}
 cleanup() {
   local status=$?
   trap - EXIT
@@ -77,6 +88,13 @@ cleanup() {
   if [[ "$browser_fixture_started" == 1 ]]; then
     docker rm --force "$ci_name-gpu" "$ci_name-web" "$ci_name-nginx" >/dev/null 2>&1 || true
     docker network rm "$ci_name" >/dev/null 2>&1 || true
+  fi
+  if [[ -n "$session_fixture" ]]; then
+    if [[ -f "$session_fixture/sessions/compose.json" ]]; then
+      docker compose --env-file /dev/null \
+        -f "$session_fixture/sessions/compose.json" down --timeout 5 || status=1
+    fi
+    rm -rf -- "$session_fixture"
   fi
   if [[ -n "$tested_images_pending" ]]; then
     rm -f -- "$tested_images_pending"
@@ -215,6 +233,46 @@ PY
     python3 -m unittest "${unittest_timing[@]}" "${oss_modules[@]}" -v
 fi
 if [[ "$suite" == all || "$suite" == browser ]]; then
+  begin_phase shared-sessions
+  session_fixture="$(mktemp -d "${TMPDIR:-/tmp}/depositar-codex-sessions-ci.XXXXXX")"
+  session_project="depositar-codex-sessions-ci-$$"
+  python3 - "$session_fixture" "$session_project" <<'SESSION_FIXTURE'
+import os
+from pathlib import Path
+import sys
+from types import SimpleNamespace
+
+from search.operations.deployment import runtime_docker, session_store
+from search.operations.shared import private_io
+
+root = Path(sys.argv[1])
+session_store.PROJECT = sys.argv[2]
+session_store.NETWORK = session_store.PROJECT + "_private"
+client = root / "docker-client"
+client.mkdir(mode=0o700)
+fd = private_io.open_directory(root)
+try:
+    store = SimpleNamespace(root=root, fd=fd)
+    docker = runtime_docker.Docker(client, None)
+    session_store.ensure(store, docker)
+    session_store.ensure(store, docker)
+finally:
+    os.close(fd)
+SESSION_FIXTURE
+  session_unittest depositar-search-web:ci python -m unittest search.tests.test_shared_sessions -v
+  mkdir -m 700 "$session_fixture/checkpoint"
+  checkpoint_options=(
+    -e DEPOSITAR_TEST_SESSION_RESTART_FILE=/checkpoint/token
+    --mount "type=bind,src=$session_fixture/checkpoint,dst=/checkpoint"
+  )
+  restart_tests=search.tests.test_shared_sessions.SharedSessionsTests
+  session_unittest "${checkpoint_options[@]}" depositar-search-web:ci \
+    python -m unittest "$restart_tests.test_write_restart_checkpoint" -v
+  store_compose=(docker compose --env-file /dev/null -f "$session_fixture/sessions/compose.json")
+  "${store_compose[@]}" restart --timeout 10 session-redis
+  "${store_compose[@]}" up --detach --no-recreate --no-build --pull never --wait --wait-timeout 60
+  session_unittest "${checkpoint_options[@]}" depositar-search-web:ci \
+    python -m unittest "$restart_tests.test_read_restart_checkpoint" -v
   begin_phase gateway-bootstrap
   bootstrap_image_id="$(docker image inspect --format '{{.Id}}' depositar-search-web-nginx:ci)"
   DEPOSITAR_TEST_GATEWAY_IMAGE="$bootstrap_image_id" \

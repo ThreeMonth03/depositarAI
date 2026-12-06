@@ -220,6 +220,8 @@ class RoutedCatalogTests(unittest.TestCase):
 
     def test_recover_runtime_routes_the_routed_release_slot(self):
         plans = []
+        with locked_state(self.config) as store:
+            store.write("active.json", A)
 
         @contextmanager
         def session(config, store, revision, catalog_plan, **options):

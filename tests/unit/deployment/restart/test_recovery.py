@@ -33,14 +33,19 @@ from search.operations.deployment import (
     inference,
     inference_runtime,
     process_identity,
+    session_store,
 )
-from search.operations.deployment.gateway import activation, switch
+from search.operations.deployment.gateway import activation, bindings, switch
 from search.operations.deployment.release import controller as release
 from search.operations.deployment.release import peer as release_peer
 from search.operations.deployment.restart import controller, epoch, host
 from search.operations.shared import private_io
 from search.operations.state import locked_state, operation_receipts
 from tests.unit.deployment.test_composition import product
+from tests.unit.deployment.test_session_store import (
+    IDENTITY as SESSION_IDENTITY,
+    snapshot as session_snapshot,
+)
 
 REVISION, S_REVISION = "a" * 40, "b" * 40
 BUNDLE, MANIFEST, SOURCE = "c" * 64, "d" * 64, "e" * 64
@@ -157,6 +162,22 @@ class FakeDocker:
                     name
                 ] = {}
 
+    def attach_sessions(self, root):
+        webs = [roles["web"] for roles in self.ids.values() if "web" in roles]
+        # Recovery rejects arbitrary peers before starting any recorded layer.
+        for identifier in webs:
+            row = self.containers[identifier]
+            row["NetworkSettings"]["Networks"][session_store.NETWORK] = {
+                "NetworkID": SESSION_IDENTITY["network"],
+            }
+        (redis,), self.session_network = session_snapshot(
+            root, [self.containers[identifier] for identifier in webs]
+        )
+        self.containers[redis["Id"]] = redis
+        self.ids["sessions"] = {session_store.SERVICE: redis["Id"]}
+        self.networks[session_store.NETWORK] = SESSION_IDENTITY["network"]
+        self.launch(redis["Id"])
+
     # Process changes ----------------------------------------------------
 
     def launch(self, identifier, health="healthy"):
@@ -200,6 +221,8 @@ class FakeDocker:
         return SimpleNamespace(stdout=output, stderr=b"", returncode=0)
 
     def answer(self, arguments):
+        if "--quiet" in arguments and arguments[0] == "ps":
+            return (SESSION_IDENTITY["container"] + "\n").encode()
         if arguments[0] == "ps":
             rows = [
                 {
@@ -213,6 +236,8 @@ class FakeDocker:
             ]
             return b"".join(json.dumps(row).encode() + b"\n" for row in rows)
         if arguments[:2] == ["network", "ls"]:
+            if "--filter" in arguments:
+                return json.dumps({"Name": session_store.NETWORK}).encode()
             return b"".join(
                 json.dumps({"Name": name}).encode() + b"\n"
                 for name in self.networks
@@ -250,6 +275,8 @@ class FakeDocker:
             if row["State"]["Running"]
             and name in row["NetworkSettings"]["Networks"]
         }
+        if name == session_store.NETWORK:
+            return {**self.session_network, "Containers": members}
         return {"Name": name, "Id": self.networks[name], "Containers": members}
 
     def starts(self):
@@ -260,6 +287,7 @@ class FakeDocker:
 class RuntimeRecoveryTests(unittest.TestCase):
     standby = True
     standby_catalog = CATALOG
+    sessions = False
 
     def setUp(self):
         temporary = tempfile.TemporaryDirectory(prefix="depositar-restart-")
@@ -269,6 +297,10 @@ class RuntimeRecoveryTests(unittest.TestCase):
         )
         self.repo = Path(temporary.name)
         self.docker = FakeDocker(self.standby)
+        if self.sessions:
+            self.docker.attach_sessions(
+                self.config.state_root / session_store.DIRECTORY
+            )
         self.events, self.sleeps = [], []
         self.write_records()
         self.patch()
@@ -305,6 +337,16 @@ class RuntimeRecoveryTests(unittest.TestCase):
             "name": project,
             "networks": {"website": {"name": project + "_website"}},
         }
+        if self.sessions:
+            shared += (session_store.NETWORK,)
+            compose["networks"]["sessions"] = {"name": session_store.NETWORK}
+            compose["services"] = {
+                "web": {
+                    "volumes": [
+                        session_store.web_mount(self.config.state_root)
+                    ]
+                },
+            }
         lease = {
             "release_project": project,
             "catalog_project": self.standby_catalog
@@ -487,10 +529,23 @@ class RuntimeRecoveryTests(unittest.TestCase):
         records.update(slot)
         with locked_state(self.config, create=True) as store:
             write(store.fd, records)
+            if self.sessions:
+                self.write_session_store(store)
             store.write("active.json", pointer)
             store.write("inference-candidate.json", self.sealed["inference"])
             self.receipt(store, "1", "activate-gateway", "staged")
         self.prepared, self.pointer = prepared, pointer
+
+    def write_session_store(self, store):
+        root = self.config.state_root / session_store.DIRECTORY
+        fd = private_io.open_child_directory(
+            store.fd, session_store.DIRECTORY, create=True
+        )
+        try:
+            session_store._provision(root, fd, session_store._config(root))
+            write(fd, {"identity.json": SESSION_IDENTITY})
+        finally:
+            os.close(fd)
 
     def receipt(self, store, number, operation, status):
         changed = operation == "activate-gateway" and status == "staged"
@@ -690,6 +745,59 @@ class RuntimeRecoveryTests(unittest.TestCase):
 
     def status(self):
         return lifecycle.status(self.config)
+
+
+class SessionRecoveryTests(RuntimeRecoveryTests):
+    sessions = True
+
+    def test_starts_recorded_store_before_release_and_keeps_its_identity(self):
+        self.docker.stop("sessions", "release", "standby", "gateway")
+        result = self.recover()
+        self.assertEqual(
+            self.docker.starts()[0], [SESSION_IDENTITY["container"]]
+        )
+        self.assertEqual(result["status"], "runtime_recovered")
+        self.assertNotIn("sessions", result["recovered_layers"])
+
+    def test_store_identity_mismatch_refuses_before_start(self):
+        self.docker.stop("sessions", "release", "standby", "gateway")
+        self.docker.containers[SESSION_IDENTITY["container"]]["Image"] = (
+            "sha256:" + "8" * 64
+        )
+        self.refused("runtime_recovery_image_changed")
+
+    def test_missing_aof_refuses_before_any_routed_or_maintenance_start(self):
+        self.docker.stop("sessions", "release", "standby", "gateway")
+        aof = self.config.state_root / "sessions" / "data" / "appendonlydir"
+        aof.rename(aof.with_name("retained-aof"))
+        self.refused("release_session_store_unverified")
+        self.clear_route()
+        self.refused("release_session_store_unverified")
+
+    def test_maintenance_recovers_the_same_store_without_an_active_pointer(
+        self,
+    ):
+        self.clear_route()
+        self.docker.stop("sessions", "release", "standby", "gateway")
+        result = self.recover()
+        self.assertEqual(result["status"], "session_store_recovered")
+        self.assertEqual(
+            self.docker.starts(), [[SESSION_IDENTITY["container"]]]
+        )
+        self.assertTrue(
+            self.docker.inspect(SESSION_IDENTITY["container"])["State"][
+                "Health"
+            ]["Status"]
+            == "healthy"
+        )
+        self.assertFalse((self.config.state_root / "active.json").exists())
+        self.assertEqual(self.epochs(), [])
+
+    def clear_route(self):
+        root = self.config.state_root
+        (root / "active.json").unlink()
+        for name in (bindings.ROUTED, bindings.STANDBY):
+            (root / name).rename(root.parent / name)
 
 
 class RecoveryTests(RuntimeRecoveryTests):
