@@ -421,14 +421,20 @@ test("format groups and per-condition unknown badges keep their meaning", async 
   await expect(group(page, "本輪搜尋條件").locator(".applied-item")).toHaveText(
     ["資料涵蓋與 2024 年重疊", "· 同時列有 CSV 和 JSON", "· 不含 ZIP"],
   );
-  const badges = page
+  const notes = page
     .locator(".results")
     .last()
     .locator(".result-card .unknown");
-  await expect(badges).toHaveText([
+  await expect(notes.locator("strong")).toHaveText([
     "格式待確認",
     "時間待確認",
     "時間與格式待確認",
+  ]);
+  // Each note names what is missing and what it leaves unconfirmed.
+  await expect(notes).toHaveText([
+    "格式待確認：有檔案無法判定格式，不能確定是否同時列有 CSV 和 JSON、不含 ZIP。格式標籤只列出來源標示的格式。",
+    "時間待確認：資料沒有標示涵蓋時間，不能確定是否涵蓋 2024 年。",
+    "時間與格式待確認：資料沒有標示涵蓋時間，不能確定是否涵蓋 2024 年；有檔案無法判定格式，不能確定是否同時列有 CSV 和 JSON、不含 ZIP。格式標籤只列出來源標示的格式。",
   ]);
   await ask(page, "exclude only");
   await expect(group(page, "本輪搜尋條件").locator(".applied-item")).toHaveText(
@@ -477,7 +483,7 @@ test("literal extension groups show their dot and their own badge", async ({
     ["至少列有 CSV", "· 副檔名有 .abc123 或 .csv.gz", "· 不含副檔名 .zip"],
   );
   await expect(
-    page.locator(".results").last().locator(".result-card .unknown"),
+    page.locator(".results").last().locator(".result-card .unknown strong"),
   ).toHaveText(["副檔名待確認"]);
 });
 
@@ -542,19 +548,19 @@ test("conditions and dataset tags wrap in one column at 320 CSS px", async ({
   await page.setViewportSize({ width: 320, height: 780 });
   const longFormat = "VeryLongResourceFormatNameWithoutSpaces".repeat(3);
   const coverage = {
-    start: "2020-01-01",
-    end: "2024-12-31",
+    start: "2020-01-15",
+    end: "2024-12-20",
     status: "complete" as const,
   };
   await mockTurns(page, {
     narrow: {
       state: {
         topic: "河川水質",
-        time: { start: "2020-01-01", end: "2024-12-31" },
+        time: { start: "2020-01-15", end: "2024-12-20" },
         formats: anyOf("CSV", "PDF", "JSON", "XLSX"),
       },
       search: {
-        applied_conditions: overlap("2020-01-01", "2024-12-31", [
+        applied_conditions: overlap("2020-01-15", "2024-12-20", [
           "CSV",
           "PDF",
           "JSON",
@@ -582,7 +588,7 @@ test("conditions and dataset tags wrap in one column at 320 CSS px", async ({
   await page.goto("/");
   await ask(page, "narrow");
   await expect(group(page, "本輪搜尋條件")).toContainText(
-    "資料涵蓋與 2020 年 1 月 1 日～2024 年 12 月 31 日重疊",
+    "資料涵蓋與 2020 年 1 月 15 日～2024 年 12 月 20 日重疊",
   );
   await expect(page.getByText("部分條件待確認")).toBeVisible();
   expect(

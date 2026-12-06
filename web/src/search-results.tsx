@@ -3,7 +3,7 @@ import { safeDatasetUrl } from "./api";
 import { ResultExportError, serializeResultExport } from "./search/export";
 import type { ResultExportSnapshot } from "./search/export";
 import type { OverviewView } from "./search/session";
-import { weakFrom } from "./search/summary";
+import { conditionsApplied, weakFrom } from "./search/summary";
 import type {
   Card,
   ConditionField,
@@ -21,7 +21,34 @@ function dateLabel(value: string): string {
   return `${year} 年${month ? ` ${Number(month)} 月` : ""}${day ? ` ${Number(day)} 日` : ""}`;
 }
 
-function timeLabel({ start, end }: NonNullable<SearchState["time"]>): string {
+function lastDay(year: number, month: number): number {
+  return new Date(Date.UTC(year, month, 0)).getUTCDate();
+}
+
+// Write an interval in the coarsest whole unit it covers: 2035-01-01 to
+// 2035-12-31 is "2035", 2024-03-01 to 2024-03-31 is "2024-03".
+function wholeUnits(
+  start: string | null,
+  end: string | null,
+): [string | null, string | null] {
+  const [s, e] = [start, end].map((value) => value?.split("-").map(Number));
+  if (
+    (!s || ((s[1] ?? 1) === 1 && (s[2] ?? 1) === 1)) &&
+    (!e || ((e[1] ?? 12) === 12 && (e[2] ?? 31) === 31))
+  )
+    return [s ? String(s[0]) : null, e ? String(e[0]) : null];
+  const month = (parts: number[]) =>
+    `${parts[0]}-${String(parts[1]).padStart(2, "0")}`;
+  if (
+    (!s || (s.length > 1 && (s[2] ?? 1) === 1)) &&
+    (!e || (e.length > 1 && (e[2] ?? 31) >= lastDay(e[0], e[1])))
+  )
+    return [s ? month(s) : null, e ? month(e) : null];
+  return [start, end];
+}
+
+function timeLabel(time: NonNullable<SearchState["time"]>): string {
+  const [start, end] = wholeUnits(time.start, time.end);
   if (start === null)
     return end === null ? "不限時間" : `截至 ${dateLabel(end)}`;
   const startLabel = dateLabel(start);
@@ -120,12 +147,106 @@ const CONDITION_NAMES: Record<ConditionField, string> = {
   extensions: "副檔名",
 };
 
+const FIELDS = Object.keys(CONDITION_NAMES) as ConditionField[];
+
+function unknownFields(card: Card): ConditionField[] {
+  return FIELDS.filter((field) => card.condition_parts[field] === "unknown");
+}
+
 // Name the conditions the metadata cannot yet confirm for this dataset.
 function unknownLabel(card: Card): string {
-  const names = (Object.keys(CONDITION_NAMES) as ConditionField[])
-    .filter((field) => card.condition_parts[field] === "unknown")
-    .map((field) => CONDITION_NAMES[field]);
+  const names = unknownFields(card).map((field) => CONDITION_NAMES[field]);
   return names.length > 0 ? `${names.join("與")}待確認` : "部分條件待確認";
+}
+
+const TIME_GAPS: Record<TemporalCoverage["status"], string> = {
+  absent: "資料沒有標示涵蓋時間",
+  invalid: "涵蓋時間無法判讀",
+  partial: "只標示涵蓋時間的一端",
+  complete: "涵蓋時間不夠精確",
+};
+
+// Why the metadata cannot confirm one condition: missing evidence, which
+// is not evidence of a mismatch.
+function gap(card: Card, field: ConditionField): string {
+  if (field === "time") return TIME_GAPS[card.temporal_coverage.status];
+  return field === "formats" ? "有檔案無法判定格式" : "有檔案無法判定副檔名";
+}
+
+function gaps(cards: Card[]): string {
+  const reasons = cards.flatMap((card) => {
+    const fields = unknownFields(card);
+    return fields.length > 0
+      ? fields.map((field) => gap(card, field))
+      : ["資料資訊不完整"];
+  });
+  return [...new Set(reasons)].join("、");
+}
+
+// What one applied condition asks for, e.g. "涵蓋 2035 年".
+function goal(field: ConditionField, applied: SearchConditions): string {
+  if (field === "time" && applied.time) {
+    const label = timeLabel(applied.time);
+    const open = applied.time.start === null || applied.time.end === null;
+    return `涵蓋${/^[0-9]/.test(label) ? " " : ""}${label}${open ? "的期間" : ""}`;
+  }
+  if (field === "formats" && applied.formats)
+    return formatParts(applied.formats).join("、");
+  if (field === "extensions" && applied.extensions)
+    return extensionParts(applied.extensions).join("、");
+  return "";
+}
+
+function UnknownNote({
+  card,
+  applied,
+}: {
+  card: Card;
+  applied: AppliedConditions;
+}) {
+  const fields = unknownFields(card);
+  const reasons = fields.map((field) => {
+    const wanted = applied ? goal(field, applied) : "";
+    return gap(card, field) + (wanted ? `，不能確定是否${wanted}` : "");
+  });
+  return (
+    <p className="unknown">
+      <strong>{unknownLabel(card)}</strong>：
+      {reasons.length > 0 ? reasons.join("；") : "資料資訊不完整"}。
+      {fields.includes("formats") && "格式標籤只列出來源標示的格式。"}
+    </p>
+  );
+}
+
+// Shown above the results when none of them is confirmed, so empty or
+// unrelated-looking tags do not read as an error.
+function UnconfirmedNotice({
+  search,
+  applied,
+}: {
+  search: NonNullable<TurnResult["search"]>;
+  applied: SearchConditions;
+}) {
+  const fields = FIELDS.filter((field) => applied[field]);
+  const wanted = fields.length === 1 ? goal(fields[0], applied) : "";
+  const counts = search.condition_counts;
+  // The counts cover every checked candidate, not only the cards shown.
+  const none = counts !== undefined && counts.match === 0;
+  return (
+    <div className="condition-notice" role="note" aria-label="條件確認說明">
+      <p>
+        <strong>
+          {none ? "沒有結果能確認" : "列出的結果都無法確認"}
+          {wanted || "同時符合所有條件"}
+        </strong>
+      </p>
+      <p>
+        {none && `比對的 ${counts.unknown} 筆候選都缺少足夠資訊。`}
+        原因：{gaps(search.cards)}
+        。缺少資訊不代表不符合，所以結果仍列在下方，請到資料集頁面確認。
+      </p>
+    </div>
+  );
 }
 
 // An omitted field means the API did not report it; null means no filter ran.
@@ -354,12 +475,17 @@ function ResultCard({
   card,
   rank,
   id,
+  applied,
+  level = 3,
 }: {
   card: Card;
   rank: number;
   id?: string;
+  applied: AppliedConditions;
+  level?: 3 | 4;
 }) {
   const [expanded, setExpanded] = useState(false);
+  const Title = level === 4 ? "h4" : "h3";
   const url = safeDatasetUrl(card.url);
   const collapsible = card.snippet.length > 120;
   return (
@@ -368,7 +494,7 @@ function ResultCard({
         <span>{card.organization_title || "depositar"}</span>
         <span className="card-rank">{String(rank).padStart(2, "0")}</span>
       </div>
-      <h3>
+      <Title className="card-title">
         {url ? (
           <a href={url} target="_blank" rel="noopener noreferrer">
             {card.title}
@@ -377,7 +503,7 @@ function ResultCard({
         ) : (
           card.title
         )}
-      </h3>
+      </Title>
       <p className={collapsible && !expanded ? "excerpt clamped" : "excerpt"}>
         {card.snippet}
       </p>
@@ -398,6 +524,9 @@ function ResultCard({
           ))}
         </div>
       )}
+      {card.condition_status === "unknown" && (
+        <UnknownNote card={card} applied={applied} />
+      )}
       <div className="card-foot">
         <div className="format-tags" aria-label="資料集資訊">
           <span>資料涵蓋：{coverageLabel(card.temporal_coverage)}</span>
@@ -405,14 +534,6 @@ function ResultCard({
             <span key={format}>{format}</span>
           ))}
         </div>
-        {card.condition_status === "unknown" && (
-          <span
-            className="unknown"
-            title="資料的時間或格式資訊不完整，尚無法確認所有搜尋條件。"
-          >
-            {unknownLabel(card)}
-          </span>
-        )}
         {url && (
           <a
             className="source-link"
@@ -425,6 +546,33 @@ function ResultCard({
         )}
       </div>
     </article>
+  );
+}
+
+type Run = { start: number; cards: Card[]; confirmed: boolean };
+
+// Consecutive cards sharing a condition status within one relevance tier.
+// The API orders confirmed before unconfirmed inside each tier, so the
+// groups keep the ranked order and every card keeps its rank.
+function conditionRuns(cards: Card[], weak: number | null): Run[] {
+  const runs: Run[] = [];
+  cards.forEach((card, index) => {
+    const confirmed = card.condition_status === "match";
+    const last = runs[runs.length - 1];
+    if (last && last.confirmed === confirmed && index !== weak)
+      last.cards.push(card);
+    else runs.push({ start: index, cards: [card], confirmed });
+  });
+  return runs;
+}
+
+function WeakDivider({ weak }: { weak: number }) {
+  return (
+    <p className="weak-divider" role="note">
+      {weak === 0
+        ? "沒有明顯相關的結果，以下結果關聯較弱。"
+        : "以下結果與你的描述關聯較弱。"}
+    </p>
   );
 }
 
@@ -511,7 +659,20 @@ export function Results({
   onRetryOverview?: () => void;
 }) {
   if (!result.search) return null;
+  const { cards } = result.search;
   const weak = weakFrom(result.search);
+  const applied = result.search.applied_conditions;
+  const grouped = conditionsApplied(result.search) && applied ? applied : null;
+  const card = (item: Card, index: number, level?: 4) => (
+    <ResultCard
+      key={item.dataset_id}
+      card={item}
+      rank={index + 1}
+      id={anchor && cardAnchor(anchor, index + 1)}
+      applied={applied}
+      level={level}
+    />
+  );
   return (
     <div className="results">
       <Conditions result={result} />
@@ -520,6 +681,11 @@ export function Results({
           {notice}
         </p>
       ))}
+      {grouped &&
+        cards.length > 0 &&
+        cards.every((item) => item.condition_status !== "match") && (
+          <UnconfirmedNotice search={result.search} applied={grouped} />
+        )}
       {overview && anchor && (
         <OverviewPanel
           overview={overview}
@@ -544,22 +710,31 @@ export function Results({
       {result.search.cards.length === 0 && (
         <p className="notice">試著放寬年份、移除格式限制，或換個主題再找找。</p>
       )}
-      {result.search.cards.map((card, index) => (
-        <Fragment key={card.dataset_id}>
-          {index === weak && (
-            <p className="weak-divider" role="note">
-              {weak === 0
-                ? "沒有明顯相關的結果，以下結果關聯較弱。"
-                : "以下結果與你的描述關聯較弱。"}
-            </p>
-          )}
-          <ResultCard
-            card={card}
-            rank={index + 1}
-            id={anchor && cardAnchor(anchor, index + 1)}
-          />
-        </Fragment>
-      ))}
+      {grouped
+        ? conditionRuns(cards, weak).map((run) => (
+            <Fragment key={run.start}>
+              {run.start === weak && <WeakDivider weak={weak} />}
+              <div className="result-group">
+                <h3 className="result-group-title">
+                  {run.confirmed
+                    ? "符合條件"
+                    : `條件待確認（${gaps(run.cards)}）`}{" "}
+                  <span className="result-group-count">
+                    {run.cards.length} 筆
+                  </span>
+                </h3>
+                {run.cards.map((item, offset) =>
+                  card(item, run.start + offset, 4),
+                )}
+              </div>
+            </Fragment>
+          ))
+        : cards.map((item, index) => (
+            <Fragment key={item.dataset_id}>
+              {index === weak && <WeakDivider weak={weak} />}
+              {card(item, index)}
+            </Fragment>
+          ))}
       <details className="diagnostics">
         <summary>搜尋詳情</summary>
         <p>

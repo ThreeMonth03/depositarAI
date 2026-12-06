@@ -73,6 +73,11 @@ export type TurnResult = {
     catalog_manifest_sha256: string;
     parsed_conditions?: SearchConditions;
     applied_conditions?: SearchConditions | null;
+    // Condition states of every checked candidate, not only the cards.
+    condition_counts?: Record<
+      "match" | "unknown" | "outside" | "not_checked",
+      number
+    >;
     // The first relevant_count cards reach the reranker relevance floor;
     // null when the reranker did not score this search.
     relevant_count: number | null;
@@ -310,6 +315,15 @@ function card(value: unknown): boolean {
   );
 }
 
+function conditionCounts(value: unknown): boolean {
+  return (
+    record(value) &&
+    ["match", "unknown", "outside", "not_checked"].every(
+      (key) => Number.isSafeInteger(value[key]) && (value[key] as number) >= 0,
+    )
+  );
+}
+
 function result(value: unknown): boolean {
   return (
     record(value) &&
@@ -338,6 +352,8 @@ function result(value: unknown): boolean {
         strings(value.search.warnings) &&
         (value.search.applied_conditions == null ||
           searchConditions(value.search.applied_conditions)) &&
+        (value.search.condition_counts === undefined ||
+          conditionCounts(value.search.condition_counts)) &&
         typeof value.search.catalog_manifest_sha256 === "string"))
   );
 }

@@ -409,7 +409,7 @@ test("browser downloads the displayed snapshot without API, storage or link fetc
   expect(json).not.toContain("snippet sentinel");
   expect(data.items.map((item: { title: string }) => item.title)).toEqual(
     await page
-      .locator(".result-card h3")
+      .locator(".result-card .card-title")
       .allTextContents()
       .then((titles) => titles.map((title) => title.replace(/↗$/, "").trim())),
   );

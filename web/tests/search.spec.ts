@@ -18,9 +18,8 @@ function applied(page: import("@playwright/test").Page) {
 }
 
 const overlap = (label: string) => new RegExp(`^資料涵蓋與 ${label}重疊$`);
-// A year filter reaches the UI as the whole-year date range.
-const wholeYear = (year: string) =>
-  overlap(`${year} 年 1 月 1 日～${year} 年 12 月 31 日`);
+// A year filter arrives as the whole-year date range and reads as the year.
+const wholeYear = (year: string) => overlap(`${year} 年`);
 const listsFormat = (format: string) => new RegExp(`^(· )?至少列有 ${format}$`);
 
 test("search → format → year, reset; real website and private API HTTP", async ({
@@ -76,7 +75,7 @@ test("search → format → year, reset; real website and private API HTTP", asy
     path: "test-results/desktop-results.png",
     fullPage: true,
   });
-  const links = page.locator(".result-card h3 a");
+  const links = page.locator(".result-card .card-title a");
   await expect(links.first()).toHaveAttribute(
     "href",
     /^https:\/\/data\.depositar\.io\/dataset\//,
