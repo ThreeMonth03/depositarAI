@@ -7,4 +7,6 @@
 #    cards; the website keeps both for consented traces only.
 # 9: literal file-extension condition groups in states, plans, conditions
 #    and card labels.
-CONVERSATION_CONTRACT_VERSION = 9
+# 10: plans carry the Chinese topic that ranks Chinese metadata when the
+#     topic is written in another language.
+CONVERSATION_CONTRACT_VERSION = 10

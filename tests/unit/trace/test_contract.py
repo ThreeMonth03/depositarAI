@@ -14,7 +14,7 @@ class EventVersionTests(unittest.TestCase):
             with self.subTest(version=value["trace_version"]):
                 self.assertEqual(value, validate_event(copy.deepcopy(value)))
 
-    def test_events_without_extensions_read_as_none_and_keep(self):
+    def test_events_without_later_plan_fields_read_as_defaults(self):
         for value in (event(1), event_v3(2)):
             old = copy.deepcopy(value)
             for state in (
@@ -32,6 +32,7 @@ class EventVersionTests(unittest.TestCase):
                 del conditions["extensions"]
             if "plan" in old["execution"]:
                 del old["execution"]["plan"]["extensions"]
+                del old["execution"]["plan"]["topic_zh"]
             with self.subTest(version=value["trace_version"]):
                 self.assertEqual(value, validate_event(old))
 

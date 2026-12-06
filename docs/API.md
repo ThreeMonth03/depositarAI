@@ -38,13 +38,14 @@ API 不提供公開 Swagger UI；request／response 型別以
 API 與 BFF 共用嚴格的回應型別。變更契約時，兩者須協調切換；回退也須選回
 對應的 API 與 BFF。不要只更新其中一端，再把回應驗證失敗當成暫時網路問題。
 
-`/v1/version` 的整數 `conversation_contract_version` 目前為 `9`，表示使用目前的
+`/v1/version` 的整數 `conversation_contract_version` 目前為 `10`，表示使用目前的
 `TurnRequest`／`TurnResponse`：格式條件是下述的 `{mode, include, exclude}` 群組，
 資料集卡片必須包含 `temporal_coverage`、`resource_context` 與 `condition_parts`，
 搜尋結果必須包含 `relevant_count`（見下方「結果相關性」），並提供
 `POST /v1/overview`（見下方「AI 摘要」，`/v1/version` 的 `dataset_overview` 為 `true`）。
-回合結果另有 `plan` 與搜尋的 `rerank_scores`（見下方「測試紀錄用欄位」），網站
-只把它們寫入使用者同意的測試紀錄，不回傳給瀏覽器。
+回合結果另有 `plan`（含排序用的中文主題 `topic_zh`）與搜尋的 `rerank_scores`
+（見下方「測試紀錄用欄位」），網站只把它們寫入使用者同意的測試紀錄，不回傳給
+瀏覽器。
 `eligibility` 回報目前套用的撤下清單 `{version, sha256, count}`；清單無法讀取時
 `/v1/version` 回 503，搜尋與摘要回 `unavailable`，不會改用舊清單。撤下的資料集
 不會出現在卡片或摘要中，見[資料新鮮度與撤下](development/DATA_FRESHNESS.md)。
@@ -207,7 +208,7 @@ Reranker 在同一次推論回傳每筆候選的分數。分數達到 `RELEVANCE
 
 | 欄位 | 內容 |
 |---|---|
-| `plan` | 本輪回覆所依據、已驗證的 plan（相對時間已換成日期）。成功時，把它套用到請求的 state 就得到回覆的 state；套用後檢索失敗時仍回報它，但 state 不變；格式條件衝突時是無法套用的版本；模型決定拒絕或澄清時是模型的決定。以下情況為 `null`：模型提出 plan 之前就由規則結束或失敗；模型的 plan 被規則改為澄清（例如尚無主題卻要求修正、相對時間無法換算或與明確日期衝突、移除農曆文字後沒有主題）；套用 plan 之前發生錯誤。測試紀錄會把這些回合的 plan 列為 unavailable。`status` 為 `ok` 時必有新搜尋或修正的 plan。規則調整過模型的 plan 時（例如回覆「不限時間」而清除時間、從主題移除被排除的地名），回報調整後的版本。 |
+| `plan` | 本輪回覆所依據、已驗證的 plan（相對時間已換成日期）。成功時，把它套用到請求的 state 就得到回覆的 state；套用後檢索失敗時仍回報它，但 state 不變；格式條件衝突時是無法套用的版本；模型決定拒絕或澄清時是模型的決定。以下情況為 `null`：模型提出 plan 之前就由規則結束或失敗；模型的 plan 被規則改為澄清（例如尚無主題卻要求修正、相對時間無法換算或與明確日期衝突、移除農曆文字後沒有主題）；套用 plan 之前發生錯誤。測試紀錄會把這些回合的 plan 列為 unavailable。`status` 為 `ok` 時必有新搜尋或修正的 plan。規則調整過模型的 plan 時（例如回覆「不限時間」而清除時間、從主題移除被排除的地名），回報調整後的版本。 `topic_zh` 只用於該輪排序，不寫入 state；較早的紀錄沒有此欄位時視為 `null`。 |
 | `search.rerank_scores` | 每張卡片的 reranker 分數，依卡片順序；沒有分數時為 `null`。有分數時，`relevant_count` 等於分數達到門檻的卡片數。 |
 
 每張 card 的 `temporal_coverage` 來自同一 sealed catalog 的資料涵蓋欄位，

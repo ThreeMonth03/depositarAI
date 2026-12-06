@@ -266,6 +266,10 @@ class TurnRequest(StrictModel):
 class TurnPlan(StrictModel):
     action: Literal["new_search", "refine", "clarify", "reject"]
     topic: str | None = Field(max_length=256)
+    # The searched topic in Chinese when it is written in another language,
+    # for ranking Chinese metadata; never stored. Defaults to None so that
+    # recorded plans without it still replay.
+    topic_zh: str | None = Field(default=None, max_length=256)
     time_op: Literal["keep", "set", "clear", "lunar", "relative"]
     time: Interval | None
     lunar_time: LunarTime | None = None
@@ -287,6 +291,8 @@ class TurnPlan(StrictModel):
     def coherent(self):
         if self.topic is not None:
             self.topic = checked_query(self.topic)
+        if self.topic_zh is not None:
+            self.topic_zh = checked_query(self.topic_zh)
         if (self.time_op == "set") != (self.time is not None):
             raise ValueError("time operation mismatch")
         if (self.time_op == "lunar") != (self.lunar_time is not None):
@@ -310,6 +316,7 @@ class TurnPlan(StrictModel):
             raise ValueError("action reason mismatch")
         if self.action in {"clarify", "reject"} and (
             self.topic is not None
+            or self.topic_zh is not None
             or self.time_op != "keep"
             or self.formats != "keep"
             or self.extensions != "keep"
@@ -464,6 +471,7 @@ class ModelTurnPlan(StrictModel):
 
     action: Literal["new_search", "refine", "clarify", "reject"]
     topic: str | None = Field(max_length=256)
+    topic_zh: str | None = Field(default=None, max_length=256)
     time: Literal["keep", "clear"] | Interval | LunarTime | RelativeTime
     formats: Literal["keep", "clear"] | FormatEdit
     # Optional: most turns never mention a file extension.
@@ -483,6 +491,7 @@ class ModelTurnPlan(StrictModel):
             {
                 "action": self.action,
                 "topic": self.topic,
+                "topic_zh": self.topic_zh,
                 "reason": self.reason,
                 "time_op": self.time
                 if isinstance(self.time, str)
@@ -660,10 +669,13 @@ def model_plan_schema(
                 ]
             }
         # Required in generation, so a model cannot drop a change by
-        # omitting the field; recorded plans without it still read as keep.
-        branch["required"] = sorted({*branch["required"], "extensions"})
+        # omitting the field; recorded plans without it still read as keep
+        # or, for topic_zh, as none.
+        branch["required"] = sorted(
+            {*branch["required"], "extensions", "topic_zh"}
+        )
         if action in {"clarify", "reject"}:
-            fields["topic"] = {"type": "null"}
+            fields["topic"] = fields["topic_zh"] = {"type": "null"}
             for key in ("time", "formats", "extensions"):
                 fields[key] = {"type": "string", "enum": ["keep"]}
         branches.append(branch)
