@@ -100,6 +100,8 @@ probe 可能建立有界、無網路／無 GPU 的臨時容器，所需 probe im
 `catalog_slots` 列出 `catalogs/` 下的 slot（`slots`）、有 `stopped.json` 的 slot
 （`stopped`）與上限（`limit`）；無法安全讀取時前兩者為 `null`。它只讀紀錄，見
 [停止舊 catalog slot](#停止舊-catalog-slot)。
+`catalog_refresh` 是最近一次 `refresh-catalog` 的摘要，從未執行時為 `null`，無法
+讀取時為 `{"status": "invalid"}`；見[每日更新 catalog](#每日更新-catalog)。
 `active_release` 只列出已核對的本地啟用身分；若指標與完成紀錄相符，但操作收據
 未完成，仍保留此身分並回報 `recovery_required`。`active_release=null` 不表示
 gateway 一定停止。所有結果的 `runtime_verified` 都是 `false`，不能當成網頁、
@@ -148,7 +150,7 @@ API key、推論、query 或 release；這些中途流程須以原細項命令�
 `sync`、`stage-catalog` 與 `up-private` 接受 `--snapshot /absolute/private/datasets.jsonl.gz`，
 亦可使用 JSONL；離線快照不發下載請求，也不使用 TTL cache。沒有 `--snapshot` 時，
 從固定公開來源匿名下載，完整掃描兩次並確認一致；`--force` 略過設定的 TTL，
-不略過下載、資料或 digest 檢查。沒有自動安裝 cron／timer。
+不略過下載、資料或 digest 檢查。每日自動更新見[每日更新 catalog](#每日更新-catalog)。
 
 明確選取的 CSV 欄名／PDF 有界節錄，可用 `--profile-set` 或重複的 `--profile-file`
 封入同一份候選 catalog；每次同步都須提供選取清單，省略即只有 metadata。
@@ -698,6 +700,47 @@ slot 紀錄、容器、網路與索引 volume。
 清單由 conversation API 在每個請求讀取，換版或回退都繼續套用。判定規則、排程與
 故障處理見[資料新鮮度與撤下](DATA_FRESHNESS.md)。
 
+### 每日更新 catalog
+
+```sh
+python3 scripts/depositarai.py --config "$product_config" refresh-catalog \
+  --max-missing 20 --max-changed 200
+```
+
+在路由中版本的 clean checkout 執行，持有同一 product lock 串接：`sync`（以路由中的
+bundle 為基準、略過 TTL）、`stage-catalog` 其餘步驟、`prepare-query`、`build-images`、
+`stop-gateway`、`stop-release`、`start-inference`、`start-release`、
+`prepare-gateway`、`activate-gateway` 與 `stop-catalog`。資料變更會開新的 catalog
+slot，不能與路由中的 release 並存切換，所以從 `stop-gateway` 到 `activate-gateway`
+完成之間網站停止。每一步保留自己的收據與錯誤碼；本命令不寫自己的操作收據。
+排程、安全規則、最長延遲與故障處理見
+[資料新鮮度](DATA_FRESHNESS.md#每日更新-catalog)。
+
+| 參數 | 預設 | 含義 |
+|---|---|---|
+| `--max-missing` | `20` | 消失的資料集超過此數時暫停，範圍 0–100000 |
+| `--max-changed` | `200` | 修改的資料集超過此數時暫停，範圍同上 |
+| `--profile-set`、`--profile-file`、`--profile-baseline-bundle` | 無 | 與 `sync` 相同；須與現役 catalog 的選取相同 |
+| `--max-passes`、`--wall-seconds` | `16`、`7200` | 與 `stage-catalog` 相同，只限制向量階段 |
+
+- 沒有變更時只寫一份 `sync` 收據，不改 `candidate.json`；暫停時也一樣。
+- 輸出與 `state_root/catalog-refresh.json` 相同：`status`（`unchanged`、
+  `refreshed`、`skipped`、`paused`、`checkpoint`、`failed`、執行中為 `running`）、
+  `steps`、`diff`、`sync_run`、`outage_started_at`、`outage_seconds`，以及暫停的
+  `reason` 或失敗的 `failed_step`、`error_type`、`error_code`、`site_offline`。
+  上次失敗或中止的結果保留在 `last_failure`，直到某次結果為 `unchanged` 或
+  `refreshed`。`status` 以 `catalog_refresh` 回報它。
+- `skipped`、`unchanged`、`refreshed` 以 0 結束，`paused` 與 `failed` 以 1，
+  `checkpoint` 以 2。
+
+本命令自己的錯誤碼：
+
+| `error_code` | 含義 |
+|---|---|
+| `product_refresh_limits_invalid` | 門檻不是 0–100000 的整數；不取得 lock |
+| `product_refresh_targets_invalid` | 候選的 index 紀錄沒有指向可辨認的 catalog slot |
+| `product_refresh_inference_changed` | `build-images` 回報推論 slot 要換；這不是資料更新，改用停機順序手動換版 |
+
 ### timeout、readiness 與併發
 
 | 範圍 | 固定界限與含義 |
@@ -815,6 +858,7 @@ Release 以摘要碼取代元件錯誤時，若被直接取代的錯誤帶有同
 | `1`、`blocked` | 修正列出的主機、模型、儲存或權限條件，再執行檢查 |
 | `1`、`failed`／`recovery_required` | 停止後續操作，保留 stderr、state、intent 與 helper/runtime 證據，先查明原因 |
 | `1`、`anomaly` | `check-visibility` 發現過多缺漏，未改撤下清單；先確認來源狀態 |
+| `1`、`paused` | `refresh-catalog` 未更新；依 `reason` 處理，見[資料新鮮度](DATA_FRESHNESS.md#結果與故障處理) |
 | `1`、`deployment_failed` | 公眾入口部署失敗，未自動回退；確認入口已停止，保留 pending，依[公眾入口指南](PUBLIC_ACCESS.md#更新與人工回退)人工回退或重試首次啟動 |
 
 ### 故障診斷與人工停用
@@ -897,8 +941,8 @@ peers 來通過檢查。
 
 產品操作採 nonblocking lock；同一 state 正在操作時，不另開另一個命令競爭。
 product 操作收據最多 128 筆、catalog slots 最多 16 個、staged 映像來源最多 16 組、
-向量歷史最多 128 輪，沒有自動 prune；`stop-catalog` 只停止舊 slot 的容器，slot 仍計入
-上限。達上限時先規劃封存與明確退役，不能手動刪 lock／receipt 或
+向量歷史最多 128 輪，沒有自動 prune；只有 `refresh-catalog` 會在容量不足時移走已完成的
+收據。`stop-catalog` 只停止舊 slot 的容器，slot 仍計入上限。達上限時先規劃封存與明確退役，不能手動刪 lock／receipt 或
 `docker rm -f` 來跳過狀態檢查。
 SIGKILL 可留下 started intent；失敗收據不會改寫成成功，也不會套用其他 commit 的完成紀錄。
 

@@ -1,0 +1,742 @@
+"""Scheduled catalog refresh with a real sync and receipts; no Docker/GPU.
+
+Every step after sync is a fake that writes the receipt its real command
+would and records its call. A fake stop-gateway removes ``active.json`` and
+a fake activate-gateway writes the new pointer, so a test can see whether
+the routed release changed. These fakes prove orchestration only: order,
+locking, stopping and the summary, not a deployed refresh.
+"""
+
+from __future__ import annotations
+
+from contextlib import ExitStack, redirect_stderr, redirect_stdout
+import io
+import json
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from search.operations import cli, lifecycle, local_status, refresh
+from search.operations.config import GPUConfig, ProductConfig
+from search.operations.deployment import teardown
+from search.operations.lifecycle_errors import ProductLifecycleError
+from search.operations.state import (
+    StateStore,
+    locked_state,
+    operation,
+    operation_receipts,
+)
+
+
+REVISION = "a" * 40
+IDS = [f"00000000-0000-4000-8000-00000000000{index}" for index in (1, 2, 3)]
+STEPS = (
+    "stage-catalog",
+    "prepare-query",
+    "build-images",
+    "stop-gateway",
+    "stop-release",
+    "start-inference",
+    "start-release",
+    "prepare-gateway",
+    "activate-gateway",
+    "stop-catalog",
+)
+# The receipt each fake writes, as its real command would.
+RECEIPTS = {name: name for name in STEPS} | {"stage-catalog": "build-vectors"}
+STATUSES = {
+    "stage-catalog": "vectors-complete",
+    "prepare-query": "query-ready",
+    "build-images": "images_staged",
+    "stop-gateway": "gateway_stopped",
+    "stop-release": "release_stopped",
+    "start-inference": "runtime_running",
+    "start-release": "private_release_running",
+    "prepare-gateway": "gateway_prepared",
+    "activate-gateway": "gateway_active",
+    "stop-catalog": "catalog_stopped",
+}
+
+
+def dataset(index, title="Public metadata"):
+    return {
+        "id": IDS[index],
+        "name": f"dataset-{index}",
+        "title": f"{title} {index}",
+        "private": False,
+        "state": "active",
+        "type": "dataset",
+        "resources": [],
+    }
+
+
+def fetcher(rows):
+    def fetch(start, size, _deadline):
+        return {"count": len(rows), "results": rows[start : start + size]}
+
+    return fetch
+
+
+class StepFailure(ValueError):
+    """A step's failure; the CLI would report it without a fixed code."""
+
+
+class RefreshTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory(prefix="depositar-refresh-")
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.patches = ExitStack()
+        self.addCleanup(self.patches.close)
+        self.patches.enter_context(
+            patch.object(lifecycle, "revision", return_value=REVISION)
+        )
+        self.patches.enter_context(
+            patch.object(
+                local_status, "classify_local_state", side_effect=self.local
+            )
+        )
+        for name, fake in (
+            ("_stage_synced_locked", self.stage),
+            ("_prepare_query_locked", self.fake("prepare-query")),
+            ("_build_images_locked", self.fake("build-images")),
+            ("_stop_locked", self.stop),
+            ("_start_inference_locked", self.fake("start-inference")),
+            ("_start_release_locked", self.fake("start-release")),
+            ("_prepare_gateway_locked", self.fake("prepare-gateway")),
+            ("_activate_gateway_locked", self.activate),
+            ("_stop_catalog_locked", self.stop_catalog),
+        ):
+            self.patches.enter_context(
+                patch.object(lifecycle, name, side_effect=fake)
+            )
+        self.cases = 0
+        self.new_case()
+
+    def new_case(self):
+        """A fresh state root that routes a release of three datasets."""
+        self.cases += 1
+        self.config = ProductConfig(
+            2,
+            self.root / f"product-{self.cases}",
+            self.root / "api-models",
+            self.root / "embedding-models",
+            self.root / "reranker-models",
+            GPUConfig("GPU-a", ("GPU-b", "GPU-c"), "GPU-d"),
+        )
+        self.events = []
+        self.failing = None
+        self.standby = None
+        self.vector_status = "vectors-complete"
+        self.to_stop = None
+        self.rows = [dataset(index) for index in range(3)]
+        lifecycle.sync_metadata(self.config, fetch=fetcher(self.rows))
+        with locked_state(self.config) as store:
+            candidate = store.read("candidate.json")
+            self.release_slot = (
+                f"release-{candidate['bundle_id'][:12]}-{REVISION[:12]}"
+            )
+            self.catalog_slot = (
+                f"{candidate['bundle_id'][:12]}-{REVISION[:12]}"
+            )
+            self.pointer = self.routed(candidate)
+            store.write("active.json", self.pointer)
+            store.write(
+                "index-candidate.json",
+                {
+                    "schema_version": 1,
+                    "revision": REVISION,
+                    "project": "depositar-ai-catalog-" + self.catalog_slot,
+                    **{
+                        key: candidate[key]
+                        for key in (
+                            "bundle_path",
+                            "manifest_sha256",
+                            "document_count",
+                        )
+                    },
+                },
+            )
+            for parent, name in (
+                ("releases", self.release_slot),
+                ("catalogs", self.catalog_slot),
+            ):
+                os.makedirs(self.config.state_root / parent / name, 0o700)
+                os.chmod(self.config.state_root / parent, 0o700)
+
+    @staticmethod
+    def routed(candidate, revision=REVISION):
+        return {
+            "schema_version": 1,
+            "status": "gateway_active",
+            "revision": revision,
+            "project": "depositar-ai-gateway",
+            "release_project": "depositar-ai-release-"
+            + candidate["bundle_id"][:12]
+            + "-"
+            + revision[:12],
+            "bundle_id": candidate["bundle_id"],
+            "manifest_sha256": candidate["manifest_sha256"],
+            "activation_complete_sha256": "e" * 64,
+            "active_changed": True,
+        }
+
+    def local(self, store, operations, _reasons=()):
+        """Stand in for verified activation records with ``active.json``."""
+        try:
+            active = store.read("active.json")
+        except FileNotFoundError:
+            active = None
+        if any(item["status"] != "staged" for item in operations):
+            status = "recovery_required"
+        else:
+            status = "active_recorded" if active else "partially_prepared"
+        return {
+            "status": status,
+            "active_release": active,
+            "standby_release": self.standby,
+            "recovery_reasons": [],
+        }
+
+    def assert_locked(self, store):
+        self.assertIsInstance(store, StateStore)
+        with self.assertRaisesRegex(ValueError, "product_operation_busy"):
+            with locked_state(self.config):
+                pass
+
+    def step(self, store, name, outcome_update=None):
+        """Record one fake step under its real receipt; fail on request."""
+        self.assert_locked(store)
+        self.events.append(name)
+        with operation(store, RECEIPTS[name], REVISION) as outcome:
+            if self.failing == name:
+                raise StepFailure("private detail")
+            outcome.update(outcome_update or {})
+        return {"status": STATUSES[name], "active_changed": False}
+
+    def fake(self, name):
+        def run(_config, store, _revision, **_options):
+            report = self.step(store, name)
+            if name == "build-images":
+                report["inference_slot"] = {"to_stop": self.to_stop}
+            return report
+
+        return run
+
+    def stage(self, _config, store, _revision, **_options):
+        # The refresh published the changed candidate before staging it.
+        self.assertNotEqual(
+            self.pointer["bundle_id"],
+            store.read("candidate.json")["bundle_id"],
+        )
+        report = self.step(store, "stage-catalog")
+        return {**report, "status": self.vector_status}
+
+    def stop(self, _config, store, _revision, name, _action, _root, **options):
+        if name == "stop-release":
+            self.assertEqual(self.release_slot, options["slot"])
+            self.assertNotIn("end_rollback", options)
+            return self.step(store, name)
+        report = self.step(store, name, {"active_changed": True})
+        os.unlink("active.json", dir_fd=store.fd)
+        return {**report, "active_changed": True}
+
+    def activate(self, _config, store, _revision, **_options):
+        report = self.step(store, "activate-gateway", {"active_changed": True})
+        store.write("active.json", self.routed(store.read("candidate.json")))
+        return {**report, "active_changed": True}
+
+    def stop_catalog(self, _config, store, _revision, *, slot, **_options):
+        self.assertEqual(self.catalog_slot, slot)
+        return self.step(store, "stop-catalog")
+
+    def refresh(self, rows=None, **options):
+        return lifecycle.refresh_catalog(
+            self.config,
+            fetch=fetcher(self.rows if rows is None else rows),
+            clock=lambda: 1796515200,
+            **options,
+        )
+
+    def record(self, name):
+        with locked_state(self.config) as store:
+            try:
+                return store.read(name)
+            except FileNotFoundError:
+                return None
+
+    def receipts(self):
+        with locked_state(self.config) as store:
+            return operation_receipts(store)
+
+    def changed_rows(self, count=1):
+        return [
+            dataset(index, "Revised" if index < count else "Public metadata")
+            for index in range(3)
+        ]
+
+    def test_unchanged_metadata_runs_only_the_sync(self):
+        candidate = self.record("candidate.json")
+        report = self.refresh()
+        self.assertEqual("unchanged", report["status"])
+        self.assertEqual([], self.events)
+        self.assertEqual(
+            ["preflight", "sync"], [item["step"] for item in report["steps"]]
+        )
+        self.assertEqual(
+            {"added": 0, "missing": 0, "changed": 0}, report["diff"]
+        )
+        self.assertEqual(candidate, self.record("candidate.json"))
+        self.assertEqual(self.pointer, self.record("active.json"))
+        # Both syncs are on record; only the first named a candidate.
+        self.assertEqual(
+            [True, False],
+            sorted(
+                ("bundle_id" in item for item in self.receipts()),
+                reverse=True,
+            ),
+        )
+        self.assertEqual(report, self.record(refresh.SUMMARY))
+
+    def test_a_change_runs_every_step_once_in_the_outage_order(self):
+        report = self.refresh(self.changed_rows())
+        self.assertEqual("refreshed", report["status"])
+        self.assertEqual(list(STEPS), self.events)
+        self.assertEqual(
+            ["preflight", "sync", *STEPS],
+            [item["step"] for item in report["steps"]],
+        )
+        self.assertEqual(
+            {"added": 0, "missing": 0, "changed": 1}, report["diff"]
+        )
+        self.assertEqual(
+            {"release": self.release_slot, "catalog": self.catalog_slot},
+            report["replaced"],
+        )
+        candidate = self.record("candidate.json")
+        self.assertEqual(candidate["bundle_id"], report["bundle_id"])
+        self.assertEqual(
+            candidate["bundle_id"], self.record("active.json")["bundle_id"]
+        )
+        self.assertNotEqual(self.pointer["bundle_id"], report["bundle_id"])
+        self.assertGreaterEqual(report["outage_seconds"], 0)
+        self.assertEqual("2026-12-06T00:00:00Z", report["outage_started_at"])
+        self.assertNotIn("site_offline", report)
+        self.assertEqual(report, self.record(refresh.SUMMARY))
+
+    def test_each_failure_stops_at_its_step_without_retry_or_removal(self):
+        # site_offline: False while the old gateway serves, None while a
+        # gateway step's outcome is unknown, True between the two.
+        expected = dict.fromkeys(STEPS, True)
+        expected.update(
+            {
+                "stage-catalog": False,
+                "prepare-query": False,
+                "build-images": False,
+                "stop-gateway": None,
+                "activate-gateway": None,
+                "stop-catalog": False,
+            }
+        )
+        for index, name in enumerate(STEPS):
+            with self.subTest(step=name):
+                self.new_case()
+                self.failing = name
+                with self.assertRaises(StepFailure):
+                    self.refresh(self.changed_rows())
+                self.assertEqual(list(STEPS[: index + 1]), self.events)
+                summary = self.record(refresh.SUMMARY)
+                self.assertEqual(
+                    {
+                        "status": "failed",
+                        "failed_step": name,
+                        "error_type": "StepFailure",
+                        "site_offline": expected[name],
+                    },
+                    {
+                        key: summary.get(key)
+                        for key in (
+                            "status",
+                            "failed_step",
+                            "error_type",
+                            "site_offline",
+                        )
+                    },
+                )
+                self.assertNotIn("private detail", json.dumps(summary))
+                # Nothing is rolled back: the changed candidate stays.
+                self.assertNotEqual(
+                    self.pointer["bundle_id"],
+                    self.record("candidate.json")["bundle_id"],
+                )
+                active = self.record("active.json")
+                if index <= STEPS.index("stop-gateway"):
+                    self.assertEqual(self.pointer, active)
+                elif name != "stop-catalog":
+                    self.assertIsNone(active)
+                else:
+                    self.assertNotEqual(self.pointer, active)
+                # The failed receipt pauses later runs until a person
+                # resolves it; the summary keeps the failure.
+                self.events = []
+                report = self.refresh(self.changed_rows())
+                self.assertEqual(
+                    ("paused", "refresh_recovery_required"),
+                    (report["status"], report["reason"]),
+                )
+                self.assertEqual([], self.events)
+                self.assertEqual(name, report["last_failure"]["failed_step"])
+
+    def test_a_failed_sync_changes_neither_candidate_nor_route(self):
+        candidate = self.record("candidate.json")
+
+        def broken(_start, _size, _deadline):
+            raise OSError("source unavailable")
+
+        with self.assertRaises(Exception):
+            lifecycle.refresh_catalog(self.config, fetch=broken)
+        self.assertEqual([], self.events)
+        self.assertEqual(candidate, self.record("candidate.json"))
+        self.assertEqual(self.pointer, self.record("active.json"))
+        summary = self.record(refresh.SUMMARY)
+        self.assertEqual(
+            ("failed", "sync", False),
+            (
+                summary["status"],
+                summary["failed_step"],
+                summary["site_offline"],
+            ),
+        )
+
+    def test_a_busy_lock_skips_the_run_without_reading_or_writing(self):
+        before = self.receipts()
+        with locked_state(self.config):
+            report = self.refresh(self.changed_rows())
+        self.assertEqual(
+            {
+                "schema_version": 1,
+                "status": "skipped",
+                "reason": "product_operation_busy",
+            },
+            report,
+        )
+        self.assertEqual([], self.events)
+        self.assertEqual(before, self.receipts())
+        self.assertIsNone(self.record(refresh.SUMMARY))
+
+    def test_a_change_past_a_limit_pauses_before_publishing(self):
+        for rows, options, reason, diff in (
+            (
+                self.rows[:2],
+                {"max_missing": 0},
+                "refresh_missing_limit",
+                {"added": 0, "missing": 1, "changed": 0},
+            ),
+            (
+                self.changed_rows(2),
+                {"max_changed": 1},
+                "refresh_changed_limit",
+                {"added": 0, "missing": 0, "changed": 2},
+            ),
+        ):
+            with self.subTest(reason=reason):
+                self.new_case()
+                candidate = self.record("candidate.json")
+                report = self.refresh(rows, **options)
+                self.assertEqual(
+                    ("paused", reason, diff),
+                    (report["status"], report["reason"], report["diff"]),
+                )
+                self.assertEqual([], self.events)
+                self.assertEqual(candidate, self.record("candidate.json"))
+                self.assertEqual(self.pointer, self.record("active.json"))
+                # The full diff stays in the sync run's result.
+                result = (
+                    self.config.state_root
+                    / "cache/runs"
+                    / report["sync_run"]
+                    / "result.json"
+                )
+                self.assertEqual(
+                    diff,
+                    {
+                        key: len(value)
+                        for key, value in json.loads(
+                            result.read_text(encoding="utf-8")
+                        )["diff"].items()
+                        if key in diff
+                    },
+                )
+                # A paused run is not sticky; the default limits accept it.
+                self.assertEqual("refreshed", self.refresh(rows)["status"])
+
+    def unroute(self):
+        os.unlink(self.config.state_root / "active.json")
+
+    def fill_metadata_runs(self):
+        for index in range(127):
+            os.mkdir(
+                self.config.state_root / f"cache/runs/{index:032x}", 0o700
+            )
+
+    def open_rollback(self):
+        self.standby = {"release_project": "depositar-ai-release-x"}
+
+    def route_other_revision(self):
+        self.write("active.json", {**self.pointer, "revision": "c" * 40})
+
+    def route_other_bundle(self):
+        self.write("active.json", {**self.pointer, "bundle_id": "f" * 64})
+
+    def add_release(self):
+        os.mkdir(self.config.state_root / "releases/release-x", 0o700)
+
+    def fill_catalog_slots(self):
+        for index in range(15):
+            os.mkdir(
+                self.config.state_root / f"catalogs/{index:012x}-x", 0o700
+            )
+
+    def test_preflight_pauses_before_any_sync(self):
+        for prepare, reason in (
+            (self.unroute, "refresh_not_routed"),
+            (self.open_rollback, "refresh_rollback_open"),
+            (self.route_other_revision, "refresh_revision_not_routed"),
+            (self.route_other_bundle, "refresh_candidate_pending"),
+            (self.add_release, "refresh_release_unrouted"),
+            (self.fill_catalog_slots, "refresh_catalog_slots_full"),
+            (self.fill_metadata_runs, "refresh_metadata_runs_full"),
+        ):
+            with self.subTest(reason=reason):
+                self.new_case()
+                prepare()
+                before = self.receipts()
+                report = self.refresh(self.changed_rows())
+                self.assertEqual(
+                    ("paused", reason), (report["status"], report["reason"])
+                )
+                self.assertEqual(
+                    ["preflight"], [item["step"] for item in report["steps"]]
+                )
+                self.assertEqual(before, self.receipts())
+                self.assertEqual([], self.events)
+
+    def write(self, name, value):
+        with locked_state(self.config) as store:
+            store.write(name, value, replace=True)
+
+    def test_receipts_near_the_limit_are_retired_before_the_run(self):
+        with locked_state(self.config) as store:
+            for _ in range(115):
+                with operation(store, "sync", REVISION):
+                    pass
+        report = self.refresh()
+        self.assertEqual("unchanged", report["status"])
+        self.assertEqual(
+            ["preflight", "retire-receipts", "sync"],
+            [item["step"] for item in report["steps"]],
+        )
+        self.assertEqual(1, len(self.receipts()))
+        self.assertTrue((self.config.state_root / teardown.RETIRED).is_dir())
+
+    def test_a_vector_checkpoint_or_new_inference_stops_before_the_outage(
+        self,
+    ):
+        self.vector_status = "checkpoint"
+        report = self.refresh(self.changed_rows())
+        self.assertEqual("checkpoint", report["status"])
+        self.assertEqual(["stage-catalog"], self.events)
+        self.assertEqual(self.pointer, self.record("active.json"))
+        self.new_case()
+        self.to_stop = "inference-" + "1" * 12
+        with self.assertRaises(ProductLifecycleError) as caught:
+            self.refresh(self.changed_rows())
+        self.assertEqual(
+            ("product_refresh_inference_changed",), caught.exception.args
+        )
+        self.assertEqual(list(STEPS[:3]), self.events)
+        self.assertEqual(self.pointer, self.record("active.json"))
+
+    def test_status_reports_the_last_run(self):
+        self.refresh()
+        self.assertEqual(
+            "unchanged",
+            lifecycle.status(self.config)["catalog_refresh"]["status"],
+        )
+
+
+class ReviewTests(unittest.TestCase):
+    def diff(self, **changes):
+        return {
+            "status": "review_required",
+            "added": [],
+            "missing": [],
+            "changed": [],
+            "review_reasons": [],
+            **changes,
+        }
+
+    def test_review_pauses_for_each_reason_in_order(self):
+        changed = {"dataset_id": IDS[0], "fields": ["title"]}
+        for diff, expected in (
+            (self.diff(status="no_search_change"), ("unchanged", None)),
+            (self.diff(added=[IDS[0]]), ("changed", None)),
+            (
+                self.diff(status="initial_snapshot"),
+                ("paused", "refresh_baseline_missing"),
+            ),
+            (
+                self.diff(missing=IDS, changed=[changed] * 3),
+                ("paused", "refresh_missing_limit"),
+            ),
+            (
+                self.diff(changed=[changed] * 3),
+                ("paused", "refresh_changed_limit"),
+            ),
+            (
+                self.diff(review_reasons=["dataset_count_more_than_doubled"]),
+                ("paused", "refresh_count_anomaly"),
+            ),
+            (
+                self.diff(
+                    changed=[
+                        {"dataset_id": IDS[0], "fields": ["resource_context"]}
+                    ]
+                ),
+                ("paused", "refresh_profiles_changed"),
+            ),
+        ):
+            with self.subTest(expected=expected):
+                self.assertEqual(expected, refresh.review(diff, 2, 2)[:2])
+
+    def test_limits_are_bounded_integers(self):
+        for value in (0, 20, refresh.MAX_LIMIT):
+            self.assertTrue(refresh.valid_limit(value))
+        for value in (-1, refresh.MAX_LIMIT + 1, True, 1.0, "20"):
+            self.assertFalse(refresh.valid_limit(value))
+
+
+class RefreshCLITests(unittest.TestCase):
+    def run_cli(self, report=None, error=None, arguments=()):
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with (
+            patch(
+                "search.operations.config.load_config", return_value=object()
+            ),
+            patch.object(
+                lifecycle,
+                "refresh_catalog",
+                return_value=report,
+                side_effect=error,
+            ) as action,
+            redirect_stdout(stdout),
+            redirect_stderr(stderr),
+        ):
+            code = cli.main(
+                ["--config", "/private/product.json", "refresh-catalog"]
+                + list(arguments)
+            )
+        return code, action, stderr.getvalue()
+
+    def test_exit_codes_show_which_outcomes_need_a_person(self):
+        for status, code in (
+            ("unchanged", 0),
+            ("refreshed", 0),
+            ("skipped", 0),
+            ("paused", 1),
+            ("checkpoint", 2),
+        ):
+            with self.subTest(status=status):
+                self.assertEqual(code, self.run_cli({"status": status})[0])
+
+    def test_options_reach_the_lifecycle_action(self):
+        _code, action, _errors = self.run_cli(
+            {"status": "unchanged"},
+            arguments=[
+                "--max-missing",
+                "5",
+                "--max-changed",
+                "50",
+                "--profile-set",
+                "/private/profile-set.json",
+            ],
+        )
+        options = action.call_args.kwargs
+        self.assertEqual(
+            (5, 50, 16, 7200, Path("/private/profile-set.json")),
+            (
+                options["max_missing"],
+                options["max_changed"],
+                options["max_passes"],
+                options["wall_seconds"],
+                options["profile_set"],
+            ),
+        )
+        self.assertEqual(
+            "teardown_network_shared",
+            options["describe"](
+                teardown.TeardownError("teardown_network_shared")
+            ),
+        )
+        self.assertIsNone(options["describe"](StepFailure("private")))
+        _code, action, _errors = self.run_cli({"status": "unchanged"})
+        self.assertEqual(
+            (None, None),
+            (
+                action.call_args.kwargs["max_missing"],
+                action.call_args.kwargs["max_changed"],
+            ),
+        )
+
+    def test_a_failed_step_reports_its_fixed_code(self):
+        code, _action, errors = self.run_cli(
+            error=ProductLifecycleError("product_refresh_limits_invalid")
+        )
+        self.assertEqual(1, code)
+        self.assertEqual(
+            "product_refresh_limits_invalid", json.loads(errors)["error_code"]
+        )
+
+    def test_invalid_limits_fail_before_the_lock(self):
+        for options in ({"max_missing": -1}, {"max_changed": True}):
+            with self.subTest(options=options):
+                with self.assertRaises(ProductLifecycleError) as caught:
+                    lifecycle.refresh_catalog(object(), **options)
+                self.assertEqual(
+                    ("product_refresh_limits_invalid",),
+                    caught.exception.args,
+                )
+
+    def test_timer_example_runs_the_refresh_once_a_day(self):
+        root = Path(__file__).resolve().parents[3] / "deploy/systemd"
+        service = (
+            root / "depositarai-catalog-refresh.service.example"
+        ).read_text(encoding="utf-8")
+        timer = (root / "depositarai-catalog-refresh.timer.example").read_text(
+            encoding="utf-8"
+        )
+        command = next(
+            line.removeprefix("ExecStart=").split()
+            for line in service.splitlines()
+            if line.startswith("ExecStart=")
+        )
+        self.assertEqual(["-I", "-S", "-B"], command[1:4])
+        self.assertTrue(command[4].endswith("scripts/depositarai.py"))
+        options = cli.parser().parse_args(command[5:])
+        self.assertEqual("refresh-catalog", options.command)
+        self.assertEqual(
+            (refresh.DEFAULT_MAX_MISSING, refresh.DEFAULT_MAX_CHANGED),
+            (options.max_missing, options.max_changed),
+        )
+        # The documented delay adds the interval and the random delay; a
+        # missed run must not start an outage at boot.
+        self.assertIn("OnCalendar=*-*-* 04:00:00 Asia/Taipei", timer)
+        self.assertIn("RandomizedDelaySec=15min", timer)
+        self.assertIn("Persistent=false", timer)
+        self.assertIn("Restart=no", service)
+
+
+if __name__ == "__main__":
+    unittest.main()

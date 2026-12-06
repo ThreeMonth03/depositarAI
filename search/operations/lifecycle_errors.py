@@ -21,6 +21,9 @@ ERROR_CODES = frozenset(
         "product_stage_catalog_hint_invalid",
         "product_runtime_epoch_invalid",
         "product_inference_candidate_invalid",
+        "product_refresh_limits_invalid",
+        "product_refresh_targets_invalid",
+        "product_refresh_inference_changed",
     }
 )
 
