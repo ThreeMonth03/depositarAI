@@ -22,7 +22,9 @@ from search.operations import cli, lifecycle, local_status, refresh
 from search.operations.config import GPUConfig, ProductConfig
 from search.operations.deployment import teardown
 from search.operations.lifecycle_errors import ProductLifecycleError
+from search.operations.metadata import visibility
 from search.operations.state import (
+    MAX_OPERATIONS,
     StateStore,
     locked_state,
     operation,
@@ -149,7 +151,9 @@ class RefreshTests(unittest.TestCase):
         self.failing = None
         self.standby = None
         self.vector_status = "vectors-complete"
+        self.inference_changed = False
         self.to_stop = None
+        self.now = 1796515200
         self.rows = [dataset(index) for index in range(3)]
         lifecycle.sync_metadata(self.config, fetch=fetcher(self.rows))
         with locked_state(self.config) as store:
@@ -239,7 +243,10 @@ class RefreshTests(unittest.TestCase):
         def run(_config, store, _revision, **_options):
             report = self.step(store, name)
             if name == "build-images":
-                report["inference_slot"] = {"to_stop": self.to_stop}
+                report["inference_slot"] = {
+                    "new_slot_required": self.inference_changed,
+                    "to_stop": self.to_stop,
+                }
             return report
 
         return run
@@ -295,7 +302,7 @@ class RefreshTests(unittest.TestCase):
         return lifecycle.refresh_catalog(
             self.config,
             fetch=fetcher(self.rows if rows is None else rows),
-            clock=lambda: 1796515200,
+            clock=lambda: self.now,
             **options,
         )
 
@@ -367,9 +374,30 @@ class RefreshTests(unittest.TestCase):
         self.assertNotIn("site_offline", report)
         self.assertEqual(report, self.record(refresh.SUMMARY))
 
-    def test_a_new_inference_slot_takes_the_outage_order(self):
+    def test_a_new_inference_slot_pauses_without_touching_the_route(self):
+        for to_stop, allow_outage in (
+            (INFERENCE, False),
+            (None, False),
+            (None, True),
+        ):
+            with self.subTest(to_stop=to_stop, allow_outage=allow_outage):
+                self.new_case()
+                self.inference_changed = True
+                self.to_stop = to_stop
+                report = self.refresh(
+                    self.changed_rows(), allow_inference_outage=allow_outage
+                )
+                self.assertEqual(
+                    ("paused", "refresh_inference_slot_changed"),
+                    (report["status"], report["reason"]),
+                )
+                self.assertEqual(list(STEPS[:3]), self.events)
+                self.assertEqual(self.pointer, self.record("active.json"))
+
+    def test_manual_opt_in_takes_the_inference_outage_order(self):
+        self.inference_changed = True
         self.to_stop = INFERENCE
-        report = self.refresh(self.changed_rows())
+        report = self.refresh(self.changed_rows(), allow_inference_outage=True)
         self.assertEqual(
             ("refreshed", "outage"), (report["status"], report["path"])
         )
@@ -378,6 +406,39 @@ class RefreshTests(unittest.TestCase):
         self.assertNotEqual(
             self.pointer["bundle_id"], self.record("active.json")["bundle_id"]
         )
+
+    def test_late_image_build_pauses_before_starting_cutover(self):
+        for inference in (None, INFERENCE):
+            with self.subTest(inference=inference):
+                self.new_case()
+                self.inference_changed = inference is not None
+                self.to_stop = inference
+                # The whole run had three hours. Only one remains after
+                # preparing the candidate and its images.
+                with patch.object(
+                    refresh, "monotonic_ns", side_effect=[0, 7_200 * 10**9]
+                ):
+                    report = self.refresh(
+                        self.changed_rows(),
+                        allow_inference_outage=self.inference_changed,
+                        deadline_seconds=10_800,
+                    )
+                self.assertEqual(
+                    ("paused", "refresh_cutover_deadline"),
+                    (report["status"], report.get("reason")),
+                )
+                self.assertEqual(list(STEPS[:3]), self.events)
+                self.assertEqual(self.pointer, self.record("active.json"))
+                self.assertNotIn("outage_started_at", report)
+                self.assertEqual(report, self.record(refresh.SUMMARY))
+
+    def test_cutover_proceeds_with_enough_time_left(self):
+        with patch.object(
+            refresh, "monotonic_ns", side_effect=[0, 1_800 * 10**9]
+        ):
+            report = self.refresh(self.changed_rows(), deadline_seconds=10_800)
+        self.assertEqual("refreshed", report["status"])
+        self.assertEqual(list(STEPS), self.events)
 
     def test_each_failure_stops_at_its_step_without_retry_or_removal(self):
         # site_offline: False while a gateway serves, None while a gateway
@@ -398,6 +459,7 @@ class RefreshTests(unittest.TestCase):
             for index, name in enumerate(steps):
                 with self.subTest(path=first, step=name):
                     self.new_case()
+                    self.inference_changed = to_stop is not None
                     self.to_stop = to_stop
                     self.failing = name
                     self.assert_stops_at(steps, index, expected, first)
@@ -406,7 +468,7 @@ class RefreshTests(unittest.TestCase):
         """One failing step: the run stops there and pauses the next."""
         name = steps[index]
         with self.assertRaises(StepFailure):
-            self.refresh(self.changed_rows())
+            self.refresh(self.changed_rows(), allow_inference_outage=True)
         self.assertEqual(list(steps[: index + 1]), self.events)
         summary = self.record(refresh.SUMMARY)
         self.assertEqual(
@@ -427,6 +489,9 @@ class RefreshTests(unittest.TestCase):
             },
         )
         self.assertNotIn("private detail", json.dumps(summary))
+        failed = summary["steps"][-1]
+        self.assertEqual((name, "failed"), (failed["step"], failed["status"]))
+        self.assertGreaterEqual(failed["seconds"], 0)
         # Nothing is rolled back: the changed candidate stays.
         self.assertNotEqual(
             self.pointer["bundle_id"],
@@ -588,18 +653,141 @@ class RefreshTests(unittest.TestCase):
         with locked_state(self.config) as store:
             store.write(name, value, replace=True)
 
-    def test_receipts_near_the_limit_are_retired_before_the_run(self):
+    def add_sync_receipts(self, count):
         with locked_state(self.config) as store:
-            for _ in range(115):
+            for _ in range(count):
                 with operation(store, "sync", REVISION):
                     pass
-        report = self.refresh()
-        self.assertEqual("unchanged", report["status"])
+
+    def check_visibility(self, *, public):
+        rows = self.rows if public else self.rows[1:]
+        state = visibility.PUBLIC if public else visibility.NOT_FOUND
+        return lifecycle.check_visibility(
+            self.config,
+            names=lambda _deadline: {row["name"] for row in rows},
+            state=lambda _id, _deadline: state,
+            clock=lambda: self.now,
+        )
+
+    def assert_visibility_records_a_withdrawal(self):
+        before = len(self.receipts())
+        report = self.check_visibility(public=False)
+        self.assertEqual([IDS[0]], report["withdrawn"])
+        receipts = self.receipts()
+        self.assertEqual(before + 1, len(receipts))
         self.assertEqual(
-            ["preflight", "retire-receipts", "sync"],
+            1,
+            sum(
+                receipt["operation"] == "check-visibility"
+                for receipt in receipts
+            ),
+        )
+
+    def assert_recurring_sync(self, status, reason=None, **options):
+        for day in range(1, 31):
+            report = self.refresh(**options)
+            self.assertEqual(
+                (status, reason),
+                (report["status"], report.get("reason")),
+                f"day {day}",
+            )
+            self.assertEqual("sync", report["steps"][-1]["step"])
+        self.assertEqual([], self.events)
+        self.assertEqual(self.pointer, self.record("active.json"))
+        self.assert_visibility_records_a_withdrawal()
+
+    def test_unchanged_refreshes_keep_receipt_capacity_for_visibility(self):
+        self.add_sync_receipts(120 - len(self.receipts()))
+        self.assert_recurring_sync("unchanged")
+
+    def test_review_pauses_keep_receipt_capacity_for_visibility(self):
+        self.add_sync_receipts(MAX_OPERATIONS - len(self.receipts()))
+        self.assert_recurring_sync(
+            "paused",
+            "refresh_changed_limit",
+            rows=self.changed_rows(),
+            max_changed=0,
+        )
+
+    def test_next_day_after_cutover_deadline_keeps_withdrawals_working(self):
+        with patch.object(refresh, "monotonic_ns", return_value=0):
+            report = self.refresh(self.changed_rows(), deadline_seconds=1)
+        self.assertEqual("refresh_cutover_deadline", report["reason"])
+        staged = self.record("candidate.json")
+        self.assertNotEqual(self.pointer["bundle_id"], staged["bundle_id"])
+        self.add_sync_receipts(MAX_OPERATIONS - len(self.receipts()) - 2)
+        self.assertEqual(
+            [IDS[0]], self.check_visibility(public=False)["withdrawn"]
+        )
+        self.assertEqual(
+            [IDS[0]], self.check_visibility(public=True)["restored"]
+        )
+        self.now += 86_400
+        self.events.clear()
+
+        self.assert_paused_with_room_for_withdrawal(
+            "refresh_candidate_pending"
+        )
+        self.assertEqual(staged, self.record("candidate.json"))
+
+    def test_full_catalog_slots_and_metadata_runs_keep_withdrawals_working(
+        self,
+    ):
+        for fill, reason in (
+            (self.fill_catalog_slots, "refresh_catalog_slots_full"),
+            (self.fill_metadata_runs, "refresh_metadata_runs_full"),
+        ):
+            with self.subTest(reason=reason):
+                self.new_case()
+                fill()
+                self.add_sync_receipts(MAX_OPERATIONS - len(self.receipts()))
+                self.assert_paused_with_room_for_withdrawal(reason)
+
+    def assert_paused_with_room_for_withdrawal(self, reason):
+        self.assertEqual(MAX_OPERATIONS, len(self.receipts()))
+        retire = teardown.retire_receipts
+
+        def retire_locked(config, store):
+            self.assert_locked(store)
+            return retire(config, store)
+
+        with patch.object(
+            teardown, "retire_receipts", side_effect=retire_locked
+        ):
+            report = self.refresh()
+        self.assertEqual(
+            ("paused", reason), (report["status"], report["reason"])
+        )
+        self.assert_visibility_records_a_withdrawal()
+        self.assertEqual(
+            ["preflight", "retire-receipts"],
             [item["step"] for item in report["steps"]],
         )
-        self.assertEqual(1, len(self.receipts()))
+        self.assertEqual([], self.events)
+        self.assertEqual(self.pointer, self.record("active.json"))
+
+    def test_recovery_pause_preserves_failed_receipts_when_full(self):
+        self.add_sync_receipts(MAX_OPERATIONS - len(self.receipts()) - 1)
+        with (
+            self.assertRaises(StepFailure),
+            locked_state(self.config) as store,
+        ):
+            with operation(store, "sync", REVISION):
+                raise StepFailure("interrupted sync")
+        before = self.receipts()
+        report = self.refresh()
+        self.assertEqual("refresh_recovery_required", report["reason"])
+        self.assertEqual(before, self.receipts())
+        self.assertFalse((self.config.state_root / teardown.RETIRED).exists())
+
+    def test_receipts_near_the_limit_are_retired_before_sync(self):
+        self.add_sync_receipts(126)
+        report = self.refresh(self.changed_rows())
+        self.assertEqual("refreshed", report["status"])
+        self.assertEqual(
+            ["preflight", "retire-receipts", "sync", *STEPS],
+            [item["step"] for item in report["steps"]],
+        )
         self.assertTrue((self.config.state_root / teardown.RETIRED).is_dir())
 
     def test_a_vector_checkpoint_stops_before_any_release_step(self):
@@ -709,11 +897,17 @@ class RefreshCLITests(unittest.TestCase):
                 "5",
                 "--max-changed",
                 "50",
+                "--inference-policy",
+                "allow-outage",
+                "--deadline-seconds",
+                "39600",
                 "--profile-set",
                 "/private/profile-set.json",
             ],
         )
         options = action.call_args.kwargs
+        self.assertTrue(options["allow_inference_outage"])
+        self.assertEqual(39_600, options["deadline_seconds"])
         self.assertEqual(
             (5, 50, 16, 7200, Path("/private/profile-set.json")),
             (
@@ -732,6 +926,8 @@ class RefreshCLITests(unittest.TestCase):
         )
         self.assertIsNone(options["describe"](StepFailure("private")))
         _code, action, _errors = self.run_cli({"status": "unchanged"})
+        self.assertFalse(action.call_args.kwargs["allow_inference_outage"])
+        self.assertIsNone(action.call_args.kwargs["deadline_seconds"])
         self.assertEqual(
             (None, None),
             (
@@ -759,6 +955,16 @@ class RefreshCLITests(unittest.TestCase):
                     caught.exception.args,
                 )
 
+    def test_invalid_deadline_fails_before_the_lock(self):
+        for seconds in (0, -1, True, 1.5):
+            with self.subTest(seconds=seconds):
+                with self.assertRaisesRegex(
+                    ProductLifecycleError, "^product_refresh_deadline_invalid$"
+                ):
+                    lifecycle.refresh_catalog(
+                        object(), deadline_seconds=seconds
+                    )
+
     def test_timer_example_runs_the_refresh_once_a_day(self):
         root = Path(__file__).resolve().parents[3] / "deploy/systemd"
         service = (
@@ -776,6 +982,10 @@ class RefreshCLITests(unittest.TestCase):
         self.assertTrue(command[4].endswith("scripts/depositarai.py"))
         options = cli.parser().parse_args(command[5:])
         self.assertEqual("refresh-catalog", options.command)
+        self.assertEqual("shared-only", options.inference_policy)
+        self.assertIn("--inference-policy", command)
+        self.assertEqual(39_600, options.deadline_seconds)
+        self.assertIn("TimeoutStartSec=12h", service)
         self.assertEqual(
             (refresh.DEFAULT_MAX_MISSING, refresh.DEFAULT_MAX_CHANGED),
             (options.max_missing, options.max_changed),

@@ -1074,9 +1074,8 @@ def parser():
         help=(
             "sync public metadata; when searches would change within the "
             "limits, stage a new catalog, start a release on it beside the "
-            "routed one and switch the gateway, or take the outage order "
-            "when the inference slot changes; a busy product lock skips "
-            "the run"
+            "routed one and switch the gateway; a new inference slot "
+            "pauses by default and a busy product lock skips the run"
         ),
     )
     refresh.add_argument(
@@ -1088,6 +1087,20 @@ def parser():
         "--max-changed",
         type=int,
         help="pause when more datasets change; default 200",
+    )
+    refresh.add_argument(
+        "--inference-policy",
+        choices=("shared-only", "allow-outage"),
+        default="shared-only",
+        help="keep the current inference slot (default) or allow an outage",
+    )
+    refresh.add_argument(
+        "--deadline-seconds",
+        type=int,
+        help=(
+            "pause before cutover if it cannot finish within this many "
+            "seconds from the start of the refresh"
+        ),
     )
     _profile_selection(refresh)
     refresh.add_argument("--max-passes", type=int, default=16)
@@ -1335,6 +1348,8 @@ def _refresh_report(lifecycle, config, options):
         config,
         max_missing=options.max_missing,
         max_changed=options.max_changed,
+        allow_inference_outage=options.inference_policy == "allow-outage",
+        deadline_seconds=options.deadline_seconds,
         max_passes=options.max_passes,
         wall_seconds=options.wall_seconds,
         # The summary records the same closed code stderr reports.

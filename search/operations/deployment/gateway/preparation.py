@@ -40,6 +40,7 @@ from search.operations.state import StateStore
 FILES = {"intent.json", "compose.json", "prepared.json", "routes"}
 ROUTES = {"candidate.conf"}
 MAX_ROUTE_BYTES = 16 * 1024
+TOTAL_SECONDS = runtime_docker.TOTAL_SECONDS + 600
 
 
 # Closed codes the CLI may report; a test keeps this in step with every
@@ -393,7 +394,7 @@ def _prepare(
                 set(os.listdir(routes_fd)) == ROUTES,
                 "partial_state_recovery_required",
             )
-        deadline = time.monotonic() + runtime_docker.TOTAL_SECONDS + 600
+        deadline = time.monotonic() + TOTAL_SECONDS
         authority = image_evidence.read_completed_images(
             config, store, source_plan, own=previous
         )

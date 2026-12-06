@@ -22,6 +22,7 @@ ERROR_CODES = frozenset(
         "product_runtime_epoch_invalid",
         "product_inference_candidate_invalid",
         "product_refresh_limits_invalid",
+        "product_refresh_deadline_invalid",
         "product_refresh_targets_invalid",
         "product_release_catalog_invalid",
     }
