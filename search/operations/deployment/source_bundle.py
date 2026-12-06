@@ -127,7 +127,8 @@ API = (
 )
 PLANNING = _paths(
     "search/planning/",
-    "__init__.py clock.py contract.py index_filters.py model.py predicates.py",
+    "__init__.py clock.py conditions.py contract.py index_filters.py model.py "
+    "predicates.py",
 )
 RERANKER_PY = _paths(
     "search/reranker/", "__init__.py contract.py model.py server.py"

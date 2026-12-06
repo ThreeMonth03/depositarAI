@@ -24,7 +24,8 @@ from search.operations.catalog.transport import (
 )
 from search.operations.shared import private_io
 from search.planning import index_filters as filters
-from search.planning.predicates import classify, project
+from search.planning.conditions import classify
+from search.planning.predicates import project
 from search.vector_journal import state_sha256
 from tests.unit.operations.test_metadata_sync import dataset
 

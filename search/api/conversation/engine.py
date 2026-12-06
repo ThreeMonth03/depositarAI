@@ -25,6 +25,7 @@ from .contract import (
     FormatConflict,
     Interval,
     OverviewResponse,
+    PlanRequest,
     TurnPlan,
     TurnResponse,
     ungrounded_extensions,
@@ -205,8 +206,16 @@ async def _scope_response(request, call, response):
     return None
 
 
-def _planning_inputs(request, calendar, response):
-    """Keep calendar guards and planner input construction together."""
+def _planning_inputs(request, calendar, found, response):
+    """Keep the guards before planning and the planner input together."""
+    if found.result_contents:
+        # No search can read one shown file; ask for the kind of data
+        # instead of letting the planner reject the turn as a task.
+        return response(
+            "clarification_required",
+            MESSAGES["result_contents"],
+            reason="unsupported_condition",
+        )
     if calendar.reason:
         return response(
             "clarification_required",
@@ -241,10 +250,14 @@ def _planning_inputs(request, calendar, response):
             MESSAGES["ambiguous_time"],
             reason="ambiguous_time",
         )
-    planning_request = request.model_copy(
-        update={
+    planning_request = PlanRequest.model_validate(
+        {
+            **request.model_dump(),
             "query": calendar.query,
             "pending": corrected_pending(request.pending, calendar),
+            # The scope gate read this question framed as a search; the
+            # planner is told the same, outside the untrusted turn.
+            "value_question": found.value_question,
         }
     )
     return planning_request, calendar, relative_cues
@@ -498,7 +511,7 @@ async def _plan(request, request_id, call, response):
         scoped = await _scope_response(request, call, response)
         if scoped is not None:
             return scoped
-    inputs = _planning_inputs(request, calendar, response)
+    inputs = _planning_inputs(request, calendar, found, response)
     if isinstance(inputs, TurnResponse):
         return inputs
     planning_request, calendar, relative_cues = inputs

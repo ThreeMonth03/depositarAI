@@ -21,7 +21,8 @@ from search.planning.index_filters import (
     VECTOR_FIELD,
     validate_bundle_id,
 )
-from search.planning.predicates import compile_filters, validate_conditions
+from search.planning.conditions import compile_filters
+from search.planning.predicates import validate_conditions
 
 
 def _translate(node):
