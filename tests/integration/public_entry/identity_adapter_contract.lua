@@ -166,11 +166,15 @@ assert(guest(nil) == nil and headers["x-depositar-subject"] == string.rep("c", 6
 -- ipaddress, which the website uses to parse the forwarded network.
 local spoofed = {["x-real-ip"] = "198.51.100.1", ["forwarded"] = "for=192.0.2.1",
     ["x-forwarded-for"] = "192.0.2.2", ["x-depositar-client-network"] = "192.0.2.0/24"}
+local produced = {}
 for _, case in ipairs(assert(json.decode(os.getenv("DEPOSITAR_TEST_NETWORKS")))) do
     assert(guest(nil, case[1], spoofed) == nil, case[1])
+    produced[case[1]] = headers["x-depositar-client-network"]
     assert(headers["x-depositar-client-network"] == case[2],
         case[1] .. " -> " .. tostring(headers["x-depositar-client-network"]))
 end
+-- The harness hands these to the website's parser.
+print("client networks: " .. json.encode(produced))
 for _, invalid in ipairs({"", "unix:", "203.0.113", "2001:db8::g", "::ffff:1.2.3"}) do
     local status, body = guest(nil, invalid)
     assert(status == 503 and body.error.code == "service_unavailable", invalid)

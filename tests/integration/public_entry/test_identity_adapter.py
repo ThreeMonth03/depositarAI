@@ -1,6 +1,5 @@
 """Opt-in pinned OpenResty adapter checks without networks, Redis or a GPU."""
 
-import ipaddress
 import json
 import os
 from pathlib import Path
@@ -8,31 +7,10 @@ import subprocess
 import unittest
 
 from search.operations.deployment.public_entry.profile import APISIX_IMAGE
+from search.tests.public_entry.networks import CLIENT_NETWORKS
 
 
 ROOT = Path(__file__).resolve().parents[3]
-CLIENTS = (
-    "203.0.113.77",
-    "255.255.255.255",
-    "::ffff:198.51.100.9",
-    "2001:db8:abcd:12ff:1::5",
-    "2001:DB8:abcd:ff::1",
-    "2001:db8:0:ff::1",
-    "2001:0:0:1234::1",
-    "ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
-    "::1",
-)
-
-
-def client_network(address):
-    """The network the website parses: IPv4 /24 or IPv6 /56 as Python
-    prints it.
-    """
-    value = ipaddress.ip_address(address)
-    if value.version == 6 and value.ipv4_mapped is not None:
-        value = value.ipv4_mapped
-    prefix = 24 if value.version == 4 else 56
-    return str(ipaddress.ip_network((value, prefix), strict=False))
 
 
 @unittest.skipUnless(
@@ -41,14 +19,6 @@ def client_network(address):
 )
 class IdentityAdapterRuntimeTests(unittest.TestCase):
     def test_real_lua_identity_and_bounded_quota_response(self):
-        networks = [[client, client_network(client)] for client in CLIENTS]
-        # The website accepts only a canonical network of at most 64
-        # characters; the adapter must produce exactly these.
-        for _, network in networks:
-            self.assertEqual(
-                str(ipaddress.ip_network(network, strict=True)), network
-            )
-            self.assertLessEqual(len(network), 64)
         result = subprocess.run(
             [
                 "docker",
@@ -82,7 +52,7 @@ class IdentityAdapterRuntimeTests(unittest.TestCase):
                 "--env",
                 "DEPOSITAR_GUEST_SESSION_SECRET=" + "b" * 64,
                 "--env",
-                "DEPOSITAR_TEST_NETWORKS=" + json.dumps(networks),
+                "DEPOSITAR_TEST_NETWORKS=" + json.dumps(CLIENT_NETWORKS),
                 "--mount",
                 f"type=bind,src={ROOT},dst=/source,readonly",
                 "--entrypoint",
@@ -101,3 +71,13 @@ class IdentityAdapterRuntimeTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr[-3000:])
         self.assertIn("Lua contracts passed", result.stdout)
+        # The adapter produced exactly the shared samples, each of which
+        # search.tests.test_search_web_identity feeds to the website's parser.
+        produced = json.loads(
+            next(
+                line.removeprefix("client networks: ")
+                for line in result.stdout.splitlines()
+                if line.startswith("client networks: ")
+            )
+        )
+        self.assertEqual(produced, dict(CLIENT_NETWORKS))

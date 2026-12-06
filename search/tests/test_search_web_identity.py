@@ -11,11 +11,12 @@ import unittest
 from unittest.mock import patch
 
 from search.tests.asgi_client import ASGITestClient
+from search.tests.public_entry.networks import CLIENT_NETWORKS, NON_CANONICAL
 
 from search.tests.web_support import FakeUpstream, ORIGIN, SETTINGS
 from search.trace.contract import NOTICE_VERSION
 from search.web.app import create_app
-from search.web.identity import EdgeIdentity, Principal
+from search.web.identity import EdgeIdentity, Principal, client_network
 from search.web.sessions import SessionError, Sessions
 from search.web.upstream import UpstreamError, WebSettings
 
@@ -56,6 +57,44 @@ def access_payload(*, kind="user", subject=ALICE, mode="login_required"):
             "retention_days": 7.0,
         },
     }
+
+
+class ClientNetworkContractTests(unittest.TestCase):
+    """The website accepts exactly the networks the entrance reports.
+
+    The entrance's real identity adapter must produce the same samples; see
+    tests.integration.public_entry.test_identity_adapter.
+    """
+
+    def test_every_reported_network_is_accepted_unchanged(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        secret = Path(directory.name) / "edge-key"
+        secret.write_text(KEY + "\n")
+        secret.chmod(0o600)
+        identity = EdgeIdentity(secret)
+        for address, network in CLIENT_NETWORKS:
+            header = [(b"x-depositar-client-network", network.encode())]
+            with self.subTest(address=address):
+                self.assertEqual(client_network(header), network)
+                headers = [
+                    (name.lower().encode(), value.encode())
+                    for name, value in public_headers(
+                        kind="guest", mode="anonymous"
+                    ).items()
+                ]
+                access = identity.authenticate(headers + header)
+                self.assertEqual(access.network, network)
+
+    def test_non_canonical_networks_are_refused(self):
+        for value in NON_CANONICAL:
+            with (
+                self.subTest(value=value),
+                self.assertRaises(ValueError),
+            ):
+                client_network(
+                    [(b"x-depositar-client-network", value.encode())]
+                )
 
 
 class PrincipalTests(unittest.TestCase):
