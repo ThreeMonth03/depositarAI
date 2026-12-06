@@ -185,13 +185,10 @@ def _base(root):
 
 def _material(config, profile):
     values = {"config": config.to_dict(), "files": {}}
-    paths = [
+    paths = [config.edge_secret_file, config.redis_password_file]
+    for path in (
         config.oidc_client_secret_file,
         config.oidc_session_secret_file,
-        config.edge_secret_file,
-        config.redis_password_file,
-    ]
-    for path in (
         config.oidc_ca_file,
         config.guest_session_secret_file,
         config.antibot_signing_key_file,

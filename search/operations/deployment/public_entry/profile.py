@@ -41,13 +41,18 @@ REQUIRED_FIELDS = frozenset(
         "schema_version",
         "state_root",
         "public_origin",
+        "edge_secret_file",
+        "redis_password_file",
+    }
+)
+# Required by the login modes; the anonymous mode has no login at all.
+OIDC_FIELDS = frozenset(
+    {
         "oidc_issuer",
         "oidc_discovery",
         "oidc_client_id",
         "oidc_client_secret_file",
         "oidc_session_secret_file",
-        "edge_secret_file",
-        "redis_password_file",
     }
 )
 OPTIONAL_FIELDS = frozenset(
@@ -63,13 +68,63 @@ OPTIONAL_FIELDS = frozenset(
         "network_subnets",
         "access_mode",
         "quota_per_guest",
+        "quota_per_network",
         "quota_guest_pool",
         "quota_user_pool",
+        "quota_individual_window_seconds",
+        "quota_network_window_seconds",
+        "quota_pool_window_seconds",
+        "quota_global_window_seconds",
         "guest_session_secret_file",
         "antibot_enabled",
         "antibot_signing_key_file",
     }
 )
+ACCESS_MODES = ("login_required", "mixed", "anonymous")
+# Settings for rules a mode does not have are rejected, not ignored.
+ANONYMOUS_ONLY_FIELDS = frozenset(
+    {"quota_per_network", "quota_network_window_seconds"}
+)
+LOGIN_ONLY_FIELDS = OIDC_FIELDS | {
+    "oidc_ca_file",
+    "quota_per_account",
+    "quota_guest_pool",
+    "quota_user_pool",
+    "quota_pool_window_seconds",
+}
+LIMIT_BOUNDS = {
+    "loopback_port": (1024, 65535),
+    "quota_per_account": (1, 10000),
+    "quota_global": (1, 100000),
+    "quota_per_guest": (1, 10000),
+    "quota_per_network": (1, 100000),
+    "quota_guest_pool": (1, 100000),
+    "quota_user_pool": (1, 100000),
+    "quota_window_seconds": (60, 604800),
+    "quota_individual_window_seconds": (60, 604800),
+    "quota_network_window_seconds": (60, 604800),
+    "quota_pool_window_seconds": (60, 604800),
+    "quota_global_window_seconds": (60, 604800),
+    "session_limit": (1, 1000),
+    "session_window_seconds": (60, 86400),
+}
+# The login modes keep their earlier defaults; the anonymous mode starts
+# from short windows so an exhausted allowance recovers within the hour.
+DEFAULT_LIMITS = {
+    "loopback_port": 18084,
+    "quota_per_account": 10,
+    "quota_global": 100,
+    "quota_per_guest": 3,
+    "quota_guest_pool": 20,
+    "quota_user_pool": 80,
+    "quota_window_seconds": 86400,
+}
+ANONYMOUS_LIMITS = {
+    "quota_per_guest": 20,
+    "quota_per_network": 60,
+    "quota_global": 300,
+    "quota_window_seconds": 3600,
+}
 
 
 class PublicEntryError(ValueError):
@@ -81,24 +136,32 @@ class PublicEntryConfig:
     schema_version: int
     state_root: Path
     public_origin: str
-    oidc_issuer: str
-    oidc_discovery: str
-    oidc_client_id: str
-    oidc_client_secret_file: Path
-    oidc_session_secret_file: Path
     edge_secret_file: Path
     redis_password_file: Path
+    oidc_issuer: str | None = None
+    oidc_discovery: str | None = None
+    oidc_client_id: str | None = None
+    oidc_client_secret_file: Path | None = None
+    oidc_session_secret_file: Path | None = None
     access_mode: str = "login_required"
     quota_per_guest: int = 3
-    quota_guest_pool: int = 20
-    quota_user_pool: int = 80
+    quota_per_network: int | None = None
+    # None in the anonymous mode, which has no accounts or pools.
+    quota_guest_pool: int | None = 20
+    quota_user_pool: int | None = 80
     guest_session_secret_file: Path | None = None
     antibot_enabled: bool = False
     antibot_signing_key_file: Path | None = None
     loopback_port: int = 18084
-    quota_per_account: int = 10
+    quota_per_account: int | None = 10
     quota_global: int = 100
     quota_window_seconds: int = 86400
+    # Each turn rule may count in its own window; None uses
+    # quota_window_seconds.
+    quota_individual_window_seconds: int | None = None
+    quota_network_window_seconds: int | None = None
+    quota_pool_window_seconds: int | None = None
+    quota_global_window_seconds: int | None = None
     session_limit: int = 10
     session_window_seconds: int = 3600
     trusted_proxy_cidrs: tuple[str, ...] = ()
@@ -111,16 +174,11 @@ class PublicEntryConfig:
             if isinstance(value, Path):
                 result[key] = str(value)
         result["trusted_proxy_cidrs"] = list(self.trusted_proxy_cidrs)
-        for field in (
-            "oidc_ca_file",
-            "guest_session_secret_file",
-            "antibot_signing_key_file",
-        ):
-            if result[field] is None:
-                result.pop(field)
-        if self.network_subnets is None:
-            result.pop("network_subnets")
-        return result
+        # Unset optional fields stay absent, so earlier configurations keep
+        # the same canonical form.
+        return {
+            key: value for key, value in result.items() if value is not None
+        }
 
 
 def _require(condition, code):
@@ -224,44 +282,186 @@ def _url(raw, *, origin=False):
     return raw
 
 
+def _fits(narrow, wide):
+    """Tell whether a narrower limit can bind before the wider one.
+
+    Each limit is ``(count, window_seconds)``. Within one narrow window the
+    wider scope admits at most its count once per wider window that the
+    narrow window spans, so equal windows reduce to comparing counts.
+    """
+    (count, window), (wide_count, wide_window) = narrow, wide
+    return count <= wide_count * -(-window // wide_window)
+
+
 def _validate_quota_limits(value, access_mode):
-    """Validate public admission limits and mixed-mode pool reservations."""
-    bounds = {
-        "loopback_port": (1024, 65535),
-        "quota_per_account": (1, 10000),
-        "quota_global": (1, 100000),
-        "quota_per_guest": (1, 10000),
-        "quota_guest_pool": (1, 100000),
-        "quota_user_pool": (1, 100000),
-        "quota_window_seconds": (60, 604800),
-        "session_limit": (1, 1000),
-        "session_window_seconds": (60, 86400),
-    }
-    for name, (low, high) in bounds.items():
+    """Validate admission limits, their windows and their nesting."""
+    for name, (low, high) in LIMIT_BOUNDS.items():
         if name in value:
             _require(
                 type(value[name]) is int and low <= value[name] <= high,
                 "limits_invalid",
             )
-    _require(
-        value.get("loopback_port", 18084) != 18083, "private_port_reserved"
+    limits = {
+        **DEFAULT_LIMITS,
+        **(ANONYMOUS_LIMITS if access_mode == "anonymous" else {}),
+    }
+    limits.update(
+        (name, value[name]) for name in LIMIT_BOUNDS if name in value
     )
-    _require(
-        value.get("quota_per_account", 10) <= value.get("quota_global", 100),
-        "limits_invalid",
-    )
-    if access_mode == "mixed":
-        guest = value.get("quota_per_guest", 3)
-        user = value.get("quota_per_account", 10)
-        guest_pool = value.get("quota_guest_pool", 20)
-        user_pool = value.get("quota_user_pool", 80)
+    _require(limits["loopback_port"] != 18083, "private_port_reserved")
+
+    def limit(count, rule):
+        window = limits.get("quota_" + rule + "_window_seconds")
+        return limits[count], window or limits["quota_window_seconds"]
+
+    total = limit("quota_global", "global")
+    if access_mode == "anonymous":
+        guest = limit("quota_per_guest", "individual")
+        network = limit("quota_per_network", "network")
         _require(
-            guest < user
-            and guest <= guest_pool
-            and user <= user_pool
-            and guest_pool + user_pool <= value.get("quota_global", 100),
+            _fits(guest, network)
+            and _fits(network, total)
+            and _fits(guest, total),
+            "network_limits_invalid",
+        )
+        return
+    account = limit("quota_per_account", "individual")
+    _require(_fits(account, total), "limits_invalid")
+    if access_mode == "mixed":
+        guest = limit("quota_per_guest", "individual")
+        pools = (
+            limit("quota_guest_pool", "pool"),
+            limit("quota_user_pool", "pool"),
+        )
+        _require(
+            guest[0] < account[0]
+            and _fits(guest, pools[0])
+            and _fits(account, pools[1])
+            and _fits((pools[0][0] + pools[1][0], pools[0][1]), total),
             "pool_limits_invalid",
         )
+
+
+def _validate_access_mode(value):
+    """Return the access mode after checking its login, guest and challenge
+    requirements.
+    """
+    access_mode = value.get("access_mode", "login_required")
+    _require(
+        type(access_mode) is str and access_mode in ACCESS_MODES,
+        "access_mode_invalid",
+    )
+    anonymous = access_mode == "anonymous"
+    if anonymous:
+        _require(
+            not set(value) & (OIDC_FIELDS | {"oidc_ca_file"}), "anonymous_oidc"
+        )
+    _require(
+        OIDC_FIELDS <= set(value) or anonymous,
+        "fields",
+    )
+    _require(
+        not set(value)
+        & (LOGIN_ONLY_FIELDS if anonymous else ANONYMOUS_ONLY_FIELDS),
+        "mode_fields",
+    )
+    _require(
+        type(value.get("antibot_enabled", False)) is bool,
+        "antibot_invalid",
+    )
+    _require(
+        access_mode == "login_required"
+        or "guest_session_secret_file" in value,
+        "guest_secret_required",
+    )
+    # A guest identity is bound to a passed challenge, so a mode with only
+    # guests cannot run without the challenge service.
+    _require(
+        not anonymous or value.get("antibot_enabled", False),
+        "anonymous_antibot_required",
+    )
+    _require(
+        not value.get("antibot_enabled", False)
+        or "antibot_signing_key_file" in value,
+        "antibot_secret_required",
+    )
+    return access_mode
+
+
+def _read_secrets(value, parsed, *, repo_root, uid):
+    """Check every configured secret file's format; return their fields."""
+    fields = [
+        field
+        for field in (
+            "oidc_client_secret_file",
+            "oidc_session_secret_file",
+            "edge_secret_file",
+            "redis_password_file",
+            "guest_session_secret_file",
+            "antibot_signing_key_file",
+        )
+        if field in value
+    ]
+    for field in fields:
+        parsed[field] = _path(value[field], repo_root)
+        encoded = _read_private(parsed[field], uid=uid, maximum=4097)
+        if encoded.endswith(b"\n"):
+            encoded = encoded[:-1]
+        if field == "oidc_client_secret_file":
+            _require(
+                1 <= len(encoded) <= 4096
+                and all(33 <= c <= 126 for c in encoded),
+                "client_secret_invalid",
+            )
+        else:
+            _require(
+                HEX.fullmatch(encoded.decode("ascii")) is not None,
+                "secret_invalid",
+            )
+    _require(
+        len({parsed[field] for field in fields}) == len(fields),
+        "secret_paths_overlap",
+    )
+
+
+def _parse_network_subnets(value):
+    """Return canonical private Docker subnets for the entry's networks."""
+    subnets = value["network_subnets"]
+    _require(
+        type(subnets) is dict
+        and set(subnets)
+        in (
+            {"website", "quota", "outbound"},
+            {"website", "quota", "outbound", "antibot-gateway"},
+        )
+        and (
+            "antibot-gateway" not in subnets
+            or value.get("antibot_enabled", False)
+        ),
+        "network_subnets_invalid",
+    )
+    networks = []
+    normalized = {}
+    private_ranges = [
+        ipaddress.ip_network(item)
+        for item in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
+    ]
+    for name, raw in subnets.items():
+        _require(type(raw) is str, "network_subnets_invalid")
+        network = ipaddress.ip_network(raw, strict=True)
+        _require(
+            network.version == 4
+            and 24 <= network.prefixlen <= 28
+            and any(network.subnet_of(private) for private in private_ranges),
+            "network_subnets_invalid",
+        )
+        _require(
+            all(not network.overlaps(previous) for previous in networks),
+            "network_subnets_overlap",
+        )
+        networks.append(network)
+        normalized[name] = str(network)
+    return normalized
 
 
 def _normalize_trusted_proxy_cidrs(cidrs):
@@ -290,7 +490,10 @@ def validate_public_entry_config(value, *, repo_root=None, uid=None):
         _require(
             type(value) is dict
             and REQUIRED_FIELDS <= set(value)
-            and not set(value) - REQUIRED_FIELDS - OPTIONAL_FIELDS,
+            and not set(value)
+            - REQUIRED_FIELDS
+            - OIDC_FIELDS
+            - OPTIONAL_FIELDS,
             "fields",
         )
         _require(
@@ -307,117 +510,35 @@ def validate_public_entry_config(value, *, repo_root=None, uid=None):
             and stat.S_IMODE(root_info.st_mode) == 0o700,
             "state_root_unsafe",
         )
-        for field in ("public_origin", "oidc_issuer", "oidc_discovery"):
-            parsed[field] = _url(value[field], origin=field == "public_origin")
-        _require(
-            type(value["oidc_client_id"]) is str
-            and 1 <= len(value["oidc_client_id"]) <= 255
-            and value["oidc_client_id"].isascii()
-            and not any(
-                ord(c) < 33 or ord(c) > 126 for c in value["oidc_client_id"]
-            ),
-            "client_id_invalid",
-        )
-        access_mode = value.get("access_mode", "login_required")
-        _require(
-            type(access_mode) is str
-            and access_mode in ("mixed", "login_required"),
-            "access_mode_invalid",
-        )
-        _require(
-            type(value.get("antibot_enabled", False)) is bool,
-            "antibot_invalid",
-        )
-        _require(
-            access_mode != "mixed" or "guest_session_secret_file" in value,
-            "guest_secret_required",
-        )
-        _require(
-            not value.get("antibot_enabled", False)
-            or "antibot_signing_key_file" in value,
-            "antibot_secret_required",
-        )
-        secret_fields = [
-            "oidc_client_secret_file",
-            "oidc_session_secret_file",
-            "edge_secret_file",
-            "redis_password_file",
-        ]
-        secret_fields.extend(
-            field
-            for field in (
-                "guest_session_secret_file",
-                "antibot_signing_key_file",
+        access_mode = _validate_access_mode(value)
+        parsed["public_origin"] = _url(value["public_origin"], origin=True)
+        if access_mode != "anonymous":
+            for field in ("oidc_issuer", "oidc_discovery"):
+                parsed[field] = _url(value[field])
+            _require(
+                type(value["oidc_client_id"]) is str
+                and 1 <= len(value["oidc_client_id"]) <= 255
+                and value["oidc_client_id"].isascii()
+                and not any(
+                    ord(c) < 33 or ord(c) > 126
+                    for c in value["oidc_client_id"]
+                ),
+                "client_id_invalid",
             )
-            if field in value
-        )
-        for field in secret_fields:
-            parsed[field] = _path(value[field], repo_root)
-            encoded = _read_private(parsed[field], uid=uid, maximum=4097)
-            if encoded.endswith(b"\n"):
-                encoded = encoded[:-1]
-            if field == "oidc_client_secret_file":
-                _require(
-                    1 <= len(encoded) <= 4096
-                    and all(33 <= c <= 126 for c in encoded),
-                    "client_secret_invalid",
-                )
-            else:
-                _require(
-                    HEX.fullmatch(encoded.decode("ascii")) is not None,
-                    "secret_invalid",
-                )
-        _require(
-            len({parsed[field] for field in secret_fields})
-            == len(secret_fields),
-            "secret_paths_overlap",
-        )
+        _read_secrets(value, parsed, repo_root=repo_root, uid=uid)
         _validate_quota_limits(value, access_mode)
+        if access_mode == "anonymous":
+            # Account and pool limits do not exist without login.
+            parsed.update(
+                dict.fromkeys(LOGIN_ONLY_FIELDS & set(DEFAULT_LIMITS))
+            )
+            for name, default in ANONYMOUS_LIMITS.items():
+                parsed.setdefault(name, default)
         parsed["trusted_proxy_cidrs"] = _normalize_trusted_proxy_cidrs(
             value.get("trusted_proxy_cidrs", [])
         )
         if "network_subnets" in value:
-            subnets = value["network_subnets"]
-            _require(
-                type(subnets) is dict
-                and set(subnets)
-                in (
-                    {"website", "quota", "outbound"},
-                    {"website", "quota", "outbound", "antibot-gateway"},
-                )
-                and (
-                    "antibot-gateway" not in subnets
-                    or value.get("antibot_enabled", False)
-                ),
-                "network_subnets_invalid",
-            )
-            networks = []
-            normalized_subnets = {}
-            private_ranges = [
-                ipaddress.ip_network(item)
-                for item in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
-            ]
-            for name, raw in subnets.items():
-                _require(type(raw) is str, "network_subnets_invalid")
-                network = ipaddress.ip_network(raw, strict=True)
-                _require(
-                    network.version == 4
-                    and 24 <= network.prefixlen <= 28
-                    and any(
-                        network.subnet_of(private)
-                        for private in private_ranges
-                    ),
-                    "network_subnets_invalid",
-                )
-                _require(
-                    all(
-                        not network.overlaps(previous) for previous in networks
-                    ),
-                    "network_subnets_overlap",
-                )
-                networks.append(network)
-                normalized_subnets[name] = str(network)
-            parsed["network_subnets"] = normalized_subnets
+            parsed["network_subnets"] = _parse_network_subnets(value)
         if "oidc_ca_file" in value:
             parsed["oidc_ca_file"] = _path(value["oidc_ca_file"], repo_root)
             certificate = _read_private(
@@ -496,19 +617,16 @@ def _sanitize(config, *, api=False, mutating=False, cookie_auth=False):
  elseif h.cookie ~= nil then return 400, """
         """{error={code='invalid_request'}} end
  ctx.depositar_authorization = h.authorization
- for _, name in ipairs({'Authorization','X-Depositar-Subject',"""
-        """'X-Depositar-Edge-Key',
-  'X-Depositar-Principal-Kind','X-Depositar-Access-Mode',"""
-        """'X-Depositar-Turn-Limit',
-  'X-Depositar-Window-Seconds','X-Depositar-Quota-Pool-Limit',"""
-        """'X-Depositar-Quota-Period',
-  'X-Depositar-Quota-TTL','X-Depositar-Session-Period',"""
-        """'X-Depositar-Session-TTL',
-  'X-Depositar-Quota-Bucket','X-ID-Token','X-Raw-ID-Token',"""
+ -- Only the challenge edge sets this; the identity adapter alone reads it.
+ ctx.depositar_challenge = h['x-depositar-challenge']
+ for name in pairs(h) do
+  if string.sub(name, 1, 12) == 'x-depositar-' then
+   core.request.set_header(ctx, name, nil)
+  end
+ end
+ for _, name in ipairs({'Authorization','X-ID-Token','X-Raw-ID-Token',"""
         """'X-Userinfo','X-Access-Token',
-  'X-Refresh-Token','X-Depositar-Quota-Nonce','X-Depositar-Quota-Refund',
-  'X-Depositar-Client-Network',
-  'Forwarded','X-Forwarded-Host','X-Forwarded-Proto',
+  'X-Refresh-Token','Forwarded','X-Forwarded-Host','X-Forwarded-Proto',
   'X-Forwarded-Port','X-Forwarded-For','X-Real-IP'}) do
   core.request.set_header(ctx, name, nil)
  end
@@ -615,16 +733,12 @@ def _oidc(config, *, login=False):
     }
 
 
-APISIX_START = (
-    """#!/bin/sh
+APISIX_START = """#!/bin/sh
 set -eu
 umask 077
-DEPOSITAR_OIDC_CLIENT_SECRET=$(cat /run/secrets/oidc-client-secret)
-DEPOSITAR_OIDC_SESSION_SECRET=$(cat /run/secrets/oidc-session-secret)
 DEPOSITAR_EDGE_KEY=$(cat /run/secrets/edge-key)
 DEPOSITAR_REDIS_PASSWORD=$(cat /run/secrets/redis-password)
-for secret in "$DEPOSITAR_OIDC_SESSION_SECRET" "$DEPOSITAR_EDGE_KEY" """
-    """"$DEPOSITAR_REDIS_PASSWORD"; do
+for secret in "$DEPOSITAR_EDGE_KEY" "$DEPOSITAR_REDIS_PASSWORD"; do
  case "$secret" in *[!0-9a-f]*|'') exit 1;; esac
  test "${#secret}" -eq 64
 done
@@ -634,16 +748,32 @@ if test -f /run/secrets/guest-session-secret; then
  test "${#DEPOSITAR_GUEST_SESSION_SECRET}" -eq 64
  export DEPOSITAR_GUEST_SESSION_SECRET
 fi
+export DEPOSITAR_EDGE_KEY DEPOSITAR_REDIS_PASSWORD
+"""
+# Only the login modes mount and require the OIDC credentials.
+APISIX_START_OIDC = (
+    "DEPOSITAR_OIDC_CLIENT_SECRET=$(cat /run/secrets/oidc-client-secret)\n"
+    "DEPOSITAR_OIDC_SESSION_SECRET=$(cat /run/secrets/oidc-session-secret)\n"
+    """case "$DEPOSITAR_OIDC_SESSION_SECRET" in *[!0-9a-f]*|'') exit 1;; esac
+test "${#DEPOSITAR_OIDC_SESSION_SECRET}" -eq 64
 test -n "$DEPOSITAR_OIDC_CLIENT_SECRET"
 test "${#DEPOSITAR_OIDC_CLIENT_SECRET}" -le 4096
-export DEPOSITAR_OIDC_CLIENT_SECRET DEPOSITAR_OIDC_SESSION_SECRET """
-    """DEPOSITAR_EDGE_KEY DEPOSITAR_REDIS_PASSWORD
-export APISIX_STAND_ALONE=true
+export DEPOSITAR_OIDC_CLIENT_SECRET DEPOSITAR_OIDC_SESSION_SECRET
+"""
+)
+APISIX_START_EXEC = (
+    """export APISIX_STAND_ALONE=true
 cp /usr/local/openresty/nginx/conf/mime.types /usr/local/apisix/conf/"""
     """mime.types
 exec /docker-entrypoint.sh docker-start
 """
 )
+
+
+def _apisix_start(config):
+    login = APISIX_START_OIDC if config.access_mode != "anonymous" else ""
+    return APISIX_START + login + APISIX_START_EXEC
+
 
 REDIS_START = (
     """#!/bin/sh
@@ -750,15 +880,16 @@ def _render_apisix_routes(config):
                 }
             },
         }
-        if authenticated:
+        if authenticated and config.access_mode != "anonymous":
             plugins["openid-connect"] = _oidc(config, login=login)
+        if authenticated:
             plugins["serverless-post-function"] = {
                 "phase": "rewrite",
                 "functions": [render_identity(config, redirect=login)],
             }
         if turn or session:
             plugins["limit-count"] = render_counter(config, session=session)
-        if turn and config.access_mode == "mixed":
+        if turn and config.access_mode != "login_required":
             plugins["depositar-quota-response"] = {}
         if turn:
             plugins["depositar-quota-refund"] = render_refund(config)
@@ -809,6 +940,9 @@ def _render_apisix_routes(config):
     # The website allows one overview per committed turn, so the turn quota
     # also bounds overviews.
     route("overview", "/api/overview", ["POST"], api=True, authenticated=True)
+    if config.access_mode == "anonymous":
+        # Nothing to log in to: /auth/* has no route and answers 404.
+        return routes
     route("login", "/auth/login", ["GET"], authenticated=True, login=True)
     route(
         "callback", "/auth/callback", ["GET"], authenticated=True, login=True
@@ -889,12 +1023,20 @@ def render_public_entry(config, *, uid=None, gid=None):
         apisix_config["apisix"]["ssl"]["ssl_trusted_certificate"] = (
             "/run/secrets/oidc-ca.pem"
         )
+    if config.access_mode == "anonymous":
+        # Without login, the OIDC plugin and its secrets are not loaded.
+        apisix_config["plugins"].remove("openid-connect")
+        for name in (
+            "DEPOSITAR_OIDC_CLIENT_SECRET",
+            "DEPOSITAR_OIDC_SESSION_SECRET",
+        ):
+            apisix_config["nginx_config"]["envs"].remove(name)
     routes_config = {"routes": routes}
     assets = {
         "config.yaml": _json(apisix_config),
         "apisix.yaml": _json(routes_config) + "#END\n",
         "redis.conf": REDIS_CONFIG,
-        "apisix-start.sh": APISIX_START,
+        "apisix-start.sh": _apisix_start(config),
         "redis-start.sh": REDIS_START,
         "depositar_identity.lua": identity_lua(),
         "depositar-quota-response.lua": lua_source("quota_response.lua"),
@@ -993,14 +1135,6 @@ def render_public_entry(config, *, uid=None, gid=None):
                             "depositar-quota-refund.lua"
                         ),
                     ),
-                    _mount(
-                        config.oidc_client_secret_file,
-                        "/run/secrets/oidc-client-secret",
-                    ),
-                    _mount(
-                        config.oidc_session_secret_file,
-                        "/run/secrets/oidc-session-secret",
-                    ),
                     _mount(config.edge_secret_file, "/run/secrets/edge-key"),
                     _mount(
                         config.redis_password_file,
@@ -1059,22 +1193,22 @@ def render_public_entry(config, *, uid=None, gid=None):
             "upstream": "public-frontend:8080",
             "external_https_proxy_required": True,
             "quota_counts": "admitted_requests_except_proven_busy",
-            "anonymous_ai": config.access_mode == "mixed",
+            "anonymous_ai": config.access_mode != "login_required",
             "access_mode": config.access_mode,
             "antibot_enabled": config.antibot_enabled,
         },
     }
-    if config.guest_session_secret_file is not None:
-        compose["services"]["public-entry"]["volumes"].append(
-            _mount(
-                config.guest_session_secret_file,
-                "/run/secrets/guest-session-secret",
+    # The anonymous mode has no OIDC files; the login-only mode no guest one.
+    for source, target in (
+        (config.oidc_client_secret_file, "oidc-client-secret"),
+        (config.oidc_session_secret_file, "oidc-session-secret"),
+        (config.guest_session_secret_file, "guest-session-secret"),
+        (config.oidc_ca_file, "oidc-ca.pem"),
+    ):
+        if source is not None:
+            compose["services"]["public-entry"]["volumes"].append(
+                _mount(source, "/run/secrets/" + target)
             )
-        )
-    if config.oidc_ca_file is not None:
-        compose["services"]["public-entry"]["volumes"].append(
-            _mount(config.oidc_ca_file, "/run/secrets/oidc-ca.pem")
-        )
     state_directories = ["redis-data"]
     if config.antibot_enabled:
         from .antibot import render_antibot

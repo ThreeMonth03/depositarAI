@@ -12,49 +12,85 @@ REDIS = {
     "redis_username": "gateway",
     "redis_timeout": 1000,
 }
+# Turn rules in counting order. The guest-only mode has no pool: every
+# request is a guest, so a guest pool would only repeat the global rule.
+TURN_RULES = {
+    "anonymous": ("individual", "network", "global"),
+    "mixed": ("individual", "pool", "global"),
+    "login_required": ("individual", "global"),
+}
 
 
 def lua_source(name):
     return Path(__file__).with_name(name).read_text(encoding="utf-8")
 
 
+def rule_window(config, rule):
+    """Return the window in seconds of one turn rule.
+
+    :param rule: a name from ``TURN_RULES``; a rule without its own window
+        uses ``quota_window_seconds``.
+    """
+    own = getattr(config, "quota_" + rule + "_window_seconds", None)
+    return config.quota_window_seconds if own is None else own
+
+
+def _turn_rule(config, rule, suffix):
+    period = f"$http_x_depositar_{rule}_period"
+    count, scope = {
+        "individual": (
+            "$http_x_depositar_turn_limit",
+            "$http_x_depositar_principal_kind:$http_x_depositar_subject",
+        ),
+        "network": (
+            getattr(config, "quota_per_network", None),
+            "$http_x_depositar_client_network",
+        ),
+        "pool": (
+            "$http_x_depositar_quota_pool_limit",
+            "$http_x_depositar_principal_kind",
+        ),
+        "global": (config.quota_global, None),
+    }[rule]
+    return {
+        "count": count,
+        # Its own epoch-aligned window: TTL ends at the next boundary.
+        "time_window": f"$http_x_depositar_{rule}_ttl",
+        "key": ":".join(
+            part for part in (rule, scope, suffix, period) if part is not None
+        ),
+        "header_prefix": rule.capitalize(),
+    }
+
+
 def render_counter(config, *, session=False):
-    period = "session" if session else "quota"
-    suffix = (
-        f"$http_x_depositar_quota_bucket:$http_x_depositar_{period}_period"
-    )
-    window = f"$http_x_depositar_{period}_ttl"
-    rules = [
-        {
-            "count": config.session_limit
-            if session
-            else "$http_x_depositar_turn_limit",
-            "time_window": window,
-            ("key"): (
-                "individual:$http_x_depositar_principal_kind:"
-                "$http_x_depositar_subject:"
-            )
-            + suffix,
-            "header_prefix": "Individual",
-        }
-    ]
-    if not session and config.access_mode == "mixed":
-        rules.append(
+    suffix = "$http_x_depositar_quota_bucket"
+    if session:
+        window = "$http_x_depositar_session_ttl"
+        period = "$http_x_depositar_session_period"
+        rules = [
             {
-                "count": "$http_x_depositar_quota_pool_limit",
+                "count": config.session_limit,
                 "time_window": window,
-                "key": "pool:$http_x_depositar_principal_kind:" + suffix,
-                "header_prefix": "Pool",
-            }
-        )
-    rules.append(
-        {
-            "count": 100 if session else config.quota_global,
-            "time_window": window,
-            "key": "global:" + suffix,
-            "header_prefix": "Global",
-        }
-    )
+                "key": (
+                    "individual:$http_x_depositar_principal_kind:"
+                    "$http_x_depositar_subject:"
+                )
+                + f"{suffix}:{period}",
+                "header_prefix": "Individual",
+            },
+            {
+                "count": 100,
+                "time_window": window,
+                "key": f"global:{suffix}:{period}",
+                "header_prefix": "Global",
+            },
+        ]
+    else:
+        rules = [
+            _turn_rule(config, rule, suffix)
+            for rule in TURN_RULES[config.access_mode]
+        ]
     return {
         "policy": "redis",
         **REDIS,

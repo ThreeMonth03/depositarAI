@@ -62,9 +62,9 @@ end
 -- Rebuild the keys limit-count just counted. It records only its last rule's
 -- key, which must end with the last counter here; the route and configuration
 -- prefix in front of it is shared by every rule of the same plugin instance.
--- Every counter ends with this request's epoch window number, so a release
--- that runs after the window rolled over names only the old window's keys:
--- expired ones are skipped, and the next window's keys are never named.
+-- Every counter ends with this request's number of its own epoch window, so
+-- a release that runs after a window rolled over names only that window's
+-- old key: an expired one is skipped, and the next window's is never named.
 local function reserved_keys(conf, ctx)
     local info = core.json.decode(ctx.var.rate_limiting_info or "")
     local last = type(info) == "table" and info.rate_limiting_key

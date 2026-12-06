@@ -77,6 +77,13 @@ class QuotaRefundRuntimeTests(unittest.TestCase):
         config = SimpleNamespace(
             access_mode="mixed", quota_global=100, session_limit=10
         )
+        anonymous = SimpleNamespace(
+            access_mode="anonymous",
+            quota_per_network=60,
+            quota_global=300,
+            quota_window_seconds=3600,
+            quota_global_window_seconds=600,
+        )
         # The website's proof; its own tests use the same construction.
         proof = hmac.new(
             EDGE_KEY.encode(),
@@ -92,6 +99,9 @@ class QuotaRefundRuntimeTests(unittest.TestCase):
                 "--env",
                 "DEPOSITAR_TEST_REFUND_CONF="
                 + json.dumps(render_refund(config)),
+                "--env",
+                "DEPOSITAR_TEST_ANONYMOUS_REFUND_CONF="
+                + json.dumps(render_refund(anonymous)),
                 "--env",
                 "DEPOSITAR_TEST_REFUND_NONCE=" + NONCE,
                 "--env",
@@ -131,14 +141,16 @@ done
 admin() { redis-cli -s /tmp/redis.sock "$@"; }
 admin ACL SETUSER gateway on '>fixture' "~$2*" $3 >/dev/null
 admin SET "$2live" 3 EX 100 >/dev/null
+admin SET "$2$4" 2 EX 100 >/dev/null
 admin SET "$2empty" 0 EX 100 >/dev/null
 admin SET "$2forever" 5 >/dev/null
 admin SET "$2gone" 1 PX 1 >/dev/null
 sleep 0.05
 redis-cli -s /tmp/redis.sock --user gateway --pass fixture \
- --no-auth-warning EVAL "$1" 5 \
- "$2live" "$2empty" "$2forever" "$2gone" "$2missing"
+ --no-auth-warning EVAL "$1" 6 \
+ "$2live" "$2$4" "$2empty" "$2forever" "$2gone" "$2missing"
 admin GET "$2live"
+admin GET "$2$4"
 admin GET "$2empty"
 admin GET "$2forever"
 admin EXISTS "$2gone" "$2missing"
@@ -155,15 +167,19 @@ admin TTL "$2live"
                 script,
                 prefix,
                 rules,
+                # A source network's key carries its address punctuation.
+                "network:2001:db8:abcd:1200::/56:" + "b" * 64 + ":20000",
             ]
         )
         self.assertEqual(result.returncode, 0, result.stderr[-3000:])
-        released, live, empty, forever, created, ttl = result.stdout.split()
-        # Only the live counter is released; an empty, untimed, expired or
+        released, live, network, empty, forever, created, ttl = (
+            result.stdout.split()
+        )
+        # Only the live counters are released; an empty, untimed, expired or
         # missing key stays as it was.
         self.assertEqual(
-            (released, live, empty, forever, created),
-            ("1", "2", "0", "5", "0"),
+            (released, live, network, empty, forever, created),
+            ("2", "2", "1", "0", "5", "0"),
         )
         self.assertTrue(90 <= int(ttl) <= 100, ttl)
 

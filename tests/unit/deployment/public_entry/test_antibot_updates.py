@@ -235,3 +235,31 @@ class AntibotUpdatesTests(fixture.PublicEntryUpdatesTests):
             retained.read_bytes(), b"partially initialized challenge state"
         )
         self.assertTrue({"public-edge", "public-entry"} <= self.runner.running)
+
+
+class AnonymousUpdatesTests(AntibotUpdatesTests):
+    """The same lifecycle for a guest-only entrance without OIDC files."""
+
+    def setUp(self):
+        super().setUp()
+        raw = json.loads(self.config_path.read_text())
+        for field in (
+            "oidc_issuer",
+            "oidc_discovery",
+            "oidc_client_id",
+            "oidc_client_secret_file",
+            "oidc_session_secret_file",
+        ):
+            raw.pop(field)
+        raw["access_mode"] = "anonymous"
+        self.config_path.write_text(json.dumps(raw))
+
+    def test_guest_only_entrance_mounts_no_login_files(self):
+        self.invoke(updates.bootstrap_public_entry)
+        compose = json.loads((self.base / "compose.json").read_text())
+        mounts = [
+            volume["target"]
+            for volume in compose["services"]["public-entry"]["volumes"]
+        ]
+        self.assertIn("/run/secrets/guest-session-secret", mounts)
+        self.assertFalse(any("oidc" in target for target in mounts))

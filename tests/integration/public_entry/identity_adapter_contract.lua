@@ -1,8 +1,12 @@
 -- Execute the real adapter and response plugin with the pinned OpenResty runtime.
--- HTTP/OIDC/cookie cryptography is covered separately by the full Compose fixture.
+-- Guest cookies live in a recording store here; their real encryption, the
+-- edge's challenge check and nginx's client address are exercised by the
+-- challenge-edge test, and HTTP/OIDC by the full Compose fixture.
 local real_ngx = ngx
 local json = require("cjson.safe")
-require("resty.session")
+-- Load the real network and HMAC libraries before ngx is narrowed below.
+require("resty.ipmatcher")
+require("resty.hmac")
 local headers = {}
 package.preload["apisix.core"] = function()
     return {
@@ -14,36 +18,60 @@ package.preload["apisix.core"] = function()
         schema = {check = function() return true end},
     }
 end
-_G.ngx = {
+-- One browser's guest cookie: its audience and data, or nil once cleared.
+local jar, saves = nil, 0
+package.loaded["resty.session"] = {
+    open = function(config)
+        local data
+        if jar and jar.audience == config.audience then
+            data = {}
+            for key, value in pairs(jar.data) do data[key] = value end
+        end
+        local current = {}
+        function current.get(_, key) return data and data[key] end
+        function current.set_data(_, value) data = value end
+        function current.save()
+            jar, saves = {audience = config.audience, data = data}, saves + 1
+            return true
+        end
+        function current.close() end
+        return current, nil, data ~= nil
+    end,
+}
+_G.ngx = setmetatable({
     time = real_ngx.time,
     decode_base64 = real_ngx.decode_base64,
     header = {}, arg = {}, status = 200,
-}
+}, {__index = real_ngx})
 local identity = dofile("/source/search/operations/deployment/public_entry/identity.lua")
 local response = dofile("/source/search/operations/deployment/public_entry/quota_response.lua")
 local options = {
-    access_mode = "mixed", issuer = "https://identity.example.org", client_id = "test-client",
+    access_mode = "mixed", website_mode = "mixed",
+    issuer = "https://identity.example.org", client_id = "test-client",
     bucket = string.rep("a", 64), quota_per_guest = 3, quota_per_account = 10,
-    quota_guest_pool = 20, quota_user_pool = 80, quota_window_seconds = 86400,
-    session_window_seconds = 3600,
+    quota_guest_pool = 20, quota_user_pool = 80, guest_lifetime_seconds = 86400,
+    windows = {Individual = 86400, Pool = 86400, Global = 86400, Session = 3600},
 }
 local function claims(value)
     return real_ngx.encode_base64(assert(json.encode(value)))
 end
 local function call(value, had_cookie)
     headers = value and {["x-id-token"] = value} or {}
-    local ctx = {var = {}, depositar_had_login_cookie = had_cookie,
+    local ctx = {var = {remote_addr = "192.0.2.1"}, depositar_had_login_cookie = had_cookie,
         depositar_authorization = "Bearer fixture-search-token"}
     return identity.handler(options)(nil, ctx)
 end
 assert(call(claims({iss = options.issuer, aud = options.client_id, sub = "alice"})) == nil)
 assert(headers["x-depositar-principal-kind"] == "user")
+assert(headers["x-depositar-access-mode"] == "mixed")
 assert(#headers["x-depositar-subject"] == 64)
 assert(headers["x-depositar-turn-limit"] == "10")
+assert(headers["x-depositar-quota-pool-limit"] == "80")
+assert(headers["x-depositar-client-network"] == "192.0.2.0/24")
 assert(headers["authorization"] == "Bearer fixture-search-token")
 assert(headers["x-id-token"] == nil and headers["cookie"] == nil)
-assert(tonumber(headers["x-depositar-quota-ttl"]) >= 1)
-assert(tonumber(headers["x-depositar-quota-ttl"]) <= 86400)
+assert(tonumber(headers["x-depositar-individual-ttl"]) >= 1)
+assert(tonumber(headers["x-depositar-individual-ttl"]) <= 86400)
 local alice = headers["x-depositar-subject"]
 -- Every tier uses the same epoch and expires at the next aligned boundary.
 for _, case in ipairs({
@@ -52,8 +80,10 @@ for _, case in ipairs({
 }) do
     ngx.time = function() return case[1] end
     assert(call(claims({iss = options.issuer, aud = options.client_id, sub = "alice"})) == nil)
-    assert(headers["x-depositar-quota-period"] == case[2])
-    assert(headers["x-depositar-quota-ttl"] == case[3])
+    for _, rule in ipairs({"individual", "pool", "global"}) do
+        assert(headers["x-depositar-" .. rule .. "-period"] == case[2])
+        assert(headers["x-depositar-" .. rule .. "-ttl"] == case[3])
+    end
     assert(headers["x-depositar-session-period"] == case[4])
     assert(headers["x-depositar-session-ttl"] == case[5])
 end
@@ -71,12 +101,99 @@ assert(call(nil, true) == 401) -- expired login cannot become a guest
 options.access_mode = "login_required"
 assert(call(nil, false) == 401)
 
-local function filtered(prefix, kind, body, reset, chunk_size)
+-- The guest-only mode: a new identity only from a challenge the edge verified.
+local anonymous = {
+    access_mode = "anonymous", website_mode = "mixed", bucket = string.rep("a", 64),
+    quota_per_guest = 20, guest_lifetime_seconds = 86400,
+    windows = {Individual = 3600, Network = 3600, Global = 600, Session = 3600},
+}
+-- Anubis's signed header.payload of two different passes.
+local pass_a = "eyJhbGciOiJFZERTQSJ9.eyJjaGFsbGVuZ2UiOiJhIn0"
+local pass_b = "eyJhbGciOiJFZERTQSJ9.eyJjaGFsbGVuZ2UiOiJiIn0"
+local function guest(challenge, remote, sent)
+    headers = sent or {}
+    local ctx = {var = {remote_addr = remote or "203.0.113.9"},
+        depositar_challenge = challenge}
+    return identity.handler(anonymous)(nil, ctx)
+end
+local function denied(challenge)
+    local before = saves
+    local status, body = guest(challenge)
+    assert(status == 403, tostring(status))
+    assert(body.error.code == "challenge_required")
+    assert(body.error.verification_path == "/verify")
+    assert(saves == before and headers["x-depositar-subject"] == nil)
+end
+denied(nil)
+for _, malformed in ipairs({"", "a", "a.b.c", "a b.c", "a.b;c", "\"a.b\"",
+    string.rep("a", 4096) .. ".b", {pass_a}}) do
+    denied(malformed)
+end
+assert(jar == nil)
+assert(guest(pass_a) == nil)
+local first = headers["x-depositar-subject"]
+assert(#first == 64 and saves == 1)
+assert(headers["x-depositar-principal-kind"] == "guest")
+-- The website still knows this mode as the one where guests may search.
+assert(headers["x-depositar-access-mode"] == "mixed")
+assert(headers["x-depositar-turn-limit"] == "20")
+assert(headers["x-depositar-window-seconds"] == "3600")
+assert(headers["x-depositar-quota-pool-limit"] == nil)
+assert(jar.data.expires - ngx.time() == 86400)
+-- The cookie carries the identity on routes without a challenge, and keeps
+-- it when a later pass arrives.
+assert(guest(nil) == nil and headers["x-depositar-subject"] == first)
+assert(guest(pass_b) == nil and headers["x-depositar-subject"] == first)
+assert(saves == 1)
+-- Clearing the cookie never yields a free identity: without a pass it asks
+-- for the challenge, and the same pass gives back the same identity.
+jar = nil
+denied(nil)
+assert(guest(pass_a) == nil and headers["x-depositar-subject"] == first)
+jar = nil
+assert(guest(pass_b) == nil and headers["x-depositar-subject"] ~= first)
+-- A guest cookie of the mixed mode, or an expired one, is not a guest here.
+jar = {audience = "depositar-guest:" .. anonymous.bucket,
+    data = {id = string.rep("c", 64), bucket = anonymous.bucket, expires = ngx.time() + 60}}
+denied(nil)
+jar = {audience = "depositar-anonymous:" .. anonymous.bucket,
+    data = {id = string.rep("c", 64), bucket = anonymous.bucket, expires = ngx.time() - 1}}
+denied(nil)
+jar.data.expires = ngx.time() + 60
+assert(guest(nil) == nil and headers["x-depositar-subject"] == string.rep("c", 64))
+
+-- The source network is the address nginx's realip accepted; headers a
+-- browser could send are never read. Expected values come from Python's
+-- ipaddress, which the website uses to parse the forwarded network.
+local spoofed = {["x-real-ip"] = "198.51.100.1", ["forwarded"] = "for=192.0.2.1",
+    ["x-forwarded-for"] = "192.0.2.2", ["x-depositar-client-network"] = "192.0.2.0/24"}
+for _, case in ipairs(assert(json.decode(os.getenv("DEPOSITAR_TEST_NETWORKS")))) do
+    assert(guest(nil, case[1], spoofed) == nil, case[1])
+    assert(headers["x-depositar-client-network"] == case[2],
+        case[1] .. " -> " .. tostring(headers["x-depositar-client-network"]))
+end
+for _, invalid in ipairs({"", "unix:", "203.0.113", "2001:db8::g", "::ffff:1.2.3"}) do
+    local status, body = guest(nil, invalid)
+    assert(status == 503 and body.error.code == "service_unavailable", invalid)
+end
+-- Each rule names and expires its own window.
+ngx.time = function() return 7 * 3600 + 650 end
+assert(guest(pass_a) == nil)
+for rule, expected in pairs({individual = {"7", "2950"}, network = {"7", "2950"},
+    global = {"43", "550"}, session = {"7", "2950"}}) do
+    assert(headers["x-depositar-" .. rule .. "-period"] == expected[1], rule)
+    assert(headers["x-depositar-" .. rule .. "-ttl"] == expected[2], rule)
+end
+assert(headers["x-depositar-pool-period"] == nil)
+ngx.time = real_ngx.time
+
+local function filtered(prefix, kind, body, reset, chunk_size, others)
     ngx.status, ngx.header = 429, {
         ["X-" .. prefix .. "-RateLimit-Remaining"] = 0,
         ["X-" .. prefix .. "-RateLimit-Reset"] = reset or 12.2,
         ["Retry-After"] = "2", ["Content-Length"] = #body,
     }
+    for name, value in pairs(others or {}) do ngx.header[name] = value end
     headers = {["x-depositar-principal-kind"] = kind}
     local ctx = {}
     response.header_filter({}, ctx)
@@ -96,10 +213,14 @@ for _, case in ipairs({
     {"Individual", "user", "user_quota_exceeded"},
     {"Pool", "guest", "pool_quota_exceeded"},
     {"Pool", "user", "pool_quota_exceeded"},
-    {"Global", "guest", "global_quota_exceeded"},
+    -- A source network's allowance is shared like a pool.
+    {"Network", "guest", "pool_quota_exceeded",
+        {["X-Individual-RateLimit-Remaining"] = 5}},
+    {"Global", "guest", "global_quota_exceeded",
+        {["X-Individual-RateLimit-Remaining"] = 5, ["X-Network-RateLimit-Remaining"] = 9}},
 }) do
-    local result = assert(json.decode(filtered(case[1], case[2], native, 12.2, 7)))
-    assert(result.error.code == case[3])
+    local result = assert(json.decode(filtered(case[1], case[2], native, 12.2, 7, case[4])))
+    assert(result.error.code == case[3], case[1])
     assert(result.error.retry_after_seconds == 13)
 end
 for _, original in ipairs({

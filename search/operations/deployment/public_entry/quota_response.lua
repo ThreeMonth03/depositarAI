@@ -14,7 +14,7 @@ end
 
 function _M.header_filter(_, ctx)
     if ngx.status ~= 429 then return end
-    for _, prefix in ipairs({"Global", "Pool", "Individual"}) do
+    for _, prefix in ipairs({"Global", "Pool", "Network", "Individual"}) do
         local remaining = ngx.header["X-" .. prefix .. "-RateLimit-Remaining"]
         if remaining ~= nil then
             -- Later rules have no headers when an earlier counter rejects.
@@ -61,7 +61,9 @@ function _M.body_filter(_, ctx)
         and value.error.code == "quota_exceeded" then
         local code
         if state.prefix == "Global" then code = "global_quota_exceeded"
-        elseif state.prefix == "Pool" then code = "pool_quota_exceeded"
+        -- A source network shares its allowance like a pool does.
+        elseif state.prefix == "Pool" or state.prefix == "Network" then
+            code = "pool_quota_exceeded"
         elseif state.kind == "guest" then code = "guest_quota_exceeded"
         elseif state.kind == "user" then code = "user_quota_exceeded" end
         if code then

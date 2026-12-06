@@ -10,9 +10,11 @@ from __future__ import annotations
 import ipaddress
 import os
 from pathlib import Path
+import re
 from urllib.parse import urlsplit
 
 from search.operations.deployment.source_bundle import NGINX_BASE
+from .identity import CHALLENGE_HOURS
 
 
 ANUBIS_IMAGE = (
@@ -23,6 +25,11 @@ ASSET_ROOT = (
     Path(__file__).resolve().parents[4] / "deploy/config/public-entry/antibot"
 )
 NETWORK = "antibot-gateway"
+# The guest-only mode alone lets a passed challenge create a guest identity
+# on the access route.
+ANONYMOUS_ACCESS = re.compile(
+    r"@@ANONYMOUS_BEGIN@@\n(.*?)@@ANONYMOUS_END@@\n", re.S
+)
 
 
 def _mount(source, target, *, read_only=True):
@@ -69,6 +76,12 @@ def render_antibot(config, *, uid=None, gid=None):
         for cidr in config.trusted_proxy_cidrs
     )
     template = (ASSET_ROOT / "nginx.conf.template").read_text(encoding="utf-8")
+    anonymous = getattr(config, "access_mode", None) == "anonymous"
+    template, blocks = ANONYMOUS_ACCESS.subn(
+        lambda block: block.group(1) if anonymous else "", template
+    )
+    if blocks != 1:
+        raise ValueError("public_entry_antibot_template_invalid")
     for key, value in {
         "HOST": origin.hostname,
         "AUTHORITY": origin.netloc,
@@ -160,7 +173,7 @@ def render_antibot(config, *, uid=None, gid=None):
                     ("ED25519_PRIVATE_KEY_HEX_FILE"): (
                         "/run/secrets/antibot-signing-key"
                     ),
-                    "COOKIE_EXPIRATION_TIME": "24h",
+                    "COOKIE_EXPIRATION_TIME": f"{CHALLENGE_HOURS}h",
                     "COOKIE_SECURE": "true",
                     "COOKIE_HTTP_ONLY": "true",
                     "COOKIE_SAME_SITE": "Lax",

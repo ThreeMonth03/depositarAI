@@ -67,26 +67,33 @@ local function native(key)
     return string.format('{"rate_limiting_key":"%s","rate_limiting_limit":100,'
         .. '"rate_limiting_remaining":3,"rate_limiting_reset":60}', key)
 end
-local function admit(info, bytes, drop, period)
-    local ctx = {var = {
+local function request_var(period, network)
+    return {
         http_x_depositar_principal_kind = "guest",
         http_x_depositar_subject = subject,
         http_x_depositar_quota_bucket = bucket,
-        http_x_depositar_quota_period = period or "20000",
-        rate_limiting_info = info,
-    }}
+        http_x_depositar_client_network = network,
+        http_x_depositar_individual_period = period,
+        http_x_depositar_network_period = period,
+        http_x_depositar_pool_period = period,
+        http_x_depositar_global_period = period,
+    }
+end
+local function admit(info, bytes, drop, period)
+    local ctx = {var = request_var(period or "20000")}
+    ctx.var.rate_limiting_info = info
     for _, name in ipairs(drop or {}) do ctx.var[name] = nil end
     headers = {["x-depositar-quota-nonce"] = string.rep("f", 32)}
     fixed_bytes = bytes
     assert(plugin.access(conf, ctx) == nil)
     return ctx
 end
-local function respond(ctx, status, value)
+local function respond(ctx, status, value, settings)
     ngx.status, ngx.header = status, {["X-Depositar-Quota-Refund"] = value}
-    plugin.header_filter(conf, ctx)
+    plugin.header_filter(settings or conf, ctx)
     assert(ngx.header["X-Depositar-Quota-Refund"] == nil)
     timers = {}
-    plugin.log(conf, ctx)
+    plugin.log(settings or conf, ctx)
     return #timers
 end
 
@@ -123,7 +130,7 @@ for _, case in ipairs({
     {native("evil:" .. global)},
     {native(global)},
     {native(prefix .. "global::"), {"http_x_depositar_quota_bucket",
-        "http_x_depositar_quota_period"}},
+        "http_x_depositar_global_period"}},
 }) do
     local unarmed = admit(case[1], nil, case[2])
     assert(unarmed.depositar_quota_refund == nil)
@@ -168,6 +175,34 @@ for index, key in ipairs(expected) do assert(calls[4][index + 3] == key) end
 reused = 1
 assert(release(false) == "set_timeouts,connect,eval,set_keepalive")
 reused = 0
+
+-- The guest-only mode also reserved its source network's count: each request
+-- releases its own network's key, each rule in the number of its own window.
+local anonymous = assert(json.decode(os.getenv("DEPOSITAR_TEST_ANONYMOUS_REFUND_CONF")))
+for _, network in ipairs({"203.0.113.0/24", "2001:db8:abcd:1200::/56"}) do
+    -- Here the global rule counts in 10-minute windows, the others hourly.
+    local global = "global:" .. bucket .. ":120003"
+    local ctx = {var = request_var("20000", network)}
+    ctx.var.http_x_depositar_global_period = "120003"
+    ctx.var.rate_limiting_info = native(prefix .. global)
+    headers, fixed_bytes = {}, nonce_bytes
+    assert(plugin.access(anonymous, ctx) == nil)
+    local keys = assert(ctx.depositar_quota_refund).keys
+    local reserved = {
+        namespace .. "individual:guest:" .. subject .. ":" .. bucket .. ":20000",
+        namespace .. "network:" .. network .. ":" .. bucket .. ":20000",
+        namespace .. global,
+    }
+    assert(#anonymous.counters == #reserved and #keys == #reserved)
+    for index, key in ipairs(reserved) do assert(keys[index] == key, keys[index]) end
+    assert(respond(ctx, 429, proof, anonymous) == 1)
+    timer = timers[1]
+    names, calls = release(false)
+    assert(names == "set_timeouts,connect,auth,eval,set_keepalive", names)
+    assert(calls[4][3] == #reserved)
+    for index, key in ipairs(reserved) do assert(calls[4][index + 3] == key) end
+end
+
 for failure, sequence in pairs({
     connect = "set_timeouts,connect",
     auth = "set_timeouts,connect,auth,close",
