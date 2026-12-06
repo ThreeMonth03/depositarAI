@@ -292,7 +292,7 @@ revision staged 的 `candidate.json`，前提是兩個 revision 之間所有 cat
 
 | 命令 | 前置條件與結果 |
 |---|---|
-| `build-images` | 從 clean committed source 建置 conversation API、web、reranker、Nginx；封存 immutable image IDs，不啟動服務或推送 registry；每個版本保留一組 staged source，最多 16 組（見[映像來源保留](#映像來源保留)） |
+| `build-images` | 從 clean committed source 建置 conversation API、web、reranker、Nginx；封存 immutable image IDs，不啟動服務或推送 registry；每個版本保留一組 staged source，最多 16 組（見[映像來源保留](#映像來源保留)）；輸出的 `inference_slot` 指出推論服務是否須換 slot（見下文） |
 | `prepare-secrets` | 在 product lock 下建立或核對 `state_root/secrets/api_key`；不輸出 key、不啟動 API |
 | `start-inference` | 要求已封存的推論映像、本機 pinned Ollama image 與完整模型；核對 GPU ownership 後啟動或重用三個私有 GPU 服務 |
 | `prepare-query` | 要求完整 catalog／vectors；建立條件投影與 query-only 身分，完成正／負權限檢查，不啟動網站 |
@@ -317,6 +317,29 @@ GPU 部署身分由固定模型、GPU／執行設定及 reranker 的完整來源
 只改網站時可沿用已完成且配方相同的推論服務；其 image ID、原始來源 revision 與
 建置紀錄保持不變，不把舊映像重新標成新版本。模型、reranker 程式或執行配方改變時，
 須準備新的推論部署。網站版本更新仍使用當前 CPU app images，catalog 也獨立核對。
+
+`build-images` 在停站前用輸出的 `inference_slot` 預告這件事。它只讀紀錄，不觀察
+容器，也不寫入 `image-candidate.json`：
+
+| 欄位 | 含義 |
+|---|---|
+| `planned` | 這個版本的 `start-inference` 會啟動或重用的 slot |
+| `recorded` | `inference-candidate.json` 記錄的目前推論 slot；沒有時為 `null` |
+| `new_slot_required` | `planned` 與 `recorded` 不同 |
+| `to_stop` | 要先停止的 `recorded`；配方未變或沒有紀錄時為 `null` |
+
+`to_stop` 不是 `null` 時，更新改用停機順序，並在 `stop-release` 之後、
+`start-inference` 之前執行 `stop-inference --inference` 該 slot，見
+[更新到新版本與回退](../guide/operations.md#更新到新版本與回退)。
+`inference-candidate.json` 無法解讀成推論 slot 時，`build-images` 回報
+`product_inference_candidate_invalid`。
+
+漏了這一步時，`start-inference` 在寫入新 slot 的任何紀錄之前拒絕。GPU 檢查失敗後，
+它逐一讀取同一 state 其他已完成的推論 slot：該 slot 的 Compose 專案容器須正好是
+`complete.json` 記錄的容器，再以這些容器為唯一允許者重跑一次 GPU ownership 檢查。
+通過時回報 `inference_recorded_slot_holds_gpu`，並以 `inference_slot_to_stop` 指出
+該 slot；其餘情況，包括 slot 旁還有不明 GPU 程式、slot 已停止或紀錄不完整，都維持
+`inference_gpu_ownership_blocked`。這次檢查只決定拒絕碼，不授權啟動或認領容器。
 
 新版推論紀錄使用 schema 2。舊 schema 1 runtime 不會自動認領；首次切換須由維護者
 安排服務交接，保留原設定與紀錄，不手動改寫收據來接受既有容器。
@@ -821,7 +844,9 @@ CLI 可回報以下固定 `error_code`，協助定位原 owner 拒絕的原因�
 `release_acceptance_probe_failed` 這兩個摘要碼會附上 `cause_code`：取被它直接
 取代的錯誤，且該錯誤的固定碼要通過同一份允許清單。其他錯誤不從 exception chain
 推論原因，因為 chain 只表示當時正在處理哪個錯誤，不代表它造成了後來的失敗。例外
-訊息、路徑與其他參數一律不輸出。沒有細項碼時，仍依失敗步驟與私有紀錄調查。
+訊息、路徑與其他參數一律不輸出；唯一例外是 `inference_recorded_slot_holds_gpu`
+的 slot 名稱，CLI 先核對它符合 slot 名稱格式，不符時連同錯誤碼一起省略。
+沒有細項碼時，仍依失敗步驟與私有紀錄調查。
 這些診斷不授權重啟、認領或改寫完成證據。
 
 | `error_code` | 含義與下一步 |
@@ -833,6 +858,7 @@ CLI 可回報以下固定 `error_code`，協助定位原 owner 拒絕的原因�
 | `inference_runtime_network_peers_changed` | 推論網路的身分、屬性或完整 peer 集合不符；先確認 baseline 或 lease-aware 流程，不隱藏 peer。 |
 | `inference_runtime_snapshot_invalid` | Runtime snapshot 結構不符；核對檢查來源與 Docker 格式，不以空集合代替失敗查詢。 |
 | `inference_gpu_ownership_blocked` | GPU ownership 檢查拒絕目前主機狀態；核對完整容器、掛載及 GPU 程序快照。此碼不細分拒絕原因，不透傳私有 inspect 輸出；不可過濾容器或放寬檢查來通過。 |
+| `inference_recorded_slot_holds_gpu` | 只有 `start-inference` 啟動新 slot 時回報：GPU 只由同一 state 另一個已登記推論 slot 的容器占用。報告另含 `inference_slot_to_stop`；`stop-release` 之後對它執行 `stop-inference`，再重跑。 |
 | `inference_partial_state_recovery_required` | 啟動紀錄不完整；保留 slot，不重送啟動或刪除 intent。 |
 | `inference_completed_runtime_changed` | 現行 runtime proof 不再等於完成證據；核對容器、網路與 process start，不補寫新的 digest。 |
 | `inference_start_identity_changed` | 原啟動身分與目前來源、映像或模型契約不一致；回到原 slot 與來源查明差異。 |

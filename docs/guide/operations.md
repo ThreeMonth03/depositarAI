@@ -114,12 +114,32 @@ $cli switch-gateway
 - 第一次更新到支援切換的版本時，gateway 的健康檢查設定改變，`start-release` 會回報
   `release_peer_profile_incompatible`；這次改用停機順序。舊版本沒有
   `switch-gateway` 時，回退也用停機順序。
-- 推論配方或 catalog 改變時，先停網站再更新（停機順序）：
+- 推論配方或 catalog 改變時，先停網站再更新（停機順序）。`build-images` 在網站停止
+  之前執行，它的輸出 `inference_slot` 說明這個版本是否需要新的推論服務：
+
+  ```json
+  {
+    "inference_slot": {
+      "planned": "inference-222222222222",
+      "recorded": "inference-111111111111",
+      "new_slot_required": true,
+      "to_stop": "inference-111111111111"
+    }
+  }
+  ```
+
+  `planned` 是這個版本的 `start-inference` 會啟動或重用的 slot，`recorded` 是
+  `inference-candidate.json` 記錄的目前推論服務（沒有時為 `null`）。`to_stop` 不是
+  `null` 時，推論配方改變了，而舊服務仍占用 GPU：新版本不能和舊版本共用推論服務，
+  不能用上面的切換更新；停機順序要加上
+  `stop-inference --inference OLD_INFERENCE_SLOT`，`OLD_INFERENCE_SLOT` 就是
+  `to_stop` 的值。`to_stop` 是 `null` 時省略這一步。
 
   ```sh
   $cli build-images
   $cli stop-gateway
   $cli stop-release --release OLD_RELEASE_SLOT
+  $cli stop-inference --inference OLD_INFERENCE_SLOT
   $cli start-inference
   $cli start-release
   $cli prepare-gateway
@@ -127,12 +147,17 @@ $cli switch-gateway
   ```
 
 - slot 名稱是 `state_root` 下 `releases/` 或 `inference/` 的目錄名。
-- `start-inference` 在推論配方未變時直接重用現有服務。配方改變時，舊服務仍占用
-  GPU，命令會拒絕；先執行 `stop-inference --inference OLD_INFERENCE_SLOT` 再重跑。
+- `stop-inference` 要在 `stop-release` 之後執行；舊 release 仍連著推論服務時，它回報
+  `teardown_inference_clients_attached`。
+- `start-inference` 在推論配方未變時直接重用現有服務。漏了 `stop-inference` 時，它
+  回報 `inference_recorded_slot_holds_gpu`，輸出的 `inference_slot_to_stop` 就是要
+  停止的 slot；停止後再重跑。GPU 上有不屬於任何已登記 slot 的程式時，仍回報
+  `inference_gpu_ownership_blocked`，須先查明那個程式，不能用停止 slot 解決。
 - 新版本若改了 catalog 的產生來源，`build-images` 會在網站停止之前回報
   `product_release_candidate_source_changed`；這時須完整執行 `stage-catalog`。
 - 用停機順序回退時，在舊版本的 clean checkout 執行同一串命令（包括第一步
-  `build-images`），並停止新版本的 release slot。舊映像仍在時，`build-images` 只
+  `build-images`），並停止新版本的 release slot；推論配方不同時，`to_stop` 指出
+  新版本的推論 slot。舊映像仍在時，`build-images` 只
   重新核對；略過它的話，舊版本的 `start-inference` 會看到新版本的映像紀錄而失敗。
 - 舊版本若還沒有停止命令，先用新版本執行 `stop-gateway`、`stop-release` 與
   `retire-receipts`，再到舊版本從 `build-images` 開始執行；舊版本不認得停止命令的
