@@ -18,6 +18,7 @@ esac
 printf 'CI_SUITE suite=%s\n' "$suite"
 oss_policy_modules=(
   tests.integration.public_entry.test_identity_adapter
+  tests.integration.public_entry.test_challenge_edge
   tests.integration.public_entry.test_quota_refund
   tests.integration.public_entry.test_antibot_runtime
   tests.integration.public_entry.test_runtime
