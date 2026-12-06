@@ -9,7 +9,13 @@ import unittest
 from search.planning import index_filters as index
 from search.api.retrieval import query as compiler
 from search.planning.predicates import classify, project
-from search.tests.fixtures import condition_document, formats
+from search.tests.fixtures import (
+    condition_document,
+    evidence_document,
+    formats,
+    resource,
+    upload,
+)
 
 
 def evaluate(query, flat):
@@ -27,7 +33,9 @@ def evaluate(query, flat):
     if kind == "term":
         return actual == expected
     if kind == "terms":
-        return actual in expected
+        # A keyword array matches when any one of its values does.
+        values = actual if isinstance(actual, list) else [actual]
+        return any(value in expected for value in values)
     if kind == "range":
         op, limit = next(iter(expected.items()))
         return (
@@ -52,6 +60,22 @@ class IndexFilterTests(unittest.TestCase):
         self.assertEqual(set(projected), set(fields["properties"]))
         self.assertEqual(source, before)
         self.assertEqual(projected["schema"], index.VERSION)
+
+    def test_literal_extensions_are_one_exact_keyword_field(self):
+        properties = index.mapping()["properties"][index.FIELD]["properties"]
+        self.assertEqual(properties["extensions"], {"type": "keyword"})
+        self.assertEqual(
+            properties["extensions_complete"], {"type": "boolean"}
+        )
+        projected = index.metadata(
+            evidence_document(
+                resource(upload("Monitoring.ABC123")),
+                resource("https://www.youtube.com/watch?v=fixture1"),
+            ),
+            "a" * 64,
+        )
+        self.assertEqual(projected["extensions"], ["abc123"])
+        self.assertIs(projected["extensions_complete"], True)
 
     def test_filter_retains_matches_and_unknowns_from_independent_reference(
         self,
@@ -106,6 +130,69 @@ class IndexFilterTests(unittest.TestCase):
                 state != "outside",
             )
 
+    def test_extension_filter_agrees_with_reference_classifier(self):
+        video = resource("https://www.youtube.com/watch?v=fixture1")
+        candidates = {
+            "A": resource(upload("monitoring.ABC123")),
+            "B": resource(upload("monitoring.xabc123")),
+            "C": resource("https://example.test/download?filename=x.abc123"),
+            "D": resource(upload("monitoring.csv.gz")),
+            "E": resource(upload("boundaries.zip"), "SHP"),
+            "F": video,
+            "N": resource(upload("README")),
+        }
+        conditions = [
+            {"extensions": formats(["abc123"])},
+            {"extensions": formats(["csv.gz", "zip"])},
+            {"extensions": formats(["csv.gz", "gz"], mode="all")},
+            {"extensions": formats(exclude=["zip"])},
+            {"extensions": formats(["abc123"], exclude=["gz", "zip"])},
+            {
+                "formats": formats(["SHP"]),
+                "extensions": formats(exclude=["abc123"]),
+            },
+        ]
+        documents = [
+            evidence_document(*(candidates[name] for name in names))
+            for size in (0, 1, 2)
+            for names in itertools.combinations(sorted(candidates), size)
+        ]
+        states = set()
+        for doc, cond in itertools.product(documents, conditions):
+            state = classify(project(doc), cond)
+            states.add(state)
+            flat = {
+                index.FIELD + "." + k: v
+                for k, v in index.metadata(doc, "a" * 64).items()
+            }
+            with self.subTest(doc=doc["resource_evidence"], cond=cond):
+                self.assertEqual(
+                    evaluate(compiler.condition_filter(cond), flat),
+                    state != "outside",
+                )
+        self.assertEqual(states, {"match", "outside", "unknown"})
+
+    def test_extension_values_are_exact_keyword_terms(self):
+        query = compiler.condition_filter(
+            {"extensions": formats(["abc123"], exclude=["csv.gz"])}
+        )
+        text = str(query)
+        self.assertIn(
+            "{'terms': {'%s.extensions': ['abc123']}}" % index.FIELD, text
+        )
+        self.assertIn(
+            "{'terms': {'%s.extensions': ['csv.gz']}}" % index.FIELD, text
+        )
+        for unsafe in (
+            "wildcard",
+            "prefix",
+            "regexp",
+            "query_string",
+            "script",
+            "fuzzy",
+        ):
+            self.assertNotIn(unsafe, text)
+
     def test_missing_or_mismatched_schema_is_not_treated_as_unknown(self):
         for conditions, flat in itertools.product(
             (
@@ -139,17 +226,22 @@ class IndexFilterTests(unittest.TestCase):
                 compiler.condition_filter(value)
 
     def test_same_filter_in_lexical_vector_and_outer_boundary(self):
-        args = ("去年水質 CSV", {"formats": formats(["CSV"])}, "a" * 64)
-        lexical = compiler.retrieval_query(*args, branch="lexical")
-        vector = compiler.retrieval_query(
-            *args, branch="vector", vector=[0.1] * 768
-        )
-        filt = lexical["query"]["bool"]["filter"][0]
-        self.assertEqual(vector["query"]["bool"]["filter"], [filt])
-        nested = vector["query"]["bool"]["must"][0]["nested"]
-        self.assertEqual(
-            nested["query"]["knn"][index.VECTOR_FIELD]["filter"], filt
-        )
+        for conditions in (
+            {"formats": formats(["CSV"])},
+            {"extensions": formats(["abc123"], exclude=["zip"])},
+        ):
+            args = ("去年水質 CSV", conditions, "a" * 64)
+            lexical = compiler.retrieval_query(*args, branch="lexical")
+            vector = compiler.retrieval_query(
+                *args, branch="vector", vector=[0.1] * 768
+            )
+            filt = lexical["query"]["bool"]["filter"][0]
+            with self.subTest(conditions=conditions):
+                self.assertEqual(vector["query"]["bool"]["filter"], [filt])
+                nested = vector["query"]["bool"]["must"][0]["nested"]
+                self.assertEqual(
+                    nested["query"]["knn"][index.VECTOR_FIELD]["filter"], filt
+                )
 
     def test_unsafe_limits_and_vectors_rejected(self):
         for size in (0, 21, True, "5"):

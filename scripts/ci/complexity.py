@@ -9,23 +9,6 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 PRODUCT_PATHS = ("search", "scripts", "tests", "deploy/docker")
-# Exact findings in the catalog data recipe (DATA_FILES in
-# search/operations/catalog/backend.py). Any byte change there makes every
-# existing catalog incompatible, so these are split with the next recipe
-# change. A new or more complex function in the same file still fails.
-RETAINED = frozenset(
-    {
-        (
-            "search/operations/catalog/projection.py",
-            "`_inventory` is too complex (11 > 10)",
-        ),
-        (
-            "search/operations/catalog/reuse.py",
-            "`_seed` is too complex (12 > 10)",
-        ),
-        ("search/vector_journal.py", "`_payload` is too complex (13 > 10)"),
-    }
-)
 
 
 class ComplexityError(ValueError):
@@ -80,10 +63,6 @@ def relative(row):
     return name.as_posix()
 
 
-def retained(row):
-    return (relative(row), row.get("message")) in RETAINED
-
-
 def describe(row):
     """One Ruff-style line, relative to the repository when possible."""
     name = relative(row)
@@ -113,15 +92,10 @@ def main(argv=None):
     except (ComplexityError, OSError, subprocess.TimeoutExpired) as error:
         print(f"Complexity check failed: {error}", file=sys.stderr)
         return 2
-    failing = [row for row in findings if not retained(row)]
-    for row in failing:
+    for row in findings:
         print(describe(row))
-    print(
-        f"C901: {len(failing)} findings, "
-        f"{len(findings) - len(failing)} retained in the data recipe.",
-        flush=True,
-    )
-    return 1 if failing else 0
+    print(f"C901: {len(findings)} findings.", flush=True)
+    return 1 if findings else 0
 
 
 if __name__ == "__main__":

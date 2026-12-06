@@ -91,7 +91,7 @@ digest；詳細報告含 case、卡片與來源身分，寫入指定的 `0600` �
 | `query` | 當輪實際送出的文字，使用產品的 512 字及文字驗證；不以正規化後文字替換計畫中的原文。 |
 | `expected` | 必填 `{time, formats, retain_topic}`；time 是 `{start, end}` 或 `null`，formats 是 `null` 或 `{mode, include, exclude}` 格式群組（見 [API](../API.md#格式條件)），舊的格式陣列一律拒絕；retain_topic 表示應保留上一輪已提交的主題。另見下表。 |
 | `response` | BFF `/api/turn` 的 JSON 回應，包含 `version`、`result` 與實際 `context_used`；HTTP 錯誤也保留其回應 JSON。不要保存 Authorization、session token、cookie 或請求 headers。 |
-| `source_metadata` | 以回傳 `dataset_id` 為 key，內容取自相同 catalog manifest 的 `bundle.condition_metadata`；至少包含原有的 `temporal`、`bbox`、`resource_formats`。新 catalog 另有逐資源的 `resource_declared_formats`，用於判斷格式資訊是否完整；缺少時視為不完整，排除條件只會得到 `unknown`。卡片的 `condition_parts` 也須與這份來源逐項相符。 |
+| `source_metadata` | 以回傳 `dataset_id` 為 key，內容取自相同 catalog manifest 的 `bundle.condition_metadata`；至少包含原有的 `temporal`、`bbox`、`resource_formats`。新 catalog 另有逐資源的 `resource_evidence`（宣告格式、字面副檔名、網頁連結與內容辨識），用於判斷格式與副檔名資訊是否完整；較舊的擷取只有 `resource_declared_formats` 時只依宣告格式判斷，副檔名資訊一律不完整；兩者都缺少時視為不完整，排除條件只會得到 `unknown`。卡片的 `condition_parts` 也須與這份來源逐項相符。 |
 
 計畫的 turn 只含 `query`、`expected`；擷取時加上 `response`、`source_metadata`。
 `expected` 可以補充以下斷言：

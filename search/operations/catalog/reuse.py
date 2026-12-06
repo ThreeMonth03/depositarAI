@@ -781,28 +781,45 @@ def _write_hit(client, index, row, native):
     )
 
 
-def _seed(context, runtime, images, opensearch_factory):
-    history = context["root"] / "vector-operations"
-    if history.exists():
-        descriptor = private_io.open_directory(history)
-        try:
-            _require(set(os.listdir(descriptor)) <= {"recipe.json"})
-        finally:
-            os.close(descriptor)
-    profile = _profile(context)
-    sources = _sources(context, profile)
-    peers = connection.peers(context, runtime, images)
-    admin, ca = connection.materials(context)
-    client = opensearch_factory(peers["opensearch-search"], ca, admin)
-    documents = {row["dataset_id"]: row for row in context["bundle"].documents}
-    index, rows = _target_inventory(client, context["bundle"])
-    root = _directory(context["root"] / "vector-reuse")
-    base = {
-        "schema_version": 1,
-        "target": execution.catalog_identity(context),
-        "profile_sha256": _digest(profile),
-        "index": index,
-    }
+def _require_hits(hits, documents):
+    """A started intent's donor hits: one sealed record per target dataset,
+    in dataset order."""
+    _require(type(hits) is list and len(hits) <= len(documents))
+    for hit in hits:
+        _require(
+            type(hit) is dict
+            and set(hit)
+            == {
+                "dataset_id",
+                "source_slot",
+                "source_manifest_sha256",
+                "source_dataset_id",
+                "record_sha256",
+            }
+        )
+        _require(
+            type(hit["dataset_id"]) is str
+            and hit["dataset_id"] in documents
+            and type(hit["source_dataset_id"]) is str
+            and type(hit["source_slot"]) is str
+            and SLOT.fullmatch(hit["source_slot"]) is not None
+        )
+        _require(
+            all(
+                type(hit[key]) is str
+                and SHA256.fullmatch(hit[key]) is not None
+                for key in ("source_manifest_sha256", "record_sha256")
+            )
+        )
+    _require(
+        [row["dataset_id"] for row in hits]
+        == sorted({row["dataset_id"] for row in hits})
+    )
+
+
+def _started_intent(root, base, rows, documents, sources):
+    """Read the started intent, or write it before any donor record is
+    copied into an index that has none."""
     try:
         intent, intent_sha = _read(root / "started.json")
     except FileNotFoundError:
@@ -827,37 +844,34 @@ def _seed(context, runtime, images, opensearch_factory):
             )
         )
         hits = intent["hits"]
-        _require(type(hits) is list and len(hits) <= len(documents))
-        for hit in hits:
-            _require(
-                type(hit) is dict
-                and set(hit)
-                == {
-                    "dataset_id",
-                    "source_slot",
-                    "source_manifest_sha256",
-                    "source_dataset_id",
-                    "record_sha256",
-                }
-            )
-            _require(
-                type(hit["dataset_id"]) is str
-                and hit["dataset_id"] in documents
-                and type(hit["source_dataset_id"]) is str
-                and type(hit["source_slot"]) is str
-                and SLOT.fullmatch(hit["source_slot"]) is not None
-            )
-            _require(
-                all(
-                    type(hit[key]) is str
-                    and SHA256.fullmatch(hit[key]) is not None
-                    for key in ("source_manifest_sha256", "record_sha256")
-                )
-            )
-        _require(
-            [row["dataset_id"] for row in hits]
-            == sorted({row["dataset_id"] for row in hits})
-        )
+        _require_hits(hits, documents)
+    return intent, intent_sha
+
+
+def _seed(context, runtime, images, opensearch_factory):
+    history = context["root"] / "vector-operations"
+    if history.exists():
+        descriptor = private_io.open_directory(history)
+        try:
+            _require(set(os.listdir(descriptor)) <= {"recipe.json"})
+        finally:
+            os.close(descriptor)
+    profile = _profile(context)
+    sources = _sources(context, profile)
+    peers = connection.peers(context, runtime, images)
+    admin, ca = connection.materials(context)
+    client = opensearch_factory(peers["opensearch-search"], ca, admin)
+    documents = {row["dataset_id"]: row for row in context["bundle"].documents}
+    index, rows = _target_inventory(client, context["bundle"])
+    root = _directory(context["root"] / "vector-reuse")
+    base = {
+        "schema_version": 1,
+        "target": execution.catalog_identity(context),
+        "profile_sha256": _digest(profile),
+        "index": index,
+    }
+    intent, intent_sha = _started_intent(root, base, rows, documents, sources)
+    hits = intent["hits"]
     _require(
         intent["metadata_sha256"]
         == {key: row["metadata_sha256"] for key, row in sorted(rows.items())}

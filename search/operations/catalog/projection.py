@@ -191,6 +191,42 @@ def _native_chunks(source, original_content):
     return native
 
 
+def _inventory_page(client, index, start, count):
+    """One complete, untimed page of the index in URL order."""
+    response = _ok(
+        client,
+        "POST",
+        "/" + index + "/_search",
+        {
+            "from": start,
+            "size": PAGE_SIZE,
+            # Canonical, unique URLs retain their order across segment
+            # merges.
+            "sort": [{"url": "asc"}],
+            "track_total_hits": True,
+            "seq_no_primary_term": True,
+            "_source": list(SOURCE_FIELDS),
+            "query": {"match_all": {}},
+        },
+    )
+    require_complete_shards(response)
+    if (
+        response.get("timed_out") is not False
+        or response.get("terminated_early", False) is not False
+    ):
+        raise ProjectionError("catalog_projection_partial_search")
+    hits = response.get("hits", {})
+    total = hits.get("total") if type(hits) is dict else None
+    rows = hits.get("hits") if type(hits) is dict else None
+    if (
+        not same_json(total, {"value": count, "relation": "eq"})
+        or type(rows) is not list
+        or len(rows) != min(PAGE_SIZE, count - start)
+    ):
+        raise ProjectionError("catalog_projection_inventory_incomplete")
+    return rows
+
+
 def _inventory(client, bundle, index, *, projected, capture=None):
     expected = {row["dataset_id"]: row for row in bundle.documents}
     expected_hashes = {
@@ -202,37 +238,7 @@ def _inventory(client, bundle, index, *, projected, capture=None):
     vector_hashes, chunk_count = {}, 0
     previous_url = None
     for start in range(0, count, PAGE_SIZE):
-        response = _ok(
-            client,
-            "POST",
-            "/" + index + "/_search",
-            {
-                "from": start,
-                "size": PAGE_SIZE,
-                # Canonical, unique URLs retain their order across segment
-                # merges.
-                "sort": [{"url": "asc"}],
-                "track_total_hits": True,
-                "seq_no_primary_term": True,
-                "_source": list(SOURCE_FIELDS),
-                "query": {"match_all": {}},
-            },
-        )
-        require_complete_shards(response)
-        if (
-            response.get("timed_out") is not False
-            or response.get("terminated_early", False) is not False
-        ):
-            raise ProjectionError("catalog_projection_partial_search")
-        hits = response.get("hits", {})
-        total = hits.get("total") if type(hits) is dict else None
-        rows = hits.get("hits") if type(hits) is dict else None
-        if (
-            not same_json(total, {"value": count, "relation": "eq"})
-            or type(rows) is not list
-            or len(rows) != min(PAGE_SIZE, count - start)
-        ):
-            raise ProjectionError("catalog_projection_inventory_incomplete")
+        rows = _inventory_page(client, index, start, count)
         for row in rows:
             if type(row) is not dict or type(row.get("_source")) is not dict:
                 raise ProjectionError("catalog_projection_document_invalid")

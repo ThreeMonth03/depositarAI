@@ -996,7 +996,36 @@ def _frozen_document(
     )
 
 
-def _condition_entry(corpus: Mapping[str, Any]) -> Mapping[str, Any]:
+def _resource_evidence(
+    corpus: Mapping[str, Any], contexts: List[Dict[str, Any]]
+) -> Tuple[Mapping[str, Any], ...]:
+    """Derive each resource's per-source format evidence from sealed data.
+
+    Content evidence comes only from a validated resource profile: the
+    pinned extractor read that resource's bytes as CSV or PDF.
+    """
+    profiled = {
+        context["resource_id"]: context["format"] for context in contexts
+    }
+    evidence = []
+    for resource in corpus["resources"]:
+        if not isinstance(resource, Mapping):
+            raise BundleError("condition metadata shape is invalid")
+        try:
+            value = resource_contract.format_evidence(
+                resource, profiled.get(resource.get("id"))
+            )
+        except ValueError:
+            raise BundleError("condition metadata shape is invalid") from None
+        if value["extensions"] is not None:
+            value["extensions"] = tuple(value["extensions"])
+        evidence.append(MappingProxyType(value))
+    return tuple(evidence)
+
+
+def _condition_entry(
+    corpus: Mapping[str, Any], contexts: List[Dict[str, Any]]
+) -> Mapping[str, Any]:
     if not isinstance(corpus.get("temporal"), dict) or not isinstance(
         corpus.get("bbox"), dict
     ):
@@ -1006,9 +1035,7 @@ def _condition_entry(corpus: Mapping[str, Any]) -> Mapping[str, Any]:
             "temporal": MappingProxyType(dict(corpus["temporal"])),
             "bbox": MappingProxyType(dict(corpus["bbox"])),
             "resource_formats": tuple(corpus["resource_formats"]),
-            "resource_declared_formats": tuple(
-                item["format"] for item in corpus["resources"]
-            ),
+            "resource_evidence": _resource_evidence(corpus, contexts),
         }
     )
 
@@ -1040,7 +1067,7 @@ def _load_documents(
         frozen = _frozen_document(document, contexts, manifest["bundle_id"])
         documents.append(frozen)
         by_url[url] = frozen
-        condition_metadata[dataset_id] = _condition_entry(corpus)
+        condition_metadata[dataset_id] = _condition_entry(corpus, contexts)
         dataset_ids.add(dataset_id)
         summed_resource_count += document["resource_count"]
         dataset_id_digest.update(dataset_id.encode("ascii") + b"\n")
