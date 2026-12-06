@@ -7,6 +7,7 @@ import importlib
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 
@@ -46,6 +47,7 @@ _RUNTIME_DOCKER_CODES = frozenset(
         "inference_command_timeout",
         "inference_command_failed",
         "inference_gpu_ownership_blocked",
+        "inference_recorded_slot_holds_gpu",
         "inference_image_inspection_invalid",
         "inference_container_inventory_invalid",
         "inference_network_inventory_invalid",
@@ -54,6 +56,10 @@ _RUNTIME_DOCKER_CODES = frozenset(
         "inference_start_identity_changed",
     }
 )
+
+# The slot a GPU refusal names; equal to the inference owner's pattern, which
+# the failure path does not import.
+_INFERENCE_SLOT = re.compile(r"inference-[0-9a-f]{12}\Z")
 
 _GATEWAY_COMMANDS = frozenset(
     {"up-private", "prepare-gateway", "activate-gateway"}
@@ -314,6 +320,7 @@ def _lifecycle_error_policy(_owner):
 _NAMED_TARGETS = {
     "switch-gateway": ("switch_gateway", "recover", "recover"),
     "stop-inference": ("stop_inference", "slot", "inference"),
+    "stop-catalog": ("stop_catalog", "slot", "catalog"),
     "withdraw-dataset": ("withdraw_dataset", "dataset_id", "dataset_id"),
     "restore-dataset": ("restore_dataset", "dataset_id", "dataset_id"),
 }
@@ -325,7 +332,11 @@ def _withdrawal_error_policy(_owner):
     return withdrawals.WithdrawalError, withdrawals.ERROR_CODES
 
 
-def _teardown_error_policy(_owner):
+def _teardown_error_policy(owner):
+    if owner == "search.operations.deployment.catalog_stop":
+        from search.operations.deployment import catalog_stop
+
+        return catalog_stop.CatalogStopError, catalog_stop.ERROR_CODES
     from search.operations.deployment import teardown
 
     return teardown.TeardownError, teardown.ERROR_CODES
@@ -439,6 +450,10 @@ _ERROR_POLICIES = {
     ),
     "search.operations.lifecycle_errors": (None, _lifecycle_error_policy),
     "search.operations.deployment.teardown": (None, _teardown_error_policy),
+    "search.operations.deployment.catalog_stop": (
+        frozenset({"stop-catalog"}),
+        _teardown_error_policy,
+    ),
     # Staged-evidence readers in other commands raise the same fixed codes.
     "search.operations.deployment.images.staging": (
         None,
@@ -537,6 +552,13 @@ def _valid_catalog_diagnostic(error, candidate):
     return valid_failure_record(error.__dict__.get("catalog_diagnostic"))
 
 
+def _valid_slot_diagnostic(error, candidate):
+    if candidate != "inference_recorded_slot_holds_gpu":
+        return True
+    slot = error.__dict__.get("inference_slot_to_stop")
+    return type(slot) is str and _INFERENCE_SLOT.fullmatch(slot) is not None
+
+
 def _operator_error_code(error, command):
     error_type = type(error)
     owner = error_type.__module__
@@ -549,7 +571,11 @@ def _operator_error_code(error, command):
     if error_type is not canonical_type:
         return None
     candidate = _diagnostic_argument(error)
-    if candidate is None or not _valid_catalog_diagnostic(error, candidate):
+    if (
+        candidate is None
+        or not _valid_catalog_diagnostic(error, candidate)
+        or not _valid_slot_diagnostic(error, candidate)
+    ):
         return None
     return candidate if candidate in codes else None
 
@@ -838,6 +864,17 @@ def parser():
         "--inference",
         required=True,
         help="inference slot name under inference/",
+    )
+    stop = commands.add_parser(
+        "stop-catalog",
+        help=(
+            "stop one catalog slot that no release, gateway binding or "
+            "candidate uses; its containers, network, index data and "
+            "records stay"
+        ),
+    )
+    stop.add_argument(
+        "--catalog", required=True, help="catalog slot name under catalogs/"
     )
     commands.add_parser(
         "check-visibility",
@@ -1332,6 +1369,10 @@ def _failure_report(error, command):
         report["error_code"] = error_code
         if error_code == "catalog_admin_diagnostic_failed":
             report["catalog_diagnostic"] = error.__dict__["catalog_diagnostic"]
+        if error_code == "inference_recorded_slot_holds_gpu":
+            report["inference_slot_to_stop"] = error.__dict__[
+                "inference_slot_to_stop"
+            ]
     cause_code = _cause_code(error, error_code, command)
     if cause_code is not None:
         report["cause_code"] = cause_code

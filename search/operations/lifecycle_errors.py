@@ -20,6 +20,7 @@ ERROR_CODES = frozenset(
         "product_query_preparation_not_verified",
         "product_stage_catalog_hint_invalid",
         "product_runtime_epoch_invalid",
+        "product_inference_candidate_invalid",
     }
 )
 

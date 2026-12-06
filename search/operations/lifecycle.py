@@ -292,6 +292,7 @@ def status(config: ProductConfig):
         )
         operations = operation_receipts(store)
         from search.operations import withdrawals
+        from search.operations.deployment import catalog_stop
         from search.operations.deployment.images import staging
         from search.operations.deployment.restart import epoch
 
@@ -315,6 +316,7 @@ def status(config: ProductConfig):
             "runtime_epoch": runtime_epoch,
             "withdrawals": withdrawals.summary(store),
             "image_sources": staging.retained_sources(store),
+            "catalog_slots": catalog_stop.summary(store),
             "runtime_verified": False,
         }
 
@@ -1107,7 +1109,51 @@ def _build_images_locked(
         )
         _require_revision(source_revision, repo_root)
         _inactive_step(result, "images_staged")
-        return result
+        slot = _inference_slot(config, store, source_revision, result)
+        return {**result, "inference_slot": slot}
+
+
+def _recorded_inference_slot(store):
+    """Read the slot of the last completed ``start-inference``, if any."""
+    from search.operations.deployment import inference
+
+    try:
+        complete = store.read("inference-candidate.json")
+    except FileNotFoundError:
+        return None
+    project = complete.get("project") if type(complete) is dict else None
+    if type(project) is not str or not project.startswith(
+        inference.PROJECT_PREFIX
+    ):
+        raise ProductLifecycleError("product_inference_candidate_invalid")
+    slot = project.removeprefix(inference.PROJECT_PREFIX)
+    if inference.SLOT.fullmatch(slot) is None:
+        raise ProductLifecycleError("product_inference_candidate_invalid")
+    return slot
+
+
+def _inference_slot(config, store, source_revision, staged):
+    """Compare the inference slot of this revision with the recorded one.
+
+    ``build-images`` prints this before an outage: ``start-inference``
+    refuses a new slot while ``to_stop`` holds the GPUs, so the outage order
+    runs ``stop-inference`` on it first. Only records are read.
+    """
+    from search.operations.deployment import inference
+
+    planned = inference.planned_slot(
+        config,
+        source_revision,
+        staged["images"]["reranker"]["source_sha256"],
+    )
+    recorded = _recorded_inference_slot(store)
+    changed = planned != recorded
+    return {
+        "planned": planned,
+        "recorded": recorded,
+        "new_slot_required": changed,
+        "to_stop": recorded if changed else None,
+    }
 
 
 def prepare_query(config: ProductConfig, *, repo_root=ROOT, runner=None):
@@ -1549,6 +1595,28 @@ def stop_inference(
         slot=slot,
         docker_runner=docker_runner,
     )
+
+
+def stop_catalog(
+    config: ProductConfig, *, slot, repo_root=ROOT, docker_runner=None
+):
+    """Stop one catalog slot that no record uses; keep its data and records.
+
+    Every refusal comes before the operation receipt and changes nothing.
+    """
+    from search.operations.deployment import catalog_stop
+
+    source_revision = revision(repo_root)
+    with (
+        locked_state(config) as store,
+        catalog_stop.session(
+            config, store, slot, docker_runner=docker_runner
+        ) as stop,
+        operation(store, "stop-catalog", source_revision),
+    ):
+        report = stop.run()
+        _require_revision(source_revision, repo_root)
+        return report
 
 
 def retire_receipts(config: ProductConfig):

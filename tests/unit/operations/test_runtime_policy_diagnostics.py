@@ -121,6 +121,43 @@ class RuntimePolicyDiagnosticTests(unittest.TestCase):
                 self.fail("blocked ownership must stop inference")
         preflight.assert_called_once()
 
+    def test_recorded_slot_refusal_prints_only_a_valid_slot_name(self):
+        self.assertEqual(inference.SLOT.pattern, cli._INFERENCE_SLOT.pattern)
+        slot = "inference-0123456789ab"
+
+        def refusal(value):
+            error = InferenceError(inference.SLOT_HOLDS_GPU)
+            error.inference_slot_to_stop = value
+            return error
+
+        for command in COMMANDS:
+            with self.subTest(command=command):
+                report = self.invoke(
+                    ["--config", "/unused/product.json", command],
+                    error=refusal(slot),
+                )
+                self.assertEqual(
+                    {
+                        "schema_version": 1,
+                        "status": "failed",
+                        "code": "product_operation_failed",
+                        "error_type": "InferenceError",
+                        "active_changed": False,
+                        "error_code": inference.SLOT_HOLDS_GPU,
+                        "inference_slot_to_stop": slot,
+                    },
+                    report,
+                )
+
+        class SlotText(str):
+            pass
+
+        for value in (None, 7, SlotText(slot), slot + "\n", PRIVATE):
+            with self.subTest(value=value):
+                self.failure(refusal(value))
+        self.failure(InferenceError(inference.SLOT_HOLDS_GPU))
+        self.failure(refusal(slot), "build-images")
+
     def test_catalog_diagnostics_keep_existing_command_scope(self):
         for code in OWNERS[0][1]:
             for command in (

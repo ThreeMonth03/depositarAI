@@ -125,6 +125,40 @@ class FakeInferenceDocker:
         return subprocess.CompletedProcess(argv, 0, b"", b"")
 
 
+def previous_recipe():
+    """Plan the recipe of a checkout with another scope model pin."""
+    return mock.patch("search.model_policy.SCOPE_MODEL_DIGEST", "e" * 64)
+
+
+class ProjectDocker(FakeInferenceDocker):
+    """List containers and networks per Compose project, as Docker does."""
+
+    def __call__(self, argv, *, timeout, environment):
+        arguments = argv[5:]
+        if arguments[0] != "ps" and arguments[:2] != ["network", "ls"]:
+            return super().__call__(
+                argv, timeout=timeout, environment=environment
+            )
+        project = arguments[-1].rsplit("=", 1)[-1].removesuffix("_")
+        everything = self.containers, self.networks
+        self.containers = [
+            row
+            for row in everything[0]
+            if row["Config"]["Labels"]["com.docker.compose.project"] == project
+        ]
+        self.networks = [
+            row
+            for row in everything[1]
+            if row["Name"].startswith(project + "_")
+        ]
+        try:
+            return super().__call__(
+                argv, timeout=timeout, environment=environment
+            )
+        finally:
+            self.containers, self.networks = everything
+
+
 @unittest.skipIf(
     os.geteuid() == 0, "production inference operator requires non-root"
 )
@@ -142,6 +176,9 @@ class PrivateInferenceTests(unittest.TestCase):
         self.docker = FakeInferenceDocker(base)
         self.gpu_calls = []
         self.gpu_callback = None
+        # Container IDs whose GPU processes the host runs; None skips the
+        # ownership comparison.
+        self.gpu_holders = None
         self.model_bytes = {}
         pins = {}
         for model in ("fixture-scope:8b", "fixture-planner:20b"):
@@ -194,6 +231,10 @@ class PrivateInferenceTests(unittest.TestCase):
         self.gpu_calls.append(allowed)
         if self.gpu_callback:
             self.gpu_callback(allowed)
+        if self.gpu_holders is not None and self.gpu_holders != {
+            proof.container_id for proof in allowed
+        }:
+            return {"status": "blocked", "code": "unknown_compute_pid"}
         return {
             "schema_version": 1,
             "status": "ok",
@@ -549,6 +590,77 @@ class PrivateInferenceTests(unittest.TestCase):
         self.assertEqual(
             [], list((self.config.state_root / "inference").iterdir())
         )
+
+    def start_previous_recipe(self):
+        """Start a slot of another recipe, then plan the current one.
+
+        A different scope model pin changes the recipe as a changed reranker
+        source does: the planned slot differs while the first holds the GPUs.
+        """
+        self.docker = ProjectDocker(self.fixture)
+        with previous_recipe():
+            first = self.invoke()
+        self.gpu_holders = set(first["container_ids"].values())
+        self.docker.calls.clear()
+        self.gpu_calls.clear()
+        return first["project"].removeprefix("depositar-ai-")
+
+    def test_new_recipe_names_the_recorded_slot_holding_the_gpus(self):
+        recorded = self.start_previous_recipe()
+        with self.assertRaisesRegex(
+            inference.InferenceError, "^inference_recorded_slot_holds_gpu$"
+        ) as raised:
+            self.invoke()
+        self.assertEqual(recorded, raised.exception.inference_slot_to_stop)
+        self.assertEqual([recorded], [self.slot().name])
+        self.assertEqual([], self.commands("compose"))
+        self.assertEqual([0, 3], [len(allowed) for allowed in self.gpu_calls])
+        # The same recipe still reuses its slot without a new code.
+        with previous_recipe():
+            self.assertTrue(self.invoke()["runtime_reused"])
+
+    def test_build_images_notice_names_the_slots_start_inference_uses(self):
+        from search.operations import lifecycle
+
+        recorded = self.start_previous_recipe()
+        staged = self.fixture.invoke()
+        with locked_state(self.config) as store:
+            notice = lifecycle._inference_slot(
+                self.config, store, self.revision, staged
+            )
+        self.assertEqual(recorded, notice["to_stop"])
+        with self.assertRaises(inference.InferenceError) as raised:
+            self.invoke()
+        self.assertEqual(recorded, raised.exception.inference_slot_to_stop)
+        # What stop-inference leaves: no containers and a retired record.
+        self.docker.containers, self.docker.networks = [], []
+        self.gpu_holders = None
+        state = self.config.state_root
+        (state / "inference" / recorded).rename(self.fixture.root / "retired")
+        (state / "inference-candidate.json").unlink()
+        self.assertFalse(self.invoke()["runtime_reused"])
+        self.assertEqual(notice["planned"], self.slot().name)
+
+    def test_unknown_gpu_holder_keeps_the_generic_ownership_code(self):
+        recorded = self.start_previous_recipe()
+        running = self.docker.containers
+        for case, containers, holders in (
+            ("beside the slot", running, self.gpu_holders | {"f" * 64}),
+            ("after the slot stopped", [], {"f" * 64}),
+        ):
+            with self.subTest(case=case):
+                self.docker.containers = containers
+                self.gpu_holders = holders
+                with self.assertRaisesRegex(
+                    inference.InferenceError,
+                    "^inference_gpu_ownership_blocked$",
+                ) as raised:
+                    self.invoke()
+                self.assertNotIn(
+                    "inference_slot_to_stop", vars(raised.exception)
+                )
+                self.assertEqual([recorded], [self.slot().name])
+        self.assertEqual([], self.commands("compose"))
 
     def test_changed_start_pid_or_container_blocks_gpu_allowance(
         self,

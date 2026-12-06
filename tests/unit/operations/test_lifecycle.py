@@ -23,6 +23,15 @@ from search.operations.state import locked_state, operation
 REVISION = "a" * 40
 
 
+def staged_images(reranker_source_sha256="c" * 64):
+    """Return the part of an image-staging result build-images reads."""
+    return {
+        "status": "images_staged",
+        "active_changed": False,
+        "images": {"reranker": {"source_sha256": reranker_source_sha256}},
+    }
+
+
 def dataset():
     return {
         "id": "00000000-0000-4000-8000-000000000001",
@@ -636,7 +645,7 @@ class ProductLifecycleTests(unittest.TestCase):
                     "status"
                 ],
             )
-            return {"status": "images_staged", "active_changed": False}
+            return staged_images()
 
         with patch.object(
             image_staging, "stage_product_images", side_effect=stage
@@ -648,6 +657,79 @@ class ProductLifecycleTests(unittest.TestCase):
         self.assertIsNone(state["active_release"])
         self.assertEqual("build-images", state["operations"][0]["operation"])
         self.assertEqual("staged", state["operations"][0]["status"])
+
+    def build_inference_slot(self, reranker_source_sha256):
+        from search.operations.deployment.images import staging
+
+        with patch.object(
+            staging,
+            "stage_product_images",
+            return_value=staged_images(reranker_source_sha256),
+        ):
+            return lifecycle.build_images(self.config)["inference_slot"]
+
+    def record_inference(self, project):
+        with locked_state(self.config, create=True) as store:
+            store.write(
+                "inference-candidate.json", {"project": project}, replace=True
+            )
+
+    def test_build_images_names_the_inference_slot_an_outage_stops(self):
+        from search.operations.deployment import inference
+
+        current = inference.planned_slot(self.config, REVISION, "c" * 64)
+        changed = inference.planned_slot(self.config, REVISION, "d" * 64)
+        self.assertNotEqual(current, changed)
+        self.assertEqual(
+            {
+                "planned": current,
+                "recorded": None,
+                "new_slot_required": True,
+                "to_stop": None,
+            },
+            self.build_inference_slot("c" * 64),
+        )
+        self.record_inference("depositar-ai-" + current)
+        self.assertEqual(
+            {
+                "planned": current,
+                "recorded": current,
+                "new_slot_required": False,
+                "to_stop": None,
+            },
+            self.build_inference_slot("c" * 64),
+        )
+        # A changed reranker source plans another slot; the recorded one
+        # still holds the GPUs until stop-inference.
+        self.assertEqual(
+            {
+                "planned": changed,
+                "recorded": current,
+                "new_slot_required": True,
+                "to_stop": current,
+            },
+            self.build_inference_slot("d" * 64),
+        )
+
+    def test_build_images_refuses_an_invalid_inference_record(self):
+        for project in (
+            "inference-0123456789ab",
+            "depositar-ai-release-0123456789ab",
+            "depositar-ai-inference-0123456789ab/..",
+            None,
+        ):
+            with self.subTest(project=project):
+                self.record_inference(project)
+                with self.assertRaisesRegex(
+                    lifecycle.ProductLifecycleError,
+                    "^product_inference_candidate_invalid$",
+                ):
+                    self.build_inference_slot("c" * 64)
+        operations = lifecycle.status(self.config)["operations"]
+        self.assertEqual(
+            {("build-images", "failed")},
+            {(row["operation"], row["status"]) for row in operations},
+        )
 
     def test_prepare_secrets_reuses_private_key_without_metadata(
         self,
@@ -1252,10 +1334,7 @@ class ProductLifecycleTests(unittest.TestCase):
             patch.object(
                 staging,
                 "stage_product_images",
-                return_value={
-                    "status": "images_staged",
-                    "active_changed": False,
-                },
+                return_value=staged_images(),
             ) as stage,
         ):
             self.assertEqual(
