@@ -34,6 +34,8 @@ class WebSettings:
     access_mode: str = "private"
     trace_root: Path | None = None
     trace_limits: TraceLimits = field(default_factory=TraceLimits)
+    session_redis_host: str | None = None
+    session_redis_password_file: Path | None = None
 
     def __post_init__(self):
         validate_origin(self.origin, access_mode=self.access_mode)
@@ -70,6 +72,7 @@ class WebSettings:
     @classmethod
     def from_environment(cls):
         upstream_ca_file = os.environ.get("WEB_UPSTREAM_CA_FILE")
+        session_password = os.environ.get("WEB_SESSION_REDIS_PASSWORD_FILE")
         return cls(
             os.environ["WEB_ORIGIN"],
             os.environ["WEB_UPSTREAM"],
@@ -90,6 +93,10 @@ class WebSettings:
                 else None
             ),
             trace_limits=_trace_limits(),
+            session_redis_host=os.environ.get("WEB_SESSION_REDIS_HOST"),
+            session_redis_password_file=(
+                Path(session_password) if session_password else None
+            ),
         )
 
 

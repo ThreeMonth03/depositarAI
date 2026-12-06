@@ -1,0 +1,440 @@
+"""Private release sessions with absolute expiry and fenced Redis commits."""
+
+from contextlib import asynccontextmanager
+from dataclasses import replace
+import hashlib
+import secrets
+from typing import Annotated
+import zlib
+
+from pydantic import Field
+from redis.asyncio import Redis
+from redis.backoff import NoBackoff
+from redis.exceptions import RedisError
+from redis.retry import Retry
+
+from search.api.conversation.contract import OverviewRequest, SearchState
+from search.api.shared.schemas import StrictModel
+from search.serialization import strict_json
+from search.web.session_limits import (
+    MAX_SESSION_STATE_BYTES,
+    MAX_SNAPSHOT_BYTES,
+    SESSION_CAPACITY,
+    SNAPSHOT_CAPACITY,
+    SNAPSHOT_TTL_SECONDS,
+)
+from search.web.sessions import CommittedTurn, Session, SessionError, Sessions
+
+
+KEY_PREFIX = "depositar:session:"
+SCHEMA = 2
+SNAPSHOT_QUEUE = KEY_PREFIX + "snapshots"
+# The turn client caps upstream JSON at 1 MiB. Leave room for the BFF envelope
+# while also bounding allocations when replaying a compressed snapshot.
+MAX_SNAPSHOT_JSON_BYTES = 2 * 1024**2
+# Longer than the BFF's upstream turn deadline. An abandoned turn releases
+# its claim after this interval, and only the current claimant can commit.
+TURN_LEASE_SECONDS = 150
+CAS_ATTEMPTS = 4
+
+_CREATE = """
+local now = redis.call('TIME')
+local ms = now[1] * 1000 + math.floor(now[2] / 1000)
+local expiry = ms + tonumber(ARGV[2])
+if redis.call('GET', KEYS[1]) then return 2 end
+for i = 2, #KEYS do
+    redis.call('ZREMRANGEBYSCORE', KEYS[i], '-inf', ms)
+    if redis.call('ZCARD', KEYS[i]) >= tonumber(ARGV[i + 1]) then
+        return 0
+    end
+end
+for i = 2, #KEYS do
+    redis.call('ZADD', KEYS[i], expiry, KEYS[1])
+    redis.call('PEXPIREAT', KEYS[i], expiry, 'NX')
+    redis.call('PEXPIREAT', KEYS[i], expiry, 'GT')
+end
+redis.call('SET', KEYS[1], ARGV[1], 'PXAT', expiry)
+return 1
+"""
+
+_CLAIM = """
+if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
+local ttl = math.min(redis.call('PTTL', KEYS[1]), tonumber(ARGV[3]))
+if ttl <= 0 then return 0 end
+if redis.call('SET', KEYS[2], ARGV[2], 'NX', 'PX', ttl) then
+    return 1
+end
+return 2
+"""
+
+_UPDATE = """
+if ARGV[3] ~= '' and redis.call('GET', KEYS[2]) ~= ARGV[3] then
+    return -1
+end
+if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
+redis.call('SET', KEYS[1], ARGV[2], 'XX', 'KEEPTTL')
+return 1
+"""
+
+_RELEASE = """
+if redis.call('GET', KEYS[1]) == ARGV[1] then
+    redis.call('DEL', KEYS[1])
+end
+"""
+
+_READ_TURN = """
+return {redis.call('GET', KEYS[1]), redis.call('GET', KEYS[2])}
+"""
+
+_SAVE_SNAPSHOT = """
+local ttl = math.min(redis.call('PTTL', KEYS[1]), tonumber(ARGV[3]))
+if ttl <= 0 or redis.call('GET', KEYS[2]) ~= ARGV[1] then return 0 end
+while redis.call('LLEN', KEYS[3]) >= tonumber(ARGV[4]) do
+    redis.call('DEL', redis.call('RPOP', KEYS[3]))
+end
+-- Reserve a slot first so even an error in SET cannot leave an uncounted key.
+redis.call('LPUSH', KEYS[3], KEYS[4])
+redis.call('SET', KEYS[4], ARGV[2], 'PX', ttl)
+return 1
+"""
+
+_CLEAR = """
+if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
+if ARGV[2] == '1' and redis.call('GET', KEYS[2]) then return 2 end
+redis.call('DEL', KEYS[1], KEYS[2])
+for i = 3, #KEYS do
+    redis.call('ZREM', KEYS[i], KEYS[1])
+end
+return 1
+"""
+
+
+Digest = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+TurnId = Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]
+
+
+class _RecordIdentity(StrictModel):
+    owner: Digest | None
+    network: Digest | None
+
+
+class _Record(_RecordIdentity):
+    schema_version: int
+    state: SearchState
+    pending: str | None = Field(max_length=512)
+    version: int = Field(ge=0, le=20)
+    overview: OverviewRequest | None
+    overview_version: int | None
+    client: TurnId
+    last_attempt: TurnId | None
+    snapshot_id: TurnId | None
+
+
+def _encode(session):
+    value = (
+        _Record(
+            schema_version=SCHEMA,
+            owner=session.owner,
+            network=session.network,
+            state=session.state,
+            pending=session.pending,
+            version=session.version,
+            overview=session.overview,
+            overview_version=session.overview_version,
+            client=session.client,
+            last_attempt=session.last_attempt,
+            snapshot_id=session.snapshot_id,
+        )
+        .model_dump_json()
+        .encode()
+    )
+    if len(value) > MAX_SESSION_STATE_BYTES:
+        raise ValueError("session state exceeds its reserved size")
+    return value
+
+
+def _decode(raw):
+    try:
+        record = _Record.model_validate(strict_json(raw))
+        if record.schema_version != SCHEMA:
+            raise ValueError("incompatible session schema")
+        value = {key: item for key, item in record if key != "schema_version"}
+        return Session(expires=0, **value)
+    except (ValueError, TypeError, RecursionError):
+        raise SessionError(410, "session_expired") from None
+
+
+class RedisSessions(Sessions):
+    """Share committed private-release sessions between BFF processes.
+
+    Redis owns expiry and admission indexes. Compare-and-set updates keep
+    overview consumption independent of a running turn. Turn claim IDs
+    fence late workers, including after expiry, reset or lease loss.
+    """
+
+    def __init__(self, host, password, *, port=6379, **limits):
+        super().__init__(**limits)
+        if self.capacity > SESSION_CAPACITY:
+            raise ValueError("session capacity exceeds the Redis reservation")
+        self._client_secret = password.encode("ascii")
+        self.redis = Redis(
+            host=host,
+            port=port,
+            username="sessions",
+            password=password,
+            protocol=2,
+            socket_connect_timeout=2,
+            socket_timeout=2,
+            retry=Retry(NoBackoff(), 0),
+            max_connections=32,
+        )
+
+    async def _call(self, *command):
+        try:
+            return await self.redis.execute_command(*command)
+        except RedisError:
+            raise SessionError(503, "session_store_unavailable") from None
+
+    async def _script(self, script, keys, *args):
+        return await self._call("EVAL", script, len(keys), *keys, *args)
+
+    @staticmethod
+    def _key(token):
+        digest = hashlib.sha256(token.encode("latin-1")).hexdigest()
+        return KEY_PREFIX + "record:" + digest
+
+    def _identity(self, owner):
+        return None if owner is None else self._digest("identity:" + owner)
+
+    def _indexes(self, session):
+        indexes = {KEY_PREFIX + "live": self.capacity}
+        if session.owner is not None:
+            indexes[KEY_PREFIX + "owner:" + session.owner] = (
+                self.owner_capacity
+            )
+        if session.network is not None:
+            indexes[KEY_PREFIX + "network:" + session.network] = (
+                self.network_capacity
+            )
+        return indexes
+
+    async def open(self, owner, *, network=None, capture=False, **_options):
+        if capture:
+            raise SessionError(503, "capture_unavailable")
+        session = Session(
+            expires=0,
+            owner=self._identity(owner),
+            network=None
+            if network is None
+            else self._digest("cap:" + network),
+        )
+        indexes = self._indexes(session)
+        for _ in range(CAS_ATTEMPTS):
+            token = secrets.token_urlsafe(32)
+            status = await self._script(
+                _CREATE,
+                [self._key(token), *indexes],
+                _encode(session),
+                self.ttl * 1000,
+                *indexes.values(),
+            )
+            if status == 0:
+                raise SessionError(429, "session_capacity")
+            if status == 1:
+                return token, session
+        raise SessionError(503, "session_store_unavailable")
+
+    def _owned(self, raw, owner):
+        if raw is not None:
+            session = _decode(raw)
+            if session.owner == self._identity(owner):
+                return session
+        raise SessionError(410, "session_expired")
+
+    async def _load(self, key, owner):
+        raw = await self._call("GET", key)
+        return raw, self._owned(raw, owner)
+
+    async def read(self, token, owner):
+        return (await self._load(self._key(token), owner))[1]
+
+    async def reconcile(self, token, owner, version, attempt):
+        key = self._key(token)
+        raw, claim = await self._script(_READ_TURN, [key, key + ":turn"])
+        session = self._owned(raw, owner)
+        committed = session.reconcile(version, attempt, busy=claim is not None)
+        if not committed or session.snapshot_id is None:
+            return session, committed, None
+        reply = await self._read_snapshot(key, session.snapshot_id)
+        if reply is None and claim == session.snapshot_id.encode():
+            # The state is durable. Give the committing worker time to
+            # publish the optional snapshot before reporting it missing.
+            raise SessionError(429, "busy")
+        return session, committed, reply
+
+    @staticmethod
+    def _snapshot_key(key, snapshot_id):
+        return f"{key}:reply:{snapshot_id}"
+
+    async def _read_snapshot(self, key, snapshot_id):
+        try:
+            raw = await self._call("GET", self._snapshot_key(key, snapshot_id))
+            if raw is None or len(raw) > MAX_SNAPSHOT_BYTES:
+                return None
+            stream = zlib.decompressobj()
+            data = stream.decompress(raw, MAX_SNAPSHOT_JSON_BYTES + 1)
+            if (
+                not stream.eof
+                or stream.unused_data
+                or len(data) > MAX_SNAPSHOT_JSON_BYTES
+            ):
+                return None
+            return CommittedTurn.model_validate(strict_json(data))
+        except (SessionError, ValueError, RecursionError, zlib.error):
+            return None
+
+    async def _save_snapshot(self, key, reply, claim):
+        if reply is None:
+            return
+        try:
+            raw = reply.model_dump_json().encode()
+            if len(raw) > MAX_SNAPSHOT_JSON_BYTES:
+                return
+            packed = zlib.compress(raw, level=1)
+            if len(packed) > MAX_SNAPSHOT_BYTES:
+                return
+            await self._script(
+                _SAVE_SNAPSHOT,
+                [
+                    key,
+                    key + ":turn",
+                    SNAPSHOT_QUEUE,
+                    self._snapshot_key(key, claim),
+                ],
+                claim,
+                packed,
+                SNAPSHOT_TTL_SECONDS * 1000,
+                SNAPSHOT_CAPACITY,
+            )
+        except (SessionError, ValueError, RecursionError, zlib.error):
+            pass
+
+    async def _read_identity(self, key, owner):
+        raw = await self._call("GET", key)
+        if raw is None:
+            return None
+        # Owner and network form the stable envelope even when the state
+        # schema changes, so reset also revokes tokens from older releases.
+        try:
+            value = strict_json(raw)
+            identity = _RecordIdentity(
+                owner=value["owner"], network=value["network"]
+            )
+        except (ValueError, TypeError, KeyError, RecursionError):
+            return None
+        if identity.owner == self._identity(owner):
+            return raw, Session(expires=0, **identity.model_dump())
+        return None
+
+    async def clear(self, token, owner, withdraw):
+        key = self._key(token)
+        for _ in range(CAS_ATTEMPTS):
+            found = await self._read_identity(key, owner)
+            if found is None:
+                return None
+            raw, session = found
+            status = await self._script(
+                _CLEAR,
+                [key, key + ":turn", *self._indexes(session)],
+                raw,
+                "1" if owner is not None else "0",
+            )
+            if status == 2:
+                raise SessionError(429, "session_busy")
+            if status == 1:
+                return withdraw(session)
+        raise SessionError(409, "session_changed")
+
+    async def _claim(self, key, owner, version, claim):
+        for _ in range(CAS_ATTEMPTS):
+            raw, session = await self._load(key, owner)
+            self.check_turn(session, version)
+            status = await self._script(
+                _CLAIM,
+                [key, key + ":turn"],
+                raw,
+                claim,
+                TURN_LEASE_SECONDS * 1000,
+            )
+            if status == 2:
+                raise SessionError(429, "session_busy")
+            if status == 1:
+                return session
+        raise SessionError(409, "session_changed")
+
+    async def _update(self, key, raw, value, claim=""):
+        return await self._script(
+            _UPDATE, [key, key + ":turn"], raw, _encode(value), claim
+        )
+
+    async def _commit(self, key, owner, version, session, claim):
+        for _ in range(CAS_ATTEMPTS):
+            raw, latest = await self._load(key, owner)
+            if latest.version != version:
+                break
+            status = await self._update(key, raw, session, claim)
+            if status == -1:
+                break
+            if status == 1:
+                return
+        raise SessionError(409, "session_changed")
+
+    @asynccontextmanager
+    async def turn(self, token, version, owner):
+        key, claim = self._key(token), secrets.token_hex(16)
+        session = await self._claim(key, owner, version, claim)
+        committed = False
+        try:
+            yield session
+            if session.version != version:
+                session.snapshot_id = claim if session.last_turn else None
+                await self._commit(key, owner, version, session, claim)
+                committed = True
+                await self._save_snapshot(key, session.last_turn, claim)
+        finally:
+            try:
+                await self._script(_RELEASE, [key + ":turn"], claim)
+            except SessionError:
+                if not committed:
+                    raise
+
+    async def _take_overview(self, key, owner, version):
+        for _ in range(CAS_ATTEMPTS):
+            raw, session = await self._load(key, owner)
+            if session.overview_version != version or session.overview is None:
+                break
+            if await self._update(key, raw, replace(session, overview=None)):
+                return session
+        raise SessionError(409, "overview_unavailable")
+
+    async def _restore_overview(self, key, owner, session):
+        raw, latest = await self._load(key, owner)
+        if latest.version == session.overview_version:
+            await self._update(
+                key, raw, replace(latest, overview=session.overview)
+            )
+
+    @asynccontextmanager
+    async def overview(self, token, owner, version):
+        key = self._key(token)
+        session = await self._take_overview(key, owner, version)
+        yield session
+        # The upstream only leaves this populated when it refused admission.
+        if session.overview is not None:
+            await self._restore_overview(key, owner, session)
+
+    async def check(self):
+        await self._call("PING")
+
+    async def close(self):
+        await self.redis.aclose()
