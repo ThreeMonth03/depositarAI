@@ -39,6 +39,7 @@ NEUTRAL_PARENTS = {"search", "search.api", "search.api.shared"}
 # Python 3.9, which predates sys.stdlib_module_names.
 PRIMITIVE_STDLIB = {
     "__future__",
+    "asyncio",
     "contextlib",
     "dataclasses",
     "json",

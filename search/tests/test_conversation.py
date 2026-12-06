@@ -21,6 +21,7 @@ from search.api.conversation.contract import (
     model_plan_schema,
 )
 from search.api.conversation.engine import (
+    TURN_DEADLINE_S,
     ConversationEngine,
     has_bare_recent,
     has_spatial_constraint,
@@ -668,6 +669,34 @@ class ConversationHTTPTests(unittest.TestCase):
             self.assertEqual(engine.slots.used, 0)
 
         asyncio.run(run())
+
+    def test_turn_deadline_counts_from_arrival_including_its_wait(self):
+        deadlines = []
+        original = asyncio.timeout_at
+
+        def recorded(when):
+            deadlines.append(when)
+            return original(when)
+
+        async def run():
+            engine = ConversationEngine(self.settings, self.backend)
+            loop = asyncio.get_running_loop()
+            async with engine.slots.claim("a" * 64):
+                arrived = loop.time()
+                task = asyncio.create_task(
+                    engine.turn(TurnRequest(query="氣候"), "wait", "b" * 64)
+                )
+                await asyncio.sleep(0.05)
+            result = await asyncio.wait_for(task, 2)
+            return arrived, result
+
+        with patch(
+            "search.api.conversation.engine.asyncio.timeout_at", recorded
+        ):
+            arrived, result = asyncio.run(run())
+        self.assertEqual("ok", result.status)
+        self.assertGreaterEqual(result.timing_ms["queue"], 40)
+        self.assertLess(deadlines[0] - arrived, TURN_DEADLINE_S + 0.04)
 
     def test_scope_latest_query_not_silently_truncated(self):
         query = "最新" * 256

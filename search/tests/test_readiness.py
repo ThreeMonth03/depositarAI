@@ -11,7 +11,7 @@ from unittest.mock import Mock, call, patch
 from search.api.shared import catalog
 from search.api.shared.admission import Busy
 from search.api.shared.backend import BackendFailure
-from search.api.shared.readiness import BackendReadiness
+from search.api.shared.readiness import BackendReadiness, CACHE_SECONDS
 from search.api.shared.config import Settings
 from search.api import worker
 from search.model_policy import PLANNER_MODEL, PLANNER_MODEL_DIGEST
@@ -83,11 +83,49 @@ class ReadinessTests(unittest.IsolatedAsyncioTestCase):
         self.backend.result = {"ready": True, "documents": 5}
         self.assertTrue((await self.readiness.check())["ready"])
 
-    async def test_overload_does_not_queue_or_run_backend(self):
-        async with self.readiness.slots.claim():
-            with self.assertRaises(Busy):
-                await self.readiness.check()
+    async def test_overload_waits_briefly_then_does_not_run_backend(self):
+        with patch("search.api.shared.readiness.WAIT_SECONDS", 0.01):
+            async with self.readiness.slots.claim():
+                with self.assertRaises(Busy):
+                    await self.readiness.check()
         self.assertEqual([], self.backend.calls)
+        self.assertEqual([], list(self.readiness.slots._first))
+
+    async def test_check_runs_after_the_running_turn_and_shares_its_result(
+        self,
+    ):
+        release, entered = asyncio.Event(), asyncio.Event()
+
+        async def turn():
+            async with self.readiness.slots.claim("a"):
+                entered.set()
+                await release.wait()
+
+        running = asyncio.create_task(turn())
+        await asyncio.wait_for(entered.wait(), 2)
+        waiting = asyncio.create_task(self.readiness.check())
+        await asyncio.sleep(0)
+        self.assertEqual([], self.backend.calls)
+        release.set()
+        self.assertTrue((await asyncio.wait_for(waiting, 2))["ready"])
+        await running
+        # A check queued behind another one reuses its fresh result.
+        second_release = asyncio.Event()
+        original = self.backend.call
+
+        async def held(*args):
+            await second_release.wait()
+            return await original(*args)
+
+        self.tick = CACHE_SECONDS
+        self.backend.call = held
+        first = asyncio.create_task(self.readiness.check())
+        await asyncio.sleep(0)
+        second = asyncio.create_task(self.readiness.check())
+        await asyncio.sleep(0)
+        second_release.set()
+        await asyncio.wait_for(asyncio.gather(first, second), 2)
+        self.assertEqual(2, len(self.backend.calls))
 
     async def test_optional_reranker_failure_not_misreported(self):
         self.backend.result["reranker_ready"] = False
