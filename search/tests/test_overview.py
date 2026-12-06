@@ -223,6 +223,120 @@ class CheckedSentenceTests(unittest.TestCase):
                     ),
                 )
 
+    def test_format_aliases_use_the_cited_list_in_either_language(self):
+        datasets = [
+            model_input(
+                title="珊瑚礁魚類",
+                formats=["網址", "ｃＳｖ", "可攜式文件格式"],
+            ),
+            model_input(
+                title="珊瑚礁魚類", description="網址與可攜式文件格式"
+            ),
+        ]
+        for text in (
+            "珊瑚礁魚類提供 URL 與逗號分隔值格式。",
+            "珊瑚礁魚類格式為 Comma-Separated Values 及 PDF。",
+            "珊瑚礁魚類提供網址與 Portable Document Format。",
+        ):
+            with self.subTest(text=text):
+                supported, unsupported = sentence(text, 1), sentence(text, 2)
+                self.assertEqual(
+                    [supported],
+                    overview.checked_sentences(
+                        {"sentences": [supported, unsupported]}, datasets
+                    ),
+                )
+
+    def test_format_names_inside_other_labels_do_not_count_as_offered(self):
+        datasets = [
+            model_input(
+                title="測站",
+                formats=["XLSX (converted from CSV)", "converted from JSON"],
+            )
+        ]
+        claims = [
+            sentence("測站提供 CSV。", 1),
+            sentence("測站提供 JSON。", 1),
+            sentence("測站提供 XLSX。", 1),
+        ]
+        self.assertEqual(
+            [], overview.checked_sentences({"sentences": claims}, datasets)
+        )
+
+    def test_format_labels_accept_file_words_annotations_and_types(self):
+        for label, name in (
+            ("CSV file", "CSV"),
+            ("csv (utf-8)", "CSV"),
+            ("．ＣＳＶ檔案", "CSV"),
+            ("CSV (UTF-8) 格式", "CSV"),
+            ("Shapefile (ZIP)", "ZIP"),
+            ("image/heic", "HEIC"),
+            ("application/vnd.rar", "RAR"),
+            ("application/x-7z-compressed", "7Z"),
+            ("video/mp4", "MP4"),
+            ("audio/x-wav", "WAV"),
+        ):
+            with self.subTest(label=label):
+                dataset = model_input(title="測站", formats=[label])
+                claim = sentence(f"測站提供{name}。", 1)
+                unsupported = sentence("測站提供PDF。", 1)
+                self.assertEqual(
+                    [claim],
+                    overview.checked_sentences(
+                        {"sentences": [claim, unsupported]}, [dataset]
+                    ),
+                )
+
+    def test_format_annotations_require_a_known_encoding_or_wrapper(self):
+        claim = sentence("測站提供CSV。", 1)
+        for label, supported in (
+            ("CSV (not supported)", False),
+            ("CSV (converted to Parquet)", False),
+            ("CSV (UTF-8 compatible)", False),
+            ("CSV (not supported) (UTF-8)", False),
+            ("CSV (UTF-8) file", True),
+            ("CSV file (Big5)", True),
+            ("CSV (ZIP)", False),
+        ):
+            with self.subTest(label=label):
+                dataset = model_input(title="測站", formats=[label])
+                self.assertEqual(
+                    [claim] if supported else [],
+                    overview.checked_sentences(
+                        {"sentences": [claim]}, [dataset]
+                    ),
+                )
+
+    def test_link_words_require_format_evidence_only_in_format_context(self):
+        for text, is_format in (
+            ("雨量觀測可由網址下載。", False),
+            ("雨量觀測的CSV檔可由網址下載。", False),
+            ("雨量觀測提供CSV，網址可用於下載。", False),
+            ("Rainfall can be downloaded from the URL.", False),
+            ("雨量觀測提供網址格式。", True),
+            ("雨量觀測格式：網址。", True),
+            ("雨量觀測格式為 CSV、網址。", True),
+            ("Rainfall is available in CSV, URL.", True),
+            ("Rainfall is available in URL format.", True),
+        ):
+            for offered in (["CSV"], ["CSV", "URL"]):
+                with self.subTest(text=text, offered=offered):
+                    claim = sentence(text, 1)
+                    dataset = model_input(
+                        title="雨量觀測 Rainfall",
+                        description=text,
+                        formats=offered,
+                    )
+                    expected = (
+                        [claim] if not is_format or "URL" in offered else []
+                    )
+                    self.assertEqual(
+                        expected,
+                        overview.checked_sentences(
+                            {"sentences": [claim]}, [dataset]
+                        ),
+                    )
+
     def test_exclusive_or_negative_format_claims_are_dropped(self):
         # Every format named here is listed; the claim alone drops each one.
         for text in (
@@ -240,6 +354,31 @@ class CheckedSentenceTests(unittest.TestCase):
         ):
             with self.subTest(text=text):
                 self.assertEqual([], self.check(sentence(text, 2)))
+
+    def test_format_aliases_do_not_allow_negative_or_exclusive_claims(self):
+        dataset = model_input(
+            title="珊瑚礁魚類",
+            description=(
+                "Coral fish counts offer neither CSV nor URL."
+                "珊瑚礁魚類未提供檔案。"
+            ),
+            formats=["網址", "CSV"],
+        )
+        for text in (
+            "珊瑚礁魚類無「網址」。",
+            "珊瑚礁魚類僅提供：逗號分隔值。",
+            "珊瑚礁魚類未提供網址。",
+            "Coral fish counts do not come in comma-separated values.",
+            "Coral fish counts have no URL.",
+            "Coral fish counts offer neither CSV nor URL.",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(
+                    [],
+                    overview.checked_sentences(
+                        {"sentences": [sentence(text, 1)]}, [dataset]
+                    ),
+                )
 
     def test_limit_words_outside_a_format_claim_are_kept(self):
         for text in (

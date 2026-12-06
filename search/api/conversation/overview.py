@@ -126,26 +126,93 @@ _NUMBER = re.compile(r"\d+(?:\.\d+)?")
 _COMPLETE = re.compile(r"[。．.！!？?）)」』]$")
 _HAN = re.compile(r"[\u3400-\u9fff\U00020000-\U0003ffff]")
 _UNIT = re.compile(f"{_HAN.pattern}+|{_LATIN.pattern}")
-# Format names are the literal-extension vocabulary, bounded by ASCII letters
-# and digits so "為CSV" matches and "GeoJSON" never reads as JSON.
-_FORMAT_NAME = re.compile(
-    r"(?<![a-z0-9])(%s)(?![a-z0-9])"
-    % "|".join(sorted(EXTENSION_FORMATS, key=len, reverse=True)),
-    re.IGNORECASE,
+# Bound English names by ASCII letters and digits so 為CSV matches and
+# GeoJSON never reads as JSON. Match longer aliases first.
+_FORMAT_NAMES = {
+    **EXTENSION_FORMATS,
+    "逗號分隔值": "CSV",
+    "逗號分隔文字檔": "CSV",
+    "comma-separated values": "CSV",
+    "comma separated values": "CSV",
+    "text/csv": "CSV",
+    "image/heic": "HEIC",
+    "application/vnd.rar": "RAR",
+    "application/x-7z-compressed": "7Z",
+    "video/mp4": "MP4",
+    "audio/x-wav": "WAV",
+    "可攜式文件格式": "PDF",
+    "portable document format": "PDF",
+    "application/pdf": "PDF",
+    "javascript object notation": "JSON",
+    "javascript 物件表示法": "JSON",
+    "application/json": "JSON",
+    "shapefile": "SHP",
+    "esri shapefile": "SHP",
+    "url": "URL",
+    "網址": "URL",
+    "uniform resource locator": "URL",
+}
+_FORMAT_PATTERN = r"(?<![a-z0-9])(?:%s)(?![a-z0-9])" % "|".join(
+    re.escape(name).replace(r"\ ", r"\s+")
+    for name in sorted(_FORMAT_NAMES, key=len, reverse=True)
 )
+_FORMAT_NAME = re.compile(_FORMAT_PATTERN, re.IGNORECASE | re.ASCII)
 _FORMAT_WORD = re.compile(
     r"格式|(?<![a-z0-9])formats?(?![a-z0-9])", re.IGNORECASE
 )
+_FORMAT_NOTE = re.compile(r"([^()]+?)\s*\(([^()]+)\)")
+_FORMAT_SUFFIX = re.compile(r"(?:\s+(?:files?|formats?)|\s*(?:檔案?|格式))+$")
+_FORMAT_ENCODINGS = frozenset(
+    {
+        "ascii",
+        "us-ascii",
+        "big5",
+        "cp950",
+        "gb18030",
+        "gbk",
+        "iso-8859-1",
+        "utf-8",
+        "utf8",
+        "utf-8-sig",
+        "utf-16",
+        "utf16",
+        "utf-16be",
+        "utf-16le",
+        "windows-1252",
+    }
+)
+_ARCHIVE_FORMATS = frozenset(
+    {"7Z", "BZ2", "GZ", "RAR", "TAR", "TGZ", "XZ", "ZIP"}
+)
+_LINK_FORMAT_BEFORE = re.compile(
+    r"(?:格式(?:清單|列表)?|\bformats?)(?:\s*(?:為|是|有|包括|包含"
+    r"|(?:are|is|includes?)\b))?\s*[:=]?\s*[\"'「『]?\s*$",
+    re.IGNORECASE | re.ASCII,
+)
+_LINK_FORMAT_AFTER = re.compile(
+    r"\s*[\"'」』]?\s*(?:格式|formats?\b)", re.IGNORECASE | re.ASCII
+)
+_FORMAT_SEPARATOR = re.compile(
+    r"\s*(?:files?|檔案?)?\s*(?:[、/與及和或]|,?\s*(?:and|or|nor)\b)\s*",
+    re.IGNORECASE | re.ASCII,
+)
+# A direct denial can name a one-item format list, as in 未提供網址.
+_LINK_NEGATION = re.compile(
+    r"(?:無|沒有|未提供|不提供|\bno\b)\s*[\"'「『]?\s*$", re.IGNORECASE
+)
+_LINK_CLAUSE_END = re.compile(r"\s*[\"'」』]?\s*(?:[,;。.!?]|$)")
 # Exclusive (只, only) or negative (無, no) format wording needs complete
 # format evidence the input lacks, and it answers a format condition. 無
-# also starts nouns such as 無人機 or 無脊椎, so it counts only before Latin
-# letters, digits, 其他, 任何, 格式 or 法.
+# also starts nouns such as 無人機 or 無脊椎. Check what follows it.
 _FORMAT_LIMIT = re.compile(
-    r"只|僅|唯一|沒有|不含|不提供|無(?=\s*(?:[a-z0-9]|其他|任何|格式|法))"
-    r"|(?<![a-z0-9])(?:only|no|without)(?![a-z0-9])",
-    re.IGNORECASE,
+    r"只|僅|唯一|限用|沒有|缺少|(?:不|未)(?:含|包含|提供|支援|支持)"
+    rf"|無(?=\s*[「『(\"']?\s*(?:[a-z0-9]|其他|任何|格式|法|{_FORMAT_PATTERN}))"
+    r"|\b(?:only|sole|solely|exclusively|no|not|neither|without"
+    r"|unavailable|lacks?|lacking)\b",
+    re.IGNORECASE | re.ASCII,
 )
-_CLAUSE = re.compile(r"[,;:。!?]")
+# A colon can introduce the formats limited by the preceding words.
+_CLAUSE = re.compile(r"[^,;。!?]+")
 # Metadata records a period, never that collection was continuous or goes
 # on, so these claims are always dropped.
 _ONGOING = re.compile(
@@ -323,24 +390,92 @@ def _numbers(text):
     }
 
 
-def _format_names(text):
-    """Canonical format names, so JPG and jpeg are the same name."""
-    return {
-        EXTENSION_FORMATS[name.lower()] for name in _FORMAT_NAME.findall(text)
-    }
+def _format_key(label):
+    return " ".join(_normalized(label).lower().split()).removeprefix(".")
 
 
-def _formats_supported(text, offered):
+def _label_format(label):
+    """Read a CKAN format label with an optional encoding or archive."""
+    key = _format_key(label)
+    if key in _FORMAT_NAMES:
+        return _FORMAT_NAMES[key]
+    key = _FORMAT_SUFFIX.sub("", key)
+    annotation = _FORMAT_NOTE.fullmatch(key)
+    if annotation is None:
+        return _FORMAT_NAMES.get(key)
+    base, note = annotation.groups()
+    name = _FORMAT_NAMES.get(base) or _FORMAT_NAMES.get(
+        _FORMAT_SUFFIX.sub("", base)
+    )
+    if name is None:
+        return None
+    wrapper = _FORMAT_NAMES.get(_format_key(note))
+    if wrapper in _ARCHIVE_FORMATS:
+        return wrapper
+    if note.strip() in _FORMAT_ENCODINGS:
+        return name
+
+
+def _link_is_format(before, after, previous, following):
+    return (
+        _LINK_FORMAT_BEFORE.search(before)
+        or _LINK_FORMAT_AFTER.match(after)
+        or (previous and _FORMAT_SEPARATOR.fullmatch(before))
+        or (following and _FORMAT_SEPARATOR.fullmatch(after))
+        or (
+            previous
+            and before.strip() == ","
+            and _LINK_CLAUSE_END.match(after)
+        )
+        or (_LINK_NEGATION.search(before) and _LINK_CLAUSE_END.match(after))
+    )
+
+
+def _format_matches(text):
+    """Find format claims, keeping ordinary link words as sentence content."""
+    matches = list(_FORMAT_NAME.finditer(text))
+    for i, match in enumerate(matches):
+        if _FORMAT_NAMES[_format_key(match[0])] != "URL":
+            yield match
+            continue
+        previous = i > 0
+        following = i + 1 < len(matches)
+        before = text[matches[i - 1].end() if previous else 0 : match.start()]
+        after = text[
+            match.end() : matches[i + 1].start() if following else None
+        ]
+        if _link_is_format(before, after, previous, following):
+            yield match
+
+
+def _omit_formats(text, matches):
+    parts = []
+    start = 0
+    for match in matches:
+        parts.append(text[start : match.start()])
+        start = match.end()
+    parts.append(text[start:])
+    return " ".join(parts)
+
+
+def _formats_supported(text, matches, offered):
     """Whether a sentence names only offered formats and makes no exclusive
     or negative format claim.
 
-    A claim is a clause, split at commas, semicolons, colons and sentence
+    A claim is a clause, split at commas, semicolons and sentence
     marks, that has both a limit word and a format name or the word 格式.
     """
-    return _format_names(text) <= offered and not any(
-        _FORMAT_LIMIT.search(clause)
-        and (_FORMAT_NAME.search(clause) or _FORMAT_WORD.search(clause))
-        for clause in _CLAUSE.split(text)
+    named = {_FORMAT_NAMES[_format_key(match[0])] for match in matches}
+    return named <= offered and not any(
+        _FORMAT_LIMIT.search(clause[0])
+        and (
+            _FORMAT_WORD.search(clause[0])
+            or any(
+                clause.start() <= match.start() < clause.end()
+                for match in matches
+            )
+        )
+        for clause in _CLAUSE.finditer(text)
     )
 
 
@@ -417,7 +552,9 @@ def _evidence(item):
         # The model reads each dataset's position number in its input, so
         # that number stays evidence for numbers, though not for words.
         numbers=_numbers(text) | _numbers(str(item.get("number", ""))),
-        formats=_format_names(_normalized(" ".join(item["formats"]))),
+        formats={
+            name for label in item["formats"] if (name := _label_format(label))
+        },
         open_ended=item["coverage"]["end"] in (None, ""),
         folded=folded,
         words=frozenset(_stem(word) for word in _LATIN.findall(folded)),
@@ -427,8 +564,7 @@ def _evidence(item):
 def _found_units(text, folded, words):
     """Whether each content unit of a checked sentence is in the folded
     metadata or its Latin words, in sentence order."""
-    text = _FORMAT_NAME.sub(" ", _fold(text))
-    text = _HAN_NUMBER.sub(" ", _NUMBER.sub(" ", text))
+    text = _HAN_NUMBER.sub(" ", _NUMBER.sub(" ", _fold(text)))
     text = _FRAME.sub(" ", text)
     for match in _UNIT.finditer(text):
         unit = match.group()
@@ -499,18 +635,19 @@ def _grounded(checked, cited):
     start open-ended.
     """
     text = "".join(item.text for item in cited)
+    formats = list(_format_matches(checked))
     return (
         _numbers(checked) <= set().union(*(item.numbers for item in cited))
         and not any(
             _rare(char) and char not in text for char in _HAN.findall(checked)
         )
         and _formats_supported(
-            checked, set().union(*(item.formats for item in cited))
+            checked, formats, set().union(*(item.formats for item in cited))
         )
         and _coverage_supported(
             checked, any(item.open_ended for item in cited)
         )
-        and _supported(checked, cited)
+        and _supported(_omit_formats(checked, formats), cited)
     )
 
 
