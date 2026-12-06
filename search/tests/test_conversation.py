@@ -895,6 +895,73 @@ class ConversationHTTPTests(unittest.TestCase):
                         value["message"], MESSAGES["unsupported_condition"]
                     )
 
+    def test_reversed_range_reaches_no_model(self):
+        self.backend.call = AsyncMock(side_effect=AssertionError("model"))
+        response = self.send(
+            query="找 2025 年到 2020 年的河川資料", state={"topic": "氣候"}
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        value = response.json()
+        self.assertEqual(
+            (value["status"], value["reason"]),
+            ("clarification_required", "reversed_time"),
+        )
+        self.assertEqual(value["state"]["topic"], "氣候")
+        self.assertIsNone(value["plan"])
+        self.backend.call.assert_not_awaited()
+
+    def test_reversed_model_interval_asks_instead_of_failing(self):
+        state = {
+            "topic": "河川",
+            "time": {"start": "2024", "end": "2024"},
+            "formats": format_state(["CSV"]),
+        }
+        model_output = {
+            "action": "refine",
+            "topic": None,
+            "time": {"start": "2025-03", "end": "2020"},
+            "formats": "keep",
+            "extensions": "keep",
+            "reason": "none",
+        }
+        # Wording the calendar rule does not read reaches the planner.
+        query = "change it to March 2025 back to 2020"
+        with (
+            patch("search.api.conversation.worker.ModelTransport"),
+            patch("search.api.conversation.worker.LocalPlanner") as model,
+        ):
+            model.return_value.generate.return_value = {
+                "status": "ok",
+                "visible_output": json.dumps(model_output),
+            }
+            self.backend.plan = worker_plan(
+                TurnRequest(query=query, state=state).model_dump()
+            )
+        self.assertEqual(
+            self.backend.plan,
+            {
+                "error": "planner_reversed_time",
+                "time": {"start": "2020", "end": "2025-03"},
+            },
+        )
+        response = self.send(query=query, state=state)
+        self.assertEqual(response.status_code, 200, response.text)
+        value = response.json()
+        self.assertEqual(
+            (value["status"], value["reason"]),
+            ("clarification_required", "reversed_time"),
+        )
+        self.assertIn("是要找 2020 年～2025 年 3 月嗎？", value["message"])
+        self.assertEqual(
+            value["state"], SearchState.model_validate(state).model_dump()
+        )
+        self.assertIsNone(value["search"])
+        self.assertIsNone(value["plan"])
+        self.assertEqual(
+            [call[0] for call in self.backend.calls],
+            ["scope", "conversation_plan"],
+        )
+
     def test_client_state_extensions_are_still_validated(self):
         response = self.send(
             state={
@@ -1184,6 +1251,58 @@ class WorkerTests(unittest.TestCase):
                         ).model_dump()
                     ),
                     {"error": expected},
+                )
+
+    def test_only_a_reversed_interval_reports_its_order(self):
+        search = {
+            "action": "new_search",
+            "topic": "河川",
+            "formats": "keep",
+            "extensions": "keep",
+            "reason": "none",
+        }
+        invalid = {"error": "planner_invalid_output"}
+        for output, expected in (
+            (
+                {**search, "time": {"start": "2025", "end": "2020"}},
+                {
+                    "error": "planner_reversed_time",
+                    "time": {"start": "2020", "end": "2025"},
+                },
+            ),
+            (
+                {**search, "time": {"start": "2025-03-01", "end": "2025-02"}},
+                {
+                    "error": "planner_reversed_time",
+                    "time": {"start": "2025-02", "end": "2025-03-01"},
+                },
+            ),
+            # Another invalid field keeps the existing failure.
+            (
+                {
+                    **search,
+                    "formats": "soon",
+                    "time": {"start": "2025", "end": "2020"},
+                },
+                invalid,
+            ),
+            # An impossible date is not an order question.
+            (
+                {**search, "time": {"start": "2025-02-30", "end": "2020"}},
+                invalid,
+            ),
+        ):
+            with (
+                self.subTest(output=output),
+                patch("search.api.conversation.worker.LocalPlanner") as model,
+            ):
+                model.return_value.generate.return_value = {
+                    "status": "ok",
+                    "visible_output": json.dumps(output),
+                }
+                self.assertEqual(
+                    worker_plan(TurnRequest(query="河川").model_dump()),
+                    expected,
                 )
 
     def test_worker_selects_schema_using_verified_state_not_pending(self):

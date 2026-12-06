@@ -37,6 +37,9 @@ _LUNAR_DATE = re.compile(
 _RELATIVE_PREFIX = re.compile(
     r"(?:最近|近期|過去|过去|未來|未来|近|前|後|后|每|連續|连续|第)\s*$"
 )
+_RELATIVE_SUFFIX = re.compile(r"\s*(?:前|後|后|來|来|內|内)")
+# The whole text between two dates of one range: 2025年到2020年, 2020-2025年.
+_RANGE_LINK = re.compile(r"\s*(?:起\s*)?(?:到|至|~|〜|—|–|-)\s*")
 _COMPLEX_TIME = re.compile(
     r"以前|以後|以后|之前|之後|之后|截至|最近|近期|過去|过去|未來|未来|"
     r"起|至|到|從|从|不|排除|取消|移除|清除|去掉|以外|前|後|后|"
@@ -98,13 +101,19 @@ class CalendarText:
     lunar_date: bool = False
 
 
+def _duration(query, match):
+    """Whether an unmarked year is a duration, as in 近3年 or 5年前."""
+    return bool(
+        _RELATIVE_PREFIX.search(query[: match.start()])
+        or _RELATIVE_SUFFIX.match(query, match.end())
+    )
+
+
 def _civil_matches(query):
     matches = []
     for match in _DATE.finditer(query):
         if match["year"] and not match["era"]:
-            if _RELATIVE_PREFIX.search(query[: match.start()]) or re.match(
-                r"\s*(?:前|後|后|來|来|內|内)", query[match.end() :]
-            ):
+            if _duration(query, match):
                 continue
             try:
                 if number(match["year"]) < 1000:
@@ -122,14 +131,11 @@ def _short_year_clarification(query, matches):
             start.start() <= match.start() < start.end() for start in matches
         ):
             continue
-        before, after = query[: match.start()], query[match.end() :]
         if match["number"] in {"百", "千", "一百", "一千"} and re.match(
-            r"(?:古蹟|古迹|歷史|历史|老|樹|树|傳統|传统)", after
+            r"(?:古蹟|古迹|歷史|历史|老|樹|树|傳統|传统)", query[match.end() :]
         ):
             continue
-        if _RELATIVE_PREFIX.search(before) or re.match(
-            r"\s*(?:前|後|后|來|来|內|内)", after
-        ):
+        if _duration(query, match):
             continue
         try:
             year = number(match["number"])
@@ -188,6 +194,107 @@ def _normalize_civil_matches(query, matches):
     return normalized, dates, notices
 
 
+def _range_pairs(query):
+    """Yield consecutive date matches joined only by a range connector."""
+    matches = list(_DATE.finditer(query))
+    for first, second in zip(matches, matches[1:]):
+        if _RANGE_LINK.fullmatch(query, first.end(), second.start()):
+            yield first, second
+
+
+def _era(match):
+    if not match["era"]:
+        return None
+    return "roc" if re.fullmatch(_ROC, match["era"], re.IGNORECASE) else "ce"
+
+
+def _range_endpoint(query, match, other):
+    """One endpoint as a Gregorian date, or None when it is not one.
+
+    An unmarked short year takes the other endpoint's ROC era, as in
+    民國114年至109年. A bare four-digit number counts only beside a 年 date.
+    """
+    if match["iso"]:
+        if "-" not in match["iso"] and not other["year"]:
+            return None
+        value = match["iso"]
+    else:
+        era, year = _era(match), number(match["year"])
+        if era is None and _duration(query, match):
+            return None
+        if era is None and year < 1000 and _era(other) == "roc":
+            era = "roc"
+        if year < 1 or (era is None and year < 1000):
+            return None
+        value = f"{year + 1911 if era == 'roc' else year:04d}"
+        for part in ("month", "day"):
+            if match[part]:
+                value += f"-{number(match[part]):02d}"
+    date_bounds(value)
+    return value
+
+
+def _reversed_range(query):
+    """Return (span, start, end) of the first range written later first.
+
+    The span covers both dates; start and end are the Gregorian endpoints
+    in the order the user most likely meant. Invalid dates are left to the
+    ordinary date checks.
+    """
+    for first, second in _range_pairs(query):
+        try:
+            later = _range_endpoint(query, first, second)
+            earlier = _range_endpoint(query, second, first)
+        except ValueError:
+            continue
+        if (
+            later
+            and earlier
+            and date_bounds(later)[0] > date_bounds(earlier)[1]
+        ):
+            return (first.start(), second.end()), earlier, later
+    return None
+
+
+def _date_text(value):
+    return " ".join(
+        f"{int(part)} {unit}" for part, unit in zip(value.split("-"), "年月日")
+    )
+
+
+def reversed_range_message(start, end):
+    """Ask whether the user meant start～end; both are checked dates."""
+    for value in (start, end):
+        date_bounds(value)
+    if len(start) == len(end) == 4:
+        text = f"{start}～{end} 年"
+    else:
+        text = f"{_date_text(start)}～{_date_text(end)}"
+    return (
+        f"起訖時間前後顛倒，是要找 {text}嗎？"
+        "若是，請回覆「是」；也可以重新輸入時間範圍。"
+    )
+
+
+def ordered_range(query):
+    """Return query with its reversed range in order, or None.
+
+    Only text that calendar_text asks about is rewritten, never a lunar
+    date. Endpoints become Gregorian dates, so a confirmed ROC range needs
+    no second era question.
+    """
+    query = checked_query(query)
+    if calendar_text(query).reason != "reversed_time":
+        return None
+    (low, high), start, end = _reversed_range(query)
+    start, end = (v + ("年" if len(v) == 4 else "") for v in (start, end))
+    try:
+        return checked_query(f"{query[:low]}{start}到{end}{query[high:]}")
+    except ValueError:
+        # Rewriting may lengthen text already at the query limit.
+        return None
+
+
 def calendar_text(query):
     query = checked_query(query)
     # A calendar name may be the subject. Never block it or apply Gregorian
@@ -195,6 +302,12 @@ def calendar_text(query):
     lunar_mentioned = bool(re.search(_LUNAR, query, re.IGNORECASE))
     if lunar_mentioned and _LUNAR_DATE.search(query):
         return CalendarText(query, lunar_date=True)
+    # Before era checks, so 民國114年至109年 is one ROC range, not a
+    # question about 109年.
+    reversed_range = _reversed_range(query)
+    if reversed_range is not None:
+        message = reversed_range_message(*reversed_range[1:])
+        return CalendarText(query, "reversed_time", message)
     matches = _civil_matches(query)
     clarification = _short_year_clarification(query, matches)
     if clarification is not None:
@@ -215,6 +328,8 @@ def calendar_text(query):
         if len(dates) == 1
         and not _COMPLEX_TIME.search(query)
         and not re.match(rf"\s*{_NUMBER}\s*(?:月|日)|\s*[-/]", suffix)
+        # A bare first year (2020-2025年) is a range, not its last year.
+        and next(_range_pairs(query), None) is None
         else None
     )
     literal = len(matches) == 1 and matches[0].span() == (0, len(query))

@@ -11,6 +11,7 @@ from ..shared.config import Settings
 from search.serialization import strict_json
 from .contract import (
     InvalidModelExtensions,
+    ReversedModelTime,
     TooManyModelExtensions,
     TurnRequest,
     compile_model_plan,
@@ -296,6 +297,12 @@ def plan(payload):
         return {"error": "planner_extension_limit"}
     except InvalidModelExtensions:
         return {"error": "planner_invalid_extensions"}
+    except ReversedModelTime as error:
+        # The ordered interval lets the turn ask about the range it read.
+        return {
+            "error": "planner_reversed_time",
+            "time": error.interval.model_dump(),
+        }
     except (ValueError, TypeError, KeyError):
         return {"error": "planner_invalid_output"}
 

@@ -12,7 +12,12 @@ from search.planning.predicates import FORMATS, date_bounds
 
 from ..shared.admission import Busy, FairQueue, Slots
 from ..shared.backend import BackendFailure
-from .calendar import calendar_text, corrected_pending
+from .calendar import (
+    calendar_text,
+    corrected_pending,
+    ordered_range,
+    reversed_range_message,
+)
 from .time import relative_literals, resolve_relative
 from .contract import (
     MESSAGES,
@@ -81,6 +86,26 @@ def short_non_date_reply(query):
     )
 
 
+_AFFIRMATIVE = re.compile(
+    r"(?:是|對|对|好|沒錯|没错)(?:的|啊|喔)?[。!]?|yes|ok", re.IGNORECASE
+)
+
+
+def confirmed_range(request):
+    """Apply a yes to the range order a clarification just offered.
+
+    The pending query, with its reversed range rewritten in order, becomes
+    this turn's query, so the scope gate reads all of it. Any other reply
+    keeps the usual pending handling.
+    """
+    if not (request.pending and _AFFIRMATIVE.fullmatch(request.query)):
+        return request
+    ordered = ordered_range(request.pending)
+    if ordered is None:
+        return request
+    return request.model_copy(update={"query": ordered, "pending": None})
+
+
 def literal_refinement(request):
     """Already-scoped session + an entire date/format literal, never free text.
 
@@ -104,31 +129,43 @@ def literal_refinement(request):
     return True
 
 
+def _scope_queries(request):
+    """Texts the scope gate reads this turn, in order."""
+    queries = []
+    if request.pending and calendar_text(request.pending).reason == (
+        "reversed_time"
+    ):
+        # The order question came before the gate, so the gate reads that
+        # pending text whole, even before a literal reply.
+        queries.append(request.pending)
+    if not literal_refinement(request):
+        query = request.query
+        if request.state.topic or request.pending:
+            prefix = (
+                "找資料集："
+                f"{request.state.topic or request.pending}"
+                "；本輪搜尋條件："
+            )
+            query = prefix[: max(0, 512 - len(query))] + query
+        queries.append(query)
+    return queries
+
+
 async def _scope_response(request, call, response):
     """Return an admission reply before planning, or None."""
-    scope_query = request.query
-    if request.state.topic or request.pending:
-        prefix = (
-            "找資料集："
-            f"{request.state.topic or request.pending}"
-            "；本輪搜尋條件："
-        )
-        budget = max(0, 512 - len(scope_query))
-        scope_query = prefix[:budget] + scope_query
-    verdict = (
-        {"decision": "search"}
-        if literal_refinement(request)
-        else await call("scope", {"query": scope_query}, 20)
-    )
-    if (
-        type(verdict) is not dict
-        or set(verdict) != {"decision"}
-        or verdict["decision"] not in {"search", "unsafe", "out_of_scope"}
-    ):
-        raise ValueError("invalid scope verdict")
-    if verdict["decision"] != "search":
-        reason = "unsafe" if verdict["decision"] == "unsafe" else "off_topic"
-        return response("rejected", MESSAGES[reason], reason=reason)
+    for query in _scope_queries(request):
+        verdict = await call("scope", {"query": query}, 20)
+        if (
+            type(verdict) is not dict
+            or set(verdict) != {"decision"}
+            or verdict["decision"] not in {"search", "unsafe", "out_of_scope"}
+        ):
+            raise ValueError("invalid scope verdict")
+        if verdict["decision"] != "search":
+            reason = (
+                "unsafe" if verdict["decision"] == "unsafe" else "off_topic"
+            )
+            return response("rejected", MESSAGES[reason], reason=reason)
     if has_spatial_constraint(request.query):
         return response(
             "clarification_required",
@@ -138,9 +175,8 @@ async def _scope_response(request, call, response):
     return None
 
 
-def _planning_inputs(request, response):
+def _planning_inputs(request, calendar, response):
     """Keep calendar guards and planner input construction together."""
-    calendar = calendar_text(request.query)
     if calendar.reason:
         return response(
             "clarification_required",
@@ -278,13 +314,14 @@ _EXTENSION_ERRORS = {
 }
 
 
-def _planner_error(output, request_id):
-    """Return the message key for a malformed extension edit, or None for
-    a plan; raise for other planner errors."""
+def _planner_error(output, request_id, response):
+    """Return a clarification for a recoverable planner error, or None for
+    a plan; raise for other errors. Nothing of a failed plan applies."""
     code = output.get("error") if type(output) is dict else None
     if code not in {
         "planner_incomplete",
         "planner_invalid_output",
+        "planner_reversed_time",
         *_EXTENSION_ERRORS,
     }:
         return None
@@ -292,29 +329,44 @@ def _planner_error(output, request_id):
         "conversation_plan_failed request_id=%s code=%s", request_id, code
     )
     if code in _EXTENSION_ERRORS:
-        return _EXTENSION_ERRORS[code]
+        # Ask, as for an unstated value, instead of failing the turn.
+        return response(
+            "clarification_required",
+            MESSAGES[_EXTENSION_ERRORS[code]],
+            reason="unsupported_condition",
+        )
+    if code == "planner_reversed_time":
+        # The worker reports the interval in order; check it again.
+        time = Interval.model_validate(output.get("time"))
+        return response(
+            "clarification_required",
+            reversed_range_message(time.start, time.end),
+            reason="reversed_time",
+        )
     raise BackendFailure("planner did not produce an executable plan")
 
 
 async def _plan(request, request_id, call, response):
     """Plan while borrowing the turn's timed call and reply factory."""
+    # A yes takes the offered order before any gate reads the turn.
+    request = confirmed_range(request)
+    calendar = calendar_text(request.query)
+    if calendar.reason == "reversed_time":
+        # Only digits from the user's own dates; no model reads the turn.
+        return response(
+            "clarification_required", calendar.message, reason=calendar.reason
+        )
     scoped = await _scope_response(request, call, response)
     if scoped is not None:
         return scoped
-    inputs = _planning_inputs(request, response)
+    inputs = _planning_inputs(request, calendar, response)
     if isinstance(inputs, TurnResponse):
         return inputs
     planning_request, calendar, relative_cues = inputs
     output = await call("conversation_plan", planning_request.model_dump(), 60)
-    message = _planner_error(output, request_id)
-    if message is not None:
-        # Only the extension edit was malformed: ask instead of failing
-        # the turn. Nothing of the plan applies.
-        return response(
-            "clarification_required",
-            MESSAGES[message],
-            reason="unsupported_condition",
-        )
+    failed = _planner_error(output, request_id, response)
+    if failed is not None:
+        return failed
     plan = TurnPlan.model_validate(output)
     if plan.action in {"reject", "clarify"}:
         return response(

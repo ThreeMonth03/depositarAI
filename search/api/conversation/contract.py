@@ -547,17 +547,43 @@ def _valid_without_extensions(value):
     return True
 
 
+class ReversedModelTime(ValueError):
+    """A search plan valid apart from an interval written end first."""
+
+    def __init__(self, interval):
+        super().__init__("reversed model interval")
+        self.interval = interval
+
+
+def _ordered_model_time(value):
+    """The model's interval in order, when only its order is wrong."""
+    time = value.get("time") if type(value) is dict else None
+    if type(time) is not dict or set(time) != {"start", "end"}:
+        return None
+    ordered = {"start": time["end"], "end": time["start"]}
+    try:
+        ModelTurnPlan.model_validate({**value, "time": ordered}).compile()
+    except (ValueError, TypeError, KeyError):
+        return None
+    return Interval.model_validate(ordered)
+
+
 def compile_model_plan(value):
     """Validate one model output and compile it to a TurnPlan.
 
-    A grammar may ignore the extension pattern. When only the extension
-    edit is malformed, raise InvalidModelExtensions so the turn asks the
-    user, as for an unstated value, or TooManyModelExtensions for a group
-    the contract cannot hold; the plan is never partly applied.
+    A grammar may ignore the extension pattern or copy a range written end
+    first. When only the extension edit is malformed, raise
+    InvalidModelExtensions so the turn asks the user, as for an unstated
+    value, or TooManyModelExtensions for a group the contract cannot hold;
+    when only the interval order is, raise ReversedModelTime. The plan is
+    never partly applied.
     """
     try:
         return ModelTurnPlan.model_validate(value).compile()
     except (ValueError, TypeError, KeyError) as error:
+        ordered = _ordered_model_time(value)
+        if ordered is not None:
+            raise ReversedModelTime(ordered) from error
         if not _valid_without_extensions(value):
             raise
         if _over_extension_limit(value["extensions"]):
