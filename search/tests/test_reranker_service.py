@@ -7,9 +7,16 @@ from pathlib import Path
 import tempfile
 import threading
 import time
+from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
+from search.api import worker
+from search.api.shared.backend import (
+    BackendBusy,
+    BackendFailure,
+    LocalBackend,
+)
 from search.reranker import contract, model
 from search.reranker.server import Server
 
@@ -348,6 +355,76 @@ class HTTPTests(unittest.TestCase):
         exit_process.assert_called_once_with(70)
         self.assertEqual(status, 503)
         self.assertFalse(self.server.inference.locked())
+
+
+class RerankingBackend(LocalBackend):
+    """The API's backend with ranking enabled and no other settings."""
+
+    def dispatch(self, operation, payload):
+        return worker.run(
+            operation, payload, SimpleNamespace(rerank_enabled=True)
+        )
+
+
+class APIClientTests(unittest.IsolatedAsyncioTestCase):
+    """The API's rerank operation against the actual reranker server."""
+
+    def setUp(self):
+        self.ranker = Mock()
+        self.ranker.rank.return_value = contract.rank_scores([1, 2])
+        self.server = Server(("127.0.0.1", 0), self.ranker)
+        self.server.lock_wait = 0.2
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+        self.origin = "http://%s:%d" % self.server.server_address
+        address = patch(
+            "search.api.worker.service_address", return_value=self.origin
+        )
+        address.start()
+        self.addCleanup(address.stop)
+        self.payload = {"query": "find data", "passages": ["one", "two"]}
+
+    async def rerank(self):
+        return await RerankingBackend().call("rerank", self.payload, 5)
+
+    async def test_ranking_crosses_the_backend_boundary(self):
+        self.assertEqual(await self.rerank(), contract.rank_scores([1, 2]))
+
+    async def test_reranker_busy_after_its_wait_is_reported_as_busy(self):
+        with self.server.inference:
+            with self.assertRaises(BackendBusy):
+                await self.rerank()
+        self.ranker.rank.assert_not_called()
+
+    async def test_reranker_failure_is_not_reported_as_busy(self):
+        self.ranker.rank.side_effect = RuntimeError("PRIVATE")
+        with self.assertRaises(BackendFailure) as caught:
+            await self.rerank()
+        self.assertNotIsInstance(caught.exception, BackendBusy)
+        self.assertNotIn("PRIVATE", str(caught.exception))
+
+    async def test_only_the_rerankers_own_busy_reply_is_busy(self):
+        url = self.origin + "/rerank"
+        busy = json.dumps({"error": "busy"}).encode()
+        for status, address, body in (
+            (429, url, busy),
+            (500, url, busy),
+            (503, url, b'{"error": "ranking_unavailable"}'),
+            (503, url, b'{"error": "busy", "error": "none"}'),
+            (503, url, b"busy"),
+            (503, "http://elsewhere.invalid:8001/rerank", busy),
+        ):
+            with (
+                self.subTest(status=status, address=address, body=body),
+                patch("search.api.worker.UrllibTransport") as transport,
+            ):
+                transport.return_value.send.return_value = SimpleNamespace(
+                    status=status, url=address, body=body
+                )
+                with self.assertRaises(BackendFailure) as caught:
+                    await self.rerank()
+                self.assertNotIsInstance(caught.exception, BackendBusy)
 
 
 class ObservedLock:

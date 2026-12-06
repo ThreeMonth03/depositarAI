@@ -83,6 +83,7 @@ class SharedRequestPolicyTests(unittest.TestCase):
                 "max_response_bytes": 4096,
                 "request_deadline_seconds": 8,
                 "inference_budget_seconds": 6,
+                "lock_wait_seconds": 2,
             },
         )
 
@@ -211,6 +212,7 @@ class SharedRequestPolicyTests(unittest.TestCase):
             ("MAX_RESPONSE_BYTES = 4096", "MAX_RESPONSE_BYTES = 8192"),
             ("REQUEST_DEADLINE_S = 8", "REQUEST_DEADLINE_S = 9"),
             ("INFERENCE_BUDGET_S = 6", "INFERENCE_BUDGET_S = 5"),
+            ("LOCK_WAIT_S = 2", "LOCK_WAIT_S = 1"),
         ):
             with self.subTest(before=before):
                 self.reset()
@@ -309,6 +311,67 @@ class SharedRequestPolicyTests(unittest.TestCase):
             with self.subTest(before=before):
                 self.reset()
                 self.change("search/api/retrieval/engine.py", before, after)
+                self.reject()
+
+    def test_busy_reranker_retries_are_bound(self):
+        # How often and how long an API asks the shared reranker again is
+        # part of what it sends there.
+        for relative, before, after in (
+            (
+                "search/api/retrieval/engine.py",
+                "RERANK_BUSY_PAUSES_S = (0.25, 0.5, 1.0)",
+                "RERANK_BUSY_PAUSES_S = (0.25, 0.5, 1.0, 0.0, 0.0)",
+            ),
+            (
+                "search/api/retrieval/engine.py",
+                "- pause <= LOCK_WAIT_S",
+                "- pause <= 0",
+            ),
+            (
+                "search/api/retrieval/engine.py",
+                "        except BackendBusy:\n            if pause",
+                "        except BackendFailure:\n            if pause",
+            ),
+            (
+                "search/api/retrieval/engine.py",
+                'call("rerank", payload, left)',
+                'call("rerank", payload, left * 10)',
+            ),
+            (
+                "search/api/retrieval/engine.py",
+                "except (Busy, BackendBusy):",
+                "except Busy:",
+            ),
+            (
+                "search/api/worker.py",
+                'strict_json(response.body) == {"error": "busy"}',
+                "True",
+            ),
+            (
+                "search/api/shared/backend.py",
+                "class BackendBusy(BackendFailure):",
+                "class BackendBusy(BackendTimeout):",
+            ),
+        ):
+            with self.subTest(relative=relative, before=before):
+                self.reset()
+                self.change(relative, before, after)
+                self.reject()
+        for relative, suffix in (
+            (
+                "search/api/retrieval/engine.py",
+                "RERANK_BUSY_PAUSES_S = (0.0,) * 100",
+            ),
+            ("search/api/retrieval/engine.py", "rank_when_free = replacement"),
+            ("search/api/retrieval/engine.py", "asyncio = replacement"),
+            ("search/api/retrieval/engine.py", "LOCK_WAIT_S = 0"),
+            ("search/api/shared/backend.py", "BackendBusy = BackendFailure"),
+            ("search/api/worker.py", "BackendBusy = ValueError"),
+        ):
+            with self.subTest(relative=relative, suffix=suffix):
+                self.reset()
+                path = self.candidate / relative
+                path.write_text(path.read_text() + "\n" + suffix + "\n")
                 self.reject()
 
     def test_wire_validators_transport_and_imports_are_bound(self):

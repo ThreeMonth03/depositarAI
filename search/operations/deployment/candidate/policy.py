@@ -48,6 +48,7 @@ RERANKER_FIELDS = {
     "max_response_bytes": "MAX_RESPONSE_BYTES",
     "request_deadline_seconds": "REQUEST_DEADLINE_S",
     "inference_budget_seconds": "INFERENCE_BUDGET_S",
+    "lock_wait_seconds": "LOCK_WAIT_S",
 }
 WIRE_IMPORTS = {
     "search/api/worker.py": (
@@ -57,21 +58,25 @@ WIRE_IMPORTS = {
         "validate_request",
         "service_address",
         "strict_json",
+        "BackendBusy",
         "LocalBackend",
         "ModelTransport",
         "HTTPRequest",
         "UrllibTransport",
     ),
     "search/api/retrieval/engine.py": (
+        "asyncio",
         "re",
         "time",
         "unicodedata",
         "ValidatedSearch",
+        "LOCK_WAIT_S",
         "RELEVANCE_FLOOR",
         "REQUEST_DEADLINE_S",
         "passage",
         "validate_ranking",
         "Busy",
+        "BackendBusy",
         "BackendFailure",
         "BackendTimeout",
     ),
@@ -114,6 +119,7 @@ WIRE_NODES = {
     "search/api/shared/backend.py": (
         (ast.ClassDef, "BackendFailure"),
         (ast.ClassDef, "BackendTimeout"),
+        (ast.ClassDef, "BackendBusy"),
         (ast.FunctionDef, "_bounded"),
         (ast.ClassDef, "LocalBackend"),
     ),
@@ -125,11 +131,13 @@ WIRE_NODES = {
     ),
     "search/api/shared/peers.py": ((ast.FunctionDef, "service_address"),),
     "search/serialization.py": ((ast.FunctionDef, "strict_json"),),
-    # Which query text ranks each passage, and how separate calls merge.
+    # Which query text ranks each passage, how separate calls merge, and
+    # how often a busy reranker is asked again.
     "search/api/retrieval/engine.py": (
         (ast.FunctionDef, "_chinese"),
         (ast.FunctionDef, "ranking_queries"),
         (ast.FunctionDef, "merged_ranking"),
+        (ast.AsyncFunctionDef, "rank_when_free"),
     ),
 }
 WIRE_DECLARATIONS = {
@@ -152,7 +160,11 @@ WIRE_ASSIGNMENTS = {
         "MAX_WORKER_BYTES",
         "MAX_WORKER_THREADS",
     ),
-    "search/api/retrieval/engine.py": ("_HAN", "_OTHER"),
+    "search/api/retrieval/engine.py": (
+        "_HAN",
+        "_OTHER",
+        "RERANK_BUSY_PAUSES_S",
+    ),
 }
 BINDING_FIELDS = {
     "arg": "arg",

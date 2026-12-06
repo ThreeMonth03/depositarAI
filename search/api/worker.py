@@ -18,7 +18,7 @@ from search.reranker.contract import (
 from .shared.model_transport import ModelTransport
 from .shared.peers import service_address
 from search.serialization import strict_json
-from .shared.backend import LocalBackend
+from .shared.backend import BackendBusy, LocalBackend
 from .shared.catalog import sealed_bundle
 from search.transport.http import HTTPRequest, UrllibTransport
 
@@ -45,6 +45,14 @@ def run(operation, payload, settings):
             max_bytes=MAX_RESPONSE_BYTES,
         )
         if response.status != 200 or response.url != url:
+            # Only the reranker's own busy refusal, given after waiting for
+            # another ranking and before any inference, may be asked again.
+            if (
+                response.status == 503
+                and response.url == url
+                and strict_json(response.body) == {"error": "busy"}
+            ):
+                raise BackendBusy("reranker busy")
             raise ValueError("reranker unavailable")
         value = strict_json(response.body)
         validate_order(value, len(passages))
