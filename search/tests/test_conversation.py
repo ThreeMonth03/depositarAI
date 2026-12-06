@@ -108,6 +108,30 @@ class CueTests(unittest.TestCase):
             with self.subTest(query=query):
                 self.assertFalse(cues.read(query).value_question)
 
+    def test_values_inside_one_shown_result_are_read_apart(self):
+        # A position or a file name points at one shown result; 這份 names
+        # a kind of data, so the reported follow-up stays searchable.
+        for query in (
+            "比較第二筆 CSV 裡各站的平均值",
+            "第2個CSV裡的數值",
+            "前三筆的平均值是多少",
+            "stations.csv的平均雨量是多少",
+            "第三筆 JSON 裡哪個測站的溶氧最低？",
+            "What is the average in the second result?",
+        ):
+            with self.subTest(query=query):
+                self.assertTrue(cues.read(query).result_contents)
+        for query in (
+            *DATA_QUESTIONS,
+            "找第一個國家公園的平均遊客數",
+            "第二筆的格式是什麼",
+            "PM2.5 平均是多少",
+            "找各縣市平均降雨量資料",
+            "average rainfall datasets",
+        ):
+            with self.subTest(query=query):
+                self.assertFalse(cues.read(query).result_contents)
+
     def test_time_waivers_are_whole_replies_of_closed_phrases(self):
         for reply in (*TIME_WAIVERS, "我也不確定，都可以", "just the latest"):
             with self.subTest(reply=reply):
@@ -1397,6 +1421,68 @@ class ConversationHTTPTests(unittest.TestCase):
         self.assertEqual(
             "找各縣市平均降雨量資料", self.backend.calls[0][1]["query"]
         )
+
+    def test_values_inside_one_shown_result_ask_for_the_data(self):
+        state = {"topic": "水質", "formats": format_state(["CSV"])}
+        query = "比較第二筆 CSV 裡各站的平均值"
+        value = self.send(query=query, state=state).json()
+        self.assertEqual(
+            (
+                "clarification_required",
+                "unsupported_condition",
+                MESSAGES["result_contents"],
+                [],
+                None,
+            ),
+            (
+                value["status"],
+                value["reason"],
+                value["message"],
+                value["notices"],
+                value["plan"],
+            ),
+        )
+        self.assertEqual(
+            SearchState.model_validate(state).model_dump(), value["state"]
+        )
+        # The gate still reads the turn first; no planner reads it.
+        self.assertEqual(["scope"], [c[0] for c in self.backend.calls])
+        # Nothing resumes that question: a date in reply refines the
+        # current search, and the planner never sees the question.
+        self.backend.calls.clear()
+        self.backend.plan = {
+            **PLAN,
+            "action": "refine",
+            "topic": None,
+            "time_op": "set",
+            "time": {"start": "2024", "end": "2024"},
+        }
+        value = self.send(query="2024年", state=state, pending=query).json()
+        self.assertEqual(
+            ("ok", "水質", {"start": "2024", "end": "2024"}),
+            (
+                value["status"],
+                value["state"]["topic"],
+                value["state"]["time"],
+            ),
+        )
+        planned = [
+            c[1] for c in self.backend.calls if c[0] == "conversation_plan"
+        ]
+        self.assertEqual(1, len(planned))
+        self.assertIsNone(planned[0]["pending"])
+        self.assertNotIn(query, json.dumps(planned[0], ensure_ascii=False))
+        self.backend.plan = PLAN
+        for decision, reason in (
+            ("out_of_scope", "off_topic"),
+            ("unsafe", "unsafe"),
+        ):
+            with self.subTest(decision=decision):
+                self.backend.scope = {"decision": decision}
+                value = self.send(query=query, state=state).json()
+                self.assertEqual(
+                    ("rejected", reason), (value["status"], value["reason"])
+                )
 
     def test_time_waivers_search_the_pending_subject_without_time(self):
         first = self.send(query="找最近的氣象資料").json()

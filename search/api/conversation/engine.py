@@ -222,8 +222,16 @@ async def _scope_response(request, call, response):
     return None
 
 
-def _planning_inputs(request, calendar, response):
-    """Keep calendar guards and planner input construction together."""
+def _planning_inputs(request, calendar, found, response):
+    """Keep the guards before planning and the planner input together."""
+    if found.result_contents:
+        # No search can read one shown file; ask for the kind of data
+        # instead of letting the planner reject the turn as a task.
+        return response(
+            "clarification_required",
+            MESSAGES["result_contents"],
+            reason="unsupported_condition",
+        )
     if calendar.reason:
         return response(
             "clarification_required",
@@ -494,10 +502,21 @@ def _turn_notices(cue_notices, state, calendar):
     return notices[:4]
 
 
+def _resumable(request):
+    """Drop a pending question about one shown result.
+
+    Such a question has nothing to resume, so the reply is read on its own
+    against the current state.
+    """
+    if request.pending and cues.read(request.pending).result_contents:
+        return request.model_copy(update={"pending": None})
+    return request
+
+
 async def _plan(request, request_id, call, response):
     """Plan while borrowing the turn's timed call and reply factory."""
     # A yes takes the offered order before any gate reads the turn.
-    request = confirmed_range(request)
+    request = confirmed_range(_resumable(request))
     calendar = calendar_text(request.query)
     if calendar.reason == "reversed_time":
         # Only digits from the user's own dates; no model reads the turn.
@@ -515,7 +534,7 @@ async def _plan(request, request_id, call, response):
         scoped = await _scope_response(request, call, response)
         if scoped is not None:
             return scoped
-    inputs = _planning_inputs(request, calendar, response)
+    inputs = _planning_inputs(request, calendar, found, response)
     if isinstance(inputs, TurnResponse):
         return inputs
     planning_request, calendar, relative_cues = inputs
