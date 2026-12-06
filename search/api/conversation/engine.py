@@ -26,6 +26,7 @@ from .contract import (
     FormatConflict,
     Interval,
     OverviewResponse,
+    PlanRequest,
     TurnPlan,
     TurnResponse,
     ungrounded_extensions,
@@ -266,10 +267,14 @@ def _planning_inputs(request, calendar, found, response):
             MESSAGES["ambiguous_time"],
             reason="ambiguous_time",
         )
-    planning_request = request.model_copy(
-        update={
+    planning_request = PlanRequest.model_validate(
+        {
+            **request.model_dump(),
             "query": calendar.query,
             "pending": corrected_pending(request.pending, calendar),
+            # The scope gate read this question framed as a search; the
+            # planner is told the same, outside the untrusted turn.
+            "value_question": found.value_question,
         }
     )
     return planning_request, calendar, relative_cues
