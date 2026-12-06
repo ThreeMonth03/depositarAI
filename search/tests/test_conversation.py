@@ -47,7 +47,9 @@ from search.tests.fixtures import (
     IDS,
     formats as format_state,
     include,
+    report,
 )
+from search.reranker.contract import rank_scores
 
 CLOCK = {"reference_time": "2026-09-18T01:00:00Z", "timezone": "Asia/Taipei"}
 # Reported value and comparison questions; prompt examples use variants.
@@ -731,6 +733,43 @@ class ContractTests(unittest.TestCase):
                 }
             )
 
+    def test_chinese_topic_is_generated_checked_and_never_stored(self):
+        # Required in generation, like extensions; null when not searching.
+        for branch in model_plan_schema()["anyOf"]:
+            action = branch["properties"]["action"]["enum"][0]
+            with self.subTest(action=action):
+                self.assertIn("topic_zh", branch["required"])
+                if action in {"clarify", "reject"}:
+                    self.assertEqual(
+                        {"type": "null"}, branch["properties"]["topic_zh"]
+                    )
+        model = {
+            "action": "new_search",
+            "topic": "coral reef survey",
+            "topic_zh": " 珊瑚礁\u3000調查 ",
+            "time": "keep",
+            "formats": "keep",
+            "extensions": "keep",
+            "reason": "none",
+        }
+        plan = ModelTurnPlan.model_validate(model).compile()
+        self.assertEqual("珊瑚礁 調查", plan.topic_zh)
+        self.assertNotIn("topic_zh", plan.apply(SearchState()).model_dump())
+        # Recorded plans without the field still replay.
+        self.assertIsNone(TurnPlan.model_validate(PLAN).topic_zh)
+        for invalid in (
+            {**model, "topic_zh": "珊瑚\u200b礁"},
+            {**model, "topic_zh": "x" * 257},
+            {
+                **model,
+                "action": "clarify",
+                "topic": None,
+                "reason": "missing_topic",
+            },
+        ):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                ModelTurnPlan.model_validate(invalid).compile()
+
     def test_extension_grounding_needs_the_users_own_text(self):
         for text, value, stated in (
             ("找 .ABC123 的資料", "abc123", True),
@@ -915,7 +954,7 @@ class ConversationHTTPTests(unittest.TestCase):
         )
         self.assertFalse(version["persistent_memory"])
         self.assertFalse(version["generated_answers"])
-        self.assertEqual(version["conversation_contract_version"], 9)
+        self.assertEqual(version["conversation_contract_version"], 10)
 
     def test_ready_failure_does_not_echo_or_become_cached_success(self):
         self.backend.fail = "ready"
@@ -947,6 +986,57 @@ class ConversationHTTPTests(unittest.TestCase):
             {"answer", "planning_status", "clarification"}.isdisjoint(
                 value["search"]
             )
+        )
+
+    def test_english_topic_ranks_chinese_metadata_with_its_chinese_topic(
+        self,
+    ):
+        topic, chinese = "coral reef survey", "珊瑚礁調查"
+        self.backend.plan = {**PLAN, "topic": topic, "topic_zh": chinese}
+        self.backend.retrieval = report(topic, count=4)
+        for row in self.backend.retrieval["results"][:2]:
+            row.update(
+                title="Coral reef fish survey",
+                notes="Monthly fish counts on two reef transects.",
+                tags=["coral reef"],
+            )
+        original = self.backend.call
+
+        async def scored(operation, payload, timeout):
+            value = await original(operation, payload, timeout)
+            if operation == "rerank":
+                return rank_scores(
+                    [2.0, -5.0]
+                    if payload["query"] == chinese
+                    else [-1.0, -3.0]
+                )
+            return value
+
+        self.backend.call = scored
+        value = self.send(query="coral reef survey data").json()
+        self.assertEqual("ok", value["status"], value)
+        # Retrieval keeps the user's topic; only ranking uses the Chinese one.
+        calls = {c[0]: c[1] for c in self.backend.calls}
+        self.assertEqual(topic, calls["retrieve"]["query"])
+        self.assertEqual(
+            [(topic, 2), (chinese, 2)],
+            [
+                (c[1]["query"], len(c[1]["passages"]))
+                for c in self.backend.calls
+                if c[0] == "rerank"
+            ],
+        )
+        search = value["search"]
+        self.assertEqual(
+            [IDS[2], IDS[0], IDS[1], IDS[3]],
+            [card["dataset_id"] for card in search["cards"]],
+        )
+        self.assertEqual([2.0, -1.0, -3.0, -5.0], search["rerank_scores"])
+        self.assertEqual(2, search["relevant_count"])
+        # The plan records the Chinese topic; the state does not keep it.
+        self.assertEqual(chinese, value["plan"]["topic_zh"])
+        self.assertEqual(
+            {**SearchState().model_dump(), "topic": topic}, value["state"]
         )
 
     def test_structured_refinement_filters_and_labels(self):
@@ -1481,15 +1571,31 @@ class ConversationHTTPTests(unittest.TestCase):
         ):
             with self.subTest(query=query):
                 self.backend.calls.clear()
-                self.backend.plan = {**PLAN, "topic": model_topic}
+                # The Chinese topic may still name the excluded place.
+                self.backend.plan = {
+                    **PLAN,
+                    "topic": model_topic,
+                    "topic_zh": "台北河川監測",
+                }
                 value = self.send(query=query).json()
                 self.assertEqual("ok", value["status"], value)
                 self.assertEqual(
                     (topic, [MESSAGES[notice]]),
                     (value["state"]["topic"], value["notices"]),
                 )
-                self.assertEqual(topic, value["plan"]["topic"])
+                self.assertEqual(
+                    (topic, None),
+                    (value["plan"]["topic"], value["plan"]["topic_zh"]),
+                )
                 self.assertEqual(topic, self.backend.calls[2][1]["query"])
+                self.assertEqual(
+                    [topic],
+                    [
+                        c[1]["query"]
+                        for c in self.backend.calls
+                        if c[0] == "rerank"
+                    ],
+                )
 
     def test_an_excluded_place_leaves_a_kept_topic(self):
         self.backend.plan = {**PLAN, "action": "refine", "topic": None}

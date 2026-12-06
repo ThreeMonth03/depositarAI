@@ -63,6 +63,7 @@ WIRE_IMPORTS = {
         "UrllibTransport",
     ),
     "search/api/retrieval/engine.py": (
+        "re",
         "time",
         "unicodedata",
         "ValidatedSearch",
@@ -124,11 +125,20 @@ WIRE_NODES = {
     ),
     "search/api/shared/peers.py": ((ast.FunctionDef, "service_address"),),
     "search/serialization.py": ((ast.FunctionDef, "strict_json"),),
+    # Which query text ranks each passage, and how separate calls merge.
+    "search/api/retrieval/engine.py": (
+        (ast.FunctionDef, "_chinese"),
+        (ast.FunctionDef, "ranking_queries"),
+        (ast.FunctionDef, "merged_ranking"),
+    ),
 }
 WIRE_DECLARATIONS = {
     **WIRE_NODES,
     "search/api/worker.py": ((ast.FunctionDef, "run"),),
-    "search/api/retrieval/engine.py": ((ast.ClassDef, "RetrievalEngine"),),
+    "search/api/retrieval/engine.py": (
+        *WIRE_NODES["search/api/retrieval/engine.py"],
+        (ast.ClassDef, "RetrievalEngine"),
+    ),
     "search/api/shared/model_transport.py": (
         (ast.ClassDef, "ModelTransport"),
     ),
@@ -142,6 +152,7 @@ WIRE_ASSIGNMENTS = {
         "MAX_WORKER_BYTES",
         "MAX_WORKER_THREADS",
     ),
+    "search/api/retrieval/engine.py": ("_HAN", "_OTHER"),
 }
 BINDING_FIELDS = {
     "arg": "arg",
@@ -582,6 +593,10 @@ def _reranker_wire(trees):
         ),
         _assignment(
             trees["search/reranker/contract.py"].body, "RELEVANCE_FLOOR"
+        ),
+        *(
+            _assignment(trees["search/api/retrieval/engine.py"].body, name)
+            for name in WIRE_ASSIGNMENTS["search/api/retrieval/engine.py"]
         ),
     ]
     for relative, names in WIRE_NODES.items():

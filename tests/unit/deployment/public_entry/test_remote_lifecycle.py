@@ -64,7 +64,7 @@ class RemoteLifecycleTests(unittest.TestCase):
     def inspector(self, image):
         proof = update_fixture.PublicEntryUpdatesTests.inspector(self, image)
         if image in (update_fixture.OLD, update_fixture.NEW):
-            proof["Labels"]["io.depositar.ai.conversation.version"] = "9"
+            proof["Labels"]["io.depositar.ai.conversation.version"] = "10"
         return proof
 
     def invoke(
@@ -196,14 +196,14 @@ class RemoteLifecycleTests(unittest.TestCase):
                 "catalog_manifest_sha256": self.backend_value[
                     "catalog_manifest_sha256"
                 ],
-                "conversation_contract_version": 9,
+                "conversation_contract_version": 10,
             },
         )
 
     def test_missing_or_legacy_bff_wire_capability_is_rejected_before_prepare(
         self,
     ):
-        for version in (None, "1", "2", "3", "4", "5", "6", "7", "8", 9, True):
+        for version in (None, *map(str, range(1, 10)), 10, True):
             proof = self.inspector(update_fixture.OLD)
             if version is None:
                 proof["Labels"].pop("io.depositar.ai.conversation.version")
@@ -438,7 +438,7 @@ class RemoteLifecycleTests(unittest.TestCase):
         self,
     ):
         bound = self.bind()
-        for version in (None, 1, 2, 3, 4, 5, 6, 7, 8, True, "9", 9.0):
+        for version in (None, 1, 2, 3, 4, 5, 6, 7, 8, 9, True, "10", 10.0):
             requests = []
             with (
                 self.subTest(version=version),
@@ -454,7 +454,7 @@ class RemoteLifecycleTests(unittest.TestCase):
                 [("GET", "/v1/version", False), ("GET", "/v1/version", True)],
             )
         self.assertEqual(
-            self.verify_bound(bound, runner=self.wire_runner(9, [])),
+            self.verify_bound(bound, runner=self.wire_runner(10, [])),
             remote.PROOF,
         )
         self.assertEqual(self.runner.commands, [])

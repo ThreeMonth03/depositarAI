@@ -415,8 +415,11 @@ def _cue_plan(request, plan, found, response):
 
     Neither applies as a condition, and an excluded place left in the topic
     would rank that place first. The plan changes, not the state, so the
-    reported plan still replays to the reply's state.
+    reported plan still replays to the reply's state. The Chinese topic
+    cannot be checked for those words, so such a turn ranks without it.
     """
+    if found.places or found.language:
+        plan = TurnPlan.model_validate({**plan.model_dump(), "topic_zh": None})
     current = plan.topic if plan.topic is not None else request.state.topic
     topic = cues.without_places(current, found.places)
     if found.language:
@@ -600,10 +603,11 @@ class ConversationEngine:
                     notices = _turn_notices(cue_notices, state, calendar)
                     if state.unapplied_time:
                         retrieval_query += " " + state.unapplied_time.text
-                    # Retrieval accepts only verified state, not another LLM
-                    # request.
+                    # Retrieval accepts only verified state and the checked
+                    # plan's Chinese topic, not another LLM request.
                     query = RetrievalRequest(
                         query=retrieval_query,
+                        query_zh=plan.topic_zh,
                         top_k=request.top_k,
                         conditions=public_conditions(
                             {
