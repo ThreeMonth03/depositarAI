@@ -37,11 +37,7 @@ class DocumentSourceTests(unittest.TestCase):
             "https://data.depositar.io/data.csv?secret=private",
             "https://data.depositar.io/data.csv#fragment",
             "https://data.depositar.io.evil.test/data.csv",
-            "https://data.depositar.io/data\n.csv",
             "file:///private/file.csv",
-            "https://[broken/data.csv",
-            "https://data.depositar.io/\ud800.csv",
-            "",
         )
         with patch.object(source, "_run") as run:
             for url in urls:
@@ -49,6 +45,32 @@ class DocumentSourceTests(unittest.TestCase):
                     self.subTest(url=url),
                     self.assertRaisesRegex(
                         source.SourceError, "^document_source_url_unsupported$"
+                    ),
+                ):
+                    source.fetch(resource(url=url))
+            run.assert_not_called()
+
+    def test_rejects_malformed_addresses_before_process_creation(self):
+        # Python before 3.12 reads a signed or non-ASCII port as 443; curl
+        # refuses both, so the check must not depend on the interpreter.
+        urls = (
+            None,
+            "",
+            "https://data.depositar.io/data\n.csv",
+            "https://data.depositar.io/data .csv",
+            "https://[broken/data.csv",
+            "https://data.depositar.io/\ud800.csv",
+            "https://data.depositar.io:+443/data.csv",
+            "https://data.depositar.io:\u0664\u0664\u0663/data.csv",
+            "https://data.depositar.io:44x/data.csv",
+            "https://data.depositar.io:99999/data.csv",
+        )
+        with patch.object(source, "_run") as run:
+            for url in urls:
+                with (
+                    self.subTest(url=url),
+                    self.assertRaisesRegex(
+                        source.SourceError, "^document_source_url_malformed$"
                     ),
                 ):
                     source.fetch(resource(url=url))
@@ -270,7 +292,7 @@ class DocumentSourceTests(unittest.TestCase):
             ),
             (
                 resource(url="https://data.depositar.io/\ud800", id=""),
-                "document_source_url_unsupported",
+                "document_source_url_malformed",
             ),
             (resource(id="\ud800"), "document_source_metadata_invalid"),
             (

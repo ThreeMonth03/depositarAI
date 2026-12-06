@@ -112,10 +112,16 @@ python3 scripts/depositarai.py profile-resources status \
 | `document_source_incomplete` | 下載內容不完整 |
 | `document_source_headers_invalid` | 回應標頭不符合來源政策 |
 | `document_source_url_unsupported` | 單一資源連結不符合來源政策 |
+| `document_source_url_malformed` | 單一資源連結本身格式錯誤，不會重試 |
 | `document_source_metadata_invalid` | 單一資源的下載 metadata 無效 |
 
 要重試這些 `failed` 項目時，在相同 `run` 指令加上 `--retry-failed`；待辦項目
 優先，每個資源累計最多三次嘗試，單次總量仍受 `--max-resources` 限制。
+
+`document_source_url_malformed` 在下載前判定：連結為空、含空白或控制字元、
+無法解析，或 port 不是 ASCII 數字（例如 `:+443`）。計畫已固定連結內容，
+重試不可能成功，所以 `--retry-failed` 不再嘗試它，`retryable_count` 也不計入。
+要處理這類資源，須先修正來源 metadata，再建立新的計畫。
 
 其他來源錯誤、快取失效或解析工具例外會立即停止這次 `run`，不處理下一筆、
 不發布完成集合。資源處理已建立的 `running` 意圖及 helper 身分會保留；

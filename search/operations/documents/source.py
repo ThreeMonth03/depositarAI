@@ -31,33 +31,41 @@ class SourceError(ValueError):
         return str(self)
 
 
-def _source_url_bytes(url):
-    """Admit one public source URL without changing its identity bytes."""
-    if type(url) is not str or not 1 <= len(url) <= 2048:
+def _url_parts(url):
+    """Parse URL syntax which no source policy or retry can make valid."""
+    if type(url) is not str or not url:
+        raise SourceError("document_source_url_malformed")
+    if len(url) > 2048:
         raise SourceError("document_source_url_unsupported")
     try:
-        parts = urlsplit(url)
-        allowed = (
-            parts.scheme == "https"
-            and parts.hostname == "data.depositar.io"
-            and parts.port in (None, 443)
-            and parts.username is None
-            and parts.password is None
-            and not parts.query
-            and not parts.fragment
-            and parts.path.startswith("/")
-            and not any(
-                ord(character) <= 32 or ord(character) == 127
-                for character in url
-            )
-        )
-    except ValueError:
-        allowed = False
-    try:
         url_bytes = url.encode("utf-8")
-    except UnicodeError:
-        allowed = False
-    if not allowed:
+        parts = urlsplit(url)
+        port = parts.port
+    except (UnicodeError, ValueError):
+        raise SourceError("document_source_url_malformed") from None
+    # Python before 3.12 reads "+443" or non-ASCII digits as a port, which
+    # curl refuses; check the literal text instead of the interpreter.
+    port_text = parts.netloc.rpartition("@")[2].rpartition("]")[2]
+    if re.fullmatch(r"[0-9]*", port_text.partition(":")[2]) is None or any(
+        ord(character) <= 32 or ord(character) == 127 for character in url
+    ):
+        raise SourceError("document_source_url_malformed")
+    return parts, port, url_bytes
+
+
+def _source_url_bytes(url):
+    """Admit one public source URL without changing its identity bytes."""
+    parts, port, url_bytes = _url_parts(url)
+    if not (
+        parts.scheme == "https"
+        and parts.hostname == "data.depositar.io"
+        and port in (None, 443)
+        and parts.username is None
+        and parts.password is None
+        and not parts.query
+        and not parts.fragment
+        and parts.path.startswith("/")
+    ):
         raise SourceError("document_source_url_unsupported")
     return url_bytes
 

@@ -35,9 +35,12 @@ RESOURCE_FAILURE_CODES = frozenset(
         "document_source_incomplete",
         "document_source_headers_invalid",
         "document_source_url_unsupported",
+        "document_source_url_malformed",
         "document_source_metadata_invalid",
     }
 )
+# The URL bytes are frozen in the plan, so no later attempt can succeed.
+TERMINAL_FAILURE_CODES = frozenset({"document_source_url_malformed"})
 ERROR_CODES = frozenset(
     {
         "document_batch_selection_invalid",
@@ -365,6 +368,15 @@ def _snapshot(state_root, descriptor, plan, plan_sha):
             os.close(outcomes)
 
 
+def _retryable(row):
+    return (
+        row is not None
+        and row["status"] == "failed"
+        and row["code"] not in TERMINAL_FAILURE_CODES
+        and row["attempt"] < MAX_ATTEMPTS
+    )
+
+
 def _report(plan, plan_sha, rows):
     pending = sum(row is None or row["status"] == "running" for row in rows)
     failures = sum(
@@ -387,12 +399,7 @@ def _report(plan, plan_sha, rows):
             for row in rows
         ),
         "failed_count": failures,
-        "retryable_count": sum(
-            row is not None
-            and row["status"] == "failed"
-            and row["attempt"] < MAX_ATTEMPTS
-            for row in rows
-        ),
+        "retryable_count": sum(map(_retryable, rows)),
     }
 
 
@@ -671,13 +678,7 @@ def run(
             if row is None or row["status"] == "running"
         ]
         retries = (
-            [
-                i
-                for i, row in enumerate(rows)
-                if row is not None
-                and row["status"] == "failed"
-                and row["attempt"] < MAX_ATTEMPTS
-            ]
+            [i for i, row in enumerate(rows) if _retryable(row)]
             if retry_failed
             else []
         )
