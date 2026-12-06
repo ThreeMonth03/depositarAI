@@ -281,6 +281,16 @@ Metadata builder 或資料配方變更時，需要新 catalog、重新匯入及�
 判定規則、最長延遲與故障處理見
 [資料新鮮度與撤下](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/DATA_FRESHNESS.md)。
 
+## 每日更新 catalog
+
+來源新增或修改的資料要等 catalog 重建才搜得到。`refresh-catalog` 每天同步一次；
+搜尋文件有變更、且消失或修改的筆數在門檻內時，先在現役網站旁準備新 catalog，再依
+停機順序換上新 release（網站在換版期間停止，摘要記錄實際秒數），最後停止舊
+catalog slot。沒有變更、product lock 被占用、變更超過門檻或任何一步失敗時都會停下，
+不重試。可依範例安裝成每日一次的 systemd user timer；安裝條件、最長延遲、停用與
+故障處理見
+[資料新鮮度與撤下](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/DATA_FRESHNESS.md#每日更新-catalog)。
+
 ## 管理共用模型的後端權責
 
 後端程式更新前，先把已驗證的模型服務與現役 API 登記為獨立權責。
