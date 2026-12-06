@@ -19,6 +19,7 @@ printf 'CI_SUITE suite=%s\n' "$suite"
 oss_policy_modules=(
   tests.integration.public_entry.test_identity_adapter
   tests.integration.public_entry.test_challenge_edge
+  tests.integration.public_entry.test_anubis_identity
   tests.integration.public_entry.test_quota_refund
   tests.integration.public_entry.test_antibot_runtime
   tests.integration.public_entry.test_runtime
@@ -203,7 +204,8 @@ import subprocess
 from search.operations.deployment.public_entry.profile import APISIX_IMAGE, REDIS_IMAGE
 from search.operations.deployment.source_bundle import NGINX_BASE
 from search.operations.deployment.public_entry.antibot import ANUBIS_IMAGE
-for image in (APISIX_IMAGE, REDIS_IMAGE, NGINX_BASE, ANUBIS_IMAGE):
+from tests.integration.public_entry.test_anubis_identity import PROBE_IMAGE
+for image in (APISIX_IMAGE, REDIS_IMAGE, NGINX_BASE, ANUBIS_IMAGE, PROBE_IMAGE):
     result = subprocess.run(["docker", "image", "inspect", image], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     if result.returncode:
         subprocess.run(["docker", "pull", image], check=True, timeout=180)
