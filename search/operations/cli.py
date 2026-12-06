@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import importlib
 import json
 import os
 from pathlib import Path
@@ -66,11 +67,93 @@ _INFERENCE_RUNTIME_CODES = frozenset(
     }
 )
 
+# Release codes raised only to summarize the component error they replace
+# (``except ...: raise ReleaseError(code) from None``).
+SUMMARY_CODES = frozenset(
+    {"release_verification_failed", "release_acceptance_probe_failed"}
+)
+
+# Every code the release controller, its runtime observer and its
+# acceptance probe raise; a CLI test compares these with the source.
 _RELEASE_CODES = frozenset(
     {
         "release_acceptance_blocked",
         "release_acceptance_invalid",
         "release_acceptance_probe_failed",
+        "release_api_identity_changed",
+        "release_authority_changed",
+        "release_catalog_runtime_changed",
+        "release_client_configuration_changed",
+        "release_completed_required",
+        "release_completed_runtime_changed",
+        "release_compose_interpolation_forbidden",
+        "release_daemon_unsupported",
+        "release_existing_runtime_not_adopted",
+        "release_inference_incomplete",
+        "release_inference_inventory_changed",
+        "release_inference_receipt_changed",
+        "release_network_snapshot_invalid",
+        "release_operation_deadline",
+        "release_partial_state_recovery_required",
+        "release_product_state_invalid",
+        "release_retention_limit",
+        "release_runtime_changed_during_acceptance",
+        "release_runtime_changed_during_verification",
+        "release_runtime_identity_collision",
+        "release_runtime_inventory_changed",
+        "release_runtime_snapshot_invalid",
+        "release_source_image_changed",
+        "release_state_inventory_changed",
+        "release_unknown_state",
+        "release_verification_failed",
+    }
+)
+
+_RELEASE_RUNTIME_CODES = frozenset(
+    {
+        "release_runtime_api_image_env_changed",
+        "release_runtime_client_lease_invalid",
+        "release_runtime_command_changed",
+        "release_runtime_container_invalid",
+        "release_runtime_embedding_plan_invalid",
+        "release_runtime_environment_changed",
+        "release_runtime_environment_invalid",
+        "release_runtime_health_plan_invalid",
+        "release_runtime_healthcheck_changed",
+        "release_runtime_identity_changed",
+        "release_runtime_identity_collision",
+        "release_runtime_image_contract_changed",
+        "release_runtime_image_identity_changed",
+        "release_runtime_image_revision_changed",
+        "release_runtime_inventory_invalid",
+        "release_runtime_mount_plan_invalid",
+        "release_runtime_mounts_changed",
+        "release_runtime_network_attachment_changed",
+        "release_runtime_network_inventory_changed",
+        "release_runtime_process_changed",
+        "release_runtime_publishes_port",
+        "release_runtime_resource_plan_invalid",
+        "release_runtime_resource_policy_changed",
+        "release_runtime_service_plan_invalid",
+        "release_runtime_shared_client_changed",
+        "release_runtime_snapshot_invalid",
+        "release_runtime_user_plan_invalid",
+        "release_runtime_web_alias_changed",
+        "release_runtime_web_plan_invalid",
+        "release_runtime_website_peers_changed",
+    }
+)
+
+_RELEASE_PROBE_CODES = frozenset(
+    {
+        "release_probe_api_contract_invalid",
+        "release_probe_clock_invalid",
+        "release_probe_command_failed",
+        "release_probe_deadline_exceeded",
+        "release_probe_identity_invalid",
+        "release_probe_output_invalid",
+        "release_probe_warmup_contract_invalid",
+        "release_probe_web_contract_invalid",
     }
 )
 
@@ -154,23 +237,33 @@ def _catalog_error_policy(owner):
         return ProjectionError, _CATALOG_PROJECTION_CODES
 
 
+_PRIVATE_RUNTIME_POLICIES = {
+    "search.operations.deployment.runtime_docker": (
+        "InferenceError",
+        _RUNTIME_DOCKER_CODES,
+    ),
+    "search.operations.deployment.inference_runtime": (
+        "InferenceRuntimeError",
+        _INFERENCE_RUNTIME_CODES,
+    ),
+    "search.operations.deployment.release.controller": (
+        "ReleaseError",
+        _RELEASE_CODES,
+    ),
+    "search.operations.deployment.release.runtime": (
+        "ReleaseRuntimeError",
+        _RELEASE_RUNTIME_CODES,
+    ),
+    "search.operations.deployment.release.probe": (
+        "ReleaseProbeError",
+        _RELEASE_PROBE_CODES,
+    ),
+}
+
+
 def _private_runtime_error_policy(owner):
-    if owner == "search.operations.deployment.runtime_docker":
-        from search.operations.deployment.runtime_docker import InferenceError
-
-        return InferenceError, _RUNTIME_DOCKER_CODES
-    elif owner == "search.operations.deployment.inference_runtime":
-        from search.operations.deployment.inference_runtime import (
-            InferenceRuntimeError,
-        )
-
-        return InferenceRuntimeError, _INFERENCE_RUNTIME_CODES
-    else:
-        from search.operations.deployment.release.controller import (
-            ReleaseError,
-        )
-
-        return ReleaseError, _RELEASE_CODES
+    name, codes = _PRIVATE_RUNTIME_POLICIES[owner]
+    return getattr(importlib.import_module(owner), name), codes
 
 
 def _product_error_policy(owner):
@@ -286,6 +379,14 @@ _ERROR_POLICIES = {
         _private_runtime_error_policy,
     ),
     "search.operations.deployment.release.controller": (
+        _PRIVATE_RUNTIME_COMMANDS,
+        _private_runtime_error_policy,
+    ),
+    "search.operations.deployment.release.runtime": (
+        _PRIVATE_RUNTIME_COMMANDS,
+        _private_runtime_error_policy,
+    ),
+    "search.operations.deployment.release.probe": (
         _PRIVATE_RUNTIME_COMMANDS,
         _private_runtime_error_policy,
     ),
@@ -1109,7 +1210,25 @@ def _failure_report(error, command):
         report["error_code"] = error_code
         if error_code == "catalog_admin_diagnostic_failed":
             report["catalog_diagnostic"] = error.__dict__["catalog_diagnostic"]
+    cause_code = _cause_code(error, error_code, command)
+    if cause_code is not None:
+        report["cause_code"] = cause_code
     return report
+
+
+def _cause_code(error, error_code, command):
+    """Return the fixed code of the component error a summary replaced.
+
+    ``raise ... from None`` hides the original error from tracebacks but
+    keeps it as the context. A context only shows what was being handled,
+    not what caused a later failure, so only a summary code may name it,
+    and only the directly replaced error counts. The code must pass the
+    same owner policy as a top-level error; messages never leave.
+    """
+    inner = error.__context__
+    if error_code not in SUMMARY_CODES or inner is None:
+        return None
+    return _operator_error_code(inner, command)
 
 
 def main(argv=None):

@@ -735,6 +735,178 @@ class ReleaseDiagnosticBoundaryTests(unittest.TestCase):
                 )
                 self.assertNotIn(private, json.dumps(report))
 
+    def test_release_failure_names_the_component_code_it_replaced(self):
+        from search.operations.deployment.release.controller import (
+            ReleaseError,
+        )
+        from search.operations.deployment.release.probe import (
+            ReleaseProbeError,
+        )
+        from search.operations.deployment.release.runtime import (
+            ReleaseRuntimeError,
+        )
+        from search.operations.deployment.runtime_docker import InferenceError
+
+        for outer, inner in (
+            (
+                "release_verification_failed",
+                InferenceError("inference_gpu_ownership_blocked"),
+            ),
+            (
+                "release_verification_failed",
+                ReleaseRuntimeError("release_runtime_mounts_changed"),
+            ),
+            (
+                "release_acceptance_probe_failed",
+                ReleaseProbeError("release_probe_command_failed"),
+            ),
+        ):
+            with self.subTest(inner=inner.args[0]):
+                report = self.run_error(
+                    "start-release", chained(ReleaseError(outer), inner)
+                )
+                self.assertEqual(
+                    {
+                        "schema_version": 1,
+                        "status": "failed",
+                        "code": "product_operation_failed",
+                        "error_type": "ReleaseError",
+                        "active_changed": False,
+                        "error_code": outer,
+                        "cause_code": inner.args[0],
+                    },
+                    report,
+                )
+
+    def test_release_runtime_and_probe_codes_are_reported_directly(self):
+        from search.operations.deployment.release.probe import (
+            ReleaseProbeError,
+        )
+        from search.operations.deployment.release.runtime import (
+            ReleaseRuntimeError,
+        )
+
+        for error in (
+            ReleaseRuntimeError("release_runtime_publishes_port"),
+            ReleaseProbeError("release_probe_deadline_exceeded"),
+        ):
+            with self.subTest(error=type(error).__name__):
+                report = self.run_error("start-release", error)
+                self.assertEqual(error.args[0], report["error_code"])
+                self.assertNotIn("cause_code", report)
+
+    def test_cause_code_never_exposes_untrusted_or_distant_errors(self):
+        from search.operations.deployment.release.controller import (
+            ReleaseError,
+        )
+        from search.operations.deployment.runtime_docker import InferenceError
+
+        private = "/private/state/path-must-not-be-printed"
+        summary = "release_verification_failed"
+        gpu = InferenceError("inference_gpu_ownership_blocked")
+        for kind, command, outer, inner in (
+            ("message", "start-release", summary, OSError(private)),
+            ("unknown-code", "start-release", summary, ReleaseError(private)),
+            (
+                "extra-argument",
+                "start-release",
+                summary,
+                InferenceError("inference_gpu_ownership_blocked", private),
+            ),
+            ("wrong-command", "doctor", summary, gpu),
+            # A context shows what was being handled, not what caused a
+            # specific failure, so only summary codes name one.
+            (
+                "not-a-summary",
+                "start-release",
+                "release_partial_state_recovery_required",
+                gpu,
+            ),
+            (
+                "indirect",
+                "start-release",
+                summary,
+                chained(OSError("between"), gpu),
+            ),
+        ):
+            with self.subTest(kind=kind):
+                report = self.run_error(
+                    command, chained(ReleaseError(outer), inner)
+                )
+                self.assertNotIn("cause_code", report)
+                self.assertNotIn(private, json.dumps(report))
+
+    def test_cli_lists_every_release_code_the_source_can_raise(self):
+        from search.operations import cli
+
+        root = Path(__file__).resolve().parents[3]
+        release = root / "search/operations/deployment/release"
+        for path, codes in (
+            (release / "controller.py", cli._RELEASE_CODES),
+            (release / "runtime.py", cli._RELEASE_RUNTIME_CODES),
+            (release / "probe.py", cli._RELEASE_PROBE_CODES),
+        ):
+            with self.subTest(module=path.name):
+                self.assertEqual(raised_codes(path), codes)
+
+
+def chained(outer, inner):
+    """Raise outer while handling inner, as controllers do with from None."""
+    try:
+        try:
+            raise inner
+        except type(inner):
+            raise outer from None
+    except type(outer) as error:
+        return error
+
+
+def raised_codes(path):
+    """Collect the string codes a release module passes to its error
+    classes, directly or through helpers that raise with a code parameter
+    (including that parameter's default)."""
+    import ast
+
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    error_classes = {
+        node.name
+        for node in tree.body
+        if isinstance(node, ast.ClassDef) and node.name.endswith("Error")
+    }
+    helpers = {
+        node.name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.FunctionDef)
+        and any(
+            isinstance(call, ast.Raise)
+            and isinstance(call.exc, ast.Call)
+            and getattr(call.exc.func, "id", None) in error_classes
+            and any(
+                isinstance(arg, ast.Name)
+                and arg.id in {a.arg for a in node.args.args}
+                for arg in call.exc.args
+            )
+            for call in ast.walk(node)
+        )
+    }
+    found = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and (
+            getattr(node.func, "id", None) in error_classes | helpers
+        ):
+            found.update(
+                arg.value
+                for arg in node.args
+                if isinstance(arg, ast.Constant) and type(arg.value) is str
+            )
+        if isinstance(node, ast.FunctionDef) and node.name in helpers:
+            found.update(
+                value.value
+                for value in node.args.defaults
+                if isinstance(value, ast.Constant) and type(value.value) is str
+            )
+    return found
+
 
 class ActivationDiagnosticBoundaryTests(unittest.TestCase):
     def test_only_closed_activation_errors_can_claim_a_changed_pointer(self):
