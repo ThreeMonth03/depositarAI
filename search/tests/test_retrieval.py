@@ -18,12 +18,14 @@ from search.api.retrieval.schemas import (
 )
 from search.api.retrieval.worker import RetrievalBackend, run as worker_run
 from search.api.shared.backend import (
+    BackendBusy,
     BackendFailure,
     BackendTimeout,
     LocalBackend,
 )
 from search.api.shared.config import Settings
 from search.reranker.contract import (
+    LOCK_WAIT_S,
     MODEL_REVISION,
     REQUEST_DEADLINE_S,
     rank_scores,
@@ -532,6 +534,105 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
             result = await first
         self.assertEqual(result["rerank_status"], "applied")
         self.assertEqual(self.engine.rerank_slots.used, 0)
+
+    def reranker_answers(self, answers, *, wait=LOCK_WAIT_S):
+        """Answer each rerank attempt in turn on a simulated clock.
+
+        ``None`` lets the fixture rank, an exception is raised and anything
+        else is returned. A busy answer first takes the reranker's ``wait``
+        for its lock; pauses between attempts only advance the clock.
+
+        :return: the clock, each attempt's timeout and each pause.
+        """
+        clock, timeouts, pauses = [0.0], [], []
+        answers, original = iter(answers), self.backend.call
+
+        async def call(operation, payload, timeout):
+            if operation != "rerank":
+                return await original(operation, payload, timeout)
+            timeouts.append(timeout)
+            answer = next(answers)
+            if isinstance(answer, BackendBusy):
+                clock[0] += wait
+            if isinstance(answer, Exception):
+                raise answer
+            if answer is None:
+                return await original(operation, payload, timeout)
+            return answer
+
+        async def sleep(seconds):
+            pauses.append(seconds)
+            clock[0] += seconds
+
+        self.backend.call = call
+        for target, value in (
+            ("time", SimpleNamespace(monotonic=lambda: clock[0])),
+            ("asyncio", SimpleNamespace(sleep=sleep)),
+        ):
+            patcher = patch("search.api.retrieval.engine." + target, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        return clock, timeouts, pauses
+
+    async def test_busy_reranker_is_asked_again_within_its_deadline(self):
+        clock, timeouts, pauses = self.reranker_answers(
+            [BackendBusy("busy"), BackendBusy("busy"), None]
+        )
+        result = await self.search()
+        self.assertEqual(result["rerank_status"], "applied")
+        self.assertEqual(result["warnings"], [])
+        self.assertEqual(
+            [c["dataset_id"] for c in result["cards"]], IDS[:5][::-1]
+        )
+        # Each attempt gets what is left of one request deadline.
+        self.assertEqual(timeouts, [REQUEST_DEADLINE_S, 5.75, 3.25])
+        self.assertEqual(pauses, [0.25, 0.5])
+        self.assertLessEqual(clock[0], REQUEST_DEADLINE_S)
+
+    async def test_still_busy_reranker_falls_back_within_its_deadline(self):
+        # A reranker that waited for its lock each time leaves room for
+        # three attempts; one that refuses at once is paused between four.
+        for wait, attempts in ((LOCK_WAIT_S, 3), (0, 4)):
+            with self.subTest(wait=wait):
+                self.backend = RetrievalFixture()
+                self.engine = RetrievalEngine(self.backend, self.settings)
+                clock, timeouts, pauses = self.reranker_answers(
+                    [BackendBusy("PRIVATE")] * 4, wait=wait
+                )
+                result = await self.search()
+                self.assertEqual(result["rerank_status"], "fallback")
+                self.assertEqual(result["warnings"], ["rerank_busy"])
+                self.assertEqual(
+                    [c["dataset_id"] for c in result["cards"]], IDS[:5]
+                )
+                self.assertEqual(len(timeouts), attempts)
+                self.assertEqual(len(pauses), attempts - 1)
+                self.assertLessEqual(clock[0], REQUEST_DEADLINE_S)
+                # No attempt starts unable to wait out the lock.
+                self.assertTrue(all(t > LOCK_WAIT_S for t in timeouts))
+                self.assertNotIn("PRIVATE", str(result))
+
+    async def test_other_rerank_failures_are_not_asked_again(self):
+        invalid = {"order": [0], "model_revision": MODEL_REVISION}
+        for answers, warning in (
+            ([BackendFailure("PRIVATE")], "rerank_unavailable"),
+            ([BackendTimeout("PRIVATE")], "rerank_timeout"),
+            ([invalid], "rerank_unavailable"),
+            # A failure after a busy answer is still a failure.
+            (
+                [BackendBusy("busy"), BackendFailure("PRIVATE")],
+                "rerank_unavailable",
+            ),
+        ):
+            with self.subTest(answers=answers):
+                self.backend = RetrievalFixture()
+                self.engine = RetrievalEngine(self.backend, self.settings)
+                _, timeouts, pauses = self.reranker_answers(answers)
+                result = await self.search()
+                self.assertEqual(result["rerank_status"], "fallback")
+                self.assertEqual(result["warnings"], [warning])
+                self.assertEqual(len(timeouts), len(answers))
+                self.assertEqual(len(pauses), len(answers) - 1)
 
     async def test_cancellation_releases_retrieval_capacity(self):
         entered = asyncio.Event()

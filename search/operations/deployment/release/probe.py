@@ -207,8 +207,9 @@ from search.transport.http import HTTPRequest, HTTPResponse, UrllibTransport
 REVISION, BUNDLE_ID, MANIFEST = sys.argv[1:4]
 MAX_RESPONSE_BYTES = 256 * 1024
 BUSY_SECONDS, BUSY_RETRY_SECONDS = 90, 2
-# Degraded turns still count against the session's turn limit.
-DEGRADED_RETRIES = 5
+# Turns limited by capacity rather than by this release are sent again;
+# each still counts against the session's turn limit.
+CAPACITY_RETRIES = 5
 transport = UrllibTransport()
 started = time.monotonic()
 
@@ -387,12 +388,26 @@ def session():
         raise ValueError("session")
     return value["token"]
 
-def turn(token, query, version, filtered):
+def capacity_limited(result):
     # Live searches may fill the line; the website then answers with a
-    # degraded plain search that ran no model and kept the conditions, so
-    # the same turn is sent again, within the busy wait and turn budget.
+    # degraded plain search that ran no model and kept the conditions. The
+    # other release may also hold the shared reranker past the API's own
+    # bounded retries; the ranking then falls back as busy. Any other
+    # fallback is a failure of this release and is not sent again.
+    if result.status == "degraded":
+        return True
+    search = result.search
+    return (
+        search is not None and search.rerank_status == "fallback"
+        and {w for w in search.warnings if w.startswith("rerank_")}
+        == {"rerank_busy"}
+    )
+
+def turn(token, query, version, filtered):
+    # A turn limited by capacity is sent again, within the busy wait and
+    # turn budget; the accepted turn must still be ranked.
     tick = time.monotonic()
-    busy_until, retries = tick + BUSY_SECONDS, DEGRADED_RETRIES
+    busy_until, retries = tick + BUSY_SECONDS, CAPACITY_RETRIES
     while True:
         value = request(
             "POST", "/api/turn", token=token,
@@ -410,7 +425,7 @@ def turn(token, query, version, filtered):
             raise ValueError("turn")
         result = BrowserTurnResponse.model_validate(value["result"])
         if (
-            result.status != "degraded" or not retries
+            not capacity_limited(result) or not retries
             or time.monotonic() >= busy_until
         ):
             break
@@ -766,7 +781,7 @@ def _web(value, revision, bundle_id, manifest_sha256):
         or value["code"] not in {"ready", "web_probe_failed"}
     ):
         raise ReleaseProbeError("release_probe_web_contract_invalid")
-    # Degraded retries advance the session version between the two turns.
+    # Turns sent again advance the session version between the two turns.
     version = 0
     for row in value["turns"]:
         if (

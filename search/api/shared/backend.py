@@ -31,6 +31,10 @@ class BackendTimeout(BackendFailure):
     pass
 
 
+class BackendBusy(BackendFailure):
+    """A shared service was occupied and refused before doing any work."""
+
+
 def _bounded(value):
     encoded = json.dumps(value, ensure_ascii=False, allow_nan=False).encode()
     if len(encoded) > MAX_WORKER_BYTES:

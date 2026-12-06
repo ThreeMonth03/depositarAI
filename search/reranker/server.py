@@ -4,6 +4,8 @@ generation.
 The API has an eight-second hard subprocess deadline. This service has one
 inference slot, a six-second cooperative model budget and a nine-second process
 watchdog for stuck CUDA work; the container restart policy restores the model.
+Releases running side by side share the slot, so a request waits up to two
+seconds for it before the service answers busy.
 """
 
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -13,6 +15,7 @@ import threading
 
 from search.serialization import strict_json
 from .contract import (
+    LOCK_WAIT_S,
     MAX_REQUEST_BYTES,
     MODEL_REVISION,
     validate_request,
@@ -23,6 +26,7 @@ from .contract import (
 class Server(ThreadingHTTPServer):
     daemon_threads = True
     request_queue_size = 4
+    lock_wait = LOCK_WAIT_S
 
     def __init__(self, address, ranker):
         self.ranker = ranker
@@ -103,10 +107,12 @@ class Handler(BaseHTTPRequestHandler):
             query, passages = validate_request(strict_json(raw))
         except (ValueError, UnicodeError, RecursionError, OSError):
             return self.reply(400, {"error": "invalid_request"})
-        if not self.server.inference.acquire(blocking=False):
+        # Wait out a ranking already running, such as one for the other
+        # release during a switch. Nothing ran when this answers busy.
+        if not self.server.inference.acquire(timeout=self.server.lock_wait):
             return self.reply(503, {"error": "busy"})
         # A disconnected client cannot release the GPU slot while CUDA still
-        # runs.
+        # runs. The wait above does not count: only the holder uses the GPU.
         watchdog = threading.Timer(9, os._exit, args=(70,))
         watchdog.daemon = True
         watchdog.start()

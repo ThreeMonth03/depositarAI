@@ -2,6 +2,7 @@
 
 from search.catalog.query import normalize_query
 
+import asyncio
 import contextvars
 from datetime import date
 import re
@@ -12,6 +13,7 @@ from .results import RANKING, ValidatedSearch
 
 from search.planning.predicates import combine, validate_conditions
 from search.reranker.contract import (
+    LOCK_WAIT_S,
     RELEVANCE_FLOOR,
     REQUEST_DEADLINE_S,
     passage,
@@ -19,7 +21,7 @@ from search.reranker.contract import (
 )
 from search.eligibility import EligibilityError
 from ..shared.admission import PLAIN_SEARCH_SLOTS, Busy, Slots
-from ..shared.backend import BackendFailure, BackendTimeout
+from ..shared.backend import BackendBusy, BackendFailure, BackendTimeout
 from ..shared.catalog import withdrawals
 
 
@@ -31,6 +33,9 @@ _PLAIN = contextvars.ContextVar("plain_search", default=False)
 # Han ideographs; Latin words, kana and Hangul mark other languages.
 _HAN = re.compile("[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
 _OTHER = re.compile("[A-Za-z]+|[\u3040-\u30ff\uac00-\ud7af]")
+
+# Pauses before asking the shared reranker again after it answered busy.
+RERANK_BUSY_PAUSES_S = (0.25, 0.5, 1.0)
 
 
 def _chinese(text):
@@ -80,6 +85,33 @@ def merged_ranking(parts, count):
         for index, value in zip(indices, values, strict=True):
             scores[index] = value
     return sorted(range(count), key=lambda i: (-scores[i], i)), scores
+
+
+async def rank_when_free(attempt, budget):
+    """Await ``attempt`` again while the shared reranker answers busy.
+
+    The reranker answers busy after waiting ``LOCK_WAIT_S`` for a ranking
+    another client runs, such as the other release during a switch. Another
+    attempt is sent only while that wait still fits in ``budget``, so no
+    attempt runs out of time while the reranker is still waiting for its
+    lock. Other failures are never repeated.
+
+    :param attempt: a coroutine function given the seconds left.
+    :param budget: seconds for all attempts and pauses together.
+    :return: the first answer that is not busy.
+    :raises BackendBusy: when the reranker is still busy.
+    """
+    deadline, left = time.monotonic() + budget, budget
+    for pause in (*RERANK_BUSY_PAUSES_S, None):
+        try:
+            return await attempt(left)
+        except BackendBusy:
+            if pause is None or (
+                deadline - time.monotonic() - pause <= LOCK_WAIT_S
+            ):
+                raise
+        await asyncio.sleep(pause)
+        left = deadline - time.monotonic()
 
 
 def public_conditions(plan):
@@ -229,7 +261,8 @@ class RetrievalEngine:
         Rows ranked with different query texts (see ranking_queries) are
         merged by score. When the reranker reports scores, the IDs reaching
         the relevance floor are kept for ordering; an older reranker leaves
-        them unknown.
+        them unknown. A reranker busy with another client is asked again
+        within the same request deadline (see rank_when_free).
         """
         if not self.settings.rerank_enabled or not found.rows or _PLAIN.get():
             return found
@@ -243,14 +276,12 @@ class RetrievalEngine:
                     group = [
                         i for i, value in enumerate(texts) if value == text
                     ]
-                    ranked = await call(
-                        "rerank",
-                        {
-                            "query": text,
-                            "passages": [
-                                passage(found.rows[i]) for i in group
-                            ],
-                        },
+                    payload = {
+                        "query": text,
+                        "passages": [passage(found.rows[i]) for i in group],
+                    }
+                    ranked = await rank_when_free(
+                        lambda left: call("rerank", payload, left),
                         REQUEST_DEADLINE_S,
                     )
                     order, scores = validate_ranking(ranked, len(group))
@@ -276,7 +307,7 @@ class RetrievalEngine:
             result.update(ranking="nvidia-rerank", rerank_status="applied")
         except BackendTimeout:
             result["warnings"].append("rerank_timeout")
-        except Busy:
+        except (Busy, BackendBusy):
             result["warnings"].append("rerank_busy")
         except (BackendFailure, ValueError, TypeError):
             result["warnings"].append("rerank_unavailable")

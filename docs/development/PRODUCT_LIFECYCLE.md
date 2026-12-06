@@ -789,10 +789,37 @@ bundle 為基準、略過 TTL）、`stage-catalog` 其餘步驟、`prepare-query
 | 私有模型暖機 | 共用 300 秒；scope 最多 120 秒、planner 最多 180 秒 |
 | conversation turn | `Slots(1)`，每個 API process 一次一個 turn；整輪最多 120 秒 |
 | backend readiness | `Slots(1)`，單次 probe 最多 25 秒；只快取成功結果 30 秒 |
+| reranker 排序 | GPU 一次一個排序；請求最多等 2 秒才回 busy，API 在同一個 8 秒期限內重問，見[兩個 release 共用 reranker](#兩個-release-共用-reranker) |
 
 process health、backend readiness、GPU residency 與完整 HTTP 搜尋各檢查不同條件。
 不要以增加 API workers、重試使用者請求或延長搜尋 timeout 來掩蓋冷啟動／ownership 問題；
 每個 process 各有 slot，增加 workers 並不維持全產品單一併發。
+
+#### 兩個 release 共用 reranker
+
+在路由中的 release 旁邊啟動新 release 時（手動更新或每日 `refresh-catalog`），兩個 API
+共用同一個推論 slot 的 reranker。每個 API 一次只排序一輪，但兩個 API 的排序可能同時到達，
+而 reranker 一次只跑一個。以下三層都有上限：短暫撞在一起的排序排隊完成，真的等不到才退回。
+
+| 層 | 行為 | 上限 |
+|---|---|---|
+| reranker | 通過驗證的請求等待 GPU 鎖；等不到就回 503 `{"error": "busy"}`，這時沒有執行推論 | `LOCK_WAIT_S` 2 秒。加上 6 秒推論預算不超過 API 的 8 秒期限，所以等到鎖的請求仍能在期限內回覆；9 秒 watchdog 從取得鎖才開始計時 |
+| conversation API | 只有 reranker 自己的 busy 回覆會重問，間隔 0.25、0.5、1 秒；仍忙碌時保留檢索順序並回報 `rerank_busy`。逾時與其他錯誤不重問，分別回報 `rerank_timeout`、`rerank_unavailable` | 每段排序共用 8 秒（`REQUEST_DEADLINE_S`），每次重問只拿剩下的時間；剩下的時間容不下 reranker 的 2 秒等待就不再重問 |
+| release 驗收 | 排序因 `rerank_busy` 退回的那一輪，和 `degraded` 一樣以下一個 session 版本重送 | 兩者共用 5 次重送與 90 秒；最後採用的那一輪仍須 `rerank_status` 為 `applied`，其他退回原因立即失敗 |
+
+這些等待都在既有期限內，不延長搜尋 timeout，也不用來掩蓋冷啟動或 GPU ownership 問題。
+
+改動這些上限時，升級方式取決於程式所在的映像：
+
+| 改動 | 所在映像 | 升級方式 |
+|---|---|---|
+| reranker 的等待（`search/reranker/server.py`）或 `search/reranker/contract.py` 的上限 | reranker，屬於推論 slot 的來源 | 換推論 slot：`build-images` 回報 `inference_slot.new_slot_required` 為 `true`，走停機順序 `stop-gateway`、`stop-release`、`stop-inference --inference` 輸出的 `to_stop`、`start-inference`、`start-release`、`prepare-gateway`、`activate-gateway`；`refresh-catalog` 會自動改走這條路（`path` 為 `outage`） |
+| API 的重問（`search/api/worker.py`、`search/api/retrieval/engine.py`、`search/api/shared/backend.py`） | conversation API | 不換 slot：在舊 release 旁邊 `start-release`，再 `prepare-gateway`、`switch-gateway` |
+
+同一版本兩邊都改時，以 reranker 為準走停機順序；網站從 `stop-gateway` 到 `activate-gateway`
+完成前無法使用。回到改動前的版本同樣要換回原本的 slot。API 的重問次數、間隔與 `LOCK_WAIT_S`
+也屬於 [shared request policy](SHARED_BACKEND.md#request-相容性與資源競爭)：改動後 policy
+指紋不同，共用後端的 provider 與候選必須來自相同 policy 的版本。
 
 ### 獨立公眾入口
 
