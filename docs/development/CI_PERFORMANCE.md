@@ -48,16 +48,15 @@ Policy、gateway A／B 與 browser 各自在獨立 hosted runner 建置 API／we
 日期、曆法與正式 OpenSearch／Haystack 行為仍由產品測試保護。分流可重疊彼此獨立的工作，
 但會重複準備工作，不能把 runner 時間總和當成等待時間。
 
-OSS policy 組執行 `identity_adapter` 一個、`antibot_runtime` 一個、`runtime` 五個
-及 `local_volume` 一個，共八個案例。Gateway 分成兩組，各四個案例：
+OSS policy 組驗證身分轉接、Anubis 挑戰、native gateway、額度及本機 volume。
+Gateway 更新測試依 module 分為兩組：
 
-- A：`antibot_gateway` 的兩個案例，以及 `private_api_tls_runtime` 的兩個繼承案例。
-- B：`identity_gateway` 的兩個案例，以及 `updates`、`remote_backend` 各一個。
+- A：`antibot_gateway` 的兩個案例。
+- B：`identity_gateway` 的兩個案例與 `updates` 的一個案例。
 
 intranet 只由 policy 組執行。每組內的完整 module／class fixtures 依序啟動與清理，
 平行只發生在不同 runner，不共用 Redis、session、額度、憑證或可寫資料。
-完整本機入口保留原 module 順序；hosted 分組保留全部十六個 qualified test IDs，
-gateway 的八個案例各執行一次。變更案例時須同步檢查
+完整本機入口保留原 module 順序；hosted 分組各執行一次保留的 runtime 案例。變更案例時須同步檢查
 [partition test](../../tests/test_search_ci_scope.py)。
 
 正式映像先執行不掛入原始碼的 import 檢查。HTTP 測試使用繼承相同 runtime

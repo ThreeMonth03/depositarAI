@@ -49,7 +49,6 @@ class SearchCIScopeTests(unittest.TestCase):
         suite = (ROOT / "scripts/search-ci.sh").read_text(encoding="utf-8")
         for module in (
             "search.tests.test_readiness",
-            "tests.unit.deployment.test_private_api_tls",
             "tests.unit.deployment.frontend.test_access",
             "tests.unit.deployment.frontend.test_wrapper",
             "tests.unit.catalog.test_transport",
@@ -59,7 +58,7 @@ class SearchCIScopeTests(unittest.TestCase):
             "tests.unit.deployment.gpu.test_snapshot",
             "tests.unit.deployment.gpu.test_collect",
             "tests.unit.deployment.gpu.test_volumes",
-            "tests.unit.deployment.gpu.test_tls",
+            "tests.unit.deployment.test_edge_tls",
             "tests.unit.deployment.test_source_bundle",
             "tests.unit.deployment.images.test_build",
             "tests.unit.deployment.images.test_staging",
@@ -78,17 +77,7 @@ class SearchCIScopeTests(unittest.TestCase):
             "tests.unit.deployment.provider.test_authority",
             "tests.unit.deployment.provider.test_adoption",
             "tests.unit.deployment.provider.test_runtime",
-            "tests.unit.deployment.frontend.test_binding",
-            "tests.unit.deployment.transition.test_backend",
-            "tests.unit.deployment.transition.test_contract",
-            "tests.unit.deployment.transition.test_controller",
-            "tests.unit.deployment.transition.test_controller_faults",
-            "tests.unit.deployment.transition.test_enrollment",
-            "tests.unit.deployment.transition.test_journal",
-            "tests.unit.deployment.transition.test_provider_admission",
-            "tests.unit.deployment.transition.test_retirement",
-            "tests.unit.deployment.transition.test_transport",
-            "tests.unit.operations.test_transition_state",
+            "tests.unit.operations.test_state_binding",
             "tests.unit.operations.test_bounded_http",
             "tests.unit.operations.test_cli",
             "tests.unit.operations.metadata.test_source",
@@ -1106,12 +1095,6 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
             "test_session_management_keeps_identity_and_quota_boundaries",
             "public_entry.test_updates.PublicEntryUpdatesRuntimeTests."
             "test_pair_update_manual_rollback_and_failed_frontend_preserve_quotas",
-            "public_entry.test_remote_backend.RemoteBackendTests."
-            "test_version_only_preflight_tls_identity_and_real_quota_routes",
-            "test_private_api_tls_runtime.IsolatedReleaseTlsRuntimeTests."
-            "test_tls_auth_routes_netns_stop_and_ip_reuse_do_not_leak_credentials",
-            "test_private_api_tls_runtime.PrivateApiTlsRuntimeTests."
-            "test_tls_auth_routes_netns_stop_and_ip_reuse_do_not_leak_credentials",
             "test_gpu_local_volume.LocalVolumeMetadataRuntimeTests."
             "test_real_local_volume_metadata_and_container_shape_without_gpu_probe",
         }
@@ -1166,7 +1149,7 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
         self.assertEqual(original, set(selected["oss"]))
         self.assertEqual(policy, set(selected["oss-policy"]))
         self.assertEqual(original - policy, set(selected["oss-gateway"]))
-        self.assertEqual(8, len(selected["oss-gateway"]))
+        self.assertEqual(5, len(selected["oss-gateway"]))
         self.assertFalse(
             set(selected["oss-policy"]) & set(selected["oss-gateway"])
         )
@@ -1174,8 +1157,8 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
             original,
             set(selected["oss-policy"]) | set(selected["oss-gateway"]),
         )
-        for suite in ("oss-gateway-a", "oss-gateway-b"):
-            self.assertEqual(4, len(selected[suite]))
+        self.assertEqual(2, len(selected["oss-gateway-a"]))
+        self.assertEqual(3, len(selected["oss-gateway-b"]))
         self.assertEqual(
             Counter(selected["oss-gateway"]),
             Counter(selected["oss-gateway-a"])
@@ -1184,13 +1167,10 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
         self.assertFalse(
             set(selected["oss-gateway-a"]) & set(selected["oss-gateway-b"])
         )
-        tls_cases = {
-            case
-            for case in original
-            if ".test_private_api_tls_runtime." in case
-        }
-        self.assertEqual(2, len(tls_cases))
-        self.assertTrue(tls_cases <= set(selected["oss-gateway-a"]))
+        self.assertEqual(
+            {name for name in original if ".test_antibot_gateway." in name},
+            set(selected["oss-gateway-a"]),
+        )
 
     def test_gateway_shard_runtime_signals_preserve_the_exit_status(self):
         for suite in ("oss-gateway-a", "oss-gateway-b"):
@@ -1968,30 +1948,6 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
                 self.assertRegex(
                     result.stdout, r"CI_TOTAL seconds=\d+ exit=19\n"
                 )
-
-    def test_partial_suites_cannot_emit_a_complete_tested_image_receipt(self):
-        for suite in (
-            "oss",
-            "oss-policy",
-            "oss-gateway",
-            "oss-gateway-a",
-            "oss-gateway-b",
-            "browser",
-        ):
-            with self.subTest(suite=suite):
-                result, calls, running = self.run_website_gate(
-                    "cold",
-                    suite=suite,
-                    environment={
-                        "CI_FRONTEND_TESTED_IMAGES_FILE": (
-                            "/unused-complete-receipt.json"
-                        )
-                    },
-                )
-                self.assertEqual(64, result.returncode, result.stderr)
-                self.assertFalse(running)
-                self.assertEqual([], calls)
-                self.assertIn("receipt requires suite=all", result.stderr)
 
     def test_browser_only_pull_failures_propagate_and_clean_the_fixture(self):
         for mode, status in (

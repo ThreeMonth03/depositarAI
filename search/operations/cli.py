@@ -551,10 +551,6 @@ def _public_entry_error_policy(owner):
         from search.operations.deployment.public_entry import preflight
 
         return preflight.PublicEntryPreflightError, preflight.ERROR_CODES
-    elif owner == "search.operations.deployment.public_entry.remote":
-        from search.operations.deployment.public_entry import remote
-
-        return remote.PublicEntryRemoteError, remote.ERROR_CODES
     else:
         from search.operations.deployment.public_entry import updates
 
@@ -673,10 +669,6 @@ _ERROR_POLICIES = {
         _product_error_policy,
     ),
     "search.operations.deployment.public_entry.preflight": (
-        PUBLIC_COMMANDS,
-        _public_entry_error_policy,
-    ),
-    "search.operations.deployment.public_entry.remote": (
         PUBLIC_COMMANDS,
         _public_entry_error_policy,
     ),
@@ -964,7 +956,6 @@ def parser():
         entry.add_argument("--entry-config", type=Path, required=True)
         backend = entry.add_mutually_exclusive_group(required=True)
         backend.add_argument("--release-compose", type=Path)
-        backend.add_argument("--backend-config", type=Path)
         backend.add_argument("--native-gateway", action="store_true")
         entry.add_argument("--web-image")
         entry.add_argument("--web-nginx-image")
@@ -1591,14 +1582,9 @@ def _public_entry_report(options):
             "update-public-entry": updates.update_public_entry,
             "rollback-public-entry": updates.rollback_public_entry,
         }[options.command]
-    backend = (
-        {"backend_config": options.backend_config}
-        if extra and options.backend_config is not None
-        else {}
-    )
     if getattr(options, "reuse_stopped_state", False):
-        backend["reuse_stopped_state"] = True
-    return action(options.entry_config, *extra, **backend)
+        return action(options.entry_config, *extra, reuse_stopped_state=True)
+    return action(options.entry_config, *extra)
 
 
 def _provider_report(options):
@@ -1787,10 +1773,24 @@ def _failure_report(error, command):
             ]
         if error_code == "catalog_projection_transport_failed":
             report.update(_projection_diagnostic(error))
+        if error_code == "legacy_dual_host_state":
+            report.update(_legacy_state_diagnostic(error))
     cause_code = _cause_code(error, error_code, command)
     if cause_code is not None:
         report["cause_code"] = cause_code
     return report
+
+
+def _legacy_state_diagnostic(error):
+    from search.operations import state
+
+    name = error.__dict__.get("legacy_state_file")
+    if type(name) is str and name in (
+        *state.RETIRED_BINDING_MARKERS,
+        state.LEGACY_BOOTSTRAP_FILE,
+    ):
+        return {"legacy_state_file": name}
+    return {}
 
 
 def _projection_diagnostic(error):

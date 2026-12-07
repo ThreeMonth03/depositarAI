@@ -1,4 +1,4 @@
-"""Exercise real private-file fences, locks and whole-record CAS on CPU."""
+"""Exercise real private-file fences, locks and immutable authority on CPU."""
 
 from dataclasses import replace
 import hashlib
@@ -63,71 +63,6 @@ class PrivateControlTests(PrivateFixture, unittest.TestCase):
             ):
                 control.adopt_roles(roles)
             self.assertEqual(before, (self.state / "roles.json").read_bytes())
-
-    def test_whole_record_and_epoch_cas_reject_stale_and_aba_updates(self):
-        with authority.open_control(self.config, create=True) as control:
-            _provider, _backend, original = self.install(control)
-            before = contract.digest(original)
-            intent = {"operation": "fixture-only", "expected": before}
-            name = "intent-" + contract.digest(intent) + ".json"
-            private_io.write_json(
-                control.fd, name, intent, max_bytes=contract.MAX_BYTES
-            )
-            pending = {
-                **original,
-                "epoch": 2,
-                "pending_operation_sha256": contract.digest(intent),
-            }
-            control._compare_and_swap_roles(
-                pending, expected_epoch=1, expected_sha256=before
-            )
-            cleared = {**original, "epoch": 3}
-            control._compare_and_swap_roles(
-                cleared,
-                expected_epoch=2,
-                expected_sha256=contract.digest(pending),
-            )
-            self.assertEqual(control.roles, cleared)
-            for epoch, digest in (
-                (1, before),
-                (3, before),
-                (True, contract.digest(cleared)),
-            ):
-                with (
-                    self.subTest(epoch=epoch),
-                    self.assertRaises(contract.ProviderError),
-                ):
-                    control._compare_and_swap_roles(
-                        {**cleared, "epoch": 4},
-                        expected_epoch=epoch,
-                        expected_sha256=digest,
-                    )
-
-    def test_pending_reference_must_already_exist_and_match(self):
-        with authority.open_control(self.config, create=True) as control:
-            roles = self.install(control)[2]
-            pending = {
-                **roles,
-                "epoch": 2,
-                "pending_operation_sha256": "a" * 64,
-            }
-            with self.assertRaises(FileNotFoundError):
-                control._compare_and_swap_roles(
-                    pending,
-                    expected_epoch=1,
-                    expected_sha256=contract.digest(roles),
-                )
-            self.assertEqual(control.roles["epoch"], 1)
-            self.write(
-                self.state / ("intent-" + "a" * 64 + ".json"),
-                {"not": "the expected digest"},
-            )
-            with self.assertRaises(contract.ProviderError):
-                control._compare_and_swap_roles(
-                    pending,
-                    expected_epoch=1,
-                    expected_sha256=contract.digest(roles),
-                )
 
     def test_pending_control_refuses_normal_entry_without_clearing(self):
         with authority.open_control(self.config, create=True) as control:
@@ -199,22 +134,6 @@ class PrivateControlTests(PrivateFixture, unittest.TestCase):
                 with patch.object(private_io, "write_json", uncertain):
                     control.adopt_roles(roles)
         self.assertTrue((self.state / "roles.json").exists())
-
-    def test_epoch_limit_is_closed_and_cas_cannot_wrap(self):
-        with authority.open_control(self.config, create=True) as control:
-            original = self.install(control)[2]
-            maximum = {**original, "epoch": 2**63 - 1}
-            contract.roles(maximum)
-            self.write(self.state / "roles.json", maximum)
-            control._roles = maximum  # Fixture-only distant epoch.
-            before = (self.state / "roles.json").read_bytes()
-            with self.assertRaises(contract.ProviderError):
-                control._compare_and_swap_roles(
-                    {**maximum, "epoch": 2**63},
-                    expected_epoch=maximum["epoch"],
-                    expected_sha256=contract.digest(maximum),
-                )
-            self.assertEqual(before, (self.state / "roles.json").read_bytes())
 
     def test_control_lock_is_real_and_checks_are_readonly(self):
         with authority.open_control(self.config, create=True) as control:
@@ -305,7 +224,15 @@ class PrivateControlTests(PrivateFixture, unittest.TestCase):
     ):
         empty = {"container_ids": [], "network_ids": [], "owned_paths": []}
         with authority.open_control(self.config, create=True) as control:
-            roles = self.install(control)[2]
+            roles = {
+                **self.install(control)[2],
+                "tls_plan_ref": {
+                    "path": "/private/tls/plan.json",
+                    "sha256": "d" * 64,
+                },
+            }
+            self.write(self.state / "roles.json", roles)
+            control._roles = roles
             before = (self.state / "roles.json").read_bytes()
             with (
                 patch.object(

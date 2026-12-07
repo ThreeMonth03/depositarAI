@@ -1,13 +1,16 @@
 """Explicit bootstrap acceptance never precedes native and FD exit fences."""
 
-from contextlib import ExitStack, contextmanager, nullcontext
+from contextlib import ExitStack, contextmanager, nullcontext, redirect_stderr
 import copy
 import hashlib
+import io
+import json
 from types import SimpleNamespace
 import time
 import unittest
 from unittest.mock import patch
 
+from search.operations import cli
 from search.operations.deployment.provider import adoption, authority, contract
 from .test_authority import PrivateFixture
 from .test_contract import records
@@ -24,12 +27,10 @@ class ProviderAdoptionTests(PrivateFixture, unittest.TestCase):
                 "state_root": "/private/old-candidate",
                 "production_source": "/private/source",
                 "production_config": "/private/product.json",
-                "tls_plan": "/private/tls/plan.json",
             },
             "expected_revision": "a" * 40,
             "release_receipt_sha256": "b" * 64,
             "inference_receipt_sha256": "c" * 64,
-            "tls_plan_sha256": "d" * 64,
         }
         self.write(self.bootstrap, self.input)
         self.expected = hashlib.sha256(self.bootstrap.read_bytes()).hexdigest()
@@ -71,6 +72,7 @@ class ProviderAdoptionTests(PrivateFixture, unittest.TestCase):
         with authority.open_control(self.config) as control:
             self.assertIsNone(control.roles["rollback_backend_sha256"])
             self.assertIsNone(control.roles["pending_operation_sha256"])
+            self.assertEqual(set(control.roles), contract.ROLES_FIELDS)
         self.assertEqual(
             self.bootstrap.read_bytes(), authority.read_private(self.bootstrap)
         )
@@ -168,6 +170,39 @@ class ProviderAdoptionTests(PrivateFixture, unittest.TestCase):
             with self.assertRaises(contract.ProviderError):
                 adoption._bootstrap(self.bootstrap, digest)
 
+    def test_cli_identifies_legacy_bootstrap_before_control_creation(self):
+        for holder, field in (
+            ("bootstrap", "tls_plan_sha256"),
+            ("profile", "tls_plan"),
+        ):
+            with self.subTest(field=field):
+                value = copy.deepcopy(self.input)
+                record = value if holder == "bootstrap" else value[holder]
+                record[field] = None
+                self.write(self.bootstrap, value)
+                stderr = io.StringIO()
+                with redirect_stderr(stderr):
+                    result = cli.main(
+                        [
+                            "adopt-backend-provider",
+                            "--control-config",
+                            str(self.config),
+                            "--bootstrap",
+                            str(self.bootstrap),
+                            "--expected-bootstrap-sha256",
+                            hashlib.sha256(
+                                self.bootstrap.read_bytes()
+                            ).hexdigest(),
+                        ]
+                    )
+                self.assertEqual(result, 1)
+                failure = json.loads(stderr.getvalue())
+                self.assertEqual(
+                    failure["error_code"], "legacy_dual_host_state"
+                )
+                self.assertEqual(failure["legacy_state_file"], "--bootstrap")
+                self.assertFalse(self.state.exists())
+
     def test_unverified_backend_reference_cannot_replace_provider_identity(
         self,
     ):
@@ -212,10 +247,8 @@ class ProviderAdoptionTests(PrivateFixture, unittest.TestCase):
         native_root = self.root / "native"
         native_root.mkdir(mode=0o700)
         config_file = self.root / "native-product.json"
-        tls = self.root / "tls-plan.json"
         files = {
             config_file: {"unchanged": "configuration"},
-            tls: {"unchanged": "TLS"},
             native_root / "release-candidate.json": {"unchanged": "release"},
             native_root / "inference-candidate.json": {"unchanged": "model"},
         }
@@ -226,7 +259,6 @@ class ProviderAdoptionTests(PrivateFixture, unittest.TestCase):
             production_source=str(self.root / "source"),
             production_config=str(config_file),
             state_root=str(self.root / "journal"),
-            tls_plan=str(tls),
         )
         for key, path in (
             ("release_receipt_sha256", native_root / "release-candidate.json"),
@@ -234,7 +266,6 @@ class ProviderAdoptionTests(PrivateFixture, unittest.TestCase):
                 "inference_receipt_sha256",
                 native_root / "inference-candidate.json",
             ),
-            ("tls_plan_sha256", tls),
         ):
             self.input[key] = hashlib.sha256(before[path]).hexdigest()
         self.write(self.bootstrap, self.input)

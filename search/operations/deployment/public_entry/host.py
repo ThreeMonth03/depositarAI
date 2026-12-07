@@ -237,46 +237,12 @@ def _bind_website(config, rendered, image, frontend_image, revision, key_path):
     return result
 
 
-def bind_remote_web(
-    config,
-    rendered,
-    backend,
-    image,
-    image_proof,
-    frontend_image,
-    frontend_proof,
-):
-    """Bind only the CPU BFF to a fixed authenticated HTTPS origin."""
-    revision = _web_revision(
-        image, image_proof, frontend_image, frontend_proof
-    )
-    result = _bind_website(
-        config, rendered, image, frontend_image, revision, backend.api_key_file
-    )
-    compose = result["compose"]
-    if compose["networks"].get("outbound", {}).get("internal") is not False:
-        raise ValueError("public_entry_remote_network_invalid")
-    web = compose["services"]["public-web"]
-    web["networks"]["outbound"] = {}
-    web["environment"].update(
-        WEB_UPSTREAM=backend.origin,
-        WEB_UPSTREAM_CA_FILE="/run/certs/upstream-ca.pem",
-    )
-    web["volumes"].append(
-        composition._mount(backend.ca_file, "/run/certs/upstream-ca.pem")
-    )
-    compose["x-depositar-plan"]["private_backend"] = backend.to_plan()
-    return result
-
-
 def configured_entry(
     config,
     release_compose,
     web_image,
     web_nginx_image,
     image_inspector,
-    *,
-    backend_config=None,
 ):
     rendered = public_entry.render_public_entry(config)
     if config.native_gateway_subnet is not None:
@@ -284,14 +250,13 @@ def configured_entry(
             value is not None
             for value in (
                 release_compose,
-                backend_config,
                 web_image,
                 web_nginx_image,
             )
         ):
             raise ValueError("public_entry_native_gateway_required")
         return rendered
-    if (release_compose is None) == (backend_config is None):
+    if release_compose is None:
         raise ValueError("public_entry_backend_source_invalid")
     images = (
         web_image,
@@ -299,15 +264,6 @@ def configured_entry(
         web_nginx_image,
         image_inspector(web_nginx_image),
     )
-    if backend_config is not None:
-        from .remote import load_remote_backend
-
-        return bind_remote_web(
-            config,
-            rendered,
-            load_remote_backend(backend_config),
-            *images,
-        )
     return bind_public_web(
         config,
         rendered,
@@ -406,7 +362,6 @@ def prepare_public_entry(
     web_nginx_image,
     *,
     image_inspector=inspect_web_image,
-    backend_config=None,
 ):
     config = public_entry.load_public_entry_config(Path(config_path))
     rendered = configured_entry(
@@ -415,7 +370,6 @@ def prepare_public_entry(
         web_image,
         web_nginx_image,
         image_inspector,
-        backend_config=backend_config,
     )
     assets = {
         name: value.encode("utf-8")
@@ -451,7 +405,6 @@ def up_public_entry(
     *,
     runner=subprocess.run,
     image_inspector=inspect_web_image,
-    backend_config=None,
     reuse_stopped_state=False,
 ):
     from .updates import bootstrap_public_entry
@@ -463,6 +416,5 @@ def up_public_entry(
         web_nginx_image,
         runner=runner,
         image_inspector=image_inspector,
-        backend_config=backend_config,
         reuse_stopped_state=reuse_stopped_state,
     )

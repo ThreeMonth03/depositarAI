@@ -170,13 +170,12 @@ class Control:
         self._write(kind + "-" + digest + ".json", value)
         return digest
 
-    def _write(self, name, value, *, replace=False):
+    def _write(self, name, value):
         try:
             private_io.write_json(
                 self.fd,
                 name,
                 value,
-                replace=replace,
                 max_bytes=contract.MAX_BYTES,
             )
         except BaseException as error:
@@ -198,31 +197,6 @@ class Control:
         self.refresh()
         self._role_references(value)
         self._write("roles.json", value)
-        self._roles = value
-
-    def _compare_and_swap_roles(
-        self, value, *, expected_epoch, expected_sha256
-    ):
-        self.refresh()
-        contract.require(
-            type(expected_epoch) is int and expected_epoch > 0, "cas_conflict"
-        )
-        contract.hexadecimal(expected_sha256)
-        contract.roles(value)
-        contract.require(
-            self.roles["epoch"] == expected_epoch
-            and self.roles_sha256 == expected_sha256,
-            "cas_conflict",
-        )
-        contract.require(value["epoch"] == expected_epoch + 1, "cas_conflict")
-        pending = value["pending_operation_sha256"]
-        if pending is not None:
-            intent = self.read("intent-" + pending + ".json", expected=pending)
-            contract.require(
-                type(intent) is dict and bool(intent), "intent_invalid"
-            )
-        self._role_references(value)
-        self._write("roles.json", value, replace=True)
         self._roles = value
 
     def _role_references(self, value):
@@ -247,18 +221,15 @@ class Control:
 
     def require_disposable(self, resources):
         self.refresh()
+        paths = {str(self.root), str(self.path)}
+        if "tls_plan_ref" in self.roles:
+            paths.add(self.roles["tls_plan_ref"]["path"])
         protected = [
             _provider_resources(self.provider),
             {
                 "container_ids": [],
                 "network_ids": [],
-                "owned_paths": sorted(
-                    {
-                        str(self.root),
-                        str(self.path),
-                        self.roles["tls_plan_ref"]["path"],
-                    }
-                ),
+                "owned_paths": sorted(paths),
             },
         ]
         for backend in read_backends(self):
@@ -299,7 +270,7 @@ def _locked_control(path, *, create=False):
 
 @contextmanager
 def open_control(path, *, create=False):
-    """Admit normal operations only while no transition is reserved."""
+    """Refuse control state with an unresolved historical reservation."""
     with _locked_control(path, create=create) as control:
         if control._roles is not None:
             contract.require(

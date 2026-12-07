@@ -10,7 +10,8 @@ import tempfile
 import textwrap
 import unittest
 
-from tests.unit.deployment.frontend.test_check import Runner
+from search.operations.deployment.frontend.access import prepare_access
+from tests.unit.deployment.frontend.test_policy import composition
 
 
 ROOT = Path(__file__).resolve().parents[4]
@@ -97,7 +98,15 @@ class FrontendWrapperTests(unittest.TestCase):
         self.configure("intranet-http")
 
     def configure(self, mode):
-        config = Runner(self.root, mode=mode).config
+        config = composition(intranet=mode == "intranet-http")
+        config["services"]["web"]["volumes"][0]["source"] = str(
+            self.root / "api_key"
+        )
+        if mode == "intranet-http":
+            config["services"]["web-nginx"]["volumes"][0]["source"] = str(
+                self.access_file
+            )
+            prepare_access(config)
         for service in config["services"].values():
             service["user"] = "1001:1001"
         path = self.root / "compose.json"

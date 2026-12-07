@@ -392,6 +392,13 @@ catalog 版本；它不略過相容性或收據檢查。
 一律使用[專用停機流程](#rollback-office-edge-tls)。相容性判斷與 CLI 事前拒絕由
 [切換限制與診斷](https://github.com/ThreeMonth03/depositarAI/issues/498)追蹤。
 
+<a id="legacy-dual-host-state"></a>
+
+更新時若回報 `legacy_dual_host_state`，請保留原收據與 `legacy_state_file` 指出的
+檔案。這個欄位顯示 state 目錄中的檔名，或以 `--bootstrap` 指向採納時指定的檔案。
+請由維護者查核舊交易已結束、檔案已無現役依賴後，再把它連同原始收據移到私有的
+`retired/` 封存位置。
+
 只改 API、BFF 或前端時，新版本沿用已 staged 的 catalog、查詢權限與推論服務，
 不必重跑 `stage-catalog`、`prepare-query` 或 `start-inference`。新版本在舊版本
 旁邊啟動、準備好自己的入口設定並通過驗收後，才把網站切過去；網站只在
@@ -428,15 +435,20 @@ $cli switch-gateway
 - 回退：在舊版本的 clean checkout 只執行 `$cli switch-gateway`，不必
   `build-images` 或 `prepare-gateway`。舊版本持續執行，排空上限由該 checkout 的
   程式決定。兩個方向的切換可以重複。
-  確定不再回退後，在新版本執行
-  `$cli stop-release --release OLD_RELEASE_SLOT --end-rollback` 停止舊版本。
-  沒有 `--end-rollback` 時，`stop-release` 對可切回的版本回報
-  `teardown_release_previous`。
 - 舊版本還在待命時，不能再啟動第三個版本（`release_peer_standby_recorded`）；
-  先結束回退期。
+  先[結束回退期](#end-release-rollback)。
 - 第一次更新到支援切換的版本時，gateway 的健康檢查設定改變，`start-release` 會回報
   `release_peer_profile_incompatible`；這次改用停機順序。舊版本沒有
   `switch-gateway` 時，回退也用停機順序。
+
+<a id="end-release-rollback"></a>
+
+### 結束回退期
+
+確定不再回退後，在新版本執行
+`$cli stop-release --release OLD_RELEASE_SLOT --end-rollback` 停止舊版本。
+`stop-release` 對仍可切回的版本要求 `--end-rollback`，否則回報
+`teardown_release_previous`。
 
 ### 跨版本接續搜尋對話
 
@@ -708,7 +720,7 @@ release，再切換 gateway（網站只在交換 gateway 時中斷，摘要記�
 
 ## 管理共用模型的後端權責
 
-後端程式更新前，先把已驗證的模型服務與現役 API 登記為獨立權責。
+準備共用模型的開發候選前，先登記已驗證的模型服務與現役 API。
 以 `deploy/env/provider-control.example.json` 建立新的私有 control 設定，
 再從既有交付紀錄取得 bootstrap 與其外部摘要：
 
@@ -723,14 +735,13 @@ python3 -I -S -B scripts/depositarai.py check-backend-provider \
 ```
 
 這兩個命令使用獨立的 control 設定。Adopt 核對既有來源、映像、資料權限、模型與
-TLS，完成後才建立新的 immutable records；不啟動模型或切換入口。Check 重新核對
+容器及網路身分，完成後才建立新的 immutable records；不啟動模型或切換入口。Check 重新核對
 provider 與已登記的完整 API clients；遇到未完成操作會拒絕，不會自行清除或修復。
 
 正常 CPU 候選使用 schema2 的 `deploy/env/shared-backend.example.json`，
 明確指定 control 與 catalog。Bootstrap 結構、權責與候選操作見
 [共用後端參考](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/SHARED_BACKEND.md)。
-跨主機 API、私有 TLS 與 VM BFF 的換版協調已取代，不再支援。辦公室流量接入
-[HTTPS 邊緣入口](#office-edge-tls)，網站及 API 隨同主機的 gateway 切換和回退。
+辦公室流量接入 [HTTPS 邊緣入口](#office-edge-tls)，網站及 API 隨同主機的 gateway 切換和回退。
 
 ## 連線與試用
 

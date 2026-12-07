@@ -35,9 +35,13 @@ from search.operations.config import ProductConfig
 from search.operations.deployment import inference, teardown
 from search.operations.deployment.gateway import bindings
 from search.operations.deployment.release import controller as release
-from search.operations.deployment.transition import enrollment
-from search.operations.shared import private_io
-from search.operations.state import StateStore, operation_receipts
+from search.operations.shared import namespace, private_io
+from search.operations.state import (
+    ProductStateError,
+    StateStore,
+    operation_receipts,
+    unmanaged_state_names,
+)
 from . import build, staging
 
 
@@ -288,13 +292,11 @@ def _admit(config, store):
         and store.root == config.state_root,
         "image_retention_product_state_invalid",
     )
-    names = set(os.listdir(store.fd))
-    _require(bindings.JOURNAL not in names, "image_retention_switch_open")
     try:
-        managed = enrollment.owner(store.root) is not None
-    except (OSError, ValueError):
-        managed = True
-    _require(not managed, "image_retention_provider_managed")
+        names = unmanaged_state_names(store)
+    except (OSError, namespace.NamespaceError):
+        raise RetentionError("image_retention_provider_managed") from None
+    _require(bindings.JOURNAL not in names, "image_retention_switch_open")
     _require(
         all(
             receipt["status"] != "started"
@@ -359,7 +361,7 @@ def retire_images(config, store):
     """
     try:
         retired, resumed, retire, kept = _retire_unnamed(config, store)
-    except RetentionError:
+    except (RetentionError, ProductStateError):
         raise
     except (
         OSError,

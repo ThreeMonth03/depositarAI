@@ -1,6 +1,5 @@
 """CPU provider fixtures with explicit native file and tool I/O edges."""
 
-import hashlib
 import copy
 import json
 from contextlib import ExitStack
@@ -171,13 +170,6 @@ def provider_fixture(*, shared_sessions=False):
 def model_checkpoint_fixture():
     provider, backend, _groups, _networks = provider_fixture()
     provider.observe()
-    raw = b"private TLS fixture\n"
-    provider.roles = {
-        "tls_plan_ref": {
-            "path": "/private/tls/plan.json",
-            "sha256": hashlib.sha256(raw).hexdigest(),
-        }
-    }
     provider.config = gpu_fixtures.product()
     provider.deadline = time.monotonic() + 600
     compute = "\n".join(
@@ -189,7 +181,7 @@ def model_checkpoint_fixture():
     )
     provider._checkpoint_authorities = Mock()
     provider._checkpoint_runtime = Mock()
-    return provider, backend, raw, compute
+    return provider, backend, compute
 
 
 def image_binding_fixture(test, provider, host, docker=None, *, shared=None):
@@ -322,7 +314,7 @@ def image_binding_fixture(test, provider, host, docker=None, *, shared=None):
 def _checkpoint_evidence(test, data):
     """Real provider/image/runtime consumers with isolated native file I/O."""
     from search.operations.deployment import inference, runtime_docker
-    from search.operations.deployment import private_api_tls, credentials
+    from search.operations.deployment import credentials
     from search.operations.deployment.images import build
     from search.operations.deployment.candidate import probe
 
@@ -332,7 +324,7 @@ def _checkpoint_evidence(test, data):
     host = provider.backends[0]
     members, catalogs = data.hosts, data.catalogs
     commands = []
-    config, raw = gpu_fixtures.product(), b"private TLS fixture\n"
+    config = gpu_fixtures.product()
     policy = probe_fixtures.POLICY
     resident = {
         "schema_version": 1,
@@ -469,10 +461,6 @@ def _checkpoint_evidence(test, data):
         **records()[2],
         "provider_sha256": contract.digest(anchor),
         "active_backend_sha256": host.backend_sha256,
-        "tls_plan_ref": {
-            "path": "/private/tls.json",
-            "sha256": hashlib.sha256(raw).hexdigest(),
-        },
     }
     provider.roles, provider.roles_sha256 = roles, contract.digest(roles)
     provider.provider_sha256 = contract.digest(anchor)
@@ -540,7 +528,6 @@ def _checkpoint_evidence(test, data):
             "read_backend",
             lambda *_args: copy.deepcopy(current["record"]),
         ),
-        (runtime.authority, "read_private", lambda _path: raw),
         (
             catalog.product_config,
             "load_config",
@@ -564,11 +551,6 @@ def _checkpoint_evidence(test, data):
             lambda *_args: dict(current["key"]),
         ),
         (inference, "_refresh_authority", lambda *_args: current["gpu"]),
-        (
-            private_api_tls,
-            "gpu_ownership_proofs",
-            lambda *_args, **_kwargs: (),
-        ),
         (
             inference.gpu_collect,
             "run_gpu_ownership",

@@ -23,13 +23,15 @@ from search.operations.model_integrity import (
     admitted_cache,
     verify_model_digests,
 )
-from search.operations.shared import native_traces, private_io
+from search.operations.shared import namespace, native_traces, private_io
 from search.serialization import strict_json
 
 
 MAX_BYTES = 1024 * 1024
 MAX_OPERATIONS = 128
 MODEL_MIGRATION = "model-identity-migration.json"
+RETIRED_BINDING_MARKERS = ("binding-owner.json", "binding-reservation.json")
+LEGACY_BOOTSTRAP_FILE = "--bootstrap"
 OPERATIONS = frozenset(
     {
         "sync",
@@ -66,11 +68,18 @@ ROUTING_OPERATIONS = frozenset({"activate-gateway", "switch-gateway"})
 INTERRUPTED = "OperationInterrupted"
 CONFIGURATION_MISMATCH = "product_state_configuration_mismatch"
 RECOVERY_REQUIRED = "product_operation_recovery_required"
-ERROR_CODES = frozenset({CONFIGURATION_MISMATCH, RECOVERY_REQUIRED})
+LEGACY_DUAL_HOST_STATE = "legacy_dual_host_state"
+ERROR_CODES = frozenset(
+    {CONFIGURATION_MISMATCH, RECOVERY_REQUIRED, LEGACY_DUAL_HOST_STATE}
+)
 
 
 class ProductStateError(ValueError):
     """A fixed product state admission diagnostic."""
+
+    def __init__(self, code, *, legacy_state_file=None):
+        super().__init__(code)
+        self.legacy_state_file = legacy_state_file
 
 
 class ActivationOutcomeError(ValueError):
@@ -391,15 +400,29 @@ def _verify_admitted_models(store, config, marker):
         model_volume.admit(config)
 
 
+def unmanaged_state_names(store):
+    """Read locked state entries after checking the namespace and markers."""
+    # The retained FD identifies the leaf. Its ancestors must also prevent
+    # other accounts from replacing path components.
+    namespace.check_directory(store.root, private=True)
+    store._check_directory()
+    names = set(os.listdir(store.fd))
+    for marker in RETIRED_BINDING_MARKERS:
+        # Presence alone fences the operation, even for a damaged marker.
+        if marker in names:
+            raise ProductStateError(
+                LEGACY_DUAL_HOST_STATE, legacy_state_file=marker
+            )
+    return names
+
+
 def _admit_operation(store, name, *, resume_revision=None):
     """Validate an operation and all prior intents before a new receipt."""
     if name not in OPERATIONS:
         raise ValueError("product_operation_invalid")
-    from search.operations.deployment.transition import enrollment
-
     try:
-        enrollment.require_unmanaged(store.root)
-    except ValueError:
+        unmanaged_state_names(store)
+    except namespace.NamespaceError:
         raise ValueError("product_operation_provider_managed") from None
     receipts = operation_receipts(store)
     if len(receipts) >= MAX_OPERATIONS:
@@ -527,9 +550,7 @@ def _migration_cache(target):
 
 
 def _migration_plan(store, original, target):
-    from search.operations.deployment.transition import enrollment
-
-    enrollment.require_unmanaged(store.root)
+    unmanaged_state_names(store)
     if started_receipts(store):
         raise ProductStateError(RECOVERY_REQUIRED)
     saved = _read_migration(store)

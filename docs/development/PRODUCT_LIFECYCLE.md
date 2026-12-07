@@ -804,8 +804,7 @@ project），並略過
 - 容器被移除或重建、映像或網路改變，或還沒有 `active.json` 的部分啟動；
 - 停止期間被 `docker update` 改過資源設定的容器：啟動前看不出來，啟動後才由原檢查
   拒絕，容器維持執行；
-- 共用模型後端使用自己的紀錄與維護流程。若舊部署仍留有已退役的私有 API TLS 代理，
-  依其封存的維護程序處理。現行[辦公室邊緣入口](../guide/operations.md#office-edge-tls)
+- 共用模型後端使用[獨立的權責紀錄](SHARED_BACKEND.md)。[辦公室 HTTPS 邊緣入口](../guide/operations.md#office-edge-tls)
   由 GPU 檢查核對獨立的代理容器封存。
 
 ### 停止命令
@@ -921,7 +920,8 @@ slot 紀錄、容器、網路與索引 volume。
 |---|---|
 | `image_retention_operation_incomplete` | 有 `started` 操作收據，可能有建置中斷；先查明該操作 |
 | `image_retention_switch_open` | `gateway-switch/` 存在；先依切換中斷的步驟恢復 |
-| `image_retention_provider_managed` | 此 state 由共用後端 provider 管理 |
+| `image_retention_provider_managed` | 無法確認 state 目錄及其祖先的安全性 |
+| `legacy_dual_host_state` | state 仍有舊雙主機紀錄，依[升級手冊](../guide/operations.md#legacy-dual-host-state)封存 |
 | `image_retention_unknown_state` | `image-builds/` 有不屬於 staged source 的項目或類型 |
 | `image_retention_partial_source` | 某版本只有部分來源或紀錄，通常是來源 staging 中斷；`build-images` 對該版本也回報 `image_staging_partial_source_state`。保留紀錄並查明原因 |
 | `image_retention_reference_invalid` | 上表的紀錄無法讀取、缺 `revision`、slot 名稱不明，或 slot 有檔案卻缺第一份紀錄（`started.json`、`intent.json`） |
@@ -1056,7 +1056,7 @@ slot。API 的重問次數、間隔與 `LOCK_WAIT_S`
 
 `prepare-public-entry`、`up-public-entry`、`update-public-entry` 使用
 `--entry-config`。同主機的產品另選 `--native-gateway`，
-獨立網站則提供 `--release-compose` 或 `--backend-config` 及兩個網站映像。
+同主機的獨立網站則提供 `--release-compose` 及兩個網站映像。
 `rollback-public-entry` 只接受 `--entry-config`，供獨立網站回退。
 這些命令與 `restore-product` 都不使用產品 `--config`，混用時 CLI 會拒絕。
 
