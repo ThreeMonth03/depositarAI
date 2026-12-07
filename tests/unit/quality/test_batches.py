@@ -318,6 +318,24 @@ class BatchAggregationTests(unittest.TestCase):
                 report["cases"][-1]["turns"][-1]["issues"],
             )
 
+    def test_browser_batch_with_no_replay_has_incomplete_relevance_evidence(
+        self,
+    ):
+        value = capture(turn(None))
+        value["cases"][0]["turns"][0]["expected"]["relevance_case"] = {
+            "category": "cross-language",
+            "examples": [
+                {"verdict": "relevant", "evidence": "Climate observations"}
+            ],
+        }
+        record = make_record(value)
+        report = batches.aggregate(record["plan"], [record])
+        self.assertEqual("incomplete", report["status"])
+        self.assertEqual(0, report["summary"]["quality_failed_turn_count"])
+        self.assertEqual(
+            1, report["relevance_summary"]["evidence_missing_turn_count"]
+        )
+
     def test_quality_assertion_failure_is_distinct_from_incomplete_evidence(
         self,
     ):

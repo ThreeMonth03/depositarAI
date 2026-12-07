@@ -33,6 +33,13 @@ SESSION_TTL_SECONDS = 1800
 # Bounds of the Retry-After hint, in seconds.
 RETRY_AFTER_SECONDS = (2, 30)
 
+# Optional private trace metadata leaves both v12 JSON schemas intact.
+# A v12 peer that does not implement this header can ignore it in either
+# direction. The value "1" requests the compact replay evidence.
+RERANK_REPLAY_HEADER = "X-Search-Rerank-Replay-V1"
+MAX_REPLAY_HEADER_BYTES = 8 * 1024
+MAX_TURN_RESPONSE_BYTES = 1024 * 1024
+
 
 @dataclass(frozen=True)
 class ScoreSession:

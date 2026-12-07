@@ -442,19 +442,12 @@ def aggregate(full_plan, records, *, baseline=None):
         report = evaluator.evaluate(
             {"schema_version": 1, "cases": accepted}, full_plan
         )
-        trusted = {case["id"] for case in accepted}
         trusted_turns = sum(len(case["turns"]) for case in accepted)
-        quality_failed = sum(
-            bool(turn["issues"])
-            for case in report["cases"]
-            if case["id"] in trusted
-            for turn in case["turns"]
-        )
         missing = report["summary"]["turn_count"] - trusted_turns
         report["summary"].update(
             evidence_complete_turn_count=trusted_turns,
             evidence_missing_turn_count=missing,
-            quality_failed_turn_count=quality_failed,
+            quality_failed_turn_count=report["summary"]["failed_turn_count"],
         )
         report["evidence"] = {
             "status": "incomplete" if missing else "complete",
@@ -470,8 +463,6 @@ def aggregate(full_plan, records, *, baseline=None):
                 for case in full_plan["cases"]
             ],
         }
-        if missing:
-            report["status"] = "incomplete"
         return report
     except BatchEvidenceError:
         raise

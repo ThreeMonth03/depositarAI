@@ -796,9 +796,8 @@ class SharedRequestPolicyTests(unittest.TestCase):
                 "found = await self.rerank_candidates",
             ),
             (
-                "async def search(self, request, request_id, session=None):",
-                "async def search("
-                "self, request, request_id, session=None, time=None):",
+                "*, replay_texts=None",
+                "*, replay_texts=None, time=None",
             ),
         ):
             with self.subTest(before=before):

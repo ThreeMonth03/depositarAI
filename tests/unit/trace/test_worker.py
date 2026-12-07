@@ -11,7 +11,7 @@ from unittest.mock import patch
 from search.operations.shared import private_io
 from search.trace.limits import TraceLimits
 from search.trace.worker import TraceSink
-from .fixtures import event, IDENTIFIER, OTHER
+from .fixtures import event, event_v4, IDENTIFIER, OTHER
 
 
 def wait_for(predicate, *, timeout=2):
@@ -54,6 +54,25 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(
             exported["events"][0]["input"]["query"], "climate 2024 CSV"
         )
+
+    def test_oversize_replay_is_omitted_from_an_otherwise_valid_event(self):
+        value = event_v4()
+        without = event_v4()
+        without["output"]["search"]["rerank_replay"] = None
+        without["unavailable_trace"].append("reranker_replay")
+        cap = len(private_io.canonical(without))
+        sink = TraceSink(
+            self.root, replace(TraceLimits(), max_event_bytes=cap)
+        )
+        self.addCleanup(sink.close)
+        self.assertGreater(len(private_io.canonical(value)), cap)
+        self.assertEqual("queued", sink.enqueue(value))
+        sink.start()
+        wait_for(
+            lambda: sink.status(IDENTIFIER)["capture_status"] == "captured"
+        )
+        sink.close()
+        self.assertEqual([without], sink.store.export(IDENTIFIER)["events"])
 
     def test_queue_count_rejects_payload_but_persists_gap(self):
         self.sink = TraceSink(self.root, replace(TraceLimits(), queue_items=1))

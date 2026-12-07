@@ -1,16 +1,22 @@
-"""Trace event versions: what each accepts, and replay of version 3."""
+"""Trace wire versions, committed state replay and exact ranking inputs."""
 
 import copy
 import unittest
 
 from search.trace.contract import TRACE_VERSION, validate_event
-from tests.unit.trace.fixtures import event, event_v3
+from tests.unit.trace.fixtures import event, event_v3, event_v4
 
 
 class EventVersionTests(unittest.TestCase):
-    def test_producers_write_three_and_readers_keep_two(self):
-        self.assertEqual(3, TRACE_VERSION)
-        for value in (event(1), event(2), event_v3(1), event_v3(2, score=4.5)):
+    def test_producers_write_four_and_readers_keep_two_and_three(self):
+        self.assertEqual(4, TRACE_VERSION)
+        for value in (
+            event(1),
+            event(2),
+            event_v3(1),
+            event_v3(2, score=4.5),
+            event_v4(),
+        ):
             with self.subTest(version=value["trace_version"]):
                 self.assertEqual(value, validate_event(copy.deepcopy(value)))
 
@@ -39,7 +45,7 @@ class EventVersionTests(unittest.TestCase):
                 self.assertEqual(value, validate_event(old))
 
     def test_unknown_or_mistyped_versions_are_rejected(self):
-        for version in (None, True, 1, 4, "3", 3.0):
+        for version in (None, True, 1, 5, "4", 4.0):
             value = event_v3()
             if version is None:
                 value.pop("trace_version")
@@ -59,6 +65,21 @@ class EventVersionTests(unittest.TestCase):
 
 
 class ReplayTests(unittest.TestCase):
+    def test_v4_rejects_inputs_for_a_different_card_or_failed_ranking(self):
+        value = event_v4()
+        search = value["output"]["search"]
+        search["rerank_status"] = "fallback"
+        with self.assertRaisesRegex(
+            ValueError, "trace_replay_ranking_invalid"
+        ):
+            validate_event(value)
+        search["rerank_status"] = "applied"
+        search["rerank_replay"]["inputs"][0]["dataset_id"] = "different"
+        with self.assertRaisesRegex(
+            ValueError, "invalid reranker replay card"
+        ):
+            validate_event(value)
+
     def test_a_committed_turn_must_equal_its_plan_applied(self):
         changes = {
             "missing-plan": lambda v: v["execution"].update(plan=None),

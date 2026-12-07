@@ -998,7 +998,14 @@ class ConversationEngine:
         return value
 
     async def turn(
-        self, request, request_id, client=None, network=None, session=None
+        self,
+        request,
+        request_id,
+        client=None,
+        network=None,
+        session=None,
+        *,
+        capture_replay=False,
     ):
         """Plan and search one turn, or search plainly when the line is full
         or the planner gives no readable plan.
@@ -1022,11 +1029,24 @@ class ConversationEngine:
                 revision=self.settings.revision,
             )
         return await self._search_turn(
-            request, request_id, client, network, arrived, session
+            request,
+            request_id,
+            client,
+            network,
+            arrived,
+            session,
+            capture_replay,
         )
 
     async def _search_turn(
-        self, request, request_id, client, network, arrived, session
+        self,
+        request,
+        request_id,
+        client,
+        network,
+        arrived,
+        session,
+        capture_replay,
     ):
         deadline = asyncio.get_running_loop().time() + TURN_DEADLINE_S
         async with AsyncExitStack() as admitted:
@@ -1138,14 +1158,23 @@ class ConversationEngine:
                     )
                     stage = "retrieval_pipeline"
                     result = await self.search.search(
-                        query, request_id, session
+                        query,
+                        request_id,
+                        session,
+                        replay_texts=(
+                            {request.query, state.topic}
+                            if capture_replay
+                            else None
+                        ),
                     )
                     result["context_used"] = normalize_context(
                         request.context.model_dump()
                         if request.context
                         else None
                     )
+                    replay = result.pop("rerank_replay", None)
                     search = RetrievalResponse.model_validate(result)
+                    search._rerank_replay = replay
                     timing.update(
                         {
                             "search_" + k: v

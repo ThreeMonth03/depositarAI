@@ -11,6 +11,8 @@ import sys
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from search.catalog.bundle import CatalogBundle
+from search.catalog.errors import BundleError
 from search.quality import contract, evaluator
 from search.serialization import strict_json
 
@@ -30,7 +32,13 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input", type=Path)
     parser.add_argument("--plan", type=Path)
+    parser.add_argument("--bundle", type=Path)
+    parser.add_argument("--manifest")
     args = parser.parse_args(argv)
+    if bool(args.bundle) != bool(args.manifest) or (
+        args.bundle and not args.input
+    ):
+        parser.error("provide --bundle and --manifest together with --input")
     if args.input is None and args.plan is None:
         parser.error("provide --input or --plan")
     try:
@@ -50,8 +58,18 @@ def main(argv=None):
                 ),
             }
         else:
-            report = evaluator.evaluate(read_input(args.input), plan)
+            bundle = (
+                CatalogBundle.load(
+                    args.bundle, expected_manifest_sha256=args.manifest
+                )
+                if args.bundle is not None
+                else None
+            )
+            report = evaluator.evaluate(
+                read_input(args.input), plan, bundle=bundle
+            )
     except (
+        BundleError,
         OSError,
         UnicodeError,
         ValueError,

@@ -2,6 +2,7 @@
 plan and its source metadata, without IO.
 """
 
+from collections import Counter
 import re
 
 from search.api.retrieval.metadata import (
@@ -11,6 +12,7 @@ from search.api.retrieval.metadata import (
 )
 from search.planning.conditions import classify_parts
 from search.planning.predicates import combine, project
+from search.reranker.contract import rebuild_replay
 
 from .contract import (
     OUTCOMES,
@@ -29,6 +31,16 @@ TRACE_LIMITS = [
     "rrf_candidate_order_and_scores",
     "reranker_complete_order",
 ]
+RELEVANCE_EVIDENCE_ISSUES = {
+    "reranker_replay_not_measured",
+    "relevance_labels_not_measured",
+    "relevance_review_incomplete",
+    "relevance_top_five_not_measured",
+}
+EVIDENCE_ISSUES = RELEVANCE_EVIDENCE_ISSUES | {
+    "source_metadata_missing",
+    "turn_not_captured",
+}
 
 
 def _scored(card):
@@ -385,10 +397,229 @@ def check_turn(turn, number, previous_state):
     return report, state
 
 
-def evaluate(capture, plan=None):
-    """Return a quality report, retaining
-    uncaptured planned turns as failures.
-    """
+def _replay_status(search, report, identifiers, bundle):
+    replay = search.get("rerank_replay")
+    if search.get("rerank_status") != "applied":
+        missing = ["applied_reranking"]
+    elif replay is None:
+        missing = ["replay"]
+    elif (
+        search.get("revision") != report.get("revision")
+        or not report.get("revision")
+        or not report.get("catalog_manifest_sha256")
+    ):
+        missing = ["search_identity"]
+    else:
+        missing = _replay_input_issues(replay, identifiers, report, bundle)
+    return {
+        "status": "not_measured" if missing else "available",
+        "missing": missing,
+    }
+
+
+def _replay_input_issues(replay, identifiers, report, bundle):
+    if (
+        type(replay) is dict
+        and replay.get("catalog_manifest_sha256")
+        != report["catalog_manifest_sha256"]
+    ):
+        return ["catalog_identity"]
+    try:
+        rebuild_replay(replay, identifiers, bundle)
+    except (TypeError, ValueError) as error:
+        reason = str(error)
+        return [
+            reason
+            if reason
+            in {
+                "catalog_identity",
+                "catalog_dataset",
+                "passage_version",
+                "passage_sha256",
+                "query_text",
+            }
+            else "invalid_replay"
+        ]
+    return []
+
+
+def _review_judgments(turn, manifest, identifiers):
+    review = turn.get("relevance_review")
+    if (
+        review is None
+        or review["catalog_manifest_sha256"] != manifest
+        or not review["judgments"].keys() <= set(identifiers)
+    ):
+        return {}
+    return review["judgments"]
+
+
+def _relevance_counts(identifiers, judgments, relevant_count):
+    verdicts = [
+        judgments.get(dataset_id, "unreviewed") for dataset_id in identifiers
+    ]
+    counts = Counter(verdicts)
+    top5 = verdicts[:5]
+    judged = counts["relevant"] + counts["irrelevant"]
+    return {
+        "false_negative_count": verdicts[relevant_count:].count("relevant")
+        if relevant_count is not None and judged
+        else None,
+        "false_positive_count": verdicts[:relevant_count].count("irrelevant")
+        if relevant_count is not None and judged
+        else None,
+        "judged_count": judged,
+        "undetermined_count": counts["undetermined"],
+        "unreviewed_count": counts["unreviewed"],
+        "top5": {
+            "returned_count": len(top5),
+            "judged_count": top5.count("relevant") + top5.count("irrelevant"),
+            "relevant_hit_count": top5.count("relevant"),
+            "first_verdict": top5[0] if top5 else None,
+        },
+    }
+
+
+def _relevance_conditions(rows, card_count):
+    counts = Counter(row["condition_status"] for row in rows)
+    return {
+        **{
+            key: counts[key]
+            for key in ("match", "unknown", "outside", "not_checked")
+        },
+        "unavailable": card_count - len(rows),
+    }
+
+
+def _evaluate_relevance(turn, report, bundle):
+    case = turn["expected"].get("relevance_case")
+    if case is None:
+        return
+    result = turn["response"].get("result")
+    search = result.get("search") if type(result) is dict else None
+    search = search if type(search) is dict else {}
+    cards = search.get("cards")
+    cards = cards if type(cards) is list and len(cards) <= 20 else []
+    identifiers = [
+        card.get("dataset_id") if type(card) is dict else None
+        for card in cards
+    ]
+    identifiers = [key if type(key) is str else None for key in identifiers]
+    judgments = _review_judgments(
+        turn, report.get("catalog_manifest_sha256"), identifiers
+    )
+    relevant_count = search.get("relevant_count")
+    if not (
+        search.get("rerank_status") == "applied"
+        and type(relevant_count) is int
+        and 0 <= relevant_count <= len(cards)
+    ):
+        relevant_count = None
+    _record_relevance(
+        report, case, search, identifiers, judgments, relevant_count, bundle
+    )
+
+
+def _record_relevance(
+    report, case, search, identifiers, judgments, relevant_count, bundle
+):
+    replay = _replay_status(search, report, identifiers, bundle)
+    metrics = _relevance_counts(identifiers, judgments, relevant_count)
+    issues = report["issues"]
+    if replay["status"] == "not_measured":
+        issues.append("reranker_replay_not_measured")
+    if relevant_count is None or not metrics["judged_count"]:
+        issues.append("relevance_labels_not_measured")
+    reviewed = not metrics["unreviewed_count"] and bool(judgments)
+    if not reviewed:
+        issues.append("relevance_review_incomplete")
+    if metrics["false_negative_count"] or metrics["false_positive_count"]:
+        issues.append("relevance_label_mismatch")
+    if "top_five" in case:
+        issues.extend(_top_five_issues(case["top_five"], metrics["top5"]))
+    report["relevance"] = {
+        "category": case["category"],
+        "review_status": "complete" if reviewed else "incomplete",
+        **metrics,
+        "condition_counts": _relevance_conditions(
+            report["cards"], len(identifiers)
+        ),
+        "reranker_replay": replay,
+    }
+
+
+def _top_five_issues(expected, actual):
+    issues = []
+    first = actual["first_verdict"]
+    if first == "irrelevant":
+        issues.append("relevance_first_card_mismatch")
+    elif first != expected["first_verdict"]:
+        issues.append("relevance_top_five_not_measured")
+    hits = actual["relevant_hit_count"]
+    unknown = actual["returned_count"] - actual["judged_count"]
+    if hits + unknown < expected["minimum_hits"] and actual["returned_count"]:
+        issues.append("relevance_top_five_below_minimum")
+    elif hits < expected["minimum_hits"]:
+        issues.append("relevance_top_five_not_measured")
+    return issues
+
+
+def _uncaptured_turn(number, expected):
+    report = {"turn": number, "issues": ["turn_not_captured"], "cards": []}
+    case = expected.get("relevance_case")
+    if case is not None:
+        report["relevance"] = {
+            "category": case["category"],
+            "review_status": "incomplete",
+            "reranker_replay": {"status": "not_measured", "missing": ["turn"]},
+        }
+    return report
+
+
+def _relevance_summary(reports):
+    rows = [
+        turn
+        for case in reports
+        for turn in case["turns"]
+        if "relevance" in turn
+    ]
+    if not rows:
+        return {}
+    evidence_missing = sum(
+        bool(
+            RELEVANCE_EVIDENCE_ISSUES.intersection(turn["issues"])
+            or "turn_not_captured" in turn["issues"]
+        )
+        for turn in rows
+    )
+    metrics = [turn["relevance"] for turn in rows]
+    return {
+        "turn_count": len(rows),
+        "evidence_missing_turn_count": evidence_missing,
+        "reviewed_turn_count": sum(
+            row["review_status"] == "complete" for row in metrics
+        ),
+        "replay_available_turn_count": sum(
+            row["reranker_replay"]["status"] == "available" for row in metrics
+        ),
+        **{
+            key: sum(row.get(key) or 0 for row in metrics)
+            for key in (
+                "false_negative_count",
+                "false_positive_count",
+                "judged_count",
+                "undetermined_count",
+                "unreviewed_count",
+            )
+        },
+        "top5_relevant_hit_count": sum(
+            row.get("top5", {}).get("relevant_hit_count", 0) for row in metrics
+        ),
+    }
+
+
+def evaluate(capture, plan=None, *, bundle=None):
+    """Report failures and retain planned turns with missing evidence."""
     validate_cases(capture, captured=True, allow_empty=plan is not None)
     if plan is not None:
         bind_plan(capture, plan)
@@ -401,6 +632,7 @@ def evaluate(capture, plan=None):
         turns, state, revision, manifest = [], None, None, None
         for number, turn in enumerate(case["turns"], 1):
             report, state = check_turn(turn, number, state)
+            _evaluate_relevance(turn, report, bundle)
             for key, previous in (
                 ("revision", revision),
                 ("catalog_manifest_sha256", manifest),
@@ -418,16 +650,25 @@ def evaluate(capture, plan=None):
             turns.append(report)
         for number in range(len(turns) + 1, len(planned_case["turns"]) + 1):
             turns.append(
-                {"turn": number, "issues": ["turn_not_captured"], "cards": []}
+                _uncaptured_turn(
+                    number, planned_case["turns"][number - 1]["expected"]
+                )
             )
         reports.append({"id": case["id"], "turns": turns})
-    total = sum(len(case["turns"]) for case in reports)
-    passed = sum(
-        not turn["issues"] for case in reports for turn in case["turns"]
+    turns = [turn for case in reports for turn in case["turns"]]
+    total = len(turns)
+    passed = sum(not turn["issues"] for turn in turns)
+    failed = sum(bool(set(turn["issues"]) - EVIDENCE_ISSUES) for turn in turns)
+    unmeasured = sum(
+        bool(EVIDENCE_ISSUES.intersection(turn["issues"])) for turn in turns
     )
     report = {
         "schema_version": 1,
-        "status": "passed" if passed == total else "failed",
+        "status": "failed"
+        if failed
+        else "incomplete"
+        if unmeasured
+        else "passed",
         "summary": {
             "case_count": len(reports),
             "turn_count": total,
@@ -435,12 +676,21 @@ def evaluate(capture, plan=None):
                 len(case["turns"]) for case in capture["cases"]
             ),
             "passed_turn_count": passed,
-            "failed_turn_count": total - passed,
+            "failed_turn_count": failed,
+            "unmeasured_turn_count": unmeasured,
         },
         "cases": reports,
         "topical_relevance": "not_evaluated",
         "unavailable_trace": _trace_limits(capture),
     }
+    relevance = _relevance_summary(reports)
+    if relevance:
+        report["relevance_summary"] = relevance
+        report["topical_relevance"] = (
+            "incomplete"
+            if relevance["evidence_missing_turn_count"]
+            else "evaluated"
+        )
     if plan is not None:
         report["plan_sha256"] = plan_digest(plan)
     return report

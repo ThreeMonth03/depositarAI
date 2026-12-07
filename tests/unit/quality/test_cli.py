@@ -133,7 +133,9 @@ class QualityCLITests(unittest.TestCase):
                         )
                     self.assertEqual(expected_code, code)
                     self.assertEqual(
-                        {0: "passed", 1: "failed", 2: "invalid_input"}[code],
+                        {0: "passed", 1: "incomplete", 2: "invalid_input"}[
+                            code
+                        ],
                         json.loads(output.getvalue())["status"],
                     )
 

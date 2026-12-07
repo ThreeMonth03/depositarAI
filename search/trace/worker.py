@@ -12,6 +12,16 @@ from .limits import TraceLimits
 from .store import TraceStore
 
 
+def _omit_replay(event):
+    search = event["output"]["search"]
+    if search is None or search.get("rerank_replay") is None:
+        return False
+    search["rerank_replay"] = None
+    if "reranker_replay" not in event["unavailable_trace"]:
+        event["unavailable_trace"].append("reranker_replay")
+    return True
+
+
 @dataclass
 class _Session:
     epoch: int = 0
@@ -71,6 +81,8 @@ class TraceSink:
         try:
             event = validate_event(value)
             size = len(canonical(event))
+            if size > self.limits.max_event_bytes and _omit_replay(event):
+                size = len(canonical(event))
         except (ValueError, TypeError, RecursionError):
             return "unavailable"
         with self._condition:

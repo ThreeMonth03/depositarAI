@@ -5,6 +5,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
+from search.catalog.bundle import CatalogBundle
 from search.catalog.errors import BundleError
 from search.quality.evaluator import evaluate
 from search.trace.quality import capture
@@ -13,6 +14,7 @@ from .fixtures import (
     DATASET,
     event,
     event_v3,
+    event_v4,
     IDENTIFIER,
     OTHER,
     plan,
@@ -39,8 +41,9 @@ class QualityTests(unittest.TestCase):
             exported or self.store.export(IDENTIFIER),
             expected or plan(),
             "climate",
-            self.bundle,
-            manifest or self.manifest,
+            CatalogBundle.load(
+                self.bundle, expected_manifest_sha256=manifest or self.manifest
+            ),
         )
 
     def test_independent_two_turn_plan_matches_sealed_metadata(self):
@@ -72,6 +75,63 @@ class QualityTests(unittest.TestCase):
         self.assertNotIn(
             "reranker_scores", evaluate(value, plan())["unavailable_trace"]
         )
+
+    def test_sealed_trace_supplies_replay_evidence_but_needs_a_separate_review(
+        self,
+    ):
+        store = TraceStore(self.base / "v4")
+        bundle = CatalogBundle.load(
+            self.bundle, expected_manifest_sha256=self.manifest
+        )
+        event = event_v4(
+            identifier=OTHER, manifest=self.manifest, bundle=bundle
+        )
+        store.append(event)
+        self.assertTrue(store.seal(OTHER))
+        expected = plan()
+        first = expected["cases"][0]["turns"][0]
+        expected["cases"][0]["turns"] = [first]
+        first["expected"]["relevance_case"] = {
+            "category": "cross-language",
+            "examples": [
+                {"verdict": "relevant", "evidence": "Climate observations"}
+            ],
+        }
+        value = self.convert(exported=store.export(OTHER), expected=expected)
+        row = value["cases"][0]["turns"][0]
+        self.assertEqual(
+            event["output"]["search"]["rerank_replay"],
+            row["response"]["result"]["search"]["rerank_replay"],
+        )
+        report = evaluate(value, expected, bundle=bundle)
+        self.assertEqual("incomplete", report["status"])
+        self.assertEqual(
+            1, report["relevance_summary"]["replay_available_turn_count"]
+        )
+        row["relevance_review"] = {
+            "catalog_manifest_sha256": self.manifest,
+            "judgments": {DATASET: "relevant"},
+        }
+        self.assertEqual(
+            "passed", evaluate(value, expected, bundle=bundle)["status"]
+        )
+        replay = row["response"]["result"]["search"]["rerank_replay"]
+        for key, invalid in (
+            ("bundle_id", "f" * 64),
+            ("catalog_manifest_sha256", "f" * 64),
+            ("passage_version", 2),
+            ("inputs", [{**replay["inputs"][0], "passage_sha256": "f" * 64}]),
+            ("queries", [{"sha256": replay["queries"][0]["sha256"]}]),
+        ):
+            with self.subTest(field=key):
+                previous, replay[key] = replay[key], invalid
+                broken = evaluate(value, expected, bundle=bundle)
+                self.assertEqual("incomplete", broken["status"])
+                self.assertEqual(
+                    0,
+                    broken["relevance_summary"]["replay_available_turn_count"],
+                )
+                replay[key] = previous
 
     def test_actual_card_error_survives_adapter_and_fails_evaluator(self):
         exported = self.store.export(IDENTIFIER)

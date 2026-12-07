@@ -115,6 +115,8 @@ def main(argv=None):
             "batch_count": len(records),
             "topical_relevance": report["topical_relevance"],
         }
+        if "relevance_summary" in report:
+            summary["relevance_summary"] = report["relevance_summary"]
         code = 0 if report["status"] == "passed" else 1
     except (
         OSError,

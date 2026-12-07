@@ -2,9 +2,7 @@
 
 import copy
 from collections.abc import Mapping
-from pathlib import Path
 
-from search.catalog.bundle import CatalogBundle
 from search.quality.contract import validate_cases
 from .contract import validate_event
 
@@ -78,8 +76,8 @@ def _case(plan, identifier):
     return plan["cases"][0]
 
 
-# Trace versions 2 and 3 record the conditions a search ran; SQL fixtures
-# never become evaluator turns.
+# Search events record the conditions a search ran; SQL fixtures never become
+# evaluator turns.
 SEARCH_EXECUTIONS = frozenset({"legacy_conditions", "condition_edits"})
 
 
@@ -109,7 +107,7 @@ def _reply(event, number, manifest):
     return {"version": version, "result": output}
 
 
-def capture(exported, plan, identifier, bundle_directory, manifest):
+def capture(exported, plan, identifier, bundle):
     """Bind actual evidence to an independent plan and matching sealed bundle.
 
     Only a continuous prefix from turn one is supported. SQL fixtures,
@@ -120,9 +118,6 @@ def capture(exported, plan, identifier, bundle_directory, manifest):
     _fresh_prefix(events)
     if len(case["turns"]) > len(events):
         raise ValueError("trace_quality_prefix_missing")
-    bundle = CatalogBundle.load(
-        Path(bundle_directory), expected_manifest_sha256=manifest
-    )
     turns = []
     previous = None
     for number, expected in enumerate(case["turns"], 1):
