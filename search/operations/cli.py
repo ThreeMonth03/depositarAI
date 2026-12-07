@@ -162,6 +162,7 @@ _RELEASE_RUNTIME_CODES = frozenset(
         "release_runtime_network_attachment_changed",
         "release_runtime_network_inventory_changed",
         "release_runtime_process_changed",
+        "release_runtime_public_contract_changed",
         "release_runtime_publishes_port",
         "release_runtime_resource_plan_invalid",
         "release_runtime_resource_policy_changed",
@@ -964,8 +965,15 @@ def parser():
         backend = entry.add_mutually_exclusive_group(required=True)
         backend.add_argument("--release-compose", type=Path)
         backend.add_argument("--backend-config", type=Path)
-        entry.add_argument("--web-image", required=True)
-        entry.add_argument("--web-nginx-image", required=True)
+        backend.add_argument("--native-gateway", action="store_true")
+        entry.add_argument("--web-image")
+        entry.add_argument("--web-nginx-image")
+        if command == "up-public-entry":
+            entry.add_argument(
+                "--reuse-stopped-state",
+                action="store_true",
+                help="reuse Redis and Anubis data from a retired public entry",
+            )
     rollback = commands.add_parser(
         "rollback-public-entry",
         help="restore the recorded website image pair; retain Redis quotas",
@@ -1584,6 +1592,8 @@ def _public_entry_report(options):
         if extra and options.backend_config is not None
         else {}
     )
+    if getattr(options, "reuse_stopped_state", False):
+        backend["reuse_stopped_state"] = True
     return action(options.entry_config, *extra, **backend)
 
 
@@ -1702,6 +1712,8 @@ def _validate_admission_options(arguments, options):
 def _validate_options(arguments, options):
     if options.command in {"doctor", "build-images"}:
         _validate_admission_options(arguments, options)
+    if options.command in PUBLIC_COMMANDS - {"rollback-public-entry"}:
+        _validate_public_entry_options(arguments, options)
     independent = {
         "restore-product",
         "profile-resources",
@@ -1719,6 +1731,20 @@ def _validate_options(arguments, options):
         and options.profile_set is None
     ):
         arguments.error("--profile-baseline-bundle requires --profile-set")
+
+
+def _validate_public_entry_options(arguments, options):
+    pair = (options.web_image, options.web_nginx_image)
+    if (
+        getattr(options, "reuse_stopped_state", False)
+        and not options.native_gateway
+    ):
+        arguments.error("--reuse-stopped-state requires --native-gateway")
+    if options.native_gateway:
+        if any(pair):
+            arguments.error("--native-gateway uses the active website images")
+    elif not all(pair):
+        arguments.error("both --web-image and --web-nginx-image are required")
 
 
 def _handled_error(error):

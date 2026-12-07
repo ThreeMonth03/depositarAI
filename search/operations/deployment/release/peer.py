@@ -239,6 +239,16 @@ class Peer:
         return replace(self, routed=False)
 
     @property
+    def gateway_networks(self):
+        return composition.owned_gateway_networks(self.gateway_compose)
+
+    @property
+    def private_network_id(self):
+        return self.routed_proof["network_ids"].get(
+            composition.GATEWAY_PROJECT + "_private"
+        )
+
+    @property
     def project(self):
         return self.compose["name"]
 
@@ -300,7 +310,10 @@ class Peer:
                 self.compose,
                 self.images,
                 rows,
-                [networks[self.website], networks[INGRESS]],
+                [
+                    networks[name]
+                    for name in {self.website} | self.gateway_networks
+                ],
                 self.lease,
                 gateway_compose=self.gateway_compose,
                 gateway_image=self.gateway_image,
@@ -313,6 +326,7 @@ class Peer:
                 image_environment=member["image_environment"],
                 catalog_network=member["catalog_network"],
                 shared_clients=clients,
+                private_network_id=self.private_network_id,
             )
         except gateway_runtime.GatewayRuntimeError:
             raise PeerError("release_peer_runtime_changed") from None

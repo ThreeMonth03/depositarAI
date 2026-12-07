@@ -13,6 +13,7 @@ from pathlib import Path
 import re
 
 from search.operations.catalog import client_lease, policy
+from search.operations.config import native_gateway_network
 from search.operations.deployment import composition, process_identity
 from search.operations.deployment.release import runtime as release_runtime
 from search.operations.deployment import source_bundle
@@ -67,18 +68,12 @@ def _plan(gateway, release, lease, image_proof):
         "image_proof_invalid",
     )
     website = release["networks"]["website"]["name"]
-    ingress = composition.GATEWAY_PROJECT + "_ingress"
+    ingress = composition.GATEWAY_INGRESS
+    native_public = release["x-depositar-plan"].get("native_public")
     _require(
         _same(
             gateway["networks"],
-            {
-                "route": {"external": True, "name": website},
-                "ingress": {
-                    "name": ingress,
-                    "internal": False,
-                    "attachable": False,
-                },
-            },
+            composition.gateway_networks(website, native_public),
         ),
         "network_plan_invalid",
     )
@@ -99,16 +94,9 @@ def _plan(gateway, release, lease, image_proof):
         "labels": labels,
         "environment": {"NVIDIA_VISIBLE_DEVICES": "void"},
         "command": COMMAND,
-        "networks": ["route", "ingress"],
-        "ports": [
-            {
-                "target": 8080,
-                "published": "18083",
-                "host_ip": "127.0.0.1",
-                "protocol": "tcp",
-            }
-        ],
-        "volumes": [composition._mount(route_root, "/etc/nginx/routes")],
+        "networks": composition.gateway_attachments(native_public),
+        "ports": composition.gateway_ports(),
+        "volumes": composition.gateway_mounts(route_root, native_public),
         "healthcheck": composition.gateway_health(),
     }
     _require(
@@ -124,7 +112,9 @@ def _plan(gateway, release, lease, image_proof):
                 route_publication_required=True,
                 immutable_built_images_required=True,
                 approved_upstream=alias + ":8000",
-                route_text=composition._route_text(alias),
+                route_text=composition._route_text(
+                    alias, native_public=native_public
+                ),
             ),
         ),
         "route_plan_invalid",
@@ -183,6 +173,9 @@ def _gateway(row, service, image, proof, container_id, *, starting=False):
     )
     built = image["Config"]
     _require(
+        public_contract_supported(service, built), "public_contract_changed"
+    )
+    _require(
         built.get("Entrypoint") == ["nginx"]
         and built.get("Cmd") == ["-g", "daemon off;"]
         and built.get("User") == "1000:1000"
@@ -223,13 +216,23 @@ def _gateway(row, service, image, proof, container_id, *, starting=False):
         "mount_request_changed",
     )
     release_runtime._mounts(row, service)
+    _mount_requests(host, service["volumes"])
+    _ports(row, service, built)
+
+
+def _mount_requests(host, volumes):
     _require(
         host.get("Binds") in (None, [])
         and type(host.get("Mounts")) is list
-        and len(host["Mounts"]) == 1,
+        and len(host["Mounts"]) == len(volumes),
         "mount_request_changed",
     )
-    mount = host["Mounts"][0]
+    by_target = {mount.get("Target"): mount for mount in host["Mounts"]}
+    for volume in volumes:
+        _mount_request(by_target.get(volume["target"]), volume)
+
+
+def _mount_request(mount, volume):
     _require(
         type(mount) is dict
         and set(mount)
@@ -245,8 +248,8 @@ def _gateway(row, service, image, proof, container_id, *, starting=False):
             mount.get(key) == value
             for key, value in {
                 "Type": "bind",
-                "Source": service["volumes"][0]["source"],
-                "Target": "/etc/nginx/routes",
+                "Source": volume["source"],
+                "Target": volume["target"],
             }.items()
         )
         and mount.get("ReadOnly") is True
@@ -262,9 +265,96 @@ def _gateway(row, service, image, proof, container_id, *, starting=False):
         ),
         "mount_request_changed",
     )
-    binding = [{"HostIp": "127.0.0.1", "HostPort": "18083"}]
+
+
+def public_contract_supported(service, built):
+    return (
+        isinstance(service["networks"], list)
+        or built.get("Labels", {}).get(composition.NATIVE_PUBLIC_LABEL)
+        == composition.NATIVE_GATEWAY_VERSION
+    )
+
+
+def _ingress_peers(network, gateway_id, native_public):
+    peers = network["Containers"]
+    if native_public is None:
+        return set(peers) == {gateway_id}
+    subnet = native_gateway_network(native_public["subnet"])
+    spec = composition.gateway_ingress(native_public)["ipam"]["config"][0]
+    expected = [
+        {
+            "Subnet": spec["subnet"],
+            "Gateway": spec["gateway"],
+            "IPRange": spec["ip_range"],
+        }
+    ]
+    if (
+        network.get("IPAM", {}).get("Config") != expected
+        or peers.get(gateway_id, {}).get("IPv4Address") != f"{subnet[2]}/29"
+    ):
+        return False
+    others = [peer for cid, peer in peers.items() if cid != gateway_id]
+    if not others:
+        return True
+    from search.operations.deployment.public_entry.profile import PROJECT
+
+    return (
+        len(others) == 1
+        and others[0].get("Name") == PROJECT + "-public-entry-1"
+        and others[0].get("IPv4Address") == f"{subnet[3]}/29"
+    )
+
+
+def _network_policies(gateway, compose):
+    native = compose["x-depositar-plan"].get("native_public")
+    return {
+        spec["name"]: (
+            compose["name"]
+            if role == "route"
+            else composition.GATEWAY_PROJECT,
+            "website" if role == "route" else role,
+            spec.get("internal", role == "route"),
+            spec.get("driver_opts", {}),
+            native if role == "ingress" else None,
+        )
+        for role, spec in gateway["networks"].items()
+    }
+
+
+def _check_network(network, policy, gateway_id, release_ids):
+    project, role, internal, options, native = policy
     _require(
-        _same(host.get("PortBindings"), {"8080/tcp": binding}),
+        network.get("Driver") == "bridge"
+        and network.get("Scope") == "local"
+        and network.get("Internal") is internal
+        and network.get("Attachable") is False
+        and network.get("Ingress") is False
+        and network.get("EnableIPv6") is False
+        and all(
+            network.get("Options", {}).get(k) == v for k, v in options.items()
+        )
+        and type(network.get("Labels")) is dict
+        and network["Labels"].get("com.docker.compose.project") == project
+        and network["Labels"].get("com.docker.compose.network") == role
+        and type(network.get("Containers")) is dict
+        and (
+            set(network["Containers"]) == release_ids | {gateway_id}
+            if role == "website"
+            else _ingress_peers(network, gateway_id, native)
+        ),
+        "network_peers_changed",
+    )
+
+
+def _ports(row, service, built):
+    bindings = {
+        f"{port['target']}/tcp": [
+            {"HostIp": port["host_ip"], "HostPort": port["published"]}
+        ]
+        for port in service["ports"]
+    }
+    _require(
+        _same(row["HostConfig"].get("PortBindings"), bindings),
         "port_binding_changed",
     )
     exposed = built.get("ExposedPorts", {})
@@ -276,7 +366,7 @@ def _gateway(row, service, image, proof, container_id, *, starting=False):
         ),
         "image_ports_invalid",
     )
-    ports = {key: None for key in exposed} | {"8080/tcp": binding}
+    ports = {key: None for key in exposed} | bindings
     _require(
         _same(row["NetworkSettings"].get("Ports"), ports),
         "port_binding_changed",
@@ -302,8 +392,9 @@ def validate_runtime(
     catalog_network,
     shared_clients=None,
     gateway_starting=False,
+    private_network_id=None,
 ):
-    """Verify exact four website peers and a gateway-only ingress, without IO.
+    """Verify the four website peers and the permitted ingress peers.
 
     ``release_proof`` is the previously authenticated pre-routing release
     proof. Gateway/container/network IDs must come from the host's sealed
@@ -326,7 +417,6 @@ def validate_runtime(
             type(containers) is list
             and len(containers) == 4
             and type(networks) is list
-            and len(networks) == 2
             and type(gateway_container_id) is str
             and policy.CONTAINER_ID.fullmatch(gateway_container_id)
             and type(ingress_network_id) is str
@@ -378,6 +468,18 @@ def validate_runtime(
             website: client["network_ids"][website],
             ingress: ingress_network_id,
         }
+        policies = _network_policies(gateway_compose, compose)
+        for name, (_, role, _, _, _) in policies.items():
+            if role == "private":
+                _require(
+                    type(private_network_id) is str
+                    and policy.CONTAINER_ID.fullmatch(private_network_id)
+                    and private_network_id
+                    not in set(expected_ids.values())
+                    | set(client["network_ids"].values()),
+                    "network_identity_changed",
+                )
+                expected_ids[name] = private_network_id
         by_network = {}
         for network in networks:
             _require(
@@ -391,29 +493,10 @@ def validate_runtime(
         _require(
             set(by_network) == set(expected_ids), "network_identity_changed"
         )
-        all_ids = set(current_release["container_ids"].values()) | {
-            gateway_container_id
-        }
+        release_ids = set(current_release["container_ids"].values())
         for name, network in by_network.items():
-            routing = name == website
-            _require(
-                network.get("Driver") == "bridge"
-                and network.get("Scope") == "local"
-                and network.get("Internal") is routing
-                and network.get("Attachable") is False
-                and network.get("Ingress") is False
-                and network.get("EnableIPv6") is False
-                and type(network.get("Labels")) is dict
-                and network["Labels"].get("com.docker.compose.project")
-                == (
-                    compose["name"] if routing else composition.GATEWAY_PROJECT
-                )
-                and network["Labels"].get("com.docker.compose.network")
-                == ("website" if routing else "ingress")
-                and type(network.get("Containers")) is dict
-                and set(network["Containers"])
-                == (all_ids if routing else {gateway_container_id}),
-                "network_peers_changed",
+            _check_network(
+                network, policies[name], gateway_container_id, release_ids
             )
         attachments = gateway["NetworkSettings"].get("Networks")
         _require(
@@ -439,8 +522,7 @@ def validate_runtime(
             "container_ids": {
                 role: row["Id"] for role, row in sorted(all_roles.items())
             },
-            "network_ids": dict(client["network_ids"])
-            | {ingress: ingress_network_id},
+            "network_ids": dict(client["network_ids"]) | expected_ids,
             "start_identity_sha256": process_identity.start_identity_sha256(
                 all_roles
             ),

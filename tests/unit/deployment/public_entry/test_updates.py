@@ -3,6 +3,7 @@ quotas/backend.
 """
 
 import fcntl
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -12,7 +13,9 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+from search.operations.deployment import tls
 from search.operations.deployment.public_entry import host, updates
+from search.operations.shared import private_io
 from tests.unit.deployment.public_entry import (
     test_preflight as preflight_fixture,
 )
@@ -33,10 +36,20 @@ class ComposeRunner:
         self.redis_starts = 0
         self.entrance = False
         self.fail_image = None
+        self.legacy = None
 
     def __call__(self, argv, **_kwargs):
         argv = list(argv)
         self.commands.append(argv)
+        if argv[:2] == ["docker", "ps"]:
+            ids = b"" if self.legacy is None else self.legacy["Id"].encode()
+            return SimpleNamespace(stdout=ids, stderr=b"", returncode=0)
+        if argv[:2] == ["docker", "inspect"]:
+            return SimpleNamespace(
+                stdout=json.dumps(self.legacy).encode(),
+                stderr=b"",
+                returncode=0,
+            )
         path = Path(argv[argv.index("-f") + 1])
         config = json.loads(path.read_text())
         command = argv[argv.index("-f") + 2 :]
@@ -154,6 +167,111 @@ class PublicEntryUpdatesTests(unittest.TestCase):
 
     def active(self):
         return json.loads((self.base / "active.json").read_text())
+
+    def use_native_profile(self):
+        raw = json.loads(self.config_path.read_text())
+        raw["native_gateway_subnet"] = "192.168.50.0/29"
+        ca, generation = self.root / "ca", self.root / "tls"
+        tls.create_ca(ca)
+        tls.issue_generation(ca, generation, tls.NATIVE_PEERS)
+        raw["native_gateway_tls"] = str(generation)
+        self.enable_antibot(raw)
+        self.config_path.write_text(json.dumps(raw))
+        return raw
+
+    def enable_antibot(self, raw):
+        signer = self.root / "antibot-key"
+        signer.write_text("5" * 64)
+        signer.chmod(0o600)
+        raw.update(antibot_enabled=True, antibot_signing_key_file=str(signer))
+
+    def native_options(self):
+        return {
+            "runner": self.runner,
+            "image_inspector": lambda _: self.fail(
+                "native entry owns no images"
+            ),
+            "smoke_probe": self.smoke,
+        }
+
+    def start_native(self, **options):
+        return updates.bootstrap_public_entry(
+            self.config_path,
+            None,
+            None,
+            None,
+            **self.native_options(),
+            **options,
+        )
+
+    def test_live_same_host_public_web_blocks_before_preparation(self):
+        self.use_native_profile()
+        self.runner.legacy = {
+            "Id": "a" * 64,
+            "State": {"Running": True},
+            "Networks": {self.release["name"] + "_website": {}},
+        }
+        with self.assertRaisesRegex(
+            updates.preflight.PublicEntryPreflightError,
+            "^public_entry_backend_legacy_entry_running$",
+        ):
+            self.start_native(reuse_stopped_state=True)
+        self.assertFalse(self.base.exists())
+        self.backend.assert_not_called()
+
+    def test_native_migration_explicitly_reuses_retired_state(self):
+        raw = self.use_native_profile()
+        host.prepare_public_entry(self.config_path, None, None, None)
+        filenames = [self.base / "redis-data" / "quota.fixture"]
+        if raw.get("antibot_enabled"):
+            filenames.append(self.base / "antibot-data" / "requests.fixture")
+        for marker in filenames:
+            marker.write_bytes(b"preserved")
+        with self.assertRaisesRegex(
+            updates.PublicEntryUpdateError,
+            "^public_entry_runtime_changed$",
+        ):
+            self.start_native()
+        started = self.start_native(reuse_stopped_state=True)
+        self.assertEqual(started["status"], "public_entry_started")
+        self.assertEqual(
+            [marker.read_bytes() for marker in filenames],
+            [b"preserved"] * len(filenames),
+        )
+
+    def test_native_entrance_neither_starts_nor_pins_a_website(self):
+        raw = self.use_native_profile()
+        common = self.native_options()
+        started = updates.bootstrap_public_entry(
+            self.config_path, None, None, None, **common
+        )
+        self.assertEqual(started["status"], "public_entry_started")
+        first = self.active()
+        self.assertIsNone(first["web_image"])
+        self.assertIsNone(first["web_nginx_image"])
+        self.assertIsNone(first["revision"])
+        profile = self.backend.call_args.args[0]
+        health = profile["services"]["public-entry"]["healthcheck"]["test"]
+        self.assertIn("/dev/tcp/public-edge/8080", health[-1])
+        self.assertIn("GET /healthz HTTP/1.1", health[-1])
+        expected = {"public-entry", "quota-redis"}
+        if raw.get("antibot_enabled"):
+            expected |= {"public-edge", "antibot"}
+        self.assertEqual(set(profile["services"]), expected)
+        routes = (self.base / "apisix.yaml").read_text().removesuffix("#END\n")
+        for route in json.loads(routes)["routes"]:
+            self.assertEqual(
+                route["upstream"]["nodes"], {"192.168.50.2:8081": 1}
+            )
+        self.assertEqual(
+            updates.update_public_entry(
+                self.config_path, None, None, None, **common
+            )["status"],
+            "public_entry_unchanged",
+        )
+        self.assertEqual(self.active(), first)
+        self.assertEqual(self.runner.redis_starts, 1)
+        self.assertIsNone(self.runner.images)
 
     def test_pair_update_and_rollback_keep_redis_and_private_backend(
         self,
@@ -575,3 +693,89 @@ class PublicEntryUpdatesTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "http_acceptance_failed"):
                 updates._smoke(config)
             self.assertEqual(factory.return_value.request.call_count, 1)
+
+
+class StandaloneMainArchiveTests(unittest.TestCase):
+    setUp = PublicEntryUpdatesTests.setUp
+    enable_antibot = PublicEntryUpdatesTests.enable_antibot
+    invoke = PublicEntryUpdatesTests.invoke
+    inspector = PublicEntryUpdatesTests.inspector
+
+    def restore_main_snapshot(self):
+        # Produced by main with the same CPU Compose fixture, before this
+        # checkout's native options. Rebind only fixture paths and UID/GID.
+        archived = (
+            Path(__file__).with_name("fixtures") / "standalone-main.json"
+        )
+        payload = archived.read_text()
+        for placeholder, value in {
+            "@FIXTURE_ROOT@": str(self.root),
+            "@FIXTURE_USER@": f"{os.geteuid()}:{os.getegid()}",
+            "@FIXTURE_UID@": str(os.geteuid()),
+            "@FIXTURE_GID@": str(os.getegid()),
+        }.items():
+            payload = payload.replace(placeholder, value)
+        archive = json.loads(payload)
+        profile = archive["compose"]
+        config = updates.public_entry.load_public_entry_config(
+            self.config_path
+        )
+        rendered = updates.public_entry.render_public_entry(config)
+        files = {
+            name: body.encode() for name, body in rendered["assets"].items()
+        }
+        # The archived routes predate the upstream idle timeout. Verify the
+        # reconstructed bytes against the original digest alongside the assets.
+        routes = rendered["apisix_routes"]
+        for route in routes["routes"]:
+            route["upstream"].pop("keepalive_pool", None)
+        files["apisix.yaml"] = (
+            updates.public_entry._json(routes) + "#END\n"
+        ).encode()
+        self.assertEqual(
+            {asset["path"]: asset["sha256"] for asset in archive["assets"]},
+            {
+                name: hashlib.sha256(body).hexdigest()
+                for name, body in files.items()
+            },
+        )
+        files["compose.json"] = private_io.canonical(profile)
+        digests = {
+            name: hashlib.sha256(body).hexdigest()
+            for name, body in files.items()
+        }
+        host._publish_prepared(
+            self.state,
+            files,
+            {"files": digests},
+            rendered["state_directories"],
+        )
+        snapshot = updates._snapshot(
+            self.base, profile, digests, updates._material(config, profile)
+        )
+        updates._save_snapshot(self.base, snapshot)
+        active = {
+            name: snapshot[name]
+            for name in (
+                "schema_version",
+                "generation",
+                "web_image",
+                "web_nginx_image",
+                "revision",
+                "compose_file",
+            )
+        }
+        updates._write(
+            self.base, "active.json", {**active, "previous_generation": None}
+        )
+        return active
+
+    def test_update_accepts_standalone_archive_created_by_main(self):
+        raw = json.loads(self.config_path.read_text())
+        self.enable_antibot(raw)
+        self.config_path.write_text(json.dumps(raw))
+        archived = self.restore_main_snapshot()
+        result = self.invoke(updates.update_public_entry, NEW, NEW_FRONT)
+        self.assertEqual(result["status"], "public_entry_updated")
+        self.assertEqual(result["previous_generation"], archived["generation"])
+        self.assertEqual(self.runner.redis_starts, 0)

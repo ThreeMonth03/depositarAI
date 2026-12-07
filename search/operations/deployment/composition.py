@@ -4,7 +4,7 @@ This is not an installer or a runtime proof. Built-image source tags are only
 plans: the host must build committed bytes, pin immutable image IDs, provision
 query identities, verify actual GPU ownership, and seal catalog client leases.
 The release has no ports and never starts another copy of the GPU services.
-The separate singleton gateway publishes only 127.0.0.1:18083.
+The separate singleton gateway owns the private and optional public ports.
 """
 
 from __future__ import annotations
@@ -16,8 +16,14 @@ from pathlib import Path
 import re
 
 from search import eligibility
-from search.operations.config import GPU_UUID, GPUConfig, ProductConfig
-from search.operations.deployment import session_store
+from search.operations.config import (
+    GPU_UUID,
+    GPUConfig,
+    ProductConfig,
+    native_gateway_network,
+)
+from search.operations.deployment import session_store, tls
+from search.web.origin import NATIVE_PUBLIC_VERSION, validate_origin
 
 
 OLLAMA_IMAGE = (
@@ -26,6 +32,13 @@ OLLAMA_IMAGE = (
 )
 LOOPBACK_PORT = 18083
 GATEWAY_PROJECT = "depositar-ai-gateway"
+GATEWAY_INGRESS = GATEWAY_PROJECT + "_ingress"
+NATIVE_PUBLIC_LABEL = "io.depositar.ai.native-public.version"
+NATIVE_PUBLIC_ORIGIN_LABEL = "io.depositar.ai.native-public.origin"
+NATIVE_GATEWAY_VERSION = "3"
+NATIVE_ENTRY_VERSION = "2"
+NATIVE_PUBLIC_TARGET = 8081
+PRIVATE_LISTENER_ALIAS = "depositar-private-listener"
 REVISION = re.compile(r"[0-9a-f]{40}\Z")
 DIGEST = re.compile(r"[0-9a-f]{64}\Z")
 PLAN_FIELDS = frozenset(
@@ -434,8 +447,40 @@ def _inference(config, source_revision, uid, gid, *, inference_source_sha256):
     }
 
 
-def _route_text(alias):
+def _route_text(alias, *, native_public=None):
     # The caller cannot supply an origin, URL, arbitrary server or route text.
+    public = ""
+    private = "    include /etc/nginx/website.conf;"
+    if native_public is not None:
+        network = native_gateway_network(native_public["subnet"])
+        serial = native_public["apisix_serial"]
+        if not re.fullmatch(r"[0-9A-F]{2,40}", serial):
+            raise ValueError("native_public_contract_changed")
+        mount = tls.MOUNT_ROOT
+        public = f"""    server {{
+        listen {network[2]}:{NATIVE_PUBLIC_TARGET} ssl;
+        ssl_protocols TLSv1.2 TLSv1.3;
+        ssl_certificate {mount}/native-gateway.pem;
+        ssl_certificate_key {mount}/native-gateway.key;
+        ssl_client_certificate {mount}/ca.pem;
+        ssl_verify_client on;
+        if ($ssl_client_serial != {serial}) {{ return 403; }}
+        include /etc/nginx/public-website.conf;
+    }}
+    server {{
+        listen 127.0.0.1:{NATIVE_PUBLIC_TARGET};
+        location = /_depositar_check {{
+            proxy_pass http://website/_depositar_public/v1/auth;
+            proxy_set_header Host $http_host;
+        }}
+        location / {{ return 404; }}
+    }}
+"""
+        private = f"""    server {{
+        listen 127.0.0.1:8080;
+        listen {PRIVATE_LISTENER_ALIAS}:8080;
+        include /etc/nginx/website-private.conf;
+    }}"""
     return f"""worker_processes 1;
 pid /tmp/nginx.pid;
 error_log /dev/stderr crit;
@@ -447,9 +492,132 @@ http {{
         server {alias}:8000 resolve;
         keepalive 4;
     }}
-    include /etc/nginx/website.conf;
-}}
+{private}
+{public}}}
 """
+
+
+def native_public_web(profile, environment, volumes):
+    if profile is None:
+        return
+    if (
+        type(profile) is not dict
+        or set(profile)
+        != {
+            "version",
+            "subnet",
+            "origin",
+            "edge_secret_file",
+            "tls_directory",
+            "apisix_serial",
+        }
+        or profile["version"] != NATIVE_PUBLIC_VERSION
+    ):
+        raise ValueError("native_public_contract_changed")
+    native_gateway_network(profile["subnet"])
+    validate_origin(profile["origin"], access_mode="public")
+    target = "/run/secrets/public_edge_key"
+    environment.update(
+        WEB_NATIVE_PUBLIC_ORIGIN=profile["origin"], WEB_EDGE_SECRET_FILE=target
+    )
+    volumes.append(_mount(_path(Path(profile["edge_secret_file"])), target))
+
+
+def gateway_ports():
+    return [
+        {
+            "target": 8080,
+            "published": str(LOOPBACK_PORT),
+            "host_ip": "127.0.0.1",
+            "protocol": "tcp",
+        }
+    ]
+
+
+def gateway_ingress(native_public):
+    network = {
+        "name": GATEWAY_INGRESS,
+        "internal": False,
+        "attachable": False,
+    }
+    if native_public is not None:
+        network["internal"] = True
+        subnet = native_gateway_network(native_public["subnet"])
+        network["ipam"] = {
+            "config": [
+                {
+                    "subnet": str(subnet),
+                    "gateway": str(subnet[1]),
+                    "ip_range": str(list(subnet.subnets(prefixlen_diff=1))[1]),
+                }
+            ]
+        }
+    return network
+
+
+def gateway_attachments(native_public):
+    if native_public is None:
+        return ["route", "ingress"]
+    network = native_gateway_network(native_public["subnet"])
+    return {
+        "route": {},
+        "ingress": {"ipv4_address": str(network[2])},
+        "private": {"aliases": [PRIVATE_LISTENER_ALIAS]},
+    }
+
+
+def gateway_networks(website, native_public):
+    networks = {
+        "route": {"external": True, "name": website},
+        "ingress": gateway_ingress(native_public),
+    }
+    if native_public is not None:
+        # This is the only network with a default route. Docker publishes
+        # the host loopback port to this network's address.
+        networks["private"] = {
+            "name": GATEWAY_PROJECT + "_private",
+            "internal": False,
+            "attachable": False,
+            "driver_opts": {"com.docker.network.bridge.enable_icc": "false"},
+        }
+    return networks
+
+
+def owned_gateway_networks(gateway):
+    return {
+        network["name"]
+        for network in gateway["networks"].values()
+        if network.get("external") is not True
+    }
+
+
+def gateway_mounts(routes, native_public):
+    mounts = [_mount(routes, "/etc/nginx/routes")]
+    if native_public is not None:
+        directory = _path(Path(native_public["tls_directory"]))
+        mounts.extend(
+            _mount(directory / name, f"{tls.MOUNT_ROOT}/{name}")
+            for name in tls.generation_files("native-gateway")
+        )
+    return mounts
+
+
+def _native_public_plan(config, web):
+    entry = config.native_public_entry
+    if entry is None:
+        return None
+    profile = {
+        "version": NATIVE_PUBLIC_VERSION,
+        "subnet": entry.subnet,
+        "origin": entry.origin,
+        "edge_secret_file": str(entry.edge_secret_file),
+        "tls_directory": str(entry.tls_directory),
+        "apisix_serial": tls.certificate_serial(
+            entry.tls_directory / "public-entry.pem"
+        ),
+    }
+    native_public_web(profile, web["environment"], web["volumes"])
+    return profile
 
 
 def render_composition(
@@ -618,6 +786,9 @@ def render_composition(
             "external": True,
             "name": session_store.NETWORK,
         }
+    native_public = _native_public_plan(config, services["web"])
+    if native_public is not None:
+        release["x-depositar-plan"]["native_public"] = native_public
     gateway = {
         "name": GATEWAY_PROJECT,
         "services": {
@@ -631,39 +802,22 @@ def render_composition(
                     "-g",
                     "daemon off;",
                 ],
-                "networks": ["route", "ingress"],
-                "ports": [
-                    {
-                        "target": 8080,
-                        "published": str(LOOPBACK_PORT),
-                        "host_ip": "127.0.0.1",
-                        "protocol": "tcp",
-                    }
-                ],
-                "volumes": [
-                    _mount(
-                        config.state_root / "gateway/routes",
-                        "/etc/nginx/routes",
-                    )
-                ],
+                "networks": gateway_attachments(native_public),
+                "ports": gateway_ports(),
+                "volumes": gateway_mounts(
+                    config.state_root / "gateway/routes", native_public
+                ),
                 "healthcheck": gateway_health(),
             }
         },
-        "networks": {
-            "route": {"external": True, "name": project + "_website"},
-            "ingress": {
-                "name": GATEWAY_PROJECT + "_ingress",
-                "internal": False,
-                "attachable": False,
-            },
-        },
+        "networks": gateway_networks(project + "_website", native_public),
         "x-depositar-plan": _plan(
             source_revision,
             singleton=True,
             route_publication_required=True,
             immutable_built_images_required=True,
             approved_upstream=alias + ":8000",
-            route_text=_route_text(alias),
+            route_text=_route_text(alias, native_public=native_public),
         ),
     }
     reference = {

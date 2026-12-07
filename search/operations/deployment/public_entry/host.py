@@ -116,7 +116,7 @@ def bind_public_web(
     frontend_image,
     frontend_proof,
 ):
-    """Read-only same-host binding; never change the private release."""
+    """Bind an isolated standalone candidate to a separate website."""
     revision = _web_revision(
         image, image_proof, frontend_image, frontend_proof
     )
@@ -128,6 +128,8 @@ def bind_public_web(
         raise ValueError("public_entry_release_invalid")
     try:
         network = release["networks"]["website"]["name"]
+        if "sessions" in release["networks"]:
+            raise ValueError("public_entry_native_gateway_required")
         website = release["services"]["web"]
         api = release["services"]["conversation-api"]
         if type(website) is not dict or type(api) is not dict:
@@ -267,19 +269,36 @@ def bind_remote_web(
     return result
 
 
-def bind_configured_web(
+def configured_entry(
     config,
-    rendered,
     release_compose,
-    image,
-    image_proof,
-    frontend_image,
-    frontend_proof,
+    web_image,
+    web_nginx_image,
+    image_inspector,
     *,
     backend_config=None,
 ):
+    rendered = public_entry.render_public_entry(config)
+    if config.native_gateway_subnet is not None:
+        if any(
+            value is not None
+            for value in (
+                release_compose,
+                backend_config,
+                web_image,
+                web_nginx_image,
+            )
+        ):
+            raise ValueError("public_entry_native_gateway_required")
+        return rendered
     if (release_compose is None) == (backend_config is None):
         raise ValueError("public_entry_backend_source_invalid")
+    images = (
+        web_image,
+        image_inspector(web_image),
+        web_nginx_image,
+        image_inspector(web_nginx_image),
+    )
     if backend_config is not None:
         from .remote import load_remote_backend
 
@@ -287,19 +306,13 @@ def bind_configured_web(
             config,
             rendered,
             load_remote_backend(backend_config),
-            image,
-            image_proof,
-            frontend_image,
-            frontend_proof,
+            *images,
         )
     return bind_public_web(
         config,
         rendered,
         strict_json(_read(release_compose)),
-        image,
-        image_proof,
-        frontend_image,
-        frontend_proof,
+        *images,
     )
 
 
@@ -396,14 +409,12 @@ def prepare_public_entry(
     backend_config=None,
 ):
     config = public_entry.load_public_entry_config(Path(config_path))
-    rendered = bind_configured_web(
+    rendered = configured_entry(
         config,
-        public_entry.render_public_entry(config),
         release_compose,
         web_image,
-        image_inspector(web_image),
         web_nginx_image,
-        image_inspector(web_nginx_image),
+        image_inspector,
         backend_config=backend_config,
     )
     assets = {
@@ -417,7 +428,7 @@ def prepare_public_entry(
         "compose_file": str(config.state_root / "public-entry/compose.json"),
         "web_image": web_image,
         "web_nginx_image": web_nginx_image,
-        "revision": rendered["compose"]["x-depositar-plan"]["revision"],
+        "revision": rendered["compose"]["x-depositar-plan"].get("revision"),
         "files": {
             name: hashlib.sha256(raw).hexdigest()
             for name, raw in assets.items()
@@ -441,6 +452,7 @@ def up_public_entry(
     runner=subprocess.run,
     image_inspector=inspect_web_image,
     backend_config=None,
+    reuse_stopped_state=False,
 ):
     from .updates import bootstrap_public_entry
 
@@ -452,4 +464,5 @@ def up_public_entry(
         runner=runner,
         image_inspector=image_inspector,
         backend_config=backend_config,
+        reuse_stopped_state=reuse_stopped_state,
     )

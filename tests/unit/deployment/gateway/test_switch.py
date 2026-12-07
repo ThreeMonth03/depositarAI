@@ -10,15 +10,17 @@ from __future__ import annotations
 import contextlib
 import copy
 from dataclasses import dataclass, replace
+import hashlib
 import json
 import os
+from pathlib import Path
 import re
 import unittest
 from unittest import mock
 
 from search.operations import lifecycle
 from search.operations.catalog import execution, projection, query
-from search.operations.deployment import composition
+from search.operations.deployment import composition, tls
 from search.operations.deployment.gateway import activation, bindings, switch
 from search.operations.shared import private_io
 from search.operations.state import locked_state
@@ -75,9 +77,53 @@ class FakePeer:
     gateway_id: str = ROUTED_GATEWAY
     ingress_id: str = INGRESS_ID
     routed: bool = True
+    private_network_id: str | None = None
+
+    @property
+    def gateway_networks(self):
+        names = {INGRESS}
+        if self.private_network_id is not None:
+            names.add(composition.GATEWAY_PROJECT + "_private")
+        return names
 
     def unrouted(self):
         return replace(self, routed=False)
+
+
+def live_entry(profile):
+    entry_profile = activation.preflight.entry_profile
+    return {
+        "Id": "1" * 64,
+        "State": {"Running": True},
+        "Labels": {
+            "com.docker.compose.project": entry_profile.PROJECT,
+            "com.docker.compose.service": "public-entry",
+            composition.NATIVE_PUBLIC_LABEL: composition.NATIVE_ENTRY_VERSION,
+            composition.NATIVE_PUBLIC_ORIGIN_LABEL: profile["origin"],
+        },
+        "Networks": {
+            INGRESS: {
+                "IPAddress": str(
+                    composition.native_gateway_network(profile["subnet"])[3]
+                ),
+            },
+        },
+        "Mounts": [
+            {
+                "Type": "bind",
+                "RW": False,
+                "Destination": target,
+                "Source": source,
+            }
+            for target, source in (
+                ("/run/secrets/edge-key", profile["edge_secret_file"]),
+                (
+                    tls.MOUNT_ROOT + "/public-entry.pem",
+                    profile["tls_directory"] + "/public-entry.pem",
+                ),
+            )
+        ],
+    }
 
 
 @unittest.skipIf(os.geteuid() == 0, "gateway operator requires non-root")
@@ -90,8 +136,10 @@ class GatewaySwitchTests(unittest.TestCase):
         activation_tests.GatewayActivationTests.runtime_inventory
     )
 
-    def setUp(self):
-        activation_tests.GatewayActivationTests.setUp(self)
+    def setUp(self, *, native_public=True):
+        activation_tests.GatewayActivationTests.setUp(
+            self, native_public=native_public
+        )
         root = self.config.state_root
         # B's preparation becomes the standby binding beside routed A.
         os.rename(root / "gateway", root / "gateway-standby")
@@ -100,11 +148,16 @@ class GatewaySwitchTests(unittest.TestCase):
             (root / "gateway-standby/prepared.json").read_bytes()
         )
         self.pointer = self.route_a()
-        self.peer = FakePeer()
+        self.peer = FakePeer(
+            private_network_id="f" * 64 if native_public else None
+        )
         self.load = mock.patch.object(
             switch.release_peer, "load", return_value=self.peer
         ).start()
         self.gateway = "routed"
+        self.apisix = None
+        self.apisix_digest = b""
+        self.bff_contract = b"1\n"
         self.hosts = []
         # gateway_starting at each routed snapshot.
         self.starting = []
@@ -170,6 +223,12 @@ class GatewaySwitchTests(unittest.TestCase):
             },
         }
         complete = {"status": "gateway_active", "routed": "A"}
+        route = composition._route_text(
+            ROUTED_RELEASE + "-web",
+            native_public=self.compose["x-depositar-plan"].get(
+                "native_public"
+            ),
+        ).encode()
         with locked_state(self.config) as store:
             routed = private_io.open_child_directory(
                 store.fd, "gateway", create=True
@@ -180,7 +239,7 @@ class GatewaySwitchTests(unittest.TestCase):
                 for directory, files in (
                     (
                         "routes",
-                        {"candidate.conf": b"A\n", "active.conf": b"A\n"},
+                        {"candidate.conf": route, "active.conf": route},
                     ),
                     (
                         "activation",
@@ -219,16 +278,54 @@ class GatewaySwitchTests(unittest.TestCase):
     def inventory_now(self, docker, project):
         self.assertEqual(composition.GATEWAY_PROJECT, project)
         return {
-            "routed": ([ROUTED_GATEWAY], {INGRESS}),
-            "removed": ([], {INGRESS}),
-            "started": ([NEW_GATEWAY], {INGRESS}),
+            "routed": ([ROUTED_GATEWAY], self.peer.gateway_networks),
+            "removed": ([], self.peer.gateway_networks),
+            "started": ([NEW_GATEWAY], self.peer.gateway_networks),
         }[self.gateway]
+
+    def generation_response(self, arguments):
+        if arguments[:2] == ["exec", "-i"]:
+            if arguments[3] == "python":
+                self.events.append("bff-generation")
+                return self.bff_contract
+            return b"HTTP/1.1 200 OK\r\nX-Depositar-Native-Public: 1\r\n\r\n"
+        if (
+            arguments[0] == "exec"
+            and arguments[-1]
+            == activation.preflight.entry_profile.APISIX_GENERATION_REQUEST
+        ):
+            self.events.append("apisix-generation")
+            return b"HTTP/1.1 200 OK\r\n\r\n" + self.apisix_digest
+        return None
 
     def command(self, arguments, **kwargs):
         if arguments[0] == "info":
             return b'"linux"'
+        if (
+            arguments[0] == "ps"
+            and "label=com.docker.compose.service=public-entry" in arguments
+        ):
+            return b"" if self.apisix is None else self.apisix["Id"].encode()
+        if (
+            arguments[:2] == ["inspect", "--format"]
+            and self.apisix is not None
+        ):
+            return json.dumps(self.apisix).encode()
+        generation = self.generation_response(arguments)
+        if generation is not None:
+            return generation
         if arguments[:2] == ["network", "inspect"]:
-            return json.dumps([{"Id": INGRESS_ID, "Name": INGRESS}]).encode()
+            return json.dumps(
+                [
+                    {
+                        "Id": INGRESS_ID
+                        if name == INGRESS
+                        else self.peer.private_network_id,
+                        "Name": name,
+                    }
+                    for name in arguments[2:]
+                ]
+            ).encode()
         journal = self.config.state_root / bindings.JOURNAL
         if "config" in arguments:
             # Before the outage, Compose reads B's file from its input.
@@ -273,10 +370,7 @@ class GatewaySwitchTests(unittest.TestCase):
                 self.compose_input,
                 (self.gateway_root / "activation/compose.json").read_bytes(),
             )
-            self.assertEqual(
-                activation.BOOTSTRAP,
-                (self.gateway_root / "routes/active.conf").read_bytes(),
-            )
+            self.assert_bootstrap()
             self.gateway = "started"
             phase = "up"
         elif arguments[0] == "exec":
@@ -285,6 +379,14 @@ class GatewaySwitchTests(unittest.TestCase):
         else:
             raise AssertionError("unexpected native command")
         return phase
+
+    def assert_bootstrap(self):
+        route = (self.gateway_root / "routes/active.conf").read_bytes()
+        if self.peer.private_network_id is None:
+            self.assertEqual(activation.BOOTSTRAP, route)
+        else:
+            self.assertIn(b"listen 127.0.0.1:8080;", route)
+            self.assertNotIn(b"listen 8080;", route)
 
     @staticmethod
     def exec_phase(arguments):
@@ -360,6 +462,7 @@ class GatewaySwitchTests(unittest.TestCase):
             pointer["activation_complete_sha256"],
         )
         self.assertEqual(self.compose["name"], pointer["release_project"])
+        self.assert_public_route(self.compose["name"])
         # A's binding waits as previous, without its old route or records.
         self.assertEqual(
             sorted(
@@ -395,6 +498,7 @@ class GatewaySwitchTests(unittest.TestCase):
         self.assertEqual(2, json.loads(intent.read_bytes())["drain_seconds"])
         self.assertEqual(
             [
+                "bff-generation",
                 "config",
                 "stop",
                 "rm",
@@ -629,6 +733,7 @@ class GatewaySwitchTests(unittest.TestCase):
         images = activation.image_evidence.read_completed_images
         images.reset_mock()
         self.switch()
+        self.assert_public_route(self.compose["name"])
         # The previous release reads its own build, not the latest candidate.
         self.assertTrue(images.call_args_list)
         for call in images.call_args_list:
@@ -639,6 +744,91 @@ class GatewaySwitchTests(unittest.TestCase):
             earlier,
             json.loads((retired / bindings.PREVIOUS).read_bytes()),
         )
+
+    def assert_public_route(self, release):
+        active = self.gateway_root / "routes/active.conf"
+        self.assertEqual(
+            active.read_text(),
+            composition._route_text(
+                release + "-web",
+                native_public=self.compose["x-depositar-plan"][
+                    "native_public"
+                ],
+            ),
+        )
+        self.assertIn(
+            "include /etc/nginx/public-website.conf;", active.read_text()
+        )
+        ports = json.loads(self.compose_input)["services"]["web-nginx"][
+            "ports"
+        ]
+        self.assertEqual(ports[0]["host_ip"], "127.0.0.1")
+        self.assertEqual(len(ports), 1)
+
+    def test_unsupported_gateway_image_is_rejected_before_outage(self):
+        image = self.values["gateway_image"]["Config"]["Labels"]
+        image.pop(composition.NATIVE_PUBLIC_LABEL)
+        self.refused("gateway_activation_public_contract_changed")
+        self.assertEqual(self.gateway, "routed")
+        self.assertNotIn(bindings.JOURNAL, self.names())
+
+    def test_old_bff_is_rejected_before_outage(self):
+        image = self.values["images"]["web"]["Config"]["Labels"]
+        image.pop(composition.NATIVE_PUBLIC_LABEL)
+        self.refused("gateway_activation_public_contract_changed")
+        self.assertEqual(self.gateway, "routed")
+        self.assertNotIn(bindings.JOURNAL, self.names())
+
+    def test_old_apisix_is_rejected_before_switching_a_previous_release(self):
+        self.apisix = {
+            "Id": "1" * 64,
+            "State": {"Running": True},
+            "Labels": {"com.docker.compose.service": "public-entry"},
+        }
+        self.record_previous_target()
+        self.refused("gateway_activation_public_contract_changed")
+        self.assertEqual(self.gateway, "routed")
+        self.assertNotIn(bindings.JOURNAL, self.names())
+
+    def record_previous_target(self):
+        root = self.config.state_root / bindings.STANDBY
+        previous = root / bindings.PREVIOUS
+        previous.write_bytes(
+            private_io.canonical(
+                {
+                    "release_project": self.compose["name"],
+                    "prepared_sha256": execution.digest_record(
+                        self.target_prepared
+                    ),
+                }
+            )
+        )
+        previous.chmod(0o600)
+
+    def test_switch_rejects_stale_apisix_key_despite_same_bind_source(self):
+        self.apisix = live_entry(
+            self.compose["x-depositar-plan"]["native_public"]
+        )
+        self.apisix_digest = ("3" * 64 + "\n").encode()
+        self.refused("gateway_activation_public_contract_changed")
+        self.assertIn("apisix-generation", self.events)
+        self.assertNotIn("bff-generation", self.events)
+        self.assertEqual(self.gateway, "routed")
+        self.assertNotIn(bindings.JOURNAL, self.names())
+
+    def test_previous_release_with_stale_bff_key_is_rejected_before_outage(
+        self,
+    ):
+        profile = self.compose["x-depositar-plan"]["native_public"]
+        self.apisix = live_entry(profile)
+        key = Path(profile["edge_secret_file"]).read_bytes()
+        self.apisix_digest = hashlib.sha256(key).hexdigest().encode() + b"\n"
+        self.bff_contract = b""
+        self.record_previous_target()
+        self.refused("gateway_activation_public_contract_changed")
+        self.assertIn("bff-generation", self.events)
+        self.assertEqual(self.gateway, "routed")
+        self.assertNotIn(bindings.JOURNAL, self.names())
 
     def test_old_checkout_switches_back_from_a_resumed_catalog(self):
         # The switch fixture starts with the newer release routed. Its target

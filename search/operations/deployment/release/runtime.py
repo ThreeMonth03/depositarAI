@@ -16,6 +16,7 @@ from pathlib import PurePosixPath
 
 from search.operations.catalog import client_lease, policy
 from search.operations.deployment import (
+    composition,
     process_identity,
     session_store,
     source_bundle,
@@ -155,6 +156,9 @@ def _web_plan(compose, lease, web, api):
         environment.update(session_store.web_environment())
         state_root = PurePosixPath(api_key["source"]).parents[1]
         volumes.append(session_store.web_mount(state_root))
+    composition.native_public_web(
+        compose["x-depositar-plan"].get("native_public"), environment, volumes
+    )
     source = web["labels"].get("io.depositar.ai.source.sha256")
     if (
         type(source) is not str
@@ -381,6 +385,7 @@ def _mounts(row, service):
 
 def _image_and_command(role, service, image, row, revision):
     config, built = row["Config"], image["Config"]
+    _native_public_image(service, built)
     if role in {"web", "conversation-api"}:
         if (
             built.get("Cmd")
@@ -412,6 +417,14 @@ def _image_and_command(role, service, image, row, revision):
         raise ReleaseRuntimeError("release_runtime_image_revision_changed")
     if _environment(config.get("Env")) != environment | service["environment"]:
         raise ReleaseRuntimeError("release_runtime_environment_changed")
+
+
+def _native_public_image(service, built):
+    if "WEB_NATIVE_PUBLIC_ORIGIN" in service["environment"] and (
+        built.get("Labels", {}).get(composition.NATIVE_PUBLIC_LABEL)
+        != composition.NATIVE_PUBLIC_VERSION
+    ):
+        raise ReleaseRuntimeError("release_runtime_public_contract_changed")
 
 
 def _container_inventory(compose, images, containers):

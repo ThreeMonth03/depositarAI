@@ -2,11 +2,14 @@
 
 import copy
 import json
+from pathlib import Path
+import tempfile
 import subprocess
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
+from search.operations.deployment import composition
 from search.operations.deployment.public_entry import preflight
 
 
@@ -426,6 +429,93 @@ class PrivateBackendPreflightTests(unittest.TestCase):
         self.assertEqual(capture.call_count, 2)
         for call in capture.call_args_list:
             self.assertEqual(call.kwargs["timeout"], preflight.COMMAND_TIMEOUT)
+
+
+class NativeGatewayPreflightTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.key = Path(directory.name) / "edge.key"
+        self.key.write_text("c" * 64)
+        self.key.chmod(0o600)
+        self.native = {
+            "version": "1",
+            "subnet": "192.168.50.0/29",
+            "origin": "https://public.example.test",
+            "edge_secret_file": str(self.key),
+        }
+        self.profile = {
+            "x-depositar-plan": {
+                "native_gateway": {
+                    "version": "1",
+                    "subnet": self.native["subnet"],
+                },
+                "upstream": "192.168.50.2:8081",
+                "public_origin": self.native["origin"],
+            },
+            "services": {
+                "public-entry": {
+                    "volumes": [
+                        {
+                            "source": str(self.key),
+                            "target": "/run/secrets/edge-key",
+                            "read_only": True,
+                        }
+                    ]
+                }
+            },
+        }
+        self.gateway = {
+            "Id": API_ID,
+            "State": {"Running": True},
+            "PortBindings": {
+                "8080/tcp": [{"HostIp": "127.0.0.1", "HostPort": "18083"}],
+            },
+            "Networks": {
+                composition.GATEWAY_INGRESS: {"IPAddress": "192.168.50.2"}
+            },
+            "Labels": {
+                composition.NATIVE_PUBLIC_LABEL: (
+                    composition.NATIVE_GATEWAY_VERSION
+                ),
+            },
+        }
+
+    def runner(self, argv, **options):
+        if argv[1] == "inspect":
+            return SimpleNamespace(
+                stdout=json.dumps(self.gateway).encode(),
+                stderr=b"",
+                returncode=0,
+            )
+        self.assertEqual(
+            argv[:6], ["docker", "exec", "-i", API_ID, "curl", "--disable"]
+        )
+        self.assertEqual(argv[-2:], ["--config", "-"])
+        self.assertIn(
+            b"http://127.0.0.1:8081/_depositar_check", options["input"]
+        )
+        self.assertIn(b"X-Depositar-Edge-Key: " + b"c" * 64, options["input"])
+        return SimpleNamespace(
+            stdout=b"HTTP/1.1 200 OK\r\nX-Depositar-Native-Public: 1\r\n\r\n",
+            stderr=b"",
+            returncode=0,
+        )
+
+    def test_preflight_probes_from_the_gateway_namespace(self):
+        runner = Mock(side_effect=self.runner)
+        preflight.verify_bound_backend(self.profile, runner=runner)
+        self.assertEqual(runner.call_count, 2)
+
+    def test_mixed_versions_are_rejected_before_the_key_check(self):
+        self.gateway["Labels"][composition.NATIVE_PUBLIC_LABEL] = "1"
+        runner = Mock(side_effect=self.runner)
+        with self.assertRaisesRegex(
+            preflight.PublicEntryPreflightError,
+            "^public_entry_backend_contract_changed$",
+        ):
+            preflight.verify_bound_backend(self.profile, runner=runner)
+        self.assertEqual(runner.call_count, 1)
 
 
 if __name__ == "__main__":

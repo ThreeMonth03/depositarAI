@@ -6,6 +6,13 @@ from ipaddress import IPv4Address, IPv4Network
 from urllib.parse import SplitResult, urlsplit
 
 
+NATIVE_PUBLIC_VERSION = "1"
+NATIVE_PUBLIC_ROOT = "/_depositar_public/"
+NATIVE_PUBLIC_PREFIX = NATIVE_PUBLIC_ROOT + "v" + NATIVE_PUBLIC_VERSION
+NATIVE_PUBLIC_HEADER = "X-Depositar-Native-Public"
+NATIVE_PUBLIC_CHECK = "/_depositar_check"
+
+
 _INTRANET_NETWORKS = tuple(
     IPv4Network(value)
     for value in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
@@ -20,7 +27,7 @@ def validate_origin(
     The deployment's client-address ACL remains responsible for admission.
     Intranet HTTP requires an explicit mode, RFC1918 IPv4 and a dedicated port.
     """
-    if access_mode not in ("private", "intranet-http"):
+    if access_mode not in ("private", "intranet-http", "public"):
         raise ValueError("unknown website access mode")
     if (
         not isinstance(value, str)
@@ -55,7 +62,9 @@ def validate_origin(
                 "intranet HTTP requires RFC1918 IPv4 and a dedicated port"
             )
     elif parsed.scheme != "https" and not (
-        parsed.scheme == "http" and parsed.hostname == "127.0.0.1"
+        access_mode == "private"
+        and parsed.scheme == "http"
+        and parsed.hostname == "127.0.0.1"
     ):
         raise ValueError(
             "HTTP requires an explicit intranet mode or local private demo"

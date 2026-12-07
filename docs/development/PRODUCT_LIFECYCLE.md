@@ -448,7 +448,7 @@ GPU 部署身分由固定模型、GPU／執行設定及 reranker 的完整來源
 
 `to_stop` 不是 `null` 時，更新改用停機順序，並在 `stop-release` 之後、
 `start-inference` 之前執行 `stop-inference --inference` 該 slot，見
-[更新到新版本與回退](../guide/operations.md#更新到新版本與回退)。
+[停機順序](../guide/operations.md#gateway-outage-order)，含 native 公開入口停用及恢復步驟。
 `inference-candidate.json` 無法解讀成推論 slot 時，`build-images` 回報
 `product_inference_candidate_invalid`。
 
@@ -697,7 +697,10 @@ release 的 lease 找到 slot，讀取它封存的 plan，而不是 `candidate.j
 `gateway-switch/recovery-N/`，隨切換紀錄移到 `retired/NNNN-switch/`。原先失敗的
 切換收據留到 `retire-receipts`。`--resume`／`--abort` 都拒絕時，`stop-gateway` 是
 最後手段：它把切換紀錄（含 `recovery-N/`）與其他 gateway 狀態一起移到
-`retired/`，之後停止不保留的 release，以首次啟用重新開站。
+`retired/`，之後停止不保留的 release，以首次啟用重新開站。依
+[人工復原順序](../guide/operations.md#gateway-switch-interruption)，若已啟用 native
+公開入口，在執行 `stop-gateway` 前停用入口並解除共用網路，啟用 gateway 後再恢復入口、
+HTTPS 並驗收。
 
 ### 重新啟動後恢復 runtime
 
@@ -820,6 +823,10 @@ Docker label `com.docker.compose.project` 等於該紀錄專案的容器與網�
 容器，回報 `teardown_network_shared`，不移除任何東西。`stop-gateway` 在 Docker
 停止命令失敗或逾時時仍會嘗試強制移除，收據以 `active_changed` 記錄是否移除了
 active pointer。
+
+只有啟用 native 公開入口時，需要在 `stop-gateway` 前
+[停用入口並解除 APISIX 的共用網路連線](../guide/operations.md#stop-native-public-entry)。
+待相容的 gateway 啟用後，[重啟入口、恢復 HTTPS 並驗收](../guide/operations.md#restore-native-public-entry)。
 
 ### 停止舊 catalog slot
 
@@ -961,7 +968,9 @@ bundle 為基準、略過 TTL）、`stage-catalog` 其餘步驟、`prepare-query
   `--inference-policy allow-outage`；
   有可辨認的舊推論 slot 時，依序執行 `stop-gateway`、`stop-release`、
   `stop-inference`、`start-inference`、`start-release`、`prepare-gateway`、
-  `activate-gateway`。
+  `activate-gateway`。已啟用 native 公開入口時，依
+  [停機維護規則](DATA_FRESHNESS.md#安全規則)在停機前解除入口的共用網路連線，
+  並在 gateway 啟用後恢復入口與 HTTPS、完成驗收。
 
 最後以 `stop-catalog` 停止舊 release 使用的 slot。每一步保留自己的收據與錯誤碼；
 本命令不寫自己的操作收據。排程、安全規則、最長延遲與故障處理見
@@ -1034,24 +1043,26 @@ process health、backend readiness、GPU residency 與完整 HTTP 搜尋各檢�
 
 | 改動 | 所在映像 | 升級方式 |
 |---|---|---|
-| reranker 的等待（`search/reranker/server.py`）或 `search/reranker/contract.py` 的上限 | reranker，屬於推論 slot 的來源 | 換推論 slot：`build-images` 回報 `inference_slot.new_slot_required` 為 `true`，走停機順序 `stop-gateway`、`stop-release`、`stop-inference --inference` 輸出的 `to_stop`、`start-inference`、`start-release`、`prepare-gateway`、`activate-gateway`；排程會暫停並保留現役網站 |
+| reranker 的等待（`search/reranker/server.py`）或 `search/reranker/contract.py` 的上限 | reranker，屬於推論 slot 的來源 | `build-images` 回報 `inference_slot.new_slot_required` 為 `true` 時，依[停機順序](../guide/operations.md#gateway-outage-order)更換 `to_stop` 所指的推論 slot，含 native 公開入口停用及恢復步驟；排程會暫停並保留現役網站 |
 | API 的重問（`search/api/worker.py`、`search/api/retrieval/engine.py`、`search/api/shared/backend.py`） | conversation API | 不換 slot：在舊 release 旁邊 `start-release`，再 `prepare-gateway`、`switch-gateway` |
 
-同一版本兩邊都改時，以 reranker 為準走停機順序；網站從 `stop-gateway` 到 `activate-gateway`
-完成前無法使用。回到改動前的版本同樣要換回原本的 slot。API 的重問次數、間隔與 `LOCK_WAIT_S`
+同一版本兩邊都改時，以 reranker 為準走停機順序。回到改動前的版本同樣要換回原本的
+slot。API 的重問次數、間隔與 `LOCK_WAIT_S`
 也屬於 [shared request policy](SHARED_BACKEND.md#request-相容性與資源競爭)：改動後 policy
 指紋不同，共用後端的 provider 與候選必須來自相同 policy 的版本。
 
-### 獨立公眾入口
+### 公眾入口
 
-`prepare-public-entry`、`up-public-entry`、`update-public-entry` 接受
-`--entry-config`、`--release-compose`、`--web-image`、`--web-nginx-image`；
-`rollback-public-entry` 只接受 `--entry-config`。
+`prepare-public-entry`、`up-public-entry`、`update-public-entry` 使用
+`--entry-config`。同主機的產品另選 `--native-gateway`，
+獨立網站則提供 `--release-compose` 或 `--backend-config` 及兩個網站映像。
+`rollback-public-entry` 只接受 `--entry-config`，供獨立網站回退。
 這些命令與 `restore-product` 都不使用產品 `--config`，混用時 CLI 會拒絕。
 
-公眾入口接到既有 private release，獨立管理 CPU BFF、Nginx、APISIX、Redis 與 loopback 18084。
-網站以同一版本的 BFF／Nginx 映像成對更新，更新期間暫停入口；Redis 配額資料保留。
-失敗時由維護者明確回退到前一組網站版本；模型、catalog 與私有 backend 不隨之更換。
+同主機的公眾入口經 native gateway 的公開 listener 使用現役 BFF，入口自己的
+APISIX、Anubis 和 Redis 配額會跨 release 切換保留。請在產品設定填入
+`native_public_entry`，指向同一份入口設定；切換與回退使用 `switch-gateway`。
+獨立網站以同一版本的 BFF／Nginx 映像成對更新，更新期間暫停入口並保留 Redis 配額。
 設定、OIDC／HTTPS 前置條件、配額及更新用法見[公眾入口](PUBLIC_ACCESS.md)。
 
 ## 產品素材打包
@@ -1213,10 +1224,16 @@ mounts 都屬於這次部署，才使用該 project 的原生 Compose `stop`（�
 catalog、容器、網路及資料。獨立前端的 `scripts/search-web.sh down` 不管理這些產品
 project。
 
+只有啟用 native 公開入口時，在停止產品 gateway 容器前先
+[停用外層 HTTPS 轉送並移除獨立入口的容器](../guide/operations.md#stop-native-public-entry)。
+
 恢復服務時在路由版本的 checkout 執行 `recover-runtime`：它依順序只啟動這些停止的
 容器，重新驗收後寫入新的 runtime epoch，見
 [重新啟動後恢復 runtime](#重新啟動後恢復-runtime)。不能刪除 intent、改寫收據，或
 直接執行 Compose up／start 來繞過檢查。
+
+若維護前停了 native 公開入口，等 `recover-runtime` 成功且私有網站正常後，
+[重啟入口、恢復 HTTPS 並驗收](../guide/operations.md#restore-native-public-entry)。
 
 Catalog 核對容器、網路、映像與儲存身分，沒有 process-start 封存規則。同 ID 的
 catalog 容器恢復健康可能通過原驗證，但不代表下游已重新驗收；catalog 重新啟動後

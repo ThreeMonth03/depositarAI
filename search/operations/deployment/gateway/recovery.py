@@ -526,6 +526,11 @@ class _Recovery(switch._Switch):
         )
         proof = complete["proof"]
         self.ingress_id = proof["network_ids"][switch.INGRESS]
+        private_name = composition.GATEWAY_PROJECT + "_private"
+        self.private_network_id = proof["network_ids"].get(private_name)
+        self.gateway_networks = {switch.INGRESS}
+        if self.private_network_id is not None:
+            self.gateway_networks.add(private_name)
         _require(type(self.ingress_id) is str, "journal_changed")
         self.origin_activation = complete if in_place else None
         if self.intent is not None:
@@ -598,7 +603,8 @@ class _Recovery(switch._Switch):
             )
         _require(
             route is None
-            or route == activation.BOOTSTRAP
+            or route
+            == activation.bootstrap_route(self.private_network_id is not None)
             or hashlib.sha256(route).hexdigest() == prepared["route_sha256"]
             or origin_place
             and route_in_place,
@@ -668,7 +674,7 @@ class _Recovery(switch._Switch):
             docker, composition.GATEWAY_PROJECT
         )
         _require(
-            networks == {switch.INGRESS} and len(ids) <= 1,
+            networks == self.gateway_networks and len(ids) <= 1,
             "gateway_unexpected",
         )
         if not ids:
@@ -680,7 +686,10 @@ class _Recovery(switch._Switch):
                 epoch is not None
                 and epoch["created"] is None
                 and "compose.json" in epoch["names"]
-                and epoch["route"] == activation.BOOTSTRAP,
+                and epoch["route"]
+                == activation.bootstrap_route(
+                    self.private_network_id is not None
+                ),
                 "gateway_unexpected",
             )
             return ids[0], False
@@ -724,7 +733,7 @@ class _Recovery(switch._Switch):
             runtime_docker.project_inventory(
                 docker, composition.GATEWAY_PROJECT
             )
-            == ([], {switch.INGRESS}),
+            == ([], self.gateway_networks),
             "gateway_unexpected",
         )
         self._aside_record(
@@ -969,13 +978,16 @@ class _Recovery(switch._Switch):
         http_probe,
     ):
         proof, native, gateway_compose = plan
+        activation._require(
+            self.gateway_networks
+            == composition.owned_gateway_networks(native),
+            "public_contract_changed",
+        )
         runtime = self._open(transport, auth, docker_runner)
         docker = runtime.docker
         gateway_id, running = self._gateway_now(docker)
         self._probe_resolved(docker)
         mode = self._mode(gateway_id, running)
-        if mode == "started" and gateway_id is not None:
-            self._remove_stale(state, docker, gateway_id)
         recorded = self._recorded_gateway()
         other = self._other_peer(
             state, runtime, auth, recorded[1] if mode == "replaced" else None
@@ -993,9 +1005,11 @@ class _Recovery(switch._Switch):
                     gateway_proof=proof,
                     gateway_id=gateway_id,
                     ingress_id=self.ingress_id,
+                    private_network_id=self.private_network_id,
                     release_proof=self._release_proof(),
                     peer=other,
                 ),
+                native_gateway=native,
                 private=False,
             )
             _same(host.last[1], recorded[1], "gateway_changed")
@@ -1006,6 +1020,7 @@ class _Recovery(switch._Switch):
                 proof,
                 gpu_runner,
                 lambda _built: release._Host(*runtime.host_args, peer=other),
+                native_gateway=native,
             )
         check = self._checker(runtime, auth, built)
         check()
@@ -1014,6 +1029,8 @@ class _Recovery(switch._Switch):
         self.state_check()
         self._require_budget(docker)
         identity = self._identity(auth, native, self._release_proof())
+        if mode == "started" and gateway_id is not None:
+            self._remove_stale(state, docker, gateway_id)
         self._open_aside(state, mode, gateway_id)
         if mode == "kept":
             self._set_aside(keep_route=True)
@@ -1030,7 +1047,9 @@ class _Recovery(switch._Switch):
             with self._outage():
                 if mode == "replaced":
                     with phase_timer.phase("gateway_outage_stop"):
-                        switch._drain(docker, gateway_id)
+                        switch._drain(
+                            docker, gateway_id, self.gateway_networks
+                        )
                         self._aside_record(
                             "removed.json",
                             {
@@ -1049,6 +1068,7 @@ class _Recovery(switch._Switch):
                     (built, proof, self._release_proof()),
                     other.unrouted(),
                     self.ingress_id,
+                    private_network_id=self.private_network_id,
                 )
         self._routed(identity)
         acceptance = self._acceptance(

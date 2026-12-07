@@ -18,6 +18,7 @@ import subprocess
 import uuid
 from urllib.parse import urlsplit
 
+from search.operations.deployment import tls
 from search.serialization import strict_json
 from search.transport.version import CONVERSATION_CONTRACT_VERSION
 from search.operations.deployment.public_entry import (
@@ -27,10 +28,13 @@ from search.operations.deployment.public_entry import (
 from search.operations.deployment.public_entry import preflight
 from search.operations.shared import private_io
 
-SERVICES = frozenset(
-    {"public-entry", "quota-redis", "public-web", "public-frontend"}
-)
+EDGE_SERVICES = frozenset({"public-entry", "quota-redis"})
+SERVICES = EDGE_SERVICES | {"public-web", "public-frontend"}
 ANTIBOT_SERVICES = frozenset({"public-edge", "antibot"})
+
+
+def _native(profile):
+    return "native_gateway" in profile.get("x-depositar-plan", {})
 
 
 def _entry_services(snapshot):
@@ -174,11 +178,9 @@ def _base(root):
             "preparation_changed",
         )
     profile = _json(root / "compose.json")
-    expected = SERVICES | (
-        ANTIBOT_SERVICES
-        if profile.get("x-depositar-plan", {}).get("antibot_enabled") is True
-        else frozenset()
-    )
+    expected = EDGE_SERVICES if _native(profile) else SERVICES
+    if profile.get("x-depositar-plan", {}).get("antibot_enabled") is True:
+        expected |= ANTIBOT_SERVICES
     _require(set(profile.get("services", {})) == expected, "profile_changed")
     return profile, files
 
@@ -186,6 +188,11 @@ def _base(root):
 def _material(config, profile):
     values = {"config": config.to_dict(), "files": {}}
     paths = [config.edge_secret_file, config.redis_password_file]
+    if config.native_gateway_tls is not None:
+        paths.extend(
+            config.native_gateway_tls / name
+            for name in tls.generation_files(*tls.NATIVE_PEERS)
+        )
     for path in (
         config.oidc_client_secret_file,
         config.oidc_session_secret_file,
@@ -195,10 +202,8 @@ def _material(config, profile):
     ):
         if path is not None:
             paths.append(path)
-    paths.extend(
-        Path(mount["source"])
-        for mount in profile["services"]["public-web"]["volumes"]
-    )
+    web = profile["services"].get("public-web", {})
+    paths.extend(Path(mount["source"]) for mount in web.get("volumes", ()))
     for path in paths:
         raw = public_entry._read_private(
             path, uid=os.geteuid(), maximum=256 * 1024
@@ -211,9 +216,11 @@ def _snapshot(root, profile, files, material):
     value = {
         "schema_version": 1,
         "compose": profile,
-        "web_image": profile["services"]["public-web"]["image"],
-        "web_nginx_image": profile["services"]["public-frontend"]["image"],
-        "revision": profile["x-depositar-plan"]["revision"],
+        "web_image": profile["services"].get("public-web", {}).get("image"),
+        "web_nginx_image": profile["services"]
+        .get("public-frontend", {})
+        .get("image"),
+        "revision": profile["x-depositar-plan"].get("revision"),
         "asset_sha256": files,
         "material_sha256": material,
     }
@@ -292,6 +299,8 @@ def _read_snapshot(root, generation):
 
 
 def _same_profile_except_images(profile, base):
+    if _native(base) or _native(profile):
+        return profile == base
     comparison = copy.deepcopy(profile)
     for role in ("public-web", "public-frontend"):
         comparison["services"][role]["image"] = base["services"][role]["image"]
@@ -310,6 +319,20 @@ def _verify(config, root, snapshot, inspector):
     )
     profile = snapshot["compose"]
     _require(_same_profile_except_images(profile, base), "profile_changed")
+    if _native(profile):
+        _require(
+            config.native_gateway_subnet is not None
+            and all(
+                snapshot[field] is None
+                for field in ("web_image", "web_nginx_image", "revision")
+            ),
+            "profile_changed",
+        )
+        return
+    _verify_website_images(profile, snapshot, inspector)
+
+
+def _verify_website_images(profile, snapshot, inspector):
     for field, role, capability in (
         ("web_image", "public-web", host.CAPABILITY),
         ("web_nginx_image", "public-frontend", host.FRONTEND_CAPABILITY),
@@ -435,14 +458,12 @@ def _candidate(
     *,
     backend_config=None,
 ):
-    return host.bind_configured_web(
+    return host.configured_entry(
         config,
-        public_entry.render_public_entry(config),
         release_compose,
         web_image,
-        inspector(web_image),
         web_nginx_image,
-        inspector(web_nginx_image),
+        inspector,
         backend_config=backend_config,
     )["compose"]
 
@@ -458,6 +479,28 @@ def _active(root):
         "snapshot_invalid",
     )
     return state, snapshot
+
+
+def _start_website(target, runner):
+    _compose(
+        target,
+        runner,
+        "up",
+        "--detach",
+        "--no-deps",
+        "--no-build",
+        "--pull",
+        "never",
+        "--wait",
+        "--wait-timeout",
+        "90",
+        "public-web",
+        "public-frontend",
+        timeout=180,
+    )
+    preflight.verify_bound_backend(
+        target["compose"], runner=runner, compose_file=target["compose_file"]
+    )
 
 
 def _deploy(
@@ -499,27 +542,8 @@ def _deploy(
                 "quota-redis",
                 timeout=180,
             )
-        _compose(
-            target,
-            runner,
-            "up",
-            "--detach",
-            "--no-deps",
-            "--no-build",
-            "--pull",
-            "never",
-            "--wait",
-            "--wait-timeout",
-            "90",
-            "public-web",
-            "public-frontend",
-            timeout=180,
-        )
-        preflight.verify_bound_backend(
-            target["compose"],
-            runner=runner,
-            compose_file=target["compose_file"],
-        )
+        if not _native(target["compose"]):
+            _start_website(target, runner)
         if "public-edge" in target["compose"]["services"]:
             _compose(
                 target,
@@ -601,9 +625,16 @@ def bootstrap_public_entry(
     image_inspector=host.inspect_web_image,
     smoke_probe=_smoke,
     backend_config=None,
+    reuse_stopped_state=False,
 ):
     config = public_entry.load_public_entry_config(Path(config_path))
+    _require(
+        not reuse_stopped_state or config.native_gateway_subnet is not None,
+        "profile_changed",
+    )
     with _lock(config.state_root) as root:
+        if config.native_gateway_subnet is not None:
+            preflight.refuse_legacy_entry(runner)
         if (root / "pending.json").exists():
             pending = _json(root / "pending.json")
             _require(
@@ -681,18 +712,7 @@ def bootstrap_public_entry(
             backend_config=backend_config,
         )
         profile, files = _base(root)
-        rows = _compose(
-            {"compose_file": str(root / "compose.json")},
-            runner,
-            "ps",
-            "--all",
-            "--format",
-            "json",
-        ).stdout.strip()
-        _require(rows in (b"", b"[]"), "runtime_changed")
-        for name in ("redis-data", "antibot-data"):
-            if (root / name).exists():
-                _require(not os.listdir(root / name), "runtime_changed")
+        _verify_fresh_project(root, runner, reuse_stopped_state)
         target = _snapshot(root, profile, files, _material(config, profile))
         return _deploy(
             config,
@@ -704,6 +724,32 @@ def bootstrap_public_entry(
             smoke_probe,
             bootstrap=True,
         )
+
+
+def _verify_fresh_project(root, runner, reuse_stopped_state):
+    rows = _compose(
+        {"compose_file": str(root / "compose.json")},
+        runner,
+        "ps",
+        "--all",
+        "--format",
+        "json",
+    ).stdout.strip()
+    _require(rows in (b"", b"[]"), "runtime_changed")
+    parent = private_io.open_directory(root)
+    try:
+        for name in ("redis-data", "antibot-data"):
+            if name in os.listdir(parent):
+                directory = private_io.open_child_directory(parent, name)
+                try:
+                    _require(
+                        reuse_stopped_state or not os.listdir(directory),
+                        "runtime_changed",
+                    )
+                finally:
+                    os.close(directory)
+    finally:
+        os.close(parent)
 
 
 def update_public_entry(

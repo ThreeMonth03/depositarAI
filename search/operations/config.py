@@ -7,6 +7,7 @@ credentials. Physical GPU UUIDs, not mutable indexes, identify the four roles.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from ipaddress import IPv4Network
 import json
 import os
 from pathlib import Path
@@ -68,6 +69,32 @@ class ModelDigests:
         return value
 
 
+_BRIDGE_RANGES = tuple(
+    IPv4Network(network)
+    for network in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
+)
+
+
+def native_gateway_network(raw):
+    if type(raw) is not str:
+        raise ValueError("native_gateway_subnet_invalid")
+    network = IPv4Network(raw)
+    if network.prefixlen != 29 or not any(
+        network.subnet_of(private) for private in _BRIDGE_RANGES
+    ):
+        raise ValueError("native_gateway_subnet_invalid")
+    return network
+
+
+@dataclass(frozen=True)
+class NativePublicEntry:
+    config_file: Path
+    subnet: str
+    origin: str
+    edge_secret_file: Path
+    tls_directory: Path
+
+
 @dataclass(frozen=True)
 class ProductConfig:
     schema_version: int
@@ -79,6 +106,7 @@ class ProductConfig:
     cache_ttl_seconds: int = 0
     catalog_storage: str = "docker-volume"
     model_digests: ModelDigests | None = None
+    native_public_entry: NativePublicEntry | None = None
 
     def model_roots(self) -> dict[str, Path]:
         return {
@@ -109,6 +137,10 @@ class ProductConfig:
         }
         if self.model_digests is not None:
             value["model_digests"] = self.model_digests.to_dict()
+        if self.native_public_entry is not None:
+            value["native_public_entry"] = str(
+                self.native_public_entry.config_file
+            )
         return value
 
 
@@ -252,6 +284,25 @@ def _model_digests(value) -> ModelDigests | None:
     return digests
 
 
+def _native_public_entry(raw, *, repo_root, uid):
+    from search.operations.deployment.public_entry.profile import (
+        load_public_entry_config,
+    )
+
+    if type(raw) is not str or not Path(raw).is_absolute():
+        raise ValueError("product_native_public_entry_invalid")
+    profile = load_public_entry_config(Path(raw), repo_root=repo_root, uid=uid)
+    if profile.native_gateway_subnet is None:
+        raise ValueError("product_native_public_entry_required")
+    return NativePublicEntry(
+        Path(raw),
+        profile.native_gateway_subnet,
+        profile.public_origin,
+        profile.edge_secret_file,
+        profile.native_gateway_tls,
+    )
+
+
 def validate_config(
     value,
     *,
@@ -267,7 +318,7 @@ def validate_config(
     if type(value) is not dict:
         raise ValueError("product_config_fields")
     schema = value.get("schema_version")
-    if set(value) - {"model_digests"} != CONFIG_KEYS:
+    if set(value) - {"model_digests", "native_public_entry"} != CONFIG_KEYS:
         raise ValueError("product_config_fields")
     if type(schema) is not int or schema != 2:
         raise ValueError("product_config_schema")
@@ -306,6 +357,13 @@ def validate_config(
         **roots,
         gpus=gpus,
         cache_ttl_seconds=ttl,
+        native_public_entry=(
+            _native_public_entry(
+                value["native_public_entry"], repo_root=repo_root, uid=uid
+            )
+            if "native_public_entry" in value
+            else None
+        ),
         catalog_storage=catalog_storage,
         model_digests=_model_digests(value),
     )

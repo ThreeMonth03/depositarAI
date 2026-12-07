@@ -4,24 +4,30 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 import copy
+from dataclasses import replace
 import json
 import os
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
 
 from search.operations import config as product_config
 from search.operations.config import (
+    NativePublicEntry,
     load_config,
     validate_config,
     validate_gpu_inventory,
 )
+from search.operations.state import locked_state
 
 
 UUIDS = tuple(
     f"GPU-00000000-0000-0000-0000-{index:012x}" for index in range(1, 5)
 )
+PRE_PUBLIC_ENTRY_MAIN = "34fb0f4f9a2cdc949788bf4968862d48dcd0e7ee"
 
 
 @contextmanager
@@ -97,6 +103,67 @@ class ProductConfigTests(unittest.TestCase):
 
     def load(self):
         return load_config(self.path, repo_root=self.repo)
+
+    def initialize_from_main(self):
+        source = self.root / "legacy-source"
+        for relative in (
+            "search/operations/config.py",
+            "search/operations/state.py",
+            "search/operations/shared/private_io.py",
+            "search/serialization.py",
+        ):
+            target = source / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(
+                subprocess.check_output(
+                    ["git", "show", f"{PRE_PUBLIC_ENTRY_MAIN}:{relative}"],
+                    cwd=Path(__file__).resolve().parents[3],
+                    timeout=10,
+                )
+            )
+        subprocess.run(
+            [
+                sys.executable,
+                "-E",
+                "-S",
+                "-B",
+                "-c",
+                "import sys\n"
+                "from search.operations.config import load_config\n"
+                "from search.operations.state import locked_state\n"
+                "with locked_state(load_config(sys.argv[1]), create=True):\n"
+                "    pass\n",
+                str(self.path),
+            ],
+            cwd=source,
+            check=True,
+            timeout=10,
+        )
+
+    def test_native_public_entry_reuses_main_product_state(self):
+        self.initialize_from_main()
+        original = self.load()
+        entry = NativePublicEntry(
+            config_file=self.root / "entry.json",
+            subnet="192.168.50.0/29",
+            origin="https://public.example.test",
+            edge_secret_file=self.root / "edge-key",
+            tls_directory=self.root / "tls",
+        )
+        enabled = replace(original, native_public_entry=entry)
+        before = self.snapshot()
+        with locked_state(enabled) as store:
+            self.assertEqual(1, store.read("product.json")["schema_version"])
+        changed_gpus = replace(enabled.gpus, scope=UUIDS[3], reranker=UUIDS[0])
+        changed = replace(enabled, gpus=changed_gpus)
+        with (
+            self.assertRaisesRegex(
+                ValueError, "^product_state_configuration_mismatch$"
+            ),
+            locked_state(changed),
+        ):
+            self.fail("changed GPU ownership was admitted")
+        self.assertEqual(before, self.snapshot())
 
     def snapshot(self):
         return {

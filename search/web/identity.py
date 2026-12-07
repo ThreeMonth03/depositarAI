@@ -21,6 +21,7 @@ QUOTA_REFUND = "X-Depositar-Quota-Refund"
 # form such as 203.0.113.0/24 or 2001:db8:abcd::/48. The entrance drops any
 # browser copy, so only an edge-authenticated request is trusted with it.
 CLIENT_NETWORK = NETWORK_HEADER.lower().encode("ascii")
+EDGE_KEY = b"x-depositar-edge-key"
 # The entrance reports an IPv4 /24 or an IPv6 /48; it reports a 6to4 address
 # as the IPv4 network it carries.
 NETWORK_PREFIXES = {4: 24, 6: 48}
@@ -125,12 +126,23 @@ class EdgeIdentity:
     def required(self):
         return self.secret is not None
 
+    def check_key(self, headers):
+        values = [value for name, value in headers if name.lower() == EDGE_KEY]
+        if (
+            not self.required
+            or len(values) != 1
+            or not secrets.compare_digest(
+                values[0], self.secret.encode("ascii")
+            )
+        ):
+            raise SessionError(401, "authentication_required")
+
     def authenticate(self, headers):
         if not self.required:
             return AccessIdentity(Principal("private"), "private")
+        self.check_key(headers)
         expected = {
             b"x-depositar-subject": [],
-            b"x-depositar-edge-key": [],
             b"x-depositar-principal-kind": [],
             b"x-depositar-access-mode": [],
             b"x-depositar-turn-limit": [],
@@ -139,11 +151,7 @@ class EdgeIdentity:
         for name, value in headers:
             if name.lower() in expected:
                 expected[name.lower()].append(value)
-        if any(
-            len(values) != 1 for values in expected.values()
-        ) or not secrets.compare_digest(
-            expected[b"x-depositar-edge-key"][0], self.secret.encode("ascii")
-        ):
+        if any(len(values) != 1 for values in expected.values()):
             raise SessionError(401, "authentication_required")
         try:
             values = {

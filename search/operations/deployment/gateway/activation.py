@@ -2,8 +2,8 @@
 
 The product lifecycle owns its lock; this facade additionally holds the catalog
 lock. Completed private CPU3 acceptance is mandatory before any mutation. The
-routed host preserves unfiltered catalog/GPU networks and proves website4 plus
-gateway-only ingress. An active pointer is published last, after real loopback
+routed host preserves unfiltered catalog/GPU networks and proves the website
+and ingress peers. An active pointer is published last, after real loopback
 search/reset acceptance and a fresh proof. No retry, rollback or adoption
 exists.
 """
@@ -33,6 +33,7 @@ from search.operations.deployment.gateway import (
 )
 from search.operations.deployment import inference, inference_runtime
 from search.operations.deployment.images import build as image_build
+from search.operations.deployment.public_entry import preflight
 from search.operations.deployment.release import (
     controller as release,
     probe as release_probe,
@@ -48,9 +49,10 @@ MAX_COMMANDS = 128
 # Before the first singleton inventory there are 35 native calls: initial
 # image/daemon proof 14, two private host snapshots 8, authority refresh 13.
 # Remaining: singleton inventory 2, config/recheck/up/inventory/network 7,
-# bootstrap snapshot 8, nginx test/test/reload 3, native probe 12, two routed
+# bootstrap snapshot 8, nginx test/test/reload 3, private probe 12, two routed
 # query snapshots 16, authority refresh 13, and final routed snapshot 8.
-REMAINING_COMMANDS = 69
+# A native public listener adds one local contract probe.
+REMAINING_COMMANDS = 70
 PROBE_FILES = {"intent.json", "container.json", "complete.json"}
 ACTIVATION_FILES = {
     "intent.json",
@@ -79,6 +81,12 @@ http {
     }
 }
 """
+
+
+def bootstrap_route(native_public):
+    if native_public:
+        return BOOTSTRAP.replace(b"listen 8080;", b"listen 127.0.0.1:8080;")
+    return BOOTSTRAP
 
 
 # Closed codes the CLI may report; a test keeps this in step with every
@@ -111,6 +119,7 @@ ERROR_CODES = frozenset(
             "prepared_candidate_required",
             "private_lease_required",
             "private_release_changed",
+            "public_contract_changed",
             "probe_changed",
             "probe_receipts_invalid",
             "product_state_invalid",
@@ -154,6 +163,7 @@ class _RoutedHost(release._Host):
         release_proof,
         peer=None,
         gateway_starting=False,
+        private_network_id=None,
     ):
         super().__init__(*args, peer=peer)
         self.gateway_compose, self.gateway_image = (
@@ -162,6 +172,7 @@ class _RoutedHost(release._Host):
         )
         self.gateway_proof, self.gateway_id = gateway_proof, gateway_id
         self.ingress_id, self.release_proof = ingress_id, release_proof
+        self.private_network_id = private_network_id
         # See gateway_runtime.validate_runtime; a switch clears it after
         # its first snapshot.
         self.gateway_starting = gateway_starting
@@ -172,12 +183,14 @@ class _RoutedHost(release._Host):
             "private_lease_required",
         )
         groups, networks = super().collect(clients=True)
-        ingress = composition.GATEWAY_PROJECT + "_ingress"
+        expected = _gateway_network_ids(
+            self.gateway_compose, self.ingress_id, self.private_network_id
+        )
         ids, names = runtime_docker.project_inventory(
             self.docker, composition.GATEWAY_PROJECT
         )
         _require(
-            ids == [self.gateway_id] and names == {ingress},
+            ids == [self.gateway_id] and names == set(expected),
             "gateway_inventory_changed",
         )
         _require(
@@ -188,32 +201,25 @@ class _RoutedHost(release._Host):
         rows = image_build._json(
             self.docker.call(["inspect", self.gateway_id])
         )
-        network = image_build._json(
-            self.docker.call(["network", "inspect", ingress])
-        )
+        gateway_networks = _inspect_gateway_networks(self.docker, expected)
         _require(
             type(rows) is list
             and len(rows) == 1
             and type(rows[0]) is dict
             and rows[0].get("Id") == self.gateway_id
-            and type(network) is list
-            and len(network) == 1
-            and type(network[0]) is dict
-            and network[0].get("Name") == ingress
-            and network[0].get("Id") == self.ingress_id
-            and ingress not in networks,
+            and not set(expected) & networks.keys()
+            and gateway_networks is not None,
             "gateway_snapshot_changed",
         )
         groups[self.compose["name"]].append(rows[0])
-        networks[ingress] = network[0]
+        networks.update((row["Name"], row) for row in gateway_networks)
         return groups, networks
 
     def _validate_release(
         self, clients, networks, catalog_network, *, shared_clients=None
     ):
         names = {
-            self.compose["networks"]["website"]["name"],
-            composition.GATEWAY_PROJECT + "_ingress",
+            spec["name"] for spec in self.gateway_compose["networks"].values()
         }
         return gateway_runtime.validate_runtime(
             self.compose,
@@ -233,6 +239,7 @@ class _RoutedHost(release._Host):
             catalog_network=catalog_network,
             shared_clients=shared_clients,
             gateway_starting=self.gateway_starting,
+            private_network_id=self.private_network_id,
         )
 
 
@@ -481,6 +488,51 @@ def _gateway_image(docker, source_plan, proof, revision):
     return image
 
 
+def verify_public_target(runtime, release_compose, gateway, built):
+    """Check the target and running APISIX before routing changes."""
+    profile = release_compose["x-depositar-plan"].get("native_public")
+    service = gateway["services"][gateway_runtime.ROLE]
+    _require(
+        gateway_runtime.public_contract_supported(service, built["Config"]),
+        "public_contract_changed",
+    )
+    if profile is not None:
+        web = release_compose["services"]["web"]
+        image = runtime.images["web"]["Config"]
+        _require(
+            image.get("Labels", {}).get(composition.NATIVE_PUBLIC_LABEL)
+            == composition.NATIVE_PUBLIC_VERSION
+            and web["environment"].get("WEB_NATIVE_PUBLIC_ORIGIN")
+            == profile["origin"],
+            "public_contract_changed",
+        )
+    try:
+        return preflight.compatible_running_entry(runtime.docker.call, profile)
+    except preflight.PublicEntryPreflightError:
+        _require(False, "public_contract_changed")
+
+
+def verify_public_generations(docker, profile, entry, target):
+    if profile is not None:
+        try:
+            preflight.verify_native_generations(
+                docker.call, profile, entry, target
+            )
+        except (
+            preflight.PublicEntryPreflightError,
+            runtime_docker.InferenceError,
+        ):
+            _require(False, "public_contract_changed")
+
+
+def verify_public_route(docker, profile, gateway_id):
+    if profile is not None:
+        try:
+            preflight.probe_native_gateway(docker.call, gateway_id, profile)
+        except preflight.PublicEntryPreflightError:
+            _require(False, "public_contract_changed")
+
+
 def compose_prefix(directory, file):
     """The gateway project's Compose arguments.
 
@@ -500,9 +552,42 @@ def compose_prefix(directory, file):
     ]
 
 
+def _gateway_network_ids(gateway, ingress_id, private_network_id):
+    ids = {composition.GATEWAY_INGRESS: ingress_id}
+    if gateway is not None and "private" in gateway["networks"]:
+        ids[gateway["networks"]["private"]["name"]] = private_network_id
+    return ids
+
+
+def _inspect_gateway_networks(docker, expected):
+    rows = image_build._json(docker.call(["network", "inspect", *expected]))
+    if not (
+        type(rows) is list
+        and len(rows) == len(expected)
+        and all(
+            type(row) is dict
+            and row.get("Name") in expected
+            and expected[row["Name"]] in (None, row.get("Id"))
+            for row in rows
+        )
+        and {row["Name"] for row in rows} == set(expected)
+    ):
+        return None
+    by_name = {row["Name"]: row for row in rows}
+    return [by_name[name] for name in expected]
+
+
 @phase_timer.timed("gateway_start")
 def _start_gateway(
-    docker, root, state_check, *, ingress_id=None, validated=False, wait=True
+    docker,
+    root,
+    state_check,
+    *,
+    ingress_id=None,
+    private_network_id=None,
+    gateway=None,
+    validated=False,
+    wait=True,
 ):
     """
     Start the bootstrap gateway and admit its exact container and network.
@@ -521,12 +606,12 @@ def _start_gateway(
     if not validated:
         docker.call([*prefix, "config", "--quiet"])
         state_check()
-    ingress = composition.GATEWAY_PROJECT + "_ingress"
+    expected = _gateway_network_ids(gateway, ingress_id, private_network_id)
     existing = runtime_docker.project_inventory(
         docker, composition.GATEWAY_PROJECT
     )
     _require(
-        existing == ([], set() if ingress_id is None else {ingress}),
+        existing == ([], set() if ingress_id is None else set(expected)),
         "existing_gateway_not_adopted",
     )
     docker.call(
@@ -546,18 +631,11 @@ def _start_gateway(
         docker, composition.GATEWAY_PROJECT
     )
     _require(
-        len(ids) == 1 and names == {ingress},
+        len(ids) == 1 and names == set(expected),
         "created_inventory_changed",
     )
-    network = image_build._json(docker.call(["network", "inspect", ingress]))
-    _require(
-        type(network) is list
-        and len(network) == 1
-        and type(network[0]) is dict
-        and network[0].get("Name") == ingress
-        and ingress_id in (None, network[0].get("Id")),
-        "created_network_invalid",
-    )
+    network = _inspect_gateway_networks(docker, expected)
+    _require(network is not None, "created_network_invalid")
     return ids, network
 
 
@@ -743,6 +821,7 @@ def _check_authorities(config, store, context, revision, auth, runtime, built):
 
 def _identity(revision, compose, context, auth, preparation, native, route):
     """The activation receipt identity shared by every activation record."""
+    bootstrap = bootstrap_route("private" in native["networks"])
     return {
         "schema_version": 1,
         "revision": revision,
@@ -755,7 +834,7 @@ def _identity(revision, compose, context, auth, preparation, native, route):
             preparation["prepared.json"]
         ),
         "native_compose_sha256": execution.digest_record(native),
-        "bootstrap_sha256": hashlib.sha256(BOOTSTRAP).hexdigest(),
+        "bootstrap_sha256": hashlib.sha256(bootstrap).hexdigest(),
         "route_sha256": hashlib.sha256(route).hexdigest(),
     }
 
@@ -1020,11 +1099,18 @@ def _activate(
             host.lease = lease
 
             built = _gateway_image(docker, auth.source_plan, proof, revision)
+            entry = verify_public_target(runtime, compose, native, built)
             _same(
                 query.verify_authority(context, observe_runtime=host.observe),
                 auth.catalog,
             )
             private_proof = host.last[1]
+            verify_public_generations(
+                docker,
+                compose["x-depositar-plan"].get("native_public"),
+                entry,
+                private_proof["container_ids"]["web"],
+            )
             _same(
                 {field: completed[field] for field in private_proof},
                 private_proof,
@@ -1083,15 +1169,18 @@ def _activate(
             publish("intent.json", identity)
             publish("compose.json", native)
             state_check()
+            bootstrap = bootstrap_route("private" in native["networks"])
             private_io.write_file(
                 routes_fd,
                 "active.conf",
-                BOOTSTRAP,
+                bootstrap,
                 max_bytes=gateway.MAX_ROUTE_BYTES,
             )
-            routes["active"] = BOOTSTRAP
+            routes["active"] = bootstrap
             state_check()
-            ids, network = _start_gateway(docker, root, state_check)
+            ids, network = _start_gateway(
+                docker, root, state_check, gateway=native
+            )
             routed = _RoutedHost(
                 *runtime.host_args,
                 gateway_compose=gateway_compose,
@@ -1099,6 +1188,9 @@ def _activate(
                 gateway_proof=proof,
                 gateway_id=ids[0],
                 ingress_id=network[0]["Id"],
+                private_network_id=network[1]["Id"]
+                if len(network) > 1
+                else None,
                 release_proof=private_proof,
             )
             routed.lease = lease
@@ -1136,6 +1228,11 @@ def _activate(
                 identity,
                 probe_fd,
                 root / "activation/probe",
+            )
+            verify_public_route(
+                docker,
+                compose["x-depositar-plan"].get("native_public"),
+                ids[0],
             )
             state_check()
             _same(

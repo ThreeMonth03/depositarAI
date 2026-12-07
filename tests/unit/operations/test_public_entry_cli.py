@@ -130,6 +130,31 @@ class PublicEntryCLITests(unittest.TestCase):
             ):
                 cli.main(invalid)
 
+    def test_native_entry_selects_no_release_or_image_pair(self):
+        arguments = [
+            "prepare-public-entry",
+            "--entry-config",
+            "/private/entry.json",
+            "--native-gateway",
+        ]
+        with (
+            patch.object(
+                host,
+                "prepare_public_entry",
+                return_value={"status": "prepared"},
+            ) as prepare,
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            self.assertEqual(0, cli.main(arguments))
+        prepare.assert_called_once_with(
+            Path("/private/entry.json"), None, None, None
+        )
+        with (
+            contextlib.redirect_stderr(io.StringIO()),
+            self.assertRaises(SystemExit),
+        ):
+            cli.main(arguments + ["--web-image", "sha256:" + "a" * 64])
+
     def test_product_config_is_rejected_for_public_entry(self):
         for command in (
             "prepare-public-entry",

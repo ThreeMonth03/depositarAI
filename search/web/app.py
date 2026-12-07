@@ -3,6 +3,7 @@
 import asyncio
 from contextlib import asynccontextmanager
 import re
+from urllib.parse import urlsplit
 
 from django.urls import path
 from pydantic import Field, ValidationError, field_validator
@@ -26,6 +27,12 @@ from search.api.shared.schemas import StrictModel
 from search.planning.clock import normalize_context
 from search.planning.contract import checked_query
 from .identity import QUOTA_REFUND, EdgeIdentity
+from .origin import (
+    NATIVE_PUBLIC_HEADER,
+    NATIVE_PUBLIC_PREFIX,
+    NATIVE_PUBLIC_ROOT,
+    NATIVE_PUBLIC_VERSION,
+)
 from .sessions import CommittedTurn, SessionError, Sessions
 from search.trace.contract import CaptureChoice, WithdrawChoice
 from search.trace.worker import TraceSink
@@ -107,11 +114,23 @@ def _empty_status(headers):
         return 400, "invalid_request"
 
 
-class WebBoundary:
-    def __init__(self, app, origin, identity):
-        self.app, self.origin, self.identity = app, origin, identity
+def _boundary_error(status, code):
+    return json_response(
+        {"error": {"code": code}},
+        status=status,
+        headers={"Cache-Control": "no-store", "Retry-After": "2"},
+    )
 
-    def _admit(self, scope, headers, duplicate):
+
+class WebBoundary:
+    def __init__(self, app, origin, identity, native_public_origin=None):
+        self.app, self.origin, self.identity = app, origin, identity
+        self.public_origin = native_public_origin
+        self.private_identity = (
+            identity if native_public_origin is None else EdgeIdentity()
+        )
+
+    def _admit(self, scope, headers, duplicate, origin, identity):
         if scope["path"].startswith("/api/"):
             if duplicate or scope.get("query_string"):
                 return 400, "invalid_request"
@@ -121,33 +140,75 @@ class WebBoundary:
                 "/api/access",
                 "/api/session",
             }
-            if headers.get(b"origin") != self.origin and not (
+            if headers.get(b"origin") != origin and not (
                 access_check and b"origin" not in headers
             ):
                 return 403, "origin_denied"
             try:
-                access = self.identity.authenticate(scope["headers"])
+                access = identity.authenticate(scope["headers"])
             except SessionError as error:
                 return error.status, error.code
             state = scope.setdefault("state", {})
             state["access"] = access
             state["owner"] = access.principal.owner
+            state["edge_identity"] = identity
+
+    async def _public(self, scope, receive, send, headers, duplicate):
+        if self.public_origin is None or not scope["path"].startswith(
+            NATIVE_PUBLIC_PREFIX + "/"
+        ):
+            response = _boundary_error(426, "public_entry_contract_changed")
+        elif duplicate or scope.get("query_string"):
+            response = _boundary_error(400, "invalid_request")
+        elif headers.get(b"host") != urlsplit(self.public_origin).netloc:
+            response = _boundary_error(421, "host_denied")
+        else:
+            path = scope["path"].removeprefix(NATIVE_PUBLIC_PREFIX)
+            return await self._public_authenticated(
+                {**scope, "path": path}, receive, send, headers
+            )
+        await response(scope, receive, send)
+
+    async def _public_authenticated(self, scope, receive, send, headers):
+        if not scope["path"].startswith("/api/"):
+            try:
+                self.identity.check_key(scope["headers"])
+            except SessionError as error:
+                return await _boundary_error(error.status, error.code)(
+                    scope, receive, send
+                )
+        if scope["path"] == "/auth" and scope["method"] == "GET":
+            return await json_response(
+                {"status": "ok"},
+                headers={
+                    NATIVE_PUBLIC_HEADER: NATIVE_PUBLIC_VERSION,
+                    "Cache-Control": "no-store",
+                },
+            )(scope, receive, send)
+        rejection = self._admit(
+            scope, headers, False, self.public_origin, self.identity
+        )
+        if rejection is not None:
+            return await _boundary_error(*rejection)(scope, receive, send)
+        return await self._serve(scope, receive, send, headers)
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
         headers, duplicate = _headers(scope["headers"])
-
-        async def reject(status, code):
-            await json_response(
-                {"error": {"code": code}},
-                status=status,
-                headers={"Cache-Control": "no-store", "Retry-After": "2"},
-            )(scope, receive, send)
-
-        rejection = self._admit(scope, headers, duplicate)
+        if scope["path"].startswith(NATIVE_PUBLIC_ROOT):
+            return await self._public(scope, receive, send, headers, duplicate)
+        rejection = self._admit(
+            scope, headers, duplicate, self.origin, self.private_identity
+        )
         if rejection is not None:
-            return await reject(*rejection)
+            return await _boundary_error(*rejection)(scope, receive, send)
+        return await self._serve(scope, receive, send, headers)
+
+    async def _serve(self, scope, receive, send, headers):
+        async def reject(status, code):
+            await _boundary_error(status, code)(scope, receive, send)
+
         has_body = scope["method"] in {"POST", "PATCH"}
         length = headers.get(b"content-length", "")
         rejection = (
@@ -340,7 +401,7 @@ async def _reset_session(request, sessions, trace, upstream):
     return Response({"status": "cleared", "trace": value})
 
 
-def _session_view(sessions, trace, settings, identity, upstream):
+def _session_view(sessions, trace, settings, upstream):
     class SessionView(WebsiteView):
         http_method_names = ["get", "post", "patch", "delete"]
 
@@ -368,7 +429,7 @@ def _session_view(sessions, trace, settings, identity, upstream):
                 if error.code == "session_capacity":
                     # Nothing was created: the entrance may release the
                     # creation it counted for this request.
-                    proof = identity.refund_proof(request.scope["headers"])
+                    proof = _refund_proof(request)
                     if proof is not None:
                         response[QUOTA_REFUND] = proof
                 return response
@@ -394,6 +455,11 @@ def _session_view(sessions, trace, settings, identity, upstream):
             return await _reset_session(request, sessions, trace, upstream)
 
     return SessionView
+
+
+def _refund_proof(request):
+    scope = request.scope
+    return scope["state"]["edge_identity"].refund_proof(scope["headers"])
 
 
 # Overviews wait briefly in a fair line with one place per owner and per
@@ -491,7 +557,7 @@ def create_app(settings=None, upstream=None, sessions=None, trace_sink=None):
             # The API never admitted a busy turn, so the entrance may
             # release the quota it counted for this request.
             if response.data.get("error") == {"code": "busy"}:
-                proof = identity.refund_proof(request.scope["headers"])
+                proof = _refund_proof(request)
                 if proof is not None:
                     response[QUOTA_REFUND] = proof
             return response
@@ -504,7 +570,7 @@ def create_app(settings=None, upstream=None, sessions=None, trace_sink=None):
                 path(
                     "api/session",
                     _session_view(
-                        sessions, trace, settings, identity, upstream
+                        sessions, trace, settings, upstream
                     ).as_view(),
                 ),
                 path("api/turn", TurnView.as_view()),
@@ -514,4 +580,5 @@ def create_app(settings=None, upstream=None, sessions=None, trace_sink=None):
         ),
         settings.origin,
         identity,
+        settings.native_public_origin,
     )

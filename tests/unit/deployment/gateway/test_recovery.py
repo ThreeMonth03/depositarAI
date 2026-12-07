@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from contextlib import ExitStack
 import copy
+from dataclasses import replace
 import hashlib
 import json
 import os
@@ -72,8 +73,10 @@ class SwitchRecoveryTests(unittest.TestCase):
     )
     probe = switch_tests.GatewaySwitchTests.probe
     names = switch_tests.GatewaySwitchTests.names
+    generation_response = switch_tests.GatewaySwitchTests.generation_response
 
-    def setUp(self):
+    def setUp(self, *, native_public=False):
+        self.native_public = native_public
         self.containers = {A_GATEWAY: True}
         self.next_ids = list(STARTED)
         self.identities = {}
@@ -81,8 +84,10 @@ class SwitchRecoveryTests(unittest.TestCase):
         self.refuse_phase = self.kill_phase = None
         # Whether a started gateway's health command fails.
         self.unready = False
-        switch_tests.GatewaySwitchTests.setUp(self)
-        self.load.return_value = switch_tests.FakePeer(project=A_RELEASE)
+        switch_tests.GatewaySwitchTests.setUp(
+            self, native_public=native_public
+        )
+        self.load.return_value = replace(self.peer, project=A_RELEASE)
         self.loaded = []
         mock.patch.object(
             recovery.release_peer,
@@ -130,10 +135,10 @@ class SwitchRecoveryTests(unittest.TestCase):
             switch.gateway_runtime, "_plan", side_effect=gateway_plan
         ).start()
 
-    def reset(self):
+    def reset(self, *, native_public=False):
         """A fresh fixture for the next subtest."""
         mock.patch.stopall()
-        self.setUp()
+        self.setUp(native_public=native_public)
 
     def proof_for(self, gateway_id):
         """The routed proof of the release behind ``gateway_id``."""
@@ -145,6 +150,14 @@ class SwitchRecoveryTests(unittest.TestCase):
             "network_ids": {
                 **self.private_proof["network_ids"],
                 INGRESS: INGRESS_ID,
+                **(
+                    {
+                        activation.composition.GATEWAY_PROJECT
+                        + "_private": "f" * 64
+                    }
+                    if self.native_public
+                    else {}
+                ),
             },
             "start_identity_sha256": self.identities.get(gateway_id, "a" * 64),
         }
@@ -229,27 +242,40 @@ class SwitchRecoveryTests(unittest.TestCase):
             if routed is None
             else routed["container_ids"]["web-nginx"],
             routed=routed is not None,
+            private_network_id=self.peer.private_network_id,
         )
 
     # Docker --------------------------------------------------------------
 
     def inventory_now(self, docker, project):
         self.assertEqual(activation.composition.GATEWAY_PROJECT, project)
-        return sorted(self.containers), {INGRESS}
+        return sorted(self.containers), self.peer.gateway_networks
 
     def command(self, arguments, **kwargs):
         if arguments[0] == "info":
             return b'"linux"'
         if arguments[:2] == ["network", "inspect"]:
-            return json.dumps([{"Id": INGRESS_ID, "Name": INGRESS}]).encode()
-        if arguments[0] == "inspect":
-            running = self.containers[arguments[1]]
             return json.dumps(
-                [{"Id": arguments[1], "State": {"Running": running}}]
+                [
+                    {
+                        "Id": INGRESS_ID
+                        if name == INGRESS
+                        else self.peer.private_network_id,
+                        "Name": name,
+                    }
+                    for name in arguments[2:]
+                ]
             ).encode()
+        if arguments[0] == "inspect":
+            return self.inspect(arguments)
         if arguments[0] == "ps":
-            self.events.append("ps")
-            return self.helpers
+            return self.ps(arguments)
+        generation = self.generation_response(arguments)
+        if generation is not None:
+            return generation
+        return self.gateway_command(arguments, **kwargs)
+
+    def gateway_command(self, arguments, **kwargs):
         phase = self.phase(arguments)
         if phase == "stop":
             self.assertEqual(["stop", "--time", "2"], arguments[:-1])
@@ -268,6 +294,20 @@ class SwitchRecoveryTests(unittest.TestCase):
                 "inference_command_failed"
             )
         return b""
+
+    def ps(self, arguments):
+        if "label=com.docker.compose.service=public-entry" in arguments:
+            return b"" if self.apisix is None else self.apisix["Id"].encode()
+        self.events.append("ps")
+        return self.helpers
+
+    def inspect(self, arguments):
+        if arguments[1] == "--format" and self.apisix is not None:
+            return json.dumps(self.apisix).encode()
+        running = self.containers[arguments[1]]
+        return json.dumps(
+            [{"Id": arguments[1], "State": {"Running": running}}]
+        ).encode()
 
     def take_effect(self, phase, arguments):
         if phase == "stop":
@@ -425,7 +465,7 @@ class SwitchRecoveryTests(unittest.TestCase):
     def started_after_checks(self, outage):
         """Compose checks the file before the outage; health before proof.
 
-        A stale gateway that serves no release is removed before both.
+        A stale gateway that serves no release is removed before startup.
         """
         if "up" not in outage:
             self.assertNotIn("config", self.events)
@@ -500,6 +540,39 @@ class SwitchRecoveryTests(unittest.TestCase):
                 self.interrupt()
                 self.assertEqual({A_GATEWAY: False}, self.containers)
                 check(STARTED[0], ["rm-force", "up"])
+
+    def test_recovery_rejects_private_target_when_native_apisix_is_running(
+        self,
+    ):
+        self.refuse_phase = "rm"
+        self.interrupt()
+        self.apisix = {
+            "Id": "1" * 64,
+            "State": {"Running": True},
+            "Labels": {activation.composition.NATIVE_PUBLIC_LABEL: "1"},
+        }
+        before = dict(self.containers)
+        self.refused("resume", "gateway_activation_public_contract_changed")
+        self.assertEqual(before, self.containers)
+        self.assertNotIn("rm-force", self.outage())
+
+    def test_resume_and_abort_reject_stale_apisix_before_routing(self):
+        self.reset(native_public=True)
+        self.refuse_phase = "stop"
+        self.interrupt()
+        self.apisix = switch_tests.live_entry(
+            self.compose["x-depositar-plan"]["native_public"]
+        )
+        self.apisix_digest = ("3" * 64 + "\n").encode()
+        for action in ("resume", "abort"):
+            with self.subTest(action=action):
+                self.refused(
+                    action, "gateway_activation_public_contract_changed"
+                )
+                self.assertIn("apisix-generation", self.events)
+                self.assertEqual(self.containers, {A_GATEWAY: True})
+                self.assertEqual(self.outage(), [])
+                self.assertIn(bindings.JOURNAL, self.names())
 
     # After A's gateway is removed ----------------------------------------
 

@@ -193,7 +193,9 @@ class _Host:
         if self.peer is not None:
             expected[self.peer.project] = {self.peer.website}
             if self.peer.routed:
-                expected[composition.GATEWAY_PROJECT] = {release_peer.INGRESS}
+                expected[composition.GATEWAY_PROJECT] = (
+                    self.peer.gateway_networks
+                )
             if self.peer.catalog is not None:
                 expected[self.peer.catalog.project] = {
                     self.peer.catalog.network
@@ -257,7 +259,7 @@ class _Host:
             return set()
         names = {self.peer.website}
         if self.peer.routed:
-            names.add(release_peer.INGRESS)
+            names.update(self.peer.gateway_networks)
         if self.peer.catalog is not None:
             names.add(self.peer.catalog.network)
         return names
