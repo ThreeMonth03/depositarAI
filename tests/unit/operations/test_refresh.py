@@ -14,6 +14,7 @@ import io
 import json
 import os
 from pathlib import Path
+import runpy
 import subprocess
 import sys
 import tarfile
@@ -45,6 +46,7 @@ from tests.unit.operations.metadata.fixtures import keyset_page
 
 REVISION = "a" * 40
 LEGACY_REVISION = "dbddaa685cef16c749167450af2461f281ccbf5c"
+LEGACY_REFRESH_REVISION = "395641e3eade0b748d769f36d3636e6ee9a33dca"
 IDS = [f"00000000-0000-4000-8000-00000000000{index}" for index in (1, 2, 3)]
 # The same inference slot: B starts beside A and the gateway switches.
 STEPS = (
@@ -737,20 +739,58 @@ class RefreshTests(unittest.TestCase):
                 )
                 self.assertEqual(prior_refresh, "warnings" in status)
 
-    def test_legacy_status_and_retire_read_new_failed_sync(self):
-        revision = subprocess.run(
-            ["git", "cat-file", "-e", LEGACY_REVISION + "^{commit}"],
+    def archived_operations(self, revision):
+        revision_check = subprocess.run(
+            ["git", "cat-file", "-e", revision + "^{commit}"],
             capture_output=True,
         )
-        if revision.returncode:
-            self.skipTest("legacy reader revision unavailable in checkout")
+        if revision_check.returncode:
+            self.skipTest("legacy source revision unavailable in checkout")
         old = self.root / "legacy"
         old.mkdir(mode=0o700)
         archive = subprocess.check_output(
-            ["git", "archive", LEGACY_REVISION, "search", "scripts"]
+            ["git", "archive", revision, "search", "scripts"]
         )
         with tarfile.open(fileobj=io.BytesIO(archive)) as files:
             files.extractall(old, filter="data")
+        return old
+
+    def test_retired_legacy_refresh_failure_does_not_block_next_run(self):
+        operations = (
+            self.archived_operations(LEGACY_REFRESH_REVISION)
+            / "search/operations"
+        )
+        legacy_run = runpy.run_path(str(operations / "refresh.py"))["Run"]
+        legacy_retire = runpy.run_path(
+            str(operations / "deployment/teardown.py")
+        )["retire_receipts"]
+        self.failing = "prepare-query"
+        with locked_state(self.config) as store:
+            run = legacy_run(store, REVISION)
+            with self.assertRaises(StepFailure):
+                run.step(
+                    "prepare-query", lambda: self.step(store, self.failing)
+                )
+            self.assertEqual(
+                1, legacy_retire(self.config, store)["counts"]["failed"]
+            )
+
+        with self.subTest(check="status"):
+            status = lifecycle.status(self.config)
+            self.assertEqual("failed", status["catalog_refresh"]["status"])
+            self.assertEqual("active_recorded", status["status"])
+        with self.subTest(check="paused refresh carries the old summary"):
+            self.standby = {"bundle_id": "fixture"}
+            self.assertEqual("refresh_rollback_open", self.refresh()["reason"])
+            self.assertEqual(
+                "active_recorded", lifecycle.status(self.config)["status"]
+            )
+        with self.subTest(check="next scheduled refresh"):
+            self.standby = None
+            self.assertEqual("unchanged", self.refresh()["status"])
+
+    def test_legacy_status_and_retire_read_new_failed_sync(self):
+        old = self.archived_operations(LEGACY_REVISION)
         with self.assertRaises(source.MetadataSourceError):
             lifecycle.sync_metadata(
                 self.config,

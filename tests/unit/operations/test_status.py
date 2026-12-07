@@ -474,7 +474,12 @@ class LocalStatusTests(unittest.TestCase):
             },
         ):
             with self.subTest(change=change):
-                self.write(path, self.legacy_download_failure(**change))
+                self.write(
+                    path,
+                    self.legacy_download_failure(
+                        prepublication_sync_ids=[], **change
+                    ),
+                )
                 result = self.status()
                 self.assertEqual("recovery_required", result["status"])
                 self.assertEqual(

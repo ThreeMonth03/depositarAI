@@ -75,6 +75,7 @@ FAILURE_FIELDS = (
     "active_changed",
     "candidate_publish_started",
     "sync_operation_id",
+    "prepublication_sync_ids",
     "outage_started_at",
     "steps",
 )
@@ -236,6 +237,7 @@ def _unresolved(previous):
         }
         if (
             failure is not None
+            and _uses_summary_recovery(failure)
             and _before_product_changes(current)
             and not _before_product_changes(failure)
         ):
@@ -284,13 +286,20 @@ def _before_product_changes(failure):
     return failure.get("error_type") == "MetadataSourceError"
 
 
+def _uses_summary_recovery(failure):
+    # Finished failures record the activation outcome. New running
+    # summaries carry the sync IDs, including when copied to last_failure.
+    # Legacy failures defer to the remaining operation receipts.
+    return "active_changed" in failure or "prepublication_sync_ids" in failure
+
+
 def failure_status(report):
     """Return a warning or a recovery indication from the last failure."""
     failure = _unresolved(report)
     if failure is None:
         return False, None
     if not _before_product_changes(failure):
-        return True, None
+        return _uses_summary_recovery(failure), None
     return False, {
         "code": "refresh_last_failed",
         "failed_step": failure["failed_step"],
