@@ -25,9 +25,29 @@ issue() {
     -keyout "$path.key" -out "$path.csr" >/dev/null 2>&1
   printf 'basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=%s\nsubjectAltName=DNS:%s\n' \
     "$purpose" "$name" > "$path.ext"
-  openssl x509 -req -sha256 -days 1 -in "$path.csr" -extfile "$path.ext" \
-    -CA "ca/$ca.crt" -CAkey "ca/$ca.key" -set_serial "$serial" \
-    -out "$path.crt" >/dev/null 2>&1
+  if [[ $serial == expired ]]; then
+    touch ca/expired.index
+    cat > ca/expired.cnf <<'EOF'
+[ca]
+default_ca=fixture_ca
+[fixture_ca]
+database=ca/expired.index
+new_certs_dir=ca
+serial=ca/expired.serial
+policy=subject
+[subject]
+commonName=supplied
+EOF
+    openssl ca -batch -notext -rand_serial -md sha256 \
+      -config ca/expired.cnf \
+      -startdate 20000101000000Z -enddate 20000102000000Z \
+      -cert "ca/$ca.crt" -keyfile "ca/$ca.key" -extfile "$path.ext" \
+      -in "$path.csr" -out "$path.crt" >/dev/null 2>&1
+  else
+    openssl x509 -req -sha256 -days 1 -in "$path.csr" -extfile "$path.ext" \
+      -CA "ca/$ca.crt" -CAkey "ca/$ca.key" -set_serial "$serial" \
+      -out "$path.crt" >/dev/null 2>&1
+  fi
   unlink "$path.csr"
   unlink "$path.ext"
 }
@@ -35,11 +55,14 @@ issue() {
 make_ca office
 make_ca origin
 make_ca vm
+make_ca vm-next
 issue vm/server office "$2" serverAuth 0x11
 issue origin/server origin "$3" serverAuth 0x21
 issue vm/client vm vm-client.example.test clientAuth 0x31
 issue probe/unapproved vm unapproved.example.test clientAuth 0x32
 issue probe/wrong-ca office wrong-ca.example.test clientAuth 0x12
+issue probe/same-serial vm-next same-serial.example.test clientAuth 0x31
+issue probe/expired vm expired.example.test clientAuth expired
 cp ca/vm.crt origin/vm-ca.crt
 cp ca/origin.crt vm/origin-ca.crt
 cp ca/office.crt probe/office-ca.crt

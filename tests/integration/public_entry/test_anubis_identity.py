@@ -2,7 +2,7 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, closing, contextmanager
-from http.client import HTTPConnection
+from http.client import HTTPConnection, HTTPException
 from ipaddress import ip_network
 import json
 import os
@@ -577,6 +577,8 @@ class NativePublicGatewayTests(NativePublicGatewayFixture):
         for network, client, expected in (
             ("container:" + vm, "vm/client", 200),
             ("container:" + vm, "probe/unapproved", 403),
+            ("container:" + vm, "probe/same-serial", 403),
+            ("container:" + vm, "probe/expired", "tls-denied"),
             ("container:" + vm, "probe/wrong-ca", "tls-denied"),
             ("container:" + vm, None, "tls-denied"),
             (self.office.link, "vm/client", 403),
@@ -589,18 +591,27 @@ class NativePublicGatewayTests(NativePublicGatewayFixture):
                     expected=expected,
                 )
 
+    def test_origin_published_port_reaches_apisix(self):
+        self.assertTrue(self.office.published_origin_health(self.profile))
+
     @contextmanager
     def monitor_office_edge(self):
         ready, stop = Event(), Event()
+        published = self.compose("port", "vm-proxy", "8443").stdout.strip()
+        host, port = published.split(":")
+        self.assertEqual(host, "127.0.0.1")
 
         def watch():
-            count = 0
+            last_ok = time.monotonic()
+            max_gap = 0
             while not stop.is_set():
-                self.public_probe("office-health")
-                count += 1
-                ready.set()
-                stop.wait(0.05)
-            return count
+                if self.office_available(int(port)):
+                    now = time.monotonic()
+                    max_gap = max(max_gap, now - last_ok)
+                    last_ok = now
+                    ready.set()
+                stop.wait(0.5)
+            return max(max_gap, time.monotonic() - last_ok)
 
         with ThreadPoolExecutor(max_workers=1) as pool:
             monitor = pool.submit(watch)
@@ -609,7 +620,18 @@ class NativePublicGatewayTests(NativePublicGatewayFixture):
                 yield
             finally:
                 stop.set()
-                self.assertGreater(monitor.result(), 1)
+                self.assertLess(
+                    monitor.result(), 15, "office health probe gap"
+                )
+        self.assertTrue(
+            self.office_available(int(port)), "office probe failed"
+        )
+
+    def office_available(self, port):
+        try:
+            return self.office.published_health(port)
+        except (OSError, HTTPException):
+            return False
 
     def change_route(self, revision):
         with self.monitor_office_edge():

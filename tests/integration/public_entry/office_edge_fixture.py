@@ -1,14 +1,17 @@
 """Run the shipped TLS origin and VM proxy on an isolated public entry."""
 
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
 from socket import socket
+import ssl
 from urllib.parse import urlsplit
 from unittest.mock import patch
 
-from search.operations.deployment import edge_tls, edge_tls_config, tls
+from search.operations.deployment import edge_tls, edge_tls_config
 from search.operations.deployment.gpu.collect import DOCKER_PREFIX
+from tests.integration.public_entry.office_edge_probe import TLSConnection
 
 
 ORIGIN_NAME = "origin.example.test"
@@ -45,6 +48,9 @@ class OfficeEdgeFixture:
             ],
             timeout=30,
         )
+        ca_bundle = self.certs / "origin/vm-ca.crt"
+        with ca_bundle.open("ab") as bundle:
+            bundle.write((self.certs / "ca/vm-next.crt").read_bytes())
 
     def _create_link(self):
         ipam = edge_tls_config.link_ipam(self.subnet)
@@ -70,27 +76,33 @@ class OfficeEdgeFixture:
     def docker(self, arguments):
         return self.fixture.command([*DOCKER_PREFIX, *arguments]).stdout
 
-    def _start_origin(self, profile):
-        with socket() as reserved:
-            reserved.bind(("127.0.0.1", 0))
-            port = reserved.getsockname()[1]
-        serial = tls.certificate_serial(self.certs / "vm/client.crt")
-        generation = edge_tls.prepare(
+    def _prepare_origin(self, profile, source):
+        fingerprints = [
+            sha256(
+                ssl.PEM_cert_to_DER_cert((self.certs / cert).read_text())
+            ).hexdigest()
+            for cert in ("vm/client.crt", "probe/expired.crt")
+        ]
+        return edge_tls.prepare(
             self.seal_root,
             profile,
             self.certs / "origin",
             bind_address="127.0.0.1",
-            port=port,
-            vm_address=str(self.subnet[4]),
-            serials=[serial],
+            port=self.origin_port,
+            vm_address=str(source),
+            fingerprints=fingerprints,
         )
+
+    def install(self, profile, services, clients):
+        self._mark_health_route()
+        with socket() as reserved:
+            reserved.bind(("127.0.0.1", 0))
+            self.origin_port = reserved.getsockname()[1]
+        self.generation = self._prepare_origin(profile, self.subnet[4])
         self.fixture.addClassCleanup(
             edge_tls.stop, self.seal_root, self.docker
         )
-        edge_tls.start(self.seal_root, generation, self.docker)
-
-    def install(self, profile, services, clients):
-        self._start_origin(profile)
+        edge_tls.start(self.seal_root, self.generation, self.docker)
         vm = self.certs / "vm"
         (vm / "nginx.conf").write_bytes(
             edge_tls_config.render_vm(
@@ -104,7 +116,7 @@ class OfficeEdgeFixture:
             (edge_tls_config.ASSETS / "vm.compose.json").read_bytes()
         )
         service = compose["services"]["edge"]
-        service.pop("ports")
+        service["ports"] = ["127.0.0.1::8443"]
         service["user"] = f"{os.geteuid()}:{os.getegid()}"
         service["volumes"][0]["source"] = str(vm)
         service["networks"] = {
@@ -116,6 +128,62 @@ class OfficeEdgeFixture:
         probe["volumes"].append(
             f"{self.certs / 'probe/office-ca.crt'}:/office-ca.crt:ro"
         )
+
+    def _mark_health_route(self):
+        path = self.root / "public-entry/apisix.yaml"
+        routes = json.loads(path.read_text().removesuffix("#END\n"))
+        health = next(
+            r for r in routes["routes"] if r["id"] == "public-health"
+        )
+        headers = health["plugins"]["response-rewrite"]["headers"]["set"]
+        headers["X-Fixture-Public-Entry"] = "apisix"
+        path.write_text(json.dumps(routes) + "\n#END\n")
+
+    def published_health(self, port):
+        authority = urlsplit(self.public_origin)
+        context = ssl.create_default_context(
+            cafile=self.certs / "probe/office-ca.crt",
+        )
+        return self._health(port, authority.hostname, context)
+
+    def published_origin_health(self, profile):
+        # A host connection to a published loopback port reaches the origin
+        # from the Docker bridge gateway. Seal this source for this probe.
+        generation = self._prepare_origin(profile, self.subnet[1])
+        context = ssl.create_default_context(
+            cafile=self.certs / "probe/origin-ca.crt",
+        )
+        context.load_cert_chain(
+            self.certs / "vm/client.crt", self.certs / "vm/client.key"
+        )
+        edge_tls.stop(self.seal_root, self.docker)
+        try:
+            edge_tls.start(self.seal_root, generation, self.docker)
+            return self._health(self.origin_port, ORIGIN_NAME, context)
+        finally:
+            edge_tls.stop(self.seal_root, self.docker)
+            edge_tls.start(self.seal_root, self.generation, self.docker)
+
+    def _health(self, port, name, context):
+        authority = urlsplit(self.public_origin).netloc
+        connection = TLSConnection(
+            "127.0.0.1",
+            port,
+            name=name,
+            context=context,
+            timeout=2,
+        )
+        try:
+            connection.request("GET", "/healthz", headers={"Host": authority})
+            with connection.getresponse() as response:
+                return (
+                    response.status == 200
+                    and response.getheader("X-Fixture-Public-Entry")
+                    == "apisix"
+                    and json.load(response) == {"status": "ok"}
+                )
+        finally:
+            connection.close()
 
     def origin_identity(self):
         output = self.docker(
@@ -172,6 +240,7 @@ class OfficeEdgeFixture:
                 "-B",
                 "/office.py",
                 str(self.subnet[2]),
+                str(edge_tls_config.PORT),
                 ORIGIN_NAME,
                 urlsplit(self.public_origin).netloc,
                 str(expected),

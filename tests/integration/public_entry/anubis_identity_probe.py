@@ -355,11 +355,6 @@ if __name__ == "__main__":
     if sys.argv[1] == "binding":
         _binding()
         print("cookie and binding passed")
-    elif sys.argv[1] == "office-health":
-        OFFICE_TLS = True
-        with _request("GET", "/_edge_healthz") as response:
-            assert response.status == 200, response.status
-            assert json.load(response) == {"status": "ok"}
     elif sys.argv[1] in {"native", "office"}:
         OFFICE_TLS = sys.argv[1] == "office"
         _native_turn(sys.argv[2], sys.argv[3], int(sys.argv[4]))
