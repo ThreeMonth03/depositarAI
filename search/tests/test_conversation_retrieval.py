@@ -205,6 +205,16 @@ class ConversationColdRerankTests(unittest.IsolatedAsyncioTestCase):
             exclude={"timing_ms": True, "search": {"timing_ms"}}
         )
 
+    async def test_reranking_uses_the_remaining_turn_budget(self):
+        with patch("search.api.conversation.engine.TURN_DEADLINE_S", 12):
+            turn, backend, _ = await self.first_turn(serial=False)
+        self.assertEqual(turn.search.rerank_status, "applied")
+        self.assertAlmostEqual(turn.timing_ms["total"], 11855, places=1)
+        timeouts = [t for op, _, t in backend.calls if op == "rerank"]
+        self.assertAlmostEqual(timeouts[0], 2.1)
+        self.assertGreater(timeouts[0], timeouts[1])
+        self.assertGreater(timeouts[1], timeouts[2])
+
     async def test_batching_shortens_a_cold_turn_and_keeps_the_full_ranking(
         self,
     ):
@@ -568,10 +578,16 @@ class ConversationRetrievalTests(unittest.TestCase):
                 backend.clock += INFERENCE_BUDGET_S
             return logits
 
-        def rank(query, passages):
+        def rank(query, passages, *, deadline, batch_slot):
             requests.append(query)
+            offset = backend.clock - time.monotonic()
             try:
-                return backend.ranker.rank(query, passages)
+                return backend.ranker.rank(
+                    query,
+                    passages,
+                    deadline=deadline + offset,
+                    batch_slot=lambda expires: batch_slot(expires - offset),
+                )
             except TimeoutError:
                 expired.append(query)
                 raise
@@ -599,7 +615,7 @@ class ConversationRetrievalTests(unittest.TestCase):
         self.assertEqual(200, response.status_code)
         search = response.json()["search"]
         self.assertEqual("fallback", search["rerank_status"])
-        self.assertEqual(["rerank_unavailable"], search["warnings"])
+        self.assertEqual(["rerank_timeout"], search["warnings"])
         self.assertIsNone(search["rerank_scores"])
         self.assertIsNone(search["relevant_count"])
         self.assertEqual(

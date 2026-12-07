@@ -123,9 +123,10 @@ CPU embedding 可與 OpenSearch 關鍵詞檢索重疊。每個 API process 只�
 
 排序器在同一請求內依序處理每批最多 4 筆段落，每筆截斷至 512 tokens，再向右填充至
 批內最長長度。每個查詢與段落配對各自計分。若多筆批次發生 CUDA 記憶體不足，從該批
-第一筆開始逐筆重試，餘下段落也逐筆執行。整個請求持有同一把 GPU 鎖、共用原本的
-6 秒推論預算。驗收時用相同題組核對排序，並在雙 release 負載下量測最長批次的 GPU
-顯存峰值。
+第一筆開始逐筆重試，餘下段落也逐筆執行。每個 micro-batch 依排隊順序取得 GPU 推論槽，
+完成後釋放，逐筆重試也各自取槽。6 秒推論預算從首次取槽起算，包含後續排隊，且受
+8 秒請求期限限制。期限一到，進行中的批次收尾後釋放推論槽，後續批次停止。
+驗收時用相同題組核對排序，並在雙 release 負載下量測最長批次的 GPU 顯存峰值。
 
 這個變更會替換 reranker 映像及推論 slot，升級與回退都依
 [維運指南的停機順序](../guide/operations.md#gateway-outage-order)。先用目標版本執行
@@ -149,8 +150,8 @@ CPU embedding 可與 OpenSearch 關鍵詞檢索重疊。每個 API process 只�
 `server_stage_median_ms` 是彙總的階段中位數，正式的分組 p50／p95 需使用逐輪回覆。
 `search_retrieve` 為檢索整段經過時間，包含重疊的 embedding 和關鍵詞檢索。
 `search_total` 已包含檢索、條件驗證與排序，勿與這些階段相加。兩個 release 並存時，
-另記 `rerank_timeout` 警告的輪數、比例與分母。模型端 6 秒預算耗盡會回 HTTP 503，
-對話警告為 `rerank_unavailable`，融合順序會保留且整輪排序分數會捨棄。比較雙
+另記 `rerank_timeout` 警告的輪數、比例與分母。排序期限耗盡時，排序器回 HTTP 504，
+對話警告為 `rerank_timeout`，融合順序會保留且整輪排序分數會捨棄。比較雙
 release 負載時，使用測試端獨立量測記錄模型端逾時，再另列其他排序失敗。
 
 ## 量測

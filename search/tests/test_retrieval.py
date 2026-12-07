@@ -3,13 +3,19 @@
 import asyncio
 import copy
 import dataclasses
+import json
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
 import time
 from unittest.mock import patch
 
-from search.api.retrieval.engine import RetrievalEngine, ranking_calls
+from search.api import worker
+from search.api.retrieval.engine import (
+    RetrievalEngine,
+    rank_when_free,
+    ranking_calls,
+)
 from pydantic import ValidationError
 
 from search.api.retrieval.schemas import (
@@ -27,6 +33,7 @@ from search.api.shared.backend import (
 )
 from search.api.shared.config import Settings
 from search.reranker.contract import (
+    DEADLINE_HEADER,
     LOCK_WAIT_S,
     MODEL_REVISION,
     REQUEST_DEADLINE_S,
@@ -984,7 +991,7 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["rerank_status"], "applied")
         self.assertEqual(self.engine.rerank_slots.used, 0)
 
-    def reranker_answers(self, answers, *, wait=LOCK_WAIT_S):
+    def reranker_answers(self, answers, *, wait=LOCK_WAIT_S, pause_delay=0):
         """Answer each rerank attempt in turn on a simulated clock.
 
         ``None`` lets the fixture rank, an exception is raised and anything
@@ -1011,7 +1018,7 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
 
         async def sleep(seconds):
             pauses.append(seconds)
-            clock[0] += seconds
+            clock[0] += seconds + pause_delay
 
         self.backend.call = call
         for target, value in (
@@ -1019,7 +1026,9 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
             (
                 "asyncio",
                 SimpleNamespace(
-                    sleep=sleep, get_running_loop=asyncio.get_running_loop
+                    sleep=sleep,
+                    timeout=asyncio.timeout,
+                    get_running_loop=asyncio.get_running_loop,
                 ),
             ),
         ):
@@ -1042,6 +1051,67 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(timeouts, [REQUEST_DEADLINE_S, 5.75, 3.25])
         self.assertEqual(pauses, [0.25, 0.5])
         self.assertLessEqual(clock[0], REQUEST_DEADLINE_S)
+
+    async def test_busy_retries_send_the_original_absolute_deadline(self):
+        clock, sent = [100.0], []
+        original_deadline = 108.125
+        backend = LocalBackend()
+        payload = {"query": "climate", "passages": ["fixture"]}
+
+        def dispatch(operation, payload):
+            return worker.run(
+                operation, payload, SimpleNamespace(rerank_enabled=True)
+            )
+
+        def send(request, **_bounds):
+            sent.append(int(dict(request.headers)[DEADLINE_HEADER]))
+            clock[0] += LOCK_WAIT_S
+            busy = len(sent) < 3
+            return SimpleNamespace(
+                url=request.url,
+                headers=(),
+                status=503 if busy else 200,
+                body=b'{"error":"busy"}' if busy else success,
+            )
+
+        async def attempt(left):
+            # Delay crossing the API/adapter boundary on every attempt.
+            clock[0] += 0.125
+            return await backend.call("rerank", payload, left)
+
+        async def pause(seconds):
+            clock[0] += seconds
+
+        success = json.dumps(rank_scores([1])).encode()
+        fake = SimpleNamespace(monotonic=lambda: clock[0])
+        with (
+            patch("search.api.retrieval.engine.time", fake),
+            patch("search.api.shared.backend.time", fake),
+            patch(
+                "search.api.retrieval.engine.asyncio",
+                SimpleNamespace(sleep=pause, timeout=asyncio.timeout),
+            ),
+            patch.object(backend, "dispatch", dispatch),
+            patch("search.api.worker.UrllibTransport") as transport,
+            patch(
+                "search.api.worker.service_address", return_value="http://x"
+            ),
+        ):
+            transport.return_value.send.side_effect = send
+            self.assertEqual(
+                rank_scores([1]),
+                await rank_when_free(attempt, original_deadline),
+            )
+        self.assertEqual([108125] * 3, sent)
+
+    async def test_busy_retry_stops_when_the_pause_exhausts_the_budget(self):
+        _, timeouts, pauses = self.reranker_answers(
+            [BackendBusy("busy"), None], pause_delay=REQUEST_DEADLINE_S
+        )
+        result = await self.search()
+        self.assertEqual(result["warnings"], ["rerank_timeout"])
+        self.assertEqual(timeouts, [REQUEST_DEADLINE_S])
+        self.assertEqual(pauses, [0.25])
 
     async def test_still_busy_reranker_falls_back_within_its_deadline(self):
         # A reranker that waited for its lock each time leaves room for
@@ -1121,6 +1191,23 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(asyncio.CancelledError):
             await task
         self.assertEqual(self.engine.rerank_slots.used, 0)
+
+    async def test_deadline_releases_reranking_capacity(self):
+        original = self.backend.call
+
+        async def slow_rerank(operation, payload, timeout):
+            if operation == "rerank":
+                await asyncio.Event().wait()
+            return await original(operation, payload, timeout)
+
+        with (
+            patch.object(self.backend, "call", slow_rerank),
+            patch("search.api.retrieval.engine.REQUEST_DEADLINE_S", 0.05),
+        ):
+            expired = await asyncio.wait_for(self.search(), 1)
+        self.assertEqual(expired["warnings"], ["rerank_timeout"])
+        self.assertEqual(self.engine.rerank_slots.used, 0)
+        self.assertEqual((await self.search())["rerank_status"], "applied")
 
 
 class RetrievalBoundaryTests(unittest.TestCase):

@@ -497,6 +497,14 @@ def _rank_clock(search):
     return [_assignment_node(search.body, name) for name in _RANK_CLOCK_NAMES]
 
 
+def _rank_deadline_parameter(search):
+    return [
+        (arg, value)
+        for arg, value in zip(search.args.kwonlyargs, search.args.kw_defaults)
+        if arg.arg == "request_deadline"
+    ]
+
+
 def _engine_bindings(tree, imports, cache_methods):
     methods = _partial_class_bindings(
         tree,
@@ -512,8 +520,9 @@ def _engine_bindings(tree, imports, cache_methods):
             if cache_methods:
                 _guard_bindings(
                     [method.args, *method.body],
-                    set(_RANK_CLOCK_NAMES),
-                    [node.targets[0] for node in _rank_clock(method)],
+                    set(_RANK_CLOCK_NAMES) | {"request_deadline"},
+                    [node.targets[0] for node in _rank_clock(method)]
+                    + [arg for arg, _ in _rank_deadline_parameter(method)],
                 )
         elif method.name == "rerank_candidates":
             allowed = [
@@ -534,12 +543,12 @@ def _wire_bindings(trees, imports, assignments, cache_methods, declarations):
             imports.get(relative, ()),
             assignments.get(relative, ()),
         )
-    worker = _named(trees["search/api/worker.py"].body, ast.FunctionDef, "run")
-    _guard_bindings(
-        [worker.args, *worker.body],
-        set(imports["search/api/worker.py"]),
-        [],
-    )
+    relative = "search/api/worker.py"
+    worker_functions = declarations[relative]
+    names = set(imports[relative]) | {name for _, name in worker_functions}
+    for kind, name in worker_functions:
+        function = _named(trees[relative].body, kind, name)
+        _guard_bindings([function.args, *function.body], names, [])
     _engine_bindings(
         trees[_RETRIEVAL_ENGINE], imports[_RETRIEVAL_ENGINE], cache_methods
     )
@@ -646,6 +655,7 @@ def _engine_rerank(tree, cache_methods):
         boundary,
         _named(search.body, ast.AsyncFunctionDef, "call"),
         *(_rank_clock(search) if cache_methods else ()),
+        *(value for _, value in _rank_deadline_parameter(search)),
         *(_named(engine.body, kind, name) for kind, name in cache_methods),
     )
 
@@ -678,6 +688,137 @@ def _backend_deadline_nodes(trees, imports, assignments, declarations):
         _named(body, ast.ClassDef, name),
         _assignment(body, "current_deadline"),
     )
+
+
+def _reranker_deadline_nodes(trees, imports, assignments, declarations):
+    worker = "search/api/worker.py"
+    contract = "search/reranker/contract.py"
+    header = "DEADLINE_HEADER"
+    if not any(
+        isinstance(node, ast.Assign)
+        and _stored_name(node.targets[0]) == header
+        for node in trees[contract].body
+    ):
+        return ()
+    imports[worker] += (
+        header,
+        "REQUEST_DEADLINE_S",
+        "BackendTimeout",
+        "CallDeadline",
+        "current_deadline",
+    )
+    imports["search/transport/http.py"] += ("socket",)
+    assignments[contract] += (header,)
+    declarations[worker] += ((ast.FunctionDef, "_rerank_reply"),)
+    return (
+        _assignment(trees[contract].body, header),
+        _named(trees[worker].body, ast.FunctionDef, "_rerank_reply"),
+    )
+
+
+def _absolute_deadline_nodes(trees, imports, assignments, declarations):
+    backend = "search/api/shared/backend.py"
+    http = "search/transport/http.py"
+    imports[_RETRIEVAL_ENGINE] += ("before_rerank_deadline",)
+    imports[backend] += ("contextmanager", "SHUT_RDWR", "Lock")
+    imports[http] += ("partial", "HTTPConnection")
+    assignments[backend] += ("rerank_deadline",)
+    additions = {
+        backend: ((ast.FunctionDef, "before_rerank_deadline"),),
+        http: (
+            (ast.ClassDef, "_BoundConnection"),
+            (ast.ClassDef, "_BoundHTTP"),
+        ),
+    }
+    for relative, names in additions.items():
+        declarations[relative] += names
+    return (
+        _assignment(trees[backend].body, "rerank_deadline"),
+        *(
+            _named(trees[relative].body, kind, name)
+            for relative, names in additions.items()
+            for kind, name in names
+        ),
+    )
+
+
+def _project_deadline_statements(node, current, legacy):
+    expected = [ast.dump(part) for part in ast.parse(dedent(current)).body]
+    statements, start, end = _one(_statement_matches(node, expected))
+    statements[start:end] = ast.parse(dedent(legacy)).body
+
+
+def _project_deadline_adapter(trees):
+    backend = trees["search/api/shared/backend.py"].body
+    deadline = _named(backend, ast.ClassDef, "CallDeadline")
+    implementation = {
+        "__init__": """
+            def __init__(self, timeout):
+                self.expires = time.monotonic() + timeout
+                self.stopped = Event()
+        """,
+        "bind_socket": "",
+        "cancel": "",
+    }
+    _project_deadline_methods(deadline, implementation)
+    adapter = _named(backend, ast.ClassDef, "LocalBackend")
+    call = _named(adapter.body, ast.AsyncFunctionDef, "call")
+    _project_deadline_statements(
+        call,
+        """
+        expires = rerank_deadline.get() if operation == "rerank" else None
+        deadline = CallDeadline(timeout, expires=expires)
+        """,
+        "deadline = CallDeadline(timeout)",
+    )
+    _project_deadline_statements(
+        call, "deadline.cancel()", "deadline.stopped.set()"
+    )
+
+
+def _project_deadline_methods(owner, replacements):
+    for name, body in replacements.items():
+        method = _named(owner.body, ast.FunctionDef, name)
+        index = owner.body.index(method)
+        owner.body[index : index + 1] = ast.parse(dedent(body)).body
+
+
+def _project_deadline_wire(trees):
+    # Preserve the reviewed wire identity for replay. The full projection
+    # also binds the live deadline and cancellation implementation.
+    projected = copy.deepcopy(trees)
+    _project_deadline_adapter(projected)
+    engine = projected[_RETRIEVAL_ENGINE].body
+    _project_deadline_statements(
+        _named(engine, ast.AsyncFunctionDef, "rank_when_free"),
+        """
+        with before_rerank_deadline(deadline):
+            return await attempt(left)
+        """,
+        "return await attempt(left)",
+    )
+    worker = _worker_operation(projected["search/api/worker.py"], "rerank")
+    constructor = _one(
+        node
+        for node in ast.walk(worker)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "UrllibTransport"
+    )
+    constructor.keywords = []
+    http = projected["search/transport/http.py"].body
+    _project_deadline_methods(
+        _named(http, ast.ClassDef, "UrllibTransport"),
+        {
+            "__init__": """
+                def __init__(self) -> None:
+                    self._opener = urllib.request.build_opener(
+                        urllib.request.ProxyHandler({}), _NoRedirect()
+                    )
+            """,
+        },
+    )
+    return projected
 
 
 # Project the reviewed diagnostics onto the pre-capture wire AST. Match exact
@@ -852,7 +993,7 @@ def _reranker_wire_operations(trees, tree, cache_methods):
     )
 
 
-def _reranker_wire(trees):
+def _reranker_wire(trees, *, absolute_deadline=False):
     tree = trees[_RETRIEVAL_ENGINE]
     cache_methods = _rank_cache_methods(tree)
     imports, assignments = WIRE_IMPORTS.copy(), WIRE_ASSIGNMENTS.copy()
@@ -867,6 +1008,13 @@ def _reranker_wire(trees):
     deadlines = _backend_deadline_nodes(
         trees, imports, assignments, declarations
     )
+    deadlines += _reranker_deadline_nodes(
+        trees, imports, assignments, declarations
+    )
+    if absolute_deadline:
+        deadlines += _absolute_deadline_nodes(
+            trees, imports, assignments, declarations
+        )
     _wire_bindings(trees, imports, assignments, cache_methods, declarations)
     nodes = [
         *_reranker_wire_operations(trees, tree, cache_methods),
@@ -893,6 +1041,21 @@ def _reranker_wire(trees):
     return hashlib.sha256(
         canonical_json({"ast_sha256": _ast_sha256(nodes), "imports": imports})
     ).hexdigest()
+
+
+def _reranker_wire_policies(trees):
+    backend = trees["search/api/shared/backend.py"].body
+    if not any(
+        getattr(node, "name", None) == "before_rerank_deadline"
+        for node in backend
+    ):
+        return {"reranker_wire_sha256": _reranker_wire(trees)}
+    return {
+        "reranker_wire_sha256": _reranker_wire(_project_deadline_wire(trees)),
+        "reranker_deadline_sha256": _reranker_wire(
+            trees, absolute_deadline=True
+        ),
+    }
 
 
 def _projection(root):
@@ -992,7 +1155,7 @@ def _projection(root):
         "planner": planner,
         "reranker": _reranker(trees[SOURCE_FILES[6]].body),
         "transport_sha256": _ast_sha256(methods),
-        "reranker_wire_sha256": _reranker_wire(trees),
+        **_reranker_wire_policies(trees),
     }
 
 

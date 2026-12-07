@@ -12,7 +12,8 @@ import json
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from contextvars import ContextVar, copy_context
-from threading import Event
+from socket import SHUT_RDWR
+from threading import Event, Lock
 import time
 
 from search.serialization import strict_json
@@ -30,6 +31,7 @@ MAX_WORKER_BYTES = 4 * 1024 * 1024
 MAX_WORKER_THREADS = 8
 RETRIEVAL_TIMEOUT_S = 25
 current_deadline = ContextVar("backend_deadline", default=None)
+rerank_deadline = ContextVar("rerank_deadline", default=None)
 
 
 class BackendFailure(RuntimeError):
@@ -58,12 +60,26 @@ def observe_stage(name):
         stage_status(name, "executed")
 
 
+@contextmanager
+def before_rerank_deadline(expires):
+    """Carry the ranking deadline into an adapter call and its retries."""
+    token = rerank_deadline.set(expires)
+    try:
+        yield
+    finally:
+        rerank_deadline.reset(token)
+
+
 class CallDeadline:
     """Carry one backend call's deadline and cancellation across threads."""
 
-    def __init__(self, timeout):
-        self.expires = time.monotonic() + timeout
+    def __init__(self, timeout, *, expires=None):
+        self.expires = (
+            time.monotonic() + timeout if expires is None else expires
+        )
         self.stopped = Event()
+        self._socket_lock = Lock()
+        self._socket = None
 
     def seconds_left(self):
         return self.expires - time.monotonic()
@@ -81,6 +97,22 @@ class CallDeadline:
             return operation(*args)
         finally:
             current_deadline.reset(token)
+
+    def bind_socket(self, connection):
+        """Make cancellation interrupt the adapter's HTTP exchange."""
+        with self._socket_lock:
+            self.remaining()
+            self._socket = connection
+
+    def cancel(self):
+        with self._socket_lock:
+            self.stopped.set()
+            connection, self._socket = self._socket, None
+        if connection is not None:
+            try:
+                connection.shutdown(SHUT_RDWR)
+            except OSError:
+                pass  # The exchange may already have closed its socket.
 
 
 def _bounded(value):
@@ -115,12 +147,13 @@ class LocalBackend:
     async def call(self, operation: str, payload: dict, timeout: float):
         if operation not in self.operations:
             raise ValueError("unsupported worker operation")
+        expires = rerank_deadline.get() if operation == "rerank" else None
+        deadline = CallDeadline(timeout, expires=expires)
         try:
             encoded = _bounded(payload)
         except (TypeError, ValueError):
             raise BackendFailure("invalid backend request") from None
         loop = asyncio.get_running_loop()
-        deadline = CallDeadline(timeout)
         future = loop.run_in_executor(
             self._executor,
             copy_context().run,
@@ -138,4 +171,4 @@ class LocalBackend:
             # its late result is discarded.
             raise BackendTimeout("backend deadline exceeded") from None
         finally:
-            deadline.stopped.set()
+            deadline.cancel()

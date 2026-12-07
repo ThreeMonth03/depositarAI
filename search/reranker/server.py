@@ -1,20 +1,25 @@
 """Internal-only, bounded HTTP adapter. No credentials, URLs, tools or
 generation.
 
-The API has an eight-second hard subprocess deadline. This service has one
-inference slot, a six-second cooperative model budget and a nine-second process
-watchdog for stuck CUDA work; the container restart policy restores the model.
-Releases running side by side share the slot, so a request waits up to two
-seconds for it before the service answers busy.
+Releases running side by side share a FIFO inference slot. Queueing and
+inference count against each request's deadline. An expired or disconnected
+request can hold the slot only until its current micro-batch returns. A
+process watchdog remains in place for stuck CUDA work.
 """
 
+from collections import deque
+from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
+import select
+from socket import timeout as SocketTimeout
 import threading
+import time
 
 from search.serialization import strict_json
 from .contract import (
+    DEADLINE_HEADER,
     LOCK_WAIT_S,
     MAX_REQUEST_BYTES,
     MODEL_DIGEST_HEADER,
@@ -22,9 +27,63 @@ from .contract import (
     MODEL_SHA256,
     PROMPT_DIGEST_HEADER,
     PROMPT_SHA256,
+    REQUEST_DEADLINE_S,
     validate_request,
     validate_order,
 )
+
+
+class SlotBusy(Exception):
+    """The initial slot wait elapsed before any scoring began."""
+
+
+class InferenceSlot:
+    """Hand the single slot to waiting micro-batches in arrival order."""
+
+    def __init__(self):
+        self._changed = threading.Condition()
+        self._waiting = deque()
+        self._held = False
+
+    def acquire(self, *, deadline=None, cancelled=None):
+        turn = object()
+        with self._changed:
+            self._waiting.append(turn)
+            try:
+                return self._wait(turn, deadline, cancelled)
+            finally:
+                self._waiting.remove(turn)
+                self._changed.notify_all()
+
+    def _wait(self, turn, deadline, cancelled):
+        while True:
+            if cancelled is not None and cancelled():
+                raise TimeoutError("ranking cancelled")
+            left = None if deadline is None else deadline - time.monotonic()
+            if left is not None and left <= 0:
+                return False
+            if self._waiting[0] is turn and not self._held:
+                self._held = True
+                return True
+            # Closing a socket cannot signal this condition. Check for it
+            # even when the current forward has yet to return.
+            if cancelled is not None:
+                left = 0.02 if left is None else min(left, 0.02)
+            self._changed.wait(left)
+
+    def release(self):
+        with self._changed:
+            self._held = False
+            self._changed.notify_all()
+
+    def locked(self):
+        with self._changed:
+            return self._held
+
+    __enter__ = acquire
+
+    def __exit__(self, *_exception):
+        self.release()
 
 
 class Server(ThreadingHTTPServer):
@@ -35,7 +94,7 @@ class Server(ThreadingHTTPServer):
     def __init__(self, address, ranker):
         self.ranker = ranker
         self.slots = threading.BoundedSemaphore(4)
-        self.inference = threading.Lock()
+        self.inference = InferenceSlot()
         super().__init__(address, Handler)
 
     def process_request(self, request, client_address):
@@ -92,9 +151,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(404, {"error": "not_found"})
         self.reply(200, {"ready": True, "model_revision": MODEL_REVISION})
 
-    def do_POST(self):
-        if self.path != "/rerank":
-            return self.reply(404, {"error": "not_found"})
+    def _request_length(self):
         lengths = self.headers.get_all("Content-Length", [])
         if (
             len(lengths) != 1
@@ -106,33 +163,111 @@ class Handler(BaseHTTPRequestHandler):
             or "Transfer-Encoding" in self.headers
             or "Content-Encoding" in self.headers
         ):
-            return self.reply(400, {"error": "invalid_request"})
-        try:
-            raw = self.rfile.read(int(lengths[0]))
-            if len(raw) != int(lengths[0]):
+            raise ValueError("invalid request headers")
+        return int(lengths[0])
+
+    def _deadline(self):
+        cap = time.monotonic() + REQUEST_DEADLINE_S
+        values = self.headers.get_all(DEADLINE_HEADER, [])
+        if not values:
+            return cap
+        (value,) = values
+        if (
+            not 1 <= len(value) <= 16
+            or not value.isascii()
+            or not value.isdecimal()
+        ):
+            raise ValueError("invalid ranking deadline")
+        return min(cap, int(value) / 1000)
+
+    def _read_request(self, length, deadline):
+        body = bytearray()
+        while len(body) < length:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                raise TimeoutError("ranking deadline")
+            self.connection.settimeout(min(3, left))
+            part = self.rfile.read1(length - len(body))
+            if not part:
                 raise ValueError("incomplete body")
-            query, passages = validate_request(strict_json(raw))
+            body.extend(part)
+        return validate_request(strict_json(bytes(body)))
+
+    def do_POST(self):
+        if self.path != "/rerank":
+            return self.reply(404, {"error": "not_found"})
+        try:
+            deadline = self._deadline()
+            query, passages = self._read_request(
+                self._request_length(), deadline
+            )
+        except (TimeoutError, SocketTimeout):
+            return self.reply(504, {"error": "timeout"})
         except (ValueError, UnicodeError, RecursionError, OSError):
             return self.reply(400, {"error": "invalid_request"})
-        # Wait out a ranking already running, such as one for the other
-        # release during a switch. Nothing ran when this answers busy.
-        if not self.server.inference.acquire(timeout=self.server.lock_wait):
-            return self.reply(503, {"error": "busy"})
-        # A disconnected client cannot release the GPU slot while CUDA still
-        # runs. The wait above does not count: only the holder uses the GPU.
-        watchdog = threading.Timer(9, os._exit, args=(70,))
-        watchdog.daemon = True
-        watchdog.start()
-        status = 200
-        try:
-            value = self.server.ranker.rank(query, passages)
-            validate_order(value, len(passages))
-        except Exception:
-            status, value = 503, {"error": "ranking_unavailable"}
-        finally:
-            watchdog.cancel()
-            self.server.inference.release()
+        status, value = self._rank_before(query, passages, deadline)
         self.reply(status, value, ranking=status == 200)
+
+    def _rank_before(self, query, passages, deadline):
+        started = False
+
+        @contextmanager
+        def batch_slot(expires):
+            nonlocal started
+            with self._claim_batch(expires, first=not started):
+                started = True
+                yield
+
+        try:
+            value = self.server.ranker.rank(
+                query, passages, deadline=deadline, batch_slot=batch_slot
+            )
+            validate_order(value, len(passages))
+            self._require_active(deadline)
+            return 200, value
+        except SlotBusy:
+            return 503, {"error": "busy"}
+        except TimeoutError:
+            return 504, {"error": "timeout"}
+        except Exception:
+            return 503, {"error": "ranking_unavailable"}
+
+    def _disconnected(self):
+        poll = select.poll()
+        # The internal client keeps the full-duplex connection open for
+        # the reply. A read-side EOF therefore signals cancellation.
+        poll.register(self.connection, select.POLLRDHUP)
+        return bool(poll.poll(0))
+
+    def _require_active(self, deadline):
+        if time.monotonic() >= deadline or self._disconnected():
+            raise TimeoutError("ranking expired or cancelled")
+
+    @contextmanager
+    def _claim_batch(self, deadline, *, first):
+        self._require_active(deadline)
+        wait_until = (
+            min(deadline, time.monotonic() + self.server.lock_wait)
+            if first
+            else deadline
+        )
+        slot = self.server.inference
+        if not slot.acquire(deadline=wait_until, cancelled=self._disconnected):
+            self._require_active(deadline)
+            raise SlotBusy()
+        try:
+            self._require_active(deadline)
+            # Keep ownership until this micro-batch has unwound. An
+            # executing CUDA forward cannot safely be interrupted.
+            watchdog = threading.Timer(9, os._exit, args=(70,))
+            watchdog.daemon = True
+            watchdog.start()
+            try:
+                yield
+            finally:
+                watchdog.cancel()
+        finally:
+            slot.release()
 
 
 def main():

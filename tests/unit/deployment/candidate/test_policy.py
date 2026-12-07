@@ -15,6 +15,7 @@ from search import request_policy as policy
 
 ROOT = Path(__file__).resolve().parents[4]
 REVIEWED_MAIN = "1897919d4d7f5e6e7ffc1438c79c1feb769efc3d"
+PRE_DEADLINE_POLICY = "04470970fae5b260cc9c3b0cdb14cf8ae3552268"
 
 
 class SharedRequestPolicyTests(unittest.TestCase):
@@ -91,12 +92,8 @@ class SharedRequestPolicyTests(unittest.TestCase):
 
     @unittest.skipUnless((ROOT / ".git").exists(), "requires source history")
     def test_reranker_diagnostics_pair_with_reviewed_main_provider(self):
-        for relative in policy.SOURCE_FILES:
-            baseline = subprocess.check_output(
-                ["git", "show", f"{REVIEWED_MAIN}:{relative}"], cwd=ROOT
-            )
-            (self.baseline / relative).write_bytes(baseline)
-
+        self.load_revision(self.baseline, REVIEWED_MAIN)
+        self.load_revision(self.candidate, PRE_DEADLINE_POLICY)
         paired = self.invoke()
         self.assertEqual("compatible", paired["status"])
         self.assertEqual(
@@ -105,6 +102,56 @@ class SharedRequestPolicyTests(unittest.TestCase):
                 self.candidate, self.baseline
             ),
         )
+
+    @unittest.skipUnless((ROOT / ".git").exists(), "requires source history")
+    def test_deadline_policy_requires_a_matching_provider(self):
+        self.load_revision(self.baseline, PRE_DEADLINE_POLICY)
+        with self.assertRaisesRegex(
+            policy.SharedRequestPolicyError, "^shared_request_policy_changed$"
+        ):
+            self.invoke()
+
+    def test_absolute_deadline_preserves_the_wire_digest(self):
+        current = self.invoke()["policy"]
+        self.change(
+            "search/transport/http.py", "self._on_connect(self.sock)", "pass"
+        )
+        modified = policy.validate_shared_request_policy(
+            self.candidate, self.candidate
+        )["policy"]
+        self.assertEqual(
+            modified["reranker_wire_sha256"], current["reranker_wire_sha256"]
+        )
+        self.assertNotEqual(
+            modified["reranker_deadline_sha256"],
+            current["reranker_deadline_sha256"],
+        )
+        self.reject()
+
+    def test_absolute_deadline_bindings_are_checked(self):
+        for relative, before, after in (
+            (
+                "search/api/retrieval/engine.py",
+                "with before_rerank_deadline(deadline):",
+                "with before_rerank_deadline(deadline + 1):",
+            ),
+            (
+                "search/api/shared/backend.py",
+                "token = rerank_deadline.set(expires)",
+                "token = rerank_deadline.set(None)",
+            ),
+        ):
+            with self.subTest(relative=relative):
+                self.reset()
+                self.change(relative, before, after)
+                self.reject()
+
+    def load_revision(self, root, revision):
+        for relative in policy.SOURCE_FILES:
+            source = subprocess.check_output(
+                ["git", "show", f"{revision}:{relative}"], cwd=ROOT
+            )
+            (root / relative).write_bytes(source)
 
     def test_prompt_schema_and_other_search_flow_changes_remain_compatible(
         self,
@@ -283,7 +330,8 @@ class SharedRequestPolicyTests(unittest.TestCase):
         for before, after in (
             ('+ "/rerank"', '+ "/different-rank"'),
             ('service_address("reranker", 8001)', '"http://elsewhere:8001"'),
-            ("timeout=9,", "timeout=90,"),
+            ("deadline.remaining()),", "REQUEST_DEADLINE_S),"),
+            ("DEADLINE_HEADER, str", '"X-Other", str'),
             ("max_bytes=MAX_RESPONSE_BYTES,", "max_bytes=8192,"),
             ('"POST",', '"GET",'),
             (
@@ -310,7 +358,8 @@ class SharedRequestPolicyTests(unittest.TestCase):
                 "passage(rows[0])",
             ),
             ("clock + REQUEST_DEADLINE_S", "clock + REQUEST_DEADLINE_S * 10"),
-            ("deadline = start + 120", "deadline = start + 1200"),
+            ("min(start + 120, request_deadline)", "start + 120"),
+            ('request_deadline=float("inf")', "request_deadline=1"),
             ("min(timeout, remaining)", "max(timeout, remaining)"),
             (
                 "validate_ranking(\n"
@@ -400,8 +449,8 @@ class SharedRequestPolicyTests(unittest.TestCase):
             ),
             (
                 "search/api/retrieval/engine.py",
-                "        except BackendBusy:\n            if pause",
-                "        except BackendFailure:\n            if pause",
+                "except BackendBusy:",
+                "except BackendFailure:",
             ),
             (
                 "search/api/retrieval/engine.py",
@@ -415,7 +464,7 @@ class SharedRequestPolicyTests(unittest.TestCase):
             ),
             (
                 "search/api/worker.py",
-                'strict_json(response.body) == {"error": "busy"}',
+                'value == {"error": "busy"}',
                 "True",
             ),
             (
@@ -815,8 +864,8 @@ class SharedRequestPolicyTests(unittest.TestCase):
                 "found = await self.rerank_candidates",
             ),
             (
-                "*, capture_replay=False",
-                "*, capture_replay=False, time=None",
+                "capture_replay=False,",
+                "capture_replay=False, time=None,",
             ),
         ):
             with self.subTest(before=before):

@@ -7,7 +7,10 @@ Transport failures use fixed, sanitized diagnostic strings.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import partial
+from http.client import HTTPConnection
 import math
+import socket
 import time
 from typing import Any, Optional, Protocol
 import urllib.error
@@ -41,13 +44,50 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+class _BoundConnection(HTTPConnection):
+    def __init__(self, *args, on_connect, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._on_connect = on_connect
+
+    def connect(self):
+        super().connect()
+        self._on_connect(self.sock)
+
+
+class _BoundHTTP(urllib.request.HTTPHandler):
+    def __init__(self, on_connect):
+        super().__init__()
+        self._connection = partial(_BoundConnection, on_connect=on_connect)
+
+    def http_open(self, req):
+        return self.do_open(self._connection, req)
+
+
 class UrllibTransport:
     """Bounded proxy-free HTTP; callers own origin and operation policy."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, on_connect=None) -> None:
+        handlers = [_BoundHTTP(on_connect)] if on_connect is not None else []
         self._opener = urllib.request.build_opener(
-            urllib.request.ProxyHandler({}), _NoRedirect()
+            urllib.request.ProxyHandler({}), _NoRedirect(), *handlers
         )
+
+    def _open(self, raw_request, timeout):
+        try:
+            return self._opener.open(raw_request, timeout=timeout)
+        except urllib.error.HTTPError as error:
+            return error
+        except Exception as error:
+            reason = (
+                error.reason
+                if isinstance(error, urllib.error.URLError)
+                else error
+            )
+            if isinstance(reason, (TimeoutError, socket.timeout)):
+                raise TimeoutError(
+                    "Ollama transport deadline expired"
+                ) from None
+            raise OSError("Ollama transport failed") from None
 
     @staticmethod
     def _read_bounded_body(
@@ -107,14 +147,8 @@ class UrllibTransport:
             headers=dict(request.headers),
             method=request.method,
         )
-        response: Any
         deadline = time.monotonic() + timeout
-        try:
-            response = self._opener.open(raw_request, timeout=timeout)
-        except urllib.error.HTTPError as error:
-            response = error
-        except Exception:
-            raise OSError("Ollama transport failed") from None
+        response = self._open(raw_request, timeout)
         try:
             body = self._read_bounded_body(
                 response, deadline=deadline, max_bytes=max_bytes
@@ -128,6 +162,8 @@ class UrllibTransport:
                 body=body,
                 url=str(response.geturl()),
             )
+        except socket.timeout:
+            raise TimeoutError("Ollama transport deadline expired") from None
         finally:
             try:
                 response.close()
