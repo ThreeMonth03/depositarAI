@@ -724,6 +724,14 @@ class StandaloneMainArchiveTests(unittest.TestCase):
         files = {
             name: body.encode() for name, body in rendered["assets"].items()
         }
+        # The archived routes predate the upstream idle timeout. Verify the
+        # reconstructed bytes against the original digest alongside the assets.
+        routes = rendered["apisix_routes"]
+        for route in routes["routes"]:
+            route["upstream"].pop("keepalive_pool", None)
+        files["apisix.yaml"] = (
+            updates.public_entry._json(routes) + "#END\n"
+        ).encode()
         self.assertEqual(
             {asset["path"]: asset["sha256"] for asset in archive["assets"]},
             {

@@ -115,7 +115,9 @@ class PublicEntryRuntimeFixture(unittest.TestCase):
         return identifier
 
     @classmethod
-    def networks(cls, *, extra=(), default_pool="198.18.0.0/15"):
+    def networks(
+        cls, *, extra=(), default_pool="198.18.0.0/15", allocation_prefix=28
+    ):
         """Avoid exhausted default pools without removing any existing
         network.
         """
@@ -155,12 +157,13 @@ class PublicEntryRuntimeFixture(unittest.TestCase):
                 for route in routes
                 if route.get("dst", "default") != "default"
             )
-        count = 1 << (28 - pool.prefixlen)
+        count = 1 << (allocation_prefix - pool.prefixlen)
+        stride = 1 << (32 - allocation_prefix)
         start = uuid.uuid4().int % count
         selected = []
         for offset in range(min(count, 4096)):
             address = (
-                int(pool.network_address) + ((start + offset) % count) * 16
+                int(pool.network_address) + ((start + offset) % count) * stride
             )
             candidate = ipaddress.ip_network((address, 28))
             if any(candidate.overlaps(existing) for existing in used):

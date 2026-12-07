@@ -1,17 +1,31 @@
 """Opt-in check of the real anonymous challenge and identity contract."""
 
+from contextlib import ExitStack, closing
+from http.client import HTTPConnection
+from ipaddress import ip_network
 import json
 import os
 from pathlib import Path
+import re
 import tempfile
+import time
 import uuid
+from urllib.parse import urlsplit
 
+from search.operations.config import native_gateway_network
+from search.operations.deployment import tls
+from search.operations.deployment.public_entry import preflight
 from search.operations.deployment.public_entry.profile import (
     validate_public_entry_config,
     write_public_entry,
 )
 from search.operations.deployment.source_bundle import NGINX_BASE, PYTHON_BASE
+from search.operations.deployment.release.runtime import WEB_COMMAND
 from tests.integration.public_entry import test_runtime as runtime_fixture
+from tests.integration.public_entry import native_listener_probe
+from tests.integration.public_entry.gateway_switch_fixture import (
+    GatewaySwitchFixture,
+)
 
 
 PROBE_IMAGE = (
@@ -38,7 +52,7 @@ http {
 """
 
 
-def _anonymous_profile(root, networks):
+def _anonymous_profile(root, networks, overrides):
     raw = {
         "schema_version": 1,
         "state_root": str(root),
@@ -49,8 +63,9 @@ def _anonymous_profile(root, networks):
         "network_subnets": {
             name: network["ipam"]["config"][0]["subnet"]
             for name, network in networks.items()
-            if name not in CLIENT_NETWORKS
+            if name not in (*CLIENT_NETWORKS, "native")
         },
+        **overrides,
     }
     for field in (
         "antibot_signing_key_file",
@@ -104,8 +119,26 @@ def _fixture_services(root):
     }
 
 
-class RealAnubisIdentityTests(runtime_fixture.PublicEntryRuntimeFixture):
+class AnubisRuntimeFixture(runtime_fixture.PublicEntryRuntimeFixture):
     antibot = True
+
+    @classmethod
+    def profile_overrides(cls, _root):
+        return {}
+
+    @classmethod
+    def configure_website(cls, root, services):
+        if root != cls.compose_file.parent:
+            raise AssertionError("unexpected fixture root")
+        services["public-entry"]["depends_on"]["public-frontend"] = {
+            "condition": "service_started"
+        }
+
+    @classmethod
+    def client_networks(cls):
+        return cls.networks(
+            extra=CLIENT_NETWORKS, default_pool="10.253.0.0/16"
+        )
 
     @classmethod
     def setUpClass(cls):
@@ -116,18 +149,16 @@ class RealAnubisIdentityTests(runtime_fixture.PublicEntryRuntimeFixture):
         root = Path(temporary.name)
         cls.project = "depositar-anubis-test-" + uuid.uuid4().hex[:12]
         cls.compose_file = root / "compose.json"
-        networks = cls.networks(
-            extra=CLIENT_NETWORKS, default_pool="10.253.0.0/16"
+        networks = cls.client_networks()
+        cls.profile = _anonymous_profile(
+            root, networks, cls.profile_overrides(root)
         )
-        profile = _anonymous_profile(root, networks)
-        cls.composition = write_public_entry(profile)["compose"]
+        cls.composition = write_public_entry(cls.profile)["compose"]
         cls.composition["name"] = cls.project
         cls.composition["networks"]["outbound"]["internal"] = True
         services = cls.composition["services"]
         services.update(_fixture_services(root))
-        services["public-entry"]["depends_on"]["public-frontend"] = {
-            "condition": "service_started"
-        }
+        cls.configure_website(root, services)
         edge = services["public-edge"]
         edge.pop("ports")
         # Separate client networks let the probe use two real source addresses.
@@ -136,6 +167,12 @@ class RealAnubisIdentityTests(runtime_fixture.PublicEntryRuntimeFixture):
             edge["networks"][name] = {"aliases": [name + "-edge"]}
         cls.write_compose()
         cls.addClassCleanup(cls.remove_project)
+        cls.start_entry()
+        if cls.profile.native_gateway_subnet is not None:
+            cls.gateway.bind_web_proofs()
+
+    @classmethod
+    def start_entry(cls):
         cls.compose("up", "--wait", "--pull", "never", timeout=90)
 
     @classmethod
@@ -160,6 +197,8 @@ class RealAnubisIdentityTests(runtime_fixture.PublicEntryRuntimeFixture):
         if networks.stdout.strip():
             raise AssertionError("isolated Anubis networks remain")
 
+
+class RealAnubisIdentityTests(AnubisRuntimeFixture):
     def test_real_pass_cookie_and_guest_binding(self):
         result = self.compose(
             "exec", "-T", "probe", "python", "-B", "/probe.py", "binding"
@@ -183,3 +222,429 @@ class RealAnubisIdentityTests(runtime_fixture.PublicEntryRuntimeFixture):
             str(SHORT_LIFETIME_SECONDS),
         )
         self.assertEqual(result.stdout.strip(), "expiry passed")
+
+
+class NativePublicGatewayTests(AnubisRuntimeFixture):
+    counter_snapshot = (
+        runtime_fixture.PublicEntrySessionManagementTests.counter_snapshot
+    )
+    revisions = ("a" * 40, "b" * 40)
+
+    @classmethod
+    def client_networks(cls):
+        networks = cls.networks(
+            extra=(*CLIENT_NETWORKS, "native"),
+            default_pool="10.253.0.0/16",
+            allocation_prefix=24,
+        )
+        reserved = ip_network(
+            networks["native"]["ipam"]["config"][0]["subnet"]
+        )
+        cls.subnet = str(next(reserved.subnets(new_prefix=29)))
+        return networks
+
+    @classmethod
+    def profile_overrides(cls, root):
+        ca, directory = root / "ca", root / "tls"
+        tls.create_ca(ca)
+        tls.issue_generation(ca, directory, tls.NATIVE_PEERS)
+        now = int(time.time())
+        window = next(
+            seconds
+            for seconds in range(3600, 86401)
+            if seconds - now % seconds >= 900
+        )
+        return {
+            "native_gateway_subnet": cls.subnet,
+            "native_gateway_tls": str(directory),
+            "quota_per_guest": 2,
+            "quota_per_network": 3,
+            "quota_global": 12,
+            "quota_window_seconds": window,
+            "quota_individual_window_seconds": window,
+            "quota_network_window_seconds": window,
+            "quota_global_window_seconds": window,
+        }
+
+    @classmethod
+    def configure_website(cls, root, services):
+        stack = ExitStack()
+        cls.addClassCleanup(stack.close)
+        cls.gateway = GatewaySwitchFixture(
+            cls,
+            stack,
+            cls.subnet,
+            cls.image(
+                "DEPOSITAR_TEST_PUBLIC_FRONTEND_IMAGE",
+                "depositar-search-web-nginx:ci",
+            ),
+        )
+        cls.command(
+            ["docker", "network", "create", "--internal", cls.gateway.network]
+        )
+        cls.addClassCleanup(
+            cls.command, ["docker", "network", "rm", cls.gateway.network]
+        )
+        cls.addClassCleanup(cls.gateway.cleanup_gateway)
+        cls.composition["networks"]["native-gateway"]["name"] = (
+            cls.gateway.ingress
+        )
+        cls.composition["networks"]["release"] = {
+            "external": True,
+            "name": cls.gateway.network,
+        }
+        base = services.pop("public-frontend")
+        services["probe"]["networks"].append("release")
+        services["probe"]["volumes"].append(
+            f"{cls.profile.edge_secret_file}:/run/secrets/fixture-edge-key:ro"
+        )
+        cls.configure_release_bffs(root, services, base)
+        runtime_fixture._install_counter_reader(root)
+        cls.gateway.prepare_gateway()
+
+    @classmethod
+    def configure_release_bffs(cls, root, services, base):
+        cls.command(
+            [
+                "openssl",
+                "req",
+                "-x509",
+                "-newkey",
+                "rsa:2048",
+                "-nodes",
+                "-days",
+                "1",
+                "-subj",
+                "/CN=native.example.test",
+                "-keyout",
+                str(root / "idp.key"),
+                "-out",
+                str(root / "tls.crt"),
+            ]
+        )
+        tls_key = root / "tls.key"
+        tls_key.touch(mode=0o600)
+        tls_key.write_bytes((root / "idp.key").read_bytes())
+        api_key = root / "api-key"
+        api_key.write_text("c" * 64)
+        api_key.chmod(0o600)
+        services["conversation-api"] = {
+            **base,
+            "image": cls.image(
+                "DEPOSITAR_TEST_PUBLIC_FIXTURE_IMAGE",
+                "depositar-search-api:ci",
+            ),
+            "networks": ["release"],
+            "volumes": [
+                f"{root}:/fixture:ro",
+                f"{runtime_fixture.ROOT / 'search'}:/app/search:ro",
+            ],
+            "entrypoint": [
+                "python",
+                "-B",
+                "-m",
+                "search.tests.public_entry.fixture",
+                "serve",
+            ],
+            "command": [],
+        }
+        cls.web_image = cls.image(
+            "DEPOSITAR_TEST_PUBLIC_WEB_IMAGE", "depositar-search-web:ci"
+        )
+        for release, revision in zip(
+            ("release-a", "release-b"), cls.revisions
+        ):
+            services[release] = {
+                **base,
+                "image": cls.web_image,
+                "mem_limit": "512m",
+                "networks": {
+                    "release": {
+                        "aliases": [
+                            cls.gateway.releases[revision].release["name"]
+                            + "-web"
+                        ]
+                    },
+                },
+                "environment": {
+                    **base["environment"],
+                    "WEB_ORIGIN": f"http://127.0.0.1:{cls.gateway.port}",
+                    "WEB_UPSTREAM": "http://conversation-api:8000",
+                    "WEB_NATIVE_PUBLIC_ORIGIN": cls.profile.public_origin,
+                    "WEB_EDGE_SECRET_FILE": "/run/secrets/public_edge_key",
+                    "SOURCE_REVISION": revision,
+                },
+                "volumes": [
+                    f"{api_key}:/run/secrets/api_key:ro",
+                    f"{cls.profile.edge_secret_file}:/run/secrets/public_edge_key:ro",
+                ],
+                "entrypoint": [],
+                "command": list(WEB_COMMAND),
+                "healthcheck": {
+                    "test": [
+                        "CMD",
+                        "python",
+                        "-I",
+                        "-S",
+                        "-c",
+                        "import urllib.request; "
+                        "urllib.request.urlopen("
+                        "'http://127.0.0.1:8000/healthz', timeout=2).close()",
+                    ],
+                    "interval": "1s",
+                    "timeout": "3s",
+                    "retries": 20,
+                },
+            }
+
+    @classmethod
+    def start_entry(cls):
+        # Seed the initial route in the same order as the operator. In
+        # particular, nginx resolves only after the BFF aliases exist.
+        cls.compose(
+            "up",
+            "--wait",
+            "--pull",
+            "never",
+            "conversation-api",
+            "release-a",
+            "release-b",
+            timeout=70,
+        )
+        cls.gateway.start_gateway()
+        preflight.verify_bound_backend(cls.composition)
+        try:
+            super().start_entry()
+        except AssertionError as error:
+            server_log = cls.command(
+                [
+                    "docker",
+                    "logs",
+                    "--tail",
+                    "16",
+                    cls.gateway.project + "-web-nginx-1",
+                ],
+                check=False,
+            )
+            # The gateway's access log includes only method and status.
+            statuses = re.findall(
+                r"\b(?:GET|POST) ([1-5][0-9]{2})\b", server_log.stdout
+            )
+            raise AssertionError(
+                f"{error}\nGateway fixture HTTP statuses {statuses}"
+            ) from None
+
+    def change_route(self, revision):
+        result = self.gateway.switch(revision, self.web_image)
+        self.assertEqual(result["status"], "gateway_active")
+        self.assertEqual(result["revision"], revision)
+        self.assertTrue(result["active_changed"])
+        self.verify_gateway()
+
+    def verify_gateway(self):
+        preflight.verify_bound_backend(self.composition)
+
+    def assert_direct_denied(self):
+        authority = urlsplit(self.profile.public_origin).netloc
+        key = self.profile.edge_secret_file.read_text().strip()
+        headers = {"Host": authority, "X-Depositar-Edge-Key": key}
+        with closing(
+            HTTPConnection("127.0.0.1", self.gateway.port, timeout=5)
+        ) as connection:
+            connection.request("GET", "/_depositar_check", headers=headers)
+            self.assertEqual(connection.getresponse().status, 404)
+        network = native_gateway_network(self.subnet)
+        address, entry = str(network[2]), str(network[3])
+        ca = self.profile.native_gateway_tls / tls.CA_CERT
+        native_listener_probe.closed(address, 8080)
+        native_listener_probe.closed(entry, 9080)
+        native_listener_probe.denied(address, 8081, authority, key, ca)
+        native_listener_probe.denied(entry, 9443, authority, key, ca)
+        self.compose(
+            "exec",
+            "-T",
+            "probe",
+            "python",
+            "-B",
+            "/probe.py",
+            "isolated",
+            address,
+            entry,
+        )
+
+    def bridge_client(self, *, reuse=False):
+        network = native_gateway_network(self.subnet)
+        ca = self.profile.native_gateway_tls / tls.CA_CERT
+        volumes = [
+            f"{self.profile.edge_secret_file}:/fixture-key:ro",
+            f"{ca}:/fixture-ca.pem:ro",
+            f"{native_listener_probe.__file__}:/probe.py:ro",
+        ]
+        root = self.compose_file.parent
+        if reuse:
+            wrong_peer = root / "wrong-peer"
+            tls.issue_generation(
+                root / "ca", wrong_peer, {"other-client": "client"}
+            )
+            volumes.extend(
+                f"{wrong_peer / ('other-client.' + ext)}:/wrong-peer.{ext}:ro"
+                for ext in ("pem", "key")
+            )
+        self.command(
+            [
+                "docker",
+                "run",
+                "--rm",
+                "--network",
+                self.gateway.ingress,
+                *(["--ip", str(network[3])] if reuse else []),
+                "--user",
+                f"{os.geteuid()}:{os.getegid()}",
+                "--cap-drop",
+                "ALL",
+                "--read-only",
+                "--security-opt",
+                "no-new-privileges",
+                "-e",
+                "NVIDIA_VISIBLE_DEVICES=void",
+                *(
+                    option
+                    for volume in volumes
+                    for option in ("--volume", volume)
+                ),
+                PROBE_IMAGE,
+                "python",
+                "-B",
+                "/probe.py",
+                str(network[2]),
+                str(network[3]),
+                urlsplit(self.profile.public_origin).netloc,
+                "reuse" if reuse else "same-bridge",
+            ]
+        )
+
+    def assert_reused_address_denied(self):
+        entry = self.compose("ps", "-q", "public-entry").stdout.strip()
+        self.command(
+            ["docker", "network", "disconnect", self.gateway.ingress, entry]
+        )
+        try:
+            self.bridge_client(reuse=True)
+        finally:
+            subnet = native_gateway_network(self.subnet)
+            self.command(
+                [
+                    "docker",
+                    "network",
+                    "connect",
+                    "--ip",
+                    str(subnet[3]),
+                    self.gateway.ingress,
+                    entry,
+                ]
+            )
+
+    def native_turn(self, revision, source, expect=200):
+        self.compose(
+            "exec",
+            "-T",
+            "probe",
+            "python",
+            "-B",
+            "/probe.py",
+            "native",
+            revision,
+            source,
+            str(expect),
+        )
+
+    def test_public_route_and_counters_follow_switch_and_rollback(self):
+        entry = self.compose(
+            "ps", "-q", "public-entry", "quota-redis", "antibot"
+        ).stdout
+        self.verify_gateway()
+        self.assert_direct_denied()
+        self.bridge_client()
+        self.compose(
+            "exec",
+            "-T",
+            "probe",
+            "python",
+            "-B",
+            "/probe.py",
+            "unverified-challenge",
+        )
+        self.native_turn(self.revisions[0], "client-a")
+        first = self.counter_snapshot()
+        self.change_route(self.revisions[1])
+        self.native_turn(self.revisions[1], "client-a")
+        self.native_turn(self.revisions[1], "client-b")
+        second = self.counter_snapshot()
+        self.change_route(self.revisions[0])
+        self.native_turn(self.revisions[0], "client-a", expect=429)
+        self.native_turn(self.revisions[0], "client-b")
+        last = self.counter_snapshot()
+        self.assert_turn_counts(
+            first, {"individual": [1], "network": [1], "global": [1]}
+        )
+        self.assert_turn_counts(
+            second, {"individual": [1, 2], "network": [1, 2], "global": [3]}
+        )
+        # The individual rule counts the rejected attempt before APISIX
+        # reaches the network and global rules.
+        self.assert_turn_counts(
+            last, {"individual": [2, 3], "network": [2, 2], "global": [4]}
+        )
+        self.assertEqual(
+            self.compose(
+                "ps", "-q", "public-entry", "quota-redis", "antibot"
+            ).stdout,
+            entry,
+        )
+        self.assert_direct_denied()
+        self.assert_reused_address_denied()
+        self.assert_disabled_public_mode_reports_upgrade_required()
+
+    def assert_disabled_public_mode_reports_upgrade_required(self):
+        web = self.composition["services"]["release-a"]
+        web["environment"].pop("WEB_NATIVE_PUBLIC_ORIGIN")
+        self.write_compose()
+        self.compose(
+            "up",
+            "--detach",
+            "--no-deps",
+            "--pull",
+            "never",
+            "release-a",
+        )
+        self.compose(
+            "exec",
+            "-T",
+            "probe",
+            "python",
+            "-B",
+            "/probe.py",
+            "incompatible",
+        )
+        web["entrypoint"] = ["python", "-I", "-S", "-m", "http.server", "8000"]
+        web["command"] = []
+        self.write_compose()
+        self.compose("up", "-d", "--no-deps", "--pull", "never", "release-a")
+        self.compose(
+            "exec", "-T", "probe", "python", "-B", "/probe.py", "incompatible"
+        )
+
+    def assert_turn_counts(self, snapshot, expected):
+        for scope, counts in expected.items():
+            prefix = re.compile(
+                rf"plugin-limit-count:v1:/routes/turn:\d+:{scope}:"
+            )
+            self.assertEqual(
+                sorted(
+                    value
+                    for key, value in snapshot.items()
+                    if prefix.match(key)
+                ),
+                counts,
+                scope,
+            )

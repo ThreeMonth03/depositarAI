@@ -1,9 +1,13 @@
 """Exercise the disposable entry. Cookie values stay in this process."""
 
+from contextlib import closing
 from email.utils import parsedate_to_datetime
+import errno
 from http.client import HTTPConnection
 from http.cookies import SimpleCookie
 import json
+import os
+from pathlib import Path
 import re
 import sys
 import time
@@ -21,7 +25,9 @@ API_ROUTES = (
 )
 
 
-def _request(method, path, *, cookie=None, source="client-a"):
+def _request(
+    method, path, *, cookie=None, source="client-a", extra=None, payload=None
+):
     connection = HTTPConnection(source + "-edge", 8080, timeout=10)
     headers = {
         "Host": urlsplit(ORIGIN).netloc,
@@ -35,7 +41,8 @@ def _request(method, path, *, cookie=None, source="client-a"):
     body = None
     if method == "POST":
         headers["Content-Type"] = "application/json"
-        body = "{}"
+        body = json.dumps(payload or {})
+    headers.update(extra or {})
     connection.request(method, path, body=body, headers=headers)
     return connection.getresponse()
 
@@ -180,10 +187,119 @@ def _expiry(lifetime_seconds):
     _denied("expired pass", header)
 
 
+def _native_cookie(source):
+    os.umask(0o077)
+    path = Path("/tmp") / (source + "-anubis")
+    if path.exists():
+        return path.read_text()
+    item, _ = _solve(24 * 3600, source=source)
+    cookie = _cookie_header(item)
+    path.write_text(cookie)
+    return cookie
+
+
+def _reject_unverified_challenge():
+    with _request(
+        "GET", "/api/access", extra={"X-Depositar-Challenge": "YQ.Yg"}
+    ) as response:
+        assert response.status == 403, response.status
+        assert json.load(response)["error"]["code"] == "challenge_required"
+        assert GUEST_NAME not in _response_cookies(response)
+
+
+def _native_turn(revision, source, expected):
+    browser = {"source": source, "cookie": _native_cookie(source)}
+    with _request("GET", "/", **browser) as home:
+        assert home.status == 200, ("native website", home.status)
+        assert b'<div id="root"></div>' in home.read(), "native static assets"
+    with _request(
+        "POST",
+        "/api/session",
+        extra={"Origin": ORIGIN.replace("https:", "http:")},
+        **browser,
+    ) as denied:
+        assert denied.status == 403, ("HTTP origin", denied.status)
+    with _request("POST", "/api/session", **browser) as session:
+        assert session.status == 200, ("native session", session.status)
+        value = json.load(session)
+        assert value["revision"] == revision, "active website revision"
+        guest = _response_cookies(session).get(GUEST_NAME)
+        assert guest and guest["secure"] and guest["httponly"], "guest flags"
+    headers = {
+        "Authorization": "Bearer " + value["token"],
+        "Forwarded": "for=203.0.113.19",
+        "X-Forwarded-For": "203.0.113.19",
+        "X-Real-IP": "203.0.113.19",
+        "X-Depositar-Client-Network": "203.0.113.0/24",
+        "X-Depositar-Subject": "0" * 64,
+        "X-Depositar-Edge-Key": "0" * 64,
+    }
+    with _request(
+        "POST",
+        "/api/turn",
+        extra=headers,
+        payload={"query": "氣候", "version": 0},
+        **browser,
+    ) as turn:
+        assert turn.status == expected, ("native turn", turn.status)
+        result = json.load(turn)
+        if expected == 429:
+            assert result["error"]["code"] == "guest_quota_exceeded", result
+        else:
+            assert result["version"] == 1, "search turn committed"
+
+
+def _isolated(address, apisix_address):
+    key = Path("/run/secrets/fixture-edge-key").read_text().strip()
+    headers = {
+        "Host": urlsplit(ORIGIN).netloc,
+        "X-Depositar-Edge-Key": key,
+        "X-Forwarded-For": apisix_address,
+        "X-Real-IP": apisix_address,
+    }
+    with closing(HTTPConnection(address, 8081, timeout=3)) as connection:
+        try:
+            connection.request("GET", "/", headers=headers)
+            assert connection.getresponse().status in {400, 403}, (
+                "TLS restriction"
+            )
+        except OSError as error:
+            assert isinstance(error, TimeoutError) or error.errno in {
+                errno.ECONNREFUSED,
+                errno.EHOSTUNREACH,
+                errno.ENETUNREACH,
+            }, "unexpected isolated-network error"
+
+
+def _incompatible():
+    cookie = _native_cookie("client-a")
+    for path in ("/", "/api/access"):
+        _expect_protocol_mismatch(path, cookie)
+
+
+def _expect_protocol_mismatch(path, cookie):
+    for attempt in range(20):
+        with _request("GET", path, cookie=cookie) as response:
+            if response.status == 426:
+                assert b"Public entry protocol mismatch" in response.read()
+                return
+            assert response.status in (200, 502, 503, 504), response.status
+        time.sleep(0.5)
+    raise AssertionError("public mode refusal did not propagate")
+
+
 if __name__ == "__main__":
     if sys.argv[1] == "binding":
         _binding()
         print("cookie and binding passed")
+    elif sys.argv[1] == "native":
+        _native_turn(sys.argv[2], sys.argv[3], int(sys.argv[4]))
+    elif sys.argv[1] == "isolated":
+        _isolated(sys.argv[2], sys.argv[3])
+    elif sys.argv[1] == "incompatible":
+        _incompatible()
+    elif sys.argv[1] == "unverified-challenge":
+        _reject_unverified_challenge()
     else:
         _expiry(int(sys.argv[2]))
         print("expiry passed")
