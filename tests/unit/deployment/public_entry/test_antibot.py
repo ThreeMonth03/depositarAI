@@ -137,11 +137,12 @@ class AntibotTests(unittest.TestCase):
             "location = /_antibot_check {\n            internal;", nginx
         )
         self.assertIn("proxy_pass_request_body off;", nginx)
+        self.assertIn("location /.within.website/ { return 404; }", nginx)
         self.assertIn(
-            "location = /.within.website/x/cmd/anubis/api/check "
-            "{ return 404; }",
+            "location = /.within.website/x/cmd/anubis/api/pass-challenge {",
             nginx,
         )
+        self.assertNotIn("location ^~ /.within.website/", nginx)
 
     def test_fixed_verification_redirect_never_replays_cookie_as_api_post(
         self,
@@ -165,8 +166,11 @@ class AntibotTests(unittest.TestCase):
         nginx = plan["assets"]["antibot-nginx.conf"]
         self.assertIn("set_real_ip_from 192.0.2.0/24;", nginx)
         self.assertIn("proxy_set_header X-Real-IP $remote_addr;", nginx)
-        self.assertIn("proxy_set_header X-Forwarded-For '';", nginx)
-        self.assertIn("proxy_set_header X-Anubis-Status '';", nginx)
+        self.assertIn("proxy_pass_request_headers off;", nginx)
+        self.assertNotIn("proxy_set_header X-Forwarded-For ", nginx)
+        self.assertNotIn("proxy_set_header X-Anubis-Status ", nginx)
+        locations = nginx.split("        location ", 1)[1]
+        self.assertNotIn("proxy_set_header ", locations)
         self.assertNotIn("@@", nginx)
         overrides = plan["apisix_overrides"]
         self.assertEqual(overrides["ports"], [])
@@ -185,6 +189,13 @@ class AntibotTests(unittest.TestCase):
         self.assertIn('"retry_after_seconds":$entry_retry_after', block)
         self.assertNotIn("add_header", block)
 
+    def test_public_http_budget_leaves_room_for_private_requests(self):
+        nginx = self.plan()["assets"]["antibot-nginx.conf"]
+        self.assertIn("limit_conn connections_ip 12;", nginx)
+        self.assertIn("limit_conn connections_global 16;", nginx)
+        self.assertIn("large_client_header_buffers 2 8k;", nginx)
+        self.assertIn("proxy_read_timeout 130s;", nginx)
+
     def test_only_verified_challenges_reach_the_gateway(self):
         nginx = self.plan()["assets"]["antibot-nginx.conf"]
         # Every proxied request names a challenge, empty unless a check
@@ -195,7 +206,7 @@ class AntibotTests(unittest.TestCase):
             "$depositar_challenge;",
             nginx,
         )
-        self.assertIn("proxy_set_header X-Depositar-Client-Network '';", nginx)
+        self.assertNotIn("proxy_set_header X-Depositar-Client-Network ", nginx)
         for location in (
             "location @session_create {",
             "location = /api/turn {",

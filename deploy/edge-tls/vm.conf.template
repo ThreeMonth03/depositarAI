@@ -1,8 +1,23 @@
 @COMMON@
+# Count accepted sockets before spending resources on HTTPS. The Unix
+# listener is private to this container, including in host-network mode.
+stream {
+    limit_conn_zone $binary_remote_addr zone=vm_peer:1m;
+    limit_conn_zone $server_port zone=vm_total:1m;
+    server {
+        listen @VM_LISTEN@ backlog=64;
+        limit_conn vm_peer 12;
+        limit_conn vm_total 48;
+        proxy_connect_timeout 1s;
+        proxy_timeout 150s;
+        proxy_protocol on;
+        proxy_pass unix:/tmp/edge-https.sock;
+    }
+}
 http {
     @HTTP@
     server {
-        listen @VM_LISTEN@ ssl;
+        listen unix:/tmp/edge-https.sock ssl proxy_protocol;
         server_name @HOST@;
         ssl_certificate /run/edge-tls/server.crt;
         ssl_certificate_key /run/edge-tls/server.key;

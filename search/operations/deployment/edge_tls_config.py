@@ -161,7 +161,7 @@ def render_vm(
     return _render(
         "vm",
         public_origin,
-        "$remote_addr",
+        "$proxy_protocol_addr",
         hsts=hsts,
         VM_LISTEN=listen,
         VM_TIMEOUT_STATUS="503" if transport == SSH_REVERSE else "504",

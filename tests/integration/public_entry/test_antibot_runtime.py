@@ -25,11 +25,12 @@ from search.operations.deployment.public_entry.antibot import (
 )
 from search.operations.deployment.source_bundle import NGINX_BASE
 from tests.integration.public_entry import test_runtime as runtime_fixture
+from tests.integration.public_entry.test_anubis_identity import PROBE_IMAGE
 
 
 GATEWAY = r"""
 from http.server import BaseHTTPRequestHandler, HTTPServer
-import json
+import json,time
 calls=[]
 class Handler(BaseHTTPRequestHandler):
     def log_message(self,*args): pass
@@ -37,7 +38,18 @@ class Handler(BaseHTTPRequestHandler):
         body=self.rfile.read(int(self.headers.get('Content-Length','0'))).decode()
         if self.path != '/stats':
             calls.append({'method':self.command,'path':self.path,'body':body,
-                'client_ip':self.headers.get('X-Real-IP')})
+                'client_ip':self.headers.get('X-Real-IP'),
+                'forwarded_host':self.headers.get('X-Forwarded-Host'),
+                'unlisted_headers':any(name.lower() in {
+                    'forwarded','x-forwarded-for','x-forwarded-uri',
+                    'x-anubis-status','x-depositar-subject','x-unused-fixture',
+                } for name in self.headers),
+                'has_bearer':self.headers.get('Authorization')
+                    == 'Bearer fixture-session',
+                'has_guest': '__Host-fixture-guest=guest'
+                    in self.headers.get('Cookie','')})
+        if body == '{"query":"long fixture"}':
+            time.sleep(127)
         raw=json.dumps({'calls':calls}).encode()
         self.send_response(200)
         self.send_header('Content-Type','application/json')
@@ -54,7 +66,8 @@ PROBE = (
     "from http.cookies import SimpleCookie\n"
     "from html import unescape\n"
     "jar={}\n"
-    "def request(method,path,body=None,headers=None,cookies=None):\n"
+    "def request(method,path,body=None,headers=None,cookies=None,"
+    "timeout=10):\n"
     "    h={'Host':'public.test:9443','Origin':'https://public.test:"
     "9443',\n"
     "       'Accept-Encoding':'gzip','User-Agent':'runtime-probe'}\n"
@@ -62,7 +75,7 @@ PROBE = (
     "    selected=jar if cookies is None else cookies\n"
     "    if selected: h['Cookie']='; '.join(k+'='+v for k,v in selected."
     "items())\n"
-    "    c=http.client.HTTPConnection('public-edge',8080,timeout=10)\n"
+    "    c=http.client.HTTPConnection('public-edge',8080,timeout=timeout)\n"
     "    c.request(method,path,body=body,headers=h)\n"
     "    r=c.getresponse(); raw=r.read(); fields=r.getheaders()\n"
     "    if r.getheader('Content-Encoding')=='gzip':\n"
@@ -76,7 +89,7 @@ PROBE = (
     "                    if m['max-age']=='-1': jar.pop(key,None)\n"
     "                    else: jar[key]=m.value\n"
     "    result=(r.status,dict((k.lower(),v) for k,v in fields),raw."
-    "decode())\n"
+    "decode(errors='replace'))\n"
     "    c.close(); return result\n"
     "def stats(): return json.loads(request('GET','/stats')[2])['calls']\n"
     "assert request('GET','/')[0]==200\n"
@@ -94,6 +107,11 @@ PROBE = (
     "code,headers,body=request('GET','/verify?redir=https://untrusted."
     "invalid/')\n"
     "assert code==403 and '<html' in body.lower(),(code,body[:200])\n"
+    'assets=re.findall(r\'(?:href|src)="(/\\.within\\.website/[^"]+)"\',body)\n'
+    "assert any('/main.mjs' in asset for asset in assets),assets\n"
+    "assert any('/xess/' in asset for asset in assets),assets\n"
+    "for asset in assets:\n"
+    "    assert request('GET',unescape(asset))[0]==200,asset\n"
     'match=re.search(r\'<script[^>]*id="anubis_challenge"[^>]*>(.'
     "*?)</script>',body,re.S)\n"
     "assert match,body[:1000]\n"
@@ -131,6 +149,26 @@ PROBE = (
     "assert request('GET','/.within.website/x/cmd/anubis/api/check')[0]="
     "=404\n"
     "assert request('GET','/_antibot_check')[0]==404\n"
+    "for path in ('/x/cmd/anubis/api/imprint','/x/cmd/anubis/static/unknown',"
+    "'/x/xess/unknown'):\n"
+    "    assert request('GET','/.within.website'+path)[0]==404,path\n"
+    "assert request('GET','/',headers={'X-Fixture-Size':'x'*8192})[0]==400\n"
+    "large={'X-Fixture-'+str(i):'x'*7000 for i in range(3)}\n"
+    "assert request('GET','/',headers=large)[0]==400\n"
+    "headers={'Authorization':'Bearer fixture-session',"
+    "'Forwarded':'for=192.0.2.1','X-Forwarded-For':'192.0.2.1',"
+    "'X-Forwarded-Uri':'/unused','X-Forwarded-Host':'unused.test',"
+    "'X-Anubis-Status':'fixture','X-Depositar-Subject':'fixture',"
+    "'X-Unused-Fixture':'fixture'}\n"
+    "cookies={**valid,'__Host-fixture-guest':'guest'}\n"
+    "started=time.monotonic()\n"
+    "assert request('POST','/api/turn','{\"query\":\"long fixture\"}',"
+    "headers,cookies,timeout=137)[0]==200\n"
+    "assert time.monotonic()-started>=127\n"
+    "observed=stats()[-1]\n"
+    "assert observed['has_bearer'] and observed['has_guest'],observed\n"
+    "assert observed['forwarded_host']=='public.test:9443',observed\n"
+    "assert not observed['unlisted_headers'],observed\n"
     "print(json.dumps({'status':'passed','cookie':valid,"
     "'upstream_calls':len(stats()),\n"
     "    'challenge_required_json':True,'post_preserved':True,"
@@ -211,10 +249,7 @@ class AntibotRuntimeTests(unittest.TestCase):
             images = {
                 "anubis": ANUBIS_IMAGE,
                 "nginx": NGINX_BASE,
-                "python": os.environ.get(
-                    "DEPOSITAR_TEST_PUBLIC_FIXTURE_IMAGE",
-                    "depositar-search-api:ci",
-                ),
+                "python": PROBE_IMAGE,
             }
             for name, image in images.items():
                 images[name] = self.command(
@@ -280,7 +315,12 @@ class AntibotRuntimeTests(unittest.TestCase):
                 self.compose("up", "--detach", "--wait", timeout=90)
                 outcome = json.loads(
                     self.compose(
-                        "exec", "-T", "probe", "python", "/fixture/probe.py"
+                        "exec",
+                        "-T",
+                        "probe",
+                        "python",
+                        "/fixture/probe.py",
+                        timeout=150,
                     )
                 )
                 self.assertEqual(outcome.pop("status"), "passed")

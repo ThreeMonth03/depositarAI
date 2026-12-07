@@ -1132,6 +1132,9 @@ def render_public_entry(config, *, uid=None, gid=None, sealed_ingress=None):
             "error_log": "/dev/stderr",
             "error_log_level": "crit",
             ("http_configuration_snippet"): (
+                "client_header_buffer_size 1k;\n"
+                "large_client_header_buffers 2 8k;\n"
+                "reset_timedout_connection on;\n"
                 "client_body_temp_path /tmp/client_body;\n"
                 "proxy_temp_path /tmp/proxy;\n"
                 "fastcgi_temp_path /tmp/fastcgi;\n"
@@ -1149,6 +1152,7 @@ def render_public_entry(config, *, uid=None, gid=None, sealed_ingress=None):
                 "client_header_timeout": "5s",
                 "client_body_timeout": "5s",
                 "keepalive_timeout": "5s",
+                "send_timeout": "5s",
                 "real_ip_header": "X-Real-IP",
                 "real_ip_recursive": "off",
                 "real_ip_from": list(config.trusted_proxy_cidrs),
