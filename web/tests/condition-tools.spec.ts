@@ -1,0 +1,445 @@
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
+import type { ConditionEdit, Reply } from "../src/api";
+
+const toolbar = (page: Page) =>
+  page.getByRole("group", { name: "調整搜尋條件" });
+const relax = (page: Page) => page.getByRole("group", { name: "放寬條件" });
+const byName = (page: Page, name: string) =>
+  toolbar(page).getByRole("button", { name, exact: true });
+const output = "test-results/ui-preview";
+
+async function turn(page: Page, action: () => Promise<void>): Promise<Reply> {
+  const pending = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === "/api/turn" &&
+      response.request().method() === "POST",
+  );
+  await action();
+  const response = await pending;
+  expect(response.ok()).toBe(true);
+  const sent = response.request().postDataJSON();
+  const reply: Reply = await response.json();
+  const tools = await response.headerValue("X-Search-Condition-Tools");
+  if (tools) reply.condition_tools = JSON.parse(tools);
+  if (sent.edit) {
+    expect(sent).not.toHaveProperty("query");
+    expect(sent).not.toHaveProperty("state");
+    expect(reply.result.timing_ms).not.toHaveProperty("scope");
+    expect(reply.result.timing_ms).not.toHaveProperty("conversation_plan");
+  }
+  return reply;
+}
+
+async function firstSearch(page: Page) {
+  await page.goto("/");
+  await page.getByRole("textbox", { name: "搜尋或追問" }).fill("氣候");
+  await turn(page, () =>
+    page.getByRole("button", { name: "送出搜尋" }).click(),
+  );
+  await expect(toolbar(page)).toBeVisible();
+}
+
+async function apply(page: Page) {
+  const submit = byName(page, "套用");
+  await expect(submit).toBeEnabled();
+  return turn(page, () => submit.press("Enter"));
+}
+
+async function setYears(page: Page, year: string) {
+  const start = toolbar(page).getByLabel("起始年份");
+  const end = toolbar(page).getByLabel("結束年份");
+  await start.selectOption(year);
+  await end.selectOption(year);
+  return apply(page);
+}
+
+async function followUp(page: Page, text: string) {
+  await page.getByRole("textbox", { name: "搜尋或追問" }).fill(text);
+  return turn(page, () =>
+    page.getByRole("button", { name: "送出搜尋" }).click(),
+  );
+}
+
+function expectTime(reply: Reply, year: string) {
+  expect(reply.result.state.time).toEqual({
+    start: `${year}-01-01`,
+    end: `${year}-12-31`,
+  });
+  expect(reply.result.search?.applied_conditions?.time).toMatchObject(
+    reply.result.state.time!,
+  );
+}
+
+function expectFormats(reply: Reply, include: string[], exclude: string[]) {
+  const formats =
+    include.length || exclude.length ? { mode: "any", include, exclude } : null;
+  expect(reply.result.state.formats).toEqual(formats);
+  if (formats)
+    expect(reply.result.search?.applied_conditions?.formats).toEqual(formats);
+  else
+    expect(reply.result.search?.applied_conditions?.formats ?? null).toBeNull();
+}
+
+test("condition tools edit and rerun the committed search through both HTTP APIs", async ({
+  page,
+}) => {
+  await firstSearch(page);
+  await byName(page, "時間").press("Enter");
+  await expect(toolbar(page).getByLabel("起始年份")).toBeFocused();
+  const empty = await setYears(page, "2090");
+  expectTime(empty, "2090");
+  expect(empty.result.search?.cards).toHaveLength(0);
+  await expect(relax(page).getByRole("button")).toHaveText(["不限年份"]);
+
+  let removal: ConditionEdit | undefined;
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/api/turn")
+      removal = request.postDataJSON().edit;
+  });
+  const relaxed = await turn(page, () =>
+    byName(page, "不限年份").press("Enter"),
+  );
+  expect(removal).toEqual({
+    op: "remove",
+    id: empty.condition_tools?.ids.time,
+  });
+  expect(relaxed.result.state.time).toBeNull();
+  expect(relaxed.result.search?.cards.length).toBeGreaterThan(0);
+  await expect(relax(page)).toHaveCount(0);
+
+  await byName(page, "時間").click();
+  expectTime(await setYears(page, "2024"), "2024");
+  await byName(page, "修改條件：2024 年").press("Enter");
+  await expect(toolbar(page).getByLabel("結束年份")).toHaveValue("2024");
+  expectTime(await setYears(page, "2023"), "2023");
+
+  await byName(page, "格式").click();
+  await toolbar(page)
+    .getByRole("checkbox", { name: "CSV", exact: true })
+    .check();
+  expectFormats(await apply(page), ["CSV"], []);
+
+  const csv = byName(page, "修改條件：CSV");
+  await csv.press("Enter");
+  await expect(toolbar(page).getByLabel("符合方式")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(csv).toBeFocused();
+  await csv.press("Enter");
+  await toolbar(page)
+    .getByRole("checkbox", { name: "CSV", exact: true })
+    .uncheck();
+  await toolbar(page)
+    .getByRole("checkbox", { name: "JSON", exact: true })
+    .check();
+  expectFormats(await apply(page), ["JSON"], []);
+
+  await byName(page, "格式").click();
+  await toolbar(page)
+    .getByRole("combobox", { name: /^格式條件/ })
+    .selectOption("exclude");
+  await toolbar(page)
+    .getByRole("checkbox", { name: "PDF", exact: true })
+    .check();
+  expectFormats(await apply(page), ["JSON"], ["PDF"]);
+  await byName(page, "修改條件：不含 PDF").press("Enter");
+  await toolbar(page)
+    .getByRole("checkbox", { name: "PDF", exact: true })
+    .uncheck();
+  await toolbar(page)
+    .getByRole("checkbox", { name: "ZIP", exact: true })
+    .check();
+  expectFormats(await apply(page), ["JSON"], ["ZIP"]);
+
+  await byName(page, "修改條件：JSON").focus();
+  await page.keyboard.press("Tab");
+  const remove = byName(page, "移除條件：JSON");
+  await expect(remove).toBeFocused();
+  const removed = await turn(page, () => remove.press("Enter"));
+  expectFormats(removed, [], ["ZIP"]);
+  expectTime(removed, "2023");
+  expect(removed.result.state.topic).toBe("氣候");
+});
+
+for (const operation of ["remove", "update"] as const) {
+  test(`reconciles a ${operation} before retrying and recovers its committed result`, async ({
+    page,
+  }) => {
+    await firstSearch(page);
+    await byName(page, "時間").click();
+    const previous = await setYears(page, "2024");
+    const firstId = previous.condition_tools?.ids.time;
+
+    const attempts: string[] = [];
+    const lookups: string[] = [];
+    let committedTools: string | null = null;
+    page.on("request", (request) => {
+      if (
+        new URL(request.url()).pathname === "/api/session" &&
+        request.method() === "GET"
+      ) {
+        lookups.push(request.headers()["x-search-turn"]);
+      }
+    });
+    await page.route("**/api/turn", async (route) => {
+      const request = route.request();
+      const body = request.postDataJSON();
+      expect(body.edit).toMatchObject({ op: operation, id: firstId });
+      const attempt = request.headers()["x-search-turn"];
+      attempts.push(attempt);
+      if (attempts.length === 1) return route.abort("connectionreset");
+      expect(lookups).toEqual([attempt]);
+      expect(body.version).toBe(previous.version);
+      const committed = await route.fetch();
+      expect(committed.ok()).toBe(true);
+      committedTools = committed.headers()["x-search-condition-tools"];
+      const repeated = await route.fetch();
+      expect(repeated.status()).toBe(409);
+      await route.fulfill({ response: repeated });
+    });
+
+    if (operation === "remove") {
+      await byName(page, "移除條件：2024 年").press("Enter");
+    } else {
+      await byName(page, "修改條件：2024 年").press("Enter");
+      await toolbar(page).getByLabel("起始年份").selectOption("2023");
+      await toolbar(page).getByLabel("結束年份").selectOption("2023");
+      await byName(page, "套用").press("Enter");
+    }
+    const retry = page.getByRole("button", { name: "重試這次搜尋" });
+    await expect(retry).toBeEnabled();
+    expect(attempts).toHaveLength(1);
+    expect(attempts[0]).toMatch(/^2:[a-f0-9]{32}$/);
+    expect(lookups).toEqual(attempts);
+    const reconciliation = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === "/api/session" &&
+        response.request().method() === "GET",
+    );
+    await retry.click();
+    const recovered = await reconciliation;
+    expect(recovered.status()).toBe(200);
+    expect(await recovered.headerValue("X-Search-Condition-Tools")).toBe(
+      committedTools,
+    );
+    const reply: Reply = await recovered.json();
+    expect(reply.version).toBe(previous.version + 1);
+    if (operation === "remove") {
+      expect(reply.result.state.time).toBeNull();
+      await expect(byName(page, "移除條件：2024 年")).toHaveCount(0);
+    } else {
+      expectTime(reply, "2023");
+      await expect(byName(page, "修改條件：2023 年")).toBeVisible();
+    }
+    await expect(retry).toHaveCount(0);
+    await expect(
+      page.getByRole("textbox", { name: "搜尋或追問" }),
+    ).toBeEnabled();
+    expect(attempts).toEqual([attempts[0], attempts[0]]);
+    expect(lookups).toEqual(attempts);
+  });
+}
+
+test("the toolbar combines flat format groups with one ordered time interval", async ({
+  page,
+}) => {
+  await firstSearch(page);
+  await byName(page, "時間").click();
+  await expect(byName(page, "套用")).toBeDisabled();
+  await expect(toolbar(page).getByRole("combobox")).toHaveCount(2);
+  await expect(toolbar(page).getByRole("checkbox")).toHaveCount(0);
+  await toolbar(page).getByLabel("起始年份").selectOption("2024");
+  await expect(
+    toolbar(page).getByLabel("結束年份").getByRole("option", { name: "2023" }),
+  ).toHaveAttribute("disabled", "");
+  expectTime(await setYears(page, "2024"), "2024");
+  await byName(page, "格式").click();
+  for (const name of ["CSV", "JSON"])
+    await toolbar(page).getByRole("checkbox", { name, exact: true }).check();
+  const result = await apply(page);
+  expectTime(result, "2024");
+  expectFormats(result, ["CSV", "JSON"], []);
+  const applied = page.getByRole("group", { name: "本輪搜尋條件" }).last();
+  await expect(applied.getByText("且", { exact: true })).toBeVisible();
+  await expect(byName(page, "修改條件：CSV 或 JSON")).toBeVisible();
+  await byName(page, "時間").click();
+  await expect(toolbar(page).getByRole("form")).toHaveAccessibleName(
+    "修改時間條件",
+  );
+  await expect(toolbar(page).getByLabel("起始年份")).toHaveValue("2024");
+  await byName(page, "格式").click();
+  await expect(toolbar(page).getByLabel("起始年份")).toHaveCount(0);
+  await toolbar(page)
+    .getByRole("combobox", { name: /^格式條件/ })
+    .selectOption("exclude");
+  await expect(
+    toolbar(page).getByRole("checkbox", { name: "CSV", exact: true }),
+  ).toHaveCount(0);
+});
+
+for (const [year, format] of [
+  ["2023", "PDF"],
+  ["2024", "CSV"],
+]) {
+  test(`paired time and format can be applied in one turn for ${year} ${format}`, async ({
+    page,
+  }) => {
+    await firstSearch(page);
+    const combined = await followUp(
+      page,
+      "同時查 2023 年的 PDF 和 2024 年的 CSV",
+    );
+    expect(combined.result.state.time).toEqual({ start: "2023", end: "2024" });
+    expectFormats(combined, ["PDF", "CSV"], []);
+    expect(combined.result.search?.cards.length).toBeGreaterThan(0);
+    await expect(
+      page.getByText(
+        /目前一次只能用一組條件.*PDF 或 CSV.*2023 年的 CSV.*2024 年的 PDF/,
+      ),
+    ).toBeVisible();
+    const latest = page.locator(".results").last();
+    await expect(latest.getByRole("button", { name: /^只看 20/ })).toHaveText([
+      "只看 2023 年 PDF",
+      "只看 2024 年 CSV",
+    ]);
+    if (year === "2023") await capture(page, "paired-options", latest);
+    const label = `只看 ${year} 年 ${format}`;
+    const button = latest.getByRole("button", { name: label });
+    const requests: unknown[] = [];
+    page.on("request", (request) => {
+      if (new URL(request.url()).pathname === "/api/turn")
+        requests.push(request.postDataJSON());
+    });
+    const selected = await turn(page, () => button.press("Enter"));
+    expect(selected.result.state.time).toEqual({ start: year, end: year });
+    expect(selected.result.search?.applied_conditions?.time).toMatchObject({
+      start: `${year}-01-01`,
+      end: `${year}-12-31`,
+    });
+    expectFormats(selected, [format], []);
+    expect(selected.condition_tools?.choices).toEqual([]);
+    expect(requests).toEqual([
+      expect.objectContaining({
+        version: combined.version,
+        edit: {
+          op: "choose",
+          id: combined.condition_tools?.choices.find(
+            (choice) => choice.label === label,
+          )?.id,
+        },
+      }),
+    ]);
+  });
+}
+
+test("the excluded year warning stays visible with the searched range", async ({
+  page,
+}) => {
+  await firstSearch(page);
+  await byName(page, "格式").click();
+  for (const name of ["CSV", "JSON"])
+    await toolbar(page).getByRole("checkbox", { name, exact: true }).check();
+  await apply(page);
+  await byName(page, "格式").click();
+  await toolbar(page)
+    .getByRole("combobox", { name: /^格式條件/ })
+    .selectOption("exclude");
+  await toolbar(page)
+    .getByRole("checkbox", { name: "PDF", exact: true })
+    .check();
+  await apply(page);
+  const result = await followUp(page, "2000–2010 但不要 2009");
+  expect(result.result.search?.applied_conditions?.time).toMatchObject({
+    start: "2000-01-01",
+    end: "2010-12-31",
+  });
+  expectFormats(result, ["CSV", "JSON"], ["PDF"]);
+  await expect(page.getByText(/無法排除單一年份.*涵蓋 2009 年/)).toBeVisible();
+  await expect(byName(page, "修改條件：2000～2010 年")).toBeVisible();
+  await expect(byName(page, "修改條件：CSV 或 JSON")).toBeVisible();
+  await expect(byName(page, "修改條件：不含 PDF")).toBeVisible();
+  await capture(page, "year-exclusion", page.locator(".results").last());
+});
+
+async function capture(page: Page, name: string, region: Locator) {
+  await page.evaluate(() => document.fonts.ready);
+  await region.screenshot({
+    path: `${output}/conditions-${name}.png`,
+    animations: "disabled",
+  });
+}
+
+for (const [device, viewport] of Object.entries({
+  desktop: { width: 1280, height: 900 },
+  mobile: { width: 360, height: 800 },
+})) {
+  for (const colorScheme of ["light", "dark"] as const) {
+    test(`condition tools and zero-result suggestions on ${device} in ${colorScheme}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize(viewport);
+      await page.emulateMedia({ colorScheme });
+      await firstSearch(page);
+      await byName(page, "格式").click();
+      await toolbar(page)
+        .getByRole("checkbox", { name: "CSV", exact: true })
+        .check();
+      await apply(page);
+      await expect(byName(page, "移除條件：CSV")).toBeVisible();
+      const prefix = `${device}-${colorScheme}`;
+      await capture(page, `${prefix}-results`, page.locator(".results").last());
+      await byName(page, "時間").press("Enter");
+      await setYears(page, "2090");
+      await expect(relax(page)).toContainText("沒有找到符合的資料，可以試試：");
+      await expect(relax(page).getByRole("button")).toHaveText([
+        "不限年份",
+        "移除 CSV 條件",
+      ]);
+      const [time, format] = await Promise.all([
+        byName(page, "時間").boundingBox(),
+        byName(page, "格式").boundingBox(),
+      ]);
+      expect(format?.y).toBe(time?.y);
+      const chipMetrics = await toolbar(page)
+        .locator(".condition-chip")
+        .evaluateAll((chips) =>
+          chips.map((chip) => [
+            getComputedStyle(chip).fontSize,
+            chip.getBoundingClientRect().height,
+          ]),
+        );
+      expect(chipMetrics).toHaveLength(3);
+      expect(new Set(chipMetrics.map((metric) => metric.join("/"))).size).toBe(
+        1,
+      );
+      await byName(page, "修改條件：2090 年").press("Enter");
+      const editor = toolbar(page).getByRole("form");
+      const start = editor.getByLabel("起始年份");
+      await expect(start).toBeFocused();
+      await expect(start).toHaveCSS("outline-width", "2px");
+      await expect(editor.getByLabel("結束年份")).toHaveCSS(
+        "outline-style",
+        "none",
+      );
+      await expect(editor).toHaveCSS("outline-style", "none");
+      await expect(editor).toHaveCSS("border-width", "1px");
+      await expect(editor).toHaveCSS("box-shadow", "none");
+      for (const label of await editor.locator("label").all())
+        await expect(label).toHaveCSS("column-gap", "8px");
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth),
+      ).toBeLessThanOrEqual(viewport.width);
+      const audit = await new AxeBuilder({ page })
+        .include(".results:last-of-type")
+        .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+        .analyze();
+      expect(audit.violations).toEqual([]);
+      await capture(page, `${prefix}-empty`, page.locator(".results").last());
+      if (device === "mobile") {
+        await byName(page, "格式").scrollIntoViewIfNeeded();
+        await capture(page, `${prefix}-scroll`, toolbar(page));
+      }
+    });
+  }
+}

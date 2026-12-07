@@ -72,6 +72,7 @@ export type TurnResult = {
   revision: string;
   timing_ms: Record<string, number>;
   notices?: string[];
+  condition_warning?: string;
   search: null | {
     cards: Card[];
     filter_scope: "none" | "index_prefilter";
@@ -141,7 +142,37 @@ export type Access = {
   can_search: true;
   limits: { turns: number | null; window_seconds: number | null };
 };
+const conditionGroups = [
+  "time",
+  "formats_include",
+  "formats_exclude",
+  "extensions_include",
+  "extensions_exclude",
+] as const;
+
+export type ConditionGroup = (typeof conditionGroups)[number];
+export type ConditionTools = {
+  ids: Partial<Record<ConditionGroup, string>>;
+  choices?: { id: string; label: string }[];
+  formats: string[];
+  max_formats: number;
+  min_year: number;
+  max_year: number;
+};
+
+export type ConditionValue =
+  | { group: "time"; start_year: number | null; end_year: number | null }
+  | { group: "formats_include"; mode: "any" | "all"; values: string[] }
+  | { group: "formats_exclude"; values: string[] };
+
+export type ConditionEdit =
+  | { op: "remove"; id: string }
+  | { op: "update"; id: string; value: ConditionValue }
+  | { op: "add"; value: ConditionValue }
+  | { op: "choose"; id: string };
+
 export type Reply = {
+  condition_tools?: ConditionTools | null;
   trace?: TraceStatus;
   version: number;
   result: TurnResult;
@@ -152,8 +183,7 @@ export type Reply = {
   };
 };
 
-export type TurnSubmission = {
-  query: string;
+export type TurnSubmission = ({ query: string } | { edit: ConditionEdit }) & {
   top_k: number;
   timezone: string;
   version: number;
@@ -367,6 +397,8 @@ function result(value: unknown): boolean {
       (timing) => typeof timing === "number" && Number.isFinite(timing),
     ) &&
     (value.notices === undefined || strings(value.notices)) &&
+    (value.condition_warning === undefined ||
+      typeof value.condition_warning === "string") &&
     (value.search === null ||
       (record(value.search) &&
         typeof value.timing_ms.total === "number" &&
@@ -451,6 +483,43 @@ export function decodeSession(value: unknown): Session {
   return value as Session;
 }
 
+function conditionId(value: unknown): boolean {
+  return typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
+}
+
+function conditionTools(value: unknown): boolean {
+  return (
+    record(value) &&
+    record(value.ids) &&
+    Object.entries(value.ids).every(
+      ([group, id]) =>
+        conditionGroups.some((candidate) => group === candidate) &&
+        conditionId(id),
+    ) &&
+    (value.choices === undefined ||
+      (Array.isArray(value.choices) &&
+        value.choices.length <= 4 &&
+        value.choices.every(
+          (choice) =>
+            record(choice) &&
+            conditionId(choice.id) &&
+            typeof choice.label === "string",
+        ))) &&
+    strings(value.formats) &&
+    typeof value.max_formats === "number" &&
+    Number.isInteger(value.max_formats) &&
+    value.max_formats > 0 &&
+    value.max_formats <= value.formats.length &&
+    typeof value.min_year === "number" &&
+    typeof value.max_year === "number" &&
+    Number.isInteger(value.min_year) &&
+    Number.isInteger(value.max_year) &&
+    value.min_year > 0 &&
+    value.max_year >= value.min_year &&
+    value.max_year - value.min_year <= 500
+  );
+}
+
 export function decodeReply(value: unknown, session: Session): Reply {
   if (
     !record(value) ||
@@ -459,7 +528,8 @@ export function decodeReply(value: unknown, session: Session): Reply {
     !record(value.context_used) ||
     typeof value.context_used.reference_date !== "string" ||
     typeof value.context_used.timezone !== "string" ||
-    !result(value.result)
+    !result(value.result) ||
+    (value.condition_tools != null && !conditionTools(value.condition_tools))
   )
     throw new Error("invalid_turn_response");
   optionalTrace(value);
@@ -644,6 +714,16 @@ export function classifySearchError(
           message: "服務正在處理其他搜尋。這次沒有修改條件，請稍後再送出。",
         };
       case 422:
+        if (error.code === "invalid_condition_id")
+          return {
+            recovery: "reset",
+            message: "條件已變更或失效，請開始新搜尋。",
+          };
+        if (error.code === "invalid_condition_edit")
+          return {
+            recovery: "retry",
+            message: "無法套用這組條件。請重新選擇年份或格式。",
+          };
         return {
           recovery: "retry",
           message: "輸入格式無法處理，請調整問題後再試。",
@@ -831,8 +911,13 @@ export async function requestAccess(): Promise<Access> {
 }
 
 async function readTurn(response: Response): Promise<TurnResponse> {
+  const reply: unknown = await response.json();
+  const tools = response.headers.get("X-Search-Condition-Tools");
   return {
-    reply: await response.json(),
+    reply:
+      tools && record(reply)
+        ? { ...reply, condition_tools: JSON.parse(tools) }
+        : reply,
     revision: response.headers.get("X-BFF-Revision"),
   };
 }

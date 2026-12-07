@@ -142,9 +142,10 @@ test("shows one disclosure for omitted conditions and none for applied filters",
       reply: {
         notices: [
           "未套用的條件：英文。目前不支援依語言篩選，結果可能包含其他語言。",
-          "未套用的條件：排除台北市。目前不支援排除地點，結果可能包含這些地點。",
-          "未套用的條件：偏好測站資料。偏好未作為篩選條件，可在資料集頁面確認。" +
+          "未套用的條件：排除台北市、排除新北市。目前不支援排除地點，結果可能包含這些地點。" +
             "未套用的條件：PDF。",
+          "未套用的條件：偏好測站資料。偏好未作為篩選條件，可在資料集頁面確認。" +
+            "未套用的條件：JSON。",
         ],
       },
     },
@@ -169,7 +170,7 @@ test("shows one disclosure for omitted conditions and none for applied filters",
   await expect(notice(page)).toHaveCount(1);
   const summary = notice(page).locator("summary");
   await expect(notice(page).locator(".condition-caption")).toHaveText(
-    "未套用：英文、排除台北市、偏好測站資料、PDF",
+    "未套用：英文、PDF、偏好測站資料、JSON",
   );
   await expect(
     latest(page).locator(".condition-chip > [aria-hidden]"),
@@ -180,9 +181,17 @@ test("shows one disclosure for omitted conditions and none for applied filters",
   await expect(notice(page).locator(".calendar-note")).toHaveText([
     /目前不支援依語言篩選/,
     /結果可能包含這些地點/,
-    /未套用的條件：PDF/,
+    /未套用的條件：JSON/,
   ]);
   await expect(latest(page).getByText("至少列有 CSV")).toBeVisible();
+  await latest(page)
+    .getByRole("button", { name: "清除未套用提示：排除台北市、排除新北市" })
+    .click();
+  await expect(notice(page).locator(".calendar-note")).toHaveText([
+    /目前不支援依語言篩選/,
+    "未套用的條件：PDF。",
+    /未套用的條件：JSON/,
+  ]);
 
   await ask(page, "literal");
   const longCaption = notice(page).locator(".condition-caption");

@@ -6,7 +6,13 @@ import hmac
 import secrets
 import time
 
-from search.api.conversation.contract import OverviewRequest, SearchState
+from search.api.conversation.contract import (
+    ConditionChoice,
+    OverviewRequest,
+    SearchState,
+    removable_conditions,
+)
+from search.api.retrieval.schemas import RetrievalText
 from search.api.shared.admission import SESSION_TTL_SECONDS, ScoreSession
 from search.api.shared.schemas import StrictModel
 from search.web.session_limits import SESSION_CAPACITY
@@ -30,6 +36,8 @@ class Session:
     owner: str | None = None
     state: SearchState = field(default_factory=SearchState)
     pending: str | None = None
+    condition_choices: list[ConditionChoice] = field(default_factory=list)
+    retrieval_text: RetrievalText | None = None
     version: int = 0
     busy: bool = False
     capture_enabled: bool = False
@@ -173,6 +181,23 @@ class Sessions:
             if session.owner is None
             else "owner:" + session.owner
         )
+
+    def condition_ids(self, session):
+        """Bind each committed group to this session and turn."""
+        return {
+            group: self._digest(
+                f"condition:{session.client}:{session.version}:{group}"
+            )
+            for group in removable_conditions(session.state)
+        }
+
+    def condition_choice_ids(self, session):
+        return {
+            self._digest(
+                f"condition-choice:{session.client}:{session.version}:{index}"
+            ): choice
+            for index, choice in enumerate(session.condition_choices)
+        }
 
     def network_key(self, network):
         """Return the API's opaque key for an entrance network, or None."""

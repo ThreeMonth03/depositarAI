@@ -723,10 +723,11 @@ class APIScriptTests(unittest.TestCase):
                 9,
                 10,
                 11,
-                13,
+                12,
+                CONVERSATION_CONTRACT_VERSION + 1,
                 -1,
-                "12",
-                12.0,
+                str(CONVERSATION_CONTRACT_VERSION),
+                float(CONVERSATION_CONTRACT_VERSION),
                 PRIVATE,
             )
         )

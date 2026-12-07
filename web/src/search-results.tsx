@@ -1,6 +1,8 @@
 import { Fragment, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { safeDatasetUrl } from "./api";
+import { ConditionGuidance, ConditionToolbar } from "./condition-tools";
+import type { ConditionChip } from "./condition-tools";
 import { ResultExportError, serializeResultExport } from "./search/export";
 import type { ResultExportSnapshot } from "./search/export";
 import type { OverviewView } from "./search/session";
@@ -8,6 +10,8 @@ import { conditionsApplied, weakFrom } from "./search/summary";
 import type {
   Card,
   ConditionField,
+  ConditionTools,
+  ConditionEdit,
   ExtensionCondition,
   FormatCondition,
   ResourceContext,
@@ -117,9 +121,9 @@ function formatParts({ mode, include, exclude }: FormatCondition): string[] {
 function formatChip({ mode, include, exclude }: FormatCondition): string {
   return [
     ...(include.length > 0
-      ? [include.join(mode === "all" ? " + " : " / ")]
+      ? [include.join(mode === "all" ? " 且 " : " 或 ")]
       : []),
-    ...(exclude.length > 0 ? [`不含 ${exclude.join("、")}`] : []),
+    ...(exclude.length > 0 ? [`不含 ${exclude.join(" 或 ")}`] : []),
   ].join(" · ");
 }
 
@@ -147,10 +151,50 @@ function extensionParts({
 function extensionChip({ mode, include, exclude }: ExtensionCondition): string {
   return [
     ...(include.length > 0
-      ? [`副檔名 ${dotted(include, mode === "all" ? " + " : " / ")}`]
+      ? [`副檔名 ${dotted(include, mode === "all" ? " 且 " : " 或 ")}`]
       : []),
-    ...(exclude.length > 0 ? [`不含 ${dotted(exclude, "、")}`] : []),
+    ...(exclude.length > 0 ? [`不含 ${dotted(exclude, " 或 ")}`] : []),
   ].join(" · ");
+}
+
+function committedChips(state: SearchState): ConditionChip[] {
+  const chips: ConditionChip[] = [];
+  if (state.time && (state.time.start || state.time.end)) {
+    const time = {
+      ...state.time,
+      field: "data_coverage",
+      relation: "overlaps",
+      endpoints: "inclusive",
+    } as const;
+    const [chip] = appliedChips({
+      time,
+      formats: null,
+      extensions: null,
+      place: null,
+    });
+    chips.push({ group: "time", ...chip });
+  }
+  for (const group of ["formats", "extensions"] as const) {
+    const filter = state[group];
+    if (!filter) continue;
+    const [parts, label] =
+      group === "formats"
+        ? [formatParts, formatChip]
+        : [extensionParts, extensionChip];
+    for (const side of ["include", "exclude"] as const) {
+      if (filter[side].length === 0) continue;
+      const each = {
+        ...filter,
+        [side === "include" ? "exclude" : "include"]: [],
+      };
+      chips.push({
+        group: `${group}_${side}`,
+        label: label(each),
+        descriptions: parts(each),
+      });
+    }
+  }
+  return chips;
 }
 
 const CONDITION_NAMES: Record<ConditionField, string> = {
@@ -244,7 +288,7 @@ function stateParts({
   ];
 }
 
-// The v12 wire carries localized notices. Read only their condition labels,
+// The wire carries localized notices. Read only their condition labels,
 // including when a notice contains several sentences to fit the response limit.
 function omittedConditionNames(result: TurnResult): string[] {
   const names = new Set<string>();
@@ -289,6 +333,62 @@ function conditionCaption(
 }
 
 const UNKNOWN_CONDITIONS_CAPTION = "本輪條件套用狀態未確認";
+
+const PLACE_EXCLUSION_NOTICE =
+  /未套用的條件：(排除[^。]+)。(目前不支援排除地點，結果可能包含這些地點。)/g;
+
+function ResultNotices({
+  result,
+  unconfirmed,
+}: {
+  result: TurnResult;
+  unconfirmed: boolean;
+}) {
+  const [dismissed, setDismissed] = useState(false);
+  const places = new Set<string>();
+  const notices = (result.notices ?? [])
+    .map((notice) =>
+      notice.replace(
+        PLACE_EXCLUSION_NOTICE,
+        (_notice, labels: string, reason: string) => {
+          labels.split("、").forEach((label) => places.add(label));
+          return dismissed ? "" : reason;
+        },
+      ),
+    )
+    .filter(Boolean);
+  const label = [...places].join("、");
+
+  return (
+    <>
+      {label && !dismissed && (
+        <div className="conditions place-exclusion-notice">
+          <span className="condition-chip condition-control">
+            未套用：{label}
+            <button
+              className="condition-remove"
+              type="button"
+              aria-label={`清除未套用提示：${label}`}
+              onClick={(event) => {
+                const results = event.currentTarget.closest(".results");
+                const target =
+                  results?.querySelector<HTMLElement>(".condition-tools") ??
+                  results
+                    ?.closest(".previous-results")
+                    ?.querySelector("summary");
+                target?.focus();
+                setDismissed(true);
+              }}
+            >
+              ×
+            </button>
+          </span>
+        </div>
+      )}
+      <AboutResult result={{ ...result, notices }} unconfirmed={unconfirmed} />
+    </>
+  );
+}
 
 function AboutResult({
   result,
@@ -733,6 +833,7 @@ export function Results({
   onRetryOverview,
   showOverviewNote = false,
   controls,
+  conditionEditor,
 }: {
   result: TurnResult;
   exportSnapshot?: ResultExportSnapshot | null;
@@ -742,6 +843,12 @@ export function Results({
   onRetryOverview?: () => void;
   showOverviewNote?: boolean;
   controls?: ReactNode;
+  conditionEditor?: {
+    state: SearchState;
+    tools: ConditionTools;
+    disabled: boolean;
+    onEdit: (edit: ConditionEdit, label: string) => void;
+  };
 }) {
   if (!result.search) return null;
   const { cards } = result.search;
@@ -753,6 +860,17 @@ export function Results({
     cards.length > 0 &&
     cards.every((item) => item.condition_status !== "match");
   const chips = grouped ? appliedChips(grouped) : [];
+  const activeChips = conditionEditor
+    ? committedChips(conditionEditor.state).filter(
+        ({ group }) => conditionEditor.tools.ids[group],
+      )
+    : [];
+  const describe = (items: { descriptions: string[] }[]) =>
+    items.flatMap(({ descriptions }) => descriptions).join("；");
+  const hasAppliedChips = chips.length > 0;
+  const showAppliedChips =
+    hasAppliedChips &&
+    (!conditionEditor || describe(chips) !== describe(activeChips));
   const topic = result.status === "ok" ? result.state.topic : null;
   const card = (item: Card, index: number, level?: 4) => (
     <ResultCard
@@ -802,7 +920,7 @@ export function Results({
               {(result.timing_ms.total / 1000).toFixed(1)} 秒
             </span>
           </span>
-          {topic && chips.length === 0 && (
+          {topic && !conditionEditor && !showAppliedChips && (
             <span className="search-topic">主題：{topic}</span>
           )}
         </div>
@@ -816,9 +934,15 @@ export function Results({
           )}
         </div>
       </div>
-      {chips.length > 0 && (
+      {result.condition_warning && (
+        <ConditionGuidance
+          warning={result.condition_warning}
+          editor={conditionEditor}
+        />
+      )}
+      {showAppliedChips && (
         <div className="conditions" role="group" aria-label="本輪搜尋條件">
-          {topic && (
+          {topic && !conditionEditor && (
             <span className="condition-chip search-topic">
               <span className="sr-only">主題：</span>
               {topic}
@@ -840,7 +964,21 @@ export function Results({
           ))}
         </div>
       )}
-      <AboutResult result={result} unconfirmed={unconfirmed} />
+      {conditionEditor && (
+        <ConditionToolbar
+          {...conditionEditor}
+          chips={activeChips}
+          topic={topic}
+          applied={hasAppliedChips && !showAppliedChips}
+          suggest={
+            result.status === "ok" &&
+            cards.length === 0 &&
+            hasAppliedChips &&
+            !showAppliedChips
+          }
+        />
+      )}
+      <ResultNotices result={result} unconfirmed={unconfirmed} />
       {tier(0, weak ?? cards.length)}
       {weak !== null && (
         <WeakResults count={cards.length - weak}>

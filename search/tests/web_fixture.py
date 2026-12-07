@@ -19,6 +19,7 @@ from search.tests.fixtures import (
     PLAN,
     include,
     ranked_with_digests,
+    report,
 )
 from search.web.app import create_app as website_app
 from search.web.upstream import WebSettings
@@ -149,6 +150,10 @@ class Backend(ConversationFixture):
             )
         if operation == "conversation_plan" and _relevance_plan(payload):
             return _relevance_plan(payload)
+        if operation == "retrieve":
+            conditions = payload["conditions"]
+            if (conditions.get("time") or {}).get("start") == "2090-01-01":
+                return report(payload["query"], 0, conditions=conditions)
         if operation == "conversation_overview":
             return _overview(payload)
         if operation == "scope":

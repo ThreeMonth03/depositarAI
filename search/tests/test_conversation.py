@@ -1405,7 +1405,7 @@ class ConversationHTTPTests(unittest.TestCase):
         )
         self.assertFalse(version["persistent_memory"])
         self.assertFalse(version["generated_answers"])
-        self.assertEqual(version["conversation_contract_version"], 12)
+        self.assertEqual(version["conversation_contract_version"], 14)
 
     def test_ready_failure_does_not_echo_or_become_cached_success(self):
         self.backend.fail = "ready"
@@ -2425,12 +2425,6 @@ class ConversationHTTPTests(unittest.TestCase):
         self.backend.plan = clarified
         for query, decision, plan_calls, reason in (
             (
-                "找不是台北的空氣品質資料，2020 年的 CSV 或 2023 年的 PDF",
-                "search",
-                0,
-                "unsupported_condition",
-            ),
-            (
                 "找不是台北的空氣品質資料，或是 2020 年以後的",
                 "search",
                 1,
@@ -2441,12 +2435,6 @@ class ConversationHTTPTests(unittest.TestCase):
                 "unsafe",
                 0,
                 "unsafe",
-            ),
-            (
-                "找空氣品質資料（不含台北），2020 年的 CSV 或 2023 年的 PDF",
-                "search",
-                0,
-                "unsupported_condition",
             ),
             (
                 "找空氣品質資料（不含台北），或是 2020 年以後的",
@@ -3402,43 +3390,117 @@ class ConversationHTTPTests(unittest.TestCase):
             (value["plan"]["action"], value["plan"]["reason"]),
         )
 
-    def test_cross_field_alternatives_cannot_be_flattened(self):
-        state = SearchState(
-            topic="河川",
-            time={"start": "2022", "end": "2022"},
-            formats=format_state(["PDF"]),
-        ).model_dump()
-        self.backend.plan = {
-            **PLAN,
-            "topic": "水質 空氣品質",
-            "formats": include("CSV", "JSON"),
-        }
+    def test_cross_field_alternatives_search_the_enclosing_conditions(self):
+        cases = (
+            "同時查 2023 年的 PDF 和 2024 年的 CSV",
+            "2023 PDF 水質或 2024 CSV 空氣品質",
+            "Find 2023 PDF water data, or 2024 CSV air data.",
+            "找 2023 年的水質資料，PDF 或 2024 年的 CSV",
+            "找民國 112 年的 PDF 還是民國 113 年的 CSV 水質資料",
+        )
+        for query in cases:
+            with self.subTest(query=query):
+                self.backend.calls.clear()
+                value, _ = self.turn_with_model(
+                    {
+                        "action": "clarify",
+                        "topic": None,
+                        "time": "keep",
+                        "formats": "keep",
+                        "extensions": "keep",
+                        "reason": "unsupported_condition",
+                    },
+                    query=query,
+                    state={"topic": "河川"},
+                )
+                self.assertEqual("ok", value["status"], value)
+                self.assertIn(
+                    "目前一次只能用一組條件", value["condition_warning"]
+                )
+                self.assertIn("PDF 或 CSV", value["condition_warning"])
+                self.assertEqual(
+                    [
+                        {"format": kind, "time": {"start": year, "end": year}}
+                        for year, kind in (("2023", "PDF"), ("2024", "CSV"))
+                    ],
+                    value["condition_choices"],
+                )
+                self.assertEqual(
+                    [
+                        {
+                            "time": {
+                                "start": "2023-01-01",
+                                "end": "2024-12-31",
+                            },
+                            "formats": format_state(["PDF", "CSV"]),
+                        }
+                    ],
+                    [
+                        p["conditions"]
+                        for op, p, _ in self.backend.calls
+                        if op == "retrieve"
+                    ],
+                )
+
+    def test_mixed_alternatives_only_offer_choices_when_pairs_are_grounded(
+        self,
+    ):
+        cases = (
+            ("找 2020 年的 .abc123 或 2023 年的 .def456 水質資料", 0),
+            ("找 2020 年的水質資料副檔名 abc123，或 2023 年副檔名 def456", 0),
+            ("找 2020 年第一季的 CSV 水質，或找 2020 年第二季的 JSON 水質", 2),
+            ("找 2020 年的 CSV 或 JSON 或 2023 年的 PDF 水質資料", 0),
+            ("找 2020 年的 CSV，或 2023 年，或 PDF 的水質資料", 0),
+            ("找 2020 年的 CSV 或 2023 年不含 PDF 的水質資料", 0),
+            ("2010 年到 2015 年的 CSV 或是 2010 年到 2017 年的 PDF", 2),
+            ("近三年的 CSV 或者是近五年的 PDF 水質資料", 0),
+        )
+        for query, choice_count in cases:
+            with self.subTest(query=query):
+                self.backend.plan = {**PLAN, "topic": "水質"}
+                reply = self.send(query=query).json()
+                self.assertEqual("ok", reply["status"], reply)
+                self.assertIn(
+                    "目前一次只能用一組條件", reply["condition_warning"]
+                )
+                self.assertEqual(
+                    choice_count, len(reply.get("condition_choices", []))
+                )
+                if "不含 PDF" in query:
+                    self.assertIsNone(reply["state"]["formats"])
+
+    def test_time_range_excluding_one_year_searches_the_range_with_a_warning(
+        self,
+    ):
         for query in (
-            "2020 CSV 水質或 2021 JSON 空氣品質",
-            "2020 年的 CSV 或 2023 年的 PDF",
-            "找 2020 年的 CSV 或 2023 年的 PDF",
-            "Find 2020 CSV water data, or 2021 JSON air data.",
-            "找 2020 年的水質資料，CSV 或 2023 年的 PDF",
-            "找 2020 年的 .abc123 或 2023 年的 .def456 水質資料",
-            "找 2020 年的水質資料副檔名 abc123，或 2023 年副檔名 def456",
-            "找 2020 年第一季的 CSV 水質，或找 2020 年第二季的 JSON 水質",
-            "找民國 109 年的 CSV 還是民國 112 年的 PDF 水質資料",
-            "找 2020 年的 CSV 或 JSON 或 2023 年的 PDF 水質資料",
-            "找 2020 年的 CSV，或 2023 年，或 PDF 的水質資料",
-            "2010 年到 2015 年的 CSV 或是 2010 年到 2017 年的 PDF",
-            "近三年的 CSV 或者是近五年的 PDF 水質資料",
+            "2000–2010 但不要 2009",
+            "找 2000–2010 但不要 2009 的氣候資料",
         ):
             with self.subTest(query=query):
                 self.backend.calls.clear()
-                answer = self.send(query=query, state=state)
-                self.assertEqual(200, answer.status_code)
-                value = answer.json()
-                self.assertEqual("clarification_required", value["status"])
-                self.assertEqual("unsupported_condition", value["reason"])
-                self.assertEqual(state, value["state"])
-                self.assertIsNone(value["search"])
+                value, _ = self.turn_with_model(
+                    {
+                        "action": "refine",
+                        "topic": None,
+                        "time": "keep",
+                        "formats": "keep",
+                        "extensions": "keep",
+                        "reason": "none",
+                    },
+                    query=query,
+                    state={"topic": "氣候"},
+                )
+                self.assertEqual("ok", value["status"], value)
+                self.assertIn("無法排除單一年份", value["condition_warning"])
+                self.assertIn("涵蓋 2009 年", value["condition_warning"])
+                self.assertNotIn("condition_choices", value)
                 self.assertEqual(
-                    ["scope"], [op for op, _, _ in self.backend.calls]
+                    [{"time": {"start": "2000-01-01", "end": "2010-12-31"}}],
+                    [
+                        p["conditions"]
+                        for op, p, _ in self.backend.calls
+                        if op == "retrieve"
+                    ],
                 )
 
     def test_partial_reply_cannot_choose_a_cross_field_branch(self):
@@ -3516,7 +3578,14 @@ class ConversationHTTPTests(unittest.TestCase):
         )
         union = include("CSV", "PDF")
         cases = (
-            (alternatives, None, "keep", None, union, None),
+            (
+                alternatives,
+                None,
+                "keep",
+                None,
+                union,
+                ("2020-01-01", "2023-12-31"),
+            ),
             ("CSV 就好", alternatives, "keep", None, include("CSV"), None),
             ("不限時間", alternatives, "clear", None, "keep", None),
             (
@@ -4895,6 +4964,72 @@ class ChineseTopicTests(unittest.TestCase):
         self.assertEqual([], self.translated())
         self.assertEqual("珊瑚礁", value["plan"]["topic_zh"])
 
+    def assert_year_edit_preserves_text(self, previous, alternates, ranked):
+        first = next(p for op, p, _ in self.backend.calls if op == "retrieve")
+        self.assertEqual(alternates, first.get("alternates"))
+        self.assertEqual(ranked, self.ranked())
+        self.backend.calls.clear()
+        response = self.http.client.post(
+            "/v1/turn",
+            headers=self.http.headers,
+            json={
+                "state": previous["state"],
+                "retrieval_text": previous["retrieval_text"],
+                "edit": {
+                    "op": "add",
+                    "value": {
+                        "group": "time",
+                        "start_year": 2024,
+                        "end_year": 2024,
+                    },
+                },
+            },
+        )
+        self.assertEqual(200, response.status_code, response.text)
+        year = {"start": "2024-01-01", "end": "2024-12-31"}
+        result = response.json()
+        self.assertEqual("ok", result["status"])
+        self.assertEqual({**previous["state"], "time": year}, result["state"])
+        (edited,) = [p for op, p, _ in self.backend.calls if op == "retrieve"]
+        self.assertEqual(
+            {**first, "conditions": {**first["conditions"], "time": year}},
+            edited,
+        )
+        self.assertEqual(ranked, self.ranked())
+        operations = [op for op, _, _ in self.backend.calls]
+        for model in ("scope", "conversation_plan", "conversation_translate"):
+            self.assertEqual(0, operations.count(model))
+
+    def test_year_edit_preserves_the_planners_chinese_search_term(self):
+        self.backend.plan = {
+            **PLAN,
+            "topic": "coral reef",
+            "topic_zh": "珊瑚礁",
+        }
+        first = self.turn(query="coral reef data")
+        self.assertEqual([], self.translated())
+        self.assert_year_edit_preserves_text(first, ["珊瑚礁"], ["珊瑚礁"])
+
+    def test_year_edit_preserves_omitted_translation_with_a_warm_cache(self):
+        self.backend.plan = {**PLAN, "topic": "河川水質"}
+        self.backend.english = {"topic_en": ["river water quality"]}
+        fixture = self.backend.call
+
+        async def call(operation, payload, timeout):
+            value = await fixture(operation, payload, timeout)
+            if operation == "retrieve":
+                value["results"][0].update(
+                    title="River water quality", notes="Water samples", tags=[]
+                )
+            return value
+
+        self.backend.call = call
+        self.turn(query="河川水質")
+        self.assertEqual([["river water quality"]], self.retrieved())
+        self.assertIn("river water quality", self.ranked())
+        first = self.turn(query="河川水質，只要英文資料")
+        self.assert_year_edit_preserves_text(first, None, ["河川水質"])
+
     def retrieved(self):
         return [
             payload.get("alternates")
@@ -5175,3 +5310,174 @@ class TranslationWorkerTests(unittest.TestCase):
                 ),
             )
         transport.assert_called_once_with("answer", keep_alive=-1)
+
+
+class ConditionEditHTTPTests(unittest.TestCase):
+    def setUp(self):
+        self.api = ConversationHTTPFixture(self)
+        self.state = SearchState(
+            topic="氣候",
+            time={"start": "2022-01-01", "end": "2024-12-31"},
+            formats={"mode": "all", "include": ["CSV", "PDF"]},
+            extensions={"exclude": ["rar"]},
+        ).model_dump()
+
+    def edit(self, edit):
+        self.api.backend.calls.clear()
+        return self.api.client.post(
+            "/v1/turn",
+            headers=self.api.headers,
+            json={"state": self.state, "edit": edit},
+        )
+
+    def assert_search(self, edit, **conditions):
+        expected = {**self.state, **conditions}
+        response = self.edit(edit)
+        self.assertEqual(200, response.status_code, response.text)
+        result = response.json()
+        self.assertEqual("ok", result["status"])
+        self.assertEqual(expected, result["state"])
+        operations = [name for name, _, _ in self.api.backend.calls]
+        for model in ("scope", "conversation_plan", "conversation_translate"):
+            self.assertEqual(0, operations.count(model))
+        (retrieval,) = [
+            payload
+            for name, payload, _ in self.api.backend.calls
+            if name == "retrieve"
+        ]
+        self.assertEqual(self.state["topic"], retrieval["query"])
+        self.assertEqual(
+            {
+                key: value
+                for key, value in expected.items()
+                if key in {"time", "formats", "extensions"} and value
+            },
+            retrieval["conditions"],
+        )
+
+    def test_remove_and_modify_time_preserve_other_conditions(self):
+        self.assert_search({"op": "remove", "group": "time"}, time=None)
+        self.assert_search(
+            {
+                "op": "update",
+                "value": {
+                    "group": "time",
+                    "start_year": 2023,
+                    "end_year": None,
+                },
+            },
+            time={"start": "2023-01-01", "end": None},
+        )
+
+    def test_add_time_with_open_start(self):
+        self.state["time"] = None
+        self.assert_search(
+            {
+                "op": "add",
+                "value": {
+                    "group": "time",
+                    "start_year": None,
+                    "end_year": 2024,
+                },
+            },
+            time={"start": None, "end": "2024-12-31"},
+        )
+
+    def test_add_edit_and_remove_format_groups_preserve_their_counterpart(
+        self,
+    ):
+        self.assert_search(
+            {
+                "op": "add",
+                "value": {
+                    "group": "formats_include",
+                    "mode": "any",
+                    "values": ["JSON"],
+                },
+            },
+            formats=format_state(["CSV", "PDF", "JSON"], mode="all"),
+        )
+        self.assert_search(
+            {
+                "op": "update",
+                "value": {
+                    "group": "formats_include",
+                    "mode": "any",
+                    "values": ["XLSX"],
+                },
+            },
+            formats=format_state(["XLSX"]),
+        )
+        self.assert_search(
+            {
+                "op": "add",
+                "value": {
+                    "group": "formats_exclude",
+                    "values": ["ZIP"],
+                },
+            },
+            formats=format_state(["CSV", "PDF"], mode="all", exclude=["ZIP"]),
+        )
+        self.state["formats"]["exclude"] = ["ZIP"]
+        self.assert_search(
+            {
+                "op": "update",
+                "value": {
+                    "group": "formats_exclude",
+                    "values": ["SHP", "JPEG"],
+                },
+            },
+            formats=format_state(
+                ["CSV", "PDF"], mode="all", exclude=["SHP", "JPEG"]
+            ),
+        )
+        self.assert_search(
+            {"op": "remove", "group": "formats_include"},
+            formats=format_state(exclude=["ZIP"]),
+        )
+        self.assert_search(
+            {"op": "remove", "group": "formats_exclude"},
+            formats=format_state(["CSV", "PDF"], mode="all"),
+        )
+        self.assert_search(
+            {"op": "remove", "group": "extensions_exclude"}, extensions=None
+        )
+
+    def test_invalid_or_conflicting_values_fail_before_retrieval(self):
+        cases = (
+            {"op": "remove", "group": "formats_exclude"},
+            {
+                "op": "add",
+                "value": {"group": "formats_exclude", "values": ["CSV"]},
+            },
+            {
+                "op": "add",
+                "value": {"group": "formats_exclude", "values": ["HTML"]},
+            },
+            {
+                "op": "update",
+                "value": {
+                    "group": "time",
+                    "start_year": 2025,
+                    "end_year": 2024,
+                },
+            },
+            {
+                "op": "update",
+                "value": {
+                    "group": "time",
+                    "start_year": None,
+                    "end_year": 2101,
+                },
+            },
+        )
+        for edit in cases:
+            with self.subTest(edit=edit):
+                self.assertEqual(422, self.edit(edit).status_code)
+                self.assertEqual([], self.api.backend.calls)
+
+    def test_retrieval_failure_keeps_previous_state(self):
+        self.api.backend.fail = "retrieve"
+        response = self.edit({"op": "remove", "group": "time"})
+        self.assertEqual("unavailable", response.json()["status"])
+        self.assertEqual(self.state, response.json()["state"])

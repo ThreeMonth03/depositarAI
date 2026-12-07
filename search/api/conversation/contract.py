@@ -3,6 +3,7 @@ never a transcript or a model summary.
 """
 
 import copy
+from datetime import date
 import re
 import unicodedata
 from typing import Annotated, Literal
@@ -21,9 +22,10 @@ from ..retrieval.schemas import (
     FormatCondition,
     QueryContext,
     RetrievalResponse,
+    RetrievalText,
 )
 from ..shared.schemas import StrictModel
-from .calendar import fiscal_year_offset, stated_civil_periods
+from .calendar import fiscal_year_offset, range_text, stated_civil_periods
 from .time import RelativeTime, literal_spec, relative_literals
 
 
@@ -631,8 +633,8 @@ class TurnPlan(StrictModel):
     topic: str | None = Field(max_length=256)
     # The searched topic in Chinese when it is written in another language,
     # for ranking Chinese metadata. The turn translates it after planning
-    # and never stores it. Defaults to None so that recorded plans without
-    # it still replay.
+    # if the planner did not supply it. Defaults to None so that recorded
+    # plans without it still replay.
     topic_zh: str | None = Field(default=None, max_length=256)
     time_op: Literal["keep", "set", "clear", "lunar", "relative"]
     time: Interval | None
@@ -718,6 +720,258 @@ class TurnPlan(StrictModel):
         return SearchState.model_validate(state.model_dump())
 
 
+ConditionGroup = Literal[
+    "time",
+    "formats_include",
+    "formats_exclude",
+    "extensions_include",
+    "extensions_exclude",
+]
+
+
+def removable_conditions(state: SearchState) -> list[ConditionGroup]:
+    """List whole applied groups. Clearing an OR group broadens the search."""
+    groups = []
+    if not state.topic:
+        return groups
+    if state.time and (state.time.start or state.time.end):
+        groups.append("time")
+    if state.formats:
+        if state.formats.include:
+            groups.append("formats_include")
+        if state.formats.exclude:
+            groups.append("formats_exclude")
+    if state.extensions:
+        if state.extensions.include:
+            groups.append("extensions_include")
+        if state.extensions.exclude:
+            groups.append("extensions_exclude")
+    return groups
+
+
+MIN_CONDITION_YEAR = 1900
+MAX_CONDITION_YEAR = 2100
+ConditionYear = Annotated[
+    int, Field(ge=MIN_CONDITION_YEAR, le=MAX_CONDITION_YEAR)
+]
+
+
+class SetConditionTime(StrictModel):
+    group: Literal["time"]
+    start_year: ConditionYear | None
+    end_year: ConditionYear | None
+
+    @model_validator(mode="after")
+    def ordered_bounds(self):
+        if self.start_year is None and self.end_year is None:
+            raise ValueError("missing year")
+        if (
+            self.start_year is not None
+            and self.end_year is not None
+            and self.start_year > self.end_year
+        ):
+            raise ValueError("reversed years")
+        return self
+
+    def interval(self):
+        return Interval(
+            start=None
+            if self.start_year is None
+            else f"{self.start_year}-01-01",
+            end=None if self.end_year is None else f"{self.end_year}-12-31",
+        )
+
+
+class SetConditionInclude(IncludeEdit):
+    group: Literal["formats_include"]
+
+
+class SetConditionExclude(StrictModel):
+    group: Literal["formats_exclude"]
+    values: FormatValues
+
+    @field_validator("values")
+    @classmethod
+    def unique_exclusions(cls, value):
+        return _unique(value)
+
+
+ConditionValue = Annotated[
+    SetConditionTime | SetConditionInclude | SetConditionExclude,
+    Field(discriminator="group"),
+]
+
+
+class RemoveCondition(StrictModel):
+    op: Literal["remove"]
+    group: ConditionGroup
+
+
+class SetCondition(StrictModel):
+    op: Literal["update", "add"]
+    value: ConditionValue
+
+
+class ConditionChoice(StrictModel):
+    """One explicitly stated time-and-format alternative."""
+
+    time: Interval
+    format: FormatName
+
+    @field_validator("time")
+    @classmethod
+    def bounded_time(cls, value):
+        if value.start is None or value.end is None:
+            raise ValueError("condition choice needs both time bounds")
+        return value
+
+    def label(self):
+        return (
+            f"只看 {range_text(self.time.start, self.time.end)} {self.format}"
+        )
+
+
+_PAIR_JOIN = re.compile(
+    rf"{_OR.pattern}|以及|和|與|与|跟|、|\band\b", re.IGNORECASE
+)
+_NEGATED_BRANCH = re.compile(
+    r"不要|排除|不含|除了|\b(?:except|without)\b", re.I
+)
+
+
+def _civil_bounds(start, end):
+    first, last = date.fromordinal(start), date.fromordinal(end)
+    if (first.month, first.day, last.month, last.day) == (1, 1, 12, 31):
+        return Interval(start=f"{first.year:04}", end=f"{last.year:04}")
+    return Interval(start=first.isoformat(), end=last.isoformat())
+
+
+def _condition_branch(text):
+    periods, formats = stated_civil_periods(text), stated_formats(text)
+    if len(periods) != 1 or len(formats) != 1 or _NEGATED_BRANCH.search(text):
+        return None
+    ((start, end),) = periods
+    if start > end:
+        return None
+    return ConditionChoice(
+        time=_civil_bounds(start, end), format=formats.pop()
+    )
+
+
+def paired_conditions(text):
+    """Only offer typed shortcuts when each branch supplies its own pair."""
+    branches = _PAIR_JOIN.split(unicodedata.normalize("NFKC", text))
+    if not 2 <= len(branches) <= MAX_FORMAT_VALUES:
+        return []
+    choices = [
+        choice for part in branches if (choice := _condition_branch(part))
+    ]
+    if len(choices) != len(branches):
+        return []
+    if len({choice.format for choice in choices}) < 2:
+        return []
+    if len({(choice.time.start, choice.time.end) for choice in choices}) < 2:
+        return []
+    return choices
+
+
+class ChooseCondition(StrictModel):
+    op: Literal["choose"]
+    choice: ConditionChoice
+
+
+ConditionEdit = Annotated[
+    RemoveCondition | SetCondition | ChooseCondition, Field(discriminator="op")
+]
+
+
+def choose_formats(state, formats):
+    excluded = state.formats.exclude if state.formats else []
+    remaining = [item for item in excluded if item not in formats]
+    return FormatEdit(
+        include=IncludeEdit(mode="any", values=formats),
+        exclude=remaining or "clear",
+    )
+
+
+def _set_condition(plan, state, edit):
+    value = edit.value
+    if isinstance(value, SetConditionTime):
+        plan["time_op"], plan["time"] = "set", value.interval()
+        return
+    field = value.group.removeprefix("formats_")
+    previous = getattr(state.formats, field, [])
+    values = [*previous, *value.values] if edit.op == "add" else value.values
+    change = (
+        IncludeEdit(
+            mode=state.formats.mode
+            if previous and edit.op == "add"
+            else value.mode,
+            values=values,
+        )
+        if isinstance(value, SetConditionInclude)
+        else values
+    )
+    plan["formats"] = FormatEdit(
+        **{"include": "keep", "exclude": "keep", field: change}
+    )
+
+
+class ConditionEditRequest(StrictModel):
+    """Run one structured edit against the website's committed state."""
+
+    edit: ConditionEdit
+    state: SearchState
+    retrieval_text: RetrievalText | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    context: QueryContext | None = None
+    top_k: int = Field(default=5, ge=1, le=20)
+
+    @property
+    def query(self):
+        return self.state.topic
+
+    @model_validator(mode="after")
+    def applicable_edit(self):
+        edit = self.edit
+        if isinstance(edit, ChooseCondition):
+            self.plan().apply(self.state)
+            return self
+        group = (
+            edit.group
+            if isinstance(edit, RemoveCondition)
+            else edit.value.group
+        )
+        exists = group in removable_conditions(self.state)
+        if edit.op != "add" and not exists:
+            raise ValueError("condition is absent")
+        if edit.op == "add" and group == "time" and exists:
+            raise ValueError("time already exists")
+        self.plan().apply(self.state)
+        return self
+
+    def plan(self) -> TurnPlan:
+        edit = self.edit
+        patch = {"time_op": "keep", "time": None, "formats": "keep"}
+        if isinstance(edit, SetCondition):
+            _set_condition(patch, self.state, edit)
+        elif isinstance(edit, ChooseCondition):
+            patch.update(
+                time_op="set",
+                time=edit.choice.time,
+                formats=choose_formats(self.state, [edit.choice.format]),
+            )
+        elif edit.group == "time":
+            patch["time_op"] = "clear"
+        else:
+            field, side = edit.group.split("_")
+            model = FormatEdit if field == "formats" else ExtensionEdit
+            sides = {"include": "keep", "exclude": "keep", side: "clear"}
+            patch[field] = model(**sides)
+        return TurnPlan(action="refine", topic=None, reason="none", **patch)
+
+
 class TurnResponse(StrictModel):
     _stage_trace: dict | None = PrivateAttr(default=None)
     # degraded: the line could not take the turn, so a plain search of the
@@ -733,6 +987,17 @@ class TurnResponse(StrictModel):
     timing_ms: dict[str, float] = Field(default_factory=dict)
     revision: str
     notices: list[str] = Field(default_factory=list, max_length=4)
+    condition_choices: list[ConditionChoice] = Field(
+        default_factory=list,
+        max_length=MAX_FORMAT_VALUES,
+        exclude_if=lambda v: not v,
+    )
+    condition_warning: str | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
+    retrieval_text: RetrievalText | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     # The validated plan behind this reply: the one applied to the state,
     # or the model's own reject/clarify decision; null when a rule or
     # failure ended the turn before a plan was used. Only the website trace
@@ -762,9 +1027,13 @@ class TurnResponse(StrictModel):
         return self
 
 
-# Fields only the website's consented trace keeps, in model_dump(exclude=)
-# form; the website removes them before replying to the browser.
-TRACE_ONLY = {"plan": True, "search": {"rerank_scores": True}}
+# Private response fields the website removes before replying to the browser.
+TRACE_ONLY = {
+    "plan": True,
+    "search": {"rerank_scores": True},
+    "condition_choices": True,
+    "retrieval_text": True,
+}
 
 
 class BrowserTurnResponse(TurnResponse):
@@ -776,6 +1045,7 @@ class BrowserTurnResponse(TurnResponse):
         search = value.get("search") if isinstance(value, dict) else None
         if isinstance(value, dict) and (
             "plan" in value
+            or "retrieval_text" in value
             or (isinstance(search, dict) and "rerank_scores" in search)
         ):
             raise ValueError("trace-only field in a browser reply")
@@ -1109,6 +1379,11 @@ MESSAGES = {
         "要找或排除哪個副檔名？請寫出名稱，例如「.abc123」。"
     ),
     "condition_alternatives": "各組條件需分開搜尋。要先查哪一組？",
+    "paired_conditions": "目前一次只能用一組條件。",
+    "year_exclusion": (
+        "時間一次只能設一段連續區間，無法排除單一年份；"
+        "涵蓋 {year} 年的資料仍可能出現。"
+    ),
     "location_not_supported": "要用哪個地名搜尋？目前未提供附近或距離篩選。",
     "language_unapplied": "目前不支援依語言篩選，結果可能包含其他語言。",
     "place_exclusion_unapplied": "目前不支援排除地點，結果可能包含這些地點。",

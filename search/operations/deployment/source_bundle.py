@@ -159,7 +159,8 @@ ASSETS = (
     )
     | _paths(
         "web/src/",
-        "api.ts env.d.ts main.tsx search-access.tsx search-progress.tsx "
+        "api.ts condition-tools.tsx env.d.ts main.tsx search-access.tsx "
+        "search-progress.tsx "
         "trace-choice.tsx "
         "search-results.tsx styles.css",
     )
@@ -182,8 +183,8 @@ API_PATTERNS = (
 RECIPES = {
     "conversation-api": {
         "dockerfile": "deploy/docker/api/Dockerfile",
-        "dockerfile_sha256": "f6b0112bc44368581d294bdcc711a49"
-        "4e4791d5f97ca793794403d9a67b5e67e",
+        "dockerfile_sha256": "a69bd91f64daa9a009df5e112af03245"
+        "846b1878ccedb877c83e2923f080b579",
         "dockerignore_sha256": "a00f28e1a11868fef9d57be5b3ecf"
         "8e060116cfceae88b02296f3cff838a8747",
         "bases": (PYTHON_BASE,),
@@ -205,8 +206,8 @@ RECIPES = {
     },
     "web": {
         "dockerfile": "deploy/docker/web/Dockerfile",
-        "dockerfile_sha256": "92b6dc4d6338a5bb0e988bdfebf6daf73"
-        "8f63e30a582c3a928cb55b2eb23f910",
+        "dockerfile_sha256": "71bb4e50b86cf430b2548c6e0d24ede4"
+        "a0a2e9ffbc7d10eab71538425e26a539",
         "dockerignore_sha256": "0e0fb9177cef6ac0abf29f94167c0a"
         "114d5d89771b1f0ffbbb14cbb7751d78e4",
         "bases": (PYTHON_BASE,),

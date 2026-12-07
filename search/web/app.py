@@ -2,7 +2,9 @@
 
 import asyncio
 from contextlib import asynccontextmanager
+import json
 import re
+from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
 from django.urls import path
@@ -24,8 +26,18 @@ from search.http.views import APIView
 from search.serialization import strict_json
 from search.secrets import read_secret
 from search.api.shared.schemas import StrictModel
+from search.api.conversation.contract import (
+    ConditionEditRequest,
+    ConditionValue,
+    MAX_CONDITION_YEAR,
+    MAX_FORMAT_VALUES,
+    MIN_CONDITION_YEAR,
+    SetCondition,
+    TurnRequest,
+)
 from search.planning.clock import normalize_context
 from search.planning.contract import checked_query
+from search.planning.predicates import FORMATS
 from .identity import QUOTA_REFUND, EdgeIdentity
 from .origin import (
     NATIVE_PUBLIC_HEADER,
@@ -41,16 +53,126 @@ from .turn import admitted_overview, admitted_turn
 from .upstream import Upstream, WebSettings
 
 
-class UserTurn(StrictModel):
-    query: str = Field(min_length=1, max_length=512)
+class TurnSettings(StrictModel):
     top_k: int = Field(default=5, ge=1, le=20)
     timezone: str = Field(default="Asia/Taipei", max_length=64)
     version: int = Field(ge=0, le=20)
+
+
+class UserTurn(TurnSettings):
+    query: str = Field(min_length=1, max_length=512)
 
     @field_validator("query")
     @classmethod
     def valid_query(cls, value):
         return checked_query(value)
+
+
+class RemoveById(StrictModel):
+    op: Literal["remove"]
+    id: str = Field(max_length=64)
+
+
+class UpdateById(StrictModel):
+    op: Literal["update"]
+    id: str = Field(max_length=64)
+    value: ConditionValue
+
+
+class AddCondition(SetCondition):
+    op: Literal["add"]
+
+
+class ChooseById(StrictModel):
+    op: Literal["choose"]
+    id: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class UserConditionTurn(TurnSettings):
+    edit: Annotated[
+        RemoveById | UpdateById | AddCondition | ChooseById,
+        Field(discriminator="op"),
+    ]
+
+
+def _user_turn(data):
+    if not isinstance(data, dict) or "edit" not in data:
+        return UserTurn.model_validate(data)
+    try:
+        return UserConditionTurn.model_validate(data)
+    except ValidationError as error:
+        invalid_id = any(
+            entry["loc"]
+            in {("edit", op, "id") for op in ("remove", "update", "choose")}
+            for entry in error.errors()
+        )
+        code = (
+            "invalid_condition_id" if invalid_id else "invalid_condition_edit"
+        )
+        raise SessionError(422, code) from None
+
+
+def _condition_edit(edit, ids):
+    if isinstance(edit, AddCondition):
+        return edit.model_dump()
+    group = next((kind for kind, key in ids.items() if key == edit.id), None)
+    if (
+        group is None
+        or isinstance(edit, UpdateById)
+        and edit.value.group != group
+    ):
+        raise SessionError(422, "invalid_condition_id")
+    if isinstance(edit, RemoveById):
+        return {"op": "remove", "group": group}
+    return edit.model_dump(exclude={"id"})
+
+
+def _condition_choice(edit, session, sessions):
+    choice = sessions.condition_choice_ids(session).get(edit.id)
+    if choice is None:
+        raise SessionError(422, "invalid_condition_id")
+    return {"op": "choose", "choice": choice}
+
+
+def _upstream_turn(payload, session, sessions, context):
+    fields = dict(state=session.state, context=context, top_k=payload.top_k)
+    if isinstance(payload, UserTurn):
+        return TurnRequest(
+            query=payload.query, pending=session.pending, **fields
+        )
+    edit = (
+        _condition_choice(payload.edit, session, sessions)
+        if isinstance(payload.edit, ChooseById)
+        else _condition_edit(payload.edit, sessions.condition_ids(session))
+    )
+    try:
+        return ConditionEditRequest(
+            edit=edit, retrieval_text=session.retrieval_text, **fields
+        )
+    except ValidationError:
+        raise SessionError(422, "invalid_condition_edit") from None
+
+
+def _condition_headers(session, sessions, revision):
+    headers = {BFF_REVISION: revision}
+    if session.state.topic:
+        headers[CONDITION_TOOLS] = json.dumps(
+            {
+                "ids": sessions.condition_ids(session),
+                "choices": [
+                    {"id": key, "label": choice.label()}
+                    for key, choice in sessions.condition_choice_ids(
+                        session
+                    ).items()
+                ],
+                "formats": FORMATS,
+                "max_formats": MAX_FORMAT_VALUES,
+                "min_year": MIN_CONDITION_YEAR,
+                "max_year": MAX_CONDITION_YEAR,
+            },
+            separators=(",", ":"),
+        )
+    return headers
 
 
 class UserOverview(StrictModel):
@@ -63,6 +185,7 @@ class UserOverview(StrictModel):
 UPSTREAM_TURNS = 2 * (SEARCH_SLOTS + SEARCH_WAITING)
 TURN_ATTEMPT = re.compile(r"(0|[1-9]|1[0-9]):([0-9a-f]{32})")
 BFF_REVISION = "X-BFF-Revision"
+CONDITION_TOOLS = "X-Search-Condition-Tools"
 
 
 def problem(status, code, retry_after=2):
@@ -284,10 +407,11 @@ def _attempt(request):
     return int(match[1]), match[2]
 
 
-def _record_turn(response, session, attempt, revision):
+def _record_turn(response, session, sessions, attempt, revision):
     if response.status_code != 200:
         return
-    response[BFF_REVISION] = revision
+    for name, value in _condition_headers(session, sessions, revision).items():
+        response[name] = value
     session.last_attempt = attempt[1] if attempt is not None else None
     session.last_turn = (
         CommittedTurn(
@@ -316,8 +440,9 @@ async def _turn(payload, request, upstream, sessions, slots, trace, revision):
                 payload.version,
                 request.scope["state"]["owner"],
             ) as session:
+                turn = _upstream_turn(payload, session, sessions, context)
                 response = await admitted_turn(
-                    payload,
+                    turn,
                     session,
                     upstream,
                     trace,
@@ -329,7 +454,7 @@ async def _turn(payload, request, upstream, sessions, slots, trace, revision):
                     ),
                     score_session=sessions.score_session(session),
                 )
-                _record_turn(response, session, attempt, revision)
+                _record_turn(response, session, sessions, attempt, revision)
                 return response
     except Busy:
         return problem(429, "busy")
@@ -384,7 +509,7 @@ async def _session_status(request, sessions, trace):
             "context_used": reply.context_used,
             "trace": trace.status(session),
         },
-        headers={BFF_REVISION: reply.revision},
+        headers=_condition_headers(session, sessions, reply.revision),
     )
 
 
@@ -590,7 +715,7 @@ def create_app(settings=None, upstream=None, sessions=None, trace_sink=None):
 
         async def post(self, request):
             response = await _turn(
-                UserTurn.model_validate(request.data),
+                _user_turn(request.data),
                 request,
                 upstream,
                 backend(request),

@@ -94,6 +94,7 @@ function SearchApp() {
     retry,
     reset,
     submit,
+    editConditions,
     recheckAccess,
     retryOverview,
   } = useSearchSession(topK);
@@ -107,6 +108,7 @@ function SearchApp() {
   const composer = useRef<HTMLTextAreaElement>(null);
   const submittedFromInput = useRef(false);
   const restoreFocus = useRef(false);
+  const restoreConditions = useRef(false);
 
   async function onNew(message: AppendMessage) {
     const text = message.content
@@ -125,6 +127,11 @@ function SearchApp() {
     } else if (restoreFocus.current) {
       restoreFocus.current = false;
       if (document.activeElement === document.body) composer.current?.focus();
+    }
+    if (!isRunning && restoreConditions.current) {
+      restoreConditions.current = false;
+      if (document.activeElement === document.body)
+        document.querySelector<HTMLElement>(".condition-tools")?.focus();
     }
   }, [isRunning]);
 
@@ -166,6 +173,9 @@ function SearchApp() {
   );
   // Announce the clarification and its condition status together.
   const latest = messages[messages.length - 1];
+  const conditionTurn = newestFirst.find(
+    (message) => message.role === "assistant",
+  );
   const announcement =
     latest?.role === "assistant" &&
     latest.result?.status === "clarification_required"
@@ -319,6 +329,21 @@ function SearchApp() {
                               overview={source.overview}
                               showOverviewNote={source.id === latestOverviewId}
                               onRetryOverview={() => retryOverview(source.id)}
+                              conditionEditor={
+                                source.id === latestResultId &&
+                                conditionTurn?.conditionTools &&
+                                conditionTurn.result
+                                  ? {
+                                      state: conditionTurn.result.state,
+                                      tools: conditionTurn.conditionTools,
+                                      disabled: composerDisabled,
+                                      onEdit: (edit, label) => {
+                                        restoreConditions.current = true;
+                                        void editConditions(edit, label);
+                                      },
+                                    }
+                                  : undefined
+                              }
                               controls={
                                 source.id === latestResultId
                                   ? resultLimit

@@ -24,6 +24,7 @@ from search.api.conversation.contract import (
     MESSAGES,
     TRACE_ONLY,
     BrowserTurnResponse,
+    ConditionEditRequest,
     SearchState,
     TurnRequest,
     TurnResponse,
@@ -140,6 +141,143 @@ class WebHTTPTests(unittest.TestCase):
         self.assertEqual(self.upstream.calls[0]["top_k"], 20)
         self.assertNotIn("messages", self.upstream.calls[-1])
 
+    def edit(self, edit, version=1, *, attempt=None, **extra):
+        return self.client.post(
+            "/api/turn",
+            headers=self.headers
+            if attempt is None
+            else {**self.headers, "X-Search-Turn": f"{version}:{attempt}"},
+            json={"edit": edit, "version": version, **extra},
+        )
+
+    def assert_edit_error(self, edit, code, status=422, **fields):
+        response = self.edit(edit, **fields)
+        self.assertEqual(status, response.status_code, response.text)
+        self.assertEqual(code, response.json()["error"]["code"])
+
+    def test_condition_ids_are_session_and_turn_bound(self):
+        initial = json.loads(self.turn().headers["X-Search-Condition-Tools"])[
+            "ids"
+        ]["formats_include"]
+        other = self.store.create()
+        self.store.get(other).state = self.store.get(self.token).state
+        self.store.get(other).version = 1
+        foreign = self.store.condition_ids(self.store.get(other))[
+            "formats_include"
+        ]
+        for invalid in ("formats_include", "0" * 64, foreign, None):
+            with self.subTest(invalid=invalid):
+                self.assert_edit_error(
+                    {"op": "remove", "id": invalid}, "invalid_condition_id"
+                )
+        self.turn(version=1)
+        old = {"op": "remove", "id": initial}
+        self.assert_edit_error(old, "session_changed", status=409)
+        self.assert_edit_error(old, "invalid_condition_id", version=2)
+        self.assertEqual(2, len(self.upstream.calls))
+        self.assertEqual(2, self.store.get(self.token).version)
+
+    def test_reconcile_a_committed_edit_with_the_original_attempt(self):
+        first = self.turn()
+        ids = json.loads(first.headers["X-Search-Condition-Tools"])["ids"]
+        edit = {"op": "remove", "id": ids["formats_include"]}
+        attempt = "a" * 32
+        headers = {**self.headers, "X-Search-Turn": f"1:{attempt}"}
+        initial = self.client.get("/api/session", headers=headers)
+        self.assertEqual(204, initial.status_code)
+        saved = self.edit(edit, attempt=attempt)
+        self.assertEqual(200, saved.status_code, saved.text)
+        self.assert_edit_error(
+            edit, "session_changed", status=409, attempt=attempt
+        )
+        recovered = self.client.get("/api/session", headers=headers)
+        self.assertEqual(200, recovered.status_code, recovered.text)
+        self.assertEqual(saved.json(), recovered.json())
+        self.assertEqual(
+            saved.headers["X-Search-Condition-Tools"],
+            recovered.headers["X-Search-Condition-Tools"],
+        )
+        self.assertEqual(2, len(self.upstream.calls))
+
+    def test_condition_choice_uses_a_server_issued_pair_in_one_turn(self):
+        backend = self.use_conversation_engine()
+        response = self.turn(query="同時查 2023 年的 PDF 和 2024 年的 CSV")
+        self.assertEqual(200, response.status_code, response.text)
+        self.assertNotIn("condition_choices", response.json()["result"])
+        self.assertNotIn("retrieval_text", response.json()["result"])
+        tools = json.loads(response.headers["X-Search-Condition-Tools"])
+        self.assertEqual(
+            ["只看 2023 年 PDF", "只看 2024 年 CSV"],
+            [choice["label"] for choice in tools["choices"]],
+        )
+        first, second = tools["choices"]
+        backend.calls.clear()
+        self.assert_edit_error(
+            {"op": "choose", "id": tools["ids"]["time"]},
+            "invalid_condition_id",
+        )
+        self.assert_edit_error(
+            {"op": "choose", "id": first["id"], "value": {"year": 2024}},
+            "invalid_condition_edit",
+        )
+        chosen = self.edit({"op": "choose", "id": second["id"]})
+        self.assertEqual(200, chosen.status_code, chosen.text)
+        result = chosen.json()["result"]
+        self.assertEqual(
+            {"start": "2024", "end": "2024"}, result["state"]["time"]
+        )
+        self.assertEqual(formats(["CSV"]), result["state"]["formats"])
+        self.assert_edit_error(
+            {"op": "choose", "id": first["id"]},
+            "invalid_condition_id",
+            version=2,
+        )
+        calls = [op for op, _, _ in backend.calls]
+        self.assertEqual(1, calls.count("retrieve"))
+        self.assertNotIn("scope", calls)
+        self.assertNotIn("conversation_plan", calls)
+
+    def test_condition_edit_does_not_accept_client_state_or_arbitrary_values(
+        self,
+    ):
+        ids = json.loads(self.turn().headers["X-Search-Condition-Tools"])[
+            "ids"
+        ]
+        add = {
+            "op": "add",
+            "value": {
+                "group": "time",
+                "start_year": 2024,
+                "end_year": 2024,
+            },
+        }
+        for fields in (
+            {"query": "氣候"},
+            {"state": {"topic": "水質"}},
+            {"retrieval_text": {"query": "水質"}},
+        ):
+            self.assert_edit_error(add, "invalid_condition_edit", **fields)
+        for value in (
+            {"group": "time", "start_year": "2024", "end_year": 2024},
+            {"group": "time", "start_year": 1899, "end_year": None},
+            {"group": "formats_exclude", "values": ["HTML"]},
+            {"group": "formats_exclude", "values": ["CSV"]},
+            {"group": "extensions_exclude", "values": ["rar"]},
+        ):
+            self.assert_edit_error(
+                {"op": "add", "value": value}, "invalid_condition_edit"
+            )
+        self.assert_edit_error(
+            {
+                "op": "update",
+                "id": ids["formats_include"],
+                "value": add["value"],
+            },
+            "invalid_condition_id",
+        )
+        self.assertEqual(1, len(self.upstream.calls))
+        self.assertEqual(1, self.store.get(self.token).version)
+
     def test_bare_time_clarification_reaches_the_browser(self):
         backend = self.use_conversation_engine()
         backend.scope = {"decision": "out_of_scope"}
@@ -183,8 +321,9 @@ class WebHTTPTests(unittest.TestCase):
 
         async def turn(payload, client=None, network=None, session=None):
             self.upstream.calls.append(payload)
+            model = ConditionEditRequest if "edit" in payload else TurnRequest
             return await engine.turn(
-                TurnRequest.model_validate(payload),
+                model.model_validate(payload),
                 "reference",
                 client,
                 network,
@@ -384,40 +523,31 @@ class WebHTTPTests(unittest.TestCase):
             with self.subTest(query=query):
                 self.assert_reference_clarifies(backend, query, version, state)
 
-    def test_dated_format_alternatives_replace_an_older_pending_question(self):
+    def test_dated_format_alternatives_resolve_an_older_pending_question(self):
         backend = self.use_conversation_engine()
         backend.plan = {
             **PLAN,
             "topic": "水質 空氣品質",
             "formats": include("CSV", "PDF"),
         }
-        alternatives = (
+        self.reference_turn("最近的河川水質", 0, "clarification_required")
+        reply = self.reference_turn(
             "找 2020 年的水質資料，格式限 CSV；"
-            "或者找 2023 年的空氣品質資料，格式限 PDF"
+            "或者找 2023 年的空氣品質資料，格式限 PDF",
+            1,
         )
-        state = self.reference_turn(
-            "最近的河川水質", 0, "clarification_required"
-        ).state
-        for version, query in enumerate(
-            (alternatives, "不限時間", "CSV 就好", "格式改成 CSV 或 JSON"), 1
-        ):
-            with self.subTest(query=query):
-                reply = self.reference_turn(
-                    query, version, "clarification_required"
-                )
-                self.assertEqual(reply.state, state)
-                self.assertIsNone(reply.search)
-                self.assertEqual(
-                    checked_query(alternatives),
-                    self.store.get(self.token).pending,
-                )
-        self.assertNotIn("retrieve", [op for op, _, _ in backend.calls])
-        backend.plan = {**PLAN, "topic": "水質", "formats": include("CSV")}
-        reply = self.reference_turn("找 2020 年的河川水質，格式限 CSV", 5)
-        self.assertEqual("2020", reply.state.time.start)
-        self.assertEqual(["CSV"], reply.state.formats.include)
+        self.assertEqual(
+            ("2020", "2023"), (reply.state.time.start, reply.state.time.end)
+        )
+        self.assertEqual(["CSV", "PDF"], reply.state.formats.include)
         self.assertIsNone(self.store.get(self.token).pending)
-        self.assertIsNone(self.upstream.calls[-1]["state"]["time"])
+        backend.calls.clear()
+        relaxed = self.reference_turn("不限時間", 2)
+        self.assertIsNone(relaxed.state.time)
+        self.assertEqual(["CSV", "PDF"], relaxed.state.formats.include)
+        self.assertEqual(
+            1, sum(op == "retrieve" for op, _, _ in backend.calls)
+        )
 
     def test_answers_to_server_time_questions_reuse_stated_format(self):
         backend = self.use_conversation_engine()
@@ -473,42 +603,14 @@ class WebHTTPTests(unittest.TestCase):
                     ],
                 )
 
-    def test_half_year_waits_for_pending_alternatives_then_applies_only_half(
-        self,
-    ):
+    def test_half_year_refines_the_committed_alternative_approximation(self):
         backend = self.use_conversation_engine()
-        original = self.start_reference_session(backend, "CSV")
-        backend.calls.clear()
-        alternatives = "2020年的CSV或2023年的PDF"
-        for version, query in enumerate((alternatives, "上半年", "2024年"), 1):
-            with self.subTest(query=query):
-                reply = self.reference_turn(
-                    query, version, "clarification_required"
-                )
-                self.assertEqual("unsupported_condition", reply.reason)
-                self.assertEqual(
-                    MESSAGES["condition_alternatives"], reply.message
-                )
-                self.assertEqual(original, reply.state)
-                self.assertEqual(
-                    alternatives, self.store.get(self.token).pending
-                )
-                self.assertIsNone(reply.search)
-        self.assertNotIn("retrieve", [op for op, _, _ in backend.calls])
-
-        backend.plan = {
-            **PLAN,
-            "action": "refine",
-            "topic": None,
-            "time_op": "set",
-            "time": {"start": "2023", "end": "2023"},
-            "formats": include("PDF"),
-        }
-        chosen = self.reference_turn("2023年的PDF", 4).state
-        self.assertEqual("2023", chosen.time.start)
-        self.assertEqual(["PDF"], chosen.formats.include)
+        self.start_reference_session(backend, "CSV")
+        backend.plan = {**PLAN, "action": "refine", "topic": None}
+        approximation = self.reference_turn("2020年的CSV或2023年的PDF", 1)
+        self.assertEqual(["CSV", "PDF"], approximation.state.formats.include)
         self.assertIsNone(self.store.get(self.token).pending)
-        self.assert_half_year_answer(backend, 5, chosen)
+        self.assert_half_year_answer(backend, 2, approximation.state)
 
     def assert_half_year_answer(self, backend, version, state):
         backend.calls.clear()

@@ -9,7 +9,6 @@ from search.api.conversation.contract import (
     MAX_OVERVIEW_DATASETS,
     OverviewRequest,
     TRACE_ONLY,
-    TurnRequest,
     cross_field_alternatives,
 )
 from search.api.shared.admission import Busy
@@ -20,6 +19,8 @@ from search.web.upstream import UpstreamError
 def _commit(session, result, query):
     if result.status == "ok":
         session.state, session.pending = result.state, None
+        session.retrieval_text = result.retrieval_text
+    session.condition_choices = result.condition_choices
     session.version += 1
     session.overview, session.overview_version = None, None
     session.overview_trace = None
@@ -46,7 +47,7 @@ def _upstream_problem(error, problem):
 
 
 async def admitted_turn(
-    payload,
+    turn,
     session,
     upstream,
     trace,
@@ -60,15 +61,9 @@ async def admitted_turn(
     started, result, reason = time.monotonic(), None, "upstream_unavailable"
     snapshot, response = None, None
     try:
-        data = TurnRequest(
-            query=payload.query,
-            state=session.state,
-            pending=session.pending,
-            context=context,
-            top_k=payload.top_k,
-        ).model_dump()
+        data = turn.model_dump()
         try:
-            snapshot = trace.begin(session, data)
+            snapshot = trace.begin(session, {**data, "query": turn.query})
         except Exception:
             trace.gap(session, "projection_invalid")
         trace_options = (
@@ -82,11 +77,10 @@ async def admitted_turn(
             response = problem(503, "upstream_unavailable")
         else:
             if result.status == "clarification_required" and (
-                session.pending is None
-                or cross_field_alternatives(payload.query)
+                session.pending is None or cross_field_alternatives(turn.query)
             ):
-                session.pending = payload.query
-            _commit(session, result, payload.query)
+                session.pending = turn.query
+            _commit(session, result, turn.query)
             _link_overview(session, snapshot)
             response = Response(
                 {
