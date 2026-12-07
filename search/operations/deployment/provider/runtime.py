@@ -4,7 +4,6 @@ from contextlib import ExitStack, contextmanager
 import copy
 from dataclasses import replace
 from functools import partial
-import hashlib
 import os
 from pathlib import Path
 import tempfile
@@ -428,9 +427,6 @@ class Provider:
             self.control.roles_sha256 == self.roles_sha256, "cas_conflict"
         )
 
-    def _tls_reference(self):
-        return self.roles["tls_plan_ref"]
-
     def observe(self, backends=None, catalogs=None):
         backends = self.backends if backends is None else backends
         catalogs = (
@@ -565,7 +561,6 @@ class Provider:
         api_container_id=None,
     ):
         from search.operations.deployment import inference, inference_runtime
-        from search.operations.deployment import private_api_tls
         from search.operations.deployment.candidate import probe
 
         active = self.backends[0]
@@ -577,23 +572,12 @@ class Provider:
             "runtime_changed",
         )
         self._checkpoint_authorities(deadline=deadline)
-        tls = self._tls_reference()
-        contract.require(
-            hashlib.sha256(authority.read_private(tls["path"])).hexdigest()
-            == tls["sha256"],
-            "authority_changed",
-        )
-        cpu = private_api_tls.gpu_ownership_proofs(
-            Path(tls["path"]),
-            runner=partial(self._tls_runner, deadline=deadline),
-        )
         inference._gpu(
             self.config,
             inference_runtime.ownership_proofs(
                 self.inference_compose, self.last_gpu, self.inference_images
             ),
             partial(self._gpu_runner, deadline=deadline),
-            cpu_proofs=cpu,
         )
         resident = probe.verify_residency(
             self.docker,
@@ -639,18 +623,6 @@ class Provider:
         )
         contract.require(left > 0, "deadline")
         return min(maximum, left)
-
-    def _tls_runner(self, argv, *, deadline=None, **kwargs):
-        from search.operations.deployment.images import build
-
-        return build._run(
-            argv,
-            timeout=self.remaining(kwargs["timeout"], deadline=deadline),
-            environment={
-                "PATH": "/usr/local/bin:/usr/bin:/bin",
-                "LANG": "C.UTF-8",
-            },
-        )
 
     def _gpu_runner(self, argv, *, timeout, max_bytes, deadline=None):
         from search.operations.deployment.gpu import collect as gpu_collect

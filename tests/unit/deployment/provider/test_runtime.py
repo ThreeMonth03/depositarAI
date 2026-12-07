@@ -461,7 +461,7 @@ class ProviderRuntimeTests(unittest.TestCase):
             patch.object(provider.docker, "runner", runner),
         ):
             provider._checkpoint_runtime(deadline=100.5)
-            for timeout, expected in zip(observed, (0.5, 0.4, 0.3, 0.2)):
+            for timeout, expected in zip(observed, (0.5, 0.4, 0.3)):
                 self.assertAlmostEqual(timeout, expected)
             self.assertEqual(provider.docker.calls - before, 4)
             clock["now"] = 100.5
@@ -652,11 +652,11 @@ class ProviderRuntimeTests(unittest.TestCase):
     def test_residency_success_uses_verified_active_b_api_after_a_retirement(
         self,
     ):
-        from search.operations.deployment import inference, private_api_tls
+        from search.operations.deployment import inference
         from search.operations.deployment.images import build
         from search.operations.deployment.candidate import probe
 
-        provider, backend, raw, compute = model_checkpoint_fixture()
+        provider, backend, compute = model_checkpoint_fixture()
         policy = probe_fixtures.POLICY
         report = {
             "schema_version": 1,
@@ -679,10 +679,6 @@ class ProviderRuntimeTests(unittest.TestCase):
             "gpu_count": 4,
         }
         with (
-            patch.object(runtime.authority, "read_private", return_value=raw),
-            patch.object(
-                private_api_tls, "gpu_ownership_proofs", return_value=()
-            ),
             patch.object(
                 inference.gpu_collect, "run_gpu_ownership", return_value=gpu
             ),
@@ -701,12 +697,12 @@ class ProviderRuntimeTests(unittest.TestCase):
         self.assertEqual(provider._checkpoint_authorities.call_count, 2)
 
     def checkpoint_trace(self):
-        from search.operations.deployment import inference, private_api_tls
+        from search.operations.deployment import inference
         from search.operations.deployment.candidate import probe
         from search.operations.deployment.candidate.batch import execution
         from search.operations.deployment.images import build
 
-        provider, backend, raw, compute = model_checkpoint_fixture()
+        provider, backend, compute = model_checkpoint_fixture()
         clock, observed = {"now": 100.0}, []
         provider.deadline = clock["now"] + execution.FINAL_AUDIT_RESERVE + 0.5
         provider.docker = object()
@@ -717,9 +713,6 @@ class ProviderRuntimeTests(unittest.TestCase):
 
         def execute(argv, *, timeout, environment):
             self.assertEqual(set(environment), {"PATH", "LANG"})
-            if argv[0] == "fixture-tls":
-                record("tls", timeout)
-                return SimpleNamespace(returncode=0, stdout=b"{}")
             self.assertEqual(argv[0], "nvidia-smi")
             record("compute", timeout)
             return SimpleNamespace(returncode=0, stdout=compute)
@@ -730,12 +723,7 @@ class ProviderRuntimeTests(unittest.TestCase):
             record("gpu", timeout)
             return SimpleNamespace(returncode=0, stdout=b"{}")
 
-        def tls(_plan, *, runner):
-            runner(["fixture-tls"], timeout=60)
-            return ()
-
-        def gpu(_config, _proof, runner, *, cpu_proofs):
-            self.assertEqual(cpu_proofs, ())
+        def gpu(_config, _proof, runner):
             runner(["fixture-gpu"], timeout=30, max_bytes=4096)
 
         def resident(_docker, identifier, _policy, *, timeout):
@@ -745,8 +733,6 @@ class ProviderRuntimeTests(unittest.TestCase):
 
         for owner, name, replacement in (
             (runtime.time, "monotonic", lambda: clock["now"]),
-            (runtime.authority, "read_private", lambda _path: raw),
-            (private_api_tls, "gpu_ownership_proofs", tls),
             (inference, "_gpu", gpu),
             (inference.gpu_collect, "bounded_runner", bounded),
             (build, "_run", execute),
@@ -769,9 +755,9 @@ class ProviderRuntimeTests(unittest.TestCase):
         )
         self.assertEqual(
             [stage for stage, _ in observed],
-            ["tls", "gpu", "resident", "compute"],
+            ["gpu", "resident", "compute"],
         )
-        for (_, timeout), expected in zip(observed, (0.5, 0.4, 0.3, 0.2)):
+        for (_, timeout), expected in zip(observed, (0.5, 0.4, 0.3)):
             self.assertAlmostEqual(timeout, expected)
         self.assertEqual(provider.deadline, original)
         clock["now"] = checkpoint + 1
@@ -779,11 +765,11 @@ class ProviderRuntimeTests(unittest.TestCase):
         provider.check_models({})
         self.assertEqual(
             observed,
-            [("tls", 60), ("gpu", 30), ("resident", 20), ("compute", 15)],
+            [("gpu", 30), ("resident", 20), ("compute", 15)],
         )
         self.assertEqual(provider.deadline, original)
 
-    def test_expired_checkpoint_refuses_before_tls_gpu_or_residency_tool(
+    def test_expired_checkpoint_refuses_before_gpu_or_residency_tool(
         self,
     ):
         from search.operations.deployment.candidate.batch import execution
@@ -799,7 +785,6 @@ class ProviderRuntimeTests(unittest.TestCase):
 
     def test_real_cpu_runner_timeouts_obey_the_checkpoint_deadline(self):
         from search.operations.deployment.gpu import contract as gpu_contract
-        from search.operations.deployment.images import build
 
         provider = runtime.Provider.__new__(runtime.Provider)
         provider.deadline = time.monotonic() + 300
@@ -812,20 +797,16 @@ class ProviderRuntimeTests(unittest.TestCase):
             "-c",
             "import time; time.sleep(2)",
         ]
-        for runner, options, error in (
-            (provider._tls_runner, {"timeout": 60}, build.ImageBuildError),
-            (
-                provider._gpu_runner,
-                {"timeout": 30, "max_bytes": 128},
-                gpu_contract.GPUOwnershipError,
-            ),
+        with self.assertRaisesRegex(
+            gpu_contract.GPUOwnershipError, "command_timeout"
         ):
-            with (
-                self.subTest(runner=runner.__name__),
-                self.assertRaisesRegex(error, "command_timeout"),
-            ):
-                runner(command, deadline=time.monotonic() + 0.05, **options)
-            self.assertEqual(provider.deadline, original)
+            provider._gpu_runner(
+                command,
+                timeout=30,
+                max_bytes=128,
+                deadline=time.monotonic() + 0.05,
+            )
+        self.assertEqual(provider.deadline, original)
 
 
 if __name__ == "__main__":

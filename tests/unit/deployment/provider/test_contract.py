@@ -68,7 +68,6 @@ def records():
         "provider_sha256": contract.digest(provider),
         "active_backend_sha256": contract.digest(backend),
         "rollback_backend_sha256": None,
-        "tls_plan_ref": {"path": "/private/tls/plan.json", "sha256": "d" * 64},
         "pending_operation_sha256": None,
     }
     return provider, backend, roles

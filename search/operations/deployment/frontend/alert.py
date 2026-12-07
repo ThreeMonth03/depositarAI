@@ -14,10 +14,6 @@ import stat
 from time import monotonic, sleep
 from uuid import uuid4
 
-from search.operations.deployment.frontend.check import (
-    CHECK_SCHEMA_VERSION,
-    MAX_HOMEPAGE_ASSETS,
-)
 from search.operations.shared import private_io
 from search.serialization import strict_json
 from search.transport.version import CONVERSATION_CONTRACT_VERSION
@@ -33,6 +29,9 @@ _STATE_LIMIT = 64 * 1024
 _OUTPUT_LIMIT = 128 * 1024
 _SCHEMA_VERSION = 1
 _RECEIPT_VERSION = 1
+# Retained checker receipts use this success-report schema.
+_CHECK_SCHEMA_VERSION = 3
+_MAX_HOMEPAGE_ASSETS = 8
 _UNKNOWN = "unknown"
 _REVISION = re.compile(r"[0-9a-f]{40}")
 _EVENT_ID = re.compile(r"[0-9a-f]{32}")
@@ -54,7 +53,7 @@ _FAULTS = frozenset(
 )
 _RUN_RESULTS = frozenset({"ok", "checker_failed", "checker_output_invalid"})
 _SUCCESS_INTEGERS = {
-    "schema_version": CHECK_SCHEMA_VERSION,
+    "schema_version": _CHECK_SCHEMA_VERSION,
     "conversation_contract_version": CONVERSATION_CONTRACT_VERSION,
     "authenticated_version_status": 200,
     "unauthenticated_version_status": 401,
@@ -196,7 +195,7 @@ def _valid_success(value):
     assets = value.get("assets_verified")
     return (
         type(assets) is int
-        and 1 <= assets <= MAX_HOMEPAGE_ASSETS
+        and 1 <= assets <= _MAX_HOMEPAGE_ASSETS
         and all(value.get(key) is True for key in _SUCCESS_FLAGS)
         and all(
             type(value.get(key)) is int and value[key] == expected
@@ -293,7 +292,7 @@ def _previous_output_status(path):
         # Prior output is diagnostic only. The canonical rename does not
         # follow symlinks and rejects a directory at the destination.
         return "invalid"
-    value, status = _record(raw, _OUTPUT_LIMIT, CHECK_SCHEMA_VERSION)
+    value, status = _record(raw, _OUTPUT_LIMIT, _CHECK_SCHEMA_VERSION)
     if value is not None and "conversation_contract_version" in value:
         if not _version_matches(
             value["conversation_contract_version"],

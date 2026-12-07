@@ -35,9 +35,12 @@ from search.operations.config import ProductConfig
 from search.operations.deployment import inference, teardown
 from search.operations.deployment.gateway import bindings
 from search.operations.deployment.release import controller as release
-from search.operations.deployment.transition import enrollment
 from search.operations.shared import private_io
-from search.operations.state import StateStore, operation_receipts
+from search.operations.state import (
+    RETIRED_BINDING_MARKERS,
+    StateStore,
+    operation_receipts,
+)
 from . import build, staging
 
 
@@ -290,11 +293,10 @@ def _admit(config, store):
     )
     names = set(os.listdir(store.fd))
     _require(bindings.JOURNAL not in names, "image_retention_switch_open")
-    try:
-        managed = enrollment.owner(store.root) is not None
-    except (OSError, ValueError):
-        managed = True
-    _require(not managed, "image_retention_provider_managed")
+    _require(
+        not RETIRED_BINDING_MARKERS.intersection(names),
+        "image_retention_provider_managed",
+    )
     _require(
         all(
             receipt["status"] != "started"
