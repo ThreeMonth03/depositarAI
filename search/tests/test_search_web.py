@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import ssl
+from statistics import median
 import subprocess
 import sys
 import tempfile
@@ -39,6 +40,12 @@ from search.tests.fixtures import (
     ConversationFixture,
     formats,
     include,
+)
+from search.tests.session_cache_fixture import (
+    GenerationCacheFixture,
+    cache_api,
+    cache_turn,
+    open_session,
 )
 from search.web.app import WebBoundary, create_app
 from search.web.identity import EdgeIdentity
@@ -1984,21 +1991,76 @@ class WebAdmissionTests(unittest.IsolatedAsyncioTestCase):
             self.assertRegex(key, "^[0-9a-f]{64}$")
             self.assertNotIn(key, {"f" * 64, first, second})
 
-    async def test_reset_discards_the_deleted_sessions_ranking_scores(self):
+    async def test_reset_revokes_the_session_without_an_api_notification(self):
         token = self.store.create()
         self.assertEqual(200, (await self.turn(token)).status_code)
-        cleared = []
 
-        async def forget_scores(session):
-            cleared.append(session.key)
-
-        self.upstream.forget_scores = forget_scores
         response = await self.client.delete(
             "/api/session",
             headers={"Origin": ORIGIN, "Authorization": "Bearer " + token},
         )
         self.assertEqual(200, response.status_code, response.text)
-        self.assertEqual(self.upstream.session_keys, cleared)
+        self.assertEqual(410, (await self.turn(token)).status_code)
+        self.assertEqual(1, len(self.upstream.calls))
+
+    async def test_reset_changes_cache_generation_for_both_apis(self):
+        fixture = GenerationCacheFixture(self, self.store, self.store)
+        await fixture.check_reset()
+
+    async def test_late_cache_write_stays_in_the_retired_generation(self):
+        fixture = GenerationCacheFixture(self, self.store, self.store)
+        await fixture.check_late_write()
+
+    async def test_mixed_topics_under_concurrent_admission(self):
+        topics = ("coral reef", "forest canopy", "river quality") * 2
+        identities = [f"{number:032x}" for number in range(len(topics))]
+        sessions = [
+            await open_session(self.store, identity) for identity in identities
+        ]
+        api = cache_api()
+        api.backend.pause_on = "scope"
+        queued = []
+        degraded = 0
+        for burst in range(4):
+            if burst in (1, 2):
+                token, _ = sessions[burst]
+                await self.store.clear(token, None, bool)
+                sessions[burst] = await open_session(
+                    self.store, identities[burst]
+                )
+            replies = await self.cache_burst(api, sessions, topics)
+            degraded += sum(reply.status == "degraded" for reply in replies)
+            self.assertEqual(
+                ["ok"] * 5 + ["degraded"], [reply.status for reply in replies]
+            )
+            queued.extend(reply.timing_ms["queue"] for reply in replies[1:5])
+        translations = api.backend.count("conversation_translate")
+        print(
+            f"CPU cache fixture: turns=24 translations={translations} "
+            f"queued={len(queued)} queue_median_ms={median(queued):.2f} "
+            f"queue_max_ms={max(queued):.2f} degraded={degraded}/24"
+        )
+        self.assertEqual(7, translations)
+        self.assertEqual(4, degraded)
+        self.assertGreaterEqual(min(queued), 10)
+        self.assertEqual(0, api.slots.used)
+
+    async def cache_burst(self, api, sessions, topics):
+        api.backend.entered.clear()
+        api.backend.release.clear()
+        turns = asyncio.gather(
+            *(
+                cache_turn(api, scope, topic)
+                for (_, scope), topic in zip(sessions, topics, strict=True)
+            )
+        )
+        try:
+            await asyncio.wait_for(api.backend.entered.wait(), 5)
+            await asyncio.sleep(0.02)
+        finally:
+            api.backend.release.set()
+            replies = await asyncio.wait_for(turns, 5)
+        return replies
 
     def test_public_owner_sessions_share_one_key_per_process(self):
         alice, bob = "user:" + "a" * 64, "guest:" + "a" * 64

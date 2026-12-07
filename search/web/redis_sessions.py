@@ -35,6 +35,9 @@ from search.web.sessions import CommittedTurn, Session, SessionError, Sessions
 KEY_PREFIX = "depositar:session:"
 SCHEMA = 2
 SNAPSHOT_QUEUE = KEY_PREFIX + "snapshots"
+# A single durable allocator keeps reset and session creation ordered. Each
+# live session's generation has the same expiry as its session record.
+CACHE_GENERATION = KEY_PREFIX + "cache-generation"
 # The turn client caps upstream JSON at 1 MiB. Leave room for the BFF envelope
 # while also bounding allocations when replaying a compressed snapshot.
 MAX_SNAPSHOT_JSON_BYTES = 2 * 1024**2
@@ -48,19 +51,21 @@ local now = redis.call('TIME')
 local ms = now[1] * 1000 + math.floor(now[2] / 1000)
 local expiry = ms + tonumber(ARGV[2])
 if redis.call('GET', KEYS[1]) then return 2 end
-for i = 2, #KEYS do
+for i = 4, #KEYS do
     redis.call('ZREMRANGEBYSCORE', KEYS[i], '-inf', ms)
-    if redis.call('ZCARD', KEYS[i]) >= tonumber(ARGV[i + 1]) then
+    if redis.call('ZCARD', KEYS[i]) >= tonumber(ARGV[i - 1]) then
         return 0
     end
 end
-for i = 2, #KEYS do
+local generation = redis.call('GET', KEYS[2]) or '0'
+redis.call('SET', KEYS[3], generation, 'PXAT', expiry)
+for i = 4, #KEYS do
     redis.call('ZADD', KEYS[i], expiry, KEYS[1])
     redis.call('PEXPIREAT', KEYS[i], expiry, 'NX')
     redis.call('PEXPIREAT', KEYS[i], expiry, 'GT')
 end
 redis.call('SET', KEYS[1], ARGV[1], 'PXAT', expiry)
-return 1
+return {generation, expiry}
 """
 
 _EXPIRY = """
@@ -78,7 +83,8 @@ if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
 local ttl = math.min(redis.call('PTTL', KEYS[1]), tonumber(ARGV[3]))
 if ttl <= 0 then return 0 end
 if redis.call('SET', KEYS[2], ARGV[2], 'NX', 'PX', ttl) then
-    return expires_at(KEYS[1])
+    -- A session created before generation tracking starts at generation zero.
+    return {redis.call('GET', KEYS[3]) or '0', expires_at(KEYS[1])}
 end
 return 2
 """
@@ -128,19 +134,19 @@ redis.call('SET', KEYS[4], ARGV[2], 'PX', ttl)
 return 1
 """
 
-_CLEAR = (
-    _EXPIRY
-    + """
+_CLEAR = """
 if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
 if ARGV[2] == '1' and redis.call('GET', KEYS[2]) then return 2 end
-local expiry = expires_at(KEYS[1])
-redis.call('DEL', KEYS[1], KEYS[2], KEYS[3])
-for i = 4, #KEYS do
+-- Revoke first. Redis can reject an allocating first write at maxmemory,
+-- and an error advancing the generation must leave the token revoked.
+redis.call('DEL', KEYS[1], KEYS[2], KEYS[3], KEYS[5])
+for i = 6, #KEYS do
     redis.call('ZREM', KEYS[i], KEYS[1])
 end
-return expiry
+local generation = redis.call('GET', KEYS[4]) or '0'
+redis.call('SET', KEYS[4], string.format('%.0f', tonumber(generation) + 1))
+return 1
 """
-)
 
 
 Digest = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
@@ -305,16 +311,19 @@ class RedisSessions(Sessions):
         indexes = self._indexes(session)
         for _ in range(CAS_ATTEMPTS):
             token = secrets.token_urlsafe(32)
-            status = await self._script(
+            key = self._key(token)
+            result = await self._script(
                 _CREATE,
-                [self._key(token), *indexes],
+                [key, CACHE_GENERATION, key + ":cache-generation", *indexes],
                 _encode(session),
                 self.ttl * 1000,
                 *indexes.values(),
             )
-            if status == 0:
+            if result == 0:
                 raise SessionError(429, "session_capacity")
-            if status == 1:
+            if isinstance(result, list):
+                session.cache_generation = int(result[0])
+                session.expires_at_ms = result[1]
                 return token, session
         raise SessionError(503, "session_store_unavailable")
 
@@ -414,12 +423,7 @@ class RedisSessions(Sessions):
         except (ValueError, TypeError, KeyError, RecursionError):
             return None
         if identity.owner == self._identity(owner):
-            client = value.get("client")
-            return raw, Session(
-                expires=0,
-                client=client if isinstance(client, str) else "",
-                **identity.model_dump(),
-            )
+            return raw, Session(expires=0, **identity.model_dump())
         return None
 
     async def clear(self, token, owner, withdraw):
@@ -435,6 +439,8 @@ class RedisSessions(Sessions):
                     key,
                     key + ":turn",
                     key + ":metadata",
+                    CACHE_GENERATION,
+                    key + ":cache-generation",
                     *self._indexes(session),
                 ],
                 raw,
@@ -442,8 +448,7 @@ class RedisSessions(Sessions):
             )
             if status == 2:
                 raise SessionError(429, "session_busy")
-            if status > 2:
-                session.expires_at_ms = status
+            if status == 1:
                 return withdraw(session)
         raise SessionError(409, "session_changed")
 
@@ -451,17 +456,18 @@ class RedisSessions(Sessions):
         for _ in range(CAS_ATTEMPTS):
             raw, session, _ = await self._load_turn(key, owner)
             self.check_turn(session, version)
-            status = await self._script(
+            result = await self._script(
                 _CLAIM,
-                [key, key + ":turn"],
+                [key, key + ":turn", key + ":cache-generation"],
                 raw,
                 claim,
                 TURN_LEASE_SECONDS * 1000,
             )
-            if status == 2:
+            if result == 2:
                 raise SessionError(429, "session_busy")
-            if status > 2:
-                session.expires_at_ms = status
+            if isinstance(result, list):
+                session.cache_generation = int(result[0])
+                session.expires_at_ms = result[1]
                 return session
         raise SessionError(409, "session_changed")
 

@@ -42,7 +42,7 @@ MAX_TURN_RESPONSE_BYTES = 1024 * 1024
 
 @dataclass(frozen=True)
 class ScoreSession:
-    """A verified conversation key and its absolute Unix expiry in ms."""
+    """A conversation generation's opaque key and Unix expiry in ms."""
 
     key: str
     expires_at_ms: int
