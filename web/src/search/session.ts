@@ -352,7 +352,12 @@ export function useSearchSession(topK: number) {
           await request<unknown>(
             "/api/session",
             captureChoice
-              ? { capture: true, notice_version: "search-trace-v1" }
+              ? {
+                  capture: true,
+                  notice_version:
+                    accessInfo?.trace_policy?.notice_version ??
+                    "search-trace-v2",
+                }
               : {},
           ),
         );

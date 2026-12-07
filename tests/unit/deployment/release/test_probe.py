@@ -40,7 +40,7 @@ PRIVATE = "never-emit-private-http-body"
 TRACE_OFF = {
     "enabled": False,
     "test_session_id": None,
-    "notice_version": "search-trace-v1",
+    "notice_version": "search-trace-v2",
     "retention_days": 7.0,
     "capture_status": "disabled",
     "deletion_status": "none",

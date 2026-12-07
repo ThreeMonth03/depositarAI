@@ -11,7 +11,7 @@ from search.operations.shared.private_io import canonical
 from search.trace.contract import validate_event
 from search.trace.limits import TraceLimits
 from search.trace.store import TraceStore
-from .fixtures import event, IDENTIFIER, OTHER
+from .fixtures import event, event_v5, overview_update, IDENTIFIER, OTHER
 
 
 class StoreTests(unittest.TestCase):
@@ -41,6 +41,37 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(stat.S_IMODE(directory.stat().st_mode), 0o700)
         for path in directory.iterdir():
             self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+
+    def test_overview_retains_turn_and_expiry_when_fenced_or_oversize(self):
+        turn = event_v5()
+        update = overview_update(turn)
+        cap = len(canonical(validate_event(turn)))
+        store = TraceStore(
+            self.root,
+            replace(TraceLimits(), max_event_bytes=cap),
+            clock=lambda: self.now[0],
+        )
+        self.assertEqual("captured", store.append(turn))
+        before = store.export(IDENTIFIER)
+        self.assertEqual(
+            "incomplete", store.attach_overview({**update, "epoch": 1})
+        )
+        self.assertEqual("oversize", store.attach_overview(update))
+        self.assertEqual(before, store.export(IDENTIFIER))
+
+    def test_overview_amendment_checks_fence_and_round_trips_once(self):
+        turn = event_v5()
+        update = overview_update(turn)
+        self.store.append(turn)
+        self.assertEqual(
+            "revoked",
+            self.store.attach_overview(update, allowed=lambda: False),
+        )
+        self.assertEqual("captured", self.store.attach_overview(update))
+        self.assertEqual("incomplete", self.store.attach_overview(update))
+        self.assertTrue(self.store.seal(IDENTIFIER))
+        event = self.store.export(IDENTIFIER)["events"][0]
+        self.assertEqual(turn | {"overview": update["overview_update"]}, event)
 
     def test_raw_export_retains_twenty_turns(self):
         for turn in range(1, 21):

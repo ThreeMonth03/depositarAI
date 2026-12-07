@@ -1,7 +1,6 @@
 """The website summarizes only the latest turn's relevant datasets, once."""
 
 import asyncio
-from types import SimpleNamespace
 import unittest
 
 from search.api.conversation.contract import (
@@ -19,7 +18,7 @@ from search.tests.fixtures import (
 )
 from search.tests.web_support import ORIGIN, SETTINGS, FakeUpstream
 from search.web.app import create_app, problem
-from search.web.sessions import Sessions
+from search.web.sessions import Session, Sessions
 from search.web.turn import admitted_overview
 from search.web.upstream import UpstreamError
 
@@ -205,7 +204,7 @@ class BusyOverviewTests(unittest.IsolatedAsyncioTestCase):
             catalog_manifest_sha256="b" * 64,
             dataset_ids=[IDS[0]],
         )
-        session = SimpleNamespace(overview=request, overview_version=1)
+        session = Session(0, version=1, overview=request, overview_version=1)
         upstream = OverviewUpstream(None)
         line = FairQueue(1, waiting=0)
         async with line.claim("other"):
@@ -219,7 +218,9 @@ class BusyOverviewTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_overviews_alternate_between_source_networks(self):
         def pending():
-            return SimpleNamespace(
+            return Session(
+                0,
+                version=1,
                 overview=OverviewRequest(
                     query="找氣候資料",
                     catalog_manifest_sha256="b" * 64,
@@ -264,7 +265,7 @@ class BusyOverviewTests(unittest.IsolatedAsyncioTestCase):
             catalog_manifest_sha256="b" * 64,
             dataset_ids=[IDS[0]],
         )
-        session = SimpleNamespace(overview=request, overview_version=1)
+        session = Session(0, version=1, overview=request, overview_version=1)
         upstream = OverviewUpstream(None)
         upstream.overview_error = UpstreamError(429, 5)
         busy = await admitted_overview(
@@ -279,6 +280,29 @@ class BusyOverviewTests(unittest.IsolatedAsyncioTestCase):
             session, 1, upstream, FairQueue(1), problem
         )
         self.assertEqual(200, done.status_code)
+        self.assertIsNone(session.overview)
+
+    async def test_refused_overview_cannot_restore_into_a_consumed_newer_turn(
+        self,
+    ):
+        request = OverviewRequest(
+            query="找氣候資料",
+            catalog_manifest_sha256="b" * 64,
+            dataset_ids=[IDS[0]],
+        )
+        session = Session(0, version=1, overview=request, overview_version=1)
+        upstream = OverviewUpstream(None)
+        upstream.gate = asyncio.Event()
+        upstream.overview_error = UpstreamError(429)
+        pending = asyncio.create_task(
+            admitted_overview(session, 1, upstream, FairQueue(1), problem)
+        )
+        await asyncio.sleep(0)
+        self.assertIsNone(session.overview)
+        # A new turn committed and another task has already taken its request.
+        session.version = session.overview_version = 2
+        upstream.gate.set()
+        self.assertEqual(429, (await pending).status_code)
         self.assertIsNone(session.overview)
 
 

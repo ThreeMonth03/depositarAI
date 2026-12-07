@@ -468,6 +468,7 @@ def create_app(settings=None, upstream=None, sessions=None, trace_sink=None):
                     upstream,
                     overview_line,
                     problem,
+                    trace=trace,
                     client=sessions.client_key(session),
                     network=sessions.network_key(
                         request.scope["state"]["access"].network

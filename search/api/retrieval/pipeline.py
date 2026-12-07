@@ -1,6 +1,8 @@
 """Shared lexical/vector retrieval with the pinned upstream RRF component."""
 
 from concurrent.futures import FIRST_EXCEPTION, ThreadPoolExecutor, wait
+from contextlib import contextmanager
+from contextvars import copy_context
 from threading import Lock
 
 from haystack import Document
@@ -8,11 +10,15 @@ from haystack.components.joiners import DocumentJoiner
 
 from ..shared.backend import (
     RETRIEVAL_TIMEOUT_S,
+    BackendBusy,
     BackendTimeout,
     CallDeadline,
     LocalBackend,
     current_deadline,
+    observe_stage,
 )
+
+from ..shared.stages import current_trace, stage_status
 
 BRANCHES = ("lexical", "vector")
 # One extra CPU worker per API process. Busy searches keep the serial path
@@ -35,7 +41,7 @@ def _retrieve_with_embedding(client, queries, conditions, top_k, deadline):
     slot = _overlap_slot
     if not slot.acquire(blocking=False):
         return retrieve(
-            client, queries, conditions, client.embed(queries), top_k
+            client, queries, conditions, _embed(client, queries), top_k
         )
     vectors, lexical = _overlapped_recall(
         client, queries, conditions, deadline, slot
@@ -45,10 +51,31 @@ def _retrieve_with_embedding(client, queries, conditions, top_k, deadline):
     )
 
 
+@contextmanager
+def _observe_recall(stage):
+    stage_status(stage, "unmeasured")
+    try:
+        yield
+    except (BackendTimeout, TimeoutError, BackendBusy):
+        raise
+    except Exception:
+        trace = current_trace.get()
+        if trace is not None:
+            trace.recall_failed(stage)
+        raise
+
+
+def _embed(client, queries):
+    with _observe_recall("vector"):
+        return client.embed(queries)
+
+
 def _lexical_recall(client, queries, conditions):
     return {
-        query: _retrieve_hits(client, query, conditions, "lexical", None)
-        for query in queries
+        query: _retrieve_hits(
+            client, query, conditions, "lexical", None, form, len(queries)
+        )
+        for form, query in enumerate(queries)
     }
 
 
@@ -67,12 +94,21 @@ def _overlapped_recall(client, queries, conditions, deadline, slot):
 
     try:
         deadline.remaining()
-        futures.append(_embedding_worker.submit(branch, client.embed, queries))
+        futures.append(
+            _embedding_worker.submit(
+                copy_context().run, branch, _embed, client, queries
+            )
+        )
         # Only embedding adds a worker. Keyword work uses the existing pool
         # so the adapter can return the first failure while either drains.
         futures.append(
             LocalBackend._executor.submit(
-                branch, _lexical_recall, client, queries, conditions
+                copy_context().run,
+                branch,
+                _lexical_recall,
+                client,
+                queries,
+                conditions,
             )
         )
         _, pending = wait(
@@ -113,11 +149,17 @@ def _finish_overlap(futures, slot):
         future.add_done_callback(finished)
 
 
-def _retrieve_hits(client, query, conditions, branch, vector):
+def _retrieve_hits(client, query, conditions, branch, vector, form, count):
     deadline = current_deadline.get()
     if deadline is not None:
         deadline.remaining()
-    return client.retrieve(query, conditions, branch, vector)
+    stage = "bm25" if branch == "lexical" else "vector"
+    with _observe_recall(stage):
+        hits = client.retrieve(query, conditions, branch, vector)
+    trace = current_trace.get()
+    if trace is not None:
+        trace.recalled(stage, form, hits, count)
+    return hits
 
 
 def retrieve(client, queries, conditions, vectors, top_k, *, lexical=None):
@@ -134,12 +176,20 @@ def retrieve(client, queries, conditions, vectors, top_k, *, lexical=None):
         with any text.
     """
     rankings, found = [], {branch: [] for branch in BRANCHES}
-    for query, vector in zip(queries, vectors, strict=True):
+    for form, (query, vector) in enumerate(zip(queries, vectors, strict=True)):
         for branch in BRANCHES:
             hits = (
                 lexical[query]
                 if branch == "lexical" and lexical is not None
-                else _retrieve_hits(client, query, conditions, branch, vector)
+                else _retrieve_hits(
+                    client,
+                    query,
+                    conditions,
+                    branch,
+                    vector,
+                    form,
+                    len(queries),
+                )
             )
             found[branch].extend(identifier for identifier, _ in hits)
             rankings.append(
@@ -148,5 +198,12 @@ def retrieve(client, queries, conditions, vectors, top_k, *, lexical=None):
                     for identifier, score in hits
                 ]
             )
-    fusion = DocumentJoiner(join_mode="reciprocal_rank_fusion", top_k=top_k)
-    return fusion.run(documents=rankings)["documents"], found
+    with observe_stage("rrf"):
+        fusion = DocumentJoiner(
+            join_mode="reciprocal_rank_fusion", top_k=top_k
+        )
+        fused = fusion.run(documents=rankings)["documents"]
+    trace = current_trace.get()
+    if trace is not None:
+        trace.fused(fused)
+    return fused, found

@@ -38,6 +38,8 @@ search/api/shared/**
 !search/api/shared/__init__.py
 !search/api/shared/admission.py
 !search/api/shared/schemas.py
+!search/api/shared/stages.py
+!search/api/shared/stage_contract.py
 !search/planning/
 search/planning/**
 !search/planning/__init__.py

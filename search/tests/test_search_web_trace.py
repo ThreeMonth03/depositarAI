@@ -23,7 +23,9 @@ from search.api.conversation.contract import (
     TurnRequest,
 )
 from search.api.conversation.engine import ConversationEngine
+from search.api.conversation.overview import checked_sentences
 from search.api.shared.config import Settings
+from search.api.shared.stages import MAX_STAGE_BYTES, STAGE_TRACE_HEADER
 from search.tests.asgi_client import ASGITestClient
 from search.tests.fixtures import (
     ConversationFixture,
@@ -181,6 +183,7 @@ class LargeReplayBackend(ConversationFixture):
             row.update(
                 dataset_id=f"00000000-0000-0000-0000-{index + 1:012d}",
                 name=f"dataset-{index}",
+                title=f"第 {index} 個氣候資料集",
                 url=f"https://data.depositar.io/dataset/dataset-{index}",
                 resource_formats=[
                     f"format-{j:03d}"
@@ -194,19 +197,86 @@ class LargeReplayBackend(ConversationFixture):
 
 class ReplayHTTPBridge:
     def __init__(self, api):
+        self.sent_stage_header = []
+        self.turn_rankings = []
+        self.extra_stage = False
         self.transport = httpx.ASGITransport(app=api)
         self.async_client = httpx.AsyncClient
 
     async def request(self, request):
         response = await self.transport.handle_async_request(request)
         raw = await response.aread()
+        value = response.json()
+        self.sent_stage_header.append(request.headers.get(STAGE_TRACE_HEADER))
+        self.stage_reply = value.get("stage_trace")
+        search = value.get("search")
+        if search and search["rerank_scores"] is not None:
+            self.turn_rankings.append(
+                list(
+                    zip(
+                        (row["dataset_id"] for row in search["cards"]),
+                        search["rerank_scores"],
+                        strict=True,
+                    )
+                )
+            )
         self.last = len(raw), response.headers, json.loads(request.content)
+        if self.extra_stage:
+            return httpx.Response(
+                response.status_code, json={**value, "stage_trace": []}
+            )
         return response
 
     def client(self, **options):
         return self.async_client(
             transport=httpx.MockTransport(self.request), **options
         )
+
+
+class StageBackend(LargeReplayBackend):
+    overview_unavailable = False
+
+    async def call(self, operation, payload, timeout):
+        if operation == "conversation_plan":
+            return {**PLAN, "formats": include("CSV")}
+        if operation == "rerank":
+            return rank_scores(
+                [
+                    int(text.split(maxsplit=3)[2]) / 4
+                    for text in payload["passages"]
+                ]
+            )
+        if operation != "conversation_overview":
+            return await super().call(operation, payload, timeout)
+        if self.overview_unavailable:
+            return {"status": "unavailable", "sentences": [], "model_ms": 0.0}
+        sentences = checked_sentences(
+            {
+                "sentences": [
+                    {"text": "資料集包含 CSV 檔案。", "sources": [1]},
+                    {
+                        "text": (
+                            "聯絡人小王 analyst@example.test "
+                            "password=fixture-secret。"
+                        ),
+                        "sources": [1],
+                    },
+                ]
+            },
+            [
+                {
+                    "number": 1,
+                    "title": "資料集包含 CSV 檔案",
+                    "formats": ["CSV"],
+                    "coverage": {"start": None, "end": None},
+                }
+            ],
+        )
+        return {
+            "status": "ok" if sentences else "none",
+            "sentences": sentences,
+            "model_ms": 1.0,
+        }
 
 
 class ConsentedWebsiteTests(unittest.TestCase):
@@ -555,19 +625,228 @@ class ConsentedWebsiteTests(unittest.TestCase):
         event = self.sink.events[-1]
         self.assertIsNone(event["output"]["search"]["rerank_replay"])
         self.assertIn("reranker_replay", event["unavailable_trace"])
+        self.assertIsNone(event["stages"])
+        self.assertIn("stage_observations", event["unavailable_trace"])
 
         source.format_padding = 0
         _, headers = self.session(client)
         self.assertEqual(200, self.turn(client, headers, top_k=20).status_code)
         tagged_size, tagged_headers, tagged_payload = bridge.last
         self.assertEqual(plain_payload.keys(), tagged_payload.keys())
-        self.assertLess(abs(plain_size - tagged_size), 1024)
+        self.assertIsNotNone(bridge.stage_reply)
+        self.assertLess(abs(plain_size - tagged_size), MAX_STAGE_BYTES)
+        self.assertEqual("executed", bridge.stage_reply["status"]["rerank"])
         header = tagged_headers["X-Search-Rerank-Replay-V1"]
         self.assertGreater(len(header), 1024)
         self.assertLess(len(header), 6 * 1024)
         replay = self.sink.events[-1]["output"]["search"]["rerank_replay"]
         self.assertEqual(20, len(replay["inputs"]))
         self.assertLess(len(json.dumps(replay).encode()), 6 * 1024)
+
+    def _stage_website(self, directory, *, backend=None, max_turns=1):
+        key = directory / "key"
+        key.write_text(KEY + "\n")
+        key.chmod(0o600)
+        settings = replace(
+            self.settings,
+            key_file=key,
+            trace_root=directory / "traces",
+            trace_limits=replace(
+                self.settings.trace_limits, max_turns=max_turns
+            ),
+        )
+        api = create_api(
+            Settings(
+                "b" * 40,
+                "b" * 64,
+                Path("/catalog") / ("sha256-" + "1" * 64),
+                key,
+                rerank_enabled=True,
+            ),
+            backend or StageBackend(),
+        )
+        bridge = ReplayHTTPBridge(api)
+        client = ASGITestClient(create_app(settings, Upstream(settings)))
+        self.addCleanup(client.close)
+        return (
+            client,
+            bridge,
+            TraceStore(settings.trace_root, settings.trace_limits),
+        )
+
+    def _turn_and_overview(self, client, capture):
+        session, headers = self.session(client, capture=capture)
+        turn = self.turn(client, headers, top_k=5)
+        self.assertEqual(200, turn.status_code, turn.text)
+        result = turn.json()["result"]
+        result.pop("timing_ms")
+        result["search"].pop("timing_ms")
+        result["search"].pop("request_id")
+        overview = client.post(
+            "/api/overview", json={"version": 1}, headers=headers
+        )
+        self.assertEqual(200, overview.status_code, overview.text)
+        return session["trace"]["test_session_id"], result, overview.json()
+
+    def test_search_ranking_and_overview_are_identical_with_consent(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            client, bridge, store = self._stage_website(Path(temporary))
+            with (
+                patch("search.web.upstream.httpx.AsyncClient", bridge.client),
+                patch(
+                    "search.web.app.utc_now",
+                    return_value="2026-12-07T00:00:00Z",
+                ),
+            ):
+                disabled, plain, plain_overview = self._turn_and_overview(
+                    client, False
+                )
+                identifier, traced, traced_overview = self._turn_and_overview(
+                    client, True
+                )
+            self.assertIsNone(disabled)
+            self.assertEqual([None, None, "1", "1"], bridge.sent_stage_header)
+            self.assertEqual(plain, traced)
+            self.assertEqual(plain_overview, traced_overview)
+            self.assertEqual(1, len(traced_overview["overview"]["sentences"]))
+            expected = [
+                (f"00000000-0000-0000-0000-{i:012d}", (i - 1) / 4)
+                for i in range(20, 0, -1)
+            ]
+            self.assertEqual(
+                [expected[:5], expected[:5]], bridge.turn_rankings
+            )
+            self.assertEqual(
+                [identifier for identifier, _ in expected[:5]],
+                [card["dataset_id"] for card in traced["search"]["cards"]],
+            )
+            self.assertNotIn("stage_trace", traced)
+            self.assertNotIn("stage_trace", traced_overview)
+            client.close()
+            export = store.export(identifier)
+            self.assertTrue(export["complete"])
+            self.assertEqual(1, len(export["events"]))
+            self._check_observed_turn(export["events"][0], expected)
+
+    def _check_observed_turn(self, event, expected):
+        stages, overview = event["stages"], event["overview"]
+        self.assertIsNotNone(stages)
+        self.assertEqual("executed", stages["status"]["planning"])
+        self.assertEqual("executed", stages["status"]["conditions"])
+        self.assertEqual("executed", stages["status"]["rerank"])
+        self.assertEqual(
+            expected,
+            [(row["dataset_id"], row["score"]) for row in stages["rerank"]],
+        )
+        self.assertEqual(
+            expected[:5],
+            [
+                (row["dataset_id"], row["rerank_score"])
+                for row in event["output"]["search"]["cards"]
+            ],
+        )
+        self.assertEqual("executed", overview["status"])
+        self.assertEqual(
+            [row["dataset_id"] for row in event["output"]["search"]["cards"]],
+            overview["dataset_ids"],
+        )
+        first, second = overview["candidates"]
+        self.assertEqual("資料集包含 CSV 檔案。", first["raw_text"])
+        self.assertEqual("kept", first["decision"])
+        self.assertNotEqual("kept", second["decision"])
+        self.assertIn("…", second["raw_text"])
+        for private in ("小王", "analyst", "example.test", "fixture-secret"):
+            self.assertNotIn(private, str(overview))
+
+    def test_unrequested_stages_are_rejected_on_turn_and_overview(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            client, bridge, _ = self._stage_website(Path(temporary))
+            with patch("search.web.upstream.httpx.AsyncClient", bridge.client):
+                _, headers = self.session(client, capture=False)
+                self.assertEqual(200, self.turn(client, headers).status_code)
+                bridge.extra_stage = True
+                overview = client.post(
+                    "/api/overview", json={"version": 1}, headers=headers
+                )
+                self.assertEqual(503, overview.status_code)
+                self.assertEqual(
+                    503, self.turn(client, headers, version=1).status_code
+                )
+
+    def test_overview_503_without_internal_error_is_unmeasured(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            backend = StageBackend()
+            backend.overview_unavailable = True
+            client, bridge, store = self._stage_website(
+                Path(temporary), backend=backend
+            )
+            with patch("search.web.upstream.httpx.AsyncClient", bridge.client):
+                session, headers = self.session(client)
+                self.assertEqual(200, self.turn(client, headers).status_code)
+                outcome = client.post(
+                    "/api/overview", json={"version": 1}, headers=headers
+                )
+                self.assertEqual(503, outcome.status_code)
+                self.assertEqual("unmeasured", bridge.stage_reply["status"])
+            client.close()
+            event = store.export(session["trace"]["test_session_id"])[
+                "events"
+            ][0]
+            self.assertEqual("unmeasured", event["overview"]["status"])
+
+    def test_overview_retry_cannot_replace_a_newer_turn_with_the_same_cards(
+        self,
+    ):
+        with tempfile.TemporaryDirectory() as temporary:
+            client, bridge, store = self._stage_website(
+                Path(temporary), max_turns=2
+            )
+            with patch("search.web.upstream.httpx.AsyncClient", bridge.client):
+                session, headers = self.session(client)
+                self._interleave_overviews(client, bridge, headers)
+            client.close()
+            turns = store.export(session["trace"]["test_session_id"])["events"]
+            self.assertEqual("not_requested", turns[0]["overview"]["reason"])
+            self.assertEqual("validated", turns[1]["overview"]["reason"])
+
+    def _interleave_overviews(self, client, bridge, headers):
+        started, release = threading.Event(), threading.Event()
+        request = bridge.request
+
+        async def refuse_first_overview(outgoing):
+            if outgoing.url.path == "/v1/overview" and not started.is_set():
+                started.set()
+                await asyncio.to_thread(release.wait, 5)
+                return httpx.Response(429)
+            return await request(outgoing)
+
+        def overview(version):
+            return client.post(
+                "/api/overview", json={"version": version}, headers=headers
+            )
+
+        self.assertEqual(200, self.turn(client, headers).status_code)
+        replies = []
+        with patch.object(bridge, "request", refuse_first_overview):
+            thread = threading.Thread(
+                target=lambda: replies.append(overview(1))
+            )
+            thread.start()
+            try:
+                self.assertTrue(started.wait(2))
+                result = self.turn(
+                    client, headers, version=1, query="氣候 CSV"
+                )
+                self.assertEqual(200, result.status_code, result.text)
+                first, second = bridge.turn_rankings
+                self.assertEqual(first, second)
+            finally:
+                release.set()
+                thread.join(3)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(429, replies[0].status_code)
+        self.assertEqual(200, overview(2).status_code)
+        self.assertEqual("氣候 CSV", bridge.last[2]["query"])
 
     def test_real_writer_round_trip_keeps_default_payload_absent(self):
         with tempfile.TemporaryDirectory() as temporary:

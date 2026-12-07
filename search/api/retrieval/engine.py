@@ -38,8 +38,10 @@ from ..shared.backend import (
     BackendBusy,
     BackendFailure,
     BackendTimeout,
+    observe_stage,
 )
 from ..shared.catalog import withdrawals
+from ..shared.stages import current_trace, stage_status
 
 
 # True while a plain search runs: CPU retrieval in its own slots, never the
@@ -54,6 +56,26 @@ _OTHER = re.compile("[A-Za-z]+|[\u3040-\u30ff\uac00-\ud7af]")
 # Pauses before asking the shared reranker again after it answered busy.
 RERANK_BUSY_PAUSES_S = (0.25, 0.5, 1.0)
 RERANK_SCORE_CACHE_SIZE = 2048
+
+
+def _observe_conditions(result, found, retained):
+    trace = current_trace.get()
+    if trace is not None:
+        trace.checked_conditions(
+            [row["dataset_id"] for row in found.rows],
+            result.get("_condition_states", {}),
+            result.get("_condition_parts", {}),
+            {row["dataset_id"] for row in retained.rows},
+        )
+
+
+def _observe_ranking(result, found):
+    trace = current_trace.get()
+    if trace is not None and result["rerank_status"] in {
+        "applied",
+        "fallback",
+    }:
+        trace.ranked(found.rows, result.get("_scores", {}))
 
 
 def _chinese(text):
@@ -380,26 +402,36 @@ class RetrievalEngine:
         conditions = executable_conditions(result["parsed_conditions"])
         if not conditions:
             return found
-        ids = [row["dataset_id"] for row in found.rows]
-        states, parts = {}, {}
-        if ids:
-            response = await call(
-                "condition_states", {"ids": ids, "conditions": conditions}, 10
-            )
-            states, parts = _checked_condition_states(
-                response, ids, conditions, self.settings.manifest_sha256
-            )
-        result["_condition_states"] = states
-        result["_condition_parts"] = parts
-        if "outside" in states.values():
-            raise ValueError("index prefilter disagrees with sealed metadata")
-        result["applied_conditions"] = result["parsed_conditions"]
-        result["filter_scope"] = "index_prefilter"
+        with observe_stage("conditions"):
+            ids = [row["dataset_id"] for row in found.rows]
+            states, parts = {}, {}
+            if ids:
+                response = await call(
+                    "condition_states",
+                    {"ids": ids, "conditions": conditions},
+                    10,
+                )
+                states, parts = _checked_condition_states(
+                    response, ids, conditions, self.settings.manifest_sha256
+                )
+            result["_condition_states"] = states
+            result["_condition_parts"] = parts
+            if "outside" in states.values():
+                _observe_conditions(
+                    result, found, ValidatedSearch((), found.query_sha256)
+                )
+                raise ValueError(
+                    "index prefilter disagrees with sealed metadata"
+                )
+            result["applied_conditions"] = result["parsed_conditions"]
+            result["filter_scope"] = "index_prefilter"
         return found
 
     async def _verify_eligible(self, result, found, call):
         found = await self.verify_conditions(result, found, call)
-        filtered = without_withdrawn(found, withdrawals(self.settings).ids)
+        with observe_stage("eligibility"):
+            filtered = without_withdrawn(found, withdrawals(self.settings).ids)
+        _observe_conditions(result, found, filtered)
         return filtered, len(filtered.rows) != len(found.rows)
 
     def _confirm_eligible(self, found, changed, rerank_status):
@@ -546,6 +578,7 @@ class RetrievalEngine:
         """
         if not self.settings.rerank_enabled or not found.rows or _PLAIN.get():
             return found
+        stage_status("rerank", "unmeasured")
         result["rerank_status"] = "fallback"
         try:
             async with self.rerank_slots.claim():
@@ -598,11 +631,13 @@ class RetrievalEngine:
                 tuple(found.rows[i] for i in order), found.query_sha256
             )
             result.update(ranking="nvidia-rerank", rerank_status="applied")
+            stage_status("rerank", "executed")
         except BackendTimeout:
             result["warnings"].append("rerank_timeout")
         except (Busy, BackendBusy):
             result["warnings"].append("rerank_busy")
         except (BackendFailure, ValueError, TypeError):
+            stage_status("rerank", "failed")
             result["warnings"].append("rerank_unavailable")
         return found
 
@@ -711,9 +746,12 @@ class RetrievalEngine:
         slots = self.plain_slots if _PLAIN.get() else self.retrieval_slots
         try:
             async with slots.claim():
-                found = await self.retrieve_candidates(request, result, call)
-                checked = withdrawals(self.settings)
-                found = without_withdrawn(found, checked.ids)
+                with observe_stage("retrieval"):
+                    found = await self.retrieve_candidates(
+                        request, result, call
+                    )
+                    checked = withdrawals(self.settings)
+                    found = without_withdrawn(found, checked.ids)
         except Busy:
             raise
         except (BackendFailure, ValueError, TypeError, KeyError) as error:
@@ -740,8 +778,10 @@ class RetrievalEngine:
         found = await self.rerank_candidates(
             request, result, found, call, deadline, session
         )
+        _observe_ranking(result, found)
         try:
-            self._confirm_eligible(found, changed, result["rerank_status"])
+            with observe_stage("eligibility"):
+                self._confirm_eligible(found, changed, result["rerank_status"])
         except EligibilityError:
             eligibility_unavailable(result)
             return finish()

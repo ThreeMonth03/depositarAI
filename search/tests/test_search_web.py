@@ -1668,7 +1668,7 @@ class WebsiteRouteTests(unittest.TestCase):
                 "limits": {"turns": None, "window_seconds": None},
                 "trace_policy": {
                     "available": False,
-                    "notice_version": "search-trace-v1",
+                    "notice_version": "search-trace-v2",
                     "retention_days": 7.0,
                 },
             },

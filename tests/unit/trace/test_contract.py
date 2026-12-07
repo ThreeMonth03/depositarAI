@@ -3,13 +3,49 @@
 import copy
 import unittest
 
+from search.api.shared.stage_contract import OverviewCandidate
+from search.api.shared.stages import safe_excerpt
 from search.trace.contract import TRACE_VERSION, validate_event
 from tests.unit.trace.fixtures import event, event_v3, event_v4
 
 
+class OverviewExcerptTests(unittest.TestCase):
+    def test_sensitive_spans_cannot_preserve_allowlisted_words(self):
+        for private in (
+            'password="CSV data"',
+            r'password="fixture\" CSV"',
+            "Authorization: Bearer data",
+            "Cookie: session=dataset; format=PDF",
+            "CSV@example.test",
+            '"data CSV"@example.test',
+            '"fixtures/data includes/CSV.json"',
+            r"fixtures\data\JSON",
+            "https://example.test/records?kind=(JSON)",
+            '密碼："資料\n包含 CSV"',
+        ):
+            source = f"datasets and {private}\ncoverage"
+            with self.subTest(private=private):
+                excerpt = safe_excerpt(source)
+                self.assertEqual("datasets and ……coverage", excerpt)
+                candidate = {"sources": [1], "decision": "kept"}
+                OverviewCandidate.model_validate(
+                    {**candidate, "raw_text": excerpt}
+                )
+                with self.assertRaisesRegex(
+                    ValueError, "unsafe overview excerpt"
+                ):
+                    OverviewCandidate.model_validate(
+                        {**candidate, "raw_text": source}
+                    )
+
+    def test_sensitive_span_crossing_excerpt_limit_is_still_masked(self):
+        source = " " * 194 + "資料" + "x" * 12 + "@example.test"
+        self.assertEqual(" " * 194 + "…", safe_excerpt(source))
+
+
 class EventVersionTests(unittest.TestCase):
     def test_producers_write_four_and_readers_keep_two_and_three(self):
-        self.assertEqual(4, TRACE_VERSION)
+        self.assertEqual(5, TRACE_VERSION)
         for value in (
             event(1),
             event(2),

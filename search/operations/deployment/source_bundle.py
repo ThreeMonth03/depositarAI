@@ -98,7 +98,10 @@ WEB_CONTRACT = (
         "__init__.py calendar.py contract.py time.py",
     )
     | _paths("search/api/retrieval/", "__init__.py metadata.py schemas.py")
-    | _paths("search/api/shared/", "__init__.py admission.py schemas.py")
+    | _paths(
+        "search/api/shared/",
+        "__init__.py admission.py schemas.py stages.py stage_contract.py",
+    )
     | _paths(
         "search/planning/", "__init__.py clock.py contract.py predicates.py"
     )
@@ -122,7 +125,8 @@ API = (
     | _paths(
         "search/api/shared/",
         "__init__.py admission.py backend.py catalog.py config.py "
-        "middleware.py model_transport.py peers.py readiness.py schemas.py",
+        "middleware.py model_transport.py peers.py readiness.py schemas.py "
+        "stages.py stage_contract.py",
     )
 )
 PLANNING = _paths(
@@ -201,10 +205,10 @@ RECIPES = {
     },
     "web": {
         "dockerfile": "deploy/docker/web/Dockerfile",
-        "dockerfile_sha256": "c2cf833fa18af7817785625988b25728"
-        "7fc7fa799a9c4be5f1682ca3d15150eb",
-        "dockerignore_sha256": "60a0a170c7140f6a6f854a3f1d5ff8dc"
-        "9bba08358c80a64b191731e68a78faab",
+        "dockerfile_sha256": "29a23f032fb4cf96a81a2615e43963"
+        "8679347c6b8476baaab3fe6c4dbd4947dd",
+        "dockerignore_sha256": "0e0fb9177cef6ac0abf29f94167c0a"
+        "114d5d89771b1f0ffbbb14cbb7751d78e4",
         "bases": (PYTHON_BASE,),
         "inputs": WEB_CONTRACT
         | HTTP

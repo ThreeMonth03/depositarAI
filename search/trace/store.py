@@ -1,4 +1,4 @@
-"""Persist immutable bounded trace turns under one private operator root."""
+"""Persist bounded trace turns under one private operator root."""
 
 import os
 from pathlib import Path
@@ -8,8 +8,19 @@ import uuid
 from search.operations.shared import private_io
 from search.serialization import strict_json
 from . import files
-from .contract import validate_event
+from .contract import OverviewUpdate, validate_event
 from .limits import TraceLimits
+
+
+def _accepts_overview(event, update):
+    overview = event.get("overview")
+    return (
+        overview is not None
+        and overview["reason"] == "not_requested"
+        and event["epoch"] == update["epoch"]
+        and event["request_id"] == update["request_id"]
+        and event["output"]["status"] == "ok"
+    )
 
 
 class TraceStore:
@@ -142,12 +153,9 @@ class TraceStore:
             delta -= owned["manifest.json"].st_size
             if ".unsealed.json" not in owned:
                 delta += len(private_io.canonical(self._marker(manifest)))
-            session_bytes = sum(info.st_size for info in owned.values())
-            if session_bytes + delta > self.limits.max_session_bytes:
-                return "session_limit"
-            total, _ = self._usage(root)
-            if total + delta > self.limits.max_total_bytes:
-                return "total_limit"
+            capacity = self._capacity(root, owned, delta)
+            if capacity:
+                return capacity
             if not allowed():
                 return "revoked"
             self._unseal(fd, manifest, owned)
@@ -164,6 +172,57 @@ class TraceStore:
                 replace=True,
                 max_bytes=files.MANIFEST_BYTES,
             )
+        return "captured"
+
+    def _capacity(self, root, owned, delta):
+        session_bytes = sum(info.st_size for info in owned.values())
+        if session_bytes + delta > self.limits.max_session_bytes:
+            return "session_limit"
+        total, _ = self._usage(root)
+        if total + delta > self.limits.max_total_bytes:
+            return "total_limit"
+        return None
+
+    def attach_overview(self, value, *, allowed=lambda: True):
+        """Atomically attach an overview to its consented turn."""
+        update = OverviewUpdate.model_validate(value).model_dump()
+        identifier = update["test_session_id"]
+        try:
+            with self._root() as root, files.child(root, identifier) as fd:
+                manifest, owned = self._read(fd, identifier)
+                return self._attach_overview(
+                    root, fd, manifest, owned, update, allowed
+                )
+        except FileNotFoundError:
+            return "incomplete"
+
+    def _attach_overview(self, root, fd, manifest, owned, update, allowed):
+        name = f"turn-{update['turn']:03d}.json"
+        if (
+            manifest["writer_id"] != self.generation
+            or update["turn"] not in manifest["turns"]
+            or name not in owned
+        ):
+            return "incomplete"
+        event = self._event_file(fd, manifest["test_session_id"], name)
+        if not _accepts_overview(event, update):
+            return "incomplete"
+        event["overview"] = update["overview_update"]
+        raw = private_io.canonical(validate_event(event))
+        if len(raw) > self.limits.max_event_bytes:
+            return "oversize"
+        delta = len(raw) - owned[name].st_size
+        if ".unsealed.json" not in owned:
+            delta += len(private_io.canonical(self._marker(manifest)))
+        capacity = self._capacity(root, owned, delta)
+        if capacity:
+            return capacity
+        if not allowed():
+            return "revoked"
+        self._unseal(fd, manifest, owned)
+        private_io.write_file(
+            fd, name, raw, replace=True, max_bytes=self.limits.max_event_bytes
+        )
         return "captured"
 
     def gap(self, identifier, turn, status):
@@ -208,29 +267,36 @@ class TraceStore:
                     max_bytes=files.MANIFEST_BYTES,
                 )
 
-    def _events(self, fd, identifier, owned):
+    def _events(self, fd, identifier, owned, event_validator=validate_event):
         events = []
         for name in sorted(owned):
             if name in {"manifest.json", ".unsealed.json"}:
                 continue
-            raw = private_io.read_file(
-                fd, name, mode=0o600, max_bytes=self.limits.max_event_bytes
+            events.append(
+                self._event_file(fd, identifier, name, event_validator)
             )
-            event = validate_event(strict_json(raw))
-            if (
-                event["test_session_id"] != identifier
-                or name != f"turn-{event['turn']:03d}.json"
-            ):
-                raise ValueError("trace_event_identity_invalid")
-            events.append(event)
         return events
 
-    def export(self, identifier):
+    def _event_file(
+        self, fd, identifier, name, event_validator=validate_event
+    ):
+        raw = private_io.read_file(
+            fd, name, mode=0o600, max_bytes=self.limits.max_event_bytes
+        )
+        event = event_validator(strict_json(raw))
+        if (
+            event["test_session_id"] != identifier
+            or name != f"turn-{event['turn']:03d}.json"
+        ):
+            raise ValueError("trace_event_identity_invalid")
+        return event
+
+    def export(self, identifier, *, event_validator=validate_event):
         """Read raw turns, retaining explicit gaps without truncation."""
         files.session_id(identifier)
         with self._root() as root, files.child(root, identifier) as fd:
             manifest, owned = self._read(fd, identifier)
-            events = self._events(fd, identifier, owned)
+            events = self._events(fd, identifier, owned, event_validator)
             actual = [event["turn"] for event in events]
             complete = (
                 manifest["sealed"]

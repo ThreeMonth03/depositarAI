@@ -99,7 +99,7 @@ export type Overview = {
 };
 export type TracePolicy = {
   available: boolean;
-  notice_version: "search-trace-v1";
+  notice_version: "search-trace-v1" | "search-trace-v2";
   retention_days: number;
 };
 export const CAPTURE_STATUSES = [
@@ -121,7 +121,7 @@ export type CaptureStatus = (typeof CAPTURE_STATUSES)[number];
 export type TraceStatus = {
   enabled: boolean;
   test_session_id: string | null;
-  notice_version: "search-trace-v1";
+  notice_version: TracePolicy["notice_version"];
   retention_days: number;
   capture_status: CaptureStatus;
   deletion_status: "none" | "pending" | "complete" | "unavailable";
@@ -394,7 +394,8 @@ function tracePolicy(value: unknown): value is TracePolicy {
   return (
     record(value) &&
     typeof value.available === "boolean" &&
-    value.notice_version === "search-trace-v1" &&
+    (value.notice_version === "search-trace-v1" ||
+      value.notice_version === "search-trace-v2") &&
     typeof value.retention_days === "number" &&
     Number.isFinite(value.retention_days) &&
     value.retention_days > 0

@@ -13,7 +13,7 @@ from search.planning.clock import normalize_context
 from search.planning.predicates import FORMATS, date_bounds
 
 from ..shared.admission import Busy, FairQueue, Slots
-from ..shared.backend import BackendFailure
+from ..shared.backend import BackendFailure, observe_stage
 from . import cues
 from .calendar import (
     calendar_text,
@@ -1245,23 +1245,24 @@ class ConversationEngine:
                     # classify a
                     # short follow-up; it does not confer trust on the latest
                     # text.
-                    planned = await _plan(
-                        request,
-                        request_id,
-                        call,
-                        response,
-                        lambda topic: self.topic_forms(
-                            topic, call, request_id
-                        ),
-                        deadline,
-                    )
-                    if isinstance(planned, TurnResponse):
-                        return planned
-                    plan, english, calendar, cue_notices = planned
-                    stage = "state_application"
-                    state = _applied_state(plan, request, response)
-                    if isinstance(state, TurnResponse):
-                        return state
+                    with observe_stage("planning"):
+                        planned = await _plan(
+                            request,
+                            request_id,
+                            call,
+                            response,
+                            lambda topic: self.topic_forms(
+                                topic, call, request_id
+                            ),
+                            deadline,
+                        )
+                        if isinstance(planned, TurnResponse):
+                            return planned
+                        plan, english, calendar, cue_notices = planned
+                        stage = "state_application"
+                        state = _applied_state(plan, request, response)
+                        if isinstance(state, TurnResponse):
+                            return state
                     applied = plan
                     retrieval_query = state.topic
                     notices = _turn_notices(

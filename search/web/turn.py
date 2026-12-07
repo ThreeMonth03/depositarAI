@@ -22,6 +22,7 @@ def _commit(session, result, query):
         session.state, session.pending = result.state, None
     session.version += 1
     session.overview, session.overview_version = None, None
+    session.overview_trace = None
     search = result.search
     if result.status == "ok" and search is not None and search.relevant_count:
         session.overview = OverviewRequest(
@@ -86,6 +87,7 @@ async def admitted_turn(
             ):
                 session.pending = payload.query
             _commit(session, result, payload.query)
+            _link_overview(session, snapshot)
             response = Response(
                 {
                     "version": session.version,
@@ -106,8 +108,44 @@ async def admitted_turn(
     return response
 
 
+def _link_overview(session, snapshot):
+    if session.overview is not None and snapshot is not None:
+        session.overview_trace = (
+            snapshot["turn"],
+            snapshot["epoch"],
+            snapshot["request_id"],
+        )
+
+
+def _overview_link(trace, session):
+    if trace is not None and session.capture_enabled:
+        return session.overview_trace
+    return None
+
+
+def _finish_overview(trace, session, link, request, result):
+    if trace is not None:
+        trace.finish_overview(session, link, request, result)
+
+
+def _restore_overview(session, version, request):
+    if (
+        session.version == version == session.overview_version
+        and session.overview is None
+    ):
+        session.overview = request
+
+
 async def admitted_overview(
-    session, version, upstream, line, problem, *, client=None, network=None
+    session,
+    version,
+    upstream,
+    line,
+    problem,
+    *,
+    trace=None,
+    client=None,
+    network=None,
 ):
     """Summarize the latest turn once; never change the search session.
 
@@ -117,17 +155,29 @@ async def admitted_overview(
     if version != session.overview_version or session.overview is None:
         return problem(409, "overview_unavailable")
     request, session.overview = session.overview, None
+    link = _overview_link(trace, session)
     try:
         async with line.claim(client, network):
-            result = await upstream.overview(request.model_dump())
+            options = (
+                {"capture_stages": True}
+                if link is not None and session.capture_enabled
+                else {}
+            )
+            result = await upstream.overview(request.model_dump(), **options)
     except Busy as busy:
-        session.overview = request
+        _restore_overview(session, version, request)
         return problem(429, "busy", busy.retry_after)
     except UpstreamError as error:
         if error.status == 429:
             # Not admitted upstream: keep the request for a retry.
-            session.overview = request
+            _restore_overview(session, version, request)
+        else:
+            _finish_overview(trace, session, link, request, None)
         return _upstream_problem(error, problem)
+    except asyncio.CancelledError:
+        _finish_overview(trace, session, link, request, None)
+        raise
+    _finish_overview(trace, session, link, request, result)
     if result.status == "unavailable":
         return problem(503, "upstream_unavailable")
     return Response(

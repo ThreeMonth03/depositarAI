@@ -28,10 +28,52 @@ from search.api.shared.admission import (
     SESSION_EXPIRY_HEADER,
     SESSION_HEADER,
 )
+from search.api.shared.stage_contract import OverviewStage, TurnStages
+from search.api.shared.stages import (
+    MAX_OVERVIEW_RESPONSE_BYTES,
+    MAX_STAGE_BYTES,
+    STAGE_TRACE_HEADER,
+)
 from search.web.origin import validate_origin
 
 
-MAX_OVERVIEW_RESPONSE_BYTES = 16 * 1024
+def _validate_stages(raw, model):
+    if raw is None:
+        return None
+    try:
+        schema = OverviewStage if model is OverviewResponse else TurnStages
+        stages = schema.model_validate(raw)
+        if len(stages.model_dump_json().encode()) <= MAX_STAGE_BYTES:
+            return stages.model_dump()
+    except (ValueError, TypeError, RecursionError):
+        pass
+    return None
+
+
+def _overview_matches(value, stage):
+    if stage is None:
+        return False
+    kept = sum(row["decision"] == "kept" for row in stage["candidates"])
+    return kept == len(value.sentences) and (
+        value.status != "unavailable"
+        or stage["status"] in {"failed", "unmeasured"}
+    )
+
+
+def _upstream_value(raw, model, admission):
+    data = strict_json(bytes(raw))
+    captured = (admission or {}).get(STAGE_TRACE_HEADER) == "1"
+    stage_trace = (
+        data.pop("stage_trace", None)
+        if captured and type(data) is dict
+        else None
+    )
+    value = model.model_validate(data)
+    if captured:
+        stage = _validate_stages(stage_trace, model)
+        if model is not OverviewResponse or _overview_matches(value, stage):
+            value._stage_trace = stage
+    return value
 
 
 def _accept_replay(result, raw, query):
@@ -181,6 +223,7 @@ class Upstream:
             CLIENT_HEADER: client,
             NETWORK_HEADER: network,
             RERANK_REPLAY_HEADER: "1" if capture_replay else None,
+            STAGE_TRACE_HEADER: "1" if capture_replay else None,
         }
         return await self._post(
             "/v1/turn",
@@ -226,13 +269,14 @@ class Upstream:
             # The session is already revoked, and every entry has its TTL.
             pass
 
-    async def overview(self, payload):
+    async def overview(self, payload, *, capture_stages=False):
         return await self._post(
             "/v1/overview",
             payload,
             OverviewResponse,
             MAX_OVERVIEW_RESPONSE_BYTES,
             35,
+            admission={STAGE_TRACE_HEADER: "1"} if capture_stages else None,
         )
 
     async def _post(
@@ -271,7 +315,7 @@ class Upstream:
                             raw.extend(block)
                             if len(raw) > limit:
                                 raise ValueError("upstream response limit")
-                        value = model.model_validate(strict_json(bytes(raw)))
+                        value = _upstream_value(raw, model, admission)
                         if (response.status_code == 503) != (
                             value.status == "unavailable"
                         ):

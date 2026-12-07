@@ -15,6 +15,7 @@ from search.quality.evaluator import evaluate
 from search.serialization import strict_json
 from .limits import TraceLimits
 from .quality import capture
+from . import replay
 from .store import TraceStore
 
 
@@ -53,6 +54,12 @@ def _parser():
             command.add_argument("--case", required=True)
             command.add_argument("--bundle", type=Path, required=True)
             command.add_argument("--manifest", required=True)
+    diagnostic = commands.add_parser("replay")
+    source = diagnostic.add_mutually_exclusive_group(required=True)
+    source.add_argument("--root", type=Path)
+    source.add_argument("--export", type=Path)
+    diagnostic.add_argument("--limits", type=Path)
+    diagnostic.add_argument("--session")
     return parser
 
 
@@ -88,7 +95,22 @@ def _quality(args, store):
     }
 
 
+def _replay(args):
+    limits = _limits(args.limits)
+    if args.export is not None and args.session is None:
+        return replay.render(replay.read_export(args.export, limits))
+    if args.root is not None and args.session is not None:
+        return replay.render(
+            TraceStore(args.root, limits).export(
+                args.session, event_validator=replay.event_for_replay
+            )
+        )
+    raise ValueError("trace_replay_source_invalid")
+
+
 def _execute(args):
+    if args.command == "replay":
+        return _replay(args)
     store = TraceStore(args.root, _limits(args.limits))
     if args.command == "inspect":
         return {"status": "inspected", "sessions": store.inspect(args.session)}
@@ -119,5 +141,8 @@ def main(argv=None):
             )
         )
         return 2
-    print(json.dumps(result, ensure_ascii=False, sort_keys=True))
+    if isinstance(result, str):
+        print(result)
+    else:
+        print(json.dumps(result, ensure_ascii=False, sort_keys=True))
     return 0

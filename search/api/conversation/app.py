@@ -10,7 +10,7 @@ from rest_framework.exceptions import APIException
 from rest_framework.response import Response
 
 from search.http.application import application
-from search.http.views import APIView
+from search.http.views import APIView, JSONRenderer
 from search.eligibility import EligibilityError
 
 from ..shared.config import CONVERSATION_CONTRACT_VERSION, Settings
@@ -31,6 +31,13 @@ from ..shared.admission import (
 from ..shared.backend import BackendFailure
 from ..shared.catalog import withdrawals
 from ..shared.readiness import BackendReadiness
+from ..shared.stage_contract import OverviewStage, TurnStages
+from ..shared.stages import (
+    MAX_OVERVIEW_RESPONSE_BYTES,
+    MAX_STAGE_BYTES,
+    STAGE_TRACE_HEADER,
+    capture_stages,
+)
 from ..shared.middleware import BoundaryMiddleware, error_details
 from .contract import OverviewRequest, TurnRequest
 from .engine import ConversationEngine, OverviewEngine
@@ -131,6 +138,30 @@ class Ready(PrivateView):
             return error_response(503, request.scope["state"]["request_id"])
 
 
+def _attach_stages(response, trace, payload):
+    if trace is None:
+        return
+    try:
+        if isinstance(payload, OverviewRequest):
+            stages = OverviewStage.model_validate(
+                trace.overview_data(
+                    payload.dataset_ids, response.data["status"]
+                )
+            ).model_dump()
+            limit = MAX_OVERVIEW_RESPONSE_BYTES
+        else:
+            stages = TurnStages.model_validate(trace.turn_data()).model_dump()
+            limit = MAX_TURN_RESPONSE_BYTES
+        if len(JSONRenderer().render(stages)) > MAX_STAGE_BYTES:
+            return
+        data = {**response.data, "stage_trace": stages}
+        if len(JSONRenderer().render(data)) <= limit:
+            response.data = data
+    except (ValueError, TypeError, RecursionError):
+        # Capture projection is independent of admitting or returning a turn.
+        pass
+
+
 class SlotSearch(PrivateView):
     """Validate one request and run it within the engine's admission."""
 
@@ -151,11 +182,16 @@ class SlotSearch(PrivateView):
             payload = self.request_model.model_validate(request.data)
         except ValidationError:
             return error_response(422, request_id)
-        try:
-            value = await self.run(payload, request_id, keys)
-        except Busy as busy:
-            return error_response(429, request_id, busy.retry_after)
-        return self.respond(value)
+        with capture_stages(
+            request.headers.get(STAGE_TRACE_HEADER) == "1"
+        ) as trace:
+            try:
+                value = await self.run(payload, request_id, keys)
+            except Busy as busy:
+                return error_response(429, request_id, busy.retry_after)
+            response = self.respond(value)
+        _attach_stages(response, trace, payload)
+        return response
 
     def respond(self, value):
         return Response(
