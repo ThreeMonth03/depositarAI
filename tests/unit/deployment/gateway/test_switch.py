@@ -241,6 +241,8 @@ class GatewaySwitchTests(unittest.TestCase):
         else:
             self.assertTrue((journal / "intent.json").exists())
             phase = self.outage_phase(arguments)
+            if phase == "stop":
+                self.assertEqual(7, kwargs["timeout"])
         self.events.append(phase)
         if phase == self.fail_phase:
             raise ValueError("PRIVATE_SENTINEL")
@@ -251,7 +253,7 @@ class GatewaySwitchTests(unittest.TestCase):
     def outage_phase(self, arguments):
         if arguments[0] == "stop":
             self.assertEqual(
-                ["stop", "--time", "30", ROUTED_GATEWAY], arguments
+                ["stop", "--time", "2", ROUTED_GATEWAY], arguments
             )
             self.assertEqual(self.gateway, "routed")
             phase = "stop"
@@ -389,6 +391,8 @@ class GatewaySwitchTests(unittest.TestCase):
             ],
             self.names("retired/0001-switch/gateway-switch"),
         )
+        intent = root / "retired/0001-switch/gateway-switch/intent.json"
+        self.assertEqual(2, json.loads(intent.read_bytes())["drain_seconds"])
         self.assertEqual(
             [
                 "config",

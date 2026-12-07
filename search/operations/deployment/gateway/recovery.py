@@ -19,8 +19,8 @@ The release to route (the target) then serves in one of three ways:
   B once it started). It is proved against its record and gets a fresh
   activation with a reload and a new search probe; the site stays up.
 * replaced: the other release's recorded gateway still runs. Everything is
-  proved while it serves, as in a switch; it then drains and the target's
-  gateway starts, an outage of seconds.
+  proved while it serves. It then drains for up to two seconds and the
+  target's gateway starts. Requests still in flight must be resent.
 * started: no gateway serves, so the site is already down. A leftover
   container is removed, everything is proved, and the target's gateway
   starts.
@@ -319,6 +319,7 @@ def _journal(store, journal_fd, action):
         and intent["status"] == "switch_started",
         "journal_invalid",
     )
+    # The recorded drain is historical. Recovery uses the current limit.
     origin, destination = (
         {
             "release_project": intent[side + "_release_project"],

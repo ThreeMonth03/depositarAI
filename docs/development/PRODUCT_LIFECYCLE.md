@@ -436,8 +436,8 @@ recovery。更新到另一版本時，新版本先在舊版本旁邊完成 `star
    設定檔（`docker compose config`），內容與步驟 5 寫入的 `compose.json` 逐 byte
    相同；最後確認剩下的 Docker 命令預算足夠；
 2. 寫入 `gateway-switch/intent.json`，之後任何失敗都保留這個紀錄；
-3. 以 `docker stop --time 30` 讓 A 的 gateway 處理完進行中的請求，移除容器但保留
-   ingress 網路；
+3. 以 `docker stop --time 2` 讓 A 的 gateway 排空進行中的請求，最多等 2 秒；時間到
+   時仍未完成的請求會中斷，使用者需要重送。接著移除容器並保留 ingress 網路；
 4. A 的啟用紀錄與 `active.conf` 移入切換紀錄，`gateway/` 與 `gateway-standby/` 交換
    名稱，A 的設定加上 `previous.json`；
 5. 以 bootstrap 路由啟動 B 的 gateway，不等 Docker 的健康檢查，而是在容器內執行
@@ -449,12 +449,13 @@ recovery。更新到另一版本時，新版本先在舊版本旁邊完成 `star
    `gateway_probe_runtime_failed`，並留下 `gateway/activation/probe/failure.json`；
 7. 寫入完成紀錄與 `active.json`，切換紀錄移到 `retired/NNNN-switch/`。
 
-步驟 3 到 5 是網站中斷的時間。`phase_timings.gateway_outage` 記錄總時間，以下各段
-是其中的部分，`--resume`／`--abort` 啟動新 gateway 時也同樣記錄：
+執行本版 `switch-gateway` 時，切換與回退的排空上限皆為 2 秒。網站在步驟 3 到 5
+中斷，完全不中斷的切換由常駐邊緣代理處理。`phase_timings.gateway_outage` 記錄
+總時間，包含下表各段。`--resume`／`--abort` 啟動新 gateway 時也同樣記錄。
 
 | 階段 | 內容 |
 |---|---|
-| `gateway_outage_stop` | 步驟 3：等 A 處理完進行中的請求（最多 30 秒）、移除容器、確認 gateway 專案只剩 ingress 網路 |
+| `gateway_outage_stop` | 步驟 3：排空請求（最多 2 秒）、移除容器、確認 gateway 專案只剩 ingress 網路 |
 | `gateway_outage_exchange` | 步驟 4：搬移紀錄與交換兩份設定，只有檔案操作 |
 | `gateway_outage_start` | 寫入 B 的啟用紀錄與 bootstrap 路由，確認沒有 gateway 容器後 `compose up --detach` |
 | `gateway_outage_ready` | 在容器內執行健康檢查命令，通過即繼續 |
@@ -478,14 +479,15 @@ recovery。更新到另一版本時，新版本先在舊版本旁邊完成 `star
 
 沒有進行中的請求時，中斷主要是 Docker 命令本身的時間：停止與移除容器、建立並
 啟動容器、四次 `docker exec` 與快照的八次唯讀查詢，在開發主機上合計約 2 秒。
-A 正在處理的請求會讓步驟 3 等到它完成，期間新連線被拒絕，所以最長的請求（最多
-30 秒）直接加在中斷時間上；`gateway_outage_stop` 顯示這段時間。
+A 正在處理請求時，步驟 3 的排空最多增加 2 秒，期間新連線會被拒絕。
+`gateway_outage_stop` 包含這段時間。
 `gateway/` 永遠是 gateway 實際掛載的目錄，執行中的容器不會看到目錄改名。
 
-回退是在 A 的 checkout 執行同一個命令，A 不會重新啟動。A 的 `gateway-standby/`
-帶著 `previous.json`；A 已不是最近啟動或最近建置的版本，所以切換改讀 A 自己封存的
-準備、release 完成與映像建置紀錄，而不是 `release-candidate.json` 與
-`image-candidate.json`。回退不必也不能重跑 `prepare-gateway`：完整準備會把 A 當成
+回退是在 A 的 checkout 執行同一個命令。A 持續執行，排空上限由該 checkout 的程式決定。
+要以 2 秒上限量測兩個方向，兩個 checkout 都須包含這項排空政策。
+A 的 `gateway-standby/` 帶著 `previous.json`。回退會讀 A 封存的準備、release 完成與
+映像建置紀錄，因為 `release-candidate.json` 與 `image-candidate.json` 記錄的是
+最近的候選版本。回退時，重跑 `prepare-gateway` 會把 A 當成
 最新啟動的版本重新核對，因此回報 `gateway_previous_binding`。`stop-release` 對帶
 `previous.json` 的 release 要求 `--end-rollback`，用來明確結束回退期；回退期間
 啟動第三個 release 會被 `release_peer_standby_recorded` 拒絕。
@@ -519,7 +521,8 @@ release 的 lease 找到 slot，讀取它封存的 plan，而不是 `candidate.j
 上一次搜尋驗收若留下 helper 容器，回報 `gateway_switch_probe_unresolved`。接著沿用
 切換的檢查：catalog 權限、映像、GPU、兩個 release，保留的 gateway 須與它啟動時記錄
 的 runtime 證明相同（否則 `gateway_switch_gateway_changed`）。這些都在改動 gateway
-前完成；沒有 gateway 在服務時，網站在檢查期間維持停止。
+前完成；更換仍在服務的 gateway 時同樣最多排空 2 秒。沒有 gateway 在服務時，網站在
+檢查期間維持停止。
 
 切換或 `--resume`／`--abort` 的程序被 Ctrl-C 或 SIGKILL 中止時，收據停在
 `started`，其他命令都會拒絕。`--resume`／`--abort` 取得產品鎖後先處理這份收據：
@@ -650,7 +653,7 @@ project），並略過
 
 | 命令 | 效果與拒絕條件 |
 |---|---|
-| `stop-gateway` | 移除 gateway 容器與 ingress 網路，把 `gateway/`、`gateway-standby/`、`gateway-switch/`、`active.json` 與所有已完成的啟用或切換收據移到 `retired/NNNN-gateway/`；沒有 gateway 狀態時回報 `teardown_gateway_absent` |
+| `stop-gateway` | 最多排空請求 2 秒，再移除 gateway 容器與 ingress 網路，把 `gateway/`、`gateway-standby/`、`gateway-switch/`、`active.json` 與所有已完成的啟用或切換收據移到 `retired/NNNN-gateway/`；沒有 gateway 狀態時回報 `teardown_gateway_absent` |
 | `stop-release --release SLOT [--end-rollback]` | 移除該 release 的容器與自有網路，把 slot、指向它的 `release-candidate.json` 與它的 `gateway-standby/` 移到 `retired/`；被 `active.json` 或 `gateway/intent.json` 綁定時回報 `teardown_release_routed`；上次切換前路由的 release 須加 `--end-rollback`（否則 `teardown_release_previous`），對其他 release 加上它回報 `teardown_rollback_not_open`；切換紀錄存在時回報 `teardown_switch_open` |
 | `stop-inference --inference SLOT` | 移除推論容器與網路；仍有 release 連線時回報 `teardown_inference_clients_attached` |
 | `stop-catalog --catalog SLOT` | 停止沒有紀錄使用的 catalog slot 的容器，容器、網路、索引資料與 slot 紀錄都保留；見[停止舊 catalog slot](#停止舊-catalog-slot) |
@@ -659,8 +662,9 @@ project），並略過
 
 `stop-gateway`、`stop-release` 與 `stop-inference` 都會寫操作收據。它們只處理
 Docker label `com.docker.compose.project` 等於該紀錄專案的容器與網路；網路上若有其他專案的
-容器，回報 `teardown_network_shared`，不移除任何東西。`stop-gateway` 的收據以
-`active_changed` 記錄是否移除了 active pointer。
+容器，回報 `teardown_network_shared`，不移除任何東西。`stop-gateway` 在 Docker
+停止命令失敗或逾時時仍會嘗試強制移除，收據以 `active_changed` 記錄是否移除了
+active pointer。
 
 ### 停止舊 catalog slot
 

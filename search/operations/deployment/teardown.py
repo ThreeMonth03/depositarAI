@@ -43,6 +43,7 @@ ENTRY = re.compile(
 )
 MAX_RETIRED = 9999
 DOCKER_SECONDS = 300
+DRAIN_SECONDS = 2
 GATEWAY_INGRESS = composition.GATEWAY_PROJECT + "_ingress"
 _PREFIX = "depositar-ai-"
 
@@ -146,6 +147,26 @@ def _network(docker, name, project):
     return rows[0]
 
 
+def drain_gateway(docker, gateway_id):
+    """Stop a gateway with a bounded grace period for in-flight requests."""
+    docker.call(
+        ["stop", "--time", str(DRAIN_SECONDS), gateway_id],
+        timeout=DRAIN_SECONDS + 5,
+    )
+
+
+def _try_gateway_drain(docker, gateway_id):
+    # Teardown is the last resort when normal switch recovery cannot run.
+    try:
+        drain_gateway(docker, gateway_id)
+    except runtime_docker.InferenceError as error:
+        if str(error) not in {
+            "inference_command_failed",
+            "inference_command_timeout",
+        }:
+            raise
+
+
 def _remove_project(docker, project, *, networks, max_containers):
     """Remove one project's containers, then its now-empty networks.
 
@@ -167,6 +188,8 @@ def _remove_project(docker, project, *, networks, max_containers):
         )
         owned.append((name, row["Id"]))
     for identifier in ids:
+        if project == composition.GATEWAY_PROJECT:
+            _try_gateway_drain(docker, identifier)
         docker.call(["rm", "--force", identifier], timeout=60)
     for name, identifier in owned:
         row = _network(docker, name, project)
@@ -259,6 +282,7 @@ def _project_name(value):
 def stop_gateway(config, store, *, docker_runner=None):
     """Stop the gateway and retire its state with the active pointer.
 
+    Give in-flight requests up to two seconds before removing the container.
     The activation and switch receipts that justified this or an earlier
     pointer move with it, so status and later first activations see no
     dangling activation. A standby binding means nothing without a routed

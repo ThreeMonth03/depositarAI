@@ -251,6 +251,9 @@ class SwitchRecoveryTests(unittest.TestCase):
             self.events.append("ps")
             return self.helpers
         phase = self.phase(arguments)
+        if phase == "stop":
+            self.assertEqual(["stop", "--time", "2"], arguments[:-1])
+            self.assertEqual(7, kwargs["timeout"])
         self.events.append(phase)
         # A refused command changes nothing; a failed one takes effect.
         if phase == self.refuse_phase:
@@ -447,6 +450,30 @@ class SwitchRecoveryTests(unittest.TestCase):
         self.assertEqual(
             {"recovery.json", "removed.json"},
             set(os.listdir(journal / "recovery-1")),
+        )
+
+    def test_resume_uses_current_drain_for_an_older_intent(self):
+        self.refuse_phase = "stop"
+        self.interrupt()
+        with locked_state(self.config) as store:
+            journal_fd = private_io.open_child_directory(
+                store.fd, bindings.JOURNAL
+            )
+            try:
+                intent = self.record(bindings.JOURNAL, "intent.json")
+                intent["drain_seconds"] = 30
+                private_io.write_json(
+                    journal_fd,
+                    "intent.json",
+                    intent,
+                    max_bytes=4096,
+                    replace=True,
+                )
+            finally:
+                os.close(journal_fd)
+        journal = self.resumed(STARTED[0], ["stop", "rm", "up"])
+        self.assertEqual(
+            intent, json.loads((journal / "intent.json").read_bytes())
         )
 
     def test_before_stop_abort_keeps_a_serving(self):
