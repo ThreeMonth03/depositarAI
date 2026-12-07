@@ -45,9 +45,10 @@ PROMPT = (
     "formats.\n"
     'Remove a restriction only on explicit request: time="clear" or '
     'formats="clear".\n'
-    "topic: concise lexical retrieval phrase in the user's language, "
-    "preserving named\n"
-    "entities. Remove search filler, dates and explicit format restrictions. "
+    "topic: concise lexical retrieval phrase in the user's language. Keep "
+    "named entities and coordinated subjects the user still wants to search. "
+    "Omit withdrawn subjects, references to earlier turns, search filler, "
+    "dates and explicit format restrictions. "
     "No invented\n"
     "synonyms, geography, terms or answers. For refine use null to keep the "
     "old topic.\n"

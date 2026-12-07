@@ -1,16 +1,20 @@
 """Closed lexical cues for wording a search cannot apply or answer.
 
-These are conservative patterns, not a natural-language parser. A cue only
-adds a fixed notice or clarification, frames text for the scope gate and the
-planner or removes literal words from the searched topic; it never creates a
-condition, resolves a place or answers a question.
+The patterns frame requests for scope and planning, recover literal topic
+words and identify wording that needs a notice or a clarification.
 """
 
 from dataclasses import dataclass
 import re
 import unicodedata
 
-from search.api.conversation.calendar import BOOK_TITLE
+from search.api.conversation.calendar import (
+    BOOK_TITLE,
+    literal_interval,
+    stated_years,
+    time_wording,
+)
+from search.api.conversation.time import relative_literals
 from search.catalog.formats import EXTENSION_FORMATS
 from search.planning.predicates import FORMATS
 
@@ -201,6 +205,31 @@ _CONDITION_WORDS = re.compile(
     re.IGNORECASE,
 )
 _CLAUSE = re.compile(r"[^,.;!?。]+")
+
+_TOPIC_JOIN = re.compile(r"\s*(?:或(?:是)?|以及|[與与和跟、/])\s*")
+_LEADING_PLACES = re.compile(
+    rf"(?:{_KNOWN_PLACE})(?:{_TOPIC_JOIN.pattern}(?:{_KNOWN_PLACE}))+"
+    r"(?=\s|的|[0-9]|$)"
+)
+_NAMED_TOPIC = re.compile(r"(?:研究)?主[題题]\s*(?:是|[為为]|:)\s*(.+)")
+_SEARCH_VERB = r"(?:找|搜尋|搜索|查詢|查询)"
+_DATA_TOPIC = re.compile(
+    rf"(?:(?:請|请|想)\s*)?{_SEARCH_VERB}\s*"
+    r"(.+?)(?:資料集|资料集|資料|资料|數據|数据)"
+)
+_FILE_WORDS = re.compile(
+    r"格式|副檔名|副档名|(?<![a-z0-9])\.?" + _EXTENSION, re.IGNORECASE
+)
+_FORMAT_FILLER = re.compile(
+    r"\s+|不限|只要|限定|不要|不含|排除|但|或|以及|[、與与和跟]"
+)
+_TOPIC_UNCERTAINTY = re.compile(
+    r"""[《》〈〉「」『』“”‘’"'()\[\]]|除外|而非|而是|不想|不找|不查"""
+    r"|改找|改查|改搜|改成|改[為为]|換|换|算了|不要了|取消"
+    r"|前面|之前|先前|剛才|刚才|上次|原本|原先|一[樣样]"
+    r"|[韓韩法德俄泰越西葡義义](?:文|語|语)(?:版本?)?的?\s*"
+    r"(?:資料|资料|數據|数据)"
+)
 
 # A reply waiving a pending time question: every clause is filler around a
 # waiver, so the reply cannot carry another condition or an instruction.
@@ -442,4 +471,107 @@ def without_language(topic):
         token
         for token in topic.split()
         if not _LANGUAGE_TOKEN.fullmatch(_normalized(token))
+    )
+
+
+def _without_leading_period(text):
+    for match, _ in reversed(stated_years(text)):
+        if literal_interval(text[: match.end()]):
+            return text[match.end() :].strip().removeprefix("的").strip()
+    return text
+
+
+def _topic_suffix(clause):
+    """Recognize trailing conditions and generic requests for public data."""
+    if _FILE_WORDS.search(clause):
+        return not _FORMAT_FILLER.sub("", _FILE_WORDS.sub("", clause))
+    if _PREFERENCE.match(clause):
+        return not re.search(_SEARCH_VERB, clause)
+    if target := _DATA_TOPIC.fullmatch(clause):
+        return bool(
+            re.fullmatch(
+                rf"(?:近|過去|过去)\s*{_NUMERAL}\s*年\s*的?\s*(?:公開|公开)?",
+                target[1],
+            )
+        )
+    return bool(literal_interval(clause))
+
+
+def _subject_clause(query):
+    clauses = [part.strip() for part in re.split(r"[,;.。!?]", query)]
+    for index, clause in enumerate(clauses):
+        if target := _NAMED_TOPIC.fullmatch(clause) or (
+            _DATA_TOPIC.fullmatch(clause) if index == 0 else None
+        ):
+            if all(
+                not tail or _topic_suffix(tail)
+                for tail in clauses[index + 1 :]
+            ):
+                return target[1].strip()
+            return ""
+        if re.search(_SEARCH_VERB, clause):
+            return ""
+    return query if _LEADING_PLACES.fullmatch(query) else ""
+
+
+def _coordinated_terms(query):
+    phrase = _subject_clause(query)
+    match = _LEADING_PLACES.match(phrase)
+    places = _TOPIC_JOIN.split(match[0]) if match else []
+    if match:
+        phrase = phrase[match.end() :].strip().removeprefix("的").strip()
+    phrase = _without_leading_period(phrase)
+    if (
+        _EXCLUSION_WORDS.search(phrase)
+        or _PREFERENCE.search(phrase)
+        or _FILE_WORDS.search(phrase)
+        or time_wording(phrase)
+        or relative_literals(phrase)
+    ):
+        return []
+    core = phrase.removesuffix("的關係").removesuffix("的关系")
+    subjects = _TOPIC_JOIN.split(core) if core else []
+    if any(len(part) < 2 for part in subjects):
+        return []
+    return [(place, _place_forms(place)) for place in places] + [
+        (part, [part]) for part in subjects
+    ]
+
+
+def complete_topic(query, topic):
+    """Append absent terms when the plan matches whole terms in order."""
+    query = _normalized(query)
+    # Inspect the full turn before any split can cut through a title or
+    # separate a condition from the words that establish its meaning.
+    if (
+        _TITLE_OR_QUOTE.search(query)
+        or _TOPIC_UNCERTAINTY.search(query)
+        or _LANGUAGE_CONDITION.search(query)
+        or excluded_places(query)
+    ):
+        return topic
+
+    terms = _coordinated_terms(query)
+    if len(terms) < 2:
+        return topic
+    remaining = _topic_key(_TOPIC_JOIN.sub("", topic))
+    if not remaining:
+        return topic
+    missing = []
+    for term, forms in terms:
+        for form in forms:
+            key = _topic_key(form)
+            if remaining.startswith(key):
+                remaining = remaining[len(key) :]
+                break
+        else:
+            missing.append(term)
+    if remaining or not missing:
+        return topic
+    return " ".join((topic, *missing))
+
+
+def _topic_key(text):
+    return (
+        re.sub(r"[\s的]", "", _normalized(text)).replace("臺", "台").casefold()
     )

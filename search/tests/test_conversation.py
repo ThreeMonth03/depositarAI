@@ -2624,6 +2624,229 @@ class ConversationHTTPTests(unittest.TestCase):
                 self.assertEqual(
                     ["scope"], [op for op, _, _ in self.backend.calls]
                 )
+
+    def test_partial_model_topic_restores_both_places_and_subjects(self):
+        for query, partial in (
+            (
+                "找台北市或高雄市 2018 到 2022 年的空氣品質或水質監測資料，"
+                "CSV 或 JSON，不要 ZIP，最好附測站經緯度",
+                "空氣品質 水質監測",
+            ),
+            (
+                "找臺北／高雄的 2018 至 2022 年空氣品質與水質監測資料，"
+                "CSV 或 JSON，不要 ZIP，最好附測站經緯度",
+                "臺北 空氣品質",
+            ),
+        ):
+            with self.subTest(query=query):
+                self.backend.calls.clear()
+                time = {"start": "2018", "end": "2022"}
+                self.backend.plan = {
+                    **PLAN,
+                    "topic": partial,
+                    "time_op": "set",
+                    "time": time,
+                    "formats": include("CSV", "JSON", exclude=["ZIP"]),
+                }
+                value = self.send(query=query).json()
+                self.assertEqual("ok", value["status"], value["message"])
+                topic = value["state"]["topic"]
+                self.assertEqual(topic, value["plan"]["topic"])
+                for term in ("台北", "高雄", "空氣品質", "水質監測"):
+                    self.assertIn(term, topic.replace("臺", "台"))
+                self.assertNotIn("測站經緯度", topic)
+                self.assertEqual(time, value["state"]["time"])
+                self.assertEqual(
+                    format_state(["CSV", "JSON"], exclude=["ZIP"]),
+                    value["state"]["formats"],
+                )
+                self.assertEqual(
+                    [topic],
+                    [
+                        p["query"]
+                        for op, p, _ in self.backend.calls
+                        if op == "retrieve"
+                    ],
+                )
+
+    def test_partial_model_topic_restores_both_research_subjects(self):
+        self.backend.plan = {
+            **PLAN,
+            "topic": "台灣東部海岸珊瑚白化",
+            "time_op": "relative",
+            "relative_time": {
+                "kind": "relative",
+                "mode": "rolling",
+                "unit": "year",
+                "value": 10,
+                "text": "近十年",
+            },
+            "formats": {"include": "keep", "exclude": ["PDF"]},
+        }
+        value = self.send(
+            query="我最近在整理研究資料，主題是台灣東部海岸的珊瑚白化與海水溫度的關係，"
+            "想找近十年的公開資料，格式不限但不要 PDF。"
+        ).json()
+        self.assertEqual("ok", value["status"], value["message"])
+        topic = value["state"]["topic"]
+        self.assertEqual(topic, value["plan"]["topic"])
+        self.assertEqual("台灣東部海岸珊瑚白化 海水溫度", topic)
+        self.assertEqual(
+            {"start": "2016-09-18", "end": "2026-09-18"},
+            value["state"]["time"],
+        )
+        self.assertEqual(
+            format_state(exclude=["PDF"]), value["state"]["formats"]
+        )
+        self.assertEqual(
+            [topic],
+            [
+                p["query"]
+                for op, p, _ in self.backend.calls
+                if op == "retrieve"
+            ],
+        )
+
+    def test_topic_completion_keeps_the_final_topic_choice(self):
+        state = SearchState(
+            topic="河川水質",
+            time={"start": "2020", "end": "2022"},
+            formats=format_state(["CSV"], exclude=["ZIP"]),
+        ).model_dump()
+        for query in (
+            "主題是空氣品質與水質，前面的主題不要了，改找山崩資料",
+            "主題是台北或高雄的空水污染，前面的主題不要了，改找山崩資料",
+        ):
+            with self.subTest(query=query):
+                self.assert_topic_plan(
+                    query, {**PLAN, "topic": "山崩"}, "山崩", state=state
+                )
+
+        plan = {
+            **PLAN,
+            "action": "refine",
+            "topic": None,
+            "formats": include("PDF"),
+        }
+        value = self.assert_topic_plan(
+            "找河川水質和之前一樣的資料，只要 PDF",
+            plan,
+            "河川水質",
+            state=state,
+        )
+        self.assertEqual(
+            {**state, "formats": format_state(["PDF"], exclude=["ZIP"])},
+            value["state"],
+        )
+        self.assertIsNone(value["plan"]["topic"])
+
+    def assert_topic_plan(self, query, plan, topic, *, state=None, terms=None):
+        self.backend.calls.clear()
+        self.backend.plan = plan
+        reply = self.send(query=query, state=state or {})
+        self.assertEqual(200, reply.status_code, reply.text)
+        value = reply.json()
+        self.assertEqual("ok", value["status"], value["message"])
+        self.assertEqual(topic, value["state"]["topic"])
+        self.assertEqual(plan["topic"], value["plan"]["topic"])
+        self.assertEqual(
+            [terms or topic],
+            [
+                p["query"]
+                for op, p, _ in self.backend.calls
+                if op == "retrieve"
+            ],
+        )
+        return value
+
+    def test_topic_completion_preserves_plans_with_uncertain_boundaries(self):
+        for query, topic in (
+            ("找台北除外的空氣品質與水質資料", "空氣品質 水質"),
+            ("找台北或高雄以外的空氣品質與水質資料", "空氣品質 水質"),
+            ("找空氣品質與水質資料，不要台北", "空氣品質 水質"),
+            (
+                "找台北或高雄的空氣品質或水質資料，不要台北",
+                "高雄 空氣品質 水質",
+            ),
+            ("找不要台北的空氣品質與水質資料", "空氣品質 水質"),
+            (
+                "找《河川水質與自來水資料，年度報告》資料",
+                "河川水質 自來水 年度報告",
+            ),
+            (
+                "找「河川水質與自來水資料，年度報告」資料",
+                "河川水質 自來水 年度報告",
+            ),
+            ("找空氣品質與水質及噪音資料", "空氣品質 水質 噪音"),
+            (
+                "改查臺北或高雄的空氣品質與地下水水質資料",
+                "臺北 高雄 空氣品質 地下水水質",
+            ),
+        ):
+            with self.subTest(query=query):
+                self.assert_topic_plan(query, {**PLAN, "topic": topic}, topic)
+
+    def test_topic_completion_preserves_a_quoted_title_in_retrieval(self):
+        title = "《河川水質與自來水水質資料,年度報告》"
+        self.assert_topic_plan(
+            f"找{title}資料",
+            {**PLAN, "topic": title},
+            title,
+            terms="河川水質與自來水水質資料 年度報告",
+        )
+
+    def test_topic_completion_omits_the_unapplied_language_condition(self):
+        topic = "空氣品質 水質"
+        value = self.assert_topic_plan(
+            "找空氣品質與水質的英文資料", {**PLAN, "topic": topic}, topic
+        )
+        self.assertEqual(1, len(value["notices"]))
+        self.assertIn("未套用的條件：英文", value["notices"][0])
+
+    def test_topic_completion_leaves_a_relative_period_out_of_the_topic(self):
+        topic = "空氣品質"
+        plan = {
+            **PLAN,
+            "topic": topic,
+            "time_op": "relative",
+            "relative_time": {
+                "kind": "relative",
+                "mode": "rolling",
+                "unit": "year",
+                "value": 10,
+                "text": "近十年",
+            },
+        }
+        value = self.assert_topic_plan(
+            "找空氣品質與近十年的水質資料", plan, topic
+        )
+        self.assertEqual(
+            {"start": "2016-09-18", "end": "2026-09-18"},
+            value["state"]["time"],
+        )
+
+    def test_topic_completion_keeps_valid_plan_for_long_query(self):
+        query = "找" + "河川水質" * 65 + "與自來水水質資料"
+        for topic in ("河川水質 自來水水質", "自來水水質"):
+            with self.subTest(topic=topic):
+                self.assert_topic_plan(query, {**PLAN, "topic": topic}, topic)
+
+    def test_off_topic_requests_still_do_not_retrieve(self):
+        self.backend.scope = {"decision": "out_of_scope"}
+        for query in ("今天天氣如何", "幫我寫作業"):
+            with self.subTest(query=query):
+                self.backend.calls.clear()
+                value = self.send(
+                    query=query, state={"topic": "河川水質"}
+                ).json()
+                self.assertEqual(
+                    ("rejected", "off_topic"),
+                    (value["status"], value["reason"]),
+                )
+                self.assertEqual(
+                    ["scope"], [op for op, _, _ in self.backend.calls]
+                )
+
     def test_open_period_with_a_topic_reaches_retrieval(self):
         for query, interval, conditions in (
             (

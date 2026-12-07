@@ -9,6 +9,8 @@ import logging
 import re
 import time
 
+from pydantic import ValidationError
+
 from search.planning.clock import normalize_context
 from search.planning.predicates import FORMATS, date_bounds
 
@@ -906,26 +908,44 @@ def _ungrounded_time(interval, request):
     return False
 
 
-def _cue_plan(request, plan, found, response):
-    """Keep excluded places and language-only words out of the topic.
+def _complete_plan_topic(request, plan, found):
+    # A refinement may keep the committed topic. Pending answers also have
+    # their own context, so the latest words alone cannot expand their topic.
+    if plan.topic is None or request.pending or found.places or found.language:
+        return plan
+    topic = cues.complete_topic(request.query, plan.topic)
+    if topic == plan.topic:
+        return plan
+    try:
+        return _replace_plan_topic(plan, topic)
+    except ValidationError:
+        return plan
 
-    Neither applies as a condition, and an excluded place left in the topic
-    would rank that place first. The plan changes, not the state, so the
-    reported plan still replays to the reply's state.
+
+def _replace_plan_topic(plan, topic):
+    return TurnPlan.model_validate(
+        {**plan.model_dump(), "topic": topic, "topic_zh": None}
+    )
+
+
+def _cue_plan(request, plan, found, response):
+    """Check the topic against explicit terms, place and language cues.
+
+    Record the edited topic in the plan so it replays to the reply's state.
     """
     current = plan.topic if plan.topic is not None else request.state.topic
     topic = cues.without_places(current, found.places)
     if found.language:
         topic = cues.without_language(topic)
     if topic == current:
-        return plan
+        return _complete_plan_topic(request, plan, found)
     if not topic:
         return response(
             "clarification_required",
             MESSAGES["missing_topic"],
             reason="missing_topic",
         )
-    return TurnPlan.model_validate({**plan.model_dump(), "topic": topic})
+    return _replace_plan_topic(plan, topic)
 
 
 def _model_plan(output, request, request_id, waived, response):
