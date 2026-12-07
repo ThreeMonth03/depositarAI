@@ -8,7 +8,7 @@ its gateway exactly as A's activation recorded them, and lets Compose
 validate B's gateway file. Only then does the outage start:
 
 1. ``gateway-switch/intent.json`` records the switch;
-2. A's gateway stops with a bounded graceful drain;
+2. A's gateway stops with a graceful drain capped at two seconds;
 3. A's activation records and route move into the journal, the two binding
    directories exchange names, and A's binding gets ``previous.json``;
 4. B's gateway starts with the bootstrap route; once it answers its own
@@ -17,11 +17,14 @@ validate B's gateway file. Only then does the outage start:
 
 The site serves again after step 4. The loopback search probe, a second
 runtime proof and the pointer follow; the journal is then retired. A keeps
-running, so rolling back is the same command from A's checkout and never
-restarts A. Any failure after step 1 leaves the journal: gateway and
+running through rollback, which uses the command and drain policy from A's
+checkout. Any failure after step 1 leaves the journal: gateway and
 release commands then refuse until ``switch-gateway --resume`` from B's
 checkout or ``--abort`` from A's (``recovery``) routes one release again.
 ``stop-gateway`` stays the last resort.
+
+Requests still in flight after the two-second drain are interrupted and
+must be resent. Uninterrupted switching requires a persistent edge proxy.
 
 The outage holds only the steps that must run while no gateway serves:
 the drain, the exchange, and B's start, proof and reload. Each part is
@@ -59,11 +62,11 @@ from search.operations.deployment.gateway import (
 from search.operations.deployment.images import build as image_build
 from search.operations.deployment.release import controller as release
 from search.operations.deployment.release import peer as release_peer
+from search.operations.deployment.teardown import DRAIN_SECONDS
 from search.operations.shared import phase_timer, private_io
 from search.operations.state import StateStore
 
 
-DRAIN_SECONDS = 30
 INGRESS = composition.GATEWAY_PROJECT + "_ingress"
 # Pauses before each run of the health command in a started gateway: 30 s
 # in all, as long as the health check's start period. Nginx answers within
@@ -1040,15 +1043,8 @@ def _ready(docker, gateway_id):
 
 
 def _drain(docker, gateway_id):
-    """Let a gateway finish its requests, then remove it.
-
-    Nginx stops gracefully on ``docker stop``; its ingress network stays
-    for the next gateway.
-    """
-    docker.call(
-        ["stop", "--time", str(DRAIN_SECONDS), gateway_id],
-        timeout=DRAIN_SECONDS + 30,
-    )
+    """Drain and remove the gateway while keeping its ingress network."""
+    teardown.drain_gateway(docker, gateway_id)
     docker.call(["rm", gateway_id])
     _require(
         runtime_docker.project_inventory(docker, composition.GATEWAY_PROJECT)

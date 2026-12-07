@@ -36,6 +36,7 @@ class FakeDocker:
     def __init__(self):
         self.containers, self.networks, self.calls = {}, {}, []
         self.serial = 1000
+        self.stop_error = None
 
     def network(self, name, project):
         self.serial += 1
@@ -93,6 +94,9 @@ class FakeDocker:
             ).encode()
         elif arguments[:2] == ["rm", "--force"]:
             self.containers.pop(arguments[2])
+        elif arguments[0] == "stop":
+            if self.stop_error is not None:
+                raise self.stop_error
         elif arguments[:2] == ["network", "rm"]:
             row = self._network(arguments[2])
             del self.networks[row["Name"]]
@@ -374,6 +378,14 @@ class TeardownTests(unittest.TestCase):
             (report["status"], report["active_changed"]),
         )
         self.assertEqual(1, len(report["removed"]["container_ids"]))
+        gateway_id = report["removed"]["container_ids"][0]
+        self.assertEqual(
+            [
+                ["stop", "--time", "2", gateway_id],
+                ["rm", "--force", gateway_id],
+            ],
+            [call for call in self.docker.calls if call[0] in {"stop", "rm"}],
+        )
         self.assertEqual(set(release_ids), set(self.docker.containers))
         self.assertIn(website, self.docker.networks)
         self.assertNotIn("active.json", self.names())
@@ -542,6 +554,16 @@ class TeardownTests(unittest.TestCase):
         )
         # Nothing is routed now, so neither release needs end_rollback.
         self.stop("stop_release", slot=RELEASE)
+
+    def test_gateway_stop_can_force_remove_after_drain_times_out(self):
+        project, _, _ = self.release()
+        self.gateway(project)
+        self.docker.stop_error = subprocess.TimeoutExpired("stop", 7)
+        report = self.stop("stop_gateway")
+        gateway_id = report["removed"]["container_ids"][0]
+        self.assertIn(["stop", "--time", "2", gateway_id], self.docker.calls)
+        self.assertIn(["rm", "--force", gateway_id], self.docker.calls)
+        self.assertNotIn(gateway_id, self.docker.containers)
 
     def test_gateway_stop_without_gateway_state_is_refused(self):
         self.refused("gateway_absent", "stop_gateway")

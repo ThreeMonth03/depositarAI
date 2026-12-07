@@ -101,17 +101,17 @@ $cli switch-gateway
 - `prepare-gateway` 把新版本的入口設定寫到 `gateway-standby/`，不碰正在路由的
   `gateway/`。
 - `switch-gateway` 先在舊版本仍服務時核對 catalog、映像、兩個版本與現有 gateway，
-  然後讓舊 gateway 在 30 秒內處理完進行中的請求再停止，啟動新版本的 gateway、
-  重新載入路由並跑一次搜尋驗收，最後改寫 `active.json`。中斷時間是舊 gateway 停止
-  到新路由載入為止，不含驗收：沒有進行中的請求時約 2 秒的 Docker 命令，舊
-  gateway 正在處理的最長請求會加在上面。輸出的 `phase_timings` 以
+  然後讓舊 gateway 最多排空 2 秒，時間到時仍未完成的請求會中斷，使用者需要重送。
+  接著啟動新版本的 gateway、重新載入路由並跑一次搜尋驗收，最後改寫 `active.json`。
+  中斷從開始停止舊 gateway 到載入新路由為止，包含排空、移除與啟動。完全不中斷的
+  切換由常駐邊緣代理處理。輸出的 `phase_timings` 以
   `gateway_outage` 記錄總時間，`gateway_outage_stop`、`_exchange`、`_start`、
   `_ready`、`_proof`、`_route` 記錄各段，各段內容見
   [切換 gateway](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PRODUCT_LIFECYCLE.md#切換-gateway)。
 - 新版本啟動與驗收期間，舊版本的搜尋與新版本的驗收共用模型，回應會暫時變慢。
 - 回退：在舊版本的 clean checkout 只執行 `$cli switch-gateway`，不必
-  `build-images` 或 `prepare-gateway`。舊版本一直在執行，不必重新啟動；兩個方向的
-  切換可以重複。確定不再回退後，在新版本執行
+  `build-images` 或 `prepare-gateway`。舊版本持續執行，排空上限由該 checkout 的
+  程式決定。兩個方向的切換可以重複。確定不再回退後，在新版本執行
   `$cli stop-release --release OLD_RELEASE_SLOT --end-rollback` 停止舊版本。
   沒有 `--end-rollback` 時，`stop-release` 對可切回的版本回報
   `teardown_release_previous`。
@@ -256,8 +256,8 @@ $cli switch-gateway --abort
 
 - 要服務的版本的 gateway 仍在執行（放棄時舊 gateway 還沒停，或完成時新 gateway
   已啟動）：保留這個容器，重新載入路由並重跑搜尋驗收，網站不中斷。
-- 另一個版本的 gateway 仍在執行：在它服務時完成檢查，之後才換 gateway，中斷只有
-  幾秒。
+- 另一個版本的 gateway 仍在執行：在它服務時完成檢查，之後最多排空 2 秒，再換
+  gateway。
 - 沒有 gateway 在服務：網站已經停止，須等檢查（含模型與 catalog 核對）完成才重新
   開站。
 
@@ -277,9 +277,9 @@ $cli prepare-gateway
 $cli activate-gateway
 ```
 
-`stop-gateway` 把 gateway、兩份入口設定、切換紀錄與 `active.json` 一起移到
-`retired/`；兩個 release 仍在執行，停止不保留的那個，再在保留版本的 checkout 走
-首次啟用。
+`stop-gateway` 最多排空請求 2 秒，再移除 gateway 容器，將 gateway 紀錄、兩份入口
+設定、切換紀錄與 `active.json` 一起移到 `retired/`。兩個 release 仍在執行，停止不
+保留的那個，再在保留版本的 checkout 走首次啟用。
 
 ## 資料重用與配方變更
 
