@@ -381,10 +381,12 @@ def _check_host_storage(report, runner, name, path, *, writable):
 def _storage_checks(report, config, runner, uid, docker_ok):
     """Check host storage and conditional container visibility."""
     # Never mount a broad ancestor just because state has not been initialized.
+    models = [
+        (f"{role}_model_storage", path, False)
+        for role, path in config.model_roots().items()
+    ]
     roots = [
-        ("api_model_storage", config.api_model_root, False),
-        ("embedding_model_storage", config.embedding_model_root, False),
-        ("reranker_model_storage", config.reranker_model_root, False),
+        *models,
         (
             "state_storage",
             config.state_root
@@ -414,7 +416,7 @@ def _storage_checks(report, config, runner, uid, docker_ok):
 
         image_ok = _check(report, "storage_probe_image", probe_image)
         if image_ok:
-            probe_roots = roots[:3]
+            probe_roots = models
             if config.state_root.exists():
                 probe_roots.append(("state_storage", config.state_root, True))
             for name, path, _writable in probe_roots:
@@ -489,6 +491,24 @@ def run_doctor(
 
     docker_ok = _runtime_checks(report, config, repo_root, runner)
 
+    _model_checks(report, config, deep_verify)
+    _storage_checks(report, config, runner, uid, docker_ok and probe_storage)
+    if all(item["status"] in {"ok", "warning"} for item in report["checks"]):
+        report["status"] = "ok"
+    return report
+
+
+def _model_checks(report, config, deep_verify):
+    if config.model_volume is not None:
+        from search.operations import model_volume
+
+        def verify_volume():
+            model_volume.admit(config, action="all-pins")
+            if deep_verify:
+                model_volume.admit(config, action="deep")
+
+        _check(report, "model_volume", verify_volume)
+        return
     for name, action in (
         (
             "api_models",
@@ -504,8 +524,3 @@ def run_doctor(
         ),
     ):
         _check(report, name, action)
-
-    _storage_checks(report, config, runner, uid, docker_ok and probe_storage)
-    if all(item["status"] in {"ok", "warning"} for item in report["checks"]):
-        report["status"] = "ok"
-    return report

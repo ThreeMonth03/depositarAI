@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+from dataclasses import replace
 import hashlib
 import json
 from pathlib import Path
@@ -11,7 +12,12 @@ import unittest
 from unittest import mock
 
 from search.operations.catalog import client_lease, policy
-from search.operations.config import GPUConfig, ProductConfig
+from search.operations.config import (
+    GPUConfig,
+    ModelDigests,
+    ProductConfig,
+    model_volume_name,
+)
 from search.operations.deployment.composition import (
     QueryBindingPaths,
     render_composition,
@@ -39,6 +45,8 @@ def evidence(
     shared_sessions=True,
     trace_directory=None,
     native_public_entry=None,
+    model_digests=None,
+    catalog_slot=None,
 ):
     """Use the actual renderer; only a future trusted host seal adds
     ID/labels."""
@@ -59,6 +67,15 @@ def evidence(
         trace_directory=trace_directory,
         native_public_entry=native_public_entry,
     )
+    if model_digests is not None:
+        config = replace(
+            config,
+            api_model_root=None,
+            embedding_model_root=None,
+            reranker_model_root=None,
+            model_volume=model_volume_name(model_digests),
+            model_digests=model_digests,
+        )
     suffix = BUNDLE[:12] + "-" + catalog_revision[:12]
     work = config.state_root / "catalogs" / suffix
     plan = {
@@ -79,6 +96,12 @@ def evidence(
         "compose_sha256": "4" * 64,
         "security_material_sha256": "5" * 64,
     }
+    core_ids = CORE_IDS
+    if catalog_slot is not None:
+        config, plan, runtime = catalog_slot
+        catalog_revision = plan["revision"]
+        core_ids = {role: runtime["container_ids"][role] for role in CORE_IDS}
+    bundle_id = Path(plan["bundle_path"]).name.removeprefix("sha256-")
     compose = render_composition(
         config,
         plan,
@@ -117,16 +140,19 @@ def evidence(
         compose["networks"][name]["name"]: str(index + 6) * 64
         for index, name in enumerate(service["networks"])
     }
+    catalog_network = plan["project"] + "_search_backend"
+    if catalog_slot is not None:
+        network_ids[catalog_network] = runtime["network_id"]
     api_network_ids = network_ids.copy()
     if shared_sessions:
         network_ids[compose["networks"]["sessions"]["name"]] = "f" * 64
-    catalog_id = network_ids[plan["project"] + "_search_backend"]
+    catalog_id = network_ids[catalog_network]
     identity = {
         "catalog_project": plan["project"],
         "catalog_network_id": catalog_id,
-        "core_container_ids": dict(CORE_IDS),
-        "bundle_id": BUNDLE,
-        "manifest_sha256": MANIFEST,
+        "core_container_ids": dict(core_ids),
+        "bundle_id": bundle_id,
+        "manifest_sha256": plan["manifest_sha256"],
         "physical_index": "fess.20261008050000",
         "projection_sha256": "4" * 64,
         "access_sha256": "5" * 64,
@@ -231,13 +257,13 @@ def evidence(
     }
     network = {
         "Id": catalog_id,
-        "Name": plan["project"] + "_search_backend",
+        "Name": catalog_network,
         "Internal": True,
         "Attachable": False,
         "Labels": {"com.docker.compose.project": plan["project"]},
         "Containers": {
             identifier: {"Name": "not-an-authority"}
-            for identifier in (*CORE_IDS.values(), api_id)
+            for identifier in (*core_ids.values(), api_id)
         },
     }
     return {
@@ -782,6 +808,47 @@ class ClientLeaseTests(unittest.TestCase):
         self.assertRegex(str(caught.exception), r"^catalog_client_[a-z_]+$")
         if error is not None:
             self.assertEqual(error, str(caught.exception))
+
+    def test_client_lease_binds_the_rendered_volume_and_readonly_subpath(self):
+        digests = ModelDigests(*(["0" * 64] * 3))
+        self.values = evidence(model_digests=digests)
+        self.assertEqual(self.verify()["status"], "verified")
+        original = copy.deepcopy(self.values)
+        for change in (
+            "missing declaration",
+            "wrong name",
+            "extra volume",
+            "nonboolean",
+            "writable",
+            "wrong subpath",
+            "additional mount",
+        ):
+            with self.subTest(change=change):
+                self.values = copy.deepcopy(original)
+                compose = self.values["release_compose"]
+                self.mutate_embedding_volume(compose, change)
+                self.reseal_compose()
+                self.reject("catalog_client_compose_invalid")
+
+    def mutate_embedding_volume(self, compose, change):
+        volumes = compose["volumes"]
+        (name,) = volumes
+        mounts = compose["services"]["filtered-embedding"]["volumes"]
+        match change:
+            case "missing declaration":
+                del compose["volumes"]
+            case "wrong name":
+                volumes[name]["name"] = "unrelated"
+            case "extra volume":
+                volumes["unrelated"] = copy.deepcopy(volumes[name])
+            case "nonboolean":
+                volumes[name]["external"] = 1
+            case "writable":
+                mounts[0]["read_only"] = False
+            case "wrong subpath":
+                mounts[0]["volume"]["subpath"] = "cache/models/api"
+            case "additional mount":
+                mounts.append({**mounts[0], "target": "/extra"})
 
     def test_exact_three_peers_and_immutable_api_returns_sanitized_proof(self):
         result = self.verify()

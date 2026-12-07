@@ -14,6 +14,7 @@ from __future__ import annotations
 import re
 from pathlib import PurePosixPath
 
+from search.operations import model_mount
 from search.operations.catalog import client_lease, policy
 from search.operations.deployment import (
     composition,
@@ -228,7 +229,7 @@ def _web_plan(compose, lease, web, api):
         raise ReleaseRuntimeError("release_runtime_mount_plan_invalid")
 
 
-def _embedding_plan(embedding):
+def _embedding_plan(embedding, definitions=None):
     if (
         embedding["networks"] != ["website"]
         or embedding["command"] != ["serve"]
@@ -248,6 +249,13 @@ def _embedding_plan(embedding):
     volumes = embedding["volumes"]
     if type(volumes) is not list or len(volumes) != 1:
         raise ReleaseRuntimeError("release_runtime_mount_plan_invalid")
+    if definitions is not None:
+        mount = volumes[0]
+        if not model_mount.is_model_mount(
+            mount, "embedding", "/models"
+        ) or definitions != model_mount.compose_volumes(mount["source"]):
+            raise ReleaseRuntimeError("release_runtime_mount_plan_invalid")
+        return
     mount = _closed(
         volumes[0],
         {"type", "source", "target", "read_only", "bind"},
@@ -283,7 +291,7 @@ def _plan(compose, lease):
     )
     _service_limits(api, web, embedding)
     _web_plan(compose, lease, web, api)
-    _embedding_plan(embedding)
+    _embedding_plan(embedding, compose.get("volumes"))
 
 
 def _healthy(state, starting):
@@ -417,6 +425,17 @@ def _mounts(row, service):
             if mount.get("RW") is not True:
                 raise ReleaseRuntimeError("release_runtime_mounts_changed")
             temporary.append(mount.get("Destination"))
+        elif mount.get("Type") == "volume":
+            approved = service["volumes"][0]
+            if not model_mount.is_model_mount(
+                approved, "embedding", "/models"
+            ) or not model_mount.matches_mount(
+                mount, row["HostConfig"], approved
+            ):
+                raise ReleaseRuntimeError("release_runtime_mounts_changed")
+            binds.append(
+                ("volume", mount["Name"], mount["Destination"], False)
+            )
         else:
             if mount.get("Propagation") != "rprivate":
                 raise ReleaseRuntimeError("release_runtime_mounts_changed")

@@ -105,6 +105,17 @@ INSPECT_FORMAT = (
     '"Binds":{{json .HostConfig.Binds}},'
     '"MountSpecsCount":{{if index .HostConfig "Mounts"}}{{len (index '
     '.HostConfig "Mounts")}}{{else}}0{{end}},'
+    '"VolumeMounts":[{{range (index .HostConfig "Mounts")}}'
+    '{{if eq .Type "volume"}}{{$opts := index . "VolumeOptions"}}{'
+    '"Source":{{json .Source}},"Target":{{json .Target}},'
+    '"ReadOnly":{{if index . "ReadOnly"}}true{{else}}false{{end}},'
+    '"NoCopy":{{if and $opts (index $opts "NoCopy")}}'
+    "true{{else}}false{{end}},"
+    '"Subpath":{{if and $opts (index $opts "Subpath")}}'
+    '{{json (index $opts "Subpath")}}'
+    '{{else}}""{{end}},'
+    '"DriverConfigPresent":{{if and $opts (index $opts "DriverConfig")}}'
+    "true{{else}}false{{end}}},{{end}}{{end}}null],"
     '"DeviceRequests":[{{range .HostConfig.DeviceRequests}}{'
     '"Driver":{{json .Driver}},"Count":{{json .Count}},'
     '"DeviceIDs":{{json .DeviceIDs}},"Capabilities":{{json .Capabilities}},'
@@ -310,6 +321,11 @@ def _inspect(command, identifier):
                 "gpu_ownership_container_shape_invalid"
             )
         parent[key] = entries[:-1]
+    if "VolumeMounts" in host:
+        mounts = host["VolumeMounts"]
+        if type(mounts) is not list or not mounts or mounts[-1] is not None:
+            raise contract.GPUOwnershipError("gpu_ownership_mount_invalid")
+        host["VolumeMounts"] = mounts[:-1]
     return row
 
 
@@ -519,6 +535,7 @@ def _gather_gpu_snapshot(
         volumes,
         cpu_proofs=cpu,
         trace_binds=traces,
+        model_volume=config.model_volume,
     )
     pids = {
         identifier: command([*DOCKER_PREFIX, "top", identifier, "-eo", "pid"])
@@ -542,6 +559,7 @@ def _gather_gpu_snapshot(
         trace_binds=trace_binds,
         verified_bind_sources=frozenset(sources),
         verified_local_volumes=volumes,
+        model_volume=config.model_volume,
     )
     _recheck_gpu_snapshot(
         command, ids, containers, cpu, traces, volumes, info, clock, started

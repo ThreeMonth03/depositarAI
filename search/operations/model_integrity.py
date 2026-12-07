@@ -24,13 +24,18 @@ MAX_MANIFEST_BYTES = 8 * 1024 * 1024
 SOURCE_TIMEOUT_SECONDS = 1800
 _WORKER_BYTES = 4096
 SOURCE_TIMEOUT = "product_model_source_timeout"
+VOLUME_INSUFFICIENT_SPACE = "product_model_volume_insufficient_space"
 ERROR_CODES = frozenset(
     {
         SOURCE_TIMEOUT,
+        VOLUME_INSUFFICIENT_SPACE,
         "product_model_digest_mismatch",
         "product_model_tree_changed",
         "product_model_tree_unreadable",
         "product_model_cache_inventory_mismatch",
+        "product_model_volume_metadata_invalid",
+        "product_model_volume_helper_failed",
+        "product_model_volume_source_invalid",
         "product_model_migration_configs_invalid",
         "product_model_migration_record_invalid",
         "product_model_migration_record_missing",
@@ -79,10 +84,10 @@ def _retire_worker(pid):
         threading.Thread(target=os.waitpid, args=(pid, 0), daemon=True).start()
 
 
-def _read_worker(read_fd, error_type, fallback):
+def _read_worker(read_fd, error_type, fallback, timeout):
     poll = select.poll()
     poll.register(read_fd, select.POLLIN)
-    if not poll.poll(int(SOURCE_TIMEOUT_SECONDS * 1000)):
+    if not poll.poll(max(0, int(timeout * 1000))):
         raise error_type(SOURCE_TIMEOUT)
     data = os.read(read_fd, _WORKER_BYTES)
     if not data:
@@ -100,6 +105,7 @@ def bounded_model_io(
     error_codes=ERROR_CODES,
     fallback="product_model_tree_unreadable",
     keep_fds=(),
+    timeout=None,
 ):
     """Run blocking source IO without joining a stuck worker on timeout."""
     read_fd, write_fd = os.pipe()
@@ -114,7 +120,8 @@ def bounded_model_io(
         os.close(write_fd)
         write_fd = None
         try:
-            return _read_worker(read_fd, error_type, fallback)
+            timeout = SOURCE_TIMEOUT_SECONDS if timeout is None else timeout
+            return _read_worker(read_fd, error_type, fallback, timeout)
         finally:
             _retire_worker(pid)
     finally:
@@ -177,10 +184,18 @@ def _cache_directory(info, uid, modes):
         raise ModelIntegrityError("product_model_tree_unreadable")
 
 
-def _directory_entries(root, prefix, descriptor, *, cache_modes, deep):
+def _directory_entries(
+    root, prefix, descriptor, *, cache_modes, deep, sealed_at
+):
     for name in os.listdir(descriptor):
         relative = f"{prefix}{name}"
         info = os.stat(name, dir_fd=descriptor, follow_symlinks=False)
+        if (
+            sealed_at is not None
+            and not stat.S_ISDIR(info.st_mode)
+            and info.st_ctime_ns > sealed_at
+        ):
+            raise ModelIntegrityError("product_model_cache_inventory_mismatch")
         if stat.S_ISDIR(info.st_mode):
             yield relative, None, name, info
         elif deep:
@@ -207,7 +222,7 @@ def _verify_inventory(root, directories, files):
 
 
 @contextmanager
-def _inventory(root, *, cache_modes=(), deep=True):
+def _inventory(root, *, cache_modes=(), deep=True, sealed_at=None, seal=None):
     pending = [("", root.fd)]
     manifest, directories, files = {}, [], []
     while pending:
@@ -217,14 +232,22 @@ def _inventory(root, *, cache_modes=(), deep=True):
             _cache_directory(info, root.uid, cache_modes)
         directories.append((fd, source._file_identity(info)))
         for relative, entry, name, info in _directory_entries(
-            root, prefix, fd, cache_modes=cache_modes, deep=deep
+            root,
+            prefix,
+            fd,
+            cache_modes=cache_modes,
+            deep=deep,
+            sealed_at=sealed_at,
         ):
             manifest[relative] = entry
             if entry is None:
                 child, _ = root.relative_parent(relative + "/_")
                 pending.append((relative + "/", child))
             else:
-                files.append((fd, name, source._file_identity(info)))
+                identity = source._file_identity(info)
+                files.append((fd, name, identity))
+                if seal is not None:
+                    seal[relative] = identity
 
     def verify():
         _verify_inventory(root, directories, files)
@@ -264,7 +287,9 @@ def _child_root(root, name):
     )
 
 
-def _generation_inventory(stack, generation, expected, modes, deep):
+def _generation_inventory(
+    stack, generation, expected, modes, deep, sealed_at, seal
+):
     _cache_directory(os.fstat(generation.fd), generation.uid, modes)
     files = set(os.listdir(generation.fd))
     if files != {MANIFEST, *MODEL_ROLES}:
@@ -284,7 +309,13 @@ def _generation_inventory(stack, generation, expected, modes, deep):
     for role in MODEL_ROLES:
         root = roots[role] = _child_root(generation, role)
         actual, verify = stack.enter_context(
-            _inventory(root, cache_modes=modes, deep=deep)
+            _inventory(
+                root,
+                cache_modes=modes,
+                deep=deep,
+                sealed_at=sealed_at,
+                seal=seal[role] if seal is not None else None,
+            )
         )
         if actual != _expected_inventory(manifest[role], deep):
             raise ModelIntegrityError(
@@ -324,7 +355,9 @@ def generation_identity(fd):
 
 
 @contextmanager
-def verified_generation(path, expected, *, deep=False, staging=False):
+def verified_generation(
+    path, expected, *, deep=False, staging=False, seal=None
+):
     """Pin one generation, authenticating its manifest and actual inventory."""
     require_local_storage(
         path,
@@ -337,11 +370,18 @@ def verified_generation(path, expected, *, deep=False, staging=False):
             generation = _child_root(parent, path.name)
             modes = {0o500, 0o700} if staging else {0o500}
             before = source._file_identity(os.fstat(generation.fd))
-            manifest_identity = source._file_identity(
-                os.stat(MANIFEST, dir_fd=generation.fd, follow_symlinks=False)
+            manifest_info = os.stat(
+                MANIFEST, dir_fd=generation.fd, follow_symlinks=False
             )
+            manifest_identity = source._file_identity(manifest_info)
             manifest, roots, checks = _generation_inventory(
-                stack, generation, expected, modes, deep
+                stack,
+                generation,
+                expected,
+                modes,
+                deep,
+                manifest_info.st_ctime_ns if seal is not None else None,
+                seal,
             )
 
         except (OSError, ValueError) as error:
@@ -396,3 +436,16 @@ def verify_model_digests(config, expected):
             raise ModelIntegrityError("product_model_digest_mismatch")
 
     bounded_model_io(verify)
+
+
+def source_root_identities(config, *, timeout):
+    """Check the legacy bind source ancestry before passing it to Docker."""
+
+    def verify():
+        result = {}
+        for role, path in config.model_roots().items():
+            with source.open_source_root(path) as root:
+                result[role] = generation_identity(root.fd)
+        return result
+
+    return bounded_model_io(verify, timeout=timeout)

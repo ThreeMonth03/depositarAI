@@ -44,9 +44,7 @@ def _destination(config, repo_root, destination):
     roots = (
         Path(repo_root),
         config.state_root,
-        config.api_model_root,
-        config.embedding_model_root,
-        config.reranker_model_root,
+        *config.model_roots().values(),
     )
     if any(
         destination == root
@@ -153,6 +151,24 @@ def _models(config):
     }
 
 
+def _volume_models(config, temporary, include_models):
+    from search.operations import model_volume
+
+    destination = temporary / "models" if include_models else None
+    if destination is not None:
+        destination.mkdir(mode=0o700)
+    proof = model_volume.admit(
+        config,
+        action="export" if include_models else "all-pins",
+        destination=destination,
+    )
+    plans = proof["plans"]
+    return plans, {
+        role: {name: destination / role / name for name in files}
+        for role, files in plans.items()
+    } if include_models else {}
+
+
 def package_product(
     config,
     store,
@@ -222,7 +238,11 @@ def package_product(
                 name: Path(catalog_plan["bundle_path"]) / name
                 for name in (*ARTIFACT_NAMES, MANIFEST_NAME)
             }
-            models, model_files = _models(config)
+            models, model_files = (
+                _models(config)
+                if config.model_volume is None
+                else _volume_models(config, temporary, include_models)
+            )
             receipt = execution.read_record(context["root"], "images.json")
             plan = package_plan.create(
                 revision,

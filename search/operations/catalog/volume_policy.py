@@ -7,6 +7,7 @@ import hashlib
 import json
 import stat
 
+import search.operations.model_mount as model_mount
 from search.operations.catalog.policy import (
     IMAGE_ID,
     LABEL_PREFIX,
@@ -36,24 +37,33 @@ def _canonical(value):
     ).encode("utf-8")
 
 
-def identity(catalog_identity, *, compose, work_root, data_root, uid, gid):
-    """Bind supplied catalog identity and operator roots without touching
-    paths."""
-    if type(uid) is not int or type(gid) is not int or uid <= 0 or gid <= 0:
-        raise RuntimeError("catalog_volume_operator_must_be_nonroot")
-    name = catalog_identity["project"] + "-index"
+def _validate_compose(compose, name, embedding_volume):
     declarations = compose.get("volumes") if type(compose) is dict else None
     services = compose.get("services") if type(compose) is dict else None
-    service = (
-        services.get("opensearch-search") if type(services) is dict else None
-    )
-    mounts = service.get("volumes") if type(service) is dict else None
+    expected = {
+        ALIAS: {"name": name, "external": True},
+        **model_mount.compose_volumes(embedding_volume),
+    }
     if (
         type(declarations) is not dict
-        or _canonical(declarations)
-        != _canonical({ALIAS: {"name": name, "external": True}})
-        or type(mounts) is not list
-        or any(type(mount) is not dict for mount in mounts)
+        or _canonical(declarations) != _canonical(expected)
+        or type(services) is not dict
+    ):
+        raise RuntimeError("catalog_volume_profile_changed")
+    if embedding_volume is not None and not model_mount.has_model_mount(
+        services.get("ollama-embedding"),
+        embedding_volume,
+        "embedding",
+        "/models",
+    ):
+        raise RuntimeError("catalog_volume_profile_changed")
+    _validate_index_mount(services.get("opensearch-search"))
+
+
+def _validate_index_mount(service):
+    mounts = service.get("volumes") if type(service) is dict else None
+    if type(mounts) is not list or any(
+        type(mount) is not dict for mount in mounts
     ):
         raise RuntimeError("catalog_volume_profile_changed")
     index_mounts = [mount for mount in mounts if mount.get("target") == TARGET]
@@ -71,6 +81,23 @@ def identity(catalog_identity, *, compose, work_root, data_root, uid, gid):
         }
     ):
         raise RuntimeError("catalog_volume_profile_changed")
+
+
+def identity(
+    catalog_identity,
+    *,
+    compose,
+    work_root,
+    data_root,
+    uid,
+    gid,
+    embedding_volume=None,
+):
+    """Bind catalog identity and operator roots without touching paths."""
+    if type(uid) is not int or type(gid) is not int or uid <= 0 or gid <= 0:
+        raise RuntimeError("catalog_volume_operator_must_be_nonroot")
+    name = catalog_identity["project"] + "-index"
+    _validate_compose(compose, name, embedding_volume)
     return {
         **catalog_identity,
         "name": name,

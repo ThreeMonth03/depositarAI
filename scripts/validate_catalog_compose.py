@@ -730,6 +730,7 @@ def derive_catalog_root(opensearch: Mapping[str, Any]) -> PurePosixPath:
 def assert_exact_volumes(
     services: Mapping[str, Mapping[str, Any]],
     root: PurePosixPath,
+    model_volume: str | None = None,
 ) -> None:
     for name, policies in EXPECTED_VOLUME_PATHS.items():
         service_mounts = volumes(services[name], name)
@@ -751,6 +752,22 @@ def assert_exact_volumes(
         )
         for relative_source, target, read_only in policies:
             mount = mounts_by_target[target]
+            if name == "ollama-embedding" and model_volume is not None:
+                require(
+                    mount
+                    == {
+                        "type": "volume",
+                        "source": model_volume,
+                        "target": "/models",
+                        "read_only": True,
+                        "volume": {
+                            "nocopy": True,
+                            "subpath": "cache/models/embedding",
+                        },
+                    },
+                    "ollama-embedding: model volume mount changed",
+                )
+                continue
             if (
                 name == "opensearch-search"
                 and target == "/usr/share/opensearch/data"
@@ -841,6 +858,21 @@ def assert_granite_only(services: Mapping[str, Mapping[str, Any]]) -> None:
                 )
 
 
+def _model_volume(volumes: Mapping[str, Any]) -> str | None:
+    names = set(volumes) - {"catalog-index"}
+    if not names:
+        return None
+    require(len(names) == 1, "catalog volume allowlist changed")
+    (name,) = names
+    require(
+        type(name) is str
+        and re.fullmatch(r"depositar-models-[0-9a-f]{64}", name) is not None
+        and volumes[name] == {"name": name, "external": True},
+        "catalog model volume definition changed",
+    )
+    return name
+
+
 def validate(config: Any) -> None:
     config = as_mapping(config, "Compose config")
     project = config.get("name")
@@ -852,9 +884,10 @@ def validate(config: Any) -> None:
     require("configs" not in config, "top-level Compose configs are forbidden")
     top_volumes = as_mapping(config.get("volumes"), "top-level volumes")
     require(
-        set(top_volumes) == {"catalog-index"},
+        "catalog-index" in top_volumes,
         "catalog index volume allowlist changed",
     )
+    model_volume = _model_volume(top_volumes)
     definition = as_mapping(
         top_volumes["catalog-index"], "catalog index volume"
     )
@@ -912,7 +945,7 @@ def validate(config: Any) -> None:
     ollama = typed_services["ollama-embedding"]
 
     root = derive_catalog_root(opensearch)
-    assert_exact_volumes(typed_services, root)
+    assert_exact_volumes(typed_services, root, model_volume)
     assert_exact_secrets(config, typed_services, root, project)
     assert_exact_tmpfs(typed_services, runtime_identity)
 

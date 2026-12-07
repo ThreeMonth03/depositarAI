@@ -14,6 +14,7 @@ readonly model_source_helper="$project_dir/scripts/search_model_source.py"
 isolated_project_seen=false
 hash_image=""
 hash_image_id=""
+external_model_volume=false
 while (( $# > 0 )); do
   case "$1" in
     --isolated-project)
@@ -41,6 +42,10 @@ while (( $# > 0 )); do
       hash_image_id=$2
       shift 2
       ;;
+    --external-model-volume)
+      external_model_volume=true
+      shift
+      ;;
     *) die "usage: $0 --isolated-project depositar-ai-catalog-<bundle12>-<revision12> --hash-image depositar-opensearch-search-hash:<revision40> --hash-image-id sha256:<digest64>" ;;
   esac
 done
@@ -51,6 +56,7 @@ done
 readonly search_project
 readonly hash_image
 readonly hash_image_id
+readonly external_model_volume
 
 assert_regular_owned_mode() {
   local path="$1"
@@ -839,6 +845,7 @@ PY
   verify_security_material
 fi
 
+if [[ "$external_model_volume" == false ]]; then
 readonly granite_manifest_sha256="1a37926bf842899cbf90583e3932f3820548716d9d07661ba622199ffe95c552"
 readonly granite_model_sha256="a658c903bf83a9d84fe1b9869874229ddfdfc1c88b04f958f17dd24e243d262c"
 readonly granite_config_sha256="eb0753f1773ea272958bcbd3d5c2a248b6edc665e02274fc720b1dbd58b02153"
@@ -1000,6 +1007,8 @@ if actual_directories != expected_directories or actual_files != expected_files:
         f"Error: catalog model tree is not exact; extras={extras!r}, missing={missing!r}"
     )
 PY
+
+fi
 
 # Catalog bundles and operator reports are rebuild inputs/evidence rather than
 # live database files.  Create them only after the immutable credential and

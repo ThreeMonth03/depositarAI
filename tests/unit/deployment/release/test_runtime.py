@@ -11,11 +11,19 @@ import unittest
 from unittest import mock
 
 from search.operations.catalog import client_lease
-from search.operations.config import NativePublicEntry
+from search.operations.config import (
+    ModelDigests,
+    NativePublicEntry,
+    model_volume_name,
+)
 from search.operations.deployment import composition
 from search.operations.deployment.release import runtime as release_runtime
 from tests.unit.catalog.test_client_lease import evidence as client_evidence
 from tests.unit.catalog.test_client_lease import shared_evidence
+from tests.unit.catalog.volume_fixtures import (
+    embedding_inspect,
+    set_embedding_mount,
+)
 
 
 def evidence(*, cpu_ids=("4" * 64, "5" * 64), **release):
@@ -187,6 +195,14 @@ def reseal(values):
     )
 
 
+def volume_evidence(digests, observed=None, **catalog):
+    values = evidence(model_digests=digests, **catalog)
+    if observed is None:
+        observed = embedding_inspect(model_volume_name(digests))
+    set_embedding_mount(values["containers"][2], observed)
+    return values
+
+
 def shared_runtime_evidence(*, separate_catalogs=False):
     values = evidence()
     second = shared_evidence(separate_catalogs=separate_catalogs)[1]
@@ -215,6 +231,19 @@ class ReleaseRuntimeTests(unittest.TestCase):
         self.assertRegex(str(raised.exception), r"\Arelease_runtime_[a-z_]+\Z")
         if code:
             self.assertEqual(str(raised.exception), code)
+
+    def test_full_release_validates_the_model_volume_and_catalog_lease(self):
+        values = volume_evidence(ModelDigests(*(["0" * 64] * 3)))
+        result = release_runtime.validate_runtime(**values)
+        self.assertEqual(
+            set(result["container_ids"]), release_runtime.SERVICES
+        )
+        self.assertEqual(
+            result["lease_sha256"], client_lease.lease_digest(values["lease"])
+        )
+        mounts = values["containers"][2]["HostConfig"]["Mounts"]
+        mounts[0]["VolumeOptions"]["Subpath"] = "cache/models/api"
+        self.reject(values, "release_runtime_mounts_changed")
 
     def test_three_services_exact_unfiltered_peers_and_safe_result(self):
         values = evidence()

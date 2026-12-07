@@ -7,6 +7,7 @@ credentials. Physical GPU UUIDs, not mutable indexes, identify the four roles.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import hashlib
 from ipaddress import IPv4Network
 import json
 import os
@@ -15,6 +16,7 @@ import re
 import stat
 
 from search.operations.shared import native_traces
+from search.serialization import canonical_json
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -52,6 +54,8 @@ class GPUConfig:
 
 
 MODEL_ROLES = ("api", "embedding", "reranker")
+MODEL_ROOT_KEYS = tuple(f"{role}_model_root" for role in MODEL_ROLES)
+MODEL_VOLUME_NAME = re.compile(r"depositar-models-[0-9a-f]{64}\Z")
 
 
 @dataclass(frozen=True)
@@ -69,6 +73,11 @@ class ModelDigests:
         ):
             raise ValueError("product_model_digests_invalid")
         return value
+
+
+def model_volume_name(digests: ModelDigests) -> str:
+    digest = hashlib.sha256(canonical_json(digests.to_dict())).hexdigest()
+    return "depositar-models-" + digest
 
 
 _BRIDGE_RANGES = tuple(
@@ -101,9 +110,9 @@ class NativePublicEntry:
 class ProductConfig:
     schema_version: int
     state_root: Path
-    api_model_root: Path
-    embedding_model_root: Path
-    reranker_model_root: Path
+    api_model_root: Path | None
+    embedding_model_root: Path | None
+    reranker_model_root: Path | None
     gpus: GPUConfig
     cache_ttl_seconds: int = 0
     catalog_storage: str = "docker-volume"
@@ -111,11 +120,17 @@ class ProductConfig:
     native_public_entry: NativePublicEntry | None = None
     trace_directory: Path | None = None
     trace_protected_inputs: tuple[Path, ...] = ()
+    model_volume: str | None = None
 
     def model_roots(self) -> dict[str, Path]:
-        return {
-            role: getattr(self, f"{role}_model_root") for role in MODEL_ROLES
-        }
+        return (
+            {}
+            if self.model_volume is not None
+            else {
+                role: getattr(self, f"{role}_model_root")
+                for role in MODEL_ROLES
+            }
+        )
 
     def to_dict(self) -> dict:
         if type(self.schema_version) is not int or self.schema_version != 2:
@@ -129,9 +144,6 @@ class ProductConfig:
             "schema_version": self.schema_version,
             "catalog_storage": self.catalog_storage,
             "state_root": str(self.state_root),
-            "api_model_root": str(self.api_model_root),
-            "embedding_model_root": str(self.embedding_model_root),
-            "reranker_model_root": str(self.reranker_model_root),
             "gpus": {
                 "scope": self.gpus.scope,
                 "planner": list(self.gpus.planner),
@@ -147,6 +159,16 @@ class ProductConfig:
             )
         if self.trace_directory is not None:
             value[native_traces.FIELD] = str(self.trace_directory)
+        if self.model_volume is not None:
+            _validate_model_volume(self.model_volume, self.model_digests)
+            value["model_volume"] = self.model_volume
+        else:
+            value.update(
+                {
+                    f"{role}_model_root": str(path)
+                    for role, path in self.model_roots().items()
+                }
+            )
         return value
 
 
@@ -238,12 +260,8 @@ def _validated_roots(
         name: _root_path(
             value[name], repo_root=repo_root, home=home, inspect=False
         )
-        for name in (
-            "state_root",
-            "api_model_root",
-            "embedding_model_root",
-            "reranker_model_root",
-        )
+        for name in ("state_root", *MODEL_ROOT_KEYS)
+        if name in value
     }
     _check_root_overlap(roots)
     state = roots["state_root"]
@@ -254,8 +272,10 @@ def _validated_roots(
         # Only the final component may be absent. No implicit broad mkdir -p.
         _directory(state.parent, uid, private=True)
     if inspect_models:
-        for role in MODEL_ROLES:
-            path = roots[f"{role}_model_root"]
+        for name in MODEL_ROOT_KEYS:
+            if name not in roots:
+                continue
+            path = roots[name]
             if "model_digests" in value:
                 require_local_storage(
                     path, error_code="product_model_cache_storage_not_local"
@@ -332,6 +352,26 @@ def _trace_options(
     return path, protected
 
 
+def _validate_model_volume(name, digests):
+    if digests is None or name != model_volume_name(digests):
+        raise ValueError("product_model_volume_invalid")
+
+
+def _model_config(value):
+    digests = _model_digests(value)
+    if "model_volume" in value:
+        _validate_model_volume(value["model_volume"], digests)
+        fields = CONFIG_KEYS.difference(MODEL_ROOT_KEYS) | {
+            "model_volume",
+            "model_digests",
+        }
+    else:
+        fields = CONFIG_KEYS | ({"model_digests"} & value.keys())
+    if value.keys() - {"native_public_entry", native_traces.FIELD} != fields:
+        raise ValueError("product_config_fields")
+    return digests
+
+
 def validate_config(
     value,
     *,
@@ -348,9 +388,7 @@ def validate_config(
     if type(value) is not dict:
         raise ValueError("product_config_fields")
     schema = value.get("schema_version")
-    optional = {"model_digests", "native_public_entry", native_traces.FIELD}
-    if set(value) - optional != CONFIG_KEYS:
-        raise ValueError("product_config_fields")
+    digests = _model_config(value)
     if type(schema) is not int or schema != 2:
         raise ValueError("product_config_schema")
     catalog_storage = value["catalog_storage"]
@@ -397,14 +435,15 @@ def validate_config(
     )
     return ProductConfig(
         schema,
-        **roots,
+        **{**dict.fromkeys(MODEL_ROOT_KEYS), **roots},
         gpus=gpus,
         cache_ttl_seconds=ttl,
         native_public_entry=entry,
         catalog_storage=catalog_storage,
-        model_digests=_model_digests(value),
         trace_directory=trace_directory,
         trace_protected_inputs=trace_inputs,
+        model_digests=digests,
+        model_volume=value.get("model_volume"),
     )
 
 

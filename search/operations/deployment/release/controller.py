@@ -388,7 +388,7 @@ class _Host:
         except release_peer.PeerError as error:
             raise ReleaseError(error.args[0]) from None
         execution.validate_storage_mounts(
-            execution.require_storage(own.context), rows
+            execution.require_storage(own.context), rows, context=own.context
         )
         leased = client_lease.validate_leased_runtime(
             own.context["plan"],
@@ -448,7 +448,9 @@ class _Host:
         if session_store.PROJECT in groups:
             self._verify_session_store(groups, networks)
         catalog = groups[self.context["plan"]["project"]]
-        execution.validate_storage_mounts(storage_proof, catalog)
+        execution.validate_storage_mounts(
+            storage_proof, catalog, context=self.context
+        )
         catalog_network = networks[
             self.context["plan"]["project"] + "_search_backend"
         ]

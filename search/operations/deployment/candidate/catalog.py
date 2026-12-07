@@ -567,7 +567,7 @@ def observe(binding, groups, networks, clients):
         "network_changed",
     )
     execution.validate_storage_mounts(
-        execution.require_storage(context), containers
+        execution.require_storage(context), containers, context=context
     )
     members = [
         item for item in clients if item["lease"]["catalog_project"] == project

@@ -16,6 +16,41 @@ from search.operations.catalog import execution, volumes
 IMAGE = "sha256:" + "a" * 64
 
 
+def embedding_inspect(name):
+    return {
+        "Mounts": [
+            {
+                "Type": "volume",
+                "Name": name,
+                "Source": f"/docker/volumes/{name}/_data",
+                "Destination": "/models",
+                "Driver": "local",
+                "RW": False,
+                "Propagation": "",
+            }
+        ],
+        "HostConfig": {
+            "Mounts": [
+                {
+                    "Type": "volume",
+                    "Source": name,
+                    "Target": "/models",
+                    "ReadOnly": True,
+                    "VolumeOptions": {
+                        "NoCopy": True,
+                        "Subpath": "cache/models/embedding",
+                    },
+                }
+            ]
+        },
+    }
+
+
+def set_embedding_mount(row, observed):
+    row["Mounts"] = observed["Mounts"]
+    row["HostConfig"]["Mounts"] = observed["HostConfig"]["Mounts"]
+
+
 class VolumeDocker:
     """Stateful Docker volume commands reusable by complete runtime
     fixtures."""

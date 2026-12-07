@@ -867,9 +867,9 @@ def _restore_limits(command):
 
 def _model_commands(commands):
     sync = commands.add_parser(
-        "sync-model-cache", help="stage verified models in a local directory"
+        "sync-model-cache", help="publish a verified local model volume"
     )
-    sync.add_argument("--destination", type=Path, required=True)
+    sync.add_argument("--destination", type=Path, help="legacy host cache")
     migrate = commands.add_parser(
         "migrate-model-state",
         help="migrate or restore the product model identity",
@@ -1510,6 +1510,10 @@ def _model_report(options):
 
     config = load_config(options.config, repo_root=ROOT, inspect_models=False)
     if options.command == "sync-model-cache":
+        if options.destination is None or config.model_volume is not None:
+            from search.operations import model_volume
+
+            return model_volume.sync(config)
         from search.operations.model_cache import sync_model_cache
 
         return sync_model_cache(config, options.destination)

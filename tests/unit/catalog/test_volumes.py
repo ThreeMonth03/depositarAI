@@ -249,7 +249,7 @@ class CatalogVolumeTests(unittest.TestCase):
 
     def test_root_operator_is_rejected_before_any_mutation(self):
         for name in ("geteuid", "getegid"):
-            with patch.object(volumes.os, name, return_value=0):
+            with patch.object(execution.os, name, return_value=0):
                 with (
                     self.subTest(name=name),
                     self.assertRaisesRegex(
@@ -316,6 +316,7 @@ class CatalogVolumeTests(unittest.TestCase):
                 "json",
                 "stat",
                 "search.operations.catalog.policy",
+                "search.operations.model_mount",
             },
         )
 

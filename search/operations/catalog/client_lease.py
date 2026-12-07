@@ -26,6 +26,7 @@ import hashlib
 from pathlib import PurePosixPath
 import re
 
+from search.operations import model_mount
 from search.operations.catalog import policy
 from search.operations.deployment import source_bundle
 from search.operations.deployment.session_store import (
@@ -220,6 +221,38 @@ def _path(value):
     return PurePosixPath(value)
 
 
+def _composition_fields(compose):
+    fields = {"name", "services", "networks", "x-depositar-plan"}
+    if type(compose) is dict and "volumes" in compose:
+        fields.add("volumes")
+    _closed(compose, fields, "catalog_client_compose_invalid")
+
+
+def _embedding_volume(compose):
+    error = "catalog_client_compose_invalid"
+    service = compose["services"]["filtered-embedding"]
+    if "volumes" not in compose:
+        mounts = service.get("volumes") if type(service) is dict else None
+        if (
+            type(mounts) is not list
+            or len(mounts) != 1
+            or type(mounts[0]) is not dict
+            or mounts[0].get("type") != "bind"
+        ):
+            raise LeaseError(error)
+        return
+    definitions = compose["volumes"]
+    if type(definitions) is not dict or len(definitions) != 1:
+        raise LeaseError(error)
+    (name,) = definitions
+    if not model_mount.has_model_mount(
+        service, name, "embedding", "/models"
+    ) or lease_digest(definitions) != lease_digest(
+        model_mount.compose_volumes(name)
+    ):
+        raise LeaseError(error)
+
+
 def _identity(lease, catalog, compose, image):
     _catalog_record(lease, LEASE_FIELDS, "catalog_client_lease_schema_invalid")
     _catalog_record(
@@ -285,11 +318,7 @@ def _identity(lease, catalog, compose, image):
         or not _matches(image["image_environment_sha256"], DIGEST)
     ):
         raise LeaseError("catalog_client_release_identity_changed")
-    _closed(
-        compose,
-        {"name", "services", "networks", "x-depositar-plan"},
-        "catalog_client_compose_invalid",
-    )
+    _composition_fields(compose)
     if (
         compose["name"] != lease["release_project"]
         or lease_digest(compose) != lease["release_compose_sha256"]
@@ -300,6 +329,7 @@ def _identity(lease, catalog, compose, image):
         {"web", SERVICE, "filtered-embedding"},
         "catalog_client_compose_invalid",
     )
+    _embedding_volume(compose)
     plan = compose["x-depositar-plan"]
     if (
         type(plan) is not dict

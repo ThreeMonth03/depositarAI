@@ -1,5 +1,6 @@
 """Exercise real private-file fences, locks and whole-record CAS on CPU."""
 
+from dataclasses import replace
 import hashlib
 from pathlib import Path
 from types import SimpleNamespace
@@ -9,6 +10,7 @@ from unittest.mock import patch
 
 from search.operations.deployment.provider import authority, contract
 from search.operations.shared import private_io
+from tests.unit.deployment.test_composition import product
 from .test_contract import records
 
 
@@ -333,7 +335,8 @@ class PrivateControlTests(PrivateFixture, unittest.TestCase):
         provider = records()[0]
         raw = private_io.canonical({"container_ids": {}, "network_ids": {}})
         provider["inference_complete_sha256"] = hashlib.sha256(raw).hexdigest()
-        config = SimpleNamespace(
+        config = replace(
+            product(),
             state_root=self.root / "native",
             api_model_root=self.root / "api",
             embedding_model_root=self.root / "embedding",
