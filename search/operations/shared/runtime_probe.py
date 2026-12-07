@@ -9,6 +9,7 @@ cannot prevent an ordinary request from restoring a ten-minute unload timer.
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import dataclasses
 import json
 import math
@@ -280,6 +281,7 @@ def probe_models(
     transports=None,
     clock=time.monotonic,
     budget_seconds=TOTAL_BUDGET_SECONDS,
+    parallel=False,
 ):
     """Warm scope and planner once, return bounded sanitized evidence.
 
@@ -287,6 +289,7 @@ def probe_models(
     not an HTTP endpoint or a periodic request-time warmup, and never retries a
     failed warmup automatically. Total elapsed time is bounded by the injected
     transports' remaining deadline as well as a final monotonic deadline check.
+    Parallel warmup requires separate upstreams with disjoint GPU allocations.
     """
     if (
         type(budget_seconds) not in {int, float}
@@ -297,15 +300,7 @@ def probe_models(
     started = clock()
     if not math.isfinite(started):
         raise ValueError("probe_clock_invalid")
-    report = {
-        "schema_version": 1,
-        "status": "blocked",
-        "keep_alive": KEEP_ALIVE,
-        "gpu_uuid_verification": "external_required",
-        "search_quality_verified": False,
-        "models": [],
-    }
-    for role, model, digest, role_budget in (
+    models = (
         ("scope", SCOPE_MODEL, SCOPE_MODEL_DIGEST, SCOPE_BUDGET_SECONDS),
         (
             "planner",
@@ -313,7 +308,10 @@ def probe_models(
             PLANNER_MODEL_DIGEST,
             PLANNER_BUDGET_SECONDS,
         ),
-    ):
+    )
+
+    def warm(spec):
+        role, model, digest, role_budget = spec
         row = {
             "role": role,
             "model": model,
@@ -321,7 +319,6 @@ def probe_models(
             "status": "blocked",
             "code": "warmup_failed",
         }
-        report["models"].append(row)
         tick = clock()
         deadline = min(started + budget_seconds, tick + role_budget)
 
@@ -345,10 +342,24 @@ def probe_models(
         except (OSError, ValueError, KeyError, TypeError, RuntimeError):
             pass
         row["elapsed_ms"] = round(max(0, clock() - tick) * 1000, 3)
-    report["total_ms"] = round(max(0, clock() - started) * 1000, 3)
-    if all(row["status"] == "ready" for row in report["models"]):
-        report["status"] = "ready"
-    return report
+        return row
+
+    if parallel:
+        with ThreadPoolExecutor(max_workers=len(models)) as workers:
+            rows = list(workers.map(warm, models))
+    else:
+        rows = list(map(warm, models))
+    return {
+        "schema_version": 1,
+        "status": "ready"
+        if all(row["status"] == "ready" for row in rows)
+        else "blocked",
+        "keep_alive": KEEP_ALIVE,
+        "gpu_uuid_verification": "external_required",
+        "search_quality_verified": False,
+        "models": rows,
+        "total_ms": round(max(0, clock() - started) * 1000, 3),
+    }
 
 
 def main():

@@ -67,7 +67,7 @@ report = {
 }
 
 try:
-    value = probe_models(budget_seconds=300)
+    value = probe_models(budget_seconds=300, parallel=True)
     fields = {
         "role", "model", "digest", "status", "code", "resident_before",
         "num_ctx", "size_bytes", "vram_bytes", "processor", "load_ms",
@@ -229,6 +229,9 @@ from search.secrets import read_secret
 from search.catalog.bundle import CatalogBundle
 
 DEADLINE = started + 95
+# Attempt once more during the first second while keeping the existing
+# longer backoffs and the absolute deadline for slow upstreams.
+READY_RETRY_DELAYS = (0.25, 0.75, 1, None)
 ORIGIN = None
 report = {
     "schema_version": 1,
@@ -284,7 +287,7 @@ def run():
     ):
         raise ValueError("version")
     report["api_version_verified"] = True
-    for attempt in range(3):
+    for retry_after in READY_RETRY_DELAYS:
         try:
             value = request("GET", "/readyz", token=token, timeout=30)
             if (
@@ -305,9 +308,9 @@ def run():
             )
             return
         except (OSError, ValueError, TypeError, KeyError, TimeoutError):
-            if attempt == 2:
+            if retry_after is None:
                 raise
-            time.sleep(remaining(1))
+            time.sleep(remaining(retry_after))
 
 try:
     run()

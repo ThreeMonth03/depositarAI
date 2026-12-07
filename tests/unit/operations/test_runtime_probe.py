@@ -4,6 +4,8 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+from threading import Barrier
+import time
 import unittest
 from unittest.mock import Mock, patch
 
@@ -118,6 +120,36 @@ class RuntimeProbeTests(unittest.TestCase):
         return probe_models(
             transports=self.transports, clock=self.clock, **kwargs
         )
+
+    def test_parallel_release_warmup_overlaps_both_fixed_model_requests(self):
+        for blocked in (False, True):
+            with self.subTest(blocked=blocked):
+                barrier = Barrier(2, timeout=2)
+                for role in ("scope", "planner"):
+                    upstream = ModelHTTP(role, Clock())
+                    send = upstream.send
+
+                    def exchange(request, *, role=role, send=send, **options):
+                        if request.method == "POST":
+                            barrier.wait()
+                            if blocked and role == "planner":
+                                raise OSError("fixture timeout")
+                        return send(request, **options)
+
+                    self.transports[role] = Mock(send=exchange)
+                report = probe_models(
+                    transports=self.transports,
+                    clock=time.monotonic,
+                    parallel=True,
+                )
+                self.assertEqual(
+                    ["scope", "planner"],
+                    [row["role"] for row in report["models"]],
+                )
+                self.assertEqual("ready", report["models"][0]["status"])
+                self.assertEqual(
+                    "blocked" if blocked else "ready", report["status"]
+                )
 
     def test_loads_exact_two_pins_reports_full_gpu_and_no_generated_text(self):
         report = self.run_probe()
