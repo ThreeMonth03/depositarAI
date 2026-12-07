@@ -462,6 +462,31 @@ def _lifecycle_error_policy(_owner):
     return lifecycle_errors.ProductLifecycleError, lifecycle_errors.ERROR_CODES
 
 
+def _model_error_policy(owner):
+    if owner == "search.operations.model_cache":
+        from search.operations import model_cache
+
+        return model_cache.ModelCacheError, model_cache.ERROR_CODES
+    from search.operations import model_integrity
+
+    return model_integrity.ModelIntegrityError, model_integrity.ERROR_CODES
+
+
+def _state_error_policy(owner):
+    if owner == "search.operations.config":
+        from search.operations.config import ProductStorageError
+
+        return ProductStorageError, frozenset(
+            {
+                "product_state_storage_not_local",
+                "product_model_cache_storage_not_local",
+            }
+        )
+    from search.operations import state
+
+    return state.ProductStateError, state.ERROR_CODES
+
+
 # Commands that take one option: lifecycle function, its keyword and the
 # option that supplies it.
 _NAMED_TARGETS = {
@@ -596,6 +621,13 @@ _ERROR_POLICIES = {
         _product_error_policy,
     ),
     "search.operations.lifecycle_errors": (None, _lifecycle_error_policy),
+    "search.operations.config": (None, _state_error_policy),
+    "search.operations.state": (None, _state_error_policy),
+    "search.operations.model_integrity": (None, _model_error_policy),
+    "search.operations.model_cache": (
+        frozenset({"sync-model-cache"}),
+        _model_error_policy,
+    ),
     "search.operations.deployment.teardown": (None, _teardown_error_policy),
     "search.operations.deployment.catalog_stop": (
         frozenset({"stop-catalog", "refresh-catalog"}),
@@ -835,6 +867,20 @@ def _restore_limits(command):
     )
 
 
+def _model_commands(commands):
+    sync = commands.add_parser(
+        "sync-model-cache", help="stage verified models in a local directory"
+    )
+    sync.add_argument("--destination", type=Path, required=True)
+    migrate = commands.add_parser(
+        "migrate-model-state",
+        help="migrate or restore the product model identity",
+    )
+    actions = migrate.add_mutually_exclusive_group(required=True)
+    actions.add_argument("--target-config", type=Path)
+    actions.add_argument("--rollback", action="store_true")
+
+
 def parser():
     result = argparse.ArgumentParser(description=__doc__)
     result.add_argument(
@@ -844,6 +890,7 @@ def parser():
     )
     commands = result.add_subparsers(dest="command", required=True)
     _provider_parsers(commands)
+    _model_commands(commands)
     restore = commands.add_parser(
         "restore-product",
         help=(
@@ -1374,7 +1421,7 @@ _CATALOG_REPORTS = {
 def _runtime_report(options):
     from search.operations import config as product_config
 
-    config = product_config.load_config(options.config, repo_root=ROOT)
+    config = _load_runtime_config(product_config, options)
     if options.command == "doctor":
         from search.operations import doctor
 
@@ -1443,6 +1490,34 @@ def _runtime_report(options):
         "vector-inputs": lifecycle.vector_inputs,
     }
     return actions.get(options.command, lifecycle.status)(config)
+
+
+def _load_runtime_config(product_config, options):
+    if options.command.startswith("stop-"):
+        return product_config.load_config(
+            options.config, repo_root=ROOT, inspect_models=False
+        )
+    return product_config.load_config(options.config, repo_root=ROOT)
+
+
+def _model_report(options):
+    from search.operations.config import load_config
+
+    config = load_config(options.config, repo_root=ROOT, inspect_models=False)
+    if options.command == "sync-model-cache":
+        from search.operations.model_cache import sync_model_cache
+
+        return sync_model_cache(config, options.destination)
+    from search.operations.state import migrate_model_state
+
+    target = (
+        None
+        if options.rollback
+        else load_config(
+            options.target_config, repo_root=ROOT, inspect_models=False
+        )
+    )
+    return migrate_model_state(config, target)
 
 
 def _profile_report(options):
@@ -1536,6 +1611,8 @@ def _command_report(options):
         return _profile_report(options)
     if options.command in PUBLIC_COMMANDS:
         return _public_entry_report(options)
+    if options.command in {"sync-model-cache", "migrate-model-state"}:
+        return _model_report(options)
     if _admission_mode(options):
         from search.operations.deployment.payload import admission
 

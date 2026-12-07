@@ -741,7 +741,8 @@ def _runtime_inputs(
     # publication; no success survives a failed final FD/path verification.
     # The shared-candidate observer may reuse a prior deep verification only
     # while file identities AND the sealed resident GPU instance remain fixed.
-    # All ordinary startup/activation callers retain full content hashing.
+    # Startup checks fixed pins against a complete sealed generation or hashes
+    # legacy model files.
     model_context = (
         inference._verified_models(
             config, deadline=deadline, include_embedding=True

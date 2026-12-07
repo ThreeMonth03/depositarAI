@@ -171,6 +171,7 @@ python3 -m unittest -v "${unittest_timing[@]}" \
   tests.unit.operations.test_demo_connection \
   tests.unit.operations.test_bounded_process \
   tests.unit.operations.test_model_source \
+  tests.unit.operations.test_model_cache \
   tests.unit.catalog.test_backend \
   tests.unit.catalog.test_commands \
   tests.unit.catalog.test_runtime \
@@ -264,6 +265,7 @@ python3 -m unittest -v "${unittest_timing[@]}" \
   tests.unit.deployment.payload.test_collect \
   tests.unit.operations.test_bounded_http \
   tests.integration.test_product_compose \
+  tests.integration.test_model_cache \
   tests.unit.operations.test_runtime_model_policy \
   tests.unit.operations.test_runtime_probe \
   tests.test_search_dictionary_permissions \

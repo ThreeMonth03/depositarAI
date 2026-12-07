@@ -18,7 +18,12 @@ from search.serialization import strict_json
 from search.operations.config import ProductConfig
 from search.operations.shared import bounded_json, private_io
 from search.operations.shared.source_identity import require_clean_revision
-from search.operations.state import StateStore, _marker, operation_receipts
+from search.operations.state import (
+    StateStore,
+    _marker,
+    migrated_credential_binding,
+    operation_receipts,
+)
 
 
 STARTED = "api-key-started.json"
@@ -71,6 +76,12 @@ def _verify_product_source(
     )
     if require_clean_revision(repo_root, runner=runner) != source_revision:
         raise CredentialError("product_credentials_source_changed")
+
+
+def _configuration_binding(config, store, marker):
+    if config.model_digests is None:
+        return marker["configuration_sha256"]
+    return migrated_credential_binding(store, marker)
 
 
 def _recheck_material(descriptor, root, started, completed):
@@ -126,7 +137,9 @@ def read_api_key_authority(config, store):
             {
                 "schema_version": 1,
                 "kind": "product-api-key",
-                "configuration_sha256": marker["configuration_sha256"],
+                "configuration_sha256": _configuration_binding(
+                    config, store, marker
+                ),
                 "creation_revision": started["creation_revision"],
             },
             "product_credentials_receipt_changed",
@@ -283,7 +296,7 @@ def prepare_api_key(config, store, source_revision, *, repo_root, runner=None):
         _verify_product_source(
             config, store, source_revision, repo_root=repo_root, runner=runner
         )
-        configuration = _marker(config)["configuration_sha256"]
+        configuration = _configuration_binding(config, store, _marker(config))
         try:
             started = store.read(ANCHOR)
         except FileNotFoundError:
