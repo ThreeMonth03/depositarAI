@@ -1595,6 +1595,21 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
         self.assertEqual(compose[compose.index("--pull") + 1], "never")
         self.assertIn("Rate exceeded", result.stderr)
 
+    def test_shared_session_tests_have_private_scratch_on_read_only_root(self):
+        result, calls, _ = self.run_website_gate("cached", suite="browser")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        containers = [
+            args
+            for kind, args in calls
+            if kind == "docker"
+            and "DEPOSITAR_TEST_SESSION_REDIS_HOST=session-redis" in args
+        ]
+        self.assertEqual(len(containers), 3)
+        for args in containers:
+            self.assertIn("--read-only", args)
+            self.assertIn("--tmpfs", args)
+            self.assertRegex(args[args.index("--tmpfs") + 1], r"^/tmp:rw,")
+
     def test_failed_or_timed_out_pull_fails_before_browser_and_cleans_fixture(
         self,
     ):

@@ -290,7 +290,7 @@ def _native_turn(source, expected):
     with _request("POST", "/api/session", **browser) as session:
         assert session.status == 200, ("native session", session.status)
         value = json.load(session)
-        assert "revision" not in value, "public session source revision"
+        assert value.get("revision") == "", "public session revision marker"
         guest = _response_cookies(session).get(GUEST_NAME)
         assert guest and guest["secure"] and guest["httponly"], "guest flags"
     headers = {
@@ -317,8 +317,10 @@ def _native_turn(source, expected):
             assert result["error"]["code"] == "guest_quota_exceeded", result
         else:
             assert result["version"] == 1, "search turn committed"
-            assert "X-BFF-Revision" not in turn.headers, "public BFF header"
-            assert "revision" not in result["result"], "public API revision"
+            value = result["result"]
+            assert value["search"] is None, "quota fixture returned results"
+            assert value.get("revision") == "", "public turn revision marker"
+            assert "X-BFF-Revision" not in turn.headers, "public source header"
 
 
 def _office_policy():

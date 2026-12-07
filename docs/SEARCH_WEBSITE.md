@@ -255,6 +255,11 @@ Playwright 清理目錄之前拒絕舊輸出，保留原有證據。驗收核對
 結果可附 `result.search.data_version`，格式為 `data-` 加上 24 位小寫十六進位字元。
 網站顯示整輪耗時 `result.timing_ms.total`。分階段計時可從私有 API 或同意式 trace 取得。
 
+已開啟的舊版頁面可沿用同一個 session。搜尋與復原回應將公開資料版號放入舊版
+`result.revision` 及 `X-BFF-Revision`，並把版號的 24 位十六進位字元在右側補零至
+64 位，供舊版匯出讀取 `catalog_manifest_sha256`。相容用的 `filter_scope` 固定為
+`none`。建立 session 時、或結果沒有公開資料版號時，回應中的 `revision` 為空字串。
+
 ### 資料版號查回方式
 
 先依回報的網站和接收時間縮小範圍，再從私有 release 紀錄取得該時段可能服務的

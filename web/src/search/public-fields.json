@@ -5,6 +5,7 @@
     "content-type",
     "retry-after",
     "vary",
+    "x-bff-revision",
     "x-depositar-quota-refund",
     "x-search-condition-tools"
   ],
@@ -50,6 +51,7 @@
     "version": true,
     "expires_in": true,
     "max_turns": true,
+    "revision": true,
     "trace": "trace"
   },
   "sessionStatus": { "status": true, "trace": "trace" },
@@ -67,6 +69,7 @@
     "result": {
       "status": true,
       "message": true,
+      "revision": true,
       "state": "state",
       "search": "search",
       "timing_ms": { "total": true },
@@ -88,7 +91,9 @@
       "not_checked": true
     },
     "relevant_count": true,
-    "data_version": true
+    "data_version": true,
+    "catalog_manifest_sha256": true,
+    "filter_scope": true
   },
   "card": {
     "rank": true,

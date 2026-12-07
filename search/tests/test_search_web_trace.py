@@ -605,8 +605,11 @@ class ConsentedWebsiteTests(unittest.TestCase):
         self.assertNotIn("rerank_replay", result["search"])
         self.assertEqual(1, result["search"]["relevant_count"])
         self.assertEqual("ok", result["status"])
-        self.assertNotIn("revision", result)
-        self.assertNotIn("catalog_manifest_sha256", result["search"])
+        version = result["search"].get("data_version", "")
+        self.assertEqual(result["revision"], version)
+        self.assertNotEqual(
+            result["search"]["catalog_manifest_sha256"], "b" * 64
+        )
         event = validate_event(self.sink.events[0])
         search = event["output"]["search"]
         scores = [card["rerank_score"] for card in search["cards"]]

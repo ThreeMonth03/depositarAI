@@ -820,9 +820,19 @@ test("real BFF reply, displayed cards and both downloaded files agree without ex
   );
   expect(actual.result.search.data_version).toMatch(/^data-[a-f0-9]{24}$/);
   expect(json.metadata.data_version).toBe(actual.result.search.data_version);
-  for (const internal of ["revision", "catalog_manifest_sha256", "ranking"]) {
-    expect(actual.result).not.toHaveProperty(internal);
-    expect(actual.result.search).not.toHaveProperty(internal);
+  expect(actual.result.revision).toBe(actual.result.search.data_version);
+  expect(actual.result.search.catalog_manifest_sha256).toBe(
+    actual.result.search.data_version.slice(5).padEnd(64, "0"),
+  );
+  expect(actual.result.search.filter_scope).toBe("none");
+  expect(actual.result.search).not.toHaveProperty("ranking");
+  for (const internal of [
+    "api_revision",
+    "bff_revision",
+    "catalog_manifest_sha256",
+    "filter_scope",
+    "ranking",
+  ]) {
     expect(json.metadata).not.toHaveProperty(internal);
   }
   expect(json.metadata.query_context).toEqual({

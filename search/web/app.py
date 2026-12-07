@@ -418,21 +418,26 @@ class WebsiteView(APIView):
         state = request.scope["state"]
         if state.get("operator"):
             return response
-        filter_headers(response.headers)
-        if response.data is None:
-            return response
-        shape = self.public_reply.get(request.method)
-        if response.status_code >= 400:
-            shape = "error"
-        elif shape == "sessionStatus" and "result" in response.data:
-            shape = "turn"
-        elif shape == "sessionStatus" and "version" in response.data:
-            shape = "committed"
-        if shape == "turn":
-            response.data = browser_turn(response.data, state["key_file"])
-        else:
-            response.data = public_fields(shape, response.data)
+        version = None
+        if response.data is not None:
+            shape = self._response_shape(request, response)
+            if shape == "turn":
+                response.data = browser_turn(response.data, state["key_file"])
+                version = response.data["result"]["revision"]
+            else:
+                response.data = public_fields(shape, response.data)
+        filter_headers(response.headers, version)
         return response
+
+    def _response_shape(self, request, response):
+        if response.status_code >= 400:
+            return "error"
+        shape = self.public_reply.get(request.method)
+        if shape == "sessionStatus" and "result" in response.data:
+            return "turn"
+        if shape == "sessionStatus" and "version" in response.data:
+            return "committed"
+        return shape
 
     def handle_exception(self, error):
         if isinstance(error, SessionError):
@@ -646,7 +651,9 @@ def _session_view(sessions, captured, backend, trace, settings, upstream):
                     "version": 0,
                     "expires_in": store.ttl,
                     "max_turns": store.max_turns,
-                    "revision": settings.revision,
+                    "revision": settings.revision
+                    if request.scope["state"].get("operator")
+                    else "",
                     "trace": trace.status(session),
                 }
             )

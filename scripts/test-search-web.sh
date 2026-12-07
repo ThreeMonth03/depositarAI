@@ -55,6 +55,7 @@ begin_phase() {
 session_unittest() {
   docker run --rm --name "$session_project-test" --network "${session_project}_private" \
     --read-only --cap-drop ALL --security-opt no-new-privileges \
+    --tmpfs "/tmp:rw,nosuid,nodev,noexec,size=1m,mode=1777" \
     --user "$(id -u):$(id -g)" -e NVIDIA_VISIBLE_DEVICES=void \
     -e DEPOSITAR_TEST_SESSION_REDIS_HOST=session-redis \
     -e DEPOSITAR_TEST_SESSION_REDIS_PASSWORD_FILE=/run/secrets/session_redis_password \
@@ -305,6 +306,7 @@ SESSION_FIXTURE
     visual_baseline=(
       --mount "type=bind,src=$browser_baseline/web/dist,dst=/visual-base,readonly"
       -e DEPOSITAR_VISUAL_BASE_DIST=/visual-base
+      -e DEPOSITAR_VISUAL_LEGACY_API_ORIGIN=http://web:8000
     )
   fi
   begin_phase browser

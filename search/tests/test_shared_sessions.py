@@ -5,6 +5,7 @@ from dataclasses import replace
 import json
 import os
 from pathlib import Path
+import tempfile
 import unittest
 from unittest import mock
 
@@ -194,6 +195,11 @@ def _full_results():
 class SharedSessionsTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.store_class = RedisSessions
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.key_file = Path(directory.name) / "api-key"
+        self.key_file.write_text("1" * 64)
+        self.key_file.chmod(0o600)
         self.password = read_secret(
             Path(os.environ["DEPOSITAR_TEST_SESSION_REDIS_PASSWORD_FILE"])
         )
@@ -215,6 +221,7 @@ class SharedSessionsTests(unittest.IsolatedAsyncioTestCase):
         settings = replace(
             SETTINGS,
             revision=revision,
+            key_file=self.key_file,
             session_redis_host=os.environ["DEPOSITAR_TEST_SESSION_REDIS_HOST"],
             session_redis_password_file=Path(
                 os.environ["DEPOSITAR_TEST_SESSION_REDIS_PASSWORD_FILE"]
@@ -511,7 +518,8 @@ class SharedSessionsTests(unittest.IsolatedAsyncioTestCase):
             headers=headers,
         )
         self.assertEqual(committed.status_code, 200, committed.text)
-        self.assertNotIn("X-BFF-Revision", committed.headers)
+        version = committed.json()["result"]["search"]["data_version"]
+        self.assertEqual(committed.headers["X-BFF-Revision"], version)
         state = await self.store_a.redis.get(self.store_a._key(token))
         self.assertNotIn(b'"result":', state)
         self.assertEqual(
@@ -521,7 +529,7 @@ class SharedSessionsTests(unittest.IsolatedAsyncioTestCase):
         recovered = await self.b.get("/api/session", headers=headers)
         self.assertEqual(recovered.status_code, 200, recovered.text)
         self.assertEqual(recovered.json(), committed.json())
-        self.assertNotIn("X-BFF-Revision", recovered.headers)
+        self.assertEqual(recovered.headers["X-BFF-Revision"], version)
         self.assertEqual(self.upstream_b.calls, [])
         mismatch = await self.b.get(
             "/api/session",
@@ -900,7 +908,8 @@ class SharedSessionsTests(unittest.IsolatedAsyncioTestCase):
             headers={**self.bearer(token), "X-Search-Turn": "0:" + "a" * 32},
         )
         self.assertEqual(response.status_code, 200, response.text)
-        self.assertNotIn("X-BFF-Revision", response.headers)
+        version = response.json()["result"]["search"]["data_version"]
+        self.assertEqual(response.headers["X-BFF-Revision"], version)
         self.assertEqual(response.json()["version"], 1)
         state = response.json()["result"]["state"]
         self.assertEqual(state["topic"], "河川水質")
