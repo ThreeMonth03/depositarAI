@@ -165,17 +165,10 @@ def cpu_projection_sha256(row):
         ) from None
 
 
-def _cpu_targets(proof):
-    if proof.role == contract.EDGE_TLS_CPU_ROLE:
-        from search.operations.deployment import edge_tls_config as tls
+def _cpu_targets():
+    from search.operations.deployment import edge_tls_config as tls
 
-        return {f"{tls.DIRECTORY}/{name}" for name in tls.FILES}
-    role = proof.role.removeprefix("private-api-tls-")
-    return {
-        "/run/endpoint.conf",
-        f"/run/tls/{role}.crt",
-        f"/run/tls/{role}.key",
-    } | ({"/run/tls/ca.pem"} if role == "outer" else set())
+    return {f"{tls.DIRECTORY}/{name}" for name in tls.FILES}
 
 
 def _text(value):
@@ -334,7 +327,7 @@ def _mounts(row, cpu_proof=None, trace_source=None):
     host = row["HostConfig"]
     sources, targets = [], set()
     mounts = _list(row.get("Mounts"), nullable=False)
-    private_targets = _cpu_targets(cpu_proof) if cpu_proof else set()
+    private_targets = _cpu_targets() if cpu_proof else set()
     bind_targets = [
         m.get("Destination")
         for m in mounts
@@ -693,33 +686,15 @@ def _host_state(row):
 
 def _container_capabilities(host, cpu_proof):
     capabilities = _list(host.get("CapAdd"))
-    if cpu_proof is None:
-        if "CapAdd" not in host or capabilities:
-            raise contract.GPUOwnershipError(
-                "gpu_ownership_container_device_access"
-            )
-    else:
-        if (
-            host["Runtime"] != "runc"
-            or any(type(value) is not str for value in capabilities)
-            or len(set(capabilities)) != len(capabilities)
-        ):
+    if cpu_proof is not None:
+        if host["Runtime"] != "runc" or capabilities:
             raise contract.GPUOwnershipError(
                 "gpu_ownership_cpu_profile_invalid"
             )
-        capabilities = {value.removeprefix("CAP_") for value in capabilities}
-        approved = (
-            (
-                contract.TLS_OUTER_CAPS,
-                contract.TLS_OUTER_CAPS | {"NET_BIND_SERVICE"},
-            )
-            if cpu_proof.role == "private-api-tls-outer"
-            else (frozenset(),)
+    elif "CapAdd" not in host or capabilities:
+        raise contract.GPUOwnershipError(
+            "gpu_ownership_container_device_access"
         )
-        if capabilities not in approved:
-            raise contract.GPUOwnershipError(
-                "gpu_ownership_cpu_profile_invalid"
-            )
 
 
 def _device_requests(host, cpu_proof):

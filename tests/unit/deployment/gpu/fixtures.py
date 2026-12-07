@@ -7,7 +7,6 @@ import json
 from pathlib import Path
 from search.operations.config import GPUConfig, ProductConfig
 from search.operations.deployment.gpu import contract as gpu_contract
-from search.operations.deployment.gpu import snapshot as gpu_snapshot
 from search.operations.deployment.gpu import collect as gpu_collect
 
 
@@ -126,56 +125,6 @@ def trace_bff(source, identifier=CPU_ID):
     row["Mounts"][0]["RW"] = True
     row["NVIDIAEnv"] = ["NVIDIA_VISIBLE_DEVICES=void"]
     return row
-
-
-def tls_container(role="inner", *, identifier=None):
-    row = container(identifier or ("8" if role == "inner" else "9") * 64)
-    row["NVIDIAEnv"] = ["NVIDIA_VISIBLE_DEVICES=void"]
-    row["HostConfig"]["CapAdd"] = (
-        sorted(gpu_contract.TLS_OUTER_CAPS | {"NET_BIND_SERVICE"})
-        if role == "outer"
-        else None
-    )
-    targets = [
-        "/run/endpoint.conf",
-        f"/run/tls/{role}.crt",
-        f"/run/tls/{role}.key",
-    ]
-    if role == "outer":
-        targets.append("/run/tls/ca.pem")
-    row["Mounts"] = [
-        {
-            "Type": "bind",
-            "Source": f"/private/tls/{role}-{index}",
-            "Destination": target,
-            "Propagation": "rprivate",
-            "RW": False,
-        }
-        for index, target in enumerate(targets)
-    ]
-    row["HostConfig"]["Binds"] = [
-        f"{m['Source']}:{m['Destination']}:ro,rprivate" for m in row["Mounts"]
-    ]
-    return row
-
-
-def tls_proof(row, role="inner"):
-    # Pure tests supply the independently verified facts required by the API.
-    return gpu_contract.CPUContainerProof(
-        row["Id"],
-        row["Image"],
-        "private-api-tls-" + role,
-        gpu_snapshot.cpu_projection_sha256(row),
-    )
-
-
-def tls_sources(*rows):
-    return frozenset(
-        m["Source"]
-        for row in rows
-        for m in row["Mounts"]
-        if m.get("Type") == "bind"
-    )
 
 
 class FakeRunner:
