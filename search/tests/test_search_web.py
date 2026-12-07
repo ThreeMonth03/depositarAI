@@ -566,6 +566,37 @@ class WebHTTPTests(unittest.TestCase):
         self.turn(query="2025年", version=2)
         self.assertIsNone(item.pending)
 
+    def test_new_grounded_choices_replace_the_pending_question(self):
+        backend = self.use_conversation_engine()
+        clarify = {**PLAN, "action": "clarify", "topic": None}
+        backend.plan = {
+            **clarify,
+            "reason": "ambiguous_time",
+            "clarification": "month",
+        }
+        old = "稻作資料的月份還在選"
+        self.reference_turn(old, 0, "clarification_required")
+        self.assertEqual(old, self.store.get(self.token).pending)
+
+        new = "漁船保險或海藻養殖,等我先挑"
+        backend.plan = {
+            **clarify,
+            "reason": "missing_topic",
+            "clarification": {"options": ["漁船保險", "海藻養殖"]},
+        }
+        result = self.reference_turn(new, 1, "clarification_required")
+        self.assertIn("「漁船保險」、「海藻養殖」", result.message)
+        self.assertEqual(new, self.store.get(self.token).pending)
+
+        backend.plan = {**PLAN, "topic": "海藻養殖"}
+        result = self.reference_turn("後者", 2)
+        self.assertEqual("海藻養殖", result.state.topic)
+        planner = [
+            p for op, p, _ in backend.calls if op == "conversation_plan"
+        ]
+        self.assertEqual(new, planner[-1]["pending"])
+        self.assertIsNone(self.store.get(self.token).pending)
+
     def use_conversation_engine(self):
         clock = patch(
             "search.web.app.utc_now", return_value="2026-09-18T00:00:00Z"

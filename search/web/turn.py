@@ -10,6 +10,7 @@ from search.api.conversation.contract import (
     OverviewRequest,
     TRACE_ONLY,
     cross_field_alternatives,
+    grounded_choice_source,
 )
 from search.api.shared.admission import Busy
 from search.http.abuse import mark_event
@@ -21,6 +22,8 @@ def _commit(session, result, query):
     if result.status == "ok":
         session.state, session.pending = result.state, None
         session.retrieval_text = result.retrieval_text
+    elif result.status == "clarification_required":
+        session.pending = _pending_query(result, query, session.pending)
     session.condition_choices = result.condition_choices
     session.version += 1
     session.overview, session.overview_version = None, None
@@ -38,6 +41,14 @@ def _commit(session, result, query):
             ],
         )
         session.overview_version = session.version
+
+
+def _pending_query(result, query, pending):
+    if source := grounded_choice_source(result.plan, query, pending):
+        return source
+    if pending is None or cross_field_alternatives(query):
+        return query
+    return pending
 
 
 def _upstream_problem(error, problem):
@@ -79,10 +90,6 @@ async def admitted_turn(
             reason = "result_unavailable"
             response = problem(503, "upstream_unavailable")
         else:
-            if result.status == "clarification_required" and (
-                session.pending is None or cross_field_alternatives(turn.query)
-            ):
-                session.pending = turn.query
             _commit(session, result, turn.query)
             _link_overview(session, snapshot)
             response = Response(
