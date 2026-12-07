@@ -54,6 +54,7 @@ PRIMITIVE_STDLIB = {
     "pathlib",
     "re",
     "stat",
+    "textwrap",
     "time",
     "typing",
     "urllib",

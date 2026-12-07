@@ -12,6 +12,7 @@ from search.model_policy import (
 from search.reranker.contract import (
     MAX_RESPONSE_BYTES,
     MODEL_REVISION,
+    reranker_digests,
     validate_order,
     validate_request,
 )
@@ -56,6 +57,9 @@ def run(operation, payload, settings):
             raise ValueError("reranker unavailable")
         value = strict_json(response.body)
         validate_order(value, len(passages))
+        digests = reranker_digests(response.headers)
+        if digests is not None:
+            value["_reranker_digests"] = digests
         return value
     if operation == "scope":
         return {

@@ -7,13 +7,17 @@ from hashlib import sha256
 import json
 import logging
 from pathlib import Path
+import socket
+import subprocess
 import tempfile
 import threading
 import time
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 import httpx
+import uvicorn
 
 from search.api.conversation.app import create_app as create_api
 from search.api.conversation.contract import (
@@ -24,6 +28,7 @@ from search.api.conversation.contract import (
 )
 from search.api.conversation.engine import ConversationEngine
 from search.api.conversation.overview import checked_sentences
+from search.api.shared.admission import MAX_REPLAY_BYTES, RERANK_REPLAY_FIELD
 from search.api.shared.config import Settings
 from search.api.shared.stages import MAX_STAGE_BYTES, STAGE_TRACE_HEADER
 from search.tests.asgi_client import ASGITestClient
@@ -32,6 +37,7 @@ from search.tests.fixtures import (
     KEY,
     PLAN,
     report,
+    ranked_with_digests,
     result,
 )
 from search.tests.fixtures import formats, include
@@ -42,10 +48,15 @@ from search.trace.limits import TraceLimits
 from search.reranker.contract import (
     MODEL_ID,
     MODEL_REVISION,
+    MODEL_SHA256,
+    PROMPT_SHA256,
     RELEVANCE_FLOOR,
     rank_scores,
+    rebuild_replay,
+    validate_request,
 )
 from search.trace.store import TraceStore
+from search.serialization import canonical_json
 from search.web.app import create_app
 from search.web.sessions import Sessions
 from search.web.upstream import (
@@ -107,7 +118,63 @@ class RecordingHandler(logging.Handler):
         self.messages = []
 
     def emit(self, record):
-        self.messages.append(record.getMessage())
+        self.messages.append(self.format(record))
+
+
+def local_tls_server(test, app, directory):
+    cert, key = directory / "server.pem", directory / "server.key"
+    subprocess.run(
+        [
+            "openssl",
+            "req",
+            "-x509",
+            "-newkey",
+            "rsa:2048",
+            "-nodes",
+            "-days",
+            "1",
+            "-subj",
+            "/CN=127.0.0.1",
+            "-addext",
+            "subjectAltName=IP:127.0.0.1",
+            "-out",
+            str(cert),
+            "-keyout",
+            str(key),
+        ],
+        capture_output=True,
+        check=True,
+        timeout=15,
+    )
+    listener = socket.socket()
+    test.addCleanup(listener.close)
+    listener.bind(("127.0.0.1", 0))
+    port = listener.getsockname()[1]
+    server = uvicorn.Server(
+        uvicorn.Config(
+            app, ssl_certfile=cert, ssl_keyfile=key, log_config=None
+        )
+    )
+    thread = threading.Thread(
+        target=server.run, kwargs={"sockets": [listener]}, daemon=True
+    )
+    thread.start()
+
+    def stop():
+        server.should_exit = True
+        thread.join(5)
+        test.assertFalse(thread.is_alive())
+
+    test.addCleanup(stop)
+    deadline = time.monotonic() + 5
+    while (
+        not server.started
+        and thread.is_alive()
+        and time.monotonic() < deadline
+    ):
+        time.sleep(0.01)
+    test.assertTrue(server.started)
+    return f"https://127.0.0.1:{port}", cert
 
 
 class EngineUpstream:
@@ -171,7 +238,7 @@ class LargeReplayBackend(ConversationFixture):
 
     async def call(self, operation, payload, timeout):
         if operation == "rerank":
-            return rank_scores([5.0] * len(payload["passages"]))
+            return ranked_with_digests([5.0] * len(payload["passages"]))
         if operation != "retrieve":
             return await super().call(operation, payload, timeout)
         found = report(
@@ -209,6 +276,7 @@ class ReplayHTTPBridge:
         value = response.json()
         self.sent_stage_header.append(request.headers.get(STAGE_TRACE_HEADER))
         self.stage_reply = value.get("stage_trace")
+        self.replay_reply = value.get(RERANK_REPLAY_FIELD)
         search = value.get("search")
         if search and search["rerank_scores"] is not None:
             self.turn_rankings.append(
@@ -240,7 +308,7 @@ class StageBackend(LargeReplayBackend):
         if operation == "conversation_plan":
             return {**PLAN, "formats": include("CSV")}
         if operation == "rerank":
-            return rank_scores(
+            return ranked_with_digests(
                 [
                     int(text.split(maxsplit=3)[2]) / 4
                     for text in payload["passages"]
@@ -299,6 +367,14 @@ class ConsentedWebsiteTests(unittest.TestCase):
         self.addCleanup(client.close)
         return client
 
+    def record_debug_logs(self):
+        root, records = logging.getLogger(), RecordingHandler()
+        self.addCleanup(root.setLevel, root.level)
+        self.addCleanup(root.removeHandler, records)
+        root.addHandler(records)
+        root.setLevel(logging.DEBUG)
+        return records
+
     def session(self, client, *, capture=True, headers=None):
         response = client.post(
             "/api/session",
@@ -325,7 +401,10 @@ class ConsentedWebsiteTests(unittest.TestCase):
 
     def test_notice_policy_precedes_choice_and_requires_new_session(self):
         client = self.start()
-        policy = client.get("/api/access", headers=self.headers).json()
+        policy = client.get(
+            "/api/access",
+            headers={**self.headers, "X-Depositar-Access-Version": "3"},
+        ).json()
         self.assertEqual(
             policy["trace_policy"],
             {
@@ -339,6 +418,7 @@ class ConsentedWebsiteTests(unittest.TestCase):
             {"capture": True},
             {"capture": 1},
             {"capture": True, "notice_version": "old"},
+            {"capture": True, "notice_version": "search-trace-v2"},
         ):
             response = client.post(
                 "/api/session", json=choice, headers=self.headers
@@ -354,6 +434,27 @@ class ConsentedWebsiteTests(unittest.TestCase):
         self.assertNotEqual(fresh["token"], fresh["trace"]["test_session_id"])
         self.assertEqual(self.sessions.get(fresh["token"]).state.topic, "")
         self.assertIsNone(default["trace"]["test_session_id"])
+
+    def test_previous_browser_can_search_after_notice_changes(self):
+        client = self.start()
+        access = client.get(
+            "/api/access",
+            headers={**self.headers, "X-Depositar-Access-Version": "2"},
+        )
+        self.assertEqual(
+            {
+                "available": False,
+                "notice_version": "search-trace-v2",
+                "retention_days": 7.0,
+            },
+            access.json()["trace_policy"],
+        )
+        session, headers = self.session(client, capture=False)
+        turn = self.turn(client, headers)
+        self.assertEqual(200, turn.status_code, turn.text)
+        for trace in (session["trace"], turn.json()["trace"]):
+            self.assertFalse(trace["enabled"])
+            self.assertEqual("search-trace-v2", trace["notice_version"])
 
     def test_status_read_is_payload_free_and_keeps_owner_and_origin_checks(
         self,
@@ -446,26 +547,31 @@ class ConsentedWebsiteTests(unittest.TestCase):
         self.assertEqual(first["state_after"]["formats"], formats(["CSV"]))
         self.assertTrue(second["capture"]["complete"])
 
-    def test_reranker_scores_and_plan_reach_the_trace_not_the_browser(
-        self,
-    ):
+    def test_bilingual_rerank_requests_replay_from_private_trace(self):
         upstream = EngineUpstream(rerank_enabled=True)
-        upstream.backend.english = {"topic_en": ["climate", "climatology"]}
+        upstream.backend.english = {
+            "topic_en": ["climate", "unused retrieval wording"]
+        }
         original = upstream.backend.call
-        ranked = {}
+        recorded, documents = [], []
+
+        def cpu_rank(payload):
+            query, passages = validate_request(payload)
+            return rank_scores(
+                [
+                    5.0 if query == "climate" else RELEVANCE_FLOOR - 1 - i
+                    for i in range(len(passages))
+                ]
+            )
 
         async def scored(operation, payload, timeout):
             if operation == "rerank":
-                for document in payload["passages"]:
-                    ranked[document] = payload["query"]
-                return rank_scores(
-                    [
-                        5.0
-                        if payload["query"] == "climate"
-                        else RELEVANCE_FLOOR - 1 - i
-                        for i in range(len(payload["passages"]))
-                    ]
-                )
+                response = cpu_rank(payload)
+                recorded.append((payload, response))
+                return {
+                    **response,
+                    "_reranker_digests": [MODEL_SHA256, PROMPT_SHA256],
+                }
             value = await original(operation, payload, timeout)
             if operation == "retrieve":
                 value["results"][0].update(
@@ -473,17 +579,16 @@ class ConsentedWebsiteTests(unittest.TestCase):
                     tags=["climate"],
                     notes="Monthly data.",
                 )
+                documents[:] = value["results"]
             return value
 
         upstream.backend.call = scored
         client = self.start(upstream)
         _, headers = self.session(client)
-        root, records = logging.getLogger(), RecordingHandler()
-        self.addCleanup(root.setLevel, root.level)
-        self.addCleanup(root.removeHandler, records)
-        root.addHandler(records)
-        root.setLevel(logging.DEBUG)
-        response = self.turn(client, headers, query="2024 氣候 CSV sentinel-q")
+        records = self.record_debug_logs()
+        response = self.turn(
+            client, headers, query="2024 氣候 CSV sentinel-q", top_k=2
+        )
         logging.getLogger("search.web").debug("capture-control")
         self.assertEqual(response.status_code, 200, response.text)
         # Neither the query, the plan nor a score reaches ordinary logs.
@@ -524,37 +629,34 @@ class ConsentedWebsiteTests(unittest.TestCase):
         self.assertNotIn("reranker_replay", event["unavailable_trace"])
         self.assertIn("reranker_complete_order", event["unavailable_trace"])
         replay = search["rerank_replay"]
-        self.assertEqual(
-            (MODEL_ID, MODEL_REVISION),
-            (replay["model_id"], replay["model_revision"]),
+        bundle = SimpleNamespace(
+            bundle_id="1" * 64,
+            manifest_sha256="b" * 64,
+            documents=documents,
         )
-        self.assertEqual({"climate", "氣候"}, set(ranked.values()))
+        self.assertEqual(MODEL_ID, replay["model_id"])
+        self.assertEqual(MODEL_REVISION, replay["model_revision"])
+        self.assertEqual(MODEL_SHA256, replay["model_sha256"])
+        self.assertEqual(PROMPT_SHA256, replay["prompt_sha256"])
         self.assertEqual(
-            {
-                sha256(document.encode()).hexdigest(): (
-                    sha256(query.encode()).hexdigest(),
-                    query if query == "氣候" else None,
-                )
-                for document, query in ranked.items()
-            },
-            {
-                card["passage_sha256"]: (
-                    replay["queries"][card["query_index"]]["sha256"],
-                    replay["queries"][card["query_index"]].get("text"),
-                )
-                for card in replay["inputs"]
-            },
+            "release-111111111111-bbbbbbbbbbbb", replay["release_id"]
         )
-        self.assertNotIn("climate", json.dumps(replay))
+        self.assertEqual("b" * 40, replay["release_revision"])
         self.assertEqual(
-            [card["dataset_id"] for card in search["cards"]],
-            [entry["dataset_id"] for entry in replay["inputs"]],
+            {"climate", "氣候"}, {entry["text"] for entry in replay["queries"]}
+        )
+        self.assertNotIn("unused retrieval wording", json.dumps(event))
+        displayed = [card["dataset_id"] for card in search["cards"]]
+        inputs, requests = rebuild_replay(replay, displayed, bundle, "b" * 40)
+        self.assertGreater(len(inputs), len(displayed))
+        self.assertEqual(
+            recorded,
+            [(payload, cpu_rank(payload)) for payload in requests],
         )
 
-    def test_chinese_translation_is_absent_from_the_executed_trace_plan(self):
-        upstream = EngineUpstream(rerank_enabled=True)
-        translation = "氣候觀測翻譯"
-        original = upstream.backend.call
+    def _translated_website(self, directory, translation):
+        backend = ConversationFixture()
+        original = backend.call
 
         async def translated(operation, payload, timeout):
             if operation == "conversation_plan":
@@ -563,25 +665,112 @@ class ConsentedWebsiteTests(unittest.TestCase):
                     "topic": "climate observations",
                     "topic_zh": translation,
                 }
+            if operation == "rerank":
+                return ranked_with_digests([1.0] * len(payload["passages"]))
             return await original(operation, payload, timeout)
 
-        upstream.backend.call = translated
-        client = self.start(upstream)
-        _, headers = self.session(client)
-        self.assertEqual(
-            200,
-            self.turn(
-                client, headers, query="Find climate observations"
-            ).status_code,
+        backend.call = translated
+        key = directory / "key"
+        key.write_text(KEY + "\n")
+        key.chmod(0o600)
+        api = create_api(
+            Settings(
+                "b" * 40,
+                "b" * 64,
+                Path("/catalog") / ("sha256-" + "1" * 64),
+                key,
+                rerank_enabled=True,
+            ),
+            backend,
         )
-        event = validate_event(self.sink.events[0])
+        upstream, ca = local_tls_server(self, api, directory)
+        settings = replace(
+            self.settings,
+            upstream=upstream,
+            key_file=key,
+            upstream_ca_file=ca,
+            trace_root=directory / "traces",
+        )
+        client = ASGITestClient(create_app(settings, Upstream(settings)))
+        self.addCleanup(client.close)
+        return client, TraceStore(settings.trace_root)
+
+    def _wait_trace_status(self, client, headers, key, expected):
+        deadline = time.monotonic() + 5
+        while True:
+            status = client.get("/api/session", headers=headers).json()[
+                "trace"
+            ]
+            if status[key] == expected or time.monotonic() >= deadline:
+                self.assertEqual(expected, status[key])
+                return
+            time.sleep(0.01)
+
+    def test_tls_consent_trace_does_not_log_query_or_translation(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        translation = "氣候觀測翻譯"
+        query = "Find climate observations original-sentinel"
+        client, store = self._translated_website(
+            Path(temporary.name), translation
+        )
+        records = self.record_debug_logs()
+        value, headers = self.session(client)
+        identifier = value["trace"]["test_session_id"]
+        response = self.turn(client, headers, query=query)
+        self.assertEqual(200, response.status_code)
+        self.assertNotIn(translation, response.text)
+        self.assertNotIn(RERANK_REPLAY_FIELD, response.text)
+        self._wait_trace_status(client, headers, "capture_status", "captured")
+        self._assert_translation_trace(store, identifier, query, translation)
+
+        withdrawn = client.request(
+            "PATCH", "/api/session", json={"capture": False}, headers=headers
+        )
+        self.assertEqual(200, withdrawn.status_code)
+        self._wait_trace_status(client, headers, "deletion_status", "complete")
+        self.assertFalse((store.root / identifier).exists())
+        for path in store.root.rglob("*"):
+            if path.is_file():
+                self.assertNotIn(query.encode(), path.read_bytes())
+                self.assertNotIn(translation.encode(), path.read_bytes())
+        self.assertEqual(
+            200, self.turn(client, headers, version=1, query=query).status_code
+        )
+        self.assertFalse((store.root / identifier).exists())
+        logged = "\n".join(records.messages)
+        self.assertIn("receive_response_headers.complete", logged)
+        for text in (query, "original-sentinel", translation):
+            self.assertNotIn(text, logged)
+            escaped = json.dumps(text)[1:-1]
+            self.assertNotIn(escaped, logged)
+            self.assertNotIn(escaped.replace("\\", "\\\\"), logged)
+
+    def _assert_translation_trace(self, store, identifier, query, translation):
+        event = validate_event(store.export(identifier)["events"][0])
+        self.assertIn(query, json.dumps(event, ensure_ascii=False))
         self.assertIsNone(event["execution"]["plan"]["topic_zh"])
         replay = event["output"]["search"]["rerank_replay"]
         self.assertEqual(
-            [{"sha256": sha256(translation.encode()).hexdigest()}],
+            [
+                {
+                    "text": translation,
+                    "sha256": sha256(translation.encode()).hexdigest(),
+                }
+            ],
             replay["queries"],
         )
-        self.assertNotIn(translation, json.dumps(event, ensure_ascii=False))
+
+    def test_older_reranker_ranks_without_replay_evidence(self):
+        client = self.start(EngineUpstream(rerank_enabled=True))
+        _, headers = self.session(client)
+        response = self.turn(client, headers)
+        self.assertEqual(200, response.status_code, response.text)
+        event = self.sink.events[0]
+        search = event["output"]["search"]
+        self.assertEqual("applied", search["rerank_status"])
+        self.assertIsNone(search["rerank_replay"])
+        self.assertIn("reranker_replay", event["unavailable_trace"])
 
     def test_near_limit_twenty_cards_keep_search_and_omit_replay(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -611,7 +800,8 @@ class ConsentedWebsiteTests(unittest.TestCase):
         _, headers = self.session(client, capture=False)
         self.assertEqual(200, self.turn(client, headers, top_k=20).status_code)
         plain_size, plain_headers, plain_payload = bridge.last
-        self.assertNotIn("X-Search-Rerank-Replay-V1", plain_headers)
+        self._assert_no_replay_headers(plain_headers)
+        self.assertIsNone(bridge.replay_reply)
 
         source.format_padding = MAX_TURN_RESPONSE_BYTES - plain_size - 700
         _, headers = self.session(client)
@@ -621,7 +811,8 @@ class ConsentedWebsiteTests(unittest.TestCase):
         self.assertEqual(200, response.status_code)
         self.assertLessEqual(near_size, MAX_TURN_RESPONSE_BYTES)
         self.assertEqual(20, len(response.json()["result"]["search"]["cards"]))
-        self.assertNotIn("X-Search-Rerank-Replay-V1", near_headers)
+        self._assert_no_replay_headers(near_headers)
+        self.assertIsNone(bridge.replay_reply)
         event = self.sink.events[-1]
         self.assertIsNone(event["output"]["search"]["rerank_replay"])
         self.assertIn("reranker_replay", event["unavailable_trace"])
@@ -634,14 +825,39 @@ class ConsentedWebsiteTests(unittest.TestCase):
         tagged_size, tagged_headers, tagged_payload = bridge.last
         self.assertEqual(plain_payload.keys(), tagged_payload.keys())
         self.assertIsNotNone(bridge.stage_reply)
-        self.assertLess(abs(plain_size - tagged_size), MAX_STAGE_BYTES)
+        self.assertLess(
+            tagged_size - plain_size, MAX_STAGE_BYTES + MAX_REPLAY_BYTES
+        )
         self.assertEqual("executed", bridge.stage_reply["status"]["rerank"])
-        header = tagged_headers["X-Search-Rerank-Replay-V1"]
-        self.assertGreater(len(header), 1024)
-        self.assertLess(len(header), 6 * 1024)
+        self._assert_no_replay_headers(tagged_headers)
         replay = self.sink.events[-1]["output"]["search"]["rerank_replay"]
+        self.assertEqual(bridge.replay_reply, replay)
         self.assertEqual(20, len(replay["inputs"]))
-        self.assertLess(len(json.dumps(replay).encode()), 6 * 1024)
+        self.assertGreater(len(canonical_json(replay)), 1024)
+        self.assertLessEqual(len(canonical_json(replay)), MAX_REPLAY_BYTES)
+        self._check_replay_field_limits(client, bridge)
+
+    def _assert_no_replay_headers(self, headers):
+        self.assertFalse(
+            any(name.startswith("x-search-rerank-replay") for name in headers)
+        )
+
+    def _check_replay_field_limits(self, client, bridge):
+        for module, api_sends_replay in (
+            ("search.api.conversation.app", False),
+            ("search.web.upstream", True),
+        ):
+            with self.subTest(module=module):
+                _, headers = self.session(client)
+                with patch(f"{module}.MAX_REPLAY_BYTES", 1024):
+                    reply = self.turn(client, headers, top_k=20)
+                self.assertEqual(200, reply.status_code)
+                self.assertEqual(
+                    api_sends_replay, bridge.replay_reply is not None
+                )
+                event = self.sink.events[-1]
+                self.assertIsNone(event["output"]["search"]["rerank_replay"])
+                self.assertIn("reranker_replay", event["unavailable_trace"])
 
     def _stage_website(self, directory, *, backend=None, max_turns=1):
         key = directory / "key"
@@ -1107,15 +1323,17 @@ class ConsentedWebsiteTests(unittest.TestCase):
         self.assertEqual(access.status_code, 200)
         self.assertFalse(access.json()["trace_policy"]["available"])
         count = len(self.sessions.items)
-        capture = client.post(
-            "/api/session",
-            json={"capture": True, "notice_version": NOTICE_VERSION},
-            headers=headers,
-        )
-        self.assertEqual(capture.status_code, 503)
-        self.assertEqual(
-            capture.json()["error"]["code"], "capture_unavailable"
-        )
+        for version in ("search-trace-v2", NOTICE_VERSION):
+            with self.subTest(version=version):
+                capture = client.post(
+                    "/api/session",
+                    json={"capture": True, "notice_version": version},
+                    headers=headers,
+                )
+                self.assertEqual(capture.status_code, 503)
+                self.assertEqual(
+                    capture.json()["error"]["code"], "capture_unavailable"
+                )
         self.assertEqual(len(self.sessions.items), count)
         value, headers = self.session(client, capture=False, headers=headers)
         self.assertIsNone(value["trace"]["test_session_id"])

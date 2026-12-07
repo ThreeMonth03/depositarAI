@@ -10,11 +10,16 @@ from search.catalog.resources import validate_resource_context
 
 MODEL_ID = "nvidia/llama-nemotron-rerank-1b-v2"
 MODEL_REVISION = "828765652b05bd439c9789d2a6d093db1caa1443"
+MODEL_SHA256 = (
+    "7d60ff24db62fe6a639c4c6f4aeac3a3b32ed20939ab72a0be4b019c2219e5e0"
+)
 MAX_CANDIDATES = 20
 MAX_PASSAGE_CHARS = 8192
 PASSAGE_VERSION = 1
 MAX_REQUEST_BYTES = 1024 * 1024
 MAX_RESPONSE_BYTES = 4096
+MODEL_DIGEST_HEADER = "X-Reranker-Model-SHA256"
+PROMPT_DIGEST_HEADER = "X-Reranker-Prompt-SHA256"
 REQUEST_DEADLINE_S = 8
 INFERENCE_BUDGET_S = 6
 # Longest wait for the one GPU slot before the reranker answers busy. With
@@ -59,8 +64,11 @@ def passage(card):
     )[:MAX_PASSAGE_CHARS]
 
 
+PROMPT_TEMPLATE = "question:{query} \n \n passage:{document}"
+
+
 def prompt(query, document):
-    return f"question:{query} \n \n passage:{document}"
+    return PROMPT_TEMPLATE.format(query=query, document=document)
 
 
 def validate_request(value):
@@ -89,8 +97,28 @@ def text_sha256(text):
     return sha256(text.encode("utf-8")).hexdigest()
 
 
+PROMPT_SHA256 = text_sha256(PROMPT_TEMPLATE)
+
+
+def replay_release_id(bundle_id, revision):
+    return f"release-{bundle_id[:12]}-{revision[:12]}"
+
+
 def _hex(value, length):
     return type(value) is str and re.fullmatch(rf"[0-9a-f]{{{length}}}", value)
+
+
+def reranker_digests(headers):
+    """Read bounded version metadata from a successful reranker reply."""
+    digests = []
+    for header in (MODEL_DIGEST_HEADER, PROMPT_DIGEST_HEADER):
+        values = [
+            value for key, value in headers if key.lower() == header.lower()
+        ]
+        if len(values) != 1 or not _hex(values[0], 64):
+            return None
+        digests.append(values[0])
+    return digests
 
 
 def _validate_replay_query(value):
@@ -106,17 +134,27 @@ def _validate_replay_query(value):
             raise ValueError("invalid reranker replay query digest")
 
 
-def validate_replay(value, dataset_ids):
-    """Check the identity and compact per-card evidence in display order."""
-    if type(value) is not dict or set(value) != {
-        "bundle_id",
-        "catalog_manifest_sha256",
-        "model_id",
-        "model_revision",
-        "passage_version",
-        "queries",
-        "inputs",
-    }:
+_LEGACY_REPLAY_FIELDS = {
+    "bundle_id",
+    "catalog_manifest_sha256",
+    "model_id",
+    "model_revision",
+    "passage_version",
+    "queries",
+    "inputs",
+}
+REPLAY_FIELDS = _LEGACY_REPLAY_FIELDS | {
+    "model_sha256",
+    "prompt_sha256",
+    "release_id",
+    "release_revision",
+    "calls",
+    "cache_hits",
+}
+
+
+def _validate_replay_fields(value, fields):
+    if type(value) is not dict or set(value) != fields:
         raise ValueError("invalid reranker replay fields")
     if (
         not _hex(value["bundle_id"], 64)
@@ -128,21 +166,28 @@ def validate_replay(value, dataset_ids):
         or value["passage_version"] < 1
     ):
         raise ValueError("invalid reranker replay identity")
-    queries, inputs = value["queries"], value["inputs"]
+    queries = value["queries"]
     if type(queries) is not list or not 1 <= len(queries) <= 2:
         raise ValueError("invalid reranker replay queries")
     for query in queries:
         _validate_replay_query(query)
     if len({query["sha256"] for query in queries}) != len(queries):
         raise ValueError("duplicate reranker replay queries")
-    _validate_replay_cards(inputs, dataset_ids, len(queries))
+
+
+def validate_legacy_replay(value, dataset_ids):
+    """Read per-card replay evidence from older traces."""
+    _validate_replay_fields(value, _LEGACY_REPLAY_FIELDS)
+    _validate_replay_cards(
+        value["inputs"], dataset_ids, len(value["queries"]), MAX_CANDIDATES
+    )
     return value
 
 
-def _validate_replay_cards(inputs, dataset_ids, query_count):
+def _validate_replay_cards(inputs, dataset_ids, query_count, maximum):
     if (
         type(inputs) is not list
-        or not 1 <= len(inputs) == len(dataset_ids) <= MAX_CANDIDATES
+        or not 1 <= len(inputs) == len(dataset_ids) <= maximum
         or len(set(dataset_ids)) != len(dataset_ids)
     ):
         raise ValueError("invalid reranker replay coverage")
@@ -173,25 +218,88 @@ def check_replay_query_consent(replay, already_recorded):
         raise ValueError("unconsented reranker replay query")
 
 
-def rebuild_replay(value, dataset_ids, bundle):
-    """Rebuild the exact displayed query/passage pairs from a sealed bundle.
+def _validate_replay_indices(indices, count):
+    if any(
+        type(index) is not int or not 0 <= index < count for index in indices
+    ) or len(set(indices)) != len(indices):
+        raise ValueError("invalid reranker replay input indices")
 
-    Return pairs in display order. The caller uses the recorded model identity
-    to select the reranker. Missing text or a digest mismatch prevents replay.
-    """
-    validate_replay(value, dataset_ids)
+
+def _validate_replay_calls(calls, cache_hits, inputs):
+    if type(calls) is not list or len(calls) > len(inputs):
+        raise ValueError("invalid reranker replay calls")
+    if type(cache_hits) is not list or len(cache_hits) > len(inputs):
+        raise ValueError("invalid reranker replay cache hits")
+    _validate_replay_indices(cache_hits, len(inputs))
+    seen = set(cache_hits)
+    for call in calls:
+        if type(call) is not list or not 1 <= len(call) <= MAX_CANDIDATES:
+            raise ValueError("invalid reranker replay batch")
+        _validate_replay_indices(call, len(inputs))
+        if (
+            not seen.isdisjoint(call)
+            or len({inputs[index]["query_index"] for index in call}) != 1
+        ):
+            raise ValueError("invalid reranker replay batch inputs")
+        seen.update(call)
+    if len(seen) != len(inputs):
+        raise ValueError("incomplete reranker replay input coverage")
+
+
+def validate_replay(value, dataset_ids, revision, manifest_sha256):
+    """Check the release and the ordered input evidence for each batch."""
+    _validate_replay_fields(value, REPLAY_FIELDS)
+    if (
+        not _hex(value["model_sha256"], 64)
+        or not _hex(value["prompt_sha256"], 64)
+        or not _hex(value["release_revision"], 40)
+        or value["release_revision"] != revision
+        or value["release_id"]
+        != replay_release_id(value["bundle_id"], revision)
+        or value["catalog_manifest_sha256"] != manifest_sha256
+    ):
+        raise ValueError("invalid reranker replay version identity")
+    queries, inputs = value["queries"], value["inputs"]
+    if any("text" not in query for query in queries):
+        raise ValueError("query_text")
+    if type(inputs) is not list or any(
+        type(entry) is not dict for entry in inputs
+    ):
+        raise ValueError("invalid reranker replay inputs")
+    input_ids = [entry.get("dataset_id") for entry in inputs]
+    if any(type(dataset_id) is not str for dataset_id in input_ids):
+        raise ValueError("invalid reranker replay dataset ID")
+    _validate_replay_cards(inputs, input_ids, len(queries), 2 * MAX_CANDIDATES)
+    if not set(dataset_ids) <= set(input_ids):
+        raise ValueError("invalid reranker replay coverage")
+    _validate_replay_calls(value["calls"], value["cache_hits"], inputs)
+    return value
+
+
+def rebuild_replay(value, dataset_ids, bundle, revision):
+    """Rebuild verified score inputs and exact reranker request batches."""
     if (
         bundle is None
         or bundle.bundle_id != value["bundle_id"]
         or bundle.manifest_sha256 != value["catalog_manifest_sha256"]
     ):
         raise ValueError("catalog_identity")
+    validate_replay(value, dataset_ids, revision, bundle.manifest_sha256)
     if value["passage_version"] != PASSAGE_VERSION:
         raise ValueError("passage_version")
+    if (
+        value["model_id"],
+        value["model_revision"],
+        value["model_sha256"],
+    ) != (MODEL_ID, MODEL_REVISION, MODEL_SHA256):
+        raise ValueError("model_identity")
+    if value["prompt_sha256"] != PROMPT_SHA256:
+        raise ValueError("prompt_identity")
+    input_ids = {entry["dataset_id"] for entry in value["inputs"]}
     documents = {
         row["dataset_id"]: row
         for row in bundle.documents
-        if row["dataset_id"] in dataset_ids
+        if row["dataset_id"] in input_ids
     }
     rebuilt = []
     for entry in value["inputs"]:
@@ -201,11 +309,16 @@ def rebuild_replay(value, dataset_ids, bundle):
         document = passage(row)
         if text_sha256(document) != entry["passage_sha256"]:
             raise ValueError("passage_sha256")
-        query = value["queries"][entry["query_index"]].get("text")
-        if query is None:
-            raise ValueError("query_text")
+        query = value["queries"][entry["query_index"]]["text"]
         rebuilt.append((query, document))
-    return rebuilt
+    calls = [
+        {
+            "query": rebuilt[batch[0]][0],
+            "passages": [rebuilt[index][1] for index in batch],
+        }
+        for batch in value["calls"]
+    ]
+    return rebuilt, calls
 
 
 def _finite(scores):

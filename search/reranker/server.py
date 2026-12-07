@@ -17,7 +17,11 @@ from search.serialization import strict_json
 from .contract import (
     LOCK_WAIT_S,
     MAX_REQUEST_BYTES,
+    MODEL_DIGEST_HEADER,
     MODEL_REVISION,
+    MODEL_SHA256,
+    PROMPT_DIGEST_HEADER,
+    PROMPT_SHA256,
     validate_request,
     validate_order,
 )
@@ -69,13 +73,16 @@ class Handler(BaseHTTPRequestHandler):
     def send_error(self, code, message=None, explain=None):
         self.reply(code, {"error": "invalid_request"})
 
-    def reply(self, status, value):
+    def reply(self, status, value, *, ranking=False):
         body = json.dumps(value, allow_nan=False).encode()
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("Connection", "close")
+        if ranking:
+            self.send_header(MODEL_DIGEST_HEADER, MODEL_SHA256)
+            self.send_header(PROMPT_DIGEST_HEADER, PROMPT_SHA256)
         self.end_headers()
         self.wfile.write(body)
         self.close_connection = True
@@ -125,7 +132,7 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             watchdog.cancel()
             self.server.inference.release()
-        self.reply(status, value)
+        self.reply(status, value, ranking=status == 200)
 
 
 def main():

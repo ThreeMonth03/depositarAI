@@ -6,6 +6,7 @@ import ast
 import copy
 from pathlib import Path
 import shutil
+import subprocess
 import tempfile
 import unittest
 
@@ -13,6 +14,7 @@ from search import request_policy as policy
 
 
 ROOT = Path(__file__).resolve().parents[4]
+REVIEWED_MAIN = "1897919d4d7f5e6e7ffc1438c79c1feb769efc3d"
 
 
 class SharedRequestPolicyTests(unittest.TestCase):
@@ -85,6 +87,23 @@ class SharedRequestPolicyTests(unittest.TestCase):
                 "inference_budget_seconds": 6,
                 "lock_wait_seconds": 2,
             },
+        )
+
+    @unittest.skipUnless((ROOT / ".git").exists(), "requires source history")
+    def test_reranker_diagnostics_pair_with_reviewed_main_provider(self):
+        for relative in policy.SOURCE_FILES:
+            baseline = subprocess.check_output(
+                ["git", "show", f"{REVIEWED_MAIN}:{relative}"], cwd=ROOT
+            )
+            (self.baseline / relative).write_bytes(baseline)
+
+        paired = self.invoke()
+        self.assertEqual("compatible", paired["status"])
+        self.assertEqual(
+            paired,
+            policy.validate_shared_request_policy(
+                self.candidate, self.baseline
+            ),
         )
 
     def test_prompt_schema_and_other_search_flow_changes_remain_compatible(
@@ -251,8 +270,8 @@ class SharedRequestPolicyTests(unittest.TestCase):
         )
         self.change(
             "search/reranker/contract.py",
-            'return f"question:{query}',
-            'return f"reviewed question:{query}',
+            'PROMPT_TEMPLATE = "question:{query}',
+            'PROMPT_TEMPLATE = "reviewed question:{query}',
         )
         path = self.candidate / "search/reranker/contract.py"
         path.write_text(
@@ -344,7 +363,7 @@ class SharedRequestPolicyTests(unittest.TestCase):
                 "passages[i] for i in missing",
                 "passages[i] for i in range(len(passages))",
             ),
-            ("scores[i] = learned[keys[i]] = score", "scores[i] = score"),
+            ("learned[keys[i]] = score, version", "pass"),
         ):
             with self.subTest(before=before):
                 self.reset()
@@ -543,8 +562,8 @@ class SharedRequestPolicyTests(unittest.TestCase):
         )
         self.change(
             "search/reranker/contract.py",
-            'return f"question:{query}',
-            'return f"reviewed question:{query}',
+            'PROMPT_TEMPLATE = "question:{query}',
+            'PROMPT_TEMPLATE = "reviewed question:{query}',
         )
         self.change(
             "search/api/retrieval/engine.py",
@@ -796,8 +815,8 @@ class SharedRequestPolicyTests(unittest.TestCase):
                 "found = await self.rerank_candidates",
             ),
             (
-                "*, replay_texts=None",
-                "*, replay_texts=None, time=None",
+                "*, capture_replay=False",
+                "*, capture_replay=False, time=None",
             ),
         ):
             with self.subTest(before=before):

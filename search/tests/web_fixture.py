@@ -12,8 +12,14 @@ from search.api.shared.config import Settings
 from search.api.conversation.calendar import calendar_text
 from search.api.conversation.app import create_app as gpu_app
 from search.api.conversation.time import literal_spec, relative_literals
-from search.reranker.contract import rank_scores
-from search.tests.fixtures import KEY, ConversationFixture, PLAN, include
+from search.reranker.contract import MODEL_SHA256, PROMPT_SHA256
+from search.tests.fixtures import (
+    KEY,
+    ConversationFixture,
+    PLAN,
+    include,
+    ranked_with_digests,
+)
 from search.web.app import create_app as website_app
 from search.web.upstream import WebSettings
 
@@ -138,7 +144,7 @@ class Backend(ConversationFixture):
             await asyncio.sleep(HOLD_SECONDS)
         score = RELEVANCE_TOPICS.get(payload.get("query"))
         if operation == "rerank" and score is not None:
-            return rank_scores(
+            return ranked_with_digests(
                 [score(i) for i in range(len(payload["passages"]))]
             )
         if operation == "conversation_plan" and _relevance_plan(payload):
@@ -153,13 +159,25 @@ class Backend(ConversationFixture):
             }
         if operation == "conversation_plan":
             return _conversation_plan(payload)
-        return await super().call(operation, payload, timeout)
+        value = await super().call(operation, payload, timeout)
+        if operation == "rerank":
+            value = value | {
+                "_reranker_digests": [MODEL_SHA256, PROMPT_SHA256]
+            }
+        return value
 
 
 def conversation():
     path = key()
     return gpu_app(
-        Settings("a" * 40, "b" * 64, Path("/catalog"), path, True, 20),
+        Settings(
+            "a" * 40,
+            "b" * 64,
+            Path("/catalog") / ("sha256-" + "1" * 64),
+            path,
+            True,
+            20,
+        ),
         Backend(),
         # A short wait, so a turn behind HOLD turns plain within the test.
         queue=FairQueue(wait_seconds=2),

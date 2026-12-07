@@ -483,7 +483,9 @@ class NativePublicTraceTests(NativePublicGatewayFixture):
         self.public_probe("native-trace-denied")
         self.assertEqual(list(self.trace_root.glob("*/turn-*.json")), [])
 
-        status, access = self.private_json("GET", "/api/access")
+        status, access = self.private_json(
+            "GET", "/api/access", headers={"X-Depositar-Access-Version": "3"}
+        )
         self.assertEqual(status, 200)
         self.assertEqual(access["mode"], "private")
         policy = access["trace_policy"]

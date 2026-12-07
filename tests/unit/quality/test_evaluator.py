@@ -10,7 +10,16 @@ from unittest.mock import patch
 from search.quality import contract, evaluator
 from search.api.conversation.calendar import calendar_text
 from search.tests.fixtures import formats, IDS, condition_document
-from search.reranker.contract import PASSAGE_VERSION, passage, text_sha256
+from search.reranker.contract import (
+    MODEL_ID,
+    MODEL_REVISION,
+    MODEL_SHA256,
+    PASSAGE_VERSION,
+    PROMPT_SHA256,
+    passage,
+    replay_release_id,
+    text_sha256,
+)
 from search.tests.fixtures import result
 
 from tests.unit.quality.fixtures import capture, non_search, plan_for, turn
@@ -1040,9 +1049,17 @@ class RelevanceQualityTests(unittest.TestCase):
             rerank_replay={
                 "bundle_id": self.bundle.bundle_id,
                 "catalog_manifest_sha256": self.bundle.manifest_sha256,
-                "model_id": "example/reranker",
-                "model_revision": "c" * 40,
+                "model_id": MODEL_ID,
+                "model_revision": MODEL_REVISION,
+                "model_sha256": MODEL_SHA256,
+                "prompt_sha256": PROMPT_SHA256,
+                "release_id": replay_release_id(
+                    self.bundle.bundle_id, search["revision"]
+                ),
+                "release_revision": search["revision"],
                 "passage_version": PASSAGE_VERSION,
+                "calls": [list(range(len(ids)))],
+                "cache_hits": [],
                 "queries": [
                     {
                         "text": "fixture query",
@@ -1166,6 +1183,14 @@ class RelevanceQualityTests(unittest.TestCase):
         for field in (
             "model_id",
             "model_revision",
+            "model_sha256",
+            "prompt_sha256",
+            "release_id",
+            "release_revision",
+            "catalog_manifest_sha256",
+            "bundle_id",
+            "calls",
+            "cache_hits",
             "inputs",
             "query",
             "wrong_card",
@@ -1194,6 +1219,59 @@ class RelevanceQualityTests(unittest.TestCase):
                 )
                 self.assertEqual(
                     1, row["relevance"]["top5"]["relevant_hit_count"]
+                )
+
+    def test_wrong_replay_version_digests_and_batch_cannot_pass(self):
+        for field, replacement in (
+            ("model_sha256", "e" * 64),
+            ("prompt_sha256", "e" * 64),
+            ("release_revision", "e" * 40),
+            ("calls", [[1]]),
+        ):
+            with self.subTest(field=field):
+                value, search = self.assessed_turn(
+                    "air-quality-english-pm25", ["relevant"], 1
+                )
+                search["rerank_replay"][field] = replacement
+                report, row = self.evaluate_turn(value)
+                self.assertEqual("incomplete", report["status"])
+                self.assertEqual(
+                    "not_measured",
+                    row["relevance"]["reranker_replay"]["status"],
+                )
+
+    def test_incomplete_or_duplicate_input_coverage_cannot_pass(self):
+        for calls, hits in (
+            ([], []),
+            ([[0]], []),
+            ([[0, 0, 1]], []),
+            ([[0, 1], [1]], []),
+            ([[0, 1]], [1]),
+            ([[0]], [1, 1]),
+        ):
+            with self.subTest(calls=calls, cache_hits=hits):
+                value, search = self.assessed_turn(
+                    "air-quality-english-pm25", ["relevant", "irrelevant"], 1
+                )
+                search["rerank_replay"].update(calls=calls, cache_hits=hits)
+                report, row = self.evaluate_turn(value)
+                self.assertEqual("incomplete", report["status"])
+                self.assertEqual(
+                    "not_measured",
+                    row["relevance"]["reranker_replay"]["status"],
+                )
+
+    def test_replay_accepts_explicit_partial_and_full_cache_hits(self):
+        for calls, hits in (([[0]], [1]), ([], [0, 1])):
+            with self.subTest(calls=calls, cache_hits=hits):
+                value, search = self.assessed_turn(
+                    "air-quality-english-pm25", ["relevant", "irrelevant"], 1
+                )
+                search["rerank_replay"].update(calls=calls, cache_hits=hits)
+                report, row = self.evaluate_turn(value)
+                self.assertEqual("passed", report["status"])
+                self.assertEqual(
+                    "available", row["relevance"]["reranker_replay"]["status"]
                 )
 
     def test_review_from_a_different_catalog_does_not_grade_the_cards(self):

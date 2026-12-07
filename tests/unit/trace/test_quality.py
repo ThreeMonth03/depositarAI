@@ -15,6 +15,7 @@ from .fixtures import (
     event,
     event_v3,
     event_v4,
+    event_v6,
     IDENTIFIER,
     OTHER,
     plan,
@@ -79,11 +80,11 @@ class QualityTests(unittest.TestCase):
     def test_sealed_trace_supplies_replay_evidence_but_needs_a_separate_review(
         self,
     ):
-        store = TraceStore(self.base / "v4")
+        store = TraceStore(self.base / "v6")
         bundle = CatalogBundle.load(
             self.bundle, expected_manifest_sha256=self.manifest
         )
-        event = event_v4(
+        event = event_v6(
             identifier=OTHER, manifest=self.manifest, bundle=bundle
         )
         store.append(event)
@@ -114,6 +115,23 @@ class QualityTests(unittest.TestCase):
         }
         self.assertEqual(
             "passed", evaluate(value, expected, bundle=bundle)["status"]
+        )
+        legacy = self.convert(
+            exported=store.export(OTHER)
+            | {
+                "events": [
+                    event_v4(
+                        identifier=OTHER, manifest=self.manifest, bundle=bundle
+                    )
+                ]
+            },
+            expected=expected,
+        )
+        legacy["cases"][0]["turns"][0]["relevance_review"] = row[
+            "relevance_review"
+        ]
+        self.assertEqual(
+            "incomplete", evaluate(legacy, expected, bundle=bundle)["status"]
         )
         replay = row["response"]["result"]["search"]["rerank_replay"]
         for key, invalid in (

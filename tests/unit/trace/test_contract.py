@@ -6,7 +6,13 @@ import unittest
 from search.api.shared.stage_contract import OverviewCandidate
 from search.api.shared.stages import safe_excerpt
 from search.trace.contract import TRACE_VERSION, validate_event
-from tests.unit.trace.fixtures import event, event_v3, event_v4
+from tests.unit.trace.fixtures import (
+    event,
+    event_v3,
+    event_v4,
+    event_v5,
+    event_v6,
+)
 
 
 class OverviewExcerptTests(unittest.TestCase):
@@ -44,14 +50,16 @@ class OverviewExcerptTests(unittest.TestCase):
 
 
 class EventVersionTests(unittest.TestCase):
-    def test_producers_write_four_and_readers_keep_two_and_three(self):
-        self.assertEqual(5, TRACE_VERSION)
+    def test_current_and_legacy_events_are_readable(self):
+        self.assertEqual(6, TRACE_VERSION)
         for value in (
             event(1),
             event(2),
             event_v3(1),
             event_v3(2, score=4.5),
             event_v4(),
+            event_v5(),
+            event_v6(),
         ):
             with self.subTest(version=value["trace_version"]):
                 self.assertEqual(value, validate_event(copy.deepcopy(value)))

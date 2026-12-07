@@ -4,14 +4,12 @@ import hashlib
 from pathlib import Path
 import time
 
-from .contract import INFERENCE_BUDGET_S, prompt, rank_scores
+from .contract import INFERENCE_BUDGET_S, MODEL_SHA256, prompt, rank_scores
 
 INFERENCE_BATCH_SIZE = 4
 
 MODEL_HASHES = {
-    "model.safetensors": (
-        "7d60ff24db62fe6a639c4c6f4aeac3a3b32ed20939ab72a0be4b019c2219e5e0"
-    ),
+    "model.safetensors": MODEL_SHA256,
     "llama_bidirectional_model.py": (
         "f0911d5b1ff55fed248a0f10a9a5dea5af3e61425b0d00617404688a3b4b3196"
     ),

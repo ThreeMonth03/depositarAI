@@ -196,17 +196,25 @@ case 原樣內容的單案例計畫與對應 sealed bundle。盲評最終卡片�
 - 缺判讀、整輪只有無法判定的卡片、未提供實際標籤或重播證據時，該輪無法通過。
   若可判定的卡片出現漏標或誤標，該輪判為不符。
 
-第 4 版 trace 的 `rerank_replay` 記錄 bundle ID、catalog manifest、reranker 模型 ID
-和 revision 及 passage 規則版本。每張卡片以 dataset ID、passage 的 SHA-256 與查詢
-索引連到實際採用的說法。已記錄的原始提問或主題可保留相同文字，其他說法（含未獲
-同意保存的翻譯）只保留 SHA-256。
+第 6 版同意式 trace 的 `rerank_replay` 保存重排採用的查詢原形與譯文，包含
+實際傳入的正規化文字。只用於召回的同義詞不保存。版本身分包括模型 ID、
+revision、權重 SHA-256、重排提示模板 SHA-256、passage 規則版本、bundle ID、
+catalog manifest 和 release ID／來源 revision。逐筆輸入保存 dataset ID、查詢索引
+及 passage SHA-256。`calls` 依呼叫順序保存每批輸入索引，包含未顯示的候選。
+`cache_hits` 保存實際使用該 session 分數快取的輸入索引。每筆輸入必須在批次
+或快取命中清單中恰好出現一次，漏記或重複都列為未量測。
 
-離線評測用同一 sealed bundle 的文件重建 passage，核對每張卡的 SHA-256。通過時
-`reranker_replay.status` 為 `available`。可用的查詢與重建的 passage 可交給紀錄
-指定版本的 reranker，重播某張卡片的一組 `query` 和 `passages` 輸入。先前快取的
-分數也能以相同輸入核對。只有查詢雜湊、bundle 或版本不符、卡片或 passage 缺漏、
-或資料超過容量而省略時為 `not_measured`。`missing` 會列出缺項。舊版 trace 和
-一般網站擷取仍可核對原有條件案例。
+離線評測用同一 sealed bundle 的文件重建 passage，核對各筆 SHA-256，並驗證
+模型、提示與 release 身分。通過時 `reranker_replay.status` 為 `available`。
+`search.reranker.contract.rebuild_replay()` 從證據及 bundle 重建評分配對和原始順序
+的 `query`／`passages` 請求，可送給指定版本的 reranker。CPU 測試以假模型
+比對原始及重建請求。歷史紀錄只有查詢雜湊、缺少版本或批次、版本／雜湊不符，
+或容量不足而省略證據時，狀態為 `not_measured`，`missing` 列出缺項，
+該輪不能通過相關性驗收。舊 trace 和一般網站擷取仍可核對原有的條件案例。
+
+以 `python3 -m unittest search.tests.test_search_web_trace` 執行 CPU 重播測試。
+若重排服務未回報 digest，或快取分數與本輪使用不同模型／提示版本，該輪會省略
+重播證據。
 
 ## 跨語言相關門檻
 

@@ -12,7 +12,7 @@ from search.api.retrieval.metadata import (
 )
 from search.planning.conditions import classify_parts
 from search.planning.predicates import combine, project
-from search.reranker.contract import rebuild_replay
+from search.reranker.contract import REPLAY_FIELDS, rebuild_replay
 
 from .contract import (
     OUTCOMES,
@@ -418,14 +418,15 @@ def _replay_status(search, report, identifiers, bundle):
 
 
 def _replay_input_issues(replay, identifiers, report, bundle):
-    if (
-        type(replay) is dict
-        and replay.get("catalog_manifest_sha256")
-        != report["catalog_manifest_sha256"]
-    ):
+    if type(replay) is not dict:
+        return ["invalid_replay"]
+    missing = REPLAY_FIELDS - replay.keys()
+    if missing:
+        return sorted(missing)
+    if replay["catalog_manifest_sha256"] != report["catalog_manifest_sha256"]:
         return ["catalog_identity"]
     try:
-        rebuild_replay(replay, identifiers, bundle)
+        rebuild_replay(replay, identifiers, bundle, report["revision"])
     except (TypeError, ValueError) as error:
         reason = str(error)
         return [
@@ -437,6 +438,8 @@ def _replay_input_issues(replay, identifiers, report, bundle):
                 "passage_version",
                 "passage_sha256",
                 "query_text",
+                "model_identity",
+                "prompt_identity",
             }
             else "invalid_replay"
         ]

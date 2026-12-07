@@ -14,7 +14,12 @@ from search.api.shared.backend import BackendFailure
 from search.api.conversation.translation import needs_translation
 from search.api.retrieval.results import RANKING, TOP_K
 
-from search.reranker.contract import MODEL_REVISION
+from search.reranker.contract import (
+    MODEL_REVISION,
+    MODEL_SHA256,
+    PROMPT_SHA256,
+    rank_scores,
+)
 
 
 KEY = "1" * 64
@@ -27,6 +32,14 @@ PLAN = {
     "formats": "keep",
     "reason": "none",
 }
+
+
+def ranked_with_digests(scores, prompt_sha256=PROMPT_SHA256):
+    """Build the ranking worker's reply after reading model headers."""
+    return {
+        **rank_scores(scores),
+        "_reranker_digests": [MODEL_SHA256, prompt_sha256],
+    }
 
 
 def include(*values, mode="any", exclude="keep"):

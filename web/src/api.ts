@@ -99,7 +99,7 @@ export type Overview = {
 };
 export type TracePolicy = {
   available: boolean;
-  notice_version: "search-trace-v1" | "search-trace-v2";
+  notice_version: "search-trace-v1" | "search-trace-v2" | "search-trace-v3";
   retention_days: number;
 };
 export const CAPTURE_STATUSES = [
@@ -392,7 +392,8 @@ function tracePolicy(value: unknown): value is TracePolicy {
     record(value) &&
     typeof value.available === "boolean" &&
     (value.notice_version === "search-trace-v1" ||
-      value.notice_version === "search-trace-v2") &&
+      value.notice_version === "search-trace-v2" ||
+      value.notice_version === "search-trace-v3") &&
     typeof value.retention_days === "number" &&
     Number.isFinite(value.retention_days) &&
     value.retention_days > 0
@@ -824,7 +825,7 @@ export async function requestAccess(): Promise<Access> {
     undefined,
     "GET",
     10_000,
-    { "X-Depositar-Access-Version": "2" },
+    { "X-Depositar-Access-Version": "3" },
   );
   return decodeAccess(await response.json());
 }

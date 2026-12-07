@@ -73,7 +73,7 @@ def _incomplete(value, model):
 
 def event_for_replay(value):
     """Read older or incomplete diagnostics without relaxing trace writes."""
-    if type(value) is not dict or value.get("trace_version") != 5:
+    if type(value) is not dict or value.get("trace_version") not in (5, 6):
         return validate_event(value)
     value = value.copy()
     stages = value.get("stages")

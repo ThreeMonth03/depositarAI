@@ -19,6 +19,7 @@ from search.api.shared.stage_contract import OverviewStage, TurnStages
 from search.reranker.contract import (
     RELEVANCE_FLOOR,
     check_replay_query_consent,
+    validate_legacy_replay,
     validate_replay,
 )
 
@@ -26,8 +27,10 @@ from search.reranker.contract import (
 # Event schema. 2: conditions-v1 format groups and per-condition card labels.
 # 3: the executed plan, relevant_count and each card's reranker score.
 # 4: compact reranker replay evidence for the returned cards.
-TRACE_VERSION = 5
-NOTICE_VERSION = "search-trace-v2"
+# 5: stage evidence. 6: exact reranker wording, batch and version evidence.
+TRACE_VERSION = 6
+NOTICE_VERSION = "search-trace-v3"
+LEGACY_NOTICE_VERSION = "search-trace-v2"
 CaptureStatus = Literal[
     "disabled",
     "ready",
@@ -76,13 +79,9 @@ UNAVAILABLE_TRACE = [
 
 class CaptureChoice(StrictModel):
     capture: bool = False
-    notice_version: Literal["search-trace-v1", "search-trace-v2"] | None = None
-
-    @model_validator(mode="after")
-    def notice_required(self):
-        if self.capture and self.notice_version != NOTICE_VERSION:
-            raise ValueError("trace_notice_required")
-        return self
+    notice_version: (
+        Literal["search-trace-v1", "search-trace-v2", "search-trace-v3"] | None
+    ) = None
 
 
 class WithdrawChoice(StrictModel):
@@ -302,15 +301,23 @@ class TraceEventV3(TraceEvent):
         return self
 
 
-class TraceSearchV4(TraceSearchV3):
+class TraceSearchReplay(TraceSearchV3):
     rerank_replay: dict | None
 
     @model_validator(mode="after")
+    def replay_requires_ranking(self):
+        if self.rerank_replay is not None and (
+            self.status != "ok" or self.rerank_status != "applied"
+        ):
+            raise ValueError("trace_replay_ranking_invalid")
+        return self
+
+
+class TraceSearchV4(TraceSearchReplay):
+    @model_validator(mode="after")
     def replay_matches_cards(self):
         if self.rerank_replay is not None:
-            if self.status != "ok" or self.rerank_status != "applied":
-                raise ValueError("trace_replay_ranking_invalid")
-            validate_replay(
+            validate_legacy_replay(
                 self.rerank_replay, [card.dataset_id for card in self.cards]
             )
         return self
@@ -325,12 +332,20 @@ class TraceEventV4(TraceEventV3):
     output: TraceOutputV4
 
     @model_validator(mode="after")
-    def replay_query_was_already_recorded(self):
+    def replay_does_not_retain_plan_translation(self):
         plan = self.execution.plan
         if plan is not None and plan.topic_zh is not None:
             raise ValueError("unconsented reranker replay query")
+        return self
+
+    @model_validator(mode="after")
+    def legacy_replay_queries_were_already_recorded(self):
         search = self.output.search
-        if search is not None and search.rerank_replay is not None:
+        if (
+            self.trace_version in {4, 5}
+            and search is not None
+            and search.rerank_replay is not None
+        ):
             check_replay_query_consent(
                 search.rerank_replay,
                 {self.input.query, self.state_after.topic},
@@ -364,6 +379,35 @@ class TraceEventV5(TraceEventV4):
         return self
 
 
+class TraceSearchV6(TraceSearchReplay):
+    rerank_replay: dict | None = None
+
+    @model_validator(mode="after")
+    def replay_matches_search(self):
+        if self.rerank_replay is not None:
+            validate_replay(
+                self.rerank_replay,
+                [card.dataset_id for card in self.cards],
+                self.revision,
+                self.catalog_manifest_sha256,
+            )
+        return self
+
+
+class TraceOutputV6(TraceOutputV3):
+    search: TraceSearchV6 | None
+
+
+class RerankConsent(Consent):
+    notice_version: Literal["search-trace-v3"]
+
+
+class TraceEventV6(TraceEventV5):
+    trace_version: Literal[6]
+    consent: RerankConsent
+    output: TraceOutputV6
+
+
 class OverviewUpdate(StrictModel):
     test_session_id: str = Field(pattern=r"^[0-9a-f]{32}$")
     epoch: int = Field(ge=0)
@@ -377,6 +421,7 @@ EVENT_MODELS = {
     3: TraceEventV3,
     4: TraceEventV4,
     5: TraceEventV5,
+    6: TraceEventV6,
 }
 
 
