@@ -303,6 +303,15 @@ IPv4 前綴至少 /16、IPv6 至少 /48；範例中的
 實際代理來源可能是 Docker bridge 位址（例如 `antibot-gateway` 網段的閘道位址），
 不能單憑代理的 loopback 目標猜測。
 
+TLS 若由同主機的獨立代理終止，請在該代理套用與 VM 相同的
+[HTTPS 回應政策](../../deploy/edge-tls/http.conf)。替換上游同名標頭，讓一般頁面、驗證、
+重新導向及本地 4xx／5xx 都只有一組安全標頭。驗證頁的 CSP 允許同源 worker 和字型。
+保留版本化資產的快取標頭，API、驗證及錯誤用 `no-store`。參照
+[HSTS 啟用與回退](../guide/operations.md#office-edge-hsts) 設定預設關閉、啟用一天且
+限於主機名。以代理本身的配置檢查與重載命令套用，例如 Nginx 用 `nginx -t`、
+`nginx -s reload`。從外部 HTTPS 驗證正常頁面、挑戰、重新導向及錯誤標頭，並在啟用
+與回退後核對 HSTS 的值或缺席。
+
 本工具不綁定主機 443、不申請憑證、不修改 DNS 或機構防火牆。
 缺少以上條件時只完成私有準備，不宣稱已能安全公開。
 

@@ -16,8 +16,23 @@ http {
         ssl_certificate_key /run/edge-tls/server.key;
         ssl_client_certificate /run/edge-tls/vm-ca.crt;
         ssl_verify_client on;
+        default_type application/json;
         if ($approved_client = 0) { return 403; }
-        if ($http_host != "@AUTHORITY@") { return 421; }
+        if ($http_host != "@AUTHORITY@") {
+            return 421 '{"error":{"code":"misdirected_request"}}';
+        }
+        error_page 403 = @forbidden;
+        error_page 502 = @bad_gateway;
+        error_page 504 = @gateway_timeout;
+        location @forbidden {
+            return 403 '{"error":{"code":"forbidden"}}';
+        }
+        location @bad_gateway {
+            return 502 '{"error":{"code":"bad_gateway"}}';
+        }
+        location @gateway_timeout {
+            return 504 '{"error":{"code":"gateway_timeout"}}';
+        }
         location / {
             allow @VM_SOURCE@;
             deny all;

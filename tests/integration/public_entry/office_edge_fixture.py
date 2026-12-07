@@ -17,6 +17,7 @@ from search.operations.deployment import edge_tls, edge_tls_config
 from search.operations.deployment.gpu.collect import DOCKER_PREFIX
 from tests.integration.public_entry.office_edge_probe import (
     TLSConnection,
+    assert_local_error,
     assert_response_policy,
 )
 
@@ -283,28 +284,62 @@ class OfficeEdgeFixture:
         )
 
     def vm_health(self, port, *, timeout=2):
-        context = ssl.create_default_context(
-            cafile=self.certs / "probe/office-ca.crt",
-        )
         return self._health(
             port,
             urlsplit(self.public_origin).hostname,
-            context,
+            self._office_context(),
             timeout=timeout,
+        )
+
+    def assert_vm_transport_error(self, port, status, code, *, timeout=8):
+        self._health(
+            port,
+            urlsplit(self.public_origin).hostname,
+            self._office_context(),
+            timeout=timeout,
+            error=(status, code),
+        )
+
+    def _office_context(self):
+        return ssl.create_default_context(
+            cafile=self.certs / "probe/office-ca.crt",
         )
 
     def published_origin_health(self, profile):
         # A host connection to a published loopback port reaches the origin
         # from the Docker bridge gateway. Seal this source for this probe.
         generation = self._prepare_origin(profile, self.subnet[1])
-        edge_tls.stop(self.seal_root, self.docker)
-        try:
-            edge_tls.start(self.seal_root, generation, self.docker)
+        with self._using_origin(generation):
             return self.origin_health("vm/client") == (
                 200,
                 "apisix",
                 {"status": "ok"},
             )
+
+    @contextmanager
+    def refused_origin_upstream(self, profile):
+        render = edge_tls_config.render_origin
+
+        def render_with_closed_port(
+            origin, source, fingerprints, entry, _port
+        ):
+            return render(origin, source, fingerprints, entry, 65534)
+
+        # Keep the approved upstream host attached to the fixture network.
+        # A refused TCP connection produces 502 rather than a timeout.
+        with patch.object(
+            edge_tls_config, "render_origin", render_with_closed_port
+        ):
+            generation = self._prepare_origin(profile, self.subnet[4])
+        with self._using_origin(generation):
+            yield
+
+    @contextmanager
+    def _using_origin(self, generation):
+        edge_tls.stop(self.seal_root, self.docker)
+        try:
+            edge_tls.start(self.seal_root, generation, self.docker)
+            yield
         finally:
             edge_tls.stop(self.seal_root, self.docker)
             edge_tls.start(self.seal_root, self.generation, self.docker)
@@ -321,7 +356,7 @@ class OfficeEdgeFixture:
             )
         return self._health(self.origin_port, ORIGIN_NAME, context)
 
-    def _health(self, port, name, context, *, timeout=2):
+    def _health(self, port, name, context, *, timeout=2, error=None):
         authority = urlsplit(self.public_origin).netloc
         connection = TLSConnection(
             "127.0.0.1",
@@ -333,9 +368,14 @@ class OfficeEdgeFixture:
         try:
             connection.request("GET", "/healthz", headers={"Host": authority})
             with connection.getresponse() as response:
-                assert_response_policy(
-                    response.headers, hsts=name != ORIGIN_NAME and self.hsts
-                )
+                hsts = name != ORIGIN_NAME and self.hsts
+                if error is not None:
+                    status, code = error
+                    assert_local_error(
+                        response, status, {"code": code}, hsts=hsts
+                    )
+                    return
+                assert_response_policy(response.headers, hsts=hsts)
                 payload = (
                     json.load(response) if response.status == 200 else None
                 )

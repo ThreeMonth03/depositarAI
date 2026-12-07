@@ -151,14 +151,9 @@ def render_vm(
     hsts=False,
 ):
     origin_address = transport_address(transport, origin_address)
-    timeout_response = ""
     if transport == SSH_REVERSE:
         _, _, port = public_authority(public_origin)
         listen = f"{ipv4(vm_bind_address)}:{port}"
-        timeout_response = (
-            "        error_page 504 = @transport_unavailable;\n"
-            "        location @transport_unavailable { return 503; }\n"
-        )
     else:
         if vm_bind_address is not None:
             raise ValueError("edge_tls_vm_bind_requires_ssh_reverse")
@@ -169,7 +164,12 @@ def render_vm(
         "$remote_addr",
         hsts=hsts,
         VM_LISTEN=listen,
-        VM_TIMEOUT_RESPONSE=timeout_response,
+        VM_TIMEOUT_STATUS="503" if transport == SSH_REVERSE else "504",
+        VM_TIMEOUT_CODE=(
+            "service_unavailable"
+            if transport == SSH_REVERSE
+            else "gateway_timeout"
+        ),
         ORIGIN_NAME=dns_name(origin_name),
         ORIGIN=f"{origin_address}:{port_number(origin_port)}",
     )

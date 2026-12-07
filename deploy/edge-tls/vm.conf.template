@@ -6,7 +6,18 @@ http {
         server_name @HOST@;
         ssl_certificate /run/edge-tls/server.crt;
         ssl_certificate_key /run/edge-tls/server.key;
-        if ($http_host != "@AUTHORITY@") { return 421; }
+        default_type application/json;
+        if ($http_host != "@AUTHORITY@") {
+            return 421 '{"error":{"code":"misdirected_request"}}';
+        }
+        error_page 502 = @bad_gateway;
+        error_page 504 = @gateway_timeout;
+        location @bad_gateway {
+            return 502 '{"error":{"code":"bad_gateway"}}';
+        }
+        location @gateway_timeout {
+            return @VM_TIMEOUT_STATUS@ '{"error":{"code":"@VM_TIMEOUT_CODE@"}}';
+        }
         location / {
             @PROXY@
             proxy_ssl_server_name on;
@@ -18,5 +29,5 @@ http {
             proxy_ssl_certificate_key /run/edge-tls/client.key;
             proxy_pass https://@ORIGIN@;
         }
-@VM_TIMEOUT_RESPONSE@    }
+    }
 }

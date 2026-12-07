@@ -45,7 +45,10 @@ http {
     server {
         listen 8080;
         server_name @@HOST@@;
-        if ($http_host != '@@AUTHORITY@@') { return 421; }
+        set $entry_retry_after '';
+        if ($http_host != '@@AUTHORITY@@') {
+            return 421 '{"error":{"code":"misdirected_request"}}';
+        }
         limit_req zone=entry_ip burst=40 nodelay;
         limit_req zone=entry_global burst=100 nodelay;
         limit_req_status 429;
@@ -53,7 +56,6 @@ http {
         limit_conn connections_global 64;
         limit_conn_status 429;
         default_type application/json;
-        set $entry_retry_after '';
         add_header Cache-Control $entry_cache_control always;
         add_header Retry-After $entry_retry_after always;
         add_header X-Content-Type-Options nosniff always;
@@ -198,8 +200,9 @@ http {
         }
         location @rate_limited {
             set $entry_retry_after 5;
-            return 429 '{"error":{"code":"rate_limited"}}';
+            return 429 '{"error":{"code":"rate_limited","retry_after_seconds":$entry_retry_after}}';
         }
+        location @not_found { return 404 '{"error":{"code":"not_found"}}'; }
         location @invalid_request { return 400 '{"error":{"code":"invalid_request"}}'; }
         location @unavailable { return 503 '{"error":{"code":"service_unavailable"}}'; }
     }

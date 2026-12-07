@@ -14,7 +14,11 @@ import sys
 import time
 from urllib.parse import urlsplit
 
-from office_edge_probe import TLSConnection, assert_response_policy
+from office_edge_probe import (
+    TLSConnection,
+    assert_local_error,
+    assert_response_policy,
+)
 from public_entry_fixture import ORIGIN, _challenge_proof, _read_challenge
 
 
@@ -346,11 +350,52 @@ def _office_policy():
         assert denied.status == 403
         assert_response_policy(denied.headers, hsts=True)
     with _request("GET", "/", extra={"Host": "other.test"}) as wrong_host:
-        assert wrong_host.status == 421
-        assert_response_policy(wrong_host.headers, hsts=True)
+        assert_local_error(
+            wrong_host, 421, {"code": "misdirected_request"}, hsts=True
+        )
     with _request("GET", "/assets/missing-AbCd1234.js") as missing:
         assert missing.status == 404
         assert_response_policy(missing.headers, hsts=True)
+
+
+def _office_local_denial_and_limit():
+    with _request("POST", "/api/turn") as response:
+        assert_local_error(
+            response,
+            403,
+            {"code": "challenge_required", "verification_path": "/verify"},
+            hsts=True,
+        )
+    # These unauthenticated requests cannot reach the API or spend quota.
+    for _ in range(14):
+        with _request("POST", "/api/turn") as response:
+            if response.status == 429:
+                assert_local_error(
+                    response,
+                    429,
+                    {"code": "rate_limited", "retry_after_seconds": 5},
+                    hsts=True,
+                )
+                return
+            assert response.status == 403, response.status
+            response.read()
+    raise AssertionError("entry did not apply its expensive-request limit")
+
+
+def _office_unavailable(path):
+    with _request("GET", path) as response:
+        if path == "/verify":
+            assert_local_error(
+                response,
+                503,
+                {"code": "service_unavailable"},
+                hsts=True,
+                challenge=True,
+            )
+        else:
+            assert_local_error(
+                response, 502, {"code": "bad_gateway"}, hsts=True
+            )
 
 
 def _assert_asset_policy(path):
@@ -413,6 +458,12 @@ if __name__ == "__main__":
     elif sys.argv[1] == "office-policy":
         OFFICE_TLS = True
         _office_policy()
+    elif sys.argv[1] == "office-local-denial-and-limit":
+        OFFICE_TLS = True
+        _office_local_denial_and_limit()
+    elif sys.argv[1] == "office-unavailable":
+        OFFICE_TLS = True
+        _office_unavailable(sys.argv[2])
     elif sys.argv[1] == "native-trace-denied":
         _native_trace_denied()
     elif sys.argv[1] == "mtls-keepalive":

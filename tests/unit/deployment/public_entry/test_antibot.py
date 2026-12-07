@@ -178,6 +178,7 @@ class AntibotTests(unittest.TestCase):
             "\n        }", 1
         )[0]
         self.assertIn("set $entry_retry_after 5;", block)
+        self.assertIn('"retry_after_seconds":$entry_retry_after', block)
         self.assertNotIn("add_header", block)
 
     def test_only_verified_challenges_reach_the_gateway(self):
