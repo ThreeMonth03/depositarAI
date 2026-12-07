@@ -21,6 +21,7 @@ import uuid
 from search.operations.deployment.public_entry import profile as edge
 from search.operations.deployment.public_entry import host
 from search.operations.deployment.public_entry import updates
+from search.operations.deployment.public_entry.antibot import INGRESS
 from search.transport.version import CONVERSATION_CONTRACT_VERSION
 from tests.integration.public_entry.test_runtime import (
     PublicEntryRuntimeFixture,
@@ -74,6 +75,7 @@ class PublicEntryUpdatesRuntimeFixture(PublicEntryRuntimeFixture):
         )
         cls.support_before = cls.inspect(cls.support_id)
         backend = copy.deepcopy(initial["services"]["fixture"])
+        backend["container_name"] = cls.managed_project + "-private-backend"
         backend_labels = json.loads(
             cls.command(
                 [
@@ -160,6 +162,8 @@ class PublicEntryUpdatesRuntimeFixture(PublicEntryRuntimeFixture):
             compose = rendered["compose"]
             compose["services"]["public-entry"].pop("ports", None)
             compose["services"]["public-edge"].pop("ports", None)
+            compose["services"]["public-edge"]["networks"].pop(INGRESS, None)
+            compose["networks"].pop(INGRESS, None)
             compose["networks"]["antibot-gateway"] = {
                 "external": True,
                 "name": cls.project + "_antibot-gateway",
@@ -305,8 +309,13 @@ class PublicEntryUpdatesRuntimeFixture(PublicEntryRuntimeFixture):
                 + "\n"
             )
             if version == "broken" and role == "public-frontend":
+                startup = (
+                    "echo 'nginx: [emerg] bind() fixture failure' >&2; exit 1"
+                )
                 dockerfile += (
-                    'ENTRYPOINT ["/bin/sh", "-c", "exit 1"]\nCMD []\n'
+                    "ENTRYPOINT "
+                    + json.dumps(["/bin/sh", "-c", startup])
+                    + "\nCMD []\n"
                 )
             (directory / "Dockerfile").write_text(dockerfile)
             tag = (
@@ -430,7 +439,7 @@ class PublicEntryUpdatesRuntimeFixture(PublicEntryRuntimeFixture):
             (self.managed_root / "public-entry/active.json").read_text()
         )
 
-    def runtime(self):
+    def runtime(self, *, removed=()):
         output = self.command(
             [
                 "docker",
@@ -462,7 +471,8 @@ class PublicEntryUpdatesRuntimeFixture(PublicEntryRuntimeFixture):
                 "quota-redis",
                 "public-web",
                 "public-frontend",
-            },
+            }
+            - set(removed),
         )
         return {row["Service"]: self.inspect(row["ID"]) for row in rows}
 
@@ -520,9 +530,53 @@ class PublicEntryUpdatesRuntimeFixture(PublicEntryRuntimeFixture):
 
 
 class PublicEntryUpdatesRuntimeTests(PublicEntryUpdatesRuntimeFixture):
+    def assert_bootstrap_failure_removes_all_services(self):
+        def fail_after_readiness(config):
+            self.smoke(config)
+            raise updates.diagnostics.ReadinessError(
+                "health", "http_status", 503
+            )
+
+        failed = updates.bootstrap_public_entry(
+            self.config_path,
+            self.release_path,
+            *self.old_pair,
+            runner=self.compose_runner,
+            smoke_probe=fail_after_readiness,
+        )
+        self.assertEqual(failed["status"], "deployment_failed", failed)
+        self.assertEqual(
+            failed["reason_code"], "public_entry_readiness_failed"
+        )
+        self.assertEqual(failed["cleanup"]["status"], "complete")
+        for row in failed["services_before_cleanup"].values():
+            self.assertEqual(row["state"], "running")
+            self.assertEqual(row["health"], "healthy")
+            self.assertTrue(row["health_checks"])
+        self.assertEqual(failed["failure"]["http_status"], 503)
+        self.assertEqual(
+            set(failed["cleanup"]["services"].values()), {"absent"}
+        )
+        result = self.command(
+            [
+                "docker",
+                "compose",
+                "-f",
+                str(self.managed_compose),
+                "ps",
+                "--quiet",
+                "--all",
+            ]
+        )
+        self.assertEqual(result.stdout.strip(), "")
+        self.assertFalse(
+            (self.managed_compose.parent / "active.json").exists()
+        )
+
     def test_pair_update_manual_rollback_and_failed_frontend_preserve_quotas(
         self,
     ):
+        self.assert_bootstrap_failure_removes_all_services()
         started = updates.bootstrap_public_entry(
             self.config_path,
             self.release_path,
@@ -609,19 +663,30 @@ class PublicEntryUpdatesRuntimeTests(PublicEntryUpdatesRuntimeFixture):
             smoke_probe=self.smoke,
         )
         self.assertEqual(failed["status"], "deployment_failed", failed)
+        frontend = failed["services_before_cleanup"]["public-frontend"]
+        self.assertIn(
+            "nginx_bind_failed",
+            {item["event"] for item in frontend["logs"]["events"]},
+        )
         self.assertTrue(failed["entrance_stop_requested"])
         self.assertTrue(failed["manual_rollback_required"])
         self.assertEqual(self.active(), previous_state)
         self.assertTrue(
             (self.managed_root / "public-entry/pending.json").is_file()
         )
-        entrance_id = self.runtime()["public-entry"]["id"]
+        remaining = self.runtime(removed=("public-web", "public-frontend"))
+        self.assertEqual(
+            remaining["quota-redis"], original_runtime["quota-redis"]
+        )
+        entrance_id = remaining["public-entry"]["id"]
+        self.assertEqual(entrance_id, previous_runtime["public-entry"]["id"])
         entrance = json.loads(
             self.command(["docker", "inspect", entrance_id]).stdout
         )[0]
         self.assertFalse(entrance["State"]["Running"])
         self.assertIn(self.probe("access", "alice")["status"], (502, 503, 504))
-        self.assert_unchanged_dependencies(original_runtime)
+        self.assertEqual(self.inspect(self.fixture_id), self.private_before)
+        self.assertEqual(self.inspect(self.support_id), self.support_before)
         self.assertEqual(self.calls(), 4)
 
         restored = updates.rollback_public_entry(

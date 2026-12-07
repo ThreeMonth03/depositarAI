@@ -17,7 +17,7 @@ ANTIBOT_ASSETS = frozenset(
 
 
 def operation(argv):
-    return argv[argv.index("-f") + 2 :]
+    return argv[argv.index("-f") + 2 :] if argv[1] == "compose" else argv[1:]
 
 
 class ProtectedComposeRunner(fixture.ComposeRunner):
@@ -28,7 +28,7 @@ class ProtectedComposeRunner(fixture.ComposeRunner):
 
     def __call__(self, argv, **kwargs):
         result = super().__call__(argv, **kwargs)
-        if argv[1] in {"ps", "inspect"}:
+        if argv[1] != "compose":
             return result
         command = operation(list(argv))
         roles = set(command) & ALL_SERVICES

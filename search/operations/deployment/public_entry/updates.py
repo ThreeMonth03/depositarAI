@@ -6,15 +6,18 @@ runtime reconciliation; no automatic recovery controller or container adoption
 exists.
 """
 
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 import copy
 import hashlib
+import json
 import http.client
 import os
 from pathlib import Path
 import re
+from socket import timeout as SocketTimeout
 import stat
 import subprocess
+import sys
 import uuid
 from urllib.parse import urlsplit
 
@@ -22,10 +25,12 @@ from search.operations.deployment import tls
 from search.serialization import strict_json
 from search.transport.version import CONVERSATION_CONTRACT_VERSION
 from search.operations.deployment.public_entry import (
+    diagnostics,
     host,
     profile as public_entry,
 )
 from search.operations.deployment.public_entry import preflight
+from search.operations.deployment.public_entry.antibot import INGRESS
 from search.operations.shared import private_io
 
 EDGE_SERVICES = frozenset({"public-entry", "quota-redis"})
@@ -316,6 +321,7 @@ def _verify(config, root, snapshot, inspector):
     )
     profile = snapshot["compose"]
     _require(_same_profile_except_images(profile, base), "profile_changed")
+    _verify_publishing_bridge(config, profile)
     if _native(profile):
         _require(
             config.native_gateway_subnet is not None
@@ -327,6 +333,23 @@ def _verify(config, root, snapshot, inspector):
         )
         return
     _verify_website_images(profile, snapshot, inspector)
+
+
+def _verify_publishing_bridge(config, profile):
+    edge = profile["services"].get("public-edge", {})
+    if edge.get("ports"):
+        expected = {
+            "driver": "bridge",
+            "internal": False,
+            "ipam": {
+                "config": [{"subnet": public_entry.ingress_subnet(config)}]
+            },
+        }
+        _require(
+            INGRESS in edge["networks"]
+            and profile["networks"].get(INGRESS) == expected,
+            "profile_changed",
+        )
 
 
 def _verify_website_images(profile, snapshot, inspector):
@@ -396,54 +419,85 @@ def _stop(snapshot, runner):
     )
 
 
+DOCUMENT_LIMIT = 256 * 1024
+ASSET_TYPES = {
+    "js": frozenset({"text/javascript", "application/javascript"}),
+    "css": frozenset({"text/css"}),
+}
+
+
+def _http_check(connection, authority, path, probe):
+    status = None
+    try:
+        connection.request("GET", path, headers={"Host": authority})
+        with closing(connection.getresponse()) as response:
+            status = response.status
+            return _read_probe(response, probe)
+    except (OSError, http.client.HTTPException) as error:
+        if isinstance(error, ConnectionRefusedError):
+            check = "connection_refused"
+        elif isinstance(error, (TimeoutError, SocketTimeout)):
+            check = "timeout"
+        else:
+            check = "http_transport"
+        raise diagnostics.ReadinessError(probe, check, status) from None
+    finally:
+        # Asset checks deliberately leave the response body unread.
+        connection.close()
+
+
+def _read_probe(response, probe):
+    status = response.status
+    if status != 200:
+        raise diagnostics.ReadinessError(probe, "http_status", status)
+    if probe in ASSET_TYPES:
+        mime = response.getheader("Content-Type", "").split(";", 1)[0]
+        if mime.strip().lower() not in ASSET_TYPES[probe]:
+            raise diagnostics.ReadinessError(probe, "asset_mime", status)
+        if not response.read(1):
+            raise diagnostics.ReadinessError(probe, "asset_empty", status)
+        return b""
+    body = response.read(DOCUMENT_LIMIT + 1)
+    if len(body) > DOCUMENT_LIMIT:
+        raise diagnostics.ReadinessError(probe, "body_limit", status)
+    return body
+
+
+def _verify_health(body):
+    try:
+        if strict_json(body) == {"status": "ok"}:
+            return
+    except ValueError:
+        pass
+    raise diagnostics.ReadinessError("health", "health_json", 200)
+
+
+def _homepage_assets(body):
+    if b'<div id="root"></div>' not in body:
+        raise diagnostics.ReadinessError("homepage", "root_missing", 200)
+    assets = sorted(
+        set(
+            re.findall(
+                rb'(?:src|href)="(/assets/[A-Za-z0-9_-]+\.(?:js|css))"', body
+            )
+        )
+    )
+    paths = [asset.decode("ascii") for asset in assets]
+    if {path.rsplit(".", 1)[1] for path in paths} != ASSET_TYPES.keys():
+        raise diagnostics.ReadinessError("homepage", "assets_missing", 200)
+    return paths
+
+
 def _smoke(config):
     """Read only this loopback entrance; never follow redirects or call AI."""
     connection = http.client.HTTPConnection(
         "127.0.0.1", config.loopback_port, timeout=5
     )
-    try:
-        paths = ["/healthz", "/"]
-        for path in paths:
-            connection.request(
-                "GET",
-                path,
-                headers={"Host": urlsplit(config.public_origin).netloc},
-            )
-            response = connection.getresponse()
-            body = response.read(256 * 1024 + 1)
-            if response.status != 200 or len(body) > 256 * 1024:
-                raise ValueError("public_entry_http_acceptance_failed")
-            if path == "/" and b'<div id="root"></div>' not in body:
-                raise ValueError("public_entry_http_acceptance_failed")
-            if path == "/healthz" and strict_json(body) != {"status": "ok"}:
-                raise ValueError("public_entry_http_acceptance_failed")
-            if path.endswith((".js", ".css")):
-                expected = (
-                    {"text/css"}
-                    if path.endswith(".css")
-                    else {"text/javascript", "application/javascript"}
-                )
-                content_type = response.getheader("Content-Type", "").split(
-                    ";", 1
-                )[0]
-                if not body or content_type not in expected:
-                    raise ValueError("public_entry_http_acceptance_failed")
-            if path == "/":
-                assets = sorted(
-                    set(
-                        re.findall(
-                            rb'(?:src|href)="(/assets/[A-Za-z0-9_-]+\.(?:js|css))"',
-                            body,
-                        )
-                    )
-                )
-                if not any(
-                    asset.endswith(b".js") for asset in assets
-                ) or not any(asset.endswith(b".css") for asset in assets):
-                    raise ValueError("public_entry_http_acceptance_failed")
-                paths.extend(asset.decode("ascii") for asset in assets)
-    finally:
-        connection.close()
+    authority = urlsplit(config.public_origin).netloc
+    _verify_health(_http_check(connection, authority, "/healthz", "health"))
+    body = _http_check(connection, authority, "/", "homepage")
+    for path in _homepage_assets(body):
+        _http_check(connection, authority, path, path.rsplit(".", 1)[1])
 
 
 def _candidate(
@@ -475,37 +529,270 @@ def _active(root):
     return state, snapshot
 
 
-def _start_website(target, runner):
+def _start(
+    target, runner, attempt, stage, services, *, pull="never", preserve=False
+):
+    attempt.enter(stage, services)
+    attempt.attempted.update(services)
     _compose(
         target,
         runner,
         "up",
         "--detach",
+        *(("--no-recreate",) if preserve else ()),
         "--no-deps",
         "--no-build",
         "--pull",
-        "never",
+        pull,
         "--wait",
         "--wait-timeout",
         "90",
-        "public-web",
-        "public-frontend",
+        *services,
         timeout=180,
     )
-    preflight.verify_bound_backend(target["compose"], runner=runner)
+
+
+def _start_services(target, runner, attempt, bootstrap):
+    pull = "missing" if bootstrap else "never"
+    _stop(target, runner)
+    if bootstrap:
+        _start(
+            target,
+            runner,
+            attempt,
+            "start_redis",
+            ("quota-redis",),
+            pull=pull,
+            preserve=True,
+        )
+    if not _native(target["compose"]):
+        website = ("public-web", "public-frontend")
+        _start(target, runner, attempt, "start_website", website)
+        attempt.enter("verify_website_backend", website)
+        preflight.verify_bound_backend(target["compose"], runner=runner)
+    if "public-edge" in target["compose"]["services"]:
+        _start(
+            target,
+            runner,
+            attempt,
+            "start_edge",
+            ("antibot", "public-edge"),
+            pull=pull,
+        )
+    _start(
+        target, runner, attempt, "start_gateway", ("public-entry",), pull=pull
+    )
+
+
+def _publish(root, target, old, attempt):
+    state = {
+        key: target[key]
+        for key in (
+            "schema_version",
+            "generation",
+            "web_image",
+            "web_nginx_image",
+            "revision",
+            "compose_file",
+        )
+    }
+    state["previous_generation"] = None if old is None else old["generation"]
+    attempt.enter("write_active")
+    _write(root, "active.json", state)
+    attempt.enter("remove_pending")
+    _remove(root, "pending.json")
+    return state
+
+
+def _failure_reason(attempt, error, services):
+    if attempt.stage.startswith("start_"):
+        if isinstance(error, subprocess.TimeoutExpired):
+            return "public_entry_compose_timeout"
+        if any(
+            services[role].get("health") == "unhealthy"
+            for role in attempt.services
+        ):
+            return "public_entry_service_unhealthy"
+        return "public_entry_service_start_failed"
+    return {
+        "stop_entrance": "public_entry_entrance_stop_failed",
+        "verify_website_backend": "public_entry_backend_recheck_failed",
+        "readiness": "public_entry_readiness_failed",
+        "verify_snapshot": "public_entry_integrity_recheck_failed",
+        "write_active": "public_entry_active_write_failed",
+        "remove_pending": "public_entry_pending_remove_failed",
+    }[attempt.stage]
+
+
+def _failure_detail(attempt, error):
+    if isinstance(error, diagnostics.ReadinessError):
+        return error.details()
+    if isinstance(
+        error, (PublicEntryUpdateError, preflight.PublicEntryPreflightError)
+    ):
+        if (
+            error.args
+            and type(error.args[0]) is str
+            and error.args[0] in ERROR_CODES | preflight.ERROR_CODES
+        ):
+            return {"check": error.args[0]}
+    return diagnostics.command_failure(error)
+
+
+def _pointer(root, name, key, generation):
+    try:
+        return (
+            "candidate" if _json(root / name)[key] == generation else "other"
+        )
+    except FileNotFoundError:
+        return "absent"
+    except (OSError, ValueError, KeyError, TypeError):
+        return "unknown"
+
+
+def _record_failure(root, report):
+    try:
+        _write(root, "last-failure.json", report)
+    except (OSError, ValueError):
+        return False
+    return True
+
+
+def _report_failed_receipt_write(report):
+    diagnostic = {
+        key: report[key]
+        for key in (
+            "status",
+            "failed_stage",
+            "reason_code",
+            "failure",
+            "affected_services",
+            "services_before_cleanup",
+            "receipt_writes",
+        )
+    }
+    try:
+        print(json.dumps(diagnostic), file=sys.stderr, flush=True)
+    except (OSError, ValueError):
+        # A closed diagnostic stream must not prevent the entrance stopping.
+        pass
+
+
+def _record_before_cleanup(root, report):
+    report["receipt_writes"] = {
+        "before_cleanup": "succeeded",
+        "after_cleanup": "pending",
+    }
+    report["failure_receipt"] = "before_cleanup"
+    if not _record_failure(root, report):
+        report["receipt_writes"]["before_cleanup"] = "failed"
+        report["failure_receipt"] = "unavailable"
+        _report_failed_receipt_write(report)
+
+
+def _record_after_cleanup(root, report):
+    previous = report["failure_receipt"]
+    report["receipt_writes"]["after_cleanup"] = "succeeded"
+    report["failure_receipt"] = (
+        "complete" if previous == "before_cleanup" else "after_cleanup"
+    )
+    if not _record_failure(root, report):
+        report["receipt_writes"]["after_cleanup"] = "failed"
+        report["failure_receipt"] = previous
+
+
+def _cleanup(target, runner, removable):
+    cleanup = {"stop_entrance": "succeeded", "remove": "not_needed"}
+    try:
+        _stop(target, runner)
+    except Exception as error:
+        cleanup.update(
+            stop_entrance="failed",
+            stop_failure=diagnostics.command_failure(error),
+        )
+    if removable:
+        try:
+            _compose(
+                target,
+                runner,
+                "rm",
+                "--stop",
+                "--force",
+                *sorted(removable),
+                timeout=90,
+            )
+            cleanup["remove"] = "succeeded"
+        except Exception as error:
+            cleanup.update(
+                remove="failed",
+                remove_failure=diagnostics.command_failure(error),
+            )
+    final = diagnostics.capture(target, runner)
+    states = {role: row["state"] for role, row in final.items()}
+    cleanup["services"] = states
+    cleanup["still_running"] = sorted(
+        role
+        for role, state in states.items()
+        if state in {"running", "restarting", "paused"}
+    )
+    if cleanup["stop_entrance"] == "failed" or cleanup["remove"] == "failed":
+        cleanup["status"] = "failed"
+    elif "unknown" in states.values():
+        cleanup["status"] = "unverified"
+    elif any(states[role] != "absent" for role in removable):
+        cleanup["status"] = "failed"
+    elif set(_entry_services(target)).intersection(cleanup["still_running"]):
+        cleanup["status"] = "failed"
+    else:
+        cleanup["status"] = "complete"
+    return cleanup
+
+
+def _deployment_failure(root, target, old, runner, attempt, error, bootstrap):
+    generation = target["generation"]
+    compose = target["compose"]
+    timing = attempt.timing()
+    services = diagnostics.capture(target, runner, include_logs=True)
+    report = {
+        **_report("deployment_failed", target, changed=True),
+        **timing,
+        "failed_stage": attempt.stage,
+        "reason_code": _failure_reason(attempt, error, services),
+        "failure": _failure_detail(attempt, error),
+        "candidate_generation": generation,
+        "previous_generation": None if old is None else old["generation"],
+        "baseline_revision": None if old is None else old["revision"],
+        "compose_project": compose["name"],
+        "affected_services": list(attempt.services),
+        "services_before_cleanup": services,
+        "active_record": _pointer(
+            root, "active.json", "generation", generation
+        ),
+        "pending_record": _pointer(
+            root, "pending.json", "candidate", generation
+        ),
+        "manual_rollback_required": old is not None,
+        "cleanup": {"status": "pending"},
+    }
+    _record_before_cleanup(root, report)
+    removable = compose["services"] if bootstrap else attempt.attempted
+    report["cleanup"] = _cleanup(target, runner, removable)
+    report["entrance_stop_requested"] = (
+        report["cleanup"]["stop_entrance"] == "succeeded"
+    )
+    _record_after_cleanup(root, report)
+    return report
 
 
 def _deploy(
     config, root, target, old, runner, inspector, smoke, *, bootstrap=False
 ):
-    """A short maintenance window; failed candidates require explicit
-    rollback.
-    """
+    """Replace the entrance during a short maintenance window."""
     _verify(config, root, target, inspector)
     preflight.verify_bound_backend(target["compose"], runner=runner)
+    preflight.verify_ingress_subnet(target["compose"], runner=runner)
     _save_snapshot(root, target)
-    # This small intent only selects the rollback target after interruption. It
-    # never drives an automatic retry, runtime adoption or recovery controller.
+    # This intent selects the rollback target after interruption.
     _write(
         root,
         "pending.json",
@@ -515,96 +802,28 @@ def _deploy(
             "previous": None if old is None else old["generation"],
         },
     )
+    attempt = diagnostics.Attempt(
+        "stop_entrance", tuple(_entry_services(target))
+    )
     try:
-        _stop(target, runner)
-        if bootstrap:
-            _compose(
-                target,
-                runner,
-                "up",
-                "--detach",
-                "--no-recreate",
-                "--no-deps",
-                "--no-build",
-                "--pull",
-                "missing",
-                "--wait",
-                "--wait-timeout",
-                "90",
-                "quota-redis",
-                timeout=180,
-            )
-        if not _native(target["compose"]):
-            _start_website(target, runner)
-        if "public-edge" in target["compose"]["services"]:
-            _compose(
-                target,
-                runner,
-                "up",
-                "--detach",
-                "--no-deps",
-                "--no-build",
-                "--pull",
-                "missing" if bootstrap else "never",
-                "--wait",
-                "--wait-timeout",
-                "90",
-                "antibot",
-                "public-edge",
-                timeout=180,
-            )
-        _compose(
-            target,
-            runner,
-            "up",
-            "--detach",
-            "--no-deps",
-            "--no-build",
-            "--pull",
-            "missing" if bootstrap else "never",
-            "--wait",
-            "--wait-timeout",
-            "90",
-            "public-entry",
-            timeout=180,
-        )
+        _start_services(target, runner, attempt, bootstrap)
+        attempt.enter("readiness", _entry_services(target)[:1])
         smoke(config)
+        attempt.enter("verify_snapshot", sorted(target["compose"]["services"]))
         _verify(config, root, target, inspector)
-        state = {
-            key: target[key]
-            for key in (
-                "schema_version",
-                "generation",
-                "web_image",
-                "web_nginx_image",
-                "revision",
-                "compose_file",
-            )
-        }
-        state["previous_generation"] = (
-            None if old is None else old["generation"]
-        )
-        _write(root, "active.json", state)
-        _remove(root, "pending.json")
-        return _report(
-            "public_entry_started" if bootstrap else "public_entry_updated",
-            state,
-            changed=True,
-        )
+        state = _publish(root, target, old, attempt)
     except BaseException as error:
-        stopped = False
-        try:
-            _stop(target, runner)
-            stopped = True
-        except Exception:
-            pass
+        report = _deployment_failure(
+            root, target, old, runner, attempt, error, bootstrap
+        )
         if not isinstance(error, Exception):
             raise
-        return {
-            **_report("deployment_failed", target, changed=True),
-            "entrance_stop_requested": stopped,
-            "manual_rollback_required": old is not None,
-        }
+        return report
+    return _report(
+        "public_entry_started" if bootstrap else "public_entry_updated",
+        state,
+        changed=True,
+    )
 
 
 def bootstrap_public_entry(

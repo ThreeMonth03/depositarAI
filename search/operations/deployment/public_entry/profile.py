@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass
 import ipaddress
+from itertools import chain
 import json
 import os
 from pathlib import Path
@@ -25,6 +26,7 @@ from search.operations.deployment.session_store import (
 from search.operations.shared import private_io
 from search.serialization import strict_json
 from search.web.origin import NATIVE_PUBLIC_VERSION
+from .antibot import INGRESS, NETWORK, pinned_edge, render_antibot
 from .identity import identity_lua, render_identity
 from .quota import lua_source, render_counter, render_refund
 
@@ -36,6 +38,10 @@ APISIX_IMAGE = (
 PROJECT = "depositar-ai-public-entry"
 MAX_CONFIG_BYTES = 16384
 HEX = re.compile(r"[0-9a-f]{64}\Z")
+PRIVATE_IPV4 = tuple(
+    ipaddress.ip_network(cidr)
+    for cidr in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
+)
 ROOT = Path(__file__).resolve().parents[4]
 REQUIRED_FIELDS = frozenset(
     {
@@ -415,17 +421,13 @@ def _parse_network_subnets(value):
     )
     networks = []
     normalized = {}
-    private_ranges = [
-        ipaddress.ip_network(item)
-        for item in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
-    ]
     for name, raw in subnets.items():
         _require(type(raw) is str, "network_subnets_invalid")
         network = ipaddress.ip_network(raw, strict=True)
         _require(
             network.version == 4
             and 24 <= network.prefixlen <= 28
-            and any(network.subnet_of(private) for private in private_ranges),
+            and any(network.subnet_of(private) for private in PRIVATE_IPV4),
             "network_subnets_invalid",
         )
         _require(
@@ -435,6 +437,31 @@ def _parse_network_subnets(value):
         networks.append(network)
         normalized[name] = str(network)
     return normalized
+
+
+def ingress_subnet(config):
+    """Derive a publishing /28 without extending the on-disk config schema."""
+    edge = ipaddress.ip_network(config.network_subnets[NETWORK])
+    private = next(pool for pool in PRIVATE_IPV4 if edge.subnet_of(pool))
+    peers = [
+        ipaddress.ip_network(subnet)
+        for subnet in (
+            *config.network_subnets.values(),
+            config.native_gateway_subnet,
+            config.edge_tls_subnet,
+        )
+        if subnet is not None
+    ]
+    start = int(edge.broadcast_address) + 1
+    addresses = chain(
+        range(start, int(private.broadcast_address) + 1, 16),
+        range(int(private.network_address), start, 16),
+    )
+    for address in addresses:
+        candidate = ipaddress.IPv4Network((address, 28))
+        if all(not candidate.overlaps(peer) for peer in peers):
+            return str(candidate)
+    raise PublicEntryError("public_entry_network_subnets_overlap")
 
 
 def _normalize_trusted_proxy_cidrs(cidrs, *, narrow=False):
@@ -1233,8 +1260,6 @@ def render_public_entry(config, *, uid=None, gid=None):
         },
         "x-depositar-plan": _entry_plan(config),
     }
-    from .antibot import pinned_edge, render_antibot
-
     entry = compose["services"]["public-entry"]
     entry["volumes"].append(
         _mount(
@@ -1256,6 +1281,9 @@ def render_public_entry(config, *, uid=None, gid=None):
     ]
     for name, subnet in config.network_subnets.items():
         compose["networks"][name]["ipam"] = {"config": [{"subnet": subnet}]}
+    compose["networks"][INGRESS]["ipam"] = {
+        "config": [{"subnet": ingress_subnet(config)}]
+    }
     dynamic, _ = pinned_edge(config.network_subnets["antibot-gateway"])
     # Other containers draw from the lower half; the edge keeps its fixed
     # address in the upper half.

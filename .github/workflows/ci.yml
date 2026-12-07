@@ -256,6 +256,9 @@ jobs:
           CI_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           CI_HEAD_SHA: ${{ github.sha }}
         run: python3 scripts/ci/changed-scope.py private-website >> "$GITHUB_OUTPUT"
+      - name: Install verified Docker Engine for public-entry tests
+        if: steps.scope.outputs.run != 'false'
+        run: bash scripts/ci/install-test-engine.sh
       - name: Install verified Docker Compose
         if: steps.scope.outputs.run != 'false'
         run: bash scripts/ci/install-compose.sh
@@ -394,6 +397,9 @@ jobs:
           CI_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           CI_HEAD_SHA: ${{ github.sha }}
         run: python3 scripts/ci/changed-scope.py private-website >> "$GITHUB_OUTPUT"
+      - name: Install verified Docker Engine for public-entry tests
+        if: steps.scope.outputs.run != 'false'
+        run: bash scripts/ci/install-test-engine.sh
       - name: Install verified Docker Compose
         if: steps.scope.outputs.run != 'false'
         run: bash scripts/ci/install-compose.sh

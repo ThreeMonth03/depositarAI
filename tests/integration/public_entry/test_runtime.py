@@ -19,6 +19,7 @@ import time
 import unittest
 import uuid
 
+from search.operations.deployment.public_entry.antibot import INGRESS
 from search.operations.deployment.public_entry.profile import (
     APISIX_IMAGE,
     REDIS_IMAGE,
@@ -161,10 +162,11 @@ class PublicEntryRuntimeFixture(unittest.TestCase):
             address = (
                 int(pool.network_address) + ((start + offset) % count) * stride
             )
-            candidate = ipaddress.ip_network((address, 28))
-            if any(candidate.overlaps(existing) for existing in used):
+            reserved = ipaddress.ip_network((address, allocation_prefix))
+            if any(reserved.overlaps(existing) for existing in used):
                 continue
-            selected.append(candidate)
+            # Wider reservations also leave room for derived peer subnets.
+            selected.append(ipaddress.ip_network((address, 28)))
             if len(selected) == len(names):
                 break
         if len(selected) != len(names):
@@ -292,6 +294,8 @@ class PublicEntryRuntimeFixture(unittest.TestCase):
         services["public-entry"]["image"] = images["apisix"]
         services["public-entry"].pop("ports", None)
         services["public-edge"].pop("ports", None)
+        services["public-edge"]["networks"].pop(INGRESS, None)
+        composition["networks"].pop(INGRESS, None)
         services["antibot"]["environment"]["COOKIE_EXPIRATION_TIME"] = (
             cls.challenge_lifetime
         )

@@ -2,19 +2,29 @@
 quotas/backend.
 """
 
+from contextlib import redirect_stderr
+import errno
 import fcntl
 import hashlib
+from io import StringIO
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
+import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 from search.operations.deployment import tls
-from search.operations.deployment.public_entry import host, updates
+from search.operations.deployment.public_entry import (
+    diagnostics,
+    host,
+    updates,
+)
+from search.operations.deployment.public_entry.antibot import INGRESS
 from search.operations.shared import private_io
 from tests.unit.deployment.public_entry import (
     test_preflight as preflight_fixture,
@@ -37,10 +47,23 @@ class ComposeRunner:
         self.entrance = False
         self.fail_image = None
         self.legacy = None
+        self.networks = []
+
+    def inspect_networks(self, action):
+        output = (
+            "\n".join(f"{i:064x}" for i in range(len(self.networks)))
+            if action == "ls"
+            else "\n".join(json.dumps(row) for row in self.networks)
+        )
+        return SimpleNamespace(
+            stdout=output.encode(), stderr=b"", returncode=0
+        )
 
     def __call__(self, argv, **_kwargs):
         argv = list(argv)
         self.commands.append(argv)
+        if argv[:2] == ["docker", "network"]:
+            return self.inspect_networks(argv[2])
         if argv[:2] == ["docker", "ps"]:
             ids = b"" if self.legacy is None else self.legacy["Id"].encode()
             return SimpleNamespace(stdout=ids, stderr=b"", returncode=0)
@@ -54,7 +77,11 @@ class ComposeRunner:
         config = json.loads(path.read_text())
         command = argv[argv.index("-f") + 2 :]
         if command[0] == "ps":
-            return SimpleNamespace(stdout=b"[]", stderr=b"", returncode=0)
+            return SimpleNamespace(
+                stdout=b"" if "--quiet" in argv else b"[]",
+                stderr=b"",
+                returncode=0,
+            )
         if command[0] == "stop":
             self.entrance = False
         if command[0] == "up" and command[-1] == "quota-redis":
@@ -236,6 +263,119 @@ class PublicEntryUpdatesTests(unittest.TestCase):
             [marker.read_bytes() for marker in filenames],
             [b"preserved"] * len(filenames),
         )
+
+    def test_rollback_reseals_internal_only_native_entry_before_starting(self):
+        raw = self.use_native_profile()
+        render = updates.public_entry.render_public_entry
+
+        def legacy_render(config, **kwargs):
+            plan = render(config, **kwargs)
+            compose = plan["compose"]
+            del compose["services"]["public-edge"]["networks"][INGRESS]
+            del compose["networks"][INGRESS]
+            return plan
+
+        with (
+            patch.object(
+                updates.public_entry, "render_public_entry", legacy_render
+            ),
+            patch.object(updates, "_verify_publishing_bridge"),
+        ):
+            legacy = self.start_native()
+        markers = ("redis-data/quota.fixture", "antibot-data/requests.fixture")
+        for marker in markers:
+            (self.base / marker).write_bytes(b"retained")
+        updates._write(
+            self.base,
+            "pending.json",
+            {
+                "schema_version": 1,
+                "candidate": "e" * 64,
+                "previous": legacy["generation"],
+            },
+        )
+        self.runner.commands.clear()
+        with self.assertRaisesRegex(
+            updates.PublicEntryUpdateError, "^public_entry_profile_changed$"
+        ):
+            updates.rollback_public_entry(
+                self.config_path, **self.native_options()
+            )
+        self.assertEqual(self.runner.commands, [])
+
+        archive = self.root / "prior-entry"
+        self.base.rename(archive)
+        host.prepare_public_entry(self.config_path, None, None, None)
+        for directory in ("redis-data", "antibot-data"):
+            shutil.copytree(
+                archive / directory, self.base / directory, dirs_exist_ok=True
+            )
+        restored = self.start_native(reuse_stopped_state=True)
+        self.assertNotEqual(restored["generation"], legacy["generation"])
+        selected = json.loads(Path(restored["compose_file"]).read_text())
+        self.assertEqual(
+            selected["x-depositar-plan"]["native_gateway"]["subnet"],
+            raw["native_gateway_subnet"],
+        )
+        self.assertEqual(
+            selected["networks"][INGRESS]["ipam"]["config"],
+            [{"subnet": "10.253.250.64/28"}],
+        )
+        self.assertTrue(
+            all(
+                argv[argv.index("-f") + 1] == restored["compose_file"]
+                for argv in self.runner.commands
+                if "up" in argv
+            )
+        )
+        self.assertTrue(self.runner.entrance)
+        for marker in markers:
+            self.assertEqual((self.base / marker).read_bytes(), b"retained")
+
+    def test_existing_docker_network_overlap_refuses_to_stop_entry(self):
+        self.use_native_profile()
+        project = updates.public_entry.PROJECT
+        own = {
+            "name": f"{project}_{INGRESS}",
+            "driver": "bridge",
+            "scope": "local",
+            "internal": False,
+            "project": project,
+            "role": INGRESS,
+            "ipam": [{"Subnet": "10.253.250.64/28"}],
+        }
+        for row in (
+            {
+                **own,
+                "name": "another-project",
+                "ipam": [{"Subnet": "10.253.250.0/24"}],
+            },
+            {**own, "project": "another-project"},
+            {**own, "ipam": [{"Subnet": "10.253.250.80/28"}]},
+        ):
+            with self.subTest(row=row):
+                self.runner.networks = [row]
+                with self.assertRaisesRegex(
+                    updates.preflight.PublicEntryPreflightError,
+                    "^public_entry_backend_ingress_subnet_conflict$",
+                ):
+                    self.start_native()
+                self.assertFalse((self.base / "pending.json").exists())
+                self.assertFalse(
+                    any(
+                        "stop" in argv or "up" in argv
+                        for argv in self.runner.commands
+                    )
+                )
+        self.runner.networks = [
+            own,
+            {
+                **own,
+                "name": "another-project",
+                "ipam": [{"Subnet": "10.253.250.80/28"}],
+            },
+        ]
+        self.assertEqual(self.start_native()["status"], "public_entry_started")
 
     def test_native_entrance_neither_starts_nor_pins_a_website(self):
         raw = self.use_native_profile()
@@ -449,7 +589,9 @@ class PublicEntryUpdatesTests(unittest.TestCase):
         self.assertFalse((self.base / "pending.json").exists())
         self.assertEqual(sentinel.read_text(), "keep")
         redis_commands = [
-            call for call in self.runner.commands if call[-1] == "quota-redis"
+            call
+            for call in self.runner.commands
+            if call[-1] == "quota-redis" and "up" in call
         ]
         self.assertEqual(len(redis_commands), 2)
         self.assertTrue(
@@ -633,7 +775,9 @@ class PublicEntryUpdatesTests(unittest.TestCase):
         )
         self.assertEqual(sentinel.read_text(), "keep")
         redis_commands = [
-            call for call in self.runner.commands if call[-1] == "quota-redis"
+            call
+            for call in self.runner.commands
+            if call[-1] == "quota-redis" and "up" in call
         ]
         self.assertEqual(len(redis_commands), 2)
         self.assertTrue(
@@ -650,7 +794,10 @@ class PublicEntryUpdatesTests(unittest.TestCase):
 
         def response(body, mime):
             return SimpleNamespace(
-                status=200, read=lambda _limit: body, getheader=lambda *_: mime
+                status=200,
+                read=lambda limit: body[:limit],
+                getheader=lambda *_: mime,
+                close=lambda: None,
             )
 
         replies = [
@@ -662,7 +809,7 @@ class PublicEntryUpdatesTests(unittest.TestCase):
                 "text/html",
             ),
             response(b"body{}", "text/css"),
-            response(b"console.log(1)", "application/javascript"),
+            response(b" " * 300_000, "application/javascript"),
         ]
         with patch.object(updates.http.client, "HTTPConnection") as factory:
             connection = factory.return_value
@@ -683,14 +830,553 @@ class PublicEntryUpdatesTests(unittest.TestCase):
                     for call in connection.request.call_args_list
                 )
             )
-            connection.close.assert_called_once()
+            self.assertEqual(connection.close.call_count, 4)
         with patch.object(updates.http.client, "HTTPConnection") as factory:
             factory.return_value.getresponse.return_value = SimpleNamespace(
-                status=302, read=lambda _: b""
+                status=302, close=lambda: None
             )
             with self.assertRaisesRegex(ValueError, "http_acceptance_failed"):
                 updates._smoke(config)
             self.assertEqual(factory.return_value.request.call_count, 1)
+
+
+class ReadinessFailureTests(unittest.TestCase):
+    def test_http_transport_failures(self):
+        for error, check in (
+            (ConnectionRefusedError(), "connection_refused"),
+            (updates.SocketTimeout(), "timeout"),
+            (
+                updates.http.client.BadStatusLine("fixture data"),
+                "http_transport",
+            ),
+        ):
+            with self.subTest(check=check):
+                with patch.object(
+                    updates.http.client, "HTTPConnection"
+                ) as factory:
+                    factory.return_value.getresponse.side_effect = error
+                    with self.assertRaises(
+                        diagnostics.ReadinessError
+                    ) as caught:
+                        updates._http_check(
+                            factory.return_value,
+                            "public.test",
+                            "/healthz",
+                            "health",
+                        )
+                self.assertEqual(
+                    caught.exception.details(),
+                    {"probe": "health", "check": check, "http_status": None},
+                )
+
+    def test_rejected_content_has_fixed_check_and_bounded_reads(self):
+        oversized = b"x" * (updates.DOCUMENT_LIMIT + 1)
+        for probe, body, mime, check, bound in (
+            (
+                "health",
+                oversized,
+                "application/json",
+                "body_limit",
+                len(oversized),
+            ),
+            ("homepage", oversized, "text/html", "body_limit", len(oversized)),
+            ("js", b"", "application/javascript", "asset_empty", 1),
+            (
+                "css",
+                b"fixture",
+                "text/html; value=private",
+                "asset_mime",
+                None,
+            ),
+        ):
+            with self.subTest(probe=probe, check=check):
+                reader = unittest.mock.Mock(return_value=body)
+                response = SimpleNamespace(
+                    status=200, read=reader, getheader=lambda *_: mime
+                )
+                with self.assertRaises(diagnostics.ReadinessError) as caught:
+                    updates._read_probe(response, probe)
+                self.assertEqual(
+                    caught.exception.details(),
+                    {"probe": probe, "check": check, "http_status": 200},
+                )
+                if bound is None:
+                    reader.assert_not_called()
+                else:
+                    reader.assert_called_once_with(bound)
+
+    def test_health_and_homepage_must_have_the_expected_shape(self):
+        for check, validate, body in (
+            ("health_json", updates._verify_health, b'{"status":"error"}'),
+            ("health_json", updates._verify_health, b"not JSON"),
+            ("root_missing", updates._homepage_assets, b"<html>"),
+            (
+                "assets_missing",
+                updates._homepage_assets,
+                b'<div id="root"></div>',
+            ),
+        ):
+            with (
+                self.subTest(check=check),
+                self.assertRaises(diagnostics.ReadinessError) as caught,
+            ):
+                validate(body)
+            self.assertEqual(caught.exception.details()["check"], check)
+
+
+class DeploymentFailureTests(unittest.TestCase):
+    roles = (
+        "quota-redis",
+        "public-web",
+        "public-frontend",
+        "antibot",
+        "public-edge",
+        "public-entry",
+    )
+    generation = "a" * 64
+    private_text = "fixture-cookie-and-token-content"
+    private_fields = {
+        "token": "fixture-bearer-value",
+        "cookie": "fixture-session-value",
+        "headers": {"Authorization": "fixture-header-value"},
+        "body": "fixture-http-content",
+        "certificate": "fixture-certificate-content",
+    }
+    health_time_utc = "2026-12-07T12:00:00.123000+00:00"
+    cases = (
+        (
+            "stop_entrance",
+            "entrance_stop_failed",
+            ("public-edge", "public-entry"),
+        ),
+        ("start_redis", "compose_timeout", ("quota-redis",)),
+        (
+            "start_website",
+            "service_unhealthy",
+            ("public-web", "public-frontend"),
+        ),
+        (
+            "verify_website_backend",
+            "backend_recheck_failed",
+            ("public-web", "public-frontend"),
+        ),
+        ("start_edge", "service_start_failed", ("antibot", "public-edge")),
+        ("start_gateway", "service_start_failed", ("public-entry",)),
+        ("readiness", "readiness_failed", ("public-edge",)),
+        ("verify_snapshot", "integrity_recheck_failed", tuple(sorted(roles))),
+        ("write_active", "active_write_failed", ()),
+        ("remove_pending", "pending_remove_failed", ()),
+    )
+
+    def snapshot(self, root):
+        return {
+            "schema_version": 1,
+            "generation": self.generation,
+            "compose_file": str(root / "compose.json"),
+            "compose": {
+                "name": "entry-test",
+                "services": {
+                    role: {
+                        "ports": [
+                            {
+                                "target": 8080,
+                                "published": "18084",
+                                "host_ip": "127.0.0.1",
+                                "protocol": "tcp",
+                            }
+                        ]
+                        if role == "public-edge"
+                        else [],
+                    }
+                    for role in self.roles
+                },
+            },
+            "revision": "b" * 40,
+            "web_image": NEW,
+            "web_nginx_image": NEW_FRONT,
+        }
+
+    def inspect_rows(self, ids):
+        rows = [
+            {
+                "id": identifier,
+                "project": "entry-test",
+                "role": role,
+                "state": "running",
+                "exit_code": 0,
+                "health": "unhealthy"
+                if role == "public-frontend"
+                else "healthy",
+                "health_checks": [
+                    {
+                        "exit_code": 7,
+                        "finished_at_utc": "2026-12-07T12:00:00.123Z",
+                        "output": self.private_text,
+                    }
+                ],
+                "ports": {"8080/tcp": None} if role == "public-edge" else None,
+            }
+            for role, identifier in ids.items()
+        ]
+        return b"\n".join(json.dumps(row).encode() for row in rows)
+
+    def service_logs(self, argv, ids):
+        self.assertEqual(argv[2:-1], ["--timestamps", "--tail", "20"])
+        if argv[-1] == ids["antibot"]:
+            ready = {
+                "level": "INFO",
+                "msg": "listening",
+                **self.private_fields,
+            }
+            unknown = {**ready, "msg": self.private_text}
+            stdout = f"2026-12-07T12:00:00.123Z {json.dumps(unknown)}\n"
+            stderr = f"2026-12-07T12:00:00.123Z {json.dumps(ready)}\n"
+        elif argv[-1] == ids["public-edge"]:
+            stdout = (
+                "2026-12-07T12:00:08Z HTTP/1.1 503 "
+                f"{json.dumps(self.private_fields)}\n"
+            )
+            stderr = "".join(
+                f"2026-12-07T12:00:0{i}Z nginx: [emerg] bind() "
+                f"{self.private_text}\n"
+                for i in range(7)
+            )
+        elif argv[-1] == ids["public-web"]:
+            raise subprocess.TimeoutExpired(argv, 3, output=self.private_text)
+        else:
+            stdout, stderr = "", ""
+        return SimpleNamespace(
+            stdout=stdout.encode(), stderr=stderr.encode(), returncode=0
+        )
+
+    def runner(
+        self, root, stage, affected, *, cleanup_fails, before_write_fails
+    ):
+        ids = {
+            role: str(index + 1) * 64 for index, role in enumerate(self.roles)
+        }
+        observed = []
+        start_roles = affected if stage.startswith("start_") else ()
+
+        def run(argv, **_kwargs):
+            if argv[1] == "logs":
+                return self.service_logs(argv, ids)
+            if argv[1] == "inspect":
+                self.assertNotIn(".Output", argv[3])
+                return SimpleNamespace(
+                    stdout=self.inspect_rows(ids), stderr=b"", returncode=0
+                )
+            action = argv[argv.index("-f") + 2]
+            if action == "ps":
+                return SimpleNamespace(
+                    stdout="\n".join(ids.values()).encode(),
+                    stderr=b"",
+                    returncode=0,
+                )
+            if action == "rm":
+                if cleanup_fails:
+                    raise subprocess.CalledProcessError(
+                        5, argv, stderr=self.private_text
+                    )
+                self.assertEqual(
+                    set(argv[-len(self.roles) :]), set(self.roles)
+                )
+                ids.clear()
+            if action == "up" and start_roles == tuple(argv[-len(affected) :]):
+                self.fail_start(stage, argv)
+            if action == "stop":
+                self.observe_stop(
+                    root, stage, observed, argv, before_write_fails
+                )
+            return SimpleNamespace(stdout=b"", stderr=b"", returncode=0)
+
+        return run
+
+    def fail_start(self, stage, argv):
+        if stage == "start_redis":
+            raise subprocess.TimeoutExpired(
+                argv, 180, output=self.private_text
+            )
+        raise subprocess.CalledProcessError(17, argv, output=self.private_text)
+
+    def observe_stop(self, root, stage, observed, argv, before_write_fails):
+        observed.append("stop")
+        if len(observed) == 2:
+            if before_write_fails:
+                self.assertFalse((root / "last-failure.json").exists())
+                early = json.loads(sys.stderr.getvalue())
+                self.assertEqual(early["failed_stage"], stage)
+                self.assertEqual(
+                    early["receipt_writes"],
+                    {
+                        "before_cleanup": "failed",
+                        "after_cleanup": "pending",
+                    },
+                )
+                return
+            before = json.loads((root / "last-failure.json").read_text())
+            self.assertEqual(before["cleanup"], {"status": "pending"})
+            self.assertEqual(before["failed_stage"], stage)
+            self.assertEqual(
+                before["receipt_writes"],
+                {
+                    "before_cleanup": "succeeded",
+                    "after_cleanup": "pending",
+                },
+            )
+            edge = before["services_before_cleanup"]["public-edge"]
+            self.assertEqual(edge["port_mapping"], "missing")
+            self.assertEqual(
+                edge["logs"]["events"][-1]["event"], "nginx_bind_failed"
+            )
+        elif stage == "stop_entrance":
+            raise subprocess.CalledProcessError(
+                17, argv, stderr=self.private_text
+            )
+
+    def deploy(
+        self, root, stage, services, *, cleanup_fails=False, write_failures=()
+    ):
+        original_write = updates._write
+        writes = []
+
+        def write(directory, name, value):
+            if stage == "write_active" and name == "active.json":
+                raise PermissionError(errno.EACCES, self.private_text)
+            if name == "last-failure.json":
+                writes.append(name)
+                if len(writes) in write_failures:
+                    raise OSError(errno.EIO, self.private_text)
+            return original_write(directory, name, value)
+
+        def failure_on_second(failed_stage, error):
+            return [None, error if stage == failed_stage else None]
+
+        readiness = diagnostics.ReadinessError("health", "connection_refused")
+        with (
+            patch.object(
+                updates,
+                "_verify",
+                side_effect=failure_on_second(
+                    "verify_snapshot",
+                    updates.PublicEntryUpdateError(
+                        "public_entry_material_changed"
+                    ),
+                ),
+            ),
+            patch.object(updates, "_save_snapshot"),
+            patch.object(updates, "_write", side_effect=write),
+            patch.object(
+                updates,
+                "_remove",
+                wraps=updates._remove,
+                side_effect=PermissionError(errno.EACCES, self.private_text)
+                if stage == "remove_pending"
+                else None,
+            ),
+            patch.object(
+                updates.preflight,
+                "verify_bound_backend",
+                side_effect=failure_on_second(
+                    "verify_website_backend",
+                    updates.preflight.PublicEntryPreflightError(
+                        "public_entry_backend_key_changed"
+                    ),
+                ),
+            ),
+        ):
+            return updates._deploy(
+                None,
+                root,
+                self.snapshot(root),
+                None,
+                self.runner(
+                    root,
+                    stage,
+                    services,
+                    cleanup_fails=cleanup_fails,
+                    before_write_fails=1 in write_failures,
+                ),
+                None,
+                lambda _: self.smoke(stage, readiness),
+                bootstrap=True,
+            )
+
+    def smoke(self, stage, error):
+        if stage == "readiness":
+            raise error
+
+    def test_each_deployment_failure_is_recorded_before_cleanup(self):
+        for stage, reason, affected in self.cases:
+            with (
+                self.subTest(stage=stage),
+                tempfile.TemporaryDirectory() as tmp,
+            ):
+                root = Path(tmp)
+                report = self.deploy(root, stage, affected)
+                saved = json.loads((root / "last-failure.json").read_text())
+                self.assertEqual(report["status"], "deployment_failed")
+                self.assertEqual(report["failed_stage"], stage)
+                self.assertEqual(
+                    saved["reason_code"], "public_entry_" + reason
+                )
+                self.assertEqual(saved["affected_services"], list(affected))
+                self.assertEqual(
+                    saved["candidate_generation"], self.generation
+                )
+                self.assertEqual(saved["cleanup"]["remove"], "succeeded")
+                self.assertEqual(saved["cleanup"]["status"], "complete")
+                self.assertEqual(
+                    set(saved["cleanup"]["services"].values()), {"absent"}
+                )
+                self.assertEqual(saved["cleanup"]["still_running"], [])
+                rows = saved["services_before_cleanup"]
+                self.assertEqual(
+                    rows["public-edge"]["health_checks"],
+                    [
+                        {
+                            "exit_code": 7,
+                            "finished_at_utc": self.health_time_utc,
+                        }
+                    ],
+                )
+                self.assertEqual(
+                    rows["public-frontend"]["health"], "unhealthy"
+                )
+                self.assertGreaterEqual(saved["elapsed_ms"], 0)
+                self.assertNotIn(self.private_text, json.dumps(report))
+                self.assertEqual(
+                    saved["active_record"],
+                    "candidate" if stage == "remove_pending" else "absent",
+                )
+                self.assertEqual(saved["pending_record"], "candidate")
+                self.assertEqual(report["failure_receipt"], "complete")
+                self.assertEqual(
+                    saved["receipt_writes"],
+                    {
+                        "before_cleanup": "succeeded",
+                        "after_cleanup": "succeeded",
+                    },
+                )
+
+    def test_log_summary_only_persists_bounded_known_events(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            report = self.deploy(
+                root, "start_edge", ("antibot", "public-edge")
+            )
+            receipt = (root / "last-failure.json").read_text()
+        for label, secret in (
+            *self.private_fields.items(),
+            ("message", self.private_text),
+        ):
+            self.assertNotIn(label, receipt)
+            self.assertNotIn(str(secret), receipt)
+        rows = report["services_before_cleanup"]
+        self.assertEqual(
+            rows["public-edge"]["logs"],
+            {
+                "status": "captured",
+                "events": [
+                    {
+                        "event": "nginx_bind_failed",
+                        "at_utc": f"2026-12-07T12:00:0{i}+00:00",
+                    }
+                    for i in range(2, 7)
+                ],
+            },
+        )
+        self.assertEqual(
+            rows["antibot"]["logs"],
+            {
+                "status": "captured",
+                "events": [
+                    {"event": "anubis_ready", "at_utc": self.health_time_utc}
+                ],
+            },
+        )
+        self.assertEqual(
+            rows["public-web"]["logs"], {"status": "unavailable", "events": []}
+        )
+
+    def test_cleanup_still_runs_when_either_or_both_receipt_writes_fail(self):
+        for writes, status in (
+            ((1,), "after_cleanup"),
+            ((2,), "before_cleanup"),
+            ((1, 2), "unavailable"),
+        ):
+            with (
+                self.subTest(writes=writes),
+                tempfile.TemporaryDirectory() as tmp,
+                redirect_stderr(StringIO()) as error_output,
+            ):
+                root = Path(tmp)
+                report = self.deploy(
+                    root, "readiness", ("public-edge",), write_failures=writes
+                )
+                self.assertTrue(report["entrance_stop_requested"])
+                self.assertEqual(report["cleanup"]["status"], "complete")
+                self.assertEqual(report["cleanup"]["still_running"], [])
+                self.assertEqual(report["failure_receipt"], status)
+                self.assertEqual(
+                    report["receipt_writes"],
+                    {
+                        "before_cleanup": "failed"
+                        if 1 in writes
+                        else "succeeded",
+                        "after_cleanup": "failed"
+                        if 2 in writes
+                        else "succeeded",
+                    },
+                )
+                self.assertEqual(bool(error_output.getvalue()), 1 in writes)
+                self.assertNotIn(self.private_text, error_output.getvalue())
+                self.assert_saved_receipt(root, status)
+
+    def assert_saved_receipt(self, root, status):
+        receipt = root / "last-failure.json"
+        if status == "unavailable":
+            self.assertFalse(receipt.exists())
+        else:
+            saved = json.loads(receipt.read_text())
+            self.assertEqual(saved["failure_receipt"], status)
+            self.assertEqual(
+                saved["receipt_writes"],
+                {
+                    "before_cleanup": "failed"
+                    if status == "after_cleanup"
+                    else "succeeded",
+                    "after_cleanup": "succeeded"
+                    if status == "after_cleanup"
+                    else "pending",
+                },
+            )
+
+    def test_cleanup_failure_keeps_the_original_reason(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            report = self.deploy(
+                Path(tmp), "readiness", ("public-edge",), cleanup_fails=True
+            )
+        self.assertEqual(
+            report["reason_code"], "public_entry_readiness_failed"
+        )
+        self.assertEqual(
+            report["failure"],
+            {
+                "probe": "health",
+                "check": "connection_refused",
+                "http_status": None,
+            },
+        )
+        self.assertEqual(report["cleanup"]["remove"], "failed")
+        self.assertEqual(
+            report["cleanup"]["remove_failure"],
+            {"exit_code": 5, "timed_out": False},
+        )
+        self.assertEqual(
+            report["cleanup"]["still_running"], sorted(self.roles)
+        )
+        self.assertNotIn(self.private_text, json.dumps(report))
 
 
 class StandaloneGuestArchiveTests(unittest.TestCase):

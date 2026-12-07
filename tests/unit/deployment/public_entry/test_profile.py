@@ -52,6 +52,20 @@ class PublicEntryTests(unittest.TestCase):
     def plan(self):
         return edge.render_public_entry(self.config)
 
+    def test_ingress_ipam_uses_existing_configuration_without_new_fields(self):
+        self.assertEqual(
+            self.config.to_dict()["network_subnets"],
+            self.raw["network_subnets"],
+        )
+        self.assertEqual(
+            self.plan()["compose"]["networks"]["public-ingress"],
+            {
+                "driver": "bridge",
+                "internal": False,
+                "ipam": {"config": [{"subnet": "10.253.250.64/28"}]},
+            },
+        )
+
     def routes(self):
         return {
             route["id"]: route
@@ -545,28 +559,36 @@ class PublicEntryTests(unittest.TestCase):
             path.write_text("fixture\n")
             path.chmod(0o600)
         raw = self.anonymous_raw(
-            native_gateway_subnet="10.253.251.0/29",
+            native_gateway_subnet="10.253.250.80/29",
             native_gateway_tls=str(directory),
-            edge_tls_subnet="10.253.251.8/29",
+            edge_tls_subnet="10.253.250.96/29",
             trusted_proxy_cidrs=[],
         )
+        raw["network_subnets"] = {
+            **raw["network_subnets"],
+            "website": "10.253.250.64/28",
+        }
         config = edge.validate_public_entry_config(raw)
         with patch.object(edge.tls, "certificate_serial", return_value="AA"):
             plan = edge.render_public_entry(config)
         compose = plan["compose"]
         self.assertEqual(
             compose["services"]["public-edge"]["networks"]["edge-tls"],
-            {"ipv4_address": "10.253.251.11"},
+            {"ipv4_address": "10.253.250.99"},
+        )
+        self.assertEqual(
+            compose["networks"]["public-ingress"]["ipam"]["config"],
+            [{"subnet": "10.253.250.112/28"}],
         )
         self.assertNotIn(
             "edge-tls", compose["services"]["public-entry"]["networks"]
         )
         self.assertIn(
-            "set_real_ip_from 10.253.251.10/32;",
+            "set_real_ip_from 10.253.250.98/32;",
             plan["assets"]["antibot-nginx.conf"],
         )
         self.assertNotIn(
-            "10.253.251.10/32",
+            "10.253.250.98/32",
             plan["apisix_config"]["nginx_config"]["http"]["real_ip_from"],
         )
         for invalid in (
@@ -800,7 +822,10 @@ class PublicEntryTests(unittest.TestCase):
         compose = plan["compose"]
         self.assertEqual(
             compose["services"]["public-edge"]["networks"],
-            {"antibot-gateway": {"ipv4_address": "10.253.250.62"}},
+            {
+                "antibot-gateway": {"ipv4_address": "10.253.250.62"},
+                "public-ingress": {"gw_priority": 1},
+            },
         )
         self.assertEqual(
             compose["networks"]["antibot-gateway"]["ipam"]["config"],

@@ -18,6 +18,7 @@ import uuid
 
 from search.operations.deployment.public_entry.antibot import (
     ANUBIS_IMAGE,
+    INGRESS,
     NETWORK,
     pinned_edge,
     render_antibot,
@@ -222,6 +223,7 @@ class AntibotRuntimeTests(unittest.TestCase):
                 self.assertRegex(images[name], r"^sha256:[0-9a-f]{64}$")
             services = plan["services"]
             services["public-edge"].pop("ports")
+            services["public-edge"]["networks"].pop(INGRESS)
             services["public-edge"]["image"] = images["nginx"]
             services["antibot"]["image"] = images["anubis"]
             common = {

@@ -244,11 +244,31 @@ class WorkflowSyntaxTests(unittest.TestCase):
         for required in (
             "scripts/search-ci.sh",
             "scripts/ci/install-compose.sh",
+            "scripts/ci/install-test-engine.sh",
             "tests.unit.deployment.test_ci_compose_install",
             "tests.unit.deployment.test_ci_workflows",
         ):
             with self.subTest(required=required):
                 self.assertIn(required, suite)
+
+    def test_public_entry_regressions_install_engine_on_the_system_socket(
+        self,
+    ):
+        ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        jobs = SourcePackageWorkflowTests.jobs(ci)
+        install = "run: bash scripts/ci/install-test-engine.sh"
+        for job in (
+            "private-website-oss-policy",
+            "private-website-oss-gateway-b",
+        ):
+            self.assertLess(
+                jobs[job].index(install), jobs[job].index("id: website")
+            )
+        installer = (ROOT / "scripts/ci/install-test-engine.sh").read_text()
+        self.assertIn("engine_version=29.7.2", installer)
+        self.assertIn(
+            "docker -H unix:///var/run/docker.sock version", installer
+        )
 
 
 class SourcePackageWorkflowTests(unittest.TestCase):
