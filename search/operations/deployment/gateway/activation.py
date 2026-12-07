@@ -1143,18 +1143,19 @@ def _activate(
             authority_check()
             state_check()
             _require(
-                type(docker.calls) is int
-                and docker.max_commands == MAX_COMMANDS
-                and docker.max_commands - docker.calls >= REMAINING_COMMANDS,
-                "command_budget",
-            )
-            _require(
                 not any(
                     runtime_docker.project_inventory(
                         docker, composition.GATEWAY_PROJECT
                     )
                 ),
                 "existing_gateway_not_adopted",
+            )
+            network_pool.preflight(docker.call, native)
+            _require(
+                type(docker.calls) is int
+                and docker.max_commands == MAX_COMMANDS
+                and docker.max_commands - docker.calls >= REMAINING_COMMANDS,
+                "command_budget",
             )
             identity = {
                 **_identity(

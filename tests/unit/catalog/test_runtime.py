@@ -53,6 +53,7 @@ class CatalogRuntimeTests(unittest.TestCase):
 
     def prepare_backend(self):
         self.pool = NetworkCommands()
+        self.pool.mock_routes(self)
         self.fixture = backend_fixture.CatalogBackendTests()
         self.fixture.setUp()
         self.addCleanup(self.fixture.doCleanups)
@@ -946,6 +947,17 @@ class CatalogRuntimeTests(unittest.TestCase):
             self.volume.ownership,
         )
         self.assertTrue((self.root / "volume.json").is_file())
+
+    def test_corrected_network_pool_can_start_without_recovery(self):
+        with patch.dict(os.environ, {"DEPOSITARAI_NETWORK_POOL": "invalid"}):
+            with self.assertRaisesRegex(ValueError, "^network_pool_invalid$"):
+                self.start()
+        for record in ("start-started.json", "start-failure.json"):
+            self.assertFalse((self.root / record).exists())
+        with patch.dict(
+            os.environ, {"DEPOSITARAI_NETWORK_POOL": "10.254.0.0/24"}
+        ):
+            self.assertEqual("running", self.start()["status"])
 
     def test_completed_runtime_health_failure_only_observes_existing_services(
         self,

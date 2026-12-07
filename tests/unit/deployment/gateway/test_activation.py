@@ -537,6 +537,7 @@ class GatewayActivationTests(unittest.TestCase):
             activation.query, "verify_authority", side_effect=self.query
         ).start()
         self.pool = NetworkCommands()
+        self.pool.mock_routes(self)
         self.docker.call.side_effect = self.command
         self.docker.calls = 128 - activation.REMAINING_COMMANDS
         self.docker.max_commands = 128
@@ -764,9 +765,20 @@ class GatewayActivationTests(unittest.TestCase):
         self.assertNotIn("up", self.events)
         self.http.assert_not_called()
 
-    def test_native_collection_and_probe_keep_110_calls_and_six_volumes(
-        self,
-    ):
+    def test_corrected_network_pool_can_activate_without_recovery(self):
+        with mock.patch.dict(
+            os.environ, {"DEPOSITARAI_NETWORK_POOL": "invalid"}
+        ):
+            with self.assertRaisesRegex(ValueError, "^network_pool_invalid$"):
+                self.activate()
+        self.assertFalse((self.gateway_root / "activation").exists())
+        self.assertNotIn("up", self.events)
+        with mock.patch.dict(
+            os.environ, {"DEPOSITARAI_NETWORK_POOL": "10.254.0.0/24"}
+        ):
+            self.assertTrue(self.activate()["activation_performed"])
+
+    def test_native_collection_and_probe_fit_the_budget_with_six_volumes(self):
         self.native_call_budget()
 
     def test_changed_volume_metadata_blocks_before_gateway_intent_or_ports(
@@ -994,8 +1006,8 @@ class GatewayActivationTests(unittest.TestCase):
                 repo_root=self.root,
             )
         self.assertIs(result["active_changed"], True)
-        self.assertEqual(110, len(all_calls))
-        self.assertEqual(110, transports[0].calls)
+        self.assertEqual(112, len(all_calls))
+        self.assertEqual(len(all_calls), transports[0].calls)
         self.assertEqual(128, transports[0].max_commands)
         self.assertEqual(12, len(native.calls))
         self.assertEqual(4, self.events.count("routed-proof"))

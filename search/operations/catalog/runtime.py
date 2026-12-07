@@ -282,18 +282,13 @@ def _record_running(context, identity, images, overlay):
     return receipt
 
 
-def _start_services(context, plan, identity, images, staged):
+def _start_services(context, plan, identity, images, staged, docker_call):
     images = _prepare_start_images(context, plan, images, staged)
     overlay = _write_image_overlay(context, images)
     execution.load_images(
         context
     )  # Repeat immutable ID/source proof immediately before startup.
     volumes.ensure(context)
-
-    def docker_call(arguments):
-        return commands.command_output(
-            context["runner"], ["docker", *arguments]
-        )
 
     with network_pool.provision(docker_call, context["compose"]):
         _compose_up(context)
@@ -326,12 +321,22 @@ def start(config, plan, *, repo_root, runner=None, prebuilt_images=None):
             context
         ):
             raise RuntimeError("catalog_start_requires_explicit_recovery")
+
+        def docker_call(arguments):
+            return commands.command_output(
+                context["runner"], ["docker", *arguments]
+            )
+
+        network_pool.require_local_daemon(docker_call)
+        network_pool.preflight(docker_call, context["compose"])
         identity = execution.catalog_identity(context)
         execution.write_record(
             root, "start-started.json", {**identity, "status": "started"}
         )
         try:
-            return _start_services(context, plan, identity, images, staged)
+            return _start_services(
+                context, plan, identity, images, staged, docker_call
+            )
         except Exception as error:
             execution.write_record(
                 root,

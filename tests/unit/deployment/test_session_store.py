@@ -197,6 +197,7 @@ class SessionStoreTests(unittest.TestCase):
     def test_provision_is_product_owned_and_reuses_identity_and_password(self):
         rows, network = snapshot(self.root)
         pool = NetworkCommands()
+        pool.mock_routes(self)
         self.docker.call.side_effect = lambda args, **_options: pool.call(args)
         with (
             mock.patch.object(

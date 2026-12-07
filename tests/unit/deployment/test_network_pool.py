@@ -2,6 +2,7 @@
 
 from ipaddress import IPv4Network
 import os
+import subprocess
 import unittest
 from unittest.mock import patch
 
@@ -32,6 +33,7 @@ class NetworkPoolTests(unittest.TestCase):
         environment.start()
         self.addCleanup(environment.stop)
         self.docker = NetworkCommands()
+        self.routes = self.docker.mock_routes(self)
 
     def test_fresh_roles_get_repeatable_distinct_addresses_in_the_pool(self):
         plan = compose(
@@ -95,6 +97,31 @@ class NetworkPoolTests(unittest.TestCase):
                 self.fail("admitted exhausted pool")
         self.assertEqual(2, len(self.docker.rows))
 
+    def test_host_route_alone_reduces_capacity_and_blocks_both_allocations(
+        self,
+    ):
+        self.routes.return_value = [IPv4Network("10.254.0.0/24")]
+        self.assertEqual(
+            {"total": 4, "remaining": 0},
+            network_pool.capacity(self.docker.call)["product"],
+        )
+        for spec, code in (
+            (network("dynamic"), "network_pool_exhausted"),
+            (
+                network("fixed", subnet="10.254.0.0/28"),
+                "network_subnet_conflict",
+            ),
+        ):
+            with self.subTest(spec=spec):
+                with self.assertRaisesRegex(
+                    network_pool.NetworkPoolError, code
+                ):
+                    with network_pool.provision(
+                        self.docker.call, compose(owned=spec)
+                    ):
+                        self.fail("admitted a bridge overlapping a host route")
+        self.assertEqual({}, self.docker.rows)
+
     def test_concurrent_claim_is_closed_and_only_created_network_rolls_back(
         self,
     ):
@@ -140,3 +167,43 @@ class NetworkPoolTests(unittest.TestCase):
             network_pool.NetworkPoolError, "^network_pool_invalid$"
         ):
             network_pool.capacity(self.docker.call)
+
+    def test_capacity_discards_contained_and_duplicate_default_pools(self):
+        self.docker.defaults = [
+            {"Base": "172.30.0.0/17", "Size": 20},
+            {"Base": "172.30.0.0/16", "Size": 20},
+            {"Base": "172.30.0.0/16", "Size": 21},
+        ]
+        self.assertEqual(
+            {"total": 16, "remaining": 16},
+            network_pool.capacity(self.docker.call)["docker_default"],
+        )
+
+
+class HostRouteTests(unittest.TestCase):
+    def test_ipv4_route_query_excludes_only_the_default_destination(self):
+        result = subprocess.CompletedProcess(
+            [],
+            0,
+            b'[{"dst":"default"},{"dst":"0.0.0.0/0"},'
+            b'{"dst":"10.254.0.0/24"},{"dst":"10.254.1.2"}]',
+        )
+        with patch.object(
+            network_pool.subprocess, "run", return_value=result
+        ) as run:
+            self.assertEqual(
+                [IPv4Network("10.254.0.0/24"), IPv4Network("10.254.1.2/32")],
+                network_pool._host_routes(),
+            )
+        self.assertEqual(
+            ["ip", "-j", "-4", "route", "show", "table", "all"],
+            run.call_args.args[0],
+        )
+
+    def test_remote_docker_context_cannot_use_local_routes(self):
+        with self.assertRaisesRegex(
+            network_pool.NetworkPoolError, "^network_pool_inventory_failed$"
+        ):
+            network_pool.require_local_daemon(
+                lambda args: "ssh://example.test"
+            )

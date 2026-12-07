@@ -13,7 +13,14 @@ from search.operations.config import _BRIDGE_RANGES
 POOL_VARIABLE = "DEPOSITARAI_NETWORK_POOL"
 DEFAULT_POOL = "10.253.0.0/17"
 BRIDGE_PREFIX = 28
-LOW_CAPACITY = 4
+INFERENCE_BRIDGE_ROLES = ("inference", "ranking")
+_INITIAL_DYNAMIC_BRIDGES = (
+    "catalog-search-backend",
+    *INFERENCE_BRIDGE_ROLES,
+    "release-website",
+    "session-store-private",
+    "gateway-ingress-or-private",
+)
 _DOCKER_DEFAULTS = (
     ("172.17.0.0/16", 16),
     ("172.18.0.0/16", 16),
@@ -41,6 +48,12 @@ ERROR_CODES = frozenset(
 
 class NetworkPoolError(ValueError):
     """Closed Docker network diagnostics without host addresses or output."""
+
+
+def initial_dynamic_bridge_count():
+    """Count dynamic bridges for one catalog, inference, release and edge."""
+    # Native public mode uses fixed ingress and one dynamic private bridge.
+    return len(_INITIAL_DYNAMIC_BRIDGES)
 
 
 def product_pool():
@@ -75,7 +88,53 @@ def _default_pools(call):
             raise ValueError
         if base.version == 4:
             pools.append((base, size))
-    return pools
+    # Docker sorts by address and prefix length, preserving the first
+    # setting for identical bases and discarding contained bases.
+    distinct = []
+    for base, size in sorted(pools, key=lambda entry: entry[0]):
+        if not distinct or not base.overlaps(distinct[-1][0]):
+            distinct.append((base, size))
+    return distinct
+
+
+def require_local_daemon(call):
+    """Require the Docker client's effective endpoint to be a Unix socket."""
+    try:
+        raw = call(
+            [
+                "context",
+                "inspect",
+                "--format",
+                "{{.Endpoints.docker.Host}}",
+            ]
+        )
+        host = raw.decode("ascii") if isinstance(raw, bytes) else raw
+        if type(host) is str and host.strip().startswith("unix:///"):
+            return
+    except (OSError, ValueError, TypeError, subprocess.SubprocessError):
+        pass
+    raise NetworkPoolError("network_pool_inventory_failed")
+
+
+def _host_routes():
+    """Read IPv4 destinations on the Linux host running the local daemon."""
+    result = subprocess.run(
+        ["ip", "-j", "-4", "route", "show", "table", "all"],
+        check=True,
+        capture_output=True,
+        timeout=10,
+        stdin=subprocess.DEVNULL,
+    )
+    if len(result.stdout) > 4 * 1024**2:
+        raise ValueError
+    rows = json.loads(result.stdout)
+    if type(rows) is not list:
+        raise ValueError
+    return [
+        IPv4Network(destination)
+        for row in rows
+        if (destination := row["dst"]) not in {"default", "0.0.0.0/0"}
+    ]
 
 
 def _inspect(call, references):
@@ -105,9 +164,9 @@ def _inventory(call):
         for row in rows
         for spec in row["ipam"] or []
     ]
-    return {row["name"] for row in rows}, [
-        subnet for subnet in subnets if subnet.version == 4
-    ]
+    occupied = [subnet for subnet in subnets if subnet.version == 4]
+    occupied.extend(_host_routes())
+    return {row["name"] for row in rows}, occupied
 
 
 def _observe(call):
@@ -150,7 +209,7 @@ def _capacity(pool, prefix, occupied):
 
 
 def capacity(call):
-    """Count unoccupied IPv4 blocks using only Docker's network metadata."""
+    """Count IPv4 blocks available after Docker networks and host routes."""
     pool = product_pool()
     defaults, (_, occupied) = _observe(call)
     _pool_separate(pool, defaults)
@@ -199,6 +258,14 @@ def _planned(compose, pool, inventory):
         occupied.append(subnet)
         networks[role] = policy, {"subnet": str(subnet)}
     return networks
+
+
+def preflight(call, compose):
+    """Validate settings and plan every fresh bridge without writing."""
+    pool = product_pool()
+    defaults, inventory = _observe(call)
+    _pool_separate(pool, defaults)
+    return _planned(compose, pool, inventory)
 
 
 def _create_args(project, role, policy, ipam):
@@ -261,10 +328,7 @@ def provision(call, compose):
     IPAM out of the sealed plans lets older checkouts use the same networks
     during a gateway rollback and verify a running shared inference slot.
     """
-    pool = product_pool()
-    defaults, inventory = _observe(call)
-    _pool_separate(pool, defaults)
-    planned = _planned(compose, pool, inventory)
+    planned = preflight(call, compose)
     created = {}
     try:
         for role, (policy, ipam) in planned.items():

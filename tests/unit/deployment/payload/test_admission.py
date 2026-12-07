@@ -118,6 +118,7 @@ class RestoreAdmissionTests(PayloadCase):
     def setUp(self):
         super().setUp()
         self.daemon = FakeDaemon(self.payload)
+        self.daemon.pool.mock_routes(self)
         self.host = FakeRunner()
         self.host.revision = self.payload.revision
         server = socket.socket(socket.AF_UNIX)
@@ -260,7 +261,12 @@ class RestoreAdmissionTests(PayloadCase):
         self.assertTrue(
             all(
                 argv[0] in {"info", "version", "compose", "image"}
-                or argv[:2] in (["network", "ls"], ["network", "inspect"])
+                or argv[:2]
+                in (
+                    ["network", "ls"],
+                    ["network", "inspect"],
+                    ["context", "inspect"],
+                )
                 for argv in self.daemon.calls
             )
         )

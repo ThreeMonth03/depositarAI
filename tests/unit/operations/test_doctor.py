@@ -112,6 +112,7 @@ class ProductDoctorTests(unittest.TestCase):
             repo_root=self.repo,
         )
         self.runner = FakeRunner()
+        self.runner.pool.mock_routes(self)
         for name in ("_api_models", "_embedding_model", "_reranker_model"):
             patcher = mock.patch.object(doctor, name)
             self.addCleanup(patcher.stop)
@@ -201,6 +202,22 @@ class ProductDoctorTests(unittest.TestCase):
                     "state_storage_network_filesystem", warning["code"]
                 )
                 self.assertEqual(filesystem, warning["storage"]["filesystem"])
+
+    def test_network_pool_warns_when_first_install_is_one_bridge_short(self):
+        self.runner.pool.defaults = [{"Base": "172.30.0.0/17", "Size": 20}]
+        self.runner.pool.add("used-first", "172.30.0.0/19")
+        for remaining, status in ((6, "ok"), (5, "warning")):
+            with self.subTest(remaining=remaining):
+                report = self.run_doctor()
+                self.assertEqual(
+                    remaining,
+                    report["network_pools"]["docker_default"]["remaining"],
+                )
+                checks = {check["name"]: check for check in report["checks"]}
+                self.assertEqual(
+                    status, checks["docker_default_network_pool"]["status"]
+                )
+                self.runner.pool.add("used-next", "172.30.32.0/20")
 
     def test_root_is_rejected_before_any_command(self):
         result = doctor.run_doctor(self.config, runner=self.runner, uid=0)
@@ -467,6 +484,7 @@ class ProductDoctorTests(unittest.TestCase):
                 "git",
                 "git",
                 "docker version",
+                "docker context",
                 "docker info",
                 "docker network",
                 "docker info",

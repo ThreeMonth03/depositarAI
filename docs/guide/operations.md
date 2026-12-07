@@ -42,18 +42,21 @@ python3 scripts/depositarai.py --config "$product_config" doctor --deep
 
 新建的 catalog、inference、release、session store 和 gateway 私有 bridge 從產品
 位址池分配 /28。需要自訂時，在啟動產品 CLI 或執行 `doctor` 的環境設定
-`DEPOSITARAI_NETWORK_POOL`，使用一段 /16 至 /28 的私有 IPv4 CIDR。應預留一段
-獨立的主機路由範圍，與 Docker 的預設池及公開入口預留的固定網段分開。gateway
+`DEPOSITARAI_NETWORK_POOL`，使用一段 /16 至 /28 的私有 IPv4 CIDR。預留一段
+與主機路由、Docker 預設池及公開入口固定網段分開的範圍。gateway
 已設定的固定 ingress 仍使用原設定。分配順序由 bridge 名稱與當下占用量決定。
 已有的 bridge 保留原網段，直至正常退役。
 
 `doctor` 的 `network_pools` 列出 `docker_default` 和 `product` 的
-`total`、`remaining`。數字來自 Docker 回報的位址池與現有 IPv4 網路，未計入 Docker
-可能因主機路由而略過的網段。剩下四段以內會出現 `network_pool_low_capacity` 警告。
+`total`、`remaining`。在 Docker daemon 所在的 Linux 主機執行產品 CLI，需有
+`ip` 指令可讀取 IPv4 路由。容量計算與配置共用現有 Docker 網路及主機路由，
+略過預設路由，並依 Docker 的規則去除重疊的預設池。當剩餘段數不足以完整初裝
+（目前需要六段）時，會出現 `network_pool_low_capacity` 警告。
 新建 bridge 時，固定網段重疊或名稱已被占用會回報 `network_subnet_conflict`，
 可選網段耗盡會回報 `network_pool_exhausted`。設定與 Docker 預設池有重疊時回報
-`network_pool_invalid`。Docker 無法提供網路清單時回報 `network_pool_inventory_failed`，
+`network_pool_invalid`。無法盤點 Docker 網路或主機路由時回報 `network_pool_inventory_failed`，
 其他建立錯誤回報 `network_create_failed`。使用正常退役流程釋放已不用的 bridge。
+首次啟動 catalog 或 gateway 時，若位址池或配置預檢失敗，可修正後直接重試。
 
 ### 預先同步到本機 Docker volume（網站繼續服務）
 

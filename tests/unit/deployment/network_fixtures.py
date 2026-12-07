@@ -3,6 +3,7 @@
 from hashlib import sha256
 from ipaddress import ip_network
 import json
+from unittest.mock import patch
 
 from search.operations.shared import network_pool
 
@@ -12,6 +13,11 @@ class NetworkCommands:
         self.defaults = defaults
         self.rows = {}
         self.fail_create = None
+
+    def mock_routes(self, case):
+        routes = patch.object(network_pool, "_host_routes", return_value=[])
+        case.addCleanup(routes.stop)
+        return routes.start()
 
     def add(self, name, subnet):
         identifier = sha256(name.encode()).hexdigest()
@@ -23,6 +29,8 @@ class NetworkCommands:
         return identifier
 
     def call(self, args):
+        if args[:2] == ["context", "inspect"]:
+            return "unix:///var/run/docker.sock"
         if args == ["info", "--format", "{{json .DefaultAddressPools}}"]:
             return json.dumps(self.defaults)
         if args == ["network", "ls", "--quiet", "--no-trunc"]:

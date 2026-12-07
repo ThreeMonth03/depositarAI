@@ -298,18 +298,21 @@ def _check(report, name, action, success="ok"):
 
 
 def _network_capacity(report, runner):
+    def docker_call(args):
+        return _command(runner, ["docker", *args])
+
     try:
-        pools = network_pool.capacity(
-            lambda args: _command(runner, ["docker", *args])
-        )
+        network_pool.require_local_daemon(docker_call)
+        pools = network_pool.capacity(docker_call)
     except network_pool.NetworkPoolError as error:
         report["checks"].append(
             {"name": "network_pools", "status": "warning", "code": str(error)}
         )
         return
     report["network_pools"] = pools
+    needed = network_pool.initial_dynamic_bridge_count()
     for name, capacity in pools.items():
-        low = capacity["remaining"] <= network_pool.LOW_CAPACITY
+        low = capacity["remaining"] < needed
         report["checks"].append(
             {
                 "name": name + "_network_pool",
