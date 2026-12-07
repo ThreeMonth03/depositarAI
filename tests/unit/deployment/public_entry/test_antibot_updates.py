@@ -16,7 +16,7 @@ ANTIBOT_ASSETS = frozenset(
         "antibot-nginx.conf",
         "antibot-errors.conf",
         "antibot-policy.yaml",
-        "antibot-request-headers.js",
+        "antibot-request.js",
     }
 )
 

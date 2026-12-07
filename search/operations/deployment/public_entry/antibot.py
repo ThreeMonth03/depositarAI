@@ -30,49 +30,6 @@ NETWORK = "antibot-gateway"
 INGRESS = "public-ingress"
 
 
-def _maintenance(template):
-    # Read the selector before dispatching any public request to Anubis.
-    return template.replace(
-        "http {\n",
-        f"""http {{
-    map $uri $public_entry_open {{
-        volatile;
-        /healthz /etc/nginx/nginx.conf;
-        /_edge_healthz /etc/nginx/nginx.conf;
-        /_entry_maintenance_json /etc/nginx/nginx.conf;
-        /_entry_maintenance_html /etc/nginx/nginx.conf;
-        default {modes.OPEN_FILE};
-    }}
-    map $uri $public_entry_maintenance {{
-        ~^/api(?:/|$) /_entry_maintenance_json;
-        default /_entry_maintenance_html;
-    }}
-""",
-        1,
-    ).replace(
-        "        location = /_edge_healthz {",
-        f"""        error_page 430 = $public_entry_maintenance;
-        if (!-f $public_entry_open) {{ return 430; }}
-
-        location = /_entry_maintenance_json {{
-            internal;
-            default_type application/json;
-            return 503 '{{"error":{{"code":"{modes.MAINTENANCE_CODE}"}}}}';
-        }}
-        location = /_entry_maintenance_html {{
-            internal;
-            default_type 'text/html; charset=utf-8';
-            return 503 '<!doctype html><html lang="zh-Hant">
-<meta charset="utf-8"><meta name="viewport" content="width=device-width">
-<title>搜尋服務維護中</title>
-<main {modes.MAINTENANCE_MARKER.decode("ascii")}>
-<h1>搜尋服務維護中</h1><p>請稍後重新載入此頁。</p></main></html>';
-        }}
-        location = /_edge_healthz {{""",
-        1,
-    )
-
-
 def pinned_edge(subnet):
     """Return the dynamic range and the edge's fixed address in ``subnet``.
 
@@ -163,11 +120,15 @@ def render_antibot(config, *, uid=None, gid=None):
         "    set_real_ip_from " + cidr + ";" for cidr in proxy_sources
     )
     template = (ASSET_ROOT / "nginx.conf.template").read_text(encoding="utf-8")
+    mode_enabled = bool(getattr(config, "tightened_quotas", None))
     for key, value in {
         "HOST": origin.hostname,
         "AUTHORITY": origin.netloc,
         "PORT": str(origin.port or 443),
         "TRUSTED_PROXIES": trusted,
+        "MODE_OPEN": modes.OPEN_FILE if mode_enabled else "",
+        "MAINTENANCE_CODE": modes.MAINTENANCE_CODE,
+        "MAINTENANCE_MARKER": modes.MAINTENANCE_MARKER.decode("ascii"),
     }.items():
         template = template.replace("@@" + key + "@@", value)
     root = config.state_root / "public-entry"
@@ -192,9 +153,9 @@ def render_antibot(config, *, uid=None, gid=None):
             "antibot-errors.conf": (ASSET_ROOT / "errors.conf").read_text(
                 encoding="utf-8"
             ),
-            "antibot-request-headers.js": (
-                ASSET_ROOT / "request-headers.js"
-            ).read_text(encoding="utf-8"),
+            "antibot-request.js": (ASSET_ROOT / "request.js").read_text(
+                encoding="utf-8"
+            ),
             "antibot-policy.yaml": (ASSET_ROOT / "policy.json").read_text(
                 encoding="utf-8"
             ),
@@ -224,8 +185,8 @@ def render_antibot(config, *, uid=None, gid=None):
                         "/etc/nginx/antibot-errors.conf",
                     ),
                     _mount(
-                        root / "antibot-request-headers.js",
-                        "/etc/nginx/antibot-request-headers.js",
+                        root / "antibot-request.js",
+                        "/etc/nginx/antibot-request.js",
                     ),
                 ],
                 "ports": [
@@ -312,12 +273,9 @@ def render_antibot(config, *, uid=None, gid=None):
     }
     if getattr(config, "native_gateway_tls", None) is not None:
         _native_antibot(config, result)
-    if getattr(config, "tightened_quotas", None):
+    if mode_enabled:
         edge = result["services"]["public-edge"]
         edge["volumes"].append(
             _mount(config.state_root / modes.STATE_DIRECTORY, modes.MOUNT)
-        )
-        result["assets"]["antibot-nginx.conf"] = _maintenance(
-            result["assets"]["antibot-nginx.conf"]
         )
     return result

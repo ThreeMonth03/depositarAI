@@ -1383,8 +1383,9 @@ curl --cacert "$office_ca" -fsS -D - -o /dev/null "$public_origin/healthz"
 | origin、直連 VM | 504 | `gateway_timeout` | 無 |
 | SSH 反向轉送 VM | 503 | `service_unavailable` | 無 |
 
-防爬入口將本地的 500、502、503、504 統一回成 503。維護模式的網頁回 503 HTML，
-同樣套用安全標頭與 `no-store`。上述回應的 JSON 頂層只含
+防爬入口將本地的 500、502、503、504 統一回成 503。HTTP 速率與連線預算先於
+維護回應和防爬驗證，超額請求仍回 429。維護模式的網頁回 503 HTML，同樣套用
+安全標頭與 `no-store`。上述回應的 JSON 頂層只含
 `error`。防爬入口加上 `Content-Type: application/json`、`Cache-Control: no-store`、
 `X-Content-Type-Options`、`X-Frame-Options`、`Referrer-Policy`，只在本地 429
 加 `Retry-After`。origin 與 VM 的 HTTPS 政策統一這些安全與快取標頭，再加上
@@ -1406,6 +1407,8 @@ curl --cacert "$office_ca" -fsS -D - -o /dev/null "$public_origin/healthz"
 
 Nginx 用 5 秒的完整標頭期限和 64 個原始欄位的上限，在重建轉送標頭前拒絕
 超額或重複的單值欄位。內容讀寫的 5 秒閒置計時器適用於兩次操作的間隔。
+HTTPS 停止送出後，外層 TCP 轉送可能仍有資料等待用戶端讀取，這些連線由
+150 秒的 TCP 閒置時限回收。
 第一跳的來源與全站連線預算與大小上限共同限制一個來源能占用的資源。公開流量
 最多使用共用 BFF 准入和普通搜尋各自的未保留容量，API 另保留一個私有排隊位置。
 GPU 搜尋依既有單槽設定逐一執行，空出後優先接手等待中的私有搜尋。測試站驗收

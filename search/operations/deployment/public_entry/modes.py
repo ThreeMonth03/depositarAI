@@ -15,7 +15,8 @@ MODES = ("normal", "tightened", "maintenance")
 SELECTIONS = (*MODES, "status", "previous")
 STATE_DIRECTORY = "public-entry-mode"
 ENABLED_MARKER = ".public-entry-modes-enabled"
-MOUNT = "/run/public-entry-mode"
+# The native gateway rejects arbitrary mounts inside /run.
+MOUNT = "/etc/depositar-public-entry-mode"
 OPEN_FILE = MOUNT + "/current/open"
 MAINTENANCE_CODE = "public_entry_maintenance"
 MAINTENANCE_MARKER = b'data-public-entry-mode="maintenance"'

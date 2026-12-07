@@ -4,8 +4,9 @@ pid /tmp/nginx.pid;
 error_log /dev/stderr crit;
 events { worker_connections 256; }
 http {
-    js_import headers from /etc/nginx/antibot-request-headers.js;
-    js_set $entry_invalid_headers headers.invalid;
+    js_import entry from /etc/nginx/antibot-request.js;
+    js_set $entry_invalid_headers entry.invalid;
+    js_set $entry_destination entry.destination;
     access_log off;
     server_tokens off;
     client_max_body_size 4k;
@@ -29,7 +30,11 @@ http {
     real_ip_recursive off;
 @@TRUSTED_PROXIES@@
     limit_req_zone $binary_remote_addr zone=entry_ip:1m rate=20r/s;
-    limit_req_zone $binary_remote_addr zone=expensive_ip:1m rate=2r/s;
+    map $entry_route $entry_expensive_source {
+        default '';
+        @search $binary_remote_addr;
+    }
+    limit_req_zone $entry_expensive_source zone=expensive_ip:1m rate=2r/s;
     limit_req_zone $server_name zone=entry_global:1m rate=100r/s;
     limit_conn_zone $binary_remote_addr zone=connections_ip:1m;
     limit_conn_zone $server_name zone=connections_global:1m;
@@ -39,6 +44,29 @@ http {
         "~^(200|206|304):/assets/[^:]+:public, max-age=31536000, immutable:$" $upstream_http_cache_control;
     }
 
+    map "$request_method:$uri" $entry_route {
+        default @gateway;
+        ~^POST:/api/(?:session|turn|overview)$ @search;
+        ~^[^:]+:/api/(?:turn|overview)$ @method_not_allowed;
+        ~^[^:]+:/api/access$ @access;
+        ~^[^:]+:/verify$ $entry_verify_route;
+        ~^[^:]+:/\.within\.website/x/cmd/anubis/api/pass-challenge$ $entry_anubis_route;
+        "~^[^:]+:/\.within\.website/x/cmd/anubis/static/(?:img/(?:happy|pensive|reject)\.webp|js/(?:main\.mjs|worker/sha256\.mjs)|locales/[A-Za-z0-9_-]+\.json)$" $entry_anubis_route;
+        "~^[^:]+:/\.within\.website/x/xess/(?:xess(?:\.min)?\.css|static/(?:geist|iosevka-curly|podkova)\.woff2)$" $entry_anubis_route;
+        ~^[^:]+:/\.within\.website/ @not_found;
+    }
+    map $request_method $entry_verify_route {
+        default @method_not_allowed;
+        GET @verify;
+    }
+    map $request_method $entry_anubis_route {
+        default @method_not_allowed;
+        GET @anubis;
+    }
+    map $uri $entry_maintenance {
+        ~^/api(?:/|$) @maintenance_json;
+        default @maintenance_html;
+    }
     map $proxy_host $entry_authorization {
         volatile;
         default '';
@@ -76,12 +104,14 @@ http {
         listen 8080;
         server_name @@HOST@@;
         set $entry_retry_after '';
+        set $entry_open '@@MODE_OPEN@@';
         if ($http_host != '@@AUTHORITY@@') {
             return 421 '{"error":{"code":"misdirected_request"}}';
         }
         if ($entry_invalid_headers = 1) { return 400; }
         limit_req zone=entry_ip burst=40 nodelay;
         limit_req zone=entry_global burst=100 nodelay;
+        limit_req zone=expensive_ip burst=6 nodelay;
         limit_req_status 429;
         limit_conn connections_ip 12;
         limit_conn connections_global 16;
@@ -146,69 +176,38 @@ http {
             proxy_pass_request_body off;
             proxy_pass $antibot/.within.website/x/cmd/anubis/api/check;
         }
-        location = /verify {
-            if ($request_method != GET) { return 405; }
+        location = /healthz { proxy_pass $gateway; }
+        location / {
+            # Evaluate the selector in precontent, after HTTP admission.
+            # A named location preserves the original URI, method and body.
+            root /;
+            try_files "" $entry_destination;
+        }
+        location @maintenance_json {
+            return 503 '{"error":{"code":"@@MAINTENANCE_CODE@@"}}';
+        }
+        location @maintenance_html {
+            default_type 'text/html; charset=utf-8';
+            return 503 '<!doctype html><html lang="zh-Hant">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>搜尋服務維護中</title>
+<main @@MAINTENANCE_MARKER@@>
+<h1>搜尋服務維護中</h1><p>請稍後重新載入此頁。</p></main></html>';
+        }
+        location @verify {
             # The target is fixed. User query parameters never choose a redirect.
             proxy_pass $antibot/?redir=/;
         }
-        location = /.within.website/x/cmd/anubis/api/pass-challenge {
-            if ($request_method != GET) { return 405; }
-            proxy_pass $antibot$uri$is_args$args;
-        }
-        # Assets referenced by the pinned challenge page, its JS and CSS.
-        location ~ "^/\.within\.website/x/cmd/anubis/static/(?:img/(?:happy|pensive|reject)\.webp|js/(?:main\.mjs|worker/sha256\.mjs)|locales/[A-Za-z0-9_-]+\.json)$" {
-            if ($request_method != GET) { return 405; }
-            proxy_pass $antibot$uri$is_args$args;
-        }
-        location ~ "^/\.within\.website/x/xess/(?:xess(?:\.min)?\.css|static/(?:geist|iosevka-curly|podkova)\.woff2)$" {
-            if ($request_method != GET) { return 405; }
-            proxy_pass $antibot$uri$is_args$args;
-        }
-        location /.within.website/ { return 404; }
-        location = /api/session {
-            # Deleting one's own session remains possible after challenge expiry.
-            recursive_error_pages on;
-            include /etc/nginx/antibot-errors.conf;
-            error_page 418 = @session_create;
-            if ($request_method = POST) { return 418; }
-            proxy_pass $gateway;
-        }
-        location @session_create {
-            # Allow auth denial handling after the method dispatch above.
-            # Keep this local: the JSON error locations must not recurse.
-            recursive_error_pages on;
-            include /etc/nginx/antibot-errors.conf;
-            limit_req zone=entry_ip burst=40 nodelay;
-            limit_req zone=entry_global burst=100 nodelay;
-            limit_req zone=expensive_ip burst=6 nodelay;
-            auth_request /_antibot_check;
+        location @anubis { proxy_pass $antibot$uri$is_args$args; }
+        location @method_not_allowed { return 405; }
+        location @search {
             error_page 401 403 = @challenge_required;
+            include /etc/nginx/antibot-errors.conf;
+            auth_request /_antibot_check;
             auth_request_set $depositar_challenge $depositar_challenge_pass;
             proxy_pass $gateway;
         }
-        location = /api/turn {
-            if ($request_method != POST) { return 405; }
-            limit_req zone=entry_ip burst=40 nodelay;
-            limit_req zone=entry_global burst=100 nodelay;
-            limit_req zone=expensive_ip burst=6 nodelay;
-            auth_request /_antibot_check;
-            include /etc/nginx/antibot-errors.conf;
-            error_page 401 403 = @challenge_required;
-            auth_request_set $depositar_challenge $depositar_challenge_pass;
-            proxy_pass $gateway;
-        }
-        location = /api/overview {
-            if ($request_method != POST) { return 405; }
-            limit_req zone=entry_ip burst=40 nodelay;
-            limit_req zone=entry_global burst=100 nodelay;
-            limit_req zone=expensive_ip burst=6 nodelay;
-            auth_request /_antibot_check;
-            include /etc/nginx/antibot-errors.conf;
-            error_page 401 403 = @challenge_required;
-            auth_request_set $depositar_challenge $depositar_challenge_pass;
-            proxy_pass $gateway;
-        }
-        location = /api/access {
+        location @access {
             # A first visit takes its guest identity from a passed challenge.
             # Without one, the gateway still answers from an existing guest
             # cookie or asks for the challenge in JSON.
@@ -224,7 +223,7 @@ http {
             set $depositar_challenge '';
             proxy_pass $gateway;
         }
-        location / { proxy_pass $gateway; }
+        location @gateway { proxy_pass $gateway; }
         location @challenge_required {
             return 403 '{"error":{"code":"challenge_required","verification_path":"/verify"}}';
         }

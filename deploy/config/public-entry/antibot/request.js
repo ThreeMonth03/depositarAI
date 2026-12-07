@@ -1,3 +1,5 @@
+import fs from "fs";
+
 const singletons = [
     "authorization",
     "content-encoding",
@@ -30,4 +32,20 @@ function invalid(request) {
     return "0";
 }
 
-export default { invalid };
+function destination(request) {
+    const open = request.variables.entry_open;
+    if (open && !isOpen(open)) {
+        return request.variables.entry_maintenance;
+    }
+    return request.variables.entry_route;
+}
+
+function isOpen(path) {
+    try {
+        return fs.statSync(path).isFile();
+    } catch (error) {
+        return false;
+    }
+}
+
+export default { destination, invalid };

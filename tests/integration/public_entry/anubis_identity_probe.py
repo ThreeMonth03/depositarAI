@@ -380,9 +380,29 @@ def _office_local_denial_and_limit():
             {"code": "challenge_required", "verification_path": "/verify"},
             hsts=True,
         )
-    # These unauthenticated requests cannot reach the API or spend quota.
+    _office_expensive_limit(source="client-a", before_limit=403)
+
+
+def _office_maintenance_limit():
+    source = "client-b"
+    with _request("GET", "/verify", source=source) as response:
+        assert response.status == 503
+        assert response.headers.get_content_type() == "text/html"
+        assert_response_policy(response.headers, hsts=True, challenge=True)
+        assert b'data-public-entry-mode="maintenance"' in response.read()
+    with _request("POST", "/api/turn", source=source) as response:
+        assert_local_error(
+            response, 503, {"code": "public_entry_maintenance"}, hsts=True
+        )
+    with _request("GET", "/healthz", source=source) as response:
+        assert response.status == 200
+        assert json.load(response) == {"status": "ok"}
+    _office_expensive_limit(source=source, before_limit=503)
+
+
+def _office_expensive_limit(*, source, before_limit):
     for _ in range(14):
-        with _request("POST", "/api/turn") as response:
+        with _request("POST", "/api/turn", source=source) as response:
             if response.status == 429:
                 assert_local_error(
                     response,
@@ -391,7 +411,7 @@ def _office_local_denial_and_limit():
                     hsts=True,
                 )
                 return
-            assert response.status == 403, response.status
+            assert response.status == before_limit, response.status
             response.read()
     raise AssertionError("entry did not apply its expensive-request limit")
 
@@ -516,6 +536,9 @@ if __name__ == "__main__":
     elif sys.argv[1] == "office-local-denial-and-limit":
         OFFICE_TLS = True
         _office_local_denial_and_limit()
+    elif sys.argv[1] == "office-maintenance-limit":
+        OFFICE_TLS = True
+        _office_maintenance_limit()
     elif sys.argv[1] == "office-unavailable":
         OFFICE_TLS = True
         _office_unavailable(sys.argv[2])
