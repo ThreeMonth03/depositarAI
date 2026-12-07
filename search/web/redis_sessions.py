@@ -15,6 +15,7 @@ from redis.retry import Retry
 
 from search.api.conversation.contract import (
     MAX_FORMAT_VALUES,
+    ClarificationOptions,
     ConditionChoice,
     OverviewRequest,
     SearchState,
@@ -36,6 +37,7 @@ from search.web.sessions import CommittedTurn, Session, SessionError, Sessions
 
 KEY_PREFIX = "depositar:session:"
 SCHEMA = 2
+CHOICE_SCHEMA = 3
 SNAPSHOT_QUEUE = KEY_PREFIX + "snapshots"
 # A single durable allocator keeps reset and session creation ordered. Each
 # live session's generation has the same expiry as its session record.
@@ -188,6 +190,9 @@ class _Record(_RecordIdentity):
     schema_version: int
     state: SearchState
     pending: str | None = Field(max_length=512)
+    pending_choice: ClarificationOptions | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     condition_choices: list[ConditionChoice] = Field(
         default_factory=list,
         max_length=MAX_FORMAT_VALUES,
@@ -238,11 +243,12 @@ def _restore_metadata(session, raw):
 def _encode(session):
     value = (
         _Record(
-            schema_version=SCHEMA,
+            schema_version=CHOICE_SCHEMA if session.pending_choice else SCHEMA,
             owner=session.owner,
             network=session.network,
             state=session.state,
             pending=session.pending,
+            pending_choice=session.pending_choice,
             condition_choices=session.condition_choices,
             version=session.version,
             overview=session.overview,
@@ -262,7 +268,8 @@ def _encode(session):
 def _decode(raw):
     try:
         record = _Record.model_validate(strict_json(raw))
-        if record.schema_version != SCHEMA:
+        expected = CHOICE_SCHEMA if record.pending_choice else SCHEMA
+        if record.schema_version != expected:
             raise ValueError("incompatible session schema")
         value = {key: item for key, item in record if key != "schema_version"}
         return Session(expires=0, **value)

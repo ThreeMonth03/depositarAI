@@ -45,7 +45,9 @@ PROMPT = (
     "conditions and topic=null to keep the subject. To correct the subject "
     "or change it while explicitly continuing the current conditions, "
     "output the revised topic with refine. Preserve the other conditions.\n"
-    'Use time="clear" only on an explicit request to remove coverage.\n'
+    'Use time="clear" only on an explicit request to remove coverage. '
+    "With clear, put the exact cancellation words from the latest query "
+    'in "time_clear_text". Omit it otherwise.\n'
     "topic: concise lexical retrieval phrase in the user's language. Keep "
     "named entities and coordinated subjects the user still wants to search. "
     "For a long personal or research narrative, first identify every data "
@@ -227,7 +229,8 @@ PROMPT = (
     "requested month. With missing_topic, use "
     'clarification="identifying_detail" for a missing identifier, or '
     'clarification={"options":[...]} when the user asks to choose from '
-    "two to four stated subjects or variants. Copy each option verbatim "
+    "two to four stated subjects or variants. Copy each option in order "
+    "and verbatim "
     "from the latest or pending query. Leave clarification absent for "
     "other replies. Clarification leaves state unchanged.\n"
     "When a reply resolves a pending question, combine the answer with the "
@@ -296,6 +299,7 @@ PROMPT = (
     '"end":"2019"},"formats":"keep","extensions":"keep","reason":"none"}\n'
     'Current topic + "不限年份" ->\n'
     '{"action":"refine","topic":null,"time":"clear",'
+    '"time_clear_text":"不限年份",'
     '"formats":"keep","extensions":"keep","reason":"none"}\n'
     'Pending "找近期的海溫資料", latest "2022年" with empty state ->\n'
     '{"action":"new_search","topic":"海溫",'
@@ -303,6 +307,7 @@ PROMPT = (
     '"extensions":"keep","reason":"none"}\n'
     'Pending "找近期的海溫資料", latest "不限時間" with empty state ->\n'
     '{"action":"new_search","topic":"海溫","time":"clear",'
+    '"time_clear_text":"不限時間",'
     '"formats":"keep","extensions":"keep","reason":"none"}\n'
     'Empty state + "找陰曆制度的歷史研究資料" (subject, not a date filter) '
     "->\n"

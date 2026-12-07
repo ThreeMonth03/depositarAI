@@ -1128,10 +1128,13 @@ class ConversationHTTPTests(unittest.TestCase):
         )
         self.addCleanup(self.client.close)
 
-    def send(self, **kwargs):
+    def send(self, *, clarification=False, **kwargs):
+        headers = {"Authorization": "Bearer " + KEY}
+        if clarification:
+            headers["X-Depositar-Clarification"] = "1"
         return self.client.post(
             "/v1/turn",
-            headers={"Authorization": "Bearer " + KEY},
+            headers=headers,
             json={"query": "找氣候資料", "context": CLOCK, **kwargs},
         )
 
@@ -1373,6 +1376,121 @@ class ConversationHTTPTests(unittest.TestCase):
                     ["scope", "conversation_plan"],
                     [op for op, _, _ in self.backend.calls],
                 )
+
+    def test_choice_metadata_requires_a_capable_peer(self):
+        options = {"options": ["滯洪池容量", "涵洞流量"]}
+        self.use_model_output(
+            action="clarify",
+            topic=None,
+            reason="missing_topic",
+            clarification=options,
+        )
+        query = "找滯洪池容量或涵洞流量，等我選"
+        legacy = self.send(query=query)
+        capable = self.send(query=query, clarification=True)
+        self.assertEqual((200, 200), (legacy.status_code, capable.status_code))
+        self.assertNotIn("clarification", legacy.json()["plan"])
+        current = capable.json()
+        self.assertEqual(options, current["plan"].pop("clarification"))
+        current.pop("timing_ms")
+        previous = legacy.json()
+        previous.pop("timing_ms")
+        self.assertEqual(previous, current)
+
+    def test_model_time_clear_requires_a_current_cancellation_clause(self):
+        previous = {
+            "topic": "河道整治",
+            "time": {"start": "2022", "end": "2025"},
+        }
+        generate = self.use_model_output(action="refine", topic=None)
+        for query, evidence, applied in (
+            ("河道整治要查哪段期間？", None, False),
+            ("河道整治的日期還沒定", "", False),
+            ("河道整治只看指定年份", "取消時間限制", False),
+            ("仍要日期，不要取消時間限制", "取消時間限制", False),
+            ("找《取消時間限制》的書目", "取消時間限制", False),
+            ("找河道整治資料，取消時間限制", "取消時間限制", True),
+            ("河道整治，clear the date filter", "clear the date filter", True),
+        ):
+            with self.subTest(query=query):
+                self.backend.calls.clear()
+                output = generate.return_value
+                model = json.loads(output["visible_output"])
+                model.update(time="clear")
+                if evidence is not None:
+                    model["time_clear_text"] = evidence
+                else:
+                    model.pop("time_clear_text", None)
+                output["visible_output"] = json.dumps(model)
+                reply = self.send(query=query, state=previous)
+                self.assertEqual(200, reply.status_code, reply.text)
+                self.assert_time_clear_result(reply.json(), previous, applied)
+
+    def assert_time_clear_result(self, value, previous, applied):
+        retrieved = [p for op, p, _ in self.backend.calls if op == "retrieve"]
+        if applied:
+            self.assertEqual("ok", value["status"])
+            self.assertIsNone(value["state"]["time"])
+            self.assertNotIn("time_clear_text", value["plan"])
+            self.assertNotIn("time", retrieved[0]["conditions"])
+        else:
+            self.assertEqual("clarification_required", value["status"])
+            self.assertEqual(previous["time"], value["state"]["time"])
+            self.assertEqual([], retrieved)
+
+    def test_carried_file_values_do_not_ground_the_opposite_group(self):
+        for field, wanted, unwanted, new_value, written, label in (
+            ("formats", "CSV", "ZIP", "PDF", "PDF", "格式"),
+            ("extensions", "tiff", "bak", "png", ".png", "副檔名"),
+        ):
+            previous = {
+                "topic": "天文底片",
+                field: format_state([wanted], exclude=[unwanted]),
+            }
+            for edited, command in (
+                (include(unwanted, exclude=[new_value]), "沿用排除"),
+                (include(new_value, exclude=[wanted]), "沿用包含"),
+            ):
+                with self.subTest(field=field, edited=edited):
+                    self.backend.calls.clear()
+                    self.backend.plan = {
+                        **PLAN,
+                        "topic": "太陽黑子",
+                        field: edited,
+                    }
+                    reply = self.send(
+                        query=f"{command}{label}，找太陽黑子和 {written} 資源",
+                        state=previous,
+                    )
+                    value = reply.json()
+                    self.assertEqual(200, reply.status_code, reply.text)
+                    self.assertEqual("clarification_required", value["status"])
+                    self.assertEqual(previous[field], value["state"][field])
+                    self.assertFalse(
+                        any(op == "retrieve" for op, *_ in self.backend.calls)
+                    )
+
+    def test_quotes_can_mark_a_format_operand_or_a_title(self):
+        self.use_model_output(action="refine", topic=None)
+        previous = {
+            "topic": "航道疏濬紀錄",
+            "formats": format_state(["CSV"], exclude=["ZIP"]),
+        }
+        for query, expected in (
+            ("格式換成「PDF」", format_state(["PDF"], exclude=["ZIP"])),
+            ('switch to "XLSX"', format_state(["XLSX"], exclude=["ZIP"])),
+            ("查書名《格式換成 PDF》", previous["formats"]),
+            ("改找「PDF」的書目", previous["formats"]),
+        ):
+            with self.subTest(query=query):
+                self.backend.calls.clear()
+                reply = self.send(query=query, state=previous)
+                self.assertEqual(200, reply.status_code, reply.text)
+                self.assertEqual(expected, reply.json()["state"]["formats"])
+                retrieval = next(
+                    p for op, p, _ in self.backend.calls if op == "retrieve"
+                )
+                self.assertEqual(expected, retrieval["conditions"]["formats"])
 
     def test_explicit_format_continuation_protects_both_groups(self):
         query = "沿用檔案格式，只查離島的船次"

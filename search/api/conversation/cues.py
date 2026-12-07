@@ -13,7 +13,7 @@ from search.api.conversation.calendar import (
     literal_interval,
     time_wording,
 )
-from search.api.conversation.contract import stated_formats
+from search.api.conversation.contract import NUMBER_WORD, stated_formats
 from search.api.conversation.time import relative_literals
 from search.catalog.formats import EXTENSION_FORMATS
 from search.planning.predicates import FORMATS
@@ -38,29 +38,7 @@ _VALUE_QUESTION = re.compile(
     re.IGNORECASE,
 )
 
-_NUMERAL = r"[0-9一二兩两三四五六七八九十]+"
-_PREVIOUS_CONDITIONS = re.compile(
-    r"(?:請\s*|请\s*)?(?:(?:改回|換回|换回|切回|恢復|恢复|還原|还原|回到)\s*)?"
-    r"(?:上(?:一)?|前一)\s*(?:(?:個|个)\s*)?版(?:本)?"
-    r"(?:\s*的?\s*(?:搜尋條件|搜索条件|條件|条件|格式|日期|時間|时间))?"
-    r"|(?:please\s+)?(?:go back to|switch back to|revert to|restore)\s+"
-    r"(?:the\s+)?(?:previous|last)\s+(?:version|(?:search\s+)?conditions)",
-    re.IGNORECASE,
-)
-_OPTION = r"(?:選項|选项)"
-_OPTION_REFERENCE = re.compile(
-    r"(?:請\s*|请\s*)?(?:(?:我\s*)?(?:選擇?|选择?|用|要)\s*)?"
-    r"(?:(?:剛才|刚才|剛剛|刚刚|上面)的?\s*)?"
-    rf"(?:第\s*{_NUMERAL}\s*(?:個|个)(?:\s*{_OPTION})?"
-    rf"|第\s*{_NUMERAL}\s*(?:項|项|{_OPTION})|{_OPTION}\s*{_NUMERAL}"
-    rf"|(?:那|這|这)\s*(?:個|个)\s*{_OPTION})"
-    r"|(?:(?:choose|pick|select|use)\s+)?(?:the\s+)?"
-    r"(?:(?:first|second|third|fourth|fifth|[1-9][0-9]*(?:st|nd|rd|th))"
-    r"\s+(?:one|option)|option\s+[1-9][0-9]*)",
-    re.IGNORECASE,
-)
-_REFERENCE_ENDING = re.compile(r"\s*(?:吧|就好|好了|即可|啦)$")
-_SCHOOL_GRADE = re.compile(rf"{_NUMERAL}\s*年\s*[級级]")
+_SCHOOL_GRADE = re.compile(rf"{NUMBER_WORD}\s*年\s*[級级]")
 
 # Chinese text has no word boundary, so an extension ends at the first
 # character that cannot continue it.
@@ -68,8 +46,8 @@ _EXTENSION = "(?:" + "|".join(EXTENSION_FORMATS) + ")(?![a-z0-9])"
 # One result by position (第二筆, 前三筆, 第2個結果, the second result) or one
 # file by name. 這份 or this data alone can still name a searchable subject.
 _SHOWN_RESULT = re.compile(
-    rf"(?:第|前)\s*{_NUMERAL}\s*筆"
-    rf"|第\s*{_NUMERAL}\s*(?:個|个|份|項|项)\s*"
+    rf"(?:第|前)\s*{NUMBER_WORD}\s*筆"
+    rf"|第\s*{NUMBER_WORD}\s*(?:個|个|份|項|项)\s*"
     rf"(?:結果|结果|資料集|资料集|資料|资料|檔案|档案|資源|资源|{_EXTENSION})"
     r"|\b(?:first|second|third|fourth|fifth|last|[1-9](?:st|nd|rd|th))\s+"
     r"(?:result|dataset|file|record|csv|json)s?\b"
@@ -258,7 +236,7 @@ _RESEARCH_TARGET = re.compile(
     r"|想[補补]|只(?:想)?(?:看|查|研究)|(?:只|僅|仅)?要)\s*(.+)$"
 )
 _RESEARCH_GENERIC_CONDITION = re.compile(
-    rf"(?:近|過去|过去|最近)\s*{_NUMERAL}\s*年"
+    rf"(?:近|過去|过去|最近)\s*{NUMBER_WORD}\s*年"
     r"|(?:市府|政府|研究機構|研究机构)(?:公開|公开|提供)"
     r"|不(?:用|必|需|須|须)登入|免登入|(?:可|能)?(?:直接|公開|公开)?下[載载]"
     r"|採?(?:開放授權|开放授权)"
@@ -335,20 +313,6 @@ def _normalized(text):
     return unicodedata.normalize("NFKC", text)
 
 
-def unresolved_reference(query):
-    """Read a whole reply referring to an earlier state or option.
-
-    The request carries only the committed state and the pending query.
-    Dataset topics and time periods with ordinal wording still go to planning.
-    """
-    text = _REFERENCE_ENDING.sub("", _normalized(query).rstrip(" .!?。"))
-    if _PREVIOUS_CONDITIONS.fullmatch(text):
-        return "previous_conditions"
-    if _OPTION_REFERENCE.fullmatch(text):
-        return "option_reference"
-    return None
-
-
 def school_grade(query):
     """A bare school grade can name a dataset's subject."""
     text = _normalized(query).rstrip(" .!?。")
@@ -369,6 +333,31 @@ def waives_time(reply):
 def clears_time(query):
     """Recognize a whole request to remove the committed time filter."""
     return bool(_CLEAR_TIME.fullmatch(query.rstrip(" .!?。")))
+
+
+def _time_cancellation(text):
+    if clears_time(text):
+        return True
+    for period in relative_literals(text):
+        head, _, tail = text.partition(period)
+        if tail.startswith("的") and clears_time(head + tail[1:]):
+            return True
+    return False
+
+
+def grounds_time_clear(query, evidence):
+    """Require an explicit cancellation in an unquoted clause of this turn."""
+    text = _without_quoted_text(query)
+    if not evidence or evidence not in text:
+        return False
+    evidence = evidence.rstrip(" .!?。")
+    if not _time_cancellation(evidence):
+        return False
+    clauses = re.split(r"[,;。!?]", text)
+    return any(
+        evidence in clause and _time_cancellation(clause.strip())
+        for clause in clauses
+    )
 
 
 def titled_lookup(query):
@@ -537,7 +526,7 @@ def _topic_suffix(clause):
     if target := _DATA_TOPIC.fullmatch(clause):
         return bool(
             re.fullmatch(
-                rf"(?:近|過去|过去)\s*{_NUMERAL}\s*年\s*的?\s*(?:公開|公开)?",
+                rf"(?:近|過去|过去)\s*{NUMBER_WORD}\s*年\s*的?\s*(?:公開|公开)?",
                 target[1],
             )
         )

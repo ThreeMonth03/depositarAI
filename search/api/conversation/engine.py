@@ -60,6 +60,7 @@ from .contract import (
     TurnPlan,
     TurnRequest,
     TurnResponse,
+    unresolved_reference,
     _civil_bounds,
     checked_file_groups,
     checked_format_edit,
@@ -439,7 +440,7 @@ def _half_year_question(request):
 
 def _closed_question(request):
     """Clarify closed replies before admission can fall back to retrieval."""
-    if reference := cues.unresolved_reference(request.query):
+    if reference := unresolved_reference(request.query):
         return MESSAGES[reference], "unsupported_condition"
     if grade := cues.school_grade(request.query):
         return f"想找{grade}的哪類資料？", "missing_topic"
@@ -1043,7 +1044,7 @@ def _retained_time(request, plan, calendar, relative_cues):
     """Keep committed time on refinements with no time wording."""
     if (
         plan.action != "refine"
-        or plan.time_op == "keep"
+        or plan.time_op in {"keep", "clear"}
         or relative_cues
         or calendar.lunar_date
         or time_wording(without_titles(request.query))
@@ -1206,6 +1207,22 @@ def _model_plan(output, request, request_id, waived, response):
     return plan
 
 
+def _checked_model_clear(plan, query, waived, response):
+    if isinstance(plan, TurnResponse):
+        return plan
+    if (
+        plan.time_op == "clear"
+        and not waived
+        and not cues.grounds_time_clear(query, plan.time_clear_text)
+    ):
+        return response(
+            "clarification_required",
+            MESSAGES["time_clear_not_stated"],
+            reason="unsupported_condition",
+        )
+    return plan.model_copy(update={"time_clear_text": None})
+
+
 async def _translated_plan(request, plan, found, translate):
     """Return the plan with the Chinese form of its searched topic, and the
     topic's English forms.
@@ -1315,8 +1332,7 @@ def _resumable(request):
     """
     pending = request.pending
     if pending and (
-        cues.unresolved_reference(pending)
-        or cues.read(pending).result_contents
+        unresolved_reference(pending) or cues.read(pending).result_contents
     ):
         return request.model_copy(update={"pending": None})
     return request
@@ -1526,12 +1542,17 @@ async def _plan(
         output = await _planner_output(
             inputs[0], found, request_id, call, deadline, subjects
         )
-        plan = _model_plan(output, request, request_id, waived, response)
+        plan = _limit_plan(
+            _model_plan(output, request, request_id, waived, response),
+            request,
+            limits,
+        )
+        plan = _checked_model_clear(plan, original.query, waived, response)
     sources = _format_sources(
         original, inputs[0], answered=confirmed is not None or waived
     )
     checked = _check_plan(
-        _limit_plan(plan, request, limits),
+        plan,
         request,
         inputs,
         sources,

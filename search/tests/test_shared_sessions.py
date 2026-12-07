@@ -14,6 +14,7 @@ from redis.exceptions import OutOfMemoryError
 
 from search.api.conversation.contract import (
     MAX_OVERVIEW_DATASETS,
+    ClarificationOptions,
     ConditionChoice,
     ConditionEditRequest,
     OverviewRequest,
@@ -33,7 +34,12 @@ from search.tests.web_support import (
 )
 from search.trace.contract import NOTICE_VERSION
 from search.web.app import create_app
-from search.web.redis_sessions import KEY_PREFIX, RedisSessions
+from search.web.redis_sessions import (
+    KEY_PREFIX,
+    RedisSessions,
+    _decode,
+    _encode,
+)
 from search.web.session_limits import (
     MAX_SESSION_STATE_BYTES,
     REDIS_MAX_MEMORY,
@@ -75,6 +81,31 @@ class OverviewRestoreTests(unittest.IsolatedAsyncioTestCase):
                     )
                 else:
                     update.assert_not_awaited()
+
+
+class ChoiceRecordTests(unittest.TestCase):
+    def test_only_pending_choices_need_the_new_session_schema(self):
+        ordinary = Session(expires=0)
+        legacy = json.loads(_encode(ordinary))
+        self.assertEqual(2, legacy["schema_version"])
+        self.assertNotIn("pending_choice", legacy)
+        self.assertEqual(ordinary, _decode(json.dumps(legacy).encode()))
+        choice = replace(
+            ordinary,
+            pending="滯洪池容量或涵洞流量",
+            pending_choice=ClarificationOptions(
+                options=["滯洪池容量", "涵洞流量"]
+            ),
+        )
+        encoded = _encode(choice)
+        self.assertEqual(3, json.loads(encoded)["schema_version"])
+        self.assertEqual(choice, _decode(encoded))
+        with self.assertRaises(SessionError) as caught:
+            _decode(json.dumps({**legacy, "schema_version": 3}).encode())
+        self.assertEqual(
+            (410, "session_expired"),
+            (caught.exception.status, caught.exception.code),
+        )
 
 
 class Upstream(FakeUpstream):

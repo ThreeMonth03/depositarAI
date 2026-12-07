@@ -594,8 +594,42 @@ class WebHTTPTests(unittest.TestCase):
         planner = [
             p for op, p, _ in backend.calls if op == "conversation_plan"
         ]
-        self.assertEqual(new, planner[-1]["pending"])
+        self.assertEqual("海藻養殖", planner[-1]["query"])
+        self.assertIsNone(planner[-1]["pending"])
+        retrieved = [p for op, p, _ in backend.calls if op == "retrieve"]
+        self.assertEqual("海藻養殖", retrieved[-1]["query"])
         self.assertIsNone(self.store.get(self.token).pending)
+
+    def test_ordinal_answer_grounds_only_the_selected_format(self):
+        backend = self.use_conversation_engine()
+        original = self.start_reference_session(backend, "CSV")
+        backend.plan = {
+            **PLAN,
+            "action": "clarify",
+            "topic": None,
+            "reason": "missing_topic",
+            "clarification": {"options": ["JSON", "PDF"]},
+        }
+        self.reference_turn(
+            "格式換成 JSON 或 PDF，讓我選", 1, "clarification_required"
+        )
+        self.assert_reference_clarifies(backend, "第六個", 2, original)
+        backend.plan = {
+            **PLAN,
+            "action": "refine",
+            "topic": None,
+            "formats": include("PDF"),
+        }
+        reply = self.reference_turn("第二個", 3)
+        self.assertEqual(
+            formats(["PDF"], exclude=["ZIP"]), reply.state.formats.model_dump()
+        )
+        self.assertEqual(original.time, reply.state.time)
+        retrieval = next(p for op, p, _ in backend.calls if op == "retrieve")
+        self.assertEqual(
+            ["PDF"], retrieval["conditions"]["formats"]["include"]
+        )
+        self.assertIsNone(self.store.get(self.token).pending_choice)
 
     def use_conversation_engine(self):
         clock = patch(
@@ -2838,6 +2872,31 @@ class TransportTests(unittest.TestCase):
         )
         result = self.invoke(lambda _request: httpx.Response(200, json=value))
         self.assertEqual(result.model_dump(), value)
+
+    def test_new_client_accepts_a_legacy_plan_without_choice_metadata(self):
+        value = self.search_response()
+        value.update(
+            status="clarification_required",
+            reason="missing_topic",
+            search=None,
+            plan={
+                **PLAN,
+                "action": "clarify",
+                "topic": None,
+                "reason": "missing_topic",
+            },
+        )
+
+        def legacy_api(request):
+            self.assertEqual(
+                "1", request.headers.get("X-Depositar-Clarification")
+            )
+            self.assertEqual({"query": "氣候"}, json.loads(request.content))
+            return httpx.Response(200, json=value)
+
+        result = self.invoke(legacy_api)
+        self.assertEqual("clarification_required", result.status)
+        self.assertIsNone(result.plan.clarification)
 
     def test_unapplied_wording_notices_reach_the_browser_reply(self):
         backend = ConversationFixture()

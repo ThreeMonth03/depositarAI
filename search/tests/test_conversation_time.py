@@ -440,6 +440,7 @@ class RelativeConversationTests(unittest.TestCase):
             "action": "refine",
             "topic": None,
             "time_op": "clear",
+            "time_clear_text": "取消去年的時間限制",
         }
         result = self.turn(
             "取消去年的時間限制",

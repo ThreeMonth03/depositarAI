@@ -25,7 +25,13 @@ from ..retrieval.schemas import (
     RetrievalText,
 )
 from ..shared.schemas import StrictModel
-from .calendar import fiscal_year_offset, range_text, stated_civil_periods
+from .calendar import (
+    calendar_text,
+    fiscal_year_offset,
+    number,
+    range_text,
+    stated_civil_periods,
+)
 from .time import RelativeTime, literal_spec, relative_literals
 
 
@@ -189,17 +195,12 @@ def ungrounded_extensions(plan, state, texts):
     A refinement may restate the committed values. A new search can
     restate a group the user explicitly carries from the previous search.
     """
-    if isinstance(plan.extensions, str):
-        return False
-    committed = set()
-    if state.extensions is not None:
-        commands = _file_group_commands(texts, "extensions")
-        for group in _carried_groups(plan, commands):
-            committed.update(getattr(state.extensions, group))
-    return any(
-        value not in committed
-        and not any(stated_extension(value, text) for text in texts)
-        for value in plan.extensions.values()
+    return _ungrounded_file_groups(
+        plan,
+        state.extensions,
+        texts,
+        "extensions",
+        lambda value: any(stated_extension(value, text) for text in texts),
     )
 
 
@@ -234,9 +235,7 @@ _FILE_CONDITION = re.compile(
 
 def stated_formats(text):
     """Read recognized format words, with their canonical spelling."""
-    text = _EXTENSION_LIST.sub(
-        " ", unicodedata.normalize("NFKC", text).casefold()
-    )
+    text = _EXTENSION_LIST.sub(" ", _file_format_text(text).casefold())
     words = (
         re.sub(r"[-\s]+", " ", match[0].upper())
         for match in _FORMAT_WORD.finditer(text)
@@ -246,15 +245,28 @@ def stated_formats(text):
 
 def ungrounded_formats(plan, state, texts):
     """Check both format groups against the stated and committed values."""
-    edit = plan.formats
+    stated = set().union(*map(stated_formats, texts))
+    return _ungrounded_file_groups(
+        plan, state.formats, texts, "formats", stated.__contains__
+    )
+
+
+def _ungrounded_file_groups(plan, current, texts, field, stated):
+    edit = getattr(plan, field)
     if isinstance(edit, str):
         return False
-    allowed = set().union(*map(stated_formats, texts))
-    if state.formats:
-        allowed.update(state.formats.include, state.formats.exclude)
+    carried = _carried_groups(plan, _file_group_commands(texts, field))
     included = () if isinstance(edit.include, str) else edit.include.values
     excluded = () if isinstance(edit.exclude, str) else edit.exclude
-    return bool(set(included).union(excluded) - allowed)
+    for group, values in zip(_FILE_GROUPS, (included, excluded)):
+        committed = (
+            getattr(current, group) if current and group in carried else ()
+        )
+        if any(
+            value not in committed and not stated(value) for value in values
+        ):
+            return True
+    return False
 
 
 def _stated_branch_times(text):
@@ -360,7 +372,9 @@ _EXCLUSION_EDIT = re.compile(
 _EXCLUSION_BOUNDARY = re.compile(
     rf"(?:^|[,;。!?]|資料(?:集)?|资料(?:集)?|{_FORMAT_ITEM})\s*$", re.I
 )
-_QUOTED = re.compile(r"《[^》]*》|〈[^〉]*〉|「[^」]*」|『[^』]*』|\"[^\"]*\"")
+_QUOTED = re.compile(
+    r'《[^》]*》|〈[^〉]*〉|「[^」]*」|『[^』]*』|“[^”]*”|"[^"]*"'
+)
 # Wording that requires each listed format: 要有 CSV 也要有 PDF, CSV 和 PDF
 # 都要, 同時有 CSV 和 PDF, both CSV and PDF. Naming formats is not enough.
 _ALL_FORMATS = re.compile(
@@ -386,8 +400,36 @@ def required_together(text):
     )
 
 
+def _unquote_format(match):
+    text = match[0]
+    value = text[1:-1].strip()
+    if text[0] not in "《〈" and _FORMAT_ITEM_RE.fullmatch(value):
+        return value
+    return text
+
+
+_FORMAT_ITEM_RE = re.compile(_FORMAT_ITEM, re.I)
+
+
+def _file_format_text(query):
+    """Read quoted format names only as operands of an explicit edit."""
+    text = unicodedata.normalize("NFKC", query)
+    if not _QUOTED.search(text):
+        return text
+    unquoted = _QUOTED.sub(_unquote_format, text)
+    if unquoted != text:
+        if _REPLACE_FORMATS.fullmatch(unquoted.rstrip(" .!?。")):
+            return unquoted
+        context = calendar_text(unquoted).exact_context
+        if context and dated_format_replacement(*context):
+            return unquoted
+    return _QUOTED.sub(lambda quote: " " * len(quote[0]), text)
+
+
 def _required_format_replacement(query, *, require_explicit_mode=False):
-    match = _REPLACE_FORMATS.fullmatch(query.rstrip(" .!?。"))
+    match = _REPLACE_FORMATS.fullmatch(
+        _file_format_text(query).rstrip(" .!?。")
+    )
     if match is None or (require_explicit_mode and match["joined"]):
         return None
     return {
@@ -510,10 +552,13 @@ def checked_file_groups(plan, state, texts, field):
         if isinstance(planned, str)
         else planned.model_dump()
     )
-    mentions = (
-        stated_formats if field == "formats" else _mentions_extension_values
+    mentioned = (
+        any(map(stated_formats, texts))
+        if field == "formats"
+        else any(
+            _mentions_extension_values(_QUOTED.sub(" ", t)) for t in texts
+        )
     )
-    mentioned = any(mentions(_QUOTED.sub(" ", text)) for text in texts)
     for group in carried:
         edit[group] = _protected_file_group(
             edit[group],
@@ -771,6 +816,86 @@ class PlanRequest(TurnRequest):
     ) = None
 
 
+# Optional v14 extension to the strict turn response.
+CLARIFICATION_HEADER = "X-Depositar-Clarification"
+CLARIFICATION_CAPABILITY = "1"
+
+NUMBER_WORD = r"[0-9一二兩两三四五六七八九十]+"
+_PREVIOUS_CONDITIONS = re.compile(
+    r"(?:請\s*|请\s*)?(?:(?:改回|換回|换回|切回|恢復|恢复|還原|还原|回到)\s*)?"
+    r"(?:上(?:一)?|前一)\s*(?:(?:個|个)\s*)?版(?:本)?"
+    r"(?:\s*的?\s*(?:搜尋條件|搜索条件|條件|条件|格式|日期|時間|时间))?"
+    r"|(?:please\s+)?(?:go back to|switch back to|revert to|restore)\s+"
+    r"(?:the\s+)?(?:previous|last)\s+(?:version|(?:search\s+)?conditions)",
+    re.IGNORECASE,
+)
+_OPTION = r"(?:選項|选项)"
+_OPTION_REFERENCE = re.compile(
+    r"(?:請\s*|请\s*)?(?:(?:我\s*)?(?:選擇?|选择?|用|要)\s*)?"
+    r"(?:(?:剛才|刚才|剛剛|刚刚|上面)的?\s*)?"
+    rf"(?:第\s*({NUMBER_WORD})\s*(?:個|个)(?:\s*{_OPTION})?"
+    rf"|第\s*({NUMBER_WORD})\s*(?:項|项|{_OPTION})|{_OPTION}\s*({NUMBER_WORD})"
+    rf"|(?:那|這|这)\s*(?:個|个)\s*{_OPTION})"
+    r"|(?:(?:choose|pick|select|use)\s+)?(?:the\s+)?"
+    r"(?:(first|second|third|fourth|fifth|([1-9][0-9]*)(?:st|nd|rd|th))"
+    r"\s+(?:one|option)|option\s+([1-9][0-9]*))",
+    re.IGNORECASE,
+)
+_REFERENCE_ENDING = re.compile(r"\s*(?:吧|就好|好了|即可|啦)$")
+_PAIR_POSITIONS = {
+    "前者": 1,
+    "後者": 2,
+    "后者": 2,
+    "the former": 1,
+    "the latter": 2,
+}
+_ORDINAL_WORDS = ("first", "second", "third", "fourth", "fifth")
+
+
+def unresolved_reference(query):
+    """Read a whole reply referring to an earlier state or option.
+
+    These references are interpreted against session state.
+    Dataset topics and time periods with ordinal wording still go to planning.
+    """
+    text = _reference_text(query)
+    if _PREVIOUS_CONDITIONS.fullmatch(text):
+        return "previous_conditions"
+    if text in _PAIR_POSITIONS or _OPTION_REFERENCE.fullmatch(text):
+        return "option_reference"
+    return None
+
+
+def _reference_text(query):
+    return _REFERENCE_ENDING.sub(
+        "", unicodedata.normalize("NFKC", query).casefold().rstrip(" .!?。")
+    )
+
+
+def _option_position(text, count):
+    if text in _PAIR_POSITIONS:
+        return _PAIR_POSITIONS[text] if count == 2 else 0
+    if match := _OPTION_REFERENCE.fullmatch(text):
+        *han, word, ordinal, index = match.groups()
+        if word in _ORDINAL_WORDS:
+            return _ORDINAL_WORDS.index(word) + 1
+        numeral = ordinal or index or next((n for n in han if n), None)
+        if numeral:
+            try:
+                return number(numeral)
+            except ValueError:
+                pass
+    return 0
+
+
+def selected_option(query, options):
+    """Resolve a whole reply against the offered labels and their order."""
+    if query in options:
+        return query
+    position = _option_position(_reference_text(query), len(options))
+    return options[position - 1] if 1 <= position <= len(options) else None
+
+
 class ClarificationOptions(StrictModel):
     options: list[Annotated[str, Field(min_length=1, max_length=60)]] = Field(
         min_length=2,
@@ -818,6 +943,11 @@ class TurnPlan(StrictModel):
     ]
     clarification: Clarification = Field(
         default=None, exclude_if=lambda detail: detail is None
+    )
+    time_clear_text: str | None = Field(
+        default=None,
+        max_length=128,
+        exclude_if=lambda value: value is None,
     )
 
     @model_validator(mode="after")
@@ -1158,11 +1288,19 @@ def grounded_choice_source(plan, query, pending):
     ):
         return None
     for text in (query, pending):
-        if text and all(
-            option in text for option in plan.clarification.options
-        ):
+        if text and _ordered_options(text, plan.clarification.options):
             return text
     return None
+
+
+def _ordered_options(text, options):
+    end = 0
+    for option in options:
+        start = text.find(option, end)
+        if start == -1:
+            return False
+        end = start + len(option)
+    return True
 
 
 class TurnResponse(StrictModel):
@@ -1324,6 +1462,11 @@ class ModelTurnPlan(StrictModel):
     )
     topic: str | None = Field(max_length=256)
     time: Literal["keep", "clear"] | Interval | LunarTime | RelativeTime
+    time_clear_text: str | None = Field(
+        default=None,
+        max_length=128,
+        description="For clear, copy the latest turn's time cancellation.",
+    )
     formats: Literal["keep", "clear"] | FormatEdit
     # Optional: most turns never mention a file extension.
     extensions: Literal["keep", "clear"] | ExtensionEdit = "keep"
@@ -1353,6 +1496,9 @@ class ModelTurnPlan(StrictModel):
                 "topic": self.topic,
                 "reason": self.reason,
                 "clarification": self.clarification,
+                "time_clear_text": self.time_clear_text
+                if self.time == "clear"
+                else None,
                 "time_op": self.time
                 if isinstance(self.time, str)
                 else "lunar"
@@ -1551,6 +1697,7 @@ def _plan_branch(base, action, reasons, relative_only):
     # omitting the field; recorded plans without it still read as keep.
     branch["required"] = sorted({*branch["required"], "extensions"})
     if action in {"clarify", "reject"}:
+        del fields["time_clear_text"]
         fields["topic"] = {"type": "null"}
         for key in ("time", "formats", "extensions"):
             fields[key] = {"type": "string", "enum": ["keep"]}
@@ -1588,6 +1735,7 @@ MESSAGES = {
     ),
     "format_limit": "每組最多四種格式。要保留哪幾種？",
     "time_not_stated": "想限定哪段時間？請直接寫出年份或起訖日期。",
+    "time_clear_not_stated": "要保留原本的時間條件，還是取消時間限制？",
     "time_edit_unapplied": "未套用新的時間條件。仍沿用原本的期間。",
     "extension_not_stated": (
         "要找或排除哪個副檔名？請寫出名稱，例如「.abc123」。"

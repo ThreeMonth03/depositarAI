@@ -546,6 +546,9 @@ GPU ownership 快照會檢查執行中的 Redis，接受其在 `/run/session-sto
 版本、catalog 雜湊、分階段計時與排序實作名稱。
 
 若 session 遺失、已到期或 schema 不相容，介面會保留既有畫面並提示「新搜尋」。
+儲存待選澄清選項的 session 使用 schema 3。回退到只讀取 schema 2 的 BFF 時，
+這些對話會提示「新搜尋」。一般 session 與已完成選擇的 session 使用 schema 2，
+可以在兩版之間接續。
 Redis 無法確認本輪狀態時，也會保留對話；待服務恢復後按「新搜尋」清除舊 session。
 若清除失敗，原對話會留在頁面，可再次按「新搜尋」。如果送出問題後連線中斷，
 原頁會先用原 token 核對本輪。若已提交且快照仍在，直接顯示該輪結果。若原結果

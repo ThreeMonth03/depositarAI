@@ -11,6 +11,8 @@ from search.api.conversation.contract import (
     TRACE_ONLY,
     cross_field_alternatives,
     grounded_choice_source,
+    selected_option,
+    unresolved_reference,
 )
 from search.api.shared.admission import Busy
 from search.http.abuse import mark_event
@@ -21,9 +23,10 @@ from search.web.upstream import UpstreamError
 def _commit(session, result, query):
     if result.status == "ok":
         session.state, session.pending = result.state, None
+        session.pending_choice = None
         session.retrieval_text = result.retrieval_text
     elif result.status == "clarification_required":
-        session.pending = _pending_query(result, query, session.pending)
+        _commit_question(session, result, query)
     session.condition_choices = result.condition_choices
     session.version += 1
     session.overview, session.overview_version = None, None
@@ -43,12 +46,24 @@ def _commit(session, result, query):
         session.overview_version = session.version
 
 
-def _pending_query(result, query, pending):
-    if source := grounded_choice_source(result.plan, query, pending):
-        return source
-    if pending is None or cross_field_alternatives(query):
-        return query
-    return pending
+def _commit_question(session, result, query):
+    if source := grounded_choice_source(result.plan, query, session.pending):
+        session.pending = source
+        session.pending_choice = result.plan.clarification
+        return
+    if session.pending_choice is not None:
+        if unresolved_reference(query) == "option_reference":
+            return
+        session.pending = None
+        session.pending_choice = None
+    if session.pending is None or cross_field_alternatives(query):
+        session.pending = query
+
+
+def _selected_query(session, query):
+    if query is not None and session.pending_choice is not None:
+        return selected_option(query, session.pending_choice.options)
+    return None
 
 
 def _upstream_problem(error, problem):
@@ -78,6 +93,9 @@ async def admitted_turn(
             snapshot = trace.begin(session, {**data, "query": turn.query})
         except Exception:
             trace.gap(session, "projection_invalid")
+        selection = _selected_query(session, turn.query)
+        if selection is not None:
+            data.update(query=selection, pending=None)
         trace_options = (
             {"capture_replay": True} if snapshot is not None else {}
         )
@@ -90,7 +108,7 @@ async def admitted_turn(
             reason = "result_unavailable"
             response = problem(503, "upstream_unavailable")
         else:
-            _commit(session, result, turn.query)
+            _commit(session, result, selection or turn.query)
             _link_overview(session, snapshot)
             response = Response(
                 {
