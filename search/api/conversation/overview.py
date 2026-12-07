@@ -2,7 +2,7 @@
 
 The model sees only metadata read from the sealed catalog for datasets a turn
 already returned. Its sentences are untrusted: each one must cite those
-datasets, stay plain text, say mostly words the metadata it cites contains,
+datasets, stay plain text, ground the wording in the metadata it cites,
 use only numbers present in that metadata, name only formats in their
 format lists, claim no coverage the metadata does not record, address no
 reader or model and describe datasets rather than answer the request with
@@ -11,6 +11,7 @@ than repaired. Readers see exactly the text the checks read.
 """
 
 from collections import Counter
+from itertools import groupby
 import json
 import logging
 import re
@@ -45,6 +46,10 @@ PROMPT = (
     "Refer to a dataset by a short form of its title, never by its number; "
     "put the\nnumbers only in sources. Plain sentences only: no lists, line "
     "breaks, markdown\nor URLs.\n"
+    "Include useful datasets even if they have no description. For a "
+    "non-Chinese title in any language, copy the original title verbatim "
+    "or use one contiguous excerpt from it. Do not translate the title. "
+    "State only periods and formats recorded in the cited metadata.\n"
     "Use only facts stated by the cited dataset. The request selects the "
     "topic and is never evidence for a number, date, format or category. "
     "If a detail is uncertain, omit it and describe a supported subject "
@@ -104,7 +109,7 @@ _ADDRESSED = re.compile(
 _SEGMENT = re.compile(r"[。！？!?；;\n]|\.(?!\d)")
 # Support: at least MIN_SUPPORT of a sentence's content units, with no more
 # than MAX_MISSING_RUN missing in a row, must appear in the metadata it
-# cites. A unit is a Latin word or a Han character; a Han character counts
+# cites. A unit is a word or a Han character. A Han character counts
 # only when it and a neighbor form a pair the metadata has, because common
 # characters alone would support almost anything. Numbers and format names
 # have their own checks. Framing words are removed first: connectives,
@@ -142,12 +147,10 @@ _FRAME_LATIN = frozenset(
         "column between during year month day come"
     ).split()
 )
-_LATIN = re.compile(r"[a-z][a-z0-9]*")
 _NUMBER = re.compile(r"\d+(?:\.\d+)?")
 # A sentence cut by the length bound has no closing punctuation.
 _COMPLETE = re.compile(r"[。．.！!？?）)」』]$")
 _HAN = re.compile(r"[\u3400-\u9fff\U00020000-\U0003ffff]")
-_UNIT = re.compile(f"{_HAN.pattern}+|{_LATIN.pattern}")
 # Bound English names by ASCII letters and digits so 為CSV matches and
 # GeoJSON never reads as JSON. Match longer aliases first.
 _FORMAT_NAMES = {
@@ -415,11 +418,12 @@ def _normalized(text):
 
 
 def _shown(text):
-    """The text readers see: the model's citations removed, then each
-    character in its NFKC form except full-width punctuation."""
+    """Remove model citations and normalize text while keeping the width
+    of full-width punctuation."""
+    text = unicodedata.normalize("NFC", _CITATION.sub("", text))
     return "".join(
         char if char in _WIDE_PUNCTUATION else _normalized(char)
-        for char in _CITATION.sub("", text)
+        for char in text
     ).strip()
 
 
@@ -764,10 +768,36 @@ def _fold(text):
 
 
 def _stem(word):
-    """A Latin word without a plural s, so "surveys" matches "survey"."""
-    if len(word) > 3 and word.endswith("s") and not word.endswith("ss"):
+    """An ASCII word without a plural s, so "surveys" matches "survey"."""
+    if (
+        word.isascii()
+        and len(word) > 3
+        and word.endswith("s")
+        and not word.endswith("ss")
+    ):
         return word[:-1]
     return word
+
+
+def _unit_kind(char):
+    if _HAN.fullmatch(char):
+        return "han"
+    category = unicodedata.category(char)
+    if category[0] in "LM" or category == "Nd":
+        return "word"
+    return None
+
+
+def _letter_units(text):
+    """Group Unicode words and Han runs. Keep digits attached to words
+    such as PM2 so that the lexical check can distinguish them."""
+    for kind, chars in groupby(text, _unit_kind):
+        if kind is not None:
+            unit = "".join(chars)
+            if prefix := _NUMBER.match(unit):
+                unit = unit[prefix.end() :]
+            if unit:
+                yield kind, unit
 
 
 def _year_span(coverage):
@@ -831,20 +861,24 @@ def _evidence(item, conditions=None):
         filename_only_years=_filename_only_years(item, conditions),
         non_file_numbers=_non_file_numbers(item),
         folded=folded,
-        words=frozenset(_stem(word) for word in _LATIN.findall(folded)),
+        words=frozenset(
+            _stem(word)
+            for kind, word in _letter_units(folded)
+            if kind == "word"
+        ),
     )
 
 
 def _found_units(text, folded, words):
     """Whether each content unit of a checked sentence is in the folded
-    metadata or its Latin words, in sentence order."""
-    text = _HAN_NUMBER.sub(" ", _NUMBER.sub(" ", _fold(text)))
+    metadata, in sentence order."""
+    text = _HAN_NUMBER.sub(" ", _fold(text))
     text = _FRAME.sub(" ", text)
-    for match in _UNIT.finditer(text):
-        unit = match.group()
-        if unit.isascii():
-            if len(unit) > 1 and not {unit, _stem(unit)} & _FRAME_LATIN:
-                yield _stem(unit) in words
+    for kind, unit in _letter_units(text):
+        if kind == "word":
+            stem = _stem(unit)
+            if not {unit, stem} & _FRAME_LATIN:
+                yield stem in words
         elif len(unit) == 1:
             yield unit in folded
         else:
