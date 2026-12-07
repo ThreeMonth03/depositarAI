@@ -12,7 +12,11 @@ import subprocess
 import sys
 from uuid import uuid4
 
-from search.operations.deployment import edge_tls_config as tls, runtime_docker
+from search.operations.deployment import (
+    edge_tls_config as tls,
+    edge_tls_ssh,
+    runtime_docker,
+)
 from search.operations.deployment.gpu import contract, snapshot
 from search.operations.deployment.source_bundle import NGINX_BASE
 from search.operations.shared import private_io
@@ -108,11 +112,14 @@ def prepare(
     port,
     vm_address,
     fingerprints,
+    transport=tls.DIRECT,
 ):
     """Seal the origin configuration, server key and public certificates."""
     if entry.edge_tls_subnet is None or os.geteuid() == 0 or os.getegid() == 0:
         raise ValueError("edge_tls_profile_required")
     network = tls.link_network(entry.edge_tls_subnet)
+    bind_address = tls.transport_address(transport, bind_address)
+    source = tls.origin_source(transport, vm_address, network)
     with _directory(materials) as fd:
         files = {name: _read(fd, name, FILE_LIMIT) for name in tls.MATERIAL}
     _require(
@@ -122,7 +129,7 @@ def prepare(
         )
     )
     files["nginx.conf"] = tls.render_origin(
-        entry.public_origin, vm_address, fingerprints, str(network[3]), 8080
+        entry.public_origin, source, fingerprints, str(network[3]), 8080
     )
     files[tls.FINGERPRINT_SCRIPT] = (
         tls.ASSETS / tls.FINGERPRINT_SCRIPT
@@ -131,7 +138,7 @@ def prepare(
         "schema_version": 2,
         "image": NGINX_BASE,
         "subnet": str(network),
-        "bind": tls.ipv4(bind_address),
+        "bind": bind_address,
         "port": tls.port_number(port),
         "files": {name: _sha(raw) for name, raw in files.items()},
     }
@@ -180,6 +187,7 @@ def _load_plan(state, generation):
         plan = strict_json(raw)
         _require(
             _sha(raw) == generation
+            and type(plan) is dict
             and set(plan)
             == {"schema_version", "image", "subnet", "bind", "port", "files"}
             and plan["schema_version"] == 2
@@ -216,6 +224,23 @@ def _read_record(fd):
     else:
         _require(contract.CONTAINER_ID.fullmatch(record["container"]))
     return record
+
+
+def reverse_ssh_command(settings_path):
+    """Build one reverse forward to the port sealed by the active origin."""
+    with _directory(settings_path.parent) as fd:
+        settings = edge_tls_ssh.read_settings(fd, settings_path.name)
+    state = Path(settings["state_root"]) / STATE
+    with (
+        _directory(state) as fd,
+        _origin_lock(fd, os.O_RDONLY, fcntl.LOCK_SH),
+    ):
+        record = _read_record(fd)
+        _require(record is not None and "container" in record)
+        plan = _load_plan(state, record["generation"])
+        _require(plan["bind"] == tls.LOOPBACK)
+        private_io.verify_directory(fd, state)
+    return edge_tls_ssh.command(settings_path.parent, settings, plan["port"])
 
 
 def _link(command, network):
@@ -576,6 +601,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
     origin = commands.add_parser("prepare-origin")
+    origin.add_argument(
+        "--transport", choices=tls.TRANSPORTS, default=tls.DIRECT
+    )
     origin.add_argument("--state-root", type=Path, required=True)
     origin.add_argument("--entry-config", type=Path, required=True)
     origin.add_argument("--materials", type=Path, required=True)
@@ -589,10 +617,16 @@ def main():
         if action == "start-origin":
             operation.add_argument("--generation", required=True)
     vm = commands.add_parser("render-vm")
+    vm.add_argument("--transport", choices=tls.TRANSPORTS, default=tls.DIRECT)
+    vm.add_argument(
+        "--vm-bind-address", help="office IPv4 in ssh-reverse mode"
+    )
     vm.add_argument("--public-origin", required=True)
     vm.add_argument("--origin-name", required=True)
     vm.add_argument("--origin-address", required=True)
     vm.add_argument("--origin-port", type=int, required=True)
+    reverse = commands.add_parser("run-reverse")
+    reverse.add_argument("--settings", type=Path, required=True)
     options = parser.parse_args()
     try:
         _operate(options)
@@ -609,13 +643,18 @@ def main():
 
 
 def _operate(options):
-    if options.action == "render-vm":
+    if options.action == "run-reverse":
+        command = reverse_ssh_command(options.settings)
+        os.execv(command[0], command)
+    elif options.action == "render-vm":
         sys.stdout.buffer.write(
             tls.render_vm(
                 options.public_origin,
                 options.origin_name,
                 options.origin_address,
                 options.origin_port,
+                transport=options.transport,
+                vm_bind_address=options.vm_bind_address,
             )
         )
     elif options.action == "prepare-origin":
@@ -632,6 +671,7 @@ def _operate(options):
                 port=options.port,
                 vm_address=options.vm_address,
                 fingerprints=options.client_sha256,
+                transport=options.transport,
             )
         )
     else:

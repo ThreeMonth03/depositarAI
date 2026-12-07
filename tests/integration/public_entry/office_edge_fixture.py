@@ -1,11 +1,15 @@
 """Run the shipped TLS origin and VM proxy on an isolated public entry."""
 
+from contextlib import contextmanager, suppress
 from hashlib import sha256
 import json
 import os
 from pathlib import Path
-from socket import socket
+from selectors import DefaultSelector, EVENT_READ
+from socket import create_connection, socket
+from socketserver import BaseRequestHandler, ThreadingTCPServer
 import ssl
+from threading import Event, Thread
 from urllib.parse import urlsplit
 from unittest.mock import patch
 
@@ -15,6 +19,81 @@ from tests.integration.public_entry.office_edge_probe import TLSConnection
 
 
 ORIGIN_NAME = "origin.example.test"
+
+
+class ForwardConnection(BaseRequestHandler):
+    def handle(self):
+        if self.server.stalled.is_set():
+            self.server.stopping.wait()
+            return
+        target = ("127.0.0.1", self.server.origin_port)
+        with (
+            suppress(OSError),
+            create_connection(target, timeout=3) as upstream,
+            DefaultSelector() as selector,
+        ):
+            self.request.settimeout(3)
+            selector.register(self.request, EVENT_READ, upstream)
+            selector.register(upstream, EVENT_READ, self.request)
+            while not self.server.stopping.is_set():
+                for key, _ in selector.select(timeout=0.1):
+                    data = key.fileobj.recv(65536)
+                    if not data:
+                        return
+                    key.data.sendall(data)
+
+
+class LoopbackServer(ThreadingTCPServer):
+    allow_reuse_address = True
+
+
+@contextmanager
+def loopback_forwarder(origin_port, *, listen_port=0):
+    """Pass TLS records without terminating them, as an SSH forward does."""
+    with LoopbackServer(
+        ("127.0.0.1", listen_port), ForwardConnection
+    ) as server:
+        server.origin_port = origin_port
+        server.stopping = Event()
+        server.stalled = Event()
+        worker = Thread(target=server.serve_forever)
+        worker.start()
+        try:
+            yield server
+        finally:
+            server.stopping.set()
+            server.shutdown()
+            worker.join()
+
+
+@contextmanager
+def stall_after_tls(certs):
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(certs / "server.crt", certs / "server.key")
+    context.load_verify_locations(certs / "vm-ca.crt")
+    context.verify_mode = ssl.CERT_REQUIRED
+    requested, stopping = Event(), Event()
+
+    class StalledResponse(BaseRequestHandler):
+        def handle(self):
+            self.request.settimeout(4)
+            with (
+                suppress(OSError),
+                context.wrap_socket(self.request, server_side=True) as tls,
+            ):
+                if tls.recv(65536):
+                    requested.set()
+                    stopping.wait()
+
+    with LoopbackServer(("127.0.0.1", 0), StalledResponse) as server:
+        worker = Thread(target=server.serve_forever)
+        worker.start()
+        try:
+            yield server.server_address[1], requested
+        finally:
+            stopping.set()
+            server.shutdown()
+            worker.join()
 
 
 class OfficeEdgeFixture:
@@ -74,7 +153,9 @@ class OfficeEdgeFixture:
     def docker(self, arguments):
         return self.fixture.command([*DOCKER_PREFIX, *arguments]).stdout
 
-    def _prepare_origin(self, profile, source):
+    def _prepare_origin(
+        self, profile, source, *, transport=edge_tls_config.DIRECT
+    ):
         fingerprints = [
             sha256(
                 ssl.PEM_cert_to_DER_cert((self.certs / cert).read_text())
@@ -89,19 +170,32 @@ class OfficeEdgeFixture:
             port=self.origin_port,
             vm_address=str(source),
             fingerprints=fingerprints,
+            transport=transport,
         )
 
-    def install(self, profile, services, clients, state_root):
+    def start_origin(self, profile, state_root, *, transport):
         self.seal_root = state_root
         self._mark_health_route()
         with socket() as reserved:
             reserved.bind(("127.0.0.1", 0))
             self.origin_port = reserved.getsockname()[1]
-        self.generation = self._prepare_origin(profile, self.subnet[4])
+        source = (
+            edge_tls_config.LOOPBACK
+            if transport == edge_tls_config.SSH_REVERSE
+            else self.subnet[4]
+        )
+        self.generation = self._prepare_origin(
+            profile, source, transport=transport
+        )
         self.fixture.addClassCleanup(
             edge_tls.stop, self.seal_root, self.docker
         )
         edge_tls.start(self.seal_root, self.generation, self.docker)
+
+    def install(self, profile, services, clients, state_root):
+        self.start_origin(
+            profile, state_root, transport=edge_tls_config.DIRECT
+        )
         vm = self.certs / "vm"
         (vm / "nginx.conf").write_bytes(
             edge_tls_config.render_vm(
@@ -138,48 +232,108 @@ class OfficeEdgeFixture:
         headers["X-Fixture-Public-Entry"] = "apisix"
         path.write_text(json.dumps(routes) + "\n#END\n")
 
+    def reverse_vm_command(self, forward_port):
+        assets = edge_tls_config.ASSETS
+        vm_dir = self.certs / "vm"
+        port = urlsplit(self.public_origin).port
+        config = edge_tls_config.render_vm(
+            self.public_origin,
+            ORIGIN_NAME,
+            "127.0.0.1",
+            forward_port,
+            transport=edge_tls_config.SSH_REVERSE,
+            vm_bind_address="127.0.0.1",
+        )
+        (vm_dir / "nginx.conf").write_bytes(
+            config.replace(
+                b"proxy_read_timeout 140s;", b"proxy_read_timeout 2s;"
+            )
+        )
+        environment = self.root / "edge-reverse.env"
+        environment.write_text(
+            f"EDGE_TLS_UID={os.geteuid()}\nEDGE_TLS_GID={os.getegid()}\n"
+            f"EDGE_TLS_VM_DIR={vm_dir}\nEDGE_TLS_VM_BIND=127.0.0.1\n"
+            f"EDGE_TLS_PUBLIC_PORT={port}\n"
+        )
+        return [
+            "docker",
+            "compose",
+            "--project-name",
+            self.fixture.project + "-vm",
+            "--env-file",
+            str(environment),
+            "-f",
+            str(assets / "vm.compose.json"),
+            "-f",
+            str(assets / "vm.ssh-reverse.compose.yaml"),
+        ]
+
     def published_health(self, port):
-        authority = urlsplit(self.public_origin)
+        status, backend, payload = self.vm_health(port)
+        return (
+            status == 200
+            and backend == "apisix"
+            and payload == {"status": "ok"}
+        )
+
+    def vm_health(self, port, *, timeout=2):
         context = ssl.create_default_context(
             cafile=self.certs / "probe/office-ca.crt",
         )
-        return self._health(port, authority.hostname, context)
+        return self._health(
+            port,
+            urlsplit(self.public_origin).hostname,
+            context,
+            timeout=timeout,
+        )
 
     def published_origin_health(self, profile):
         # A host connection to a published loopback port reaches the origin
         # from the Docker bridge gateway. Seal this source for this probe.
         generation = self._prepare_origin(profile, self.subnet[1])
-        context = ssl.create_default_context(
-            cafile=self.certs / "probe/origin-ca.crt",
-        )
-        context.load_cert_chain(
-            self.certs / "vm/client.crt", self.certs / "vm/client.key"
-        )
         edge_tls.stop(self.seal_root, self.docker)
         try:
             edge_tls.start(self.seal_root, generation, self.docker)
-            return self._health(self.origin_port, ORIGIN_NAME, context)
+            return self.origin_health("vm/client") == (
+                200,
+                "apisix",
+                {"status": "ok"},
+            )
         finally:
             edge_tls.stop(self.seal_root, self.docker)
             edge_tls.start(self.seal_root, self.generation, self.docker)
 
-    def _health(self, port, name, context):
+    def origin_health(self, client=None):
+        context = ssl.create_default_context(
+            cafile=self.certs / "probe/origin-ca.crt",
+        )
+        if client is not None:
+            certificate = self.certs / client
+            context.load_cert_chain(
+                certificate.with_suffix(".crt"),
+                certificate.with_suffix(".key"),
+            )
+        return self._health(self.origin_port, ORIGIN_NAME, context)
+
+    def _health(self, port, name, context, *, timeout=2):
         authority = urlsplit(self.public_origin).netloc
         connection = TLSConnection(
             "127.0.0.1",
             port,
             name=name,
             context=context,
-            timeout=2,
+            timeout=timeout,
         )
         try:
             connection.request("GET", "/healthz", headers={"Host": authority})
             with connection.getresponse() as response:
+                payload = (
+                    json.load(response) if response.status == 200 else None
+                )
                 return (
-                    response.status == 200
-                    and response.getheader("X-Fixture-Public-Entry")
-                    == "apisix"
-                    and json.load(response) == {"status": "ok"}
+                    response.status,
+                    response.getheader("X-Fixture-Public-Entry"),
+                    payload,
                 )
         finally:
             connection.close()

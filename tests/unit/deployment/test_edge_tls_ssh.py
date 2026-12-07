@@ -1,0 +1,230 @@
+"""Exercise the private SSH forward without a system daemon or Docker."""
+
+from contextlib import contextmanager
+import getpass
+from http.client import HTTPConnection
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import os
+from pathlib import Path
+from shlex import join
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+from threading import Thread
+import time
+import unittest
+
+from search.operations.deployment.edge_tls_config import ASSETS, LOOPBACK
+from search.operations.deployment import edge_tls_ssh
+
+
+SSHD = "/usr/sbin/sshd"
+
+
+class OriginHandler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b"fixture origin")
+
+    def log_message(self, *_):
+        pass
+
+
+@contextmanager
+def process(command):
+    with subprocess.Popen(
+        command,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+        start_new_session=True,
+    ) as child:
+        try:
+            yield child
+        finally:
+            if child.poll() is None:
+                os.killpg(child.pid, signal.SIGKILL)
+            child.wait(timeout=5)
+
+
+def unused_port():
+    with socket.socket() as reserved:
+        reserved.bind((LOOPBACK, 0))
+        return reserved.getsockname()[1]
+
+
+def make_key(path):
+    subprocess.run(
+        ["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", path],
+        check=True,
+        timeout=5,
+    )
+    return path.with_suffix(".pub").read_text().strip()
+
+
+def probe(port, *, timeout=1):
+    connection = HTTPConnection(LOOPBACK, port, timeout=timeout)
+    try:
+        connection.request("GET", "/healthz")
+        with connection.getresponse() as response:
+            return response.status, response.read()
+    finally:
+        connection.close()
+
+
+@unittest.skipUnless(
+    os.geteuid() != 0 and Path(SSHD).is_file(), "requires unprivileged sshd"
+)
+class ReverseSSHTests(unittest.TestCase):
+    def setUp(self):
+        directory = self.enterContext(tempfile.TemporaryDirectory())
+        self.root = Path(directory)
+        self.vm = self.root / ".config/depositar-edge-tls"
+        self.vm.mkdir(parents=True, mode=0o700)
+        self.username = getpass.getuser()
+        self.port = unused_port()
+        self.outer_port = unused_port()
+        self.origin = ThreadingHTTPServer((LOOPBACK, 0), OriginHandler)
+        self.addCleanup(self.origin.server_close)
+        worker = Thread(target=self.origin.serve_forever)
+        worker.start()
+        self.addCleanup(worker.join, 5)
+        self.addCleanup(self.origin.shutdown)
+        self.command = self.configure_ssh()
+
+    def configure_ssh(self):
+        proxy_key = make_key(self.root / "transport_id")
+        forward_key = make_key(self.root / "id")
+        inner_host = make_key(self.vm / "host")
+        outer_host = make_key(self.root / "outer_host")
+        outer = self.root / "outer.conf"
+        outer.write_text(
+            f"ListenAddress {LOOPBACK}:{self.outer_port}\n"
+            f"HostKey {self.root / 'outer_host'}\n"
+            f"PidFile {self.root / 'sshd.pid'}\n"
+            f"AuthorizedKeysFile {self.root / 'outer_keys'}\n"
+            "StrictModes no\nUsePAM no\nAuthenticationMethods publickey\n"
+        )
+        stdio = join(
+            [
+                "env",
+                f"HOME={self.root}",
+                sys.executable,
+                "-B",
+                str(ASSETS.parents[1] / "scripts/edge_tls_ssh_stdio.py"),
+            ]
+        )
+        (self.root / "outer_keys").write_text(
+            f'restrict,command="{stdio}" {proxy_key}\n'
+        )
+        keys = self.vm / "tunnel_authorized_keys"
+        keys.write_text(
+            f'restrict,port-forwarding,permitlisten="{LOOPBACK}:{self.port}" '
+            f"{forward_key}\n"
+        )
+        options = (ASSETS / "ssh-reverse-sshd.conf").read_text()
+        (self.vm / "sshd.conf").write_text(
+            f"HostKey {self.vm / 'host'}\nAllowUsers {self.username}\n"
+            # Fixture keys are under a world-writable temporary directory.
+            f"StrictModes no\nAuthorizedKeysFile {keys}\n{options}"
+        )
+        (self.root / "known_hosts").write_text(
+            f"[{LOOPBACK}]:{self.outer_port} {outer_host}\n"
+            f"{edge_tls_ssh.INNER_HOST} {inner_host}\n"
+        )
+        daemon = self.enterContext(process([SSHD, "-D", "-e", "-f", outer]))
+        self.wait_for(lambda: (self.root / "sshd.pid").exists(), 5, daemon)
+        return edge_tls_ssh.command(
+            self.root,
+            {
+                "ssh_target": f"{self.username}@{LOOPBACK}",
+                "ssh_port": self.outer_port,
+                "forward_port": self.port,
+            },
+            self.origin.server_port,
+        )
+
+    def wait_for(self, ready, seconds, child):
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline:
+            if child.poll() is not None:
+                self.fail(child.stderr.read().decode(errors="replace"))
+            try:
+                if ready():
+                    return
+            except OSError:
+                pass
+            time.sleep(0.1)
+        self.fail("fixture did not become ready")
+
+    def test_only_the_enrolled_remote_tcp_listener_is_available(self):
+        plain = self.command[: self.command.index("-R")]
+        target = self.command[-2:]
+        for arguments, diagnostic in (
+            (
+                ["-R", f"{LOOPBACK}:{unused_port()}:{LOOPBACK}:1"],
+                b"remote port forwarding failed",
+            ),
+            (
+                ["-R", f"{self.root / 'forward.sock'}:{LOOPBACK}:1"],
+                b"remote port forwarding failed",
+            ),
+            (
+                ["-W", f"{LOOPBACK}:{self.origin.server_port}"],
+                b"administratively prohibited",
+            ),
+        ):
+            with self.subTest(arguments=arguments):
+                result = subprocess.run(
+                    [*plain, *arguments, *target],
+                    capture_output=True,
+                    timeout=5,
+                    check=False,
+                )
+                self.assertEqual(result.returncode, 255, result.stderr)
+                self.assertIn(diagnostic, result.stderr)
+        plain.remove("-N")
+        result = subprocess.run(
+            [*plain, *target, "true"],
+            capture_output=True,
+            timeout=5,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 255, result.stderr)
+        self.assertIn(b"open failed", result.stderr)
+
+    def test_forward_recovers_after_an_unresponsive_client_holds_the_port(
+        self,
+    ):
+        healthy = (200, b"fixture origin")
+        with process(self.command) as old:
+            self.wait_for(lambda: probe(self.port) == healthy, 5, old)
+            old.send_signal(signal.SIGSTOP)
+            with self.assertRaises(TimeoutError):
+                probe(self.port)
+            conflict = subprocess.run(
+                self.command, capture_output=True, timeout=5, check=False
+            )
+            self.assertEqual(conflict.returncode, 255, conflict.stderr)
+            self.assertIn(b"remote port forwarding failed", conflict.stderr)
+            deadline = time.monotonic() + 42
+            while time.monotonic() < deadline:
+                with process(self.command) as retry:
+                    if self.reconnected(retry, healthy):
+                        self.assertIsNone(old.poll())
+                        return
+                time.sleep(1)
+        self.fail("stale SSH listener blocked recovery")
+
+    def reconnected(self, attempt, healthy):
+        deadline = time.monotonic() + 3
+        while attempt.poll() is None and time.monotonic() < deadline:
+            try:
+                if probe(self.port) == healthy and attempt.poll() is None:
+                    return True
+            except OSError:
+                time.sleep(0.1)
+        return False

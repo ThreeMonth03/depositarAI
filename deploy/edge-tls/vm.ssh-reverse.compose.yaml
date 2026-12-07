@@ -1,0 +1,4 @@
+services:
+  edge:
+    network_mode: host
+    ports: !reset []

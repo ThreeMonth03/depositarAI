@@ -1067,6 +1067,10 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
             "test_mtls_upstream_pool_expires_before_five_second_boundary",
             "public_entry.test_anubis_identity.NativePublicTraceTests."
             "test_only_private_listener_can_capture_a_consented_turn",
+            "public_entry.test_anubis_identity.SSHReverseOfficeEdgeTests."
+            "test_forwarded_mtls_reaches_apisix_and_fails_closed",
+            "public_entry.test_anubis_identity.SSHReverseOfficeEdgeTests."
+            "test_loopback_still_requires_the_enrolled_client_leaf",
             "public_entry.test_quota_refund.QuotaRefundRuntimeTests."
             "test_real_lua_releases_only_proven_busy_reservations",
             "public_entry.test_quota_refund.QuotaRefundRuntimeTests."

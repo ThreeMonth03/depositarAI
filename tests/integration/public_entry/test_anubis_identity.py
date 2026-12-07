@@ -8,6 +8,8 @@ import json
 import os
 from pathlib import Path
 import re
+from socket import socket
+import ssl
 import tempfile
 from threading import Event
 import time
@@ -16,7 +18,7 @@ from unittest.mock import patch
 from urllib.parse import urlsplit
 
 from search.operations.config import native_gateway_network
-from search.operations.deployment import composition, tls
+from search.operations.deployment import composition, edge_tls_config, tls
 from search.operations.deployment.public_entry import preflight
 from search.operations.deployment.public_entry.profile import (
     validate_public_entry_config,
@@ -29,6 +31,8 @@ from tests.integration.public_entry import test_runtime as runtime_fixture
 from tests.integration.public_entry import native_listener_probe
 from tests.integration.public_entry.office_edge_fixture import (
     OfficeEdgeFixture,
+    loopback_forwarder,
+    stall_after_tls,
 )
 from tests.integration.public_entry.gateway_switch_fixture import (
     GatewaySwitchFixture,
@@ -546,6 +550,108 @@ class NativePublicKeepaliveTests(NativePublicGatewayFixture):
 
     def test_mtls_upstream_pool_expires_before_five_second_boundary(self):
         self.public_probe("mtls-keepalive")
+
+
+class SSHReverseOfficeEdgeTests(NativePublicGatewayFixture):
+    @classmethod
+    def profile_overrides(cls, root):
+        native = super().profile_overrides(root)
+        subnet = ip_network(cls.subnet)
+        office = ip_network((subnet.broadcast_address + 1, subnet.prefixlen))
+        with socket() as reserved:
+            reserved.bind(("127.0.0.1", 0))
+            cls.public_port = reserved.getsockname()[1]
+        public_origin = f"https://public.test:{cls.public_port}"
+        cls.office = OfficeEdgeFixture(cls, root, office, public_origin)
+        return {
+            **native,
+            "public_origin": public_origin,
+            "edge_tls_subnet": str(office),
+            "trusted_proxy_cidrs": [],
+        }
+
+    @classmethod
+    def configure_website(cls, root, services):
+        super().configure_website(root, services)
+        cls.office.start_origin(
+            cls.profile,
+            cls.gateway.root,
+            transport=edge_tls_config.SSH_REVERSE,
+        )
+
+    def assert_vm_ready(self):
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            try:
+                self.assertTrue(self.office.published_health(self.public_port))
+                return
+            except ConnectionRefusedError:
+                time.sleep(0.1)
+        self.fail("VM HTTPS listener did not start")
+
+    def test_forwarded_mtls_reaches_apisix_and_fails_closed(self):
+        with loopback_forwarder(self.office.origin_port) as relay:
+            forward_port = relay.server_address[1]
+            vm = self.office.reverse_vm_command(forward_port)
+            self.addCleanup(self.command, [*vm, "down", "--timeout", "2"])
+            merged = json.loads(
+                self.command([*vm, "config", "--format", "json"]).stdout
+            )["services"]["edge"]
+            self.assertEqual(merged["network_mode"], "host")
+            self.assertFalse(merged.get("ports"))
+            self.command([*vm, "up", "--wait", "--pull", "never"])
+            identity = self.command([*vm, "ps", "-q", "edge"]).stdout.strip()
+            self.assertTrue(identity)
+            self.assert_vm_ready()
+            relay.stalled.set()
+            status, backend, _ = self.office.vm_health(
+                self.public_port, timeout=8
+            )
+            self.assertEqual(status, 503)
+            self.assertIsNone(backend)
+            relay.stalled.clear()
+            self.assert_read_timeout(relay)
+
+        status, backend, _ = self.office.vm_health(self.public_port)
+        self.assertIn(status, (502, 503))
+        self.assertIsNone(backend)
+        with loopback_forwarder(
+            self.office.origin_port, listen_port=forward_port
+        ):
+            self.assert_vm_ready()
+            current = self.command([*vm, "ps", "-q", "edge"]).stdout.strip()
+            self.assertEqual(current, identity)
+
+    def assert_read_timeout(self, relay):
+        with stall_after_tls(self.office.certs / "origin") as (
+            port,
+            requested,
+        ):
+            relay.origin_port = port
+            status, backend, _ = self.office.vm_health(
+                self.public_port, timeout=8
+            )
+            self.assertTrue(
+                requested.is_set(), "origin received no HTTP request"
+            )
+            self.assertEqual(status, 503)
+            self.assertIsNone(backend)
+
+    def test_loopback_still_requires_the_enrolled_client_leaf(self):
+        try:
+            status, _, _ = self.office.origin_health()
+        except ssl.SSLError:
+            pass
+        else:
+            self.assertEqual(status, 400)
+        status, _, _ = self.office.origin_health("probe/unapproved")
+        self.assertEqual(status, 403)
+        self.office.probe_origin(
+            PROBE_IMAGE,
+            network=self.office.link,
+            client="vm/client",
+            expected=403,
+        )
 
 
 class NativePublicGatewayTests(NativePublicGatewayFixture):

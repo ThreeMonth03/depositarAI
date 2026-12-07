@@ -195,6 +195,7 @@ python3 -m unittest -v "${unittest_timing[@]}" \
   tests.unit.deployment.gpu.test_collect \
   tests.unit.deployment.gpu.test_volumes \
   tests.unit.deployment.test_edge_tls \
+  tests.unit.deployment.test_edge_tls_ssh \
   tests.unit.deployment.test_source_bundle \
   tests.unit.deployment.test_tls \
   tests.unit.deployment.images.test_build \

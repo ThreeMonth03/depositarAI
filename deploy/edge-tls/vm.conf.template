@@ -2,7 +2,7 @@
 http {
     @HTTP@
     server {
-        listen 8443 ssl;
+        listen @VM_LISTEN@ ssl;
         server_name @HOST@;
         ssl_certificate /run/edge-tls/server.crt;
         ssl_certificate_key /run/edge-tls/server.key;
@@ -18,5 +18,5 @@ http {
             proxy_ssl_certificate_key /run/edge-tls/client.key;
             proxy_pass https://@ORIGIN@;
         }
-    }
+@VM_TIMEOUT_RESPONSE@    }
 }

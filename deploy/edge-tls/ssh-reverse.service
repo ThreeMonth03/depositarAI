@@ -1,0 +1,14 @@
+[Unit]
+Description=Office edge mTLS reverse SSH forwarding
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+WorkingDirectory=%h/.local/share/depositar-edge-tls/operator
+ExecStart=/usr/bin/env python3 -S -B scripts/edge_tls.py run-reverse \
+    --settings %h/.config/depositar-edge-tls/reverse.json
+Restart=always
+RestartSec=5s
+
+[Install]
+WantedBy=default.target
