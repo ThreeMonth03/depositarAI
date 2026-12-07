@@ -23,8 +23,23 @@ download "docker-ce-cli_${engine_version}${suffix}" 920a5fa031f33f2dd5b56b4a9bc4
 download "docker-ce_${engine_version}${suffix}" 8243f97d569a0fa33ea32417e399e9f524e7d75d3898fa9d24e0eadaa486af68
 
 # Install on the system socket used by the isolated gateway's Docker client.
+# Stop the preinstalled engine first: newer runner images ship a different
+# containerd, and starting Docker before the pinned containerd is ready fails.
+sudo systemctl stop docker.socket docker.service containerd.service
 sudo dpkg -i "$packages"/containerd.io_*.deb "$packages"/docker-ce-cli_*.deb "$packages"/docker-ce_*.deb
-sudo systemctl restart docker
+sudo systemctl daemon-reload
+sudo systemctl restart containerd.service
+for attempt in 1 2 3; do
+  if sudo systemctl restart docker.service; then
+    break
+  fi
+  if [[ "$attempt" == 3 ]]; then
+    sudo systemctl --no-pager status containerd.service docker.service || true
+    sudo journalctl --no-pager -n 80 -u containerd.service -u docker.service || true
+    exit 1
+  fi
+  sleep "$((attempt * 3))"
+done
 actual_version="$(docker -H unix:///var/run/docker.sock version --format '{{.Server.Version}}')"
 printf 'Docker Engine server %s\n' "$actual_version"
 test "$actual_version" = "$engine_version"
