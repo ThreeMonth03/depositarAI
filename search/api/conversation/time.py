@@ -25,6 +25,7 @@ from .calendar import (
     stated_year_parts,
     time_qualifier,
     without_titled_fiscal_years,
+    without_titles,
 )
 from ..shared.schemas import StrictModel
 
@@ -216,10 +217,14 @@ def _relative_matches(query):
             ):
                 spans.append(match)
     # A standalone 本年度 quarter uses the existing civil-interval planner.
-    # Keep the cue in compounds so another relative period cannot replace it.
+    # Keep the cue when the query supplies another relative or civil period.
     if len(spans) == 1 and _CURRENT_FISCAL_YEAR.fullmatch(spans[0][0]):
         suffix = _FISCAL_YEAR_QUALIFIER.match(query, spans[0].end())
-        if suffix and (suffix["quarter"] or suffix["quarter_code"]):
+        if (
+            suffix
+            and (suffix["quarter"] or suffix["quarter_code"])
+            and not stated_civil_periods(without_titles(query))
+        ):
             return []
     return sorted(spans, key=lambda match: match.start())
 
@@ -230,6 +235,7 @@ def relative_literals(query):
 
 
 def _fiscal_year_conflict(query, match):
+    query = without_titles(query)
     return FISCAL_YEAR.fullmatch(match[0]) is not None and bool(
         _FISCAL_YEAR_QUALIFIER.match(query, match.end())
         or stated_civil_periods(query)

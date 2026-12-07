@@ -262,15 +262,45 @@ class RelativeConversationTests(unittest.TestCase):
         self,
     ):
         self.backend.plan = {"error": "planner_incomplete"}
-        for query in ("上一年度（第一季）", "上一年度與 2024 年第一季"):
+        previous = SearchState(topic="水質", formats=CSV_ONLY)
+        for query in (
+            "上一年度（第一季）",
+            "上一年度與 2024 年第一季",
+            "找本年度第二季與 2023 年的水質資料",
+            "找民國112年與本年度 Q2 的水質資料",
+        ):
             with self.subTest(query=query):
                 self.backend.calls.clear()
-                result = self.turn(query, state={"topic": "水質"})
+                result = self.turn(query, state=previous)
                 self.assertEqual(result.status, "clarification_required")
                 self.assertEqual(result.reason, "ambiguous_time")
+                self.assertEqual(result.state, previous)
                 self.assertIsNone(result.search)
                 self.assertEqual(
                     [op for op, _, _ in self.backend.calls], ["scope"]
+                )
+
+    def test_current_quarter_with_a_year_inside_a_title_reaches_retrieval(
+        self,
+    ):
+        for title in ("《2023 年水質報告》", "〈民國112年水質報告〉"):
+            with self.subTest(title=title):
+                self.backend.calls.clear()
+                self.backend.plan = {
+                    **PLAN,
+                    "topic": title,
+                    "time_op": "set",
+                    "time": {"start": "2026-04", "end": "2026-06"},
+                }
+                result = self.turn(f"找本年度第二季{title}的資料")
+                self.assertEqual("ok", result.status)
+                payload = next(
+                    p for op, p, _ in self.backend.calls if op == "retrieve"
+                )
+                self.assertEqual(title[1:-1], payload["query"])
+                self.assertEqual(
+                    {"time": {"start": "2026-04-01", "end": "2026-06-30"}},
+                    payload["conditions"],
                 )
 
     def test_resolve_then_format_followup_keeps_absolute_dates(self):
