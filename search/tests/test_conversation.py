@@ -1,6 +1,7 @@
 """State transitions and private HTTP contract, no probabilistic assertions."""
 
 import asyncio
+from contextlib import contextmanager
 import json
 import tempfile
 from pathlib import Path
@@ -63,6 +64,11 @@ from search.tests.fixtures import (
 from search.reranker.contract import rank_scores
 
 CLOCK = {"reference_time": "2026-09-18T01:00:00Z", "timezone": "Asia/Taipei"}
+RESEARCH_QUERY = (
+    "嗨，我是研究生，最近在寫論文，主題是台灣東部海岸的珊瑚白化跟"
+    "海水溫度的關係，老師說要找近十年的資料，最好是政府或研究機構"
+    "公開的，格式沒差但不要 PDF，謝謝！"
+)
 # Reported value and comparison questions; prompt examples use variants.
 DATA_QUESTIONS = (
     "請直接告訴我 2024 年全台灣平均降雨量是多少毫米？",
@@ -93,6 +99,29 @@ def prompt_example(query):
         if f'"{query}"' in line and line.endswith("->")
     )
     return json.loads(lines[index + 1])
+
+
+def research_output(topic):
+    return {
+        "status": "ok",
+        "visible_output": json.dumps(
+            {
+                "action": "new_search",
+                "topic": topic,
+                "time": {
+                    "kind": "relative",
+                    "mode": "rolling",
+                    "unit": "year",
+                    "value": 10,
+                    "text": "近十年",
+                },
+                "formats": {"include": "keep", "exclude": ["PDF"]},
+                "extensions": "keep",
+                "reason": "none",
+            },
+            ensure_ascii=False,
+        ),
+    }
 
 
 class PlanSequence(ConversationFixture):
@@ -466,9 +495,7 @@ class ContractTests(unittest.TestCase):
         # A rolling duration ends today, so it keeps what 最近 asks for;
         # 最近 telling the user's own activity is no time condition.
         for query in (
-            "嗨，我是研究生，最近在寫論文，主題是台灣東部海岸的珊瑚白化跟"
-            "海水溫度的關係，老師說要找近十年的資料，最好是政府或研究機構"
-            "公開的，格式沒差但不要 PDF，謝謝！",
+            RESEARCH_QUERY,
             "我最近在寫論文，要找珊瑚白化的資料",
             "老師最近在研究颱風，要雨量資料",
             "找最近的雨量資料，近五年就好",
@@ -1103,6 +1130,261 @@ class ConversationHTTPTests(unittest.TestCase):
             json={"query": "找氣候資料", "context": CLOCK, **kwargs},
         )
 
+    @contextmanager
+    def mock_planner(self):
+        call = self.backend.call
+
+        async def worker_backend(operation, payload, timeout):
+            if operation == "conversation_plan":
+                self.backend.calls.append((operation, payload, timeout))
+                return worker_plan(payload)
+            return await call(operation, payload, timeout)
+
+        with (
+            patch.object(self.backend, "call", worker_backend),
+            patch("search.api.conversation.worker.ModelTransport"),
+            patch("search.api.conversation.worker.LocalPlanner") as planner,
+        ):
+            yield planner.return_value.generate
+
+    def assert_research_plan(self, query, partial, topic, generate):
+        self.backend.calls.clear()
+        generate.reset_mock()
+        generate.side_effect = [
+            research_output(partial),
+            research_output(topic),
+        ]
+        response = self.send(query=query)
+        self.assert_research_retrieval(response, topic)
+        self.assertEqual(2, generate.call_count)
+        self.assertTrue(
+            generate.call_args.args[0].endswith(
+                RETRY_NOTES["planner_incomplete_topic"]
+            )
+        )
+
+    def assert_research_retrieval(self, response, topic):
+        self.assertEqual(200, response.status_code, response.text)
+        value = response.json()
+        self.assertEqual("ok", value["status"], value)
+        self.assertEqual(topic, value["plan"]["topic"])
+        self.assertEqual(topic, value["state"]["topic"])
+        self.assertEqual(
+            {"start": "2016-09-18", "end": "2026-09-18"},
+            value["state"]["time"],
+        )
+        self.assertEqual(
+            format_state(exclude=["PDF"]), value["state"]["formats"]
+        )
+        self.assertEqual(
+            [(topic, value["state"]["time"], value["state"]["formats"])],
+            [
+                (
+                    p["query"],
+                    p["conditions"]["time"],
+                    p["conditions"]["formats"],
+                )
+                for op, p, _ in self.backend.calls
+                if op == "retrieve"
+            ],
+        )
+        return value
+
+    def test_planner_retries_omitted_subjects_in_research_narratives(self):
+        generate = self.enterContext(self.mock_planner())
+        for query, partial, topic in (
+            (
+                RESEARCH_QUERY,
+                "台灣東部海岸珊瑚白化",
+                "台灣東部海岸 珊瑚白化 海水溫度",
+            ),
+            (
+                "我在做海岸報告，研究主題是嘉義沿岸潮位與地層下陷的關聯，"
+                "要近十年資料，最好免登入下載，不要 PDF。",
+                "嘉義沿岸潮位",
+                "嘉義沿岸潮位 地層下陷",
+            ),
+            (
+                "我是專題小組的成員，我想研究南投山區降雨和土石流的關係，"
+                "請找近十年且採開放授權的資料，排除 PDF。",
+                "土石流",
+                "南投山區降雨 土石流",
+            ),
+            (
+                "我們這學期做專題，論文主題為綠島海流及珊瑚覆蓋率的關係，"
+                "希望找近十年的英文資料，不要 PDF。",
+                "綠島海流",
+                "綠島海流 珊瑚覆蓋率",
+            ),
+            (
+                "我在整理報告，主題：農業灌溉用水以及地下水位變動之間的關係，"
+                "資料要近十年的且能直接下載，排除 PDF。",
+                "農業灌溉用水",
+                "農業灌溉用水 地下水位變動",
+            ),
+            (
+                "我是實習生，正在分析基隆港風速、潮位、波高之間的關聯，"
+                "想找近十年的資料，希望能商用，不要 PDF。",
+                "基隆港風速 波高",
+                "基隆港風速 潮位 波高",
+            ),
+            (
+                "我在準備下周的簡報，研究主題是高雄的公共運輸跟空氣品質的關係，"
+                "找近十年市府公開的資料，避免 PDF。",
+                "高雄公共運輸",
+                "高雄公共運輸 空氣品質",
+            ),
+            (
+                "我為了環境課做調查，在探討水質與地下水水質的關聯，"
+                "要近十年、可公開下載的資料，但不含 PDF。",
+                "地下水水質",
+                "水質 地下水水質",
+            ),
+            (
+                "我們在準備能源政策報告，我們的研究主題為離岸風力發電"
+                "以及漁業產量之間的關係，找近十年資料，排除 PDF。",
+                "離岸風力發電",
+                "離岸風力發電 漁業產量",
+            ),
+        ):
+            with self.subTest(query=query):
+                self.assert_research_plan(query, partial, topic, generate)
+
+    def test_persistent_research_omission_completes_the_first_plan(self):
+        generate = self.enterContext(self.mock_planner())
+        partial = "台灣東部海岸珊瑚白化"
+        incomplete = research_output(partial)
+        for retry in (
+            incomplete,
+            {"status": "incomplete"},
+            {
+                "status": "ok",
+                "visible_output": json.dumps(
+                    {
+                        "action": "clarify",
+                        "topic": None,
+                        "time": "keep",
+                        "formats": "keep",
+                        "extensions": "keep",
+                        "reason": "missing_topic",
+                    }
+                ),
+            },
+        ):
+            with self.subTest(retry=retry):
+                self.backend.calls.clear()
+                generate.reset_mock()
+                generate.side_effect = [incomplete, retry]
+                self.assert_research_retrieval(
+                    self.send(query=RESEARCH_QUERY), partial + " 海水溫度"
+                )
+                self.assertEqual(2, generate.call_count)
+
+    def test_research_retry_reuses_the_first_plans_conditions(self):
+        generate = self.enterContext(self.mock_planner())
+        complete = "珊瑚白化 海水溫度 台灣東部海岸"
+        retry = json.loads(research_output(complete)["visible_output"])
+        retry.update(time="clear", formats="clear")
+        generate.side_effect = [
+            research_output("台灣東部海岸珊瑚白化"),
+            {"status": "ok", "visible_output": json.dumps(retry)},
+        ]
+        self.assert_research_retrieval(
+            self.send(query=RESEARCH_QUERY), complete
+        )
+        self.assertEqual(2, generate.call_count)
+
+    def test_complete_research_topic_accepts_separate_geography(self):
+        generate = self.enterContext(self.mock_planner())
+        for topic in (
+            "珊瑚白化 海水溫度 台灣東部海岸",
+            "台灣東部 珊瑚白化 海水溫度",
+        ):
+            with self.subTest(topic=topic):
+                self.backend.calls.clear()
+                generate.reset_mock()
+                generate.return_value = research_output(topic)
+                self.assert_research_retrieval(
+                    self.send(query=RESEARCH_QUERY), topic
+                )
+                self.assertEqual(1, generate.call_count)
+
+    def test_research_conditions_do_not_hide_an_omitted_subject(self):
+        generate = self.enterContext(self.mock_planner())
+        partial = "台灣東部海岸珊瑚白化"
+        for tail in ("海水溫度最好有日平均。", "這輪只要有日平均。"):
+            with self.subTest(tail=tail):
+                self.assert_research_plan(
+                    RESEARCH_QUERY.removesuffix("謝謝！") + tail,
+                    partial,
+                    "珊瑚白化 海水溫度 台灣東部海岸",
+                    generate,
+                )
+
+    def test_research_turn_completes_the_simplified_relationship(self):
+        generate = self.enterContext(self.mock_planner())
+        partial = "台灣東部海岸珊瑚白化"
+        generate.return_value = research_output(partial)
+        self.assert_research_retrieval(
+            self.send(
+                query="我最近在整理研究資料，主題是台灣東部海岸的珊瑚白化"
+                "與海水溫度的關係，想找近十年的公開資料，格式不限但不要 PDF。"
+            ),
+            partial + " 海水溫度",
+        )
+
+    def test_long_omitted_research_subject_is_shown_in_conditions(self):
+        generate = self.enterContext(self.mock_planner())
+        omitted = "農田地下水位變動"
+        generate.return_value = research_output("南投稻米產量")
+        value = self.assert_research_retrieval(
+            self.send(
+                query=f"我在寫專題，主題是南投稻米產量跟{omitted}的關係，"
+                "請找近十年資料，不要 PDF。"
+            ),
+            "南投稻米產量",
+        )
+        self.assertEqual([f"未套用的條件：{omitted}。"], value["notices"])
+        self.assertEqual(2, generate.call_count)
+
+    def test_research_search_uses_the_narrowed_scope_of_this_turn(self):
+        generate = self.enterContext(self.mock_planner())
+        for tail, topic in (
+            ("這輪只需要降水量觀測來比對", "降雨觀測"),
+            ("這次只找土石流", "土石流"),
+            ("想找樣區邊界資料", "樣區邊界"),
+        ):
+            with self.subTest(tail=tail):
+                self.backend.calls.clear()
+                generate.reset_mock()
+                generate.return_value = research_output(topic)
+                value = self.assert_research_retrieval(
+                    self.send(
+                        query=f"我在寫論文，研究主題是降雨跟土石流的關係，"
+                        f"{tail}，取近十年，排除 PDF。"
+                    ),
+                    topic,
+                )
+                self.assertEqual([], value["notices"])
+                self.assertEqual(1, generate.call_count)
+
+    def test_research_topic_completion_requires_affirmative_subjects(self):
+        generate = self.enterContext(self.mock_planner())
+        topic = "珊瑚白化"
+        for query in (
+            "我在做專題，主題是珊瑚白化或海水溫度的關係，找近十年，不要 PDF。",
+            "我在做專題，主題是珊瑚白化跟免登入就能下載的資料的關係，"
+            "找近十年，不要 PDF。",
+            "我在找《主題是珊瑚白化跟海水溫度的關係》這份資料，"
+            "只要近十年，不要 PDF。",
+        ):
+            with self.subTest(query=query):
+                self.backend.calls.clear()
+                generate.reset_mock()
+                generate.return_value = research_output(topic)
+                self.assert_research_retrieval(self.send(query=query), topic)
+                self.assertEqual(1, generate.call_count)
+
     def test_liveness_does_not_run_backend_and_ready_requires_auth(self):
         self.assertEqual(200, self.client.get("/healthz").status_code)
         self.assertEqual(401, self.client.get("/readyz").status_code)
@@ -1612,25 +1894,13 @@ class ConversationHTTPTests(unittest.TestCase):
 
         Return the reply and the planner's system prompt and user message.
         """
-        fixture = self.backend.call
-
-        async def call(operation, payload, timeout):
-            if operation != "conversation_plan":
-                return await fixture(operation, payload, timeout)
-            self.backend.calls.append((operation, payload, timeout))
-            return worker_plan(payload)
-
-        with (
-            patch.object(self.backend, "call", call),
-            patch("search.api.conversation.worker.ModelTransport"),
-            patch("search.api.conversation.worker.LocalPlanner") as model,
-        ):
-            model.return_value.generate.return_value = {
+        with self.mock_planner() as generate:
+            generate.return_value = {
                 "status": "ok",
                 "visible_output": json.dumps(output),
             }
             value = self.send(**turn).json()
-        return value, model.return_value.generate.call_args.args[:2]
+        return value, generate.call_args.args[:2]
 
     def test_the_reported_follow_up_reaches_the_planner_framed(self):
         query = DATA_QUESTIONS[2]
@@ -1647,11 +1917,12 @@ class ConversationHTTPTests(unittest.TestCase):
             state={"topic": "氣候"},
         )
         self.assertTrue(prompt.endswith(VALUE_NOTE))
-        # The untrusted turn is the client's request alone.
+        # The untrusted turn carries user fields. The verified date is in
+        # the system prompt alongside the program note.
         self.assertEqual(
             TurnRequest(
                 query=query, state={"topic": "氣候"}, context=CLOCK
-            ).model_dump(),
+            ).model_dump(exclude={"context"}),
             json.loads(message),
         )
         self.assertEqual(
@@ -4082,6 +4353,34 @@ class WorkerTests(unittest.TestCase):
                 model.return_value.generate.call_args.kwargs, {"think": "low"}
             )
 
+    def test_same_local_date_sends_identical_model_inputs(self):
+        topic = "台灣東部海岸 珊瑚白化 海水溫度"
+        with patch("search.api.conversation.worker.LocalPlanner") as model:
+            generate = model.return_value.generate
+            generate.return_value = research_output(topic)
+            for stamp in (
+                "2026-09-17T16:00:00Z",
+                "2026-09-18T15:59:59Z",
+                "2026-09-18T16:00:00Z",
+            ):
+                result = worker_plan(
+                    {
+                        "query": RESEARCH_QUERY,
+                        "context": {**CLOCK, "reference_time": stamp},
+                    }
+                )
+                self.assertEqual(topic, result["topic"])
+            first, same_day, next_day = generate.call_args_list
+        self.assertEqual(first, same_day)
+        self.assertEqual(first.args[1:], next_day.args[1:])
+        self.assertEqual(first.kwargs, next_day.kwargs)
+        self.assertIn(
+            'Verified local reference date: "2026-09-18"', first.args[0]
+        )
+        self.assertIn(
+            'Verified local reference date: "2026-09-19"', next_day.args[0]
+        )
+
     def test_incomplete_generation_is_distinct_from_a_schema_failure(self):
         for output, expected in (
             (
@@ -4309,7 +4608,8 @@ class WorkerTests(unittest.TestCase):
                 self.assertEqual(value_question, VALUE_NOTE in prompt)
                 self.assertEqual(
                     json.dumps(
-                        TurnRequest(**turn).model_dump(), ensure_ascii=False
+                        TurnRequest(**turn).model_dump(exclude={"context"}),
+                        ensure_ascii=False,
                     ),
                     message,
                 )

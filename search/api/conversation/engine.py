@@ -82,9 +82,9 @@ VALUE_FRAME = "找可能含有所需數據的公開資料集，不直接回答�
 # The planner reads a reply waiving a pending time question as this phrase.
 ANY_TIME = "不限時間"
 UNAVAILABLE = "搜尋暫時無法完成。請稍後重試，本輪條件未變更。"
-# Worker errors for a plan that cannot be read. The turn asks once more
-# with a note naming the error, then searches the user's own text plainly.
+# Unreadable worker output allows a retry before plain search.
 UNREADABLE_PLANS = ("planner_incomplete", "planner_invalid_output")
+TOPIC_RETRY = "planner_incomplete_topic"
 # One planner generation; well under the turn deadline.
 PLAN_TIMEOUT_S = 60
 # Kept back from a retry, so the plain search after it fits the deadline.
@@ -727,8 +727,7 @@ def _planner_error(output, request_id, response):
     a plan; raise for other errors. Nothing of a failed plan applies."""
     code = output.get("error") if type(output) is dict else None
     if code not in {
-        "planner_incomplete",
-        "planner_invalid_output",
+        *UNREADABLE_PLANS,
         "planner_reversed_time",
         *_EXTENSION_ERRORS,
     }:
@@ -754,12 +753,14 @@ def _planner_error(output, request_id, response):
     raise UnreadablePlan(code)
 
 
-def _retry_payload(output, planning_request, found):
+def _retry_payload(output, planning_request, found, subjects):
     if not isinstance(output, dict):
         return None
     payload = planning_request.model_dump()
     if output.get("error") in UNREADABLE_PLANS:
         return {**payload, "retry_after": output["error"]}
+    if _missing_plan_subjects(output, subjects):
+        return {**payload, "retry_after": TOPIC_RETRY}
     if (
         output.get("action") != "clarify"
         or output.get("reason") != "unsupported_condition"
@@ -778,12 +779,35 @@ def _retry_payload(output, planning_request, found):
     return None
 
 
-async def _planner_output(planning_request, found, request_id, call, deadline):
+def _missing_plan_subjects(output, subjects):
+    if subjects and output.get("action") == "new_search":
+        plan = TurnPlan.model_validate(output)
+        return cues.missing_research_subjects(subjects, plan.topic)
+    return ()
+
+
+def _use_retried_topic(first, retried, subjects):
+    # The retry can supply a better topic. Keep all first-plan conditions.
+    try:
+        plan = TurnPlan.model_validate(retried)
+    except ValidationError:
+        return first
+    if plan.action != "new_search" or cues.missing_research_subjects(
+        subjects, plan.topic
+    ):
+        return first
+    return {**first, "topic": plan.topic, "topic_zh": None}
+
+
+async def _planner_output(
+    planning_request, found, request_id, call, deadline, subjects
+):
     """Ask the planner, with at most one retry within the turn's budget.
 
-    Retry unreadable output with its error code. After an unsupported-condition
-    clarification, retry only when a recognized place exclusion can be removed
-    independently. The caller checks the output against the original text.
+    Retry unreadable output or a missing research subject with its error code.
+    After an unsupported-condition clarification, retry only when a recognized
+    place exclusion can be removed independently. The caller checks the output
+    against the original text.
     """
     output = await call(
         "conversation_plan", planning_request.model_dump(), PLAN_TIMEOUT_S
@@ -791,7 +815,7 @@ async def _planner_output(planning_request, found, request_id, call, deadline):
     budget = deadline - asyncio.get_running_loop().time() - PLAIN_RESERVE_S
     if budget < MIN_RETRY_S:
         return output
-    payload = _retry_payload(output, planning_request, found)
+    payload = _retry_payload(output, planning_request, found, subjects)
     if payload is None:
         return output
     LOGGER.warning(
@@ -808,6 +832,8 @@ async def _planner_output(planning_request, found, request_id, call, deadline):
         )
     except BackendFailure:
         return output
+    if payload["retry_after"] == TOPIC_RETRY:
+        return _use_retried_topic(output, retried, subjects)
     if (
         not payload["retry_after"]
         and isinstance(retried, dict)
@@ -926,6 +952,27 @@ def _replace_plan_topic(plan, topic):
     return TurnPlan.model_validate(
         {**plan.model_dump(), "topic": topic, "topic_zh": None}
     )
+
+
+def _complete_research_plan(plan, subjects):
+    if not subjects or plan.action != "new_search":
+        return plan, []
+    missing = cues.missing_research_subjects(subjects, plan.topic)
+    if not missing:
+        return plan, []
+    # The usable topic must already cover part of the current subject.
+    topic = (
+        cues.complete_research_topic(plan.topic, missing)
+        if len(missing) < len(subjects)
+        else plan.topic
+    )
+    if topic != plan.topic:
+        try:
+            plan = _replace_plan_topic(plan, topic)
+        except ValidationError:
+            pass
+    missing = cues.missing_research_subjects(subjects, plan.topic)
+    return plan, [_omitted_notice(missing)] if missing else []
 
 
 def _cue_plan(request, plan, found, response):
@@ -1250,9 +1297,10 @@ async def _plan(request, request_id, call, response, translate, deadline):
     )
     if isinstance(inputs, TurnResponse):
         return inputs
+    subjects = cues.research_subjects(request.query, pending=request.pending)
     if plan is None:
         output = await _planner_output(
-            inputs[0], found, request_id, call, deadline
+            inputs[0], found, request_id, call, deadline, subjects
         )
         plan = _model_plan(output, request, request_id, waived, response)
     sources = _format_sources(
@@ -1276,6 +1324,8 @@ async def _plan(request, request_id, call, response, translate, deadline):
             reason="unsupported_condition",
             plan=plan,
         )
+    plan, omitted_subjects = _complete_research_plan(plan, subjects)
+    notices.extend(omitted_subjects)
     plan, english = await _translated_plan(request, plan, found, translate)
     return plan, english, calendar, notices + _cue_notices(found, waived)
 

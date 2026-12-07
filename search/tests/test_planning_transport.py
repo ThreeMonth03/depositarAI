@@ -63,6 +63,10 @@ class PlanningTransportTests(unittest.TestCase):
         self.assertEqual(body["messages"][1]["content"], "找去年水質資料")
         self.assertEqual(body["format"], schema)
         self.assertEqual(body["options"], OPTIONS)
+        self.assertEqual(body["options"]["temperature"], 0)
+        self.assertEqual(body["options"]["seed"], 11)
+        self.assertFalse(body["stream"])
+        self.assertEqual(2, transport.send.call_count)
         self.assertEqual(body["think"], "low")
         self.assertEqual(
             chat_call.kwargs, {"timeout": 90, "max_bytes": 128 * 1024}
