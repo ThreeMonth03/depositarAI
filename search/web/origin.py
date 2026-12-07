@@ -11,6 +11,7 @@ NATIVE_PUBLIC_ROOT = "/_depositar_public/"
 NATIVE_PUBLIC_PREFIX = NATIVE_PUBLIC_ROOT + "v" + NATIVE_PUBLIC_VERSION
 NATIVE_PUBLIC_HEADER = "X-Depositar-Native-Public"
 NATIVE_PUBLIC_CHECK = "/_depositar_check"
+OPERATOR_PREFIX = "/_depositar_operator"
 
 
 _INTRANET_NETWORKS = tuple(

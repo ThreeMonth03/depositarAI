@@ -2,8 +2,7 @@
 
 The caller verifies the Docker snapshot and checkpoints shared model ownership.
 This module neither discovers endpoints nor accesses Docker or service keys.
-Each invocation owns one RAM-only session and returns public BFF responses
-only.
+Each invocation owns one RAM-only session and records private BFF diagnostics.
 """
 
 from __future__ import annotations
@@ -21,6 +20,7 @@ from search.operations.shared.bounded_http import AbortableConnection
 from search.planning.clock import normalize_context
 from search.planning.contract import checked_query
 from search.serialization import strict_json
+from search.web.origin import OPERATOR_PREFIX
 
 
 MAX_RESPONSE_BYTES = 256 * 1024
@@ -90,6 +90,21 @@ class _Connection(AbortableConnection, http.client.HTTPConnection):
 
 
 def _request(endpoint, method, path, *, deadline, token=None, payload=None):
+    kwargs = dict(deadline=deadline, token=token, payload=payload)
+    try:
+        return _request_once(
+            endpoint, method, OPERATOR_PREFIX + path, **kwargs
+        )
+    except _Failure as error:
+        if str(error) != "shared_batch_operator_route_missing":
+            raise
+    # Frozen BFFs have no private prefix and return 404 before handling it.
+    return _request_once(endpoint, method, path, **kwargs)
+
+
+def _request_once(
+    endpoint, method, path, *, deadline, token=None, payload=None
+):
     connection = _Connection(endpoint, min(5, _remaining(deadline)))
     expired = threading.Event()
 
@@ -121,6 +136,8 @@ def _request(endpoint, method, path, *, deadline, token=None, payload=None):
         # header/body trickles and Connection: close detached response sockets.
         connection.sock.settimeout(_remaining(deadline))
         response = connection.getresponse()
+        if response.status == 404 and path.startswith(OPERATOR_PREFIX):
+            raise _Failure("shared_batch_operator_route_missing")
         _require(response.status != 429, "busy")
         _require(response.status == 200, "http_failed")
         raw = response.read(MAX_RESPONSE_BYTES + 1)

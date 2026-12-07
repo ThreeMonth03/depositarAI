@@ -15,6 +15,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from search.operations.deployment.candidate.batch import probe
+from search.web.origin import OPERATOR_PREFIX
 from tests.unit.deployment.release.test_probe import TRACE_OFF
 
 
@@ -178,6 +179,30 @@ class FakeHTTP:
 
 
 class ConversationTests(unittest.TestCase):
+    def test_frozen_website_falls_back_when_the_private_route_is_absent(self):
+        http = FakeHTTP(
+            [
+                (404, {}),
+                (200, session()),
+                (404, {}),
+                (200, response()),
+                (404, {}),
+                (200, {"status": "cleared"}),
+            ]
+        )
+        self.assertEqual(http.run(["氣候"])["status"], "complete")
+        self.assertEqual(
+            http.events,
+            [
+                OPERATOR_PREFIX + "/api/session",
+                "/api/session",
+                OPERATOR_PREFIX + "/api/turn",
+                "/api/turn",
+                OPERATOR_PREFIX + "/api/session",
+                "/api/session",
+            ],
+        )
+
     def test_validated_query_preserves_raw_whitespace_and_fullwidth_text(
         self,
     ):
@@ -193,7 +218,11 @@ class ConversationTests(unittest.TestCase):
         )
         report = http.run(queries)
         self.assertEqual(report["status"], "complete")
-        turns = [row for row in http.calls if row["path"] == "/api/turn"]
+        turns = [
+            row
+            for row in http.calls
+            if row["path"] == OPERATOR_PREFIX + "/api/turn"
+        ]
         self.assertEqual(
             [json.loads(row["body"])["query"] for row in turns], original
         )
@@ -234,17 +263,21 @@ class ConversationTests(unittest.TestCase):
         self.assertEqual(
             events,
             [
-                "/api/session",
+                OPERATOR_PREFIX + "/api/session",
                 "checkpoint",
-                "/api/turn",
+                OPERATOR_PREFIX + "/api/turn",
                 "checkpoint",
-                "/api/turn",
+                OPERATOR_PREFIX + "/api/turn",
                 "checkpoint",
-                "/api/turn",
-                "/api/session",
+                OPERATOR_PREFIX + "/api/turn",
+                OPERATOR_PREFIX + "/api/session",
             ],
         )
-        turns = [row for row in http.calls if row["path"] == "/api/turn"]
+        turns = [
+            row
+            for row in http.calls
+            if row["path"] == OPERATOR_PREFIX + "/api/turn"
+        ]
         self.assertEqual(
             [json.loads(row["body"])["version"] for row in turns], [0, 1, 2]
         )
@@ -328,7 +361,11 @@ class ConversationTests(unittest.TestCase):
         )
         self.assertEqual(http.run(["第一個案例"])["status"], "complete")
         self.assertEqual(http.run(["另一個案例"])["status"], "complete")
-        turns = [row for row in http.calls if row["path"] == "/api/turn"]
+        turns = [
+            row
+            for row in http.calls
+            if row["path"] == OPERATOR_PREFIX + "/api/turn"
+        ]
         self.assertEqual(
             [json.loads(row["body"])["version"] for row in turns], [0, 0]
         )
@@ -469,7 +506,13 @@ class ConversationTests(unittest.TestCase):
         self.assertEqual(report["error"], "shared_batch_session_invalid")
         self.assertEqual(report["turns"], [])
         self.assertTrue(report["session_reset"])
-        self.assertEqual(http.events, ["/api/session", "/api/session"])
+        self.assertEqual(
+            http.events,
+            [
+                OPERATOR_PREFIX + "/api/session",
+                OPERATOR_PREFIX + "/api/session",
+            ],
+        )
 
     def test_expired_session_stops_case_and_does_not_retry(self):
         http = FakeHTTP(
@@ -487,7 +530,12 @@ class ConversationTests(unittest.TestCase):
         )
         self.assertTrue(report["session_reset"])
         self.assertEqual(
-            http.events, ["/api/session", "/api/turn", "/api/session"]
+            http.events,
+            [
+                OPERATOR_PREFIX + "/api/session",
+                OPERATOR_PREFIX + "/api/turn",
+                OPERATOR_PREFIX + "/api/session",
+            ],
         )
 
     def test_current_bff_returns_disabled_trace_with_each_response(self):
@@ -516,7 +564,13 @@ class ConversationTests(unittest.TestCase):
         self.assertEqual(report["error"], "shared_batch_session_invalid")
         self.assertEqual(report["turns"], [])
         self.assertTrue(report["session_reset"])
-        self.assertEqual(http.events, ["/api/session", "/api/session"])
+        self.assertEqual(
+            http.events,
+            [
+                OPERATOR_PREFIX + "/api/session",
+                OPERATOR_PREFIX + "/api/session",
+            ],
+        )
 
     def test_current_bff_rejects_missing_or_null_session_trace(self):
         for trace in ({}, {"trace": None}):
@@ -786,7 +840,10 @@ class ConversationTests(unittest.TestCase):
             self.assertTrue(report["session_reset"])
             self.assertEqual(
                 [row["path"] for row in http.calls],
-                ["/api/session", "/api/session"],
+                [
+                    OPERATOR_PREFIX + "/api/session",
+                    OPERATOR_PREFIX + "/api/session",
+                ],
             )
             self.assertTrue(all(timer.delay <= 5 for timer in http.timers))
 
@@ -828,7 +885,7 @@ class ConversationTests(unittest.TestCase):
             def do_POST(self):
                 self.rfile.read(int(self.headers["Content-Length"]))
                 calls.append((self.command, self.path))
-                if self.path == "/api/session":
+                if self.path == OPERATOR_PREFIX + "/api/session":
                     self.reply({**session(), "trace": TRACE_OFF})
                 else:
                     reset.wait(timeout=6)
@@ -868,9 +925,9 @@ class ConversationTests(unittest.TestCase):
         self.assertEqual(
             calls,
             [
-                ("POST", "/api/session"),
-                ("POST", "/api/turn"),
-                ("DELETE", "/api/session"),
+                ("POST", OPERATOR_PREFIX + "/api/session"),
+                ("POST", OPERATOR_PREFIX + "/api/turn"),
+                ("DELETE", OPERATOR_PREFIX + "/api/session"),
             ],
         )
 

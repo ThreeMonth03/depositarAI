@@ -1037,7 +1037,7 @@ TRACE_ONLY = {
 
 
 class BrowserTurnResponse(TurnResponse):
-    """A turn as the website returns it to the browser."""
+    """The plan-free turn accepted by private website release probes."""
 
     @model_validator(mode="before")
     @classmethod

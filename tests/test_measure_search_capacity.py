@@ -59,15 +59,21 @@ def turn_reply(version, *, queue=5.0, relevant=0):
 class FakeSite:
     """Answer the website routes; turns follow a script, then succeed."""
 
-    def __init__(self, clock, turns=(), *, seconds=7.0, max_turns=20):
+    def __init__(
+        self, clock, turns=(), *, seconds=7.0, max_turns=20, prefix=""
+    ):
         self.clock, self.turns = clock, list(turns)
         self.seconds, self.max_turns = seconds, max_turns
         self.calls, self.sessions = [], 0
+        self.prefix = prefix
         self._lock = threading.Lock()
 
     def __call__(self, method, path, body=None, token=None):
         with self._lock:
             self.calls.append((method, path, body, token))
+            if not path.startswith(self.prefix + "/api/"):
+                return reply(404, {"error": {"code": "not_found"}})
+            path = path.removeprefix(self.prefix)
             if (method, path) == ("POST", "/api/session"):
                 self.sessions += 1
                 value = {
@@ -241,7 +247,7 @@ class SummaryTests(unittest.TestCase):
             "result": {"timing_ms": {"x" * 41: 1, "nan": float("nan")}},
         }
         self.assertEqual("other", capacity._code(503, value))
-        self.assertEqual({}, capacity._stages(value))
+        self.assertEqual({}, capacity._stages(value, private_diagnostics=True))
 
 
 class MeasureTests(unittest.TestCase):
@@ -273,6 +279,48 @@ class MeasureTests(unittest.TestCase):
         )
         closed = sum(call[0] == "DELETE" for call in site.calls)
         self.assertEqual(opened, closed)
+        self.assertEqual("not_measured", report["stage_timing"])
+        self.assertEqual(
+            {"total": 7000.0}, report["levels"]["1"]["server_stage_median_ms"]
+        )
+        self.assertIsNone(report["flood"]["probe"]["slowest_stage"])
+
+    def test_private_mode_uses_operator_routes_and_reports_components(self):
+        clock = FakeClock()
+        prefix = "/_depositar_operator"
+        site = FakeSite(clock, [turn_reply(1, relevant=2)], prefix=prefix)
+        options = vars(
+            capacity.parse_arguments(
+                [
+                    "--origin",
+                    ORIGIN,
+                    "--private-diagnostics",
+                    "--overview",
+                    "--levels",
+                    "1",
+                    "--duration",
+                    "30",
+                ]
+            )
+        )
+        report = capacity.measure(
+            site, options, clock=clock, sleep=clock.advance
+        )
+        self.assertFalse(report["stopped_by_error_limit"])
+        self.assertEqual("private_diagnostics", report["stage_timing"])
+        self.assertEqual(
+            {
+                prefix + "/api/" + name
+                for name in ("session", "turn", "overview")
+            },
+            {call[1] for call in site.calls},
+        )
+        stages = report["levels"]["1"]["server_stage_median_ms"]
+        self.assertEqual(5.0, stages["queue"])
+        self.assertEqual(900.0, stages["search_rerank"])
+        self.assertEqual(
+            "conversation_plan", report["levels"]["1"]["slowest_stage"]
+        )
 
     def test_arguments_are_bounded(self):
         for argv in (

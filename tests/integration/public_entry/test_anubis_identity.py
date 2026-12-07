@@ -29,6 +29,7 @@ from search.operations.deployment.public_entry.profile import (
 from search.operations.deployment.source_bundle import NGINX_BASE, PYTHON_BASE
 from search.operations.deployment.release.runtime import WEB_COMMAND
 from search.operations.shared import native_traces
+from search.web.origin import OPERATOR_PREFIX
 from tests.integration.public_entry import test_runtime as runtime_fixture
 from tests.integration.public_entry import native_listener_probe
 from tests.integration.public_entry.office_edge_fixture import (
@@ -515,7 +516,7 @@ class NativePublicTraceTests(NativePublicGatewayFixture):
             },
         )
         self.assertEqual(status, 200)
-        self.assertEqual(session["revision"], self.revisions[0])
+        self.assertEqual(session.get("revision"), "")
         self.assertIs(session["trace"]["enabled"], True)
 
         query = "氣候資料"
@@ -530,6 +531,9 @@ class NativePublicTraceTests(NativePublicGatewayFixture):
         identifier = session["trace"]["test_session_id"]
         self.assertRegex(identifier, r"^[0-9a-f]{32}$")
         event = self.read_captured_turn(identifier)
+        self.assertEqual(
+            event["identities"]["bff_revision"], self.revisions[0]
+        )
         self.assertEqual(event["test_session_id"], identifier)
         self.assertEqual(
             event["consent"]["notice_version"], policy["notice_version"]
@@ -1030,7 +1034,19 @@ class NativePublicGatewayTests(NativePublicGatewayFixture):
             )
 
     def native_turn(self, revision, source, expect=200):
-        self.public_probe("office", revision, source, str(expect))
+        self.public_probe("office", source, str(expect))
+        path = OPERATOR_PREFIX + "/api/session"
+        status, session = self.private_json("POST", path, payload={})
+        self.assertEqual(status, 200)
+        try:
+            self.assertEqual(session["revision"], revision)
+        finally:
+            status, _ = self.private_json(
+                "DELETE",
+                path,
+                headers={"Authorization": "Bearer " + session["token"]},
+            )
+            self.assertEqual(status, 200)
 
     def test_public_route_and_counters_follow_switch_and_rollback(self):
         origin = self.office.origin_identity()
@@ -1058,7 +1074,7 @@ class NativePublicGatewayTests(NativePublicGatewayFixture):
         self.assertEqual(access["principal"]["kind"], "private")
         status, session = self.private_json("POST", "/api/session", payload={})
         self.assertEqual(status, 200)
-        self.assertEqual(session["revision"], self.revisions[0])
+        self.assertEqual(session.get("revision"), "")
         first = self.counter_snapshot()
         self.change_route(self.revisions[1])
         self.native_turn(self.revisions[1], "client-a")

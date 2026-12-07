@@ -77,5 +77,13 @@ search/web/**
 !search/web/session_limits.py
 !search/web/upstream.py
 !search/web/origin.py
+!search/web/public_reply.py
 !search/web/requirements.lock
 !search/api/requirements.lock
+!web/
+web/**
+!web/src/
+web/src/**
+!web/src/search/
+web/src/search/**
+!web/src/search/public-fields.json

@@ -5,8 +5,8 @@ Run it only against a test site you may load, inside an agreed window. Each
 client opens its own search session and sends searches back to back for a
 fixed time. A client that receives busy waits its Retry-After, as the
 website does; the flood client in the fairness scenario does not. The JSON
-report holds counts, rates, latency and the service's stage timings, never
-the target address, session tokens, cookies or queries.
+report holds counts, rates and latency, never the target address, session
+tokens, cookies or queries. Use --private-diagnostics for stage timings.
 
 An optional cookie for a protected test site is read from the
 SEARCH_LOAD_COOKIE environment variable, never from the command line.
@@ -53,6 +53,7 @@ ERROR_PAUSE_SECONDS = 1
 SETTLE_SECONDS = 10
 ORIGIN = re.compile(r"https?://[A-Za-z0-9.-]+(?::[0-9]{1,5})?")
 CODE = re.compile(r"[a-z_]{1,40}")
+OPERATOR_PREFIX = "/_depositar_operator"
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -143,7 +144,7 @@ def _code(status, value):
     return code if isinstance(code, str) and CODE.fullmatch(code) else "other"
 
 
-def _stages(value):
+def _stages(value, *, private_diagnostics=False):
     result = (value or {}).get("result")
     timing = result.get("timing_ms") if isinstance(result, dict) else None
     if not isinstance(timing, dict):
@@ -151,7 +152,8 @@ def _stages(value):
     return {
         name: float(ms)
         for name, ms in timing.items()
-        if CODE.fullmatch(name)
+        if (private_diagnostics or name == "total")
+        and CODE.fullmatch(name)
         and isinstance(ms, (int, float))
         and not isinstance(ms, bool)
         and math.isfinite(ms)
@@ -179,12 +181,15 @@ class Client:
         think=0.0,
         patient=True,
         overview=False,
+        private_diagnostics=False,
         clock=time.monotonic,
         sleep=time.sleep,
     ):
         self.site, self.stop_at = site, stop_at
         self.budget, self.offset, self.think = budget, offset, think
         self.patient, self.overview = patient, overview
+        self.private_diagnostics = private_diagnostics
+        self.api_prefix = OPERATOR_PREFIX if private_diagnostics else ""
         self.clock, self.sleep = clock, sleep
         self.samples = []
         self.token, self.version, self.max_turns = None, 0, 0
@@ -207,7 +212,9 @@ class Client:
     def _request(self, kind, method, path, body=None):
         started = self.clock()
         try:
-            status, retry, raw = self.site(method, path, body, self.token)
+            status, retry, raw = self.site(
+                method, self.api_prefix + path, body, self.token
+            )
         except (OSError, ValueError, http.client.HTTPException):
             status, retry, raw = 0, None, b""
         sample = Sample(kind, started, self.clock() - started, status, "")
@@ -236,7 +243,9 @@ class Client:
         sample.code = _code(sample.status, value) if sample.status else "io"
         self.samples.append(sample)
         if sample.status == 200 and value is not None:
-            sample.stages = _stages(value)
+            sample.stages = _stages(
+                value, private_diagnostics=self.private_diagnostics
+            )
             version = value.get("version")
             self.version = version if type(version) is int else 0
             if self.overview and _relevant(value):
@@ -376,6 +385,7 @@ def measure_levels(site, options, budget, clock, sleep):
                 budget=budget,
                 offset=number,
                 overview=options["overview"],
+                private_diagnostics=options["private_diagnostics"],
                 clock=clock,
                 sleep=sleep,
             )
@@ -397,6 +407,7 @@ def measure_flood(site, options, budget, clock, sleep):
         "stop_at": started + options["duration"],
         "budget": budget,
         "overview": options["overview"],
+        "private_diagnostics": options["private_diagnostics"],
         "clock": clock,
         "sleep": sleep,
     }
@@ -418,6 +429,11 @@ def measure(site, options, *, clock=time.monotonic, sleep=time.sleep):
     report = {
         "tool": "measure_search_capacity",
         "started_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "stage_timing": (
+            "private_diagnostics"
+            if options["private_diagnostics"]
+            else "not_measured"
+        ),
         "parameters": {
             key: options[key]
             for key in (
@@ -503,6 +519,11 @@ def parse_arguments(argv=None):
         action="store_true",
         help="also request the AI overview, as the website does",
     )
+    parser.add_argument(
+        "--private-diagnostics",
+        action="store_true",
+        help="use the private operator API to measure server stages",
+    )
     parser.add_argument("--ca-file", type=Path)
     parser.add_argument("--output", type=Path, help="new file for the report")
     return parser.parse_args(argv)
@@ -520,6 +541,8 @@ def main(argv=None):
         f"{args.duration} s each, at most {longest} s",
         file=sys.stderr,
     )
+    if not args.private_diagnostics:
+        print("Server stages not measured in public mode.", file=sys.stderr)
     site = Site(
         args.origin,
         args.url,

@@ -30,6 +30,12 @@ TMPFS = "/tmp:rw,noexec,nosuid,nodev,size=64m,uid=1000,gid=1000,mode=700"
 SCRIPT = (
     release_probe._COMMON_SCRIPT
     + '\nBASE_URL = ORIGIN = "http://127.0.0.1:18083"\n'
+    + """try:
+    from search.web.origin import OPERATOR_PREFIX
+except ImportError:
+    OPERATOR_PREFIX = ""
+WEB_PROBE_PREFIX = OPERATOR_PREFIX
+"""
     + "DEADLINE = started + 280\ncheck_website = lambda: None\n"
     + release_probe._STATIC_ACCEPTANCE_SCRIPT
     + release_probe._WEB_ACCEPTANCE_SCRIPT

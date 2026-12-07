@@ -1352,7 +1352,10 @@ class WebControlFlowTests(unittest.TestCase):
         # The overview sits between the two turns and names the first one.
         request, timeout, _ = fixture.calls[3]
         self.assertEqual(request.method, "POST")
-        self.assertEqual(request.url, "http://127.0.0.1:8000/api/overview")
+        self.assertEqual(
+            request.url,
+            "http://127.0.0.1:8000/_depositar_operator/api/overview",
+        )
         self.assertEqual(json.loads(request.body), {"version": 1})
         self.assertEqual(
             dict(request.headers)["Authorization"], "Bearer " + self.token

@@ -9,6 +9,9 @@ import {
 } from "../src/search/export";
 import { privateAccess, anonymousAccess } from "./access-fixture";
 
+const DATA_A = "data-" + "a".repeat(24);
+const DATA_B = "data-" + "b".repeat(24);
+
 const RECEIVED = "2026-11-12T08:00:01.000Z";
 const EXPORTED = "2026-11-12T08:01:02.000Z";
 
@@ -35,7 +38,6 @@ function reply(count = 2, version = 1): Reply {
       status: "ok",
       message: "搜尋完成",
       reason: "none",
-      revision: "reported-api",
       timing_ms: { total: 10 },
       state: {
         topic: "氣候",
@@ -68,10 +70,9 @@ function reply(count = 2, version = 1): Reply {
                 : { time: "unknown" as const, formats: "match" as const },
           };
         }),
-        filter_scope: "index_prefilter",
         relevant_count: null,
         warnings: ["unknown_condition_results_retained"],
-        catalog_manifest_sha256: "a".repeat(64),
+        data_version: DATA_A,
         parsed_conditions: conditions,
         applied_conditions: structuredClone(conditions),
       },
@@ -80,7 +81,7 @@ function reply(count = 2, version = 1): Reply {
 }
 
 function snapshot(input = reply(), topK = 5) {
-  const result = createResultExport(input, topK, "reported-bff", RECEIVED);
+  const result = createResultExport(input, topK, RECEIVED);
   expect(result).not.toBeNull();
   return result!;
 }
@@ -136,6 +137,7 @@ test("export projects one reply deeply and excludes unapproved fields", () => {
       search: {
         ...input.result.search!,
         private_metadata: "forbidden-search",
+        warnings: ["rerank_fallback", "rerank_timeout", "forbidden-warning"],
         parsed_conditions: {
           ...input.result.search!.parsed_conditions!,
           extra: "forbidden-parsed",
@@ -174,10 +176,8 @@ test("export projects one reply deeply and excludes unapproved fields", () => {
     expected.result.search!.parsed_conditions,
   );
   expect(data.metadata.query_context).toEqual(expected.context_used);
-  expect(data.metadata.api_revision).toBe("reported-api");
-  expect(data.metadata.bff_revision).toBe("reported-bff");
-  expect(data.metadata.catalog_observed_at).toBeNull();
-  expect(data.metadata.catalog_observation_status).toBe("not_provided");
+  expect(data.metadata.data_version).toBe(DATA_A);
+  expect(data.metadata.warnings).toEqual(["rerank_fallback"]);
   expect(data.metadata.received_at).toBe(RECEIVED);
   expect(data.metadata.exported_at).toBe(EXPORTED);
   expect(data.items[1].organization_title).toBe("");
@@ -206,7 +206,7 @@ for (const status of [
   test(`export refuses ${status} even if cards are present`, () => {
     const input = reply();
     input.result.status = status;
-    expect(createResultExport(input, 5, "bff", RECEIVED)).toBeNull();
+    expect(createResultExport(input, 5, RECEIVED)).toBeNull();
   });
 
 test("empty results retain metadata in both ordinary CSV and JSON", () => {
@@ -223,7 +223,7 @@ test("empty results retain metadata in both ordinary CSV and JSON", () => {
   expect(csv[0][12]).toBe("condition_parts_json");
   expect(csv[0][14]).toBe("relevance");
   expect(csv[0][15]).toBe("coverage_source");
-  expect(json.metadata.schema_version).toBe(5);
+  expect(json.metadata.schema_version).toBe(6);
   expect(csv[1][0]).toBe("metadata");
   expect(JSON.parse(csv[1][1])).toEqual(json.metadata);
 });
@@ -252,7 +252,7 @@ test("each item keeps the relevance the page shows, weak ones included", () => {
   for (const count of [-1, 4, 1.5]) {
     const invalid = reply(3);
     invalid.result.search!.relevant_count = count;
-    expect(createResultExport(invalid, 5, "bff", RECEIVED)).toBeNull();
+    expect(createResultExport(invalid, 5, RECEIVED)).toBeNull();
   }
 });
 
@@ -279,7 +279,7 @@ test("a title's period keeps its source in both formats", () => {
   expect(csv[2][15]).toBe("title");
 });
 
-test("export-only guards reject missing identities, bounds and ambiguous ranks", () => {
+test("export-only guards reject missing metadata, bounds and ambiguous ranks", () => {
   const cases: Reply[] = [];
   for (const field of ["rank", "metadata_modified"] as const) {
     const input = reply();
@@ -295,14 +295,16 @@ test("export-only guards reject missing identities, bounds and ambiguous ranks",
   const missingClock = reply();
   delete missingClock.context_used.reference_time;
   cases.push(missingClock);
-  const missingManifest = reply();
-  missingManifest.result.search!.catalog_manifest_sha256 = "";
-  cases.push(missingManifest, reply(21, 1), reply(1, 21));
+  cases.push(reply(21, 1), reply(1, 21));
+  const missingDataVersion = reply();
+  delete missingDataVersion.result.search!.data_version;
+  expect(snapshot(missingDataVersion).metadata).not.toHaveProperty(
+    "data_version",
+  );
   for (const input of cases)
-    expect(createResultExport(input, 20, "bff", RECEIVED)).toBeNull();
-  expect(createResultExport(reply(), 21, "bff", RECEIVED)).toBeNull();
-  expect(createResultExport(reply(), 0, "bff", RECEIVED)).toBeNull();
-  expect(createResultExport(reply(), 5, "", RECEIVED)).toBeNull();
+    expect(createResultExport(input, 20, RECEIVED)).toBeNull();
+  expect(createResultExport(reply(), 21, RECEIVED)).toBeNull();
+  expect(createResultExport(reply(), 0, RECEIVED)).toBeNull();
   expect(snapshot(reply(20), 20).items).toHaveLength(20);
 });
 
@@ -316,6 +318,22 @@ test("unsafe URLs stay absent while JSON text values remain unchanged", () => {
   expect(JSON.parse(file.content).items[0].title).toBe(
     input.result.search!.cards[0].title,
   );
+});
+
+test("JSON and CSV project nested fields again when serializing a snapshot", () => {
+  const saved = snapshot(reply());
+  const internal = { revision: "internal-sentinel" };
+  Object.assign(saved.metadata, internal);
+  Object.assign(saved.metadata.state, internal);
+  Object.assign(saved.metadata.state.formats!, internal);
+  Object.assign(saved.items[0], internal);
+  Object.assign(saved.items[0].temporal_coverage, internal);
+
+  for (const format of ["json", "csv"] as const) {
+    const file = serializeResultExport(saved, format, EXPORTED);
+    expect(file.content).not.toContain("internal-sentinel");
+    expect(file.content).toContain(DATA_A);
+  }
 });
 
 for (const value of [
@@ -456,25 +474,28 @@ async function download(page: Page, format: "CSV" | "JSON", info?: TestInfo) {
   return readFile((await file.path())!, "utf8");
 }
 
-test("exports the processing BFF revision across A to B and back to A", async ({
+test("exports the catalog code for the accepted result across releases", async ({
   page,
 }) => {
   const calls = await mockWebsite(page, {
     turnRevision: (version) => (version === 2 ? "release-b" : "reported-bff"),
+    turn: (value) => {
+      value.result.search!.data_version = value.version === 2 ? DATA_B : DATA_A;
+      return value;
+    },
   });
   await page.goto("/");
-  for (const [version, revision] of [
-    "reported-bff",
-    "release-b",
-    "reported-bff",
-  ].entries()) {
-    await ask(page, `河川水質 ${version + 1}`);
-    const { metadata } = JSON.parse(await download(page, "JSON"));
+  for (const [index, dataVersion] of [DATA_A, DATA_B, DATA_A].entries()) {
+    await ask(page, `河川水質 ${index + 1}`);
+    const file = await download(page, "JSON");
+    const { metadata } = JSON.parse(file);
     expect(metadata).toMatchObject({
-      turn_version: version + 1,
-      bff_revision: revision,
-      api_revision: "reported-api",
+      turn_version: index + 1,
+      data_version: dataVersion,
     });
+    expect(file).not.toMatch(
+      /reported-bff|release-b|api_revision|bff_revision/,
+    );
   }
   expect(calls.filter((call) => call === "POST /api/session")).toHaveLength(1);
 });
@@ -525,7 +546,7 @@ test("selector changes and refinements cannot rewrite a prior accepted snapshot"
     turn: (value, body) => {
       if (body.version > 0) {
         value.result.state.time = { start: "2023", end: "2023" };
-        value.result.search!.catalog_manifest_sha256 = "b".repeat(64);
+        value.result.search!.data_version = DATA_B;
       }
       return value;
     },
@@ -541,7 +562,7 @@ test("selector changes and refinements cannot rewrite a prior accepted snapshot"
   const second = JSON.parse(await download(page, "JSON"));
   expect(second.metadata.requested_top_k).toBe(20);
   expect(second.metadata.turn_version).toBe(2);
-  expect(second.metadata.catalog_manifest_sha256).toBe("b".repeat(64));
+  expect(second.metadata.data_version).toBe(DATA_B);
   expect(second.metadata.state.time.start).toBe("2023");
   await expect(exportOption(page, "JSON")).toHaveCount(1);
   expect(calls.filter((call) => call === "POST /api/turn")).toHaveLength(2);
@@ -799,10 +820,23 @@ test("real BFF reply, displayed cards and both downloaded files agree without ex
   expect(json.metadata.applied_conditions).toEqual(
     actual.result.search.applied_conditions,
   );
-  expect(json.metadata.catalog_manifest_sha256).toBe(
-    actual.result.search.catalog_manifest_sha256,
+  expect(actual.result.search.data_version).toMatch(/^data-[a-f0-9]{24}$/);
+  expect(json.metadata.data_version).toBe(actual.result.search.data_version);
+  expect(actual.result.revision).toBe(actual.result.search.data_version);
+  expect(actual.result.search.catalog_manifest_sha256).toBe(
+    actual.result.search.data_version.slice(5).padEnd(64, "0"),
   );
-  expect(json.metadata.api_revision).toBe(actual.result.revision);
+  expect(actual.result.search.filter_scope).toBe("none");
+  expect(actual.result.search).not.toHaveProperty("ranking");
+  for (const internal of [
+    "api_revision",
+    "bff_revision",
+    "catalog_manifest_sha256",
+    "filter_scope",
+    "ranking",
+  ]) {
+    expect(json.metadata).not.toHaveProperty(internal);
+  }
   expect(json.metadata.query_context).toEqual({
     reference_time: actual.context_used.reference_time,
     reference_date: actual.context_used.reference_date,

@@ -25,6 +25,7 @@ from search.api.conversation.contract import (
     TRACE_ONLY,
     BrowserTurnResponse,
     ConditionEditRequest,
+    OverviewResponse,
     SearchState,
     TurnRequest,
     TurnResponse,
@@ -41,8 +42,9 @@ from search.tests.fixtures import (
 )
 from search.web.app import WebBoundary, create_app
 from search.web.identity import EdgeIdentity
-from search.web.origin import NATIVE_PUBLIC_PREFIX
+from search.web.origin import NATIVE_PUBLIC_PREFIX, OPERATOR_PREFIX
 from search.web.sessions import SessionError, Sessions
+from search.web.public_reply import data_version, filter_headers
 from search.web.upstream import (
     MAX_TURN_RESPONSE_BYTES,
     Upstream,
@@ -53,7 +55,237 @@ from search.tests.web_support import (
     FakeUpstream as FakeUpstream,
     ORIGIN as ORIGIN,
     SETTINGS as SETTINGS,
+    plain_search,
 )
+
+
+class PublicReplyUpstream(FakeUpstream):
+    async def turn(self, *args, **kwargs):
+        result = await super().turn(*args, **kwargs)
+        result.timing_ms = {"total": 12, "planning": 9}
+        if result.status in {"ok", "degraded"}:
+            result.search = plain_search()
+            result.search.warnings = [
+                "rerank_busy",
+                "rerank_timeout",
+                "rerank_unavailable",
+                "nvidia-rerank",
+            ]
+        return result
+
+    async def overview(self, _payload, **_kwargs):
+        return OverviewResponse(
+            status="ok",
+            sentences=[{"text": "資料集說明。", "sources": [1]}],
+            revision="b" * 40,
+            timing_ms={"generation": 12},
+        )
+
+
+class PublicReplyTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.key = "1" * 64
+        self.key_file = Path(temporary.name) / "key"
+        self.key_file.write_text(self.key)
+        self.key_file.chmod(0o600)
+        settings = replace(SETTINGS, key_file=self.key_file)
+        self.store, self.upstream = Sessions(), PublicReplyUpstream()
+        self.client = ASGITestClient(
+            create_app(settings, self.upstream, self.store)
+        )
+        self.addCleanup(self.client.close)
+        self.origin = {"Origin": ORIGIN}
+        session = self.client.post(
+            "/api/session", json={}, headers=self.origin
+        )
+        self.assertEqual(session.status_code, 200)
+        self.token = session.json()["token"]
+        self.headers = {
+            **self.origin,
+            "Authorization": "Bearer " + self.token,
+            "X-Search-Turn": "0:" + "c" * 32,
+        }
+        self.assertEqual(
+            set(session.json()),
+            {
+                "token",
+                "version",
+                "expires_in",
+                "max_turns",
+                "trace",
+                "revision",
+            },
+        )
+        self.assertEqual(session.json()["revision"], "")
+
+    def post_turn(self, *, path="/api/turn"):
+        return self.client.post(
+            path,
+            json={"query": "河川水質", "version": 0},
+            headers=self.headers,
+        )
+
+    def assert_public_turn(self, response):
+        self.assertEqual(response.status_code, 200, response.text)
+        value = response.json()
+        self.assertEqual(
+            set(value), {"version", "result", "context_used", "trace"}
+        )
+        result = value["result"]
+        self.assertEqual(
+            set(result),
+            {
+                "status",
+                "message",
+                "state",
+                "search",
+                "timing_ms",
+                "notices",
+                "revision",
+            },
+        )
+        self.assertEqual(result["timing_ms"], {"total": 12})
+        search = result["search"]
+        self.assertEqual(
+            set(search),
+            {
+                "cards",
+                "warnings",
+                "parsed_conditions",
+                "applied_conditions",
+                "condition_counts",
+                "relevant_count",
+                "data_version",
+                "catalog_manifest_sha256",
+                "filter_scope",
+            },
+        )
+        self.assertEqual(search["warnings"], ["rerank_fallback"])
+        version = data_version("b" * 64, self.key)
+        self.assertEqual(search["data_version"], version)
+        self.assertEqual(result["revision"], version)
+        self.assertEqual(response.headers["X-BFF-Revision"], version)
+        self.assertEqual(
+            search["catalog_manifest_sha256"], version[5:] + "0" * 40
+        )
+        self.assertEqual(search["filter_scope"], "none")
+        return value
+
+    def test_live_and_legacy_recovery_use_the_same_projection(self):
+        live = self.assert_public_turn(self.post_turn())
+        session = self.store.get(self.token)
+        stored = session.last_turn
+        self.assertIn("revision", stored.result)
+        stored.result["state"]["formats"]["worker_name"] = "internal"
+        stored.context_used["internal_clock"] = "internal"
+        recovered = self.client.get("/api/session", headers=self.headers)
+        self.assertEqual(self.assert_public_turn(recovered), live)
+        self.assertEqual(len(self.upstream.calls), 1)
+
+    def test_missing_data_version_uses_neutral_compatibility_fields(self):
+        self.key_file.unlink()
+        response = self.post_turn()
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertNotIn("X-BFF-Revision", response.headers)
+        result = response.json()["result"]
+        self.assertEqual(result["revision"], "")
+        self.assertNotIn("data_version", result["search"])
+        self.assertEqual(result["search"]["catalog_manifest_sha256"], "")
+
+    def test_degraded_and_operator_replies_have_their_own_contracts(self):
+        self.upstream.status = "degraded"
+        private_session = self.client.post(
+            OPERATOR_PREFIX + "/api/session", json={}, headers=self.origin
+        )
+        self.assertEqual(private_session.json()["revision"], "a" * 40)
+        private = self.post_turn(path=OPERATOR_PREFIX + "/api/turn")
+        self.assertEqual(private.headers["X-BFF-Revision"], "a" * 40)
+        result = BrowserTurnResponse.model_validate(private.json()["result"])
+        self.assertEqual(result.revision, "b" * 40)
+        self.assertEqual(result.timing_ms["planning"], 9)
+        self.assertEqual(result.search.ranking, "opensearch-haystack-rrf")
+        self.assertEqual(result.search.catalog_manifest_sha256, "b" * 64)
+        reply = self.client.get("/api/session", headers=self.headers)
+        self.assertEqual(
+            self.assert_public_turn(reply)["result"]["status"], "degraded"
+        )
+
+    def test_errors_and_overview_have_only_browser_fields(self):
+        invalid = self.client.post("/api/turn", json={}, headers=self.headers)
+        self.assertEqual(
+            invalid.json(), {"error": {"code": "invalid_request"}}
+        )
+        self.upstream.error = UpstreamError()
+        failure = self.post_turn()
+        self.assertEqual(failure.status_code, 503)
+        self.assertEqual(
+            failure.json()["error"], {"code": "upstream_unavailable"}
+        )
+        self.assertEqual(set(failure.json()), {"error", "trace"})
+        self.upstream.error = None
+        self.assert_public_turn(self.post_turn())
+        session = self.store.get(self.token)
+        from search.api.conversation.contract import OverviewRequest
+
+        session.overview = OverviewRequest(
+            query="河川水質",
+            catalog_manifest_sha256="b" * 64,
+            dataset_ids=["11111111-1111-1111-1111-111111111111"],
+        )
+        session.overview_version = 1
+        summary = self.client.post(
+            "/api/overview", json={"version": 1}, headers=self.headers
+        )
+        self.assertEqual(
+            summary.json(),
+            {
+                "version": 1,
+                "overview": {
+                    "status": "ok",
+                    "sentences": [{"text": "資料集說明。", "sources": [1]}],
+                },
+            },
+        )
+
+    def test_data_version_binds_the_catalog_and_service_key(self):
+        version = data_version("b" * 64, self.key)
+        self.assertRegex(version, r"^data-[0-9a-f]{24}$")
+        self.assertNotEqual(version, data_version("c" * 64, self.key))
+        self.assertNotEqual(version, data_version("b" * 64, "2" * 64))
+        self.assertIsNone(data_version("development", self.key))
+
+    def test_condition_tool_header_keeps_only_browser_fields(self):
+        metadata = {
+            "ids": {
+                "time": "synthetic-id",
+                "formats_include": "include-id",
+                "extensions_exclude": "extension-id",
+                "revision": "internal",
+            },
+            "choices": [
+                {"id": "choice", "label": "2024", "revision": "internal"}
+            ],
+            "formats": ["CSV"],
+            "min_year": 1,
+            "max_year": 9999,
+            "max_formats": 4,
+        }
+        headers = {
+            "x-search-condition-tools": json.dumps(metadata),
+            "x-bff-revision": "internal",
+            "retry-after": "2",
+        }
+        filter_headers(headers)
+        self.assertEqual(
+            set(headers), {"x-search-condition-tools", "retry-after"}
+        )
+        metadata["ids"].pop("revision")
+        metadata["choices"][0].pop("revision")
+        self.assertEqual(
+            json.loads(headers["x-search-condition-tools"]), metadata
+        )
 
 
 class SessionTests(unittest.TestCase):
@@ -128,10 +360,9 @@ class WebHTTPTests(unittest.TestCase):
         value = response.json()
         self.assertEqual(value["version"], 1)
         self.assertEqual(value["context_used"]["timezone"], "Asia/Taipei")
-        # The upstream reply had a plan; the browser reply, which release
-        # acceptance reads with this model, does not.
         self.assertNotIn("plan", value["result"])
-        BrowserTurnResponse.model_validate(value["result"])
+        self.assertEqual(value["result"]["revision"], "")
+        self.assertNotIn("X-BFF-Revision", response.headers)
         self.assertEqual(
             self.store.get(self.token).state.formats.model_dump(),
             formats(["CSV"]),
@@ -334,7 +565,11 @@ class WebHTTPTests(unittest.TestCase):
         return backend
 
     def reference_turn(self, query, version, status="ok"):
-        response = self.turn(query=query, version=version)
+        response = self.client.post(
+            OPERATOR_PREFIX + "/api/turn",
+            json={"query": query, "version": version},
+            headers=self.headers,
+        )
         self.assertEqual(response.status_code, 200, response.text)
         value = response.json()
         self.assertEqual(value["version"], version + 1)
@@ -1187,7 +1422,8 @@ class WebHTTPTests(unittest.TestCase):
         value = response.json()
         self.assertEqual(value["version"], 3)
         self.assertEqual(value["result"]["status"], "degraded")
-        BrowserTurnResponse.model_validate(value["result"])
+        self.assertIsNone(value["result"]["search"]["applied_conditions"])
+        self.assertNotIn("ranking", value["result"]["search"])
         item = self.store.get(self.token)
         self.assertEqual(item.state.model_dump(), committed)
         self.assertEqual(item.pending, "最近的水質")
@@ -1427,7 +1663,9 @@ class NativePublicBoundaryTests(unittest.TestCase):
         self.assertFalse(self.store.items)
         response = self.client.post(path, headers=self.headers, json={})
         self.assertEqual(200, response.status_code, response.text)
-        token = response.json()["token"]
+        session = response.json()
+        self.assertEqual(session.get("revision"), "")
+        token = session["token"]
         headers = {**self.headers, "Authorization": "Bearer " + token}
         foreign = {**headers, "X-Depositar-Subject": "b" * 64}
         self.assertEqual(
@@ -1470,6 +1708,10 @@ class NativePublicBoundaryTests(unittest.TestCase):
             json={"query": "氣候", "version": 0},
         )
         self.assertEqual(200, response.status_code, response.text)
+        result = response.json()["result"]
+        self.assertIsNone(result["search"])
+        self.assertEqual(result.get("revision"), "")
+        self.assertNotIn("X-BFF-Revision", response.headers)
         self.assertEqual(
             [self.store.network_key("192.0.2.0/24")], self.upstream.networks
         )
@@ -1565,11 +1807,11 @@ class RawWebBoundaryTests(unittest.IsolatedAsyncioTestCase):
                 }
             )
 
-        app = WebBoundary(downstream, ORIGIN, EdgeIdentity())
+        app = WebBoundary(downstream, SETTINGS, EdgeIdentity())
         scope = {
             "type": "http",
             "method": "POST",
-            "path": "/fixture",
+            "path": "/healthz",
             "headers": [
                 (b"content-type", b"application/json"),
                 (b"content-length", b"2"),

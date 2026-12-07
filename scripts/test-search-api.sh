@@ -33,6 +33,7 @@ docker run --rm --network none --read-only --cap-drop ALL \
   --mount "type=bind,src=$project_dir/search/tests,dst=/app/search/tests,readonly" \
   --mount "type=bind,src=$project_dir/search/catalog/build,dst=/app/search/catalog/build,readonly" \
   --mount "type=bind,src=$project_dir/search/web,dst=/app/search/web,readonly" \
+  --mount "type=bind,src=$project_dir/web/src/search/public-fields.json,dst=/app/web/src/search/public-fields.json,readonly" \
   depositar-search-api:ci python -m unittest --durations 25 \
     search.tests.test_http_application \
     search.tests.test_conversation_boundary search.tests.test_retrieval \

@@ -138,8 +138,9 @@ CPU embedding 可與 OpenSearch 關鍵詞檢索重疊。每個 API process 只�
 快取可省去重複推論，收益主要在同主題的追問。縮小冷查候選池可減少推論，但會降低
 跨語言召回。
 
-比較版本時，保持相同題組、順序、快取起始狀態與 release 並存條件。逐輪資料取自網站
-`POST /api/turn` 的 JSON 回覆，從 `result.timing_ms` 讀各階段時間，並保留同輪
+比較版本時，保持相同題組、順序、快取起始狀態與 release 並存條件。以私有 BFF 容器路徑
+`POST /_depositar_operator/api/turn` 的 JSON 回覆取得各階段時間
+`result.timing_ms`，並保留同輪
 `result.search.rerank_status` 與 `result.search.warnings`。分開記錄首次查詢與細化查詢，
 各階段報告 p50、p95、樣本數與缺值數。有排序計時的回合，將
 `result.timing_ms.search_rerank` 按 `rerank_status` 分組後算 p50、p95。
@@ -156,7 +157,8 @@ release 負載時，使用測試端獨立量測記錄模型端逾時，再另列
 
 [`scripts/measure_search_capacity.py`](../../scripts/measure_search_capacity.py) 透過網站 HTTP
 模擬 1、2、4、8 個不停搜尋的 client，以及「一個 client 持續灌搜尋、另一個每隔幾秒搜尋」
-的情境。只在可以施加負載的測試站、事先約定的時段執行，期間不安排其他 GPU 工作。
+的情境。一般網站回應只有整輪時間。階段統計須用私有診斷回應量測。
+只在可以施加負載的測試站、事先約定的時段執行，期間不安排其他 GPU 工作。
 
 ```sh
 python3 scripts/measure_search_capacity.py \
@@ -166,6 +168,10 @@ python3 scripts/measure_search_capacity.py \
 ```
 
 - `--origin` 必須與網站設定的 origin 相同；實際連線位址不同時另加 `--url`。
+- 公開模式的報告標示 `stage_timing: "not_measured"`（階段未量測），伺服器計時
+  只統計整輪 `total`。在核准的 BFF 容器內網或私有 loopback 閘道上加
+  `--private-diagnostics`，即可透過私有診斷 API 建立與清除 session、搜尋及取得
+  摘要，報告會標示 `stage_timing: "private_diagnostics"` 並統計回應中的各階段耗時。
 - 測試站另需 cookie 時，以環境變數 `SEARCH_LOAD_COOKIE` 提供；不接受命令列參數。
 - 私有 CA 使用 `--ca-file`；不提供關閉憑證驗證的選項，也不使用環境中的 proxy。
 - 每個情境最長 600 秒、最多 16 個 client；非預期錯誤累計達 `--max-errors`（預設 20）

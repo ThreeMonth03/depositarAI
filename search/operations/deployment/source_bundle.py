@@ -138,10 +138,11 @@ RERANKER_PY = _paths(
     "search/reranker/", "__init__.py contract.py model.py server.py"
 )
 RERANKER = RERANKER_PY | {"search/reranker/requirements.lock"}
+PUBLIC_FIELDS = "web/src/search/public-fields.json"
 WEB = _paths(
     "search/web/",
     "__init__.py app.py identity.py origin.py redis_sessions.py "
-    "session_limits.py sessions.py trace.py turn.py "
+    "public_reply.py session_limits.py sessions.py trace.py turn.py "
     "upstream.py "
     "requirements.lock",
 )
@@ -165,6 +166,7 @@ ASSETS = (
         "search-results.tsx styles.css",
     )
     | _paths("web/src/search/", "session.ts export.ts summary.ts")
+    | {PUBLIC_FIELDS}
     | _paths("web/src/assets/", "search-symbol.svg search-logo.svg")
 )
 API_PATTERNS = (
@@ -206,16 +208,16 @@ RECIPES = {
     },
     "web": {
         "dockerfile": "deploy/docker/web/Dockerfile",
-        "dockerfile_sha256": "71bb4e50b86cf430b2548c6e0d24ede4"
-        "a0a2e9ffbc7d10eab71538425e26a539",
-        "dockerignore_sha256": "0e0fb9177cef6ac0abf29f94167c0a"
-        "114d5d89771b1f0ffbbb14cbb7751d78e4",
+        "dockerfile_sha256": "a7dd02146c638b36e46eb19d171f014"
+        "8805edf1facc5756952c91732901e4954",
+        "dockerignore_sha256": "77d9d3a56af96b1391411e7367428e12"
+        "7cff765427b09a4e2ec2984873d6d699",
         "bases": (PYTHON_BASE,),
         "inputs": WEB_CONTRACT
         | HTTP
         | WEB
         | TRACE_RUNTIME
-        | {"search/api/requirements.lock"},
+        | {PUBLIC_FIELDS, "search/api/requirements.lock"},
         "patterns": (
             "search/http/*.py",
             "search/web/*.py",
@@ -244,8 +246,8 @@ RECIPES = {
         "dockerfile": "deploy/docker/web-nginx/Dockerfile",
         "dockerfile_sha256": "e3f1cb980a9a7063e1faee999619762f"
         "e76f30a647a7ad94c443845d796dddd2",
-        "dockerignore_sha256": "34f503be6faaca2d509edc2584963050c"
-        "93f08f88365e03a8d4d504175750c35",
+        "dockerignore_sha256": "ead981af86cbc03594386454f694b0f7"
+        "323d78eb720b321bfa5f9edcc958f524",
         "bases": (NODE_BASE, NGINX_BASE),
         "inputs": ASSETS
         | _paths(

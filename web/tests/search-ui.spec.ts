@@ -1,6 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import type { Locator, Page, Route } from "@playwright/test";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Overview, Reply } from "../src/api";
 import { privateAccess } from "./access-fixture";
@@ -77,10 +78,15 @@ async function syntheticResults(route: Route, query: string) {
       "未套用的條件：語言。目前不支援依語言篩選，結果可能包含其他語言。",
     ];
   }
-  await route.fulfill({ response, json: reply });
+  const headers = response.headers();
+  delete headers["content-length"];
+  await route.fulfill({ response, headers, json: reply });
 }
 
-async function previewFixture(page: Page, hold?: Promise<void>) {
+async function previewFixture(
+  page: Page,
+  { hold }: { hold?: Promise<void> } = {},
+) {
   await page.route("**/api/access", (route) =>
     route.fulfill({ json: privateAccess }),
   );
@@ -98,6 +104,20 @@ async function previewFixture(page: Page, hold?: Promise<void>) {
       await route.continue();
     }
   });
+}
+
+async function serveBaseline(page: Page, baseURL: string, bundle: string) {
+  const origin = new URL(baseURL).origin;
+  await page.route(origin + "/", (route) =>
+    route.fulfill({ path: join(bundle, "index.html") }),
+  );
+  await page.route(
+    (url) => url.origin === origin && /^\/assets\/[\w.-]+$/.test(url.pathname),
+    (route) =>
+      route.fulfill({
+        path: join(bundle, new URL(route.request().url()).pathname),
+      }),
+  );
 }
 
 async function citationFixture(page: Page) {
@@ -451,7 +471,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
       const hold = new Promise<void>((resolve) => {
         release = resolve;
       });
-      await previewFixture(page, hold);
+      await previewFixture(page, { hold });
       await page.goto("/");
       await expect(textbox(page)).toBeEnabled();
       await expect(page.locator("html")).toHaveCSS("color-scheme", scheme);
@@ -677,18 +697,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
         colorScheme: "light",
         reducedMotion: "reduce",
       });
-      await page.route(new URL("/", baseURL).href, (route) =>
-        route.fulfill({ path: join(baseline, "index.html") }),
-      );
-      await page.route(
-        (url) =>
-          url.origin === new URL(baseURL!).origin &&
-          /^\/assets\/[\w.-]+$/.test(url.pathname),
-        (route) =>
-          route.fulfill({
-            path: join(baseline, new URL(route.request().url()).pathname),
-          }),
-      );
+      await serveBaseline(page, baseURL!, baseline);
       await previewFixture(page);
       await page.route("**/api/access", (route) => route.continue());
       await page.goto("/");
@@ -710,3 +719,109 @@ for (const [device, viewport] of Object.entries(viewports)) {
     });
   }
 }
+
+const legacyApi = process.env.DEPOSITAR_VISUAL_LEGACY_API_BASE;
+
+async function savedExport(page: Page) {
+  const summary = page.locator(".result-export > summary");
+  await expect(summary).toBeVisible();
+  await summary.click();
+  const pending = page.waitForEvent("download");
+  await page.getByRole("button", { name: "下載清單 JSON" }).click();
+  const file = await pending;
+  return JSON.parse(await readFile((await file.path())!, "utf8"));
+}
+
+async function expectGeneralOrder(page: Page) {
+  const summary = page.locator(".diagnostics > summary:visible");
+  await expect(summary).toBeVisible();
+  await summary.click();
+  await expect(
+    page.getByText("本輪使用一般搜尋順序。", { exact: true }).filter({
+      visible: true,
+    }),
+  ).toBeVisible();
+}
+
+test("the open main bundle keeps its token and ordering notice through switch and rollback", async ({
+  page,
+  baseURL,
+}) => {
+  test.skip(!baseline, "requires the archived main bundle");
+  expect(legacyApi, "legacy CPU BFF base URL").toBeTruthy();
+  await serveBaseline(page, baseURL!, baseline!);
+  const api = "**/api/{session,turn}";
+  // In CI the CPU BFF's operator route provides the legacy wire shape with
+  // the same session store. A separate main BFF can share that store in a
+  // local test of the actual rollback target.
+  const useLegacyReplies = async (route: Route) => {
+    const { pathname } = new URL(route.request().url());
+    const response = await route.fetch({
+      url: new URL("." + pathname, legacyApi).href,
+    });
+    await route.fulfill({ response });
+  };
+  await page.route(api, useLegacyReplies);
+  await page.goto("/");
+  const opened = page.waitForResponse("**/api/session");
+  await search(page, "排序逾時測試");
+  const token = (await (await opened).json()).token;
+  expect(token).toBeTruthy();
+  expect((await savedExport(page)).metadata.turn_version).toBe(1);
+  await expectGeneralOrder(page);
+
+  await page.unroute(api);
+  const followup = page.waitForResponse("**/api/turn");
+  await search(page, "只要 CSV");
+  const turn = await followup;
+  const publicReply = await turn.json();
+  expect(turn.status()).toBe(200);
+  expect(turn.request().headers().authorization).toBe("Bearer " + token);
+  expect(turn.request().postDataJSON().version).toBe(1);
+  const dataVersion = publicReply.result.search.data_version;
+  expect(dataVersion).toMatch(/^data-[0-9a-f]{24}$/);
+  expect(Object.keys(publicReply.result.timing_ms)).toEqual(["total"]);
+  expect((await savedExport(page)).metadata).toMatchObject({
+    turn_version: 2,
+    api_revision: dataVersion,
+    bff_revision: dataVersion,
+  });
+  await expectGeneralOrder(page);
+
+  let attempt: string | undefined;
+  await page.route("**/api/turn", async (route) => {
+    attempt = route.request().headers()["x-search-turn"];
+    expect((await route.fetch()).status()).toBe(200);
+    await route.abort();
+  });
+  const recovery = page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/api/session") &&
+      response.request().method() === "GET",
+  );
+  await search(page, "改為 2024 年");
+  const recovered = await recovery;
+  expect(recovered.status()).toBe(200);
+  expect(attempt).toMatch(/^2:[0-9a-f]{32}$/);
+  expect(recovered.request().headers()).toMatchObject({
+    authorization: "Bearer " + token,
+    "x-search-turn": attempt,
+  });
+  expect((await savedExport(page)).metadata).toMatchObject({
+    turn_version: 3,
+    api_revision: dataVersion,
+    bff_revision: dataVersion,
+  });
+  await expectGeneralOrder(page);
+
+  await page.unroute("**/api/turn");
+  await page.route(api, useLegacyReplies);
+  const rollback = page.waitForResponse("**/api/turn");
+  await search(page, "取消時間");
+  const restored = await rollback;
+  expect(restored.status()).toBe(200);
+  expect(restored.request().headers().authorization).toBe("Bearer " + token);
+  expect(restored.request().postDataJSON().version).toBe(3);
+  expect((await savedExport(page)).metadata.turn_version).toBe(4);
+  await expectGeneralOrder(page);
+});
