@@ -163,7 +163,7 @@ test("condition tools edit and rerun the committed search through both HTTP APIs
 });
 
 for (const operation of ["remove", "update"] as const) {
-  test(`reconciles a ${operation} before retrying and recovers its committed result`, async ({
+  test(`automatically retries a disconnected ${operation} and recovers its committed result`, async ({
     page,
   }) => {
     await firstSearch(page);
@@ -189,7 +189,7 @@ for (const operation of ["remove", "update"] as const) {
       const attempt = request.headers()["x-search-turn"];
       attempts.push(attempt);
       if (attempts.length === 1) return route.abort("connectionreset");
-      expect(lookups).toEqual([attempt]);
+      expect(lookups).toEqual([attempt.slice(3)]);
       expect(body.version).toBe(previous.version);
       const committed = await route.fetch();
       expect(committed.ok()).toBe(true);
@@ -199,6 +199,12 @@ for (const operation of ["remove", "update"] as const) {
       await route.fulfill({ response: repeated });
     });
 
+    const reconciliation = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === "/api/session" &&
+        response.request().method() === "GET" &&
+        response.status() === 200,
+    );
     if (operation === "remove") {
       await byName(page, "移除條件：2024 年").press("Enter");
     } else {
@@ -207,19 +213,7 @@ for (const operation of ["remove", "update"] as const) {
       await toolbar(page).getByLabel("結束年份").selectOption("2023");
       await byName(page, "套用").press("Enter");
     }
-    const retry = page.getByRole("button", { name: "重試這次搜尋" });
-    await expect(retry).toBeEnabled();
-    expect(attempts).toHaveLength(1);
-    expect(attempts[0]).toMatch(/^2:[a-f0-9]{32}$/);
-    expect(lookups).toEqual(attempts);
-    const reconciliation = page.waitForResponse(
-      (response) =>
-        new URL(response.url()).pathname === "/api/session" &&
-        response.request().method() === "GET",
-    );
-    await retry.click();
     const recovered = await reconciliation;
-    expect(recovered.status()).toBe(200);
     expect(await recovered.headerValue("X-Search-Condition-Tools")).toBe(
       committedTools,
     );
@@ -232,12 +226,13 @@ for (const operation of ["remove", "update"] as const) {
       expectTime(reply, "2023");
       await expect(byName(page, "修改條件：2023 年")).toBeVisible();
     }
-    await expect(retry).toHaveCount(0);
+    await expect(page.getByRole("alert")).toHaveCount(0);
     await expect(
       page.getByRole("textbox", { name: "搜尋或追問" }),
     ).toBeEnabled();
+    expect(attempts[0]).toMatch(/^v2:2:[a-f0-9]{32}$/);
     expect(attempts).toEqual([attempts[0], attempts[0]]);
-    expect(lookups).toEqual(attempts);
+    expect(lookups).toEqual(attempts.map((attempt) => attempt.slice(3)));
   });
 }
 

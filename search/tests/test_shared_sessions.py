@@ -284,11 +284,19 @@ class SharedSessionsTests(unittest.IsolatedAsyncioTestCase):
         return {"Authorization": "Bearer " + token}
 
     async def turn(
-        self, client, token, version, query="河川水質", *, attempt=None
+        self,
+        client,
+        token,
+        version,
+        query="河川水質",
+        *,
+        attempt=None,
+        protected=False,
     ):
         headers = self.bearer(token)
         if attempt is not None:
-            headers["X-Search-Turn"] = f"{version}:{attempt}"
+            prefix = "v2:" if protected else ""
+            headers["X-Search-Turn"] = f"{prefix}{version}:{attempt}"
         return await client.post(
             "/api/turn",
             json={"query": query, "version": version},
@@ -540,6 +548,41 @@ class SharedSessionsTests(unittest.IsolatedAsyncioTestCase):
         )
         self.problem(mismatch, 409, "session_changed")
 
+    async def test_failed_attempts_are_fenced_across_bffs(self):
+        token = await self.start(self.a)
+        first, second, fresh = (digit * 32 for digit in "abc")
+        key = self.store_a._key(token)
+        absent = await self.reconcile(token, attempt=first)
+        self.assertEqual(absent.status_code, 204)
+        self.assertEqual(
+            absent.headers["X-Search-Turn-Status"], "not_admitted"
+        )
+        self.upstream_a.error = UpstreamError(503)
+        for attempt in (first, second):
+            self.problem(
+                await self.turn(
+                    self.a, token, 0, attempt=attempt, protected=True
+                ),
+                503,
+                "upstream_unavailable",
+            )
+        for attempt in (first, second):
+            status = await self.reconcile(token, attempt=attempt)
+            self.assertEqual(status.status_code, 200)
+            self.assertEqual(status.json()["status"], "failed")
+            repeated = await self.turn(
+                self.b, token, 0, attempt=attempt, protected=True
+            )
+            self.problem(repeated, 409, "attempt_failed")
+        self.assertEqual(len(self.upstream_a.calls), 2)
+        self.assertEqual(self.upstream_b.calls, [])
+        self.assertGreater(await self.store_b.redis.pttl(key + ":attempts"), 0)
+        successful = await self.turn(
+            self.b, token, 0, attempt=fresh, protected=True
+        )
+        self.assertEqual(successful.json()["version"], 1)
+        self.assertIsNone(await self.store_a.redis.get(key + ":attempts"))
+
     async def test_full_site_keeps_state_after_snapshot_budget_fills(self):
         from search.web.redis_sessions import SNAPSHOT_QUEUE
 
@@ -704,6 +747,109 @@ class SharedSessionsTests(unittest.IsolatedAsyncioTestCase):
         self.problem(stale, 409, "session_changed")
         self.assertEqual(self.upstream_b.calls, [])
 
+    async def test_upstream_busy_does_not_exhaust_turn_attempts(self):
+        token = await self.start(self.a)
+        self.upstream_a.error = UpstreamError(429, 1)
+        for index in range(64):
+            response = await self.turn(
+                self.a, token, 0, attempt=f"{index:032x}", protected=True
+            )
+            self.problem(response, 429, "busy")
+
+        response = await self.turn(
+            self.b, token, 0, attempt=f"{64:032x}", protected=True
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["version"], 1)
+
+    async def test_full_attempt_history_allows_a_single_manual_submission(
+        self,
+    ):
+        token = await self.start(self.a)
+        self.upstream_a.error = UpstreamError(503)
+        for index in range(64):
+            response = await self.turn(
+                self.a, token, 0, attempt=f"{index:032x}", protected=True
+            )
+            self.problem(response, 503, "upstream_unavailable")
+
+        fresh = f"{64:032x}"
+        response = await self.turn(
+            self.b, token, 0, attempt=fresh, protected=True
+        )
+        self.problem(response, 409, "attempt_capacity")
+        for protected in (True, False):
+            response = await self.turn(
+                self.b, token, 0, attempt=f"{0:032x}", protected=protected
+            )
+            self.problem(response, 409, "attempt_failed")
+        self.assertEqual(self.upstream_b.calls, [])
+
+        saved = await self.turn(self.b, token, 0, attempt=fresh)
+        self.assertEqual(saved.status_code, 200, saved.text)
+        self.assertEqual(saved.json()["version"], 1)
+        stale = await self.turn(self.a, token, 0, attempt=fresh)
+        self.problem(stale, 409, "session_changed")
+
+    async def test_batch_lookup_reads_a_matching_commit_from_another_bff(self):
+        token = await self.start(self.a)
+        winner = "b" * 32
+        saved = await self.turn(self.a, token, 0, attempt=winner)
+        self.assertEqual(saved.status_code, 200, saved.text)
+        candidates = [f"0:{c * 32}" for c in "abcd"]
+        response = await self.b.get(
+            "/api/session",
+            headers={
+                **self.bearer(token),
+                "X-Search-Turn": ",".join(candidates),
+            },
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json(), saved.json())
+        self.assertEqual(self.upstream_b.calls, [])
+
+    async def test_busy_attempt_release_preserves_other_admissions(self):
+        token = await self.start(self.a)
+        failed, refused = "a" * 32, "b" * 32
+        self.upstream_a.error = UpstreamError(503)
+        self.problem(
+            await self.turn(self.a, token, 0, attempt=failed, protected=True),
+            503,
+            "upstream_unavailable",
+        )
+        self.upstream_a.error = UpstreamError(429, 1)
+        self.problem(
+            await self.turn(self.a, token, 0, attempt=refused, protected=True),
+            429,
+            "busy",
+        )
+        response = await self.reconcile(token, attempt=refused)
+        self.assertEqual(response.status_code, 204, response.text)
+        self.assertEqual(
+            response.headers["X-Search-Turn-Status"], "not_admitted"
+        )
+        response = await self.reconcile(token, attempt=failed)
+        self.assertEqual(response.json()["status"], "failed")
+
+    async def test_busy_after_lease_loss_keeps_the_attempt_fenced(self):
+        token = await self.start(self.a)
+        attempt = "a" * 32
+        self.upstream_a.error = UpstreamError(429, 1)
+        self.upstream_a.resume.clear()
+        task = asyncio.create_task(
+            self.turn(self.a, token, 0, attempt=attempt, protected=True)
+        )
+        try:
+            await asyncio.wait_for(self.upstream_a.entered.wait(), 5)
+            key = self.store_a._key(token) + ":turn"
+            self.assertEqual(await self.store_a.redis.delete(key), 1)
+        finally:
+            self.upstream_a.resume.set()
+            response = await task
+        self.problem(response, 429, "busy")
+        outcome = await self.reconcile(token, attempt=attempt)
+        self.assertEqual(outcome.json()["status"], "failed")
+
     async def test_reset_fences_an_inflight_turn(self):
         token = await self.start(self.a)
         self.upstream_a.resume.clear()
@@ -786,12 +932,25 @@ return redis.call('SET', KEYS[1], string.rep('x', ARGV[1]), 'EX', 60)
 
     async def test_lost_lease_cannot_commit_over_a_new_claim(self):
         token = await self.start(self.a)
+        attempt = "a" * 32
         self.upstream_a.resume.clear()
         self.upstream_b.resume.clear()
-        task_a = asyncio.create_task(self.turn(self.a, token, 0))
+        task_a = asyncio.create_task(
+            self.turn(self.a, token, 0, attempt=attempt, protected=True)
+        )
         await asyncio.wait_for(self.upstream_a.entered.wait(), 5)
         key = self.store_a._key(token) + ":turn"
         self.assertEqual(await self.store_a.redis.delete(key), 1)
+        outcome = await self.reconcile(token, attempt=attempt)
+        self.assertEqual(outcome.json()["status"], "failed")
+        self.problem(
+            await asyncio.wait_for(
+                self.turn(self.b, token, 0, attempt=attempt, protected=True),
+                5,
+            ),
+            409,
+            "attempt_failed",
+        )
         task_b = asyncio.create_task(self.turn(self.b, token, 0))
         try:
             await asyncio.wait_for(self.upstream_b.entered.wait(), 5)
@@ -950,6 +1109,11 @@ return redis.call('SET', KEYS[1], string.rep('x', ARGV[1]), 'EX', 60)
             headers={**self.bearer(token), "X-Search-Turn": "0:" + "a" * 32},
         )
         self.assertEqual(response.status_code, 200, response.text)
+        self.upstream_a.error = UpstreamError(503)
+        failed = await self.turn(
+            self.a, token, 1, attempt="c" * 32, protected=True
+        )
+        self.problem(failed, 503, "upstream_unavailable")
         checkpoint = Path(os.environ["DEPOSITAR_TEST_SESSION_RESTART_FILE"])
         checkpoint.write_text(json.dumps({"token": token, "key": scope.key}))
 
@@ -982,6 +1146,15 @@ return redis.call('SET', KEYS[1], string.rep('x', ARGV[1]), 'EX', 60)
         state = response.json()["result"]["state"]
         self.assertEqual(state["topic"], "河川水質")
         self.assertEqual(state["formats"]["include"], ["CSV"])
+        failed = await self.reconcile(token, version=1, attempt="c" * 32)
+        self.assertEqual(failed.json()["status"], "failed")
+        self.problem(
+            await self.turn(
+                self.b, token, 1, attempt="c" * 32, protected=True
+            ),
+            409,
+            "attempt_failed",
+        )
         tools = json.loads(response.headers["X-Search-Condition-Tools"])
         edit = {"op": "remove", "id": tools["ids"]["time"]}
         updated = await self.edit(self.b, token, edit, "b" * 32)

@@ -399,10 +399,15 @@ test("a new search after deletion starts with capture off", async ({
   ]);
 });
 
-test("upstream error exposes capture degradation without changing the search failure", async ({
+test("upstream errors preserve capture degradation and require manual retry", async ({
   page,
 }) => {
   const api = await installAPI(page);
+  const attempts: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().endsWith("/api/turn"))
+      attempts.push(request.headers()["x-search-turn"]);
+  });
   await page.goto("/");
   await openTrace(page);
   await choice(page).check();
@@ -412,11 +417,22 @@ test("upstream error exposes capture degradation without changing the search fai
   api.trace.capture_status = "queue_full";
   api.failTurn = true;
   await submit(page, "改 2023");
-  await expect(page.locator(".error")).toContainText("搜尋服務暫時無法使用");
+  await expect(page.getByRole("alert")).toContainText("條件未修改");
   await expect(page.locator(".trace-state")).toContainText(
     "部分測試紀錄未能保存",
   );
-  expect(api.turns.map((turn) => turn.version)).toEqual([0, 1]);
+  expect(api.turns).toEqual([
+    { query: "氣候資料", version: 0 },
+    { query: "改 2023", version: 1 },
+  ]);
+  api.failTurn = false;
+  await page.getByRole("button", { name: "重試這次搜尋" }).click();
+  await expect(completedReplies(page)).toHaveCount(2);
+  expect(api.turns).toHaveLength(3);
+  expect(api.turns[2]).toEqual(api.turns[1]);
+  expect(attempts[1]).toMatch(/^v2:1:[a-f0-9]{32}$/);
+  expect(attempts[2]).toMatch(/^v2:1:[a-f0-9]{32}$/);
+  expect(attempts[2]).not.toBe(attempts[1]);
 });
 
 for (const reason of ["expiry", "account restoration"] as const)

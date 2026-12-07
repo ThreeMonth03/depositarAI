@@ -25,6 +25,7 @@ from search.serialization import strict_json
 from search.web.session_limits import (
     MAX_SESSION_STATE_BYTES,
     MAX_SNAPSHOT_BYTES,
+    MAX_TURN_ATTEMPTS,
     SESSION_CAPACITY,
     SNAPSHOT_CAPACITY,
     SNAPSHOT_TTL_SECONDS,
@@ -76,17 +77,28 @@ local function expires_at(key)
 end
 """
 
+# Keep admission history beside the schema-2 record so an older release can
+# still read it. Checking the version and taking the lease happen together.
 _CLAIM = (
     _EXPIRY
     + """
 if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
-local ttl = math.min(redis.call('PTTL', KEYS[1]), tonumber(ARGV[3]))
+local ttl = redis.call('PTTL', KEYS[1])
 if ttl <= 0 then return 0 end
-if redis.call('SET', KEYS[2], ARGV[2], 'NX', 'PX', ttl) then
-    -- A session created before generation tracking starts at generation zero.
-    return {redis.call('GET', KEYS[3]) or '0', expires_at(KEYS[1])}
+if redis.call('GET', KEYS[2]) then return 2 end
+if ARGV[5] ~= '' then
+    local prefix = ARGV[4] .. ':'
+    local seen = redis.call('GET', KEYS[4]) or ''
+    if string.sub(seen, 1, #prefix) ~= prefix then seen = prefix end
+    if string.find(seen, ':' .. ARGV[5] .. ':', 1, true) then return 3 end
+    if ARGV[7] == '1' then
+        if #seen - #prefix >= 33 * tonumber(ARGV[6]) then return 4 end
+        redis.call('SET', KEYS[4], seen .. ARGV[5] .. ':', 'PX', ttl)
+    end
 end
-return 2
+redis.call('SET', KEYS[2], ARGV[2], 'PX', math.min(ttl, tonumber(ARGV[3])))
+-- A session created before generation tracking starts at generation zero.
+return {redis.call('GET', KEYS[3]) or '0', expires_at(KEYS[1])}
 """
 )
 
@@ -105,20 +117,33 @@ if KEYS[3] then
     end
 end
 redis.call('SET', KEYS[1], ARGV[2], 'XX', 'KEEPTTL')
+if KEYS[4] then redis.call('DEL', KEYS[4]) end
 return 1
 """
 
 _RELEASE = """
-if redis.call('GET', KEYS[1]) == ARGV[1] then
-    redis.call('DEL', KEYS[1])
+if redis.call('GET', KEYS[1]) ~= ARGV[1] then return end
+if ARGV[2] ~= '' then
+    local seen = redis.call('GET', KEYS[2])
+    local suffix = ':' .. ARGV[2] .. ':'
+    if seen and string.sub(seen, -#suffix) == suffix then
+        local previous = string.sub(seen, 1, -#suffix)
+        if previous == ARGV[3] .. ':' then
+            redis.call('DEL', KEYS[2])
+        else
+            redis.call('SET', KEYS[2], previous, 'XX', 'KEEPTTL')
+        end
+    end
 end
+redis.call('DEL', KEYS[1])
 """
 
 _READ_TURN = """
 return {
     redis.call('GET', KEYS[1]),
     redis.call('GET', KEYS[2]),
-    redis.call('GET', KEYS[3])
+    redis.call('GET', KEYS[3]),
+    redis.call('GET', KEYS[4])
 }
 """
 
@@ -139,8 +164,8 @@ if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
 if ARGV[2] == '1' and redis.call('GET', KEYS[2]) then return 2 end
 -- Revoke first. Redis can reject an allocating first write at maxmemory,
 -- and an error advancing the generation must leave the token revoked.
-redis.call('DEL', KEYS[1], KEYS[2], KEYS[3], KEYS[5])
-for i = 6, #KEYS do
+redis.call('DEL', KEYS[1], KEYS[2], KEYS[3], KEYS[5], KEYS[6])
+for i = 7, #KEYS do
     redis.call('ZREM', KEYS[i], KEYS[1])
 end
 local generation = redis.call('GET', KEYS[4]) or '0'
@@ -342,25 +367,32 @@ class RedisSessions(Sessions):
         return (await self._load(self._key(token), owner))[1]
 
     async def _load_turn(self, key, owner):
-        raw, claim, metadata = await self._script(
-            _READ_TURN, [key, key + ":turn", key + ":metadata"]
+        raw, claim, metadata, attempts = await self._script(
+            _READ_TURN,
+            [key, key + ":turn", key + ":metadata", key + ":attempts"],
         )
         session = self._owned(raw, owner)
         _restore_metadata(session, metadata)
-        return raw, session, claim
+        return raw, session, claim, attempts
 
-    async def reconcile(self, token, owner, version, attempt):
+    async def reconcile(self, token, owner, version, attempts):
         key = self._key(token)
-        _, session, claim = await self._load_turn(key, owner)
-        committed = session.reconcile(version, attempt, busy=claim is not None)
-        if not committed or session.snapshot_id is None:
-            return session, committed, None
+        _, session, claim, ledger = await self._load_turn(key, owner)
+        seen_version, *seen = (ledger or b"").decode("ascii").split(":")
+        status = session.reconcile(
+            version,
+            attempts,
+            busy=claim is not None,
+            admitted_attempts=seen if seen_version == str(version) else (),
+        )
+        if status != "committed" or session.snapshot_id is None:
+            return session, status, None
         reply = await self._read_snapshot(key, session.snapshot_id)
         if reply is None and claim == session.snapshot_id.encode():
             # The state is durable. Give the committing worker time to
             # publish the optional snapshot before reporting it missing.
             raise SessionError(429, "busy")
-        return session, committed, reply
+        return session, status, reply
 
     @staticmethod
     def _snapshot_key(key, snapshot_id):
@@ -441,6 +473,7 @@ class RedisSessions(Sessions):
                     key + ":metadata",
                     CACHE_GENERATION,
                     key + ":cache-generation",
+                    key + ":attempts",
                     *self._indexes(session),
                 ],
                 raw,
@@ -452,19 +485,34 @@ class RedisSessions(Sessions):
                 return withdraw(session)
         raise SessionError(409, "session_changed")
 
-    async def _claim(self, key, owner, version, claim):
+    async def _claim(
+        self, key, owner, version, claim, attempt, protect_attempt
+    ):
         for _ in range(CAS_ATTEMPTS):
-            raw, session, _ = await self._load_turn(key, owner)
+            raw, session, _, _ = await self._load_turn(key, owner)
             self.check_turn(session, version)
             result = await self._script(
                 _CLAIM,
-                [key, key + ":turn", key + ":cache-generation"],
+                [
+                    key,
+                    key + ":turn",
+                    key + ":cache-generation",
+                    key + ":attempts",
+                ],
                 raw,
                 claim,
                 TURN_LEASE_SECONDS * 1000,
+                version,
+                attempt or "",
+                MAX_TURN_ATTEMPTS,
+                int(protect_attempt),
             )
             if result == 2:
                 raise SessionError(429, "session_busy")
+            if result == 3:
+                raise SessionError(409, "attempt_failed")
+            if result == 4:
+                raise SessionError(409, "attempt_capacity")
             if isinstance(result, list):
                 session.cache_generation = int(result[0])
                 session.expires_at_ms = result[1]
@@ -482,7 +530,7 @@ class RedisSessions(Sessions):
             metadata = _encode_metadata(value)
             if len(record) + len(metadata) > MAX_SESSION_STATE_BYTES:
                 raise ValueError("session state exceeds its reserved size")
-            keys.append(key + ":metadata")
+            keys.extend([key + ":metadata", key + ":attempts"])
             args.append(metadata)
         return await self._script(_UPDATE, keys, *args)
 
@@ -499,9 +547,13 @@ class RedisSessions(Sessions):
         raise SessionError(409, "session_changed")
 
     @asynccontextmanager
-    async def turn(self, token, version, owner):
+    async def turn(
+        self, token, version, owner, *, attempt=None, protect_attempt=True
+    ):
         key, claim = self._key(token), secrets.token_hex(16)
-        session = await self._claim(key, owner, version, claim)
+        session = await self._claim(
+            key, owner, version, claim, attempt, protect_attempt
+        )
         committed = False
         try:
             yield session
@@ -512,7 +564,15 @@ class RedisSessions(Sessions):
                 await self._save_snapshot(key, session.last_turn, claim)
         finally:
             try:
-                await self._script(_RELEASE, [key + ":turn"], claim)
+                await self._script(
+                    _RELEASE,
+                    [key + ":turn", key + ":attempts"],
+                    claim,
+                    attempt
+                    if session.upstream_busy and protect_attempt and attempt
+                    else "",
+                    version,
+                )
             except SessionError:
                 if not committed:
                     raise

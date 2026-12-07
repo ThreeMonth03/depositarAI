@@ -91,12 +91,12 @@ async def admitted_turn(
                 }
             )
     except UpstreamError as error:
+        session.upstream_busy = error.status == 429
         response = _upstream_problem(error, problem)
     except asyncio.CancelledError:
         reason = "cancelled"
         raise
     finally:
-        session.busy = False
         trace.finish(session, snapshot, result, started, reason)
     response.data["trace"] = trace.status(session)
     return response

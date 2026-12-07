@@ -2,6 +2,8 @@
 
 SESSION_CAPACITY = 1000
 MAX_SESSION_STATE_BYTES = 16 * 1024
+# Each attempt needs 32 hex digits and a separator in the Redis record.
+MAX_TURN_ATTEMPTS = 64
 STATE_SLOT_BYTES = 24 * 1024
 
 SNAPSHOT_TTL_SECONDS = 600

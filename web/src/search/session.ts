@@ -9,6 +9,7 @@ import {
   decodeSession,
   decodeTraceReply,
   isPublicEntryMaintenance,
+  MAX_LOOKUP_ATTEMPTS,
   newTurnAttempt,
   overviewSources,
   PUBLIC_ENTRY_MAINTENANCE_MESSAGE,
@@ -19,7 +20,6 @@ import {
 } from "../api";
 import type {
   Access,
-  BusyWait,
   ConditionEdit,
   ConditionTools,
   OverviewSentence,
@@ -27,6 +27,7 @@ import type {
   TraceStatus,
   TurnResult,
   TurnSubmission,
+  TurnWait,
 } from "../api";
 import { createResultExport } from "./export";
 import type { ResultExportSnapshot } from "./export";
@@ -54,12 +55,13 @@ type RetryQuery = {
   topK: number;
   edit?: ConditionEdit;
   submission?: TurnSubmission;
+  recoveryAttempts?: readonly string[];
 };
 
 export function useSearchSession(topK: number) {
   const [messages, setMessages] = useState<SearchMessage[]>([]);
   const [isRunning, setRunning] = useState(false);
-  const [waiting, setWaiting] = useState<BusyWait | null>(null);
+  const [waiting, setWaiting] = useState<TurnWait | null>(null);
   const [error, setError] = useState("");
   const [mustReset, setMustReset] = useState(false);
   const [clock, setClock] = useState("");
@@ -217,6 +219,17 @@ export function useSearchSession(topK: number) {
     })();
   }
 
+  function applyTurnTrace(
+    current: Session,
+    next: TraceStatus | undefined,
+    traceFence: number,
+  ) {
+    if (!next || traceFence !== traceGeneration.current) return;
+    current.trace = next;
+    setTrace(next);
+    if (next.capture_status === "queued") pollTraceStatus(current, traceFence);
+  }
+
   async function reset() {
     if (busy.current || traceBusy.current || resetting.current) return;
     resetting.current = true;
@@ -342,6 +355,7 @@ export function useSearchSession(topK: number) {
     // A newer attempt invalidates status responses from an earlier turn.
     const turnTraceGeneration = ++traceGeneration.current;
     const requestedTopK = retry?.topK ?? topK;
+    const recoveryAttempts = retry?.recoveryAttempts ?? [];
     let current = session.current;
     let submission = retry?.submission;
     try {
@@ -374,11 +388,13 @@ export function useSearchSession(topK: number) {
         }, current.expires_in * 1000);
       }
       const active = current;
-      submission ??= {
-        ...(edit ? { edit } : { query: text }),
-        top_k: requestedTopK,
-        timezone,
-        version: active.version,
+      submission = {
+        ...(submission ?? {
+          ...(edit ? { edit } : { query: text }),
+          top_k: requestedTopK,
+          timezone,
+          version: active.version,
+        }),
         attempt:
           previousAccess.current?.mode === "private" ? newTurnAttempt() : null,
       };
@@ -388,6 +404,7 @@ export function useSearchSession(topK: number) {
         () =>
           generation.current === ownerGeneration && session.current === active,
         setWaiting,
+        recoveryAttempts,
       );
       if (
         sent === null ||
@@ -395,10 +412,22 @@ export function useSearchSession(topK: number) {
         session.current !== current
       )
         return;
-      if (sent === "uncommitted") {
-        setRetryQuery({ text, topK: requestedTopK, edit, submission });
+      if ("uncommitted" in sent) {
+        applyTurnTrace(current, sent.trace, turnTraceGeneration);
+        setRetryQuery({
+          text,
+          topK: requestedTopK,
+          edit,
+          submission,
+          recoveryAttempts: sent.recoveryAttempt
+            ? [
+                ...recoveryAttempts.filter((id) => id !== sent.recoveryAttempt),
+                sent.recoveryAttempt,
+              ].slice(1 - MAX_LOOKUP_ATTEMPTS)
+            : recoveryAttempts,
+        });
         setRetryAt(null);
-        setError("連線已中斷，本輪未提交。可以重試這次搜尋。");
+        setError("搜尋服務暫時無法使用，本輪未提交。可以重試這次搜尋。");
         return;
       }
       if ("committedVersion" in sent) {
@@ -426,12 +455,7 @@ export function useSearchSession(topK: number) {
       );
       activeExport.current = exportSnapshot;
       current.version = reply.version;
-      if (turnTraceGeneration === traceGeneration.current && reply.trace) {
-        current.trace = reply.trace;
-        setTrace(reply.trace);
-        if (reply.trace.capture_status === "queued")
-          pollTraceStatus(current, turnTraceGeneration);
-      }
+      applyTurnTrace(current, reply.trace, turnTraceGeneration);
       setClock(
         `${reply.context_used.reference_date} · ${reply.context_used.timezone}`,
       );
@@ -465,17 +489,10 @@ export function useSearchSession(topK: number) {
       // Expiry invalidates failed replies as well as successful ones.
       if (generation.current !== ownerGeneration || session.current !== current)
         return;
-      if (
-        err instanceof ApiError &&
-        err.trace &&
-        current &&
-        turnTraceGeneration === traceGeneration.current
-      ) {
-        current.trace = err.trace;
-        setTrace(err.trace);
-        if (err.trace.capture_status === "queued")
-          pollTraceStatus(current, turnTraceGeneration);
-      }
+      const cause = err instanceof Error ? err.cause : undefined;
+      const traceSource = err instanceof ApiError ? err : cause;
+      if (current && traceSource instanceof ApiError)
+        applyTurnTrace(current, traceSource.trace, turnTraceGeneration);
       const failure = classifySearchError(err, previousAccess.current);
       if (failure.recovery === "reset") setMustReset(true);
       else if (!(
@@ -485,7 +502,8 @@ export function useSearchSession(topK: number) {
           text,
           topK: requestedTopK,
           edit,
-          submission: retry?.submission,
+          submission,
+          recoveryAttempts,
         });
       const wait = busyRetryAfter(err);
       setRetryAt(wait === null ? null : Date.now() + wait * 1000);

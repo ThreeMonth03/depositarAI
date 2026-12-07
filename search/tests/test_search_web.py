@@ -437,6 +437,27 @@ class WebHTTPTests(unittest.TestCase):
         )
         self.assertEqual(2, len(self.upstream.calls))
 
+    def test_only_an_unadmitted_attempt_can_run_after_a_failed_turn(self):
+        self.headers["X-Search-Turn"] = "v2:0:" + "a" * 32
+        initial = self.client.get("/api/session", headers=self.headers)
+        self.assertEqual(initial.status_code, 204)
+        self.assertEqual(
+            initial.headers["X-Search-Turn-Status"], "not_admitted"
+        )
+        self.upstream.error = UpstreamError(503)
+        self.assertEqual(self.turn().status_code, 503)
+        failed = self.client.get("/api/session", headers=self.headers)
+        self.assertEqual(failed.status_code, 200)
+        self.assertEqual(failed.json()["status"], "failed")
+        self.upstream.error = None
+        repeated = self.turn()
+        self.assertEqual(repeated.status_code, 409)
+        self.assertEqual(repeated.json()["error"]["code"], "attempt_failed")
+        self.assertEqual(len(self.upstream.calls), 1)
+        self.headers["X-Search-Turn"] = "v2:0:" + "b" * 32
+        self.assertEqual(self.turn().json()["version"], 1)
+        self.assertEqual(len(self.upstream.calls), 2)
+
     def test_condition_choice_uses_a_server_issued_pair_in_one_turn(self):
         backend = self.use_conversation_engine()
         response = self.turn(query="同時查 2023 年的 PDF 和 2024 年的 CSV")
@@ -2103,6 +2124,144 @@ class WebAdmissionTests(unittest.IsolatedAsyncioTestCase):
         retry = await self.turn(token)
         self.assertEqual(retry.status_code, 200)
         self.assertEqual(1, self.store.get(token).version)
+
+    async def test_upstream_busy_does_not_exhaust_turn_attempts(self):
+        token = self.store.create()
+        self.upstream.error = UpstreamError(429, 1)
+        for index in range(64):
+            response = await self.turn(
+                token, **{"X-Search-Turn": f"v2:0:{index:032x}"}
+            )
+            self.assertEqual(response.status_code, 429, response.text)
+            self.assertEqual(response.json()["error"]["code"], "busy")
+
+        self.upstream.error = None
+        response = await self.turn(
+            token, **{"X-Search-Turn": f"v2:0:{64:032x}"}
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["version"], 1)
+
+    async def test_upstream_busy_retracts_only_its_own_attempt(self):
+        token = self.store.create()
+        failed, refused = "a" * 32, "b" * 32
+        self.upstream.error = UpstreamError(503)
+        response = await self.turn(
+            token, **{"X-Search-Turn": f"v2:0:{failed}"}
+        )
+        self.assertEqual(response.status_code, 503, response.text)
+
+        self.upstream.error = UpstreamError(429, 1)
+        response = await self.turn(
+            token, **{"X-Search-Turn": f"v2:0:{refused}"}
+        )
+        self.assertEqual(response.status_code, 429, response.text)
+        self.assertEqual(self.store.get(token).admitted_attempts, {failed})
+
+        self.upstream.error = None
+        response = await self.turn(
+            token, **{"X-Search-Turn": f"v2:0:{refused}"}
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+
+    async def test_full_attempt_history_allows_a_single_manual_submission(
+        self,
+    ):
+        token = self.store.create()
+        self.upstream.error = UpstreamError(503)
+        for index in range(64):
+            response = await self.turn(
+                token, **{"X-Search-Turn": f"v2:0:{index:032x}"}
+            )
+            self.assertEqual(response.status_code, 503, response.text)
+            self.assertEqual(
+                response.json()["error"]["code"], "upstream_unavailable"
+            )
+
+        self.upstream.error = None
+        fresh = f"0:{64:032x}"
+        response = await self.turn(token, **{"X-Search-Turn": f"v2:{fresh}"})
+        self.assertEqual(response.status_code, 409, response.text)
+        self.assertEqual(response.json()["error"]["code"], "attempt_capacity")
+        for prefix in ("v2:", ""):
+            response = await self.turn(
+                token, **{"X-Search-Turn": f"{prefix}0:{0:032x}"}
+            )
+            self.assertEqual(response.status_code, 409, response.text)
+            self.assertEqual(
+                response.json()["error"]["code"], "attempt_failed"
+            )
+        self.assertEqual(len(self.store.get(token).admitted_attempts), 64)
+
+        saved = await self.turn(token, **{"X-Search-Turn": fresh})
+        self.assertEqual(saved.status_code, 200, saved.text)
+        self.assertEqual(saved.json()["version"], 1)
+        stale = await self.turn(token, **{"X-Search-Turn": fresh})
+        self.assertEqual(stale.status_code, 409, stale.text)
+        self.assertEqual(stale.json()["error"]["code"], "session_changed")
+
+    async def test_batch_lookup_requires_same_version_and_an_exact_match(self):
+        token = self.store.create()
+        winner = "b" * 32
+        candidates = [f"0:{c * 32}" for c in "abcd"]
+        saved = await self.turn(token, **{"X-Search-Turn": f"0:{winner}"})
+        self.assertEqual(saved.status_code, 200, saved.text)
+
+        async def lookup(ids):
+            return await self.client.get(
+                "/api/session",
+                headers={
+                    "Authorization": "Bearer " + token,
+                    "X-Search-Turn": ",".join(ids),
+                },
+            )
+
+        recovered = await lookup(candidates)
+        self.assertEqual(recovered.status_code, 200, recovered.text)
+        self.assertEqual(recovered.json(), saved.json())
+        self.assertEqual((await lookup(candidates[2:])).status_code, 409)
+        for invalid in (
+            [*candidates, "0:" + "e" * 32],
+            [candidates[0], "1:" + winner],
+            [candidates[0], "v2:0:" + winner],
+            [candidates[0], ""],
+        ):
+            response = await lookup(invalid)
+            self.assertEqual(response.status_code, 422, response.text)
+        response = await self.turn(
+            token, **{"X-Search-Turn": ",".join(candidates)}
+        )
+        self.assertEqual(response.status_code, 422, response.text)
+        self.assertEqual(len(self.upstream.calls), 1)
+
+    async def test_batch_lookup_uses_primary_attempt_for_uncommitted_turn(
+        self,
+    ):
+        token = self.store.create()
+        failed, absent = f"0:{'a' * 32}", f"0:{'b' * 32}"
+        self.upstream.error = UpstreamError(503)
+        rejected = await self.turn(token, **{"X-Search-Turn": f"v2:{failed}"})
+        self.assertEqual(rejected.status_code, 503, rejected.text)
+
+        for first, second, expected in (
+            (failed, absent, 200),
+            (absent, failed, 204),
+        ):
+            response = await self.client.get(
+                "/api/session",
+                headers={
+                    "Authorization": "Bearer " + token,
+                    "X-Search-Turn": f"{first},{second}",
+                },
+            )
+            self.assertEqual(response.status_code, expected, response.text)
+            if expected == 200:
+                self.assertEqual(response.json()["status"], "failed")
+            else:
+                self.assertEqual(
+                    response.headers["X-Search-Turn-Status"], "not_admitted"
+                )
+        self.assertEqual(self.store.get(token).admitted_attempts, {failed[2:]})
 
     async def test_open_request_cap_rejects_before_any_session_work(self):
         entered, release = asyncio.Event(), asyncio.Event()

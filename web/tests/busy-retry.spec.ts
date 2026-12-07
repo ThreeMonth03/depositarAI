@@ -28,17 +28,24 @@ function busy(route: Route, code = "busy", seconds = 1) {
   });
 }
 
-test("private mode: a busy search shows a waiting state and completes without resending", async ({
+test("private mode: a busy search waits and retries with a fresh attempt", async ({
   page,
 }) => {
+  await page.addInitScript(() => {
+    Math.random = () => 0.8;
+  });
   const bodies: unknown[] = [];
+  const attempts: string[] = [];
+  const sent: number[] = [];
   let release = () => {};
   const hold = new Promise<void>((resolve) => {
     release = resolve;
   });
   await useAccess(page, privateAccess);
   await page.route("**/api/turn", async (route) => {
+    sent.push(performance.now());
     bodies.push(route.request().postDataJSON());
+    attempts.push(route.request().headers()["x-search-turn"]);
     if (bodies.length === 1) return busy(route, "busy", 2);
     await hold;
     await route.continue();
@@ -63,6 +70,11 @@ test("private mode: a busy search shows a waiting state and completes without re
   await expect(page.locator(".message.user")).toHaveCount(1);
   expect(bodies).toHaveLength(2);
   expect(bodies[1]).toEqual(bodies[0]);
+  expect(attempts[0]).toMatch(/^v2:0:[a-f0-9]{32}$/);
+  expect(attempts[1]).toMatch(/^v2:0:[a-f0-9]{32}$/);
+  expect(attempts[1]).not.toBe(attempts[0]);
+  expect(sent[1] - sent[0]).toBeGreaterThanOrEqual(2_350);
+  expect(sent[1] - sent[0]).toBeLessThan(3_100);
 });
 
 for (const [name, access] of [["guest", anonymousAccess]] as const) {
@@ -139,3 +151,26 @@ for (const code of ["session_busy", "rate_limited", "quota_exceeded"])
     await page.waitForTimeout(1500);
     expect(calls).toBe(1);
   });
+
+test("jitter preserves a busy retry that fits the remaining budget", async ({
+  page,
+}) => {
+  await page.clock.install({ time: new Date("2026-11-12T12:00:00Z") });
+  await page.clock.pauseAt(new Date("2026-11-12T12:00:01Z"));
+  await page.addInitScript(() => {
+    Math.random = () => 0.8;
+  });
+  await useAccess(page, privateAccess);
+  let posts = 0;
+  await page.route("**/api/turn", async (route) => {
+    if (++posts > 1) return route.continue();
+    await page.clock.fastForward(58_850);
+    await busy(route);
+  });
+  await page.goto("/");
+  await submit(page, "氣候");
+  await expect(page.getByRole("status")).toContainText("正在等候搜尋名額");
+  await page.clock.runFor(1_149);
+  await expect(page.locator(".results")).toHaveCount(1);
+  expect(posts).toBe(2);
+});
