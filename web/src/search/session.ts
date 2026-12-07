@@ -44,6 +44,7 @@ export type SearchMessage = {
 };
 
 type OverviewTarget = { session: Session; version: number; cited: number };
+type RetryQuery = { text: string; topK: number; submission?: TurnSubmission };
 
 export function useSearchSession(topK: number) {
   const [messages, setMessages] = useState<SearchMessage[]>([]);
@@ -67,10 +68,7 @@ export function useSearchSession(topK: number) {
   const [errorAction, setErrorAction] = useState<"login" | "verify" | null>(
     null,
   );
-  const [retryQuery, setRetryQuery] = useState<{
-    text: string;
-    submission?: TurnSubmission;
-  } | null>(null);
+  const [retryQuery, setRetryQuery] = useState<RetryQuery | null>(null);
   // When a busy refusal suggests sending the failed search again.
   const [retryAt, setRetryAt] = useState<number | null>(null);
   const [accessAttempt, setAccessAttempt] = useState(0);
@@ -311,11 +309,7 @@ export function useSearchSession(topK: number) {
     }
   }
 
-  async function submit(
-    text: string,
-    retry = false,
-    previousSubmission?: TurnSubmission,
-  ) {
+  async function submit(text: string, retry?: RetryQuery) {
     if (
       !text ||
       busy.current ||
@@ -344,8 +338,9 @@ export function useSearchSession(topK: number) {
     const ownerGeneration = generation.current;
     // A newer attempt invalidates status responses from an earlier turn.
     const turnTraceGeneration = ++traceGeneration.current;
+    const requestedTopK = retry?.topK ?? topK;
     let current = session.current;
-    let submission = previousSubmission;
+    let submission = retry?.submission;
     try {
       if (!current) {
         current = decodeSession(
@@ -378,7 +373,7 @@ export function useSearchSession(topK: number) {
       const active = current;
       submission ??= {
         query: text,
-        top_k: topK,
+        top_k: requestedTopK,
         timezone,
         version: active.version,
         attempt:
@@ -398,7 +393,7 @@ export function useSearchSession(topK: number) {
       )
         return;
       if (sent === "uncommitted") {
-        setRetryQuery({ text, submission });
+        setRetryQuery({ text, topK: requestedTopK, submission });
         setRetryAt(null);
         setError("連線已中斷，本輪未提交。可以重試這次搜尋。");
         return;
@@ -488,7 +483,12 @@ export function useSearchSession(topK: number) {
         setAccess("login");
       } else {
         if (failure.recovery === "reset") setMustReset(true);
-        else setRetryQuery({ text, submission: previousSubmission });
+        else
+          setRetryQuery({
+            text,
+            topK: requestedTopK,
+            submission: retry?.submission,
+          });
         const wait = busyRetryAfter(err);
         setRetryAt(wait === null ? null : Date.now() + wait * 1000);
         if (err instanceof ApiError && err.status === 410)
@@ -585,8 +585,7 @@ export function useSearchSession(topK: number) {
     errorAction,
     canRetry: retryQuery !== null,
     retryAt: retryQuery !== null ? retryAt : null,
-    retry: () =>
-      retryQuery && submit(retryQuery.text, true, retryQuery.submission),
+    retry: () => retryQuery && submit(retryQuery.text, retryQuery),
     reset,
     submit,
     recheckAccess: () => setAccessAttempt((value) => value + 1),

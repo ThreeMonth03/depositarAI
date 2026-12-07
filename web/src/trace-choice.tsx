@@ -65,63 +65,76 @@ export function TraceChoice({
       error ||
       ["pending", "unavailable"].includes(trace.deletion_status));
   return (
-    <details className="trace-choice" key={trace?.test_session_id ?? undefined}>
+    <details
+      className="trace-choice header-disclosure"
+      name="search-header"
+      key={trace?.test_session_id ?? undefined}
+    >
       <summary>
-        {error
-          ? "測試紀錄需要處理"
-          : trace?.enabled
-            ? "已啟用自願測試紀錄"
-            : hasTrace
-              ? "測試紀錄處理狀態"
-              : "自願提供測試紀錄"}
-      </summary>
-      <p>
-        選擇後，從本次新搜尋開始私下保存提問原文、前後搜尋條件、待釐清問題、
-        結果資料集與順序、警告及耗時
-        {policy.notice_version === "search-trace-v2" &&
-          "，以及各階段的候選資料集與分數、摘要的遮罩後原文與驗證去留"}
-        ，最長 {policy.retention_days} 天。 不選擇也能使用搜尋。
-      </p>
-      <p>
-        不保存登入憑證或模型隱藏推理。原文可能含敏感內容，請勿輸入秘密。
-        隨機測試識別不代表完全匿名。可在本次搜尋有效期間撤回並要求刪除；
-        到期或重新整理後，請憑測試識別聯絡維護者處理。
-      </p>
-      <label className="trace-opt-in">
-        <input
-          type="checkbox"
-          checked={selected}
-          onChange={(event) => setSelected(event.target.checked)}
-          disabled={locked || hasSession || !policy.available}
+        <span
+          className="trace-indicator"
+          aria-hidden="true"
+          data-active={selected || trace?.enabled || undefined}
         />
-        我已了解，願意從這次新搜尋開始提供測試紀錄
-      </label>
-      {trace?.test_session_id && (
-        <div className="trace-state" aria-live="polite">
-          <p>{deletionMessage(trace, hasSession)}</p>
-          <p className="trace-id">測試識別：{trace.test_session_id}</p>
-        </div>
-      )}
-      {error && (
-        <p className="trace-error" role="alert">
-          {error}
+        <span className="trace-label">
+          {error
+            ? "測試紀錄需要處理"
+            : trace?.enabled
+              ? "已啟用自願測試紀錄"
+              : hasTrace
+                ? "測試紀錄處理狀態"
+                : "自願提供測試紀錄"}
+        </span>
+      </summary>
+      <div className="header-panel">
+        <p>
+          選擇後，從本次新搜尋開始私下保存提問原文、前後搜尋條件、待釐清問題、
+          結果資料集與順序、警告及耗時
+          {policy.notice_version === "search-trace-v2" &&
+            "，以及各階段的候選資料集與分數、摘要的遮罩後原文與驗證去留"}
+          ，最長 {policy.retention_days} 天。 不選擇也能使用搜尋。
         </p>
-      )}
-      {canWithdraw && (
-        <button
-          className="trace-withdraw"
-          onClick={withdraw}
-          disabled={withdrawing}
-        >
-          {withdrawing
-            ? "正在確認撤回…"
-            : error
-              ? "重試撤回"
-              : trace.enabled
-                ? "撤回並刪除測試紀錄"
-                : "確認刪除進度"}
-        </button>
-      )}
+        <p>
+          不保存登入憑證或模型隱藏推理。原文可能含敏感內容，請勿輸入秘密。
+          隨機測試識別不代表完全匿名。可在本次搜尋有效期間撤回並要求刪除；
+          到期或重新整理後，請憑測試識別聯絡維護者處理。
+        </p>
+        <label className="trace-opt-in">
+          <input
+            type="checkbox"
+            checked={selected}
+            onChange={(event) => setSelected(event.target.checked)}
+            disabled={locked || hasSession || !policy.available}
+          />
+          我已了解，願意從這次新搜尋開始提供測試紀錄
+        </label>
+        {trace?.test_session_id && (
+          <div className="trace-state" aria-live="polite">
+            <p>{deletionMessage(trace, hasSession)}</p>
+            <p className="trace-id">測試識別：{trace.test_session_id}</p>
+          </div>
+        )}
+        {error && (
+          <p className="trace-error" role="alert">
+            {error}
+          </p>
+        )}
+        {canWithdraw && (
+          <button
+            className="trace-withdraw"
+            onClick={withdraw}
+            disabled={withdrawing}
+          >
+            {withdrawing
+              ? "正在確認撤回…"
+              : error
+                ? "重試撤回"
+                : trace.enabled
+                  ? "撤回並刪除測試紀錄"
+                  : "確認刪除進度"}
+          </button>
+        )}
+      </div>
     </details>
   );
 }

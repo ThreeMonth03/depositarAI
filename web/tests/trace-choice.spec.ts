@@ -210,11 +210,21 @@ test("consent uses the notice version and withdrawal distinguishes pending from 
 }) => {
   const api = await installAPI(page);
   api.deletion = "pending";
+  await page.setViewportSize({ width: 320, height: 780 });
   await page.goto("/");
   await openTrace(page);
   await choice(page).check();
   await submit(page, "氣候 2024 CSV");
   await expect(traceDisclosure(page)).toHaveText("已啟用自願測試紀錄");
+  const brand = page.getByRole("link", { name: "depositar AI 首頁" });
+  await expect(brand.getByText("depositar AI")).toBeVisible();
+  await expect(brand.locator("img")).toBeInViewport({ ratio: 1 });
+  await expect(traceDisclosure(page)).toBeInViewport({ ratio: 1 });
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
   await expect(page.locator(".trace-state")).toBeHidden();
   await openTrace(page);
   await expect(page.locator(".trace-state")).toBeVisible();

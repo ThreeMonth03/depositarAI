@@ -119,7 +119,8 @@ async function ask(page: Page, query: string) {
 const latest = (page: Page) => page.locator(".results").last();
 const answer = (page: Page) => page.locator(".message.assistant").last();
 const notice = (page: Page) => latest(page).locator(".condition-notice");
-const reason = (page: Page) => notice(page).locator(".conditions > p").last();
+const reason = (page: Page) =>
+  notice(page).locator(".result-details > p").last();
 
 test("shows one disclosure for omitted conditions and none for applied filters", async ({
   page,
@@ -158,7 +159,7 @@ test("shows one disclosure for omitted conditions and none for applied filters",
   await ask(page, "applied");
   await expect(notice(page)).toHaveCount(0);
   await expect(latest(page).locator(".result-group")).toHaveCount(0);
-  await expect(latest(page).locator(".applied-item").first()).toBeHidden();
+  await expect(latest(page).locator(".condition-chip").first()).toBeVisible();
   await expect(latest(page).locator(".calendar-note")).toBeHidden();
   await latest(page).locator(".diagnostics summary").click();
   await expect(latest(page).locator(".calendar-note")).toContainText("2020");
@@ -167,9 +168,12 @@ test("shows one disclosure for omitted conditions and none for applied filters",
   await ask(page, "partial");
   await expect(notice(page)).toHaveCount(1);
   const summary = notice(page).locator("summary");
-  await expect(summary).toHaveText(
-    "已套用：2020～2025 年、CSV｜未套用：英文、排除台北市、偏好測站資料、PDF詳細",
+  await expect(notice(page).locator(".condition-caption")).toHaveText(
+    "未套用：英文、排除台北市、偏好測站資料、PDF",
   );
+  await expect(
+    latest(page).locator(".condition-chip > [aria-hidden]"),
+  ).toHaveText(["2020～2025 年", "CSV"]);
   await expect(notice(page).locator(".calendar-note").first()).toBeHidden();
   await summary.focus();
   await page.keyboard.press("Enter");
@@ -178,12 +182,14 @@ test("shows one disclosure for omitted conditions and none for applied filters",
     /結果可能包含這些地點/,
     /未套用的條件：PDF/,
   ]);
-  await expect(notice(page).getByText("至少列有 CSV")).toBeVisible();
+  await expect(latest(page).getByText("至少列有 CSV")).toBeVisible();
 
   await ask(page, "literal");
-  const longCaption = notice(page).locator("summary span").first();
+  const longCaption = notice(page).locator(".condition-caption");
   await expect(longCaption).toHaveCSS("white-space", "nowrap");
-  await expect(notice(page).getByText("詳細", { exact: true })).toBeVisible();
+  await expect(
+    notice(page).getByText("關於這次結果", { exact: true }),
+  ).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
     320,
   );
@@ -269,7 +275,7 @@ test("says plainly when nothing can be confirmed, and why", async ({
   });
   await page.goto("/");
   await ask(page, "2035");
-  await expect(notice(page).locator("summary")).toContainText(
+  await expect(notice(page).locator(".condition-caption")).toContainText(
     "沒有結果能確認符合條件",
   );
   await expect(reason(page)).toBeHidden();
@@ -284,11 +290,17 @@ test("says plainly when nothing can be confirmed, and why", async ({
   // The notice comes before the results it explains.
   const order = await latest(page)
     .locator(".condition-notice, .result-group")
-    .evaluateAll((items) => items.map((item) => item.className));
+    .evaluateAll((items) =>
+      items.map((item) =>
+        item.classList.contains("condition-notice")
+          ? "condition-notice"
+          : "result-group",
+      ),
+    );
   expect(order).toEqual(["condition-notice", "result-group"]);
 
   await ask(page, "shown");
-  await expect(notice(page).locator("summary")).toContainText(
+  await expect(notice(page).locator(".condition-caption")).toContainText(
     "列出的資料仍待確認是否符合條件",
   );
   await notice(page).locator("summary").click();
@@ -446,7 +458,7 @@ test("a plain search under load keeps the conditions but groups nothing", async 
 
   await ask(page, "busy");
   await expect(notice(page)).toHaveCount(1);
-  await expect(notice(page).locator("summary")).toContainText(
+  await expect(notice(page).locator(".condition-caption")).toContainText(
     "一般搜尋，未套用條件",
   );
   await notice(page).locator("summary").click();

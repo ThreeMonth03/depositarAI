@@ -463,9 +463,8 @@ for (const [code, principal, message, login] of [
     await expect(page.locator(".result-card:visible")).toHaveCount(1);
     const results = page.locator(".results").last();
     await expect(results.getByText("主題：河川水質")).toBeVisible();
-    const details = results.locator(".diagnostics");
-    await details.getByText("搜尋詳情", { exact: true }).click();
-    await expect(details.getByText("至少列有 CSV")).toBeVisible();
+    const conditions = results.getByRole("group", { name: "本輪搜尋條件" });
+    await expect(conditions.getByText("至少列有 CSV")).toBeVisible();
     expect(turns).toHaveLength(2);
     await alert.getByRole("button", { name: "重試這次搜尋" }).click();
     await expect(page.getByRole("alert")).toHaveCount(0);

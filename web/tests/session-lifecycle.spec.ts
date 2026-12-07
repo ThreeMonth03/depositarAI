@@ -426,7 +426,9 @@ test("a clarification and a rejected reply keep the earlier result and its condi
   await page.goto("/");
   await submit(page, RIVER);
   await expect(page.locator(".result-card:visible")).toHaveCount(1);
-  const csv = page.getByRole("button", { name: "下載清單 CSV" });
+  const csv = page
+    .locator(".export-actions button")
+    .filter({ hasText: /^CSV$/ });
   await expect(csv).toBeEnabled();
 
   await submit(page, "改成最近，只要 PDF");
@@ -441,7 +443,6 @@ test("a clarification and a rejected reply keep the earlier result and its condi
   await expect(page.locator(".result-card:visible")).toHaveCount(1);
   await expect(page.locator(".result-card")).toContainText("測試河川水質");
   await expect(csv).toBeDisabled();
-  await page.locator(".diagnostics summary").click();
   await expect(page.locator(".results .conditions")).toBeVisible();
   await expect(page.locator(".results .conditions")).toContainText(
     "資料涵蓋與 2024 年重疊",
@@ -557,9 +558,11 @@ test("a clarification is answered from the same input at 320 CSS px without a po
   await page.goto("/");
   const input = page.getByRole("textbox", { name: "搜尋或追問" });
   await expect(input).toBeEnabled();
+  const announcementSelector = 'p[aria-live="polite"][aria-atomic="true"]';
+  const announcement = page.locator(announcementSelector);
   // Record what the single polite region would announce.
-  await page.evaluate(() => {
-    const region = document.querySelector("p.sr-only")!;
+  await page.evaluate((selector) => {
+    const region = document.querySelector(selector)!;
     const spoken: string[] = [];
     Object.assign(window, { spoken });
     new MutationObserver(() => {
@@ -570,7 +573,7 @@ test("a clarification is answered from the same input at 320 CSS px without a po
       characterData: true,
       subtree: true,
     });
-  });
+  }, announcementSelector);
   const spoken = () =>
     page.evaluate(() => (window as unknown as { spoken: string[] }).spoken);
 
@@ -592,9 +595,7 @@ test("a clarification is answered from the same input at 320 CSS px without a po
   ).toBe(true);
   // The note is plain text: it adds no control and takes no focus.
   await expect(notice.locator("a, button, input, [tabindex]")).toHaveCount(0);
-  await expect(page.locator(".sr-only")).toHaveText(
-    "「最近」指多久？ 新條件尚未套用。",
-  );
+  await expect(announcement).toHaveText("「最近」指多久？ 新條件尚未套用。");
   // One polite region only; the existing progress status is not running now.
   await expect(page.locator("[aria-live], [role='status']")).toHaveCount(1);
   await expect(page.getByRole("status")).toHaveCount(0);
@@ -610,7 +611,7 @@ test("a clarification is answered from the same input at 320 CSS px without a po
   await expect(latest).toContainText(
     "資料涵蓋與 2025 年 12 月 4 日～2026 年 12 月 4 日重疊",
   );
-  await expect(page.locator(".sr-only")).toHaveText("");
+  await expect(announcement).toHaveText("");
   expect(await spoken()).toEqual(["「最近」指多久？ 新條件尚未套用。"]);
   expect(turns.map(({ query }) => query)).toEqual([
     RIVER,
@@ -801,6 +802,7 @@ for (const failure of [
     await expect(input).toBeEnabled();
     await submit(page, "河川水質");
     await expect(page.locator(".result-card:visible")).toHaveCount(1);
+    await page.getByLabel("結果數").selectOption("5");
     await submit(page, "只要 CSV");
     const retry = page.getByRole("button", { name: "重試這次搜尋" });
     if (failure === "during lookup") {

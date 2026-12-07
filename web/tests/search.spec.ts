@@ -10,11 +10,13 @@ async function ask(page: import("@playwright/test").Page, query: string) {
 const latest = (page: import("@playwright/test").Page) =>
   page.locator(".results").last();
 const conditions = (page: import("@playwright/test").Page) =>
-  latest(page).locator(".conditions");
+  latest(page).locator(".result-details");
 const applied = (page: import("@playwright/test").Page) =>
-  conditions(page).locator(".applied-item");
+  latest(page).locator(".conditions .applied-item");
 const caption = (page: import("@playwright/test").Page) =>
-  latest(page).locator(".condition-notice summary");
+  latest(page).locator(".condition-caption");
+const about = (page: import("@playwright/test").Page) =>
+  latest(page).getByText("關於這次結果", { exact: true });
 
 const overlap = (label: string) => new RegExp(`^資料涵蓋與 ${label}重疊$`);
 // A year filter arrives as the whole-year date range and reads as the year.
@@ -27,8 +29,8 @@ test("search → format → year, reset; real website and private API HTTP", asy
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1 })).toContainText(
-    "從一句話開始",
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+    "depositar AI",
   );
   await page.screenshot({
     path: "test-results/desktop-home.png",
@@ -101,14 +103,13 @@ test("depositar AI branding, quieter defaults and discoverable search limitation
   await expect(page.getByText(/不建立永久對話記憶/)).toBeHidden();
   await ask(page, "找 2025 年的氣候資料");
   await expect(page.locator(".unknown").first()).toBeVisible();
-  const details = page.locator(".diagnostics").last();
-  await expect(details.getByText(/公開資料集說明/)).toBeHidden();
-  await details.getByText("搜尋詳情", { exact: true }).click();
+  const help = page.locator(".usage-notes");
+  await expect(help.getByText(/公開資料集說明/)).toBeHidden();
+  await help.getByText("說明", { exact: true }).click();
   await expect(
-    details.getByText(/已收錄的 CSV 欄位與 PDF 文字節錄/),
+    help.getByText(/已收錄的 CSV 欄位與 PDF 文字節錄/),
   ).toBeVisible();
-  await page.locator(".usage-notes summary").click();
-  await expect(page.locator(".usage-notes")).toContainText("30 分鐘");
+  await expect(help).toContainText("30 分鐘");
 });
 
 test("waiting shows actual elapsed time, not fabricated stream stages", async ({
@@ -149,7 +150,9 @@ test("search artwork is bundled locally and loads under the existing CSP", async
   });
   await page.goto("/");
   const brand = page.getByRole("link", { name: "depositar AI 首頁" });
-  await expect(brand.locator(".ai-badge")).toHaveText("AI");
+  await expect(
+    page.getByRole("heading", { level: 1 }).getByText("AI", { exact: true }),
+  ).toHaveText("AI");
   const logo = brand.locator("img");
   await expect(logo).toBeVisible();
   await expect(logo).toHaveAttribute("alt", "");
@@ -176,6 +179,15 @@ test("brand and new-search button fit narrow mobile headers", async ({
 }) => {
   await page.setViewportSize({ width: 320, height: 780 });
   await page.goto("/");
+  await expect(
+    page.getByText("用一句話搜尋 depositar 的研究資料"),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  await ask(page, "氣候");
   for (const width of [320, 390, 640]) {
     await page.setViewportSize({ width, height: 780 });
     const brand = await page
@@ -266,7 +278,7 @@ test("update-date and numeric questions explain the next step", async ({
     "相關資料集可能含有你要的數據，可開啟資料集頁面查閱原始數值。",
   );
   await expect(note).toBeHidden();
-  await latest(page).getByText("搜尋詳情", { exact: true }).click();
+  await about(page).click();
   await expect(note).toBeVisible();
 });
 
@@ -354,7 +366,7 @@ test("lunar searches explain unapplied dates; Gregorian correction remains searc
   await expect(caption(page)).toHaveCount(1);
   await expect(caption(page)).toContainText("未套用：");
   await expect(caption(page)).toContainText("農曆日期");
-  await caption(page).click();
+  await about(page).click();
   await expect(conditions(page).getByText(/未套用農曆日期篩選/)).toBeVisible();
   await expect(page.locator(".results")).toHaveCount(1);
   await expect(page.getByRole("alert")).toHaveCount(0);
@@ -388,9 +400,10 @@ test("lunar range replaces old year, retains format and warning across turns; su
   const count = await page.locator(".results").count();
   await ask(page, "改成農曆2024-01-01到2024-02-01");
   await expect(caption(page)).toHaveCount(1);
-  await expect(caption(page)).toContainText("已套用：CSV｜未套用：");
+  await expect(applied(page)).toHaveText(["至少列有 CSV"]);
+  await expect(caption(page)).toContainText("未套用：");
   await expect(caption(page)).toContainText("農曆日期");
-  await caption(page).click();
+  await about(page).click();
   await expect(conditions(page).getByText(/未套用農曆日期篩選/)).toBeVisible();
   await expect(page.locator(".results")).toHaveCount(count + 1);
   // The old 2024 filter is gone; only the CSV filter remains applied.

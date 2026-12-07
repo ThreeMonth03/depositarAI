@@ -482,7 +482,16 @@ jobs:
         if: steps.scope.outputs.run != 'false'
         env:
           CI_NPM_CACHE: ${{ runner.temp }}/depositar-npm
+          CI_WEB_VISUAL_BASE: ${{ github.event.pull_request.base.sha }}
         run: bash scripts/test-search-web.sh --suite browser
+      - name: Upload fixture screenshot comparisons
+        if: steps.website.outcome == 'success'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: search-ui-${{ github.sha }}
+          path: web/test-results/ui-preview/*.png
+          if-no-files-found: error
+          retention-days: 30
       - name: Save npm downloads
         if: >-
           success() && steps.scope.outputs.run != 'false' &&
