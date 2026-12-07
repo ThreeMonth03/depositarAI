@@ -126,7 +126,7 @@ class PrincipalTests(unittest.TestCase):
         self.assertEqual(access.principal, Principal("private"))
         self.assertEqual(access.mode, "private")
         self.assertEqual(
-            access.payload(),
+            access.payload(legacy=False),
             {
                 "mode": "private",
                 "principal": {"kind": "private", "id": None},
@@ -303,7 +303,10 @@ class PublicIdentityHTTPTests(unittest.TestCase):
         ):
             response = self.client.get("/api/access", headers=headers)
             self.assertEqual(response.status_code, 200)
-            self.assertEqual(response.json(), access_payload())
+            self.assertEqual(
+                response.json(),
+                {**access_payload(), "login_url": None, "logout_url": None},
+            )
         self.assertEqual(self.client.get("/api/access").status_code, 401)
         for origin in ("https://evil.example", "null"):
             response = self.client.get(
@@ -365,7 +368,10 @@ class PublicIdentityHTTPTests(unittest.TestCase):
 
     def test_anonymous_access_reports_a_guest_without_login_or_logout(self):
         headers = public_headers(kind="guest", mode="anonymous")
-        response = self.client.get("/api/access", headers=headers)
+        response = self.client.get(
+            "/api/access",
+            headers={**headers, "X-Depositar-Access-Version": "2"},
+        )
         self.assertEqual(response.status_code, 200)
         payload = response.json()
         self.assertEqual(

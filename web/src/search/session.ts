@@ -4,7 +4,6 @@ import {
   BUSY_RETRY_ATTEMPTS,
   busyRetryAfter,
   classifySearchError,
-  decodeAccess,
   decodeOverview,
   decodeReply,
   decodeSession,
@@ -12,6 +11,7 @@ import {
   newTurnAttempt,
   overviewSources,
   request,
+  requestAccess,
   retryWhileBusy,
   sendTurn,
 } from "../api";
@@ -99,8 +99,7 @@ export function useSearchSession(topK: number) {
   useEffect(() => {
     let active = true;
     setAccess("checking");
-    request<unknown>("/api/access", undefined, undefined, "GET", 10_000)
-      .then(decodeAccess)
+    requestAccess()
       .then((value) => {
         if (!active) return;
         const previous = previousAccess.current;

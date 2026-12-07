@@ -515,12 +515,18 @@ export function decodeAccess(value: unknown): Access {
   if (
     !record(value) ||
     (value.mode !== "private" && value.mode !== "anonymous") ||
-    "login_url" in value ||
-    "logout_url" in value ||
     !record(value.principal) ||
     value.can_search !== true ||
     !record(value.limits) ||
     (value.trace_policy !== undefined && !tracePolicy(value.trace_policy))
+  )
+    throw new Error("invalid_access_response");
+
+  // An older BFF sends both fields as null. Remove this fallback in the next
+  // breaking release.
+  if (
+    ("login_url" in value || "logout_url" in value) &&
+    (value.login_url !== null || value.logout_url !== null)
   )
     throw new Error("invalid_access_response");
 
@@ -809,6 +815,18 @@ export async function request<T>(
   const response = await fetchApi(path, body, token, method, timeoutMs);
   if (response.status === 204) return null as T;
   return response.json() as Promise<T>;
+}
+
+export async function requestAccess(): Promise<Access> {
+  const response = await fetchApi(
+    "/api/access",
+    undefined,
+    undefined,
+    "GET",
+    10_000,
+    { "X-Depositar-Access-Version": "2" },
+  );
+  return decodeAccess(await response.json());
 }
 
 async function readTurn(response: Response): Promise<TurnResponse> {

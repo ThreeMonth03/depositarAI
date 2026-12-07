@@ -1896,12 +1896,34 @@ class WebsiteRouteTests(unittest.TestCase):
         self.assertEqual(self.store.items, {})
         self.assertEqual(self.client.get("/healthz").json(), {"status": "ok"})
         self.assertEqual(
-            self.client.get("/api/access").json(),
+            self.client.get(
+                "/api/access", headers={"X-Depositar-Access-Version": "2"}
+            ).json(),
             {
                 "mode": "private",
                 "principal": {"kind": "private", "id": None},
                 "can_search": True,
                 "limits": {"turns": None, "window_seconds": None},
+                "trace_policy": {
+                    "available": False,
+                    "notice_version": "search-trace-v2",
+                    "retention_days": 7.0,
+                },
+            },
+        )
+
+    def test_previous_page_can_confirm_private_access(self):
+        response = self.client.get("/api/access")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.json(),
+            {
+                "mode": "private",
+                "principal": {"kind": "private", "id": None},
+                "can_search": True,
+                "limits": {"turns": None, "window_seconds": None},
+                "login_url": None,
+                "logout_url": None,
                 "trace_policy": {
                     "available": False,
                     "notice_version": "search-trace-v2",

@@ -497,12 +497,16 @@ for (const [device, viewport] of Object.entries(viewports)) {
           }),
       );
       await previewFixture(page);
-      await page.route("**/api/access", (route) =>
-        route.fulfill({
-          json: { ...privateAccess, login_url: null, logout_url: null },
-        }),
-      );
+      await page.route("**/api/access", (route) => route.continue());
       await page.goto("/");
+      await expect(textbox(page)).toBeEnabled();
+      const rechecked = page.waitForResponse("**/api/access");
+      await page.evaluate(() => {
+        window.dispatchEvent(
+          new PageTransitionEvent("pageshow", { persisted: true }),
+        );
+      });
+      await rechecked;
       await expect(textbox(page)).toBeEnabled();
       const prefix = `before-${device}-light`;
       await capture(page, prefix, "home");

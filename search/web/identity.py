@@ -87,9 +87,9 @@ class AccessIdentity:
     # The entrance's source network; never part of the browser payload.
     network: str | None = None
 
-    def payload(self):
+    def payload(self, *, legacy: bool):
         """Limits describe policy; this read never checks or spends quota."""
-        return {
+        payload = {
             "mode": self.mode,
             "principal": {
                 "kind": self.principal.kind,
@@ -101,6 +101,11 @@ class AccessIdentity:
                 "window_seconds": self.window_seconds,
             },
         }
+        # Cached pages require both null fields. Remove them in the next
+        # breaking release.
+        if legacy:
+            payload.update(login_url=None, logout_url=None)
+        return payload
 
 
 class EdgeIdentity:

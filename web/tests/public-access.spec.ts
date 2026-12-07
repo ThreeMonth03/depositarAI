@@ -146,6 +146,36 @@ test("private mode keeps the existing search flow without login or eager session
   expect(calls).toEqual(["/api/access", "/api/session", "/api/turn"]);
 });
 
+for (const access of [privateAccess, anonymousAccess]) {
+  test(`${access.mode} access survives restoring a page after the BFF rolls back`, async ({
+    page,
+  }) => {
+    const versions: (string | undefined)[] = [];
+    await page.route("**/api/access", (route) => {
+      versions.push(route.request().headers()["x-depositar-access-version"]);
+      return route.fulfill({
+        json:
+          versions.length === 1
+            ? access
+            : { ...access, login_url: null, logout_url: null },
+      });
+    });
+    await page.goto("/");
+    const input = page.getByRole("textbox", { name: "搜尋或追問" });
+    await expect(input).toBeEnabled();
+    const rechecked = page.waitForResponse("**/api/access");
+    await page.evaluate(() => {
+      window.dispatchEvent(
+        new PageTransitionEvent("pageshow", { persisted: true }),
+      );
+    });
+    await rechecked;
+    await expect(input).toBeEnabled();
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    expect(versions).toEqual(["2", "2"]);
+  });
+}
+
 test("a lost search session requires reset without offering a login route in private mode", async ({
   page,
 }) => {
