@@ -1026,7 +1026,9 @@ class RelevanceQualityTests(unittest.TestCase):
             documents=[dict(result(1, 1.0), dataset_id=key) for key in IDS],
         )
 
-    def assessed_turn(self, case_id, verdicts, relevant_count, *, ids=None):
+    def assessed_turn(
+        self, case_id, verdicts, relevant_count, *, ids=None, candidates=None
+    ):
         planned = self.cases[case_id]
         expected = planned["expected"]
         formats = expected["formats"]
@@ -1039,6 +1041,11 @@ class RelevanceQualityTests(unittest.TestCase):
         card = search["cards"][0]
         source = value["source_metadata"][card["dataset_id"]]
         ids = IDS[: len(verdicts)] if ids is None else ids
+        candidates = ids if candidates is None else candidates
+        value["response"]["stages"] = {
+            "status": {"rerank": "executed"},
+            "rerank": [{"dataset_id": key} for key in reversed(candidates)],
+        }
         search.update(
             cards=[
                 dict(card, dataset_id=key, rank=i)
@@ -1058,7 +1065,7 @@ class RelevanceQualityTests(unittest.TestCase):
                 ),
                 "release_revision": search["revision"],
                 "passage_version": PASSAGE_VERSION,
-                "calls": [list(range(len(ids)))],
+                "calls": [list(range(len(candidates)))],
                 "cache_hits": [],
                 "queries": [
                     {
@@ -1072,7 +1079,7 @@ class RelevanceQualityTests(unittest.TestCase):
                         "query_index": 0,
                         "passage_sha256": text_sha256(passage(result(1, 1.0))),
                     }
-                    for key in ids
+                    for key in candidates
                 ],
             },
         )
@@ -1272,6 +1279,64 @@ class RelevanceQualityTests(unittest.TestCase):
                 self.assertEqual("passed", report["status"])
                 self.assertEqual(
                     "available", row["relevance"]["reranker_replay"]["status"]
+                )
+
+    def test_replay_reconciles_hidden_candidates_with_the_same_turn(self):
+        value, search = self.assessed_turn(
+            "air-quality-english-pm25", ["relevant"], 1, candidates=IDS[:3]
+        )
+        replay = search["rerank_replay"]
+        replay["calls"] = [[0], [1, 2]]
+        report, row = self.evaluate_turn(value)
+        self.assertEqual("passed", report["status"])
+        self.assertEqual(
+            "available", row["relevance"]["reranker_replay"]["status"]
+        )
+
+        inputs = [
+            *replay["inputs"],
+            {**replay["inputs"][0], "dataset_id": IDS[3]},
+        ]
+        for case, indices, calls, missing in (
+            ("whole batch omitted", (0,), [[0]], "rerank_candidate_coverage"),
+            (
+                "one candidate omitted",
+                (0, 1),
+                [[0], [1]],
+                "rerank_candidate_coverage",
+            ),
+            (
+                "extra candidate",
+                (0, 1, 2, 3),
+                [[0], [1, 2, 3]],
+                "rerank_candidate_coverage",
+            ),
+            (
+                "candidate replaced at the same count",
+                (0, 1, 3),
+                [[0], [1, 2]],
+                "rerank_candidate_coverage",
+            ),
+            (
+                "no complete list",
+                (0, 1, 2),
+                [[0], [1, 2]],
+                "rerank_candidates",
+            ),
+        ):
+            with self.subTest(case=case):
+                broken = copy.deepcopy(value)
+                reply = broken["response"]
+                reply["result"]["search"]["rerank_replay"].update(
+                    inputs=[inputs[index] for index in indices], calls=calls
+                )
+                if case == "no complete list":
+                    del reply["stages"]["rerank"]
+                report, row = self.evaluate_turn(broken)
+                self.assertEqual("incomplete", report["status"])
+                self.assertEqual(
+                    {"status": "not_measured", "missing": [missing]},
+                    row["relevance"]["reranker_replay"],
                 )
 
     def test_review_from_a_different_catalog_does_not_grade_the_cards(self):

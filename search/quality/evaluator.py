@@ -12,7 +12,12 @@ from search.api.retrieval.metadata import (
 )
 from search.planning.conditions import classify_parts
 from search.planning.predicates import combine, project
-from search.reranker.contract import REPLAY_FIELDS, rebuild_replay
+from search.reranker.contract import (
+    REPLAY_FIELDS,
+    ReplayCoverageError,
+    rebuild_replay,
+    validate_replay_candidates,
+)
 
 from .contract import (
     OUTCOMES,
@@ -24,8 +29,8 @@ from .contract import (
 )
 
 
-# No capture holds these. Per-card reranker scores come only from version 3
-# traces, so they are listed unless every captured card has one.
+# The quality report does not assess the full stage rankings. Per-card
+# reranker scores are listed as missing unless every captured card has one.
 TRACE_LIMITS = [
     "branch_candidates_and_scores",
     "rrf_candidate_order_and_scores",
@@ -397,7 +402,7 @@ def check_turn(turn, number, previous_state):
     return report, state
 
 
-def _replay_status(search, report, identifiers, bundle):
+def _replay_status(search, report, identifiers, bundle, *, stages):
     replay = search.get("rerank_replay")
     if search.get("rerank_status") != "applied":
         missing = ["applied_reranking"]
@@ -410,14 +415,16 @@ def _replay_status(search, report, identifiers, bundle):
     ):
         missing = ["search_identity"]
     else:
-        missing = _replay_input_issues(replay, identifiers, report, bundle)
+        missing = _replay_input_issues(
+            replay, identifiers, report, bundle, stages=stages
+        )
     return {
         "status": "not_measured" if missing else "available",
         "missing": missing,
     }
 
 
-def _replay_input_issues(replay, identifiers, report, bundle):
+def _replay_input_issues(replay, identifiers, report, bundle, *, stages):
     if type(replay) is not dict:
         return ["invalid_replay"]
     missing = REPLAY_FIELDS - replay.keys()
@@ -426,7 +433,11 @@ def _replay_input_issues(replay, identifiers, report, bundle):
     if replay["catalog_manifest_sha256"] != report["catalog_manifest_sha256"]:
         return ["catalog_identity"]
     try:
-        rebuild_replay(replay, identifiers, bundle, report["revision"])
+        rebuild_replay(
+            replay, identifiers, bundle, report["revision"], stages=stages
+        )
+    except ReplayCoverageError as error:
+        return [error.reason]
     except (TypeError, ValueError) as error:
         reason = str(error)
         return [
@@ -494,11 +505,10 @@ def _relevance_conditions(rows, card_count):
     }
 
 
-def _evaluate_relevance(turn, report, bundle):
+def _evaluate_replay_and_relevance(turn, report, bundle):
     case = turn["expected"].get("relevance_case")
-    if case is None:
-        return
-    result = turn["response"].get("result")
+    reply = turn["response"]
+    result = reply.get("result")
     search = result.get("search") if type(result) is dict else None
     search = search if type(search) is dict else {}
     cards = search.get("cards")
@@ -508,6 +518,11 @@ def _evaluate_relevance(turn, report, bundle):
         for card in cards
     ]
     identifiers = [key if type(key) is str else None for key in identifiers]
+    if case is None:
+        _record_replay_coverage(
+            search, report, identifiers, stages=reply.get("stages")
+        )
+        return
     judgments = _review_judgments(
         turn, report.get("catalog_manifest_sha256"), identifiers
     )
@@ -518,15 +533,40 @@ def _evaluate_relevance(turn, report, bundle):
         and 0 <= relevant_count <= len(cards)
     ):
         relevant_count = None
+    replay = _replay_status(
+        search, report, identifiers, bundle, stages=reply.get("stages")
+    )
     _record_relevance(
-        report, case, search, identifiers, judgments, relevant_count, bundle
+        report, case, replay, identifiers, judgments, relevant_count
     )
 
 
+def _record_replay_coverage(search, report, identifiers, *, stages):
+    replay = search.get("rerank_replay")
+    if type(replay) is not dict:
+        return
+    try:
+        validate_replay_candidates(
+            replay,
+            identifiers,
+            search.get("revision"),
+            search.get("catalog_manifest_sha256"),
+            stages=stages,
+        )
+    except ReplayCoverageError as error:
+        report["issues"].append("reranker_replay_not_measured")
+        report["reranker_replay"] = {
+            "status": "not_measured",
+            "missing": [error.reason],
+        }
+    except (TypeError, ValueError):
+        # Trace readers validate structure before the quality check.
+        return
+
+
 def _record_relevance(
-    report, case, search, identifiers, judgments, relevant_count, bundle
+    report, case, replay, identifiers, judgments, relevant_count
 ):
-    replay = _replay_status(search, report, identifiers, bundle)
     metrics = _relevance_counts(identifiers, judgments, relevant_count)
     issues = report["issues"]
     if replay["status"] == "not_measured":
@@ -635,7 +675,7 @@ def evaluate(capture, plan=None, *, bundle=None):
         turns, state, revision, manifest = [], None, None, None
         for number, turn in enumerate(case["turns"], 1):
             report, state = check_turn(turn, number, state)
-            _evaluate_relevance(turn, report, bundle)
+            _evaluate_replay_and_relevance(turn, report, bundle)
             for key, previous in (
                 ("revision", revision),
                 ("catalog_manifest_sha256", manifest),

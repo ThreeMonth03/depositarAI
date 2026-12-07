@@ -30,7 +30,11 @@ from search.api.conversation.engine import ConversationEngine
 from search.api.conversation.overview import checked_sentences
 from search.api.shared.admission import MAX_REPLAY_BYTES, RERANK_REPLAY_FIELD
 from search.api.shared.config import Settings
-from search.api.shared.stages import MAX_STAGE_BYTES, STAGE_TRACE_HEADER
+from search.api.shared.stages import (
+    MAX_STAGE_BYTES,
+    STAGE_TRACE_HEADER,
+    capture_stages,
+)
 from search.tests.asgi_client import ASGITestClient
 from search.tests.fixtures import (
     ConversationFixture,
@@ -213,11 +217,15 @@ class EngineUpstream:
             },
             "formats": include("CSV") if self.number == 1 else "keep",
         }
-        return await self.engine.turn(
-            TurnRequest.model_validate(payload),
-            f"upstream-{self.number}",
-            capture_replay=capture_replay,
-        )
+        with capture_stages(capture_replay) as stages:
+            response = await self.engine.turn(
+                TurnRequest.model_validate(payload),
+                f"upstream-{self.number}",
+                capture_replay=capture_replay,
+            )
+        if stages is not None:
+            response._stage_trace = stages.turn_data()
+        return response
 
 
 class GatedUpstream(FakeUpstream):
@@ -627,7 +635,7 @@ class ConsentedWebsiteTests(unittest.TestCase):
         self.assertEqual("new_search", event["execution"]["plan"]["action"])
         self.assertNotIn("reranker_scores", event["unavailable_trace"])
         self.assertNotIn("reranker_replay", event["unavailable_trace"])
-        self.assertIn("reranker_complete_order", event["unavailable_trace"])
+        self.assertNotIn("reranker_complete_order", event["unavailable_trace"])
         replay = search["rerank_replay"]
         bundle = SimpleNamespace(
             bundle_id="1" * 64,
@@ -647,7 +655,9 @@ class ConsentedWebsiteTests(unittest.TestCase):
         )
         self.assertNotIn("unused retrieval wording", json.dumps(event))
         displayed = [card["dataset_id"] for card in search["cards"]]
-        inputs, requests = rebuild_replay(replay, displayed, bundle, "b" * 40)
+        inputs, requests = rebuild_replay(
+            replay, displayed, bundle, "b" * 40, stages=event["stages"]
+        )
         self.assertGreater(len(inputs), len(displayed))
         self.assertEqual(
             recorded,

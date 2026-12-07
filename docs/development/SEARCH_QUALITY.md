@@ -204,8 +204,12 @@ catalog manifest 和 release ID／來源 revision。逐筆輸入保存 dataset I
 `cache_hits` 保存實際使用該 session 分數快取的輸入索引。每筆輸入必須在批次
 或快取命中清單中恰好出現一次，漏記或重複都列為未量測。
 
-離線評測用同一 sealed bundle 的文件重建 passage，核對各筆 SHA-256，並驗證
-模型、提示與 release 身分。通過時 `reranker_replay.status` 為 `available`。
+離線評測比對 `inputs` 與同輪 `stages.rerank` 的完整候選 ID 集合，包含未顯示的
+候選。缺少完整清單、集合不符、輸入為空或有查詢未被輸入引用時，該輪為
+`not_measured`，其餘輪次繼續評測。一般條件計畫也會在受影響輪次的
+`reranker_replay` 欄位記錄缺失。評測也用同一 sealed
+bundle 的文件重建 passage，核對各筆 SHA-256，並驗證模型、提示與 release 身分。
+通過時 `reranker_replay.status` 為 `available`。
 `search.reranker.contract.rebuild_replay()` 從證據及 bundle 重建評分配對和原始順序
 的 `query`／`passages` 請求，可送給指定版本的 reranker。CPU 測試以假模型
 比對原始及重建請求。歷史紀錄只有查詢雜湊、缺少版本或批次、版本／雜湊不符，

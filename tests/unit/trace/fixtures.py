@@ -313,6 +313,8 @@ def event_v6(turn=1, **options):
     value = event_v5(turn, **options)
     value["trace_version"] = 6
     value["consent"]["notice_version"] = "search-trace-v3"
+    value["stages"]["status"]["rerank"] = "executed"
+    value["stages"]["rerank"] = [{"dataset_id": DATASET, "score": 4.5}]
     replay = value["output"]["search"]["rerank_replay"]
     replay.update(
         model_id=MODEL_ID,
