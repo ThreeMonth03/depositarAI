@@ -609,7 +609,7 @@ class PlanRequest(TurnRequest):
     """A turn as the engine hands it to the planner.
 
     value_question is the engine's closed cue reading, and retry_after the
-    worker error of this turn's first, unreadable plan; neither is client
+    reason to retry this turn's first plan; neither is client
     input: the public API reads a TurnRequest, which forbids both fields.
     The planner receives them as program notes, not as part of the
     untrusted turn.
@@ -617,7 +617,12 @@ class PlanRequest(TurnRequest):
 
     value_question: bool = False
     retry_after: (
-        Literal["planner_incomplete", "planner_invalid_output"] | None
+        Literal[
+            "planner_incomplete",
+            "planner_invalid_output",
+            "planner_incomplete_topic",
+        ]
+        | None
     ) = None
 
 

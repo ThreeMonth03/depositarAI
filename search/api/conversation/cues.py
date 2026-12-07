@@ -239,6 +239,35 @@ _TOPIC_CONSTRAINT = re.compile(
     r"|之[前後后]|附近|半[徑径]|方[圓圆]|公里|公尺"
     r"|必[備备]須?|指定|提供|取得|包含|含有|查[詢询]|搜[尋索]|想要"
 )
+_RESEARCH_RELATIONSHIP = re.compile(
+    r"(?:(?:我的|我們的|我们的)?(?:論文|论文|研究|報告|报告)?主[題题]"
+    r"\s*(?:是|[為为]|:)\s*|(?:我)?(?:這次|这次|主要)?"
+    r"(?:想|正在|在)(?:研究|分析|探討|探讨))"
+    r"(.+?)(?:(?:之間|之间)的?|的)(?:關係|关系|關聯|关联)"
+)
+_RELATIONSHIP_JOIN = re.compile(_TOPIC_JOIN.pattern + r"|\s*跟\s*")
+_RESEARCH_PLACE_PREFIX = re.compile(
+    rf"^((?:{_KNOWN_PLACE})(?:[東东西南北中]部)?)"
+    r"(?:海岸|沿岸|沿海|山[區区]|港)?[的\s]*"
+)
+_RESEARCH_TARGET = re.compile(
+    r"^(?:但|不過|不过)?\s*(?:(?:(?:這|这|本)(?:一)?"
+    r"(?:[輪轮]|次|步|[階阶]段)|現在|现在)\s*)?(?:我(?:們|们)?\s*)?"
+    r"(?:(?:只)?(?:需要|缺|要[補补]|先[蒐搜收]集)|"
+    rf"(?:能|可)?(?:[幫帮]我)?(?:請|请|想|只|要|需|再|先)*{_SEARCH_VERB}"
+    r"|想[補补]|只(?:想)?(?:看|查|研究)|(?:只|僅|仅)?要)\s*(.+)$"
+)
+_RESEARCH_GENERIC_CONDITION = re.compile(
+    rf"(?:近|過去|过去|最近)\s*{_NUMERAL}\s*年"
+    r"|(?:市府|政府|研究機構|研究机构)(?:公開|公开|提供)"
+    r"|不(?:用|必|需|須|须)登入|免登入|(?:可|能)?(?:直接|公開|公开)?下[載载]"
+    r"|採?(?:開放授權|开放授权)"
+    r"|(?:公開|公开|英文|中文|原始|可取得|可使用|能取得)"
+    r"|有?(?:(?:逐|每)?(?:日|月|年|時|时)|小[時时])"
+    r"(?:平均|合計|合计|頻率|频率)"
+    r"|(?:資料集|资料集|資料|资料|數據|数据|格式|版本)"
+    r"|[\s、的且及和與与跟或嗎吗即可]"
+)
 
 # A reply waiving a pending time question: every clause is filler around a
 # waiver, so the reply cannot carry another condition or an instruction.
@@ -573,6 +602,91 @@ def complete_topic(query, topic):
     if remaining or not missing:
         return topic
     return " ".join((topic, *missing))
+
+
+def research_subjects(query, *, pending):
+    """Read the subjects and locations of the current research search."""
+    query = _normalized(query)
+    if (
+        pending
+        or _TOPIC_UNCERTAINTY.search(query)
+        or _TITLE_OR_QUOTE.search(query)
+        or excluded_places(query)
+    ):
+        return ()
+    clauses = [clause.strip() for clause in _CLAUSE.findall(query)]
+    relations = [
+        (index, match[1])
+        for index, clause in enumerate(clauses)
+        if (match := _RESEARCH_RELATIONSHIP.fullmatch(clause))
+    ]
+    if len(relations) != 1:
+        return ()
+    index, phrase = relations[0]
+    if (
+        _TOPIC_CONSTRAINT.search(phrase)
+        or _LANGUAGE_TOKEN.search(phrase)
+        or _FILE_WORDS.search(phrase)
+        or re.search(r"或|還是|还是|/", phrase)
+        or relative_literals(phrase)
+    ):
+        return ()
+    terms = _RELATIONSHIP_JOIN.split(phrase.strip())
+    if len(terms) < 2 or any(len(_topic_key(term)) < 2 for term in terms):
+        return ()
+    location_terms = tuple(
+        part for term in terms for part in _research_location_and_subject(term)
+    )
+    if any(
+        _narrows_research_search(clause, location_terms)
+        for clause in clauses[index + 1 :]
+    ):
+        return ()
+    return tuple(dict.fromkeys(location_terms))
+
+
+def _research_location_and_subject(term):
+    place = _RESEARCH_PLACE_PREFIX.match(term)
+    if place and len(_topic_key(term[place.end() :])) >= 2:
+        return place[1], term[place.end() :]
+    return (term,)
+
+
+def _narrows_research_search(clause, terms):
+    if not (target := _RESEARCH_TARGET.fullmatch(clause)):
+        return False
+    wanted = _PREFERENCE.split(target[1], maxsplit=1)[0]
+    wanted = _RESEARCH_GENERIC_CONDITION.sub("", wanted)
+    wanted = _FILE_WORDS.sub("", wanted)
+    if not wanted or _topic_suffix(target[1]) or literal_interval(wanted):
+        return False
+    subjects = (
+        tuple(t for t in terms if not _RESEARCH_PLACE_PREFIX.fullmatch(t))
+        or terms
+    )
+    return bool(missing_research_subjects(subjects, target[1]))
+
+
+def missing_research_subjects(terms, topic):
+    remaining = _topic_key(topic)
+    # A short subject contained in a longer one still needs its own span.
+    missing = set()
+    for term in sorted(
+        terms, key=lambda term: len(_topic_key(term)), reverse=True
+    ):
+        key = _topic_key(term)
+        if key in remaining:
+            remaining = remaining.replace(key, "\0", 1)
+        else:
+            missing.add(term)
+    return tuple(term for term in terms if term in missing)
+
+
+def complete_research_topic(topic, missing):
+    """Append only missing subjects that pass the short-term constraints."""
+    return " ".join(
+        (topic, *(term for term in missing if _short_subject(term)))
+    )
 
 
 def _topic_key(text):

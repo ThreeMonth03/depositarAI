@@ -327,6 +327,7 @@ class RelativeConversationTests(unittest.TestCase):
             "公開的，格式沒差但不要 PDF，謝謝！"
         )
         self.use_relative("近十年")
+        self.backend.plan["topic"] = "台灣東部海岸 珊瑚白化 海水溫度"
         self.backend.plan["formats"] = {"include": "keep", "exclude": ["PDF"]}
         result = self.turn(query)
         self.assertEqual("ok", result.status, result.message)

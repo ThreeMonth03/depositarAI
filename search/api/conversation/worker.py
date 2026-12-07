@@ -47,6 +47,13 @@ PROMPT = (
     'formats="clear".\n'
     "topic: concise lexical retrieval phrase in the user's language. Keep "
     "named entities and coordinated subjects the user still wants to search. "
+    "For a long personal or research narrative, first identify every data "
+    "subject. A study of the relationship between A and B needs both A and "
+    "B in topic, including any stated study area. If the user narrows what "
+    "data to find this turn, keep only those requested subjects. Time, file "
+    "and other conditions on the data do not narrow its subjects. "
+    "Dataset language, download or login requirements, licensing and "
+    "publisher preferences are never topic terms.\n"
     "Omit withdrawn subjects, references to earlier turns, search filler, "
     "dates and explicit format restrictions. "
     "No invented\n"
@@ -367,6 +374,12 @@ PROMPT = (
     '"time":{"kind":"relative","mode":"rolling","unit":"year","value":10,'
     '"text":"近十年"},"formats":"keep","extensions":"keep",'
     '"reason":"none"}\n'
+    'Empty state + "我最近在做報告，研究主題是嘉義沿岸的潮位跟地層下陷'
+    '的關係，想找近五年的資料，最好能免登入下載，不要 PDF" ->\n'
+    '{"action":"new_search","topic":"嘉義沿岸 潮位 地層下陷",'
+    '"time":{"kind":"relative","mode":"rolling","unit":"year","value":5,'
+    '"text":"近五年"},"formats":{"include":"keep","exclude":["PDF"]},'
+    '"extensions":"keep","reason":"none"}\n'
     'Empty state + "找不是台北的空氣品質資料，2020年以後的" ->\n'
     '{"action":"new_search","topic":"空氣品質",'
     '"time":{"start":"2020","end":null},"formats":"keep",'
@@ -412,6 +425,13 @@ RETRY_NOTES = {
         'open end; "keep" and\n"clear" are values of time itself, never '
         "inside {start,end}.\n"
     ),
+    "planner_incomplete_topic": (
+        "\nProgram note: the first attempt omitted a subject of an explicit "
+        "research relationship. Copy the subjects requested for this turn "
+        "and their stated locations into topic. Keep time and file "
+        "restrictions in their own fields. Leave access, language and "
+        "license wording out of topic.\n"
+    ),
 }
 
 
@@ -421,8 +441,10 @@ def plan(payload):
         request.context.model_dump() if request.context else None
     )
     prompt = PROMPT + "\nAllowed formats: " + ", ".join(FORMATS)
-    prompt += "\nVerified reference clock: " + json.dumps(
-        clock, ensure_ascii=False
+    # The relative-time contract works in civil days. A new request within
+    # the same local day should send identical model inputs.
+    prompt += "\nVerified local reference date: " + json.dumps(
+        clock["reference_date"] if clock else None
     )
     prompt += (
         "\nWithout a reference clock clarify relative dates.\n"
@@ -440,7 +462,9 @@ def plan(payload):
     result = LocalPlanner(ModelTransport("answer", keep_alive=-1)).generate(
         prompt,
         json.dumps(
-            request.model_dump(exclude={"value_question", "retry_after"}),
+            request.model_dump(
+                exclude={"context", "value_question", "retry_after"}
+            ),
             ensure_ascii=False,
         ),
         model_plan_schema(
