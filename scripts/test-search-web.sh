@@ -44,6 +44,7 @@ cd "$project_dir"
 ci_name="depositar-web-ci-$$"
 browser_fixture_started=0
 browser_pull_pid=''
+browser_baseline=''
 session_fixture=''
 tested_images_file="${CI_FRONTEND_TESTED_IMAGES_FILE:-}"
 tested_images_pending=''
@@ -94,6 +95,9 @@ cleanup() {
         -f "$session_fixture/sessions/compose.json" down --timeout 5 || status=1
     fi
     rm -rf -- "$session_fixture"
+  fi
+  if [[ -n "$browser_baseline" ]]; then
+    rm -rf -- "$browser_baseline"
   fi
   if [[ -n "$tested_images_pending" ]]; then
     rm -f -- "$tested_images_pending"
@@ -298,11 +302,28 @@ SESSION_FIXTURE
     browser_pull_pid=''
     if [[ "$status" != 0 ]]; then exit "$status"; fi
   fi
+  visual_baseline=()
+  if [[ -n "${CI_WEB_VISUAL_BASE:-}" ]]; then
+    begin_phase browser-visual-base
+    [[ "$CI_WEB_VISUAL_BASE" =~ ^[0-9a-f]{40}$ ]]
+    browser_baseline="$(mktemp -d)"
+    git archive "$CI_WEB_VISUAL_BASE" web | tar -x -C "$browser_baseline"
+    docker run --rm --pull never --user "$(id -u):$(id -g)" \
+      -e NVIDIA_VISIBLE_DEVICES=void -e npm_config_cache=/tmp/npm \
+      --mount "type=bind,src=$npm_cache_dir,dst=/tmp/npm" \
+      --mount "type=bind,src=$browser_baseline/web,dst=/web" --workdir /web \
+      "$node_image" bash -ec 'npm ci --ignore-scripts --no-audit --no-fund && npm run build'
+    visual_baseline=(
+      --mount "type=bind,src=$browser_baseline/web/dist,dst=/visual-base,readonly"
+      -e DEPOSITAR_VISUAL_BASE_DIST=/visual-base
+    )
+  fi
   begin_phase browser
   docker run --rm --pull never --network "container:$ci_name-nginx" --ipc=private --shm-size=256m \
     --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" \
     --cpus 2 --memory 2g --pids-limit 256 -e HOME=/tmp/browser-home \
-    -e DEPOSITAR_TEST_TRACE_RUNTIME=1 \
+    -e DEPOSITAR_TEST_TRACE_RUNTIME=1 -e NVIDIA_VISIBLE_DEVICES=void \
+    "${visual_baseline[@]}" \
     --mount "type=bind,src=$project_dir/web,dst=/web" --workdir /web \
     "$browser_image" npm test
 fi
