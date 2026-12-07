@@ -10,7 +10,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from search.operations import lifecycle
+from search.operations import cli, lifecycle
 from search.operations.config import GPUConfig, ProductConfig
 from search.operations.deployment import source_bundle, teardown
 from search.operations.deployment.images import authority as image_authority
@@ -408,12 +408,31 @@ class RetireImagesTests(unittest.TestCase):
                     config, state, "image_retention_reference_invalid"
                 )
 
-    def test_provider_managed_state_is_refused(self):
+    def test_unsafe_ancestor_refuses_retirement(self):
         self.state.stage(GONE)
-        (self.state.root / "binding-owner.json").touch()
+        self.state.root.parent.chmod(0o777)
         self.refused(
             self.config, self.state, "image_retention_provider_managed"
         )
+
+    def test_retained_binding_markers_refuse_retirement(self):
+        self.state.stage(GONE)
+        for name in ("binding-owner.json", "binding-reservation.json"):
+            with self.subTest(name=name):
+                path = self.state.root / name
+                path.touch()
+                before = self.state.tree()
+                with self.assertRaises(ValueError) as raised:
+                    lifecycle.retire_images(self.config)
+                failure = cli._failure_report(
+                    raised.exception, "retire-images"
+                )
+                self.assertEqual(
+                    failure["error_code"], "legacy_dual_host_state"
+                )
+                self.assertEqual(failure["legacy_state_file"], name)
+                self.assertEqual(before, self.state.tree())
+                path.unlink()
 
     def test_interrupted_retirement_is_finished_before_new_work(self):
         self.state.stage(OLD)

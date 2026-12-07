@@ -1,13 +1,16 @@
 """Explicit bootstrap acceptance never precedes native and FD exit fences."""
 
-from contextlib import ExitStack, contextmanager, nullcontext
+from contextlib import ExitStack, contextmanager, nullcontext, redirect_stderr
 import copy
 import hashlib
+import io
+import json
 from types import SimpleNamespace
 import time
 import unittest
 from unittest.mock import patch
 
+from search.operations import cli
 from search.operations.deployment.provider import adoption, authority, contract
 from .test_authority import PrivateFixture
 from .test_contract import records
@@ -166,6 +169,39 @@ class ProviderAdoptionTests(PrivateFixture, unittest.TestCase):
             digest = hashlib.sha256(self.bootstrap.read_bytes()).hexdigest()
             with self.assertRaises(contract.ProviderError):
                 adoption._bootstrap(self.bootstrap, digest)
+
+    def test_cli_identifies_legacy_bootstrap_before_control_creation(self):
+        for holder, field in (
+            ("bootstrap", "tls_plan_sha256"),
+            ("profile", "tls_plan"),
+        ):
+            with self.subTest(field=field):
+                value = copy.deepcopy(self.input)
+                record = value if holder == "bootstrap" else value[holder]
+                record[field] = None
+                self.write(self.bootstrap, value)
+                stderr = io.StringIO()
+                with redirect_stderr(stderr):
+                    result = cli.main(
+                        [
+                            "adopt-backend-provider",
+                            "--control-config",
+                            str(self.config),
+                            "--bootstrap",
+                            str(self.bootstrap),
+                            "--expected-bootstrap-sha256",
+                            hashlib.sha256(
+                                self.bootstrap.read_bytes()
+                            ).hexdigest(),
+                        ]
+                    )
+                self.assertEqual(result, 1)
+                failure = json.loads(stderr.getvalue())
+                self.assertEqual(
+                    failure["error_code"], "legacy_dual_host_state"
+                )
+                self.assertEqual(failure["legacy_state_file"], "--bootstrap")
+                self.assertFalse(self.state.exists())
 
     def test_unverified_backend_reference_cannot_replace_provider_identity(
         self,

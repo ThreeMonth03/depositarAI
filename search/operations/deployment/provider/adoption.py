@@ -46,6 +46,24 @@ QUIESCENT_FIELDS = {
 }
 
 
+def _reject_legacy_bootstrap(value):
+    if type(value) is not dict:
+        return
+    profile = value.get("profile")
+    if "tls_plan_sha256" in value or (
+        type(profile) is dict and "tls_plan" in profile
+    ):
+        from search.operations.state import (
+            LEGACY_BOOTSTRAP_FILE,
+            LEGACY_DUAL_HOST_STATE,
+            ProductStateError,
+        )
+
+        raise ProductStateError(
+            LEGACY_DUAL_HOST_STATE, legacy_state_file=LEGACY_BOOTSTRAP_FILE
+        )
+
+
 def _bootstrap(path, expected):
     contract.hexadecimal(expected)
     raw = authority.read_private(path, maximum=16384)
@@ -53,6 +71,7 @@ def _bootstrap(path, expected):
         hashlib.sha256(raw).hexdigest() == expected, "bootstrap_changed"
     )
     value = strict_json(raw)
+    _reject_legacy_bootstrap(value)
     contract.closed(value, BOOTSTRAP_FIELDS)
     contract.closed(value["profile"], PROFILE_FIELDS)
     for key in ("schema_version",):

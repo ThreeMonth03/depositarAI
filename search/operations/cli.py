@@ -1773,10 +1773,24 @@ def _failure_report(error, command):
             ]
         if error_code == "catalog_projection_transport_failed":
             report.update(_projection_diagnostic(error))
+        if error_code == "legacy_dual_host_state":
+            report.update(_legacy_state_diagnostic(error))
     cause_code = _cause_code(error, error_code, command)
     if cause_code is not None:
         report["cause_code"] = cause_code
     return report
+
+
+def _legacy_state_diagnostic(error):
+    from search.operations import state
+
+    name = error.__dict__.get("legacy_state_file")
+    if type(name) is str and name in (
+        *state.RETIRED_BINDING_MARKERS,
+        state.LEGACY_BOOTSTRAP_FILE,
+    ):
+        return {"legacy_state_file": name}
+    return {}
 
 
 def _projection_diagnostic(error):
