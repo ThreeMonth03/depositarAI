@@ -728,7 +728,9 @@ def _switch_gateway_locked(
     from search.operations.deployment.gateway import recovery, switch as step
 
     switch = step.switch_gateway
-    if recover is not None:
+    if recover is None:
+        step.require_compatible_boundary(store, source_revision)
+    else:
         # Close the receipt a killed switch or recovery left started.
         interrupted = recovery.close_interrupted(
             store, recover, source_revision

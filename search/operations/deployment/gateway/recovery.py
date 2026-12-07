@@ -113,6 +113,10 @@ ERROR_CODES = OWN_CODES | switch.ERROR_CODES
 class RecoveryError(ValueError):
     """Closed recovery failures; the journal stays until one succeeds."""
 
+    def __init__(self, code, *, at=switch.SwitchCheck.RECOVERY):
+        super().__init__(code)
+        self.check = at
+
 
 def _require(condition, code):
     if not condition:
@@ -267,9 +271,10 @@ def _closed():
         probe_runtime.GatewayProbeRuntimeError,
     ) as error:
         code = error.args[0] if len(error.args) == 1 else None
-        if type(code) is str and code in ERROR_CODES:
-            raise RecoveryError(code) from None
-        raise RecoveryError("gateway_switch_failed") from None
+        if type(code) is not str or code not in ERROR_CODES:
+            code = "gateway_switch_failed"
+        at = getattr(error, "check", None) or switch.SwitchCheck.RECOVERY
+        raise RecoveryError(code, at=at) from None
     except (
         OSError,
         ValueError,

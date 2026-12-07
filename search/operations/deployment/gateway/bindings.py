@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import os
 
+from search.operations.deployment import composition
 from search.operations.deployment.images import build as image_build
 from search.operations.shared import private_io
 
@@ -52,4 +53,24 @@ def standby_release(store):
     return {
         "release_project": intent["release_project"],
         "revision": intent["revision"],
+    }
+
+
+def switch_profile(store, binding):
+    """The fixed listener settings a switch must keep across both bindings."""
+    descriptor = private_io.open_child_directory(store.fd, binding)
+    try:
+        gateway = image_build._record(descriptor, "compose.json")
+    finally:
+        os.close(descriptor)
+    owned = composition.owned_gateway_networks(gateway)
+    service = gateway["services"]["web-nginx"]
+    return {
+        "networks": {
+            role: spec
+            for role, spec in gateway["networks"].items()
+            if spec["name"] in owned
+        },
+        "ports": service["ports"],
+        "volumes": service["volumes"],
     }

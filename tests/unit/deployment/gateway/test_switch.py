@@ -18,7 +18,7 @@ import re
 import unittest
 from unittest import mock
 
-from search.operations import lifecycle
+from search.operations import cli, lifecycle
 from search.operations.catalog import execution, projection, query
 from search.operations.deployment import composition, tls
 from search.operations.deployment.gateway import activation, bindings, switch
@@ -218,7 +218,11 @@ class GatewaySwitchTests(unittest.TestCase):
                 "release_project": ROUTED_RELEASE,
                 "revision": "1" * 40,
             },
-            "compose.json": {"name": composition.GATEWAY_PROJECT},
+            "compose.json": json.loads(
+                (
+                    self.config.state_root / bindings.STANDBY / "compose.json"
+                ).read_bytes()
+            ),
             "prepared.json": {
                 "release_project": ROUTED_RELEASE,
                 "revision": "1" * 40,
@@ -435,6 +439,57 @@ class GatewaySwitchTests(unittest.TestCase):
         with self.assertRaises(switch.SwitchError) as raised:
             self.switch()
         self.assertEqual((code,), raised.exception.args)
+
+    def test_incompatible_boundary_refuses_before_any_state_change(self):
+        root = self.config.state_root
+        routed = root / bindings.ROUTED / "compose.json"
+        compose = json.loads(routed.read_bytes())
+        compose["networks"] = composition.gateway_networks(
+            compose["networks"]["route"]["name"], None
+        )
+        routed.write_bytes(private_io.canonical(compose))
+        before = {p: p.read_bytes() for p in root.rglob("*") if p.is_file()}
+
+        with (
+            mock.patch.object(
+                lifecycle, "revision", return_value=self.revision
+            ),
+            mock.patch.object(lifecycle, "_require_revision"),
+            self.assertRaises(switch.SwitchError) as raised,
+        ):
+            lifecycle.switch_gateway(self.config, repo_root=self.root)
+
+        result = cli._failure_report(raised.exception, "switch-gateway")
+        self.assertEqual(
+            "gateway_switch_incompatible_boundary", result["error_code"]
+        )
+        self.assertEqual("preflight", result["failed_step"])
+        self.assertEqual("shared_gateway_profile", result["failed_check"])
+        self.assertTrue(
+            result["recovery_guide"].endswith("#rollback-with-downtime")
+        )
+        self.assertEqual(
+            before, {p: p.read_bytes() for p in root.rglob("*") if p.is_file()}
+        )
+        self.docker.call.assert_not_called()
+
+    def test_compose_command_failure_reports_its_preflight_check(self):
+        with (
+            mock.patch.object(
+                switch._Switch,
+                "_validate_compose",
+                side_effect=switch.runtime_docker.InferenceError(
+                    "inference_command_failed"
+                ),
+            ),
+            self.assertRaises(switch.SwitchError) as raised,
+        ):
+            self.switch()
+        report = cli._failure_report(raised.exception, "switch-gateway")
+        self.assertEqual("inference_command_failed", report["error_code"])
+        self.assertEqual("preflight", report["failed_step"])
+        self.assertEqual("compose_config", report["failed_check"])
+        self.assertNotIn(bindings.JOURNAL, self.names())
 
     def names(self, *parts):
         return sorted(os.listdir(self.config.state_root.joinpath(*parts)))
@@ -669,7 +724,12 @@ class GatewaySwitchTests(unittest.TestCase):
         self.unready = [
             switch.runtime_docker.InferenceError("inference_command_timeout")
         ]
-        self.refused("gateway_switch_failed")
+        with self.assertRaises(switch.SwitchError) as raised:
+            self.switch()
+        report = cli._failure_report(raised.exception, "switch-gateway")
+        self.assertEqual("inference_command_timeout", report["error_code"])
+        self.assertEqual("ready", report["failed_step"])
+        self.assertEqual("gateway_healthcheck", report["failed_check"])
         self.assertEqual(1, self.events.count("health"))
         self.assertIn(bindings.JOURNAL, self.names())
 

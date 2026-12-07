@@ -1778,6 +1778,8 @@ def _failure_report(error, command):
     cause_code = _cause_code(error, error_code, command)
     if cause_code is not None:
         report["cause_code"] = cause_code
+    if command == "switch-gateway":
+        report.update(_switch_diagnostic(error, error_code))
     return report
 
 
@@ -1791,6 +1793,23 @@ def _legacy_state_diagnostic(error):
     ):
         return {"legacy_state_file": name}
     return {}
+
+
+def _switch_diagnostic(error, error_code):
+    from search.operations.deployment.gateway import recovery, switch
+
+    if type(error) not in {switch.SwitchError, recovery.RecoveryError}:
+        return {}
+    at = error.__dict__.get("check")
+    if type(at) is not switch.SwitchCheck or error_code is None:
+        return {}
+    step, check = at.value
+    result = {"failed_step": step, "failed_check": check}
+    if error_code == "gateway_switch_incompatible_boundary":
+        result["recovery_guide"] = (
+            "docs/guide/operations.md#rollback-with-downtime"
+        )
+    return result
 
 
 def _projection_diagnostic(error):
