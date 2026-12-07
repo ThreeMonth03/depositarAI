@@ -3,13 +3,14 @@ shape.
 """
 
 from copy import deepcopy
+from contextlib import nullcontext
 from pathlib import Path
 import tempfile
 import threading
 from types import SimpleNamespace
 import unittest
 import time
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from search import eligibility
 from search.api.conversation.contract import TurnRequest
@@ -17,17 +18,27 @@ from search.api.conversation.engine import ConversationEngine
 from search.api.retrieval import index, pipeline
 from search.api.shared import catalog
 from search.api.shared.admission import SESSION_EXPIRY_HEADER, ScoreSession
-from search.api.shared.backend import BackendFailure, BackendTimeout
+from search.api.shared.backend import (
+    BackendFailure,
+    BackendTimeout,
+    LocalBackend,
+)
 from search.api.shared.config import Settings
 from search.planning.conditions import classify_parts
 from search.planning.predicates import combine, project
 from search.api.retrieval.schemas import RetrievalResponse
+from search.reranker import model
 from search.reranker.contract import (
+    INFERENCE_BUDGET_S,
+    MAX_CANDIDATES,
     MODEL_REVISION,
     RELEVANCE_FLOOR,
+    REQUEST_DEADLINE_S,
     passage,
+    prompt,
     rank_scores,
 )
+from search.reranker.server import Server
 from search.tests.fixtures import (
     formats,
     include,
@@ -39,6 +50,215 @@ from search.tests.fixtures import (
     IDS,
     PLAN,
 )
+
+
+class TimedRankingBackend(ConversationFixture):
+    """Run the production rank loop with fixed CPU-only inference costs."""
+
+    def __init__(self, *, stall):
+        super().__init__()
+        self.clock = 0.0
+        self.stall = stall
+        self.english = {"topic_en": ["climate", "climatology"]}
+        self.retrieval = report("氣候", count=1)
+        template = self.retrieval["results"][0]
+        rows, self.scores = [], {}
+        for i in range(2 * MAX_CANDIDATES):
+            row = deepcopy(template)
+            row.update(
+                dataset_id=f"00000000-0000-0000-0000-{i + 1:012d}",
+                name=f"climate-{i}",
+                url=f"https://data.depositar.io/dataset/climate-{i}",
+                rank_fusion_score=1.0 / (i + 1),
+            )
+            query = "climate" if i % 8 >= 5 else "氣候"
+            row["title"] = (
+                f"Climate series {i}"
+                if query == "climate"
+                else f"第 {i} 組氣候觀測"
+            )
+            row["tags"] = []
+            words = 530 if i % 5 == 0 else 1 + i % 7
+            row["notes"] = " ".join([query] * words)
+            tokens = tuple(prompt(query, passage(row)).split())
+            self.scores[tokens[:512]] = i // 2 - 15
+            rows.append(row)
+        self.retrieval["results"] = rows
+        self.batches = []
+        self.ranker = model.Ranker.__new__(model.Ranker)
+        self.ranker.torch = SimpleNamespace(
+            inference_mode=nullcontext,
+            cuda=SimpleNamespace(OutOfMemoryError=MemoryError),
+        )
+        self.ranker.tokenizer = Mock(side_effect=self.tokenize)
+        self.ranker.model = Mock(side_effect=self.forward)
+
+    def monotonic(self):
+        return self.clock
+
+    @staticmethod
+    def tokenize(
+        prompts,
+        *,
+        padding=False,
+        padding_side="left",
+        truncation=False,
+        max_length=None,
+        return_tensors=None,
+    ):
+        limit = max_length if truncation else None
+        rows = [text.split()[:limit] for text in prompts]
+        width = max(map(len, rows))
+        if padding:
+            for row in rows:
+                pads = [None] * (width - len(row))
+                if padding_side == "left":
+                    row[:0] = pads
+                else:
+                    row.extend(pads)
+        if return_tensors != "pt" or any(len(row) != width for row in rows):
+            raise ValueError("expected a rectangular tensor")
+        masks = [[token is not None for token in row] for row in rows]
+        return {
+            "input_ids": Mock(to=Mock(return_value=rows)),
+            "attention_mask": Mock(to=Mock(return_value=masks)),
+        }
+
+    def score(self, row, mask):
+        # Mask the fake pads, but let a position shift or excess context
+        # change the score, as they can for a real model.
+        active = tuple(
+            token for token, attend in zip(row, mask, strict=True) if attend
+        )
+        return self.scores[active[:512]] + mask.index(True) + len(active[512:])
+
+    def forward(self, input_ids, attention_mask, *, use_cache):
+        if use_cache:
+            raise AssertionError("ranking must score independent pairs")
+        self.batches.append(tuple(input_ids))
+        self.clock += 0.105 + 0.020 * len(input_ids)
+        logits = Mock()
+        logits.view.return_value.cpu.return_value.tolist.return_value = [
+            self.score(row, mask)
+            for row, mask in zip(input_ids, attention_mask, strict=True)
+        ]
+        return SimpleNamespace(logits=logits)
+
+    async def call(self, operation, payload, timeout):
+        value = await super().call(operation, payload, timeout)
+        if operation != "rerank":
+            self.clock += {
+                "scope": 1.4,
+                "conversation_plan": 3.8,
+                "conversation_translate": 3.0,
+                "retrieve": 1.7,
+            }[operation]
+            return value
+        if self.stall and payload["query"] == "climate":
+            self.clock += timeout
+            raise BackendTimeout("second group exceeded remaining budget")
+        return self.ranker.rank(payload["query"], payload["passages"])
+
+
+class ConversationColdRerankTests(unittest.IsolatedAsyncioTestCase):
+    async def first_turn(self, *, serial, stall=False):
+        backend = TimedRankingBackend(stall=stall)
+        settings = Settings(
+            "a" * 40, "b" * 64, Path("catalog"), Path("key"), True
+        )
+        engine = ConversationEngine(settings, backend)
+        rank_candidates = engine.search.rerank_candidates
+        candidates = []
+
+        async def capture(request, result, *args):
+            ranked = await rank_candidates(request, result, *args)
+            scores = result.get("_scores")
+            if scores is not None:
+                candidates.extend(
+                    (row["dataset_id"], scores[row["dataset_id"]])
+                    for row in ranked.rows
+                )
+            return ranked
+
+        batch_mode = (
+            patch.object(model, "INFERENCE_BATCH_SIZE", 1, create=True)
+            if serial
+            else nullcontext()
+        )
+        with (
+            batch_mode,
+            patch("search.api.conversation.engine.time", backend),
+            patch("search.api.retrieval.engine.time", backend),
+            patch.object(engine.search, "rerank_candidates", capture),
+            patch.object(model, "time", backend),
+        ):
+            turn = await engine.turn(
+                TurnRequest(query="找氣候資料", top_k=20), "cold"
+            )
+        return turn, backend, candidates
+
+    @staticmethod
+    def evidence(turn):
+        return turn.model_dump(
+            exclude={"timing_ms": True, "search": {"timing_ms"}}
+        )
+
+    async def test_batching_shortens_a_cold_turn_and_keeps_the_full_ranking(
+        self,
+    ):
+        before, _, serial_candidates = await self.first_turn(serial=True)
+        after, batched, batched_candidates = await self.first_turn(
+            serial=False
+        )
+
+        self.assertEqual(self.evidence(before), self.evidence(after))
+        expected = [
+            (row["dataset_id"], i // 2 - 15)
+            for i, row in enumerate(batched.retrieval["results"])
+        ]
+        self.assertEqual(40, len(batched_candidates))
+        self.assertEqual(
+            sorted(expected, key=lambda row: -row[1]), batched_candidates
+        )
+        self.assertEqual(serial_candidates, batched_candidates)
+        self.assertEqual("ok", after.status)
+        self.assertEqual("applied", after.search.rerank_status)
+        self.assertEqual(20, after.search.candidate_count)
+        self.assertEqual(14, after.search.relevant_count)
+        self.assertAlmostEqual(14900, before.timing_ms["total"], places=1)
+        self.assertAlmostEqual(11855, after.timing_ms["total"], places=1)
+        self.assertGreaterEqual(
+            before.timing_ms["total"] - after.timing_ms["total"], 2000
+        )
+        self.assertEqual(
+            [4, 4, 4, 4, 4, 4, 1, 4, 4, 4, 3],
+            [len(batch) for batch in batched.batches],
+        )
+        self.assertEqual(
+            ["climate", "climatology"],
+            next(
+                p["alternates"]
+                for op, p, _ in batched.calls
+                if op == "retrieve"
+            ),
+        )
+
+    async def test_late_group_still_discards_all_ranking_scores(self):
+        before, serial, _ = await self.first_turn(serial=True, stall=True)
+        after, batched, _ = await self.first_turn(serial=False, stall=True)
+
+        self.assertEqual(self.evidence(before), self.evidence(after))
+        self.assertEqual("fallback", after.search.rerank_status)
+        self.assertEqual(["rerank_timeout"], after.search.warnings)
+        self.assertAlmostEqual(17900, after.timing_ms["total"], places=1)
+        for backend in (serial, batched):
+            calls = [(p, t) for op, p, t in backend.calls if op == "rerank"]
+            self.assertEqual(
+                ["氣候", "氣候", "climate"], [p["query"] for p, _ in calls]
+            )
+            self.assertEqual(REQUEST_DEADLINE_S, calls[0][1])
+            self.assertLess(calls[1][1], REQUEST_DEADLINE_S)
+            self.assertLess(calls[2][1], calls[1][1])
 
 
 class ConversationRankingLatencyTests(unittest.IsolatedAsyncioTestCase):
@@ -312,6 +532,65 @@ class ConversationRetrievalOverlapTests(unittest.IsolatedAsyncioTestCase):
 
 
 class ConversationRetrievalTests(unittest.TestCase):
+    def test_model_budget_http_failure_discards_earlier_group_scores(self):
+        backend = TimedRankingBackend(stall=False)
+        local = LocalBackend()
+        fixture = ConversationHTTPFixture(self, backend)
+        fixture_call = backend.call
+        requests, expired = [], []
+
+        async def call(operation, payload, timeout):
+            if operation == "rerank":
+                return await local.call(operation, payload, timeout)
+            return await fixture_call(operation, payload, timeout)
+
+        def forward(input_ids, attention_mask, *, use_cache):
+            logits = backend.forward(
+                input_ids, attention_mask, use_cache=use_cache
+            )
+            if input_ids[0][0] == "question:climate":
+                backend.clock += INFERENCE_BUDGET_S
+            return logits
+
+        def rank(query, passages):
+            requests.append(query)
+            try:
+                return backend.ranker.rank(query, passages)
+            except TimeoutError:
+                expired.append(query)
+                raise
+
+        backend.call = call
+        backend.ranker.model.side_effect = forward
+        server = Server(("127.0.0.1", 0), SimpleNamespace(rank=rank))
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        with (
+            patch.object(model, "time", backend),
+            patch.object(
+                Settings, "from_environment", return_value=fixture.settings
+            ),
+            patch(
+                "search.api.worker.service_address",
+                return_value="http://%s:%d" % server.server_address,
+            ),
+        ):
+            response = fixture.turn(top_k=20)
+
+        self.assertEqual(["氣候", "氣候", "climate"], requests)
+        self.assertEqual(["climate"], expired)
+        self.assertEqual(200, response.status_code)
+        search = response.json()["search"]
+        self.assertEqual("fallback", search["rerank_status"])
+        self.assertEqual(["rerank_unavailable"], search["warnings"])
+        self.assertIsNone(search["rerank_scores"])
+        self.assertIsNone(search["relevant_count"])
+        self.assertEqual(
+            [row["dataset_id"] for row in backend.retrieval["results"][:20]],
+            [card["dataset_id"] for card in search["cards"]],
+        )
+
     def test_authenticated_reset_purges_only_its_sessions_scores(self):
         backend = ConversationFixture()
         fixture = ConversationHTTPFixture(self, backend)

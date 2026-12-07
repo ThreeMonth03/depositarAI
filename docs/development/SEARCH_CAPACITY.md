@@ -121,6 +121,21 @@ CPU embedding 可與 OpenSearch 關鍵詞檢索重疊。每個 API process 只�
 可在排序器確認支援分數時只計算缺少的段落。排序仍使用原有名額，各批與忙碌重試
 共用 8 秒期限。
 
+排序器在同一請求內依序處理每批最多 4 筆段落，每筆截斷至 512 tokens，再向右填充至
+批內最長長度。每個查詢與段落配對各自計分。若多筆批次發生 CUDA 記憶體不足，從該批
+第一筆開始逐筆重試，餘下段落也逐筆執行。整個請求持有同一把 GPU 鎖、共用原本的
+6 秒推論預算。驗收時用相同題組核對排序，並在雙 release 負載下量測最長批次的 GPU
+顯存峰值。
+
+這個變更會替換 reranker 映像及推論 slot，升級與回退都需要停機。先用目標版本執行
+`build-images`，再停止網站閘道與舊 release，並依輸出的 `inference_slot.to_stop`
+停止舊推論 slot。啟動目標版本的推論 slot、release 與閘道時，依照
+[維運指南的停機順序](../guide/operations.md#停機順序)。
+
+沿用舊映像時，API 並送排序請求仍由同一把 GPU 鎖串行處理。沿用同 session 的分數
+快取可省去重複推論，收益主要在同主題的追問。縮小冷查候選池可減少推論，但會降低
+跨語言召回。
+
 比較版本時，保持相同題組、順序、快取起始狀態與 release 並存條件。逐輪資料取自網站
 `POST /api/turn` 的 JSON 回覆，從 `result.timing_ms` 讀各階段時間，並保留同輪
 `result.search.rerank_status` 與 `result.search.warnings`。分開記錄首次查詢與細化查詢，
@@ -131,7 +146,9 @@ CPU embedding 可與 OpenSearch 關鍵詞檢索重疊。每個 API process 只�
 `server_stage_median_ms` 是彙總的階段中位數，正式的分組 p50／p95 需使用逐輪回覆。
 `search_retrieve` 為檢索整段經過時間，包含重疊的 embedding 和關鍵詞檢索。
 `search_total` 已包含檢索、條件驗證與排序，勿與這些階段相加。兩個 release 並存時，
-另記 `rerank_timeout` 警告的輪數、比例與分母。
+另記 `rerank_timeout` 警告的輪數、比例與分母。模型端 6 秒預算耗盡會回 HTTP 503，
+對話警告為 `rerank_unavailable`，融合順序會保留且整輪排序分數會捨棄。比較雙
+release 負載時，使用測試端獨立量測記錄模型端逾時，再另列其他排序失敗。
 
 ## 量測
 
