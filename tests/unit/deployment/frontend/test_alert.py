@@ -459,6 +459,26 @@ class AlertTests(unittest.TestCase):
         self.assertNotIn(message, "\n".join(logs.output))
         self.assertIsNone(self.state()["pending_event"])
 
+    def test_repairs_empty_and_oversized_alert_state_copies(self):
+        self.observe(receipt_for(OK_BYTES), OK_BYTES)
+        self.state_path.write_bytes(b"")
+        self.backup_path.write_bytes(b"x" * (64 * 1024 + 1))
+
+        with self.assertLogs(LOGGER, level="WARNING"):
+            self.assertEqual(
+                "heartbeat_missing", self.observe(None, None).status
+            )
+
+        self.assertEqual(
+            self.state_path.read_bytes(), self.backup_path.read_bytes()
+        )
+        self.assertTrue(self.state()["incident_open"])
+        self.assertEqual(1, len(self.sink.events))
+        self.assertEqual(
+            {self.state_path.name, self.backup_path.name},
+            {path.name for path in self.state_root.iterdir()},
+        )
+
     def test_replays_intact_pending_event_after_primary_event_corruption(self):
         def offline(_event):
             raise OSError()

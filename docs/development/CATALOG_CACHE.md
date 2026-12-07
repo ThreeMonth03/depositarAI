@@ -91,14 +91,12 @@ count, plus compatible committed sources for:
 - embedding model identity, chunk/vector recipe, projection, filters and ACL;
 - the original private security material and rendered Compose configuration.
 
-`backend.DATA_FILES`, together with `STAGED_FILES` and `BUILD_FILES`,
-enumerate the conservative source closure. For the vector module, compatibility
-compares the complete `_recipe` function AST, so host-only orchestration changes
-can remain compatible while the recipe is unchanged. Its fixed profile,
-imported model identity and Compose inputs remain bound. Source-boundary tests
-reject new unsealed external profile dependencies. Changes to validation
-contracts may still reject an older catalog and require an explicit migration
-or rebuild; compatibility never means ignoring a failed checkpoint check.
+Compatibility checks the full bytes of every input in `backend.DATA_FILES`,
+`STAGED_FILES` and `BUILD_FILES`, including the vector orchestration module.
+The fixed vector profile, imported model identity and Compose inputs remain
+bound. Source-boundary tests reject new unsealed external profile
+dependencies. Reusing a compatible catalog still requires validating its
+checkpoint and retained runtime evidence.
 
 Catalog preparation lives in `search/catalog/`: sealed bundles, Fess
 administration, inventory, import and vector work have separate owners. The

@@ -94,28 +94,7 @@ def write_json(parent_fd, name, value, *, replace=False, max_bytes):
     )
 
 
-def _verify_replace_target(parent_fd, name, max_bytes, allow_invalid_size):
-    try:
-        read_file(parent_fd, name, mode=0o600, max_bytes=max_bytes)
-    except FileNotFoundError:
-        pass
-    except ValueError as error:
-        if (
-            not allow_invalid_size
-            or str(error) != "private_io_file_size_invalid"
-        ):
-            raise
-
-
-def write_file(
-    parent_fd,
-    name,
-    encoded,
-    *,
-    replace=False,
-    replace_invalid_size=False,
-    max_bytes,
-):
+def write_file(parent_fd, name, encoded, *, replace=False, max_bytes):
     """Publish bounded raw bytes with the same private, durable no-clobber
     policy.
     """
@@ -127,9 +106,10 @@ def write_file(
     ):
         raise ValueError("private_io_record_size_invalid")
     if replace:
-        _verify_replace_target(
-            parent_fd, name, max_bytes, replace_invalid_size
-        )
+        try:
+            read_file(parent_fd, name, mode=0o600, max_bytes=max_bytes)
+        except FileNotFoundError:
+            pass
     temporary = ".record-" + uuid.uuid4().hex
     fd = os.open(
         temporary,
