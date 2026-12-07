@@ -473,6 +473,126 @@ class WebHTTPTests(unittest.TestCase):
                     ],
                 )
 
+    def test_half_year_waits_for_pending_alternatives_then_applies_only_half(
+        self,
+    ):
+        backend = self.use_conversation_engine()
+        original = self.start_reference_session(backend, "CSV")
+        backend.calls.clear()
+        alternatives = "2020年的CSV或2023年的PDF"
+        for version, query in enumerate((alternatives, "上半年", "2024年"), 1):
+            with self.subTest(query=query):
+                reply = self.reference_turn(
+                    query, version, "clarification_required"
+                )
+                self.assertEqual("unsupported_condition", reply.reason)
+                self.assertEqual(
+                    MESSAGES["condition_alternatives"], reply.message
+                )
+                self.assertEqual(original, reply.state)
+                self.assertEqual(
+                    alternatives, self.store.get(self.token).pending
+                )
+                self.assertIsNone(reply.search)
+        self.assertNotIn("retrieve", [op for op, _, _ in backend.calls])
+
+        backend.plan = {
+            **PLAN,
+            "action": "refine",
+            "topic": None,
+            "time_op": "set",
+            "time": {"start": "2023", "end": "2023"},
+            "formats": include("PDF"),
+        }
+        chosen = self.reference_turn("2023年的PDF", 4).state
+        self.assertEqual("2023", chosen.time.start)
+        self.assertEqual(["PDF"], chosen.formats.include)
+        self.assertIsNone(self.store.get(self.token).pending)
+        self.assert_half_year_answer(backend, 5, chosen)
+
+    def assert_half_year_answer(self, backend, version, state):
+        backend.calls.clear()
+        question = self.reference_turn(
+            "上半年", version, "clarification_required"
+        )
+        self.assertEqual("ambiguous_time", question.reason)
+        self.assertIn("哪一年", question.message)
+        self.assertEqual(state, question.state)
+        self.assertEqual("上半年", self.store.get(self.token).pending)
+        self.assertIsNone(question.search)
+        self.assertFalse(backend.calls)
+
+        reply = self.reference_turn("2024年", version + 1)
+        half = {"start": "2024-01-01", "end": "2024-06-30"}
+        self.assertEqual(
+            {**state.model_dump(), "time": half}, reply.state.model_dump()
+        )
+        self.assertIsNone(self.store.get(self.token).pending)
+        self.assertEqual(reply.state, self.store.get(self.token).state)
+        self.assertEqual(
+            [{"time": half, "formats": state.formats.model_dump()}],
+            [
+                p["conditions"]
+                for op, p, _ in backend.calls
+                if op == "retrieve"
+            ],
+        )
+
+    def test_half_year_keeps_the_pending_new_topic_and_its_conditions(self):
+        backend = self.use_conversation_engine()
+        original = self.start_reference_session(backend, "CSV")
+        pending = "找112年的空氣品質資料，只要JSON"
+        question = self.reference_turn(pending, 1, "clarification_required")
+        backend.calls.clear()
+        reply = self.reference_turn("上半年", 2, "clarification_required")
+        self.assertEqual("ambiguous_era", question.reason)
+        self.assertEqual(question.reason, reply.reason)
+        self.assertEqual(question.message, reply.message)
+        self.assertEqual(original, reply.state)
+        self.assertEqual(
+            checked_query(pending), self.store.get(self.token).pending
+        )
+        self.assertNotIn("retrieve", [op for op, _, _ in backend.calls])
+
+        backend.plan = {
+            **PLAN,
+            "topic": "空氣品質",
+            "time_op": "set",
+            "time": {"start": "2023", "end": "2023"},
+            "formats": include("JSON"),
+        }
+        chosen = self.reference_turn("民國112年", 3).state
+        self.assertEqual("空氣品質", chosen.topic)
+        self.assertEqual(["JSON"], chosen.formats.include)
+        self.assert_half_year_answer(backend, 4, chosen)
+
+    def test_pending_half_year_survives_an_ambiguous_year_answer(self):
+        backend = self.use_conversation_engine()
+        original = self.start_reference_session(backend, "CSV")
+        backend.calls.clear()
+        self.reference_turn("上半年", 1, "clarification_required")
+        for version, query, reason in (
+            (2, "下半年", "ambiguous_time"),
+            (3, "113年", "ambiguous_era"),
+        ):
+            with self.subTest(query=query):
+                reply = self.reference_turn(
+                    query, version, "clarification_required"
+                )
+                self.assertEqual(reason, reply.reason)
+                if query == "下半年":
+                    self.assertIn("「上半年」", reply.message)
+                self.assertEqual(original, reply.state)
+                self.assertEqual("上半年", self.store.get(self.token).pending)
+        self.assertNotIn("retrieve", [op for op, _, _ in backend.calls])
+
+        result = self.reference_turn("民國113年", 4)
+        self.assertEqual(
+            ("2024-01-01", "2024-06-30"),
+            (result.state.time.start, result.state.time.end),
+        )
+        self.assertEqual(original.formats, result.state.formats)
+
     def test_compound_period_addition_requires_a_complete_restatement(self):
         backend = self.use_conversation_engine()
         backend.plan = {

@@ -207,7 +207,9 @@ class CalendarTextTests(unittest.TestCase):
 
     def test_unrelated_year_wording_keeps_existing_classification(self):
         self.assertEqual(calendar_text("第一年"), CalendarText("第一年"))
-        self.assertEqual(calendar_text("一年級").reason, "ambiguous_era")
+        self.assertEqual(calendar_text("一年級"), CalendarText("一年級"))
+        query = "找一年級學生人數資料"
+        self.assertEqual(calendar_text(query), CalendarText(query))
 
     def test_relative_durations_are_not_short_era_years(self):
         for query in (

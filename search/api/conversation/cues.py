@@ -56,6 +56,7 @@ _OPTION_REFERENCE = re.compile(
     re.IGNORECASE,
 )
 _REFERENCE_ENDING = re.compile(r"\s*(?:吧|就好|好了|即可|啦)$")
+_SCHOOL_GRADE = re.compile(rf"{_NUMERAL}\s*年\s*[級级]")
 
 # Chinese text has no word boundary, so an extension ends at the first
 # character that cannot continue it.
@@ -271,6 +272,12 @@ def unresolved_reference(query):
     if _OPTION_REFERENCE.fullmatch(text):
         return "option_reference"
     return None
+
+
+def school_grade(query):
+    """A bare school grade can name a dataset's subject."""
+    text = _normalized(query).rstrip(" .!?。")
+    return text if _SCHOOL_GRADE.fullmatch(text) else None
 
 
 def waives_time(reply):

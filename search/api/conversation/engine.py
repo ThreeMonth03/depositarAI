@@ -17,10 +17,14 @@ from ..shared.backend import BackendFailure, observe_stage
 from . import cues
 from .calendar import (
     calendar_text,
+    civil_day_edit,
     corrected_pending,
     coverage_cutoff,
     coverage_start,
+    date_edit_text,
     exclusion_lower_bound,
+    half_year_qualifier,
+    half_year_reply,
     literal_interval,
     ordered_range,
     range_text,
@@ -366,6 +370,8 @@ def literal_refinement(request):
         return False
     if request.query.upper() in FORMATS:
         return True
+    if _explicit_day(request) or _pending_half_year(request):
+        return True
     calendar = calendar_text(request.query)
     if not calendar.reason and calendar.literal:
         return True
@@ -376,6 +382,57 @@ def literal_refinement(request):
     except ValueError:
         return False
     return True
+
+
+def _explicit_day(request):
+    # A separate pending request may name its own topic or file conditions.
+    if not request.state.topic or (
+        request.pending and civil_day_edit(request.pending) is None
+    ):
+        return None
+    calendar = civil_day_edit(request.query)
+    return calendar.exact if calendar else None
+
+
+def _pending_half_year(request):
+    if request.state.topic and request.pending:
+        return half_year_reply(request.pending, request.query)
+    return None
+
+
+def _ask_half_year(text):
+    return f"「{text}」是指哪一年？請寫出年份。", "ambiguous_time"
+
+
+def _half_year_question(request):
+    text = date_edit_text(request.query)
+    if not half_year_qualifier(text):
+        return None
+    if _unresolved_alternatives(request):
+        return MESSAGES["condition_alternatives"], "unsupported_condition"
+    # The website retains the first pending query until it is answered.
+    if request.pending and date_edit_text(request.pending) != text:
+        return _time_question(request.pending, request.state) or (
+            "請先回答上一個澄清問題，或寫出完整的年份和半年度。",
+            "unsupported_condition",
+        )
+    return _ask_half_year(text)
+
+
+def _closed_question(request):
+    """Clarify closed replies before admission can fall back to retrieval."""
+    if reference := cues.unresolved_reference(request.query):
+        return MESSAGES[reference], "unsupported_condition"
+    if grade := cues.school_grade(request.query):
+        return f"想找{grade}的哪類資料？", "missing_topic"
+    if not request.state.topic:
+        return None
+    if question := _half_year_question(request):
+        return question
+    calendar = civil_day_edit(request.query)
+    if calendar and calendar.reason == "invalid_date":
+        return "日期無效。請確認有效的年月日、月份天數與閏年。", "invalid_date"
+    return None
 
 
 def _scope_text(text, context=""):
@@ -450,6 +507,8 @@ def _time_question(text, state, calendar=None):
     calendar = calendar or calendar_text(text)
     if calendar.reason:
         return calendar.message, calendar.reason
+    if state.topic and half_year_qualifier(part := date_edit_text(text)):
+        return _ask_half_year(part)
     added = added_time_question(text, state)
     return (added, "unsupported_condition") if added else None
 
@@ -1040,6 +1099,17 @@ def _explicit_refinement(request, calendar):
     """Use closed edit wording once a search topic has been committed."""
     if not request.state.topic:
         return None
+    day = _explicit_day(request)
+    bounds = (day, day) if day else _pending_half_year(request)
+    if bounds:
+        return TurnPlan(
+            action="refine",
+            topic=None,
+            time_op="set",
+            time=Interval(start=bounds[0], end=bounds[1]),
+            formats="keep",
+            reason="none",
+        )
     time_op = _explicit_time_edit(request.query, calendar)
     formats = None
     if (
@@ -1061,8 +1131,8 @@ def _explicit_refinement(request, calendar):
 
 
 def _check_time(plan, request, inputs, confirmed, response):
-    if confirmed:
-        return _with_confirmed_time(plan, confirmed), []
+    if bounds := confirmed or _pending_half_year(request):
+        return _with_confirmed_time(plan, bounds), []
     planning_request, calendar, relative_cues = inputs
     if (
         exclusion_lower_bound(calendar)
@@ -1251,15 +1321,14 @@ class ConversationEngine:
             the turn never started.
         """
         arrived = time.monotonic()
-        reference = cues.unresolved_reference(request.query)
-        if reference:
-            # These whole replies carry no executable search. Resolve them
-            # before admission, which may otherwise fall back to plain search.
+        question = _closed_question(request)
+        if question:
+            message, reason = question
             return TurnResponse(
                 status="clarification_required",
-                message=MESSAGES[reference],
+                message=message,
                 state=request.state,
-                reason="unsupported_condition",
+                reason=reason,
                 timing_ms={
                     "total": round((time.monotonic() - arrived) * 1000, 3)
                 },
