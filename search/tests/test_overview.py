@@ -10,6 +10,7 @@ from unittest.mock import patch
 from search import eligibility
 from search.api.conversation import overview
 from search.api.shared import catalog
+from search.catalog.bundle import title_coverage
 from search.tests.fixtures import IDS, ConversationHTTPFixture
 
 AT = "2026-12-05T12:00:00Z"
@@ -627,7 +628,7 @@ class CheckedSentenceTests(unittest.TestCase):
                 )
                 years = sentence("鳥類調查涵蓋2020年至2021年。", *sources)
                 self.assertEqual(
-                    [years],
+                    [years] if sources == (1, 2) else [],
                     overview.checked_sentences(
                         {"sentences": [month, years]}, datasets
                     ),
@@ -714,6 +715,89 @@ class CheckedSentenceTests(unittest.TestCase):
                 {"sentences": [measurement, year]}, [dataset], question=True
             ),
         )
+
+    def test_filename_year_guard_preserves_other_grounded_clauses(self):
+        for dataset, text in (
+            (
+                model_input(
+                    title="氣象觀測",
+                    description="樣區編號 2025，另有2023年度資料。",
+                    file_years=[2023],
+                ),
+                "樣區編號 2025。",
+            ),
+            (
+                model_input(
+                    title="Weather observations",
+                    description="Weather observations have files for 2025.",
+                    file_years=[2025],
+                ),
+                "Weather observations have files for 2025.",
+            ),
+            (
+                model_input(
+                    title="降雨資料",
+                    coverage={"start": "2022", "end": "2026"},
+                    file_years=[2022, 2023, 2024, 2025],
+                ),
+                "降雨資料涵蓋 2022–2025 年。",
+            ),
+        ):
+            with self.subTest(text=text):
+                claim = sentence(text, 1)
+                self.assertEqual(
+                    [claim],
+                    overview.checked_sentences(
+                        {"sentences": [claim]}, [dataset]
+                    ),
+                )
+
+    def test_filename_year_with_independent_metadata_is_kept(self):
+        dataset = model_input(
+            title="氣象觀測",
+            coverage={"start": "2023", "end": "2024"},
+            file_years=[2025],
+            resources=[{"name": "氣象觀測_2025.csv"}],
+        )
+        observation = "氣象觀測記錄2025年8月的降雨。"
+        claim = sentence(observation, 1)
+        for field, value in (
+            ("description", observation),
+            (
+                "resources",
+                [{"name": "氣象觀測_2025.pdf", "excerpt": observation}],
+            ),
+        ):
+            with self.subTest(field=field):
+                self.assertEqual(
+                    [claim],
+                    overview.checked_sentences(
+                        {"sentences": [claim]}, [{**dataset, field: value}]
+                    ),
+                )
+
+    def test_filename_year_guard_applies_to_quarters_and_only_their_clause(
+        self,
+    ):
+        dataset = model_input(
+            title="氣象觀測 Weather observations",
+            description="檔名含 2025 年，氣象觀測。Weather observations.",
+            coverage={"start": "2023-03-06", "end": "2024-06-30"},
+            file_years=[2025],
+            resources=[{"name": "Weather_observations_2025Q1_2025.csv"}],
+        )
+        for text in (
+            "氣象觀測涵蓋2025Q1。",
+            "Weather observations in 2025Q1.",
+            "檔名含 2025 年，氣象觀測涵蓋2025Q1。",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(
+                    [],
+                    overview.checked_sentences(
+                        {"sentences": [sentence(text, 1)]}, [dataset]
+                    ),
+                )
 
     def test_recorded_range_can_be_reported_without_a_continuity_claim(self):
         dataset = model_input(
@@ -1014,7 +1098,7 @@ class GenerateTests(unittest.TestCase):
                 document(IDS[1], title="珊瑚礁魚類"),
             ),
             condition_metadata={
-                IDS[0]: conditions("2023", "2025"),
+                IDS[0]: conditions("2023", "2025", (2026, 2027)),
                 IDS[1]: conditions(None, None),
             },
         )
@@ -1102,6 +1186,99 @@ class GenerateTests(unittest.TestCase):
             [sentence("綠島溪流水質自 2023 年起至 2025 年。", 2)],
             result["sentences"],
         )
+
+    def test_weather_overview_uses_coverage_to_ground_observation_year(self):
+        self.bundle.documents = (
+            document(
+                IDS[0],
+                title="綠島氣象資料",
+                notes="綠島氣象觀測，記錄氣溫和降雨。",
+                resource_context=(
+                    {
+                        "name": "氣象站資料_2025_08.csv",
+                        "format": "CSV",
+                        "columns": ("氣溫", "降雨"),
+                        "excerpt": "",
+                    },
+                ),
+            ),
+        )
+        payload = self.payload(
+            query="找 2025 年的綠島氣象資料", dataset_ids=[IDS[0]]
+        )
+        claim = sentence("包含 2025 年的綠島氣象觀測。", 1)
+        normalized = sentence("包含 ２０２５ 年的綠島氣象觀測。", 1)
+        grounded = sentence("綠島氣象資料記錄氣溫和降雨。", 1)
+        for end, expected in (
+            ("2024-06-30", [grounded]),
+            ("2025-09-30", [claim, claim, grounded]),
+        ):
+            with self.subTest(end=end):
+                self.bundle.condition_metadata[IDS[0]] = conditions(
+                    "2023-03-06", end, (2025,)
+                )
+                planner = FakePlanner(
+                    {"sentences": [claim, normalized, grounded]}
+                )
+                result = overview.generate(payload, planner, self.settings)
+                self.assertEqual("ok", result["status"])
+                self.assertEqual(expected, result["sentences"])
+
+    def test_projected_roc_title_year_supports_a_filename_year(self):
+        title = "民國114年氣象觀測"
+        self.bundle.documents = (document(IDS[0], title=title),)
+        self.bundle.condition_metadata[IDS[0]] = {
+            **conditions("2023", "2024", (2025,)),
+            "title_coverage": title_coverage(title, "2025-06-01"),
+        }
+        claim = sentence("氣象觀測收錄2025年。", 1)
+        planner = FakePlanner({"sentences": [claim]})
+        result = overview.generate(
+            self.payload(dataset_ids=[IDS[0]]), planner, self.settings
+        )
+        self.assertEqual([claim], result["sentences"])
+
+    def test_western_title_year_supports_a_filename_year(self):
+        self.bundle.documents = (document(IDS[0], title="2025 年氣象觀測"),)
+        self.bundle.condition_metadata[IDS[0]] = conditions(
+            "2023", "2024", (2025,)
+        )
+        claim = sentence("氣象觀測收錄2025年。", 1)
+        planner = FakePlanner({"sentences": [claim]})
+        result = overview.generate(
+            self.payload(dataset_ids=[IDS[0]]), planner, self.settings
+        )
+        self.assertEqual([claim], result["sentences"])
+
+    def test_stated_date_range_supports_years_also_in_filenames(self):
+        self.bundle.condition_metadata[IDS[0]] = conditions(
+            "2018", "2019", (2020, 2021)
+        )
+        payload = self.payload(dataset_ids=[IDS[0]])
+        claim = sentence("鳥類調查涵蓋2020年7月至2021年6月。", 1)
+        for dates in (
+            "2020.07 至 2021.06",
+            "2020年7月12日至2021年6月24日（見檔案）",
+        ):
+            with self.subTest(dates=dates):
+                self.bundle.documents = (
+                    document(
+                        IDS[0],
+                        title="鳥類調查",
+                        notes=f"觀測期間為{dates}，樣區3至10。",
+                        resource_context=(
+                            {
+                                "name": "鳥類調查_2020_2021.csv",
+                                "format": "CSV",
+                                "columns": (),
+                                "excerpt": "",
+                            },
+                        ),
+                    ),
+                )
+                planner = FakePlanner({"sentences": [claim]})
+                result = overview.generate(payload, planner, self.settings)
+                self.assertEqual([claim], result["sentences"])
 
     def test_file_name_years_reach_the_model_and_ground_closed_spans(self):
         # Coverage starts in 2007 with no end and the files show 2007-2008
