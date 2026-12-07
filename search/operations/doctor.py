@@ -16,6 +16,7 @@ import socket
 import stat
 import subprocess
 
+from .shared import network_pool
 from .config import (
     ProductConfig,
     ROOT,
@@ -296,6 +297,28 @@ def _check(report, name, action, success="ok"):
     return True
 
 
+def _network_capacity(report, runner):
+    try:
+        pools = network_pool.capacity(
+            lambda args: _command(runner, ["docker", *args])
+        )
+    except network_pool.NetworkPoolError as error:
+        report["checks"].append(
+            {"name": "network_pools", "status": "warning", "code": str(error)}
+        )
+        return
+    report["network_pools"] = pools
+    for name, capacity in pools.items():
+        low = capacity["remaining"] <= network_pool.LOW_CAPACITY
+        report["checks"].append(
+            {
+                "name": name + "_network_pool",
+                "status": "warning" if low else "ok",
+                "code": "network_pool_low_capacity" if low else "ok",
+            }
+        )
+
+
 def _runtime_checks(report, config, repo_root, runner):
     """Check source and host capabilities, returning Docker availability."""
 
@@ -330,6 +353,7 @@ def _runtime_checks(report, config, repo_root, runner):
             raise ValueError("nvidia_runtime_missing")
 
     if docker_ok:
+        _network_capacity(report, runner)
         _check(
             report,
             "nvidia_runtime",

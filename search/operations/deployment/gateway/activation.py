@@ -10,7 +10,7 @@ exists.
 
 from __future__ import annotations
 
-from contextlib import ExitStack
+from contextlib import ExitStack, nullcontext
 import copy
 import hashlib
 import os
@@ -39,7 +39,7 @@ from search.operations.deployment.release import (
     probe as release_probe,
 )
 from search.operations.deployment import runtime_docker, source_bundle
-from search.operations.shared import private_io
+from search.operations.shared import network_pool, private_io
 from search.operations.shared import phase_timer
 from search.operations.state import StateStore
 
@@ -421,7 +421,7 @@ def activate_gateway(
                 if http_probe is None
                 else http_probe,
             )
-    except GatewayActivationError:
+    except (GatewayActivationError, network_pool.NetworkPoolError):
         raise
     except (
         OSError,
@@ -588,6 +588,7 @@ def _start_gateway(
     gateway=None,
     validated=False,
     wait=True,
+    provision=False,
 ):
     """
     Start the bootstrap gateway and admit its exact container and network.
@@ -614,19 +615,25 @@ def _start_gateway(
         existing == ([], set() if ingress_id is None else set(expected)),
         "existing_gateway_not_adopted",
     )
-    docker.call(
-        [
-            *prefix,
-            "up",
-            "--detach",
-            "--no-build",
-            "--pull",
-            "never",
-            *(["--wait", "--wait-timeout", "120"] if wait else []),
-            gateway_runtime.ROLE,
-        ],
-        timeout=150,
+    network_context = (
+        network_pool.provision(docker.call, gateway)
+        if provision
+        else nullcontext()
     )
+    with network_context:
+        docker.call(
+            [
+                *prefix,
+                "up",
+                "--detach",
+                "--no-build",
+                "--pull",
+                "never",
+                *(["--wait", "--wait-timeout", "120"] if wait else []),
+                gateway_runtime.ROLE,
+            ],
+            timeout=150,
+        )
     ids, names = runtime_docker.project_inventory(
         docker, composition.GATEWAY_PROJECT
     )
@@ -1183,7 +1190,7 @@ def _activate(
             routes["active"] = bootstrap
             state_check()
             ids, network = _start_gateway(
-                docker, root, state_check, gateway=native
+                docker, root, state_check, gateway=native, provision=True
             )
             routed = _RoutedHost(
                 *runtime.host_args,

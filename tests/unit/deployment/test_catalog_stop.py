@@ -2,8 +2,7 @@
 
 The slot records are the ones ``stage-catalog`` leaves: ``plan.json``,
 ``runtime.json`` and the catalog operation lock. Docker is a small fake
-that keeps container states and networks; it fails on any command the
-stop must not send, such as ``rm`` or ``network rm``.
+that keeps container states and networks through stop and retirement.
 """
 
 from __future__ import annotations
@@ -48,6 +47,7 @@ class FakeDocker:
     def __init__(self):
         self.containers, self.networks, self.calls = {}, {}, []
         self.serial = 0
+        self.fail_remove = None
 
     def identifier(self):
         self.serial += 1
@@ -122,6 +122,24 @@ class FakeDocker:
         ).encode()
 
     def _network(self, arguments):
+        if arguments[1] == "ls":
+            project = arguments[-1].removeprefix("name=")
+            return "".join(
+                json.dumps({"Name": name}) + "\n"
+                for name in self.networks
+                if project in name
+            ).encode()
+        if arguments[1] == "rm":
+            (name,) = [
+                name
+                for name, row in self.networks.items()
+                if row["Id"] == arguments[-1]
+            ]
+            assert not any(
+                name in row["networks"] for row in self.containers.values()
+            )
+            del self.networks[name]
+            return b""
         row = self.networks.get(arguments[2])
         if row is None:
             return None
@@ -139,6 +157,14 @@ class FakeDocker:
         self.containers[arguments[-1]]["status"] = "exited"
         return b""
 
+    def _remove(self, arguments):
+        identifier = arguments[-1]
+        assert self.containers[identifier]["status"] != "running"
+        if identifier == self.fail_remove:
+            return None
+        del self.containers[identifier]
+        return b""
+
     def __call__(self, argv, *, timeout, environment, input_bytes=None):
         arguments = argv[PREFIX:]
         self.calls.append(arguments)
@@ -147,6 +173,7 @@ class FakeDocker:
             "network": self._network,
             "inspect": self._inspect,
             "stop": self._stop,
+            "rm": self._remove,
         }[arguments[0]]
         output = handler(arguments)
         code = 1 if output is None else 0
@@ -301,31 +328,32 @@ class CatalogStopTests(unittest.TestCase):
 
     # Stopping --------------------------------------------------------------
 
-    def test_unused_slot_stops_and_keeps_containers_data_and_records(self):
+    def test_unused_slot_removes_its_containers_and_network_and_keeps_evidence(
+        self,
+    ):
         self.a_routed_catalog()
         records = {
             name: self.path("catalogs", OLD, name).read_bytes()
             for name in ("plan.json", "runtime.json")
         }
-        report = self.stop()
         old, network = self.ids[OLD], project(OLD) + "_search_backend"
+        network_id = self.docker.networks[network]["Id"]
+        report = self.stop()
         self.assertEqual(
             ("catalog_stopped", [old[role] for role in catalog_stop.ORDER]),
             (report["status"], report["stopped_container_ids"]),
         )
-        kept = report["kept"]
         self.assertEqual(
-            (
-                old,
-                self.docker.networks[network]["Id"],
-                project(OLD) + "-index",
-            ),
-            (kept["container_ids"], kept["network_id"], kept["volume"]),
+            {
+                "container_ids": [old[role] for role in catalog_stop.ORDER],
+                "network_id": network_id,
+            },
+            report["removed"],
         )
-        # Stopped, never removed; the routed slot keeps running.
+        self.assertEqual(project(OLD) + "-index", report["kept"]["volume"])
         self.assertEqual(set(self.ids[ROUTED].values()), self.docker.running())
-        self.assertLessEqual(set(old.values()), set(self.docker.containers))
-        self.assertIn(network, self.docker.networks)
+        self.assertTrue(set(old.values()).isdisjoint(self.docker.containers))
+        self.assertNotIn(network, self.docker.networks)
         for name, raw in records.items():
             self.assertEqual(
                 raw, self.path("catalogs", OLD, name).read_bytes()
@@ -367,7 +395,47 @@ class CatalogStopTests(unittest.TestCase):
                 ("runtime_recovery_project_unknown",), raised.exception.args
             )
             self.stop()
-            self.assertEqual([project(OLD)], host._inventory(docker, routed))
+            self.assertEqual([], host._inventory(docker, routed))
+
+    def test_retirement_resumes_after_partial_removal(self):
+        self.a_routed_catalog()
+        fess = self.ids[OLD]["fess-search"]
+        self.docker.fail_remove = fess
+        with self.assertRaisesRegex(
+            catalog_stop.CatalogStopError, "catalog_stop_failed"
+        ):
+            self.stop()
+        stopped = self.path("catalogs", OLD, "stopped.json")
+        before = stopped.read_bytes()
+        self.assertNotIn(
+            self.ids[OLD]["ollama-embedding"], self.docker.containers
+        )
+        self.docker.fail_remove = None
+        report = self.stop()
+        self.assertEqual([], report["stopped_container_ids"])
+        self.assertEqual(
+            [fess, self.ids[OLD]["opensearch-search"]],
+            report["removed"]["container_ids"],
+        )
+        self.assertEqual(before, stopped.read_bytes())
+
+    def test_legacy_stopped_slot_releases_its_network(self):
+        roles = self.slot(OLD)
+        for identifier in roles.values():
+            self.docker.containers[identifier]["status"] = "exited"
+        root = self.path("catalogs", OLD)
+        sealed = catalog_stop.Slot(
+            OLD,
+            json.loads((root / "plan.json").read_bytes()),
+            json.loads((root / "runtime.json").read_bytes()),
+        )
+        self.write("catalogs/" + OLD + "/stopped.json", sealed.record())
+        report = self.stop()
+        self.assertEqual([], report["stopped_container_ids"])
+        self.assertEqual(
+            sealed.runtime["network_id"], report["removed"]["network_id"]
+        )
+        self.assertNotIn(sealed.network, self.docker.networks)
 
     # Records that use the slot ----------------------------------------------
 

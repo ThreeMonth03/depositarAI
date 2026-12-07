@@ -23,6 +23,7 @@ from search.operations.deployment.images import build
 from search.operations.deployment.payload import admission, identity, restore
 from search.operations.deployment.payload.plan import BUILT_ROLES, IMAGE_ROLES
 from search.operations.shared import private_io
+from tests.unit.deployment.network_fixtures import NetworkCommands
 from tests.unit.deployment.payload import test_restore
 from tests.unit.deployment.payload.fixtures import record
 from tests.unit.operations.test_config import UUIDS
@@ -63,6 +64,7 @@ class FakeDaemon:
         self.product_ids = repeat("fixture-daemon")
         self.root = payload.root
         self.images = {}
+        self.pool = NetworkCommands()
         for identifier, raw in payload.docker.configs.items():
             value = json.loads(raw)
             self.images[identifier] = {
@@ -83,6 +85,9 @@ class FakeDaemon:
         self.calls.append(arguments)
         assert not list(Path(argv[4]).iterdir())
         assert "DOCKER_HOST" not in environment
+        pool_output = self.pool.call(arguments)
+        if pool_output is not None:
+            return subprocess.CompletedProcess(argv, 0, pool_output, b"")
         if arguments[:2] == ["image", "inspect"]:
             value = self.images.get(arguments[-1])
         elif arguments[:2] == ["info", "--format"]:
@@ -255,6 +260,7 @@ class RestoreAdmissionTests(PayloadCase):
         self.assertTrue(
             all(
                 argv[0] in {"info", "version", "compose", "image"}
+                or argv[:2] in (["network", "ls"], ["network", "inspect"])
                 for argv in self.daemon.calls
             )
         )

@@ -192,6 +192,7 @@ python3 -m unittest -v "${unittest_timing[@]}" \
   tests.unit.deployment.test_source_artifact \
   tests.unit.deployment.test_ci_gitleaks_install \
   tests.unit.deployment.test_composition \
+  tests.unit.deployment.test_network_pool \
   tests.unit.deployment.gpu.test_snapshot \
   tests.unit.deployment.gpu.test_collect \
   tests.unit.deployment.gpu.test_volumes \
@@ -253,6 +254,7 @@ python3 -m unittest -v "${unittest_timing[@]}" \
   tests.unit.deployment.payload.test_collect \
   tests.unit.operations.test_bounded_http \
   tests.integration.test_product_compose \
+  tests.integration.test_product_network_pool \
   tests.integration.test_model_cache \
   tests.integration.test_model_volume \
   tests.unit.operations.test_runtime_model_policy \

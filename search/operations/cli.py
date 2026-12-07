@@ -588,6 +588,12 @@ def _document_error_policy(owner):
         return enrichment.EnrichmentError, enrichment.ERROR_CODES
 
 
+def _network_pool_error_policy(_owner):
+    from search.operations.shared import network_pool
+
+    return network_pool.NetworkPoolError, network_pool.ERROR_CODES
+
+
 # The literal registry is authority for both owners and commands. Resolvers use
 # static imports; an exception's metadata can never select another module.
 _ERROR_POLICIES = {
@@ -625,6 +631,20 @@ _ERROR_POLICIES = {
     "search.operations.model_cache": (
         frozenset({"sync-model-cache"}),
         _model_error_policy,
+    ),
+    "search.operations.shared.network_pool": (
+        frozenset(
+            {
+                "start-index",
+                "stage-catalog",
+                "start-inference",
+                "start-release",
+                "activate-gateway",
+                "up-private",
+                "refresh-catalog",
+            }
+        ),
+        _network_pool_error_policy,
     ),
     "search.operations.deployment.teardown": (None, _teardown_error_policy),
     "search.operations.deployment.catalog_stop": (

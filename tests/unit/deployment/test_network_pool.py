@@ -1,0 +1,142 @@
+"""Allocation, capacity and failure diagnostics for product bridges."""
+
+from ipaddress import IPv4Network
+import os
+import unittest
+from unittest.mock import patch
+
+from search.operations import cli
+from search.operations.shared import network_pool
+from tests.unit.deployment.network_fixtures import NetworkCommands
+
+
+def network(name, *, subnet=None, external=False):
+    policy = {"name": name, "internal": True}
+    if external:
+        policy["external"] = True
+    if subnet:
+        policy["ipam"] = {"config": [{"subnet": subnet}]}
+    return policy
+
+
+def compose(**networks):
+    return {"name": "network-fixture", "networks": networks}
+
+
+class NetworkPoolTests(unittest.TestCase):
+    def setUp(self):
+        self.pool = "10.254.0.0/26"
+        environment = patch.dict(
+            os.environ, {network_pool.POOL_VARIABLE: self.pool}
+        )
+        environment.start()
+        self.addCleanup(environment.stop)
+        self.docker = NetworkCommands()
+
+    def test_fresh_roles_get_repeatable_distinct_addresses_in_the_pool(self):
+        plan = compose(
+            website=network("fixture_website"),
+            ranking=network("fixture_ranking"),
+            catalog=network("existing_catalog", external=True),
+        )
+        self.docker.add("unrelated", "10.254.0.16/28")
+        before = network_pool.capacity(self.docker.call)
+        snapshots = []
+        for _ in range(2):
+            with network_pool.provision(self.docker.call, plan):
+                pass
+            snapshots.append(dict(self.docker.rows))
+            for identifier, row in snapshots[-1].items():
+                if row["name"].startswith("fixture"):
+                    self.docker.call(["network", "rm", identifier])
+        self.assertEqual(snapshots[0], snapshots[1])
+        self.assertEqual(
+            {"fixture_website", "fixture_ranking", "unrelated"},
+            {row["name"] for row in snapshots[0].values()},
+        )
+        for row in snapshots[0].values():
+            subnet = IPv4Network(row["ipam"][0]["Subnet"])
+            self.assertEqual(28, subnet.prefixlen)
+            self.assertTrue(subnet.subnet_of(IPv4Network(self.pool)))
+        self.assertEqual(
+            before["docker_default"],
+            network_pool.capacity(self.docker.call)["docker_default"],
+        )
+
+    def test_pinned_overlap_and_name_conflict_refuse_before_creation(self):
+        self.docker.add("stranger", "10.254.0.16/28")
+        for spec in (
+            network("fixture", subnet="10.254.0.16/29"),
+            network("stranger"),
+        ):
+            with self.subTest(spec=spec):
+                with self.assertRaisesRegex(
+                    network_pool.NetworkPoolError, "^network_subnet_conflict$"
+                ):
+                    with network_pool.provision(
+                        self.docker.call, compose(owned=spec)
+                    ):
+                        self.fail("admitted conflicting network")
+                self.assertEqual(
+                    {"stranger"},
+                    {row["name"] for row in self.docker.rows.values()},
+                )
+
+    def test_exhausted_pool_never_leaves_a_partial_network(self):
+        self.docker.add("occupied", "10.254.0.0/27")
+        self.docker.add("other", "10.254.0.32/28")
+        with self.assertRaisesRegex(
+            network_pool.NetworkPoolError, "^network_pool_exhausted$"
+        ):
+            with network_pool.provision(
+                self.docker.call,
+                compose(first=network("first"), second=network("second")),
+            ):
+                self.fail("admitted exhausted pool")
+        self.assertEqual(2, len(self.docker.rows))
+
+    def test_concurrent_claim_is_closed_and_only_created_network_rolls_back(
+        self,
+    ):
+        def race(name, subnet):
+            if name == "second":
+                self.docker.add("other", subnet)
+
+        self.docker.fail_create = race
+        with self.assertRaises(network_pool.NetworkPoolError) as raised:
+            with network_pool.provision(
+                self.docker.call,
+                compose(first=network("first"), second=network("second")),
+            ):
+                self.fail("admitted a daemon race")
+        self.assertEqual(
+            "network_subnet_conflict",
+            cli._operator_error_code(raised.exception, "start-release"),
+        )
+        self.assertEqual(
+            {"other"}, {row["name"] for row in self.docker.rows.values()}
+        )
+
+    def test_capacity_counts_each_partially_occupied_block_once(self):
+        self.docker.defaults = [{"Base": "172.30.0.0/16", "Size": 20}]
+        for name, subnet in (
+            ("small", "172.30.0.0/28"),
+            ("same", "172.30.0.16/28"),
+            ("wide", "172.30.32.0/19"),
+            ("product", "10.254.0.4/30"),
+        ):
+            self.docker.add(name, subnet)
+        self.assertEqual(
+            {
+                "docker_default": {"total": 16, "remaining": 13},
+                "product": {"total": 4, "remaining": 3},
+            },
+            network_pool.capacity(self.docker.call),
+        )
+
+    def test_product_pool_must_be_disjoint_from_daemon_default_pool(self):
+        self.docker.defaults = [{"Base": self.pool, "Size": 28}]
+        with self.assertRaisesRegex(
+            network_pool.NetworkPoolError, "^network_pool_invalid$"
+        ):
+            network_pool.capacity(self.docker.call)

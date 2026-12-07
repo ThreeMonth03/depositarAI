@@ -20,6 +20,7 @@ from search.operations.deployment import composition, inference, runtime_docker
 from search.operations.deployment.images import build as image_build
 from search.operations.shared import private_io
 from search.operations.state import locked_state
+from tests.unit.deployment.network_fixtures import NetworkCommands
 from tests.unit.deployment.test_composition import UUIDS
 from tests.unit.deployment.images.fixtures import ImageStagingFixture
 from tests.unit.deployment.test_inference_runtime import snapshot
@@ -34,6 +35,7 @@ class FakeInferenceDocker:
         self.on_up = None
         self.up_failed = False
         self.on_inspect = None
+        self.pool = NetworkCommands()
         self.info = "linux"
         self.ollama = {
             "Id": "sha256:" + "9" * 64,
@@ -60,20 +62,14 @@ class FakeInferenceDocker:
         assert client.stat().st_mode & 0o777 == 0o700
         assert not list(client.iterdir())
         arguments = argv[5:]
+        pool_output = self.pool.call(arguments)
+        if pool_output is not None:
+            return subprocess.CompletedProcess(argv, 0, pool_output, b"")
         value = b""
         if arguments[0] == "info":
             value = json.dumps(self.info)
         elif arguments[:2] == ["image", "inspect"]:
-            reference = arguments[-1]
-            if reference in {composition.OLLAMA_IMAGE, self.ollama["Id"]}:
-                image = self.ollama
-            else:
-                image = self.fixture.docker.images["reranker"]
-                assert reference in {
-                    image["Id"],
-                    image_build.TAGS["reranker"] + self.fixture.revision,
-                }
-            value = json.dumps(image)
+            value = json.dumps(self.image(arguments[-1]))
         elif arguments[0] == "ps":
             value = "".join(row["Id"] + "\n" for row in self.containers)
         elif arguments[:2] == ["network", "ls"]:
@@ -92,6 +88,16 @@ class FakeInferenceDocker:
         else:
             raise AssertionError(arguments)
         return subprocess.CompletedProcess(argv, 0, value, b"")
+
+    def image(self, reference):
+        if reference in {composition.OLLAMA_IMAGE, self.ollama["Id"]}:
+            return self.ollama
+        image = self.fixture.docker.images["reranker"]
+        assert reference in {
+            image["Id"],
+            image_build.TAGS["reranker"] + self.fixture.revision,
+        }
+        return image
 
     def compose_call(self, argv, arguments):
         path = Path(arguments[arguments.index("--file") + 1])
@@ -135,7 +141,7 @@ class ProjectDocker(FakeInferenceDocker):
 
     def __call__(self, argv, *, timeout, environment):
         arguments = argv[5:]
-        if arguments[0] != "ps" and arguments[:2] != ["network", "ls"]:
+        if arguments[0] != "ps" and "--filter" not in arguments:
             return super().__call__(
                 argv, timeout=timeout, environment=environment
             )

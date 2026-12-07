@@ -38,6 +38,23 @@ python3 scripts/depositarai.py --config "$product_config" doctor --deep
 建議將 state 放在本機持久儲存，避免網路延遲或中斷拖慢操作，以及遇到檔案鎖定
 或收據寫入失敗。
 
+### Docker 網段容量
+
+新建的 catalog、inference、release、session store 和 gateway 私有 bridge 從產品
+位址池分配 /28。需要自訂時，在啟動產品 CLI 或執行 `doctor` 的環境設定
+`DEPOSITARAI_NETWORK_POOL`，使用一段 /16 至 /28 的私有 IPv4 CIDR。應預留一段
+獨立的主機路由範圍，與 Docker 的預設池及公開入口預留的固定網段分開。gateway
+已設定的固定 ingress 仍使用原設定。分配順序由 bridge 名稱與當下占用量決定。
+已有的 bridge 保留原網段，直至正常退役。
+
+`doctor` 的 `network_pools` 列出 `docker_default` 和 `product` 的
+`total`、`remaining`。數字來自 Docker 回報的位址池與現有 IPv4 網路，未計入 Docker
+可能因主機路由而略過的網段。剩下四段以內會出現 `network_pool_low_capacity` 警告。
+新建 bridge 時，固定網段重疊或名稱已被占用會回報 `network_subnet_conflict`，
+可選網段耗盡會回報 `network_pool_exhausted`。設定與 Docker 預設池有重疊時回報
+`network_pool_invalid`。Docker 無法提供網路清單時回報 `network_pool_inventory_failed`，
+其他建立錯誤回報 `network_create_failed`。使用正常退役流程釋放已不用的 bridge。
+
 ### 預先同步到本機 Docker volume（網站繼續服務）
 
 當操作帳號可寫的目錄都在 NFS 時，讓同一台主機的 Docker daemon 把模型快取
@@ -621,8 +638,9 @@ origin 的封存、執行中的容器及網路須相符。已支援辦公室 mTL
 
   slot 名稱是 `state_root` 下 `catalogs/` 的目錄名；`status` 的 `catalog_slots` 列出
   全部 slot 與已停止的 slot。仍被路由中或待命的版本、任何 release 或候選紀錄使用的
-  slot，命令在改動前拒絕。它只停止容器，容器、網路、索引資料與 slot 紀錄都保留，
-  重複執行是安全的；目前沒有重新啟用的命令，回到舊配方的命令會因容器未執行而拒絕。
+  slot，命令在改動前拒絕。停止後會移除該 slot 的容器與專用 bridge，保留索引和
+  slot 紀錄。已驗證並記錄停止的 slot 可以重複執行以完成移除。現有流程會拒絕
+  重新啟動已停止的 slot。
   沒有停止的舊 slot 會在主機重開後被 Docker 帶起來，讓 `recover-runtime` 拒絕。
   拒絕代碼見
   [停止舊 catalog slot](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PRODUCT_LIFECYCLE.md#停止舊-catalog-slot)。

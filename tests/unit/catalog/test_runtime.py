@@ -29,6 +29,7 @@ from search.operations.catalog.policy import (
     validate_runtime,
 )
 from search.operations.config import ModelDigests, model_volume_name
+from tests.unit.deployment.network_fixtures import NetworkCommands
 from tests.unit.catalog import test_backend as backend_fixture
 from tests.unit.catalog.volume_fixtures import (
     VolumeDocker,
@@ -51,6 +52,7 @@ class CatalogRuntimeTests(unittest.TestCase):
             self.seal_index_candidate()
 
     def prepare_backend(self):
+        self.pool = NetworkCommands()
         self.fixture = backend_fixture.CatalogBackendTests()
         self.fixture.setUp()
         self.addCleanup(self.fixture.doCleanups)
@@ -192,6 +194,9 @@ class CatalogRuntimeTests(unittest.TestCase):
         if argv[0] == "git":
             return self.git_command(argv, timeout)
         self.assertEqual("docker", argv[0])
+        pool_output = self.pool.call(argv[1:])
+        if pool_output is not None:
+            return self.completed(argv, pool_output)
         # Two-word subcommands never share argv[1] with a one-word family,
         # so lookup order cannot change which fake handles a command.
         handler = self.docker_commands.get(

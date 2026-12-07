@@ -18,6 +18,7 @@ from search.operations.catalog.policy import (
     SERVICES,
     RuntimeError as RuntimeError,
 )
+from search.operations.shared import network_pool
 
 
 def _build_services(context):
@@ -288,7 +289,14 @@ def _start_services(context, plan, identity, images, staged):
         context
     )  # Repeat immutable ID/source proof immediately before startup.
     volumes.ensure(context)
-    _compose_up(context)
+
+    def docker_call(arguments):
+        return commands.command_output(
+            context["runner"], ["docker", *arguments]
+        )
+
+    with network_pool.provision(docker_call, context["compose"]):
+        _compose_up(context)
     images = execution.load_images(
         context
     )  # Startup cannot silently accept retagged/replaced images.

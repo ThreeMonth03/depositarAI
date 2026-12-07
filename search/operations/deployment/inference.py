@@ -34,7 +34,7 @@ from search.operations.deployment.images import build as image_build
 from search.operations.deployment.runtime_docker import (
     InferenceError,
 )
-from search.operations.shared import private_io
+from search.operations.shared import network_pool, private_io
 from search.operations.shared import phase_timer
 from search.operations.shared.source_identity import require_clean_revision
 from search.operations.state import StateStore
@@ -717,21 +717,22 @@ def _start_compose(
         raise InferenceError("inference_legacy_runtime_not_adopted")
     private_io.verify_directory(parent_fd, parent)
     private_io.verify_directory(slot_fd, slot)
-    docker.call(
-        [
-            *prefix,
-            "up",
-            "--detach",
-            "--no-build",
-            "--pull",
-            "never",
-            "--wait",
-            "--wait-timeout",
-            "600",
-            *sorted(inference_runtime.SERVICES),
-        ],
-        timeout=660,
-    )
+    with network_pool.provision(docker.call, compose):
+        docker.call(
+            [
+                *prefix,
+                "up",
+                "--detach",
+                "--no-build",
+                "--pull",
+                "never",
+                "--wait",
+                "--wait-timeout",
+                "600",
+                *sorted(inference_runtime.SERVICES),
+            ],
+            timeout=660,
+        )
 
 
 def _publish_inference(
@@ -981,7 +982,12 @@ def start_private_inference(
         subprocess.SubprocessError,
     ) as error:
         if isinstance(
-            error, (InferenceError, inference_runtime.InferenceRuntimeError)
+            error,
+            (
+                InferenceError,
+                inference_runtime.InferenceRuntimeError,
+                network_pool.NetworkPoolError,
+            ),
         ):
             raise
         raise InferenceError("inference_operation_failed") from None
