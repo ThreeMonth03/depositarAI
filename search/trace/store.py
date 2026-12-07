@@ -267,19 +267,23 @@ class TraceStore:
                     max_bytes=files.MANIFEST_BYTES,
                 )
 
-    def _events(self, fd, identifier, owned):
+    def _events(self, fd, identifier, owned, event_validator=validate_event):
         events = []
         for name in sorted(owned):
             if name in {"manifest.json", ".unsealed.json"}:
                 continue
-            events.append(self._event_file(fd, identifier, name))
+            events.append(
+                self._event_file(fd, identifier, name, event_validator)
+            )
         return events
 
-    def _event_file(self, fd, identifier, name):
+    def _event_file(
+        self, fd, identifier, name, event_validator=validate_event
+    ):
         raw = private_io.read_file(
             fd, name, mode=0o600, max_bytes=self.limits.max_event_bytes
         )
-        event = validate_event(strict_json(raw))
+        event = event_validator(strict_json(raw))
         if (
             event["test_session_id"] != identifier
             or name != f"turn-{event['turn']:03d}.json"
@@ -287,12 +291,12 @@ class TraceStore:
             raise ValueError("trace_event_identity_invalid")
         return event
 
-    def export(self, identifier):
+    def export(self, identifier, *, event_validator=validate_event):
         """Read raw turns, retaining explicit gaps without truncation."""
         files.session_id(identifier)
         with self._root() as root, files.child(root, identifier) as fd:
             manifest, owned = self._read(fd, identifier)
-            events = self._events(fd, identifier, owned)
+            events = self._events(fd, identifier, owned, event_validator)
             actual = [event["turn"] for event in events]
             complete = (
                 manifest["sealed"]
