@@ -30,6 +30,8 @@ from . import traces
 
 
 ROOT = Path(__file__).resolve().parents[4]
+CHECK_SCHEMA_VERSION = 3
+MAX_HOMEPAGE_ASSETS = 8
 HEX40 = re.compile(r"[0-9a-f]{40}\Z")
 HEX64 = re.compile(r"[0-9a-f]{64}\Z")
 IMAGE = re.compile(r"sha256:[0-9a-f]{64}\Z")
@@ -66,7 +68,8 @@ def load_config(path):
     )
     _require(type(value) is dict and set(value) == FIELDS, "config_invalid")
     _require(
-        type(value["schema_version"]) is int and value["schema_version"] == 3,
+        type(value["schema_version"]) is int
+        and value["schema_version"] == CHECK_SCHEMA_VERSION,
         "config_invalid",
     )
     _require(
@@ -505,7 +508,7 @@ def _homepage(composition):
     parser = _Assets()
     parser.feed(get("/", 128 * 1024).decode("utf-8"))
     _require(
-        1 <= len(parser.paths) <= 8
+        1 <= len(parser.paths) <= MAX_HOMEPAGE_ASSETS
         and any(p.endswith(".js") for p in parser.paths),
         "website_invalid",
     )

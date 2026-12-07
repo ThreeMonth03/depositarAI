@@ -55,9 +55,9 @@ operator source 的 revision 可以與現役前端不同；受檢版本與 image
 | Wrapper 退出 0，但沒有新檢查完成 | 可能因鎖已占用而略過 | 查既有執行與最近結果；不能送出健康 heartbeat |
 | `last-run.json` 沒有 `output_sha256`，或與 `last-check.json` 的 SHA-256 不符 | 未確認：舊版收據、更新中或曾中斷，不能視為完整成功 | 保留原檔與時間，核對該次執行，不拿舊成功補齊 |
 
-`last-check.json` 先替換，`last-run.json` 隨後替換，兩檔不是原子配對，也沒有共同 run ID。
-`last-run.json` 另記錄該次輸出的 `output_sha256`（由私有暫存輸出計算，並在輸出已就位後才
-發布），讀者可據此確認收據對應的是哪一份位元組。不能只靠檔名與退出碼 0，認定讀到的是同一次成功。
+`last-check.json` 先替換，`last-run.json` 隨後替換。`last-run.json` 記錄該次完成的
+`run_id`、單調遞增的 `run_sequence` 與私有輸出的 `output_sha256`。讀者以摘要核對輸出
+位元組，以序號判斷各次完成的順序，包括同一秒內完成的檢查。
 鎖占用時 wrapper 直接退出 0，不跑 checker、不更新結果；這也不是一次成功檢查。
 systemd timer 為 active 或歷史 `Result=success` 同樣不足以證明目前健康。
 Checker 已非零退出時，後續結果寫入失敗仍保留原退出碼，不一定會看到 74。
@@ -172,9 +172,14 @@ wrapper 使用 `umask 077` 與非阻塞 `flock`（fd 9）避免重疊。每次 c
 逾時先送 TERM，另給 10 秒後才強制結束。正常逾時退出碼為 124；若必須強制 KILL，可能是 137，
 會保留實際非零退出碼。stdout／stderr 僅存私有暫存檔，完成後以同目錄 `mv` 取代
 `last-check.json`；輸出就位後，另一份原子更新的 `last-run.json` 才記錄 UTC `checked_at`、
-`exit_code` 與該輸出的 `output_sha256`。
+`exit_code`、該輸出的 `output_sha256`、Linux 產生的 `run_id`、`run_sequence` 與
+`run_epoch`。wrapper 在既有鎖內配置序號，先更新私有的 `.run-sequence` 再發布新配對。
+計數或收據缺檔、內容無效或版本不符時，由有效的一份續接原本的序號與 `run_epoch`。
+既有純數字計數與無版本收據的序號會接續，`run_epoch` 記為 `null`。兩份都無法提供序號時，
+從 1 開始並寫入新的 `run_epoch`。發布失敗可能留下序號間隔。
+重新啟動時保留整個監控目錄，更新時讓 wrapper 與觀察器使用相同的收據契約。
 兩份檔案分開更新，檢查途中或寫入失敗時可能暫時不同步，此時摘要不符即為未確認。
-兩個正式檔名都以 `mv -fT --` 當成檔案路徑目標；若該名稱已是目錄，`mv` 失敗（成功的 checker
+兩個正式檔名都以 `mv -fT --` 當成檔案路徑目標；若該名稱已是目錄，發布失敗（成功的 checker
 得 74，非零 checker 碼保留），不會把暫存檔移進目錄，也不發布新收據。須由操作者查明該目錄，不要讓 wrapper 代為刪除。
 wrapper 退出時清除自己的暫存檔。
 `last-check.json` 保留原始輸出；逾時或程序異常時可能是空檔或不完整 JSON，不能只靠它解析健康。
@@ -195,7 +200,7 @@ crontab -l > "$cron_backup"
 ```
 
 再以 `crontab -l` 確認只新增一次。wrapper 已將其他 stdout／stderr 丟棄以避免 cron 寄信，
-只透過 `logger` 寫固定摘要與退出碼，不把 checker 輸出、環境變數或私有路徑送入系統日誌。
+只透過 `logger` 寫固定摘要、退出碼及收據替換訊息；checker 輸出、環境變數及私有路徑留在主機私有範圍。
 這不是外部通知通道。
 
 等下一個五分鐘刻度後驗證：
@@ -279,6 +284,68 @@ systemctl --user list-timers --all depositarai-frontend-check.timer
 timer 在 user manager 啟動約兩分鐘後可執行，之後約每五分鐘一次，另有最多 30 秒的隨機延遲。
 若第一次啟用時啟動時間已經過去，可能立即執行。相同 service 尚未結束時不會疊加新實例；
 service 的 120 秒時限限制這次檢查，逾時屬失敗，不代表應重新啟動應用服務。
+
+## 告警狀態與事件欄位
+
+[`observe_cron`](../../search/operations/deployment/frontend/alert.py) 接收同一次擷取的
+`last-run.json` 與 `last-check.json` 位元組，缺檔傳入 `None`。呼叫端提供帶時區的觀察
+時間、正整數秒數 TTL、該監控對象專用的本機 0700 狀態目錄，以及 sink。觀察點負責驗證
+收據與輸出的來源。讀取正在更新的 cron 檔案時，`retry_snapshot` 須能有界地重新擷取兩檔。
+遇到缺檔或摘要不符時，每隔 50 毫秒重讀，最多兩次。重讀後仍缺檔或摘要不符會開啟故障。
+已確認完整或離線的快照可直接傳入。前端與 API revision 分別透過
+`verified_revisions` 提供，值取自獨立驗證的部署身分。
+
+| 判讀 | 狀態轉移 |
+| --- | --- |
+| `heartbeat_missing`、`heartbeat_invalid`、`digest_mismatch` | 缺少檔案、收據不合法或摘要不配對，開啟一次故障 |
+| `stale` | 自完成時間起已達 TTL，開啟一次故障 |
+| `checker_failed`、`checker_output_invalid` | 新配對的非零退出，或退出 0 但未符合成功契約，開啟一次故障 |
+| `lock_skipped` | 已另行確認當次鎖略過，且仍有新鮮配對。保留現有故障狀態 |
+| `awaiting_update` | 已判讀該次完成、已經收到更高序號、該次成功曾在鎖略過時看到，或已無法確認新舊順序。保留現有故障狀態 |
+| `ok` | 新鮮配對的 checker 成功結果符合現行 schema、對話契約、首頁、資產與 TLS 身分驗證。有進行中的故障時發出一次恢復 |
+
+Cron 鎖略過沒有新的收據或日誌。呼叫端只有在另知該次略過時才傳入
+`lock_skipped=True`。先判斷缺檔、摘要與過期，避免略過掩蓋失聯。
+在略過時看到的失敗收據，之後正常讀到仍可判為故障。
+收據在相同 `run_epoch` 內依序號判讀，UTC 完成時間用於 TTL。尚未收到有序號的收據時，舊收據沿用
+完成時間與執行識別，恢復須有較晚的完成時間。觀察點記住序號後，缺少序號的收據仍可
+報告故障，但無法解除告警。
+計數與收據序號同時遺失時，cron 仍可發布新配對。已記住序號的觀察點看到新的
+`run_epoch` 後會保留已開啟的告警，等待操作者驗證新來源並建立獨立的觀察器狀態目錄。
+一次故障持續期間只發首個事件，即使原因改變也沿用同一次故障。收到較新的成功證據後，
+下一次故障可再次告警。CPU 範例使用 900 秒 TTL。
+
+事件與 INFO 日誌共用下列 JSON 欄位。失敗與過期時，服務與版本欄位為 `unknown`。
+
+| 欄位 | 內容 |
+| --- | --- |
+| `schema_version`, `event_id` | 事件版本 `1` 與穩定的事件 ID |
+| `kind`, `status` | `fault` 與故障原因，或 `recovered` 與 `ok` |
+| `observed_at`, `checked_at`, `exit_code` | UTC 觀察時間、已配對收據的 UTC 完成時間與退出碼。後兩項缺觀測為 `null` |
+| `frontend_revision`, `api_revision` | 與對應已驗證部署 revision 相同的完整 Git revision，其餘為 `unknown`。重送時再次比對 |
+| `frontend`, `upstream_tls` | 首頁與上游 TLS 版本身分據 checker 對應證據標為 `ok` 或 `unknown` |
+| `gpu`, `storage` | 此 checker 未觀測，固定為 `unknown` |
+
+私有 `alert-state.json` 與 `alert-state-backup.json`（皆為 0600）各保存最近的執行順序、
+判讀狀態、故障與待交付事件。目錄鎖協調同時執行的程序，主檔與副本都使用原子取代。
+主檔缺檔或內容無效時使用有效的副本。主檔有效時由主檔重建受損的副本。兩份都就緒後才送出事件，
+sink 成功返回後才清除待交付事件。若偵測到毀損且無有效副本，觀察器須重新建立觀察基準後
+才能採用成功結果。兩份都遺失時，先前的判讀與事件 ID 已無法還原。
+若在送出後、確認前中斷，下一次呼叫先以同一事件 ID 重送，再以時序判斷是否接納新觀察。
+sink 依 ID 去重。CPU fixture 使用記憶體 mock sink。
+
+| 持久化檔案 | 缺檔或內容無效時的行為 |
+| --- | --- |
+| `last-check.json` | 用新 checker 輸出替換。觀察器在新配對發布前依缺檔、摘要和成功契約判讀 |
+| `last-run.json` | 可由計數檔取得下一序號並發布含新摘要的收據 |
+| `.run-sequence` | 可由最近的有效收據重建計數 |
+| `alert-state.json` | 從副本還原告警、已判讀的執行與待送事件 |
+| `alert-state-backup.json` | 從主檔重建同一份狀態 |
+
+首次建立或因缺檔、格式及版本問題重建資料時，每個檔案各記一筆
+`frontend_monitor_reset file=<檔名> reason=<missing|invalid|version>`。序號用盡時原因為
+`exhausted`。日誌只使用固定檔名與原因。`.check.lock` 僅供 `flock` 使用，無內容契約。
+checker 的設定另由 checker 驗證，必須有效才能完成成功檢查。
 
 ## 外部告警與失聯
 
