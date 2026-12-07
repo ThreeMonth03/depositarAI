@@ -1,6 +1,7 @@
 """Evaluate cron snapshots and publish sanitized frontend alert transitions."""
 
 from collections.abc import Callable, Mapping
+from contextlib import suppress
 from dataclasses import asdict, dataclass, fields
 from datetime import datetime, timedelta, timezone
 import fcntl
@@ -502,19 +503,49 @@ def _read_state(fd):
     return copies[0] or copies[1] or _State(ordering_lost=damaged)
 
 
-def _write_state(fd, state):
-    encoded = private_io.canonical(asdict(state))
-    # The primary is the commit point. Delivery starts once both copies are
-    # durable, so either surviving copy can replay the same pending event ID.
-    for name in reversed(_STATE_FILES):
+def _write_state_file(fd, name, encoded):
+    try:
         private_io.write_file(
             fd,
             name,
             encoded,
             replace=True,
-            replace_invalid_size=True,
             max_bytes=_STATE_LIMIT,
         )
+    except ValueError as error:
+        if str(error) != "private_io_file_size_invalid":
+            raise
+        _repair_state_file(fd, name, encoded)
+
+
+def _repair_state_file(fd, name, encoded):
+    # The strict writer already verified the record bytes and target safety.
+    # Replace the invalid-sized file atomically while holding the alert lock.
+    temporary = ".alert-repair-" + uuid4().hex
+    descriptor = os.open(
+        temporary,
+        os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+        0o600,
+        dir_fd=fd,
+    )
+    try:
+        with os.fdopen(descriptor, "wb") as stream:
+            stream.write(encoded)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, name, src_dir_fd=fd, dst_dir_fd=fd)
+        os.fsync(fd)
+    finally:
+        with suppress(FileNotFoundError):
+            os.unlink(temporary, dir_fd=fd)
+
+
+def _write_state(fd, state):
+    encoded = private_io.canonical(asdict(state))
+    # The primary is the commit point. Delivery starts once both copies are
+    # durable, so either surviving copy can replay the same pending event ID.
+    for name in reversed(_STATE_FILES):
+        _write_state_file(fd, name, encoded)
 
 
 def _deliver_pending(fd, state, sink, verified_revisions):

@@ -9,7 +9,6 @@ started.
 
 from __future__ import annotations
 
-import ast
 import hashlib
 import os
 from pathlib import Path
@@ -59,6 +58,7 @@ BUILD_FILES = (
     "deploy/docker/opensearch/.dockerignore",
     "deploy/docker/opensearch/opensearch_healthcheck.py",
 )
+
 # These bytes determine the persisted documents, chunks, vectors, projection
 # and access policy. App/UI/gateway commits do not change this recipe. Keep the
 # original catalog revision on plans, images and journals when reusing data.
@@ -96,6 +96,9 @@ DATA_FILES = (
     "search/catalog_admin.py",
     "search/vector_journal.py",
     "search/operations/shared/private_io.py",
+    "search/operations/metadata/source.py",
+    "search/operations/metadata/storage.py",
+    "search/operations/catalog/backend.py",
     "search/operations/catalog/administration.py",
     "search/operations/catalog/vectors.py",
     "search/catalog/embedding.py",
@@ -127,22 +130,6 @@ MAX_SECURITY_BYTES = 64 * 1024
 
 class IncompatibleCatalog(commands.BackendError):
     """An intact catalog belongs to a different data recipe: a cache miss."""
-
-
-def _recipe_source(relative, raw):
-    # Vector orchestration may improve without changing any generated data.
-    # _recipe contains its complete fixed profile; its external dependencies
-    # (Compose and embedding identity) are separately sealed in this closure.
-    if relative != "search/operations/catalog/vectors.py":
-        return raw
-    functions = [
-        node
-        for node in ast.parse(raw).body
-        if isinstance(node, ast.FunctionDef) and node.name == "_recipe"
-    ]
-    if len(functions) != 1:
-        raise commands.BackendError("catalog vector recipe source is invalid")
-    return ast.dump(functions[0], include_attributes=False).encode("utf-8")
 
 
 def validate_compatibility(plan, *, repo_root, revision, runner=None):
@@ -204,16 +191,15 @@ def validate_compatibility(plan, *, repo_root, revision, runner=None):
             runner,
             ["git", "-C", str(repo_root), "show", origin + ":" + relative],
         ).encode("utf-8")
-        compared = _recipe_source(relative, committed)
-        if _recipe_source(relative, original) != compared:
+        if original != committed:
             raise IncompatibleCatalog(
                 "catalog data recipe changed; rebuild required"
             )
         inputs.append(
             {
                 "path": relative,
-                "mode": "bytes" if compared is committed else "recipe-ast",
-                "sha256": hashlib.sha256(compared).hexdigest(),
+                "mode": "bytes",
+                "sha256": hashlib.sha256(committed).hexdigest(),
             }
         )
     return {"from_revision": origin, "to_revision": revision, "inputs": inputs}

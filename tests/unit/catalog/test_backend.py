@@ -9,6 +9,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import unittest
@@ -30,6 +31,10 @@ from tests.unit.operations.test_metadata_sync import dataset
 ROOT = Path(__file__).resolve().parents[3]
 REVISION = "a" * 40
 HASH_IMAGE_ID = "sha256:" + "c" * 64
+RECEIPT_WRITE_REVISIONS = (
+    "1c17aed5fff5dee19c76aa952519f11d34a70f37",
+    "cbc99f97187bd7aefddff59db24fa67f1525cc2d",
+)
 
 
 def adapted_config(data_root, project):
@@ -646,7 +651,10 @@ class CatalogBackendTests(unittest.TestCase):
             "search/catalog/embedding.py",
             "search/operations/catalog/projection.py",
             "search/operations/catalog/administration.py",
+            "search/operations/catalog/backend.py",
+            "search/operations/metadata/storage.py",
             "deploy/docker/fess/Dockerfile",
+            "deploy/compose/compose.catalog.yaml",
         ):
             with self.subTest(relative=relative):
                 # Restore a new empty state root for each independent recipe.
@@ -677,24 +685,19 @@ class CatalogBackendTests(unittest.TestCase):
             result, self.prepare(revision="b" * 40, catalog_revision=REVISION)
         )
 
-    def test_changed_vector_profile_misses_while_orchestration_change_reuses(
-        self,
-    ):
-        first = self.prepare()
-        self.complete_hint(first)
+    def test_vector_source_comment_change_requires_rebuild(self):
         relative = "search/operations/catalog/vectors.py"
         original = (ROOT / relative).read_text()
-        self.original_sources[(REVISION, relative)] = original.replace(
-            '"work_seconds": 1200', '"work_seconds": 900'
+        self.original_sources[(REVISION, relative)] = (
+            original + "\n# Vector orchestration comment\n"
         )
         with self.assertRaises(backend.IncompatibleCatalog):
             backend.validate_compatibility(
-                first, repo_root=ROOT, revision="b" * 40, runner=self.runner
+                {"revision": REVISION},
+                repo_root=ROOT,
+                revision="b" * 40,
+                runner=self.runner,
             )
-        self.original_sources[(REVISION, relative)] = (
-            original + "\n# host optimization\n"
-        )
-        self.assertEqual(first, self.prepare(revision="b" * 40))
 
     def test_compatibility_returns_the_compared_inputs(self):
         first = self.prepare()
@@ -721,17 +724,116 @@ class CatalogBackendTests(unittest.TestCase):
             ),
             [row["path"] for row in proof["inputs"]],
         )
-        vectors = "search/operations/catalog/vectors.py"
-        self.assertEqual("recipe-ast", inputs[vectors]["mode"])
-        self.assertEqual(
-            {"bytes"},
-            {row["mode"] for path, row in inputs.items() if path != vectors},
-        )
+        self.assertEqual({"bytes"}, {row["mode"] for row in inputs.values()})
         bundle = "search/catalog/bundle.py"
         self.assertEqual(
             hashlib.sha256((ROOT / bundle).read_bytes()).hexdigest(),
             inputs[bundle]["sha256"],
         )
+
+    def compare_private_io(self, original, current):
+        relative = "search/operations/shared/private_io.py"
+        revision = "b" * 40
+        source = self.root / relative
+        source.parent.mkdir(parents=True, exist_ok=True)
+        source.write_bytes(current)
+        self.original_sources[(REVISION, relative)] = original.decode()
+        self.original_sources[(revision, relative)] = current.decode()
+        with patch.multiple(
+            backend, STAGED_FILES=(), BUILD_FILES=(), DATA_FILES=(relative,)
+        ):
+            return backend.validate_compatibility(
+                {"revision": REVISION},
+                repo_root=self.root,
+                revision=revision,
+                runner=self.runner,
+            )
+
+    def test_historical_receipt_option_change_requires_rebuild(self):
+        fixtures = Path(__file__).with_name("fixtures") / "private-io"
+        original, current = (
+            (fixtures / (revision + ".blob")).read_bytes()
+            for revision in RECEIPT_WRITE_REVISIONS
+        )
+        with self.assertRaises(backend.IncompatibleCatalog):
+            self.compare_private_io(original, current)
+
+    def test_compose_serialization_change_requires_rebuild(self):
+        relative = "search/operations/metadata/source.py"
+        original = (ROOT / relative).read_text()
+        changed = original.replace("sort_keys=True", "sort_keys=False", 1)
+        self.assertNotEqual(original, changed)
+        self.original_sources[(REVISION, relative)] = changed
+        with self.assertRaises(backend.IncompatibleCatalog):
+            backend.validate_compatibility(
+                {"revision": REVISION},
+                repo_root=ROOT,
+                revision="b" * 40,
+                runner=self.runner,
+            )
+
+    def test_git_blob_comparison_preserves_line_endings(self):
+        relative = "recipe.py"
+        source = self.root / relative
+
+        def git(*arguments):
+            return subprocess.check_output(
+                [
+                    "git",
+                    "-c",
+                    "user.name=Fixture",
+                    "-c",
+                    "user.email=fixture@example.test",
+                    "-c",
+                    "core.autocrlf=false",
+                    *arguments,
+                ],
+                cwd=self.root,
+                stderr=subprocess.PIPE,
+            )
+
+        git("init", "--quiet")
+        revisions = []
+        for raw in (b"x = 1\r\n", b"x = 1\n"):
+            source.write_bytes(raw)
+            git("add", "--", relative)
+            git("commit", "--quiet", "-m", "Recipe fixture")
+            revisions.append(git("rev-parse", "HEAD").decode().strip())
+
+        with (
+            patch.multiple(
+                backend,
+                STAGED_FILES=(),
+                BUILD_FILES=(),
+                DATA_FILES=(relative,),
+            ),
+            self.assertRaises(backend.IncompatibleCatalog),
+        ):
+            backend.validate_compatibility(
+                {"revision": revisions[0]},
+                repo_root=self.root,
+                revision=revisions[1],
+            )
+
+    def test_compatibility_documentation_covers_every_recipe_input(self):
+        guide = ROOT / "docs/development/PRODUCT_LIFECYCLE.md"
+        _, section = guide.read_text(encoding="utf-8").split(
+            "#### Catalog 配方輸入\n", 1
+        )
+        tables = re.findall(
+            r"(?m)^##### `([A-Z_]+)`\n[^#]*?\n((?:^\|[^\n]+\n)+)",
+            section,
+        )
+        names = ("STAGED_FILES", "BUILD_FILES", "DATA_FILES")
+        self.assertCountEqual(names, [name for name, _ in tables])
+        for name, table in tables:
+            with self.subTest(group=name):
+                inputs = []
+                for row in table.splitlines()[2:]:
+                    match = re.fullmatch(r"\| `([^`]+)` \| (\S[^|]*) \|", row)
+                    self.assertIsNotNone(match, row)
+                    inputs.append(match[1])
+                self.assertCountEqual(getattr(backend, name), inputs)
 
     def test_bundle_builder_sources_are_compatibility_inputs(self):
         # A reused staged bundle is only valid while its builder is unchanged.

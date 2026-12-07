@@ -207,6 +207,27 @@ class PrivateIOTests(unittest.TestCase):
             self.write("replace.json", {"value": 2}, replace=True)
         self.assertEqual(b'{"value":1}\n', target.read_bytes())
 
+    def test_raw_writer_has_no_size_repair_option(self):
+        target = self.private_file("empty.json", b"")
+        with self.assertRaises(TypeError):
+            io.write_file(
+                self.fd,
+                target.name,
+                b"replacement",
+                replace=True,
+                replace_invalid_size=True,
+                max_bytes=256,
+            )
+        with self.assertRaisesRegex(ValueError, "file_size_invalid"):
+            io.write_file(
+                self.fd,
+                target.name,
+                b"replacement",
+                replace=True,
+                max_bytes=256,
+            )
+        self.assertEqual(b"", target.read_bytes())
+
     def test_write_size_is_checked_before_publishing(self):
         with self.assertRaisesRegex(ValueError, "size"):
             self.write("large.json", {"value": "x" * 300})
