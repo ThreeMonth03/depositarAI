@@ -9,9 +9,21 @@ export type FormatCondition = {
 // Literal file-name extensions: lowercase, without the leading dot, matched
 // exactly ("csv.gz" is one value). Same group semantics as formats.
 export type ExtensionCondition = FormatCondition;
-export type ConditionField = "time" | "formats" | "extensions";
+export const catalogFields = ["publisher", "data_type", "language"] as const;
+export type CatalogField = (typeof catalogFields)[number];
+type CatalogConditions = Partial<
+  Record<CatalogField, (FormatCondition & { mode: "any" }) | null>
+>;
+export type CatalogFacets = Partial<
+  Record<CatalogField, { value: string; count: number }[]>
+>;
+export type ConditionField = "time" | "formats" | "extensions" | CatalogField;
+
+export function isConditionField(value: string): value is ConditionField {
+  return ["time", "formats", "extensions", ...catalogFields].includes(value);
+}
 export type ConditionPart = "match" | "unknown";
-export type SearchState = {
+export type SearchState = CatalogConditions & {
   topic: string;
   time: { start: string | null; end: string | null } | null;
   formats: FormatCondition | null;
@@ -49,7 +61,7 @@ export type Card = {
   condition_parts: Partial<Record<ConditionField, ConditionPart>>;
   metadata_modified?: string;
 };
-export type SearchConditions = {
+export type SearchConditions = CatalogConditions & {
   time: {
     start: string | null;
     end: string | null;
@@ -73,6 +85,7 @@ export type TurnResult = {
   condition_warning?: string;
   search: null | {
     cards: Card[];
+    facets?: CatalogFacets;
     warnings: string[];
     data_version?: string;
     parsed_conditions?: SearchConditions;
@@ -146,12 +159,14 @@ const conditionGroups = [
   "extensions_exclude",
 ] as const;
 
-export type ConditionGroup = (typeof conditionGroups)[number];
+export type CatalogGroup = `${CatalogField}_${"include" | "exclude"}`;
+export type ConditionGroup = (typeof conditionGroups)[number] | CatalogGroup;
 export type ConditionTools = {
   ids: Partial<Record<ConditionGroup, string>>;
   choices?: { id: string; label: string }[];
   formats: string[];
   max_formats: number;
+  max_catalog_values?: number;
   min_year: number;
   max_year: number;
 };
@@ -159,7 +174,7 @@ export type ConditionTools = {
 export type ConditionValue =
   | { group: "time"; start_year: number | null; end_year: number | null }
   | { group: "formats_include"; mode: "any" | "all"; values: string[] }
-  | { group: "formats_exclude"; values: string[] };
+  | { group: "formats_exclude" | CatalogGroup; values: string[] };
 
 export type ConditionEdit =
   | { op: "remove"; id: string }
@@ -233,13 +248,51 @@ function optionalGroup(value: unknown): boolean {
   return value === undefined || formatCondition(value);
 }
 
+function catalogLabel(value: unknown): value is string {
+  return boundedText(value, 512) && value.length > 0;
+}
+
+function catalogConditions(value: Record<string, unknown>): boolean {
+  return catalogFields.every((field) => {
+    const group = value[field];
+    if (group == null) return true;
+    return (
+      record(group) &&
+      formatCondition(group) &&
+      group.mode === "any" &&
+      [group.include, group.exclude].every(
+        (side) =>
+          Array.isArray(side) && side.length <= 4 && side.every(catalogLabel),
+      )
+    );
+  });
+}
+
+function facets(value: unknown, cardCount: number): boolean {
+  return (
+    record(value) &&
+    Object.entries(value).every(
+      ([field, options]) =>
+        catalogFields.some((name) => name === field) &&
+        Array.isArray(options) &&
+        options.every(
+          (option) =>
+            record(option) &&
+            catalogLabel(option.value) &&
+            Number.isSafeInteger(option.count) &&
+            Number(option.count) >= 1 &&
+            Number(option.count) <= cardCount,
+        ),
+    )
+  );
+}
+
 function conditionParts(value: unknown): boolean {
   return (
     record(value) &&
     Object.entries(value).every(
       ([field, label]) =>
-        (field === "time" || field === "formats" || field === "extensions") &&
-        (label === "match" || label === "unknown"),
+        isConditionField(field) && (label === "match" || label === "unknown"),
     )
   );
 }
@@ -259,7 +312,8 @@ function searchConditions(value: unknown): boolean {
     !record(value) ||
     value.place !== null ||
     !formatCondition(value.formats) ||
-    !optionalGroup(value.extensions)
+    !optionalGroup(value.extensions) ||
+    !catalogConditions(value)
   )
     return false;
   const range = value.time;
@@ -280,6 +334,7 @@ function state(value: unknown): boolean {
     time(value.time) &&
     formatCondition(value.formats) &&
     optionalGroup(value.extensions) &&
+    catalogConditions(value) &&
     (value.unapplied_time == null ||
       (record(value.unapplied_time) &&
         value.unapplied_time.calendar === "lunar" &&
@@ -410,6 +465,8 @@ function result(value: unknown): boolean {
         Number.isFinite(value.timing_ms.total) &&
         Array.isArray(value.search.cards) &&
         value.search.cards.every(card) &&
+        (value.search.facets === undefined ||
+          facets(value.search.facets, value.search.cards.length)) &&
         (value.search.relevant_count === null ||
           (Number.isInteger(value.search.relevant_count) &&
             (value.search.relevant_count as number) >= 0 &&
@@ -496,7 +553,11 @@ function conditionTools(value: unknown): boolean {
     record(value.ids) &&
     Object.entries(value.ids).every(
       ([group, id]) =>
-        conditionGroups.some((candidate) => group === candidate) &&
+        (conditionGroups.some((candidate) => group === candidate) ||
+          catalogFields.some(
+            (field) =>
+              group === field + "_include" || group === field + "_exclude",
+          )) &&
         conditionId(id),
     ) &&
     (value.choices === undefined ||
@@ -513,6 +574,8 @@ function conditionTools(value: unknown): boolean {
     Number.isInteger(value.max_formats) &&
     value.max_formats > 0 &&
     value.max_formats <= value.formats.length &&
+    (value.max_catalog_values === undefined ||
+      value.max_catalog_values === 4) &&
     typeof value.min_year === "number" &&
     typeof value.max_year === "number" &&
     Number.isInteger(value.min_year) &&
