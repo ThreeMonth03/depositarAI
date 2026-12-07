@@ -116,6 +116,22 @@ class QualityTests(unittest.TestCase):
         self.assertEqual(
             "passed", evaluate(value, expected, bundle=bundle)["status"]
         )
+        without_candidates = copy.deepcopy(event)
+        del without_candidates["stages"]["rerank"]
+        old_value = self.convert(
+            exported=store.export(OTHER) | {"events": [without_candidates]},
+            expected=expected,
+        )
+        old_value["cases"][0]["turns"][0]["relevance_review"] = row[
+            "relevance_review"
+        ]
+        old_report = evaluate(old_value, expected, bundle=bundle)
+        old_turn = old_report["cases"][0]["turns"][0]
+        self.assertEqual("incomplete", old_report["status"])
+        self.assertEqual(
+            {"status": "not_measured", "missing": ["rerank_candidates"]},
+            old_turn["relevance"]["reranker_replay"],
+        )
         legacy = self.convert(
             exported=store.export(OTHER)
             | {

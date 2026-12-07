@@ -13,6 +13,7 @@ from search.operations.deployment.candidate.batch.capture import (
 from search.operations.shared import private_io
 from search.quality.evaluator import evaluate
 from search.serialization import strict_json
+from .contract import validate_quality_event
 from .limits import TraceLimits
 from .quality import capture
 from . import replay
@@ -81,7 +82,10 @@ def _quality(args, store):
     bundle = CatalogBundle.load(
         args.bundle, expected_manifest_sha256=args.manifest
     )
-    value = capture(store.export(args.session), plan, args.case, bundle)
+    exported = store.export(
+        args.session, event_validator=validate_quality_event
+    )
+    value = capture(exported, plan, args.case, bundle)
     report = evaluate(value, plan, bundle=bundle)
     with capture_run(
         args.output, excluded=[args.root, args.plan, args.bundle]

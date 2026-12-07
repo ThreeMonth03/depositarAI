@@ -4,7 +4,7 @@ import copy
 from collections.abc import Mapping
 
 from search.quality.contract import validate_cases
-from .contract import validate_event
+from .contract import validate_quality_event
 
 
 def _plain(value):
@@ -28,7 +28,7 @@ def _events(exported):
         or not 1 <= len(exported["events"]) <= 100
     ):
         raise ValueError("trace_quality_incomplete")
-    events = [validate_event(value) for value in exported["events"]]
+    events = [validate_quality_event(value) for value in exported["events"]]
     turns = list(range(1, len(events) + 1))
     if (
         [event["turn"] for event in events] != turns
@@ -104,7 +104,16 @@ def _reply(event, number, manifest):
             raise ValueError("trace_quality_identity_mismatch")
     version = output.pop("version")
     output["revision"] = event["identities"]["backend_revision"]
-    return {"version": version, "result": output}
+    reply = {"version": version, "result": output}
+    stages = event.get("stages")
+    if stages is not None:
+        reply["stages"] = {
+            "status": {"rerank": stages["status"]["rerank"]},
+            "rerank": [
+                {"dataset_id": row["dataset_id"]} for row in stages["rerank"]
+            ],
+        }
+    return reply
 
 
 def capture(exported, plan, identifier, bundle):

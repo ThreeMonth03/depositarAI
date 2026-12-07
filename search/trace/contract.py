@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 import math
 from typing import Annotated, Literal, get_args
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, ValidationInfo, field_validator, model_validator
 
 from search.api.conversation.contract import SearchState, TurnPlan
 from search.api.retrieval.schemas import (
@@ -18,6 +18,7 @@ from search.api.shared.schemas import StrictModel
 from search.api.shared.stage_contract import OverviewStage, TurnStages
 from search.reranker.contract import (
     RELEVANCE_FLOOR,
+    ReplayCoverageError,
     check_replay_query_consent,
     validate_legacy_replay,
     validate_replay,
@@ -383,14 +384,19 @@ class TraceSearchV6(TraceSearchReplay):
     rerank_replay: dict | None = None
 
     @model_validator(mode="after")
-    def replay_matches_search(self):
-        if self.rerank_replay is not None:
+    def replay_matches_search(self, info: ValidationInfo):
+        if self.rerank_replay is None:
+            return self
+        try:
             validate_replay(
                 self.rerank_replay,
                 [card.dataset_id for card in self.cards],
                 self.revision,
                 self.catalog_manifest_sha256,
             )
+        except ReplayCoverageError:
+            if not (info.context or {}).get("offline_quality"):
+                raise
         return self
 
 
@@ -427,8 +433,21 @@ EVENT_MODELS = {
 
 def validate_event(value):
     """Return a detached whitelist, rejecting additional fields."""
+    return _validate_event(value, context=None)
+
+
+def validate_quality_event(value):
+    """Read a trace for offline scoring of reranker candidate coverage."""
+    if type(value) is dict and value.get("trace_version") in (5, 6):
+        stages = value.get("stages")
+        if type(stages) is dict and "rerank" not in stages:
+            value = dict(value, stages=dict(stages, rerank=[]))
+    return _validate_event(value, context={"offline_quality": True})
+
+
+def _validate_event(value, *, context):
     version = value.get("trace_version") if type(value) is dict else None
     model = EVENT_MODELS.get(version) if type(version) is int else None
     if model is None:
         raise ValueError("trace_version_invalid")
-    return model.model_validate(value).model_dump()
+    return model.model_validate(value, context=context).model_dump()

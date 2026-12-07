@@ -9,6 +9,8 @@ import stat
 import tempfile
 import unittest
 
+from search.catalog.bundle import CatalogBundle
+from search.reranker.contract import text_sha256
 from search.trace.cli import main
 from search.trace.limits import TraceLimits
 from search.trace.store import TraceStore
@@ -17,10 +19,14 @@ from .fixtures import (
     event_v5,
     IDENTIFIER,
     event_v4,
+    event_v6,
     overview_update,
     plan,
     sealed_bundle,
 )
+
+
+UNDISPLAYED = "00000000-0000-4000-8000-000000000002"
 
 
 class CLITests(unittest.TestCase):
@@ -237,24 +243,8 @@ class CLITests(unittest.TestCase):
         self.store.append(event(manifest=manifest))
         self.store.append(event(2, manifest=manifest))
         self.store.seal(IDENTIFIER)
-        expected = self.base / "plan.json"
-        expected.write_text(json.dumps(plan()))
-        expected.chmod(0o600)
         destination = self.base / "quality"
-        arguments = [
-            "--session",
-            IDENTIFIER,
-            "--output",
-            str(destination),
-            "--plan",
-            str(expected),
-            "--case",
-            "climate",
-            "--bundle",
-            str(bundle),
-            "--manifest",
-            manifest,
-        ]
+        arguments = self._quality_arguments(bundle, manifest, plan())
         code, value = self.run_cli("quality", *arguments)
         self.assertEqual((code, value["quality"]), (0, "passed"))
         report = json.loads((destination / "report.json").read_bytes())
@@ -266,3 +256,171 @@ class CLITests(unittest.TestCase):
         code, value = self.run_cli("quality", *arguments)
         self.assertEqual(code, 2)
         self.assertEqual(value["error"], "trace_operation_failed")
+
+    def _quality_arguments(self, bundle, manifest, plan_value):
+        expected = self.base / "plan.json"
+        expected.write_text(json.dumps(plan_value))
+        expected.chmod(0o600)
+        return [
+            "--session",
+            IDENTIFIER,
+            "--output",
+            str(self.base / "quality"),
+            "--plan",
+            str(expected),
+            "--case",
+            "climate",
+            "--bundle",
+            str(bundle),
+            "--manifest",
+            manifest,
+        ]
+
+    def test_quality_marks_only_turn_missing_a_displayed_replay_input(self):
+        path, manifest, bundle, first = self._quality_replay_fixture()
+        replay = self._add_undisplayed_input(first)
+        self._seal_quality_turns(first, manifest, bundle)
+
+        del replay["inputs"][0]
+        replay["calls"] = [[0]]
+        self._check_unmeasured_turn(first, path, manifest)
+
+    def test_quality_marks_only_turn_missing_its_entire_replay_batch(self):
+        path, manifest, bundle, first = self._quality_replay_fixture()
+        self._seal_quality_turns(first, manifest, bundle)
+
+        first["output"]["search"]["rerank_replay"].update(inputs=[], calls=[])
+        self._check_unmeasured_turn(first, path, manifest)
+
+    def test_quality_marks_only_turn_missing_a_querys_entire_replay_batch(
+        self,
+    ):
+        path, manifest, bundle, first = self._quality_replay_fixture()
+        replay = self._add_undisplayed_input(first)
+        query = first["input"]["query"]
+        replay["queries"].append({"text": query, "sha256": text_sha256(query)})
+        replay["inputs"][1]["query_index"] = 1
+        replay["calls"] = [[0], [1]]
+        self._seal_quality_turns(first, manifest, bundle)
+
+        replay["inputs"].pop()
+        replay["calls"].pop()
+        self._check_unmeasured_turn(
+            first, path, manifest, error="unused reranker replay query"
+        )
+
+    def _quality_replay_fixture(self):
+        path, manifest = sealed_bundle(self, self.base)
+        bundle = CatalogBundle.load(path, expected_manifest_sha256=manifest)
+        first = event_v6(manifest=manifest, bundle=bundle)
+        return path, manifest, bundle, first
+
+    @staticmethod
+    def _add_undisplayed_input(first):
+        replay = first["output"]["search"]["rerank_replay"]
+        replay["inputs"].append(
+            dict(replay["inputs"][0], dataset_id=UNDISPLAYED)
+        )
+        replay["calls"] = [[0, 1]]
+        first["stages"]["rerank"].append(
+            {"dataset_id": UNDISPLAYED, "score": -3.0}
+        )
+        return replay
+
+    def _seal_quality_turns(self, first, manifest, bundle):
+        self.store.append(first)
+        self.store.append(event_v6(2, manifest=manifest, bundle=bundle))
+        self.assertTrue(self.store.seal(IDENTIFIER))
+
+    def _check_damaged_replay(
+        self,
+        first,
+        path,
+        manifest,
+        *,
+        error="invalid reranker replay coverage",
+        expected=None,
+    ):
+        with self.assertRaisesRegex(ValueError, error):
+            self.store.append(first)
+        stored = self.root / IDENTIFIER / "turn-001.json"
+        stored.write_text(json.dumps(first))
+        args = self._quality_arguments(path, manifest, expected or plan())
+        code, summary = self.run_cli("quality", *args)
+        self.assertEqual(0, code, summary)
+        self.assertEqual("incomplete", summary["quality"])
+        report_path = self.base / "quality" / "report.json"
+        report = json.loads(report_path.read_bytes())
+        return report
+
+    def _check_unmeasured_turn(
+        self,
+        first,
+        path,
+        manifest,
+        *,
+        error="invalid reranker replay coverage",
+    ):
+        report = self._check_damaged_replay(first, path, manifest, error=error)
+        self.assertEqual(1, report["summary"]["unmeasured_turn_count"])
+        self.assertEqual(1, report["summary"]["passed_turn_count"])
+        affected, intact = report["cases"][0]["turns"]
+        self.assertEqual(["reranker_replay_not_measured"], affected["issues"])
+        self.assertEqual(
+            {
+                "status": "not_measured",
+                "missing": ["rerank_candidate_coverage"],
+            },
+            affected["reranker_replay"],
+        )
+        self.assertEqual([], intact["issues"])
+
+    def test_quality_marks_only_turn_missing_replay_for_a_relevance_plan(
+        self,
+    ):
+        path, manifest, bundle, first = self._quality_replay_fixture()
+        replay = self._add_undisplayed_input(first)
+        self._seal_quality_turns(first, manifest, bundle)
+        del replay["inputs"][0]
+        replay["calls"] = [[0]]
+        expected = plan()
+        for turn in expected["cases"][0]["turns"]:
+            turn["expected"]["relevance_case"] = {
+                "category": "cross-language",
+                "examples": [
+                    {"verdict": "relevant", "evidence": "Climate observations"}
+                ],
+            }
+
+        report = self._check_damaged_replay(
+            first, path, manifest, expected=expected
+        )
+        affected, intact = report["cases"][0]["turns"]
+        self.assertEqual(
+            {
+                "status": "not_measured",
+                "missing": ["rerank_candidate_coverage"],
+            },
+            affected["relevance"]["reranker_replay"],
+        )
+        self.assertEqual(
+            {"status": "available", "missing": []},
+            intact["relevance"]["reranker_replay"],
+        )
+
+    def test_quality_rejects_undisplayed_overview_id_without_candidates(self):
+        bundle, manifest = sealed_bundle(self, self.base)
+        first = event_v6(manifest=manifest)
+        self.store.append(first)
+        self.store.append(event_v6(2, manifest=manifest))
+        self.assertTrue(self.store.seal(IDENTIFIER))
+        first["overview"]["dataset_ids"] = [UNDISPLAYED]
+        del first["overview"]["candidates"]
+        stored = self.root / IDENTIFIER / "turn-001.json"
+        stored.write_text(json.dumps(first))
+
+        args = self._quality_arguments(bundle, manifest, plan())
+        code, result = self.run_cli("quality", *args)
+        self.assertEqual(2, code, result)
+        self.assertEqual("trace_operation_failed", result["error"])
+        self.assertFalse((self.base / "quality").exists())

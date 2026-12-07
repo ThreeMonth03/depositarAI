@@ -14,6 +14,7 @@ MODEL_SHA256 = (
     "7d60ff24db62fe6a639c4c6f4aeac3a3b32ed20939ab72a0be4b019c2219e5e0"
 )
 MAX_CANDIDATES = 20
+MAX_REPLAY_CANDIDATES = 2 * MAX_CANDIDATES
 MAX_PASSAGE_CHARS = 8192
 PASSAGE_VERSION = 1
 MAX_REQUEST_BYTES = 1024 * 1024
@@ -181,17 +182,19 @@ def validate_legacy_replay(value, dataset_ids):
     _validate_replay_cards(
         value["inputs"], dataset_ids, len(value["queries"]), MAX_CANDIDATES
     )
+    _validate_replay_query_usage(value["inputs"], len(value["queries"]))
     return value
 
 
-def _validate_replay_cards(inputs, dataset_ids, query_count, maximum):
+def _validate_replay_cards(
+    inputs, dataset_ids, query_count, maximum, *, minimum=1
+):
     if (
         type(inputs) is not list
-        or not 1 <= len(inputs) == len(dataset_ids) <= maximum
+        or not minimum <= len(inputs) == len(dataset_ids) <= maximum
         or len(set(dataset_ids)) != len(dataset_ids)
     ):
         raise ValueError("invalid reranker replay coverage")
-    used = set()
     for entry, dataset_id in zip(inputs, dataset_ids, strict=True):
         if (
             type(dataset_id) is not str
@@ -204,9 +207,19 @@ def _validate_replay_cards(inputs, dataset_ids, query_count, maximum):
             or not _hex(entry["passage_sha256"], 64)
         ):
             raise ValueError("invalid reranker replay card")
-        used.add(entry["query_index"])
-    if len(used) != query_count:
-        raise ValueError("unused reranker replay query")
+
+
+class ReplayCoverageError(ValueError):
+    """Well-formed replay evidence lacks the expected coverage."""
+
+    def __init__(self, message, *, reason="rerank_candidate_coverage"):
+        super().__init__(message)
+        self.reason = reason
+
+
+def _validate_replay_query_usage(inputs, query_count):
+    if len({entry["query_index"] for entry in inputs}) != query_count:
+        raise ReplayCoverageError("unused reranker replay query")
 
 
 def check_replay_query_consent(replay, already_recorded):
@@ -269,14 +282,62 @@ def validate_replay(value, dataset_ids, revision, manifest_sha256):
     input_ids = [entry.get("dataset_id") for entry in inputs]
     if any(type(dataset_id) is not str for dataset_id in input_ids):
         raise ValueError("invalid reranker replay dataset ID")
-    _validate_replay_cards(inputs, input_ids, len(queries), 2 * MAX_CANDIDATES)
-    if not set(dataset_ids) <= set(input_ids):
-        raise ValueError("invalid reranker replay coverage")
+    _validate_replay_cards(
+        inputs, input_ids, len(queries), MAX_REPLAY_CANDIDATES, minimum=0
+    )
+    # Offline readers can retain coverage gaps once the batch shape is valid.
     _validate_replay_calls(value["calls"], value["cache_hits"], inputs)
+    if not inputs or not set(dataset_ids) <= set(input_ids):
+        raise ReplayCoverageError("invalid reranker replay coverage")
+    _validate_replay_query_usage(inputs, len(queries))
     return value
 
 
-def rebuild_replay(value, dataset_ids, bundle, revision):
+def _missing_rerank_candidates():
+    return ReplayCoverageError("rerank_candidates", reason="rerank_candidates")
+
+
+def _rerank_candidate_ids(stages):
+    if type(stages) is not dict or (
+        type(stages.get("status")) is not dict
+        or stages["status"].get("rerank") != "executed"
+    ):
+        raise _missing_rerank_candidates()
+    candidates = stages.get("rerank")
+    if (
+        type(candidates) is not list
+        or not 1 <= len(candidates) <= MAX_REPLAY_CANDIDATES
+    ):
+        raise _missing_rerank_candidates()
+    identifiers = set()
+    for row in candidates:
+        key = row.get("dataset_id") if type(row) is dict else None
+        if (
+            type(key) is not str
+            or not 1 <= len(key) <= 128
+            or key in identifiers
+        ):
+            raise _missing_rerank_candidates()
+        identifiers.add(key)
+    return identifiers
+
+
+def validate_replay_candidates(
+    value, dataset_ids, revision, manifest_sha256, *, stages
+):
+    """Validate replay evidence and return the full set of candidate IDs."""
+    validate_replay(value, dataset_ids, revision, manifest_sha256)
+    return _reconcile_replay_candidates(value, stages)
+
+
+def _reconcile_replay_candidates(value, stages):
+    input_ids = {entry["dataset_id"] for entry in value["inputs"]}
+    if input_ids != _rerank_candidate_ids(stages):
+        raise ReplayCoverageError("rerank_candidate_coverage")
+    return input_ids
+
+
+def rebuild_replay(value, dataset_ids, bundle, revision, *, stages):
     """Rebuild verified score inputs and exact reranker request batches."""
     if (
         bundle is None
@@ -295,7 +356,7 @@ def rebuild_replay(value, dataset_ids, bundle, revision):
         raise ValueError("model_identity")
     if value["prompt_sha256"] != PROMPT_SHA256:
         raise ValueError("prompt_identity")
-    input_ids = {entry["dataset_id"] for entry in value["inputs"]}
+    input_ids = _reconcile_replay_candidates(value, stages)
     documents = {
         row["dataset_id"]: row
         for row in bundle.documents
