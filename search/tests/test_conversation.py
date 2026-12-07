@@ -2625,7 +2625,7 @@ class ConversationHTTPTests(unittest.TestCase):
                     ["scope"], [op for op, _, _ in self.backend.calls]
                 )
 
-    def test_partial_model_topic_restores_both_places_and_subjects(self):
+    def test_topic_completion_leaves_alternatives_to_the_planner(self):
         for query, partial in (
             (
                 "找台北市或高雄市 2018 到 2022 年的空氣品質或水質監測資料，"
@@ -2639,27 +2639,32 @@ class ConversationHTTPTests(unittest.TestCase):
             ),
         ):
             with self.subTest(query=query):
-                self.backend.calls.clear()
                 time = {"start": "2018", "end": "2022"}
-                self.backend.plan = {
+                plan = {
                     **PLAN,
                     "topic": partial,
                     "time_op": "set",
                     "time": time,
                     "formats": include("CSV", "JSON", exclude=["ZIP"]),
                 }
-                value = self.send(query=query).json()
-                self.assertEqual("ok", value["status"], value["message"])
-                topic = value["state"]["topic"]
-                self.assertEqual(topic, value["plan"]["topic"])
-                for term in ("台北", "高雄", "空氣品質", "水質監測"):
-                    self.assertIn(term, topic.replace("臺", "台"))
-                self.assertNotIn("測站經緯度", topic)
+                value = self.assert_topic_plan(query, plan, partial)
                 self.assertEqual(time, value["state"]["time"])
                 self.assertEqual(
                     format_state(["CSV", "JSON"], exclude=["ZIP"]),
                     value["state"]["formats"],
                 )
+
+    def test_topic_completion_restores_short_coordinated_subjects(self):
+        for join in ("和", "與", "及", "以及", "、"):
+            with self.subTest(join=join):
+                query = f"找河川水質{join}地下水水質資料"
+                self.backend.calls.clear()
+                self.backend.plan = {**PLAN, "topic": "河川水質"}
+                value = self.send(query=query).json()
+                topic = "河川水質 地下水水質"
+                self.assertEqual("ok", value["status"], value["message"])
+                self.assertEqual(topic, value["plan"]["topic"])
+                self.assertEqual(topic, value["state"]["topic"])
                 self.assertEqual(
                     [topic],
                     [
@@ -2802,6 +2807,63 @@ class ConversationHTTPTests(unittest.TestCase):
         )
         self.assertEqual(1, len(value["notices"]))
         self.assertIn("未套用的條件：英文", value["notices"][0])
+
+    def test_topic_completion_leaves_condition_clauses_out_of_retrieval(self):
+        for query, topic in (
+            (
+                "找區域人口與就業統計以及只限英語版的公開資料",
+                "區域人口 就業統計",
+            ),
+            ("找河川水質和不需要登入就能下載的資料", "河川水質"),
+            ("找空氣品質與水質以及英文資料", "空氣品質 水質"),
+            ("找空氣品質與水質和免登入資料", "空氣品質 水質"),
+            ("找空氣品質與水質及可下載資料", "空氣品質 水質"),
+            ("找空氣品質與水質以及開放授權資料", "空氣品質 水質"),
+            ("找空氣品質與水質和可商用資料", "空氣品質 水質"),
+            ("找空氣品質與水質以及CSV格式資料", "空氣品質 水質"),
+            ("找空氣品質與水質及逗號分隔資料", "空氣品質 水質"),
+            ("找空氣品質與水質和時間不限的資料", "空氣品質 水質"),
+            ("找空氣品質與水質、排除台北的資料", "空氣品質 水質"),
+            ("找空氣品質與水質和公開資料", "空氣品質 水質"),
+            ("找空氣品質與水質和免費資料", "空氣品質 水質"),
+            ("找空氣品質與水質和最新資料", "空氣品質 水質"),
+            ("找空氣品質與水質及免費資料", "空氣品質"),
+            ("找空氣品質與高雄資料", "空氣品質"),
+            ("找空氣品質與農業普查的資料", "空氣品質"),
+            ("找空氣品質與想看漁獲資料", "空氣品質"),
+            ("找空氣品質與地下水水位監測資料", "空氣品質"),
+        ):
+            with self.subTest(query=query, topic=topic):
+                self.assert_topic_plan(query, {**PLAN, "topic": topic}, topic)
+
+    def test_topic_completion_preserves_applied_time_and_file_conditions(self):
+        topic = "空氣品質 水質"
+        plan = {
+            **PLAN,
+            "topic": topic,
+            "time_op": "set",
+            "time": {"start": "2020", "end": "2022"},
+            "formats": include("CSV", exclude=["ZIP"]),
+        }
+        value = self.assert_topic_plan(
+            "找空氣品質與水質和免費資料，2020到2022年，CSV，不要ZIP",
+            plan,
+            topic,
+        )
+        self.assertEqual(plan["time"], value["state"]["time"])
+        conditions = {
+            "time": {"start": "2020-01-01", "end": "2022-12-31"},
+            "formats": format_state(["CSV"], exclude=["ZIP"]),
+        }
+        self.assertEqual(conditions["formats"], value["state"]["formats"])
+        self.assertEqual(
+            [conditions],
+            [
+                p["conditions"]
+                for op, p, _ in self.backend.calls
+                if op == "retrieve"
+            ],
+        )
 
     def test_topic_completion_leaves_a_relative_period_out_of_the_topic(self):
         topic = "空氣品質"

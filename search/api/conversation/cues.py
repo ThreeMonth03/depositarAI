@@ -11,9 +11,9 @@ import unicodedata
 from search.api.conversation.calendar import (
     BOOK_TITLE,
     literal_interval,
-    stated_years,
     time_wording,
 )
+from search.api.conversation.contract import stated_formats
 from search.api.conversation.time import relative_literals
 from search.catalog.formats import EXTENSION_FORMATS
 from search.planning.predicates import FORMATS
@@ -206,12 +206,11 @@ _CONDITION_WORDS = re.compile(
 )
 _CLAUSE = re.compile(r"[^,.;!?。]+")
 
-_TOPIC_JOIN = re.compile(r"\s*(?:或(?:是)?|以及|[與与和跟、/])\s*")
-_LEADING_PLACES = re.compile(
-    rf"(?:{_KNOWN_PLACE})(?:{_TOPIC_JOIN.pattern}(?:{_KNOWN_PLACE}))+"
-    r"(?=\s|的|[0-9]|$)"
+_TOPIC_JOIN = re.compile(r"\s*(?:以及|[和與与及、])\s*")
+_TOPIC_ALTERNATIVE = re.compile(r"或|還是|还是|跟|/")
+_NAMED_TOPIC = re.compile(
+    r"(?:研究)?主[題题]\s*(?:是|[為为]|:)\s*(.+?)(?:的(?:關係|关系))?"
 )
-_NAMED_TOPIC = re.compile(r"(?:研究)?主[題题]\s*(?:是|[為为]|:)\s*(.+)")
 _SEARCH_VERB = r"(?:找|搜尋|搜索|查詢|查询)"
 _DATA_TOPIC = re.compile(
     rf"(?:(?:請|请|想)\s*)?{_SEARCH_VERB}\s*"
@@ -229,6 +228,16 @@ _TOPIC_UNCERTAINTY = re.compile(
     r"|前面|之前|先前|剛才|刚才|上次|原本|原先|一[樣样]"
     r"|[韓韩法德俄泰越西葡義义](?:文|語|语)(?:版本?)?的?\s*"
     r"(?:資料|资料|數據|数据)"
+)
+_MAX_TOPIC_TERM_CHARS = 5
+_HAN_TOPIC_TERM = re.compile(r"[\u3400-\u9fff]+")
+_TOPIC_PLACE = re.compile(_PLACE)
+_TOPIC_CONSTRAINT = re.compile(
+    r"[只僅仅限不免可能語语版檔档年月日近要找給给看須须]"
+    r"|登入|登[錄录]|註冊|注册|下載|下载|授[權权]|商用|商[業业]"
+    r"|公[開开]|[開开]放|[免付][費费]|最新|格式|排除|除了|以[前後后]"
+    r"|之[前後后]|附近|半[徑径]|方[圓圆]|公里|公尺"
+    r"|必[備备]須?|指定|提供|取得|包含|含有|查[詢询]|搜[尋索]|想要"
 )
 
 # A reply waiving a pending time question: every clause is filler around a
@@ -474,13 +483,6 @@ def without_language(topic):
     )
 
 
-def _without_leading_period(text):
-    for match, _ in reversed(stated_years(text)):
-        if literal_interval(text[: match.end()]):
-            return text[match.end() :].strip().removeprefix("的").strip()
-    return text
-
-
 def _topic_suffix(clause):
     """Recognize trailing conditions and generic requests for public data."""
     if _FILE_WORDS.search(clause):
@@ -511,31 +513,33 @@ def _subject_clause(query):
             return ""
         if re.search(_SEARCH_VERB, clause):
             return ""
-    return query if _LEADING_PLACES.fullmatch(query) else ""
+    return ""
 
 
 def _coordinated_terms(query):
     phrase = _subject_clause(query)
-    match = _LEADING_PLACES.match(phrase)
-    places = _TOPIC_JOIN.split(match[0]) if match else []
-    if match:
-        phrase = phrase[match.end() :].strip().removeprefix("的").strip()
-    phrase = _without_leading_period(phrase)
     if (
-        _EXCLUSION_WORDS.search(phrase)
+        _TOPIC_ALTERNATIVE.search(phrase)
+        or _EXCLUSION_WORDS.search(phrase)
         or _PREFERENCE.search(phrase)
         or _FILE_WORDS.search(phrase)
         or time_wording(phrase)
         or relative_literals(phrase)
     ):
         return []
-    core = phrase.removesuffix("的關係").removesuffix("的关系")
-    subjects = _TOPIC_JOIN.split(core) if core else []
-    if any(len(part) < 2 for part in subjects):
-        return []
-    return [(place, _place_forms(place)) for place in places] + [
-        (part, [part]) for part in subjects
-    ]
+    return _TOPIC_JOIN.split(phrase)
+
+
+def _short_subject(term):
+    return (
+        2 <= len(term) <= _MAX_TOPIC_TERM_CHARS
+        and _HAN_TOPIC_TERM.fullmatch(term)
+        and not term.endswith("的")
+        and not _TOPIC_CONSTRAINT.search(term)
+        and not _LANGUAGE_TOKEN.search(term)
+        and not _TOPIC_PLACE.search(term)
+        and not stated_formats(term)
+    )
 
 
 def complete_topic(query, topic):
@@ -558,12 +562,12 @@ def complete_topic(query, topic):
     if not remaining:
         return topic
     missing = []
-    for term, forms in terms:
-        for form in forms:
-            key = _topic_key(form)
-            if remaining.startswith(key):
-                remaining = remaining[len(key) :]
-                break
+    for term in terms:
+        key = _topic_key(term)
+        if key and remaining.startswith(key):
+            remaining = remaining[len(key) :]
+        elif not _short_subject(term):
+            return topic
         else:
             missing.append(term)
     if remaining or not missing:
