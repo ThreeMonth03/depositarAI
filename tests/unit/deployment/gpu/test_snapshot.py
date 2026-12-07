@@ -49,6 +49,22 @@ class GPUOwnershipTests(unittest.TestCase):
         self.assertFalse(result["exclusive_reservation"])
         self.assertFalse(result["runtime_modified"])
 
+    def test_retired_tls_roles_cannot_authorize_cpu_mounts(self):
+        row = container()
+        for role in ("private-api-tls-inner", "private-api-tls-outer"):
+            proof = gpu_contract.CPUContainerProof(
+                row["Id"],
+                row["Image"],
+                role,
+                gpu_snapshot.cpu_projection_sha256(row),
+            )
+            with self.subTest(role=role):
+                self.blocked(
+                    "gpu_ownership_cpu_proof_invalid",
+                    containers=[row],
+                    cpu_proofs=(proof,),
+                )
+
     def test_multiple_invalid_fields_preserve_first_rejection(self):
         cases = []
         row = scope_container()

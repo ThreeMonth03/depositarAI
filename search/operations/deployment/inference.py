@@ -497,17 +497,11 @@ def _inspect_runtime(docker, compose, images):
     )
 
 
-def _gpu(config, allowed, runner, *, cpu_proofs=(), trace_binds=()):
-    options = (
-        {}
-        if type(cpu_proofs) is tuple and not cpu_proofs
-        else {"cpu_proofs": cpu_proofs}
-    )
+def _gpu(config, allowed, runner, *, trace_binds=()):
     result = gpu_collect.run_gpu_ownership(
         config,
         allowed=allowed,
         runner=runner,
-        **options,
         **({"trace_binds": trace_binds} if trace_binds else {}),
     )
     if (
@@ -523,11 +517,6 @@ def _gpu(config, allowed, runner, *, cpu_proofs=(), trace_binds=()):
         or result.get("sealed_gpu_container_count") != len(allowed)
         or type(result.get("gpu_count")) is not int
         or result.get("gpu_count") != 4
-        or bool(options)
-        and (
-            type(result.get("sealed_cpu_container_count")) is not int
-            or result["sealed_cpu_container_count"] != len(cpu_proofs)
-        )
     ):
         raise InferenceError("inference_gpu_ownership_blocked")
 

@@ -17,12 +17,8 @@ IMAGE_ID = re.compile(r"sha256:[0-9a-f]{64}\Z")
 DIGEST = re.compile(r"[0-9a-f]{64}\Z")
 
 
-TLS_CPU_ROLES = frozenset({"private-api-tls-inner", "private-api-tls-outer"})
 EDGE_TLS_CPU_ROLE = "edge-tls-origin"
-CPU_PROOF_ROLES = TLS_CPU_ROLES | {EDGE_TLS_CPU_ROLE}
-
-
-TLS_OUTER_CAPS = frozenset({"SETUID", "SETGID", "DAC_OVERRIDE", "CHOWN"})
+CPU_PROOF_ROLES = frozenset({EDGE_TLS_CPU_ROLE})
 
 
 MAX_CONTAINERS = 128
@@ -138,10 +134,9 @@ class GPUContainerProof:
 
 @dataclass(frozen=True)
 class CPUContainerProof:
-    """An independently verified private-API TLS profile, never GPU authority.
+    """Seal the verified edge origin without granting GPU authority.
 
-    The TLS producer authenticates its plan, material and healthy runtime
-    first.
+    The collector verifies the origin seal, material and container first.
     A caller-created value cannot establish those facts. The digest seals every
     field of the projected local-daemon inspection, including process identity.
     """

@@ -10,10 +10,8 @@ runtimes,
 host namespaces, privileged/device grants, and ambiguous mounts.
 
 The caller must obtain GPUContainerProof from trusted sealed runtime evidence;
-constructing a dataclass is not proof of trust. Optional CPUContainerProof
-values
-allow only independently authenticated TLS proxies' fixed capabilities and
-read-only TLS mounts; they never authorize GPU access or compute PIDs.
+constructing a dataclass is not proof of trust. The edge origin's own seal
+authorizes its fixed read-only TLS mounts. It grants no GPU or compute access.
 No names or labels grant access.
 All observed compute PIDs must belong to an allowed container's host-PID Docker
 top inventory and its configured UUIDs, even when such containers already
@@ -333,7 +331,6 @@ def run_gpu_ownership(
     config: ProductConfig,
     *,
     allowed: tuple[contract.GPUContainerProof, ...] = (),
-    cpu_proofs: tuple[contract.CPUContainerProof, ...] = (),
     trace_binds: tuple[contract.TraceBindProof, ...] = (),
     runner=None,
     bind_source_probe=None,
@@ -407,7 +404,6 @@ def run_gpu_ownership(
         result = _gather_gpu_snapshot(
             config,
             allowed,
-            cpu_proofs,
             trace_binds,
             command,
             bind_source_probe,
@@ -468,7 +464,6 @@ def _stream_command_output(
 def _gather_gpu_snapshot(
     config,
     allowed,
-    cpu_proofs,
     trace_binds,
     command,
     bind_source_probe,
@@ -479,8 +474,7 @@ def _gather_gpu_snapshot(
         raise contract.GPUOwnershipError("gpu_ownership_config_invalid")
     roles = snapshot._roles(config.gpus)
     proofs = snapshot._proofs(allowed, roles)
-    cpu = snapshot._cpu_proofs(cpu_proofs, proofs)
-    traces = snapshot._trace_binds(trace_binds, proofs, cpu)
+    traces = snapshot._trace_binds(trace_binds, proofs, {})
     info = _strict_json(
         command(
             [
@@ -516,9 +510,8 @@ def _gather_gpu_snapshot(
     from search.operations.deployment import edge_tls
 
     edge_proofs = edge_tls.gpu_proofs(config.state_root, ids, command)
-    if edge_proofs:
-        cpu_proofs += edge_proofs
-        cpu = snapshot._cpu_proofs(cpu_proofs, proofs)
+    cpu = snapshot._cpu_proofs(edge_proofs, proofs)
+    if cpu:
         traces = snapshot._trace_binds(trace_binds, proofs, cpu)
     containers = [_inspect(command, identifier) for identifier in ids]
     sources = {
@@ -562,7 +555,7 @@ def _gather_gpu_snapshot(
         compute_apps=compute_apps,
         container_pids=pids,
         allowed=allowed,
-        cpu_proofs=cpu_proofs,
+        cpu_proofs=edge_proofs,
         trace_binds=trace_binds,
         verified_bind_sources=frozenset(sources),
         verified_local_volumes=volumes,
