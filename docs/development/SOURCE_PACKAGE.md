@@ -75,7 +75,7 @@ artifact 名稱為 `depositar-ai-source-<40字commit>`，只保留 **7 天**：
 | `SHA256SUMS` | 上述三個檔案的 SHA256 |
 
 這些 digest 不是數位簽章。預期 commit 應從可信 repository 的成功 workflow 或
-已審核 commit 取得，不能只相信 package 自報的版本。需要長期保存時另行備份。
+已審核 commit 取得，不能只相信 package 自報的版本。需要時從同一 Git commit 重新打包。
 
 ## 在本機打包與還原
 

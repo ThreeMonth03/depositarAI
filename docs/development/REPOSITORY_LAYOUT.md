@@ -125,6 +125,6 @@ CI 入口與選取見 [CI performance](CI_PERFORMANCE.md)。原始碼交接使�
 
 ## Git 外的資料
 
-模型、索引、metadata 快照、私密 env、key、runtime journal、備份及原始執行結果
+模型、索引、metadata 快照、私密 env、key、runtime journal 及原始執行結果
 放在專用外部儲存，不加入 Git。設定範本可以提交；`.gitignore` 不能取代內容審查。
 來源整理不隨意搬動 live data、mount 或 runtime 目錄。

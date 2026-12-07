@@ -713,9 +713,9 @@ docker compose --file "$old_entry_compose" down --timeout 10
 docker compose --file "$old_entry_compose" ps --all
 ```
 
-保留原入口設定、金鑰和停止後的整個 `public-entry/` 目錄備份。
-同一個 state root 遷移時，將舊目錄封存到其他位置，讓新命令重新準備
-`public-entry/`。先執行上節的 `prepare-public-entry`，再將封存目錄中
+在同一個 state root 遷移且原資料完整時，沿用原入口設定與金鑰。將停止後的舊目錄
+移到其他私有位置，讓新命令重新準備 `public-entry/`。先執行上節的
+`prepare-public-entry`，再將封存目錄中
 `redis-data/` 與啟用防爬時的 `antibot-data/` 內容複製到新準備的對應目錄，
 保留所有者和權限。沿用對應的 Redis 密碼、訪客與 Anubis 簽章金鑰和配額設定。
 確認新的 Compose 專案尚未建立容器，再明確允許載入原資料。
@@ -723,6 +723,9 @@ docker compose --file "$old_entry_compose" ps --all
 ```sh
 python3 scripts/depositarai.py up-public-entry --entry-config "$entry_config" --native-gateway --reuse-stopped-state
 ```
+
+儲存遺失而從零重建時，依[首次啟用公眾入口](#first-native-public-entry)採用全新入口流程，
+額度與挑戰狀態從空白開始。
 
 ### 回退到純私有版本
 

@@ -61,4 +61,4 @@ Vector 用滿預算時可能只剩 30 秒清理，放不下 60 秒的 `Retry-Aft
    部分匯入的 `ImportFailed`／`possibly_polluted=true` 不因 token 已撤銷而清除。
 
 永久過載、斷電或 SIGKILL 可能需要人工恢復；重試規則不提供自動 promotion、
-rollback 或完整災難復原。儲存與備份範圍見[模型與索引復原](MODEL_STORAGE_AND_RECOVERY.md)。
+rollback 或完整災難復原。資料遺失時依[從零重建](MODEL_STORAGE_AND_RECOVERY.md#從零重建)處理。

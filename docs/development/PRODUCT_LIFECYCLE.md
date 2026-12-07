@@ -221,8 +221,8 @@ Failure receipt 的 `failure_code` 是固定分類：`timeout`、`source_incompl
 
 `sync` 的下載範圍是公開 dataset／resource metadata；CSV 欄名與 PDF 節錄需走上述
 離線摘要流程。Metadata snapshot 不能證明來源現在仍公開；已撤下或轉私有的資料集由
-[撤下清單](DATA_FRESHNESS.md)立即排除，不必重建。下載、候選準備、線上切換及備份是
-不同操作。
+[撤下清單](DATA_FRESHNESS.md)立即排除，不必重建。主機或儲存遺失時依
+[從零重建](../MODEL_STORAGE_AND_RECOVERY.md#從零重建)處理。
 
 全新的 `prepare-index` 會由 sealed source 建置 password-hash helper，將固定來源
 qualified tag 與 immutable image ID 成對傳給內部 bootstrap helper。操作者使用
