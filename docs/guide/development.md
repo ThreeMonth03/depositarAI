@@ -41,7 +41,7 @@ app、模型或部署控制器。`__init__.py` 只放文件，不讀秘密或啟
 
 HTTP view 使用 Django REST Framework，透過 ADRF 呼叫非同步服務；共用 HTTP
 設定放在 `search/http/`。沿用既有 Pydantic 契約，不以 DRF Serializer 另維護
-一套相同的輸入規則。網站登入由入口服務處理，搜尋 session 留在 BFF 記憶體；目前
+一套相同的輸入規則。入口服務驗證公眾訪客，搜尋 session 留在 BFF；目前
 不需要 Django 的帳號資料表、ORM 或資料庫 migration。
 
 ## 修改與檢查

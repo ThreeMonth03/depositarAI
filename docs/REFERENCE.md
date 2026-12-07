@@ -20,7 +20,7 @@
 | 向量續跑與失敗恢復 | [Vector passes](development/VECTOR_PASSES.md)、[Token 清理](CATALOG_CLEANUP_RECOVERY.md) |
 | 產品包及來源交接 | [Product restore](development/PRODUCT_RESTORE.md)、[Source package](development/SOURCE_PACKAGE.md) |
 | 模型與索引保存 | [儲存及復原](MODEL_STORAGE_AND_RECOVERY.md) |
-| 登入與公眾入口 | [Public access](development/PUBLIC_ACCESS.md) |
+| 訪客驗證與公眾入口 | [Public access](development/PUBLIC_ACCESS.md) |
 | 搜尋容量、排隊與壓力測試 | [搜尋容量](development/SEARCH_CAPACITY.md) |
 
 ## API 與程式維護

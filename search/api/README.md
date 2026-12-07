@@ -35,7 +35,7 @@ the runtime query path. The shared embedding profile lives in
 HTTP views use ADRF for asynchronous DRF dispatch and share the Django settings
 and ASGI lifecycle in `search/http/`. The existing Pydantic request/response
 contracts remain framework-independent. Neither HTTP service needs a relational
-database; browser identity is provided by the existing OIDC entrance.
+database. The public entrance verifies guests with Anubis.
 
 Import each responsibility directly;
 package initializers contain documentation or small static interfaces and do

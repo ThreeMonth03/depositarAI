@@ -18,8 +18,8 @@ catalog、模型及服務平面的分工見[私有 runtime](development/PRIVATE_
 
 分段命令保留作診斷及明確的分段操作，前置條件見
 [產品 CLI 參考](development/PRODUCT_LIFECYCLE.md)。
-公開登入與額度管理由選用的[公眾入口](development/PUBLIC_ACCESS.md)負責。
-獨立前端的 loopback 綁定不提供公眾登入；下列命令不表示任何主機已部署。
+公開訪客驗證與額度管理由選用的[公眾入口](development/PUBLIC_ACCESS.md)負責。
+獨立前端綁定於 loopback。
 
 ## 開發用獨立 CPU 前端
 
@@ -98,7 +98,7 @@ ssh -N -o ExitOnForwardFailure=yes \
 
 需要跳板時加上 `-J user@jump-host`。瀏覽器開啟 `http://127.0.0.1:18081`，
 使用這個完整 origin；`http://localhost:18081` 不符合上述同源設定。
-loopback 仍可由伺服器本機使用者存取，SSH tunnel 不是網站帳號登入。
+loopback 仍可由伺服器本機使用者存取。
 若使用外層 HTTPS 入口，將 `WEB_ORIGIN` 改為該入口的 origin，並另行管理反向代理。
 
 停止前端時，使用相同設定檔執行：
@@ -209,10 +209,10 @@ Playwright 清理目錄之前拒絕舊輸出，保留原有證據。驗收核對
 |---|---|
 | `WEB_ORIGIN` | 完整且精確的 origin，不能有帳密、路徑、query 或 fragment。HTTPS 可用於外層入口；預設 HTTP 只接受 `127.0.0.1`，明確的 `intranet-http` 模式另接受核准的 RFC1918 IPv4 與專用 port。 |
 | `WEB_UPSTREAM` | 固定的私有 API origin，不接受路徑、帳密、query 或 fragment。HTTP 唯一例外是同 Docker 網路的 `http://conversation-api:8000`；其他來源必須 HTTPS。 |
-| `WEB_UPSTREAM_CA_FILE` | 選填的容器內 CA 檔絕對路徑，僅供 HTTPS 上游使用；獨立前端由啟動腳本固定為 `/run/certs/upstream-ca.pem`。不影響瀏覽器端或 OIDC 的憑證。 |
+| `WEB_UPSTREAM_CA_FILE` | 選填的容器內 CA 檔絕對路徑，僅供 HTTPS 上游使用；獨立前端由啟動腳本固定為 `/run/certs/upstream-ca.pem`。 |
 | `/run/secrets/api_key` | BFF 呼叫 `/v1/turn` 的服務 key，獨立前端由 `WEB_API_KEY_FILE` 唯讀掛入；遵守[私有 key 檔驗證](../search/secrets.py)，不得交給瀏覽器。 |
 | `SOURCE_REVISION` | 啟動腳本與映像記錄來源版本；建立 session 時回傳 `revision`，供辨識正在使用的網站版本。 |
-| `WEB_EDGE_SECRET_FILE` | 選用公眾入口的身分驗證設定。啟用後核對入口 subject 與 edge key，session 綁定登入身分；由公眾入口流程管理。 |
+| `WEB_EDGE_SECRET_FILE` | 選用公眾入口的身分驗證設定。啟用後核對入口 subject 與 edge key，session 綁定訪客身分；由公眾入口流程管理。 |
 
 模型分工由 runtime 管理。對話 planner 的參數主要定義於
 [LocalPlanner](../search/planning/model.py)：`num_ctx=16384`、`num_predict=2048`、
@@ -226,7 +226,7 @@ Playwright 清理目錄之前拒絕舊輸出，保留原有證據。驗收核對
 
 | 請求 | 輸入與回應 |
 |---|---|
-| `GET /api/access` | 回報 `auth_required`、`authenticated`，供介面決定是否引導登入。 |
+| `GET /api/access` | 回報使用模式、身分和訪客額度政策。 |
 | `POST /api/session` | 預設 body 為 `{}`；回傳臨時 `token`、初始 `version=0`、`expires_in`、`max_turns` 與 `revision`。 |
 | `GET /api/session` | 帶臨時 Bearer token，僅回報自己的擷取／刪除 metadata；不建立或推進搜尋。 |
 | `PATCH /api/session` | 帶臨時 Bearer token，body 僅接受 `{"capture":false}`；回報停止／刪除狀態並保留搜尋 session，可在 turn 尚未結束時使用。 |
@@ -277,7 +277,7 @@ assistant-ui 訊息轉換。到期會清除本次搜尋與參考時間；先前�
 
 | HTTP／情況 | 客戶端處理 |
 |---|---|
-| 401 `authentication_required` | 到設定的登入入口完成登入。 |
+| 401 `authentication_required` | 重新確認使用狀態。 |
 | `/api/access` 的其他 401 | 無法確認存取狀態；顯示不可用，由使用者重新確認。 |
 | 搜尋請求的其他 401、409、410 | session 缺失、狀態衝突或已到期，開始新搜尋。 |
 | 429 `busy` | 服務暫時無法接受這輪搜尋。依 `Retry-After` 自動重送同一請求，有次數與時間上限；公眾模式的入口會退回 busy 請求計入的額度。 |
