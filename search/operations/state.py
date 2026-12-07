@@ -30,6 +30,7 @@ from search.serialization import strict_json
 MAX_BYTES = 1024 * 1024
 MAX_OPERATIONS = 128
 MODEL_MIGRATION = "model-identity-migration.json"
+RETIRED_BINDING_MARKERS = {"binding-owner.json", "binding-reservation.json"}
 OPERATIONS = frozenset(
     {
         "sync",
@@ -391,16 +392,18 @@ def _verify_admitted_models(store, config, marker):
         model_volume.admit(config)
 
 
+def _require_unmanaged(store):
+    # A marker in old state is a fence, even if its contents are damaged.
+    store._check_directory()
+    if RETIRED_BINDING_MARKERS.intersection(os.listdir(store.fd)):
+        raise ValueError("product_operation_provider_managed")
+
+
 def _admit_operation(store, name, *, resume_revision=None):
     """Validate an operation and all prior intents before a new receipt."""
     if name not in OPERATIONS:
         raise ValueError("product_operation_invalid")
-    from search.operations.deployment.transition import enrollment
-
-    try:
-        enrollment.require_unmanaged(store.root)
-    except ValueError:
-        raise ValueError("product_operation_provider_managed") from None
+    _require_unmanaged(store)
     receipts = operation_receipts(store)
     if len(receipts) >= MAX_OPERATIONS:
         raise ValueError("product_operation_retention_limit")
@@ -527,9 +530,7 @@ def _migration_cache(target):
 
 
 def _migration_plan(store, original, target):
-    from search.operations.deployment.transition import enrollment
-
-    enrollment.require_unmanaged(store.root)
+    _require_unmanaged(store)
     if started_receipts(store):
         raise ProductStateError(RECOVERY_REQUIRED)
     saved = _read_migration(store)

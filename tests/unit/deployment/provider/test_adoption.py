@@ -24,12 +24,10 @@ class ProviderAdoptionTests(PrivateFixture, unittest.TestCase):
                 "state_root": "/private/old-candidate",
                 "production_source": "/private/source",
                 "production_config": "/private/product.json",
-                "tls_plan": "/private/tls/plan.json",
             },
             "expected_revision": "a" * 40,
             "release_receipt_sha256": "b" * 64,
             "inference_receipt_sha256": "c" * 64,
-            "tls_plan_sha256": "d" * 64,
         }
         self.write(self.bootstrap, self.input)
         self.expected = hashlib.sha256(self.bootstrap.read_bytes()).hexdigest()
@@ -71,6 +69,7 @@ class ProviderAdoptionTests(PrivateFixture, unittest.TestCase):
         with authority.open_control(self.config) as control:
             self.assertIsNone(control.roles["rollback_backend_sha256"])
             self.assertIsNone(control.roles["pending_operation_sha256"])
+            self.assertEqual(set(control.roles), contract.ROLES_FIELDS)
         self.assertEqual(
             self.bootstrap.read_bytes(), authority.read_private(self.bootstrap)
         )
@@ -212,10 +211,8 @@ class ProviderAdoptionTests(PrivateFixture, unittest.TestCase):
         native_root = self.root / "native"
         native_root.mkdir(mode=0o700)
         config_file = self.root / "native-product.json"
-        tls = self.root / "tls-plan.json"
         files = {
             config_file: {"unchanged": "configuration"},
-            tls: {"unchanged": "TLS"},
             native_root / "release-candidate.json": {"unchanged": "release"},
             native_root / "inference-candidate.json": {"unchanged": "model"},
         }
@@ -226,7 +223,6 @@ class ProviderAdoptionTests(PrivateFixture, unittest.TestCase):
             production_source=str(self.root / "source"),
             production_config=str(config_file),
             state_root=str(self.root / "journal"),
-            tls_plan=str(tls),
         )
         for key, path in (
             ("release_receipt_sha256", native_root / "release-candidate.json"),
@@ -234,7 +230,6 @@ class ProviderAdoptionTests(PrivateFixture, unittest.TestCase):
                 "inference_receipt_sha256",
                 native_root / "inference-candidate.json",
             ),
-            ("tls_plan_sha256", tls),
         ):
             self.input[key] = hashlib.sha256(before[path]).hexdigest()
         self.write(self.bootstrap, self.input)

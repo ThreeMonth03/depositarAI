@@ -16,7 +16,6 @@ from search.operations.deployment import source_bundle, teardown
 from search.operations.deployment.images import authority as image_authority
 from search.operations.deployment.images import retention
 from search.operations.deployment.images import staging as image_staging
-from search.operations.deployment.transition import enrollment
 from search.operations.shared import private_io
 from search.operations.state import locked_state
 from tests.unit.deployment.images.fixtures import (
@@ -411,12 +410,10 @@ class RetireImagesTests(unittest.TestCase):
 
     def test_provider_managed_state_is_refused(self):
         self.state.stage(GONE)
-        with mock.patch.object(
-            enrollment, "owner", return_value={"participant": "product"}
-        ):
-            self.refused(
-                self.config, self.state, "image_retention_provider_managed"
-            )
+        (self.state.root / "binding-owner.json").touch()
+        self.refused(
+            self.config, self.state, "image_retention_provider_managed"
+        )
 
     def test_interrupted_retirement_is_finished_before_new_work(self):
         self.state.stage(OLD)

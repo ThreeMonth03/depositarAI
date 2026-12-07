@@ -51,7 +51,6 @@ ROLES_FIELDS = {
     "provider_sha256",
     "active_backend_sha256",
     "rollback_backend_sha256",
-    "tls_plan_ref",
     "pending_operation_sha256",
 }
 ERROR_CODES = frozenset(
@@ -68,7 +67,6 @@ ERROR_CODES = frozenset(
         "recovery_required",
         "outcome_unconfirmed",
         "cas_conflict",
-        "intent_invalid",
         "backend_protected",
         "bootstrap_invalid",
         "bootstrap_changed",
@@ -188,7 +186,13 @@ def backend(value):
 
 
 def roles(value):
-    closed(value, ROLES_FIELDS)
+    # Older immutable roles may carry an archived plan reference.
+    require(type(value) is dict)
+    if "tls_plan_ref" in value:
+        closed(value, ROLES_FIELDS | {"tls_plan_ref"})
+        reference(value["tls_plan_ref"])
+    else:
+        closed(value, ROLES_FIELDS)
     _version(value)
     require(type(value["epoch"]) is int and 1 <= value["epoch"] < 2**63)
     for key in ("provider_sha256", "active_backend_sha256"):
@@ -197,7 +201,6 @@ def roles(value):
         if value[key] is not None:
             hexadecimal(value[key])
     require(value["active_backend_sha256"] != value["rollback_backend_sha256"])
-    reference(value["tls_plan_ref"])
     return value
 
 

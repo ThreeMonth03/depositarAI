@@ -81,15 +81,6 @@ MODULE_MOVES = {
     "search/operations/deployment/shared_batch_probe.py": (
         "search/operations/deployment/candidate/batch/probe.py"
     ),
-    "search/operations/deployment/frontend_artifact.py": (
-        "search/operations/deployment/frontend/artifact.py"
-    ),
-    "search/operations/deployment/frontend_check.py": (
-        "search/operations/deployment/frontend/check.py"
-    ),
-    "search/operations/deployment/frontend_delivery.py": (
-        "search/operations/deployment/frontend/delivery.py"
-    ),
     "search/operations/deployment/frontend_policy.py": (
         "search/operations/deployment/frontend/policy.py"
     ),

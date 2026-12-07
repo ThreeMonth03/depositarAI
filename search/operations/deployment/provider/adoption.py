@@ -19,14 +19,12 @@ BOOTSTRAP_FIELDS = {
     "expected_revision",
     "release_receipt_sha256",
     "inference_receipt_sha256",
-    "tls_plan_sha256",
 }
 PROFILE_FIELDS = {
     "schema_version",
     "state_root",
     "production_config",
     "production_source",
-    "tls_plan",
 }
 QUIESCENT_FIELDS = {
     "schema_version",
@@ -89,9 +87,6 @@ def _expected_native(bootstrap, config):
         config.state_root / "inference-candidate.json",
         bootstrap["inference_receipt_sha256"],
     )
-    _fingerprint(
-        Path(bootstrap["profile"]["tls_plan"]), bootstrap["tls_plan_sha256"]
-    )
 
 
 @contextmanager
@@ -150,12 +145,12 @@ def _verified_native(bootstrap, bootstrap_sha256):
                     state.policy = policy
                     state.config_reference = config_reference
                     _candidate_absent(state, prior)
-                    _verify_native(state, profile)
+                    _verify_native(state)
                     provider, backend = _records(
                         state, profile, bootstrap_sha256
                     )
                     yield provider, backend
-                    _verify_native(state, profile)
+                    _verify_native(state)
                     state.inputs.refresh()
                 native._final_authority(
                     config,
@@ -273,10 +268,9 @@ def _native_inputs(stack, config, store, context, source, revision, bootstrap):
     )
 
 
-def _verify_native(state, profile):
+def _verify_native(state):
     from search.operations.catalog import query
     from search.operations.deployment import inference, inference_runtime
-    from search.operations.deployment import private_api_tls
     from search.operations.deployment.candidate import probe
     from search.operations.deployment.images import build
     from search.operations.deployment.release import controller
@@ -294,14 +288,12 @@ def _verify_native(state, profile):
         == state.completed,
         "runtime_changed",
     )
-    cpu = private_api_tls.gpu_ownership_proofs(profile["tls_plan"])
     inference._gpu(
         state.config,
         inference_runtime.ownership_proofs(
             host.inference_compose, host.last[0], host.inference_images
         ),
         None,
-        cpu_proofs=cpu,
     )
     probe.verify_residency(
         host.docker, host.lease["api_container_id"], state.policy["policy"]
@@ -444,10 +436,6 @@ def adopt_running(config_path, bootstrap_path, *, expected_bootstrap_sha256):
                 "provider_sha256": provider_sha256,
                 "active_backend_sha256": backend_sha256,
                 "rollback_backend_sha256": None,
-                "tls_plan_ref": {
-                    "path": bootstrap["profile"]["tls_plan"],
-                    "sha256": bootstrap["tls_plan_sha256"],
-                },
                 "pending_operation_sha256": None,
             }
         )
@@ -476,7 +464,6 @@ def _disjoint(config_path, bootstrap_path, bootstrap):
         Path(profile["production_source"]),
         Path(profile["state_root"]),
         Path(bootstrap_path),
-        Path(profile["tls_plan"]),
         Path(config_path),
     ]
     contract.require(

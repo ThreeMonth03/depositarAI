@@ -1,11 +1,9 @@
 """Keep optional trace writes narrower than the readonly frontend inputs."""
 
 import copy
-import json
 import unittest
-from unittest.mock import Mock
 
-from search.operations.deployment.frontend import check, policy, traces
+from search.operations.deployment.frontend import policy, traces
 from tests.unit.deployment.frontend.test_policy import composition
 
 
@@ -145,30 +143,6 @@ class TraceMountPolicyTests(unittest.TestCase):
             with self.subTest(value=value):
                 self.assertFalse(traces.absolute_directory(value))
         self.assertTrue(traces.absolute_directory("/private/search traces"))
-
-    def test_checker_selects_trace_override_from_dedicated_env_render(self):
-        first = composition()
-        first["services"]["web"]["environment"]["WEB_TRACE_ROOT"] = (
-            "/private/selected-traces"
-        )
-        final = with_traces()
-        client = Mock()
-        client.call.side_effect = [
-            json.dumps(value).encode() for value in (first, final)
-        ]
-        result = check._compose(
-            client,
-            {
-                "deployment_mode": "private",
-                "frontend_env_file": "/private/env",
-            },
-        )
-        self.assertEqual(final, result)
-        self.assertEqual(2, len(client.call.call_args_list))
-        self.assertIn(
-            str(check.ROOT / "deploy/compose/compose.search-web.traces.yaml"),
-            client.call.call_args.args[0],
-        )
 
 
 if __name__ == "__main__":

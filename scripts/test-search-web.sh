@@ -29,13 +29,12 @@ oss_gateway_modules=(
   tests.integration.public_entry.test_antibot_gateway
   tests.integration.public_entry.test_identity_gateway
   tests.integration.public_entry.test_updates
-  tests.integration.test_private_api_tls_runtime
 )
 case "$suite" in
   oss-policy) oss_modules=("${oss_policy_modules[@]}") ;;
   oss-gateway) oss_modules=("${oss_gateway_modules[@]}") ;;
-  oss-gateway-a) oss_modules=("${oss_gateway_modules[0]}" "${oss_gateway_modules[3]}") ;;
-  oss-gateway-b) oss_modules=("${oss_gateway_modules[@]:1:2}") ;;
+  oss-gateway-a) oss_modules=("${oss_gateway_modules[0]}") ;;
+  oss-gateway-b) oss_modules=("${oss_gateway_modules[@]:1}") ;;
   *) oss_modules=("${oss_policy_modules[@]}" "${oss_gateway_modules[@]}") ;;
 esac
 project_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -45,17 +44,6 @@ browser_fixture_started=0
 browser_pull_pid=''
 browser_baseline=''
 session_fixture=''
-tested_images_file="${CI_FRONTEND_TESTED_IMAGES_FILE:-}"
-tested_images_pending=''
-if [[ -n "$tested_images_file" ]]; then
-  if [[ "$suite" != all || "$tested_images_file" != /* || \
-    "$tested_images_file" == *$'\n'* || "$tested_images_file" == *$'\r'* || \
-    -e "$tested_images_file" || -L "$tested_images_file" || \
-    -e "$tested_images_file.pending" || -L "$tested_images_file.pending" ]]; then
-    echo 'Tested-image receipt requires suite=all and a new absolute output path.' >&2
-    exit 64
-  fi
-fi
 phase_name=contracts
 phase_started=$SECONDS
 ci_started=$SECONDS
@@ -97,9 +85,6 @@ cleanup() {
   fi
   if [[ -n "$browser_baseline" ]]; then
     rm -rf -- "$browser_baseline"
-  fi
-  if [[ -n "$tested_images_pending" ]]; then
-    rm -f -- "$tested_images_pending"
   fi
   printf 'CI_PHASE phase=%s seconds=%s exit=%s\n' "$phase_name" "$((SECONDS - phase_started))" "$status"
   printf 'CI_TOTAL seconds=%s exit=%s\n' "$((SECONDS - ci_started))" "$status"
@@ -189,10 +174,6 @@ python3 -B scripts/ci/registry.py build "${python_context[@]}" --build-arg "SOUR
   -f deploy/docker/web/Dockerfile -t depositar-search-web:ci .
 python3 -B scripts/ci/registry.py build --build-arg "SOURCE_REVISION=$ci_source_revision" \
   -f deploy/docker/web-nginx/Dockerfile -t depositar-search-web-nginx:ci .
-if [[ -n "$tested_images_file" ]]; then
-  tested_images_pending="$tested_images_file.pending"
-  python3 scripts/ci/frontend-release.py capture --output "$tested_images_pending"
-fi
 bash scripts/ci/runtime-imports.sh depositar-search-web:ci web
 if [[ "$suite" == all || "$suite" == oss || "$suite" == oss-policy ]]; then
   begin_phase intranet-entry-runtime
@@ -217,7 +198,7 @@ from tests.integration.public_entry.test_anubis_identity import PROBE_IMAGE
 raise SystemExit(pull_images((APISIX_IMAGE, REDIS_IMAGE, NGINX_BASE, ANUBIS_IMAGE, PROBE_IMAGE)))
 PY
   begin_phase public-entry-runtime
-  DEPOSITAR_TEST_PUBLIC_ENTRY_RUNTIME=1 DEPOSITAR_TEST_PRIVATE_API_TLS_RUNTIME=1 DEPOSITAR_TEST_ANTIBOT_RUNTIME=1 DEPOSITAR_TEST_GPU_LOCAL_VOLUME_RUNTIME=1 \
+  DEPOSITAR_TEST_PUBLIC_ENTRY_RUNTIME=1 DEPOSITAR_TEST_ANTIBOT_RUNTIME=1 DEPOSITAR_TEST_GPU_LOCAL_VOLUME_RUNTIME=1 \
     python3 -m unittest "${unittest_timing[@]}" "${oss_modules[@]}" -v
 fi
 if [[ "$suite" == all || "$suite" == browser ]]; then
@@ -325,10 +306,6 @@ SESSION_FIXTURE
     "${visual_baseline[@]}" \
     --mount "type=bind,src=$project_dir/web,dst=/web" --workdir /web \
     "$browser_image" npm test
-fi
-if [[ -n "$tested_images_pending" ]]; then
-  mv -- "$tested_images_pending" "$tested_images_file"
-  tested_images_pending=''
 fi
 case "$suite" in
   all) echo 'Website unit/contract, build, OSS, native bootstrap and real HTTP browser checks passed.' ;;

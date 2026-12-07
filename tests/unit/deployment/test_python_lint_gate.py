@@ -95,7 +95,6 @@ class PythonLintGateTests(unittest.TestCase):
             "search/operations/deployment/candidate/batch/__init__.py", ""
         )
         self.write("search/operations/deployment/provider/__init__.py", "")
-        self.write("search/operations/deployment/transition/__init__.py", "")
         self.write(
             "search/operations/documents/__init__.py", '"""Fixtures."""\n'
         )
@@ -104,10 +103,7 @@ class PythonLintGateTests(unittest.TestCase):
         self.write("scripts/search_jobs.py", "")
         self.write("scripts/search_model_source.py", "")
         self.write("scripts/search_dictionary_permissions.py", "")
-        self.write("scripts/update_search_backend.py", "")
-        self.write("scripts/participate_backend_binding.py", "")
         self.write("search/operations/deployment/frontend/policy.py", "")
-        self.write("search/operations/deployment/frontend/binding.py", "")
         self.write("search/operations/deployment/frontend/traces.py", "")
         self.write("search/operations/deployment/images/build.py", "")
         self.write("search/operations/deployment/source_bundle.py", "")
