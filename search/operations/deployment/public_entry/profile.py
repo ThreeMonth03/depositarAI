@@ -910,6 +910,8 @@ def _render_apisix_routes(config):
         "pass_host": "rewrite",
         "upstream_host": urlsplit(config.public_origin).netloc,
         "timeout": {"connect": 3, "send": 5, "read": 130},
+        # Retire idle connections before the frontend's 5s keepalive timeout.
+        "keepalive_pool": {"idle_timeout": 4},
         "scheme": "http",
     }
     routes = []
