@@ -75,6 +75,7 @@ class PublicEntryUpdatesRuntimeFixture(PublicEntryRuntimeFixture):
         )
         cls.support_before = cls.inspect(cls.support_id)
         backend = copy.deepcopy(initial["services"]["fixture"])
+        backend["container_name"] = cls.managed_project + "-private-backend"
         backend_labels = json.loads(
             cls.command(
                 [
@@ -308,8 +309,13 @@ class PublicEntryUpdatesRuntimeFixture(PublicEntryRuntimeFixture):
                 + "\n"
             )
             if version == "broken" and role == "public-frontend":
+                startup = (
+                    "echo 'nginx: [emerg] bind() fixture failure' >&2; exit 1"
+                )
                 dockerfile += (
-                    'ENTRYPOINT ["/bin/sh", "-c", "exit 1"]\nCMD []\n'
+                    "ENTRYPOINT "
+                    + json.dumps(["/bin/sh", "-c", startup])
+                    + "\nCMD []\n"
                 )
             (directory / "Dockerfile").write_text(dockerfile)
             tag = (
@@ -657,6 +663,11 @@ class PublicEntryUpdatesRuntimeTests(PublicEntryUpdatesRuntimeFixture):
             smoke_probe=self.smoke,
         )
         self.assertEqual(failed["status"], "deployment_failed", failed)
+        frontend = failed["services_before_cleanup"]["public-frontend"]
+        self.assertIn(
+            "nginx_bind_failed",
+            {item["event"] for item in frontend["logs"]["events"]},
+        )
         self.assertTrue(failed["entrance_stop_requested"])
         self.assertTrue(failed["manual_rollback_required"])
         self.assertEqual(self.active(), previous_state)

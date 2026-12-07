@@ -9,6 +9,7 @@ exists.
 from contextlib import closing, contextmanager
 import copy
 import hashlib
+import json
 import http.client
 import os
 from pathlib import Path
@@ -16,6 +17,7 @@ import re
 from socket import timeout as SocketTimeout
 import stat
 import subprocess
+import sys
 import uuid
 from urllib.parse import urlsplit
 
@@ -28,6 +30,7 @@ from search.operations.deployment.public_entry import (
     profile as public_entry,
 )
 from search.operations.deployment.public_entry import preflight
+from search.operations.deployment.public_entry.antibot import INGRESS
 from search.operations.shared import private_io
 
 EDGE_SERVICES = frozenset({"public-entry", "quota-redis"})
@@ -318,6 +321,7 @@ def _verify(config, root, snapshot, inspector):
     )
     profile = snapshot["compose"]
     _require(_same_profile_except_images(profile, base), "profile_changed")
+    _verify_publishing_bridge(config, profile)
     if _native(profile):
         _require(
             config.native_gateway_subnet is not None
@@ -329,6 +333,23 @@ def _verify(config, root, snapshot, inspector):
         )
         return
     _verify_website_images(profile, snapshot, inspector)
+
+
+def _verify_publishing_bridge(config, profile):
+    edge = profile["services"].get("public-edge", {})
+    if edge.get("ports"):
+        expected = {
+            "driver": "bridge",
+            "internal": False,
+            "ipam": {
+                "config": [{"subnet": public_entry.ingress_subnet(config)}]
+            },
+        }
+        _require(
+            INGRESS in edge["networks"]
+            and profile["networks"].get(INGRESS) == expected,
+            "profile_changed",
+        )
 
 
 def _verify_website_images(profile, snapshot, inspector):
@@ -637,6 +658,49 @@ def _record_failure(root, report):
     return True
 
 
+def _report_failed_receipt_write(report):
+    diagnostic = {
+        key: report[key]
+        for key in (
+            "status",
+            "failed_stage",
+            "reason_code",
+            "failure",
+            "affected_services",
+            "services_before_cleanup",
+            "receipt_writes",
+        )
+    }
+    try:
+        print(json.dumps(diagnostic), file=sys.stderr, flush=True)
+    except (OSError, ValueError):
+        # A closed diagnostic stream must not prevent the entrance stopping.
+        pass
+
+
+def _record_before_cleanup(root, report):
+    report["receipt_writes"] = {
+        "before_cleanup": "succeeded",
+        "after_cleanup": "pending",
+    }
+    report["failure_receipt"] = "before_cleanup"
+    if not _record_failure(root, report):
+        report["receipt_writes"]["before_cleanup"] = "failed"
+        report["failure_receipt"] = "unavailable"
+        _report_failed_receipt_write(report)
+
+
+def _record_after_cleanup(root, report):
+    previous = report["failure_receipt"]
+    report["receipt_writes"]["after_cleanup"] = "succeeded"
+    report["failure_receipt"] = (
+        "complete" if previous == "before_cleanup" else "after_cleanup"
+    )
+    if not _record_failure(root, report):
+        report["receipt_writes"]["after_cleanup"] = "failed"
+        report["failure_receipt"] = previous
+
+
 def _cleanup(target, runner, removable):
     cleanup = {"stop_entrance": "succeeded", "remove": "not_needed"}
     try:
@@ -688,7 +752,7 @@ def _deployment_failure(root, target, old, runner, attempt, error, bootstrap):
     generation = target["generation"]
     compose = target["compose"]
     timing = attempt.timing()
-    services = diagnostics.capture(target, runner)
+    services = diagnostics.capture(target, runner, include_logs=True)
     report = {
         **_report("deployment_failed", target, changed=True),
         **timing,
@@ -710,20 +774,13 @@ def _deployment_failure(root, target, old, runner, attempt, error, bootstrap):
         "manual_rollback_required": old is not None,
         "cleanup": {"status": "pending"},
     }
-    recorded_before = _record_failure(root, report)
+    _record_before_cleanup(root, report)
     removable = compose["services"] if bootstrap else attempt.attempted
     report["cleanup"] = _cleanup(target, runner, removable)
     report["entrance_stop_requested"] = (
         report["cleanup"]["stop_entrance"] == "succeeded"
     )
-    recorded_after = _record_failure(root, report)
-    report["failure_receipt"] = (
-        "complete"
-        if recorded_after
-        else "before_cleanup"
-        if recorded_before
-        else "unavailable"
-    )
+    _record_after_cleanup(root, report)
     return report
 
 
@@ -733,6 +790,7 @@ def _deploy(
     """Replace the entrance during a short maintenance window."""
     _verify(config, root, target, inspector)
     preflight.verify_bound_backend(target["compose"], runner=runner)
+    preflight.verify_ingress_subnet(target["compose"], runner=runner)
     _save_snapshot(root, target)
     # This intent selects the rollback target after interruption.
     _write(

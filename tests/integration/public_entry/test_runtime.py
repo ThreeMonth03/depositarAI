@@ -162,10 +162,11 @@ class PublicEntryRuntimeFixture(unittest.TestCase):
             address = (
                 int(pool.network_address) + ((start + offset) % count) * stride
             )
-            candidate = ipaddress.ip_network((address, 28))
-            if any(candidate.overlaps(existing) for existing in used):
+            reserved = ipaddress.ip_network((address, allocation_prefix))
+            if any(reserved.overlaps(existing) for existing in used):
                 continue
-            selected.append(candidate)
+            # Wider reservations also leave room for derived peer subnets.
+            selected.append(ipaddress.ip_network((address, 28)))
             if len(selected) == len(names):
                 break
         if len(selected) != len(names):

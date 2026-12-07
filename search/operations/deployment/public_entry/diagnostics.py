@@ -3,6 +3,7 @@
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import errno
+import json
 import re
 import subprocess
 import time
@@ -22,8 +23,53 @@ STATE_VALUES = frozenset(
     }
 )
 HEALTH_VALUES = frozenset({"starting", "healthy", "unhealthy", "none"})
-# Select metadata in Docker itself. Health check Output, container logs and
-# environment values can all contain credentials or request data.
+LOG_TAIL = 20
+LOG_EVENTS = 5
+NGINX_EVENTS = (
+    (r"(?:nginx|openresty): \[emerg\] bind\(", "nginx_bind_failed"),
+    (
+        r"(?:nginx|openresty): \[emerg\] cannot load certificate",
+        "nginx_tls_failed",
+    ),
+    (
+        r"(?:nginx|openresty): \[emerg\] host not found",
+        "nginx_upstream_missing",
+    ),
+    (r"(?:nginx|openresty): \[emerg\] ", "nginx_start_failed"),
+)
+TEXT_EVENTS = {
+    "public-edge": NGINX_EVENTS,
+    "public-frontend": NGINX_EVENTS,
+    "public-entry": NGINX_EVENTS,
+    "quota-redis": (
+        (r"\d+:[A-Z] .{24} # Failed listening", "redis_bind_failed"),
+        (r"\d+:[A-Z] .{24} \* Ready to accept", "redis_ready"),
+        (r"\*\*\* FATAL CONFIG FILE ERROR", "redis_config_failed"),
+    ),
+    "public-web": (
+        (
+            r"ERROR:\s+Application startup failed\. Exiting\.$",
+            "bff_start_failed",
+        ),
+        (r"INFO:\s+Application startup complete\.$", "bff_ready"),
+    ),
+    "antibot": (
+        (
+            r"\d{4}/\d\d/\d\d \d\d:\d\d:\d\d SetupListener\(",
+            "anubis_bind_failed",
+        ),
+        (
+            r"\d{4}/\d\d/\d\d \d\d:\d\d:\d\d can't parse policy file:",
+            "anubis_policy_failed",
+        ),
+    ),
+}
+ANUBIS_EVENTS = {
+    ("INFO", "starting up Anubis"): "anubis_starting",
+    ("INFO", "listening"): "anubis_ready",
+    ("ERROR", "can't serve metrics server"): "anubis_metrics_failed",
+}
+# Select inspect metadata in Docker and project log events separately.
 SUMMARY_FORMAT = (
     '{"id":{{json .Id}},'
     '"role":{{json (index .Config.Labels "com.docker.compose.service")}},'
@@ -153,7 +199,65 @@ def _service(row, config):
     }
 
 
-def _inspect_services(target, runner):
+def _anubis_event(message):
+    try:
+        record = json.loads(message)
+        return ANUBIS_EVENTS.get((record["level"], record["msg"]))
+    except (ValueError, TypeError, KeyError, RecursionError):
+        return None
+
+
+def _log_event(role, line):
+    if len(line) > 8192:
+        return None
+    stamp, _, message = line.decode("utf-8", errors="replace").partition(" ")
+    timestamp = _timestamp(stamp)
+    if timestamp is None:
+        return None
+    code = next(
+        (
+            code
+            for pattern, code in TEXT_EVENTS[role]
+            if re.match(pattern, message)
+        ),
+        None,
+    )
+    if code is None and role == "antibot" and message.startswith("{"):
+        code = _anubis_event(message)
+    if code is not None:
+        return {"event": code, "at_utc": timestamp}
+    return None
+
+
+def _service_logs(role, identifier, runner):
+    if role not in TEXT_EVENTS:
+        return {"status": "unsupported", "events": []}
+    try:
+        stdout, stderr = preflight._capture(
+            runner,
+            [
+                "docker",
+                "logs",
+                "--timestamps",
+                "--tail",
+                str(LOG_TAIL),
+                identifier,
+            ],
+            timeout=3,
+        )
+    except preflight.PublicEntryPreflightError:
+        return {"status": "unavailable", "events": []}
+    events = [
+        event
+        for pipe in (stdout, stderr)
+        for line in pipe.splitlines()[-LOG_TAIL:]
+        if (event := _log_event(role, line)) is not None
+    ]
+    events.sort(key=lambda event: event["at_utc"])
+    return {"status": "captured", "events": events[-LOG_EVENTS:]}
+
+
+def _inspect_services(target, runner, *, include_logs):
     compose = target["compose"]
     configs = compose["services"]
     ids = (
@@ -194,15 +298,19 @@ def _inspect_services(target, runner):
         or any(row["project"] != compose["name"] for row in rows)
     ):
         raise ValueError
-    return {
+    summary = {
         role: _service(row, configs[role]) for role, row in services.items()
     }
+    if include_logs:
+        for role, row in services.items():
+            summary[role]["logs"] = _service_logs(role, row["id"], runner)
+    return summary
 
 
-def capture(target, runner):
+def capture(target, runner, *, include_logs=False):
     """Return fixed fields for each known service, even if Docker is down."""
     try:
-        observed = _inspect_services(target, runner)
+        observed = _inspect_services(target, runner, include_logs=include_logs)
     except (ValueError, AttributeError, KeyError, TypeError, RecursionError):
         observed = None
     missing = {"state": "absent" if observed is not None else "unknown"}

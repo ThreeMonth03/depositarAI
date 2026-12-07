@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 from socket import create_connection, socket
 import ssl
+import subprocess
 import tempfile
 from threading import Event
 import time
@@ -22,6 +23,7 @@ from search.operations.deployment import composition, edge_tls_config, tls
 from search.operations.deployment.public_entry import preflight, updates
 from search.operations.deployment.public_entry.antibot import INGRESS
 from search.operations.deployment.public_entry.profile import (
+    ingress_subnet,
     validate_public_entry_config,
     write_public_entry,
 )
@@ -651,6 +653,17 @@ class NativePublicKeepaliveTests(NativePublicGatewayFixture):
         )[0]
         self.assertFalse(bridge["Internal"])
         self.assertEqual(bridge["Driver"], "bridge")
+        configured = self.composition["networks"][INGRESS]["ipam"]["config"]
+        self.assertEqual(
+            configured, [{"subnet": ingress_subnet(self.profile)}]
+        )
+        self.assertEqual(
+            [item["Subnet"] for item in bridge["IPAM"]["Config"]],
+            [item["subnet"] for item in configured],
+        )
+        preflight.verify_ingress_subnet(
+            self.composition, runner=subprocess.run
+        )
         self.assertEqual(set(bridge["Containers"]), {edge["Id"]})
         expected_networks = {
             "public-entry": {
