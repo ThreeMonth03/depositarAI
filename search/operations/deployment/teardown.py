@@ -167,7 +167,9 @@ def _try_gateway_drain(docker, gateway_id):
             raise
 
 
-def _remove_project(docker, project, *, networks, max_containers):
+def _remove_project(
+    docker, project, *, networks, max_containers, in_use_code="network_shared"
+):
     """Remove one project's containers, then its now-empty networks.
 
     :param networks: every network name the project may own.
@@ -184,7 +186,8 @@ def _remove_project(docker, project, *, networks, max_containers):
         # A container of another project (for example the gateway on a
         # release's website network) means the project is still in use.
         _require(
-            set(row.get("Containers") or {}) <= set(ids), "network_shared"
+            runtime_docker.network_references(docker, row) <= set(ids),
+            in_use_code,
         )
         owned.append((name, row["Id"]))
     for identifier in ids:
@@ -194,7 +197,8 @@ def _remove_project(docker, project, *, networks, max_containers):
     for name, identifier in owned:
         row = _network(docker, name, project)
         _require(
-            row["Id"] == identifier and not row.get("Containers"),
+            row["Id"] == identifier
+            and not runtime_docker.network_references(docker, row),
             "network_shared",
         )
         docker.call(["network", "rm", identifier])
@@ -434,15 +438,12 @@ def stop_inference(config, store, slot, *, docker_runner=None):
         _require(compose.get("name") == project, "inference_unknown")
         owned = {value["name"] for value in compose["networks"].values()}
         with _Docker(docker_runner) as docker:
-            ids, names = runtime_docker.project_inventory(docker, project)
-            for name in sorted(names & owned):
-                row = _network(docker, name, project)
-                _require(
-                    set(row.get("Containers") or {}) <= set(ids),
-                    "inference_clients_attached",
-                )
             removed = _remove_project(
-                docker, project, networks=owned, max_containers=3
+                docker,
+                project,
+                networks=owned,
+                max_containers=3,
+                in_use_code="inference_clients_attached",
             )
         moves = [(parent, slot)]
         if _project_name(

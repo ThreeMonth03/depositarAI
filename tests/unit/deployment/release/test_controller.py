@@ -21,6 +21,7 @@ from unittest import mock
 from search.operations.deployment.release import controller as release
 from search.operations.shared import private_io
 from search.operations.state import locked_state
+from tests.unit.deployment.network_fixtures import NetworkCommands
 from tests.unit.deployment.test_composition import product
 from tests.unit.deployment.release.test_runtime import evidence
 from tests.unit.deployment.test_session_store import IDENTITY, snapshot
@@ -32,10 +33,14 @@ class Docker:
         self.calls = []
         self.started = False
         self.fail_up = False
+        self.pool = NetworkCommands()
         self.ostype = "linux"
 
     def call(self, arguments, **options):
         self.calls.append(list(arguments))
+        pool_output = self.pool.call(arguments)
+        if pool_output is not None:
+            return pool_output.encode()
         if arguments[0] == "info":
             return json.dumps(self.ostype).encode()
         if arguments[0] != "compose":
@@ -1021,6 +1026,7 @@ class PrivateReleaseTests(unittest.TestCase):
                 with locked_state(self.config, create=True):
                     pass
                 self.docker.started = False
+                self.docker.pool.rows.clear()
                 self.acceptance = dict(accepted)
                 self.acceptance[field] = False
                 with self.assertRaisesRegex(

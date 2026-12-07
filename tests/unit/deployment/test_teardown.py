@@ -54,6 +54,7 @@ class FakeDocker:
             self.containers[identifier] = {
                 "project": project,
                 "networks": set(networks),
+                "status": "running",
             }
             ids.append(identifier)
         return ids
@@ -64,17 +65,35 @@ class FakeDocker:
                 return row
         return None
 
+    def _ps(self, arguments):
+        rows = sorted(self.containers.items())
+        if arguments[-1].startswith("network="):
+            references = {
+                value[8:]
+                for value in arguments
+                if value.startswith("network=")
+            }
+            matching = (
+                identifier
+                for identifier, row in rows
+                if references & row["networks"]
+                and ("--all" in arguments or row["status"] == "running")
+            )
+        else:
+            project = arguments[-1].split("=", 2)[2]
+            matching = (
+                identifier
+                for identifier, row in rows
+                if row["project"] == project
+            )
+        return "".join(identifier + "\n" for identifier in matching).encode()
+
     def __call__(self, argv, *, timeout, environment, input_bytes=None):
         arguments = argv[PREFIX:]
         self.calls.append(arguments)
         output = b""
         if arguments[0] == "ps":
-            project = arguments[-1].split("=", 2)[2]
-            output = "".join(
-                identifier + "\n"
-                for identifier, row in sorted(self.containers.items())
-                if row["project"] == project
-            ).encode()
+            output = self._ps(arguments)
         elif arguments[:2] == ["network", "ls"]:
             prefix = arguments[-1].removeprefix("name=")
             output = "".join(
@@ -87,7 +106,9 @@ class FakeDocker:
             attached = {
                 identifier: {}
                 for identifier, value in self.containers.items()
-                if row is not None and row["Name"] in value["networks"]
+                if row is not None
+                and row["Name"] in value["networks"]
+                and value["status"] == "running"
             }
             output = json.dumps(
                 [] if row is None else [{**row, "Containers": attached}]
@@ -333,6 +354,33 @@ class TeardownTests(unittest.TestCase):
         self.refused("release_routed", "stop_release", slot=RELEASE)
         self.assertEqual([], self.docker.calls)
         self.assertEqual([RELEASE], self.names("releases"))
+
+    def test_stopped_research_container_keeps_release_bridge(self):
+        _, website, ids = self.release()
+        (research,) = self.docker.run("research", {website}, 1)
+        self.docker.containers[research]["status"] = "exited"
+        self.refused("network_shared", "stop_release", slot=RELEASE)
+        self.assertEqual([], self.docker.removals())
+        self.assertEqual(set(ids) | {research}, set(self.docker.containers))
+        self.assertIn(website, self.docker.networks)
+
+    def test_release_bridge_is_rechecked_after_own_containers_are_removed(
+        self,
+    ):
+        _, website, ids = self.release()
+        docker = self.docker
+
+        def runner(argv, **options):
+            result = docker(argv, **options)
+            if argv[PREFIX:] == ["rm", "--force", ids[-1]]:
+                (research,) = docker.run("research", {website}, 1)
+                docker.containers[research]["status"] = "created"
+            return result
+
+        self.docker = runner
+        self.refused("network_shared", "stop_release", slot=RELEASE)
+        self.assertIn(website, docker.networks)
+        self.assertFalse(set(ids) & docker.containers.keys())
 
     def test_release_bound_by_a_prepared_gateway_is_refused(self):
         project, _, _ = self.release()
@@ -676,14 +724,22 @@ class TeardownCodeTests(unittest.TestCase):
         import ast
 
         source = Path(teardown.__file__).read_text(encoding="utf-8")
+        syntax = ast.parse(source)
         raised = {
             "teardown_" + node.args[1].value
-            for node in ast.walk(ast.parse(source))
+            for node in ast.walk(syntax)
             if isinstance(node, ast.Call)
             and isinstance(node.func, ast.Name)
             and node.func.id == "_require"
             and isinstance(node.args[1], ast.Constant)
         }
+        raised.update(
+            "teardown_" + node.value.value
+            for node in ast.walk(syntax)
+            if isinstance(node, ast.keyword)
+            and node.arg == "in_use_code"
+            and isinstance(node.value, ast.Constant)
+        )
         self.assertLessEqual(raised, teardown.ERROR_CODES)
         self.assertEqual(teardown.ERROR_CODES - raised, {"teardown_failed"})
 

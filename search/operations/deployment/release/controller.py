@@ -39,7 +39,7 @@ from search.operations.deployment.release import (
 )
 from search.operations.deployment import runtime_docker, source_bundle
 from search import eligibility
-from search.operations.shared import private_io
+from search.operations.shared import network_pool, private_io
 from search.operations.shared import phase_timer
 from search.operations.state import StateStore
 
@@ -695,7 +695,7 @@ def _run(
                 docker_runner,
                 gpu_runner,
             )
-    except ReleaseError:
+    except (ReleaseError, network_pool.NetworkPoolError):
         raise
     except session_store.SessionStoreError as error:
         raise ReleaseError(*error.args) from None
@@ -1180,21 +1180,22 @@ def _start_services(
             config.state_root / eligibility.DIRECTORY, create=True
         )
     )
-    docker.call(
-        [
-            *prefix,
-            "up",
-            "--detach",
-            "--no-build",
-            "--pull",
-            "never",
-            "--wait",
-            "--wait-timeout",
-            "600",
-            *sorted(release_runtime.SERVICES),
-        ],
-        timeout=660,
-    )
+    with network_pool.provision(docker.call, compose):
+        docker.call(
+            [
+                *prefix,
+                "up",
+                "--detach",
+                "--no-build",
+                "--pull",
+                "never",
+                "--wait",
+                "--wait-timeout",
+                "600",
+                *sorted(release_runtime.SERVICES),
+            ],
+            timeout=660,
+        )
     snapshot = host.collect(clients=True)
     host.lease = host.make_lease(snapshot)
     host.observe(snapshot=snapshot)

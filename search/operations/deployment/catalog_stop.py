@@ -9,13 +9,10 @@ a switch or another operation is open, while any record may still use the
 slot, or unless the host holds exactly the slot's recorded runtime. A
 record uses the slot when it names its Compose project or its directory.
 
-``run`` stops the containers and writes ``stopped.json`` in the slot. It
-never removes them: ``runtime.json`` keeps naming the same containers,
-network and index volume, so the slot stays verifiable against its own
-record. Docker's ``unless-stopped`` policy keeps a stopped container
-stopped across a daemon or host restart, and ``recover-runtime`` accepts
-product projects whose containers are all stopped. A repeated run stops
-nothing and keeps the same ``stopped.json``.
+``run`` stops the containers and seals ``stopped.json`` before removing
+any of them. A retry uses that record to finish removal of the recorded
+containers and bridge, including slots stopped by older checkouts. The
+catalog index volume, data and receipts remain available for inspection.
 """
 
 from __future__ import annotations
@@ -30,7 +27,7 @@ import subprocess
 from search.operations.catalog import execution, policy
 from search.operations.catalog.backend import MAX_SLOTS
 from search.operations.config import ProductConfig
-from search.operations.deployment import teardown
+from search.operations.deployment import runtime_docker, teardown
 from search.operations.deployment.gateway import bindings
 from search.operations.deployment.images import build as image_build
 from search.operations.deployment.release import controller as release
@@ -175,6 +172,7 @@ def _valid(slot):
         plan.get("project") == runtime.get("project") == slot.project
         and runtime.get("status") == "running"
         and type(runtime.get("network_id")) is str
+        and policy.CONTAINER_ID.fullmatch(runtime["network_id"]) is not None
         and type(roles) is dict
         and type(images) is dict
         and set(roles) == set(images) == policy.SERVICES
@@ -350,7 +348,7 @@ def _container(row, slot):
     return False
 
 
-def _network(docker, slot):
+def _network(docker, slot, allowed):
     """The slot's network, with no member but the slot's own services."""
     rows = image_build._json(docker.call(["network", "inspect", slot.network]))
     _require(
@@ -367,36 +365,46 @@ def _network(docker, slot):
     )
     # A release API or another client still attached means the slot is used.
     _require(
-        set(row.get("Containers") or {})
-        <= set(slot.runtime["container_ids"].values()),
+        runtime_docker.network_references(docker, row) <= allowed,
         "clients_attached",
     )
+    return row
 
 
-def _observe(docker, slot):
-    """Require exactly the recorded runtime on the host.
-
-    :return: container ID to whether it runs.
-    """
-    label = "label=com.docker.compose.project=" + slot.project
-    ids = docker.call(
-        ["ps", "--all", "--quiet", "--no-trunc", "--filter", label]
-    )
-    recorded = sorted(slot.runtime["container_ids"].values())
+def _observe(docker, slot, *, stopped):
+    """Verify exact runtime ownership, or the remaining subset after stop."""
+    try:
+        ids, networks = runtime_docker.project_inventory(docker, slot.project)
+    except runtime_docker.InferenceError as error:
+        if str(error) in {
+            "inference_container_inventory_invalid",
+            "inference_network_inventory_invalid",
+        }:
+            raise CatalogStopError("catalog_stop_runtime_changed") from None
+        raise
+    recorded = set(slot.runtime["container_ids"].values())
     _require(
-        sorted(ids.decode("ascii").split()) == recorded, "runtime_changed"
+        set(ids) <= recorded and networks <= {slot.network}, "runtime_changed"
     )
-    rows = image_build._json(docker.call(["inspect", *recorded]))
+    if not stopped:
+        _require(
+            set(ids) == recorded and networks == {slot.network},
+            "runtime_changed",
+        )
+    if networks:
+        _network(docker, slot, set(ids))
+    rows = image_build._json(docker.call(["inspect", *ids])) if ids else []
     _require(
         type(rows) is list
-        and len(rows) == len(recorded)
+        and len(rows) == len(ids)
         and all(type(row) is dict for row in rows)
-        and {row.get("Id") for row in rows} == set(recorded),
+        and {row.get("Id") for row in rows} == set(ids),
         "runtime_changed",
     )
     running = {row["Id"]: _container(row, slot) for row in rows}
-    _network(docker, slot)
-    return running
+    if stopped:
+        _require(not any(running.values()), "runtime_changed")
+    return running, bool(networks)
 
 
 def _lock(stack, config, slot):
@@ -414,47 +422,71 @@ def _lock(stack, config, slot):
 class _Stop:
     """The stop that ``session`` checked, run under the operation receipt."""
 
-    def __init__(self, path, slot, work, docker, running):
+    def __init__(self, path, slot, work, docker):
         self.path, self.slot, self.work = path, slot, work
-        self.docker, self.running = docker, running
+        self.docker = docker
+
+    def _stop(self):
+        """Stop every service before sealing the authorization for removal."""
+        roles = self.slot.runtime["container_ids"]
+        done = STOPPED in os.listdir(self.work)
+        running, _ = _observe(self.docker, self.slot, stopped=done)
+        stopped = []
+        for role in ORDER:
+            identifier = roles[role]
+            if running.get(identifier):
+                self.docker.call(
+                    ["stop", "--time", str(STOP_SECONDS), identifier],
+                    timeout=STOP_SECONDS + 30,
+                )
+                stopped.append(identifier)
+        running, network = _observe(self.docker, self.slot, stopped=done)
+        _require(not any(running.values()), "runtime_changed")
+        private_io.verify_directory(self.work, self.path)
+        if not done:
+            private_io.write_json(
+                self.work,
+                STOPPED,
+                self.slot.record(),
+                max_bytes=image_build.MAX_RECORD_BYTES,
+            )
+        return stopped, running, network
+
+    def _remove(self, remaining, network):
+        """Remove only the stopped container IDs and recorded empty bridge."""
+        roles = self.slot.runtime["container_ids"]
+        removed = []
+        for role in ORDER:
+            identifier = roles[role]
+            if identifier in remaining:
+                self.docker.call(["rm", identifier], timeout=60)
+                removed.append(identifier)
+        network_id = None
+        if network:
+            _network(self.docker, self.slot, set())
+            network_id = self.slot.runtime["network_id"]
+            self.docker.call(["network", "rm", network_id])
+        _require(
+            runtime_docker.project_inventory(self.docker, self.slot.project)
+            == ([], set()),
+            "runtime_changed",
+        )
+        return {"container_ids": removed, "network_id": network_id}
 
     def run(self):
-        """Stop the running containers, then record the stopped slot.
-
-        :return: the stopped container IDs and what the slot keeps.
-        """
-        roles = self.slot.runtime["container_ids"]
-        stopped = []
+        """Stop and remove the unused runtime while preserving its evidence."""
         with _closed():
-            for role in ORDER:
-                if self.running[roles[role]]:
-                    self.docker.call(
-                        ["stop", "--time", str(STOP_SECONDS), roles[role]],
-                        timeout=STOP_SECONDS + 30,
-                    )
-                    stopped.append(roles[role])
-            _require(
-                not any(_observe(self.docker, self.slot).values()),
-                "runtime_changed",
-            )
-            private_io.verify_directory(self.work, self.path)
-            if STOPPED not in os.listdir(self.work):
-                private_io.write_json(
-                    self.work,
-                    STOPPED,
-                    self.slot.record(),
-                    max_bytes=image_build.MAX_RECORD_BYTES,
-                )
+            stopped, remaining, network = self._stop()
+            removed = self._remove(remaining, network)
         return {
-            "schema_version": 1,
+            "schema_version": 2,
             "status": "catalog_stopped",
             "catalog": self.slot.name,
             "project": self.slot.project,
             "stopped_container_ids": stopped,
+            "removed": removed,
             "kept": {
                 "record": PARENT + "/" + self.slot.name,
-                "container_ids": dict(roles),
-                "network_id": self.slot.runtime["network_id"],
                 "volume": self.slot.project + "-index",
             },
             "active_changed": False,
@@ -479,9 +511,9 @@ def session(config, store, name, *, docker_runner=None):
                 _require_unused(store, slot)
             _lock(stack, config, slot)
             docker = stack.enter_context(teardown._Docker(docker_runner))
-            running = _observe(docker, slot)
+            _observe(docker, slot, stopped=STOPPED in os.listdir(work))
         path = config.state_root / PARENT / slot.name
-        yield _Stop(path, slot, work, docker, running)
+        yield _Stop(path, slot, work, docker)
 
 
 def summary(store):

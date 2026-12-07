@@ -11,6 +11,7 @@ from search.operations.deployment import session_store
 from search.operations.deployment.public_entry.profile import REDIS_IMAGE
 from search.operations.shared import private_io
 from search.web import session_limits
+from tests.unit.deployment.network_fixtures import NetworkCommands
 
 
 CONTAINER = "63" * 32
@@ -195,6 +196,9 @@ class SessionStoreTests(unittest.TestCase):
 
     def test_provision_is_product_owned_and_reuses_identity_and_password(self):
         rows, network = snapshot(self.root)
+        pool = NetworkCommands()
+        pool.mock_routes(self)
+        self.docker.call.side_effect = lambda args, **_options: pool.call(args)
         with (
             mock.patch.object(
                 session_store.runtime_docker,
@@ -207,15 +211,22 @@ class SessionStoreTests(unittest.TestCase):
         ):
             session_store.ensure(self.store, self.docker)
             self.assertEqual(session_store.recorded(self.release), IDENTITY)
-            self.docker.call.assert_called_once()
-            command = self.docker.call.call_args.args[0]
+            calls = self.docker.call.call_args_list
+            (command,) = [
+                call.args[0] for call in calls if call.args[0][0] == "compose"
+            ]
+            self.assertTrue(
+                any(
+                    call.args[0][:2] == ["network", "create"] for call in calls
+                )
+            )
             self.assertEqual(command[command.index("--pull") + 1], "missing")
             password = self.root / session_store.PASSWORD
             inode = password.stat().st_ino
             checkpoint = self.root / "data" / "fixture-aof"
             checkpoint.touch(mode=0o600)
             session_store.ensure(self.store, self.docker)
-            self.docker.call.assert_called_once()
+            self.assertEqual(calls, self.docker.call.call_args_list)
             self.assertEqual(password.stat().st_ino, inode)
             self.assertTrue(checkpoint.is_file())
 

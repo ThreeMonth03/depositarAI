@@ -26,6 +26,7 @@ from search.operations.config import (
 )
 from search.operations.deployment import session_store, tls
 from search.operations.shared import native_traces
+from search.operations.shared.network_pool import INFERENCE_BRIDGE_ROLES
 from search.web.origin import NATIVE_PUBLIC_VERSION, validate_origin
 
 
@@ -435,7 +436,7 @@ def _inference(config, source_revision, uid, gid, *, inference_source_sha256):
     }
     network_policy = {
         name: {"internal": True, "attachable": False}
-        for name in ("inference", "ranking")
+        for name in INFERENCE_BRIDGE_ROLES
     }
     identity = {
         "schema_version": 2,

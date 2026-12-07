@@ -29,6 +29,7 @@ from search.operations.catalog.policy import (
     validate_runtime,
 )
 from search.operations.config import ModelDigests, model_volume_name
+from tests.unit.deployment.network_fixtures import NetworkCommands
 from tests.unit.catalog import test_backend as backend_fixture
 from tests.unit.catalog.volume_fixtures import (
     VolumeDocker,
@@ -51,6 +52,8 @@ class CatalogRuntimeTests(unittest.TestCase):
             self.seal_index_candidate()
 
     def prepare_backend(self):
+        self.pool = NetworkCommands()
+        self.pool.mock_routes(self)
         self.fixture = backend_fixture.CatalogBackendTests()
         self.fixture.setUp()
         self.addCleanup(self.fixture.doCleanups)
@@ -192,6 +195,9 @@ class CatalogRuntimeTests(unittest.TestCase):
         if argv[0] == "git":
             return self.git_command(argv, timeout)
         self.assertEqual("docker", argv[0])
+        pool_output = self.pool.call(argv[1:])
+        if pool_output is not None:
+            return self.completed(argv, pool_output)
         # Two-word subcommands never share argv[1] with a one-word family,
         # so lookup order cannot change which fake handles a command.
         handler = self.docker_commands.get(
@@ -941,6 +947,17 @@ class CatalogRuntimeTests(unittest.TestCase):
             self.volume.ownership,
         )
         self.assertTrue((self.root / "volume.json").is_file())
+
+    def test_corrected_network_pool_can_start_without_recovery(self):
+        with patch.dict(os.environ, {"DEPOSITARAI_NETWORK_POOL": "invalid"}):
+            with self.assertRaisesRegex(ValueError, "^network_pool_invalid$"):
+                self.start()
+        for record in ("start-started.json", "start-failure.json"):
+            self.assertFalse((self.root / record).exists())
+        with patch.dict(
+            os.environ, {"DEPOSITARAI_NETWORK_POOL": "10.254.0.0/24"}
+        ):
+            self.assertEqual("running", self.start()["status"])
 
     def test_completed_runtime_health_failure_only_observes_existing_services(
         self,

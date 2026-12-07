@@ -9,6 +9,7 @@ import stat
 import time
 
 from search.operations.deployment import runtime_docker
+from search.operations.shared import network_pool
 from search.operations.deployment.images import build as image_build
 from search.operations.deployment.restart import host
 from search.operations.shared import private_io
@@ -536,7 +537,8 @@ def _ensure(root, fd, docker, *, pull_missing):
     compose = _config(root)
     _provision(root, fd, compose)
     if runtime_docker.project_inventory(docker, PROJECT) == ([], set()):
-        _start(docker, root, pull_missing=pull_missing)
+        with network_pool.provision(docker.call, compose):
+            _start(docker, root, pull_missing=pull_missing)
     rows, network = _observe(docker)
     (row,) = rows
     image = docker.inspect(REDIS_IMAGE)
@@ -566,6 +568,8 @@ def ensure(store, docker, *, pull_missing=True):
             )
         finally:
             os.close(fd)
+    except network_pool.NetworkPoolError:
+        raise
     except (OSError, ValueError, KeyError, TypeError):
         raise SessionStoreError() from None
 

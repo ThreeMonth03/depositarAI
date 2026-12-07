@@ -17,6 +17,7 @@ from search.operations.shared.source_identity import (
     SOURCE_PATHS,
     require_clean_revision,
 )
+from tests.unit.deployment.network_fixtures import NetworkCommands
 from tests.unit.operations.test_config import UUIDS
 
 
@@ -24,6 +25,7 @@ class FakeRunner:
     def __init__(self):
         self.calls = []
         self.fail = None
+        self.pool = NetworkCommands()
         self.compose_version = "5.5.0"
         self.revision = "a" * 40
         self.dirty = ""
@@ -41,18 +43,8 @@ class FakeRunner:
             )
         if argv[0] == "git":
             output = self.revision if "rev-parse" in argv else self.dirty
-        elif argv[:2] == ["docker", "version"]:
-            output = json.dumps({"Version": "28.5.0"})
-        elif argv[:3] == ["docker", "compose", "version"]:
-            output = self.compose_version
-        elif argv[:3] == ["docker", "image", "inspect"]:
-            output = "sha256:" + "b" * 64
-        elif argv[:2] == ["docker", "info"]:
-            output = json.dumps(
-                {"runc": {}, "nvidia": {"path": "nvidia-container-runtime"}}
-            )
-        elif argv[:2] == ["docker", "run"]:
-            output = ""
+        elif argv[0] == "docker":
+            output = self.docker(argv[1:])
         elif argv[0] == "nvidia-smi":
             output = self.gpus
         elif argv[0] == "findmnt":
@@ -66,6 +58,24 @@ class FakeRunner:
         else:
             raise AssertionError(f"Unexpected command: {argv}")
         return subprocess.CompletedProcess(argv, 0, output, "")
+
+    def docker(self, args):
+        pool_output = self.pool.call(args)
+        if pool_output is not None:
+            return pool_output
+        if args[0] == "version":
+            return json.dumps({"Version": "28.5.0"})
+        if args[:2] == ["compose", "version"]:
+            return self.compose_version
+        if args[:2] == ["image", "inspect"]:
+            return "sha256:" + "b" * 64
+        if args[0] == "info":
+            return json.dumps(
+                {"runc": {}, "nvidia": {"path": "nvidia-container-runtime"}}
+            )
+        if args[0] == "run":
+            return ""
+        raise AssertionError(f"Unexpected Docker command: {args}")
 
 
 class ProductDoctorTests(unittest.TestCase):
@@ -102,6 +112,7 @@ class ProductDoctorTests(unittest.TestCase):
             repo_root=self.repo,
         )
         self.runner = FakeRunner()
+        self.runner.pool.mock_routes(self)
         for name in ("_api_models", "_embedding_model", "_reranker_model"):
             patcher = mock.patch.object(doctor, name)
             self.addCleanup(patcher.stop)
@@ -149,6 +160,34 @@ class ProductDoctorTests(unittest.TestCase):
             self.config.reranker_model_root, False
         )
 
+    def test_network_pool_capacity_warns_with_sanitized_counts(self):
+        self.runner.pool.defaults = [{"Base": "172.30.0.0/16", "Size": 20}]
+        self.runner.pool.add("private-network-name", "172.30.0.0/16")
+        self.runner.pool.add("private-product-bridge", "10.254.0.0/28")
+        with mock.patch.dict(
+            os.environ, {"DEPOSITARAI_NETWORK_POOL": "10.254.0.0/27"}
+        ):
+            report = self.run_doctor()
+        self.assertEqual("ok", report["status"])
+        self.assertEqual(
+            {
+                "docker_default": {"total": 16, "remaining": 0},
+                "product": {"total": 2, "remaining": 1},
+            },
+            report["network_pools"],
+        )
+        for name in ("docker_default_network_pool", "product_network_pool"):
+            self.assertIn(
+                {
+                    "name": name,
+                    "status": "warning",
+                    "code": "network_pool_low_capacity",
+                },
+                report["checks"],
+            )
+        self.assertNotIn("private-network-name", json.dumps(report))
+        self.assertNotIn("10.254.0.0", json.dumps(report))
+
     def test_network_state_storage_warns_without_blocking_readiness(self):
         for filesystem in ("nfs", "nfs4", "ceph"):
             with self.subTest(filesystem=filesystem):
@@ -163,6 +202,22 @@ class ProductDoctorTests(unittest.TestCase):
                     "state_storage_network_filesystem", warning["code"]
                 )
                 self.assertEqual(filesystem, warning["storage"]["filesystem"])
+
+    def test_network_pool_warns_when_first_install_is_one_bridge_short(self):
+        self.runner.pool.defaults = [{"Base": "172.30.0.0/17", "Size": 20}]
+        self.runner.pool.add("used-first", "172.30.0.0/19")
+        for remaining, status in ((6, "ok"), (5, "warning")):
+            with self.subTest(remaining=remaining):
+                report = self.run_doctor()
+                self.assertEqual(
+                    remaining,
+                    report["network_pools"]["docker_default"]["remaining"],
+                )
+                checks = {check["name"]: check for check in report["checks"]}
+                self.assertEqual(
+                    status, checks["docker_default_network_pool"]["status"]
+                )
+                self.runner.pool.add("used-next", "172.30.32.0/20")
 
     def test_root_is_rejected_before_any_command(self):
         result = doctor.run_doctor(self.config, runner=self.runner, uid=0)
@@ -429,6 +484,9 @@ class ProductDoctorTests(unittest.TestCase):
                 "git",
                 "git",
                 "docker version",
+                "docker context",
+                "docker info",
+                "docker network",
                 "docker info",
                 "docker compose",
                 "nvidia-smi",
@@ -459,6 +517,8 @@ class ProductDoctorTests(unittest.TestCase):
                 "configuration",
                 "source",
                 "docker",
+                "docker_default_network_pool",
+                "product_network_pool",
                 "nvidia_runtime",
                 "compose",
                 "gpus",
