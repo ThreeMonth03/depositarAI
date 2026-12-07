@@ -6,7 +6,7 @@
 
 產品素材包可能含非公開 metadata、模型與部署映像，應保存在 operator 的受保護位置。
 公開的 GitHub repository 與 [source package](SOURCE_PACKAGE.md) 只交付原始碼；
-不要把產品包、真實設定、憑證或 runtime 備份當成公開 artifact。
+產品包、真實設定、憑證及 runtime 資料只在私有環境管理。
 
 ## 使用方式
 

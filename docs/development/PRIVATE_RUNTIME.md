@@ -103,8 +103,8 @@ OpenSearch 索引資料使用 catalog project 專用的 Docker local volume。�
 
 OpenSearch 保持 authentication／TLS，查詢身分與管理身分分開。
 ConfigSync 使用所需的獨立索引與持久 dictionary mount，其餘配置唯讀；
-不能為了讓初始化或還原成功就停用安全模組。備份及 ConfigSync restore 限制見
-[儲存與復原](../MODEL_STORAGE_AND_RECOVERY.md)。
+初始化與重建期間皆須維持安全模組啟用。索引遺失時見
+[從零重建](../MODEL_STORAGE_AND_RECOVERY.md#從零重建)。
 
 Catalog embedding 與 Fess 共用 network namespace，使模型 API 保持 loopback-only。
 主機／Docker daemon 重啟後，須重新核對實際 namespace 與 peers；三個容器各自

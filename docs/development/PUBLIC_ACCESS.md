@@ -148,7 +148,8 @@ Redis 的 key 只含額度種類、視窗編號、網站 bucket 與身分或網�
 subject 雜湊，匿名模式的來源網段則是以訪客 secret 推導出的金鑰對網段算出的 HMAC，
 所以 AOF 檔案不含 IP 位址或網段。每個 key 在自己的視窗結束時到期，AOF 改寫後便不再
 保留；更換訪客 secret 會讓既有網段計數改用新名稱，等同重設網段額度。
-磁碟損壞、遺失及人為清空仍須有備份／復原安排；持久化不等於異地備援。
+額度與挑戰狀態刻意不備份。儲存遺失時依[從零重建](../MODEL_STORAGE_AND_RECOVERY.md#從零重建)
+以空白狀態啟用入口，避免使用失準的舊計數。
 參考 [Redis 持久化與 fsync 語意](https://redis.io/docs/latest/operate/oss_and_stack/management/persistence/)。
 
 ## 初期容量與過載政策
