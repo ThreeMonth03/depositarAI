@@ -12,15 +12,15 @@ host namespaces, privileged/device grants, and ambiguous mounts.
 The caller must obtain GPUContainerProof from trusted sealed runtime evidence;
 constructing a dataclass is not proof of trust. Optional CPUContainerProof
 values
-allow only an independently authenticated TLS pair's fixed capabilities and
+allow only independently authenticated TLS proxies' fixed capabilities and
 read-only TLS mounts; they never authorize GPU access or compute PIDs.
 No names or labels grant access.
 All observed compute PIDs must belong to an allowed container's host-PID Docker
 top inventory and its configured UUIDs, even when such containers already
 exist.
-Inspection deliberately omits ordinary environment values, labels, command
-lines and health logs. No secrets or model contents are opened, no container is
-created/stopped, and no port or daemon setting is changed.
+The general projection omits ordinary environment values, labels, command
+lines and health logs. The edge TLS proof also checks the sealed TLS files
+and container configuration. No container is created or stopped.
 """
 
 from __future__ import annotations
@@ -45,7 +45,7 @@ MAX_CALLS = (
     2 * contract.MAX_CONTAINERS
     + MAX_BIND_SOURCES
     + 2 * contract.MAX_LOCAL_VOLUMES
-    + 14
+    + 20
 )
 
 
@@ -513,6 +513,13 @@ def _gather_gpu_snapshot(
     ids = _container_ids(
         command([*DOCKER_PREFIX, "ps", "--quiet", "--no-trunc"])
     )
+    from search.operations.deployment import edge_tls
+
+    edge_proofs = edge_tls.gpu_proofs(config.state_root, ids, command)
+    if edge_proofs:
+        cpu_proofs += edge_proofs
+        cpu = snapshot._cpu_proofs(cpu_proofs, proofs)
+        traces = snapshot._trace_binds(trace_binds, proofs, cpu)
     containers = [_inspect(command, identifier) for identifier in ids]
     sources = {
         source
@@ -564,6 +571,8 @@ def _gather_gpu_snapshot(
     _recheck_gpu_snapshot(
         command, ids, containers, cpu, traces, volumes, info, clock, started
     )
+    if edge_proofs != edge_tls.gpu_proofs(config.state_root, ids, command):
+        raise contract.GPUOwnershipError("gpu_ownership_snapshot_changed")
     return result
 
 

@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import re
+import ssl
 import sys
 import time
 from urllib.parse import urlsplit
@@ -18,6 +19,7 @@ from public_entry_fixture import ORIGIN, _challenge_proof, _read_challenge
 
 PASS_NAME = re.compile(r"techaro\.lol-anubis-auth-[0-9a-f]{8}\Z")
 GUEST_NAME = "__Host-depositar-guest"
+OFFICE_TLS = False
 API_ROUTES = (
     ("GET", "/api/access"),
     ("POST", "/api/session"),
@@ -28,7 +30,7 @@ API_ROUTES = (
 def _request(
     method, path, *, cookie=None, source="client-a", extra=None, payload=None
 ):
-    connection = HTTPConnection(source + "-edge", 8080, timeout=10)
+    connection = _connection(source)
     headers = {
         "Host": urlsplit(ORIGIN).netloc,
         "Origin": ORIGIN,
@@ -45,6 +47,19 @@ def _request(
     headers.update(extra or {})
     connection.request(method, path, body=body, headers=headers)
     return connection.getresponse()
+
+
+def _connection(source):
+    if OFFICE_TLS:
+        from office_edge_probe import TLSConnection
+
+        return TLSConnection(
+            source + "-office",
+            8443,
+            name=urlsplit(ORIGIN).hostname,
+            context=ssl.create_default_context(cafile="/office-ca.crt"),
+        )
+    return HTTPConnection(source + "-edge", 8080, timeout=10)
 
 
 def _response_cookies(response):
@@ -189,7 +204,8 @@ def _expiry(lifetime_seconds):
 
 def _native_cookie(source):
     os.umask(0o077)
-    path = Path("/tmp") / (source + "-anubis")
+    suffix = "-office-anubis" if OFFICE_TLS else "-anubis"
+    path = Path("/tmp") / (source + suffix)
     if path.exists():
         return path.read_text()
     item, _ = _solve(24 * 3600, source=source)
@@ -339,7 +355,8 @@ if __name__ == "__main__":
     if sys.argv[1] == "binding":
         _binding()
         print("cookie and binding passed")
-    elif sys.argv[1] == "native":
+    elif sys.argv[1] in {"native", "office"}:
+        OFFICE_TLS = sys.argv[1] == "office"
         _native_turn(sys.argv[2], sys.argv[3], int(sys.argv[4]))
     elif sys.argv[1] == "native-trace-denied":
         _native_trace_denied()

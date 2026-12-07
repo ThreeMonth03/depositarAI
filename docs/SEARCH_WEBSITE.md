@@ -12,7 +12,8 @@ catalog、模型及服務平面的分工見[私有 runtime](development/PRIVATE_
 | 用途 | 入口與前提 |
 |---|---|
 | 完整產品私有試用 | 主機、GPU、模型及產品設定備妥後，依[部署指南](guide/operations.md)執行 `up-private`，串接 catalog 準備與首次啟用；入口是 `127.0.0.1:18083`。 |
-| 獨立 CPU 前端 | `bash scripts/search-web.sh up` 只建立網站與 Nginx，連到操作者核准的 HTTPS Conversation API；入口是 `127.0.0.1:18081`。 |
+| 辦公室 HTTPS | [VM 邊緣入口](guide/operations.md#office-edge-tls)連至主機上的公眾入口，跟隨現役 release。 |
+| 獨立 CPU 開發前端 | `bash scripts/search-web.sh up` 只建立網站與 Nginx，連到操作者核准的 HTTPS Conversation API；入口是 `127.0.0.1:18081`。 |
 | 實驗室 HTTP 試用 | `SEARCH_WEB_MODE=intranet-http bash scripts/search-web.sh up` 使用獨立 project、RFC1918 IP 與專用連接埠，並限制明確的實驗室來源 CIDR。 |
 
 分段命令保留作診斷及明確的分段操作，前置條件見
@@ -88,9 +89,8 @@ CA 檔須可由 `WEB_UID` 讀取；服務 key 另須由相同 UID 擁有，權�
 並確認服務 key 的擁有者也是 `1003`。容器 `/healthz` 成功只代表網站程序可用，仍須
 另做一次實際搜尋確認私有 API 的 TLS、key 與模型連線。
 
-後端已有受控的私有 release 時，可依[獨立 TLS 接口](development/PRIVATE_API_TLS.md)
-準備提供給 VM 的 HTTPS API；其來源白名單、憑證及 backend 綁定由後端操作帳號管理。
-前端設定中的 CA 只含公憑證；CA signing key 與兩張伺服器 private key 留在後端。
+VM BFF 與私有 API TLS 的辦公室部署路線已取代，不再支援。辦公室使用
+[VM 邊緣入口](guide/operations.md#office-edge-tls)，由主機提供網站與 API。
 
 在自己的電腦建立 tunnel，將 `user@server` 換成前端主機：
 
@@ -116,13 +116,8 @@ bash scripts/search-web.sh down
 此命令移除前端 project 的容器與自有網路；後端 API 與資料由其原生命週期管理。
 這個入口只部署 CPU 前端，沒有 `local`、`filtered` 或 `remote` 模式參數。
 
-日常確認部署時，使用[前端唯讀檢查](development/FRONTEND_CHECK.md)核對已記錄的
-前端映像、版本、網站回應及容器內到 API 的 TLS／版本連線。檢查設定中的預期值
-取自已驗證的交付收據，工具版本可以與現役前端不同。這項檢查不執行 AI 搜尋，
-也不更新或切換服務；完整搜尋操作仍由下方實機驗收另行確認。
-
-已建立 GitHub frontend release 的部署可使用[主機交付命令](development/FRONTEND_DELIVERY.md)，
-下載並驗證兩個 CPU 映像後，沿用同一 checker 與 canonical profile 切換或回退。
+舊 VM BFF 的配對檢查與交付已取代，不再支援。現行辦公室站台使用
+[VM 邊緣入口驗收](guide/operations.md#office-edge-tls)。
 
 ## 實驗室 HTTP 入口
 

@@ -1,0 +1,38 @@
+{
+  "name": "depositar-office-edge",
+  "services": {
+    "edge": {
+      "image": "nginx:1.30.4-alpine@sha256:dc5069ad14f19660b141b21236140b91656bf89bbc3e2417c70ae650cd66104c",
+      "entrypoint": ["/usr/sbin/nginx"],
+      "command": ["-c", "/run/edge-tls/nginx.conf", "-g", "daemon off;"],
+      "user": "${EDGE_TLS_UID:?}:${EDGE_TLS_GID:?}",
+      "runtime": "runc",
+      "read_only": true,
+      "cap_drop": ["ALL"],
+      "security_opt": ["no-new-privileges:true"],
+      "restart": "unless-stopped",
+      "pids_limit": 32,
+      "mem_limit": "64m",
+      "cpus": 0.5,
+      "tmpfs": ["/tmp:rw,nosuid,nodev,noexec,size=16777216,mode=1777"],
+      "environment": {"NVIDIA_VISIBLE_DEVICES": "void"},
+      "ports": [{
+        "target": 8443,
+        "published": "${EDGE_TLS_PUBLIC_PORT:?}",
+        "host_ip": "${EDGE_TLS_VM_BIND:?}",
+        "protocol": "tcp"
+      }],
+      "volumes": [{
+        "type": "bind",
+        "source": "${EDGE_TLS_VM_DIR:?}",
+        "target": "/run/edge-tls",
+        "read_only": true,
+        "bind": {"create_host_path": false}
+      }],
+      "logging": {
+        "driver": "json-file",
+        "options": {"max-size": "5m", "max-file": "2"}
+      }
+    }
+  }
+}

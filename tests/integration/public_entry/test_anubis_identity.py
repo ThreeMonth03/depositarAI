@@ -1,13 +1,15 @@
 """Opt-in check of the real anonymous challenge and identity contract."""
 
-from contextlib import ExitStack, closing
-from http.client import HTTPConnection
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack, closing, contextmanager
+from http.client import HTTPConnection, HTTPException
 from ipaddress import ip_network
 import json
 import os
 from pathlib import Path
 import re
 import tempfile
+from threading import Event
 import time
 import uuid
 from unittest.mock import patch
@@ -25,6 +27,9 @@ from search.operations.deployment.release.runtime import WEB_COMMAND
 from search.operations.shared import native_traces
 from tests.integration.public_entry import test_runtime as runtime_fixture
 from tests.integration.public_entry import native_listener_probe
+from tests.integration.public_entry.office_edge_fixture import (
+    OfficeEdgeFixture,
+)
 from tests.integration.public_entry.gateway_switch_fixture import (
     GatewaySwitchFixture,
 )
@@ -115,6 +120,8 @@ def _fixture_services(root):
             "networks": list(CLIENT_NETWORKS),
             "volumes": [
                 f"{fixtures / 'anubis_identity_probe.py'}:/probe.py:ro",
+                f"{fixtures / 'office_edge_probe.py'}:"
+                "/office_edge_probe.py:ro",
                 f"{solver}:/public_entry_fixture.py:ro",
             ],
         },
@@ -546,8 +553,89 @@ class NativePublicGatewayTests(NativePublicGatewayFixture):
         runtime_fixture.PublicEntrySessionManagementTests.counter_snapshot
     )
 
+    @classmethod
+    def profile_overrides(cls, root):
+        native = super().profile_overrides(root)
+        subnet = ip_network(cls.subnet)
+        office = ip_network((subnet.broadcast_address + 1, subnet.prefixlen))
+        cls.office = OfficeEdgeFixture(
+            cls, root, office, runtime_fixture.ORIGIN
+        )
+        return {
+            **native,
+            "edge_tls_subnet": str(office),
+            "trusted_proxy_cidrs": [],
+        }
+
+    @classmethod
+    def configure_website(cls, root, services):
+        super().configure_website(root, services)
+        cls.office.install(cls.profile, services, CLIENT_NETWORKS)
+
+    def test_origin_requires_source_and_approved_certificate(self):
+        vm = self.compose("ps", "-q", "vm-proxy").stdout.strip()
+        for network, client, expected in (
+            ("container:" + vm, "vm/client", 200),
+            ("container:" + vm, "probe/unapproved", 403),
+            ("container:" + vm, "probe/same-serial", 403),
+            ("container:" + vm, "probe/expired", "tls-denied"),
+            ("container:" + vm, "probe/wrong-ca", "tls-denied"),
+            ("container:" + vm, None, "tls-denied"),
+            (self.office.link, "vm/client", 403),
+        ):
+            with self.subTest(client=client, expected=expected):
+                self.office.probe_origin(
+                    PROBE_IMAGE,
+                    network=network,
+                    client=client,
+                    expected=expected,
+                )
+
+    def test_origin_published_port_reaches_apisix(self):
+        self.assertTrue(self.office.published_origin_health(self.profile))
+
+    @contextmanager
+    def monitor_office_edge(self):
+        ready, stop = Event(), Event()
+        published = self.compose("port", "vm-proxy", "8443").stdout.strip()
+        host, port = published.split(":")
+        self.assertEqual(host, "127.0.0.1")
+
+        def watch():
+            last_ok = time.monotonic()
+            max_gap = 0
+            while not stop.is_set():
+                if self.office_available(int(port)):
+                    now = time.monotonic()
+                    max_gap = max(max_gap, now - last_ok)
+                    last_ok = now
+                    ready.set()
+                stop.wait(0.5)
+            return max(max_gap, time.monotonic() - last_ok)
+
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            monitor = pool.submit(watch)
+            try:
+                self.assertTrue(ready.wait(10), "office HTTPS probe not ready")
+                yield
+            finally:
+                stop.set()
+                self.assertLess(
+                    monitor.result(), 15, "office health probe gap"
+                )
+        self.assertTrue(
+            self.office_available(int(port)), "office probe failed"
+        )
+
+    def office_available(self, port):
+        try:
+            return self.office.published_health(port)
+        except (OSError, HTTPException):
+            return False
+
     def change_route(self, revision):
-        result = self.gateway.switch(revision, self.web_image)
+        with self.monitor_office_edge():
+            result = self.gateway.switch(revision, self.web_image)
         self.assertEqual(result["status"], "gateway_active")
         self.assertEqual(result["revision"], revision)
         self.assertTrue(result["active_changed"])
@@ -657,9 +745,12 @@ class NativePublicGatewayTests(NativePublicGatewayFixture):
             )
 
     def native_turn(self, revision, source, expect=200):
-        self.public_probe("native", revision, source, str(expect))
+        self.public_probe("office", revision, source, str(expect))
 
     def test_public_route_and_counters_follow_switch_and_rollback(self):
+        origin = self.office.origin_identity()
+        proof = self.office.proof(origin[0])
+        self.assertEqual(len(proof), 1)
         entry = self.compose(
             "ps", "-q", "public-entry", "quota-redis", "antibot"
         ).stdout
@@ -709,6 +800,8 @@ class NativePublicGatewayTests(NativePublicGatewayFixture):
             ).stdout,
             entry,
         )
+        self.assertEqual(self.office.origin_identity(), origin)
+        self.assertEqual(self.office.proof(origin[0]), proof)
         self.assert_direct_denied()
         self.assert_reused_address_denied()
         self.assert_disabled_public_mode_reports_upgrade_required()

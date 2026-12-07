@@ -1,5 +1,8 @@
 # 私有前端定時健康檢查
 
+> **退役路線。** 此頁的 VM BFF 配對檢查已由辦公室 HTTPS 邊緣入口取代，不再支援。
+> 現行部署與回復見[辦公室 HTTPS 邊緣入口](../guide/operations.md#office-edge-tls)。以下內容供歷史部署查閱。
+
 這個方案以 systemd user timer 或既有 cron 定時執行
 [`check_search_web.py`](../../scripts/check_search_web.py)，不增加監控服務或資料庫。
 範例檔不會自行安裝、啟用或修改現役部署。它沿用 schema3 profile 明確選擇

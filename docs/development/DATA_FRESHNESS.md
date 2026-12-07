@@ -126,9 +126,10 @@ product lock 被占用而跳過。見 [systemd.timer](https://www.freedesktop.or
   `Linger=yes`。需要開啟時由主機管理員處理；
 - 排程時間沒有產品以外的 GPU 程序（例如研究工作），主機也沒有接在 release 上的
   其他服務，例如舊的同主機獨立[公眾入口](PUBLIC_ACCESS.md)（`stop-release` 回報
-  `teardown_network_shared`）或[私有 API TLS 代理](PRIVATE_API_TLS.md)（GPU 檢查
-  不接受）。切換時這些情況讓切換前的步驟或切換後的 `stop-release` 失敗，網站
-  狀態依摘要的 `site_offline` 判斷（見下）；公眾入口與 TLS 代理須另行更新。
+  `teardown_network_shared`）或已退役的[私有 API TLS 代理](PRIVATE_API_TLS.md)（GPU
+  檢查不接受）。切換時這些情況會阻擋前置步驟或切換後的 `stop-release`。網站
+  狀態依摘要的 `site_offline` 判斷（見下）。現行[辦公室入口](../guide/operations.md#office-edge-tls)
+  隨 native gateway 路由，不需要在 catalog 切換時重新綁定。
 
 先將 `source_checkout` 設成路由中版本的 checkout 絕對路徑。編輯 service 時，
 把 `WorkingDirectory` 與 `ExecStart` 的範例路徑換成實際 checkout、產品設定與

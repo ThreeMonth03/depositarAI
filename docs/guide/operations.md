@@ -366,6 +366,11 @@ catalog 版本；它不略過相容性或收據檢查。
 
 ## 更新到新版本與回退
 
+快速切換只適用於同一代、已驗證相容的版本之間。相容性未確認或已知不相容時，
+直接使用[停機順序](#release-downtime-sequence)。跨過辦公室 mTLS 首次導入邊界的回退
+一律使用[專用停機流程](#rollback-office-edge-tls)。相容性判斷與 CLI 事前拒絕由
+[切換限制與診斷](https://github.com/ThreeMonth03/depositarAI/issues/498)追蹤。
+
 只改 API、BFF 或前端時，新版本沿用已 staged 的 catalog、查詢權限與推論服務，
 不必重跑 `stage-catalog`、`prepare-query` 或 `start-inference`。新版本在舊版本
 旁邊啟動、準備好自己的入口設定並通過驗收後，才把網站切過去；網站只在
@@ -401,7 +406,8 @@ $cli switch-gateway
 - 新版本啟動與驗收期間，舊版本的搜尋與新版本的驗收共用模型，回應會暫時變慢。
 - 回退：在舊版本的 clean checkout 只執行 `$cli switch-gateway`，不必
   `build-images` 或 `prepare-gateway`。舊版本持續執行，排空上限由該 checkout 的
-  程式決定。兩個方向的切換可以重複。確定不再回退後，在新版本執行
+  程式決定。兩個方向的切換可以重複。
+  確定不再回退後，在新版本執行
   `$cli stop-release --release OLD_RELEASE_SLOT --end-rollback` 停止舊版本。
   沒有 `--end-rollback` 時，`stop-release` 對可切回的版本回報
   `teardown_release_previous`。
@@ -451,6 +457,8 @@ session 可繼續追問。
 [自願搜尋測試紀錄](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/SEARCH_TRACES.md#native-release)。
 
 <a id="gateway-outage-order"></a>
+
+<a id="release-downtime-sequence"></a>
 
 ### 停機順序
 
@@ -502,8 +510,8 @@ session 可繼續追問。
   回報 `inference_recorded_slot_holds_gpu`，輸出的 `inference_slot_to_stop` 就是要
   停止的 slot；停止後再重跑。GPU 上有不屬於任何已登記 slot 的程式時，仍回報
   `inference_gpu_ownership_blocked`，須先查明那個程式，不能用停止 slot 解決。
-- 換上新的 catalog 時，網站照常服務期間先準備新的 catalog slot，再依上面的方式在
-  舊版本旁邊啟動並切換。來源資料更新時 `refresh-catalog` 自動執行這一串（見下方
+- 換上新的 catalog 時，網站照常服務期間先準備新的 catalog slot。同一代且已驗證相容
+  的版本可在舊版本旁邊啟動並切換。來源資料更新時 `refresh-catalog` 自動執行這一串（見下方
   「每日更新 catalog」一節）；新版本改了 catalog 的產生來源時，
   `build-images` 在網站停止之前回報 `product_release_candidate_source_changed`，
   須手動從完整的 `stage-catalog` 開始。`build-vectors` 只在 `stage-catalog` 回報
@@ -700,10 +708,8 @@ provider 與已登記的完整 API clients；遇到未完成操作會拒絕，�
 正常 CPU 候選使用 schema2 的 `deploy/env/shared-backend.example.json`，
 明確指定 control 與 catalog。Bootstrap 結構、權責與候選操作見
 [共用後端參考](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/SHARED_BACKEND.md)。
-完成 provider 接管與兩端新來源 writer 登記後，API／TLS／VM binding 的換版、
-回退及 rollback CPU backend 退休，使用[後端更新流程](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/BACKEND_UPDATE.md)。
-它保留既有模型、catalog、HTTPS origin、前端映像與 env；模型或資料配方遷移、
-公眾入口切換及重開機復原仍使用各自的維護流程。
+跨主機 API、私有 TLS 與 VM BFF 的換版協調已取代，不再支援。辦公室流量接入
+[HTTPS 邊緣入口](#office-edge-tls)，網站及 API 隨同主機的 gateway 切換和回退。
 
 ## 連線與試用
 
@@ -725,8 +731,8 @@ ssh -N -L 18083:127.0.0.1:18083 user@your-server
 
 ### Gateway 停機前後的 native 公開入口
 
-只有啟用 native 公開入口時才需要本節。用 `switch-gateway` 在相容版本之間切換、回退
-或收尾中斷的切換時，入口容器留在共用網路上。用 `stop-gateway` 拆除網路時，APISIX
+只有啟用 native 公開入口時才需要本節。用 `switch-gateway` 在同一代、已驗證相容的版本之間
+切換、回退或收尾中斷的切換時，入口容器留在共用網路上。用 `stop-gateway` 拆除網路時，APISIX
 仍連著該網路會觸發 `teardown_network_shared`。
 
 <a id="stop-native-public-entry"></a>
@@ -734,7 +740,9 @@ ssh -N -L 18083:127.0.0.1:18083 user@your-server
 #### 停機前停用入口並解除共用網路
 
 先在外層 HTTPS 代理停用此站台到防爬入口的轉送。外層代理獨立於產品，使用站台既有的
-維護設定套用變更。若代理是由 systemd 管理的 Nginx，修改本站的轉送規則後，執行
+維護設定套用變更。辦公室 VM 使用部署時的 Compose 與環境變數，在 VM 執行
+`docker compose -f deploy/edge-tls/vm.compose.json stop edge`。
+若代理是由 systemd 管理的 Nginx，修改本站的轉送規則後，執行
 `sudo nginx -t && sudo systemctl reload nginx` 套用，恢復轉送時也用同一命令。
 將 `entry_config` 設為現役的入口設定檔路徑。下列命令從入口的 `active.json`
 讀取現役封存的 Compose 檔，停止並移除入口專案的容器。
@@ -767,7 +775,8 @@ python3 scripts/depositarai.py up-public-entry \
   --entry-config "$entry_config" --native-gateway
 ```
 
-入口啟動成功後，在外層 HTTPS 代理恢復此站台到防爬入口的轉送。`https_ca` 指向客戶端
+入口啟動成功後，在外層 HTTPS 代理恢復此站台到防爬入口的轉送。辦公室 VM 使用
+[部署 VM 的啟動命令](#deploy-office-edge-vm)。`https_ca` 指向客戶端
 驗證外層 HTTPS 的測試 CA 憑證，`public_origin` 從入口設定取得。
 
 ```sh
@@ -819,7 +828,7 @@ public_origin=$(jq -er '.public_origin | strings' "$entry_config") &&
 
 4. 確認 APISIX 啟用成功，再恢復外層 HTTPS 轉送至防爬入口。
    使用測試 CA 在設定的 HTTPS origin 驗證首頁、訪客搜尋、追問及 reset。
-   從兩個來源確認各自的配額。後續使用相同入口設定的相容 release，可用
+   從兩個來源確認各自的配額。後續同一代、使用相同入口設定且已驗證相容的 release，可用
    `switch-gateway` 切換及回退。最後依本節末尾的步驟驗證辦公室私有 loopback。
 
 <a id="rotate-native-entry-tls"></a>
@@ -883,8 +892,183 @@ curl --fail --silent --show-error http://127.0.0.1:18083/healthz
 curl --fail --silent --show-error http://127.0.0.1:18083/ | grep -F '<div id="root"></div>'
 ```
 
-再從辦公室用已配置的 SSH 轉送或辦公室入口開啟同一私有網站，確認首頁載入並完成
-一次搜尋。公開 HTTPS origin 另用測試 CA 驗收。
+需要從操作端診斷私有網站時，可用 SSH 轉送完成一次搜尋。辦公室網站透過
+[HTTPS 邊緣入口](#office-edge-tls)使用訪客身分與配額。
+
+<a id="office-edge-tls"></a>
+
+### 辦公室 HTTPS 邊緣入口
+
+辦公室瀏覽器 → VM HTTPS → 主機 Nginx（VM IPv4 /32 與用戶端憑證）→
+Anubis／APISIX → native gateway → 現役網站與 API。這條路徑直接使用核准的網路，
+不依賴 SSH 轉送網頁流量。VM 使用 [Compose 設定](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/edge-tls/vm.compose.json)
+中固定 digest 的 Nginx。主機的代理有獨立封存，在同一代、已驗證相容的版本之間用
+`switch-gateway` 切換和回退時保持運行。
+
+#### 準備網路與憑證
+
+維護者先核准辦公室可達的 VM IPv4、主機 IPv4 與連接埠，以及 VM 出站到主機時
+實際使用的單一來源 IPv4。若中間做 NAT，須使用主機實際看到、且由 VM 獨占的位址。
+在 Docker 轉送流量也適用的防火牆或上游 ACL，只允許該 /32 存取主機入口埠。
+VM 的公開埠僅開給核准的辦公室來源。正式網域、信任的憑證與網路規則由維護者安排。
+
+驗收可用短期測試 CA。設 `office_dns` 為入口設定 `public_origin` 的主機名稱，
+`origin_dns` 為另一個 DNS 名稱，`edge_certs` 為 Git 外尚未存在的私有目錄。
+
+```sh
+bash scripts/generate-edge-tls-test-certs.sh "$edge_certs" "$office_dns" "$origin_dns"
+```
+
+主機操作帳號使用 `origin/`（伺服器憑證及私鑰、VM client CA 公憑證）。VM
+操作帳號使用 `vm/`（辦公室伺服器憑證及私鑰、VM 用戶端憑證及私鑰、origin CA
+公憑證）。驗收客戶端信任 `probe/office-ca.crt`。透過核准的私密管道傳遞材料，
+目錄設 0700、檔案設 0600。各 CA 簽發私鑰留在簽發端，`probe/` 的其他測試
+材料也不傳給正式代理。正式輪替使用獨立 CA 及符合 SNI 的 DNS SAN。
+
+#### 部署主機入口
+
+1. 在支援 native 公開入口的版本工作。入口設定加入 `edge_tls_subnet`，使用與
+   `native_gateway_subnet`、其他 Docker 網路及主機路由不重疊的 RFC1918 `/29`。
+   設 `trusted_proxy_cidrs` 為空陣列。防爬代理只信任該網段第二個可用位址
+   （網段位址加 2）的轉送標頭，APISIX 照常驗證防爬代理的身分及計算配額。
+   `public_origin` 使用 VM 的 HTTPS authority，包含非預設連接埠。
+2. 在主機建立專用 bridge，把 `edge_subnet`、`edge_gateway_ip` 和
+   `edge_dynamic_range` 設為入口的 `/29`、網段位址加 1 和上半部 `/30`。
+   例如 `10.240.10.0/29` 對應 `10.240.10.1` 與 `10.240.10.4/30`。
+   只將本流程的主機 TLS 與 `public-edge` 接入此 bridge。前者固定在加 2，
+   後者固定在加 3，保留兩個位址給這兩個 peer。
+
+   ```sh
+   docker network create --driver bridge --label io.depositar.edge-tls.link=1 \
+     --subnet "$edge_subnet" --gateway "$edge_gateway_ip" \
+     --ip-range "$edge_dynamic_range" depositar-edge-tls-link
+   ```
+
+3. 首次部署依[公眾入口啟用順序](#first-native-public-entry)啟動 native gateway
+   與 APISIX。遷移已有的 native 入口時，先停用外層轉送及停止入口 Compose。
+   依[保留狀態流程](#retire-legacy-public-entry)封存入口設定與舊 `public-entry/`，
+   在原入口 state root 下以新設定重新 prepare，恢復 Redis／Anubis 資料後用
+   `--reuse-stopped-state` 啟動。若 HTTPS authority、入口金鑰與 native TLS 皆沿用，
+   gateway 可保持運行。保留舊 checkout 和入口封存供[停機回退](#rollback-office-edge-tls)。
+   authority 變更時，依[首次啟用順序](#first-native-public-entry)
+   重建相符的 gateway 與 release 公開契約。
+4. `product_state_root` 取自現役產品設定的 `state_root`，供 GPU 擁有權快照定位
+   主機代理的封存。`entry_config` 指向入口設定，`origin_materials` 指向私有
+   `origin/` 目錄。以管理者核對過的 VM leaf 憑證計算 DER 的 SHA-256 指紋，
+   保留 64 個小寫十六進位字元。此步只用公開憑證。在產品主機用同一位非 root
+   產品操作帳號執行：
+
+   ```sh
+   vm_client_sha256=$(openssl x509 -in "$vm_client_cert" -noout -fingerprint -sha256) &&
+   vm_client_sha256=$(printf '%s' "${vm_client_sha256#*=}" | tr -d ':' | tr 'A-F' 'a-f') &&
+   edge_image=$(jq -er '.services.edge.image' deploy/edge-tls/vm.compose.json) &&
+   docker pull "$edge_image" &&
+   edge_generation=$(python3 scripts/edge_tls.py prepare-origin \
+     --state-root "$product_state_root" --entry-config "$entry_config" \
+     --materials "$origin_materials" --bind-address "$origin_bind" \
+     --port "$origin_port" --vm-address "$vm_source" \
+     --client-sha256 "$vm_client_sha256") &&
+   python3 scripts/edge_tls.py start-origin \
+     --state-root "$product_state_root" --generation "$edge_generation"
+   ```
+
+   保留世代識別碼及其私有目錄。入口容器由封存的固定映像、網路、唯讀掛載和完整
+   container ID 辨識。若操作拒絕未知同名容器，先查清擁有權再恢復。
+
+<a id="deploy-office-edge-vm"></a>
+
+#### 部署 VM 與驗收
+
+把 VM 材料放入 `EDGE_TLS_VM_DIR` 所指的私有世代目錄。用相同來源版本產生 Nginx
+設定。`origin_address` 是 VM 可直達的主機入口 IPv4，TLS 驗證使用 `origin_dns`。
+`EDGE_TLS_VM_BIND` 指定核准的 VM IPv4，`EDGE_TLS_PUBLIC_PORT` 必須與
+`public_origin` 一致。
+
+```sh
+umask 077
+export EDGE_TLS_UID="$(id -u)" EDGE_TLS_GID="$(id -g)"
+export EDGE_TLS_VM_DIR EDGE_TLS_VM_BIND EDGE_TLS_PUBLIC_PORT
+python3 scripts/edge_tls.py render-vm --public-origin "$public_origin" \
+  --origin-name "$origin_dns" --origin-address "$origin_address" \
+  --origin-port "$origin_port" > "$EDGE_TLS_VM_DIR/nginx.conf" &&
+docker compose -f deploy/edge-tls/vm.compose.json pull &&
+docker compose -f deploy/edge-tls/vm.compose.json up -d --pull never
+```
+
+先用 `curl --cacert "$office_ca" "$public_origin/healthz"` 驗證整條 HTTPS 路徑，
+再使用同一 origin 完成 Anubis 挑戰、訪客搜尋、追問與 reset。核對 Anubis 和訪客
+cookie 的 Secure 屬性。從兩個核准來源送出請求，核對 Redis 各自的來源配額；
+加入偽造轉送標頭時，計數應仍落在實際來源。保留經清理的狀態碼、版本與計數，
+cookie、token 與原始資料留在私有紀錄內。正常切換與回退後，再核對相同主機代理
+container ID、HTTPS 搜尋及配額。
+
+#### 憑證輪替與故障回復
+
+將新憑證放在新目錄並保留原世代與 CA 信任，避免更新正在掛載的檔案。VM
+伺服器憑證可單獨重建 VM 代理。更換 VM 用戶端憑證時，先封存同時帶有新舊
+兩個 `--client-sha256` 的主機世代。若更換用戶端 CA，該世代需包含新舊 CA 公憑證。
+主機同時驗證憑證鏈與核准的 leaf 指紋。安排短窗口，以 `stop-origin` 停止現役主機代理，
+再以 `start-origin --generation` 啟動過渡世代。重建 VM 代理使其載入新材料，從 VM
+驗證成功後，再封存並切至只接受新指紋／CA 的世代。主機伺服器 CA 輪替時，
+先在 VM 信任新舊 CA，再切主機世代，驗證後移除舊 CA。
+
+每次換主機或 VM 代理，從停止舊代理起計時，最多用 60 秒讓同一 HTTPS origin 的
+`/healthz` 恢復 200。啟停命令失敗、TLS 驗證失敗或 60 秒到期仍未恢復時，立即回退。
+另外預留 60 秒恢復原世代並確認健康。超過復原時間時，停用站台轉送並依故障處理接手。
+輪替前先準備好新舊兩邊的完整設定、映像與憑證，並確認回退時舊憑證仍在有效期內。
+
+若啟動中斷，在窗口內可用同一個 `--generation` 重試一次。主機會用啟動前寫入的
+意圖紀錄核對已建立的容器。要回退時，在 VM 停用此站台轉送。主機先執行
+`python3 scripts/edge_tls.py stop-origin --state-root "$product_state_root"`，
+再用原世代執行 `start-origin`。在 VM 以原世代目錄和來源版本重建代理，
+重新驗證 TLS、搜尋和來源配額。各世代、材料與資料保留到回退窗口結束。
+
+<a id="rollback-office-edge-tls"></a>
+
+#### 回退到首次導入前的 native 入口
+
+首次導入時，以已部署且通過驗收、支援 native 公開入口的導入前版本作為回退基線。
+跨過導入邊界的回退一律停機。進入維護窗口前，保留舊 checkout、產品和入口設定、
+完整的 `public-entry/` 封存、入口金鑰、native TLS 及舊外層 HTTPS 轉送設定，
+並以現役設定的 `status` 記下要停止的 release 與推論 slot。
+
+1. 在 VM 沿用部署時的 checkout 與環境變數，執行
+   `docker compose -f deploy/edge-tls/vm.compose.json stop edge` 停用辦公室入口。
+2. 在主機用支援辦公室 mTLS 的現役 checkout 執行
+   `python3 scripts/edge_tls.py stop-origin --state-root "$product_state_root"`。
+   接著依[入口 Compose 下架命令](#stop-native-public-entry)停止現役入口 Compose，
+   確認容器已移除且共用網路已解除連線。保留新版入口目錄和設定供再次導入。
+3. 用現役 checkout 與產品設定依[停機順序](#release-downtime-sequence)執行
+   `stop-gateway`，再用 `stop-release` 停止新版與仍在執行的待命 release。
+   `stop-gateway` 會封存 `active.json` 與原待命綁定。若兩版無法共用推論服務，
+   等連線的 release 都停止後再停止現役推論 slot。保留 catalog、模型及 session Redis。
+4. 將 `old_source`、`old_product_config` 和 `old_entry_config` 分別設為導入前的
+   clean checkout、產品設定和入口設定的絕對路徑。舊產品設定的 `native_public_entry`
+   須指向 `old_entry_config`，沿用原信任代理設定、金鑰與 native TLS。若兩版共用入口
+   設定檔路徑，此時先將舊設定檔恢復到原路徑。用舊版執行
+   [停機順序的啟動步驟](#release-downtime-sequence)。
+
+   ```sh
+   (
+     set -e
+     cd "$old_source"
+     rollback_cli() {
+       python3 scripts/depositarai.py --config "$old_product_config" "$@"
+     }
+     rollback_cli build-images
+     rollback_cli start-inference
+     rollback_cli start-release
+     rollback_cli prepare-gateway
+     rollback_cli activate-gateway
+   )
+   ```
+
+5. [驗證私有 loopback](#verify-private-loopback)後，把目前的 `public-entry/` 移到私有
+   保留位置，再將舊版封存移回原路徑，保留其權限及 Redis／Anubis 資料。從舊 checkout
+   用同一份舊入口設定執行 `up-public-entry --entry-config "$old_entry_config"
+   --native-gateway`。APISIX 啟動後，再恢復導入前的外層 HTTPS 轉送設定。
+6. 用舊 HTTPS origin 驗證首頁、訪客搜尋、追問及重設，並從兩個來源確認各自的配額。
+   若驗證失敗，停用外層轉送並查明原因。
 
 ## 打包交接與離線核對
 
