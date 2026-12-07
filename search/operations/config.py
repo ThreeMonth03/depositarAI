@@ -209,7 +209,6 @@ def _validated_roots(
     }
     _check_root_overlap(roots)
     state = roots["state_root"]
-    require_local_storage(state, error_code="product_state_storage_not_local")
     _no_symlinks(state)
     if state.exists():
         _directory(state, uid, private=True)

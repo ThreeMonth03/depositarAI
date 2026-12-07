@@ -59,7 +59,7 @@ def _result(report, name, status, code, **evidence):
 
 
 def _finish(report):
-    if all(item["status"] == "ok" for item in report["checks"]):
+    if all(item["status"] in {"ok", "warning"} for item in report["checks"]):
         report["status"] = "ok"
     return report
 

@@ -27,6 +27,7 @@ class FakeRunner:
         self.compose_version = "5.5.0"
         self.revision = "a" * 40
         self.dirty = ""
+        self.filesystem = "ext4"
         self.gpus = "\n".join(
             f"{identifier},{index},NVIDIA GeForce GTX 1080 Ti,11264,580.126.09"
             for index, identifier in enumerate(UUIDS)
@@ -56,7 +57,11 @@ class FakeRunner:
             output = self.gpus
         elif argv[0] == "findmnt":
             output = json.dumps(
-                {"filesystems": [{"fstype": "ceph", "options": "rw,relatime"}]}
+                {
+                    "filesystems": [
+                        {"fstype": self.filesystem, "options": "rw,relatime"}
+                    ]
+                }
             )
         else:
             raise AssertionError(f"Unexpected command: {argv}")
@@ -143,6 +148,21 @@ class ProductDoctorTests(unittest.TestCase):
         self._reranker_model.assert_called_once_with(
             self.config.reranker_model_root, False
         )
+
+    def test_network_state_storage_warns_without_blocking_readiness(self):
+        for filesystem in ("nfs", "nfs4", "ceph"):
+            with self.subTest(filesystem=filesystem):
+                self.runner.filesystem = filesystem
+                report = self.run_doctor()
+                self.assertEqual("ok", report["status"])
+                checks = {check["name"]: check for check in report["checks"]}
+                warning = checks["state_storage"]
+                self.assertEqual("warning", warning["status"])
+                self.assertEqual("ok", checks["api_model_storage"]["status"])
+                self.assertEqual(
+                    "state_storage_network_filesystem", warning["code"]
+                )
+                self.assertEqual(filesystem, warning["storage"]["filesystem"])
 
     def test_root_is_rejected_before_any_command(self):
         result = doctor.run_doctor(self.config, runner=self.runner, uid=0)

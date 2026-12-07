@@ -477,10 +477,7 @@ def _state_error_policy(owner):
         from search.operations.config import ProductStorageError
 
         return ProductStorageError, frozenset(
-            {
-                "product_state_storage_not_local",
-                "product_model_cache_storage_not_local",
-            }
+            {"product_model_cache_storage_not_local"}
         )
     from search.operations import state
 
