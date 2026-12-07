@@ -851,26 +851,25 @@ class ConsentedWebsiteTests(unittest.TestCase):
     def test_real_writer_round_trip_keeps_default_payload_absent(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary) / "traces"
+            settings = replace(
+                self.settings,
+                trace_root=root,
+                session_redis_host="session-redis",
+                session_redis_password_file=Path("/unused-session-password"),
+            )
             client = ASGITestClient(
-                create_app(
-                    replace(self.settings, trace_root=root),
-                    EngineUpstream(),
-                    self.sessions,
-                )
+                create_app(settings, EngineUpstream(), self.sessions)
             )
             self.addCleanup(client.close)
             _, default_headers = self.session(client, capture=False)
             self.turn(client, default_headers, query="unconsented sentinel")
             client.close()
             client = ASGITestClient(
-                create_app(
-                    replace(self.settings, trace_root=root),
-                    EngineUpstream(),
-                    self.sessions,
-                )
+                create_app(settings, EngineUpstream(), self.sessions)
             )
             self.addCleanup(client.close)
             value, headers = self.session(client)
+            self.assertNotIn(value["token"], self.sessions.items)
             self.turn(client, headers)
             self.turn(client, headers, version=1, query="改2023年")
             deadline = time.monotonic() + 2
@@ -1022,41 +1021,28 @@ class ConsentedWebsiteTests(unittest.TestCase):
         )
         self.assertEqual(self.sessions.items, {})
 
-    def test_owner_origin_and_token_cannot_be_replaced_by_test_identifier(
-        self,
-    ):
-        with tempfile.TemporaryDirectory() as temporary:
-            path = Path(temporary) / "key"
-            path.write_text("d" * 64)
-            path.chmod(0o600)
-            client = self.start(
-                settings=replace(self.settings, edge_secret_file=path)
+    def test_origin_and_token_cannot_be_replaced_by_test_identifier(self):
+        client = self.start()
+        value, headers = self.session(client)
+        for change, status in (
+            ({"Origin": "https://evil.example"}, 403),
+            (
+                {
+                    "Authorization": "Bearer "
+                    + value["trace"]["test_session_id"]
+                },
+                401,
+            ),
+        ):
+            response = client.request(
+                "PATCH",
+                "/api/session",
+                json={"capture": False},
+                headers={**headers, **change},
             )
-            value, headers = self.session(client, headers=public_headers())
-            for change, status in (
-                ({"Origin": "https://evil.example"}, 403),
-                ({"X-Depositar-Subject": "b" * 64}, 410),
-                (
-                    {
-                        "Authorization": "Bearer "
-                        + value["trace"]["test_session_id"]
-                    },
-                    401,
-                ),
-            ):
-                response = client.request(
-                    "PATCH",
-                    "/api/session",
-                    json={"capture": False},
-                    headers={**headers, **change},
-                )
-                self.assertEqual(response.status_code, status)
-            self.assertTrue(
-                self.sessions.get(
-                    value["token"], "user:" + "a" * 64
-                ).capture_enabled
-            )
-            self.assertEqual(self.sink.revoked, {})
+            self.assertEqual(response.status_code, status)
+        self.assertTrue(self.sessions.get(value["token"]).capture_enabled)
+        self.assertEqual(self.sink.revoked, {})
 
     def test_development_labels_are_unavailable_source_identities(self):
         class UnboundUpstream(FakeUpstream):
@@ -1103,84 +1089,44 @@ class ConsentedWebsiteTests(unittest.TestCase):
         self.assertNotIn("resource_context", raw)
         self.assertNotIn("rank_fusion_score", raw)
 
-    def test_public_owner_manages_inflight_synthetic_capture(self):
-        # This injected private sink is synthetic; public profiles stay off.
+    def test_public_modes_refuse_capture_even_with_a_configured_writer(self):
         with tempfile.TemporaryDirectory() as temporary:
             key = Path(temporary) / "edge-key"
             key.write_text("d" * 64)
             key.chmod(0o600)
-            upstream = GatedUpstream()
             client = self.start(
-                upstream,
-                replace(self.settings, edge_secret_file=key),
+                settings=replace(self.settings, edge_secret_file=key)
             )
-            value, headers = self.session(client, headers=public_headers())
-            session = self.sessions.get(value["token"], "user:" + "a" * 64)
-            before = (
-                session.version,
-                session.state.model_dump(),
-                session.pending,
-            )
-            replies = []
-            thread = threading.Thread(
-                target=lambda: replies.append(self.turn(client, headers))
-            )
-            thread.start()
-            try:
-                self.assertTrue(upstream.started.wait(2))
-                read_headers = {
-                    name: item
-                    for name, item in headers.items()
-                    if name != "Origin"
-                }
-                read = client.get("/api/session", headers=read_headers)
-                self.assertEqual(read.status_code, 200)
-                self.assertEqual(set(read.json()), {"trace"})
-                self.assertTrue(read.json()["trace"]["enabled"])
-                other = {**headers, "X-Depositar-Subject": "b" * 64}
-                self.assertEqual(
-                    client.get("/api/session", headers=other).status_code, 410
-                )
-                denied = client.request(
-                    "PATCH",
-                    "/api/session",
-                    json={"capture": False},
-                    headers=other,
-                )
-                self.assertEqual(denied.status_code, 410)
-                self.assertEqual(session.trace_epoch, 0)
-                self.assertEqual(self.sink.revoked, {})
-                withdrawn = client.request(
-                    "PATCH",
-                    "/api/session",
-                    json={"capture": False},
-                    headers=headers,
-                )
-                self.assertEqual(withdrawn.status_code, 200)
-                self.assertFalse(withdrawn.json()["trace"]["enabled"])
-                self.assertEqual(session.trace_epoch, 1)
-                self.assertTrue(session.busy)
-                self.assertEqual(
-                    (
-                        session.version,
-                        session.state.model_dump(),
-                        session.pending,
-                    ),
-                    before,
-                )
-                self.assertEqual(upstream.calls, [])
-                stopped = client.get("/api/session", headers=read_headers)
-                self.assertFalse(stopped.json()["trace"]["enabled"])
-            finally:
-                upstream.release.set()
-                thread.join(3)
-            self.assertFalse(thread.is_alive())
-            self.assertEqual(replies[0].status_code, 200)
-            self.assertFalse(replies[0].json()["trace"]["enabled"])
+            for kind, mode in (
+                ("guest", "anonymous"),
+                ("guest", "mixed"),
+                ("user", "mixed"),
+                ("user", "login_required"),
+            ):
+                with self.subTest(kind=kind, mode=mode):
+                    self._assert_public_trace_disabled(client, kind, mode)
             self.assertEqual(self.sink.events, [])
-            self.assertEqual(session.version, 1)
-            self.assertFalse(session.busy)
-            self.assertEqual(len(upstream.calls), 1)
+            self.assertFalse(self.upstream.capture_replay)
+
+    def _assert_public_trace_disabled(self, client, kind, mode):
+        headers = public_headers(kind=kind, mode=mode)
+        access = client.get("/api/access", headers=headers)
+        self.assertEqual(access.status_code, 200)
+        self.assertFalse(access.json()["trace_policy"]["available"])
+        count = len(self.sessions.items)
+        capture = client.post(
+            "/api/session",
+            json={"capture": True, "notice_version": NOTICE_VERSION},
+            headers=headers,
+        )
+        self.assertEqual(capture.status_code, 503)
+        self.assertEqual(
+            capture.json()["error"]["code"], "capture_unavailable"
+        )
+        self.assertEqual(len(self.sessions.items), count)
+        value, headers = self.session(client, capture=False, headers=headers)
+        self.assertIsNone(value["trace"]["test_session_id"])
+        self.assertEqual(self.turn(client, headers).status_code, 200)
 
 
 class TraceSettingsTests(unittest.TestCase):

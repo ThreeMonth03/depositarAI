@@ -1072,6 +1072,8 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
             "test_public_route_and_counters_follow_switch_and_rollback",
             "public_entry.test_anubis_identity.NativePublicKeepaliveTests."
             "test_mtls_upstream_pool_expires_before_five_second_boundary",
+            "public_entry.test_anubis_identity.NativePublicTraceTests."
+            "test_only_private_listener_can_capture_a_consented_turn",
             "public_entry.test_quota_refund.QuotaRefundRuntimeTests."
             "test_real_lua_releases_only_proven_busy_reservations",
             "public_entry.test_quota_refund.QuotaRefundRuntimeTests."
@@ -1092,6 +1094,8 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
             "test_real_oidc_account_quotas_restart_and_fail_closed",
             "public_entry.test_runtime.PublicEntrySessionManagementTests."
             "test_session_management_keeps_identity_and_quota_boundaries",
+            "public_entry.test_runtime.PublicEntryTracePolicyTests."
+            "test_configured_trace_is_unavailable_through_the_public_gateway",
             "public_entry.test_identity_gateway.IdentityGatewayTests."
             "test_tamper_login_account_switch_and_logout_keep_session_ownership",
             "public_entry.test_identity_gateway.MixedSessionManagementTests."

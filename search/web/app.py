@@ -335,13 +335,14 @@ async def _turn(payload, request, upstream, sessions, slots, trace, revision):
         return problem(429, "busy")
 
 
-def _lifecycle(sessions, sink, limits):
+def _lifecycle(stores, sink, limits):
     @asynccontextmanager
     async def lifespan(_app):
         async def reap():
             while True:
                 await asyncio.sleep(30)
-                sessions.reap()
+                for sessions in stores:
+                    sessions.reap()
 
         try:
             sink.start()
@@ -353,7 +354,8 @@ def _lifecycle(sessions, sink, limits):
         finally:
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
-            await sessions.close()
+            for sessions in stores:
+                await sessions.close()
             try:
                 sink.close(limits.shutdown_seconds)
             except Exception:
@@ -401,20 +403,29 @@ async def _reset_session(request, sessions, trace, upstream):
     return Response({"status": "cleared", "trace": value})
 
 
-def _session_view(sessions, trace, settings, upstream):
+def _trace_available(request, settings):
+    return (
+        settings.trace_root is not None
+        and settings.access_mode in {"private", "intranet-http"}
+        and request.scope["state"]["access"].mode == "private"
+    )
+
+
+def _session_view(sessions, captured, backend, trace, settings, upstream):
     class SessionView(WebsiteView):
         http_method_names = ["get", "post", "patch", "delete"]
 
         async def get(self, request):
-            return await _session_status(request, sessions, trace)
+            return await _session_status(request, backend(request), trace)
 
         async def post(self, request):
             choice = CaptureChoice.model_validate(request.data)
-            if choice.capture and settings.trace_root is None:
+            if choice.capture and not _trace_available(request, settings):
                 return problem(503, "capture_unavailable")
             access = request.scope["state"]["access"]
+            store = captured if choice.capture else sessions
             try:
-                token, session = await sessions.open(
+                token, session = await store.open(
                     request.scope["state"]["owner"],
                     # Challenge identities are cheap, so their sessions are
                     # also bounded by source network.
@@ -437,8 +448,8 @@ def _session_view(sessions, trace, settings, upstream):
                 {
                     "token": token,
                     "version": 0,
-                    "expires_in": sessions.ttl,
-                    "max_turns": sessions.max_turns,
+                    "expires_in": store.ttl,
+                    "max_turns": store.max_turns,
                     "revision": settings.revision,
                     "trace": trace.status(session),
                 }
@@ -446,13 +457,15 @@ def _session_view(sessions, trace, settings, upstream):
 
         async def patch(self, request):
             WithdrawChoice.model_validate(request.data)
-            session = await sessions.read(
+            session = await backend(request).read(
                 _token(request), request.scope["state"]["owner"]
             )
             return Response({"trace": trace.withdraw(session)})
 
         async def delete(self, request):
-            return await _reset_session(request, sessions, trace, upstream)
+            return await _reset_session(
+                request, backend(request), trace, upstream
+            )
 
     return SessionView
 
@@ -474,12 +487,7 @@ def _session_store(settings):
     password = settings.session_redis_password_file
     if host is None and password is None:
         return Sessions()
-    if (
-        not host
-        or password is None
-        or settings.access_mode != "private"
-        or settings.trace_root is not None
-    ):
+    if not host or password is None or settings.access_mode != "private":
         raise ValueError("invalid private session store configuration")
     from .redis_sessions import RedisSessions
 
@@ -491,6 +499,25 @@ def create_app(settings=None, upstream=None, sessions=None, trace_sink=None):
     identity = EdgeIdentity(settings.edge_secret_file)
     upstream = upstream or Upstream(settings)
     sessions = sessions or _session_store(settings)
+    # Trace withdrawal fences an in-process writer, so consented sessions
+    # stay with that writer. Ordinary sessions keep their existing backend.
+    captured = (
+        Sessions(capacity=settings.trace_limits.max_sessions)
+        if settings.session_redis_host is not None
+        and settings.trace_root is not None
+        else sessions
+    )
+    stores = (sessions,) if captured is sessions else (captured, sessions)
+
+    def backend(request):
+        if (
+            captured is not sessions
+            and _trace_available(request, settings)
+            and _token(request) in captured.items
+        ):
+            return captured
+        return sessions
+
     slots = Slots(UPSTREAM_TURNS)
     # Overviews queue at the model server behind turns, never take a turn's
     # slot, and stay one per session turn.
@@ -514,7 +541,10 @@ def create_app(settings=None, upstream=None, sessions=None, trace_sink=None):
             return Response(
                 {
                     **request.scope["state"]["access"].payload(),
-                    "trace_policy": trace.policy(),
+                    "trace_policy": {
+                        **trace.policy(),
+                        "available": _trace_available(request, settings),
+                    },
                 }
             )
 
@@ -523,7 +553,8 @@ def create_app(settings=None, upstream=None, sessions=None, trace_sink=None):
 
         async def post(self, request):
             payload = UserOverview.model_validate(request.data)
-            async with sessions.overview(
+            store = backend(request)
+            async with store.overview(
                 _token(request),
                 request.scope["state"]["owner"],
                 payload.version,
@@ -535,8 +566,8 @@ def create_app(settings=None, upstream=None, sessions=None, trace_sink=None):
                     overview_line,
                     problem,
                     trace=trace,
-                    client=sessions.client_key(session),
-                    network=sessions.network_key(
+                    client=store.client_key(session),
+                    network=store.network_key(
                         request.scope["state"]["access"].network
                     ),
                 )
@@ -549,7 +580,7 @@ def create_app(settings=None, upstream=None, sessions=None, trace_sink=None):
                 UserTurn.model_validate(request.data),
                 request,
                 upstream,
-                sessions,
+                backend(request),
                 slots,
                 trace,
                 settings.revision,
@@ -570,13 +601,18 @@ def create_app(settings=None, upstream=None, sessions=None, trace_sink=None):
                 path(
                     "api/session",
                     _session_view(
-                        sessions, trace, settings, upstream
+                        sessions,
+                        captured,
+                        backend,
+                        trace,
+                        settings,
+                        upstream,
                     ).as_view(),
                 ),
                 path("api/turn", TurnView.as_view()),
                 path("api/overview", OverviewView.as_view()),
             ],
-            lifespan=_lifecycle(sessions, sink, settings.trace_limits),
+            lifespan=_lifecycle(stores, sink, settings.trace_limits),
         ),
         settings.origin,
         identity,

@@ -26,6 +26,7 @@ from search.tests.web_support import (
     FakeUpstream,
     plain_search,
 )
+from search.trace.contract import NOTICE_VERSION
 from search.web.app import create_app
 from search.web.redis_sessions import RedisSessions
 from search.web.session_limits import (
@@ -79,10 +80,20 @@ class Upstream(FakeUpstream):
         self.catalog = "b" * 64
         self.results = _results()
 
-    async def turn(self, payload, client=None, network=None, session=None):
+    async def turn(
+        self,
+        payload,
+        client=None,
+        network=None,
+        session=None,
+        *,
+        capture_replay=False,
+    ):
         self.entered.set()
         await self.resume.wait()
-        result = await super().turn(payload, client, network, session)
+        result = await super().turn(
+            payload, client, network, session, capture_replay=capture_replay
+        )
         if result.status != "ok":
             return result
         state = SearchState.model_validate(payload["state"])
@@ -181,9 +192,18 @@ class SharedSessionsTests(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(store.close)
         return store
 
-    def website(self, revision, **limits):
+    def website(self, revision, *, trace_root=None, **limits):
         upstream, store = Upstream(), self.backend(**limits)
-        app = create_app(replace(SETTINGS, revision=revision), upstream, store)
+        settings = replace(
+            SETTINGS,
+            revision=revision,
+            session_redis_host=os.environ["DEPOSITAR_TEST_SESSION_REDIS_HOST"],
+            session_redis_password_file=Path(
+                os.environ["DEPOSITAR_TEST_SESSION_REDIS_PASSWORD_FILE"]
+            ),
+            trace_root=trace_root,
+        )
+        app = create_app(settings, upstream, store)
         client = httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app),
             base_url=ORIGIN,
@@ -198,6 +218,38 @@ class SharedSessionsTests(unittest.IsolatedAsyncioTestCase):
         token = response.json()["token"]
         self.addAsyncCleanup(self.store_a.clear, token, None, bool)
         return token
+
+    async def test_trace_consent_stays_local_and_ordinary_sessions_use_redis(
+        self,
+    ):
+        client, _, _ = self.website(
+            "trace", trace_root=Path("/tmp/trace-fixture")
+        )
+        ordinary = await self.start(client)
+        self.assertEqual(
+            (await self.turn(self.b, ordinary, 0)).status_code, 200
+        )
+        response = await client.post(
+            "/api/session",
+            json={"capture": True, "notice_version": NOTICE_VERSION},
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        token = response.json()["token"]
+        self.assertTrue(response.json()["trace"]["enabled"])
+        local = await self.turn(client, token, 0)
+        self.assertEqual(local.status_code, 200, local.text)
+        self.assertTrue(local.json()["trace"]["enabled"])
+        self.assertEqual((await self.turn(self.b, token, 1)).status_code, 410)
+        withdrawn = await client.patch(
+            "/api/session",
+            json={"capture": False},
+            headers=self.bearer(token),
+        )
+        self.assertEqual(withdrawn.status_code, 200, withdrawn.text)
+        self.assertFalse(withdrawn.json()["trace"]["enabled"])
+        second = await self.turn(client, token, 1)
+        self.assertEqual(second.status_code, 200, second.text)
+        self.assertFalse(second.json()["trace"]["enabled"])
 
     @staticmethod
     def bearer(token):
