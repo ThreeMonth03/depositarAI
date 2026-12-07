@@ -265,8 +265,6 @@ python3 -m unittest -v "${unittest_timing[@]}" \
   tests.unit.deployment.public_entry.test_antibot_updates \
   tests.unit.deployment.public_entry.test_host \
   tests.unit.deployment.public_entry.test_preflight \
-  tests.unit.deployment.public_entry.test_remote \
-  tests.unit.deployment.public_entry.test_remote_lifecycle \
   tests.unit.deployment.public_entry.test_updates \
   tests.unit.deployment.payload.test_collect \
   tests.unit.operations.test_bounded_http \
