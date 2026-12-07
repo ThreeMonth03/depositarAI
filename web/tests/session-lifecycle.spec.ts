@@ -426,7 +426,9 @@ test("a clarification and a rejected reply keep the earlier result and its condi
   await page.goto("/");
   await submit(page, RIVER);
   await expect(page.locator(".result-card:visible")).toHaveCount(1);
-  const csv = page.getByRole("button", { name: "下載清單 CSV" });
+  const csv = page
+    .locator(".export-actions button")
+    .filter({ hasText: /^CSV$/ });
   await expect(csv).toBeEnabled();
 
   await submit(page, "改成最近，只要 PDF");
@@ -441,7 +443,6 @@ test("a clarification and a rejected reply keep the earlier result and its condi
   await expect(page.locator(".result-card:visible")).toHaveCount(1);
   await expect(page.locator(".result-card")).toContainText("測試河川水質");
   await expect(csv).toBeDisabled();
-  await page.locator(".diagnostics summary").click();
   await expect(page.locator(".results .conditions")).toBeVisible();
   await expect(page.locator(".results .conditions")).toContainText(
     "資料涵蓋與 2024 年重疊",

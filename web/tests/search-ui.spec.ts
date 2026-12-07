@@ -16,8 +16,13 @@ const baseline = process.env.DEPOSITAR_VISUAL_BASE_DIST;
 const textbox = (page: Page) =>
   page.getByRole("textbox", { name: "搜尋或追問" });
 const overview = (page: Page) => page.getByRole("region", { name: "AI 摘要" });
+const explore = (page: Page) =>
+  page.getByRole("banner").getByRole("link", {
+    name: "探索 depositar（另開新視窗）",
+    exact: true,
+  });
 
-async function syntheticResults(route: Route) {
+async function syntheticResults(route: Route, withDetails: boolean) {
   const response = await route.fetch();
   const reply: Reply = await response.json();
   const [paths, archive] = reply.result.search!.cards;
@@ -30,6 +35,28 @@ async function syntheticResults(route: Route) {
   archive.snippet =
     "歷年颱風的觀測日期、路徑與登陸地點，附資料來源與欄位說明。";
   reply.result.timing_ms.total = 860;
+  if (withDetails) {
+    const time = { start: "2020-01-01", end: "2025-12-31" };
+    const formats = { mode: "any" as const, include: ["CSV"], exclude: [] };
+    reply.result.state = { ...reply.result.state, time, formats };
+    reply.result.search!.applied_conditions = {
+      time: {
+        ...time,
+        field: "data_coverage",
+        relation: "overlaps",
+        endpoints: "inclusive",
+      },
+      formats,
+      place: null,
+    };
+    for (const card of [paths, archive]) {
+      card.condition_status = "match";
+      card.condition_parts = { time: "match", formats: "match" };
+    }
+    reply.result.notices = [
+      "未套用的條件：語言。目前不支援依語言篩選，結果可能包含其他語言。",
+    ];
+  }
   await route.fulfill({ response, json: reply });
 }
 
@@ -44,9 +71,12 @@ async function previewFixture(page: Page, hold?: Promise<void>) {
         status: 503,
         json: { error: { code: "upstream_unavailable" } },
       });
-    } else if (query === "颱風路徑") {
+    } else if (
+      query === "颱風路徑" ||
+      query === "颱風路徑 2020–2025 CSV 英文"
+    ) {
       await hold;
-      await syntheticResults(route);
+      await syntheticResults(route, query !== "颱風路徑");
     } else {
       await route.continue();
     }
@@ -152,9 +182,10 @@ async function verifyHomeBrand(page: Page, height: number) {
   const center = (top + bottom.y + bottom.height) / 2 / height;
   expect(center).toBeGreaterThanOrEqual(0.35);
   expect(center).toBeLessThanOrEqual(0.4);
-  await expect(
-    page.getByRole("contentinfo").getByRole("link", { name: "探索 depositar" }),
-  ).toHaveAttribute("href", "https://data.depositar.io");
+  await expect(explore(page)).toHaveAttribute(
+    "href",
+    "https://data.depositar.io",
+  );
   return logo.getAttribute("src");
 }
 
@@ -171,13 +202,50 @@ async function verifyResultBrand(page: Page, logoPath: string) {
     .getByRole("link");
   await expect(titleLink).toHaveCSS("text-decoration-line", "none");
   await expect(titleLink).toHaveCSS("font-weight", "700");
-  const accent = await page
-    .getByRole("link", { name: "探索 depositar" })
-    .evaluate((element) => getComputedStyle(element).color);
+  const accent = await explore(page).evaluate(
+    (element) => getComputedStyle(element).color,
+  );
   await expect(titleLink).toHaveCSS("color", accent);
   await titleLink.hover();
   await expect(titleLink).toHaveCSS("text-decoration-line", "underline");
   await page.mouse.move(0, 0);
+}
+
+async function verifyHeader(page: Page, width: number) {
+  const link = explore(page);
+  const help = page.getByRole("banner").getByText("說明", { exact: true });
+  const reset = page.getByRole("button", { name: "＋ 新搜尋", exact: true });
+  await expect(page.getByRole("contentinfo")).toHaveCount(0);
+  await expect(link).toHaveAttribute("target", "_blank");
+  await expect(link).toHaveAttribute("rel", "noopener noreferrer");
+  const [a, b, c] = await Promise.all(
+    [link, help, reset].map(async (control) => {
+      await expect(control).toBeInViewport({ ratio: 1 });
+      return (await control.boundingBox())!;
+    }),
+  );
+  expect(a.x + a.width).toBeLessThan(b.x);
+  expect(b.x + b.width).toBeLessThan(c.x);
+  expect(c.x + c.width).toBeLessThanOrEqual(width);
+  expect(a.y + a.height / 2).toBeCloseTo(b.y + b.height / 2, 0);
+  expect(b.y + b.height / 2).toBeCloseTo(c.y + c.height / 2, 0);
+  const wordmark = page.getByRole("banner").locator(".wordmark");
+  if (await wordmark.count()) {
+    const box = (await wordmark.boundingBox())!;
+    expect(a.x - box.x - box.width).toBeGreaterThanOrEqual(4);
+  }
+  const normal = await link.evaluate(
+    (element) => getComputedStyle(element).backgroundColor,
+  );
+  await link.hover();
+  await expect(link).not.toHaveCSS("background-color", normal);
+  await verifyColorContrast(page);
+  await page.mouse.move(0, 0);
+  await help.press("Shift+Tab");
+  await expect(link).toBeFocused();
+  await expect(link).toHaveCSS("outline-style", "solid");
+  await expect(link).toHaveCSS("outline-width", "2px");
+  await link.blur();
 }
 
 test("the first clarification lets users choose a result limit and retry it", async ({
@@ -269,6 +337,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
       await expect(page.locator(".trace-choice")).toHaveCount(0);
       await expect(page.getByText(/不建立永久對話記憶/)).toBeHidden();
       const logoPath = await verifyHomeBrand(page, viewport.height);
+      await verifyHeader(page, viewport.width);
       const prefix = `after-${device}-${scheme}`;
       await verifyLayout(page, viewport.width);
       await verifyGlowContrast(page);
@@ -277,6 +346,13 @@ for (const [device, viewport] of Object.entries(viewports)) {
       const help = page.locator("header").getByText("說明", { exact: true });
       await help.press("Enter");
       await expect(page.getByText(/不建立永久對話記憶/)).toBeVisible();
+      await expect(
+        page.getByText("地名以文字比對。日期指資料涵蓋的期間。"),
+      ).toBeVisible();
+      await expect(
+        page.getByText("下載清單包含本輪列出的資料集（含已收合的結果）。"),
+      ).toBeVisible();
+      await verifyColorContrast(page);
       await help.press("Enter");
       const request = page.waitForRequest(
         (item) => item.url().endsWith("/api/turn") && item.method() === "POST",
@@ -297,6 +373,52 @@ for (const [device, viewport] of Object.entries(viewports)) {
         page.locator(".result-note").getByLabel("結果數"),
       ).toHaveValue("10");
       await verifyResultBrand(page, logoPath!);
+      await verifyHeader(page, viewport.width);
+      const results = page.locator(".results").last();
+      await expect(
+        results.getByRole("group", { name: "本輪搜尋條件" }),
+      ).toHaveCount(0);
+      await expect(
+        results.getByText("關於這次結果", { exact: true }),
+      ).toHaveCount(0);
+      const download = results
+        .locator(".result-note")
+        .getByText("下載", { exact: false });
+      await expect(download).toHaveCount(1);
+      const countBox = (await results.locator(".result-count").boundingBox())!;
+      const downloadBox = (await download.boundingBox())!;
+      expect(countBox.x).toBeLessThan(downloadBox.x);
+      expect(
+        Math.abs(
+          countBox.y +
+            countBox.height / 2 -
+            downloadBox.y -
+            downloadBox.height / 2,
+        ),
+      ).toBeLessThan(6);
+      const weak = results.getByRole("button", {
+        name: "顯示 3 筆關聯較弱的結果",
+      });
+      const weakBox = (await weak.boundingBox())!;
+      const resultsBox = (await results.boundingBox())!;
+      expect(weakBox.x + weakBox.width / 2).toBeCloseTo(
+        resultsBox.x + resultsBox.width / 2,
+        0,
+      );
+      await download.press("Enter");
+      await expect(
+        results.getByRole("button", { name: "下載清單 CSV" }),
+      ).toBeVisible();
+      await expect(
+        results.getByRole("button", { name: "下載清單 JSON" }),
+      ).toBeVisible();
+      await verifyColorContrast(page);
+      await download.press("Escape");
+      await expect(download).toBeFocused();
+      await expect(
+        results.getByRole("button", { name: "下載清單 CSV" }),
+      ).toBeHidden();
+      await download.blur();
       await verifyLayout(page, viewport.width);
       await capture(page, prefix, "results");
 
@@ -322,6 +444,33 @@ for (const [device, viewport] of Object.entries(viewports)) {
       ).toBeEnabled();
       await verifyLayout(page, viewport.width);
       await capture(page, prefix, "error");
+    });
+
+    test(`expanded result details: ${device} ${scheme}`, async ({ page }) => {
+      await page.setViewportSize(viewport);
+      await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
+      await previewFixture(page);
+      await page.goto("/");
+      await search(page, "颱風路徑 2020–2025 CSV 英文");
+      const results = page.locator(".results").last();
+      await expect(overview(page).getByRole("link")).toHaveText(["1", "2"]);
+      await expect(
+        results.locator(
+          ".result-note + .conditions .condition-chip > [aria-hidden]",
+        ),
+      ).toHaveText(["2020～2025 年", "CSV"]);
+      await expect(results.locator(".condition-caption")).toHaveText(
+        "未套用：語言",
+      );
+      const note = results.getByText(/目前不支援依語言篩選/);
+      await expect(note).toBeHidden();
+      const about = results.getByText("關於這次結果", { exact: true });
+      await about.press("Enter");
+      await expect(note).toBeVisible();
+      await verifyLayout(page, viewport.width);
+      await about.blur();
+      if (scheme === "light")
+        await capture(page, `after-${device}-light`, "result-details");
     });
   }
 

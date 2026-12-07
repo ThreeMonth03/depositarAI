@@ -50,9 +50,12 @@ function SearchHelp({ clock }: { clock: string | null }) {
           輪。不建立永久對話記憶；重新整理或「新搜尋」即可重新開始。另行選擇提供的測試紀錄依告知期限保存，可在本次搜尋有效期間撤回；到期或重整後請聯絡維護者。
         </p>
         <p>
-          可追問主題、資料涵蓋時間或格式。目前不提供附近、距離篩選或檔案內文問答。「搜尋詳情」提供來源與範圍；AI
+          可追問主題、資料涵蓋時間或格式。目前不提供附近、距離篩選或檔案內文問答。AI
           摘要上的編號可跳到對應的資料集。
         </p>
+        <p>資料來源：公開資料集說明，以及已收錄的 CSV 欄位與 PDF 文字節錄。</p>
+        <p>地名以文字比對。日期指資料涵蓋的期間。</p>
+        <p>下載清單包含本輪列出的資料集（含已收合的結果）。</p>
         <p>
           年份可寫「民國111年」或「西元2022年」。農曆日期僅作文字搜尋，不換算或套用日期篩選。
         </p>
@@ -181,7 +184,6 @@ function SearchApp() {
             </a>
           )}
           <div className="header-actions">
-            <SearchHelp clock={clock} />
             {access === "ready" && (
               <TraceChoice
                 key={epoch}
@@ -196,6 +198,18 @@ function SearchApp() {
                 withdraw={withdrawCapture}
               />
             )}
+            <a
+              className="explore"
+              href="https://data.depositar.io"
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="探索 depositar（另開新視窗）"
+            >
+              <span aria-hidden="true">
+                <span className="explore-prefix">探索 </span>depositar ↗
+              </span>
+            </a>
+            <SearchHelp clock={clock} />
             <button
               className="reset"
               onClick={reset}
@@ -388,15 +402,6 @@ function SearchApp() {
             </ThreadPrimitive.Viewport>
           </ThreadPrimitive.Root>
         </main>
-        <footer className="site-footer">
-          <a
-            href="https://data.depositar.io"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            探索 depositar <span aria-hidden="true">↗</span>
-          </a>
-        </footer>
       </div>
     </AssistantRuntimeProvider>
   );

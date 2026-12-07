@@ -63,7 +63,7 @@ const retained = (page: Page) =>
   page
     .locator(".results")
     .last()
-    .locator(".conditions")
+    .locator(".result-details")
     .getByText("目前保留：");
 
 test("equal year, month and day endpoints display once at their original precision", async ({
@@ -163,7 +163,7 @@ test("a full date range fits narrow mobile screens without an extra change log",
   await mockSearch(page, [{ start: "2020-01-15", end: "2024-12-20" }]);
   await page.goto("/");
   await ask(page, "找2020年1月15日到2024年12月20日的河川水質");
-  await page.locator(".condition-notice summary").click();
+  await page.getByText("關於這次結果", { exact: true }).click();
   await expect(retained(page)).toHaveText(
     "目前保留：河川水質 · 2020 年 1 月 15 日～2024 年 12 月 20 日 · CSV",
   );

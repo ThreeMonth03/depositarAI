@@ -206,7 +206,7 @@ test("changing the requested year never rewrites the dataset coverage", async ({
   await ask(page, "找2024年的氣候資料");
   await ask(page, "改查2023年");
   const latest = page.locator(".results").last();
-  await expect(latest.locator(".conditions")).toContainText("2023");
+  await expect(latest.locator(".result-details")).toContainText("2023");
   await expect(latest.getByLabel("資料集資訊")).toContainText(
     "資料涵蓋：2020～2025 年",
   );
@@ -354,7 +354,8 @@ test("applied conditions are separate from dataset coverage and unknown status",
   // The input stays in the existing user message, not in the result area.
   await expect(page.locator(".message.user")).toContainText(`你的搜尋${query}`);
   const applied = conditions(page);
-  await expect(applied).toContainText("本輪已套用");
+  await expect(applied).toBeVisible();
+  await expect(applied).not.toContainText("本輪已套用");
   await expect(applied.locator(".applied-item")).toHaveText([
     "資料涵蓋與 2024 年重疊",
     "至少列有 CSV",
@@ -405,9 +406,7 @@ test("open-ended time and several formats keep their stated meaning", async ({
     "至少列有 CSV 或 PDF",
   ]);
   await ask(page, "no filters");
-  await expect(conditions(page).locator(".applied-item")).toHaveText([
-    "無篩選條件",
-  ]);
+  await expect(conditions(page)).toHaveCount(0);
 });
 
 test("format groups and per-condition unknown badges keep their meaning", async ({
@@ -578,26 +577,27 @@ test("omitted, null and lunar applied conditions render differently", async ({
   await page.goto("/");
 
   await ask(page, "omitted");
-  const caption = page
-    .locator(".results")
-    .last()
-    .locator(".condition-notice summary");
+  const latest = page.locator(".results").last();
+  const caption = latest.locator(".condition-caption");
+  const about = latest.getByText("關於這次結果", { exact: true });
   await expect(caption).toContainText("本輪條件套用狀態未確認");
-  await caption.click();
-  await expect(conditions(page)).toContainText("目前保留：河川水質 · CSV");
+  await about.click();
+  await expect(latest.locator(".result-details")).toContainText(
+    "目前保留：河川水質 · CSV",
+  );
   await expect(conditions(page).locator(".applied-item")).toHaveCount(0);
 
   await ask(page, "null");
   await expect(caption).toHaveCount(0);
-  await expect(conditions(page)).toContainText("無篩選條件");
+  await expect(conditions(page)).toHaveCount(0);
 
   await ask(page, "lunar");
   await expect(caption).toContainText("未套用：農曆日期");
-  await caption.click();
-  await expect(conditions(page)).toContainText(
+  await about.click();
+  await expect(latest.locator(".result-details")).toContainText(
     "農曆日期只作文字搜尋：農曆三月",
   );
-  await expect(conditions(page)).toContainText("無篩選條件");
+  await expect(conditions(page)).toHaveCount(0);
 
   await ask(page, "lunar csv");
   await expect(caption).toContainText("未套用：農曆日期");
@@ -651,7 +651,6 @@ test("conditions and dataset tags wrap in one column at 320 CSS px", async ({
   });
   await page.goto("/");
   await ask(page, "narrow");
-  await page.locator(".diagnostics summary").click();
   await expect(conditions(page)).toContainText(
     "資料涵蓋與 2020 年 1 月 15 日～2024 年 12 月 20 日重疊",
   );
@@ -672,7 +671,7 @@ test("conditions and dataset tags wrap in one column at 320 CSS px", async ({
   expect(boxes[1].top).toBeGreaterThan(boxes[0].top);
   for (const { right } of boxes) expect(right).toBeLessThanOrEqual(320);
   const overflow = await page
-    .locator(".conditions-line, .format-tags > span")
+    .locator(".condition-chip, .format-tags > span")
     .evaluateAll(
       (items) =>
         items.filter((item) => item.getBoundingClientRect().right > 320).length,

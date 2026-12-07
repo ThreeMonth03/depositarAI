@@ -437,7 +437,14 @@ async function ask(page: Page, query = "raw-prompt-sentinel 氣候") {
   await expect(page.getByRole("textbox", { name: "搜尋或追問" })).toBeEnabled();
 }
 
+const exportMenu = (page: Page) => page.locator(".result-export > summary");
+const exportOption = (page: Page, format: "CSV" | "JSON") =>
+  page
+    .locator(".export-actions button")
+    .filter({ hasText: new RegExp(`^${format}$`) });
+
 async function download(page: Page, format: "CSV" | "JSON", info?: TestInfo) {
+  await exportMenu(page).click();
   const pending = page.waitForEvent("download");
   await page.getByRole("button", { name: `下載清單 ${format}` }).click();
   const file = await pending;
@@ -536,9 +543,7 @@ test("selector changes and refinements cannot rewrite a prior accepted snapshot"
   expect(second.metadata.turn_version).toBe(2);
   expect(second.metadata.catalog_manifest_sha256).toBe("b".repeat(64));
   expect(second.metadata.state.time.start).toBe("2023");
-  await expect(page.getByRole("button", { name: "下載清單 JSON" })).toHaveCount(
-    1,
-  );
+  await expect(exportOption(page, "JSON")).toHaveCount(1);
   expect(calls.filter((call) => call === "POST /api/turn")).toHaveLength(2);
 });
 
@@ -557,11 +562,15 @@ test("zero-result browser files retain metadata and malformed export fields only
   expect(JSON.parse(await download(page, "JSON")).items).toEqual([]);
   expect(csvRows(await download(page, "CSV"))).toHaveLength(2);
   await ask(page, "再搜尋");
-  await expect(
-    page.getByRole("button", { name: "下載清單 JSON" }),
-  ).toBeDisabled();
+  await expect(exportOption(page, "JSON")).toBeDisabled();
   await expect(page.getByRole("textbox", { name: "搜尋或追問" })).toBeEnabled();
   await expect(page.locator(".results").last()).toContainText("資料集 0");
+  const unavailable = page.getByText("本輪清單暫時無法下載。");
+  await expect(unavailable).toHaveCount(0);
+  await exportMenu(page).click();
+  await expect(page.getByRole("alert")).toHaveText("本輪清單暫時無法下載。");
+  await exportMenu(page).press("Escape");
+  await expect(unavailable).toBeHidden();
 });
 
 test("a rejected accepted reply cannot fall back to the previous export", async ({
@@ -579,13 +588,35 @@ test("a rejected accepted reply cannot fall back to the previous export", async 
   });
   await page.goto("/");
   await ask(page);
-  await expect(
-    page.getByRole("button", { name: "下載清單 JSON" }),
-  ).toBeEnabled();
+  await expect(exportOption(page, "JSON")).toBeEnabled();
   await ask(page, "unsupported request");
-  await expect(
-    page.getByRole("button", { name: "下載清單 JSON" }),
-  ).toBeDisabled();
+  await expect(exportOption(page, "JSON")).toBeDisabled();
+});
+
+test("a failed download reports the error only after choosing a format", async ({
+  page,
+}) => {
+  await mockWebsite(page);
+  await page.addInitScript(() => {
+    const create = URL.createObjectURL.bind(URL);
+    let failed = false;
+    URL.createObjectURL = (blob) => {
+      if (failed) return create(blob);
+      failed = true;
+      throw new Error("fixture download failure");
+    };
+  });
+  await page.goto("/");
+  await ask(page);
+  await exportMenu(page).press("Enter");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await page.getByRole("button", { name: "下載清單 JSON" }).press("Enter");
+  await expect(page.getByRole("alert")).toHaveText(
+    "無法下載此輪清單，請稍後重試。",
+  );
+  await exportMenu(page).press("Escape");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  expect(JSON.parse(await download(page, "JSON")).items).toHaveLength(2);
 });
 
 test("failed reset preserves the old session but successful reset removes exports", async ({
@@ -604,9 +635,7 @@ test("failed reset preserves the old session but successful reset removes export
   await page.unroute("**/api/**");
   await mockWebsite(page);
   await page.getByRole("button", { name: "新搜尋" }).click();
-  await expect(page.getByRole("button", { name: "下載清單 JSON" })).toHaveCount(
-    0,
-  );
+  await expect(exportOption(page, "JSON")).toHaveCount(0);
 });
 
 test("BFCache clears the live click guard and late replies cannot restore exports", async ({
@@ -646,7 +675,7 @@ test("BFCache clears the live click guard and late replies cannot restore export
   await waiting;
   await page.evaluate(() => {
     const button = [...document.querySelectorAll("button")].find(
-      (item) => item.textContent === "下載清單 JSON",
+      (item) => item.getAttribute("aria-label") === "下載清單 JSON",
     )!;
     window.dispatchEvent(
       new PageTransitionEvent("pageshow", { persisted: true }),
@@ -655,9 +684,7 @@ test("BFCache clears the live click guard and late replies cannot restore export
   });
   release!();
   await expect(page.getByRole("textbox", { name: "搜尋或追問" })).toBeEnabled();
-  await expect(page.getByRole("button", { name: "下載清單 JSON" })).toHaveCount(
-    0,
-  );
+  await expect(exportOption(page, "JSON")).toHaveCount(0);
   expect(
     await page.evaluate(
       () => (window as unknown as { exportBlobs: number }).exportBlobs,
@@ -703,9 +730,7 @@ test("expiry clears export state and each successful Blob URL is revoked once", 
     }),
   ).toBe(true);
   await page.clock.fastForward(5000);
-  await expect(page.getByRole("button", { name: "下載清單 JSON" })).toHaveCount(
-    0,
-  );
+  await expect(exportOption(page, "JSON")).toHaveCount(0);
 });
 
 test("owner restoration clears a previously authorized export", async ({
@@ -721,9 +746,7 @@ test("owner restoration clears a previously authorized export", async ({
       new PageTransitionEvent("pageshow", { persisted: true }),
     ),
   );
-  await expect(page.getByRole("button", { name: "下載清單 JSON" })).toHaveCount(
-    0,
-  );
+  await expect(exportOption(page, "JSON")).toHaveCount(0);
   await expect(page.getByRole("textbox", { name: "搜尋或追問" })).toBeEnabled();
 });
 
@@ -742,9 +765,7 @@ test("real BFF reply, displayed cards and both downloaded files agree without ex
   );
   await ask(page, "找2024年的氣候資料 CSV");
   const actual = await (await response).json();
-  await expect(
-    page.getByRole("button", { name: "下載清單 JSON" }),
-  ).toBeEnabled();
+  await expect(exportOption(page, "JSON")).toBeEnabled();
   const before = [...requests];
   const json = JSON.parse(await download(page, "JSON", info));
   const csv = csvRows(await download(page, "CSV", info));

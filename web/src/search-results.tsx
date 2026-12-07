@@ -1,4 +1,4 @@
-import { Fragment, useId, useState } from "react";
+import { Fragment, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { safeDatasetUrl } from "./api";
 import { ResultExportError, serializeResultExport } from "./search/export";
@@ -76,23 +76,28 @@ function coverageLabel({
 
 type AppliedConditions = SearchConditions | null | undefined;
 
-function appliedParts({
-  time,
-  formats,
-  extensions,
-}: SearchConditions): string[] {
-  const parts: string[] = [];
+function appliedChips({ time, formats, extensions }: SearchConditions) {
+  const chips: { label: string; descriptions: string[] }[] = [];
   if (time) {
-    if (time.start === null && time.end === null)
-      parts.push("不限資料涵蓋時間");
-    else {
-      const open = time.start === null || time.end === null;
-      parts.push(`資料涵蓋與 ${timeLabel(time)}${open ? "的期間" : ""}重疊`);
-    }
+    const label = timeLabel(time);
+    const open = time.start === null || time.end === null;
+    const description =
+      time.start === null && time.end === null
+        ? "不限資料涵蓋時間"
+        : `資料涵蓋與 ${label}${open ? "的期間" : ""}重疊`;
+    chips.push({ label, descriptions: [description] });
   }
-  if (formats) parts.push(...formatParts(formats));
-  if (extensions) parts.push(...extensionParts(extensions));
-  return parts;
+  if (formats)
+    chips.push({
+      label: formatChip(formats),
+      descriptions: formatParts(formats),
+    });
+  if (extensions)
+    chips.push({
+      label: extensionChip(extensions),
+      descriptions: extensionParts(extensions),
+    });
+  return chips.filter(({ descriptions }) => descriptions.length > 0);
 }
 
 // Dataset-level wording: "lists" means some resource of the dataset declares
@@ -274,21 +279,18 @@ function conditionCaption(
   const { search } = result;
   const applied = search?.applied_conditions;
   const omitted = omittedConditionNames(result);
-  if (omitted.length > 0) {
-    const kept = applied ? stateParts(applied).join("、") : "";
-    return [kept && `已套用：${kept}`, `未套用：${omitted.join("、")}`]
-      .filter(Boolean)
-      .join("｜");
-  }
+  if (omitted.length > 0) return `未套用：${omitted.join("、")}`;
   if (result.status === "degraded") return "一般搜尋，未套用條件";
-  if (applied === undefined) return "本輪條件套用狀態未確認";
+  if (applied === undefined) return UNKNOWN_CONDITIONS_CAPTION;
   if (!unconfirmed) return null;
   return search?.condition_counts?.match === 0
     ? "沒有結果能確認符合條件"
     : "列出的資料仍待確認是否符合條件";
 }
 
-function ConditionDetails({
+const UNKNOWN_CONDITIONS_CAPTION = "本輪條件套用狀態未確認";
+
+function AboutResult({
   result,
   unconfirmed,
 }: {
@@ -298,8 +300,23 @@ function ConditionDetails({
   const { search, state } = result;
   if (!search) return null;
   const applied = search.applied_conditions;
-  const parts = applied ? appliedParts(applied) : [];
+  const caption = conditionCaption(result, unconfirmed);
+  const lunar = result.status !== "degraded" && state.unapplied_time;
+  const generalOrder = search.warnings.some((warning) =>
+    warning.startsWith("rerank_"),
+  );
   const kept = [state.topic, ...stateParts(state)].filter(Boolean);
+  const unknown = result.status !== "degraded" && applied === undefined;
+  const hasDetails =
+    result.status === "degraded" ||
+    (unknown && kept.length > 0) ||
+    lunar ||
+    result.notices?.length ||
+    unconfirmed ||
+    generalOrder;
+  if (!caption && !hasDetails) return null;
+  if (!hasDetails)
+    return <p className="result-context condition-caption">{caption}</p>;
   const counts = search.condition_counts;
   const wanted = applied
     ? FIELDS.filter((field) => applied[field])
@@ -307,54 +324,44 @@ function ConditionDetails({
         .join("、")
     : "";
   return (
-    <div className="conditions" role="group" aria-label="本輪搜尋條件">
-      {result.status === "degraded" ? (
-        <>
-          <p>{result.message}</p>
-          {kept.length > 0 && <p>下次搜尋沿用：{kept.join(" · ")}</p>}
-        </>
-      ) : (
-        <>
-          <p className="conditions-line">
-            {applied === undefined ? (
-              "本輪條件套用狀態未確認。"
-            ) : (
-              <>
-                <strong>本輪已套用</strong>
-                {parts.length ? (
-                  parts.map((part) => (
-                    <span className="applied-item" key={part}>
-                      {part}
-                    </span>
-                  ))
-                ) : (
-                  <span className="applied-item">無篩選條件</span>
-                )}
-              </>
-            )}
-          </p>
-          {applied === undefined && kept.length > 0 && (
-            <p>目前保留：{kept.join(" · ")}</p>
+    <div
+      className={caption ? "result-context condition-notice" : "result-context"}
+    >
+      {caption && <p className="condition-caption">{caption}</p>}
+      <details className="diagnostics">
+        <summary>關於這次結果</summary>
+        <div className="result-details">
+          {result.status === "degraded" ? (
+            <>
+              <p>{result.message}</p>
+              {kept.length > 0 && <p>下次搜尋沿用：{kept.join(" · ")}</p>}
+            </>
+          ) : unknown ? (
+            <>
+              {caption !== UNKNOWN_CONDITIONS_CAPTION && (
+                <p>{UNKNOWN_CONDITIONS_CAPTION}。</p>
+              )}
+              {kept.length > 0 && <p>目前保留：{kept.join(" · ")}</p>}
+            </>
+          ) : null}
+          {lunar && <p>農曆日期只作文字搜尋：{lunar.text}</p>}
+          {result.notices?.map((notice, index) => (
+            <p className="calendar-note" key={index}>
+              {notice}
+            </p>
+          ))}
+          {unconfirmed && (
+            <p>
+              {counts?.match === 0
+                ? `比對的 ${counts.unknown} 筆資料都缺少足夠資訊。`
+                : "顯示的資料都缺少足夠資訊。"}
+              {wanted && `待確認：${wanted}。`}
+              原因：{gaps(search.cards)}。
+            </p>
           )}
-        </>
-      )}
-      {state.unapplied_time && result.status !== "degraded" && (
-        <p>農曆日期只作文字搜尋：{state.unapplied_time.text}</p>
-      )}
-      {result.notices?.map((notice, index) => (
-        <p className="calendar-note" key={index}>
-          {notice}
-        </p>
-      ))}
-      {unconfirmed && (
-        <p>
-          {counts?.match === 0
-            ? `比對的 ${counts.unknown} 筆資料都缺少足夠資訊。`
-            : "顯示的資料都缺少足夠資訊。"}
-          {wanted && `待確認：${wanted}。`}
-          原因：{gaps(search.cards)}。
-        </p>
-      )}
+          {generalOrder && <p>本輪使用一般搜尋順序。</p>}
+        </div>
+      </details>
     </div>
   );
 }
@@ -619,23 +626,37 @@ function ExportControls({
   snapshot: ResultExportSnapshot | null;
   canExport?: (snapshot: ResultExportSnapshot) => boolean;
 }) {
+  const disclosure = useRef<HTMLDetailsElement>(null);
+  const trigger = useRef<HTMLElement>(null);
   const [error, setError] = useState("");
   const available = snapshot !== null && canExport?.(snapshot) === true;
+  const unavailable = "本輪清單暫時無法下載。";
+
+  function closeMenu() {
+    trigger.current?.focus();
+    if (disclosure.current) disclosure.current.open = false;
+  }
 
   function download(format: "csv" | "json") {
-    if (!snapshot || !canExport?.(snapshot)) return;
+    if (!snapshot || !canExport?.(snapshot)) {
+      setError(unavailable);
+      return;
+    }
     let url: string | undefined;
     let link: HTMLAnchorElement | undefined;
     try {
       const file = serializeResultExport(snapshot, format);
-      if (!canExport(snapshot)) return;
+      if (!canExport(snapshot)) {
+        setError(unavailable);
+        return;
+      }
       url = URL.createObjectURL(new Blob([file.content], { type: file.mime }));
       link = document.createElement("a");
       link.href = url;
       link.download = file.filename;
       document.body.append(link);
       link.click();
-      setError("");
+      closeMenu();
     } catch (failure) {
       setError(
         failure instanceof ResultExportError && failure.message === "too_large"
@@ -652,26 +673,41 @@ function ExportControls({
   }
 
   return (
-    <div className="result-export" aria-label="下載本次結果清單">
+    <details
+      className="result-export"
+      ref={disclosure}
+      onToggle={(event) => {
+        setError(event.currentTarget.open && !available ? unavailable : "");
+      }}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget))
+          event.currentTarget.open = false;
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && event.currentTarget.open) {
+          event.preventDefault();
+          closeMenu();
+        }
+      }}
+    >
+      <summary ref={trigger}>
+        下載 <span aria-hidden="true">▾</span>
+      </summary>
       <div className="export-actions">
-        <button
-          className="text-button"
-          disabled={!available}
-          onClick={() => download("csv")}
-        >
-          下載清單 CSV
-        </button>
-        <button
-          className="text-button"
-          disabled={!available}
-          onClick={() => download("json")}
-        >
-          下載清單 JSON
-        </button>
+        {(["csv", "json"] as const).map((format) => (
+          <button
+            key={format}
+            type="button"
+            aria-label={`下載清單 ${format.toUpperCase()}`}
+            disabled={!available}
+            onClick={() => download(format)}
+          >
+            {format.toUpperCase()}
+          </button>
+        ))}
+        {error && <p role="alert">{error}</p>}
       </div>
-      {!available && <p>本輪清單暫時無法下載。</p>}
-      {error && <p role="alert">{error}</p>}
-    </div>
+    </details>
   );
 }
 
@@ -703,10 +739,8 @@ export function Results({
     grouped !== null &&
     cards.length > 0 &&
     cards.every((item) => item.condition_status !== "match");
-  const caption = conditionCaption(result, unconfirmed);
-  const details = (
-    <ConditionDetails result={result} unconfirmed={unconfirmed} />
-  );
+  const chips = grouped ? appliedChips(grouped) : [];
+  const topic = result.status === "ok" ? result.state.topic : null;
   const card = (item: Card, index: number, level?: 4) => (
     <ResultCard
       key={item.dataset_id}
@@ -737,15 +771,6 @@ export function Results({
       : cards.slice(from, to).map((item, offset) => card(item, from + offset));
   return (
     <div className="results">
-      {caption && (
-        <details className="condition-notice">
-          <summary>
-            <span>{caption}</span>
-            <span className="condition-details-label">詳細</span>
-          </summary>
-          {details}
-        </details>
-      )}
       {overview && anchor && (
         <OverviewPanel
           overview={overview}
@@ -756,42 +781,59 @@ export function Results({
         />
       )}
       <div className="result-note">
-        <span>
-          {result.status === "ok" && result.state.topic && (
-            <span className="search-topic">主題：{result.state.topic}</span>
+        <div className="result-overview">
+          <span className="result-total">
+            資料集{" "}
+            <span className="result-count">{result.search.cards.length}</span>
+            <span className="result-duration">
+              {(result.timing_ms.total / 1000).toFixed(1)} 秒
+            </span>
+          </span>
+          {topic && chips.length === 0 && (
+            <span className="search-topic">主題：{topic}</span>
           )}
-          資料集{" "}
-          <span className="result-count">{result.search.cards.length}</span>
-        </span>
+        </div>
         <div className="result-options">
-          <span>{(result.timing_ms.total / 1000).toFixed(1)} 秒</span>
           {controls}
+          {exportSnapshot !== undefined && (
+            <ExportControls
+              snapshot={exportSnapshot}
+              canExport={canExportSnapshot}
+            />
+          )}
         </div>
       </div>
+      {chips.length > 0 && (
+        <div className="conditions" role="group" aria-label="本輪搜尋條件">
+          {topic && (
+            <span className="condition-chip search-topic">
+              <span className="sr-only">主題：</span>
+              {topic}
+            </span>
+          )}
+          {chips.map(({ label, descriptions }) => (
+            <span
+              className="condition-chip"
+              key={label}
+              title={descriptions.join("；")}
+            >
+              <span aria-hidden="true">{label}</span>
+              {descriptions.map((description) => (
+                <span className="applied-item sr-only" key={description}>
+                  {description}
+                </span>
+              ))}
+            </span>
+          ))}
+        </div>
+      )}
+      <AboutResult result={result} unconfirmed={unconfirmed} />
       {tier(0, weak ?? cards.length)}
       {weak !== null && (
         <WeakResults count={cards.length - weak}>
           {tier(weak, cards.length)}
         </WeakResults>
       )}
-      {exportSnapshot !== undefined && (
-        <ExportControls
-          snapshot={exportSnapshot}
-          canExport={canExportSnapshot}
-        />
-      )}
-      <details className="diagnostics">
-        <summary>搜尋詳情</summary>
-        {!caption && details}
-        <p>資料來源：公開資料集說明，以及已收錄的 CSV 欄位與 PDF 文字節錄。</p>
-        <p>地名以文字比對。日期指資料涵蓋的期間。</p>
-        {exportSnapshot !== undefined && (
-          <p>下載清單包含本輪列出的資料集（含已收合的結果）。</p>
-        )}
-        {result.search.warnings.some((warning) =>
-          warning.startsWith("rerank_"),
-        ) && <p>本輪使用一般搜尋順序。</p>}
-      </details>
     </div>
   );
 }

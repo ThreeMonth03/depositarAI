@@ -52,8 +52,10 @@ test("a busy service shows plain results and keeps the conditions", async ({
   await ask(page, "只要 CSV");
   const latest = page.locator(".results").last();
   const plain = latest.locator(".condition-notice");
-  await expect(plain.locator("summary")).toHaveText("未套用：CSV詳細");
-  await plain.locator("summary").click();
+  await expect(plain.locator(".condition-caption")).toHaveText("未套用：CSV");
+  const about = plain.getByText("關於這次結果", { exact: true });
+  await expect(about).toBeVisible();
+  await about.click();
   await expect(plain).toContainText("下次搜尋沿用：颱風路徑");
   await expect(plain).toContainText("未套用的條件：CSV");
   await expect(plain).not.toContainText("沿用：颱風路徑 · CSV");
