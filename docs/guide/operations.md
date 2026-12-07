@@ -124,7 +124,11 @@ $cli switch-gateway
 ### 跨版本接續搜尋對話
 
 第一次從記憶體 session 更新到共用 Redis 時，依下方停機順序切換。這次
-`start-release` 會建立產品層的 session store；舊版記憶體中的對話須重新開始。
+`start-release` 通過初次 GPU ownership 檢查後，會在啟動新 BFF 前建立 session
+Redis 並等它健康。停機升級已有 session Redis 時，這一步會驗證並視需要啟動原容器。
+在舊版本旁邊啟動時，`start-release` 會核對共用的 Redis 已健康，並沿用該容器。
+GPU ownership 快照會檢查執行中的 Redis，接受其在 `/run/session-store/` 的唯讀 bind。
+舊版記憶體中的對話須重新開始。
 選擇同樣支援共用 Redis 且使用相容 session schema 的版本作為後續回退基線。
 
 之後只要兩版使用同一個 `state_root`，同一頁可在切換、回退或停機順序升級後，

@@ -378,7 +378,7 @@ class GPUOwnershipTests(unittest.TestCase):
         row["Mounts"][0]["Type"] = "volume"
         self.blocked("gpu_ownership_mount_type_unknown", containers=[row])
 
-    def test_private_readonly_query_destinations_are_not_host_run_mounts(self):
+    def test_private_readonly_destinations_are_not_host_run_mounts(self):
         for target in (
             "/run/secrets",
             "/run/secrets/api_key",
@@ -386,6 +386,7 @@ class GPUOwnershipTests(unittest.TestCase):
             "/run/index/root-ca.pem",
             "/run/opensearch-ca/root-ca.pem",
             "/run/eligibility",
+            "/run/session-store/redis.conf",
         ):
             with self.subTest(target=target):
                 row = bind(container(), "/private/query-file", target)
@@ -402,14 +403,17 @@ class GPUOwnershipTests(unittest.TestCase):
                 self.blocked(
                     "gpu_ownership_host_access_mount", containers=[row]
                 )
+                row["Mounts"][0].update(Type="tmpfs", RW=False)
+                self.blocked(
+                    "gpu_ownership_host_access_mount", containers=[row]
+                )
 
-    def test_query_destination_exception_rejects_run_sources_or_sockets(
-        self,
-    ):
+    def test_private_destinations_reject_host_run_sources_and_sockets(self):
         for source, target in (
             ("/run/secrets", "/run/secrets"),
             ("/run/index/binding.json", "/run/index/binding.json"),
             ("/private", "/run/other"),
+            ("/private", "/run/session-store-other/start.sh"),
             ("/private", "/run/opensearch-ca"),
             (
                 "/run/opensearch-ca/root-ca.pem",
@@ -419,6 +423,7 @@ class GPUOwnershipTests(unittest.TestCase):
             ("/private", "/run/index/containerd.sock"),
             ("/run/eligibility", "/run/eligibility"),
             ("/private", "/run/eligibility/docker.sock"),
+            ("/run/session-store/start.sh", "/run/session-store/start.sh"),
         ):
             with self.subTest(source=source, target=target):
                 self.blocked(
