@@ -478,20 +478,17 @@ button:disabled {
 }
 
 .composer,
-.condition-editor,
 .condition-fields select {
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-lg);
   background: var(--surface);
 }
 
-.composer,
-.condition-editor {
+.composer {
   box-shadow: var(--shadow);
 }
 
 .composer:focus-within,
-.condition-editor:focus-within,
 .condition-fields select:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
@@ -1424,6 +1421,9 @@ button:disabled {
   max-width: 100%;
   padding: var(--space-3);
   margin-block-end: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
 }
 
 .condition-fields,
@@ -1442,6 +1442,10 @@ button:disabled {
   flex-wrap: wrap;
   gap: var(--space-1);
   font-size: var(--text-sm);
+}
+
+.condition-fields label {
+  gap: var(--space-2);
 }
 
 .condition-editor-actions,

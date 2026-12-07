@@ -348,7 +348,9 @@ test("waived time and a dismissible place exclusion explain the search", async (
     "未套用時間條件",
   );
   await expect(latest(page).locator(".search-topic")).toBeVisible();
-  await expect(latest(page).locator(".search-topic")).toHaveText("主題：氣候");
+  await expect(latest(page).locator(".search-topic")).toHaveText(
+    /主題：\s*氣候/,
+  );
   await expect(applied(page).filter({ hasText: /資料涵蓋/ })).toHaveCount(0);
   await ask(page, "除了台北市以外的資料");
   const remove = latest(page).getByRole("button", {
@@ -359,7 +361,11 @@ test("waived time and a dismissible place exclusion explain the search", async (
   await expect(page.locator(".calendar-note").last()).toContainText(
     "結果可能包含這些地點",
   );
-  await expect(latest(page).locator(".search-topic")).toHaveText("主題：氣候");
+  const toolbar = latest(page).getByRole("group", { name: "調整搜尋條件" });
+  await expect(toolbar.locator(".conditions > :first-child")).toHaveClass(
+    /\bsearch-topic\b/,
+  );
+  await expect(toolbar.locator(".search-topic")).toHaveText(/主題：\s*氣候/);
   await latest(page).screenshot({
     path: "test-results/ui-preview/conditions-place-notice.png",
     animations: "disabled",

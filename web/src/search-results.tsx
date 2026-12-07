@@ -920,7 +920,7 @@ export function Results({
               {(result.timing_ms.total / 1000).toFixed(1)} 秒
             </span>
           </span>
-          {topic && !showAppliedChips && activeChips.length === 0 && (
+          {topic && !conditionEditor && !showAppliedChips && (
             <span className="search-topic">主題：{topic}</span>
           )}
         </div>
@@ -942,7 +942,7 @@ export function Results({
       )}
       {showAppliedChips && (
         <div className="conditions" role="group" aria-label="本輪搜尋條件">
-          {topic && (
+          {topic && !conditionEditor && (
             <span className="condition-chip search-topic">
               <span className="sr-only">主題：</span>
               {topic}
@@ -968,7 +968,7 @@ export function Results({
         <ConditionToolbar
           {...conditionEditor}
           chips={activeChips}
-          topic={hasAppliedChips && !showAppliedChips ? topic : null}
+          topic={topic}
           applied={hasAppliedChips && !showAppliedChips}
           suggest={
             result.status === "ok" &&
