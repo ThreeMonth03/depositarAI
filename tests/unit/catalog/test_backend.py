@@ -168,7 +168,14 @@ class CatalogBackendTests(unittest.TestCase):
             argv[7], r"\Adepositar-opensearch-search-hash:[0-9a-f]{40}\Z"
         )
         self.assertEqual(argv[5].rsplit("-", 1)[1], argv[7].split(":")[1][:12])
-        self.assertEqual(["--hash-image-id", HASH_IMAGE_ID], argv[8:])
+        model_option = (
+            []
+            if self.config.model_volume is None
+            else ["--external-model-volume"]
+        )
+        self.assertEqual(
+            ["--hash-image-id", HASH_IMAGE_ID, *model_option], argv[8:]
+        )
         self.write_bootstrap_data(Path(values["SEARCH_CATALOG_DATA_ROOT"]))
         return subprocess.CompletedProcess(argv, 0, "isolated bootstrap\n", "")
 

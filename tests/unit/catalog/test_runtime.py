@@ -4,6 +4,7 @@ administration."""
 from __future__ import annotations
 
 import copy
+from dataclasses import replace
 import hashlib
 import json
 import os
@@ -16,7 +17,8 @@ from unittest.mock import patch
 from search.catalog.bundle import CatalogBundle
 from search.catalog.errors import BundleError
 from search.catalog import errors as catalog
-from search.operations import doctor
+from search.operations import doctor, lifecycle, model_volume
+from search.operations import state as product_state
 from search.operations.catalog import commands, execution, runtime
 from search.operations.catalog.administration import _admin_failure_diagnostic
 from search.operations.catalog.policy import (
@@ -26,14 +28,19 @@ from search.operations.catalog.policy import (
     validate_core_containers,
     validate_runtime,
 )
+from search.operations.config import ModelDigests, model_volume_name
 from tests.unit.catalog import test_backend as backend_fixture
-from tests.unit.catalog.volume_fixtures import VolumeDocker
+from tests.unit.catalog.volume_fixtures import (
+    VolumeDocker,
+    embedding_inspect,
+    set_embedding_mount,
+)
 
 REVISION, ROOT = backend_fixture.REVISION, backend_fixture.ROOT
 
 
 class CatalogRuntimeTests(unittest.TestCase):
-    def setUp(self):
+    def setUp(self, *, model_digests=None):
         self.fixture = backend_fixture.CatalogBackendTests()
         self.fixture.setUp()
         self.addCleanup(self.fixture.doCleanups)
@@ -53,11 +60,16 @@ class CatalogRuntimeTests(unittest.TestCase):
                 )
 
         self.fixture.compose_mutation = compose_normalized_values
+        if model_digests is not None:
+            self.configure_model_volume(model_digests)
         self.plan = self.fixture.prepare()
         self.source_revision = REVISION
         self.root = Path(self.plan["work_root"])
         self.compose = json.loads(Path(self.plan["compose_file"]).read_text())
-        self.seed_embedding_fixture()
+        if model_digests is None:
+            self.seed_embedding_fixture()
+        else:
+            self.seal_index_candidate()
         self.calls = []
         self.volume = VolumeDocker(self)
         self.images = {}
@@ -84,6 +96,58 @@ class CatalogRuntimeTests(unittest.TestCase):
             "Config": {"Labels": {}, "Cmd": None, "Entrypoint": None},
         }
         self.images[self.images[reference]["Id"]] = self.images[reference]
+
+    def configure_model_volume(self, digests):
+        self.fixture.config = replace(
+            self.fixture.config,
+            api_model_root=None,
+            embedding_model_root=None,
+            reranker_model_root=None,
+            model_volume=model_volume_name(digests),
+            model_digests=digests,
+        )
+        bundle = self.fixture.bundle
+        with product_state.locked_state(
+            self.fixture.config, create=True
+        ) as store:
+            bundles = store.root / "cache/bundles"
+            bundles.parent.mkdir(mode=0o700)
+            bundles.mkdir(mode=0o700)
+            original = Path(bundle["bundle_path"])
+            destination = bundles / original.name
+            shutil.copytree(original, destination)
+            bundle["bundle_path"] = str(destination)
+
+    def seal_index_candidate(self):
+        with product_state.locked_state(self.fixture.config) as store:
+            store.write(
+                "candidate.json",
+                {
+                    "schema_version": 1,
+                    "source_revision": REVISION,
+                    "receipt_path": "fixture.json",
+                    "bundle_id": self.fixture.bundle["bundle_id"],
+                    "bundle_path": self.plan["bundle_path"],
+                    "manifest_sha256": self.plan["manifest_sha256"],
+                    "document_count": self.plan["document_count"],
+                },
+            )
+            store.write("index-candidate.json", self.plan)
+
+    def start_index(self):
+        with patch.object(lifecycle, "revision", return_value=REVISION):
+            return lifecycle.start_index(
+                self.fixture.config, repo_root=ROOT, runner=self.runner
+            )
+
+    def set_observed_embedding_mount(self, observed):
+        (row,) = (
+            container
+            for container in self.containers
+            if container["Config"]["Labels"]["com.docker.compose.service"]
+            == "ollama-embedding"
+        )
+        set_embedding_mount(row, observed)
 
     def seed_embedding_fixture(self):
         (mount,) = self.compose["services"]["ollama-embedding"]["volumes"]
@@ -2402,6 +2466,30 @@ class CatalogRuntimeTests(unittest.TestCase):
             ):
                 self.admin(operation)
         self.assertEqual([], self.calls)
+
+
+class CatalogVolumeStartTests(unittest.TestCase):
+    def test_start_index_and_reuse_with_the_exact_embedding_volume(self):
+        catalog = CatalogRuntimeTests()
+        self.addCleanup(catalog.doCleanups)
+        digests = ModelDigests(*(["0" * 64] * 3))
+        observed = embedding_inspect(model_volume_name(digests))
+        with patch.object(
+            model_volume, "admit", return_value={"status": "verified"}
+        ):
+            catalog.setUp(model_digests=digests)
+            catalog.startup_mutation = (
+                lambda: catalog.set_observed_embedding_mount(observed)
+            )
+            receipt = catalog.start_index()
+            self.assertEqual(receipt["status"], "running")
+            self.assertEqual(catalog.start_index(), receipt)
+            self.assertEqual(sum("up" in argv for argv, _ in catalog.calls), 1)
+            observed["Mounts"][0]["RW"] = True
+            with self.assertRaisesRegex(
+                ValueError, "catalog_runtime_volume_binding_changed"
+            ):
+                catalog.start_index()
 
 
 class CatalogCoreProfileTests(unittest.TestCase):

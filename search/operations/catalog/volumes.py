@@ -3,7 +3,6 @@ lock."""
 
 from __future__ import annotations
 
-import os
 import stat
 import uuid
 
@@ -22,17 +21,6 @@ _PROBE = (
     "assert stat.S_ISDIR(s.st_mode); "
     "print(json.dumps({'uid':s.st_uid,'gid':s.st_gid,'mode':stat.S_IMODE(s.st_mode)}))"
 )
-
-
-def _identity(context):
-    return volume_policy.identity(
-        execution.catalog_identity(context),
-        compose=context["compose"],
-        work_root=context["root"],
-        data_root=context["data"],
-        uid=os.geteuid(),
-        gid=os.getegid(),
-    )
 
 
 def _exists(context, name):
@@ -142,7 +130,7 @@ def _run(context, identity, image, *, initialize=False):
 def require(context):
     """Verify sealed metadata and root ownership without reading index
     contents."""
-    identity = _identity(context)
+    identity = execution.volume_identity(context)
     execution.verify_security_material(context)
     root = context["root"]
     if (
@@ -172,7 +160,7 @@ def require(context):
 def ensure(context):
     """Create once after durable startup intent; partial state never
     auto-retries."""
-    identity = _identity(context)
+    identity = execution.volume_identity(context)
     root = context["root"]
     intent = {**execution.catalog_identity(context), "status": "started"}
     if execution.digest_record(

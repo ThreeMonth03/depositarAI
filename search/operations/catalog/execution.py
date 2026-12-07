@@ -495,18 +495,26 @@ def inspect_runtime(context, images, *, include_snapshot=False):
     return (proof, containers, networks[0]) if include_snapshot else proof
 
 
-def require_storage(context):
-    """Observe the sealed local volume without changing a running service."""
+def volume_identity(context):
     from search.operations.catalog import volume_policy
 
-    identity = volume_policy.identity(
+    config = context.get("config")
+    return volume_policy.identity(
         catalog_identity(context),
         compose=context["compose"],
         work_root=context["root"],
         data_root=context["data"],
         uid=os.geteuid(),
         gid=os.getegid(),
+        embedding_volume=config.model_volume if config is not None else None,
     )
+
+
+def require_storage(context):
+    """Observe the sealed local volume without changing a running service."""
+    from search.operations.catalog import volume_policy
+
+    identity = volume_identity(context)
     root = context["root"]
     image = read_record(root, "admin-image.json").get("image_id")
     if type(image) is not str or IMAGE_ID.fullmatch(image) is None:

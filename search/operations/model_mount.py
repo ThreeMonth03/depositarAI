@@ -20,11 +20,25 @@ def compose_volumes(name):
 
 
 def is_model_mount(mount, role, target):
+    if type(mount) is not dict:
+        return False
     name = mount.get("source")
     return (
         type(name) is str
         and MODEL_VOLUME_NAME.fullmatch(name) is not None
         and mount == compose_mount(name, role, target)
+        and mount["read_only"] is True
+        and mount["volume"]["nocopy"] is True
+    )
+
+
+def has_model_mount(service, name, role, target):
+    mounts = service.get("volumes") if type(service) is dict else None
+    return (
+        type(mounts) is list
+        and len(mounts) == 1
+        and is_model_mount(mounts[0], role, target)
+        and mounts[0]["source"] == name
     )
 
 
