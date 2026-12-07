@@ -155,6 +155,429 @@ class WebHTTPTests(unittest.TestCase):
         self.turn(query="2025年", version=2)
         self.assertIsNone(item.pending)
 
+    def use_conversation_engine(self):
+        clock = patch(
+            "search.web.app.utc_now", return_value="2026-09-18T00:00:00Z"
+        )
+        clock.start()
+        self.addCleanup(clock.stop)
+        backend = ConversationFixture()
+        engine = ConversationEngine(
+            Settings("a" * 40, "b" * 64, Path("/catalog"), Path("/unused")),
+            backend,
+        )
+
+        async def turn(payload, client=None, network=None):
+            self.upstream.calls.append(payload)
+            return await engine.turn(
+                TurnRequest.model_validate(payload),
+                "reference",
+                client,
+                network,
+            )
+
+        self.upstream.turn = turn
+        return backend
+
+    def reference_turn(self, query, version, status="ok"):
+        response = self.turn(query=query, version=version)
+        self.assertEqual(response.status_code, 200, response.text)
+        value = response.json()
+        self.assertEqual(value["version"], version + 1)
+        result = BrowserTurnResponse.model_validate(value["result"])
+        self.assertEqual(result.status, status, result.message)
+        return result
+
+    def start_reference_session(self, backend, format_name):
+        self.token = self.client.post(
+            "/api/session", json={}, headers={"Origin": ORIGIN}
+        ).json()["token"]
+        self.headers["Authorization"] = "Bearer " + self.token
+        backend.plan = {
+            **PLAN,
+            "topic": "河川水質",
+            "time_op": "set",
+            "time": {"start": "2021", "end": "2021"},
+            "formats": include(format_name, exclude=["ZIP"]),
+        }
+        return self.reference_turn(
+            f"找 2021 年的河川水質資料，只要 {format_name}，不要 ZIP", 0
+        ).state
+
+    def assert_reference_clarifies(self, backend, query, version, state):
+        backend.calls.clear()
+        reply = self.reference_turn(query, version, "clarification_required")
+        self.assertEqual(reply.reason, "unsupported_condition")
+        self.assertEqual(reply.state, state)
+        self.assertEqual(self.store.get(self.token).state, state)
+        self.assertIsNone(reply.search)
+        self.assertEqual(backend.calls, [])
+        return reply.message
+
+    def test_previous_format_collides_after_either_history_switches_to_json(
+        self,
+    ):
+        backend = self.use_conversation_engine()
+        requests = []
+        for previous in ("CSV", "PDF"):
+            with self.subTest(previous=previous):
+                original = self.start_reference_session(backend, previous)
+                self.assertEqual(original.formats.include, [previous])
+                refine = {**PLAN, "action": "refine", "topic": None}
+                backend.plan = {**refine, "formats": include("JSON")}
+                json_state = self.reference_turn("改成 JSON", 1).state
+                self.assertEqual(json_state.formats.include, ["JSON"])
+
+                # A valid guessed edit would change state if it reached apply.
+                backend.plan = {**refine, "formats": include(previous)}
+                message = self.assert_reference_clarifies(
+                    backend, "改回上一版", 2, json_state
+                )
+                self.assertIn("請直接寫出", message)
+                self.assertIn("CSV", message)
+                requests.append(self.upstream.calls[-1])
+
+                reply = self.reference_turn(f"改成 {previous}", 3)
+                self.assertEqual(reply.state, original)
+                payload = next(
+                    data
+                    for op, data, _ in backend.calls
+                    if op == "conversation_plan"
+                )
+                self.assertIsNone(payload["pending"])
+                self.assertIsNone(self.store.get(self.token).pending)
+        self.assertEqual(len(requests), 2)
+        self.assertEqual(requests[0], requests[1])
+
+    def test_numbered_choice_collides_after_different_calendar_questions(
+        self,
+    ):
+        backend = self.use_conversation_engine()
+        requests = []
+        for short, civil in ((106, "2017"), (112, "2023")):
+            with self.subTest(civil=civil):
+                state = self.start_reference_session(backend, "CSV")
+                pending = "改成 110 年"
+                self.reference_turn(pending, 1, "clarification_required")
+                options = self.reference_turn(
+                    f"改成 {short} 年", 2, "clarification_required"
+                )
+                self.assertEqual(options.reason, "ambiguous_era")
+                self.assertIn(f"（西元{civil}年）", options.message)
+                self.assertEqual(self.store.get(self.token).pending, pending)
+
+                time = {"start": civil, "end": civil}
+                backend.plan = {
+                    **PLAN,
+                    "action": "refine",
+                    "topic": None,
+                    "time_op": "set",
+                    "time": time,
+                }
+                message = self.assert_reference_clarifies(
+                    backend, "選剛才第一個", 3, state
+                )
+                self.assertIn("請直接寫出", message)
+                self.assertIn("日期", message)
+                requests.append(self.upstream.calls[-1])
+                self.assertEqual(self.store.get(self.token).pending, pending)
+
+                reply = self.reference_turn(f"西元 {civil} 年", 4)
+                self.assertEqual(
+                    reply.state.model_dump(),
+                    {
+                        **state.model_dump(),
+                        "time": time,
+                    },
+                )
+                self.assertIsNone(self.store.get(self.token).pending)
+        self.assertEqual(len(requests), 2)
+        self.assertEqual(requests[0], requests[1])
+
+    def test_reordering_the_same_options_cannot_change_the_committed_year(
+        self,
+    ):
+        backend = self.use_conversation_engine()
+        turn = self.upstream.turn
+        requests = []
+        for first, second in (("2017", "2023"), ("2023", "2017")):
+            with self.subTest(first=first):
+                state = self.start_reference_session(backend, "CSV")
+                message = f"請選擇「西元 {first} 年」或「西元 {second} 年」。"
+
+                async def offer(payload, client=None, network=None):
+                    result = await turn(payload, client, network)
+                    return result.model_copy(update={"message": message})
+
+                with patch.object(self.upstream, "turn", offer):
+                    offered = self.reference_turn(
+                        "改成 110 年", 1, "clarification_required"
+                    )
+                self.assertEqual(offered.message, message)
+                backend.plan = {
+                    **PLAN,
+                    "action": "refine",
+                    "topic": None,
+                    "time_op": "set",
+                    "time": {"start": first, "end": first},
+                }
+                self.assert_reference_clarifies(
+                    backend, "選剛才第一個", 2, state
+                )
+                requests.append(self.upstream.calls[-1])
+        self.assertEqual(len(requests), 2)
+        self.assertEqual(requests[0], requests[1])
+
+    def test_colloquial_references_do_not_apply_guessed_edits(self):
+        backend = self.use_conversation_engine()
+        state = self.start_reference_session(backend, "JSON")
+        refine = {**PLAN, "action": "refine", "topic": None}
+        version = 1
+        for ending in ("吧！", "就好", " 好了。", "即可", "啦？"):
+            for prefix, edit in (
+                ("改回上一版", {"formats": include("CSV")}),
+                (
+                    "第一個",
+                    {
+                        "time_op": "set",
+                        "time": {"start": "2023", "end": "2023"},
+                    },
+                ),
+            ):
+                query = prefix + ending
+                with self.subTest(query=query):
+                    backend.plan = {**refine, **edit}
+                    self.assert_reference_clarifies(
+                        backend, query, version, state
+                    )
+                version += 1
+
+    def test_explicit_references_to_versions_and_options_clarify(self):
+        backend = self.use_conversation_engine()
+        state = self.start_reference_session(backend, "JSON")
+        backend.plan = {
+            **PLAN,
+            "action": "refine",
+            "topic": None,
+            "formats": include("CSV"),
+        }
+        for version, query in enumerate(
+            ("回到前一版", "改回上一個版本", "剛剛那個選項"), 1
+        ):
+            with self.subTest(query=query):
+                self.assert_reference_clarifies(backend, query, version, state)
+
+    def test_time_queries_match_main(self):
+        def interval(start, end):
+            return {"time_op": "set", "time": {"start": start, "end": end}}
+
+        def relative(text, unit="year", mode="calendar", value=-1):
+            return {
+                "time_op": "relative",
+                "relative_time": {
+                    "kind": "relative",
+                    "mode": mode,
+                    "unit": unit,
+                    "value": value,
+                    "text": text,
+                },
+            }
+
+        previous_year = ("2025-01-01", "2025-12-31")
+        previous_quarter = ("2025-01-01", "2025-03-31")
+        previous_week = ("2026-09-07", "2026-09-13")
+        anchored_week = ("2024-07-25", "2024-07-31")
+        full_range = ("2022-01-01", "2023-12-31")
+        start, end = "2022 年 1 月 1 日", "2023 年 12 月 31 日"
+
+        # Captured on main with these planner replies and the fixed BFF clock.
+        # Tuples are inclusive retrieval dates. A reason expects no retrieval.
+        cases = (
+            (
+                "2023 年 3 月到 5 月",
+                interval("2023-03", "2023-05"),
+                ("2023-03-01", "2023-05-31"),
+            ),
+            ("去年", relative("去年"), previous_year),
+            (
+                "近三年",
+                relative("近三年", mode="rolling", value=3),
+                ("2023-09-18", "2026-09-18"),
+            ),
+            (
+                "2020、2021 年",
+                interval("2020", "2021"),
+                ("2021-01-01", "2021-12-31"),
+            ),
+            (
+                "第一季",
+                interval("2026-01", "2026-03"),
+                ("2026-01-01", "2026-03-31"),
+            ),
+            (
+                "2023 年",
+                interval("2023", "2023"),
+                ("2023-01-01", "2023-12-31"),
+            ),
+            (
+                "2023 年第一季",
+                interval("2023-01", "2023-03"),
+                ("2023-01-01", "2023-03-31"),
+            ),
+            (
+                "找 2023 年第一季的河川水質資料",
+                interval("2023-01", "2023-03"),
+                ("2023-01-01", "2023-03-31"),
+            ),
+            (
+                "2024 年 2 月 29 日",
+                interval("2024-02-29", "2024-02-29"),
+                ("2024-02-29", "2024-02-29"),
+            ),
+            (
+                "2020 到 2022 年",
+                interval("2020", "2022"),
+                ("2020-01-01", "2022-12-31"),
+            ),
+            ("上一年度", interval(*previous_year), "ambiguous_era"),
+            (
+                "找上一 年度的河川水質資料",
+                interval(*previous_year),
+                "ambiguous_era",
+            ),
+            (
+                "找上一年度的河川水質資料",
+                interval(*previous_year),
+                "ambiguous_era",
+            ),
+            ("前一週", interval(*previous_week), previous_week),
+            (
+                "找前一週的河川水質資料",
+                interval(*previous_week),
+                previous_week,
+            ),
+            (
+                "2024 年 8 月 1 日前一週",
+                interval(*anchored_week),
+                anchored_week,
+            ),
+            (
+                "找 2024 年 8 月 1 日前一週的河川水質資料",
+                interval(*anchored_week),
+                anchored_week,
+            ),
+            ("上一年度第一季", interval(*previous_quarter), "ambiguous_era"),
+            (
+                "找上一年度第一季的河川水質資料",
+                interval(*previous_quarter),
+                "ambiguous_era",
+            ),
+            (
+                "找 2022 年到 2023 年的河川水質資料",
+                interval("2022", "2023"),
+                full_range,
+            ),
+            (
+                "river quality between 2022-01-01 and 2023-12-31",
+                interval(*full_range),
+                full_range,
+            ),
+            ("找第一個流域監測站的紀錄", {}, (None, None)),
+            ("找第一個流域監測站的紀錄就好", {}, (None, None)),
+            (
+                "找 2024 年 8 月 1 日前一週和上一年度第一季的河川水質資料",
+                relative("上一年度第一季"),
+                "ambiguous_era",
+            ),
+            (
+                "8 月 1 日前一週和上一年度第一季",
+                relative("上一年度第一季"),
+                "ambiguous_era",
+            ),
+            (
+                "找 2024 年 8 月 1 日前一週和上週的河川水質資料",
+                relative("上週", unit="week"),
+                previous_week,
+            ),
+            (
+                "找前一週和 2024-08-01 前一週的河川水質資料",
+                relative("前一週", unit="week"),
+                "ambiguous_time",
+            ),
+            (
+                "找 2024-08-01 前一週和民國 113 年 9 月 1 日前一週的河川水質",
+                interval(*anchored_week),
+                anchored_week,
+            ),
+            (
+                "找 2022 年到 2023 年和 2025 年的河川水質資料",
+                interval("2025", "2025"),
+                ("2025-01-01", "2025-12-31"),
+            ),
+            (
+                f"找 {start}起，至 {end}止，以及 2025 年的河川水質資料",
+                interval("2025", "2025"),
+                ("2025-01-01", "2025-12-31"),
+            ),
+            (
+                "找 2022 年、2023 年的河川水質資料",
+                interval("2023", "2023"),
+                ("2023-01-01", "2023-12-31"),
+            ),
+            (
+                f"從 {start}開始，到 {end}為止",
+                interval(*full_range),
+                full_range,
+            ),
+            *(
+                (
+                    f"找 {phrase}的河川水質資料",
+                    interval(*full_range),
+                    full_range,
+                )
+                for phrase in (
+                    f"{start}起，至 {end}止",
+                    f"{start}起至 {end}止",
+                    f"{start}起、到 {end}止",
+                    f"從 {start} 到 {end}",
+                    f"從 {start}，到 {end}",
+                    f"自 {start} 至 {end}",
+                    f"自 {start}、至 {end}",
+                    f"從 {start}開始，到 {end}為止",
+                )
+            ),
+        )
+        backend = self.use_conversation_engine()
+        for query, edit, expected in cases:
+            with self.subTest(query=query):
+                committed = self.start_reference_session(backend, "CSV")
+                backend.calls.clear()
+                backend.plan = {**PLAN, "topic": "河川水質", **edit}
+                clarifies = isinstance(expected, str)
+                status = "clarification_required" if clarifies else "ok"
+                reply = self.reference_turn(query, 1, status)
+                sent = [
+                    payload["conditions"].get("time")
+                    for op, payload, _ in backend.calls
+                    if op == "retrieve"
+                ]
+                if clarifies:
+                    self.assertEqual(reply.reason, expected)
+                    self.assertIsNone(reply.search)
+                    self.assertEqual(sent, [])
+                    self.assertEqual(reply.state, committed)
+                    self.assertEqual(
+                        self.store.get(self.token).state, committed
+                    )
+                else:
+                    self.assertEqual(reply.reason, "none")
+                    self.assertIsNotNone(reply.search)
+                    first, last = expected
+                    interval_sent = (
+                        {"start": first, "end": last} if first else None
+                    )
+                    self.assertEqual(sent, [interval_sent])
+
     def test_degraded_turn_counts_but_keeps_state_pending_and_overview(self):
         self.assertEqual(self.turn().status_code, 200)
         committed = self.store.get(self.token).state.model_dump()

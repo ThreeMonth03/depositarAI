@@ -683,12 +683,16 @@ def _turn_notices(cue_notices, state, calendar):
 
 
 def _resumable(request):
-    """Drop a pending question about one shown result.
+    """Drop a pending reference that supplies no reusable search context.
 
-    Such a question has nothing to resume, so the reply is read on its own
-    against the current state.
+    Read the reply on its own against the current state. A pending date
+    question still supplies the original context for an explicit correction.
     """
-    if request.pending and cues.read(request.pending).result_contents:
+    pending = request.pending
+    if pending and (
+        cues.unresolved_reference(pending)
+        or cues.read(pending).result_contents
+    ):
         return request.model_copy(update={"pending": None})
     return request
 
@@ -804,6 +808,27 @@ class ConversationEngine:
             the turn never started.
         """
         arrived = time.monotonic()
+        reference = cues.unresolved_reference(request.query)
+        if reference:
+            # These whole replies carry no executable search. Resolve them
+            # before admission, which may otherwise fall back to plain search.
+            return TurnResponse(
+                status="clarification_required",
+                message=MESSAGES[reference],
+                state=request.state,
+                reason="unsupported_condition",
+                timing_ms={
+                    "total": round((time.monotonic() - arrived) * 1000, 3)
+                },
+                revision=self.settings.revision,
+            )
+        return await self._search_turn(
+            request, request_id, client, network, arrived
+        )
+
+    async def _search_turn(
+        self, request, request_id, client, network, arrived
+    ):
         deadline = asyncio.get_running_loop().time() + TURN_DEADLINE_S
         async with AsyncExitStack() as admitted:
             try:

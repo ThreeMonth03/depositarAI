@@ -168,6 +168,29 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(engine.slots.used, 0)
         self.assertEqual(engine.search.plain_slots.used, 0)
 
+    async def test_unresolved_references_do_not_search_even_with_a_full_line(
+        self,
+    ):
+        engine = self.engine(waiting=0)
+        async with engine.slots.claim("a" * 64):
+            for query in (
+                "改回上一版",
+                "選剛才第一個",
+                "改回上一版吧",
+                "第一個就好",
+                "回到前一版",
+                "改回上一個版本",
+                "剛剛那個選項",
+            ):
+                with self.subTest(query=query):
+                    request = self.request(query)
+                    result = await engine.turn(request, "reply", "b" * 64)
+                    self.assertEqual(result.status, "clarification_required")
+                    self.assertEqual(result.reason, "unsupported_condition")
+                    self.assertEqual(result.state, request.state)
+                    self.assertIsNone(result.search)
+        self.assertEqual(self.backend.calls, [])
+
     async def test_a_wait_that_times_out_searches_plainly(self):
         engine, request = self.engine(wait_seconds=0.02), self.request()
         async with engine.slots.claim("a" * 64):
