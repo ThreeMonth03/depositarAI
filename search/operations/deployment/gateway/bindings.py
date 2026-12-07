@@ -14,7 +14,8 @@ import os
 
 from search.operations.deployment import composition
 from search.operations.deployment.images import build as image_build
-from search.operations.shared import private_io
+from search.operations.deployment import session_store
+from search.operations.shared import native_traces, private_io
 
 
 ROUTED = "gateway"
@@ -56,21 +57,50 @@ def standby_release(store):
     }
 
 
-def switch_profile(store, binding):
-    """The fixed listener settings a switch must keep across both bindings."""
-    descriptor = private_io.open_child_directory(store.fd, binding)
-    try:
-        gateway = image_build._record(descriptor, "compose.json")
-    finally:
-        os.close(descriptor)
+def switch_profile(gateway, release):
+    """Project the shared settings from the two sealed Compose plans."""
     owned = composition.owned_gateway_networks(gateway)
     service = gateway["services"]["web-nginx"]
+    plan = release["x-depositar-plan"]
+    web = release["services"]["web"]
+    shared_environment = set(session_store.web_environment()) | {
+        "WEB_ORIGIN",
+        "WEB_NATIVE_PUBLIC_ORIGIN",
+        "WEB_EDGE_SECRET_FILE",
+        "WEB_TRACE_ROOT",
+    }
+    shared_mounts = {
+        "/run/secrets/public_edge_key",
+        native_traces.TARGET,
+        session_store.SECRET_TARGET,
+    }
     return {
         "networks": {
             role: spec
             for role, spec in gateway["networks"].items()
             if spec["name"] in owned
         },
+        "attachments": service["networks"],
         "ports": service["ports"],
         "volumes": service["volumes"],
+        "native_public": plan.get("native_public"),
+        "web_environment": {
+            key: value
+            for key, value in web["environment"].items()
+            if key in shared_environment
+        },
+        "web_mounts": [
+            mount
+            for mount in web["volumes"]
+            if mount["target"] in shared_mounts
+        ],
+        "trace_directory": plan.get(native_traces.FIELD),
+        "trace_protected_inputs": sorted(plan.get(native_traces.INPUTS, [])),
+        "session_network": release["networks"].get("sessions"),
+        "model_mounts": release["services"]["filtered-embedding"]["volumes"],
+        "model_volumes": release.get("volumes", {}),
+        "inference_networks": {
+            role: release["networks"][role]
+            for role in ("existing-inference", "ranking")
+        },
     }

@@ -69,8 +69,14 @@ INTERRUPTED = "OperationInterrupted"
 CONFIGURATION_MISMATCH = "product_state_configuration_mismatch"
 RECOVERY_REQUIRED = "product_operation_recovery_required"
 LEGACY_DUAL_HOST_STATE = "legacy_dual_host_state"
+OPERATION_BUSY = "product_operation_busy"
 ERROR_CODES = frozenset(
-    {CONFIGURATION_MISMATCH, RECOVERY_REQUIRED, LEGACY_DUAL_HOST_STATE}
+    {
+        CONFIGURATION_MISMATCH,
+        RECOVERY_REQUIRED,
+        LEGACY_DUAL_HOST_STATE,
+        OPERATION_BUSY,
+    }
 )
 
 
@@ -475,7 +481,7 @@ def _locked_store(root, *, create):
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
-            raise ValueError("product_operation_busy") from None
+            raise ProductStateError(OPERATION_BUSY) from None
         if private_io.identity(before) != private_io.identity(
             os.stat("operations.lock", dir_fd=root_fd, follow_symlinks=False)
         ):

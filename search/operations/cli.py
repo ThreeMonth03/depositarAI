@@ -1037,6 +1037,11 @@ def parser():
     )
     recover = switch.add_mutually_exclusive_group()
     recover.add_argument(
+        "--recover",
+        choices=("resume", "abort"),
+        help="recover an interrupted switch from the target checkout",
+    )
+    recover.add_argument(
         "--resume",
         dest="recover",
         action="store_const",
@@ -1489,6 +1494,14 @@ def _runtime_report(options):
 
 
 def _load_runtime_config(product_config, options):
+    if options.command == "switch-gateway":
+        from search.operations.deployment.gateway.switch import (
+            SwitchCheck,
+            check,
+        )
+
+        with check(SwitchCheck.CONFIGURATION):
+            return product_config.load_config(options.config, repo_root=ROOT)
     if options.command.startswith("stop-"):
         return product_config.load_config(
             options.config, repo_root=ROOT, inspect_models=False
@@ -1779,7 +1792,7 @@ def _failure_report(error, command):
     if cause_code is not None:
         report["cause_code"] = cause_code
     if command == "switch-gateway":
-        report.update(_switch_diagnostic(error, error_code))
+        report.update(_switch_diagnostic(error, report.get("error_code")))
     return report
 
 
@@ -1798,7 +1811,15 @@ def _legacy_state_diagnostic(error):
 def _switch_diagnostic(error, error_code):
     from search.operations.deployment.gateway import recovery, switch
 
-    if type(error) not in {switch.SwitchError, recovery.RecoveryError}:
+    if type(error) not in {
+        switch.SwitchError,
+        recovery.RecoveryError,
+        switch.ActivationOutcomeError,
+        switch.ProductLifecycleError,
+        switch.ProductStateError,
+        switch.ProductStorageError,
+        switch.ModelIntegrityError,
+    }:
         return {}
     at = error.__dict__.get("check")
     if type(at) is not switch.SwitchCheck or error_code is None:

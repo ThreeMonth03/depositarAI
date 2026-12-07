@@ -110,12 +110,8 @@ OWN_CODES = frozenset(
 ERROR_CODES = OWN_CODES | switch.ERROR_CODES
 
 
-class RecoveryError(ValueError):
+class RecoveryError(switch.SwitchError):
     """Closed recovery failures; the journal stays until one succeeds."""
-
-    def __init__(self, code, *, at=switch.SwitchCheck.RECOVERY):
-        super().__init__(code)
-        self.check = at
 
 
 def _require(condition, code):
@@ -160,13 +156,14 @@ def recover_switch(
         )
         deadline = time.monotonic() + activation.TOTAL_SECONDS
         _require(bindings.JOURNAL in os.listdir(store.fd), "journal_required")
-        context = execution.load_context(
-            config,
-            catalog_plan,
-            repo_root=Path(repo_root),
-            runner=catalog_runner,
-        )
-        with execution.operation_lock(context):
+        with switch.check(switch.SwitchCheck.CATALOG), ExitStack() as locks:
+            context = execution.load_context(
+                config,
+                catalog_plan,
+                repo_root=Path(repo_root),
+                runner=catalog_runner,
+            )
+            locks.enter_context(execution.operation_lock(context))
             return _Recovery(
                 config,
                 store,
@@ -221,7 +218,8 @@ def close_interrupted(store, action, revision):
     :return: the closed receipt's name, or None when none is started.
     """
     with _closed():
-        started = started_receipts(store)
+        with switch.check(switch.SwitchCheck.RECEIPT):
+            started = started_receipts(store)
         if not started:
             return None
         _require(bindings.JOURNAL in os.listdir(store.fd), "journal_required")
@@ -251,7 +249,8 @@ def close_interrupted(store, action, revision):
         )
         target = destination if action == "resume" else origin
         _require(revision == target["revision"], "recovery_revision")
-        close_receipt(store, name, value)
+        with switch.check(switch.SwitchCheck.RECEIPT):
+            close_receipt(store, name, value)
         return name
 
 
@@ -260,7 +259,9 @@ def _closed():
     """Report closed codes only; anything else is ``gateway_switch_failed``."""
     try:
         yield
-    except RecoveryError:
+    except RecoveryError as error:
+        if error.check is None:
+            error.check = switch.SwitchCheck.RECOVERY
         raise
     except (
         switch.SwitchError,
@@ -285,7 +286,9 @@ def _closed():
         OverflowError,
         subprocess.SubprocessError,
     ):
-        raise RecoveryError("gateway_switch_failed") from None
+        raise RecoveryError(
+            "gateway_switch_failed", at=switch.SwitchCheck.RECOVERY
+        ) from None
 
 
 def _journal(store, journal_fd, action):
@@ -942,8 +945,10 @@ class _Recovery(switch._Switch):
             self._read_journal(state)
             self._read_bindings(state)
             self.state_check()
-            auth = self._authorities(own_images=self.own_images)
-            plan = self._gateway_plan(auth)
+            with switch.check(switch.SwitchCheck.AUTHORITY):
+                auth = self._authorities(own_images=self.own_images)
+            with switch.check(switch.SwitchCheck.GATEWAY_PLAN):
+                plan = self._gateway_plan(auth)
             with ExitStack() as transport:
                 result = self._recover(
                     state,
@@ -954,15 +959,16 @@ class _Recovery(switch._Switch):
                     gpu_runner,
                     http_probe,
                 )
-            return self._finish(
-                auth,
-                *result,
-                self.other["release_project"],
-                {
-                    "recovery": self.action,
-                    "interrupted_receipt": self.interrupted,
-                },
-            )
+            with switch.check(switch.SwitchCheck.FINISH):
+                return self._finish(
+                    auth,
+                    *result,
+                    self.other["release_project"],
+                    {
+                        "recovery": self.action,
+                        "interrupted_receipt": self.interrupted,
+                    },
+                )
 
     def _mode(self, gateway_id, running):
         """How the target will serve, given the gateway found."""
@@ -983,20 +989,83 @@ class _Recovery(switch._Switch):
         http_probe,
     ):
         proof, native, gateway_compose = plan
-        activation._require(
-            self.gateway_networks
-            == composition.owned_gateway_networks(native),
-            "public_contract_changed",
-        )
-        runtime = self._open(transport, auth, docker_runner)
+        with switch.check(switch.SwitchCheck.PUBLIC_ENTRY):
+            activation._require(
+                self.gateway_networks
+                == composition.owned_gateway_networks(native),
+                "public_contract_changed",
+            )
+        with switch.check(switch.SwitchCheck.RUNTIME):
+            runtime = self._open(transport, auth, docker_runner)
         docker = runtime.docker
         gateway_id, running = self._gateway_now(docker)
         self._probe_resolved(docker)
         mode = self._mode(gateway_id, running)
         recorded = self._recorded_gateway()
-        other = self._other_peer(
-            state, runtime, auth, recorded[1] if mode == "replaced" else None
+        with switch.check(switch.SwitchCheck.PEER):
+            other = self._other_peer(
+                state,
+                runtime,
+                auth,
+                recorded[1] if mode == "replaced" else None,
+            )
+        with switch.check(switch.SwitchCheck.HOST):
+            built, host = self._verify_recovery_host(
+                runtime,
+                auth,
+                plan,
+                gpu_runner,
+                gateway_id,
+                mode,
+                recorded,
+                other,
+            )
+        verify_authority = self._checker(runtime, auth, built)
+        with switch.check(switch.SwitchCheck.RECHECK):
+            verify_authority()
+        if mode != "kept":
+            with switch.check(switch.SwitchCheck.COMPOSE):
+                self._validate_compose(docker, native)
+        self.state_check()
+        with switch.check(switch.SwitchCheck.BUDGET):
+            self._require_budget(docker)
+        with switch.check(switch.SwitchCheck.INTENT):
+            identity = self._identity(auth, native, self._release_proof())
+            self._open_aside(state, mode, gateway_id)
+        routed = self._continue_switch(
+            state,
+            runtime,
+            (identity, native, gateway_compose),
+            (built, proof),
+            (gateway_id, mode, host, other),
         )
+        with switch.check(switch.SwitchCheck.ACCEPTANCE):
+            self._routed(identity)
+            acceptance = self._acceptance(
+                state,
+                runtime,
+                auth,
+                identity,
+                routed,
+                verify_authority,
+                gpu_runner,
+                http_probe,
+            )
+            transport.close()
+        return identity, routed.last[1], acceptance
+
+    def _verify_recovery_host(
+        self,
+        runtime,
+        auth,
+        plan,
+        gpu_runner,
+        gateway_id,
+        mode,
+        recorded,
+        other,
+    ):
+        proof, native, gateway_compose = plan
         if mode == "kept":
             built, host = self._verified_host(
                 runtime,
@@ -1027,64 +1096,57 @@ class _Recovery(switch._Switch):
                 lambda _built: release._Host(*runtime.host_args, peer=other),
                 native_gateway=native,
             )
-        check = self._checker(runtime, auth, built)
-        check()
-        if mode != "kept":
-            self._validate_compose(docker, native)
-        self.state_check()
-        self._require_budget(docker)
-        identity = self._identity(auth, native, self._release_proof())
+        return built, host
+
+    def _continue_switch(self, state, runtime, plans, images, current):
+        identity, native, gateway_compose = plans
+        built, proof = images
+        gateway_id, mode, host, other = current
+        docker = runtime.docker
         if mode == "started" and gateway_id is not None:
-            self._remove_stale(state, docker, gateway_id)
-        self._open_aside(state, mode, gateway_id)
+            with switch.check(switch.SwitchCheck.STOP):
+                self._remove_stale(state, docker, gateway_id)
         if mode == "kept":
-            self._set_aside(keep_route=True)
-            self._begin_epoch(state, identity, native)
-            routed = host
-            self._serve(
-                docker,
-                gateway_id,
-                host.last[1],
-                identity,
-                status="gateway_kept",
-            )
-        else:
-            with self._outage():
-                if mode == "replaced":
-                    with phase_timer.phase("gateway_outage_stop"):
-                        switch._drain(
-                            docker, gateway_id, self.gateway_networks
-                        )
-                        self._aside_record(
-                            "removed.json",
-                            {
-                                "schema_version": 1,
-                                "status": "gateway_removed",
-                                "container_id": gateway_id,
-                            },
-                        )
-                with phase_timer.phase("gateway_outage_exchange"):
-                    self._set_aside(keep_route=False)
-                    self._arrange()
-                routed = self._start(
-                    state,
-                    runtime,
-                    (identity, native, gateway_compose),
-                    (built, proof, self._release_proof()),
-                    other.unrouted(),
-                    self.ingress_id,
-                    private_network_id=self.private_network_id,
+            with switch.check(switch.SwitchCheck.EXCHANGE):
+                self._set_aside(keep_route=True)
+            with switch.check(switch.SwitchCheck.START):
+                self._begin_epoch(state, identity, native)
+            with switch.check(switch.SwitchCheck.ROUTE):
+                self._serve(
+                    docker,
+                    gateway_id,
+                    host.last[1],
+                    identity,
+                    status="gateway_kept",
                 )
-        self._routed(identity)
-        acceptance = self._acceptance(
-            state,
-            runtime,
-            auth,
-            identity,
-            routed,
-            check,
-            gpu_runner,
-            http_probe,
-        )
-        transport.close()
-        return identity, routed.last[1], acceptance
+            return host
+        with self._outage():
+            if mode == "replaced":
+                with (
+                    switch.check(switch.SwitchCheck.STOP),
+                    phase_timer.phase("gateway_outage_stop"),
+                ):
+                    switch._drain(docker, gateway_id, self.gateway_networks)
+                    self._aside_record(
+                        "removed.json",
+                        {
+                            "schema_version": 1,
+                            "status": "gateway_removed",
+                            "container_id": gateway_id,
+                        },
+                    )
+            with (
+                switch.check(switch.SwitchCheck.EXCHANGE),
+                phase_timer.phase("gateway_outage_exchange"),
+            ):
+                self._set_aside(keep_route=False)
+                self._arrange()
+            return self._start(
+                state,
+                runtime,
+                (identity, native, gateway_compose),
+                (built, proof, self._release_proof()),
+                other.unrouted(),
+                self.ingress_id,
+                private_network_id=self.private_network_id,
+            )

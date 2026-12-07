@@ -18,6 +18,8 @@ from search.operations.shared import phase_timer, private_io
 from search.operations.shared.source_identity import require_clean_revision
 from search.operations.state import (
     MAX_OPERATIONS,
+    OPERATION_BUSY,
+    ProductStateError,
     locked_state,
     operation,
     operation_receipts,
@@ -693,9 +695,13 @@ def switch_gateway(
     ``recover`` is ``"resume"`` or ``"abort"`` for an interrupted switch:
     route this checkout's release from the state the journal shows.
     """
-    source_revision = revision(repo_root)
-    with _runtime_state(config) as store:
-        _require_revision(source_revision, repo_root)
+    from search.operations.deployment.gateway.switch import SwitchCheck, check
+
+    with check(SwitchCheck.SOURCE):
+        source_revision = revision(repo_root)
+    with check(SwitchCheck.STATE), _runtime_state(config) as store:
+        with check(SwitchCheck.SOURCE):
+            _require_revision(source_revision, repo_root)
         return _switch_gateway_locked(
             config,
             store,
@@ -729,7 +735,7 @@ def _switch_gateway_locked(
 
     switch = step.switch_gateway
     if recover is None:
-        step.require_compatible_boundary(store, source_revision)
+        step.require_compatible_boundary(store, source_revision, docker_runner)
     else:
         # Close the receipt a killed switch or recovery left started.
         interrupted = recovery.close_interrupted(
@@ -741,6 +747,7 @@ def _switch_gateway_locked(
             interrupted=interrupted,
         )
     with (
+        step.check(step.SwitchCheck.RECEIPT),
         operation(store, "switch-gateway", source_revision) as outcome,
         phase_timer.recording() as timings,
     ):
@@ -749,14 +756,15 @@ def _switch_gateway_locked(
             if recover is None
             else _journal_target(store, recover)
         )
-        plan, metadata, compatibility = _routed_catalog(
-            store,
-            target,
-            source_revision,
-            outcome,
-            repo_root=repo_root,
-            runner=catalog_runner,
-        )
+        with step.check(step.SwitchCheck.CATALOG):
+            plan, metadata, compatibility = _routed_catalog(
+                store,
+                target,
+                source_revision,
+                outcome,
+                repo_root=repo_root,
+                runner=catalog_runner,
+            )
         report = switch(
             config,
             store,
@@ -769,15 +777,16 @@ def _switch_gateway_locked(
             gpu_runner=gpu_runner,
             http_probe=http_probe,
         )
-        if (
-            report.get("active_changed") is not True
-            or report.get("activation_performed") is not True
-            or report.get("confers_runtime_authority") is not True
-            or report.get("status") != "gateway_active"
-        ):
-            raise ProductLifecycleError(
-                "product_gateway_activation_result_invalid"
-            )
+        with step.check(step.SwitchCheck.FINISH):
+            if (
+                report.get("active_changed") is not True
+                or report.get("activation_performed") is not True
+                or report.get("confers_runtime_authority") is not True
+                or report.get("status") != "gateway_active"
+            ):
+                raise ProductLifecycleError(
+                    "product_gateway_activation_result_invalid"
+                )
         outcome.update(metadata)
         outcome["active_changed"] = True
         return _with_evidence(report, compatibility, timings)
@@ -1908,15 +1917,13 @@ def check_visibility(
                 report = withdrawals.apply_check(store, plan)
             withdrawals.record_check(store, report, now=now)
             return report
-    except ValueError as error:
-        if type(error) is not ValueError or error.args != (
-            "product_operation_busy",
-        ):
+    except ProductStateError as error:
+        if error.args != (OPERATION_BUSY,):
             raise
         return {
             "schema_version": 1,
             "status": "skipped",
-            "reason": "product_operation_busy",
+            "reason": OPERATION_BUSY,
         }
 
 
@@ -1994,10 +2001,8 @@ def refresh_catalog(
     with ExitStack() as stack:
         try:
             store = stack.enter_context(_runtime_state(config))
-        except ValueError as error:
-            if type(error) is not ValueError or error.args != (
-                "product_operation_busy",
-            ):
+        except ProductStateError as error:
+            if error.args != (OPERATION_BUSY,):
                 raise
             return refresh.skipped()
         _require_revision(source_revision, repo_root)

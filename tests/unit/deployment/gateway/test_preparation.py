@@ -87,6 +87,12 @@ class GatewayPreparationTests(unittest.TestCase):
             "status": "private_release_running",
             "revision": self.revision,
             "project": self.compose["name"],
+            "compose_sha256": gateway.release.execution.digest_record(
+                self.compose
+            ),
+            "lease_sha256": gateway.release.execution.digest_record(
+                self.lease
+            ),
         }
         self.records = {
             "started.json": {"revision": self.revision},

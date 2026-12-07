@@ -425,19 +425,14 @@ $cli switch-gateway
 - `switch-gateway` 先在舊版本仍服務時核對 catalog、映像、兩個版本與現有 gateway，
   然後讓舊 gateway 最多排空 2 秒，時間到時仍未完成的請求會中斷，使用者需要重送。
   接著啟動新版本的 gateway、重新載入路由並跑一次搜尋驗收，最後改寫 `active.json`。
-  中斷從開始停止舊 gateway 到載入新路由為止，包含排空、移除與啟動。完全不中斷的
-  切換由常駐邊緣代理處理。輸出的 `phase_timings` 以
+  中斷從開始停止舊 gateway 到載入新路由為止，包含排空、移除與啟動。
+  輸出的 `phase_timings` 以
   `gateway_outage` 記錄總時間，`gateway_outage_stop`、`_exchange`、`_start`、
   `_ready`、`_proof`、`_route` 記錄各段，各段內容見
   [切換 gateway](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PRODUCT_LIFECYCLE.md#切換-gateway)。
   `switch-gateway` 保留共用網路，native 公開入口可維持啟用。失敗時，輸出的
   `failed_step` 與 `failed_check` 分別指出子步驟與檢查項目。
 
-  一次未啟用公開入口的實測錄得 4.161 秒中斷，以停舊佔 2.795 秒為主。交換、啟新、
-  就緒、證明及路由分別是 22、595、127、284、338 毫秒。同代切換也會停止舊容器，
-  排空耗時取決於當時仍在執行的請求。若要縮短中斷，可先把排空、移除和 Docker
-  清冊核對分開計時，找出排空以外可縮短的部分。要在有長查詢時仍縮短中斷，可由
-  常駐代理先把新請求送往已就緒的目標，再讓舊 gateway 完成手上的請求。
 - 新版本啟動與驗收期間，舊版本的搜尋與新版本的驗收共用模型，回應會暫時變慢。
 - 回退：在舊版本的 clean checkout 只執行 `$cli switch-gateway`，不必
   `build-images` 或 `prepare-gateway`。舊版本持續執行，排空上限由該 checkout 的
@@ -508,12 +503,20 @@ session 可繼續追問。
 
 #### 跨不相容邊界回退
 
-相容的切換保留 gateway 的共用網路、對外連接埠與掛載。兩份封存設定在這些項目
-有差異時，`switch-gateway` 會在寫入操作收據前回報
-`gateway_switch_incompatible_boundary`。首次啟用或移除 native 公開入口會改變
-共用網路與 TLS 掛載，應以停機方式切換。準備回退時，保留目標版本的乾淨 checkout、
-產品設定與入口封存。快速回退的基線須能從推論 slot 的原始建置核對映像，即使最新
-映像候選已屬於另一個 release，也能重驗原始建置。
+在寫入操作收據前，`switch-gateway` 在產品鎖內比對現役與待命 release 的封存設定。
+檢查涵蓋 gateway 的共用網路、網路連接方式、對外連接埠與掛載、native 公開入口
+世代與 BFF 的公開來源及金鑰掛載，以及搜尋紀錄、共用 session 和模型儲存設定。
+這些項目有差異時，指令回報 `gateway_switch_incompatible_boundary`，請依下方停機
+順序切換或回退。首次啟用或移除 native 公開入口也走停機順序。
+
+已配置 native 公開入口時，指令在開收據前也會核對運行中的 APISIX 和待命 BFF
+是否使用現行公開入口金鑰。若回報 `gateway_activation_public_contract_changed`，
+先恢復相容的入口設定或重新載入金鑰。映像、catalog 與容器權威仍要在開收據後、
+排空舊 gateway 前通過完整核對。
+
+準備回退時，保留目標版本的乾淨 checkout、產品設定與入口封存。快速回退的基線須
+能從推論 slot 的原始建置核對映像，即使最新映像候選已屬於另一個 release，
+也能重驗原始建置。
 
 1. 預先確認目標版本的 catalog、推論與映像可用。用現役 checkout 和現役設定停止外層
    轉送與主機代理（如有啟用），再依[入口停用步驟](#stop-native-public-entry)解除

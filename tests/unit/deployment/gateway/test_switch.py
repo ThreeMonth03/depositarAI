@@ -11,6 +11,7 @@ import contextlib
 import copy
 from dataclasses import dataclass, replace
 import hashlib
+from io import StringIO
 import json
 import os
 from pathlib import Path
@@ -18,7 +19,7 @@ import re
 import unittest
 from unittest import mock
 
-from search.operations import cli, lifecycle
+from search.operations import cli, config, lifecycle, state
 from search.operations.catalog import execution, projection, query
 from search.operations.deployment import composition, tls
 from search.operations.deployment.gateway import activation, bindings, switch
@@ -126,6 +127,39 @@ def live_entry(profile):
     }
 
 
+def run_cli(fixture, *flags, use_catalog=True):
+    out, err = StringIO(), StringIO()
+    with contextlib.ExitStack() as stack:
+        stack.enter_context(
+            mock.patch.object(
+                config, "load_config", return_value=fixture.config
+            )
+        )
+        stack.enter_context(
+            mock.patch.object(
+                lifecycle, "revision", return_value=fixture.revision
+            )
+        )
+        stack.enter_context(mock.patch.object(cli, "ROOT", fixture.root))
+        stack.enter_context(
+            mock.patch.object(
+                switch.probe_runtime, "verify_gateway_from_image", fixture.http
+            )
+        )
+        if use_catalog:
+            stack.enter_context(
+                mock.patch.object(
+                    lifecycle,
+                    "_routed_catalog",
+                    return_value=(fixture.plan, {}, None),
+                )
+            )
+        stack.enter_context(contextlib.redirect_stdout(out))
+        stack.enter_context(contextlib.redirect_stderr(err))
+        code = cli.main(["--config", "fixture.json", "switch-gateway", *flags])
+    return code, json.loads(err.getvalue() if code else out.getvalue())
+
+
 @unittest.skipIf(os.geteuid() == 0, "gateway operator requires non-root")
 class GatewaySwitchTests(unittest.TestCase):
     # The activation fixture's helpers; its own setUp needs them by name.
@@ -213,29 +247,61 @@ class GatewaySwitchTests(unittest.TestCase):
 
     def route_a(self):
         """A's activated binding in gateway/ and the pointer naming it."""
-        records = {
-            "intent.json": {
-                "release_project": ROUTED_RELEASE,
-                "revision": "1" * 40,
-            },
-            "compose.json": json.loads(
-                (
-                    self.config.state_root / bindings.STANDBY / "compose.json"
-                ).read_bytes()
-            ),
-            "prepared.json": {
-                "release_project": ROUTED_RELEASE,
-                "revision": "1" * 40,
-                "status": "gateway_prepared",
-            },
+        revision = "1" * 40
+        digest = execution.digest_record
+        compose = {**self.compose, "name": ROUTED_RELEASE}
+        complete = {
+            **self.completed,
+            "project": ROUTED_RELEASE,
+            "revision": revision,
+            "compose_sha256": digest(compose),
         }
-        complete = {"status": "gateway_active", "routed": "A"}
+        slot = self.slot.parent / ROUTED_RELEASE.removeprefix("depositar-ai-")
+        slot.mkdir(mode=0o700)
+        for name, record in {
+            "compose.json": compose,
+            "started.json": {"revision": revision},
+            "lease.json": self.lease,
+            "complete.json": complete,
+        }.items():
+            path = slot / name
+            path.touch(mode=0o600)
+            path.write_bytes(private_io.canonical(record))
+        gateway = json.loads(
+            (
+                self.config.state_root / bindings.STANDBY / "compose.json"
+            ).read_bytes()
+        )
         route = composition._route_text(
             ROUTED_RELEASE + "-web",
             native_public=self.compose["x-depositar-plan"].get(
                 "native_public"
             ),
         ).encode()
+        records = {
+            "intent.json": {
+                "release_project": ROUTED_RELEASE,
+                "revision": revision,
+            },
+            "compose.json": gateway,
+            "prepared.json": {
+                "release_project": ROUTED_RELEASE,
+                "revision": revision,
+                "status": "gateway_prepared",
+                "compose_sha256": digest(gateway),
+                "release_complete_sha256": digest(complete),
+                "release_lease_sha256": digest(self.lease),
+                "route_sha256": hashlib.sha256(route).hexdigest(),
+            },
+        }
+        active = {
+            "status": "gateway_active",
+            "release_project": ROUTED_RELEASE,
+            "revision": revision,
+            "prepared_sha256": digest(records["prepared.json"]),
+            "route_sha256": records["prepared.json"]["route_sha256"],
+            "proof": {},
+        }
         with locked_state(self.config) as store:
             routed = private_io.open_child_directory(
                 store.fd, "gateway", create=True
@@ -250,7 +316,7 @@ class GatewaySwitchTests(unittest.TestCase):
                     ),
                     (
                         "activation",
-                        {"complete.json": private_io.canonical(complete)},
+                        {"complete.json": private_io.canonical(active)},
                     ),
                 ):
                     child = private_io.open_child_directory(
@@ -265,16 +331,15 @@ class GatewaySwitchTests(unittest.TestCase):
                         os.close(child)
             finally:
                 os.close(routed)
-            digest = activation.execution.digest_record
             pointer = {
                 "schema_version": 1,
                 "status": "gateway_active",
-                "revision": "1" * 40,
+                "revision": revision,
                 "project": composition.GATEWAY_PROJECT,
                 "release_project": ROUTED_RELEASE,
                 "bundle_id": self.lease["bundle_id"],
                 "manifest_sha256": self.plan["manifest_sha256"],
-                "activation_complete_sha256": digest(complete),
+                "activation_complete_sha256": digest(active),
                 "active_changed": True,
             }
             store.write("active.json", pointer)
@@ -440,38 +505,193 @@ class GatewaySwitchTests(unittest.TestCase):
             self.switch()
         self.assertEqual((code,), raised.exception.args)
 
-    def test_incompatible_boundary_refuses_before_any_state_change(self):
+    def state_bytes(self):
         root = self.config.state_root
-        routed = root / bindings.ROUTED / "compose.json"
-        compose = json.loads(routed.read_bytes())
-        compose["networks"] = composition.gateway_networks(
-            compose["networks"]["route"]["name"], None
-        )
-        routed.write_bytes(private_io.canonical(compose))
-        before = {p: p.read_bytes() for p in root.rglob("*") if p.is_file()}
+        return {p: p.read_bytes() for p in root.rglob("*") if p.is_file()}
 
-        with (
-            mock.patch.object(
-                lifecycle, "revision", return_value=self.revision
-            ),
-            mock.patch.object(lifecycle, "_require_revision"),
-            self.assertRaises(switch.SwitchError) as raised,
+    def reseal_standby(self, gateway, compose):
+        digest = execution.digest_record
+        complete = {**self.completed, "compose_sha256": digest(compose)}
+        prepared = {
+            **self.target_prepared,
+            "compose_sha256": digest(gateway),
+            "release_complete_sha256": digest(complete),
+        }
+        standby = self.config.state_root / bindings.STANDBY
+        for path, record in (
+            (self.slot / "compose.json", compose),
+            (self.slot / "complete.json", complete),
+            (standby / "compose.json", gateway),
+            (standby / "prepared.json", prepared),
         ):
-            lifecycle.switch_gateway(self.config, repo_root=self.root)
+            path.write_bytes(private_io.canonical(record))
 
-        result = cli._failure_report(raised.exception, "switch-gateway")
-        self.assertEqual(
-            "gateway_switch_incompatible_boundary", result["error_code"]
+    def test_incompatible_boundary_refuses_before_any_state_change(self):
+        standby = self.config.state_root / bindings.STANDBY
+        original_gateway = json.loads((standby / "compose.json").read_bytes())
+        cases = (
+            ("gateway", ("networks", "ingress", "internal"), False),
+            ("gateway", ("services", "web-nginx", "networks"), ["route"]),
+            ("gateway", ("services", "web-nginx", "ports"), []),
+            ("gateway", ("services", "web-nginx", "volumes"), []),
+            ("release", ("x-depositar-plan", "native_public", "version"), 2),
+            (
+                "release",
+                ("x-depositar-plan", "native_public", "apisix_serial"),
+                "42",
+            ),
+            (
+                "release",
+                ("services", "web", "environment", "WEB_NATIVE_PUBLIC_ORIGIN"),
+                "https://other.example.test",
+            ),
+            (
+                "release",
+                ("services", "web", "environment", "WEB_EDGE_SECRET_FILE"),
+                "/run/secrets/other",
+            ),
+            (
+                "release",
+                ("x-depositar-plan", "trace_directory"),
+                "/fixture/traces",
+            ),
+            (
+                "release",
+                ("services", "web", "environment", "WEB_TRACE_ROOT"),
+                "/fixture/traces",
+            ),
+            ("release", ("services", "filtered-embedding", "volumes"), []),
+            ("release", ("volumes",), {"models": {"external": True}}),
         )
-        self.assertEqual("preflight", result["failed_step"])
-        self.assertEqual("shared_gateway_profile", result["failed_check"])
-        self.assertTrue(
-            result["recovery_guide"].endswith("#rollback-with-downtime")
+        for owner, path, value in cases:
+            with self.subTest(path=path):
+                gateway = copy.deepcopy(original_gateway)
+                release = copy.deepcopy(self.compose)
+                record = gateway if owner == "gateway" else release
+                for name in path[:-1]:
+                    record = record[name]
+                record[path[-1]] = value
+                self.reseal_standby(gateway, release)
+                before = self.state_bytes()
+                code, result = run_cli(self)
+                self.assertEqual(1, code)
+                self.assertEqual(
+                    "gateway_switch_incompatible_boundary",
+                    result["error_code"],
+                )
+                self.assertEqual("preflight", result["failed_step"])
+                self.assertEqual(
+                    "shared_gateway_profile", result["failed_check"]
+                )
+                self.assertTrue(
+                    result["recovery_guide"].endswith(
+                        "#rollback-with-downtime"
+                    )
+                )
+                self.assertEqual(before, self.state_bytes())
+                self.docker.call.assert_not_called()
+
+    def test_cli_rejects_stale_apisix_before_writing_a_receipt(self):
+        self.apisix = live_entry(
+            self.compose["x-depositar-plan"]["native_public"]
         )
-        self.assertEqual(
-            before, {p: p.read_bytes() for p in root.rglob("*") if p.is_file()}
+        self.apisix_digest = b"0" * 64 + b"\n"
+        before = self.state_bytes()
+        self.assert_cli_check(
+            "gateway_activation_public_contract_changed",
+            "preflight",
+            "public_entry_contract",
         )
-        self.docker.call.assert_not_called()
+        self.assertEqual(before, self.state_bytes())
+        self.assertEqual(["apisix-generation"], self.events)
+
+    def test_sealed_compatible_profiles_pass_in_both_directions(self):
+        code, result = run_cli(self)
+        self.assertEqual(0, code, result)
+        self.assertTrue(result["active_changed"])
+        before = self.state_bytes()
+        with locked_state(self.config) as store:
+            switch.require_compatible_boundary(
+                store, self.pointer["revision"], None
+            )
+        self.assertEqual(before, self.state_bytes())
+
+    def assert_cli_check(
+        self, error, step, check, *, changed=False, **options
+    ):
+        code, result = run_cli(self, **options)
+        self.assertEqual(1, code)
+        self.assertEqual(error, result["error_code"])
+        self.assertEqual(step, result["failed_step"])
+        self.assertEqual(check, result["failed_check"])
+        self.assertIs(changed, result["active_changed"])
+
+    def test_cli_reports_missing_catalog_candidate(self):
+        self.assert_cli_check(
+            "gateway_switch_failed",
+            "preflight",
+            "catalog_context",
+            use_catalog=False,
+        )
+
+    def test_cli_reports_state_admission_failure(self):
+        with locked_state(self.config):
+            self.assert_cli_check(
+                "product_operation_busy", "preflight", "product_state"
+            )
+
+    def test_cli_reports_receipt_write_failure(self):
+        with mock.patch.object(
+            state.StateStore, "write", side_effect=OSError("fixture")
+        ):
+            self.assert_cli_check(
+                "gateway_switch_failed", "receipt", "operation_receipt"
+            )
+
+    def test_cli_reports_retirement_failure_after_writing_active(self):
+        with mock.patch.object(
+            switch.teardown, "_retire", side_effect=OSError("fixture")
+        ):
+            self.assert_cli_check(
+                "product_activation_outcome_unconfirmed",
+                "finish",
+                "journal_retirement",
+                changed=True,
+            )
+
+    def test_cli_reports_pointer_failure_with_uncertain_outcome(self):
+        write = private_io.write_json
+
+        def fail_after_pointer(parent, name, *args, **kwargs):
+            write(parent, name, *args, **kwargs)
+            if name == "active.json":
+                raise OSError("fixture")
+
+        with mock.patch.object(
+            private_io, "write_json", side_effect=fail_after_pointer
+        ):
+            self.assert_cli_check(
+                "product_activation_outcome_unconfirmed",
+                "finish",
+                "active_pointer",
+                changed=None,
+            )
+
+    def test_cli_reports_receipt_completion_failure_after_activation(self):
+        write = state.StateStore.write
+
+        def fail_receipt(store, name, value, **kwargs):
+            if name.startswith("op-") and value["status"] == "staged":
+                raise OSError("fixture")
+            return write(store, name, value, **kwargs)
+
+        with mock.patch.object(state.StateStore, "write", fail_receipt):
+            self.assert_cli_check(
+                "product_activation_outcome_unconfirmed",
+                "receipt",
+                "operation_receipt",
+                changed=True,
+            )
 
     def test_compose_command_failure_reports_its_preflight_check(self):
         with (
@@ -1027,7 +1247,9 @@ class GatewaySwitchTests(unittest.TestCase):
 
     def test_short_command_budget_refuses_before_the_journal(self):
         self.docker.calls += 1
-        self.refused("gateway_switch_command_budget")
+        self.assert_cli_check(
+            "gateway_switch_command_budget", "preflight", "command_budget"
+        )
         self.assertNotIn("stop", self.events)
         self.assertNotIn(bindings.JOURNAL, self.names())
 

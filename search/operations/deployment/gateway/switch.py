@@ -44,7 +44,8 @@ import time
 import uuid
 
 from search.operations.catalog import execution, query
-from search.operations.config import ProductConfig
+from search.catalog.errors import CatalogError
+from search.operations.config import ProductConfig, ProductStorageError
 from search.operations.deployment import (
     composition,
     credentials,
@@ -60,11 +61,17 @@ from search.operations.deployment.gateway import (
     runtime as gateway_runtime,
 )
 from search.operations.deployment.images import build as image_build
+from search.operations.lifecycle_errors import ProductLifecycleError
+from search.operations.model_integrity import ModelIntegrityError
 from search.operations.deployment.release import controller as release
 from search.operations.deployment.release import peer as release_peer
 from search.operations.deployment.teardown import DRAIN_SECONDS
 from search.operations.shared import phase_timer, private_io
-from search.operations.state import StateStore
+from search.operations.state import (
+    ActivationOutcomeError,
+    ProductStateError,
+    StateStore,
+)
 
 
 INGRESS = composition.GATEWAY_PROJECT + "_ingress"
@@ -131,6 +138,8 @@ class SwitchError(ValueError):
 
 
 class SwitchCheck(Enum):
+    CONFIGURATION = ("preflight", "product_configuration")
+    SOURCE = ("preflight", "checkout_revision")
     STATE = ("preflight", "product_state")
     COMPATIBILITY = ("preflight", "shared_gateway_profile")
     PREPARATION = ("preflight", "standby_preparation")
@@ -146,6 +155,8 @@ class SwitchCheck(Enum):
     GPU = ("preflight", "gpu_ownership")
     RECHECK = ("preflight", "authority_recheck")
     COMPOSE = ("preflight", "compose_config")
+    BUDGET = ("preflight", "command_budget")
+    RECEIPT = ("receipt", "operation_receipt")
     INTENT = ("journal", "switch_intent")
     STOP = ("stop", "gateway_drain_and_removal")
     EXCHANGE = ("exchange", "binding_exchange")
@@ -154,7 +165,9 @@ class SwitchCheck(Enum):
     PROOF = ("proof", "routed_runtime")
     ROUTE = ("route", "nginx_route_test_and_reload")
     ACCEPTANCE = ("acceptance", "search_and_runtime")
-    FINISH = ("finish", "active_pointer_and_journal")
+    FINISH = ("finish", "activation_completion")
+    POINTER = ("finish", "active_pointer")
+    RETIRE = ("finish", "journal_retirement")
     RECOVERY = ("recovery", "switch_journal_and_bindings")
 
 
@@ -163,11 +176,26 @@ def check(at):
     """Keep the innermost check and expose only closed diagnostic codes."""
     try:
         yield
+    except ActivationOutcomeError as error:
+        cause = error.__cause__
+        if getattr(error, "check", None) is None:
+            error.check = getattr(cause, "check", None) or at
+        raise
     except SwitchError as error:
         if error.check is None:
             error.check = at
         raise
     except (
+        ProductLifecycleError,
+        ProductStateError,
+        ProductStorageError,
+        ModelIntegrityError,
+    ) as error:
+        if getattr(error, "check", None) is None:
+            error.check = at
+        raise
+    except (
+        CatalogError,
         activation.GatewayActivationError,
         gateway.GatewayError,
         release_peer.PeerError,
@@ -201,8 +229,8 @@ def _same(left, right, code="standby_changed"):
     _require(private_io.canonical(left) == private_io.canonical(right), code)
 
 
-def require_compatible_boundary(store, revision):
-    """Check shared listeners before writing the operation receipt."""
+def require_compatible_boundary(store, revision, docker_runner):
+    """Check sealed settings and live public generation before the receipt."""
     with check(SwitchCheck.COMPATIBILITY):
         names = set(os.listdir(store.fd))
         if (
@@ -218,11 +246,75 @@ def require_compatible_boundary(store, revision):
         standby = bindings.standby_release(store)
         if standby is None or standby["revision"] != revision:
             return
+        routed = release_peer.read_pointer(store)
+        routed_gateway, routed_prepared, _proof = release_peer._gateway(
+            store, routed
+        )
+        target_gateway, target_prepared = _standby_plans(store)
+        routed_release = _sealed_release(
+            store, routed, routed_gateway, routed_prepared
+        )
+        target_release = _sealed_release(
+            store, standby, target_gateway, target_prepared
+        )
         _same(
-            bindings.switch_profile(store, bindings.ROUTED),
-            bindings.switch_profile(store, bindings.STANDBY),
+            bindings.switch_profile(
+                routed_gateway, routed_release["compose.json"]
+            ),
+            bindings.switch_profile(
+                target_gateway, target_release["compose.json"]
+            ),
             "incompatible_boundary",
         )
+    with check(SwitchCheck.PUBLIC_ENTRY):
+        _verify_public_generation(target_release, docker_runner)
+
+
+def _standby_plans(store):
+    records = release_peer._records(
+        store.fd, bindings.STANDBY, {"compose.json", "prepared.json"}
+    )
+    return records["compose.json"], records["prepared.json"]
+
+
+def _sealed_release(store, identity, gateway, prepared):
+    records = release_peer._release(store, identity)
+    _require(
+        all(
+            prepared.get(key) == identity[key]
+            for key in ("release_project", "revision")
+        )
+        and prepared["compose_sha256"] == execution.digest_record(gateway)
+        and prepared["release_complete_sha256"]
+        == execution.digest_record(records["complete.json"])
+        and prepared["release_lease_sha256"]
+        == execution.digest_record(records["lease.json"]),
+        "standby_changed",
+    )
+    return records
+
+
+def _verify_public_generation(release, docker_runner):
+    profile = release["compose.json"]["x-depositar-plan"].get("native_public")
+    if profile is None:
+        return
+    target = release["complete.json"]["container_ids"]["web"]
+    activation._require(
+        type(target) is str
+        and activation.preflight.IDENTIFIER.fullmatch(target),
+        "public_contract_changed",
+    )
+    with ExitStack() as transport:
+        docker, _verify = activation._docker_client(
+            transport, docker_runner, time.monotonic() + 60, 4
+        )
+        try:
+            entry = activation.preflight.compatible_running_entry(
+                docker.call, profile
+            )
+        except activation.preflight.PublicEntryPreflightError:
+            activation._require(False, "public_contract_changed")
+        activation.verify_public_generations(docker, profile, entry, target)
 
 
 def switch_gateway(
@@ -780,7 +872,9 @@ class _Switch:
         private_proof = host.last[1]
         with check(SwitchCheck.COMPOSE):
             self._validate_compose(docker, native)
+        with check(SwitchCheck.BINDINGS):
             self.state_check()
+        with check(SwitchCheck.BUDGET):
             self._require_budget(docker)
         with check(SwitchCheck.INTENT):
             identity = self._identity(auth, native, private_proof)
@@ -1163,18 +1257,20 @@ class _Switch:
             "journal_changed",
         )
         self.state_check()
-        pointer = activation._pointer(identity, result)
-        store.write("active.json", pointer, replace=True)
-        retired = teardown._retire(
-            store,
-            "switch",
-            [(store.fd, bindings.JOURNAL)],
-            {
-                "from_release_project": previous,
-                "to_release_project": identity["release_project"],
-                **(record or {}),
-            },
-        )
+        with check(SwitchCheck.POINTER):
+            pointer = activation._pointer(identity, result)
+            store.write("active.json", pointer, replace=True)
+        with check(SwitchCheck.RETIRE):
+            retired = teardown._retire(
+                store,
+                "switch",
+                [(store.fd, bindings.JOURNAL)],
+                {
+                    "from_release_project": previous,
+                    "to_release_project": identity["release_project"],
+                    **(record or {}),
+                },
+            )
         return {
             **result,
             "active_changed": True,

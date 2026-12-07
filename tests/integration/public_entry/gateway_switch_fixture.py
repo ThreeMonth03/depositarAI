@@ -86,28 +86,11 @@ class GatewaySwitchFixture:
         self.releases = {}
         self.network = fixture.project + "_release"
         self.private_proof = {"container_ids": {"web": "a" * 64}}
-        with locked_state(self.config, create=True) as store:
+        with locked_state(self.config, create=True):
             for name, revision in zip(
                 (bindings.ROUTED, bindings.STANDBY), fixture.revisions
             ):
                 self._write_binding(name, revision)
-            active = self.releases[fixture.revisions[0]]
-            complete = {"status": "gateway_active"}
-            directory = self.root / bindings.ROUTED / "activation"
-            directory.mkdir(mode=0o700)
-            _write(directory / "complete.json", complete)
-            store.write(
-                "active.json",
-                activation._pointer(
-                    {
-                        "revision": fixture.revisions[0],
-                        "release_project": active.release["name"],
-                        "bundle_id": BUNDLE_ID,
-                        "manifest_sha256": self.catalog["manifest_sha256"],
-                    },
-                    complete,
-                ),
-            )
 
     def _write_binding(self, name, revision):
         bundle = composition.render_composition(
@@ -146,6 +129,7 @@ class GatewaySwitchFixture:
             "release_project": release["name"],
             "source_manifest_sha256": "e" * 64,
             "gateway_image_proof": proof,
+            "compose_sha256": execution.digest_record(gateway),
             "route_sha256": hashlib.sha256(route).hexdigest(),
             "release_complete_sha256": execution.digest_record(
                 self.private_proof
@@ -179,7 +163,7 @@ class GatewaySwitchFixture:
             "compose.json": release,
             "lease.json": lease,
             "complete.json": self.private_proof,
-            "started.json": {},
+            "started.json": {"revision": revision},
         }.items():
             _write(slot / filename, body)
         self.releases[revision] = SimpleNamespace(
@@ -198,15 +182,52 @@ class GatewaySwitchFixture:
             release = self.releases[revision]
             identifier = self.fixture.compose("ps", "-q", role).stdout.strip()
             release.private_proof = {"container_ids": {"web": identifier}}
+            complete = {
+                **release.private_proof,
+                "revision": revision,
+                "project": release.release["name"],
+                "status": "private_release_running",
+                "compose_sha256": execution.digest_record(release.release),
+                "lease_sha256": release.prepared["release_lease_sha256"],
+            }
             release.prepared["release_complete_sha256"] = (
-                execution.digest_record(release.private_proof)
+                execution.digest_record(complete)
             )
             (release.slot / "complete.json").write_bytes(
-                private_io.canonical(release.private_proof)
+                private_io.canonical(complete)
             )
             (release.binding / "prepared.json").write_bytes(
                 private_io.canonical(release.prepared)
             )
+        with locked_state(self.config) as store:
+            self._bind_active(store)
+
+    def _bind_active(self, store):
+        revision = self.fixture.revisions[0]
+        active = self.releases[revision]
+        complete = {
+            "revision": revision,
+            "release_project": active.release["name"],
+            "status": "gateway_active",
+            "prepared_sha256": execution.digest_record(active.prepared),
+            "route_sha256": active.prepared["route_sha256"],
+            "proof": {},
+        }
+        directory = active.binding / "activation"
+        directory.mkdir(mode=0o700)
+        _write(directory / "complete.json", complete)
+        store.write(
+            "active.json",
+            activation._pointer(
+                {
+                    "revision": revision,
+                    "release_project": active.release["name"],
+                    "bundle_id": BUNDLE_ID,
+                    "manifest_sha256": self.catalog["manifest_sha256"],
+                },
+                complete,
+            ),
+        )
 
     def prepare_gateway(self):
         """Create the gateway-owned networks before starting the releases."""
