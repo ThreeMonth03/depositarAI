@@ -1337,13 +1337,19 @@ button:disabled {
   align-items: center;
 }
 
-.condition-tools .condition-chip {
+.condition-tools .condition-chip,
+.place-exclusion-notice .condition-chip {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
   min-height: var(--space-8);
   padding-block: 0;
   font-size: var(--text-sm);
+}
+
+.place-exclusion-notice .condition-chip {
+  background: var(--warning-bg);
+  color: var(--warning-ink);
 }
 
 .condition-join {

@@ -336,7 +336,7 @@ test("short year asks for era; ROC reply resolves the topic and later keeps CSV"
   await expect(applied(page).filter({ hasText: "2022" })).toHaveCount(0);
 });
 
-test("a waived time and an excluded place search with visible notices", async ({
+test("waived time and a dismissible place exclusion explain the search", async ({
   page,
 }) => {
   await page.goto("/");
@@ -351,11 +351,34 @@ test("a waived time and an excluded place search with visible notices", async ({
   await expect(latest(page).locator(".search-topic")).toHaveText("主題：氣候");
   await expect(applied(page).filter({ hasText: /資料涵蓋/ })).toHaveCount(0);
   await ask(page, "除了台北市以外的資料");
-  await expect(caption(page)).toContainText("未套用：排除台北市");
+  const remove = latest(page).getByRole("button", {
+    name: "清除未套用提示：排除台北市",
+  });
+  await expect(remove).toBeVisible();
+  await expect(latest(page).getByText("未套用：排除台北市")).toBeVisible();
   await expect(page.locator(".calendar-note").last()).toContainText(
     "結果可能包含這些地點",
   );
   await expect(latest(page).locator(".search-topic")).toHaveText("主題：氣候");
+  await latest(page).screenshot({
+    path: "test-results/ui-preview/conditions-place-notice.png",
+    animations: "disabled",
+  });
+  const cards = await latest(page).locator(".result-card").count();
+  const submitted: string[] = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/api/turn")
+      submitted.push(request.method());
+  });
+  await remove.press("Enter");
+  await expect(remove).toHaveCount(0);
+  await expect(latest(page).getByText("未套用：排除台北市")).toHaveCount(0);
+  await expect(latest(page).getByText(/結果可能包含這些地點/)).toHaveCount(0);
+  await expect(latest(page).locator(".result-card")).toHaveCount(cards);
+  await expect(
+    latest(page).getByRole("group", { name: "調整搜尋條件" }),
+  ).toBeFocused();
+  expect(submitted).toEqual([]);
 });
 
 test("lunar searches explain unapplied dates; Gregorian correction remains searchable", async ({

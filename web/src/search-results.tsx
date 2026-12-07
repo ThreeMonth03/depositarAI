@@ -334,6 +334,62 @@ function conditionCaption(
 
 const UNKNOWN_CONDITIONS_CAPTION = "本輪條件套用狀態未確認";
 
+const PLACE_EXCLUSION_NOTICE =
+  /未套用的條件：(排除[^。]+)。(目前不支援排除地點，結果可能包含這些地點。)/g;
+
+function ResultNotices({
+  result,
+  unconfirmed,
+}: {
+  result: TurnResult;
+  unconfirmed: boolean;
+}) {
+  const [dismissed, setDismissed] = useState(false);
+  const places = new Set<string>();
+  const notices = (result.notices ?? [])
+    .map((notice) =>
+      notice.replace(
+        PLACE_EXCLUSION_NOTICE,
+        (_notice, labels: string, reason: string) => {
+          labels.split("、").forEach((label) => places.add(label));
+          return dismissed ? "" : reason;
+        },
+      ),
+    )
+    .filter(Boolean);
+  const label = [...places].join("、");
+
+  return (
+    <>
+      {label && !dismissed && (
+        <div className="conditions place-exclusion-notice">
+          <span className="condition-chip condition-control">
+            未套用：{label}
+            <button
+              className="condition-remove"
+              type="button"
+              aria-label={`清除未套用提示：${label}`}
+              onClick={(event) => {
+                const results = event.currentTarget.closest(".results");
+                const target =
+                  results?.querySelector<HTMLElement>(".condition-tools") ??
+                  results
+                    ?.closest(".previous-results")
+                    ?.querySelector("summary");
+                target?.focus();
+                setDismissed(true);
+              }}
+            >
+              ×
+            </button>
+          </span>
+        </div>
+      )}
+      <AboutResult result={{ ...result, notices }} unconfirmed={unconfirmed} />
+    </>
+  );
+}
+
 function AboutResult({
   result,
   unconfirmed,
@@ -922,7 +978,7 @@ export function Results({
           }
         />
       )}
-      <AboutResult result={result} unconfirmed={unconfirmed} />
+      <ResultNotices result={result} unconfirmed={unconfirmed} />
       {tier(0, weak ?? cards.length)}
       {weak !== null && (
         <WeakResults count={cards.length - weak}>
