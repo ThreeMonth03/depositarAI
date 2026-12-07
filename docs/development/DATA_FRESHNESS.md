@@ -10,7 +10,7 @@ catalog，以及已知的撤下如何不必重建 catalog 就生效。命令細�
 | 資料 | 更新方式 | 最長預期延遲 |
 |---|---|---|
 | Dataset／resource metadata | `refresh-catalog` 每日排程：`sync` 匿名完整掃描兩次並一致後封存；搜尋文件有變更時在新 slot 重建 catalog，在旁邊啟動新 release 後切換 gateway（見[每日更新 catalog](#每日更新-catalog)） | 正常排程約 1 天 16 分鐘加一次執行時間，合計約 36 小時 16 分鐘內；例外見[最長延遲](#最長延遲) |
-| CSV 欄名、PDF 節錄 | 離線 `profile-resources`；原檔取得 cache 24 小時 | 同上；通過身分核對不代表原檔未變 |
+| CSV 欄名、PDF 節錄 | 離線 `profile-resources` 擷取。每日同步沿用現役 catalog 內符合來源身分的摘要 | 新摘要須在離線擷取後隨 catalog 上線。每日同步依來源 metadata 核對身分 |
 | Metadata TTL cache | `cache_ttl_seconds`，0–3600 秒 | 只重用先前觀測，不代表重新查過來源 |
 | 撤下清單（自動） | `check-visibility`，範例 timer 每小時一次 | 設定上限約 70 分鐘（見下） |
 | 撤下清單（人工） | `withdraw-dataset` | 下一個搜尋請求 |
@@ -52,6 +52,17 @@ catalog。配方與推論 slot 相同時可以並行完成重建和驗收，交�
 5. **停止舊 slot**：`stop-catalog` 停止舊 release 使用的 catalog slot；資料與紀錄
    保留。
 
+每日同步先驗證現役 bundle 的 manifest 與資源摘要 artifact 的 SHA-256。候選中同一
+dataset UUID 下的同一 resource ID，須有一致的下載 URL、大小、檔案修改時間
+（`last_modified`）與宣告格式。前後的檔案修改時間都須是有效的 ISO 日期時間，
+並比對原值。這些欄位缺漏或無法驗證時，候選不帶該摘要。CKAN
+提供的資源 `hash` 或 `metadata_modified` 有差異時也捨棄舊摘要。新的資源和缺少摘要
+的資源沿用宣告格式與副檔名的判定，證據不足時標為待確認。排程只讀快照，原始檔案的
+擷取由 `profile-resources` 負責。沿用時原樣保留已驗證的欄名、節錄與索引文字，並隨
+候選更新資源顯示名稱與頁面連結。若摘要 artifact 損壞，同步失敗並保留現役版本。
+
+人工指定 `--profile-set` 或 `--profile-file` 時，沿用既有的顯式匯入與快照驗證流程。
+
 `build-images` 指出推論 slot 要換時，排程以 `refresh_inference_slot_changed` 暫停。
 新 catalog 已準備好，現役 gateway、release 與推論服務繼續運作。確認設定後，由操作
 人員決定是否安排[停機維護](../guide/operations.md#更新到新版本與回退)。
@@ -77,8 +88,9 @@ catalog。配方與推論 slot 相同時可以並行完成重建和驗收，交�
 - Product lock 被占用時（例如手動部署進行中），該次回報 `skipped` 並以 0 結束，
   不等待也不寫摘要。
 - 消失的資料集超過 `--max-missing`（預設 20）、修改的超過 `--max-changed`（預設
-  200）、資料集數量多出一倍，或資源摘要（`resource_context`）有變時，暫停並以 1
-  結束。來源故障造成的大量缺漏因此不會上線；已撤下的資料仍由撤下清單處理。
+  200），或資料集數量多出一倍時，暫停並以 1 結束。差異以帶上可沿用摘要後的候選
+  搜尋文件計算。原樣沿用的摘要不增加修改數，失去摘要且搜尋文件有變的資料集計入門檻。
+  已撤下的資料仍由撤下清單處理。
 - 只在路由中版本的 clean checkout 執行，所以只更新資料，不會順便換上新程式。
 
 ### 最長延遲
@@ -175,7 +187,9 @@ slot，所以排程最多再換 16 減去現有 slot 數次，之後以 `refresh
 `status` 的 `catalog_refresh` 是同一份內容。lock 被占用的結果記在當次 service
 journal。`steps` 列出每步的結果（含失敗）與秒數，`diff` 是新增、
 消失與修改的筆數，`sync_run` 指向 `state_root/cache/runs/<sync_run>/result.json`，
-裡面有完整差異。執行中被中止時停在 `status=running`。
+裡面有完整差異。每日同步的 `resource_profiles` 另記錄 `carried_count`（沿用的
+摘要）、`missing_count`（候選內沒有摘要的資源）、`discarded_count`（未沿用的現役
+摘要，含已移除的資源）。執行中被中止時停在 `status=running`。
 
 | 結果 | 結束碼 | 意義與處理 |
 |---|---|---|
@@ -197,7 +211,8 @@ journal。`steps` 列出每步的結果（含失敗）與秒數，`diff` 是新�
 | `refresh_catalog_slots_full`、`refresh_metadata_runs_full` | 見[舊資料保留](#舊資料保留) |
 | `refresh_receipts_full` | 自動退役後仍沒有同步和換版所需的容量。由操作人員檢查仍須保留的收據及 `status`，處理容量後再執行 |
 | `refresh_missing_limit`、`refresh_changed_limit` | 先看 `sync_run` 的差異並確認來源正常。接受時手動執行一次並將相關門檻提高到核准的筆數，例如 `refresh-catalog --max-missing 25`；它會重新同步、重新判斷，timer 的門檻維持原值 |
-| `refresh_count_anomaly`、`refresh_profiles_changed`、`refresh_baseline_missing` | 排程不處理；確認後以 `stage-catalog` 與[換上新 catalog 的順序](#換上新-catalog-的順序)手動更新。資源摘要須帶與現役 catalog 相同的 `--profile-set` 或 `--profile-file` |
+| `refresh_count_anomaly`、`refresh_baseline_missing` | 確認來源及現役基準後，以 `stage-catalog` 與[換上新 catalog 的順序](#換上新-catalog-的順序)手動更新 |
+| `refresh_profiles_changed` | 人工顯式匯入的摘要改變了既有搜尋文件的 `resource_context`；確認差異後，以相同的顯式選取手動 staging |
 | `refresh_inference_slot_changed` | 比對現役與計畫中的推論設定。若確定要換，在核准的維護窗口依[停機順序](../guide/operations.md#更新到新版本與回退)接續，沿用這次已準備的候選 |
 | `refresh_cutover_deadline` | 現役 release 仍在服務。確認剩餘步驟能在維護窗口內完成後，沿用這次的候選，從 `start-release` 依[換版順序](#換上新-catalog-的順序)接續；若需要換推論 slot，依[停機順序](../guide/operations.md#更新到新版本與回退)接續 |
 

@@ -716,25 +716,32 @@ def resource_enrichment(
     corpus: Mapping[str, Any],
     entries: Sequence[Mapping[str, Any]],
     counters: MutableMapping[str, Any],
+    *,
+    sealed: bool = False,
 ) -> List[Dict[str, Any]]:
-    """Clean profiles and bind them to normalized dataset resources."""
+    """Validate profiles and bind them to normalized dataset resources."""
 
     if not isinstance(entries, (list, tuple)):
         raise policy.BundleError("resource context must be an array")
     if len(entries) > resource_contract.MAX_RESOURCES:
         raise policy.BundleError("resource context exceeds its resource limit")
-    cleaned: List[Dict[str, Any]] = []
-    for entry in entries:
-        cleaned.append(_clean_enrichment_entry(entry, counters))
-    cleaned.sort(
-        key=lambda item: (
-            item["context"].get("resource_id")
-            if isinstance(item["context"].get("resource_id"), str)
-            else ""
+    # Text sanitation can decode another layer of HTML entities on a second
+    # pass. Preserve the sealed bytes when the routed bundle verified them.
+    if sealed:
+        prepared = list(entries)
+    else:
+        prepared = [
+            _clean_enrichment_entry(entry, counters) for entry in entries
+        ]
+        prepared.sort(
+            key=lambda item: (
+                item["context"].get("resource_id")
+                if isinstance(item["context"].get("resource_id"), str)
+                else ""
+            )
         )
-    )
     try:
-        validated = resource_contract.validate_enrichment_resources(cleaned)
+        validated = resource_contract.validate_enrichment_resources(prepared)
     except ValueError as exc:
         raise policy.BundleError(
             "resource enrichment is invalid: %s" % exc
