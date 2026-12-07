@@ -501,9 +501,9 @@ Redis 資料來重試。
 loopback HTTP 檢查不代替正式 HTTPS 與來源代理鏈驗收。開放流量前，從真正的外網入口檢查：
 
 - 首頁、JavaScript、CSS 與圖片能載入，瀏覽器沒有 CSP 或 MIME 錯誤。
-- 訪客驗證：沒有通行 cookie 的 `/api/access` 回 `403 challenge_required`；
-  `/verify` 完成挑戰後取得訪客身分；刪除訪客 cookie 但保留通行 cookie 時身分與剩餘
-  額度不變，兩者都刪除則要求重新挑戰。
+- 訪客可用有效的訪客 cookie 繼續使用原有身分。若沒有有效的訪客 cookie，也未通過挑戰，
+  `/api/access` 回 `403 challenge_required`。在 `/verify` 完成挑戰後取得訪客身分。
+  刪除訪客 cookie 但保留有效通行 cookie 時，身分與剩餘額度不變。
 - 驗證網段：從兩個不同來源 IP 確認網段計數分開，同一網段換訪客身分仍共用
   網段額度；瀏覽器自帶 `X-Real-IP`／`X-Forwarded-For`／`X-Depositar-Client-Network`
   不改變網段。
