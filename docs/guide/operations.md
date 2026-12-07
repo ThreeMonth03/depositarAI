@@ -401,7 +401,9 @@ $cli switch-gateway
 - 新版本啟動與驗收期間，舊版本的搜尋與新版本的驗收共用模型，回應會暫時變慢。
 - 回退：在舊版本的 clean checkout 只執行 `$cli switch-gateway`，不必
   `build-images` 或 `prepare-gateway`。舊版本持續執行，排空上限由該 checkout 的
-  程式決定。兩個方向的切換可以重複。確定不再回退後，在新版本執行
+  程式決定。兩個方向的切換可以重複。若目標版本早於辦公室 mTLS 入口，
+  先依[首次導入的回退流程](#rollback-office-edge-tls)停用入口與恢復舊設定。
+  確定不再回退後，在新版本執行
   `$cli stop-release --release OLD_RELEASE_SLOT --end-rollback` 停止舊版本。
   沒有 `--end-rollback` 時，`stop-release` 對可切回的版本回報
   `teardown_release_previous`。
@@ -451,6 +453,8 @@ session 可繼續追問。
 [自願搜尋測試紀錄](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/SEARCH_TRACES.md#native-release)。
 
 <a id="gateway-outage-order"></a>
+
+<a id="release-downtime-sequence"></a>
 
 ### 停機順序
 
@@ -941,22 +945,25 @@ bash scripts/generate-edge-tls-test-certs.sh "$edge_certs" "$office_dns" "$origi
    依[保留狀態流程](#retire-legacy-public-entry)封存入口設定與舊 `public-entry/`，
    在原入口 state root 下以新設定重新 prepare，恢復 Redis／Anubis 資料後用
    `--reuse-stopped-state` 啟動。若 HTTPS authority、入口金鑰與 native TLS 皆沿用，
-   gateway 可保持運行。authority 變更時，依[首次啟用順序](#first-native-public-entry)
+   gateway 可保持運行，並可保留舊版本待命，作為[首次導入的回退基線](#rollback-office-edge-tls)。
+   authority 變更時，依[首次啟用順序](#first-native-public-entry)
    重建相符的 gateway 與 release 公開契約。
 4. `product_state_root` 取自現役產品設定的 `state_root`，供 GPU 擁有權快照定位
    主機代理的封存。`entry_config` 指向入口設定，`origin_materials` 指向私有
-   `origin/` 目錄。將 VM 這次核准的 leaf serial 設為大寫十六進位
-   `vm_client_serial`（可在 VM 用 `openssl x509 -in client.crt -noout -serial`
-   讀取等號後的值）。在產品主機用同一位非 root 產品操作帳號執行：
+   `origin/` 目錄。以管理者核對過的 VM leaf 憑證計算 DER 的 SHA-256 指紋，
+   保留 64 個小寫十六進位字元。此步只用公開憑證。在產品主機用同一位非 root
+   產品操作帳號執行：
 
    ```sh
+   vm_client_sha256=$(openssl x509 -in "$vm_client_cert" -noout -fingerprint -sha256) &&
+   vm_client_sha256=$(printf '%s' "${vm_client_sha256#*=}" | tr -d ':' | tr 'A-F' 'a-f') &&
    edge_image=$(jq -er '.services.edge.image' deploy/edge-tls/vm.compose.json) &&
    docker pull "$edge_image" &&
    edge_generation=$(python3 scripts/edge_tls.py prepare-origin \
      --state-root "$product_state_root" --entry-config "$entry_config" \
      --materials "$origin_materials" --bind-address "$origin_bind" \
      --port "$origin_port" --vm-address "$vm_source" \
-     --client-serial "$vm_client_serial") &&
+     --client-sha256 "$vm_client_sha256") &&
    python3 scripts/edge_tls.py start-origin \
      --state-root "$product_state_root" --generation "$edge_generation"
    ```
@@ -995,18 +1002,46 @@ container ID、HTTPS 搜尋及配額。
 
 將新憑證放在新目錄並保留原世代與 CA 信任，避免更新正在掛載的檔案。VM
 伺服器憑證可單獨重建 VM 代理。更換 VM 用戶端憑證時，先封存同時帶有新舊
-兩個 `--client-serial` 的主機世代。若更換用戶端 CA，該世代需包含新舊 CA 公憑證，
-且過渡期的 leaf serial 不可重複。安排短窗口，以 `stop-origin` 停止現役主機代理，
+兩個 `--client-sha256` 的主機世代。若更換用戶端 CA，該世代需包含新舊 CA 公憑證。
+主機同時驗證憑證鏈與核准的 leaf 指紋。安排短窗口，以 `stop-origin` 停止現役主機代理，
 再以 `start-origin --generation` 啟動過渡世代。重建 VM 代理使其載入新材料，從 VM
-驗證成功後，再封存並切至只接受新 serial／CA 的世代。主機伺服器 CA 輪替時，
+驗證成功後，再封存並切至只接受新指紋／CA 的世代。主機伺服器 CA 輪替時，
 先在 VM 信任新舊 CA，再切主機世代，驗證後移除舊 CA。
 
-若代理啟動或驗收失敗，在 VM 停用此站台轉送，以原世代目錄和來源版本重建代理。
-主機先執行 `python3 scripts/edge_tls.py stop-origin --state-root "$product_state_root"`，
-再用原世代執行 `start-origin`。復原後重新驗證 TLS、搜尋和來源配額。若要整體撤回
-導入，停止 VM Compose 與主機代理，從封存恢復舊入口設定與 `public-entry/`，再依
-[入口恢復步驟](#restore-native-public-entry)驗收原來的入口。各世代、材料與資料
-保留到回退窗口結束。
+每次換主機或 VM 代理，從停止舊代理起計時，最多用 60 秒讓同一 HTTPS origin 的
+`/healthz` 恢復 200。啟停命令失敗、TLS 驗證失敗或 60 秒到期仍未恢復時，立即回退。
+另外預留 60 秒恢復原世代並確認健康。超過復原時間時，停用站台轉送並依故障處理接手。
+輪替前先準備好新舊兩邊的完整設定、映像與憑證，並確認回退時舊憑證仍在有效期內。
+
+若啟動中斷，在窗口內可用同一個 `--generation` 重試一次。主機會用啟動前寫入的
+意圖紀錄核對已建立的容器。要回退時，在 VM 停用此站台轉送。主機先執行
+`python3 scripts/edge_tls.py stop-origin --state-root "$product_state_root"`，
+再用原世代執行 `start-origin`。在 VM 以原世代目錄和來源版本重建代理，
+重新驗證 TLS、搜尋和來源配額。各世代、材料與資料保留到回退窗口結束。
+
+<a id="rollback-office-edge-tls"></a>
+
+#### 回退到首次導入前的 native 入口
+
+首次導入時，以已部署且通過驗收、支援 native 公開入口的導入前版本作為回退基線。
+使用導入前的 release、產品設定、入口設定及整個 `public-entry/` 封存。保留其原路徑、
+權限、入口金鑰、native TLS 與原外層轉送設定。若要保留快速切換回退，導入時沿用
+相同的 HTTPS authority、入口金鑰與 native TLS，且保留舊 release 待命。
+
+1. 使用支援辦公室 mTLS 的 checkout 及現役設定，先在 VM 停止 `edge`，再在主機
+   執行上述 `stop-origin`。依[停用入口步驟](#stop-native-public-entry)下架現役
+   入口 Compose，確認 VM 轉送、主機 TLS 容器和入口 Compose 都已停止。
+   若原 release 未保留待命，或導入時改了 HTTPS authority 或 native TLS，
+   以現役 checkout 與設定依[停機順序](#release-downtime-sequence)停止 gateway 和 release。
+2. 保留目前的入口目錄和設定供再次導入。將舊版入口設定與其 `public-entry/`
+   封存恢復到原路徑。舊版產品設定的 `native_public_entry` 須指向這份入口設定，
+   其中沒有 `edge_tls_subnet`，並沿用原信任代理設定。原封存內的 Redis／Anubis
+   資料會一併恢復。
+3. 在舊版 checkout 用舊版產品設定執行 `switch-gateway`。若第一步已停止
+   gateway 和 release，依[停機順序](#release-downtime-sequence)用舊版設定啟動。
+   待私有 loopback 驗證通過後，從舊版 checkout 執行 `up-public-entry
+   --entry-config "$old_entry_config" --native-gateway`，恢復原外層 HTTPS 轉送並
+   驗證搜尋與配額。
 
 ## 打包交接與離線核對
 
