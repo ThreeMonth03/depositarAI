@@ -26,8 +26,8 @@
 1. 準備主機與 Docker。依[部署前置條件](guide/operations.md#先準備主機與設定)備妥運算與儲存。
 2. 取得程式。依 [GitHub 的複製說明](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository)取得 repository，選定已審核的部署版本。
 3. 寫產品設定並準備站台金鑰及連線憑證。依[設定範本](guide/operations.md#先準備主機與設定)。
-   有公眾入口或獨立 VM 連線時，分別依[入口憑證準備](guide/operations.md#first-native-public-entry)
-   或 [VM 的 TLS 接口說明](development/PRIVATE_API_TLS.md)準備新簽發的憑證。
+   有公眾入口時，依[入口憑證準備](guide/operations.md#first-native-public-entry)簽發憑證。
+   辦公室入口另依 [VM 邊緣 HTTPS](guide/operations.md#office-edge-tls)準備 VM 和 origin 的憑證。
 4. 下載並驗證模型。依[模型取得](#模型取得)下載固定版本，再依
    [部署指南](guide/operations.md#先準備主機與設定)做深度驗證。
 5. 同步並建立 catalog。依[同步與候選索引](development/PRODUCT_LIFECYCLE.md#metadata-與候選索引)

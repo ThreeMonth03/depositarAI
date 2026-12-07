@@ -6,8 +6,7 @@ scope/planner 模型與 reranker，並可查現役或另一份已準備好的唯
 
 操作協調與 catalog 權限由 [`candidate/`](../../search/operations/deployment/candidate/controller.py)
 管理；有界案例執行見[批次流程](SHARED_BATCH.md)。
-跨主機 API／TLS／VM binding 的換版流程已取代，不再支援。現行產品使用
-[主機 gateway 切換與回退](PRODUCT_LIFECYCLE.md#切換-gateway)。
+正式發佈、切換與回退使用[產品生命週期](PRODUCT_LIFECYCLE.md)的 native gateway。
 
 ```text
 operator CLI → 候選 BFF → 候選 API ─┬→ 已封存 catalog/index（自己的 query-only 權限）
@@ -50,13 +49,11 @@ model networks 使用完整快照，peers 必須恰好是其服務與已註冊 A
     "schema_version": 1,
     "state_root": "/absolute/private/stopped-candidate-state",
     "production_config": "/absolute/private/product.json",
-    "production_source": "/absolute/frozen/provider-source",
-    "tls_plan": "/absolute/private/tls/endpoint/plan.json"
+    "production_source": "/absolute/frozen/provider-source"
   },
   "expected_revision": "EXPECTED_40_HEX_PROVIDER_REVISION",
   "release_receipt_sha256": "EXPECTED_64_HEX_RELEASE_RECEIPT_SHA256",
-  "inference_receipt_sha256": "EXPECTED_64_HEX_INFERENCE_RECEIPT_SHA256",
-  "tls_plan_sha256": "EXPECTED_64_HEX_TLS_PLAN_SHA256"
+  "inference_receipt_sha256": "EXPECTED_64_HEX_INFERENCE_RECEIPT_SHA256"
 }
 ```
 
@@ -66,15 +63,13 @@ source 或 candidate state 重疊。先確認原候選已停止，沒有未完�
 支援的 `adopt-backend-provider`／`check-backend-provider` 操作見
 [部署與維護](../guide/operations.md)。
 
-Adopt 只在完整來源／映像／query／key／模型／TLS／namespace 驗證及退出檢查完成後，
+Adopt 只在完整來源／映像／query／key／模型／namespace 驗證及退出檢查完成後，
 寫入新的 immutable reference records 與 Roles epoch1：active A、rollback null、
 pending null。它不啟動模型、切換入口或重寫原生完成收據。缺 anchor 時，正常候選
 命令會拒絕，不會重新採納舊 API 或自動修復不明 state。
 
-Roles 的 epoch 是正整數且小於 `2**63`。每次 durable Roles 寫入都遞增一次，CAS
-同時比對原 epoch 與完整 canonical record SHA256；唯讀檢查不遞增。Pending 指向
-先落盤的 immutable intent；未完成或結果不確定的操作須由所屬維護流程明確處理，
-不得刪除 pending 後重試。這個控制面目前不提供切換／回復命令。
+檢查時核對 Roles 的完整 canonical SHA256。若已封存的狀態仍標記未完成的交易，
+候選工具會拒絕使用它。保留原控制紀錄以供維護者查閱。
 
 ## 設定與操作
 

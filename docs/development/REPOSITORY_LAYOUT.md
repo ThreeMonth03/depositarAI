@@ -12,7 +12,8 @@ depositarAI/
 ├── Makefile                   產品、前端及檢查入口
 ├── deploy/
 │   ├── docker/                各服務 Dockerfile 與專屬 ignore
-│   ├── compose/               Catalog 配方與拆機 CPU 前端
+│   ├── compose/               Catalog 配方與開發用 CPU 前端
+│   ├── edge-tls/              辦公室 VM 與主機 HTTPS 代理設定
 │   ├── config/                Nginx、Fess、OpenSearch 非私密設定
 │   └── env/                   產品、入口及前端設定範本
 ├── web/
@@ -47,7 +48,7 @@ depositarAI/
 │   │   │   ├── gpu/           GPU ownership 契約、純快照驗證與主機收集
 │   │   │   ├── candidate/     共用模型的 CPU 候選與獨立 catalog 權限
 │   │   │   │   └── batch/    有界多輪查詢、私有擷取與 session probes
-│   │   │   ├── frontend/      拆機 CPU 前端素材、政策、檢查與發版
+│   │   │   ├── frontend/      開發前端政策、trace 掛載與既有告警收據
 │   │   │   ├── gateway/       路由準備、啟用及 probes
 │   │   │   ├── release/       CPU release 協調、runtime 與 probe
 │   │   │   └── public_entry/  OIDC、配額與入口生命週期
@@ -68,8 +69,8 @@ depositarAI/
 ```
 
 各 domain 的短導覽見 [search](../../search/README.md)、[API](../../search/api/README.md)、
-[catalog](../../search/catalog/README.md)及 [operations](../../search/operations/README.md)。部署入口只有產品 CLI 與拆機前端；
-兩者用途見 [deploy](../../deploy/README.md)，不另維護單輪／planned API 部署組合。
+[catalog](../../search/catalog/README.md)及 [operations](../../search/operations/README.md)。
+產品 CLI、辦公室 HTTPS 與開發前端的入口見[部署資產](../../deploy/README.md)。
 
 ## 新檔案放哪裡
 

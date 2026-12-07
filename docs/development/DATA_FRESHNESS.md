@@ -126,10 +126,10 @@ product lock 被占用而跳過。見 [systemd.timer](https://www.freedesktop.or
   `Linger=yes`。需要開啟時由主機管理員處理；
 - 排程時間沒有產品以外的 GPU 程序（例如研究工作），主機也沒有接在 release 上的
   其他服務，例如舊的同主機獨立[公眾入口](PUBLIC_ACCESS.md)（`stop-release` 回報
-  `teardown_network_shared`）或已退役的[私有 API TLS 代理](PRIVATE_API_TLS.md)（GPU
-  檢查不接受）。切換時這些情況會阻擋前置步驟或切換後的 `stop-release`。網站
-  狀態依摘要的 `site_offline` 判斷（見下）。現行[辦公室入口](../guide/operations.md#office-edge-tls)
-  隨 native gateway 路由，不需要在 catalog 切換時重新綁定。
+  `teardown_network_shared`）。切換時這些情況讓切換前的步驟或切換後的
+  `stop-release` 失敗，網站狀態依摘要的 `site_offline` 判斷（見下）。
+  [辦公室 HTTPS 邊緣入口](../guide/operations.md#office-edge-tls)隨 native gateway 路由，
+  catalog 切換可沿用既有的邊緣設定。
 
 先將 `source_checkout` 設成路由中版本的 checkout 絕對路徑。編輯 service 時，
 把 `WorkingDirectory` 與 `ExecStart` 的範例路徑換成實際 checkout、產品設定與
@@ -409,8 +409,7 @@ python3 -I -S -B scripts/depositarai.py --config "$product_config" \
 ## 安裝排程
 
 範例在 `deploy/systemd/depositarai-visibility-check.{service,timer}.example`，
-使用固定的 operator source 與私有設定路徑，與[前端監測](FRONTEND_MONITORING.md)
-相同方式安裝成 user timer：
+使用固定的 operator source 與私有設定路徑安裝 user timer：
 
 ```sh
 install -d -m 700 "$HOME/.config/systemd/user"

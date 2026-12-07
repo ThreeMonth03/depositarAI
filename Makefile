@@ -6,7 +6,7 @@ help:
 	  'Private trial: make product-up-private CONFIG=/absolute/path/to/product.json' \
 	  'Product steps: make product-<command> CONFIG=/absolute/path/to/product.json' \
 	  'Start here: docs/guide/operations.md' \
-	  'Remote frontend: docs/SEARCH_WEBSITE.md' \
+	  'Website development: docs/SEARCH_WEBSITE.md' \
 	  'Checks: make lint | make test | make search-web-ci' \
 	  'Explicit Python formatting: make format'
 

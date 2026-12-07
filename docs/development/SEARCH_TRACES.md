@@ -59,7 +59,7 @@ catalog、金鑰及備份目錄分開。native BFF 將既有目錄以可寫 bind
 停止、切換或回退後需開始新搜尋。一般搜尋仍可透過共用 Redis 接續。
 停止 writer 後，使用下方的私有維護命令匯出或修剪紀錄。
 
-### 獨立 VM 前端
+### 獨立開發前端
 
 使用獨立前端的專用 env file，加入下列設定；路徑為合成範例：
 
@@ -82,7 +82,7 @@ wrapper 只讀專用 env file 的設定，不採外層 shell 的 `WEB_TRACE_*` �
 配置目錄時才加入 `compose.search-web.traces.yaml`，容器內固定掛載到
 `/var/lib/depositar/traces`。這是唯一新增的可寫 bind；容器根目錄、API key、選填 CA
 與其他輸入維持唯讀。移除 `WEB_TRACE_DIRECTORY` 即恢復關閉擷取的設定。
-設定驗證不啟停服務。獨立開發前端的映像更新見[網站服務設定](../SEARCH_WEBSITE.md#部署獨立-cpu-前端)。
+設定驗證不啟停服務；更新開發映像使用[獨立開發前端](../SEARCH_WEBSITE.md#開發用獨立-cpu-前端)的 `up`。
 新來源合併不代表現役服務已啟用。
 
 | env file 選項 | 預設值 | 預算 |
