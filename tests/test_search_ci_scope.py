@@ -1065,6 +1065,10 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
             "test_public_route_and_counters_follow_switch_and_rollback",
             "public_entry.test_anubis_identity.NativePublicKeepaliveTests."
             "test_mtls_upstream_pool_expires_before_five_second_boundary",
+            "public_entry.test_anubis_identity.NativePublicKeepaliveTests."
+            "test_only_edge_is_on_ingress_and_publishes_loopback",
+            "public_entry.test_anubis_identity.NativePublicKeepaliveTests."
+            "test_published_loopback_serves_readiness_and_large_assets",
             "public_entry.test_anubis_identity.NativePublicTraceTests."
             "test_only_private_listener_can_capture_a_consented_turn",
             "public_entry.test_anubis_identity.SSHReverseOfficeEdgeTests."

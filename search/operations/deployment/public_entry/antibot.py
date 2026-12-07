@@ -25,6 +25,7 @@ ASSET_ROOT = (
     Path(__file__).resolve().parents[4] / "deploy/config/public-entry/antibot"
 )
 NETWORK = "antibot-gateway"
+INGRESS = "public-ingress"
 
 
 def pinned_edge(subnet):
@@ -154,7 +155,10 @@ def render_antibot(config, *, uid=None, gid=None):
             "public-edge": {
                 **runtime,
                 "image": NGINX_BASE,
-                "networks": {NETWORK: {"ipv4_address": edge_address}},
+                "networks": {
+                    NETWORK: {"ipv4_address": edge_address},
+                    INGRESS: {"gw_priority": 1},
+                },
                 "entrypoint": ["nginx"],
                 "command": ["-g", "daemon off;"],
                 "cpus": 0.5,
@@ -238,7 +242,12 @@ def render_antibot(config, *, uid=None, gid=None):
                 },
             },
         },
-        "networks": {NETWORK: {"internal": True}},
+        # Docker can suppress published ports on an internal-only sandbox.
+        # The publishing bridge belongs solely to the edge.
+        "networks": {
+            NETWORK: {"internal": True},
+            INGRESS: {"driver": "bridge", "internal": False},
+        },
         "state_directories": ["antibot-data"],
         "entry_service": "public-edge",
         "apisix_overrides": {

@@ -51,6 +51,7 @@ fi
 shell_files=(
   scripts/search-ci.sh
   scripts/ci/install-compose.sh
+  scripts/ci/install-test-engine.sh
   scripts/ci/runtime-imports.sh
   scripts/ci/python-unused.sh
   scripts/ci/python-lint.sh

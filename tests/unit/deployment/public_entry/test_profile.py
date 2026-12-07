@@ -800,7 +800,10 @@ class PublicEntryTests(unittest.TestCase):
         compose = plan["compose"]
         self.assertEqual(
             compose["services"]["public-edge"]["networks"],
-            {"antibot-gateway": {"ipv4_address": "10.253.250.62"}},
+            {
+                "antibot-gateway": {"ipv4_address": "10.253.250.62"},
+                "public-ingress": {"gw_priority": 1},
+            },
         )
         self.assertEqual(
             compose["networks"]["antibot-gateway"]["ipam"]["config"],

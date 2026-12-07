@@ -16,6 +16,7 @@ from urllib.error import HTTPError
 
 from search.operations.deployment.public_entry.antibot import (
     ANUBIS_IMAGE,
+    INGRESS,
     NETWORK,
     render_antibot,
 )
@@ -62,8 +63,18 @@ class AntibotTests(unittest.TestCase):
         self,
     ):
         plan = self.plan()
-        self.assertEqual(plan["networks"], {NETWORK: {"internal": True}})
-        ports = plan["services"]["public-edge"]["ports"]
+        self.assertEqual(
+            plan["networks"],
+            {
+                NETWORK: {"internal": True},
+                INGRESS: {"driver": "bridge", "internal": False},
+            },
+        )
+        edge = plan["services"]["public-edge"]
+        self.assertEqual(edge["networks"][INGRESS], {"gw_priority": 1})
+        self.assertEqual(plan["services"]["antibot"]["networks"], [NETWORK])
+        self.assertNotIn(INGRESS, plan["apisix_overrides"]["add_networks"])
+        ports = edge["ports"]
         self.assertEqual(ports[0]["host_ip"], "127.0.0.1")
         self.assertEqual(ports[0]["published"], "18084")
         self.assertNotIn("ports", plan["services"]["antibot"])

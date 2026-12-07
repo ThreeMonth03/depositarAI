@@ -8,7 +8,7 @@ import json
 import os
 from pathlib import Path
 import re
-from socket import socket
+from socket import create_connection, socket
 import ssl
 import tempfile
 from threading import Event
@@ -19,7 +19,8 @@ from urllib.parse import urlsplit
 
 from search.operations.config import native_gateway_network
 from search.operations.deployment import composition, edge_tls_config, tls
-from search.operations.deployment.public_entry import preflight
+from search.operations.deployment.public_entry import preflight, updates
+from search.operations.deployment.public_entry.antibot import INGRESS
 from search.operations.deployment.public_entry.profile import (
     validate_public_entry_config,
     write_public_entry,
@@ -36,6 +37,7 @@ from tests.integration.public_entry.office_edge_fixture import (
 )
 from tests.integration.public_entry.gateway_switch_fixture import (
     GatewaySwitchFixture,
+    _port,
 )
 
 
@@ -74,7 +76,7 @@ def _anonymous_profile(root, networks, overrides):
         "network_subnets": {
             name: network["ipam"]["config"][0]["subnet"]
             for name, network in networks.items()
-            if name not in (*CLIENT_NETWORKS, "native")
+            if name not in (*CLIENT_NETWORKS, "native", "release")
         },
         **overrides,
     }
@@ -134,6 +136,7 @@ def _fixture_services(root):
 
 class AnubisRuntimeFixture(runtime_fixture.PublicEntryRuntimeFixture):
     antibot = True
+    publish_entry = False
 
     @classmethod
     def profile_overrides(cls, _root):
@@ -173,7 +176,10 @@ class AnubisRuntimeFixture(runtime_fixture.PublicEntryRuntimeFixture):
         services.update(_fixture_services(root))
         cls.configure_website(root, services)
         edge = services["public-edge"]
-        edge.pop("ports")
+        if not cls.publish_entry:
+            edge.pop("ports")
+            edge["networks"].pop(INGRESS, None)
+            cls.composition["networks"].pop(INGRESS, None)
         # Separate client networks let the probe use two real source addresses.
         for name in CLIENT_NETWORKS:
             cls.composition["networks"][name] = networks[name]
@@ -245,7 +251,7 @@ class NativePublicGatewayFixture(AnubisRuntimeFixture):
     @classmethod
     def client_networks(cls):
         networks = cls.networks(
-            extra=(*CLIENT_NETWORKS, "native"),
+            extra=(*CLIENT_NETWORKS, "native", "release"),
             default_pool="10.253.0.0/16",
             allocation_prefix=24,
         )
@@ -253,6 +259,7 @@ class NativePublicGatewayFixture(AnubisRuntimeFixture):
             networks["native"]["ipam"]["config"][0]["subnet"]
         )
         cls.subnet = str(next(reserved.subnets(new_prefix=29)))
+        cls.release_subnet = networks["release"]["ipam"]["config"][0]["subnet"]
         return networks
 
     @classmethod
@@ -292,7 +299,15 @@ class NativePublicGatewayFixture(AnubisRuntimeFixture):
             ),
         )
         cls.command(
-            ["docker", "network", "create", "--internal", cls.gateway.network]
+            [
+                "docker",
+                "network",
+                "create",
+                "--internal",
+                "--subnet",
+                cls.release_subnet,
+                cls.gateway.network,
+            ]
         )
         cls.addClassCleanup(
             cls.command, ["docker", "network", "rm", cls.gateway.network]
@@ -530,6 +545,12 @@ class NativePublicTraceTests(NativePublicGatewayFixture):
 
 
 class NativePublicKeepaliveTests(NativePublicGatewayFixture):
+    publish_entry = True
+
+    @classmethod
+    def profile_overrides(cls, root):
+        return {**super().profile_overrides(root), "loopback_port": _port()}
+
     @classmethod
     def configure_website(cls, root, services):
         render_route = composition._route_text
@@ -552,6 +573,126 @@ class NativePublicKeepaliveTests(NativePublicGatewayFixture):
 
     def test_mtls_upstream_pool_expires_before_five_second_boundary(self):
         self.public_probe("mtls-keepalive")
+
+    def test_published_loopback_serves_readiness_and_large_assets(self):
+        authority = urlsplit(self.profile.public_origin).netloc
+        with closing(
+            HTTPConnection("127.0.0.1", self.profile.loopback_port, timeout=5)
+        ) as connection:
+            connection.request("GET", "/healthz", headers={"Host": authority})
+            with connection.getresponse() as response:
+                self.assertEqual(response.status, 200)
+                self.assertEqual(json.load(response), {"status": "ok"})
+            connection.request("GET", "/", headers={"Host": authority})
+            with connection.getresponse() as response:
+                self.assertEqual(response.status, 200)
+                assets = updates._homepage_assets(response.read())
+            sizes = []
+            for path in assets:
+                if path.endswith(".js"):
+                    connection.request(
+                        "GET", path, headers={"Host": authority}
+                    )
+                    with connection.getresponse() as response:
+                        self.assertEqual(response.status, 200)
+                        sizes.append(
+                            len(response.read(updates.DOCUMENT_LIMIT + 1))
+                        )
+                    connection.close()
+        self.assertIn(updates.DOCUMENT_LIMIT + 1, sizes)
+        updates._smoke(self.profile)
+
+    def test_only_edge_is_on_ingress_and_publishes_loopback(self):
+        roles = (
+            "public-edge",
+            "public-entry",
+            "quota-redis",
+            "antibot",
+            "release-a",
+            "release-b",
+        )
+        rows = {}
+        for role in roles:
+            identifier = self.compose("ps", "--quiet", role).stdout.strip()
+            rows[role] = json.loads(
+                self.command(["docker", "inspect", identifier]).stdout
+            )[0]
+        edge = rows.pop("public-edge")
+        ingress = self.project + "_" + INGRESS
+        settings = edge["NetworkSettings"]
+        self.assertEqual(
+            set(settings["Networks"]),
+            {
+                ingress,
+                *(
+                    self.project + "_" + name
+                    for name in ("antibot-gateway", *CLIENT_NETWORKS)
+                ),
+            },
+        )
+        expected = {
+            "8080/tcp": [
+                {
+                    "HostIp": "127.0.0.1",
+                    "HostPort": str(self.profile.loopback_port),
+                }
+            ]
+        }
+        self.assertEqual(
+            {
+                port: bindings
+                for port, bindings in settings["Ports"].items()
+                if bindings
+            },
+            expected,
+        )
+        bridge = json.loads(
+            self.command(["docker", "network", "inspect", ingress]).stdout
+        )[0]
+        self.assertFalse(bridge["Internal"])
+        self.assertEqual(bridge["Driver"], "bridge")
+        self.assertEqual(set(bridge["Containers"]), {edge["Id"]})
+        expected_networks = {
+            "public-entry": {
+                self.gateway.ingress,
+                *(
+                    self.project + "_" + name
+                    for name in (
+                        "antibot-gateway",
+                        "website",
+                        "quota",
+                        "outbound",
+                    )
+                ),
+            },
+            "quota-redis": {self.project + "_quota"},
+            "antibot": set(),
+            "release-a": {self.gateway.network},
+            "release-b": {self.gateway.network},
+        }
+        for role, row in rows.items():
+            with self.subTest(role=role):
+                self.assertTrue(row["State"]["Running"])
+                self.assertEqual(
+                    set(row["NetworkSettings"]["Networks"]),
+                    expected_networks[role],
+                )
+                self.assertFalse(
+                    any((row["NetworkSettings"]["Ports"] or {}).values())
+                )
+                self.assertFalse(row["HostConfig"]["PortBindings"])
+        self.assertEqual(
+            rows["antibot"]["HostConfig"]["NetworkMode"],
+            "container:" + edge["Id"],
+        )
+        address = settings["Networks"][ingress]["IPAddress"]
+        for port in (8923, 9090):
+            with (
+                self.subTest(port=port),
+                self.assertRaises(ConnectionRefusedError),
+            ):
+                with create_connection((address, port), timeout=2):
+                    self.fail("Anubis listener exposed on ingress")
 
 
 class SSHReverseOfficeEdgeTests(NativePublicGatewayFixture):

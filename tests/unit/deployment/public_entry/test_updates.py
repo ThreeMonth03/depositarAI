@@ -2,6 +2,7 @@
 quotas/backend.
 """
 
+import errno
 import fcntl
 import hashlib
 import json
@@ -14,7 +15,11 @@ import unittest
 from unittest.mock import patch
 
 from search.operations.deployment import tls
-from search.operations.deployment.public_entry import host, updates
+from search.operations.deployment.public_entry import (
+    diagnostics,
+    host,
+    updates,
+)
 from search.operations.shared import private_io
 from tests.unit.deployment.public_entry import (
     test_preflight as preflight_fixture,
@@ -54,7 +59,11 @@ class ComposeRunner:
         config = json.loads(path.read_text())
         command = argv[argv.index("-f") + 2 :]
         if command[0] == "ps":
-            return SimpleNamespace(stdout=b"[]", stderr=b"", returncode=0)
+            return SimpleNamespace(
+                stdout=b"" if "--quiet" in argv else b"[]",
+                stderr=b"",
+                returncode=0,
+            )
         if command[0] == "stop":
             self.entrance = False
         if command[0] == "up" and command[-1] == "quota-redis":
@@ -449,7 +458,9 @@ class PublicEntryUpdatesTests(unittest.TestCase):
         self.assertFalse((self.base / "pending.json").exists())
         self.assertEqual(sentinel.read_text(), "keep")
         redis_commands = [
-            call for call in self.runner.commands if call[-1] == "quota-redis"
+            call
+            for call in self.runner.commands
+            if call[-1] == "quota-redis" and "up" in call
         ]
         self.assertEqual(len(redis_commands), 2)
         self.assertTrue(
@@ -633,7 +644,9 @@ class PublicEntryUpdatesTests(unittest.TestCase):
         )
         self.assertEqual(sentinel.read_text(), "keep")
         redis_commands = [
-            call for call in self.runner.commands if call[-1] == "quota-redis"
+            call
+            for call in self.runner.commands
+            if call[-1] == "quota-redis" and "up" in call
         ]
         self.assertEqual(len(redis_commands), 2)
         self.assertTrue(
@@ -650,7 +663,10 @@ class PublicEntryUpdatesTests(unittest.TestCase):
 
         def response(body, mime):
             return SimpleNamespace(
-                status=200, read=lambda _limit: body, getheader=lambda *_: mime
+                status=200,
+                read=lambda limit: body[:limit],
+                getheader=lambda *_: mime,
+                close=lambda: None,
             )
 
         replies = [
@@ -662,7 +678,7 @@ class PublicEntryUpdatesTests(unittest.TestCase):
                 "text/html",
             ),
             response(b"body{}", "text/css"),
-            response(b"console.log(1)", "application/javascript"),
+            response(b" " * 300_000, "application/javascript"),
         ]
         with patch.object(updates.http.client, "HTTPConnection") as factory:
             connection = factory.return_value
@@ -683,14 +699,377 @@ class PublicEntryUpdatesTests(unittest.TestCase):
                     for call in connection.request.call_args_list
                 )
             )
-            connection.close.assert_called_once()
+            self.assertEqual(connection.close.call_count, 4)
         with patch.object(updates.http.client, "HTTPConnection") as factory:
             factory.return_value.getresponse.return_value = SimpleNamespace(
-                status=302, read=lambda _: b""
+                status=302, close=lambda: None
             )
             with self.assertRaisesRegex(ValueError, "http_acceptance_failed"):
                 updates._smoke(config)
             self.assertEqual(factory.return_value.request.call_count, 1)
+
+
+class ReadinessFailureTests(unittest.TestCase):
+    def test_http_transport_failures(self):
+        for error, check in (
+            (ConnectionRefusedError(), "connection_refused"),
+            (updates.SocketTimeout(), "timeout"),
+            (
+                updates.http.client.BadStatusLine("fixture data"),
+                "http_transport",
+            ),
+        ):
+            with self.subTest(check=check):
+                with patch.object(
+                    updates.http.client, "HTTPConnection"
+                ) as factory:
+                    factory.return_value.getresponse.side_effect = error
+                    with self.assertRaises(
+                        diagnostics.ReadinessError
+                    ) as caught:
+                        updates._http_check(
+                            factory.return_value,
+                            "public.test",
+                            "/healthz",
+                            "health",
+                        )
+                self.assertEqual(
+                    caught.exception.details(),
+                    {"probe": "health", "check": check, "http_status": None},
+                )
+
+    def test_rejected_content_has_fixed_check_and_bounded_reads(self):
+        oversized = b"x" * (updates.DOCUMENT_LIMIT + 1)
+        for probe, body, mime, check, bound in (
+            (
+                "health",
+                oversized,
+                "application/json",
+                "body_limit",
+                len(oversized),
+            ),
+            ("homepage", oversized, "text/html", "body_limit", len(oversized)),
+            ("js", b"", "application/javascript", "asset_empty", 1),
+            (
+                "css",
+                b"fixture",
+                "text/html; value=private",
+                "asset_mime",
+                None,
+            ),
+        ):
+            with self.subTest(probe=probe, check=check):
+                reader = unittest.mock.Mock(return_value=body)
+                response = SimpleNamespace(
+                    status=200, read=reader, getheader=lambda *_: mime
+                )
+                with self.assertRaises(diagnostics.ReadinessError) as caught:
+                    updates._read_probe(response, probe)
+                self.assertEqual(
+                    caught.exception.details(),
+                    {"probe": probe, "check": check, "http_status": 200},
+                )
+                if bound is None:
+                    reader.assert_not_called()
+                else:
+                    reader.assert_called_once_with(bound)
+
+    def test_health_and_homepage_must_have_the_expected_shape(self):
+        for check, validate, body in (
+            ("health_json", updates._verify_health, b'{"status":"error"}'),
+            ("health_json", updates._verify_health, b"not JSON"),
+            ("root_missing", updates._homepage_assets, b"<html>"),
+            (
+                "assets_missing",
+                updates._homepage_assets,
+                b'<div id="root"></div>',
+            ),
+        ):
+            with (
+                self.subTest(check=check),
+                self.assertRaises(diagnostics.ReadinessError) as caught,
+            ):
+                validate(body)
+            self.assertEqual(caught.exception.details()["check"], check)
+
+
+class DeploymentFailureTests(unittest.TestCase):
+    roles = (
+        "quota-redis",
+        "public-web",
+        "public-frontend",
+        "antibot",
+        "public-edge",
+        "public-entry",
+    )
+    generation = "a" * 64
+    private_text = "fixture-cookie-and-token-content"
+    health_time_utc = "2026-12-07T12:00:00.123000+00:00"
+    cases = (
+        (
+            "stop_entrance",
+            "entrance_stop_failed",
+            ("public-edge", "public-entry"),
+        ),
+        ("start_redis", "compose_timeout", ("quota-redis",)),
+        (
+            "start_website",
+            "service_unhealthy",
+            ("public-web", "public-frontend"),
+        ),
+        (
+            "verify_website_backend",
+            "backend_recheck_failed",
+            ("public-web", "public-frontend"),
+        ),
+        ("start_edge", "service_start_failed", ("antibot", "public-edge")),
+        ("start_gateway", "service_start_failed", ("public-entry",)),
+        ("readiness", "readiness_failed", ("public-edge",)),
+        ("verify_snapshot", "integrity_recheck_failed", tuple(sorted(roles))),
+        ("write_active", "active_write_failed", ()),
+        ("remove_pending", "pending_remove_failed", ()),
+    )
+
+    def snapshot(self, root):
+        return {
+            "schema_version": 1,
+            "generation": self.generation,
+            "compose_file": str(root / "compose.json"),
+            "compose": {
+                "name": "entry-test",
+                "services": {
+                    role: {
+                        "ports": [
+                            {
+                                "target": 8080,
+                                "published": "18084",
+                                "host_ip": "127.0.0.1",
+                                "protocol": "tcp",
+                            }
+                        ]
+                        if role == "public-edge"
+                        else [],
+                    }
+                    for role in self.roles
+                },
+            },
+            "revision": "b" * 40,
+            "web_image": NEW,
+            "web_nginx_image": NEW_FRONT,
+        }
+
+    def inspect_rows(self, ids):
+        rows = [
+            {
+                "id": identifier,
+                "project": "entry-test",
+                "role": role,
+                "state": "running",
+                "exit_code": 0,
+                "health": "unhealthy"
+                if role == "public-frontend"
+                else "healthy",
+                "health_checks": [
+                    {
+                        "exit_code": 7,
+                        "finished_at_utc": "2026-12-07T12:00:00.123Z",
+                        "output": self.private_text,
+                    }
+                ],
+                "ports": {"8080/tcp": None} if role == "public-edge" else None,
+            }
+            for role, identifier in ids.items()
+        ]
+        return b"\n".join(json.dumps(row).encode() for row in rows)
+
+    def runner(self, root, stage, affected, *, cleanup_fails=False):
+        ids = {
+            role: str(index + 1) * 64 for index, role in enumerate(self.roles)
+        }
+        observed = []
+        start_roles = affected if stage.startswith("start_") else ()
+
+        def run(argv, **_kwargs):
+            if argv[1] == "inspect":
+                self.assertNotIn(".Output", argv[3])
+                return SimpleNamespace(
+                    stdout=self.inspect_rows(ids), stderr=b"", returncode=0
+                )
+            action = argv[argv.index("-f") + 2]
+            if action == "ps":
+                return SimpleNamespace(
+                    stdout="\n".join(ids.values()).encode(),
+                    stderr=b"",
+                    returncode=0,
+                )
+            if action == "rm":
+                if cleanup_fails:
+                    raise subprocess.CalledProcessError(
+                        5, argv, stderr=self.private_text
+                    )
+                self.assertEqual(
+                    set(argv[-len(self.roles) :]), set(self.roles)
+                )
+                ids.clear()
+            if action == "up" and start_roles == tuple(argv[-len(affected) :]):
+                if stage == "start_redis":
+                    raise subprocess.TimeoutExpired(
+                        argv, 180, output=self.private_text
+                    )
+                raise subprocess.CalledProcessError(
+                    17, argv, output=self.private_text
+                )
+            if action == "stop":
+                self.observe_stop(root, stage, observed, argv)
+            return SimpleNamespace(stdout=b"", stderr=b"", returncode=0)
+
+        return run
+
+    def observe_stop(self, root, stage, observed, argv):
+        observed.append("stop")
+        if len(observed) == 2:
+            before = json.loads((root / "last-failure.json").read_text())
+            self.assertEqual(before["cleanup"], {"status": "pending"})
+            self.assertEqual(before["failed_stage"], stage)
+            edge = before["services_before_cleanup"]["public-edge"]
+            self.assertEqual(edge["port_mapping"], "missing")
+        elif stage == "stop_entrance":
+            raise subprocess.CalledProcessError(
+                17, argv, stderr=self.private_text
+            )
+
+    def deploy(self, root, stage, services, *, cleanup_fails=False):
+        original_write = updates._write
+
+        def write(directory, name, value):
+            if stage == "write_active" and name == "active.json":
+                raise PermissionError(errno.EACCES, self.private_text)
+            return original_write(directory, name, value)
+
+        def failure_on_second(failed_stage, error):
+            return [None, error if stage == failed_stage else None]
+
+        readiness = diagnostics.ReadinessError("health", "connection_refused")
+        with (
+            patch.object(
+                updates,
+                "_verify",
+                side_effect=failure_on_second(
+                    "verify_snapshot",
+                    updates.PublicEntryUpdateError(
+                        "public_entry_material_changed"
+                    ),
+                ),
+            ),
+            patch.object(updates, "_save_snapshot"),
+            patch.object(updates, "_write", side_effect=write),
+            patch.object(
+                updates,
+                "_remove",
+                wraps=updates._remove,
+                side_effect=PermissionError(errno.EACCES, self.private_text)
+                if stage == "remove_pending"
+                else None,
+            ),
+            patch.object(
+                updates.preflight,
+                "verify_bound_backend",
+                side_effect=failure_on_second(
+                    "verify_website_backend",
+                    updates.preflight.PublicEntryPreflightError(
+                        "public_entry_backend_key_changed"
+                    ),
+                ),
+            ),
+        ):
+            return updates._deploy(
+                None,
+                root,
+                self.snapshot(root),
+                None,
+                self.runner(
+                    root, stage, services, cleanup_fails=cleanup_fails
+                ),
+                None,
+                lambda _: self.smoke(stage, readiness),
+                bootstrap=True,
+            )
+
+    def smoke(self, stage, error):
+        if stage == "readiness":
+            raise error
+
+    def test_each_deployment_failure_is_recorded_before_cleanup(self):
+        for stage, reason, affected in self.cases:
+            with (
+                self.subTest(stage=stage),
+                tempfile.TemporaryDirectory() as tmp,
+            ):
+                root = Path(tmp)
+                report = self.deploy(root, stage, affected)
+                saved = json.loads((root / "last-failure.json").read_text())
+                self.assertEqual(report["status"], "deployment_failed")
+                self.assertEqual(report["failed_stage"], stage)
+                self.assertEqual(
+                    saved["reason_code"], "public_entry_" + reason
+                )
+                self.assertEqual(saved["affected_services"], list(affected))
+                self.assertEqual(
+                    saved["candidate_generation"], self.generation
+                )
+                self.assertEqual(saved["cleanup"]["remove"], "succeeded")
+                self.assertEqual(saved["cleanup"]["status"], "complete")
+                self.assertEqual(
+                    set(saved["cleanup"]["services"].values()), {"absent"}
+                )
+                self.assertEqual(saved["cleanup"]["still_running"], [])
+                rows = saved["services_before_cleanup"]
+                self.assertEqual(
+                    rows["public-edge"]["health_checks"],
+                    [
+                        {
+                            "exit_code": 7,
+                            "finished_at_utc": self.health_time_utc,
+                        }
+                    ],
+                )
+                self.assertEqual(
+                    rows["public-frontend"]["health"], "unhealthy"
+                )
+                self.assertGreaterEqual(saved["elapsed_ms"], 0)
+                self.assertNotIn(self.private_text, json.dumps(report))
+                self.assertEqual(
+                    saved["active_record"],
+                    "candidate" if stage == "remove_pending" else "absent",
+                )
+                self.assertEqual(saved["pending_record"], "candidate")
+                self.assertEqual(report["failure_receipt"], "complete")
+
+    def test_cleanup_failure_keeps_the_original_reason(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            report = self.deploy(
+                Path(tmp), "readiness", ("public-edge",), cleanup_fails=True
+            )
+        self.assertEqual(
+            report["reason_code"], "public_entry_readiness_failed"
+        )
+        self.assertEqual(
+            report["failure"],
+            {
+                "probe": "health",
+                "check": "connection_refused",
+                "http_status": None,
+            },
+        )
+        self.assertEqual(report["cleanup"]["remove"], "failed")
+        self.assertEqual(
+            report["cleanup"]["remove_failure"],
+            {"exit_code": 5, "timed_out": False},
+        )
+        self.assertEqual(
+            report["cleanup"]["still_running"], sorted(self.roles)
+        )
+        self.assertNotIn(self.private_text, json.dumps(report))
 
 
 class StandaloneGuestArchiveTests(unittest.TestCase):

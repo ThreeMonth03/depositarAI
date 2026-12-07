@@ -840,9 +840,9 @@ gateway 的共用網路連線。保留入口設定、Compose 封存、憑證、�
 
 #### Gateway 啟用後恢復入口與 HTTPS
 
-`activate-gateway` 或 `recover-runtime` 成功且私有 loopback 驗證通過後，從目標版本的
-checkout 用原入口設定重啟已封存的入口。同一份入口設定須仍由目標產品設定的
-`native_public_entry` 引用。輪替入口憑證時使用[憑證輪替流程](#rotate-native-entry-tls)。
+`activate-gateway` 或 `recover-runtime` 成功且私有 loopback 驗證通過後，使用準備入口
+封存的 checkout 和原入口設定重啟。目標產品設定的 `native_public_entry` 須引用
+同一份入口設定。輪替入口憑證時使用[憑證輪替流程](#rotate-native-entry-tls)。
 
 ```sh
 python3 scripts/depositarai.py up-public-entry \
@@ -860,8 +860,38 @@ public_origin=$(jq -er '.public_origin | strings' "$entry_config") &&
 ```
 
 使用瀏覽器經由同一 HTTPS origin 驗證首頁載入、訪客搜尋、追問及重設，再從兩個來源
-確認各自的配額。若入口啟動或 HTTPS 驗收失敗，
-停用外層轉送並查明失敗原因。
+確認各自的配額。若入口啟動或 HTTPS 驗收失敗，先停用外層轉送。
+
+`deployment_failed` 會在清理前把階段、原因代碼、受影響服務、容器狀態、
+發布埠檢查和最近最多五次健康檢查的時間與退出碼寫入私人
+`public-entry/last-failure.json`。探測失敗會標明健康頁、首頁、JS 或 CSS 的檢查項目
+及已收到的 HTTP 狀態碼。首頁與健康頁有 256 KiB 讀取上限，JS 與 CSS 核對 MIME
+並讀一個位元組確認資源非空。收據只保留固定欄位，包括清理結果和入口指標狀態。
+首次啟用失敗會移除入口容器，保留 Redis 和 Anubis 的資料目錄供重試。
+更新失敗會關閉入口並移除本次嘗試啟動的服務，已運行的 Redis 保留供明確回退。
+`failure_receipt` 為 `before_cleanup` 表示清理前收據已保存，`unavailable` 表示應
+從本次 CLI 回傳讀取診斷。若清理結果是 `failed` 或 `unverified`，確認專案容器狀態
+後再重試。
+
+#### 更換只接 internal 網路的入口封存
+
+目前入口由邊緣 Nginx 使用專用 `public-ingress` bridge 發布 `127.0.0.1`。
+APISIX、Redis 和網站容器維持原網路，native Anubis 的 HTTP 和 metrics 在邊緣
+容器的 loopback。辦公室 origin 繼續使用原本的 mTLS link 和固定信任來源。
+
+Docker Engine 29 可能不發布只接 internal 網路的入口埠。若入口封存的
+`public-edge` 缺少 `public-ingress`，安排一次入口維護。停用外層轉送，使用
+該入口封存的 Compose 執行 `down --timeout 10` 並確認專案已無容器。如果首次啟用
+失敗而只有 `pending.json`，使用其 `candidate` 選擇
+`public-entry/versions/<generation>/compose.json`。保留整份原封存，再依
+[保留狀態流程](#retire-legacy-public-entry)從支援新 bridge 的 checkout 重新準備入口，
+沿用設定、金鑰和資料，使用 `--reuse-stopped-state` 啟動後驗證。
+
+新 bridge 會產生新的入口 Compose 封存。同一 native 入口契約的 release 可維持
+這個入口運行並用 `switch-gateway` 雙向切換，包含相容的較舊 release。若停機回退至
+同契約的 release，使用支援新 bridge 的 checkout 恢復這份入口封存。回退到不同的
+native 或 mTLS 契約時，依[停機回退順序](#rollback-office-edge-tls)選擇相容的入口封存。
+首啟就無法發布埠的舊 Compose 封存在 Docker Engine 29 上仍需重新準備。
 
 <a id="first-native-public-entry"></a>
 
