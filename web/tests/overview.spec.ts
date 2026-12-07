@@ -1,4 +1,4 @@
-import { guestAccess, privateAccess, userAccess } from "./access-fixture";
+import { anonymousAccess, privateAccess } from "./access-fixture";
 import { expect, test } from "@playwright/test";
 import type { Page, Route } from "@playwright/test";
 
@@ -104,7 +104,7 @@ function busyOverview(route: Route) {
 }
 
 // Overviews never count toward public quota, so every mode retries them.
-for (const access of [privateAccess, guestAccess, userAccess])
+for (const access of [privateAccess, anonymousAccess])
   test(`${access.principal.kind} access: a busy overview is retried automatically`, async ({
     page,
   }) => {
@@ -131,7 +131,7 @@ test("a public overview that stays busy can be retried by hand", async ({
 }) => {
   let calls = 0;
   await page.route("**/api/access", (route) =>
-    route.fulfill({ json: guestAccess }),
+    route.fulfill({ json: anonymousAccess }),
   );
   await page.route("**/api/overview", (route) =>
     ++calls > 4 ? route.continue() : busyOverview(route),

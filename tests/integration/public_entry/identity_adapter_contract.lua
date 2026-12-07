@@ -1,7 +1,7 @@
 -- Execute the real adapter and response plugin with the pinned OpenResty runtime.
 -- Guest cookies live in a recording store here; their real encryption, the
 -- edge's challenge check and nginx's client address are exercised by the
--- challenge-edge test, and HTTP/OIDC by the full Compose fixture.
+-- challenge-edge test, and HTTP by the full Compose fixture.
 local real_ngx = ngx
 local json = require("cjson.safe")
 -- Load the real network and HMAC libraries before ngx is narrowed below.
@@ -48,67 +48,9 @@ _G.ngx = setmetatable({
 }, {__index = real_ngx})
 local identity = dofile("/source/search/operations/deployment/public_entry/identity.lua")
 local response = dofile("/source/search/operations/deployment/public_entry/quota_response.lua")
-local options = {
-    access_mode = "mixed",
-    issuer = "https://identity.example.org", client_id = "test-client",
-    bucket = string.rep("a", 64), quota_per_guest = 3, quota_per_account = 10,
-    quota_guest_pool = 20, quota_user_pool = 80, guest_lifetime_seconds = 86400,
-    windows = {Individual = 86400, Pool = 86400, Global = 86400, Session = 3600},
-}
-local function claims(value)
-    return real_ngx.encode_base64(assert(json.encode(value)))
-end
-local function call(value, had_cookie)
-    headers = value and {["x-id-token"] = value} or {}
-    local ctx = {var = {remote_addr = "192.0.2.1"}, depositar_had_login_cookie = had_cookie,
-        depositar_authorization = "Bearer fixture-search-token"}
-    return identity.handler(options)(nil, ctx)
-end
-assert(call(claims({iss = options.issuer, aud = options.client_id, sub = "alice"})) == nil)
-assert(headers["x-depositar-principal-kind"] == "user")
-assert(headers["x-depositar-access-mode"] == "mixed")
-assert(#headers["x-depositar-subject"] == 64)
-assert(headers["x-depositar-turn-limit"] == "10")
-assert(headers["x-depositar-quota-pool-limit"] == "80")
-assert(headers["x-depositar-client-network"] == "192.0.2.0/24")
--- Only the guest-only mode counts by network.
-assert(headers["x-depositar-network-key"] == nil)
-assert(headers["authorization"] == "Bearer fixture-search-token")
-assert(headers["x-id-token"] == nil and headers["cookie"] == nil)
-assert(tonumber(headers["x-depositar-individual-ttl"]) >= 1)
-assert(tonumber(headers["x-depositar-individual-ttl"]) <= 86400)
-local alice = headers["x-depositar-subject"]
--- Every tier uses the same epoch and expires at the next aligned boundary.
-for _, case in ipairs({
-    {86399, "0", "1", "23", "1"},
-    {86400, "1", "86400", "24", "3600"},
-}) do
-    ngx.time = function() return case[1] end
-    assert(call(claims({iss = options.issuer, aud = options.client_id, sub = "alice"})) == nil)
-    for _, rule in ipairs({"individual", "pool", "global"}) do
-        assert(headers["x-depositar-" .. rule .. "-period"] == case[2])
-        assert(headers["x-depositar-" .. rule .. "-ttl"] == case[3])
-    end
-    assert(headers["x-depositar-session-period"] == case[4])
-    assert(headers["x-depositar-session-ttl"] == case[5])
-end
-ngx.time = real_ngx.time
-assert(call(claims({iss = options.issuer, aud = {options.client_id, "other"},
-    azp = options.client_id, sub = "alice"})) == nil)
-assert(headers["x-depositar-subject"] == alice)
-for _, invalid in ipairs({
-    "not-base64", claims({iss = "other", aud = options.client_id, sub = "alice"}),
-    claims({iss = options.issuer, aud = "other", sub = "alice"}),
-    claims({iss = options.issuer, aud = {options.client_id, "other"}, sub = "alice"}),
-    claims({iss = options.issuer, aud = options.client_id, sub = "bad\nsubject"}),
-}) do assert(call(invalid) == 401) end
-assert(call(nil, true) == 401) -- expired login cannot become a guest
-options.access_mode = "login_required"
-assert(call(nil, false) == 401)
-
 -- The guest-only mode: a new identity only from a challenge the edge verified.
 local anonymous = {
-    access_mode = "anonymous", bucket = string.rep("a", 64),
+    bucket = string.rep("a", 64),
     quota_per_guest = 20, guest_lifetime_seconds = 86400,
     windows = {Individual = 3600, Network = 3600, Global = 600, Session = 3600},
     internal_networks = {"10.253.250.49/32", "10.253.250.0/28", "fd00:1:2::/48"},
@@ -119,7 +61,7 @@ local pass_b = "eyJhbGciOiJFZERTQSJ9.eyJjaGFsbGVuZ2UiOiJiIn0"
 local function guest(challenge, remote, sent)
     headers = sent or {}
     local ctx = {var = {remote_addr = remote or "203.0.113.9"},
-        depositar_challenge = challenge}
+        depositar_challenge = challenge, depositar_authorization = "Bearer fixture-search-token"}
     return identity.handler(anonymous)(nil, ctx)
 end
 local function denied(challenge)
@@ -138,7 +80,9 @@ for _, malformed in ipairs({"", "a", "a.b.c", "a b.c", "a.b;c", "\"a.b\"",
     denied(malformed)
 end
 assert(jar == nil)
-assert(guest(pass_a) == nil)
+assert(guest(pass_a, nil, {["x-id-token"] = "untrusted", cookie = "fixture"}) == nil)
+assert(headers["authorization"] == "Bearer fixture-search-token")
+assert(headers["x-id-token"] == nil and headers["cookie"] == nil)
 local first = headers["x-depositar-subject"]
 assert(#first == 64 and saves == 1)
 -- The identity is keyed by its own derivation of the guest secret, never by
@@ -248,7 +192,7 @@ local function filtered(prefix, kind, body, reset, chunk_size, others, conf)
     end
     assert(ngx.header["Retry-After"] == "2")
     -- Shared counts never reach the browser; its own count and resets do.
-    for _, shared in ipairs({"Global", "Pool", "Network"}) do
+    for _, shared in ipairs({"Global", "Network"}) do
         assert(ngx.header["X-" .. shared .. "-RateLimit-Remaining"] == nil, shared)
     end
     assert(ngx.header["X-" .. prefix .. "-RateLimit-Reset"] == (reset or 12.2))
@@ -257,9 +201,6 @@ end
 local native = '{"error":{"code":"quota_exceeded"}}'
 for _, case in ipairs({
     {"Individual", "guest", "guest_quota_exceeded"},
-    {"Individual", "user", "user_quota_exceeded"},
-    {"Pool", "guest", "pool_quota_exceeded"},
-    {"Pool", "user", "pool_quota_exceeded"},
     -- A source network's allowance is shared like a pool.
     {"Network", "guest", "pool_quota_exceeded",
         {["X-Individual-RateLimit-Remaining"] = 5}},
@@ -277,7 +218,7 @@ for _, original in ipairs({
 }) do assert(filtered("Global", "guest", original, 10, 17) == original) end
 assert(filtered("Individual", "invalid", native) == native)
 assert(ngx.header["X-Individual-RateLimit-Remaining"] == 0)
--- Session creation and the login-only mode keep the native body.
+-- Session creation keeps the native body.
 assert(filtered("Global", "guest", native, 10, 7, nil, {translate = false}) == native)
 -- An admitted request hides shared counts too.
 ngx.status, ngx.header = 200, {["X-Global-RateLimit-Remaining"] = 41,

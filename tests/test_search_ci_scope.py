@@ -1074,24 +1074,24 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
             "public_entry.test_antibot_runtime.AntibotRuntimeTests."
             "test_real_challenge_gate_keeps_json_and_post_boundaries_across_restart",
             "public_entry.test_antibot_gateway.AntibotGatewayTests."
-            "test_guest_and_oidc_challenges_preserve_durable_quotas",
+            "test_guest_challenges_preserve_durable_quotas",
             "public_entry.test_antibot_gateway.AntibotSessionManagementTests."
             "test_session_management_keeps_identity_and_quota_boundaries",
             "public_entry.test_runtime.PublicEntryConcurrencyTests."
-            "test_authenticated_bursts_keep_account_global_and_session_caps",
-            "public_entry.test_runtime.PublicEntryMixedAccessTests."
-            "test_guest_identity_pool_reservation_login_and_durable_quotas",
-            "public_entry.test_runtime.PublicEntryMixedConcurrencyTests."
-            "test_parallel_guests_cannot_consume_reserved_user_pool",
+            "test_guest_bursts_keep_individual_network_and_session_caps",
+            "public_entry.test_runtime.PublicEntryGuestAccessTests."
+            "test_guest_identity_network_limits_and_durable_quotas",
+            "public_entry.test_runtime.PublicEntryNetworkConcurrencyTests."
+            "test_parallel_guests_share_a_source_network_budget",
             "public_entry.test_runtime.PublicEntryRuntimeTests."
-            "test_real_oidc_account_quotas_restart_and_fail_closed",
+            "test_guest_quotas_restart_and_fail_closed",
             "public_entry.test_runtime.PublicEntrySessionManagementTests."
             "test_session_management_keeps_identity_and_quota_boundaries",
             "public_entry.test_runtime.PublicEntryTracePolicyTests."
             "test_configured_trace_is_unavailable_through_the_public_gateway",
             "public_entry.test_identity_gateway.IdentityGatewayTests."
-            "test_tamper_login_account_switch_and_logout_keep_session_ownership",
-            "public_entry.test_identity_gateway.MixedSessionManagementTests."
+            "test_tampered_guest_cookie_and_fresh_challenge_keep_session_ownership",
+            "public_entry.test_identity_gateway.GuestSessionManagementTests."
             "test_session_management_keeps_identity_and_quota_boundaries",
             "public_entry.test_updates.PublicEntryUpdatesRuntimeTests."
             "test_pair_update_manual_rollback_and_failed_frontend_preserve_quotas",

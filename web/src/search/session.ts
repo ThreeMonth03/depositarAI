@@ -62,12 +62,10 @@ export function useSearchSession(topK: number) {
   const [hasSession, setHasSession] = useState(false);
   const [isResetting, setResetting] = useState(false);
   const [access, setAccess] = useState<
-    "checking" | "ready" | "login" | "verify" | "unavailable"
+    "checking" | "ready" | "verify" | "unavailable"
   >("checking");
   const [accessInfo, setAccessInfo] = useState<Access | null>(null);
-  const [errorAction, setErrorAction] = useState<"login" | "verify" | null>(
-    null,
-  );
+  const [errorAction, setErrorAction] = useState<"verify" | null>(null);
   const [retryQuery, setRetryQuery] = useState<RetryQuery | null>(null);
   // When a busy refusal suggests sending the failed search again.
   const [retryAt, setRetryAt] = useState<number | null>(null);
@@ -123,20 +121,7 @@ export function useSearchSession(topK: number) {
       })
       .catch((err) => {
         if (!active) return;
-        if (
-          err instanceof ApiError &&
-          err.status === 401 &&
-          err.code === "authentication_required" &&
-          // A guest-only site has no login to offer.
-          previousAccess.current?.mode !== "anonymous"
-        ) {
-          clearSession();
-          setAccessInfo(null);
-          setAccess("login");
-        } else if (
-          err instanceof ApiError &&
-          err.code === "challenge_required"
-        ) {
+        if (err instanceof ApiError && err.code === "challenge_required") {
           setAccess("verify");
         } else setAccess("unavailable");
       });
@@ -148,7 +133,7 @@ export function useSearchSession(topK: number) {
   useEffect(() => {
     const restored = (event: PageTransitionEvent) => {
       if (!event.persisted) return;
-      // A cached document may belong to the account used before login/logout.
+      // Recheck the identity before reusing a restored page.
       clearSession();
       setMustReset(false);
       setError("");
@@ -476,26 +461,19 @@ export function useSearchSession(topK: number) {
           pollTraceStatus(current, turnTraceGeneration);
       }
       const failure = classifySearchError(err, previousAccess.current);
-      if (failure.recovery === "login") {
-        clearSession();
-        setMustReset(false);
-        setAccessInfo(null);
-        setAccess("login");
-      } else {
-        if (failure.recovery === "reset") setMustReset(true);
-        else
-          setRetryQuery({
-            text,
-            topK: requestedTopK,
-            submission: retry?.submission,
-          });
-        const wait = busyRetryAfter(err);
-        setRetryAt(wait === null ? null : Date.now() + wait * 1000);
-        if (err instanceof ApiError && err.status === 410)
-          setAccessAttempt((value) => value + 1);
-        setErrorAction(failure.action ?? null);
-        setError(failure.message);
-      }
+      if (failure.recovery === "reset") setMustReset(true);
+      else
+        setRetryQuery({
+          text,
+          topK: requestedTopK,
+          submission: retry?.submission,
+        });
+      const wait = busyRetryAfter(err);
+      setRetryAt(wait === null ? null : Date.now() + wait * 1000);
+      if (err instanceof ApiError && err.status === 410)
+        setAccessAttempt((value) => value + 1);
+      setErrorAction(failure.action ?? null);
+      setError(failure.message);
     } finally {
       busy.current = false;
       setWaiting(null);

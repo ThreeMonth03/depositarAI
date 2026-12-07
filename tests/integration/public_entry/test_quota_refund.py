@@ -75,10 +75,6 @@ def run(arguments):
 class QuotaRefundRuntimeTests(unittest.TestCase):
     def test_real_lua_releases_only_proven_busy_reservations(self):
         config = SimpleNamespace(
-            access_mode="mixed", quota_global=100, session_limit=10
-        )
-        anonymous = SimpleNamespace(
-            access_mode="anonymous",
             quota_per_network=60,
             quota_global=300,
             quota_window_seconds=3600,
@@ -103,11 +99,8 @@ class QuotaRefundRuntimeTests(unittest.TestCase):
                 "DEPOSITAR_TEST_REFUND_CONF="
                 + json.dumps(render_refund(config)),
                 "--env",
-                "DEPOSITAR_TEST_ANONYMOUS_REFUND_CONF="
-                + json.dumps(render_refund(anonymous)),
-                "--env",
                 "DEPOSITAR_TEST_SESSION_REFUND_CONF="
-                + json.dumps(render_refund(anonymous, session=True)),
+                + json.dumps(render_refund(config, session=True)),
                 "--env",
                 "DEPOSITAR_TEST_REFUND_NONCE=" + NONCE,
                 "--env",

@@ -17,7 +17,6 @@ COOKIE_PROBE = (
     "from urllib.request import Request, build_opener, "
     "HTTPCookieProcessor, HTTPSHandler\n"
     "from pathlib import Path\n"
-    "import copy\n"
     "import json\n"
     "import shutil\n"
     "import ssl\n"
@@ -49,15 +48,6 @@ COOKIE_PROBE = (
     "    jar.save(ignore_discard=True, ignore_expires=True)\n"
     "    print(json.dumps({'changed': True}))\n"
     "    raise SystemExit\n"
-    "if operation == 'copy_login':\n"
-    "    other = MozillaCookieJar('/tmp/' + argument + '.cookies')\n"
-    "    other.load(ignore_discard=True, ignore_expires=True)\n"
-    "    cookie = next(cookie for cookie in other if cookie.name == "
-    "'__Host-depositar-login')\n"
-    "    jar.set_cookie(copy.copy(cookie))\n"
-    "    jar.save(ignore_discard=True, ignore_expires=True)\n"
-    "    print(json.dumps({'changed': True}))\n"
-    "    raise SystemExit\n"
     "origin = 'https://public.test:9443'\n"
     "opener = build_opener(HTTPCookieProcessor(jar), "
     "HTTPSHandler(context=ssl.create_default_context(cafile='/fixture/tl"
@@ -69,8 +59,6 @@ COOKIE_PROBE = (
     "headers={\n"
     "        'Origin': origin, 'Authorization': 'Bearer ' + "
     "saved['token']})\n"
-    "elif operation == 'logout':\n"
-    "    request = Request(origin + '/auth/logout')\n"
     "else:\n"
     "    raise ValueError('unsupported isolated cookie operation')\n"
     "try:\n"
@@ -84,8 +72,6 @@ COOKIE_PROBE = (
 
 
 class IdentityGatewayTests(runtime_fixture.PublicEntryRuntimeFixture):
-    mixed = True
-
     @classmethod
     def wait_ready(cls):
         try:
@@ -100,10 +86,7 @@ class IdentityGatewayTests(runtime_fixture.PublicEntryRuntimeFixture):
                 "public-frontend",
                 "tls-front",
             ).stdout[-4000:]
-            for value in (
-                "fixture-oidc-client-secret",
-                *(letter * 64 for letter in "bcdef"),
-            ):
+            for value in (letter * 64 for letter in "abcdef"):
                 logs = logs.replace(value, "[fixture credential]")
             raise AssertionError(str(error) + "\n" + logs) from None
 
@@ -121,15 +104,21 @@ class IdentityGatewayTests(runtime_fixture.PublicEntryRuntimeFixture):
         )
         return json.loads(result.stdout)
 
-    def test_tamper_login_account_switch_and_logout_keep_session_ownership(
+    def test_tampered_guest_cookie_and_fresh_challenge_keep_session_ownership(
         self,
     ):
         account = "identity-transition"
+        self.assertEqual(self.probe("verify", account)["status"], 200)
         original = self.probe("access", account)["value"]["principal"]
         self.assertEqual(original["kind"], "guest")
         self.assertEqual(self.probe("session", account)["status"], 200)
         self.cookie(account, "snapshot", "guest")
         self.cookie(account, "tamper", "__Host-depositar-guest")
+        # A new challenge is needed to become another guest; the old
+        # valid pass would recreate the original subject by design.
+        self.assertEqual(
+            self.probe("verify", account, {"renew": True})["status"], 200
+        )
         replacement = self.probe("access", account)["value"]["principal"]
         self.assertEqual(replacement["kind"], "guest")
         self.assertNotEqual(replacement["id"], original["id"])
@@ -148,49 +137,11 @@ class IdentityGatewayTests(runtime_fixture.PublicEntryRuntimeFixture):
         )
         self.assertEqual(self.calls(), 1)
 
-        self.assertEqual(self.probe("login", account)["status"], 200)
-        self.assertEqual(
-            self.probe("access", account)["value"]["principal"]["kind"], "user"
-        )
-        # Login does not promote a bearer allocated to the guest principal.
-        denied = self.probe("turn", account, {"query": "氣候", "version": 1})
-        self.assertEqual(denied["status"], 410, denied)
-        self.assertEqual(self.calls(), 1)
-        self.assertEqual(self.probe("session", account)["status"], 200)
-        self.cookie(account, "snapshot", "user")
 
-        self.assertEqual(self.probe("login", "other-identity")["status"], 200)
-        self.cookie(account, "copy_login", "other-identity")
-        # A valid different OIDC account still cannot use or delete this
-        # bearer.
-        denied = self.probe("turn", account, {"query": "氣候", "version": 0})
-        self.assertEqual(denied["status"], 410, denied)
-        self.assertEqual(self.cookie(account, "delete")["status"], 200)
-        self.assertEqual(self.calls(), 1)
-        self.cookie(account, "restore", "user")
-        self.assertEqual(
-            self.probe("turn", account, {"query": "氣候", "version": 0})[
-                "status"
-            ],
-            200,
-        )
-        self.assertEqual(self.calls(), 2)
-
-        self.cookie(account, "tamper", "__Host-depositar-login")
-        denied = self.probe("access", account)
-        self.assertEqual(denied["status"], 401, denied)
-        self.assertEqual(self.calls(), 2)
-        self.cookie(account, "restore", "user")
-        self.assertEqual(self.cookie(account, "logout")["status"], 200)
-        after_logout = self.probe("access", account)["value"]["principal"]
-        self.assertEqual(after_logout["kind"], "guest")
-        self.assertEqual(self.calls(), 2)
-
-
-class MixedSessionManagementTests(
+class GuestSessionManagementTests(
     runtime_fixture.PublicEntrySessionManagementTests
 ):
-    mixed = True
+    """Exercise guest session management on the HTTPS fixture."""
 
 
 if __name__ == "__main__":

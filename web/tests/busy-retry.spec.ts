@@ -1,4 +1,4 @@
-import { guestAccess, privateAccess, userAccess } from "./access-fixture";
+import { anonymousAccess, privateAccess } from "./access-fixture";
 import { expect, test } from "@playwright/test";
 import type { Access } from "../src/api";
 import type { Page, Route } from "@playwright/test";
@@ -65,10 +65,7 @@ test("private mode: a busy search shows a waiting state and completes without re
   expect(bodies[1]).toEqual(bodies[0]);
 });
 
-for (const [name, access] of [
-  ["guest", guestAccess],
-  ["signed-in user", userAccess],
-] as const) {
+for (const [name, access] of [["guest", anonymousAccess]] as const) {
   test(`public ${name}: a busy search waits and retries by itself`, async ({
     page,
   }) => {

@@ -1,4 +1,4 @@
-"""Opt-in real OIDC, HTTPS cookie and durable admission checks without a GPU.
+"""Opt-in guest challenge, HTTPS cookie and durable admission tests.
 
 Uses only disposable Compose resources and existing explicitly selected images.
 No host port is published and every network is internal.
@@ -33,7 +33,6 @@ NGINX_IMAGE = (
     "50cd66104c"
 )
 ORIGIN = "https://public.test:9443"
-ISSUER = "https://oidc.test:9443"
 
 
 def _install_counter_reader(root):
@@ -58,9 +57,10 @@ def _install_counter_reader(root):
     "real public-entry runtime requires an explicit isolated test opt-in",
 )
 class PublicEntryRuntimeFixture(unittest.TestCase):
-    mixed = False
-    antibot = False
+    quota_per_guest = 1
+    quota_per_network = 2
     counter_observer = False
+    burst_fixture = False
     challenge_lifetime = "24h"
     web_environment = {}
 
@@ -76,10 +76,7 @@ class PublicEntryRuntimeFixture(unittest.TestCase):
         if check and result.returncode:
             # Command arguments contain paths and test fixture values only.
             diagnostic = result.stderr[-2000:]
-            for secret in (
-                "fixture-oidc-client-secret",
-                *(c * 64 for c in "cdef"),
-            ):
+            for secret in (c * 64 for c in "abcdef"):
                 diagnostic = diagnostic.replace(secret, "[redacted]")
             raise AssertionError(
                 "isolated runtime command failed: "
@@ -122,9 +119,7 @@ class PublicEntryRuntimeFixture(unittest.TestCase):
         """Avoid exhausted default pools without removing any existing
         network.
         """
-        names = ("website", "quota", "outbound")
-        if cls.antibot:
-            names += ("antibot-gateway",)
+        names = ("website", "quota", "outbound", "antibot-gateway")
         names += extra
         pool = ipaddress.ip_network(
             os.environ.get("DEPOSITAR_TEST_PUBLIC_SUBNET_POOL", default_pool)
@@ -224,19 +219,6 @@ class PublicEntryRuntimeFixture(unittest.TestCase):
                 "depositar-search-web-nginx:ci",
             ),
         }
-        for name in ("idp", "attacker"):
-            cls.command(
-                [
-                    "openssl",
-                    "genpkey",
-                    "-algorithm",
-                    "RSA",
-                    "-pkeyopt",
-                    "rsa_keygen_bits:2048",
-                    "-out",
-                    str(root / (name + ".key")),
-                ]
-            )
         cls.command(
             [
                 "openssl",
@@ -254,14 +236,12 @@ class PublicEntryRuntimeFixture(unittest.TestCase):
                 "-subj",
                 "/CN=public-entry-fixture",
                 "-addext",
-                "subjectAltName=DNS:public.test,DNS:oidc.test",
+                "subjectAltName=DNS:public.test",
                 "-addext",
                 "basicConstraints=critical,CA:TRUE",
             ]
         )
         secrets = {
-            "client-secret": "fixture-oidc-client-secret",
-            "session-secret": "e" * 64,
             "edge-key": "d" * 64,
             "redis-password": "f" * 64,
             "api-key": "c" * 64,
@@ -272,58 +252,49 @@ class PublicEntryRuntimeFixture(unittest.TestCase):
             (root / name).write_text(value + "\n")
         for path in root.iterdir():
             path.chmod(0o600)
-        config = validate_public_entry_config(
-            {
-                "schema_version": 1,
-                "state_root": str(root),
-                "public_origin": ORIGIN,
-                "oidc_issuer": ISSUER,
-                "oidc_discovery": ISSUER + "/.well-known/openid-configuration",
-                "oidc_client_id": "public-entry-test",
-                "oidc_client_secret_file": str(root / "client-secret"),
-                "oidc_session_secret_file": str(root / "session-secret"),
-                "edge_secret_file": str(root / "edge-key"),
-                "redis_password_file": str(root / "redis-password"),
-                "oidc_ca_file": str(root / "tls.crt"),
-                "quota_per_account": 3 if cls.mixed else 2,
-                "quota_global": 6 if cls.mixed else 4,
-                **(
-                    {
-                        "access_mode": "mixed",
-                        "guest_session_secret_file": str(
-                            root / "guest-secret"
-                        ),
-                        "quota_per_guest": 1,
-                        "quota_guest_pool": 2,
-                        "quota_user_pool": 4,
-                    }
-                    if cls.mixed
-                    else {}
-                ),
-                "quota_window_seconds": cls.quota_window_seconds,
-                "session_window_seconds": cls.quota_window_seconds,
-                **(
-                    {
-                        "antibot_enabled": True,
-                        "antibot_signing_key_file": str(root / "antibot-key"),
-                    }
-                    if cls.antibot
-                    else {}
-                ),
-            }
+        networks = cls.networks(default_pool="10.253.0.0/16")
+        subnets = {
+            name: value["ipam"]["config"][0]["subnet"]
+            for name, value in networks.items()
+        }
+        cls.tls_front_address = str(
+            ipaddress.ip_network(subnets["antibot-gateway"])[-3]
         )
-        plan = write_public_entry(config, uid=uid, gid=gid)
-        composition = plan["compose"]
+        cls.entry_settings = {
+            "schema_version": 1,
+            "state_root": str(root),
+            "public_origin": ORIGIN,
+            "edge_secret_file": str(root / "edge-key"),
+            "redis_password_file": str(root / "redis-password"),
+            "quota_per_guest": cls.quota_per_guest,
+            "quota_per_network": cls.quota_per_network,
+            "quota_global": 4 * cls.quota_per_network,
+            "quota_window_seconds": cls.quota_window_seconds,
+            "session_window_seconds": cls.quota_window_seconds,
+            "guest_session_secret_file": str(root / "guest-secret"),
+            "antibot_enabled": True,
+            "antibot_signing_key_file": str(root / "antibot-key"),
+            "network_subnets": subnets,
+            "trusted_proxy_cidrs": [cls.tls_front_address + "/32"],
+        }
+        config = validate_public_entry_config(cls.entry_settings)
+        composition = write_public_entry(config, uid=uid, gid=gid)["compose"]
         composition["name"] = cls.project
-        composition["networks"] = cls.networks()
+        composition["networks"]["outbound"]["internal"] = True
+        if cls.burst_fixture:
+            settings = root / "public-entry/antibot-nginx.conf"
+            settings.write_text(
+                settings.read_text().replace(
+                    "zone=expensive_ip burst=6", "zone=expensive_ip burst=24"
+                )
+            )
         services = composition["services"]
         services["public-entry"]["image"] = images["apisix"]
         services["public-entry"].pop("ports", None)
-        if cls.antibot:
-            services["public-edge"].pop("ports", None)
-            services["antibot"]["environment"]["COOKIE_EXPIRATION_TIME"] = (
-                cls.challenge_lifetime
-            )
+        services["public-edge"].pop("ports", None)
+        services["antibot"]["environment"]["COOKIE_EXPIRATION_TIME"] = (
+            cls.challenge_lifetime
+        )
         services["quota-redis"]["image"] = images["redis"]
         # Check disposable startup promptly while preserving steady-state
         # commands, intervals, retries and the actual HTTPS readiness probe.
@@ -372,7 +343,7 @@ class PublicEntryRuntimeFixture(unittest.TestCase):
             ],
             "networks": {
                 "website": {"aliases": ["conversation-api"]},
-                "outbound": {"aliases": ["oidc.test", "conversation-api"]},
+                "outbound": {"aliases": ["conversation-api"]},
             },
         }
         services["public-web"] = {
@@ -468,6 +439,13 @@ events { worker_connections 128; }
 http {
  access_log off;
  resolver 127.0.0.11 valid=1s;
+ map $http_x_fixture_source $fixture_address {
+  default 203.0.113.9;
+  1 198.51.100.9;
+  2 192.0.2.9;
+  3 198.18.0.9;
+  4 198.18.1.9;
+ }
  client_body_temp_path /tmp/client_body;
  proxy_temp_path /tmp/proxy;
  fastcgi_temp_path /tmp/fastcgi;
@@ -479,16 +457,16 @@ http {
   ssl_certificate /fixture/tls.crt;
   ssl_certificate_key /fixture/tls.key;
   location / {
-   set $gateway public-entry:9080;
+   set $gateway public-edge:8080;
    proxy_pass http://$gateway;
    proxy_set_header Host $http_host;
+   # The fixture's TLS peer supplies only the synthetic test addresses.
+   proxy_set_header X-Real-IP $fixture_address;
    proxy_set_header X-Forwarded-Proto https;
   }
  }
 }
 """
-        if cls.antibot:
-            nginx = nginx.replace("public-entry:9080", "public-edge:8080")
         (root / "nginx.conf").write_text(nginx)
         (root / "nginx.conf").chmod(0o600)
         services["tls-front"] = {
@@ -505,8 +483,9 @@ http {
             "networks": {"outbound": {"aliases": ["public.test"]}},
             "depends_on": {"public-entry": {"condition": "service_healthy"}},
         }
-        if cls.antibot:
-            services["tls-front"]["networks"]["antibot-gateway"] = {}
+        services["tls-front"]["networks"]["antibot-gateway"] = {
+            "ipv4_address": cls.tls_front_address
+        }
         services["probe"] = {
             **common,
             "image": images["python"],
@@ -559,7 +538,7 @@ http {
                     cls.probe("access")["status"],
                     cls.probe("health")["status"],
                 )
-                if last == (200 if cls.mixed else 401, 200):
+                if last == (403, 200):
                     return
             except (AssertionError, ValueError):
                 pass
@@ -574,6 +553,7 @@ http {
 
 class PublicEntrySessionManagementTests(PublicEntryRuntimeFixture):
     counter_observer = True
+    quota_per_network = 8
 
     def management(self, action, account, options=None):
         # Keep these checks inside the unchanged gateway's ordinary IP rate.
@@ -631,16 +611,11 @@ return values"""
         return {"GET": status["status"], "PATCH": withdrawn["status"]}
 
     def management_accounts(self):
-        owners = [("management-user", 3 if self.mixed else 2)]
-        if self.mixed:
-            owners.append(("management-guest", 1))
-        for account, _ in owners:
-            if self.antibot:
-                self.assertEqual(self.probe("verify", account)["status"], 200)
-            if account == "management-user":
-                self.assertEqual(self.probe("login", account)["status"], 200)
-            self.assertEqual(self.probe("session", account)["status"], 200)
-        return owners
+        owners = ["management-guest", "management-other"]
+        for visitor in owners:
+            self.assertEqual(self.probe("verify", visitor)["status"], 200)
+            self.assertEqual(self.probe("session", visitor)["status"], 200)
+        return [(visitor, self.quota_per_guest) for visitor in owners]
 
     def assert_busy_turns_keep_allowance(self, account, allowance):
         """A turn the API never ran gives its counted quota back."""
@@ -682,11 +657,9 @@ return values"""
     def exhaust_turn_allowances(self, owners):
         exhausted = {}
         for account, allowance in owners:
-            if self.antibot:
-                self.assertEqual(
-                    self.probe("verify", account, {"renew": True})["status"],
-                    200,
-                )
+            self.assertEqual(
+                self.probe("verify", account, {"renew": True})["status"], 200
+            )
             self.assert_busy_turns_keep_allowance(account, allowance)
             for version in range(allowance):
                 response = self.probe(
@@ -697,14 +670,9 @@ return values"""
                 "turn", account, {"query": "氣候", "version": allowance}
             )
             self.assertEqual(response["status"], 429, response)
-            expected = "quota_exceeded"
-            if self.mixed:
-                expected = (
-                    "user_quota_exceeded"
-                    if account == "management-user"
-                    else "guest_quota_exceeded"
-                )
-            self.assertEqual(response["value"]["error"]["code"], expected)
+            self.assertEqual(
+                response["value"]["error"]["code"], "guest_quota_exceeded"
+            )
             exhausted[account] = response["value"]["error"]["code"]
         return exhausted
 
@@ -723,7 +691,8 @@ return values"""
                 response = self.management(
                     action, account, {"token_account": owner, "spoof": True}
                 )
-                self.assertIn(response["status"], (401, 410), response)
+                expected = 410 if account == other else 403
+                self.assertEqual(response["status"], expected, response)
         for options, expected in (
             ({"origin": None}, 403),
             ({"body": {"capture": True}}, 422),
@@ -736,38 +705,6 @@ return values"""
                 "session-status", owner, {"method": method}
             )
             self.assertIn(response["status"], (404, 405), response)
-
-    def assert_login_cookie_fences(self, account):
-        from tests.integration.public_entry.test_identity_gateway import (
-            COOKIE_PROBE,
-        )
-
-        def cookie(operation, argument):
-            return self.compose(
-                "exec",
-                "--no-TTY",
-                "probe",
-                "python",
-                "-c",
-                COOKIE_PROBE,
-                account,
-                operation,
-                argument,
-            )
-
-        cookie("snapshot", "session-management")
-        for operation in ("tamper", "expire"):
-            cookie(operation, "__Host-depositar-login")
-            for action in ("session-status", "session-withdraw"):
-                response = self.management(action, account)
-                self.assertIn(response["status"], (401, 410), response)
-            if self.mixed and operation == "expire":
-                principal = self.probe("access", account)["value"]["principal"]
-                self.assertEqual(principal["kind"], "guest")
-            cookie("restore", "session-management")
-            self.assertEqual(
-                self.management("session-status", account)["status"], 200
-            )
 
     def expired_challenge_management(self, owners):
         time.sleep(11)
@@ -786,41 +723,12 @@ return values"""
                 response["value"]["error"]["code"], "challenge_required"
             )
             results[owner][action] = response["status"]
-        login = self.login_challenge_redirect(owner)
-        self.assertEqual(
-            login, {"status": 302, "verification_path": "/verify"}
-        )
-        results[owner]["login"] = login
         deleted = self.management("session-delete", owner)
         self.assertEqual(deleted["status"], 200, deleted)
         results[owner]["DELETE"] = deleted["status"]
         self.assertEqual(self.probe("verify", owner)["status"], 200)
         self.assertEqual(self.probe("session", owner)["status"], 200)
         return results
-
-    def login_challenge_redirect(self, account):
-        code = (
-            "import http.client,json,ssl,sys\n"
-            "from http.cookiejar import MozillaCookieJar\n"
-            "from urllib.request import Request\n"
-            "from urllib.parse import urlsplit\n"
-            "jar=MozillaCookieJar('/tmp/'+sys.argv[1]+'.cookies')\n"
-            "jar.load(ignore_discard=True,ignore_expires=True)\n"
-            "request=Request('https://public.test:9443/auth/login')\n"
-            "jar.add_cookie_header(request)\n"
-            "context=ssl.create_default_context(cafile='/fixture/tls.crt')\n"
-            "connection=http.client.HTTPSConnection('public.test',9443,"
-            "context=context,timeout=10)\n"
-            "connection.request('GET','/auth/login',"
-            "headers=dict(request.header_items()))\n"
-            "response=connection.getresponse();response.read(16384)\n"
-            "print(json.dumps({'status':response.status,'verification_path':"
-            "urlsplit(response.getheader('Location') or '').path}))\n"
-        )
-        result = self.compose(
-            "exec", "--no-TTY", "probe", "python", "-c", code, account
-        )
-        return json.loads(result.stdout)
 
     def redis_down_management(self, owners):
         self.compose("stop", "--timeout", "2", "quota-redis", timeout=15)
@@ -833,11 +741,9 @@ return values"""
             ("session", None),
             ("turn", {"query": "氣候", "version": allowance}),
         ):
-            if self.antibot:
-                self.assertEqual(
-                    self.probe("verify", owner, {"renew": True})["status"],
-                    200,
-                )
+            self.assertEqual(
+                self.probe("verify", owner, {"renew": True})["status"], 200
+            )
             response = self.probe(action, owner, payload)
             self.assertIn(response["status"], (500, 503), response)
         self.assertEqual(
@@ -851,8 +757,7 @@ return values"""
         owner = owners[0][0]
         report = {
             "project": self.project,
-            "mixed": self.mixed,
-            "antibot": self.antibot,
+            "antibot": True,
             "images": {
                 name: service["image"]
                 for name, service in composition["services"].items()
@@ -888,18 +793,13 @@ return values"""
             account: self.assert_disabled_management(account)
             for account, _ in owners
         }
-        other = owners[-1][0]
-        if not self.mixed:
-            other = "management-other"
-            self.assertEqual(self.probe("login", other)["status"], 200)
-        self.assert_management_denials(owner, other)
-        self.assert_login_cookie_fences(owner)
+        self.assert_management_denials(owner, owners[-1][0])
         after = self.counter_snapshot()
         self.assertEqual(after, before)
         self.assertEqual(self.calls(), calls)
         report["healthy_counter_before"] = before
         report["healthy_counter_after"] = after
-        if self.antibot:
+        if self.challenge_lifetime == "10s":
             report["expired_challenge"] = self.expired_challenge_management(
                 owners
             )
@@ -910,18 +810,22 @@ return values"""
 
 
 class PublicEntryRuntimeTests(PublicEntryRuntimeFixture):
-    def test_real_oidc_account_quotas_restart_and_fail_closed(self):
-        self.assertEqual(self.probe("access")["status"], 401)
-        self.assertEqual(self.probe("spoof")["status"], 401)
+    quota_per_guest = 2
+    quota_per_network = 4
+
+    def test_guest_quotas_restart_and_fail_closed(self):
+        self.assertEqual(self.probe("access")["status"], 403)
+        self.assertEqual(self.probe("spoof")["status"], 403)
         self.assertEqual(self.calls(), 0)
 
         for account in ("alice", "bob"):
-            login = self.probe("login", account)
-            self.assertEqual(login["status"], 200)
+            self.assertEqual(self.probe("verify", account)["status"], 200)
+            guest = self.probe("access", account)
+            self.assertEqual(guest["status"], 200)
             identity_cookies = [
                 cookie
-                for cookie in login["cookies"]
-                if cookie["name"].startswith("__Host-depositar-login")
+                for cookie in guest["cookies"]
+                if cookie["name"].startswith("__Host-depositar-guest")
             ]
             self.assertTrue(identity_cookies)
             for cookie in identity_cookies:
@@ -931,8 +835,8 @@ class PublicEntryRuntimeTests(PublicEntryRuntimeFixture):
                 self.assertEqual(cookie["path"], "/")
                 self.assertEqual(cookie["same_site"], "Lax")
             access = self.probe("access", account)["value"]
-            self.assertEqual(access["mode"], "login_required")
-            self.assertEqual(access["principal"]["kind"], "user")
+            self.assertEqual(access["mode"], "anonymous")
+            self.assertEqual(access["principal"]["kind"], "guest")
             self.assertEqual(
                 access["limits"],
                 {"turns": 2, "window_seconds": self.quota_window_seconds},
@@ -999,21 +903,6 @@ class PublicEntryRuntimeTests(PublicEntryRuntimeFixture):
         )
         self.assertEqual(self.calls(), 3)
 
-        for account in (
-            "forged",
-            "wrong-issuer",
-            "wrong-audience",
-            "wrong-nonce",
-            "number-audience",
-        ):
-            self.probe("login", account)
-            self.assertEqual(
-                self.probe("access", account)["status"], 401, account
-            )
-            self.assertEqual(self.calls(), 3)
-        self.assertEqual(self.probe("login", "array-audience")["status"], 200)
-        self.assertEqual(self.probe("access", "array-audience")["status"], 200)
-
         self.compose("restart", "public-entry", timeout=30)
         self.wait_ready()
         self.assertEqual(
@@ -1067,7 +956,7 @@ class PublicEntryRuntimeTests(PublicEntryRuntimeFixture):
             200,
         )
         self.assertEqual(self.calls(), 4)
-        self.assertEqual(self.probe("login", "charlie")["status"], 200)
+        self.assertEqual(self.probe("verify", "charlie")["status"], 200)
         self.assertEqual(self.probe("session", "charlie")["status"], 200)
         self.assertEqual(
             self.probe(
@@ -1084,6 +973,10 @@ class PublicEntryRuntimeTests(PublicEntryRuntimeFixture):
 
 
 class PublicEntryConcurrencyTests(PublicEntryRuntimeFixture):
+    quota_per_guest = 2
+    quota_per_network = 4
+    burst_fixture = True
+
     def burst(self, action, accounts):
         payload = {"query": "氣候", "version": 0} if action == "turn" else {}
         results = self.probe(
@@ -1122,7 +1015,6 @@ class PublicEntryConcurrencyTests(PublicEntryRuntimeFixture):
                     {
                         "quota_exceeded",
                         "guest_quota_exceeded",
-                        "user_quota_exceeded",
                         "pool_quota_exceeded",
                         "global_quota_exceeded",
                     },
@@ -1130,9 +1022,31 @@ class PublicEntryConcurrencyTests(PublicEntryRuntimeFixture):
                 )
         return admitted
 
-    def test_authenticated_bursts_keep_account_global_and_session_caps(self):
+    def assert_site_cap_across_source_networks(self):
+        calls = self.calls()
+        for address in range(1, 4):
+            for visitor in ("first", "second"):
+                account = f"source-{address}-{visitor}"
+                self.assertEqual(self.probe("verify", account)["status"], 200)
+                self.assertEqual(self.probe("session", account)["status"], 200)
+                for version in (0, 1):
+                    response = self.probe(
+                        "turn", account, {"query": "氣候", "version": version}
+                    )
+                    self.assertEqual(response["status"], 200, response)
+        account = "source-4-last"
+        self.assertEqual(self.probe("verify", account)["status"], 200)
+        self.assertEqual(self.probe("session", account)["status"], 200)
+        rejected = self.probe("turn", account, {"query": "氣候", "version": 0})
+        self.assertEqual(rejected["status"], 429, rejected)
+        self.assertEqual(
+            rejected["value"]["error"]["code"], "global_quota_exceeded"
+        )
+        self.assertEqual(self.calls(), calls + 12)
+
+    def test_guest_bursts_keep_individual_network_and_session_caps(self):
         for account in ("alice", "bob", "carol", "dave"):
-            self.assertEqual(self.probe("login", account)["status"], 200)
+            self.assertEqual(self.probe("verify", account)["status"], 200)
             self.assertEqual(self.probe("session", account)["status"], 200)
         self.assertEqual(self.calls(), 0)
 
@@ -1153,8 +1067,8 @@ class PublicEntryConcurrencyTests(PublicEntryRuntimeFixture):
         admissions.update(alice)
         self.assertEqual(self.calls(), 1)
 
-        # Refill the shared 3r/s IP bucket, then race twelve valid requests for
-        # the two remaining global admissions. The production limits are kept.
+        # Refill the shared edge bucket, then race twelve requests for the
+        # two remaining source-network admissions.
         time.sleep(2)
         others = self.turn_admissions(
             self.burst("turn", ["bob", "carol", "dave"] * 4)
@@ -1174,7 +1088,7 @@ class PublicEntryConcurrencyTests(PublicEntryRuntimeFixture):
             )
             self.assertEqual(rejected["status"], 429)
             self.assertEqual(
-                rejected["value"], {"error": {"code": "quota_exceeded"}}
+                rejected["value"]["error"]["code"], "guest_quota_exceeded"
             )
         self.assertEqual(self.calls(), calls)
 
@@ -1192,23 +1106,20 @@ class PublicEntryConcurrencyTests(PublicEntryRuntimeFixture):
                 },
                 result,
             )
-        # Alice cannot monopolize another user's two-session allowance.
+        # One visitor cannot monopolize another guest's session allowance.
         time.sleep(1)
         self.assertEqual(self.probe("session", "bob")["status"], 200)
         self.assertEqual(self.calls(), calls)
+        self.assert_site_cap_across_source_networks()
 
 
 class PublicEntryTracePolicyTests(PublicEntryRuntimeFixture):
-    mixed = True
     web_environment = {"WEB_TRACE_ROOT": "/tmp/public-trace-fixture"}
 
     def test_configured_trace_is_unavailable_through_the_public_gateway(self):
-        for account in ("trace-guest", "trace-user"):
+        for account in ("trace-guest", "second-guest"):
             with self.subTest(account=account):
-                if account == "trace-user":
-                    self.assertEqual(
-                        self.probe("login", account)["status"], 200
-                    )
+                self.assertEqual(self.probe("verify", account)["status"], 200)
                 access = self.probe("access", account)
                 self.assertEqual(access["status"], 200)
                 policy = access["value"]["trace_policy"]
@@ -1227,14 +1138,13 @@ class PublicEntryTracePolicyTests(PublicEntryRuntimeFixture):
                 )
 
 
-class PublicEntryMixedAccessTests(PublicEntryRuntimeFixture):
-    mixed = True
-
-    def test_guest_identity_pool_reservation_login_and_durable_quotas(self):
+class PublicEntryGuestAccessTests(PublicEntryRuntimeFixture):
+    def test_guest_identity_network_limits_and_durable_quotas(self):
+        self.assertEqual(self.probe("verify", "visitor-one")["status"], 200)
         first = self.probe("access", "visitor-one")
         self.assertEqual(first["status"], 200)
         access = first["value"]
-        self.assertEqual(access["mode"], "mixed")
+        self.assertEqual(access["mode"], "anonymous")
         self.assertEqual(access["principal"]["kind"], "guest")
         self.assertEqual(
             access["limits"],
@@ -1249,6 +1159,8 @@ class PublicEntryMixedAccessTests(PublicEntryRuntimeFixture):
         self.assertTrue(flags["secure"] and flags["http_only"])
         self.assertFalse(flags["domain_specified"])
         self.assertEqual((flags["path"], flags["same_site"]), ("/", "Lax"))
+        for account in ("visitor-two", "visitor-three"):
+            self.assertEqual(self.probe("verify", account)["status"], 200)
         for account in ("visitor-one", "visitor-two", "visitor-three"):
             self.assertEqual(self.probe("session", account)["status"], 200)
         self.assertEqual(
@@ -1280,69 +1192,48 @@ class PublicEntryMixedAccessTests(PublicEntryRuntimeFixture):
             rejected["value"]["error"]["code"], "pool_quota_exceeded"
         )
         self.assertEqual(self.calls(), 2)
-        # Exhausting the guest pool leaves the configured user reservation.
-        self.assertEqual(self.probe("login", "alice")["status"], 200)
-        user = self.probe("access", "alice")["value"]
-        self.assertEqual(user["principal"]["kind"], "user")
-        self.assertEqual(user["limits"]["turns"], 3)
-        self.assertEqual(self.probe("session", "alice")["status"], 200)
-        for version in range(3):
-            self.assertEqual(
-                self.probe(
-                    "turn", "alice", {"query": "氣候", "version": version}
-                )["status"],
-                200,
-            )
-        rejected = self.probe("turn", "alice", {"query": "氣候", "version": 3})
-        self.assertEqual(
-            rejected["value"]["error"]["code"], "user_quota_exceeded"
-        )
-        self.assertEqual(self.calls(), 5)
-        # Caller identity headers and another principal's bearer cannot claim
-        # it.
-        denied = self.probe("path", "attacker-guest", {"path": "/api/turn"})
-        self.assertIn(denied["status"], (401, 429))
-        self.assertEqual(self.calls(), 5)
         self.compose("restart", "public-entry", timeout=30)
         self.wait_ready()
-        rejected = self.probe("turn", "alice", {"query": "氣候", "version": 3})
+        # A fresh guest reaches the network rule before its own budget binds.
+        self.assertEqual(self.probe("verify", "visitor-four")["status"], 200)
+        self.assertEqual(self.probe("session", "visitor-four")["status"], 200)
+        rejected = self.probe(
+            "turn", "visitor-four", {"query": "氣候", "version": 0}
+        )
+        self.assertEqual(rejected["status"], 429)
         self.assertEqual(
-            rejected["value"]["error"]["code"], "user_quota_exceeded"
+            rejected["value"]["error"]["code"], "pool_quota_exceeded"
         )
         self.compose("stop", "--timeout", "2", "quota-redis", timeout=15)
         rejected = self.probe(
             "turn", "visitor-one", {"query": "氣候", "version": 0}
         )
         self.assertIn(rejected["status"], (500, 503))
-        self.assertEqual(self.calls(), 5)
+        self.assertEqual(self.calls(), 2)
 
 
-class PublicEntryMixedConcurrencyTests(PublicEntryRuntimeFixture):
-    mixed = True
+class PublicEntryNetworkConcurrencyTests(PublicEntryRuntimeFixture):
     burst = PublicEntryConcurrencyTests.burst
     turn_admissions = PublicEntryConcurrencyTests.turn_admissions
+    burst_fixture = True
+    quota_per_guest = 1
+    quota_per_network = 2
 
-    def test_parallel_guests_cannot_consume_reserved_user_pool(self):
+    def test_parallel_guests_share_a_source_network_budget(self):
         guests = ["visitor-" + str(i) for i in range(4)]
-        users = ["account-" + str(i) for i in range(3)]
-        for account in guests + users:
-            if account in users:
-                self.assertEqual(self.probe("login", account)["status"], 200)
-            self.assertEqual(self.probe("session", account)["status"], 200)
+        for visitor in guests:
+            self.assertEqual(self.probe("verify", visitor)["status"], 200)
+            self.assertEqual(self.probe("session", visitor)["status"], 200)
         time.sleep(2)
-        admitted_guests = self.turn_admissions(self.burst("turn", guests))
-        self.assertEqual(sum(admitted_guests.values()), 2)
-        self.assertTrue(all(count <= 1 for count in admitted_guests.values()))
-        time.sleep(2)
-        admitted_users = self.turn_admissions(self.burst("turn", users * 4))
-        self.assertEqual(sum(admitted_users.values()), 4)
-        self.assertTrue(all(count <= 3 for count in admitted_users.values()))
+        results = self.burst("turn", guests)
+        admitted = self.turn_admissions(results)
+        self.assertEqual(sum(admitted.values()), 2)
+        self.assertTrue(all(count <= 1 for count in admitted.values()))
         self.assertEqual(
-            sum(admitted_guests.values()) + sum(admitted_users.values()), 6
+            sum(result["code"] == "pool_quota_exceeded" for result in results),
+            2,
         )
-        # Count admissions, including busy/version errors; GPU calls alone
-        # could hide an overshoot behind a busy reply.
-        self.assertLessEqual(self.calls(), 6)
+        self.assertEqual(self.calls(), 2)
 
 
 if __name__ == "__main__":

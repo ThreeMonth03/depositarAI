@@ -1097,14 +1097,7 @@ class ConsentedWebsiteTests(unittest.TestCase):
             client = self.start(
                 settings=replace(self.settings, edge_secret_file=key)
             )
-            for kind, mode in (
-                ("guest", "anonymous"),
-                ("guest", "mixed"),
-                ("user", "mixed"),
-                ("user", "login_required"),
-            ):
-                with self.subTest(kind=kind, mode=mode):
-                    self._assert_public_trace_disabled(client, kind, mode)
+            self._assert_public_trace_disabled(client, "guest", "anonymous")
             self.assertEqual(self.sink.events, [])
             self.assertFalse(self.upstream.capture_replay)
 

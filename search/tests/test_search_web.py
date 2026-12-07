@@ -1901,8 +1901,6 @@ class WebsiteRouteTests(unittest.TestCase):
                 "mode": "private",
                 "principal": {"kind": "private", "id": None},
                 "can_search": True,
-                "login_url": None,
-                "logout_url": None,
                 "limits": {"turns": None, "window_seconds": None},
                 "trace_policy": {
                     "available": False,

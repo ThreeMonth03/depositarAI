@@ -1,4 +1,4 @@
-import { anonymousAccess, userAccess } from "./access-fixture";
+import { anonymousAccess } from "./access-fixture";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
@@ -153,7 +153,10 @@ test("anonymous access offering login or a user principal never enables search",
   await page.route("**/api/**", (route) => route.fulfill({ json: value }));
   await page.goto("/");
   await expect(page.getByRole("alert")).toContainText("暫時無法確認使用狀態");
-  value = { ...userAccess, mode: "anonymous" };
+  value = {
+    ...anonymousAccess,
+    principal: { kind: "user", id: "b".repeat(64) },
+  };
   await page.getByRole("button", { name: "重新確認" }).click();
   await expect(page.getByRole("alert")).toContainText("暫時無法確認使用狀態");
   await expect(

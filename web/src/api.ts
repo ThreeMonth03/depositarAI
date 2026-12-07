@@ -136,12 +136,9 @@ export type Session = {
 };
 export type Access = {
   trace_policy?: TracePolicy;
-  // "anonymous" has guests only and nothing to log in to.
-  mode: "private" | "anonymous" | "mixed" | "login_required";
-  principal: { kind: "private" | "guest" | "user"; id: string | null };
+  mode: "private" | "anonymous";
+  principal: { kind: "private" | "guest"; id: string | null };
   can_search: true;
-  login_url: "/auth/login" | null;
-  logout_url: "/auth/logout" | null;
   limits: { turns: number | null; window_seconds: number | null };
 };
 export type Reply = {
@@ -517,9 +514,9 @@ export function decodeOverview(
 export function decodeAccess(value: unknown): Access {
   if (
     !record(value) ||
-    !["private", "anonymous", "mixed", "login_required"].includes(
-      value.mode as string,
-    ) ||
+    (value.mode !== "private" && value.mode !== "anonymous") ||
+    "login_url" in value ||
+    "logout_url" in value ||
     !record(value.principal) ||
     value.can_search !== true ||
     !record(value.limits) ||
@@ -532,8 +529,6 @@ export function decodeAccess(value: unknown): Access {
     value.mode === "private"
       ? principal.kind === "private" &&
         principal.id === null &&
-        value.login_url === null &&
-        value.logout_url === null &&
         limits.turns === null &&
         limits.window_seconds === null
       : typeof principal.id === "string" &&
@@ -542,14 +537,7 @@ export function decodeAccess(value: unknown): Access {
         (limits.turns as number) > 0 &&
         Number.isSafeInteger(limits.window_seconds) &&
         (limits.window_seconds as number) >= 60 &&
-        ((principal.kind === "guest" &&
-          ((value.mode === "mixed" && value.login_url === "/auth/login") ||
-            (value.mode === "anonymous" && value.login_url === null)) &&
-          value.logout_url === null) ||
-          (principal.kind === "user" &&
-            value.mode !== "anonymous" &&
-            value.login_url === null &&
-            value.logout_url === "/auth/logout"));
+        principal.kind === "guest";
   if (!valid) throw new Error("invalid_access_response");
   return value as Access;
 }
@@ -566,13 +554,11 @@ export class ApiError extends Error {
   }
 }
 
-export type SearchErrorPolicy =
-  | { recovery: "login" }
-  | {
-      recovery: "reset" | "retry";
-      message: string;
-      action?: "login" | "verify";
-    };
+export type SearchErrorPolicy = {
+  recovery: "reset" | "retry";
+  message: string;
+  action?: "verify";
+};
 
 function retryHint(seconds: number | undefined): string {
   if (seconds === undefined) return "";
@@ -581,7 +567,6 @@ function retryHint(seconds: number | undefined): string {
   return `請約 ${Math.ceil(seconds / 3600)} 小時後再試。`;
 }
 
-// Without login, quota messages name only waiting, never logging in.
 function anonymousQuotaMessage(
   code: string,
   windowSeconds: number | null,
@@ -601,15 +586,6 @@ export function classifySearchError(
   access: Access | null = null,
 ): SearchErrorPolicy {
   if (error instanceof ApiError) {
-    const anonymous = access?.mode === "anonymous";
-    // The guest-only mode has no login: a refused identity starts over.
-    if (
-      error.status === 401 &&
-      error.code === "authentication_required" &&
-      !anonymous
-    )
-      return { recovery: "login" };
-
     if (error.code === "challenge_required")
       return {
         recovery: "retry",
@@ -617,16 +593,10 @@ export function classifySearchError(
         action: "verify",
       };
 
-    const quotaMessages: Record<string, string> = {
-      guest_quota_exceeded:
-        "訪客搜尋額度已用完。免費登入可取得較多使用額度，或等額度更新後再試。",
-      user_quota_exceeded: "你的 AI 搜尋額度已用完，請等額度更新後再試。",
-      pool_quota_exceeded: "目前共用搜尋額度已用完，請稍後再試。",
-      global_quota_exceeded: "目前全站搜尋額度已用完，請稍後再試。",
-    };
-    const anonymousMessage = anonymous
-      ? anonymousQuotaMessage(error.code, access.limits.window_seconds)
-      : undefined;
+    const anonymousMessage = anonymousQuotaMessage(
+      error.code,
+      access?.limits.window_seconds ?? null,
+    );
     if (error.status === 429 && anonymousMessage)
       return {
         recovery: "retry",
@@ -634,15 +604,6 @@ export function classifySearchError(
           anonymousMessage +
           (retryHint(error.retryAfterSeconds) || "請稍後再試。"),
       };
-    if (error.status === 429 && quotaMessages[error.code])
-      return {
-        recovery: "retry",
-        message: quotaMessages[error.code] + retryHint(error.retryAfterSeconds),
-        ...(error.code === "guest_quota_exceeded"
-          ? { action: "login" as const }
-          : {}),
-      };
-
     switch (error.status) {
       case 401:
       case 409:

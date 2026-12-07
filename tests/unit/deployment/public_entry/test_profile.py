@@ -26,24 +26,25 @@ class PublicEntryTests(unittest.TestCase):
             "schema_version": 1,
             "state_root": str(self.state),
             "public_origin": "https://public.example.org",
-            "oidc_issuer": "https://identity.example.org",
-            "oidc_discovery": "https://identity.example.org/.well-known/openid-configuration",
-            "oidc_client_id": "depositar-public",
+            "antibot_enabled": True,
+            "trusted_proxy_cidrs": ["10.253.250.49/32"],
+            "network_subnets": {
+                "website": "10.253.250.0/28",
+                "quota": "10.253.250.16/28",
+                "outbound": "10.253.250.32/28",
+                "antibot-gateway": "10.253.250.48/28",
+            },
         }
         for index, name in enumerate(
             (
-                "oidc_client_secret_file",
-                "oidc_session_secret_file",
+                "guest_session_secret_file",
+                "antibot_signing_key_file",
                 "edge_secret_file",
                 "redis_password_file",
             )
         ):
             path = self.root / name
-            path.write_text(
-                "fixture-client-secret\n"
-                if index == 0
-                else str(index) * 64 + "\n"
-            )
+            path.write_text(str(index + 1) * 64 + "\n")
             path.chmod(0o600)
             self.raw[name] = str(path)
         self.config = edge.validate_public_entry_config(self.raw)
@@ -63,14 +64,14 @@ class PublicEntryTests(unittest.TestCase):
         path.chmod(0o600)
         self.assertEqual(edge.load_public_entry_config(path), self.config)
         serialized = json.dumps(self.plan())
-        self.assertNotIn("fixture-client-secret", serialized)
+        self.assertNotIn("1" * 64, serialized)
         self.assertNotIn('"' + "2" * 64 + '"', serialized)
-        self.assertIn("$ENV://DEPOSITAR_OIDC_CLIENT_SECRET", serialized)
+        self.assertIn("$ENV://DEPOSITAR_REDIS_PASSWORD", serialized)
 
     def test_unknown_inline_credentials_and_duplicate_keys_are_rejected(self):
         with self.assertRaisesRegex(edge.PublicEntryError, "fields"):
             edge.validate_public_entry_config(
-                {**self.raw, "oidc_client_secret": "ignored"}
+                {**self.raw, "inline_secret": "ignored"}
             )
         path = self.root / "duplicate.json"
         path.write_text('{"schema_version":1,"schema_version":1}')
@@ -162,22 +163,21 @@ class PublicEntryTests(unittest.TestCase):
                 {**self.raw, "redis_password_file": str(path)}
             )
 
-    def test_public_origin_and_identity_endpoints_require_fixed_https(self):
-        for name in ("public_origin", "oidc_issuer", "oidc_discovery"):
-            for value in (
-                "http://example.org",
-                "https://user:pass@example.org",
-                "https://example.org?x=1",
-                "https://example.org/#x",
-                "https://example.org\n",
-                "https://bad'host.example.org",
-                "https://bad;host.example.org",
-            ):
-                with self.subTest(field=name, value=value):
-                    with self.assertRaises(edge.PublicEntryError):
-                        edge.validate_public_entry_config(
-                            {**self.raw, name: value}
-                        )
+    def test_public_origin_requires_fixed_https(self):
+        for value in (
+            "http://example.org",
+            "https://user:pass@example.org",
+            "https://example.org?x=1",
+            "https://example.org/#x",
+            "https://example.org\n",
+            "https://bad'host.example.org",
+            "https://bad;host.example.org",
+        ):
+            with self.subTest(value=value):
+                with self.assertRaises(edge.PublicEntryError):
+                    edge.validate_public_entry_config(
+                        {**self.raw, "public_origin": value}
+                    )
         for value in (
             "https://example.org/",
             "https://example.org/path",
@@ -199,7 +199,7 @@ class PublicEntryTests(unittest.TestCase):
             {"loopback_port": 18083},
             {"loopback_port": True},
             {"quota_global": 0},
-            {"quota_per_account": 101},
+            {"quota_per_guest": 10001},
             {"quota_window_seconds": 59},
             {"trusted_proxy_cidrs": ["0.0.0.0/0"]},
             {"trusted_proxy_cidrs": ["::/0"]},
@@ -210,11 +210,7 @@ class PublicEntryTests(unittest.TestCase):
                     edge.validate_public_entry_config({**self.raw, **fields})
 
     def test_explicit_network_subnets_are_private_canonical_and_separate(self):
-        subnets = {
-            "website": "10.253.250.0/28",
-            "quota": "10.253.250.16/28",
-            "outbound": "10.253.250.32/28",
-        }
+        subnets = self.raw["network_subnets"]
         config = edge.validate_public_entry_config(
             {**self.raw, "network_subnets": subnets}
         )
@@ -222,7 +218,9 @@ class PublicEntryTests(unittest.TestCase):
         for name, subnet in subnets.items():
             self.assertEqual(
                 plan["compose"]["networks"][name]["ipam"]["config"],
-                [{"subnet": subnet}],
+                [{"subnet": subnet, "ip_range": "10.253.250.48/29"}]
+                if name == "antibot-gateway"
+                else [{"subnet": subnet}],
             )
         for changed in (
             None,
@@ -253,27 +251,12 @@ class PublicEntryTests(unittest.TestCase):
             {"/api/access", "/api/session", "/api/turn", "/api/overview"},
         )
         for route in api:
-            oidc = route["plugins"]["openid-connect"]
-            self.assertEqual(oidc["unauth_action"], "deny")
-            self.assertFalse(oidc["bearer_only"])
-            self.assertFalse(oidc["use_jwks"])
-            self.assertFalse(oidc["set_access_token_header"])
-            self.assertFalse(oidc["accept_none_alg"])
-            self.assertFalse(oidc["accept_unsupported_alg"])
-            self.assertTrue(oidc["session"]["cookie_secure"])
-            self.assertEqual(
-                oidc["_meta"]["error_response"],
-                {"error": {"code": "authentication_required"}},
-            )
-        self.assertEqual(
-            routes["login"]["plugins"]["openid-connect"]["unauth_action"],
-            "auth",
-        )
+            self.assertIn("serverless-post-function", route["plugins"])
         self.assertFalse(
             any(route["uri"] in ("/*", "/api/*") for route in routes.values())
         )
 
-    def test_origin_and_token_adapter_runs_around_oidc_rewrite(self):
+    def test_origin_and_token_adapter_run_in_rewrite(self):
         turn = self.routes()["turn"]["plugins"]
         before = turn["serverless-pre-function"]
         after = turn["serverless-post-function"]
@@ -294,8 +277,8 @@ class PublicEntryTests(unittest.TestCase):
             "require('depositar_identity').handler", after["functions"][0]
         )
         adapter = self.plan()["assets"]["depositar_identity.lua"]
-        self.assertIn("claims.iss ~=", adapter)
-        self.assertIn("'__Host-depositar-login'", before["functions"][0])
+        self.assertIn("ctx.depositar_challenge", adapter)
+        self.assertIn("ctx.depositar_challenge", before["functions"][0])
         public_before = self.routes()["public-home"]["plugins"][
             "serverless-pre-function"
         ]["functions"][0]
@@ -307,7 +290,7 @@ class PublicEntryTests(unittest.TestCase):
             before["functions"][0],
         )
 
-    def test_account_and_global_limits_are_synchronous_fail_closed_stable(
+    def test_guest_network_and_site_limits_are_synchronous_and_fail_closed(
         self,
     ):
         counter = self.routes()["turn"]["plugins"]["limit-count"]
@@ -315,18 +298,21 @@ class PublicEntryTests(unittest.TestCase):
         self.assertFalse(counter["allow_degradation"])
         self.assertEqual(counter["sync_interval"], -1)
         self.assertNotIn("group", counter)
-        self.assertEqual(len(counter["rules"]), 2)
+        self.assertEqual(len(counter["rules"]), 3)
         self.assertEqual(
             counter["rules"][0]["count"], "$http_x_depositar_turn_limit"
         )
-        self.assertEqual(counter["rules"][1]["count"], 100)
-        for rule, name in zip(counter["rules"], ("individual", "global")):
+        self.assertEqual(counter["rules"][1]["count"], 60)
+        self.assertEqual(counter["rules"][2]["count"], 300)
+        for rule, name in zip(
+            counter["rules"], ("individual", "network", "global")
+        ):
             self.assertIn("$http_x_depositar_" + name + "_period", rule["key"])
             self.assertEqual(
                 rule["time_window"], "$http_x_depositar_" + name + "_ttl"
             )
         changed = edge.render_public_entry(
-            replace(self.config, quota_global=200)
+            replace(self.config, quota_global=400)
         )
         other = next(
             route
@@ -335,7 +321,7 @@ class PublicEntryTests(unittest.TestCase):
         )
         self.assertEqual(other["id"], "turn")
         self.assertEqual(
-            other["plugins"]["limit-count"]["rules"][1]["count"], 200
+            other["plugins"]["limit-count"]["rules"][2]["count"], 400
         )
         self.assertIn(
             "limit-count", self.routes()["session-create"]["plugins"]
@@ -351,8 +337,10 @@ class PublicEntryTests(unittest.TestCase):
         compose = plan["compose"]
         apisix = compose["services"]["public-entry"]
         redis = compose["services"]["quota-redis"]
-        self.assertEqual(apisix["ports"][0]["host_ip"], "127.0.0.1")
-        self.assertEqual(apisix["ports"][0]["published"], "18084")
+        self.assertEqual(apisix["ports"], [])
+        edge_ports = compose["services"]["public-edge"]["ports"]
+        self.assertEqual(edge_ports[0]["host_ip"], "127.0.0.1")
+        self.assertEqual(edge_ports[0]["published"], "18084")
         self.assertNotIn("ports", redis)
         self.assertEqual(redis["networks"], ["quota"])
         self.assertTrue(compose["networks"]["quota"]["internal"])
@@ -372,92 +360,8 @@ class PublicEntryTests(unittest.TestCase):
             plan["apisix_config"]["nginx_config"]["http"]["enable_access_log"]
         )
 
-    def test_ca_is_optional_and_never_disables_tls_verification(self):
-        ca = self.root / "ca.pem"
-        ca.write_text(
-            "-----BEGIN CERTIFICATE-----\nfixture\n-----END CERTIFICATE-----\n"
-        )
-        ca.chmod(0o600)
-        config = edge.validate_public_entry_config(
-            {**self.raw, "oidc_ca_file": str(ca)}
-        )
-        plan = edge.render_public_entry(config)
-        self.assertEqual(
-            plan["apisix_config"]["apisix"]["ssl"]["ssl_trusted_certificate"],
-            "/run/secrets/oidc-ca.pem",
-        )
-        self.assertTrue(
-            plan["apisix_routes"]["routes"][4]["plugins"]["openid-connect"][
-                "ssl_verify"
-            ]
-        )
-
-    def mixed_raw(self, **extra):
-        for name in ("guest_session_secret_file", "antibot_signing_key_file"):
-            path = self.root / name
-            path.write_text("a" * 64)
-            path.chmod(0o600)
-        return {
-            **self.raw,
-            "access_mode": "mixed",
-            "guest_session_secret_file": str(
-                self.root / "guest_session_secret_file"
-            ),
-            **extra,
-        }
-
-    def test_mixed_policy_rejects_missing_secret_and_unreserved_budgets(self):
-        with self.assertRaisesRegex(
-            edge.PublicEntryError, "guest_secret_required"
-        ):
-            edge.validate_public_entry_config(
-                {**self.raw, "access_mode": "mixed"}
-            )
-        for extra in (
-            {"access_mode": "invalid"},
-            {"quota_per_guest": True},
-            {"quota_per_guest": 10},
-            {"quota_guest_pool": 2},
-            {"quota_user_pool": 9},
-            {"quota_guest_pool": 50},
-            {"antibot_enabled": "true"},
-            {"antibot_enabled": True},
-        ):
-            with (
-                self.subTest(extra=extra),
-                self.assertRaises(edge.PublicEntryError),
-            ):
-                edge.validate_public_entry_config(self.mixed_raw(**extra))
-        edge.validate_public_entry_config(self.mixed_raw())
-
-    def test_mixed_turn_uses_one_route_with_individual_pool_and_global_limits(
-        self,
-    ):
-        config = edge.validate_public_entry_config(self.mixed_raw())
-        plan = edge.render_public_entry(config)
-        turns = [
-            r
-            for r in plan["apisix_routes"]["routes"]
-            if r["uri"] == "/api/turn"
-        ]
-        self.assertEqual(len(turns), 1)
-        plugins = turns[0]["plugins"]
-        self.assertEqual(plugins["openid-connect"]["unauth_action"], "pass")
-        self.assertEqual(
-            [r["header_prefix"] for r in plugins["limit-count"]["rules"]],
-            ["Individual", "Pool", "Global"],
-        )
-        self.assertIn("depositar-quota-response", plugins)
-        self.assertTrue(plan["compose"]["x-depositar-plan"]["anonymous_ai"])
-
     def test_antibot_has_no_gateway_bypass_and_state_is_staged_privately(self):
-        raw = self.mixed_raw(
-            antibot_enabled=True,
-            antibot_signing_key_file=str(
-                self.root / "antibot_signing_key_file"
-            ),
-        )
-        config = edge.validate_public_entry_config(raw)
+        config = self.config
         plan = edge.write_public_entry(config)
         services = plan["compose"]["services"]
         self.assertEqual(services["public-entry"]["ports"], [])
@@ -467,7 +371,7 @@ class PublicEntryTests(unittest.TestCase):
         self.assertNotIn("ports", services["antibot"])
         self.assertEqual(
             plan["apisix_config"]["nginx_config"]["http"]["real_ip_from"],
-            ["public-edge"],
+            ["10.253.250.62"],
         )
         self.assertEqual(
             (self.state / "public-entry/antibot-data").stat().st_mode & 0o777,
@@ -492,11 +396,11 @@ class PublicEntryTests(unittest.TestCase):
         for extra, code in (
             ({"quota_global": 0}, "limits_invalid"),
             ({"loopback_port": 18083}, "private_port_reserved"),
-            ({"quota_per_account": 101}, "limits_invalid"),
-            ({"quota_guest_pool": 2}, "pool_limits_invalid"),
+            ({"quota_per_guest": 10001}, "limits_invalid"),
+            ({"quota_per_network": 76}, "network_limits_invalid"),
             ({}, "trusted_proxy_invalid"),
         ):
-            raw = self.mixed_raw(
+            raw = self.anonymous_raw(
                 **extra, trusted_proxy_cidrs=["not-a-network"]
             )
             before = copy.deepcopy(raw)
@@ -512,25 +416,26 @@ class PublicEntryTests(unittest.TestCase):
     def test_proxy_cidrs_preserve_order_and_reject_nonlists_and_duplicates(
         self,
     ):
-        cidrs = ["2001:DB8::/32", "192.0.2.0/24"]
+        cidrs = ["FD00:1:2::/48", "192.168.1.0/24"]
         raw = {**self.raw, "trusted_proxy_cidrs": cidrs}
         before = copy.deepcopy(raw)
         config = edge.validate_public_entry_config(raw)
         self.assertEqual(
-            config.trusted_proxy_cidrs, ("2001:db8::/32", "192.0.2.0/24")
+            config.trusted_proxy_cidrs, ("fd00:1:2::/48", "192.168.1.0/24")
         )
         self.assertEqual(raw, before)
-        self.assertEqual(
-            edge.render_public_entry(config)["apisix_config"]["nginx_config"][
-                "http"
-            ]["real_ip_from"],
-            ["2001:db8::/32", "192.0.2.0/24"],
+        nginx = edge.render_public_entry(config)["assets"][
+            "antibot-nginx.conf"
+        ]
+        self.assertLess(
+            nginx.index("set_real_ip_from fd00:1:2::/48;"),
+            nginx.index("set_real_ip_from 192.168.1.0/24;"),
         )
         for rejected in (
             tuple(cidrs),
-            ["192.0.2.0/24", "192.0.2.0/24"],
-            ["2001:DB8::/32", "2001:db8::/32"],
-            [f"192.0.{index}.0/24" for index in range(17)],
+            ["192.168.1.0/24", "192.168.1.0/24"],
+            ["FD00:1:2::/48", "fd00:1:2::/48"],
+            [f"192.168.{index}.0/24" for index in range(17)],
         ):
             with (
                 self.subTest(cidrs=rejected),
@@ -558,59 +463,30 @@ class PublicEntryTests(unittest.TestCase):
             ("session-delete", "/api/session", ["DELETE"]),
             ("turn", "/api/turn", ["POST"]),
             ("overview", "/api/overview", ["POST"]),
-            ("login", "/auth/login", ["GET"]),
-            ("callback", "/auth/callback", ["GET"]),
-            ("logout", "/auth/logout", ["GET"]),
         ]
-        ca = self.root / "ca.pem"
-        ca.write_text(
-            "-----BEGIN CERTIFICATE-----\nfixture\n-----END CERTIFICATE-----\n"
+        plan = self.plan()
+        routes = plan["apisix_routes"]["routes"]
+        self.assertEqual(
+            [
+                (route["id"], route["uri"], route["methods"])
+                for route in routes
+            ],
+            expected,
         )
-        ca.chmod(0o600)
-        mixed = self.mixed_raw()
-        for raw in (
-            self.raw,
-            mixed,
-            {
-                **mixed,
-                "antibot_enabled": True,
-                "antibot_signing_key_file": str(
-                    self.root / "antibot_signing_key_file"
-                ),
-                "oidc_ca_file": str(ca),
-            },
-        ):
-            with self.subTest(
-                access_mode=raw.get("access_mode", "login_required"),
-                antibot_enabled=raw.get("antibot_enabled", False),
-            ):
-                config = edge.validate_public_entry_config(raw)
-                plan = edge.render_public_entry(config)
-                routes = plan["apisix_routes"]["routes"]
-                self.assertEqual(
-                    [
-                        (route["id"], route["uri"], route["methods"])
-                        for route in routes
-                    ],
-                    expected,
-                )
-                self.assertTrue(
-                    all(
-                        route["upstream"] is routes[0]["upstream"]
-                        for route in routes
-                    )
-                )
-                encoded_routes = plan["assets"]["apisix.yaml"]
-                self.assertTrue(encoded_routes.endswith("#END\n"))
-                self.assertEqual(
-                    json.loads(encoded_routes.removesuffix("#END\n")),
-                    plan["apisix_routes"],
-                )
-                self.assertEqual(
-                    json.loads(plan["assets"]["config.yaml"]),
-                    plan["apisix_config"],
-                )
-                self.assertFalse((self.state / "public-entry").exists())
+        self.assertTrue(
+            all(route["upstream"] is routes[0]["upstream"] for route in routes)
+        )
+        encoded_routes = plan["assets"]["apisix.yaml"]
+        self.assertTrue(encoded_routes.endswith("#END\n"))
+        self.assertEqual(
+            json.loads(encoded_routes.removesuffix("#END\n")),
+            plan["apisix_routes"],
+        )
+        self.assertEqual(
+            json.loads(plan["assets"]["config.yaml"]),
+            plan["apisix_config"],
+        )
+        self.assertFalse((self.state / "public-entry").exists())
 
     def test_upstream_pool_expires_before_frontend_closes_idle_connections(
         self,
@@ -702,141 +578,102 @@ class PublicEntryTests(unittest.TestCase):
                 edge.validate_public_entry_config({**raw, **invalid})
 
     def test_session_management_routes_authenticate_without_quota(self):
-        for raw in (self.raw, self.mixed_raw()):
-            config = edge.validate_public_entry_config(raw)
-            plan = edge.render_public_entry(config)
-            routes = {
-                route["id"]: route for route in plan["apisix_routes"]["routes"]
-            }
-            for identifier, method, reference in (
-                ("session-status", "GET", "access"),
-                ("session-withdraw", "PATCH", "session-delete"),
-            ):
-                with self.subTest(mode=config.access_mode, route=identifier):
-                    self.assertIn(identifier, set(routes))
-                    route = routes[identifier]
-                    self.assertEqual(route["uri"], "/api/session")
-                    self.assertEqual(route["methods"], [method])
-                    plugins = route["plugins"]
-                    self.assertEqual(plugins, routes[reference]["plugins"])
-                    self.assertNotIn("limit-count", plugins)
-                    self.assertNotIn("depositar-quota-response", plugins)
-                    self.assertNotIn("depositar-quota-refund", plugins)
-                    self.assertEqual(plugins["limit-req"]["rate"], 3)
-                    self.assertEqual(plugins["limit-req"]["burst"], 12)
-                    self.assertFalse(plugins["limit-req"]["allow_degradation"])
+        routes = self.routes()
+        for identifier, method, reference in (
+            ("session-status", "GET", "access"),
+            ("session-withdraw", "PATCH", "session-delete"),
+        ):
+            with self.subTest(route=identifier):
+                self.assertIn(identifier, set(routes))
+                route = routes[identifier]
+                self.assertEqual(route["uri"], "/api/session")
+                self.assertEqual(route["methods"], [method])
+                plugins = route["plugins"]
+                self.assertEqual(plugins, routes[reference]["plugins"])
+                self.assertNotIn("limit-count", plugins)
+                self.assertNotIn("depositar-quota-response", plugins)
+                self.assertNotIn("depositar-quota-refund", plugins)
+                self.assertEqual(plugins["limit-req"]["rate"], 10)
+                self.assertEqual(plugins["limit-req"]["burst"], 40)
+                self.assertFalse(plugins["limit-req"]["allow_degradation"])
 
     def test_counted_routes_hide_shared_counts_from_browsers(self):
-        for raw in (self.raw, self.mixed_raw(), self.anonymous_raw()):
-            config = edge.validate_public_entry_config(raw)
-            routes = {
-                route["id"]: route
-                for route in edge.render_public_entry(config)["apisix_routes"][
-                    "routes"
-                ]
-            }
-            with self.subTest(mode=config.access_mode):
-                # Each counted route strips the site's, pool's and network's
-                # remaining counts; only guest-mode turns rename a native
-                # quota failure, as before.
-                self.assertEqual(
-                    {
-                        identifier: route["plugins"][
-                            "depositar-quota-response"
-                        ]
-                        for identifier, route in routes.items()
-                        if "depositar-quota-response" in route["plugins"]
-                    },
-                    {
-                        "session-create": {"translate": False},
-                        "turn": {
-                            "translate": config.access_mode != "login_required"
-                        },
-                    },
-                )
-
-    def test_only_counted_requests_can_return_their_reservation(self):
-        for raw in (self.raw, self.mixed_raw(), self.anonymous_raw()):
-            config = edge.validate_public_entry_config(raw)
-            plan = edge.render_public_entry(config)
-            routes = {
-                route["id"]: route for route in plan["apisix_routes"]["routes"]
-            }
-            with self.subTest(mode=config.access_mode):
-                # A busy turn, or a session the website had no room for,
-                # releases exactly the counts its own route made.
-                for identifier in ("turn", "session-create"):
-                    plugins = routes[identifier]["plugins"]
-                    self.assertEqual(
-                        plugins["depositar-quota-refund"]["counters"],
-                        [
-                            rule["key"]
-                            for rule in plugins["limit-count"]["rules"]
-                        ],
-                    )
-                self.assertEqual(
-                    [
-                        identifier
-                        for identifier, route in routes.items()
-                        if "depositar-quota-refund" in route["plugins"]
-                    ],
-                    ["session-create", "turn"],
-                )
-                self.assertIn(
-                    "depositar-quota-refund", plan["apisix_config"]["plugins"]
-                )
-                # A browser's nonce, proof or source network never reaches
-                # the website.
-                for route in routes.values():
-                    function = route["plugins"]["serverless-pre-function"][
-                        "functions"
-                    ][0]
-                    # Every browser X-Depositar-* header is dropped.
-                    self.assertIn(
-                        "string.sub(name, 1, 12) == 'x-depositar-'", function
-                    )
-                self.assertIn(
-                    'name = "depositar-quota-refund"',
-                    plan["assets"]["depositar-quota-refund.lua"],
-                )
-                mounts = {
-                    mount["target"]: mount
-                    for mount in plan["compose"]["services"]["public-entry"][
-                        "volumes"
-                    ]
-                }
-                mount = mounts[
-                    "/usr/local/apisix/apisix/plugins/"
-                    "depositar-quota-refund.lua"
-                ]
-                self.assertTrue(mount["read_only"])
-                self.assertEqual(
-                    Path(mount["source"]).name, "depositar-quota-refund.lua"
-                )
-                # The refund uses only commands the gateway user already has.
-                self.assertIn(
-                    "+eval +evalsha +pttl +set +incrby",
-                    plan["assets"]["redis-start.sh"],
-                )
-
-    def anonymous_raw(self, **extra):
-        raw = self.mixed_raw(
-            access_mode="anonymous",
-            antibot_enabled=True,
-            antibot_signing_key_file=str(
-                self.root / "antibot_signing_key_file"
-            ),
-            trusted_proxy_cidrs=["10.253.250.49/32"],
-            network_subnets={
-                "website": "10.253.250.0/28",
-                "quota": "10.253.250.16/28",
-                "outbound": "10.253.250.32/28",
-                "antibot-gateway": "10.253.250.48/28",
+        routes = {
+            route["id"]: route
+            for route in self.plan()["apisix_routes"]["routes"]
+        }
+        # Each counted route strips the site's, pool's and network's
+        # remaining counts; only guest-mode turns rename a native
+        # quota failure, as before.
+        self.assertEqual(
+            {
+                identifier: route["plugins"]["depositar-quota-response"]
+                for identifier, route in routes.items()
+                if "depositar-quota-response" in route["plugins"]
+            },
+            {
+                "session-create": {"translate": False},
+                "turn": {"translate": True},
             },
         )
-        for field in edge.OIDC_FIELDS:
-            raw.pop(field)
-        return {**raw, **extra}
+
+    def test_only_counted_requests_can_return_their_reservation(self):
+        plan = self.plan()
+        routes = {
+            route["id"]: route for route in plan["apisix_routes"]["routes"]
+        }
+        # A busy turn, or a session the website had no room for,
+        # releases exactly the counts its own route made.
+        for identifier in ("turn", "session-create"):
+            plugins = routes[identifier]["plugins"]
+            self.assertEqual(
+                plugins["depositar-quota-refund"]["counters"],
+                [rule["key"] for rule in plugins["limit-count"]["rules"]],
+            )
+        self.assertEqual(
+            [
+                identifier
+                for identifier, route in routes.items()
+                if "depositar-quota-refund" in route["plugins"]
+            ],
+            ["session-create", "turn"],
+        )
+        self.assertIn(
+            "depositar-quota-refund", plan["apisix_config"]["plugins"]
+        )
+        # A browser's nonce, proof or source network never reaches
+        # the website.
+        for route in routes.values():
+            function = route["plugins"]["serverless-pre-function"][
+                "functions"
+            ][0]
+            # Every browser X-Depositar-* header is dropped.
+            self.assertIn(
+                "string.sub(name, 1, 12) == 'x-depositar-'", function
+            )
+        self.assertIn(
+            'name = "depositar-quota-refund"',
+            plan["assets"]["depositar-quota-refund.lua"],
+        )
+        mounts = {
+            mount["target"]: mount
+            for mount in plan["compose"]["services"]["public-entry"]["volumes"]
+        }
+        mount = mounts[
+            "/usr/local/apisix/apisix/plugins/depositar-quota-refund.lua"
+        ]
+        self.assertTrue(mount["read_only"])
+        self.assertEqual(
+            Path(mount["source"]).name, "depositar-quota-refund.lua"
+        )
+        # The refund uses only commands the gateway user already has.
+        self.assertIn(
+            "+eval +evalsha +pttl +set +incrby",
+            plan["assets"]["redis-start.sh"],
+        )
+
+    def anonymous_raw(self, **extra):
+        return {**self.raw, **extra}
 
     def test_anonymous_mode_has_only_guests_and_short_default_windows(self):
         config = edge.validate_public_entry_config(self.anonymous_raw())
@@ -897,19 +734,6 @@ class PublicEntryTests(unittest.TestCase):
             self.assertEqual(
                 rule["time_window"], "$http_x_depositar_session_ttl"
             )
-        login = edge.render_public_entry(self.config)
-        self.assertEqual(
-            [
-                (rule["header_prefix"], rule["count"])
-                for rule in {
-                    route["id"]: route
-                    for route in login["apisix_routes"]["routes"]
-                }["session-create"]["plugins"]["limit-count"]["rules"]
-            ],
-            [("Individual", 10), ("Global", 100)],
-        )
-        login = login["assets"]
-        self.assertIn("DEPOSITAR_OIDC_CLIENT_SECRET", login["apisix-start.sh"])
 
     def test_anonymous_mode_trusts_only_named_private_proxies(self):
         for cidrs in (
@@ -969,10 +793,6 @@ class PublicEntryTests(unittest.TestCase):
                 "^public_entry_network_subnets_required$",
             ):
                 edge.validate_public_entry_config(value)
-        # The login modes keep their earlier proxy rules.
-        edge.validate_public_entry_config(
-            self.mixed_raw(trusted_proxy_cidrs=["192.0.2.0/24"])
-        )
 
     def test_anonymous_gateway_trusts_the_pinned_edge_only(self):
         config = edge.validate_public_entry_config(self.anonymous_raw())
@@ -989,30 +809,6 @@ class PublicEntryTests(unittest.TestCase):
         self.assertEqual(
             plan["apisix_config"]["nginx_config"]["http"]["real_ip_from"],
             ["10.253.250.62"],
-        )
-        # The login modes keep their deployed networks and host-name trust.
-        mixed = edge.render_public_entry(
-            edge.validate_public_entry_config(
-                self.mixed_raw(
-                    antibot_enabled=True,
-                    antibot_signing_key_file=str(
-                        self.root / "antibot_signing_key_file"
-                    ),
-                    network_subnets=self.anonymous_raw()["network_subnets"],
-                )
-            )
-        )
-        self.assertEqual(
-            mixed["compose"]["services"]["public-edge"]["networks"],
-            ["antibot-gateway"],
-        )
-        self.assertEqual(
-            mixed["compose"]["networks"]["antibot-gateway"]["ipam"],
-            {"config": [{"subnet": "10.253.250.48/28"}]},
-        )
-        self.assertEqual(
-            mixed["apisix_config"]["nginx_config"]["http"]["real_ip_from"],
-            ["public-edge"],
         )
         # The adapter refuses a request still from a proxy or a container.
         (options,) = {
@@ -1060,21 +856,10 @@ class PublicEntryTests(unittest.TestCase):
 
     def test_anonymous_mode_rejects_login_settings_and_needs_a_challenge(self):
         for extra, code in (
-            ({"oidc_issuer": self.raw["oidc_issuer"]}, "anonymous_oidc"),
-            ({"oidc_client_id": "depositar-public"}, "anonymous_oidc"),
-            (
-                {
-                    "oidc_session_secret_file": self.raw[
-                        "oidc_session_secret_file"
-                    ]
-                },
-                "anonymous_oidc",
-            ),
-            ({"oidc_ca_file": str(self.root / "ca.pem")}, "anonymous_oidc"),
             ({"antibot_enabled": False}, "anonymous_antibot_required"),
-            ({"quota_per_account": 10}, "mode_fields"),
-            ({"quota_guest_pool": 20}, "mode_fields"),
-            ({"quota_pool_window_seconds": 600}, "mode_fields"),
+            ({"antibot_enabled": "true"}, "antibot_invalid"),
+            ({"quota_per_guest": True}, "limits_invalid"),
+            ({"access_mode": "public"}, "access_mode_invalid"),
             ({"quota_per_network": 0}, "limits_invalid"),
             ({"quota_network_window_seconds": 59}, "limits_invalid"),
             ({"session_per_network": 0}, "limits_invalid"),
@@ -1101,25 +886,46 @@ class PublicEntryTests(unittest.TestCase):
             edge.PublicEntryError, "guest_secret_required"
         ):
             edge.validate_public_entry_config(raw)
-        # The login modes still need OIDC and know no network rule.
-        for extra, code in (
-            ({"quota_per_network": 60}, "mode_fields"),
-            ({"quota_network_window_seconds": 600}, "mode_fields"),
-            ({"session_per_network": 40}, "mode_fields"),
-            ({"session_global": 1000}, "mode_fields"),
-            ({"access_mode": "public"}, "access_mode_invalid"),
+        raw = self.anonymous_raw()
+        raw.pop("antibot_signing_key_file")
+        with self.assertRaisesRegex(
+            edge.PublicEntryError, "antibot_secret_required"
+        ):
+            edge.validate_public_entry_config(raw)
+
+    def test_retired_fields_are_rejected_before_material_is_opened(self):
+        for field in (
+            "oidc_issuer",
+            "oidc_discovery",
+            "oidc_client_id",
+            "oidc_client_secret_file",
+            "oidc_session_secret_file",
+            "oidc_ca_file",
+            "quota_per_account",
+            "quota_guest_pool",
+            "quota_user_pool",
+            "quota_pool_window_seconds",
+            "oidc_client_secret",
         ):
             with (
-                self.subTest(login=extra),
+                self.subTest(field=field),
                 self.assertRaisesRegex(
-                    edge.PublicEntryError, "^public_entry_" + code + "$"
+                    edge.PublicEntryError, "^public_entry_oidc_retired$"
+                ) as caught,
+            ):
+                edge.validate_public_entry_config({field: "private-sentinel"})
+            expected = "oidc_*" if field == "oidc_client_secret" else field
+            self.assertEqual(caught.exception.remove_fields, (expected,))
+        for mode in ("mixed", "login_required"):
+            with (
+                self.subTest(mode=mode),
+                self.assertRaisesRegex(
+                    edge.PublicEntryError, "^public_entry_access_mode_retired$"
                 ),
             ):
-                edge.validate_public_entry_config(self.mixed_raw(**extra))
-        missing = dict(self.raw)
-        missing.pop("oidc_issuer")
-        with self.assertRaisesRegex(edge.PublicEntryError, "_fields$"):
-            edge.validate_public_entry_config(missing)
+                edge.validate_public_entry_config(
+                    {**self.raw, "access_mode": mode}
+                )
 
     def test_each_rule_window_may_differ_but_limits_must_nest(self):
         accepted = (
@@ -1182,42 +988,29 @@ class PublicEntryTests(unittest.TestCase):
                 "$http_x_depositar_global_ttl",
             ],
         )
-        # The login modes compare their pools across windows the same way:
-        # a daily pool of 100 needs at least 100 global turns per day.
-        self.assertRaisesRegex(
-            edge.PublicEntryError,
-            "pool_limits_invalid",
-            edge.validate_public_entry_config,
-            self.mixed_raw(quota_global=4, quota_global_window_seconds=3600),
-        )
-        edge.validate_public_entry_config(
-            self.mixed_raw(quota_global=5, quota_global_window_seconds=3600)
-        )
 
     def test_earlier_configurations_keep_their_canonical_form(self):
         before = {
             "schema_version",
             "state_root",
             "public_origin",
-            "oidc_issuer",
-            "oidc_discovery",
-            "oidc_client_id",
-            "oidc_client_secret_file",
-            "oidc_session_secret_file",
             "edge_secret_file",
             "redis_password_file",
             "access_mode",
             "quota_per_guest",
-            "quota_guest_pool",
-            "quota_user_pool",
             "antibot_enabled",
             "loopback_port",
-            "quota_per_account",
             "quota_global",
             "quota_window_seconds",
+            "quota_per_network",
             "session_limit",
             "session_window_seconds",
+            "session_per_network",
+            "session_global",
             "trusted_proxy_cidrs",
+            "network_subnets",
+            "guest_session_secret_file",
+            "antibot_signing_key_file",
         }
         self.assertEqual(set(self.config.to_dict()), before)
 

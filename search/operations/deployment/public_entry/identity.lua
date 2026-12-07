@@ -1,12 +1,8 @@
--- Trust only the preceding OIDC plugin, our dedicated encrypted guest cookie,
--- or, in the guest-only mode, the challenge the edge verified for this request.
+-- Trust our encrypted guest cookie or the challenge verified by the edge.
 local core = require("apisix.core")
 local session = require("resty.session")
-local random = require("resty.random")
 local hmac = require("resty.hmac")
 local ipmatcher = require("resty.ipmatcher")
-local to_hex = require("resty.string").to_hex
-local sha256 = require("resty.sha256")
 
 local _M = {}
 local UNAVAILABLE = {error = {code = "service_unavailable"}}
@@ -18,47 +14,6 @@ local CHALLENGE_REQUIRED = {
 local function hex_subject(value)
     return type(value) == "string" and #value == 64
         and not string.find(value, "[^0-9a-f]")
-end
-
-local function user_subject(encoded, options)
-    if type(encoded) ~= "string" or #encoded > 32768 then return nil end
-    local decoded = ngx.decode_base64(encoded)
-    local claims = decoded and core.json.decode(decoded)
-    if type(claims) ~= "table" or claims.iss ~= options.issuer
-        or type(claims.sub) ~= "string" or #claims.sub < 1 or #claims.sub > 255
-        or string.find(claims.sub, "[%z%c]") then return nil end
-    local audience_ok, audience_count = false, 1
-    if type(claims.aud) == "string" then
-        audience_ok = claims.aud == options.client_id
-    elseif type(claims.aud) == "table" then
-        audience_count = #claims.aud
-        if audience_count < 1 or audience_count > 16 then return nil end
-        local entries = 0
-        for key, value in pairs(claims.aud) do
-            if type(key) ~= "number" or key ~= math.floor(key)
-                or key < 1 or key > audience_count or type(value) ~= "string"
-                or #value < 1 or #value > 255 then return nil end
-            entries = entries + 1
-            if value == options.client_id then audience_ok = true end
-        end
-        if entries ~= audience_count then return nil end
-    end
-    if not audience_ok or (claims.azp ~= nil and claims.azp ~= options.client_id)
-        or (audience_count > 1 and claims.azp ~= options.client_id) then return nil end
-    local digest = sha256:new()
-    if not digest or not digest:update(claims.iss .. string.char(0) .. claims.sub) then
-        return nil
-    end
-    return to_hex(digest:final())
-end
-
-local function has_login_cookie(ctx)
-    if ctx.depositar_had_login_cookie ~= nil then
-        return ctx.depositar_had_login_cookie
-    end
-    local cookie = core.request.header(ctx, "Cookie")
-    return type(cookie) == "string"
-        and string.find(";" .. cookie, ";%s*__Host%-depositar%-login=") ~= nil
 end
 
 local function ipv4_network(value)
@@ -141,16 +96,7 @@ local function network_key(network)
     return mac and mac:final(network, true)
 end
 
-local function new_guest(secret, options, challenge)
-    if options.access_mode == "anonymous" then
-        return challenge_subject(secret, options, challenge)
-    end
-    local bytes = random.bytes(32, true)
-    return bytes and to_hex(bytes)
-end
-
--- Return the guest subject, or nil and "challenge_required" when a guest-only
--- entrance has neither a guest cookie nor a passed challenge.
+-- Return the guest subject, or report that a fresh challenge is required.
 local function guest_subject(options, challenge)
     local secret = os.getenv("DEPOSITAR_GUEST_SESSION_SECRET")
     if not hex_subject(secret) then return nil end
@@ -158,9 +104,7 @@ local function guest_subject(options, challenge)
     -- open(), not start(), avoids extending the absolute guest identity lifetime.
     local ok, current, _, exists = pcall(session.open, {
         secret = secret,
-        -- A guest cookie from one mode is never a guest of the other.
-        audience = (options.access_mode == "anonymous" and "depositar-anonymous:"
-            or "depositar-guest:") .. options.bucket,
+        audience = "depositar-anonymous:" .. options.bucket,
         cookie_name = "__Host-depositar-guest",
         cookie_path = "/",
         cookie_secure = true,
@@ -180,11 +124,10 @@ local function guest_subject(options, challenge)
         current:close()
         return subject
     end
-    subject = new_guest(secret, options, challenge)
+    subject = challenge_subject(secret, options, challenge)
     if not subject then
         current:close()
-        if options.access_mode == "anonymous" then return nil, "challenge_required" end
-        return nil
+        return nil, "challenge_required"
     end
     current:set_data({id = subject, bucket = options.bucket,
         expires = ngx.time() + lifetime})
@@ -200,53 +143,27 @@ local function set_header(ctx, name, value)
     ctx.var[variable] = nil
 end
 
-local function reject(code)
-    return 401, {error = {code = code or "authentication_required"}}
-end
-
-local function principal(options, ctx)
-    if options.access_mode == "anonymous" then
-        local subject, failure = guest_subject(options, ctx.depositar_challenge)
-        if failure then
-            -- APISIX serializes the table without setting its content type.
-            ngx.header["Content-Type"] = "application/json"
-            return nil, nil, 403, CHALLENGE_REQUIRED
-        end
-        if not subject then return nil, nil, 503, UNAVAILABLE end
-        return subject, "guest"
-    end
-    local encoded = core.request.header(ctx, "X-ID-Token")
-    if encoded ~= nil then
-        local subject = user_subject(encoded, options)
-        if not subject then return nil, nil, reject() end
-        return subject, "user"
-    elseif options.access_mode ~= "mixed" or options.redirect or has_login_cookie(ctx) then
-        -- Expired/invalid login must not silently become a new guest session.
-        return nil, nil, reject()
-    end
-    local subject = guest_subject(options)
-    if not subject then return nil, nil, 503, UNAVAILABLE end
-    return subject, "guest"
-end
-
 function _M.handler(options)
     -- A list that fails to parse leaves no matcher, and every request fails.
-    local internal = options.internal_networks
-        and ipmatcher.new(options.internal_networks)
+    local internal = ipmatcher.new(options.internal_networks)
     return function(_, ctx)
         local edge_key = os.getenv("DEPOSITAR_EDGE_KEY")
         if not hex_subject(edge_key) then return 503, UNAVAILABLE end
         local address = ctx.var.remote_addr
-        if options.internal_networks
-            and (not internal or internal_address(internal, address)) then
+        if not internal or internal_address(internal, address) then
             return 503, UNAVAILABLE
         end
         local network = client_network(address)
         if not network then return 503, UNAVAILABLE end
-        local counted = options.access_mode == "anonymous" and network_key(network)
-        if counted == nil then return 503, UNAVAILABLE end
-        local subject, kind, status, body = principal(options, ctx)
-        if not subject then return status, body end
+        local counted = network_key(network)
+        if not counted then return 503, UNAVAILABLE end
+        local subject, failure = guest_subject(options, ctx.depositar_challenge)
+        if failure then
+            -- APISIX serializes the table without setting its content type.
+            ngx.header["Content-Type"] = "application/json"
+            return 403, CHALLENGE_REQUIRED
+        end
+        if not subject then return 503, UNAVAILABLE end
         for _, name in ipairs({"X-ID-Token", "X-Raw-ID-Token", "X-Userinfo",
             "X-Access-Token", "X-Refresh-Token", "Cookie"}) do
             core.request.set_header(ctx, name, nil)
@@ -254,18 +171,13 @@ function _M.handler(options)
         core.request.set_header(ctx, "Authorization", ctx.depositar_authorization)
         set_header(ctx, "X-Depositar-Subject", subject)
         set_header(ctx, "X-Depositar-Edge-Key", edge_key)
-        set_header(ctx, "X-Depositar-Principal-Kind", kind)
-        set_header(ctx, "X-Depositar-Access-Mode", options.access_mode)
-        set_header(ctx, "X-Depositar-Turn-Limit",
-            kind == "guest" and options.quota_per_guest or options.quota_per_account)
+        set_header(ctx, "X-Depositar-Principal-Kind", "guest")
+        set_header(ctx, "X-Depositar-Access-Mode", "anonymous")
+        set_header(ctx, "X-Depositar-Turn-Limit", options.quota_per_guest)
         set_header(ctx, "X-Depositar-Window-Seconds", options.windows.Individual)
         set_header(ctx, "X-Depositar-Quota-Bucket", options.bucket)
         set_header(ctx, "X-Depositar-Client-Network", network)
-        if counted then set_header(ctx, "X-Depositar-Network-Key", counted) end
-        if options.quota_guest_pool then
-            set_header(ctx, "X-Depositar-Quota-Pool-Limit",
-                kind == "guest" and options.quota_guest_pool or options.quota_user_pool)
-        end
+        set_header(ctx, "X-Depositar-Network-Key", counted)
         -- Every rule counts in its own epoch-aligned window and expires at
         -- that window's next boundary.
         local now = ngx.time()

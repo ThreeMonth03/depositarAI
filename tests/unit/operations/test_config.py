@@ -232,11 +232,13 @@ class ProductConfigTests(unittest.TestCase):
             "schema_version": 1,
             "state_root": str(entry_state),
             "public_origin": "https://public.example.test",
-            "oidc_issuer": "https://identity.example.test",
-            "oidc_discovery": (
-                "https://identity.example.test/.well-known/openid-configuration"
-            ),
-            "oidc_client_id": "depositar-public",
+            "trusted_proxy_cidrs": ["127.0.0.1/32"],
+            "network_subnets": {
+                "website": "10.253.250.0/28",
+                "quota": "10.253.250.16/28",
+                "outbound": "10.253.250.32/28",
+                "antibot-gateway": "10.253.250.48/28",
+            },
             "antibot_enabled": True,
             "native_gateway_subnet": "192.168.50.0/29",
             "native_gateway_tls": str(tls_root),
@@ -244,8 +246,7 @@ class ProductConfigTests(unittest.TestCase):
         for name in (
             "edge_secret_file",
             "redis_password_file",
-            "oidc_session_secret_file",
-            "oidc_client_secret_file",
+            "guest_session_secret_file",
             "antibot_signing_key_file",
         ):
             key = key_root / name

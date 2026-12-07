@@ -68,6 +68,7 @@ local function native(key)
         .. '"rate_limiting_remaining":3,"rate_limiting_reset":60}', key)
 end
 local function request_var(period, network)
+    network = network or string.rep("c", 64)
     return {
         http_x_depositar_principal_kind = "guest",
         http_x_depositar_subject = subject,
@@ -75,7 +76,6 @@ local function request_var(period, network)
         http_x_depositar_network_key = network,
         http_x_depositar_individual_period = period,
         http_x_depositar_network_period = period,
-        http_x_depositar_pool_period = period,
         http_x_depositar_global_period = period,
     }
 end
@@ -105,7 +105,7 @@ assert(headers["x-depositar-quota-nonce"] == state.nonce)
 local namespace = "plugin-limit-count:v1:" .. prefix
 local expected = {
     namespace .. "individual:guest:" .. subject .. ":" .. bucket .. ":20000",
-    namespace .. "pool:guest:" .. bucket .. ":20000",
+    namespace .. "network:" .. string.rep("c", 64) .. ":" .. bucket .. ":20000",
     namespace .. global,
 }
 assert(#conf.counters == #expected and #state.keys == #expected)
@@ -176,10 +176,8 @@ reused = 1
 assert(release(false) == "set_timeouts,connect,eval,set_keepalive")
 reused = 0
 
--- The guest-only mode also reserved its source network's count: each request
--- releases its own network's key, each rule in the number of its own window.
+-- Each request releases its own network's key and each rule's own window.
 -- The adapter names a network by an HMAC, so no address reaches Redis.
-local anonymous = assert(json.decode(os.getenv("DEPOSITAR_TEST_ANONYMOUS_REFUND_CONF")))
 for _, network in ipairs({string.rep("c", 64), string.rep("e", 64)}) do
     -- Here the global rule counts in 10-minute windows, the others hourly.
     local global = "global:" .. bucket .. ":120003"
@@ -187,16 +185,16 @@ for _, network in ipairs({string.rep("c", 64), string.rep("e", 64)}) do
     ctx.var.http_x_depositar_global_period = "120003"
     ctx.var.rate_limiting_info = native(prefix .. global)
     headers, fixed_bytes = {}, nonce_bytes
-    assert(plugin.access(anonymous, ctx) == nil)
+    assert(plugin.access(conf, ctx) == nil)
     local keys = assert(ctx.depositar_quota_refund).keys
     local reserved = {
         namespace .. "individual:guest:" .. subject .. ":" .. bucket .. ":20000",
         namespace .. "network:" .. network .. ":" .. bucket .. ":20000",
         namespace .. global,
     }
-    assert(#anonymous.counters == #reserved and #keys == #reserved)
+    assert(#conf.counters == #reserved and #keys == #reserved)
     for index, key in ipairs(reserved) do assert(keys[index] == key, keys[index]) end
-    assert(respond(ctx, 429, proof, anonymous) == 1)
+    assert(respond(ctx, 429, proof, conf) == 1)
     timer = timers[1]
     names, calls = release(false)
     assert(names == "set_timeouts,connect,auth,eval,set_keepalive", names)

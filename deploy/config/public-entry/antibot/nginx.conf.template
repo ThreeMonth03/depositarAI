@@ -168,17 +168,6 @@ http {
             auth_request_set $depositar_challenge $depositar_challenge_pass;
             proxy_pass $gateway;
         }
-        location = /auth/login {
-            if ($request_method != GET) { return 405; }
-            limit_req zone=entry_ip burst=40 nodelay;
-            limit_req zone=entry_global burst=100 nodelay;
-            limit_req zone=expensive_ip burst=6 nodelay;
-            auth_request /_antibot_check;
-            include /etc/nginx/antibot-errors.conf;
-            error_page 401 403 = @verify_login;
-            proxy_pass $gateway;
-        }
-@@ANONYMOUS_BEGIN@@
         location = /api/access {
             # A first visit takes its guest identity from a passed challenge.
             # Without one, the gateway still answers from an existing guest
@@ -195,14 +184,10 @@ http {
             set $depositar_challenge '';
             proxy_pass $gateway;
         }
-@@ANONYMOUS_END@@
-        # OIDC callback and logout pass to the existing state/nonce validation.
-        # A callback must never be replaced by HTML or lose its POST body.
         location / { proxy_pass $gateway; }
         location @challenge_required {
             return 403 '{"error":{"code":"challenge_required","verification_path":"/verify"}}';
         }
-        location @verify_login { return 302 /verify; }
         location @rate_limited {
             add_header Retry-After 5 always;
             add_header Cache-Control no-store always;

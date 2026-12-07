@@ -45,17 +45,6 @@ class ProtectedComposeRunner(fixture.ComposeRunner):
 class AntibotUpdatesTests(fixture.PublicEntryUpdatesTests):
     def setUp(self):
         super().setUp()
-        raw = json.loads(self.config_path.read_text())
-        raw.update(access_mode="mixed", antibot_enabled=True)
-        for name, value in (
-            ("guest_session_secret_file", "7" * 64),
-            ("antibot_signing_key_file", "6" * 64),
-        ):
-            path = self.root / name
-            path.write_text(value)
-            path.chmod(0o600)
-            raw[name] = str(path)
-        self.config_path.write_text(json.dumps(raw))
         self.runner = ProtectedComposeRunner()
 
     def assert_closed(self):
@@ -237,31 +226,6 @@ class AntibotUpdatesTests(fixture.PublicEntryUpdatesTests):
             retained.read_bytes(), b"partially initialized challenge state"
         )
         self.assertTrue({"public-edge", "public-entry"} <= self.runner.running)
-
-
-class AnonymousUpdatesTests(AntibotUpdatesTests):
-    """The same lifecycle for a guest-only entrance without OIDC files."""
-
-    def setUp(self):
-        super().setUp()
-        raw = json.loads(self.config_path.read_text())
-        for field in (
-            "oidc_issuer",
-            "oidc_discovery",
-            "oidc_client_id",
-            "oidc_client_secret_file",
-            "oidc_session_secret_file",
-        ):
-            raw.pop(field)
-        raw["access_mode"] = "anonymous"
-        raw["trusted_proxy_cidrs"] = ["10.253.250.49/32"]
-        raw["network_subnets"] = {
-            "website": "10.253.250.0/28",
-            "quota": "10.253.250.16/28",
-            "outbound": "10.253.250.32/28",
-            "antibot-gateway": "10.253.250.48/28",
-        }
-        self.config_path.write_text(json.dumps(raw))
 
     def test_guest_only_entrance_mounts_no_login_files(self):
         self.invoke(updates.bootstrap_public_entry)

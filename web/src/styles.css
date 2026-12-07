@@ -502,7 +502,7 @@ button:disabled {
 }
 
 .composer button,
-.login-link {
+.verification-link {
   border: 0;
   background: var(--action);
   color: var(--on-action);
@@ -526,7 +526,7 @@ button:disabled {
 }
 
 .composer button:hover:not(:disabled),
-.login-link:hover {
+.verification-link:hover {
   background: var(--action-hover);
 }
 
@@ -1206,7 +1206,7 @@ button:disabled {
   justify-content: center;
 }
 
-.login-link {
+.verification-link {
   display: inline-flex;
   align-items: center;
   min-height: var(--target);

@@ -15,14 +15,14 @@ local MAX_BODY = 4096
 -- Counts every visitor shares; a browser sees only its own remaining count.
 -- Reset times stay: they follow from the window alone and the screen reads
 -- them as a retry hint.
-local SHARED = {"Global", "Pool", "Network"}
+local SHARED = {"Global", "Network"}
 
 function _M.check_schema(conf)
     return core.schema.check(_M.schema, conf)
 end
 
 local function translate(ctx)
-    for _, prefix in ipairs({"Global", "Pool", "Network", "Individual"}) do
+    for _, prefix in ipairs({"Global", "Network", "Individual"}) do
         local remaining = ngx.header["X-" .. prefix .. "-RateLimit-Remaining"]
         if remaining ~= nil then
             -- Later rules have no headers when an earlier counter rejects.
@@ -72,22 +72,20 @@ function _M.body_filter(_, ctx)
     if not ngx.arg[2] then return end
     local original = table.concat(state.chunks)
     local value = core.json.decode(original)
-    if only_field(value, "error") and only_field(value.error, "code")
+    if (state.prefix ~= "Individual" or state.kind == "guest")
+        and only_field(value, "error") and only_field(value.error, "code")
         and value.error.code == "quota_exceeded" then
         local code
         if state.prefix == "Global" then code = "global_quota_exceeded"
         -- A source network shares its allowance like a pool does.
-        elseif state.prefix == "Pool" or state.prefix == "Network" then
+        elseif state.prefix == "Network" then
             code = "pool_quota_exceeded"
-        elseif state.kind == "guest" then code = "guest_quota_exceeded"
-        elseif state.kind == "user" then code = "user_quota_exceeded" end
-        if code then
-            value.error.code = code
-            if state.reset and state.reset >= 0 and state.reset <= 604800 then
-                value.error.retry_after_seconds = math.max(1, math.ceil(state.reset))
-            end
-            ngx.arg[1] = core.json.encode(value)
-        else ngx.arg[1] = original end
+        else code = "guest_quota_exceeded" end
+        value.error.code = code
+        if state.reset and state.reset >= 0 and state.reset <= 604800 then
+            value.error.retry_after_seconds = math.max(1, math.ceil(state.reset))
+        end
+        ngx.arg[1] = core.json.encode(value)
     else ngx.arg[1] = original end
     ctx.depositar_quota_response = nil
 end

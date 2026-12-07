@@ -497,6 +497,11 @@ for (const [device, viewport] of Object.entries(viewports)) {
           }),
       );
       await previewFixture(page);
+      await page.route("**/api/access", (route) =>
+        route.fulfill({
+          json: { ...privateAccess, login_url: null, logout_url: null },
+        }),
+      );
       await page.goto("/");
       await expect(textbox(page)).toBeEnabled();
       const prefix = `before-${device}-light`;

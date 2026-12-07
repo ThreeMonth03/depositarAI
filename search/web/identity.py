@@ -26,13 +26,6 @@ EDGE_KEY = b"x-depositar-edge-key"
 # as the IPv4 network it carries.
 NETWORK_PREFIXES = {4: 24, 6: 48}
 SIX_TO_FOUR = ipaddress.ip_network("2002::/16")
-# The principal kinds each public entrance mode admits; only "mixed" offers
-# a login to its guests.
-PUBLIC_MODES = {
-    "anonymous": {"guest"},
-    "mixed": {"guest", "user"},
-    "login_required": {"user"},
-}
 
 
 def client_network(headers):
@@ -65,14 +58,14 @@ def client_network(headers):
 
 @dataclass(frozen=True)
 class Principal:
-    kind: Literal["private", "guest", "user"]
+    kind: Literal["private", "guest"]
     subject: str | None = None
 
     def __post_init__(self):
         if self.kind == "private":
             if self.subject is not None:
                 raise ValueError("private principal cannot have a subject")
-        elif self.kind not in {"guest", "user"} or (
+        elif self.kind != "guest" or (
             not isinstance(self.subject, str)
             or re.fullmatch(r"[0-9a-f]{64}", self.subject) is None
         ):
@@ -80,7 +73,6 @@ class Principal:
 
     @property
     def owner(self) -> str | None:
-        # A guest and user with the same opaque subject remain distinct owners.
         return (
             None if self.kind == "private" else f"{self.kind}:{self.subject}"
         )
@@ -89,7 +81,7 @@ class Principal:
 @dataclass(frozen=True)
 class AccessIdentity:
     principal: Principal
-    mode: Literal["private", "anonymous", "mixed", "login_required"]
+    mode: Literal["private", "anonymous"]
     turns: int | None = None
     window_seconds: int | None = None
     # The entrance's source network; never part of the browser payload.
@@ -104,12 +96,6 @@ class AccessIdentity:
                 "id": self.principal.subject,
             },
             "can_search": True,
-            "login_url": "/auth/login"
-            if self.principal.kind == "guest" and self.mode == "mixed"
-            else None,
-            "logout_url": "/auth/logout"
-            if self.principal.kind == "user"
-            else None,
             "limits": {
                 "turns": self.turns,
                 "window_seconds": self.window_seconds,
@@ -160,7 +146,7 @@ class EdgeIdentity:
             }
             kind = values[b"x-depositar-principal-kind"]
             mode = values[b"x-depositar-access-mode"]
-            if kind not in PUBLIC_MODES.get(mode, ()):
+            if kind != "guest" or mode != "anonymous":
                 raise ValueError("invalid public access mode")
             principal = Principal(kind, values[b"x-depositar-subject"])
             turns = self._limit(values[b"x-depositar-turn-limit"], 1, 10000)
@@ -170,7 +156,7 @@ class EdgeIdentity:
             network = client_network(headers)
             # The guest-only entrance counts every request by network, so
             # one without it was not counted as the entrance intends.
-            if network is None and mode == "anonymous":
+            if network is None:
                 raise ValueError("missing client network")
         except (UnicodeError, ValueError):
             raise SessionError(401, "authentication_required") from None
