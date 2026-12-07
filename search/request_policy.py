@@ -664,6 +664,21 @@ def _rank_cache_methods(tree):
     return ()
 
 
+def _backend_deadline_nodes(trees, imports, assignments, declarations):
+    relative = "search/api/shared/backend.py"
+    body = trees[relative].body
+    name = "CallDeadline"
+    if not any(getattr(node, "name", None) == name for node in body):
+        return ()
+    imports[relative] += ("ContextVar", "Event", "time")
+    assignments[relative] += ("current_deadline",)
+    declarations[relative] += ((ast.ClassDef, name),)
+    return (
+        _named(body, ast.ClassDef, name),
+        _assignment(body, "current_deadline"),
+    )
+
+
 def _reranker_wire(trees):
     tree = trees[_RETRIEVAL_ENGINE]
     cache_methods = _rank_cache_methods(tree)
@@ -676,10 +691,14 @@ def _reranker_wire(trees):
         assignments[_RETRIEVAL_ENGINE] += (_RANK_CACHE_SIZE,)
     if (ast.FunctionDef, "_score_cache_identity") in cache_methods:
         imports[_RETRIEVAL_ENGINE] += _SESSION_CACHE_IMPORTS
+    deadlines = _backend_deadline_nodes(
+        trees, imports, assignments, declarations
+    )
     _wire_bindings(trees, imports, assignments, cache_methods, declarations)
     nodes = [
         _worker_operation(trees["search/api/worker.py"], "rerank"),
         *_engine_rerank(tree, cache_methods),
+        *deadlines,
         _assignment(
             trees["search/api/shared/backend.py"].body, "MAX_WORKER_BYTES"
         ),

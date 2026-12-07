@@ -31,7 +31,12 @@ from search.request_policy import (
     runtime_request_policy_sha256,
 )
 from ..shared.admission import PLAIN_SEARCH_SLOTS, Busy, Slots
-from ..shared.backend import BackendBusy, BackendFailure, BackendTimeout
+from ..shared.backend import (
+    RETRIEVAL_TIMEOUT_S,
+    BackendBusy,
+    BackendFailure,
+    BackendTimeout,
+)
 from ..shared.catalog import withdrawals
 
 
@@ -310,7 +315,7 @@ class RetrievalEngine:
         if alternates:
             # Omitted otherwise: a search without them sends what it did.
             payload["alternates"] = alternates
-        envelope = await call("retrieve", payload, 25)
+        envelope = await call("retrieve", payload, RETRIEVAL_TIMEOUT_S)
         return ValidatedSearch.from_report(
             request.query,
             envelope,

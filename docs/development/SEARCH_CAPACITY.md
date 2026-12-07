@@ -107,8 +107,12 @@ reranker，排序以有上限的等待與重問排隊，見
 
 API 的 `timing_ms` 先以 `queue` 記錄入列到開始執行的等待時間，`total` 為取得名額後
 到產生回覆的時間。進入模型流程的回合依序通過 `scope`、`conversation_plan`，確認主題後才視需要
-執行 `conversation_translate`。翻譯與規劃共用同一個模型槽。檢索接著用主題及已驗證的
-跨語言詞召回候選（`search_retrieve`），套用條件時先比對封存的欄位值
+執行 `conversation_translate`。兩者共用一個生成槽，另有一個排隊名額。
+檢索用最終主題及已驗證的跨語言詞召回候選（`search_retrieve`）。同一批查詢文字的
+CPU embedding 可與 OpenSearch 關鍵詞檢索重疊。每個 API process 只為一個檢索使用額外
+的執行緒。兩路共用檢索期限，任一路失敗或逾時就停止安排後續請求，重疊名額保留到
+在途工作收尾。該名額忙碌時，其他檢索照原順序執行。向量檢索使用該批 embedding，
+融合依原查詢文字順序取每個文字的關鍵詞、向量排名。套用條件時先比對封存的欄位值
 （`search_condition_states`），再排序（`search_rerank`）。
 
 每個 API process 的 LRU 最多保存 2,048 個已驗證排序分數，以網站驗證過的 session
@@ -125,6 +129,7 @@ API 的 `timing_ms` 先以 `queue` 記錄入列到開始執行的等待時間，
 `applied` 包含快取查找與各批排序。`fallback` 可能只留下最後一次排序呼叫的時間。
 保留 `disabled`、`not_run` 及沒有搜尋結果的回合狀態。容量腳本的
 `server_stage_median_ms` 是彙總的階段中位數，正式的分組 p50／p95 需使用逐輪回覆。
+`search_retrieve` 為檢索整段經過時間，包含重疊的 embedding 和關鍵詞檢索。
 `search_total` 已包含檢索、條件驗證與排序，勿與這些階段相加。兩個 release 並存時，
 另記 `rerank_timeout` 警告的輪數、比例與分母。
 

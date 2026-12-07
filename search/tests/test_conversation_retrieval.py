@@ -5,6 +5,7 @@ shape.
 from copy import deepcopy
 from pathlib import Path
 import tempfile
+import threading
 from types import SimpleNamespace
 import unittest
 import time
@@ -13,6 +14,7 @@ from unittest.mock import patch
 from search import eligibility
 from search.api.conversation.contract import TurnRequest
 from search.api.conversation.engine import ConversationEngine
+from search.api.retrieval import index, pipeline
 from search.api.shared import catalog
 from search.api.shared.admission import SESSION_EXPIRY_HEADER, ScoreSession
 from search.api.shared.backend import BackendFailure, BackendTimeout
@@ -158,6 +160,145 @@ class ConversationRankingLatencyTests(unittest.IsolatedAsyncioTestCase):
                 if op == "rerank"
             ],
         )
+
+
+class TimedIndex:
+    """Charge each dependency on its calling thread's virtual clock."""
+
+    def __init__(self, rows, clock):
+        self.by_id = {row["dataset_id"]: row for row in rows}
+        self.clock = clock
+        self.worker_finish = clock[0]
+        self.caller = threading.get_ident()
+        self.calls = []
+
+    def embed(self, queries):
+        self.calls.append(("embed", tuple(queries)))
+        self.worker_finish += 0.6
+        if threading.get_ident() == self.caller:
+            self.clock[0] = self.worker_finish
+        return [[float(i)] * 768 for i in range(len(queries))]
+
+    def retrieve(self, query, conditions, branch, vector):
+        if branch == "vector":
+            self.clock[0] = max(self.clock[0], self.worker_finish) + 0.1
+            self.calls.append((branch, query, conditions, vector[0]))
+        else:
+            self.clock[0] += 0.2
+            self.calls.append((branch, query, conditions))
+        # Only the translation finds the final dataset.
+        ids = list(self.by_id)
+        selected = ids if query == "climate" else ids[:-1]
+        return [(identifier, 1.0) for identifier in selected]
+
+
+class ConversationRetrievalOverlapTests(unittest.IsolatedAsyncioTestCase):
+    async def first_turn(self, *, busy, error=None):
+        clock = [0.0]
+        backend = ConversationFixture()
+        backend.english = {"topic_en": ["climate", "climatology"]}
+        original = backend.call
+        rows = report("氣候", count=4)["results"]
+        for row in rows:
+            row["resource_context"] = []
+        rows[-1].update(title="Climate data", notes="Climate observations")
+        bundle = SimpleNamespace(
+            manifest_sha256="b" * 64,
+            condition_metadata={
+                row["dataset_id"]: condition_document() for row in rows
+            },
+        )
+        settings = Settings(
+            "a" * 40, "b" * 64, Path("catalog"), Path("key"), True
+        )
+        clients = []
+
+        def client(*_args):
+            value = TimedIndex(rows, clock)
+            clients.append(value)
+            return value
+
+        async def call(operation, payload, timeout):
+            value = await original(operation, payload, timeout)
+            if operation == "retrieve":
+                return index.search(payload, settings)
+            if operation == "rerank":
+                clock[0] += 1.2 * len(payload["passages"])
+                return rank_scores([1.0] * len(payload["passages"]))
+            clock[0] += delays[operation]
+            if operation == "conversation_translate" and error is not None:
+                raise error
+            return value
+
+        delays = {
+            "scope": 1.3,
+            "conversation_plan": 3.9,
+            "conversation_translate": 2.9,
+        }
+        backend.call = call
+        engine = ConversationEngine(settings, backend)
+        fake_time = SimpleNamespace(monotonic=lambda: clock[0])
+        slot = threading.Lock()
+        if busy:
+            slot.acquire()
+        with (
+            patch.object(pipeline, "_overlap_slot", slot, create=True),
+            patch.object(index, "sealed_bundle", return_value=bundle),
+            patch.object(index, "IndexClient", side_effect=client),
+            patch("search.api.conversation.engine.time", fake_time),
+            patch("search.api.retrieval.engine.time", fake_time),
+        ):
+            turn = await engine.turn(
+                TurnRequest(query="找氣候資料", top_k=4), "first"
+            )
+        calls = [
+            (op, p, round(seconds, 6)) for op, p, seconds in backend.calls
+        ]
+        return turn, calls, clients[0].calls
+
+    @staticmethod
+    def evidence(turn):
+        return turn.model_dump(
+            exclude={"timing_ms": True, "search": {"timing_ms"}}
+        )
+
+    async def test_cold_turn_overlaps_recall_with_same_rewritten_topic(self):
+        before, old_calls, sequential = await self.first_turn(busy=True)
+        after, new_calls, overlapped = await self.first_turn(busy=False)
+        self.assertEqual(self.evidence(before), self.evidence(after))
+        self.assertEqual(old_calls, new_calls)
+        self.assertCountEqual(sequential, overlapped)
+        self.assertEqual("ok", after.status)
+        self.assertEqual(4, after.search.relevant_count)
+        self.assertEqual(
+            [{"topic": "氣候"}],
+            [p for op, p, _ in new_calls if op == "conversation_translate"],
+        )
+        self.assertEqual(14400, before.timing_ms["total"])
+        self.assertEqual(13800, after.timing_ms["total"])
+        self.assertEqual(1500, before.timing_ms["search_retrieve"])
+        self.assertEqual(900, after.timing_ms["search_retrieve"])
+
+    async def test_translation_failure_and_timeout_keep_the_same_recall(self):
+        for error in (BackendFailure("failed"), BackendTimeout("late")):
+            with self.subTest(error=type(error).__name__):
+                before, old_calls, _ = await self.first_turn(
+                    busy=True, error=error
+                )
+                after, new_calls, _ = await self.first_turn(
+                    busy=False, error=error
+                )
+                self.assertEqual(self.evidence(before), self.evidence(after))
+                self.assertEqual(old_calls, new_calls)
+                self.assertEqual("ok", after.status)
+                self.assertEqual(3, after.search.relevant_count)
+                self.assertNotIn(
+                    "alternates",
+                    next(p for op, p, _ in new_calls if op == "retrieve"),
+                )
+                self.assertEqual(
+                    200, before.timing_ms["total"] - after.timing_ms["total"]
+                )
 
 
 class ConversationRetrievalTests(unittest.TestCase):

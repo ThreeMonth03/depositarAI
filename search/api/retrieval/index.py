@@ -1,6 +1,7 @@
 """Query one sealed OpenSearch catalog with shared lexical/vector filters."""
 
 from ..shared.catalog import sealed_bundle
+from ..shared.backend import current_deadline
 from search.catalog.codec import _json_wire_copy
 from search.catalog.embedding import MODEL, MODEL_DIGEST
 from search.catalog.errors import UnsafeQuery
@@ -95,18 +96,23 @@ class IndexClient:
         headers = [("Content-Type", "application/json")]
         if authorization:
             headers.append(("Authorization", authorization))
-        response = transport.send(
-            HTTPRequest(
-                "POST" if payload is not None else "GET",
-                url,
-                tuple(headers),
-                json.dumps(payload, allow_nan=False).encode()
-                if payload is not None
-                else None,
-            ),
-            timeout=11,
-            max_bytes=2 * 1024**2,
+        request = HTTPRequest(
+            "POST" if payload is not None else "GET",
+            url,
+            tuple(headers),
+            json.dumps(payload, allow_nan=False).encode()
+            if payload is not None
+            else None,
         )
+        deadline = current_deadline.get()
+        timeout = 11 if deadline is None else min(11, deadline.remaining())
+        try:
+            response = transport.send(
+                request, timeout=timeout, max_bytes=2 * 1024**2
+            )
+        finally:
+            if deadline is not None:
+                deadline.remaining()
         if response.status != 200 or response.url != url:
             raise ValueError("index dependency unavailable")
         return strict_json(response.body)
@@ -314,10 +320,10 @@ def search(payload, settings):
     withdrawn = withdrawn_ids(payload["withdrawn"])
     bundle = sealed_bundle(settings)
     client = IndexClient(bundle, withdrawn)
-    from .pipeline import retrieve
+    from .pipeline import retrieve_with_embedding
 
-    fused, branches = retrieve(
-        client, queries, conditions, client.embed(queries), payload["top_k"]
+    fused, branches = retrieve_with_embedding(
+        client, queries, conditions, payload["top_k"]
     )
     by_id = client.by_id
     results = []

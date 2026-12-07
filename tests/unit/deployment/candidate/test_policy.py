@@ -456,8 +456,13 @@ class SharedRequestPolicyTests(unittest.TestCase):
             ),
             (
                 "search/api/shared/backend.py",
-                "asyncio.wait_for(future, timeout=timeout)",
-                "asyncio.wait_for(future, timeout=timeout * 10)",
+                "future, timeout=deadline.seconds_left()",
+                "future, timeout=60",
+            ),
+            (
+                "search/api/shared/backend.py",
+                "return self.expires - time.monotonic()",
+                "return self.expires - time.monotonic() + 10",
             ),
             (
                 "search/api/shared/backend.py",
