@@ -263,6 +263,9 @@ class ProductConfigTests(unittest.TestCase):
         self.save()
         loaded = self.load()
         self.assertEqual(loaded.trace_directory, traces)
+        self.assertEqual(
+            str(loaded.native_public_entry.ingress_subnet), "10.253.250.64/28"
+        )
         self.assertEqual(loaded.to_dict(), self.value)
         self.assertEqual(
             set(loaded.trace_protected_inputs),

@@ -243,8 +243,12 @@ def configured_entry(
     web_image,
     web_nginx_image,
     image_inspector,
+    *,
+    sealed_ingress=None,
 ):
-    rendered = public_entry.render_public_entry(config)
+    rendered = public_entry.render_public_entry(
+        config, sealed_ingress=sealed_ingress
+    )
     if config.native_gateway_subnet is not None:
         if any(
             value is not None
@@ -384,6 +388,7 @@ def prepare_public_entry(
     web_nginx_image,
     *,
     image_inspector=inspect_web_image,
+    sealed_ingress=None,
 ):
     config = public_entry.load_public_entry_config(Path(config_path))
     rendered = configured_entry(
@@ -392,6 +397,7 @@ def prepare_public_entry(
         web_image,
         web_nginx_image,
         image_inspector,
+        sealed_ingress=sealed_ingress,
     )
     assets = {
         name: value.encode("utf-8")

@@ -348,19 +348,25 @@ def _verify(config, root, snapshot, inspector):
 
 def _verify_publishing_bridge(config, profile):
     edge = profile["services"].get("public-edge", {})
-    if edge.get("ports"):
-        expected = {
+    if not edge.get("ports"):
+        return None
+    try:
+        network = profile["networks"][INGRESS]
+        attached = INGRESS in edge["networks"]
+    except (KeyError, TypeError):
+        raise PublicEntryUpdateError("public_entry_profile_changed") from None
+    reserved_subnet = str(config.publishing_subnet())
+    _require(
+        attached
+        and network
+        == {
             "driver": "bridge",
             "internal": False,
-            "ipam": {
-                "config": [{"subnet": public_entry.ingress_subnet(config)}]
-            },
-        }
-        _require(
-            INGRESS in edge["networks"]
-            and profile["networks"].get(INGRESS) == expected,
-            "profile_changed",
-        )
+            "ipam": {"config": [{"subnet": reserved_subnet}]},
+        },
+        "profile_changed",
+    )
+    return network["ipam"]["config"][0]["subnet"]
 
 
 def _verify_website_images(profile, snapshot, inspector):
@@ -585,6 +591,7 @@ def _candidate(
     web_image,
     web_nginx_image,
     inspector,
+    prepared,
 ):
     return host.configured_entry(
         config,
@@ -592,6 +599,7 @@ def _candidate(
         web_image,
         web_nginx_image,
         inspector,
+        sealed_ingress=_verify_publishing_bridge(config, prepared),
     )["compose"]
 
 
@@ -961,6 +969,7 @@ def bootstrap_public_entry(
                 web_image,
                 web_nginx_image,
                 image_inspector,
+                target["compose"],
             )
             _require(requested == target["compose"], "profile_changed")
             return _deploy(
@@ -981,6 +990,7 @@ def bootstrap_public_entry(
                 web_image,
                 web_nginx_image,
                 image_inspector,
+                current["compose"],
             )
             _require(requested == current["compose"], "profile_changed")
             _verify(config, root, current, image_inspector)
@@ -1004,12 +1014,18 @@ def bootstrap_public_entry(
             )
             _run_smoke(config, current, runner, smoke_probe)
             return _report("public_entry_unchanged", state)
+        sealed_ingress = (
+            _verify_publishing_bridge(config, _base(root)[0])
+            if (root / "prepared.json").exists()
+            else None
+        )
         host.prepare_public_entry(
             config_path,
             release_compose,
             web_image,
             web_nginx_image,
             image_inspector=image_inspector,
+            sealed_ingress=sealed_ingress,
         )
         profile, files = _base(root)
         _verify_fresh_project(root, runner, reuse_stopped_state)
@@ -1074,6 +1090,7 @@ def update_public_entry(
             web_image,
             web_nginx_image,
             image_inspector,
+            profile,
         )
         _require(
             _same_profile_except_images(candidate, profile), "profile_changed"

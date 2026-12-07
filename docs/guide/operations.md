@@ -50,7 +50,10 @@ python3 scripts/depositarai.py --config "$product_config" doctor --deep
 `doctor` 的 `network_pools` 列出 `docker_default` 和 `product` 的
 `total`、`remaining`。在 Docker daemon 所在的 Linux 主機執行產品 CLI，需有
 `ip` 指令可讀取 IPv4 路由。容量計算與配置共用現有 Docker 網路及主機路由，
-略過預設路由，並依 Docker 的規則去除重疊的預設池。當剩餘段數不足以完整初裝
+略過預設路由，並依 Docker 的規則去除重疊的預設池。設定了 native 公開入口時，
+容量計算與新建 bridge 的配置都會保留其固定 ingress 網段，首次啟動前就已扣除。
+公開入口啟動及回退前會核對封存的 IPAM 與設定所保留的固定 ingress 網段，
+一致時才沿用封存 IPAM，否則回報 `public_entry_profile_changed`。當剩餘段數不足以完整初裝
 （目前需要六段）時，會出現 `network_pool_low_capacity` 警告。
 新建 bridge 時，固定網段重疊或名稱已被占用會回報 `network_subnet_conflict`，
 可選網段耗盡會回報 `network_pool_exhausted`。設定與 Docker 預設池有重疊時回報
@@ -903,7 +906,8 @@ public_origin=$(jq -er '.public_origin | strings' "$entry_config") &&
 
 目前入口由邊緣 Nginx 使用專用 `public-ingress` bridge 發布 `127.0.0.1`。
 封存會從 `antibot-gateway` 之後選擇與入口設定中其他子網分離的私有 `/28`。
-入口啟動前會檢查 Docker 網段。若回報 `public_entry_backend_ingress_subnet_conflict`，
+入口啟動、更新與回退前會使用共用預檢核對 Docker 網段與主機 IPv4 路由。
+若回報 `public_entry_backend_ingress_subnet_conflict`，
 核對既有 Docker 網路與本機路由，選擇能讓 `antibot-gateway` 及後續 ingress
 各有可用小網段的配置，再封存。
 APISIX、Redis 和網站容器維持原網路，native Anubis 的 HTTP 和 metrics 在邊緣

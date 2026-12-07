@@ -10,7 +10,6 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass
 import ipaddress
-from itertools import chain
 import json
 import os
 from pathlib import Path
@@ -23,7 +22,7 @@ from search.operations.deployment import composition, edge_tls_config, tls
 from search.operations.deployment.session_store import (
     REDIS_IMAGE as REDIS_IMAGE,
 )
-from search.operations.shared import private_io
+from search.operations.shared import network_pool, private_io
 from search.serialization import strict_json
 from search.web.origin import NATIVE_PUBLIC_VERSION
 from .antibot import INGRESS, NETWORK, pinned_edge, render_antibot
@@ -184,6 +183,23 @@ class PublicEntryConfig:
     native_gateway_subnet: str | None = None
     native_gateway_tls: Path | None = None
     edge_tls_subnet: str | None = None
+
+    def publishing_subnet(self) -> ipaddress.IPv4Network:
+        """Reserve the deterministic publishing subnet for a new profile."""
+        peers = (
+            *self.network_subnets.values(),
+            self.native_gateway_subnet,
+            self.edge_tls_subnet,
+        )
+        try:
+            return network_pool.publishing_subnet(
+                self.network_subnets[NETWORK],
+                (subnet for subnet in peers if subnet is not None),
+            )
+        except network_pool.NetworkPoolError:
+            raise PublicEntryError(
+                "public_entry_network_subnets_overlap"
+            ) from None
 
     def input_paths(self, config_file):
         """Return the private configuration, state and material paths."""
@@ -458,31 +474,6 @@ def _parse_network_subnets(value):
         networks.append(network)
         normalized[name] = str(network)
     return normalized
-
-
-def ingress_subnet(config):
-    """Derive a publishing /28 without extending the on-disk config schema."""
-    edge = ipaddress.ip_network(config.network_subnets[NETWORK])
-    private = next(pool for pool in PRIVATE_IPV4 if edge.subnet_of(pool))
-    peers = [
-        ipaddress.ip_network(subnet)
-        for subnet in (
-            *config.network_subnets.values(),
-            config.native_gateway_subnet,
-            config.edge_tls_subnet,
-        )
-        if subnet is not None
-    ]
-    start = int(edge.broadcast_address) + 1
-    addresses = chain(
-        range(start, int(private.broadcast_address) + 1, 16),
-        range(int(private.network_address), start, 16),
-    )
-    for address in addresses:
-        candidate = ipaddress.IPv4Network((address, 28))
-        if all(not candidate.overlaps(peer) for peer in peers):
-            return str(candidate)
-    raise PublicEntryError("public_entry_network_subnets_overlap")
 
 
 def _normalize_trusted_proxy_cidrs(cidrs, *, narrow=False):
@@ -1086,10 +1077,11 @@ def _attach_origin_link(config, compose):
     entry["networks"][name] = {"ipv4_address": str(network[3])}
 
 
-def render_public_entry(config, *, uid=None, gid=None):
+def render_public_entry(config, *, uid=None, gid=None, sealed_ingress=None):
     """Return deployment assets without creating files or touching Docker.
 
     A standalone entry still needs its authenticated website image pair.
+    Supply sealed_ingress when checking a previously prepared profile.
     """
     uid = os.geteuid() if uid is None else uid
     gid = os.getegid() if gid is None else gid
@@ -1318,7 +1310,9 @@ def render_public_entry(config, *, uid=None, gid=None):
     for name, subnet in config.network_subnets.items():
         compose["networks"][name]["ipam"] = {"config": [{"subnet": subnet}]}
     compose["networks"][INGRESS]["ipam"] = {
-        "config": [{"subnet": ingress_subnet(config)}]
+        "config": [
+            {"subnet": sealed_ingress or str(config.publishing_subnet())}
+        ]
     }
     dynamic, _ = pinned_edge(config.network_subnets["antibot-gateway"])
     # Other containers draw from the lower half; the edge keeps its fixed

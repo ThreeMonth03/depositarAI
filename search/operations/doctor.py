@@ -297,13 +297,15 @@ def _check(report, name, action, success="ok"):
     return True
 
 
-def _network_capacity(report, runner):
+def _network_capacity(report, config, runner):
     def docker_call(args):
         return _command(runner, ["docker", *args])
 
     try:
         network_pool.require_local_daemon(docker_call)
-        pools = network_pool.capacity(docker_call)
+        pools = network_pool.capacity(
+            docker_call, reserved=network_pool.ingress_reservations(config)
+        )
     except network_pool.NetworkPoolError as error:
         report["checks"].append(
             {"name": "network_pools", "status": "warning", "code": str(error)}
@@ -356,7 +358,7 @@ def _runtime_checks(report, config, repo_root, runner):
             raise ValueError("nvidia_runtime_missing")
 
     if docker_ok:
-        _network_capacity(report, runner)
+        _network_capacity(report, config, runner)
         _check(
             report,
             "nvidia_runtime",

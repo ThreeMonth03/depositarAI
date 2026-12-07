@@ -1180,7 +1180,11 @@ def _start_services(
             config.state_root / eligibility.DIRECTORY, create=True
         )
     )
-    with network_pool.provision(docker.call, compose):
+    with network_pool.provision(
+        docker.call,
+        compose,
+        reserved=network_pool.ingress_reservations(config),
+    ):
         docker.call(
             [
                 *prefix,
@@ -1345,7 +1349,11 @@ def _start(
                 inputs.refresh()
                 _require_operation_time(deadline, reserve=MIN_START_SECONDS)
                 if session_store.enabled(host.compose) and host.peer is None:
-                    session_store.ensure(store, host.docker)
+                    session_store.ensure(
+                        store,
+                        host.docker,
+                        reserved=network_pool.ingress_reservations(config),
+                    )
                 _require_operation_time(deadline, reserve=MIN_START_SECONDS)
                 if parent_fd is None:
                     parent_fd = private_io.open_child_directory(

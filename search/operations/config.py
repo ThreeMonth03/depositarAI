@@ -105,6 +105,7 @@ class NativePublicEntry:
     edge_secret_file: Path
     tls_directory: Path
     edge_tls_subnet: str | None = None
+    ingress_subnet: IPv4Network | None = None
 
 
 @dataclass(frozen=True)
@@ -332,6 +333,7 @@ def _native_public_entry(value, *, repo_root, uid):
         profile.edge_secret_file,
         profile.native_gateway_tls,
         profile.edge_tls_subnet,
+        profile.publishing_subnet(),
     )
     return entry, profile.input_paths(path)
 

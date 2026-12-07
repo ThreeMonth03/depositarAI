@@ -528,7 +528,7 @@ def _restart_verified(docker, prepared, sleep):
     return True
 
 
-def _ensure(root, fd, docker, *, pull_missing):
+def _ensure(root, fd, docker, *, pull_missing, reserved):
     if "identity.json" in os.listdir(fd):
         _restart_verified(
             docker, _verified_restart(root, fd, docker), time.sleep
@@ -537,7 +537,7 @@ def _ensure(root, fd, docker, *, pull_missing):
     compose = _config(root)
     _provision(root, fd, compose)
     if runtime_docker.project_inventory(docker, PROJECT) == ([], set()):
-        with network_pool.provision(docker.call, compose):
+        with network_pool.provision(docker.call, compose, reserved=reserved):
             _start(docker, root, pull_missing=pull_missing)
     rows, network = _observe(docker)
     (row,) = rows
@@ -553,7 +553,7 @@ def _ensure(root, fd, docker, *, pull_missing):
     )
 
 
-def ensure(store, docker, *, pull_missing=True):
+def ensure(store, docker, *, pull_missing=True, reserved=()):
     """Provision once under the product lock, then keep the same runtime.
 
     Set pull_missing to False when the caller has preloaded the pinned image.
@@ -564,7 +564,11 @@ def ensure(store, docker, *, pull_missing=True):
         )
         try:
             _ensure(
-                store.root / DIRECTORY, fd, docker, pull_missing=pull_missing
+                store.root / DIRECTORY,
+                fd,
+                docker,
+                pull_missing=pull_missing,
+                reserved=reserved,
             )
         finally:
             os.close(fd)
