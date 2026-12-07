@@ -58,6 +58,8 @@ class LunarTime(StrictModel):
 
 
 MAX_FORMAT_VALUES = 4
+_MAX_FORMAT_TEXT_CHARS = 512
+_MAX_FORMAT_CANDIDATES = 32
 FormatValues = Annotated[
     list[FormatName],
     Field(
@@ -223,14 +225,34 @@ _FORMAT_ALIASES = {
 _FORMAT_WORD = re.compile(
     rf"(?<!\.){_FORMAT_NAME}"
     r"|(?<![a-z0-9.])(?:JPG|SHAPEFILE|逗[號号]分隔"
-    r"|COMMA(?:-|\s+)SEPARATED\s+VALUES"
-    r"|EXCEL(?=\s*(?:格式|[檔档]|\bFORMAT\b)))(?![a-z0-9])",
+    r"|COMMA(?:-|\s++)SEPARATED\s++VALUES"
+    r"|EXCEL(?=\s*+(?:格式|[檔档]|\bFORMAT\b)))(?![a-z0-9])",
     re.IGNORECASE,
 )
 _FILE_CONDITION = re.compile(
     rf"{_FORMAT_WORD.pattern}|{_DOTTED_SUFFIX}|副[檔档]名|\bextensions?\b",
     re.IGNORECASE,
 )
+_FORMAT_CANDIDATE = re.compile(
+    rf"{_FORMAT_WORD.pattern}|{_FORMAT_NAME}", re.IGNORECASE
+)
+
+
+def _bounded_format_text(text):
+    if len(text) > _MAX_FORMAT_TEXT_CHARS:
+        return None
+    text = unicodedata.normalize("NFKC", text)
+    if len(text) > _MAX_FORMAT_TEXT_CHARS:
+        return None
+    for count, _ in enumerate(_FORMAT_CANDIDATE.finditer(text), 1):
+        if count > _MAX_FORMAT_CANDIDATES:
+            return None
+    return text
+
+
+def format_parse_within_budget(text):
+    """Check the format parser's input and candidate limits."""
+    return _bounded_format_text(text) is not None
 
 
 def stated_formats(text):
@@ -329,48 +351,55 @@ def cross_field_alternatives(text):
     )
 
 
-_FORMAT_AND = r"\s*(?:和|跟|與|与|及|以及|還有|还有|、|/|,|&|\band\b)?\s*"
-_FORMAT_ITEM = rf"(?:{_FORMAT_WORD.pattern})(?:\s*(?:格式|[檔档](?:案)?))?"
-_FORMAT_LIST = rf"{_FORMAT_ITEM}(?:{_FORMAT_AND}{_FORMAT_ITEM})*"
-_FORMAT_CHOICE = rf"\s*(?:{_OR.pattern})\s*"
+# Each item and separator has one way to consume input. A list can try
+# shorter prefixes at clause boundaries, up to the fixed candidate limit.
+_FORMAT_AND = (
+    r"\s*+(?:(?:和|跟|與|与|及|以及|還有|还有|、|/|,|&|\band\b)\s*+)?+"
+)
+_FORMAT_ITEM = rf"(?:{_FORMAT_WORD.pattern})(?:\s*+(?:格式|[檔档]案?+))?+"
+_MORE_FORMATS = f"{{0,{_MAX_FORMAT_CANDIDATES - 1}}}"
+_MULTIPLE_FORMATS = f"{{1,{_MAX_FORMAT_CANDIDATES - 1}}}"
+_FORMAT_LIST = rf"{_FORMAT_ITEM}(?:{_FORMAT_AND}{_FORMAT_ITEM}){_MORE_FORMATS}"
+_FORMAT_CHOICE = rf"\s*+(?:{_OR.pattern})\s*+"
 _REPLACEMENT = r"改成|改[為为]|[換换]成"
 _REPLACE_FORMATS = re.compile(
-    rf"(?:不要\s*{_FORMAT_LIST}\s*,?\s*)?"
-    rf"(?:(?:格式\s*)?(?:{_REPLACEMENT})|(?:change|switch)\s+to)\s*"
-    r"(?:只要\s*)?"
-    rf"(?:(?P<all>{_FORMAT_LIST})\s*都要|"
-    rf"(?P<any>{_FORMAT_ITEM}(?:{_FORMAT_CHOICE}{_FORMAT_ITEM})*|"
+    rf"(?:不要\s*+{_FORMAT_LIST}\s*+(?:,\s*+)?)?"
+    rf"(?:(?:格式\s*+)?(?:{_REPLACEMENT})|(?:change|switch)\s++to)\s*+"
+    r"(?:只要\s*+)?"
+    rf"(?:(?P<all>{_FORMAT_LIST})\s*+都要|"
+    rf"(?P<any>{_FORMAT_ITEM}(?:{_FORMAT_CHOICE}{_FORMAT_ITEM}){_MORE_FORMATS}|"
     rf"(?P<joined>{_FORMAT_LIST}))"
-    r"(?:\s*(?:任一(?:即可|就好)?|都可(?:以)?))?)",
+    r"(?:\s*+(?:任一(?:即可|就好)?|都可(?:以)?))?)",
     re.IGNORECASE,
 )
 _ADD_FORMATS = re.compile(
-    r"(?:(?P<required>(?:也|還|还)要有?)|(?:再|也|還|还)?\s*(?:加上|加入))"
-    rf"\s*{_FORMAT_LIST}",
+    r"(?:(?P<required>(?:也|還|还)要有?)|(?:再|也|還|还)?\s*+(?:加上|加入))"
+    rf"\s*+{_FORMAT_LIST}",
     re.IGNORECASE,
 )
 _DROP_EXCLUSION = r"(?:取消|解除|移除)"
 _REPLACE_EXCLUSION = (
-    r"(?:只|僅|仅)\s*排除|(?:把\s*)?排除(?:清單|清单|群組|群组)?"
-    rf"\s*(?:{_REPLACEMENT})"
+    r"(?:只|僅|仅)\s*+排除|(?:把\s*+)?排除(?:清單|清单|群組|群组)?"
+    rf"\s*+(?:{_REPLACEMENT})"
 )
 _ADD_EXCLUSION = (
     r"排除|剔除|不含|不要|不包括|不包含|\bexclud(?:e|ing)\b"
-    r"|\bexcept(?:\s+for)?\b"
+    r"|\bexcept(?:\s++for)?\b"
 )
 _EXCLUSION_START = rf"{_DROP_EXCLUSION}|{_REPLACE_EXCLUSION}|{_ADD_EXCLUSION}"
 _EXCLUSION_EDIT = re.compile(
-    r"(?:(?:但(?:是)?|也|並|并|且|以及)\s*)?"
-    rf"(?:(?:{_REPLACE_EXCLUSION})\s*(?P<replace>{_FORMAT_LIST})"
-    rf"|{_DROP_EXCLUSION}\s*排除\s*(?P<remove_prefix>{_FORMAT_LIST})"
-    rf"|{_DROP_EXCLUSION}\s*(?P<remove_suffix>{_FORMAT_LIST})\s*(?:的\s*)?排除"
-    rf"|(?P<clear>{_DROP_EXCLUSION}\s*(?:所有\s*)?排除(?:清[單单])?)"
-    rf"|(?:{_ADD_EXCLUSION})\s*(?P<add>{_FORMAT_LIST}))"
-    rf"\s*(?=$|[,;。!?]|\.(?:\s|$)|{_EXCLUSION_START})",
+    r"(?:(?:但(?:是)?|也|並|并|且|以及)\s*+)?"
+    rf"(?:(?:{_REPLACE_EXCLUSION})\s*+(?P<replace>{_FORMAT_LIST})"
+    rf"|{_DROP_EXCLUSION}\s*+排除\s*+(?P<remove_prefix>{_FORMAT_LIST})"
+    rf"|{_DROP_EXCLUSION}\s*+(?P<remove_suffix>{_FORMAT_LIST})"
+    r"\s*+(?:的\s*+)?排除"
+    rf"|(?P<clear>{_DROP_EXCLUSION}\s*+(?:所有\s*+)?排除(?:清[單单])?)"
+    rf"|(?:{_ADD_EXCLUSION})\s*+(?P<add>{_FORMAT_LIST}))"
+    rf"\s*+(?=$|[,;。!?]|\.(?:\s|$)|{_EXCLUSION_START})",
     re.IGNORECASE,
 )
 _EXCLUSION_BOUNDARY = re.compile(
-    rf"(?:^|[,;。!?]|資料(?:集)?|资料(?:集)?|{_FORMAT_ITEM})\s*$", re.I
+    rf"(?:^|[,;。!?]|資料(?:集)?|资料(?:集)?|{_FORMAT_ITEM})\s*+$", re.I
 )
 _QUOTED = re.compile(
     r'《[^》]*》|〈[^〉]*〉|「[^」]*」|『[^』]*』|“[^”]*”|"[^"]*"'
@@ -378,21 +407,24 @@ _QUOTED = re.compile(
 # Wording that requires each listed format: 要有 CSV 也要有 PDF, CSV 和 PDF
 # 都要, 同時有 CSV 和 PDF, both CSV and PDF. Naming formats is not enough.
 _ALL_FORMATS = re.compile(
-    rf"(?<!不)要有?\s*{_FORMAT_NAME}"
-    rf"(?:\s*,?\s*(?:也|還|还)(?:要|需要)有?\s*{_FORMAT_NAME})+"
-    rf"|{_FORMAT_NAME}(?:{_FORMAT_AND}{_FORMAT_NAME})+\s*"
-    r"(?:兩種|两种|兩個|两个|全部)?\s*都\s*(?:要|需要|必須|必须|得)"
+    rf"(?<!不)要有?\s*+{_FORMAT_NAME}"
+    rf"(?:\s*+(?:,\s*+)?(?:也|還|还)(?:要|需要)有?\s*+{_FORMAT_NAME})"
+    rf"{_MULTIPLE_FORMATS}+"
+    rf"|{_FORMAT_NAME}(?:{_FORMAT_AND}{_FORMAT_NAME}){_MULTIPLE_FORMATS}+\s*+"
+    r"(?:兩種|两种|兩個|两个|全部)?\s*+都\s*+(?:要|需要|必須|必须|得)"
     r"(?!排除|去掉|移除|剔除)"
-    rf"|同[時时]\s*(?:要|需要)?\s*(?:有|包含|包括|列有)?\s*{_FORMAT_NAME}"
-    rf"(?:{_FORMAT_AND}{_FORMAT_NAME})+"
-    rf"|\bboth\s+{_FORMAT_NAME}(?:{_FORMAT_AND}{_FORMAT_NAME})+",
+    rf"|同[時时]\s*+(?:(?:要|需要)\s*+)?(?:(?:有|包含|包括|列有)\s*+)?"
+    rf"{_FORMAT_NAME}(?:{_FORMAT_AND}{_FORMAT_NAME}){_MULTIPLE_FORMATS}+"
+    rf"|\bboth\s++{_FORMAT_NAME}(?:{_FORMAT_AND}{_FORMAT_NAME}){_MULTIPLE_FORMATS}+",
     re.IGNORECASE,
 )
 
 
 def required_together(text):
     """Formats the text says are each required, by fixed wording only."""
-    text = unicodedata.normalize("NFKC", text)
+    text = _bounded_format_text(text)
+    if text is None:
+        return frozenset()
     return frozenset(
         name.upper()
         for match in _ALL_FORMATS.finditer(text)
@@ -413,7 +445,9 @@ _FORMAT_ITEM_RE = re.compile(_FORMAT_ITEM, re.I)
 
 def _file_format_text(query):
     """Read quoted format names only as operands of an explicit edit."""
-    text = unicodedata.normalize("NFKC", query)
+    text = _bounded_format_text(query)
+    if text is None:
+        return ""
     if not _QUOTED.search(text):
         return text
     unquoted = _QUOTED.sub(_unquote_format, text)
@@ -627,6 +661,8 @@ def _apply_exclusion_clauses(values, clauses):
 
 def stated_format_conditions(query):
     """Read values still requested after explicit file group edits."""
+    if not format_parse_within_budget(query):
+        return set()
     if replacement := _required_format_replacement(query):
         return set(replacement["values"])
     clauses = list(_exclusion_clauses(query))
@@ -1734,6 +1770,7 @@ MESSAGES = {
         "要找或排除哪種檔案格式？請直接寫出，例如 CSV 或 PDF。"
     ),
     "format_limit": "每組最多四種格式。要保留哪幾種？",
+    "format_parse_limit": "格式條件太多。請縮短描述並列出需要的格式。",
     "time_not_stated": "想限定哪段時間？請直接寫出年份或起訖日期。",
     "time_clear_not_stated": "要保留原本的時間條件，還是取消時間限制？",
     "time_edit_unapplied": "未套用新的時間條件。仍沿用原本的期間。",

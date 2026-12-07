@@ -67,6 +67,7 @@ from .contract import (
     choose_formats,
     cross_field_alternatives,
     dated_format_replacement,
+    format_parse_within_budget,
     format_replacement,
     grounded_choice_source,
     paired_conditions,
@@ -440,6 +441,8 @@ def _half_year_question(request):
 
 def _closed_question(request):
     """Clarify closed replies before admission can fall back to retrieval."""
+    if not format_parse_within_budget(request.query):
+        return MESSAGES["format_parse_limit"], "unsupported_condition"
     if reference := unresolved_reference(request.query):
         return MESSAGES[reference], "unsupported_condition"
     if grade := cues.school_grade(request.query):
@@ -1687,6 +1690,12 @@ class ConversationEngine:
             the turn never started.
         """
         arrived = time.monotonic()
+        if (
+            isinstance(request, TurnRequest)
+            and request.pending
+            and not format_parse_within_budget(request.pending)
+        ):
+            request = request.model_copy(update={"pending": None})
         question = (
             None
             if isinstance(request, ConditionEditRequest)

@@ -566,6 +566,18 @@ class WebHTTPTests(unittest.TestCase):
         self.turn(query="2025年", version=2)
         self.assertIsNone(item.pending)
 
+    def test_format_parse_clarification_does_not_store_the_query(self):
+        backend = self.use_conversation_engine()
+        reply = self.reference_turn(
+            "列出河川資料。" + "PDF。" * 33, 0, "clarification_required"
+        )
+        self.assertEqual(MESSAGES["format_parse_limit"], reply.message)
+        self.assertIsNone(self.store.get(self.token).pending)
+        self.assertEqual([], backend.calls)
+        backend.plan = {**PLAN, "topic": "河川水質", "formats": include("PDF")}
+        reply = self.reference_turn("找河川水質 PDF 資料", 1)
+        self.assertEqual(["PDF"], reply.state.formats.include)
+
     def test_new_grounded_choices_replace_the_pending_question(self):
         backend = self.use_conversation_engine()
         clarify = {**PLAN, "action": "clarify", "topic": None}

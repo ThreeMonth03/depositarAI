@@ -10,6 +10,7 @@ from search.api.conversation.contract import (
     OverviewRequest,
     TRACE_ONLY,
     cross_field_alternatives,
+    format_parse_within_budget,
     grounded_choice_source,
     selected_option,
     unresolved_reference,
@@ -47,6 +48,10 @@ def _commit(session, result, query):
 
 
 def _commit_question(session, result, query):
+    if not format_parse_within_budget(query):
+        return
+    if session.pending and not format_parse_within_budget(session.pending):
+        session.pending, session.pending_choice = None, None
     if source := grounded_choice_source(result.plan, query, session.pending):
         session.pending = source
         session.pending_choice = result.plan.clarification

@@ -5,6 +5,7 @@ from contextlib import contextmanager
 import json
 import tempfile
 from pathlib import Path
+from time import process_time
 from time import time as wall_time
 from typing import get_args
 import unittest
@@ -27,6 +28,7 @@ from search.api.conversation.contract import (
     model_plan_schema,
     required_together,
     stated_extension,
+    stated_format_conditions,
     ungrounded_extensions,
 )
 from search.api.conversation.engine import (
@@ -539,6 +541,19 @@ class ContractTests(unittest.TestCase):
         ):
             with self.subTest(query=query):
                 self.assertEqual(names, required_together(query))
+
+    def test_format_parsing_cpu_budget(self):
+        formats = "、".join(("CSV", "PDF", "JSON", "ZIP") * 8)
+        edit = f"排除 {formats}。".ljust(512, "。")
+        mode = f"{formats} 都要。".ljust(512, "。")
+        expected = {"CSV", "PDF", "JSON", "ZIP"}
+        start = process_time()
+        for _ in range(20):
+            self.assertEqual(expected, stated_format_conditions(edit))
+            self.assertEqual(expected, required_together(mode))
+        self.assertLess(process_time() - start, 0.1)
+        self.assertEqual(set(), stated_format_conditions(edit + "。"))
+        self.assertEqual(frozenset(), required_together(mode + "。"))
 
     def test_literal_clarification_is_bounded_not_a_prompt_bypass(self):
         for query in ("2025", "2025年", "2024-02-29", "2026-9", "CSV", "pdf"):
@@ -1137,6 +1152,34 @@ class ConversationHTTPTests(unittest.TestCase):
             headers=headers,
             json={"query": "找氣候資料", "context": CLOCK, **kwargs},
         )
+
+    def test_too_many_format_mentions_preserve_committed_state(self):
+        state = SearchState(
+            topic="河川水質", formats=format_state(["JSON"])
+        ).model_dump()
+        query = "列出河川資料。" + "PDF。" * 33
+        self.backend.plan = {**PLAN, "action": "refine", "topic": None}
+        value = self.send(query=query, state=state).json()
+        self.assertEqual("clarification_required", value["status"])
+        self.assertEqual("unsupported_condition", value["reason"])
+        self.assertEqual(state, value["state"])
+        self.assertEqual([], self.backend.calls)
+
+    def test_over_budget_pending_text_does_not_block_a_new_query(self):
+        self.backend.plan = {
+            **PLAN,
+            "topic": "水質",
+            "formats": include("CSV"),
+        }
+        value = self.send(
+            query="找水質資料，CSV",
+            pending="舊的格式條件。" + "PDF。" * 33,
+        ).json()
+        self.assertEqual("ok", value["status"], value)
+        plans = [
+            p for op, p, _ in self.backend.calls if op == "conversation_plan"
+        ]
+        self.assertIsNone(plans[0]["pending"])
 
     def test_date_and_format_replacement_is_one_refinement(self):
         previous = {
