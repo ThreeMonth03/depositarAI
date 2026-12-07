@@ -14,14 +14,20 @@ import unittest
 from unittest import mock
 
 from search.operations.catalog import client_lease, execution
-from search.operations.deployment import composition
+from search.operations.config import NativePublicEntry
+from search.operations.deployment import composition, tls
+from search.operations.deployment.gateway import bindings
 from search.operations.deployment.images import build as image_build
 from search.operations.deployment.release import peer as release_peer
 from search.operations.deployment.runtime_docker import InferenceError
 from search.operations.shared import private_io
 from search.operations.state import locked_state
+from tests.unit.deployment.release.compatibility_fixtures import (
+    BASELINE,
+    historical_module,
+)
 from tests.unit.deployment.release.test_host import routed_release
-from tests.unit.deployment.test_composition import product
+from tests.unit.deployment.test_composition import catalog, product
 
 
 class Docker:
@@ -186,10 +192,10 @@ class LoadPeerTests(unittest.TestCase):
                 replace=True,
             )
 
-    def load(self, identity=None, *, catalogs=None):
+    def load(self, identity=None, *, catalogs=None, loader=release_peer):
         with locked_state(self.config) as store:
             pointer = release_peer.read_pointer(store)
-            return release_peer.load(
+            return loader.load(
                 self.config,
                 store,
                 self.docker,
@@ -322,6 +328,83 @@ class LoadPeerTests(unittest.TestCase):
                 self.setUp()
                 change(self.plans[plan])
                 self.reject("profile_incompatible")
+
+    def use_native_plans(self, renderer):
+        plan = catalog(self.config)
+        plans = renderer.render_composition(
+            self.config,
+            plan,
+            renderer.QueryBindingPaths.for_catalog(self.config, plan),
+            self.identity["revision"],
+            uid=21599,
+            gid=564,
+            inference_source_sha256="6" * 64,
+        )
+        for name, original in (
+            ("release", self.peer.compose),
+            ("gateway", self.peer.gateway_compose),
+        ):
+            for role, service in plans[name]["services"].items():
+                for field in ("image", "labels"):
+                    if field in original["services"][role]:
+                        service[field] = original["services"][role][field]
+        return plans
+
+    def seal_native_peer(self, plans):
+        self.identity.update(
+            project=plans["release"]["name"],
+            compose_sha256=execution.digest_record(plans["release"]),
+        )
+        self.complete.update(self.identity)
+        proof = {
+            **self.peer.routed_proof,
+            "gateway_compose_sha256": execution.digest_record(
+                plans["gateway"]
+            ),
+        }
+        self.activation.update(
+            revision=self.identity["revision"],
+            release_project=self.identity["project"],
+            proof=proof,
+        )
+        self.peer = replace(
+            self.peer,
+            compose=plans["release"],
+            gateway_compose=plans["gateway"],
+            routed_proof=proof,
+        )
+        self.seal()
+
+    def test_peer_loads_the_historical_native_archive(self):
+        historical = historical_module(
+            "search/operations/deployment/composition.py"
+        )
+        entry = NativePublicEntry(
+            self.config.state_root / "entry.json",
+            "192.168.50.0/29",
+            "https://public.example.test",
+            self.config.state_root / "edge-key",
+            self.config.state_root / "tls",
+            "10.240.10.0/29",
+        )
+        self.config = replace(self.config, native_public_entry=entry)
+        self.identity["revision"] = BASELINE
+        with mock.patch.object(tls, "certificate_serial", return_value="A1"):
+            self.plans = self.use_native_plans(composition)
+            self.seal_native_peer(self.use_native_plans(historical))
+        self.assertEqual(self.peer.compose, self.load().compose)
+        self.seal_native_peer(self.use_native_plans_with_receipt())
+        historical_peer = historical_module(
+            "search/operations/deployment/release/peer.py"
+        )
+        self.assertEqual(
+            self.peer.compose, self.load(loader=historical_peer).compose
+        )
+
+    def use_native_plans_with_receipt(self):
+        self.identity.update(bindings.public_entry_receipt(self.config))
+        with mock.patch.object(tls, "certificate_serial", return_value="A1"):
+            return self.use_native_plans(composition)
 
     def test_changed_or_unverified_images_are_refused(self):
         image = self.docker.images[self.peer.images["web"]["Id"]]

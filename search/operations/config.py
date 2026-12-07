@@ -104,6 +104,7 @@ class NativePublicEntry:
     origin: str
     edge_secret_file: Path
     tls_directory: Path
+    edge_tls_subnet: str | None = None
 
 
 @dataclass(frozen=True)
@@ -330,6 +331,7 @@ def _native_public_entry(value, *, repo_root, uid):
         profile.public_origin,
         profile.edge_secret_file,
         profile.native_gateway_tls,
+        profile.edge_tls_subnet,
     )
     return entry, profile.input_paths(path)
 

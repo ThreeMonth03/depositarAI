@@ -49,6 +49,7 @@ from search.operations.config import ProductConfig, ProductStorageError
 from search.operations.deployment import (
     composition,
     credentials,
+    edge_tls,
     inference,
     runtime_docker,
     teardown,
@@ -151,6 +152,7 @@ class SwitchCheck(Enum):
     PEER = ("preflight", "routed_release_authority")
     GATEWAY_IMAGE = ("preflight", "gateway_image")
     PUBLIC_ENTRY = ("preflight", "public_entry_contract")
+    ORIGIN = ("preflight", "mtls_origin")
     HOST = ("preflight", "target_and_peer_runtime")
     GPU = ("preflight", "gpu_ownership")
     RECHECK = ("preflight", "authority_recheck")
@@ -169,10 +171,13 @@ class SwitchCheck(Enum):
     POINTER = ("finish", "active_pointer")
     RETIRE = ("finish", "journal_retirement")
     RECOVERY = ("recovery", "switch_journal_and_bindings")
+    RECOVERY_GATEWAY = ("recovery", "gateway_inventory")
+    RECOVERY_PROBE = ("recovery", "probe_inventory")
+    RECOVERY_EPOCH = ("recovery", "activation_epoch")
 
 
 @contextmanager
-def check(at):
+def check(at, *, preserve=()):
     """Keep the innermost check and expose only closed diagnostic codes."""
     try:
         yield
@@ -190,6 +195,7 @@ def check(at):
         ProductStateError,
         ProductStorageError,
         ModelIntegrityError,
+        *preserve,
     ) as error:
         if getattr(error, "check", None) is None:
             error.check = at
@@ -229,7 +235,7 @@ def _same(left, right, code="standby_changed"):
     _require(private_io.canonical(left) == private_io.canonical(right), code)
 
 
-def require_compatible_boundary(store, revision, docker_runner):
+def require_compatible_boundary(config, store, revision, docker_runner, guard):
     """Check sealed settings and live public generation before the receipt."""
     with check(SwitchCheck.COMPATIBILITY):
         names = set(os.listdir(store.fd))
@@ -250,12 +256,19 @@ def require_compatible_boundary(store, revision, docker_runner):
         routed_gateway, routed_prepared, _proof = release_peer._gateway(
             store, routed
         )
-        target_gateway, target_prepared = _standby_plans(store)
+        standby_plans = release_peer._records(
+            store.fd, bindings.STANDBY, {"compose.json", "prepared.json"}
+        )
+        target_gateway = standby_plans["compose.json"]
         routed_release = _sealed_release(
-            store, routed, routed_gateway, routed_prepared
+            store, routed, routed_gateway, routed_prepared, "routed_changed"
         )
         target_release = _sealed_release(
-            store, standby, target_gateway, target_prepared
+            store,
+            standby,
+            target_gateway,
+            standby_plans["prepared.json"],
+            "standby_changed",
         )
         _same(
             bindings.switch_profile(
@@ -266,18 +279,18 @@ def require_compatible_boundary(store, revision, docker_runner):
             ),
             "incompatible_boundary",
         )
-    with check(SwitchCheck.PUBLIC_ENTRY):
-        _verify_public_generation(target_release, docker_runner)
+        _require(
+            bindings.compatible_public_entry(
+                config,
+                _sealed_public_entry(routed_release),
+                _sealed_public_entry(target_release),
+            ),
+            "incompatible_boundary",
+        )
+    _verify_shared_entry(config, target_release, docker_runner, guard)
 
 
-def _standby_plans(store):
-    records = release_peer._records(
-        store.fd, bindings.STANDBY, {"compose.json", "prepared.json"}
-    )
-    return records["compose.json"], records["prepared.json"]
-
-
-def _sealed_release(store, identity, gateway, prepared):
+def _sealed_release(store, identity, gateway, prepared, code):
     records = release_peer._release(store, identity)
     _require(
         all(
@@ -289,32 +302,66 @@ def _sealed_release(store, identity, gateway, prepared):
         == execution.digest_record(records["complete.json"])
         and prepared["release_lease_sha256"]
         == execution.digest_record(records["lease.json"]),
-        "standby_changed",
+        code,
     )
     return records
 
 
-def _verify_public_generation(release, docker_runner):
-    profile = release["compose.json"]["x-depositar-plan"].get("native_public")
-    if profile is None:
-        return
+def _sealed_public_entry(release):
+    return (
+        release["compose.json"]["x-depositar-plan"].get("native_public"),
+        release["complete.json"],
+    )
+
+
+def _verify_shared_entry(config, release, docker_runner, guard):
+    profile, receipt = _sealed_public_entry(release)
+    entry = config.native_public_entry
+    subnet = None if entry is None else entry.edge_tls_subnet
+    with check(SwitchCheck.ORIGIN):
+        _same(
+            subnet,
+            bindings.edge_subnet(config, profile, receipt),
+            "incompatible_boundary",
+        )
+    with ExitStack() as transport:
+        docker = None
+        if profile is not None:
+            with check(SwitchCheck.PUBLIC_ENTRY):
+                docker, _verify = activation._docker_client(
+                    transport, docker_runner, time.monotonic() + 60, 12
+                )
+        with check(SwitchCheck.ORIGIN):
+            _hold_origin(guard, config.state_root, subnet, docker)
+        if profile is not None:
+            with check(SwitchCheck.PUBLIC_ENTRY):
+                _verify_public_generation(release, profile, docker)
+
+
+def _hold_origin(guard, root, subnet, docker):
+    def command(arguments):
+        return docker.call(arguments).decode("utf-8")
+
+    try:
+        guard.enter_context(edge_tls.switch_origin(root, subnet, command))
+    except (OSError, ValueError, TypeError, KeyError, RecursionError):
+        _require(False, "incompatible_boundary")
+
+
+def _verify_public_generation(release, profile, docker):
     target = release["complete.json"]["container_ids"]["web"]
     activation._require(
         type(target) is str
         and activation.preflight.IDENTIFIER.fullmatch(target),
         "public_contract_changed",
     )
-    with ExitStack() as transport:
-        docker, _verify = activation._docker_client(
-            transport, docker_runner, time.monotonic() + 60, 4
+    try:
+        entry = activation.preflight.compatible_running_entry(
+            docker.call, profile
         )
-        try:
-            entry = activation.preflight.compatible_running_entry(
-                docker.call, profile
-            )
-        except activation.preflight.PublicEntryPreflightError:
-            activation._require(False, "public_contract_changed")
-        activation.verify_public_generations(docker, profile, entry, target)
+    except activation.preflight.PublicEntryPreflightError:
+        activation._require(False, "public_contract_changed")
+    activation.verify_public_generations(docker, profile, entry, target)
 
 
 def switch_gateway(

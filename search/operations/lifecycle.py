@@ -696,10 +696,14 @@ def switch_gateway(
     route this checkout's release from the state the journal shows.
     """
     from search.operations.deployment.gateway.switch import SwitchCheck, check
+    from search.operations.deployment.release.controller import ReleaseError
 
     with check(SwitchCheck.SOURCE):
         source_revision = revision(repo_root)
-    with check(SwitchCheck.STATE), _runtime_state(config) as store:
+    with (
+        check(SwitchCheck.STATE, preserve=(ReleaseError,)),
+        _runtime_state(config) as store,
+    ):
         with check(SwitchCheck.SOURCE):
             _require_revision(source_revision, repo_root)
         return _switch_gateway_locked(
@@ -732,25 +736,31 @@ def _switch_gateway_locked(
     from functools import partial
 
     from search.operations.deployment.gateway import recovery, switch as step
+    from search.operations.deployment.release.controller import ReleaseError
 
-    switch = step.switch_gateway
-    if recover is None:
-        step.require_compatible_boundary(store, source_revision, docker_runner)
-    else:
-        # Close the receipt a killed switch or recovery left started.
-        interrupted = recovery.close_interrupted(
-            store, recover, source_revision
+    with ExitStack() as guard:
+        switch = step.switch_gateway
+        if recover is None:
+            step.require_compatible_boundary(
+                config, store, source_revision, docker_runner, guard
+            )
+        else:
+            # Close the receipt a killed switch or recovery left started.
+            interrupted = recovery.close_interrupted(
+                store, recover, source_revision
+            )
+            switch = partial(
+                recovery.recover_switch,
+                action=recover,
+                interrupted=interrupted,
+            )
+        guard.enter_context(
+            step.check(step.SwitchCheck.RECEIPT, preserve=(ReleaseError,))
         )
-        switch = partial(
-            recovery.recover_switch,
-            action=recover,
-            interrupted=interrupted,
+        outcome = guard.enter_context(
+            operation(store, "switch-gateway", source_revision)
         )
-    with (
-        step.check(step.SwitchCheck.RECEIPT),
-        operation(store, "switch-gateway", source_revision) as outcome,
-        phase_timer.recording() as timings,
-    ):
+        timings = guard.enter_context(phase_timer.recording())
         target = (
             _standby_target(store)
             if recover is None

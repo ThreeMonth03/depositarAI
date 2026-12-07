@@ -25,8 +25,6 @@ class OfficeEdgeFixture:
         self.public_origin = public_origin
         self.link = fixture.project + "-edge-link"
         self.name = fixture.project + "-tls-origin"
-        self.seal_root = directory / "product-state"
-        self.seal_root.mkdir(mode=0o700)
         for module, field, value in (
             (edge_tls_config, "LINK", self.link),
             (edge_tls, "NAME", self.name),
@@ -93,7 +91,8 @@ class OfficeEdgeFixture:
             fingerprints=fingerprints,
         )
 
-    def install(self, profile, services, clients):
+    def install(self, profile, services, clients, state_root):
+        self.seal_root = state_root
         self._mark_health_route()
         with socket() as reserved:
             reserved.bind(("127.0.0.1", 0))

@@ -73,6 +73,7 @@ class GatewaySwitchFixture:
             fixture.profile.public_origin,
             fixture.profile.edge_secret_file,
             fixture.profile.native_gateway_tls,
+            fixture.profile.edge_tls_subnet,
         )
         self.config = replace(
             product(), state_root=self.root, native_public_entry=public
@@ -163,7 +164,10 @@ class GatewaySwitchFixture:
             "compose.json": release,
             "lease.json": lease,
             "complete.json": self.private_proof,
-            "started.json": {"revision": revision},
+            "started.json": {
+                "revision": revision,
+                **bindings.public_entry_receipt(self.config),
+            },
         }.items():
             _write(slot / filename, body)
         self.releases[revision] = SimpleNamespace(
@@ -184,6 +188,7 @@ class GatewaySwitchFixture:
             release.private_proof = {"container_ids": {"web": identifier}}
             complete = {
                 **release.private_proof,
+                **bindings.public_entry_receipt(self.config),
                 "revision": revision,
                 "project": release.release["name"],
                 "status": "private_release_running",

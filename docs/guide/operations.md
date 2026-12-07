@@ -388,9 +388,7 @@ catalog 版本；它不略過相容性或收據檢查。
 ## 更新到新版本與回退
 
 快速切換只適用於同一代、已驗證相容的版本之間。相容性未確認或已知不相容時，
-直接使用[停機順序](#release-downtime-sequence)。跨過辦公室 mTLS 首次導入邊界的回退
-一律使用[專用停機流程](#rollback-office-edge-tls)。相容性判斷與 CLI 事前拒絕由
-[切換限制與診斷](https://github.com/ThreeMonth03/depositarAI/issues/498)追蹤。
+依[相容邊界與停機回退](#rollback-with-downtime)選擇操作順序。
 
 <a id="legacy-dual-host-state"></a>
 
@@ -508,6 +506,12 @@ session 可繼續追問。
 世代與 BFF 的公開來源及金鑰掛載，以及搜尋紀錄、共用 session 和模型儲存設定。
 這些項目有差異時，指令回報 `gateway_switch_incompatible_boundary`，請依下方停機
 順序切換或回退。首次啟用或移除 native 公開入口也走停機順序。
+
+辦公室 mTLS 啟用時，兩版封存與目前入口設定須指向同一個專用 bridge，且主機
+origin 的封存、執行中的容器及網路須相符。已支援辦公室 mTLS 的舊版封存若與
+目前入口的 native 設定相符，可以從入口設定取得專用 bridge。無法確認相容時，
+請在維護窗口建立相容基線。回退到 mTLS 首次導入前的版本時，
+依[辦公室入口回退流程](#rollback-office-edge-tls)。
 
 已配置 native 公開入口時，指令在開收據前也會核對運行中的 APISIX 和待命 BFF
 是否使用現行公開入口金鑰。若回報 `gateway_activation_public_contract_changed`，

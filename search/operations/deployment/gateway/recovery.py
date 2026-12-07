@@ -998,10 +998,12 @@ class _Recovery(switch._Switch):
         with switch.check(switch.SwitchCheck.RUNTIME):
             runtime = self._open(transport, auth, docker_runner)
         docker = runtime.docker
-        gateway_id, running = self._gateway_now(docker)
-        self._probe_resolved(docker)
-        mode = self._mode(gateway_id, running)
-        recorded = self._recorded_gateway()
+        with switch.check(switch.SwitchCheck.RECOVERY_GATEWAY):
+            gateway_id, running = self._gateway_now(docker)
+            mode = self._mode(gateway_id, running)
+            recorded = self._recorded_gateway()
+        with switch.check(switch.SwitchCheck.RECOVERY_PROBE):
+            self._probe_resolved(docker)
         with switch.check(switch.SwitchCheck.PEER):
             other = self._other_peer(
                 state,
@@ -1109,7 +1111,7 @@ class _Recovery(switch._Switch):
         if mode == "kept":
             with switch.check(switch.SwitchCheck.EXCHANGE):
                 self._set_aside(keep_route=True)
-            with switch.check(switch.SwitchCheck.START):
+            with switch.check(switch.SwitchCheck.RECOVERY_EPOCH):
                 self._begin_epoch(state, identity, native)
             with switch.check(switch.SwitchCheck.ROUTE):
                 self._serve(

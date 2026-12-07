@@ -404,11 +404,12 @@ def probe_report(identity, options):
 class GatewayActivationTests(unittest.TestCase):
     prepare = preparation_tests.GatewayPreparationTests.prepare
 
-    def setUp(self, *, native_public=False):
-        preparation_tests.GatewayPreparationTests.setUp(
-            self, native_public=native_public
-        )
+    def setUp(self, **options):
+        preparation_tests.GatewayPreparationTests.setUp(self, **options)
         self.private_proof = copy.deepcopy(self.values["release_proof"])
+        self.private_proof["lease_sha256"] = (
+            activation.execution.digest_record(self.lease)
+        )
         self.completed.update(self.private_proof)
         self.acceptance.return_value = {
             **self.completed,

@@ -570,7 +570,9 @@ class NativePublicGatewayTests(NativePublicGatewayFixture):
     @classmethod
     def configure_website(cls, root, services):
         super().configure_website(root, services)
-        cls.office.install(cls.profile, services, CLIENT_NETWORKS)
+        cls.office.install(
+            cls.profile, services, CLIENT_NETWORKS, cls.gateway.root
+        )
 
     def test_origin_requires_source_and_approved_certificate(self):
         vm = self.compose("ps", "-q", "vm-proxy").stdout.strip()

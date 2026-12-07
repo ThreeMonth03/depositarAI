@@ -25,6 +25,16 @@ STANDBY = "gateway-standby"
 JOURNAL = "gateway-switch"
 # In a standby binding that the gateway routed before the last switch.
 PREVIOUS = "previous.json"
+EDGE_SUBNET = "edge_tls_subnet"
+# These releases support the office origin but predate the release seal for
+# its bridge. Earlier releases cannot inherit an enabled office origin.
+_LEGACY_OFFICE_ORIGIN = frozenset(
+    {
+        "440a97e201cd4f78600bddb61c2641e20be54ebc",
+        "634aab1eec4e3e861d6a60ef6448aaed748b9fe3",
+        "6516f8a1708ab7030140efad5334b33aa065001c",
+    }
+)
 
 
 def standby_is_previous(store):
@@ -83,7 +93,6 @@ def switch_profile(gateway, release):
         "attachments": service["networks"],
         "ports": service["ports"],
         "volumes": service["volumes"],
-        "native_public": plan.get("native_public"),
         "web_environment": {
             key: value
             for key, value in web["environment"].items()
@@ -104,3 +113,39 @@ def switch_profile(gateway, release):
             for role in ("existing-inference", "ranking")
         },
     }
+
+
+def public_entry_receipt(config):
+    """Seal the office bridge in the receipt, outside the Compose contract."""
+    entry = config.native_public_entry
+    return {} if entry is None else {EDGE_SUBNET: entry.edge_tls_subnet}
+
+
+def edge_subnet(config, profile, receipt):
+    """Resolve the dedicated bridge for the sealed native entry contract."""
+    if EDGE_SUBNET in receipt:
+        return receipt[EDGE_SUBNET]
+    entry = config.native_public_entry
+    if (
+        entry is not None
+        and profile is not None
+        and receipt.get("revision") in _LEGACY_OFFICE_ORIGIN
+        and profile.get("version") == composition.NATIVE_PUBLIC_VERSION
+        and profile.get("subnet") == entry.subnet
+        and profile.get("origin") == entry.origin
+        and profile.get("edge_secret_file") == str(entry.edge_secret_file)
+        and profile.get("tls_directory") == str(entry.tls_directory)
+    ):
+        return entry.edge_tls_subnet
+    return None
+
+
+def compatible_public_entry(config, left, right):
+    """Compare native plans and their effective office bridge settings."""
+    left_plan, left_receipt = left
+    right_plan, right_receipt = right
+    return private_io.canonical(left_plan) == private_io.canonical(
+        right_plan
+    ) and edge_subnet(config, left_plan, left_receipt) == edge_subnet(
+        config, right_plan, right_receipt
+    )
