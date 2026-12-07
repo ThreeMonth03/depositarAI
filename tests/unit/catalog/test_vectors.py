@@ -563,7 +563,7 @@ class DurableVectorHistoryTests(unittest.TestCase):
             ),
         ):
             return vectors.build(
-                None,
+                SimpleNamespace(model_volume=None),
                 self.context["plan"],
                 repo_root=self.root,
                 runner=self.runner,

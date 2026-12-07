@@ -1,25 +1,342 @@
-"""Exercise model publication and subpath admission on the CPU Docker host."""
+"""Exercise model volume admission and the CPU catalog lifecycle."""
 
 from dataclasses import replace
+import datetime
+from functools import partial
 import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 from unittest.mock import patch
 import uuid
 
+from search import vector_journal
+from search.catalog import embedding
+from search.catalog.admin import AdminAccess
+from search.catalog.vectors import VectorBuilder
+from search.operations import doctor, lifecycle
 from search.operations import model_integrity, model_mount, model_volume, state
-from search.operations.catalog import policy
+from search.operations.catalog import backend, execution, policy, query, reuse
 from search.operations.config import ModelDigests, model_volume_name
 from search.operations.deployment.gpu import collect, snapshot
 from search.operations.deployment.release import runtime as release_runtime
 from search.operations.doctor import PROBE_IMAGE
 from search.operations.shared import private_io
+from search.tests.catalog_fixtures import (
+    FakeTransport,
+    ManualClock,
+    NONCE,
+    PASSWORD,
+)
+from tests.unit.catalog.test_query import QueryClient
 from tests.unit.catalog import test_runtime as catalog_fixture
+from tests.unit.catalog.volume_fixtures import embedding_inspect
 from tests.unit.deployment.release import test_runtime as release_fixture
 from tests.unit.operations.test_model_cache import ModelFixture
+
+
+class CatalogStageDockerFixture:
+    def __init__(self, runtime):
+        self.runtime = runtime
+
+    def use_plan(self, plan):
+        self.runtime.use_plan(plan)
+        self.runtime.startup_mutation = self.observe_peers_and_mount
+        self.runtime.docker_commands = {
+            **self.runtime.docker_commands,
+            ("start", "--attach"): self.start_attach_command,
+        }
+
+    def observe_peers_and_mount(self):
+        catalog = self.runtime
+        name = catalog.fixture.config.model_volume
+        if name is not None:
+            catalog.set_observed_embedding_mount(embedding_inspect(name))
+        peers = {row["Id"]: row for row in catalog.containers}
+        network = catalog.network
+        for identifier, address in zip(
+            sorted(network["Containers"]),
+            ("172.19.0.2", "172.19.0.3"),
+            strict=True,
+        ):
+            row = peers[identifier]
+            row["NetworkSettings"]["Networks"][network["Name"]] = {
+                "IPAddress": address,
+                "NetworkID": network["Id"],
+            }
+            network["Containers"][identifier]["IPv4Address"] = address + "/16"
+
+    def start_attach_command(self, catalog, argv, timeout):
+        helper = catalog.helpers[argv[-1]]
+        operation = helper["Config"]["Labels"][
+            policy.LABEL_PREFIX + "admin-operation"
+        ]
+        if operation == "import":
+            result = catalog.start_attach_command(argv, timeout)
+            self.import_documents(catalog.helper_bundle_loads[-1][2])
+            return result
+        catalog.assertEqual("vector-pass", operation)
+        report = self.vector_pass(helper)
+        helper["State"] = {"Status": "exited", "Running": False, "ExitCode": 0}
+        return catalog.completed(argv, private_io.canonical(report).decode())
+
+    def import_documents(self, bundle):
+        self.client = QueryClient(bundle)
+        self.native = {}
+        for row in self.client.projection.rows:
+            source = row["_source"]
+            self.native[source["url"]] = {
+                name: source.pop(name) for name in reuse.NATIVE_FIELDS
+            }
+            source["content"] = self.native[source["url"]]["content"][0]
+
+    def vector_pass(self, helper):
+        bundle = self.client.projection.bundle
+        transport = FakeTransport()
+        transport.documents = {
+            row["url"]: dict(row) for row in bundle.documents
+        }
+        clock = ManualClock()
+        builder = VectorBuilder(
+            bundle,
+            AdminAccess(
+                "http://127.0.0.1:8080",
+                transport=transport,
+                clock=clock,
+                sleep=clock.sleep,
+                utcnow=lambda: datetime.datetime(
+                    2026, 9, 9, 12, tzinfo=datetime.timezone.utc
+                ),
+            ),
+        )
+        (mount,) = [
+            mount
+            for mount in helper["Mounts"]
+            if mount["Destination"] == "/vector-journal"
+        ]
+        directory = Path(mount["Source"])
+        started = execution.read_record(directory.parent, "started.json")
+        with vector_journal.DurableVectorJournal(
+            directory, query.vectors._journal_identity(started)
+        ) as journal:
+            report = builder.build_vector_pass(
+                "admin",
+                PASSWORD,
+                journal=journal,
+                run_id=started["run_id"],
+                recipe_sha256=started["recipe_sha256"],
+                nonce=NONCE,
+            )
+        for row in self.client.projection.rows:
+            source = row["_source"]
+            if (
+                transport.documents[source["url"]]["content_chunk_status"]
+                == "done"
+            ):
+                source.update(self.native[source["url"]])
+        return report.as_dict()
+
+
+class ModelVolumeCatalogTests(ModelFixture):
+    def setUp(self):
+        super().setUp()
+        self.catalog = catalog_fixture.CatalogRuntimeTests()
+        self.addCleanup(self.catalog.doCleanups)
+        self.catalog.prepare_backend()
+        self.staging = CatalogStageDockerFixture(self.catalog)
+        self.config = replace(
+            self.config, state_root=self.catalog.fixture.config.state_root
+        )
+        self.catalog.fixture.config = self.config
+        self.seed_model()
+
+    def start_patch(self, owner, name, **options):
+        patcher = patch.object(owner, name, **options)
+        self.addCleanup(patcher.stop)
+        return patcher.start()
+
+    def seed_model(self):
+        root = self.config.embedding_model_root
+        shutil.rmtree(root / "nested")
+        (root / "empty").rmdir()
+        payload = b"fixture embedding layer"
+        digest = hashlib.sha256(payload).hexdigest()
+        (root / "blobs").mkdir(mode=0o700)
+        self.blob = Path("blobs") / ("sha256-" + digest)
+        (root / self.blob).write_bytes(payload)
+        (root / self.blob).chmod(0o400)
+        layer = {"digest": "sha256:" + digest, "size": len(payload)}
+        raw = private_io.canonical(
+            {"schemaVersion": 2, "config": layer, "layers": [layer]}
+        )
+        manifest = (
+            root
+            / "manifests/registry.ollama.ai/library"
+            / embedding.MODEL.replace(":", "/")
+        )
+        manifest.parent.mkdir(mode=0o700, parents=True)
+        for parent in manifest.relative_to(root).parents:
+            (root / parent).chmod(0o700)
+        manifest.write_bytes(raw)
+        manifest.chmod(0o400)
+        self.start_patch(
+            embedding, "MODEL_DIGEST", new=hashlib.sha256(raw).hexdigest()
+        )
+
+    def use_volume(self):
+        report = self.copy()
+        self.digests = ModelDigests(**report["model_digests"])
+        self.published = self.cache / report["generation"]
+        fd = private_io.open_directory(self.cache)
+        try:
+            model_volume._record_seal(fd, self.published, self.digests)
+        finally:
+            os.close(fd)
+        self.config = replace(
+            self.config,
+            api_model_root=None,
+            embedding_model_root=None,
+            reranker_model_root=None,
+            model_volume=model_volume_name(self.digests),
+            model_digests=self.digests,
+        )
+        self.catalog.fixture.config = self.config
+        self.start_patch(model_volume, "PUBLISHED", new=self.published)
+        self.start_patch(
+            model_volume, "_helper", side_effect=self.volume_worker
+        )
+        self.start_patch(
+            model_volume, "_inspect", return_value={"CreatedAt": "fixture"}
+        )
+
+    def volume_worker(self, mounts, args, _deadline):
+        self.assertEqual(
+            [
+                model_volume._volume(
+                    self.config.model_volume, "/tmp", readonly=True
+                )
+            ],
+            mounts,
+        )
+        return model_volume._worker(args)
+
+    def runner(self, argv, *, timeout):
+        if hasattr(self.catalog, "plan") or argv[0] == "git":
+            return self.catalog.runner(argv, timeout=timeout)
+        result = self.catalog.fixture.runner(argv, timeout=timeout)
+        if argv[0] == "bash":
+            root = Path(argv[3]).parents[2] / "data/ollama/models"
+            if "--external-model-volume" in argv:
+                root.mkdir(mode=0o700, parents=True)
+            else:
+                shutil.copytree(self.config.embedding_model_root, root)
+        return result
+
+    def stage(self):
+        prepare = backend.prepare
+
+        def observe_plan(*args, **kwargs):
+            plan = prepare(*args, **kwargs)
+            self.staging.use_plan(plan)
+            return plan
+
+        self.start_patch(
+            lifecycle, "revision", return_value=catalog_fixture.REVISION
+        )
+        self.start_patch(backend, "prepare", side_effect=observe_plan)
+        self.start_patch(
+            reuse,
+            "seed",
+            new=partial(reuse.seed, opensearch_factory=self.client),
+        )
+        self.start_patch(
+            query,
+            "provision",
+            new=partial(query.provision, opensearch_factory=self.client),
+        )
+        return lifecycle.stage_catalog(
+            self.config,
+            snapshot=self.catalog.fixture.root / "snapshot.jsonl",
+            repo_root=catalog_fixture.ROOT,
+            runner=self.runner,
+        )
+
+    def client(self, _peer, _ca, _admin):
+        return self.staging.client
+
+    def test_stage_catalog_and_prepare_query_with_empty_slot_model_directory(
+        self,
+    ):
+        self.use_volume()
+        result = self.stage()
+        self.assertEqual("vectors-complete", result["status"])
+        local_models = Path(self.catalog.plan["data_root"]) / "ollama/models"
+        self.assertEqual([], list(local_models.iterdir()))
+        resumed = lifecycle.build_vectors(
+            self.config, repo_root=catalog_fixture.ROOT, runner=self.runner
+        )
+        self.assertEqual("vectors-complete", resumed["status"])
+        self.assertEqual(0, resumed["passes_this_invocation"])
+        report = lifecycle.prepare_query(
+            self.config, repo_root=catalog_fixture.ROOT, runner=self.runner
+        )
+        self.assertEqual("query-ready", report["status"])
+        self.assertTrue(report["permissions_verified"])
+        self.assertEqual("exported", report["vector_cache"]["status"])
+        self.assertEqual(result["bundle_id"], report["bundle_id"])
+        self.assertTrue(
+            (self.config.state_root / "query-candidate.json").is_file()
+        )
+
+    def test_build_vectors_rejects_changes_to_sealed_volume_content(self):
+        self.use_volume()
+        path = self.published / "embedding" / self.blob
+        self.reject_volume_change(
+            path,
+            b"x" * path.stat().st_size,
+            "product_model_cache_inventory_mismatch",
+        )
+
+    def test_build_vectors_rejects_a_different_embedding_digest(self):
+        self.use_volume()
+        path = self.published / model_integrity.MANIFEST
+        manifest = json.loads(path.read_bytes())
+        manifest["embedding"][str(self.blob)][1] = "0" * 64
+        self.reject_volume_change(
+            path,
+            private_io.canonical(manifest),
+            "product_model_digest_mismatch",
+        )
+
+    def reject_volume_change(self, path, payload, code):
+        build = lifecycle._vectors_locked
+
+        def corrupt_after_import(*args, **kwargs):
+            path.chmod(0o600)
+            path.write_bytes(payload)
+            path.chmod(0o400)
+            return build(*args, **kwargs)
+
+        with (
+            patch.object(
+                lifecycle, "_vectors_locked", side_effect=corrupt_after_import
+            ),
+            self.assertRaisesRegex(ValueError, code),
+        ):
+            self.stage()
+        self.assertFalse((self.catalog.root / "vector-operations").exists())
+
+    def test_build_vectors_still_deep_verifies_the_slot_bind(self):
+        with patch.object(
+            doctor, "_embedding_model", wraps=doctor._embedding_model
+        ) as verify:
+            self.assertEqual("vectors-complete", self.stage()["status"])
+        verify.assert_called_once_with(
+            Path(self.catalog.plan["data_root"]) / "ollama/models", deep=True
+        )
 
 
 class ModelVolumeDockerTests(ModelFixture):

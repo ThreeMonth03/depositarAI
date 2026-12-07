@@ -620,9 +620,12 @@ def build(
     expires = clock() + wall_seconds
     with execution.operation_lock(context):
         image = _expected_admin_image(context, expected_inputs_sha256)
-        from search.operations.doctor import _embedding_model
+        # Runtime admission already verifies the read-only embedding volume
+        # against the content digests, inventory seal and pinned model files.
+        if config.model_volume is None:
+            from search.operations.doctor import _embedding_model
 
-        _embedding_model(context["data"] / "ollama/models", deep=True)
+            _embedding_model(context["data"] / "ollama/models", deep=True)
         if administration._admin_ids(context):
             raise RuntimeError(
                 "catalog_vector_existing_helper_requires_recovery"

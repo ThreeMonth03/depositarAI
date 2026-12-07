@@ -47,8 +47,10 @@ python3 scripts/depositarai.py --config "$product_config" doctor --deep
 `findmnt -T` 與 `df -h`。若快取與來源不同，請預留兩份新模型和全部舊快取的空間。
 catalog 新 slot 也需要額外的索引空間。
 
-保留原設定、原 checkout 和原模型。將以下路徑換成實際值，在同一個 Bash shell
-貼上。兩個 checkout 都使用已提交的乾淨版本，設定檔設為 0600。
+保留原設定、原 checkout 和原模型。`volume_source` 要使用支援模型 volume 向量建置的
+版本，切換時另建 catalog slot。slot 由 bundle 與 catalog revision 決定，準備時會
+封存唯讀模型掛載。將以下路徑換成實際值，在同一個 Bash shell 貼上。兩個 checkout
+都使用已提交的乾淨版本，設定檔設為 0600。
 
 ```sh
 product_config=/absolute/path/product.json
@@ -95,7 +97,9 @@ manifest、檔案清單、大小、權限與封存時的檔案身分。推論、
 1. **記下現役版本與 slot。** 保留原有 metadata snapshot 與原先使用的 profile 參數，
    兩個方向都用相同輸入。以下先設定 `current_config="$product_config"`。
    使用原 checkout 執行 `product_cli "$previous_source" "$current_config" status`，
-   確認沒有未完成的操作，記下 routed 和 standby release。若是 provider 管理的
+   確認沒有未完成的操作，記下 routed 和 standby release。從現役 release 的
+   `lease.json` 找到 `catalog_project`，記下對應 catalog slot 的 `plan.json` 中
+   完整的 `revision`，回退時用它指定原 slot。若是 provider 管理的
    state，交由 provider 操作人員切換。
    私有網站從 `stop-gateway` 到 `activate-gateway` 完成前中斷。
    啟用 native 公開入口時，公開網站的窗口從停用 HTTPS 到恢復並驗收為止。
@@ -165,14 +169,16 @@ manifest、檔案清單、大小、權限與封存時的檔案身分。推論、
    product_cli "$volume_source" "$volume_config" stage-catalog --snapshot "$catalog_snapshot"
    ```
 
-   若回報 `checkpoint`，用下列命令續跑，直到 `vectors-complete`。
+   若回報 `checkpoint`，用下列命令續跑，直到 `vectors-complete`。向量步驟核對
+   catalog Ollama 唯讀掛載的 embedding volume，slot 內的 `ollama/models`
+   會是空的。若命令失敗，先核對操作收據並處理失敗原因。
 
    ```sh
    product_cli "$volume_source" "$volume_config" build-vectors
    ```
 
-4. **啟動新版本。** 依序執行，任何一步失敗就先處理該步。用 `status` 記下新上線的
-   release、推論和 catalog slot，供回退時使用。
+4. **啟動新版本。** 確認向量已完成，再執行 `prepare-query` 取得 `query-ready`。
+   依序啟動網站，每成功啟動一個服務就記下新 slot，供部分切換失敗時回退。
 
    ```sh
    product_cli "$volume_source" "$volume_config" doctor
@@ -285,26 +291,41 @@ nfs_log=$(mktemp)
 
 ### 回退至 NFS 模型
 
-1. 用新 checkout、新設定和新 slot 名稱重做停機順序。若已有未完成收據，先依
-   [切換中斷時](#gateway-switch-interruption)處理。停止後執行回退命令，回退只核對
-   原 NFS 來源和原 state。若原設定已有相同的 `model_digests`，省略 marker 回退。
-   若啟用了 native 公開入口，先[停用入口並解除共用網路](#stop-native-public-entry)。
+1. 用新 checkout、新設定和新 slot 名稱停止已啟動的網站元件，順序為 gateway、
+   release、推論。若切換在 `stage-catalog` 就失敗，依 `status` 和已有收據確認
+   哪些元件已啟動，再執行對應的停止命令。若有進行中的 gateway 切換，先依
+   [切換中斷時](#gateway-switch-interruption)處理。若啟用了 native 公開入口，先
+   [停用入口並解除共用網路](#stop-native-public-entry)。
 
    ```sh
    product_cli "$volume_source" "$volume_config" stop-gateway
    product_cli "$volume_source" "$volume_config" stop-release --release "$release_slot"
    product_cli "$volume_source" "$volume_config" stop-inference --inference "$inference_slot"
+   ```
+
+   若切換時執行過 marker 遷移，使用原 NFS 設定回退 marker。原設定已有相同的
+   `model_digests` 時沿用原 marker，可直接恢復 catalog。
+
+   ```sh
    product_cli "$volume_source" "$product_config" migrate-model-state --rollback
    ```
 
-2. 從原 checkout 恢復原 catalog 候選及查詢權限。續跑 `build-vectors` 的條件和
-   切換時相同。等候候選指回原 catalog 後，用新 checkout 停止已閒置的 volume
-   catalog slot，保留其索引與 volume。此處 `catalog_slot` 是新版本的 slot。
-   若新 slot 從未啟動，省略停止命令。
+2. 使用原 checkout、原 metadata snapshot 和原 profile 選項恢復 catalog 候選。
+   將 `previous_catalog_revision` 設為停機前記下的原 catalog revision。
+   若回報 `checkpoint`，續跑 `build-vectors` 至 `vectors-complete`，接著執行
+   `prepare-query` 並確認 `query-ready`。
 
    ```sh
-   product_cli "$previous_source" "$product_config" stage-catalog --snapshot "$catalog_snapshot"
+   product_cli "$previous_source" "$product_config" stage-catalog \
+     --snapshot "$catalog_snapshot" --catalog-revision "$previous_catalog_revision"
    product_cli "$previous_source" "$product_config" prepare-query
+   ```
+
+   確認候選指回原 catalog 後，若 volume catalog 已有完成的 `start-index` 收據，
+   用新 checkout 和已恢復的 NFS 設定停止這個閒置的 slot，保留其索引與 volume。
+   此處 `catalog_slot` 是新版本的 slot。
+
+   ```sh
    product_cli "$volume_source" "$product_config" stop-catalog --catalog "$catalog_slot"
    ```
 
