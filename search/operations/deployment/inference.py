@@ -89,6 +89,7 @@ def _source_revision(repo_root, revision, runner):
         raise InferenceError("inference_invocation_source_changed")
 
 
+@phase_timer.timed("inference_images")
 def _images(docker, source_plan, authority):
     proof = authority["images"]["reranker"]
     reranker = docker.inspect(proof["image_id"])
@@ -401,6 +402,7 @@ def _model_files(
     config, *, deadline, include_embedding, expected_file_identity_sha256=None
 ):
     if config.model_volume is not None:
+        phase = "model_volume"
         verification = model_volume.verified_models(
             config,
             include_embedding=include_embedding,
@@ -408,10 +410,11 @@ def _model_files(
             expected=expected_file_identity_sha256,
         )
     else:
+        phase = "model_host_files"
         verification = _host_model_files(
             config, deadline, include_embedding, expected_file_identity_sha256
         )
-    with verification as verified:
+    with phase_timer.entering(phase, verification) as verified:
         yield verified
 
 
@@ -483,6 +486,7 @@ def _host_model_files(
         verify()
 
 
+@phase_timer.timed("inference_runtime_snapshot")
 def _inspect_runtime(docker, compose, images):
     ids, names = runtime_docker.project_inventory(docker, compose["name"])
     expected = {entry["name"] for entry in compose["networks"].values()}
@@ -497,6 +501,7 @@ def _inspect_runtime(docker, compose, images):
     )
 
 
+@phase_timer.timed("gpu_ownership")
 def _gpu(config, allowed, runner, *, trace_binds=(), **snapshot_options):
     result = gpu_collect.run_gpu_ownership(
         config,
@@ -718,10 +723,13 @@ def _start_compose(
         raise InferenceError("inference_legacy_runtime_not_adopted")
     private_io.verify_directory(parent_fd, parent)
     private_io.verify_directory(slot_fd, slot)
-    with network_pool.provision(
-        docker.call,
-        compose,
-        reserved=network_pool.ingress_reservations(config),
+    with (
+        network_pool.provision(
+            docker.call,
+            compose,
+            reserved=network_pool.ingress_reservations(config),
+        ),
+        phase_timer.phase("inference_compose_wait"),
     ):
         docker.call(
             [

@@ -68,6 +68,7 @@ def _same(actual, expected, code="release_authority_changed"):
         raise ReleaseError(code)
 
 
+@phase_timer.timed("release_images")
 def _images(docker, source_plan, authority):
     images = {}
     for role in ("web", "conversation-api"):
@@ -440,6 +441,7 @@ class _Host:
             "release_peer_catalog_changed",
         )
 
+    @phase_timer.timed("release_runtime_snapshot")
     def observe(self, _context=None, *, snapshot=None):
         self.peer_catalog = None
         storage_proof = execution.require_storage(self.context)
@@ -723,6 +725,7 @@ class _ReleaseInputs:
     model_file_identity_sha256: str | None = None
 
 
+@phase_timer.timed("release_inputs")
 def _runtime_inputs(
     stack,
     config,
@@ -907,6 +910,7 @@ def _runtime_inputs(
         peer=peer,
     )
 
+    @phase_timer.timed("release_authority_recheck")
     def authority_check():
         verify_models()
         inference._source_revision(repo, revision, source_runner)
@@ -1023,6 +1027,7 @@ def _completed_receipt(identity, proof):
     }
 
 
+@phase_timer.timed("release_final_authority")
 def _final_authority(
     config, store, revision, context, repo, source_runner, inputs, deadline
 ):
@@ -1180,10 +1185,13 @@ def _start_services(
             config.state_root / eligibility.DIRECTORY, create=True
         )
     )
-    with network_pool.provision(
-        docker.call,
-        compose,
-        reserved=network_pool.ingress_reservations(config),
+    with (
+        network_pool.provision(
+            docker.call,
+            compose,
+            reserved=network_pool.ingress_reservations(config),
+        ),
+        phase_timer.phase("release_compose_wait"),
     ):
         docker.call(
             [

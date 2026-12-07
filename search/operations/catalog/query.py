@@ -429,6 +429,7 @@ def _sealed_scan(context, gate, identity):
     return scan
 
 
+@phase_timer.timed("query_sealed_authority")
 def read_authority(context):
     """Read sealed, complete query authority without HTTP or any state writes.
 
@@ -556,6 +557,7 @@ def _authority_identity(context, identity, runtime, projected, indexed):
     }
 
 
+@phase_timer.timed("query_projection")
 def _vectors_and_projection(client, bundle, index):
     """Return the verify_vectors and verify_projection reports from one scan.
 
@@ -592,11 +594,22 @@ def _check_authority_deadline(deadline):
         raise RuntimeError("catalog_query_authority_deadline_exceeded")
 
 
+@phase_timer.timed("query_transport_setup")
 def _authority_client(context, peers, opensearch_factory, deadline):
     admin, ca = connection.materials(context)
     _check_authority_deadline(deadline)
     options = {} if deadline is None else {"deadline": deadline}
     return opensearch_factory(peers["opensearch-search"], ca, admin, **options)
+
+
+@phase_timer.timed("query_permissions")
+def _verify_access(client, bundle, index, root):
+    return access.verify_access(client, bundle, index, root)
+
+
+@phase_timer.timed("query_projection")
+def _verify_projection(client, bundle, index):
+    return projection.verify_projection(client, bundle, index)
 
 
 def verify_live_access(
@@ -619,7 +632,7 @@ def verify_live_access(
     root = context["root"] / "query-access"
     catalog = authority["catalog_identity"]
     bundle, index = context["bundle"], catalog["physical_index"]
-    indexed = access.verify_access(client, bundle, index, root)
+    indexed = _verify_access(client, bundle, index, root)
     if execution.digest_record(indexed) != catalog["access_sha256"]:
         raise RuntimeError("catalog_query_permissions_or_projection_changed")
     _index_password, hashes = _credentials(root, bundle, index)
@@ -744,7 +757,7 @@ def verify_authority(
     root = context["root"] / "query-access"
     catalog = authority["catalog_identity"]
     index, projected = _verify_projection_evidence(context, authority, client)
-    indexed = access.verify_access(client, context["bundle"], index, root)
+    indexed = _verify_access(client, context["bundle"], index, root)
     if (
         execution.digest_record(projected) != catalog["projection_sha256"]
         or execution.digest_record(indexed) != catalog["access_sha256"]
@@ -755,11 +768,11 @@ def verify_authority(
         raise RuntimeError("catalog_query_secret_changed")
     if (
         execution.digest_record(
-            projection.verify_projection(client, context["bundle"], index)
+            _verify_projection(client, context["bundle"], index)
         )
         != catalog["projection_sha256"]
         or execution.digest_record(
-            access.verify_access(client, context["bundle"], index, root)
+            _verify_access(client, context["bundle"], index, root)
         )
         != catalog["access_sha256"]
     ):

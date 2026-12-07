@@ -15,6 +15,8 @@ import re
 import subprocess
 import time
 
+from search.operations.shared import phase_timer
+
 from search.model_policy import (
     PLANNER_MODEL,
     PLANNER_MODEL_DIGEST,
@@ -890,23 +892,24 @@ def verify_private_release(
         WARMUP_SECONDS + WEB_SECONDS if search else 0
     )
 
-    def run(service, script, timeout):
+    def run(phase, service, script, timeout):
         nonlocal previous
         try:
-            raw = docker.call(
-                [
-                    "exec",
-                    container_ids[service],
-                    "python",
-                    "-B",
-                    "-c",
-                    script,
-                    revision,
-                    bundle_id,
-                    manifest_sha256,
-                ],
-                timeout=timeout,
-            )
+            with phase_timer.phase(phase):
+                raw = docker.call(
+                    [
+                        "exec",
+                        container_ids[service],
+                        "python",
+                        "-B",
+                        "-c",
+                        script,
+                        revision,
+                        bundle_id,
+                        manifest_sha256,
+                    ],
+                    timeout=timeout,
+                )
         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
             raise ReleaseProbeError("release_probe_command_failed") from None
         now = clock()
@@ -923,14 +926,24 @@ def verify_private_release(
     warmup, api = None, None
     if search:
         warmup = _warmup(
-            run("conversation-api", _WARMUP_SCRIPT, WARMUP_SECONDS),
+            run(
+                "release_warmup",
+                "conversation-api",
+                _WARMUP_SCRIPT,
+                WARMUP_SECONDS,
+            ),
             revision,
             bundle_id,
             manifest_sha256,
         )
     if not search or warmup["model_warmup_verified"]:
         api = _api(
-            run("conversation-api", _API_SCRIPT, API_SECONDS),
+            run(
+                "release_readiness",
+                "conversation-api",
+                _API_SCRIPT,
+                API_SECONDS,
+            ),
             revision,
             bundle_id,
             manifest_sha256,
@@ -938,7 +951,7 @@ def verify_private_release(
     website = None
     if search and api and api["backend_ready"]:
         website = _web(
-            run("web", _WEB_SCRIPT, WEB_SECONDS),
+            run("release_website_probe", "web", _WEB_SCRIPT, WEB_SECONDS),
             revision,
             bundle_id,
             manifest_sha256,

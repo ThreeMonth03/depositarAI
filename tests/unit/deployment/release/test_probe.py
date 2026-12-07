@@ -181,7 +181,12 @@ class HostProbeTests(unittest.TestCase):
 
     def test_ready_uses_existing_namespaces_and_public_identity_only(self):
         docker = FakeDocker()
-        result = self.verify(docker)
+        with probe.phase_timer.recording() as timings:
+            result = self.verify(docker)
+        self.assertEqual(
+            {"release_warmup", "release_readiness", "release_website_probe"},
+            set(timings),
+        )
         self.assertEqual(result["status"], "ready")
         for flag in (
             "model_warmup_verified",

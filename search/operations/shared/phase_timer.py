@@ -30,14 +30,16 @@ def recording():
 @contextlib.contextmanager
 def phase(name):
     timings = _CURRENT.get()
+    if timings is None:
+        yield
+        return
     started = time.monotonic()
     try:
         yield
     finally:
-        if timings is not None:
-            row = timings.setdefault(name, {"count": 0, "ms": 0})
-            row["count"] += 1
-            row["ms"] += round((time.monotonic() - started) * 1000)
+        row = timings.setdefault(name, {"count": 0, "ms": 0})
+        row["count"] += 1
+        row["ms"] += round((time.monotonic() - started) * 1000)
 
 
 @contextlib.contextmanager
