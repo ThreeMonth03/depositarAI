@@ -1405,7 +1405,7 @@ class ConversationHTTPTests(unittest.TestCase):
         )
         self.assertFalse(version["persistent_memory"])
         self.assertFalse(version["generated_answers"])
-        self.assertEqual(version["conversation_contract_version"], 12)
+        self.assertEqual(version["conversation_contract_version"], 13)
 
     def test_ready_failure_does_not_echo_or_become_cached_success(self):
         self.backend.fail = "ready"
@@ -5175,3 +5175,174 @@ class TranslationWorkerTests(unittest.TestCase):
                 ),
             )
         transport.assert_called_once_with("answer", keep_alive=-1)
+
+
+class ConditionEditHTTPTests(unittest.TestCase):
+    def setUp(self):
+        self.api = ConversationHTTPFixture(self)
+        self.state = SearchState(
+            topic="氣候",
+            time={"start": "2022-01-01", "end": "2024-12-31"},
+            formats={"mode": "all", "include": ["CSV", "PDF"]},
+            extensions={"exclude": ["rar"]},
+        ).model_dump()
+
+    def edit(self, edit):
+        self.api.backend.calls.clear()
+        return self.api.client.post(
+            "/v1/turn",
+            headers=self.api.headers,
+            json={"state": self.state, "edit": edit},
+        )
+
+    def assert_search(self, edit, **conditions):
+        expected = {**self.state, **conditions}
+        response = self.edit(edit)
+        self.assertEqual(200, response.status_code, response.text)
+        result = response.json()
+        self.assertEqual("ok", result["status"])
+        self.assertEqual(expected, result["state"])
+        operations = [name for name, _, _ in self.api.backend.calls]
+        for model in ("scope", "conversation_plan", "conversation_translate"):
+            self.assertEqual(0, operations.count(model))
+        (retrieval,) = [
+            payload
+            for name, payload, _ in self.api.backend.calls
+            if name == "retrieve"
+        ]
+        self.assertEqual(self.state["topic"], retrieval["query"])
+        self.assertEqual(
+            {
+                key: value
+                for key, value in expected.items()
+                if key in {"time", "formats", "extensions"} and value
+            },
+            retrieval["conditions"],
+        )
+
+    def test_remove_and_modify_time_preserve_other_conditions(self):
+        self.assert_search({"op": "remove", "group": "time"}, time=None)
+        self.assert_search(
+            {
+                "op": "update",
+                "value": {
+                    "group": "time",
+                    "start_year": 2023,
+                    "end_year": None,
+                },
+            },
+            time={"start": "2023-01-01", "end": None},
+        )
+
+    def test_add_time_with_open_start(self):
+        self.state["time"] = None
+        self.assert_search(
+            {
+                "op": "add",
+                "value": {
+                    "group": "time",
+                    "start_year": None,
+                    "end_year": 2024,
+                },
+            },
+            time={"start": None, "end": "2024-12-31"},
+        )
+
+    def test_add_edit_and_remove_format_groups_preserve_their_counterpart(
+        self,
+    ):
+        self.assert_search(
+            {
+                "op": "add",
+                "value": {
+                    "group": "formats_include",
+                    "mode": "any",
+                    "values": ["JSON"],
+                },
+            },
+            formats=format_state(["CSV", "PDF", "JSON"], mode="all"),
+        )
+        self.assert_search(
+            {
+                "op": "update",
+                "value": {
+                    "group": "formats_include",
+                    "mode": "any",
+                    "values": ["XLSX"],
+                },
+            },
+            formats=format_state(["XLSX"]),
+        )
+        self.assert_search(
+            {
+                "op": "add",
+                "value": {
+                    "group": "formats_exclude",
+                    "values": ["ZIP"],
+                },
+            },
+            formats=format_state(["CSV", "PDF"], mode="all", exclude=["ZIP"]),
+        )
+        self.state["formats"]["exclude"] = ["ZIP"]
+        self.assert_search(
+            {
+                "op": "update",
+                "value": {
+                    "group": "formats_exclude",
+                    "values": ["SHP", "JPEG"],
+                },
+            },
+            formats=format_state(
+                ["CSV", "PDF"], mode="all", exclude=["SHP", "JPEG"]
+            ),
+        )
+        self.assert_search(
+            {"op": "remove", "group": "formats_include"},
+            formats=format_state(exclude=["ZIP"]),
+        )
+        self.assert_search(
+            {"op": "remove", "group": "formats_exclude"},
+            formats=format_state(["CSV", "PDF"], mode="all"),
+        )
+        self.assert_search(
+            {"op": "remove", "group": "extensions_exclude"}, extensions=None
+        )
+
+    def test_invalid_or_conflicting_values_fail_before_retrieval(self):
+        cases = (
+            {"op": "remove", "group": "formats_exclude"},
+            {
+                "op": "add",
+                "value": {"group": "formats_exclude", "values": ["CSV"]},
+            },
+            {
+                "op": "add",
+                "value": {"group": "formats_exclude", "values": ["HTML"]},
+            },
+            {
+                "op": "update",
+                "value": {
+                    "group": "time",
+                    "start_year": 2025,
+                    "end_year": 2024,
+                },
+            },
+            {
+                "op": "update",
+                "value": {
+                    "group": "time",
+                    "start_year": None,
+                    "end_year": 2101,
+                },
+            },
+        )
+        for edit in cases:
+            with self.subTest(edit=edit):
+                self.assertEqual(422, self.edit(edit).status_code)
+                self.assertEqual([], self.api.backend.calls)
+
+    def test_retrieval_failure_keeps_previous_state(self):
+        self.api.backend.fail = "retrieve"
+        response = self.edit({"op": "remove", "group": "time"})
+        self.assertEqual("unavailable", response.json()["status"])
+        self.assertEqual(self.state, response.json()["state"])

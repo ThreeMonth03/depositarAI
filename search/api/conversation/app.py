@@ -4,7 +4,7 @@ import re
 
 from django.http import JsonResponse
 from django.urls import path, re_path
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
 from rest_framework.exceptions import APIException
 from rest_framework.response import Response
 
@@ -40,7 +40,7 @@ from ..shared.stages import (
     capture_stages,
 )
 from ..shared.middleware import BoundaryMiddleware, error_details
-from .contract import OverviewRequest, TurnRequest
+from .contract import ConditionEditRequest, OverviewRequest, TurnRequest
 from .engine import ConversationEngine, OverviewEngine
 from .worker import ConversationBackend
 
@@ -180,7 +180,7 @@ class SlotSearch(PrivateView):
         except ValueError:
             return error_response(400, request_id)
         try:
-            payload = self.request_model.model_validate(request.data)
+            payload = self.request_model.validate_python(request.data)
         except ValidationError:
             return error_response(422, request_id)
         with capture_stages(
@@ -202,7 +202,7 @@ class SlotSearch(PrivateView):
 
 
 class Turn(SlotSearch):
-    request_model = TurnRequest
+    request_model = TypeAdapter(TurnRequest | ConditionEditRequest)
 
     async def run(self, payload, request_id, keys):
         return await self.engine.turn(
@@ -242,7 +242,7 @@ class SessionScores(PrivateView):
 
 
 class Overview(SlotSearch):
-    request_model = OverviewRequest
+    request_model = TypeAdapter(OverviewRequest)
 
     async def run(self, payload, request_id, keys):
         # Overviews follow admitted turns one to one, so turn fairness

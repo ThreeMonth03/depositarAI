@@ -796,6 +796,57 @@ class ConsentedWebsiteTests(unittest.TestCase):
             with patch("search.web.upstream.httpx.AsyncClient", bridge.client):
                 self._check_replay_response_sizes(client, source, bridge)
 
+    def test_condition_edit_captures_the_committed_topic_and_executed_plan(
+        self,
+    ):
+        with tempfile.TemporaryDirectory() as directory:
+            key = Path(directory) / "key"
+            key.write_text(KEY + "\n")
+            key.chmod(0o600)
+            settings = replace(self.settings, key_file=key)
+            source = LargeReplayBackend()
+            source.plan.update(
+                time_op="set", time={"start": "2024", "end": "2024"}
+            )
+            api = create_api(
+                Settings(
+                    "b" * 40,
+                    "b" * 64,
+                    Path("/catalog") / ("sha256-" + "1" * 64),
+                    key,
+                    True,
+                    20,
+                ),
+                source,
+            )
+            client = self.start(Upstream(settings), settings)
+            bridge = ReplayHTTPBridge(api)
+            with patch("search.web.upstream.httpx.AsyncClient", bridge.client):
+                _, headers = self.session(client)
+                first = self.turn(client, headers, top_k=5)
+                self.assertEqual(200, first.status_code, first.text)
+                condition_id = json.loads(
+                    first.headers["X-Search-Condition-Tools"]
+                )["ids"]["time"]
+                edit = client.post(
+                    "/api/turn",
+                    headers=headers,
+                    json={
+                        "version": 1,
+                        "edit": {"op": "remove", "id": condition_id},
+                    },
+                )
+        self.assertEqual(200, edit.status_code, edit.text)
+        event = validate_event(self.sink.events[-1])
+        self.assertEqual(
+            event["state_before"]["topic"], event["input"]["query"]
+        )
+        self.assertEqual("clear", event["execution"]["plan"]["time_op"])
+        self.assertIsNone(event["state_after"]["time"])
+        self.assertNotIn(condition_id, str(event))
+        self.assertNotEqual("executed", event["stages"]["status"]["planning"])
+        self.assertIsNotNone(event["output"]["search"]["rerank_replay"])
+
     def _check_replay_response_sizes(self, client, source, bridge):
         _, headers = self.session(client, capture=False)
         self.assertEqual(200, self.turn(client, headers, top_k=20).status_code)

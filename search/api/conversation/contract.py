@@ -718,6 +718,169 @@ class TurnPlan(StrictModel):
         return SearchState.model_validate(state.model_dump())
 
 
+ConditionGroup = Literal[
+    "time",
+    "formats_include",
+    "formats_exclude",
+    "extensions_include",
+    "extensions_exclude",
+]
+
+
+def removable_conditions(state: SearchState) -> list[ConditionGroup]:
+    """List whole applied groups. Clearing an OR group broadens the search."""
+    groups = []
+    if not state.topic:
+        return groups
+    if state.time and (state.time.start or state.time.end):
+        groups.append("time")
+    if state.formats:
+        if state.formats.include:
+            groups.append("formats_include")
+        if state.formats.exclude:
+            groups.append("formats_exclude")
+    if state.extensions:
+        if state.extensions.include:
+            groups.append("extensions_include")
+        if state.extensions.exclude:
+            groups.append("extensions_exclude")
+    return groups
+
+
+MIN_CONDITION_YEAR = 1900
+MAX_CONDITION_YEAR = 2100
+ConditionYear = Annotated[
+    int, Field(ge=MIN_CONDITION_YEAR, le=MAX_CONDITION_YEAR)
+]
+
+
+class SetConditionTime(StrictModel):
+    group: Literal["time"]
+    start_year: ConditionYear | None
+    end_year: ConditionYear | None
+
+    @model_validator(mode="after")
+    def ordered_bounds(self):
+        if self.start_year is None and self.end_year is None:
+            raise ValueError("missing year")
+        if (
+            self.start_year is not None
+            and self.end_year is not None
+            and self.start_year > self.end_year
+        ):
+            raise ValueError("reversed years")
+        return self
+
+    def interval(self):
+        return Interval(
+            start=None
+            if self.start_year is None
+            else f"{self.start_year}-01-01",
+            end=None if self.end_year is None else f"{self.end_year}-12-31",
+        )
+
+
+class SetConditionInclude(IncludeEdit):
+    group: Literal["formats_include"]
+
+
+class SetConditionExclude(StrictModel):
+    group: Literal["formats_exclude"]
+    values: FormatValues
+
+    @field_validator("values")
+    @classmethod
+    def unique_exclusions(cls, value):
+        return _unique(value)
+
+
+ConditionValue = Annotated[
+    SetConditionTime | SetConditionInclude | SetConditionExclude,
+    Field(discriminator="group"),
+]
+
+
+class RemoveCondition(StrictModel):
+    op: Literal["remove"]
+    group: ConditionGroup
+
+
+class SetCondition(StrictModel):
+    op: Literal["update", "add"]
+    value: ConditionValue
+
+
+ConditionEdit = Annotated[
+    RemoveCondition | SetCondition, Field(discriminator="op")
+]
+
+
+def _set_condition(plan, state, edit):
+    value = edit.value
+    if isinstance(value, SetConditionTime):
+        plan["time_op"], plan["time"] = "set", value.interval()
+        return
+    field = value.group.removeprefix("formats_")
+    previous = getattr(state.formats, field, [])
+    values = [*previous, *value.values] if edit.op == "add" else value.values
+    change = (
+        IncludeEdit(
+            mode=state.formats.mode
+            if previous and edit.op == "add"
+            else value.mode,
+            values=values,
+        )
+        if isinstance(value, SetConditionInclude)
+        else values
+    )
+    plan["formats"] = FormatEdit(
+        **{"include": "keep", "exclude": "keep", field: change}
+    )
+
+
+class ConditionEditRequest(StrictModel):
+    """Run one structured edit against the website's committed state."""
+
+    edit: ConditionEdit
+    state: SearchState
+    context: QueryContext | None = None
+    top_k: int = Field(default=5, ge=1, le=20)
+
+    @property
+    def query(self):
+        return self.state.topic
+
+    @model_validator(mode="after")
+    def applicable_edit(self):
+        edit = self.edit
+        group = (
+            edit.group
+            if isinstance(edit, RemoveCondition)
+            else edit.value.group
+        )
+        exists = group in removable_conditions(self.state)
+        if edit.op != "add" and not exists:
+            raise ValueError("condition is absent")
+        if edit.op == "add" and group == "time" and exists:
+            raise ValueError("time already exists")
+        self.plan().apply(self.state)
+        return self
+
+    def plan(self) -> TurnPlan:
+        edit = self.edit
+        patch = {"time_op": "keep", "time": None, "formats": "keep"}
+        if isinstance(edit, SetCondition):
+            _set_condition(patch, self.state, edit)
+        elif edit.group == "time":
+            patch["time_op"] = "clear"
+        else:
+            field, side = edit.group.split("_")
+            model = FormatEdit if field == "formats" else ExtensionEdit
+            sides = {"include": "keep", "exclude": "keep", side: "clear"}
+            patch[field] = model(**sides)
+        return TurnPlan(action="refine", topic=None, reason="none", **patch)
+
+
 class TurnResponse(StrictModel):
     _stage_trace: dict | None = PrivateAttr(default=None)
     # degraded: the line could not take the turn, so a plain search of the

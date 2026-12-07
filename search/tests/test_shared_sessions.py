@@ -12,6 +12,7 @@ import httpx
 
 from search.api.conversation.contract import (
     MAX_OVERVIEW_DATASETS,
+    ConditionEditRequest,
     OverviewRequest,
     OverviewResponse,
     SearchState,
@@ -97,6 +98,15 @@ class Upstream(FakeUpstream):
         if result.status != "ok":
             return result
         state = SearchState.model_validate(payload["state"])
+        if "edit" in payload:
+            plan = ConditionEditRequest.model_validate(payload).plan()
+            return result.model_copy(
+                update={
+                    "state": plan.apply(state),
+                    "search": self.results,
+                    "plan": plan,
+                }
+            )
         if not state.topic:
             state.topic = "河川水質"
             state.time = SearchState.model_validate(
@@ -283,6 +293,34 @@ class SharedSessionsTests(unittest.IsolatedAsyncioTestCase):
     def problem(self, response, status, code):
         self.assertEqual(response.status_code, status, response.text)
         self.assertEqual(response.json()["error"]["code"], code)
+
+    async def test_condition_id_survives_switch_using_the_committed_version(
+        self,
+    ):
+        token = await self.start(self.a)
+        first = await self.turn(self.a, token, 0, attempt="a" * 32)
+        self.assertEqual(200, first.status_code, first.text)
+        tools = first.headers["X-Search-Condition-Tools"]
+        reconciled = await self.reconcile(token)
+        self.assertEqual(tools, reconciled.headers["X-Search-Condition-Tools"])
+        edit = {"op": "remove", "id": json.loads(tools)["ids"]["time"]}
+        second = await self.b.post(
+            "/api/turn",
+            json={"version": 1, "edit": edit},
+            headers=self.bearer(token),
+        )
+        self.assertEqual(200, second.status_code, second.text)
+        self.assertEqual(
+            {"op": "remove", "group": "time"},
+            self.upstream_b.calls[-1]["edit"],
+        )
+        self.assertIsNone(second.json()["result"]["state"]["time"])
+        stale = await self.a.post(
+            "/api/turn",
+            json={"version": 2, "edit": edit},
+            headers=self.bearer(token),
+        )
+        self.problem(stale, 422, "invalid_condition_id")
 
     async def test_switch_rollback_and_replacing_the_old_bff(self):
         token = await self.start(self.a)

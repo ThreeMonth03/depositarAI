@@ -40,7 +40,7 @@ API 不提供公開 Swagger UI；request／response 型別以
 API 與 BFF 共用嚴格的回應型別。變更契約時，兩者須協調切換；回退也須選回
 對應的 API 與 BFF。不要只更新其中一端，再把回應驗證失敗當成暫時網路問題。
 
-`/v1/version` 的整數 `conversation_contract_version` 目前為 `12`，表示使用目前的
+`/v1/version` 的整數 `conversation_contract_version` 目前為 `13`，表示使用目前的
 `TurnRequest`／`TurnResponse`（第 11 版加入 `degraded` 狀態，第 12 版在卡片的
 `temporal_coverage` 加入 `source`）：格式條件是下述的 `{mode, include, exclude}` 群組，
 資料集卡片必須包含 `temporal_coverage`、`resource_context` 與 `condition_parts`，
@@ -155,6 +155,29 @@ AND 合併，卡片的 `condition_parts` 另列 `extensions`。
 寫法（`CSV` 與 `.csv`）時只保留一次；一組超過 4 個值時同樣不套用，訊息改說明條件不支援，
 不要求使用者重寫副檔名。
 `CSV`、`PDF` 等不帶點的格式名稱屬於格式條件。
+
+### 從結果頁調整條件
+
+網站在搜尋回覆的 `X-Search-Condition-Tools` 標頭提供本輪條件 ID、可選格式、每組格式數
+上限和可選年份。瀏覽器沿用 `POST /api/turn`，送出目前的 `version` 與單一
+`edit`。移除使用 `{"op":"remove","id":"…"}`；修改使用
+`{"op":"update","id":"…","value":{…}}`；新增使用 `{"op":"add","value":{…}}`。
+BFF 解析 ID 並從已提交的 session 取得狀態。其他 session 的 ID、已逾輪次的 ID，
+以及查無對應條件的 ID 都回 `invalid_condition_id`。不合法或衝突的值回
+`invalid_condition_edit`。
+
+- 時間使用 `group: "time"` 和 `start_year`、`end_year` 兩個欄位，年份為
+  1900–2100 的整數。可留一端為 `null`。設定起訖年份時，分別套用該年的
+  1 月 1 日與 12 月 31 日。已有時間時修改原條件。
+- 格式使用 `group: "formats_include"` 或 `"formats_exclude"` 和白名單
+  `values`。包含群組另帶 `mode: "any" | "all"`。修改取代該組，新增把值
+  加入該組並沿用既有群組模式。移除清除整組，因此也適用於「任一格式」。
+- 已套用的副檔名群組可用 ID 移除。
+
+可信 BFF 向 `POST /v1/turn` 傳送 `edit`、`state`、`context` 和 `top_k`。
+移除以伺服器解析的 `group` 代替 ID，修改已核對 ID 的群組後只傳值。
+API 重新驗證並直接使用型別化編輯。條件調整沿用搜尋的排隊、額度與重試規則，
+成功檢索後才提交狀態。忙碌回覆為 `429 busy`，讓呼叫端重送同一個編輯。
 
 ## 回應與狀態
 

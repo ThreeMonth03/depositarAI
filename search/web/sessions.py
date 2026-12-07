@@ -6,7 +6,11 @@ import hmac
 import secrets
 import time
 
-from search.api.conversation.contract import OverviewRequest, SearchState
+from search.api.conversation.contract import (
+    OverviewRequest,
+    SearchState,
+    removable_conditions,
+)
 from search.api.shared.admission import SESSION_TTL_SECONDS, ScoreSession
 from search.api.shared.schemas import StrictModel
 from search.web.session_limits import SESSION_CAPACITY
@@ -173,6 +177,15 @@ class Sessions:
             if session.owner is None
             else "owner:" + session.owner
         )
+
+    def condition_ids(self, session):
+        """Bind each committed group to this session and turn."""
+        return {
+            group: self._digest(
+                f"condition:{session.client}:{session.version}:{group}"
+            )
+            for group in removable_conditions(session.state)
+        }
 
     def network_key(self, network):
         """Return the API's opaque key for an entrance network, or None."""

@@ -140,6 +140,77 @@ class WebHTTPTests(unittest.TestCase):
         self.assertEqual(self.upstream.calls[0]["top_k"], 20)
         self.assertNotIn("messages", self.upstream.calls[-1])
 
+    def edit(self, edit, version=1, **extra):
+        return self.client.post(
+            "/api/turn",
+            headers=self.headers,
+            json={"edit": edit, "version": version, **extra},
+        )
+
+    def assert_edit_error(self, edit, code, status=422, **fields):
+        response = self.edit(edit, **fields)
+        self.assertEqual(status, response.status_code, response.text)
+        self.assertEqual(code, response.json()["error"]["code"])
+
+    def test_condition_ids_are_session_and_turn_bound(self):
+        initial = json.loads(self.turn().headers["X-Search-Condition-Tools"])[
+            "ids"
+        ]["formats_include"]
+        other = self.store.create()
+        self.store.get(other).state = self.store.get(self.token).state
+        self.store.get(other).version = 1
+        foreign = self.store.condition_ids(self.store.get(other))[
+            "formats_include"
+        ]
+        for invalid in ("formats_include", "0" * 64, foreign, None):
+            with self.subTest(invalid=invalid):
+                self.assert_edit_error(
+                    {"op": "remove", "id": invalid}, "invalid_condition_id"
+                )
+        self.turn(version=1)
+        old = {"op": "remove", "id": initial}
+        self.assert_edit_error(old, "invalid_condition_id", status=409)
+        self.assert_edit_error(old, "invalid_condition_id", version=2)
+        self.assertEqual(2, len(self.upstream.calls))
+        self.assertEqual(2, self.store.get(self.token).version)
+
+    def test_condition_edit_does_not_accept_client_state_or_arbitrary_values(
+        self,
+    ):
+        ids = json.loads(self.turn().headers["X-Search-Condition-Tools"])[
+            "ids"
+        ]
+        add = {
+            "op": "add",
+            "value": {
+                "group": "time",
+                "start_year": 2024,
+                "end_year": 2024,
+            },
+        }
+        for fields in ({"query": "氣候"}, {"state": {"topic": "水質"}}):
+            self.assert_edit_error(add, "invalid_condition_edit", **fields)
+        for value in (
+            {"group": "time", "start_year": "2024", "end_year": 2024},
+            {"group": "time", "start_year": 1899, "end_year": None},
+            {"group": "formats_exclude", "values": ["HTML"]},
+            {"group": "formats_exclude", "values": ["CSV"]},
+            {"group": "extensions_exclude", "values": ["rar"]},
+        ):
+            self.assert_edit_error(
+                {"op": "add", "value": value}, "invalid_condition_edit"
+            )
+        self.assert_edit_error(
+            {
+                "op": "update",
+                "id": ids["formats_include"],
+                "value": add["value"],
+            },
+            "invalid_condition_id",
+        )
+        self.assertEqual(1, len(self.upstream.calls))
+        self.assertEqual(1, self.store.get(self.token).version)
+
     def test_bare_time_clarification_reaches_the_browser(self):
         backend = self.use_conversation_engine()
         backend.scope = {"decision": "out_of_scope"}

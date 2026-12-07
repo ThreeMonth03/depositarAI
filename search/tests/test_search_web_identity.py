@@ -635,6 +635,48 @@ class PublicIdentityHTTPTests(unittest.TestCase):
         self.assertEqual(response.json()["result"]["status"], "degraded")
         self.assertNotIn("x-depositar-quota-refund", response.headers)
 
+    def test_condition_turn_uses_public_admission_and_the_same_quota_proof(
+        self,
+    ):
+        token = self.store.create("guest:" + ALICE)
+        session = self.store.get(token, "guest:" + ALICE)
+        session.state.topic = "氣候"
+        headers = {
+            **self.headers,
+            "Authorization": "Bearer " + token,
+            "X-Depositar-Quota-Nonce": NONCE,
+            "X-Depositar-Client-Network": "192.0.2.0/24",
+        }
+        body = {
+            "version": 0,
+            "edit": {
+                "op": "add",
+                "value": {
+                    "group": "formats_include",
+                    "mode": "any",
+                    "values": ["CSV"],
+                },
+            },
+        }
+        for error, status in ((UpstreamError(429, 7), 429), (None, 200)):
+            self.upstream.error = error
+            response = self.client.post(
+                "/api/turn", json=body, headers=headers
+            )
+            self.assertEqual(status, response.status_code, response.text)
+            self.assertEqual(
+                PROOF if status == 429 else None,
+                response.headers.get("x-depositar-quota-refund"),
+            )
+        self.assertEqual(
+            [self.store.client_key(session)] * 2, self.upstream.clients
+        )
+        self.assertEqual(
+            [self.store.network_key("192.0.2.0/24")] * 2,
+            self.upstream.networks,
+        )
+        self.assertEqual(1, session.version)
+
     def test_website_capacity_busy_also_proves_the_nonce(self):
         with patch("search.web.app.UPSTREAM_TURNS", 0):
             client = ASGITestClient(

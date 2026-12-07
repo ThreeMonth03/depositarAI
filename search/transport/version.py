@@ -14,4 +14,5 @@
 #     keeping the state.
 # 12: a card's temporal_coverage has source metadata or title; a title's
 #     period stands in when the metadata declares no dates.
-CONVERSATION_CONTRACT_VERSION = 12
+# 13: a turn may apply one typed edit to committed conditions.
+CONVERSATION_CONTRACT_VERSION = 13

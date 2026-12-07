@@ -494,7 +494,7 @@ BFF 操作 session keys 所需的指令。密碼從 `state_root/sessions/passwor
 網路、密碼、容器識別與 AOF 資料均屬產品層；切換 gateway、停止舊 release 和
 停機順序不會移除它們。公眾入口的配額 Redis 與公眾 BFF 維持各自的部署。
 
-私有 BFF 維持 HTTP contract 12。Redis 記錄使用獨立的 schema 2 和 token 雜湊，
+私有 BFF 與對話 API 使用相同的 HTTP contract 版本。Redis 記錄使用獨立的 schema 2 和 token 雜湊，
 包含最後確認的條件、待澄清問題、輪次和可供摘要的結果識別。TTL 自建立起算
 30 分鐘，切換與寫入不延長 TTL。Redis 會原子檢查名額與寫入權；重設撤銷 token，
 在途要求不得重建它。摘要繼續核對輪次及送出該輪的 catalog 識別。

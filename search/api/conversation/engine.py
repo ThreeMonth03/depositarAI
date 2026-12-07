@@ -48,6 +48,7 @@ from .time import (
 from .translation import checked_forms, needs_translation
 from .contract import (
     MESSAGES,
+    ConditionEditRequest,
     FormatConflict,
     Interval,
     OverviewResponse,
@@ -1121,8 +1122,10 @@ def _turn_notices(cue_notices, state, calendar, query):
     notices = list(cue_notices)
     if state.unapplied_time:
         notices.append(MESSAGES["lunar_time_unapplied"])
-    else:
+    elif calendar is not None:
         notices.extend(calendar.notices)
+    if calendar is None:
+        return notices
     if len(notices) > 4:
         notices[3:] = ["".join(notices[3:])]
     lower = _satisfied_lower_bound(state, calendar, query)
@@ -1391,7 +1394,11 @@ class ConversationEngine:
             the turn never started.
         """
         arrived = time.monotonic()
-        question = _closed_question(request)
+        question = (
+            None
+            if isinstance(request, ConditionEditRequest)
+            else _closed_question(request)
+        )
         if question:
             message, reason = question
             return TurnResponse(
@@ -1414,6 +1421,43 @@ class ConversationEngine:
             capture_replay,
         )
 
+    async def _prepare_turn(
+        self, request, request_id, call, response, deadline
+    ):
+        if isinstance(request, ConditionEditRequest):
+            # Reuse checked translations already in this process. An edit
+            # can also search the committed topic after a release switch.
+            plan = request.plan()
+            forms = self.translations.get(request.query.casefold(), ())
+            if needs_translation(request.query):
+                return (
+                    _with_topic_zh(plan, next(iter(forms), None)),
+                    (),
+                    None,
+                    (),
+                )
+            return plan, forms, None, ()
+        with observe_stage("planning"):
+            return await _plan(
+                request,
+                request_id,
+                call,
+                response,
+                lambda topic: self.topic_forms(topic, call, request_id),
+                deadline,
+            )
+
+    async def _plain_after_busy(
+        self, request, request_id, arrived, deadline, key, busy
+    ):
+        # A plain search drops every condition and cannot fulfill an edit.
+        if isinstance(request, ConditionEditRequest):
+            raise busy
+        LOGGER.warning(
+            "conversation_degraded request_id=%s cause=%s", request_id, busy
+        )
+        return await self.plain(request, request_id, arrived, deadline, key)
+
     async def _search_turn(
         self,
         request,
@@ -1431,17 +1475,13 @@ class ConversationEngine:
                     self.slots.claim(client, network)
                 )
             except Busy as busy:
-                LOGGER.warning(
-                    "conversation_degraded request_id=%s cause=%s",
-                    request_id,
-                    busy,
-                )
-                return await self.plain(
+                return await self._plain_after_busy(
                     request,
                     request_id,
                     arrived,
                     deadline,
-                    key=client if network is None else network,
+                    client if network is None else network,
+                    busy,
                 )
             start = time.monotonic()
             timing = {"queue": round((start - arrived) * 1000, 3)}
@@ -1487,24 +1527,16 @@ class ConversationEngine:
                     # classify a
                     # short follow-up; it does not confer trust on the latest
                     # text.
-                    with observe_stage("planning"):
-                        planned = await _plan(
-                            request,
-                            request_id,
-                            call,
-                            response,
-                            lambda topic: self.topic_forms(
-                                topic, call, request_id
-                            ),
-                            deadline,
-                        )
-                        if isinstance(planned, TurnResponse):
-                            return planned
-                        plan, english, calendar, cue_notices = planned
-                        stage = "state_application"
-                        state = _applied_state(plan, request, response)
-                        if isinstance(state, TurnResponse):
-                            return state
+                    planned = await self._prepare_turn(
+                        request, request_id, call, response, deadline
+                    )
+                    if isinstance(planned, TurnResponse):
+                        return planned
+                    plan, english, calendar, cue_notices = planned
+                    stage = "state_application"
+                    state = _applied_state(plan, request, response)
+                    if isinstance(state, TurnResponse):
+                        return state
                     applied = plan
                     retrieval_query = state.topic
                     notices = _turn_notices(
