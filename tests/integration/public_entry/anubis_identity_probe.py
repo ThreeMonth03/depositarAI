@@ -14,6 +14,11 @@ import sys
 import time
 from urllib.parse import urlsplit
 
+from office_edge_probe import (
+    TLSConnection,
+    assert_local_error,
+    assert_response_policy,
+)
 from public_entry_fixture import ORIGIN, _challenge_proof, _read_challenge
 
 
@@ -51,8 +56,6 @@ def _request(
 
 def _connection(source):
     if OFFICE_TLS:
-        from office_edge_probe import TLSConnection
-
         return TLSConnection(
             source + "-office",
             8443,
@@ -96,6 +99,8 @@ def _solve(lifetime_seconds, *, source="client-a"):
     ) as response:
         response.read()
         assert response.status == 302, ("solve status", response.status)
+        if OFFICE_TLS:
+            assert_response_policy(response.headers, hsts=True, challenge=True)
         cookies = _response_cookies(response)
         passes = [
             item for name, item in cookies.items() if PASS_NAME.fullmatch(name)
@@ -305,11 +310,103 @@ def _native_turn(revision, source, expected):
         **browser,
     ) as turn:
         assert turn.status == expected, ("native turn", turn.status)
+        if OFFICE_TLS:
+            assert_response_policy(turn.headers, hsts=True)
         result = json.load(turn)
         if expected == 429:
             assert result["error"]["code"] == "guest_quota_exceeded", result
         else:
             assert result["version"] == 1, "search turn committed"
+
+
+def _office_policy():
+    with _request("GET", "/") as home:
+        assert home.status == 200
+        assert_response_policy(home.headers, hsts=True)
+        assets = re.findall(
+            rb'["\'](/assets/[^"\']+\.(?:js|css))["\']', home.read()
+        )
+    assert {path.rsplit(b".", 1)[1] for path in assets} == {b"js", b"css"}
+    for asset in assets:
+        _assert_asset_policy(asset.decode())
+    with _request("GET", "/robots.txt") as robots:
+        assert robots.status == 200
+        assert robots.headers.get_content_type() == "text/plain"
+        assert_response_policy(robots.headers, hsts=True)
+        assert set(robots.read().decode().splitlines()) == {
+            "User-agent: *",
+            "Allow: /",
+            "Disallow: /api",
+            "Disallow: /verify",
+            "Disallow: /.within.website/",
+            "Disallow: /healthz",
+            "Disallow: /_",
+        }
+    with _request("GET", "/verify") as challenge:
+        assert challenge.status == 403
+        assert challenge.headers.get_content_type() == "text/html"
+        assert_response_policy(challenge.headers, hsts=True, challenge=True)
+    with _request("GET", "/api/access") as denied:
+        assert denied.status == 403
+        assert_response_policy(denied.headers, hsts=True)
+    with _request("GET", "/", extra={"Host": "other.test"}) as wrong_host:
+        assert_local_error(
+            wrong_host, 421, {"code": "misdirected_request"}, hsts=True
+        )
+    with _request("GET", "/assets/missing-AbCd1234.js") as missing:
+        assert missing.status == 404
+        assert_response_policy(missing.headers, hsts=True)
+
+
+def _office_local_denial_and_limit():
+    with _request("POST", "/api/turn") as response:
+        assert_local_error(
+            response,
+            403,
+            {"code": "challenge_required", "verification_path": "/verify"},
+            hsts=True,
+        )
+    # These unauthenticated requests cannot reach the API or spend quota.
+    for _ in range(14):
+        with _request("POST", "/api/turn") as response:
+            if response.status == 429:
+                assert_local_error(
+                    response,
+                    429,
+                    {"code": "rate_limited", "retry_after_seconds": 5},
+                    hsts=True,
+                )
+                return
+            assert response.status == 403, response.status
+            response.read()
+    raise AssertionError("entry did not apply its expensive-request limit")
+
+
+def _office_unavailable(path):
+    with _request("GET", path) as response:
+        if path == "/verify":
+            assert_local_error(
+                response,
+                503,
+                {"code": "service_unavailable"},
+                hsts=True,
+                challenge=True,
+            )
+        else:
+            assert_local_error(
+                response, 502, {"code": "bad_gateway"}, hsts=True
+            )
+
+
+def _assert_asset_policy(path):
+    with _request("HEAD", path) as asset:
+        assert asset.status == 200, path
+        assert_response_policy(asset.headers, hsts=True, immutable=True)
+        tag = asset.headers["ETag"]
+    assert tag, path
+    with _request("GET", path, extra={"If-None-Match": tag}) as unchanged:
+        assert unchanged.status == 304, path
+        assert_response_policy(unchanged.headers, hsts=True, immutable=True)
 
 
 def _isolated(address, apisix_address):
@@ -358,6 +455,15 @@ if __name__ == "__main__":
     elif sys.argv[1] in {"native", "office"}:
         OFFICE_TLS = sys.argv[1] == "office"
         _native_turn(sys.argv[2], sys.argv[3], int(sys.argv[4]))
+    elif sys.argv[1] == "office-policy":
+        OFFICE_TLS = True
+        _office_policy()
+    elif sys.argv[1] == "office-local-denial-and-limit":
+        OFFICE_TLS = True
+        _office_local_denial_and_limit()
+    elif sys.argv[1] == "office-unavailable":
+        OFFICE_TLS = True
+        _office_unavailable(sys.argv[2])
     elif sys.argv[1] == "native-trace-denied":
         _native_trace_denied()
     elif sys.argv[1] == "mtls-keepalive":

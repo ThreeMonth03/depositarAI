@@ -759,17 +759,15 @@ class SSHReverseOfficeEdgeTests(NativePublicGatewayFixture):
             self.assertTrue(identity)
             self.assert_vm_ready()
             relay.stalled.set()
-            status, backend, _ = self.office.vm_health(
-                self.public_port, timeout=8
+            self.office.assert_vm_transport_error(
+                self.public_port, 503, "service_unavailable"
             )
-            self.assertEqual(status, 503)
-            self.assertIsNone(backend)
             relay.stalled.clear()
             self.assert_read_timeout(relay)
 
-        status, backend, _ = self.office.vm_health(self.public_port)
-        self.assertIn(status, (502, 503))
-        self.assertIsNone(backend)
+        self.office.assert_vm_transport_error(
+            self.public_port, 502, "bad_gateway"
+        )
         with loopback_forwarder(
             self.office.origin_port, listen_port=forward_port
         ):
@@ -783,14 +781,12 @@ class SSHReverseOfficeEdgeTests(NativePublicGatewayFixture):
             requested,
         ):
             relay.origin_port = port
-            status, backend, _ = self.office.vm_health(
-                self.public_port, timeout=8
+            self.office.assert_vm_transport_error(
+                self.public_port, 503, "service_unavailable"
             )
             self.assertTrue(
                 requested.is_set(), "origin received no HTTP request"
             )
-            self.assertEqual(status, 503)
-            self.assertIsNone(backend)
 
     def test_loopback_still_requires_the_enrolled_client_leaf(self):
         try:
@@ -856,6 +852,32 @@ class NativePublicGatewayTests(NativePublicGatewayFixture):
 
     def test_origin_published_port_reaches_apisix(self):
         self.assertTrue(self.office.published_origin_health(self.profile))
+
+    def test_office_https_response_policy_and_cache(self):
+        self.public_probe("office-policy")
+
+    def test_office_https_local_denial_and_rate_limit(self):
+        self.public_probe("office-local-denial-and-limit")
+
+    def test_office_https_local_anubis_upstream_failure(self):
+        self.compose("stop", "--timeout", "2", "antibot")
+        try:
+            self.public_probe("office-unavailable", "/verify")
+        finally:
+            self.compose(
+                "up", "--wait", "--pull", "never", "antibot", timeout=60
+            )
+
+    def test_office_https_local_origin_upstream_failure(self):
+        with self.office.refused_origin_upstream(self.profile):
+            vm = self.compose("ps", "-q", "vm-proxy").stdout.strip()
+            self.office.probe_origin(
+                PROBE_IMAGE,
+                network="container:" + vm,
+                client="vm/client",
+                expected=502,
+            )
+            self.public_probe("office-unavailable", "/healthz")
 
     @contextmanager
     def monitor_office_edge(self):

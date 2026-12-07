@@ -815,6 +815,7 @@ def _render_apisix_routes(config):
         authenticated=False,
         session=False,
         turn=False,
+        versioned_assets=False,
     ):
         plugins = {
             "serverless-pre-function": {
@@ -849,7 +850,11 @@ def _render_apisix_routes(config):
             "response-rewrite": {
                 "headers": {
                     "set": {
-                        "Cache-Control": "no-store",
+                        **(
+                            {}
+                            if versioned_assets
+                            else {"Cache-Control": "no-store"}
+                        ),
                         "Referrer-Policy": "no-referrer",
                         "X-Content-Type-Options": "nosniff",
                         "X-Frame-Options": "DENY",
@@ -887,8 +892,9 @@ def _render_apisix_routes(config):
         )
 
     route("public-home", "/", ["GET", "HEAD"])
-    route("public-assets", "/assets/*", ["GET", "HEAD"])
+    route("public-assets", "/assets/*", ["GET", "HEAD"], versioned_assets=True)
     route("public-favicon", "/favicon.ico", ["GET", "HEAD"])
+    route("public-robots", "/robots.txt", ["GET", "HEAD"])
     route("public-health", "/healthz", ["GET"])
     route("access", "/api/access", ["GET"], api=True, authenticated=True)
     route(

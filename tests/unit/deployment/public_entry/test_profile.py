@@ -532,6 +532,7 @@ class PublicEntryTests(unittest.TestCase):
             ("public-home", "/", ["GET", "HEAD"]),
             ("public-assets", "/assets/*", ["GET", "HEAD"]),
             ("public-favicon", "/favicon.ico", ["GET", "HEAD"]),
+            ("public-robots", "/robots.txt", ["GET", "HEAD"]),
             ("public-health", "/healthz", ["GET"]),
             ("access", "/api/access", ["GET"]),
             ("session-create", "/api/session", ["POST"]),
@@ -543,6 +544,13 @@ class PublicEntryTests(unittest.TestCase):
         ]
         plan = self.plan()
         routes = plan["apisix_routes"]["routes"]
+        for route in routes:
+            headers = route["plugins"]["response-rewrite"]["headers"]["set"]
+            with self.subTest(route=route["id"]):
+                if route["id"] == "public-assets":
+                    self.assertNotIn("Cache-Control", headers)
+                else:
+                    self.assertEqual(headers["Cache-Control"], "no-store")
         self.assertEqual(
             [
                 (route["id"], route["uri"], route["methods"])
