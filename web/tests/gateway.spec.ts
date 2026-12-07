@@ -36,8 +36,8 @@ test("Nginx serves the homepage and bundled assets", async ({ page }) => {
   const response = await page.goto("/");
   expect(response?.status()).toBe(200);
   expectSecurityHeaders(response!.headers());
-  await expect(page.getByRole("heading", { level: 1 })).toContainText(
-    "從一句話開始",
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+    "depositar AI",
   );
   expect(assets.length).toBeGreaterThan(0);
   expect(assets.every((asset) => asset.status === 200)).toBe(true);

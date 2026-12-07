@@ -29,7 +29,7 @@ export function SearchAccess({
     );
   if (status === "unavailable")
     return (
-      <div className="error access-unavailable" role="alert">
+      <div className="state-notice error access-unavailable" role="alert">
         <span>暫時無法確認使用狀態，請稍後再試。</span>
         <button onClick={recheck}>重新確認</button>
       </div>

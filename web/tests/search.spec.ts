@@ -27,8 +27,8 @@ test("search → format → year, reset; real website and private API HTTP", asy
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1 })).toContainText(
-    "從一句話開始",
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+    "depositar AI",
   );
   await page.screenshot({
     path: "test-results/desktop-home.png",
@@ -107,7 +107,7 @@ test("depositar AI branding, quieter defaults and discoverable search limitation
   await expect(
     details.getByText(/已收錄的 CSV 欄位與 PDF 文字節錄/),
   ).toBeVisible();
-  await page.locator(".usage-notes summary").click();
+  await page.locator("header").getByText("說明", { exact: true }).click();
   await expect(page.locator(".usage-notes")).toContainText("30 分鐘");
 });
 
@@ -149,7 +149,9 @@ test("search artwork is bundled locally and loads under the existing CSP", async
   });
   await page.goto("/");
   const brand = page.getByRole("link", { name: "depositar AI 首頁" });
-  await expect(brand.locator(".ai-badge")).toHaveText("AI");
+  await expect(
+    page.getByRole("heading", { level: 1 }).locator("span"),
+  ).toHaveText("AI");
   const logo = brand.locator("img");
   await expect(logo).toBeVisible();
   await expect(logo).toHaveAttribute("alt", "");

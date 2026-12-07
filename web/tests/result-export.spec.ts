@@ -527,7 +527,7 @@ test("selector changes and refinements cannot rewrite a prior accepted snapshot"
   await ask(page);
   await page.getByLabel("結果數").selectOption("20");
   const first = JSON.parse(await download(page, "JSON"));
-  expect(first.metadata.requested_top_k).toBe(5);
+  expect(first.metadata.requested_top_k).toBe(10);
   expect(first.metadata.turn_version).toBe(1);
   expect(first.metadata.state.time.start).toBe("2024");
   await ask(page, "改查2023");

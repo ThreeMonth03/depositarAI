@@ -454,16 +454,18 @@ function OverviewPanel({
             {overview.sentences.map((sentence, index) => (
               <Fragment key={index}>
                 {sentence.text}
-                {sentence.sources.map((rank) => (
-                  <a
-                    className="overview-cite"
-                    key={rank}
-                    href={`#${cardAnchor(anchor, rank)}`}
-                    aria-label={`來源：第 ${rank} 筆「${cards[rank - 1]?.title ?? ""}」`}
-                  >
-                    {rank}
-                  </a>
-                ))}{" "}
+                <span className="overview-citations">
+                  {sentence.sources.map((rank) => (
+                    <a
+                      className="overview-cite"
+                      key={rank}
+                      href={`#${cardAnchor(anchor, rank)}`}
+                      aria-label={`來源：第 ${rank} 筆「${cards[rank - 1]?.title ?? ""}」`}
+                    >
+                      {rank}
+                    </a>
+                  ))}
+                </span>{" "}
               </Fragment>
             ))}
           </p>
@@ -512,13 +514,6 @@ function ResultCard({
   const collapsible = card.snippet.length > 120;
   return (
     <article className="result-card" id={id}>
-      <div className="card-eyebrow">
-        <span>{card.organization_title || "depositar"}</span>
-        <span className="card-marks">
-          {weak && <span className="weak-label">關聯較弱</span>}
-          <span className="card-rank">{String(rank).padStart(2, "0")}</span>
-        </span>
-      </div>
       <Title className="card-title">
         {url ? (
           <a href={url} target="_blank" rel="noopener noreferrer">
@@ -529,6 +524,13 @@ function ResultCard({
           card.title
         )}
       </Title>
+      <div className="card-byline">
+        <span>{card.organization_title || "depositar"}</span>
+        <span className="card-marks">
+          {weak && <span className="weak-label">關聯較弱</span>}
+          <span className="card-rank">{String(rank).padStart(2, "0")}</span>
+        </span>
+      </div>
       <p className={collapsible && !expanded ? "excerpt clamped" : "excerpt"}>
         {card.snippet}
       </p>
@@ -549,25 +551,15 @@ function ResultCard({
           ))}
         </div>
       )}
-      <div className="card-foot">
-        <div className="format-tags" aria-label="資料集資訊">
-          <span>資料涵蓋：{coverageLabel(card.temporal_coverage)}</span>
-          {card.resource_formats.map((format) => (
-            <span key={format}>{format}</span>
-          ))}
-          {card.condition_status === "unknown" && (
-            <UnknownNote card={card} applied={applied} />
-          )}
-        </div>
-        {url && (
-          <a
-            className="source-link"
-            href={url}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            查看資料集 <span aria-hidden="true">↗</span>
-          </a>
+      <div className="format-tags" aria-label="資料集資訊">
+        <span className="card-coverage">
+          資料涵蓋：{coverageLabel(card.temporal_coverage)}
+        </span>
+        {card.resource_formats.map((format) => (
+          <span key={format}>{format}</span>
+        ))}
+        {card.condition_status === "unknown" && (
+          <UnknownNote card={card} applied={applied} />
         )}
       </div>
     </article>
@@ -690,6 +682,7 @@ export function Results({
   overview,
   onRetryOverview,
   showOverviewNote = false,
+  controls,
 }: {
   result: TurnResult;
   exportSnapshot?: ResultExportSnapshot | null;
@@ -698,6 +691,7 @@ export function Results({
   overview?: OverviewView;
   onRetryOverview?: () => void;
   showOverviewNote?: boolean;
+  controls?: ReactNode;
 }) {
   if (!result.search) return null;
   const { cards } = result.search;
@@ -768,7 +762,10 @@ export function Results({
           資料集{" "}
           <span className="result-count">{result.search.cards.length}</span>
         </span>
-        <span>{(result.timing_ms.total / 1000).toFixed(1)} 秒</span>
+        <div className="result-options">
+          <span>{(result.timing_ms.total / 1000).toFixed(1)} 秒</span>
+          {controls}
+        </div>
       </div>
       {tier(0, weak ?? cards.length)}
       {weak !== null && (
