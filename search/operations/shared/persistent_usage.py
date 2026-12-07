@@ -1,17 +1,33 @@
 """Byte budgets and read-only measurements for operational state."""
 
 import os
+import re
 import stat
 
 
 MIB = 1024**2
 QUOTA_BYTES = 256 * MIB
+SESSION_REDIS_BYTES = 512 * MIB
+MODEL_CACHE_BYTES = 64 * 1024 * MIB
 CHALLENGE_BYTES = 64 * MIB
 ENTRY_HISTORY_BYTES = 64 * MIB
 ENTRY_STAGING_BYTES = 16 * MIB
 MODE_HISTORY_BYTES = 4 * MIB
 RECEIPT_BYTES = 16 * MIB
 RETIRED_BYTES = 512 * MIB
+MODEL_GENERATION = re.compile(r"models-[0-9a-f]{64}")
+_MODEL_PARTIAL = re.compile(r"\.models-[0-9a-f]{64}\.partial")
+
+
+def operation_receipt_entry(name):
+    return name.startswith(("op-", "sync-failure-", ".record-"))
+
+
+def model_generation_entry(name):
+    return (
+        MODEL_GENERATION.fullmatch(name) is not None
+        or _MODEL_PARTIAL.fullmatch(name) is not None
+    )
 
 
 def _entry_bytes(parent, name, *, allocated):
@@ -53,7 +69,7 @@ def publication_bytes(fd, *sizes):
     return 2 * block + sum((n + block - 1) // block * block for n in sizes)
 
 
-def path_bytes(path, *, prefix=None, allocated=False):
+def path_bytes(path, *, select=None, allocated=False):
     """Measure configured storage, including files left by failed writes."""
     if not path.is_absolute() or len(path.parts) < 2 or ".." in path.parts:
         raise ValueError("persistent_usage_path_unsafe")
@@ -64,11 +80,7 @@ def path_bytes(path, *, prefix=None, allocated=False):
             child = os.open(component, flags, dir_fd=fd)
             os.close(fd)
             fd = child
-        names = None
-        if prefix is not None:
-            names = [
-                name for name in os.listdir(fd) if name.startswith(prefix)
-            ]
+        names = None if select is None else filter(select, os.listdir(fd))
         return directory_bytes(fd, names, allocated=allocated)
     except FileNotFoundError:
         return 0

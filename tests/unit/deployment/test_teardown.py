@@ -438,6 +438,40 @@ class TeardownTests(unittest.TestCase):
                 self.fail("operation ran without room for its receipt")
         self.assertFalse(any(name.startswith("op-") for name in self.names()))
 
+    def test_abandoned_receipt_temporary_counts_against_locked_budget(self):
+        with locked_state(self.config) as store:
+            pending = store.root / ".record-interrupted"
+            pending.write_bytes(b"x" * 256)
+            with (
+                patch.object(
+                    persistent_usage, "RECEIPT_BYTES", 2 * state.MAX_BYTES
+                ),
+                self.assertRaisesRegex(
+                    ValueError, "product_operation_retention_limit"
+                ),
+                state.operation(store, "sync", REVISION),
+            ):
+                self.fail("operation ran with unbudgeted receipt bytes")
+            self.assertFalse(
+                any(name.startswith("op-") for name in self.names())
+            )
+
+    def test_sync_failure_companion_counts_against_locked_receipt_budget(self):
+        with locked_state(self.config) as store:
+            store.write(
+                state.sync_failure_name("a" * 32), {"schema_version": 1}
+            )
+            with (
+                patch.object(
+                    persistent_usage, "RECEIPT_BYTES", 2 * state.MAX_BYTES
+                ),
+                self.assertRaisesRegex(
+                    ValueError, "product_operation_retention_limit"
+                ),
+                state.operation(store, "sync", REVISION),
+            ):
+                self.fail("operation ran with an unbudgeted failure record")
+
     def test_idle_inference_stops_and_retires_its_candidate(self):
         project, names = self.inference()
         with locked_state(self.config) as store:

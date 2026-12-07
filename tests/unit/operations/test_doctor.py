@@ -10,11 +10,17 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+import time
 import unittest
 from unittest import mock
 
-from search.operations import doctor
-from search.operations.config import NativePublicEntry, validate_config
+from search.operations import doctor, model_volume, state
+from search.operations.config import (
+    ModelDigests,
+    NativePublicEntry,
+    model_volume_name,
+    validate_config,
+)
 from search.operations.shared import network_pool, persistent_usage
 from search.operations.shared.source_identity import (
     SOURCE_PATHS,
@@ -200,6 +206,125 @@ class ProductDoctorTests(unittest.TestCase):
         self.assertEqual(row["usage"]["challenge"]["used_bytes"], 70)
         self.assertEqual(row["usage"]["quota_redis"]["used_bytes"], 0)
         self.assertNotIn(str(entry_root), json.dumps(report))
+
+    def usage(self):
+        return next(
+            check
+            for check in self.run_doctor(probe_storage=False)["checks"]
+            if check["name"] == "persistent_usage"
+        )
+
+    def test_usage_includes_shared_sessions_and_receipt_companions(self):
+        product_state = self.config.state_root
+        session = product_state / "sessions" / "data"
+        aof = session / "appendonlydir"
+        aof.mkdir(parents=True)
+        paths = (
+            aof / "appendonly.aof.1.incr.aof",
+            aof / "appendonly.aof.1.base.rdb",
+            session / "temp-rewriteaof-bg-123.aof",
+        )
+        for path in paths:
+            path.write_bytes(b"x" * 4096)
+        (product_state / ".record-interrupted").write_bytes(b"x" * 513)
+        failure = product_state / state.sync_failure_name("a" * 32)
+        failure.write_bytes(b"x" * 511)
+        usage = self.usage()["usage"]
+        self.assertEqual(usage["operation_receipts"]["used_bytes"], 1024)
+        expected = sum(
+            path.stat().st_blocks * 512 for path in (session, aof, *paths)
+        )
+        self.assertEqual(usage["session_redis"]["used_bytes"], expected)
+
+    def test_usage_includes_all_generations_in_configured_model_cache(self):
+        cache = self.private / "cache"
+        active = cache / ("models-" + "a" * 64)
+        paths = (
+            active / "api" / "weights",
+            cache / ("models-" + "b" * 64) / "api" / "older",
+            cache / (".models-" + "c" * 64 + ".partial") / "api" / "partial",
+        )
+        for path in paths:
+            path.parent.mkdir(parents=True)
+            path.write_bytes(b"x" * 4096)
+        (active / "embedding").mkdir()
+        (active / "reranker").mkdir()
+        self.config = replace(
+            self.config,
+            api_model_root=active / "api",
+            embedding_model_root=active / "embedding",
+            reranker_model_root=active / "reranker",
+        )
+        expected = sum(
+            path.stat().st_blocks * 512 for path in cache.rglob("*")
+        )
+        (cache / "unrelated").write_bytes(b"x" * 16384)
+        (cache / ("models-" + "d" * 64)).symlink_to(self.private)
+        usage = self.usage()
+        self.assertEqual(usage["usage"]["model_cache"]["used_bytes"], expected)
+        self.assertNotIn(str(cache), json.dumps(usage))
+
+    def test_docker_model_usage_includes_old_volumes_and_staging(self):
+        digests = ModelDigests(*("a" * 64 for _ in range(3)))
+        current = model_volume_name(digests)
+        older = "depositar-models-" + "b" * 64
+        staging = "depositar-model-stage-" + "c" * 64
+
+        def volume(name, labels, size):
+            return {
+                "Name": name,
+                "Labels": labels,
+                "Driver": "local",
+                "Scope": "local",
+                "Options": {},
+                "CreatedAt": "fixture",
+                "UsageData": {"Size": size},
+            }
+
+        self.config = replace(
+            self.config, model_volume=current, model_digests=digests
+        )
+        rows = [
+            volume(current, model_volume._labels(current), 100),
+            volume(older, model_volume._labels(older), 200),
+            volume(staging, model_volume._labels(staging, staging=True), 300),
+            volume("unrelated", {}, 900),
+        ]
+        with (
+            mock.patch.object(model_volume, "admit"),
+            mock.patch.object(
+                model_volume,
+                "_volume_usage_rows",
+                return_value=rows,
+                create=True,
+            ),
+        ):
+            usage = self.usage()
+        self.assertEqual(usage["usage"]["model_cache"]["used_bytes"], 600)
+        self.assertNotIn(current, json.dumps(usage))
+
+    def test_stalled_usage_scan_returns_a_bounded_diagnostic(self):
+        start = time.monotonic()
+        measure = persistent_usage.path_bytes
+
+        def stall(path, **options):
+            if path == self.config.state_root:
+                time.sleep(2)
+            return measure(path, **options)
+
+        with (
+            mock.patch.object(
+                doctor, "USAGE_TIMEOUT_SECONDS", 0.05, create=True
+            ),
+            mock.patch.object(
+                persistent_usage, "path_bytes", side_effect=stall
+            ),
+        ):
+            result = self.usage()
+        self.assertLess(time.monotonic() - start, 1.5)
+        self.assertEqual(result["status"], "blocked")
+        self.assertEqual(result["code"], "persistent_usage_unavailable")
+        self.assertIsNone(result["usage"]["operation_receipts"]["used_bytes"])
 
     def test_light_check_reports_roles_resources_revision_without_paths(
         self,

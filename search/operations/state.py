@@ -450,9 +450,10 @@ def _admit_operation(store, name, *, resume_revision=None):
     receipts = operation_receipts(store)
     # Reserve room for both the intent and atomic completion. The existing
     # lock covers the check, execution, and final receipt publication.
+    # A sync failure companion is written after the intent has been replaced.
     receipt_bytes = persistent_usage.directory_bytes(
         store.fd,
-        (name for name in os.listdir(store.fd) if name.startswith("op-")),
+        filter(persistent_usage.operation_receipt_entry, os.listdir(store.fd)),
     )
     if (
         len(receipts) >= MAX_OPERATIONS

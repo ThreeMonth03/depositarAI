@@ -8,6 +8,7 @@ network, a read-only container and mounts, and an already-local pinned image.
 
 from __future__ import annotations
 
+from functools import partial
 import json
 import os
 from pathlib import Path
@@ -35,6 +36,7 @@ PROBE_IMAGE = (
 )
 MAX_COMMAND_OUTPUT = 64 * 1024
 MAX_MANIFEST_BYTES = 128 * 1024
+USAGE_TIMEOUT_SECONDS = 5
 _NETWORK_FILESYSTEMS = frozenset(
     {
         "afs",
@@ -457,6 +459,7 @@ def _storage_checks(report, config, runner, uid, docker_ok):
 
 
 def _persistent_stores(config):
+    from search.operations.deployment import session_store
     from search.trace.limits import TraceLimits
 
     usage = persistent_usage
@@ -465,7 +468,12 @@ def _persistent_stores(config):
         "operation_receipts": (
             config.state_root,
             usage.RECEIPT_BYTES,
-            {"prefix": "op-"},
+            {"select": usage.operation_receipt_entry},
+        ),
+        "session_redis": (
+            config.state_root / session_store.DIRECTORY / "data",
+            usage.SESSION_REDIS_BYTES,
+            allocated,
         ),
         "retired_state": (
             config.state_root / "retired",
@@ -479,10 +487,44 @@ def _persistent_stores(config):
             TraceLimits().max_total_bytes,
             {},
         )
+    cache_root = _model_cache_root(config)
+    if cache_root is not None:
+        stores["model_cache"] = (
+            cache_root,
+            usage.MODEL_CACHE_BYTES,
+            {"select": usage.model_generation_entry, **allocated},
+        )
     entry = config.native_public_entry
     if entry is not None and entry.state_root is not None:
         stores.update(_entry_stores(entry.state_root))
     return stores
+
+
+def _usage_scans(config):
+    scans = {
+        name: (limit, partial(persistent_usage.path_bytes, path, **options))
+        for name, (path, limit, options) in _persistent_stores(config).items()
+    }
+    if config.model_volume is not None:
+        from . import model_volume
+
+        scans["model_cache"] = (
+            persistent_usage.MODEL_CACHE_BYTES,
+            partial(model_volume.disk_usage, config.model_volume),
+        )
+    return scans
+
+
+def _model_cache_root(config):
+    roots = config.model_roots()
+    if not roots:
+        return None
+    generation = roots["api"].parent
+    if persistent_usage.MODEL_GENERATION.fullmatch(generation.name) and all(
+        path == generation / role for role, path in roots.items()
+    ):
+        return generation.parent
+    return None
 
 
 def _entry_stores(root):
@@ -500,7 +542,12 @@ def _entry_stores(root):
         "public_entry_staging": (
             root,
             usage.ENTRY_STAGING_BYTES,
-            {"prefix": ".public-entry-staging-", **allocated},
+            {
+                "select": lambda name: name.startswith(
+                    ".public-entry-staging-"
+                ),
+                **allocated,
+            },
         ),
         "public_entry_modes": (
             root / "public-entry-mode",
@@ -510,22 +557,29 @@ def _entry_stores(root):
         "public_entry_mode_staging": (
             root,
             usage.MODE_HISTORY_BYTES,
-            {"prefix": ".entry-mode-", **allocated},
+            {
+                "select": lambda name: name.startswith(".entry-mode-"),
+                **allocated,
+            },
         ),
     }
 
 
-def _persistent_store_status(path, limit, options):
+def _usage_unavailable(limit):
+    return {
+        "status": "blocked",
+        "code": "persistent_usage_unavailable",
+        "used_bytes": None,
+        "limit_bytes": limit,
+        "remaining_ratio": None,
+    }
+
+
+def _persistent_store_status(limit, scan):
     try:
-        used = persistent_usage.path_bytes(path, **options)
+        used = scan()
     except (OSError, ValueError, RecursionError):
-        return {
-            "status": "blocked",
-            "code": "persistent_usage_unavailable",
-            "used_bytes": None,
-            "limit_bytes": limit,
-            "remaining_ratio": None,
-        }
+        return _usage_unavailable(limit)
     status, code = "ok", "ok"
     if 100 * used > 95 * limit:
         status, code = "blocked", "persistent_usage_critical"
@@ -541,12 +595,31 @@ def _persistent_store_status(path, limit, options):
 
 
 def _persistent_storage(report, config):
-    usage = {
-        name: _persistent_store_status(*store)
-        for name, store in _persistent_stores(config).items()
-    }
+    from .model_integrity import bounded_model_io
+
+    scans = _usage_scans(config)
+
+    def measure():
+        return {
+            name: _persistent_store_status(*store)
+            for name, store in scans.items()
+        }
+
+    try:
+        usage = bounded_model_io(measure, timeout=USAGE_TIMEOUT_SECONDS)
+    except (OSError, ValueError):
+        usage = {
+            name: _usage_unavailable(limit)
+            for name, (limit, _) in scans.items()
+        }
     severity = {"ok": 0, "warning": 1, "blocked": 2}
-    summary = max(usage.values(), key=lambda row: severity[row["status"]])
+    summary = max(
+        usage.values(),
+        key=lambda row: (
+            severity[row["status"]],
+            row["code"] == "persistent_usage_unavailable",
+        ),
+    )
     report["checks"].append(
         {
             "name": "persistent_usage",

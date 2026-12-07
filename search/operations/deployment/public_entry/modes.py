@@ -110,12 +110,7 @@ def _publish(directory, mode, prior):
         "operator_uid": os.getuid(),
     }
     raw = private_io.canonical(record)
-    used = persistent_usage.directory_bytes(directory, allocated=True)
-    reserve = persistent_usage.publication_bytes(
-        directory, len(raw), len(mode)
-    )
-    if used + reserve > persistent_usage.MODE_HISTORY_BYTES:
-        raise ModeError("public_entry_mode_capacity")
+    _check_history_capacity(directory, mode)
     change = private_io.open_child_directory(directory, target, create=True)
     try:
         private_io.write_file(change, "record.json", raw, max_bytes=2048)
@@ -125,6 +120,21 @@ def _publish(directory, mode, prior):
             )
     finally:
         os.close(change)
+    _publish_selector(directory, target, prior)
+    return record
+
+
+def _check_history_capacity(directory, mode):
+    used = persistent_usage.directory_bytes(directory, allocated=True)
+    reserve = persistent_usage.publication_bytes(directory, 2048, 16)
+    # One record remains available to reopen the entrance after maintenance.
+    if mode == "maintenance":
+        reserve += persistent_usage.publication_bytes(directory, 2048)
+    if used + reserve > persistent_usage.MODE_HISTORY_BYTES:
+        raise ModeError("public_entry_mode_capacity")
+
+
+def _publish_selector(directory, target, prior):
     # Edge and gateway follow one atomic selector on their read-only mounts.
     _replace_selector(directory, target)
     try:
@@ -139,7 +149,6 @@ def _publish(directory, mode, prior):
                     "public_entry_mode_state_unconfirmed"
                 ) from None
         raise
-    return record
 
 
 def _replace_selector(directory, target):

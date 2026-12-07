@@ -5,8 +5,11 @@ from contextvars import ContextVar
 import errno
 import fcntl
 import hashlib
+from http.client import HTTPException, HTTPResponse
 import os
 from pathlib import Path
+import re
+import socket
 import stat
 import subprocess
 import sys
@@ -17,6 +20,7 @@ import uuid
 from search.operations import model_cache, model_integrity as integrity
 from search.operations.config import (
     MODEL_ROLES,
+    MODEL_VOLUME_NAME,
     ROOT,
     ModelDigests,
     model_volume_name,
@@ -33,7 +37,9 @@ SOURCES = Path("/sources")
 SEAL = "seal.json"
 LABEL = "org.depositar.models.digest"
 STAGE_LABEL = "org.depositar.models.staging"
-DOCKER = ("docker", "--host", "unix:///var/run/docker.sock")
+STAGE_NAME = re.compile(r"depositar-model-stage-[0-9a-f]{64}")
+DOCKER_SOCKET = "/var/run/docker.sock"
+DOCKER = ("docker", "--host", "unix://" + DOCKER_SOCKET)
 COMMAND_FAILED = "product_model_volume_helper_failed"
 CLEANUP_FAILED = "product_model_volume_helper_cleanup_failed"
 CLEANUP_STEPS = (
@@ -115,6 +121,50 @@ def _inspect(name, deadline, *, staging=False):
         name,
         _labels(name, staging=staging),
     )
+
+
+def _volume_usage_rows():
+    # The daemon can measure local volumes without mounting them or starting
+    # a helper. Restrict the request to volume statistics.
+    budget = 1024**2
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+        connection.connect(DOCKER_SOCKET)
+        connection.sendall(
+            b"GET /system/df?type=volume HTTP/1.1\r\n"
+            b"Host: localhost\r\nConnection: close\r\n\r\n"
+        )
+        with HTTPResponse(connection) as response:
+            response.begin()
+            if response.status != 200:
+                raise ValueError(COMMAND_FAILED)
+            raw = response.read(budget + 1)
+    if len(raw) > budget:
+        raise ValueError(COMMAND_FAILED)
+    rows = strict_json(raw)["Volumes"]
+    if not isinstance(rows, list):
+        raise ValueError(COMMAND_FAILED)
+    return rows
+
+
+def disk_usage(configured):
+    """Sum sealed generations and staging volumes inside a bounded worker."""
+    try:
+        sizes = {}
+        for row in _volume_usage_rows():
+            name = row["Name"]
+            staging = STAGE_NAME.fullmatch(name) is not None
+            if not staging and not MODEL_VOLUME_NAME.fullmatch(name):
+                continue
+            _check_metadata([row], name, _labels(name, staging=staging))
+            size = row["UsageData"]["Size"]
+            if type(size) is not int or size < 0 or name in sizes:
+                raise ValueError(METADATA_INVALID)
+            sizes[name] = size
+        if configured not in sizes:
+            raise ValueError(METADATA_INVALID)
+        return sum(sizes.values())
+    except (HTTPException, KeyError, TypeError) as error:
+        raise ValueError(COMMAND_FAILED) from error
 
 
 def _create_volume(name, deadline, *, staging=False):

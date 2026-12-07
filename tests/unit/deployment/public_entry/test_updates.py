@@ -302,6 +302,44 @@ class PublicEntryUpdatesTests(unittest.TestCase):
             active, updates.public_entry_mode(self.config_path, "status")
         )
 
+    def test_maintenance_keeps_room_to_reopen_at_the_history_limit(self):
+        self.start_with_modes()
+        store = self.state / modes.STATE_DIRECTORY
+        for initial, restore in (
+            ("normal", "normal"),
+            ("tightened", "previous"),
+        ):
+            with self.subTest(restore=restore):
+                updates.public_entry_mode(self.config_path, initial)
+                used, record = self.mode_storage(store)
+                with patch.object(
+                    persistent_usage, "MODE_HISTORY_BYTES", used + record
+                ):
+                    with self.assertRaisesRegex(modes.ModeError, "capacity"):
+                        updates.public_entry_mode(
+                            self.config_path, "maintenance"
+                        )
+                    self.assertEqual(modes.current_mode(self.state), initial)
+                with patch.object(
+                    persistent_usage, "MODE_HISTORY_BYTES", used + 2 * record
+                ):
+                    updates.public_entry_mode(self.config_path, "maintenance")
+                    self.assertEqual(
+                        modes.current_mode(self.state), "maintenance"
+                    )
+                    updates.public_entry_mode(self.config_path, restore)
+                    self.assertEqual(modes.current_mode(self.state), initial)
+
+    def mode_storage(self, store):
+        fd = private_io.open_directory(store)
+        try:
+            return (
+                persistent_usage.directory_bytes(fd, allocated=True),
+                persistent_usage.publication_bytes(fd, 2048, 16),
+            )
+        finally:
+            os.close(fd)
+
     def test_full_version_archive_preserves_the_running_entrance(self):
         self.start_with_modes()
         active = self.active()
