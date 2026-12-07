@@ -306,7 +306,7 @@ SESSION_FIXTURE
     visual_baseline=(
       --mount "type=bind,src=$browser_baseline/web/dist,dst=/visual-base,readonly"
       -e DEPOSITAR_VISUAL_BASE_DIST=/visual-base
-      -e DEPOSITAR_VISUAL_LEGACY_API_ORIGIN=http://web:8000
+      -e DEPOSITAR_VISUAL_LEGACY_API_BASE=http://web:8000/_depositar_operator/
     )
   fi
   begin_phase browser

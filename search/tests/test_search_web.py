@@ -65,7 +65,12 @@ class PublicReplyUpstream(FakeUpstream):
         result.timing_ms = {"total": 12, "planning": 9}
         if result.status in {"ok", "degraded"}:
             result.search = plain_search()
-            result.search.warnings = ["rerank_busy", "nvidia-rerank"]
+            result.search.warnings = [
+                "rerank_busy",
+                "rerank_timeout",
+                "rerank_unavailable",
+                "nvidia-rerank",
+            ]
         return result
 
     async def overview(self, _payload, **_kwargs):
@@ -157,7 +162,7 @@ class PublicReplyTests(unittest.TestCase):
                 "filter_scope",
             },
         )
-        self.assertEqual(search["warnings"], ["general_order"])
+        self.assertEqual(search["warnings"], ["rerank_fallback"])
         version = data_version("b" * 64, self.key)
         self.assertEqual(search["data_version"], version)
         self.assertEqual(result["revision"], version)

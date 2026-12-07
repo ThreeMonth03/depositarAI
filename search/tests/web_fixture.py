@@ -7,7 +7,7 @@ from pathlib import Path
 import os
 
 from search.api.shared.admission import FairQueue
-from search.api.shared.backend import BackendFailure
+from search.api.shared.backend import BackendFailure, BackendTimeout
 from search.api.shared.config import Settings
 from search.api.conversation.calendar import calendar_text
 from search.api.conversation.app import create_app as gpu_app
@@ -107,6 +107,7 @@ RELEVANCE_TOPICS = {
     "火星探測影像": lambda i: -10.0 - i,
     "颱風路徑": lambda i: 5.0 - i if i < 2 else -5.0 - i,
 }
+ORDER_FALLBACK_TOPIC = "排序逾時測試"
 
 
 def _overview(payload):
@@ -127,7 +128,8 @@ def _overview(payload):
 def _relevance_plan(payload):
     if payload["state"]["topic"]:
         return None
-    topic = next((t for t in RELEVANCE_TOPICS if t in payload["query"]), None)
+    topics = (*RELEVANCE_TOPICS, ORDER_FALLBACK_TOPIC)
+    topic = next((t for t in topics if t in payload["query"]), None)
     return None if topic is None else {**PLAN, "topic": topic}
 
 
@@ -141,11 +143,8 @@ class Backend(ConversationFixture):
     async def call(self, operation, payload, timeout):
         if operation == "scope" and HOLD in payload["query"]:
             await asyncio.sleep(HOLD_SECONDS)
-        score = RELEVANCE_TOPICS.get(payload.get("query"))
-        if operation == "rerank" and score is not None:
-            return ranked_with_digests(
-                [score(i) for i in range(len(payload["passages"]))]
-            )
+        if operation == "rerank":
+            return await self._rerank(payload, timeout)
         if operation == "conversation_plan" and _relevance_plan(payload):
             return _relevance_plan(payload)
         if operation == "retrieve":
@@ -162,12 +161,19 @@ class Backend(ConversationFixture):
             }
         if operation == "conversation_plan":
             return _conversation_plan(payload)
-        value = await super().call(operation, payload, timeout)
-        if operation == "rerank":
-            value = value | {
-                "_reranker_digests": [MODEL_SHA256, PROMPT_SHA256]
-            }
-        return value
+        return await super().call(operation, payload, timeout)
+
+    async def _rerank(self, payload, timeout):
+        query = payload["query"]
+        if ORDER_FALLBACK_TOPIC in query:
+            raise BackendTimeout("reranking fixture timeout")
+        score = RELEVANCE_TOPICS.get(query)
+        if score is not None:
+            return ranked_with_digests(
+                [score(i) for i in range(len(payload["passages"]))]
+            )
+        value = await super().call("rerank", payload, timeout)
+        return value | {"_reranker_digests": [MODEL_SHA256, PROMPT_SHA256]}
 
 
 def conversation():

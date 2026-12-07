@@ -720,7 +720,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
   }
 }
 
-const legacyApi = process.env.DEPOSITAR_VISUAL_LEGACY_API_ORIGIN;
+const legacyApi = process.env.DEPOSITAR_VISUAL_LEGACY_API_BASE;
 
 async function savedExport(page: Page) {
   const summary = page.locator(".result-export > summary");
@@ -732,29 +732,43 @@ async function savedExport(page: Page) {
   return JSON.parse(await readFile((await file.path())!, "utf8"));
 }
 
-test("the open main bundle keeps its token across the public reply switch", async ({
+async function expectGeneralOrder(page: Page) {
+  const summary = page.locator(".diagnostics > summary:visible");
+  await expect(summary).toBeVisible();
+  await summary.click();
+  await expect(
+    page.getByText("本輪使用一般搜尋順序。", { exact: true }).filter({
+      visible: true,
+    }),
+  ).toBeVisible();
+}
+
+test("the open main bundle keeps its token and ordering notice through switch and rollback", async ({
   page,
   baseURL,
 }) => {
   test.skip(!baseline, "requires the archived main bundle");
-  expect(legacyApi, "direct CPU BFF origin").toBeTruthy();
+  expect(legacyApi, "legacy CPU BFF base URL").toBeTruthy();
   await serveBaseline(page, baseURL!, baseline!);
   const api = "**/api/{session,turn}";
-  // The CPU BFF's direct operator route emits the legacy wire shape and uses
-  // the same session store as its public route.
-  await page.route(api, async (route) => {
+  // In CI the CPU BFF's operator route provides the legacy wire shape with
+  // the same session store. A separate main BFF can share that store in a
+  // local test of the actual rollback target.
+  const useLegacyReplies = async (route: Route) => {
     const { pathname } = new URL(route.request().url());
     const response = await route.fetch({
-      url: new URL("/_depositar_operator" + pathname, legacyApi).href,
+      url: new URL("." + pathname, legacyApi).href,
     });
     await route.fulfill({ response });
-  });
+  };
+  await page.route(api, useLegacyReplies);
   await page.goto("/");
   const opened = page.waitForResponse("**/api/session");
-  await search(page, "颱風路徑");
+  await search(page, "排序逾時測試");
   const token = (await (await opened).json()).token;
   expect(token).toBeTruthy();
   expect((await savedExport(page)).metadata.turn_version).toBe(1);
+  await expectGeneralOrder(page);
 
   await page.unroute(api);
   const followup = page.waitForResponse("**/api/turn");
@@ -772,6 +786,7 @@ test("the open main bundle keeps its token across the public reply switch", asyn
     api_revision: dataVersion,
     bff_revision: dataVersion,
   });
+  await expectGeneralOrder(page);
 
   let attempt: string | undefined;
   await page.route("**/api/turn", async (route) => {
@@ -797,4 +812,16 @@ test("the open main bundle keeps its token across the public reply switch", asyn
     api_revision: dataVersion,
     bff_revision: dataVersion,
   });
+  await expectGeneralOrder(page);
+
+  await page.unroute("**/api/turn");
+  await page.route(api, useLegacyReplies);
+  const rollback = page.waitForResponse("**/api/turn");
+  await search(page, "取消時間");
+  const restored = await rollback;
+  expect(restored.status()).toBe(200);
+  expect(restored.request().headers().authorization).toBe("Bearer " + token);
+  expect(restored.request().postDataJSON().version).toBe(3);
+  expect((await savedExport(page)).metadata.turn_version).toBe(4);
+  await expectGeneralOrder(page);
 });

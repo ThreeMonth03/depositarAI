@@ -137,6 +137,7 @@ test("export projects one reply deeply and excludes unapproved fields", () => {
       search: {
         ...input.result.search!,
         private_metadata: "forbidden-search",
+        warnings: ["rerank_fallback", "rerank_timeout", "forbidden-warning"],
         parsed_conditions: {
           ...input.result.search!.parsed_conditions!,
           extra: "forbidden-parsed",
@@ -176,6 +177,7 @@ test("export projects one reply deeply and excludes unapproved fields", () => {
   );
   expect(data.metadata.query_context).toEqual(expected.context_used);
   expect(data.metadata.data_version).toBe(DATA_A);
+  expect(data.metadata.warnings).toEqual(["rerank_fallback"]);
   expect(data.metadata.received_at).toBe(RECEIVED);
   expect(data.metadata.exported_at).toBe(EXPORTED);
   expect(data.items[1].organization_title).toBe("");

@@ -26,10 +26,11 @@
   "warningCodes": {
     "condition_filter_unavailable": "condition_filter_unavailable",
     "unknown_condition_results_retained": "unknown_condition_results_retained",
-    "general_order": "general_order",
-    "rerank_busy": "general_order",
-    "rerank_timeout": "general_order",
-    "rerank_unavailable": "general_order"
+    "general_order": "rerank_fallback",
+    "rerank_busy": "rerank_fallback",
+    "rerank_fallback": "rerank_fallback",
+    "rerank_timeout": "rerank_fallback",
+    "rerank_unavailable": "rerank_fallback"
   },
   "health": { "status": true },
   "access": {

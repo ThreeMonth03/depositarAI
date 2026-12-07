@@ -259,6 +259,7 @@ Playwright 清理目錄之前拒絕舊輸出，保留原有證據。驗收核對
 `result.revision` 及 `X-BFF-Revision`，並把版號的 24 位十六進位字元在右側補零至
 64 位，供舊版匯出讀取 `catalog_manifest_sha256`。相容用的 `filter_scope` 固定為
 `none`。建立 session 時、或結果沒有公開資料版號時，回應中的 `revision` 為空字串。
+排序降級原因統一以 `rerank_fallback` 表示，讓舊版頁面仍能顯示「本輪使用一般搜尋順序」。
 
 ### 資料版號查回方式
 
