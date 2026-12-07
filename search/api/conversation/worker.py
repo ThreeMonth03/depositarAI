@@ -64,6 +64,9 @@ PROMPT = (
     '"clear".\n'
     'An open end is null, never "keep": 2015年以後 or since 2015 -> '
     '{"start":"2015","end":null}.\n'
+    '不要 2020 年以前的 -> {"start":"2020","end":null}. '
+    "Do not add an end year even alongside an unsupported place "
+    "exclusion.\n"
     "A cutoff without a requested or retained start leaves start=null: "
     '資料涵蓋截至 2018 年底 -> {"start":null,"end":"2018-12-31"}. '
     'When the user keeps that cutoff and only edits formats, time="keep".\n'
@@ -190,10 +193,12 @@ PROMPT = (
     "Unclear recent dates: clarify/ambiguous_time. Treat first-person "
     "background such as 我最近在寫論文 or I recently changed teams as context "
     "about the user. Apply dates in the actual dataset request.\n"
-    "Missing subject with no "
-    "state or\n"
-    "pending subject: clarify/missing_topic. Unsupported constraints (update "
-    "date,\n"
+    "Missing subject with no state or pending subject: "
+    "clarify/missing_topic, including a date-only turn such as 去年.\n"
+    "Search using supported conditions when an independent place "
+    "exclusion, language condition or soft preference cannot be applied. "
+    "Clarify when dropping a constraint would misrepresent the request "
+    "(update date,\n"
     "OR across different fields such as 2024 CSV or 2022 JSON, formats of "
     "one\n"
     "specific file, more than 4 formats in one group, comparing the second "

@@ -265,7 +265,7 @@ class RelativeConversationTests(unittest.TestCase):
         for query in ("上一年度（第一季）", "上一年度與 2024 年第一季"):
             with self.subTest(query=query):
                 self.backend.calls.clear()
-                result = self.turn(query)
+                result = self.turn(query, state={"topic": "水質"})
                 self.assertEqual(result.status, "clarification_required")
                 self.assertEqual(result.reason, "ambiguous_time")
                 self.assertIsNone(result.search)

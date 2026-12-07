@@ -67,6 +67,10 @@ _CUTOFF_CLAUSE = re.compile(
     r"(?:^|[,;。!?])\s*(?:資料涵蓋|资料涵盖)?\s*(?:截至|截止[至於于])\s*"
 )
 _CUTOFF_END = re.compile(r"\s*(?P<end_of_period>[底末])?\s*(?=[,;。!?]|$)")
+_EXCLUDE_EARLIER_YEARS = re.compile(
+    r"(?:^|[,;。!?])\s*(?:也|並|并|且|但)?\s*(?:不要|排除|不含)\s*"
+    r"(?P<year>[0-9]{4})\s*年\s*(?:以前|之前)\s*的?\s*(?=[,;。!?]|$)"
+)
 _START_PREFIX = re.compile(
     r"(?:從|从|自|始於|始于|\b(?:since|from|starting(?:\s+on)?))\s*$",
     re.IGNORECASE,
@@ -158,6 +162,11 @@ def without_titled_fiscal_years(query):
         ),
         query,
     )
+
+
+def without_titles(query):
+    """Mask book titles without shifting the offsets of surrounding text."""
+    return _TITLE.sub(lambda title: " " * len(title[0]), query)
 
 
 @dataclass(frozen=True)
@@ -284,6 +293,22 @@ def coverage_cutoff(calendar):
     return date.fromordinal(high).isoformat()
 
 
+def exclusion_lower_bound(calendar, *, standalone=False):
+    """Read a single, explicitly negated before-year coverage clause."""
+    if calendar.reason or calendar.lunar_date:
+        return None
+    query = without_titles(calendar.query)
+    if standalone:
+        match = _EXCLUDE_EARLIER_YEARS.fullmatch(
+            calendar.query.rstrip(" .!?。")
+        )
+    else:
+        match = _EXCLUDE_EARLIER_YEARS.search(query)
+    if match and len(stated_years(query)) == 1:
+        return match["year"]
+    return None
+
+
 def coverage_start(calendar, planned_start, committed_start, cutoff):
     """Read the cutoff's start, including a separately worded lower bound."""
     text = calendar.query
@@ -347,6 +372,40 @@ def time_wording(query):
         stated_years(query)
         or _TIME_WORDS.search(without_titled_fiscal_years(query))
         or _YEAR_PART.search(query)
+    )
+
+
+_TIME_ONLY_PART = re.compile(
+    rf"(?:的\s*)?(?P<open>\(\s*)?(?:{_YEAR_PART.pattern})"
+    r"(?(open)\s*\))",
+    re.IGNORECASE,
+)
+_TIME_ONLY_OTHER = re.compile(
+    rf"(?:第|上(?:一)?|下(?:一)?)\s*{_NUMBER}\s*年|上一?年"
+    rf"|(?:前|後|后)\s*{_NUMBER}\s*[年月日週周天]"
+    rf"|{_NUMBER}\s*月(?:\s*{_NUMBER}\s*[日號号])?|最近|近期"
+)
+
+
+def time_qualifier(text):
+    """Whether an entire suffix is a quarter or half-year qualifier."""
+    return bool(_TIME_ONLY_PART.fullmatch(text.strip()))
+
+
+def civil_time_only(text):
+    """Whether the entire text names a civil period, without a subject."""
+    if (
+        literal_interval(text)
+        or time_qualifier(text)
+        or _LUNAR_SPAN.fullmatch(text)
+    ):
+        return True
+    match = _DATE.match(text)
+    if match and time_qualifier(text[match.end() :]):
+        return True
+    return bool(
+        (match and match.end() == len(text))
+        or _TIME_ONLY_OTHER.fullmatch(text)
     )
 
 

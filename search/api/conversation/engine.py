@@ -20,6 +20,7 @@ from .calendar import (
     corrected_pending,
     coverage_cutoff,
     coverage_start,
+    exclusion_lower_bound,
     literal_interval,
     ordered_range,
     range_text,
@@ -28,6 +29,7 @@ from .calendar import (
     stated_month_ranges,
     stated_years,
     time_wording,
+    without_titles,
 )
 from .time import (
     durations,
@@ -35,6 +37,7 @@ from .time import (
     relative_literals,
     resolve_relative,
     stated_calendar_offsets,
+    time_only,
 )
 from .translation import checked_forms, needs_translation
 from .contract import (
@@ -402,6 +405,12 @@ def _scope_queries(request):
     return queries
 
 
+def _new_temporal_request(request):
+    return not (request.state.topic or request.pending) and time_only(
+        request.query
+    )
+
+
 async def _scope_response(request, call, response):
     """Return an admission reply before planning, or None."""
     for query in _scope_queries(request):
@@ -412,6 +421,12 @@ async def _scope_response(request, call, response):
             or verdict["decision"] not in {"search", "unsafe", "out_of_scope"}
         ):
             raise ValueError("invalid scope verdict")
+        if verdict["decision"] != "unsafe" and _new_temporal_request(request):
+            return response(
+                "clarification_required",
+                MESSAGES["missing_topic"],
+                reason="missing_topic",
+            )
         if verdict["decision"] != "search":
             reason = (
                 "unsafe" if verdict["decision"] == "unsafe" else "off_topic"
@@ -554,6 +569,17 @@ def _relative_plan(request, plan, calendar, relative_cues, response):
     return plan
 
 
+def _intersect_lower_bound(start, previous):
+    if previous is None:
+        return Interval(start=start, end=None)
+    if (
+        previous.start
+        and date_bounds(previous.start)[0] >= date_bounds(start)[0]
+    ):
+        return previous
+    return Interval(start=start, end=previous.end)
+
+
 def _civil_interval(request, plan, calendar, relative_cues):
     if plan.lunar_time or relative_cues:
         return None
@@ -565,6 +591,8 @@ def _civil_interval(request, plan, calendar, relative_cues):
             return Interval(start=start, end=end)
     if calendar.exact:
         return Interval(start=calendar.exact, end=calendar.exact)
+    if start := exclusion_lower_bound(calendar):
+        return _intersect_lower_bound(start, previous)
     end = coverage_cutoff(calendar)
     if end is None:
         return None
@@ -665,34 +693,67 @@ def _planner_error(output, request_id, response):
     raise UnreadablePlan(code)
 
 
-async def _planner_output(planning_request, request_id, call, deadline):
-    """Ask the planner, and once more when its plan cannot be read.
-
-    The retry names the first error so the planner can avoid it, and gets
-    only the time the turn can spare: a plain search must still fit before
-    the deadline when the retry fails too. Its output is checked like the
-    first; an unreadable plan is never repaired into conditions.
-    """
+def _retry_payload(output, planning_request, found):
+    if not isinstance(output, dict):
+        return None
     payload = planning_request.model_dump()
-    output = await call("conversation_plan", payload, PLAN_TIMEOUT_S)
-    code = output.get("error") if type(output) is dict else None
+    if output.get("error") in UNREADABLE_PLANS:
+        return {**payload, "retry_after": output["error"]}
+    if (
+        output.get("action") != "clarify"
+        or output.get("reason") != "unsupported_condition"
+        or planning_request.pending
+        or not found.places
+    ):
+        return None
+    TurnPlan.model_validate(output)
+    revised = cues.without_independent_place_exclusion(
+        planning_request.query, found.places
+    )
+    if revised is not None:
+        return PlanRequest.model_validate(
+            {**payload, "query": revised}
+        ).model_dump()
+    return None
+
+
+async def _planner_output(planning_request, found, request_id, call, deadline):
+    """Ask the planner, with at most one retry within the turn's budget.
+
+    Retry unreadable output with its error code. After an unsupported-condition
+    clarification, retry only when a recognized place exclusion can be removed
+    independently. The caller checks the output against the original text.
+    """
+    output = await call(
+        "conversation_plan", planning_request.model_dump(), PLAN_TIMEOUT_S
+    )
     budget = deadline - asyncio.get_running_loop().time() - PLAIN_RESERVE_S
-    if code not in UNREADABLE_PLANS or budget < MIN_RETRY_S:
+    if budget < MIN_RETRY_S:
+        return output
+    payload = _retry_payload(output, planning_request, found)
+    if payload is None:
         return output
     LOGGER.warning(
-        "conversation_plan_retry request_id=%s code=%s", request_id, code
+        "conversation_plan_retry request_id=%s code=%s",
+        request_id,
+        payload["retry_after"] or "independent_place_exclusion",
     )
     try:
-        return await call(
+        retried = await call(
             "conversation_plan",
-            {**payload, "retry_after": code},
+            payload,
             min(PLAN_TIMEOUT_S, budget),
             timed="conversation_plan_retry",
         )
     except BackendFailure:
-        # A retry cut off by its budget, or lost in transport, leaves the
-        # first, unreadable plan.
         return output
+    if (
+        not payload["retry_after"]
+        and isinstance(retried, dict)
+        and "error" in retried
+    ):
+        return output
+    return retried
 
 
 def _cue_text(request, waived):
@@ -896,9 +957,11 @@ def _applied_state(plan, request, response):
         )
 
 
-def _stated_condition_notice(query, state):
+def _stated_condition_notice(query, state, satisfied_lower_bound=None):
     """List stated values absent from the actual civil and file filters."""
-    requested_years = {year for _, year in stated_years(query)}
+    requested_years = {year for _, year in stated_years(without_titles(query))}
+    if satisfied_lower_bound:
+        requested_years.discard(int(satisfied_lower_bound))
     if state.time is not None:
         first, last = _year_span(state.time)
         requested_years = {
@@ -917,6 +980,16 @@ def _omitted_notice(values):
     return f"未套用的條件：{'、'.join(values)}。"
 
 
+def _satisfied_lower_bound(state, calendar, query):
+    lower = exclusion_lower_bound(calendar)
+    if lower and (
+        cues.before_final_time_clear(query) is not None
+        or (state.time and state.time.start and state.time.start[:4] >= lower)
+    ):
+        return lower
+    return None
+
+
 def _turn_notices(cue_notices, state, calendar, query):
     """Reserve a notice for any stated value omitted by the plan."""
     notices = list(cue_notices)
@@ -926,7 +999,8 @@ def _turn_notices(cue_notices, state, calendar, query):
         notices.extend(calendar.notices)
     if len(notices) > 4:
         notices[3:] = ["".join(notices[3:])]
-    if omitted := _stated_condition_notice(query, state):
+    lower = _satisfied_lower_bound(state, calendar, query)
+    if omitted := _stated_condition_notice(query, state, lower):
         if len(notices) == 4:
             notices[-1] += omitted
         else:
@@ -949,25 +1023,39 @@ def _resumable(request):
     return request
 
 
-def _explicit_refinement(request):
+def _explicit_time_edit(query, calendar):
+    if cues.clears_time(query):
+        return "clear"
+    before = cues.before_final_time_clear(query)
+    if before and exclusion_lower_bound(
+        calendar_text(before), standalone=True
+    ):
+        return "clear"
+    if exclusion_lower_bound(calendar, standalone=True):
+        return "keep"
+    return None
+
+
+def _explicit_refinement(request, calendar):
     """Use closed edit wording once a search topic has been committed."""
     if not request.state.topic:
         return None
-    time_op, formats = "keep", "keep"
-    if cues.clears_time(request.query):
-        time_op = "clear"
-    elif request.pending and added_time_question(
-        request.pending, request.state
+    time_op = _explicit_time_edit(request.query, calendar)
+    formats = None
+    if (
+        time_op is None
+        and request.pending
+        and added_time_question(request.pending, request.state)
     ):
-        formats = format_replacement(request.query) or "keep"
-    if time_op == formats == "keep":
+        formats = format_replacement(request.query)
+    if time_op is None and formats is None:
         return None
     return TurnPlan(
         action="refine",
         topic=None,
-        time_op=time_op,
+        time_op=time_op or "keep",
         time=None,
-        formats=formats,
+        formats=formats or "keep",
         reason="none",
     )
 
@@ -976,6 +1064,11 @@ def _check_time(plan, request, inputs, confirmed, response):
     if confirmed:
         return _with_confirmed_time(plan, confirmed), []
     planning_request, calendar, relative_cues = inputs
+    if (
+        exclusion_lower_bound(calendar)
+        and cues.before_final_time_clear(request.query) is not None
+    ):
+        return without_time(plan), []
     retained = _retained_time(request, plan, calendar, relative_cues)
     notices = []
     if (
@@ -1061,14 +1154,16 @@ async def _plan(request, request_id, call, response, translate, deadline):
         scoped = await _scope_response(request, call, response)
         if scoped is not None:
             return scoped
-    plan = None if waived else _explicit_refinement(request)
+    plan = None if waived else _explicit_refinement(request, calendar)
     inputs = _planning_inputs(
         request, calendar, found, response, explicit_edit=plan is not None
     )
     if isinstance(inputs, TurnResponse):
         return inputs
     if plan is None:
-        output = await _planner_output(inputs[0], request_id, call, deadline)
+        output = await _planner_output(
+            inputs[0], found, request_id, call, deadline
+        )
         plan = _model_plan(output, request, request_id, waived, response)
     sources = _format_sources(
         original, inputs[0], answered=confirmed is not None or waived
@@ -1453,6 +1548,12 @@ class ConversationEngine:
                 revision=self.settings.revision,
             )
 
+        if _new_temporal_request(request):
+            return response(
+                "clarification_required",
+                MESSAGES["missing_topic"],
+                clarification="missing_topic",
+            )
         if _unresolved_alternatives(request):
             return response(
                 "clarification_required",
