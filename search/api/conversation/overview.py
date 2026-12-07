@@ -10,11 +10,14 @@ a value or a comparison. A sentence failing any check is dropped rather
 than repaired. Readers see exactly the text the checks read.
 """
 
+from collections import Counter
 import json
+import logging
 import re
 from typing import NamedTuple
 import unicodedata
 
+from search.catalog.bundle import file_years
 from search.catalog.formats import EXTENSION_FORMATS
 from search.planning.model import LocalPlanner
 from search.planning.predicates import date_bounds
@@ -24,6 +27,9 @@ from ..shared.config import Settings
 from ..shared.model_transport import ModelTransport
 from . import cues
 from .contract import OverviewRequest
+
+# The API container routes this logger to its server log at INFO.
+LOGGER = logging.getLogger("uvicorn.error.overview")
 
 PROMPT = (
     "You write a short overview of dataset search results for depositar, a "
@@ -235,9 +241,14 @@ _MEASUREMENT = (
     r"|平方|立方|[米筆件人個組條點份株隻]"
     r"|(?:km|cm|mm|nm|um|μm|m[23]?|ft|mi|kg|mg|g|ha)(?![a-z0-9]))"
 )
-_YEAR = (
-    rf"(?<![a-z0-9])(?:{_GREGORIAN_YEAR}|{_HAN_YEAR})"
-    rf"(?![a-z0-9]|{_MEASUREMENT})"
+_YEAR_NUMBER = rf"(?<![a-z0-9])(?:{_GREGORIAN_YEAR}|{_HAN_YEAR})"
+_YEAR_END = rf"(?![a-z0-9]|{_MEASUREMENT})"
+_YEAR = _YEAR_NUMBER + _YEAR_END
+_FILE_CONTEXT_YEAR = re.compile(
+    rf"({_YEAR_NUMBER})(?:q[1-4])?{_YEAR_END}", re.IGNORECASE | re.ASCII
+)
+_FILE_WORD = re.compile(
+    r"檔名|檔案|\b(?:files?|filenames?)\b", re.IGNORECASE | re.ASCII
 )
 _DATE_TAIL = r"(?:[-/.][0-9]{1,2}(?![0-9])){0,2}"
 _DATE_END = rf"(?:\s*年(?:\s*[0-9]+\s*月(?:\s*[0-9]+\s*日)?)?|{_DATE_TAIL})"
@@ -564,11 +575,13 @@ def _matches_precision(claim, recorded):
     )
 
 
-def _range_supported(span, item):
-    if _matches_precision(span, item.declared_span) or any(
+def _metadata_supports_range(span, item):
+    return _matches_precision(span, item.declared_span) or any(
         _matches_precision(span, stated) for stated in item.stated_ranges
-    ):
-        return True
+    )
+
+
+def _file_years_support_range(span, item):
     start, end = span
     return (
         len(start) == len(end) == 1
@@ -591,20 +604,39 @@ def _open_start_supported(item):
     return last <= end and last - min(years) < len(years)
 
 
-def _text_without_supported_ranges(text, cited):
-    """Remove verified spans from the number check, or reject the claim."""
+def _has_filename_only_year(text, cited):
+    years = set().union(*(item.filename_only_years for item in cited))
+    years.difference_update(*(item.non_file_numbers for item in cited))
+    return bool(years) and any(
+        _year_value(match[1]) in years
+        for segment in _SEGMENT.split(text)
+        for clause in _CLAUSE.finditer(segment)
+        if not _FILE_WORD.search(clause[0])
+        for match in _FILE_CONTEXT_YEAR.finditer(clause[0])
+    )
+
+
+def _text_without_supported_dates(text, cited):
+    """Remove verified dates from the number check, or reject the claim."""
     if _ONGOING.search(text):
         return None
     matches = []
+    independently_supported = []
     for match, span in _date_ranges(text):
-        if span is None or not any(
-            _range_supported(span, item) for item in cited
-        ):
+        if span is None:
+            return None
+        if any(_metadata_supports_range(span, item) for item in cited):
+            independently_supported.append(match)
+        elif not any(_file_years_support_range(span, item) for item in cited):
             return None
         matches.append(match)
     remaining = _omit_matches(text, matches)
     if _SINCE.search(remaining) and not all(
         _open_start_supported(item) for item in cited
+    ):
+        return None
+    if _has_filename_only_year(
+        _omit_matches(text, independently_supported), cited
     ):
         return None
     return remaining
@@ -631,22 +663,50 @@ class _Evidence(NamedTuple):
     declared_span: _DateSpan | None
     stated_ranges: set[_DateSpan]
     file_years: frozenset[int]
+    filename_only_years: frozenset[int]
+    non_file_numbers: set[float]
     folded: str
     words: frozenset
 
 
-def _values(item):
-    """String forms of a model input's values, without its number."""
+def _values(item, *, excluded=("number",)):
+    """String forms of the selected model input values."""
     if type(item) is dict:
         return [
             text
             for key, value in item.items()
-            if key != "number"
-            for text in _values(value)
+            if key not in excluded
+            for text in _values(value, excluded=excluded)
         ]
     if type(item) in (list, tuple):
-        return [text for value in item for text in _values(value)]
+        return [
+            text
+            for value in item
+            for text in _values(value, excluded=excluded)
+        ]
     return [] if item is None else [str(item)]
+
+
+def _metadata_segments(values):
+    return (
+        segment
+        for value in values
+        for segment in _SEGMENT.split(_normalized(value))
+        if not _ADDRESSED.search(segment)
+    )
+
+
+def _non_file_numbers(item):
+    # Resource names can repeat the same filenames that supply file_years.
+    values = _values(item, excluded=("number", "file_years", "name"))
+    return _numbers(
+        " ".join(
+            clause[0]
+            for segment in _metadata_segments(values)
+            for clause in _CLAUSE.finditer(segment)
+            if not _FILE_WORD.search(clause[0])
+        )
+    )
 
 
 def _fold(text):
@@ -661,22 +721,48 @@ def _stem(word):
     return word
 
 
-def _evidence(item):
+def _year_span(coverage):
+    start, end = coverage["start"], coverage["end"]
+    # A single recorded endpoint supports its own year.
+    span = _date_span(start or end, end or start)
+    return (span[0][0], span[1][0]) if span is not None else None
+
+
+def _filename_only_years(item, conditions):
+    if conditions is None:
+        years = item.get("file_years", ())
+        title_period = None
+    else:
+        years = conditions["file_years"]
+        title_period = conditions.get("title_coverage")
+    if not years:
+        return frozenset()
+    # Reuse the catalog's four-digit year rule on the sealed title. The
+    # latest projected file year suffices because only those years matter.
+    title_years = file_years([item.get("title", "")], str(max(years)))
+    spans = [
+        span
+        for period in (item["coverage"], title_period)
+        if period is not None and (span := _year_span(period)) is not None
+    ]
+    return frozenset(
+        year
+        for year in years
+        if year not in title_years
+        and not any(first <= year <= last for first, last in spans)
+    )
+
+
+def _evidence(item, conditions=None):
     """Index one input dataset's metadata, without text addressed to a
     reader or a model."""
-    segments = [
-        segment
-        for value in _values(item)
-        for segment in _SEGMENT.split(_normalized(value))
-        if not _ADDRESSED.search(segment)
-    ]
-    text = " ".join(segments)
+    text = " ".join(_metadata_segments(_values(item)))
     folded = _fold(text)
     stated_ranges = {
         span
-        for field in ("title", "description")
-        for segment in _SEGMENT.split(_normalized(item.get(field, "")))
-        if not _ADDRESSED.search(segment)
+        for segment in _metadata_segments(
+            item.get(field, "") for field in ("title", "description")
+        )
         for _match, span in _date_ranges(segment)
         if span is not None
     }
@@ -693,6 +779,8 @@ def _evidence(item):
         ),
         stated_ranges=stated_ranges,
         file_years=frozenset(item.get("file_years", ())),
+        filename_only_years=_filename_only_years(item, conditions),
+        non_file_numbers=_non_file_numbers(item),
         folded=folded,
         words=frozenset(_stem(word) for word in _LATIN.findall(folded)),
     )
@@ -751,50 +839,73 @@ def _sources(item, count):
     return sorted(set(sources))
 
 
-def _plain(text, checked, question):
-    """Whether a sentence is complete, plain text that describes datasets."""
-    return (
-        1 <= len(text) <= MAX_SENTENCE_CHARS
-        and bool(_COMPLETE.search(checked))
-        and not _UNSAFE.search(checked)
-        and not _DATASET_NUMBER.search(checked)
-        and not _ADDRESSED.search(checked)
-        and not answers_request(checked, question)
-    )
+def _plain_rejection(text, checked, question):
+    if (
+        not 1 <= len(text) <= MAX_SENTENCE_CHARS
+        or not _COMPLETE.search(checked)
+        or _UNSAFE.search(checked)
+        or _DATASET_NUMBER.search(checked)
+    ):
+        return "invalid_text"
+    if _ADDRESSED.search(checked):
+        return "addressed_text"
+    if answers_request(checked, question):
+        return "answers_request"
+    return None
 
 
-def _grounded(checked, cited):
-    """Whether the cited metadata supports a sentence's numbers, rare
-    characters, formats, coverage claims and content.
+def _grounding_rejection(checked, cited):
+    """Return the code for the first check with insufficient evidence.
 
     A sentence citing several datasets may use a number, format or word any
     of them has. A date range needs evidence from one dataset.
     """
+    remaining = _text_without_supported_dates(checked, cited)
+    if remaining is None:
+        return "unsupported_time"
+    if _numbers(remaining) - set().union(*(item.numbers for item in cited)):
+        return "unsupported_number"
     text = "".join(item.text for item in cited)
+    if any(_rare(char) and char not in text for char in _HAN.findall(checked)):
+        return "unsupported_character"
     formats = list(_format_matches(checked))
-    remaining = _text_without_supported_ranges(checked, cited)
-    return (
-        remaining is not None
-        and _numbers(remaining)
-        <= set().union(*(item.numbers for item in cited))
-        and not any(
-            _rare(char) and char not in text for char in _HAN.findall(checked)
-        )
-        and _formats_supported(
-            checked, formats, set().union(*(item.formats for item in cited))
-        )
-        and _supported(_omit_matches(checked, formats), cited)
+    if not _formats_supported(
+        checked, formats, set().union(*(item.formats for item in cited))
+    ):
+        return "unsupported_format"
+    if not _supported(_omit_matches(checked, formats), cited):
+        return "unsupported_content"
+    return None
+
+
+def _checked_sentence(item, evidence, question):
+    sources = _sources(item, len(evidence))
+    if sources is None:
+        return None, "invalid_sentence"
+    text = _shown(item["text"])
+    checked = _read(text)
+    if checked is None:
+        return None, "unsafe_normalization"
+    reason = _plain_rejection(text, checked, question) or _grounding_rejection(
+        checked, [evidence[i - 1] for i in sources]
     )
+    if reason is not None:
+        return None, reason
+    return {"text": text, "sources": sources}, None
 
 
-def checked_sentences(value, datasets, *, question=False):
+def checked_sentences(
+    value, datasets, *, question=False, catalog_conditions=None
+):
     """Keep only cited, plain sentences whose content, numbers, formats and
     coverage claims the metadata they cite supports, and that neither
-    address a reader nor answer the request.
+    address a reader nor answer the request. Log anonymous validation counts.
 
     :param value: the model's parsed output.
     :param datasets: the model's input datasets, in source order.
     :param question: whether the request asks for a value or comparison.
+    :param catalog_conditions: sealed time evidence in the same source order,
+        when available. Older captured inputs have only the model fields.
     :return: at most three ``{"text", "sources"}`` sentences. Each text is
         exactly what the checks read, apart from the width of full-width
         punctuation, and is shown as it is.
@@ -806,20 +917,38 @@ def checked_sentences(value, datasets, *, question=False):
         or type(value["sentences"]) is not list
     ):
         raise ValueError("invalid overview output")
-    evidence = [_evidence(item) for item in datasets]
+    candidates = value["sentences"]
+    conditions = (
+        [None] * len(datasets)
+        if catalog_conditions is None
+        else catalog_conditions
+    )
+    evidence = [
+        _evidence(item, entry)
+        for item, entry in zip(datasets, conditions, strict=True)
+    ]
     sentences = []
-    for item in value["sentences"][:MAX_SENTENCES]:
-        sources = _sources(item, len(evidence))
-        if sources is None:
-            continue
-        text = _shown(item["text"])
-        checked = _read(text)
-        if (
-            checked is not None
-            and _plain(text, checked, question)
-            and _grounded(checked, [evidence[i - 1] for i in sources])
-        ):
-            sentences.append({"text": text, "sources": sources})
+    removed = Counter()
+    if len(candidates) > MAX_SENTENCES:
+        removed["sentence_limit"] = len(candidates) - MAX_SENTENCES
+    for item in candidates[:MAX_SENTENCES]:
+        sentence, reason = _checked_sentence(item, evidence, question)
+        if reason is None:
+            sentences.append(sentence)
+        else:
+            removed[reason] += 1
+    LOGGER.info(
+        "%s",
+        json.dumps(
+            {
+                "event": "overview_validation",
+                "input_sentences": len(candidates),
+                "kept_sentences": len(sentences),
+                "removed_by_reason": removed,
+            },
+            separators=(",", ":"),
+        ),
+    )
     return sentences
 
 
@@ -838,13 +967,19 @@ def generate(payload, planner=None, settings=None):
     # A dataset withdrawn after its turn was shown is not summarized.
     if set(request.dataset_ids) & withdrawals(settings).ids:
         raise ValueError("overview dataset is withdrawn")
+    catalog_conditions = [
+        bundle.condition_metadata[dataset_id]
+        for dataset_id in request.dataset_ids
+    ]
     datasets = [
         dataset_input(
             number,
             documents[dataset_id],
-            bundle.condition_metadata[dataset_id],
+            conditions,
         )
-        for number, dataset_id in enumerate(request.dataset_ids, 1)
+        for number, (dataset_id, conditions) in enumerate(
+            zip(request.dataset_ids, catalog_conditions, strict=True), 1
+        )
     ]
     planner = planner or LocalPlanner(ModelTransport("answer", keep_alive=-1))
     result = planner.generate(
@@ -862,6 +997,7 @@ def generate(payload, planner=None, settings=None):
         strict_json(result["visible_output"].encode()),
         datasets,
         question=cues.read(request.query).value_question,
+        catalog_conditions=catalog_conditions,
     )
     return {
         "status": "ok" if sentences else "none",
