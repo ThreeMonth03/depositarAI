@@ -59,6 +59,13 @@ async function ask(page: Page, query: string) {
   await expect(page.getByRole("textbox", { name: "搜尋或追問" })).toBeEnabled();
 }
 
+const retained = (page: Page) =>
+  page
+    .locator(".results")
+    .last()
+    .locator(".conditions")
+    .getByText("目前保留：");
+
 test("equal year, month and day endpoints display once at their original precision", async ({
   page,
 }) => {
@@ -106,16 +113,14 @@ test("equal year, month and day endpoints display once at their original precisi
   await page.goto("/");
   for (const { query, label } of cases) {
     await ask(page, query);
-    const chips = page.locator(".results").last().locator(".chip");
-    await expect(chips).toHaveText(["河川水質", label, "CSV"]);
-    await expect(chips).not.toContainText(["→"]);
+    await expect(retained(page)).toHaveText(
+      `目前保留：河川水質 · ${label} · CSV`,
+    );
   }
   await page.locator(".previous-results summary").first().click();
-  await expect(page.locator(".results").first().locator(".chip")).toHaveText([
-    "河川水質",
-    "2024 年",
-    "CSV",
-  ]);
+  await expect(
+    page.locator(".results").first().getByText("目前保留："),
+  ).toHaveText("目前保留：河川水質 · 2024 年 · CSV");
   await expect(page.getByRole("note", { name: "時間條件變更" })).toHaveCount(0);
 });
 
@@ -143,17 +148,12 @@ test("year ranges, mixed precision and open endpoints retain their meaning", asy
     ["改查截至2024年的資料", "截至 2024 年"],
   ]) {
     await ask(page, query);
-    await expect(page.locator(".results").last().locator(".chip")).toHaveText([
-      "河川水質",
-      label,
-      "CSV",
-    ]);
+    await expect(retained(page)).toHaveText(
+      `目前保留：河川水質 · ${label} · CSV`,
+    );
   }
   await ask(page, "取消時間限制");
-  await expect(page.locator(".results").last().locator(".chip")).toHaveText([
-    "河川水質",
-    "CSV",
-  ]);
+  await expect(retained(page)).toHaveText("目前保留：河川水質 · CSV");
 });
 
 test("a full date range fits narrow mobile screens without an extra change log", async ({
@@ -163,11 +163,10 @@ test("a full date range fits narrow mobile screens without an extra change log",
   await mockSearch(page, [{ start: "2020-01-15", end: "2024-12-20" }]);
   await page.goto("/");
   await ask(page, "找2020年1月15日到2024年12月20日的河川水質");
-  await expect(page.locator(".chip")).toHaveText([
-    "河川水質",
-    "2020 年 1 月 15 日～2024 年 12 月 20 日",
-    "CSV",
-  ]);
+  await page.locator(".condition-notice summary").click();
+  await expect(retained(page)).toHaveText(
+    "目前保留：河川水質 · 2020 年 1 月 15 日～2024 年 12 月 20 日 · CSV",
+  );
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,

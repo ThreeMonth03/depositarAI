@@ -118,8 +118,76 @@ async function ask(page: Page, query: string) {
 
 const latest = (page: Page) => page.locator(".results").last();
 const answer = (page: Page) => page.locator(".message.assistant").last();
-const notice = (page: Page) =>
-  latest(page).getByRole("note", { name: "條件確認說明" });
+const notice = (page: Page) => latest(page).locator(".condition-notice");
+const reason = (page: Page) => notice(page).locator(".conditions > p").last();
+
+test("shows one disclosure for omitted conditions and none for applied filters", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 780 });
+  const confirmed = {
+    applied_conditions: applied("2020-01-01", "2025-12-31", true),
+    cards: [card("confirmed", { time: "match", formats: "match" })],
+  };
+  await mockTurns(page, {
+    applied: {
+      ...confirmed,
+      reply: {
+        notices: ["民國109年已換算為西元 2020；月份與日期按國曆處理。"],
+      },
+    },
+    partial: {
+      ...confirmed,
+      reply: {
+        notices: [
+          "未套用的條件：英文。目前不支援依語言篩選，結果可能包含其他語言。",
+          "未套用的條件：排除台北市。目前不支援排除地點，結果可能包含這些地點。",
+          "未套用的條件：偏好測站資料。偏好未作為篩選條件，可在資料集頁面確認。" +
+            "未套用的條件：PDF。",
+        ],
+      },
+    },
+    literal: {
+      ...confirmed,
+      reply: {
+        notices: ["未套用的條件：" + "VERY-LONG-FORMAT".repeat(10) + "。"],
+      },
+    },
+  });
+  await page.goto("/");
+  await ask(page, "applied");
+  await expect(notice(page)).toHaveCount(0);
+  await expect(latest(page).locator(".result-group")).toHaveCount(0);
+  await expect(latest(page).locator(".applied-item").first()).toBeHidden();
+  await expect(latest(page).locator(".calendar-note")).toBeHidden();
+  await latest(page).locator(".diagnostics summary").click();
+  await expect(latest(page).locator(".calendar-note")).toContainText("2020");
+  await expect(latest(page).locator(".applied-item").first()).toBeVisible();
+
+  await ask(page, "partial");
+  await expect(notice(page)).toHaveCount(1);
+  const summary = notice(page).locator("summary");
+  await expect(summary).toHaveText(
+    "已套用：2020～2025 年、CSV｜未套用：英文、排除台北市、偏好測站資料、PDF詳細",
+  );
+  await expect(notice(page).locator(".calendar-note").first()).toBeHidden();
+  await summary.focus();
+  await page.keyboard.press("Enter");
+  await expect(notice(page).locator(".calendar-note")).toHaveText([
+    /目前不支援依語言篩選/,
+    /結果可能包含這些地點/,
+    /未套用的條件：PDF/,
+  ]);
+  await expect(notice(page).getByText("至少列有 CSV")).toBeVisible();
+
+  await ask(page, "literal");
+  const longCaption = notice(page).locator("summary span").first();
+  await expect(longCaption).toHaveCSS("white-space", "nowrap");
+  await expect(notice(page).getByText("詳細", { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    320,
+  );
+});
 
 test("mixed results are grouped, and the summary separates the filters", async ({
   page,
@@ -142,18 +210,15 @@ test("mixed results are grouped, and the summary separates the filters", async (
   });
   await page.goto("/");
   await ask(page, "mixed");
-  // No reranker scores: the summary still names the unconfirmed results.
-  await expect(answer(page)).toContainText(
-    "這次找到 3 筆資料，看看有沒有適合你的。篩選條件方面，1 筆確定符合，2 筆待確認。",
-  );
+  await expect(answer(page)).not.toContainText("篩選條件方面");
   await expect(latest(page).locator(".applied-item")).toHaveText([
     "資料涵蓋與 2022 年重疊",
-    "· 至少列有 CSV",
+    "至少列有 CSV",
   ]);
   await expect(notice(page)).toHaveCount(0);
   await expect(latest(page).getByRole("heading", { level: 3 })).toHaveText([
     "符合條件 1 筆",
-    "條件待確認（有檔案無法判定格式、資料沒有標示涵蓋時間） 2 筆",
+    "條件待確認 2 筆",
   ]);
   // Groups keep the ranked order, and each card is a level below its group.
   await expect(latest(page).locator(".card-rank")).toHaveText([
@@ -166,15 +231,18 @@ test("mixed results are grouped, and the summary separates the filters", async (
     .locator(".result-card")
     .all();
   await expect(confirmed.locator(".unknown")).toHaveCount(0);
-  await expect(format.locator(".unknown")).toHaveText(
-    "格式待確認：有檔案無法判定格式，不能確定是否至少列有 CSV。格式標籤只列出來源標示的格式。",
+  await expect(format.locator(".unknown p")).toBeHidden();
+  await format.getByText("格式待確認", { exact: true }).click();
+  await expect(format.locator(".unknown p")).toHaveText(
+    "有檔案無法判定格式，不能確定是否至少列有 CSV。",
   );
   await expect(format.getByLabel("資料集資訊").locator("span")).toHaveText([
     "資料涵蓋：2020～2025 年",
     "PDF",
   ]);
-  await expect(time.locator(".unknown")).toHaveText(
-    "時間待確認：資料沒有標示涵蓋時間，不能確定是否涵蓋 2022 年。",
+  await time.getByText("時間待確認", { exact: true }).click();
+  await expect(time.locator(".unknown p")).toHaveText(
+    "資料沒有標示涵蓋時間，不能確定是否涵蓋 2022 年。",
   );
 });
 
@@ -201,17 +269,17 @@ test("says plainly when nothing can be confirmed, and why", async ({
   });
   await page.goto("/");
   await ask(page, "2035");
-  await expect(answer(page)).toContainText(
-    "找到 2 筆相關資料。篩選條件方面，列出的結果都還無法確認是否符合，原因見結果上方說明。",
+  await expect(notice(page).locator("summary")).toContainText(
+    "沒有結果能確認符合條件",
   );
-  await expect(notice(page).locator("strong")).toHaveText(
-    "沒有結果能確認涵蓋 2035 年",
-  );
-  await expect(notice(page)).toContainText(
-    "比對的 20 筆候選都缺少足夠資訊。原因：資料沒有標示涵蓋時間。缺少資訊不代表不符合",
+  await expect(reason(page)).toBeHidden();
+  await notice(page).locator("summary").click();
+  await expect(reason(page)).toBeVisible();
+  await expect(reason(page)).toContainText(
+    "比對的 20 筆資料都缺少足夠資訊。待確認：涵蓋 2035 年。原因：資料沒有標示涵蓋時間。",
   );
   await expect(latest(page).getByRole("heading", { level: 3 })).toHaveText([
-    "條件待確認（資料沒有標示涵蓋時間） 2 筆",
+    "條件待確認 2 筆",
   ]);
   // The notice comes before the results it explains.
   const order = await latest(page)
@@ -220,10 +288,14 @@ test("says plainly when nothing can be confirmed, and why", async ({
   expect(order).toEqual(["condition-notice", "result-group"]);
 
   await ask(page, "shown");
-  await expect(notice(page).locator("strong")).toHaveText(
-    "列出的結果都無法確認至少列有 CSV",
+  await expect(notice(page).locator("summary")).toContainText(
+    "列出的資料仍待確認是否符合條件",
   );
-  await expect(notice(page)).not.toContainText("比對的");
+  await notice(page).locator("summary").click();
+  await expect(reason(page)).toContainText(
+    "顯示的資料都缺少足夠資訊。待確認：至少列有 CSV",
+  );
+  await expect(reason(page)).not.toContainText("比對的");
 });
 
 test("weaker groups collapse after the relevant ones and keep their headings", async ({
@@ -245,9 +317,6 @@ test("weaker groups collapse after the relevant ones and keep their headings", a
   });
   await page.goto("/");
   await ask(page, "confirmed");
-  await expect(answer(page)).toContainText(
-    "找到 1 筆相關資料。另有 2 筆關聯較弱的結果，預設收合。篩選條件方面，2 筆確定符合，1 筆待確認。",
-  );
   await expect(latest(page).locator(".applied-item")).toHaveText([
     "資料涵蓋與 2024 年 3 月重疊",
   ]);
@@ -268,19 +337,20 @@ test("weaker groups collapse after the relevant ones and keep their headings", a
   const weak = latest(page).getByRole("group", { name: "關聯較弱的結果" });
   await expect(weak.getByRole("heading", { level: 3 })).toHaveText([
     "符合條件 1 筆",
-    "條件待確認（資料沒有標示涵蓋時間） 1 筆",
+    "條件待確認 1 筆",
   ]);
   await expect(weak.locator(".card-rank")).toHaveText(["02", "03"]);
   await expect(weak.locator(".weak-label")).toHaveCount(2);
-  await expect(weak.locator(".unknown")).toHaveText(
-    "時間待確認：資料沒有標示涵蓋時間，不能確定是否涵蓋 2024 年 3 月。",
+  await weak.getByText("時間待確認", { exact: true }).click();
+  await expect(weak.locator(".unknown p")).toHaveText(
+    "資料沒有標示涵蓋時間，不能確定是否涵蓋 2024 年 3 月。",
   );
   await expect(
     latest(page).locator(".result-group").first().locator(".weak-label"),
   ).toHaveCount(0);
 });
 
-test("with nothing relevant, the honest notice and a filter hint come first", async ({
+test("with nothing relevant, the reason comes before the collapsed cards", async ({
   page,
 }) => {
   const unknown = { time: "unknown" as const, formats: "match" as const };
@@ -297,29 +367,17 @@ test("with nothing relevant, the honest notice and a filter hint come first", as
   });
   await page.goto("/");
   await ask(page, "none");
-  await expect(answer(page)).toContainText(
-    "沒有找到和這次描述明顯相關的資料，可以換個說法再試。2 筆關聯較弱的結果預設收合。",
+  await expect(answer(page).locator(".message-text")).toHaveText(
+    "沒有找到明顯相關的資料。可以換個關鍵字再試。",
   );
-  const relevance = latest(page).getByRole("note", { name: "相關性說明" });
-  await expect(relevance).toContainText(
-    "可以換個說法或改用更常見的名稱再試，也可以放寬時間、格式或副檔名條件。",
-  );
-  // The relevance notice precedes the condition notice and the results.
-  const order = await latest(page)
-    .locator(".relevance-notice, .condition-notice, .weak-results")
-    .evaluateAll((items) => items.map((item) => item.className));
-  expect(order).toEqual([
-    "relevance-notice",
-    "condition-notice",
-    "weak-results",
-  ]);
+  await expect(notice(page)).toHaveCount(1);
   await expect(latest(page).getByRole("heading", { level: 3 })).toHaveCount(0);
   await expect(latest(page).locator(".result-card:visible")).toHaveCount(0);
   await latest(page)
     .getByRole("button", { name: "顯示 2 筆關聯較弱的結果" })
     .click();
   await expect(latest(page).getByRole("heading", { level: 3 })).toHaveText([
-    "條件待確認（資料沒有標示涵蓋時間） 2 筆",
+    "條件待確認 2 筆",
   ]);
   await expect(latest(page).locator(".result-card:visible")).toHaveCount(2);
 });
@@ -334,10 +392,7 @@ test("results without conditions are not grouped", async ({ page }) => {
   });
   await page.goto("/");
   await ask(page, "plain");
-  await expect(answer(page)).toContainText(
-    "這次找到 2 筆資料，看看有沒有適合你的。",
-  );
-  await expect(answer(page)).not.toContainText("篩選條件");
+  await expect(latest(page).locator(".result-count")).toHaveText("2");
   await expect(latest(page).locator(".result-group")).toHaveCount(0);
   await expect(notice(page)).toHaveCount(0);
   await expect(latest(page).getByRole("heading", { level: 3 })).toHaveText([
@@ -390,16 +445,17 @@ test("a plain search under load keeps the conditions but groups nothing", async 
   await expect(latest(page).locator(".result-group")).toHaveCount(1);
 
   await ask(page, "busy");
-  await expect(answer(page)).toContainText("先顯示一般搜尋結果");
-  await expect(answer(page)).not.toContainText("篩選條件");
-  await expect(
-    latest(page).getByRole("group", { name: "一般搜尋" }),
-  ).toContainText("保留的條件河川水質 · 2022 年 · CSV（下一輪搜尋時沿用）");
-  // Unchecked conditions are neither confirmed nor awaiting confirmation.
+  await expect(notice(page)).toHaveCount(1);
+  await expect(notice(page).locator("summary")).toContainText(
+    "一般搜尋，未套用條件",
+  );
+  await notice(page).locator("summary").click();
+  await expect(notice(page)).toContainText(
+    "下次搜尋沿用：河川水質 · 2022 年 · CSV",
+  );
   await expect(latest(page).locator(".applied-item")).toHaveCount(0);
   await expect(latest(page).locator(".result-group")).toHaveCount(0);
   await expect(latest(page).locator(".unknown")).toHaveCount(0);
-  await expect(notice(page)).toHaveCount(0);
   await expect(latest(page).getByRole("heading", { level: 3 })).toHaveText([
     "資料集 l1↗",
     "資料集 m2↗",
@@ -439,6 +495,9 @@ test("whole years and months read as such, other days stay exact", async ({
   await page.goto("/");
   for (const [start, end, label] of cases) {
     await ask(page, `${start} ${end}`);
+    await expect(answer(page).locator(".message-text")).toHaveText(
+      "這組條件沒有找到資料。可以放寬條件再試。",
+    );
     await expect(latest(page).locator(".applied-item")).toHaveText([label]);
   }
 });

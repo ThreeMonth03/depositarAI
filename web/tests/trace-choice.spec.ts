@@ -164,12 +164,20 @@ const completedReplies = (page: Page) =>
 const choice = (page: Page) =>
   page.getByRole("checkbox", { name: /願意從這次新搜尋開始/ });
 
+const traceDisclosure = (page: Page) => page.locator(".trace-choice > summary");
+const openTrace = (page: Page) =>
+  page.locator(".trace-choice:not([open]) > summary").click();
+
 test("notice precedes the default-off choice and an ordinary session cannot opt in later", async ({
   page,
 }) => {
   const api = await installAPI(page);
   await page.setViewportSize({ width: 320, height: 780 });
   await page.goto("/");
+  await expect(traceDisclosure(page)).toHaveText("自願提供測試紀錄");
+  await expect(choice(page)).toBeHidden();
+  await traceDisclosure(page).focus();
+  await page.keyboard.press("Enter");
   await expect(choice(page)).not.toBeChecked();
   await expect(page.locator(".trace-choice")).toContainText("最長 3 天");
   await expect(page.locator(".trace-choice")).toContainText("提問原文");
@@ -183,9 +191,10 @@ test("notice precedes the default-off choice and an ordinary session cannot opt 
   await submit(page);
   await expect(page.locator(".assistant")).toContainText("合成搜尋回覆");
   expect(api.sessionBodies).toEqual([{}]);
-  await expect(choice(page)).toBeDisabled();
+  await expect(traceDisclosure(page)).toHaveCount(0);
   await expect(page.getByRole("button", { name: /撤回並刪除/ })).toHaveCount(0);
   await page.getByRole("button", { name: "新搜尋" }).click();
+  await openTrace(page);
   await expect(choice(page)).toBeEnabled();
   await expect(choice(page)).not.toBeChecked();
   expect(
@@ -199,8 +208,13 @@ test("consent uses the notice version and withdrawal distinguishes pending from 
   const api = await installAPI(page);
   api.deletion = "pending";
   await page.goto("/");
+  await openTrace(page);
   await choice(page).check();
   await submit(page, "氣候 2024 CSV");
+  await expect(traceDisclosure(page)).toHaveText("已啟用自願測試紀錄");
+  await expect(page.locator(".trace-state")).toBeHidden();
+  await openTrace(page);
+  await expect(page.locator(".trace-state")).toBeVisible();
   await expect(page.locator(".trace-state")).toContainText("已排隊");
   await expect(page.locator(".trace-state")).not.toContainText("已確認保存");
   await submit(page, "改成 2023");
@@ -239,8 +253,10 @@ test("withdrawal remains available in flight and a late turn cannot restore capt
   api.deletion = "pending";
   try {
     await page.goto("/");
+    await openTrace(page);
     await choice(page).check();
     await submit(page);
+    await openTrace(page);
     await expect(
       page.getByRole("button", { name: "撤回並刪除測試紀錄" }),
     ).toBeEnabled();
@@ -264,8 +280,10 @@ test("failed withdrawal pauses new turns until a successful retry", async ({
   const api = await installAPI(page);
   api.failWithdraw = true;
   await page.goto("/");
+  await openTrace(page);
   await choice(page).check();
   await submit(page);
+  await openTrace(page);
   await expect(completedReplies(page)).toHaveCount(1);
   await page.getByRole("button", { name: "撤回並刪除測試紀錄" }).click();
   await expect(page.locator(".trace-error")).toContainText("無法確認撤回");
@@ -286,8 +304,10 @@ test("failed reset keeps the conversation and never claims deletion; pending res
   const api = await installAPI(page);
   api.failDelete = true;
   await page.goto("/");
+  await openTrace(page);
   await choice(page).check();
   await submit(page);
+  await openTrace(page);
   await expect(completedReplies(page)).toHaveCount(1);
   await page.getByRole("button", { name: "新搜尋" }).click();
   await expect(page.locator(".trace-error")).toContainText("無法確認測試紀錄");
@@ -297,6 +317,7 @@ test("failed reset keeps the conversation and never claims deletion; pending res
   api.deletion = "pending";
   await page.getByRole("button", { name: "新搜尋" }).click();
   await expect(page.locator(".message")).toHaveCount(0);
+  await openTrace(page);
   await expect(choice(page)).not.toBeChecked();
   await expect(choice(page)).toBeEnabled();
   await expect(page.locator(".trace-state")).toContainText("仍待刪除");
@@ -317,8 +338,10 @@ test("a late reset response cannot restore traces after account restoration", as
   });
   try {
     await page.goto("/");
+    await openTrace(page);
     await choice(page).check();
     await submit(page);
+    await openTrace(page);
     await expect(completedReplies(page)).toHaveCount(1);
     await page.getByRole("button", { name: "新搜尋" }).click();
     await expect.poll(() => api.deletes).toBe(1);
@@ -327,6 +350,7 @@ test("a late reset response cannot restore traces after account restoration", as
         new PageTransitionEvent("pageshow", { persisted: true }),
       );
     });
+    await openTrace(page);
     await expect(choice(page)).not.toBeChecked();
     release();
     await expect(page.getByRole("button", { name: "新搜尋" })).toBeEnabled();
@@ -342,10 +366,13 @@ test("a new search after deletion starts with capture off", async ({
 }) => {
   const api = await installAPI(page);
   await page.goto("/");
+  await openTrace(page);
   await choice(page).check();
   await submit(page);
+  await openTrace(page);
   await expect(completedReplies(page)).toHaveCount(1);
   await page.getByRole("button", { name: "新搜尋" }).click();
+  await openTrace(page);
   await expect(page.locator(".trace-state")).toContainText("紀錄已刪除");
   await expect(choice(page)).not.toBeChecked();
   await submit(page, "新的搜尋");
@@ -361,8 +388,10 @@ test("upstream error exposes capture degradation without changing the search fai
 }) => {
   const api = await installAPI(page);
   await page.goto("/");
+  await openTrace(page);
   await choice(page).check();
   await submit(page);
+  await openTrace(page);
   await expect(completedReplies(page)).toHaveCount(1);
   api.trace.capture_status = "queue_full";
   api.failTurn = true;
@@ -382,8 +411,10 @@ for (const reason of ["expiry", "account restoration"] as const)
       await page.clock.install({ time: new Date("2026-11-12T12:00:00Z") });
     }
     await page.goto("/");
+    await openTrace(page);
     await choice(page).check();
     await submit(page);
+    await openTrace(page);
     await expect(completedReplies(page)).toHaveCount(1);
     if (reason === "expiry") await page.clock.runFor(5000);
     else
@@ -393,6 +424,7 @@ for (const reason of ["expiry", "account restoration"] as const)
         );
       });
     await expect(page.locator(".message")).toHaveCount(0);
+    await openTrace(page);
     await expect(choice(page)).not.toBeChecked();
   });
 
@@ -403,7 +435,8 @@ test("an unavailable trace policy offers no consent control and keeps ordinary s
   api.available = false;
   await page.goto("/");
   await expect(choice(page)).toHaveCount(0);
-  await expect(page.locator(".trace-unavailable")).toBeVisible();
+  await expect(page.getByText("此搜尋未啟用自願測試紀錄。")).toHaveCount(0);
+  await expect(traceDisclosure(page)).toHaveCount(0);
   await submit(page);
   await expect(completedReplies(page)).toHaveCount(1);
   expect(api.sessionBodies).toEqual([{}]);
@@ -415,8 +448,10 @@ test("authenticated status polling recognizes captured and stops after success",
   const api = await installAPI(page);
   api.getStatuses = ["captured"];
   await page.goto("/");
+  await openTrace(page);
   await choice(page).check();
   await submit(page);
+  await openTrace(page);
   await expect(page.locator(".trace-state")).toContainText("已確認保存");
   await expect(page.locator(".trace-state")).not.toContainText("未能保存");
   expect(api.gets).toEqual(["Bearer synthetic-session-1"]);
@@ -431,8 +466,10 @@ for (const outcome of ["queued", "unavailable", "unknown"] as const)
     if (outcome === "unknown") api.getStatuses = ["unexpected-status"];
     await page.clock.install();
     await page.goto("/");
+    await openTrace(page);
     await choice(page).check();
     await submit(page);
+    await openTrace(page);
     await expect(completedReplies(page)).toHaveCount(1);
     await expect.poll(() => api.gets.length).toBe(outcome === "queued" ? 3 : 1);
     await page.clock.runFor(10000);
@@ -456,8 +493,10 @@ test("a late status poll cannot replace the next turn's degraded capture status"
   });
   try {
     await page.goto("/");
+    await openTrace(page);
     await choice(page).check();
     await submit(page);
+    await openTrace(page);
     await expect.poll(() => api.gets.length).toBe(1);
     api.trace.capture_status = "queue_full";
     await submit(page, "改成 2023");
@@ -483,8 +522,10 @@ for (const action of ["withdraw", "reset", "restore"] as const)
     });
     try {
       await page.goto("/");
+      await openTrace(page);
       await choice(page).check();
       await submit(page);
+      await openTrace(page);
       await expect.poll(() => api.gets.length).toBe(1);
       if (action === "withdraw")
         await page.getByRole("button", { name: "撤回並刪除測試紀錄" }).click();
@@ -496,6 +537,7 @@ for (const action of ["withdraw", "reset", "restore"] as const)
             new PageTransitionEvent("pageshow", { persisted: true }),
           ),
         );
+      if (action !== "withdraw") await openTrace(page);
       await expect(choice(page)).not.toBeChecked();
       release();
       if (action === "restore")

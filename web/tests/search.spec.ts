@@ -7,15 +7,14 @@ async function ask(page: import("@playwright/test").Page, query: string) {
   await expect(page.getByRole("textbox", { name: "搜尋或追問" })).toBeEnabled();
 }
 
-// The applied-conditions group of the newest result. Dates and formats are
-// `.applied-item`s here; `.chips` only carry the topic and unapplied lunar text.
-function applied(page: import("@playwright/test").Page) {
-  return page
-    .locator(".results")
-    .last()
-    .getByRole("group", { name: "本輪搜尋條件" })
-    .locator(".applied-item");
-}
+const latest = (page: import("@playwright/test").Page) =>
+  page.locator(".results").last();
+const conditions = (page: import("@playwright/test").Page) =>
+  latest(page).locator(".conditions");
+const applied = (page: import("@playwright/test").Page) =>
+  conditions(page).locator(".applied-item");
+const caption = (page: import("@playwright/test").Page) =>
+  latest(page).locator(".condition-notice summary");
 
 const overlap = (label: string) => new RegExp(`^資料涵蓋與 ${label}重疊$`);
 // A year filter arrives as the whole-year date range and reads as the year.
@@ -103,10 +102,10 @@ test("depositar AI branding, quieter defaults and discoverable search limitation
   await ask(page, "找 2025 年的氣候資料");
   await expect(page.locator(".unknown").first()).toBeVisible();
   const details = page.locator(".diagnostics").last();
-  await expect(details.getByText(/metadata/)).toBeHidden();
+  await expect(details.getByText(/公開資料集說明/)).toBeHidden();
   await details.getByText("搜尋詳情", { exact: true }).click();
   await expect(
-    details.getByText(/已建入索引的 CSV 欄位與 PDF 文字節錄/),
+    details.getByText(/已收錄的 CSV 欄位與 PDF 文字節錄/),
   ).toBeVisible();
   await page.locator(".usage-notes summary").click();
   await expect(page.locator(".usage-notes")).toContainText("30 分鐘");
@@ -236,17 +235,39 @@ test("mobile layout, rejection and geographic clarification", async ({
   });
   await ask(page, "用 Python 解題");
   await expect(page.locator(".assistant")).toContainText(
-    "不提供一般問答或程式解題",
+    "請描述你想找的公開資料集",
   );
   await expect(page.locator(".result-card")).toHaveCount(0);
   await ask(page, "找附近水質資料");
-  await expect(page.locator(".assistant").last()).toContainText("未啟用座標");
+  await expect(page.locator(".assistant").last()).toContainText(
+    "目前未提供附近或距離篩選",
+  );
   await page.screenshot({ path: "test-results/mobile.png", fullPage: true });
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   ).toBe(true);
+});
+
+test("update-date and numeric questions explain the next step", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await ask(page, "找 2024 年最後更新的水質資料");
+  await expect(page.locator(".assistant .message-text").last()).toHaveText(
+    "日期可依資料涵蓋期間篩選。想查哪段期間？",
+  );
+  await expect(page.locator(".result-card")).toHaveCount(0);
+  await page.getByRole("button", { name: "新搜尋" }).click();
+
+  await ask(page, "全台灣平均降雨量是多少毫米？");
+  const note = latest(page).getByText(
+    "相關資料集可能含有你要的數據，可開啟資料集頁面查閱原始數值。",
+  );
+  await expect(note).toBeHidden();
+  await latest(page).getByText("搜尋詳情", { exact: true }).click();
+  await expect(note).toBeVisible();
 });
 
 test("expired session demands a new search, never silently loses conditions", async ({
@@ -274,14 +295,16 @@ test("short year asks for era; ROC reply resolves the topic and later keeps CSV"
 }) => {
   await page.goto("/");
   await ask(page, "111年的澎湖古蹟資料");
-  await expect(page.locator(".assistant").last()).toContainText("尚未註明紀年");
+  await expect(page.locator(".assistant").last()).toContainText(
+    "是民國還是西元？",
+  );
   await expect(page.getByRole("alert")).toHaveCount(0);
   await expect(page.locator(".result-card")).toHaveCount(0);
   await ask(page, "民國111年");
   await expect(page.locator(".results").last()).toContainText("澎湖古蹟");
-  await expect(
-    page.locator(".results").last().locator(".chips .topic"),
-  ).toHaveText("澎湖古蹟");
+  await expect(latest(page).locator(".search-topic")).toHaveText(
+    "主題：澎湖古蹟",
+  );
   await expect(applied(page).filter({ hasText: /資料涵蓋/ })).toHaveCount(1);
   await expect(
     applied(page).filter({ hasText: wholeYear("2022") }),
@@ -312,17 +335,15 @@ test("a waived time and an excluded place search with visible notices", async ({
   await expect(page.locator(".calendar-note").last()).toContainText(
     "未套用時間條件",
   );
-  await expect(
-    page.locator(".results").last().locator(".chips .topic"),
-  ).toHaveText("氣候");
+  await expect(latest(page).locator(".search-topic")).toBeVisible();
+  await expect(latest(page).locator(".search-topic")).toHaveText("主題：氣候");
   await expect(applied(page).filter({ hasText: /資料涵蓋/ })).toHaveCount(0);
   await ask(page, "除了台北市以外的資料");
+  await expect(caption(page)).toContainText("未套用：排除台北市");
   await expect(page.locator(".calendar-note").last()).toContainText(
-    "未套用地點排除",
+    "結果可能包含這些地點",
   );
-  await expect(
-    page.locator(".results").last().locator(".chips .topic"),
-  ).toHaveText("氣候");
+  await expect(latest(page).locator(".search-topic")).toHaveText("主題：氣候");
 });
 
 test("lunar searches explain unapplied dates; Gregorian correction remains searchable", async ({
@@ -330,15 +351,15 @@ test("lunar searches explain unapplied dates; Gregorian correction remains searc
 }) => {
   await page.goto("/");
   await ask(page, "民國111年農曆正月初一的澎湖古蹟資料");
-  await expect(page.locator(".assistant").last()).toContainText(
-    "未套用日期篩選",
-  );
+  await expect(caption(page)).toHaveCount(1);
+  await expect(caption(page)).toContainText("未套用：");
+  await expect(caption(page)).toContainText("農曆日期");
+  await caption(page).click();
+  await expect(conditions(page).getByText(/未套用農曆日期篩選/)).toBeVisible();
   await expect(page.locator(".results")).toHaveCount(1);
   await expect(page.getByRole("alert")).toHaveCount(0);
   // The lunar date is only text search: no date in the applied conditions.
-  await expect(
-    page.locator(".results").last().locator(".chips .chip:not(.topic)"),
-  ).toContainText("僅文字搜尋");
+  await expect(conditions(page)).toContainText("農曆日期只作文字搜尋");
   await expect(applied(page).filter({ hasText: /資料涵蓋與/ })).toHaveCount(0);
   await expect(applied(page).filter({ hasText: "2022" })).toHaveCount(0);
   await ask(page, "找西元2022年2月1日的澎湖古蹟資料");
@@ -366,9 +387,11 @@ test("lunar range replaces old year, retains format and warning across turns; su
   await expect(page.locator(".results")).toHaveCount(2);
   const count = await page.locator(".results").count();
   await ask(page, "改成農曆2024-01-01到2024-02-01");
-  await expect(page.locator(".assistant").last()).toContainText(
-    "未套用日期篩選",
-  );
+  await expect(caption(page)).toHaveCount(1);
+  await expect(caption(page)).toContainText("已套用：CSV｜未套用：");
+  await expect(caption(page)).toContainText("農曆日期");
+  await caption(page).click();
+  await expect(conditions(page).getByText(/未套用農曆日期篩選/)).toBeVisible();
   await expect(page.locator(".results")).toHaveCount(count + 1);
   // The old 2024 filter is gone; only the CSV filter remains applied.
   await expect(applied(page).filter({ hasText: /資料涵蓋與/ })).toHaveCount(0);
@@ -376,12 +399,12 @@ test("lunar range replaces old year, retains format and warning across turns; su
   await expect(
     applied(page).filter({ hasText: listsFormat("CSV") }),
   ).toHaveCount(1);
-  await expect(
-    page.locator(".results").last().locator(".chips .chip:not(.topic)"),
-  ).toContainText("僅文字搜尋");
+  await expect(conditions(page)).toContainText("農曆日期只作文字搜尋");
   await expect(page.getByRole("alert")).toHaveCount(0);
   await ask(page, "只要 CSV");
-  await expect(page.locator(".results").last()).toContainText("未套用日期篩選");
+  await expect(page.locator(".results").last()).toContainText(
+    "未套用農曆日期篩選",
+  );
   await expect(applied(page).filter({ hasText: /資料涵蓋與/ })).toHaveCount(0);
   await ask(page, "改成2024年");
   await expect(applied(page).filter({ hasText: /資料涵蓋/ })).toHaveCount(1);
@@ -392,7 +415,7 @@ test("lunar range replaces old year, retains format and warning across turns; su
     applied(page).filter({ hasText: listsFormat("CSV") }),
   ).toHaveCount(1);
   await expect(page.locator(".results").last()).not.toContainText(
-    "未套用日期篩選",
+    "未套用農曆日期篩選",
   );
   await page.getByRole("button", { name: "新搜尋" }).click();
   await ask(page, "農曆新年資料集");
@@ -401,7 +424,7 @@ test("lunar range replaces old year, retains format and warning across turns; su
     "不支援農曆",
   );
   await expect(page.locator(".results").last()).not.toContainText(
-    "未套用日期篩選",
+    "未套用農曆日期篩選",
   );
 });
 

@@ -26,18 +26,10 @@ test("says plainly when nothing is relevant, before the collapsed results", asyn
 }) => {
   await page.goto("/");
   await ask(page, "火星探測影像");
-  await expect(lastAnswer(page)).toContainText(
-    "沒有找到和這次描述明顯相關的資料，可以換個說法再試。5 筆關聯較弱的結果預設收合。",
+  const reason = lastAnswer(page).locator(".message-text");
+  await expect(reason).toHaveText(
+    "沒有找到明顯相關的資料。可以換個關鍵字再試。",
   );
-  const notice = results(page).getByRole("note", { name: "相關性說明" });
-  await expect(notice.locator("strong")).toHaveText(
-    "沒有找到和這次描述明顯相關的資料",
-  );
-  await expect(notice).toContainText(
-    "可以換個說法或改用更常見的名稱再試。關聯較弱的結果預設收合在下方。",
-  );
-  // No condition ran, so the suggestion does not mention relaxing one.
-  await expect(notice).not.toContainText("放寬");
   // All five results are returned and ranked, but none is in view.
   const cards = results(page).locator(".result-card");
   await expect(cards).toHaveCount(5);
@@ -47,11 +39,11 @@ test("says plainly when nothing is relevant, before the collapsed results", asyn
   });
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
   await expect(weakRegion(page)).toBeHidden();
-  // The honest notice comes before the button that reveals the results.
-  const order = await results(page)
-    .locator(".relevance-notice, .weak-toggle")
-    .evaluateAll((items) => items.map((item) => item.className));
-  expect(order).toEqual(["relevance-notice", "weak-toggle"]);
+  expect(
+    await lastAnswer(page)
+      .locator(".message-text, .weak-toggle")
+      .evaluateAll((items) => items.map((item) => item.className)),
+  ).toEqual(["message-text", "weak-toggle"]);
 
   await toggle.click();
   await expect(weakRegion(page)).toBeVisible();
@@ -66,12 +58,7 @@ test("collapses weaker results after the relevant ones and labels them when show
 }) => {
   await page.goto("/");
   await ask(page, "颱風路徑");
-  await expect(lastAnswer(page)).toContainText(
-    "找到 2 筆相關資料。另有 3 筆關聯較弱的結果，預設收合。",
-  );
-  await expect(
-    results(page).getByRole("note", { name: "相關性說明" }),
-  ).toHaveCount(0);
+  await expect(lastAnswer(page).locator(".message-text")).toHaveCount(0);
   const visible = results(page).locator(".result-card:visible");
   await expect(visible).toHaveCount(2);
   await expect(visible.locator(".card-rank")).toHaveText(["01", "02"]);
