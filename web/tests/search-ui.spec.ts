@@ -1,8 +1,8 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
-import type { Page, Route } from "@playwright/test";
+import type { Locator, Page, Route } from "@playwright/test";
 import { join } from "node:path";
-import type { Reply } from "../src/api";
+import type { Overview, Reply } from "../src/api";
 import { privateAccess } from "./access-fixture";
 
 const viewports = {
@@ -11,6 +11,22 @@ const viewports = {
 };
 const schemes = ["light", "dark"] as const;
 const title = "臺灣颱風路徑觀測資料";
+const detailsQuery = "颱風路徑 2020–2025 CSV 英文";
+const descriptionQuery = "颱風路徑觀測紀錄";
+const descriptionTitle = "颱風路徑逐時觀測紀錄";
+const longDescription = [
+  "這套資料彙整歷年颱風中心的逐時位置、移動方向與強度變化。每筆觀測包含時間、經緯度及觀測方式，並保留原始紀錄中的缺值註記。",
+  "研究者可依颱風名稱和觀測日期比對不同年份的路徑，或沿著同一條路徑檢查強度變化。資料也收錄登陸前後的觀測紀錄，便於分析移動速度。",
+  "各年度資料附有欄位說明及觀測方法，並記載資料整理時採用的時間基準。跨年度比較時，請參考觀測方法和時間間隔的差異，再決定是否合併各批資料。",
+  "檔案另附範例，說明如何讀取缺值與品質註記。",
+].join("");
+const citationSentences = [
+  {
+    text: "逐時觀測紀錄彙整颱風中心的位置與強度變化，可依颱風名稱和觀測日期比對不同年份的路徑，也能查看登陸前後的移動方向及速度，並比較不同觀測方法記錄的位置差異。",
+    sources: [1, 2],
+  },
+  { text: "各年度均附欄位說明。", sources: [2] },
+];
 const output = "test-results/ui-preview";
 const baseline = process.env.DEPOSITAR_VISUAL_BASE_DIST;
 const textbox = (page: Page) =>
@@ -22,7 +38,7 @@ const explore = (page: Page) =>
     exact: true,
   });
 
-async function syntheticResults(route: Route, withDetails: boolean) {
+async function syntheticResults(route: Route, query: string) {
   const response = await route.fetch();
   const reply: Reply = await response.json();
   const [paths, archive] = reply.result.search!.cards;
@@ -35,7 +51,11 @@ async function syntheticResults(route: Route, withDetails: boolean) {
   archive.snippet =
     "歷年颱風的觀測日期、路徑與登陸地點，附資料來源與欄位說明。";
   reply.result.timing_ms.total = 860;
-  if (withDetails) {
+  if (query === descriptionQuery) {
+    paths.title = descriptionTitle;
+    paths.snippet = longDescription;
+  }
+  if (query === detailsQuery) {
     const time = { start: "2020-01-01", end: "2025-12-31" };
     const formats = { mode: "any" as const, include: ["CSV"], exclude: [] };
     reply.result.state = { ...reply.result.state, time, formats };
@@ -71,15 +91,22 @@ async function previewFixture(page: Page, hold?: Promise<void>) {
         status: 503,
         json: { error: { code: "upstream_unavailable" } },
       });
-    } else if (
-      query === "颱風路徑" ||
-      query === "颱風路徑 2020–2025 CSV 英文"
-    ) {
+    } else if (["颱風路徑", detailsQuery, descriptionQuery].includes(query)) {
       await hold;
-      await syntheticResults(route, query !== "颱風路徑");
+      await syntheticResults(route, query);
     } else {
       await route.continue();
     }
+  });
+}
+
+async function citationFixture(page: Page) {
+  await page.route("**/api/overview", async (route) => {
+    const response = await route.fetch();
+    const reply: { version: number; overview: Overview } =
+      await response.json();
+    reply.overview.sentences = citationSentences;
+    await route.fulfill({ response, json: reply });
   });
 }
 
@@ -124,6 +151,82 @@ async function verifyColorContrast(page: Page) {
     ),
   ).toEqual([]);
   expect(passes.map(({ id }) => id)).toContain("color-contrast");
+}
+
+function luminance(color: string) {
+  const [red, green, blue] = color.match(/\d+/g)!.map((channel) => {
+    const srgb = Number(channel) / 255;
+    return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+}
+
+function contrast(first: string, second: string) {
+  const a = luminance(first);
+  const b = luminance(second);
+  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+}
+
+async function verifyDescriptionContrast(button: Locator, background: string) {
+  const { color, outlineColor } = await button.evaluate((element) => {
+    const style = getComputedStyle(element);
+    return { color: style.color, outlineColor: style.outlineColor };
+  });
+  expect(
+    contrast(color, background),
+    "button text contrast",
+  ).toBeGreaterThanOrEqual(4.5);
+  expect(
+    contrast(outlineColor, background),
+    "focus outline contrast",
+  ).toBeGreaterThanOrEqual(3);
+}
+
+async function verifyCitationLines(page: Page) {
+  const panel = overview(page);
+  await expect(panel.getByRole("link")).toHaveText(["1", "2", "2"]);
+  for (const { text } of citationSentences)
+    await expect(panel).toContainText(text);
+  const orphaned = await panel
+    .locator(".overview-text")
+    .evaluate(async (text) => {
+      await document.fonts.ready;
+      const groups = [...text.querySelectorAll(".overview-citations")];
+      const { width } = text.getBoundingClientRect();
+      const lineHeight = parseFloat(getComputedStyle(text).lineHeight);
+      const misses: { width: number; citation: string | null }[] = [];
+      // Exercise nearby wrap points across fonts while keeping the viewport fixed.
+      try {
+        for (let inset = 0; inset <= 64; inset += 4) {
+          text.style.maxWidth = `${width - inset}px`;
+          for (const group of groups) {
+            const ending = group.previousSibling!;
+            const range = document.createRange();
+            range.setStart(ending, ending.textContent!.length - 2);
+            range.setEndAfter(ending);
+            const badge = group.getBoundingClientRect();
+            const center = (rect: DOMRect) => rect.top + rect.height / 2;
+            const sameLine = [...range.getClientRects()].every(
+              (glyph) =>
+                Math.abs(center(glyph) - center(badge)) < lineHeight / 2,
+            );
+            if (!sameLine) {
+              misses.push({
+                width: width - inset,
+                citation: group.textContent,
+              });
+            }
+          }
+        }
+      } finally {
+        text.style.removeProperty("max-width");
+      }
+      return misses;
+    });
+  expect(
+    orphaned,
+    "citation badges stay on the line with the sentence ending",
+  ).toEqual([]);
 }
 
 async function verifyGlowContrast(page: Page) {
@@ -218,6 +321,25 @@ async function verifyHeader(page: Page, width: number) {
   await expect(page.getByRole("contentinfo")).toHaveCount(0);
   await expect(link).toHaveAttribute("target", "_blank");
   await expect(link).toHaveAttribute("rel", "noopener noreferrer");
+  const linkRadius = await link.evaluate(
+    (element) => getComputedStyle(element).borderRadius,
+  );
+  const exploreBorder = await link.evaluate(
+    (element) => getComputedStyle(element).borderTopColor,
+  );
+  const exploreBackground = await link.evaluate(
+    (element) => getComputedStyle(element).backgroundColor,
+  );
+  await expect(help).toHaveCSS("border-radius", linkRadius);
+  await expect(help).toHaveCSS("border-top-width", "1px");
+  await expect(help).toHaveCSS("border-top-style", "solid");
+  await expect(help).not.toHaveCSS("border-top-color", "rgba(0, 0, 0, 0)");
+  await expect(help).not.toHaveCSS("border-top-color", exploreBorder);
+  await expect(help).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(help).toHaveCSS("font-weight", "400");
+  await expect(link).toHaveCSS("font-weight", "650");
+  await expect(reset).toHaveCSS("font-weight", "650");
+  await expect(reset).not.toHaveCSS("background-color", exploreBackground);
   const [a, b, c] = await Promise.all(
     [link, help, reset].map(async (control) => {
       await expect(control).toBeInViewport({ ratio: 1 });
@@ -446,12 +568,83 @@ for (const [device, viewport] of Object.entries(viewports)) {
       await capture(page, prefix, "error");
     });
 
+    test(`long description disclosure: ${device} ${scheme}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize(viewport);
+      await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
+      await previewFixture(page);
+      await citationFixture(page);
+      await page.goto("/");
+      await search(page, descriptionQuery);
+
+      const heading = page.getByRole("heading", { name: descriptionTitle });
+      const card = page.getByRole("article").filter({ has: heading });
+      const button = card.getByRole("button", { name: /的描述$/ });
+      const excerpt = card.getByText(longDescription, { exact: true });
+      const weak = page.getByRole("button", {
+        name: "顯示 3 筆關聯較弱的結果",
+      });
+      const clipped = () =>
+        excerpt.evaluate(
+          (element) => element.scrollHeight > element.clientHeight,
+        );
+      await expect(button).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+      await expect(button).toHaveCSS("border-top-width", "0px");
+      for (const property of ["color", "font-size", "min-height"]) {
+        const value = await weak.evaluate(
+          (element, property) =>
+            getComputedStyle(element).getPropertyValue(property),
+          property,
+        );
+        await expect(button).toHaveCSS(property, value);
+      }
+      await expect(button).toHaveAttribute("aria-expanded", "false");
+      await expect(button).toHaveText("展開描述");
+      const descriptionId = await button.getAttribute("aria-controls");
+      expect(descriptionId).toBeTruthy();
+      await expect(excerpt).toHaveAttribute("id", descriptionId!);
+      expect(await clipped()).toBe(true);
+      await verifyCitationLines(page);
+      await page.mouse.move(0, 0);
+      const prefix = `after-${device}-${scheme}`;
+      await capture(page, prefix, "description-collapsed");
+
+      await heading.getByRole("link").focus();
+      await page.keyboard.press("Tab");
+      await expect(button).toBeFocused();
+      await expect(button).toHaveCSS("outline-style", "solid");
+      await expect(button).toHaveCSS("outline-width", "2px");
+      const background = await card.evaluate(
+        (element) => getComputedStyle(element).backgroundColor,
+      );
+      await verifyDescriptionContrast(button, background);
+
+      await page.keyboard.press("Enter");
+      await expect(button).toHaveAttribute("aria-expanded", "true");
+      await expect(button).toHaveText("收合描述");
+      await expect(button).toBeFocused();
+      expect(await clipped()).toBe(false);
+      await verifyDescriptionContrast(button, background);
+      await capture(page, prefix, "description-expanded");
+
+      await page.keyboard.press("Space");
+      await expect(button).toHaveAttribute("aria-expanded", "false");
+      await expect(button).toBeFocused();
+      expect(await clipped()).toBe(true);
+      await button.hover();
+      await expect(button).toHaveCSS("text-decoration-line", "underline");
+      await verifyDescriptionContrast(button, background);
+      await button.click();
+      await expect(button).toHaveAttribute("aria-expanded", "true");
+    });
+
     test(`expanded result details: ${device} ${scheme}`, async ({ page }) => {
       await page.setViewportSize(viewport);
       await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
       await previewFixture(page);
       await page.goto("/");
-      await search(page, "颱風路徑 2020–2025 CSV 英文");
+      await search(page, detailsQuery);
       const results = page.locator(".results").last();
       await expect(overview(page).getByRole("link")).toHaveText(["1", "2"]);
       await expect(

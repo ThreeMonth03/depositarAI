@@ -458,23 +458,30 @@ function OverviewPanel({
       {overview.state === "ready" && (
         <>
           <p className="overview-text">
-            {overview.sentences.map((sentence, index) => (
-              <Fragment key={index}>
-                {sentence.text}
-                <span className="overview-citations">
-                  {sentence.sources.map((rank) => (
-                    <a
-                      className="overview-cite"
-                      key={rank}
-                      href={`#${cardAnchor(anchor, rank)}`}
-                      aria-label={`來源：第 ${rank} 筆「${cards[rank - 1]?.title ?? ""}」`}
-                    >
-                      {rank}
-                    </a>
-                  ))}
-                </span>{" "}
-              </Fragment>
-            ))}
+            {overview.sentences.map((sentence, index) => {
+              const text = sentence.text.trimEnd();
+              const ending = text.match(/\S\p{M}*\p{P}*$/u)?.[0] ?? text;
+              return (
+                <Fragment key={index}>
+                  {text.slice(0, text.length - ending.length)}
+                  <span className="overview-citation-tail">
+                    {ending}
+                    <span className="overview-citations">
+                      {sentence.sources.map((rank) => (
+                        <a
+                          className="overview-cite"
+                          key={rank}
+                          href={`#${cardAnchor(anchor, rank)}`}
+                          aria-label={`來源：第 ${rank} 筆「${cards[rank - 1]?.title ?? ""}」`}
+                        >
+                          {rank}
+                        </a>
+                      ))}
+                    </span>
+                  </span>{" "}
+                </Fragment>
+              );
+            })}
           </p>
           {showNote && (
             <p className="overview-note">
@@ -516,6 +523,7 @@ function ResultCard({
   level?: 3 | 4;
 }) {
   const [expanded, setExpanded] = useState(false);
+  const description = useId();
   const Title = level === 4 ? "h4" : "h3";
   const url = safeDatasetUrl(card.url);
   const title = card.title.trim();
@@ -539,13 +547,18 @@ function ResultCard({
           <span className="card-rank">{String(rank).padStart(2, "0")}</span>
         </span>
       </div>
-      <p className={collapsible && !expanded ? "excerpt clamped" : "excerpt"}>
+      <p
+        id={collapsible ? description : undefined}
+        className={collapsible && !expanded ? "excerpt clamped" : "excerpt"}
+      >
         {card.snippet}
       </p>
       {collapsible && (
         <button
-          className="text-button"
+          type="button"
+          className="description-toggle"
           aria-expanded={expanded}
+          aria-controls={description}
           aria-label={`${expanded ? "收合" : "展開"}「${card.title}」的描述`}
           onClick={() => setExpanded(!expanded)}
         >
