@@ -208,6 +208,8 @@ class SessionStoreTests(unittest.TestCase):
             session_store.ensure(self.store, self.docker)
             self.assertEqual(session_store.recorded(self.release), IDENTITY)
             self.docker.call.assert_called_once()
+            command = self.docker.call.call_args.args[0]
+            self.assertEqual(command[command.index("--pull") + 1], "missing")
             password = self.root / session_store.PASSWORD
             inode = password.stat().st_ino
             checkpoint = self.root / "data" / "fixture-aof"

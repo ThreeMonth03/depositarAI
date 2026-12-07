@@ -465,7 +465,7 @@ def _provision(root, fd, compose):
     _verify_aof(fd)
 
 
-def _start(docker, root):
+def _start(docker, root, *, pull_missing):
     docker.call(
         [
             "compose",
@@ -477,7 +477,7 @@ def _start(docker, root):
             "--detach",
             "--no-build",
             "--pull",
-            "missing",
+            "missing" if pull_missing else "never",
             "--wait",
             "--wait-timeout",
             "60",
@@ -527,7 +527,7 @@ def _restart_verified(docker, prepared, sleep):
     return True
 
 
-def _ensure(root, fd, docker):
+def _ensure(root, fd, docker, *, pull_missing):
     if "identity.json" in os.listdir(fd):
         _restart_verified(
             docker, _verified_restart(root, fd, docker), time.sleep
@@ -536,7 +536,7 @@ def _ensure(root, fd, docker):
     compose = _config(root)
     _provision(root, fd, compose)
     if runtime_docker.project_inventory(docker, PROJECT) == ([], set()):
-        _start(docker, root)
+        _start(docker, root, pull_missing=pull_missing)
     rows, network = _observe(docker)
     (row,) = rows
     image = docker.inspect(REDIS_IMAGE)
@@ -551,14 +551,19 @@ def _ensure(root, fd, docker):
     )
 
 
-def ensure(store, docker):
-    """Provision once under the product lock, then keep the same runtime."""
+def ensure(store, docker, *, pull_missing=True):
+    """Provision once under the product lock, then keep the same runtime.
+
+    Set pull_missing to False when the caller has preloaded the pinned image.
+    """
     try:
         fd = private_io.open_child_directory(
             store.fd, DIRECTORY, create=DIRECTORY not in os.listdir(store.fd)
         )
         try:
-            _ensure(store.root / DIRECTORY, fd, docker)
+            _ensure(
+                store.root / DIRECTORY, fd, docker, pull_missing=pull_missing
+            )
         finally:
             os.close(fd)
     except (OSError, ValueError, KeyError, TypeError):
