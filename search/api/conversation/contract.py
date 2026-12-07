@@ -386,9 +386,10 @@ _MULTIPLE_FORMATS = f"{{1,{_MAX_FORMAT_CANDIDATES - 1}}}"
 _FORMAT_LIST = rf"{_FORMAT_ITEM}(?:{_FORMAT_AND}{_FORMAT_ITEM}){_MORE_FORMATS}"
 _FORMAT_CHOICE = rf"\s*+(?:{_OR.pattern})\s*+"
 _REPLACEMENT = r"改成|改[為为]|[換换]成"
+_FORMAT_EDIT_PREFIX = r"(?:格式\s*+)?(?:[請请]\s*+)?"
 _REPLACE_FORMATS = re.compile(
     rf"(?:不要\s*+{_FORMAT_LIST}\s*+(?:,\s*+)?)?"
-    rf"(?:(?:格式\s*+)?(?:{_REPLACEMENT})|(?:change|switch)\s++to)\s*+"
+    rf"(?:{_FORMAT_EDIT_PREFIX}(?:{_REPLACEMENT})|(?:change|switch)\s++to)\s*+"
     r"(?:只要\s*+)?"
     rf"(?:(?P<all>{_FORMAT_LIST})\s*+都要|"
     rf"(?P<any>{_FORMAT_ITEM}(?:{_FORMAT_CHOICE}{_FORMAT_ITEM}){_MORE_FORMATS}|"
@@ -522,7 +523,7 @@ def format_replacement(query):
 
 _DATE_BEFORE_FORMAT = re.compile(
     r"(?:的\s*)?(?:原[圖图]|原始[檔档]|[資资]料(?:集)?|影像|[檔档]案)?\s*"
-    r"[,;]?\s*(?P<edit>(?:格式\s*)?(?:改|[換换]).+)"
+    rf"[,;]?\s*(?P<edit>{_FORMAT_EDIT_PREFIX}(?:改|[換换]).+)"
 )
 _COVERAGE_REQUEST = re.compile(
     r"(?:(?:我)?(?:想|要|請|请|只)?(?:找|查|看)\s*)?"
@@ -532,9 +533,16 @@ _FORMAT_SCOPE = (
     r"(?:(?:[檔档]案|[資资]料)?格式|[檔档]案[類类]型|"
     r"\b(?:formats?|file types?)\b)"
 )
-_KEEP_FILE_GROUP = r"沿用|保留|照[舊旧]|不變|不变|\b(?:keep|retain)\b"
+_KEEP_FILE_GROUP = (
+    r"沿用|保留|照[舊旧]|(?:維持|维持|保持)(?:\s*(?:原[樣样]|不[變变]))?"
+    r"|不[變变]|\b(?:keep|retain)\b"
+)
 _CLEAR_FILE_GROUP = r"不限(?:制)?|取消|清除|移除|解除|\b(?:clear|remove)\b"
-_TIME_SCOPE = r"(?:日[期子]|時間|时间|涵蓋期間|\b(?:dates?|time)\b)"
+_TIME_SCOPE = (
+    r"(?:(?:涵[蓋盖])?(?:日[期子]|時間|时间|年份|年代|期間|期间)"
+    r"|\b(?:dates?|time)\b)"
+)
+_PREVIOUS_GROUP = r"(?:剛才|刚才|剛剛|刚刚|原本|原[來来]|先前|之前)的?"
 _FILE_GROUPS = ("include", "exclude")
 _CONDITION_JOIN = re.compile(
     r"\s*(?:和|跟|與|与|及|以及|、|並且?|并且?|\band\b)\s*", re.I
@@ -547,11 +555,12 @@ def _file_group_command(scope):
     operation = rf"{_KEEP_FILE_GROUP}|{_CLEAR_FILE_GROUP}"
     group = r"(?:包含|[必需]要|required|排除|exclude(?:d)?)"
     return re.compile(
-        rf"\s*(?:(?:這|这)(?:次|回)\s*)?"
-        rf"(?P<before>{operation})?\s*(?:the\s+)?"
+        rf"\s*(?:[請请]\s*)?(?:(?:這|这)(?:次|回)\s*)?"
+        rf"(?P<before>{operation})?\s*(?:the\s+|{_PREVIOUS_GROUP}\s*)?"
         rf"(?P<leading>{group})?\s*{scope}\s*"
         rf"(?(leading)|(?P<trailing>{group})?)"
-        rf"\s*(?:限制|[條条]件|filters?)?\s*(?P<after>{operation})?\s*",
+        rf"\s*(?:限制|[條条]件|filters?)?\s*"
+        rf"(?:(?:都|皆|一律)?\s*(?P<after>{operation}))?\s*",
         re.I,
     )
 
@@ -563,7 +572,7 @@ _GROUP_COMMANDS = {
 }
 _ANY_FILE = {
     field: re.compile(
-        rf"(?:任何\s*{scope}\s*(?:都|也)?可(?:以)?|"
+        rf"(?:(?:任何|各[種种])\s*{scope}\s*(?:都|也)?可(?:以)?|"
         rf"\bany\s+{scope}\s*(?:will do|is fine)?)",
         re.I,
     )
@@ -617,25 +626,31 @@ def _group_target(text):
                     if re.match(r"排除|exclude", group, re.I)
                     else ("include",)
                 )
-            return field, groups, match["before"] or match["after"]
+            verb = match["before"] or match["after"]
+            operation = None
+            if verb:
+                operation = (
+                    "keep"
+                    if re.fullmatch(_KEEP_FILE_GROUP, verb, re.I)
+                    else "clear"
+                )
+            return field, groups, operation
     return None
 
 
 def _clause_group_commands(clause):
-    targets = [_group_target(part) for part in _CONDITION_JOIN.split(clause)]
-    if None in targets:
-        return
-    verbs = {verb for _, _, verb in targets if verb}
-    for field, groups, verb in targets:
-        if not verb and len(verbs) == 1:
-            (verb,) = verbs
-        if verb:
-            op = (
-                "keep"
-                if re.fullmatch(_KEEP_FILE_GROUP, verb, re.I)
-                else ("clear")
-            )
-            yield field, groups, op
+    parts = _CONDITION_JOIN.split(clause)
+    targets = [target for part in parts if (target := _group_target(part))]
+    operations = {op for _, _, op in targets if op}
+    # Share a verb only across a list of recognized condition targets.
+    shared = (
+        next(iter(operations))
+        if len(operations) == 1 and len(targets) == len(parts)
+        else None
+    )
+    for field, groups, operation in targets:
+        if operation or shared:
+            yield field, groups, operation or shared
 
 
 def _group_commands(texts, field):
@@ -669,11 +684,7 @@ def clears_files(query):
     if any(pattern.fullmatch(clause) for pattern in _ANY_FILE.values()):
         return True
     target = _group_target(clause)
-    return bool(
-        target
-        and target[0] in _ANY_FILE
-        and re.fullmatch(_CLEAR_FILE_GROUP, target[2] or "", re.I)
-    )
+    return bool(target and target[0] in _ANY_FILE and target[2] == "clear")
 
 
 def _carried_groups(plan, commands):
@@ -1101,9 +1112,19 @@ _CHOICE_REQUEST = re.compile(
     r"(?P<body>.+?)[,;，；]?\s*+(?:等我|讓我|让我|先讓我|先让我)"
     r"(?:先)?(?:選擇?|选择?|挑)(?:一個|一个|一項|一项)?\s*[.!?。]?$"
 )
-_CHOICE_FORMAT_EDIT = re.compile(rf"(?:格式\s*)?(?:{_REPLACEMENT})\s*", re.I)
+_CHOICE_FORMAT_EDIT = re.compile(
+    rf"{_FORMAT_EDIT_PREFIX}(?:{_REPLACEMENT})\s*", re.I
+)
 _CHOICE_SUBJECT = re.compile(r"[\w \-]{1,120}")
 _CHOICE_SEARCH = re.compile(r"(?:請|请)?(?:改)?(?:找|查|搜尋|搜索)\s*")
+_SUBJECT_FORMAT_CHOICE = re.compile(
+    rf"(?P<head>[^,;，；。!?]+[,;，；])\s*+{_FORMAT_SCOPE}\s*+"
+    r"(?:[請请]\s*+)?(?:先\s*+)?[在從从]\s*+"
+    rf"(?P<first>{_FORMAT_ITEM}){_FORMAT_CHOICE}(?P<second>{_FORMAT_ITEM})"
+    r"\s*+(?:之?[中內内]|[裡里])\s*+(?:先\s*+)?"
+    r"(?:[選选][擇择]?|挑)\s*+一[個个項项種种]\s*+[.!?。]?$",
+    re.I,
+)
 
 
 @dataclass(frozen=True)
@@ -1117,6 +1138,11 @@ class ChoiceReply:
 def _choice_parts(source):
     """Read a literal list in a request that explicitly asks to choose."""
     if not source or not format_parse_within_budget(source):
+        return "", []
+    if match := _SUBJECT_FORMAT_CHOICE.fullmatch(source):
+        head = match["head"]
+        if _stated_choice_topic(head):
+            return head, [match["first"], match["second"]]
         return "", []
     match = _CHOICE_REQUEST.fullmatch(source)
     if match is None:
@@ -1149,6 +1175,8 @@ def resume_choice(request):
     if selected is None:
         return None
     if all(_FORMAT_ITEM_RE.fullmatch(option) for option in options):
+        if len(set().union(*map(stated_formats, options))) != len(options):
+            return None
         return _resume_format_choice(request, head, selected)
     if not (not head or _CHOICE_SEARCH.fullmatch(head)):
         return None
@@ -1170,13 +1198,17 @@ def _resume_format_choice(request, head, selected):
     (name,) = stated_formats(selected)
     if _CHOICE_FORMAT_EDIT.fullmatch(head) and request.state.topic:
         return ChoiceReply(head + selected, request.state.topic, name, True)
+    if topic := _stated_choice_topic(head):
+        return ChoiceReply(head + selected, topic, name)
+    return None
+
+
+def _stated_choice_topic(head):
     search = _CHOICE_SEARCH.match(head)
     if search is None:
         return None
-    topic = head[search.end() :].strip(" ,，").removesuffix("的").strip()
-    if _plain_choice_subject(topic):
-        return ChoiceReply(head + selected, topic, name)
-    return None
+    topic = head[search.end() :].strip(" ,，;；").removesuffix("的").strip()
+    return topic if _plain_choice_subject(topic) else None
 
 
 class ClarificationOptions(StrictModel):

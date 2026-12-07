@@ -1234,8 +1234,6 @@ def _model_plan(output, request, request_id, waived, response):
 def _restates_committed_conditions(request):
     query = without_titles(request.query)
     current = request.state
-    if carries_time(query):
-        return True
     if time_wording(query):
         if not current.time or not (current.time.start and current.time.end):
             return False
@@ -1259,7 +1257,9 @@ def _checked_model_clear(plan, request, waived, response):
         and not waived
         and not cues.grounds_time_clear(request.query, plan.time_clear_text)
     ):
-        if plan.action == "refine" and _restates_committed_conditions(request):
+        if carries_time(request.query) or (
+            plan.action == "refine" and _restates_committed_conditions(request)
+        ):
             return plan.model_copy(
                 update={"time_op": "keep", "time_clear_text": None}
             )

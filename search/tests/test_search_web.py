@@ -25,6 +25,7 @@ from search.api.conversation.contract import (
     MESSAGES,
     TRACE_ONLY,
     BrowserTurnResponse,
+    ClarificationOptions,
     ConditionEditRequest,
     OverviewResponse,
     SearchState,
@@ -667,6 +668,72 @@ class WebHTTPTests(unittest.TestCase):
                 self.assert_pending_subject_choice(
                     backend, reply_text, version
                 )
+
+    def test_named_and_ordinal_answers_resume_an_explicit_format_choice(self):
+        backend = self.use_conversation_engine()
+        for text, previous in (
+            ("PDF", False),
+            ("PDF", True),
+            ("後者", False),
+            ("後者", True),
+            ("第二個", False),
+            ("第二個", True),
+        ):
+            with self.subTest(text=text, previous=previous):
+                if previous:
+                    self.start_reference_session(backend, "CSV")
+                else:
+                    self.token = self.client.post(
+                        "/api/session", json={}, headers={"Origin": ORIGIN}
+                    ).json()["token"]
+                    self.headers["Authorization"] = "Bearer " + self.token
+                self.assert_explicit_format_choice(backend, text, previous)
+
+    def assert_explicit_format_choice(self, backend, text, previous):
+        item = self.store.get(self.token)
+        query = (
+            "查鳥類繫放;檔案格式從 XLSX 還是 PDF 裡挑一種"
+            if previous
+            else "找鳥類繫放,格式先在 XLSX 或 PDF 中選一個"
+        )
+        version = item.version
+        backend.plan = {
+            **PLAN,
+            "action": "clarify",
+            "topic": None,
+            "reason": "missing_topic",
+            "clarification": {"options": ["XLSX", "PDF"]},
+        }
+        self.reference_turn(query, version, "clarification_required")
+        self.assertEqual(query, item.pending)
+        self.assertEqual(["XLSX", "PDF"], item.pending_choice.options)
+
+        backend.plan = {**PLAN, "topic": "鳥類繫放"}
+        before = item.state
+        backend.calls.clear()
+        result = self.reference_turn(
+            text, version + 1, "clarification_required"
+        )
+        self.assertEqual(before, result.state)
+        self.assertNotIn("retrieve", [op for op, *_ in backend.calls])
+        self.assertEqual(query, item.pending)
+        backend.plan = {**PLAN, "topic": "鳥類繫放", "formats": include("PDF")}
+        reply = self.reference_turn(text, version + 2)
+        self.assertEqual("鳥類繫放", reply.state.topic)
+        self.assertIsNone(reply.state.time)
+        self.assertEqual(formats(["PDF"]), reply.state.formats.model_dump())
+        payload = next(p for op, p, _ in backend.calls if op == "retrieve")
+        self.assertEqual("鳥類繫放", payload["query"])
+        self.assertEqual(formats(["PDF"]), payload["conditions"]["formats"])
+        self.assertIsNone(item.pending_choice)
+
+    def test_format_reply_reasks_when_saved_option_order_disagrees(self):
+        backend = self.use_conversation_engine()
+        item = self.store.get(self.token)
+        item.pending = "找飛行路徑,檔案格式從 PDF 或 CSV 裡挑一種"
+        item.pending_choice = ClarificationOptions(options=["CSV", "PDF"])
+        self.assert_reference_clarifies(backend, "PDF", 0, SearchState())
+        self.assertIsNone(self.upstream.calls[-1]["pending"])
 
     def assert_pending_subject_choice(self, backend, reply_text, version):
         backend.plan = {

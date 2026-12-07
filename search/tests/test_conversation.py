@@ -1593,6 +1593,97 @@ class ConversationHTTPTests(unittest.TestCase):
                     previous["formats"], payload["conditions"]["formats"]
                 )
 
+    def test_new_topic_reuses_explicit_coverage_and_file_format(self):
+        years = {"start": "2011-01-01", "end": "2016-12-31"}
+        formats = format_state(["CSV", "JSON"], exclude=["PDF"], mode="all")
+        self.use_model_output(
+            topic="果園病蟲害",
+            time=years,
+            formats=include("CSV", "JSON", exclude=["PDF"], mode="all"),
+        )
+        seed = self.send(
+            query="2011 到 2016 年的果園病蟲害，CSV 和 JSON 都要，排除 PDF"
+        )
+        self.assertEqual("ok", seed.json()["status"], seed.text)
+        previous = seed.json()["state"]
+        self.assertEqual(years, previous["time"])
+        self.assertEqual(formats, previous["formats"])
+        for command in (
+            "年份和格式照舊",
+            "年代與檔案格式維持原樣",
+            "沿用剛才的年份與格式",
+            "留用舊條件，期間及格式都照舊",
+            "維持原本的時間跟資料格式",
+            "原本的年份及原本的格式都沿用",
+            "先前的年代、格式保持不變",
+            "年份照舊並維持原本的格式",
+            "請保留原來的期間以及檔案格式",
+            "沿用原本的檔案格式和涵蓋年份",
+            "保留剛剛的時間，維持原本的格式",
+            "年代照舊、其他事項以及格式維持",
+        ):
+            with self.subTest(command=command):
+                self.backend.calls.clear()
+                self.use_model_output(
+                    topic="候鳥遷徙",
+                    time=years,
+                    formats=include(
+                        "CSV", "JSON", exclude=["PDF"], mode="all"
+                    ),
+                )
+                reply = self.send(
+                    query=f"換成候鳥遷徙，{command}", state=previous
+                ).json()
+                self.assertEqual("ok", reply["status"], reply)
+                payload = next(
+                    p for op, p, _ in self.backend.calls if op == "retrieve"
+                )
+                self.assertEqual("候鳥遷徙", payload["query"])
+                for field, value in (("time", years), ("formats", formats)):
+                    self.assertEqual(value, reply["state"][field])
+                    self.assertEqual(value, payload["conditions"][field])
+
+    def test_explicit_format_edits_with_politeness_or_any_format(self):
+        previous = {
+            "topic": "珊瑚覆蓋",
+            "time": {"start": "2013-01-01", "end": "2017-12-31"},
+            "formats": format_state(["CSV"], exclude=["ZIP"]),
+            "extensions": format_state(["csv"], exclude=["tmp"]),
+        }
+        for query, planned, expected in (
+            (
+                "格式請改為「PDF」",
+                include("PDF"),
+                format_state(["PDF"], exclude=["ZIP"]),
+            ),
+            (
+                "格式请换成『PDF』",
+                "keep",
+                format_state(["PDF"], exclude=["ZIP"]),
+            ),
+            ("找珊瑚覆蓋，各種檔案格式都可以", "keep", None),
+            ("找珊瑚覆蓋，各种格式都可", "clear", None),
+            ("找書名《格式請改為 PDF》", "keep", previous["formats"]),
+            ("找書名《各種檔案格式都可以》", "keep", previous["formats"]),
+        ):
+            with self.subTest(query=query):
+                self.backend.calls.clear()
+                self.use_model_output(
+                    action="refine", topic=None, formats=planned
+                )
+                reply = self.send(query=query, state=previous).json()
+                self.assertEqual("ok", reply["status"], reply)
+                payload = next(
+                    p for op, p, _ in self.backend.calls if op == "retrieve"
+                )
+                for field, value in (
+                    ("time", previous["time"]),
+                    ("extensions", previous["extensions"]),
+                    ("formats", expected),
+                ):
+                    self.assertEqual(value, reply["state"][field])
+                    self.assertEqual(value, payload["conditions"].get(field))
+
     def test_restatement_keeps_the_committed_conditions(self):
         previous = {
             "topic": "水閘檢修",
