@@ -3,8 +3,11 @@
 from search.catalog.query import normalize_query
 
 import asyncio
+from collections import OrderedDict
 import contextvars
 from datetime import date
+import hashlib
+from pathlib import Path
 import re
 import time
 import unicodedata
@@ -15,12 +18,18 @@ from search.planning.predicates import combine, validate_conditions
 from search.reranker.contract import (
     LOCK_WAIT_S,
     MAX_CANDIDATES,
+    MODEL_ID,
+    MODEL_REVISION,
     RELEVANCE_FLOOR,
     REQUEST_DEADLINE_S,
     passage,
     validate_ranking,
+    validate_request,
 )
 from search.eligibility import EligibilityError
+from search.request_policy import (
+    runtime_request_policy_sha256,
+)
 from ..shared.admission import PLAIN_SEARCH_SLOTS, Busy, Slots
 from ..shared.backend import BackendBusy, BackendFailure, BackendTimeout
 from ..shared.catalog import withdrawals
@@ -37,6 +46,7 @@ _OTHER = re.compile("[A-Za-z]+|[\u3040-\u30ff\uac00-\ud7af]")
 
 # Pauses before asking the shared reranker again after it answered busy.
 RERANK_BUSY_PAUSES_S = (0.25, 0.5, 1.0)
+RERANK_SCORE_CACHE_SIZE = 2048
 
 
 def _chinese(text):
@@ -230,11 +240,28 @@ def _checked_condition_states(response, ids, conditions, manifest_sha256):
     return states, parts
 
 
+def without_withdrawn(found, withdrawn):
+    if not withdrawn:
+        return found
+    return ValidatedSearch(
+        tuple(row for row in found.rows if row["dataset_id"] not in withdrawn),
+        found.query_sha256,
+    )
+
+
+def eligibility_unavailable(result):
+    result.update(status="unavailable", warnings=["eligibility_unavailable"])
+
+
 class RetrievalEngine:
     def __init__(self, backend, settings):
         self.backend, self.settings = backend, settings
         self.retrieval_slots = Slots(2)
         self.rerank_slots = Slots(1)
+        self.score_cache = OrderedDict()
+        self.score_revocations = OrderedDict()
+        self.score_revoked_until = 0
+        self.reranker_scores = None
         # Separate, so plain searches never take an admitted turn's room.
         self.plain_slots = Slots(PLAIN_SEARCH_SLOTS)
 
@@ -317,7 +344,138 @@ class RetrievalEngine:
         result["filter_scope"] = "index_prefilter"
         return found
 
-    async def rerank_candidates(self, request, result, found, call):
+    async def _verify_eligible(self, result, found, call):
+        found = await self.verify_conditions(result, found, call)
+        filtered = without_withdrawn(found, withdrawals(self.settings).ids)
+        return filtered, len(filtered.rows) != len(found.rows)
+
+    def _confirm_eligible(self, found, changed, rerank_status):
+        if changed and rerank_status == "fallback":
+            raise EligibilityError(
+                "ranking unavailable after withdrawal change"
+            )
+        if not withdrawals(self.settings).ids.isdisjoint(
+            row["dataset_id"] for row in found.rows
+        ):
+            raise EligibilityError("withdrawals changed during ranking")
+
+    def _score_session_active(self, session):
+        return (
+            session is not None
+            and session.seconds_left() > 0
+            and session.key not in self.score_revocations
+            and asyncio.get_running_loop().time() >= self.score_revoked_until
+        )
+
+    def forget_scores(self, session):
+        """Purge cached scores and fence any ranking already in flight."""
+        for key in list(self.score_cache):
+            if key[0] == session.key:
+                self.score_cache.pop(key)[1].cancel()
+        seconds = session.seconds_left()
+        if seconds <= 0 or session.key in self.score_revocations:
+            return
+        loop = asyncio.get_running_loop()
+        self.score_revocations[session.key] = loop.call_later(
+            seconds, self.score_revocations.pop, session.key, None
+        )
+        if len(self.score_revocations) > RERANK_SCORE_CACHE_SIZE:
+            # Preserve revoked keys' protection even under reset churn.
+            _, timer = self.score_revocations.popitem(last=False)
+            self.score_revoked_until = max(
+                self.score_revoked_until, timer.when()
+            )
+            timer.cancel()
+
+    def _remember_scores(self, session, learned):
+        if not learned or not self._score_session_active(session):
+            return
+        loop = asyncio.get_running_loop()
+        for key, score in learned.items():
+            previous = self.score_cache.pop(key, None)
+            if previous is not None:
+                previous[1].cancel()
+            timer = loop.call_later(
+                session.seconds_left(), self.score_cache.pop, key, None
+            )
+            self.score_cache[key] = score, timer
+        while len(self.score_cache) > RERANK_SCORE_CACHE_SIZE:
+            _, (_, timer) = self.score_cache.popitem(last=False)
+            timer.cancel()
+
+    def _score_cache_identity(self, session):
+        if not self._score_session_active(session):
+            return None
+        policy = runtime_request_policy_sha256(
+            Path(__file__).resolve().parents[3]
+        )
+        if policy is None:
+            return None
+        return (
+            session.key,
+            policy,
+            self.settings.manifest_sha256,
+            MODEL_ID,
+            MODEL_REVISION,
+        )
+
+    async def _rank_group(self, payload, rank, learned, identity, reuse):
+        if identity is None:
+            return await rank(payload)
+        # The model scores one passage at a time. The complete input to a
+        # score is the exact rank query and projected passage, regardless
+        # of the current batch, retrieval order or filter.
+        text, passages = validate_request(payload)
+        prefix = text.encode() + b"\0"
+        keys = [
+            (*identity, hashlib.sha256(prefix + value.encode()).digest())
+            for value in passages
+        ]
+        scores, missing = self._cached_scores(keys, reuse)
+        if missing:
+            order, fresh = await rank(
+                {"query": text, "passages": [passages[i] for i in missing]}
+            )
+            if fresh is None:
+                if len(missing) == len(keys):
+                    return order, None
+                raise ValueError("reranker omitted scores for a partial group")
+            for i, score in zip(missing, fresh, strict=True):
+                scores[i] = learned[keys[i]] = score
+        return sorted(
+            range(len(scores)), key=lambda i: (-scores[i], i)
+        ), scores
+
+    def _cached_scores(self, keys, reuse):
+        scores = [None] * len(keys)
+        if reuse and self.reranker_scores is True:
+            for i, key in enumerate(keys):
+                hit = self.score_cache.get(key)
+                if hit is not None:
+                    scores[i] = hit[0]
+                    self.score_cache.move_to_end(key)
+        return scores, [i for i, score in enumerate(scores) if score is None]
+
+    async def _rank_groups(
+        self, request, rows, rank, remaining, identity, reuse
+    ):
+        parts, learned = [], {}
+        for text, group in ranking_calls(ranking_queries(request, rows)):
+            remaining()
+            payload = {
+                "query": text,
+                "passages": [passage(rows[i]) for i in group],
+            }
+            order, scores = await self._rank_group(
+                payload, rank, learned, identity, reuse
+            )
+            parts.append((group, order, scores))
+        remaining()
+        return parts, learned
+
+    async def rerank_candidates(
+        self, request, result, found, call, deadline, session
+    ):
         """Rerank verified candidates, retaining their order on failure.
 
         Rows ranked with different query texts (see ranking_queries) are
@@ -331,29 +489,36 @@ class RetrievalEngine:
             return found
         result["rerank_status"] = "fallback"
         try:
-            texts, parts = ranking_queries(request, found.rows), []
             async with self.rerank_slots.claim():
-                clock, spent = time.monotonic(), 0.0
-                # Each call has one query text and its own rows.
-                for text, group in ranking_calls(texts):
-                    if spent >= REQUEST_DEADLINE_S:
+                identity = self._score_cache_identity(session)
+                clock = time.monotonic()
+                ranking_deadline = min(clock + REQUEST_DEADLINE_S, deadline)
+
+                def remaining():
+                    left = ranking_deadline - time.monotonic()
+                    if left <= 0:
                         raise BackendTimeout("rerank deadline")
-                    payload = {
-                        "query": text,
-                        "passages": [passage(found.rows[i]) for i in group],
-                    }
-                    ranked = await rank_when_free(
-                        lambda left: call("rerank", payload, left),
-                        REQUEST_DEADLINE_S - spent,
+                    return left
+
+                async def rank(payload):
+                    value = await rank_when_free(
+                        lambda left: call("rerank", payload, left), remaining()
                     )
-                    order, scores = validate_ranking(ranked, len(group))
-                    parts.append((group, order, scores))
-                    spent = time.monotonic() - clock
-                # Each call records only its own time.
+                    order, scores = validate_ranking(
+                        value, len(payload["passages"])
+                    )
+                    self.reranker_scores = scores is not None
+                    return order, scores
+
+                reuse = self.reranker_scores is True
+                parts, learned = await self._rank_groups(
+                    request, found.rows, rank, remaining, identity, reuse
+                )
                 result["timing_ms"]["rerank"] = round(
                     (time.monotonic() - clock) * 1000, 3
                 )
-            order, scores = merged_ranking(parts, len(found.rows))
+                order, scores = merged_ranking(parts, len(found.rows))
+                self._remember_scores(session, learned)
             if scores is not None:
                 result["_scores"] = {
                     found.rows[i]["dataset_id"]: score
@@ -386,6 +551,7 @@ class RetrievalEngine:
         found = ValidatedSearch(
             found.rows[: self.candidate_limit(request)], found.query_sha256
         )
+        result["candidate_count"] = len(found.rows)
         states = result.get("_condition_states")
         counts = result["condition_counts"]
         for row in found.rows:
@@ -397,23 +563,6 @@ class RetrievalEngine:
             # First, as when conditions were counted before ranking.
             result["warnings"].insert(0, "unknown_condition_results_retained")
         return found
-
-    def without_withdrawn(self, found):
-        """Recheck retrieved candidates against the list read again now,
-        before conditions and reranking, so no card, excerpt, overview or
-        browser export includes a dataset withdrawn during the request.
-
-        :raises EligibilityError: when the withdrawal list cannot be read.
-        """
-        withdrawn = withdrawals(self.settings).ids
-        if not withdrawn:
-            return found
-        return ValidatedSearch(
-            tuple(
-                row for row in found.rows if row["dataset_id"] not in withdrawn
-            ),
-            found.query_sha256,
-        )
 
     async def plain_search(self, request, request_id):
         """Search with only the CPU index and embedding services.
@@ -429,12 +578,13 @@ class RetrievalEngine:
         finally:
             _PLAIN.reset(token)
 
-    async def search(self, request, request_id):
+    async def search(self, request, request_id, session=None):
         """Retrieve, check and rank candidates for verified conditions.
 
         :raises Busy: when no retrieval slot is free; nothing ran.
         """
         start = time.monotonic()
+        deadline = start + 120
         result = {
             "api_version": "1-draft",
             "request_id": request_id,
@@ -468,7 +618,7 @@ class RetrievalEngine:
         async def call(stage, payload, timeout):
             clock = time.monotonic()
             try:
-                remaining = 120 - (clock - start)
+                remaining = deadline - clock
                 if remaining <= 0:
                     raise BackendTimeout("request deadline exhausted")
                 return await self.backend.call(
@@ -492,9 +642,9 @@ class RetrievalEngine:
         slots = self.plain_slots if _PLAIN.get() else self.retrieval_slots
         try:
             async with slots.claim():
-                found = self.without_withdrawn(
-                    await self.retrieve_candidates(request, result, call)
-                )
+                found = await self.retrieve_candidates(request, result, call)
+                checked = withdrawals(self.settings)
+                found = without_withdrawn(found, checked.ids)
         except Busy:
             raise
         except (BackendFailure, ValueError, TypeError, KeyError) as error:
@@ -506,18 +656,31 @@ class RetrievalEngine:
             )
             result.update(status="unavailable", warnings=[warning])
             return finish()
-        # The candidates kept after ranking (see kept_candidates).
-        result["candidate_count"] = min(
-            len(found.rows), self.candidate_limit(request)
-        )
         try:
-            found = await self.verify_conditions(result, found, call)
+            found, changed = await self._verify_eligible(result, found, call)
+        except EligibilityError:
+            eligibility_unavailable(result)
+            return finish()
         except (BackendFailure, ValueError, TypeError, KeyError):
             result.update(status="unavailable")
             result["warnings"].append("condition_filter_unavailable")
             return finish()
-        found = await self.rerank_candidates(request, result, found, call)
+        if changed:
+            # Score the filtered group afresh after losing a candidate.
+            session = None
+        found = await self.rerank_candidates(
+            request, result, found, call, deadline, session
+        )
+        try:
+            self._confirm_eligible(found, changed, result["rerank_status"])
+        except EligibilityError:
+            eligibility_unavailable(result)
+            return finish()
         found = self.kept_candidates(request, result, found)
+        self.render_cards(request, result, found)
+        return finish()
+
+    def render_cards(self, request, result, found):
         states = result.get("_condition_states", {})
         relevant = result.get("_relevant")
 
@@ -539,7 +702,6 @@ class RetrievalEngine:
         self.label_cards(
             result, ValidatedSearch(tuple(rows), found.query_sha256)
         )
-        return finish()
 
     @staticmethod
     def label_cards(result, found):

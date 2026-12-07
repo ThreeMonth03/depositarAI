@@ -54,6 +54,7 @@ async def admitted_turn(
     *,
     client=None,
     network=None,
+    score_session=None,
 ):
     started, result, reason = time.monotonic(), None, "upstream_unavailable"
     snapshot, response = None, None
@@ -69,7 +70,7 @@ async def admitted_turn(
             snapshot = trace.begin(session, data)
         except Exception:
             trace.gap(session, "projection_invalid")
-        result = await upstream.turn(data, client, network)
+        result = await upstream.turn(data, client, network, score_session)
         if result.status == "unavailable":
             reason = "result_unavailable"
             response = problem(503, "upstream_unavailable")

@@ -190,6 +190,9 @@ class ProductRestoreTests(unittest.TestCase):
     def _source_fixture(self):
         files = {
             "README.md": b"Historical committed source fixture.\n",
+            "search/serialization.py": (
+                ROOT / "search/serialization.py"
+            ).read_bytes(),
             "search/operations/deployment/source_bundle.py": (
                 HISTORICAL_SOURCE.encode()
             ),

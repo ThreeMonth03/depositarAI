@@ -46,7 +46,7 @@ class OverviewUpstream(FakeUpstream):
             revision="b" * 40,
         )
 
-    async def turn(self, payload, _client=None, _network=None):
+    async def turn(self, payload, _client=None, _network=None, _session=None):
         self.calls.append(payload)
         return self.result
 

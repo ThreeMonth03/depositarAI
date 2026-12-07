@@ -103,6 +103,31 @@ reranker，排序以有上限的等待與重問排隊，見
 增加 API worker 不會擴大同一條隊伍，而是另開一條互不知道的隊伍，並可能讓 GPU 同時處理
 多輪搜尋；容量要靠量測後調整上述常數，不靠增加 worker。
 
+## 每輪延遲
+
+API 的 `timing_ms` 先以 `queue` 記錄入列到開始執行的等待時間，`total` 為取得名額後
+到產生回覆的時間。進入模型流程的回合依序通過 `scope`、`conversation_plan`，確認主題後才視需要
+執行 `conversation_translate`。翻譯與規劃共用同一個模型槽。檢索接著用主題及已驗證的
+跨語言詞召回候選（`search_retrieve`），套用條件時先比對封存的欄位值
+（`search_condition_states`），再排序（`search_rerank`）。
+
+每個 API process 的 LRU 最多保存 2,048 個已驗證排序分數，以網站驗證過的 session
+分區。快取鍵綁定執行期驗證的請求策略指紋、catalog manifest、排序模型與版本、完整
+排序查詢及實際送進模型的候選段落。細化條件會重新召回並驗證候選。同一 session
+可在排序器確認支援分數時只計算缺少的段落。排序仍使用原有名額，各批與忙碌重試
+共用 8 秒期限。
+
+比較版本時，保持相同題組、順序、快取起始狀態與 release 並存條件。逐輪資料取自網站
+`POST /api/turn` 的 JSON 回覆，從 `result.timing_ms` 讀各階段時間，並保留同輪
+`result.search.rerank_status` 與 `result.search.warnings`。分開記錄首次查詢與細化查詢，
+各階段報告 p50、p95、樣本數與缺值數。有排序計時的回合，將
+`result.timing_ms.search_rerank` 按 `rerank_status` 分組後算 p50、p95。
+`applied` 包含快取查找與各批排序。`fallback` 可能只留下最後一次排序呼叫的時間。
+保留 `disabled`、`not_run` 及沒有搜尋結果的回合狀態。容量腳本的
+`server_stage_median_ms` 是彙總的階段中位數，正式的分組 p50／p95 需使用逐輪回覆。
+`search_total` 已包含檢索、條件驗證與排序，勿與這些階段相加。兩個 release 並存時，
+另記 `rerank_timeout` 警告的輪數、比例與分母。
+
 ## 量測
 
 [`scripts/measure_search_capacity.py`](../../scripts/measure_search_capacity.py) 透過網站 HTTP

@@ -16,8 +16,12 @@ from ..shared.config import CONVERSATION_CONTRACT_VERSION, Settings
 from ..shared.admission import (
     CLIENT_HEADER,
     NETWORK_HEADER,
+    SESSION_EXPIRY_HEADER,
+    SESSION_HEADER,
+    SESSION_TTL_SECONDS,
     Busy,
     FairQueue,
+    ScoreSession,
     Slots,
 )
 from ..shared.backend import BackendFailure
@@ -34,19 +38,34 @@ def error_response(status, request_id, retry_after=2):
     return Response(data, status=status, headers=headers)
 
 
+def score_session(request, key) -> ScoreSession | None:
+    expiry = request.headers.get(SESSION_EXPIRY_HEADER)
+    if expiry is None:
+        return None
+    if key is None or re.fullmatch(r"[0-9]{1,13}", expiry) is None:
+        raise ValueError("invalid session expiry")
+    session = ScoreSession(key, int(expiry))
+    # A small wall-clock difference can exist across an authenticated hop.
+    if 0 < session.seconds_left() <= SESSION_TTL_SECONDS + 5:
+        return session
+    return None
+
+
 def admission_keys(request):
-    """Return the caller's opaque client and network keys, None if absent.
+    """Return the caller's opaque client, network and session keys.
 
     Only the website sets them, over the authenticated service channel; a
-    browser cannot reach this API. A direct call may omit both.
+    browser cannot reach this API. A direct call may omit them.
     """
     keys = tuple(
-        request.headers.get(name) for name in (CLIENT_HEADER, NETWORK_HEADER)
+        request.headers.get(name)
+        for name in (CLIENT_HEADER, NETWORK_HEADER, SESSION_HEADER)
     )
     for value in keys:
         if value is not None and re.fullmatch(r"[0-9a-f]{64}", value) is None:
             raise ValueError("invalid admission key")
-    return keys
+    client, network, session = keys
+    return client, network, score_session(request, session)
 
 
 class PrivateView(APIView):
@@ -145,6 +164,20 @@ class Turn(SlotSearch):
         return await self.engine.turn(payload, request_id, *keys)
 
 
+class SessionScores(PrivateView):
+    http_method_names = ["delete"]
+    engine = None
+
+    async def delete(self, request):
+        try:
+            _, _, session = admission_keys(request)
+        except ValueError:
+            return error_response(400, request.scope["state"]["request_id"])
+        if session is not None:
+            self.engine.forget_scores(session)
+        return Response(status=204)
+
+
 class Overview(SlotSearch):
     request_model = OverviewRequest
 
@@ -175,6 +208,10 @@ def create_app(settings=None, backend=None, queue=None):
             path("v1/version", Version.as_view(service_settings=settings)),
             path("readyz", Ready.as_view(readiness=readiness)),
             path("v1/turn", Turn.as_view(engine=engine)),
+            path(
+                "v1/session-scores",
+                SessionScores.as_view(engine=engine.search),
+            ),
             path("v1/overview", Overview.as_view(engine=overviews)),
             re_path(r"^", missing_endpoint),
         ]

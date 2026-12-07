@@ -19,7 +19,7 @@ from search.operations import state
 from search.operations.catalog import execution
 from search.operations.deployment import source_bundle
 from search.operations.deployment.candidate import controller as candidate
-from search.operations.deployment.candidate import policy
+from search import request_policy as policy
 from search.operations.deployment.provider import authority, runtime
 from search.operations.deployment.transition import backend, contract, journal
 from search.operations.shared import private_io, source_identity

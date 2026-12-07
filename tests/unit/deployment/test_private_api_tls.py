@@ -454,6 +454,8 @@ class PrivateApiTlsTests(unittest.TestCase):
         for text in (outer, inner):
             self.assertIn("$request_method != GET", text)
             self.assertIn("$request_method != POST", text)
+            score_route = text.split("location = /v1/session-scores {", 1)[1]
+            self.assertIn("$request_method != DELETE", score_route)
             self.assertIn("$request_uri !=", text)
             self.assertIn("proxy_next_upstream off", text)
             self.assertNotIn("Authorization", text)

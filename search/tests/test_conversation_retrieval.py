@@ -5,17 +5,25 @@ shape.
 from copy import deepcopy
 from pathlib import Path
 import tempfile
+from types import SimpleNamespace
 import unittest
+import time
+from unittest.mock import patch
 
 from search import eligibility
+from search.api.conversation.contract import TurnRequest
+from search.api.conversation.engine import ConversationEngine
 from search.api.shared import catalog
-from search.api.shared.backend import BackendFailure
+from search.api.shared.admission import SESSION_EXPIRY_HEADER, ScoreSession
+from search.api.shared.backend import BackendFailure, BackendTimeout
+from search.api.shared.config import Settings
 from search.planning.conditions import classify_parts
 from search.planning.predicates import combine, project
 from search.api.retrieval.schemas import RetrievalResponse
 from search.reranker.contract import (
     MODEL_REVISION,
     RELEVANCE_FLOOR,
+    passage,
     rank_scores,
 )
 from search.tests.fixtures import (
@@ -31,7 +39,204 @@ from search.tests.fixtures import (
 )
 
 
+class ConversationRankingLatencyTests(unittest.IsolatedAsyncioTestCase):
+    async def simulate_turns(self, cache_size):
+        clock = [0.0]
+        fake_time = SimpleNamespace(monotonic=lambda: clock[0])
+        delays = {
+            "scope": 1.3,
+            "conversation_plan": 3.9,
+            "conversation_translate": 2.9,
+            "retrieve": 1.5,
+            "condition_states": 0.005,
+        }
+        backend = ConversationFixture()
+        backend.english = {"topic_en": ["climate", "climatology"]}
+        rows = report("氣候", count=7)["results"]
+        scores = {}
+        for i, (row, score) in enumerate(
+            zip(rows, [1, 1, -3, -2, 3, -4, 2], strict=True)
+        ):
+            text = "氣候"
+            if i % 2 == 0:
+                row.update(
+                    title=f"Climate data {i}",
+                    tags=["climate"],
+                    notes="Monthly climate observations.",
+                )
+                text = "climate"
+            scores[text, passage(row)] = score
+        original = backend.call
+
+        async def call(operation, payload, timeout):
+            value = await original(operation, payload, timeout)
+            if operation == "rerank":
+                clock[0] += 0.8 * len(payload["passages"])
+                return rank_scores(
+                    [scores[payload["query"], p] for p in payload["passages"]]
+                )
+            clock[0] += delays[operation]
+            return value
+
+        backend.call = call
+        settings = Settings(
+            "a" * 40, "b" * 64, Path("catalog"), Path("key"), True
+        )
+        engine = ConversationEngine(settings, backend)
+        expiry = int(time.time() * 1000) + 60_000
+        backend.retrieval = report("氣候")
+        backend.retrieval["results"] = deepcopy(rows[:6])
+        with (
+            patch("search.api.conversation.engine.time", fake_time),
+            patch("search.api.retrieval.engine.time", fake_time),
+            patch(
+                "search.api.retrieval.engine.RERANK_SCORE_CACHE_SIZE",
+                cache_size,
+                create=True,
+            ),
+        ):
+            first = await engine.turn(
+                TurnRequest(query="找氣候資料", top_k=6),
+                "first",
+                session=ScoreSession("d" * 64, expiry),
+            )
+            backend.calls.clear()
+            backend.plan.update(
+                action="refine", topic=None, formats=include("CSV")
+            )
+            backend.retrieval = report(
+                "氣候", conditions={"formats": formats(["CSV"])}
+            )
+            backend.retrieval["results"] = deepcopy(
+                [rows[i] for i in (2, 1, 0, 6, 4, 5)]
+            )
+            for i, row in enumerate(backend.retrieval["results"], 1):
+                row["rank_fusion_score"] = 1.0 / i
+            refined = await engine.turn(
+                TurnRequest(query="只要 CSV", state=first.state, top_k=6),
+                "refined",
+                session=ScoreSession("d" * 64, expiry),
+            )
+        return first, refined, backend.calls
+
+    async def test_refinement_scores_only_new_passages_with_same_results(self):
+        cold, before, old_calls = await self.simulate_turns(0)
+        warmup, after, new_calls = await self.simulate_turns(2048)
+
+        def evidence(turn):
+            return turn.model_dump(
+                exclude={"timing_ms": True, "search": {"timing_ms"}}
+            )
+
+        self.assertEqual(evidence(cold), evidence(warmup))
+        self.assertEqual(evidence(before), evidence(after))
+        self.assertEqual("ok", after.status)
+        self.assertEqual(6, after.search.candidate_count)
+        self.assertEqual(4, after.search.relevant_count)
+        self.assertEqual(
+            [IDS[i] for i in (4, 6, 1, 0, 5, 2)],
+            [card.dataset_id for card in after.search.cards],
+        )
+        for calls in (old_calls, new_calls):
+            candidates = next(
+                p for op, p, _ in calls if op == "condition_states"
+            )
+            self.assertEqual(
+                [IDS[i] for i in (2, 1, 0, 6, 4, 5)], candidates["ids"]
+            )
+        self.assertEqual(14400, cold.timing_ms["total"])
+        self.assertEqual(14400, warmup.timing_ms["total"])
+        self.assertEqual(11505, before.timing_ms["total"])
+        self.assertEqual(4800, before.timing_ms["search_rerank"])
+        self.assertEqual(7505, after.timing_ms["total"])
+        self.assertEqual(800, after.timing_ms["search_rerank"])
+        self.assertEqual(
+            [("climate", 1)],
+            [
+                (p["query"], len(p["passages"]))
+                for op, p, _ in new_calls
+                if op == "rerank"
+            ],
+        )
+
+
 class ConversationRetrievalTests(unittest.TestCase):
+    def test_authenticated_reset_purges_only_its_sessions_scores(self):
+        backend = ConversationFixture()
+        fixture = ConversationHTTPFixture(self, backend)
+        original = backend.call
+        timeout = False
+
+        async def call(operation, payload, seconds):
+            if operation != "rerank":
+                return await original(operation, payload, seconds)
+            if timeout:
+                raise BackendTimeout("fake reranker stalled")
+            return rank_scores([2.0] * len(payload["passages"]))
+
+        backend.call = call
+        fixture.headers[SESSION_EXPIRY_HEADER] = str(
+            int(time.time() * 1000) + 60_000
+        )
+        for key in ("b" * 64, "c" * 64):
+            fixture.headers["X-Depositar-Session"] = key
+            warm = fixture.turn().json()["search"]
+            self.assertEqual("applied", warm["rerank_status"])
+
+        path = "/v1/session-scores"
+        headers = {**fixture.headers, "Authorization": "Bearer invalid"}
+        self.assertEqual(
+            401, fixture.client.delete(path, headers=headers).status_code
+        )
+        timeout = True
+        self.assertEqual(
+            "applied", fixture.turn().json()["search"]["rerank_status"]
+        )
+        cleared = fixture.client.delete(path, headers=fixture.headers)
+        self.assertEqual(204, cleared.status_code, cleared.text)
+        self.assertIn(
+            "rerank_timeout", fixture.turn().json()["search"]["warnings"]
+        )
+        fixture.headers["X-Depositar-Session"] = "b" * 64
+        self.assertEqual(
+            "applied", fixture.turn().json()["search"]["rerank_status"]
+        )
+
+    def test_a_warm_session_cannot_change_another_sessions_timeout(self):
+        backend = ConversationFixture()
+        fixture = ConversationHTTPFixture(self, backend)
+        original = backend.call
+        timeout = False
+
+        async def call(operation, payload, seconds):
+            if operation == "rerank":
+                if timeout:
+                    raise BackendTimeout("fake reranker stalled")
+                return rank_scores(list(range(len(payload["passages"]))))
+            return await original(operation, payload, seconds)
+
+        backend.call = call
+        fixture.headers["X-Depositar-Client"] = "a" * 64
+        fixture.headers["X-Depositar-Session"] = "b" * 64
+        fixture.headers[SESSION_EXPIRY_HEADER] = str(
+            int(time.time() * 1000) + 60_000
+        )
+        warm = fixture.turn().json()["search"]
+        self.assertEqual("applied", warm["rerank_status"])
+        timeout = True
+        fixture.headers["X-Depositar-Session"] = "c" * 64
+        cold = fixture.turn().json()["search"]
+        del fixture.headers["X-Depositar-Session"]
+        del fixture.headers[SESSION_EXPIRY_HEADER]
+        direct = fixture.turn().json()["search"]
+        for value in (cold, direct):
+            self.assertEqual("fallback", value["rerank_status"])
+            self.assertIn("rerank_timeout", value["warnings"])
+            self.assertIsNone(value["relevant_count"])
+            self.assertEqual(
+                IDS[:5], [c["dataset_id"] for c in value["cards"]]
+            )
+
     def setUp(self):
         self.backend = ConversationFixture()
         self.backend.plan.update(
@@ -802,6 +1007,71 @@ class WithdrawalTests(unittest.TestCase):
                 },
             )
         )
+
+    def test_withdrawal_during_condition_verification_rebuilds_the_ranking(
+        self,
+    ):
+        original = self.backend.call
+        warned = False
+        ranked = []
+
+        async def call(operation, payload, timeout):
+            value = await original(operation, payload, timeout)
+            if operation == "condition_states" and warned:
+                self.withdraw(IDS[0])
+            if operation == "rerank":
+                ranked.append(payload["passages"])
+                return rank_scores([2.0] * len(payload["passages"]))
+            return value
+
+        self.backend.call = call
+        self.fixture.headers["X-Depositar-Session"] = "b" * 64
+        self.fixture.headers[SESSION_EXPIRY_HEADER] = str(
+            int(time.time() * 1000) + 60_000
+        )
+        self.assertEqual(200, self.fixture.turn().status_code)
+        warned = True
+        response = self.fixture.turn()
+        self.assertEqual(200, response.status_code, response.text)
+        search = response.json()["search"]
+        self.assertEqual(
+            IDS[1:5], [card["dataset_id"] for card in search["cards"]]
+        )
+        self.assertEqual([5, 4], [len(group) for group in ranked])
+        self.assertEqual(ranked[0][1:], ranked[1])
+        self.assertEqual(4, search["candidate_count"])
+        self.assertEqual(4, search["relevant_count"])
+        self.assertEqual(4, search["condition_counts"]["match"])
+        self.assertEqual(0, search["condition_counts"]["unknown"])
+
+    def test_withdrawal_during_reranking_fails_closed(self):
+        original = self.backend.call
+
+        async def call(operation, payload, timeout):
+            if operation == "rerank":
+                self.withdraw(IDS[0])
+            return await original(operation, payload, timeout)
+
+        self.backend.call = call
+        response = self.fixture.turn()
+        self.assertEqual(503, response.status_code)
+        self.assertIsNone(response.json()["search"])
+
+    def test_unrelated_withdrawal_during_ranking_keeps_cards_and_counts(self):
+        before = self.fixture.turn().json()["search"]
+        original = self.backend.call
+
+        async def call(operation, payload, timeout):
+            if operation == "rerank":
+                self.withdraw("00000000-0000-4000-8000-000000000099")
+            return await original(operation, payload, timeout)
+
+        self.backend.call = call
+        response = self.fixture.turn()
+        self.assertEqual(200, response.status_code, response.text)
+        after = response.json()["search"]
+        for field in ("cards", "candidate_count", "condition_counts"):
+            self.assertEqual(before[field], after[field])
 
     def test_withdrawn_datasets_never_reach_cards_or_condition_checks(self):
         # This index ignores the exclusion, as when a dataset is withdrawn

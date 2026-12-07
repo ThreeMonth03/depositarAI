@@ -45,10 +45,10 @@ class Upstream(FakeUpstream):
         self.catalog = "b" * 64
         self.results = _results()
 
-    async def turn(self, payload, client=None, network=None):
+    async def turn(self, payload, client=None, network=None, session=None):
         self.entered.set()
         await self.resume.wait()
-        result = await super().turn(payload, client, network)
+        result = await super().turn(payload, client, network, session)
         if result.status != "ok":
             return result
         state = SearchState.model_validate(payload["state"])
@@ -434,6 +434,19 @@ class SharedSessionsTests(unittest.IsolatedAsyncioTestCase):
             result = await task
         self.problem(result, 410, "session_expired")
         self.problem(await self.turn(self.b, token, 0), 410, "session_expired")
+
+    async def test_two_bffs_use_the_shared_session_identity_and_expiry(self):
+        token = await self.start(self.a)
+        other = await self.start(self.b)
+        self.assertEqual(200, (await self.turn(self.a, token, 0)).status_code)
+        self.assertEqual(200, (await self.turn(self.b, other, 0)).status_code)
+        self.assertEqual(200, (await self.turn(self.b, token, 1)).status_code)
+        scope = self.upstream_a.score_sessions[0]
+        self.assertNotEqual(scope.key, self.upstream_b.score_sessions[0].key)
+        self.assertEqual(scope, self.upstream_b.score_sessions[1])
+        clear = await self.b.delete("/api/session", headers=self.bearer(token))
+        self.assertEqual(200, clear.status_code, clear.text)
+        self.assertEqual([scope], self.upstream_b.forgotten_scores)
 
     async def test_lost_lease_cannot_commit_over_a_new_claim(self):
         token = await self.start(self.a)

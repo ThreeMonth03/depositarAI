@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from unittest.mock import patch
 
@@ -28,6 +29,7 @@ from search.api.conversation.contract import (
     TurnResponse,
 )
 from search.api.conversation.engine import ConversationEngine
+from search.api.shared.admission import ScoreSession
 from search.api.shared.config import Settings
 from search.planning.contract import checked_query
 from search.tests.fixtures import (
@@ -168,13 +170,14 @@ class WebHTTPTests(unittest.TestCase):
             backend,
         )
 
-        async def turn(payload, client=None, network=None):
+        async def turn(payload, client=None, network=None, session=None):
             self.upstream.calls.append(payload)
             return await engine.turn(
                 TurnRequest.model_validate(payload),
                 "reference",
                 client,
                 network,
+                session,
             )
 
         self.upstream.turn = turn
@@ -306,8 +309,10 @@ class WebHTTPTests(unittest.TestCase):
                 state = self.start_reference_session(backend, "CSV")
                 message = f"請選擇「西元 {first} 年」或「西元 {second} 年」。"
 
-                async def offer(payload, client=None, network=None):
-                    result = await turn(payload, client, network)
+                async def offer(
+                    payload, client=None, network=None, session=None
+                ):
+                    result = await turn(payload, client, network, session)
                     return result.model_copy(update={"message": message})
 
                 with patch.object(self.upstream, "turn", offer):
@@ -991,10 +996,12 @@ class WebConcurrencyTests(unittest.IsolatedAsyncioTestCase):
         entered, release = asyncio.Event(), asyncio.Event()
         original_turn = upstream.turn
 
-        async def blocked_turn(payload, client=None, network=None):
+        async def blocked_turn(
+            payload, client=None, network=None, session=None
+        ):
             entered.set()
             await release.wait()
-            return await original_turn(payload, client, network)
+            return await original_turn(payload, client, network, session)
 
         upstream.turn = blocked_turn
         token = store.create()
@@ -1095,7 +1102,10 @@ class WebAdmissionTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_admission_key_is_derived_by_the_website_per_session(self):
         first, second = self.store.create(), self.store.create()
-        forged = {"X-Depositar-Client": "f" * 64}
+        forged = {
+            "X-Depositar-Client": "f" * 64,
+            "X-Depositar-Session": "f" * 64,
+        }
         self.assertEqual(200, (await self.turn(first, **forged)).status_code)
         self.assertEqual(200, (await self.turn(second)).status_code)
         self.assertEqual(200, (await self.turn(first, 1)).status_code)
@@ -1103,22 +1113,50 @@ class WebAdmissionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(keys[0], self.store.client_key(self.store.get(first)))
         self.assertEqual(keys[0], keys[2])
         self.assertNotEqual(keys[0], keys[1])
-        for key in keys:
+        cache_keys = self.upstream.session_keys
+        self.assertEqual(cache_keys[0], cache_keys[2])
+        self.assertNotEqual(cache_keys[0], cache_keys[1])
+        self.assertNotEqual(cache_keys[0], keys[0])
+        for key in keys + cache_keys:
             self.assertRegex(key, "^[0-9a-f]{64}$")
             self.assertNotIn(key, {"f" * 64, first, second})
+
+    async def test_reset_discards_the_deleted_sessions_ranking_scores(self):
+        token = self.store.create()
+        self.assertEqual(200, (await self.turn(token)).status_code)
+        cleared = []
+
+        async def forget_scores(session):
+            cleared.append(session.key)
+
+        self.upstream.forget_scores = forget_scores
+        response = await self.client.delete(
+            "/api/session",
+            headers={"Origin": ORIGIN, "Authorization": "Bearer " + token},
+        )
+        self.assertEqual(200, response.status_code, response.text)
+        self.assertEqual(self.upstream.session_keys, cleared)
 
     def test_public_owner_sessions_share_one_key_per_process(self):
         alice, bob = "user:" + "a" * 64, "guest:" + "a" * 64
 
-        def key(store, owner):
-            return store.client_key(store.get(store.create(owner), owner))
+        def create(store, owner):
+            return store.get(store.create(owner), owner)
 
-        first = key(self.store, alice)
-        self.assertEqual(first, key(self.store, alice))
-        self.assertNotEqual(first, key(self.store, bob))
+        session_a = create(self.store, alice)
+        session_b = create(self.store, alice)
+        first = self.store.client_key(session_a)
+        self.assertEqual(first, self.store.client_key(session_b))
+        self.assertNotEqual(
+            first, self.store.client_key(create(self.store, bob))
+        )
         self.assertNotIn("a" * 64, first)
         # Another process (a restart) derives unrelated keys.
-        self.assertNotEqual(first, key(Sessions(), alice))
+        other = Sessions()
+        self.assertNotEqual(first, other.client_key(create(other, alice)))
+        self.assertNotEqual(
+            self.store.cache_key(session_a), self.store.cache_key(session_b)
+        )
 
     async def test_api_busy_reaches_the_browser_with_its_hint(self):
         token = self.store.create()
@@ -1145,10 +1183,12 @@ class WebAdmissionTests(unittest.IsolatedAsyncioTestCase):
         entered, release = asyncio.Event(), asyncio.Event()
         original_turn = self.upstream.turn
 
-        async def blocked_turn(payload, client=None, network=None):
+        async def blocked_turn(
+            payload, client=None, network=None, session=None
+        ):
             entered.set()
             await release.wait()
-            return await original_turn(payload, client, network)
+            return await original_turn(payload, client, network, session)
 
         self.upstream.turn = blocked_turn
         with patch("search.web.app.UPSTREAM_TURNS", 1):
@@ -1167,7 +1207,7 @@ class WebAdmissionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await asyncio.wait_for(task, 2)).status_code, 200)
         self.assertEqual(1, len(self.upstream.calls))
 
-    async def upstream_turn(self, handler, client, network=None):
+    async def upstream_turn(self, handler, client, network=None, session=None):
         factory = httpx.AsyncClient
         with (
             patch("search.web.upstream.read_secret", return_value="1" * 64),
@@ -1179,7 +1219,7 @@ class WebAdmissionTests(unittest.IsolatedAsyncioTestCase):
             ),
         ):
             return await Upstream(SETTINGS).turn(
-                {"query": "氣候"}, client, network
+                {"query": "氣候"}, client, network, session
             )
 
     async def test_upstream_sends_the_key_and_keeps_a_bounded_hint(self):
@@ -1219,12 +1259,15 @@ class WebAdmissionTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_upstream_sends_the_network_key_beside_the_client_key(self):
         seen = []
+        session = ScoreSession("e" * 64, int(time.time() * 1000) + 60_000)
 
         def handler(request):
             seen.append(
                 (
                     request.headers.get("x-depositar-client"),
                     request.headers.get("x-depositar-client-network"),
+                    request.headers.get("x-depositar-session"),
+                    request.headers.get("x-depositar-session-expiry"),
                     request.headers["authorization"],
                 )
             )
@@ -1232,11 +1275,17 @@ class WebAdmissionTests(unittest.IsolatedAsyncioTestCase):
 
         for network in ("d" * 64, None):
             with self.assertRaises(UpstreamError):
-                await self.upstream_turn(handler, "c" * 64, network)
+                await self.upstream_turn(handler, "c" * 64, network, session)
         self.assertEqual(
             [
-                ("c" * 64, "d" * 64, "Bearer " + "1" * 64),
-                ("c" * 64, None, "Bearer " + "1" * 64),
+                (
+                    "c" * 64,
+                    network,
+                    session.key,
+                    str(session.expires_at_ms),
+                    "Bearer " + "1" * 64,
+                )
+                for network in ("d" * 64, None)
             ],
             seen,
         )

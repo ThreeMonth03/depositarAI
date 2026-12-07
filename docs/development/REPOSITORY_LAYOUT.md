@@ -33,6 +33,7 @@ depositarAI/
 │   ├── trace/                 自願測試紀錄、私有保存與離線匯出
 │   ├── scope.py               搜尋用途分類
 │   ├── model_policy.py        固定模型身分與 request 限額
+│   ├── request_policy.py      API 與部署共用的請求策略驗證
 │   ├── transport/             有界 HTTP transport
 │   ├── serialization.py       純 strict JSON parsing
 │   ├── secrets.py             私有 service-key 檔案驗證與讀取

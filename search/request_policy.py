@@ -1,20 +1,20 @@
-"""Compare the fixed request policy of two independently verified source roots.
+"""Validate fixed model requests from source without importing those modules.
 
-The host binds both roots to committed source maps and immutable API images
-before calling this pure, offline check. This is a compatibility gate for
-reviewed candidates, not an interpreter, provenance proof or network ACL.
-Prompt text, schemas and search flow may change without changing this policy.
+The host compares roots bound to committed source maps and API images.
+The running API validates its own source before reusing scores.
+Prompt text, schemas and other search flow may vary under the same policy.
 """
 
 from __future__ import annotations
 
 import ast
 import copy
+from functools import lru_cache
 import hashlib
 from pathlib import Path
 import re
 
-from search.operations.shared import private_io
+from search.serialization import canonical_json
 
 
 SOURCE_FILES = (
@@ -168,6 +168,30 @@ WIRE_ASSIGNMENTS = {
         "RERANK_BUSY_PAUSES_S",
     ),
 }
+_RETRIEVAL_ENGINE = "search/api/retrieval/engine.py"
+_RANK_CACHE_METHODS = (
+    (ast.FunctionDef, "__init__"),
+    (ast.AsyncFunctionDef, "_rank_group"),
+    (ast.AsyncFunctionDef, "_rank_groups"),
+)
+_SESSION_CACHE_METHODS = (
+    (ast.FunctionDef, "_score_cache_identity"),
+    (ast.FunctionDef, "_score_session_active"),
+    (ast.FunctionDef, "forget_scores"),
+    (ast.FunctionDef, "_remember_scores"),
+    (ast.FunctionDef, "_cached_scores"),
+)
+_SESSION_CACHE_IMPORTS = ("Path", "runtime_request_policy_sha256")
+_RANK_CACHE_IMPORTS = (
+    "OrderedDict",
+    "hashlib",
+    "MODEL_ID",
+    "MODEL_REVISION",
+    "validate_request",
+)
+_RANK_CACHE_SIZE = "RERANK_SCORE_CACHE_SIZE"
+_RANK_CLOCK_NAMES = ("start", "deadline")
+
 BINDING_FIELDS = {
     "arg": "arg",
     "FunctionDef": "name",
@@ -364,7 +388,7 @@ def _ast_sha256(nodes):
                 ):
                     part.body.pop(0)
     return hashlib.sha256(
-        private_io.canonical(
+        canonical_json(
             [ast.dump(node, include_attributes=False) for node in normalized]
         )
     ).hexdigest()
@@ -388,7 +412,7 @@ def _wire_imports(tree, names):
             )
             found.extend(alias.name for alias in aliases)
     _require(sorted(found) == sorted(names))
-    return sorted(selected, key=private_io.canonical)
+    return sorted(selected, key=canonical_json)
 
 
 def _scope_nodes(body):
@@ -435,10 +459,7 @@ def _guard_bindings(body, names, allowed):
             )
 
 
-def _module_bindings(tree, relative):
-    imports = WIRE_IMPORTS.get(relative, ())
-    declarations = WIRE_DECLARATIONS[relative]
-    assignments = WIRE_ASSIGNMENTS.get(relative, ())
+def _module_bindings(tree, declarations, imports, assignments):
     allowed = [_named(tree.body, kind, name) for kind, name in declarations]
     allowed.extend(
         _assignment_node(tree.body, name).targets[0] for name in assignments
@@ -471,32 +492,56 @@ def _partial_class_bindings(tree, name, names):
     return methods
 
 
-def _engine_bindings(tree):
+def _rank_clock(search):
+    return [_assignment_node(search.body, name) for name in _RANK_CLOCK_NAMES]
+
+
+def _engine_bindings(tree, imports, cache_methods):
     methods = _partial_class_bindings(
-        tree, "RetrievalEngine", {"search", "rerank_candidates"}
+        tree,
+        "RetrievalEngine",
+        {"search", "rerank_candidates", *(name for _, name in cache_methods)},
     )
-    names = set(WIRE_IMPORTS["search/api/retrieval/engine.py"]) | {"call"}
+    names = set(imports) | {"call"}
+    if cache_methods:
+        names.add(_RANK_CACHE_SIZE)
     for method in methods:
-        allowed = (
-            _named(method.body, ast.AsyncFunctionDef, "call")
-            if method.name == "search"
-            else _one(arg for arg in method.args.args if arg.arg == "call")
-        )
-        _guard_bindings([method.args, *method.body], names, [allowed])
+        if method.name == "search":
+            allowed = [_named(method.body, ast.AsyncFunctionDef, "call")]
+            if cache_methods:
+                _guard_bindings(
+                    [method.args, *method.body],
+                    set(_RANK_CLOCK_NAMES),
+                    [node.targets[0] for node in _rank_clock(method)],
+                )
+        elif method.name == "rerank_candidates":
+            allowed = [
+                _one(arg for arg in method.args.args if arg.arg == "call")
+            ]
+        else:
+            allowed = []
+        _guard_bindings([method.args, *method.body], names, allowed)
 
 
-def _wire_bindings(trees):
+def _wire_bindings(trees, imports, assignments, cache_methods, declarations):
     # Own only the selected names and their known lexical scopes. This does
     # not interpret source or track dynamic exec/getattr/setattr behavior.
-    for relative in WIRE_DECLARATIONS:
-        _module_bindings(trees[relative], relative)
+    for relative, names in declarations.items():
+        _module_bindings(
+            trees[relative],
+            names,
+            imports.get(relative, ()),
+            assignments.get(relative, ()),
+        )
     worker = _named(trees["search/api/worker.py"].body, ast.FunctionDef, "run")
     _guard_bindings(
         [worker.args, *worker.body],
-        set(WIRE_IMPORTS["search/api/worker.py"]),
+        set(imports["search/api/worker.py"]),
         [],
     )
-    _engine_bindings(trees["search/api/retrieval/engine.py"])
+    _engine_bindings(
+        trees[_RETRIEVAL_ENGINE], imports[_RETRIEVAL_ENGINE], cache_methods
+    )
     _partial_class_bindings(
         trees["search/api/shared/model_transport.py"],
         "ModelTransport",
@@ -504,7 +549,7 @@ def _wire_bindings(trees):
     )
 
 
-def _worker_rerank(tree):
+def _worker_operation(tree, operation):
     run = _named(tree.body, ast.FunctionDef, "run")
     branches = (
         node
@@ -515,7 +560,7 @@ def _worker_rerank(tree):
         and node.test.left.id == "operation"
         and len(node.test.comparators) == 1
         and isinstance(node.test.comparators[0], ast.Constant)
-        and node.test.comparators[0].value == "rerank"
+        and node.test.comparators[0].value == operation
     )
     return _one(branches)
 
@@ -531,7 +576,7 @@ def _rerank_call(node):
     )
 
 
-def _stage_link(methods, call):
+def _stage_link(methods, call, cache_methods):
     owner = _one(method for method in methods if call in ast.walk(method))
     if owner.name == "search":
         return
@@ -543,6 +588,11 @@ def _stage_link(methods, call):
         and isinstance(node.func, ast.Attribute)
         and node.func.attr == "rerank_candidates"
     )
+    arguments = ("request", "result", "found", "call")
+    if cache_methods:
+        arguments += ("deadline",)
+    if (ast.FunctionDef, "_score_cache_identity") in cache_methods:
+        arguments += ("session",)
     expected = ast.Assign(
         targets=[ast.Name(id="found", ctx=ast.Store())],
         value=ast.Await(
@@ -552,10 +602,7 @@ def _stage_link(methods, call):
                     attr="rerank_candidates",
                     ctx=ast.Load(),
                 ),
-                args=[
-                    ast.Name(id=name, ctx=ast.Load())
-                    for name in ("request", "result", "found", "call")
-                ],
+                args=[ast.Name(id=name, ctx=ast.Load()) for name in arguments],
                 keywords=[],
             )
         ),
@@ -568,7 +615,7 @@ def _stage_link(methods, call):
     )
 
 
-def _engine_rerank(tree):
+def _engine_rerank(tree, cache_methods):
     engine = _named(tree.body, ast.ClassDef, "RetrievalEngine")
     # The existing stage was extracted from search into a named helper. Bind
     # its actual wire operation, independently of that method boundary.
@@ -586,7 +633,7 @@ def _engine_rerank(tree):
         for node in ast.walk(method)
         if _rerank_call(node)
     )
-    _stage_link(methods, call)
+    _stage_link(methods, call, cache_methods)
     boundary = _one(
         node
         for method in methods
@@ -594,14 +641,45 @@ def _engine_rerank(tree):
         if isinstance(node, ast.Try) and call in ast.walk(node)
     )
     search = _named(methods, ast.AsyncFunctionDef, "search")
-    return boundary, _named(search.body, ast.AsyncFunctionDef, "call")
+    return (
+        boundary,
+        _named(search.body, ast.AsyncFunctionDef, "call"),
+        *(_rank_clock(search) if cache_methods else ()),
+        *(_named(engine.body, kind, name) for kind, name in cache_methods),
+    )
+
+
+def _rank_cache_methods(tree):
+    engine = _named(tree.body, ast.ClassDef, "RetrievalEngine")
+    cache_names = {
+        name for _, name in _RANK_CACHE_METHODS if name != "__init__"
+    }
+    if any(getattr(node, "name", None) in cache_names for node in engine.body):
+        if any(
+            getattr(node, "name", None) == "_score_cache_identity"
+            for node in engine.body
+        ):
+            return _RANK_CACHE_METHODS + _SESSION_CACHE_METHODS
+        return _RANK_CACHE_METHODS
+    return ()
 
 
 def _reranker_wire(trees):
-    _wire_bindings(trees)
+    tree = trees[_RETRIEVAL_ENGINE]
+    cache_methods = _rank_cache_methods(tree)
+    imports, assignments = WIRE_IMPORTS.copy(), WIRE_ASSIGNMENTS.copy()
+    declarations = WIRE_DECLARATIONS.copy()
+    if cache_methods:
+        # Bind the code that selects misses and reconstructs rankings along
+        # with the HTTP call. Older reviewed sources retain their digest.
+        imports[_RETRIEVAL_ENGINE] += _RANK_CACHE_IMPORTS
+        assignments[_RETRIEVAL_ENGINE] += (_RANK_CACHE_SIZE,)
+    if (ast.FunctionDef, "_score_cache_identity") in cache_methods:
+        imports[_RETRIEVAL_ENGINE] += _SESSION_CACHE_IMPORTS
+    _wire_bindings(trees, imports, assignments, cache_methods, declarations)
     nodes = [
-        _worker_rerank(trees["search/api/worker.py"]),
-        *_engine_rerank(trees["search/api/retrieval/engine.py"]),
+        _worker_operation(trees["search/api/worker.py"], "rerank"),
+        *_engine_rerank(tree, cache_methods),
         _assignment(
             trees["search/api/shared/backend.py"].body, "MAX_WORKER_BYTES"
         ),
@@ -609,8 +687,8 @@ def _reranker_wire(trees):
             trees["search/reranker/contract.py"].body, "RELEVANCE_FLOOR"
         ),
         *(
-            _assignment(trees["search/api/retrieval/engine.py"].body, name)
-            for name in WIRE_ASSIGNMENTS["search/api/retrieval/engine.py"]
+            _assignment(tree.body, name)
+            for name in assignments[_RETRIEVAL_ENGINE]
         ),
     ]
     for relative, names in WIRE_NODES.items():
@@ -619,12 +697,10 @@ def _reranker_wire(trees):
         )
     imports = {
         relative: _wire_imports(trees[relative], names)
-        for relative, names in WIRE_IMPORTS.items()
+        for relative, names in imports.items()
     }
     return hashlib.sha256(
-        private_io.canonical(
-            {"ast_sha256": _ast_sha256(nodes), "imports": imports}
-        )
+        canonical_json({"ast_sha256": _ast_sha256(nodes), "imports": imports})
     ).hexdigest()
 
 
@@ -740,9 +816,13 @@ def validate_shared_request_policy(baseline_source, candidate_source):
     """
     try:
         baseline = _projection(baseline_source)
-        candidate = _projection(candidate_source)
-        canonical = private_io.canonical(baseline)
-        if canonical != private_io.canonical(candidate):
+        candidate = (
+            baseline
+            if baseline_source == candidate_source
+            else _projection(candidate_source)
+        )
+        canonical = canonical_json(baseline)
+        if canonical != canonical_json(candidate):
             raise SharedRequestPolicyError("shared_request_policy_changed")
         return {
             "schema_version": 1,
@@ -764,3 +844,14 @@ def validate_shared_request_policy(baseline_source, candidate_source):
         raise SharedRequestPolicyError(
             "shared_request_policy_unsupported"
         ) from None
+
+
+@lru_cache(maxsize=1)
+def runtime_request_policy_sha256(source_root):
+    """Validate the running image's source policy before using its cache."""
+    try:
+        return validate_shared_request_policy(source_root, source_root)[
+            "request_policy_sha256"
+        ]
+    except SharedRequestPolicyError:
+        return None

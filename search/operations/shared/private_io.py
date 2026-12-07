@@ -9,11 +9,12 @@ Docker.
 
 from __future__ import annotations
 
-import json
 import os
 from pathlib import Path
 import stat
 import uuid
+
+from search.serialization import canonical_json as canonical
 
 
 def identity(info):
@@ -30,19 +31,6 @@ def identity(info):
             "st_ctime_ns",
         )
     )
-
-
-def canonical(value):
-    return (
-        json.dumps(
-            value,
-            ensure_ascii=False,
-            sort_keys=True,
-            separators=(",", ":"),
-            allow_nan=False,
-        )
-        + "\n"
-    ).encode("utf-8")
 
 
 def _name(name):
