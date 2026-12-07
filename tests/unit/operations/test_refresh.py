@@ -14,28 +14,39 @@ import io
 import json
 import os
 from pathlib import Path
+import runpy
+import subprocess
+import sys
+import tarfile
 import tempfile
+import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
+from urllib.error import HTTPError, URLError
 
 from search.catalog.build import builder
 from search.catalog.bundle import CatalogBundle
 from search.catalog.resources import resource_url
 from search.operations import cli, lifecycle, local_status, refresh
-from search.operations.config import GPUConfig, ProductConfig
+from search.operations.config import ProductConfig
 from search.operations.deployment import teardown
 from search.operations.lifecycle_errors import ProductLifecycleError
-from search.operations.metadata import visibility
+from search.operations.metadata import source, sync, visibility
 from search.operations.state import (
     MAX_OPERATIONS,
     StateStore,
     locked_state,
     operation,
     operation_receipts,
+    sync_failure_name,
 )
+from tests.unit.deployment.test_composition import product
+from tests.unit.operations.metadata.fixtures import keyset_page
 
 
 REVISION = "a" * 40
+LEGACY_REVISION = "dbddaa685cef16c749167450af2461f281ccbf5c"
+LEGACY_REFRESH_REVISION = "395641e3eade0b748d769f36d3636e6ee9a33dca"
 IDS = [f"00000000-0000-4000-8000-00000000000{index}" for index in (1, 2, 3)]
 # The same inference slot: B starts beside A and the gateway switches.
 STEPS = (
@@ -96,8 +107,8 @@ def dataset(index, title="Public metadata"):
 
 
 def fetcher(rows):
-    def fetch(start, size, _deadline):
-        return {"count": len(rows), "results": rows[start : start + size]}
+    def fetch(after_id, size, _deadline):
+        return keyset_page(rows, after_id, size)
 
     return fetch
 
@@ -158,7 +169,14 @@ class RefreshTests(unittest.TestCase):
         )
         self.patches.enter_context(
             patch.object(
-                local_status, "classify_local_state", side_effect=self.local
+                local_status, "_activation_evidence", side_effect=self.active
+            )
+        )
+        self.patches.enter_context(
+            patch.object(
+                local_status,
+                "_standby_evidence",
+                side_effect=lambda *_: self.standby,
             )
         )
         for name, fake in (
@@ -188,7 +206,7 @@ class RefreshTests(unittest.TestCase):
             self.root / "api-models",
             self.root / "embedding-models",
             self.root / "reranker-models",
-            GPUConfig("GPU-a", ("GPU-b", "GPU-c"), "GPU-d"),
+            product().gpus,
         )
         self.events = []
         self.failing = None
@@ -262,22 +280,12 @@ class RefreshTests(unittest.TestCase):
             "active_changed": True,
         }
 
-    def local(self, store, operations, _reasons=()):
+    def active(self, store, _operations, _names, _reasons):
         """Stand in for verified activation records with ``active.json``."""
         try:
-            active = store.read("active.json")
+            return store.read("active.json")
         except FileNotFoundError:
-            active = None
-        if any(item["status"] != "staged" for item in operations):
-            status = "recovery_required"
-        else:
-            status = "active_recorded" if active else "partially_prepared"
-        return {
-            "status": status,
-            "active_release": active,
-            "standby_release": self.standby,
-            "recovery_reasons": [],
-        }
+            return None
 
     def assert_locked(self, store):
         self.assertIsInstance(store, StateStore)
@@ -542,8 +550,11 @@ class RefreshTests(unittest.TestCase):
                 self.to_stop = inference
                 # The whole run had three hours. Only one remains after
                 # preparing the candidate and its images.
+                now = time.monotonic_ns()
                 with patch.object(
-                    refresh, "monotonic_ns", side_effect=[0, 7_200 * 10**9]
+                    refresh,
+                    "monotonic_ns",
+                    side_effect=[now, now + 7_200 * 10**9],
                 ):
                     report = self.refresh(
                         self.changed_rows(),
@@ -560,8 +571,9 @@ class RefreshTests(unittest.TestCase):
                 self.assertEqual(report, self.record(refresh.SUMMARY))
 
     def test_cutover_proceeds_with_enough_time_left(self):
+        now = time.monotonic_ns()
         with patch.object(
-            refresh, "monotonic_ns", side_effect=[0, 1_800 * 10**9]
+            refresh, "monotonic_ns", side_effect=[now, now + 1_800 * 10**9]
         ):
             report = self.refresh(self.changed_rows(), deadline_seconds=10_800)
         self.assertEqual("refreshed", report["status"])
@@ -648,8 +660,12 @@ class RefreshTests(unittest.TestCase):
         def broken(_start, _size, _deadline):
             raise OSError("source unavailable")
 
-        with self.assertRaises(Exception):
+        with (
+            patch.object(time, "sleep") as sleep,
+            self.assertRaises(source.MetadataSourceError),
+        ):
             lifecycle.refresh_catalog(self.config, fetch=broken)
+        self.assertEqual(2, sleep.call_count)
         self.assertEqual([], self.events)
         self.assertEqual(candidate, self.record("candidate.json"))
         self.assertEqual(self.pointer, self.record("active.json"))
@@ -661,6 +677,433 @@ class RefreshTests(unittest.TestCase):
                 summary["failed_step"],
                 summary["site_offline"],
             ),
+        )
+        self.assertEqual(2, summary["retry_count"])
+        status = lifecycle.status(self.config)
+        self.assertEqual("active_recorded", status["status"])
+        self.assertEqual(
+            [
+                {
+                    "code": "refresh_last_failed",
+                    "failed_step": "sync",
+                    "error_code": "source_connection_failed",
+                }
+            ],
+            status["warnings"],
+        )
+        self.assertEqual(
+            "refresh_changed_limit",
+            self.refresh(self.changed_rows(), max_changed=0)["reason"],
+        )
+        self.assertEqual(
+            status["warnings"], lifecycle.status(self.config)["warnings"]
+        )
+        with (
+            patch.object(time, "sleep"),
+            self.assertRaises(source.MetadataSourceError),
+        ):
+            lifecycle.refresh_catalog(self.config, fetch=broken)
+        failures = self.record(refresh.SUMMARY)["prepublication_sync_ids"]
+        self.assertEqual(2, len(set(failures)))
+        self.assertEqual(
+            "active_recorded", lifecycle.status(self.config)["status"]
+        )
+        self.assertEqual("unchanged", self.refresh()["status"])
+        self.assertEqual(
+            "active_recorded", lifecycle.status(self.config)["status"]
+        )
+        self.assertNotIn("warnings", lifecycle.status(self.config))
+
+    def test_standalone_failure_requires_recovery_with_or_without_warning(
+        self,
+    ):
+        broken = Mock(
+            side_effect=source.MetadataSourceError("synthetic invalid page")
+        )
+        for prior_refresh in (False, True):
+            with self.subTest(prior_refresh=prior_refresh):
+                self.new_case()
+                if prior_refresh:
+                    with self.assertRaises(source.MetadataSourceError):
+                        lifecycle.refresh_catalog(self.config, fetch=broken)
+                    self.assertEqual(
+                        "active_recorded",
+                        lifecycle.status(self.config)["status"],
+                    )
+                with self.assertRaises(source.MetadataSourceError):
+                    lifecycle.sync_metadata(self.config, fetch=broken)
+                status = lifecycle.status(self.config)
+                self.assertEqual("recovery_required", status["status"])
+                self.assertEqual(
+                    ["operation_failed"], status["recovery_reasons"]
+                )
+                self.assertEqual(prior_refresh, "warnings" in status)
+
+    def archived_operations(self, revision):
+        revision_check = subprocess.run(
+            ["git", "cat-file", "-e", revision + "^{commit}"],
+            capture_output=True,
+        )
+        if revision_check.returncode:
+            self.skipTest("legacy source revision unavailable in checkout")
+        old = self.root / "legacy"
+        old.mkdir(mode=0o700)
+        archive = subprocess.check_output(
+            ["git", "archive", revision, "search", "scripts"]
+        )
+        with tarfile.open(fileobj=io.BytesIO(archive)) as files:
+            files.extractall(old, filter="data")
+        return old
+
+    def test_retired_legacy_refresh_failure_does_not_block_next_run(self):
+        operations = (
+            self.archived_operations(LEGACY_REFRESH_REVISION)
+            / "search/operations"
+        )
+        legacy_run = runpy.run_path(str(operations / "refresh.py"))["Run"]
+        legacy_retire = runpy.run_path(
+            str(operations / "deployment/teardown.py")
+        )["retire_receipts"]
+        self.failing = "prepare-query"
+        with locked_state(self.config) as store:
+            run = legacy_run(store, REVISION)
+            with self.assertRaises(StepFailure):
+                run.step(
+                    "prepare-query", lambda: self.step(store, self.failing)
+                )
+            self.assertEqual(
+                1, legacy_retire(self.config, store)["counts"]["failed"]
+            )
+
+        with self.subTest(check="status"):
+            status = lifecycle.status(self.config)
+            self.assertEqual("failed", status["catalog_refresh"]["status"])
+            self.assertEqual("active_recorded", status["status"])
+        with self.subTest(check="paused refresh carries the old summary"):
+            self.standby = {"bundle_id": "fixture"}
+            self.assertEqual("refresh_rollback_open", self.refresh()["reason"])
+            self.assertEqual(
+                "active_recorded", lifecycle.status(self.config)["status"]
+            )
+        with self.subTest(check="next scheduled refresh"):
+            self.standby = None
+            self.assertEqual("unchanged", self.refresh()["status"])
+
+    def test_legacy_status_and_retire_read_new_failed_sync(self):
+        old = self.archived_operations(LEGACY_REVISION)
+        with self.assertRaises(source.MetadataSourceError):
+            lifecycle.sync_metadata(
+                self.config,
+                fetch=Mock(side_effect=source.MetadataSourceError("fixture")),
+            )
+        for path in self.config.model_roots().values():
+            path.mkdir(mode=0o700)
+        settings = self.root / "reader.json"
+        settings.touch(mode=0o600)
+        settings.write_text(json.dumps(self.config.to_dict()))
+        for command, exit_code, expected in (
+            ("status", 1, "recovery_required"),
+            ("retire-receipts", 0, "receipts_retired"),
+        ):
+            with self.subTest(command=command):
+                result = subprocess.run(
+                    [
+                        sys.executable,
+                        "-E",
+                        "-S",
+                        "-B",
+                        "scripts/depositarai.py",
+                        "--config",
+                        str(settings),
+                        command,
+                    ],
+                    cwd=old,
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(exit_code, result.returncode, result.stderr)
+                self.assertTrue(result.stdout, result.stderr)
+                report = json.loads(result.stdout)
+                self.assertEqual(expected, report["status"])
+                if command == "retire-receipts":
+                    self.assertEqual(1, report["counts"]["failed"])
+
+    def test_closed_source_diagnostics_in_all_failure_receipts(self):
+        fixture = "https://example.test/private/body-secret"
+        for mode, code, retries in (
+            ("count", "source_count_changed", 2),
+            ("content", "source_content_changed", 2),
+            ("timeout", "timeout", 2),
+            ("server", "source_http_5xx", 2),
+            ("connection", "source_connection_failed", 2),
+            ("http_4xx", "source_invalid", 0),
+            ("clock_invalid", "clock_invalid", 0),
+            ("clock_reversed", "clock_reversed", 0),
+            ("shape", "source_incomplete", 0),
+            ("missing", "source_page_missing", 2),
+            ("oversized", "source_incomplete", 0),
+            ("duplicate_key", "source_invalid", 0),
+            ("duplicate_id", "source_invalid", 0),
+            ("malformed_json", "source_invalid", 0),
+        ):
+            with self.subTest(mode=mode):
+                self.new_case()
+                fetch = Mock(side_effect=self.source_failure(mode, fixture))
+                with (
+                    patch.object(time, "sleep") as sleep,
+                    self.assertRaises(source.MetadataSourceError),
+                ):
+                    lifecycle.refresh_catalog(self.config, fetch=fetch)
+                self.assertEqual(retries, sleep.call_count)
+                self.assertEqual(
+                    (1 + retries) * (4 if mode in ("count", "content") else 1),
+                    fetch.call_count,
+                )
+                self.assert_source_failure(code, retries, fixture)
+
+    def source_failure(self, mode, fixture):
+        fetch = fetcher(self.rows)
+        bad = {
+            "count": fetcher(self.rows[:-1]),
+            "content": fetcher(self.changed_rows()),
+            "timeout": TimeoutError(fixture),
+            "server": HTTPError(fixture, 503, fixture, None, io.BytesIO()),
+            "connection": URLError(ConnectionResetError(fixture)),
+            "http_4xx": HTTPError(fixture, 403, fixture, None, io.BytesIO()),
+            "clock_invalid": source.MetadataSourceError(
+                fixture, code="clock_invalid"
+            ),
+            "clock_reversed": source.MetadataSourceError(
+                fixture, code="clock_reversed"
+            ),
+            "shape": {"count": -1, "results": []},
+            "missing": {"count": 2, "results": []},
+            "oversized": {"count": 10001, "results": []},
+            "duplicate_key": b'{"key": 1, "key": 2}',
+            "duplicate_id": {"count": 2, "results": [self.rows[0]] * 2},
+            "malformed_json": fixture.encode(),
+        }[mode]
+        scans = 0
+
+        def broken(after_id, size, deadline):
+            nonlocal scans
+            if isinstance(bad, Exception):
+                raise bad
+            if callable(bad):
+                if after_id is None:
+                    scans += 1
+                return (fetch if scans % 2 else bad)(after_id, size, deadline)
+            if isinstance(bad, bytes):
+                return source.strict_json(bad)
+            return bad
+
+        return broken
+
+    def assert_source_failure(self, code, retries, fixture):
+        summary = self.record(refresh.SUMMARY)
+        operation_id = summary["sync_operation_id"]
+        (operation_failure,) = (
+            receipt
+            for receipt in self.receipts()
+            if receipt["status"] == "failed"
+        )
+        self.assertEqual(
+            {
+                "schema_version": 1,
+                "operation": "sync",
+                "source_revision": REVISION,
+                "status": "failed",
+                "active_changed": False,
+                "error_type": summary["error_type"],
+            },
+            operation_failure,
+        )
+        self.assertEqual(
+            operation_failure, self.record(f"op-{operation_id}.json")
+        )
+        diagnostic_name = sync_failure_name(operation_id)
+        diagnostic = self.record(diagnostic_name)
+        self.assertEqual(operation_id, diagnostic["operation_id"])
+        self.assertEqual(
+            0o600,
+            (self.config.state_root / diagnostic_name).stat().st_mode & 0o777,
+        )
+        (cache_failure,) = (self.config.state_root / "cache/runs").glob(
+            "*/failure.json"
+        )
+        cache_receipt = json.loads(cache_failure.read_bytes())
+        for record, code_field in (
+            (summary, "error_code"),
+            (diagnostic, "error_code"),
+            (cache_receipt, "failure_code"),
+        ):
+            self.assertEqual(code, record[code_field])
+            self.assertEqual(retries, record["retry_count"])
+            self.assertEqual(
+                sync.FAILURE_DESCRIPTIONS[code], record["error_description"]
+            )
+            self.assertNotIn(fixture, json.dumps(record))
+            self.assertNotIn(str(self.root), json.dumps(record))
+        for record in (summary, diagnostic):
+            self.assertEqual(
+                cache_receipt.get("source_count_checks"),
+                record.get("source_count_checks"),
+            )
+
+    def test_transient_download_restarts_both_scans_and_continues(self):
+        rows = self.changed_rows()
+        fetch = fetcher(rows)
+        page = fetch(None, len(rows), None)
+        short_page = keyset_page(rows[:-1], None, len(rows))
+        empty = keyset_page([], None, len(rows))
+        fetch = Mock(
+            side_effect=[
+                short_page,
+                empty,
+                page,
+                empty,
+                TimeoutError(),
+                page,
+                empty,
+                page,
+                empty,
+            ]
+        )
+        with (
+            patch.object(time, "sleep") as sleep,
+            patch.object(
+                sync.random, "uniform", side_effect=[0.75, 1.75]
+            ) as jitter,
+        ):
+            report = lifecycle.refresh_catalog(self.config, fetch=fetch)
+        self.assertEqual("refreshed", report["status"])
+        self.assertEqual(list(STEPS), self.events)
+        self.assertEqual(
+            [
+                None,
+                rows[-2]["id"],
+                None,
+                rows[-1]["id"],
+                None,
+                None,
+                rows[-1]["id"],
+                None,
+                rows[-1]["id"],
+            ],
+            [call.args[0] for call in fetch.call_args_list],
+        )
+        self.assertEqual(
+            {fetch.call_args.args[2]},
+            {call.args[2] for call in fetch.call_args_list},
+        )
+        self.assertEqual(
+            [(0.5, 1), (1, 2)], [call.args for call in jitter.call_args_list]
+        )
+        self.assertEqual(
+            [(0.75,), (1.75,)], [call.args for call in sleep.call_args_list]
+        )
+        self.assertEqual(2, report["steps"][1]["retry_count"])
+        result = (
+            self.config.state_root
+            / "cache/runs"
+            / report["sync_run"]
+            / "result.json"
+        )
+        self.assertEqual(2, json.loads(result.read_bytes())["retry_count"])
+
+    def test_retry_uses_the_remaining_refresh_budget(self):
+        time_now = 10_000.0
+
+        def late(*_args):
+            nonlocal time_now
+            time_now += 0.75
+            raise TimeoutError()
+
+        fetch = Mock(side_effect=late)
+        with (
+            patch.object(time, "monotonic", side_effect=lambda: time_now),
+            patch.object(refresh, "monotonic_ns", return_value=10_000 * 10**9),
+            patch.object(time, "sleep") as sleep,
+            self.assertRaises(source.MetadataSourceError),
+        ):
+            lifecycle.refresh_catalog(
+                self.config, fetch=fetch, deadline_seconds=1
+            )
+        self.assertEqual(1, fetch.call_count)
+        self.assertEqual(10_001, fetch.call_args.args[2])
+        sleep.assert_not_called()
+        self.assert_source_failure("timeout", 0, "PRIVATE_SOURCE_FIXTURE")
+
+    def test_failed_preflight_warns_without_blocking_the_next_refresh(self):
+        error = ProductLifecycleError("product_refresh_targets_invalid")
+        with (
+            patch.object(lifecycle, "_refresh_preflight", side_effect=error),
+            self.assertRaises(ProductLifecycleError),
+        ):
+            self.refresh(
+                describe=lambda exc: cli._operator_error_code(
+                    exc, "refresh-catalog"
+                )
+            )
+        status = lifecycle.status(self.config)
+        self.assertEqual("active_recorded", status["status"])
+        self.assertEqual(
+            "product_refresh_targets_invalid",
+            status["warnings"][0]["error_code"],
+        )
+        self.assertEqual("unchanged", self.refresh()["status"])
+
+    def test_failure_during_candidate_publication_requires_recovery(self):
+        publish = lifecycle._publish_candidate
+
+        def fail_after_write(*args):
+            publish(*args)
+            raise OSError("private storage diagnostic")
+
+        with (
+            patch.object(
+                lifecycle, "_publish_candidate", side_effect=fail_after_write
+            ),
+            self.assertRaises(OSError),
+        ):
+            self.refresh(self.changed_rows())
+        status = lifecycle.status(self.config)
+        self.assertEqual("recovery_required", status["status"])
+        self.assertTrue(status["catalog_refresh"]["candidate_publish_started"])
+        self.assertEqual(self.pointer, status["active_release"])
+        self.assertNotEqual(
+            self.pointer["bundle_id"], status["candidate"]["bundle_id"]
+        )
+        self.assertNotIn("private storage diagnostic", json.dumps(status))
+
+    def test_failure_after_successful_sync_before_next_operation_receipt(self):
+        with (
+            patch.object(
+                lifecycle, "_stage_synced_locked", side_effect=StepFailure
+            ),
+            self.assertRaises(StepFailure),
+        ):
+            self.refresh(self.changed_rows())
+        summary = self.record(refresh.SUMMARY)
+        self.assertEqual(
+            ("sync", "ready"),
+            tuple(summary["steps"][1][key] for key in ("step", "status")),
+        )
+        self.assertFalse(summary["site_offline"])
+        self.assertFalse(summary["active_changed"])
+        self.assertTrue(
+            all(receipt["status"] == "staged" for receipt in self.receipts())
+        )
+        self.assertEqual(
+            "recovery_required", lifecycle.status(self.config)["status"]
+        )
+        self.assertEqual("refresh_recovery_required", self.refresh()["reason"])
+        retired = lifecycle.retire_receipts(self.config)["retired"]
+        self.assertTrue(
+            (self.config.state_root / retired / refresh.SUMMARY).is_file()
+        )
+        self.assertEqual(
+            "active_recorded", lifecycle.status(self.config)["status"]
         )
 
     def test_a_busy_lock_skips_the_run_without_reading_or_writing(self):
@@ -837,7 +1280,9 @@ class RefreshTests(unittest.TestCase):
         )
 
     def test_next_day_after_cutover_deadline_keeps_withdrawals_working(self):
-        with patch.object(refresh, "monotonic_ns", return_value=0):
+        with patch.object(
+            refresh, "monotonic_ns", return_value=time.monotonic_ns()
+        ):
             report = self.refresh(self.changed_rows(), deadline_seconds=1)
         self.assertEqual("refresh_cutover_deadline", report["reason"])
         staged = self.record("candidate.json")
@@ -1073,6 +1518,24 @@ class RefreshCLITests(unittest.TestCase):
         self.assertEqual(
             "product_refresh_limits_invalid", json.loads(errors)["error_code"]
         )
+
+    def test_source_failure_prints_the_same_sanitized_diagnostic(self):
+        fixture = "https://example.test/sensitive"
+        for source_code, expected in (
+            ("source_count_changed", "source_count_changed"),
+            (fixture, "source_invalid"),
+        ):
+            with self.subTest(expected=expected):
+                error = source.MetadataSourceError(fixture, code=source_code)
+                status, _action, errors = self.run_cli(error=error)
+                report = json.loads(errors)
+                self.assertEqual(1, status)
+                self.assertEqual(expected, report["error_code"])
+                self.assertEqual(
+                    sync.FAILURE_DESCRIPTIONS[expected],
+                    report["error_description"],
+                )
+                self.assertNotIn(fixture, errors)
 
     def test_invalid_limits_fail_before_the_lock(self):
         for options in ({"max_missing": -1}, {"max_changed": True}):

@@ -15,6 +15,7 @@ from search.operations import cli, lifecycle, withdrawals
 from search.operations.config import GPUConfig, ProductConfig
 from search.operations.metadata import source, visibility
 from search.operations.state import locked_state, operation_receipts
+from tests.unit.operations.metadata.fixtures import keyset_page
 
 REVISION = "a" * 40
 NOW = 1796472000  # 2026-12-05T12:00:00Z
@@ -52,10 +53,9 @@ class WithdrawalTests(unittest.TestCase):
         rows = [dataset(index) for index in range(3)]
         lifecycle.sync_metadata(
             self.config,
-            fetch=lambda start, size, _deadline: {
-                "count": len(rows),
-                "results": rows[start : start + size],
-            },
+            fetch=lambda after_id, size, _deadline: keyset_page(
+                rows, after_id, size
+            ),
         )
         self.directory = self.config.state_root / eligibility.DIRECTORY
         self.asked = []

@@ -1818,6 +1818,19 @@ def _handled_error(error):
     return issubclass(type(error), CatalogError)
 
 
+def _metadata_diagnostic(error, command):
+    if command not in {
+        "sync",
+        "stage-catalog",
+        "up-private",
+        "refresh-catalog",
+    }:
+        return {}
+    from search.operations.metadata.sync import known_failure_diagnostic
+
+    return known_failure_diagnostic(error)
+
+
 def _failure_report(error, command):
     report = {
         "schema_version": 1,
@@ -1829,6 +1842,7 @@ def _failure_report(error, command):
     activation_outcome = _activation_outcome(error, command)
     if activation_outcome is not None:
         report.update(activation_outcome)
+    report.update(_metadata_diagnostic(error, command))
     error_code = _operator_error_code(error, command)
     if error_code is not None:
         report["error_code"] = error_code

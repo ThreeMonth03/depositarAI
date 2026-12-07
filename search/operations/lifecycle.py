@@ -21,8 +21,10 @@ from search.operations.state import (
     OPERATION_BUSY,
     ProductStateError,
     locked_state,
+    named_operation_receipts,
     operation,
     operation_receipts,
+    sync_failure_name,
 )
 
 
@@ -218,6 +220,9 @@ def _sync_locked(
     profile_baseline_bundle=None,
     accept=None,
     carry_profiles=False,
+    retry_source=False,
+    outer_deadline=None,
+    refresh_run=None,
 ):
     """The public command and one-click staging share one sync
     implementation.
@@ -226,7 +231,24 @@ def _sync_locked(
     the metadata cache and the sync receipt still record the run.
     """
     _require_revision(source_revision, repo_root)
-    with operation(store, "sync", source_revision) as outcome:
+    publishing = False
+
+    def record_failure(operation_id, error):
+        store.write(
+            sync_failure_name(operation_id),
+            {
+                "schema_version": 1,
+                "operation_id": operation_id,
+                "candidate_publish_started": publishing,
+                **catalog_sync.failure_diagnostic(error),
+            },
+        )
+        if refresh_run is not None:
+            refresh_run.note(sync_operation_id=operation_id)
+
+    with operation(
+        store, "sync", source_revision, record_failure=record_failure
+    ) as outcome:
         cache = config.state_root / "cache"
         os.close(private_io.open_directory(cache, create=True))
         comparison = "provided" if baseline is not None else "none"
@@ -249,9 +271,12 @@ def _sync_locked(
             force=force,
             fetch=fetch,
             carry_profiles=carry_profiles,
+            retry_source=retry_source,
+            outer_deadline=outer_deadline,
         )
         _require_revision(source_revision, repo_root)
         if accept is None or accept(report):
+            publishing = True
             _publish_candidate(store, source_revision, report)
             outcome.update(_outcome(report))
         return {
@@ -326,24 +351,29 @@ def _local_state(store):
 
     :return: ``(classification, operations, runtime_epoch)``.
     """
+    from search.operations import refresh
     from search.operations.deployment.restart import epoch
     from search.operations.local_status import classify_local_state
 
-    operations = operation_receipts(store)
+    operations = named_operation_receipts(store)
+    report = refresh.summary(store)
+    early_failures = refresh.safe_sync_receipts(store, report, operations)
     runtime_epoch, reasons, superseded = epoch.status(store)
     # A completed recovery supersedes its own earlier failed attempts.
-    names = sorted(
-        name for name in os.listdir(store.fd) if name.startswith("op-")
-    )
     current = [
         value
-        for name, value in zip(names, operations)
-        if name not in superseded
-        or value["operation"] != "recover-runtime"
-        or value["status"] != "failed"
+        for name, value in operations.items()
+        if name not in early_failures
+        and (
+            name not in superseded
+            or value["operation"] != "recover-runtime"
+            or value["status"] != "failed"
+        )
     ]
-    local = classify_local_state(store, current, reasons)
-    return local, operations, runtime_epoch
+    local = classify_local_state(
+        store, current, reasons, early_sync_failure=bool(early_failures)
+    )
+    return local, list(operations.values()), runtime_epoch
 
 
 def prepare_secrets(config: ProductConfig, *, repo_root=ROOT, runner=None):
@@ -1831,7 +1861,9 @@ def retire_receipts(config: ProductConfig):
     from search.operations.deployment import teardown
 
     with locked_state(config) as store:
-        return teardown.retire_receipts(config, store)
+        return teardown.retire_receipts(
+            config, store, acknowledge_refresh=True
+        )
 
 
 def retire_images(config: ProductConfig):
@@ -2237,7 +2269,9 @@ def _refresh_sync(config, store, source_revision, run, options, baseline):
             *options["limits"],
             explicit_profiles=explicit_profiles,
         )
-        return decision["review"][0] == "changed"
+        publish = decision["review"][0] == "changed"
+        run.note(candidate_publish_started=publish)
+        return publish
 
     report = run.step(
         "sync",
@@ -2252,6 +2286,9 @@ def _refresh_sync(config, store, source_revision, run, options, baseline):
             fetch=options["fetch"],
             accept=accept,
             carry_profiles=not explicit_profiles,
+            retry_source=True,
+            outer_deadline=refresh.download_deadline(options["deadline"]),
+            refresh_run=run,
             **profiles,
         ),
     )
