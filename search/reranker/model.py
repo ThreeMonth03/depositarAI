@@ -6,6 +6,8 @@ import time
 
 from .contract import INFERENCE_BUDGET_S, prompt, rank_scores
 
+INFERENCE_BATCH_SIZE = 4
+
 MODEL_HASHES = {
     "model.safetensors": (
         "7d60ff24db62fe6a639c4c6f4aeac3a3b32ed20939ab72a0be4b019c2219e5e0"
@@ -55,7 +57,7 @@ class Ranker:
         torch.set_num_threads(8)
         torch.set_num_interop_threads(1)
         self.tokenizer = AutoTokenizer.from_pretrained(
-            directory, local_files_only=True, padding_side="left"
+            directory, local_files_only=True
         )
         if self.tokenizer.pad_token is None:
             self.tokenizer.pad_token = self.tokenizer.eos_token
@@ -78,30 +80,48 @@ class Ranker:
         # Health becomes available only after CUDA/model warm-up has succeeded.
         self.rank("Where is Taipei?", ["Taipei is in Taiwan."])
 
+    def _score_batch(self, query, documents):
+        # The pinned model masks padding in attention and pooling. Right
+        # padding preserves each real token's original position.
+        batch = self.tokenizer(
+            [prompt(query, document) for document in documents],
+            padding=True,
+            padding_side="right",
+            truncation=True,
+            max_length=512,
+            return_tensors="pt",
+        )
+        batch = {key: value.to("cuda:0") for key, value in batch.items()}
+        with self.torch.inference_mode():
+            return (
+                self.model(**batch, use_cache=False)
+                .logits.view(-1)
+                .cpu()
+                .tolist()
+            )
+
     def rank(self, query, passages):
         deadline = time.monotonic() + INFERENCE_BUDGET_S
         scores = []
-        for document in passages:
+        start, batch_size = 0, INFERENCE_BATCH_SIZE
+        # The server holds its single inference lock for the whole request.
+        while start < len(passages):
             if time.monotonic() >= deadline:
                 raise TimeoutError("ranking budget exceeded")
-            batch = self.tokenizer(
-                [prompt(query, document)],
-                padding=True,
-                truncation=True,
-                max_length=512,
-                return_tensors="pt",
-            )
-            batch = {key: value.to("cuda:0") for key, value in batch.items()}
-            with self.torch.inference_mode():
-                value = (
-                    self.model(**batch, use_cache=False)
-                    .logits.view(-1)
-                    .cpu()
-                    .tolist()
-                )
-            if len(value) != 1:
+            documents = passages[start : start + batch_size]
+            try:
+                value = self._score_batch(query, documents)
+            except self.torch.cuda.OutOfMemoryError:
+                if len(documents) == 1:
+                    raise
+                # Unwind the failed forward before reusing GPU memory. Keep
+                # the original deadline and retry from the same passage.
+                batch_size = 1
+                continue
+            if len(value) != len(documents):
                 raise ValueError("invalid logits")
             scores.extend(value)
+            start += len(documents)
         if time.monotonic() >= deadline:
             raise TimeoutError("ranking budget exceeded")
         return rank_scores(scores)

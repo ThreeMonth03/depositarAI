@@ -366,6 +366,10 @@ class RerankingBackend(LocalBackend):
         )
 
 
+class CUDAOutOfMemory(RuntimeError):
+    """Stand-in for the CUDA exception with no PyTorch import."""
+
+
 class APIClientTests(unittest.IsolatedAsyncioTestCase):
     """The API's rerank operation against the actual reranker server."""
 
@@ -390,6 +394,48 @@ class APIClientTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_ranking_crosses_the_backend_boundary(self):
         self.assertEqual(await self.rerank(), contract.rank_scores([1, 2]))
+
+    async def test_cuda_oom_retries_failed_batch_under_same_lock(self):
+        self.payload["passages"] = [str(i) for i in range(10)]
+        ranker = model.Ranker.__new__(model.Ranker)
+        ranker.torch = SimpleNamespace(
+            cuda=SimpleNamespace(OutOfMemoryError=CUDAOutOfMemory)
+        )
+        self.ranker.rank.side_effect = ranker.rank
+
+        for overrun in (False, True):
+            with self.subTest(overrun=overrun):
+                clock, batches = 0.0, []
+
+                def score(_query, documents):
+                    nonlocal clock
+                    self.assertTrue(self.server.inference.locked())
+                    batches.append(documents)
+                    if overrun:
+                        clock += contract.INFERENCE_BUDGET_S / 3
+                    if documents == ["4", "5", "6", "7"]:
+                        raise CUDAOutOfMemory("fixture allocation failed")
+                    return [float(document) for document in documents]
+
+                ranker._score_batch = score
+                with patch.object(
+                    model, "time", SimpleNamespace(monotonic=lambda: clock)
+                ):
+                    if overrun:
+                        with self.assertRaises(BackendFailure):
+                            await self.rerank()
+                    else:
+                        self.assertEqual(
+                            await self.rerank(),
+                            contract.rank_scores(list(range(10))),
+                        )
+                retried = range(4, 5 if overrun else 10)
+                self.assertEqual(
+                    [["0", "1", "2", "3"], ["4", "5", "6", "7"]]
+                    + [[str(i)] for i in retried],
+                    batches,
+                )
+                self.assertFalse(self.server.inference.locked())
 
     async def test_reranker_busy_after_its_wait_is_reported_as_busy(self):
         with self.server.inference:
