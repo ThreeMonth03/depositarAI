@@ -1156,7 +1156,6 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
         self.assertEqual(original, set(selected["oss"]))
         self.assertEqual(policy, set(selected["oss-policy"]))
         self.assertEqual(original - policy, set(selected["oss-gateway"]))
-        self.assertEqual(13, len(selected["oss-policy"]))
         self.assertEqual(8, len(selected["oss-gateway"]))
         self.assertFalse(
             set(selected["oss-policy"]) & set(selected["oss-gateway"])

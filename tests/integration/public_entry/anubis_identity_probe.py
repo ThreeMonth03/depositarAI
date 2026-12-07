@@ -209,6 +209,11 @@ def _reject_unverified_challenge():
 
 def _native_turn(revision, source, expected):
     browser = {"source": source, "cookie": _native_cookie(source)}
+    with _request("GET", "/api/access", **browser) as access:
+        assert access.status == 200, ("native public access", access.status)
+        value = json.load(access)
+        assert value["mode"] == "anonymous", "native public access mode"
+        assert value["principal"]["kind"] == "guest", "native guest principal"
     with _request("GET", "/", **browser) as home:
         assert home.status == 200, ("native website", home.status)
         assert b'<div id="root"></div>' in home.read(), "native static assets"

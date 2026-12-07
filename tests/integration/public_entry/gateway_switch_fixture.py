@@ -293,17 +293,24 @@ class GatewaySwitchFixture:
         )
 
     def loopback_accept(self, *_args):
-        for _ in range(40):
-            with closing(
-                HTTPConnection("127.0.0.1", self.port, timeout=3)
-            ) as connection:
-                connection.request("GET", "/")
-                response = connection.getresponse()
-                if (
-                    response.status == 200
-                    and b'<div id="root"></div>' in response.read()
-                ):
-                    return {"fixture_loopback": True}, {}
+        deadline = time.monotonic() + 5
+        while (remaining := deadline - time.monotonic()) > 0:
+            try:
+                with closing(
+                    HTTPConnection(
+                        "127.0.0.1", self.port, timeout=min(3, remaining)
+                    )
+                ) as connection:
+                    connection.request("GET", "/")
+                    response = connection.getresponse()
+                    if (
+                        response.status == 200
+                        and b'<div id="root"></div>' in response.read()
+                    ):
+                        return {"fixture_loopback": True}, {}
+            except (ConnectionError, TimeoutError):
+                # Reload can close a socket accepted by a draining worker.
+                pass
             time.sleep(0.1)
         raise AssertionError("reloaded private route did not become ready")
 
@@ -380,5 +387,14 @@ class GatewaySwitchFixture:
             stack.enter_context(redirect_stderr(err))
             result = cli.main(["--config", "fixture.json", "switch-gateway"])
         if result != 0:
-            raise AssertionError("switch-gateway failed " + err.getvalue())
+            journal = self.root / bindings.JOURNAL
+            steps = sorted(path.stem for path in journal.glob("*.json"))
+            active = self.root / bindings.ROUTED / "activation"
+            activation_steps = sorted(
+                path.stem for path in active.glob("*.json")
+            )
+            raise AssertionError(
+                f"switch-gateway failed {err.getvalue().strip()}\n"
+                f"Fixture journal steps {steps}, activation {activation_steps}"
+            )
         return json.loads(out.getvalue())

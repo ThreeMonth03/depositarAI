@@ -224,10 +224,9 @@ class RealAnubisIdentityTests(AnubisRuntimeFixture):
         self.assertEqual(result.stdout.strip(), "expiry passed")
 
 
-class NativePublicGatewayTests(AnubisRuntimeFixture):
-    counter_snapshot = (
-        runtime_fixture.PublicEntrySessionManagementTests.counter_snapshot
-    )
+class NativePublicGatewayFixture(AnubisRuntimeFixture):
+    """Serve both gateway listeners with the same native release BFFs."""
+
     revisions = ("a" * 40, "b" * 40)
 
     @classmethod
@@ -434,6 +433,33 @@ class NativePublicGatewayTests(AnubisRuntimeFixture):
                 f"{error}\nGateway fixture HTTP statuses {statuses}"
             ) from None
 
+    def public_probe(self, *arguments):
+        """Run a public edge probe from the isolated client networks."""
+        return self.compose(
+            "exec", "-T", "probe", "python", "-B", "/probe.py", *arguments
+        )
+
+    def private_json(self, method, path, *, payload=None, headers=None):
+        """Make a JSON request through the real private loopback listener."""
+        authority = f"127.0.0.1:{self.gateway.port}"
+        request_headers = {"Origin": f"http://{authority}", **(headers or {})}
+        body = None
+        if payload is not None:
+            body = json.dumps(payload)
+            request_headers["Content-Type"] = "application/json"
+        with closing(HTTPConnection(authority, timeout=10)) as connection:
+            connection.request(
+                method, path, body=body, headers=request_headers
+            )
+            with connection.getresponse() as response:
+                return response.status, json.load(response)
+
+
+class NativePublicGatewayTests(NativePublicGatewayFixture):
+    counter_snapshot = (
+        runtime_fixture.PublicEntrySessionManagementTests.counter_snapshot
+    )
+
     def change_route(self, revision):
         result = self.gateway.switch(revision, self.web_image)
         self.assertEqual(result["status"], "gateway_active")
@@ -545,18 +571,7 @@ class NativePublicGatewayTests(AnubisRuntimeFixture):
             )
 
     def native_turn(self, revision, source, expect=200):
-        self.compose(
-            "exec",
-            "-T",
-            "probe",
-            "python",
-            "-B",
-            "/probe.py",
-            "native",
-            revision,
-            source,
-            str(expect),
-        )
+        self.public_probe("native", revision, source, str(expect))
 
     def test_public_route_and_counters_follow_switch_and_rollback(self):
         entry = self.compose(
@@ -575,6 +590,13 @@ class NativePublicGatewayTests(AnubisRuntimeFixture):
             "unverified-challenge",
         )
         self.native_turn(self.revisions[0], "client-a")
+        status, access = self.private_json("GET", "/api/access")
+        self.assertEqual(status, 200)
+        self.assertEqual(access["mode"], "private")
+        self.assertEqual(access["principal"]["kind"], "private")
+        status, session = self.private_json("POST", "/api/session", payload={})
+        self.assertEqual(status, 200)
+        self.assertEqual(session["revision"], self.revisions[0])
         first = self.counter_snapshot()
         self.change_route(self.revisions[1])
         self.native_turn(self.revisions[1], "client-a")
