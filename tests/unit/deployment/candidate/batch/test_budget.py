@@ -58,13 +58,14 @@ def bff_response(row, revision, manifest):
 
 def http_case(fixture, endpoint, queries, revision, manifest, **options):
     fixture.probe_calls += 1
+    trace = http_fixtures.TRACE_OFF
     http = http_fixtures.FakeHTTP(
-        [(200, http_fixtures.session(revision=revision))]
+        [(200, {**http_fixtures.session(revision=revision), "trace": trace})]
         + [
-            (200, bff_response(row, revision, manifest))
+            (200, {**bff_response(row, revision, manifest), "trace": trace})
             for row in fixture.fixture[: len(queries)]
         ]
-        + [(200, {"status": "cleared"})]
+        + [(200, {"status": "cleared", "trace": trace})]
     )
     probe = fixtures.execution.probe
     with (
@@ -315,6 +316,44 @@ class NativeBatchBudgetTests(unittest.TestCase):
                     report["native_events"].count("full-images"), 2
                 )
                 self.assertEqual(report["probe_calls"], 3)
+
+    def test_denied_query_authority_for_either_catalog_prevents_batch_queries(
+        self,
+    ):
+        catalog = fixtures.controller.catalog
+        for index in (0, 1):
+            with self.subTest(catalog=index):
+                with ExitStack() as cleanup:
+                    owner = unittest.TestCase()
+                    cleanup.callback(owner.doCleanups)
+                    driver = NativeBatch(owner, separate_catalogs=True)
+                    baseline, selected = driver.session.catalogs()
+                    self.assertNotEqual(
+                        baseline.config_file, selected.config_file
+                    )
+                    denied = (baseline, selected)[index].config_file
+                    source_record = catalog.source_record
+
+                    def audit(source, config, *args, **kwargs):
+                        if config == denied and kwargs.get("snapshot"):
+                            catalog.require(False, "source_audit_failed")
+                        return source_record(source, config, *args, **kwargs)
+
+                    cleanup.enter_context(
+                        patch.object(catalog, "source_record", audit)
+                    )
+                    result = driver.run()
+                    self.assertEqual(result["status"], "quarantined")
+                    self.assertEqual(
+                        result["error"],
+                        "shared_backend_catalog_source_audit_failed",
+                    )
+                    self.assertEqual(result["completed_turns"], 0)
+                    self.assertEqual(driver.fixture.probe_calls, 0)
+                    self.assertFalse(result["identity_verified"])
+                    self.assertEqual(
+                        driver.fixture.read("capture.json")["cases"], []
+                    )
 
     def test_late_floating_tag_drift_quarantines_all_observed_turns(self):
         result, report = self.run_case(separate=True, drift=True)

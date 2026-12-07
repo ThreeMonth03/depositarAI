@@ -139,6 +139,9 @@ class BatchTests(unittest.TestCase):
             ),
             docker=SimpleNamespace(deadline=time.monotonic() + 1800),
             candidate_endpoint="172.20.0.4",
+            candidate=SimpleNamespace(
+                image_binding=SimpleNamespace(web_app_sha256="c" * 64)
+            ),
             attach_record=lambda _record: None,
         )
         self.session.query_context = self.baseline_context
@@ -233,9 +236,18 @@ class BatchTests(unittest.TestCase):
             raise ValueError("PRIVATE_FAILED_PATH")
 
     def probe(
-        self, _endpoint, queries, revision, manifest, *, checkpoint, deadline
+        self,
+        _endpoint,
+        queries,
+        revision,
+        manifest,
+        *,
+        bff_app_sha256,
+        checkpoint,
+        deadline,
     ):
         self.probe_calls += 1
+        self.assertEqual(bff_app_sha256, "c" * 64)
         self.assertEqual(revision, REVISION)
         self.assertEqual(
             manifest, self.session.query_context["plan"]["manifest_sha256"]
@@ -773,6 +785,17 @@ class BatchTests(unittest.TestCase):
                     ],
                     ["not_run"] * 3,
                 )
+
+    def test_changed_provider_model_manifest_refuses_pinned_batch(self):
+        pinned = controller.digest(self.expected_identity())
+        self.session.provider.model_manifest_sha256 = "0" * 64
+        result = self.run_batch(expected_identity_sha256=pinned)
+        self.assertEqual(result["status"], "quarantined")
+        self.assertEqual(
+            result["error"], "shared_backend_batch_identity_changed"
+        )
+        self.assertFalse(result["identity_verified"])
+        self.assertEqual(self.probe_calls, 0)
 
     def test_future_identity_fields_participate_in_the_same_full_digest(self):
         original = self.expected_identity()
