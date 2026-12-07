@@ -27,6 +27,7 @@ from search.tests.web_support import (
     plain_search,
 )
 from search.web.app import create_app
+from search.web.redis_sessions import RedisSessions
 from search.web.session_limits import (
     MAX_SESSION_STATE_BYTES,
     SESSION_CAPACITY,
@@ -34,6 +35,39 @@ from search.web.session_limits import (
 )
 from search.web.sessions import Session, SessionError
 from search.web.upstream import UpstreamError
+
+
+class OverviewRestoreTests(unittest.IsolatedAsyncioTestCase):
+    async def test_retry_only_restores_the_original_empty_slot(self):
+        store = RedisSessions("example.test", "fixture")
+        self.addAsyncCleanup(store.close)
+        request = OverviewRequest(
+            query="找氣候資料",
+            catalog_manifest_sha256="b" * 64,
+            dataset_ids=["00000000-0000-4000-8000-000000000001"],
+        )
+        original = Session(0, version=1, overview=request, overview_version=1)
+        empty = replace(original, overview=None)
+        cases = (
+            (empty, True),
+            (original, False),
+            (replace(empty, version=2, overview_version=2), False),
+        )
+        for latest, restore in cases:
+            with (
+                self.subTest(latest=latest, restore=restore),
+                mock.patch.object(
+                    store, "_load", return_value=(b"current", latest)
+                ),
+                mock.patch.object(store, "_update") as update,
+            ):
+                await store._restore_overview("key", "owner", original)
+                if restore:
+                    update.assert_awaited_once_with(
+                        "key", b"current", original
+                    )
+                else:
+                    update.assert_not_awaited()
 
 
 class Upstream(FakeUpstream):
@@ -130,8 +164,6 @@ def _full_results():
 )
 class SharedSessionsTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
-        from search.web.redis_sessions import RedisSessions
-
         self.store_class = RedisSessions
         self.password = read_secret(
             Path(os.environ["DEPOSITAR_TEST_SESSION_REDIS_PASSWORD_FILE"])

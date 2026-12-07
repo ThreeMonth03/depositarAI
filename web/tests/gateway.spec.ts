@@ -113,7 +113,7 @@ test("gateway API routes stay distinct from frontend files", async ({
     ...privateAccess,
     trace_policy: {
       available: true,
-      notice_version: "search-trace-v1",
+      notice_version: "search-trace-v2",
       retention_days: 7,
     },
   });

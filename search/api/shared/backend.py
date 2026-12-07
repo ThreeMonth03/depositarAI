@@ -10,11 +10,15 @@ the same byte limit. Exception text never leaves the adapter.
 import asyncio
 import json
 from concurrent.futures import ThreadPoolExecutor
-from contextvars import ContextVar
+from contextlib import contextmanager
+from contextvars import ContextVar, copy_context
 from threading import Event
 import time
 
 from search.serialization import strict_json
+
+from .admission import Busy
+from .stages import stage_status
 
 
 # Up to twenty bounded metadata records; still capped independently of HTTP
@@ -38,6 +42,20 @@ class BackendTimeout(BackendFailure):
 
 class BackendBusy(BackendFailure):
     """A shared service was occupied and refused before doing any work."""
+
+
+@contextmanager
+def observe_stage(name):
+    stage_status(name, "unmeasured")
+    try:
+        yield
+    except (BackendTimeout, TimeoutError, Busy, BackendBusy):
+        raise
+    except Exception:
+        stage_status(name, "failed")
+        raise
+    else:
+        stage_status(name, "executed")
 
 
 class CallDeadline:
@@ -104,7 +122,12 @@ class LocalBackend:
         loop = asyncio.get_running_loop()
         deadline = CallDeadline(timeout)
         future = loop.run_in_executor(
-            self._executor, deadline.run, self._exchange, operation, encoded
+            self._executor,
+            copy_context().run,
+            deadline.run,
+            self._exchange,
+            operation,
+            encoded,
         )
         try:
             return await asyncio.wait_for(

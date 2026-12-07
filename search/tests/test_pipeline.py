@@ -11,11 +11,70 @@ from search.api.shared.backend import (
     BackendTimeout,
     CallDeadline,
 )
+from search.api.shared.stages import capture_stages
 from search.api.retrieval import pipeline
 from search.api.retrieval.pipeline import retrieve, retrieve_with_embedding
 
 
 class PipelineTests(unittest.TestCase):
+    def test_trace_keeps_each_form_and_its_actual_fusion_without_extra_calls(
+        self,
+    ):
+        lexical = "00000000-0000-4000-8000-000000000001"
+        vector = "00000000-0000-4000-8000-000000000002"
+        calls = []
+
+        class Client:
+            def embed(self, queries):
+                calls.append("embed")
+                return [[1.0] for _ in queries]
+
+            def retrieve(self, query, conditions, branch, _vector):
+                calls.append((query, branch, conditions))
+                return (
+                    [(lexical, 4.0)]
+                    if branch == "lexical"
+                    else [(vector, 0.75)]
+                )
+
+        with patch.object(pipeline, "_overlap_slot", Lock()):
+            plain, plain_branches = retrieve_with_embedding(
+                Client(), ["water", "水質"], {}, 2
+            )
+            count = len(calls)
+            with capture_stages(True) as trace:
+                traced, traced_branches = retrieve_with_embedding(
+                    Client(), ["water", "水質"], {}, 2
+                )
+        stages = trace.turn_data()
+        self.assertEqual(2 * count, len(calls))
+        self.assertEqual(plain_branches, traced_branches)
+        self.assertEqual(
+            [(item.id, item.score) for item in plain],
+            [(item.id, item.score) for item in traced],
+        )
+        self.assertEqual(
+            [(item.id, item.score) for item in traced],
+            [(item["dataset_id"], item["score"]) for item in stages["rrf"]],
+        )
+        for branch, identifier, score in (
+            ("bm25", lexical, 4.0),
+            ("vector", vector, 0.75),
+        ):
+            self.assertEqual("executed", stages["status"][branch])
+            self.assertEqual(
+                [
+                    {
+                        "form": form,
+                        "candidates": [
+                            {"dataset_id": identifier, "score": score}
+                        ],
+                    }
+                    for form in range(2)
+                ],
+                stages[branch],
+            )
+
     def test_first_failure_returns_before_the_other_branch_drains(self):
         for embedding_error in (True, False):
             with self.subTest(embedding_error=embedding_error):
@@ -112,8 +171,13 @@ class PipelineTests(unittest.TestCase):
                 return [("shared", 1.0)]
 
         client = Client()
-        with self.assertRaisesRegex(ValueError, "embedding failed"):
-            retrieve_with_embedding(client, ["水質"], {}, 20)
+        with capture_stages(True) as trace:
+            with self.assertRaisesRegex(ValueError, "embedding failed"):
+                retrieve_with_embedding(client, ["水質"], {}, 20)
+            stages = trace.turn_data()
+        self.assertEqual("vector", stages["first_recall_failure"])
+        self.assertEqual("failed", stages["status"]["vector"])
+        self.assertNotEqual("failed", stages["status"]["bm25"])
         self.assertTrue(all(vector is None for vector in client.vectors))
         client.fail = False
         rows, _ = retrieve_with_embedding(client, ["水質"], {}, 20)
@@ -139,7 +203,10 @@ class PipelineTests(unittest.TestCase):
                 return []
 
         slot = Lock()
-        with patch.object(pipeline, "_overlap_slot", slot):
+        with (
+            patch.object(pipeline, "_overlap_slot", slot),
+            capture_stages(True) as trace,
+        ):
             try:
                 with self.assertRaises(BackendTimeout):
                     deadline.run(
@@ -152,6 +219,10 @@ class PipelineTests(unittest.TestCase):
                 self.assertTrue(embed_started.is_set())
                 self.assertTrue(keyword_started.is_set())
                 self.assertTrue(slot.locked())
+                stages = trace.turn_data()
+                self.assertIsNone(stages["first_recall_failure"])
+                self.assertEqual("unmeasured", stages["status"]["bm25"])
+                self.assertEqual("unmeasured", stages["status"]["vector"])
             finally:
                 release.set()
             self.assertTrue(slot.acquire(timeout=2))

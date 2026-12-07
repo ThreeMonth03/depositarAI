@@ -14,7 +14,8 @@ COPY search/api/conversation/__init__.py search/api/conversation/calendar.py \
 COPY search/api/retrieval/__init__.py search/api/retrieval/metadata.py \
     search/api/retrieval/schemas.py /app/search/api/retrieval/
 COPY search/api/shared/__init__.py search/api/shared/admission.py \
-    search/api/shared/schemas.py /app/search/api/shared/
+    search/api/shared/schemas.py search/api/shared/stages.py \
+    search/api/shared/stage_contract.py /app/search/api/shared/
 COPY search/planning/__init__.py search/planning/clock.py \
     search/planning/contract.py search/planning/predicates.py /app/search/planning/
 COPY search/reranker/__init__.py search/reranker/contract.py /app/search/reranker/

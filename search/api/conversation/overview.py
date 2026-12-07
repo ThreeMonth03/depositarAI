@@ -24,6 +24,7 @@ from search.planning.predicates import date_bounds
 from search.serialization import strict_json
 from ..shared.catalog import sealed_bundle, withdrawals
 from ..shared.config import Settings
+from ..shared.stages import MAX_OVERVIEW_CANDIDATES, current_trace
 from ..shared.model_transport import ModelTransport
 from . import cues
 from .contract import OverviewRequest
@@ -942,6 +943,17 @@ def _checked_sentence(item, evidence, question):
     return {"text": text, "sources": sources}, None
 
 
+def _observe_candidate(trace, item, reason):
+    if trace is not None:
+        trace.overview_candidate(item, reason or "kept")
+
+
+def _observe_sentence_limit(trace, candidates):
+    if trace is not None:
+        for item in candidates[MAX_SENTENCES:MAX_OVERVIEW_CANDIDATES]:
+            trace.overview_candidate(item, "sentence_limit")
+
+
 def checked_sentences(
     value, datasets, *, question=False, catalog_conditions=None
 ):
@@ -966,6 +978,9 @@ def checked_sentences(
     ):
         raise ValueError("invalid overview output")
     candidates = value["sentences"]
+    trace = current_trace.get()
+    if trace is not None:
+        trace.overview_input(candidates)
     conditions = (
         [None] * len(datasets)
         if catalog_conditions is None
@@ -985,6 +1000,8 @@ def checked_sentences(
             sentences.append(sentence)
         else:
             removed[reason] += 1
+        _observe_candidate(trace, item, reason)
+    _observe_sentence_limit(trace, candidates)
     LOGGER.info(
         "%s",
         json.dumps(
@@ -1044,12 +1061,18 @@ def generate(payload, planner=None, settings=None):
     )
     if result["status"] != "ok":
         return {"status": "unavailable", "sentences": [], "model_ms": 0.0}
-    sentences = checked_sentences(
-        strict_json(result["visible_output"].encode()),
-        datasets,
-        question=cues.read(request.query).value_question,
-        catalog_conditions=catalog_conditions,
-    )
+    try:
+        sentences = checked_sentences(
+            strict_json(result["visible_output"].encode()),
+            datasets,
+            question=cues.read(request.query).value_question,
+            catalog_conditions=catalog_conditions,
+        )
+    except ValueError:
+        trace = current_trace.get()
+        if trace is not None:
+            trace.overview_reason = "invalid_output"
+        raise
     return {
         "status": "ok" if sentences else "none",
         "sentences": sentences,

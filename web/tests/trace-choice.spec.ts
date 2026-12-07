@@ -3,7 +3,7 @@ import type { Page } from "@playwright/test";
 import type { TraceStatus } from "../src/api";
 import { privateAccess } from "./access-fixture";
 
-const noticeVersion = "search-trace-v1";
+const noticeVersion = "search-trace-v2";
 
 function status(enabled = false): TraceStatus {
   return {
@@ -181,6 +181,9 @@ test("notice precedes the default-off choice and an ordinary session cannot opt 
   await expect(choice(page)).not.toBeChecked();
   await expect(page.locator(".trace-choice")).toContainText("最長 3 天");
   await expect(page.locator(".trace-choice")).toContainText("提問原文");
+  await expect(page.locator(".trace-choice")).toContainText(
+    "摘要的遮罩後原文與驗證去留",
+  );
   await expect(page.locator(".trace-choice")).toContainText("不代表完全匿名");
   expect(api.sessionBodies).toEqual([]);
   expect(

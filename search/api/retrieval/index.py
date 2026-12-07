@@ -2,6 +2,7 @@
 
 from ..shared.catalog import sealed_bundle
 from ..shared.backend import current_deadline
+from ..shared.stages import current_trace
 from search.catalog.codec import _json_wire_copy
 from search.catalog.embedding import MODEL, MODEL_DIGEST
 from search.catalog.errors import UnsafeQuery
@@ -190,6 +191,16 @@ class IndexClient:
         )
 
 
+def _classified_hit(identifier, metadata, conditions):
+    status = classify(project(metadata), conditions)
+    trace = current_trace.get()
+    if trace is not None:
+        trace.checked_index(
+            identifier, status if conditions else "not_checked"
+        )
+    return status
+
+
 def validate_hits(response, bundle, index, conditions, withdrawn):
     """Return ``(dataset ID, score)`` for hits that obey the sealed catalog.
 
@@ -237,8 +248,8 @@ def validate_hits(response, bundle, index, conditions, withdrawn):
                 source.get(k) != list(document[k])
                 for k in ("role", "label", "virtual_host")
             )
-            or classify(
-                project(bundle.condition_metadata[identifier]), conditions
+            or _classified_hit(
+                identifier, bundle.condition_metadata[identifier], conditions
             )
             == "outside"
             or type(score) not in (int, float)
@@ -247,6 +258,9 @@ def validate_hits(response, bundle, index, conditions, withdrawn):
             raise ValueError("index hit violates sealed catalog")
         seen.add(identifier)
         result.append((identifier, score))
+    trace = current_trace.get()
+    if trace is not None:
+        trace.index_checked()
     return result
 
 

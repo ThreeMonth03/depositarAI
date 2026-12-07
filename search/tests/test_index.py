@@ -13,6 +13,7 @@ from unittest.mock import patch
 from search import eligibility
 from search.api.retrieval import index
 from search.api.shared import backend
+from search.api.shared.stages import capture_stages
 from search.api.retrieval.results import ValidatedSearch
 from search.catalog.build import builder
 from search.catalog.bundle import CatalogBundle
@@ -79,6 +80,20 @@ class IndexBoundaryTests(unittest.TestCase):
             self.bundle.condition_metadata[IDS[0]], "a" * 64
         )
         self.assertEqual(len(self.check_hits(self.response)), 1)
+
+    def test_trace_observes_prefilter_disagreement_without_returning_hit(self):
+        self.bundle.condition_metadata[IDS[0]] = condition_document(
+            "1995", "1995"
+        )
+        self.source[index_filters.FIELD] = index_filters.metadata(
+            self.bundle.condition_metadata[IDS[0]], "a" * 64
+        )
+        with capture_stages(True) as trace, self.assertRaises(ValueError):
+            self.check_hits(self.response)
+        stages = trace.turn_data()
+        self.assertEqual({IDS[0]: "outside"}, stages["index_filter"])
+        self.assertEqual("index_filter", stages["first_recall_failure"])
+        self.assertEqual("failed", stages["status"]["index_filter"])
 
     def test_partial_results_are_errors_even_with_valid_hits(self):
         for key, value in (

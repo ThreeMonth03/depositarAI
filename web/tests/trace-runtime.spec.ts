@@ -73,7 +73,7 @@ test("real BFF consent captures two turns, polls status, withdraws and resets to
   const consentResponse = await consent;
   expect(consentResponse.request().postDataJSON()).toEqual({
     capture: true,
-    notice_version: "search-trace-v1",
+    notice_version: "search-trace-v2",
   });
   const session = await consentResponse.json();
   const identifier = session.trace.test_session_id;
@@ -101,6 +101,7 @@ test("real BFF consent captures two turns, polls status, withdraws and resets to
   // The plan and scores reach the private trace, never the browser.
   for (const reply of [first, second]) {
     expect(reply.result).not.toHaveProperty("plan");
+    expect(reply.result).not.toHaveProperty("stage_trace");
     expect(reply.result.search).not.toHaveProperty("rerank_scores");
   }
   expect((await readStatus()).trace.capture_status).toBe("captured");
@@ -122,7 +123,9 @@ test("real BFF consent captures two turns, polls status, withdraws and resets to
       [one, first],
       [two, second],
     ]) {
-      expect(event.trace_version).toBe(3);
+      expect(event.trace_version).toBe(5);
+      expect(event.stages.status.planning).toBe("executed");
+      expect(event.stages.status.rerank).toBe("executed");
       expect(event.execution.kind).toBe("condition_edits");
       expect(event.output.state).toEqual(event.state_after);
       expect(event.output.search.relevant_count).toBe(

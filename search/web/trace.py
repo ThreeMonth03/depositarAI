@@ -11,6 +11,7 @@ from search.trace.contract import (
     CAPTURE_STATUSES,
     DELETION_STATUSES,
     UNAVAILABLE_TRACE,
+    OverviewUpdate,
     validate_event,
 )
 
@@ -81,6 +82,32 @@ def _output(session, result, reason):
         "version": session.version,
         "search": _search_projection(result),
     }
+
+
+def _overview_stage(status, reason, dataset_ids):
+    return {
+        "status": status,
+        "reason": reason,
+        "dataset_ids": dataset_ids,
+        "input_count": 0,
+        "candidates": [],
+    }
+
+
+def _unavailable_stages(stages):
+    missing = list(UNAVAILABLE_TRACE)
+    if stages is None:
+        return [*missing, "stage_observations"]
+    # Recall stores only the native, already-prefiltered windows.
+    fields = {
+        "branch_candidates_and_scores": bool(
+            stages["bm25"] or stages["vector"]
+        ),
+        "rrf_candidate_order_and_scores": stages["status"]["rrf"]
+        == "executed",
+        "reranker_complete_order": stages["status"]["rerank"] == "executed",
+    }
+    return [name for name in missing if not fields.get(name, False)]
 
 
 class SearchTrace:
@@ -202,10 +229,46 @@ class SearchTrace:
             # Diagnostics never include payloads or exception text.
             self.gap(session, "unavailable")
 
+    def finish_overview(self, session, link, request, result):
+        if link is None or not session.capture_enabled:
+            return
+        turn, epoch, request_id = link
+        if epoch != session.trace_epoch:
+            return
+        try:
+            stage = result._stage_trace if result is not None else None
+            if (
+                stage is not None
+                and stage["dataset_ids"] != request.dataset_ids
+            ):
+                stage = None
+            update = OverviewUpdate(
+                test_session_id=session.test_session_id,
+                epoch=epoch,
+                turn=turn,
+                request_id=request_id,
+                overview_update=stage
+                or _overview_stage(
+                    "unmeasured", "evidence_unavailable", request.dataset_ids
+                ),
+            )
+            session.capture_status = self.sink.enqueue_overview(
+                update.model_dump()
+            )
+        except Exception:
+            try:
+                self.sink.note_gap(
+                    session.test_session_id, epoch, turn, "projection_invalid"
+                )
+            except Exception:
+                pass
+            session.capture_status = "unavailable"
+
     def _event(self, session, snapshot, result, started, reason):
         output = _output(session, result, reason)
         search = output["search"]
-        missing = list(UNAVAILABLE_TRACE)
+        stages = result._stage_trace if result is not None else None
+        missing = _unavailable_stages(stages)
         timing = {"bff_total": max(0.0, (time.monotonic() - started) * 1000)}
         if result is not None and "total" in result.timing_ms:
             timing["backend_total"] = result.timing_ms["total"]
@@ -247,6 +310,8 @@ class SearchTrace:
                 else None,
             },
             "output": output,
+            "stages": stages,
+            "overview": _overview_stage("skipped", "not_requested", []),
             "identities": {
                 "bff_revision": bff_revision,
                 "backend_revision": backend_revision,

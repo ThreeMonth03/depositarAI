@@ -77,8 +77,10 @@ export function TraceChoice({
       </summary>
       <p>
         選擇後，從本次新搜尋開始私下保存提問原文、前後搜尋條件、待釐清問題、
-        結果資料集與順序、警告及耗時，最長 {policy.retention_days} 天。
-        不選擇也能使用搜尋。
+        結果資料集與順序、警告及耗時
+        {policy.notice_version === "search-trace-v2" &&
+          "，以及各階段的候選資料集與分數、摘要的遮罩後原文與驗證去留"}
+        ，最長 {policy.retention_days} 天。 不選擇也能使用搜尋。
       </p>
       <p>
         不保存登入憑證或模型隱藏推理。原文可能含敏感內容，請勿輸入秘密。

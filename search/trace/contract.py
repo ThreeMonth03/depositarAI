@@ -15,6 +15,7 @@ from search.api.retrieval.schemas import (
     TemporalCoverage,
 )
 from search.api.shared.schemas import StrictModel
+from search.api.shared.stage_contract import OverviewStage, TurnStages
 from search.reranker.contract import (
     RELEVANCE_FLOOR,
     check_replay_query_consent,
@@ -25,8 +26,8 @@ from search.reranker.contract import (
 # Event schema. 2: conditions-v1 format groups and per-condition card labels.
 # 3: the executed plan, relevant_count and each card's reranker score.
 # 4: compact reranker replay evidence for the returned cards.
-TRACE_VERSION = 4
-NOTICE_VERSION = "search-trace-v1"
+TRACE_VERSION = 5
+NOTICE_VERSION = "search-trace-v2"
 CaptureStatus = Literal[
     "disabled",
     "ready",
@@ -61,6 +62,7 @@ UnavailableField = Literal[
     "reranker_scores",
     "executed_plan",
     "reranker_replay",
+    "stage_observations",
 ]
 # Fields unavailable even when a version 4 event contains card replay data.
 UNAVAILABLE_TRACE = [
@@ -74,7 +76,7 @@ UNAVAILABLE_TRACE = [
 
 class CaptureChoice(StrictModel):
     capture: bool = False
-    notice_version: Literal["search-trace-v1"] | None = None
+    notice_version: Literal["search-trace-v1", "search-trace-v2"] | None = None
 
     @model_validator(mode="after")
     def notice_required(self):
@@ -336,7 +338,46 @@ class TraceEventV4(TraceEventV3):
         return self
 
 
-EVENT_MODELS = {2: TraceEvent, 3: TraceEventV3, 4: TraceEventV4}
+class StageConsent(Consent):
+    notice_version: Literal["search-trace-v2"]
+
+
+class TraceEventV5(TraceEventV4):
+    trace_version: Literal[5]
+    consent: StageConsent
+    stages: TurnStages | None
+    overview: OverviewStage
+
+    @model_validator(mode="after")
+    def overview_matches_cards(self):
+        if not self.overview.dataset_ids:
+            return self
+        search = self.output.search
+        if search is None or not search.relevant_count:
+            raise ValueError("trace_overview_without_relevant_cards")
+        expected = [
+            card.dataset_id
+            for card in search.cards[: min(5, search.relevant_count)]
+        ]
+        if self.overview.dataset_ids != expected:
+            raise ValueError("trace_overview_datasets_invalid")
+        return self
+
+
+class OverviewUpdate(StrictModel):
+    test_session_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    epoch: int = Field(ge=0)
+    turn: int = Field(ge=1, le=100)
+    request_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    overview_update: OverviewStage
+
+
+EVENT_MODELS = {
+    2: TraceEvent,
+    3: TraceEventV3,
+    4: TraceEventV4,
+    5: TraceEventV5,
+}
 
 
 def validate_event(value):

@@ -7,7 +7,7 @@ import re
 import unicodedata
 from typing import Annotated, Literal
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, PrivateAttr, field_validator, model_validator
 
 from search.catalog.formats import MAX_EXTENSION_CHARS, literal_extension
 from search.planning.contract import checked_query
@@ -571,6 +571,7 @@ class TurnPlan(StrictModel):
 
 
 class TurnResponse(StrictModel):
+    _stage_trace: dict | None = PrivateAttr(default=None)
     # degraded: the line could not take the turn, so a plain search of the
     # latest text ran instead, with no conditions, reranking or overview,
     # and the state is unchanged.
@@ -686,6 +687,7 @@ class OverviewSentence(StrictModel):
 
 
 class OverviewResponse(StrictModel):
+    _stage_trace: dict | None = PrivateAttr(default=None)
     status: Literal["ok", "none", "unavailable"]
     sentences: list[OverviewSentence] = Field(max_length=3)
     revision: str

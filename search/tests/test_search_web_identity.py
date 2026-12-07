@@ -59,7 +59,7 @@ def access_payload(*, kind="user", subject=ALICE, mode="login_required"):
         "limits": {"turns": 10, "window_seconds": 86400},
         "trace_policy": {
             "available": False,
-            "notice_version": "search-trace-v1",
+            "notice_version": "search-trace-v2",
             "retention_days": 7.0,
         },
     }

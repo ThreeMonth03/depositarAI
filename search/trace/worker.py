@@ -7,7 +7,7 @@ import threading
 import time
 
 from search.operations.shared.private_io import canonical
-from .contract import validate_event
+from .contract import UNAVAILABLE_TRACE, OverviewUpdate, validate_event
 from .limits import TraceLimits
 from .store import TraceStore
 
@@ -19,6 +19,17 @@ def _omit_replay(event):
     search["rerank_replay"] = None
     if "reranker_replay" not in event["unavailable_trace"]:
         event["unavailable_trace"].append("reranker_replay")
+    return True
+
+
+def _omit_stages(event):
+    if event.get("stages") is None:
+        return False
+    event["stages"] = None
+    missing = event["unavailable_trace"]
+    for field_name in [*UNAVAILABLE_TRACE, "stage_observations"]:
+        if field_name not in missing:
+            missing.append(field_name)
     return True
 
 
@@ -81,10 +92,25 @@ class TraceSink:
         try:
             event = validate_event(value)
             size = len(canonical(event))
-            if size > self.limits.max_event_bytes and _omit_replay(event):
-                size = len(canonical(event))
+            for omit in (_omit_replay, _omit_stages):
+                if size > self.limits.max_event_bytes and omit(event):
+                    size = len(canonical(event))
         except (ValueError, TypeError, RecursionError):
             return "unavailable"
+        return self._enqueue(event, size)
+
+    def enqueue_overview(self, value):
+        """Amend the original turn through the same queue and epoch fence."""
+        if self.root is None:
+            return "disabled"
+        try:
+            update = OverviewUpdate.model_validate(value).model_dump()
+            size = len(canonical(update))
+        except (ValueError, TypeError, RecursionError):
+            return "unavailable"
+        return self._enqueue(update, size)
+
+    def _enqueue(self, event, size):
         with self._condition:
             session = self._session(event["test_session_id"])
             if session is None:
@@ -106,9 +132,9 @@ class TraceSink:
             return "unavailable"
         if size > self.limits.max_event_bytes:
             return "oversize"
-        if (
-            session.accepted >= self.limits.max_turns
-            or event["turn"] > self.limits.max_turns
+        is_turn = "overview_update" not in event
+        if event["turn"] > self.limits.max_turns or (
+            is_turn and session.accepted >= self.limits.max_turns
         ):
             return "session_limit"
         if (
@@ -118,7 +144,7 @@ class TraceSink:
             return "queue_full"
         self._queue.append((event, size))
         self._bytes += size
-        session.accepted += 1
+        session.accepted += is_turn
         return "queued"
 
     def _gap(self, session, turn, status):
@@ -304,14 +330,22 @@ class TraceSink:
         identifier = event["test_session_id"]
         if not self._allowed(event):
             return
-        status = self.store.append(event, allowed=lambda: self._allowed(event))
+        write = (
+            self.store.attach_overview
+            if "overview_update" in event
+            else self.store.append
+        )
+        status = write(event, allowed=lambda: self._allowed(event))
         with self._condition:
             session = self._sessions[identifier]
             if session.deletion_status == "none":
                 session.capture_status = status
                 if status != "captured":
                     self._gap(session, event["turn"], status)
-                elif not event["capture"]["complete"] or session.has_gaps:
+                elif (
+                    not event.get("capture", {}).get("complete", True)
+                    or session.has_gaps
+                ):
                     session.has_gaps = True
                     session.capture_status = "incomplete"
                 elif any(

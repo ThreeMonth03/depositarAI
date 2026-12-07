@@ -11,7 +11,14 @@ from unittest.mock import patch
 from search.operations.shared import private_io
 from search.trace.limits import TraceLimits
 from search.trace.worker import TraceSink
-from .fixtures import event, event_v4, IDENTIFIER, OTHER
+from .fixtures import (
+    event,
+    event_v4,
+    event_v5,
+    overview_update,
+    IDENTIFIER,
+    OTHER,
+)
 
 
 def wait_for(predicate, *, timeout=2):
@@ -119,6 +126,38 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(
             exported["manifest"]["gaps"][0]["status"], "projection_invalid"
         )
+
+    def test_withdraw_fences_inflight_overview_update_and_deletes_turn(self):
+        entered, release = threading.Event(), threading.Event()
+        value = event_v5()
+        overview = overview_update(value)
+        original = self.sink.store.attach_overview
+
+        def stalled(value, *, allowed):
+            entered.set()
+            self.assertTrue(release.wait(2))
+            return original(value, allowed=allowed)
+
+        with patch.object(self.sink.store, "attach_overview", stalled):
+            self.assertEqual("queued", self.sink.enqueue(value))
+            self.assertEqual("queued", self.sink.enqueue_overview(overview))
+            self.sink.start()
+            try:
+                self.assertTrue(entered.wait(2))
+                self.assertEqual("pending", self.sink.revoke(IDENTIFIER, 1))
+                self.assertEqual(
+                    "revoked", self.sink.enqueue_overview(overview)
+                )
+                self.assertEqual(
+                    "pending", self.sink.status(IDENTIFIER)["deletion_status"]
+                )
+            finally:
+                release.set()
+            wait_for(
+                lambda: self.sink.status(IDENTIFIER)["deletion_status"]
+                == "complete"
+            )
+        self.assertFalse((self.root / IDENTIFIER).exists())
 
     def test_revoke_cancels_queue_and_fences_item_before_publication(self):
         entered, release = threading.Event(), threading.Event()

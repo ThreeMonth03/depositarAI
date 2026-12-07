@@ -281,3 +281,42 @@ def event_v4(turn=1, *, identifier=IDENTIFIER, manifest=MANIFEST, bundle=None):
         ],
     }
     return value
+
+
+def event_v5(turn=1):
+    from search.api.shared.stages import capture_stages
+
+    value = event_v4(turn)
+    value["trace_version"] = 5
+    value["consent"]["notice_version"] = "search-trace-v2"
+    with capture_stages(True) as trace:
+        value["stages"] = trace.turn_data()
+    value["overview"] = {
+        "status": "skipped",
+        "reason": "not_requested",
+        "dataset_ids": [],
+        "input_count": 0,
+        "candidates": [],
+    }
+    return value
+
+
+def overview_update(value):
+    return {
+        key: value[key]
+        for key in ("test_session_id", "turn", "epoch", "request_id")
+    } | {
+        "overview_update": {
+            "status": "failed",
+            "reason": "all_removed",
+            "dataset_ids": [DATASET],
+            "input_count": 1,
+            "candidates": [
+                {
+                    "raw_text": "資料…。",
+                    "sources": [1],
+                    "decision": "unsupported_time",
+                }
+            ],
+        },
+    }

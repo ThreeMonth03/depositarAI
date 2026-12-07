@@ -42,6 +42,7 @@ class Session:
     # The latest turn's relevant datasets; one overview per turn version.
     overview: OverviewRequest | None = None
     overview_version: int | None = None
+    overview_trace: tuple[int, int, str] | None = None
     last_attempt: str | None = None
     snapshot_id: str | None = None
     last_turn: CommittedTurn | None = None

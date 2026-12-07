@@ -441,7 +441,12 @@ class RedisSessions(Sessions):
 
     async def _restore_overview(self, key, owner, session):
         raw, latest = await self._load(key, owner)
-        if latest.version == session.overview_version:
+        if (
+            latest.version
+            == latest.overview_version
+            == session.overview_version
+            and latest.overview is None
+        ):
             await self._update(
                 key, raw, replace(latest, overview=session.overview)
             )
