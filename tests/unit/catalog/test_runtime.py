@@ -41,6 +41,16 @@ REVISION, ROOT = backend_fixture.REVISION, backend_fixture.ROOT
 
 class CatalogRuntimeTests(unittest.TestCase):
     def setUp(self, *, model_digests=None):
+        self.prepare_backend()
+        if model_digests is not None:
+            self.configure_model_volume(model_digests)
+        self.use_plan(self.fixture.prepare())
+        if model_digests is None:
+            self.seed_embedding_fixture()
+        else:
+            self.seal_index_candidate()
+
+    def prepare_backend(self):
         self.fixture = backend_fixture.CatalogBackendTests()
         self.fixture.setUp()
         self.addCleanup(self.fixture.doCleanups)
@@ -60,17 +70,13 @@ class CatalogRuntimeTests(unittest.TestCase):
                 )
 
         self.fixture.compose_mutation = compose_normalized_values
-        if model_digests is not None:
-            self.configure_model_volume(model_digests)
-        self.plan = self.fixture.prepare()
         self.source_revision = REVISION
+        self.calls = []
+
+    def use_plan(self, plan):
+        self.plan = plan
         self.root = Path(self.plan["work_root"])
         self.compose = json.loads(Path(self.plan["compose_file"]).read_text())
-        if model_digests is None:
-            self.seed_embedding_fixture()
-        else:
-            self.seal_index_candidate()
-        self.calls = []
         self.volume = VolumeDocker(self)
         self.images = {}
         self.containers = []
@@ -282,6 +288,11 @@ class CatalogRuntimeTests(unittest.TestCase):
 
     def ps_command(self, argv, timeout):
         label = argv[-1]
+        if label.startswith("id="):
+            identifier = label.removeprefix("id=")
+            return self.completed(
+                argv, identifier if identifier in self.helpers else ""
+            )
         ids = (
             list(self.helpers)
             if runtime.LABEL_PREFIX + "admin-project" in label
@@ -517,17 +528,16 @@ class CatalogRuntimeTests(unittest.TestCase):
         mounts = []
         for index, argument in enumerate(argv):
             if argument == "--mount":
+                options = argv[index + 1].split(",")
                 fields = dict(
-                    entry.split("=", 1)
-                    for entry in argv[index + 1].split(",")
-                    if "=" in entry
+                    entry.split("=", 1) for entry in options if "=" in entry
                 )
                 mounts.append(
                     {
                         "Type": fields["type"],
                         "Source": fields["src"],
                         "Destination": fields["dst"],
-                        "RW": False,
+                        "RW": "readonly" not in options,
                     }
                 )
         command = argv[argv.index(image) + 1 :]

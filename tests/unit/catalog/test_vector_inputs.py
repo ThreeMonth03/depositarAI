@@ -105,7 +105,7 @@ class VectorInputTests(unittest.TestCase):
 
     def build(self, expected):
         return vectors.build(
-            None,
+            SimpleNamespace(model_volume=None),
             self.context["plan"],
             repo_root=self.root,
             max_passes=1,
