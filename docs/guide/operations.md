@@ -236,7 +236,7 @@ nfs_log=$(mktemp)
 ) > "$nfs_log"
 ```
 
-同時從正常的網站入口登入，在搜尋頁的瀏覽器主控台貼上以下程式。每 20 秒送出一次
+同時從正常的網站入口開啟搜尋頁，在搜尋頁的瀏覽器主控台貼上以下程式。每 20 秒送出一次
 獨立搜尋，連續 30 分鐘，記錄 90 筆回應的時間和狀態。先在頁面確認範例查詢
 「尋找公開的降雨資料集」會回傳搜尋結果。
 
@@ -356,7 +356,7 @@ python3 scripts/depositarai.py --config "$product_config" up-private
 若已用細項 CLI 準備應用映像、API key、推論、查詢或 release，也改由細項命令
 診斷及完成；`up-private` 不接管已開始的服務準備流程。
 任何一步失敗就停止，保留狀態供調查，不自動修復或回退。這是首次私有啟用入口；
-既有網站的更新與回退見下一節，公眾 OIDC 入口須另行管理。
+既有網站的更新與回退見下一節，公眾訪客入口須另行管理。
 
 若輸出 `status=checkpoint` 且退出碼為2，表示向量預算用完；本輪不繼續建置應用
 映像、啟動 GPU 或啟用網站。保持同一來源、設定與 candidate，以 `build-vectors`
@@ -797,7 +797,7 @@ ssh -N -L 18083:127.0.0.1:18083 user@your-server
 ```
 
 保持連線，再於自己的瀏覽器開啟同一網址。這是私有試用入口；提供公眾使用時，
-需另外配置選用的 APISIX／OIDC 入口、登入供應者、網域及 HTTPS。
+需另行配置 Anubis／APISIX 訪客入口、網域及 HTTPS。
 其 `prepare-public-entry`、`up-public-entry`、`update-public-entry`、
 `rollback-public-entry` 使用獨立的 `--entry-config`，
 管理 CPU 入口及配額，不是整套模型／catalog 的更新工具。
@@ -860,7 +860,7 @@ public_origin=$(jq -er '.public_origin | strings' "$entry_config") &&
 ```
 
 使用瀏覽器經由同一 HTTPS origin 驗證首頁載入、訪客搜尋、追問及重設，再從兩個來源
-確認各自的配額。僅限登入的站台改用登入身分驗收。若入口啟動或 HTTPS 驗收失敗，
+確認各自的配額。若入口啟動或 HTTPS 驗收失敗，
 停用外層轉送並查明失敗原因。
 
 <a id="first-native-public-entry"></a>

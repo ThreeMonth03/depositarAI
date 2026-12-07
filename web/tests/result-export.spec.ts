@@ -7,7 +7,7 @@ import {
   MAX_EXPORT_BYTES,
   serializeResultExport,
 } from "../src/search/export";
-import { privateAccess, userAccess } from "./access-fixture";
+import { privateAccess, anonymousAccess } from "./access-fixture";
 
 const RECEIVED = "2026-11-12T08:00:01.000Z";
 const EXPORTED = "2026-11-12T08:01:02.000Z";
@@ -608,7 +608,17 @@ test("a failed download reports the error only after choosing a format", async (
   });
   await page.goto("/");
   await ask(page);
+  const menu = page.locator("details.result-export");
+  await menu.evaluate((element) => {
+    // Opening the disclosure dispatches a queued toggle that clears errors.
+    element.addEventListener(
+      "toggle",
+      () => element.setAttribute("data-test-toggle", "complete"),
+      { once: true },
+    );
+  });
   await exportMenu(page).press("Enter");
+  await expect(menu).toHaveAttribute("data-test-toggle", "complete");
   await expect(page.getByRole("alert")).toHaveCount(0);
   await page.getByRole("button", { name: "下載清單 JSON" }).press("Enter");
   await expect(page.getByRole("alert")).toHaveText(
@@ -740,7 +750,7 @@ test("owner restoration clears a previously authorized export", async ({
   await mockWebsite(page, { access: () => access });
   await page.goto("/");
   await ask(page);
-  access = userAccess;
+  access = anonymousAccess;
   await page.evaluate(() =>
     window.dispatchEvent(
       new PageTransitionEvent("pageshow", { persisted: true }),

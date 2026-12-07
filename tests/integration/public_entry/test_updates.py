@@ -1,6 +1,6 @@
-"""Real Compose pair updates preserve OIDC admission and durable quotas.
+"""Real Compose pair updates preserve visitor admission and durable quotas.
 
-The support fixture owns HTTPS/OIDC/probe services. A managed Compose
+The support fixture owns HTTPS and probe services. A managed Compose
 project owns the production admission, Redis, Nginx frontend and
 Django BFF roles. Failed candidates leave admission stopped until an
 explicit operator rollback. Only disposable networks, images and
@@ -23,13 +23,14 @@ from search.operations.deployment.public_entry import host
 from search.operations.deployment.public_entry import updates
 from search.transport.version import CONVERSATION_CONTRACT_VERSION
 from tests.integration.public_entry.test_runtime import (
-    ISSUER,
-    ORIGIN,
     PublicEntryRuntimeFixture,
 )
 
 
 class PublicEntryUpdatesRuntimeFixture(PublicEntryRuntimeFixture):
+    quota_per_guest = 2
+    quota_per_network = 4
+
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
@@ -44,29 +45,20 @@ class PublicEntryUpdatesRuntimeFixture(PublicEntryRuntimeFixture):
         cls.support_before = cls.inspect(cls.support_id)
         initial = json.loads(cls.compose_file.read_text())
 
-        # Remove only the base fixture's disposable entrance. Its
-        # TLS/OIDC/probe
-        # containers remain running and will resolve the managed entrance's
-        # service alias on their existing private outbound network.
-        cls.compose(
-            "stop",
-            "--timeout",
-            "2",
+        # Keep the TLS and probe containers on their private networks.
+        # The managed project replaces the admission service aliases there.
+        roles = (
+            "public-edge",
             "public-entry",
+            "antibot",
             "public-frontend",
             "public-web",
             "quota-redis",
         )
-        cls.compose(
-            "rm",
-            "--force",
-            "public-entry",
-            "public-frontend",
-            "public-web",
-            "quota-redis",
-        )
+        cls.compose("stop", "--timeout", "2", *roles)
+        cls.compose("rm", "--force", *roles)
 
-        selected = cls.networks()
+        selected = cls.networks(default_pool="10.253.0.0/16")
         release = (
             "depositar-ai-release-"
             + uuid.uuid4().hex[:12]
@@ -75,23 +67,12 @@ class PublicEntryUpdatesRuntimeFixture(PublicEntryRuntimeFixture):
         )
         cls.release_network = release + "_website"
         outbound = cls.project + "_outbound"
-        # The original support container now serves OIDC only on this network.
-        # Its independent private counter cannot shadow the genuine release's
-        # conversation-api alias used by the website and probe.
+        # Only the managed release backend should answer the probe's
+        # conversation-api name on this network.
         cls.command(
             ["docker", "network", "disconnect", outbound, cls.support_id]
         )
-        cls.command(
-            [
-                "docker",
-                "network",
-                "connect",
-                "--alias",
-                "oidc.test",
-                outbound,
-                cls.support_id,
-            ]
-        )
+        cls.support_before = cls.inspect(cls.support_id)
         backend = copy.deepcopy(initial["services"]["fixture"])
         backend_labels = json.loads(
             cls.command(
@@ -178,6 +159,11 @@ class PublicEntryUpdatesRuntimeFixture(PublicEntryRuntimeFixture):
             rendered = original_render(config, **kwargs)
             compose = rendered["compose"]
             compose["services"]["public-entry"].pop("ports", None)
+            compose["services"]["public-edge"].pop("ports", None)
+            compose["networks"]["antibot-gateway"] = {
+                "external": True,
+                "name": cls.project + "_antibot-gateway",
+            }
             for role in ("quota-redis", "public-entry"):
                 compose["services"][role]["healthcheck"].update(
                     start_period="20s", start_interval="1s"
@@ -219,22 +205,15 @@ class PublicEntryUpdatesRuntimeFixture(PublicEntryRuntimeFixture):
         cls.config_path.write_text(
             json.dumps(
                 {
-                    "schema_version": 1,
+                    **cls.entry_settings,
                     "state_root": str(cls.managed_root),
-                    "public_origin": ORIGIN,
-                    "oidc_issuer": ISSUER,
-                    "oidc_discovery": ISSUER
-                    + "/.well-known/openid-configuration",
-                    "oidc_client_id": "public-entry-test",
-                    "oidc_client_secret_file": str(root / "client-secret"),
-                    "oidc_session_secret_file": str(root / "session-secret"),
-                    "edge_secret_file": str(root / "edge-key"),
-                    "redis_password_file": str(root / "redis-password"),
-                    "oidc_ca_file": str(root / "tls.crt"),
-                    "quota_per_account": 2,
-                    "quota_global": 4,
-                    "quota_window_seconds": cls.quota_window_seconds,
-                    "session_window_seconds": cls.quota_window_seconds,
+                    "network_subnets": {
+                        **cls.entry_settings["network_subnets"],
+                        **{
+                            name: selected[name]["ipam"]["config"][0]["subnet"]
+                            for name in ("website", "quota")
+                        },
+                    },
                 }
             )
         )
@@ -430,8 +409,10 @@ class PublicEntryUpdatesRuntimeFixture(PublicEntryRuntimeFixture):
         # Probe the actual managed entrance inside its private network. No host
         # port, alternate static server or no-op acceptance hook is required.
         script = (
-            "import http.client,json\n"
-            "connection=http.client.HTTPConnection('public-entry',9080,timeout=5)\n"
+            "import http.client,json,ssl\n"
+            "context=ssl.create_default_context(cafile='/fixture/tls.crt')\n"
+            "connection=http.client.HTTPSConnection('public.test',9443,"
+            "timeout=5,context=context)\n"
             "for path in ('/healthz','/'):\n"
             " connection.request('GET',path,headers={'Host':"
             + repr(config.public_origin.split("://", 1)[1])
@@ -474,7 +455,14 @@ class PublicEntryUpdatesRuntimeFixture(PublicEntryRuntimeFixture):
         )
         self.assertEqual(
             {row["Service"] for row in rows},
-            {"public-entry", "quota-redis", "public-web", "public-frontend"},
+            {
+                "public-edge",
+                "antibot",
+                "public-entry",
+                "quota-redis",
+                "public-web",
+                "public-frontend",
+            },
         )
         return {row["Service"]: self.inspect(row["ID"]) for row in rows}
 
@@ -510,19 +498,24 @@ class PublicEntryUpdatesRuntimeFixture(PublicEntryRuntimeFixture):
         self.assertFalse(
             (self.managed_root / "public-entry/pending.json").exists()
         )
-        self.assertEqual(self.probe("access")["status"], 401)
+        self.assertEqual(self.probe("access")["status"], 403)
         self.assertEqual(self.probe("access", "alice")["status"], 200)
         return state, current
 
-    def assert_quotas_retained(self):
-        for account in ("alice", "carol"):
+    def assert_quotas_retained(self, fresh_guest):
+        # A rejection at the network rule still increments the visitor
+        # counter. Use a fresh guest to reach the network rule at every step.
+        self.assertEqual(self.probe("verify", fresh_guest)["status"], 200)
+        self.assertEqual(self.probe("session", fresh_guest)["status"], 200)
+        for account, code in (
+            ("alice", "guest_quota_exceeded"),
+            (fresh_guest, "pool_quota_exceeded"),
+        ):
             rejected = self.probe(
                 "turn", account, {"query": "氣候", "version": 0}
             )
             self.assertEqual(rejected["status"], 429)
-            self.assertEqual(
-                rejected["value"], {"error": {"code": "quota_exceeded"}}
-            )
+            self.assertEqual(rejected["value"]["error"]["code"], code)
         self.assertEqual(self.calls(), 4)
 
 
@@ -538,8 +531,8 @@ class PublicEntryUpdatesRuntimeTests(PublicEntryUpdatesRuntimeFixture):
             smoke_probe=self.smoke,
         )
         self.assertEqual(started["status"], "public_entry_started", started)
-        for account in ("alice", "bob", "carol"):
-            self.assertEqual(self.probe("login", account)["status"], 200)
+        for account in ("alice", "bob"):
+            self.assertEqual(self.probe("verify", account)["status"], 200)
             self.assertEqual(self.probe("session", account)["status"], 200)
         for account in ("alice", "bob"):
             for version in range(2):
@@ -549,7 +542,7 @@ class PublicEntryUpdatesRuntimeTests(PublicEntryUpdatesRuntimeFixture):
                     )["status"],
                     200,
                 )
-        self.assert_quotas_retained()
+        self.assert_quotas_retained("initial-guest")
         original_state, original_runtime = self.assert_pair(self.old_pair)
 
         # A frontend from a different revision is rejected before touching the
@@ -587,7 +580,7 @@ class PublicEntryUpdatesRuntimeTests(PublicEntryUpdatesRuntimeFixture):
                 current_runtime[role]["id"], original_runtime[role]["id"]
             )
         self.assert_unchanged_dependencies(original_runtime)
-        self.assert_quotas_retained()
+        self.assert_quotas_retained("updated-guest")
 
         rolled_back = updates.rollback_public_entry(
             self.config_path,
@@ -606,7 +599,7 @@ class PublicEntryUpdatesRuntimeTests(PublicEntryUpdatesRuntimeFixture):
                 previous_runtime[role]["id"], current_runtime[role]["id"]
             )
         self.assert_unchanged_dependencies(original_runtime)
-        self.assert_quotas_retained()
+        self.assert_quotas_retained("rolled-back-guest")
 
         failed = updates.update_public_entry(
             self.config_path,
@@ -641,7 +634,7 @@ class PublicEntryUpdatesRuntimeTests(PublicEntryUpdatesRuntimeFixture):
         )
         self.assert_pair(self.old_pair)
         self.assert_unchanged_dependencies(original_runtime)
-        self.assert_quotas_retained()
+        self.assert_quotas_retained("recovered-guest")
 
 
 if __name__ == "__main__":

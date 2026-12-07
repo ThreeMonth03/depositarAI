@@ -1,9 +1,8 @@
 """
 Prepare an isolated public edge; never activate it or change the private trial.
 
-APISIX owns browser OIDC and synchronous Redis admission counters. The small
-rewrite adapter transfers verified issuer/subject identity to the website while
-preserving the website's independent search-session Authorization header.
+APISIX owns synchronous Redis admission counters. The rewrite adapter passes
+the challenge-bound guest identity and the search-session bearer to the BFF.
 Credentials are file references, never rendered configuration values.
 """
 
@@ -47,20 +46,9 @@ REQUIRED_FIELDS = frozenset(
         "redis_password_file",
     }
 )
-# Required by the login modes; the anonymous mode has no login at all.
-OIDC_FIELDS = frozenset(
-    {
-        "oidc_issuer",
-        "oidc_discovery",
-        "oidc_client_id",
-        "oidc_client_secret_file",
-        "oidc_session_secret_file",
-    }
-)
 OPTIONAL_FIELDS = frozenset(
     {
         "loopback_port",
-        "quota_per_account",
         "quota_global",
         "quota_window_seconds",
         "session_limit",
@@ -68,7 +56,6 @@ OPTIONAL_FIELDS = frozenset(
         "session_global",
         "session_window_seconds",
         "trusted_proxy_cidrs",
-        "oidc_ca_file",
         "network_subnets",
         "native_gateway_subnet",
         "native_gateway_tls",
@@ -76,73 +63,55 @@ OPTIONAL_FIELDS = frozenset(
         "access_mode",
         "quota_per_guest",
         "quota_per_network",
-        "quota_guest_pool",
-        "quota_user_pool",
         "quota_individual_window_seconds",
         "quota_network_window_seconds",
-        "quota_pool_window_seconds",
         "quota_global_window_seconds",
         "guest_session_secret_file",
         "antibot_enabled",
         "antibot_signing_key_file",
     }
 )
-ACCESS_MODES = ("login_required", "mixed", "anonymous")
-# Settings for rules a mode does not have are rejected, not ignored.
-ANONYMOUS_ONLY_FIELDS = frozenset(
+RETIRED_FIELDS = frozenset(
     {
-        "quota_per_network",
-        "quota_network_window_seconds",
-        "session_per_network",
-        "session_global",
+        "oidc_issuer",
+        "oidc_discovery",
+        "oidc_client_id",
+        "oidc_client_secret_file",
+        "oidc_session_secret_file",
+        "oidc_ca_file",
+        "quota_per_account",
+        "quota_guest_pool",
+        "quota_user_pool",
+        "quota_pool_window_seconds",
     }
 )
-LOGIN_ONLY_FIELDS = OIDC_FIELDS | {
-    "oidc_ca_file",
-    "quota_per_account",
-    "quota_guest_pool",
-    "quota_user_pool",
-    "quota_pool_window_seconds",
-}
+RETIRED_CODES = frozenset(
+    {"public_entry_oidc_retired", "public_entry_access_mode_retired"}
+)
 LIMIT_BOUNDS = {
     "loopback_port": (1024, 65535),
-    "quota_per_account": (1, 10000),
     "quota_global": (1, 100000),
     "quota_per_guest": (1, 10000),
     "quota_per_network": (1, 100000),
-    "quota_guest_pool": (1, 100000),
-    "quota_user_pool": (1, 100000),
     "quota_window_seconds": (60, 604800),
     "quota_individual_window_seconds": (60, 604800),
     "quota_network_window_seconds": (60, 604800),
-    "quota_pool_window_seconds": (60, 604800),
     "quota_global_window_seconds": (60, 604800),
     "session_limit": (1, 1000),
     "session_per_network": (1, 10000),
     "session_global": (1, 100000),
     "session_window_seconds": (60, 86400),
 }
-# The login modes keep their earlier defaults; the anonymous mode starts
-# from short windows so an exhausted allowance recovers within the hour.
 DEFAULT_LIMITS = {
     "loopback_port": 18084,
-    "quota_per_account": 10,
-    "quota_global": 100,
-    "quota_per_guest": 3,
-    "quota_guest_pool": 20,
-    "quota_user_pool": 80,
-    "quota_window_seconds": 86400,
-}
-# A new session costs one cheap challenge, so the guest-only mode bounds
-# session creation per source network too, below a site-wide budget sized
-# for the website's session capacity.
-ANONYMOUS_LIMITS = {
     "quota_per_guest": 20,
     "quota_per_network": 60,
     "quota_global": 300,
     "quota_window_seconds": 3600,
+    "session_limit": 10,
     "session_per_network": 40,
     "session_global": 1000,
+    "session_window_seconds": 3600,
 }
 
 
@@ -182,38 +151,25 @@ class PublicEntryConfig:
     public_origin: str
     edge_secret_file: Path
     redis_password_file: Path
-    oidc_issuer: str | None = None
-    oidc_discovery: str | None = None
-    oidc_client_id: str | None = None
-    oidc_client_secret_file: Path | None = None
-    oidc_session_secret_file: Path | None = None
-    access_mode: str = "login_required"
-    quota_per_guest: int = 3
-    quota_per_network: int | None = None
-    # None in the anonymous mode, which has no accounts or pools.
-    quota_guest_pool: int | None = 20
-    quota_user_pool: int | None = 80
+    access_mode: str = "anonymous"
+    quota_per_guest: int = DEFAULT_LIMITS["quota_per_guest"]
+    quota_per_network: int = DEFAULT_LIMITS["quota_per_network"]
     guest_session_secret_file: Path | None = None
     antibot_enabled: bool = False
     antibot_signing_key_file: Path | None = None
-    loopback_port: int = 18084
-    quota_per_account: int | None = 10
-    quota_global: int = 100
-    quota_window_seconds: int = 86400
+    loopback_port: int = DEFAULT_LIMITS["loopback_port"]
+    quota_global: int = DEFAULT_LIMITS["quota_global"]
+    quota_window_seconds: int = DEFAULT_LIMITS["quota_window_seconds"]
     # Each turn rule may count in its own window; None uses
     # quota_window_seconds.
     quota_individual_window_seconds: int | None = None
     quota_network_window_seconds: int | None = None
-    quota_pool_window_seconds: int | None = None
     quota_global_window_seconds: int | None = None
-    session_limit: int = 10
-    # Only the anonymous mode sets these; the login modes keep a site-wide
-    # budget of quota.SESSION_GLOBAL creations.
-    session_per_network: int | None = None
-    session_global: int | None = None
-    session_window_seconds: int = 3600
+    session_limit: int = DEFAULT_LIMITS["session_limit"]
+    session_per_network: int = DEFAULT_LIMITS["session_per_network"]
+    session_global: int = DEFAULT_LIMITS["session_global"]
+    session_window_seconds: int = DEFAULT_LIMITS["session_window_seconds"]
     trusted_proxy_cidrs: tuple[str, ...] = ()
-    oidc_ca_file: Path | None = None
     network_subnets: dict[str, str] | None = None
     native_gateway_subnet: str | None = None
     native_gateway_tls: Path | None = None
@@ -299,7 +255,7 @@ def _read_private(path, *, uid, maximum):
         os.close(fd)
 
 
-def _url(raw, *, origin=False):
+def _public_origin(raw):
     _require(
         type(raw) is str
         and 1 <= len(raw) <= 2048
@@ -334,8 +290,7 @@ def _url(raw, *, origin=False):
         raw == value.geturl() and value.netloc == value.netloc.lower(),
         "url_invalid",
     )
-    if origin:
-        _require(value.path == "" and value.port != 443, "origin_invalid")
+    _require(value.path == "" and value.port != 443, "origin_invalid")
     return raw
 
 
@@ -350,7 +305,7 @@ def _fits(narrow, wide):
     return count <= wide_count * -(-window // wide_window)
 
 
-def _validate_quota_limits(value, access_mode):
+def _validate_quota_limits(value):
     """Validate admission limits, their windows and their nesting."""
     for name, (low, high) in LIMIT_BOUNDS.items():
         if name in value:
@@ -358,10 +313,7 @@ def _validate_quota_limits(value, access_mode):
                 type(value[name]) is int and low <= value[name] <= high,
                 "limits_invalid",
             )
-    limits = {
-        **DEFAULT_LIMITS,
-        **(ANONYMOUS_LIMITS if access_mode == "anonymous" else {}),
-    }
+    limits = DEFAULT_LIMITS.copy()
     limits.update(
         (name, value[name]) for name in LIMIT_BOUNDS if name in value
     )
@@ -372,87 +324,50 @@ def _validate_quota_limits(value, access_mode):
         return limits[count], window or limits["quota_window_seconds"]
 
     total = limit("quota_global", "global")
-    if access_mode == "anonymous":
-        guest = limit("quota_per_guest", "individual")
-        network = limit("quota_per_network", "network")
-        share = (network[0] * NETWORK_SHARE, network[1])
-        _require(
-            _fits(guest, network)
-            and _fits(share, total)
-            and _fits(guest, total),
-            "network_limits_invalid",
-        )
-        sessions = [
-            limits.get(name, PublicEntryConfig.session_limit)
-            for name in ("session_limit", "session_per_network")
-        ] + [limits["session_global"]]
-        _require(
-            sessions == sorted(sessions)
-            and sessions[1] * NETWORK_SHARE <= sessions[2],
-            "session_limits_invalid",
-        )
-        return
-    account = limit("quota_per_account", "individual")
-    _require(_fits(account, total), "limits_invalid")
-    if access_mode == "mixed":
-        guest = limit("quota_per_guest", "individual")
-        pools = (
-            limit("quota_guest_pool", "pool"),
-            limit("quota_user_pool", "pool"),
-        )
-        _require(
-            guest[0] < account[0]
-            and _fits(guest, pools[0])
-            and _fits(account, pools[1])
-            and _fits((pools[0][0] + pools[1][0], pools[0][1]), total),
-            "pool_limits_invalid",
-        )
-
-
-def _validate_access_mode(value):
-    """Return the access mode after checking its login, guest and challenge
-    requirements.
-    """
-    access_mode = value.get("access_mode", "login_required")
+    guest = limit("quota_per_guest", "individual")
+    network = limit("quota_per_network", "network")
+    share = (network[0] * NETWORK_SHARE, network[1])
     _require(
-        type(access_mode) is str and access_mode in ACCESS_MODES,
+        _fits(guest, network) and _fits(share, total) and _fits(guest, total),
+        "network_limits_invalid",
+    )
+    _require(
+        limits["session_limit"] <= limits["session_per_network"]
+        and limits["session_per_network"] * NETWORK_SHARE
+        <= limits["session_global"],
+        "session_limits_invalid",
+    )
+
+
+def _reject_retired_fields(value):
+    # Use the known field names only. Unknown OIDC-prefixed input can itself
+    # contain private data and receives a fixed prefix-level diagnostic.
+    fields = sorted(RETIRED_FIELDS.intersection(value))
+    if any(
+        isinstance(key, str)
+        and key.startswith("oidc_")
+        and key not in RETIRED_FIELDS
+        for key in value
+    ):
+        fields.append("oidc_*")
+    if fields:
+        error = PublicEntryError("public_entry_oidc_retired")
+        error.remove_fields = tuple(fields)
+        raise error
+    if value.get("access_mode") in ("mixed", "login_required"):
+        raise PublicEntryError("public_entry_access_mode_retired")
+
+
+def _validate_access(value):
+    _require(
+        value.get("access_mode", "anonymous") == "anonymous",
         "access_mode_invalid",
     )
-    anonymous = access_mode == "anonymous"
-    if anonymous:
-        _require(
-            not set(value) & (OIDC_FIELDS | {"oidc_ca_file"}), "anonymous_oidc"
-        )
-    _require(
-        OIDC_FIELDS <= set(value) or anonymous,
-        "fields",
-    )
-    _require(
-        not set(value)
-        & (LOGIN_ONLY_FIELDS if anonymous else ANONYMOUS_ONLY_FIELDS),
-        "mode_fields",
-    )
-    _require(
-        type(value.get("antibot_enabled", False)) is bool,
-        "antibot_invalid",
-    )
-    _require(
-        access_mode == "login_required"
-        or "guest_session_secret_file" in value,
-        "guest_secret_required",
-    )
-    # A guest identity is bound to a passed challenge, so a mode with only
-    # guests cannot run without the challenge service.
-    _require(
-        not anonymous or value.get("antibot_enabled", False),
-        "anonymous_antibot_required",
-    )
-    _require(
-        not value.get("antibot_enabled", False)
-        or "antibot_signing_key_file" in value,
-        "antibot_secret_required",
-    )
-    return access_mode
+    enabled = value.get("antibot_enabled", False)
+    _require(type(enabled) is bool, "antibot_invalid")
+    _require("guest_session_secret_file" in value, "guest_secret_required")
+    _require(enabled, "anonymous_antibot_required")
+    _require("antibot_signing_key_file" in value, "antibot_secret_required")
 
 
 def _read_secrets(value, parsed, *, repo_root, uid):
@@ -460,8 +375,6 @@ def _read_secrets(value, parsed, *, repo_root, uid):
     fields = [
         field
         for field in (
-            "oidc_client_secret_file",
-            "oidc_session_secret_file",
             "edge_secret_file",
             "redis_password_file",
             "guest_session_secret_file",
@@ -474,17 +387,10 @@ def _read_secrets(value, parsed, *, repo_root, uid):
         encoded = _read_private(parsed[field], uid=uid, maximum=4097)
         if encoded.endswith(b"\n"):
             encoded = encoded[:-1]
-        if field == "oidc_client_secret_file":
-            _require(
-                1 <= len(encoded) <= 4096
-                and all(33 <= c <= 126 for c in encoded),
-                "client_secret_invalid",
-            )
-        else:
-            _require(
-                HEX.fullmatch(encoded.decode("ascii")) is not None,
-                "secret_invalid",
-            )
+        _require(
+            HEX.fullmatch(encoded.decode("ascii")) is not None,
+            "secret_invalid",
+        )
     _require(
         len({parsed[field] for field in fields}) == len(fields),
         "secret_paths_overlap",
@@ -606,13 +512,11 @@ def validate_public_entry_config(value, *, repo_root=None, uid=None):
     repo_root = ROOT if repo_root is None else Path(repo_root).resolve()
     uid = os.geteuid() if uid is None else uid
     try:
+        _require(type(value) is dict, "fields")
+        _reject_retired_fields(value)
         _require(
-            type(value) is dict
-            and REQUIRED_FIELDS <= set(value)
-            and not set(value)
-            - REQUIRED_FIELDS
-            - OIDC_FIELDS
-            - OPTIONAL_FIELDS,
+            REQUIRED_FIELDS <= value.keys()
+            and not value.keys() - REQUIRED_FIELDS - OPTIONAL_FIELDS,
             "fields",
         )
         _require(
@@ -629,35 +533,14 @@ def validate_public_entry_config(value, *, repo_root=None, uid=None):
             and stat.S_IMODE(root_info.st_mode) == 0o700,
             "state_root_unsafe",
         )
-        access_mode = _validate_access_mode(value)
-        parsed["public_origin"] = _url(value["public_origin"], origin=True)
+        _validate_access(value)
+        parsed["public_origin"] = _public_origin(value["public_origin"])
         _native_config(value, parsed, repo_root, uid)
-        if access_mode != "anonymous":
-            for field in ("oidc_issuer", "oidc_discovery"):
-                parsed[field] = _url(value[field])
-            _require(
-                type(value["oidc_client_id"]) is str
-                and 1 <= len(value["oidc_client_id"]) <= 255
-                and value["oidc_client_id"].isascii()
-                and not any(
-                    ord(c) < 33 or ord(c) > 126
-                    for c in value["oidc_client_id"]
-                ),
-                "client_id_invalid",
-            )
         _read_secrets(value, parsed, repo_root=repo_root, uid=uid)
-        _validate_quota_limits(value, access_mode)
-        if access_mode == "anonymous":
-            # Account and pool limits do not exist without login.
-            parsed.update(
-                dict.fromkeys(LOGIN_ONLY_FIELDS & set(DEFAULT_LIMITS))
-            )
-            for name, default in ANONYMOUS_LIMITS.items():
-                parsed.setdefault(name, default)
+        _validate_quota_limits(value)
         parsed["trusted_proxy_cidrs"] = _normalize_trusted_proxy_cidrs(
             value.get("trusted_proxy_cidrs", []),
-            narrow=access_mode == "anonymous"
-            and "edge_tls_subnet" not in value,
+            narrow="edge_tls_subnet" not in value,
         )
         if "network_subnets" in value:
             parsed["network_subnets"] = _parse_network_subnets(value)
@@ -666,20 +549,9 @@ def validate_public_entry_config(value, *, repo_root=None, uid=None):
         # The guest-only mode pins the edge's address in a known subnet, so
         # the gateway trusts that one address and knows its own networks.
         _require(
-            access_mode != "anonymous"
-            or "antibot-gateway" in parsed.get("network_subnets", {}),
+            "antibot-gateway" in parsed.get("network_subnets", {}),
             "network_subnets_required",
         )
-        if "oidc_ca_file" in value:
-            parsed["oidc_ca_file"] = _path(value["oidc_ca_file"], repo_root)
-            certificate = _read_private(
-                parsed["oidc_ca_file"], uid=uid, maximum=256 * 1024
-            )
-            _require(
-                b"-----BEGIN CERTIFICATE-----" in certificate
-                and b"PRIVATE KEY" not in certificate,
-                "ca_invalid",
-            )
         return PublicEntryConfig(**parsed)
     except PublicEntryError:
         raise
@@ -722,7 +594,7 @@ def _json(value):
 
 
 def _sanitize(config, *, api=False, mutating=False, cookie_auth=False):
-    """Runs before OIDC: reject bad boundary inputs and stash the BFF token."""
+    """Validate boundary inputs and stash the search-session bearer."""
     authority = urlsplit(config.public_origin).netloc
     return (
         """return function(conf, ctx)
@@ -739,14 +611,9 @@ def _sanitize(config, *, api=False, mutating=False, cookie_auth=False):
  end
  %s
  %s
- ctx.depositar_had_login_cookie = false
- if type(h.cookie) == 'string' then
-  for name in string.gmatch(h.cookie, '([^;= ]+)=') do
-   if name == '__Host-depositar-login' then """
-        """ctx.depositar_had_login_cookie = true end
-  end
- elseif h.cookie ~= nil then return 400, """
-        """{error={code='invalid_request'}} end
+ if h.cookie ~= nil and type(h.cookie) ~= 'string' then
+  return 400, {error={code='invalid_request'}}
+ end
  ctx.depositar_authorization = h.authorization
  -- Only the challenge edge sets this; the identity adapter alone reads it.
  ctx.depositar_challenge = h['x-depositar-challenge']
@@ -796,80 +663,6 @@ end"""
     )
 
 
-def _oidc(config, *, login=False):
-    return {
-        "client_id": config.oidc_client_id,
-        "client_secret": "$ENV://DEPOSITAR_OIDC_CLIENT_SECRET",
-        "discovery": config.oidc_discovery,
-        "redirect_uri": config.public_origin + "/auth/callback",
-        "logout_path": "/auth/logout",
-        "post_logout_redirect_uri": config.public_origin + "/",
-        "scope": "openid",
-        "bearer_only": False,
-        "use_jwks": False,
-        "ssl_verify": True,
-        "timeout": 5,
-        "use_pkce": True,
-        "use_nonce": True,
-        "accept_none_alg": False,
-        "accept_unsupported_alg": False,
-        "unauth_action": "auth"
-        if login
-        else "pass"
-        if config.access_mode == "mixed"
-        else "deny",
-        "set_access_token_header": False,
-        "set_id_token_header": True,
-        "set_userinfo_header": False,
-        "set_refresh_token_header": False,
-        "set_raw_id_token_header": False,
-        "session_contents": {
-            "id_token": True,
-            "access_token": True,
-            "enc_id_token": True,
-        },
-        "session": {
-            "secret": "$ENV://DEPOSITAR_OIDC_SESSION_SECRET",
-            "cookie_name": "__Host-depositar-login",
-            "cookie_path": "/",
-            "cookie_secure": True,
-            "cookie_http_only": True,
-            "cookie_same_site": "Lax",
-            "absolute_timeout": 86400,
-            "idling_timeout": 1800,
-            "rolling_timeout": 3600,
-        },
-        "claim_validator": {
-            "issuer": {"valid_issuers": [config.oidc_issuer]},
-            "audience": {"required": True, "match_with_client_id": True},
-        },
-        "claim_schema": {
-            "type": "object",
-            "required": ["id_token"],
-            "properties": {
-                "id_token": {
-                    "type": "object",
-                    "required": ["iss", "sub"],
-                    "properties": {
-                        "iss": {
-                            "type": "string",
-                            "enum": [config.oidc_issuer],
-                        },
-                        "sub": {
-                            "type": "string",
-                            "minLength": 1,
-                            "maxLength": 255,
-                        },
-                    },
-                }
-            },
-        },
-        "_meta": {
-            "error_response": {"error": {"code": "authentication_required"}}
-        },
-    }
-
-
 APISIX_START = """#!/bin/sh
 set -eu
 umask 077
@@ -879,25 +672,12 @@ for secret in "$DEPOSITAR_EDGE_KEY" "$DEPOSITAR_REDIS_PASSWORD"; do
  case "$secret" in *[!0-9a-f]*|'') exit 1;; esac
  test "${#secret}" -eq 64
 done
-if test -f /run/secrets/guest-session-secret; then
- DEPOSITAR_GUEST_SESSION_SECRET=$(cat /run/secrets/guest-session-secret)
- case "$DEPOSITAR_GUEST_SESSION_SECRET" in *[!0-9a-f]*|'') exit 1;; esac
- test "${#DEPOSITAR_GUEST_SESSION_SECRET}" -eq 64
- export DEPOSITAR_GUEST_SESSION_SECRET
-fi
+DEPOSITAR_GUEST_SESSION_SECRET=$(cat /run/secrets/guest-session-secret)
+case "$DEPOSITAR_GUEST_SESSION_SECRET" in *[!0-9a-f]*|'') exit 1;; esac
+test "${#DEPOSITAR_GUEST_SESSION_SECRET}" -eq 64
 export DEPOSITAR_EDGE_KEY DEPOSITAR_REDIS_PASSWORD
+export DEPOSITAR_GUEST_SESSION_SECRET
 """
-# Only the login modes mount and require the OIDC credentials.
-APISIX_START_OIDC = (
-    "DEPOSITAR_OIDC_CLIENT_SECRET=$(cat /run/secrets/oidc-client-secret)\n"
-    "DEPOSITAR_OIDC_SESSION_SECRET=$(cat /run/secrets/oidc-session-secret)\n"
-    """case "$DEPOSITAR_OIDC_SESSION_SECRET" in *[!0-9a-f]*|'') exit 1;; esac
-test "${#DEPOSITAR_OIDC_SESSION_SECRET}" -eq 64
-test -n "$DEPOSITAR_OIDC_CLIENT_SECRET"
-test "${#DEPOSITAR_OIDC_CLIENT_SECRET}" -le 4096
-export DEPOSITAR_OIDC_CLIENT_SECRET DEPOSITAR_OIDC_SESSION_SECRET
-"""
-)
 APISIX_START_EXEC = (
     """export APISIX_STAND_ALONE=true
 cp /usr/local/openresty/nginx/conf/mime.types /usr/local/apisix/conf/"""
@@ -908,14 +688,13 @@ exec /docker-entrypoint.sh docker-start
 
 
 def _apisix_start(config):
-    login = APISIX_START_OIDC if config.access_mode != "anonymous" else ""
     generation = ""
     if config.native_gateway_subnet:
         generation = (
             'digest=$(printf "%s" "$DEPOSITAR_EDGE_KEY" | sha256sum)\n'
             'export DEPOSITAR_EDGE_KEY_SHA256="${digest%% *}"\n'
         )
-    return APISIX_START + login + generation + APISIX_START_EXEC
+    return APISIX_START + generation + APISIX_START_EXEC
 
 
 REDIS_START = (
@@ -994,7 +773,6 @@ def _render_apisix_routes(config):
         *,
         api=False,
         authenticated=False,
-        login=False,
         session=False,
         turn=False,
     ):
@@ -1018,7 +796,7 @@ def _render_apisix_routes(config):
                 # the guest-only API limits that place, not each address.
                 **(
                     {**NETWORK_RATE, "key": "http_x_depositar_client_network"}
-                    if authenticated and config.access_mode == "anonymous"
+                    if authenticated
                     else {}
                 ),
                 "nodelay": True,
@@ -1039,21 +817,15 @@ def _render_apisix_routes(config):
                 }
             },
         }
-        if authenticated and config.access_mode != "anonymous":
-            plugins["openid-connect"] = _oidc(config, login=login)
         if authenticated:
             plugins["serverless-post-function"] = {
                 "phase": "rewrite",
-                "functions": [render_identity(config, redirect=login)],
+                "functions": [render_identity(config)],
             }
         if turn or session:
             plugins["limit-count"] = render_counter(config, session=session)
         if turn or session:
-            # Every counted route hides shared counts; only the turns of
-            # guest modes rename a native quota failure.
-            plugins["depositar-quota-response"] = {
-                "translate": turn and config.access_mode != "login_required"
-            }
+            plugins["depositar-quota-response"] = {"translate": turn}
         if turn or session:
             plugins["depositar-quota-refund"] = render_refund(
                 config, session=session
@@ -1105,14 +877,6 @@ def _render_apisix_routes(config):
     # The website allows one overview per committed turn, so the turn quota
     # also bounds overviews.
     route("overview", "/api/overview", ["POST"], api=True, authenticated=True)
-    if config.access_mode == "anonymous":
-        # Nothing to log in to: /auth/* has no route and answers 404.
-        return routes
-    route("login", "/auth/login", ["GET"], authenticated=True, login=True)
-    route(
-        "callback", "/auth/callback", ["GET"], authenticated=True, login=True
-    )
-    route("logout", "/auth/logout", ["GET"], authenticated=True, login=True)
     return routes
 
 
@@ -1125,7 +889,7 @@ def _entry_plan(config):
         "upstream": _website_upstream(config),
         "external_https_proxy_required": True,
         "quota_counts": "admitted_requests_except_proven_busy",
-        "anonymous_ai": config.access_mode != "login_required",
+        "anonymous_ai": True,
         "access_mode": config.access_mode,
         "antibot_enabled": config.antibot_enabled,
     }
@@ -1295,7 +1059,6 @@ def render_public_entry(config, *, uid=None, gid=None):
         },
         "plugins": [
             "serverless-pre-function",
-            "openid-connect",
             "serverless-post-function",
             "limit-count",
             "depositar-quota-response",
@@ -1315,8 +1078,6 @@ def render_public_entry(config, *, uid=None, gid=None):
                 "scgi_temp_path /tmp/scgi;"
             ),
             "envs": [
-                "DEPOSITAR_OIDC_CLIENT_SECRET",
-                "DEPOSITAR_OIDC_SESSION_SECRET",
                 "DEPOSITAR_EDGE_KEY",
                 "DEPOSITAR_REDIS_PASSWORD",
                 "DEPOSITAR_GUEST_SESSION_SECRET",
@@ -1333,18 +1094,6 @@ def render_public_entry(config, *, uid=None, gid=None):
             },
         },
     }
-    if config.oidc_ca_file is not None:
-        apisix_config["apisix"]["ssl"]["ssl_trusted_certificate"] = (
-            "/run/secrets/oidc-ca.pem"
-        )
-    if config.access_mode == "anonymous":
-        # Without login, the OIDC plugin and its secrets are not loaded.
-        apisix_config["plugins"].remove("openid-connect")
-        for name in (
-            "DEPOSITAR_OIDC_CLIENT_SECRET",
-            "DEPOSITAR_OIDC_SESSION_SECRET",
-        ):
-            apisix_config["nginx_config"]["envs"].remove(name)
     routes_config = {"routes": routes}
     assets = {
         "config.yaml": _json(apisix_config),
@@ -1484,48 +1233,35 @@ def render_public_entry(config, *, uid=None, gid=None):
         },
         "x-depositar-plan": _entry_plan(config),
     }
-    # The anonymous mode has no OIDC files; the login-only mode no guest one.
-    for source, target in (
-        (config.oidc_client_secret_file, "oidc-client-secret"),
-        (config.oidc_session_secret_file, "oidc-session-secret"),
-        (config.guest_session_secret_file, "guest-session-secret"),
-        (config.oidc_ca_file, "oidc-ca.pem"),
-    ):
-        if source is not None:
-            compose["services"]["public-entry"]["volumes"].append(
-                _mount(source, "/run/secrets/" + target)
-            )
-    state_directories = ["redis-data"]
-    if config.antibot_enabled:
-        from .antibot import render_antibot
+    from .antibot import pinned_edge, render_antibot
 
-        protection = render_antibot(config, uid=uid, gid=gid)
-        assets.update(protection["assets"])
-        compose["services"].update(protection["services"])
-        compose["networks"].update(protection["networks"])
-        state_directories.extend(protection["state_directories"])
-        entry = compose["services"]["public-entry"]
-        overrides = protection["apisix_overrides"]
-        entry["ports"] = overrides["ports"]
-        entry["networks"] += overrides["add_networks"]
-        entry["depends_on"].update(overrides["depends_on"])
-        apisix_config["nginx_config"]["http"]["real_ip_from"] = overrides[
-            "real_ip_from"
-        ]
-    if config.network_subnets is not None:
-        for name, subnet in config.network_subnets.items():
-            compose["networks"][name]["ipam"] = {
-                "config": [{"subnet": subnet}]
-            }
-        if config.access_mode == "anonymous":
-            from .antibot import pinned_edge
-
-            dynamic, _ = pinned_edge(config.network_subnets["antibot-gateway"])
-            # Other containers draw from the lower half; the edge keeps its
-            # fixed address in the upper half.
-            compose["networks"]["antibot-gateway"]["ipam"]["config"][0][
-                "ip_range"
-            ] = dynamic
+    entry = compose["services"]["public-entry"]
+    entry["volumes"].append(
+        _mount(
+            config.guest_session_secret_file,
+            "/run/secrets/guest-session-secret",
+        )
+    )
+    protection = render_antibot(config, uid=uid, gid=gid)
+    assets.update(protection["assets"])
+    compose["services"].update(protection["services"])
+    compose["networks"].update(protection["networks"])
+    state_directories = ["redis-data", *protection["state_directories"]]
+    overrides = protection["apisix_overrides"]
+    entry["ports"] = overrides["ports"]
+    entry["networks"] += overrides["add_networks"]
+    entry["depends_on"].update(overrides["depends_on"])
+    apisix_config["nginx_config"]["http"]["real_ip_from"] = overrides[
+        "real_ip_from"
+    ]
+    for name, subnet in config.network_subnets.items():
+        compose["networks"][name]["ipam"] = {"config": [{"subnet": subnet}]}
+    dynamic, _ = pinned_edge(config.network_subnets["antibot-gateway"])
+    # Other containers draw from the lower half; the edge keeps its fixed
+    # address in the upper half.
+    compose["networks"]["antibot-gateway"]["ipam"]["config"][0]["ip_range"] = (
+        dynamic
+    )
     _attach_native_gateway(config, compose, apisix_config)
     assets["config.yaml"] = _json(apisix_config)
     _attach_origin_link(config, compose)

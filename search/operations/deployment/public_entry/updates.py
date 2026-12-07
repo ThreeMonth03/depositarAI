@@ -194,9 +194,6 @@ def _material(config, profile):
             for name in tls.generation_files(*tls.NATIVE_PEERS)
         )
     for path in (
-        config.oidc_client_secret_file,
-        config.oidc_session_secret_file,
-        config.oidc_ca_file,
         config.guest_session_secret_file,
         config.antibot_signing_key_file,
     ):

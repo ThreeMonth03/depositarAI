@@ -13,7 +13,6 @@ import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest import mock
-from urllib.parse import parse_qs, urlencode, urlsplit
 
 from search.tests.public_entry import fixture
 
@@ -52,46 +51,14 @@ class FixtureTests(unittest.TestCase):
             servers.append(value)
             return value
 
-        thread = mock.Mock()
-        thread.start.side_effect = lambda: events.append("thread-start")
-        tls = mock.Mock()
-        tls.load_cert_chain.side_effect = lambda *a: events.append(("cert", a))
-        tls.wrap_socket.side_effect = (
-            lambda *a, **k: events.append(("wrap", a, k)) or "wrapped"
-        )
-        with (
-            mock.patch.object(
-                fixture.subprocess,
-                "run",
-                return_value=SimpleNamespace(stdout="Modulus=010203\n"),
-            ) as signing,
-            mock.patch.object(
-                fixture, "ThreadingHTTPServer", side_effect=server
-            ),
-            mock.patch.object(
-                fixture.threading, "Thread", return_value=thread
-            ) as threads,
-            mock.patch.object(fixture.ssl, "SSLContext", return_value=tls),
+        with mock.patch.object(
+            fixture, "ThreadingHTTPServer", side_effect=server
         ):
             fixture.serve(self.root)
-        self.assertEqual(signing.call_args.kwargs["timeout"], 5)
-        self.assertEqual(signing.call_args.args[0][0:2], ["openssl", "rsa"])
-        threads.assert_called_once_with(
-            target=servers[0].serve_forever, daemon=True
-        )
-        self.assertIs(servers[0].handler, servers[1].handler)
         self.assertEqual(
             events,
-            [
-                ("listener", ("0.0.0.0", 8000)),
-                "thread-start",
-                ("listener", ("0.0.0.0", 9443)),
-                ("cert", (self.root / "tls.crt", self.root / "tls.key")),
-                ("wrap", (servers[1].original_socket,), {"server_side": True}),
-                ("serve", ("0.0.0.0", 9443)),
-            ],
+            [("listener", ("0.0.0.0", 8000)), ("serve", ("0.0.0.0", 8000))],
         )
-        self.assertEqual(servers[1].socket, "wrapped")
         return servers[0].handler
 
     def request(self, handler, method, path, headers=None, raw=b""):
@@ -102,39 +69,6 @@ class FixtureTests(unittest.TestCase):
         value.reply = mock.Mock(side_effect=lambda *args: args)
         result = getattr(value, "do_" + method)()
         return result, value
-
-    def authorize(self, handler, account="alice"):
-        query = urlencode(
-            {
-                "client_id": fixture.CLIENT_ID,
-                "redirect_uri": fixture.ORIGIN + "/auth/callback",
-                "nonce": "expected-nonce",
-                "state": "expected-state",
-            }
-        )
-        result, _ = self.request(
-            handler,
-            "GET",
-            "/authorize?" + query,
-            {"Cookie": "fixture_account=" + account},
-        )
-        self.assertEqual(result[0:2], (302, {}))
-        parsed = parse_qs(urlsplit(result[2][0][1]).query)
-        self.assertEqual(parsed["state"], ["expected-state"])
-        return parsed["code"][0]
-
-    def token(self, handler, code, **options):
-        body = urlencode(
-            {
-                "code": code,
-                "client_id": fixture.CLIENT_ID,
-                "client_secret": fixture.CLIENT_SECRET,
-                **options,
-            }
-        ).encode()
-        return self.request(
-            handler, "POST", "/token", {"Content-Length": str(len(body))}, body
-        )[0]
 
     def test_http_routes_keep_shared_state_and_protocol_projection(self):
         handler = self.provider()
@@ -168,118 +102,6 @@ class FixtureTests(unittest.TestCase):
         (self.root / "backend-version.json").write_text('{"override":true}')
         result, _ = self.request(handler, "GET", "/v1/version", auth)
         self.assertEqual(result, (200, {"override": True}))
-        result, _ = self.request(handler, "GET", "/jwks?read=1")
-        self.assertEqual(
-            result,
-            (
-                200,
-                {
-                    "keys": [
-                        {
-                            "kty": "RSA",
-                            "use": "sig",
-                            "kid": "fixture",
-                            "alg": "RS256",
-                            "n": "AQID",
-                            "e": "AQAB",
-                        }
-                    ]
-                },
-            ),
-        )
-        result, _ = self.request(
-            handler, "GET", "/.well-known/openid-configuration"
-        )
-        self.assertEqual(result[1]["issuer"], fixture.ISSUER)
-        self.assertEqual(
-            result[1]["token_endpoint"], fixture.ISSUER + "/token"
-        )
-        self.assertEqual(result[1]["response_types_supported"], ["code"])
-        claims = {
-            "alice": (fixture.ISSUER, fixture.CLIENT_ID, "expected-nonce"),
-            "wrong-issuer": (
-                "https://untrusted-issuer.example",
-                fixture.CLIENT_ID,
-                "expected-nonce",
-            ),
-            "wrong-audience": (
-                fixture.ISSUER,
-                "unrelated-client",
-                "expected-nonce",
-            ),
-            "wrong-nonce": (
-                fixture.ISSUER,
-                fixture.CLIENT_ID,
-                "unrelated-authorization-request",
-            ),
-            "number-audience": (fixture.ISSUER, 42, "expected-nonce"),
-            "array-audience": (
-                fixture.ISSUER,
-                [fixture.CLIENT_ID, "another-client"],
-                "expected-nonce",
-            ),
-            "forged": (fixture.ISSUER, fixture.CLIENT_ID, "expected-nonce"),
-        }
-        for account, expected in claims.items():
-            with (
-                self.subTest(account=account),
-                mock.patch.object(fixture.time, "time", return_value=100),
-                mock.patch.object(
-                    fixture.secrets,
-                    "token_urlsafe",
-                    side_effect=["code", "access"],
-                ),
-                mock.patch.object(
-                    fixture, "signed_token", return_value="signed"
-                ) as signed,
-            ):
-                code = self.authorize(handler, account)
-                result = self.token(handler, code)
-                self.assertEqual(
-                    result,
-                    (
-                        200,
-                        {
-                            "access_token": "access",
-                            "token_type": "Bearer",
-                            "expires_in": 600,
-                            "scope": "openid profile email",
-                            "id_token": "signed",
-                        },
-                    ),
-                )
-                actual, key = signed.call_args.args
-                self.assertEqual(
-                    (actual["iss"], actual["aud"], actual["nonce"]), expected
-                )
-                self.assertEqual(
-                    (actual["iat"], actual["exp"], actual["auth_time"]),
-                    (100, 700, 100),
-                )
-                self.assertEqual(actual["sub"], account)
-                self.assertEqual(
-                    key,
-                    self.root
-                    / ("attacker.key" if account == "forged" else "idp.key"),
-                )
-                result, _ = self.request(
-                    handler,
-                    "GET",
-                    "/userinfo?read=1",
-                    {"Authorization": "Bearer access"},
-                )
-                self.assertEqual(
-                    result,
-                    (
-                        200,
-                        {
-                            "iss": fixture.ISSUER,
-                            "sub": account,
-                            "email": account + "@example.test",
-                            "email_verified": True,
-                        },
-                    ),
-                )
         self.assertEqual(
             self.request(handler, "POST", "/v1/turn")[0],
             (401, {"error": "invalid_api_key"}),
@@ -306,17 +128,16 @@ class FixtureTests(unittest.TestCase):
         (self.root / "turn-busy").unlink()
         for method, path in [
             ("GET", "/missing"),
-            ("POST", "/token?x=1"),
             ("POST", "/v1/turn?x=1"),
         ]:
             self.assertEqual(self.request(handler, method, path)[0], (404, {}))
 
-    def test_post_admission_consumes_code_and_saves_access_before_errors(self):
+    def test_post_body_bound_is_checked_before_reading(self):
         handler = self.provider()
         for length, expected in [("4097", (413, {})), ("bad", ValueError)]:
             with self.subTest(length=length):
                 value = object.__new__(handler)
-                value.path = "/token"
+                value.path = "/v1/turn"
                 value.headers = {"Content-Length": length}
                 value.rfile = mock.Mock()
                 value.reply = mock.Mock(side_effect=lambda *args: args)
@@ -326,52 +147,6 @@ class FixtureTests(unittest.TestCase):
                 else:
                     self.assertEqual(value.do_POST(), expected)
                 value.rfile.read.assert_not_called()
-        with mock.patch.object(
-            fixture.secrets, "token_urlsafe", return_value="code"
-        ):
-            code = self.authorize(handler)
-        self.assertEqual(
-            self.token(handler, code, client_secret="wrong"),
-            (400, {"error": "invalid_grant"}),
-        )
-        with mock.patch.object(fixture, "signed_token", return_value="signed"):
-            self.assertEqual(
-                self.token(handler, code), (400, {"error": "invalid_grant"})
-            )
-        # A client-header failure must occur before consuming a valid code.
-        with mock.patch.object(
-            fixture.secrets, "token_urlsafe", return_value="retained-code"
-        ):
-            code = self.authorize(handler)
-        body = urlencode({"code": code}).encode()
-        headers = mock.Mock()
-        headers.get.side_effect = [str(len(body)), RuntimeError("client")]
-        value = object.__new__(handler)
-        value.path, value.headers, value.rfile = (
-            "/token",
-            headers,
-            Response(body),
-        )
-        value.reply = mock.Mock(side_effect=lambda *args: args)
-        with self.assertRaisesRegex(RuntimeError, "client"):
-            value.do_POST()
-        with mock.patch.object(fixture, "signed_token", return_value="signed"):
-            self.assertEqual(self.token(handler, code)[0], 200)
-        with (
-            mock.patch.object(
-                fixture.secrets, "token_urlsafe", side_effect=["new", "saved"]
-            ),
-            mock.patch.object(
-                fixture, "signed_token", side_effect=RuntimeError("signing")
-            ),
-        ):
-            code = self.authorize(handler)
-            with self.assertRaisesRegex(RuntimeError, "signing"):
-                self.token(handler, code)
-        result, _ = self.request(
-            handler, "GET", "/userinfo", {"Authorization": "Bearer saved"}
-        )
-        self.assertEqual(result[1]["sub"], "alice")
 
     def test_burst_snapshots_precede_workers_and_keep_bounds_and_projection(
         self,
@@ -540,7 +315,7 @@ class FixtureTests(unittest.TestCase):
             False,
         )
         other = copy.copy(cookie)
-        other.domain = "oidc.test"
+        other.domain = "other.test"
         cases = [
             ("session", {}, "/api/session", "POST", None, 200),
             ("session", {}, "/api/session", "POST", None, 503),
@@ -562,7 +337,6 @@ class FixtureTests(unittest.TestCase):
                 None,
                 200,
             ),
-            ("login", None, "/auth/login", "GET", None, 200),
             ("session-status", {}, "/api/session", "GET", "Bearer owned", 200),
             (
                 "session-withdraw",

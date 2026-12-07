@@ -547,6 +547,10 @@ def _gateway_error_policy(owner):
 
 
 def _public_entry_error_policy(owner):
+    if owner == "search.operations.deployment.public_entry.profile":
+        from search.operations.deployment.public_entry import profile
+
+        return profile.PublicEntryError, profile.RETIRED_CODES
     if owner == "search.operations.deployment.public_entry.preflight":
         from search.operations.deployment.public_entry import preflight
 
@@ -667,6 +671,10 @@ _ERROR_POLICIES = {
     "search.operations.deployment.provider.contract": (
         PROVIDER_COMMANDS,
         _product_error_policy,
+    ),
+    "search.operations.deployment.public_entry.profile": (
+        None,
+        _public_entry_error_policy,
     ),
     "search.operations.deployment.public_entry.preflight": (
         PUBLIC_COMMANDS,
@@ -1788,12 +1796,34 @@ def _failure_report(error, command):
             report.update(_projection_diagnostic(error))
         if error_code == "legacy_dual_host_state":
             report.update(_legacy_state_diagnostic(error))
+    report.update(_retired_public_entry_diagnostic(error, error_code))
     cause_code = _cause_code(error, error_code, command)
     if cause_code is not None:
         report["cause_code"] = cause_code
     if command == "switch-gateway":
         report.update(_switch_diagnostic(error, report.get("error_code")))
     return report
+
+
+def _retired_public_entry_diagnostic(error, error_code):
+    if error_code == "public_entry_access_mode_retired":
+        return {"set_fields": {"access_mode": "anonymous"}}
+    if error_code != "public_entry_oidc_retired":
+        return {}
+    from search.operations.deployment.public_entry.profile import (
+        RETIRED_FIELDS,
+    )
+
+    fields = error.__dict__.get("remove_fields")
+    if type(fields) is not tuple:
+        return {}
+    return {
+        "remove_fields": [
+            name
+            for name in fields
+            if type(name) is str and name in RETIRED_FIELDS | {"oidc_*"}
+        ]
+    }
 
 
 def _legacy_state_diagnostic(error):

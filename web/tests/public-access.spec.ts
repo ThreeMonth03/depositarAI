@@ -1,4 +1,4 @@
-import { guestAccess, privateAccess, userAccess } from "./access-fixture";
+import { anonymousAccess, privateAccess } from "./access-fixture";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
@@ -28,26 +28,28 @@ async function submit(page: Page) {
   await page.getByRole("button", { name: "送出搜尋" }).click();
 }
 
-test("login-required mode keeps the anonymous homepage readable without allocating a search session", async ({
+test("browser verification keeps the homepage readable without allocating a search session", async ({
   page,
 }) => {
   const calls: string[] = [];
   await page.route("**/api/**", (route) => {
     calls.push(new URL(route.request().url()).pathname);
     return route.fulfill({
-      status: 401,
-      json: { error: { code: "authentication_required" } },
+      status: 403,
+      json: {
+        error: { code: "challenge_required", verification_path: "/verify" },
+      },
     });
   });
   await page.setViewportSize({ width: 320, height: 780 });
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   await expect(
-    page.getByRole("heading", { name: "免費登入後開始搜尋" }),
+    page.getByRole("heading", { name: "完成瀏覽器驗證後開始搜尋" }),
   ).toBeVisible();
   await expect(
-    page.getByRole("link", { name: "免費登入", exact: true }),
-  ).toHaveAttribute("href", "/auth/login");
+    page.getByRole("link", { name: /完成瀏覽器驗證/ }),
+  ).toHaveAttribute("href", "/verify");
   await expect(
     page.getByRole("textbox", { name: "搜尋或追問" }),
   ).toBeDisabled();
@@ -67,15 +69,16 @@ test("login-required mode keeps the anonymous homepage readable without allocati
   ).toEqual([0, 0]);
 });
 
-test("authenticated public requests send the same-origin login cookie and keep the search token separate", async ({
+test("public guest requests send the same-origin guest cookie and keep the search token separate", async ({
   page,
   context,
+  baseURL,
 }) => {
   await context.addCookies([
     {
-      name: "login_session",
+      name: "depositar-guest-fixture",
       value: "verified-cookie",
-      url: "http://127.0.0.1:8080",
+      url: baseURL!,
     },
   ]);
   const calls: { path: string; headers: Record<string, string> }[] = [];
@@ -85,16 +88,14 @@ test("authenticated public requests send the same-origin login cookie and keep t
     return route.fulfill({
       json:
         path === "/api/access"
-          ? userAccess
+          ? anonymousAccess
           : path === "/api/session"
             ? session
             : reply,
     });
   });
   await page.goto("/");
-  await expect(
-    page.getByRole("link", { name: "登出", exact: true }),
-  ).toHaveAttribute("href", "/auth/logout");
+  await expect(page.getByRole("textbox", { name: "搜尋或追問" })).toBeEnabled();
   expect(calls.map((call) => call.path)).toEqual(["/api/access"]);
   await submit(page);
   await expect(page.locator(".assistant")).toContainText("測試搜尋回覆");
@@ -104,7 +105,9 @@ test("authenticated public requests send the same-origin login cookie and keep t
     "/api/turn",
   ]);
   for (const call of calls)
-    expect(call.headers.cookie).toContain("login_session=verified-cookie");
+    expect(call.headers.cookie).toContain(
+      "depositar-guest-fixture=verified-cookie",
+    );
   expect(calls[0].headers.authorization).toBeUndefined();
   expect(calls[1].headers.authorization).toBeUndefined();
   expect(calls[2].headers.authorization).toBe(`Bearer ${session.token}`);
@@ -143,33 +146,35 @@ test("private mode keeps the existing search flow without login or eager session
   expect(calls).toEqual(["/api/access", "/api/session", "/api/turn"]);
 });
 
-test("expired public login clears the search and asks for login without retrying the model request", async ({
-  page,
-}) => {
-  const calls: string[] = [];
-  await page.route("**/api/**", (route) => {
-    const path = new URL(route.request().url()).pathname;
-    calls.push(path);
-    if (path === "/api/turn")
+for (const access of [privateAccess, anonymousAccess]) {
+  test(`${access.mode} access survives restoring a page after the BFF rolls back`, async ({
+    page,
+  }) => {
+    const versions: (string | undefined)[] = [];
+    await page.route("**/api/access", (route) => {
+      versions.push(route.request().headers()["x-depositar-access-version"]);
       return route.fulfill({
-        status: 401,
-        json: { error: { code: "authentication_required" } },
+        json:
+          versions.length === 1
+            ? access
+            : { ...access, login_url: null, logout_url: null },
       });
-    return route.fulfill({
-      json: path === "/api/access" ? userAccess : session,
     });
+    await page.goto("/");
+    const input = page.getByRole("textbox", { name: "搜尋或追問" });
+    await expect(input).toBeEnabled();
+    const rechecked = page.waitForResponse("**/api/access");
+    await page.evaluate(() => {
+      window.dispatchEvent(
+        new PageTransitionEvent("pageshow", { persisted: true }),
+      );
+    });
+    await rechecked;
+    await expect(input).toBeEnabled();
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    expect(versions).toEqual(["2", "2"]);
   });
-  await page.goto("/");
-  await submit(page);
-  await expect(
-    page.getByRole("link", { name: "免費登入", exact: true }),
-  ).toBeVisible();
-  await expect(page.locator(".message")).toHaveCount(0);
-  await expect(
-    page.getByRole("textbox", { name: "搜尋或追問" }),
-  ).toBeDisabled();
-  expect(calls).toEqual(["/api/access", "/api/session", "/api/turn"]);
-});
+}
 
 test("a lost search session requires reset without offering a login route in private mode", async ({
   page,
@@ -211,7 +216,7 @@ for (const [code, message] of [
       const path = new URL(route.request().url()).pathname;
       calls.push(path);
       return path === "/api/access"
-        ? route.fulfill({ json: userAccess })
+        ? route.fulfill({ json: anonymousAccess })
         : route.fulfill({ status: 429, json: { error: { code } } });
     });
     await page.goto("/");
@@ -366,7 +371,7 @@ const searchReply = {
   },
 };
 
-test("mixed mode lets guests search immediately and describes allowance without inventing remaining quota", async ({
+test("guest mode lets visitors search immediately and describes allowance without inventing remaining quota", async ({
   page,
 }) => {
   const calls: string[] = [];
@@ -376,7 +381,7 @@ test("mixed mode lets guests search immediately and describes allowance without 
     return route.fulfill({
       json:
         path === "/api/access"
-          ? guestAccess
+          ? anonymousAccess
           : path === "/api/session"
             ? session
             : searchReply,
@@ -385,20 +390,20 @@ test("mixed mode lets guests search immediately and describes allowance without 
   await page.setViewportSize({ width: 320, height: 780 });
   await page.goto("/");
   await expect(page.getByRole("textbox", { name: "搜尋或追問" })).toBeEnabled();
-  await expect(page.locator(".access-summary")).toContainText("訪客試用");
+  await expect(page.locator(".access-summary")).toContainText("訪客使用");
   await expect(page.locator(".access-summary")).toContainText(
-    "每 24 小時最多 3 次搜尋",
+    "每 1 小時最多 20 次搜尋",
   );
   await expect(page.locator(".access-summary")).not.toContainText("剩餘");
   await expect(
     page.getByRole("link", { name: "免費登入，取得較多額度" }),
-  ).toHaveAttribute("href", "/auth/login");
+  ).toHaveCount(0);
   expect(calls).toEqual(["/api/access"]);
   await submit(page);
   await expect(page.locator(".result-card")).toHaveCount(1);
   expect(calls).toEqual(["/api/access", "/api/session", "/api/turn"]);
   await page.screenshot({
-    path: "test-results/mixed-guest-mobile.png",
+    path: "test-results/public-guest-mobile.png",
     fullPage: true,
   });
   expect(
@@ -408,11 +413,10 @@ test("mixed mode lets guests search immediately and describes allowance without 
   ).toBe(true);
 });
 
-for (const [code, principal, message, login] of [
-  ["guest_quota_exceeded", guestAccess, "訪客搜尋額度已用完", true],
-  ["user_quota_exceeded", userAccess, "你的 AI 搜尋額度已用完", false],
-  ["pool_quota_exceeded", guestAccess, "共用搜尋額度已用完", false],
-  ["global_quota_exceeded", guestAccess, "全站搜尋額度已用完", false],
+for (const [code, message] of [
+  ["guest_quota_exceeded", "本小時的搜尋次數已用完"],
+  ["pool_quota_exceeded", "你所在網路共用的搜尋次數已用完"],
+  ["global_quota_exceeded", "全站的搜尋次數已用完"],
 ] as const)
   test(`${code} preserves results and retries only the failed turn when requested`, async ({
     page,
@@ -426,7 +430,8 @@ for (const [code, principal, message, login] of [
     await page.route("**/api/**", (route) => {
       const request = route.request();
       const path = new URL(request.url()).pathname;
-      if (path === "/api/access") return route.fulfill({ json: principal });
+      if (path === "/api/access")
+        return route.fulfill({ json: anonymousAccess });
       if (path === "/api/session") {
         sessions++;
         return route.fulfill({ json: session });
@@ -440,7 +445,10 @@ for (const [code, principal, message, login] of [
       if (turns.length === 2)
         return route.fulfill({
           status: 429,
-          headers: { "Retry-After": "120", "X-Pool-RateLimit-Reset": "3600" },
+          headers: {
+            "Retry-After": "120",
+            "X-Network-RateLimit-Reset": "3600",
+          },
           json: { error: { code } },
         });
       return route.fulfill({
@@ -459,7 +467,7 @@ for (const [code, principal, message, login] of [
     await expect(alert).toContainText("約 2 分鐘後再試");
     await expect(
       alert.getByRole("link", { name: "免費登入，取得較多額度" }),
-    ).toHaveCount(login ? 1 : 0);
+    ).toHaveCount(0);
     await expect(page.locator(".result-card:visible")).toHaveCount(1);
     const results = page.locator(".results").last();
     await expect(results.getByText("主題：河川水質")).toBeVisible();
@@ -493,7 +501,7 @@ test("browser verification uses a separate tab and preserves the failed query un
   await page.route("**/api/**", (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
-    if (path === "/api/access") return route.fulfill({ json: guestAccess });
+    if (path === "/api/access") return route.fulfill({ json: anonymousAccess });
     if (path === "/api/session") return route.fulfill({ json: session });
     const body = request.postDataJSON();
     const cookie = request.headers().cookie ?? "";
@@ -545,7 +553,13 @@ test("identity changes discard the old conversation and use a fresh session", as
     const path = new URL(request.url()).pathname;
     if (path === "/api/access")
       return route.fulfill({
-        json: turns.length < 2 ? guestAccess : userAccess,
+        json:
+          turns.length < 2
+            ? anonymousAccess
+            : {
+                ...anonymousAccess,
+                principal: { kind: "guest", id: "d".repeat(64) },
+              },
       });
     if (path === "/api/session")
       return route.fulfill({
@@ -568,12 +582,9 @@ test("identity changes discard the old conversation and use a fresh session", as
   await submit(page);
   await expect(page.locator(".result-card")).toHaveCount(1);
   await submit(page);
-  await expect(
-    page.getByRole("link", { name: "登出", exact: true }),
-  ).toBeVisible();
+  await expect(page.getByRole("alert")).toContainText("使用身分已變更");
   await expect(page.locator(".message")).toHaveCount(0);
   await expect(page.locator(".result-card")).toHaveCount(0);
-  await expect(page.getByRole("alert")).toContainText("使用身分已變更");
   await submit(page);
   await expect(page.locator(".result-card")).toHaveCount(1);
   expect(turns.map((turn) => [turn.token, turn.version])).toEqual([
@@ -594,7 +605,7 @@ test("malformed access and external navigation URLs never enable search", async 
   });
   await page.goto("/");
   await expect(page.getByRole("alert")).toContainText("暫時無法確認使用狀態");
-  value = { ...guestAccess, login_url: "https://attacker.example/login" };
+  value = { ...anonymousAccess, login_url: "https://attacker.example/login" };
   await page.getByRole("button", { name: "重新確認" }).click();
   await expect(page.getByRole("alert")).toContainText("暫時無法確認使用狀態");
   await expect(
@@ -617,7 +628,7 @@ test("an initial browser challenge offers verification and only checks access wh
           status: 403,
           json: { error: { code: "challenge_required" } },
         })
-      : route.fulfill({ json: guestAccess });
+      : route.fulfill({ json: anonymousAccess });
   });
   await page.goto("/");
   await expect(
@@ -641,7 +652,7 @@ test("multiple reset headers are treated as hints and never trigger automatic re
   let sessions = 0;
   await page.route("**/api/**", (route) => {
     const path = new URL(route.request().url()).pathname;
-    if (path === "/api/access") return route.fulfill({ json: guestAccess });
+    if (path === "/api/access") return route.fulfill({ json: anonymousAccess });
     sessions++;
     return route.fulfill({
       status: 429,
@@ -669,14 +680,14 @@ for (const [retryAfter, hint] of [
     let sessions = 0;
     await page.route("**/api/**", (route) => {
       if (new URL(route.request().url()).pathname === "/api/access")
-        return route.fulfill({ json: userAccess });
+        return route.fulfill({ json: anonymousAccess });
       sessions++;
       return route.fulfill({
         status: 429,
         headers: { "X-Global-RateLimit-Reset": "600" },
         json: {
           error: {
-            code: "user_quota_exceeded",
+            code: "global_quota_exceeded",
             retry_after_seconds: retryAfter,
           },
         },

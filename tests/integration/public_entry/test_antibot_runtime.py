@@ -19,6 +19,7 @@ import uuid
 from search.operations.deployment.public_entry.antibot import (
     ANUBIS_IMAGE,
     NETWORK,
+    pinned_edge,
     render_antibot,
 )
 from search.operations.deployment.source_bundle import NGINX_BASE
@@ -89,12 +90,6 @@ PROBE = (
     "'verification_path':'/verify'},body\n"
     "assert len(stats())==baseline\n"
     "assert request('DELETE','/api/session')[0]==200\n"
-    "assert request('GET','/auth/callback?code=fixture&state=fixture')[0"
-    "]==200\n"
-    "assert request('POST','/auth/callback',"
-    "'state=fixture&code=fixture')[0]==200\n"
-    "assert stats()[-1]['body']=='state=fixture&code=fixture'\n"
-    "assert request('GET','/auth/login')[0:2][0]==302\n"
     "code,headers,body=request('GET','/verify?redir=https://untrusted."
     "invalid/')\n"
     "assert code==403 and '<html' in body.lower(),(code,body[:200])\n"
@@ -138,7 +133,6 @@ PROBE = (
     "print(json.dumps({'status':'passed','cookie':valid,"
     "'upstream_calls':len(stats()),\n"
     "    'challenge_required_json':True,'post_preserved':True,"
-    "'callback_preserved':True,\n"
     "    'fixed_redirect':True,'spoofed_pass_rejected':True}))\n"
 )
 
@@ -186,7 +180,13 @@ class AntibotRuntimeTests(unittest.TestCase):
             signing_key = root / "signing-key"
             signing_key.write_text("a" * 64 + "\n")
             signing_key.chmod(0o600)
+            network = runtime_fixture.PublicEntryRuntimeFixture.networks()[
+                "website"
+            ]
             config = SimpleNamespace(
+                network_subnets={
+                    NETWORK: network["ipam"]["config"][0]["subnet"]
+                },
                 antibot_enabled=True,
                 antibot_signing_key_file=signing_key,
                 state_root=root,
@@ -260,9 +260,9 @@ class AntibotRuntimeTests(unittest.TestCase):
                 "entrypoint": ["python", "-c", "import time; time.sleep(600)"],
             }
             services["second-probe"] = dict(services["probe"])
-            network = runtime_fixture.PublicEntryRuntimeFixture.networks()[
-                "website"
-            ]
+            network["ipam"]["config"][0]["ip_range"] = pinned_edge(
+                config.network_subnets[NETWORK]
+            )[0]
             self.project = "depositar-antibot-test-" + uuid.uuid4().hex[:12]
             self.compose_file = root / "compose.json"
             self.compose_file.write_text(

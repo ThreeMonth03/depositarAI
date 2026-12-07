@@ -29,7 +29,7 @@ PROOF = hmac.new(
 ).hexdigest()
 
 
-def public_headers(*, kind="user", subject=ALICE, mode="login_required"):
+def public_headers(*, kind="guest", subject=ALICE, mode="anonymous"):
     return {
         "Origin": ORIGIN,
         "X-Depositar-Subject": subject,
@@ -38,24 +38,15 @@ def public_headers(*, kind="user", subject=ALICE, mode="login_required"):
         "X-Depositar-Access-Mode": mode,
         "X-Depositar-Turn-Limit": "10",
         "X-Depositar-Window-Seconds": "86400",
-        # The guest-only entrance always reports the source network.
-        **(
-            {"X-Depositar-Client-Network": "192.0.2.0/24"}
-            if mode == "anonymous"
-            else {}
-        ),
+        "X-Depositar-Client-Network": "192.0.2.0/24",
     }
 
 
-def access_payload(*, kind="user", subject=ALICE, mode="login_required"):
+def access_payload(*, kind="guest", subject=ALICE, mode="anonymous"):
     return {
         "mode": mode,
         "principal": {"kind": kind, "id": subject},
         "can_search": True,
-        "login_url": "/auth/login"
-        if kind == "guest" and mode == "mixed"
-        else None,
-        "logout_url": "/auth/logout" if kind == "user" else None,
         "limits": {"turns": 10, "window_seconds": 86400},
         "trace_policy": {
             "available": False,
@@ -111,12 +102,12 @@ class PrincipalTests(unittest.TestCase):
     def test_public_kinds_cannot_collide_or_become_private(self):
         self.assertEqual(Principal("private").owner, None)
         self.assertEqual(Principal("guest", ALICE).owner, "guest:" + ALICE)
-        self.assertEqual(Principal("user", ALICE).owner, "user:" + ALICE)
         for kind, subject in (
             ("private", ALICE),
             ("guest", None),
-            ("user", "a" * 63),
-            ("user", "A" * 64),
+            ("guest", "a" * 63),
+            ("guest", "A" * 64),
+            ("user", ALICE),
             ("operator", ALICE),
         ):
             with self.subTest(kind=kind), self.assertRaises(ValueError):
@@ -135,13 +126,11 @@ class PrincipalTests(unittest.TestCase):
         self.assertEqual(access.principal, Principal("private"))
         self.assertEqual(access.mode, "private")
         self.assertEqual(
-            access.payload(),
+            access.payload(legacy=False),
             {
                 "mode": "private",
                 "principal": {"kind": "private", "id": None},
                 "can_search": True,
-                "login_url": None,
-                "logout_url": None,
                 "limits": {"turns": None, "window_seconds": None},
             },
         )
@@ -274,12 +263,12 @@ class PublicIdentityHTTPTests(unittest.TestCase):
             ("X-Depositar-Subject", "a" * 63),
             ("X-Depositar-Edge-Key", "e" * 64),
             ("X-Depositar-Principal-Kind", "private"),
-            ("X-Depositar-Principal-Kind", "guest"),
+            ("X-Depositar-Principal-Kind", "user"),
             ("X-Depositar-Principal-Kind", "admin"),
             ("X-Depositar-Access-Mode", "private"),
             ("X-Depositar-Access-Mode", "invalid"),
-            # The guest-only mode has no users.
-            ("X-Depositar-Access-Mode", "anonymous"),
+            ("X-Depositar-Access-Mode", "mixed"),
+            ("X-Depositar-Access-Mode", "login_required"),
             ("X-Depositar-Turn-Limit", "0"),
             ("X-Depositar-Turn-Limit", "10001"),
             ("X-Depositar-Turn-Limit", "01"),
@@ -314,7 +303,10 @@ class PublicIdentityHTTPTests(unittest.TestCase):
         ):
             response = self.client.get("/api/access", headers=headers)
             self.assertEqual(response.status_code, 200)
-            self.assertEqual(response.json(), access_payload())
+            self.assertEqual(
+                response.json(),
+                {**access_payload(), "login_url": None, "logout_url": None},
+            )
         self.assertEqual(self.client.get("/api/access").status_code, 401)
         for origin in ("https://evil.example", "null"):
             response = self.client.get(
@@ -372,33 +364,21 @@ class PublicIdentityHTTPTests(unittest.TestCase):
             headers={**self.headers, "Authorization": "Bearer " + token},
         )
         self.assertEqual(response.status_code, 200, response.text)
-        self.assertEqual(self.store.get(token, "user:" + ALICE).version, 1)
-
-    def test_mixed_access_reports_guest_or_user_without_allocating_session(
-        self,
-    ):
-        for kind in ("guest", "user"):
-            headers = public_headers(kind=kind, mode="mixed")
-            response = self.client.get("/api/access", headers=headers)
-            self.assertEqual(response.status_code, 200)
-            self.assertEqual(
-                response.json(), access_payload(kind=kind, mode="mixed")
-            )
-        self.assertEqual(self.store.items, {})
-        self.assertEqual(self.upstream.calls, [])
+        self.assertEqual(self.store.get(token, "guest:" + ALICE).version, 1)
 
     def test_anonymous_access_reports_a_guest_without_login_or_logout(self):
         headers = public_headers(kind="guest", mode="anonymous")
-        response = self.client.get("/api/access", headers=headers)
+        response = self.client.get(
+            "/api/access",
+            headers={**headers, "X-Depositar-Access-Version": "2"},
+        )
         self.assertEqual(response.status_code, 200)
         payload = response.json()
         self.assertEqual(
             payload, access_payload(kind="guest", mode="anonymous")
         )
-        self.assertEqual(
-            (payload["mode"], payload["login_url"], payload["logout_url"]),
-            ("anonymous", None, None),
-        )
+        self.assertNotIn("login_url", payload)
+        self.assertNotIn("logout_url", payload)
         response = self.client.post("/api/session", json={}, headers=headers)
         self.assertEqual(response.status_code, 200, response.text)
         self.store.get(response.json()["token"], "guest:" + ALICE)
@@ -421,49 +401,36 @@ class PublicIdentityHTTPTests(unittest.TestCase):
         self.assertEqual(self.store.items, {})
         self.assertEqual(self.upstream.calls, [])
 
-    def test_login_logout_or_account_switch_cannot_rebind_an_existing_session(
-        self,
-    ):
-        for kind in ("guest", "user"):
-            original = public_headers(kind=kind, mode="mixed")
+    def test_guest_identity_change_cannot_rebind_an_existing_session(self):
+        original = self.client.post(
+            "/api/session", json={}, headers=self.headers
+        )
+        self.assertEqual(original.status_code, 200)
+        token = original.json()["token"]
+        for identity, denied, deleted in (
+            (public_headers(subject=BOB), 410, 200),
+            (public_headers(kind="user"), 401, 401),
+        ):
+            headers = {**identity, "Authorization": "Bearer " + token}
             response = self.client.post(
-                "/api/session", json={}, headers=original
+                "/api/turn",
+                json={"query": "氣候", "version": 0},
+                headers=headers,
             )
-            self.assertEqual(response.status_code, 200)
-            token = response.json()["token"]
-            for next_kind, subject in (
-                ("guest", BOB),
-                ("user", BOB),
-                ("user" if kind == "guest" else "guest", ALICE),
-            ):
-                headers = {
-                    **public_headers(
-                        kind=next_kind, subject=subject, mode="mixed"
-                    ),
-                    "Authorization": "Bearer " + token,
-                }
-                response = self.client.post(
-                    "/api/turn",
-                    json={"query": "氣候", "version": 0},
-                    headers=headers,
-                )
-                self.assertEqual(response.status_code, 410)
-                self.assertEqual(
-                    self.client.delete(
-                        "/api/session", headers=headers
-                    ).status_code,
-                    200,
-                )
-                self.assertIn(token, self.store.items)
+            self.assertEqual(response.status_code, denied)
             self.assertEqual(
-                self.store.get(token, f"{kind}:" + ALICE).version, 0
+                self.client.delete(
+                    "/api/session", headers=headers
+                ).status_code,
+                deleted,
             )
+            self.assertIn(token, self.store.items)
+        self.assertEqual(self.store.get(token, "guest:" + ALICE).version, 0)
         self.assertEqual(self.upstream.calls, [])
 
     def test_guest_capacity_and_reset_do_not_affect_other_guest(self):
         alice, bob = (
-            public_headers(kind="guest", subject=subject, mode="mixed")
-            for subject in (ALICE, BOB)
+            public_headers(subject=subject) for subject in (ALICE, BOB)
         )
         bob_token = self.client.post(
             "/api/session", json={}, headers=bob
@@ -503,12 +470,12 @@ class PublicIdentityHTTPTests(unittest.TestCase):
         self.store.network_capacity = 1
         network = "203.0.113.0/24"
 
-        def create(subject, mode="anonymous", where=network):
+        def create(subject, where=network):
             return self.client.post(
                 "/api/session",
                 json={},
                 headers={
-                    **public_headers(kind="guest", subject=subject, mode=mode),
+                    **public_headers(subject=subject),
                     "X-Depositar-Client-Network": where,
                     "X-Depositar-Quota-Nonce": NONCE,
                 },
@@ -521,9 +488,7 @@ class PublicIdentityHTTPTests(unittest.TestCase):
         # Nothing was created, so the entrance may release its count.
         self.assertEqual(refused.headers["x-depositar-quota-refund"], PROOF)
         self.assertEqual(create(BOB, where="198.51.100.0/24").status_code, 200)
-        # Accounts and the login modes keep only the site and owner bounds.
-        self.assertEqual(create("c" * 64, mode="mixed").status_code, 200)
-        self.assertEqual(len(self.store.items), 3)
+        self.assertEqual(len(self.store.items), 2)
 
     def test_owner_capacity_is_enforced_before_model_calls(self):
         for _ in range(2):
@@ -568,10 +533,10 @@ class PublicIdentityHTTPTests(unittest.TestCase):
 
     def test_entrance_network_reaches_the_api_only_as_an_opaque_key(self):
         owners = {
-            ALICE: (self.store.create("user:" + ALICE), self.headers),
+            ALICE: (self.store.create("guest:" + ALICE), self.headers),
             BOB: (
                 self.store.create("guest:" + BOB),
-                public_headers(kind="guest", subject=BOB, mode="mixed"),
+                public_headers(subject=BOB),
             ),
         }
         for subject, network in (
@@ -582,7 +547,9 @@ class PublicIdentityHTTPTests(unittest.TestCase):
         ):
             token, headers = owners[subject]
             headers = {**headers, "Authorization": "Bearer " + token}
-            if network is not None:
+            if network is None:
+                del headers["X-Depositar-Client-Network"]
+            else:
                 headers["X-Depositar-Client-Network"] = network
             response = self.client.post(
                 "/api/turn",
@@ -592,20 +559,23 @@ class PublicIdentityHTTPTests(unittest.TestCase):
                 },
                 headers=headers,
             )
-            self.assertEqual(response.status_code, 200, response.text)
+            self.assertEqual(
+                response.status_code,
+                401 if network is None else 200,
+                response.text,
+            )
         keys = self.upstream.networks
-        # Owners in one network share a key; another network differs, and
-        # a request without the header keeps fairness between owners only.
+        # Owners in one network share a key; another network differs.
         self.assertEqual(keys[0], keys[1])
         self.assertEqual(keys[0], self.store.network_key("203.0.113.0/24"))
         self.assertNotEqual(keys[0], keys[2])
-        self.assertIsNone(keys[3])
-        for key in keys[:3]:
+        self.assertEqual(len(keys), 3)
+        for key in keys:
             self.assertRegex(key, "^[0-9a-f]{64}$")
         self.assertNotEqual(self.upstream.clients[0], self.upstream.clients[1])
 
     def test_malformed_entrance_network_fails_closed(self):
-        token = self.store.create("user:" + ALICE)
+        token = self.store.create("guest:" + ALICE)
         network = "X-Depositar-Client-Network"
         for headers in (
             [(network, "203.0.113.7/24")],
@@ -628,7 +598,7 @@ class PublicIdentityHTTPTests(unittest.TestCase):
         self.assertEqual(self.upstream.calls, [])
 
     def test_only_busy_turns_prove_the_entrance_nonce(self):
-        token = self.store.create("user:" + ALICE)
+        token = self.store.create("guest:" + ALICE)
         nonce = [("X-Depositar-Quota-Nonce", NONCE)]
         self.upstream.error = UpstreamError(429, 7)
         response = self.turn(token, headers=nonce)
@@ -648,11 +618,11 @@ class PublicIdentityHTTPTests(unittest.TestCase):
                 self.assertNotIn("x-depositar-quota-refund", response.headers)
         # Turns that ran, failed upstream or never started for another
         # reason keep their quota.
-        self.store.get(token, "user:" + ALICE).busy = True
+        self.store.get(token, "guest:" + ALICE).busy = True
         response = self.turn(token, headers=nonce)
         self.assertEqual(response.json()["error"]["code"], "session_busy")
         self.assertNotIn("x-depositar-quota-refund", response.headers)
-        self.store.get(token, "user:" + ALICE).busy = False
+        self.store.get(token, "guest:" + ALICE).busy = False
         for error, status in ((UpstreamError(), 503), (None, 200)):
             self.upstream.error = error
             response = self.turn(token, headers=nonce)
@@ -676,7 +646,7 @@ class PublicIdentityHTTPTests(unittest.TestCase):
                 raise_app_exceptions=False,
             )
         self.addCleanup(client.close)
-        token = self.store.create("user:" + ALICE)
+        token = self.store.create("guest:" + ALICE)
         response = client.post(
             "/api/turn",
             json={"query": "氣候", "version": 0},
@@ -691,74 +661,56 @@ class PublicIdentityHTTPTests(unittest.TestCase):
         self.assertEqual(self.upstream.calls, [])
 
     def test_session_management_keeps_public_owner_and_search_state(self):
-        for kind, mode in (
-            ("user", "login_required"),
-            ("guest", "mixed"),
-            ("user", "mixed"),
+        identity = public_headers()
+        count = len(self.store.items)
+        unavailable = self.client.post(
+            "/api/session",
+            json={"capture": True, "notice_version": NOTICE_VERSION},
+            headers=identity,
+        )
+        self.assertEqual(unavailable.status_code, 503)
+        self.assertEqual(len(self.store.items), count)
+        created = self.client.post("/api/session", json={}, headers=identity)
+        self.assertEqual(created.status_code, 200)
+        token = created.json()["token"]
+        session = self.store.get(token, "guest:" + ALICE)
+        session.version = 3
+        session.state.topic = "synthetic private topic"
+        session.pending = "synthetic private refinement"
+        before = copy.deepcopy(self.store.items)
+        headers = {**identity, "Authorization": "Bearer " + token}
+        read_headers = {
+            name: value for name, value in headers.items() if name != "Origin"
+        }
+        read = self.client.get("/api/session", headers=read_headers)
+        self.assertEqual(read.status_code, 200)
+        self.assertEqual(set(read.json()), {"trace"})
+        self.assertFalse(read.json()["trace"]["enabled"])
+        self.assertIsNone(read.json()["trace"]["test_session_id"])
+        self.assertEqual(read.json()["trace"]["capture_status"], "disabled")
+        self.assertNotIn("synthetic private", read.text)
+        withdrawn = self.client.request(
+            "PATCH",
+            "/api/session",
+            json={"capture": False},
+            headers=headers,
+        )
+        self.assertEqual(withdrawn.status_code, 200)
+        self.assertEqual(withdrawn.json(), read.json())
+        for identity, status in (
+            (public_headers(subject=BOB), 410),
+            (public_headers(kind="user"), 401),
         ):
-            identity = public_headers(kind=kind, mode=mode)
-            count = len(self.store.items)
-            unavailable = self.client.post(
-                "/api/session",
-                json={"capture": True, "notice_version": NOTICE_VERSION},
-                headers=identity,
-            )
-            self.assertEqual(unavailable.status_code, 503)
-            self.assertEqual(len(self.store.items), count)
-            created = self.client.post(
-                "/api/session", json={}, headers=identity
-            )
-            self.assertEqual(created.status_code, 200)
-            token = created.json()["token"]
-            session = self.store.get(token, kind + ":" + ALICE)
-            session.version = 3
-            session.state.topic = "synthetic private topic"
-            session.pending = "synthetic private refinement"
-            before = copy.deepcopy(self.store.items)
-            headers = {**identity, "Authorization": "Bearer " + token}
-            read_headers = {
-                name: value
-                for name, value in headers.items()
-                if name != "Origin"
-            }
-            read = self.client.get("/api/session", headers=read_headers)
-            self.assertEqual(read.status_code, 200)
-            self.assertEqual(set(read.json()), {"trace"})
-            self.assertFalse(read.json()["trace"]["enabled"])
-            self.assertIsNone(read.json()["trace"]["test_session_id"])
-            self.assertEqual(
-                read.json()["trace"]["capture_status"], "disabled"
-            )
-            self.assertNotIn("synthetic private", read.text)
-            withdrawn = self.client.request(
-                "PATCH",
-                "/api/session",
-                json={"capture": False},
-                headers=headers,
-            )
-            self.assertEqual(withdrawn.status_code, 200)
-            self.assertEqual(withdrawn.json(), read.json())
-            for other_kind, subject in (
-                (kind, BOB),
-                ("guest" if kind == "user" else "user", ALICE),
-            ):
-                other = {
-                    **public_headers(
-                        kind=other_kind, subject=subject, mode="mixed"
-                    ),
-                    "Authorization": "Bearer " + token,
-                }
-                for method in ("GET", "PATCH"):
-                    payload = (
-                        {"json": {"capture": False}}
-                        if method == "PATCH"
-                        else {}
-                    )
-                    denied = self.client.request(
-                        method, "/api/session", headers=other, **payload
-                    )
-                    self.assertEqual(denied.status_code, 410)
-            self.assertEqual(self.store.items, before)
+            other = {**identity, "Authorization": "Bearer " + token}
+            for method in ("GET", "PATCH"):
+                payload = (
+                    {"json": {"capture": False}} if method == "PATCH" else {}
+                )
+                denied = self.client.request(
+                    method, "/api/session", headers=other, **payload
+                )
+                self.assertEqual(denied.status_code, status)
+        self.assertEqual(self.store.items, before)
         self.assertEqual(self.upstream.calls, [])
 
     def test_session_management_rejects_untrusted_identity_and_tokens(self):

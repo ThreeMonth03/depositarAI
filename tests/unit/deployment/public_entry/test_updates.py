@@ -85,20 +85,25 @@ class PublicEntryUpdatesTests(unittest.TestCase):
             schema_version=1,
             state_root=str(self.state),
             public_origin="https://public.example.org",
-            oidc_issuer="https://id.example.org",
-            oidc_discovery="https://id.example.org/discovery",
-            oidc_client_id="test",
+            antibot_enabled=True,
+            trusted_proxy_cidrs=["127.0.0.1/32"],
+            network_subnets={
+                "website": "10.253.250.0/28",
+                "quota": "10.253.250.16/28",
+                "outbound": "10.253.250.32/28",
+                "antibot-gateway": "10.253.250.48/28",
+            },
         )
         for i, key in enumerate(
             (
-                "oidc_client_secret_file",
-                "oidc_session_secret_file",
+                "guest_session_secret_file",
+                "antibot_signing_key_file",
                 "edge_secret_file",
                 "redis_password_file",
             )
         ):
             path = self.root / key
-            path.write_text("client-secret" if i == 0 else str(i) * 64)
+            path.write_text(str(i + 1) * 64)
             path.chmod(0o600)
             raw[key] = str(path)
         self.config_path = self.root / "entry.json"
@@ -175,15 +180,8 @@ class PublicEntryUpdatesTests(unittest.TestCase):
         tls.create_ca(ca)
         tls.issue_generation(ca, generation, tls.NATIVE_PEERS)
         raw["native_gateway_tls"] = str(generation)
-        self.enable_antibot(raw)
         self.config_path.write_text(json.dumps(raw))
         return raw
-
-    def enable_antibot(self, raw):
-        signer = self.root / "antibot-key"
-        signer.write_text("5" * 64)
-        signer.chmod(0o600)
-        raw.update(antibot_enabled=True, antibot_signing_key_file=str(signer))
 
     def native_options(self):
         return {
@@ -695,51 +693,36 @@ class PublicEntryUpdatesTests(unittest.TestCase):
             self.assertEqual(factory.return_value.request.call_count, 1)
 
 
-class StandaloneMainArchiveTests(unittest.TestCase):
+class StandaloneGuestArchiveTests(unittest.TestCase):
     setUp = PublicEntryUpdatesTests.setUp
-    enable_antibot = PublicEntryUpdatesTests.enable_antibot
     invoke = PublicEntryUpdatesTests.invoke
     inspector = PublicEntryUpdatesTests.inspector
 
     def restore_main_snapshot(self):
-        # Produced by main with the same CPU Compose fixture, before this
-        # checkout's native options. Rebind only fixture paths and UID/GID.
-        archived = (
-            Path(__file__).with_name("fixtures") / "standalone-main.json"
-        )
-        payload = archived.read_text()
-        for placeholder, value in {
-            "@FIXTURE_ROOT@": str(self.root),
-            "@FIXTURE_USER@": f"{os.geteuid()}:{os.getegid()}",
-            "@FIXTURE_UID@": str(os.geteuid()),
-            "@FIXTURE_GID@": str(os.getegid()),
-        }.items():
-            payload = payload.replace(placeholder, value)
-        archive = json.loads(payload)
-        profile = archive["compose"]
+        # Reconstruct an earlier guest entrance whose APISIX routes had
+        # no upstream idle timeout. Updating images must preserve it, along
+        # with its private state and the two-image snapshot checks.
         config = updates.public_entry.load_public_entry_config(
             self.config_path
         )
-        rendered = updates.public_entry.render_public_entry(config)
+        bound = host.configured_entry(
+            config,
+            self.release_path,
+            OLD,
+            FRONT,
+            image_inspector=self.inspector,
+        )
+        profile = bound["compose"]
         files = {
-            name: body.encode() for name, body in rendered["assets"].items()
+            name: value.encode() for name, value in bound["assets"].items()
         }
-        # The archived routes predate the upstream idle timeout. Verify the
-        # reconstructed bytes against the original digest alongside the assets.
-        routes = rendered["apisix_routes"]
+        files["compose.json"] = private_io.canonical(profile)
+        routes = bound["apisix_routes"]
         for route in routes["routes"]:
             route["upstream"].pop("keepalive_pool", None)
         files["apisix.yaml"] = (
             updates.public_entry._json(routes) + "#END\n"
         ).encode()
-        self.assertEqual(
-            {asset["path"]: asset["sha256"] for asset in archive["assets"]},
-            {
-                name: hashlib.sha256(body).hexdigest()
-                for name, body in files.items()
-            },
-        )
-        files["compose.json"] = private_io.canonical(profile)
         digests = {
             name: hashlib.sha256(body).hexdigest()
             for name, body in files.items()
@@ -748,7 +731,7 @@ class StandaloneMainArchiveTests(unittest.TestCase):
             self.state,
             files,
             {"files": digests},
-            rendered["state_directories"],
+            bound["state_directories"],
         )
         snapshot = updates._snapshot(
             self.base, profile, digests, updates._material(config, profile)
@@ -770,12 +753,18 @@ class StandaloneMainArchiveTests(unittest.TestCase):
         )
         return active
 
-    def test_update_accepts_standalone_archive_created_by_main(self):
-        raw = json.loads(self.config_path.read_text())
-        self.enable_antibot(raw)
-        self.config_path.write_text(json.dumps(raw))
+    def test_update_preserves_an_earlier_guest_entrance_archive(self):
         archived = self.restore_main_snapshot()
         result = self.invoke(updates.update_public_entry, NEW, NEW_FRONT)
         self.assertEqual(result["status"], "public_entry_updated")
         self.assertEqual(result["previous_generation"], archived["generation"])
+        routes = json.loads(
+            (self.base / "apisix.yaml").read_bytes().removesuffix(b"#END\n")
+        )
+        self.assertTrue(
+            all(
+                "keepalive_pool" not in route["upstream"]
+                for route in routes["routes"]
+            )
+        )
         self.assertEqual(self.runner.redis_starts, 0)

@@ -338,9 +338,6 @@ function SearchApp() {
                   <p>{error}</p>
                   {retryAt !== null && <RetryCountdown until={retryAt} />}
                   <div className="error-actions">
-                    {errorAction === "login" && accessInfo?.login_url && (
-                      <a href={accessInfo.login_url}>免費登入，取得較多額度</a>
-                    )}
                     {errorAction === "verify" && (
                       <a
                         href="/verify"

@@ -42,6 +42,7 @@ class AntibotTests(unittest.TestCase):
             public_origin="https://public.example.org:9443",
             trusted_proxy_cidrs=("192.0.2.0/24",),
             loopback_port=18084,
+            network_subnets={NETWORK: "10.253.250.48/28"},
         )
 
     def plan(self):
@@ -138,9 +139,7 @@ class AntibotTests(unittest.TestCase):
         self.assertIn("proxy_pass $antibot/?redir=/;", verify)
         self.assertNotIn("$args", verify)
         self.assertNotIn("$request_body", verify)
-        # The challenge gate only wraps creation/turn/login; callback still
-        # reaches APISIX.
-        self.assertNotIn("location = /auth/callback", nginx)
+        self.assertNotIn("location = /auth/", nginx)
         self.assertIn("location / { proxy_pass $gateway; }", nginx)
         self.assertIn("if ($request_method = POST) { return 418; }", nginx)
 
@@ -156,7 +155,7 @@ class AntibotTests(unittest.TestCase):
         self.assertNotIn("@@", nginx)
         overrides = plan["apisix_overrides"]
         self.assertEqual(overrides["ports"], [])
-        self.assertEqual(overrides["real_ip_from"], ["public-edge"])
+        self.assertEqual(overrides["real_ip_from"], ["10.253.250.62"])
         self.assertEqual(overrides["add_networks"], [NETWORK])
 
     def test_only_verified_challenges_reach_the_gateway(self):
@@ -182,13 +181,9 @@ class AntibotTests(unittest.TestCase):
                     "error_page 401 403 = @challenge_required;", block
                 )
                 self.assertIn(CHALLENGE_SET, block)
-        # Only the challenge-free routes of the login modes stay unchanged.
-        self.assertNotIn("location = /api/access", nginx)
-        self.assertNotIn("@access_without_challenge", nginx)
         self.assertNotIn("@@", nginx)
 
     def test_anonymous_access_takes_a_challenge_when_one_passed(self):
-        self.config.access_mode = "anonymous"
         nginx = self.plan()["assets"]["antibot-nginx.conf"]
         self.assertNotIn("@@", nginx)
         access = nginx.split("location = /api/access {", 1)[1].split(

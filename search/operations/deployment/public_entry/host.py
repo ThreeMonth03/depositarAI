@@ -2,8 +2,7 @@
 
 Preparation never changes the catalog, models, native gateway or active
 release. Docker inspection verifies the opt-in website image contract; actual
-OIDC and upstream HTTPS readiness still require operator configuration and
-acceptance.
+browser verification and upstream HTTPS readiness require operator acceptance.
 """
 
 from __future__ import annotations

@@ -127,7 +127,7 @@ API key、推論、query 或 release；這些中途流程須以原細項命令�
 建置、GPU 或網站階段；以相同來源、設定與 candidate 執行 `build-vectors` 可直接續跑。
 重新執行 `up-private` 或 `stage-catalog` 會先同步 metadata；如何固定輸入與繼續後續
 步驟，見[故障診斷與人工停用](#故障診斷與人工停用)。
-這不是從零安裝主機軟體／模型、完整產品 update／rollback 或公眾 OIDC 入口工具。
+這不是從零安裝主機軟體／模型、完整產品 update／rollback 或公眾入口工具。
 
 參數與 `stage-catalog` 相同：`--snapshot`、`--force`、`--profile-file`、`--max-passes`、
 `--wall-seconds`、`--catalog-revision`。Snapshot 仍是離線建置 metadata 的輸入，
@@ -1064,7 +1064,7 @@ slot。API 的重問次數、間隔與 `LOCK_WAIT_S`
 APISIX、Anubis 和 Redis 配額會跨 release 切換保留。請在產品設定填入
 `native_public_entry`，指向同一份入口設定；切換與回退使用 `switch-gateway`。
 獨立網站以同一版本的 BFF／Nginx 映像成對更新，更新期間暫停入口並保留 Redis 配額。
-設定、OIDC／HTTPS 前置條件、配額及更新用法見[公眾入口](PUBLIC_ACCESS.md)。
+設定、HTTPS 與瀏覽器驗證前置條件、配額及更新用法見[公眾入口](PUBLIC_ACCESS.md)。
 
 ## 產品素材打包
 

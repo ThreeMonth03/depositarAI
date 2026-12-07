@@ -116,7 +116,7 @@ test("intranet HTTP supports search, follow-up and reset without secure-context 
   expect(errors).toEqual([]);
 });
 
-for (const outcome of ["success", "unavailable", "login_required"] as const)
+for (const outcome of ["success", "unavailable", "identity_refused"] as const)
   test(`local expiry discards a late ${outcome} response and a new search uses a fresh session`, async ({
     page,
   }) => {

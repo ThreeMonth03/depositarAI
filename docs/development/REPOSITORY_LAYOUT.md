@@ -51,7 +51,7 @@ depositarAI/
 │   │   │   ├── frontend/      開發前端政策、trace 掛載與既有告警收據
 │   │   │   ├── gateway/       路由準備、啟用及 probes
 │   │   │   ├── release/       CPU release 協調、runtime 與 probe
-│   │   │   └── public_entry/  OIDC、配額與入口生命週期
+│   │   │   └── public_entry/  訪客驗證、配額與入口生命週期
 │   │   ├── metadata/          公開來源、同步、快取與收據
 │   │   ├── jobs/              固定工作排隊、凍結輸入與 native 證據核對
 │   │   └── shared/            私有 IO、有界 process 與 source identity

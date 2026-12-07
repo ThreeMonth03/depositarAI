@@ -1,8 +1,8 @@
-"""Optional browser challenges before the public gateway; no runtime mutation.
+"""Browser challenges before the public gateway; no runtime mutation.
 
 The HTTP entry rejects missing challenges as JSON on expensive APIs. Only GET
 /verify renders HTML; successful verification returns home, never replays a
-POST. OIDC callbacks retain the gateway's own state, nonce and body processing.
+POST.
 """
 
 from __future__ import annotations
@@ -10,7 +10,6 @@ from __future__ import annotations
 import ipaddress
 import os
 from pathlib import Path
-import re
 from urllib.parse import urlsplit
 
 from search.operations.deployment import edge_tls_config, tls
@@ -39,13 +38,6 @@ def pinned_edge(subnet):
     network = ipaddress.ip_network(subnet, strict=True)
     lower = next(network.subnets(prefixlen_diff=1))
     return str(lower), str(network.broadcast_address - 1)
-
-
-# The guest-only mode alone lets a passed challenge create a guest identity
-# on the access route.
-ANONYMOUS_ACCESS = re.compile(
-    r"@@ANONYMOUS_BEGIN@@\n(.*?)@@ANONYMOUS_END@@\n", re.S
-)
 
 
 def _mount(source, target, *, read_only=True):
@@ -125,12 +117,6 @@ def render_antibot(config, *, uid=None, gid=None):
         "    set_real_ip_from " + cidr + ";" for cidr in proxy_sources
     )
     template = (ASSET_ROOT / "nginx.conf.template").read_text(encoding="utf-8")
-    anonymous = getattr(config, "access_mode", None) == "anonymous"
-    template, blocks = ANONYMOUS_ACCESS.subn(
-        lambda block: block.group(1) if anonymous else "", template
-    )
-    if blocks != 1:
-        raise ValueError("public_entry_antibot_template_invalid")
     for key, value in {
         "HOST": origin.hostname,
         "AUTHORITY": origin.netloc,
@@ -139,12 +125,7 @@ def render_antibot(config, *, uid=None, gid=None):
     }.items():
         template = template.replace("@@" + key + "@@", value)
     root = config.state_root / "public-entry"
-    # Only the guest-only mode, which requires the subnet, pins the edge; the
-    # login modes keep their networks as deployed.
-    subnet = (getattr(config, "network_subnets", None) or {}).get(NETWORK)
-    edge_address = (
-        pinned_edge(subnet)[1] if subnet is not None and anonymous else None
-    )
+    edge_address = pinned_edge(config.network_subnets[NETWORK])[1]
     runtime = {
         "user": f"{uid}:{gid}",
         "runtime": "runc",
@@ -173,13 +154,7 @@ def render_antibot(config, *, uid=None, gid=None):
             "public-edge": {
                 **runtime,
                 "image": NGINX_BASE,
-                **(
-                    {}
-                    if edge_address is None
-                    else {
-                        "networks": {NETWORK: {"ipv4_address": edge_address}}
-                    }
-                ),
+                "networks": {NETWORK: {"ipv4_address": edge_address}},
                 "entrypoint": ["nginx"],
                 "command": ["-g", "daemon off;"],
                 "cpus": 0.5,
@@ -270,7 +245,7 @@ def render_antibot(config, *, uid=None, gid=None):
             "ports": [],
             "add_networks": [NETWORK],
             "depends_on": {"public-edge": {"condition": "service_healthy"}},
-            "real_ip_from": [edge_address or "public-edge"],
+            "real_ip_from": [edge_address],
         },
     }
     if getattr(config, "native_gateway_tls", None) is not None:

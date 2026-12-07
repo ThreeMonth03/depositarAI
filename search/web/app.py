@@ -538,9 +538,11 @@ def create_app(settings=None, upstream=None, sessions=None, trace_sink=None):
         http_method_names = ["get"]
 
         async def get(self, request):
+            version = request.headers.get("X-Depositar-Access-Version")
+            access = request.scope["state"]["access"]
             return Response(
                 {
-                    **request.scope["state"]["access"].payload(),
+                    **access.payload(legacy=version != "2"),
                     "trace_policy": {
                         **trace.policy(),
                         "available": _trace_available(request, settings),

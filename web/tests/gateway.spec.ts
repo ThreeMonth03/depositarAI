@@ -107,7 +107,9 @@ test("gateway API routes stay distinct from frontend files", async ({
   const health = await request.get("/healthz");
   expect(health.status()).toBe(200);
   expect(await health.json()).toEqual({ status: "ok" });
-  const access = await request.get("/api/access");
+  const access = await request.get("/api/access", {
+    headers: { "X-Depositar-Access-Version": "2" },
+  });
   expect(access.status()).toBe(200);
   expect(await access.json()).toEqual({
     ...privateAccess,

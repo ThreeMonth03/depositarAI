@@ -5,6 +5,7 @@ import io
 import json
 from pathlib import Path
 import subprocess
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -81,6 +82,50 @@ class PublicEntryCLITests(unittest.TestCase):
             )
         self.assertNotIn("sentinel", output.getvalue())
         self.assertFalse(json.loads(output.getvalue())["active_changed"])
+
+    def test_legacy_entry_config_reports_only_retired_field_names(self):
+        with tempfile.TemporaryDirectory() as directory:
+            config = Path(directory) / "entry.json"
+            config.write_text(
+                json.dumps(
+                    {
+                        "oidc_issuer": "private-value-sentinel",
+                        "quota_user_pool": None,
+                        "oidc_private-name-sentinel": "ignored-by-diagnostic",
+                        "state_root": "private-path-sentinel",
+                    }
+                )
+            )
+            config.chmod(0o600)
+            for command in (
+                "prepare-public-entry",
+                "up-public-entry",
+                "update-public-entry",
+                "rollback-public-entry",
+            ):
+                output = io.StringIO()
+                argv = self.arguments(command)
+                argv[2] = str(config)
+                with (
+                    self.subTest(command=command),
+                    contextlib.redirect_stderr(output),
+                ):
+                    self.assertEqual(cli.main(argv), 1)
+                message = output.getvalue()
+                self.assertNotIn("sentinel", message)
+                report = json.loads(message)
+                self.assertEqual(
+                    report["error_code"], "public_entry_oidc_retired"
+                )
+                self.assertEqual(
+                    report["remove_fields"],
+                    [
+                        "oidc_issuer",
+                        "quota_user_pool",
+                        "oidc_*",
+                    ],
+                )
+                self.assertFalse(report["active_changed"])
 
     def test_backend_source_must_be_explicit_and_unambiguous(self):
         arguments = self.arguments("prepare-public-entry")

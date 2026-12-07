@@ -17,7 +17,7 @@ export function SearchAccess({
   info,
   recheck,
 }: {
-  status: "checking" | "ready" | "login" | "verify" | "unavailable";
+  status: "checking" | "ready" | "verify" | "unavailable";
   info: Access | null;
   recheck: () => void;
 }) {
@@ -41,7 +41,7 @@ export function SearchAccess({
         <p>請在新分頁完成驗證，再回來重新確認。搜尋不會自動送出。</p>
         <div className="access-actions">
           <a
-            className="login-link"
+            className="verification-link"
             href="/verify"
             target="_blank"
             rel="noopener noreferrer"
@@ -54,42 +54,14 @@ export function SearchAccess({
         </div>
       </section>
     );
-  if (status === "login")
-    return (
-      <section className="access-notice" aria-labelledby="access-title">
-        <h2 id="access-title">免費登入後開始搜尋</h2>
-        <p>
-          AI 搜尋提供有限的使用額度，讓每個人都有探索的機會。你也可以直接瀏覽
-          depositar 的公開資料。
-        </p>
-        <div className="access-actions">
-          <a className="login-link" href="/auth/login">
-            免費登入
-          </a>
-          <a
-            href="https://data.depositar.io"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            瀏覽公開資料 ↗
-          </a>
-        </div>
-      </section>
-    );
   if (!info || info.mode === "private") return null;
   return (
     <div className="access-status access-summary">
       <p>
-        {info.mode === "anonymous"
-          ? "訪客使用"
-          : info.principal.kind === "guest"
-            ? "訪客試用"
-            : "已登入"}
+        訪客使用
         {" · "}
         {allowance(info.limits)}
       </p>
-      {info.login_url && <a href={info.login_url}>免費登入，取得較多額度</a>}
-      {info.logout_url && <a href={info.logout_url}>登出</a>}
     </div>
   );
 }
