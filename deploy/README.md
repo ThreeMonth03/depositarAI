@@ -4,8 +4,8 @@
 維護者提供一份 `product.json`，工具依 catalog、inference、release 和 gateway 的責任
 產生 Compose；不用自行挑選或拼接 YAML。
 
-網站放到另一台 CPU 主機時，使用 [拆機前端指南](../docs/SEARCH_WEBSITE.md) 的
-`scripts/search-web.sh`。它只啟動 BFF 與 Nginx，透過核准的私有 HTTPS 連線呼叫後端。
+辦公室 HTTPS 請依 [VM 邊緣設定](../docs/guide/operations.md#office-edge-tls)轉送到主機。
+開發用 CPU 網站可依[網站設定](../docs/SEARCH_WEBSITE.md)執行 `scripts/search-web.sh`。
 
 ## 映像的責任
 
@@ -25,8 +25,8 @@
 
 - `docker/`：上述七種映像及各自的 build-context allowlist。
 - `compose/compose.catalog.yaml`：產品 catalog 準備流程仍使用的索引配置。
-- `compose/compose.search-web.yaml`：拆機 CPU 前端。
-- `env/`：產品、公眾入口、catalog 與拆機前端的非私密範本。
+- `compose/compose.search-web.yaml`：開發用 CPU 前端。
+- `env/`：產品、公眾入口、catalog 與開發前端的非私密範本。
 - `config/`：Nginx、Fess、OpenSearch 的設定。
 
 產品 runtime 由工具產生，不另維護單輪 API 或 local／filtered 網站組合。

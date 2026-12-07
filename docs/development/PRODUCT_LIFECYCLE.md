@@ -804,8 +804,7 @@ project），並略過
 - 容器被移除或重建、映像或網路改變，或還沒有 `active.json` 的部分啟動；
 - 停止期間被 `docker update` 改過資源設定的容器：啟動前看不出來，啟動後才由原檢查
   拒絕，容器維持執行；
-- 共用模型後端使用自己的紀錄與維護流程。若舊部署仍留有已退役的私有 API TLS 代理，
-  依其封存的維護程序處理。現行[辦公室邊緣入口](../guide/operations.md#office-edge-tls)
+- 共用模型後端使用[獨立的權責紀錄](SHARED_BACKEND.md)。[辦公室 HTTPS 邊緣入口](../guide/operations.md#office-edge-tls)
   由 GPU 檢查核對獨立的代理容器封存。
 
 ### 停止命令
@@ -1056,7 +1055,7 @@ slot。API 的重問次數、間隔與 `LOCK_WAIT_S`
 
 `prepare-public-entry`、`up-public-entry`、`update-public-entry` 使用
 `--entry-config`。同主機的產品另選 `--native-gateway`，
-獨立網站則提供 `--release-compose` 或 `--backend-config` 及兩個網站映像。
+同主機的獨立網站則提供 `--release-compose` 及兩個網站映像。
 `rollback-public-entry` 只接受 `--entry-config`，供獨立網站回退。
 這些命令與 `restore-product` 都不使用產品 `--config`，混用時 CLI 會拒絕。
 

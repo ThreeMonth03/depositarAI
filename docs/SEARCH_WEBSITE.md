@@ -12,18 +12,18 @@ catalog、模型及服務平面的分工見[私有 runtime](development/PRIVATE_
 | 用途 | 入口與前提 |
 |---|---|
 | 完整產品私有試用 | 主機、GPU、模型及產品設定備妥後，依[部署指南](guide/operations.md)執行 `up-private`，串接 catalog 準備與首次啟用；入口是 `127.0.0.1:18083`。 |
+| 開發用獨立 CPU 前端 | `bash scripts/search-web.sh up` 只建立網站與 Nginx，連到操作者核准的 HTTPS Conversation API；入口是 `127.0.0.1:18081`。 |
 | 辦公室 HTTPS | [VM 邊緣入口](guide/operations.md#office-edge-tls)連至主機上的公眾入口，跟隨現役 release。 |
-| 獨立 CPU 開發前端 | `bash scripts/search-web.sh up` 只建立網站與 Nginx，連到操作者核准的 HTTPS Conversation API；入口是 `127.0.0.1:18081`。 |
-| 實驗室 HTTP 試用 | `SEARCH_WEB_MODE=intranet-http bash scripts/search-web.sh up` 使用獨立 project、RFC1918 IP 與專用連接埠，並限制明確的實驗室來源 CIDR。 |
+| 開發用實驗室 HTTP 試用 | `SEARCH_WEB_MODE=intranet-http bash scripts/search-web.sh up` 使用獨立 project、RFC1918 IP 與專用連接埠，並限制明確的實驗室來源 CIDR。 |
 
 分段命令保留作診斷及明確的分段操作，前置條件見
 [產品 CLI 參考](development/PRODUCT_LIFECYCLE.md)。
 公開登入與額度管理由選用的[公眾入口](development/PUBLIC_ACCESS.md)負責。
 獨立前端的 loopback 綁定不提供公眾登入；下列命令不表示任何主機已部署。
 
-## 部署獨立 CPU 前端
+## 開發用獨立 CPU 前端
 
-前端主機需要 Docker／Compose、已提交且經 review 的來源，以及可存取的私有
+用於開發時分開執行網站與測試上游。開發主機需要 Docker／Compose、已提交且經 review 的來源，以及可存取的私有
 HTTPS Conversation API。後端必須提供 `/v1/turn`、接受對應服務 key，TLS 憑證
 須受前端容器信任。VPN／私網路由與 ACL 由主機或網路管理者核准；本工具不建立
 VPN、不修改防火牆，也不提供外層 TLS。
@@ -89,13 +89,7 @@ CA 檔須可由 `WEB_UID` 讀取；服務 key 另須由相同 UID 擁有，權�
 並確認服務 key 的擁有者也是 `1003`。容器 `/healthz` 成功只代表網站程序可用，仍須
 另做一次實際搜尋確認私有 API 的 TLS、key 與模型連線。
 
-VM BFF 與私有 API TLS 的辦公室部署路線已取代，不再支援。辦公室使用
-[VM 邊緣入口](guide/operations.md#office-edge-tls)，由主機提供網站與 API。
-
 在自己的電腦建立 tunnel，將 `user@server` 換成前端主機：
-
-需要多段跳板、且 VM 私鑰留在伺服器上時，可使用[私有 demo 連線工具](development/PRIVATE_DEMO.md)
-統一建立通道並驗證實際部署版本；它不重新部署或送出模型查詢。
 
 ```sh
 ssh -N -o ExitOnForwardFailure=yes \
@@ -116,18 +110,14 @@ bash scripts/search-web.sh down
 此命令移除前端 project 的容器與自有網路；後端 API 與資料由其原生命週期管理。
 這個入口只部署 CPU 前端，沒有 `local`、`filtered` 或 `remote` 模式參數。
 
-舊 VM BFF 的配對檢查與交付已取代，不再支援。現行辦公室站台使用
-[VM 邊緣入口驗收](guide/operations.md#office-edge-tls)。
-
 ## 實驗室 HTTP 入口
 
 此模式供已核准網段內的試用。瀏覽器使用 HTTP，不需要憑證；傳輸不加密。
-VM 到 GPU API 仍使用經驗證的 HTTPS。它沿用上述兩個 CPU 容器，使用獨立的
+BFF 到測試上游使用經驗證的 HTTPS。入口沿用上述兩個 CPU 容器，使用獨立的
 `depositar-search-intranet` project，與 `depositar-search-web` 的設定及資源分離。
-整合部署可只保留內網入口運行，將已退役的 SSH demo 設定與映像封存供回退。
 不修改或重載主機 Apache、其他站台、主機防火牆，也不需要新增 DNS 名稱。
 
-需要 Docker Compose 2.24.4 以上。先確認 VM 的指定私有 IP 可由實驗室到達，
+需要 Docker Compose 2.24.4 以上。先確認開發主機的指定私有 IP 可由實驗室到達，
 且專用連接埠未被使用。不要選用其他服務的 80、443 或既有 demo port。
 將[內網範本](../deploy/env/.env.search-web-intranet.example)複製到 Git 外的私有目錄：
 
@@ -186,13 +176,10 @@ Linux POSIX 權限、ACL mask 與 sticky 語意。事後讀取 mounted file 不�
 重設；再從未核准的來源確認拒絕，並比較舊站網址及容器身分。容器 healthy
 不等同於完成實驗室網路或搜尋驗收。新 BFF 必須與現役 API 使用相同介面版本；
 不可將新版 BFF 直接接到舊版 API，應使用已驗證的相容來源版本。
-`check_search_web.py` 使用 schema3 profile 明確選擇部署模式，
-內網模式沿用相同來源、bind 與 ACL 政策並核對平台映像身分；定時監控指向現役
-canonical profile。唯讀檢查仍不能代替實驗室 browser 搜尋驗收。
 
-## 私有 VM 的實機驗收
+## 獨立開發入口的瀏覽器驗收
 
-維護者可透過上述 SSH tunnel 執行[獨立 browser 驗收](../web/acceptance/run-private-runtime.mjs)。
+本機或透過開發入口的 SSH tunnel 可執行[獨立 browser 驗收](../web/acceptance/run-private-runtime.mjs)。
 它固定只送一輪「台灣空氣品質資料」搜尋，再清除 session；沒有模型查詢重試。
 此流程不加入一般 fixture CI。先在 `web/` 安裝 lockfile 指定的開發套件，準備 Chromium，
 再由已核對的部署紀錄填入前端 revision、後端 revision 與 catalog manifest SHA256：

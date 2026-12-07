@@ -708,7 +708,7 @@ release，再切換 gateway（網站只在交換 gateway 時中斷，摘要記�
 
 ## 管理共用模型的後端權責
 
-後端程式更新前，先把已驗證的模型服務與現役 API 登記為獨立權責。
+準備共用模型的開發候選前，先登記已驗證的模型服務與現役 API。
 以 `deploy/env/provider-control.example.json` 建立新的私有 control 設定，
 再從既有交付紀錄取得 bootstrap 與其外部摘要：
 
@@ -723,14 +723,13 @@ python3 -I -S -B scripts/depositarai.py check-backend-provider \
 ```
 
 這兩個命令使用獨立的 control 設定。Adopt 核對既有來源、映像、資料權限、模型與
-TLS，完成後才建立新的 immutable records；不啟動模型或切換入口。Check 重新核對
+容器及網路身分，完成後才建立新的 immutable records；不啟動模型或切換入口。Check 重新核對
 provider 與已登記的完整 API clients；遇到未完成操作會拒絕，不會自行清除或修復。
 
 正常 CPU 候選使用 schema2 的 `deploy/env/shared-backend.example.json`，
 明確指定 control 與 catalog。Bootstrap 結構、權責與候選操作見
 [共用後端參考](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/SHARED_BACKEND.md)。
-跨主機 API、私有 TLS 與 VM BFF 的換版協調已取代，不再支援。辦公室流量接入
-[HTTPS 邊緣入口](#office-edge-tls)，網站及 API 隨同主機的 gateway 切換和回退。
+辦公室流量接入 [HTTPS 邊緣入口](#office-edge-tls)，網站及 API 隨同主機的 gateway 切換和回退。
 
 ## 連線與試用
 
