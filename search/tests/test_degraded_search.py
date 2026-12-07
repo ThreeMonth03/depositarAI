@@ -209,6 +209,20 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIsNone(result.search)
                 self.assertEqual([], self.backend.calls)
 
+    async def test_unsupported_fiscal_periods_never_search_plainly(self):
+        for query in (
+            "上一年度（第一季）",
+            "上一年度 Q1",
+            "上一年度與 2024 年第一季",
+        ):
+            with self.subTest(query=query):
+                request, result = await self.plain(query, None)
+                self.assertEqual(result.status, "clarification_required")
+                self.assertEqual(result.reason, "ambiguous_time")
+                self.assertEqual(result.state, request.state)
+                self.assertIsNone(result.search)
+                self.assertEqual(self.backend.calls, [])
+
     async def test_compound_period_addition_never_searches_plainly(self):
         addition = "再加上 2022 年，格式改成 PDF"
         for query, pending in (
