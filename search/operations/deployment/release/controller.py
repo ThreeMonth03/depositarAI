@@ -512,6 +512,21 @@ class _Host:
         self.last = (gpu_proof, release_proof)
         return catalog_proof, catalog, catalog_network
 
+    def verify_gpu_ownership(self, config, runner):
+        binds = release_runtime.trace_bind_proofs(self.compose, self.last[1])
+        if self.peer is not None:
+            binds += release_runtime.trace_bind_proofs(
+                self.peer.compose, self.peer.release_proof
+            )
+        inference._gpu(
+            config,
+            inference_runtime.ownership_proofs(
+                self.inference_compose, self.last[0], self.inference_images
+            ),
+            runner,
+            trace_binds=binds,
+        )
+
     def _verify_session_store(self, groups, networks):
         projects = [self.compose["name"]]
         if self.peer is not None:
@@ -981,15 +996,8 @@ def _verify_catalogs(context, inputs, deadline, *, reserve=0):
 def _verify_runtime(
     config, context, inputs, gpu_runner, deadline, *, reserve=0
 ):
-    host = inputs.host
     _verify_catalogs(context, inputs, deadline, reserve=reserve)
-    inference._gpu(
-        config,
-        inference_runtime.ownership_proofs(
-            host.inference_compose, host.last[0], host.inference_images
-        ),
-        gpu_runner,
-    )
+    inputs.host.verify_gpu_ownership(config, gpu_runner)
 
 
 def _completed_receipt(identity, proof):
@@ -1156,13 +1164,7 @@ def _start_services(
     _same(image_build._record(slot_fd, "started.json"), identity)
     _same(image_build._record(slot_fd, "compose.json"), compose)
     host.observe()
-    inference._gpu(
-        config,
-        inference_runtime.ownership_proofs(
-            host.inference_compose, host.last[0], host.inference_images
-        ),
-        gpu_runner,
-    )
+    host.verify_gpu_ownership(config, gpu_runner)
     _require_no_runtime(docker, compose)
     private_io.verify_directory(parent_fd, parent)
     private_io.verify_directory(slot_fd, parent / name)
@@ -1238,13 +1240,7 @@ def _recheck_after_acceptance(
         proof,
         "release_runtime_changed_during_acceptance",
     )
-    inference._gpu(
-        config,
-        inference_runtime.ownership_proofs(
-            host.inference_compose, host.last[0], host.inference_images
-        ),
-        gpu_runner,
-    )
+    host.verify_gpu_ownership(config, gpu_runner)
     inputs.refresh()
     snapshot = host.observe()
     _same(

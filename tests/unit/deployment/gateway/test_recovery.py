@@ -107,6 +107,9 @@ class SwitchRecoveryTests(unittest.TestCase):
             def verify_peer_authority(self):
                 pass
 
+            def verify_gpu_ownership(self, config, runner):
+                pass
+
             def observe(self, *args, **kwargs):
                 routed = self.gateway_id is not None
                 fixture.events.append(

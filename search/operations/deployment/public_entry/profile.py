@@ -217,6 +217,12 @@ class PublicEntryConfig:
     native_gateway_subnet: str | None = None
     native_gateway_tls: Path | None = None
 
+    def input_paths(self, config_file):
+        """Return the private configuration, state and material paths."""
+        return (Path(os.path.normpath(config_file)),) + tuple(
+            path for path in vars(self).values() if isinstance(path, Path)
+        )
+
     def to_dict(self):
         result = asdict(self)
         for key, value in result.items():

@@ -37,6 +37,8 @@ def evidence(
     api_id=API_ID,
     image_id=IMAGE,
     shared_sessions=True,
+    trace_directory=None,
+    native_public_entry=None,
 ):
     """Use the actual renderer; only a future trusted host seal adds
     ID/labels."""
@@ -54,6 +56,8 @@ def evidence(
             ),
             "GPU-00000003-0000-4000-8000-000000000001",
         ),
+        trace_directory=trace_directory,
+        native_public_entry=native_public_entry,
     )
     suffix = BUNDLE[:12] + "-" + catalog_revision[:12]
     work = config.state_root / "catalogs" / suffix

@@ -304,6 +304,13 @@ session 可繼續追問。
 健康後再啟動新 BFF。若 AOF 資料缺失或權限不符，先由維護者核對原資料。
 參閱[產品層搜尋對話儲存](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PRODUCT_LIFECYCLE.md#產品層搜尋對話儲存)。
 
+### 私有搜尋測試紀錄
+
+如需擷取同意式搜尋紀錄，在私有產品設定加入 `trace_directory`，依下方停機順序
+啟用或移除掛載。只有私有 loopback 入口可選擇擷取。已同意的搜尋須在同一個 BFF
+內完成。目錄權限、保存期限與匯出步驟見
+[自願搜尋測試紀錄](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/SEARCH_TRACES.md#native-release)。
+
 <a id="gateway-outage-order"></a>
 
 ### 停機順序

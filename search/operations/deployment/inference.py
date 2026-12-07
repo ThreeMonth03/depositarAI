@@ -476,14 +476,18 @@ def _inspect_runtime(docker, compose, images):
     )
 
 
-def _gpu(config, allowed, runner, *, cpu_proofs=()):
+def _gpu(config, allowed, runner, *, cpu_proofs=(), trace_binds=()):
     options = (
         {}
         if type(cpu_proofs) is tuple and not cpu_proofs
         else {"cpu_proofs": cpu_proofs}
     )
     result = gpu_collect.run_gpu_ownership(
-        config, allowed=allowed, runner=runner, **options
+        config,
+        allowed=allowed,
+        runner=runner,
+        **options,
+        **({"trace_binds": trace_binds} if trace_binds else {}),
     )
     if (
         type(result) is not dict

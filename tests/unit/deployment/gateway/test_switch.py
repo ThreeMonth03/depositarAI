@@ -181,6 +181,9 @@ class GatewaySwitchTests(unittest.TestCase):
             def verify_peer_authority(self):
                 fixture.peer_checks.append(list(fixture.events))
 
+            def verify_gpu_ownership(self, config, runner):
+                pass
+
             def observe(self, *args, **kwargs):
                 fixture.events.append(
                     "routed-proof" if self.routed else "private-proof"

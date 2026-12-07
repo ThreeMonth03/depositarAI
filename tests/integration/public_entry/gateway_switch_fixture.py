@@ -289,6 +289,7 @@ class GatewaySwitchFixture:
         return SimpleNamespace(
             observe=lambda: None,
             verify_peer_authority=lambda: None,
+            verify_gpu_ownership=self.gpu_mount_check,
             last=({}, proof),
         )
 
@@ -372,14 +373,12 @@ class GatewaySwitchFixture:
                 (activation.release, "_Host", self.routable),
                 (activation, "_RoutedHost", self.routable),
                 (activation, "_accept", self.loopback_accept),
-                (activation.inference, "_gpu", self.gpu_mount_check),
             ):
                 stack.enter_context(
                     patch.object(owner, name, side_effect=action)
                 )
             for owner, name in (
                 (activation, "_check_authorities"),
-                (activation.inference_runtime, "ownership_proofs"),
                 (switch.release_peer, "catalogs"),
             ):
                 stack.enter_context(patch.object(owner, name))

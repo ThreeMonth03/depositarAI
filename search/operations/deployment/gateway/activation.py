@@ -31,7 +31,7 @@ from search.operations.deployment.gateway import (
     probe_runtime as gateway_probe_runtime,
     runtime as gateway_runtime,
 )
-from search.operations.deployment import inference, inference_runtime
+from search.operations.deployment import inference
 from search.operations.deployment.images import build as image_build
 from search.operations.deployment.public_entry import preflight
 from search.operations.deployment.release import (
@@ -1116,13 +1116,7 @@ def _activate(
                 private_proof,
                 "private_release_changed",
             )
-            inference._gpu(
-                config,
-                inference_runtime.ownership_proofs(
-                    runtime.gpu_compose, host.last[0], runtime.gpu_images
-                ),
-                gpu_runner,
-            )
+            host.verify_gpu_ownership(config, gpu_runner)
 
             def authority_check():
                 _check_authorities(
@@ -1246,13 +1240,7 @@ def _activate(
                 routed_proof,
                 "runtime_changed_during_acceptance",
             )
-            inference._gpu(
-                config,
-                inference_runtime.ownership_proofs(
-                    runtime.gpu_compose, routed.last[0], runtime.gpu_images
-                ),
-                gpu_runner,
-            )
+            routed.verify_gpu_ownership(config, gpu_runner)
             authority_check()
             routed.observe()
             _same(

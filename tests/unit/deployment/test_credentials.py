@@ -97,6 +97,17 @@ class ProductCredentialsTests(unittest.TestCase):
         )
         self.assertEqual(REVISION, started["creation_revision"])
 
+    def test_trace_output_toggles_reuse_existing_product_state_and_key(self):
+        self.prepare()
+        before = self.key.read_bytes()
+        root = self.root / "traces"
+        root.mkdir(mode=0o700)
+        for directory in (root, None):
+            with self.subTest(enabled=directory is not None):
+                self.config = replace(self.config, trace_directory=directory)
+                self.assertTrue(self.prepare()["api_key_reused"])
+                self.assertEqual(before, self.key.read_bytes())
+
     def test_incomplete_state_is_not_adopted_or_rotated(self):
         self.prepare()
         original = self.key.read_bytes()

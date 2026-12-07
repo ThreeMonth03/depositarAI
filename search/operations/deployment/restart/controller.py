@@ -41,8 +41,6 @@ from search.operations.config import ProductConfig
 from search.operations.deployment import (
     composition,
     credentials,
-    inference,
-    inference_runtime,
     process_identity,
     runtime_docker,
     session_store,
@@ -810,13 +808,7 @@ class _Recovery(switch._Switch):
         # gateway, both releases and inference again.
         routed.observe()
         _same(routed.last[1], self.proof, "runtime_changed")
-        inference._gpu(
-            self.config,
-            inference_runtime.ownership_proofs(
-                runtime.gpu_compose, routed.last[0], runtime.gpu_images
-            ),
-            gpu_runner,
-        )
+        routed.verify_gpu_ownership(self.config, gpu_runner)
         check()
         runtime.verify_client()
         return accepted

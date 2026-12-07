@@ -6,10 +6,12 @@ from __future__ import annotations
 
 import copy
 import json
+from pathlib import Path
 import unittest
 from unittest import mock
 
 from search.operations.catalog import client_lease
+from search.operations.config import NativePublicEntry
 from search.operations.deployment import composition
 from search.operations.deployment.release import runtime as release_runtime
 from tests.unit.catalog.test_client_lease import evidence as client_evidence
@@ -133,7 +135,7 @@ def evidence(*, cpu_ids=("4" * 64, "5" * 64), **release):
                 "Type": mount["type"],
                 "Source": mount["source"],
                 "Destination": mount["target"],
-                "RW": False,
+                "RW": not mount["read_only"],
                 "Propagation": "rprivate",
             }
             for mount in service["volumes"]
@@ -507,6 +509,96 @@ class ReleaseRuntimeTests(unittest.TestCase):
                         if kind == "duplicate_tmpfs":
                             mounts.append(copy.deepcopy(mounts[-1]))
                     self.reject(values, "release_runtime_mounts_changed")
+
+    def test_trace_plan_and_docker_mount_must_match(self):
+        directory = Path("/private/traces")
+        values = evidence(trace_directory=directory)
+        release_runtime.validate_runtime(**values)
+        web = values["containers"][1]
+        web["Mounts"][-1]["RW"] = False
+        self.reject(values, "release_runtime_mounts_changed")
+        web["Mounts"][-1]["RW"] = True
+        web["Mounts"][-1]["Source"] = "/private/other"
+        self.reject(values, "release_runtime_mounts_changed")
+
+    def test_sealed_trace_plan_cannot_overlap_entry_inputs_or_product_state(
+        self,
+    ):
+        values = evidence(trace_directory=Path("/private/traces"))
+        compose = values["compose"]
+        plan = compose["x-depositar-plan"]
+        plan["trace_protected_inputs"] = [
+            "/private/config/entry.json",
+            "//private/keys/edge",
+            "/private/entry-state",
+        ]
+        values["lease"]["release_compose_sha256"] = client_lease.lease_digest(
+            compose
+        )
+        release_runtime.validate_runtime(**values)
+        for source in (
+            "/private/config",
+            "/private/keys",
+            "/private/entry-state",
+            "/private/entry-state/nested",
+            "/srv/private",
+            "/srv/private/depositar-ai/secrets/traces",
+        ):
+            with self.subTest(source=source):
+                plan["trace_directory"] = source
+                compose["services"]["web"]["volumes"][-1]["source"] = source
+                values["containers"][1]["Mounts"][-1]["Source"] = source
+                values["lease"]["release_compose_sha256"] = (
+                    client_lease.lease_digest(compose)
+                )
+                self.reject(values, "release_runtime_mount_plan_invalid")
+
+    def test_trace_root_inherited_from_image_is_rejected(self):
+        values = evidence()
+        injected = "WEB_TRACE_ROOT=/tmp/unplanned"
+        values["images"]["web"]["Config"]["Env"].append(injected)
+        values["containers"][1]["Config"]["Env"].append(injected)
+        self.reject(values, "release_runtime_image_contract_changed")
+
+    def test_rendered_native_plan_with_trace_rejects_public_input_overlap(
+        self,
+    ):
+        entry = NativePublicEntry(
+            config_file=Path("/fixture/entry.json"),
+            subnet="192.168.50.0/29",
+            origin="https://public.example.test",
+            edge_secret_file=Path("/fixture/keys/edge"),
+            tls_directory=Path("/fixture/tls"),
+        )
+        with mock.patch.object(
+            composition.tls, "certificate_serial", return_value="A1"
+        ):
+            values = evidence(
+                native_public_entry=entry,
+                trace_directory=Path("/private/traces"),
+            )
+            with self.assertRaisesRegex(
+                ValueError, "trace_directory_overlaps"
+            ):
+                evidence(
+                    native_public_entry=entry,
+                    trace_directory=entry.edge_secret_file.parent,
+                )
+        image_labels = values["images"]["web"]["Config"]["Labels"]
+        image_labels[composition.NATIVE_PUBLIC_LABEL] = (
+            composition.NATIVE_PUBLIC_VERSION
+        )
+        compose = values["compose"]
+        release_runtime.validate_runtime(**values)
+        plan = compose["x-depositar-plan"]
+        for directory in (entry.edge_secret_file.parent, entry.tls_directory):
+            with self.subTest(directory=directory):
+                source = str(directory)
+                plan["trace_directory"] = source
+                compose["services"]["web"]["volumes"][-1]["source"] = source
+                values["containers"][1]["Mounts"][-1]["Source"] = source
+                reseal(values)
+                self.reject(values, "release_runtime_mount_plan_invalid")
 
     def test_approved_tmpfs_mounts_and_exposed_unpublished_port_are_allowed(
         self,

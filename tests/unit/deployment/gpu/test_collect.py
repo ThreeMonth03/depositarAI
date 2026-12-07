@@ -13,12 +13,14 @@ from search.operations.deployment.gpu import collect as gpu_collect
 from tests.unit.deployment.gpu.fixtures import (
     CONFIG,
     CPU_ID,
+    IMAGE,
     FakeRunner,
     SCOPE,
     SCOPE_ID,
     bind,
     container,
     scope_container,
+    trace_bff,
 )
 
 
@@ -87,6 +89,22 @@ class GPUHostGatherTests(unittest.TestCase):
         result = self.run_preflight(runner, allowed=(SCOPE,))
         self.assertEqual(result["status"], "ok", result)
         self.assertEqual(result["sealed_gpu_container_count"], 1)
+
+    def test_trace_authority_survives_source_probe_and_recheck(self):
+        source = "/private/traces"
+        row = trace_bff(source)
+        probe = mock.Mock()
+        proof = gpu_contract.TraceBindProof(CPU_ID, IMAGE, source)
+        result = self.run_preflight(
+            FakeRunner([row]), trace_binds=(proof,), bind_source_probe=probe
+        )
+        self.assertEqual(result["status"], "ok", result)
+        self.assertEqual(probe.call_args.args, (source,))
+
+        probe.reset_mock()
+        result = self.run_preflight(FakeRunner([row]), bind_source_probe=probe)
+        self.assertEqual(result["code"], "gpu_ownership_host_access_mount")
+        probe.assert_not_called()
 
     def test_no_names_labels_env_commands_or_health_logs_in_projection(self):
         for excluded in (

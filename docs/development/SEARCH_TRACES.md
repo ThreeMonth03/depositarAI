@@ -38,6 +38,29 @@ BM25 和向量各保存每個查詢說法的原生候選與分數，用說法序
 
 ## 配置私有輸出
 
+### Native release
+
+在私有 `product.json` 加入選填的 `trace_directory`。省略欄位時預設關閉。
+下例路徑為合成範例：
+
+```json
+{
+  "trace_directory": "/absolute/private/search-traces"
+}
+```
+
+先建立一個部署帳號持有的 `0700` 目錄。使用專用目錄並與程式、產品狀態、模型、
+catalog、金鑰及備份目錄分開。native BFF 將既有目錄以可寫 bind 掛載到
+`/run/depositar/traces`，僅在私有 loopback 入口提供同意選項。公開入口一律回報
+擷取不可用。native release 使用下表的預設預算，沿用 `0600` 紀錄檔、TTL 與撤回流程。
+
+開啟或移除這個掛載會變更封存的 release 設定。依
+[停機順序](../guide/operations.md#gateway-outage-order)交付設定。已同意的搜尋留在當前 BFF，
+停止、切換或回退後需開始新搜尋。一般搜尋仍可透過共用 Redis 接續。
+停止 writer 後，使用下方的私有維護命令匯出或修剪紀錄。
+
+### 獨立 VM 前端
+
 使用獨立前端的專用 env file，加入下列設定；路徑為合成範例：
 
 ```dotenv

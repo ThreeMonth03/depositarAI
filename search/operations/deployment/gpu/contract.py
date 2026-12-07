@@ -103,6 +103,7 @@ ERROR_CODES = frozenset(
         "sealed_cpu_container_missing",
         "sealed_identity_changed",
         "snapshot_changed",
+        "trace_bind_proof_invalid",
         "unknown_compute_pid",
         "unsealed_gpu_container",
         "uuid_invalid",
@@ -147,6 +148,15 @@ class CPUContainerProof:
     image_id: str
     role: str
     projection_sha256: str
+
+
+@dataclass(frozen=True)
+class TraceBindProof:
+    """Authorize one bind from an independently verified native BFF release."""
+
+    container_id: str
+    image_id: str
+    source: str
 
 
 @dataclass(frozen=True)

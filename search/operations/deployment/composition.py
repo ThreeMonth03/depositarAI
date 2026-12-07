@@ -23,6 +23,7 @@ from search.operations.config import (
     native_gateway_network,
 )
 from search.operations.deployment import session_store, tls
+from search.operations.shared import native_traces
 from search.web.origin import NATIVE_PUBLIC_VERSION, validate_origin
 
 
@@ -119,6 +120,17 @@ def _configuration(config):
             for other in roots[:index]
         ):
             raise ValueError("composition_roots_overlap")
+    if config.trace_directory is not None:
+        public = config.native_public_entry
+        public_paths = (
+            (public.config_file, public.edge_secret_file, public.tls_directory)
+            if public is not None
+            else ()
+        )
+        native_traces.require_separate(
+            _path(config.trace_directory),
+            (*roots, *config.trace_protected_inputs, *public_paths),
+        )
     if (
         not isinstance(config.gpus, GPUConfig)
         or not isinstance(config.gpus.planner, tuple)
@@ -620,6 +632,18 @@ def _native_public_plan(config, web):
     return profile
 
 
+def _configure_native_trace(config, release):
+    directory = str(config.trace_directory)
+    web = release["services"]["web"]
+    native_traces.configure(directory, web["environment"], web["volumes"])
+    plan = release["x-depositar-plan"]
+    plan[native_traces.FIELD] = directory
+    if config.trace_protected_inputs:
+        plan[native_traces.INPUTS] = [
+            str(path) for path in config.trace_protected_inputs
+        ]
+
+
 def render_composition(
     config,
     catalog_plan,
@@ -789,6 +813,8 @@ def render_composition(
     native_public = _native_public_plan(config, services["web"])
     if native_public is not None:
         release["x-depositar-plan"]["native_public"] = native_public
+    if shared_sessions and config.trace_directory is not None:
+        _configure_native_trace(config, release)
     gateway = {
         "name": GATEWAY_PROJECT,
         "services": {
