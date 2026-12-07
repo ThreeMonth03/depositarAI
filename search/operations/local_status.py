@@ -8,6 +8,7 @@ import os
 import re
 import stat
 
+from search.operations import refresh
 from search.operations.deployment.composition import GATEWAY_PROJECT
 from search.operations.deployment.gateway import bindings
 from search.operations.shared import private_io
@@ -227,20 +228,15 @@ def _standby_evidence(store, names, active, reasons):
     return standby
 
 
-def classify_local_state(store, operations, reasons=()):
-    """Return a local summary; failed or ambiguous evidence requires
-    recovery.
+def _operation_reasons(operations, reasons):
+    for item in operations:
+        if item["status"] == "started":
+            reasons.add("operation_incomplete")
+        if item["status"] == "failed":
+            reasons.add("operation_failed")
 
-    :param reasons: recovery reasons the caller already found.
-    """
-    names = set(os.listdir(store.fd))
-    reasons = set(reasons)
-    for status, reason in (
-        ("started", "operation_incomplete"),
-        ("failed", "operation_failed"),
-    ):
-        if any(item["status"] == status for item in operations):
-            reasons.add(reason)
+
+def _check_artifacts(store, names, reasons):
     for name in names & (_APP_DIRECTORIES | _APP_RECORDS):
         info = os.stat(name, dir_fd=store.fd, follow_symlinks=False)
         directory = name in _APP_DIRECTORIES
@@ -255,8 +251,23 @@ def classify_local_state(store, operations, reasons=()):
             or (not directory and info.st_nlink != 1)
         ):
             reasons.add("artifact_invalid")
+
+
+def classify_local_state(
+    store, operations, reasons=(), *, early_sync_failure=False
+):
+    """Classify retained evidence and surface pre-publication warnings."""
+    names = set(os.listdir(store.fd))
+    reasons = set(reasons)
+    _check_artifacts(store, names, reasons)
     active = _activation_evidence(store, operations, names, reasons)
     standby = _standby_evidence(store, names, active, reasons)
+    _operation_reasons(operations, reasons)
+    if active is None and early_sync_failure:
+        reasons.add("operation_failed")
+    blocked, warning = refresh.failure_status(refresh.summary(store))
+    if blocked:
+        reasons.add("refresh_incomplete_or_failed")
     if bindings.JOURNAL in names:
         reasons.add("gateway_switch_open")
     if reasons:
@@ -274,4 +285,5 @@ def classify_local_state(store, operations, reasons=()):
         "active_release": active,
         "standby_release": standby,
         "recovery_reasons": sorted(reasons),
+        **({"warnings": [warning]} if warning is not None else {}),
     }

@@ -14,9 +14,10 @@ import unittest
 from unittest import mock
 
 from search.catalog.errors import BundleError
-from search.operations import lifecycle, local_status, state
+from search.operations import lifecycle, local_status, refresh, state
 from search.operations.shared import private_io
 from tests.unit.deployment.test_composition import product
+from tests.unit.operations.metadata.fixtures import keyset_page
 
 
 REVISION = "a" * 40
@@ -45,7 +46,7 @@ class LocalStatusTests(unittest.TestCase):
         with state.locked_state(self.config, create=True):
             pass
 
-    def receipt(self, name="sync", status="staged", *, bundle=False):
+    def receipt(self, name="sync", status="staged", *, bundle=False, **fields):
         self.initialize()
         with state.locked_state(self.config) as store:
             number = len(state.operation_receipts(store))
@@ -56,6 +57,7 @@ class LocalStatusTests(unittest.TestCase):
                 "status": status,
                 "active_changed": name == "activate-gateway"
                 and status == "staged",
+                **fields,
             }
             if bundle:
                 value.update(bundle_id=BUNDLE, manifest_sha256=MANIFEST)
@@ -413,6 +415,78 @@ class LocalStatusTests(unittest.TestCase):
             result["recovery_reasons"],
         )
 
+    def legacy_download_failure(self, **fields):
+        return {
+            "schema_version": 1,
+            "source_revision": REVISION,
+            "status": "failed",
+            "failed_step": "sync",
+            "site_offline": False,
+            "error_type": "MetadataSourceError",
+            "steps": [
+                {"step": "preflight", "status": "ready", "seconds": 0.1},
+                {"step": "sync", "status": "failed", "seconds": 1.2},
+            ],
+            **fields,
+        }
+
+    def test_legacy_download_failure_is_readable_and_warns(self):
+        pointer, _ = self.activation()
+        self.receipt(status="failed", error_type="MetadataSourceError")
+        self.write(
+            self.config.state_root / refresh.SUMMARY,
+            self.legacy_download_failure(),
+        )
+        result = self.status()
+        self.assertEqual("active_recorded", result["status"])
+        self.assertEqual(pointer, result["active_release"])
+        self.assertEqual([], result["recovery_reasons"])
+        self.assertEqual(
+            [
+                {
+                    "code": "refresh_last_failed",
+                    "failed_step": "sync",
+                    "error_code": "refresh_failure_unknown",
+                }
+            ],
+            result["warnings"],
+        )
+        self.receipt("prepare-index", "started")
+        self.assertEqual("recovery_required", self.status()["status"])
+
+    def test_uncertain_summary_needs_recovery_even_without_failed_receipt(
+        self,
+    ):
+        self.activation()
+        path = self.config.state_root / refresh.SUMMARY
+        for change in (
+            {"site_offline": True},
+            {"site_offline": None},
+            {"active_changed": True},
+            {"active_changed": None},
+            {"candidate_publish_started": True},
+            {"status": "running"},
+            {
+                "steps": [
+                    {"step": "sync", "status": "ready"},
+                    {"step": "stage-catalog", "status": "failed"},
+                ]
+            },
+        ):
+            with self.subTest(change=change):
+                self.write(
+                    path,
+                    self.legacy_download_failure(
+                        prepublication_sync_ids=[], **change
+                    ),
+                )
+                result = self.status()
+                self.assertEqual("recovery_required", result["status"])
+                self.assertEqual(
+                    ["refresh_incomplete_or_failed"],
+                    result["recovery_reasons"],
+                )
+
     def test_successful_app_preparation_is_distinct_from_catalog_only(self):
         for name in (
             "build-images",
@@ -559,10 +633,9 @@ class LocalStatusTests(unittest.TestCase):
         with mock.patch.object(lifecycle, "revision", return_value="e" * 40):
             lifecycle.sync_metadata(
                 self.config,
-                fetch=lambda start, rows, deadline: {
-                    "count": 1,
-                    "results": [row] if start == 0 else [],
-                },
+                fetch=lambda after_id, rows, deadline: keyset_page(
+                    [row], after_id, rows
+                ),
             )
         result = self.status()
         self.assertEqual("active_recorded", result["status"])

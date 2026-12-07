@@ -18,6 +18,7 @@ from search.catalog.errors import BundleError
 from search.operations.documents import controller, enrichment, sets
 from search.operations.metadata import sync as metadata_sync
 from search.operations.shared import private_io
+from tests.unit.operations.metadata.fixtures import keyset_page
 
 
 DATASET = "00000000-0000-4000-8000-000000000001"
@@ -57,12 +58,9 @@ class ResourceEnrichmentTests(unittest.TestCase):
         self.base = self.sync()
         self.profile = self.make_profile()
 
-    def fetch(self, start, count, _deadline):
+    def fetch(self, after_id, size, _deadline):
         self.fetches += 1
-        return {
-            "count": len(self.rows),
-            "results": self.rows[start : start + count],
-        }
+        return keyset_page(self.rows, after_id, size)
 
     def sync(self, **options):
         return metadata_sync.sync(self.cache, fetch=self.fetch, **options)
@@ -510,7 +508,7 @@ class ResourceEnrichmentTests(unittest.TestCase):
         enriched = self.sync(ttl_seconds=3600, profile_files=[path])
         plain = self.sync(ttl_seconds=3600)
         again = self.sync(ttl_seconds=3600, profile_files=[path])
-        self.assertEqual(2, self.fetches)
+        self.assertEqual(4, self.fetches)
         self.assertTrue(
             all(item["cache_hit"] for item in (enriched, plain, again))
         )

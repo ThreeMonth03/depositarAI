@@ -269,11 +269,19 @@ def _receipt_active_changed(value):
     )
 
 
+def sync_failure_name(operation_id):
+    return f"sync-failure-{operation_id}.json"
+
+
 def operation_receipts(store):
+    return list(named_operation_receipts(store).values())
+
+
+def named_operation_receipts(store):
     """Strict receipt validation before interpreting a possibly interrupted
     run.
     """
-    values = []
+    values = {}
     base = {
         "schema_version",
         "operation",
@@ -330,7 +338,7 @@ def operation_receipts(store):
             is None
         ):
             raise ValueError("product_operation_receipt_invalid")
-        values.append(value)
+        values[name] = value
     return values
 
 
@@ -589,12 +597,15 @@ def _change_model_marker(store, saved, record, was_legacy, *, rollback):
 
 
 @contextmanager
-def operation(store: StateStore, name: str, revision: str):
+def operation(
+    store: StateStore, name: str, revision: str, *, record_failure=None
+):
     """Leave a started receipt on SIGKILL; failures never become success
     receipts.
     """
     _admit_operation(store, name, resume_revision=revision)
-    receipt = "op-" + uuid.uuid4().hex + ".json"
+    operation_id = uuid.uuid4().hex
+    receipt = f"op-{operation_id}.json"
     value = {
         "schema_version": 1,
         "operation": name,
@@ -621,6 +632,8 @@ def operation(store: StateStore, name: str, revision: str):
         store.write(
             receipt, _failed(value, type(error).__name__), replace=True
         )
+        if record_failure is not None:
+            record_failure(operation_id, error)
         raise
     else:
         try:

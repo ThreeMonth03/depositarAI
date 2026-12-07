@@ -16,6 +16,7 @@ from search.operations.catalog.policy import (
 from search.operations.config import GPUConfig, ProductConfig
 from search.operations.state import locked_state
 from tests.unit.operations.test_lifecycle import REVISION, dataset
+from tests.unit.operations.metadata.fixtures import keyset_page
 
 
 class VectorInputLifecycleTests(unittest.TestCase):
@@ -36,10 +37,9 @@ class VectorInputLifecycleTests(unittest.TestCase):
         self.addCleanup(source.stop)
         self.candidate = lifecycle.sync_metadata(
             self.config,
-            fetch=lambda start, rows, deadline: {
-                "count": 1,
-                "results": [dataset()] if start == 0 else [],
-            },
+            fetch=lambda after_id, rows, deadline: keyset_page(
+                [dataset()], after_id, rows
+            ),
         )
         self.plan = {
             "schema_version": 1,

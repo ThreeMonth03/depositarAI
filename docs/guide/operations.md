@@ -671,6 +671,8 @@ origin 的封存、執行中的容器及網路須相符。已支援辦公室 mTL
 `retire-receipts`，把已完成與失敗的收據移到 `retired/`。其他命令仍會讀取的收據
 會保留：支撐現役網站的啟用收據、所有 API key 建立紀錄，以及目前 candidate 的匯入
 紀錄。有中斷中的操作時，命令會拒絕。
+每日更新在發布候選前失敗時，`status` 的警告會列出原因，後續排程可繼續。
+若更新需要復原，先診斷並確認網站正常，再手動執行 `retire-receipts` 封存更新摘要。
 
 `build-images` 為每個建置過的版本在 `state_root/image-builds/` 保留一組來源與建置
 紀錄，最多 16 個版本；滿了之後，新版本的 `build-images` 回報
@@ -783,7 +785,8 @@ Metadata builder 或資料配方變更時，需要新 catalog、重新匯入及�
 release，再切換 gateway（網站只在交換 gateway 時中斷，摘要記錄實際秒數），最後
 停止舊 release 與舊 catalog slot。推論服務也要換或剩餘時間不足以切換時，
 排程會在啟動新 release 前暫停。收據容量不足時先退役收據；同步後若沒有變更，
-這次執行就結束。Product lock 被占用就跳過，超過變更門檻或任一步失敗就停下。
+這次執行就結束。Product lock 被占用就跳過，超過變更門檻就暫停。暫時性下載錯誤
+會在本次期限內重試，失敗時依 `status` 的錯誤代碼判斷處置。
 可安裝成每日一次的 systemd user timer；安裝、驗證排程、最長延遲、停用與故障處理見
 [資料新鮮度與撤下](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/DATA_FRESHNESS.md#每日更新-catalog)。
 

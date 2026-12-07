@@ -10,10 +10,13 @@ from __future__ import annotations
 from contextlib import contextmanager
 import fcntl
 import hashlib
+from http.client import HTTPException, IncompleteRead
 import math
 import os
 from pathlib import Path
+import random
 import re
+from ssl import SSLCertVerificationError
 import stat
 import time
 import urllib.error
@@ -32,6 +35,17 @@ from search.operations.shared import private_io
 
 
 MAX_RUNS = 128
+MAX_RETRIES = 2
+RETRYABLE_CODES = frozenset(
+    {
+        "timeout",
+        "source_page_missing",
+        "source_count_changed",
+        "source_content_changed",
+        "source_http_5xx",
+        "source_connection_failed",
+    }
+)
 MAX_TTL_SECONDS = 7 * 86400
 ROOT = Path(__file__).resolve().parents[3]
 SHA256 = re.compile(r"[0-9a-f]{64}\Z")
@@ -40,22 +54,23 @@ MARKER = {
     "kind": "depositar-public-metadata-cache",
     "endpoint": source.ENDPOINT,
 }
-FAILURE_CODES = frozenset(
-    {
-        "timeout",
-        "source_incomplete",
-        "source_count_changed",
-        "source_content_changed",
-        "source_invalid",
-        "clock_invalid",
-        "clock_reversed",
-        "clock_future",
-        "evidence_invalid",
-        "io_failure",
-        "sync_invalid",
-        "unexpected_failure",
-    }
-)
+FAILURE_DESCRIPTIONS = {
+    "timeout": "Metadata download timed out or the sync budget expired.",
+    "source_incomplete": "The source page was incomplete or oversized.",
+    "source_page_missing": "An empty source page reported remaining datasets.",
+    "source_count_changed": "The dataset count changed during download.",
+    "source_content_changed": "Metadata differed between complete scans.",
+    "source_http_5xx": "The metadata source returned a server error.",
+    "source_connection_failed": "The metadata source connection failed.",
+    "source_invalid": "The source response failed validation.",
+    "clock_invalid": "The operator clock returned an invalid timestamp.",
+    "clock_reversed": "The operator clock moved backward during observation.",
+    "clock_future": "Retained source evidence has a future timestamp.",
+    "evidence_invalid": "Source observation evidence failed validation.",
+    "io_failure": "Metadata sync could not complete an I/O operation.",
+    "sync_invalid": "Metadata sync inputs or local records failed validation.",
+    "unexpected_failure": "Metadata sync failed unexpectedly.",
+}
 
 
 class ObservationError(storage.SyncError):
@@ -494,6 +509,87 @@ def _verified_latest(root, root_fd, folders, checked_at):
     )
 
 
+class MetadataDownloadError(source.MetadataSourceError):
+    def __init__(self, code, retries, count_checks):
+        super().__init__(
+            "metadata download failed", code=code, count_checks=count_checks
+        )
+        self.retry_count = retries
+
+
+def _download_error_code(error):
+    if isinstance(error, source.MetadataSourceError):
+        return error.code
+    if isinstance(error, urllib.error.HTTPError):
+        error.close()
+        if 500 <= error.code <= 599:
+            return "source_http_5xx"
+        return "source_invalid"
+    if isinstance(error, urllib.error.URLError):
+        error = error.reason
+        if not isinstance(error, (TimeoutError, SSLCertVerificationError)):
+            return "source_connection_failed"
+    if isinstance(error, SSLCertVerificationError):
+        return "source_invalid"
+    if isinstance(error, TimeoutError):
+        return "timeout"
+    if isinstance(error, (OSError, IncompleteRead)):
+        return "source_connection_failed"
+    return "source_invalid"
+
+
+class _Download:
+    """Acquire both scans from the beginning on each attempt."""
+
+    def __init__(self, deadline, *, retry):
+        self.deadline = deadline
+        self.retry = retry
+        self.retries = 0
+        self.count_checks = None
+
+    def acquire(self, fetch):
+        while True:
+            try:
+                records, interval, self.count_checks = (
+                    source.observed_download(self.deadline, fetch)
+                )
+                return records, interval
+            except (ValueError, OSError, HTTPException) as error:
+                checks = getattr(error, "count_checks", None)
+                if checks is not None:
+                    self.count_checks = checks
+                if not self.retry:
+                    raise
+                code = _download_error_code(error)
+                if not self._wait_to_retry(code):
+                    raise MetadataDownloadError(
+                        code, self.retries, self.count_checks
+                    ) from None
+
+    def count_fields(self):
+        if self.count_checks is None:
+            return {}
+        return {"source_count_checks": self.count_checks}
+
+    def _wait_to_retry(self, code):
+        if (
+            type(code) is not str
+            or code not in RETRYABLE_CODES
+            or self.retries >= MAX_RETRIES
+        ):
+            return False
+        # Equal jitter over 0.5–1s then 1–2s. Keep the original deadline.
+        maximum = 2**self.retries
+        delay = random.uniform(maximum / 2, maximum)
+        if time.monotonic() + delay >= self.deadline:
+            return False
+        time.sleep(delay)
+        if time.monotonic() >= self.deadline:
+            return False
+        self.retries += 1
+        return True
+
+
 def _check_deadline(deadline):
     if time.monotonic() >= deadline:
         raise ObservationError(
@@ -521,15 +617,15 @@ def _cached_candidate(root, root_fd, folders, ttl_seconds):
 
 
 def _stage_snapshot(
-    root, root_fd, folders, run_id, run_fd, deadline, snapshot, fetch
+    root, root_fd, folders, run_id, run_fd, download, snapshot, fetch
 ):
     """Acquire and seal a snapshot and baseline without publishing latest."""
     if snapshot is None:
-        records, interval = source.observed_download(deadline, fetch)
+        records, interval = download.acquire(fetch)
     else:
         records = snapshots.load_source(str(storage.real_path(snapshot)))
         interval = (None, None)
-    _check_deadline(deadline)
+    _check_deadline(download.deadline)
     _verify_cache_directories(root, root_fd, folders, run_id, run_fd)
     ordered = sorted(
         ((normalize.normalize_package(item, {})[0], item) for item in records),
@@ -687,7 +783,7 @@ def _profile_baseline(built, captured_bundle, profile_set):
 def _failure_details(error):
     if isinstance(error, (source.MetadataSourceError, ObservationError)):
         code = error.code
-        if type(code) is not str or code not in FAILURE_CODES:
+        if type(code) is not str or code not in FAILURE_DESCRIPTIONS:
             code = "source_invalid"
         label = (
             "MetadataSourceError"
@@ -710,6 +806,33 @@ def _failure_details(error):
         )
         return "sync_invalid", label
     return "unexpected_failure", "Exception"
+
+
+def failure_diagnostic(error):
+    """Return closed fields for a sync failure, without exception text."""
+    code, _ = _failure_details(error)
+    fields = {
+        "error_code": code,
+        "error_description": FAILURE_DESCRIPTIONS[code],
+    }
+    if type(error) in (source.MetadataSourceError, MetadataDownloadError):
+        retries = getattr(error, "retry_count", 0)
+        if type(retries) is int and 0 <= retries <= MAX_RETRIES:
+            fields["retry_count"] = retries
+    checks = getattr(error, "count_checks", None)
+    if checks is not None:
+        fields["source_count_checks"] = checks
+    return fields
+
+
+def known_failure_diagnostic(error):
+    if type(error) in (
+        source.MetadataSourceError,
+        MetadataDownloadError,
+        ObservationError,
+    ):
+        return failure_diagnostic(error)
+    return {}
 
 
 def _build_with_profiles(
@@ -813,6 +936,8 @@ def sync(
     profile_set=None,
     profile_baseline_bundle=None,
     carry_profiles=False,
+    retry_source=False,
+    outer_deadline=None,
 ):
     """Return a staged immutable snapshot/bundle/diff; never change active
     state.
@@ -841,6 +966,9 @@ def sync(
     routed_bundle = (Path(baseline[0]), before) if carry_profiles else None
     started = time.monotonic()
     deadline = started + source.DEADLINE_SECONDS
+    if outer_deadline is not None:
+        deadline = min(deadline, outer_deadline)
+    download = _Download(deadline, retry=retry_source)
     with _locked_cache(cache_root) as (root, root_fd, folders):
         run_id = uuid.uuid4().hex
         run_fd = storage.private_directory(
@@ -870,7 +998,7 @@ def sync(
                         folders,
                         run_id,
                         run_fd,
-                        deadline,
+                        download,
                         snapshot,
                         fetch,
                     )
@@ -938,6 +1066,8 @@ def sync(
                 "source_observation": latest["source_observation"],
                 "decision_at": decision_at,
                 "cache_used_at": cache_used_at,
+                "retry_count": download.retries,
+                **download.count_fields(),
                 "diff": compare(before, catalog),
                 "elapsed_seconds": time.monotonic() - started,
                 "receipt_path": str(root / "runs" / run_id / "result.json"),
@@ -960,6 +1090,9 @@ def sync(
                     "status": "quarantined",
                     "error_type": error_type,
                     "failure_code": code,
+                    "error_description": FAILURE_DESCRIPTIONS[code],
+                    "retry_count": download.retries,
+                    **download.count_fields(),
                     "promotion_allowed": False,
                     "live_index_modified": False,
                 },
