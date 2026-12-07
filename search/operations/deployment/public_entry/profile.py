@@ -19,7 +19,7 @@ import stat
 from urllib.parse import urlsplit
 
 from search.operations.config import native_gateway_network
-from search.operations.deployment import composition, tls
+from search.operations.deployment import composition, edge_tls_config, tls
 from search.operations.deployment.session_store import (
     REDIS_IMAGE as REDIS_IMAGE,
 )
@@ -72,6 +72,7 @@ OPTIONAL_FIELDS = frozenset(
         "network_subnets",
         "native_gateway_subnet",
         "native_gateway_tls",
+        "edge_tls_subnet",
         "access_mode",
         "quota_per_guest",
         "quota_per_network",
@@ -216,6 +217,7 @@ class PublicEntryConfig:
     network_subnets: dict[str, str] | None = None
     native_gateway_subnet: str | None = None
     native_gateway_tls: Path | None = None
+    edge_tls_subnet: str | None = None
 
     def input_paths(self, config_file):
         """Return the private configuration, state and material paths."""
@@ -581,6 +583,22 @@ def _native_config(value, parsed, repo_root, uid):
     parsed["native_gateway_tls"] = directory
 
 
+def _parse_edge_tls(value, parsed):
+    native_subnet = parsed.get("native_gateway_subnet")
+    _require(native_subnet is not None, "edge_tls_native_gateway_required")
+    network = edge_tls_config.link_network(value["edge_tls_subnet"])
+    peers = (native_subnet, *parsed.get("network_subnets", {}).values())
+    _require(
+        all(
+            not network.overlaps(ipaddress.ip_network(peer)) for peer in peers
+        ),
+        "edge_tls_subnet_overlap",
+    )
+    _require(not parsed["trusted_proxy_cidrs"], "edge_tls_proxy_conflict")
+    edge_tls_config.public_authority(parsed["public_origin"])
+    return str(network)
+
+
 def validate_public_entry_config(value, *, repo_root=None, uid=None):
     """Validate existing private inputs, including bounded secret-file
     formats.
@@ -638,10 +656,13 @@ def validate_public_entry_config(value, *, repo_root=None, uid=None):
                 parsed.setdefault(name, default)
         parsed["trusted_proxy_cidrs"] = _normalize_trusted_proxy_cidrs(
             value.get("trusted_proxy_cidrs", []),
-            narrow=access_mode == "anonymous",
+            narrow=access_mode == "anonymous"
+            and "edge_tls_subnet" not in value,
         )
         if "network_subnets" in value:
             parsed["network_subnets"] = _parse_network_subnets(value)
+        if "edge_tls_subnet" in value:
+            parsed["edge_tls_subnet"] = _parse_edge_tls(value, parsed)
         # The guest-only mode pins the edge's address in a known subnet, so
         # the gateway trusts that one address and knows its own networks.
         _require(
@@ -1227,6 +1248,21 @@ def _apisix_healthcheck(config):
     }
 
 
+def _attach_origin_link(config, compose):
+    if config.edge_tls_subnet is None:
+        return
+    name = "edge-tls"
+    network = edge_tls_config.link_network(config.edge_tls_subnet)
+    compose["networks"][name] = {
+        "external": True,
+        "name": edge_tls_config.LINK,
+    }
+    entry = compose["services"]["public-edge"]
+    if isinstance(entry["networks"], list):
+        entry["networks"] = {peer: {} for peer in entry["networks"]}
+    entry["networks"][name] = {"ipv4_address": str(network[3])}
+
+
 def render_public_entry(config, *, uid=None, gid=None):
     """Return deployment assets without creating files or touching Docker.
 
@@ -1492,6 +1528,7 @@ def render_public_entry(config, *, uid=None, gid=None):
             ] = dynamic
     _attach_native_gateway(config, compose, apisix_config)
     assets["config.yaml"] = _json(apisix_config)
+    _attach_origin_link(config, compose)
     return {
         "state_directories": state_directories,
         "compose": compose,

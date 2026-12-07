@@ -18,6 +18,8 @@ DIGEST = re.compile(r"[0-9a-f]{64}\Z")
 
 
 TLS_CPU_ROLES = frozenset({"private-api-tls-inner", "private-api-tls-outer"})
+EDGE_TLS_CPU_ROLE = "edge-tls-origin"
+CPU_PROOF_ROLES = TLS_CPU_ROLES | {EDGE_TLS_CPU_ROLE}
 
 
 TLS_OUTER_CAPS = frozenset({"SETUID", "SETGID", "DAC_OVERRIDE", "CHOWN"})

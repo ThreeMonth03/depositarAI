@@ -60,7 +60,9 @@ def _proofs(allowed, roles):
 
 
 def _cpu_proofs(values, gpu_proofs):
-    if type(values) is not tuple or len(values) > 2:
+    if type(values) is not tuple or len(values) > len(
+        contract.CPU_PROOF_ROLES
+    ):
         raise contract.GPUOwnershipError("gpu_ownership_cpu_proof_invalid")
     result, roles = {}, set()
     for proof in values:
@@ -71,7 +73,7 @@ def _cpu_proofs(values, gpu_proofs):
             or type(proof.image_id) is not str
             or contract.IMAGE_ID.fullmatch(proof.image_id) is None
             or type(proof.role) is not str
-            or proof.role not in contract.TLS_CPU_ROLES
+            or proof.role not in contract.CPU_PROOF_ROLES
             or type(proof.projection_sha256) is not str
             or contract.DIGEST.fullmatch(proof.projection_sha256) is None
             or proof.container_id in result
@@ -164,6 +166,10 @@ def cpu_projection_sha256(row):
 
 
 def _cpu_targets(proof):
+    if proof.role == contract.EDGE_TLS_CPU_ROLE:
+        from search.operations.deployment import edge_tls_config as tls
+
+        return {f"{tls.DIRECTORY}/{name}" for name in tls.FILES}
     role = proof.role.removeprefix("private-api-tls-")
     return {
         "/run/endpoint.conf",
