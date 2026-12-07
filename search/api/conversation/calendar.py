@@ -212,22 +212,21 @@ def _short_year_clarification(query, matches):
             return CalendarText(
                 query,
                 "invalid_date",
-                "無法確認這個年份，請改用阿拉伯數字並註明民國或西元。",
+                "年份是哪一年？請用數字寫出民國或西元年份。",
             )
         if year < 1:
             return CalendarText(
                 query,
                 "invalid_date",
-                "年份必須有效且明確標示民國或西元，不能使用零年。",
+                "年份不能為零。請寫出民國或西元年份。",
             )
         if 0 < year < 1000:
             return CalendarText(
                 query,
                 "ambiguous_era",
-                f"「{match['number']}年」尚未註明紀年。"
-                f"若指民國{year}年，請回覆「民國{year}年」"
-                f"（西元{year + 1911}年）；若指西元，"
-                f"請明寫「西元{year}年」。",
+                f"「{match['number']}年」是民國還是西元？"
+                f"請回覆「民國{year}年」（西元{year + 1911}年）"
+                f"或「西元{year}年」。",
             )
     return None
 
@@ -536,8 +535,7 @@ def range_text(start, end):
 def reversed_range_message(start, end):
     """Ask whether the user meant start～end; both are checked dates."""
     return (
-        f"起訖時間前後顛倒，是要找 {range_text(start, end)}嗎？"
-        "若是，請回覆「是」；也可以重新輸入時間範圍。"
+        f"要搜尋 {range_text(start, end)}嗎？請回覆「是」，或輸入另一段期間。"
     )
 
 
@@ -617,7 +615,7 @@ def calendar_text(query):
         return CalendarText(
             query,
             "invalid_date",
-            "日期無效或超出支援範圍，請檢查年份、月份與日期；民國與西元請明確標示。",
+            "日期無效。請確認年月日，並註明民國或西元。",
         )
     # Never widen an unconsumed month/day or an incomplete slash date to a
     # year.

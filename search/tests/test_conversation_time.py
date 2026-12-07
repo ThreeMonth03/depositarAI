@@ -308,7 +308,13 @@ class RelativeConversationTests(unittest.TestCase):
                 result.state.formats.exclude,
             ),
         )
-        self.assertEqual([MESSAGES["preference_unapplied"]], result.notices)
+        self.assertEqual(
+            [
+                "未套用的條件：偏好政府或研究機構公開的。"
+                + MESSAGES["preference_unapplied"]
+            ],
+            result.notices,
+        )
         # Bare recency is still asked, before any planner.
         self.backend.calls.clear()
         result = self.turn("找最近的氣象資料")
