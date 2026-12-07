@@ -1,14 +1,16 @@
 """Provision explicit product bridges while preserving sealed Compose plans."""
 
 from contextlib import contextmanager
+from dataclasses import dataclass
 from hashlib import sha256
-from ipaddress import IPv4Network, ip_network
-import json
+from ipaddress import IPv4Address, IPv4Network, ip_network
+from itertools import chain
 import os
 import re
 import subprocess
 
 from search.operations.config import _BRIDGE_RANGES
+from search.serialization import strict_json
 
 POOL_VARIABLE = "DEPOSITARAI_NETWORK_POOL"
 DEFAULT_POOL = "10.253.0.0/17"
@@ -33,6 +35,13 @@ _DOCKER_DEFAULTS = (
 _INSPECT_FORMAT = (
     '{"name":{{json .Name}},"ipam":{{json .IPAM.Config}},"id":{{json .Id}}}'
 )
+_FIXED_BRIDGE_FORMAT = (
+    '{"name":{{json .Name}},"id":{{json .Id}},"driver":{{json .Driver}},'
+    '"scope":{{json .Scope}},"internal":{{json .Internal}},'
+    '"project":{{json (index .Labels "com.docker.compose.project")}},'
+    '"role":{{json (index .Labels "com.docker.compose.network")}},'
+    '"ipam":{{json .IPAM.Config}}}'
+)
 _ID = re.compile(r"[0-9a-f]{64}\Z")
 
 ERROR_CODES = frozenset(
@@ -48,6 +57,39 @@ ERROR_CODES = frozenset(
 
 class NetworkPoolError(ValueError):
     """Closed Docker network diagnostics without host addresses or output."""
+
+
+@dataclass(frozen=True)
+class _FixedBridge:
+    identifier: str
+    subnet: IPv4Network
+    gateway: IPv4Address
+
+
+def publishing_subnet(edge_subnet, reserved):
+    """Select the first free /28 after the edge within its private range."""
+    edge = IPv4Network(edge_subnet)
+    private = next(pool for pool in _BRIDGE_RANGES if edge.subnet_of(pool))
+    peers = [edge, *(IPv4Network(subnet) for subnet in reserved)]
+    start = int(edge.broadcast_address) + 1
+    step = 1 << (32 - BRIDGE_PREFIX)
+    addresses = chain(
+        range(start, int(private.broadcast_address) + 1, step),
+        range(int(private.network_address), start, step),
+    )
+    for address in addresses:
+        candidate = IPv4Network((address, BRIDGE_PREFIX))
+        if all(not candidate.overlaps(peer) for peer in peers):
+            return candidate
+    raise NetworkPoolError("network_pool_exhausted")
+
+
+def ingress_reservations(config):
+    """Return the configured native public entry's publishing reservation."""
+    entry = config.native_public_entry
+    if entry is None or entry.ingress_subnet is None:
+        return ()
+    return (entry.ingress_subnet,)
 
 
 def initial_dynamic_bridge_count():
@@ -69,10 +111,12 @@ def product_pool():
     raise NetworkPoolError("network_pool_invalid")
 
 
+def _json(raw):
+    return strict_json(raw.encode("utf-8") if isinstance(raw, str) else raw)
+
+
 def _default_pools(call):
-    raw = json.loads(
-        call(["info", "--format", "{{json .DefaultAddressPools}}"])
-    )
+    raw = _json(call(["info", "--format", "{{json .DefaultAddressPools}}"]))
     if raw is None or raw == []:
         return [(IPv4Network(base), size) for base, size in _DOCKER_DEFAULTS]
     if type(raw) is not list or len(raw) > 256:
@@ -111,12 +155,40 @@ def require_local_daemon(call):
         host = raw.decode("ascii") if isinstance(raw, bytes) else raw
         if type(host) is str and host.strip().startswith("unix:///"):
             return
+    except NetworkPoolError:
+        raise
     except (OSError, ValueError, TypeError, subprocess.SubprocessError):
         pass
     raise NetworkPoolError("network_pool_inventory_failed")
 
 
-def _host_routes():
+def _bridge_route(row, destination, bridge):
+    # Match the connected and local routes for the inspected gateway address.
+    if (
+        row.get("dev") != "br-" + bridge.identifier[:12]
+        or row.get("protocol") != "kernel"
+        or row.get("prefsrc") != str(bridge.gateway)
+        or {"gateway", "nexthops"}.intersection(row)
+    ):
+        return False
+    kind = (
+        row.get("table", "main"),
+        row.get("type", "unicast"),
+        row.get("scope"),
+    )
+    if kind == ("main", "unicast", "link"):
+        return destination == bridge.subnet
+    if destination.prefixlen != 32:
+        return False
+    if kind == ("local", "local", "host"):
+        return destination.network_address == bridge.gateway
+    return kind == ("local", "broadcast", "link") and (
+        destination.network_address
+        in (bridge.subnet.network_address, bridge.subnet.broadcast_address)
+    )
+
+
+def _host_routes(own_bridge=None):
     """Read IPv4 destinations on the Linux host running the local daemon."""
     result = subprocess.run(
         ["ip", "-j", "-4", "route", "show", "table", "all"],
@@ -127,14 +199,19 @@ def _host_routes():
     )
     if len(result.stdout) > 4 * 1024**2:
         raise ValueError
-    rows = json.loads(result.stdout)
+    rows = strict_json(result.stdout)
     if type(rows) is not list:
         raise ValueError
-    return [
-        IPv4Network(destination)
-        for row in rows
-        if (destination := row["dst"]) not in {"default", "0.0.0.0/0"}
-    ]
+    routes = []
+    for row in rows:
+        if row["dst"] in {"default", "0.0.0.0/0"}:
+            continue
+        destination = IPv4Network(row["dst"])
+        if own_bridge is None or not _bridge_route(
+            row, destination, own_bridge
+        ):
+            routes.append(destination)
+    return routes
 
 
 def _inspect(call, references):
@@ -142,11 +219,11 @@ def _inspect(call, references):
     for offset in range(0, len(references), 128):
         batch = references[offset : offset + 128]
         raw = call(["network", "inspect", "--format", _INSPECT_FORMAT, *batch])
-        rows.extend(json.loads(line) for line in raw.splitlines())
+        rows.extend(_json(line) for line in raw.splitlines())
     return rows
 
 
-def _inventory(call):
+def _inventory(call, own_bridge=None):
     raw = call(["network", "ls", "--quiet", "--no-trunc"])
     ids = raw.decode("ascii") if type(raw) is bytes else raw
     ids = ids.splitlines()
@@ -159,24 +236,33 @@ def _inventory(call):
     rows = _inspect(call, ids)
     if sorted(row["id"] for row in rows) != sorted(ids):
         raise ValueError
+    if own_bridge is not None:
+        if own_bridge.identifier not in ids:
+            raise ValueError
+        rows = [row for row in rows if row["id"] != own_bridge.identifier]
     subnets = [
         ip_network(spec["Subnet"])
         for row in rows
         for spec in row["ipam"] or []
     ]
     occupied = [subnet for subnet in subnets if subnet.version == 4]
-    occupied.extend(_host_routes())
+    occupied.extend(_host_routes(own_bridge) if own_bridge else _host_routes())
     return {row["name"] for row in rows}, occupied
 
 
-def _observe(call):
+def _observe(call, reserved):
     try:
-        return _default_pools(call), _inventory(call)
+        defaults = _default_pools(call)
+        names, occupied = _inventory(call)
+        occupied.extend(IPv4Network(subnet) for subnet in reserved)
+        return defaults, (names, occupied)
     except (
         OSError,
         ValueError,
         TypeError,
         KeyError,
+        AttributeError,
+        RecursionError,
         subprocess.SubprocessError,
     ):
         raise NetworkPoolError("network_pool_inventory_failed") from None
@@ -208,10 +294,10 @@ def _capacity(pool, prefix, occupied):
     return {"total": total, "remaining": total - used}
 
 
-def capacity(call):
-    """Count IPv4 blocks available after Docker networks and host routes."""
+def capacity(call, *, reserved=()):
+    """Count free blocks after networks, host routes and reservations."""
     pool = product_pool()
-    defaults, (_, occupied) = _observe(call)
+    defaults, (_, occupied) = _observe(call, reserved)
     _pool_separate(pool, defaults)
     default = {"total": 0, "remaining": 0}
     for base, prefix in defaults:
@@ -260,10 +346,10 @@ def _planned(compose, pool, inventory):
     return networks
 
 
-def preflight(call, compose):
+def preflight(call, compose, *, reserved=()):
     """Validate settings and plan every fresh bridge without writing."""
     pool = product_pool()
-    defaults, inventory = _observe(call)
+    defaults, inventory = _observe(call, reserved)
     _pool_separate(pool, defaults)
     return _planned(compose, pool, inventory)
 
@@ -309,6 +395,8 @@ def _create(call, project, role, policy, ipam):
             ValueError,
             TypeError,
             KeyError,
+            AttributeError,
+            RecursionError,
             subprocess.SubprocessError,
         ):
             raise NetworkPoolError("network_create_failed") from None
@@ -321,14 +409,14 @@ def _create(call, project, role, policy, ipam):
 
 
 @contextmanager
-def provision(call, compose):
+def provision(call, compose, *, reserved=()):
     """Create only fresh owned bridges and keep their IDs through Compose up.
 
     Compose recognizes its project and network labels on the bridges. Keeping
     IPAM out of the sealed plans lets older checkouts use the same networks
     during a gateway rollback and verify a running shared inference slot.
     """
-    planned = preflight(call, compose)
+    planned = preflight(call, compose, reserved=reserved)
     created = {}
     try:
         for role, (policy, ipam) in planned.items():
@@ -363,6 +451,82 @@ def _verify_created(call, created):
         ValueError,
         TypeError,
         KeyError,
+        AttributeError,
+        RecursionError,
         subprocess.SubprocessError,
     ):
         raise NetworkPoolError("network_create_failed") from None
+
+
+def _fixed_bridge(call, name, project, role, subnet):
+    raw = call(
+        [
+            "network",
+            "ls",
+            "--quiet",
+            "--no-trunc",
+            "--filter",
+            "name=^" + re.escape(name) + "$",
+        ]
+    )
+    if isinstance(raw, bytes):
+        raw = raw.decode("ascii")
+    ids = raw.splitlines()
+    if not ids:
+        return None
+    (identifier,) = ids
+    if _ID.fullmatch(identifier) is None:
+        raise ValueError
+    row = _json(
+        call(
+            [
+                "network",
+                "inspect",
+                "--format",
+                _FIXED_BRIDGE_FORMAT,
+                identifier,
+            ]
+        )
+    )
+    if (
+        (
+            row["id"],
+            row["name"],
+            row["driver"],
+            row["scope"],
+            row["project"],
+            row["role"],
+        )
+        != (identifier, name, "bridge", "local", project, role)
+        or row["internal"] is not False
+        or [ip_network(item["Subnet"]) for item in row["ipam"]] != [subnet]
+    ):
+        raise NetworkPoolError("network_subnet_conflict")
+    gateway = IPv4Address(row["ipam"][0]["Gateway"])
+    if gateway not in subnet:
+        raise NetworkPoolError("network_subnet_conflict")
+    return _FixedBridge(identifier, subnet, gateway)
+
+
+def preflight_fixed_bridge(call, project, role, subnet):
+    """Check a fixed publishing bridge, including routes on the local host."""
+    require_local_daemon(call)
+    try:
+        expected = IPv4Network(subnet)
+        name = f"{project}_{role}"
+        own = _fixed_bridge(call, name, project, role, expected)
+        names, occupied = _inventory(call, own)
+    except NetworkPoolError:
+        raise
+    except (
+        OSError,
+        ValueError,
+        TypeError,
+        KeyError,
+        AttributeError,
+        RecursionError,
+        subprocess.SubprocessError,
+    ):
+        raise NetworkPoolError("network_pool_inventory_failed") from None
+    if name in names or any(expected.overlaps(other) for other in occupied):
+        raise NetworkPoolError("network_subnet_conflict")

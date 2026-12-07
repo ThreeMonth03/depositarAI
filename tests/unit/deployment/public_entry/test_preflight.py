@@ -119,6 +119,42 @@ class MetadataRunner:
         )
 
 
+class IngressInventoryTests(unittest.TestCase):
+    def test_bounded_capture_keeps_the_output_limit_diagnostic(self):
+        profile = {
+            "name": "fixture",
+            "networks": {
+                preflight.INGRESS: {
+                    "ipam": {"config": [{"subnet": "10.254.0.16/28"}]}
+                }
+            },
+        }
+        over_limit = subprocess.CompletedProcess(
+            [], 0, b"", b"x" * (preflight.MAX_OUTPUT_BYTES + 1)
+        )
+        inspect_limit = Mock(
+            side_effect=[
+                subprocess.CompletedProcess([], 0, b"unix:///fixture", b""),
+                subprocess.CompletedProcess([], 0, b"", b""),
+                subprocess.CompletedProcess([], 0, b"a" * 64 + b"\n", b""),
+                over_limit,
+            ]
+        )
+        error = preflight.image_build.ImageBuildError(
+            "image_build_output_limit"
+        )
+        with patch.object(preflight.image_build, "_run", side_effect=error):
+            for runner in (inspect_limit, subprocess.run):
+                with (
+                    self.subTest(runner=runner),
+                    self.assertRaisesRegex(
+                        preflight.PublicEntryPreflightError,
+                        "^public_entry_backend_output_limit$",
+                    ),
+                ):
+                    preflight.verify_ingress_subnet(profile, runner=runner)
+
+
 class PrivateBackendPreflightTests(unittest.TestCase):
     def setUp(self):
         self.profile, self.release, self.network, self.api = fixture()

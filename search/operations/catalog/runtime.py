@@ -290,7 +290,11 @@ def _start_services(context, plan, identity, images, staged, docker_call):
     )  # Repeat immutable ID/source proof immediately before startup.
     volumes.ensure(context)
 
-    with network_pool.provision(docker_call, context["compose"]):
+    with network_pool.provision(
+        docker_call,
+        context["compose"],
+        reserved=network_pool.ingress_reservations(context["config"]),
+    ):
         _compose_up(context)
     images = execution.load_images(
         context
@@ -328,7 +332,11 @@ def start(config, plan, *, repo_root, runner=None, prebuilt_images=None):
             )
 
         network_pool.require_local_daemon(docker_call)
-        network_pool.preflight(docker_call, context["compose"])
+        network_pool.preflight(
+            docker_call,
+            context["compose"],
+            reserved=network_pool.ingress_reservations(config),
+        )
         identity = execution.catalog_identity(context)
         execution.write_record(
             root, "start-started.json", {**identity, "status": "started"}

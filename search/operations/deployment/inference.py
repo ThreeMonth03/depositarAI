@@ -717,7 +717,11 @@ def _start_compose(
         raise InferenceError("inference_legacy_runtime_not_adopted")
     private_io.verify_directory(parent_fd, parent)
     private_io.verify_directory(slot_fd, slot)
-    with network_pool.provision(docker.call, compose):
+    with network_pool.provision(
+        docker.call,
+        compose,
+        reserved=network_pool.ingress_reservations(config),
+    ):
         docker.call(
             [
                 *prefix,

@@ -6,9 +6,11 @@ from contextlib import redirect_stderr
 import errno
 import fcntl
 import hashlib
+from ipaddress import IPv4Network
 from io import StringIO
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -27,7 +29,7 @@ from search.operations.deployment.public_entry import (
 )
 from search.operations.deployment.public_entry.antibot import INGRESS
 from search.operations.deployment.public_entry.quota import CEILINGS
-from search.operations.shared import private_io
+from search.operations.shared import network_pool, private_io
 from tests.unit.deployment.public_entry import (
     test_preflight as preflight_fixture,
 )
@@ -51,21 +53,35 @@ class ComposeRunner:
         self.legacy = None
         self.networks = []
 
-    def inspect_networks(self, action):
-        output = (
-            "\n".join(f"{i:064x}" for i in range(len(self.networks)))
-            if action == "ls"
-            else "\n".join(json.dumps(row) for row in self.networks)
-        )
+    def inspect_networks(self, argv):
+        if argv[1] == "context":
+            return SimpleNamespace(
+                stdout=b"unix:///var/run/docker.sock", stderr=b"", returncode=0
+            )
+        rows = {
+            f"{i:064x}": {**row, "id": f"{i:064x}"}
+            for i, row in enumerate(self.networks)
+        }
+        if argv[2] == "ls":
+            pattern = (
+                argv[-1].removeprefix("name=") if "--filter" in argv else ".*"
+            )
+            lines = [
+                identifier
+                for identifier, row in rows.items()
+                if re.fullmatch(pattern, row["name"])
+            ]
+        else:
+            lines = [json.dumps(rows[key]) for key in argv[5:]]
         return SimpleNamespace(
-            stdout=output.encode(), stderr=b"", returncode=0
+            stdout="\n".join(lines).encode(), stderr=b"", returncode=0
         )
 
     def __call__(self, argv, **_kwargs):
         argv = list(argv)
         self.commands.append(argv)
-        if argv[:2] == ["docker", "network"]:
-            return self.inspect_networks(argv[2])
+        if argv[1] in {"network", "context"}:
+            return self.inspect_networks(argv)
         if argv[:2] == ["docker", "ps"]:
             ids = b"" if self.legacy is None else self.legacy["Id"].encode()
             return SimpleNamespace(stdout=ids, stderr=b"", returncode=0)
@@ -105,6 +121,12 @@ class ComposeRunner:
 
 class PublicEntryUpdatesTests(unittest.TestCase):
     def setUp(self):
+        self.read_host_routes = network_pool._host_routes
+        route_probe = patch.object(
+            network_pool, "_host_routes", return_value=[]
+        )
+        self.addCleanup(route_probe.stop)
+        self.routes = route_probe.start()
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
@@ -527,18 +549,23 @@ class PublicEntryUpdatesTests(unittest.TestCase):
         for marker in markers:
             self.assertEqual((self.base / marker).read_bytes(), b"retained")
 
-    def test_existing_docker_network_overlap_refuses_to_stop_entry(self):
-        self.use_native_profile()
+    def publishing_bridge(self):
         project = updates.public_entry.PROJECT
-        own = {
+        return {
             "name": f"{project}_{INGRESS}",
             "driver": "bridge",
             "scope": "local",
             "internal": False,
             "project": project,
             "role": INGRESS,
-            "ipam": [{"Subnet": "10.253.250.64/28"}],
+            "ipam": [
+                {"Subnet": "10.253.250.64/28", "Gateway": "10.253.250.65"}
+            ],
         }
+
+    def test_existing_docker_network_overlap_refuses_to_stop_entry(self):
+        self.use_native_profile()
+        own = self.publishing_bridge()
         for row in (
             {
                 **own,
@@ -571,6 +598,170 @@ class PublicEntryUpdatesTests(unittest.TestCase):
             },
         ]
         self.assertEqual(self.start_native()["status"], "public_entry_started")
+        self.assertEqual(self.routes.call_args.args[0].identifier, "0" * 64)
+
+    def test_static_route_on_the_existing_bridge_blocks_entry_start(self):
+        self.use_native_profile()
+        self.runner.networks = [self.publishing_bridge()]
+        self.routes.side_effect = self.read_host_routes
+        connected = {
+            "dev": "br-" + "0" * 12,
+            "dst": "10.253.250.64/28",
+            "protocol": "kernel",
+            "scope": "link",
+            "prefsrc": "10.253.250.65",
+        }
+        static = {
+            **connected,
+            "dst": "10.253.250.70/32",
+            "protocol": "static",
+            "gateway": "10.253.250.66",
+        }
+        routes = subprocess.CompletedProcess(
+            [], 0, stdout=json.dumps([connected, static]).encode()
+        )
+        route_command = SimpleNamespace(
+            run=lambda *args, **kwargs: routes,
+            DEVNULL=subprocess.DEVNULL,
+            SubprocessError=subprocess.SubprocessError,
+        )
+        with (
+            patch.object(network_pool, "subprocess", route_command),
+            self.assertRaisesRegex(
+                updates.preflight.PublicEntryPreflightError,
+                "^public_entry_backend_ingress_subnet_conflict$",
+            ),
+        ):
+            self.start_native()
+        self.assertFalse(
+            any(
+                "stop" in argv or "up" in argv for argv in self.runner.commands
+            )
+        )
+
+    def test_duplicate_docker_inventory_keys_refuse_entry_start(self):
+        self.use_native_profile()
+        inspect = self.runner.inspect_networks
+
+        def duplicate(argv):
+            result = inspect(argv)
+            if argv[1:3] == ["network", "inspect"]:
+                result.stdout = b'{"name":"duplicate",' + result.stdout[1:]
+            return result
+
+        own = self.publishing_bridge()
+        for row in (
+            own,
+            {
+                **own,
+                "name": "fixture-foreign",
+                "ipam": [{"Subnet": "10.253.250.80/28"}],
+            },
+        ):
+            self.runner.networks = [row]
+            with (
+                self.subTest(network=row["name"]),
+                patch.object(
+                    self.runner, "inspect_networks", side_effect=duplicate
+                ),
+                self.assertRaisesRegex(
+                    updates.preflight.PublicEntryPreflightError,
+                    "^public_entry_backend_inspection_failed$",
+                ),
+            ):
+                self.start_native()
+            self.assertFalse((self.base / "pending.json").exists())
+
+    def test_prepared_ingress_must_match_the_configured_reservation(self):
+        self.use_native_profile()
+        host.prepare_public_entry(
+            self.config_path,
+            None,
+            None,
+            None,
+            sealed_ingress="10.253.250.80/28",
+        )
+
+        with self.assertRaisesRegex(
+            updates.PublicEntryUpdateError, "^public_entry_profile_changed$"
+        ):
+            self.start_native()
+
+        self.assertFalse((self.base / "pending.json").exists())
+        self.assertFalse(self.runner.entrance)
+
+    def test_sealed_publishing_bridge_restarts_and_rolls_back(self):
+        self.use_native_profile()
+        legacy_subnet = "10.253.250.64/28"
+        host.prepare_public_entry(
+            self.config_path, None, None, None, sealed_ingress=legacy_subnet
+        )
+        with patch.object(
+            updates.public_entry,
+            "render_public_entry",
+            wraps=updates.public_entry.render_public_entry,
+        ) as render:
+            archived = self.start_native()
+            render.assert_called_once()
+            self.assertEqual(
+                render.call_args.kwargs["sealed_ingress"], legacy_subnet
+            )
+        self.runner.networks = [self.publishing_bridge()]
+        generation = archived["generation"]
+        compose_path = Path(archived["compose_file"])
+        archived_compose = compose_path.read_bytes()
+
+        with (
+            patch.object(host, "prepare_public_entry") as prepare,
+            patch.object(
+                updates.public_entry,
+                "render_public_entry",
+                wraps=updates.public_entry.render_public_entry,
+            ) as render,
+        ):
+            restarted = self.start_native()
+            updates._write(
+                self.base,
+                "pending.json",
+                {
+                    "schema_version": 1,
+                    "candidate": "e" * 64,
+                    "previous": generation,
+                },
+            )
+            rolled_back = updates.rollback_public_entry(
+                self.config_path, **self.native_options()
+            )
+            prepare.assert_not_called()
+            render.assert_called_once()
+            self.assertEqual(
+                render.call_args.kwargs["sealed_ingress"], legacy_subnet
+            )
+        self.assertEqual(restarted["status"], "public_entry_started")
+        self.assertEqual(rolled_back["status"], "public_entry_rolled_back")
+        for result in (restarted, rolled_back):
+            self.assertEqual(result["generation"], generation)
+            self.assertEqual(result["compose_file"], str(compose_path))
+        self.assertEqual(compose_path.read_bytes(), archived_compose)
+        self.assertEqual(
+            json.loads(archived_compose)["networks"][INGRESS]["ipam"],
+            {"config": [{"subnet": legacy_subnet}]},
+        )
+
+    def test_host_route_overlap_refuses_before_stopping_the_entry(self):
+        self.use_native_profile()
+        self.routes.return_value = [IPv4Network("10.253.250.64/28")]
+        with self.assertRaisesRegex(
+            updates.preflight.PublicEntryPreflightError,
+            "^public_entry_backend_ingress_subnet_conflict$",
+        ):
+            self.start_native()
+        self.assertFalse((self.base / "pending.json").exists())
+        self.assertFalse(
+            any(
+                "stop" in argv or "up" in argv for argv in self.runner.commands
+            )
+        )
 
     def test_native_entrance_neither_starts_nor_pins_a_website(self):
         raw = self.use_native_profile()

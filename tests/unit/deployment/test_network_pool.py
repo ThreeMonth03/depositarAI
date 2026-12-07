@@ -1,6 +1,7 @@
 """Allocation, capacity and failure diagnostics for product bridges."""
 
-from ipaddress import IPv4Network
+from ipaddress import IPv4Address, IPv4Network
+import json
 import os
 import subprocess
 import unittest
@@ -9,6 +10,63 @@ from unittest.mock import patch
 from search.operations import cli
 from search.operations.shared import network_pool
 from tests.unit.deployment.network_fixtures import NetworkCommands
+
+
+class HostRoutesTests(unittest.TestCase):
+    def test_only_the_known_bridges_connected_and_local_routes_are_excluded(
+        self,
+    ):
+        identifier = "a" * 64
+        subnet = "10.254.0.0/28"
+        gateway = "10.254.0.1"
+        device = "br-" + identifier[:12]
+        own = {
+            "dev": device,
+            "protocol": "kernel",
+            "prefsrc": gateway,
+        }
+        connected = {**own, "dst": subnet, "scope": "link"}
+        local = {**own, "table": "local", "type": "local", "scope": "host"}
+        routes = [
+            {"dst": "default", "dev": "eth0"},
+            connected,
+            {**connected, "dev": "eth0"},
+            {**local, "dst": gateway},
+            {
+                **local,
+                "type": "broadcast",
+                "scope": "link",
+                "dst": "10.254.0.15",
+            },
+            {**local, "dst": "10.254.0.2"},
+            {**connected, "dst": "10.254.0.3", "protocol": "static"},
+            {**connected, "dst": "10.254.0.4", "protocol": "boot"},
+        ]
+        result = subprocess.CompletedProcess(
+            [], 0, stdout=json.dumps(routes).encode()
+        )
+        with patch.object(network_pool.subprocess, "run", return_value=result):
+            self.assertEqual(
+                [
+                    IPv4Network(subnet),
+                    IPv4Network("10.254.0.2/32"),
+                    IPv4Network("10.254.0.3/32"),
+                    IPv4Network("10.254.0.4/32"),
+                ],
+                network_pool._host_routes(
+                    network_pool._FixedBridge(
+                        identifier, IPv4Network(subnet), IPv4Address(gateway)
+                    )
+                ),
+            )
+
+
+class PublishingSubnetTests(unittest.TestCase):
+    def test_search_wraps_and_skips_a_partially_reserved_block(self):
+        selected = network_pool.publishing_subnet(
+            "192.168.255.240/28", ("192.168.0.8/29",)
+        )
+        self.assertEqual(IPv4Network("192.168.0.16/28"), selected)
 
 
 def network(name, *, subnet=None, external=False):

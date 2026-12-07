@@ -23,7 +23,6 @@ from search.operations.deployment import composition, edge_tls_config, tls
 from search.operations.deployment.public_entry import preflight, updates
 from search.operations.deployment.public_entry.antibot import INGRESS
 from search.operations.deployment.public_entry.profile import (
-    ingress_subnet,
     validate_public_entry_config,
     write_public_entry,
 )
@@ -655,7 +654,7 @@ class NativePublicKeepaliveTests(NativePublicGatewayFixture):
         self.assertEqual(bridge["Driver"], "bridge")
         configured = self.composition["networks"][INGRESS]["ipam"]["config"]
         self.assertEqual(
-            configured, [{"subnet": ingress_subnet(self.profile)}]
+            configured, [{"subnet": str(self.profile.publishing_subnet())}]
         )
         self.assertEqual(
             [item["Subnet"] for item in bridge["IPAM"]["Config"]],

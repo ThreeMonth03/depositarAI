@@ -589,6 +589,7 @@ def _start_gateway(
     validated=False,
     wait=True,
     provision=False,
+    reserved=(),
 ):
     """
     Start the bootstrap gateway and admit its exact container and network.
@@ -616,7 +617,7 @@ def _start_gateway(
         "existing_gateway_not_adopted",
     )
     network_context = (
-        network_pool.provision(docker.call, gateway)
+        network_pool.provision(docker.call, gateway, reserved=reserved)
         if provision
         else nullcontext()
     )
@@ -1150,7 +1151,8 @@ def _activate(
                 ),
                 "existing_gateway_not_adopted",
             )
-            network_pool.preflight(docker.call, native)
+            reserved = network_pool.ingress_reservations(config)
+            network_pool.preflight(docker.call, native, reserved=reserved)
             _require(
                 type(docker.calls) is int
                 and docker.max_commands == MAX_COMMANDS
@@ -1191,7 +1193,12 @@ def _activate(
             routes["active"] = bootstrap
             state_check()
             ids, network = _start_gateway(
-                docker, root, state_check, gateway=native, provision=True
+                docker,
+                root,
+                state_check,
+                gateway=native,
+                provision=True,
+                reserved=reserved,
             )
             routed = _RoutedHost(
                 *runtime.host_args,

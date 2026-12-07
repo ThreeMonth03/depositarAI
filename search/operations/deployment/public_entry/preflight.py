@@ -5,7 +5,6 @@ namespaces. Keep credentials and daemon output out of operator diagnostics.
 """
 
 import hashlib
-from ipaddress import ip_network
 import json
 import os
 import re
@@ -20,6 +19,7 @@ from search.operations.deployment import composition, tls
 from search.operations.deployment.images import build as image_build
 from search.operations.deployment.public_entry import profile as entry_profile
 from search.operations.deployment.public_entry.antibot import INGRESS
+from search.operations.shared import network_pool
 from search.web.origin import (
     NATIVE_PUBLIC_CHECK,
     NATIVE_PUBLIC_HEADER,
@@ -67,13 +67,6 @@ CONTAINER_FORMAT = (
     '.Mounts}},"Networks":{{json .NetworkSettings.Networks}},'
     '"Ports":{{json .NetworkSettings.Ports}},"PortBindings":'
     "{{json .HostConfig.PortBindings}}}"
-)
-INGRESS_NETWORK_FORMAT = (
-    '{"name":{{json .Name}},"driver":{{json .Driver}},'
-    '"scope":{{json .Scope}},"internal":{{json .Internal}},'
-    '"project":{{json (index .Labels "com.docker.compose.project")}},'
-    '"role":{{json (index .Labels "com.docker.compose.network")}},'
-    '"ipam":{{json .IPAM.Config}}}'
 )
 
 
@@ -129,7 +122,14 @@ def _capture(runner, argv, *, timeout=COMMAND_TIMEOUT, input_bytes=None):
         return stdout, stderr
     except PublicEntryPreflightError:
         raise
-    except (OSError, subprocess.SubprocessError, image_build.ImageBuildError):
+    except image_build.ImageBuildError as error:
+        _require(
+            False,
+            "output_limit"
+            if str(error) == "image_build_output_limit"
+            else "inspection_failed",
+        )
+    except (OSError, subprocess.SubprocessError):
         raise PublicEntryPreflightError(
             "public_entry_backend_inspection_failed"
         ) from None
@@ -146,71 +146,36 @@ def _objects(raw):
         ) from None
 
 
-def _docker_networks(runner):
-    ids = (
-        _output(runner, ["docker", "network", "ls", "--quiet", "--no-trunc"])
-        .decode("ascii")
-        .splitlines()
-    )
-    _require(
-        all(IDENTIFIER.fullmatch(item) for item in ids), "inspection_failed"
-    )
-    if not ids:
-        return []
-    rows = _objects(
-        _output(
-            runner,
-            [
-                "docker",
-                "network",
-                "inspect",
-                "--format",
-                INGRESS_NETWORK_FORMAT,
-                *ids,
-            ],
-        )
-    )
-    _require(len(rows) == len(ids), "inspection_failed")
-    return rows
-
-
 def verify_ingress_subnet(profile, *, runner):
-    """Refuse a conflicting bridge before stopping any entry services."""
+    """Refuse a conflicting bridge or host route before changing the entry."""
     if INGRESS not in profile.get("networks", {}):
         return
-    project = profile["name"]
-    name = f"{project}_{INGRESS}"
-    expected = ip_network(
-        profile["networks"][INGRESS]["ipam"]["config"][0]["subnet"]
-    )
+
+    def call(args):
+        try:
+            return _output(runner, ["docker", *args])
+        except PublicEntryPreflightError as error:
+            if str(error) == "public_entry_backend_output_limit":
+                raise network_pool.NetworkPoolError(
+                    "network_pool_output_limit"
+                ) from None
+            raise
+
     try:
-        for row in _docker_networks(runner):
-            subnets = [
-                ip_network(item["Subnet"])
-                for item in row["ipam"] or []
-                if item.get("Subnet")
-            ]
-            if row["name"] == name:
-                _require(
-                    row["driver"] == "bridge"
-                    and row["scope"] == "local"
-                    and row["internal"] is False
-                    and row["project"] == project
-                    and row["role"] == INGRESS
-                    and subnets == [expected],
-                    "ingress_subnet_conflict",
-                )
-            else:
-                _require(
-                    not any(expected.overlaps(subnet) for subnet in subnets),
-                    "ingress_subnet_conflict",
-                )
-    except PublicEntryPreflightError:
-        raise
+        subnet = profile["networks"][INGRESS]["ipam"]["config"][0]["subnet"]
+        network_pool.preflight_fixed_bridge(
+            call, profile["name"], INGRESS, subnet
+        )
+    except network_pool.NetworkPoolError as error:
+        _require(
+            False,
+            {
+                "network_subnet_conflict": "ingress_subnet_conflict",
+                "network_pool_output_limit": "output_limit",
+            }.get(str(error), "inspection_failed"),
+        )
     except (KeyError, TypeError, AttributeError, ValueError):
-        raise PublicEntryPreflightError(
-            "public_entry_backend_inspection_failed"
-        ) from None
+        _require(False, "inspection_failed")
 
 
 def _plan(profile, release):
