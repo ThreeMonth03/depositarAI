@@ -1104,76 +1104,224 @@ VM 憑證私鑰才能通過主機驗證。
 
 2. 依[主機部署](#deploy-office-edge-origin)準備入口和憑證。封存主機代理時加入
    `--transport ssh-reverse`，並用 `--bind-address 127.0.0.1 --vm-address 127.0.0.1`。
-   `--port` 使用 `origin_port`，`--client-sha256` 照常必填。保留原世代供回退。
-   若已有現役 origin，在維護窗口使用 `stop-origin`，再啟動新的 `--generation`。
+   `--port` 使用 `origin_port`，`--client-sha256` 照常必填。記下新世代
+   `reverse_origin_generation`，保留原世代供回退。
 
-3. 主機使用既有的非 root 操作帳號安裝使用者服務。先在 Git 外的
-   `~/.config/depositar-edge-tls/` 準備 `id`（專用 SSH 私鑰）、`known_hosts`
-   （已透過可信管道核對的 VM 主機金鑰）和 `reverse.env`。目錄為 0700，檔案為
-   0600。`reverse.env` 使用以下欄位，實際值留在主機。
+3. 主機與 VM 都使用既有的一般帳號。主機在 `~/.config/depositar-edge-tls/` 準備
+   兩把專用金鑰 `transport_id` 和 `id`。VM 在自己的同名目錄建立私有 SSH 主機
+   金鑰。兩邊的目錄設為 0700，私鑰和設定設為 0600。使用 `ssh-keygen -t ed25519`
+   和 `-f` 指定檔名。透過可信管道交換公鑰並核對指紋。
 
-   ```ini
-   EDGE_TLS_SSH_TARGET=edge-tunnel@vm.example.test
-   EDGE_TLS_SSH_PORT=22
-   EDGE_TLS_FORWARD_PORT=18443
-   EDGE_TLS_ORIGIN_PORT=19443
-   ```
-
-   `EDGE_TLS_FORWARD_PORT` 和 `EDGE_TLS_ORIGIN_PORT` 須分別與 `forward_port` 和
-   `origin_port` 一致。
-   VM 的 SSH 帳號必須獲准使用 remote TCP forwarding，`GatewayPorts` 須為 `no`
-   或 `clientspecified`。將專用 SSH 金鑰限制為核准的 `127.0.0.1:forward_port`，
-   例如以 `PermitListen` 限制該帳號，並停用 shell、agent、X11 和其他轉送。
-   非預設 SSH 埠的 `known_hosts` 項目使用 `[主機名稱]:埠`。確認操作帳號已啟用
-   linger，讓 SSH 服務登出後與重開機時都能執行。
+   在 VM 的 checkout 安裝私有 SSH session 設定。這個 session 沿用外層 SSH
+   的標準輸入輸出，因此只需要既有 SSH 埠與 VM 的 Python 3。它拒絕 shell、local TCP 和 Unix socket
+   轉送，並自行偵測失聯。系統 SSH 仍使用既有設定。
 
    ```sh
-   install -D -m 0644 deploy/edge-tls/ssh-reverse.service \
-     "$HOME/.config/systemd/user/depositar-edge-tls-reverse.service"
-   systemctl --user daemon-reload
-   systemctl --user enable --now depositar-edge-tls-reverse.service
-   systemctl --user status depositar-edge-tls-reverse.service
-   journalctl --user -u depositar-edge-tls-reverse.service -f
+   umask 077
+   vm_ssh="$HOME/.config/depositar-edge-tls"
+   install -d -m 0700 "$vm_ssh"
+   ssh-keygen -t ed25519 -N '' -f "$vm_ssh/host_key"
+   install -m 0700 scripts/edge_tls_ssh_stdio.py "$vm_ssh/sshd-stdio"
+   install -m 0600 deploy/edge-tls/ssh-reverse-sshd.conf "$vm_ssh/sshd.conf"
+   printf 'HostKey "%s"\nAllowUsers %s\n' "$vm_ssh/host_key" "$(id -un)" \
+     >> "$vm_ssh/sshd.conf"
+   /usr/sbin/sshd -t -f "$vm_ssh/sshd.conf"
    ```
 
-   SSH 以 BatchMode、固定主機金鑰和 keepalive 執行。埠無法建立時 SSH 會退出，
-   systemd 五秒後重試。啟用後在 VM 用 `ss -ltn` 核對轉送埠只聽 `127.0.0.1`。
-   如監聽在其他位址，立即停用服務並檢查 VM 的 SSH 政策。要停止並取消開機啟用，
-   在主機執行 `systemctl --user disable --now depositar-edge-tls-reverse.service`。
+   將主機 `transport_id.pub` 以這一行的格式附加到 VM 的 `~/.ssh/authorized_keys`。
+   保留其他金鑰，並確認專用金鑰只出現一次且帶有下列限制。
 
-4. 在 VM 準備新世代目錄，沿用[VM 部署](#deploy-office-edge-vm)的環境變數。
-   產生設定時使用 `--transport ssh-reverse`，VM 的 Nginx 使用 Linux 的 host
-   網路命名空間以存取 VM loopback，只在 `EDGE_TLS_VM_BIND` 和 `public_origin`
-   指定的埠提供 HTTPS。
+   ```text
+   restrict,command=".config/depositar-edge-tls/sshd-stdio" ssh-ed25519 <transport_public_key>
+   ```
+
+   在 VM 的 `$vm_ssh/tunnel_authorized_keys`（0600）用下列格式放入主機
+   `id.pub`。將 `<forward_port>` 換成選定的十進位埠。逐鍵的 `permitlisten`
+   限制 VM 的監聽位置。主機服務則從現役 origin 封存取得目的埠。
+
+   ```text
+   restrict,port-forwarding,permitlisten="127.0.0.1:<forward_port>" ssh-ed25519 <forward_public_key>
+   ```
+
+   在主機的 `known_hosts` 為外層 VM 與內層 `depositar-edge-tls-inner` 各放一筆
+   已核對的主機公鑰。外層 SSH 若用非預設埠，名稱使用 `[主機名稱]:埠`。
+   內層用 VM 新建的 `host_key.pub`。在同一主機目錄以 0600 儲存 `reverse.json`，
+   將範例值換成實際設定。兩個埠都必須是 1–65535 的 JSON 十進位整數。
+   `state_root` 使用產品狀態目錄的絕對路徑。
+
+   ```json
+   {
+     "ssh_target": "edge-operator@vm.example.test",
+     "ssh_port": 22,
+     "forward_port": 18443,
+     "state_root": "/path/to/product-state"
+   }
+   ```
+
+   啟用前在 VM 執行 `/usr/sbin/sshd -T -f "$vm_ssh/sshd.conf"` 並核對
+   `allowtcpforwarding remote`、`allowstreamlocalforwarding no`、
+   `gatewayports no`、`maxsessions 0`、`clientaliveinterval 5` 和
+   `clientalivecountmax 3`。下列主機測試使用同樣的公鑰和主機金鑰檔。
+   將範例帳號、主機、埠換成你的值，並將 `unused_port` 設成 VM 上另一個空閒埠。
+   每條探測都應立即失敗。內層應回報 session 或 forwarding 被拒絕。
+   若只看到公鑰認證或主機金鑰失敗，先修正金鑰安裝並重試。
+
+   ```sh
+   cd "$HOME/.config/depositar-edge-tls"
+   vm_user=edge-operator
+   vm_target="$vm_user@vm.example.test"
+   ssh_port=22
+   unused_port=18444
+   outer_ssh() {
+     timeout 10s ssh -F /dev/null -T -o BatchMode=yes -o IdentitiesOnly=yes \
+       -o IdentityAgent=none -o StrictHostKeyChecking=yes \
+       -o UserKnownHostsFile=known_hosts -o GlobalKnownHostsFile=/dev/null \
+       -i transport_id -p "$ssh_port" -- "$vm_target" "$@"
+   }
+   proxy="ssh -F /dev/null -T -o BatchMode=yes -o IdentitiesOnly=yes"
+   proxy="$proxy -o IdentityAgent=none -o StrictHostKeyChecking=yes"
+   proxy="$proxy -o UserKnownHostsFile=known_hosts -o GlobalKnownHostsFile=/dev/null"
+   proxy="$proxy -i transport_id -p $ssh_port -- $vm_target edge-tls-transport"
+   inner_ssh() {
+     timeout 10s ssh -F /dev/null -T -o BatchMode=yes -o IdentitiesOnly=yes \
+       -o IdentityAgent=none -o StrictHostKeyChecking=yes \
+       -o UserKnownHostsFile=known_hosts -o GlobalKnownHostsFile=/dev/null \
+       -o ExitOnForwardFailure=yes -o "ProxyCommand=$proxy" -i id "$@"
+   }
+   outer_ssh true
+   inner_ssh -- "$vm_user@depositar-edge-tls-inner" true
+   inner_ssh -W 127.0.0.1:22 -- "$vm_user@depositar-edge-tls-inner"
+   inner_ssh -N -R "127.0.0.1:$unused_port:127.0.0.1:22" \
+     -- "$vm_user@depositar-edge-tls-inner"
+   inner_ssh -N -R ".config/depositar-edge-tls/denied.sock:127.0.0.1:22" \
+     -- "$vm_user@depositar-edge-tls-inner"
+   ```
+
+   若 VM 管理者另外提供專用系統帳號，可在系統 SSH 設定加上 `Match User`。
+   使用 `AllowTcpForwarding remote`、`AllowStreamLocalForwarding no`、
+   `GatewayPorts no`、`MaxSessions 0`、相同的 `PermitListen`，以及
+   `ClientAliveInterval 5`、`ClientAliveCountMax 3`。管理者可用
+   `sshd -T -C user=<user>,host=<host>,addr=<client_ip>` 核對生效設定。
+   這是另行核准的帳號層配置。上面的私有 SSH session 適用於預設的共用 VM。
+
+4. 在 VM 準備新世代目錄與憑證，沿用[VM 部署](#deploy-office-edge-vm)的環境變數。
+   以 `reverse_vm_dir` 記下該目錄。反向模式需要支援 `!reset` 的 Docker Compose。
+   VM 使用 v5.6.0，隔離 CI 使用 v5.5.0。停止舊入口前，先產生設定並唯讀檢查
+   合併結果。若檢查失敗，保持既有入口運行。VM 的 Nginx 透過 host network 存取
+   VM loopback，HTTPS 只聽 `EDGE_TLS_VM_BIND` 和 `public_origin` 指定的埠。
 
    ```sh
    umask 077
    export EDGE_TLS_UID="$(id -u)" EDGE_TLS_GID="$(id -g)"
-   export EDGE_TLS_VM_DIR EDGE_TLS_VM_BIND EDGE_TLS_PUBLIC_PORT
+   export EDGE_TLS_VM_DIR="$reverse_vm_dir" EDGE_TLS_VM_BIND EDGE_TLS_PUBLIC_PORT
    office_vm_compose() {
      docker compose -f deploy/edge-tls/vm.compose.json \
        -f deploy/edge-tls/vm.ssh-reverse.compose.yaml "$@"
+   }
+   office_vm_direct_compose() {
+     docker compose -f deploy/edge-tls/vm.compose.json "$@"
    }
    python3 scripts/edge_tls.py render-vm --transport ssh-reverse \
      --public-origin "$public_origin" --vm-bind-address "$EDGE_TLS_VM_BIND" \
      --origin-name "$origin_dns" --origin-address 127.0.0.1 \
      --origin-port "$forward_port" > "$EDGE_TLS_VM_DIR/nginx.conf" &&
-   office_vm_compose pull &&
-   office_vm_compose up -d --pull never
+   docker compose version --short &&
+   office_vm_compose config --format json | python3 -c '
+   import json, sys
+   edge = json.load(sys.stdin)["services"]["edge"]
+   if edge.get("network_mode") != "host" or edge.get("ports"):
+       sys.exit("expected host network and no published ports")
+   ' &&
+   office_vm_compose pull
    ```
 
-5. 依 [VM 驗收](#deploy-office-edge-vm)確認 HTTPS、Secure cookie、搜尋與來源配額。
-   在維護窗口停用並重啟 SSH 服務做一次故障演練。轉送停止或失去回應時，VM 會回
-   502 或 503。請求只會送往單一、須驗證的 TLS 上游。SSH 恢復後，使用同一網址
-   再驗證 `/healthz`。驗收完成後，由維護者停用原先在 tmux 中手動啟動的通道。
+5. 在主機的反向模式 checkout 安裝服務，先核對使用者 systemd 的 `PATH` 能找到
+   支援此 checkout 的 Python，並確認操作帳號已啟用 linger。保留這個 checkout
+   供服務使用，即使 release 操作改用舊 checkout。
 
-改回直連時，先請維護者開通並核對 VM 到主機的 ACL，記下主機實際看到的 VM IPv4。
-安排維護窗口，保留反向轉送服務與兩邊的世代供回退。先停止 VM 代理，再依
-[主機部署](#deploy-office-edge-origin)用 `--transport direct`、核准的主機綁定位址及 VM `/32`
-封存並切換 origin。使用 `--transport direct` 和主機可達 IPv4 重新 render VM 設定，
-以基礎 `vm.compose.json` 啟動。驗證同一 HTTPS 網址、搜尋與來源配額後，在主機
-停用反向服務。若超過下方的復原窗口，恢復已封存的 `ssh-reverse` origin 與 VM 世代，
-啟用反向服務並驗證 HTTPS。
+   ```sh
+   service_dir="$HOME/.local/share/depositar-edge-tls"
+   install -d -m 0700 "$service_dir"
+   ln -s "$(pwd -P)" "$service_dir/operator"
+   install -D -m 0644 deploy/edge-tls/ssh-reverse.service \
+     "$HOME/.config/systemd/user/depositar-edge-tls-reverse.service"
+   systemctl --user daemon-reload
+   ```
+
+   進入維護窗口後，先在 VM 用原本的 Compose 檔與原世代停止現役代理。若原本是
+   直連，執行 `EDGE_TLS_VM_DIR="$direct_vm_dir" office_vm_direct_compose stop edge`。
+   若是原先手動轉送的入口，沿用其部署時的停止命令並保留設定。在主機啟動已封存的
+   origin，再啟動轉送服務。
+
+   ```sh
+   # 有現役 origin 時，先執行 stop-origin。
+   python3 scripts/edge_tls.py stop-origin --state-root "$product_state_root" &&
+   python3 scripts/edge_tls.py start-origin --state-root "$product_state_root" \
+     --generation "$reverse_origin_generation" &&
+   systemctl --user enable --now depositar-edge-tls-reverse.service
+   ```
+
+   用 `systemctl --user status depositar-edge-tls-reverse.service` 和
+   `journalctl --user -u depositar-edge-tls-reverse.service` 查啟動結果。在 VM 用
+   `ss -ltn` 核對轉送埠只聽 `127.0.0.1`。若監聽在其他位址，立即停用服務並
+   檢查 SSH 政策。核對通過後，在 VM 執行
+   `EDGE_TLS_VM_DIR="$reverse_vm_dir" office_vm_compose up -d --pull never`。
+
+6. 依 [VM 驗收](#deploy-office-edge-vm)確認 HTTPS、Secure cookie、搜尋與來源配額。
+   在維護窗口停用並重啟 SSH 服務做一次故障演練。在無轉送或 upstream 逾時時，
+   VM 回 502 或 503。TLS 握手後的讀取上限沿用正常長請求的 140 秒。
+   VM 端的私有 SSH session 在 keepalive 連續無回應後關閉舊監聽。若 VM 持續收到
+   本機探測，獨立的 30 秒用戶端輸入期限仍會回收失聯 session，即使外層系統 SSH
+   連線仍存活。若埠暫時被佔用，SSH 會退出，systemd 五秒後重試。
+   SSH 恢復後，用同一網址驗證 `/healthz`。驗收完成後，由維護者停用原先在 tmux
+   中手動啟動的通道。
+
+<a id="rollback-office-edge-transport"></a>
+
+#### 切換或回退辦公室入口的傳輸模式
+
+保留各模式的主機 origin 世代（`direct_origin_generation`、`reverse_origin_generation`）
+與 VM 目錄（`direct_vm_dir`、`reverse_vm_dir`）。先從維護者取得直連 ACL，
+核對主機看見的 VM IPv4，依[主機部署](#deploy-office-edge-origin)封存直連 origin。
+直連 VM 設定使用 `render-vm --transport direct` 與主機可達的 IPv4。切換前以
+`EDGE_TLS_VM_DIR="$direct_vm_dir" office_vm_direct_compose config --quiet` 核對直連，
+反向模式沿用上面的 host network 與埠發布檢查。
+
+從反向切至直連時，依序在 VM、主機、VM 執行下列命令。主機沿用有 `edge_tls.py`
+的 checkout。
+
+```sh
+# VM
+EDGE_TLS_VM_DIR="$reverse_vm_dir" office_vm_compose stop edge
+# 主機
+systemctl --user disable --now depositar-edge-tls-reverse.service &&
+python3 scripts/edge_tls.py stop-origin --state-root "$product_state_root" &&
+python3 scripts/edge_tls.py start-origin --state-root "$product_state_root" \
+  --generation "$direct_origin_generation"
+# VM
+EDGE_TLS_VM_DIR="$direct_vm_dir" office_vm_direct_compose up -d --pull never
+```
+
+直連未如期通過 HTTPS、搜尋或配額驗證時，依序還原反向模式。啟動服務後先在
+VM 核對 loopback 監聽，再啟動 VM 代理並驗證同一 HTTPS 網址。
+
+```sh
+# VM
+EDGE_TLS_VM_DIR="$direct_vm_dir" office_vm_direct_compose stop edge
+# 主機
+python3 scripts/edge_tls.py stop-origin --state-root "$product_state_root" &&
+python3 scripts/edge_tls.py start-origin --state-root "$product_state_root" \
+  --generation "$reverse_origin_generation" &&
+systemctl --user enable --now depositar-edge-tls-reverse.service
+# VM
+EDGE_TLS_VM_DIR="$reverse_vm_dir" office_vm_compose up -d --pull never
+```
+
+只回退 release 時，支援辦公室 mTLS 封存的舊 checkout 仍可核對同一份
+schema 2 origin，保留現役反向入口與服務的操作 checkout。使用
+[版本切換與回退](#release-upgrade-and-rollback)的相容性檢查。若目標版本早於辦公室 mTLS 導入，
+依[首次導入前回退](#rollback-office-edge-tls)停機。若反向 origin 重新封存到
+不同的主機埠，在切換 origin 後重啟 SSH 服務，讓它讀取現役世代的新埠。
 
 #### 憑證輪替與故障回復
 
@@ -1205,10 +1353,10 @@ VM 憑證私鑰才能通過主機驗證。
 完整的 `public-entry/` 封存、入口金鑰、native TLS 及舊外層 HTTPS 轉送設定，
 並以現役設定的 `status` 記下要停止的 release 與推論 slot。
 
-1. 在 VM 沿用部署時的 checkout 與環境變數，執行
-   `docker compose -f deploy/edge-tls/vm.compose.json stop edge` 停用辦公室入口。
-   若使用反向轉送，沿用部署時的兩份 Compose 設定停止 VM 代理，再在主機停用
-   `depositar-edge-tls-reverse.service`。
+1. 在 VM 沿用部署時的 checkout、環境變數與 VM 世代。直連模式執行
+   `docker compose -f deploy/edge-tls/vm.compose.json stop edge`。反向模式執行
+   `docker compose -f deploy/edge-tls/vm.compose.json -f deploy/edge-tls/vm.ssh-reverse.compose.yaml stop edge`，
+   再在主機執行 `systemctl --user disable --now depositar-edge-tls-reverse.service`。
 2. 在主機用支援辦公室 mTLS 的現役 checkout 執行
    `python3 scripts/edge_tls.py stop-origin --state-root "$product_state_root"`。
    接著依[入口 Compose 下架命令](#stop-native-public-entry)停止現役入口 Compose，

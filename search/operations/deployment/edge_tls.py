@@ -12,7 +12,11 @@ import subprocess
 import sys
 from uuid import uuid4
 
-from search.operations.deployment import edge_tls_config as tls, runtime_docker
+from search.operations.deployment import (
+    edge_tls_config as tls,
+    edge_tls_ssh,
+    runtime_docker,
+)
 from search.operations.deployment.gpu import contract, snapshot
 from search.operations.deployment.source_bundle import NGINX_BASE
 from search.operations.shared import private_io
@@ -138,8 +142,6 @@ def prepare(
         "port": tls.port_number(port),
         "files": {name: _sha(raw) for name, raw in files.items()},
     }
-    if transport == tls.SSH_REVERSE:
-        plan.update(schema_version=3, transport=transport)
     generation = _sha(canonical_json(plan))
     state = state_root / STATE
     with _locked(state_root) as parent:
@@ -183,8 +185,13 @@ def _load_plan(state, generation):
     with _directory(state / generation) as fd:
         raw = _read(fd, "plan.json")
         plan = strict_json(raw)
-        _require(_sha(raw) == generation and type(plan) is dict)
-        _validate_plan_transport(plan)
+        _require(
+            _sha(raw) == generation
+            and type(plan) is dict
+            and set(plan)
+            == {"schema_version", "image", "subnet", "bind", "port", "files"}
+            and plan["schema_version"] == 2
+        )
         _require(
             plan["image"] == NGINX_BASE
             and set(plan["files"]) == set(tls.FILES)
@@ -192,22 +199,9 @@ def _load_plan(state, generation):
         for name in tls.FILES:
             _require(_sha(_read(fd, name, FILE_LIMIT)) == plan["files"][name])
     tls.link_network(plan["subnet"])
+    tls.ipv4(plan["bind"])
     tls.port_number(plan["port"])
     return plan
-
-
-def _validate_plan_transport(plan):
-    fields = {"schema_version", "image", "subnet", "bind", "port", "files"}
-    if plan["schema_version"] == 2:
-        _require(set(plan) == fields)
-        tls.ipv4(plan["bind"])
-    else:
-        _require(
-            plan["schema_version"] == 3
-            and set(plan) == fields | {"transport"}
-            and plan["transport"] == tls.SSH_REVERSE
-        )
-        tls.transport_address(plan["transport"], plan["bind"])
 
 
 def _read_record(fd):
@@ -230,6 +224,23 @@ def _read_record(fd):
     else:
         _require(contract.CONTAINER_ID.fullmatch(record["container"]))
     return record
+
+
+def reverse_ssh_command(settings_path):
+    """Build one reverse forward to the port sealed by the active origin."""
+    with _directory(settings_path.parent) as fd:
+        settings = edge_tls_ssh.read_settings(fd, settings_path.name)
+    state = Path(settings["state_root"]) / STATE
+    with (
+        _directory(state) as fd,
+        _origin_lock(fd, os.O_RDONLY, fcntl.LOCK_SH),
+    ):
+        record = _read_record(fd)
+        _require(record is not None and "container" in record)
+        plan = _load_plan(state, record["generation"])
+        _require(plan["bind"] == tls.LOOPBACK)
+        private_io.verify_directory(fd, state)
+    return edge_tls_ssh.command(settings_path.parent, settings, plan["port"])
 
 
 def _link(command, network):
@@ -614,6 +625,8 @@ def main():
     vm.add_argument("--origin-name", required=True)
     vm.add_argument("--origin-address", required=True)
     vm.add_argument("--origin-port", type=int, required=True)
+    reverse = commands.add_parser("run-reverse")
+    reverse.add_argument("--settings", type=Path, required=True)
     options = parser.parse_args()
     try:
         _operate(options)
@@ -630,7 +643,10 @@ def main():
 
 
 def _operate(options):
-    if options.action == "render-vm":
+    if options.action == "run-reverse":
+        command = reverse_ssh_command(options.settings)
+        os.execv(command[0], command)
+    elif options.action == "render-vm":
         sys.stdout.buffer.write(
             tls.render_vm(
                 options.public_origin,

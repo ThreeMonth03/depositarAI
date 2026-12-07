@@ -43,10 +43,16 @@ class ForwardConnection(BaseRequestHandler):
                     key.data.sendall(data)
 
 
+class LoopbackServer(ThreadingTCPServer):
+    allow_reuse_address = True
+
+
 @contextmanager
-def loopback_forwarder(origin_port):
+def loopback_forwarder(origin_port, *, listen_port=0):
     """Pass TLS records without terminating them, as an SSH forward does."""
-    with ThreadingTCPServer(("127.0.0.1", 0), ForwardConnection) as server:
+    with LoopbackServer(
+        ("127.0.0.1", listen_port), ForwardConnection
+    ) as server:
         server.origin_port = origin_port
         server.stopping = Event()
         server.stalled = Event()
@@ -56,6 +62,36 @@ def loopback_forwarder(origin_port):
             yield server
         finally:
             server.stopping.set()
+            server.shutdown()
+            worker.join()
+
+
+@contextmanager
+def stall_after_tls(certs):
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(certs / "server.crt", certs / "server.key")
+    context.load_verify_locations(certs / "vm-ca.crt")
+    context.verify_mode = ssl.CERT_REQUIRED
+    requested, stopping = Event(), Event()
+
+    class StalledResponse(BaseRequestHandler):
+        def handle(self):
+            self.request.settimeout(4)
+            with (
+                suppress(OSError),
+                context.wrap_socket(self.request, server_side=True) as tls,
+            ):
+                if tls.recv(65536):
+                    requested.set()
+                    stopping.wait()
+
+    with LoopbackServer(("127.0.0.1", 0), StalledResponse) as server:
+        worker = Thread(target=server.serve_forever)
+        worker.start()
+        try:
+            yield server.server_address[1], requested
+        finally:
+            stopping.set()
             server.shutdown()
             worker.join()
 
@@ -200,14 +236,17 @@ class OfficeEdgeFixture:
         assets = edge_tls_config.ASSETS
         vm_dir = self.certs / "vm"
         port = urlsplit(self.public_origin).port
+        config = edge_tls_config.render_vm(
+            self.public_origin,
+            ORIGIN_NAME,
+            "127.0.0.1",
+            forward_port,
+            transport=edge_tls_config.SSH_REVERSE,
+            vm_bind_address="127.0.0.1",
+        )
         (vm_dir / "nginx.conf").write_bytes(
-            edge_tls_config.render_vm(
-                self.public_origin,
-                ORIGIN_NAME,
-                "127.0.0.1",
-                forward_port,
-                transport=edge_tls_config.SSH_REVERSE,
-                vm_bind_address="127.0.0.1",
+            config.replace(
+                b"proxy_read_timeout 140s;", b"proxy_read_timeout 2s;"
             )
         )
         environment = self.root / "edge-reverse.env"

@@ -32,6 +32,7 @@ from tests.integration.public_entry import native_listener_probe
 from tests.integration.public_entry.office_edge_fixture import (
     OfficeEdgeFixture,
     loopback_forwarder,
+    stall_after_tls,
 )
 from tests.integration.public_entry.gateway_switch_fixture import (
     GatewaySwitchFixture,
@@ -590,9 +591,17 @@ class SSHReverseOfficeEdgeTests(NativePublicGatewayFixture):
 
     def test_forwarded_mtls_reaches_apisix_and_fails_closed(self):
         with loopback_forwarder(self.office.origin_port) as relay:
-            vm = self.office.reverse_vm_command(relay.server_address[1])
+            forward_port = relay.server_address[1]
+            vm = self.office.reverse_vm_command(forward_port)
             self.addCleanup(self.command, [*vm, "down", "--timeout", "2"])
+            merged = json.loads(
+                self.command([*vm, "config", "--format", "json"]).stdout
+            )["services"]["edge"]
+            self.assertEqual(merged["network_mode"], "host")
+            self.assertFalse(merged.get("ports"))
             self.command([*vm, "up", "--wait", "--pull", "never"])
+            identity = self.command([*vm, "ps", "-q", "edge"]).stdout.strip()
+            self.assertTrue(identity)
             self.assert_vm_ready()
             relay.stalled.set()
             status, backend, _ = self.office.vm_health(
@@ -600,10 +609,33 @@ class SSHReverseOfficeEdgeTests(NativePublicGatewayFixture):
             )
             self.assertEqual(status, 503)
             self.assertIsNone(backend)
+            relay.stalled.clear()
+            self.assert_read_timeout(relay)
 
         status, backend, _ = self.office.vm_health(self.public_port)
         self.assertIn(status, (502, 503))
         self.assertIsNone(backend)
+        with loopback_forwarder(
+            self.office.origin_port, listen_port=forward_port
+        ):
+            self.assert_vm_ready()
+            current = self.command([*vm, "ps", "-q", "edge"]).stdout.strip()
+            self.assertEqual(current, identity)
+
+    def assert_read_timeout(self, relay):
+        with stall_after_tls(self.office.certs / "origin") as (
+            port,
+            requested,
+        ):
+            relay.origin_port = port
+            status, backend, _ = self.office.vm_health(
+                self.public_port, timeout=8
+            )
+            self.assertTrue(
+                requested.is_set(), "origin received no HTTP request"
+            )
+            self.assertEqual(status, 503)
+            self.assertIsNone(backend)
 
     def test_loopback_still_requires_the_enrolled_client_leaf(self):
         try:
