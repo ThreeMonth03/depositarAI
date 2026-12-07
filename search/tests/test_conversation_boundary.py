@@ -789,6 +789,27 @@ class WorkflowAdmissionHTTPTests(unittest.IsolatedAsyncioTestCase):
             headers={k: v for k, v in keys.items() if v is not None},
         )
 
+    async def test_public_waiters_cannot_use_the_private_place(self):
+        holder = await self.hold_owner("scope")
+        waiting = [
+            self.queued(str(index) * 64, key * 64)
+            for index, key in enumerate("abc")
+        ]
+        await self.waiting(3)
+        self.assert_plain(
+            await asyncio.wait_for(self.turn("d" * 64, "e" * 64), 2)
+        )
+        private = self.queued("f" * 64)
+        await self.waiting(4)
+        self.release.set()
+        response = await asyncio.wait_for(private, 2)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["status"], "ok")
+        for request in (holder, *waiting):
+            self.assertEqual(
+                (await asyncio.wait_for(request, 2)).status_code, 200
+            )
+
     def assert_plain(self, response):
         """A turn the line cannot take is answered by a plain search."""
         self.assertEqual(response.status_code, 200, response.text)
@@ -802,7 +823,12 @@ class WorkflowAdmissionHTTPTests(unittest.IsolatedAsyncioTestCase):
 
     async def waiting(self, count):
         async with asyncio.timeout(2):
-            while len(self.line._line) + len(self.line._first) != count:
+            while (
+                len(self.line._line)
+                + len(self.line._private)
+                + len(self.line._first)
+                != count
+            ):
                 await asyncio.sleep(0.001)
 
     async def stop_owner(self, task):

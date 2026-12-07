@@ -44,6 +44,7 @@ PRIMITIVE_STDLIB = {
     "ast",
     "asyncio",
     "contextlib",
+    "contextvars",
     "copy",
     "dataclasses",
     "functools",

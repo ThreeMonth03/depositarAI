@@ -4,6 +4,7 @@ from search.catalog.query import normalize_query
 
 import asyncio
 from collections import OrderedDict
+from contextlib import nullcontext
 import contextvars
 from datetime import date
 import hashlib
@@ -33,7 +34,12 @@ from search.eligibility import EligibilityError
 from search.request_policy import (
     runtime_request_policy_sha256,
 )
-from ..shared.admission import PLAIN_SEARCH_SLOTS, Busy, Slots
+from ..shared.admission import (
+    PLAIN_SEARCH_SLOTS,
+    PUBLIC_PLAIN_SLOTS,
+    Busy,
+    Slots,
+)
 from ..shared.backend import (
     RETRIEVAL_TIMEOUT_S,
     BackendBusy,
@@ -709,7 +715,9 @@ class RetrievalEngine:
         """
         token = _PLAIN.set(True)
         try:
-            return await self.search(request, request_id)
+            slots = PUBLIC_PLAIN_SLOTS.get()
+            async with slots.claim() if slots is not None else nullcontext():
+                return await self.search(request, request_id)
         finally:
             _PLAIN.reset(token)
 

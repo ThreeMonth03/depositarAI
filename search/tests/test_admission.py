@@ -8,6 +8,19 @@ from search.api.shared.admission import Busy, FairQueue, Slots
 
 
 class AdmissionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_full_public_capacity_keeps_a_private_slot_available(self):
+        slots = Slots(2, private_reserve=1)
+        async with slots.claim(public=True):
+            with self.assertRaises(Busy):
+                async with slots.claim(public=True):
+                    self.fail("public claim used reserved capacity")
+            async with slots.claim():
+                self.assertEqual(2, slots.used)
+        self.assertEqual(0, slots.used)
+        self.assertEqual(0, slots.public_used)
+        async with slots.claim(public=True):
+            self.assertEqual(1, slots.used)
+
     async def test_capacity_rejects_excess_claims_without_consuming_a_slot(
         self,
     ):
@@ -96,6 +109,21 @@ class FairQueueTests(unittest.IsolatedAsyncioTestCase):
 
     async def waiting(self, count):
         await until(lambda: len(self.queue._line) == count)
+
+    async def test_full_public_line_keeps_a_private_place_available(self):
+        self.queue = FairQueue(1, waiting=2, private_reserve=1)
+        self.start("running", network="public-a")
+        await until(lambda: self.order == ["running"])
+        self.start("public", network="public-b")
+        await self.waiting(1)
+        with self.assertRaises(Busy):
+            async with self.queue.claim("excess", "public-c"):
+                self.fail("public claim used reserved capacity")
+        self.start("private")
+        await until(lambda: "private" in self.queue._clients)
+        self.release.set()
+        await until(lambda: self.queue.used == 0)
+        self.assertEqual(["running", "private", "public"], self.order)
 
     async def test_waiting_clients_run_in_arrival_order(self):
         holder = self.start("a")
