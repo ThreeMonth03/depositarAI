@@ -46,6 +46,8 @@ from search.operations.state import StateStore
 SLOT = re.compile(r"release-[0-9a-f]{12}-[0-9a-f]{12}\Z")
 FILES = {"started.json", "compose.json", "lease.json", "complete.json"}
 PROOF_FIELDS = {"container_ids", "network_ids", "start_identity_sha256"}
+# Leave at least a normal Docker command window before starting a new slot.
+MIN_START_SECONDS = 30
 # Client record fields the leased catalog and GPU checks take by name.
 CLIENT_ARGUMENTS = (
     "catalog_identity",
@@ -411,7 +413,7 @@ class _Host:
         )
         return proof, rows, network
 
-    def verify_peer_authority(self):
+    def verify_peer_authority(self, *, deadline=None):
         """Check the peer's own catalog as this catalog is checked.
 
         The live query check reads the peer catalog through a full host
@@ -426,8 +428,11 @@ class _Host:
             self.observe()
             return self.peer_catalog
 
+        options = {} if deadline is None else {"deadline": deadline}
         _same(
-            query.verify_authority(own.context, observe_runtime=observe),
+            query.verify_authority(
+                own.context, observe_runtime=observe, **options
+            ),
             own.authority,
             "release_peer_catalog_changed",
         )
@@ -710,6 +715,7 @@ def _runtime_inputs(
     deadline,
     *,
     model_file_identity=None,
+    peer_locks=None,
 ):
     authority = query.read_authority(context)
     key = credentials.read_api_key_authority(config, store)
@@ -857,7 +863,12 @@ def _runtime_inputs(
         identity=identity,
         source_plan=source_plan,
         render=render,
-        catalogs=release_peer.catalogs(config, stack, docker, context),
+        catalogs=release_peer.catalogs(
+            config,
+            stack if peer_locks is None else peer_locks,
+            docker,
+            context,
+        ),
     )
     host = _Host(
         docker,
@@ -940,14 +951,35 @@ def _load_completed(slot_fd, inputs):
     return image_build._record(slot_fd, "complete.json")
 
 
-@phase_timer.timed("release_runtime")
-def _verify_runtime(config, context, inputs, gpu_runner):
+def _require_operation_time(deadline, *, reserve=0):
+    if deadline - time.monotonic() <= reserve:
+        raise ReleaseError("release_operation_deadline")
+
+
+def _verify_catalogs(context, inputs, deadline, *, reserve=0):
     host = inputs.host
-    _same(
-        query.verify_authority(context, observe_runtime=host.observe),
-        inputs.authority,
-    )
-    host.verify_peer_authority()
+    try:
+        _require_operation_time(deadline, reserve=reserve)
+        _same(
+            query.verify_authority(
+                context, observe_runtime=host.observe, deadline=deadline
+            ),
+            inputs.authority,
+        )
+        _require_operation_time(deadline, reserve=reserve)
+        host.verify_peer_authority(deadline=deadline)
+    except ValueError:
+        _require_operation_time(deadline)
+        raise
+    _require_operation_time(deadline, reserve=reserve)
+
+
+@phase_timer.timed("release_runtime")
+def _verify_runtime(
+    config, context, inputs, gpu_runner, deadline, *, reserve=0
+):
+    host = inputs.host
+    _verify_catalogs(context, inputs, deadline, reserve=reserve)
     inference._gpu(
         config,
         inference_runtime.ownership_proofs(
@@ -984,8 +1016,7 @@ def _final_authority(
     _same(query.read_authority(context), inputs.authority)
     _same(credentials.read_api_key_authority(config, store), inputs.key)
     inference._source_revision(repo, revision, source_runner)
-    if time.monotonic() >= deadline:
-        raise ReleaseError("release_operation_deadline")
+    _require_operation_time(deadline)
     store._check_directory()
 
 
@@ -1034,12 +1065,12 @@ def _verify_completed(
                 raise ReleaseError("release_completed_required")
             slot_fd = private_io.open_child_directory(parent_fd, name)
             completed = _load_completed(slot_fd, inputs)
-            _verify_runtime(config, context, inputs, gpu_runner)
+            _verify_runtime(config, context, inputs, gpu_runner, deadline)
             proof = host.last[1]
             result = _completed_receipt(inputs.identity, proof)
             _same(completed, result, "release_completed_runtime_changed")
             _same(store.read("release-candidate.json"), result)
-            _verify_runtime(config, context, inputs, gpu_runner)
+            _verify_runtime(config, context, inputs, gpu_runner, deadline)
             _same(
                 host.last[1],
                 proof,
@@ -1091,7 +1122,9 @@ def _require_fresh_start(store, docker, compose, slot_count):
     _require_no_runtime(docker, compose)
 
 
-def _start_services(config, inputs, parent_fd, slot_fd, name, gpu_runner):
+def _start_services(
+    config, inputs, parent_fd, slot_fd, name, gpu_runner, deadline
+):
     host, identity = inputs.host, inputs.identity
     docker, compose = host.docker, host.compose
     parent = config.state_root / "releases"
@@ -1130,6 +1163,7 @@ def _start_services(config, inputs, parent_fd, slot_fd, name, gpu_runner):
     _require_no_runtime(docker, compose)
     private_io.verify_directory(parent_fd, parent)
     private_io.verify_directory(slot_fd, parent / name)
+    _require_operation_time(deadline, reserve=MIN_START_SECONDS)
     # Docker must not create mount sources; an empty directory means
     # nothing has been withdrawn yet.
     os.close(
@@ -1191,12 +1225,11 @@ def _accept_probe(inputs, revision, proof):
         raise ReleaseError("release_acceptance_invalid")
 
 
-def _recheck_after_acceptance(config, context, inputs, proof, gpu_runner):
+def _recheck_after_acceptance(
+    config, context, inputs, proof, gpu_runner, deadline
+):
     host = inputs.host
-    _same(
-        query.verify_authority(context, observe_runtime=host.observe),
-        inputs.authority,
-    )
+    _verify_catalogs(context, inputs, deadline)
     _same(
         host.last[1],
         proof,
@@ -1210,12 +1243,33 @@ def _recheck_after_acceptance(config, context, inputs, proof, gpu_runner):
         gpu_runner,
     )
     inputs.refresh()
-    host.observe()
+    snapshot = host.observe()
     _same(
         host.last[1],
         proof,
         "release_runtime_changed_during_acceptance",
     )
+    return snapshot
+
+
+def _final_live_access(context, inputs, snapshot, deadline):
+    host = inputs.host
+    peer = None if host.peer is None else host.peer.catalog
+    try:
+        if peer is not None:
+            query.verify_live_access(
+                peer.context,
+                peer.authority,
+                host.peer_catalog,
+                deadline=deadline,
+            )
+        query.verify_live_access(
+            context, inputs.authority, snapshot, deadline=deadline
+        )
+    except ValueError:
+        _require_operation_time(deadline)
+        raise
+    _require_operation_time(deadline)
 
 
 def _publish_completion(store, slot_fd, result):
@@ -1240,7 +1294,7 @@ def _start(
 ):
     deadline = time.monotonic() + runtime_docker.TOTAL_SECONDS
     # All acquired model/ancestry/client handles must exit before publication.
-    with ExitStack() as stack:
+    with ExitStack() as peer_locks, ExitStack() as stack:
         inputs = _runtime_inputs(
             stack,
             config,
@@ -1251,37 +1305,60 @@ def _start(
             source_runner,
             docker_runner,
             deadline,
+            peer_locks=peer_locks,
         )
         host, identity = inputs.host, inputs.identity
         name = host.compose["name"].removeprefix("depositar-ai-")
         parent = config.state_root / "releases"
-        parent_fd = private_io.open_child_directory(
-            store.fd, "releases", create="releases" not in os.listdir(store.fd)
+        parent_fd = (
+            private_io.open_child_directory(store.fd, "releases")
+            if "releases" in os.listdir(store.fd)
+            else None
         )
         # These state descriptors outlive the IO/model stack below.
         slot_fd = None
         try:
-            names = _release_slots(parent_fd)
+            names = [] if parent_fd is None else _release_slots(parent_fd)
             reused = name in names
             if reused:
                 slot_fd = private_io.open_child_directory(parent_fd, name)
                 completed = _load_completed(slot_fd, inputs)
             else:
+                _require_operation_time(deadline, reserve=MIN_START_SECONDS)
                 _require_fresh_start(
                     store, host.docker, host.compose, len(names)
                 )
-            _verify_runtime(config, context, inputs, gpu_runner)
+            _verify_runtime(
+                config,
+                context,
+                inputs,
+                gpu_runner,
+                deadline,
+                reserve=0 if reused else MIN_START_SECONDS,
+            )
 
             if not reused:
                 inputs.refresh()
+                _require_operation_time(deadline, reserve=MIN_START_SECONDS)
                 if session_store.enabled(host.compose) and host.peer is None:
                     session_store.ensure(store, host.docker)
+                _require_operation_time(deadline, reserve=MIN_START_SECONDS)
+                if parent_fd is None:
+                    parent_fd = private_io.open_child_directory(
+                        store.fd, "releases", create=True
+                    )
                 private_io.verify_directory(parent_fd, parent)
                 slot_fd = private_io.open_child_directory(
                     parent_fd, name, create=True
                 )
                 _start_services(
-                    config, inputs, parent_fd, slot_fd, name, gpu_runner
+                    config,
+                    inputs,
+                    parent_fd,
+                    slot_fd,
+                    name,
+                    gpu_runner,
+                    deadline,
                 )
             else:
                 host.observe()
@@ -1291,8 +1368,8 @@ def _start(
                 _same(completed, result, "release_completed_runtime_changed")
                 _same(store.read("release-candidate.json"), result)
             _accept_probe(inputs, revision, proof)
-            _recheck_after_acceptance(
-                config, context, inputs, proof, gpu_runner
+            snapshot = _recheck_after_acceptance(
+                config, context, inputs, proof, gpu_runner, deadline
             )
             inputs.verify_client()
             # Exit every model/source handle before a completion can be
@@ -1312,6 +1389,7 @@ def _start(
             _verify_records(
                 config, parent_fd, slot_fd, name, inputs, expected_files
             )
+            _final_live_access(context, inputs, snapshot, deadline)
             if reused:
                 _same(image_build._record(slot_fd, "complete.json"), result)
                 _same(store.read("release-candidate.json"), result)
@@ -1321,4 +1399,5 @@ def _start(
         finally:
             if slot_fd is not None:
                 os.close(slot_fd)
-            os.close(parent_fd)
+            if parent_fd is not None:
+                os.close(parent_fd)

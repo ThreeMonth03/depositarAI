@@ -12,6 +12,7 @@ import hashlib
 import os
 import re
 import stat
+import time
 import uuid
 
 from search.catalog.inventory import InventorySnapshot
@@ -586,12 +587,54 @@ def _vectors_and_projection(client, bundle, index):
     return vectors, projection._report(bundle, index, chunks, digest, 0)
 
 
+def _check_authority_deadline(deadline):
+    if deadline is not None and time.monotonic() >= deadline:
+        raise RuntimeError("catalog_query_authority_deadline_exceeded")
+
+
+def _authority_client(context, peers, opensearch_factory, deadline):
+    admin, ca = connection.materials(context)
+    _check_authority_deadline(deadline)
+    options = {} if deadline is None else {"deadline": deadline}
+    return opensearch_factory(peers["opensearch-search"], ca, admin, **options)
+
+
+def verify_live_access(
+    context,
+    authority,
+    snapshot,
+    *,
+    deadline,
+    opensearch_factory=OpenSearchClient,
+):
+    """Recheck live permissions against sealed authority and a host snapshot.
+
+    The caller holds this catalog's lock and has just verified the runtime
+    and full projection. This check repeats the credential and permission
+    probes without reading the whole index again.
+    """
+    _check_authority_deadline(deadline)
+    peers = connection.snapshot_peers(context, authority["runtime"], snapshot)
+    client = _authority_client(context, peers, opensearch_factory, deadline)
+    root = context["root"] / "query-access"
+    catalog = authority["catalog_identity"]
+    bundle, index = context["bundle"], catalog["physical_index"]
+    indexed = access.verify_access(client, bundle, index, root)
+    if execution.digest_record(indexed) != catalog["access_sha256"]:
+        raise RuntimeError("catalog_query_permissions_or_projection_changed")
+    _index_password, hashes = _credentials(root, bundle, index)
+    if hashes != authority["credential_sha256"]:
+        raise RuntimeError("catalog_query_secret_changed")
+    _check_authority_deadline(deadline)
+
+
 @phase_timer.timed("query_authority")
 def verify_authority(
     context,
     *,
     observe_runtime,
     opensearch_factory=OpenSearchClient,
+    deadline=None,
 ):
     """Recheck sealed authority and live read-only query behavior under a lock.
 
@@ -601,15 +644,16 @@ def verify_authority(
     ``(proof, containers, network)``. This function does not relax peer policy,
     create operation receipts, create identities, rotate secrets or get tokens.
     Denied OpenSearch write probes must remain denied for a successful result.
+    An optional absolute monotonic deadline also bounds the HTTP transport.
     """
     if not callable(observe_runtime):
         raise RuntimeError("catalog_query_runtime_observer_invalid")
+    _check_authority_deadline(deadline)
     authority = read_authority(context)
     peers = connection.snapshot_peers(
         context, authority["runtime"], observe_runtime(context)
     )
-    admin, ca = connection.materials(context)
-    client = opensearch_factory(peers["opensearch-search"], ca, admin)
+    client = _authority_client(context, peers, opensearch_factory, deadline)
     root = context["root"] / "query-access"
     catalog = authority["catalog_identity"]
     index = catalog["physical_index"]
@@ -652,6 +696,7 @@ def verify_authority(
         context, authority["runtime"], observe_runtime(context)
     ):
         raise RuntimeError("catalog_query_authority_changed")
+    _check_authority_deadline(deadline)
     return authority
 
 

@@ -163,6 +163,11 @@ tag。最後的完整查核仍須成功，capture 才能標為可信。這是受
 HTTP 只連 host 已認證的 BFF 私有 IPv4 與固定 port，不接受案例提供的 URL、Host、
 Authorization 或服務 key。
 
+批次不啟用網站的 trace capture。回應格式依候選 web 映像已驗證的 BFF 來源決定。
+只有已知使用舊格式的來源才可省略 `trace`。新版 BFF 在建立 session、查詢及成功
+重設時都須明示 capture 維持關閉。只有案例失敗後清理已過期或已重設的 session 時，
+才接受 `"trace": null`。
+
 所有案例共用既有 Docker client 的 command/time budget。最後完整查核保留獨立
 時間，不會為了跑滿案例而放寬 timeout 或跳過查核。每個案例另有輪數乘以 130 秒
 的期限，保留重設 session 的時間。busy、timeout、身分改變、checkpoint 或 reset

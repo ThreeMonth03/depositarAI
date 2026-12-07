@@ -63,6 +63,12 @@ class _ImageBinding:
     def authority_sha256(self):
         return contract.digest(self._authority)
 
+    @property
+    def web_app_sha256(self):
+        return self._plan["services"]["web"]["source_map"][
+            "search/web/app.py"
+        ]["sha256"]
+
     def _identity(self):
         return {
             "source": self._source,

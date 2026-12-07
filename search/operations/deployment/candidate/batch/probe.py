@@ -37,6 +37,10 @@ PRIVATE_NETWORKS = tuple(
 HEX40 = re.compile(r"[0-9a-f]{40}\Z")
 HEX64 = re.compile(r"[0-9a-f]{64}\Z")
 TOKEN = re.compile(r"[A-Za-z0-9_-]{43}\Z")
+# Reviewed search/web/app.py immediately before trace responses were added.
+LEGACY_BFF_APP_SHA256 = (
+    "8aeea417716b3e7dfb7a65e1645ebe0ab4e22f3734e354b776e293fd52d28979"
+)
 RESULT_FIELDS = {
     "status",
     "message",
@@ -180,11 +184,68 @@ def _timings(value):
     )
 
 
-def _turn(value, version, revision, manifest, token):
+def _disabled_trace(value):
+    if type(value) is not dict or set(value) != {
+        "enabled",
+        "test_session_id",
+        "notice_version",
+        "retention_days",
+        "capture_status",
+        "deletion_status",
+    }:
+        return False
+    return (
+        value["enabled"] is False
+        and value["test_session_id"] is None
+        and type(value["notice_version"]) is str
+        and type(value["retention_days"]) in (int, float)
+        and 0 < value["retention_days"] < math.inf
+        and value["capture_status"] == "disabled"
+        and value["deletion_status"] == "none"
+    )
+
+
+def _session(value, turn_count, revision, has_trace):
+    fields = {"token", "version", "expires_in", "max_turns", "revision"}
+    if has_trace:
+        fields.add("trace")
     _require(
-        set(value) == {"version", "result", "context_used"}
+        set(value) == fields
         and type(value["version"]) is int
-        and value["version"] == version,
+        and value["version"] == 0
+        and type(value["expires_in"]) is int
+        and 1 <= value["expires_in"] <= 3600
+        and type(value["max_turns"]) is int
+        and turn_count <= value["max_turns"] <= 20
+        and (not has_trace or _disabled_trace(value["trace"])),
+        "session_invalid",
+    )
+    _require(value["revision"] == revision, "identity_changed")
+
+
+def _cleared(value, has_trace, *, failed):
+    if not has_trace:
+        return value == {"status": "cleared"}
+    return (
+        set(value) == {"status", "trace"}
+        and value["status"] == "cleared"
+        and (
+            _disabled_trace(value["trace"])
+            or failed
+            and value["trace"] is None
+        )
+    )
+
+
+def _turn(value, version, revision, manifest, token, has_trace):
+    fields = {"version", "result", "context_used"}
+    if has_trace:
+        fields.add("trace")
+    _require(
+        set(value) == fields
+        and type(value["version"]) is int
+        and value["version"] == version
+        and (not has_trace or _disabled_trace(value["trace"])),
         "response_invalid",
     )
     result = value["result"]
@@ -287,6 +348,7 @@ def _capture_turn(
     revision,
     manifest_sha256,
     token,
+    has_trace,
     checkpoint,
     work_end,
     started,
@@ -322,7 +384,7 @@ def _capture_turn(
             turn["request_seconds"] = round(
                 max(0.0, time.monotonic() - requested), 3
             )
-        _turn(value, version + 1, revision, manifest_sha256, token)
+        _turn(value, version + 1, revision, manifest_sha256, token, has_trace)
         turn.update(status="ok", response=value)
     except _Failure as error:
         turn["error"] = str(error)
@@ -343,6 +405,7 @@ def conversation(
     revision,
     manifest_sha256,
     *,
+    bff_app_sha256,
     checkpoint=None,
     deadline=None,
 ):
@@ -350,6 +413,7 @@ def conversation(
     Run one fresh session, preserving ordered BFF responses and partial work.
 
     ``endpoint`` is a previously authenticated RFC1918 IPv4, never a URL.
+    ``bff_app_sha256`` comes from the web image's verified source plan.
     ``checkpoint()`` runs before every turn and must enforce its own IO budget;
     its time counts toward this case and the turn's wall_seconds.
     request_seconds measures only the turn HTTP request, not the checkpoint or
@@ -366,6 +430,11 @@ def conversation(
     token = None
     case_end = None
     try:
+        _require(
+            type(bff_app_sha256) is str and HEX64.fullmatch(bff_app_sha256),
+            "input_invalid",
+        )
+        has_trace = bff_app_sha256 != LEGACY_BFF_APP_SHA256
         queries = _validate_case(
             endpoint, queries, revision, manifest_sha256, checkpoint, deadline
         )
@@ -389,18 +458,7 @@ def conversation(
             "session_invalid",
         )
         token = session["token"]
-        _require(
-            set(session)
-            == {"token", "version", "expires_in", "max_turns", "revision"}
-            and type(session["version"]) is int
-            and session["version"] == 0
-            and type(session["expires_in"]) is int
-            and 1 <= session["expires_in"] <= 3600
-            and type(session["max_turns"]) is int
-            and len(queries) <= session["max_turns"] <= 20,
-            "session_invalid",
-        )
-        _require(session["revision"] == revision, "identity_changed")
+        _session(session, len(queries), revision, has_trace)
         for index, text in enumerate(queries):
             started = time.monotonic()
             turn = {
@@ -417,6 +475,7 @@ def conversation(
                 revision=revision,
                 manifest_sha256=manifest_sha256,
                 token=token,
+                has_trace=has_trace,
                 checkpoint=checkpoint,
                 work_end=work_end,
                 started=started,
@@ -438,7 +497,12 @@ def conversation(
                     token=token,
                     deadline=min(case_end, time.monotonic() + 5),
                 )
-                _require(value == {"status": "cleared"}, "reset_failed")
+                _require(
+                    _cleared(
+                        value, has_trace, failed=report["status"] == "failed"
+                    ),
+                    "reset_failed",
+                )
                 report["session_reset"] = True
             except (Exception, KeyboardInterrupt):
                 report["error"] = "shared_batch_reset_failed"

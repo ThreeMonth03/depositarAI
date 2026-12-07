@@ -4,19 +4,24 @@ services.
 
 from contextlib import redirect_stderr, redirect_stdout
 import copy
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import io
 import json
 import math
 import socket
+import threading
+import time
 import unittest
 from unittest.mock import Mock, patch
 
 from search.operations.deployment.candidate.batch import probe
+from tests.unit.deployment.release.test_probe import TRACE_OFF
 
 
 ENDPOINT = "172.24.0.7"
 REVISION = "a" * 40
 MANIFEST = "b" * 64
+CURRENT_BFF = "c" * 64
 TOKEN = "S" * 43
 PRIVATE = "PRIVATE_SENTINEL_DO_NOT_REFLECT"
 
@@ -163,6 +168,9 @@ class FakeHTTP:
                 queries,
                 options.pop("revision", REVISION),
                 options.pop("manifest_sha256", MANIFEST),
+                bff_app_sha256=options.pop(
+                    "bff_app_sha256", probe.LEGACY_BFF_APP_SHA256
+                ),
                 **options,
             )
         assert output.getvalue() == "" and errors.getvalue() == ""
@@ -449,6 +457,132 @@ class ConversationTests(unittest.TestCase):
             [row["method"] for row in http.calls], ["POST", "DELETE"]
         )
 
+    def test_session_quota_below_case_size_blocks_every_turn(self):
+        http = FakeHTTP(
+            [
+                (200, {**session(), "max_turns": 1}),
+                (200, {"status": "cleared"}),
+            ]
+        )
+        report = http.run(["第一問", "第二問"])
+        self.assertEqual(report["status"], "failed")
+        self.assertEqual(report["error"], "shared_batch_session_invalid")
+        self.assertEqual(report["turns"], [])
+        self.assertTrue(report["session_reset"])
+        self.assertEqual(http.events, ["/api/session", "/api/session"])
+
+    def test_expired_session_stops_case_and_does_not_retry(self):
+        http = FakeHTTP(
+            [
+                (200, {**session(), "trace": TRACE_OFF}),
+                (410, {"error": {"code": "session_expired"}}),
+                (200, {"status": "cleared", "trace": None}),
+            ]
+        )
+        report = http.run(["第一問", "第二問"], bff_app_sha256=CURRENT_BFF)
+        self.assertEqual(report["status"], "failed")
+        self.assertEqual(report["error"], "shared_batch_http_failed")
+        self.assertEqual(
+            [row["status"] for row in report["turns"]], ["failed"]
+        )
+        self.assertTrue(report["session_reset"])
+        self.assertEqual(
+            http.events, ["/api/session", "/api/turn", "/api/session"]
+        )
+
+    def test_current_bff_returns_disabled_trace_with_each_response(self):
+        turn = {**response(), "trace": TRACE_OFF}
+        http = FakeHTTP(
+            [
+                (200, {**session(), "trace": TRACE_OFF}),
+                (200, turn),
+                (200, {"status": "cleared", "trace": TRACE_OFF}),
+            ]
+        )
+        report = http.run(["問題"], bff_app_sha256=CURRENT_BFF)
+        self.assertEqual(report["status"], "complete")
+        self.assertTrue(report["session_reset"])
+        self.assertEqual(report["turns"][0]["response"], turn)
+        self.assertEqual(json.loads(http.calls[0]["body"]), {})
+
+    def test_enabled_session_trace_is_reset_before_any_turn(self):
+        http = FakeHTTP(
+            [
+                (200, {**session(), "trace": {**TRACE_OFF, "enabled": True}}),
+                (200, {"status": "cleared", "trace": TRACE_OFF}),
+            ]
+        )
+        report = http.run(["問題"], bff_app_sha256=CURRENT_BFF)
+        self.assertEqual(report["error"], "shared_batch_session_invalid")
+        self.assertEqual(report["turns"], [])
+        self.assertTrue(report["session_reset"])
+        self.assertEqual(http.events, ["/api/session", "/api/session"])
+
+    def test_current_bff_rejects_missing_or_null_session_trace(self):
+        for trace in ({}, {"trace": None}):
+            with self.subTest(trace=trace):
+                http = FakeHTTP(
+                    [
+                        (200, {**session(), **trace}),
+                        (200, {"status": "cleared", "trace": None}),
+                    ]
+                )
+                report = http.run(["問題"], bff_app_sha256=CURRENT_BFF)
+                self.assertEqual(
+                    report["error"], "shared_batch_session_invalid"
+                )
+                self.assertEqual(report["turns"], [])
+                self.assertTrue(report["session_reset"])
+                self.assertEqual(
+                    [call["method"] for call in http.calls], ["POST", "DELETE"]
+                )
+
+    def test_trace_must_stay_disabled_on_current_bff_turns(self):
+        for changes in (
+            {},
+            {"trace": None},
+            {"trace": {**TRACE_OFF, "test_session_id": PRIVATE}},
+            {"trace": {**TRACE_OFF, "capture_status": "captured"}},
+            {"trace": {**TRACE_OFF, "unexpected": PRIVATE}},
+        ):
+            with self.subTest(changes=changes):
+                http = FakeHTTP(
+                    [
+                        (200, {**session(), "trace": TRACE_OFF}),
+                        (200, {**response(), **changes}),
+                        (200, {"status": "cleared", "trace": TRACE_OFF}),
+                    ]
+                )
+                report = http.run(
+                    ["第一問", "第二問"], bff_app_sha256=CURRENT_BFF
+                )
+                self.assertEqual(
+                    report["error"], "shared_batch_response_invalid"
+                )
+                self.assertTrue(report["session_reset"])
+                self.assertEqual(len(report["turns"]), 1)
+                self.assertNotIn("response", report["turns"][0])
+                self.assertNotIn(PRIVATE, repr(report))
+
+    def test_successful_current_bff_reset_requires_disabled_trace(self):
+        for trace in (
+            {},
+            {"trace": None},
+            {"trace": {**TRACE_OFF, "enabled": True}},
+        ):
+            with self.subTest(trace=trace):
+                http = FakeHTTP(
+                    [
+                        (200, {**session(), "trace": TRACE_OFF}),
+                        (200, {**response(), "trace": TRACE_OFF}),
+                        (200, {"status": "cleared", **trace}),
+                    ]
+                )
+                report = http.run(["問題"], bff_app_sha256=CURRENT_BFF)
+                self.assertEqual(report["status"], "failed")
+                self.assertEqual(report["error"], "shared_batch_reset_failed")
+                self.assertFalse(report["session_reset"])
+
     def test_valid_token_is_reset_after_later_session_schema_failure(self):
         malformed = session()
         malformed["extra"] = PRIVATE
@@ -675,6 +809,70 @@ class ConversationTests(unittest.TestCase):
         self.assertTrue(report["session_reset"])
         http.connections[1].abort.assert_called_once_with()
         self.assertTrue(all(timer.delay <= 125 for timer in http.timers))
+
+    def test_http_timeout_on_stalled_turn_resets_without_retry(self):
+        calls = []
+        reset = threading.Event()
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, _format, *_args):
+                pass
+
+            def reply(self, value):
+                body = json.dumps(value).encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def do_POST(self):
+                self.rfile.read(int(self.headers["Content-Length"]))
+                calls.append((self.command, self.path))
+                if self.path == "/api/session":
+                    self.reply({**session(), "trace": TRACE_OFF})
+                else:
+                    reset.wait(timeout=6)
+
+            def do_DELETE(self):
+                calls.append((self.command, self.path))
+                reset.set()
+                self.reply({"status": "cleared", "trace": None})
+
+        connect = probe._Connection
+        with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+            worker = threading.Thread(target=server.serve_forever, daemon=True)
+            worker.start()
+
+            def loopback(_endpoint, timeout):
+                connection = connect("127.0.0.1", timeout)
+                connection.port = server.server_port
+                return connection
+
+            try:
+                with patch.object(probe, "_Connection", side_effect=loopback):
+                    report = probe.conversation(
+                        ENDPOINT,
+                        ["第一問", "第二問"],
+                        REVISION,
+                        MANIFEST,
+                        bff_app_sha256=CURRENT_BFF,
+                        deadline=time.monotonic() + 5.5,
+                    )
+            finally:
+                reset.set()
+                server.shutdown()
+                worker.join()
+        self.assertEqual(report["status"], "failed")
+        self.assertEqual(report["error"], "shared_batch_timeout")
+        self.assertTrue(report["session_reset"])
+        self.assertEqual(
+            calls,
+            [
+                ("POST", "/api/session"),
+                ("POST", "/api/turn"),
+                ("DELETE", "/api/session"),
+            ],
+        )
 
     def test_invalid_endpoint_query_identity_or_deadline_never_connects(
         self,

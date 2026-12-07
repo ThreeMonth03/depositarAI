@@ -173,10 +173,9 @@ class CaptureTests(unittest.TestCase):
             value = cases()
             value["cases"][0]["id"] = identifier
             invalid.append(value)
-        for count in (0, 4):
-            value = cases()
-            value["cases"] *= count
-            invalid.append(value)
+        value = cases()
+        value["cases"] = []
+        invalid.append(value)
         value = cases()
         value["cases"] *= 2
         invalid.append(value)
@@ -194,6 +193,20 @@ class CaptureTests(unittest.TestCase):
             with self.subTest(value=value):
                 self.write_cases(value)
                 self.rejected(capture.load_cases, self.input)
+
+    def test_rejects_four_distinct_cases_even_with_only_four_turns(self):
+        value = cases()
+        prototype = copy.deepcopy(value["cases"][0])
+        value["cases"] = [
+            {"id": str(number), "turns": prototype["turns"][:1]}
+            for number in range(4)
+        ]
+        self.write_cases(value)
+        with self.assertRaisesRegex(
+            capture.SharedBatchCaptureError,
+            "^shared_batch_capture_cases_invalid$",
+        ):
+            capture.load_cases(self.input)
 
     def test_expected_uses_existing_query_date_format_semantics(self):
         for key, invalid in (

@@ -586,6 +586,23 @@ class OperatorTransportTests(unittest.TestCase):
                 client.request("POST", "/" + INDEX + "/_search", {})
         self.factory.assert_not_called()
 
+    def test_parent_deadline_limits_initial_socket_timeout_and_later_requests(
+        self,
+    ):
+        tick = [100.0]
+        client = transport.OpenSearchClient(
+            PEER, b"CA", PASSWORD, clock=lambda: tick[0], deadline=101.0
+        )
+        self.assertEqual(
+            (200, {"ok": True}),
+            client.request("POST", "/" + INDEX + "/_search", {}),
+        )
+        self.assertEqual(1, self.factory.call_args.kwargs["timeout"])
+        tick[0] = 101.0
+        with self.assertRaisesRegex(ValueError, "deadline_exceeded"):
+            client.request("POST", "/" + INDEX + "/_search", {})
+        self.factory.assert_called_once()
+
     def test_total_budget_includes_body_reading(self):
         ticks = iter((0, 0, 0, 599, 600))
         client = transport.OpenSearchClient(

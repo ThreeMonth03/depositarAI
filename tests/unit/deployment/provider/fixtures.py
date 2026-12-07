@@ -206,7 +206,12 @@ def image_binding_fixture(test, provider, host, docker=None, *, shared=None):
     authorities = shared.setdefault("authorities", {})
     stores = shared.setdefault("stores", {})
     commands = shared.setdefault("commands", [])
-    plan = {"revision": host.source_revision}
+    plan = {
+        "revision": host.source_revision,
+        "services": {
+            "web": {"source_map": {"search/web/app.py": {"sha256": "c" * 64}}}
+        },
+    }
     inspections = {
         image["Id"]: copy.deepcopy(image)
         for role, image in host.images.items()

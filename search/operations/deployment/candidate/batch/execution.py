@@ -288,6 +288,8 @@ def run_batch(
                             session.remaining(1, deadline=query_deadline)
 
                         try:
+                            binding = session.candidate.image_binding
+                            bff_app_sha256 = binding.web_app_sha256
                             controller.require(
                                 expected_identity_sha256 is None
                                 or controller.digest(identity)
@@ -314,6 +316,7 @@ def run_batch(
                                     [turn["query"] for turn in case["turns"]],
                                     record["revision"],
                                     identity["catalog_manifest_sha256"],
+                                    bff_app_sha256=bff_app_sha256,
                                     checkpoint=checkpoint,
                                     deadline=query_deadline,
                                 )

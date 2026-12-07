@@ -12,6 +12,7 @@ import json
 import os
 from pathlib import Path
 import tempfile
+import time
 import unittest
 from unittest.mock import Mock, patch
 
@@ -1380,6 +1381,48 @@ class CatalogQueryTests(unittest.TestCase):
             access.AccessError, "privilege_probe_failed"
         ):
             self.verify_authority()
+
+    def test_final_live_access_checks_denial_without_scanning_projection(self):
+        self.prepare_authority()
+        authority = self.verify_authority()
+        self.client.projection.calls.clear()
+        self.client.access.probe_status[
+            ("PUT", "/" + INDEX + "/_doc/authorization-probe")
+        ] = 200
+        deadline = time.monotonic() + 5
+        factory = Mock(return_value=self.client)
+        with self.assertRaisesRegex(
+            access.AccessError, "privilege_probe_failed"
+        ):
+            query.verify_live_access(
+                self.context,
+                authority,
+                (self.proof, self.containers, self.network),
+                deadline=deadline,
+                opensearch_factory=factory,
+            )
+        factory.assert_called_once_with(
+            *self.factory_calls[-1][1:], deadline=deadline
+        )
+        self.assertEqual([], self.client.projection.calls)
+
+    def test_full_authority_passes_the_operation_deadline_to_opensearch(self):
+        self.prepare_authority()
+        deadline = time.monotonic() + 20
+        factory = Mock(return_value=self.client)
+        query.verify_authority(
+            self.context,
+            observe_runtime=lambda _: (
+                self.proof,
+                self.containers,
+                self.network,
+            ),
+            deadline=deadline,
+            opensearch_factory=factory,
+        )
+        factory.assert_called_once_with(
+            *self.factory_calls[-1][1:], deadline=deadline
+        )
 
     def test_live_authority_rechecks_projection_after_query_probes(self):
         self.prepare_authority()
