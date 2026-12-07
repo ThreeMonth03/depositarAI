@@ -413,7 +413,7 @@ class ConsentedWebsiteTests(unittest.TestCase):
         self.addCleanup(root.removeHandler, records)
         root.addHandler(records)
         root.setLevel(logging.DEBUG)
-        response = self.turn(client, headers, query="氣候 sentinel-q")
+        response = self.turn(client, headers, query="2024 氣候 CSV sentinel-q")
         logging.getLogger("search.web").debug("capture-control")
         self.assertEqual(response.status_code, 200, response.text)
         # Neither the query, the plan nor a score reaches ordinary logs.

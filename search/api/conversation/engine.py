@@ -24,6 +24,8 @@ from .calendar import (
     ordered_range,
     range_text,
     reversed_range_message,
+    stated_civil_periods,
+    stated_month_ranges,
     stated_years,
     time_wording,
 )
@@ -32,6 +34,7 @@ from .time import (
     fiscal_year_requires_range,
     relative_literals,
     resolve_relative,
+    stated_calendar_offsets,
 )
 from .translation import checked_forms, needs_translation
 from .contract import (
@@ -48,6 +51,7 @@ from .contract import (
     stated_formats,
     stated_format_mode,
     ungrounded_extensions,
+    ungrounded_formats,
 )
 from ..retrieval.engine import RetrievalEngine, public_conditions
 from ..retrieval.schemas import RetrievalRequest, RetrievalResponse
@@ -267,8 +271,8 @@ def added_time_question(query, state, *, compound_only=False):
     )
 
 
-def covering_query(request):
-    """The offered covering range as a time refinement, or None."""
+def covering_offer(request):
+    """The offered coverage query and bounds, or None."""
     added = added_period(request.pending) if request.state.time else None
     if added is not None and _period_touches(request.state.time, added):
         return None
@@ -276,7 +280,7 @@ def covering_query(request):
     if not covering or None in covering:
         return None
     start, end = (v + ("年" if len(v) == 4 else "") for v in covering)
-    return f"時間改為{start}到{end}"
+    return f"時間改為{start}到{end}", covering
 
 
 _AFFIRMATIVE = re.compile(
@@ -292,20 +296,22 @@ def _compound_addition_question(request):
 
 
 def confirmed_range(request):
-    """Apply a yes to the range a clarification just offered.
+    """Return the scoped request and the accepted date bounds, if any.
 
     The offer is either a reversed range in order or the range covering
     the current time and an added period. The pending query with its
     reversed range in order, or that covering range as a time refinement,
     becomes this turn's query, so the scope gate reads all of it. Any
-    other reply keeps the usual pending handling.
+    other reply keeps the usual pending handling. Only the offered bounds
+    are authorized by a bare confirmation.
     """
     if not (request.pending and _AFFIRMATIVE.fullmatch(request.query)):
-        return request
-    ordered = ordered_range(request.pending) or covering_query(request)
-    if ordered is None:
-        return request
-    return request.model_copy(update={"query": ordered, "pending": None})
+        return request, None
+    offer = ordered_range(request.pending) or covering_offer(request)
+    if offer is None:
+        return request, None
+    query, bounds = offer
+    return request.model_copy(update={"query": query, "pending": None}), bounds
 
 
 def waived_time(request):
@@ -336,8 +342,8 @@ def plain_text(request):
     waiver reads the pending text it answers, so none searches the
     answer's own words. Any other reply is read as written.
     """
-    confirmed = confirmed_range(request)
-    if confirmed is not request:
+    confirmed, bounds = confirmed_range(request)
+    if bounds is not None:
         if ordered_range(request.pending) is None:
             return request.state.topic or request.query
         return confirmed.query
@@ -562,6 +568,7 @@ def _civil_interval(request, plan, calendar, relative_cues):
         calendar,
         plan.time.start if plan.time else None,
         previous.start if previous else None,
+        end,
     )
     return Interval(start=start, end=end)
 
@@ -612,7 +619,7 @@ def _calendar_plan(
                 "time": interval,
             }
         )
-    return plan
+    return plan, interval is not None
 
 
 # Malformed extension edits ask the user instead of failing the turn.
@@ -719,6 +726,16 @@ def without_time(plan):
     )
 
 
+def _with_confirmed_time(plan, bounds):
+    return TurnPlan.model_validate(
+        {
+            **without_time(plan).model_dump(),
+            "time_op": "set",
+            "time": dict(zip(("start", "end"), bounds)),
+        }
+    )
+
+
 def _retained_time(request, plan, calendar, relative_cues):
     """Keep committed time on refinements with no time wording."""
     if (
@@ -738,6 +755,26 @@ def _retained_time(request, plan, calendar, relative_cues):
             "lunar_time": None,
         }
     )
+
+
+def _ungrounded_time(interval, request):
+    """Check each effective bound at the same precision used in retrieval."""
+    query, committed = request.query, request.state.time
+    stated = stated_civil_periods(query)
+    stated.update(stated_month_ranges(query))
+    stated.update(stated_calendar_offsets(query, request.context))
+    previous = (committed.start, committed.end) if committed else (None, None)
+    for index, (value, prior) in enumerate(
+        zip((interval.start, interval.end), previous)
+    ):
+        if value is None or value == prior:
+            continue
+        bound = date_bounds(value)[index]
+        if prior and bound == date_bounds(prior)[index]:
+            continue
+        if not any(bound == period[index] for period in stated):
+            return True
+    return False
 
 
 def _cue_plan(request, plan, found, response):
@@ -792,7 +829,7 @@ def _model_plan(output, request, request_id, waived, response):
     # A waived time question searches without time, whatever the model
     # kept, set or chose from the pending text.
     plan = without_time(plan) if waived else plan
-    return stated_format_mode(plan, (request.query, request.pending or ""))
+    return plan
 
 
 async def _translated_plan(request, plan, found, translate):
@@ -891,14 +928,71 @@ def _resumable(request):
     return request
 
 
+def _check_time(plan, request, inputs, confirmed, response):
+    if confirmed:
+        return _with_confirmed_time(plan, confirmed), []
+    planning_request, calendar, relative_cues = inputs
+    retained = _retained_time(request, plan, calendar, relative_cues)
+    notices = []
+    if (
+        retained is not plan
+        and plan.time
+        and _ungrounded_time(plan.time, request)
+    ):
+        notices.append(MESSAGES["time_edit_unapplied"])
+    plan = _relative_plan(request, retained, calendar, relative_cues, response)
+    if isinstance(plan, TurnResponse):
+        return plan
+    adapted = _calendar_plan(
+        request, planning_request, plan, calendar, relative_cues, response
+    )
+    if isinstance(adapted, TurnResponse):
+        return adapted
+    plan, civil = adapted
+    if (
+        plan.time
+        and not (civil or relative_cues)
+        and _ungrounded_time(plan.time, request)
+    ):
+        return response(
+            "clarification_required",
+            MESSAGES["time_not_stated"],
+            reason="unsupported_condition",
+        )
+    return plan, notices
+
+
+def _format_sources(original, planning_request, answered):
+    """Reuse the original wording when a server time question was answered."""
+    if original.pending and (
+        answered or planning_request.pending != original.pending
+    ):
+        return original.query, original.pending
+    return (original.query,)
+
+
+def _check_plan(plan, request, inputs, format_sources, confirmed, response):
+    if isinstance(plan, TurnResponse):
+        return plan
+    if ungrounded_formats(plan, request.state, format_sources):
+        return response(
+            "clarification_required",
+            MESSAGES["format_not_stated"],
+            reason="unsupported_condition",
+        )
+    plan = stated_format_mode(plan, format_sources)
+    return _check_time(plan, request, inputs, confirmed, response)
+
+
 async def _plan(request, request_id, call, response, translate, deadline):
     """Plan while borrowing the turn's timed call, reply factory, topic
     translator and deadline.
 
     :raises UnreadablePlan: when the planner gave no readable plan twice.
     """
+    original = _resumable(request)
     # A yes takes the offered order before any gate reads the turn.
-    request = confirmed_range(_resumable(request))
+    request, confirmed = confirmed_range(original)
     calendar = calendar_text(request.query)
     if calendar.reason == "reversed_time":
         # Only digits from the user's own dates; no model reads the turn.
@@ -919,22 +1013,15 @@ async def _plan(request, request_id, call, response, translate, deadline):
     inputs = _planning_inputs(request, calendar, found, response)
     if isinstance(inputs, TurnResponse):
         return inputs
-    planning_request, calendar, relative_cues = inputs
-    output = await _planner_output(
-        planning_request, request_id, call, deadline
-    )
+    output = await _planner_output(inputs[0], request_id, call, deadline)
     plan = _model_plan(output, request, request_id, waived, response)
-    if isinstance(plan, TurnResponse):
-        return plan
-    plan = _retained_time(request, plan, calendar, relative_cues)
-    plan = _relative_plan(request, plan, calendar, relative_cues, response)
-    if isinstance(plan, TurnResponse):
-        return plan
-    plan = _calendar_plan(
-        request, planning_request, plan, calendar, relative_cues, response
+    sources = _format_sources(
+        original, inputs[0], answered=confirmed is not None or waived
     )
-    if isinstance(plan, TurnResponse):
-        return plan
+    checked = _check_plan(plan, request, inputs, sources, confirmed, response)
+    if isinstance(checked, TurnResponse):
+        return checked
+    plan, notices = checked
     plan = _cue_plan(request, plan, found, response)
     if isinstance(plan, TurnResponse):
         return plan
@@ -950,7 +1037,7 @@ async def _plan(request, request_id, call, response, translate, deadline):
             plan=plan,
         )
     plan, english = await _translated_plan(request, plan, found, translate)
-    return plan, english, calendar, _cue_notices(found, waived)
+    return plan, english, calendar, notices + _cue_notices(found, waived)
 
 
 class ConversationEngine:

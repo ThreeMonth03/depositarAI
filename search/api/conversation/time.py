@@ -20,6 +20,8 @@ from .calendar import (
     fiscal_year_offset,
     number,
     stated_civil_periods,
+    stated_days,
+    stated_year_parts,
     without_titled_fiscal_years,
 )
 from ..shared.schemas import StrictModel
@@ -220,6 +222,28 @@ def period(value, unit):
         start = value - timedelta(days=value.weekday())
         return start, start + timedelta(days=6)
     return value, value
+
+
+_PRECEDING_WEEK = re.compile(r"\s*前\s*[一1]\s*[週周]")
+
+
+def stated_calendar_offsets(query, context):
+    """Resolve supported calendar wording around a stated day or clock."""
+    days = list(stated_days(query))
+    anchored = {
+        (day - 7, day - 1)
+        for day, tail in days
+        if day > 7 and _PRECEDING_WEEK.match(tail)
+    }
+    if context is None:
+        return anchored
+    clock = normalize_context(context.model_dump())
+    today = date.fromisoformat(clock["reference_date"])
+    offsets = anchored | stated_year_parts(query, today.year)
+    if not days and _PRECEDING_WEEK.search(query):
+        start, end = period(today - timedelta(days=7), "week")
+        offsets.add((start.toordinal(), end.toordinal()))
+    return offsets
 
 
 def resolve_relative(spec, context, query):

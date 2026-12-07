@@ -408,6 +408,60 @@ class WebHTTPTests(unittest.TestCase):
         self.assertIsNone(self.store.get(self.token).pending)
         self.assertIsNone(self.upstream.calls[-1]["state"]["time"])
 
+    def test_answers_to_server_time_questions_reuse_stated_format(self):
+        backend = self.use_conversation_engine()
+        for wording, reason, answer, year, last_year in (
+            ("2025 年到 2020 年", "reversed_time", "是", "2020", "2025"),
+            ("108 年", "ambiguous_era", "民國108年", "2019", "2019"),
+            ("最近", "ambiguous_time", "不限時間", None, None),
+        ):
+            with self.subTest(answer=answer):
+                previous = self.start_reference_session(backend, "PDF")
+                original = f"找 {wording}的河川水質，只要 CSV"
+                backend.calls.clear()
+                question = self.reference_turn(
+                    original, 1, "clarification_required"
+                )
+                self.assertEqual(reason, question.reason)
+                self.assertEqual(previous, question.state)
+                self.assertEqual(
+                    checked_query(original), self.store.get(self.token).pending
+                )
+                self.assertNotIn("retrieve", [c[0] for c in backend.calls])
+
+                proposed = {"start": "2030", "end": "2030"}
+                backend.plan = {
+                    **PLAN,
+                    "topic": "河川水質",
+                    "time_op": "set",
+                    "time": proposed,
+                    "formats": include("CSV"),
+                }
+                reply = self.reference_turn(answer, 2)
+                expected = SearchState(
+                    topic="河川水質",
+                    time={"start": year, "end": last_year} if year else None,
+                    formats=formats(["CSV"]),
+                )
+                self.assertEqual(expected, reply.state)
+                session = self.store.get(self.token)
+                self.assertEqual(expected, session.state)
+                self.assertIsNone(session.pending)
+                conditions = {"formats": formats(["CSV"])}
+                if year:
+                    conditions["time"] = {
+                        "start": f"{year}-01-01",
+                        "end": f"{last_year}-12-31",
+                    }
+                self.assertEqual(
+                    [conditions],
+                    [
+                        p["conditions"]
+                        for op, p, _ in backend.calls
+                        if op == "retrieve"
+                    ],
+                )
+
     def test_compound_period_addition_requires_a_complete_restatement(self):
         backend = self.use_conversation_engine()
         backend.plan = {
@@ -1503,6 +1557,13 @@ class WebsiteFixtureTests(unittest.IsolatedAsyncioTestCase):
 
         backend = Backend()
         cases = (
+            ("氣候", "", None, {"time_op": "keep"}),
+            (
+                "找 2025 年的氣候資料",
+                "",
+                None,
+                {"time_op": "set", "time": {"start": "2025", "end": "2025"}},
+            ),
             ("附近的資料", "", None, {"action": "clarify", "topic": None}),
             ("2025年農曆正月初一", "", None, {"time_op": "lunar"}),
             ("農曆文化", "", None, {"topic": "農曆文化"}),

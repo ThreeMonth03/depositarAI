@@ -206,8 +206,19 @@ _FORMAT_NAME = (
 _OR = re.compile(r"或(?:者是?|是)?(?![許许])|[還还]是|\bor\b", re.IGNORECASE)
 _DOTTED_SUFFIX = r"\.[a-z0-9]+(?:\.[a-z0-9]+)*"
 _STANDALONE_SUFFIX = re.compile(rf"(?<![a-z0-9.]){_DOTTED_SUFFIX}")
+_FORMAT_ALIASES = {
+    "JPG": "JPEG",
+    "SHAPEFILE": "SHP",
+    "逗號分隔": "CSV",
+    "逗号分隔": "CSV",
+    "COMMA SEPARATED VALUES": "CSV",
+    "EXCEL": "XLSX",
+}
 _FORMAT_WORD = re.compile(
-    rf"(?<!\.){_FORMAT_NAME}|(?<![a-z0-9.])(?:JPG|SHAPEFILE)(?![a-z0-9])",
+    rf"(?<!\.){_FORMAT_NAME}"
+    r"|(?<![a-z0-9.])(?:JPG|SHAPEFILE|逗[號号]分隔"
+    r"|COMMA(?:-|\s+)SEPARATED\s+VALUES"
+    r"|EXCEL(?=\s*(?:格式|[檔档]|\bFORMAT\b)))(?![a-z0-9])",
     re.IGNORECASE,
 )
 _FILE_CONDITION = re.compile(
@@ -218,12 +229,27 @@ _FILE_CONDITION = re.compile(
 
 def stated_formats(text):
     """Read recognized format words, with their canonical spelling."""
-    aliases = {"JPG": "JPEG", "SHAPEFILE": "SHP"}
-    text = _EXTENSION_LIST.sub(" ", text.casefold())
-    return {
-        aliases.get(word, word)
-        for word in map(str.upper, _FORMAT_WORD.findall(text))
-    }
+    text = _EXTENSION_LIST.sub(
+        " ", unicodedata.normalize("NFKC", text).casefold()
+    )
+    words = (
+        re.sub(r"[-\s]+", " ", match[0].upper())
+        for match in _FORMAT_WORD.finditer(text)
+    )
+    return {_FORMAT_ALIASES.get(word, word) for word in words}
+
+
+def ungrounded_formats(plan, state, texts):
+    """Check both format groups against the stated and committed values."""
+    edit = plan.formats
+    if isinstance(edit, str):
+        return False
+    allowed = set().union(*map(stated_formats, texts))
+    if state.formats:
+        allowed.update(state.formats.include, state.formats.exclude)
+    included = () if isinstance(edit.include, str) else edit.include.values
+    excluded = () if isinstance(edit.exclude, str) else edit.exclude
+    return bool(set(included).union(excluded) - allowed)
 
 
 def _stated_branch_times(text):
@@ -910,6 +936,13 @@ MESSAGES = {
         "同一種格式或副檔名不能同時「要」和「不要」。請確認要保留哪一個；"
         "本輪未更改搜尋條件。"
     ),
+    "format_not_stated": (
+        "請直接寫出要找或排除的檔案格式；本輪保留已套用的搜尋條件。"
+    ),
+    "time_not_stated": (
+        "請直接寫出要套用的資料涵蓋日期或起訖範圍；本輪保留已套用的搜尋條件。"
+    ),
+    "time_edit_unapplied": "未套用新的時間條件；沿用已提交的時間設定。",
     "extension_not_stated": (
         "副檔名條件只採用你寫出的副檔名，例如「.abc123」或「副檔名 abc123」。"
         "請直接寫出要找或排除的副檔名；本輪未更改搜尋條件。"

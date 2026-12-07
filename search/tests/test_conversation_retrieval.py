@@ -393,7 +393,9 @@ class ConversationRetrievalTests(unittest.TestCase):
         self.backend.plan.update(
             time_op="set", time={"start": "2025", "end": "2025"}
         )
-        self.fixture = ConversationHTTPFixture(self, self.backend)
+        self.fixture = ConversationHTTPFixture(
+            self, self.backend, query="找 2025 年的氣候資料"
+        )
 
     def test_scope_planner_prefilter_and_rerank_without_selection(self):
         response = self.fixture.turn(top_k=3)
@@ -456,7 +458,7 @@ class ConversationRetrievalTests(unittest.TestCase):
         self,
     ):
         self.backend.plan.update(time_op="keep", time=None)
-        response = self.fixture.turn()
+        response = self.fixture.turn(query="找氣候資料")
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(response.json()["search"]["filter_scope"], "none")
         self.assertEqual(self.backend.calls[3][1]["conditions"], {})
@@ -1145,7 +1147,10 @@ class WithdrawalTests(unittest.TestCase):
             time_op="set", time={"start": "2025", "end": "2025"}
         )
         self.fixture = ConversationHTTPFixture(
-            self, self.backend, eligibility_root=self.root
+            self,
+            self.backend,
+            query="找 2025 年的氣候資料",
+            eligibility_root=self.root,
         )
 
     def withdraw(self, *ids, version=1):

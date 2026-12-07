@@ -2269,6 +2269,115 @@ class ConversationHTTPTests(unittest.TestCase):
         self.assertIn("未套用的條件：2023 年、PDF。", value["notices"])
         self.assertEqual("2020", value["state"]["time"]["start"])
 
+    def test_stated_civil_quarter_and_half_reach_retrieval(self):
+        for query, start, end, last_day in (
+            ("找 2019 年 Q1 的河川水質，不要 ZIP", "2019-01", "2019-03", 31),
+            ("找 2019 年 Q1 的河川水質", "2019-01", "2019-03", 31),
+            ("找上半年的河川水質，不要 ZIP", "2026-01", "2026-06", 30),
+        ):
+            with self.subTest(query=query):
+                self.backend.calls.clear()
+                conditions = {
+                    "time": {
+                        "start": f"{start}-01",
+                        "end": f"{end}-{last_day}",
+                    }
+                }
+                edit = "keep"
+                if "不要 ZIP" in query:
+                    edit = {"include": "keep", "exclude": ["ZIP"]}
+                    conditions["formats"] = format_state([], exclude=["ZIP"])
+                self.backend.plan = {
+                    **PLAN,
+                    "time_op": "set",
+                    "time": {"start": start, "end": end},
+                    "formats": edit,
+                }
+                value = self.send(query=query).json()
+                self.assertEqual("ok", value["status"], value["message"])
+                self.assertEqual(
+                    {"start": start, "end": end}, value["state"]["time"]
+                )
+                self.assertEqual(
+                    [conditions],
+                    [
+                        payload["conditions"]
+                        for op, payload, _ in self.backend.calls
+                        if op == "retrieve"
+                    ],
+                )
+
+    def test_stated_format_aliases_reach_retrieval(self):
+        for query, name in (
+            ("找河川水質，只要逗號分隔格式", "CSV"),
+            ("Find river water data in comma-separated values", "CSV"),
+            ("找河川水質，只要 Excel 格式", "XLSX"),
+        ):
+            with self.subTest(query=query):
+                self.backend.calls.clear()
+                self.backend.plan = {**PLAN, "formats": include(name)}
+                value = self.send(query=query).json()
+                self.assertEqual("ok", value["status"], value["message"])
+                self.assertEqual(
+                    format_state([name]), value["state"]["formats"]
+                )
+                self.assertEqual(
+                    [{"formats": format_state([name])}],
+                    [
+                        payload["conditions"]
+                        for op, payload, _ in self.backend.calls
+                        if op == "retrieve"
+                    ],
+                )
+
+    def test_unstated_dates_and_formats_do_not_reach_retrieval(self):
+        committed = SearchState(
+            topic="森林調查",
+            time={"start": "2010", "end": "2015"},
+            formats=format_state(["CSV"], exclude=["ZIP"]),
+        ).model_dump()
+        for query, edit in (
+            (
+                "改成 2020 年第一季",
+                {
+                    "time_op": "set",
+                    "time": {"start": "2020-02", "end": "2020-03"},
+                },
+            ),
+            ("改成 CSV 和 JSON", {"formats": include("CSV", "JSON", "PDF")}),
+            (
+                "不要 JSON",
+                {"formats": {"include": "keep", "exclude": ["JSON", "PDF"]}},
+            ),
+            (
+                "把期間改成 2020 年到 2022 年",
+                {
+                    "time_op": "set",
+                    "time": {"start": "2020", "end": "2021"},
+                },
+            ),
+        ):
+            with self.subTest(query=query):
+                self.backend.calls.clear()
+                self.backend.plan = {
+                    **PLAN,
+                    "action": "refine",
+                    "topic": None,
+                    **edit,
+                }
+                value = self.send(
+                    query=query,
+                    state=committed,
+                    pending="再加上 2021 年，改成 PDF",
+                ).json()
+                self.assertEqual("clarification_required", value["status"])
+                self.assertIn("請直接寫出", value["message"])
+                self.assertEqual(committed, value["state"])
+                self.assertIsNone(value["search"])
+                self.assertFalse(
+                    any(op == "retrieve" for op, _, _ in self.backend.calls)
+                )
+
     def test_moving_an_interval_endpoint_matches_main(self):
         for query, old, new in (
             ("截至 2018 年底", ("2010", "2015"), ("2010", "2018-12-31")),

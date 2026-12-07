@@ -25,6 +25,17 @@ def key():
     return path
 
 
+def _refinement_plan(query):
+    result = {**PLAN, "action": "refine", "topic": None}
+    if "CSV" in query:
+        result.update(formats=include("CSV"))
+    elif "2024" in query:
+        result.update(time_op="set", time={"start": "2024", "end": "2024"})
+    elif "取消時間" in query:
+        result.update(time_op="clear")
+    return result
+
+
 def _conversation_plan(payload):
     query = payload["query"]
     if "附近" in query:
@@ -34,7 +45,8 @@ def _conversation_plan(payload):
             "topic": None,
             "reason": "location_not_supported",
         }
-    if calendar_text(query).lunar_date:
+    calendar = calendar_text(query)
+    if calendar.lunar_date:
         return {
             **PLAN,
             "action": "refine" if payload["state"]["topic"] else "new_search",
@@ -61,21 +73,16 @@ def _conversation_plan(payload):
             },
         }
     if payload["state"]["topic"]:
-        result = {**PLAN, "action": "refine", "topic": None}
-        if "CSV" in query:
-            result.update(formats=include("CSV"))
-        elif "2024" in query:
-            result.update(time_op="set", time={"start": "2024", "end": "2024"})
-        elif "取消時間" in query:
-            result.update(time_op="clear")
-        return result
+        return _refinement_plan(query)
     if "澎湖" in (payload.get("pending") or query):
         return {**PLAN, "topic": "澎湖古蹟"}
-    return {
-        **PLAN,
-        "time_op": "set",
-        "time": {"start": "2025", "end": "2025"},
-    }
+    if calendar.exact:
+        return {
+            **PLAN,
+            "time_op": "set",
+            "time": {"start": calendar.exact, "end": calendar.exact},
+        }
+    return PLAN.copy()
 
 
 # Reranker scores for topics that exercise relevance groups in the browser:
