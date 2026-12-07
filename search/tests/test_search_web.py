@@ -451,7 +451,83 @@ class WebHTTPTests(unittest.TestCase):
         self.assertEqual(["CSV"], reply.state.formats.include)
         self.assertIsNone(self.store.get(self.token).pending)
 
-    def test_time_queries_match_main(self):
+    def test_previous_fiscal_year_searches_the_complete_calendar_year(self):
+        backend = self.use_conversation_engine()
+        backend.plan = {
+            **PLAN,
+            "topic": "河川水質",
+            "time_op": "relative",
+            "relative_time": {
+                "kind": "relative",
+                "mode": "calendar",
+                "unit": "year",
+                "value": -1,
+                "text": "上一年度",
+            },
+        }
+        reply = self.reference_turn("找上一年度的河川水質資料", 0)
+
+        expected = {"start": "2025-01-01", "end": "2025-12-31"}
+        self.assertEqual(reply.reason, "none")
+        self.assertIsNotNone(reply.search)
+        self.assertEqual(reply.state.time.model_dump(), expected)
+        self.assertEqual(self.store.get(self.token).state, reply.state)
+        self.assertEqual(
+            [
+                payload["conditions"]["time"]
+                for op, payload, _ in backend.calls
+                if op == "retrieve"
+            ],
+            [expected],
+        )
+
+    def test_fiscal_year_retrieval_respects_title_and_quote_delimiters(self):
+        backend = self.use_conversation_engine()
+        cases = (
+            (
+                "河川水質資料，時間只限「今年度」",
+                {
+                    "time_op": "relative",
+                    "relative_time": {
+                        "kind": "relative",
+                        "mode": "calendar",
+                        "unit": "year",
+                        "value": 0,
+                        "text": "今年度",
+                    },
+                },
+                "2026",
+            ),
+            (
+                "找 2024 年《本年度績效》計畫的資料",
+                {"time_op": "set", "time": {"start": "2024", "end": "2024"}},
+                "2024",
+            ),
+        )
+        for query, edit, year in cases:
+            with self.subTest(query=query):
+                self.start_reference_session(backend, "CSV")
+                backend.calls.clear()
+                backend.plan = {**PLAN, "topic": "河川水質", **edit}
+
+                reply = self.reference_turn(query, 1)
+
+                expected = {"start": f"{year}-01-01", "end": f"{year}-12-31"}
+                self.assertIsNotNone(reply.search)
+                self.assertEqual(
+                    reply.state.time.model_dump(), edit.get("time", expected)
+                )
+                self.assertEqual(self.store.get(self.token).state, reply.state)
+                self.assertEqual(
+                    [
+                        payload["conditions"]["time"]
+                        for op, payload, _ in backend.calls
+                        if op == "retrieve"
+                    ],
+                    [expected],
+                )
+
+    def test_time_queries_use_expected_retrieval_dates(self):
         def interval(start, end):
             return {"time_op": "set", "time": {"start": start, "end": end}}
 
@@ -468,13 +544,12 @@ class WebHTTPTests(unittest.TestCase):
             }
 
         previous_year = ("2025-01-01", "2025-12-31")
-        previous_quarter = ("2025-01-01", "2025-03-31")
         previous_week = ("2026-09-07", "2026-09-13")
         anchored_week = ("2024-07-25", "2024-07-31")
         full_range = ("2022-01-01", "2023-12-31")
         start, end = "2022 年 1 月 1 日", "2023 年 12 月 31 日"
 
-        # Captured on main with these planner replies and the fixed BFF clock.
+        # Main's behavior with the fixed BFF clock, plus fiscal-year handling.
         # Tuples are inclusive retrieval dates. A reason expects no retrieval.
         cases = (
             (
@@ -523,16 +598,21 @@ class WebHTTPTests(unittest.TestCase):
                 interval("2020", "2022"),
                 ("2020-01-01", "2022-12-31"),
             ),
-            ("上一年度", interval(*previous_year), "ambiguous_era"),
+            ("上一年度", relative("上一年度"), previous_year),
             (
                 "找上一 年度的河川水質資料",
-                interval(*previous_year),
-                "ambiguous_era",
+                relative("上一 年度"),
+                previous_year,
             ),
             (
                 "找上一年度的河川水質資料",
-                interval(*previous_year),
-                "ambiguous_era",
+                relative("上一年度"),
+                previous_year,
+            ),
+            (
+                "找下一年度的河川水質資料",
+                relative("下一年度", value=1),
+                ("2027-01-01", "2027-12-31"),
             ),
             ("前一週", interval(*previous_week), previous_week),
             (
@@ -550,11 +630,28 @@ class WebHTTPTests(unittest.TestCase):
                 interval(*anchored_week),
                 anchored_week,
             ),
-            ("上一年度第一季", interval(*previous_quarter), "ambiguous_era"),
+            ("上一年度第一季", relative("上一年度"), "ambiguous_time"),
+            ("上一年度（第一季）", relative("上一年度"), "ambiguous_time"),
+            ("上一年度 Q1", relative("上一年度"), "ambiguous_time"),
+            (
+                "上一年度與 2024 年第一季",
+                relative("上一年度"),
+                "ambiguous_time",
+            ),
+            (
+                "本年度第一季",
+                interval("2026-01", "2026-03"),
+                ("2026-01-01", "2026-03-31"),
+            ),
+            (
+                "找 2024 年「本年度績效」計畫的資料",
+                interval("2024", "2024"),
+                "ambiguous_time",
+            ),
             (
                 "找上一年度第一季的河川水質資料",
-                interval(*previous_quarter),
-                "ambiguous_era",
+                relative("上一年度"),
+                "ambiguous_time",
             ),
             (
                 "找 2022 年到 2023 年的河川水質資料",
@@ -570,13 +667,13 @@ class WebHTTPTests(unittest.TestCase):
             ("找第一個流域監測站的紀錄就好", {}, (None, None)),
             (
                 "找 2024 年 8 月 1 日前一週和上一年度第一季的河川水質資料",
-                relative("上一年度第一季"),
-                "ambiguous_era",
+                relative("上一年度"),
+                "ambiguous_time",
             ),
             (
                 "8 月 1 日前一週和上一年度第一季",
-                relative("上一年度第一季"),
-                "ambiguous_era",
+                relative("上一年度"),
+                "ambiguous_time",
             ),
             (
                 "找 2024 年 8 月 1 日前一週和上週的河川水質資料",

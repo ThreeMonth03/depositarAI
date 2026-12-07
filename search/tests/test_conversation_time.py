@@ -106,6 +106,55 @@ class RelativeArithmeticTests(unittest.TestCase):
             {"start": "2025-11-01", "end": "2025-11-30"},
         )
 
+    def test_fiscal_years_use_the_local_calendar_year(self):
+        context = {**CLOCK, "reference_time": "2025-12-31T16:30:00Z"}
+        for year, phrases in (
+            (2025, ("上一年度", "上年度", "去年度", "前一年度", "上一 年度")),
+            (2026, ("本年度", "今年度")),
+            (2027, ("下一年度", "下年度")),
+        ):
+            for phrase in phrases:
+                with self.subTest(phrase=phrase):
+                    query = f"找{phrase}的河川水質資料"
+                    self.assertEqual(relative_literals(query), [phrase])
+                    self.assertEqual(
+                        resolve_relative(spec(phrase), context, query),
+                        {"start": f"{year}-01-01", "end": f"{year}-12-31"},
+                    )
+
+    def test_fiscal_year_cannot_replace_a_qualified_or_compound_period(self):
+        for query in (
+            "上一年度第一季",
+            "上一年度的第一季",
+            "上一年度（第一季）",
+            "上一年度 Q1",
+            "上一年度 (q2)",
+            "上一年度Q3",
+            "上一年度的（Q4）",
+            "上一年度下半年",
+            "上一年度8月",
+            "上一年度和本年度",
+            "上一年度與本年度第一季",
+            "上一年度與 2024 年第一季",
+        ):
+            with self.subTest(query=query), self.assertRaises(ValueError):
+                resolve_relative(spec("上一年度"), CLOCK, query)
+
+    def test_only_fiscal_year_outside_titles_supplies_relative_time(self):
+        self.assertEqual(relative_literals("找〈今年度報告〉的資料"), [])
+        query = "找《上一年度第一季報告》在上一年度的資料"
+        self.assertEqual(relative_literals(query), ["上一年度"])
+        self.assertEqual(
+            resolve_relative(spec("上一年度"), CLOCK, query),
+            {"start": "2025-01-01", "end": "2025-12-31"},
+        )
+
+    def test_quoted_fiscal_year_supplies_relative_time(self):
+        for phrase in ("「今年度」", "『今年度』", '"今年度"', "“今年度”"):
+            with self.subTest(phrase=phrase):
+                query = f"河川水質資料，時間只限{phrase}"
+                self.assertEqual(relative_literals(query), ["今年度"])
+
     def test_missing_invalid_and_spoofed_clocks(self):
         for context in (
             None,
@@ -162,6 +211,14 @@ class RelativeArithmeticTests(unittest.TestCase):
             {"value": "3"},
             {"value": 1001},
             {"mode": "calendar", "value": 1},
+            {"mode": "calendar", "value": 1, "text": "明年"},
+            {"mode": "calendar", "value": 2, "text": "下一年度"},
+            {
+                "mode": "calendar",
+                "unit": "month",
+                "value": 1,
+                "text": "下一年度",
+            },
             {"mode": "to_date", "value": 1},
         ):
             with self.subTest(changes=changes), self.assertRaises(ValueError):
@@ -200,6 +257,21 @@ class RelativeConversationTests(unittest.TestCase):
             "time_op": "relative",
             "relative_time": {**spec(text).model_dump(), **changes},
         }
+
+    def test_unsupported_fiscal_period_clarifies_even_if_planner_would_fail(
+        self,
+    ):
+        self.backend.plan = {"error": "planner_incomplete"}
+        for query in ("上一年度（第一季）", "上一年度與 2024 年第一季"):
+            with self.subTest(query=query):
+                self.backend.calls.clear()
+                result = self.turn(query)
+                self.assertEqual(result.status, "clarification_required")
+                self.assertEqual(result.reason, "ambiguous_time")
+                self.assertIsNone(result.search)
+                self.assertEqual(
+                    [op for op, _, _ in self.backend.calls], ["scope"]
+                )
 
     def test_resolve_then_format_followup_keeps_absolute_dates(self):
         self.use_relative()
@@ -342,11 +414,18 @@ class RelativeConversationTests(unittest.TestCase):
         self.assertIsNone(result.search)
 
     def test_relative_request_without_clock_stops_before_planner(self):
-        result = asyncio.run(
-            self.engine.turn(TurnRequest(query="找去年水質資料"), "test")
-        )
-        self.assertEqual(result.status, "clarification_required")
-        self.assertEqual([c[0] for c in self.backend.calls], ["scope"])
+        for text in ("去年", "上一年度", "下一年度"):
+            with self.subTest(text=text):
+                self.backend.calls.clear()
+                result = asyncio.run(
+                    self.engine.turn(
+                        TurnRequest(query=f"找{text}水質資料"), "test"
+                    )
+                )
+                self.assertEqual(result.status, "clarification_required")
+                self.assertEqual(result.reason, "ambiguous_time")
+                self.assertEqual(result.message, MESSAGES["ambiguous_time"])
+                self.assertEqual([c[0] for c in self.backend.calls], ["scope"])
 
     def test_refine_relative_changes_only_time_and_clears_lunar(self):
         self.use_relative()
@@ -364,10 +443,36 @@ class RelativeConversationTests(unittest.TestCase):
 
 
 class RelativeGenerationTests(unittest.TestCase):
+    def test_worker_keeps_the_current_fiscal_quarter_on_the_civil_path(self):
+        with (
+            patch("search.api.conversation.worker.ModelTransport"),
+            patch("search.api.conversation.worker.LocalPlanner") as model,
+        ):
+            model.return_value.generate.return_value = {
+                "status": "ok",
+                "visible_output": json.dumps(
+                    {
+                        "action": "new_search",
+                        "topic": "河川水質",
+                        "time": {"start": "2026-01", "end": "2026-03"},
+                        "formats": "keep",
+                        "reason": "none",
+                    }
+                ),
+            }
+            result = worker_plan({"query": "本年度第一季", "context": CLOCK})
+            self.assertEqual(result["time_op"], "set")
+            self.assertEqual(
+                model.return_value.generate.call_args.args[2],
+                model_plan_schema(allow_refine=False),
+            )
+
     def test_generation_quotes_only_exact_detected_spans(self):
         for query, expected in (
             ("找最近一年的河川水質資料", ["最近一年"]),
             ("去年到今年的水質資料", ["去年", "今年"]),
+            ("找上一年度的河川水質資料", ["上一年度"]),
+            ("找今年度的河川水質資料", ["今年度"]),
         ):
             schema = model_plan_schema(
                 relative_only=True, relative_texts=relative_literals(query)
@@ -380,6 +485,22 @@ class RelativeGenerationTests(unittest.TestCase):
                 self.assertNotIn(
                     "最近一年的", branch["properties"]["text"]["enum"]
                 )
+
+    def test_generation_allows_only_the_named_future_fiscal_year(self):
+        schema = model_plan_schema(
+            relative_only=True, relative_texts=("上一年度", "下一年度")
+        )
+        future = [
+            branch["properties"]
+            for branch in schema["$defs"]["RelativeTime"]["anyOf"]
+            if branch["properties"]["mode"]["enum"] == ["calendar"]
+            and branch["properties"]["value"]["maximum"] > 0
+        ]
+        self.assertEqual(len(future), 1)
+        self.assertEqual(future[0]["unit"]["enum"], ["year"])
+        self.assertEqual(future[0]["text"]["enum"], ["下一年度"])
+        self.assertEqual(future[0]["value"]["minimum"], 1)
+        self.assertEqual(future[0]["value"]["maximum"], 1)
 
     def test_relative_grammar_cannot_emit_absolute_dates_or_silent_keep(self):
         schema = model_plan_schema(relative_only=True)

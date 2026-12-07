@@ -27,7 +27,12 @@ from .calendar import (
     stated_years,
     time_wording,
 )
-from .time import durations, relative_literals, resolve_relative
+from .time import (
+    durations,
+    fiscal_year_requires_range,
+    relative_literals,
+    resolve_relative,
+)
 from .translation import checked_forms, needs_translation
 from .contract import (
     MESSAGES,
@@ -474,7 +479,9 @@ def _planning_inputs(request, calendar, found, response):
     relative_cues = (
         relative_literals(request.query) if not calendar.lunar_date else []
     )
-    if relative_cues and request.context is None:
+    if relative_cues and (
+        request.context is None or fiscal_year_requires_range(request.query)
+    ):
         return response(
             "clarification_required",
             MESSAGES["ambiguous_time"],
@@ -1316,6 +1323,14 @@ class ConversationEngine:
                 message,
                 clarification="unsupported_condition",
             )
+        if fiscal_year_requires_range(request.query):
+            calendar = calendar_text(request.query)
+            if not (calendar.reason or calendar.lunar_date):
+                return response(
+                    "clarification_required",
+                    MESSAGES["ambiguous_time"],
+                    clarification="ambiguous_time",
+                )
         try:
             query = RetrievalRequest(
                 query=plain_text(request), top_k=request.top_k
