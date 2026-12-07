@@ -1182,7 +1182,7 @@ bash scripts/generate-edge-tls-test-certs.sh "$edge_certs" "$office_dns" "$origi
 `EDGE_TLS_VM_BIND` 指定核准的 VM IPv4，`EDGE_TLS_PUBLIC_PORT` 必須與
 `public_origin` 一致。
 
-TLS 入口會統一套用安全標頭。防爬頁可載入同源 worker、字型與資產。
+TLS 入口會統一套用安全標頭。防爬頁可從同源載入資產，並使用 Blob worker 和內嵌字型。
 `/robots.txt` 允許索引首頁，並排除 API、驗證與診斷路徑。版本化網站資產可快取
 一年，其他回應維持 `no-store`。
 

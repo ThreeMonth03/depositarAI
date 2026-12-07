@@ -402,6 +402,8 @@ assert not runner.actions, runner.actions
         self.assertIn(
             "add_header Content-Security-Policy $edge_csp always;", hsts
         )
+        self.assertIn("font-src 'self' data:", hsts)
+        self.assertIn("worker-src 'self' blob:", hsts)
         reverse = [
             *cli,
             "--transport",

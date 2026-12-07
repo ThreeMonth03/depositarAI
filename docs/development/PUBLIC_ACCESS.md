@@ -305,7 +305,7 @@ IPv4 前綴至少 /16、IPv6 至少 /48；範例中的
 
 TLS 若由同主機的獨立代理終止，請在該代理套用與 VM 相同的
 [HTTPS 回應政策](../../deploy/edge-tls/http.conf)。替換上游同名標頭，讓一般頁面、驗證、
-重新導向及本地 4xx／5xx 都只有一組安全標頭。驗證頁的 CSP 允許同源 worker 和字型。
+重新導向及本地 4xx／5xx 都只有一組安全標頭。驗證頁的 CSP 允許同源資產、Blob worker 和內嵌字型。
 保留版本化資產的快取標頭，API、驗證及錯誤用 `no-store`。參照
 [HSTS 啟用與回退](../guide/operations.md#office-edge-hsts) 設定預設關閉、啟用一天且
 限於主機名。以代理本身的配置檢查與重載命令套用，例如 Nginx 用 `nginx -t`、

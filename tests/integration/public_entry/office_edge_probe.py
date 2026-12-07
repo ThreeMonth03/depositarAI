@@ -23,11 +23,17 @@ def assert_response_policy(headers, *, hsts, challenge=False, immutable=False):
     policies = headers.get_all("Content-Security-Policy", [])
     assert len(policies) == 1, "single CSP"
     directives = set(policies[0].split("; "))
-    assert "script-src 'self'" in directives
+    script = "script-src 'self'"
+    if challenge:
+        script += (
+            " 'sha256-27M3gTX4iX5PTS261Xq9GlcauuW5vqWGdL7OG9o2GrA='"
+            " 'wasm-unsafe-eval'"
+        )
+        assert "font-src 'self' data:" in directives
+    assert script in directives
     assert "frame-ancestors 'none'" in directives
-    assert ("worker-src 'self'" if challenge else "worker-src 'none'") in (
-        directives
-    )
+    worker = "worker-src 'self' blob:" if challenge else "worker-src 'none'"
+    assert worker in directives
 
 
 def assert_local_error(response, status, error, *, hsts, challenge=False):
