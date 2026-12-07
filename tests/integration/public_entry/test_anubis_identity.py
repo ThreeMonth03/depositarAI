@@ -10,10 +10,11 @@ import re
 import tempfile
 import time
 import uuid
+from unittest.mock import patch
 from urllib.parse import urlsplit
 
 from search.operations.config import native_gateway_network
-from search.operations.deployment import tls
+from search.operations.deployment import composition, tls
 from search.operations.deployment.public_entry import preflight
 from search.operations.deployment.public_entry.profile import (
     validate_public_entry_config,
@@ -453,6 +454,31 @@ class NativePublicGatewayFixture(AnubisRuntimeFixture):
             )
             with connection.getresponse() as response:
                 return response.status, json.load(response)
+
+
+class NativePublicKeepaliveTests(NativePublicGatewayFixture):
+    @classmethod
+    def configure_website(cls, root, services):
+        render_route = composition._route_text
+
+        def instrument_route(*args, **kwargs):
+            include = "include /etc/nginx/public-website.conf;"
+            return render_route(*args, **kwargs).replace(
+                include,
+                include
+                + "\n        add_header X-Fixture-Connection $connection;",
+            )
+
+        # Label the TLS hop without changing its keepalive behavior.
+        with patch.object(composition, "_route_text", instrument_route):
+            super().configure_website(root, services)
+        # Avoid periodic health traffic refreshing the pool during the sample.
+        services["public-entry"]["healthcheck"].update(
+            interval="60s", start_period="30s", start_interval="1s"
+        )
+
+    def test_mtls_upstream_pool_expires_before_five_second_boundary(self):
+        self.public_probe("mtls-keepalive")
 
 
 class NativePublicGatewayTests(NativePublicGatewayFixture):

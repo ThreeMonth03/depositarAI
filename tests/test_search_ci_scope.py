@@ -1070,6 +1070,8 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
             "test_real_pass_cookie_and_guest_binding",
             "public_entry.test_anubis_identity.NativePublicGatewayTests."
             "test_public_route_and_counters_follow_switch_and_rollback",
+            "public_entry.test_anubis_identity.NativePublicKeepaliveTests."
+            "test_mtls_upstream_pool_expires_before_five_second_boundary",
             "public_entry.test_quota_refund.QuotaRefundRuntimeTests."
             "test_real_lua_releases_only_proven_busy_reservations",
             "public_entry.test_quota_refund.QuotaRefundRuntimeTests."

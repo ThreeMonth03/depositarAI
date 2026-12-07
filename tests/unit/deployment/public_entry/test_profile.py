@@ -625,11 +625,39 @@ class PublicEntryTests(unittest.TestCase):
         self.assertIsNotNone(timeout)
         frontend_timeout = int(timeout[1])
 
-        upstream = self.routes()["session-status"]["upstream"]
-        self.assertIn("keepalive_pool", upstream)
-        idle_timeout = upstream["keepalive_pool"]["idle_timeout"]
-        self.assertGreater(idle_timeout, 0)
-        self.assertLess(idle_timeout, frontend_timeout)
+        directory = self.root / "tls"
+        directory.mkdir(mode=0o700)
+        for filename in edge.tls.generation_files(*edge.tls.NATIVE_PEERS):
+            path = directory / filename
+            path.write_text("fixture\n")
+            path.chmod(0o600)
+        standalone = self.anonymous_raw()
+        native = {
+            **standalone,
+            "native_gateway_subnet": "10.253.251.0/29",
+            "native_gateway_tls": str(directory),
+        }
+        with patch.object(edge.tls, "certificate_serial", return_value="AA"):
+            for raw, scheme, node in (
+                (standalone, "http", "public-frontend:8080"),
+                (native, "https", "10.253.251.2:8081"),
+            ):
+                config = edge.validate_public_entry_config(raw)
+                assets = edge.render_public_entry(config)["assets"]
+                routes = json.loads(
+                    assets["apisix.yaml"].removesuffix("#END\n")
+                )
+                for route in routes["routes"]:
+                    with self.subTest(scheme=scheme, route=route["id"]):
+                        upstream = route["upstream"]
+                        self.assertEqual(upstream["scheme"], scheme)
+                        self.assertEqual(upstream["nodes"], {node: 1})
+                        self.assertIn("keepalive_pool", upstream)
+                        idle_timeout = upstream["keepalive_pool"][
+                            "idle_timeout"
+                        ]
+                        self.assertEqual(idle_timeout, 4)
+                        self.assertLess(idle_timeout, frontend_timeout)
 
     def test_session_management_routes_authenticate_without_quota(self):
         for raw in (self.raw, self.mixed_raw()):

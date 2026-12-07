@@ -207,6 +207,30 @@ def _reject_unverified_challenge():
         assert GUEST_NAME not in _response_cookies(response)
 
 
+def _native_connection(cookie, idle_seconds):
+    start = time.monotonic()
+    time.sleep(idle_seconds)
+    elapsed = time.monotonic() - start
+    with _request("GET", "/api/access", cookie=cookie) as response:
+        assert response.status == 200, (idle_seconds, response.status)
+        connection = response.headers["X-Fixture-Connection"]
+        assert connection and connection.isdecimal(), "missing TLS socket ID"
+        assert json.load(response)["principal"]["kind"] == "guest"
+    return connection, elapsed
+
+
+def _mtls_keepalive():
+    cookie = _native_cookie("client-a")
+    initial, _ = _native_connection(cookie, 0)
+    reused, _ = _native_connection(cookie, 0)
+    assert initial == reused, "APISIX did not pool the TLS connection"
+    renewed, elapsed = _native_connection(cookie, 4.4)
+    assert 4 < elapsed < 5, ("missed APISIX expiry window", elapsed)
+    assert reused != renewed, "APISIX retained the TLS connection past 4s"
+    _native_connection(cookie, 4.95)
+    _native_connection(cookie, 5.05)
+
+
 def _native_turn(revision, source, expected):
     browser = {"source": source, "cookie": _native_cookie(source)}
     with _request("GET", "/api/access", **browser) as access:
@@ -299,6 +323,8 @@ if __name__ == "__main__":
         print("cookie and binding passed")
     elif sys.argv[1] == "native":
         _native_turn(sys.argv[2], sys.argv[3], int(sys.argv[4]))
+    elif sys.argv[1] == "mtls-keepalive":
+        _mtls_keepalive()
     elif sys.argv[1] == "isolated":
         _isolated(sys.argv[2], sys.argv[3])
     elif sys.argv[1] == "incompatible":
