@@ -20,6 +20,7 @@ import uuid
 from search.serialization import strict_json
 from search.transport.version import CONVERSATION_CONTRACT_VERSION
 from search.operations.deployment import composition
+from search.operations.deployment.public_entry import modes
 from search.operations.deployment.public_entry import profile as public_entry
 from search.operations.shared import private_io
 
@@ -290,7 +291,50 @@ def _verify_existing_preparation(descriptor, assets, report):
             raise ValueError("public_entry_preparation_changed")
 
 
-def _publish_prepared(root, assets, report, state_directories=("redis-data",)):
+def _verify_mode_preparation(root, descriptor):
+    saved = strict_json(
+        private_io.read_file(
+            descriptor, "compose.json", mode=0o600, max_bytes=2 * 1024**2
+        )
+    )
+    if "quota_modes" in saved.get("x-depositar-plan", {}):
+        modes.initialize(root, existing=True)
+
+
+def _stage_prepared(root, parent, assets, report, state_directories):
+    name = ".public-entry-staging-" + uuid.uuid4().hex
+    descriptor = private_io.open_child_directory(parent, name, create=True)
+    try:
+        for directory in state_directories:
+            data = private_io.open_child_directory(
+                descriptor, directory, create=True
+            )
+            os.close(data)
+        for filename, raw in assets.items():
+            private_io.write_file(
+                descriptor, filename, raw, max_bytes=2 * 1024**2
+            )
+        private_io.write_json(
+            descriptor, "prepared.json", report, max_bytes=65536
+        )
+        private_io.verify_directory(parent, root)
+        # Refuse even an empty directory created outside the preparation lock.
+        if os.path.lexists(root / "public-entry"):
+            raise ValueError("public_entry_destination_exists")
+        os.rename(name, "public-entry", src_dir_fd=parent, dst_dir_fd=parent)
+        os.fsync(parent)
+    finally:
+        os.close(descriptor)
+
+
+def _publish_prepared(
+    root,
+    assets,
+    report,
+    state_directories=("redis-data",),
+    *,
+    enable_modes=False,
+):
     """
     Publish a complete preparation; failed staging never replaces live state.
     """
@@ -315,36 +359,15 @@ def _publish_prepared(root, assets, report, state_directories=("redis-data",)):
         try:
             os.stat("public-entry", dir_fd=parent, follow_symlinks=False)
         except FileNotFoundError:
-            name = ".public-entry-staging-" + uuid.uuid4().hex
-            descriptor = private_io.open_child_directory(
-                parent, name, create=True
-            )
-            for directory in state_directories:
-                data = private_io.open_child_directory(
-                    descriptor, directory, create=True
-                )
-                os.close(data)
-            for filename, raw in assets.items():
-                private_io.write_file(
-                    descriptor, filename, raw, max_bytes=2 * 1024**2
-                )
-            private_io.write_json(
-                descriptor, "prepared.json", report, max_bytes=65536
-            )
-            private_io.verify_directory(parent, root)
-            # Other preparers hold this same lock. Refuse even an empty
-            # directory
-            # created by a separate operator during staging.
-            if os.path.lexists(root / "public-entry"):
-                raise ValueError("public_entry_destination_exists")
-            os.rename(
-                name, "public-entry", src_dir_fd=parent, dst_dir_fd=parent
-            )
-            os.fsync(parent)
+            if enable_modes:
+                modes.initialize(root)
+            _stage_prepared(root, parent, assets, report, state_directories)
         else:
             descriptor = private_io.open_child_directory(
                 parent, "public-entry"
             )
+            if enable_modes:
+                _verify_mode_preparation(root, descriptor)
             _verify_existing_preparation(descriptor, assets, report)
     finally:
         if descriptor is not None:
@@ -391,7 +414,11 @@ def prepare_public_entry(
         "active_changed": False,
     }
     _publish_prepared(
-        config.state_root, assets, report, rendered["state_directories"]
+        config.state_root,
+        assets,
+        report,
+        rendered["state_directories"],
+        enable_modes="quota_modes" in rendered["compose"]["x-depositar-plan"],
     )
     return report
 

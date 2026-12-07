@@ -631,6 +631,16 @@ export class ApiError extends Error {
   }
 }
 
+export const PUBLIC_ENTRY_MAINTENANCE_MESSAGE = "搜尋服務維護中，請稍後再試。";
+
+export function isPublicEntryMaintenance(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    error.status === 503 &&
+    error.code === "public_entry_maintenance"
+  );
+}
+
 export type SearchErrorPolicy = {
   recovery: "reset" | "retry";
   message: string;
@@ -729,6 +739,11 @@ export function classifySearchError(
           message: "輸入格式無法處理，請調整問題後再試。",
         };
       case 503:
+        if (isPublicEntryMaintenance(error))
+          return {
+            recovery: "retry",
+            message: PUBLIC_ENTRY_MAINTENANCE_MESSAGE,
+          };
         if (error.code === "session_store_unavailable")
           return {
             recovery: "reset",

@@ -1103,6 +1103,8 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
             "test_session_management_keeps_identity_and_quota_boundaries",
             "public_entry.test_updates.PublicEntryUpdatesRuntimeTests."
             "test_pair_update_manual_rollback_and_failed_frontend_preserve_quotas",
+            "public_entry.test_updates.PublicEntryModeRuntimeTests."
+            "test_switch_modes_preserves_inflight_requests_and_rollback_state",
             "test_gpu_local_volume.LocalVolumeMetadataRuntimeTests."
             "test_real_local_volume_metadata_and_container_shape_without_gpu_probe",
         }
@@ -1157,7 +1159,7 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
         self.assertEqual(original, set(selected["oss"]))
         self.assertEqual(policy, set(selected["oss-policy"]))
         self.assertEqual(original - policy, set(selected["oss-gateway"]))
-        self.assertEqual(5, len(selected["oss-gateway"]))
+        self.assertEqual(6, len(selected["oss-gateway"]))
         self.assertFalse(
             set(selected["oss-policy"]) & set(selected["oss-gateway"])
         )
@@ -1166,7 +1168,7 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
             set(selected["oss-policy"]) | set(selected["oss-gateway"]),
         )
         self.assertEqual(2, len(selected["oss-gateway-a"]))
-        self.assertEqual(3, len(selected["oss-gateway-b"]))
+        self.assertEqual(4, len(selected["oss-gateway-b"]))
         self.assertEqual(
             Counter(selected["oss-gateway"]),
             Counter(selected["oss-gateway-a"])

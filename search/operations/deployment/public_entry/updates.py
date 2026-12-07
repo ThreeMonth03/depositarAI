@@ -9,6 +9,7 @@ exists.
 from contextlib import closing, contextmanager
 import copy
 import hashlib
+from io import BytesIO
 import json
 import http.client
 import os
@@ -18,6 +19,7 @@ from socket import timeout as SocketTimeout
 import stat
 import subprocess
 import sys
+from types import SimpleNamespace
 import uuid
 from urllib.parse import urlsplit
 
@@ -27,6 +29,7 @@ from search.transport.version import CONVERSATION_CONTRACT_VERSION
 from search.operations.deployment.public_entry import (
     diagnostics,
     host,
+    modes,
     profile as public_entry,
 )
 from search.operations.deployment.public_entry import preflight
@@ -63,6 +66,7 @@ ERROR_CODES = frozenset(
         "no_previous_version",
         "pending_operation",
         "runtime_changed",
+        "mode_unsealed",
     )
 )
 
@@ -312,7 +316,7 @@ def _same_profile_except_images(profile, base):
     return comparison == base
 
 
-def _verify(config, root, snapshot, inspector):
+def _verify_seal(config, root, snapshot):
     base, files = _base(root)
     _require(snapshot["asset_sha256"] == files, "preparation_changed")
     _require(
@@ -321,6 +325,13 @@ def _verify(config, root, snapshot, inspector):
     )
     profile = snapshot["compose"]
     _require(_same_profile_except_images(profile, base), "profile_changed")
+
+
+def _verify(config, root, snapshot, inspector):
+    _verify_seal(config, root, snapshot)
+    profile = snapshot["compose"]
+    if "quota_modes" in profile["x-depositar-plan"]:
+        modes.current_mode(config.state_root)
     _verify_publishing_bridge(config, profile)
     if _native(profile):
         _require(
@@ -446,9 +457,42 @@ def _http_check(connection, authority, path, probe):
         connection.close()
 
 
+def _internal_check(target, runner, authority, path, probe):
+    # Use APISIX's own loopback from inside the sealed container. The public
+    # listener has no header, query parameter or path that bypasses the mode.
+    limit = (0 if probe in ASSET_TYPES else DOCUMENT_LIMIT) + 65536
+    try:
+        result = _compose(
+            target,
+            runner,
+            "exec",
+            "--no-TTY",
+            "public-entry",
+            "/bin/bash",
+            "-ec",
+            "exec 3<>/dev/tcp/127.0.0.1/9080; "
+            """printf 'GET %s HTTP/1.0\r\nHost: %s\r\n\r\n' "$1" "$2" >&3; """
+            'head -c "$3" <&3',
+            "--",
+            path,
+            authority,
+            str(limit),
+            timeout=5,
+        )
+        wire = SimpleNamespace(makefile=lambda _: BytesIO(result.stdout))
+        with closing(http.client.HTTPResponse(wire)) as response:
+            response.begin()
+            return _read_probe(response, probe)
+    except subprocess.TimeoutExpired:
+        raise diagnostics.ReadinessError(probe, "timeout") from None
+    except (subprocess.CalledProcessError, OSError, http.client.HTTPException):
+        raise diagnostics.ReadinessError(probe, "http_transport") from None
+
+
 def _read_probe(response, probe):
     status = response.status
-    if status != 200:
+    expected = 503 if probe in {"maintenance_home", "maintenance_api"} else 200
+    if status != expected:
         raise diagnostics.ReadinessError(probe, "http_status", status)
     if probe in ASSET_TYPES:
         mime = response.getheader("Content-Type", "").split(";", 1)[0]
@@ -488,16 +532,51 @@ def _homepage_assets(body):
     return paths
 
 
-def _smoke(config):
-    """Read only this loopback entrance; never follow redirects or call AI."""
+def _smoke(config, target=None, runner=subprocess.run):
+    """Probe the public listener and the website behind maintenance."""
     connection = http.client.HTTPConnection(
         "127.0.0.1", config.loopback_port, timeout=5
     )
     authority = urlsplit(config.public_origin).netloc
     _verify_health(_http_check(connection, authority, "/healthz", "health"))
-    body = _http_check(connection, authority, "/", "homepage")
+    if getattr(config, "tightened_quotas", None) and (
+        modes.current_mode(config.state_root) == "maintenance"
+    ):
+        _verify_maintenance(connection, authority)
+        _verify_website(
+            lambda path, probe: _internal_check(
+                target, runner, authority, path, probe
+            )
+        )
+    else:
+        _verify_website(
+            lambda path, probe: _http_check(connection, authority, path, probe)
+        )
+
+
+def _verify_website(check):
+    body = check("/", "homepage")
     for path in _homepage_assets(body):
-        _http_check(connection, authority, path, path.rsplit(".", 1)[1])
+        check(path, path.rsplit(".", 1)[1])
+
+
+def _run_smoke(config, target, runner, override):
+    if override is None:
+        _smoke(config, target, runner)
+    else:
+        override(config)
+
+
+def _verify_maintenance(connection, authority):
+    home = _http_check(connection, authority, "/", "maintenance_home")
+    if modes.MAINTENANCE_MARKER not in home:
+        raise diagnostics.ReadinessError(
+            "maintenance_home", "root_missing", 503
+        )
+    body = _http_check(connection, authority, "/api/access", "maintenance_api")
+    expected = {"error": {"code": modes.MAINTENANCE_CODE}}
+    if body.strip() != private_io.canonical(expected).strip():
+        raise diagnostics.ReadinessError("maintenance_api", "health_json", 503)
 
 
 def _candidate(
@@ -527,6 +606,21 @@ def _active(root):
         "snapshot_invalid",
     )
     return state, snapshot
+
+
+def public_entry_mode(config_path, selection):
+    """Change admission policy without reloading or replacing any service."""
+    config = public_entry.load_public_entry_config(Path(config_path))
+    with _lock(config.state_root) as root:
+        _require(not (root / "pending.json").exists(), "pending_operation")
+        _, snapshot = _active(root)
+        _verify_seal(config, root, snapshot)
+        plan = snapshot["compose"]["x-depositar-plan"]
+        _require(
+            config.tightened_quotas and "quota_modes" in plan, "mode_unsealed"
+        )
+        record, changed = modes.select(config.state_root, selection)
+        return {"status": "public_entry_mode", "changed": changed, **record}
 
 
 def _start(
@@ -808,7 +902,7 @@ def _deploy(
     try:
         _start_services(target, runner, attempt, bootstrap)
         attempt.enter("readiness", _entry_services(target)[:1])
-        smoke(config)
+        _run_smoke(config, target, runner, smoke)
         attempt.enter("verify_snapshot", sorted(target["compose"]["services"]))
         _verify(config, root, target, inspector)
         state = _publish(root, target, old, attempt)
@@ -834,7 +928,7 @@ def bootstrap_public_entry(
     *,
     runner=subprocess.run,
     image_inspector=host.inspect_web_image,
-    smoke_probe=_smoke,
+    smoke_probe=None,
     reuse_stopped_state=False,
 ):
     config = public_entry.load_public_entry_config(Path(config_path))
@@ -908,7 +1002,7 @@ def bootstrap_public_entry(
                 current["compose"],
                 runner=runner,
             )
-            smoke_probe(config)
+            _run_smoke(config, current, runner, smoke_probe)
             return _report("public_entry_unchanged", state)
         host.prepare_public_entry(
             config_path,
@@ -966,7 +1060,7 @@ def update_public_entry(
     *,
     runner=subprocess.run,
     image_inspector=host.inspect_web_image,
-    smoke_probe=_smoke,
+    smoke_probe=None,
 ):
     config = public_entry.load_public_entry_config(Path(config_path))
     with _lock(config.state_root) as root:
@@ -987,7 +1081,7 @@ def update_public_entry(
         target = _snapshot(root, candidate, files, _material(config, profile))
         if target["generation"] == old["generation"]:
             preflight.verify_bound_backend(old["compose"], runner=runner)
-            smoke_probe(config)
+            _run_smoke(config, old, runner, smoke_probe)
             return _report("public_entry_unchanged", state)
         return _deploy(
             config, root, target, old, runner, image_inspector, smoke_probe
@@ -999,7 +1093,7 @@ def rollback_public_entry(
     *,
     runner=subprocess.run,
     image_inspector=host.inspect_web_image,
-    smoke_probe=_smoke,
+    smoke_probe=None,
 ):
     config = public_entry.load_public_entry_config(Path(config_path))
     with _lock(config.state_root) as root:

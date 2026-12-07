@@ -28,7 +28,9 @@ from search.serialization import strict_json
 from search.web.origin import NATIVE_PUBLIC_VERSION
 from .antibot import INGRESS, NETWORK, pinned_edge, render_antibot
 from .identity import identity_lua, render_identity
-from .quota import lua_source, render_counter, render_refund
+from . import modes
+from .quota import CEILINGS, lua_source, render_counter, render_quota_selection
+from .quota import render_refund
 
 
 APISIX_IMAGE = (
@@ -61,6 +63,7 @@ OPTIONAL_FIELDS = frozenset(
         "session_per_network",
         "session_global",
         "session_window_seconds",
+        "tightened_quotas",
         "trusted_proxy_cidrs",
         "network_subnets",
         "native_gateway_subnet",
@@ -175,6 +178,7 @@ class PublicEntryConfig:
     session_per_network: int = DEFAULT_LIMITS["session_per_network"]
     session_global: int = DEFAULT_LIMITS["session_global"]
     session_window_seconds: int = DEFAULT_LIMITS["session_window_seconds"]
+    tightened_quotas: dict[str, int] | None = None
     trusted_proxy_cidrs: tuple[str, ...] = ()
     network_subnets: dict[str, str] | None = None
     native_gateway_subnet: str | None = None
@@ -342,6 +346,23 @@ def _validate_quota_limits(value):
         and limits["session_per_network"] * NETWORK_SHARE
         <= limits["session_global"],
         "session_limits_invalid",
+    )
+
+
+def _validate_quota_modes(value):
+    if "tightened_quotas" not in value:
+        return
+    tightened = value["tightened_quotas"]
+    _require(
+        type(tightened) is dict and tightened.keys() == set(CEILINGS),
+        "tightened_quotas_invalid",
+    )
+    normal = {name: value.get(name, DEFAULT_LIMITS[name]) for name in CEILINGS}
+    _validate_quota_limits({**value, **tightened})
+    _require(
+        all(tightened[name] <= normal[name] for name in CEILINGS)
+        and tightened != normal,
+        "tightened_quotas_invalid",
     )
 
 
@@ -565,6 +586,7 @@ def validate_public_entry_config(value, *, repo_root=None, uid=None):
         _native_config(value, parsed, repo_root, uid)
         _read_secrets(value, parsed, repo_root=repo_root, uid=uid)
         _validate_quota_limits(value)
+        _validate_quota_modes(value)
         parsed["trusted_proxy_cidrs"] = _normalize_trusted_proxy_cidrs(
             value.get("trusted_proxy_cidrs", []),
             narrow="edge_tls_subnet" not in value,
@@ -845,9 +867,14 @@ def _render_apisix_routes(config):
             },
         }
         if authenticated:
+            identity = [render_identity(config)]
+            if config.tightened_quotas:
+                identity.append(
+                    render_quota_selection(config, session=session, turn=turn)
+                )
             plugins["serverless-post-function"] = {
                 "phase": "rewrite",
-                "functions": [render_identity(config)],
+                "functions": identity,
             }
         if turn or session:
             plugins["limit-count"] = render_counter(config, session=session)
@@ -928,6 +955,11 @@ def _entry_plan(config):
                 "subnet": config.native_gateway_subnet,
             },
         )
+    if config.tightened_quotas:
+        plan["quota_modes"] = {
+            "normal": {name: getattr(config, name) for name in CEILINGS},
+            "tightened": config.tightened_quotas,
+        }
     return plan
 
 
@@ -1268,6 +1300,10 @@ def render_public_entry(config, *, uid=None, gid=None):
         )
     )
     protection = render_antibot(config, uid=uid, gid=gid)
+    if config.tightened_quotas:
+        entry["volumes"].append(
+            _mount(config.state_root / modes.STATE_DIRECTORY, modes.MOUNT)
+        )
     assets.update(protection["assets"])
     compose["services"].update(protection["services"])
     compose["networks"].update(protection["networks"])
@@ -1307,6 +1343,10 @@ def render_public_entry(config, *, uid=None, gid=None):
 def write_public_entry(config, *, uid=None, gid=None):
     """Stage a new private edge directory; refuse any existing destination."""
     plan = render_public_entry(config, uid=uid, gid=gid)
+    if config.tightened_quotas and not os.path.lexists(
+        config.state_root / "public-entry"
+    ):
+        modes.initialize(config.state_root)
     fd = private_io.open_directory(config.state_root)
     output = None
     try:

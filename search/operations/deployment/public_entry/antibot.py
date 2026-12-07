@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 
 from search.operations.deployment import edge_tls_config, tls
 from search.operations.deployment.source_bundle import NGINX_BASE
+from . import modes
 from .identity import CHALLENGE_HOURS
 
 
@@ -26,6 +27,49 @@ ASSET_ROOT = (
 )
 NETWORK = "antibot-gateway"
 INGRESS = "public-ingress"
+
+
+def _maintenance(template):
+    # Read the selector before dispatching any public request to Anubis.
+    return template.replace(
+        "http {\n",
+        f"""http {{
+    map $uri $public_entry_open {{
+        volatile;
+        /healthz /etc/nginx/nginx.conf;
+        /_edge_healthz /etc/nginx/nginx.conf;
+        /_entry_maintenance_json /etc/nginx/nginx.conf;
+        /_entry_maintenance_html /etc/nginx/nginx.conf;
+        default {modes.OPEN_FILE};
+    }}
+    map $uri $public_entry_maintenance {{
+        ~^/api(?:/|$) /_entry_maintenance_json;
+        default /_entry_maintenance_html;
+    }}
+""",
+        1,
+    ).replace(
+        "        location = /_edge_healthz {",
+        f"""        error_page 430 = $public_entry_maintenance;
+        if (!-f $public_entry_open) {{ return 430; }}
+
+        location = /_entry_maintenance_json {{
+            internal;
+            default_type application/json;
+            return 503 '{{"error":{{"code":"{modes.MAINTENANCE_CODE}"}}}}';
+        }}
+        location = /_entry_maintenance_html {{
+            internal;
+            default_type 'text/html; charset=utf-8';
+            return 503 '<!doctype html><html lang="zh-Hant">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>搜尋服務維護中</title>
+<main {modes.MAINTENANCE_MARKER.decode("ascii")}>
+<h1>搜尋服務維護中</h1><p>請稍後重新載入此頁。</p></main></html>';
+        }}
+        location = /_edge_healthz {{""",
+        1,
+    )
 
 
 def pinned_edge(subnet):
@@ -259,4 +303,12 @@ def render_antibot(config, *, uid=None, gid=None):
     }
     if getattr(config, "native_gateway_tls", None) is not None:
         _native_antibot(config, result)
+    if getattr(config, "tightened_quotas", None):
+        edge = result["services"]["public-edge"]
+        edge["volumes"].append(
+            _mount(config.state_root / modes.STATE_DIRECTORY, modes.MOUNT)
+        )
+        result["assets"]["antibot-nginx.conf"] = _maintenance(
+            result["assets"]["antibot-nginx.conf"]
+        )
     return result

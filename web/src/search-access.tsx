@@ -1,4 +1,5 @@
 import type { Access } from "./api";
+import { PUBLIC_ENTRY_MAINTENANCE_MESSAGE } from "./api";
 
 function allowance(limits: Access["limits"]): string {
   if (limits.turns === null || limits.window_seconds === null) return "";
@@ -17,7 +18,7 @@ export function SearchAccess({
   info,
   recheck,
 }: {
-  status: "checking" | "ready" | "verify" | "unavailable";
+  status: "checking" | "ready" | "verify" | "unavailable" | "maintenance";
   info: Access | null;
   recheck: () => void;
 }) {
@@ -27,10 +28,14 @@ export function SearchAccess({
         正在確認使用狀態…
       </p>
     );
-  if (status === "unavailable")
+  if (status === "unavailable" || status === "maintenance")
     return (
       <div className="state-notice error access-unavailable" role="alert">
-        <span>暫時無法確認使用狀態，請稍後再試。</span>
+        <span>
+          {status === "maintenance"
+            ? PUBLIC_ENTRY_MAINTENANCE_MESSAGE
+            : "暫時無法確認使用狀態，請稍後再試。"}
+        </span>
         <button onClick={recheck}>重新確認</button>
       </div>
     );

@@ -39,7 +39,10 @@ ORIGIN = "https://public.test:9443"
 def _install_counter_reader(root):
     """Observe only the disposable management fixture's admission keys."""
     path = root / "public-entry/redis-start.sh"
-    script = path.read_text()
+    path.write_text(with_counter_reader(path.read_text()))
+
+
+def with_counter_reader(script):
     marker = "unset password digest\n"
     if script.count(marker) != 1:
         raise AssertionError("fixture Redis startup changed")
@@ -47,10 +50,48 @@ def _install_counter_reader(root):
         "printf 'user fixture-counter-reader on #%s "
         "~plugin-limit-count:v1:/routes/turn:* "
         "~plugin-limit-count:v1:/routes/session-create:* "
-        "-@all +auth +ping +eval +scan +get\\n' "
+        "-@all +auth +ping +eval +scan +get +pexpiretime\\n' "
         '"$digest" >> /tmp/users.acl\n'
     )
-    path.write_text(script.replace(marker, observer + marker))
+    return script.replace(marker, observer + marker)
+
+
+def read_entry_counters(compose):
+    script = """local values = {}
+for _, pattern in ipairs({
+ 'plugin-limit-count:v1:/routes/turn:*',
+ 'plugin-limit-count:v1:/routes/session-create:*'
+}) do
+ local cursor = '0'
+ repeat
+  local page = redis.call('SCAN', cursor, 'MATCH', pattern, 'COUNT', 1000)
+  cursor = page[1]
+  for _, key in ipairs(page[2]) do
+   table.insert(values, {
+    key, redis.call('GET', key), redis.call('PEXPIRETIME', key)
+   })
+  end
+ until cursor == '0'
+end
+return values"""
+    result = compose(
+        "exec",
+        "--no-TTY",
+        "quota-redis",
+        "/bin/sh",
+        "-c",
+        'export REDISCLI_AUTH="$(cat /run/secrets/redis-password)"; '
+        "exec redis-cli --no-auth-warning --user fixture-counter-reader "
+        '--json "$@"',
+        "fixture-read",
+        "EVAL",
+        script,
+        "0",
+    )
+    return {
+        key: (int(value), expiry)
+        for key, value, expiry in json.loads(result.stdout)
+    }
 
 
 @unittest.skipUnless(
@@ -595,40 +636,10 @@ class PublicEntrySessionManagementTests(PublicEntryRuntimeFixture):
         return self.probe(action, account, options)
 
     def counter_snapshot(self):
-        script = """local values = {}
-for _, pattern in ipairs({
- 'plugin-limit-count:v1:/routes/turn:*',
- 'plugin-limit-count:v1:/routes/session-create:*'
-}) do
- local cursor = '0'
- repeat
-  local page = redis.call('SCAN', cursor, 'MATCH', pattern, 'COUNT', 1000)
-  cursor = page[1]
-  for _, key in ipairs(page[2]) do
-   table.insert(values, {key, redis.call('GET', key)})
-  end
- until cursor == '0'
-end
-return values"""
-        result = self.compose(
-            "exec",
-            "--no-TTY",
-            "quota-redis",
-            "/bin/sh",
-            "-c",
-            'export REDISCLI_AUTH="$(cat /run/secrets/redis-password)"; '
-            "exec redis-cli --no-auth-warning --user fixture-counter-reader "
-            '--json "$@"',
-            "fixture-read",
-            "EVAL",
-            script,
-            "0",
-        )
-        return dict(
-            sorted(
-                (key, int(value)) for key, value in json.loads(result.stdout)
-            )
-        )
+        return {
+            key: value
+            for key, (value, _) in read_entry_counters(self.compose).items()
+        }
 
     def assert_disabled_management(self, account):
         status = self.management("session-status", account)

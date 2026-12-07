@@ -881,7 +881,8 @@ public_origin=$(jq -er '.public_origin | strings' "$entry_config") &&
 ```
 
 使用瀏覽器經由同一 HTTPS origin 驗證首頁載入、訪客搜尋、追問及重設，再從兩個來源
-確認各自的配額。若入口啟動或 HTTPS 驗收失敗，先停用外層轉送。
+確認各自的配額。若保留中的模式為 `maintenance`，先驗證首頁與 API 都回維護狀態，
+待事件結束再執行搜尋驗收。若入口啟動或 HTTPS 驗收失敗，先停用外層轉送。
 
 `deployment_failed` 會在清理前把階段、原因代碼、受影響服務、容器狀態、
 發布埠檢查和最近最多五次健康檢查的時間與退出碼寫入私人
@@ -921,6 +922,61 @@ Docker Engine 29 可能不發布只接 internal 網路的入口埠。若入口�
 這個入口運行並用 `switch-gateway` 雙向切換，包含相容的較舊 release。若停機回退至
 同契約的 release，使用支援新 bridge 的 checkout 恢復這份入口封存。回退到不同的
 native 或 mTLS 契約時，依[停機回退順序](#rollback-office-edge-tls)重建相容的入口封存。
+
+<a id="public-entry-modes"></a>
+
+### 公開入口遇到異常流量
+
+在準備入口前，維護者在私人入口設定核准正常與收緊兩組額度。正常組使用既有的
+頂層設定。收緊組在 `tightened_quotas` 內填寫 `quota_per_guest`、
+`quota_per_network`、`quota_global`、`session_limit`、`session_per_network`
+及 `session_global` 六個整數。每項至多等於正常組，至少一項較低。個人、網段及
+全站的比例限制與時間窗沿用原設定。以 `prepare-public-entry` 一併封存，再啟用。
+首次啟用模式時預設為 `normal`。既有 native 入口要加入模式時，安排一次公開入口維護，
+依[保留狀態流程](#retire-legacy-public-entry)
+重新準備入口並沿用原正常額度、視窗、金鑰及 Redis／Anubis 資料。搜尋及建立 session
+繼續使用舊封存的 Redis 計數鍵，既有用量與到期時間會保留。回退到舊封存時也沿用這些鍵。
+
+1. 在產品主機使用現役入口設定（`entry_config`），將模式設為 `tightened`。
+
+   ```sh
+   python3 scripts/depositarai.py public-entry-mode --entry-config "$entry_config" tightened
+   ```
+
+   同一指令最後一個參數用 `status` 可查看現況。從 HTTPS 核對訪客額度與搜尋行為。
+   切換沿用目前 Redis 的額度計數，已送往後端的請求可繼續完成。
+2. 若需要暫停新公開請求，將最後一個參數改為 `maintenance`。經 HTTPS 確認首頁
+   回 HTTP 503 並顯示維護說明，`/api/access` 回 HTTP 503 和
+   `{"error":{"code":"public_entry_maintenance"}}`。`/healthz` 繼續回報後端健康。
+   若無法從外部取得預期回應，依[入口停用步驟](#stop-native-public-entry)
+   先停用外層站台轉送。
+3. 事件緩解後，用 `previous` 回到上一次模式，或指定 `normal` 恢復正常額度。
+   重新驗證 HTTPS、訪客搜尋及額度。新紀錄包含目前模式、前一模式、UTC 時間、
+   變更識別碼與執行程序的真實 UID（`operator_uid`）。同一模式重複執行會回傳原紀錄。
+   若回報 `public_entry_mode_state_unconfirmed`，先停用外層轉送，查詢 `status`，
+   並從入口確認實際回應後再恢復轉送。
+
+模式與變更歷史儲存在入口 state root 下的 `public-entry-mode/`，與版本封存分開。
+重新部署或回退至支援模式的入口時，沿用同一個 state root 和此目錄。若須回退至早期
+入口封存，先停用外層轉送，待支援模式的入口恢復後再驗證並恢復轉送。
+
+維護期間啟動或更新入口時，readiness 從 APISIX 容器的 loopback 檢查首頁和
+JS／CSS，並從入口檢查健康頁、維護首頁及固定的 API 503。
+
+若回報 `public_entry_mode_restore_required`，先停用外層轉送。設定
+`state_root` 為該入口的 state root，並從同一入口的私人備份找回已確認的模式。
+若整個模式目錄遺失，將原目錄放回，或把保有原權限與擁有者的備份目錄還原到同一位置。
+若只有 `current` 遺失，將 `saved_change` 設為已確認的最後變更目錄名稱，
+在原目錄裡重新建立 selector。依遺失項目執行其一。
+
+```sh
+mv -T --no-clobber -- "$mode_backup" "$state_root/public-entry-mode"
+ln -s -- "$saved_change" "$state_root/public-entry-mode/current"
+```
+
+用 `public-entry-mode --entry-config "$entry_config" status` 確認復原的模式。
+若還原的是另一份目錄，以該入口封存重新建立掛載模式目錄的入口容器，再驗證
+HTTPS 回應後恢復轉送。
 
 <a id="first-native-public-entry"></a>
 
