@@ -171,6 +171,7 @@ class CalendarTextTests(unittest.TestCase):
             ("中華民國一百一十一年的澎湖古蹟", "2022"),
             ("民國１１１年的澎湖古蹟", "2022"),
             ("民國元年資料", "1912"),
+            ("民國一年", "1912"),
             ("民國113年2月29日資料", "2024-02-29"),
             ("西元2022年2月1日資料", "2022-02-01"),
             ("西元111年資料", "0111"),
@@ -192,6 +193,7 @@ class CalendarTextTests(unittest.TestCase):
             "一百一十一年古蹟",
             "99年資料",
             "111年度資料",
+            "112 年",
         ):
             with self.subTest(query=query):
                 result = calendar_text(query)
@@ -199,6 +201,15 @@ class CalendarTextTests(unittest.TestCase):
                 self.assertIn("民國", result.message)
                 self.assertIn("西元", result.message)
                 self.assertIsNone(result.exact)
+
+    def test_fiscal_year_does_not_mask_a_separate_short_year(self):
+        result = calendar_text("找上一年度與112 年的河川水質資料")
+        self.assertEqual(result.reason, "ambiguous_era")
+        self.assertIn("「112年」", result.message)
+
+    def test_unrelated_year_wording_keeps_existing_classification(self):
+        self.assertEqual(calendar_text("第一年"), CalendarText("第一年"))
+        self.assertEqual(calendar_text("一年級").reason, "ambiguous_era")
 
     def test_relative_durations_are_not_short_era_years(self):
         for query in (

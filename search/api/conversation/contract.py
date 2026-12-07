@@ -23,7 +23,7 @@ from ..retrieval.schemas import (
     RetrievalResponse,
 )
 from ..shared.schemas import StrictModel
-from .calendar import stated_civil_periods
+from .calendar import fiscal_year_offset, stated_civil_periods
 from .time import RelativeTime, literal_spec, relative_literals
 
 
@@ -815,6 +815,18 @@ def model_plan_schema(
             "minimum": low,
             "maximum": high,
         }
+        alternatives.append(variant)
+    next_fiscal_year = [
+        text for text in relative_texts if fiscal_year_offset(text) == 1
+    ]
+    if next_fiscal_year:
+        variant = copy.deepcopy(relative)
+        variant["properties"].update(
+            mode={"type": "string", "enum": ["calendar"]},
+            unit={"type": "string", "enum": ["year"]},
+            value={"type": "integer", "minimum": 1, "maximum": 1},
+            text={"type": "string", "enum": next_fiscal_year},
+        )
         alternatives.append(variant)
     definitions["RelativeTime"] = {"anyOf": alternatives}
     branches = []

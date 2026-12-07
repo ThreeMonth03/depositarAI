@@ -26,6 +26,20 @@ _DATE = re.compile(
     re.IGNORECASE,
 )
 _SHORT_YEAR = re.compile(rf"(?P<number>{_NUMBER})\s*年")
+_FISCAL_YEAR_OFFSETS = {
+    "上一年度": -1,
+    "上年度": -1,
+    "去年度": -1,
+    "前一年度": -1,
+    "本年度": 0,
+    "今年度": 0,
+    "下一年度": 1,
+    "下年度": 1,
+}
+FISCAL_YEAR = re.compile(
+    "|".join(r"\s*".join(text) for text in _FISCAL_YEAR_OFFSETS)
+)
+_TITLE = re.compile(r"《[^》]+》|〈[^〉]+〉")
 _LUNAR = r"(?:農曆|农历|陰曆|阴历|舊曆|旧历|lunar(?:\s+calendar)?)"
 _NUMERIC_DATE = r"[0-9]{4}(?:[-/][0-9]{1,2}){1,2}"
 _LUNAR_DATE = re.compile(
@@ -68,7 +82,7 @@ _START_WORDS = re.compile(
 )
 _TIME_WORDS = re.compile(
     rf"{_NUMBER}\s*(?:個|个)?\s*[月季週周天]|{_NUMBER}\s*[日號号]"
-    r"|元旦|年初|年[底末]|上半年|下半年|上一?年[度份]"
+    rf"|元旦|年初|年[底末]|上半年|下半年|上一?年份|{FISCAL_YEAR.pattern}"
     r"|(?:農曆|农历|陰曆|阴历)\s*(?:正月|區間|区间|期間|期间)"
     r"|(?:取消|移除|清除|不限|不限制)\s*(?:時間|时间|日期|年份|期間|期间)"
     r"|(?:時間|时间|日期|年份|期間|期间)\s*(?:不限|不限制)"
@@ -77,7 +91,7 @@ _TIME_WORDS = re.compile(
     r"(?:first|second|third|fourth|last|this|next) quarter)\b",
     re.IGNORECASE,
 )
-_YEAR_PART = re.compile(
+YEAR_PART = re.compile(
     r"\s*(?:第?\s*(?P<quarter>[1-4一二三四])\s*季|(?P<half>[上下])半年)"
 )
 _YEAR_TEXT = rf"(?:(?:{_ROC}|{_CE})\s*)?{_NUMBER}\s*年"
@@ -123,6 +137,21 @@ def number(value):
     return total + (digit or 0)
 
 
+def fiscal_year_offset(text):
+    """Return the calendar-year offset of a whole fiscal-year phrase."""
+    return _FISCAL_YEAR_OFFSETS.get("".join(text.split()))
+
+
+def without_titled_fiscal_years(query):
+    """Mask fiscal years in titles for cue detection while preserving spans."""
+    return _TITLE.sub(
+        lambda title: FISCAL_YEAR.sub(
+            lambda year: " " * len(year[0]), title[0]
+        ),
+        query,
+    )
+
+
 @dataclass(frozen=True)
 class CalendarText:
     query: str
@@ -159,10 +188,9 @@ def _civil_matches(query):
 
 
 def _short_year_clarification(query, matches):
+    covered = [*matches, *FISCAL_YEAR.finditer(query)]
     for match in _SHORT_YEAR.finditer(query):
-        if any(
-            start.start() <= match.start() < start.end() for start in matches
-        ):
+        if any(span.start() <= match.start() < span.end() for span in covered):
             continue
         if match["number"] in {"百", "千", "一百", "一千"} and re.match(
             r"(?:古蹟|古迹|歷史|历史|老|樹|树|傳統|传统)", query[match.end() :]
@@ -302,7 +330,10 @@ def stated_years(query):
 
 def time_wording(query):
     """Whether the latest text supplies literal or calendar time wording."""
-    return bool(stated_years(query) or _TIME_WORDS.search(query))
+    return bool(
+        stated_years(query)
+        or _TIME_WORDS.search(without_titled_fiscal_years(query))
+    )
 
 
 def _civil_period(query, match, year):
@@ -314,7 +345,7 @@ def _civil_period(query, match, year):
             if match[part]:
                 value += f"-{number(match[part]):02d}"
     start, end, precision = date_bounds(value)
-    part = _YEAR_PART.match(query, match.end())
+    part = YEAR_PART.match(query, match.end())
     if precision != "year" or part is None:
         return start, end
     if part["quarter"]:

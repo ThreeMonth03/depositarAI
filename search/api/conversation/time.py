@@ -14,7 +14,14 @@ from pydantic import Field, field_validator, model_validator
 
 from search.planning.clock import normalize_context
 from search.planning.contract import checked_query
-from .calendar import number
+from .calendar import (
+    FISCAL_YEAR,
+    YEAR_PART,
+    fiscal_year_offset,
+    number,
+    stated_civil_periods,
+    without_titled_fiscal_years,
+)
 from ..shared.schemas import StrictModel
 
 
@@ -35,7 +42,9 @@ class RelativeTime(StrictModel):
         if self.mode == "rolling" and self.value < 1:
             raise ValueError("rolling duration must be positive")
         if self.mode == "calendar" and self.value > 0:
-            raise ValueError("future periods are not supported")
+            offset = fiscal_year_offset(self.text)
+            if (self.unit, self.value) != ("year", offset):
+                raise ValueError("unsupported future period")
         if self.mode == "to_date" and self.value != 0:
             raise ValueError("to-date starts in the current period")
         return self
@@ -96,6 +105,12 @@ _TO_DATE = re.compile(
     ),
     re.IGNORECASE,
 )
+_FISCAL_YEAR_QUALIFIER = re.compile(
+    rf"\s*(?:的\s*)?(?:[（(]\s*)?(?:{YEAR_PART.pattern}|"
+    rf"Q(?P<quarter_code>[1-4])(?![A-Za-z0-9_])|{_N}\s*月|截至|迄今)",
+    re.IGNORECASE,
+)
+_CURRENT_FISCAL_YEAR = re.compile(r"本\s*年\s*度")
 _UNITS = {
     "年": "year",
     "月": "month",
@@ -128,27 +143,54 @@ def literal_spec(text):
             else "week"
         )
         return "to_date", unit, 0
+    offset = fiscal_year_offset(text)
+    if offset is not None:
+        return "calendar", "year", offset
     pair = _NAMED.get(text.lower())
     if pair:
         return "calendar", *pair
     raise ValueError("unsupported relative phrase")
 
 
-def relative_literals(query):
-    """Detect supported temporal cues, never
-    infer a search topic or interval.
-    """
+def _relative_matches(query):
     # Longest spans own their substrings: 今年截至今天 is not independent
     # 今年 + 今天.
+    cue_text = without_titled_fiscal_years(query)
     spans = []
-    for pattern in (_TO_DATE, _ROLLING, _NAMED_RE):
-        for match in pattern.finditer(query):
+    for pattern in (_TO_DATE, _ROLLING, FISCAL_YEAR, _NAMED_RE):
+        for match in pattern.finditer(cue_text):
             if not any(
-                start < match.end() and match.start() < end
-                for start, end, _ in spans
+                span.start() < match.end() and match.start() < span.end()
+                for span in spans
             ):
-                spans.append((match.start(), match.end(), match[0]))
-    return [text for _, _, text in sorted(spans)]
+                spans.append(match)
+    # A standalone 本年度 quarter uses the existing civil-interval planner.
+    # Keep the cue in compounds so another relative period cannot replace it.
+    if len(spans) == 1 and _CURRENT_FISCAL_YEAR.fullmatch(spans[0][0]):
+        suffix = _FISCAL_YEAR_QUALIFIER.match(query, spans[0].end())
+        if suffix and (suffix["quarter"] or suffix["quarter_code"]):
+            return []
+    return sorted(spans, key=lambda match: match.start())
+
+
+def relative_literals(query):
+    """Return the temporal spans that use the relative-time planner."""
+    return [match[0] for match in _relative_matches(query)]
+
+
+def _fiscal_year_conflict(query, match):
+    return FISCAL_YEAR.fullmatch(match[0]) is not None and bool(
+        _FISCAL_YEAR_QUALIFIER.match(query, match.end())
+        or stated_civil_periods(query)
+    )
+
+
+def fiscal_year_requires_range(query):
+    """Detect unsupported fiscal-year restrictions before model planning."""
+    return bool(FISCAL_YEAR.search(query)) and any(
+        _fiscal_year_conflict(query, match)
+        for match in _relative_matches(query)
+    )
 
 
 def durations(query):
@@ -184,22 +226,24 @@ def resolve_relative(spec, context, query):
     """Anchor exclusively to the validated
     caller clock; never wall-clock fallback.
     """
-    if spec.text not in query or literal_spec(spec.text) != (
+    if literal_spec(spec.text) != (
         spec.mode,
         spec.unit,
         spec.value,
     ):
         raise ValueError("relative expression differs from user's literal")
-    literals = relative_literals(query)
-    if literals != [spec.text]:
+    matches = _relative_matches(query)
+    if len(matches) != 1 or matches[0][0] != spec.text:
         # Do not select one date out of a comparison/range/compound request.
         raise ValueError("relative selection incomplete or ambiguous")
-    tail = query[query.index(spec.text) + len(spec.text) :]
+    match = matches[0]
     if re.match(
         r"\s*(?:半|多|左右|以前|以後|以后|之前|之後|之后|以上|以下|起|至|到)",
-        tail,
+        query[match.end() :],
     ):
         raise ValueError("relative duration has an unsupported qualifier")
+    if _fiscal_year_conflict(query, match):
+        raise ValueError("fiscal-year subperiod or compound requires a range")
     clock = normalize_context(context)
     if clock is None:
         raise ValueError("relative date requires reference clock")
@@ -229,7 +273,7 @@ def resolve_relative(spec, context, query):
 RELATIVE_POLICY = (
     "\n"
     "RELATIVE DATES: Never calculate or output absolute start/end dates for "
-    "them.\n"
+    "the typed periods below.\n"
     "Select a literal phrase from the LATEST query and output this typed "
     "object:\n"
     '{"kind":"relative","mode":"rolling|calendar|to_date",'
@@ -243,6 +287,16 @@ RELATIVE_POLICY = (
     "its unit.\n"
     "calendar: 去年/last year -> unit=year,value=-1; 今年/this year -> "
     "value=0.\n"
+    "Taiwan fiscal years use Jan 1 to Dec 31: 上一年度/上年度/去年度/前一年度 "
+    "-> year,-1; 本年度/今年度 -> year,0; 下一年度/下年度 -> year,1.\n"
+    "Use the full literal including 年度 for a whole-year request. Treat "
+    "fiscal-year words inside 《…》 or 〈…〉 as title text. Quotation marks "
+    'such as 「…」, 『…』, or "…" can emphasize a fiscal-year condition. '
+    "Keep that condition and use the literal without the quotes.\n"
+    "For a standalone 本年度 quarter, use the existing {start,end} form for "
+    "that quarter in the verified reference year. For other fiscal-year "
+    "subperiods or fiscal years combined with civil dates, ask for an "
+    "explicit date range.\n"
     "前年 -> year,-2. 上個月/last month -> month,-1; 本月 -> month,0.\n"
     "上週/last week -> week,-1; 本週 -> week,0. 今天/today -> day,0; 昨天 -> "
     "day,-1.\n"
@@ -255,8 +309,8 @@ RELATIVE_POLICY = (
     "month-end days.\n"
     "Rolling N days/weeks include today: N days or 7*N days total. Both "
     "endpoints inclusive.\n"
-    "Without reference clock, vague recency, relative future dates (明年, "
-    "next month),\n"
+    "Without reference clock, vague recency, unsupported relative future "
+    "dates (明年, next month),\n"
     "compound relative constraints,\n"
     "or wording not supported above: clarify/ambiguous_time; do not guess "
     "dates.\n"
@@ -264,6 +318,5 @@ RELATIVE_POLICY = (
     "lunar periods.\n"
     "An ordinary follow-up (e.g. CSV) uses time=keep; do not recalculate old "
     "relative dates.\n"
-    "Only absolute civil dates use {start,end}. Never fabricate a relative "
-    "phrase not supplied.\n"
+    "Never fabricate a relative phrase not supplied.\n"
 )
