@@ -51,10 +51,6 @@ OUTAGE = (
 )
 # The step whose gateway outage lasts seconds on the beside path.
 SWITCH = "switch-gateway"
-# A resource profile of the routed catalog would be lost or replaced; the
-# selection the routed catalog was staged with is not recorded, so a person
-# checks it.
-PROFILE_FIELD = "resource_context"
 # Outcomes after which an earlier failure no longer needs attention.
 HEALTHY = frozenset({"refreshed", "unchanged"})
 FAILURE_FIELDS = (
@@ -146,12 +142,16 @@ def sync_pause(facts):
     return next((reason for passed, reason in checks if not passed), None)
 
 
-def review(diff, max_missing, max_changed):
+def review(diff, max_missing, max_changed, *, explicit_profiles=False):
     """Decide what a sync diff against the routed bundle allows.
 
     Missing datasets come first: a source outage that hides datasets must
     not withdraw them from search. Sync's own anomaly for a doubled count
     always pauses.
+
+    With automatic carry-forward, profile losses are part of the document
+    diff and count toward the same limit as other changes. Explicit profile
+    selections still pause for review when they alter existing context.
 
     :return: ``(status, reason, counts)``; ``status`` is ``changed``,
         ``unchanged`` or ``paused`` and ``reason`` names a pause.
@@ -168,8 +168,10 @@ def review(diff, max_missing, max_changed):
             "refresh_count_anomaly",
         ),
         (
-            not any(
-                PROFILE_FIELD in item["fields"] for item in diff["changed"]
+            not explicit_profiles
+            or not any(
+                "resource_context" in item["fields"]
+                for item in diff["changed"]
             ),
             "refresh_profiles_changed",
         ),

@@ -44,7 +44,12 @@ def withdrawals(settings):
         reader = _readers.get(root)
         if reader is None:
             reader = _readers[root] = eligibility.Reader(root)
-        return reader.current()
+        try:
+            return reader.current()
+        except OSError:
+            raise eligibility.EligibilityError(
+                "eligibility_unavailable"
+            ) from None
 
 
 def clear():

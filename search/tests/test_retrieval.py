@@ -6,6 +6,7 @@ import dataclasses
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
+import time
 from unittest.mock import patch
 
 from search.api.retrieval.engine import RetrievalEngine, ranking_calls
@@ -17,6 +18,7 @@ from search.api.retrieval.schemas import (
     RetrievalResponse,
 )
 from search.api.retrieval.worker import RetrievalBackend, run as worker_run
+from search.api.shared.admission import ScoreSession
 from search.api.shared.backend import (
     BackendBusy,
     BackendFailure,
@@ -40,6 +42,7 @@ from search.tests.fixtures import (
 )
 
 CSV = {"formats": {"include": ["CSV"]}}
+SESSION = ScoreSession("d" * 64, int(time.time() * 1000) + 600_000)
 
 
 class ConditionSchemaTests(unittest.IsolatedAsyncioTestCase):
@@ -110,7 +113,7 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
 
     async def search(self, **request):
         result = await self.engine.search(
-            RetrievalRequest(query="氣候", **request), "test"
+            RetrievalRequest(query="氣候", **request), "test", SESSION
         )
         RetrievalResponse.model_validate(result)
         return result
@@ -303,7 +306,8 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(payload["query"], "CSV 氣候")
         self.assertEqual(len(payload["passages"]), 3)
         self.assertIn("第 1 個氣候資料集", payload["passages"][0])
-        self.assertEqual(timeout, REQUEST_DEADLINE_S)
+        self.assertGreater(timeout, 0)
+        self.assertLessEqual(timeout, REQUEST_DEADLINE_S)
         self.assertEqual(result["candidate_count"], 3)
         self.assertEqual(result["cards"][0]["dataset_id"], IDS[2])
         self.assertEqual(len(result["cards"]), 1)
@@ -387,11 +391,12 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
     async def test_all_calls_of_a_ranking_share_one_deadline(self):
         # 40 rows take two calls; a slow first call leaves the second less
         # time, and none when the deadline has passed.
-        for seconds, timeouts, status in (
-            (5.0, [REQUEST_DEADLINE_S, REQUEST_DEADLINE_S - 5.0], "applied"),
-            (REQUEST_DEADLINE_S, [REQUEST_DEADLINE_S], "fallback"),
+        for durations, timeouts, status in (
+            ((5.0, 1.0), [REQUEST_DEADLINE_S, 3.0], "applied"),
+            ((5.0, 3.0), [REQUEST_DEADLINE_S, 3.0], "fallback"),
+            ((REQUEST_DEADLINE_S,), [REQUEST_DEADLINE_S], "fallback"),
         ):
-            with self.subTest(seconds=seconds):
+            with self.subTest(durations=durations):
                 self.backend = RetrievalFixture()
                 self.engine = RetrievalEngine(
                     self.backend,
@@ -399,12 +404,12 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
                 )
                 ids = self.fused_pool(45, {})
                 pooled = self.backend.call
-                clock = [0.0]
+                clock, delays = [0.0], iter(durations)
 
                 async def call(operation, payload, timeout):
                     value = await pooled(operation, payload, timeout)
                     if operation == "rerank":
-                        clock[0] += seconds
+                        clock[0] += next(delays)
                     return value
 
                 self.backend.call = call
@@ -518,6 +523,7 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
         # Chinese rows under its Chinese text, which they match better.
         for query in ("coral reef", "サンゴ礁", "coral reef 調查"):
             with self.subTest(query=query):
+                self.engine = RetrievalEngine(self.backend, self.settings)
                 self.mixed_scripts(
                     {query: [-1.0, -3.0], "珊瑚礁": [2.0, -5.0]}, query
                 )
@@ -636,6 +642,215 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(["rerank_unavailable"], result["warnings"])
         self.assertIsNone(result["relevant_count"])
 
+    async def test_cached_rank_depends_on_exact_input_and_identity(self):
+        self.backend.rerank = rank_scores([2.0])
+
+        async def ranked(query="氣候"):
+            self.backend.calls.clear()
+            result = await self.engine.search(
+                RetrievalRequest(query=query), "test", SESSION
+            )
+            self.assertEqual("applied", result["rerank_status"])
+            self.assertEqual(1, result["relevant_count"])
+            return self.rerank_calls()
+
+        self.backend.retrieval = report("氣候", count=1)
+        self.assertEqual([("氣候", 1)], await ranked())
+        self.assertEqual([], await ranked())
+        with patch(
+            "search.api.retrieval.engine.runtime_request_policy_sha256",
+            return_value="e" * 64,
+        ):
+            self.assertEqual([("氣候", 1)], await ranked())
+            self.assertEqual([], await ranked())
+        with patch(
+            "search.api.retrieval.engine.runtime_request_policy_sha256",
+            return_value=None,
+        ):
+            self.assertEqual([("氣候", 1)], await ranked())
+            self.assertEqual([("氣候", 1)], await ranked())
+        self.backend.retrieval = report("海洋", count=1)
+        self.assertEqual([("海洋", 1)], await ranked("海洋"))
+
+        self.backend.retrieval = report("氣候", count=1)
+        self.backend.retrieval["results"][0]["notes"] += " 新說明。"
+        self.assertEqual([("氣候", 1)], await ranked())
+        with patch("search.api.retrieval.engine.MODEL_REVISION", "other"):
+            self.assertEqual([("氣候", 1)], await ranked())
+
+        self.engine.settings = dataclasses.replace(
+            self.settings, manifest_sha256="c" * 64
+        )
+        self.backend.retrieval["manifest_sha256"] = "c" * 64
+        self.assertEqual([("氣候", 1)], await ranked())
+        self.assertEqual([], await ranked())
+
+    async def test_cached_scores_evict_the_least_recently_used(self):
+        self.backend.rerank = rank_scores([0.0])
+        with patch(
+            "search.api.retrieval.engine.RERANK_SCORE_CACHE_SIZE",
+            2,
+            create=True,
+        ):
+            for query, session, expected in (
+                ("氣候", SESSION, [("氣候", 1)]),
+                (
+                    "海洋",
+                    dataclasses.replace(SESSION, key="e" * 64),
+                    [("海洋", 1)],
+                ),
+                ("氣候", SESSION, []),
+                (
+                    "環境",
+                    dataclasses.replace(SESSION, key="f" * 64),
+                    [("環境", 1)],
+                ),
+                ("氣候", SESSION, []),
+                (
+                    "海洋",
+                    dataclasses.replace(SESSION, key="e" * 64),
+                    [("海洋", 1)],
+                ),
+            ):
+                self.backend.retrieval = report(query, count=1)
+                self.backend.calls.clear()
+                result = await self.engine.search(
+                    RetrievalRequest(query=query), "test", session
+                )
+                self.assertEqual(1, result["relevant_count"])
+                self.assertEqual(expected, self.rerank_calls())
+
+    async def test_expiry_removes_only_the_expired_sessions_scores(self):
+        self.backend.retrieval = report("氣候", count=1)
+        self.backend.rerank = rank_scores([2.0])
+        await self.search()
+        expires = ScoreSession("a" * 64, int(time.time() * 1000) + 500)
+        request = RetrievalRequest(query="氣候")
+        await self.engine.search(request, "test", expires)
+        self.assertEqual(
+            {SESSION.key, expires.key},
+            {key[0] for key in self.engine.score_cache},
+        )
+        await asyncio.sleep(max(0, expires.seconds_left()) + 0.05)
+        self.assertEqual(
+            {SESSION.key}, {key[0] for key in self.engine.score_cache}
+        )
+
+    async def test_reset_prevents_a_late_ranking_from_repopulating_scores(
+        self,
+    ):
+        self.backend.retrieval = report("氣候", count=1)
+        self.backend.rerank = rank_scores([2.0])
+        await self.search()
+        self.assertTrue(self.engine.score_cache)
+        self.backend.retrieval["results"][0]["notes"] += " New description."
+        original = self.backend.call
+
+        async def call(operation, payload, timeout):
+            if operation == "rerank":
+                self.engine.forget_scores(SESSION)
+            return await original(operation, payload, timeout)
+
+        self.backend.call = call
+        ranked = await self.search()
+        self.assertEqual("applied", ranked["rerank_status"])
+        self.assertEqual({}, self.engine.score_cache)
+
+    async def test_uncached_complete_ranking_has_the_full_eight_seconds(self):
+        self.backend.retrieval = report("氣候", count=1)
+        self.backend.rerank = rank_scores([2.0])
+        await self.search()
+        self.backend.retrieval = report("氣候", count=2)
+        self.backend.retrieval["results"][0]["notes"] += " New description."
+        self.backend.rerank = rank_scores([1.0, 2.0])
+        self.backend.calls.clear()
+        clock, original = [0.0], self.backend.call
+
+        async def call(operation, payload, timeout):
+            if operation == "rerank_capabilities":
+                clock[0] += 0.2
+            if operation == "rerank":
+                clock[0] += min(7.9, timeout)
+                if timeout < 7.9:
+                    raise BackendTimeout("fake reranker stalled")
+            return await original(operation, payload, timeout)
+
+        self.backend.call = call
+        with patch(
+            "search.api.retrieval.engine.time",
+            SimpleNamespace(monotonic=lambda: clock[0]),
+        ):
+            result = await self.search()
+        self.assertEqual("applied", result["rerank_status"])
+        self.assertEqual([], result["warnings"])
+        self.assertEqual([("氣候", 2)], self.rerank_calls())
+        self.assertEqual(7900, result["timing_ms"]["rerank"])
+        self.assertEqual(
+            IDS[:2][::-1], [c["dataset_id"] for c in result["cards"]]
+        )
+
+    async def test_order_only_sorter_uses_one_full_call_under_the_deadline(
+        self,
+    ):
+        self.backend.retrieval = report("氣候", count=1)
+        self.backend.rerank = {"order": [0], "model_revision": MODEL_REVISION}
+        await self.search()
+        self.backend.retrieval = report("氣候", count=2)
+        self.backend.calls.clear()
+        clock, original = [0.0], self.backend.call
+
+        async def call(operation, payload, timeout):
+            if operation == "rerank":
+                clock[0] += min(4.25, timeout)
+                if timeout < 4.25:
+                    raise BackendTimeout("fake reranker stalled")
+                self.backend.rerank = {
+                    "model_revision": MODEL_REVISION,
+                    "order": list(reversed(range(len(payload["passages"])))),
+                }
+            return await original(operation, payload, timeout)
+
+        self.backend.call = call
+        with patch(
+            "search.api.retrieval.engine.time",
+            SimpleNamespace(monotonic=lambda: clock[0]),
+        ):
+            result = await self.search()
+        self.assertEqual([("氣候", 2)], self.rerank_calls())
+        self.assertEqual(
+            [8.0],
+            [
+                timeout
+                for op, _, timeout in self.backend.calls
+                if op == "rerank"
+            ],
+        )
+        self.assertEqual("applied", result["rerank_status"])
+        self.assertEqual(
+            IDS[:2][::-1], [c["dataset_id"] for c in result["cards"]]
+        )
+        self.assertIsNone(result["relevant_count"])
+
+    async def test_failed_turn_does_not_keep_scores_from_earlier_groups(self):
+        request = RetrievalRequest(query="coral reef", query_zh="珊瑚礁")
+        self.mixed_scripts({"coral reef": [2, 1], "珊瑚礁": [0]})
+        result = await self.engine.search(request, "test", SESSION)
+        self.assertEqual(["rerank_unavailable"], result["warnings"])
+
+        self.mixed_scripts({"coral reef": [2, 1], "珊瑚礁": [0, -3]})
+        result = await self.engine.search(request, "test", SESSION)
+        self.assertEqual(
+            [("coral reef", 2), ("珊瑚礁", 2)], self.rerank_calls()
+        )
+        self.assertEqual("applied", result["rerank_status"])
+        self.assertEqual(3, result["relevant_count"])
+
+        self.backend.calls.clear()
+        repeated = await self.engine.search(request, "test", SESSION)
+        self.assertEqual([], self.rerank_calls())
+        self.assertEqual(result["cards"], repeated["cards"])
+        self.assertEqual(result["relevant_count"], repeated["relevant_count"])
+
     async def test_empty_results_do_not_call_reranker_or_pad_cards(self):
         self.backend.retrieval = report("氣候", count=0)
         result = await self.search()
@@ -703,6 +918,7 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["cards"], [])
 
     async def test_unknowns_and_prefilter_disagreement_fail_closed(self):
+        self.backend.rerank = rank_scores([1.0] * 5)
         self.backend.states = dict.fromkeys(self.backend.states, "unknown")
         result = await self.search(conditions=CSV)
         self.assertEqual(len(result["cards"]), 5)
@@ -800,7 +1016,12 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
         self.backend.call = call
         for target, value in (
             ("time", SimpleNamespace(monotonic=lambda: clock[0])),
-            ("asyncio", SimpleNamespace(sleep=sleep)),
+            (
+                "asyncio",
+                SimpleNamespace(
+                    sleep=sleep, get_running_loop=asyncio.get_running_loop
+                ),
+            ),
         ):
             patcher = patch("search.api.retrieval.engine." + target, value)
             patcher.start()

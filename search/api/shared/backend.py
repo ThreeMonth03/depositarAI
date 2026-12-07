@@ -10,6 +10,9 @@ the same byte limit. Exception text never leaves the adapter.
 import asyncio
 import json
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import ContextVar
+from threading import Event
+import time
 
 from search.serialization import strict_json
 
@@ -21,6 +24,8 @@ MAX_WORKER_BYTES = 4 * 1024 * 1024
 # also absorbs calls that outlived their deadline. Container PID limits count
 # threads, so keep it small and fixed.
 MAX_WORKER_THREADS = 8
+RETRIEVAL_TIMEOUT_S = 25
+current_deadline = ContextVar("backend_deadline", default=None)
 
 
 class BackendFailure(RuntimeError):
@@ -33,6 +38,31 @@ class BackendTimeout(BackendFailure):
 
 class BackendBusy(BackendFailure):
     """A shared service was occupied and refused before doing any work."""
+
+
+class CallDeadline:
+    """Carry one backend call's deadline and cancellation across threads."""
+
+    def __init__(self, timeout):
+        self.expires = time.monotonic() + timeout
+        self.stopped = Event()
+
+    def seconds_left(self):
+        return self.expires - time.monotonic()
+
+    def remaining(self):
+        remaining = self.seconds_left()
+        if self.stopped.is_set() or remaining <= 0:
+            raise BackendTimeout("backend deadline exceeded")
+        return remaining
+
+    def run(self, operation, *args):
+        token = current_deadline.set(self)
+        try:
+            self.remaining()
+            return operation(*args)
+        finally:
+            current_deadline.reset(token)
 
 
 def _bounded(value):
@@ -72,12 +102,17 @@ class LocalBackend:
         except (TypeError, ValueError):
             raise BackendFailure("invalid backend request") from None
         loop = asyncio.get_running_loop()
+        deadline = CallDeadline(timeout)
         future = loop.run_in_executor(
-            self._executor, self._exchange, operation, encoded
+            self._executor, deadline.run, self._exchange, operation, encoded
         )
         try:
-            return await asyncio.wait_for(future, timeout=timeout)
+            return await asyncio.wait_for(
+                future, timeout=deadline.seconds_left()
+            )
         except asyncio.TimeoutError:
             # The thread finishes on its own bounded transport deadlines;
             # its late result is discarded.
             raise BackendTimeout("backend deadline exceeded") from None
+        finally:
+            deadline.stopped.set()

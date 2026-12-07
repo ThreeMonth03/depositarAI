@@ -990,7 +990,9 @@ class ConversationEngine:
             self.translations.popitem(last=False)
         return value
 
-    async def turn(self, request, request_id, client=None, network=None):
+    async def turn(
+        self, request, request_id, client=None, network=None, session=None
+    ):
         """Plan and search one turn, or search plainly when the line is full
         or the planner gives no readable plan.
 
@@ -1013,11 +1015,11 @@ class ConversationEngine:
                 revision=self.settings.revision,
             )
         return await self._search_turn(
-            request, request_id, client, network, arrived
+            request, request_id, client, network, arrived, session
         )
 
     async def _search_turn(
-        self, request, request_id, client, network, arrived
+        self, request, request_id, client, network, arrived, session
     ):
         deadline = asyncio.get_running_loop().time() + TURN_DEADLINE_S
         async with AsyncExitStack() as admitted:
@@ -1128,7 +1130,9 @@ class ConversationEngine:
                         ),
                     )
                     stage = "retrieval_pipeline"
-                    result = await self.search.search(query, request_id)
+                    result = await self.search.search(
+                        query, request_id, session
+                    )
                     result["context_used"] = normalize_context(
                         request.context.model_dump()
                         if request.context

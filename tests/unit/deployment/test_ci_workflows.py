@@ -126,6 +126,100 @@ class WorkflowSyntaxTests(unittest.TestCase):
         )
         self.assertNotEqual(0, result.returncode)
 
+    def test_pr_catalog_summary_reports_only_changed_recipe_inputs(self):
+        ci = (ROOT / ".github/workflows/ci.yml").read_text()
+        source = SourcePackageWorkflowTests.jobs(ci)["core-source"]
+        advisory = next(
+            block
+            for block in source.split("      - name: ")
+            if block.startswith("Report catalog recipe changes\n")
+        )
+        self.assertIn("if: github.event_name == 'pull_request'", advisory)
+        self.assertIn("github.event.pull_request.base.sha", advisory)
+        self.assertIn("CI_HEAD_SHA: ${{ github.sha }}", advisory)
+        (command,) = literal_run_blocks(textwrap.indent(advisory, " " * 8))
+        with tempfile.TemporaryDirectory(prefix="catalog-ci-summary-") as raw:
+            self.check_catalog_summary(Path(raw), command)
+
+    def check_catalog_summary(self, root, command):
+        def git(*args):
+            return subprocess.check_output(
+                [
+                    "git",
+                    "-c",
+                    "user.name=Fixture",
+                    "-c",
+                    "user.email=fixture@example.test",
+                    *args,
+                ],
+                cwd=root,
+                text=True,
+                stderr=subprocess.PIPE,
+                timeout=10,
+            ).strip()
+
+        git("init", "--quiet", "-b", "main")
+        recipe = root / "search/operations/catalog/backend.py"
+        recipe.parent.mkdir(parents=True)
+        recipe.write_text(
+            'STAGED_FILES = ("staged.sh",)\n'
+            'BUILD_FILES = ("Dockerfile",)\n'
+            'DATA_FILES = ("removed.py", "data.py")\n'
+        )
+        paths = ("staged.sh", "Dockerfile", "removed.py", "data.py", "app.py")
+        for path in paths:
+            (root / path).write_bytes(b"base\n")
+        git("add", ".")
+        git("commit", "--quiet", "-m", "Base")
+        base = git("rev-parse", "HEAD")
+        git("checkout", "--quiet", "-b", "fixture-pr")
+        recipe.write_text(
+            'STAGED_FILES = ("staged.sh",)\n'
+            'BUILD_FILES = ("Dockerfile",)\n'
+            'DATA_FILES = ("data.py",)\n'
+        )
+        (root / "removed.py").unlink()
+        for path in ("staged.sh", "Dockerfile", "app.py"):
+            (root / path).write_bytes(b"changed\n")
+        git("add", "-A")
+        git("commit", "--quiet", "-m", "PR recipe and app changes")
+        head = git("rev-parse", "HEAD")
+        script = Path("scripts/ci/catalog-summary.py")
+        (root / script).parent.mkdir(parents=True)
+        (root / script).write_bytes((ROOT / script).read_bytes())
+        summary = root / "job-summary.md"
+        values = dict(os.environ, CI_BASE_SHA=base, CI_HEAD_SHA=head)
+        values["GITHUB_STEP_SUMMARY"] = str(summary)
+
+        def run_summary():
+            summary.write_text("")
+            result = subprocess.run(
+                ["bash", "-c", command],
+                cwd=root,
+                env=values,
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=True,
+            )
+            self.assertEqual("", result.stdout)
+            self.assertEqual("", result.stderr)
+            return summary.read_text()
+
+        report = run_summary()
+        self.assertIn("Deployment requires a catalog rebuild.", report)
+        self.assertEqual(
+            ["Dockerfile", "removed.py", "staged.sh"],
+            re.findall(r"(?m)^- `([^`]+)`$", report),
+        )
+        values["CI_BASE_SHA"] = head
+        self.assertEqual("", run_summary())
+        (root / script).unlink()
+        self.assertEqual(
+            "Catalog recipe changes could not be determined.\n",
+            run_summary(),
+        )
+
     def test_compose_jobs_and_source_package_share_the_pinned_installer(
         self,
     ) -> None:

@@ -144,6 +144,10 @@ if role != "catalog-admin":
 for name in roles[role]:
     importlib.import_module(name)
 
+if role == "conversation":
+    from search.request_policy import runtime_request_policy_sha256
+    assert runtime_request_policy_sha256(Path(package_root)), "unverified request policy"
+
 if role in {"conversation", "web"}:
     installed = {distribution.metadata["Name"].lower() for distribution in distributions()}
     assert {"django", "djangorestframework", "adrf", "asgiref"} <= installed

@@ -26,17 +26,23 @@ def default_runner(repo_root):
     }
 
     def execute(argv, *, timeout):
-        return subprocess.run(
+        # Git outputs source blobs. Decode them without universal newlines.
+        git = argv[0] == "git"
+        result = subprocess.run(
             argv,
             cwd=repo_root,
             env=environment,
             timeout=timeout,
             check=False,
-            text=True,
+            text=not git,
             capture_output=True,
             stdin=subprocess.DEVNULL,
             umask=0o077,
         )
+        if git:
+            result.stdout = result.stdout.decode("utf-8")
+            result.stderr = result.stderr.decode("utf-8", errors="replace")
+        return result
 
     return execute
 

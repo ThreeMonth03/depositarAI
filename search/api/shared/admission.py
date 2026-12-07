@@ -2,6 +2,7 @@
 
 import asyncio
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 import math
 import time
 
@@ -26,8 +27,22 @@ DIRECT_CLIENT = ""
 # entrance reports under the same network header name.
 CLIENT_HEADER = "X-Depositar-Client"
 NETWORK_HEADER = "X-Depositar-Client-Network"
+SESSION_HEADER = "X-Depositar-Session"
+SESSION_EXPIRY_HEADER = "X-Depositar-Session-Expiry"
+SESSION_TTL_SECONDS = 1800
 # Bounds of the Retry-After hint, in seconds.
 RETRY_AFTER_SECONDS = (2, 30)
+
+
+@dataclass(frozen=True)
+class ScoreSession:
+    """A verified conversation key and its absolute Unix expiry in ms."""
+
+    key: str
+    expires_at_ms: int
+
+    def seconds_left(self) -> float:
+        return self.expires_at_ms / 1000 - time.time()
 
 
 class Busy(RuntimeError):

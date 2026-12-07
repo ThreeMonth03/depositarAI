@@ -9,7 +9,7 @@ import shutil
 import tempfile
 import unittest
 
-from search.operations.deployment.candidate import policy
+from search import request_policy as policy
 
 
 ROOT = Path(__file__).resolve().parents[4]
@@ -287,14 +287,17 @@ class SharedRequestPolicyTests(unittest.TestCase):
         for before, after in (
             ('normalize("NFKC", request.query)', 'normalize("NFC", "x")'),
             (
-                "passage(found.rows[i]) for i in group",
-                "passage(found.rows[0])",
+                "passage(rows[i]) for i in group",
+                "passage(rows[0])",
             ),
-            ("REQUEST_DEADLINE_S,", "REQUEST_DEADLINE_S * 10,"),
+            ("clock + REQUEST_DEADLINE_S", "clock + REQUEST_DEADLINE_S * 10"),
+            ("deadline = start + 120", "deadline = start + 1200"),
             ("min(timeout, remaining)", "max(timeout, remaining)"),
             (
-                "validate_ranking(ranked, len(group))",
-                '(ranked["order"], None)',
+                "validate_ranking(\n"
+                '                        value, len(payload["passages"])\n'
+                "                    )",
+                '(value["order"], None)',
             ),
             # Which text ranks a passage, and how separate calls merge.
             ("if not chinese:", "if chinese:"),
@@ -318,6 +321,49 @@ class SharedRequestPolicyTests(unittest.TestCase):
                 self.reset()
                 self.change("search/api/retrieval/engine.py", before, after)
                 self.reject()
+
+    def test_rerank_cache_bound_and_miss_payload_are_part_of_wire_policy(self):
+        for before, after in (
+            (
+                "RERANK_SCORE_CACHE_SIZE = 2048",
+                "RERANK_SCORE_CACHE_SIZE = 4096",
+            ),
+            (
+                "            self.settings.manifest_sha256,",
+                '            "same",',
+            ),
+            (
+                "            session.key,\n            policy,",
+                '            "shared",\n            policy,',
+            ),
+            (
+                "            session.key,\n            policy,",
+                '            session.key,\n            "same",',
+            ),
+            (
+                "passages[i] for i in missing",
+                "passages[i] for i in range(len(passages))",
+            ),
+            ("scores[i] = learned[keys[i]] = score", "scores[i] = score"),
+        ):
+            with self.subTest(before=before):
+                self.reset()
+                self.change("search/api/retrieval/engine.py", before, after)
+                with self.assertRaisesRegex(
+                    policy.SharedRequestPolicyError,
+                    "^shared_request_policy_changed$",
+                ):
+                    self.invoke()
+
+    def test_runtime_validates_the_same_policy_and_rejects_unreadable_source(
+        self,
+    ):
+        self.assertEqual(
+            self.invoke()["request_policy_sha256"],
+            policy.runtime_request_policy_sha256(self.baseline),
+        )
+        self.change("search/model_policy.py", "SCOPE_NUM_CTX =", "OTHER_CTX =")
+        self.assertIsNone(policy.runtime_request_policy_sha256(self.candidate))
 
     def test_busy_reranker_retries_are_bound(self):
         # How often and how long an API asks the shared reranker again is
@@ -410,8 +456,13 @@ class SharedRequestPolicyTests(unittest.TestCase):
             ),
             (
                 "search/api/shared/backend.py",
-                "asyncio.wait_for(future, timeout=timeout)",
-                "asyncio.wait_for(future, timeout=timeout * 10)",
+                "future, timeout=deadline.seconds_left()",
+                "future, timeout=60",
+            ),
+            (
+                "search/api/shared/backend.py",
+                "return self.expires - time.monotonic()",
+                "return self.expires - time.monotonic() + 10",
             ),
             (
                 "search/api/shared/backend.py",
@@ -550,8 +601,11 @@ class SharedRequestPolicyTests(unittest.TestCase):
             ),
             (
                 "search/api/retrieval/engine.py",
-                "rerank_candidates(request, result, found, call)",
-                "rerank_candidates(request, result, found, other_call)",
+                "            request, result, found, call, deadline, session"
+                "\n        )",
+                "            request, result, found, other_call,"
+                " deadline, session"
+                "\n        )",
             ),
             (
                 "search/api/retrieval/engine.py",
@@ -742,8 +796,9 @@ class SharedRequestPolicyTests(unittest.TestCase):
                 "found = await self.rerank_candidates",
             ),
             (
-                "async def search(self, request, request_id):",
-                "async def search(self, request, request_id, time=None):",
+                "async def search(self, request, request_id, session=None):",
+                "async def search("
+                "self, request, request_id, session=None, time=None):",
             ),
         ):
             with self.subTest(before=before):

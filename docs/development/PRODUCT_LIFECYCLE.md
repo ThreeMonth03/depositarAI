@@ -256,29 +256,121 @@ inventory、helper cleanup 與完整 journal，才回報本次沒有新增 pass�
 ### 只改程式時沿用已 staged 的 catalog
 
 `build-images`、`start-release`、`prepare-gateway` 與 `activate-gateway` 接受由較早
-revision staged 的 `candidate.json`，前提是兩個 revision 之間所有 catalog 產生來源都
-沒變（與 catalog cache 用同一套相容性規則）。因此只改 API、BFF 或前端時，
+revision staged 的 `candidate.json`，前提是兩個 revision 的 catalog 配方相容。
+catalog cache 使用同一套規則。因此只改 API、BFF 或前端時，
 `build-images` 之後可直接 `start-release`，不必重跑 `stage-catalog` 與 `prepare-query`。
 更新時 `build-images` 在停止網站之前執行，所以不相容會在網站中斷前就被擋下。
 
 - 這四個命令成功時，輸出多一個 `catalog_compatibility`：兩個 revision，以及每個
-  比對檔案的路徑、比對方式（`bytes` 或 `recipe-ast`）與 SHA-256。操作收據只記錄
+  比對檔案的路徑、比對方式（`bytes`）與 SHA-256。操作收據只記錄
   `candidate_source_revision`，不保存比對內容。candidate 與目前 revision 相同，
   或 `build-images` 時還沒有 candidate，就不做比對，也沒有這個欄位。
 - 資料來源有變，或缺少比對所需的 Git 歷史時，改回報
   `product_release_candidate_source_changed` 或
   `product_gateway_candidate_source_changed`；這時須完整 `stage-catalog`。
 - release、gateway 與 query 的實際 runtime、映像與權限仍照常重新核對。
-- 比對範圍是 `search/operations/catalog/backend.py` 列出的 catalog 產生來源。除了
-  `vectors.py` 只比對 `_recipe` 函式之外，其餘檔案逐 byte 比對，連註解都算變更。
-  只用來驗證的程式不要放進這些檔案，例如 `projection.py`；否則每個已 staged 的
-  catalog 都會被判定不相容，更新時就必須重建 catalog。
 
 `start-release`、`prepare-gateway`、`activate-gateway` 與 `switch-gateway` 的輸出另含
 `phase_timings`：
 主要驗證階段（例如 `query_authority`、`model_files`、`release_verification`、
 `http_probe`）的次數與累計毫秒。巢狀階段會同時計入外層；這些數字只出現在輸出，
 不寫入任何持久紀錄。
+
+#### Catalog 配方輸入
+
+`search/operations/catalog/backend.py` 維護以下三組輸入。工作樹中的每份檔案須先
+與目前 revision 的 Git blob 逐 byte 相符，才可與原 catalog revision 比對。
+全部輸入都比對完整的檔案位元組，連註解或換行變更也會要求重建。
+PR 的 CI job summary 會列出變更的配方輸入和部署時的重建提示。
+
+原 catalog 的 revision、已封存的映像來源和收據仍按原始內容核對。
+
+##### `STAGED_FILES`
+
+Slot tooling 封存的 bootstrap、Compose 與安全設定。
+
+| 檔案 | 納入原因 |
+| --- | --- |
+| `scripts/bootstrap-catalog.sh` | 初始化 slot、字典、embedding 模型與 OpenSearch 安全材料。 |
+| `scripts/search-lib.sh` | 提供 bootstrap 的環境載入與前置條件檢查。 |
+| `scripts/read_env.py` | 解析和驗證 bootstrap 與 Compose 使用的環境變數。 |
+| `scripts/search_dictionary_permissions.py` | 驗證分析器字典的可讀與可寫範圍。 |
+| `scripts/search_model_source.py` | 驗證 bootstrap 載入的固定 embedding 模型來源。 |
+| `deploy/env/catalog.env.example` | 提供 slot 專用環境變數的範本與預設值。 |
+| `deploy/config/opensearch/opensearch.yml` | 定義 OpenSearch 節點、儲存與安全設定。 |
+| `deploy/config/opensearch/internal_users.yml.in` | 產生管理與 Fess 服務帳號的安全設定。 |
+| `deploy/config/opensearch/roles.yml` | 定義索引角色與動作權限。 |
+| `deploy/config/opensearch/roles_mapping.yml` | 綁定索引角色與服務身分。 |
+| `deploy/compose/compose.catalog.yaml` | 定義服務映像、模型、掛載與索引 runtime 參數。 |
+| `scripts/validate_catalog_compose.py` | 驗證展開後的 Compose 服務、掛載與隔離設定。 |
+
+##### `BUILD_FILES`
+
+Slot tooling 封存的 Fess 與 OpenSearch 建置來源。
+
+| 檔案 | 納入原因 |
+| --- | --- |
+| `deploy/docker/fess/Dockerfile` | 定義 Fess runtime、字典與排程初始化內容的建置方式。 |
+| `deploy/docker/fess/Dockerfile.dockerignore` | 限定 Fess 建置 context。 |
+| `deploy/docker/fess/entrypoint.sh` | 定義 Fess 啟動時載入的設定與安全材料。 |
+| `deploy/docker/fess/fess_healthcheck.sh` | 定義 Fess 啟動與可用性判定。 |
+| `deploy/config/fess/scheduled_job.bulk` | 提供新索引使用的 Fess 排程初始內容。 |
+| `deploy/docker/opensearch/Dockerfile` | 定義 OpenSearch runtime 與密碼雜湊 helper 的建置方式。 |
+| `deploy/docker/opensearch/.dockerignore` | 限定 OpenSearch 建置 context。 |
+| `deploy/docker/opensearch/opensearch_healthcheck.py` | 定義 OpenSearch 啟動與可用性判定。 |
+
+##### `DATA_FILES`
+
+Bundle 生成、匯入、向量、投影與查詢權限的相容性輸入。Slot tooling 的封存範圍由前兩組清單定義。
+
+| 檔案 | 納入原因 |
+| --- | --- |
+| `deploy/docker/importer/Dockerfile` | 固定管理 helper 的 Python 基底、來源、執行身分與入口。 |
+| `deploy/docker/importer/Dockerfile.dockerignore` | 限定管理 helper 的建置 context。 |
+| `search/catalog/build/__init__.py` | 初始化離線 bundle builder package，並納入 builder 來源身分。 |
+| `search/catalog/build/__main__.py` | 提供離線 builder 的 module 執行入口。 |
+| `search/catalog/build/builder.py` | 組裝並發佈 bundle、manifest 與文件。 |
+| `search/catalog/build/cli.py` | 將 builder 命令列參數轉為輸入與輸出設定。 |
+| `search/catalog/build/codec.py` | 定義 bundle 的 JSON 編碼與資料驗證。 |
+| `search/catalog/build/identity.py` | 計算 manifest 內的 builder 來源身分。 |
+| `search/catalog/build/normalize.py` | 將 CKAN metadata 正規化為 catalog 文件。 |
+| `search/catalog/build/policy.py` | 定義 builder 欄位、大小上限與驗證規則。 |
+| `search/catalog/build/snapshot.py` | 定義來源 JSONL snapshot 的讀取與邊界。 |
+| `search/catalog/build/storage.py` | 定義私有 bundle 的讀寫與原子發佈。 |
+| `search/__init__.py` | 初始化 builder 與匯入 helper 的根 package，並納入兩者的來源範圍。 |
+| `search/serialization.py` | 提供 catalog 邊界使用的嚴格 JSON 解碼。 |
+| `search/operations/__init__.py` | 初始化匯入映像中提供私有 IO 的父 package。 |
+| `search/operations/shared/__init__.py` | 初始化匯入映像中提供私有 IO 的 package。 |
+| `search/catalog/__init__.py` | 初始化 builder 與匯入 helper 共用的 catalog package。 |
+| `search/catalog/errors.py` | 定義匯入與管理失敗的分類與可讀取診斷。 |
+| `search/catalog/policy.py` | 定義 catalog wire 欄位、上限與端點規則。 |
+| `search/catalog/codec.py` | 定義 catalog 請求與回應的 JSON 及 wire value 邊界。 |
+| `search/catalog/transport.py` | 定義匯入 helper 的 HTTP 傳輸與回應限制。 |
+| `search/catalog/session.py` | 建立並限制 Fess 管理 session 與請求來源。 |
+| `search/catalog/admin.py` | 管理匯入、向量作業用的管理 session 與暫時 token。 |
+| `search/catalog/bundle.py` | 驗證 manifest、文件及封存 bundle 的身分。 |
+| `search/catalog/formats.py` | 產生資源格式證據與投影使用的格式條件。 |
+| `search/catalog/resources.py` | 定義公開資源 context 與 provenance。 |
+| `search/catalog/inventory.py` | 定義匯入後的文件清冊與分頁查核。 |
+| `search/catalog/importer.py` | 定義 bundle 匯入、索引核對與 reconcile 行為。 |
+| `search/catalog/journal.py` | 定義 token 與向量作業的持久事件契約。 |
+| `search/catalog/vectors.py` | 定義向量批次的排程、完成核對與恢復。 |
+| `search/catalog_admin.py` | 提供匯入映像內的管理、匯入與向量命令入口。 |
+| `search/vector_journal.py` | 記錄向量作業證據，並核對其編碼與身分。 |
+| `search/operations/shared/private_io.py` | 提供投影與收據的 canonical JSON，以及嚴格的私有資料讀寫。 |
+| `search/operations/metadata/source.py` | 提供 `compose_sha256` 使用的 canonical JSON，以及 catalog 驗證的嚴格解碼。 |
+| `search/operations/metadata/storage.py` | 讀寫並驗證 slot plan 和已展開的 Compose 紀錄。 |
+| `search/operations/catalog/backend.py` | 定義展開 Compose、建立 slot 及產生與驗證 `compose_sha256` 的流程。 |
+| `search/operations/catalog/administration.py` | 封存管理映像來源，並以它執行匯入與管理操作。 |
+| `search/operations/catalog/vectors.py` | 固定向量 recipe 的模型、工作設定與批次參數。 |
+| `search/catalog/embedding.py` | 固定 catalog 向量與查詢共用的 embedding 模型身分。 |
+| `search/operations/catalog/projection.py` | 定義寫入實體索引的欄位、mapping 與投影。 |
+| `search/operations/catalog/chunks.py` | 定義 native chunk 格式、順序、維度與設定。 |
+| `search/operations/catalog/connection.py` | 以封存的憑證與驗證過的容器連線綁定操作目標。 |
+| `search/operations/catalog/reuse.py` | 定義 native 內容與向量的匯出、核對及重用。 |
+| `search/operations/catalog/access.py` | 建立並驗證實體索引的查詢帳號與 ACL。 |
+| `search/planning/index_filters.py` | 定義投影進索引的時間與格式欄位。 |
+| `search/planning/predicates.py` | 定義投影條件所用的 metadata 謂詞。 |
 
 `build-vectors`、`stage-catalog`、`up-private` 都接受以下參數；它們限制向量階段，
 不是整個資料準備或啟用流程的總執行時間：
@@ -881,7 +973,7 @@ bundle 為基準、略過 TTL）、`stage-catalog` 其餘步驟、`prepare-query
 | `--max-changed` | `200` | 修改的資料集超過此數時暫停，範圍同上 |
 | `--inference-policy` | `shared-only` | 沿用現役推論 slot；人工維護可指定 `allow-outage`，允許停站更換已知的舊推論 slot |
 | `--deadline-seconds` | 無 | 整次 refresh 的時間預算（正整數秒）；剩餘時間不足以切換與清理時，在啟動新 release 或停止舊 gateway 前暫停 |
-| `--profile-set`、`--profile-file`、`--profile-baseline-bundle` | 無 | 與 `sync` 相同；須與現役 catalog 的選取相同 |
+| `--profile-set`、`--profile-file`、`--profile-baseline-bundle` | 無 | 預設依來源身分沿用現役摘要。顯式匯入與 `sync` 相同，若既有文件的摘要有變則暫停 |
 | `--max-passes`、`--wall-seconds` | `16`、`7200` | 與 `stage-catalog` 相同，只限制向量階段 |
 
 - 同步前先確認收據容量，必要時退役已完成的收據。搜尋文件沒有變更或差異超過門檻時，

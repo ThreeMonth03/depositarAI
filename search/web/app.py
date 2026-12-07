@@ -266,6 +266,7 @@ async def _turn(payload, request, upstream, sessions, slots, trace, revision):
                     network=sessions.network_key(
                         request.scope["state"]["access"].network
                     ),
+                    score_session=sessions.score_session(session),
                 )
                 _record_turn(response, session, attempt, revision)
                 return response
@@ -324,7 +325,22 @@ async def _session_status(request, sessions, trace):
     )
 
 
-def _session_view(sessions, trace, settings, identity):
+async def _reset_session(request, sessions, trace, upstream):
+    token, owner = _token(request), request.scope["state"]["owner"]
+
+    def reset(session):
+        return trace.withdraw(session), sessions.score_session(session)
+
+    value, score_session = await sessions.clear(token, owner, reset) or (
+        None,
+        None,
+    )
+    if score_session is not None:
+        await upstream.forget_scores(score_session)
+    return Response({"status": "cleared", "trace": value})
+
+
+def _session_view(sessions, trace, settings, identity, upstream):
     class SessionView(WebsiteView):
         http_method_names = ["get", "post", "patch", "delete"]
 
@@ -375,9 +391,7 @@ def _session_view(sessions, trace, settings, identity):
             return Response({"trace": trace.withdraw(session)})
 
         async def delete(self, request):
-            token, owner = _token(request), request.scope["state"]["owner"]
-            value = await sessions.clear(token, owner, trace.withdraw)
-            return Response({"status": "cleared", "trace": value})
+            return await _reset_session(request, sessions, trace, upstream)
 
     return SessionView
 
@@ -489,7 +503,7 @@ def create_app(settings=None, upstream=None, sessions=None, trace_sink=None):
                 path(
                     "api/session",
                     _session_view(
-                        sessions, trace, settings, identity
+                        sessions, trace, settings, identity, upstream
                     ).as_view(),
                 ),
                 path("api/turn", TurnView.as_view()),

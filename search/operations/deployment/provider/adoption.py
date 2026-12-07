@@ -99,7 +99,7 @@ def _verified_native(bootstrap, bootstrap_sha256):
     from search.operations.state import locked_state, operation_receipts
     from search.operations.catalog import execution
     from search.operations.deployment.candidate import catalog, controller
-    from search.operations.deployment.candidate.policy import (
+    from search.request_policy import (
         validate_shared_request_policy,
     )
     from search.operations.deployment.release import controller as native

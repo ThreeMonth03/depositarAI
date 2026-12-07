@@ -7,6 +7,7 @@ import secrets
 import time
 
 from search.api.conversation.contract import OverviewRequest, SearchState
+from search.api.shared.admission import SESSION_TTL_SECONDS, ScoreSession
 from search.api.shared.schemas import StrictModel
 from search.web.session_limits import SESSION_CAPACITY
 
@@ -44,10 +45,11 @@ class Session:
     last_attempt: str | None = None
     snapshot_id: str | None = None
     last_turn: CommittedTurn | None = None
-    # Admission identity of an owner-less session; never its bearer token.
+    # Server-owned identity used for scoring and owner-less admission.
     client: str = field(default_factory=lambda: secrets.token_hex(16))
     # Opaque key of the source network a capped session counts under.
     network: str | None = None
+    expires_at_ms: int = 0
 
     def reconcile(self, version, attempt, *, busy):
         if self.version == version:
@@ -73,7 +75,7 @@ class Sessions:
         capacity=SESSION_CAPACITY,
         owner_capacity=2,
         network_capacity=20,
-        ttl=1800,
+        ttl=SESSION_TTL_SECONDS,
         max_turns=20,
         clock=time.monotonic,
     ):
@@ -125,6 +127,7 @@ class Sessions:
         token = secrets.token_urlsafe(32)
         self.items[token] = Session(
             self.clock() + self.ttl,
+            expires_at_ms=int((time.time() + self.ttl) * 1000),
             owner=owner,
             network=network,
             capture_enabled=capture,
@@ -173,6 +176,15 @@ class Sessions:
     def network_key(self, network):
         """Return the API's opaque key for an entrance network, or None."""
         return None if network is None else self._digest("network:" + network)
+
+    def cache_key(self, session):
+        """Return an opaque key for an ownership-checked conversation."""
+        return self._digest("rerank:" + session.client)
+
+    def score_session(self, session: Session) -> ScoreSession | None:
+        if session.client and session.expires_at_ms > 0:
+            return ScoreSession(self.cache_key(session), session.expires_at_ms)
+        return None
 
     def _digest(self, source):
         return hmac.new(

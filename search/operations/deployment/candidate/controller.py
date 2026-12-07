@@ -43,7 +43,7 @@ from search.operations.state import StateStore
 from search.planning.contract import checked_query
 from search.serialization import strict_json
 from . import catalog
-from .policy import (
+from search.request_policy import (
     SharedRequestPolicyError,
     validate_shared_request_policy,
 )

@@ -15,7 +15,12 @@ from search.secrets import read_secret
 from search.serialization import strict_json
 from search.trace.limits import TraceLimits
 from search.api.conversation.contract import OverviewResponse, TurnResponse
-from search.api.shared.admission import CLIENT_HEADER, NETWORK_HEADER
+from search.api.shared.admission import (
+    CLIENT_HEADER,
+    NETWORK_HEADER,
+    SESSION_EXPIRY_HEADER,
+    SESSION_HEADER,
+)
 from search.web.origin import validate_origin
 
 
@@ -134,17 +139,55 @@ class Upstream:
                 cafile=settings.upstream_ca_file
             )
 
-    async def turn(self, payload, client=None, network=None):
-        """Run one turn with the opaque client and network keys, if any."""
-        keys = {CLIENT_HEADER: client, NETWORK_HEADER: network}
+    async def turn(self, payload, client=None, network=None, session=None):
+        """Run one turn with any opaque keys set by the website."""
+        keys = {
+            CLIENT_HEADER: client,
+            NETWORK_HEADER: network,
+        }
         return await self._post(
             "/v1/turn",
             payload,
             TurnResponse,
             MAX_TURN_RESPONSE_BYTES,
             125,
-            admission={k: v for k, v in keys.items() if v is not None},
+            admission={
+                **{k: v for k, v in keys.items() if v is not None},
+                **self._score_headers(session),
+            },
         )
+
+    @staticmethod
+    def _score_headers(session):
+        if session is None:
+            return {}
+        return {
+            SESSION_HEADER: session.key,
+            SESSION_EXPIRY_HEADER: str(session.expires_at_ms),
+        }
+
+    async def forget_scores(self, session):
+        """Notify the current API after a committed website reset."""
+        try:
+            async with asyncio.timeout(2):
+                async with httpx.AsyncClient(
+                    verify=self.tls_context,
+                    trust_env=False,
+                    follow_redirects=False,
+                ) as client:
+                    async with client.stream(
+                        "DELETE",
+                        self.settings.upstream + "/v1/session-scores",
+                        headers={
+                            **self._score_headers(session),
+                            "Authorization": "Bearer "
+                            + read_secret(self.settings.key_file),
+                        },
+                    ):
+                        pass
+        except (httpx.HTTPError, TimeoutError, ValueError, OSError):
+            # The session is already revoked, and every entry has its TTL.
+            pass
 
     async def overview(self, payload):
         return await self._post(

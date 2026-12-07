@@ -4,7 +4,9 @@ builder.
 
 from __future__ import annotations
 
+from datetime import datetime
 import hashlib
+import json
 import math
 import os
 from pathlib import Path
@@ -13,12 +15,18 @@ import time
 
 from search.catalog import resources
 from search.catalog.build import normalize, policy as build_policy, snapshot
+from search.catalog.bundle import RESOURCE_CONTEXT_NAME
 from search.operations.documents import controller, extractor, sets, source
 from search.operations.metadata.source import strict_json
 from search.operations.shared import private_io
 
 
 _SHA256 = re.compile(r"[0-9a-f]{64}\Z")
+_FILE_TIMESTAMP = re.compile(
+    r"[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9]{2}:[0-9]{2}"
+    r"(?::[0-9]{2})?(?:[.,][0-9]+)?"
+    r"(?:Z|[+-](?:[01][0-9]|2[0-3])(?::?[0-5][0-9])?)?\Z"
+)
 MAX_REPORT_BYTES = 3 * 1024**2
 MAX_CONTEXT_BYTES = build_policy.MAX_ARTIFACT_EXPANDED_BYTES
 ERROR_CODES = frozenset(
@@ -413,4 +421,116 @@ def load_profiles(
         "failed_count": len(failures),
         "failures": failures,
         "profile_set_sha256": set_digest,
+    }
+
+
+def _snapshot_resources(bundle_path, manifest_sha256):
+    raw = controller._catalog_artifact(
+        Path(bundle_path), manifest_sha256, "source.jsonl.gz"
+    )
+    return {
+        row["id"].casefold(): {
+            item.get("id"): item for item in row.get("resources") or []
+        }
+        for row in map(json.loads, raw.split(b"\n")[:-1])
+    }
+
+
+def _valid_file_timestamp(value):
+    # fromisoformat also accepts dates alone and normalizes offset minutes
+    # above 59. The lexical check rules those out before calendar validation.
+    if value is None or _FILE_TIMESTAMP.fullmatch(value) is None:
+        return False
+    if value.endswith("Z"):
+        value = value[:-1] + "+00:00"
+    try:
+        datetime.fromisoformat(value)
+    except ValueError:
+        return False
+    return True
+
+
+def _carry_identity(resource):
+    try:
+        identity = source.source_identity(resource)
+    except source.SourceError:
+        return None
+    if identity["declared_size"] is None or not _valid_file_timestamp(
+        identity["declared_last_modified"]
+    ):
+        return None
+    # These extra CKAN signals are optional. Compare them whenever supplied.
+    return identity, resource.get("hash"), resource.get("metadata_modified")
+
+
+def _carry_dataset(entries, before, after, dataset_url):
+    carried = []
+    for entry in entries:
+        context = entry["context"]
+        identifier = context["resource_id"]
+        old, new = before[identifier], after.get(identifier)
+        old_identity, new_identity = _carry_identity(old), _carry_identity(new)
+        if old_identity is None or new_identity is None:
+            continue
+        if old_identity != new_identity:
+            continue
+        context = {
+            **context,
+            "url": resources.resource_url(dataset_url, identifier),
+        }
+        truncated = entry["truncated"]
+        if old.get("name") != new.get("name"):
+            display = normalize.resource_profile_content(
+                context["format"],
+                name=new.get("name") or "",
+                columns=[],
+                text="",
+                counters={},
+            )
+            context["name"] = display["name"]
+            truncated = truncated or display["truncated"]
+        carried.append({**entry, "context": context, "truncated": truncated})
+    return carried
+
+
+def carry_forward(bundle_path, bundle, built, candidate):
+    """Reuse admitted enrichment from the routed bundle after source checks.
+
+    Both bundles have passed CatalogBundle.load. Read the exact artifact
+    bytes through their pinned manifests again before using the profiles or
+    source rows. The original extraction provenance remains on each entry.
+    """
+    routed_count = sum(
+        len(row["resource_context"]) for row in bundle.documents
+    )
+    contexts = {}
+    if routed_count:
+        raw = controller._catalog_artifact(
+            bundle_path, bundle.manifest_sha256, RESOURCE_CONTEXT_NAME
+        )
+        before = _snapshot_resources(bundle_path, bundle.manifest_sha256)
+        after = _snapshot_resources(
+            built["bundle_path"], candidate.manifest_sha256
+        )
+        urls = {row["dataset_id"]: row["url"] for row in candidate.documents}
+        for row in map(json.loads, raw.split(b"\n")[:-1]):
+            identifier = row["dataset_id"]
+            if row["resources"] and identifier in after:
+                entries = _carry_dataset(
+                    row["resources"],
+                    before[identifier],
+                    after[identifier],
+                    urls[identifier],
+                )
+                if entries:
+                    contexts[identifier] = entries
+    carried_count = sum(map(len, contexts.values()))
+    return contexts, {
+        "selected_count": 0,
+        "included_count": carried_count,
+        "skipped_count": 0,
+        "resources": [],
+        "carried_count": carried_count,
+        "missing_count": built["resource_count"] - carried_count,
+        "discarded_count": routed_count - carried_count,
     }

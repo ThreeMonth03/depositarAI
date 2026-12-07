@@ -57,15 +57,26 @@ redis.call('SET', KEYS[1], ARGV[1], 'PXAT', expiry)
 return 1
 """
 
-_CLAIM = """
+_EXPIRY = """
+local function expires_at(key)
+    local now = redis.call('TIME')
+    local ms = now[1] * 1000 + math.floor(now[2] / 1000)
+    return ms + redis.call('PTTL', key)
+end
+"""
+
+_CLAIM = (
+    _EXPIRY
+    + """
 if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
 local ttl = math.min(redis.call('PTTL', KEYS[1]), tonumber(ARGV[3]))
 if ttl <= 0 then return 0 end
 if redis.call('SET', KEYS[2], ARGV[2], 'NX', 'PX', ttl) then
-    return 1
+    return expires_at(KEYS[1])
 end
 return 2
 """
+)
 
 _UPDATE = """
 if ARGV[3] ~= '' and redis.call('GET', KEYS[2]) ~= ARGV[3] then
@@ -98,15 +109,19 @@ redis.call('SET', KEYS[4], ARGV[2], 'PX', ttl)
 return 1
 """
 
-_CLEAR = """
+_CLEAR = (
+    _EXPIRY
+    + """
 if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
 if ARGV[2] == '1' and redis.call('GET', KEYS[2]) then return 2 end
+local expiry = expires_at(KEYS[1])
 redis.call('DEL', KEYS[1], KEYS[2])
 for i = 3, #KEYS do
     redis.call('ZREM', KEYS[i], KEYS[1])
 end
-return 1
+return expiry
 """
+)
 
 
 Digest = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
@@ -333,7 +348,12 @@ class RedisSessions(Sessions):
         except (ValueError, TypeError, KeyError, RecursionError):
             return None
         if identity.owner == self._identity(owner):
-            return raw, Session(expires=0, **identity.model_dump())
+            client = value.get("client")
+            return raw, Session(
+                expires=0,
+                client=client if isinstance(client, str) else "",
+                **identity.model_dump(),
+            )
         return None
 
     async def clear(self, token, owner, withdraw):
@@ -351,7 +371,8 @@ class RedisSessions(Sessions):
             )
             if status == 2:
                 raise SessionError(429, "session_busy")
-            if status == 1:
+            if status > 2:
+                session.expires_at_ms = status
                 return withdraw(session)
         raise SessionError(409, "session_changed")
 
@@ -368,7 +389,8 @@ class RedisSessions(Sessions):
             )
             if status == 2:
                 raise SessionError(429, "session_busy")
-            if status == 1:
+            if status > 2:
+                session.expires_at_ms = status
                 return session
         raise SessionError(409, "session_changed")
 

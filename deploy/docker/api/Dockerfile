@@ -6,7 +6,8 @@ COPY search/api/requirements.lock /tmp/api.lock
 COPY search/api/requirements-haystack.lock /tmp/haystack.lock
 RUN pip install --no-cache-dir --require-hashes --only-binary=:all: -r /tmp/api.lock -r /tmp/haystack.lock
 COPY search/__init__.py search/serialization.py search/secrets.py \
-    search/model_policy.py search/scope.py search/eligibility.py /app/search/
+    search/model_policy.py search/request_policy.py search/scope.py \
+    search/eligibility.py /app/search/
 COPY search/http /app/search/http/
 COPY search/transport /app/search/transport/
 COPY search/catalog/__init__.py search/catalog/bundle.py search/catalog/codec.py \
