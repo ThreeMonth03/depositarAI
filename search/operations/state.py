@@ -17,7 +17,6 @@ import uuid
 from search.operations.config import (
     ProductConfig,
     _model_digests,
-    require_local_storage,
 )
 from search.operations.model_integrity import (
     ModelIntegrityError,
@@ -418,7 +417,6 @@ def _resume_prepare_query(store, name, revision):
 
 @contextmanager
 def _locked_store(root, *, create):
-    require_local_storage(root, error_code="product_state_storage_not_local")
     root_fd = private_io.open_directory(root, create=create)
     lock_fd = None
     try:

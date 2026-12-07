@@ -259,6 +259,16 @@ class RestoreAdmissionTests(PayloadCase):
             )
         )
 
+    def test_network_state_storage_warning_allows_preflight(self):
+        self.host.filesystem = "nfs4"
+        lifecycle.prepare_secrets(self.config, repo_root=self.payload.repo)
+        report = self.preflight()
+        self.assertEqual("ok", report["status"], report["checks"])
+        self.assertEqual(
+            "state_storage_network_filesystem",
+            self.checks(report)["state_storage"],
+        )
+
     def test_old_driver_missing_daemon_gpu_and_shared_space_block(self):
         self.options.min_driver_version = "581.1"
         self.options.min_state_free_bytes = 11

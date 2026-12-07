@@ -34,6 +34,22 @@ PROBE_IMAGE = (
 )
 MAX_COMMAND_OUTPUT = 64 * 1024
 MAX_MANIFEST_BYTES = 128 * 1024
+_NETWORK_FILESYSTEMS = frozenset(
+    {
+        "afs",
+        "ceph",
+        "cifs",
+        "fuse.ceph-fuse",
+        "fuse.glusterfs",
+        "fuse.sshfs",
+        "glusterfs",
+        "lustre",
+        "nfs",
+        "nfs4",
+        "smb3",
+        "smbfs",
+    }
+)
 
 
 def subprocess_runner(argv, *, timeout):
@@ -344,6 +360,24 @@ def _runtime_checks(report, config, repo_root, runner):
     return docker_ok
 
 
+def _check_host_storage(report, runner, name, path, *, writable):
+    details = {}
+
+    def storage():
+        details.update(_storage(runner, path, writable=writable))
+
+    if _check(report, name, storage):
+        result = report["checks"][-1]
+        result["storage"] = details
+        if (
+            name == "state_storage"
+            and details["filesystem"] in _NETWORK_FILESYSTEMS
+        ):
+            result.update(
+                status="warning", code="state_storage_network_filesystem"
+            )
+
+
 def _storage_checks(report, config, runner, uid, docker_ok):
     """Check host storage and conditional container visibility."""
     # Never mount a broad ancestor just because state has not been initialized.
@@ -360,13 +394,7 @@ def _storage_checks(report, config, runner, uid, docker_ok):
         ),
     ]
     for name, path, writable in roots:
-        details = {}
-
-        def storage(path=path, writable=writable, details=details):
-            details.update(_storage(runner, path, writable=writable))
-
-        if _check(report, name, storage):
-            report["checks"][-1]["storage"] = details
+        _check_host_storage(report, runner, name, path, writable=writable)
     if docker_ok:
 
         def probe_image():
@@ -478,6 +506,6 @@ def run_doctor(
         _check(report, name, action)
 
     _storage_checks(report, config, runner, uid, docker_ok and probe_storage)
-    if all(item["status"] == "ok" for item in report["checks"]):
+    if all(item["status"] in {"ok", "warning"} for item in report["checks"]):
         report["status"] = "ok"
     return report

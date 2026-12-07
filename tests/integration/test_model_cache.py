@@ -6,7 +6,7 @@ import io
 import json
 import os
 import time
-from unittest.mock import patch
+from unittest.mock import mock_open, patch
 
 from search.operations import cli, lifecycle, model_integrity, state
 from search.operations import config as product_config
@@ -26,6 +26,14 @@ from tests.unit.operations.test_model_cache import ModelFixture
 
 
 class ModelCacheIntegrationTests(ModelFixture):
+    def mountinfo(self, *network_mounts):
+        mounts = "1 0 8:1 / / rw - xfs /dev/root rw\n"
+        for number, path in enumerate(network_mounts, start=2):
+            mounts += f"{number} 1 0:{number} / {path} rw - nfs4 host:/ rw\n"
+        return patch.object(
+            product_config, "open", mock_open(read_data=mounts), create=True
+        )
+
     def config_file(self, name, config):
         path = self.root / name
         path.write_text(json.dumps(config.to_dict()))
@@ -68,6 +76,11 @@ class ModelCacheIntegrationTests(ModelFixture):
         secret_root = self.config.state_root / "secrets"
         key = secret_root / credentials.KEY
         before = key.stat().st_ino, key.read_bytes()
+        mounts = self.mountinfo(
+            self.config.state_root, *self.config.model_roots().values()
+        )
+        mounts.start()
+        self.addCleanup(mounts.stop)
         original, target, local = self.migrate()
         original_api = self.config.api_model_root
         offline = self.root / "offline-original"
@@ -334,18 +347,48 @@ class ModelCacheIntegrationTests(ModelFixture):
             "product_model_cache_inventory_mismatch", rejected["error_code"]
         )
 
-    def test_status_refuses_network_state_root_before_admission(self):
+    def test_status_and_start_commands_admit_network_state_root(self):
         self.initialize()
         file = self.config_file("original.json", self.config)
-        with patch.object(
-            product_config,
-            "_mounts",
-            return_value=[(self.config.state_root, "nfs4")],
+        with (
+            self.mountinfo(self.config.state_root),
+            patch.object(lifecycle, "revision", return_value=REVISION),
         ):
-            rejected = self.run_cli(file, "status", status=1)
-        self.assertEqual(
-            "product_state_storage_not_local", rejected["error_code"]
-        )
+            with self.subTest(command="status"):
+                self.run_cli(file, "status")
+            for command, runtime in (
+                ("start-index", "_index_locked"),
+                ("start-inference", "_start_inference_locked"),
+                ("start-release", "_start_release_locked"),
+            ):
+                with (
+                    self.subTest(command=command),
+                    patch.object(lifecycle, runtime, return_value={}) as run,
+                ):
+                    self.run_cli(file, command)
+                    run.assert_called_once()
+                    self.assertEqual(run.call_args.args[0], self.config)
+
+    def test_status_and_migration_refuse_each_network_cache_root(self):
+        self.initialize()
+        original = self.config_file("original.json", self.config)
+        target = self.target(self.copy())
+        local = self.config_file("local.json", target)
+        for role, model_root in target.model_roots().items():
+            with self.subTest(role=role), self.mountinfo(model_root):
+                status = self.run_cli(local, "status", status=1)
+                migration = self.run_cli(
+                    original,
+                    "migrate-model-state",
+                    "--target-config",
+                    local,
+                    status=1,
+                )
+                for report in (status, migration):
+                    self.assertEqual(
+                        "product_model_cache_storage_not_local",
+                        report["error_code"],
+                    )
 
     def test_local_bind_paths_are_exact_readonly_and_metadata_verified(self):
         self.initialize()

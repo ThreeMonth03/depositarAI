@@ -33,12 +33,17 @@ python3 scripts/depositarai.py --config "$product_config" doctor --deep
 
 `doctor` 核對主機、儲存與模型條件，`--deep` 另外讀取大型模型的 SHA256。
 回報 `blocked` 時，先修正列出的條件；它不會代為下載模型或調整主機設定。
+`state_root` 可使用 NFS 等網路檔案系統。`doctor` 在 `state_storage` 檢查回報
+`state_storage_network_filesystem` 警告，其他檢查通過時整體仍為 `ok`。
+建議將 state 放在本機持久儲存，避免網路延遲或中斷拖慢操作，以及遇到檔案鎖定
+或收據寫入失敗。
 
 ### 將模型同步到主機本機磁碟
 
-將 `state_root` 與模型快取放在本機持久儲存，例如 XFS 或 ext4。產品 admission
-會拒絕 NFS、tmpfs 與未支援的檔案系統。Catalog Ollama 使用 `state_root` 下各 slot
-的模型目錄，初次準備 slot 時從設定中的 embedding 模型來源建立該目錄。
+將 `sync-model-cache` 的目的地及含 `model_digests` 的設定中三個模型根目錄放在
+本機持久儲存，例如 XFS 或 ext4。這些模型快取路徑會拒絕 NFS、tmpfs 與未支援的
+檔案系統。Catalog Ollama 使用 `state_root` 下各 slot 的模型目錄，初次準備 slot
+時從設定中的 embedding 模型來源建立該目錄。
 
 ### 建立本機模型快取
 
@@ -143,7 +148,8 @@ product_cli "$product_config" sync-model-cache --destination "$local_model_cache
 
 4. **切換 marker。** 遷移使用原設定作為 `--config`，以新設定為目標。先在 product
    lock 外核對模型，再重新核對原 marker 與收據並原子替換。原 marker、API key、
-   收據及索引均保留。可用同一命令重跑。
+   收據及索引均保留。只有目標模型快取須位於本機持久儲存，`state_root` 可沿用
+   原本的 NFS 路徑。可用同一命令重跑。
 
    ```sh
    product_cli "$product_config" migrate-model-state --target-config "$local_product_config"
