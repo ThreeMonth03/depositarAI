@@ -73,7 +73,7 @@ test("real BFF consent captures two turns, polls status, withdraws and resets to
   const consentResponse = await consent;
   expect(consentResponse.request().postDataJSON()).toEqual({
     capture: true,
-    notice_version: "search-trace-v2",
+    notice_version: "search-trace-v3",
   });
   const session = await consentResponse.json();
   const identifier = session.trace.test_session_id;
@@ -103,6 +103,7 @@ test("real BFF consent captures two turns, polls status, withdraws and resets to
     expect(reply.result).not.toHaveProperty("plan");
     expect(reply.result).not.toHaveProperty("stage_trace");
     expect(reply.result.search).not.toHaveProperty("rerank_scores");
+    expect(reply.result.search).not.toHaveProperty("rerank_replay");
   }
   expect((await readStatus()).trace.capture_status).toBe("captured");
   expect(statuses.some((value) => value.capture_status === "captured")).toBe(
@@ -123,7 +124,7 @@ test("real BFF consent captures two turns, polls status, withdraws and resets to
       [one, first],
       [two, second],
     ]) {
-      expect(event.trace_version).toBe(5);
+      expect(event.trace_version).toBe(6);
       expect(event.stages.status.planning).toBe("executed");
       expect(event.stages.status.rerank).toBe("executed");
       expect(event.execution.kind).toBe("condition_edits");
@@ -131,6 +132,11 @@ test("real BFF consent captures two turns, polls status, withdraws and resets to
       expect(event.output.search.relevant_count).toBe(
         reply.result.search.relevant_count,
       );
+      const replay = event.output.search.rerank_replay;
+      expect(replay.queries[0].text).toBe(event.output.state.topic);
+      expect(replay.model_sha256).toMatch(/^[a-f0-9]{64}$/);
+      expect(replay.prompt_sha256).toMatch(/^[a-f0-9]{64}$/);
+      expect(replay.release_revision).toBe(event.identities.backend_revision);
     }
     expect(one.execution.plan.action).toBe("new_search");
     expect(two.execution.plan.action).toBe("refine");

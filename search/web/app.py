@@ -34,7 +34,7 @@ from .origin import (
     NATIVE_PUBLIC_VERSION,
 )
 from .sessions import CommittedTurn, SessionError, Sessions
-from search.trace.contract import CaptureChoice, WithdrawChoice
+from search.trace.contract import NOTICE_VERSION, CaptureChoice, WithdrawChoice
 from search.trace.worker import TraceSink
 from .trace import SearchTrace, utc_now
 from .turn import admitted_overview, admitted_turn
@@ -411,6 +411,16 @@ def _trace_available(request, settings):
     )
 
 
+def _capture_problem(request, settings, choice):
+    if not choice.capture:
+        return None
+    if not _trace_available(request, settings):
+        return problem(503, "capture_unavailable")
+    if choice.notice_version != NOTICE_VERSION:
+        return problem(422, "invalid_request")
+    return None
+
+
 def _session_view(sessions, captured, backend, trace, settings, upstream):
     class SessionView(WebsiteView):
         http_method_names = ["get", "post", "patch", "delete"]
@@ -420,8 +430,9 @@ def _session_view(sessions, captured, backend, trace, settings, upstream):
 
         async def post(self, request):
             choice = CaptureChoice.model_validate(request.data)
-            if choice.capture and not _trace_available(request, settings):
-                return problem(503, "capture_unavailable")
+            capture_error = _capture_problem(request, settings, choice)
+            if capture_error is not None:
+                return capture_error
             access = request.scope["state"]["access"]
             store = captured if choice.capture else sessions
             try:
@@ -542,11 +553,11 @@ def create_app(settings=None, upstream=None, sessions=None, trace_sink=None):
             access = request.scope["state"]["access"]
             return Response(
                 {
-                    **access.payload(legacy=version != "2"),
-                    "trace_policy": {
-                        **trace.policy(),
-                        "available": _trace_available(request, settings),
-                    },
+                    **access.payload(legacy=version not in {"2", "3"}),
+                    "trace_policy": trace.policy(
+                        replay_consent=version == "3",
+                        available=_trace_available(request, settings),
+                    ),
                 }
             )
 

@@ -8,6 +8,7 @@ import time
 from search.trace.contract import (
     TRACE_VERSION,
     NOTICE_VERSION,
+    LEGACY_NOTICE_VERSION,
     CAPTURE_STATUSES,
     DELETION_STATUSES,
     UNAVAILABLE_TRACE,
@@ -116,12 +117,18 @@ class SearchTrace:
     def __init__(self, settings, sink):
         self.settings, self.sink = settings, sink
 
-    def policy(self):
+    def policy(self, *, replay_consent, available):
         return {
-            "available": self.settings.trace_root is not None,
-            "notice_version": NOTICE_VERSION,
-            "retention_days": self.settings.trace_limits.ttl_seconds / 86400,
+            "available": replay_consent and available,
+            "notice_version": NOTICE_VERSION
+            if replay_consent
+            else LEGACY_NOTICE_VERSION,
+            "retention_days": self.retention_days,
         }
+
+    @property
+    def retention_days(self):
+        return self.settings.trace_limits.ttl_seconds / 86400
 
     def status(self, session):
         if session.test_session_id is not None:
@@ -145,8 +152,10 @@ class SearchTrace:
         return {
             "enabled": session.capture_enabled,
             "test_session_id": session.test_session_id,
-            "notice_version": NOTICE_VERSION,
-            "retention_days": self.policy()["retention_days"],
+            "notice_version": NOTICE_VERSION
+            if session.test_session_id is not None
+            else LEGACY_NOTICE_VERSION,
+            "retention_days": self.retention_days,
             "capture_status": session.capture_status,
             "deletion_status": session.deletion_status,
         }

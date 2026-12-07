@@ -1538,11 +1538,7 @@ class ConversationEngine:
                         query,
                         request_id,
                         session,
-                        replay_texts=(
-                            {request.query, state.topic}
-                            if capture_replay
-                            else None
-                        ),
+                        capture_replay=capture_replay,
                     )
                     result["context_used"] = normalize_context(
                         request.context.model_dump()

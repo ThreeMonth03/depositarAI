@@ -1,6 +1,5 @@
 """Private conversation API with bounded, authenticated search turns."""
 
-import json
 import re
 
 from django.http import JsonResponse
@@ -12,11 +11,13 @@ from rest_framework.response import Response
 from search.http.application import application
 from search.http.views import APIView, JSONRenderer
 from search.eligibility import EligibilityError
+from search.serialization import canonical_json
 
 from ..shared.config import CONVERSATION_CONTRACT_VERSION, Settings
 from ..shared.admission import (
-    MAX_REPLAY_HEADER_BYTES,
+    MAX_REPLAY_BYTES,
     MAX_TURN_RESPONSE_BYTES,
+    RERANK_REPLAY_FIELD,
     RERANK_REPLAY_HEADER,
     CLIENT_HEADER,
     NETWORK_HEADER,
@@ -215,21 +216,14 @@ class Turn(SlotSearch):
     def respond(self, value):
         response = super().respond(value)
         replay = value.search._rerank_replay if value.search else None
-        if replay is None:
-            return response
-        encoded = json.dumps(replay, separators=(",", ":"), allow_nan=False)
-
-        def attach(rendered):
-            # DRF has rendered the actual UTF-8 body at this point. Budget
-            # the ASCII header line as well, including separator and CRLF.
-            size = len(RERANK_REPLAY_HEADER) + len(encoded) + 4
-            if (
-                size <= MAX_REPLAY_HEADER_BYTES
-                and len(rendered.content) + size <= MAX_TURN_RESPONSE_BYTES
-            ):
-                rendered[RERANK_REPLAY_HEADER] = encoded
-
-        response.add_post_render_callback(attach)
+        if (
+            replay is not None
+            and len(canonical_json(replay)) <= MAX_REPLAY_BYTES
+        ):
+            data = {**response.data, RERANK_REPLAY_FIELD: replay}
+            renderer = JSONRenderer()
+            if len(renderer.render(data)) <= MAX_TURN_RESPONSE_BYTES:
+                response.data = data
         return response
 
 

@@ -172,7 +172,7 @@ for (const access of [privateAccess, anonymousAccess]) {
     await rechecked;
     await expect(input).toBeEnabled();
     await expect(page.getByRole("alert")).toHaveCount(0);
-    expect(versions).toEqual(["2", "2"]);
+    expect(versions).toEqual(["3", "3"]);
   });
 }
 

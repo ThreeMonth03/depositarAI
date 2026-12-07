@@ -393,7 +393,28 @@ class APIClientTests(unittest.IsolatedAsyncioTestCase):
         return await RerankingBackend().call("rerank", self.payload, 5)
 
     async def test_ranking_crosses_the_backend_boundary(self):
-        self.assertEqual(await self.rerank(), contract.rank_scores([1, 2]))
+        observed_prompt = "e" * 64
+        with patch("search.reranker.server.PROMPT_SHA256", observed_prompt):
+            self.assertEqual(
+                await self.rerank(),
+                contract.rank_scores([1, 2])
+                | {
+                    "_reranker_digests": [
+                        contract.MODEL_SHA256,
+                        observed_prompt,
+                    ]
+                },
+            )
+
+    async def test_legacy_or_invalid_digests_leave_ranking_available(self):
+        for value in (None, "invalid"):
+            with (
+                self.subTest(value=value),
+                patch("search.reranker.server.PROMPT_SHA256", str(value)),
+            ):
+                self.assertEqual(
+                    await self.rerank(), contract.rank_scores([1, 2])
+                )
 
     async def test_cuda_oom_retries_failed_batch_under_same_lock(self):
         self.payload["passages"] = [str(i) for i in range(10)]
@@ -427,7 +448,13 @@ class APIClientTests(unittest.IsolatedAsyncioTestCase):
                     else:
                         self.assertEqual(
                             await self.rerank(),
-                            contract.rank_scores(list(range(10))),
+                            contract.rank_scores(list(range(10)))
+                            | {
+                                "_reranker_digests": [
+                                    contract.MODEL_SHA256,
+                                    contract.PROMPT_SHA256,
+                                ]
+                            },
                         )
                 retried = range(4, 5 if overrun else 10)
                 self.assertEqual(

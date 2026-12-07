@@ -283,10 +283,10 @@ def event_v4(turn=1, *, identifier=IDENTIFIER, manifest=MANIFEST, bundle=None):
     return value
 
 
-def event_v5(turn=1):
+def event_v5(turn=1, **options):
     from search.api.shared.stages import capture_stages
 
-    value = event_v4(turn)
+    value = event_v4(turn, **options)
     value["trace_version"] = 5
     value["consent"]["notice_version"] = "search-trace-v2"
     with capture_stages(True) as trace:
@@ -298,6 +298,32 @@ def event_v5(turn=1):
         "input_count": 0,
         "candidates": [],
     }
+    return value
+
+
+def event_v6(turn=1, **options):
+    from search.reranker.contract import (
+        MODEL_ID,
+        MODEL_REVISION,
+        MODEL_SHA256,
+        PROMPT_SHA256,
+        replay_release_id,
+    )
+
+    value = event_v5(turn, **options)
+    value["trace_version"] = 6
+    value["consent"]["notice_version"] = "search-trace-v3"
+    replay = value["output"]["search"]["rerank_replay"]
+    replay.update(
+        model_id=MODEL_ID,
+        model_revision=MODEL_REVISION,
+        model_sha256=MODEL_SHA256,
+        prompt_sha256=PROMPT_SHA256,
+        release_id=replay_release_id(replay["bundle_id"], REVISION),
+        release_revision=REVISION,
+        calls=[[0]],
+        cache_hits=[],
+    )
     return value
 
 

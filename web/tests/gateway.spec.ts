@@ -108,14 +108,14 @@ test("gateway API routes stay distinct from frontend files", async ({
   expect(health.status()).toBe(200);
   expect(await health.json()).toEqual({ status: "ok" });
   const access = await request.get("/api/access", {
-    headers: { "X-Depositar-Access-Version": "2" },
+    headers: { "X-Depositar-Access-Version": "3" },
   });
   expect(access.status()).toBe(200);
   expect(await access.json()).toEqual({
     ...privateAccess,
     trace_policy: {
       available: true,
-      notice_version: "search-trace-v2",
+      notice_version: "search-trace-v3",
       retention_days: 7,
     },
   });

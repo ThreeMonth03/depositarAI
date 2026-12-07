@@ -13,6 +13,7 @@ from functools import lru_cache
 import hashlib
 from pathlib import Path
 import re
+from textwrap import dedent
 
 from search.serialization import canonical_json
 
@@ -679,6 +680,178 @@ def _backend_deadline_nodes(trees, imports, assignments, declarations):
     )
 
 
+# Project the reviewed diagnostics onto the pre-capture wire AST. Match exact
+# statement sequences so changes inside a request, deadline or cache path
+# still affect the policy. The old AST remains valid for existing providers.
+_RERANKER_DIAGNOSTICS = {
+    "worker": (
+        (
+            """
+            digests = reranker_digests(response.headers)
+            if digests is not None:
+                value["_reranker_digests"] = digests
+            return value
+            """,
+            "return value",
+        ),
+    ),
+    "boundary": (
+        (
+            'digests = value.pop("_reranker_digests", None)',
+            "",
+        ),
+        (
+            "return order, scores, tuple(digests) if digests else None",
+            "return order, scores",
+        ),
+        (
+            """
+            parts, learned = await self._rank_groups(
+                request, found.rows, rank, remaining, identity, reuse,
+                result["_rerank_capture"],
+            )
+            """,
+            """
+            parts, learned = await self._rank_groups(
+                request, found.rows, rank, remaining, identity, reuse,
+                result.get("_rerank_inputs"),
+            )
+            """,
+        ),
+    ),
+    "_rank_groups": (
+        (
+            """
+            order, scores, sent, versions = await self._rank_group(
+                payload, rank, learned, identity, reuse
+            )
+            if inputs is not None:
+                _record_rank_group(inputs, rows, group, payload, sent)
+                inputs["versions"].update(versions)
+            """,
+            """
+            order, scores = await self._rank_group(
+                payload, rank, learned, identity, reuse
+            )
+            if inputs is not None:
+                for i, document in zip(
+                    group, payload["passages"], strict=True
+                ):
+                    dataset_id = rows[i]["dataset_id"]
+                    inputs[dataset_id] = (text, text_sha256(document))
+            """,
+        ),
+    ),
+    "_rank_group": (
+        (
+            """
+            if identity is None:
+                order, scores, version = await rank(payload)
+                return (
+                    order, scores, range(len(payload["passages"])), {version}
+                )
+            """,
+            """
+            if identity is None:
+                return await rank(payload)
+            """,
+        ),
+        (
+            "scores, missing, versions = self._cached_scores(keys, reuse)",
+            "scores, missing = self._cached_scores(keys, reuse)",
+        ),
+        (
+            """
+            order, fresh, version = await rank(
+                {"query": text, "passages": [passages[i] for i in missing]}
+            )
+            versions.add(version)
+            """,
+            """
+            order, fresh = await rank(
+                {"query": text, "passages": [passages[i] for i in missing]}
+            )
+            """,
+        ),
+        ("return order, None, missing, versions", "return order, None"),
+        (
+            "learned[keys[i]] = score, version\nscores[i] = score",
+            "scores[i] = learned[keys[i]] = score",
+        ),
+        (
+            """
+            return (sorted(range(len(scores)), key=lambda i: (-scores[i], i)),
+                    scores, missing, versions)
+            """,
+            """
+            return sorted(range(len(scores)), key=lambda i: (-scores[i], i)
+            ), scores
+            """,
+        ),
+    ),
+    "_cached_scores": (
+        ("versions = set()", ""),
+        (
+            "scores[i], version = hit[0]\nversions.add(version)",
+            "scores[i] = hit[0]",
+        ),
+        (
+            """
+            return scores, [
+                i for i, score in enumerate(scores) if score is None
+            ], versions
+            """,
+            """
+            return scores, [
+                i for i, score in enumerate(scores) if score is None
+            ]
+            """,
+        ),
+    ),
+}
+
+
+def _statement_matches(node, expected):
+    for child in ast.walk(node):
+        for name in ("body", "orelse", "finalbody"):
+            statements = getattr(child, name, None)
+            if not isinstance(statements, list):
+                continue
+            dumps = [ast.dump(statement) for statement in statements]
+            for start in range(len(dumps) - len(expected) + 1):
+                end = start + len(expected)
+                if dumps[start:end] == expected:
+                    yield statements, start, end
+
+
+def _without_reranker_diagnostics(node, name):
+    changes = _RERANKER_DIAGNOSTICS.get(name)
+    if changes is None:
+        return node
+    projected = copy.deepcopy(node)
+    for current, legacy in changes:
+        expected = [ast.dump(part) for part in ast.parse(dedent(current)).body]
+        matches = list(_statement_matches(projected, expected))
+        if len(matches) != 1:
+            return node
+        statements, start, end = matches[0]
+        statements[start:end] = ast.parse(dedent(legacy)).body
+    return projected
+
+
+def _reranker_wire_operations(trees, tree, cache_methods):
+    worker = _worker_operation(trees["search/api/worker.py"], "rerank")
+    boundary, *methods = _engine_rerank(tree, cache_methods)
+    return (
+        _without_reranker_diagnostics(worker, "worker"),
+        _without_reranker_diagnostics(boundary, "boundary"),
+        *(
+            _without_reranker_diagnostics(node, getattr(node, "name", None))
+            for node in methods
+        ),
+    )
+
+
 def _reranker_wire(trees):
     tree = trees[_RETRIEVAL_ENGINE]
     cache_methods = _rank_cache_methods(tree)
@@ -696,8 +869,7 @@ def _reranker_wire(trees):
     )
     _wire_bindings(trees, imports, assignments, cache_methods, declarations)
     nodes = [
-        _worker_operation(trees["search/api/worker.py"], "rerank"),
-        *_engine_rerank(tree, cache_methods),
+        *_reranker_wire_operations(trees, tree, cache_methods),
         *deadlines,
         _assignment(
             trees["search/api/shared/backend.py"].body, "MAX_WORKER_BYTES"

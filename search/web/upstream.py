@@ -12,16 +12,14 @@ from urllib.parse import urlsplit
 import httpx
 
 from search.secrets import read_secret
-from search.serialization import strict_json
-from search.reranker.contract import (
-    check_replay_query_consent,
-    validate_replay,
-)
+from search.serialization import canonical_json, strict_json
+from search.reranker.contract import validate_replay
 from search.trace.limits import TraceLimits
 from search.api.conversation.contract import OverviewResponse, TurnResponse
 from search.api.shared.admission import (
-    MAX_REPLAY_HEADER_BYTES,
+    MAX_REPLAY_BYTES,
     MAX_TURN_RESPONSE_BYTES,
+    RERANK_REPLAY_FIELD,
     RERANK_REPLAY_HEADER,
     CLIENT_HEADER,
     NETWORK_HEADER,
@@ -62,40 +60,45 @@ def _overview_matches(value, stage):
 
 def _upstream_value(raw, model, admission):
     data = strict_json(bytes(raw))
-    captured = (admission or {}).get(STAGE_TRACE_HEADER) == "1"
-    stage_trace = (
-        data.pop("stage_trace", None)
-        if captured and type(data) is dict
-        else None
-    )
+    admission = admission or {}
+    captured = admission.get(STAGE_TRACE_HEADER) == "1"
+    stage_trace, replay = None, None
+    if type(data) is dict:
+        if captured:
+            stage_trace = data.pop("stage_trace", None)
+        if model is TurnResponse:
+            replay = data.pop(RERANK_REPLAY_FIELD, None)
     value = model.model_validate(data)
     if captured:
         stage = _validate_stages(stage_trace, model)
         if model is not OverviewResponse or _overview_matches(value, stage):
             value._stage_trace = stage
+    if model is TurnResponse and admission.get(RERANK_REPLAY_HEADER) == "1":
+        _accept_replay(value, replay)
     return value
 
 
-def _accept_replay(result, raw, query):
+def _accept_replay(result, raw):
     search = result.search
     if (
-        not raw
-        or len(raw) > MAX_REPLAY_HEADER_BYTES
+        type(raw) is not dict
         or result.status != "ok"
         or search is None
         or search.rerank_status != "applied"
     ):
         return
     try:
+        if len(canonical_json(raw)) > MAX_REPLAY_BYTES:
+            return
         replay = validate_replay(
-            strict_json(raw.encode("ascii")),
+            raw,
             [card.dataset_id for card in search.cards],
+            search.revision,
+            search.catalog_manifest_sha256,
         )
-        check_replay_query_consent(replay, {query, result.state.topic})
     except (ValueError, TypeError, RecursionError):
         return
-    if replay["catalog_manifest_sha256"] == search.catalog_manifest_sha256:
-        search._rerank_replay = replay
+    search._rerank_replay = replay
 
 
 @dataclass(frozen=True)
@@ -335,12 +338,6 @@ class Upstream:
                             value.status == "unavailable"
                         ):
                             raise ValueError("upstream status mismatch")
-                    if (admission or {}).get(RERANK_REPLAY_HEADER):
-                        _accept_replay(
-                            value,
-                            response.headers.get(RERANK_REPLAY_HEADER),
-                            payload["query"],
-                        )
                     return value
         except (httpx.HTTPError, TimeoutError, ValueError, OSError):
             raise UpstreamError() from None

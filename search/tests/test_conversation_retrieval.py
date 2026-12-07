@@ -32,6 +32,7 @@ from search.reranker.contract import (
     INFERENCE_BUDGET_S,
     MAX_CANDIDATES,
     MODEL_REVISION,
+    PROMPT_SHA256,
     RELEVANCE_FLOOR,
     REQUEST_DEADLINE_S,
     passage,
@@ -46,6 +47,7 @@ from search.tests.fixtures import (
     ConversationHTTPFixture,
     condition_document,
     report,
+    ranked_with_digests,
     CONDITIONS,
     IDS,
     PLAN,
@@ -262,7 +264,7 @@ class ConversationColdRerankTests(unittest.IsolatedAsyncioTestCase):
 
 
 class ConversationRankingLatencyTests(unittest.IsolatedAsyncioTestCase):
-    async def simulate_turns(self, cache_size):
+    async def simulate_turns(self, cache_size, followup_prompt=PROMPT_SHA256):
         clock = [0.0]
         fake_time = SimpleNamespace(monotonic=lambda: clock[0])
         delays = {
@@ -273,6 +275,7 @@ class ConversationRankingLatencyTests(unittest.IsolatedAsyncioTestCase):
             "condition_states": 0.005,
         }
         backend = ConversationFixture()
+        prompt_digest = PROMPT_SHA256
         backend.english = {"topic_en": ["climate", "climatology"]}
         rows = report("氣候", count=7)["results"]
         scores = {}
@@ -294,8 +297,9 @@ class ConversationRankingLatencyTests(unittest.IsolatedAsyncioTestCase):
             value = await original(operation, payload, timeout)
             if operation == "rerank":
                 clock[0] += 0.8 * len(payload["passages"])
-                return rank_scores(
-                    [scores[payload["query"], p] for p in payload["passages"]]
+                return ranked_with_digests(
+                    [scores[payload["query"], p] for p in payload["passages"]],
+                    prompt_digest,
                 )
             clock[0] += delays[operation]
             return value
@@ -323,6 +327,7 @@ class ConversationRankingLatencyTests(unittest.IsolatedAsyncioTestCase):
                 session=ScoreSession("d" * 64, expiry),
             )
             backend.calls.clear()
+            prompt_digest = followup_prompt
             backend.plan.update(
                 action="refine", topic=None, formats=include("CSV")
             )
@@ -359,8 +364,14 @@ class ConversationRankingLatencyTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(evidence(before), evidence(after))
         self.assertIsNone(warmup.search._rerank_replay)
         self.assertEqual(6, len(after.search._rerank_replay["inputs"]))
+        cold_replay = before.search._rerank_replay
+        warm_replay = after.search._rerank_replay
+        self.assertEqual([[0, 1, 2, 3], [4, 5]], cold_replay["calls"])
+        self.assertEqual([[2]], warm_replay["calls"])
+        self.assertEqual([], cold_replay["cache_hits"])
         self.assertEqual(
-            before.search._rerank_replay, after.search._rerank_replay
+            cold_replay | {"calls": [[2]], "cache_hits": [0, 1, 3, 4, 5]},
+            warm_replay,
         )
         self.assertEqual("ok", after.status)
         self.assertEqual(6, after.search.candidate_count)
@@ -390,6 +401,11 @@ class ConversationRankingLatencyTests(unittest.IsolatedAsyncioTestCase):
                 if op == "rerank"
             ],
         )
+
+    async def test_mixed_cached_and_fresh_versions_omit_replay(self):
+        _, refined, _ = await self.simulate_turns(2048, "e" * 64)
+        self.assertEqual("applied", refined.search.rerank_status)
+        self.assertIsNone(refined.search._rerank_replay)
 
 
 class TimedIndex:
