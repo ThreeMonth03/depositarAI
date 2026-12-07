@@ -1106,8 +1106,6 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
             "test_session_management_keeps_identity_and_quota_boundaries",
             "public_entry.test_updates.PublicEntryUpdatesRuntimeTests."
             "test_pair_update_manual_rollback_and_failed_frontend_preserve_quotas",
-            "public_entry.test_remote_backend.RemoteBackendTests."
-            "test_version_only_preflight_tls_identity_and_real_quota_routes",
             "test_private_api_tls_runtime.IsolatedReleaseTlsRuntimeTests."
             "test_tls_auth_routes_netns_stop_and_ip_reuse_do_not_leak_credentials",
             "test_private_api_tls_runtime.PrivateApiTlsRuntimeTests."
@@ -1166,7 +1164,7 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
         self.assertEqual(original, set(selected["oss"]))
         self.assertEqual(policy, set(selected["oss-policy"]))
         self.assertEqual(original - policy, set(selected["oss-gateway"]))
-        self.assertEqual(8, len(selected["oss-gateway"]))
+        self.assertEqual(7, len(selected["oss-gateway"]))
         self.assertFalse(
             set(selected["oss-policy"]) & set(selected["oss-gateway"])
         )
@@ -1174,8 +1172,8 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
             original,
             set(selected["oss-policy"]) | set(selected["oss-gateway"]),
         )
-        for suite in ("oss-gateway-a", "oss-gateway-b"):
-            self.assertEqual(4, len(selected[suite]))
+        self.assertEqual(4, len(selected["oss-gateway-a"]))
+        self.assertEqual(3, len(selected["oss-gateway-b"]))
         self.assertEqual(
             Counter(selected["oss-gateway"]),
             Counter(selected["oss-gateway-a"])

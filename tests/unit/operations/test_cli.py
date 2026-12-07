@@ -1618,7 +1618,6 @@ class OperatorErrorOwnerTests(unittest.TestCase):
         from search.operations.deployment.provider import contract as provider
         from search.operations.deployment.public_entry import (
             preflight,
-            remote,
             updates,
         )
         from search.operations.deployment.release import controller as release
@@ -1684,11 +1683,6 @@ class OperatorErrorOwnerTests(unittest.TestCase):
                 preflight.PublicEntryPreflightError,
                 "public_entry_backend_plan_invalid",
                 "prepare-public-entry",
-            ),
-            (
-                remote.PublicEntryRemoteError,
-                "public_entry_remote_probe_failed",
-                "up-public-entry",
             ),
             (
                 updates.PublicEntryUpdateError,

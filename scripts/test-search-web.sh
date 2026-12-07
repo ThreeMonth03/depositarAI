@@ -29,14 +29,13 @@ oss_gateway_modules=(
   tests.integration.public_entry.test_antibot_gateway
   tests.integration.public_entry.test_identity_gateway
   tests.integration.public_entry.test_updates
-  tests.integration.public_entry.test_remote_backend
   tests.integration.test_private_api_tls_runtime
 )
 case "$suite" in
   oss-policy) oss_modules=("${oss_policy_modules[@]}") ;;
   oss-gateway) oss_modules=("${oss_gateway_modules[@]}") ;;
-  oss-gateway-a) oss_modules=("${oss_gateway_modules[0]}" "${oss_gateway_modules[4]}") ;;
-  oss-gateway-b) oss_modules=("${oss_gateway_modules[@]:1:3}") ;;
+  oss-gateway-a) oss_modules=("${oss_gateway_modules[0]}" "${oss_gateway_modules[3]}") ;;
+  oss-gateway-b) oss_modules=("${oss_gateway_modules[@]:1:2}") ;;
   *) oss_modules=("${oss_policy_modules[@]}" "${oss_gateway_modules[@]}") ;;
 esac
 project_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -218,7 +217,7 @@ from tests.integration.public_entry.test_anubis_identity import PROBE_IMAGE
 raise SystemExit(pull_images((APISIX_IMAGE, REDIS_IMAGE, NGINX_BASE, ANUBIS_IMAGE, PROBE_IMAGE)))
 PY
   begin_phase public-entry-runtime
-  DEPOSITAR_TEST_PUBLIC_ENTRY_RUNTIME=1 DEPOSITAR_TEST_PRIVATE_API_TLS_RUNTIME=1 DEPOSITAR_TEST_ANTIBOT_RUNTIME=1 DEPOSITAR_TEST_REMOTE_BACKEND_RUNTIME=1 DEPOSITAR_TEST_GPU_LOCAL_VOLUME_RUNTIME=1 \
+  DEPOSITAR_TEST_PUBLIC_ENTRY_RUNTIME=1 DEPOSITAR_TEST_PRIVATE_API_TLS_RUNTIME=1 DEPOSITAR_TEST_ANTIBOT_RUNTIME=1 DEPOSITAR_TEST_GPU_LOCAL_VOLUME_RUNTIME=1 \
     python3 -m unittest "${unittest_timing[@]}" "${oss_modules[@]}" -v
 fi
 if [[ "$suite" == all || "$suite" == browser ]]; then

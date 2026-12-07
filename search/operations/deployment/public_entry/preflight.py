@@ -291,7 +291,7 @@ def verify_private_backend(profile, release, *, runner=subprocess.run):
         ) from None
 
 
-def verify_bound_backend(profile, *, runner=subprocess.run, compose_file=None):
+def verify_bound_backend(profile, *, runner=subprocess.run):
     """Verify the backend identity sealed in a prepared or versioned
     profile.
     """
@@ -299,12 +299,6 @@ def verify_bound_backend(profile, *, runner=subprocess.run, compose_file=None):
         if "native_gateway" in profile["x-depositar-plan"]:
             return _verify_native_gateway(profile, runner)
         plan = profile["x-depositar-plan"]["private_backend"]
-        if type(plan) is dict and plan.get("kind") == "https":
-            from .remote import verify_remote_backend
-
-            return verify_remote_backend(
-                profile, runner=runner, compose_file=compose_file
-            )
         _require(
             type(plan) is dict
             and set(plan)
@@ -404,7 +398,7 @@ def compatible_running_entry(call, native_public):
     attachments = row.get("Networks") or {}
     ingress = attachments.get(composition.GATEWAY_INGRESS)
     if native_public is None and version is None and ingress is None:
-        # A standalone or remote entry has its own website.
+        # A standalone entry has its own website.
         return None
     _require(native_public is not None, "contract_changed")
     subnet = native_gateway_network(native_public["subnet"])

@@ -455,8 +455,6 @@ def _candidate(
     web_image,
     web_nginx_image,
     inspector,
-    *,
-    backend_config=None,
 ):
     return host.configured_entry(
         config,
@@ -464,7 +462,6 @@ def _candidate(
         web_image,
         web_nginx_image,
         inspector,
-        backend_config=backend_config,
     )["compose"]
 
 
@@ -498,9 +495,7 @@ def _start_website(target, runner):
         "public-frontend",
         timeout=180,
     )
-    preflight.verify_bound_backend(
-        target["compose"], runner=runner, compose_file=target["compose_file"]
-    )
+    preflight.verify_bound_backend(target["compose"], runner=runner)
 
 
 def _deploy(
@@ -624,7 +619,6 @@ def bootstrap_public_entry(
     runner=subprocess.run,
     image_inspector=host.inspect_web_image,
     smoke_probe=_smoke,
-    backend_config=None,
     reuse_stopped_state=False,
 ):
     config = public_entry.load_public_entry_config(Path(config_path))
@@ -657,7 +651,6 @@ def bootstrap_public_entry(
                 web_image,
                 web_nginx_image,
                 image_inspector,
-                backend_config=backend_config,
             )
             _require(requested == target["compose"], "profile_changed")
             return _deploy(
@@ -678,7 +671,6 @@ def bootstrap_public_entry(
                 web_image,
                 web_nginx_image,
                 image_inspector,
-                backend_config=backend_config,
             )
             _require(requested == current["compose"], "profile_changed")
             _verify(config, root, current, image_inspector)
@@ -699,7 +691,6 @@ def bootstrap_public_entry(
             preflight.verify_bound_backend(
                 current["compose"],
                 runner=runner,
-                compose_file=current["compose_file"],
             )
             smoke_probe(config)
             return _report("public_entry_unchanged", state)
@@ -709,7 +700,6 @@ def bootstrap_public_entry(
             web_image,
             web_nginx_image,
             image_inspector=image_inspector,
-            backend_config=backend_config,
         )
         profile, files = _base(root)
         _verify_fresh_project(root, runner, reuse_stopped_state)
@@ -761,7 +751,6 @@ def update_public_entry(
     runner=subprocess.run,
     image_inspector=host.inspect_web_image,
     smoke_probe=_smoke,
-    backend_config=None,
 ):
     config = public_entry.load_public_entry_config(Path(config_path))
     with _lock(config.state_root) as root:
@@ -775,16 +764,13 @@ def update_public_entry(
             web_image,
             web_nginx_image,
             image_inspector,
-            backend_config=backend_config,
         )
         _require(
             _same_profile_except_images(candidate, profile), "profile_changed"
         )
         target = _snapshot(root, candidate, files, _material(config, profile))
         if target["generation"] == old["generation"]:
-            preflight.verify_bound_backend(
-                old["compose"], runner=runner, compose_file=old["compose_file"]
-            )
+            preflight.verify_bound_backend(old["compose"], runner=runner)
             smoke_probe(config)
             return _report("public_entry_unchanged", state)
         return _deploy(
