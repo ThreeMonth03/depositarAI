@@ -382,15 +382,19 @@ export function ConditionToolbar({
               onChange={setValue}
             />
           )}
-          <div className="condition-fields">
+          <div className="condition-editor-actions">
             <button
-              className="condition-action"
+              className="condition-action condition-apply"
               type="submit"
               disabled={disabled || !value}
             >
               套用
             </button>
-            <button className="condition-action" type="button" onClick={close}>
+            <button
+              className="condition-action condition-cancel"
+              type="button"
+              onClick={close}
+            >
               取消
             </button>
           </div>
@@ -398,6 +402,7 @@ export function ConditionToolbar({
       )}
       {suggest && chips.some(({ group }) => tools.ids[group]) && (
         <div className="relax-conditions" role="group" aria-label="放寬條件">
+          <p>沒有找到符合的資料，可以試試：</p>
           {chips.map(({ group, label }) =>
             tools.ids[group] ? (
               <button

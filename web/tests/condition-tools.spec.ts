@@ -184,10 +184,28 @@ for (const [device, viewport] of Object.entries({
       await capture(page, `${prefix}-results`, page.locator(".results").last());
       await byName(page, "時間").press("Enter");
       await setYears(page, "2090");
+      await expect(relax(page)).toContainText("沒有找到符合的資料，可以試試：");
       await expect(relax(page).getByRole("button")).toHaveText([
         "不限年份",
         "移除 CSV 條件",
       ]);
+      const [time, format] = await Promise.all([
+        byName(page, "時間").boundingBox(),
+        byName(page, "格式").boundingBox(),
+      ]);
+      expect(format?.y).toBe(time?.y);
+      const chipMetrics = await toolbar(page)
+        .locator(".condition-chip")
+        .evaluateAll((chips) =>
+          chips.map((chip) => [
+            getComputedStyle(chip).fontSize,
+            chip.getBoundingClientRect().height,
+          ]),
+        );
+      expect(chipMetrics).toHaveLength(3);
+      expect(new Set(chipMetrics.map((metric) => metric.join("/"))).size).toBe(
+        1,
+      );
       await byName(page, "修改條件：2090 年").press("Enter");
       await expect(toolbar(page).getByLabel("起始年份")).toBeFocused();
       expect(
