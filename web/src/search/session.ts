@@ -8,8 +8,10 @@ import {
   decodeReply,
   decodeSession,
   decodeTraceReply,
+  isPublicEntryMaintenance,
   newTurnAttempt,
   overviewSources,
+  PUBLIC_ENTRY_MAINTENANCE_MESSAGE,
   request,
   requestAccess,
   retryWhileBusy,
@@ -70,7 +72,7 @@ export function useSearchSession(topK: number) {
   const [hasSession, setHasSession] = useState(false);
   const [isResetting, setResetting] = useState(false);
   const [access, setAccess] = useState<
-    "checking" | "ready" | "verify" | "unavailable"
+    "checking" | "ready" | "verify" | "unavailable" | "maintenance"
   >("checking");
   const [accessInfo, setAccessInfo] = useState<Access | null>(null);
   const [errorAction, setErrorAction] = useState<"verify" | null>(null);
@@ -130,7 +132,11 @@ export function useSearchSession(topK: number) {
         if (!active) return;
         if (err instanceof ApiError && err.code === "challenge_required") {
           setAccess("verify");
-        } else setAccess("unavailable");
+        } else {
+          setAccess(
+            isPublicEntryMaintenance(err) ? "maintenance" : "unavailable",
+          );
+        }
       });
     return () => {
       active = false;
@@ -239,9 +245,13 @@ export function useSearchSession(topK: number) {
       setError("");
       setErrorAction(null);
       setMustReset(false);
-    } catch {
+    } catch (err) {
       if (generation.current !== ownerGeneration || session.current !== current)
         return;
+      if (isPublicEntryMaintenance(err)) {
+        setError(PUBLIC_ENTRY_MAINTENANCE_MESSAGE);
+        return;
+      }
       setError("無法確認新搜尋是否完成，請重試。原有對話暫時保留。");
       if (current?.trace?.test_session_id) {
         setTraceError("無法確認測試紀錄是否已停止或刪除，請重試撤回。");
@@ -540,11 +550,17 @@ export function useSearchSession(topK: number) {
       )
         return;
       // Only a request the website did not accept can be sent again.
-      const retry = err instanceof ApiError && err.status === 429;
+      const maintenance = isPublicEntryMaintenance(err);
+      const retry =
+        maintenance || (err instanceof ApiError && err.status === 429);
       if (!retry) overviewTargets.current.delete(id);
       setOverview(id, {
         state: "failed",
-        message: retry ? "AI 摘要目前忙碌。" : "本輪暫無 AI 摘要。",
+        message: maintenance
+          ? PUBLIC_ENTRY_MAINTENANCE_MESSAGE
+          : retry
+            ? "AI 摘要目前忙碌。"
+            : "本輪暫無 AI 摘要。",
         retry,
       });
     }

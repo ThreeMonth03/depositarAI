@@ -248,6 +248,28 @@ test("access service failure keeps search disabled and offers a bounded manual c
   expect(checks).toBe(2);
 });
 
+test("maintenance on access offers a manual recheck before enabling search", async ({
+  page,
+}) => {
+  let checks = 0;
+  await page.route("**/api/access", (route) => {
+    checks++;
+    return checks === 1
+      ? route.fulfill({
+          status: 503,
+          json: { error: { code: "public_entry_maintenance" } },
+        })
+      : route.fulfill({ json: anonymousAccess });
+  });
+  await page.goto("/");
+  await expect(page.getByRole("alert")).toContainText("搜尋服務維護中");
+  const input = page.getByRole("textbox", { name: "搜尋或追問" });
+  await expect(input).toBeDisabled();
+  expect(checks).toBe(1);
+  await page.getByRole("button", { name: "重新確認" }).click();
+  await expect(input).toBeEnabled();
+});
+
 test("invalid input and unavailable service allow manual retry with the same search session and version", async ({
   page,
 }) => {
@@ -294,6 +316,37 @@ test("invalid input and unavailable service allow manual retry with the same sea
       version: 0,
     })),
   );
+});
+
+test("maintenance during a turn allows retry with the existing session and version", async ({
+  page,
+}) => {
+  let sessions = 0;
+  const turns: number[] = [];
+  await page.route("**/api/**", (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/api/access") return route.fulfill({ json: anonymousAccess });
+    if (path === "/api/session") {
+      sessions++;
+      return route.fulfill({ json: session });
+    }
+    turns.push(route.request().postDataJSON().version);
+    return turns.length === 1
+      ? route.fulfill({
+          status: 503,
+          json: { error: { code: "public_entry_maintenance" } },
+        })
+      : route.fulfill({ json: reply });
+  });
+  await page.goto("/");
+  await submit(page);
+  await expect(page.getByRole("alert")).toContainText("搜尋服務維護中");
+  expect(turns).toEqual([0]);
+  await page.getByRole("button", { name: "重試這次搜尋" }).click();
+  await expect(page.locator(".assistant")).toContainText("測試搜尋回覆");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  expect(sessions).toBe(1);
+  expect(turns).toEqual([0, 0]);
 });
 
 test("an interrupted turn requires a new search before another model request", async ({
