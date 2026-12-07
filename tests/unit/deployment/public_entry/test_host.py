@@ -11,6 +11,7 @@ import unittest
 from unittest.mock import patch
 
 from search.operations.deployment.public_entry import host
+from search.operations.shared import persistent_usage
 
 
 IMAGE = "sha256:" + "a" * 64
@@ -371,6 +372,19 @@ class PublicEntryBindingTests(unittest.TestCase):
         self.assertTrue(list(self.root.glob(".public-entry-staging-*")))
         report = self.prepare()
         self.assertTrue(Path(report["compose_file"]).is_file())
+
+    def test_full_preparation_budget_refuses_to_create_a_staging_directory(
+        self,
+    ):
+        with (
+            patch.object(persistent_usage, "ENTRY_STAGING_BYTES", 1),
+            self.assertRaisesRegex(
+                ValueError, "public_entry_staging_capacity"
+            ),
+        ):
+            self.prepare()
+        self.assertFalse((self.root / "public-entry").exists())
+        self.assertEqual(list(self.root.glob(".public-entry-staging-*")), [])
 
     def test_operator_destination_created_during_staging_is_preserved(self):
         original = host.private_io.write_json

@@ -34,7 +34,7 @@ from search.operations.deployment.public_entry import (
 )
 from search.operations.deployment.public_entry import preflight
 from search.operations.deployment.public_entry.antibot import INGRESS
-from search.operations.shared import private_io
+from search.operations.shared import persistent_usage, private_io
 
 EDGE_SERVICES = frozenset({"public-entry", "quota-redis"})
 SERVICES = EDGE_SERVICES | {"public-web", "public-frontend"}
@@ -60,6 +60,7 @@ ERROR_CODES = frozenset(
         "lock_unsafe",
         "not_started",
         "snapshot_invalid",
+        "snapshot_capacity",
         "preparation_changed",
         "material_changed",
         "profile_changed",
@@ -246,19 +247,29 @@ def _save_snapshot(root, snapshot):
             existing = _read_snapshot(root, generation)
             _require(existing == snapshot, "snapshot_invalid")
             return
+        compose = private_io.canonical(snapshot["compose"])
+        record = private_io.canonical(snapshot)
+        used = persistent_usage.directory_bytes(versions, allocated=True)
+        reserve = persistent_usage.publication_bytes(
+            versions, len(compose), len(record)
+        )
+        _require(
+            used + reserve <= persistent_usage.ENTRY_HISTORY_BYTES,
+            "snapshot_capacity",
+        )
         temporary = ".staging-" + uuid.uuid4().hex
         directory = private_io.open_child_directory(
             versions, temporary, create=True
         )
         try:
-            private_io.write_json(
+            private_io.write_file(
                 directory,
                 "compose.json",
-                snapshot["compose"],
+                compose,
                 max_bytes=2 * 1024**2,
             )
-            private_io.write_json(
-                directory, "snapshot.json", snapshot, max_bytes=2 * 1024**2
+            private_io.write_file(
+                directory, "snapshot.json", record, max_bytes=2 * 1024**2
             )
         finally:
             os.close(directory)

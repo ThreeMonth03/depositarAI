@@ -15,7 +15,7 @@ from unittest import mock
 
 from search.operations import doctor
 from search.operations.config import NativePublicEntry, validate_config
-from search.operations.shared import network_pool
+from search.operations.shared import network_pool, persistent_usage
 from search.operations.shared.source_identity import (
     SOURCE_PATHS,
     require_clean_revision,
@@ -138,6 +138,68 @@ class ProductDoctorTests(unittest.TestCase):
 
     def codes(self, report):
         return {item["name"]: item["code"] for item in report["checks"]}
+
+    def test_persistent_usage_boundaries_and_sanitized_report(self):
+        receipts = self.config.state_root
+        receipts.mkdir()
+        cap = 100
+        for used, status, remaining in (
+            (0, "ok", 1.0),
+            (80, "ok", 0.2),
+            (81, "warning", 0.19),
+            (95, "warning", 0.05),
+            (96, "blocked", 0.04),
+            (105, "blocked", 0.0),
+        ):
+            with (
+                self.subTest(used=used),
+                mock.patch.object(persistent_usage, "RECEIPT_BYTES", cap),
+            ):
+                (receipts / "op-private.json").write_bytes(b"x" * used)
+                report = self.run_doctor()
+                row = next(
+                    item
+                    for item in report["checks"]
+                    if item["name"] == "persistent_usage"
+                )
+                self.assertEqual(row["status"], status)
+                receipt = row["usage"]["operation_receipts"]
+                self.assertEqual(receipt["used_bytes"], used)
+                self.assertEqual(receipt["limit_bytes"], cap)
+                self.assertEqual(receipt["remaining_ratio"], remaining)
+                self.assertEqual(
+                    report["status"],
+                    "blocked" if status == "blocked" else "ok",
+                )
+                self.assertNotIn("op-private.json", json.dumps(report))
+
+    def test_public_entry_usage_is_measured_in_its_separate_root(self):
+        entry_root = self.private / "separate-entry"
+        challenge = entry_root / "public-entry" / "antibot-data"
+        challenge.mkdir(parents=True)
+        (challenge / "private.db").write_bytes(b"x" * 70)
+        (challenge / "ignored-link").symlink_to("/dev/zero")
+        self.config = replace(
+            self.config,
+            native_public_entry=NativePublicEntry(
+                self.private / "entry.json",
+                "10.254.1.0/29",
+                "https://example.test",
+                self.private / "edge-key",
+                self.private / "tls",
+                state_root=entry_root,
+            ),
+        )
+        report = self.run_doctor()
+        row = next(
+            check
+            for check in report["checks"]
+            if check["name"] == "persistent_usage"
+        )
+        self.assertEqual(row["status"], "ok")
+        self.assertEqual(row["usage"]["challenge"]["used_bytes"], 70)
+        self.assertEqual(row["usage"]["quota_redis"]["used_bytes"], 0)
+        self.assertNotIn(str(entry_root), json.dumps(report))
 
     def test_light_check_reports_roles_resources_revision_without_paths(
         self,
@@ -591,6 +653,7 @@ class ProductDoctorTests(unittest.TestCase):
                 "api_model_storage_docker",
                 "embedding_model_storage_docker",
                 "reranker_model_storage_docker",
+                "persistent_usage",
             ],
         )
         self.assertEqual(result["status"], "ok")

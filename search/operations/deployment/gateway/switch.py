@@ -106,6 +106,7 @@ OWN_CODES = frozenset(
             "pointer_changed",
             "product_state_invalid",
             "release_changed",
+            "retired_capacity",
             "route_required",
             "routed_changed",
             "runtime_changed_during_acceptance",
@@ -729,6 +730,7 @@ class _Switch:
                 )
                 self._read_routed(state)
                 self.layout = _Layout(previous)
+                self._check_retirement_capacity(previous)
             with check(SwitchCheck.GATEWAY_PLAN):
                 plan = self._gateway_plan(auth)
             with cutover.track_switch(self.store), ExitStack() as transport:
@@ -754,6 +756,21 @@ class _Switch:
             self.source_runner,
             own_images=own_images,
         )
+
+    def _check_retirement_capacity(self, previous):
+        moves = [
+            (self.routed_fd, "activation"),
+            (self.routed_routes_fd, "active.conf"),
+        ]
+        if previous is not None:
+            moves.append((self.target_fd, bindings.PREVIOUS))
+        try:
+            # The journal writes intent, removal and exchange records.
+            teardown.require_retirement_capacity(
+                self.store, moves, pending=3 * image_build.MAX_RECORD_BYTES
+            )
+        except teardown.TeardownError:
+            raise SwitchError("gateway_switch_retired_capacity") from None
 
     def _gateway_plan(self, auth):
         """The target's gateway image proof and compose files.

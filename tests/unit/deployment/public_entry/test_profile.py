@@ -6,12 +6,15 @@ import json
 import os
 from pathlib import Path
 import re
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 
 from search.operations.deployment.public_entry import modes, profile as edge
 from search.operations.deployment.public_entry.quota import CEILINGS
+from search.operations.deployment.public_entry.redis_disk import START_GUARD
 
 
 class PublicEntryTests(unittest.TestCase):
@@ -72,6 +75,53 @@ class PublicEntryTests(unittest.TestCase):
             route["id"]: route
             for route in self.plan()["apisix_routes"]["routes"]
         }
+
+    def test_quota_aof_limit_reserves_existing_files_and_blocks_growth(self):
+        data = self.root / "quota"
+        aof = data / "appendonlydir"
+        aof.mkdir(parents=True)
+        tail = aof / "appendonly.aof.1.incr.aof"
+        tail.write_bytes(b"x" * 4096)
+        (aof / "appendonly.aof.1.base.rdb").write_bytes(b"x" * 8192)
+        (aof / "appendonly.aof.manifest").write_text(
+            "file appendonly.aof.1.base.rdb seq 1 type b\n"
+            "file appendonly.aof.1.incr.aof seq 1 type i\n"
+        )
+        writer = (
+            "import errno, os, resource, sys\n"
+            "limit, hard = resource.getrlimit(resource.RLIMIT_FSIZE)\n"
+            "assert 4096 < limit == hard < 128 * 1024\n"
+            "fd = os.open(sys.argv[1], os.O_WRONLY)\n"
+            "os.ftruncate(fd, limit)\n"
+            "try:\n"
+            "    os.ftruncate(fd, limit + 1)\n"
+            "except OSError as exc:\n"
+            "    assert exc.errno == errno.EFBIG\n"
+            "else:\n"
+            "    raise AssertionError('missing file limit')\n"
+        )
+        start = self.plan()["assets"]["redis-start.sh"]
+        self.assertIn(START_GUARD, start)
+        self.assertIn(
+            "auto-aof-rewrite-percentage 0", self.plan()["redis_config"]
+        )
+        command = [
+            "/bin/sh",
+            "-eu",
+            "-c",
+            START_GUARD
+            + 'quota_disk_limit "$1" 128 4\n'
+            + 'exec "$2" -S -B -c "$3" "$4"',
+            "fixture",
+            str(data),
+            sys.executable,
+            writer,
+            str(tail),
+        ]
+        subprocess.run(command, check=True, capture_output=True)
+        retry = subprocess.run(command, check=False, capture_output=True)
+        self.assertNotEqual(retry.returncode, 0)
+        self.assertEqual(retry.stderr, b"quota_redis_disk_capacity\n")
 
     def test_tightened_ceilings_share_normal_counter_keys_and_windows(self):
         original = self.routes()

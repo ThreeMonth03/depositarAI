@@ -552,7 +552,7 @@ def _public_entry_error_policy(owner):
     if owner == "search.operations.deployment.public_entry.profile":
         from search.operations.deployment.public_entry import profile
 
-        return profile.PublicEntryError, profile.RETIRED_CODES
+        return profile.PublicEntryError, profile.OPERATOR_CODES
     if owner == "search.operations.deployment.public_entry.preflight":
         from search.operations.deployment.public_entry import preflight
 

@@ -29,7 +29,7 @@ from search.operations.deployment.public_entry import (
 )
 from search.operations.deployment.public_entry.antibot import INGRESS
 from search.operations.deployment.public_entry.quota import CEILINGS
-from search.operations.shared import network_pool, private_io
+from search.operations.shared import network_pool, persistent_usage, private_io
 from tests.unit.deployment.public_entry import (
     test_preflight as preflight_fixture,
 )
@@ -286,6 +286,43 @@ class PublicEntryUpdatesTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "material_changed"):
             updates.public_entry_mode(self.config_path, "normal")
         self.assertEqual(modes.current_mode(self.state), "tightened")
+
+    def test_full_mode_history_preserves_the_current_selector(self):
+        self.start_with_modes()
+        active = updates.public_entry_mode(self.config_path, "status")
+        store = self.state / modes.STATE_DIRECTORY
+        before = sorted(store.iterdir())
+        with (
+            patch.object(persistent_usage, "MODE_HISTORY_BYTES", 1),
+            self.assertRaisesRegex(modes.ModeError, "mode_capacity"),
+        ):
+            updates.public_entry_mode(self.config_path, "tightened")
+        self.assertEqual(before, sorted(store.iterdir()))
+        self.assertEqual(
+            active, updates.public_entry_mode(self.config_path, "status")
+        )
+
+    def test_full_version_archive_preserves_the_running_entrance(self):
+        self.start_with_modes()
+        active = self.active()
+        commands = len(self.runner.commands)
+        with (
+            patch.object(persistent_usage, "ENTRY_HISTORY_BYTES", 1),
+            self.assertRaisesRegex(
+                updates.PublicEntryUpdateError, "snapshot_capacity"
+            ),
+        ):
+            self.invoke(updates.update_public_entry, NEW, NEW_FRONT)
+        self.assertTrue(self.runner.entrance)
+        self.assertEqual(self.active(), active)
+        self.assertFalse((self.base / "pending.json").exists())
+        self.assertFalse(
+            any(
+                operation in command
+                for command in self.runner.commands[commands:]
+                for operation in ("stop", "up")
+            )
+        )
 
     def test_mode_selector_sync_failure_restores_or_reports_unconfirmed(self):
         self.start_with_modes()

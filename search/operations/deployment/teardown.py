@@ -29,7 +29,7 @@ from search.operations.deployment.gateway import bindings
 from search.operations.deployment.images import build as image_build
 from search.operations.deployment.release import controller as release
 from search.operations.deployment.restart import epoch as runtime_epoch
-from search.operations.shared import private_io
+from search.operations.shared import persistent_usage, private_io
 from search.operations.state import (
     MAX_BYTES,
     ROUTING_OPERATIONS,
@@ -61,6 +61,7 @@ ERROR_CODES = frozenset(
         "network_changed",
         "network_shared",
         "retired_state_invalid",
+        "retired_capacity",
         "receipt_recovery_required",
         "release_previous",
         "rollback_not_open",
@@ -298,6 +299,7 @@ def _retire(store, kind, moves, record):
     :param moves: ``(source_fd, name)`` pairs to move; directories keep
         their contents.
     """
+    require_retirement_capacity(store, moves)
     parent, index = _open_retired(store)
     name = f"{index:04d}-{kind}"
     try:
@@ -310,6 +312,22 @@ def _retire(store, kind, moves, record):
     finally:
         os.close(parent)
     return RETIRED + "/" + name
+
+
+def require_retirement_capacity(store, moves, *, pending=0):
+    """Reserve space before changing a service that will retire state."""
+    used = persistent_usage.directory_bytes(
+        store.fd, (RETIRED,), allocated=True
+    )
+    incoming = sum(
+        persistent_usage.directory_bytes(fd, (name,), allocated=True)
+        for fd, name in moves
+    )
+    reserve = persistent_usage.publication_bytes(store.fd, MAX_BYTES, pending)
+    _require(
+        used + incoming + reserve <= persistent_usage.RETIRED_BYTES,
+        "retired_capacity",
+    )
 
 
 def seal(entry, kind, moves, record):
@@ -361,16 +379,6 @@ def stop_gateway(config, store, *, docker_runner=None):
     )
     _require(names & set(gateway_state), "gateway_absent")
     active = _read_optional(store, "active.json")
-    with _Docker(docker_runner) as docker:
-        removed = _remove_project(
-            docker,
-            composition.GATEWAY_PROJECT,
-            networks={
-                GATEWAY_INGRESS,
-                composition.GATEWAY_PROJECT + "_private",
-            },
-            max_containers=1,
-        )
     moves = [(store.fd, item) for item in gateway_state if item in names]
     if type(active) is dict:
         for receipt in sorted(os.listdir(store.fd)):
@@ -382,6 +390,17 @@ def stop_gateway(config, store, *, docker_runner=None):
                 and value.get("status") == "staged"
             ):
                 moves.append((store.fd, receipt))
+    require_retirement_capacity(store, moves)
+    with _Docker(docker_runner) as docker:
+        removed = _remove_project(
+            docker,
+            composition.GATEWAY_PROJECT,
+            networks={
+                GATEWAY_INGRESS,
+                composition.GATEWAY_PROJECT + "_private",
+            },
+            max_containers=1,
+        )
     retired = _retire(
         store,
         "gateway",
@@ -454,10 +473,6 @@ def stop_release(
             for value in compose["networks"].values()
             if value.get("external") is not True
         }
-        with _Docker(docker_runner) as docker:
-            removed = _remove_project(
-                docker, project, networks=owned, max_containers=3
-            )
         moves = [(parent, slot)]
         if _project_name(_read_optional(store, "release-candidate.json")) == (
             project
@@ -466,6 +481,11 @@ def stop_release(
         if owns_standby:
             # The binding prepared for this release can never be routed now.
             moves.append((store.fd, bindings.STANDBY))
+        require_retirement_capacity(store, moves)
+        with _Docker(docker_runner) as docker:
+            removed = _remove_project(
+                docker, project, networks=owned, max_containers=3
+            )
         retired = _retire(store, "release", moves, {"removed": removed})
     finally:
         os.close(parent)
@@ -497,6 +517,12 @@ def stop_inference(config, store, slot, *, docker_runner=None):
             os.close(slot_fd)
         _require(compose.get("name") == project, "inference_unknown")
         owned = {value["name"] for value in compose["networks"].values()}
+        moves = [(parent, slot)]
+        if _project_name(
+            _read_optional(store, "inference-candidate.json")
+        ) == (project):
+            moves.append((store.fd, "inference-candidate.json"))
+        require_retirement_capacity(store, moves)
         with _Docker(docker_runner) as docker:
             removed = _remove_project(
                 docker,
@@ -505,11 +531,6 @@ def stop_inference(config, store, slot, *, docker_runner=None):
                 max_containers=3,
                 in_use_code="inference_clients_attached",
             )
-        moves = [(parent, slot)]
-        if _project_name(
-            _read_optional(store, "inference-candidate.json")
-        ) == (project):
-            moves.append((store.fd, "inference-candidate.json"))
         retired = _retire(store, "inference", moves, {"removed": removed})
     finally:
         os.close(parent)

@@ -16,7 +16,7 @@ import socket
 import stat
 import subprocess
 
-from .shared import network_pool
+from .shared import network_pool, persistent_usage
 from .config import (
     ProductConfig,
     ROOT,
@@ -456,6 +456,107 @@ def _storage_checks(report, config, runner, uid, docker_ok):
                 )
 
 
+def _persistent_stores(config):
+    from search.trace.limits import TraceLimits
+
+    usage = persistent_usage
+    allocated = {"allocated": True}
+    stores = {
+        "operation_receipts": (
+            config.state_root,
+            usage.RECEIPT_BYTES,
+            {"prefix": "op-"},
+        ),
+        "retired_state": (
+            config.state_root / "retired",
+            usage.RETIRED_BYTES,
+            allocated,
+        ),
+    }
+    if config.trace_directory is not None:
+        stores["traces"] = (
+            config.trace_directory,
+            TraceLimits().max_total_bytes,
+            {},
+        )
+    entry = config.native_public_entry
+    if entry is not None and entry.state_root is not None:
+        stores.update(_entry_stores(entry.state_root))
+    return stores
+
+
+def _entry_stores(root):
+    usage = persistent_usage
+    entry = root / "public-entry"
+    allocated = {"allocated": True}
+    return {
+        "quota_redis": (entry / "redis-data", usage.QUOTA_BYTES, allocated),
+        "challenge": (entry / "antibot-data", usage.CHALLENGE_BYTES, {}),
+        "public_entry_versions": (
+            entry / "versions",
+            usage.ENTRY_HISTORY_BYTES,
+            allocated,
+        ),
+        "public_entry_staging": (
+            root,
+            usage.ENTRY_STAGING_BYTES,
+            {"prefix": ".public-entry-staging-", **allocated},
+        ),
+        "public_entry_modes": (
+            root / "public-entry-mode",
+            usage.MODE_HISTORY_BYTES,
+            allocated,
+        ),
+        "public_entry_mode_staging": (
+            root,
+            usage.MODE_HISTORY_BYTES,
+            {"prefix": ".entry-mode-", **allocated},
+        ),
+    }
+
+
+def _persistent_store_status(path, limit, options):
+    try:
+        used = persistent_usage.path_bytes(path, **options)
+    except (OSError, ValueError, RecursionError):
+        return {
+            "status": "blocked",
+            "code": "persistent_usage_unavailable",
+            "used_bytes": None,
+            "limit_bytes": limit,
+            "remaining_ratio": None,
+        }
+    status, code = "ok", "ok"
+    if 100 * used > 95 * limit:
+        status, code = "blocked", "persistent_usage_critical"
+    elif 100 * used > 80 * limit:
+        status, code = "warning", "persistent_usage_high"
+    return {
+        "status": status,
+        "code": code,
+        "used_bytes": used,
+        "limit_bytes": limit,
+        "remaining_ratio": round(max(0, limit - used) / limit, 4),
+    }
+
+
+def _persistent_storage(report, config):
+    usage = {
+        name: _persistent_store_status(*store)
+        for name, store in _persistent_stores(config).items()
+    }
+    severity = {"ok": 0, "warning": 1, "blocked": 2}
+    summary = max(usage.values(), key=lambda row: severity[row["status"]])
+    report["checks"].append(
+        {
+            "name": "persistent_usage",
+            "status": summary["status"],
+            "code": summary["code"],
+            "usage": usage,
+        }
+    )
+
+
 def run_doctor(
     config: ProductConfig,
     *,
@@ -522,6 +623,7 @@ def run_doctor(
 
     _model_checks(report, config, deep_verify)
     _storage_checks(report, config, runner, uid, docker_ok and probe_storage)
+    _persistent_storage(report, config)
     if all(item["status"] in {"ok", "warning"} for item in report["checks"]):
         report["status"] = "ok"
     return report

@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 
 from search.operations.deployment import edge_tls_config, tls
 from search.operations.deployment.source_bundle import NGINX_BASE
+from search.operations.shared.persistent_usage import CHALLENGE_BYTES
 from . import modes
 from .identity import CHALLENGE_HOURS
 
@@ -249,6 +250,7 @@ def render_antibot(config, *, uid=None, gid=None):
                 "cpus": 0.5,
                 "mem_limit": "128m",
                 "pids_limit": 32,
+                "ulimits": {"core": 0, "fsize": CHALLENGE_BYTES},
                 "environment": {
                     "NVIDIA_VISIBLE_DEVICES": "void",
                     "BIND": ":8923",

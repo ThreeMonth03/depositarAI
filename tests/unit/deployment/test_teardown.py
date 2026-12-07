@@ -14,7 +14,7 @@ from unittest.mock import patch
 from search.operations import lifecycle, local_status, state
 from search.operations.config import GPUConfig, ProductConfig
 from search.operations.deployment import composition, session_store, teardown
-from search.operations.shared import private_io
+from search.operations.shared import persistent_usage, private_io
 from search.operations.state import locked_state
 
 REVISION = "a" * 40
@@ -418,6 +418,25 @@ class TeardownTests(unittest.TestCase):
         )
         self.assertEqual([], self.docker.removals())
         self.assertEqual([INFERENCE], self.names("inference"))
+
+    def test_full_retired_state_blocks_before_stopping_inference(self):
+        self.inference()
+        with patch.object(persistent_usage, "RETIRED_BYTES", 1):
+            self.refused("retired_capacity", "stop_inference", slot=INFERENCE)
+        self.assertEqual([], self.docker.removals())
+        self.assertEqual([INFERENCE], self.names("inference"))
+
+    def test_receipt_budget_rejects_new_intent_before_running_operation(self):
+        with (
+            locked_state(self.config) as store,
+            patch.object(persistent_usage, "RECEIPT_BYTES", 1),
+            self.assertRaisesRegex(
+                ValueError, "product_operation_retention_limit"
+            ),
+        ):
+            with state.operation(store, "sync", REVISION):
+                self.fail("operation ran without room for its receipt")
+        self.assertFalse(any(name.startswith("op-") for name in self.names()))
 
     def test_idle_inference_stops_and_retires_its_candidate(self):
         project, names = self.inference()

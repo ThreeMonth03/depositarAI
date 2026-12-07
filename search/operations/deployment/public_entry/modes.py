@@ -6,7 +6,7 @@ import os
 import re
 import uuid
 
-from search.operations.shared import private_io
+from search.operations.shared import persistent_usage, private_io
 from search.serialization import strict_json
 
 
@@ -24,6 +24,7 @@ ERROR_CODES = frozenset(
         "public_entry_mode_state_unconfirmed",
         "public_entry_mode_restore_required",
         "public_entry_mode_no_previous",
+        "public_entry_mode_capacity",
     }
 )
 CHANGE = re.compile(r"change-[0-9a-f]{32}")
@@ -108,9 +109,16 @@ def _publish(directory, mode, prior):
         "previous_change": prior["change"] if prior else None,
         "operator_uid": os.getuid(),
     }
+    raw = private_io.canonical(record)
+    used = persistent_usage.directory_bytes(directory, allocated=True)
+    reserve = persistent_usage.publication_bytes(
+        directory, len(raw), len(mode)
+    )
+    if used + reserve > persistent_usage.MODE_HISTORY_BYTES:
+        raise ModeError("public_entry_mode_capacity")
     change = private_io.open_child_directory(directory, target, create=True)
     try:
-        private_io.write_json(change, "record.json", record, max_bytes=2048)
+        private_io.write_file(change, "record.json", raw, max_bytes=2048)
         if mode != "maintenance":
             private_io.write_file(
                 change, "open", mode.encode("ascii"), max_bytes=16
@@ -154,6 +162,15 @@ def initialize(state_root, *, existing=False):
         if STATE_DIRECTORY not in names:
             if existing or ENABLED_MARKER in names:
                 raise ModeError("public_entry_mode_restore_required")
+            abandoned = (
+                name for name in names if name.startswith(".entry-mode-")
+            )
+            used = persistent_usage.directory_bytes(
+                root, abandoned, allocated=True
+            )
+            reserve = persistent_usage.publication_bytes(root, 2048, 16)
+            if used + reserve > persistent_usage.MODE_HISTORY_BYTES:
+                raise ModeError("public_entry_mode_capacity")
             staging = ".entry-mode-" + uuid.uuid4().hex
             directory = private_io.open_child_directory(
                 root, staging, create=True
