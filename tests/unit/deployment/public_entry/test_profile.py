@@ -659,6 +659,48 @@ class PublicEntryTests(unittest.TestCase):
                         self.assertEqual(idle_timeout, 4)
                         self.assertLess(idle_timeout, frontend_timeout)
 
+    def test_office_edge_adds_only_the_sealed_origin_address_to_proxy_trust(
+        self,
+    ):
+        directory = self.root / "edge-native-tls"
+        directory.mkdir(mode=0o700)
+        for filename in edge.tls.generation_files(*edge.tls.NATIVE_PEERS):
+            path = directory / filename
+            path.write_text("fixture\n")
+            path.chmod(0o600)
+        raw = self.anonymous_raw(
+            native_gateway_subnet="10.253.251.0/29",
+            native_gateway_tls=str(directory),
+            edge_tls_subnet="10.253.251.8/29",
+            trusted_proxy_cidrs=[],
+        )
+        config = edge.validate_public_entry_config(raw)
+        with patch.object(edge.tls, "certificate_serial", return_value="AA"):
+            plan = edge.render_public_entry(config)
+        compose = plan["compose"]
+        self.assertEqual(
+            compose["services"]["public-edge"]["networks"]["edge-tls"],
+            {"ipv4_address": "10.253.251.11"},
+        )
+        self.assertNotIn(
+            "edge-tls", compose["services"]["public-entry"]["networks"]
+        )
+        self.assertIn(
+            "set_real_ip_from 10.253.251.10/32;",
+            plan["assets"]["antibot-nginx.conf"],
+        )
+        self.assertNotIn(
+            "10.253.251.10/32",
+            plan["apisix_config"]["nginx_config"]["http"]["real_ip_from"],
+        )
+        for invalid in (
+            {"trusted_proxy_cidrs": ["192.0.2.10/32"]},
+            {"edge_tls_subnet": raw["native_gateway_subnet"]},
+            {"public_origin": "https://192.0.2.10"},
+        ):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                edge.validate_public_entry_config({**raw, **invalid})
+
     def test_session_management_routes_authenticate_without_quota(self):
         for raw in (self.raw, self.mixed_raw()):
             config = edge.validate_public_entry_config(raw)

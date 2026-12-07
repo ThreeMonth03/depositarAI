@@ -1,0 +1,22 @@
+@COMMON@
+http {
+    @HTTP@
+    server {
+        listen 8443 ssl;
+        server_name @HOST@;
+        ssl_certificate /run/edge-tls/server.crt;
+        ssl_certificate_key /run/edge-tls/server.key;
+        if ($http_host != "@AUTHORITY@") { return 421; }
+        location / {
+            @PROXY@
+            proxy_ssl_server_name on;
+            proxy_ssl_name @ORIGIN_NAME@;
+            proxy_ssl_verify on;
+            proxy_ssl_verify_depth 2;
+            proxy_ssl_trusted_certificate /run/edge-tls/origin-ca.crt;
+            proxy_ssl_certificate /run/edge-tls/client.crt;
+            proxy_ssl_certificate_key /run/edge-tls/client.key;
+            proxy_pass https://@ORIGIN@;
+        }
+    }
+}

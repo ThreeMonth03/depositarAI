@@ -13,7 +13,7 @@ from pathlib import Path
 import re
 from urllib.parse import urlsplit
 
-from search.operations.deployment import tls
+from search.operations.deployment import edge_tls_config, tls
 from search.operations.deployment.source_bundle import NGINX_BASE
 from .identity import CHALLENGE_HOURS
 
@@ -115,12 +115,14 @@ def render_antibot(config, *, uid=None, gid=None):
     origin = urlsplit(config.public_origin)
     if origin.scheme != "https" or not origin.hostname:
         raise ValueError("public_entry_antibot_origin_invalid")
-    for cidr in config.trusted_proxy_cidrs:
+    proxy_sources = config.trusted_proxy_cidrs
+    if subnet := getattr(config, "edge_tls_subnet", None):
+        proxy_sources = (f"{edge_tls_config.link_network(subnet)[2]}/32",)
+    for cidr in proxy_sources:
         # Never interpolate unparsed configuration into nginx directives.
         ipaddress.ip_network(cidr, strict=True)
     trusted = "\n".join(
-        "    set_real_ip_from " + cidr + ";"
-        for cidr in config.trusted_proxy_cidrs
+        "    set_real_ip_from " + cidr + ";" for cidr in proxy_sources
     )
     template = (ASSET_ROOT / "nginx.conf.template").read_text(encoding="utf-8")
     anonymous = getattr(config, "access_mode", None) == "anonymous"

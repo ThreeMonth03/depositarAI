@@ -1,0 +1,24 @@
+@COMMON@
+http {
+    @HTTP@
+    map $ssl_client_serial $approved_client {
+        default 0;
+        @APPROVED_SERIALS@
+    }
+    server {
+        listen 8443 ssl;
+        server_name @HOST@;
+        ssl_certificate /run/edge-tls/server.crt;
+        ssl_certificate_key /run/edge-tls/server.key;
+        ssl_client_certificate /run/edge-tls/vm-ca.crt;
+        ssl_verify_client on;
+        if ($approved_client = 0) { return 403; }
+        if ($http_host != "@AUTHORITY@") { return 421; }
+        location / {
+            allow @VM_SOURCE@;
+            deny all;
+            @PROXY@
+            proxy_pass http://@ENTRY@;
+        }
+    }
+}
