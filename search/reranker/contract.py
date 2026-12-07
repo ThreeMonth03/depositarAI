@@ -21,11 +21,11 @@ MAX_REQUEST_BYTES = 1024 * 1024
 MAX_RESPONSE_BYTES = 4096
 MODEL_DIGEST_HEADER = "X-Reranker-Model-SHA256"
 PROMPT_DIGEST_HEADER = "X-Reranker-Prompt-SHA256"
+# The private API and inference containers share the host's monotonic clock.
+DEADLINE_HEADER = "X-Reranker-Deadline-Monotonic-Ms"
 REQUEST_DEADLINE_S = 8
 INFERENCE_BUDGET_S = 6
-# Longest wait for the one GPU slot before the reranker answers busy. With
-# the inference budget it fits the request deadline, so a request admitted
-# after waiting still gets its ranking before the API stops listening.
+# Longest wait for the one GPU slot, capped by the request deadline.
 LOCK_WAIT_S = 2
 # Provisional floor on this model revision's logit. In a 12-query offline
 # calibration, queries with relevant datasets peaked at 0.33..11.1, while

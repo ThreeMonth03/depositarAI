@@ -1643,7 +1643,10 @@ class ConversationEngine:
         session,
         capture_replay,
     ):
-        deadline = asyncio.get_running_loop().time() + TURN_DEADLINE_S
+        request_deadline = arrived + TURN_DEADLINE_S
+        deadline = asyncio.get_running_loop().time() + (
+            request_deadline - time.monotonic()
+        )
         async with AsyncExitStack() as admitted:
             try:
                 await admitted.enter_async_context(
@@ -1753,6 +1756,7 @@ class ConversationEngine:
                         request_id,
                         session,
                         capture_replay=capture_replay,
+                        request_deadline=request_deadline,
                     )
                     result["context_used"] = normalize_context(
                         request.context.model_dump()

@@ -10,8 +10,10 @@ from search.model_policy import (
 )
 
 from search.reranker.contract import (
+    DEADLINE_HEADER,
     MAX_RESPONSE_BYTES,
     MODEL_REVISION,
+    REQUEST_DEADLINE_S,
     reranker_digests,
     validate_order,
     validate_request,
@@ -19,7 +21,13 @@ from search.reranker.contract import (
 from .shared.model_transport import ModelTransport
 from .shared.peers import service_address
 from search.serialization import strict_json
-from .shared.backend import BackendBusy, LocalBackend
+from .shared.backend import (
+    BackendBusy,
+    BackendTimeout,
+    CallDeadline,
+    LocalBackend,
+    current_deadline,
+)
 from .shared.catalog import sealed_bundle
 from search.transport.http import HTTPRequest, UrllibTransport
 
@@ -32,30 +40,27 @@ def run(operation, payload, settings):
             raise ValueError("reranker is disabled")
         _, passages = validate_request(payload)
         url = service_address("reranker", 8001) + "/rerank"
-        response = UrllibTransport().send(
-            HTTPRequest(
-                "POST",
-                url,
-                (("Content-Type", "application/json"),),
-                json.dumps(
-                    payload, ensure_ascii=False, allow_nan=False
-                ).encode(),
-            ),
-            # The parent process owns the shorter eight-second hard deadline.
-            timeout=9,
-            max_bytes=MAX_RESPONSE_BYTES,
-        )
-        if response.status != 200 or response.url != url:
-            # Only the reranker's own busy refusal, given after waiting for
-            # another ranking and before any inference, may be asked again.
-            if (
-                response.status == 503
-                and response.url == url
-                and strict_json(response.body) == {"error": "busy"}
-            ):
-                raise BackendBusy("reranker busy")
-            raise ValueError("reranker unavailable")
-        value = strict_json(response.body)
+        deadline = current_deadline.get() or CallDeadline(REQUEST_DEADLINE_S)
+        try:
+            response = UrllibTransport(on_connect=deadline.bind_socket).send(
+                HTTPRequest(
+                    "POST",
+                    url,
+                    (
+                        ("Content-Type", "application/json"),
+                        (DEADLINE_HEADER, str(int(deadline.expires * 1000))),
+                    ),
+                    json.dumps(
+                        payload, ensure_ascii=False, allow_nan=False
+                    ).encode(),
+                ),
+                timeout=min(REQUEST_DEADLINE_S, deadline.remaining()),
+                max_bytes=MAX_RESPONSE_BYTES,
+            )
+        except TimeoutError:
+            raise BackendTimeout("reranker deadline exceeded") from None
+        deadline.remaining()
+        value = _rerank_reply(response, url)
         validate_order(value, len(passages))
         digests = reranker_digests(response.headers)
         if digests is not None:
@@ -74,6 +79,19 @@ def run(operation, payload, settings):
     if operation == "ready":
         return _ready(settings)
     raise ValueError("unknown worker operation")
+
+
+def _rerank_reply(response, url):
+    if response.url != url:
+        raise ValueError("reranker unavailable")
+    value = strict_json(response.body)
+    if response.status == 200:
+        return value
+    if response.status == 503 and value == {"error": "busy"}:
+        raise BackendBusy("reranker busy")
+    if response.status == 504 and value == {"error": "timeout"}:
+        raise BackendTimeout("reranker deadline exceeded")
+    raise ValueError("reranker unavailable")
 
 
 def _ready(settings):

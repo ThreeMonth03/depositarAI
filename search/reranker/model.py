@@ -1,6 +1,7 @@
 """Pinned FP32 NVIDIA cross-encoder, fully resident on exactly one GPU."""
 
 import hashlib
+from contextlib import nullcontext
 from pathlib import Path
 import time
 
@@ -36,6 +37,11 @@ def verify_model(directory):
                 digest.update(block)
         if digest.hexdigest() != expected:
             raise ValueError("model identity mismatch")
+
+
+def _require_time(deadline):
+    if time.monotonic() >= deadline:
+        raise TimeoutError("ranking budget exceeded")
 
 
 class Ranker:
@@ -78,7 +84,7 @@ class Ranker:
         # Health becomes available only after CUDA/model warm-up has succeeded.
         self.rank("Where is Taipei?", ["Taipei is in Taiwan."])
 
-    def _score_batch(self, query, documents):
+    def _score_batch(self, query, documents, deadline):
         # The pinned model masks padding in attention and pooling. Right
         # padding preserves each real token's original position.
         batch = self.tokenizer(
@@ -89,7 +95,9 @@ class Ranker:
             max_length=512,
             return_tensors="pt",
         )
+        _require_time(deadline)
         batch = {key: value.to("cuda:0") for key, value in batch.items()}
+        _require_time(deadline)
         with self.torch.inference_mode():
             return (
                 self.model(**batch, use_cache=False)
@@ -98,17 +106,24 @@ class Ranker:
                 .tolist()
             )
 
-    def rank(self, query, passages):
-        deadline = time.monotonic() + INFERENCE_BUDGET_S
+    def rank(self, query, passages, *, deadline=None, batch_slot=nullcontext):
+        """Score passages within the request's monotonic deadline."""
         scores = []
         start, batch_size = 0, INFERENCE_BATCH_SIZE
-        # The server holds its single inference lock for the whole request.
+        deadline = float("inf") if deadline is None else deadline
+        started = False
         while start < len(passages):
-            if time.monotonic() >= deadline:
-                raise TimeoutError("ranking budget exceeded")
             documents = passages[start : start + batch_size]
             try:
-                value = self._score_batch(query, documents)
+                # Yield the slot between forwards, including OOM retries.
+                with batch_slot(deadline):
+                    if not started:
+                        deadline = min(
+                            deadline, time.monotonic() + INFERENCE_BUDGET_S
+                        )
+                        started = True
+                    _require_time(deadline)
+                    value = self._score_batch(query, documents, deadline)
             except self.torch.cuda.OutOfMemoryError:
                 if len(documents) == 1:
                     raise
@@ -120,6 +135,5 @@ class Ranker:
                 raise ValueError("invalid logits")
             scores.extend(value)
             start += len(documents)
-        if time.monotonic() >= deadline:
-            raise TimeoutError("ranking budget exceeded")
+        _require_time(deadline)
         return rank_scores(scores)

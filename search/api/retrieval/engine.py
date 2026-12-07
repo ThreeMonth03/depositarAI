@@ -39,6 +39,7 @@ from ..shared.backend import (
     BackendBusy,
     BackendFailure,
     BackendTimeout,
+    before_rerank_deadline,
     observe_stage,
 )
 from ..shared.catalog import withdrawals
@@ -172,31 +173,42 @@ def merged_ranking(parts, count):
     return sorted(range(count), key=lambda i: (-scores[i], i)), scores
 
 
-async def rank_when_free(attempt, budget):
+async def rank_when_free(attempt, deadline):
     """Await ``attempt`` again while the shared reranker answers busy.
 
     The reranker answers busy after waiting ``LOCK_WAIT_S`` for a ranking
     another client runs, such as the other release during a switch. Another
-    attempt is sent only while that wait still fits in ``budget``, so no
-    attempt runs out of time while the reranker is still waiting for its
-    lock. Other failures are never repeated.
+    attempt is sent only while that wait still fits. Other failures are
+    never repeated.
 
     :param attempt: a coroutine function given the seconds left.
-    :param budget: seconds for all attempts and pauses together.
+    :param deadline: monotonic deadline for all attempts and pauses.
     :return: the first answer that is not busy.
     :raises BackendBusy: when the reranker is still busy.
     """
-    deadline, left = time.monotonic() + budget, budget
-    for pause in (*RERANK_BUSY_PAUSES_S, None):
-        try:
-            return await attempt(left)
-        except BackendBusy:
-            if pause is None or (
-                deadline - time.monotonic() - pause <= LOCK_WAIT_S
-            ):
-                raise
-        await asyncio.sleep(pause)
-        left = deadline - time.monotonic()
+    left = deadline - time.monotonic()
+    if left <= 0:
+        raise BackendTimeout("rerank deadline")
+    try:
+        async with asyncio.timeout(left):
+            for pause in (*RERANK_BUSY_PAUSES_S, None):
+                try:
+                    with before_rerank_deadline(deadline):
+                        return await attempt(left)
+                except BackendBusy:
+                    left = deadline - time.monotonic()
+                    if left <= 0:
+                        raise BackendTimeout("rerank deadline") from None
+                    if pause is None or left - pause <= LOCK_WAIT_S:
+                        raise
+                    await asyncio.sleep(pause)
+                    left = deadline - time.monotonic()
+                    if left <= 0:
+                        raise BackendTimeout("rerank deadline") from None
+                    if left <= LOCK_WAIT_S:
+                        raise
+    except TimeoutError:
+        raise BackendTimeout("rerank deadline") from None
 
 
 def public_conditions(plan):
@@ -614,8 +626,10 @@ class RetrievalEngine:
 
                 async def rank(payload):
                     value = await rank_when_free(
-                        lambda left: call("rerank", payload, left), remaining()
+                        lambda left: call("rerank", payload, left),
+                        ranking_deadline,
                     )
+                    remaining()
                     digests = value.pop("_reranker_digests", None)
                     order, scores = validate_ranking(
                         value, len(payload["passages"])
@@ -700,14 +714,20 @@ class RetrievalEngine:
             _PLAIN.reset(token)
 
     async def search(
-        self, request, request_id, session=None, *, capture_replay=False
+        self,
+        request,
+        request_id,
+        session=None,
+        *,
+        capture_replay=False,
+        request_deadline=float("inf"),
     ):
         """Retrieve, check and rank candidates for verified conditions.
 
         :raises Busy: when no retrieval slot is free; nothing ran.
         """
         start = time.monotonic()
-        deadline = start + 120
+        deadline = min(start + 120, request_deadline)
         result = {
             "api_version": "1-draft",
             "request_id": request_id,

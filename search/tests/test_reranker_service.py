@@ -1,5 +1,6 @@
 """Wire/HTTP boundaries without GPU, downloads, or a running search stack."""
 
+import asyncio
 import hashlib
 import http.client
 import json
@@ -15,10 +16,11 @@ from search.api import worker
 from search.api.shared.backend import (
     BackendBusy,
     BackendFailure,
+    BackendTimeout,
     LocalBackend,
 )
 from search.reranker import contract, model
-from search.reranker.server import Server
+from search.reranker.server import InferenceSlot, Server
 
 
 class ContractTests(unittest.TestCase):
@@ -160,6 +162,13 @@ class ContractTests(unittest.TestCase):
                 )
 
 
+class InferenceSlotTests(unittest.TestCase):
+    def test_idle_slot_rejects_an_expired_wait_deadline(self):
+        slot = InferenceSlot()
+        self.assertFalse(slot.acquire(deadline=time.monotonic() - 1))
+        self.assertFalse(slot.locked())
+
+
 class ModelIdentityTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
@@ -212,10 +221,26 @@ class ModelIdentityTests(unittest.TestCase):
                     path.write_bytes(content)
 
 
+class CUDAOutOfMemory(RuntimeError):
+    """Stand-in for the CUDA exception with no PyTorch import."""
+
+
+def cpu_ranker():
+    ranker = model.Ranker.__new__(model.Ranker)
+    ranker.torch = SimpleNamespace(
+        cuda=SimpleNamespace(OutOfMemoryError=CUDAOutOfMemory)
+    )
+    ranker._score_batch = Mock(
+        side_effect=lambda _query, docs, _deadline: [
+            i + 1 for i in range(len(docs))
+        ]
+    )
+    return ranker
+
+
 class HTTPTests(unittest.TestCase):
     def setUp(self):
-        self.ranker = Mock()
-        self.ranker.rank.return_value = contract.rank_scores([1, 2])
+        self.ranker = cpu_ranker()
         self.server = Server(("127.0.0.1", 0), self.ranker)
         self.thread = threading.Thread(
             target=self.server.serve_forever, daemon=True
@@ -245,7 +270,7 @@ class HTTPTests(unittest.TestCase):
         self.assertEqual(
             self.request(raw), (200, contract.rank_scores([1, 2]))
         )
-        self.ranker.rank.side_effect = RuntimeError("secret detail")
+        self.ranker._score_batch.side_effect = RuntimeError("secret detail")
         status, value = self.request(raw)
         self.assertEqual(status, 503)
         self.assertNotIn("secret", str(value))
@@ -268,7 +293,7 @@ class HTTPTests(unittest.TestCase):
         self.assertEqual(
             self.request("{}", headers={"Content-Type": "text/plain"})[0], 400
         )
-        self.ranker.rank.assert_not_called()
+        self.ranker._score_batch.assert_not_called()
 
     def in_background(self, raw):
         """Send ``raw`` from another thread; join it for the reply."""
@@ -292,23 +317,23 @@ class HTTPTests(unittest.TestCase):
             self.assertEqual(self.request(raw), (503, {"error": "busy"}))
             self.assertGreaterEqual(time.monotonic() - started, 0.2)
             self.assertTrue(self.server.inference.locked())
-        self.ranker.rank.assert_not_called()
+        self.ranker._score_batch.assert_not_called()
 
     def test_concurrent_request_waits_for_the_running_ranking(self):
         self.server.inference = ObservedLock()
         entered, finish = threading.Event(), threading.Event()
         running, overlap = [], []
 
-        def rank(_query, passages):
+        def score(_query, passages, _deadline):
             overlap.append(bool(running))
             running.append(True)
             if len(overlap) == 1:
                 entered.set()
                 finish.wait(5)
             running.pop()
-            return contract.rank_scores([1] * len(passages))
+            return [1] * len(passages)
 
-        self.ranker.rank.side_effect = rank
+        self.ranker._score_batch.side_effect = score
         raw = json.dumps({"query": "find data", "passages": ["one", "two"]})
         first = self.in_background(raw)
         self.assertTrue(entered.wait(3))
@@ -337,7 +362,9 @@ class HTTPTests(unittest.TestCase):
 
     def test_watchdog_exits_when_admitted_inference_is_stuck(self):
         stuck = threading.Event()
-        self.ranker.rank.side_effect = lambda *_: stuck.wait(5) and {}
+        self.ranker._score_batch.side_effect = lambda *_, **_kwargs: (
+            stuck.wait(5) and {}
+        )
         real_timer = threading.Timer
 
         def shortened(_interval, function, args):
@@ -366,16 +393,11 @@ class RerankingBackend(LocalBackend):
         )
 
 
-class CUDAOutOfMemory(RuntimeError):
-    """Stand-in for the CUDA exception with no PyTorch import."""
-
-
 class APIClientTests(unittest.IsolatedAsyncioTestCase):
     """The API's rerank operation against the actual reranker server."""
 
     def setUp(self):
-        self.ranker = Mock()
-        self.ranker.rank.return_value = contract.rank_scores([1, 2])
+        self.ranker = cpu_ranker()
         self.server = Server(("127.0.0.1", 0), self.ranker)
         self.server.lock_wait = 0.2
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
@@ -391,6 +413,13 @@ class APIClientTests(unittest.IsolatedAsyncioTestCase):
 
     async def rerank(self):
         return await RerankingBackend().call("rerank", self.payload, 5)
+
+    async def test_ranker_receives_the_backend_deadline(self):
+        started = time.monotonic()
+        await RerankingBackend().call("rerank", self.payload, 1)
+        deadline = self.ranker._score_batch.call_args.args[2]
+        self.assertIsNotNone(deadline)
+        self.assertLessEqual(deadline, started + 1.05)
 
     async def test_ranking_crosses_the_backend_boundary(self):
         observed_prompt = "e" * 64
@@ -416,19 +445,13 @@ class APIClientTests(unittest.IsolatedAsyncioTestCase):
                     await self.rerank(), contract.rank_scores([1, 2])
                 )
 
-    async def test_cuda_oom_retries_failed_batch_under_same_lock(self):
+    async def test_cuda_oom_retries_failed_batch_with_one_budget(self):
         self.payload["passages"] = [str(i) for i in range(10)]
-        ranker = model.Ranker.__new__(model.Ranker)
-        ranker.torch = SimpleNamespace(
-            cuda=SimpleNamespace(OutOfMemoryError=CUDAOutOfMemory)
-        )
-        self.ranker.rank.side_effect = ranker.rank
-
         for overrun in (False, True):
             with self.subTest(overrun=overrun):
-                clock, batches = 0.0, []
+                clock, batches = time.monotonic(), []
 
-                def score(_query, documents):
+                def score(_query, documents, _deadline):
                     nonlocal clock
                     self.assertTrue(self.server.inference.locked())
                     batches.append(documents)
@@ -438,7 +461,7 @@ class APIClientTests(unittest.IsolatedAsyncioTestCase):
                         raise CUDAOutOfMemory("fixture allocation failed")
                     return [float(document) for document in documents]
 
-                ranker._score_batch = score
+                self.ranker._score_batch.side_effect = score
                 with patch.object(
                     model, "time", SimpleNamespace(monotonic=lambda: clock)
                 ):
@@ -468,10 +491,155 @@ class APIClientTests(unittest.IsolatedAsyncioTestCase):
         with self.server.inference:
             with self.assertRaises(BackendBusy):
                 await self.rerank()
-        self.ranker.rank.assert_not_called()
+        self.ranker._score_batch.assert_not_called()
+
+    async def wait_for_queue(self, count):
+        slot = self.server.inference
+        for _ in range(200):
+            with slot._changed:
+                if len(slot._waiting) == count:
+                    return
+            await asyncio.sleep(0.005)
+        self.fail(f"expected {count} queued rankings")
+
+    def submit(self, query, passages, timeout):
+        return asyncio.create_task(
+            RerankingBackend().call(
+                "rerank", {"query": query, "passages": passages}, timeout
+            )
+        )
+
+    async def test_expired_waiter_frees_capacity_and_preserves_fifo(self):
+        self.server.lock_wait = 2
+        self.server.slots = threading.BoundedSemaphore(2)
+        backend = RerankingBackend()
+        tasks = []
+
+        def submit(query, timeout=3):
+            task = asyncio.create_task(
+                backend.call(
+                    "rerank", self.payload | {"query": query}, timeout
+                )
+            )
+            tasks.append(task)
+            return task
+
+        try:
+            with self.server.inference:
+                expired = submit("short", timeout=0.25)
+                await self.wait_for_queue(1)
+                submit("first")
+                await self.wait_for_queue(2)
+                with self.assertRaises(BackendTimeout):
+                    await expired
+                await self.wait_for_queue(1)
+                self.assertTrue(
+                    await asyncio.to_thread(
+                        self.server.slots.acquire, timeout=0.5
+                    )
+                )
+                self.server.slots.release()
+                submit("second")
+                await self.wait_for_queue(2)
+                self.ranker._score_batch.assert_not_called()
+            results = await asyncio.gather(*tasks[1:])
+        finally:
+            await asyncio.gather(*tasks, return_exceptions=True)
+        self.assertEqual([item["order"] for item in results], [[1, 0]] * 2)
+        self.assertEqual(
+            [call.args[0] for call in self.ranker._score_batch.call_args_list],
+            ["first", "second"],
+        )
+        self.assertFalse(self.server.inference.locked())
+
+    async def test_expired_active_ranking_stops_before_its_next_batch(self):
+        first, release_first = threading.Event(), threading.Event()
+        entered = threading.Event()
+        batches, tasks = [], []
+        batch_seconds = 0.6
+
+        def score(query, documents, _deadline):
+            batches.append((query, documents))
+            if query == "long" and documents[0] == "0":
+                first.set()
+                release_first.wait(2)
+            elif query == "short":
+                entered.set()
+                time.sleep(batch_seconds)
+            return [int(document) for document in documents]
+
+        self.ranker._score_batch.side_effect = score
+        self.server.lock_wait = 2
+        documents = [str(i) for i in range(8)]
+        long = self.submit("long", documents, 3)
+        tasks.append(long)
+        try:
+            self.assertTrue(await asyncio.to_thread(first.wait, 1))
+            expired = self.submit("short", documents, 0.35)
+            tasks.append(expired)
+            await self.wait_for_queue(1)
+            healthy = self.submit("healthy", ["2", "1"], 1.25)
+            tasks.append(healthy)
+            await self.wait_for_queue(2)
+            release_first.set()
+            self.assertTrue(await asyncio.to_thread(entered.wait, 1))
+            with self.assertRaises(BackendTimeout):
+                await expired
+            timed_out = time.monotonic()
+            self.assertEqual([0, 1], (await healthy)["order"])
+            self.assertLess(time.monotonic() - timed_out, batch_seconds)
+            self.assertEqual(list(range(8)), (await long)["scores"])
+        finally:
+            release_first.set()
+            await asyncio.gather(*tasks, return_exceptions=True)
+        self.assertEqual(
+            batches,
+            [
+                ("long", documents[:4]),
+                ("short", documents[:4]),
+                ("healthy", ["2", "1"]),
+                ("long", documents[4:]),
+            ],
+        )
+        self.assertFalse(self.server.inference.locked())
+
+    async def test_cancelled_adapter_stops_queued_and_active_work(self):
+        entered, release = threading.Event(), threading.Event()
+        batches = []
+
+        def score(query, documents, _deadline):
+            batches.append(query)
+            if query == "active":
+                entered.set()
+                release.wait(2)
+            return [1] * len(documents)
+
+        self.ranker._score_batch.side_effect = score
+        self.server.lock_wait = 2
+        active = self.submit("active", ["p"] * 8, 5)
+        tasks = [active]
+        try:
+            self.assertTrue(await asyncio.to_thread(entered.wait, 1))
+            queued = self.submit("queued", ["p"], 5)
+            tasks.append(queued)
+            await self.wait_for_queue(1)
+            queued.cancel()
+            await self.wait_for_queue(0)
+            healthy = self.submit("healthy", ["p"], 2)
+            tasks.append(healthy)
+            await self.wait_for_queue(1)
+            active.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await active
+            release.set()
+            self.assertEqual([0], (await healthy)["order"])
+        finally:
+            release.set()
+            await asyncio.gather(*tasks, return_exceptions=True)
+        self.assertEqual(["active", "healthy"], batches)
 
     async def test_reranker_failure_is_not_reported_as_busy(self):
-        self.ranker.rank.side_effect = RuntimeError("PRIVATE")
+        self.ranker._score_batch.side_effect = RuntimeError("PRIVATE")
         with self.assertRaises(BackendFailure) as caught:
             await self.rerank()
         self.assertNotIsInstance(caught.exception, BackendBusy)
@@ -500,26 +668,14 @@ class APIClientTests(unittest.IsolatedAsyncioTestCase):
                 self.assertNotIsInstance(caught.exception, BackendBusy)
 
 
-class ObservedLock:
+class ObservedLock(InferenceSlot):
     """The GPU lock, noting when a request has to wait for it."""
 
     def __init__(self):
-        self._lock = threading.Lock()
+        super().__init__()
         self.contended = threading.Event()
 
-    def acquire(self, blocking=True, timeout=-1):
-        if self._lock.acquire(blocking=False):
-            return True
-        self.contended.set()
-        return self._lock.acquire(blocking, timeout)
-
-    def release(self):
-        self._lock.release()
-
-    def locked(self):
-        return self._lock.locked()
-
-    __enter__ = acquire
-
-    def __exit__(self, *_exception):
-        self.release()
+    def acquire(self, **kwargs):
+        if self.locked():
+            self.contended.set()
+        return super().acquire(**kwargs)
