@@ -247,7 +247,7 @@ class ProviderAdoptionTests(PrivateFixture, unittest.TestCase):
         from search.operations.catalog import execution, query
         from search.operations.deployment import credentials, inference
         from search.operations.deployment.candidate import catalog, controller
-        from search.operations.deployment.candidate import policy
+        from search import request_policy as policy
         from search.operations.deployment.release import controller as native
 
         config, before = self._native_exit_fixture()

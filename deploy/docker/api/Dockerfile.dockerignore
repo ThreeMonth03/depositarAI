@@ -22,6 +22,7 @@ search/catalog/**
 !search/catalog/policy.py
 !search/catalog/query.py
 !search/model_policy.py
+!search/request_policy.py
 !search/scope.py
 !search/eligibility.py
 !search/api/

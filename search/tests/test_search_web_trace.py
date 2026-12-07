@@ -103,7 +103,7 @@ class EngineUpstream:
         )
         self.number = 0
 
-    async def turn(self, payload, _client=None, _network=None):
+    async def turn(self, payload, _client=None, _network=None, _session=None):
         self.number += 1
         self.backend.plan = {
             **PLAN,
@@ -126,10 +126,10 @@ class GatedUpstream(FakeUpstream):
         super().__init__()
         self.started, self.release = threading.Event(), threading.Event()
 
-    async def turn(self, payload, client=None, network=None):
+    async def turn(self, payload, client=None, network=None, session=None):
         self.started.set()
         await asyncio.to_thread(self.release.wait, 5)
-        return await super().turn(payload, client, network)
+        return await super().turn(payload, client, network, session)
 
 
 class ConsentedWebsiteTests(unittest.TestCase):
@@ -564,8 +564,10 @@ class ConsentedWebsiteTests(unittest.TestCase):
 
     def test_development_labels_are_unavailable_source_identities(self):
         class UnboundUpstream(FakeUpstream):
-            async def turn(self, payload, client=None, network=None):
-                result = await super().turn(payload, client, network)
+            async def turn(
+                self, payload, client=None, network=None, session=None
+            ):
+                result = await super().turn(payload, client, network, session)
                 result.revision = "development"
                 return result
 

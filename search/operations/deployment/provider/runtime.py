@@ -190,7 +190,7 @@ class Provider:
         self.source_plan = self._source_plan(
             self.source_root, self.source_revision
         )
-        from search.operations.deployment.candidate.policy import (
+        from search.request_policy import (
             validate_shared_request_policy,
         )
 

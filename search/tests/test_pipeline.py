@@ -2,11 +2,164 @@
 boundary.
 """
 
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event, Lock, get_ident
 import unittest
-from search.api.retrieval.pipeline import retrieve
+from unittest.mock import patch
+from search.api.shared.backend import (
+    BackendFailure,
+    BackendTimeout,
+    CallDeadline,
+)
+from search.api.retrieval import pipeline
+from search.api.retrieval.pipeline import retrieve, retrieve_with_embedding
 
 
 class PipelineTests(unittest.TestCase):
+    def test_first_failure_returns_before_the_other_branch_drains(self):
+        for embedding_error in (True, False):
+            with self.subTest(embedding_error=embedding_error):
+                self.check_first_failure(embedding_error)
+
+    def check_first_failure(self, embedding_error):
+        entered, release = Event(), Event()
+        calls = []
+        error = (
+            BackendFailure("embedding unavailable")
+            if embedding_error
+            else BackendTimeout("keyword deadline")
+        )
+
+        class Client:
+            def embed(self, queries):
+                calls.append("embed")
+                if embedding_error:
+                    entered.wait(2)
+                    raise error
+                entered.set()
+                release.wait(2)
+                return [[1.0] for _ in queries]
+
+            def retrieve(self, query, conditions, branch, vector):
+                calls.append((branch, query))
+                if not embedding_error:
+                    entered.wait(2)
+                    raise error
+                entered.set()
+                release.wait(2)
+                return []
+
+        slot = Lock()
+        with (
+            patch.object(pipeline, "_overlap_slot", slot),
+            ThreadPoolExecutor(max_workers=1) as worker,
+        ):
+            pending = worker.submit(
+                retrieve_with_embedding, Client(), ["first", "later"], {}, 5
+            )
+            try:
+                self.assertTrue(entered.wait(2))
+                with self.assertRaises(type(error)) as caught:
+                    pending.result(timeout=0.5)
+                self.assertIs(error, caught.exception)
+                self.assertTrue(slot.locked())
+            finally:
+                release.set()
+            self.assertTrue(slot.acquire(timeout=2))
+            slot.release()
+        self.assertCountEqual(calls, ["embed", ("lexical", "first")])
+
+    def test_keywords_run_while_embedding_is_in_flight(self):
+        embedding_started, lexical_started = Event(), Event()
+        caller = get_ident()
+        calls = []
+
+        class Client:
+            def embed(self, queries):
+                calls.append(("embed", tuple(queries), get_ident()))
+                embedding_started.set()
+                if not lexical_started.wait(2):
+                    raise AssertionError("keyword search waited for embedding")
+                return [[1.0]]
+
+            def retrieve(self, query, conditions, branch, vector):
+                if branch == "lexical":
+                    if not embedding_started.wait(2):
+                        raise AssertionError("embedding was not started")
+                    lexical_started.set()
+                calls.append((branch, query, get_ident()))
+                return [("shared", 1.0)]
+
+        rows, _ = retrieve_with_embedding(Client(), ["水質"], {}, 20)
+        self.assertEqual(["shared"], [row.id for row in rows])
+        self.assertNotEqual(caller, calls[0][2])
+        self.assertEqual(("lexical", "水質"), calls[1][:2])
+        self.assertNotEqual(caller, calls[1][2])
+        self.assertEqual(("vector", "水質", caller), calls[2])
+
+    def test_embedding_failure_fails_closed_and_releases_overlap_slot(self):
+        class Client:
+            fail = True
+            vectors = []
+
+            def embed(self, queries):
+                if self.fail:
+                    raise ValueError("embedding failed")
+                return [[1.0] for _ in queries]
+
+            def retrieve(self, query, conditions, branch, vector):
+                self.vectors.append(vector)
+                return [("shared", 1.0)]
+
+        client = Client()
+        with self.assertRaisesRegex(ValueError, "embedding failed"):
+            retrieve_with_embedding(client, ["水質"], {}, 20)
+        self.assertTrue(all(vector is None for vector in client.vectors))
+        client.fail = False
+        rows, _ = retrieve_with_embedding(client, ["水質"], {}, 20)
+        self.assertEqual(["shared"], [row.id for row in rows])
+        self.assertEqual([None, [1.0]], client.vectors[-2:])
+
+    def test_both_branches_share_deadline_and_stop_later_queries(self):
+        embed_started, keyword_started, release = Event(), Event(), Event()
+        calls = []
+        deadline = CallDeadline(0.5)
+
+        class Client:
+            def embed(self, queries):
+                calls.append(("embed", pipeline.current_deadline.get()))
+                embed_started.set()
+                release.wait(2)
+                return [[1.0] for _ in queries]
+
+            def retrieve(self, query, conditions, branch, vector):
+                calls.append((query, pipeline.current_deadline.get()))
+                keyword_started.set()
+                release.wait(2)
+                return []
+
+        slot = Lock()
+        with patch.object(pipeline, "_overlap_slot", slot):
+            try:
+                with self.assertRaises(BackendTimeout):
+                    deadline.run(
+                        retrieve_with_embedding,
+                        Client(),
+                        ["first", "later"],
+                        {},
+                        5,
+                    )
+                self.assertTrue(embed_started.is_set())
+                self.assertTrue(keyword_started.is_set())
+                self.assertTrue(slot.locked())
+            finally:
+                release.set()
+            self.assertTrue(slot.acquire(timeout=2))
+            slot.release()
+        self.assertCountEqual(
+            calls, [("embed", deadline), ("first", deadline)]
+        )
+
     def test_both_branches_receive_exact_same_conditions_and_fuse(self):
         calls = []
 

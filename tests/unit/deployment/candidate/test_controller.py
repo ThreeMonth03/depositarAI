@@ -17,7 +17,7 @@ from unittest import mock
 
 from search.operations.config import GPUConfig, ProductConfig
 from search.operations.deployment.candidate import controller
-from search.operations.deployment.candidate import policy as request_policy
+from search import request_policy
 from search.operations.deployment.release import runtime
 from tests.unit.deployment.release.test_runtime import (
     evidence as release_evidence,

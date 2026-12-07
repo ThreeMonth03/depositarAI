@@ -332,6 +332,40 @@ class IndexBoundaryTests(unittest.TestCase):
                 client.embed(["水質"])
             self.assertEqual(send.call_count, 1)
 
+    def test_embedding_transport_uses_the_remaining_retrieval_deadline(self):
+        client = index.IndexClient.__new__(index.IndexClient)
+        client.embedding_origin = "http://embedding.example.test"
+        clock = [0.0]
+        bounds = []
+
+        def send(request, *, timeout, max_bytes):
+            bounds.append(timeout)
+            self.assertEqual(2 * 1024**2, max_bytes)
+            if request.url.endswith("/api/tags"):
+                clock[0] += 2.5
+                value = {
+                    "models": [
+                        {"name": index.MODEL, "digest": index.MODEL_DIGEST}
+                    ]
+                }
+            else:
+                value = {"model": index.MODEL, "embeddings": [[1.0]]}
+            return SimpleNamespace(
+                status=200, url=request.url, body=json.dumps(value).encode()
+            )
+
+        client.embedding_transport = SimpleNamespace(send=send)
+        with patch.object(
+            backend, "time", SimpleNamespace(monotonic=lambda: clock[0])
+        ):
+            deadline = backend.CallDeadline(3)
+            self.assertEqual([[1.0]], deadline.run(client.embed, ["水質"]))
+            self.assertEqual([3, 0.5], bounds)
+            bounds.clear()
+            with self.assertRaises(backend.BackendTimeout):
+                backend.CallDeadline(2).run(client.embed, ["水質"])
+            self.assertEqual([2], bounds)
+
     def test_cards_use_sealed_coverage_without_index_or_query_date_inference(
         self,
     ):
@@ -393,8 +427,10 @@ class IndexBoundaryTests(unittest.TestCase):
             for rank, identifier in enumerate(by_id, 1)
         ]
         branches = {name: set(by_id) for name in ("lexical", "vector")}
-        pipeline = SimpleNamespace(retrieve=lambda *_args: (fused, branches))
-        client = SimpleNamespace(by_id=by_id, embed=lambda _query: [0.0] * 768)
+        pipeline = SimpleNamespace(
+            retrieve_with_embedding=lambda *_args: (fused, branches)
+        )
+        client = SimpleNamespace(by_id=by_id)
         with (
             patch.object(index, "IndexClient", return_value=client),
             patch.dict(
@@ -739,7 +775,7 @@ class IndexPipelineTests(unittest.TestCase):
                 )
 
     def test_alternates_search_both_branches_and_add_their_hits(self):
-        # The English row is found only by the Chinese form's keywords.
+        # The Chinese row is found only by the Chinese form's keywords.
         rows = report("air quality", count=2)["results"]
         rows[1].update(title="空氣品質監測", notes="測站逐時空氣品質。")
         for value in rows:
@@ -755,11 +791,11 @@ class IndexPipelineTests(unittest.TestCase):
 
         class Client:
             def embed(self, queries):
-                calls.append(("embed", queries))
-                return [[float(len(calls))] * 768 for _ in queries]
+                calls.append(("embed", tuple(queries)))
+                return [[float(i)] * 768 for i in range(len(queries))]
 
             def retrieve(self, query, conditions, branch, vector):
-                calls.append((query, branch, vector[0]))
+                calls.append((query, branch, vector and vector[0]))
                 if query == "空氣品質" and branch == "lexical":
                     return [(rows[1]["dataset_id"], 3.0)]
                 return (
@@ -786,12 +822,12 @@ class IndexPipelineTests(unittest.TestCase):
                     bundle_path=Path("/catalog"), manifest_sha256="b" * 64
                 ),
             )
-        self.assertEqual(
+        self.assertCountEqual(
             [
-                ("embed", ["air quality", "空氣品質"]),
-                ("air quality", "lexical", 1.0),
-                ("air quality", "vector", 1.0),
-                ("空氣品質", "lexical", 1.0),
+                ("embed", ("air quality", "空氣品質")),
+                ("air quality", "lexical", None),
+                ("air quality", "vector", 0.0),
+                ("空氣品質", "lexical", None),
                 ("空氣品質", "vector", 1.0),
             ],
             calls,

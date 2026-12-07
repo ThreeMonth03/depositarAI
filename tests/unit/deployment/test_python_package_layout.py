@@ -64,7 +64,10 @@ MODULE_MOVES = {
         "search/operations/deployment/candidate/probe.py"
     ),
     "search/operations/deployment/shared_request_policy.py": (
-        "search/operations/deployment/candidate/policy.py"
+        "search/request_policy.py"
+    ),
+    "search/operations/deployment/candidate/policy.py": (
+        "search/request_policy.py"
     ),
     "search/operations/deployment/shared_catalog.py": (
         "search/operations/deployment/candidate/catalog.py"

@@ -8,6 +8,20 @@ It reads no configuration and performs no IO.
 import json
 
 
+def canonical_json(value):
+    """Encode the canonical UTF-8 representation used for digests."""
+    return (
+        json.dumps(
+            value,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+            allow_nan=False,
+        )
+        + "\n"
+    ).encode("utf-8")
+
+
 def strict_json(raw: bytes):
     def pairs(items):
         value = {}
