@@ -14,12 +14,13 @@ LINK_LABEL = "io.depositar.edge-tls.link"
 PORT = 8443
 DIRECTORY = "/run/edge-tls"
 MATERIAL = ("server.crt", "server.key", "vm-ca.crt")
-FILES = ("nginx.conf", *MATERIAL)
+FINGERPRINT_SCRIPT = "client-fingerprint.js"
+FILES = ("nginx.conf", FINGERPRINT_SCRIPT, *MATERIAL)
 ENTRYPOINT = "/usr/sbin/nginx"
 ARGS = ("-c", DIRECTORY + "/nginx.conf", "-g", "daemon off;")
 TMPFS = "rw,nosuid,nodev,noexec,size=16777216,mode=1777"
 DNS_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\Z")
-SERIAL = re.compile(r"(?:[0-9A-F]{2}){1,20}\Z")
+FINGERPRINT = re.compile(r"[0-9a-f]{64}\Z")
 
 
 def link_network(value):
@@ -93,24 +94,25 @@ def _render(template, public_origin, client_address, **variables):
 
 
 def render_origin(
-    public_origin, vm_address, serials, entry_address, entry_port
+    public_origin, vm_address, fingerprints, entry_address, entry_port
 ):
     if (
-        type(serials) is not list
-        or not 1 <= len(serials) <= 2
+        type(fingerprints) is not list
+        or not 1 <= len(fingerprints) <= 2
         or not all(
-            type(value) is str and SERIAL.fullmatch(value) for value in serials
+            type(value) is str and FINGERPRINT.fullmatch(value)
+            for value in fingerprints
         )
-        or len(set(serials)) != len(serials)
+        or len(set(fingerprints)) != len(fingerprints)
     ):
-        raise ValueError("edge_tls_client_serial_invalid")
+        raise ValueError("edge_tls_client_fingerprint_invalid")
     return _render(
         "origin",
         public_origin,
         "$http_x_real_ip",
         VM_SOURCE=ipv4(vm_address) + "/32",
-        APPROVED_SERIALS="\n        ".join(
-            f'"{value}" 1;' for value in serials
+        APPROVED_FINGERPRINTS="\n        ".join(
+            f'"{value}" 1;' for value in fingerprints
         ),
         ENTRY=f"{ipv4(entry_address)}:{port_number(entry_port)}",
     )

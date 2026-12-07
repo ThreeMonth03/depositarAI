@@ -7,8 +7,8 @@ import sys
 
 
 class TLSConnection(HTTPSConnection):
-    def __init__(self, address, port, *, name, context):
-        super().__init__(address, port, timeout=5, context=context)
+    def __init__(self, address, port, *, name, context, timeout=5):
+        super().__init__(address, port, timeout=timeout, context=context)
         self.name = name
 
     def connect(self):
@@ -22,15 +22,15 @@ class TLSConnection(HTTPSConnection):
             raise
 
 
-def check_origin(address, name, authority, expected, client):
+def check_origin(address, port, name, authority, expected, client):
     context = ssl.create_default_context(cafile="/origin-ca.crt")
     if client == "client":
         context.load_cert_chain("/client.crt", "/client.key")
-    connection = TLSConnection(address, 8443, name=name, context=context)
+    connection = TLSConnection(address, int(port), name=name, context=context)
     try:
         connection.request(
             "GET",
-            "/_edge_healthz",
+            "/healthz",
             headers={"Host": authority, "X-Real-IP": "203.0.113.14"},
         )
         with connection.getresponse() as response:

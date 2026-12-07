@@ -6,6 +6,7 @@ import fcntl
 from hashlib import sha256
 import os
 from pathlib import Path
+from secrets import token_hex
 import stat
 import subprocess
 import sys
@@ -21,6 +22,7 @@ from search.serialization import canonical_json, strict_json
 NAME = "depositar-edge-tls-origin"
 STATE = "edge-tls"
 ACTIVE = "active.json"
+INTENT_LABEL = "io.depositar.edge-tls.intent"
 PLAN_LIMIT = 16 * 1024
 FILE_LIMIT = 256 * 1024
 CONTAINER_FORMAT = (
@@ -28,6 +30,11 @@ CONTAINER_FORMAT = (
     '"Entrypoint":{{json .Config.Entrypoint}},"Args":{{json .Config.Cmd}},'
     '"Host":{{json .HostConfig}},'
     '"Networks":{{json .NetworkSettings.Networks}}}'
+)
+CREATED_FORMAT = (
+    '{"Name":{{json .Name}},"Image":{{json .Image}},'
+    '"Labels":{{json .Config.Labels}},"Status":{{json .State.Status}},'
+    '"Mounts":{{json .Mounts}}}'
 )
 
 
@@ -59,7 +66,7 @@ def _locked(state_root):
     try:
         lock = os.open(
             "lock",
-            os.O_CREAT | os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+            os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK,
             0o600,
             dir_fd=fd,
         )
@@ -72,6 +79,12 @@ def _locked(state_root):
                 and info.st_nlink == 1
             )
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            _require(
+                private_io.identity(info)
+                == private_io.identity(
+                    os.stat("lock", dir_fd=fd, follow_symlinks=False)
+                )
+            )
             yield fd
         finally:
             os.close(lock)
@@ -84,7 +97,14 @@ def _read(fd, name, limit=PLAN_LIMIT):
 
 
 def prepare(
-    state_root, entry, materials, *, bind_address, port, vm_address, serials
+    state_root,
+    entry,
+    materials,
+    *,
+    bind_address,
+    port,
+    vm_address,
+    fingerprints,
 ):
     """Seal the origin configuration, server key and public certificates."""
     if entry.edge_tls_subnet is None or os.geteuid() == 0 or os.getegid() == 0:
@@ -99,10 +119,13 @@ def prepare(
         )
     )
     files["nginx.conf"] = tls.render_origin(
-        entry.public_origin, vm_address, serials, str(network[3]), 8080
+        entry.public_origin, vm_address, fingerprints, str(network[3]), 8080
     )
+    files[tls.FINGERPRINT_SCRIPT] = (
+        tls.ASSETS / tls.FINGERPRINT_SCRIPT
+    ).read_bytes()
     plan = {
-        "schema_version": 1,
+        "schema_version": 2,
         "image": NGINX_BASE,
         "subnet": str(network),
         "bind": tls.ipv4(bind_address),
@@ -156,7 +179,7 @@ def _load_plan(state, generation):
             _sha(raw) == generation
             and set(plan)
             == {"schema_version", "image", "subnet", "bind", "port", "files"}
-            and plan["schema_version"] == 1
+            and plan["schema_version"] == 2
         )
         _require(
             plan["image"] == NGINX_BASE
@@ -170,20 +193,25 @@ def _load_plan(state, generation):
     return plan
 
 
-def _read_active(fd):
+def _read_record(fd):
     try:
         record = strict_json(_read(fd, ACTIVE))
     except FileNotFoundError:
         return None
     _require(
         type(record) is dict
-        and set(record) == {"generation", "container", "image", "network"}
+        and set(record) - {"generation", "image", "network"}
+        in ({"container"}, {"intent"})
+        and {"generation", "image", "network"} <= record.keys()
         and all(type(value) is str for value in record.values())
-        and contract.CONTAINER_ID.fullmatch(record["container"])
         and contract.CONTAINER_ID.fullmatch(record["network"])
         and contract.IMAGE_ID.fullmatch(record["image"])
         and contract.DIGEST.fullmatch(record["generation"])
     )
+    if "intent" in record:
+        _require(contract.DIGEST.fullmatch(record["intent"]))
+    else:
+        _require(contract.CONTAINER_ID.fullmatch(record["container"]))
     return record
 
 
@@ -218,12 +246,14 @@ def _user():
     return f"{os.geteuid()}:{os.getegid()}"
 
 
-def _create_arguments(plan, directory, network):
+def _create_arguments(plan, directory, network, intent):
     args = [
         "container",
         "create",
         "--name",
         NAME,
+        "--label",
+        f"{INTENT_LABEL}={intent}",
         "--pull",
         "never",
         "--network",
@@ -265,7 +295,7 @@ def _create_arguments(plan, directory, network):
     return [*args, "--entrypoint", tls.ENTRYPOINT, NGINX_BASE, *tls.ARGS]
 
 
-def _container_settings(command, record, plan, network):
+def _container_settings(command, record, plan, network, *, created=False):
     observed = strict_json(
         command(
             [
@@ -306,10 +336,16 @@ def _container_settings(command, record, plan, network):
         and set(observed["Networks"]) == {tls.LINK}
     )
     peer = observed["Networks"][tls.LINK]
-    _require(
-        peer["NetworkID"] == record["network"]
-        and peer["IPAddress"] == str(network[2])
-    )
+    if created:
+        _require(
+            peer["NetworkID"] in ("", record["network"])
+            and peer["IPAMConfig"]["IPv4Address"] == str(network[2])
+        )
+    else:
+        _require(
+            peer["NetworkID"] == record["network"]
+            and peer["IPAddress"] == str(network[2])
+        )
 
 
 def _proof(command, collect, state, record, plan):
@@ -346,10 +382,10 @@ def gpu_proofs(state_root, running_ids, command):
     state = state_root / STATE
     try:
         with _directory(state) as fd:
-            record = _read_active(fd)
+            record = _read_record(fd)
     except FileNotFoundError:
         return ()
-    if record is None or record["container"] not in running_ids:
+    if record is None or record.get("container") not in running_ids:
         return ()
     plan = _load_plan(state, record["generation"])
     return (
@@ -380,6 +416,69 @@ def _named_container(command):
     return identifier
 
 
+def _pending_container(command, state, record, identifier, plan):
+    observed = strict_json(
+        command(
+            ["container", "inspect", "--format", CREATED_FORMAT, identifier]
+        ).encode()
+    )
+    directory = state / record["generation"]
+    mounts = observed["Mounts"]
+    _require(
+        observed["Name"] == "/" + NAME
+        and observed["Status"] == "created"
+        and observed["Image"] == record["image"]
+        and observed["Labels"].get(INTENT_LABEL) == record["intent"]
+        and len(mounts) == len(tls.FILES)
+        and all(m["Type"] == "bind" and m["RW"] is False for m in mounts)
+        and {m["Destination"]: m["Source"] for m in mounts}
+        == _mounts(directory)
+    )
+    network = tls.link_network(plan["subnet"])
+    _require(_link(command, network) == record["network"])
+    _container_settings(
+        command,
+        {**record, "container": identifier},
+        plan,
+        network,
+        created=True,
+    )
+
+
+def _record_intent(fd, command, generation, network_id):
+    image_id = command(
+        ["image", "inspect", "--format", "{{.Id}}", NGINX_BASE]
+    ).strip()
+    _require(contract.IMAGE_ID.fullmatch(image_id))
+    record = {
+        "generation": generation,
+        "image": image_id,
+        "network": network_id,
+        "intent": token_hex(32),
+    }
+    private_io.write_json(
+        fd, ACTIVE, record, replace=True, max_bytes=PLAN_LIMIT
+    )
+    return record
+
+
+def _finish_creation(fd, command, state, record, named, plan, network):
+    if not named:
+        named = command(
+            _create_arguments(
+                plan, state / record["generation"], network, record["intent"]
+            )
+        ).strip()
+        _require(contract.CONTAINER_ID.fullmatch(named))
+    _pending_container(command, state, record, named, plan)
+    active = {**record, "container": named}
+    del active["intent"]
+    private_io.write_json(
+        fd, ACTIVE, active, replace=True, max_bytes=PLAN_LIMIT
+    )
+    return active
+
+
 def start(state_root, generation, command):
     """Start the sealed origin and verify that Nginx loads its TLS material."""
     from search.operations.deployment.gpu import collect
@@ -387,33 +486,23 @@ def start(state_root, generation, command):
     state = state_root / STATE
     with _locked(state_root) as fd:
         plan = _load_plan(state, generation)
-        record = _read_active(fd)
+        record = _read_record(fd)
         named = _named_container(command)
         network = tls.link_network(plan["subnet"])
         network_id = _link(command, network)
         if record is None:
             _require(not named)
-            image_id = command(
-                ["image", "inspect", "--format", "{{.Id}}", NGINX_BASE]
-            ).strip()
-            _require(contract.IMAGE_ID.fullmatch(image_id))
-            identifier = command(
-                _create_arguments(plan, state / generation, network)
-            ).strip()
-            _require(contract.CONTAINER_ID.fullmatch(identifier))
-            record = {
-                "generation": generation,
-                "container": identifier,
-                "image": image_id,
-                "network": network_id,
-            }
-            private_io.write_json(fd, ACTIVE, record, max_bytes=PLAN_LIMIT)
-        else:
-            _require(
-                record["generation"] == generation
-                and record["container"] == named
-                and record["network"] == network_id
+            record = _record_intent(fd, command, generation, network_id)
+        _require(
+            record["generation"] == generation
+            and record["network"] == network_id
+        )
+        if "intent" in record:
+            record = _finish_creation(
+                fd, command, state, record, named, plan, network
             )
+        else:
+            _require(record["container"] == named)
         command(["container", "start", record["container"]])
         command(
             [
@@ -431,11 +520,17 @@ def start(state_root, generation, command):
 
 def stop(state_root, command):
     with _locked(state_root) as fd:
-        record = _read_active(fd)
+        record = _read_record(fd)
         named = _named_container(command)
         if named:
-            _require(record is not None and record["container"] == named)
-            command(["container", "stop", "--time", "10", named])
+            _require(record is not None)
+            if "intent" in record:
+                state = state_root / STATE
+                plan = _load_plan(state, record["generation"])
+                _pending_container(command, state, record, named, plan)
+            else:
+                _require(record["container"] == named)
+                command(["container", "stop", "--time", "10", named])
             command(["container", "rm", named])
         if record is not None:
             os.unlink(ACTIVE, dir_fd=fd)
@@ -452,7 +547,7 @@ def main():
     origin.add_argument("--bind-address", required=True)
     origin.add_argument("--port", type=int, required=True)
     origin.add_argument("--vm-address", required=True)
-    origin.add_argument("--client-serial", action="append", required=True)
+    origin.add_argument("--client-sha256", action="append", required=True)
     for action in ("start-origin", "stop-origin"):
         operation = commands.add_parser(action)
         operation.add_argument("--state-root", type=Path, required=True)
@@ -501,7 +596,7 @@ def _operate(options):
                 bind_address=options.bind_address,
                 port=options.port,
                 vm_address=options.vm_address,
-                serials=options.client_serial,
+                fingerprints=options.client_sha256,
             )
         )
     else:
