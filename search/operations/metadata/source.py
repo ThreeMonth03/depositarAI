@@ -18,14 +18,16 @@ ENDPOINT = "https://data.depositar.io/api/3/action/package_search"
 MAX_PAGE_BYTES = 8 * 1024**2
 PAGE_ROWS = 100
 DEADLINE_SECONDS = 600
+REQUEST_INTERVAL_SECONDS = 0.5
 
 
 class MetadataSourceError(ValueError):
     """Fixed operator diagnostics, never body-derived remote error messages."""
 
-    def __init__(self, message, *, code="source_invalid"):
+    def __init__(self, message, *, code="source_invalid", count_checks=None):
         super().__init__(message)
         self.code = code
+        self.count_checks = count_checks
 
 
 def operator_time():
@@ -102,18 +104,19 @@ def _response_body(response, deadline):
     return raw
 
 
-def fetch_page(start, rows, deadline):
+def fetch_page(after_id, rows, deadline):
     remaining = deadline - time.monotonic()
     if remaining <= 0:
         raise MetadataSourceError("refresh deadline exceeded", code="timeout")
-    query = urllib.parse.urlencode(
-        {
-            "include_private": "false",
-            "sort": "id asc",
-            "start": start,
-            "rows": rows,
-        }
-    )
+    params = {
+        "include_private": "false",
+        "sort": "id asc",
+        "rows": rows,
+    }
+    if after_id is not None:
+        # The previous page's validated CKAN UUID is a Solr range literal.
+        params["fq"] = f"id:{{{after_id} TO *]"
+    query = urllib.parse.urlencode(params)
     request = urllib.request.Request(
         ENDPOINT + "?" + query,
         headers={
@@ -136,59 +139,106 @@ def fetch_page(start, rows, deadline):
     return result
 
 
-def _page_items(page, expected, offset, rows):
+def _paced_fetch():
+    next_request = -math.inf
+
+    def fetch(after_id, rows, deadline):
+        nonlocal next_request
+        wait = next_request - time.monotonic()
+        if next_request >= deadline:
+            raise MetadataSourceError(
+                "refresh deadline exceeded", code="timeout"
+            )
+        if wait > 0:
+            time.sleep(wait)
+        try:
+            return fetch_page(after_id, rows, deadline)
+        finally:
+            next_request = time.monotonic() + REQUEST_INTERVAL_SECONDS
+
+    return fetch
+
+
+def _page_items(page, rows):
     """Validate one page before adding its records to the scan."""
     if not isinstance(page, dict):
         raise MetadataSourceError("CKAN returned an invalid page")
     count, items = page.get("count"), page.get("results")
     if (
         type(count) is not int
-        or not 1 <= count <= policy.MAX_ROWS
+        or not 0 <= count <= policy.MAX_ROWS
         or not isinstance(items, list)
-        or len(items) != min(rows, count - offset)
+        or len(items) > rows
     ):
         raise MetadataSourceError(
             "incomplete or oversized CKAN page", code="source_incomplete"
         )
-    if expected is not None and count != expected:
-        raise MetadataSourceError(
-            "CKAN count changed during download", code="source_count_changed"
-        )
     return count, items
+
+
+def _append_page(records, items, seen, previous_id, expanded):
+    if len(records) + len(items) > policy.MAX_ROWS:
+        raise MetadataSourceError("CKAN snapshot exceeds its row limit")
+    for item in items:
+        if not isinstance(item, dict):
+            raise MetadataSourceError("invalid CKAN record")
+        identifier, _, _ = normalize.normalize_package(item, {})
+        raw_id = item["id"]
+        if raw_id <= previous_id or identifier in seen:
+            raise MetadataSourceError(
+                "CKAN IDs are repeated or not in stable order"
+            )
+        line_bytes = len(canonical(item)) + 1
+        expanded += line_bytes
+        if (
+            line_bytes > policy.MAX_LINE_BYTES
+            or expanded > policy.MAX_EXPANDED_BYTES
+        ):
+            raise MetadataSourceError("CKAN snapshot exceeds its byte limit")
+        seen.add(identifier)
+        records.append(item)
+        previous_id = raw_id
+    return previous_id, expanded
 
 
 def collect(fetch, deadline, *, rows=PAGE_ROWS):
     if type(rows) is not int or not 1 <= rows <= PAGE_ROWS:
         raise MetadataSourceError("page size exceeds its cap")
-    records, expected, expanded = [], None, 0
-    previous_id = ""
-    while expected is None or len(records) < expected:
+    records, seen, cursor, expanded = [], set(), "", 0
+    min_total, max_total = math.inf, 0
+    while True:
         if time.monotonic() >= deadline:
             raise MetadataSourceError(
                 "refresh deadline exceeded", code="timeout"
             )
-        page = fetch(len(records), rows, deadline)
-        expected, items = _page_items(page, expected, len(records), rows)
-        for item in items:
-            if not isinstance(item, dict):
-                raise MetadataSourceError("invalid CKAN record")
-            identifier, _, _ = normalize.normalize_package(item, {})
-            if identifier <= previous_id:
-                raise MetadataSourceError(
-                    "CKAN IDs are repeated or not in stable order"
-                )
-            encoded = canonical(item) + b"\n"
-            expanded += len(encoded)
-            if (
-                len(encoded) > policy.MAX_LINE_BYTES
-                or expanded > policy.MAX_EXPANDED_BYTES
-            ):
-                raise MetadataSourceError(
-                    "CKAN snapshot exceeds its byte limit"
-                )
-            records.append(item)
-            previous_id = identifier
-    return records
+        count, items = _page_items(fetch(cursor or None, rows, deadline), rows)
+        # CKAN counts only matches after this page's exclusive lower bound.
+        total = len(records) + count
+        min_total, max_total = min(min_total, total), max(max_total, total)
+        if not items:
+            break
+        cursor, expanded = _append_page(records, items, seen, cursor, expanded)
+    scanned = len(records)
+    if not scanned:
+        raise MetadataSourceError(
+            "CKAN returned an empty snapshot", code="source_incomplete"
+        )
+    return records, {
+        "scanned_count": scanned,
+        "min_delta": min_total - scanned,
+        "max_delta": max_total - scanned,
+        "tolerance": max(5, scanned // 200),
+    }
+
+
+def _check_count(checks):
+    check = checks[-1]
+    if max(-check["min_delta"], check["max_delta"]) > check["tolerance"]:
+        raise MetadataSourceError(
+            "CKAN count differs from the scan beyond tolerance",
+            code="source_count_changed",
+            count_checks=checks,
+        )
 
 
 def records_digest(records):
@@ -199,29 +249,38 @@ def records_digest(records):
 
 
 def stable_download(deadline, fetch=None):
-    fetch = fetch or fetch_page
-    first = collect(fetch, deadline)
+    if fetch is None:
+        fetch = _paced_fetch()
+    first, first_check = collect(fetch, deadline)
+    checks = [first_check]
+    _check_count(checks)
     first_digest = records_digest(first)
-    second = collect(fetch, deadline)
+    second, second_check = collect(fetch, deadline)
+    checks.append(second_check)
+    _check_count(checks)
     if len(first) != len(second):
         raise MetadataSourceError(
             "CKAN count changed between complete scans",
             code="source_count_changed",
+            count_checks=checks,
         )
+    # Strict ID order and the full-record digest verify both membership and
+    # metadata, including changes that leave the dataset count unchanged.
     if first_digest != records_digest(second):
         raise MetadataSourceError(
             "CKAN metadata changed between complete scans",
             code="source_content_changed",
+            count_checks=checks,
         )
     if time.monotonic() >= deadline:
         raise MetadataSourceError("refresh deadline exceeded", code="timeout")
-    return first
+    return first, checks
 
 
 def observed_download(deadline, fetch=None):
-    """Return matching records and their operator observation interval."""
+    """Return verified records, observation interval and count checks."""
     started = operator_time()
-    records = stable_download(deadline, fetch)
+    records, checks = stable_download(deadline, fetch)
     completed = operator_time()
     if completed < started:
         raise MetadataSourceError(
@@ -229,4 +288,4 @@ def observed_download(deadline, fetch=None):
         )
     if time.monotonic() >= deadline:
         raise MetadataSourceError("refresh deadline exceeded", code="timeout")
-    return records, (started, completed)
+    return records, (started, completed), checks

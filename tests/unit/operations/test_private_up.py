@@ -36,6 +36,7 @@ from search.operations.state import (
     locked_state,
     operation_receipts,
 )
+from tests.unit.operations.metadata.fixtures import keyset_page
 
 
 REVISION = "a" * 40
@@ -167,13 +168,13 @@ class PrivateUpTests(unittest.TestCase):
         self.assertFalse(operation_receipts(store))
         self.options_seen["barrier"] = docker_runner
 
-    def fetch(self, start, rows, deadline):
+    def fetch(self, after_id, rows, _deadline):
         self.fetch_calls += 1
         if self.fetch_calls == 1:
             self.step("sync")
         else:
             self.assert_locked()
-        return {"count": 1, "results": [dataset()][start : start + rows]}
+        return keyset_page([dataset()], after_id, rows)
 
     def prepare(
         self,
@@ -423,12 +424,9 @@ class PrivateUpTests(unittest.TestCase):
         report = metadata_sync.sync(
             self.config.state_root / "cache",
             force=True,
-            fetch=lambda start, rows, deadline: {
-                "count": 1,
-                "results": [dataset("Different sealed metadata")][
-                    start : start + rows
-                ],
-            },
+            fetch=lambda after_id, rows, deadline: keyset_page(
+                [dataset("Different sealed metadata")], after_id, rows
+            ),
         )
         value = {
             key: report[key]

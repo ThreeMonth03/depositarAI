@@ -18,6 +18,7 @@ from search.operations import lifecycle
 from search.operations import state
 from search.operations.config import GPUConfig, ProductConfig
 from search.operations.state import locked_state, operation
+from tests.unit.operations.metadata.fixtures import keyset_page
 
 
 REVISION = "a" * 40
@@ -63,12 +64,9 @@ class ProductLifecycleTests(unittest.TestCase):
         self.addCleanup(patch.stopall)
         patch.object(lifecycle, "revision", return_value=REVISION).start()
 
-    def fetch(self, start, rows, deadline):
+    def fetch(self, after_id, rows, _deadline):
         self.fetch_calls += 1
-        return {
-            "count": len(self.rows),
-            "results": self.rows[start : start + rows],
-        }
+        return keyset_page(self.rows, after_id, rows)
 
     def sync(self, **options):
         return lifecycle.sync_metadata(
@@ -80,7 +78,7 @@ class ProductLifecycleTests(unittest.TestCase):
             "not_initialized", lifecycle.status(self.config)["status"]
         )
         first, second = self.sync(), self.sync()
-        self.assertEqual(4, self.fetch_calls)
+        self.assertEqual(8, self.fetch_calls)
         self.assertFalse(first["active_changed"])
         self.assertTrue(second["unchanged"])
         self.assertEqual(

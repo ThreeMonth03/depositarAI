@@ -17,6 +17,7 @@ from search.catalog.errors import BundleError
 from search.operations import lifecycle, local_status, refresh, state
 from search.operations.shared import private_io
 from tests.unit.deployment.test_composition import product
+from tests.unit.operations.metadata.fixtures import keyset_page
 
 
 REVISION = "a" * 40
@@ -627,10 +628,9 @@ class LocalStatusTests(unittest.TestCase):
         with mock.patch.object(lifecycle, "revision", return_value="e" * 40):
             lifecycle.sync_metadata(
                 self.config,
-                fetch=lambda start, rows, deadline: {
-                    "count": 1,
-                    "results": [row] if start == 0 else [],
-                },
+                fetch=lambda after_id, rows, deadline: keyset_page(
+                    [row], after_id, rows
+                ),
             )
         result = self.status()
         self.assertEqual("active_recorded", result["status"])

@@ -151,7 +151,9 @@ API key、推論、query 或 release；這些中途流程須以原細項命令�
 
 `sync`、`stage-catalog` 與 `up-private` 接受 `--snapshot /absolute/private/datasets.jsonl.gz`，
 亦可使用 JSONL；離線快照不發下載請求，也不使用 TTL cache。沒有 `--snapshot` 時，
-從固定公開來源匿名下載，完整掃描兩次並確認一致；`--force` 略過設定的 TTL，
+從固定公開來源匿名下載，依 CKAN ID 遞增且排除上一頁最後一筆，直到取得空頁。
+兩次獨立掃描的 ID 與完整 metadata 都必須一致。每秒最多兩個請求。
+`--force` 略過設定的 TTL，
 不略過下載、資料或 digest 檢查。每日自動更新見[每日更新 catalog](#每日更新-catalog)。
 
 明確選取的 CSV 欄名／PDF 有界節錄，可用 `--profile-set` 或重複的 `--profile-file`
@@ -197,6 +199,13 @@ review reasons。所有結果固定 `promotion_allowed=false`，不自動改寫 
 `source_observation` 使用單一 schema 1，綁定固定來源、snapshot SHA256 與原始
 `evidence_run_id`；cache hit 的 run ID 更新後，仍會回讀並核對原始 receipt。
 
+線上掃描的 `source_count_checks` 記在本次 metadata result receipt，或在掃描有
+完整筆數證據時記在 failure receipt。每頁的 CKAN `count` 是 ID 篩選後的剩餘筆數。
+把它加到該頁之前已收集的筆數，再減去整次掃描實得的筆數，即為有正負號的差異。
+收據以 `scanned_count`、`min_delta`、`max_delta`、`tolerance` 記錄每次掃描。
+容許差異為 5 筆或掃描筆數的 0.5%（取較大值）。超出範圍或兩次掃描的實得
+筆數不同，回報 `source_count_changed`。
+
 | 欄位／觀測種類 | 時間語意 |
 |---|---|
 | `complete_online` | `started_at` 至 `completed_at` 包含兩次一致的完整掃描。 |
@@ -214,7 +223,8 @@ TTL 重用只保留原觀測，不能宣稱重新查過來源；離線或舊收�
 TTL 分開；摘要通過身分校驗也不表示 resource 內容或公開狀態仍未改變。
 
 Failure receipt 的 `failure_code` 是固定分類：`timeout`、`source_incomplete`、
-`source_count_changed`、`source_content_changed`、`source_invalid`、
+`source_count_changed`、`source_content_changed`、`source_http_5xx`、
+`source_connection_failed`、`source_invalid`、
 `clock_invalid`、`clock_reversed`、`clock_future`、`evidence_invalid`、
 `io_failure`、`sync_invalid` 或 `unexpected_failure`；不記錄原始錯誤文字。
 掃描、時鐘、觀測證據或完整性檢查在發布前失敗時，原 latest bytes 保持不變。

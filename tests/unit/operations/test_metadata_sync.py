@@ -16,9 +16,11 @@ from urllib.error import URLError
 
 from search.catalog.build.policy import BundleError
 from search.catalog.bundle import CatalogBundle
+from search.catalog.build import snapshot as snapshots
 from search.catalog.errors import CatalogError
 from search.operations.metadata import sync as syncer
 from search.operations.metadata import source, storage
+from tests.unit.operations.metadata.fixtures import keyset_page
 
 
 def dataset(number=1, **changes):
@@ -47,12 +49,9 @@ class CatalogSyncTests(unittest.TestCase):
         self.calls = []
         self.rows = [dataset(), dataset(2)]
 
-    def fetch(self, start, rows, deadline):
-        self.calls.append((start, rows, deadline))
-        return {
-            "count": len(self.rows),
-            "results": self.rows[start : start + rows],
-        }
+    def fetch(self, after_id, rows, deadline):
+        self.calls.append((after_id, rows, deadline))
+        return keyset_page(self.rows, after_id, rows)
 
     def sync(self, **options):
         return syncer.sync(self.cache, fetch=self.fetch, **options)
@@ -67,7 +66,7 @@ class CatalogSyncTests(unittest.TestCase):
         self,
     ):
         report = self.sync()
-        self.assertEqual(2, len(self.calls))
+        self.assertEqual(4, len(self.calls))
         self.assertEqual(
             ("ready", 2, 2),
             (
@@ -103,7 +102,7 @@ class CatalogSyncTests(unittest.TestCase):
 
     def test_default_always_fetches_and_deduplicates_immutable_objects(self):
         first, second = self.sync(), self.sync()
-        self.assertEqual(4, len(self.calls))
+        self.assertEqual(8, len(self.calls))
         self.assertNotEqual(first["run_id"], second["run_id"])
         self.assertEqual(first["snapshot_path"], second["snapshot_path"])
         self.assertEqual(first["bundle_path"], second["bundle_path"])
@@ -129,7 +128,7 @@ class CatalogSyncTests(unittest.TestCase):
         ) as loader:
             second = self.sync(ttl_seconds=3600)
         self.assertTrue(second["cache_hit"])
-        self.assertEqual(2, len(self.calls))
+        self.assertEqual(4, len(self.calls))
         self.assertGreaterEqual(loader.call_count, 1)
         self.assertEqual(first["fetched_at"], second["fetched_at"])
         self.assertEqual(first["bundle_id"], second["bundle_id"])
@@ -137,12 +136,12 @@ class CatalogSyncTests(unittest.TestCase):
     def test_force_and_expired_ttl_download_again(self):
         first = self.sync()
         self.sync(ttl_seconds=3600, force=True)
-        self.assertEqual(4, len(self.calls))
+        self.assertEqual(8, len(self.calls))
         with patch.object(
             syncer.time, "time", return_value=first["fetched_at"] + 7200
         ):
             self.assertFalse(self.sync(ttl_seconds=3600)["cache_hit"])
-        self.assertEqual(6, len(self.calls))
+        self.assertEqual(12, len(self.calls))
 
     def test_offline_jsonl_is_validated_without_network_or_ttl(self):
         snapshot = self.root / "snapshot.jsonl"
@@ -183,14 +182,96 @@ class CatalogSyncTests(unittest.TestCase):
         previous = self.pointer().read_bytes()
         count = 0
 
-        def unstable(start, rows, deadline):
+        def unstable(after_id, rows, _deadline):
             nonlocal count
             count += 1
-            return {"count": 1, "results": [dataset(title=str(count))]}
+            return keyset_page([dataset(title=str(count))], after_id, rows)
 
         with self.assertRaises(source.MetadataSourceError):
             syncer.sync(self.cache, fetch=unstable)
         self.assertEqual(previous, self.pointer().read_bytes())
+
+    def test_alternating_counts_are_written_to_the_result_receipt(self):
+        def fetch(after_id, rows, deadline):
+            page = self.fetch(after_id, rows, deadline)
+            page["count"] += len(self.calls) % 2
+            return page
+
+        report = syncer.sync(self.cache, fetch=fetch, retry_source=True)
+        checks = [
+            {
+                "scanned_count": 2,
+                "min_delta": 0,
+                "max_delta": 1,
+                "tolerance": 5,
+            }
+        ] * 2
+        self.assertEqual(0, report["retry_count"])
+        self.assertEqual(
+            checks,
+            json.loads(Path(report["receipt_path"]).read_bytes())[
+                "source_count_checks"
+            ],
+        )
+
+    def test_excessive_count_difference_quarantines_without_publication(self):
+        self.sync()
+        previous = self.pointer().read_bytes()
+
+        def fetch(after_id, rows, deadline):
+            page = self.fetch(after_id, rows, deadline)
+            if after_id is None:
+                page["count"] += 6
+            return page
+
+        with (
+            patch.object(syncer.time, "sleep") as sleep,
+            self.assertRaises(source.MetadataSourceError) as caught,
+        ):
+            syncer.sync(self.cache, fetch=fetch, retry_source=True)
+        self.assertEqual("source_count_changed", caught.exception.code)
+        self.assertEqual(2, sleep.call_count)
+        failure = next((self.cache / "runs").glob("*/failure.json"))
+        receipt = json.loads(failure.read_bytes())
+        self.assertEqual("source_count_changed", receipt["failure_code"])
+        self.assertEqual(2, receipt["retry_count"])
+        self.assertEqual(
+            [
+                {
+                    "scanned_count": 2,
+                    "min_delta": 0,
+                    "max_delta": 6,
+                    "tolerance": 5,
+                }
+            ],
+            receipt["source_count_checks"],
+        )
+        self.assertEqual(previous, self.pointer().read_bytes())
+
+    def test_insert_or_delete_before_the_cursor_restarts_both_scans(self):
+        initial = [dataset(i) for i in range(2, 103)]
+        for changed in ([dataset(), *initial], initial[1:]):
+            with self.subTest(dataset_count=len(changed)):
+                calls = []
+
+                def fetch(after_id, rows, _deadline):
+                    records = changed if calls else initial
+                    calls.append(after_id)
+                    return keyset_page(records, after_id, rows)
+
+                with patch.object(syncer.time, "sleep") as sleep:
+                    report = syncer.sync(
+                        self.cache, fetch=fetch, retry_source=True
+                    )
+                self.assertEqual(initial[99]["id"], calls[1])
+                self.assertEqual(4, calls.count(None))
+                self.assertEqual(1, report["retry_count"])
+                sleep.assert_called_once()
+                rows = snapshots.load_source(report["snapshot_path"])
+                self.assertEqual(
+                    [item["id"] for item in changed],
+                    [item["id"] for item in rows],
+                )
 
     def test_directory_replacement_during_download_cannot_publish(self):
         self.sync()
@@ -198,13 +279,13 @@ class CatalogSyncTests(unittest.TestCase):
         saved = self.cache / "snapshots-saved"
         replaced = False
 
-        def replacing(start, rows, deadline):
+        def replacing(after_id, rows, deadline):
             nonlocal replaced
             if not replaced:
                 (self.cache / "snapshots").rename(saved)
                 (self.cache / "snapshots").mkdir(mode=0o700)
                 replaced = True
-            return self.fetch(start, rows, deadline)
+            return self.fetch(after_id, rows, deadline)
 
         with self.assertRaisesRegex(storage.SyncError, "directory changed"):
             syncer.sync(self.cache, fetch=replacing)
@@ -221,7 +302,7 @@ class CatalogSyncTests(unittest.TestCase):
         previous = self.pointer().read_bytes()
         with self.assertRaises(storage.SyncError):
             self.sync(ttl_seconds=3600)
-        self.assertEqual(2, len(self.calls))
+        self.assertEqual(4, len(self.calls))
         self.assertEqual(previous, self.pointer().read_bytes())
 
     def test_ttl_refuses_changed_bundle_manifest(self):
@@ -232,7 +313,7 @@ class CatalogSyncTests(unittest.TestCase):
         manifest.chmod(0o400)
         with self.assertRaises(CatalogError):
             self.sync(ttl_seconds=3600)
-        self.assertEqual(2, len(self.calls))
+        self.assertEqual(4, len(self.calls))
 
     def test_ttl_rechecks_manifest_hash_after_catalog_validation(self):
         self.sync()
@@ -252,7 +333,7 @@ class CatalogSyncTests(unittest.TestCase):
         ):
             with self.assertRaisesRegex(storage.SyncError, "manifest changed"):
                 self.sync(ttl_seconds=3600)
-        self.assertEqual(2, len(self.calls))
+        self.assertEqual(4, len(self.calls))
         self.assertEqual(previous, self.pointer().read_bytes())
 
     def test_bad_baseline_fails_before_download(self):
@@ -265,7 +346,7 @@ class CatalogSyncTests(unittest.TestCase):
             with self.subTest(baseline=baseline):
                 with self.assertRaises((ValueError, CatalogError)):
                     self.sync(baseline=baseline)
-        self.assertEqual(2, len(self.calls))
+        self.assertEqual(4, len(self.calls))
 
     def test_marker_requires_fixed_endpoint_and_exact_integer_schema(self):
         self.sync()
@@ -278,7 +359,7 @@ class CatalogSyncTests(unittest.TestCase):
             marker.write_bytes(source.canonical(values))
             with self.assertRaises(storage.SyncError):
                 self.sync()
-        self.assertEqual(2, len(self.calls))
+        self.assertEqual(4, len(self.calls))
 
     def test_existing_managed_directories_cannot_be_symlinks_or_public(self):
         self.sync()
@@ -298,7 +379,7 @@ class CatalogSyncTests(unittest.TestCase):
                 self.sync()
             folder.unlink()
             saved.rename(folder)
-        self.assertEqual(2, len(self.calls))
+        self.assertEqual(4, len(self.calls))
 
     def test_cache_lock_and_retention_refuse_overlap_without_deleting_evidence(
         self,
@@ -314,7 +395,7 @@ class CatalogSyncTests(unittest.TestCase):
         ):
             self.sync()
         self.assertEqual(1, len(list((self.cache / "runs").iterdir())))
-        self.assertEqual(2, len(self.calls))
+        self.assertEqual(4, len(self.calls))
 
     def test_pointer_cannot_escape_cache_or_reference_a_quarantined_run(self):
         self.sync()
@@ -330,7 +411,7 @@ class CatalogSyncTests(unittest.TestCase):
         failed.chmod(0o600)
         with self.assertRaises(storage.SyncError):
             self.sync(ttl_seconds=3600)
-        self.assertEqual(2, len(self.calls))
+        self.assertEqual(4, len(self.calls))
 
     def test_future_clock_and_wrong_snapshot_bundle_pairing_fail_closed(self):
         report = self.sync()
@@ -345,7 +426,7 @@ class CatalogSyncTests(unittest.TestCase):
         )
         with self.assertRaises(storage.SyncError):
             self.sync(ttl_seconds=3600)
-        self.assertEqual(2, len(self.calls))
+        self.assertEqual(4, len(self.calls))
 
     def test_atomic_records_flush_parent_and_never_overwrite_receipts(
         self,
@@ -443,7 +524,7 @@ class CatalogSyncTests(unittest.TestCase):
             ),
         ):
             self.sync()
-        self.assertEqual(2, len(self.calls))
+        self.assertEqual(4, len(self.calls))
 
     def test_exact_ttl_boundary_rebuilds_one_baseline_without_fetching(self):
         first = self.sync()
@@ -460,7 +541,7 @@ class CatalogSyncTests(unittest.TestCase):
             second = self.sync(ttl_seconds=60)
         self.assertTrue(second["cache_hit"])
         self.assertEqual(first["fetched_at"], second["fetched_at"])
-        self.assertEqual(2, len(self.calls))
+        self.assertEqual(4, len(self.calls))
         self.assertEqual(1, build.call_count)
         self.assertEqual(Path(first["snapshot_path"]), build.call_args.args[0])
         self.assertEqual({}, build.call_args.kwargs)
@@ -475,7 +556,7 @@ class CatalogSyncTests(unittest.TestCase):
             self.sync(ttl_seconds=3600)
         self.assertIsNone(caught.exception.__cause__)
         self.assertEqual(previous, self.pointer().read_bytes())
-        self.assertEqual(2, len(self.calls))
+        self.assertEqual(4, len(self.calls))
 
     def test_bad_baseline_precedes_pristine_cache_mutation(self):
         with self.assertRaisesRegex(storage.SyncError, "^baseline must be"):
@@ -611,15 +692,15 @@ class CatalogSyncTests(unittest.TestCase):
                 "kind": "complete_online",
                 "clock": "operator_utc",
                 "started_at": 1000,
-                "completed_at": 1002,
+                "completed_at": 1004,
                 "source_endpoint": source.ENDPOINT,
                 "snapshot_sha256": first["snapshot_sha256"],
                 "evidence_run_id": first["run_id"],
             },
             observation,
         )
-        self.assertEqual(1007, first["fetched_at"])
-        self.assertEqual(1007, first["decision_at"])
+        self.assertEqual(1009, first["fetched_at"])
+        self.assertEqual(1009, first["decision_at"])
         self.assertIsNone(first["cache_used_at"])
         original = Path(first["receipt_path"]).read_bytes()
         for instant in (1010, 1020):
@@ -630,9 +711,9 @@ class CatalogSyncTests(unittest.TestCase):
             self.assertEqual(observation, reused["source_observation"])
             self.assertEqual(instant, reused["decision_at"])
             self.assertEqual(instant, reused["cache_used_at"])
-            self.assertEqual(1007, reused["fetched_at"])
+            self.assertEqual(1009, reused["fetched_at"])
         self.assertEqual(original, Path(first["receipt_path"]).read_bytes())
-        self.assertEqual(2, len(self.calls))
+        self.assertEqual(4, len(self.calls))
 
     def test_offline_observation_stays_unknown_when_reused(self):
         snapshot = self.root / "offline.jsonl"
@@ -682,7 +763,7 @@ class CatalogSyncTests(unittest.TestCase):
             self.assertEqual(1000, reused["fetched_at"])
             self.assertEqual(2, reused["schema_version"])
             self.assertEqual(immutable, receipt_path.read_bytes())
-        self.assertEqual(2, len(self.calls))
+        self.assertEqual(4, len(self.calls))
 
     def test_observation_origin_identity_is_revalidated_on_cache_hit(self):
         first = self.sync()
@@ -709,7 +790,7 @@ class CatalogSyncTests(unittest.TestCase):
                     self.sync(ttl_seconds=60)
                 self.assertEqual(previous, self.pointer().read_bytes())
                 origin_path.write_bytes(original)
-        self.assertEqual(2, len(self.calls))
+        self.assertEqual(4, len(self.calls))
 
     def test_v2_cannot_lose_observation_or_disagree_with_original(self):
         first = self.sync()
@@ -731,7 +812,7 @@ class CatalogSyncTests(unittest.TestCase):
         with self.assertRaises(syncer.ObservationError):
             self.sync(ttl_seconds=60)
         self.assertEqual(original_pointer, self.pointer().read_bytes())
-        self.assertEqual(2, len(self.calls))
+        self.assertEqual(4, len(self.calls))
 
     def test_origin_observation_is_validated_before_numeric_equality(self):
         with patch.object(source.time, "time", return_value=1):
@@ -755,7 +836,7 @@ class CatalogSyncTests(unittest.TestCase):
                 ):
                     self.sync(ttl_seconds=60)
                 self.assertEqual(previous, self.pointer().read_bytes())
-        self.assertEqual(2, len(self.calls))
+        self.assertEqual(4, len(self.calls))
 
     def test_linked_origin_cache_fields_cannot_claim_a_new_observation(self):
         snapshot = self.root / "original.jsonl"
@@ -822,7 +903,7 @@ class CatalogSyncTests(unittest.TestCase):
                 ):
                     self.sync(ttl_seconds=60)
                 self.assertEqual(previous, self.pointer().read_bytes())
-        self.assertEqual(2, len(self.calls))
+        self.assertEqual(4, len(self.calls))
 
     def test_clock_failures_preserve_latest_and_have_closed_codes(self):
         self.sync()
@@ -867,33 +948,39 @@ class CatalogSyncTests(unittest.TestCase):
                 with self.assertRaises(storage.SyncError):
                     self.sync(ttl_seconds=60)
                 self.assertEqual(previous, self.pointer().read_bytes())
-        self.assertEqual(2, len(self.calls))
+        self.assertEqual(4, len(self.calls))
 
     def test_source_failures_have_closed_codes_and_never_replace_latest(self):
         self.sync()
         previous = self.pointer().read_bytes()
         page = {"count": 1, "results": [dataset()]}
+        empty = {"count": 0, "results": []}
+        complete = [page, empty]
         for pages, code in (
             ([TimeoutError("secret-url")], "timeout"),
             ([page, TimeoutError("secret-body")], "timeout"),
             ([URLError(TimeoutError("secret-timeout"))], "timeout"),
             ([OSError("secret-url")], "io_failure"),
-            ([{"count": 2, "results": [dataset()]}], "source_incomplete"),
-            ([{"count": 0, "results": []}], "source_incomplete"),
+            ([empty], "source_incomplete"),
+            ([page, {"count": -1, "results": []}], "source_incomplete"),
             (
-                [page, {"count": 2, "results": [dataset()]}],
-                "source_incomplete",
-            ),
-            (
-                [page, {"count": 2, "results": self.rows}],
+                [*complete, {"count": 2, "results": self.rows}, empty],
                 "source_count_changed",
             ),
             (
-                [page, {"count": 1, "results": [dataset(title="changed")]}],
+                [
+                    *complete,
+                    {"count": 1, "results": [dataset(title="changed")]},
+                    empty,
+                ],
                 "source_content_changed",
             ),
             (
-                [page, {"count": 1, "results": [dataset(unindexed="new")]}],
+                [
+                    *complete,
+                    {"count": 1, "results": [dataset(unindexed="new")]},
+                    empty,
+                ],
                 "source_content_changed",
             ),
         ):

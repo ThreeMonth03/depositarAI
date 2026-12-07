@@ -535,23 +535,37 @@ def _download_error_code(error):
 
 
 class _Download:
-    """Acquire both scans from offset zero on each attempt."""
+    """Acquire both scans from the beginning on each attempt."""
 
     def __init__(self, deadline, *, retry):
         self.deadline = deadline
         self.retry = retry
         self.retries = 0
+        self.count_checks = None
 
     def acquire(self, fetch):
-        if not self.retry:
-            return source.observed_download(self.deadline, fetch)
         while True:
             try:
-                return source.observed_download(self.deadline, fetch)
+                records, interval, self.count_checks = (
+                    source.observed_download(self.deadline, fetch)
+                )
+                return records, interval
             except (ValueError, OSError, HTTPException) as error:
+                self.count_checks = (
+                    error.count_checks
+                    if isinstance(error, source.MetadataSourceError)
+                    else None
+                )
+                if not self.retry:
+                    raise
                 code = _download_error_code(error)
                 if not self._wait_to_retry(code):
                     raise MetadataDownloadError(code, self.retries) from None
+
+    def count_fields(self):
+        if self.count_checks is None:
+            return {}
+        return {"source_count_checks": self.count_checks}
 
     def _wait_to_retry(self, code):
         if (
@@ -1046,6 +1060,7 @@ def sync(
                 "decision_at": decision_at,
                 "cache_used_at": cache_used_at,
                 "retry_count": download.retries,
+                **download.count_fields(),
                 "diff": compare(before, catalog),
                 "elapsed_seconds": time.monotonic() - started,
                 "receipt_path": str(root / "runs" / run_id / "result.json"),
@@ -1070,6 +1085,7 @@ def sync(
                     "failure_code": code,
                     "error_description": FAILURE_DESCRIPTIONS[code],
                     "retry_count": download.retries,
+                    **download.count_fields(),
                     "promotion_allowed": False,
                     "live_index_modified": False,
                 },

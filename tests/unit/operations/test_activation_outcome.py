@@ -21,6 +21,7 @@ from search.operations.state import (
     locked_state,
     operation_receipts,
 )
+from tests.unit.operations.metadata.fixtures import keyset_page
 
 
 REVISION = "a" * 40
@@ -60,10 +61,9 @@ class ActivationOutcomeTests(unittest.TestCase):
         }
         report = lifecycle.sync_metadata(
             self.config,
-            fetch=lambda start, rows, deadline: {
-                "count": 1,
-                "results": [dataset][start : start + rows],
-            },
+            fetch=lambda after_id, rows, deadline: keyset_page(
+                [dataset], after_id, rows
+            ),
         )
         self.plan = {
             "schema_version": 1,

@@ -221,7 +221,8 @@ journal。`steps` 列出每步的結果（含失敗）與秒數，`diff` 是新�
 
 | `error_code` | `sync` 失敗後的處理 |
 |---|---|
-| `source_count_changed`、`source_content_changed` | 來源在掃描期間變動。等下次排程重新取得穩定快照。反覆失敗時查來源更新時段與分頁一致性 |
+| `source_count_changed` | CKAN 回報筆數超出容許差異，或兩次掃描取得的筆數不同。從 metadata 收據的 `source_count_checks` 查看已完成掃描的差異，並等下次排程重取 |
+| `source_content_changed` | 兩次掃描取得的資料集 ID 或 metadata 不同。等下次排程重取，反覆失敗時查來源更新時段與分頁一致性 |
 | `timeout`、`source_http_5xx`、`source_connection_failed` | 檢查剩餘更新時限、來源可用性及網路。短暫故障可等下次排程 |
 | `source_invalid`、`source_incomplete` | 檢查來源回應格式、HTTP 狀態、筆數與大小限制，包括重複鍵或資料集 ID。來源修復後再同步 |
 | `clock_invalid`、`clock_reversed`、`clock_future` | 確認主機時鐘及時間同步，再核對快取的觀測時間 |

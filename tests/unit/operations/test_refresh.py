@@ -35,6 +35,7 @@ from search.operations.state import (
     operation,
     operation_receipts,
 )
+from tests.unit.operations.metadata.fixtures import keyset_page
 
 
 REVISION = "a" * 40
@@ -98,8 +99,8 @@ def dataset(index, title="Public metadata"):
 
 
 def fetcher(rows):
-    def fetch(start, size, _deadline):
-        return {"count": len(rows), "results": rows[start : start + size]}
+    def fetch(after_id, size, _deadline):
+        return keyset_page(rows, after_id, size)
 
     return fetch
 
@@ -719,7 +720,7 @@ class RefreshTests(unittest.TestCase):
                     lifecycle.refresh_catalog(self.config, fetch=fetch)
                 self.assertEqual(retries, sleep.call_count)
                 self.assertEqual(
-                    (1 + retries) * (2 if mode in ("count", "content") else 1),
+                    (1 + retries) * (4 if mode in ("count", "content") else 1),
                     fetch.call_count,
                 )
                 self.assert_source_failure(code, retries, fixture)
@@ -745,15 +746,16 @@ class RefreshTests(unittest.TestCase):
             "duplicate_id": {"count": 2, "results": [self.rows[0]] * 2},
             "malformed_json": fixture.encode(),
         }[mode]
-        calls = 0
+        scans = 0
 
-        def broken(*args):
-            nonlocal calls
-            calls += 1
+        def broken(after_id, size, deadline):
+            nonlocal scans
             if isinstance(bad, Exception):
                 raise bad
             if callable(bad):
-                return (fetch if calls % 2 else bad)(*args)
+                if after_id is None:
+                    scans += 1
+                return (fetch if scans % 2 else bad)(after_id, size, deadline)
             if isinstance(bad, bytes):
                 return source.strict_json(bad)
             return bad
@@ -787,10 +789,21 @@ class RefreshTests(unittest.TestCase):
     def test_transient_download_restarts_both_scans_and_continues(self):
         rows = self.changed_rows()
         fetch = fetcher(rows)
-        page = fetch(0, len(rows), None)
-        partial_attempts = [fetcher(rows[:-1])(0, len(rows), None), page]
+        page = fetch(None, len(rows), None)
+        short_page = keyset_page(rows[:-1], None, len(rows))
+        empty = keyset_page([], None, len(rows))
         fetch = Mock(
-            side_effect=[*partial_attempts, TimeoutError(), page, page]
+            side_effect=[
+                short_page,
+                empty,
+                page,
+                empty,
+                TimeoutError(),
+                page,
+                empty,
+                page,
+                empty,
+            ]
         )
         with (
             patch.object(time, "sleep") as sleep,
@@ -802,7 +815,18 @@ class RefreshTests(unittest.TestCase):
         self.assertEqual("refreshed", report["status"])
         self.assertEqual(list(STEPS), self.events)
         self.assertEqual(
-            [0, 0, 0, 0, 0], [call.args[0] for call in fetch.call_args_list]
+            [
+                None,
+                rows[-2]["id"],
+                None,
+                rows[-1]["id"],
+                None,
+                None,
+                rows[-1]["id"],
+                None,
+                rows[-1]["id"],
+            ],
+            [call.args[0] for call in fetch.call_args_list],
         )
         self.assertEqual(
             {fetch.call_args.args[2]},
