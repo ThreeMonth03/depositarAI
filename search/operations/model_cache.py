@@ -178,14 +178,14 @@ def _stage_manifest(stage, roots, manifests):
             return
     for role, src in roots.items():
         _copy_tree(src, _ensure_directory(stage, role), manifests[role])
-    _write_manifest(stage, name, prior, manifests)
+    _write_manifest(stage.fd, name, prior, manifests)
 
 
-def _write_manifest(stage, name, prior, manifests):
+def _write_manifest(parent_fd, name, prior, manifests):
     data = private_io.canonical(manifests)
     if len(data) > integrity.MAX_MANIFEST_BYTES:
         raise ModelCacheError("product_model_cache_inventory_mismatch")
-    fd = _open_partial(stage.fd, name, prior)
+    fd = _open_partial(parent_fd, name, prior)
     with os.fdopen(fd, "wb") as stream:
         os.ftruncate(fd, 0)
         stream.write(data)
@@ -193,7 +193,7 @@ def _write_manifest(stage, name, prior, manifests):
         os.fsync(fd)
         os.fchmod(fd, 0o400)
         os.fsync(fd)
-    os.fsync(stage.fd)
+    os.fsync(parent_fd)
 
 
 def _seal_generation(path, digests):
@@ -224,10 +224,19 @@ def _stage_generation(cache, generation, roots, manifests, digests):
         ) as (opened, _, _, _):
             return None, integrity.generation_identity(opened.fd)
     pending = "." + generation + ".partial"
-    stage = _ensure_directory(cache, pending)
-    integrity._cache_directory(os.fstat(stage.fd), stage.uid, {0o500, 0o700})
-    _stage_manifest(stage, roots, manifests)
-    return pending, _seal_generation(stage.root, digests)
+    # Copy descriptors retain their original modes until they are closed.
+    # Keep the writer's lock and ancestry proof separate from those FDs.
+    with source.open_private_root(cache.root) as staging:
+        if integrity.generation_identity(staging.fd) != (
+            integrity.generation_identity(cache.fd)
+        ):
+            raise ModelCacheError("product_model_cache_inventory_mismatch")
+        stage = _ensure_directory(staging, pending)
+        integrity._cache_directory(
+            os.fstat(stage.fd), stage.uid, {0o500, 0o700}
+        )
+        _stage_manifest(stage, roots, manifests)
+    return pending, _seal_generation(cache.root / pending, digests)
 
 
 def _verify_publication(path, digests, identity):

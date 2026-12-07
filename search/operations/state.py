@@ -178,6 +178,7 @@ def _identity(config):
     if config.model_digests is not None:
         for role in config.model_roots():
             del identity[f"{role}_model_root"]
+        identity.pop("model_volume", None)
         del identity["model_digests"]
     return identity
 
@@ -381,8 +382,13 @@ def _verify_admitted_models(store, config, marker):
         current = _marker(replace(config, model_digests=recorded_digests))
         if record["current"] != marker or current != marker:
             raise ModelIntegrityError("product_model_migration_record_invalid")
-    with admitted_cache(config):
-        pass
+    if config.model_volume is None:
+        with admitted_cache(config):
+            pass
+    else:
+        from search.operations import model_volume
+
+        model_volume.admit(config)
 
 
 def _admit_operation(store, name, *, resume_revision=None):
@@ -503,9 +509,21 @@ def migrate_model_state(original, target=None):
 def _migration_cache(target):
     if target is None:
         yield lambda: None
-    else:
+    elif target.model_volume is None:
         with admitted_cache(target, deep=True) as (_, _, _, verify):
             yield verify
+    else:
+        from search.operations import model_volume
+
+        before = model_volume.admit(target)
+
+        def verify():
+            if model_volume.admit(target) != before:
+                raise ModelIntegrityError(
+                    "product_model_cache_inventory_mismatch"
+                )
+
+        yield verify
 
 
 def _migration_plan(store, original, target):
