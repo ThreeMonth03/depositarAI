@@ -21,6 +21,10 @@ ARGS = ("-c", DIRECTORY + "/nginx.conf", "-g", "daemon off;")
 TMPFS = "rw,nosuid,nodev,noexec,size=16777216,mode=1777"
 DNS_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\Z")
 FINGERPRINT = re.compile(r"[0-9a-f]{64}\Z")
+DIRECT = "direct"
+SSH_REVERSE = "ssh-reverse"
+TRANSPORTS = (DIRECT, SSH_REVERSE)
+LOOPBACK = "127.0.0.1"
 
 
 def link_network(value):
@@ -74,6 +78,21 @@ def port_number(value):
     return value
 
 
+def transport_address(transport, address):
+    if transport not in TRANSPORTS:
+        raise ValueError("edge_tls_transport_invalid")
+    address = ipv4(address)
+    if transport == SSH_REVERSE and address != LOOPBACK:
+        raise ValueError("edge_tls_loopback_required")
+    return address
+
+
+def origin_source(transport, address, network):
+    address = transport_address(transport, address)
+    # The loopback publication reaches Nginx from the dedicated bridge gateway.
+    return str(network[1]) if transport == SSH_REVERSE else address
+
+
 def _render(template, public_origin, client_address, **variables):
     host, authority, port = public_authority(public_origin)
     fragments = {
@@ -118,11 +137,34 @@ def render_origin(
     )
 
 
-def render_vm(public_origin, origin_name, origin_address, origin_port):
+def render_vm(
+    public_origin,
+    origin_name,
+    origin_address,
+    origin_port,
+    *,
+    transport=DIRECT,
+    vm_bind_address=None,
+):
+    origin_address = transport_address(transport, origin_address)
+    timeout_response = ""
+    if transport == SSH_REVERSE:
+        _, _, port = public_authority(public_origin)
+        listen = f"{ipv4(vm_bind_address)}:{port}"
+        timeout_response = (
+            "        error_page 504 = @transport_unavailable;\n"
+            "        location @transport_unavailable { return 503; }\n"
+        )
+    else:
+        if vm_bind_address is not None:
+            raise ValueError("edge_tls_vm_bind_requires_ssh_reverse")
+        listen = str(PORT)
     return _render(
         "vm",
         public_origin,
         "$remote_addr",
+        VM_LISTEN=listen,
+        VM_TIMEOUT_RESPONSE=timeout_response,
         ORIGIN_NAME=dns_name(origin_name),
-        ORIGIN=f"{ipv4(origin_address)}:{port_number(origin_port)}",
+        ORIGIN=f"{origin_address}:{port_number(origin_port)}",
     )

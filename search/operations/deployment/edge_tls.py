@@ -108,11 +108,14 @@ def prepare(
     port,
     vm_address,
     fingerprints,
+    transport=tls.DIRECT,
 ):
     """Seal the origin configuration, server key and public certificates."""
     if entry.edge_tls_subnet is None or os.geteuid() == 0 or os.getegid() == 0:
         raise ValueError("edge_tls_profile_required")
     network = tls.link_network(entry.edge_tls_subnet)
+    bind_address = tls.transport_address(transport, bind_address)
+    source = tls.origin_source(transport, vm_address, network)
     with _directory(materials) as fd:
         files = {name: _read(fd, name, FILE_LIMIT) for name in tls.MATERIAL}
     _require(
@@ -122,7 +125,7 @@ def prepare(
         )
     )
     files["nginx.conf"] = tls.render_origin(
-        entry.public_origin, vm_address, fingerprints, str(network[3]), 8080
+        entry.public_origin, source, fingerprints, str(network[3]), 8080
     )
     files[tls.FINGERPRINT_SCRIPT] = (
         tls.ASSETS / tls.FINGERPRINT_SCRIPT
@@ -131,10 +134,12 @@ def prepare(
         "schema_version": 2,
         "image": NGINX_BASE,
         "subnet": str(network),
-        "bind": tls.ipv4(bind_address),
+        "bind": bind_address,
         "port": tls.port_number(port),
         "files": {name: _sha(raw) for name, raw in files.items()},
     }
+    if transport == tls.SSH_REVERSE:
+        plan.update(schema_version=3, transport=transport)
     generation = _sha(canonical_json(plan))
     state = state_root / STATE
     with _locked(state_root) as parent:
@@ -178,12 +183,8 @@ def _load_plan(state, generation):
     with _directory(state / generation) as fd:
         raw = _read(fd, "plan.json")
         plan = strict_json(raw)
-        _require(
-            _sha(raw) == generation
-            and set(plan)
-            == {"schema_version", "image", "subnet", "bind", "port", "files"}
-            and plan["schema_version"] == 2
-        )
+        _require(_sha(raw) == generation and type(plan) is dict)
+        _validate_plan_transport(plan)
         _require(
             plan["image"] == NGINX_BASE
             and set(plan["files"]) == set(tls.FILES)
@@ -191,9 +192,22 @@ def _load_plan(state, generation):
         for name in tls.FILES:
             _require(_sha(_read(fd, name, FILE_LIMIT)) == plan["files"][name])
     tls.link_network(plan["subnet"])
-    tls.ipv4(plan["bind"])
     tls.port_number(plan["port"])
     return plan
+
+
+def _validate_plan_transport(plan):
+    fields = {"schema_version", "image", "subnet", "bind", "port", "files"}
+    if plan["schema_version"] == 2:
+        _require(set(plan) == fields)
+        tls.ipv4(plan["bind"])
+    else:
+        _require(
+            plan["schema_version"] == 3
+            and set(plan) == fields | {"transport"}
+            and plan["transport"] == tls.SSH_REVERSE
+        )
+        tls.transport_address(plan["transport"], plan["bind"])
 
 
 def _read_record(fd):
@@ -576,6 +590,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
     origin = commands.add_parser("prepare-origin")
+    origin.add_argument(
+        "--transport", choices=tls.TRANSPORTS, default=tls.DIRECT
+    )
     origin.add_argument("--state-root", type=Path, required=True)
     origin.add_argument("--entry-config", type=Path, required=True)
     origin.add_argument("--materials", type=Path, required=True)
@@ -589,6 +606,10 @@ def main():
         if action == "start-origin":
             operation.add_argument("--generation", required=True)
     vm = commands.add_parser("render-vm")
+    vm.add_argument("--transport", choices=tls.TRANSPORTS, default=tls.DIRECT)
+    vm.add_argument(
+        "--vm-bind-address", help="office IPv4 in ssh-reverse mode"
+    )
     vm.add_argument("--public-origin", required=True)
     vm.add_argument("--origin-name", required=True)
     vm.add_argument("--origin-address", required=True)
@@ -616,6 +637,8 @@ def _operate(options):
                 options.origin_name,
                 options.origin_address,
                 options.origin_port,
+                transport=options.transport,
+                vm_bind_address=options.vm_bind_address,
             )
         )
     elif options.action == "prepare-origin":
@@ -632,6 +655,7 @@ def _operate(options):
                 port=options.port,
                 vm_address=options.vm_address,
                 fingerprints=options.client_sha256,
+                transport=options.transport,
             )
         )
     else:

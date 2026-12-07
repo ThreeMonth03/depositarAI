@@ -973,15 +973,18 @@ curl --fail --silent --show-error http://127.0.0.1:18083/ | grep -F '<div id="ro
 
 ### 辦公室 HTTPS 邊緣入口
 
-辦公室瀏覽器 → VM HTTPS → 主機 Nginx（VM IPv4 /32 與用戶端憑證）→
-Anubis／APISIX → native gateway → 現役網站與 API。這條路徑直接使用核准的網路，
-不依賴 SSH 轉送網頁流量。VM 使用 [Compose 設定](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/edge-tls/vm.compose.json)
+辦公室瀏覽器 → VM HTTPS → 主機 Nginx（mTLS）→ Anubis／APISIX → native
+gateway → 現役網站與 API。直連模式核對 VM IPv4 /32 和用戶端憑證。VM 無法直連時，
+使用下方的 [SSH 反向轉送](#office-edge-ssh-reverse) 承載同一條 mTLS 連線。VM 使用
+[Compose 設定](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/edge-tls/vm.compose.json)
 中固定 digest 的 Nginx。主機的代理有獨立封存，在同一代、已驗證相容的版本之間用
 `switch-gateway` 切換和回退時保持運行。
 
+<a id="prepare-office-edge-network"></a>
+
 #### 準備網路與憑證
 
-維護者先核准辦公室可達的 VM IPv4、主機 IPv4 與連接埠，以及 VM 出站到主機時
+直連模式由維護者先核准辦公室可達的 VM IPv4、主機 IPv4 與連接埠，以及 VM 出站到主機時
 實際使用的單一來源 IPv4。若中間做 NAT，須使用主機實際看到、且由 VM 獨占的位址。
 在 Docker 轉送流量也適用的防火牆或上游 ACL，只允許該 /32 存取主機入口埠。
 VM 的公開埠僅開給核准的辦公室來源。正式網域、信任的憑證與網路規則由維護者安排。
@@ -998,6 +1001,8 @@ bash scripts/generate-edge-tls-test-certs.sh "$edge_certs" "$office_dns" "$origi
 公憑證）。驗收客戶端信任 `probe/office-ca.crt`。透過核准的私密管道傳遞材料，
 目錄設 0700、檔案設 0600。各 CA 簽發私鑰留在簽發端，`probe/` 的其他測試
 材料也不傳給正式代理。正式輪替使用獨立 CA 及符合 SNI 的 DNS SAN。
+
+<a id="deploy-office-edge-origin"></a>
 
 #### 部署主機入口
 
@@ -1076,6 +1081,100 @@ cookie 的 Secure 屬性。從兩個核准來源送出請求，核對 Redis 各�
 cookie、token 與原始資料留在私有紀錄內。正常切換與回退後，再核對相同主機代理
 container ID、HTTPS 搜尋及配額。
 
+<a id="office-edge-ssh-reverse"></a>
+
+#### VM 無法直連主機時
+
+使用 `ssh-reverse` 模式時，主機的使用者服務主動連到 VM。它只建立一條 TCP
+反向轉送，從 VM 的 `127.0.0.1:$forward_port` 到主機的 `127.0.0.1:$origin_port`。
+這條轉送只承載 mTLS 流量。辦公室的 HTTPS 在 VM 終止，VM 以 `origin_dns` 驗證
+主機憑證並出示核准的用戶端憑證。主機核對憑證鏈與 leaf 的 SHA-256 指紋後才把請求
+和用戶端位址送往入口。能連到任一台機器 loopback 埠的其他本機帳號仍須持有核准的
+VM 憑證私鑰才能通過主機驗證。
+
+1. 沿用[網路與憑證準備](#prepare-office-edge-network)中的辦公室 ACL 和憑證設定。VM
+   選一個空閒的非特權 HTTPS 埠，將它寫入 `public_origin`。另選一個空閒的
+   loopback `forward_port`，與 VM 的 HTTPS 埠分開。主機沿用專用 bridge，確認
+   Docker 的 localhost 發布僅可由本機到達，且外部網路無法直接路由到該 bridge。
+   Docker 28.0.0 以前的版本還需確認上游或主機防火牆已封鎖同一 L2 的外部來源。
+   專用 bridge 僅接入主機 origin 與 `public-edge`。Docker 將本機發布埠的連線從
+   bridge gateway 交給 origin，Nginx 只接受該 gateway 的單一 `/32`。部署後從
+   主機外驗證兩個 loopback 轉送埠都不可達。
+   [Docker 埠發布說明](https://docs.docker.com/engine/network/port-publishing/)
+
+2. 依[主機部署](#deploy-office-edge-origin)準備入口和憑證。封存主機代理時加入
+   `--transport ssh-reverse`，並用 `--bind-address 127.0.0.1 --vm-address 127.0.0.1`。
+   `--port` 使用 `origin_port`，`--client-sha256` 照常必填。保留原世代供回退。
+   若已有現役 origin，在維護窗口使用 `stop-origin`，再啟動新的 `--generation`。
+
+3. 主機使用既有的非 root 操作帳號安裝使用者服務。先在 Git 外的
+   `~/.config/depositar-edge-tls/` 準備 `id`（專用 SSH 私鑰）、`known_hosts`
+   （已透過可信管道核對的 VM 主機金鑰）和 `reverse.env`。目錄為 0700，檔案為
+   0600。`reverse.env` 使用以下欄位，實際值留在主機。
+
+   ```ini
+   EDGE_TLS_SSH_TARGET=edge-tunnel@vm.example.test
+   EDGE_TLS_SSH_PORT=22
+   EDGE_TLS_FORWARD_PORT=18443
+   EDGE_TLS_ORIGIN_PORT=19443
+   ```
+
+   `EDGE_TLS_FORWARD_PORT` 和 `EDGE_TLS_ORIGIN_PORT` 須分別與 `forward_port` 和
+   `origin_port` 一致。
+   VM 的 SSH 帳號必須獲准使用 remote TCP forwarding，`GatewayPorts` 須為 `no`
+   或 `clientspecified`。將專用 SSH 金鑰限制為核准的 `127.0.0.1:forward_port`，
+   例如以 `PermitListen` 限制該帳號，並停用 shell、agent、X11 和其他轉送。
+   非預設 SSH 埠的 `known_hosts` 項目使用 `[主機名稱]:埠`。確認操作帳號已啟用
+   linger，讓 SSH 服務登出後與重開機時都能執行。
+
+   ```sh
+   install -D -m 0644 deploy/edge-tls/ssh-reverse.service \
+     "$HOME/.config/systemd/user/depositar-edge-tls-reverse.service"
+   systemctl --user daemon-reload
+   systemctl --user enable --now depositar-edge-tls-reverse.service
+   systemctl --user status depositar-edge-tls-reverse.service
+   journalctl --user -u depositar-edge-tls-reverse.service -f
+   ```
+
+   SSH 以 BatchMode、固定主機金鑰和 keepalive 執行。埠無法建立時 SSH 會退出，
+   systemd 五秒後重試。啟用後在 VM 用 `ss -ltn` 核對轉送埠只聽 `127.0.0.1`。
+   如監聽在其他位址，立即停用服務並檢查 VM 的 SSH 政策。要停止並取消開機啟用，
+   在主機執行 `systemctl --user disable --now depositar-edge-tls-reverse.service`。
+
+4. 在 VM 準備新世代目錄，沿用[VM 部署](#deploy-office-edge-vm)的環境變數。
+   產生設定時使用 `--transport ssh-reverse`，VM 的 Nginx 使用 Linux 的 host
+   網路命名空間以存取 VM loopback，只在 `EDGE_TLS_VM_BIND` 和 `public_origin`
+   指定的埠提供 HTTPS。
+
+   ```sh
+   umask 077
+   export EDGE_TLS_UID="$(id -u)" EDGE_TLS_GID="$(id -g)"
+   export EDGE_TLS_VM_DIR EDGE_TLS_VM_BIND EDGE_TLS_PUBLIC_PORT
+   office_vm_compose() {
+     docker compose -f deploy/edge-tls/vm.compose.json \
+       -f deploy/edge-tls/vm.ssh-reverse.compose.yaml "$@"
+   }
+   python3 scripts/edge_tls.py render-vm --transport ssh-reverse \
+     --public-origin "$public_origin" --vm-bind-address "$EDGE_TLS_VM_BIND" \
+     --origin-name "$origin_dns" --origin-address 127.0.0.1 \
+     --origin-port "$forward_port" > "$EDGE_TLS_VM_DIR/nginx.conf" &&
+   office_vm_compose pull &&
+   office_vm_compose up -d --pull never
+   ```
+
+5. 依 [VM 驗收](#deploy-office-edge-vm)確認 HTTPS、Secure cookie、搜尋與來源配額。
+   在維護窗口停用並重啟 SSH 服務做一次故障演練。轉送停止或失去回應時，VM 會回
+   502 或 503。請求只會送往單一、須驗證的 TLS 上游。SSH 恢復後，使用同一網址
+   再驗證 `/healthz`。驗收完成後，由維護者停用原先在 tmux 中手動啟動的通道。
+
+改回直連時，先請維護者開通並核對 VM 到主機的 ACL，記下主機實際看到的 VM IPv4。
+安排維護窗口，保留反向轉送服務與兩邊的世代供回退。先停止 VM 代理，再依
+[主機部署](#deploy-office-edge-origin)用 `--transport direct`、核准的主機綁定位址及 VM `/32`
+封存並切換 origin。使用 `--transport direct` 和主機可達 IPv4 重新 render VM 設定，
+以基礎 `vm.compose.json` 啟動。驗證同一 HTTPS 網址、搜尋與來源配額後，在主機
+停用反向服務。若超過下方的復原窗口，恢復已封存的 `ssh-reverse` origin 與 VM 世代，
+啟用反向服務並驗證 HTTPS。
+
 #### 憑證輪替與故障回復
 
 將新憑證放在新目錄並保留原世代與 CA 信任，避免更新正在掛載的檔案。VM
@@ -1108,6 +1207,8 @@ container ID、HTTPS 搜尋及配額。
 
 1. 在 VM 沿用部署時的 checkout 與環境變數，執行
    `docker compose -f deploy/edge-tls/vm.compose.json stop edge` 停用辦公室入口。
+   若使用反向轉送，沿用部署時的兩份 Compose 設定停止 VM 代理，再在主機停用
+   `depositar-edge-tls-reverse.service`。
 2. 在主機用支援辦公室 mTLS 的現役 checkout 執行
    `python3 scripts/edge_tls.py stop-origin --state-root "$product_state_root"`。
    接著依[入口 Compose 下架命令](#stop-native-public-entry)停止現役入口 Compose，

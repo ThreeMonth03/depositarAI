@@ -155,12 +155,123 @@ class EdgeLockTests(unittest.TestCase):
                     self.fail("a competing operator acquired the origin lock")
 
 
-def seal_fixture_origin(state_root, materials, origin):
+def write_fixture_materials(materials):
     materials.mkdir(mode=0o700)
     for name in edge.MATERIAL:
         file = materials / name
         file.write_text("fixture material\n")
         file.chmod(0o600)
+
+
+class EdgeTransportTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.materials = self.root / "materials"
+        write_fixture_materials(self.materials)
+        self.entry = SimpleNamespace(
+            edge_tls_subnet=str(SUBNET),
+            public_origin="https://office.test:8445",
+        )
+
+    def prepare(self, **overrides):
+        options = {
+            "bind_address": "127.0.0.1",
+            "port": 9443,
+            "vm_address": "127.0.0.1",
+            "fingerprints": ["a" * 64],
+            "transport": "ssh-reverse",
+            **overrides,
+        }
+        return edge_tls.prepare(
+            self.root, self.entry, self.materials, **options
+        )
+
+    def test_reverse_origin_requires_loopback_and_enrollment(self):
+        for overrides, error in (
+            ({"bind_address": "192.0.2.10"}, "loopback_required"),
+            ({"vm_address": "192.0.2.20"}, "loopback_required"),
+            ({"fingerprints": []}, "fingerprint_invalid"),
+        ):
+            with self.subTest(overrides=overrides):
+                with self.assertRaisesRegex(ValueError, error):
+                    self.prepare(**overrides)
+                self.assertFalse((self.root / edge_tls.STATE).exists())
+
+    def test_reverse_origin_seals_loopback_and_exact_docker_source(self):
+        generation = self.prepare()
+        state = self.root / edge_tls.STATE
+        plan = edge_tls._load_plan(state, generation)
+        self.assertEqual(plan["transport"], "ssh-reverse")
+        self.assertEqual(plan["bind"], "127.0.0.1")
+        config = (state / generation / "nginx.conf").read_text()
+        self.assertIn(f"allow {SUBNET[1]}/32;", config)
+        self.assertIn("deny all;", config)
+        self.assertIn("ssl_verify_client on;", config)
+        self.assertIn(f'"{"a" * 64}" 1;', config)
+
+    def test_direct_origin_keeps_legacy_plan_and_vm_source(self):
+        options = {"bind_address": "192.0.2.10", "vm_address": "192.0.2.20"}
+        generation = self.prepare(transport="direct", **options)
+        state = self.root / edge_tls.STATE
+        plan = edge_tls._load_plan(state, generation)
+        self.assertEqual(plan["schema_version"], 2)
+        self.assertNotIn("transport", plan)
+        self.assertEqual(plan["bind"], options["bind_address"])
+        config = (state / generation / "nginx.conf").read_text()
+        self.assertIn("allow 192.0.2.20/32;", config)
+
+    def test_render_vm_cli_keeps_mtls_and_uses_only_reverse_loopback(self):
+        cli = [
+            sys.executable,
+            "-S",
+            "-B",
+            str(edge.ASSETS.parents[1] / "scripts/edge_tls.py"),
+            "render-vm",
+            "--public-origin",
+            self.entry.public_origin,
+            "--origin-name",
+            "origin.test",
+            "--origin-port",
+            "18443",
+        ]
+        direct = subprocess.check_output(
+            [*cli, "--origin-address", "192.0.2.10"], text=True
+        )
+        self.assertIn("listen 8443 ssl;", direct)
+        self.assertIn("proxy_pass https://192.0.2.10:18443;", direct)
+        reverse = [
+            *cli,
+            "--transport",
+            "ssh-reverse",
+            "--vm-bind-address",
+            "192.0.2.20",
+        ]
+        config = subprocess.check_output(
+            [*reverse, "--origin-address", "127.0.0.1"], text=True
+        )
+        self.assertIn("listen 192.0.2.20:8445 ssl;", config)
+        self.assertIn("proxy_pass https://127.0.0.1:18443;", config)
+        for directive in (
+            "proxy_ssl_server_name on;",
+            "proxy_ssl_name origin.test;",
+            "proxy_ssl_verify on;",
+            "proxy_ssl_certificate /run/edge-tls/client.crt;",
+            "proxy_next_upstream off;",
+        ):
+            self.assertIn(directive, config)
+        rejected = subprocess.run(
+            [*reverse, "--origin-address", "192.0.2.10"],
+            capture_output=True,
+            check=False,
+        )
+        self.assertNotEqual(rejected.returncode, 0)
+        self.assertEqual(rejected.stdout, b"")
+
+
+def seal_fixture_origin(state_root, materials, origin):
+    write_fixture_materials(materials)
     generation = edge_tls.prepare(
         state_root,
         SimpleNamespace(edge_tls_subnet=str(SUBNET), public_origin=origin),

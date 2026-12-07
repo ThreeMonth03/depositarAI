@@ -1,0 +1,23 @@
+[Unit]
+Description=Office edge mTLS reverse SSH forwarding
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+EnvironmentFile=%h/.config/depositar-edge-tls/reverse.env
+ExecStart=/usr/bin/ssh -F /dev/null -N -T -a -x \
+    -o BatchMode=yes -o ExitOnForwardFailure=yes \
+    -o StrictHostKeyChecking=yes -o UpdateHostKeys=no \
+    -o UserKnownHostsFile=%h/.config/depositar-edge-tls/known_hosts \
+    -o GlobalKnownHostsFile=/dev/null \
+    -o PreferredAuthentications=publickey -o IdentitiesOnly=yes \
+    -o IdentityAgent=none -o IdentityFile=%h/.config/depositar-edge-tls/id \
+    -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 \
+    -p ${EDGE_TLS_SSH_PORT} \
+    -R 127.0.0.1:${EDGE_TLS_FORWARD_PORT}:127.0.0.1:${EDGE_TLS_ORIGIN_PORT} \
+    -- ${EDGE_TLS_SSH_TARGET}
+Restart=always
+RestartSec=5s
+
+[Install]
+WantedBy=default.target
