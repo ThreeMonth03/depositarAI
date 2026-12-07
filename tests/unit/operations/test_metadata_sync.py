@@ -1012,6 +1012,20 @@ class CatalogSyncTests(unittest.TestCase):
                 self.assertEqual(previous, self.pointer().read_bytes())
         self.assertEqual(4, len(self.calls))
 
+    def test_nonempty_page_cannot_report_fewer_matches_than_results(self):
+        self.sync()
+        previous = self.pointer().read_bytes()
+        pages = iter(
+            [{"count": 0, "results": [dataset()]}, {"count": 0, "results": []}]
+            * 2
+        )
+        try:
+            with self.assertRaises(source.MetadataSourceError) as caught:
+                syncer.sync(self.cache, fetch=lambda *_: next(pages))
+            self.assertEqual("source_incomplete", caught.exception.code)
+        finally:
+            self.assertEqual(previous, self.pointer().read_bytes())
+
     def test_source_failures_have_closed_codes_and_never_replace_latest(self):
         self.sync()
         previous = self.pointer().read_bytes()

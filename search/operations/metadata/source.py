@@ -277,7 +277,7 @@ def _page_items(page, rows):
         type(count) is not int
         or not 0 <= count <= policy.MAX_ROWS
         or not isinstance(items, list)
-        or len(items) > rows
+        or len(items) > min(count, rows)
     ):
         raise MetadataSourceError(
             "incomplete or oversized CKAN page", code="source_incomplete"

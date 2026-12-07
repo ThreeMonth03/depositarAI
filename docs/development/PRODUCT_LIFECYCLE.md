@@ -205,6 +205,7 @@ failure receipt 保留最近一次有完整掃描的下載嘗試所取得的筆�
 失敗時已完成的第一輪。每頁的 CKAN `count` 是 ID 篩選後的剩餘筆數。
 把它加到該頁之前已收集的筆數，再減去整次掃描實得的筆數，即為有正負號的差異。
 收據以 `scanned_count`、`min_delta`、`max_delta`、`tolerance` 記錄每次掃描。
+非空頁回報的 `count` 少於該頁結果筆數時，立即以 `source_incomplete` 結束。
 兩輪都完整時才檢查筆數容差，容許差異為 5 筆或該輪掃描筆數的 0.5%（取較大值）。
 超出範圍或兩次掃描的實得筆數不同，回報 `source_count_changed`。
 
