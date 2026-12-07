@@ -73,6 +73,17 @@ jobs:
           printf 'sha=%s\ntree=%s\n' "$source_sha" "$source_tree" >> "$GITHUB_OUTPUT"
           printf 'CI_SOURCE sha=%s tree=%s\n' "$source_sha" "$source_tree"
 
+      - name: Report catalog recipe changes
+        if: github.event_name == 'pull_request'
+        env:
+          CI_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          CI_HEAD_SHA: ${{ github.sha }}
+        run: |
+          python3 -I -S -B scripts/ci/catalog-summary.py \
+            2>/dev/null >> "$GITHUB_STEP_SUMMARY" ||
+            printf '%s\n' 'Catalog recipe changes could not be determined.' \
+              2>/dev/null >> "$GITHUB_STEP_SUMMARY" || true
+
       - name: Install and self-test the verified secret scanner
         run: bash scripts/ci/install-gitleaks.sh
 
