@@ -268,7 +268,9 @@ class ConversationFixture:
 class ConversationHTTPFixture:
     """A plain HTTP fixture whose owning test controls client/file cleanup."""
 
-    def __init__(self, parent, backend=None, **settings):
+    def __init__(
+        self, parent, backend=None, *, query="找氣候資料", **settings
+    ):
         from pathlib import Path
         import tempfile
 
@@ -289,6 +291,7 @@ class ConversationHTTPFixture:
             **{"rerank_enabled": True, **settings},
         )
         self.backend = backend or ConversationFixture()
+        self.query = query
         self.client = ASGITestClient(
             create_app(self.settings, self.backend), raise_app_exceptions=False
         )
@@ -299,7 +302,7 @@ class ConversationHTTPFixture:
         return self.client.post(
             "/v1/turn",
             headers=self.headers,
-            json={"query": "找氣候資料", **body},
+            json={"query": self.query, **body},
         )
 
     def overview(self, **body):

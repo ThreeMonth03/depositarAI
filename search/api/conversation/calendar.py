@@ -94,6 +94,14 @@ _TIME_WORDS = re.compile(
 YEAR_PART = re.compile(
     r"\s*(?:第?\s*(?P<quarter>[1-4一二三四])\s*季|(?P<half>[上下])半年)"
 )
+_YEAR_PART = re.compile(
+    rf"{YEAR_PART.pattern}|\s*(?<![a-z0-9])Q(?P<quarter_code>[1-4])(?![a-z0-9])",
+    re.IGNORECASE,
+)
+_SHARED_YEAR_MONTH = re.compile(
+    rf"\s*(?:到|至|~|〜|–|—)\s*(?P<month>{_NUMBER})\s*月"
+    rf"(?:\s*(?P<day>{_NUMBER})\s*[日號号])?"
+)
 _YEAR_TEXT = rf"(?:(?:{_ROC}|{_CE})\s*)?{_NUMBER}\s*年"
 _LUNAR_MONTH = rf"(?:(?:閏|闰)\s*)?(?:正|冬|臘|腊|{_NUMBER})\s*月"
 _LUNAR_DAY = (
@@ -277,7 +285,7 @@ def coverage_cutoff(calendar):
     return date.fromordinal(high).isoformat()
 
 
-def coverage_start(calendar, planned_start, committed_start):
+def coverage_start(calendar, planned_start, committed_start, cutoff):
     """Read the cutoff's start, including a separately worded lower bound."""
     text = calendar.query
     for match, _ in stated_years(text):
@@ -285,9 +293,15 @@ def coverage_start(calendar, planned_start, committed_start):
             _, dates, _ = _normalize_civil_matches(text, [match])
             return dates[0]
     if _START_WORDS.search(text):
-        if planned_start is None:
-            raise ValueError("an explicit start is missing from the plan")
-        return planned_start
+        # The cutoff supplies the year for a named New Year's Day start.
+        new_year = cutoff[:4] + "-01-01"
+        if (
+            re.search(r"元旦\s*(?:起|開始|开始)", text)
+            and planned_start is not None
+            and date_bounds(planned_start)[0] == date_bounds(new_year)[0]
+        ):
+            return planned_start
+        raise ValueError("the coverage start must resolve to an explicit date")
     return committed_start
 
 
@@ -333,23 +347,26 @@ def time_wording(query):
     return bool(
         stated_years(query)
         or _TIME_WORDS.search(without_titled_fiscal_years(query))
+        or _YEAR_PART.search(query)
     )
 
 
-def _civil_period(query, match, year):
-    if match["iso"]:
-        value = match["iso"]
-    else:
-        value = f"{year:04d}"
-        for part in ("month", "day"):
-            if match[part]:
-                value += f"-{number(match[part]):02d}"
-    start, end, precision = date_bounds(value)
-    part = YEAR_PART.match(query, match.end())
-    if precision != "year" or part is None:
-        return start, end
-    if part["quarter"]:
-        first = 3 * number(part["quarter"]) - 2
+def _civil_value(match, year):
+    if value := match.groupdict().get("iso"):
+        return value
+    parts = [f"{year:04d}"]
+    parts.extend(
+        f"{number(match[part]):02d}"
+        for part in ("month", "day")
+        if match[part]
+    )
+    return "-".join(parts)
+
+
+def _year_part_bounds(year, part):
+    quarter = part["quarter"] or part["quarter_code"]
+    if quarter:
+        first = 3 * number(quarter) - 2
         last = first + 2
     else:
         first = 1 if part["half"] == "上" else 7
@@ -357,6 +374,53 @@ def _civil_period(query, match, year):
     return date_bounds(f"{year:04d}-{first}")[0], date_bounds(
         f"{year:04d}-{last}"
     )[1]
+
+
+def _civil_period(query, match, year):
+    value = _civil_value(match, year)
+    start, end, precision = date_bounds(value)
+    part = _YEAR_PART.match(query, match.end())
+    if precision == "year" and part is not None:
+        return _year_part_bounds(year, part)
+    return start, end
+
+
+def stated_year_parts(query, year):
+    """Use the reference year for quarter or half-year cues without a year."""
+    date_ends = {match.end() for match, _ in stated_years(query)}
+    return {
+        _year_part_bounds(year, part)
+        for part in _YEAR_PART.finditer(query)
+        if part.start() not in date_ends
+    }
+
+
+def stated_month_ranges(query):
+    """Use the written year for an end month that shares the start year."""
+    ranges = set()
+    for match, year in stated_years(query):
+        end = _SHARED_YEAR_MONTH.match(query, match.end())
+        if not end or not match["month"]:
+            continue
+        try:
+            start = date_bounds(_civil_value(match, year))[0]
+            last = date_bounds(_civil_value(end, year))[1]
+        except ValueError:
+            continue
+        if start <= last:
+            ranges.add((start, last))
+    return ranges
+
+
+def stated_days(query):
+    """Yield explicit civil days and the literal wording that follows."""
+    for match, year in stated_years(query):
+        try:
+            start, _, precision = date_bounds(_civil_value(match, year))
+        except ValueError:
+            continue
+        if precision == "day":
+            yield start, query[match.end() :]
 
 
 def stated_civil_periods(query):
@@ -511,7 +575,7 @@ def literal_interval(text):
 
 
 def ordered_range(query):
-    """Return query with its reversed range in order, or None.
+    """Return the corrected query and offered bounds, or None.
 
     Only text that calendar_text asks about is rewritten, never a lunar
     date. Endpoints become Gregorian dates, so a confirmed ROC range needs
@@ -521,12 +585,13 @@ def ordered_range(query):
     if calendar_text(query).reason != "reversed_time":
         return None
     (low, high), start, end = _reversed_range(query)
-    start, end = (v + ("年" if len(v) == 4 else "") for v in (start, end))
+    first, last = (v + ("年" if len(v) == 4 else "") for v in (start, end))
     try:
-        return checked_query(f"{query[:low]}{start}到{end}{query[high:]}")
+        revised = checked_query(f"{query[:low]}{first}到{last}{query[high:]}")
     except ValueError:
         # Rewriting may lengthen text already at the query limit.
         return None
+    return revised, (start, end)
 
 
 def calendar_text(query):
@@ -561,6 +626,7 @@ def calendar_text(query):
         dates[0]
         if len(dates) == 1
         and not _COMPLEX_TIME.search(query)
+        and not _YEAR_PART.match(suffix)
         and not re.match(rf"\s*{_NUMBER}\s*(?:月|日)|\s*[-/]", suffix)
         # A bare first year (2020-2025年) is a range, not its last year.
         and next(_range_pairs(query), None) is None

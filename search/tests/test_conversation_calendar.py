@@ -384,13 +384,25 @@ class CalendarTextTests(unittest.TestCase):
                 self.assertIsNone(result.exact)
 
     def test_ordered_range_rewrites_only_the_reversed_dates(self):
-        for query, expected in (
-            ("找 2025 年到 2020 年的河川資料", "找 2020年到2025年的河川資料"),
-            ("民國114年至109年的河川資料", "2020年到2025年的河川資料"),
-            ("改成2025年3月到2024年12月 CSV", "改成2024-12到2025-03 CSV"),
+        for query, expected, bounds in (
+            (
+                "找 2025 年到 2020 年的河川資料",
+                "找 2020年到2025年的河川資料",
+                ("2020", "2025"),
+            ),
+            (
+                "民國114年至109年的河川資料",
+                "2020年到2025年的河川資料",
+                ("2020", "2025"),
+            ),
+            (
+                "改成2025年3月到2024年12月 CSV",
+                "改成2024-12到2025-03 CSV",
+                ("2024-12", "2025-03"),
+            ),
         ):
             with self.subTest(query=query):
-                self.assertEqual(ordered_range(query), expected)
+                self.assertEqual(ordered_range(query), (expected, bounds))
                 # The rewrite needs no second question.
                 self.assertFalse(calendar_text(expected).reason)
 
@@ -1036,6 +1048,29 @@ class CalendarEngineTests(unittest.TestCase):
                     "conversation_plan",
                     [call[0] for call in self.backend.calls],
                 )
+
+    def test_yes_applies_only_the_offered_range(self):
+        self.backend.plan = {
+            **PLAN,
+            "topic": "河川",
+            "time_op": "set",
+            "time": {"start": "2030", "end": "2030"},
+        }
+        result = self.turn(
+            "是", pending="找 2025 年到 2020 年的河川資料，另有 2030 年"
+        )
+        self.assertEqual(result.status, "ok")
+        self.assertEqual(
+            {"start": "2020", "end": "2025"}, result.state.time.model_dump()
+        )
+        self.assertEqual(
+            [{"start": "2020-01-01", "end": "2025-12-31"}],
+            [
+                payload["conditions"]["time"]
+                for operation, payload, _ in self.backend.calls
+                if operation == "retrieve"
+            ],
+        )
 
     def test_literal_reply_cannot_skip_the_gate_for_an_order_question(self):
         # The order question was asked before the gate read this text.
