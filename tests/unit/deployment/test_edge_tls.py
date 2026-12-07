@@ -208,6 +208,10 @@ class EdgeTransportTests(unittest.TestCase):
         self.assertNotIn("transport", plan)
         self.assertEqual(plan["bind"], "127.0.0.1")
         config = (state / generation / "nginx.conf").read_text()
+        self.assertLess(
+            config.index("map_hash_bucket_size 128;"),
+            config.index("map $uri $edge_csp"),
+        )
         self.assertIn(f"allow {SUBNET[1]}/32;", config)
         self.assertIn("deny all;", config)
         self.assertIn("ssl_verify_client on;", config)
@@ -346,6 +350,26 @@ assert not runner.actions, runner.actions
         config = (state / generation / "nginx.conf").read_text()
         self.assertIn("allow 192.0.2.20/32;", config)
 
+    def test_tls_proxies_keep_local_bad_gateway_json(self):
+        origin = edge.render_origin(
+            self.entry.public_origin,
+            "192.0.2.20",
+            ["a" * 64],
+            "192.0.2.10",
+            8080,
+        )
+        direct = edge.render_vm(
+            self.entry.public_origin, "origin.test", "192.0.2.10", 8443
+        )
+        for config in (origin, direct):
+            with self.subTest(config=config.splitlines()[0]):
+                self.assertIn(b"error_page 502 = @bad_gateway;", config)
+                self.assertIn(b"default_type application/json;", config)
+                self.assertIn(
+                    b"""return 502 '{"error":{"code":"bad_gateway"}}';""",
+                    config,
+                )
+
     def test_render_vm_cli_keeps_mtls_and_uses_only_reverse_loopback(self):
         cli = [
             sys.executable,
@@ -365,6 +389,21 @@ assert not runner.actions, runner.actions
         )
         self.assertIn("listen 8443 ssl;", direct)
         self.assertIn("proxy_pass https://192.0.2.10:18443;", direct)
+        self.assertIn(
+            'add_header Strict-Transport-Security "" always;', direct
+        )
+        hsts = subprocess.check_output(
+            [*cli, "--origin-address", "192.0.2.10", "--hsts"], text=True
+        )
+        self.assertIn(
+            'add_header Strict-Transport-Security "max-age=86400" always;',
+            hsts,
+        )
+        self.assertIn(
+            "add_header Content-Security-Policy $edge_csp always;", hsts
+        )
+        self.assertIn("font-src 'self' data:", hsts)
+        self.assertIn("worker-src 'self' blob:", hsts)
         reverse = [
             *cli,
             "--transport",

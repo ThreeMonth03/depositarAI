@@ -1182,6 +1182,10 @@ bash scripts/generate-edge-tls-test-certs.sh "$edge_certs" "$office_dns" "$origi
 `EDGE_TLS_VM_BIND` 指定核准的 VM IPv4，`EDGE_TLS_PUBLIC_PORT` 必須與
 `public_origin` 一致。
 
+TLS 入口會統一套用安全標頭。防爬頁可從同源載入資產，並使用 Blob worker 和內嵌字型。
+`/robots.txt` 允許索引首頁，並排除 API、驗證與診斷路徑。版本化網站資產可快取
+一年，其他回應維持 `no-store`。
+
 ```sh
 umask 077
 export EDGE_TLS_UID="$(id -u)" EDGE_TLS_GID="$(id -g)"
@@ -1199,6 +1203,61 @@ cookie 的 Secure 屬性。從兩個核准來源送出請求，核對 Redis 各�
 加入偽造轉送標頭時，計數應仍落在實際來源。保留經清理的狀態碼、版本與計數，
 cookie、token 與原始資料留在私有紀錄內。正常切換與回退後，再核對相同主機代理
 container ID、HTTPS 搜尋及配額。
+
+<a id="office-edge-hsts"></a>
+
+#### 啟用或回退 HSTS
+
+確認正式主機名的憑證受瀏覽器信任，且續期與憑證重載已驗證。保留目前的
+`nginx.conf`，使用相同參數重新執行 `render-vm` 並加上 `--hsts`。
+先把輸出寫到世代目錄內的暫存檔，產生成功後再以它替換 `nginx.conf`。
+使用部署時相同的 Compose project、環境與設定檔。SSH 反向轉送部署的下列兩個
+Compose 命令也要加上 `-f deploy/edge-tls/vm.ssh-reverse.compose.yaml`。
+
+```sh
+docker compose -f deploy/edge-tls/vm.compose.json exec -T edge \
+  /usr/sbin/nginx -t -c /run/edge-tls/nginx.conf &&
+docker compose -f deploy/edge-tls/vm.compose.json exec -T edge \
+  /usr/sbin/nginx -s reload -c /run/edge-tls/nginx.conf &&
+curl --cacert "$office_ca" -fsS -D - -o /dev/null "$public_origin/healthz"
+```
+
+從外部 HTTPS 回應確認只有一行 `Strict-Transport-Security: max-age=86400`。
+政策限於目前主機名。若配置驗證失敗，恢復原本的設定檔。若要回退，恢復備份或以
+相同參數省略 `--hsts` 重新產生設定。重跑配置驗證、明確重載及 HTTPS 檢查，
+確認回應正常且沒有 `Strict-Transport-Security`。曾收到標頭的瀏覽器會在原期限內
+繼續要求 HTTPS，因此回退期間也要維持憑證有效。
+
+<a id="office-edge-local-errors"></a>
+
+#### 入口自產錯誤
+
+下表列出各層自行產生的應用層 JSON 錯誤。最外層保留上游回應的狀態碼及 JSON，
+並套用本站的標頭政策。TLS 握手失敗及 HTTP 解析階段可能由 Nginx 拒絕連線或回傳
+標準協定錯誤。
+
+| 產生層 | HTTP 狀態 | `error.code` | `error` 內其他允許欄位 |
+| --- | --- | --- | --- |
+| 防爬入口 | 400 | `invalid_request` | 無 |
+| 防爬入口 | 403 | `challenge_required` | `verification_path: "/verify"` |
+| 防爬入口 | 404 | `not_found` | 無 |
+| 防爬入口、origin、VM | 421 | `misdirected_request` | 無 |
+| 防爬入口 | 429 | `rate_limited` | `retry_after_seconds: 5`，與 `Retry-After: 5` 相同 |
+| 防爬入口 | 503 | `service_unavailable` | 無 |
+| 防爬入口維護模式的 API | 503 | `public_entry_maintenance` | 無 |
+| origin | 403 | `forbidden` | 無 |
+| origin、VM | 502 | `bad_gateway` | 無 |
+| origin、直連 VM | 504 | `gateway_timeout` | 無 |
+| SSH 反向轉送 VM | 503 | `service_unavailable` | 無 |
+
+防爬入口將本地的 500、502、503、504 統一回成 503。維護模式的網頁回 503 HTML，
+同樣套用安全標頭與 `no-store`。上述回應的 JSON 頂層只含
+`error`。防爬入口加上 `Content-Type: application/json`、`Cache-Control: no-store`、
+`X-Content-Type-Options`、`X-Frame-Options`、`Referrer-Policy`，只在本地 429
+加 `Retry-After`。origin 與 VM 的 HTTPS 政策統一這些安全與快取標頭，再加上
+`Content-Security-Policy`、`Permissions-Policy`，在 VM 啟用 HSTS 時再加
+`Strict-Transport-Security`。回應可帶標準 HTTP 傳輸標頭
+`Date`、`Server`、`Content-Length` 和 `Connection`。
 
 <a id="office-edge-ssh-reverse"></a>
 

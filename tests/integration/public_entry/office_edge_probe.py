@@ -1,9 +1,66 @@
 """Probe the origin without exposing the synthetic client key or headers."""
 
 from http.client import HTTPSConnection
+import json
 import socket
 import ssl
 import sys
+
+
+def assert_response_policy(headers, *, hsts, challenge=False, immutable=False):
+    expected = {
+        "X-Content-Type-Options": ["nosniff"],
+        "X-Frame-Options": ["DENY"],
+        "Referrer-Policy": ["no-referrer"],
+        "Permissions-Policy": ["geolocation=(), camera=(), microphone=()"],
+        "Strict-Transport-Security": ["max-age=86400"] if hsts else [],
+        "Cache-Control": [
+            "public, max-age=31536000, immutable" if immutable else "no-store"
+        ],
+    }
+    for name, values in expected.items():
+        assert headers.get_all(name, []) == values, name
+    policies = headers.get_all("Content-Security-Policy", [])
+    assert len(policies) == 1, "single CSP"
+    directives = set(policies[0].split("; "))
+    script = "script-src 'self'"
+    if challenge:
+        script += (
+            " 'sha256-27M3gTX4iX5PTS261Xq9GlcauuW5vqWGdL7OG9o2GrA='"
+            " 'wasm-unsafe-eval'"
+        )
+        assert "font-src 'self' data:" in directives
+    assert script in directives
+    assert "frame-ancestors 'none'" in directives
+    worker = "worker-src 'self' blob:" if challenge else "worker-src 'none'"
+    assert worker in directives
+
+
+def assert_local_error(response, status, error, *, hsts, challenge=False):
+    assert response.status == status, (status, response.status)
+    headers = response.headers
+    assert_response_policy(headers, hsts=hsts, challenge=challenge)
+    assert headers.get_all("Content-Type") == ["application/json"]
+    seconds = error.get("retry_after_seconds")
+    retry_after = [str(seconds)] if seconds is not None else []
+    assert headers.get_all("Retry-After", []) == retry_after
+    allowed = {
+        "server",
+        "date",
+        "content-length",
+        "connection",
+        "content-type",
+        "content-security-policy",
+        "x-content-type-options",
+        "x-frame-options",
+        "referrer-policy",
+        "permissions-policy",
+        "strict-transport-security",
+        "cache-control",
+        "retry-after",
+    }
+    assert {name.lower() for name in headers} <= allowed
+    assert json.load(response) == {"error": error}
 
 
 class TLSConnection(HTTPSConnection):
@@ -36,6 +93,10 @@ def check_origin(address, port, name, authority, expected, client):
         with connection.getresponse() as response:
             if expected == "tls-denied":
                 assert response.status == 400, response.status
+            elif expected == "502":
+                assert_local_error(
+                    response, 502, {"code": "bad_gateway"}, hsts=False
+                )
             else:
                 assert response.status == int(expected), response.status
                 response.read()

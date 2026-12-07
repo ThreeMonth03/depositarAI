@@ -1,8 +1,11 @@
 import { privateAccess } from "./access-fixture";
 import { expect, test } from "@playwright/test";
 
-function expectSecurityHeaders(headers: Record<string, string>) {
-  expect(headers["cache-control"]).toContain("no-store");
+function expectSecurityHeaders(
+  headers: Record<string, string>,
+  cacheControl = "no-store",
+) {
+  expect(headers["cache-control"]).toBe(cacheControl);
   expect(headers["x-content-type-options"]).toBe("nosniff");
   expect(headers["content-security-policy"]).toContain(
     "frame-ancestors 'none'",
@@ -64,8 +67,13 @@ test("Nginx serves CSS with GET and HEAD and keeps missing assets unavailable", 
   const missing = await request.get("/assets/nonexistent.css");
   expect(missing.status()).toBe(404);
   expect(missing.headers()["content-type"]).not.toContain("text/css");
-  for (const response of [homepage, css, head, missing])
+  for (const response of [homepage, missing])
     expectSecurityHeaders(response.headers());
+  for (const response of [css, head])
+    expectSecurityHeaders(
+      response.headers(),
+      "public, max-age=31536000, immutable",
+    );
 });
 
 test("static files reject writes and unsupported methods", async ({

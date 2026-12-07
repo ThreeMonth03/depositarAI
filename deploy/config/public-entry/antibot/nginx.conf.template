@@ -28,6 +28,11 @@ http {
     limit_conn_zone $binary_remote_addr zone=connections_ip:1m;
     limit_conn_zone $server_name zone=connections_global:1m;
 
+    map "$status:$uri:$upstream_http_cache_control:$upstream_http_set_cookie" $entry_cache_control {
+        default "no-store";
+        "~^(200|206|304):/assets/[^:]+:public, max-age=31536000, immutable:$" $upstream_http_cache_control;
+    }
+
     # Anubis checks the first cookie with its exact name. Take the signed
     # header.payload of a pass only when the browser sent exactly one
     # candidate, so it is the cookie the check verified. First match wins.
@@ -40,7 +45,10 @@ http {
     server {
         listen 8080;
         server_name @@HOST@@;
-        if ($http_host != '@@AUTHORITY@@') { return 421; }
+        set $entry_retry_after '';
+        if ($http_host != '@@AUTHORITY@@') {
+            return 421 '{"error":{"code":"misdirected_request"}}';
+        }
         limit_req zone=entry_ip burst=40 nodelay;
         limit_req zone=entry_global burst=100 nodelay;
         limit_req_status 429;
@@ -48,11 +56,13 @@ http {
         limit_conn connections_global 64;
         limit_conn_status 429;
         default_type application/json;
-        add_header Cache-Control no-store always;
+        add_header Cache-Control $entry_cache_control always;
+        add_header Retry-After $entry_retry_after always;
         add_header X-Content-Type-Options nosniff always;
         add_header Referrer-Policy no-referrer always;
         add_header X-Frame-Options DENY always;
         include /etc/nginx/antibot-errors.conf;
+        proxy_hide_header Cache-Control;
 
         # Runtime DNS avoids a dependency cycle: this entry can start first.
         set $gateway http://public-entry:9080;
@@ -189,10 +199,10 @@ http {
             return 403 '{"error":{"code":"challenge_required","verification_path":"/verify"}}';
         }
         location @rate_limited {
-            add_header Retry-After 5 always;
-            add_header Cache-Control no-store always;
-            return 429 '{"error":{"code":"rate_limited"}}';
+            set $entry_retry_after 5;
+            return 429 '{"error":{"code":"rate_limited","retry_after_seconds":$entry_retry_after}}';
         }
+        location @not_found { return 404 '{"error":{"code":"not_found"}}'; }
         location @invalid_request { return 400 '{"error":{"code":"invalid_request"}}'; }
         location @unavailable { return 503 '{"error":{"code":"service_unavailable"}}'; }
     }

@@ -622,6 +622,11 @@ def main():
         "--vm-bind-address", help="office IPv4 in ssh-reverse mode"
     )
     vm.add_argument("--public-origin", required=True)
+    vm.add_argument(
+        "--hsts",
+        action="store_true",
+        help="enable one-day HSTS with an approved certificate renewal policy",
+    )
     vm.add_argument("--origin-name", required=True)
     vm.add_argument("--origin-address", required=True)
     vm.add_argument("--origin-port", type=int, required=True)
@@ -655,6 +660,7 @@ def _operate(options):
                 options.origin_port,
                 transport=options.transport,
                 vm_bind_address=options.vm_bind_address,
+                hsts=options.hsts,
             )
         )
     elif options.action == "prepare-origin":

@@ -169,6 +169,18 @@ class AntibotTests(unittest.TestCase):
         self.assertEqual(overrides["real_ip_from"], ["10.253.250.62"])
         self.assertEqual(overrides["add_networks"], [NETWORK])
 
+    def test_local_rate_limit_keeps_server_response_headers(self):
+        nginx = self.plan()["assets"]["antibot-nginx.conf"]
+        self.assertIn(
+            "add_header Retry-After $entry_retry_after always;", nginx
+        )
+        block = nginx.split("location @rate_limited {", 1)[1].split(
+            "\n        }", 1
+        )[0]
+        self.assertIn("set $entry_retry_after 5;", block)
+        self.assertIn('"retry_after_seconds":$entry_retry_after', block)
+        self.assertNotIn("add_header", block)
+
     def test_only_verified_challenges_reach_the_gateway(self):
         nginx = self.plan()["assets"]["antibot-nginx.conf"]
         # Every proxied request names a challenge, empty unless a check
