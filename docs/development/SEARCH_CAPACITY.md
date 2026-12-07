@@ -138,8 +138,9 @@ CPU embedding 可與 OpenSearch 關鍵詞檢索重疊。每個 API process 只�
 快取可省去重複推論，收益主要在同主題的追問。縮小冷查候選池可減少推論，但會降低
 跨語言召回。
 
-比較版本時，保持相同題組、順序、快取起始狀態與 release 並存條件。逐輪資料取自網站
-`POST /api/turn` 的 JSON 回覆，從 `result.timing_ms` 讀各階段時間，並保留同輪
+比較版本時，保持相同題組、順序、快取起始狀態與 release 並存條件。以私有 BFF 容器路徑
+`POST /_depositar_operator/api/turn` 的 JSON 回覆取得各階段時間
+`result.timing_ms`，並保留同輪
 `result.search.rerank_status` 與 `result.search.warnings`。分開記錄首次查詢與細化查詢，
 各階段報告 p50、p95、樣本數與缺值數。有排序計時的回合，將
 `result.timing_ms.search_rerank` 按 `rerank_status` 分組後算 p50、p95。
@@ -156,7 +157,8 @@ release 負載時，使用測試端獨立量測記錄模型端逾時，再另列
 
 [`scripts/measure_search_capacity.py`](../../scripts/measure_search_capacity.py) 透過網站 HTTP
 模擬 1、2、4、8 個不停搜尋的 client，以及「一個 client 持續灌搜尋、另一個每隔幾秒搜尋」
-的情境。只在可以施加負載的測試站、事先約定的時段執行，期間不安排其他 GPU 工作。
+的情境。一般網站回應只有整輪時間。階段統計須用私有診斷回應量測。
+只在可以施加負載的測試站、事先約定的時段執行，期間不安排其他 GPU 工作。
 
 ```sh
 python3 scripts/measure_search_capacity.py \

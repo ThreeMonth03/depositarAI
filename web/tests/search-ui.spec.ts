@@ -38,7 +38,7 @@ const explore = (page: Page) =>
     exact: true,
   });
 
-async function syntheticResults(route: Route, query: string) {
+async function syntheticResults(route: Route, query: string, legacy: boolean) {
   const response = await route.fetch();
   const reply: Reply = await response.json();
   const [paths, archive] = reply.result.search!.cards;
@@ -77,10 +77,30 @@ async function syntheticResults(route: Route, query: string) {
       "未套用的條件：語言。目前不支援依語言篩選，結果可能包含其他語言。",
     ];
   }
-  await route.fulfill({ response, json: reply });
+  const result = legacy
+    ? {
+        ...reply.result,
+        revision: "visual-fixture",
+        search: {
+          ...reply.result.search,
+          catalog_manifest_sha256: "0".repeat(64),
+          filter_scope: reply.result.search?.applied_conditions
+            ? "index_prefilter"
+            : "none",
+        },
+      }
+    : reply.result;
+  const headers = legacy
+    ? { ...response.headers(), "X-BFF-Revision": "visual-fixture" }
+    : response.headers();
+  delete headers["content-length"];
+  await route.fulfill({ response, headers, json: { ...reply, result } });
 }
 
-async function previewFixture(page: Page, hold?: Promise<void>) {
+async function previewFixture(
+  page: Page,
+  { hold, legacy = false }: { hold?: Promise<void>; legacy?: boolean } = {},
+) {
   await page.route("**/api/access", (route) =>
     route.fulfill({ json: privateAccess }),
   );
@@ -93,10 +113,23 @@ async function previewFixture(page: Page, hold?: Promise<void>) {
       });
     } else if (["颱風路徑", detailsQuery, descriptionQuery].includes(query)) {
       await hold;
-      await syntheticResults(route, query);
+      await syntheticResults(route, query, legacy);
     } else {
       await route.continue();
     }
+  });
+}
+
+async function legacySessionFixture(page: Page) {
+  await page.route("**/api/session", async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    const response = await route.fetch();
+    if (!response.ok()) return route.fulfill({ response });
+    const value = await response.json();
+    return route.fulfill({
+      response,
+      json: { ...value, revision: "visual-fixture" },
+    });
   });
 }
 
@@ -451,7 +484,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
       const hold = new Promise<void>((resolve) => {
         release = resolve;
       });
-      await previewFixture(page, hold);
+      await previewFixture(page, { hold });
       await page.goto("/");
       await expect(textbox(page)).toBeEnabled();
       await expect(page.locator("html")).toHaveCSS("color-scheme", scheme);
@@ -689,7 +722,8 @@ for (const [device, viewport] of Object.entries(viewports)) {
             path: join(baseline, new URL(route.request().url()).pathname),
           }),
       );
-      await previewFixture(page);
+      await previewFixture(page, { legacy: true });
+      await legacySessionFixture(page);
       await page.route("**/api/access", (route) => route.continue());
       await page.goto("/");
       await expect(textbox(page)).toBeEnabled();

@@ -1,4 +1,5 @@
 import { safeDatasetUrl } from "../api";
+import publicFields from "./public-fields.json" with { type: "json" };
 import type {
   Card,
   FormatCondition,
@@ -31,7 +32,8 @@ export type ResultExportSnapshot = {
     // 3: literal file-name extension groups and their labels.
     // 4: each item's relevance to the description.
     // 5: coverage source, metadata or the period the title names.
-    schema_version: 5;
+    // 6: optional opaque catalog identifier in browser exports.
+    schema_version: 6;
     scope: "displayed_top_k";
     turn_version: number;
     requested_top_k: number;
@@ -39,13 +41,8 @@ export type ResultExportSnapshot = {
     state: SearchState;
     parsed_conditions: SearchConditions;
     applied_conditions: SearchConditions | null;
-    filter_scope: "none" | "index_prefilter";
     warnings: string[];
-    api_revision: string;
-    bff_revision: string;
-    catalog_manifest_sha256: string;
-    catalog_observed_at: null;
-    catalog_observation_status: "not_provided";
+    data_version?: string;
     query_context: {
       reference_time: string;
       reference_date: string;
@@ -58,6 +55,40 @@ export type ResultExportSnapshot = {
 };
 
 export class ResultExportError extends Error {}
+
+type Fields =
+  | true
+  | keyof typeof publicFields
+  | readonly Fields[]
+  | { readonly [field: string]: Fields };
+
+function publicValue(value: unknown, fields: Fields): unknown {
+  if (typeof fields === "string")
+    return publicValue(value, publicFields[fields] as Fields);
+  if (value === null) return null;
+  if (fields === true)
+    return ["string", "number", "boolean"].includes(typeof value)
+      ? value
+      : null;
+  if (Array.isArray(fields))
+    return Array.isArray(value)
+      ? value.map((item) => publicValue(item, fields[0]))
+      : null;
+  const source = record(value);
+  return Object.fromEntries(
+    Object.entries(fields)
+      .filter(([key]) => Object.hasOwn(source, key))
+      .map(([key, rule]) => [key, publicValue(source[key], rule as Fields)]),
+  );
+}
+
+function publicWarnings(value: unknown): string[] {
+  const aliases = publicFields.warningCodes;
+  const warnings = strings(value)
+    .filter((warning) => Object.hasOwn(aliases, warning))
+    .map((warning) => aliases[warning as keyof typeof aliases]);
+  return [...new Set(warnings)];
+}
 
 function record(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value))
@@ -183,7 +214,6 @@ function state(value: SearchState): SearchState {
 export function createResultExport(
   reply: Reply,
   requestedTopK: number,
-  bffRevision: string,
   receivedAt: string,
 ): ResultExportSnapshot | null {
   const result = reply.result;
@@ -197,11 +227,7 @@ export function createResultExport(
       !Number.isInteger(reply.version) ||
       reply.version < 1 ||
       reply.version > 20 ||
-      search.cards.length > requestedTopK ||
-      !result.revision.trim() ||
-      !bffRevision.trim() ||
-      !/^[0-9a-f]{64}$/.test(search.catalog_manifest_sha256) ||
-      !["none", "index_prefilter"].includes(search.filter_scope)
+      search.cards.length > requestedTopK
     )
       return null;
     const referenceDate = text(reply.context_used.reference_date, 10);
@@ -249,7 +275,7 @@ export function createResultExport(
     });
     return {
       metadata: {
-        schema_version: 5,
+        schema_version: 6,
         scope: "displayed_top_k",
         turn_version: reply.version,
         requested_top_k: requestedTopK,
@@ -260,13 +286,11 @@ export function createResultExport(
           search.applied_conditions === null
             ? null
             : conditions(search.applied_conditions),
-        filter_scope: search.filter_scope,
-        warnings: strings(search.warnings),
-        api_revision: text(result.revision, 128),
-        bff_revision: text(bffRevision, 128),
-        catalog_manifest_sha256: search.catalog_manifest_sha256,
-        catalog_observed_at: null,
-        catalog_observation_status: "not_provided",
+        warnings: publicWarnings(search.warnings),
+        ...(typeof search.data_version === "string" &&
+        /^data-[0-9a-f]{24}$/.test(search.data_version)
+          ? { data_version: search.data_version }
+          : {}),
         query_context: {
           reference_time: instant(reply.context_used.reference_time),
           reference_date: referenceDate,
@@ -322,15 +346,18 @@ export function serializeResultExport(
     snapshot.items.length !== snapshot.metadata.result_count
   )
     throw new ResultExportError("invalid_metadata");
-  const metadata = {
+  const serializedMetadata = {
     ...snapshot.metadata,
     exported_at: instant(exportedAt),
-    exported_at_source: "browser_clock",
+    exported_at_source: "browser_clock" as const,
   };
+  const { metadata, items } = publicValue(
+    { metadata: serializedMetadata, items: snapshot.items },
+    "export",
+  ) as { metadata: typeof serializedMetadata; items: ExportItem[] };
   let content: string;
   if (format === "json") {
-    content =
-      JSON.stringify({ metadata, items: snapshot.items }, null, 2) + "\n";
+    content = JSON.stringify({ metadata, items }, null, 2) + "\n";
   } else {
     const rows: (string | number | null)[][] = [
       [...CSV_FIELDS],
@@ -339,7 +366,7 @@ export function serializeResultExport(
         JSON.stringify(metadata),
         ...Array(CSV_FIELDS.length - 2).fill(""),
       ],
-      ...snapshot.items.map((item) => [
+      ...items.map((item) => [
         "dataset",
         "",
         item.rank,

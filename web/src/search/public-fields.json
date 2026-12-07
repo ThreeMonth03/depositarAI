@@ -1,0 +1,189 @@
+{
+  "responseHeaders": [
+    "allow",
+    "cache-control",
+    "content-type",
+    "retry-after",
+    "vary",
+    "x-depositar-quota-refund",
+    "x-search-condition-tools"
+  ],
+  "conditionTools": {
+    "ids": {
+      "time": true,
+      "formats_include": true,
+      "formats_exclude": true,
+      "extensions_include": true,
+      "extensions_exclude": true
+    },
+    "choices": [{ "id": true, "label": true }],
+    "formats": [true],
+    "max_formats": true,
+    "min_year": true,
+    "max_year": true
+  },
+  "warningCodes": {
+    "condition_filter_unavailable": "condition_filter_unavailable",
+    "unknown_condition_results_retained": "unknown_condition_results_retained",
+    "general_order": "general_order",
+    "rerank_busy": "general_order",
+    "rerank_timeout": "general_order",
+    "rerank_unavailable": "general_order"
+  },
+  "health": { "status": true },
+  "access": {
+    "mode": true,
+    "principal": { "kind": true, "id": true },
+    "can_search": true,
+    "limits": { "turns": true, "window_seconds": true },
+    "login_url": true,
+    "logout_url": true,
+    "trace_policy": {
+      "available": true,
+      "notice_version": true,
+      "retention_days": true
+    }
+  },
+  "error": { "error": { "code": true }, "trace": "trace" },
+  "session": {
+    "token": true,
+    "version": true,
+    "expires_in": true,
+    "max_turns": true,
+    "trace": "trace"
+  },
+  "sessionStatus": { "status": true, "trace": "trace" },
+  "committed": { "status": true, "version": true },
+  "trace": {
+    "enabled": true,
+    "test_session_id": true,
+    "notice_version": true,
+    "retention_days": true,
+    "capture_status": true,
+    "deletion_status": true
+  },
+  "turn": {
+    "version": true,
+    "result": {
+      "status": true,
+      "message": true,
+      "state": "state",
+      "search": "search",
+      "timing_ms": { "total": true },
+      "notices": [true],
+      "condition_warning": true
+    },
+    "context_used": "context",
+    "trace": "trace"
+  },
+  "search": {
+    "cards": ["card"],
+    "warnings": [true],
+    "parsed_conditions": "conditions",
+    "applied_conditions": "conditions",
+    "condition_counts": {
+      "match": true,
+      "unknown": true,
+      "outside": true,
+      "not_checked": true
+    },
+    "relevant_count": true,
+    "data_version": true
+  },
+  "card": {
+    "rank": true,
+    "dataset_id": true,
+    "title": true,
+    "url": true,
+    "snippet": true,
+    "organization_title": true,
+    "resource_formats": [true],
+    "metadata_modified": true,
+    "temporal_coverage": "coverage",
+    "resource_context": [
+      {
+        "resource_id": true,
+        "name": true,
+        "format": true,
+        "url": true,
+        "columns": [true],
+        "excerpt": true
+      }
+    ],
+    "condition_status": true,
+    "condition_parts": "conditionParts"
+  },
+  "conditionParts": { "time": true, "formats": true, "extensions": true },
+  "coverage": { "start": true, "end": true, "status": true, "source": true },
+  "context": {
+    "reference_time": true,
+    "reference_date": true,
+    "timezone": true,
+    "local_datetime": true
+  },
+  "state": {
+    "topic": true,
+    "time": { "start": true, "end": true },
+    "formats": "formatGroup",
+    "extensions": "formatGroup",
+    "unapplied_time": { "calendar": true, "text": true }
+  },
+  "formatGroup": { "mode": true, "include": [true], "exclude": [true] },
+  "conditions": {
+    "time": {
+      "start": true,
+      "end": true,
+      "field": true,
+      "relation": true,
+      "endpoints": true
+    },
+    "place": true,
+    "formats": "formatGroup",
+    "extensions": "formatGroup"
+  },
+  "overview": {
+    "version": true,
+    "overview": {
+      "status": true,
+      "sentences": [{ "text": true, "sources": [true] }]
+    }
+  },
+  "export": {
+    "metadata": {
+      "schema_version": true,
+      "scope": true,
+      "turn_version": true,
+      "requested_top_k": true,
+      "result_count": true,
+      "state": "state",
+      "parsed_conditions": "conditions",
+      "applied_conditions": "conditions",
+      "warnings": [true],
+      "data_version": true,
+      "query_context": {
+        "reference_time": true,
+        "reference_date": true,
+        "timezone": true
+      },
+      "received_at": true,
+      "received_at_source": true,
+      "exported_at": true,
+      "exported_at_source": true
+    },
+    "items": [
+      {
+        "rank": true,
+        "dataset_id": true,
+        "title": true,
+        "organization_title": true,
+        "url": true,
+        "resource_formats": [true],
+        "temporal_coverage": "coverage",
+        "condition_status": true,
+        "condition_parts": "conditionParts",
+        "metadata_modified": true,
+        "relevance": true
+      }
+    ]
+  }
+}

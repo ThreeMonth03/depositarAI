@@ -402,8 +402,8 @@ function AboutResult({
   const applied = search.applied_conditions;
   const caption = conditionCaption(result, unconfirmed);
   const lunar = result.status !== "degraded" && state.unapplied_time;
-  const generalOrder = search.warnings.some((warning) =>
-    warning.startsWith("rerank_"),
+  const generalOrder = search.warnings.some(
+    (warning) => warning === "general_order" || warning.startsWith("rerank_"),
   );
   const kept = [state.topic, ...stateParts(state)].filter(Boolean);
   const unknown = result.status !== "degraded" && applied === undefined;
@@ -916,9 +916,11 @@ export function Results({
           <span className="result-total">
             資料集{" "}
             <span className="result-count">{result.search.cards.length}</span>
-            <span className="result-duration">
-              {(result.timing_ms.total / 1000).toFixed(1)} 秒
-            </span>
+            {result.timing_ms.total !== undefined && (
+              <span className="result-duration">
+                {(result.timing_ms.total / 1000).toFixed(1)} 秒
+              </span>
+            )}
           </span>
           {topic && !conditionEditor && !showAppliedChips && (
             <span className="search-topic">主題：{topic}</span>

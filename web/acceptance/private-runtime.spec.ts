@@ -15,9 +15,7 @@ test("one real private search, responsive results and session reset", async ({
   const proof = {
     completed: false,
     origin,
-    web_revision: null as string | null,
-    api_revision: null as string | null,
-    catalog_manifest_sha256: null as string | null,
+    data_version: null as string | null,
     cards: 0,
     browser_errors: 0,
     failed_requests: 0,
@@ -88,27 +86,18 @@ test("one real private search, responsive results and session reset", async ({
     await page.getByRole("button", { name: "送出搜尋" }).click();
     const session = await sessionReply;
     expect(session.status()).toBe(200);
-    const { revision } = await session.json();
-    proof.web_revision = /^[a-f0-9]{40}$/.test(revision) ? revision : null;
-    expect(proof.web_revision).toBe(process.env.DEPOSITAR_EXPECT_WEB_REVISION);
+    expect(await session.json()).not.toHaveProperty("revision");
 
     const response = await turnReply;
     expect(response.status()).toBe(200);
+    expect(response.headers()).not.toHaveProperty("x-bff-revision");
     const reply = await response.json();
     expect(reply.version).toBe(1);
     expect(reply.result?.status).toBe("ok");
-    proof.api_revision = /^[a-f0-9]{40}$/.test(reply.result?.revision)
-      ? reply.result.revision
-      : null;
-    proof.catalog_manifest_sha256 = /^[a-f0-9]{64}$/.test(
-      reply.result?.search?.catalog_manifest_sha256,
-    )
-      ? reply.result.search.catalog_manifest_sha256
-      : null;
-    expect(proof.api_revision).toBe(process.env.DEPOSITAR_EXPECT_API_REVISION);
-    expect(proof.catalog_manifest_sha256).toBe(
-      process.env.DEPOSITAR_EXPECT_CATALOG_SHA256,
-    );
+    const dataVersion = reply.result.search?.data_version;
+    expect(dataVersion).toMatch(/^data-[a-f0-9]{24}$/);
+    proof.data_version = dataVersion;
+    expect(proof.data_version).toBe(process.env.DEPOSITAR_EXPECT_DATA_VERSION);
     proof.cards = Array.isArray(reply.result?.search?.cards)
       ? reply.result.search.cards.length
       : 0;

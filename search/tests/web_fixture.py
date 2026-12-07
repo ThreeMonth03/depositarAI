@@ -21,8 +21,6 @@ from search.tests.fixtures import (
     ranked_with_digests,
     report,
 )
-from search.web.app import create_app as website_app
-from search.web.upstream import WebSettings
 
 
 def key():
@@ -190,6 +188,9 @@ def conversation():
 
 
 def website():
+    from search.web.app import create_app as website_app
+    from search.web.upstream import WebSettings
+
     return website_app(
         WebSettings(
             "http://127.0.0.1:8080",

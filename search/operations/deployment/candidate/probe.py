@@ -125,6 +125,10 @@ import threading
 import time
 
 ORIGIN = "http://127.0.0.1:18083"
+try:
+    from search.web.origin import OPERATOR_PREFIX
+except ImportError:
+    OPERATOR_PREFIX = ""
 started = time.monotonic()
 active = [None]
 active_socket = [None]
@@ -173,7 +177,8 @@ def request(method, path, *, payload=None, token=None, cleanup=False):
     if token is not None:
         headers["Authorization"] = "Bearer " + token
     try:
-        connection.request(method, path, body=body, headers=headers)
+        connection.request(method, OPERATOR_PREFIX + path, body=body,
+                           headers=headers)
         active_socket[0] = connection.sock
         response = connection.getresponse()
         if response.status == 429:
@@ -201,6 +206,16 @@ watchdog.start()
 interrupter = threading.Timer(124, interrupt)
 interrupter.daemon = True
 interrupter.start()
+def response_fields(value, fields):
+    if type(value) is not dict:
+        return False
+    if "trace" in value:
+        trace = value["trace"]
+        if type(trace) is not dict or trace.get("enabled") is not False:
+            return False
+        return set(value) == fields | {"trace"}
+    return set(value) == fields
+
 token = None
 try:
     raw = sys.stdin.buffer.read(4097)
@@ -219,8 +234,8 @@ try:
         or re.fullmatch(r"[A-Za-z0-9_-]{43}", session["token"]) is None):
         raise ProbeError("shared_backend_query_failed")
     token = session["token"]
-    if (set(session) != {"token", "version", "expires_in", """
-    r""""max_turns", "revision"}
+    if (not response_fields(session, {"token", "version", """
+    r""""expires_in", "max_turns", "revision"})
         or type(session["version"]) is not int or session["version"] != 0
         or type(session["expires_in"]) is not int or not 1 <= """
     r"""session["expires_in"] <= 3600
@@ -231,8 +246,7 @@ try:
     value = request("POST", "/api/turn", token=token,
                     payload={"query": text, "version": 0, "top_k": """
     r"""5, "timezone": "Asia/Taipei"})
-    if (type(value) is not dict or set(value) != {"version", """
-    r""""result", "context_used"}
+    if (not response_fields(value, {"version", "result", "context_used"})
         or type(value["version"]) is not int or value["version"] != 1
         or type(value["result"]) is not dict or """
     r"""type(value["context_used"]) is not dict):
@@ -261,8 +275,10 @@ finally:
     interrupter.cancel()
     if token is not None:
         try:
-            if request("DELETE", "/api/session", token=token, """
-    r"""cleanup=True) != {"status": "cleared"}:
+            reset = request("DELETE", "/api/session", token=token,
+                            cleanup=True)
+            if (not response_fields(reset, {"status"})
+                or reset["status"] != "cleared"):
                 raise ValueError()
         except Exception:
             report = {"error": "shared_backend_query_reset_failed"}

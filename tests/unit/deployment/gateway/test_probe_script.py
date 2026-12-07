@@ -91,6 +91,8 @@ class GatewayScriptTests(unittest.TestCase):
             self.assertEqual(maximum, 256 * 1024)
             self.assertNotIn("readyz", request.url)
             self.assertNotIn("version", request.url)
+            if "/api/" in request.url:
+                self.assertIn("/_depositar_operator/api/", request.url)
         turns = [
             json.loads(row.body)
             for row, _, _ in fixture.calls
@@ -101,7 +103,10 @@ class GatewayScriptTests(unittest.TestCase):
         request = fixture.calls[4][0]
         self.assertEqual(
             (request.method, request.url),
-            ("POST", "http://127.0.0.1:18083/api/overview"),
+            (
+                "POST",
+                "http://127.0.0.1:18083/_depositar_operator/api/overview",
+            ),
         )
         self.assertEqual(json.loads(request.body), {"version": 1})
 

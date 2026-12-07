@@ -26,6 +26,7 @@ COPY search/operations/shared/__init__.py \
 COPY search/trace/__init__.py search/trace/limits.py search/trace/contract.py \
     search/trace/files.py search/trace/store.py search/trace/worker.py /app/search/trace/
 COPY search/web /app/search/web/
+COPY web/src/search/public-fields.json /app/web/src/search/
 ARG SOURCE_REVISION=development
 LABEL org.opencontainers.image.revision=$SOURCE_REVISION
 LABEL io.depositar.ai.public-entry.version="4"

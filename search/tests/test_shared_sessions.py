@@ -511,7 +511,7 @@ class SharedSessionsTests(unittest.IsolatedAsyncioTestCase):
             headers=headers,
         )
         self.assertEqual(committed.status_code, 200, committed.text)
-        self.assertEqual(committed.headers["X-BFF-Revision"], "a")
+        self.assertNotIn("X-BFF-Revision", committed.headers)
         state = await self.store_a.redis.get(self.store_a._key(token))
         self.assertNotIn(b'"result":', state)
         self.assertEqual(
@@ -521,7 +521,7 @@ class SharedSessionsTests(unittest.IsolatedAsyncioTestCase):
         recovered = await self.b.get("/api/session", headers=headers)
         self.assertEqual(recovered.status_code, 200, recovered.text)
         self.assertEqual(recovered.json(), committed.json())
-        self.assertEqual(recovered.headers["X-BFF-Revision"], "a")
+        self.assertNotIn("X-BFF-Revision", recovered.headers)
         self.assertEqual(self.upstream_b.calls, [])
         mismatch = await self.b.get(
             "/api/session",
@@ -900,7 +900,7 @@ class SharedSessionsTests(unittest.IsolatedAsyncioTestCase):
             headers={**self.bearer(token), "X-Search-Turn": "0:" + "a" * 32},
         )
         self.assertEqual(response.status_code, 200, response.text)
-        self.assertEqual(response.headers["X-BFF-Revision"], "a")
+        self.assertNotIn("X-BFF-Revision", response.headers)
         self.assertEqual(response.json()["version"], 1)
         state = response.json()["result"]["state"]
         self.assertEqual(state["topic"], "河川水質")

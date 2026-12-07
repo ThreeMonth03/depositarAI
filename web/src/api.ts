@@ -68,16 +68,13 @@ export type TurnResult = {
     "ok" | "rejected" | "clarification_required" | "unavailable" | "degraded";
   message: string;
   state: SearchState;
-  reason: string;
-  revision: string;
-  timing_ms: Record<string, number>;
+  timing_ms: { total?: number };
   notices?: string[];
   condition_warning?: string;
   search: null | {
     cards: Card[];
-    filter_scope: "none" | "index_prefilter";
     warnings: string[];
-    catalog_manifest_sha256: string;
+    data_version?: string;
     parsed_conditions?: SearchConditions;
     applied_conditions?: SearchConditions | null;
     // Condition states of every checked candidate, not only the cards.
@@ -133,7 +130,6 @@ export type Session = {
   expires_in: number;
   trace?: TraceStatus;
   max_turns: number;
-  revision: string;
 };
 export type Access = {
   trace_policy?: TracePolicy;
@@ -190,7 +186,7 @@ export type TurnSubmission = ({ query: string } | { edit: ConditionEdit }) & {
   attempt: string | null;
 };
 
-type TurnResponse = { reply: unknown; revision: string | null };
+type TurnResponse = { reply: unknown };
 type TurnReconciliation =
   TurnResponse | { committedVersion: number } | "uncommitted";
 
@@ -390,12 +386,11 @@ function result(value: unknown): boolean {
     ].includes(value.status as string) &&
     (value.status !== "degraded" || value.search !== null) &&
     typeof value.message === "string" &&
-    typeof value.revision === "string" &&
     state(value.state) &&
     record(value.timing_ms) &&
-    Object.values(value.timing_ms).every(
-      (timing) => typeof timing === "number" && Number.isFinite(timing),
-    ) &&
+    (value.timing_ms.total === undefined ||
+      (typeof value.timing_ms.total === "number" &&
+        Number.isFinite(value.timing_ms.total))) &&
     (value.notices === undefined || strings(value.notices)) &&
     (value.condition_warning === undefined ||
       typeof value.condition_warning === "string") &&
@@ -414,8 +409,7 @@ function result(value: unknown): boolean {
         (value.search.applied_conditions == null ||
           searchConditions(value.search.applied_conditions)) &&
         (value.search.condition_counts === undefined ||
-          conditionCounts(value.search.condition_counts)) &&
-        typeof value.search.catalog_manifest_sha256 === "string"))
+          conditionCounts(value.search.condition_counts))))
   );
 }
 
@@ -469,7 +463,6 @@ export function decodeSession(value: unknown): Session {
     typeof value.token !== "string" ||
     !/^[A-Za-z0-9_-]+$/.test(value.token) ||
     value.version !== 0 ||
-    typeof value.revision !== "string" ||
     typeof value.expires_in !== "number" ||
     !Number.isFinite(value.expires_in) ||
     value.expires_in <= 0 ||
@@ -933,7 +926,6 @@ async function readTurn(response: Response): Promise<TurnResponse> {
       tools && record(reply)
         ? { ...reply, condition_tools: JSON.parse(tools) }
         : reply,
-    revision: response.headers.get("X-BFF-Revision"),
   };
 }
 

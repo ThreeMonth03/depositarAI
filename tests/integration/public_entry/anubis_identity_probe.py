@@ -270,7 +270,7 @@ def _mtls_keepalive():
     _native_connection(cookie, 5.05)
 
 
-def _native_turn(revision, source, expected):
+def _native_turn(source, expected):
     browser = {"source": source, "cookie": _native_cookie(source)}
     with _request("GET", "/api/access", **browser) as access:
         assert access.status == 200, ("native public access", access.status)
@@ -290,7 +290,7 @@ def _native_turn(revision, source, expected):
     with _request("POST", "/api/session", **browser) as session:
         assert session.status == 200, ("native session", session.status)
         value = json.load(session)
-        assert value["revision"] == revision, "active website revision"
+        assert "revision" not in value, "public session source revision"
         guest = _response_cookies(session).get(GUEST_NAME)
         assert guest and guest["secure"] and guest["httponly"], "guest flags"
     headers = {
@@ -317,6 +317,8 @@ def _native_turn(revision, source, expected):
             assert result["error"]["code"] == "guest_quota_exceeded", result
         else:
             assert result["version"] == 1, "search turn committed"
+            assert "X-BFF-Revision" not in turn.headers, "public BFF header"
+            assert "revision" not in result["result"], "public API revision"
 
 
 def _office_policy():
@@ -454,7 +456,7 @@ if __name__ == "__main__":
         print("cookie and binding passed")
     elif sys.argv[1] in {"native", "office"}:
         OFFICE_TLS = sys.argv[1] == "office"
-        _native_turn(sys.argv[2], sys.argv[3], int(sys.argv[4]))
+        _native_turn(sys.argv[2], int(sys.argv[3]))
     elif sys.argv[1] == "office-policy":
         OFFICE_TLS = True
         _office_policy()

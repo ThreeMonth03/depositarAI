@@ -13,6 +13,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from search.operations.deployment.candidate import probe
+from search.web.origin import OPERATOR_PREFIX
 from search.operations.deployment import runtime_docker
 from search.operations.deployment.images import build as image_build
 
@@ -298,9 +299,9 @@ class QueryScriptTests(unittest.TestCase):
         self.assertEqual(
             [(row[3], row[4]) for row in http.calls],
             [
-                ("POST", "/api/session"),
-                ("POST", "/api/turn"),
-                ("DELETE", "/api/session"),
+                ("POST", OPERATOR_PREFIX + "/api/session"),
+                ("POST", OPERATOR_PREFIX + "/api/turn"),
+                ("DELETE", OPERATOR_PREFIX + "/api/session"),
             ],
         )
         self.assertTrue(

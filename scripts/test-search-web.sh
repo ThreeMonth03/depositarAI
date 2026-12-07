@@ -119,6 +119,7 @@ bash scripts/ci/runtime-imports.sh depositar-search-conversation:ci conversation
 docker run --rm --network none --user "$(id -u):$(id -g)" --workdir /app \
   --mount "type=bind,src=$project_dir/search/tests,dst=/app/search/tests,readonly" \
   --mount "type=bind,src=$project_dir/search/web,dst=/app/search/web,readonly" \
+  --mount "type=bind,src=$project_dir/web/src/search/public-fields.json,dst=/app/web/src/search/public-fields.json,readonly" \
   --mount "type=bind,src=$project_dir/search/trace,dst=/app/search/trace,readonly" \
   --mount "type=bind,src=$project_dir/search/operations/shared/private_io.py,dst=/app/search/operations/shared/private_io.py,readonly" \
   --mount "type=bind,src=$project_dir/search/catalog/build,dst=/app/search/catalog/build,readonly" \
@@ -271,8 +272,16 @@ SESSION_FIXTURE
   docker run -d --name "$ci_name-nginx" "${common[@]}" \
     depositar-search-web-nginx:ci >/dev/null
   for attempt in {1..20}; do
-    if docker exec "$ci_name-nginx" wget -q -O /dev/null http://127.0.0.1:8080/healthz; then break; fi
-    if [[ "$attempt" == 20 ]]; then docker logs "$ci_name-web"; docker logs "$ci_name-nginx"; exit 1; fi
+    if docker exec "$ci_name-nginx" wget -q -O /dev/null http://conversation-api:8000/healthz &&
+       docker exec "$ci_name-nginx" wget -q -O /dev/null http://127.0.0.1:8080/healthz; then
+      break
+    fi
+    if [[ "$attempt" == 20 ]]; then
+      docker logs "$ci_name-gpu"
+      docker logs "$ci_name-web"
+      docker logs "$ci_name-nginx"
+      exit 1
+    fi
     sleep 1
   done
   begin_phase browser-image-wait

@@ -44,8 +44,10 @@ from .origin import (
     NATIVE_PUBLIC_PREFIX,
     NATIVE_PUBLIC_ROOT,
     NATIVE_PUBLIC_VERSION,
+    OPERATOR_PREFIX,
 )
 from .sessions import CommittedTurn, SessionError, Sessions
+from .public_reply import browser_turn, filter_headers, public_fields
 from search.trace.contract import NOTICE_VERSION, CaptureChoice, WithdrawChoice
 from search.trace.worker import TraceSink
 from .trace import SearchTrace, utc_now
@@ -186,11 +188,12 @@ UPSTREAM_TURNS = 2 * (SEARCH_SLOTS + SEARCH_WAITING)
 TURN_ATTEMPT = re.compile(r"(0|[1-9]|1[0-9]):([0-9a-f]{32})")
 BFF_REVISION = "X-BFF-Revision"
 CONDITION_TOOLS = "X-Search-Condition-Tools"
+API_PATHS = {"/api/access", "/api/session", "/api/turn", "/api/overview"}
 
 
 def problem(status, code, retry_after=2):
     return Response(
-        {"error": {"code": code}},
+        public_fields("error", {"error": {"code": code}}),
         status=status,
         headers={"Cache-Control": "no-store", "Retry-After": str(retry_after)},
     )
@@ -239,19 +242,26 @@ def _empty_status(headers):
 
 def _boundary_error(status, code):
     return json_response(
-        {"error": {"code": code}},
+        public_fields("error", {"error": {"code": code}}),
         status=status,
         headers={"Cache-Control": "no-store", "Retry-After": "2"},
     )
 
 
 class WebBoundary:
-    def __init__(self, app, origin, identity, native_public_origin=None):
+    def __init__(self, app, settings, identity):
+        origin = settings.origin
+        native_public_origin = settings.native_public_origin
         self.app, self.origin, self.identity = app, origin, identity
         self.public_origin = native_public_origin
         self.private_identity = (
             identity if native_public_origin is None else EdgeIdentity()
         )
+        self.operator_available = (
+            settings.access_mode == "private"
+            and not self.private_identity.required
+        )
+        self.key_file = settings.key_file
 
     def _admit(self, scope, headers, duplicate, origin, identity):
         if scope["path"].startswith("/api/"):
@@ -302,7 +312,7 @@ class WebBoundary:
                 )
         if scope["path"] == "/auth" and scope["method"] == "GET":
             return await json_response(
-                {"status": "ok"},
+                public_fields("health", {"status": "ok"}),
                 headers={
                     NATIVE_PUBLIC_HEADER: NATIVE_PUBLIC_VERSION,
                     "Cache-Control": "no-store",
@@ -321,6 +331,7 @@ class WebBoundary:
         headers, duplicate = _headers(scope["headers"])
         if scope["path"].startswith(NATIVE_PUBLIC_ROOT):
             return await self._public(scope, receive, send, headers, duplicate)
+        scope = self._operator_scope(scope)
         rejection = self._admit(
             scope, headers, duplicate, self.origin, self.private_identity
         )
@@ -328,10 +339,26 @@ class WebBoundary:
             return await _boundary_error(*rejection)(scope, receive, send)
         return await self._serve(scope, receive, send, headers)
 
+    def _operator_scope(self, scope):
+        # This direct container route is outside either ingress's proxy paths.
+        path = scope["path"].removeprefix(OPERATOR_PREFIX)
+        if (
+            self.operator_available
+            and path != scope["path"]
+            and path in {"/api/session", "/api/turn", "/api/overview"}
+        ):
+            return {
+                **scope,
+                "path": path,
+                "state": {**scope.get("state", {}), "operator": True},
+            }
+        return scope
+
     async def _serve(self, scope, receive, send, headers):
         async def reject(status, code):
             await _boundary_error(status, code)(scope, receive, send)
 
+        scope.setdefault("state", {})["key_file"] = self.key_file
         has_body = scope["method"] in {"POST", "PATCH"}
         length = headers.get(b"content-length", "")
         rejection = (
@@ -350,6 +377,8 @@ class WebBoundary:
                 strict_json(body)
         except (ValueError, UnicodeError, RecursionError, TimeoutError):
             return await reject(400, "invalid_request")
+        if scope["path"] not in API_PATHS | {"/healthz"}:
+            return await reject(404, "not_found")
         await self._forward(scope, receive, send, body)
 
     async def _forward(self, scope, receive, send, body):
@@ -380,13 +409,38 @@ class WebBoundary:
 
 
 class WebsiteView(APIView):
+    public_reply = {}
+
+    def finalize_response(self, request, response, *args, **kwargs):
+        response = super().finalize_response(
+            request, response, *args, **kwargs
+        )
+        state = request.scope["state"]
+        if state.get("operator"):
+            return response
+        filter_headers(response.headers)
+        if response.data is None:
+            return response
+        shape = self.public_reply.get(request.method)
+        if response.status_code >= 400:
+            shape = "error"
+        elif shape == "sessionStatus" and "result" in response.data:
+            shape = "turn"
+        elif shape == "sessionStatus" and "version" in response.data:
+            shape = "committed"
+        if shape == "turn":
+            response.data = browser_turn(response.data, state["key_file"])
+        else:
+            response.data = public_fields(shape, response.data)
+        return response
+
     def handle_exception(self, error):
         if isinstance(error, SessionError):
             return problem(error.status, error.code)
         if isinstance(error, ValidationError):
             return problem(422, "invalid_request")
         if isinstance(error, MethodNotAllowed):
-            return Response({"detail": "Method Not Allowed"}, status=405)
+            return problem(405, "method_not_allowed")
         return problem(503, "unavailable")
 
 
@@ -549,6 +603,12 @@ def _capture_problem(request, settings, choice):
 def _session_view(sessions, captured, backend, trace, settings, upstream):
     class SessionView(WebsiteView):
         http_method_names = ["get", "post", "patch", "delete"]
+        public_reply = {
+            "GET": "sessionStatus",
+            "POST": "session",
+            "PATCH": "sessionStatus",
+            "DELETE": "sessionStatus",
+        }
 
         async def get(self, request):
             return await _session_status(request, backend(request), trace)
@@ -665,6 +725,7 @@ def create_app(settings=None, upstream=None, sessions=None, trace_sink=None):
 
     class HealthView(WebsiteView):
         http_method_names = ["get"]
+        public_reply = {"GET": "health"}
 
         async def get(self, request):
             await sessions.check()
@@ -672,6 +733,7 @@ def create_app(settings=None, upstream=None, sessions=None, trace_sink=None):
 
     class AccessView(WebsiteView):
         http_method_names = ["get"]
+        public_reply = {"GET": "access"}
 
         async def get(self, request):
             version = request.headers.get("X-Depositar-Access-Version")
@@ -688,6 +750,7 @@ def create_app(settings=None, upstream=None, sessions=None, trace_sink=None):
 
     class OverviewView(WebsiteView):
         http_method_names = ["post"]
+        public_reply = {"POST": "overview"}
 
         async def post(self, request):
             payload = UserOverview.model_validate(request.data)
@@ -712,6 +775,7 @@ def create_app(settings=None, upstream=None, sessions=None, trace_sink=None):
 
     class TurnView(WebsiteView):
         http_method_names = ["post"]
+        public_reply = {"POST": "turn"}
 
         async def post(self, request):
             response = await _turn(
@@ -752,7 +816,6 @@ def create_app(settings=None, upstream=None, sessions=None, trace_sink=None):
             ],
             lifespan=_lifecycle(stores, sink, settings.trace_limits),
         ),
-        settings.origin,
+        settings,
         identity,
-        settings.native_public_origin,
     )

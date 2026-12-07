@@ -162,7 +162,8 @@ def request(method, path, *, payload=None, token=None, expected=200,"""
         headers.append(("Content-Type", "application/json"))
         body = json.dumps(payload, ensure_ascii=False, """
     r"""allow_nan=False).encode()
-    url = BASE_URL + path
+    prefix = WEB_PROBE_PREFIX if path.startswith("/api/") else ""
+    url = BASE_URL + prefix + path
     busy_until = time.monotonic() + BUSY_SECONDS
     while True:
         response = transport.send(
@@ -214,6 +215,7 @@ transport = UrllibTransport()
 started = time.monotonic()
 
 BASE_URL = "http://127.0.0.1:8000"
+WEB_PROBE_PREFIX = ""
 """
     + _HTTP_SCRIPT
 )
@@ -586,6 +588,12 @@ _WEB_SCRIPT = (
     + r"""
 from search.web.upstream import WebSettings
 
+try:
+    from search.web.origin import OPERATOR_PREFIX
+except ImportError:
+    # Rollback targets can predate the private BFF route.
+    OPERATOR_PREFIX = ""
+WEB_PROBE_PREFIX = OPERATOR_PREFIX
 DEADLINE = started + 280
 ORIGIN = "http://127.0.0.1:18083"
 

@@ -112,9 +112,9 @@
 
 在最新一輪的結果數旁按「下載」，選擇 CSV 或 JSON，即可保存已顯示的資料集 ID、順序、標題、組織、連結、格式與涵蓋狀態，以及當次條件、版本與時間。下載只使用這次已送達的清單，不重新搜尋、不下載原始檔案，也不代表全部符合結果。
 
-JSON 包含 `metadata` 與 `items`，目前為 `schema_version: 5`；每筆另附各條件的確認狀態 `condition_parts`，例如格式或副檔名待確認；和描述的相關性 `relevance`：`relevant`（相關）、`weak`（關聯較弱，畫面上預設收合的結果也會列入清單）或 `not_judged`（這次沒有相關性分數）；以及涵蓋期間的來源 `temporal_coverage.source`（CSV 的 `coverage_source`），`title` 表示取自標題。CSV 使用 UTF-8；`record_type=metadata` 的一列保存條件與版本等資料，`dataset` 列才是資料集清單。即使零結果，兩種格式仍保留 metadata。CSV 對可能被試算表當成公式的文字加上文字前綴；JSON 保留原值。
+JSON 包含 `metadata` 與 `items`，目前為 `schema_version: 6`；每筆另附各條件的確認狀態 `condition_parts`，例如格式或副檔名待確認；和描述的相關性 `relevance`：`relevant`（相關）、`weak`（關聯較弱，畫面上預設收合的結果也會列入清單）或 `not_judged`（這次沒有相關性分數）；以及涵蓋期間的來源 `temporal_coverage.source`（CSV 的 `coverage_source`），`title` 表示取自標題。CSV 使用 UTF-8；`record_type=metadata` 的一列保存條件與版本等資料，`dataset` 列才是資料集清單。即使零結果，兩種格式仍保留 metadata。CSV 對可能被試算表當成公式的文字加上文字前綴；JSON 保留原值。
 
-清單保存原 catalog 快照身分，不保證來源在下載時仍公開。查詢參考時間與瀏覽器的接收／匯出時間分開標示；來源觀測時間未提供時保留未知，不以其他日期代填。API／BFF 版本保留服務回報的標籤，未宣稱另行驗證該標籤。
+若網站提供資料版本代號，`metadata.data_version` 會一併保存，方便回報時追查 catalog 快照。清單另標示查詢參考時間、瀏覽器接收時間及匯出時間。
 
 一次最多下載 20 筆已顯示結果，檔案上限 1 MiB。若此輪資料不足以確認清單，開啟「下載」會提示清單暫時無法下載，搜尋結果仍可閱讀。新搜尋、到期或身分變更會清除頁面中的清單；已下載到個人電腦的檔案須自行保管與刪除。
 

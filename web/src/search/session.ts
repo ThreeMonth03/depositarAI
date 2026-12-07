@@ -419,14 +419,11 @@ export function useSearchSession(topK: number) {
         return;
       }
       const reply = decodeReply(sent.reply, current);
-      const exportSnapshot = sent.revision
-        ? createResultExport(
-            reply,
-            submission.top_k,
-            sent.revision,
-            new Date().toISOString(),
-          )
-        : null;
+      const exportSnapshot = createResultExport(
+        reply,
+        submission.top_k,
+        new Date().toISOString(),
+      );
       activeExport.current = exportSnapshot;
       current.version = reply.version;
       if (turnTraceGeneration === traceGeneration.current && reply.trace) {

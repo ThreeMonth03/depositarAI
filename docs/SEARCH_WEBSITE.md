@@ -182,23 +182,21 @@ Linux POSIX 權限、ACL mask 與 sticky 語意。事後讀取 mounted file 不�
 本機或透過開發入口的 SSH tunnel 可執行[獨立 browser 驗收](../web/acceptance/run-private-runtime.mjs)。
 它固定只送一輪「台灣空氣品質資料」搜尋，再清除 session；沒有模型查詢重試。
 此流程不加入一般 fixture CI。先在 `web/` 安裝 lockfile 指定的開發套件，準備 Chromium，
-再由已核對的部署紀錄填入前端 revision、後端 revision 與 catalog manifest SHA256：
+先透過私有 release 探針及映像紀錄核對前端、BFF 與 API 來源版本，
+再用下方方式算出瀏覽器應看到的資料版號：
 
 ```sh
 cd /absolute/path/to/depositarAI/web
 export DEPOSITAR_ACCEPT_PRIVATE_RUNTIME=1
-export DEPOSITAR_EXPECT_WEB_REVISION=EXPECTED_FRONTEND_COMMIT
-export DEPOSITAR_EXPECT_API_REVISION=EXPECTED_API_COMMIT
-export DEPOSITAR_EXPECT_CATALOG_SHA256=EXPECTED_CATALOG_MANIFEST_SHA256
+export DEPOSITAR_EXPECT_DATA_VERSION=EXPECTED_PUBLIC_DATA_VERSION
 acceptance_parent=$(mktemp -d /absolute/private/browser-XXXXXXXX)
 export DEPOSITAR_PRIVATE_RUNTIME_OUTPUT="$acceptance_parent/result"
 node acceptance/run-private-runtime.mjs
 ```
 
 輸出父目錄須由執行帳號擁有且為 0700，`result` 不可已存在。使用 launcher 可在
-Playwright 清理目錄之前拒絕舊輸出，保留原有證據。驗收核對實際版本、非空結果卡片（關聯較弱的結果須展開後全部可見）、
-桌面與手機版、清除 session 及瀏覽器錯誤；私有輸出含截圖與不含 token／header 的 proof。
-前端來源還須搭配映像及 committed-source 建置紀錄核對，不能只憑 session 回報的 revision。
+Playwright 清理目錄之前拒絕舊輸出，保留原有證據。驗收核對資料版號、非空結果卡片（關聯較弱的結果須展開後全部可見）、
+桌面與手機版、清除 session 及瀏覽器錯誤。私有輸出含截圖與瀏覽器驗收紀錄。
 
 ## 網站後端設定
 
@@ -211,7 +209,7 @@ Playwright 清理目錄之前拒絕舊輸出，保留原有證據。驗收核對
 | `WEB_UPSTREAM` | 固定的私有 API origin，不接受路徑、帳密、query 或 fragment。HTTP 唯一例外是同 Docker 網路的 `http://conversation-api:8000`；其他來源必須 HTTPS。 |
 | `WEB_UPSTREAM_CA_FILE` | 選填的容器內 CA 檔絕對路徑，僅供 HTTPS 上游使用；獨立前端由啟動腳本固定為 `/run/certs/upstream-ca.pem`。 |
 | `/run/secrets/api_key` | BFF 呼叫 `/v1/turn` 的服務 key，獨立前端由 `WEB_API_KEY_FILE` 唯讀掛入；遵守[私有 key 檔驗證](../search/secrets.py)，不得交給瀏覽器。 |
-| `SOURCE_REVISION` | 啟動腳本與映像記錄來源版本；建立 session 時回傳 `revision`，供辨識正在使用的網站版本。 |
+| `SOURCE_REVISION` | 啟動腳本與映像記錄 BFF 的來源版本，供私有 release 探針核對。 |
 | `WEB_EDGE_SECRET_FILE` | 選用公眾入口的身分驗證設定。啟用後核對入口 subject 與 edge key，session 綁定訪客身分；由公眾入口流程管理。 |
 
 模型分工由 runtime 管理。對話 planner 的參數主要定義於
@@ -227,7 +225,7 @@ Playwright 清理目錄之前拒絕舊輸出，保留原有證據。驗收核對
 | 請求 | 輸入與回應 |
 |---|---|
 | `GET /api/access` | 回報使用模式、身分和訪客額度政策。 |
-| `POST /api/session` | 預設 body 為 `{}`；回傳臨時 `token`、初始 `version=0`、`expires_in`、`max_turns` 與 `revision`。 |
+| `POST /api/session` | 預設 body 為 `{}`；回傳臨時 `token`、初始 `version=0`、`expires_in`、`max_turns` 與擷取狀態。 |
 | `GET /api/session` | 帶臨時 Bearer token，僅回報自己的擷取／刪除 metadata；不建立或推進搜尋。 |
 | `PATCH /api/session` | 帶臨時 Bearer token，body 僅接受 `{"capture":false}`；回報停止／刪除狀態並保留搜尋 session，可在 turn 尚未結束時使用。 |
 | `POST /api/turn` | 帶臨時 Bearer token 與下方 JSON；回傳下一個 `version`、`result` 及實際 `context_used`。 |
@@ -252,6 +250,37 @@ Playwright 清理目錄之前拒絕舊輸出，保留原有證據。驗收核對
   未知欄位一律拒絕，不能由請求選擇模型、工具、上游網址或生成參數。
 - BFF 加入當下 UTC 參考時間；回應 `context_used` 含實際參考日期與時區。
   型別見[前端 API 型別](../web/src/api.ts)及[私有對話契約](API.md)。
+
+網站回應與下載共用[公開欄位清單](../web/src/search/public-fields.json)。
+結果可附 `result.search.data_version`，格式為 `data-` 加上 24 位小寫十六進位字元。
+網站顯示整輪耗時 `result.timing_ms.total`。分階段計時可從私有 API 或同意式 trace 取得。
+
+### 資料版號查回方式
+
+先依回報的網站和接收時間縮小範圍，再從私有 release 紀錄取得該時段可能服務的
+catalog manifest SHA-256 及採用的服務密鑰版本。在有權讀取對應 BFF 密鑰檔的
+私有環境，以相同函式為各個候選 manifest 算出版號並比對。匹配後，以該份 release
+紀錄查回 catalog 快照、API 和 BFF 的來源版本。相同密鑰及 catalog 的多個 release
+會共用版號，仍需用時間和部署紀錄辨別。密鑰輪替後，舊版號需比對當時的密鑰版本。
+
+```python
+from pathlib import Path
+
+from search.secrets import read_secret
+from search.web.public_reply import data_version
+
+print(data_version(manifest_sha256, read_secret(Path(service_key_file))))
+```
+
+將 `manifest_sha256` 與 `service_key_file` 設為該私有 release 的對應值。
+HMAC-SHA-256 使用十六進位解碼後的服務密鑰，訊息為
+`depositar-public-data-v1:` 接 manifest 的 ASCII 字元。取輸出的頭 24 個
+十六進位字元。若沒有有效的 manifest 或密鑰，回應會省略資料版號。
+
+release 驗收與候選評測從私有 loopback 閘道、BFF 容器或核准的容器內網請求
+`/_depositar_operator/api/session`、`/_depositar_operator/api/turn` 及
+`/_depositar_operator/api/overview`。公眾入口與獨立網站入口拒絕這些路徑。
+API 版本與 catalog 也可由有服務密鑰的營運工具透過私有 `GET /v1/version` 核對。
 
 瀏覽器會在採用成功回應前驗證 session、版本及畫面實際使用的結果欄位。
 HTTP 200 與 TypeScript 型別宣告不能取代這項執行期檢查；格式錯誤的回應不提交
