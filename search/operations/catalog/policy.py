@@ -6,6 +6,9 @@ import os
 from pathlib import Path
 import re
 
+from search.operations import model_mount
+
+
 IMAGE_ID = re.compile(r"sha256:[0-9a-f]{64}\Z")
 CONTAINER_ID = re.compile(r"[0-9a-f]{64}\Z")
 SERVICES = frozenset({"fess-search", "opensearch-search", "ollama-embedding"})
@@ -72,6 +75,10 @@ def _memory_bytes(value):
 def _volume_name(compose, mount):
     definition = compose.get("volumes", {}).get(mount.get("source"), {})
     name = definition.get("name")
+    if model_mount.is_model_mount(mount, "embedding", "/models"):
+        if definition != {"name": mount["source"], "external": True}:
+            raise RuntimeError("catalog_runtime_volume_profile_changed")
+        return mount["source"]
     if (
         mount.get("source") != "catalog-index"
         or mount.get("target") != "/usr/share/opensearch/data"
@@ -196,6 +203,19 @@ def _validate_mount_profile(compose, name, row, host, expected):
         for mount in row.get("Mounts") or []
         if mount.get("Type") == "volume"
     ]
+    _validate_named_mounts(name, named_mounts, host, expected)
+
+
+def _validate_named_mounts(name, named_mounts, host, expected):
+    if name == "ollama-embedding" and named_mounts:
+        (approved,) = expected["volumes"]
+        if (
+            len(named_mounts) != 1
+            or not model_mount.is_model_mount(approved, "embedding", "/models")
+            or not model_mount.matches_mount(named_mounts[0], host, approved)
+        ):
+            raise RuntimeError("catalog_runtime_volume_options_changed")
+        return
     if named_mounts:
         if (
             name != "opensearch-search"

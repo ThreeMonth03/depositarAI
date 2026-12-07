@@ -16,6 +16,7 @@ from unittest.mock import patch
 from search.catalog.bundle import CatalogBundle
 from search.catalog.errors import BundleError
 from search.catalog import errors as catalog
+from search.operations import doctor
 from search.operations.catalog import commands, execution, runtime
 from search.operations.catalog.administration import _admin_failure_diagnostic
 from search.operations.catalog.policy import (
@@ -56,6 +57,7 @@ class CatalogRuntimeTests(unittest.TestCase):
         self.source_revision = REVISION
         self.root = Path(self.plan["work_root"])
         self.compose = json.loads(Path(self.plan["compose_file"]).read_text())
+        self.seed_embedding_fixture()
         self.calls = []
         self.volume = VolumeDocker(self)
         self.images = {}
@@ -82,6 +84,34 @@ class CatalogRuntimeTests(unittest.TestCase):
             "Config": {"Labels": {}, "Cmd": None, "Entrypoint": None},
         }
         self.images[self.images[reference]["Id"]] = self.images[reference]
+
+    def seed_embedding_fixture(self):
+        (mount,) = self.compose["services"]["ollama-embedding"]["volumes"]
+        root = Path(mount["source"])
+        root.mkdir(mode=0o700, parents=True, exist_ok=True)
+        self.model_file = root / "fixture"
+        payload = b"fixture-model"
+        self.model_file.write_bytes(payload)
+        self.model_file.chmod(0o400)
+        plan = {
+            "fixture": {
+                "bytes": len(payload),
+                "sha256": hashlib.sha256(payload).hexdigest(),
+            }
+        }
+        mocked = patch.object(doctor, "_ollama_files", return_value=plan)
+        mocked.start()
+        self.addCleanup(mocked.stop)
+
+    def test_runtime_reuse_rejects_changed_actual_embedding_file(self):
+        self.start()
+        self.model_file.chmod(0o600)
+        self.model_file.write_bytes(b"altered-model")
+        self.model_file.chmod(0o400)
+        with self.assertRaisesRegex(
+            ValueError, "product_model_cache_inventory_mismatch"
+        ):
+            self.start()
 
     def completed(self, argv, value="", *, code=0, stderr=""):
         raw = value if type(value) is str else json.dumps(value)

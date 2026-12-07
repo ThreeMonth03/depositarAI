@@ -2,6 +2,7 @@
 
 from contextlib import contextmanager, redirect_stdout
 import copy
+from dataclasses import replace
 import hashlib
 import io
 import json
@@ -15,6 +16,7 @@ from unittest.mock import patch
 from search.quality import batches, contract, evaluator
 from search.operations.deployment.candidate import controller
 from search.operations.deployment.candidate.batch import execution
+from tests.unit.deployment.test_composition import product
 from tests.unit.quality.fixtures import turn
 
 
@@ -94,7 +96,8 @@ class BatchTests(unittest.TestCase):
             "catalog_source": self.root / "catalog-source",
         }
         self.control = ControlFixture(self.root)
-        self.product = SimpleNamespace(
+        self.product = replace(
+            product(),
             **{
                 name: self.root / name
                 for name in (
@@ -103,13 +106,10 @@ class BatchTests(unittest.TestCase):
                     "embedding_model_root",
                     "reranker_model_root",
                 )
-            }
+            },
         )
-        self.selected_product = SimpleNamespace(
-            **(
-                vars(self.product)
-                | {"state_root": self.root / "selected-state"}
-            )
+        self.selected_product = replace(
+            self.product, state_root=self.root / "selected-state"
         )
         self.record = {
             "phase": "running",

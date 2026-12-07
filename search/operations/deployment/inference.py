@@ -20,7 +20,7 @@ import tempfile
 import time
 
 from scripts import prepare_search_models, search_model_source
-from search.operations import doctor, model_integrity
+from search.operations import doctor, model_integrity, model_volume
 from search.operations.config import ProductConfig
 from search.operations.deployment import (
     composition,
@@ -205,14 +205,16 @@ def _refresh_authority(config, store, source_plan, authority):
 
 
 def _model_plan(config):
+    return _model_plans(config.model_roots())
+
+
+def _model_plans(roots):
     from search.reranker.model import MODEL_HASHES
 
-    api = doctor._ollama_files(
-        config.api_model_root, prepare_search_models.PINS
-    )
+    api = doctor._ollama_files(roots["api"], prepare_search_models.PINS)
     reranker = {}
     for name, expected in MODEL_HASHES.items():
-        info = doctor._file_info(config.reranker_model_root / name)
+        info = doctor._file_info(roots["reranker"] / name)
         if name != "model.safetensors" and info.st_size > 32 * 1024**2:
             raise InferenceError("inference_reranker_config_limit")
         reranker[name] = {"sha256": expected, "bytes": info.st_size}
@@ -397,6 +399,25 @@ def _pin_model_files(stack, roots, plans, manifests, resident, check_deadline):
 @contextmanager
 def _model_files(
     config, *, deadline, include_embedding, expected_file_identity_sha256=None
+):
+    if config.model_volume is not None:
+        verification = model_volume.verified_models(
+            config,
+            include_embedding=include_embedding,
+            deadline=deadline,
+            expected=expected_file_identity_sha256,
+        )
+    else:
+        verification = _host_model_files(
+            config, deadline, include_embedding, expected_file_identity_sha256
+        )
+    with verification as verified:
+        yield verified
+
+
+@contextmanager
+def _host_model_files(
+    config, deadline, include_embedding, expected_file_identity_sha256
 ):
     """Share source pinning and race fences for deep and resident
     verification.

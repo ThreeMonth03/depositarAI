@@ -418,6 +418,7 @@ def _containers(
     verified_local_volumes=(),
     cpu_proofs=None,
     trace_binds=None,
+    model_volume=None,
 ):
     if (
         type(containers) is not list
@@ -446,7 +447,7 @@ def _containers(
             raise contract.GPUOwnershipError(
                 "gpu_ownership_mount_source_unverified"
             )
-        _container_volumes(row, volumes, observed_volumes)
+        _container_volumes(row, volumes, observed_volumes, model_volume)
         _sealed_gpu_container(identifier, image, exposed, proofs, roles)
         result[identifier] = row
     if not set(proofs) <= set(result):
@@ -506,6 +507,7 @@ def validate_gpu_ownership(
     trace_binds: tuple[contract.TraceBindProof, ...] = (),
     verified_bind_sources: frozenset[str] = frozenset(),
     verified_local_volumes: tuple[contract.LocalVolumeProof, ...] = (),
+    model_volume: str | None = None,
 ) -> dict:
     """Pure snapshot validation; mount evidence is supplied by host gather.
 
@@ -524,6 +526,7 @@ def validate_gpu_ownership(
         verified_local_volumes,
         cpu_proofs=cpu,
         trace_binds=_trace_binds(trace_binds, proofs, cpu),
+        model_volume=model_volume,
     )
     if type(container_pids) is not dict or set(container_pids) != set(proofs):
         raise contract.GPUOwnershipError("gpu_ownership_pid_evidence_missing")
@@ -622,7 +625,7 @@ def _host_state(row):
     host, state = row.get("HostConfig"), row.get("State")
     if (
         type(host) is not dict
-        or set(host)
+        or (set(host) - {"VolumeMounts"})
         != {
             "Runtime",
             "PidMode",
@@ -874,7 +877,54 @@ def _declared_binds(host, mounts, private_targets):
         )
 
 
-def _container_volumes(row, volumes, observed_volumes):
+def _model_volume_mount(mount, spec, expected):
+    target = mount["Destination"]
+    return (
+        expected is not None
+        and mount["Name"] == expected
+        and mount["RW"] is False
+        and mount.get("Propagation") == ""
+        and spec is not None
+        and spec.get("ReadOnly") is True
+        and spec.get("NoCopy") is True
+        and spec.get("DriverConfigPresent") is False
+        and (target, spec.get("Subpath"))
+        in (
+            ("/models", "cache/models/api"),
+            ("/models", "cache/models/embedding"),
+            ("/model", "cache/models/reranker"),
+        )
+    )
+
+
+def _volume_specs(row):
+    entries = _list(row["HostConfig"].get("VolumeMounts"))
+    specs = {}
+    for entry in entries:
+        if type(entry) is not dict:
+            raise contract.GPUOwnershipError("gpu_ownership_mount_invalid")
+        key = entry.get("Source"), entry.get("Target")
+        if any(type(value) is not str for value in key) or key in specs:
+            raise contract.GPUOwnershipError("gpu_ownership_mount_invalid")
+        specs[key] = entry
+    return specs
+
+
+def _check_volume_subpath(mount, spec, expected):
+    if (
+        mount["Name"].startswith("depositar-models-")
+        or spec is not None
+        and spec.get("Subpath") != ""
+        or expected is not None
+        and mount["Destination"] in {"/models", "/model"}
+    ) and not _model_volume_mount(mount, spec, expected):
+        raise contract.GPUOwnershipError(
+            "gpu_ownership_mount_inventory_mismatch"
+        )
+
+
+def _container_volumes(row, volumes, observed_volumes, model_volume):
+    specs = _volume_specs(row)
     for mount in row["Mounts"]:
         if mount["Type"] != "volume":
             continue
@@ -884,7 +934,14 @@ def _container_volumes(row, volumes, observed_volumes):
             raise contract.GPUOwnershipError(
                 "gpu_ownership_volume_evidence_invalid"
             )
+        _check_volume_subpath(
+            mount, specs.pop((name, mount["Destination"]), None), model_volume
+        )
         observed_volumes.add(name)
+    if specs:
+        raise contract.GPUOwnershipError(
+            "gpu_ownership_mount_inventory_mismatch"
+        )
 
 
 def _sealed_gpu_container(identifier, image, exposed, proofs, roles):

@@ -19,6 +19,7 @@ from typing import Any, NamedTuple
 
 from search.catalog.build import storage as build_storage
 from search.catalog.bundle import CatalogBundle
+from search.operations import model_mount, model_volume
 from search.operations.catalog import commands
 from search.operations.config import ProductConfig, validate_config
 from search.operations.metadata import source as metadata_source, storage
@@ -432,7 +433,7 @@ def _check_service_isolation(service, *, data_root, uid, gid):
         )
     for mount in service.get("volumes", []):
         if mount["type"] == "volume":
-            # The closed policy permits only the fixed index volume.
+            # The closed policy binds the index and embedding volumes.
             continue
         if data_root not in Path(mount["source"]).parents:
             raise commands.BackendError(
@@ -583,7 +584,11 @@ def _environment(template, *, data_root, config, uid, gid, project):
         "SEARCH_CATALOG_STORAGE_REQUIRED_FS_TYPES": "",
         "SEARCH_CATALOG_RUNTIME_UID": str(uid),
         "SEARCH_CATALOG_RUNTIME_GID": str(gid),
-        "SEARCH_CATALOG_MODEL_SOURCE": str(config.embedding_model_root),
+        "SEARCH_CATALOG_MODEL_SOURCE": (
+            str(config.embedding_model_root)
+            if config.model_volume is None
+            else ""
+        ),
     }
     found = set()
     lines = []
@@ -854,6 +859,16 @@ def _validate_slot_compose(slot, compose, **options):
         policy_source=slot.sources["scripts/validate_catalog_compose.py"],
         **options,
     )
+    mount = compose["services"]["ollama-embedding"]["volumes"][0]
+    if slot.config.model_volume is not None:
+        expected = model_mount.compose_mount(
+            slot.config.model_volume, "embedding", "/models"
+        )
+        if mount != expected:
+            raise commands.BackendError("catalog model volume binding changed")
+        model_volume.admit(slot.config, action="embedding-pins")
+    elif mount["type"] != "bind":
+        raise commands.BackendError("catalog model source binding changed")
 
 
 def _verify_slot_directories(slot, state_fd, catalogs_fd, work_fd):
@@ -948,6 +963,11 @@ def _build_helper_image(slot, work_fd):
 
 
 def _bootstrap_slot(slot, hash_image, hash_image_id):
+    options = (
+        ["--external-model-volume"]
+        if slot.config.model_volume is not None
+        else []
+    )
     commands.command_output(
         slot.runner,
         [
@@ -961,6 +981,7 @@ def _bootstrap_slot(slot, hash_image, hash_image_id):
             hash_image,
             "--hash-image-id",
             hash_image_id,
+            *options,
         ],
         timeout=900,
     )
@@ -987,7 +1008,14 @@ def _render_compose(slot):
             "json",
         ],
     )
-    return metadata_source.strict_json(rendered.encode("utf-8"))
+    compose = metadata_source.strict_json(rendered.encode("utf-8"))
+    name = slot.config.model_volume
+    if name is not None:
+        compose["volumes"].update(model_mount.compose_volumes(name))
+        compose["services"]["ollama-embedding"]["volumes"] = [
+            model_mount.compose_mount(name, "embedding", "/models")
+        ]
+    return compose
 
 
 def _build_slot(slot, state_fd, catalogs_fd, work_fd):

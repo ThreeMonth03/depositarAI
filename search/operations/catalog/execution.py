@@ -18,6 +18,7 @@ import re
 import stat
 
 from search.catalog.bundle import CatalogBundle
+from search.operations import model_mount, model_volume
 from search.operations.catalog import backend, commands
 from search.operations.catalog.policy import (
     CONTAINER_ID,
@@ -117,6 +118,7 @@ def load_context(config, plan, *, repo_root, runner=None):
         "repo": Path(repo_root),
         "runner": runner,
         "source_revision": revision,
+        "config": config,
     }
 
 
@@ -470,7 +472,7 @@ def inspect_runtime(context, images, *, include_snapshot=False):
     if len(ids) != 3:
         raise RuntimeError("catalog_requires_exactly_three_services")
     containers = run_json(context["runner"], ["docker", "inspect", *ids])
-    validate_storage_mounts(storage_proof, containers)
+    validate_storage_mounts(storage_proof, containers, context=context)
     networks = run_json(
         context["runner"],
         [
@@ -535,7 +537,54 @@ def require_storage(context):
     return receipt
 
 
-def validate_storage_mounts(storage_proof, containers):
+def _model_mount(context, row, mount):
+    config = context.get("config") if context is not None else None
+    if config is None or config.model_volume is None:
+        return False
+    expected = model_mount.compose_mount(
+        config.model_volume, "embedding", "/models"
+    )
+    return model_mount.matches_mount(
+        row=mount, host=row["HostConfig"], expected=expected
+    )
+
+
+def _verify_embedding(context):
+    from scripts import search_model_source
+    from search.catalog.embedding import MODEL, MODEL_DIGEST
+    from search.operations import doctor, model_integrity
+
+    config = context["config"]
+    (mount,) = context["compose"]["services"]["ollama-embedding"]["volumes"]
+    if config.model_volume is not None:
+        model_volume.admit(config, action="embedding-pins")
+        return
+
+    def verify():
+        path = Path(mount["source"])
+        plans = doctor._ollama_files(path, {MODEL: MODEL_DIGEST})
+        expected = {}
+        for name, info in plans.items():
+            expected[name] = (info["bytes"], info["sha256"])
+            for parent in Path(name).parents:
+                if parent != Path("."):
+                    expected[str(parent)] = None
+        with (
+            search_model_source.open_source_root(path) as root,
+            model_integrity._inventory(root, cache_modes={0o700}) as (
+                actual,
+                _,
+            ),
+        ):
+            if actual != expected:
+                raise model_integrity.ModelIntegrityError(
+                    "product_model_cache_inventory_mismatch"
+                )
+
+    model_integrity.bounded_model_io(verify)
+
+
+def validate_storage_mounts(storage_proof, containers, *, context=None):
     """Bind the sealed volume to the same unfiltered container snapshot."""
     if type(storage_proof) is not dict:
         raise RuntimeError("catalog_runtime_volume_binding_changed")
@@ -548,6 +597,10 @@ def validate_storage_mounts(storage_proof, containers):
         )
         for mount in row.get("Mounts") or []:
             if mount.get("Type") != "volume":
+                continue
+            if role == "ollama-embedding" and _model_mount(
+                context, row, mount
+            ):
                 continue
             if (
                 role != "opensearch-search"
@@ -562,6 +615,8 @@ def validate_storage_mounts(storage_proof, containers):
             matches.append(mount)
     if len(matches) != 1:
         raise RuntimeError("catalog_runtime_volume_binding_changed")
+    if context is not None and "config" in context:
+        _verify_embedding(context)
 
 
 def catalog_identity(context):

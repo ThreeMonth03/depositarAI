@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import unittest
 
+from search.operations.config import ModelDigests, model_volume_name
 from search.operations.deployment.composition import (
     QueryBindingPaths,
     render_composition,
@@ -123,6 +124,35 @@ class ProductComposeIntegrationTests(unittest.TestCase):
         self.assertEqual(output[0]["target"], "/run/depositar/traces")
         self.assertIs(output[0]["bind"]["create_host_path"], False)
         self.assertIs(web["read_only"], True)
+
+    def test_model_subpath_stays_readonly_with_native_traces(self):
+        digests = ModelDigests(*(["0" * 64] * 3))
+        volume = model_volume_name(digests)
+        config = replace(
+            product(),
+            model_volume=volume,
+            model_digests=digests,
+            trace_directory=Path("/srv/private/search-traces"),
+        )
+        plan = self.render("release", config)
+        self.assertEqual(
+            plan["volumes"][volume], {"name": volume, "external": True}
+        )
+        (mount,) = plan["services"]["filtered-embedding"]["volumes"]
+        self.assertEqual(mount["source"], volume)
+        self.assertIs(mount["read_only"], True)
+        self.assertEqual(
+            mount["volume"],
+            {"nocopy": True, "subpath": "cache/models/embedding"},
+        )
+        (trace,) = [
+            item
+            for item in plan["services"]["web"]["volumes"]
+            if not item.get("read_only")
+        ]
+        self.assertEqual(
+            (trace["type"], trace["target"]), ("bind", "/run/depositar/traces")
+        )
 
     def test_gateway_parser_preserves_single_loopback_binding(self):
         service = self.render("gateway")["services"]["web-nginx"]

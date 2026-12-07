@@ -397,8 +397,6 @@ def _provider_resources(value):
             value["source"]["root"],
             value["configuration"]["path"],
             str(config.state_root),
-            str(config.api_model_root),
-            str(config.embedding_model_root),
-            str(config.reranker_model_root),
+            *(str(path) for path in config.model_roots().values()),
         ],
     }

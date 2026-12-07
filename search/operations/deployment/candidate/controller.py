@@ -133,9 +133,7 @@ def load_config(filename):
     protected = (
         control["state_root"],
         product.state_root,
-        product.api_model_root,
-        product.embedding_model_root,
-        product.reranker_model_root,
+        *product.model_roots().values(),
     )
     require(
         all(

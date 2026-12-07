@@ -472,9 +472,7 @@ def _disjoint(config_path, bootstrap_path, bootstrap):
     )
     protected = [
         config.state_root,
-        config.api_model_root,
-        config.embedding_model_root,
-        config.reranker_model_root,
+        *config.model_roots().values(),
         Path(profile["production_source"]),
         Path(profile["state_root"]),
         Path(bootstrap_path),

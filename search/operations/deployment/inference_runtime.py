@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 
+from search.operations import model_mount
 from search.operations.catalog import client_lease, policy
 from search.operations.deployment import process_identity
 from search.operations.deployment.gpu.contract import GPUContainerProof
@@ -180,7 +181,19 @@ def _resources(row, service):
     )
 
 
-def _mounts(row, service):
+def _model_mount(compose, service, name):
+    (mount,) = service["volumes"]
+    role, target = (
+        ("reranker", "/model") if name == "reranker" else ("api", "/models")
+    )
+    if not model_mount.is_model_mount(mount, role, target) or compose.get(
+        "volumes"
+    ) != model_mount.compose_volumes(mount["source"]):
+        raise InferenceRuntimeError("inference_runtime_mounts_changed")
+    return mount
+
+
+def _mounts(row, service, volume=None):
     actual = []
     if type(row.get("Mounts")) is not list:
         raise InferenceRuntimeError("inference_runtime_mounts_changed")
@@ -190,6 +203,13 @@ def _mounts(row, service):
         if mount.get("Type") == "tmpfs":
             if mount.get("Destination") not in policy._tmpfs(service["tmpfs"]):
                 raise InferenceRuntimeError("inference_runtime_mounts_changed")
+            continue
+        if volume is not None:
+            if not model_mount.matches_mount(mount, row["HostConfig"], volume):
+                raise InferenceRuntimeError("inference_runtime_mounts_changed")
+            actual.append(
+                ("volume", mount["Name"], mount["Destination"], False)
+            )
             continue
         if mount.get("Propagation") != "rprivate":
             raise InferenceRuntimeError("inference_runtime_mounts_changed")
@@ -255,7 +275,12 @@ def _validated_container_index(compose, images, containers):
         by_service[name] = row
         service, image = compose["services"][name], images[name]["Config"]
         _resources(row, service)
-        _mounts(row, service)
+        volume = (
+            _model_mount(compose, service, name)
+            if "volumes" in compose
+            else None
+        )
+        _mounts(row, service, volume)
         environment = _environment(image.get("Env") or [])
         environment.update(
             {key: str(value) for key, value in service["environment"].items()}

@@ -16,10 +16,12 @@ from pathlib import Path
 import re
 
 from search import eligibility
+from search.operations import model_mount
 from search.operations.config import (
     GPU_UUID,
     GPUConfig,
     ProductConfig,
+    _validate_model_volume,
     native_gateway_network,
 )
 from search.operations.deployment import session_store, tls
@@ -107,12 +109,9 @@ def _configuration(config):
         or config.catalog_storage != "docker-volume"
     ):
         raise ValueError("composition_config_invalid")
-    roots = (
-        config.state_root,
-        config.api_model_root,
-        config.embedding_model_root,
-        config.reranker_model_root,
-    )
+    if config.model_volume is not None:
+        _validate_model_volume(config.model_volume, config.model_digests)
+    roots = (config.state_root, *config.model_roots().values())
     for index, root in enumerate(roots):
         _path(root)
         if any(
@@ -253,6 +252,20 @@ def _mount(source, target):
     }
 
 
+def _model_mount(config, role, target):
+    if config.model_volume is not None:
+        return model_mount.compose_mount(config.model_volume, role, target)
+    return _mount(config.model_roots()[role], target)
+
+
+def _model_volumes(config):
+    return (
+        {"volumes": model_mount.compose_volumes(config.model_volume)}
+        if config.model_volume is not None
+        else {}
+    )
+
+
 def _gpu_request(identifiers):
     return {
         "resources": {
@@ -363,7 +376,7 @@ def _inference(config, source_revision, uid, gid, *, inference_source_sha256):
                 "NVIDIA_VISIBLE_DEVICES": ",".join(identifiers),
                 "NVIDIA_DRIVER_CAPABILITIES": "compute,utility",
             },
-            "volumes": [_mount(config.api_model_root, "/models")],
+            "volumes": [_model_mount(config, "api", "/models")],
             "deploy": _gpu_request(identifiers),
             "healthcheck": _health(["CMD", "ollama", "list"]),
         }
@@ -375,7 +388,7 @@ def _inference(config, source_revision, uid, gid, *, inference_source_sha256):
             "NVIDIA_VISIBLE_DEVICES": config.gpus.reranker,
             "NVIDIA_DRIVER_CAPABILITIES": "compute,utility",
         },
-        "volumes": [_mount(config.reranker_model_root, "/model")],
+        "volumes": [_model_mount(config, "reranker", "/model")],
         "deploy": _gpu_request((config.gpus.reranker,)),
         "healthcheck": _health(
             [
@@ -438,6 +451,7 @@ def _inference(config, source_revision, uid, gid, *, inference_source_sha256):
     return {
         "name": project,
         "services": services,
+        **_model_volumes(config),
         "networks": {
             name: {
                 "name": project + "_" + name,
@@ -751,7 +765,7 @@ def render_composition(
                 "CUDA_VISIBLE_DEVICES": "-1",
                 "NVIDIA_VISIBLE_DEVICES": "void",
             },
-            "volumes": [_mount(config.embedding_model_root, "/models")],
+            "volumes": [_model_mount(config, "embedding", "/models")],
             "tmpfs": [
                 "/tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777",
                 f"/.ollama:rw,noexec,nosuid,nodev,size=16m,mode=0700,uid={uid},gid={gid}",
@@ -762,6 +776,7 @@ def render_composition(
     release = {
         "name": project,
         "services": services,
+        **_model_volumes(config),
         "networks": {
             "website": {
                 "name": project + "_website",
