@@ -64,7 +64,7 @@ def _backend_get(handler, path, root, version_requests, counter, counter_lock):
     return handler.reply(404, {})
 
 
-def _turn_response(handler, root, counter, counter_lock):
+def _turn_response(handler, root, counter, counter_lock, *, long_turn=False):
     if handler.headers.get("Authorization") != "Bearer " + API_KEY:
         return handler.reply(401, {"error": "invalid_api_key"})
     # The host test makes this file to have the API turn work away unrun.
@@ -72,6 +72,14 @@ def _turn_response(handler, root, counter, counter_lock):
         return handler.reply(
             429, {"error": {"code": "busy"}}, [("Retry-After", "1")]
         )
+    if long_turn:
+        with counter_lock:
+            counter["long_turn_active"] = True
+        try:
+            time.sleep(120)
+        finally:
+            with counter_lock:
+                counter["long_turn_active"] = False
     with counter_lock:
         counter["calls"] += 1
     held = root / "hold-turn"
@@ -350,9 +358,14 @@ def serve(directory):
             length = int(self.headers.get("Content-Length", "0"))
             if length > 4096:
                 return self.reply(413, {})
-            self.rfile.read(length)
+            body = self.rfile.read(length)
             if self.path == "/v1/turn":
-                return _turn_response(self, root, counter, counter_lock)
+                long_turn = (root / "allow-long-turn").is_file() and (
+                    json.loads(body).get("query") == "fixture long search"
+                )
+                return _turn_response(
+                    self, root, counter, counter_lock, long_turn=long_turn
+                )
             return self.reply(404, {})
 
     ThreadingHTTPServer(("0.0.0.0", 8000), Handler).serve_forever()

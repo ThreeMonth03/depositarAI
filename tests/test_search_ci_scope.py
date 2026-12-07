@@ -762,7 +762,8 @@ class SpecialistChangedScopeTests(unittest.TestCase):
             gate = "private-website"
             self.assertIn("runs-on: ubuntu-24.04", jobs[name])
             self.assertNotIn("needs:", jobs[name])
-            self.assertIn("fetch-depth: 2", jobs[name])
+            depth = 0 if name == "private-website-browser" else 2
+            self.assertIn(f"fetch-depth: {depth}", jobs[name])
             self.assertIn(f"scripts/ci/changed-scope.py {gate}", jobs[name])
             self.assertIn(
                 "CI_BASE_SHA: ${{ github.event.pull_request.base.sha }}",

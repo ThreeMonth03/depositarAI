@@ -144,6 +144,19 @@ class AntibotTests(unittest.TestCase):
         )
         self.assertNotIn("location ^~ /.within.website/", nginx)
 
+    def test_raw_headers_are_checked_before_the_allowlist_rebuilds_them(self):
+        plan = self.plan()
+        config = plan["assets"]["antibot-nginx.conf"]
+        script = plan["assets"]["antibot-request-headers.js"]
+        self.assertIn("js_set $entry_invalid_headers headers.invalid;", config)
+        self.assertLess(
+            config.index("if ($entry_invalid_headers = 1) { return 400; }"),
+            config.index("proxy_pass_request_headers off;"),
+        )
+        self.assertIn("request.rawHeadersIn", script)
+        self.assertIn('"content-type"', script)
+        self.assertNotIn("wasm", config)
+
     def test_fixed_verification_redirect_never_replays_cookie_as_api_post(
         self,
     ):

@@ -462,7 +462,8 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-          fetch-depth: 2
+          # The PR event's visual baseline may predate the merge parents.
+          fetch-depth: 0
       - name: Record actual checkout
         id: source
         run: |

@@ -201,6 +201,7 @@ from tests.integration.public_entry.test_anubis_identity import PROBE_IMAGE
 raise SystemExit(pull_images((APISIX_IMAGE, REDIS_IMAGE, NGINX_BASE, ANUBIS_IMAGE, PROBE_IMAGE)))
 PY
   begin_phase public-entry-runtime
+  DEPOSITAR_TEST_ANUBIS_BROWSER_IMAGE="$browser_image" \
   DEPOSITAR_TEST_PUBLIC_ENTRY_RUNTIME=1 DEPOSITAR_TEST_ANTIBOT_RUNTIME=1 DEPOSITAR_TEST_GPU_LOCAL_VOLUME_RUNTIME=1 \
     python3 -m unittest "${unittest_timing[@]}" "${oss_modules[@]}" -v
 fi

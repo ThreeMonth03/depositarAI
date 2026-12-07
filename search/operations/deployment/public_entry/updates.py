@@ -181,6 +181,7 @@ def _base(root):
             "depositar-quota-refund.lua",
             "antibot-nginx.conf",
             "antibot-errors.conf",
+            "antibot-request-headers.js",
             "antibot-policy.yaml",
         },
         "preparation_changed",

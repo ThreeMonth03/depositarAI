@@ -1103,7 +1103,59 @@ class NativePublicGatewayTests(NativePublicGatewayFixture):
         self.assertEqual(self.office.proof(origin[0]), proof)
         self.assert_direct_denied()
         self.assert_reused_address_denied()
+        self.assert_long_office_turn()
         self.assert_disabled_public_mode_reports_upgrade_required()
+
+    def assert_long_office_turn(self):
+        flag = self.compose_file.parent / "allow-long-turn"
+        flag.touch()
+        request = ("exec", "-T", "probe", "python", "-B", "/probe.py")
+        try:
+            with ThreadPoolExecutor(max_workers=1) as worker:
+                running = worker.submit(
+                    self.compose, *request, "office-long-turn", timeout=145
+                )
+                self.wait_for_long_turn(running)
+                self.public_probe("office-guest-access")
+                self.assert_private_turn_during_long_public_turn()
+                running.result()
+        finally:
+            flag.unlink()
+
+    def wait_for_long_turn(self, running):
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline:
+            if running.done():
+                running.result()
+                self.fail("public search completed without its fixture delay")
+            probe = self.compose(
+                "exec",
+                "-T",
+                "release-a",
+                "python",
+                "-B",
+                "-c",
+                "import urllib.request; print(urllib.request.urlopen("
+                "'http://conversation-api:8000/__calls', timeout=2)"
+                ".read().decode())",
+                timeout=5,
+            )
+            if json.loads(probe.stdout).get("long_turn_active"):
+                return
+            time.sleep(0.5)
+        self.fail("public search did not reach its fixture delay")
+
+    def assert_private_turn_during_long_public_turn(self):
+        status, session = self.private_json("POST", "/api/session", payload={})
+        self.assertEqual(status, 200)
+        status, result = self.private_json(
+            "POST",
+            "/api/turn",
+            payload={"query": "氣候", "version": 0},
+            headers={"Authorization": "Bearer " + session["token"]},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(result["version"], 1)
 
     def assert_disabled_public_mode_reports_upgrade_required(self):
         web = self.composition["services"]["release-a"]

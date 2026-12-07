@@ -192,6 +192,9 @@ def render_antibot(config, *, uid=None, gid=None):
             "antibot-errors.conf": (ASSET_ROOT / "errors.conf").read_text(
                 encoding="utf-8"
             ),
+            "antibot-request-headers.js": (
+                ASSET_ROOT / "request-headers.js"
+            ).read_text(encoding="utf-8"),
             "antibot-policy.yaml": (ASSET_ROOT / "policy.json").read_text(
                 encoding="utf-8"
             ),
@@ -219,6 +222,10 @@ def render_antibot(config, *, uid=None, gid=None):
                     _mount(
                         root / "antibot-errors.conf",
                         "/etc/nginx/antibot-errors.conf",
+                    ),
+                    _mount(
+                        root / "antibot-request-headers.js",
+                        "/etc/nginx/antibot-request-headers.js",
                     ),
                 ],
                 "ports": [

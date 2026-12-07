@@ -33,9 +33,16 @@ API_ROUTES = (
 
 
 def _request(
-    method, path, *, cookie=None, source="client-a", extra=None, payload=None
+    method,
+    path,
+    *,
+    cookie=None,
+    source="client-a",
+    extra=None,
+    payload=None,
+    timeout=None,
 ):
-    connection = _connection(source)
+    connection = _connection(source, timeout=timeout)
     headers = {
         "Host": urlsplit(ORIGIN).netloc,
         "Origin": ORIGIN,
@@ -54,15 +61,16 @@ def _request(
     return connection.getresponse()
 
 
-def _connection(source):
+def _connection(source, *, timeout=None):
     if OFFICE_TLS:
         return TLSConnection(
             source + "-office",
             8443,
             name=urlsplit(ORIGIN).hostname,
             context=ssl.create_default_context(cafile="/office-ca.crt"),
+            timeout=timeout or 5,
         )
-    return HTTPConnection(source + "-edge", 8080, timeout=10)
+    return HTTPConnection(source + "-edge", 8080, timeout=timeout or 10)
 
 
 def _response_cookies(response):
@@ -76,13 +84,15 @@ def _cookie_header(cookie):
     return f"{cookie.key}={cookie.coded_value}"
 
 
-def _solve(lifetime_seconds, *, source="client-a"):
+def _solve(lifetime_seconds, *, source="client-a", extra=None):
     # Reuse the bounded proof-of-work client from the HTTPS Compose fixture.
     challenge_cookie = None
 
     def fetch(url):
         nonlocal challenge_cookie
-        response = _request("GET", url.removeprefix(ORIGIN), source=source)
+        response = _request(
+            "GET", url.removeprefix(ORIGIN), source=source, extra=extra
+        )
         issued = _response_cookies(response)
         challenge_cookie = "; ".join(
             _cookie_header(cookie)
@@ -95,7 +105,7 @@ def _solve(lifetime_seconds, *, source="client-a"):
     query = _challenge_proof(data, difficulty)
     path = "/.within.website/x/cmd/anubis/api/pass-challenge?" + query
     with _request(
-        "GET", path, cookie=challenge_cookie, source=source
+        "GET", path, cookie=challenge_cookie, source=source, extra=extra
     ) as response:
         response.read()
         assert response.status == 302, ("solve status", response.status)
@@ -413,6 +423,47 @@ def _assert_asset_policy(path):
         assert_response_policy(unchanged.headers, hsts=True, immutable=True)
 
 
+def _long_office_turn():
+    source = "client-b"
+    browser_headers = {
+        "User-Agent": (
+            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+            "(KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36"
+        ),
+        "Accept": "application/json, text/plain, */*",
+        "Accept-Language": "zh-TW,zh;q=0.9,en;q=0.8",
+        "Sec-Fetch-Site": "same-origin",
+    }
+    pass_cookie, _ = _solve(24 * 3600, source=source, extra=browser_headers)
+    with _request(
+        "POST",
+        "/api/session",
+        cookie=_cookie_header(pass_cookie),
+        source=source,
+        extra=browser_headers,
+    ) as session:
+        assert session.status == 200, session.status
+        guest = _response_cookies(session)[GUEST_NAME]
+        token = json.load(session)["token"]
+    cookies = "; ".join(_cookie_header(item) for item in (pass_cookie, guest))
+    started = time.monotonic()
+    with _request(
+        "POST",
+        "/api/turn",
+        cookie=cookies,
+        source=source,
+        timeout=137,
+        extra={
+            "Authorization": "Bearer " + token,
+            **browser_headers,
+        },
+        payload={"query": "fixture long search", "version": 0},
+    ) as turn:
+        assert turn.status == 200, turn.status
+        assert json.load(turn)["version"] == 1
+    assert time.monotonic() - started >= 120
+
+
 def _isolated(address, apisix_address):
     key = Path("/run/secrets/fixture-edge-key").read_text().strip()
     headers = {
@@ -468,6 +519,16 @@ if __name__ == "__main__":
     elif sys.argv[1] == "office-unavailable":
         OFFICE_TLS = True
         _office_unavailable(sys.argv[2])
+    elif sys.argv[1] == "office-long-turn":
+        OFFICE_TLS = True
+        _long_office_turn()
+    elif sys.argv[1] == "office-guest-access":
+        OFFICE_TLS = True
+        with _request(
+            "GET", "/api/access", cookie=_native_cookie("client-a")
+        ) as response:
+            assert response.status == 200, response.status
+            assert json.load(response)["principal"]["kind"] == "guest"
     elif sys.argv[1] == "native-trace-denied":
         _native_trace_denied()
     elif sys.argv[1] == "mtls-keepalive":

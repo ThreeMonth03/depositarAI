@@ -30,7 +30,7 @@ from tests.integration.public_entry.test_anubis_identity import PROBE_IMAGE
 
 GATEWAY = r"""
 from http.server import BaseHTTPRequestHandler, HTTPServer
-import json,time
+import json
 calls=[]
 class Handler(BaseHTTPRequestHandler):
     def log_message(self,*args): pass
@@ -48,8 +48,6 @@ class Handler(BaseHTTPRequestHandler):
                     == 'Bearer fixture-session',
                 'has_guest': '__Host-fixture-guest=guest'
                     in self.headers.get('Cookie','')})
-        if body == '{"query":"long fixture"}':
-            time.sleep(127)
         raw=json.dumps({'calls':calls}).encode()
         self.send_response(200)
         self.send_header('Content-Type','application/json')
@@ -62,7 +60,7 @@ HTTPServer(('0.0.0.0',9080),Handler).serve_forever()
 
 PROBE = (
     "\n"
-    "import hashlib,http.client,json,re,time,urllib.parse\n"
+    "import contextlib,hashlib,http.client,json,re,time,urllib.parse\n"
     "from http.cookies import SimpleCookie\n"
     "from html import unescape\n"
     "jar={}\n"
@@ -105,7 +103,10 @@ PROBE = (
     "assert len(stats())==baseline\n"
     "assert request('DELETE','/api/session')[0]==200\n"
     "code,headers,body=request('GET','/verify?redir=https://untrusted."
-    "invalid/')\n"
+    "invalid/',headers={'Accept-Language':'zh-TW,zh;q=0.9,en;q=0.8',"
+    "'X-Unused-Fixture':'fixture','Authorization':'Bearer fixture-session',"
+    "'X-Real-IP':'192.0.2.1'})\n"
+    "assert headers.get('x-fixture-anubis-headers')=='checked'\n"
     "assert code==403 and '<html' in body.lower(),(code,body[:200])\n"
     'assets=re.findall(r\'(?:href|src)="(/\\.within\\.website/[^"]+)"\',body)\n'
     "assert any('/main.mjs' in asset for asset in assets),assets\n"
@@ -155,16 +156,23 @@ PROBE = (
     "assert request('GET','/',headers={'X-Fixture-Size':'x'*8192})[0]==400\n"
     "large={'X-Fixture-'+str(i):'x'*7000 for i in range(3)}\n"
     "assert request('GET','/',headers=large)[0]==400\n"
+    "many={'X-Fixture-'+str(i):'value' for i in range(65)}\n"
+    "assert request('GET','/',headers=many)[0]==400\n"
+    "connection=http.client.HTTPConnection('public-edge',8080,timeout=10)\n"
+    "with contextlib.closing(connection) as c:\n"
+    "    c.putrequest('GET','/',skip_host=True)\n"
+    "    c.putheader('Host','public.test:9443')\n"
+    "    c.putheader('Content-Type','application/json')\n"
+    "    c.putheader('content-type','application/json')\n"
+    "    c.endheaders()\n"
+    "    assert c.getresponse().status==400\n"
     "headers={'Authorization':'Bearer fixture-session',"
     "'Forwarded':'for=192.0.2.1','X-Forwarded-For':'192.0.2.1',"
     "'X-Forwarded-Uri':'/unused','X-Forwarded-Host':'unused.test',"
     "'X-Anubis-Status':'fixture','X-Depositar-Subject':'fixture',"
     "'X-Unused-Fixture':'fixture'}\n"
     "cookies={**valid,'__Host-fixture-guest':'guest'}\n"
-    "started=time.monotonic()\n"
-    "assert request('POST','/api/turn','{\"query\":\"long fixture\"}',"
-    "headers,cookies,timeout=137)[0]==200\n"
-    "assert time.monotonic()-started>=127\n"
+    "assert request('POST','/api/turn','{}',headers,cookies)[0]==200\n"
     "observed=stats()[-1]\n"
     "assert observed['has_bearer'] and observed['has_guest'],observed\n"
     "assert observed['forwarded_host']=='public.test:9443',observed\n"
@@ -203,6 +211,86 @@ class AntibotRuntimeTests(unittest.TestCase):
             timeout=timeout,
         )
 
+    def prepare_browser_tls(self, directory, edge):
+        directory.mkdir(mode=0o700)
+        self.command(
+            "openssl",
+            "req",
+            "-x509",
+            "-newkey",
+            "rsa:2048",
+            "-nodes",
+            "-days",
+            "1",
+            "-subj",
+            "/CN=public.test",
+            "-addext",
+            "subjectAltName=DNS:public.test",
+            "-keyout",
+            str(directory / "key.pem"),
+            "-out",
+            str(directory / "cert.pem"),
+        )
+        edge["volumes"].append(
+            {
+                "type": "bind",
+                "source": str(directory),
+                "target": "/fixture-tls",
+                "read_only": True,
+            }
+        )
+
+    def check_browser_assets(self):
+        image = os.environ.get("DEPOSITAR_TEST_ANUBIS_BROWSER_IMAGE")
+        if not image:
+            return
+        web = runtime_fixture.ROOT / "web"
+        script = Path(__file__).with_name("anubis_assets.cjs").read_text()
+        container = self.project + "-browser"
+        try:
+            self.command(
+                "docker",
+                "run",
+                "--rm",
+                "--name",
+                container,
+                "--pull",
+                "missing",
+                "--network",
+                f"{self.project}_{NETWORK}",
+                "--user",
+                f"{os.geteuid()}:{os.getegid()}",
+                "--cap-drop",
+                "ALL",
+                "--security-opt",
+                "no-new-privileges",
+                "-e",
+                "NVIDIA_VISIBLE_DEVICES=void",
+                "-e",
+                "HOME=/tmp/browser-home",
+                "--shm-size",
+                "256m",
+                "--mount",
+                f"type=bind,src={web},dst=/web,readonly",
+                "--workdir",
+                "/web",
+                image,
+                "node",
+                "-e",
+                script,
+                timeout=180,
+            )
+        except subprocess.TimeoutExpired:
+            subprocess.run(
+                ["docker", "rm", "-f", container],
+                capture_output=True,
+                timeout=15,
+                check=False,
+            )
+            raise AssertionError(
+                "isolated Chromium fixture timed out"
+            ) from None
+
     def test_real_challenge_gate_keeps_json_and_post_boundaries_across_restart(
         self,
     ):
@@ -236,12 +324,25 @@ class AntibotRuntimeTests(unittest.TestCase):
             plan = render_antibot(config)
             for name, content in plan["assets"].items():
                 path = private / name
+                if name == "antibot-nginx.conf":
+                    content = content.replace(
+                        "http://antibot:8923", "http://anubis-observer:8924"
+                    ).replace(
+                        "listen 8080;",
+                        "listen 8080; listen 9443 ssl; "
+                        "ssl_certificate /fixture-tls/cert.pem; "
+                        "ssl_certificate_key /fixture-tls/key.pem;",
+                    )
                 path.write_text(content)
                 path.chmod(0o600)
             (private / "antibot-data").mkdir(mode=0o700)
             for name, content in (
                 ("gateway.py", GATEWAY),
                 ("probe.py", PROBE),
+                (
+                    "observer.py",
+                    Path(__file__).with_name("anubis_observer.py").read_text(),
+                ),
             ):
                 path = root / name
                 path.write_text(content)
@@ -259,7 +360,13 @@ class AntibotRuntimeTests(unittest.TestCase):
             services = plan["services"]
             services["public-edge"].pop("ports")
             services["public-edge"]["networks"].pop(INGRESS)
+            services["public-edge"]["networks"][NETWORK]["aliases"] = [
+                "public.test"
+            ]
             services["public-edge"]["image"] = images["nginx"]
+            self.prepare_browser_tls(
+                root / "browser-tls", services["public-edge"]
+            )
             services["antibot"]["image"] = images["anubis"]
             common = {
                 "image": images["python"],
@@ -292,6 +399,10 @@ class AntibotRuntimeTests(unittest.TestCase):
                     "public-edge": {"condition": "service_healthy"}
                 },
             }
+            services["anubis-observer"] = {
+                **common,
+                "entrypoint": ["python", "/fixture/observer.py"],
+            }
             services["probe"] = {
                 **common,
                 "entrypoint": ["python", "-c", "import time; time.sleep(600)"],
@@ -313,6 +424,7 @@ class AntibotRuntimeTests(unittest.TestCase):
             self.compose_file.chmod(0o600)
             try:
                 self.compose("up", "--detach", "--wait", timeout=90)
+                self.check_browser_assets()
                 outcome = json.loads(
                     self.compose(
                         "exec",
