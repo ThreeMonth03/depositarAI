@@ -246,6 +246,7 @@ _CATALOG_RUNTIME_CODES = frozenset(
         "catalog_prebuilt_images_differ_from_runtime",
         "catalog_prebuilt_images_differ_from_stage",
         "catalog_query_authority_changed",
+        "catalog_query_authority_deadline_exceeded",
         "catalog_query_complete_evidence_missing",
         "catalog_query_history_invalid_or_full",
         "catalog_query_identity_changed",

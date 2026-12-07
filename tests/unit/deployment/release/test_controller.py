@@ -247,6 +247,9 @@ class PrivateReleaseTests(unittest.TestCase):
         mock.patch.object(
             release.query, "verify_authority", side_effect=self.query
         ).start()
+        self.live_access = mock.patch.object(
+            release.query, "verify_live_access"
+        ).start()
         fixture = self
 
         class Host(release._Host):
@@ -310,8 +313,9 @@ class PrivateReleaseTests(unittest.TestCase):
             return {"f" * 64}, set()
         return set(), set()
 
-    def query(self, context, *, observe_runtime):
+    def query(self, context, *, observe_runtime, deadline):
         self.queries += 1
+        self.assertGreater(deadline, release.time.monotonic())
         observe_runtime()
         if self.query_fail_after_start and self.docker.started:
             raise ValueError("PRIVATE_SENTINEL changed query privileges")
@@ -388,19 +392,34 @@ class PrivateReleaseTests(unittest.TestCase):
 
     def test_start_beside_a_routed_release_loads_it_as_the_peer(self):
         pointer = self.route()
-        routed, hosts, checks = SimpleNamespace(catalog=None), [], []
+        peer_context = {"fixture": "routed catalog"}
+        peer_authority = {"fixture": "routed query authority"}
+        routed = SimpleNamespace(
+            catalog=SimpleNamespace(
+                context=peer_context, authority=peer_authority
+            )
+        )
+        hosts, checks = [], []
+
+        def query(context, *, observe_runtime, deadline):
+            if context is peer_context:
+                return peer_authority
+            return self.query(
+                context, observe_runtime=observe_runtime, deadline=deadline
+            )
 
         class Recording(release._Host):
             def __init__(self, *args, **kwargs):
                 super().__init__(*args, **kwargs)
                 hosts.append(self)
 
-            def verify_peer_authority(self):
+            def verify_peer_authority(self, **options):
                 checks.append(self)
-                return super().verify_peer_authority()
+                return super().verify_peer_authority(**options)
 
         with (
             mock.patch.object(release, "_Host", Recording),
+            mock.patch.object(release.query, "verify_authority", query),
             mock.patch.object(
                 release.release_peer, "load", return_value=routed
             ) as load,
@@ -415,7 +434,11 @@ class PrivateReleaseTests(unittest.TestCase):
         self.assertTrue(all(host.peer is routed for host in hosts))
         # A peer on another catalog is loaded with it and checked live.
         self.assertTrue(callable(load.call_args.kwargs["catalogs"]))
-        self.assertTrue(checks)
+        self.assertEqual([hosts[0], hosts[0]], checks)
+        self.assertEqual(
+            [peer_context, self.context],
+            [call.args[0] for call in self.live_access.call_args_list],
+        )
         with locked_state(self.config) as store:
             self.assertEqual(store.read("active.json"), pointer)
 
@@ -451,6 +474,166 @@ class PrivateReleaseTests(unittest.TestCase):
                 self.invoke()
         self.assertFalse(self.docker.started)
         self.assertFalse(self.slot().exists())
+
+    def check_peer_query_permission_drift(self, *, after_acceptance):
+        pointer = self.route()
+        peer_context = {"fixture": "routed catalog"}
+        peer_authority = {"fixture": "routed query authority"}
+        peer = SimpleNamespace(
+            catalog=SimpleNamespace(
+                context=peer_context, authority=peer_authority
+            )
+        )
+
+        def query(context, *, observe_runtime, deadline):
+            if context is not peer_context:
+                return self.query(
+                    context, observe_runtime=observe_runtime, deadline=deadline
+                )
+            if not after_acceptance or self.probe.called:
+                raise release.query.RuntimeError(
+                    "catalog_query_permissions_or_projection_changed"
+                )
+            return peer_authority
+
+        with (
+            mock.patch.object(release.release_peer, "load", return_value=peer),
+            mock.patch.object(release.query, "verify_authority", query),
+            self.assertRaisesRegex(
+                release.ReleaseError, "^release_verification_failed$"
+            ),
+        ):
+            self.invoke()
+        self.assertEqual(self.docker.started, after_acceptance)
+        self.assertEqual(self.probe.called, after_acceptance)
+        self.assertFalse((self.slot() / "complete.json").exists())
+        self.assertFalse(
+            (self.config.state_root / "release-candidate.json").exists()
+        )
+        with locked_state(self.config) as store:
+            self.assertEqual(store.read("active.json"), pointer)
+
+    def test_routed_catalog_query_permission_drift_blocks_beside_start(self):
+        self.check_peer_query_permission_drift(after_acceptance=False)
+        self.assertFalse(self.slot().exists())
+
+    def test_routed_catalog_query_permission_drift_blocks_beside_completion(
+        self,
+    ):
+        self.check_peer_query_permission_drift(after_acceptance=True)
+        self.assertTrue((self.slot() / "lease.json").is_file())
+
+    def test_b_permissions_changed_during_a_scan_block_completion(self):
+        pointer = self.route()
+        a = SimpleNamespace(
+            context={"fixture": "A"}, authority={"fixture": "A authority"}
+        )
+        checks = []
+        deadlines = []
+        locks = set()
+        b_drifted = False
+
+        @contextmanager
+        def lock(context):
+            key = id(context)
+            locks.add(key)
+            try:
+                yield
+            finally:
+                locks.remove(key)
+
+        def load(*args, catalogs, **kwargs):
+            return SimpleNamespace(catalog=catalogs(a.authority))
+
+        def catalog(_config, stack, _docker, _own, _lease):
+            stack.enter_context(release.execution.operation_lock(a.context))
+            return a
+
+        def full(context, *, observe_runtime, deadline):
+            nonlocal b_drifted
+            deadlines.append(deadline)
+            if context is a.context:
+                checks.append("A full")
+                b_drifted = self.probe.called
+                return a.authority
+            checks.append("B full")
+            return self.query(
+                context, observe_runtime=observe_runtime, deadline=deadline
+            )
+
+        def short(context, _authority, _snapshot, *, deadline):
+            deadlines.append(deadline)
+            self.assertEqual({id(a.context), id(self.context)}, locks)
+            checks.append("A short" if context is a.context else "B short")
+            if context is self.context and b_drifted:
+                raise release.query.RuntimeError("fixture_permissions_changed")
+
+        self.live_access.side_effect = short
+        with (
+            mock.patch.object(release.execution, "operation_lock", lock),
+            mock.patch.object(release.release_peer, "_catalog", catalog),
+            mock.patch.object(release.release_peer, "load", load),
+            mock.patch.object(release.query, "verify_authority", full),
+            self.assertRaisesRegex(
+                release.ReleaseError, "^release_verification_failed$"
+            ),
+        ):
+            self.invoke()
+        self.assertEqual(
+            ["B full", "A full", "B full", "A full", "A short", "B short"],
+            checks,
+        )
+        self.assertEqual(1, len(set(deadlines)))
+        self.assertTrue((self.slot() / "lease.json").is_file())
+        self.assertFalse((self.slot() / "complete.json").exists())
+        with locked_state(self.config) as store:
+            self.assertEqual(pointer, store.read("active.json"))
+
+    def test_low_remaining_time_refuses_before_release_state_changes(self):
+        pointer = self.route()
+        now = 100
+        deadline = now + release.runtime_docker.TOTAL_SECONDS
+        a = SimpleNamespace(
+            context={"fixture": "A"}, authority={"fixture": "A authority"}
+        )
+        checked = []
+
+        def query(context, *, observe_runtime, deadline):
+            nonlocal now
+            checked.append(deadline)
+            if context is exhausted_by:
+                now = deadline - 1
+            if context is a.context:
+                return a.authority
+            observe_runtime()
+            return self.authority
+
+        for count, exhausted_by in enumerate((self.context, a.context), 1):
+            now = 100
+            checked.clear()
+            with (
+                self.subTest(catalog=exhausted_by),
+                mock.patch.object(
+                    release, "time", SimpleNamespace(monotonic=lambda: now)
+                ),
+                mock.patch.object(
+                    release.release_peer,
+                    "load",
+                    return_value=SimpleNamespace(catalog=a),
+                ),
+                mock.patch.object(release.query, "verify_authority", query),
+                self.assertRaisesRegex(
+                    release.ReleaseError, "^release_operation_deadline$"
+                ),
+            ):
+                self.invoke()
+            self.assertEqual([deadline] * count, checked)
+        self.assertFalse(self.docker.started)
+        self.assertFalse((self.config.state_root / "releases").exists())
+        self.session_store.assert_not_called()
+        self.probe.assert_not_called()
+        with locked_state(self.config) as store:
+            self.assertEqual(pointer, store.read("active.json"))
 
     def test_another_releases_standby_binding_blocks_a_third_release(self):
         self.route()
@@ -892,6 +1075,45 @@ class PrivateReleaseTests(unittest.TestCase):
             self.invoke()
         self.assertTrue(self.docker.started)
         self.assertFalse((self.slot() / "complete.json").exists())
+
+    def test_operation_deadline_blocks_release_completion(self):
+        clock = SimpleNamespace(monotonic=lambda: 100)
+
+        def accept(*args, **kwargs):
+            clock.monotonic = (
+                lambda: 100 + release.runtime_docker.TOTAL_SECONDS
+            )
+            return self.acceptance
+
+        self.probe.side_effect = accept
+        with (
+            mock.patch.object(release, "time", clock),
+            self.assertRaisesRegex(
+                release.ReleaseError, "^release_operation_deadline$"
+            ),
+        ):
+            self.invoke()
+        self.assertTrue((self.slot() / "lease.json").is_file())
+        self.assertFalse((self.slot() / "complete.json").exists())
+        self.assertFalse(
+            (self.config.state_root / "release-candidate.json").exists()
+        )
+
+    def test_release_retention_limit_refuses_before_creating_another_slot(
+        self,
+    ):
+        parent = self.slot().parent
+        parent.mkdir(mode=0o700)
+        for number in range(release.inference.MAX_SLOTS):
+            (parent / f"release-{number:012x}-{'0' * 12}").mkdir(mode=0o700)
+        prior = set(parent.iterdir())
+        with self.assertRaisesRegex(
+            release.ReleaseError, "^release_retention_limit$"
+        ):
+            self.invoke()
+        self.assertEqual(set(parent.iterdir()), prior)
+        self.assertFalse(self.docker.started)
+        self.probe.assert_not_called()
 
     def test_final_observation_query_authority_drift_blocks_publication(
         self,

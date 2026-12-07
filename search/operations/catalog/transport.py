@@ -209,6 +209,7 @@ class OpenSearchClient:
         *,
         clock=time.monotonic,
         budget_seconds=TOTAL_SECONDS,
+        deadline=None,
     ):
         self._peer = _peer(peer)
         if (
@@ -219,6 +220,11 @@ class OpenSearchClient:
             or type(budget_seconds) not in {int, float}
             or not math.isfinite(budget_seconds)
             or not 0 < budget_seconds <= TOTAL_SECONDS
+            or deadline is not None
+            and (
+                type(deadline) not in {int, float}
+                or not math.isfinite(deadline)
+            )
         ):
             raise TransportError("catalog_transport_configuration_invalid")
         try:
@@ -236,6 +242,9 @@ class OpenSearchClient:
             raise TransportError("catalog_transport_clock_invalid")
         self._last_tick = self._started
         self._deadline = self._started + budget_seconds
+        if deadline is not None:
+            self._deadline = min(self._deadline, deadline)
+            self._remaining()
 
     def _remaining(self):
         tick = self._clock()

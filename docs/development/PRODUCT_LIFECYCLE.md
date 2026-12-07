@@ -552,7 +552,7 @@ catalog 後，各項保護如下：
 |---|---|---|
 | 每個 catalog 的 client | catalog 網路上剛好兩個 core 與兩個 API | 每個 catalog 網路上剛好兩個 core 與自己 release 的 API；新 release 啟動前它的 catalog 沒有 client。第三個 client，或 API 連到另一個 catalog，都會拒絕 |
 | 舊 release 的 catalog | 與新 release 相同 | 從舊 slot 自己封存的 plan 載入，以這個 checkout 重新驗證（catalog 產生來源須相容，否則 `release_peer_catalog_unverified`，改用停機順序），並持有它的 catalog lock；每次快照核對 core 容器、映像、啟動命令、儲存掛載，以及查詢權限與映像紀錄，runtime 須等於查詢權限封存的 |
-| 查詢權限 | 即時檢查共用 catalog 的索引、投影、權限與密碼 | `start-release`、`prepare-gateway` 與切換開始前，對兩個 catalog 各做一次同樣的即時檢查 |
+| 查詢權限 | 即時檢查共用 catalog 的索引、投影、權限與密碼 | `start-release` 啟動前和驗收後都完整查核兩個 catalog，並在發出收據前持有兩邊 catalog lock 再檢查即時權限。`prepare-gateway` 與切換前也會核對兩個 catalog |
 | 推論服務 | 兩個 API 一起核對 | 不變 |
 | 舊 release 與 gateway | 須等於啟用時的 proof | 不變；新版本以舊 catalog 的 plan 產生舊 release 的設定來比對 |
 | 回退 | 同一個 catalog | `switch-gateway` 從待命 release 的 lease 找到它自己的 slot，即使 `candidate.json` 已是新 bundle；`--resume`／`--abort` 依切換紀錄選要路由的 release。收據記錄該 release 的 bundle |
@@ -1268,6 +1268,7 @@ CLI 可回報以下固定 `error_code`，協助定位原 owner 拒絕的原因�
 | `release_acceptance_blocked` | 暖機、API 版本、readiness 或兩輪搜尋驗收未通過。容器可能已啟動；保留失敗 slot 與操作紀錄，先查明原因，不直接重試部分完成的啟動。 |
 | `release_acceptance_invalid` | 驗收回報的結構或識別資訊不符；核對 operator 與應用介面版本，不放寬欄位檢查或補寫成功收據。 |
 | `release_acceptance_probe_failed` | 容器內驗收程式無法執行，或其回報未通過結構驗證；核對映像是否包含驗收相依模組，保留失敗 slot，不補寫成功收據。 |
+| `release_operation_deadline` | Release 的剩餘期限不足以啟動新 slot，或查核未能在操作期限內完成。兩邊 catalog 的 OpenSearch 查核共用此期限。啟動途中超時時，依部分啟動的復原流程處理。 |
 | `release_verification_failed` | Release 流程中某個元件拒絕了目前狀態，但沒有自己的 release 碼；先看 `cause_code`（例如 GPU ownership、runtime 或驗收碼），保留失敗 slot。 |
 | `release_peer_*` | 在路由中的舊 release 旁邊啟動被拒絕：舊 release、gateway 或其紀錄與啟用時不符（`records_invalid`、`runtime_changed`、`image_changed`、`gateway_changed`），舊 release 的 catalog 無法從它封存的 plan 驗證或與其查詢權限紀錄不符（`catalog_unverified`、`catalog_changed`），兩者在同一個 catalog slot 卻記錄不同的 catalog（`catalog_not_shared`），兩者不共用推論服務（`inference_not_shared`），新版本產生 release 或 gateway 設定的方式與舊版本不同（`profile_incompatible`：新版本無法用自己的規則核對舊版本），或 `active.json` 改變或格式不支援。另一個 release 仍在 `gateway-standby/` 待命時回報 `standby_recorded`，切換紀錄存在時回報 `switch_open`。新版本自己或第三個 client 的問題保留各自的錯誤碼。不修改舊 release 來配合；共用條件不成立時改用停機更新順序。 |
 | `release_runtime_*` | 執行中的 release 容器、網路、映像或掛載與計畫不符，名稱指出哪一項；核對實際容器與 compose 計畫，不修改容器來符合。 |

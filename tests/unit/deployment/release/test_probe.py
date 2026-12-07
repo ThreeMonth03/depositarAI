@@ -1217,6 +1217,16 @@ class WebControlFlowTests(unittest.TestCase):
         self.assertFalse(value["session_reset_verified"])
         self.assertEqual(value["code"], "web_probe_failed")
 
+    def test_session_quota_below_two_turns_blocks_first_search(self):
+        responses = self.responses()[:2]
+        path, status, body = responses[1]
+        responses[1] = (path, status, {**body, "max_turns": 1})
+        value, fixture = self.run_script(responses)
+        self.assertEqual(value["code"], "web_probe_failed")
+        self.assertFalse(value["two_turn_search_verified"])
+        self.assertEqual(value["turns"], [])
+        self.assertEqual(len(fixture.calls), 2)
+
     def test_trace_status_must_be_reported_and_stay_disabled(self):
         for bad in ({**TRACE_OFF, "enabled": True}, None):
             with self.subTest(stage="session", bad=bad):
