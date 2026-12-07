@@ -846,11 +846,12 @@ def _activation_outcome(error, command):
     changed = error.__dict__["active_changed"]
     if changed is not True and changed is not None:
         return None
+    performed = False if command == "stop-gateway" else changed
     return {
         "status": "recovery_required",
         "error_code": "product_activation_outcome_unconfirmed",
         "active_changed": changed,
-        "activation_performed": changed,
+        "activation_performed": performed,
         "runtime_verified": False,
         "confers_runtime_authority": False,
     }

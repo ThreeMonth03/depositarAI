@@ -663,10 +663,17 @@ def _change_model_marker(store, saved, record, was_legacy, *, rollback):
 
 @contextmanager
 def operation(
-    store: StateStore, name: str, revision: str, *, record_failure=None
+    store: StateStore,
+    name: str,
+    revision: str,
+    *,
+    on_started=None,
+    record_failure=None,
 ):
     """Leave a started receipt on SIGKILL; failures never become success
     receipts.
+
+    If supplied, call on_started with the receipt filename before yielding.
     """
     _admit_operation(store, name, resume_revision=revision)
     operation_id = uuid.uuid4().hex
@@ -684,6 +691,8 @@ def operation(
     store.write(receipt, value)
     outcome = {}
     try:
+        if on_started is not None:
+            on_started(receipt)
         yield outcome
     except Exception as error:
         if tracks_route and store._activation_changed is not False:

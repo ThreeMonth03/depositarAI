@@ -392,6 +392,7 @@ def stop_gateway(config, store, *, docker_runner=None):
         "schema_version": 1,
         "status": "gateway_stopped",
         "active_changed": "active.json" in names,
+        "activation_performed": False,
         "retired": retired,
         "removed": removed,
     }

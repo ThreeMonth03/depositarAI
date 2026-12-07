@@ -4,6 +4,7 @@ from contextlib import ExitStack, contextmanager
 from datetime import datetime
 import os
 from pathlib import Path
+import re
 import subprocess
 import time
 from types import SimpleNamespace
@@ -21,6 +22,7 @@ from search.operations.deployment import (
     teardown,
 )
 from search.operations.deployment.gateway import activation, bindings
+from search.operations.deployment.gateway import runtime as gateway_runtime
 from search.operations.deployment.images import build as image_build
 from search.operations.deployment.public_entry import preflight as public_entry
 from search.operations.deployment.release import controller, peer
@@ -364,8 +366,17 @@ def _retiring_bridges(
     entry = public_entry.compatible_running_entry(docker.call, native)
     if entry is not None and not detach_public:
         raise CutoverError("update_preflight_public_entry_attached")
+    # Activation attests the routed release alongside the gateway.
+    role = gateway_runtime.ROLE
+    gateway_proof = dict(
+        proof, container_ids={role: proof["container_ids"][role]}
+    )
     gateway_ids, bridges = _removal(
-        docker, gateway, proof, 1, () if entry is None else (entry,)
+        docker,
+        gateway,
+        gateway_proof,
+        1,
+        () if entry is None else (entry,),
     )
     release_ids = []
     for item in releases:
@@ -516,23 +527,16 @@ def update(
     store,
     revision,
     checks,
-    plan,
+    context,
     current,
     *,
     stack,
+    lock,
     runtime,
     detach_public,
     expected,
 ):
-    """Prepare a target and retain its catalog lock through the stop."""
-    with checks.checking("site_lock"):
-        _site_records(store)
-    with checks.checking("configuration"):
-        context = plan()
-    with checks.checking("site_lock"):
-        lock = stack.enter_context(
-            execution.operation_lock(context, recheck=True)
-        )
+    """Check a target while the caller holds its catalog lock."""
     with checks.checking("configuration"):
         target = _update_target(
             config, store, revision, context, current, stack, runtime
@@ -702,11 +706,17 @@ def _write_outcome(store, report, changed):
 def track_stop(store):
     """Consume the preflight and record the opening of the outage."""
     report = require_update(store)
-    report["cutover_status"] = "stopping"
-    store.write(UPDATE_RECEIPT, report, replace=True)
+
+    def record_intent(receipt):
+        intent = dict(report, cutover_status="stopping", stop_receipt=receipt)
+        store.write(UPDATE_RECEIPT, intent, replace=True)
+        report.update(intent)
+
     try:
-        yield
+        yield record_intent
     except CHECK_ERRORS as error:
+        if report.get("cutover_status") != "stopping":
+            raise
         _recovery(report, "stop-gateway", error)
         changed = store._activation_changed
         report.update(
@@ -774,18 +784,7 @@ def restore_catalog(store):
     """Reselect the previous sealed catalog while the product is offline."""
     with _recovery_catalog_check():
         report = store.read(UPDATE_RECEIPT)
-        if report.get("cutover_status") not in {
-            "site_offline",
-            "recovery_required",
-            "recovering",
-        } or set(os.listdir(store.fd)) & {
-            "active.json",
-            bindings.ROUTED,
-            bindings.STANDBY,
-            bindings.JOURNAL,
-        }:
-            raise ValueError("update_recovery_requires_offline_state")
-        _site_records(store)
+        _verify_offline(store, report)
         plan = peer.sealed_plan(
             store.fd,
             {
@@ -808,6 +807,35 @@ def restore_catalog(store):
         "status": "previous_catalog_selected",
         "active_changed": False,
     }
+
+
+def _verify_offline(store, report):
+    _site_records(store)
+    if set(os.listdir(store.fd)) & {
+        "active.json",
+        bindings.ROUTED,
+        bindings.STANDBY,
+        bindings.JOURNAL,
+    }:
+        raise ValueError("update_recovery_requires_offline_state")
+    status = report.get("cutover_status")
+    if status == "stopping":
+        # The operation receipt commits before the cutover outcome does.
+        name = report.get("stop_receipt")
+        if type(name) is not str or not re.fullmatch(
+            r"op-[0-9a-f]{32}\.json", name
+        ):
+            raise ValueError("update_recovery_stop_unverified")
+        receipt = store.read(name)
+        if (
+            receipt["operation"] != "stop-gateway"
+            or receipt["status"] != "staged"
+            or receipt["active_changed"] is not True
+        ):
+            raise ValueError("update_recovery_stop_unverified")
+        report["active_changed"] = True
+    elif status not in {"site_offline", "recovery_required", "recovering"}:
+        raise ValueError("update_recovery_requires_offline_state")
 
 
 @contextmanager

@@ -731,7 +731,9 @@ $cli retire-images
 2. 若已遷移模型 marker，先以原設定回復 marker。網站處於停機狀態時，
    以支援預檢的工具執行
    `restore-update-catalog`，重選預檢時封存的舊 catalog。這個指令只改寫啟動所用
-   的候選指標。若要恢復 NFS 推論，先停止已無 release 或候選使用的目標 volume
+   的候選指標並記錄回復狀態。若更新收據停留在 `stopping`，指令會核對本次
+   gateway 停止的完成收據與離線狀態，再接續回復。
+   若要恢復 NFS 推論，先停止已無 release 或候選使用的目標 volume
    catalog。
 3. 在支援預檢的工具使用舊產品設定與 `--target-source`，依序執行 `build-images`、`start-inference`、
    `start-release`、`prepare-gateway`、`activate-gateway`。先驗證 loopback

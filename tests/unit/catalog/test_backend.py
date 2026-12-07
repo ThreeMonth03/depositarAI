@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import ast
+from contextlib import ExitStack
 from dataclasses import replace
 import hashlib
 import json
@@ -12,13 +13,23 @@ from pathlib import Path
 import re
 import subprocess
 import tempfile
+import time
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 from search.catalog.build import builder
 from search.catalog.errors import CatalogError
-from search.operations.catalog import backend, commands
-from search.operations.config import GPUConfig, ProductConfig
+from search.operations import lifecycle, model_volume
+from search.operations.catalog import backend, commands, execution
+from search.operations.config import (
+    GPUConfig,
+    ModelDigests,
+    ProductConfig,
+    model_volume_name,
+)
+from search.operations.deployment import cutover
+from search.operations.state import locked_state
 from tests.test_validate_catalog_compose import (
     CATALOG_ROOT,
     RUNTIME_GID,
@@ -411,6 +422,56 @@ class CatalogBackendTests(unittest.TestCase):
         staged.write_bytes(staged.read_bytes() + b"# unsealed\n")
         with self.assertRaisesRegex(commands.BackendError, "source changed"):
             self.load_prepared()
+
+    def test_update_context_probes_and_removes_helper_under_catalog_lock(self):
+        digests = ModelDigests(*(["1" * 64] * 3))
+        self.config = replace(
+            self.config,
+            model_volume=model_volume_name(digests),
+            model_digests=digests,
+        )
+        with locked_state(self.config, create=True, inspect_models=False):
+            pass
+        with patch.object(model_volume, "admit", return_value={}):
+            plan = self.prepare()
+        catalog = {"data": Path(plan["data_root"])}
+        runner = SimpleNamespace(
+            repo=ROOT, catalog=self.runner, deadline=time.monotonic() + 60
+        )
+        checks = cutover._Checks({"checks": {}}, preserve=True)
+        calls = []
+
+        def docker(argv, _deadline):
+            with self.assertRaises(BlockingIOError):
+                with execution.operation_lock(catalog):
+                    self.fail("catalog probe ran without its lock")
+            calls.append(argv)
+            result = b'{"status":"verified"}' if argv[0] == "start" else b""
+            return subprocess.CompletedProcess(argv, 0, result, b"")
+
+        with (
+            locked_state(self.config, inspect_models=False) as store,
+            ExitStack() as stack,
+            patch.object(lifecycle, "_candidate", return_value=plan),
+            patch.object(
+                execution, "require_clean_revision", return_value=REVISION
+            ),
+            patch.object(
+                model_volume, "_inspect", return_value={"CreatedAt": "fixture"}
+            ),
+            patch.object(model_volume, "_call", side_effect=docker),
+        ):
+            store.write("index-candidate.json", plan)
+            context, verify_lock = lifecycle._checked_update_context(
+                self.config, store, REVISION, runner, checks, stack
+            )
+            self.assertEqual(plan, context["plan"])
+            verify_lock()
+        create, start, remove = calls
+        self.assertIn("NVIDIA_VISIBLE_DEVICES=void", create)
+        self.assertEqual("embedding-pins", create[-2])
+        self.assertEqual(["start", "--attach", create[2]], start)
+        self.assertEqual(["container", "rm", "--force", create[2]], remove)
 
     def test_readonly_load_cannot_reuse_a_quarantined_slot(self):
         self.fail_bootstrap = True

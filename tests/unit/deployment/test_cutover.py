@@ -2,6 +2,7 @@
 
 from contextlib import ExitStack
 from dataclasses import replace
+import hashlib
 import os
 from pathlib import Path
 import tempfile
@@ -14,12 +15,16 @@ from search.operations import state
 from search.operations.deployment import cutover, inference, teardown
 from search.operations.deployment.runtime_docker import InferenceError
 from search.operations.config import ModelDigests, model_volume_name
+from search.operations.shared import private_io
 from search.operations.state import (
     ActivationOutcomeError,
     StateStore,
     locked_state,
 )
 from tests.unit.deployment.gpu import fixtures
+from tests.unit.deployment.release.test_host import routed_release
+from tests.unit.deployment.release.test_peer import write as write_record
+from tests.unit.deployment.test_teardown import FakeDocker
 
 
 REVISION = "a" * 40
@@ -85,10 +90,14 @@ class CutoverTests(unittest.TestCase):
         self.pids = {
             row["Id"]: f"PID\n{row['State']['Pid']}" for row in self.gpu_rows
         }
-        catalog_data = self.root / "catalog-data"
+        catalog_data = (
+            self.config.state_root
+            / "catalogs"
+            / CATALOG.removeprefix("depositar-ai-catalog-")
+            / "data"
+        )
         catalog_state = catalog_data / "state"
-        catalog_data.mkdir(mode=0o700)
-        catalog_state.mkdir(mode=0o700)
+        catalog_state.mkdir(mode=0o700, parents=True)
         self.catalog_lock = catalog_state / "operations.lock"
         self.catalog_lock.touch(mode=0o600)
         self.context = {"plan": {}, "compose": {}, "data": catalog_data}
@@ -97,19 +106,25 @@ class CutoverTests(unittest.TestCase):
             "compose.json": {"x-depositar-plan": {}},
             "complete.json": {},
         }
-        plans = {
+        self.plans = {
             "inference": {"name": "depositar-ai-" + NEW_SLOT},
             "release": {"name": TARGET_RELEASE},
         }
         self.catalog_verify = cutover.cutover_catalog.verify
+        self.retiring_bridges = cutover._retiring_bridges
+        self.recorded_releases = cutover._recorded_releases
         for owner, name, value in (
             (lifecycle, "revision", REVISION),
             (lifecycle, "_candidate", {}),
-            (lifecycle, "_index_plan", {}),
+            (
+                lifecycle,
+                "_index_plan",
+                {"project": CATALOG, "data_root": str(catalog_data)},
+            ),
             (cutover.execution, "load_context", self.context),
             (cutover.peer, "sealed_plan", self.plan),
             (cutover, "_recorded_releases", [release]),
-            (cutover, "_target", (SimpleNamespace(catalog={}), plans)),
+            (cutover, "_target", (SimpleNamespace(catalog={}), self.plans)),
             (cutover, "_image_checks", {}),
             (cutover.cutover_catalog, "verify", None),
             (cutover, "_retiring_bridges", ()),
@@ -183,6 +198,93 @@ class CutoverTests(unittest.TestCase):
             {"code": "inference_gpu_ownership_blocked", "status": "blocked"},
             receipt["checks"]["gpu_ownership"],
         )
+
+    def _seal_routed_release(self, peer):
+        digest = cutover.execution.digest_record
+        route = b"server { listen 8080; }\n"
+        prepared = {"status": "gateway_prepared"}
+        activation = {
+            "status": "gateway_active",
+            "revision": peer.lease["revision"],
+            "release_project": peer.project,
+            "prepared_sha256": digest(prepared),
+            "route_sha256": hashlib.sha256(route).hexdigest(),
+            "proof": peer.routed_proof,
+        }
+        release = {
+            "project": peer.project,
+            "revision": peer.lease["revision"],
+            "compose_sha256": digest(peer.compose),
+            "lease_sha256": digest(peer.lease),
+        }
+        slot = peer.project.removeprefix("depositar-ai-")
+        with locked_state(self.config) as store:
+            for name, value in {
+                f"releases/{slot}/started.json": release,
+                f"releases/{slot}/complete.json": {
+                    **release,
+                    **peer.release_proof,
+                    "status": "private_release_running",
+                },
+                f"releases/{slot}/compose.json": peer.compose,
+                f"releases/{slot}/lease.json": peer.lease,
+                "gateway/intent.json": {"release_project": peer.project},
+                "gateway/prepared.json": prepared,
+                "gateway/compose.json": peer.gateway_compose,
+                "gateway/activation/complete.json": activation,
+            }.items():
+                write_record(store.fd, name, value)
+            with ExitStack() as files:
+                parent = private_io.open_child_directory(store.fd, "gateway")
+                files.callback(os.close, parent)
+                routes = private_io.open_child_directory(
+                    parent, "routes", create=True
+                )
+                files.callback(os.close, routes)
+                private_io.write_file(
+                    routes, "active.conf", route, max_bytes=16384
+                )
+            self.pointer.update(
+                revision=peer.lease["revision"],
+                release_project=peer.project,
+                bundle_id=peer.lease["bundle_id"],
+                manifest_sha256=peer.lease["manifest_sha256"],
+                activation_complete_sha256=digest(activation),
+            )
+            store.write("active.json", self.pointer, replace=True)
+
+    def test_preflight_accepts_single_gateway_with_routed_release_proof(self):
+        peer, rows, networks = routed_release()
+        self._seal_routed_release(peer)
+        self.plans["inference"]["name"] = "depositar-ai-" + OLD_SLOT
+        docker = FakeDocker()
+        docker.networks = {row["Name"]: row for row in networks}
+        docker.containers = {
+            row["Id"]: {
+                "project": row["Config"]["Labels"][
+                    "com.docker.compose.project"
+                ],
+                "networks": set(row["NetworkSettings"]["Networks"]),
+                "status": "running",
+            }
+            for row in rows
+        }
+        with (
+            patch.object(cutover, "_retiring_bridges", self.retiring_bridges),
+            patch.object(
+                cutover, "_recorded_releases", self.recorded_releases
+            ),
+        ):
+            report = self.preflight(docker_runner=docker)
+            self.assertEqual("passed", report["status"])
+            self.assertEqual("passed", report["checks"]["networks"]["status"])
+            del docker.containers[peer.release_proof["container_ids"]["web"]]
+            with self.assertRaisesRegex(
+                cutover.CutoverError, "^update_preflight_networks$"
+            ):
+                self.preflight(docker_runner=docker)
+        self.stop_gateway.assert_not_called()
+        self.assertEqual(self.pointer, self.read("active.json"))
 
     def test_late_gpu_conflict_records_recovery_and_reselects_prior_catalog(
         self,
@@ -544,31 +646,80 @@ class CutoverTests(unittest.TestCase):
                     receipt["recovery"]["steps"][3],
                 )
 
-    def test_cutover_receipt_failure_keeps_gateway_outcome(self):
-        self.preflight()
+    @staticmethod
+    def fail_outcome_write(status):
         original = StateStore.write
 
         def write(store, name, value, **options):
-            if name == cutover.UPDATE_RECEIPT and value.get(
-                "cutover_status"
-            ) in {"site_offline", "complete"}:
+            if (
+                name == cutover.UPDATE_RECEIPT
+                and value.get("cutover_status") == status
+            ):
                 raise OSError("receipt storage failure")
             return original(store, name, value, **options)
 
+        return patch.object(StateStore, "write", write)
+
+    def _stop_with_failed_outcome_write(self):
+        self.preflight()
         with (
-            patch.object(StateStore, "write", write),
+            self.fail_outcome_write("site_offline"),
             self.assertRaises(ActivationOutcomeError) as stopped,
         ):
             self.planned_stop()
-        report = cli._failure_report(stopped.exception, "stop-gateway")
+        return cli._failure_report(stopped.exception, "stop-gateway")
+
+    def test_failed_stop_outcome_write_can_resume_from_stopping_receipt(self):
+        report = self._stop_with_failed_outcome_write()
         self.assertIs(report["active_changed"], True)
+        self.assertIs(report["activation_performed"], False)
         self.assertEqual("recovery_required", report["status"])
+        self.assertEqual(
+            "stopping", self.read(cutover.UPDATE_RECEIPT)["cutover_status"]
+        )
+        with patch.object(
+            cutover.CatalogBundle,
+            "load",
+            return_value=SimpleNamespace(bundle_id="1" * 64, documents=[{}]),
+        ):
+            result = lifecycle.restore_update_catalog(self.config)
+        self.assertEqual("previous_catalog_selected", result["status"])
+        self.assertEqual(self.plan, self.read("index-candidate.json"))
+        recovering = self.read(cutover.UPDATE_RECEIPT)
+        self.assertEqual("recovering", recovering["cutover_status"])
+        self.assertIs(recovering["active_changed"], True)
+
+    def test_stopping_recovery_requires_offline_state_and_the_matching_stop(
+        self,
+    ):
         with locked_state(self.config) as store:
-            receipt = store.read(cutover.UPDATE_RECEIPT)
-            receipt["cutover_status"] = "site_offline"
-            store.write(cutover.UPDATE_RECEIPT, receipt, replace=True)
+            with state.operation(store, "stop-gateway", REVISION) as previous:
+                previous["active_changed"] = True
+        self._stop_with_failed_outcome_write()
+        with locked_state(self.config) as store:
+            store.write("active.json", self.pointer)
+        with patch.object(cutover.CatalogBundle, "load") as bundle:
+            with self.assertRaisesRegex(
+                cutover.CutoverError, "^update_recovery_catalog_unverified$"
+            ):
+                lifecycle.restore_update_catalog(self.config)
+            with locked_state(self.config) as store:
+                receipt = store.read(cutover.UPDATE_RECEIPT)
+                os.unlink("active.json", dir_fd=store.fd)
+                os.unlink(receipt["stop_receipt"], dir_fd=store.fd)
+            with self.assertRaisesRegex(
+                cutover.CutoverError, "^update_recovery_catalog_unverified$"
+            ):
+                lifecycle.restore_update_catalog(self.config)
+            bundle.assert_not_called()
+        self.assertEqual({}, self.read("index-candidate.json"))
+
+    def test_failed_activation_outcome_write_reports_the_pointer_change(self):
+        self.preflight()
+        self.planned_stop()
+        with locked_state(self.config) as store:
             with (
-                patch.object(StateStore, "write", write),
+                self.fail_outcome_write("complete"),
                 self.assertRaises(ActivationOutcomeError) as activated,
                 cutover.track_step(
                     store, "activate-gateway", revision=REVISION
@@ -577,6 +728,7 @@ class CutoverTests(unittest.TestCase):
                 store.write("active.json", self.pointer)
         report = cli._failure_report(activated.exception, "activate-gateway")
         self.assertIs(report["active_changed"], True)
+        self.assertIs(report["activation_performed"], True)
 
     def test_emergency_stop_bypasses_preflight(self):
         lifecycle.stop_gateway(self.config)

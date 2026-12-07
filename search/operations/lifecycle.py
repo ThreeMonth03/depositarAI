@@ -1850,8 +1850,9 @@ def _cutover_remaining(deadline):
     return remaining
 
 
-def _checked_update_context(config, store, revision, runtime):
+def _checked_update_context(config, store, revision, runtime, checks, stack):
     from search.operations.catalog import commands, execution
+    from search.operations.deployment import cutover_catalog
 
     runner = runtime.catalog or commands.default_runner(runtime.repo)
 
@@ -1860,13 +1861,18 @@ def _checked_update_context(config, store, revision, runtime):
             argv, timeout=min(timeout, _cutover_remaining(runtime.deadline))
         )
 
-    candidate = _candidate(store)
-    plan = _index_plan(
-        store, candidate, revision, repo_root=runtime.repo, runner=bounded
-    )
-    return execution.load_context(
-        config, plan, repo_root=runtime.repo, runner=bounded
-    )
+    with checks.checking("configuration"):
+        candidate = _candidate(store)
+        plan = _index_plan(
+            store, candidate, revision, repo_root=runtime.repo, runner=bounded
+        )
+    with checks.checking("site_lock"):
+        lock = stack.enter_context(cutover_catalog.lock_for_plan(config, plan))
+    with checks.checking("configuration"):
+        context = execution.load_context(
+            config, plan, repo_root=runtime.repo, runner=bounded
+        )
+    return context, lock
 
 
 def _preflight_update_locked(
@@ -1881,9 +1887,15 @@ def _preflight_update_locked(
         model_volume.probe_deadline(runtime.deadline),
         cutover.preflight(store, source_revision, kind="update") as checks,
     ):
+        with checks.checking("site_lock"):
+            cutover._site_records(store)
         with checks.checking("configuration"):
             current = _recorded_inference_slot(store)
             migration = update_model_configs(store, config, target)
+        context, lock = _checked_update_context(
+            target, store, source_revision, runtime, checks, stack
+        )
+        with checks.checking("configuration"):
             if migration is not None:
                 model_integrity.verify_model_digests(
                     *migration, timeout=_cutover_remaining(runtime.deadline)
@@ -1893,11 +1905,10 @@ def _preflight_update_locked(
             store,
             source_revision,
             checks,
-            lambda: _checked_update_context(
-                target, store, source_revision, runtime
-            ),
+            context,
             current,
             stack=stack,
+            lock=lock,
             runtime=runtime,
             detach_public=detach_public,
             expected=expected,
@@ -1955,7 +1966,12 @@ def _stop_locked(
         track = nullcontext()
     else:
         track = cutover.track_step(store, name)
-    with track, operation(store, name, source_revision) as outcome:
+    with (
+        track as on_started,
+        operation(
+            store, name, source_revision, on_started=on_started
+        ) as outcome,
+    ):
         if for_update:
             store._activation_changed = None
         report = getattr(teardown, action)(config, store, **options)

@@ -6,6 +6,20 @@ from search.operations.deployment.images import build as image_build
 from search.operations.deployment.release import peer
 
 
+def lock_for_plan(config, plan):
+    """Locate the lock for the selected slot before running catalog probes."""
+    project = plan.get("project")
+    match = peer.CATALOG_PROJECT.fullmatch(
+        project if type(project) is str else ""
+    )
+    if match is None:
+        raise ValueError("catalog_plan_invalid")
+    data = config.state_root / "catalogs" / match[1] / "data"
+    if plan.get("data_root") != str(data):
+        raise ValueError("catalog_plan_invalid")
+    return execution.operation_lock({"data": data}, recheck=True)
+
+
 def _client(docker, item, catalog, network):
     lease = item["lease.json"]
     role = client_lease.SERVICE

@@ -445,6 +445,7 @@ class TeardownTests(unittest.TestCase):
             ("gateway_stopped", True),
             (report["status"], report["active_changed"]),
         )
+        self.assertIs(report["activation_performed"], False)
         self.assertEqual(1, len(report["removed"]["container_ids"]))
         gateway_id = report["removed"]["container_ids"][0]
         self.assertEqual(
