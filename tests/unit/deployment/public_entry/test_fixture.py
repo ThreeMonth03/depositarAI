@@ -95,7 +95,7 @@ class FixtureTests(unittest.TestCase):
                 {
                     "revision": "a" * 40,
                     "catalog_manifest_sha256": "b" * 64,
-                    "conversation_contract_version": 14,
+                    "conversation_contract_version": 15,
                 },
             ),
         )

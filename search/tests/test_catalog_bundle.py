@@ -230,6 +230,20 @@ class CatalogBundleTests(unittest.TestCase):
             path, expected_manifest_sha256=result["manifest_sha256"]
         )
         self.assertEqual((), bundle.documents[0]["resource_context"])
+        self.assertEqual(
+            {
+                "publisher": {"Research Lab"},
+                "data_type": {"CSV"},
+                "language": {"en", "zh_TW"},
+            },
+            bundle.condition_values,
+        )
+        projected = index_filters.metadata(
+            bundle.condition_metadata[UUID_1], bundle.bundle_id
+        )
+        self.assertEqual(["Research Lab"], projected["publisher"])
+        self.assertEqual(["CSV"], projected["data_type"])
+        self.assertEqual(["en", "zh_TW"], projected["language"])
 
     def test_csv_columns_preserve_condition_metadata(
         self,

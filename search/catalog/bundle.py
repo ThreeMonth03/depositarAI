@@ -5,6 +5,7 @@ from __future__ import annotations
 import calendar
 from dataclasses import dataclass
 from datetime import date
+from functools import cached_property
 import gzip
 import hashlib
 import os
@@ -31,6 +32,7 @@ from . import formats as format_contract
 from . import resources as resource_contract
 from .policy import (
     BUNDLE_BUILDER_NAME,
+    CATALOG_FIELDS,
     CATALOG_LABEL,
     CATALOG_SEARCH_ROLE,
     CATALOG_VIRTUAL_HOST,
@@ -556,10 +558,12 @@ def _safe_text(value: Any, field: str, maximum: int) -> str:
     return value
 
 
-def _safe_string_list(value: Any, *, maximum_items: int = 256) -> List[str]:
+def _safe_string_list(
+    value: Any, *, maximum_items: int = 256, maximum_chars: int = 1024
+) -> List[str]:
     if not isinstance(value, list) or len(value) > maximum_items:
         raise BundleError("catalog document array field is invalid")
-    result = [_safe_text(item, "array", 1024) for item in value]
+    result = [_safe_text(item, "array", maximum_chars) for item in value]
     if len(result) != len(set(result)):
         raise BundleError("catalog document array contains duplicates")
     return result
@@ -1179,8 +1183,21 @@ def title_coverage(title: Any, modified: Any) -> Optional[Mapping[str, str]]:
     return MappingProxyType({"start": start, "end": end})
 
 
+def _condition_labels(corpus, field):
+    values = _safe_string_list(
+        corpus[field],
+        maximum_items=_CATALOG_ARRAY_LIMITS[field],
+        maximum_chars=_CATALOG_STRING_LIMITS["list_item"],
+    )
+    if not all(values):
+        raise BundleError("empty catalog condition label")
+    return tuple(values)
+
+
 def _condition_entry(
-    corpus: Mapping[str, Any], contexts: List[Dict[str, Any]]
+    corpus: Mapping[str, Any],
+    contexts: List[Dict[str, Any]],
+    publisher: str,
 ) -> Mapping[str, Any]:
     if not isinstance(corpus.get("temporal"), dict) or not isinstance(
         corpus.get("bbox"), dict
@@ -1191,6 +1208,9 @@ def _condition_entry(
             "temporal": MappingProxyType(dict(corpus["temporal"])),
             "bbox": MappingProxyType(dict(corpus["bbox"])),
             "resource_formats": tuple(corpus["resource_formats"]),
+            "publisher": (publisher,) if publisher else (),
+            "data_type": _condition_labels(corpus, "data_type"),
+            "language": _condition_labels(corpus, "language"),
             # Validates each resource as a mapping before names are read.
             "resource_evidence": _resource_evidence(corpus, contexts),
             "file_years": file_years(
@@ -1231,7 +1251,9 @@ def _load_documents(
         frozen = _frozen_document(document, contexts, manifest["bundle_id"])
         documents.append(frozen)
         by_url[url] = frozen
-        condition_metadata[dataset_id] = _condition_entry(corpus, contexts)
+        condition_metadata[dataset_id] = _condition_entry(
+            corpus, contexts, document["organization_title"]
+        )
         dataset_ids.add(dataset_id)
         summed_resource_count += document["resource_count"]
         dataset_id_digest.update(dataset_id.encode("ascii") + b"\n")
@@ -1250,6 +1272,20 @@ class CatalogBundle:
     documents: Tuple[Mapping[str, Any], ...]
     by_url: Mapping[str, Mapping[str, Any]]
     condition_metadata: Mapping[str, Mapping[str, Any]]
+
+    @cached_property
+    def condition_values(self) -> Mapping[str, frozenset[str]]:
+        """Exact labels drawn from the same verified records as projection."""
+        return MappingProxyType(
+            {
+                field: frozenset(
+                    value
+                    for row in self.condition_metadata.values()
+                    for value in row.get(field, ())
+                )
+                for field in CATALOG_FIELDS
+            }
+        )
 
     @property
     def expected_inventory_entries(self) -> Tuple[Tuple[str, str, str], ...]:

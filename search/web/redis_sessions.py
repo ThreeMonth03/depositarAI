@@ -22,6 +22,7 @@ from search.api.conversation.contract import (
 )
 from search.api.retrieval.schemas import RetrievalText
 from search.api.shared.schemas import StrictModel
+from search.catalog.policy import CATALOG_FIELDS
 from search.http.abuse import mark_event
 from search.serialization import strict_json
 from search.web.session_limits import (
@@ -38,6 +39,7 @@ from search.web.sessions import CommittedTurn, Session, SessionError, Sessions
 KEY_PREFIX = "depositar:session:"
 SCHEMA = 2
 CHOICE_SCHEMA = 3
+CATALOG_SCHEMA = 4
 SNAPSHOT_QUEUE = KEY_PREFIX + "snapshots"
 # A single durable allocator keeps reset and session creation ordered. Each
 # live session's generation has the same expiry as its session record.
@@ -240,10 +242,22 @@ def _restore_metadata(session, raw):
         session.condition_choices = metadata.condition_choices
 
 
+def _session_schema(state, pending_choice):
+    if any(getattr(state, field) for field in CATALOG_FIELDS):
+        return CATALOG_SCHEMA
+    if state.formats and (
+        "TIFF" in state.formats.include or "TIFF" in state.formats.exclude
+    ):
+        return CATALOG_SCHEMA
+    return CHOICE_SCHEMA if pending_choice else SCHEMA
+
+
 def _encode(session):
     value = (
         _Record(
-            schema_version=CHOICE_SCHEMA if session.pending_choice else SCHEMA,
+            schema_version=_session_schema(
+                session.state, session.pending_choice
+            ),
             owner=session.owner,
             network=session.network,
             state=session.state,
@@ -268,7 +282,7 @@ def _encode(session):
 def _decode(raw):
     try:
         record = _Record.model_validate(strict_json(raw))
-        expected = CHOICE_SCHEMA if record.pending_choice else SCHEMA
+        expected = _session_schema(record.state, record.pending_choice)
         if record.schema_version != expected:
             raise ValueError("incompatible session schema")
         value = {key: item for key, item in record if key != "schema_version"}
@@ -533,8 +547,8 @@ class RedisSessions(Sessions):
         )
         keys, args = [key, key + ":turn"], [raw, record, claim]
         if claim:
-            # Keep schema 2 readable by previous releases. The metadata
-            # follows the same lease, version check and expiry as the state.
+            # The metadata follows the same lease, version and expiry
+            # as the record.
             metadata = _encode_metadata(value)
             if len(record) + len(metadata) > MAX_SESSION_STATE_BYTES:
                 raise ValueError("session state exceeds its reserved size")

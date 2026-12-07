@@ -633,6 +633,26 @@ origin 的封存、執行中的容器及網路須相符。已支援辦公室 mTL
    該版入口設定和封存，依[公開入口恢復步驟](#restore-native-public-entry)恢復 HTTPS
    並驗收搜尋及配額。
 
+#### 更新到條件投影 v7
+
+1. 保留目前路由的 checkout、舊 catalog slot、設定與映像供回退。先用新 checkout
+   執行 `stage-catalog` 準備新 slot；若回報 `checkpoint`，執行 `build-vectors`
+   直到向量就緒，再執行 `prepare-query`。確認新 slot 回報 `query-ready`，投影為
+   `time-format-v7`。v6 slot 留給舊版使用。
+2. 使用新 slot 與同為契約 15 的 API 和 BFF，依[停機更新版本](#release-downtime-upgrade)
+   停止原路由並啟動新組合。確認 gateway 及原入口恢復，並驗收搜尋、篩選和追問。
+3. 路由與驗收成功後，才將每日 `refresh-catalog` 單元的 `WorkingDirectory` 與
+   `ExecStart` 改指已路由版本的 checkout，重新載入單元。切換未完成時保留原 checkout。
+4. 回退時依同一停機順序恢復舊版 API、BFF 和 v6 slot；確認舊路由成功後再將 refresh
+   指回舊 checkout。原 slot 及其版本材料保留至回退期結束。
+
+新 BFF 可接續 Redis session schema 2 與待選澄清使用的 schema 3。只有提交的查詢含
+發布者、資料類型、語言或 TIFF 條件時，才使用 schema 4。回退到契約 14 時，schema 2
+與 3 可繼續，schema 4 會回 HTTP 410 `session_expired`，使用者可重新開始搜尋。
+兩個版本都能以原 token 清除 session。需要新版本工具列時，可重新整理以載入對應前端。
+
+<a id="release-downtime-upgrade"></a>
+
 #### 停機更新版本
 
 - 網站仍在運作時，用目標版本完成 catalog 的準備與查詢權限，再準備映像並執行預檢。

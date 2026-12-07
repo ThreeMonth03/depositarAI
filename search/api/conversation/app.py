@@ -51,6 +51,7 @@ from .contract import (
     CLARIFICATION_CAPABILITY,
     CLARIFICATION_HEADER,
     ConditionEditRequest,
+    InvalidCatalogCondition,
     OverviewRequest,
     TurnRequest,
 )
@@ -203,6 +204,10 @@ class SlotSearch(PrivateView):
                 value = await self.run(payload, request_id, keys)
             except Busy as busy:
                 return error_response(429, request_id, busy.retry_after)
+            except InvalidCatalogCondition:
+                return error_response(422, request_id)
+            except BackendFailure:
+                return error_response(503, request_id)
             response = self.respond(value)
         _attach_stages(response, trace, payload)
         return response
@@ -319,5 +324,5 @@ def create_app(settings=None, backend=None, queue=None):
         failure_response=internal_error,
     )
     return BoundaryMiddleware(
-        app, key_file=settings.key_file, max_body_bytes=8192
+        app, key_file=settings.key_file, max_body_bytes=16 * 1024
     )

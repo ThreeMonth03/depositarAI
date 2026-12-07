@@ -17,4 +17,5 @@
 # 13: a turn may apply one typed edit to committed conditions.
 # 14: turns can suggest and atomically select one supported condition pair.
 #     Typed edits reuse the retrieval and ranking text of the last search.
-CONVERSATION_CONTRACT_VERSION = 14
+# 15: exact publisher, data type and language filters, facets, and TIFF.
+CONVERSATION_CONTRACT_VERSION = 15

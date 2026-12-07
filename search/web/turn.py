@@ -80,6 +80,8 @@ def _upstream_problem(error, problem):
     """A 429 means the API did not admit the turn: the browser may wait."""
     if error.status == 429:
         return problem(429, "busy", error.retry_after)
+    if error.status == 422:
+        return problem(422, "invalid_condition_edit")
     return problem(error.status, "upstream_unavailable")
 
 

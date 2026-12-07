@@ -21,6 +21,7 @@
     "choices": [{ "id": true, "label": true }],
     "formats": [true],
     "max_formats": true,
+    "max_catalog_values": true,
     "min_year": true,
     "max_year": true
   },

@@ -3,7 +3,7 @@
 from search.catalog.query import normalize_query
 
 import asyncio
-from collections import OrderedDict
+from collections import Counter, OrderedDict
 from contextlib import nullcontext
 import contextvars
 from datetime import date
@@ -15,7 +15,11 @@ import unicodedata
 
 from .results import RANKING, ValidatedSearch
 
-from search.planning.predicates import combine, validate_conditions
+from search.catalog.policy import CATALOG_FIELDS
+from search.planning.predicates import (
+    combine,
+    validate_conditions,
+)
 from search.reranker.contract import (
     LOCK_WAIT_S,
     MAX_CANDIDATES,
@@ -237,7 +241,27 @@ def public_conditions(plan):
         "place": None,
         "formats": plan["formats"],
         "extensions": plan["extensions"],
+        **{name: plan[name] for name in CATALOG_FIELDS if name in plan},
     }
+
+
+def result_facets(rows):
+    """Count each exact label once per displayed dataset."""
+    facets = {}
+    for name in CATALOG_FIELDS:
+        counts = Counter(
+            value
+            for row in rows
+            for value in row.get("catalog_values", {}).get(name, ())
+        )
+        facets[name] = [
+            {"value": value, "count": count}
+            for value, count in sorted(
+                counts.items(),
+                key=lambda entry: (-entry[1], entry[0].casefold(), entry[0]),
+            )
+        ]
+    return facets
 
 
 def executable_conditions(parsed):
@@ -246,8 +270,8 @@ def executable_conditions(parsed):
         conditions["time"] = {
             key: parsed["time"][key] for key in ("start", "end")
         }
-    for name in ("formats", "extensions"):
-        if parsed[name] is not None:
+    for name in ("formats", "extensions", *CATALOG_FIELDS):
+        if parsed.get(name) is not None:
             conditions[name] = parsed[name]
     validate_conditions(conditions)
     return conditions
@@ -868,6 +892,8 @@ class RetrievalEngine:
         self.label_cards(
             result, ValidatedSearch(tuple(rows), found.query_sha256)
         )
+        if any("catalog_values" in row for row in rows):
+            result["facets"] = result_facets(rows)
 
     @staticmethod
     def label_cards(result, found):

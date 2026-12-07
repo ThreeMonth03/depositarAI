@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from typing import Literal, get_args
 
 
 CATALOG_LABEL = "depositar-public-dataset"
@@ -15,6 +16,10 @@ CATALOG_VIRTUAL_HOST = "depositar_catalog"
 
 
 BUNDLE_BUILDER_NAME = "search.catalog.build"
+
+
+CatalogField = Literal["publisher", "data_type", "language"]
+CATALOG_FIELDS: tuple[CatalogField, ...] = get_args(CatalogField)
 
 
 MAX_DOCUMENTS = 10_000

@@ -11,6 +11,8 @@ import urllib.parse
 
 from search.catalog.query import MAX_TOP_K, normalize_query
 from search.catalog.resources import validate_resource_context
+from search.catalog.policy import CATALOG_FIELDS
+from search.planning.predicates import catalog_label
 
 from .metadata import bounded_text, validate_temporal_coverage
 
@@ -146,8 +148,43 @@ def _canonical_dataset_url(value: Any, slug: Any) -> bool:
     )
 
 
+def _catalog_values(value):
+    if type(value) is not dict or set(value) != set(CATALOG_FIELDS):
+        raise ValueError("invalid catalog fields")
+    limits = {"publisher": 1, "data_type": 64, "language": 32}
+    for name, labels in value.items():
+        if (
+            type(labels) is not list
+            or len(labels) > limits[name]
+            or not all(catalog_label(label) for label in labels)
+            or len(set(labels)) != len(labels)
+        ):
+            raise ValueError("invalid catalog values")
+    return {name: list(labels) for name, labels in value.items()}
+
+
+def _copy_catalog_context(row):
+    try:
+        context = {
+            "temporal_coverage": validate_temporal_coverage(
+                row["temporal_coverage"]
+            ),
+            "resource_context": validate_resource_context(
+                row["resource_context"]
+            ),
+        }
+        if "catalog_values" in row:
+            context["catalog_values"] = _catalog_values(row["catalog_values"])
+    except ValueError:
+        raise ResultError("invalid catalog context") from None
+    return context
+
+
 def validate_result(row: Any) -> dict[str, Any]:
-    if type(row) is not dict or not _exact_keys(row, _RESULT_FIELDS):
+    if (
+        type(row) is not dict
+        or set(row) - {"catalog_values"} != _RESULT_FIELDS
+    ):
         raise ResultError("invalid retrieval result")
     if (
         type(row.get("dataset_id")) is not str
@@ -183,16 +220,7 @@ def validate_result(row: Any) -> dict[str, Any]:
         raise ResultError("invalid retrieval text")
 
     # Copy every nested collection before an injected adapter can mutate it.
-    copied = dict(row)
-    try:
-        copied["temporal_coverage"] = validate_temporal_coverage(
-            row["temporal_coverage"]
-        )
-        copied["resource_context"] = validate_resource_context(
-            row["resource_context"]
-        )
-    except ValueError:
-        raise ResultError("invalid catalog context") from None
+    copied = {**row, **_copy_catalog_context(row)}
     if any(
         context["url"] != row["url"] + "/resource/" + context["resource_id"]
         for context in copied["resource_context"]
