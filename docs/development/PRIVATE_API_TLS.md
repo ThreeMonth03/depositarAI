@@ -1,5 +1,8 @@
 # 私有 Conversation API 的獨立 TLS 接口
 
+> **退役路線。** VM BFF 的私有 API TLS 代理已由辦公室 HTTPS 邊緣入口取代，不再支援。
+> 現行部署與回復見[辦公室 HTTPS 邊緣入口](../guide/operations.md#office-edge-tls)。以下內容供歷史部署查閱。
+
 已接管 canonical provider 的 API 換版，請使用[後端更新](BACKEND_UPDATE.md)
 協調 TLS、API 與 VM binding。這裡的 plan 準備與唯讀檢查仍供該流程重用；已登記的
 endpoint 有 reservation 時，正常 `up`／`stop` 會拒絕。切換只停止已證明屬於封存

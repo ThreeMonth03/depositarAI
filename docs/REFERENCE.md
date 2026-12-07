@@ -9,9 +9,9 @@
 |---|---|
 | 產品設定與 CLI | [產品生命週期](development/PRODUCT_LIFECYCLE.md) |
 | Docker 與拆機前端 | [部署目錄](../deploy/README.md)、[網站設定](SEARCH_WEBSITE.md) |
-| 前端部署檢查與私有 API TLS | [唯讀檢查](development/FRONTEND_CHECK.md)、[TLS 接口](development/PRIVATE_API_TLS.md) |
+| 辦公室 HTTPS | [VM 邊緣入口](guide/operations.md#office-edge-tls) |
 | 模型與檢索服務 | [私有 runtime](development/PRIVATE_RUNTIME.md) |
-| 共用模型下的 API 換版、回退與退休 | [後端更新](development/BACKEND_UPDATE.md) |
+| 退役雙主機文件 | [前端交付](development/FRONTEND_DELIVERY.md)、[配對檢查](development/FRONTEND_CHECK.md)、[私有 API TLS](development/PRIVATE_API_TLS.md)、[後端更新](development/BACKEND_UPDATE.md) |
 | Catalog 重用與 metadata 比較 | [Catalog cache](development/CATALOG_CACHE.md)、[Sync 與候選索引](development/PRODUCT_LIFECYCLE.md#metadata-與候選索引) |
 | 資料新鮮度、撤下與定期檢查 | [資料新鮮度與撤下](development/DATA_FRESHNESS.md) |
 | CSV／PDF 離線擷取與快取 | [資源摘要](development/RESOURCE_PROFILES.md) |

@@ -1,5 +1,8 @@
 # 後端更新、回退與退休
 
+> **退役路線。** 跨主機 API、TLS 與 VM BFF 的換版協調已取代，不再支援。
+> 現行部署與回復見[辦公室 HTTPS 邊緣入口](../guide/operations.md#office-edge-tls)。以下內容供歷史部署查閱。
+
 [`update_search_backend.py`](../../scripts/update_search_backend.py) 協調 GPU 主機的
 backend authority／TLS owner，以及前端 VM 的 binding participant。它以一份封存操作
 管理兩端的保留狀態，讓中斷後仍能明確確認結果與續清。

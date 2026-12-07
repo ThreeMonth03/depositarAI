@@ -1,5 +1,8 @@
 # 前端主機套用已驗證的 release
 
+> **退役路線。** 獨立 VM BFF 的前端交付已由辦公室 HTTPS 邊緣入口取代，不再支援。
+> 現行部署與回復見[辦公室 HTTPS 邊緣入口](../guide/operations.md#office-edge-tls)。以下內容供歷史部署查閱。
+
 [`deploy_search_web.py`](../../scripts/deploy_search_web.py) 在既有前端 VM 上套用
 GitHub Release `frontend-<完整 commit SHA>` 的兩個 CPU 映像。來源簽章、repository ID、
 main source ref、指定發布 workflow 與 OCI archive 由共用 artifact verifier 驗證；主機
