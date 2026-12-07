@@ -348,7 +348,7 @@ def _container(row, slot):
     return False
 
 
-def _network(docker, slot):
+def _network(docker, slot, allowed):
     """The slot's network, with no member but the slot's own services."""
     rows = image_build._json(docker.call(["network", "inspect", slot.network]))
     _require(
@@ -365,8 +365,7 @@ def _network(docker, slot):
     )
     # A release API or another client still attached means the slot is used.
     _require(
-        set(row.get("Containers") or {})
-        <= set(slot.runtime["container_ids"].values()),
+        runtime_docker.network_references(docker, row) <= allowed,
         "clients_attached",
     )
     return row
@@ -393,7 +392,7 @@ def _observe(docker, slot, *, stopped):
             "runtime_changed",
         )
     if networks:
-        _network(docker, slot)
+        _network(docker, slot, set(ids))
     rows = image_build._json(docker.call(["inspect", *ids])) if ids else []
     _require(
         type(rows) is list
@@ -423,23 +422,24 @@ def _lock(stack, config, slot):
 class _Stop:
     """The stop that ``session`` checked, run under the operation receipt."""
 
-    def __init__(self, path, slot, work, docker, running):
+    def __init__(self, path, slot, work, docker):
         self.path, self.slot, self.work = path, slot, work
-        self.docker, self.running = docker, running
+        self.docker = docker
 
     def _stop(self):
         """Stop every service before sealing the authorization for removal."""
         roles = self.slot.runtime["container_ids"]
+        done = STOPPED in os.listdir(self.work)
+        running, _ = _observe(self.docker, self.slot, stopped=done)
         stopped = []
         for role in ORDER:
             identifier = roles[role]
-            if self.running.get(identifier):
+            if running.get(identifier):
                 self.docker.call(
                     ["stop", "--time", str(STOP_SECONDS), identifier],
                     timeout=STOP_SECONDS + 30,
                 )
                 stopped.append(identifier)
-        done = STOPPED in os.listdir(self.work)
         running, network = _observe(self.docker, self.slot, stopped=done)
         _require(not any(running.values()), "runtime_changed")
         private_io.verify_directory(self.work, self.path)
@@ -463,8 +463,7 @@ class _Stop:
                 removed.append(identifier)
         network_id = None
         if network:
-            row = _network(self.docker, self.slot)
-            _require(not row.get("Containers"), "clients_attached")
+            _network(self.docker, self.slot, set())
             network_id = self.slot.runtime["network_id"]
             self.docker.call(["network", "rm", network_id])
         _require(
@@ -480,7 +479,7 @@ class _Stop:
             stopped, remaining, network = self._stop()
             removed = self._remove(remaining, network)
         return {
-            "schema_version": 1,
+            "schema_version": 2,
             "status": "catalog_stopped",
             "catalog": self.slot.name,
             "project": self.slot.project,
@@ -512,11 +511,9 @@ def session(config, store, name, *, docker_runner=None):
                 _require_unused(store, slot)
             _lock(stack, config, slot)
             docker = stack.enter_context(teardown._Docker(docker_runner))
-            running, _ = _observe(
-                docker, slot, stopped=STOPPED in os.listdir(work)
-            )
+            _observe(docker, slot, stopped=STOPPED in os.listdir(work))
         path = config.state_root / PARENT / slot.name
-        yield _Stop(path, slot, work, docker, running)
+        yield _Stop(path, slot, work, docker)
 
 
 def summary(store):

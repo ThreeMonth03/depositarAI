@@ -858,14 +858,17 @@ slot 名稱是 `catalogs/` 下的目錄名（bundle 與配方 revision 各取前
    使用，因為下一次 `prepare-index` 可能選到這個 slot。
 4. 不等待地取得該 slot 的 catalog 操作鎖（`data/state/operations.lock`）。
 5. 主機上該 project 正好是 `runtime.json` 的三個容器，容器 ID、Compose label 與映像
-   ID 都相符。`_search_backend` 網路的 ID 相符，網路上沒有其他容器。已有驗證相符的
-   `stopped.json` 時，尚存的容器與網路必須屬於這組紀錄，且尚存容器都已停止。
+   ID 都相符。`_search_backend` 網路的 ID 相符，且所有狀態的容器都沒有外部引用，
+   包含 `created` 和 `exited`。已有驗證相符的 `stopped.json` 時，尚存的容器與網路
+   必須屬於這組紀錄，且尚存容器都已停止。
 
 通過後寫入 `stop-catalog` 收據，依 Ollama embedding、Fess、OpenSearch 的順序停止
 容器，確認都已停止後在 slot 寫入 `stopped.json`。接著依相同順序移除停止的容器，
-核對網路 ID 及沒有其他容器後，移除專用 bridge。輸出的 `stopped_container_ids` 列出
-本次停止的容器，`removed` 列出本次移除的容器與網路，`kept` 列出保留的 slot 紀錄
-與索引 volume（`<project>-index`）。`runtime.json` 和 `stopped.json` 保留作為歷史證據。
+再次按名稱與 ID 核對所有容器的網路引用後，移除專用 bridge。CLI 輸出的
+`schema_version` 升為 2，`stopped_container_ids` 列出本次停止的容器，
+`removed.container_ids` 與 `removed.network_id` 列出本次移除的資源。
+`kept` 保留 `record` 與 `volume`，移除舊欄位 `kept.container_ids` 與
+`kept.network_id`。`runtime.json` 和 `stopped.json` 保留作為歷史證據。
 
 移除失敗時可用同一命令完成剩餘工作。由舊版命令停止而保留網路的 slot 也可用相同流程
 核對和移除。先前以 Compose `stop` 人工停止的 slot 會先補上 `stopped.json`。

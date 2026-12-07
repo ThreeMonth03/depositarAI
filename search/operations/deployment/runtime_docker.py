@@ -138,6 +138,37 @@ class Docker:
         return value
 
 
+def _container_ids(raw):
+    try:
+        ids = raw.decode("ascii").splitlines()
+    except UnicodeError:
+        raise InferenceError("inference_container_inventory_invalid") from None
+    if len(set(ids)) != len(ids) or any(
+        _CONTAINER_ID.fullmatch(value) is None for value in ids
+    ):
+        raise InferenceError("inference_container_inventory_invalid")
+    return ids
+
+
+def network_references(docker, row):
+    """Read active endpoints and references from all container states."""
+    # Docker matches either filter against stored network settings, even
+    # when a container has no active endpoint or no assigned network ID.
+    raw = docker.call(
+        [
+            "ps",
+            "--all",
+            "--quiet",
+            "--no-trunc",
+            "--filter",
+            "network=" + row["Name"],
+            "--filter",
+            "network=" + row["Id"],
+        ]
+    )
+    return set(_container_ids(raw)) | set(row.get("Containers") or {})
+
+
 def project_inventory(docker, project):
     """Read bounded container IDs and network names for one Compose project."""
     raw = docker.call(
@@ -150,15 +181,8 @@ def project_inventory(docker, project):
             "label=com.docker.compose.project=" + project,
         ]
     )
-    try:
-        ids = raw.decode("ascii").splitlines()
-    except UnicodeError:
-        raise InferenceError("inference_container_inventory_invalid") from None
-    if (
-        len(ids) > 3
-        or len(set(ids)) != len(ids)
-        or any(_CONTAINER_ID.fullmatch(value) is None for value in ids)
-    ):
+    ids = _container_ids(raw)
+    if len(ids) > 3:
         raise InferenceError("inference_container_inventory_invalid")
     raw = docker.call(
         [

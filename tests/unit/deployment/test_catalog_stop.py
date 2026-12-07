@@ -103,6 +103,22 @@ class FakeDocker:
 
     def _ps(self, arguments):
         rows = sorted(self.containers.items())
+        if arguments[-1].startswith("network="):
+            references = {
+                value.removeprefix("network=")
+                for value in arguments
+                if value.startswith("network=")
+            }
+            allowed = (
+                set(self.containers)
+                if "--all" in arguments
+                else self.running()
+            )
+            return "".join(
+                key + "\n"
+                for key, value in rows
+                if key in allowed and references & value["networks"]
+            ).encode()
         if "--quiet" in arguments:
             owner = arguments[-1].split("=", 2)[2]
             return "".join(
@@ -136,7 +152,8 @@ class FakeDocker:
                 if row["Id"] == arguments[-1]
             ]
             assert not any(
-                name in row["networks"] for row in self.containers.values()
+                name in self.containers[key]["networks"]
+                for key in self.running()
             )
             del self.networks[name]
             return b""
@@ -343,6 +360,7 @@ class CatalogStopTests(unittest.TestCase):
             ("catalog_stopped", [old[role] for role in catalog_stop.ORDER]),
             (report["status"], report["stopped_container_ids"]),
         )
+        self.assertEqual(2, report["schema_version"])
         self.assertEqual(
             {
                 "container_ids": [old[role] for role in catalog_stop.ORDER],
@@ -444,6 +462,48 @@ class CatalogStopTests(unittest.TestCase):
         self.docker.calls.clear()
         self.refused("routed", ROUTED)
         self.assertEqual([], self.docker.calls)
+
+    def test_inactive_research_references_keep_catalog_bridge(self):
+        self.a_routed_catalog()
+        name = project(OLD) + "_search_backend"
+        identifier = self.docker.networks[name]["Id"]
+        for status, reference in (("exited", name), ("created", identifier)):
+            with self.subTest(status=status):
+                client = self.docker.container(
+                    "research", "reader", networks={reference}
+                )
+                self.docker.containers[client]["status"] = status
+                self.refused("clients_attached")
+                del self.docker.containers[client]
+        self.assertIn(name, self.docker.networks)
+
+    def test_catalog_bridge_is_rechecked_after_own_containers_are_removed(
+        self,
+    ):
+        self.a_routed_catalog()
+        name = project(OLD) + "_search_backend"
+        remove = self.docker._remove
+        last = self.ids[OLD]["opensearch-search"]
+
+        def remove_and_attach(arguments):
+            result = remove(arguments)
+            if arguments[-1] == last:
+                client = self.docker.container(
+                    "research", "reader", networks={name}
+                )
+                self.docker.containers[client]["status"] = "exited"
+            return result
+
+        with patch.object(
+            self.docker, "_remove", side_effect=remove_and_attach
+        ):
+            with self.assertRaisesRegex(
+                catalog_stop.CatalogStopError,
+                "^catalog_stop_clients_attached$",
+            ):
+                self.stop()
+        self.assertIn(name, self.docker.networks)
+        self.assertTrue(self.path("catalogs", OLD, "stopped.json").exists())
 
     def test_a_slot_routed_only_by_a_binding_is_refused(self):
         self.slot(OLD)
