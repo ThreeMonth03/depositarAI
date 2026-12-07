@@ -23,7 +23,8 @@ from ..retrieval.schemas import (
     RetrievalResponse,
 )
 from ..shared.schemas import StrictModel
-from .time import RelativeTime
+from .calendar import stated_civil_periods
+from .time import RelativeTime, literal_spec, relative_literals
 
 
 class Interval(StrictModel):
@@ -48,9 +49,14 @@ class LunarTime(StrictModel):
         return checked_query(value)
 
 
+MAX_FORMAT_VALUES = 4
 FormatValues = Annotated[
     list[FormatName],
-    Field(min_length=1, max_length=4, json_schema_extra={"uniqueItems": True}),
+    Field(
+        min_length=1,
+        max_length=MAX_FORMAT_VALUES,
+        json_schema_extra={"uniqueItems": True},
+    ),
 ]
 
 
@@ -197,6 +203,89 @@ _FORMAT_NAME = (
     + "|".join(sorted(FORMATS, key=len, reverse=True))
     + r")(?![a-z0-9])"
 )
+_OR = re.compile(r"或(?:者是?|是)?(?![許许])|[還还]是|\bor\b", re.IGNORECASE)
+_DOTTED_SUFFIX = r"\.[a-z0-9]+(?:\.[a-z0-9]+)*"
+_STANDALONE_SUFFIX = re.compile(rf"(?<![a-z0-9.]){_DOTTED_SUFFIX}")
+_FORMAT_WORD = re.compile(
+    rf"(?<!\.){_FORMAT_NAME}|(?<![a-z0-9.])(?:JPG|SHAPEFILE)(?![a-z0-9])",
+    re.IGNORECASE,
+)
+_FILE_CONDITION = re.compile(
+    rf"{_FORMAT_WORD.pattern}|{_DOTTED_SUFFIX}|副[檔档]名|\bextensions?\b",
+    re.IGNORECASE,
+)
+
+
+def stated_formats(text):
+    """Read recognized format words, with their canonical spelling."""
+    aliases = {"JPG": "JPEG", "SHAPEFILE": "SHP"}
+    text = _EXTENSION_LIST.sub(" ", text.casefold())
+    return {
+        aliases.get(word, word)
+        for word in map(str.upper, _FORMAT_WORD.findall(text))
+    }
+
+
+def _stated_branch_times(text):
+    values = set(stated_civil_periods(text))
+    for literal in relative_literals(text):
+        try:
+            values.add(literal_spec(literal))
+        except ValueError:
+            continue
+    return frozenset(values)
+
+
+def _stated_branch_file_values(text):
+    values = stated_formats(text)
+    text = text.casefold()
+    suffixes = set(_STANDALONE_SUFFIX.findall(text))
+    suffixes.update(
+        item
+        for listed in _EXTENSION_LIST.finditer(text)
+        for item in re.split(_LIST_SEPARATOR, listed.group(1))
+    )
+    for suffix in suffixes:
+        try:
+            values.add("." + literal_extension(suffix))
+        except ValueError:
+            continue
+    return frozenset(values)
+
+
+def restates_alternative(text, pending):
+    """A reply supplies the time and any file dimension of the question."""
+    return bool(_stated_branch_times(text)) and (
+        not _FILE_CONDITION.search(pending)
+        or bool(_FILE_CONDITION.search(text))
+    )
+
+
+def cross_field_alternatives(text):
+    """Detect alternatives with explicit differences in both dimensions."""
+    branches = _OR.split(unicodedata.normalize("NFKC", text))
+    if len(branches) < 2:
+        return False
+    return (
+        len(
+            {
+                times
+                for part in branches
+                if (times := _stated_branch_times(part))
+            }
+        )
+        > 1
+        and len(
+            {
+                values
+                for part in branches
+                if (values := _stated_branch_file_values(part))
+            }
+        )
+        > 1
+    )
+
+
 _FORMAT_AND = r"\s*(?:和|跟|與|与|及|以及|還有|还有|、|/|,|&|\band\b)?\s*"
 # Wording that requires each listed format: 要有 CSV 也要有 PDF, CSV 和 PDF
 # 都要, 同時有 CSV 和 PDF, both CSV and PDF. Naming formats is not enough.
@@ -812,6 +901,11 @@ MESSAGES = {
     "extension_not_stated": (
         "副檔名條件只採用你寫出的副檔名，例如「.abc123」或「副檔名 abc123」。"
         "請直接寫出要找或排除的副檔名；本輪未更改搜尋條件。"
+    ),
+    "condition_alternatives": (
+        "目前無法在同一次搜尋套用跨條件的「或」。"
+        "請寫出要查的其中一組條件，或把各組條件分開查詢。"
+        "本輪未更改搜尋條件。"
     ),
     "location_not_supported": (
         "這版未啟用座標、附近或距離篩選。可以將地名當作文字搜尋，"

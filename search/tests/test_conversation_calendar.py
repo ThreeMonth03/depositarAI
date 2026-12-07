@@ -1043,7 +1043,7 @@ class CalendarEngineTests(unittest.TestCase):
 
 
 class AddedTimeTests(unittest.TestCase):
-    """A second period cannot be kept beside the current one: ask first."""
+    """Add a period without dropping or inventing coverage."""
 
     STATE = SearchState(
         topic="河川",
@@ -1090,6 +1090,60 @@ class AddedTimeTests(unittest.TestCase):
                 )
                 self.assertEqual(
                     ["scope"], [call[0] for call in self.backend.calls]
+                )
+
+    def test_keep_previous_period_and_add_year_requires_confirmation(self):
+        query = "2017 年的紀錄也請算進去，先前限定的那一段也要保留。"
+        self.refine("2010", "2017")
+        result = self.turn(query)
+        self.assertEqual("clarification_required", result.status)
+        self.assertEqual("unsupported_condition", result.reason)
+        self.assertIn("2010～2017 年（包含中間的時間）", result.message)
+        self.assertEqual(self.STATE, result.state)
+        self.assertIsNone(result.search)
+        self.assertEqual(["scope"], [call[0] for call in self.backend.calls])
+
+        result = self.turn("是", pending=query)
+        self.assertEqual("ok", result.status)
+        self.assertEqual(self.STATE.topic, result.state.topic)
+        self.assertEqual(self.STATE.formats, result.state.formats)
+        self.assertEqual(
+            {"start": "2010", "end": "2017"},
+            result.state.time.model_dump(),
+        )
+
+    def test_an_adjacent_or_overlapping_period_joins_the_committed_range(self):
+        for query, added, expected in (
+            ("再加上 2016 年", "2016", ("2010", "2016")),
+            ("再加上 2014 年", "2014", ("2010", "2015")),
+            ("再加上 2009 年，格式改成 PDF", "2009", ("2009", "2015")),
+        ):
+            with self.subTest(query=query):
+                self.refine(added, added)
+                self.backend.calls.clear()
+                if "PDF" in query:
+                    self.backend.plan["formats"] = include("PDF")
+                result = self.turn(query)
+                self.assertEqual("ok", result.status)
+                self.assertEqual(
+                    expected, (result.state.time.start, result.state.time.end)
+                )
+                self.assertEqual(
+                    ["PDF"] if "PDF" in query else ["CSV"],
+                    result.state.formats.include,
+                )
+                self.assertEqual(
+                    [
+                        {
+                            "start": expected[0] + "-01-01",
+                            "end": expected[1] + "-12-31",
+                        }
+                    ],
+                    [
+                        payload["conditions"]["time"]
+                        for op, payload, _ in self.backend.calls
+                        if op == "retrieve"
+                    ],
                 )
 
     def test_yes_widens_to_the_offered_covering_range(self):

@@ -7,6 +7,7 @@ planner. Ambiguity is a normal clarification, never a backend exception.
 """
 
 from dataclasses import dataclass
+from datetime import date
 import re
 
 from search.planning.contract import checked_query
@@ -18,7 +19,8 @@ _NUMBER = r"(?:[0-9]{1,4}|[零〇○一二三四五六七八九十百千兩两�
 _ROC = r"(?:中華民國|中华民国|民國|民国|R\.?O\.?C\.?)"
 _CE = r"(?:西元|公元|西曆|西历|國曆|国历|公曆|公历)"
 _DATE = re.compile(
-    rf"(?:(?P<era>{_ROC}|{_CE})\s*)?(?P<year>{_NUMBER})\s*年"
+    rf"(?:(?P<era>{_ROC}|{_CE})\s*)?(?P<year>{_NUMBER})"
+    rf"(?:\s*年|(?(era)(?!{_NUMBER})|(?!)))"
     rf"(?:\s*(?P<month>{_NUMBER})\s*月(?:\s*(?P<day>{_NUMBER})\s*[日號号])?)?"
     r"|(?<![0-9])(?P<iso>[0-9]{4}(?:-[0-9]{1,2}(?:-[0-9]{1,2})?)?)(?![0-9])",
     re.IGNORECASE,
@@ -41,11 +43,42 @@ _RELATIVE_SUFFIX = re.compile(r"\s*(?:前|後|后|來|来|內|内)")
 # The whole text between two dates of one range: 2025年到2020年, 2020-2025年.
 _RANGE_LINK = re.compile(r"\s*(?:起\s*)?(?:到|至|~|〜|—|–|-)\s*")
 _COMPLEX_TIME = re.compile(
-    r"以前|以後|以后|之前|之後|之后|截至|最近|近期|過去|过去|未來|未来|"
+    r"以前|以後|以后|之前|之後|之后|截至|截止[於于]|最近|近期|過去|过去|未來|未来|"
     r"起|至|到|從|从|不|排除|取消|移除|清除|去掉|以外|前|後|后|"
     r"半年|季|初|底|末|春|夏|秋|冬|更新|發布|发布|上架|建立|出版|學年|学年|"
     r"[~～—]|\b(?:before|after|since|until|from|between|except|not|last|past|next)\b",
     re.IGNORECASE,
+)
+_CUTOFF_CLAUSE = re.compile(
+    r"(?:^|[,;。!?])\s*(?:資料涵蓋|资料涵盖)?\s*(?:截至|截止[至於于])\s*"
+)
+_CUTOFF_END = re.compile(r"\s*(?P<end_of_period>[底末])?\s*(?=[,;。!?]|$)")
+_START_PREFIX = re.compile(
+    r"(?:從|从|自|始於|始于|\b(?:since|from|starting(?:\s+on)?))\s*$",
+    re.IGNORECASE,
+)
+_START_SUFFIX = re.compile(
+    r"\s*(?:起|開始|开始|以後|以后|之後|之后|後|后|\bonward[s]?\b)",
+    re.IGNORECASE,
+)
+_START_WORDS = re.compile(
+    rf"(?:元旦|{_NUMBER}\s*[月日])\s*(?:起|開始|开始)|"
+    r"\b(?:since|starting)\s+",
+    re.IGNORECASE,
+)
+_TIME_WORDS = re.compile(
+    rf"{_NUMBER}\s*(?:個|个)?\s*[月季週周天]|{_NUMBER}\s*[日號号]"
+    r"|元旦|年初|年[底末]|上半年|下半年|上一?年[度份]"
+    r"|(?:農曆|农历|陰曆|阴历)\s*(?:正月|區間|区间|期間|期间)"
+    r"|(?:取消|移除|清除|不限|不限制)\s*(?:時間|时间|日期|年份|期間|期间)"
+    r"|(?:時間|时间|日期|年份|期間|期间)\s*(?:不限|不限制)"
+    r"|\b(?:date range|any time|all years|no (?:date|time) limit|"
+    r"(?:remove|clear) (?:the )?(?:time|date|year)(?: range| filter)?|"
+    r"(?:first|second|third|fourth|last|this|next) quarter)\b",
+    re.IGNORECASE,
+)
+_YEAR_PART = re.compile(
+    r"\s*(?:第?\s*(?P<quarter>[1-4一二三四])\s*季|(?P<half>[上下])半年)"
 )
 _YEAR_TEXT = rf"(?:(?:{_ROC}|{_CE})\s*)?{_NUMBER}\s*年"
 _LUNAR_MONTH = rf"(?:(?:閏|闰)\s*)?(?:正|冬|臘|腊|{_NUMBER})\s*月"
@@ -192,6 +225,138 @@ def _normalize_civil_matches(query, matches):
         normalized = normalized[:start] + value + normalized[end:]
     normalized = checked_query(normalized)
     return normalized, dates, notices
+
+
+def coverage_cutoff(calendar):
+    """Read a civil coverage cutoff independently of its lower bound."""
+    if calendar.reason or calendar.lunar_date:
+        return None
+    text = calendar.query
+    prefix = _CUTOFF_CLAUSE.search(text)
+    if prefix is None:
+        return None
+    match = _DATE.match(text, prefix.end())
+    suffix = match and _CUTOFF_END.match(text, match.end())
+    if not suffix:
+        return None
+    try:
+        _, dates, _ = _normalize_civil_matches(text, [match])
+        _, high, precision = date_bounds(dates[0])
+    except ValueError:
+        return None
+    if suffix["end_of_period"] and precision == "day":
+        return None
+    return date.fromordinal(high).isoformat()
+
+
+def coverage_start(calendar, planned_start, committed_start):
+    """Read the cutoff's start, including a separately worded lower bound."""
+    text = calendar.query
+    for match, _ in stated_years(text):
+        if _start_word(text, match):
+            _, dates, _ = _normalize_civil_matches(text, [match])
+            return dates[0]
+    if _START_WORDS.search(text):
+        if planned_start is None:
+            raise ValueError("an explicit start is missing from the plan")
+        return planned_start
+    return committed_start
+
+
+def _start_word(text, match):
+    return _START_PREFIX.search(text[: match.start()]) or _START_SUFFIX.match(
+        text, match.end()
+    )
+
+
+def _civil_year(query, match):
+    if match["iso"]:
+        # Skip serials and suffix tokens with a four-digit component.
+        if re.search(r"[a-z0-9_.]$", query[: match.start()], re.I) or re.match(
+            r"[a-z0-9_]", query[match.end() :], re.I
+        ):
+            return None
+        return int(match["iso"][:4])
+    era, year = _era(match), number(match["year"])
+    if era == "roc":
+        return year + 1911
+    if era == "ce" or (
+        year >= 1000 and not _RELATIVE_PREFIX.search(query[: match.start()])
+    ):
+        return year
+    return None
+
+
+def stated_years(query):
+    """Find whole year/date literals, keeping their spans for range wording."""
+    found = []
+    for match in _DATE.finditer(query):
+        try:
+            year = _civil_year(query, match)
+        except ValueError:
+            continue
+        if year is not None and 1 <= year <= 9999:
+            found.append((match, year))
+    return found
+
+
+def time_wording(query):
+    """Whether the latest text supplies literal or calendar time wording."""
+    return bool(stated_years(query) or _TIME_WORDS.search(query))
+
+
+def _civil_period(query, match, year):
+    if match["iso"]:
+        value = match["iso"]
+    else:
+        value = f"{year:04d}"
+        for part in ("month", "day"):
+            if match[part]:
+                value += f"-{number(match[part]):02d}"
+    start, end, precision = date_bounds(value)
+    part = _YEAR_PART.match(query, match.end())
+    if precision != "year" or part is None:
+        return start, end
+    if part["quarter"]:
+        first = 3 * number(part["quarter"]) - 2
+        last = first + 2
+    else:
+        first = 1 if part["half"] == "上" else 7
+        last = first + 5
+    return date_bounds(f"{year:04d}-{first}")[0], date_bounds(
+        f"{year:04d}-{last}"
+    )[1]
+
+
+def stated_civil_periods(query):
+    """Read explicit Gregorian or ROC dates and periods as ordinal bounds."""
+    dates = stated_years(query)
+    years = {match.span(): year for match, year in dates}
+    periods, endpoints = set(), set()
+    for first, last in _range_pairs(query):
+        first_span, last_span = first.span(), last.span()
+        try:
+            if first_span in years and last_span in years:
+                low = _civil_period(query, first, years[first_span])[0]
+                high = _civil_period(query, last, years[last_span])[1]
+            else:
+                start = _range_endpoint(query, first, last)
+                end = _range_endpoint(query, last, first)
+                if start is None or end is None:
+                    continue
+                low, high = date_bounds(start)[0], date_bounds(end)[1]
+        except ValueError:
+            continue
+        periods.add((low, high))
+        endpoints.update((first_span, last_span))
+    for match, year in dates:
+        if match.span() in endpoints:
+            continue
+        try:
+            periods.add(_civil_period(query, match, year))
+        except ValueError:
+            continue
+    return periods
 
 
 def _range_pairs(query):

@@ -18,10 +18,14 @@ from . import cues
 from .calendar import (
     calendar_text,
     corrected_pending,
+    coverage_cutoff,
+    coverage_start,
     literal_interval,
     ordered_range,
     range_text,
     reversed_range_message,
+    stated_years,
+    time_wording,
 )
 from .time import durations, relative_literals, resolve_relative
 from .translation import checked_forms, needs_translation
@@ -31,8 +35,12 @@ from .contract import (
     Interval,
     OverviewResponse,
     PlanRequest,
+    SearchState,
     TurnPlan,
     TurnResponse,
+    cross_field_alternatives,
+    restates_alternative,
+    stated_formats,
     stated_format_mode,
     ungrounded_extensions,
 )
@@ -77,6 +85,13 @@ _NARRATIVE_RECENT = re.compile(
     r"(?=寫|写|做|讀|读|研究|整理|撰寫|撰写|規劃|规划|進行|进行|修|學|学"
     r"|上課|上课|趕|赶|處理|处理|分析|找|查|蒐集|收集|搜集|看)"
 )
+_ENGLISH_NARRATIVE_RECENT = re.compile(
+    r"^(I|we)\s+recently\s+"
+    r"(?=(?:[a-z]+ed|began|left|went|took|wrote)\b"
+    r"[^,.;!?。]*[,.;!?。]\s*(?:please\s+)?"
+    r"(?:(?:find|search for|look for|show me)\b|請?找))",
+    re.IGNORECASE,
+)
 
 
 def has_bare_recent(query):
@@ -92,10 +107,11 @@ def has_bare_recent(query):
     """
     if durations(query):
         return False
+    text = _ENGLISH_NARRATIVE_RECENT.sub(r"\1 ", query)
     return bool(
         re.search(
             r"最近|近期|\brecent(?:ly)?\b",
-            _NARRATIVE_RECENT.sub("", query),
+            _NARRATIVE_RECENT.sub("", text),
             re.IGNORECASE,
         )
     )
@@ -129,23 +145,30 @@ def short_non_date_reply(query):
     )
 
 
-# A short reply adding a date or range to the current time: 再加上 2020 年,
-# 2020 年的也要, also 2020. Nothing but the date may go with the cue.
+# A clause adding a date or range to the current time.
 _ADD_BEFORE = (
     r"(?:再|也|還|还|另外)\s*(?:加上|加入|納入|纳入|加|要|包含|包括)"
     r"|加上|加入|納入|纳入|(?:also|add|plus)\b"
 )
-_ADD_AFTER = r"也要|也可以|也加上|也加入|(?<![a-z])too|as\s+well"
-_ADD_FILLER = r"\s*的?\s*(?:資料|资料|數據|数据|data)?\s*"
+_ADD_AFTER = (
+    r"也(?:要|可以|加上|加入|(?:請|请)?(?:算進去|算进去|納入|纳入))"
+    r"|(?<![a-z])too|as\s+well"
+)
+_ADD_FILLER = r"\s*的?\s*(?:資料|资料|數據|数据|場次|场次|紀錄|记录|data)?\s*"
+_KEEP_PERIOD = (
+    r"\s*[,、;]\s*(?:前面|先前|之前|原本|原先)(?:限定的|指定的)?"
+    r"(?:那一段|那段|的?時間|的?期间|的?期間)(?:也要|也請|也请|仍要)?\s*保[留持]"
+)
 _ADDED_TIME = re.compile(
-    rf"(?:{_ADD_BEFORE})\s*(?P<before>[^,.;!?。]+?){_ADD_FILLER}"
-    rf"|(?P<after>[^,.;!?。]+?){_ADD_FILLER}(?:{_ADD_AFTER})",
+    rf"(?:(?:{_ADD_BEFORE})\s*(?P<before>[^,.;!?。]+?){_ADD_FILLER}"
+    rf"|(?P<after>[^,.;!?。]+?){_ADD_FILLER}(?:{_ADD_AFTER}))"
+    rf"(?:{_KEEP_PERIOD})?",
     re.IGNORECASE,
 )
 
 
 def added_period(query):
-    """The (start, end) of the one period a short reply adds, or None."""
+    """The period in a standalone addition or its retain-period phrase."""
     match = _ADDED_TIME.fullmatch(query.rstrip("。.!~ "))
     if match is None:
         return None
@@ -165,18 +188,66 @@ def covering_range(time, added):
     return start, end
 
 
-def added_time_question(query, state):
-    """Ask before a reply adds a second period to the current time.
+def _period_addition(query):
+    standalone = added_period(query)
+    if standalone is not None:
+        return standalone, True
+    for clause in re.split(r"[,;、。!?]", query):
+        if (period := added_period(clause.strip())) is not None:
+            return period, False
+    return None, False
 
-    The state holds one interval, so the added period cannot be kept
-    beside it, and replacing the interval would silently drop it. The
-    question keeps the state and offers the added period alone or, when
-    both ends are known, the range covering both. Only digits from
-    checked dates enter it.
-    """
-    added = added_period(query) if state.time is not None else None
-    if added is None:
+
+def _period_touches(time, added):
+    """Include overlap and adjacency at the dates' stated precision."""
+    low, high = date_bounds(added[0])[0], date_bounds(added[1])[1]
+    return (time.end is None or low <= date_bounds(time.end)[1] + 1) and (
+        time.start is None or high >= date_bounds(time.start)[0] - 1
+    )
+
+
+def _group_text(group):
+    parts = []
+    if group.include:
+        mode = "全部" if group.mode == "all" else "任一"
+        parts.append(f"{mode} {', '.join(group.include)}")
+    if group.exclude:
+        parts.append(f"排除 {', '.join(group.exclude)}")
+    return "、".join(parts)
+
+
+def _compound_addition_message(state):
+    start, end = state.time.start, state.time.end
+    if start is None:
+        period = f"截至 {range_text(end, end)}"
+    elif end is None:
+        period = f"從 {range_text(start, start)} 起"
+    else:
+        period = range_text(start, end)
+    formats = _group_text(state.formats) if state.formats else "不限"
+    extensions = (
+        f"；副檔名 {_group_text(state.extensions)}" if state.extensions else ""
+    )
+    return (
+        "目前只能設定一段連續的時間範圍。"
+        f"目前已套用的條件為期間 {period}；格式 {formats}{extensions}。"
+        "請重述完整的期間與格式，再進行搜尋。"
+    )
+
+
+def added_time_question(query, state, *, compound_only=False):
+    """Ask before an added period would leave a gap in the current time."""
+    if state.time is None:
         return None
+    added, standalone = _period_addition(query)
+    if (
+        added is None
+        or (compound_only and standalone)
+        or _period_touches(state.time, added)
+    ):
+        return None
+    if not standalone:
+        return _compound_addition_message(state)
     alone = range_text(*added)
     message = (
         "目前只能設定一段連續的時間範圍，原本的時間條件先保留。"
@@ -194,6 +265,8 @@ def added_time_question(query, state):
 def covering_query(request):
     """The offered covering range as a time refinement, or None."""
     added = added_period(request.pending) if request.state.time else None
+    if added is not None and _period_touches(request.state.time, added):
+        return None
     covering = added and covering_range(request.state.time, added)
     if not covering or None in covering:
         return None
@@ -204,6 +277,13 @@ def covering_query(request):
 _AFFIRMATIVE = re.compile(
     r"(?:是|對|对|好|沒錯|没错)(?:的|啊|喔)?[。!]?|yes|ok", re.IGNORECASE
 )
+
+
+def _compound_addition_question(request):
+    text = request.query
+    if request.pending and _AFFIRMATIVE.fullmatch(text):
+        text = request.pending
+    return added_time_question(text, request.state, compound_only=True)
 
 
 def confirmed_range(request):
@@ -238,6 +318,7 @@ def waived_time(request):
     return bool(
         reason != "reversed_time"
         and not has_spatial_constraint(pending)
+        and not cross_field_alternatives(pending)
         and (has_bare_recent(pending) or relative_literals(pending) or reason)
     )
 
@@ -347,6 +428,30 @@ def _time_question(text, state, calendar=None):
     return (added, "unsupported_condition") if added else None
 
 
+def _condition_question(request, calendar):
+    asked = _time_question(request.query, request.state, calendar)
+    if asked is not None:
+        return asked
+    pending = request.pending
+    if _unresolved_alternatives(request):
+        return MESSAGES["condition_alternatives"], "unsupported_condition"
+    if pending and (
+        short_non_date_reply(request.query)
+        or _AFFIRMATIVE.fullmatch(request.query)
+    ):
+        # A format or acknowledgement cannot settle a pending time question.
+        return _time_question(pending, request.state)
+    return None
+
+
+def _unresolved_alternatives(request):
+    return cross_field_alternatives(request.query) or (
+        request.pending
+        and cross_field_alternatives(request.pending)
+        and not restates_alternative(request.query, request.pending)
+    )
+
+
 def _planning_inputs(request, calendar, found, response):
     """Keep the guards before planning and the planner input together."""
     if found.result_contents:
@@ -357,16 +462,7 @@ def _planning_inputs(request, calendar, found, response):
             MESSAGES["result_contents"],
             reason="unsupported_condition",
         )
-    asked = _time_question(request.query, request.state, calendar)
-    # A bare format or acknowledgement cannot resolve a pending time
-    # question either. Keep the original pending query until a supported
-    # date or a complete new subject is supplied; never guess its year.
-    if (
-        asked is None
-        and request.pending
-        and short_non_date_reply(request.query)
-    ):
-        asked = _time_question(request.pending, request.state)
+    asked = _condition_question(request, calendar)
     if asked is not None:
         return response("clarification_required", asked[0], reason=asked[1])
     if has_bare_recent(request.query):
@@ -441,7 +537,31 @@ def _relative_plan(request, plan, calendar, relative_cues, response):
     return plan
 
 
-def _calendar_plan(request, planning_request, plan, calendar, response):
+def _civil_interval(request, plan, calendar, relative_cues):
+    if plan.lunar_time or relative_cues:
+        return None
+    previous = request.state.time if plan.action == "refine" else None
+    if previous is not None:
+        added, _ = _period_addition(request.query)
+        if added is not None and _period_touches(previous, added):
+            start, end = covering_range(previous, added)
+            return Interval(start=start, end=end)
+    if calendar.exact:
+        return Interval(start=calendar.exact, end=calendar.exact)
+    end = coverage_cutoff(calendar)
+    if end is None:
+        return None
+    start = coverage_start(
+        calendar,
+        plan.time.start if plan.time else None,
+        previous.start if previous else None,
+    )
+    return Interval(start=start, end=end)
+
+
+def _calendar_plan(
+    request, planning_request, plan, calendar, relative_cues, response
+):
     """Keep lunar grounding and exact civil correction in order."""
     if plan.lunar_time:
         # The model may select words, not invent a lunar date.
@@ -468,17 +588,21 @@ def _calendar_plan(request, planning_request, plan, calendar, response):
         # A valid Gregorian-shaped value is still an invented
         # conversion when the source is an explicit lunar date.
         raise ValueError("cannot apply civil interval to lunar input")
-    if calendar.exact and not plan.lunar_time:
-        # This narrow, deterministic date result is more
-        # reliable
-        # than asking the model to do ROC arithmetic.
-        # Qualifiers,
-        # ranges and non-search actions never take this path.
+    try:
+        interval = _civil_interval(request, plan, calendar, relative_cues)
+    except ValueError:
+        return response(
+            "clarification_required",
+            MESSAGES["ambiguous_time"],
+            reason="ambiguous_time",
+        )
+    if interval is not None:
+        # Apply the checked literal, including an open start for a cutoff.
         plan = TurnPlan.model_validate(
             {
                 **plan.model_dump(),
                 "time_op": "set",
-                "time": Interval(start=calendar.exact, end=calendar.exact),
+                "time": interval,
             }
         )
     return plan
@@ -588,6 +712,27 @@ def without_time(plan):
     )
 
 
+def _retained_time(request, plan, calendar, relative_cues):
+    """Keep committed time on refinements with no time wording."""
+    if (
+        plan.action != "refine"
+        or plan.time_op == "keep"
+        or relative_cues
+        or calendar.lunar_date
+        or time_wording(request.query)
+    ):
+        return plan
+    return TurnPlan.model_validate(
+        {
+            **plan.model_dump(),
+            "time_op": "keep",
+            "time": None,
+            "relative_time": None,
+            "lunar_time": None,
+        }
+    )
+
+
 def _cue_plan(request, plan, found, response):
     """Keep excluded places and language-only words out of the topic.
 
@@ -672,14 +817,56 @@ def _with_topic_zh(plan, topic_zh):
     return TurnPlan.model_validate({**plan.model_dump(), "topic_zh": topic_zh})
 
 
-def _turn_notices(cue_notices, state, calendar):
-    """Cue notices first; a reply carries at most four."""
+def _year_span(interval):
+    return (
+        int(interval.start[:4]) if interval.start else 1,
+        int(interval.end[:4]) if interval.end else 9999,
+    )
+
+
+def _applied_state(plan, request, response):
+    try:
+        return plan.apply(request.state)
+    except FormatConflict:
+        return response(
+            "clarification_required",
+            MESSAGES["format_conflict"],
+            reason="unsupported_condition",
+            plan=plan,
+        )
+
+
+def _stated_condition_notice(query, state):
+    """List stated values absent from the actual civil and file filters."""
+    requested_years = {year for _, year in stated_years(query)}
+    if state.time is not None:
+        first, last = _year_span(state.time)
+        requested_years = {
+            year for year in requested_years if not first <= year <= last
+        }
+    formats = stated_formats(query)
+    if state.formats:
+        formats.difference_update(state.formats.include, state.formats.exclude)
+    values = [f"{year} 年" for year in sorted(requested_years)] + sorted(
+        formats
+    )
+    return f"未套用的條件：{'、'.join(values)}。" if values else None
+
+
+def _turn_notices(cue_notices, state, calendar, query):
+    """Reserve a notice for any stated value omitted by the plan."""
     notices = list(cue_notices)
     if state.unapplied_time:
         notices.append(MESSAGES["lunar_time_unapplied"])
     else:
         notices.extend(calendar.notices)
-    return notices[:4]
+    notices = notices[:4]
+    if omitted := _stated_condition_notice(query, state):
+        if len(notices) == 4:
+            notices[-1] += omitted
+        else:
+            notices.insert(0, omitted)
+    return notices
 
 
 def _resumable(request):
@@ -732,10 +919,13 @@ async def _plan(request, request_id, call, response, translate, deadline):
     plan = _model_plan(output, request, request_id, waived, response)
     if isinstance(plan, TurnResponse):
         return plan
+    plan = _retained_time(request, plan, calendar, relative_cues)
     plan = _relative_plan(request, plan, calendar, relative_cues, response)
     if isinstance(plan, TurnResponse):
         return plan
-    plan = _calendar_plan(request, planning_request, plan, calendar, response)
+    plan = _calendar_plan(
+        request, planning_request, plan, calendar, relative_cues, response
+    )
     if isinstance(plan, TurnResponse):
         return plan
     plan = _cue_plan(request, plan, found, response)
@@ -906,18 +1096,14 @@ class ConversationEngine:
                         return planned
                     plan, english, calendar, cue_notices = planned
                     stage = "state_application"
-                    try:
-                        state = plan.apply(request.state)
-                    except FormatConflict:
-                        return response(
-                            "clarification_required",
-                            MESSAGES["format_conflict"],
-                            reason="unsupported_condition",
-                            plan=plan,
-                        )
+                    state = _applied_state(plan, request, response)
+                    if isinstance(state, TurnResponse):
+                        return state
                     applied = plan
                     retrieval_query = state.topic
-                    notices = _turn_notices(cue_notices, state, calendar)
+                    notices = _turn_notices(
+                        cue_notices, state, calendar, request.query
+                    )
                     if state.unapplied_time:
                         retrieval_query += " " + state.unapplied_time.text
                     # Retrieval accepts only verified state and the checked
@@ -1073,18 +1259,30 @@ class ConversationEngine:
     ):
         """Run one plain search; reason "none" means the line was full."""
 
-        def response(status, message, search=None):
+        def response(status, message, search=None, *, clarification=None):
             timing["total"] = round((time.monotonic() - start) * 1000, 3)
             return TurnResponse(
                 status=status,
                 message=message,
                 state=request.state,
                 search=search,
-                reason=reason if search is not None else "none",
+                reason=clarification or (reason if search else "none"),
                 timing_ms=timing,
                 revision=self.settings.revision,
             )
 
+        if _unresolved_alternatives(request):
+            return response(
+                "clarification_required",
+                MESSAGES["condition_alternatives"],
+                clarification="unsupported_condition",
+            )
+        if message := _compound_addition_question(request):
+            return response(
+                "clarification_required",
+                message,
+                clarification="unsupported_condition",
+            )
         try:
             query = RetrievalRequest(
                 query=plain_text(request), top_k=request.top_k
@@ -1107,6 +1305,8 @@ class ConversationEngine:
         if search.status != "ok":
             return response("unavailable", UNAVAILABLE)
         message = MESSAGES["degraded" if reason == "none" else reason]
+        if omitted := _stated_condition_notice(request.query, SearchState()):
+            message += omitted
         return response("degraded", message, search)
 
 

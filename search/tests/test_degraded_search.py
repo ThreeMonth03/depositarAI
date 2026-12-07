@@ -101,7 +101,10 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
 
     def assert_plain(self, result, request, searched="只要 PDF"):
         self.assertEqual(result.status, "degraded")
-        self.assertEqual(result.message, MESSAGES["degraded"])
+        message = MESSAGES["degraded"]
+        if request.query == "只要 PDF":
+            message += "未套用的條件：PDF。"
+        self.assertEqual(result.message, message)
         # The conditions stay as they were for the next turn.
         self.assertEqual(result.state, request.state)
         self.assertIsNone(result.plan)
@@ -190,6 +193,37 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(result.state, request.state)
                     self.assertIsNone(result.search)
         self.assertEqual(self.backend.calls, [])
+
+    async def test_unresolved_dated_alternatives_never_search_plainly(self):
+        alternatives = "找 2020 年的 CSV，或者找 2023 年的 PDF"
+        for query, pending in (
+            (alternatives, None),
+            ("CSV 就好", alternatives),
+            ("不限時間", alternatives),
+        ):
+            with self.subTest(query=query):
+                request, result = await self.plain(query, pending)
+                self.assertEqual("clarification_required", result.status)
+                self.assertEqual("unsupported_condition", result.reason)
+                self.assertEqual(request.state, result.state)
+                self.assertIsNone(result.search)
+                self.assertEqual([], self.backend.calls)
+
+    async def test_compound_period_addition_never_searches_plainly(self):
+        addition = "再加上 2022 年，格式改成 PDF"
+        for query, pending in (
+            (addition, None),
+            ("是", addition),
+            ("好", addition),
+        ):
+            with self.subTest(query=query):
+                request, result = await self.plain(query, pending)
+                self.assertEqual("clarification_required", result.status)
+                self.assertEqual("unsupported_condition", result.reason)
+                self.assertEqual(request.state, result.state)
+                self.assertIn("請重述完整的期間與格式", result.message)
+                self.assertIsNone(result.search)
+                self.assertEqual([], self.backend.calls)
 
     async def test_a_wait_that_times_out_searches_plainly(self):
         engine, request = self.engine(wait_seconds=0.02), self.request()

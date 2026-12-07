@@ -10,6 +10,7 @@ from search.api.conversation.contract import (
     OverviewRequest,
     TRACE_ONLY,
     TurnRequest,
+    cross_field_alternatives,
 )
 from search.api.shared.admission import Busy
 from search.planning.clock import normalize_context
@@ -73,8 +74,11 @@ async def admitted_turn(
             reason = "result_unavailable"
             response = problem(503, "upstream_unavailable")
         else:
-            if result.status == "clarification_required":
-                session.pending = session.pending or payload.query
+            if result.status == "clarification_required" and (
+                session.pending is None
+                or cross_field_alternatives(payload.query)
+            ):
+                session.pending = payload.query
             _commit(session, result, payload.query)
             response = Response(
                 {
