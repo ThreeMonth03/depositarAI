@@ -20,7 +20,7 @@
   --text-base: 1rem;
   --text-lg: 1.125rem;
   --text-xl: 1.25rem;
-  --text-title: clamp(2.75rem, 7vw, 4.75rem);
+  --text-title: clamp(2.25rem, 11vw, 4.75rem);
   --radius-sm: 0.5rem;
   --radius-md: 0.875rem;
   --radius-lg: 1.25rem;
@@ -31,6 +31,8 @@
   --gutter: clamp(var(--space-4), 4vw, var(--space-10));
 
   --canvas: #f7f9f7;
+  --home-glow: #ddf5e9;
+  --logo-surface: transparent;
   --surface: #fff;
   --tint: #eaf3ee;
   --subtle: #eef2ef;
@@ -53,6 +55,8 @@
   :root {
     color-scheme: dark;
     --canvas: #141b18;
+    --home-glow: #1e362c;
+    --logo-surface: #9abbab;
     --surface: #1d2823;
     --tint: #23372e;
     --subtle: #29342e;
@@ -80,6 +84,14 @@ body {
   margin: 0;
   color: var(--ink);
   background: var(--canvas);
+}
+
+body:has(.home) {
+  background-image: radial-gradient(
+    ellipse at 50% 28%,
+    var(--home-glow),
+    transparent 68%
+  );
 }
 
 button,
@@ -110,6 +122,8 @@ button:disabled {
 }
 
 .app-shell {
+  display: flex;
+  flex-direction: column;
   max-width: var(--page-width);
   min-height: 100dvh;
   margin-inline: auto;
@@ -143,13 +157,19 @@ button:disabled {
   font-weight: 700;
   letter-spacing: -0.025em;
   text-decoration: none;
+  white-space: nowrap;
 }
 
-.wordmark img {
+.wordmark img,
+.home-title img {
   display: block;
+  flex: none;
+  border-radius: var(--radius-sm);
+  background: var(--logo-surface);
 }
 
 .header-actions {
+  margin-inline-start: auto;
   gap: var(--space-2);
 }
 
@@ -245,8 +265,21 @@ button:disabled {
     grid-row: 1;
   }
 
-  .site-header .wordmark {
+  .wordmark {
+    grid-column: 1;
     justify-self: start;
+  }
+
+  .usage-notes > summary {
+    grid-column: 2;
+  }
+
+  .trace-choice > summary {
+    grid-column: 3;
+  }
+
+  .header-actions > .reset {
+    grid-column: -2;
   }
 
   .header-disclosure:not([open])::details-content {
@@ -343,23 +376,63 @@ button:disabled {
 }
 
 .home .viewport {
-  padding-block: clamp(var(--space-8), 20dvh, 12rem) var(--space-8);
+  padding-block: clamp(var(--space-8), 16dvh, 14rem) var(--space-8);
 }
 
 .has-conversation .viewport {
   padding-block: var(--space-6);
 }
 
-.home-title {
+.home-brand {
   margin: 0 0 var(--space-6);
   text-align: center;
+}
+
+.home-title {
+  display: flex;
+  justify-content: center;
+  margin: 0;
   font-size: var(--text-title);
   line-height: 1.1;
   letter-spacing: -0.065em;
 }
 
-.home-title span {
+.home-title a {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: inherit;
+  text-decoration: none;
+}
+
+.home-title img {
+  width: clamp(3.5rem, 7vw, 4.5rem);
+  height: auto;
+}
+
+.brand-accent {
   color: var(--accent);
+}
+
+.home-subtitle {
+  margin: var(--space-2) 0 0;
+  color: var(--muted);
+  font-size: var(--text-base);
+}
+
+.site-footer {
+  margin-block-start: auto;
+  padding-block: var(--space-3);
+  text-align: center;
+  font-size: var(--text-sm);
+}
+
+.site-footer a {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: var(--target);
+  white-space: nowrap;
 }
 
 .composer-area {
@@ -610,7 +683,13 @@ button:disabled {
 }
 
 .card-title a {
-  color: var(--ink);
+  color: var(--accent);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.card-title a:hover {
+  text-decoration: underline;
   text-decoration-thickness: 1px;
 }
 
@@ -1024,6 +1103,7 @@ button:disabled {
 @media (max-width: 36rem) {
   .site-header {
     min-height: 4rem;
+    gap: var(--space-1);
   }
 
   .header-actions {
@@ -1036,12 +1116,16 @@ button:disabled {
     font-size: var(--text-xs);
   }
 
-  .site-header:has(.trace-choice) .wordmark span {
-    display: none;
+  .wordmark {
+    font-size: var(--text-sm);
   }
 
-  .home .viewport {
-    padding-block-start: clamp(var(--space-6), 18dvh, 9rem);
+  .trace-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 
   .has-conversation .viewport {

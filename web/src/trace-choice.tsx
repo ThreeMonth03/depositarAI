@@ -76,13 +76,15 @@ export function TraceChoice({
           aria-hidden="true"
           data-active={selected || trace?.enabled || undefined}
         />
-        {error
-          ? "測試紀錄需要處理"
-          : trace?.enabled
-            ? "已啟用自願測試紀錄"
-            : hasTrace
-              ? "測試紀錄處理狀態"
-              : "自願提供測試紀錄"}
+        <span className="trace-label">
+          {error
+            ? "測試紀錄需要處理"
+            : trace?.enabled
+              ? "已啟用自願測試紀錄"
+              : hasTrace
+                ? "測試紀錄處理狀態"
+                : "自願提供測試紀錄"}
+        </span>
       </summary>
       <div className="header-panel">
         <p>

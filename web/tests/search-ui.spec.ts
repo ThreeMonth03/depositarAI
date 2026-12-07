@@ -78,6 +78,10 @@ async function verifyLayout(page: Page, width: number) {
     measured,
     "page width including horizontal overflow",
   ).toBeLessThanOrEqual(width);
+  await verifyColorContrast(page);
+}
+
+async function verifyColorContrast(page: Page) {
   const { violations, passes } = await new AxeBuilder({ page })
     .withRules(["color-contrast"])
     .analyze();
@@ -90,6 +94,90 @@ async function verifyLayout(page: Page, width: number) {
     ),
   ).toEqual([]);
   expect(passes.map(({ id }) => id)).toContain("color-contrast");
+}
+
+async function verifyGlowContrast(page: Page) {
+  await expect(page.locator("body")).toHaveCSS(
+    "background-image",
+    /^radial-gradient\(/,
+  );
+  // Axe may need a solid background to assess text placed over a gradient.
+  for (const background of ["--home-glow", "--canvas"]) {
+    const style = await page.addStyleTag({
+      content: `body:has(.home) {
+        background-image: none;
+        background-color: var(${background});
+      }`,
+    });
+    try {
+      await verifyColorContrast(page);
+    } finally {
+      await style.evaluate((element) => element.remove());
+    }
+  }
+}
+
+async function verifyHomeBrand(page: Page, height: number) {
+  const heading = page.getByRole("heading", { name: "depositar AI" });
+  const subtitle = page.getByText("用一句話搜尋 depositar 的研究資料");
+  await expect(subtitle).toBeVisible();
+  await expect(page.locator("header img")).toHaveCount(0);
+  const logo = heading.locator("img");
+  await expect(logo).toBeVisible();
+  const dimensions = await logo.evaluate((element: HTMLImageElement) => ({
+    natural: element.naturalWidth,
+    width: element.width,
+    height: element.height,
+  }));
+  expect(dimensions.natural).toBeGreaterThan(0);
+  expect(dimensions.width).toBeGreaterThanOrEqual(56);
+  expect(dimensions.width).toBeLessThanOrEqual(72);
+  expect(dimensions.width).toBe(dimensions.height);
+  const { fontSize, lines } = await subtitle.evaluate((element) => {
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    const lineTops = new Set(
+      Array.from(range.getClientRects(), (rect) => rect.top),
+    );
+    return {
+      fontSize: parseFloat(getComputedStyle(element).fontSize),
+      lines: lineTops.size,
+    };
+  });
+  expect(fontSize).toBeGreaterThanOrEqual(16);
+  expect(lines).toBe(1);
+  const topics = page.getByRole("region", { name: "搜尋主題" });
+  const top = (await heading.boundingBox())!.y;
+  const bottom = (await topics.boundingBox())!;
+  const center = (top + bottom.y + bottom.height) / 2 / height;
+  expect(center).toBeGreaterThanOrEqual(0.35);
+  expect(center).toBeLessThanOrEqual(0.4);
+  await expect(
+    page.getByRole("contentinfo").getByRole("link", { name: "探索 depositar" }),
+  ).toHaveAttribute("href", "https://data.depositar.io");
+  return logo.getAttribute("src");
+}
+
+async function verifyResultBrand(page: Page, logoPath: string) {
+  const brand = page
+    .locator("header")
+    .getByRole("link", { name: "depositar AI 首頁" });
+  await expect(brand.getByText("depositar AI")).toBeVisible();
+  const logo = brand.locator("img");
+  await expect(logo).toBeVisible();
+  await expect(logo).toHaveAttribute("src", logoPath);
+  const titleLink = page
+    .getByRole("heading", { name: title })
+    .getByRole("link");
+  await expect(titleLink).toHaveCSS("text-decoration-line", "none");
+  await expect(titleLink).toHaveCSS("font-weight", "700");
+  const accent = await page
+    .getByRole("link", { name: "探索 depositar" })
+    .evaluate((element) => getComputedStyle(element).color);
+  await expect(titleLink).toHaveCSS("color", accent);
+  await titleLink.hover();
+  await expect(titleLink).toHaveCSS("text-decoration-line", "underline");
+  await page.mouse.move(0, 0);
 }
 
 for (const [device, viewport] of Object.entries(viewports)) {
@@ -110,8 +198,10 @@ for (const [device, viewport] of Object.entries(viewports)) {
       await expect(page.getByLabel("結果數")).toHaveCount(0);
       await expect(page.locator(".trace-choice")).toHaveCount(0);
       await expect(page.getByText(/不建立永久對話記憶/)).toBeHidden();
+      const logoPath = await verifyHomeBrand(page, viewport.height);
       const prefix = `after-${device}-${scheme}`;
       await verifyLayout(page, viewport.width);
+      await verifyGlowContrast(page);
       await capture(page, prefix, "home");
 
       const help = page.locator("header").getByText("說明", { exact: true });
@@ -136,6 +226,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
       await expect(
         page.locator(".result-note").getByLabel("結果數"),
       ).toHaveValue("10");
+      await verifyResultBrand(page, logoPath!);
       await verifyLayout(page, viewport.width);
       await capture(page, prefix, "results");
 

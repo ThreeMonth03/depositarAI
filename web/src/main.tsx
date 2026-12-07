@@ -57,13 +57,6 @@ function SearchHelp({ clock }: { clock: string | null }) {
           年份可寫「民國111年」或「西元2022年」。農曆日期僅作文字搜尋，不換算或套用日期篩選。
         </p>
         {clock && <p>本次參考日：{clock}</p>}
-        <a
-          href="https://data.depositar.io"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          瀏覽公開資料 <span aria-hidden="true">↗</span>
-        </a>
       </div>
     </details>
   );
@@ -181,10 +174,12 @@ function SearchApp() {
         className={`app-shell ${hasConversation ? "has-conversation" : "home"}`}
       >
         <header className="site-header">
-          <a className="wordmark" href="/" aria-label="depositar AI 首頁">
-            <img src={searchSymbol} alt="" width="32" height="32" />
-            {hasConversation && <span>depositar AI</span>}
-          </a>
+          {hasConversation && (
+            <a className="wordmark" href="/" aria-label="depositar AI 首頁">
+              <img src={searchSymbol} alt="" width="32" height="32" />
+              <span>depositar AI</span>
+            </a>
+          )}
           <div className="header-actions">
             <SearchHelp clock={clock} />
             {access === "ready" && (
@@ -213,9 +208,23 @@ function SearchApp() {
         <main>
           <ThreadPrimitive.Root className="thread" key={epoch}>
             <ThreadPrimitive.Viewport className="viewport" autoScroll={false}>
-              <h1 className={hasConversation ? "sr-only" : "home-title"}>
-                depositar <span>AI</span>
-              </h1>
+              {hasConversation ? (
+                <h1 className="sr-only">depositar AI</h1>
+              ) : (
+                <div className="home-brand">
+                  <h1 className="home-title" aria-labelledby="home-name">
+                    <a href="/" aria-label="depositar AI 首頁">
+                      <img src={searchSymbol} alt="" width="64" height="64" />
+                      <span id="home-name">
+                        depositar <span className="brand-accent">AI</span>
+                      </span>
+                    </a>
+                  </h1>
+                  <p className="home-subtitle">
+                    用一句話搜尋 depositar 的研究資料
+                  </p>
+                </div>
+              )}
               <SearchAccess
                 status={access}
                 info={accessInfo}
@@ -378,6 +387,15 @@ function SearchApp() {
             </ThreadPrimitive.Viewport>
           </ThreadPrimitive.Root>
         </main>
+        <footer className="site-footer">
+          <a
+            href="https://data.depositar.io"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            探索 depositar <span aria-hidden="true">↗</span>
+          </a>
+        </footer>
       </div>
     </AssistantRuntimeProvider>
   );

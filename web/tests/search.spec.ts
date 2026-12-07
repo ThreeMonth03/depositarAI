@@ -150,7 +150,7 @@ test("search artwork is bundled locally and loads under the existing CSP", async
   await page.goto("/");
   const brand = page.getByRole("link", { name: "depositar AI 首頁" });
   await expect(
-    page.getByRole("heading", { level: 1 }).locator("span"),
+    page.getByRole("heading", { level: 1 }).getByText("AI", { exact: true }),
   ).toHaveText("AI");
   const logo = brand.locator("img");
   await expect(logo).toBeVisible();
@@ -178,6 +178,15 @@ test("brand and new-search button fit narrow mobile headers", async ({
 }) => {
   await page.setViewportSize({ width: 320, height: 780 });
   await page.goto("/");
+  await expect(
+    page.getByText("用一句話搜尋 depositar 的研究資料"),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  await ask(page, "氣候");
   for (const width of [320, 390, 640]) {
     await page.setViewportSize({ width, height: 780 });
     const brand = await page
