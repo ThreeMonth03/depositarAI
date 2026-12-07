@@ -191,10 +191,71 @@ class CatalogSyncTests(unittest.TestCase):
             syncer.sync(self.cache, fetch=unstable)
         self.assertEqual(previous, self.pointer().read_bytes())
 
+    def test_missing_terminal_page_is_retried_without_publishing(self):
+        self.sync()
+        previous = self.pointer().read_bytes()
+        fetches = []
+
+        def fetch(after_id, _rows, _deadline):
+            fetches.append(after_id)
+            return {
+                "count": 2 if after_id is None else 1,
+                "results": self.rows[:1] if after_id is None else [],
+            }
+
+        with (
+            patch.object(syncer.time, "sleep") as sleep,
+            self.assertRaises(source.MetadataSourceError) as caught,
+        ):
+            syncer.sync(self.cache, fetch=fetch, retry_source=True)
+        self.assertEqual("source_page_missing", caught.exception.code)
+        self.assertEqual([None, self.rows[0]["id"]] * 3, fetches)
+        self.assertEqual(2, sleep.call_count)
+        self.assertEqual(previous, self.pointer().read_bytes())
+        failure = next((self.cache / "runs").glob("*/failure.json"))
+        receipt = json.loads(failure.read_bytes())
+        self.assertEqual("source_page_missing", receipt["failure_code"])
+        self.assertNotIn("source_count_checks", receipt)
+
+    def test_second_scan_timeout_keeps_first_scan_count_check(self):
+        self.sync()
+        previous = self.pointer().read_bytes()
+        scans = 0
+
+        def fetch(after_id, rows, deadline):
+            nonlocal scans
+            if after_id is None:
+                scans += 1
+                if scans == 2:
+                    raise TimeoutError("synthetic read timeout")
+            return self.fetch(after_id, rows, deadline)
+
+        with (
+            patch.object(syncer.random, "uniform", return_value=1_000),
+            self.assertRaises(source.MetadataSourceError) as caught,
+        ):
+            syncer.sync(self.cache, fetch=fetch, retry_source=True)
+        self.assertEqual("timeout", caught.exception.code)
+        self.assertEqual(previous, self.pointer().read_bytes())
+        failure = next((self.cache / "runs").glob("*/failure.json"))
+        receipt = json.loads(failure.read_bytes())
+        self.assertEqual(
+            [
+                {
+                    "scanned_count": 2,
+                    "min_delta": 0,
+                    "max_delta": 0,
+                    "tolerance": 5,
+                }
+            ],
+            receipt["source_count_checks"],
+        )
+
     def test_alternating_counts_are_written_to_the_result_receipt(self):
         def fetch(after_id, rows, deadline):
             page = self.fetch(after_id, rows, deadline)
-            page["count"] += len(self.calls) % 2
+            if page["results"]:
+                page["count"] += len(self.calls) % 2
             return page
 
         report = syncer.sync(self.cache, fetch=fetch, retry_source=True)
@@ -243,7 +304,8 @@ class CatalogSyncTests(unittest.TestCase):
                     "max_delta": 6,
                     "tolerance": 5,
                 }
-            ],
+            ]
+            * 2,
             receipt["source_count_checks"],
         )
         self.assertEqual(previous, self.pointer().read_bytes())

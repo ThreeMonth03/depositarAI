@@ -78,8 +78,11 @@ dataset UUID 下的同一 resource ID，須有一致的下載 URL、大小、檔
 ### 安全規則
 
 - 每日同步遇到暫時性來源錯誤時，最多重試兩次。每次從頭重新完成兩次掃描，
-  第一次重試隨機等待 0.5–1 秒，第二次等待 1–2 秒。所有嘗試共用同步的 600 秒預算，
-  並受整次更新的 `--deadline-seconds` 限制。格式、重複鍵和大小限制錯誤立即停止。
+  第一次重試隨機等待 0.5–1 秒，第二次等待 1–2 秒。下載與重試等待共用同步的
+  600 秒預算，若整次更新的 `--deadline-seconds` 剩餘時間更短，就取較短的期限。
+  每個 HTTP 請求有一個絕對期限，涵蓋 DNS、建立連線、TLS、標頭與完整回應本文，
+  最多 30 秒，並受共用預算限制。收到合法 `Content-Length` 後若提早斷線，視為
+  暫時性連線錯誤。格式、重複鍵和大小限制錯誤立即停止。
 - 重試用盡或其他步驟失敗時，更新以 1 結束，保留資料與收據供診斷。只有在候選發布前
   確定現役未變的失敗，後續排程才能繼續。更新沒有自動回退。
 - `shared-only` 模式下，`switch-gateway` 前失敗時舊網站繼續服務。交換本身失敗
@@ -211,16 +214,19 @@ journal。`steps` 列出每步的結果（含失敗）與秒數，`diff` 是新�
 | `checkpoint` | 2 | 向量預算用完，網站未動。候選已是新 bundle，`recover-runtime` 會拒絕；以 `build-vectors` 續跑，完成後依[換上新 catalog 的順序](#換上新-catalog-的順序)執行 `prepare-query` 之後的步驟 |
 | `failed` | 1 | 查看 `failed_step`、固定 `error_code` 及 `error_description`。來源下載失敗時 `retry_count` 是已開始的重試次數 |
 
-若現役的啟用紀錄仍有效，`preflight` 或 `sync` 在 `site_offline=false`、
+若現役的啟用紀錄仍有效，每日更新的 `preflight` 或 `sync` 在 `site_offline=false`、
 `active_changed=false`，且尚未嘗試寫入新的 `candidate.json` 時失敗，`status` 維持
 `active_recorded`。`warnings` 裡的 `refresh_last_failed` 提供失敗步驟及錯誤代碼，
 後續排程可繼續，直到一次 `unchanged` 或 `refreshed` 清除警告。收據退役與下載快取
 屬於紀錄整理。開始寫入候選後失敗、`sync` 成功後後續步驟失敗、中止或路由狀態不明，
-都需要診斷，即使網站仍在服務。舊版已記為 `MetadataSourceError` 的 `sync` 失敗適用
-相同警告規則。若舊摘要缺少代碼，警告顯示 `refresh_failure_unknown`。
+都需要診斷，即使網站仍在服務。只有能與每日更新摘要配對的失敗操作收據適用警告規則。
+新版以摘要的 `sync_operation_id` 配對。舊版 `MetadataSourceError` 依摘要的版本與
+時間查找唯一符合的收據。若舊摘要缺少代碼，警告顯示 `refresh_failure_unknown`。
+獨立執行的 `sync` 失敗仍依操作收據進入復原。
 
 | `error_code` | `sync` 失敗後的處理 |
 |---|---|
+| `source_page_missing` | CKAN 回傳空頁，但仍回報有剩餘資料。重試後仍出現時保留既有 catalog，檢查來源分頁 |
 | `source_count_changed` | CKAN 回報筆數超出容許差異，或兩次掃描取得的筆數不同。從 metadata 收據的 `source_count_checks` 查看已完成掃描的差異，並等下次排程重取 |
 | `source_content_changed` | 兩次掃描取得的資料集 ID 或 metadata 不同。等下次排程重取，反覆失敗時查來源更新時段與分頁一致性 |
 | `timeout`、`source_http_5xx`、`source_connection_failed` | 檢查剩餘更新時限、來源可用性及網路。短暫故障可等下次排程 |

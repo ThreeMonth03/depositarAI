@@ -14,6 +14,9 @@ import io
 import json
 import os
 from pathlib import Path
+import subprocess
+import sys
+import tarfile
 import tempfile
 import time
 import unittest
@@ -24,7 +27,7 @@ from search.catalog.build import builder
 from search.catalog.bundle import CatalogBundle
 from search.catalog.resources import resource_url
 from search.operations import cli, lifecycle, local_status, refresh
-from search.operations.config import GPUConfig, ProductConfig
+from search.operations.config import ProductConfig
 from search.operations.deployment import teardown
 from search.operations.lifecycle_errors import ProductLifecycleError
 from search.operations.metadata import source, sync, visibility
@@ -34,11 +37,14 @@ from search.operations.state import (
     locked_state,
     operation,
     operation_receipts,
+    sync_failure_name,
 )
+from tests.unit.deployment.test_composition import product
 from tests.unit.operations.metadata.fixtures import keyset_page
 
 
 REVISION = "a" * 40
+LEGACY_REVISION = "dbddaa685cef16c749167450af2461f281ccbf5c"
 IDS = [f"00000000-0000-4000-8000-00000000000{index}" for index in (1, 2, 3)]
 # The same inference slot: B starts beside A and the gateway switches.
 STEPS = (
@@ -198,7 +204,7 @@ class RefreshTests(unittest.TestCase):
             self.root / "api-models",
             self.root / "embedding-models",
             self.root / "reranker-models",
-            GPUConfig("GPU-a", ("GPU-b", "GPU-c"), "GPU-d"),
+            product().gpus,
         )
         self.events = []
         self.failing = None
@@ -690,8 +696,97 @@ class RefreshTests(unittest.TestCase):
         self.assertEqual(
             status["warnings"], lifecycle.status(self.config)["warnings"]
         )
+        with (
+            patch.object(time, "sleep"),
+            self.assertRaises(source.MetadataSourceError),
+        ):
+            lifecycle.refresh_catalog(self.config, fetch=broken)
+        failures = self.record(refresh.SUMMARY)["prepublication_sync_ids"]
+        self.assertEqual(2, len(set(failures)))
+        self.assertEqual(
+            "active_recorded", lifecycle.status(self.config)["status"]
+        )
         self.assertEqual("unchanged", self.refresh()["status"])
+        self.assertEqual(
+            "active_recorded", lifecycle.status(self.config)["status"]
+        )
         self.assertNotIn("warnings", lifecycle.status(self.config))
+
+    def test_standalone_failure_requires_recovery_with_or_without_warning(
+        self,
+    ):
+        broken = Mock(
+            side_effect=source.MetadataSourceError("synthetic invalid page")
+        )
+        for prior_refresh in (False, True):
+            with self.subTest(prior_refresh=prior_refresh):
+                self.new_case()
+                if prior_refresh:
+                    with self.assertRaises(source.MetadataSourceError):
+                        lifecycle.refresh_catalog(self.config, fetch=broken)
+                    self.assertEqual(
+                        "active_recorded",
+                        lifecycle.status(self.config)["status"],
+                    )
+                with self.assertRaises(source.MetadataSourceError):
+                    lifecycle.sync_metadata(self.config, fetch=broken)
+                status = lifecycle.status(self.config)
+                self.assertEqual("recovery_required", status["status"])
+                self.assertEqual(
+                    ["operation_failed"], status["recovery_reasons"]
+                )
+                self.assertEqual(prior_refresh, "warnings" in status)
+
+    def test_legacy_status_and_retire_read_new_failed_sync(self):
+        revision = subprocess.run(
+            ["git", "cat-file", "-e", LEGACY_REVISION + "^{commit}"],
+            capture_output=True,
+        )
+        if revision.returncode:
+            self.skipTest("legacy reader revision unavailable in checkout")
+        old = self.root / "legacy"
+        old.mkdir(mode=0o700)
+        archive = subprocess.check_output(
+            ["git", "archive", LEGACY_REVISION, "search", "scripts"]
+        )
+        with tarfile.open(fileobj=io.BytesIO(archive)) as files:
+            files.extractall(old, filter="data")
+        with self.assertRaises(source.MetadataSourceError):
+            lifecycle.sync_metadata(
+                self.config,
+                fetch=Mock(side_effect=source.MetadataSourceError("fixture")),
+            )
+        for path in self.config.model_roots().values():
+            path.mkdir(mode=0o700)
+        settings = self.root / "reader.json"
+        settings.touch(mode=0o600)
+        settings.write_text(json.dumps(self.config.to_dict()))
+        for command, exit_code, expected in (
+            ("status", 1, "recovery_required"),
+            ("retire-receipts", 0, "receipts_retired"),
+        ):
+            with self.subTest(command=command):
+                result = subprocess.run(
+                    [
+                        sys.executable,
+                        "-E",
+                        "-S",
+                        "-B",
+                        "scripts/depositarai.py",
+                        "--config",
+                        str(settings),
+                        command,
+                    ],
+                    cwd=old,
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(exit_code, result.returncode, result.stderr)
+                self.assertTrue(result.stdout, result.stderr)
+                report = json.loads(result.stdout)
+                self.assertEqual(expected, report["status"])
+                if command == "retire-receipts":
+                    self.assertEqual(1, report["counts"]["failed"])
 
     def test_closed_source_diagnostics_in_all_failure_receipts(self):
         fixture = "https://example.test/private/body-secret"
@@ -705,6 +800,7 @@ class RefreshTests(unittest.TestCase):
             ("clock_invalid", "clock_invalid", 0),
             ("clock_reversed", "clock_reversed", 0),
             ("shape", "source_incomplete", 0),
+            ("missing", "source_page_missing", 2),
             ("oversized", "source_incomplete", 0),
             ("duplicate_key", "source_invalid", 0),
             ("duplicate_id", "source_invalid", 0),
@@ -740,7 +836,8 @@ class RefreshTests(unittest.TestCase):
             "clock_reversed": source.MetadataSourceError(
                 fixture, code="clock_reversed"
             ),
-            "shape": {"count": 2, "results": []},
+            "shape": {"count": -1, "results": []},
+            "missing": {"count": 2, "results": []},
             "oversized": {"count": 10001, "results": []},
             "duplicate_key": b'{"key": 1, "key": 2}',
             "duplicate_id": {"count": 2, "results": [self.rows[0]] * 2},
@@ -764,10 +861,32 @@ class RefreshTests(unittest.TestCase):
 
     def assert_source_failure(self, code, retries, fixture):
         summary = self.record(refresh.SUMMARY)
+        operation_id = summary["sync_operation_id"]
         (operation_failure,) = (
             receipt
             for receipt in self.receipts()
             if receipt["status"] == "failed"
+        )
+        self.assertEqual(
+            {
+                "schema_version": 1,
+                "operation": "sync",
+                "source_revision": REVISION,
+                "status": "failed",
+                "active_changed": False,
+                "error_type": summary["error_type"],
+            },
+            operation_failure,
+        )
+        self.assertEqual(
+            operation_failure, self.record(f"op-{operation_id}.json")
+        )
+        diagnostic_name = sync_failure_name(operation_id)
+        diagnostic = self.record(diagnostic_name)
+        self.assertEqual(operation_id, diagnostic["operation_id"])
+        self.assertEqual(
+            0o600,
+            (self.config.state_root / diagnostic_name).stat().st_mode & 0o777,
         )
         (cache_failure,) = (self.config.state_root / "cache/runs").glob(
             "*/failure.json"
@@ -775,7 +894,7 @@ class RefreshTests(unittest.TestCase):
         cache_receipt = json.loads(cache_failure.read_bytes())
         for record, code_field in (
             (summary, "error_code"),
-            (operation_failure, "error_code"),
+            (diagnostic, "error_code"),
             (cache_receipt, "failure_code"),
         ):
             self.assertEqual(code, record[code_field])
@@ -785,6 +904,11 @@ class RefreshTests(unittest.TestCase):
             )
             self.assertNotIn(fixture, json.dumps(record))
             self.assertNotIn(str(self.root), json.dumps(record))
+        for record in (summary, diagnostic):
+            self.assertEqual(
+                cache_receipt.get("source_count_checks"),
+                record.get("source_count_checks"),
+            )
 
     def test_transient_download_restarts_both_scans_and_continues(self):
         rows = self.changed_rows()

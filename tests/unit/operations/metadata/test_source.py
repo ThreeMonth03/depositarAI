@@ -1,16 +1,20 @@
-"""Metadata transport and pagination contracts with no network or files."""
+"""Metadata transport and pagination contracts with synthetic responses."""
 
 from email.message import Message
 import hashlib
+from http.server import BaseHTTPRequestHandler, HTTPServer
 import itertools
 import json
 import os
+import socket
+import threading
+import time
 import unittest
 from unittest.mock import Mock, patch
 from urllib.parse import parse_qs, urlsplit
 
 from search.catalog.build.policy import BundleError
-from search.operations.metadata import source
+from search.operations.metadata import source, sync
 from tests.unit.operations.metadata.fixtures import keyset_page
 
 
@@ -76,6 +80,111 @@ class Response:
         return part
 
 
+class LoopbackTransportTests(unittest.TestCase):
+    def serve(self, write_response):
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(handler):
+                try:
+                    write_response(handler)
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
+
+            def log_message(self, _format, *_args):
+                pass
+
+        server = HTTPServer(("127.0.0.1", 0), Handler)
+        self.addCleanup(server.server_close)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(thread.join)
+        self.addCleanup(server.shutdown)
+        return patch.object(
+            source, "ENDPOINT", f"http://127.0.0.1:{server.server_port}/"
+        )
+
+    @staticmethod
+    def send_headers(handler, size):
+        handler.send_response(200)
+        handler.send_header("Content-Type", "application/json")
+        handler.send_header("Content-Length", str(size))
+        handler.end_headers()
+
+    def test_header_and_body_share_the_absolute_request_deadline(self):
+        release = threading.Event()
+
+        def write_response(handler):
+            release.wait(0.30)
+            raw = wire()
+            self.send_headers(handler, len(raw))
+            release.wait(2)
+            handler.wfile.write(raw)
+
+        with (
+            self.serve(write_response),
+            patch.dict(
+                os.environ, {"HTTP_PROXY": "http://untrusted.example.test"}
+            ),
+        ):
+            started = time.monotonic()
+            try:
+                with self.assertRaises(
+                    (source.MetadataSourceError, TimeoutError)
+                ) as caught:
+                    source.fetch_page(None, 1, started + 0.5)
+            finally:
+                elapsed = time.monotonic() - started
+                release.set()
+        self.assertLess(elapsed, 0.67)
+        self.assertEqual("timeout", caught.exception.code)
+
+    def test_truncated_declared_length_retries_the_download(self):
+        requests = []
+
+        def write_response(handler):
+            requests.append(handler.path)
+            self.send_headers(handler, 100)
+            handler.wfile.write(b"{}")
+
+        with (
+            self.serve(write_response),
+            patch.object(sync.time, "sleep"),
+            self.assertRaises(source.MetadataSourceError) as caught,
+        ):
+            sync._Download(time.monotonic() + 5, retry=True).acquire(None)
+        self.assertEqual("source_connection_failed", caught.exception.code)
+        self.assertEqual(2, caught.exception.retry_count)
+        self.assertEqual(3, len(requests))
+        self.assertEqual(1, len(set(requests)))
+
+    def test_expired_dns_can_finish_without_opening_a_socket(self):
+        release = threading.Event()
+        finished = threading.Event()
+        finish = source._PageConnection.finish
+
+        def resolve(*_args, **_kwargs):
+            release.wait(2)
+            return [(socket.AF_INET, socket.SOCK_STREAM, 0, "", ("", 80))]
+
+        def close(connection):
+            finish(connection)
+            finished.set()
+
+        with (
+            patch.object(source.socket, "getaddrinfo", side_effect=resolve),
+            patch.object(source.socket, "socket") as open_socket,
+            patch.object(source._PageConnection, "finish", close),
+        ):
+            try:
+                with self.assertRaises(source.MetadataSourceError) as caught:
+                    source.fetch_page(None, 1, time.monotonic() + 0.3)
+                self.assertEqual("timeout", caught.exception.code)
+                self.assertFalse(finished.is_set())
+            finally:
+                release.set()
+                self.assertTrue(finished.wait(1))
+            open_socket.assert_not_called()
+
+
 class FetchPageTests(unittest.TestCase):
     def setUp(self):
         self.events = []
@@ -94,24 +203,23 @@ class FetchPageTests(unittest.TestCase):
             self.events.append(("clock", value))
             return value
 
-        def open_response(request, timeout):
-            self.events.append(("open", timeout))
-            return response
+        def read_page(request, deadline):
+            self.events.append(("open", deadline))
+            return source._request_body(connection, request, deadline)
 
         def parse_response(raw):
             self.events.append(("parse", raw))
             return parse(raw)
 
-        self.opener = Mock()
-        self.opener.open.side_effect = open_response
+        connection = Mock()
+        connection.getresponse.return_value = response
+        self.connection = connection
         with (
-            patch.object(
-                source.urllib.request, "build_opener", return_value=self.opener
-            ) as builder,
+            patch.object(source, "_read_page", side_effect=read_page) as read,
             patch.object(source.time, "monotonic", side_effect=clock) as timer,
             patch.object(source, "strict_json", side_effect=parse_response),
         ):
-            self.builder, self.timer = builder, timer
+            self.read, self.timer = read, timer
             return source.fetch_page(after_id, 3, self.deadline)
 
     def event_names(self):
@@ -120,13 +228,9 @@ class FetchPageTests(unittest.TestCase):
     def read_sizes(self):
         return [event[1] for event in self.events if event[0] == "read"]
 
-    def test_request_is_anonymous_and_ignores_environment_proxies(self):
-        with patch.dict(
-            os.environ,
-            {"HTTPS_PROXY": "http://untrusted.example.test:1234"},
-        ):
-            self.fetch(self.response(), after_id=dataset()["id"])
-        request = self.opener.open.call_args.args[0]
+    def test_request_is_anonymous_and_uses_the_fixed_ckan_endpoint(self):
+        self.fetch(self.response(), after_id=dataset()["id"])
+        request = self.read.call_args.args[0]
         url = urlsplit(request.full_url)
         self.assertEqual("https", url.scheme)
         self.assertEqual("data.depositar.io", url.hostname)
@@ -148,39 +252,36 @@ class FetchPageTests(unittest.TestCase):
         )
         self.assertIsNone(request.get_header("Authorization"))
         self.assertIsNone(request.get_header("Cookie"))
-        proxy, redirect = self.builder.call_args.args
-        self.assertEqual({}, proxy.proxies)
-        self.assertIs(type(redirect), source.NoRedirect)
+        self.connection.request.assert_called_once_with(
+            "GET", request.selector, headers=dict(request.header_items())
+        )
 
     def test_first_request_has_no_range_or_offset(self):
         self.fetch(self.response())
-        request = self.opener.open.call_args.args[0]
+        request = self.read.call_args.args[0]
         self.assertEqual(
             {"include_private": ["false"], "rows": ["3"], "sort": ["id asc"]},
             parse_qs(urlsplit(request.full_url).query),
         )
 
-    def test_open_timeout_uses_initial_remaining_time_and_cap(self):
-        for initial, expected in ((4, 6), (-50, 30)):
+    def test_request_deadline_uses_initial_remaining_time_and_cap(self):
+        for initial, expected in ((4, 10), (-50, -20)):
             with self.subTest(initial=initial):
-                self.fetch(self.response(), ticks=[initial, 0, 0])
-                self.assertEqual(
-                    expected, self.opener.open.call_args.kwargs["timeout"]
-                )
-                self.assertEqual(1, self.opener.open.call_count)
+                self.fetch(self.response(), ticks=[initial] * 3)
+                self.assertEqual(expected, self.read.call_args.args[1])
+                self.assertEqual(1, self.read.call_count)
 
     def test_expired_before_open_does_not_build_or_open(self):
         with self.assertRaisesRegex(
             source.MetadataSourceError, "^refresh deadline exceeded$"
         ):
             self.fetch(self.response(), ticks=[10])
-        self.builder.assert_not_called()
-        self.opener.open.assert_not_called()
+        self.read.assert_not_called()
         self.assertEqual(["clock"], self.event_names())
 
     def test_headers_win_over_length_and_expired_body_deadline(self):
         cases = (
-            {"status": 503},
+            {"status": 403},
             {"headers": {"Content-Type": "text/html"}},
             {"headers": {"Content-Encoding": "gzip"}},
         )
@@ -287,16 +388,17 @@ class FetchPageTests(unittest.TestCase):
         self.assertEqual(1, response.closed)
 
     def test_declared_length_mismatch_precedes_json_parsing(self):
-        for declared in (1, 3):
+        for declared, code in (
+            (1, "source_invalid"),
+            (3, "source_connection_failed"),
+        ):
             with self.subTest(declared=declared):
                 response = self.response(
                     b"{}", headers={"Content-Length": str(declared)}
                 )
-                with self.assertRaisesRegex(
-                    source.MetadataSourceError,
-                    "^CKAN response body is truncated$",
-                ):
+                with self.assertRaises(source.MetadataSourceError) as caught:
                     self.fetch(response)
+                self.assertEqual(code, caught.exception.code)
                 self.assertNotIn("parse", self.event_names())
                 self.assertEqual(1, response.closed)
 
@@ -335,18 +437,14 @@ class FetchPageTests(unittest.TestCase):
 
     def test_open_error_has_no_response_context_or_retry(self):
         error = OSError("synthetic open failure")
-        opener = Mock()
-        opener.open.side_effect = error
         with (
             patch.object(source.time, "monotonic", return_value=0),
-            patch.object(
-                source.urllib.request, "build_opener", return_value=opener
-            ),
+            patch.object(source, "_read_page", side_effect=error) as read,
             self.assertRaises(OSError) as caught,
         ):
             source.fetch_page(None, 1, 10)
         self.assertIs(error, caught.exception)
-        self.assertEqual(1, opener.open.call_count)
+        read.assert_called_once()
 
     def test_strict_json_failures_escape_only_after_response_exit(self):
         cases = (
@@ -649,7 +747,8 @@ class StabilityTests(unittest.TestCase):
         for items in (first, second):
             for cursor in cursors:
                 page = keyset_page(items, cursor, 100)
-                page["count"] += len(pages) % 2
+                if page["results"]:
+                    page["count"] += len(pages) % 2
                 pages.append(page)
         records, checks = self.stable(pages)
         self.assertEqual(101, len(records))
@@ -676,7 +775,8 @@ class StabilityTests(unittest.TestCase):
 
         def fetch(after_id, rows, _deadline):
             page = keyset_page(items, after_id, rows)
-            page["count"] += 7
+            if page["results"]:
+                page["count"] += 7
             return page
 
         records, checks = source.stable_download(
@@ -686,10 +786,10 @@ class StabilityTests(unittest.TestCase):
         self.assertEqual([7, 7], [check["tolerance"] for check in checks])
         self.assertEqual([7, 7], [check["max_delta"] for check in checks])
 
-    def test_excessive_count_difference_fails_before_another_scan(self):
+    def test_excessive_count_difference_fails_after_two_complete_scans(self):
         page = {**self.page, "count": 7}
         with self.assertRaises(source.MetadataSourceError) as caught:
-            self.stable([page, self.empty])
+            self.stable([page, self.empty] * 2)
         self.assertEqual("source_count_changed", caught.exception.code)
         self.assertEqual(
             [
@@ -699,7 +799,8 @@ class StabilityTests(unittest.TestCase):
                     "max_delta": 6,
                     "tolerance": 5,
                 }
-            ],
+            ]
+            * 2,
             caught.exception.count_checks,
         )
 

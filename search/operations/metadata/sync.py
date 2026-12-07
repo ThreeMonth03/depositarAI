@@ -39,6 +39,7 @@ MAX_RETRIES = 2
 RETRYABLE_CODES = frozenset(
     {
         "timeout",
+        "source_page_missing",
         "source_count_changed",
         "source_content_changed",
         "source_http_5xx",
@@ -56,6 +57,7 @@ MARKER = {
 FAILURE_DESCRIPTIONS = {
     "timeout": "Metadata download timed out or the sync budget expired.",
     "source_incomplete": "The source page was incomplete or oversized.",
+    "source_page_missing": "An empty source page reported remaining datasets.",
     "source_count_changed": "The dataset count changed during download.",
     "source_content_changed": "Metadata differed between complete scans.",
     "source_http_5xx": "The metadata source returned a server error.",
@@ -508,8 +510,10 @@ def _verified_latest(root, root_fd, folders, checked_at):
 
 
 class MetadataDownloadError(source.MetadataSourceError):
-    def __init__(self, code, retries):
-        super().__init__("metadata download failed", code=code)
+    def __init__(self, code, retries, count_checks):
+        super().__init__(
+            "metadata download failed", code=code, count_checks=count_checks
+        )
         self.retry_count = retries
 
 
@@ -551,16 +555,16 @@ class _Download:
                 )
                 return records, interval
             except (ValueError, OSError, HTTPException) as error:
-                self.count_checks = (
-                    error.count_checks
-                    if isinstance(error, source.MetadataSourceError)
-                    else None
-                )
+                checks = getattr(error, "count_checks", None)
+                if checks is not None:
+                    self.count_checks = checks
                 if not self.retry:
                     raise
                 code = _download_error_code(error)
                 if not self._wait_to_retry(code):
-                    raise MetadataDownloadError(code, self.retries) from None
+                    raise MetadataDownloadError(
+                        code, self.retries, self.count_checks
+                    ) from None
 
     def count_fields(self):
         if self.count_checks is None:
@@ -815,6 +819,9 @@ def failure_diagnostic(error):
         retries = getattr(error, "retry_count", 0)
         if type(retries) is int and 0 <= retries <= MAX_RETRIES:
             fields["retry_count"] = retries
+    checks = getattr(error, "count_checks", None)
+    if checks is not None:
+        fields["source_count_checks"] = checks
     return fields
 
 

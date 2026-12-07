@@ -26,11 +26,16 @@ summary without observing Docker.
 
 from __future__ import annotations
 
+import os
 import time
 from time import monotonic_ns
 
 from search.operations.metadata import sync as metadata_sync
-from search.operations.state import ActivationOutcomeError
+from search.operations.state import (
+    ActivationOutcomeError,
+    named_operation_receipts,
+    sync_failure_name,
+)
 from search.operations.withdrawals import observed_at
 
 
@@ -57,6 +62,7 @@ SWITCH = "switch-gateway"
 HEALTHY = frozenset({"refreshed", "unchanged"})
 FAILURE_FIELDS = (
     "status",
+    "source_revision",
     "started_at",
     "finished_at",
     "failed_step",
@@ -64,9 +70,11 @@ FAILURE_FIELDS = (
     "error_code",
     "error_description",
     "retry_count",
+    "source_count_checks",
     "site_offline",
     "active_changed",
     "candidate_publish_started",
+    "sync_operation_id",
     "outage_started_at",
     "steps",
 )
@@ -290,6 +298,75 @@ def failure_status(report):
     }
 
 
+def _failed_sync(receipt):
+    return (
+        receipt["operation"] == "sync"
+        and receipt["status"] == "failed"
+        and receipt["active_changed"] is False
+    )
+
+
+def _legacy_sync_in_window(store, name, failure, names, summary_mtime):
+    if sync_failure_name(name[3:-5]) in names:
+        return False
+    mtime = os.stat(name, dir_fd=store.fd, follow_symlinks=False).st_mtime_ns
+    recorded = observed_at(mtime // _NS_PER_SECOND)
+    start, end = failure.get("started_at"), failure.get("finished_at")
+    return (
+        mtime <= summary_mtime
+        and (start is None or type(start) is str and start <= recorded)
+        and (end is None or type(end) is str and recorded <= end)
+    )
+
+
+def _legacy_sync_receipts(store, report, operations):
+    # Old summaries have no operation ID. Require a unique receipt from the
+    # same revision and run window, without a newer sync failure record.
+    failure = _unresolved(report)
+    if (
+        failure is None
+        or failure.get("failed_step") != "sync"
+        or "candidate_publish_started" in failure
+        or not _before_product_changes(failure)
+    ):
+        return set()
+    names = set(os.listdir(store.fd))
+    modified = os.stat(
+        SUMMARY, dir_fd=store.fd, follow_symlinks=False
+    ).st_mtime_ns
+    matches = {
+        name
+        for name, receipt in operations.items()
+        if _failed_sync(receipt)
+        and receipt.get("error_type") == "MetadataSourceError"
+        and receipt["source_revision"] == failure.get("source_revision")
+        and _legacy_sync_in_window(store, name, failure, names, modified)
+    }
+    return matches if len(matches) == 1 else set()
+
+
+def safe_sync_receipts(store, report, operations=None):
+    """Find failed receipts the refresh summary ties to safe sync failures."""
+    if not report:
+        return set()
+    if operations is None:
+        try:
+            operations = named_operation_receipts(store)
+        except (OSError, ValueError):
+            return set()
+    if "prepublication_sync_ids" not in report:
+        return _legacy_sync_receipts(store, report, operations)
+    ids = report["prepublication_sync_ids"]
+    if type(ids) is not list:
+        return set()
+    known = {f"op-{item}.json" for item in ids if type(item) is str}
+    return {
+        name
+        for name in known & operations.keys()
+        if _failed_sync(operations[name])
+    }
+
+
 def _outage_seconds(report, elapsed):
     """The gateway outage a switch measured, else the whole elapsed time.
 
@@ -342,7 +419,11 @@ class Run:
             "started_at": observed_at(self.clock()),
             "steps": [],
         }
-        failure = _unresolved(summary(store))
+        previous = summary(store)
+        self.safe_sync_ids = {
+            name[3:-5] for name in safe_sync_receipts(store, previous)
+        }
+        failure = _unresolved(previous)
         if failure is not None:
             self.summary["last_failure"] = failure
 
@@ -393,6 +474,13 @@ class Run:
         )
         if status in HEALTHY:
             self.summary.pop("last_failure", None)
+        operation_id = self.summary.get("sync_operation_id")
+        if (
+            operation_id is not None
+            and self.summary.get("failed_step") == "sync"
+            and _before_product_changes(self.summary)
+        ):
+            self.safe_sync_ids.add(operation_id)
         self._write()
         return dict(self.summary)
 
@@ -430,4 +518,9 @@ class Run:
         return fields
 
     def _write(self):
+        names = set(os.listdir(self.store.fd))
+        self.safe_sync_ids = {
+            item for item in self.safe_sync_ids if f"op-{item}.json" in names
+        }
+        self.summary["prepublication_sync_ids"] = sorted(self.safe_sync_ids)
         self.store.write(SUMMARY, self.summary, replace=True)

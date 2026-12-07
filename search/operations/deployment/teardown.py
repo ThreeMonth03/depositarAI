@@ -34,7 +34,7 @@ from search.operations.state import (
     MAX_BYTES,
     ROUTING_OPERATIONS,
     StateStore,
-    operation_receipts,
+    named_operation_receipts,
 )
 
 RETIRED = "retired"
@@ -475,12 +475,7 @@ def retire_receipts(config, store, *, acknowledge_refresh=False):
     Manual acknowledgment also archives the refresh summary for a failure
     that requires recovery.
     """
-    receipts = {}
-    for name in sorted(os.listdir(store.fd)):
-        if name.startswith("op-"):
-            receipts[name] = store.read(name)
-    # The full validator rejects malformed receipts before any move.
-    operation_receipts(store)
+    receipts = named_operation_receipts(store)
     _require(
         all(value["status"] != "started" for value in receipts.values()),
         "receipt_recovery_required",
@@ -520,6 +515,11 @@ def retire_receipts(config, store, *, acknowledge_refresh=False):
         status = receipts[name]["status"]
         counts[status] = counts.get(status, 0) + 1
     kept = len(receipts) - len(moves)
+    moves.extend(
+        (store.fd, name)
+        for name in sorted(os.listdir(store.fd))
+        if re.fullmatch(r"sync-failure-[0-9a-f]{32}\.json", name)
+    )
     epochs = runtime_epoch.retirable(store)
     record = {"counts": counts}
     if acknowledge_refresh:

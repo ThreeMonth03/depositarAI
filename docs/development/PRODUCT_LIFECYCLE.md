@@ -151,7 +151,8 @@ API key、推論、query 或 release；這些中途流程須以原細項命令�
 
 `sync`、`stage-catalog` 與 `up-private` 接受 `--snapshot /absolute/private/datasets.jsonl.gz`，
 亦可使用 JSONL；離線快照不發下載請求，也不使用 TTL cache。沒有 `--snapshot` 時，
-從固定公開來源匿名下載，依 CKAN ID 遞增且排除上一頁最後一筆，直到取得空頁。
+從固定公開來源匿名下載，依 CKAN ID 遞增且排除上一頁最後一筆，直到取得
+`count=0` 的空頁。空頁回報仍有剩餘資料時，該次下載以 `source_page_missing` 失敗。
 兩次獨立掃描的 ID 與完整 metadata 都必須一致。每秒最多兩個請求。
 `--force` 略過設定的 TTL，
 不略過下載、資料或 digest 檢查。每日自動更新見[每日更新 catalog](#每日更新-catalog)。
@@ -199,12 +200,13 @@ review reasons。所有結果固定 `promotion_allowed=false`，不自動改寫 
 `source_observation` 使用單一 schema 1，綁定固定來源、snapshot SHA256 與原始
 `evidence_run_id`；cache hit 的 run ID 更新後，仍會回讀並核對原始 receipt。
 
-線上掃描的 `source_count_checks` 記在本次 metadata result receipt，或在掃描有
-完整筆數證據時記在 failure receipt。每頁的 CKAN `count` 是 ID 篩選後的剩餘筆數。
+線上掃描的 `source_count_checks` 記在本次 metadata result receipt。失敗時，
+failure receipt 保留最近一次有完整掃描的下載嘗試所取得的筆數證據，包含第二輪
+失敗時已完成的第一輪。每頁的 CKAN `count` 是 ID 篩選後的剩餘筆數。
 把它加到該頁之前已收集的筆數，再減去整次掃描實得的筆數，即為有正負號的差異。
 收據以 `scanned_count`、`min_delta`、`max_delta`、`tolerance` 記錄每次掃描。
-容許差異為 5 筆或掃描筆數的 0.5%（取較大值）。超出範圍或兩次掃描的實得
-筆數不同，回報 `source_count_changed`。
+兩輪都完整時才檢查筆數容差，容許差異為 5 筆或該輪掃描筆數的 0.5%（取較大值）。
+超出範圍或兩次掃描的實得筆數不同，回報 `source_count_changed`。
 
 | 欄位／觀測種類 | 時間語意 |
 |---|---|
@@ -223,6 +225,7 @@ TTL 重用只保留原觀測，不能宣稱重新查過來源；離線或舊收�
 TTL 分開；摘要通過身分校驗也不表示 resource 內容或公開狀態仍未改變。
 
 Failure receipt 的 `failure_code` 是固定分類：`timeout`、`source_incomplete`、
+`source_page_missing`、
 `source_count_changed`、`source_content_changed`、`source_http_5xx`、
 `source_connection_failed`、`source_invalid`、
 `clock_invalid`、`clock_reversed`、`clock_future`、`evidence_invalid`、
@@ -230,6 +233,10 @@ Failure receipt 的 `failure_code` 是固定分類：`timeout`、`source_incompl
 掃描、時鐘、觀測證據或完整性檢查在發布前失敗時，原 latest bytes 保持不變。
 發布 latest 已完成替換後若發生 IO 錯誤，指標可能已變；該 run 仍會隔離並拒絕重用。
 保留原始收據與實際指標，先檢查故障，不自動 rollback 或把隔離結果改成成功。
+
+共用操作收據 `op-<操作 ID>.json` 使用 v1 欄位。同步失敗的額外診斷位於同一私有
+state 的 `sync-failure-<操作 ID>.json`，包含固定代碼及摘要，並在有來源證據時附上
+重試次數及筆數差。新版 `retire-receipts` 把診斷紀錄一起封存。
 
 `sync` 的下載範圍是公開 dataset／resource metadata；CSV 欄名與 PDF 節錄需走上述
 離線摘要流程。Metadata snapshot 不能證明來源現在仍公開；已撤下或轉私有的資料集由
@@ -1027,7 +1034,7 @@ bundle 為基準、略過 TTL）、`stage-catalog` 其餘步驟、`prepare-query
 
 | 範圍 | 固定界限與含義 |
 |---|---|
-| metadata sync | 共用 600 秒下載／處理 deadline，不是每頁各有 600 秒 |
+| metadata sync | 下載及重試共用 600 秒，並受更新剩餘時間限制。每個 HTTP 請求最多 30 秒，共用預算剩餘較少時取較短期限。DNS、連線、標頭與本文都計入 |
 | `prepare-query` OpenSearch 核對 | 單一請求上限 20 秒，若共用期限剩餘較少則取剩餘時間；初始向量核對、投影、權限與最後全量核對共用 600 秒。向量快取匯出另有 600 秒 HTTP 預算；每份回應上限 32 MiB。 |
 | app image build | workflow 4000 秒；單次 build 最多 900 秒，另有命令數與輸出上限 |
 | inference／private release | workflow 1800 秒，模型完整 hash 與 Docker 操作共用 deadline |

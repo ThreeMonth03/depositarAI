@@ -228,22 +228,11 @@ def _standby_evidence(store, names, active, reasons):
     return standby
 
 
-def _failed_before_sync_publication(item):
-    if item["operation"] != "sync" or item["active_changed"] is not False:
-        return False
-    if "candidate_publish_started" in item:
-        return item["candidate_publish_started"] is False
-    # The legacy source exception was raised before any candidate write.
-    return item.get("error_type") == "MetadataSourceError"
-
-
-def _operation_reasons(operations, active, reasons):
+def _operation_reasons(operations, reasons):
     for item in operations:
         if item["status"] == "started":
             reasons.add("operation_incomplete")
-        if item["status"] == "failed" and (
-            active is None or not _failed_before_sync_publication(item)
-        ):
+        if item["status"] == "failed":
             reasons.add("operation_failed")
 
 
@@ -264,14 +253,18 @@ def _check_artifacts(store, names, reasons):
             reasons.add("artifact_invalid")
 
 
-def classify_local_state(store, operations, reasons=()):
+def classify_local_state(
+    store, operations, reasons=(), *, early_sync_failure=False
+):
     """Classify retained evidence and surface pre-publication warnings."""
     names = set(os.listdir(store.fd))
     reasons = set(reasons)
     _check_artifacts(store, names, reasons)
     active = _activation_evidence(store, operations, names, reasons)
     standby = _standby_evidence(store, names, active, reasons)
-    _operation_reasons(operations, active, reasons)
+    _operation_reasons(operations, reasons)
+    if active is None and early_sync_failure:
+        reasons.add("operation_failed")
     blocked, warning = refresh.failure_status(refresh.summary(store))
     if blocked:
         reasons.add("refresh_incomplete_or_failed")
