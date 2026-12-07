@@ -5,6 +5,7 @@ from contextlib import contextmanager
 import json
 import tempfile
 from pathlib import Path
+from time import time as wall_time
 from typing import get_args
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
@@ -43,7 +44,11 @@ from search.api.conversation.engine import (
 )
 from search.catalog.query import normalize_query
 from search.planning.predicates import FORMATS, FormatName
-from search.api.shared.admission import Busy
+from search.api.shared.admission import (
+    SESSION_EXPIRY_HEADER,
+    SESSION_HEADER,
+    Busy,
+)
 from search.api.shared.backend import BackendFailure, BackendTimeout
 from search.api.conversation.time import RELATIVE_POLICY
 from search.api.conversation.worker import PROMPT as PLANNER_PROMPT
@@ -4878,6 +4883,15 @@ class ChineseTopicTests(unittest.TestCase):
         self.backend = self.http.backend
         self.backend.plan = {**PLAN, "topic": "coral reef survey"}
         self.backend.translation = {"topic_zh": "珊瑚礁調查"}
+        self.expires_at_ms = int(wall_time() * 1000) + 60_000
+        self.use_session("a")
+
+    def use_session(self, key, *, expiry=None):
+        if expiry is None:
+            expiry = self.expires_at_ms
+        self.http.headers.update(
+            {SESSION_HEADER: key * 64, SESSION_EXPIRY_HEADER: str(expiry)}
+        )
 
     def turn(self, **body):
         self.backend.calls.clear()
@@ -4931,6 +4945,62 @@ class ChineseTopicTests(unittest.TestCase):
             value["state"],
         )
         self.assertIn("conversation_translate", value["timing_ms"])
+
+    def test_translation_reuse_is_scoped_to_the_current_session(self):
+        forms = {"a": "珊瑚礁調查", "b": "珊瑚礁普查"}
+        cards = []
+        for key, translated_topic in forms.items():
+            self.use_session(key)
+            self.backend.translation = {"topic_zh": translated_topic}
+            result = self.turn(query="coral reef survey data")
+            self.assertEqual(["coral reef survey"], self.translated())
+            self.assertEqual(translated_topic, result["plan"]["topic_zh"])
+            cards.append(result["search"]["cards"])
+        self.assertEqual(cards[0], cards[1])
+
+        self.backend.plan.update(
+            action="refine", topic=None, formats=include("CSV")
+        )
+        for key, translated_topic in forms.items():
+            self.use_session(key)
+            result = self.turn(
+                query="CSV only", state={"topic": "coral reef survey"}
+            )
+            self.assertEqual([], self.translated())
+            self.assertEqual(translated_topic, result["plan"]["topic_zh"])
+            self.assertEqual([translated_topic], self.ranked())
+
+    def test_reset_discards_only_that_sessions_translation(self):
+        for key in ("a", "b"):
+            self.use_session(key)
+            self.turn(query="coral reef survey data")
+        cleared = self.http.client.delete(
+            "/v1/session-scores", headers=self.http.headers
+        )
+        self.assertEqual(204, cleared.status_code)
+        self.use_session("a")
+        self.turn(query="coral reef survey data")
+        self.assertEqual([], self.translated())
+        for key in ("b", "c"):
+            self.use_session(key)
+            self.turn(query="coral reef survey data")
+            self.assertEqual(["coral reef survey"], self.translated())
+
+    def test_expired_and_unscoped_turns_do_not_reuse_translations(self):
+        now = wall_time()
+        expiry = int(now * 1000) + 60_000
+        self.use_session("a", expiry=expiry)
+        self.turn(query="coral reef survey data")
+        with patch("search.api.shared.admission.time") as clock:
+            clock.time.return_value = now + 61
+            self.turn(query="coral reef survey data")
+        self.assertEqual(["coral reef survey"], self.translated())
+
+        del self.http.headers[SESSION_HEADER]
+        del self.http.headers[SESSION_EXPIRY_HEADER]
+        for _ in range(2):
+            self.turn(query="coral reef survey data")
+            self.assertEqual(["coral reef survey"], self.translated())
 
     def test_a_refinement_translates_its_kept_topic_once(self):
         self.backend.plan = {
