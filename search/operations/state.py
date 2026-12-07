@@ -170,8 +170,10 @@ def _marker_record(version, digest):
 
 def _identity(config):
     identity = config.to_dict()
-    # A freshness policy does not identify GPU or storage ownership.
+    # Freshness policy and the release-sealed public route can change
+    # without relabelling GPU or storage ownership.
     identity.pop("cache_ttl_seconds")
+    identity.pop("native_public_entry", None)
     if config.model_digests is not None:
         for role in config.model_roots():
             del identity[f"{role}_model_root"]

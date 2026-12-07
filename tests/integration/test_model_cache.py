@@ -10,6 +10,7 @@ from unittest.mock import mock_open, patch
 
 from search.operations import cli, lifecycle, model_integrity, state
 from search.operations import config as product_config
+from search.operations.config import NativePublicEntry
 from search.operations.deployment import (
     composition,
     credentials,
@@ -150,6 +151,51 @@ class ModelCacheIntegrationTests(ModelFixture):
             "product_model_digest_mismatch", rejected["error_code"]
         )
         self.run_cli(local, "status")
+
+    def test_model_migration_with_native_public_entry(self):
+        authority = self.initialize()
+        entry = NativePublicEntry(
+            config_file=self.root / "entry.json",
+            subnet="192.168.50.0/29",
+            origin="https://public.example.test",
+            edge_secret_file=self.root / "edge-key",
+            tls_directory=self.root / "tls",
+        )
+        target = replace(self.target(self.copy()), native_public_entry=entry)
+        model = target.api_model_root / "nested/model"
+        data = model.read_bytes()
+        model.chmod(0o600)
+        model.write_bytes(b"0" * len(data))
+        model.chmod(0o400)
+        with self.assertRaisesRegex(
+            model_integrity.ModelIntegrityError,
+            "^product_model_digest_mismatch$",
+        ):
+            state.migrate_model_state(self.config, target)
+        model.chmod(0o600)
+        model.write_bytes(data)
+        model.chmod(0o400)
+        self.assertEqual(
+            {"status": "migrated"},
+            state.migrate_model_state(self.config, target),
+        )
+        for config in (target, replace(target, native_public_entry=None)):
+            with state.locked_state(config) as store:
+                self.assertEqual(
+                    authority,
+                    credentials.read_api_key_authority(config, store),
+                )
+        changed_gpus = replace(
+            target.gpus, scope=target.gpus.reranker, reranker=target.gpus.scope
+        )
+        with (
+            self.assertRaisesRegex(
+                state.ProductStateError,
+                "^product_state_configuration_mismatch$",
+            ),
+            state.locked_state(replace(target, gpus=changed_gpus)),
+        ):
+            self.fail("changed GPU ownership was admitted")
 
     def test_altered_copy_is_rejected_before_and_after_migration(self):
         self.initialize()

@@ -10,6 +10,7 @@ import unittest
 from unittest import mock
 
 from search.operations.catalog import client_lease
+from search.operations.deployment import composition
 from search.operations.deployment.release import runtime as release_runtime
 from tests.unit.catalog.test_client_lease import evidence as client_evidence
 from tests.unit.catalog.test_client_lease import shared_evidence
@@ -593,6 +594,42 @@ class ReleaseRuntimeTests(unittest.TestCase):
                         service["privileged"] = True
                     reseal(values)
                     self.reject(values)
+
+    def test_native_web_plan_rejects_origin_and_key_mount_drift(self):
+        values = evidence()
+        compose, lease = values["compose"], values["lease"]
+        profile = {
+            "version": composition.NATIVE_PUBLIC_VERSION,
+            "subnet": "192.168.50.0/29",
+            "origin": "https://public.example.test",
+            "edge_secret_file": "/fixture/edge-key",
+            "tls_directory": "/fixture/tls",
+            "apisix_serial": "A1",
+        }
+        compose["x-depositar-plan"]["native_public"] = profile
+        web = compose["services"]["web"]
+        composition.native_public_web(
+            profile, web["environment"], web["volumes"]
+        )
+        reseal(values)
+        release_runtime._plan(compose, lease)
+        with (
+            mock.patch.dict(
+                web["environment"],
+                WEB_NATIVE_PUBLIC_ORIGIN="https://other.example.test",
+            ),
+            self.assertRaisesRegex(
+                release_runtime.ReleaseRuntimeError,
+                "^release_runtime_service_plan_invalid$",
+            ),
+        ):
+            release_runtime._plan(compose, lease)
+        web["volumes"][-1]["source"] = "/fixture/other-key"
+        with self.assertRaisesRegex(
+            release_runtime.ReleaseRuntimeError,
+            "^release_runtime_mount_plan_invalid$",
+        ):
+            release_runtime._plan(compose, lease)
 
     def test_malformed_inputs_return_fixed_safe_codes(self):
         for key in (
