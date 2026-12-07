@@ -799,6 +799,31 @@ class CheckedSentenceTests(unittest.TestCase):
                     ),
                 )
 
+    def test_file_words_do_not_ground_observation_years_in_the_same_clause(
+        self,
+    ):
+        dataset = model_input(
+            title="氣象觀測 Weather observations",
+            description="檔名標示 2024 年。Weather observations in files.",
+            coverage={"start": "2023", "end": "2024"},
+            file_years=[2023, 2024, 2025],
+        )
+        kept = sentence("氣象觀測，檔名標示 2023、2024、2025 年。", 1)
+        for text in (
+            "氣象觀測的檔案收錄 2025 年的觀測。",
+            "檔名標示 2025 年的氣象觀測。",
+            "2025 年的氣象觀測收錄在檔名標示 2025 的檔案。",
+            "氣象觀測的檔案涵蓋 2023–2025 年。",
+            "Weather observations in 2025 are recorded in files.",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(
+                    [kept],
+                    overview.checked_sentences(
+                        {"sentences": [sentence(text, 1), kept]}, [dataset]
+                    ),
+                )
+
     def test_recorded_range_can_be_reported_without_a_continuity_claim(self):
         dataset = model_input(
             title="降雨觀測",

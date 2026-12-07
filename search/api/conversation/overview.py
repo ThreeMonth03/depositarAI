@@ -264,6 +264,23 @@ _FILE_CONTEXT_YEAR = re.compile(
 _FILE_WORD = re.compile(
     r"檔名|檔案|\b(?:files?|filenames?)\b", re.IGNORECASE | re.ASCII
 )
+_FILE_LABEL_YEAR = rf"{_YEAR}\s*年?"
+_FILE_LABEL_SPAN = (
+    rf"{_FILE_LABEL_YEAR}(?:\s*[-–—−~至到迄]\s*{_FILE_LABEL_YEAR})?"
+)
+_FILE_LABEL_YEARS = (
+    rf"{_FILE_LABEL_SPAN}(?:\s*[、與及和]\s*{_FILE_LABEL_SPAN})*"
+)
+_FILE_YEAR_PHRASE = re.compile(
+    # End the phrase before any further claim about what the files contain.
+    rf"(?:檔(?:名|案名稱?)\s*(?:標示|顯示|含有?|包含|列出)\s*"
+    rf"{_FILE_LABEL_YEARS}(?:\s*的檔案)?"
+    rf"|有\s*{_FILE_LABEL_YEARS}\s*的檔案"
+    r"|\b(?:file\s*names?\s+(?:show|list|include|contain)s?"
+    r"|(?:have|has)\s+files?\s+for)\s+"
+    rf"{_YEAR})\s*$",
+    re.IGNORECASE | re.ASCII,
+)
 _DATE_TAIL = r"(?:[-/.][0-9]{1,2}(?![0-9])){0,2}"
 _DATE_END = rf"(?:\s*年(?:\s*[0-9]+\s*月(?:\s*[0-9]+\s*日)?)?|{_DATE_TAIL})"
 _DATE_PART = re.compile(r"[0-9]+")
@@ -641,8 +658,9 @@ def _has_filename_only_year(text, cited):
         _year_value(match[1]) in years
         for segment in _SEGMENT.split(text)
         for clause in _CLAUSE.finditer(segment)
-        if not _FILE_WORD.search(clause[0])
-        for match in _FILE_CONTEXT_YEAR.finditer(clause[0])
+        for match in _FILE_CONTEXT_YEAR.finditer(
+            _FILE_YEAR_PHRASE.sub(" ", clause[0])
+        )
     )
 
 
