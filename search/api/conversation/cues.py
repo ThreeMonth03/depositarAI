@@ -1,16 +1,20 @@
 """Closed lexical cues for wording a search cannot apply or answer.
 
-These are conservative patterns, not a natural-language parser. A cue only
-adds a fixed notice or clarification, frames text for the scope gate and the
-planner or removes literal words from the searched topic; it never creates a
-condition, resolves a place or answers a question.
+The patterns frame requests for scope and planning, recover literal topic
+words and identify wording that needs a notice or a clarification.
 """
 
 from dataclasses import dataclass
 import re
 import unicodedata
 
-from search.api.conversation.calendar import BOOK_TITLE
+from search.api.conversation.calendar import (
+    BOOK_TITLE,
+    literal_interval,
+    time_wording,
+)
+from search.api.conversation.contract import stated_formats
+from search.api.conversation.time import relative_literals
 from search.catalog.formats import EXTENSION_FORMATS
 from search.planning.predicates import FORMATS
 
@@ -56,6 +60,7 @@ _OPTION_REFERENCE = re.compile(
     re.IGNORECASE,
 )
 _REFERENCE_ENDING = re.compile(r"\s*(?:吧|就好|好了|即可|啦)$")
+_SCHOOL_GRADE = re.compile(rf"{_NUMERAL}\s*年\s*[級级]")
 
 # Chinese text has no word boundary, so an extension ends at the first
 # character that cannot continue it.
@@ -201,6 +206,40 @@ _CONDITION_WORDS = re.compile(
 )
 _CLAUSE = re.compile(r"[^,.;!?。]+")
 
+_TOPIC_JOIN = re.compile(r"\s*(?:以及|[和與与及、])\s*")
+_TOPIC_ALTERNATIVE = re.compile(r"或|還是|还是|跟|/")
+_NAMED_TOPIC = re.compile(
+    r"(?:研究)?主[題题]\s*(?:是|[為为]|:)\s*(.+?)(?:的(?:關係|关系))?"
+)
+_SEARCH_VERB = r"(?:找|搜尋|搜索|查詢|查询)"
+_DATA_TOPIC = re.compile(
+    rf"(?:(?:請|请|想)\s*)?{_SEARCH_VERB}\s*"
+    r"(.+?)(?:資料集|资料集|資料|资料|數據|数据)"
+)
+_FILE_WORDS = re.compile(
+    r"格式|副檔名|副档名|(?<![a-z0-9])\.?" + _EXTENSION, re.IGNORECASE
+)
+_FORMAT_FILLER = re.compile(
+    r"\s+|不限|只要|限定|不要|不含|排除|但|或|以及|[、與与和跟]"
+)
+_TOPIC_UNCERTAINTY = re.compile(
+    r"""[《》〈〉「」『』“”‘’"'()\[\]]|除外|而非|而是|不想|不找|不查"""
+    r"|改找|改查|改搜|改成|改[為为]|換|换|算了|不要了|取消"
+    r"|前面|之前|先前|剛才|刚才|上次|原本|原先|一[樣样]"
+    r"|[韓韩法德俄泰越西葡義义](?:文|語|语)(?:版本?)?的?\s*"
+    r"(?:資料|资料|數據|数据)"
+)
+_MAX_TOPIC_TERM_CHARS = 5
+_HAN_TOPIC_TERM = re.compile(r"[\u3400-\u9fff]+")
+_TOPIC_PLACE = re.compile(_PLACE)
+_TOPIC_CONSTRAINT = re.compile(
+    r"[只僅仅限不免可能語语版檔档年月日近要找給给看須须]"
+    r"|登入|登[錄录]|註冊|注册|下載|下载|授[權权]|商用|商[業业]"
+    r"|公[開开]|[開开]放|[免付][費费]|最新|格式|排除|除了|以[前後后]"
+    r"|之[前後后]|附近|半[徑径]|方[圓圆]|公里|公尺"
+    r"|必[備备]須?|指定|提供|取得|包含|含有|查[詢询]|搜[尋索]|想要"
+)
+
 # A reply waiving a pending time question: every clause is filler around a
 # waiver, so the reply cannot carry another condition or an instruction.
 # Each text splits into these tokens one way only; overlapping tokens would
@@ -271,6 +310,12 @@ def unresolved_reference(query):
     if _OPTION_REFERENCE.fullmatch(text):
         return "option_reference"
     return None
+
+
+def school_grade(query):
+    """A bare school grade can name a dataset's subject."""
+    text = _normalized(query).rstrip(" .!?。")
+    return text if _SCHOOL_GRADE.fullmatch(text) else None
 
 
 def waives_time(reply):
@@ -435,4 +480,102 @@ def without_language(topic):
         token
         for token in topic.split()
         if not _LANGUAGE_TOKEN.fullmatch(_normalized(token))
+    )
+
+
+def _topic_suffix(clause):
+    """Recognize trailing conditions and generic requests for public data."""
+    if _FILE_WORDS.search(clause):
+        return not _FORMAT_FILLER.sub("", _FILE_WORDS.sub("", clause))
+    if _PREFERENCE.match(clause):
+        return not re.search(_SEARCH_VERB, clause)
+    if target := _DATA_TOPIC.fullmatch(clause):
+        return bool(
+            re.fullmatch(
+                rf"(?:近|過去|过去)\s*{_NUMERAL}\s*年\s*的?\s*(?:公開|公开)?",
+                target[1],
+            )
+        )
+    return bool(literal_interval(clause))
+
+
+def _subject_clause(query):
+    clauses = [part.strip() for part in re.split(r"[,;.。!?]", query)]
+    for index, clause in enumerate(clauses):
+        if target := _NAMED_TOPIC.fullmatch(clause) or (
+            _DATA_TOPIC.fullmatch(clause) if index == 0 else None
+        ):
+            if all(
+                not tail or _topic_suffix(tail)
+                for tail in clauses[index + 1 :]
+            ):
+                return target[1].strip()
+            return ""
+        if re.search(_SEARCH_VERB, clause):
+            return ""
+    return ""
+
+
+def _coordinated_terms(query):
+    phrase = _subject_clause(query)
+    if (
+        _TOPIC_ALTERNATIVE.search(phrase)
+        or _EXCLUSION_WORDS.search(phrase)
+        or _PREFERENCE.search(phrase)
+        or _FILE_WORDS.search(phrase)
+        or time_wording(phrase)
+        or relative_literals(phrase)
+    ):
+        return []
+    return _TOPIC_JOIN.split(phrase)
+
+
+def _short_subject(term):
+    return (
+        2 <= len(term) <= _MAX_TOPIC_TERM_CHARS
+        and _HAN_TOPIC_TERM.fullmatch(term)
+        and not term.endswith("的")
+        and not _TOPIC_CONSTRAINT.search(term)
+        and not _LANGUAGE_TOKEN.search(term)
+        and not _TOPIC_PLACE.search(term)
+        and not stated_formats(term)
+    )
+
+
+def complete_topic(query, topic):
+    """Append absent terms when the plan matches whole terms in order."""
+    query = _normalized(query)
+    # Inspect the full turn before any split can cut through a title or
+    # separate a condition from the words that establish its meaning.
+    if (
+        _TITLE_OR_QUOTE.search(query)
+        or _TOPIC_UNCERTAINTY.search(query)
+        or _LANGUAGE_CONDITION.search(query)
+        or excluded_places(query)
+    ):
+        return topic
+
+    terms = _coordinated_terms(query)
+    if len(terms) < 2:
+        return topic
+    remaining = _topic_key(_TOPIC_JOIN.sub("", topic))
+    if not remaining:
+        return topic
+    missing = []
+    for term in terms:
+        key = _topic_key(term)
+        if key and remaining.startswith(key):
+            remaining = remaining[len(key) :]
+        elif not _short_subject(term):
+            return topic
+        else:
+            missing.append(term)
+    if remaining or not missing:
+        return topic
+    return " ".join((topic, *missing))
+
+
+def _topic_key(text):
+    return (
+        re.sub(r"[\s的]", "", _normalized(text)).replace("臺", "台").casefold()
     )

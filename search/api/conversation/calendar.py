@@ -20,12 +20,12 @@ _ROC = r"(?:中華民國|中华民国|民國|民国|R\.?O\.?C\.?)"
 _CE = r"(?:西元|公元|西曆|西历|國曆|国历|公曆|公历)"
 _DATE = re.compile(
     rf"(?:(?P<era>{_ROC}|{_CE})\s*)?(?P<year>{_NUMBER})"
-    rf"(?:\s*年|(?(era)(?!{_NUMBER})|(?!)))"
+    rf"(?:\s*年(?!\s*[級级])|(?(era)(?!{_NUMBER})|(?!)))"
     rf"(?:\s*(?P<month>{_NUMBER})\s*月(?:\s*(?P<day>{_NUMBER})\s*[日號号])?)?"
     r"|(?<![0-9])(?P<iso>[0-9]{4}(?:-[0-9]{1,2}(?:-[0-9]{1,2})?)?)(?![0-9])",
     re.IGNORECASE,
 )
-_SHORT_YEAR = re.compile(rf"(?P<number>{_NUMBER})\s*年")
+_SHORT_YEAR = re.compile(rf"(?P<number>{_NUMBER})\s*年(?!\s*[級级])")
 _FISCAL_YEAR_OFFSETS = {
     "上一年度": -1,
     "上年度": -1,
@@ -392,6 +392,30 @@ def time_qualifier(text):
     return bool(_TIME_ONLY_PART.fullmatch(text.strip()))
 
 
+def half_year_qualifier(text):
+    match = _TIME_ONLY_PART.fullmatch(text)
+    return bool(match and match["half"])
+
+
+_DATE_EDIT_PREFIX = re.compile(
+    r"^(?:改查|改成|改[為为]|只查|只要|(?:日期|時間|时间)\s*改[為为成])\s*"
+)
+
+
+def date_edit_text(query):
+    """Remove only the prefix and punctuation of a possible date reply."""
+    return _DATE_EDIT_PREFIX.sub("", query.rstrip(" .!?。")).strip()
+
+
+def civil_day_edit(query):
+    """Parse a whole calendar day reply, including a nonexistent day."""
+    text = date_edit_text(query)
+    match = _DATE.fullmatch(text)
+    if match and (match["day"] or (match["iso"] or "").count("-") == 2):
+        return calendar_text(text)
+    return None
+
+
 def civil_time_only(text):
     """Whether the entire text names a civil period, without a subject."""
     if (
@@ -432,6 +456,21 @@ def _year_part_bounds(year, part):
     return date_bounds(f"{year:04d}-{first}")[0], date_bounds(
         f"{year:04d}-{last}"
     )[1]
+
+
+def half_year_reply(pending, reply):
+    """Resolve a pending half-year with an explicit civil year."""
+    part = _TIME_ONLY_PART.fullmatch(date_edit_text(pending))
+    text = date_edit_text(reply)
+    if part is None or not part["half"] or not _DATE.fullmatch(text):
+        return None
+    year = calendar_text(text)
+    if not year.literal or not year.exact or len(year.exact) != 4:
+        return None
+    return tuple(
+        date.fromordinal(bound).isoformat()
+        for bound in _year_part_bounds(int(year.exact), part)
+    )
 
 
 def _civil_period(query, match, year):
