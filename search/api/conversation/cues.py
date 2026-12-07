@@ -10,6 +10,7 @@ from dataclasses import dataclass
 import re
 import unicodedata
 
+from search.api.conversation.calendar import BOOK_TITLE
 from search.catalog.formats import EXTENSION_FORMATS
 from search.planning.predicates import FORMATS
 
@@ -101,14 +102,16 @@ _LANGUAGE_TOKEN = re.compile(
     re.IGNORECASE,
 )
 
-# Known Taiwanese places and regions, or two characters before an
-# administrative suffix. Never geocoded; only kept out of the topic.
-_PLACE = (
+# Known Taiwanese places and regions. Never geocoded.
+_KNOWN_PLACE = (
     r"(?:臺北|台北|新北|桃園|臺中|台中|臺南|台南|高雄|基隆|新竹|苗栗|彰化|南投"
     r"|雲林|嘉義|屏東|宜蘭|花蓮|臺東|台東|澎湖|金門|連江|馬祖|綠島|蘭嶼|小琉球"
     r"|臺灣|台灣)(?:市|縣|县)?"
     r"|北部|中部|南部|東部|东部|西部|離島|离岛|外島|外岛|本島|本岛"
-    r"|[\u4e00-\u9fff]{2}(?:市|縣|县|鄉|乡|鎮|镇|區|区|島|岛|省|州)"
+)
+_PLACE = (
+    _KNOWN_PLACE
+    + r"|[\u4e00-\u9fff]{2}(?:市|縣|县|鄉|乡|鎮|镇|區|区|島|岛|省|州)"
 )
 _ENGLISH_PLACE = re.compile(
     r"\b(?:new\s+taipei|taipei|taoyuan|taichung|tainan|kaohsiung|keelung"
@@ -145,10 +148,32 @@ _PLACE_MODIFIER = re.compile(
     r"^(?P<head>\s*(?:請\s*)?(?:(?:尋)?找|搜尋|查詢)?\s*)"
     rf"(?:不是\s*(?:{_PLACE})\s*的|除了\s*(?:{_PLACE})\s*以外的?)\s*"
 )
+_PLACE_CLAUSE_PATTERN = (
+    r"(?:也|且|並且|但)?\s*(?:排除|不含|不要)\s*(?:{place})"
+    rf"|(?:except(?: for)?|exclude|excluding)\s+{_ENGLISH_PLACE.pattern}"
+)
 _PLACE_CLAUSE = re.compile(
-    rf"(?:也|且|並且|但)?\s*(?:排除|不含|不要)\s*(?:{_PLACE})"
-    rf"|(?:except(?: for)?|exclude|excluding)\s+{_ENGLISH_PLACE.pattern}",
-    re.IGNORECASE,
+    _PLACE_CLAUSE_PATTERN.format(place=_PLACE), re.IGNORECASE
+)
+_PARENTHESIZED_PLACE_CLAUSE = re.compile(
+    _PLACE_CLAUSE_PATTERN.format(place=_KNOWN_PLACE), re.IGNORECASE
+)
+# Single quotes can also be apostrophes in English words.
+_TITLE_OR_QUOTE = re.compile(
+    rf'({BOOK_TITLE.pattern}|「[^」]*」|『[^』]*』|“[^”]*”|"[^"]*"'
+    r"|‘.*?’(?![a-zA-Z0-9])|(?<![a-zA-Z0-9])'.*?'(?![a-zA-Z0-9]))"
+)
+# Skip cues inside literal text while letting a cue outside name a quoted
+# place, as in 不含「台北」.
+_PLACE_EXCLUSIONS = tuple(
+    (re.compile(rf"{_TITLE_OR_QUOTE.pattern}|{cue.pattern}", cue.flags), place)
+    for cue, place in (
+        (_BETWEEN, _PLACE),
+        (_AFTER, _PLACE),
+        (_BEFORE, _PLACE),
+        (_NOT, _PLACE),
+        (_ENGLISH_EXCLUSION, _ENGLISH_PLACE),
+    )
 )
 _PLACE_ALTERNATIVE = re.compile(r"或|還是|还是|\b(?:or|either)\b", re.I)
 # Exclusion wording left in a topic once its place is removed.
@@ -275,30 +300,65 @@ def before_final_time_clear(query):
     return ",".join(clauses).strip()
 
 
+def _without_quoted_text(text):
+    """Mask titles and paired quotes at their original offsets."""
+    return _TITLE_OR_QUOTE.sub(lambda quote: " " * len(quote[0]), text)
+
+
 def excluded_places(text):
     """Places the text asks to exclude, in order of first appearance."""
     text = _normalized(text)
     found = []
-    for pattern in (_BETWEEN, _AFTER, _BEFORE, _NOT):
+    for pattern, place in _PLACE_EXCLUSIONS:
         for match in pattern.finditer(text):
-            found.extend(re.findall(_PLACE, match["x"]))
-    for match in _ENGLISH_EXCLUSION.finditer(text):
-        found.extend(place[0] for place in _ENGLISH_PLACE.finditer(match["x"]))
+            if match["x"] is not None:
+                found.extend(re.findall(place, match["x"]))
     return tuple(dict.fromkeys(found))
+
+
+def _place_clause_boundaries(query):
+    """Find complete outer groups and separators at depth zero."""
+    groups, separators = [], []
+    depth = 0
+    for match in re.finditer(r"[(),;]", query):
+        if match[0] == "(":
+            if depth == 0:
+                start = match.start()
+            depth += 1
+        elif match[0] == ")":
+            if depth == 0:
+                continue
+            depth -= 1
+            if depth == 0:
+                groups.append((start, match.end()))
+        elif depth == 0:
+            separators.append(match.start())
+    return groups, separators
 
 
 def without_independent_place_exclusion(query, places):
     """Omit one standalone exclusion and keep the rest of the turn intact."""
-    if len(places) != 1 or _PLACE_ALTERNATIVE.search(query):
+    if len(places) != 1:
+        return None
+    unquoted = _without_quoted_text(query)
+    if _PLACE_ALTERNATIVE.search(unquoted):
         return None
     stripped = _PLACE_MODIFIER.sub(r"\g<head>", query, count=1)
     if stripped != query and stripped.strip():
         return stripped.strip()
-    clauses = re.split(r"([,;])", query)
-    for i in range(2, len(clauses), 2):
-        clause = clauses[i].strip(" .!?。")
+    # Use the mask for boundaries and the original text for whole-clause
+    # matches so a candidate cannot absorb an adjacent title.
+    groups, separators = _place_clause_boundaries(unquoted)
+    for start, end in groups:
+        if _PARENTHESIZED_PLACE_CLAUSE.fullmatch(
+            query[start + 1 : end - 1].strip()
+        ):
+            stripped = (query[:start] + query[end:]).strip()
+            return stripped if stripped.strip(" ,;.!?。") else None
+    for start, end in zip(separators, [*separators[1:], len(query)]):
+        clause = query[start + 1 : end].strip(" .!?。")
         if _PLACE_CLAUSE.fullmatch(clause):
-            return "".join(clauses[: i - 1] + clauses[i + 1 :])
+            return query[:start] + query[end:]
     return None
 
 
@@ -345,17 +405,28 @@ def _place_forms(place):
     return sorted(forms, key=len, reverse=True)
 
 
-def without_places(topic, places):
-    """Remove excluded places, and the exclusion wording around them."""
-    result = topic
+def _without_place_names(text, places):
     for place in places:
         for form in _place_forms(place):
             words = r"\s+".join(map(re.escape, form.split()))
-            result = re.sub(words, " ", result, flags=re.IGNORECASE)
-    if result == topic:
+            text = re.sub(words, " ", text, flags=re.IGNORECASE)
+    return text
+
+
+def without_places(topic, places):
+    """Remove excluded places and their wording outside titles and quotes."""
+    if not places:
         return topic
-    result = " ".join(_EXCLUSION_WORDS.sub(" ", result).split())
-    return _EDGE_FILLER.sub("", result)
+    parts = _TITLE_OR_QUOTE.split(topic)
+    unquoted = parts[::2]
+    cleaned = [_without_place_names(part, places) for part in unquoted]
+    if cleaned == unquoted:
+        return topic
+    parts[::2] = [
+        re.sub(r"\s+", " ", _EXCLUSION_WORDS.sub(" ", part))
+        for part in cleaned
+    ]
+    return _EDGE_FILLER.sub("", "".join(parts))
 
 
 def without_language(topic):
