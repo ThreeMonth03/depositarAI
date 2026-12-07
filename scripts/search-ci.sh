@@ -66,9 +66,11 @@ shell_files=(
   scripts/test-search-web.sh
 )
 bash -n "${shell_files[@]}"
-docker run --rm --network none \
+shellcheck_image='koalaman/shellcheck:v0.10.0@sha256:2097951f02e735b613f4a34de20c40f937a6c8f18ecb170612c88c34517221fb'
+python3 -B scripts/ci/registry.py pull "$shellcheck_image"
+docker run --rm --pull never --network none \
   --mount "type=bind,src=$project_dir,dst=/mnt,readonly" \
-  koalaman/shellcheck:v0.10.0@sha256:2097951f02e735b613f4a34de20c40f937a6c8f18ecb170612c88c34517221fb \
+  "$shellcheck_image" \
   -x "${shell_files[@]}"
 
 phase_started=$SECONDS
@@ -95,6 +97,7 @@ python3 -m unittest -v "${unittest_timing[@]}" \
   tests.test_catalog_bootstrap \
   tests.test_search_ci_scope \
   tests.unit.deployment.test_ci_compose_install \
+  tests.unit.deployment.test_ci_registry \
   tests.unit.deployment.test_ci_workflows \
   tests.unit.deployment.test_contribution \
   tests.unit.deployment.test_repository_layout \

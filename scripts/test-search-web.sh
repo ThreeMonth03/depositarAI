@@ -78,10 +78,9 @@ cleanup() {
   local status=$?
   trap - EXIT
   if [[ -n "$browser_pull_pid" ]]; then
-    # GNU timeout owns a process group containing only this disposable pull.
+    # The registry supervisor terminates its active Docker process group.
     if jobs -pr | grep -qx "$browser_pull_pid"; then
-      kill -KILL -- "-$browser_pull_pid" 2>/dev/null || true
-      kill -KILL "$browser_pull_pid" 2>/dev/null || true
+      kill -TERM "$browser_pull_pid" 2>/dev/null || true
     fi
     wait "$browser_pull_pid" 2>/dev/null || true
   fi
@@ -125,8 +124,8 @@ readonly python_base='python:3.13.7-slim-bookworm@sha256:adafcc17694d715c905b4c7
 readonly -a python_context=(--build-context
   "$python_base=docker-image://public.ecr.aws/docker/library/python@${python_base##*@}")
 begin_phase python-images
-docker build "${python_context[@]}" --target tests -f deploy/docker/api/Dockerfile -t depositar-search-api:ci .
-docker build "${python_context[@]}" -f deploy/docker/api/Dockerfile -t depositar-search-conversation:ci .
+python3 -B scripts/ci/registry.py build "${python_context[@]}" --target tests -f deploy/docker/api/Dockerfile -t depositar-search-api:ci .
+python3 -B scripts/ci/registry.py build "${python_context[@]}" -f deploy/docker/api/Dockerfile -t depositar-search-conversation:ci .
 begin_phase python-unit
 bash scripts/ci/runtime-imports.sh depositar-search-conversation:ci conversation
 docker run --rm --network none --user "$(id -u):$(id -g)" --workdir /app \
@@ -174,17 +173,18 @@ npm_cache_dir="${CI_NPM_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/depositar-ai/npm}
   exit 1
 }
 mkdir -p -- "$npm_cache_dir"
-docker run --rm --user "$(id -u):$(id -g)" -e npm_config_cache=/tmp/npm \
+python3 -B scripts/ci/registry.py pull "$node_image"
+docker run --rm --pull never --user "$(id -u):$(id -g)" -e npm_config_cache=/tmp/npm \
   --mount "type=bind,src=$npm_cache_dir,dst=/tmp/npm" \
   --mount "type=bind,src=$project_dir/web,dst=/web" --workdir /web "$node_image" \
   npm ci --ignore-scripts --no-audit --no-fund
-docker run --rm --network none --user "$(id -u):$(id -g)" \
+docker run --rm --network none --pull never --user "$(id -u):$(id -g)" \
   --mount "type=bind,src=$project_dir/web,dst=/web,readonly" --workdir /web "$node_image" npm run format:check
 begin_phase web-image
 ci_source_revision="$(git rev-parse HEAD)"
-docker build "${python_context[@]}" --build-arg "SOURCE_REVISION=$ci_source_revision" \
+python3 -B scripts/ci/registry.py build "${python_context[@]}" --build-arg "SOURCE_REVISION=$ci_source_revision" \
   -f deploy/docker/web/Dockerfile -t depositar-search-web:ci .
-docker build --build-arg "SOURCE_REVISION=$ci_source_revision" \
+python3 -B scripts/ci/registry.py build --build-arg "SOURCE_REVISION=$ci_source_revision" \
   -f deploy/docker/web-nginx/Dockerfile -t depositar-search-web-nginx:ci .
 if [[ -n "$tested_images_file" ]]; then
   tested_images_pending="$tested_images_file.pending"
@@ -197,36 +197,21 @@ if [[ "$suite" == all || "$suite" == oss || "$suite" == oss-policy ]]; then
     python3 -m unittest "${unittest_timing[@]}" tests.integration.test_intranet_web_runtime -v
 fi
 if [[ "$suite" == all || "$suite" == browser ]]; then
-  # Download bytes before the sequential browser phase; all overlaps the OSS suite.
-  if ! docker image inspect "$browser_image" >/dev/null 2>&1; then
-    timeout --kill-after=5s 180s bash -s -- "$browser_image" <<'BROWSER_PULL' &
-    # Keep timeout's monitored child alive until the pull exits or KILL fires.
-    trap : TERM
-    started=$SECONDS
-    status=0
-    docker pull "$1" >/dev/null || status=$?
-    printf "CI_PHASE phase=browser-image seconds=%s exit=%s\n" "$((SECONDS - started))" "$status"
-    exit "$status"
-BROWSER_PULL
-    browser_pull_pid=$!
-  else
-    printf 'CI_PHASE phase=browser-image seconds=0 exit=0\n'
-  fi
+  # Start the bounded image check and download while other fixtures run.
+  python3 -B scripts/ci/registry.py background-pull "$browser_image" &
+  browser_pull_pid=$!
 fi
 if [[ "$suite" != browser ]]; then
   # Exercise actual OSS authentication/counters with a disposable HTTPS identity
   # provider and a deterministic CPU upstream. No production service or GPU is used.
   begin_phase public-entry-images
-  python3 - <<'PY'
-import subprocess
+  python3 -B - <<'PY'
+from scripts.ci.registry import pull_images
 from search.operations.deployment.public_entry.profile import APISIX_IMAGE, REDIS_IMAGE
 from search.operations.deployment.source_bundle import NGINX_BASE
 from search.operations.deployment.public_entry.antibot import ANUBIS_IMAGE
 from tests.integration.public_entry.test_anubis_identity import PROBE_IMAGE
-for image in (APISIX_IMAGE, REDIS_IMAGE, NGINX_BASE, ANUBIS_IMAGE, PROBE_IMAGE):
-    result = subprocess.run(["docker", "image", "inspect", image], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    if result.returncode:
-        subprocess.run(["docker", "pull", image], check=True, timeout=180)
+raise SystemExit(pull_images((APISIX_IMAGE, REDIS_IMAGE, NGINX_BASE, ANUBIS_IMAGE, PROBE_IMAGE)))
 PY
   begin_phase public-entry-runtime
   DEPOSITAR_TEST_PUBLIC_ENTRY_RUNTIME=1 DEPOSITAR_TEST_PRIVATE_API_TLS_RUNTIME=1 DEPOSITAR_TEST_ANTIBOT_RUNTIME=1 DEPOSITAR_TEST_REMOTE_BACKEND_RUNTIME=1 DEPOSITAR_TEST_GPU_LOCAL_VOLUME_RUNTIME=1 \
@@ -236,12 +221,13 @@ if [[ "$suite" == all || "$suite" == browser ]]; then
   begin_phase shared-sessions
   session_fixture="$(mktemp -d "${TMPDIR:-/tmp}/depositar-codex-sessions-ci.XXXXXX")"
   session_project="depositar-codex-sessions-ci-$$"
-  python3 - "$session_fixture" "$session_project" <<'SESSION_FIXTURE'
+python3 -B - "$session_fixture" "$session_project" <<'SESSION_FIXTURE'
 import os
 from pathlib import Path
 import sys
 from types import SimpleNamespace
 
+from scripts.ci.registry import pull_images
 from search.operations.deployment import runtime_docker, session_store
 from search.operations.shared import private_io
 
@@ -250,12 +236,19 @@ session_store.PROJECT = sys.argv[2]
 session_store.NETWORK = session_store.PROJECT + "_private"
 client = root / "docker-client"
 client.mkdir(mode=0o700)
+docker = runtime_docker.Docker(client, None)
+status = pull_images(
+    (session_store.REDIS_IMAGE,),
+    docker_command=docker.prefix,
+    environment=docker.environment,
+)
+if status:
+    raise SystemExit(status)
 fd = private_io.open_directory(root)
 try:
     store = SimpleNamespace(root=root, fd=fd)
-    docker = runtime_docker.Docker(client, None)
-    session_store.ensure(store, docker)
-    session_store.ensure(store, docker)
+    session_store.ensure(store, docker, pull_missing=False)
+    session_store.ensure(store, docker, pull_missing=False)
 finally:
     os.close(fd)
 SESSION_FIXTURE
@@ -306,7 +299,7 @@ SESSION_FIXTURE
     if [[ "$status" != 0 ]]; then exit "$status"; fi
   fi
   begin_phase browser
-  docker run --rm --network "container:$ci_name-nginx" --ipc=private --shm-size=256m \
+  docker run --rm --pull never --network "container:$ci_name-nginx" --ipc=private --shm-size=256m \
     --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" \
     --cpus 2 --memory 2g --pids-limit 256 -e HOME=/tmp/browser-home \
     -e DEPOSITAR_TEST_TRACE_RUNTIME=1 \

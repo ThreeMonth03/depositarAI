@@ -905,12 +905,13 @@ class WebsiteNpmCacheInvocationTests(unittest.TestCase):
     ):
         result, calls, expected_cache = self.run_npm_install()
         self.assertEqual(0, result.returncode, result.stderr)
-        self.assertEqual(1, len(calls))
-        self.assertIn(f"type=bind,src={expected_cache},dst=/tmp/npm", calls[0])
-        self.assertIn("npm_config_cache=/tmp/npm", calls[0])
+        inspect, install = calls
+        self.assertEqual(["image", "inspect", "fixture-node"], inspect)
+        self.assertIn(f"type=bind,src={expected_cache},dst=/tmp/npm", install)
+        self.assertIn("npm_config_cache=/tmp/npm", install)
         self.assertEqual(
             ["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"],
-            calls[0][-5:],
+            install[-5:],
         )
 
     def test_invalid_cache_paths_fail_before_any_docker_call(self):
@@ -930,7 +931,7 @@ class WebsiteNpmCacheInvocationTests(unittest.TestCase):
             cache = str(Path(raw) / "runner cache")
             result, calls, _ = self.run_npm_install(cache)
             self.assertEqual(0, result.returncode, result.stderr)
-            self.assertIn(f"type=bind,src={cache},dst=/tmp/npm", calls[0])
+            self.assertIn(f"type=bind,src={cache},dst=/tmp/npm", calls[-1])
             self.assertTrue(Path(cache).is_dir())
 
 
@@ -1046,9 +1047,7 @@ class SearchCIStyleInvocationTests(unittest.TestCase):
 
 
 class WebsiteBrowserPullInvocationTests(unittest.TestCase):
-    """Exercise the shell lifecycle with fake clients and a real GNU
-    timeout.
-    """
+    """Exercise the shell lifecycle with fake clients and real child groups."""
 
     def runtime_ids(self, names):
         pending = [unittest.defaultTestLoader.loadTestsFromNames(names)]
@@ -1198,7 +1197,7 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
                         result.stdout, rf"CI_TOTAL seconds=\d+ exit={status}"
                     )
                     self.assertFalse(
-                        any(kind == "timeout" for kind, _ in calls)
+                        any("background-pull" in args for _, args in calls)
                     )
 
     def run_website_gate(
@@ -1207,7 +1206,6 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="depositar-web-pull-") as raw:
             temporary = Path(raw)
             log = temporary / "calls.jsonl"
-            marker = temporary / "pull-pid"
             common = (
                 f"#!{sys.executable}\n"
                 "import json, os, pathlib, signal, sys, time\n"
@@ -1234,14 +1232,51 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
                 "if mode == 'browser-failure' and arguments[-2:] == "
                 "['npm', 'test']:\n"
                 "    sys.exit(27)\n"
+                "if mode == 'redis-client' and arguments[0] == '--host':\n"
+                "    command = arguments[4:]\n"
+                "    cached = root / 'redis-image'\n"
+                "    if command[:2] == ['image', 'inspect']:\n"
+                "        if not cached.exists(): sys.exit(1)\n"
+                "        print(json.dumps({'Id': 'fixture-image'}))\n"
+                "    if command[0] == 'pull':\n"
+                "        failed = root / 'redis-first-attempt'\n"
+                "        if not failed.exists():\n"
+                "            failed.touch()\n"
+                "            sys.exit('toomanyrequests: Rate exceeded')\n"
+                "        cached.touch()\n"
+                "    if command[0] == 'compose':\n"
+                "        assert cached.exists()\n"
+                "        assert command[command.index('--pull') + 1] "
+                "== 'never'\n"
+                "    sys.exit(0)\n"
+                "if mode == 'redis-client' and 'redis:' in arguments[-1] "
+                "and arguments[0] in {'image', 'pull'}:\n"
+                "    sys.exit('current context refused Redis')\n"
                 "if arguments[:2] == ['image', 'inspect']:\n"
                 "    if 'playwright' in arguments[-1]:\n"
-                "        sys.exit(0 if mode == 'cached' else 1)\n"
+                "        sys.exit(0 if mode in {'cached', 'redis-client'} "
+                "else 1)\n"
+                "    if mode == 'registry-limit' and 'public.ecr.aws' "
+                "in arguments[-1]: sys.exit(1)\n"
                 "    print('sha256:' + 'a' * 64)\n"
+                "if arguments[:1] == ['pull'] and 'public.ecr.aws' "
+                "in arguments[-1]:\n"
+                "    attempt = root / 'probe-pull-attempt'\n"
+                "    if not attempt.exists():\n"
+                "        attempt.touch()\n"
+                "        sys.exit('toomanyrequests: Rate exceeded')\n"
+                "    sys.exit(0)\n"
                 "if arguments[:1] == ['pull']:\n"
                 "    if mode in {'early-failure', 'signal-term', "
                 "'signal-int', 'stubborn-timeout'}:\n"
                 "        signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+                "    if mode == 'stubborn-timeout':\n"
+                "        child = os.fork()\n"
+                "        if not child:\n"
+                "            time.sleep(10)\n"
+                "            os._exit(0)\n"
+                "        (root / 'child-pid').write_text(str(child))\n"
+                "        record('pull-child')\n"
                 # Publish readiness only after signal setup and the full PID
                 # write.
                 "    ready = root / 'pull-pid.tmp'\n"
@@ -1264,6 +1299,48 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
             fake_python = temporary / "python3"
             fake_python.write_text(
                 common + "record('python')\n"
+                "if arguments[:3] == ['-B', 'scripts/ci/registry.py', "
+                "'background-pull'] and mode in {'timeout', "
+                "'stubborn-timeout'}:\n"
+                "    sys.path.insert(0, os.getcwd())\n"
+                "    from scripts.ci import registry\n"
+                "    assert registry.PULL_TIMEOUT == 180\n"
+                "    registry.PULL_TIMEOUT = 0.8\n"
+                "    sys.exit(registry._background_pull(arguments[3:]))\n"
+                "if arguments[:2] == ['-B', 'scripts/ci/registry.py']:\n"
+                "    os.execv(sys.executable, [sys.executable, *arguments])\n"
+                "if arguments == ['-B', '-']:\n"
+                "    program = sys.stdin.read()\n"
+                "    assert 'import pull_images' in program\n"
+                "    sys.path.insert(0, os.getcwd())\n"
+                "    from scripts.ci import registry\n"
+                "    registry._Budget.sleep = lambda budget, delay: None\n"
+                "    exec(program)\n"
+                "    sys.exit(0)\n"
+                "if arguments[:2] == ['-B', '-'] and mode == 'redis-client':\n"
+                "    sys.path.insert(0, os.getcwd())\n"
+                "    from scripts.ci import registry\n"
+                "    from search.operations.deployment import "
+                "runtime_docker, session_store\n"
+                "    from unittest.mock import Mock\n"
+                "    class FixtureDocker(runtime_docker.Docker):\n"
+                "        def __init__(self, client, runner):\n"
+                "            super().__init__(client, runner)\n"
+                "            self.environment.update({key: os.environ[key] "
+                "for key in os.environ if key == 'PATH' or "
+                "key.startswith('DEPOSITAR_WEB_CI_TEST_')})\n"
+                "    runtime_docker.Docker = FixtureDocker\n"
+                "    runtime_docker.project_inventory = Mock(return_value="
+                "([], set()))\n"
+                "    session_store._observe = Mock(return_value=("
+                "[{'Id': 'fixture-container'}], {'Id': 'fixture-network'}))\n"
+                "    session_store._verify = Mock()\n"
+                "    session_store._verified_restart = Mock()\n"
+                "    session_store._restart_verified = Mock()\n"
+                "    registry._Budget.sleep = lambda budget, delay: None\n"
+                "    sys.argv = arguments[1:]\n"
+                "    exec(sys.stdin.read())\n"
+                "    sys.exit(0)\n"
                 "if arguments[:1] == ['-c'] and 'supported = sys."
                 "version_info' in arguments[1]:\n"
                 "    sys.exit(0 if os.environ."
@@ -1278,7 +1355,8 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
                 "test_activation.NativeBootstrapTests' in arguments\n"
                 "if is_oss or (suite == 'browser' and is_bootstrap):\n"
                 "    (root / 'work-started').touch()\n"
-                "    if suite in {'all', 'browser'} and mode != 'cached':\n"
+                "    if suite in {'all', 'browser'} and mode not in "
+                "{'cached', 'redis-client'}:\n"
                 "        deadline = time.monotonic() + 3\n"
                 "        while not (root / 'pull-pid').exists():\n"
                 "            if time.monotonic() > deadline: sys.exit(24)\n"
@@ -1294,18 +1372,7 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
                 "    sys.stdin.read()\n",
                 encoding="utf-8",
             )
-            fake_timeout = temporary / "timeout"
-            fake_timeout.write_text(
-                common + "record('timeout')\n"
-                "assert arguments[:2] == ['--kill-after=5s', '180s']\n"
-                "if mode in {'timeout', 'stubborn-timeout'}: "
-                "arguments[1] = '0.2s'\n"
-                "if mode == 'stubborn-timeout': arguments[0] = "
-                "'--kill-after=0.2s'\n"
-                "os.execv('/usr/bin/timeout', ['timeout', *arguments])\n",
-                encoding="utf-8",
-            )
-            for executable in (fake_docker, fake_python, fake_timeout):
+            for executable in (fake_docker, fake_python):
                 executable.chmod(0o700)
             client_environment = dict(os.environ)
             client_environment.update(environment or {})
@@ -1317,6 +1384,7 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
                 DEPOSITAR_WEB_CI_TEST_ROOT=str(temporary),
                 DEPOSITAR_WEB_CI_TEST_MODE=mode,
                 DEPOSITAR_WEB_CI_TEST_SUITE=suite or "all",
+                PYTHONDONTWRITEBYTECODE="1",
             )
             if arguments is None:
                 arguments = [] if suite is None else ["--suite", suite]
@@ -1334,25 +1402,25 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
                 if log.exists()
                 else []
             )
-            running = False
-            if marker.exists():
-                process = Path("/proc") / marker.read_text() / "stat"
-                # Waiting for timeout reaps its leader; killed descendants may
-                # briefly remain runnable until the kernel finishes teardown.
-                deadline = time.monotonic() + 1
-                while True:
-                    try:
-                        running = (
-                            process.read_text().split(")", 1)[1].split()[0]
-                            != "Z"
-                        )
-                    except (FileNotFoundError, ProcessLookupError):
-                        running = False
-                    remaining = deadline - time.monotonic()
-                    if not running or remaining <= 0:
-                        break
-                    time.sleep(min(0.01, remaining))
+            running = any(
+                self.pull_process_running(marker)
+                for marker in temporary.glob("*-pid")
+            )
             return result, calls, running
+
+    def pull_process_running(self, marker):
+        process = Path("/proc") / marker.read_text() / "stat"
+        deadline = time.monotonic() + 1
+        while True:
+            try:
+                running = (
+                    process.read_text().split(")", 1)[1].split()[0] != "Z"
+                )
+            except (FileNotFoundError, ProcessLookupError):
+                return False
+            if not running or time.monotonic() >= deadline:
+                return running
+            time.sleep(0.01)
 
     def test_timing_capability_changes_only_the_reporting_option(self):
         commands = {}
@@ -1449,7 +1517,9 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
             if row[0] == "docker" and row[1][-2:] == ["npm", "test"]
         )
         self.assertLess(completed, browser)
-        self.assertEqual(1, sum(row[0] == "timeout" for row in calls))
+        self.assertEqual(
+            1, sum("background-pull" in args for _, args in calls)
+        )
         phases = [
             line
             for line in result.stdout.splitlines()
@@ -1465,11 +1535,48 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
         result, calls, running = self.run_website_gate("cached")
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertFalse(running)
-        self.assertFalse(any(row[0] == "timeout" for row in calls))
         self.assertFalse(any(row[1][:1] == ["pull"] for row in calls))
         self.assertIn(
             "CI_PHASE phase=browser-image seconds=0 exit=0", result.stdout
         )
+
+    def test_oss_probe_pull_recovers_from_the_reported_registry_limit(self):
+        result, calls, _ = self.run_website_gate(
+            "registry-limit", suite="oss-gateway-a"
+        )
+        self.assertEqual(0, result.returncode, result.stderr)
+        pulls = [args for kind, args in calls if args[:1] == ["pull"]]
+        self.assertEqual(2, len(pulls))
+        self.assertEqual(pulls[0], pulls[1])
+        self.assertIn(
+            "public.ecr.aws/docker/library/python@sha256:", pulls[0][1]
+        )
+        self.assertIn("toomanyrequests: Rate exceeded", result.stderr)
+        self.assertIn("Retrying in 5s", result.stderr)
+        self.assertIn("phase=public-entry-runtime", result.stdout)
+
+    def test_redis_retries_with_the_fixture_client_and_starts_without_pull(
+        self,
+    ):
+        result, calls, running = self.run_website_gate(
+            "redis-client", suite="browser"
+        )
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertFalse(running)
+        commands = [
+            args
+            for kind, args in calls
+            if kind == "docker" and args[0] == "--host"
+        ]
+        inspect, first, retry, compose, _ = commands
+        self.assertEqual(inspect[4:6], ["image", "inspect"])
+        self.assertEqual(first[4:], ["pull", inspect[-1]])
+        self.assertTrue(inspect[-1].startswith("redis:8.4.2-alpine@sha256:"))
+        self.assertEqual(first, retry)
+        self.assertEqual(inspect[:4], compose[:4])
+        self.assertEqual(inspect[:4], first[:4])
+        self.assertEqual(compose[compose.index("--pull") + 1], "never")
+        self.assertIn("Rate exceeded", result.stderr)
 
     def test_failed_or_timed_out_pull_fails_before_browser_and_cleans_fixture(
         self,
@@ -1477,12 +1584,21 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
         for mode, status in (
             ("pull-failure", 23),
             ("timeout", 124),
-            ("stubborn-timeout", 137),
+            ("stubborn-timeout", 124),
         ):
             with self.subTest(mode=mode):
                 result, calls, running = self.run_website_gate(mode)
                 self.assertEqual(status, result.returncode, result.stderr)
                 self.assertFalse(running)
+                if status == 124:
+                    self.assertEqual(
+                        result.stderr,
+                        "CI registry operation exceeded its time budget.\n",
+                    )
+                if mode == "stubborn-timeout":
+                    self.assertTrue(
+                        any(kind == "pull-child" for kind, _ in calls)
+                    )
                 self.assertFalse(
                     any(row[1][-2:] == ["npm", "test"] for row in calls)
                 )
@@ -1692,7 +1808,7 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
                         for args in python
                     ),
                 )
-                self.assertEqual(suite != "browser", ["-"] in python)
+                self.assertEqual(suite != "browser", ["-B", "-"] in python)
                 self.assertEqual(
                     suite == "browser",
                     any(
@@ -1830,7 +1946,9 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
                 )
                 self.assertEqual(19, result.returncode, result.stderr)
                 self.assertFalse(running)
-                self.assertFalse(any(kind == "timeout" for kind, _ in calls))
+                self.assertFalse(
+                    any("background-pull" in args for _, args in calls)
+                )
                 self.assertRegex(
                     result.stdout,
                     "CI_PHASE phase=public-entry-runtime "
@@ -1868,7 +1986,7 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
         for mode, status in (
             ("pull-failure", 23),
             ("timeout", 124),
-            ("stubborn-timeout", 137),
+            ("stubborn-timeout", 124),
         ):
             with self.subTest(mode=mode):
                 result, calls, running = self.run_website_gate(
@@ -1959,6 +2077,8 @@ class CorePhaseInvocationTests(unittest.TestCase):
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes((ROOT / relative).read_bytes())
             target.chmod(0o700)
+        registry = Path("scripts/ci/registry.py")
+        (self.root / registry).write_bytes((ROOT / registry).read_bytes())
         (self.root / "Makefile").write_bytes((ROOT / "Makefile").read_bytes())
         binary = self.root / "bin"
         binary.mkdir()
@@ -1977,6 +2097,8 @@ if name == "bash":
     os.execv("/bin/bash", ["/bin/bash", *arguments])
 mode = os.environ.get("CI_FAKE_FAILURE", "")
 if name == "python3":
+    if arguments[:2] == ["-B", "scripts/ci/registry.py"]:
+        os.execv(sys.executable, [sys.executable, *arguments])
     if mode == "host" and arguments[:2] == ["-m", "unittest"]:
         raise SystemExit(17)
     if mode == "syntax" and arguments == ["-"]:
@@ -1994,7 +2116,7 @@ if name == "docker":
     if (mode == "api-tests"
             and "search.tests.test_conversation_boundary" in arguments):
         raise SystemExit(21)
-    if (mode == "shellcheck"
+    if (mode == "shellcheck" and arguments[0] == "run"
             and any("koalaman/shellcheck:" in a for a in arguments)):
         raise SystemExit(22)
     if (mode == "compose" and arguments[0] == "compose"
@@ -2070,7 +2192,9 @@ raise SystemExit(0)
             "tests.unit.catalog.test_projection", unit_commands[0]["argv"]
         )
         self.assertFalse(any(row["argv"][0] == "build" for row in host_rows))
-        self.assertFalse(any(row["tool"] == "python3" for row in api_rows))
+        self.assertFalse(
+            any(row["argv"][:2] == ["-m", "unittest"] for row in api_rows)
+        )
         self.assertIn("CI_PHASE phase=host-unit", host.stdout)
         self.assertNotIn("CI_PHASE phase=api", host.stdout)
         self.assertIn("CI_PHASE phase=api", api.stdout)

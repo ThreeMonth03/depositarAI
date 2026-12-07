@@ -1,0 +1,226 @@
+"""Retry transient registry failures when fetching pinned CI images."""
+
+from contextlib import ExitStack, suppress
+import os
+import re
+import signal
+import subprocess
+import sys
+import time
+
+
+BACKOFF = (5, 15, 45)
+PULL_TIMEOUT = 180
+BUILD_TIMEOUT = 600
+TIMEOUT_ERROR = "CI registry operation exceeded its time budget."
+PERMANENT = re.compile(
+    r"manifest unknown|name unknown|not found|does not exist|"
+    r"pull access denied|unauthorized|denied:|"
+    r"cannot connect to the docker daemon|failed to connect to the docker api|"
+    r"digest[^\n]*(?:mismatch|did not match|does not match|invalid|"
+    r"verification failed)|(?:unexpected|invalid) digest|"
+    r"(?:does not match|verification failed for)[^\n]*digest",
+    re.IGNORECASE,
+)
+TRANSIENT = re.compile(
+    r"toomanyrequests|too many requests|rate (?:limit )?exceeded|"
+    r"\b(?:http(?:/\d(?:\.\d)?)?|status(?: code)?|"
+    r"unexpected status(?: code)?(?: from [^\n]+?| https?://\S+))"
+    r"(?:\s*[:=]\s*|\s+)(?:429|5\d\d)\b|"
+    r"\b5\d\d (?:internal server error|bad gateway|service unavailable|"
+    r"gateway timeout)\b|"
+    r"connection (?:reset|refused|closed|aborted|timed out)|broken pipe|"
+    r"unexpected eof|: eof\s*$|i/o timeout|tls handshake timeout|"
+    r"context deadline exceeded|temporary failure in name resolution|"
+    r"network is unreachable",
+    re.IGNORECASE | re.MULTILINE,
+)
+BUILD_REGISTRY_FAILURE = re.compile(
+    r"failed to (?:resolve source metadata|fetch (?:anonymous|oauth) token|"
+    r"do request: (?:GET|HEAD) |pull (?:image|manifest))|httpReadSeeker|"
+    r"unexpected status from (?:GET|HEAD) request",
+    re.IGNORECASE,
+)
+
+
+class _BudgetExpired(Exception):
+    pass
+
+
+class _Cancelled(Exception):
+    pass
+
+
+class _Budget:
+    def __init__(self, seconds, *, background=False):
+        self.deadline = time.monotonic() + seconds
+        self.background = background
+        self.cancelled_by = None
+        self.interval = float("inf")
+
+    def cancel(self, signum, _frame):
+        # Defer cancellation until the supervisor can clean up any spawned
+        # process group, including when a signal arrives during Popen.
+        self.cancelled_by = self.cancelled_by or signum
+
+    def remaining(self):
+        if self.cancelled_by is not None:
+            raise _Cancelled(self.cancelled_by)
+        remaining = self.deadline - time.monotonic()
+        if remaining <= 0:
+            raise _BudgetExpired
+        return remaining
+
+    def sleep(self, delay):
+        until = time.monotonic() + delay
+        while (pause := until - time.monotonic()) > 0:
+            time.sleep(min(pause, self.remaining(), self.interval))
+        self.remaining()
+
+
+def _collect(process, budget):
+    while True:
+        try:
+            _, error = process.communicate(
+                timeout=min(budget.remaining(), budget.interval)
+            )
+        except subprocess.TimeoutExpired:
+            continue
+        budget.remaining()
+        return process.returncode, error or ""
+
+
+def _docker(command, budget, *, environment=None, quiet=False):
+    budget.remaining()
+    process = subprocess.Popen(
+        command,
+        env=environment,
+        stdout=subprocess.DEVNULL if quiet or budget.background else None,
+        stderr=subprocess.DEVNULL if quiet else subprocess.PIPE,
+        text=True,
+        errors="replace",
+        start_new_session=True,
+    )
+    with process:
+        try:
+            return _collect(process, budget)
+        finally:
+            with suppress(ProcessLookupError):
+                os.killpg(process.pid, signal.SIGKILL)
+
+
+def _bounded(operation, budget, *, cancel_on=()):
+    with ExitStack() as handlers:
+        for signum in cancel_on:
+            previous = signal.signal(signum, budget.cancel)
+            handlers.callback(signal.signal, signum, previous)
+        if cancel_on:
+            budget.interval = 0.2
+        try:
+            return operation()
+        except _BudgetExpired:
+            print(TIMEOUT_ERROR, file=sys.stderr)
+            return 124
+        except _Cancelled as cancelled:
+            return 128 + cancelled.args[0]
+
+
+def _retry(operation, budget):
+    for delay in (*BACKOFF, None):
+        status, error = operation()
+        if (
+            status <= 0
+            or delay is None
+            or PERMANENT.search(error)
+            or not TRANSIENT.search(error)
+        ):
+            return status if status >= 0 else 128 - status
+        print(
+            f"Registry request failed. Retrying in {delay}s.", file=sys.stderr
+        )
+        budget.sleep(delay)
+
+
+def _pull(command, budget, environment):
+    status, error = _docker(command, budget, environment=environment)
+    sys.stderr.write(error)
+    return status, error
+
+
+def _pull_images(images, budget, docker_command, environment):
+    for image in images:
+        pull = [*docker_command, "pull", image]
+        status, _ = _docker(
+            [*docker_command, "image", "inspect", image],
+            budget,
+            environment=environment,
+            quiet=True,
+        )
+        if status:
+            status = _retry(
+                lambda: _pull(pull, budget, environment),
+                budget,
+            )
+            if status:
+                return status
+    return 0
+
+
+def pull_images(images, *, docker_command=("docker",), environment=None):
+    """Ensure pinned images are present within one pull budget."""
+    budget = _Budget(PULL_TIMEOUT)
+    return _bounded(
+        lambda: _pull_images(images, budget, docker_command, environment),
+        budget,
+    )
+
+
+def _build(arguments, budget):
+    status, output = _docker(["docker", "build", *arguments], budget)
+    sys.stderr.write(output)
+    error = next(
+        (
+            line
+            for line in reversed(output.splitlines())
+            if line.startswith("ERROR: ") and "failed to solve:" in line
+        ),
+        "",
+    )
+    # Build output can include unrelated network errors from Dockerfile steps.
+    return status, error if BUILD_REGISTRY_FAILURE.search(error) else ""
+
+
+def build_image(arguments, *, cancel_on=()):
+    """Retry registry failures within one budget for the whole build."""
+    budget = _Budget(BUILD_TIMEOUT)
+    return _bounded(
+        lambda: _retry(lambda: _build(arguments, budget), budget),
+        budget,
+        cancel_on=cancel_on,
+    )
+
+
+def _background_pull(images):
+    started = time.monotonic()
+    budget = _Budget(PULL_TIMEOUT, background=True)
+    status = _bounded(
+        lambda: _pull_images(images, budget, ("docker",), None),
+        budget,
+        cancel_on=(signal.SIGTERM,),
+    )
+    elapsed = int(time.monotonic() - started)
+    print(f"CI_PHASE phase=browser-image seconds={elapsed} exit={status}")
+    return status
+
+
+if __name__ == "__main__":
+    action, *arguments = sys.argv[1:]
+    if action == "background-pull":
+        sys.exit(_background_pull(arguments))
+    if action == "pull":
+        sys.exit(pull_images(arguments))
+    if action == "build":
+        sys.exit(
+            build_image(arguments, cancel_on=(signal.SIGTERM, signal.SIGINT))
+        )
+    sys.exit(f"Unknown registry operation: {action}")
