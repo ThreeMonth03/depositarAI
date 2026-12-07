@@ -31,6 +31,7 @@ class PublicEntryBindingTests(unittest.TestCase):
             state_root=self.root,
             public_origin="https://public.example.org",
             edge_secret_file=self.root / "edge-key",
+            native_gateway_subnet=None,
         )
         self.frontend_proof = {
             "Id": FRONTEND,

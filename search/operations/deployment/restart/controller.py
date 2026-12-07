@@ -790,6 +790,9 @@ class _Recovery(switch._Switch):
                 gateway_proof=proof,
                 gateway_id=self.proof["container_ids"][role],
                 ingress_id=self.proof["network_ids"][switch.INGRESS],
+                private_network_id=self.proof["network_ids"].get(
+                    composition.GATEWAY_PROJECT + "_private"
+                ),
                 release_proof=self._release_proof(),
                 peer=peer,
             ),

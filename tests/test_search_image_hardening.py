@@ -98,6 +98,10 @@ class SearchImageHardeningTests(unittest.TestCase):
                 "!deploy/config/web-nginx/nginx.conf",
                 "!deploy/config/web-nginx/http.conf",
                 "!deploy/config/web-nginx/website.conf",
+                "!deploy/config/web-nginx/website-server.conf",
+                "!deploy/config/web-nginx/website-private.conf",
+                "!deploy/config/web-nginx/website-static.conf",
+                "!deploy/config/web-nginx/public-website.conf",
                 "!deploy/config/web-nginx/intranet-allow.conf",
             },
         }

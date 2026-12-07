@@ -205,8 +205,8 @@ RECIPES = {
     },
     "web": {
         "dockerfile": "deploy/docker/web/Dockerfile",
-        "dockerfile_sha256": "29a23f032fb4cf96a81a2615e43963"
-        "8679347c6b8476baaab3fe6c4dbd4947dd",
+        "dockerfile_sha256": "92b6dc4d6338a5bb0e988bdfebf6daf73"
+        "8f63e30a582c3a928cb55b2eb23f910",
         "dockerignore_sha256": "0e0fb9177cef6ac0abf29f94167c0a"
         "114d5d89771b1f0ffbbb14cbb7751d78e4",
         "bases": (PYTHON_BASE,),
@@ -241,15 +241,17 @@ RECIPES = {
     },
     "web-nginx": {
         "dockerfile": "deploy/docker/web-nginx/Dockerfile",
-        "dockerfile_sha256": "a3c4b48a32f3aceea3fda08ff2258a75"
-        "dc6324ca6b6d1614bfc065c71de09a77",
-        "dockerignore_sha256": "2c6e4195ac164f750d7a1ef6a9e7fdae"
-        "be16c6b87794ed77a8d0c72c98fffe1f",
+        "dockerfile_sha256": "e3f1cb980a9a7063e1faee999619762f"
+        "e76f30a647a7ad94c443845d796dddd2",
+        "dockerignore_sha256": "34f503be6faaca2d509edc2584963050c"
+        "93f08f88365e03a8d4d504175750c35",
         "bases": (NODE_BASE, NGINX_BASE),
         "inputs": ASSETS
         | _paths(
             "deploy/config/web-nginx/",
-            "nginx.conf http.conf website.conf intranet-allow.conf",
+            "nginx.conf http.conf website.conf intranet-allow.conf "
+            "website-server.conf website-static.conf public-website.conf "
+            "website-private.conf",
         ),
         "patterns": (
             "web/src/*.ts",

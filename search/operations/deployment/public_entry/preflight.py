@@ -1,16 +1,30 @@
 """Read-only admission to an existing private conversation backend.
 
-Inspect only bounded Docker metadata. Never start a container, contact the API,
-read a credential, or return Docker output in operator diagnostics.
+Inspect bounded Docker metadata and probe native peers through their local
+namespaces. Keep credentials and daemon output out of operator diagnostics.
 """
 
+import hashlib
+import json
 import os
 import re
 import subprocess
+from pathlib import Path
 
+from search.operations.config import native_gateway_network
+from search.secrets import read_secret
 from search.serialization import strict_json
 from search.transport.version import CONVERSATION_CONTRACT_VERSION
+from search.operations.deployment import composition, tls
 from search.operations.deployment.images import build as image_build
+from search.operations.deployment.public_entry import profile as entry_profile
+from search.web.origin import (
+    NATIVE_PUBLIC_CHECK,
+    NATIVE_PUBLIC_HEADER,
+    NATIVE_PUBLIC_PREFIX,
+    NATIVE_PUBLIC_VERSION,
+    validate_origin,
+)
 
 
 MAX_PEERS = 32
@@ -32,6 +46,7 @@ ERROR_CODES = frozenset(
         "contract_changed",
         "ports_exposed",
         "key_changed",
+        "legacy_entry_running",
     )
 )
 NETWORK_FORMAT = (
@@ -61,7 +76,7 @@ def _require(condition, code):
         raise PublicEntryPreflightError("public_entry_backend_" + code)
 
 
-def _output(runner, argv):
+def _output(runner, argv, *, input_bytes=None):
     try:
         if runner is subprocess.run:
             # Reuse the existing live pipe cap instead of adding another
@@ -69,12 +84,19 @@ def _output(runner, argv):
             # capture implementation. It also terminates timed-out child
             # groups.
             result = image_build._run(
-                argv, timeout=COMMAND_TIMEOUT, environment=dict(os.environ)
+                argv,
+                timeout=COMMAND_TIMEOUT,
+                environment=dict(os.environ),
+                input_bytes=input_bytes,
             )
         else:
             result = runner(
                 argv,
-                stdin=subprocess.DEVNULL,
+                **(
+                    {"stdin": subprocess.DEVNULL}
+                    if input_bytes is None
+                    else {"input": input_bytes}
+                ),
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 timeout=COMMAND_TIMEOUT,
@@ -274,6 +296,8 @@ def verify_bound_backend(profile, *, runner=subprocess.run, compose_file=None):
     profile.
     """
     try:
+        if "native_gateway" in profile["x-depositar-plan"]:
+            return _verify_native_gateway(profile, runner)
         plan = profile["x-depositar-plan"]["private_backend"]
         if type(plan) is dict and plan.get("kind") == "https":
             from .remote import verify_remote_backend
@@ -304,3 +328,269 @@ def verify_bound_backend(profile, *, runner=subprocess.run, compose_file=None):
             "public_entry_backend_plan_invalid"
         ) from None
     return verify_private_backend(profile, release, runner=runner)
+
+
+def _running_services(call, role, *, project=None):
+    ids = (
+        call(
+            [
+                "ps",
+                "--quiet",
+                "--no-trunc",
+                "--filter",
+                f"label=com.docker.compose.service={role}",
+                *(
+                    ["--filter", f"label=com.docker.compose.project={project}"]
+                    if project is not None
+                    else []
+                ),
+            ]
+        )
+        .decode("ascii")
+        .splitlines()
+    )
+    _require(
+        len(ids) <= MAX_PEERS
+        and all(IDENTIFIER.fullmatch(cid) for cid in ids),
+        "inspection_failed",
+    )
+    if not ids:
+        return []
+    rows = _objects(call(["inspect", "--format", CONTAINER_FORMAT, *ids]))
+    _require(
+        len(rows) == len(ids) and {row.get("Id") for row in rows} == set(ids),
+        "inspection_failed",
+    )
+    return [row for row in rows if row.get("State", {}).get("Running") is True]
+
+
+def refuse_legacy_entry(runner):
+    """Require retirement of the fixed same-host BFF before admission."""
+    rows = _running_services(
+        lambda argv: _output(runner, ["docker", *argv]), "public-web"
+    )
+    _require(
+        not any(
+            PROJECT.fullmatch(name.removesuffix("_website"))
+            for row in rows
+            for name in (row.get("Networks") or {})
+            if name.endswith("_website")
+        ),
+        "legacy_entry_running",
+    )
+
+
+def _bind_sources(container, destination):
+    return [
+        mount.get("Source")
+        for mount in container.get("Mounts") or ()
+        if mount.get("Destination") == destination
+        and mount.get("Type") == "bind"
+        and mount.get("RW") is False
+    ]
+
+
+def compatible_running_entry(call, native_public):
+    """Return the compatible APISIX peer's ID, if it is running."""
+    rows = _running_services(
+        call, "public-entry", project=entry_profile.PROJECT
+    )
+    _require(len(rows) <= 1, "contract_changed")
+    if not rows:
+        return None
+    row = rows[0]
+    labels = row.get("Labels") or {}
+    version = labels.get(composition.NATIVE_PUBLIC_LABEL)
+    attachments = row.get("Networks") or {}
+    ingress = attachments.get(composition.GATEWAY_INGRESS)
+    if native_public is None and version is None and ingress is None:
+        # A standalone or remote entry has its own website.
+        return None
+    _require(native_public is not None, "contract_changed")
+    subnet = native_gateway_network(native_public["subnet"])
+    _require(
+        version == composition.NATIVE_ENTRY_VERSION
+        and native_public["version"] == NATIVE_PUBLIC_VERSION
+        and labels.get(composition.NATIVE_PUBLIC_ORIGIN_LABEL)
+        == native_public["origin"]
+        and labels.get("com.docker.compose.project") == entry_profile.PROJECT
+        and labels.get("com.docker.compose.service") == "public-entry"
+        and ingress is not None
+        and ingress.get("IPAddress") == str(subnet[3])
+        and _bind_sources(row, "/run/secrets/edge-key")
+        == [native_public["edge_secret_file"]]
+        and _bind_sources(row, tls.MOUNT_ROOT + "/public-entry.pem")
+        == [native_public["tls_directory"] + "/public-entry.pem"],
+        "contract_changed",
+    )
+    return row["Id"]
+
+
+def _read_key(native_public):
+    try:
+        return read_secret(Path(native_public["edge_secret_file"]))
+    except (OSError, ValueError):
+        raise PublicEntryPreflightError(
+            "public_entry_backend_key_changed"
+        ) from None
+
+
+def verify_entry_generation(call, entry, key):
+    """Compare a running APISIX worker's loaded key with the requested key."""
+    response = call(
+        [
+            "exec",
+            entry,
+            "/bin/bash",
+            "-c",
+            entry_profile.APISIX_GENERATION_REQUEST,
+        ]
+    )
+    status, _, body = response.partition(b"\r\n\r\n")
+    _require(
+        status.startswith((b"HTTP/1.0 200 ", b"HTTP/1.1 200 "))
+        and body
+        == hashlib.sha256(key.encode("ascii")).hexdigest().encode() + b"\n",
+        "key_changed",
+    )
+
+
+TARGET_BFF_PROBE = """
+from http.client import HTTPConnection
+import json
+import sys
+authority, key, path, header = json.load(sys.stdin)
+connection = HTTPConnection("127.0.0.1", 8000, timeout=5)
+connection.request(
+    "GET", path, headers={"Host": authority, "X-Depositar-Edge-Key": key}
+)
+reply = connection.getresponse()
+if reply.status == 200:
+    print(reply.getheader(header, ""))
+"""
+
+
+def verify_native_generations(call, native_public, entry, target):
+    """Check both live processes against one read of the operator key."""
+    key = _read_key(native_public)
+    if entry is not None:
+        verify_entry_generation(call, entry, key)
+    authority = validate_origin(native_public["origin"], access_mode="public")
+    request = json.dumps(
+        [
+            authority.netloc,
+            key,
+            NATIVE_PUBLIC_PREFIX + "/auth",
+            NATIVE_PUBLIC_HEADER,
+        ]
+    ).encode("ascii")
+    response = call(
+        ["exec", "-i", target, "python", "-I", "-S", "-c", TARGET_BFF_PROBE],
+        input_bytes=request,
+    )
+    _require(
+        response == (NATIVE_PUBLIC_VERSION + "\n").encode(), "key_changed"
+    )
+
+
+def _verify_native_gateway(profile, runner):
+    plan = profile["x-depositar-plan"]
+    native = plan["native_gateway"]
+    subnet = native_gateway_network(native["subnet"])
+    _require(native["version"] == NATIVE_PUBLIC_VERSION, "contract_changed")
+    _require(
+        plan["upstream"] == f"{subnet[2]}:{composition.NATIVE_PUBLIC_TARGET}",
+        "plan_invalid",
+    )
+    keys = [
+        mount["source"]
+        for mount in profile["services"]["public-entry"]["volumes"]
+        if mount["target"] == "/run/secrets/edge-key"
+        and mount["read_only"] is True
+    ]
+    _require(len(keys) == 1 and Path(keys[0]).is_absolute(), "plan_invalid")
+    native = {
+        **native,
+        "origin": plan["public_origin"],
+        "edge_secret_file": keys[0],
+    }
+
+    def call(argv, **kwargs):
+        return _output(runner, ["docker", *argv], **kwargs)
+
+    gateway = _verify_gateway_listener(subnet, call)
+    probe_native_gateway(call, gateway, native)
+
+
+def _verify_gateway_listener(subnet, call):
+    rows = _objects(
+        call(
+            [
+                "inspect",
+                "--format",
+                CONTAINER_FORMAT,
+                composition.GATEWAY_PROJECT + "-web-nginx-1",
+            ]
+        )
+    )
+    _require(len(rows) == 1, "contract_changed")
+    gateway = rows[0]
+    expected = {
+        f"{port['target']}/tcp": [
+            {"HostIp": port["host_ip"], "HostPort": port["published"]}
+        ]
+        for port in composition.gateway_ports()
+    }
+    ingress = (gateway.get("Networks") or {}).get(composition.GATEWAY_INGRESS)
+    _require(
+        IDENTIFIER.fullmatch(gateway.get("Id", ""))
+        and gateway.get("State", {}).get("Running") is True
+        and gateway.get("PortBindings") == expected
+        and (gateway.get("Labels") or {}).get(composition.NATIVE_PUBLIC_LABEL)
+        == composition.NATIVE_GATEWAY_VERSION
+        and ingress is not None
+        and ingress.get("IPAddress") == str(subnet[2]),
+        "contract_changed",
+    )
+    return gateway["Id"]
+
+
+def probe_native_gateway(call, gateway, native_public):
+    """Check the native BFF and key through the gateway's private namespace."""
+    authority = validate_origin(native_public["origin"], access_mode="public")
+    key = _read_key(native_public)
+    address = f"http://127.0.0.1:{composition.NATIVE_PUBLIC_TARGET}"
+    host_header = json.dumps("Host: " + authority.netloc)
+    request = (
+        f'url = "{address}{NATIVE_PUBLIC_CHECK}"\n'
+        f"header = {host_header}\n"
+        f'header = "X-Depositar-Edge-Key: {key}"\n'
+    ).encode("ascii")
+    response = call(
+        [
+            "exec",
+            "-i",
+            gateway,
+            "curl",
+            "--disable",
+            "--silent",
+            "--noproxy",
+            "*",
+            "--max-time",
+            "5",
+            "--dump-header",
+            "-",
+            "--output",
+            "/dev/null",
+            "--config",
+            "-",
+        ],
+        input_bytes=request,
+    )
+    status, *headers = response.split(b"\r\n\r\n", 1)[0].split(b"\r\n")
+    expected = f"{NATIVE_PUBLIC_HEADER}: {NATIVE_PUBLIC_VERSION}".lower()
+    _require(
+        status.startswith(b"HTTP/1.1 200 ")
+        and expected.encode("ascii") in [header.lower() for header in headers],
+        "contract_changed",
+    )

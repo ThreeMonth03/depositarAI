@@ -40,6 +40,7 @@ from search.tests.fixtures import (
 )
 from search.web.app import WebBoundary, create_app
 from search.web.identity import EdgeIdentity
+from search.web.origin import NATIVE_PUBLIC_PREFIX
 from search.web.sessions import SessionError, Sessions
 from search.web.upstream import (
     MAX_TURN_RESPONSE_BYTES,
@@ -1158,6 +1159,113 @@ class WebHTTPTests(unittest.TestCase):
             400,
         )
         self.assertFalse(self.upstream.calls)
+
+
+class NativePublicBoundaryTests(unittest.TestCase):
+    public_origin = "https://public.example.test"
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        secret = Path(temporary.name) / "edge-key"
+        secret.write_text("d" * 64)
+        secret.chmod(0o600)
+        settings = replace(
+            SETTINGS,
+            native_public_origin=self.public_origin,
+            edge_secret_file=secret,
+        )
+        self.store, self.upstream = Sessions(), FakeUpstream()
+        self.client = ASGITestClient(
+            create_app(settings, self.upstream, self.store),
+            raise_app_exceptions=False,
+        )
+        self.addCleanup(self.client.close)
+        self.headers = {
+            "Host": "public.example.test",
+            "Origin": self.public_origin,
+            "X-Depositar-Edge-Key": "d" * 64,
+            "X-Depositar-Subject": "a" * 64,
+            "X-Depositar-Principal-Kind": "guest",
+            "X-Depositar-Access-Mode": "anonymous",
+            "X-Depositar-Turn-Limit": "3",
+            "X-Depositar-Window-Seconds": "60",
+            "X-Depositar-Client-Network": "192.0.2.0/24",
+        }
+
+    def test_public_session_needs_the_edge_key_and_guest_owner(self):
+        path = NATIVE_PUBLIC_PREFIX + "/api/session"
+        for invalid in ("", "f" * 64):
+            denied = self.client.post(
+                path,
+                headers={**self.headers, "X-Depositar-Edge-Key": invalid},
+                json={},
+            )
+            self.assertEqual(401, denied.status_code)
+        self.assertFalse(self.store.items)
+        response = self.client.post(path, headers=self.headers, json={})
+        self.assertEqual(200, response.status_code, response.text)
+        token = response.json()["token"]
+        headers = {**self.headers, "Authorization": "Bearer " + token}
+        foreign = {**headers, "X-Depositar-Subject": "b" * 64}
+        self.assertEqual(
+            410, self.client.get(path, headers=foreign).status_code
+        )
+        self.assertEqual(
+            200, self.client.get(path, headers=headers).status_code
+        )
+        self.assertEqual(
+            410,
+            self.client.get(
+                "/api/session", headers={**headers, "Origin": ORIGIN}
+            ).status_code,
+        )
+
+    def test_https_origin_and_edge_network_are_used_for_turns(self):
+        path = NATIVE_PUBLIC_PREFIX + "/api/session"
+        response = self.client.post(
+            path,
+            headers={
+                **self.headers,
+                "Origin": self.public_origin.replace("https:", "http:"),
+            },
+            json={},
+        )
+        self.assertEqual(403, response.status_code)
+        token = self.client.post(path, headers=self.headers, json={}).json()[
+            "token"
+        ]
+        headers = {
+            **self.headers,
+            "Authorization": "Bearer " + token,
+            "Forwarded": "for=203.0.113.10",
+            "X-Real-IP": "203.0.113.10",
+            "X-Forwarded-For": "203.0.113.10",
+        }
+        response = self.client.post(
+            NATIVE_PUBLIC_PREFIX + "/api/turn",
+            headers=headers,
+            json={"query": "氣候", "version": 0},
+        )
+        self.assertEqual(200, response.status_code, response.text)
+        self.assertEqual(
+            [self.store.network_key("192.0.2.0/24")], self.upstream.networks
+        )
+        self.assertEqual(
+            "private",
+            self.client.get("/api/access", headers={"Origin": ORIGIN}).json()[
+                "mode"
+            ],
+        )
+
+    def test_mixed_public_route_version_is_an_explicit_rejection(self):
+        path = NATIVE_PUBLIC_PREFIX.replace("/v1", "/v2") + "/api/access"
+        response = self.client.get(path, headers=self.headers)
+        self.assertEqual(426, response.status_code)
+        self.assertEqual(
+            {"error": {"code": "public_entry_contract_changed"}},
+            response.json(),
+        )
 
 
 class RawWebBoundaryTests(unittest.IsolatedAsyncioTestCase):

@@ -28,8 +28,8 @@ flowchart LR
     TLS --> Edge[Nginx：loopback 18084，連線與速率限制]
     Edge --> Anubis[Anubis：選用瀏覽器挑戰]
     Edge --> APISIX[APISIX：訪客身分／OIDC 與配額]
-    APISIX --> Frontend[Nginx public-frontend]
-    Frontend --> Web[Django public-web]
+    APISIX --> Frontend[Native gateway 公開 listener]
+    Frontend --> Web[現役 release 的 Django BFF]
     APISIX --> Redis[私有 Redis 使用額度]
     APISIX -. 登入模式 .-> OIDC[外部 OIDC 登入服務]
     Web --> Conversation[既有私有 conversation API]
@@ -56,14 +56,14 @@ HTTPS 代理提供登入前的全站／IP 速率與連線限制。APISIX 自己�
 `public-edge` 固定使用該網段最後一個主機位址，其他容器只從前半段取得位址，APISIX 直接
 信任這個位址；登入模式維持原有網路設定，APISIX 在啟動時解析 `public-edge` 主機名稱。外層只信任明確設定的 HTTPS 代理。
 `public-web`、Redis、GPU 服務、OpenSearch、Fess 與管理介面都不發布主機 port。
-新的 `public-web` 接入既有 release 的私有 website network，使用該 release 的
-conversation API key。它不重啟模型、不重新 embedding，也不修改既有私有網站。
+同主機的 native gateway 使用現役 release 的 website network 與 BFF。
+APISIX 使用固定的 Docker bridge 入口，每個 API 請求都由現役 BFF 核對入口金鑰和
+已驗證的訪客或使用者身分。公開靜態檔也須通過現役 BFF 的金鑰檢查。
 
 如果前端日後搬到另一台 server，仍應由對外入口把 `/api/*`、`/auth/*` 代理至受保護的
 服務，維持同一個網站 origin。單純把畫面移走，不會替 API 增加存取控制。
-同主機使用 `--release-compose`；前端與後端分機時，使用下方的
-[`--backend-config` 流程](#跨主機準備與啟動)。兩個選項互斥，不會因遠端驗證失敗
-而切回本機 Docker network。兩種流程仍須各自完成真實部署環境驗收。
+同主機使用 [`--native-gateway`](#native-gateway)。獨立候選或遠端獨立站可使用下方的
+獨立網站映像流程。各入口須完成自己部署環境的 HTTPS 驗收。
 
 ## 控制範圍與配額語意
 
@@ -410,7 +410,36 @@ forwarded scheme／port，清除訪客提供的 Forwarded／X-Forwarded 身分�
 配額。設定支援 `/24` 至 `/28` 的私有 IPv4 網段，各網段不可互相重疊；`antibot-gateway` 僅在啟用防爬時使用。
 這個方法不清除既有 networks、不修改 Docker daemon，也不搬動現役 catalog。
 
-### 3. 建置同一版本的前端與 BFF
+### Native gateway
+
+在公眾入口設定加入 `native_gateway_subnet`，值為此主機上尚未使用的 RFC1918
+`/29` 子網，並啟用 Anubis。以 `native_gateway_tls` 指向由本機 CA 簽發的
+憑證世代目錄。對外 HTTPS 代理轉送到防爬入口。防爬代理透過本機連線取得
+Anubis 檢查結果，透過 mTLS 送給 APISIX。APISIX 驗證防爬代理的用戶端憑證，
+gateway 的公開 listener 驗證 APISIX 的用戶端憑證。各段都驗證服務端憑證。
+公開 listener 與私有 listener 綁在不同的 bridge。Docker 只在主機 loopback
+發布私有網站。APISIX 與現役 BFF 讀取同一份 `edge_secret_file`。
+
+在產品設定加入 `native_public_entry`，值為同一份公眾入口設定檔的路徑。
+用該產品設定準備並啟用 native gateway，再執行以下公眾入口命令。
+
+```bash
+python3 scripts/depositarai.py prepare-public-entry --entry-config "$entry_config" --native-gateway
+python3 scripts/depositarai.py up-public-entry --entry-config "$entry_config" --native-gateway
+```
+
+前端與 BFF 映像隨 native release 建置。前端映像標籤
+`io.depositar.ai.native-public.version` 標示元件支援的入口契約。啟動公眾入口前，
+由 gateway 容器內的 loopback probe 驗證現役 BFF 的協定和入口金鑰。
+切換、回退與中斷後的恢復會在路由變更前驗證現役 APISIX 的金鑰摘要，
+並用同一把金鑰從目標 BFF 的 loopback 測試授權。切換及回退使用 `switch-gateway`，
+APISIX、Anubis 與 Redis 留在原入口。遇到需執行 `stop-gateway` 的停機維護時，先
+[停用入口並解除共用網路](../guide/operations.md#stop-native-public-entry)，待 gateway
+啟用後再[重啟入口、恢復 HTTPS 並驗收](../guide/operations.md#restore-native-public-entry)。
+首次啟用與資料遷移的順序見
+[操作指南](../guide/operations.md#first-native-public-entry)。
+
+### 3. 為獨立網站建置同一版本的前端與 BFF
 
 網站由兩個映像組成：`web-nginx` 內含 React 靜態檔；`web` 提供 Django BFF。
 兩者使用同一個已提交的 Git revision，共同構成一版網站；不分開發布或猜測 mutable tag。
@@ -439,7 +468,7 @@ docker image inspect --format '{{.Id}}' "depositar-public-web-nginx:$revision"
 
 ### 4. 準備並啟動入口
 
-使用既有私有 release 的 `compose.json`。入口設定獨立於產品 `--config`：
+獨立候選使用該候選的 `compose.json`。入口設定獨立於產品 `--config`：
 
 ```bash
 python3 scripts/depositarai.py prepare-public-entry \
@@ -632,6 +661,9 @@ docker compose -f /absolute/private/public-entry/versions/GENERATION/compose.jso
 
 未啟用防爬時省略 `public-edge`。停止入口不刪除 Redis、Anubis 或版本資料。恢復之前先處理失敗原因；有 pending 版本時，
 優先執行人工 rollback。不要使用 `down -v`、清空 Redis 或重建空的資料目錄。
+若接下來要執行 `stop-gateway`，依
+[native 入口停機流程](../guide/operations.md#stop-native-public-entry)移除入口容器，
+讓 APISIX 解除共用網路連線。
 HTTP 逾時、取消、本地 slot 釋放或停止入口，都不證明遠端 GPU 已停止或既有請求已完成。
 恢復前須由操作者確認上游狀態；不因 readiness 快取成功就重新放流量。
 `login_required` 可作為停用訪客的部署政策；已上線模式變更（包括改為或改離

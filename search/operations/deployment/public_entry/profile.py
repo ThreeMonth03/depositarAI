@@ -18,11 +18,14 @@ import re
 import stat
 from urllib.parse import urlsplit
 
+from search.operations.config import native_gateway_network
+from search.operations.deployment import composition, tls
 from search.operations.deployment.session_store import (
     REDIS_IMAGE as REDIS_IMAGE,
 )
 from search.operations.shared import private_io
 from search.serialization import strict_json
+from search.web.origin import NATIVE_PUBLIC_VERSION
 from .identity import identity_lua, render_identity
 from .quota import lua_source, render_counter, render_refund
 
@@ -67,6 +70,8 @@ OPTIONAL_FIELDS = frozenset(
         "trusted_proxy_cidrs",
         "oidc_ca_file",
         "network_subnets",
+        "native_gateway_subnet",
+        "native_gateway_tls",
         "access_mode",
         "quota_per_guest",
         "quota_per_network",
@@ -209,6 +214,8 @@ class PublicEntryConfig:
     trusted_proxy_cidrs: tuple[str, ...] = ()
     oidc_ca_file: Path | None = None
     network_subnets: dict[str, str] | None = None
+    native_gateway_subnet: str | None = None
+    native_gateway_tls: Path | None = None
 
     def to_dict(self):
         result = asdict(self)
@@ -551,6 +558,23 @@ def _normalize_trusted_proxy_cidrs(cidrs, *, narrow=False):
     return tuple(normalized)
 
 
+def _native_config(value, parsed, repo_root, uid):
+    if "native_gateway_subnet" not in value:
+        _require("native_gateway_tls" not in value, "native_tls_unexpected")
+        return
+    _require(
+        "native_gateway_tls" in value and value.get("antibot_enabled") is True,
+        "native_tls_and_antibot_required",
+    )
+    parsed["native_gateway_subnet"] = str(
+        native_gateway_network(value["native_gateway_subnet"])
+    )
+    directory = _path(value["native_gateway_tls"], repo_root)
+    for filename in tls.generation_files(*tls.NATIVE_PEERS):
+        _read_private(directory / filename, uid=uid, maximum=16384)
+    parsed["native_gateway_tls"] = directory
+
+
 def validate_public_entry_config(value, *, repo_root=None, uid=None):
     """Validate existing private inputs, including bounded secret-file
     formats.
@@ -583,6 +607,7 @@ def validate_public_entry_config(value, *, repo_root=None, uid=None):
         )
         access_mode = _validate_access_mode(value)
         parsed["public_origin"] = _url(value["public_origin"], origin=True)
+        _native_config(value, parsed, repo_root, uid)
         if access_mode != "anonymous":
             for field in ("oidc_issuer", "oidc_discovery"):
                 parsed[field] = _url(value[field])
@@ -712,7 +737,7 @@ def _sanitize(config, *, api=False, mutating=False, cookie_auth=False):
  core.request.set_header(ctx, 'X-Forwarded-Proto', 'https')
  core.request.set_header(ctx, 'X-Forwarded-Host', %s)
  core.request.set_header(ctx, 'X-Forwarded-Port', %s)
- %s
+ %s%s
 end"""
     ) % (
         json.dumps(authority),
@@ -735,6 +760,12 @@ end"""
         json.dumps(authority),
         json.dumps(str(urlsplit(config.public_origin).port or 443)),
         "" if cookie_auth else "core.request.set_header(ctx, 'Cookie', nil)",
+        (
+            "\n core.request.set_header(ctx, 'X-Depositar-Edge-Key', "
+            "os.getenv('DEPOSITAR_EDGE_KEY'))"
+            if config.native_gateway_subnet and not cookie_auth
+            else ""
+        ),
     )
 
 
@@ -851,7 +882,13 @@ exec /docker-entrypoint.sh docker-start
 
 def _apisix_start(config):
     login = APISIX_START_OIDC if config.access_mode != "anonymous" else ""
-    return APISIX_START + login + APISIX_START_EXEC
+    generation = ""
+    if config.native_gateway_subnet:
+        generation = (
+            'digest=$(printf "%s" "$DEPOSITAR_EDGE_KEY" | sha256sum)\n'
+            'export DEPOSITAR_EDGE_KEY_SHA256="${digest%% *}"\n'
+        )
+    return APISIX_START + login + generation + APISIX_START_EXEC
 
 
 REDIS_START = (
@@ -901,18 +938,25 @@ def _mount(source, target, *, read_only=True):
     }
 
 
+def _website_upstream(config):
+    if config.native_gateway_subnet is not None:
+        network = native_gateway_network(config.native_gateway_subnet)
+        return f"{network[2]}:{composition.NATIVE_PUBLIC_TARGET}"
+    return "public-frontend:8080"
+
+
 def _render_apisix_routes(config):
     """Render the ordered routes from an already validated profile."""
     origin_host = urlsplit(config.public_origin).hostname
     upstream = {
         "type": "roundrobin",
-        "nodes": {"public-frontend:8080": 1},
+        "nodes": {_website_upstream(config): 1},
         "pass_host": "rewrite",
         "upstream_host": urlsplit(config.public_origin).netloc,
         "timeout": {"connect": 3, "send": 5, "read": 130},
         # Retire idle connections before the frontend's 5s keepalive timeout.
         "keepalive_pool": {"idle_timeout": 4},
-        "scheme": "http",
+        "scheme": "https" if config.native_gateway_subnet else "http",
     }
     routes = []
 
@@ -1045,11 +1089,142 @@ def _render_apisix_routes(config):
     return routes
 
 
+def _entry_plan(config):
+    plan = {
+        "schema_version": 1,
+        "status": "public_entry_prepared_requires_web_binding",
+        "public_origin": config.public_origin,
+        "runtime_verified": False,
+        "upstream": _website_upstream(config),
+        "external_https_proxy_required": True,
+        "quota_counts": "admitted_requests_except_proven_busy",
+        "anonymous_ai": config.access_mode != "login_required",
+        "access_mode": config.access_mode,
+        "antibot_enabled": config.antibot_enabled,
+    }
+    if config.native_gateway_subnet is not None:
+        plan.update(
+            status="public_entry_prepared",
+            native_gateway={
+                "version": NATIVE_PUBLIC_VERSION,
+                "subnet": config.native_gateway_subnet,
+            },
+        )
+    return plan
+
+
+APISIX_TLS_PORT = 9443
+APISIX_GENERATION_REQUEST = (
+    "set -e; exec 3<>/dev/tcp/127.0.0.1/9081; "
+    "printf 'GET / HTTP/1.0\\r\\n\\r\\n' >&3; cat <&3"
+)
+
+
+def _native_apisix_tls(config, apisix):
+    mount = tls.MOUNT_ROOT
+    serial = tls.certificate_serial(
+        config.native_gateway_tls / "public-edge.pem"
+    )
+    nginx = apisix["nginx_config"]
+    apisix["apisix"]["node_listen"] = [{"ip": "127.0.0.1", "port": 9080}]
+    nginx["envs"].append("DEPOSITAR_EDGE_KEY_SHA256")
+    nginx["http"]["real_ip_from"].append("127.0.0.1")
+    # Keep TLS termination in a separate nginx server. The APISIX access
+    # phase expects HTTPS requests to have matched an APISIX SSL object.
+    nginx["http_configuration_snippet"] += f"""
+server {{
+    listen 127.0.0.1:9081;
+    location = / {{
+        content_by_lua_block {{
+            ngx.say(os.getenv("DEPOSITAR_EDGE_KEY_SHA256"))
+        }}
+    }}
+}}
+server {{
+    listen {APISIX_TLS_PORT} ssl;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_certificate {mount}/public-entry.pem;
+    ssl_certificate_key {mount}/public-entry.key;
+    ssl_client_certificate {mount}/ca.pem;
+    ssl_verify_client on;
+    if ($ssl_client_serial != {serial}) {{ return 403; }}
+    location / {{
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_connect_timeout 3s;
+        proxy_send_timeout 5s;
+        proxy_read_timeout 130s;
+        proxy_buffering off;
+        proxy_pass http://127.0.0.1:9080;
+    }}
+}}
+"""
+    nginx["http_server_location_configuration_snippet"] = f"""
+proxy_ssl_certificate {mount}/public-entry.pem;
+proxy_ssl_certificate_key {mount}/public-entry.key;
+proxy_ssl_trusted_certificate {mount}/ca.pem;
+proxy_ssl_name native-gateway;
+proxy_ssl_server_name on;
+proxy_ssl_verify on;
+"""
+
+
+def _attach_native_gateway(config, compose, apisix):
+    if config.native_gateway_subnet is None:
+        return
+    network = native_gateway_network(config.native_gateway_subnet)
+    compose["networks"]["native-gateway"] = {
+        "external": True,
+        "name": composition.GATEWAY_INGRESS,
+    }
+    entry = compose["services"]["public-entry"]
+    entry["networks"] = {
+        **dict.fromkeys(entry["networks"], {}),
+        "native-gateway": {"ipv4_address": str(network[3])},
+    }
+    entry["labels"] = {
+        composition.NATIVE_PUBLIC_LABEL: composition.NATIVE_ENTRY_VERSION,
+        composition.NATIVE_PUBLIC_ORIGIN_LABEL: config.public_origin,
+    }
+    entry["volumes"].extend(
+        _mount(config.native_gateway_tls / name, f"{tls.MOUNT_ROOT}/{name}")
+        for name in tls.generation_files("public-entry")
+    )
+    _native_apisix_tls(config, apisix)
+
+
+def _apisix_healthcheck(config):
+    # The edge's own readiness is local. Once APISIX starts, this probe
+    # follows both authenticated hops and waits for the routed BFF.
+    address = (
+        "public-edge/8080"
+        if config.native_gateway_subnet
+        else "127.0.0.1/9080"
+    )
+    authority = urlsplit(config.public_origin).netloc
+    return {
+        "test": [
+            "CMD",
+            "/bin/bash",
+            "-c",
+            f"exec 3<>/dev/tcp/{address}; printf "
+            f"'GET /healthz HTTP/1.1\\r\\nHost: {authority}"
+            "\\r\\nConnection: close\\r\\n\\r\\n' >&3;"
+            " IFS=' ' read -r protocol status message "
+            '<&3; test "$$status" = 200',
+        ],
+        "interval": "5s",
+        "timeout": "3s",
+        "retries": 12,
+    }
+
+
 def render_public_entry(config, *, uid=None, gid=None):
     """Return deployment assets without creating files or touching Docker.
 
-    The caller must add an authenticated public-web image and bind it to the
-    existing private conversation network before treating this as deployable.
+    A standalone entry still needs its authenticated website image pair.
     """
     uid = os.geteuid() if uid is None else uid
     gid = os.getegid() if gid is None else gid
@@ -1060,6 +1235,9 @@ def render_public_entry(config, *, uid=None, gid=None):
     )
     config = validate_public_entry_config(config.to_dict(), uid=uid)
     root = config.state_root / "public-entry"
+    startup = (
+        "/etc/depositar" if config.native_gateway_subnet else "/run/entry"
+    )
     routes = _render_apisix_routes(config)
     apisix_config = {
         "apisix": {
@@ -1155,7 +1333,7 @@ def render_public_entry(config, *, uid=None, gid=None):
             "public-entry": {
                 **runtime,
                 "image": APISIX_IMAGE,
-                "entrypoint": ["/bin/sh", "/run/entry/apisix-start.sh"],
+                "entrypoint": ["/bin/sh", startup + "/apisix-start.sh"],
                 "cpus": 1,
                 "mem_limit": "512m",
                 "pids_limit": 64,
@@ -1171,26 +1349,7 @@ def render_public_entry(config, *, uid=None, gid=None):
                 "depends_on": {
                     "quota-redis": {"condition": "service_healthy"}
                 },
-                "healthcheck": {
-                    "test": [
-                        "CMD",
-                        "/bin/bash",
-                        "-c",
-                        (
-                            "exec 3<>/dev/tcp/127.0.0.1/9080; printf "
-                            "'GET /healthz HTTP/1.1\\r\\nHost: "
-                        )
-                        + urlsplit(config.public_origin).netloc
-                        + (
-                            "\\r\\nConnection: close\\r\\n\\r\\n' >&3;"
-                            " IFS=' ' read -r protocol status message "
-                            '<&3; test "$$status" = 200'
-                        ),
-                    ],
-                    "interval": "5s",
-                    "timeout": "3s",
-                    "retries": 12,
-                },
+                "healthcheck": _apisix_healthcheck(config),
                 "tmpfs": [
                     f"/tmp:rw,noexec,nosuid,size=16m,uid={uid},gid={gid}",
                     f"/usr/local/apisix/conf:rw,noexec,nosuid,size=16m,uid={uid},gid={gid}",
@@ -1206,7 +1365,8 @@ def render_public_entry(config, *, uid=None, gid=None):
                         "/usr/local/apisix/conf/apisix.yaml",
                     ),
                     _mount(
-                        root / "apisix-start.sh", "/run/entry/apisix-start.sh"
+                        root / "apisix-start.sh",
+                        startup + "/apisix-start.sh",
                     ),
                     _mount(
                         root / "depositar_identity.lua",
@@ -1239,7 +1399,7 @@ def render_public_entry(config, *, uid=None, gid=None):
             "quota-redis": {
                 **runtime,
                 "image": REDIS_IMAGE,
-                "entrypoint": ["/bin/sh", "/run/entry/redis-start.sh"],
+                "entrypoint": ["/bin/sh", startup + "/redis-start.sh"],
                 "cpus": 0.5,
                 "mem_limit": "128m",
                 "pids_limit": 32,
@@ -1249,7 +1409,8 @@ def render_public_entry(config, *, uid=None, gid=None):
                 ],
                 "volumes": [
                     _mount(
-                        root / "redis-start.sh", "/run/entry/redis-start.sh"
+                        root / "redis-start.sh",
+                        startup + "/redis-start.sh",
                     ),
                     _mount(root / "redis.conf", "/etc/redis/redis.conf"),
                     _mount(
@@ -1279,18 +1440,7 @@ def render_public_entry(config, *, uid=None, gid=None):
             "quota": {"internal": True},
             "outbound": {"internal": False},
         },
-        "x-depositar-plan": {
-            "schema_version": 1,
-            "status": "public_entry_prepared_requires_web_binding",
-            "public_origin": config.public_origin,
-            "runtime_verified": False,
-            "upstream": "public-frontend:8080",
-            "external_https_proxy_required": True,
-            "quota_counts": "admitted_requests_except_proven_busy",
-            "anonymous_ai": config.access_mode != "login_required",
-            "access_mode": config.access_mode,
-            "antibot_enabled": config.antibot_enabled,
-        },
+        "x-depositar-plan": _entry_plan(config),
     }
     # The anonymous mode has no OIDC files; the login-only mode no guest one.
     for source, target in (
@@ -1315,12 +1465,11 @@ def render_public_entry(config, *, uid=None, gid=None):
         entry = compose["services"]["public-entry"]
         overrides = protection["apisix_overrides"]
         entry["ports"] = overrides["ports"]
-        entry["networks"].extend(overrides["add_networks"])
+        entry["networks"] += overrides["add_networks"]
         entry["depends_on"].update(overrides["depends_on"])
         apisix_config["nginx_config"]["http"]["real_ip_from"] = overrides[
             "real_ip_from"
         ]
-        assets["config.yaml"] = _json(apisix_config)
     if config.network_subnets is not None:
         for name, subnet in config.network_subnets.items():
             compose["networks"][name]["ipam"] = {
@@ -1335,6 +1484,8 @@ def render_public_entry(config, *, uid=None, gid=None):
             compose["networks"]["antibot-gateway"]["ipam"]["config"][0][
                 "ip_range"
             ] = dynamic
+    _attach_native_gateway(config, compose, apisix_config)
+    assets["config.yaml"] = _json(apisix_config)
     return {
         "state_directories": state_directories,
         "compose": compose,
@@ -1342,7 +1493,7 @@ def render_public_entry(config, *, uid=None, gid=None):
         "apisix_routes": routes_config,
         "redis_config": REDIS_CONFIG,
         "assets": assets,
-        "status": "public_entry_prepared_requires_web_binding",
+        "status": compose["x-depositar-plan"]["status"],
     }
 
 

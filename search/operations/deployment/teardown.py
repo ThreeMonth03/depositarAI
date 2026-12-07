@@ -302,7 +302,10 @@ def stop_gateway(config, store, *, docker_runner=None):
         removed = _remove_project(
             docker,
             composition.GATEWAY_PROJECT,
-            networks={GATEWAY_INGRESS},
+            networks={
+                GATEWAY_INGRESS,
+                composition.GATEWAY_PROJECT + "_private",
+            },
             max_containers=1,
         )
     moves = [(store.fd, item) for item in gateway_state if item in names]

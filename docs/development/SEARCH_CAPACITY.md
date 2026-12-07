@@ -127,10 +127,12 @@ CPU embedding 可與 OpenSearch 關鍵詞檢索重疊。每個 API process 只�
 6 秒推論預算。驗收時用相同題組核對排序，並在雙 release 負載下量測最長批次的 GPU
 顯存峰值。
 
-這個變更會替換 reranker 映像及推論 slot，升級與回退都需要停機。先用目標版本執行
-`build-images`，再停止網站閘道與舊 release，並依輸出的 `inference_slot.to_stop`
-停止舊推論 slot。啟動目標版本的推論 slot、release 與閘道時，依照
-[維運指南的停機順序](../guide/operations.md#停機順序)。
+這個變更會替換 reranker 映像及推論 slot，升級與回退都依
+[維運指南的停機順序](../guide/operations.md#gateway-outage-order)。先用目標版本執行
+`build-images`，以輸出的 `inference_slot.to_stop` 辨識要停止的推論 slot。
+只有啟用 native 公開入口時，先[停用入口並解除共用網路](../guide/operations.md#stop-native-public-entry)，
+再停止 gateway；目標 gateway 啟用後，
+[重啟入口、恢復 HTTPS 並驗收](../guide/operations.md#restore-native-public-entry)。
 
 沿用舊映像時，API 並送排序請求仍由同一把 GPU 鎖串行處理。沿用同 session 的分數
 快取可省去重複推論，收益主要在同主題的追問。縮小冷查候選池可減少推論，但會降低

@@ -404,8 +404,10 @@ def probe_report(identity, options):
 class GatewayActivationTests(unittest.TestCase):
     prepare = preparation_tests.GatewayPreparationTests.prepare
 
-    def setUp(self):
-        preparation_tests.GatewayPreparationTests.setUp(self)
+    def setUp(self, *, native_public=False):
+        preparation_tests.GatewayPreparationTests.setUp(
+            self, native_public=native_public
+        )
         self.private_proof = copy.deepcopy(self.values["release_proof"])
         self.completed.update(self.private_proof)
         self.acceptance.return_value = {
@@ -579,6 +581,11 @@ class GatewayActivationTests(unittest.TestCase):
     def command(self, arguments, **kwargs):
         if arguments[0] == "info":
             return b'"linux"'
+        if (
+            arguments[0] == "ps"
+            and "label=com.docker.compose.service=public-entry" in arguments
+        ):
+            return b""
         if arguments[:2] == ["network", "inspect"]:
             return json.dumps(
                 [{"Id": "0" * 64, "Name": arguments[-1]}]
@@ -746,7 +753,7 @@ class GatewayActivationTests(unittest.TestCase):
         self.assertNotIn("up", self.events)
         self.http.assert_not_called()
 
-    def test_native_collection_and_probe_keep_104_calls_and_six_volumes(
+    def test_native_collection_and_probe_keep_105_calls_and_six_volumes(
         self,
     ):
         self.native_call_budget()
@@ -966,7 +973,7 @@ class GatewayActivationTests(unittest.TestCase):
                 self.assertFalse((self.gateway_root / "activation").exists())
                 self.assertFalse(self.started)
                 self.assertEqual(1, len(catalog_calls))
-                self.assertEqual(14, len(all_calls))
+                self.assertEqual(15, len(all_calls))
                 return
             result = activation.activate_gateway(
                 self.config,
@@ -976,8 +983,8 @@ class GatewayActivationTests(unittest.TestCase):
                 repo_root=self.root,
             )
         self.assertIs(result["active_changed"], True)
-        self.assertEqual(104, len(all_calls))
-        self.assertEqual(104, transports[0].calls)
+        self.assertEqual(105, len(all_calls))
+        self.assertEqual(105, transports[0].calls)
         self.assertEqual(128, transports[0].max_commands)
         self.assertEqual(12, len(native.calls))
         self.assertEqual(4, self.events.count("routed-proof"))

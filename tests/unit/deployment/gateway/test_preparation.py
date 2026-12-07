@@ -13,7 +13,8 @@ import tempfile
 import unittest
 from unittest import mock
 
-from search.operations.deployment import composition
+from search.operations.deployment import composition, tls
+from search.operations.config import NativePublicEntry
 from search.operations.deployment.gateway import bindings
 from search.operations.deployment.gateway import preparation as gateway
 from search.operations.deployment.release import runtime as release_runtime
@@ -29,15 +30,40 @@ from tests.unit.deployment.release.test_host import (
 
 @unittest.skipIf(os.geteuid() == 0, "gateway operator requires non-root")
 class GatewayPreparationTests(unittest.TestCase):
-    def setUp(self):
+    def setUp(self, *, native_public=False):
         temporary = tempfile.TemporaryDirectory(
             prefix="depositar-gateway-prepare-"
         )
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
         self.config = replace(product(), state_root=self.root / "product")
+        if native_public:
+            key = self.root / "edge-key"
+            key.write_text("a" * 64)
+            key.chmod(0o600)
+            generation = self.root / "tls"
+            mock.patch.object(
+                tls, "certificate_serial", return_value="A1"
+            ).start()
+            self.config = replace(
+                self.config,
+                native_public_entry=NativePublicEntry(
+                    self.root / "entry.json",
+                    "192.168.50.0/29",
+                    "https://public.example.test",
+                    self.root / "edge-key",
+                    generation,
+                ),
+            )
         self.plan = catalog(self.config)
         self.values = evidence()
+        if native_public:
+            self.values["gateway_image"]["Config"]["Labels"][
+                composition.NATIVE_PUBLIC_LABEL
+            ] = composition.NATIVE_GATEWAY_VERSION
+            self.values["images"]["web"]["Config"]["Labels"][
+                composition.NATIVE_PUBLIC_LABEL
+            ] = composition.NATIVE_PUBLIC_VERSION
         self.proof = self.values["gateway_image_proof"]
         self.revision = self.proof["revision"]
         self.lease = copy.deepcopy(self.values["lease"])

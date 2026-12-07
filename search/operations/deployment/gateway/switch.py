@@ -73,10 +73,10 @@ INGRESS = composition.GATEWAY_PROJECT + "_ingress"
 # milliseconds; Docker's own first check waits a second.
 READY_DELAYS = (0, 0.05, 0.1, 0.2, 0.4, 0.8, 1.6, 3.2, 6.4, 17.25)
 # After the journal opens: remove 2, inventory 2, start 6, health command
-# up to 10, routed snapshot 8, nginx test/test/reload 3, native probe 12,
+# up to 10, routed snapshot 8, nginx test/test/reload 3, private probe 12,
 # routed snapshot 8, authority refresh 13. Compose checks the gateway file
-# before the journal.
-REMAINING_COMMANDS = 64
+# before the journal. A native public listener adds one contract probe.
+REMAINING_COMMANDS = 65
 
 # Codes this module raises; a test keeps them in step with its literals.
 OWN_CODES = frozenset(
@@ -564,7 +564,15 @@ class _Switch:
         }
 
     def _verified_host(
-        self, runtime, auth, proof, gpu_runner, host_for, *, private=True
+        self,
+        runtime,
+        auth,
+        proof,
+        gpu_runner,
+        host_for,
+        *,
+        native_gateway=None,
+        private=True,
     ):
         """Prove everything once through one view of the host.
 
@@ -577,6 +585,11 @@ class _Switch:
         built = activation._gateway_image(
             runtime.docker, auth.source_plan, proof, self.revision
         )
+        entry = None
+        if native_gateway is not None:
+            entry = activation.verify_public_target(
+                runtime, self.compose, native_gateway, built
+            )
         host = host_for(built)
         host.lease = self.lease
         _same(
@@ -585,6 +598,13 @@ class _Switch:
             "authority_changed",
         )
         host.verify_peer_authority()
+        if native_gateway is not None:
+            activation.verify_public_generations(
+                runtime.docker,
+                self.compose["x-depositar-plan"].get("native_public"),
+                entry,
+                host.last[1]["container_ids"]["web"],
+            )
         if private:
             _same(
                 {field: self.completed[field] for field in host.last[1]},
@@ -667,12 +687,18 @@ class _Switch:
             ),
         )
         _require(routed_peer is not None, "route_required")
+        activation._require(
+            routed_peer.gateway_networks
+            == composition.owned_gateway_networks(native),
+            "public_contract_changed",
+        )
         built, host = self._verified_host(
             runtime,
             auth,
             proof,
             gpu_runner,
             lambda _built: release._Host(*runtime.host_args, peer=routed_peer),
+            native_gateway=native,
         )
         private_proof = host.last[1]
         check = self._checker(runtime, auth, built)
@@ -712,6 +738,7 @@ class _Switch:
                 (built, proof, private_proof),
                 routed_peer.unrouted(),
                 routed_peer.ingress_id,
+                private_network_id=routed_peer.private_network_id,
             )
         routed_proof = self._routed(identity)
         acceptance = self._acceptance(
@@ -804,6 +831,11 @@ class _Switch:
             self.probe_fd,
             self.root / bindings.ROUTED / "activation/probe",
         )
+        activation.verify_public_route(
+            runtime.docker,
+            self.compose["x-depositar-plan"].get("native_public"),
+            routed_proof["container_ids"][gateway_runtime.ROLE],
+        )
         self.state_check()
         # The catalog cannot change with a route; one cheap snapshot proves
         # the new gateway and both releases again.
@@ -824,7 +856,7 @@ class _Switch:
 
     def _remove_gateway(self, docker, routed_peer):
         """Drain and remove A's gateway; its ingress network stays."""
-        _drain(docker, routed_peer.gateway_id)
+        _drain(docker, routed_peer.gateway_id, routed_peer.gateway_networks)
         self.journal(
             "stopped.json",
             {
@@ -911,7 +943,17 @@ class _Switch:
         self.publish("compose.json", native)
         self.state_check()
 
-    def _start(self, state, runtime, records, images, peer, ingress_id):
+    def _start(
+        self,
+        state,
+        runtime,
+        records,
+        images,
+        peer,
+        ingress_id,
+        *,
+        private_network_id=None,
+    ):
         """Start, prove and route the target's gateway inside the outage.
 
         :param records: ``(identity, native, gateway_compose)``.
@@ -926,13 +968,16 @@ class _Switch:
         docker = runtime.docker
         with phase_timer.phase("gateway_outage_start"):
             self._begin_epoch(state, identity, native)
+            bootstrap = activation.bootstrap_route(
+                "private" in native["networks"]
+            )
             private_io.write_file(
                 self.target_routes_fd,
                 "active.conf",
-                activation.BOOTSTRAP,
+                bootstrap,
                 max_bytes=gateway.MAX_ROUTE_BYTES,
             )
-            self.routes["active"] = activation.BOOTSTRAP
+            self.routes["active"] = bootstrap
             self.state_check()
             # _validate_compose checked these bytes before the outage.
             ids, network = activation._start_gateway(
@@ -940,6 +985,8 @@ class _Switch:
                 self.root / bindings.ROUTED,
                 self.state_check,
                 ingress_id=ingress_id,
+                private_network_id=private_network_id,
+                gateway=native,
                 validated=True,
                 wait=False,
             )
@@ -953,6 +1000,9 @@ class _Switch:
                 gateway_proof=proof,
                 gateway_id=ids[0],
                 ingress_id=network[0]["Id"],
+                private_network_id=network[1]["Id"]
+                if len(network) > 1
+                else None,
                 release_proof=private_proof,
                 peer=peer,
                 gateway_starting=True,
@@ -1042,12 +1092,12 @@ def _ready(docker, gateway_id):
     raise SwitchError("gateway_switch_gateway_unready")
 
 
-def _drain(docker, gateway_id):
+def _drain(docker, gateway_id, networks):
     """Drain and remove the gateway while keeping its ingress network."""
     teardown.drain_gateway(docker, gateway_id)
     docker.call(["rm", gateway_id])
     _require(
         runtime_docker.project_inventory(docker, composition.GATEWAY_PROJECT)
-        == ([], {INGRESS}),
+        == ([], networks),
         "gateway_not_removed",
     )

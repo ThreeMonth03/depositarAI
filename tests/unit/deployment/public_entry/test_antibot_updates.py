@@ -28,6 +28,8 @@ class ProtectedComposeRunner(fixture.ComposeRunner):
 
     def __call__(self, argv, **kwargs):
         result = super().__call__(argv, **kwargs)
+        if argv[1] in {"ps", "inspect"}:
+            return result
         command = operation(list(argv))
         roles = set(command) & ALL_SERVICES
         if command[0] == "stop":

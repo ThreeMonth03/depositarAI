@@ -29,6 +29,7 @@ COPY search/web /app/search/web/
 ARG SOURCE_REVISION=development
 LABEL org.opencontainers.image.revision=$SOURCE_REVISION
 LABEL io.depositar.ai.public-entry.version="4"
+LABEL io.depositar.ai.native-public.version="1"
 LABEL io.depositar.ai.conversation.version="12"
 ENV SOURCE_REVISION=$SOURCE_REVISION
 USER 1000:1000

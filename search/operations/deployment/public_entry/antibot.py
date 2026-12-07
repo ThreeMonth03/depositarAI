@@ -13,6 +13,7 @@ from pathlib import Path
 import re
 from urllib.parse import urlsplit
 
+from search.operations.deployment import tls
 from search.operations.deployment.source_bundle import NGINX_BASE
 from .identity import CHALLENGE_HOURS
 
@@ -55,6 +56,37 @@ def _mount(source, target, *, read_only=True):
         "read_only": read_only,
         "bind": {"create_host_path": False},
     }
+
+
+def _native_antibot(config, result):
+    # The challenge HTTP service listens only inside the edge namespace.
+    # The edge derives the challenge header from a successful auth_request.
+    edge = result["services"]["public-edge"]
+    anubis = result["services"]["antibot"]
+    anubis.pop("networks")
+    anubis["network_mode"] = "service:public-edge"
+    anubis["environment"]["BIND"] = "127.0.0.1:8923"
+    anubis["environment"]["POLICY_FNAME"] = "/etc/anubis/policy.yaml"
+    anubis["volumes"][0]["target"] = "/etc/anubis/policy.yaml"
+    edge["volumes"].extend(
+        _mount(config.native_gateway_tls / name, f"{tls.MOUNT_ROOT}/{name}")
+        for name in tls.generation_files("public-edge")
+    )
+    mount = tls.MOUNT_ROOT
+    result["assets"]["antibot-nginx.conf"] = (
+        result["assets"]["antibot-nginx.conf"]
+        .replace("http://antibot:8923", "http://127.0.0.1:8923")
+        .replace(
+            "set $gateway http://public-entry:9080;",
+            f"""set $gateway https://public-entry:9443;
+        proxy_ssl_certificate {mount}/public-edge.pem;
+        proxy_ssl_certificate_key {mount}/public-edge.key;
+        proxy_ssl_trusted_certificate {mount}/ca.pem;
+        proxy_ssl_name public-entry;
+        proxy_ssl_server_name on;
+        proxy_ssl_verify on;""",
+        )
+    )
 
 
 def render_antibot(config, *, uid=None, gid=None):
@@ -125,7 +157,7 @@ def render_antibot(config, *, uid=None, gid=None):
         },
         "networks": [NETWORK],
     }
-    return {
+    result = {
         "assets": {
             "antibot-nginx.conf": template,
             "antibot-errors.conf": (ASSET_ROOT / "errors.conf").read_text(
@@ -239,3 +271,6 @@ def render_antibot(config, *, uid=None, gid=None):
             "real_ip_from": [edge_address or "public-edge"],
         },
     }
+    if getattr(config, "native_gateway_tls", None) is not None:
+        _native_antibot(config, result)
+    return result

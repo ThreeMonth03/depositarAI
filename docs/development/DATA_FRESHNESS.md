@@ -82,9 +82,16 @@ dataset UUID 下的同一 resource ID，須有一致的下載 URL、大小、檔
 - `shared-only` 模式下，`switch-gateway` 前失敗時舊網站繼續服務。交換本身失敗
   時依 journal 復原。交換成功後才執行 `stop-release` 和 `stop-catalog`，清理
   失敗時新網站繼續服務。
-- 人工用 `allow-outage` 更換推論 slot 時，從 `stop-gateway` 開始停機，接著執行
-  `stop-release` 並更換推論。停機途中失敗時，依[故障處理](#結果與故障處理)的
-  `site_offline` 判斷網站狀態及接續步驟。
+- 人工用 `allow-outage` 更換推論 slot 時，命令以 `stop-gateway` 開始停機，接著執行
+  `stop-release` 並更換推論。已啟用 native 公開入口時，可先讓 `shared-only` 準備候選
+  並暫停，再依[停機順序](../guide/operations.md#gateway-outage-order)接續；若直接使用 `allow-outage`，
+  在執行命令前先[停用入口並解除共用網路](../guide/operations.md#stop-native-public-entry)。
+  Gateway 啟用成功且私有網站驗證通過後，
+  [重啟入口、恢復 HTTPS 並驗收](../guide/operations.md#restore-native-public-entry)。
+  如果 `allow-outage` 回報 `unchanged` 或 `paused`，確認原 gateway 仍服務後，
+  用相同步驟恢復原入口。
+  停機途中失敗時，依[故障處理](#結果與故障處理)的 `site_offline` 判斷私有網站狀態及
+  接續步驟。
 - Product lock 被占用時（例如手動部署進行中），該次回報 `skipped` 並以 0 結束，
   不等待也不寫摘要。
 - 消失的資料集超過 `--max-missing`（預設 20）、修改的超過 `--max-changed`（預設
@@ -118,7 +125,7 @@ product lock 被占用而跳過。見 [systemd.timer](https://www.freedesktop.or
   或開機時，先用 `loginctl show-user "$USER" -p Linger` 確認
   `Linger=yes`。需要開啟時由主機管理員處理；
 - 排程時間沒有產品以外的 GPU 程序（例如研究工作），主機也沒有接在 release 上的
-  其他服務，例如同主機的[公眾入口](PUBLIC_ACCESS.md)（`stop-release` 回報
+  其他服務，例如舊的同主機獨立[公眾入口](PUBLIC_ACCESS.md)（`stop-release` 回報
   `teardown_network_shared`）或[私有 API TLS 代理](PRIVATE_API_TLS.md)（GPU 檢查
   不接受）。切換時這些情況讓切換前的步驟或切換後的 `stop-release` 失敗，網站
   狀態依摘要的 `site_offline` 判斷（見下）；公眾入口與 TLS 代理須另行更新。
@@ -216,7 +223,9 @@ journal。`steps` 列出每步的結果（含失敗）與秒數，`diff` 是新�
 | `refresh_inference_slot_changed` | 比對現役與計畫中的推論設定。若確定要換，在核准的維護窗口依[停機順序](../guide/operations.md#更新到新版本與回退)接續，沿用這次已準備的候選 |
 | `refresh_cutover_deadline` | 現役 release 仍在服務。確認剩餘步驟能在維護窗口內完成後，沿用這次的候選，從 `start-release` 依[換版順序](#換上新-catalog-的順序)接續；若需要換推論 slot，依[停機順序](../guide/operations.md#更新到新版本與回退)接續 |
 
-`failed` 時依 `site_offline` 判斷網站狀態：
+`failed` 時依 `site_offline` 判斷私有網站狀態。若人工停用了 native 公開入口，另行
+確認入口容器及外層 HTTPS 轉送；等 gateway 與私有網站恢復後，才
+[重啟入口、恢復 HTTPS 並驗收](../guide/operations.md#restore-native-public-entry)。
 
 - `false`：當前路由中的網站在服務。候選可能已是新 bundle，查明原因後以細項命令
   完成剩下的步驟。`shared-only` 在切換前失敗時，可以用
@@ -226,7 +235,10 @@ journal。`steps` 列出每步的結果（含失敗）與秒數，`diff` 是新�
   舊 catalog slot 仍在執行，但舊 release 可能已停止，沒有自動回到舊版本的方法。
   查明 `error_code` 後在同一 checkout 從失敗的那一步依序執行剩下的命令。
 - `null`：`switch-gateway`、`stop-gateway` 或 `activate-gateway` 本身失敗，結果
-  不確定；先以 `status` 與 gateway 容器確認網站是否在服務。中斷的切換依
+  不確定；先以 `status` 與 gateway 容器確認網站是否在服務。`stop-gateway` 回報
+  `teardown_network_shared` 時，若 APISIX 仍在共用網路上，先
+  [停用入口並解除連線](../guide/operations.md#stop-native-public-entry)再接續停機。
+  中斷的切換依
   [切換 gateway](PRODUCT_LIFECYCLE.md#切換-gateway) 以 `--resume` 或 `--abort`
   收尾。
 

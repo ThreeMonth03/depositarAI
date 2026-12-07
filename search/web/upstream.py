@@ -111,9 +111,11 @@ class WebSettings:
     trace_limits: TraceLimits = field(default_factory=TraceLimits)
     session_redis_host: str | None = None
     session_redis_password_file: Path | None = None
+    native_public_origin: str | None = None
 
     def __post_init__(self):
         validate_origin(self.origin, access_mode=self.access_mode)
+        self._validate_native_public()
         if self.trace_root is not None and (
             not self.trace_root.is_absolute()
             or ".." in self.trace_root.parts
@@ -144,6 +146,18 @@ class WebSettings:
                 "upstream CA requires HTTPS and an absolute file path"
             )
 
+    def _validate_native_public(self):
+        if self.native_public_origin is None:
+            return
+        validate_origin(self.native_public_origin, access_mode="public")
+        if (
+            self.edge_secret_file is None
+            or not self.edge_secret_file.is_absolute()
+            or self.access_mode != "private"
+            or urlsplit(self.origin).hostname != "127.0.0.1"
+        ):
+            raise ValueError("invalid native public website settings")
+
     @classmethod
     def from_environment(cls):
         upstream_ca_file = os.environ.get("WEB_UPSTREAM_CA_FILE")
@@ -172,6 +186,7 @@ class WebSettings:
             session_redis_password_file=(
                 Path(session_password) if session_password else None
             ),
+            native_public_origin=os.environ.get("WEB_NATIVE_PUBLIC_ORIGIN"),
         )
 
 

@@ -79,8 +79,9 @@ product_cli "$product_config" sync-model-cache --destination "$local_model_cache
 
 ### 既有產品的切換與回退
 
-1. **安排停機窗口。** 網站從 `stop-gateway` 開始停止服務，直到
-   `activate-gateway` 完成。遷移或回退會讀取並驗證原模型，請把讀取時間、
+1. **安排停機窗口。** 私有網站從 `stop-gateway` 到 `activate-gateway` 完成前中斷。
+   啟用 native 公開入口時，公開網站的窗口從停用 HTTPS 到恢復並驗收為止。
+   遷移或回退會讀取並驗證原模型，請把讀取時間、
    映像準備和重新啟動算入窗口。預先完成快取同步，保留原設定、原模型與兩份
    0600 設定檔，並在窗口內暫停其他產品操作。兩個方向均在提供本節命令且與 catalog
    相容的乾淨 checkout 操作。
@@ -140,6 +141,9 @@ product_cli "$product_config" sync-model-cache --destination "$local_model_cache
    slot 身分辨識目標，因此快取不存在或損壞時也可執行。保留既有 catalog slot 與
    session store。
 
+   只有啟用 native 公開入口時才需要在 `stop-gateway` 前
+   [停用公開入口並解除共用網路](#stop-native-public-entry)。
+
    ```sh
    product_cli "$current_config" stop-gateway
    product_cli "$current_config" stop-release --release "$release_slot"
@@ -166,7 +170,7 @@ product_cli "$product_config" sync-model-cache --destination "$local_model_cache
    ```
 
 5. **用切換後的設定恢復網站。** 只有在步驟 4 成功後才依序執行。任何一步失敗時，
-   記下錯誤與已建立的 slot，先處理該步。確認啟用診斷和實際搜尋都正常後結束窗口。
+   記下錯誤與已建立的 slot，先處理該步。
 
    ```sh
    product_cli "$next_config" status
@@ -176,6 +180,9 @@ product_cli "$product_config" sync-model-cache --destination "$local_model_cache
    product_cli "$next_config" prepare-gateway
    product_cli "$next_config" activate-gateway
    ```
+
+   確認私有網站的啟用診斷和實際搜尋都正常。步驟 3 若停用了 native 公開入口，
+   接著[重啟公開入口、恢復 HTTPS 並驗收](#restore-native-public-entry)，再結束窗口。
 
 ## 首次啟用私有網站
 
@@ -251,6 +258,7 @@ $cli switch-gateway
   `gateway_outage` 記錄總時間，`gateway_outage_stop`、`_exchange`、`_start`、
   `_ready`、`_proof`、`_route` 記錄各段，各段內容見
   [切換 gateway](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PRODUCT_LIFECYCLE.md#切換-gateway)。
+  `switch-gateway` 保留共用網路，native 公開入口可維持啟用。
 - 新版本啟動與驗收期間，舊版本的搜尋與新版本的驗收共用模型，回應會暫時變慢。
 - 回退：在舊版本的 clean checkout 只執行 `$cli switch-gateway`，不必
   `build-images` 或 `prepare-gateway`。舊版本持續執行，排空上限由該 checkout 的
@@ -296,10 +304,16 @@ session 可繼續追問。
 健康後再啟動新 BFF。若 AOF 資料缺失或權限不符，先由維護者核對原資料。
 參閱[產品層搜尋對話儲存](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PRODUCT_LIFECYCLE.md#產品層搜尋對話儲存)。
 
+<a id="gateway-outage-order"></a>
+
 ### 停機順序
 
-- 推論配方改變時，先停網站再更新（停機順序）。`build-images` 在網站停止之前執行，
-  它的輸出 `inference_slot` 說明這個版本是否需要新的推論服務：
+- 推論配方改變時，先用目標版本執行 `build-images`。從輸出的 `inference_slot`
+  確認這次是否要更換推論服務，再開始停機。
+
+  ```sh
+  $cli build-images
+  ```
 
   ```json
   {
@@ -319,8 +333,10 @@ session 可繼續追問。
   `stop-inference --inference OLD_INFERENCE_SLOT`，`OLD_INFERENCE_SLOT` 就是
   `to_stop` 的值。`to_stop` 是 `null` 時省略這一步。
 
+  `build-images` 成功後，只有啟用 native 公開入口時才需要先
+  [停用公開入口並解除共用網路](#stop-native-public-entry)，再依序執行下列命令。
+
   ```sh
-  $cli build-images
   $cli stop-gateway
   $cli stop-release --release OLD_RELEASE_SLOT
   $cli stop-inference --inference OLD_INFERENCE_SLOT
@@ -329,6 +345,9 @@ session 可繼續追問。
   $cli prepare-gateway
   $cli activate-gateway
   ```
+
+  Gateway 啟用成功且私有網站正常後，若前面停用了 native 公開入口且目標版本仍使用它，
+  [重啟公開入口、恢復 HTTPS 並驗收](#restore-native-public-entry)。
 
 - slot 名稱是 `state_root` 下 `releases/` 或 `inference/` 的目錄名。
 - `stop-inference` 要在 `stop-release` 之後執行；舊 release 仍連著推論服務時，它回報
@@ -361,7 +380,7 @@ session 可繼續追問。
 - 新版本須能核對舊版本的 catalog 才能在它旁邊啟動。新版本改了 catalog 的產生來源
   時無法核對，`start-release` 在啟動任何服務之前回報
   `release_peer_catalog_unverified`；這時 `build-images` 之後改用上方的停機順序，
-  從 `stop-gateway` 開始。
+  啟用 native 公開入口時先停用入口，再執行 `stop-gateway`。
 - 新的 catalog slot 開好後，舊 slot 的 OpenSearch、Fess 與 embedding 容器繼續執行、
   占用記憶體；切換後兩個 catalog 同時執行到舊 slot 停止。`switch-gateway` 或
   `activate-gateway` 成功、舊版本已停止（切換後以 `--end-rollback` 結束回退期），
@@ -382,9 +401,11 @@ session 可繼續追問。
   `build-images`），並停止新版本的 release slot；推論配方不同時，`to_stop` 指出
   新版本的推論 slot。舊映像仍在時，`build-images` 只
   重新核對；略過它的話，舊版本的 `start-inference` 會看到新版本的映像紀錄而失敗。
-- 舊版本若還沒有停止命令，先用新版本執行 `stop-gateway`、`stop-release` 與
-  `retire-receipts`，再到舊版本從 `build-images` 開始執行；舊版本不認得停止命令的
-  收據。
+- 舊版本若還沒有停止命令，啟用 native 公開入口時先
+  [停用入口並解除共用網路](#stop-native-public-entry)，再用新版本執行 `stop-gateway`、
+  `stop-release` 與 `retire-receipts`，到舊版本從 `build-images` 開始執行；舊版本
+  不認得停止命令的收據。若目標版本也支援並設定了 native 公開入口，在 `activate-gateway`
+  之後[恢復入口與 HTTPS 並驗收](#restore-native-public-entry)。
 
 停止命令只移除 Docker 標記為該 Compose 專案的容器與網路，並拒絕仍在使用中的
 目標：gateway 正在路由或已準備路由的 release、仍有 release 連線的推論服務，以及
@@ -450,12 +471,20 @@ $cli switch-gateway --abort
 紀錄被改動、出現別的版本或不明的 gateway 容器時，兩個命令都會在改動前拒絕。只有
 這時才用最後手段，網站會停止到重新啟用完成：
 
-```sh
-$cli stop-gateway
-$cli stop-release --release SLOT_NOT_KEPT
-$cli prepare-gateway
-$cli activate-gateway
-```
+1. 只有啟用 native 公開入口時，先[停用入口並解除共用網路](#stop-native-public-entry)。
+   舊的同主機獨立入口若仍接在不保留的 release 上，先依
+   [退場舊同主機入口](#retire-legacy-public-entry)移除其容器。
+2. 停止 gateway 及不保留的 release，再由保留版本的 checkout 啟用 gateway。
+
+   ```sh
+   $cli stop-gateway
+   $cli stop-release --release SLOT_NOT_KEPT
+   $cli prepare-gateway
+   $cli activate-gateway
+   ```
+
+3. [驗證私有 loopback](#verify-private-loopback)。若保留版本仍使用 native
+   公開入口，[重啟入口、恢復 HTTPS 並驗收](#restore-native-public-entry)。
 
 `stop-gateway` 最多排空請求 2 秒，再移除 gateway 容器，將 gateway 紀錄、兩份入口
 設定、切換紀錄與 `active.json` 一起移到 `retired/`。兩個 release 仍在執行，停止不
@@ -546,6 +575,167 @@ ssh -N -L 18083:127.0.0.1:18083 user@your-server
 其 `prepare-public-entry`、`up-public-entry`、`update-public-entry`、
 `rollback-public-entry` 使用獨立的 `--entry-config`，
 管理 CPU 入口及配額，不是整套模型／catalog 的更新工具。
+同主機的公眾入口可用 `--native-gateway` 跟隨現役 release。
+
+### Gateway 停機前後的 native 公開入口
+
+只有啟用 native 公開入口時才需要本節。用 `switch-gateway` 在相容版本之間切換、回退
+或收尾中斷的切換時，入口容器留在共用網路上。用 `stop-gateway` 拆除網路時，APISIX
+仍連著該網路會觸發 `teardown_network_shared`。
+
+<a id="stop-native-public-entry"></a>
+
+#### 停機前停用入口並解除共用網路
+
+先在外層 HTTPS 代理停用此站台到防爬入口的轉送。外層代理獨立於產品，使用站台既有的
+維護設定套用變更。若代理是由 systemd 管理的 Nginx，修改本站的轉送規則後，執行
+`sudo nginx -t && sudo systemctl reload nginx` 套用，恢復轉送時也用同一命令。
+將 `entry_config` 設為現役的入口設定檔路徑。下列命令從入口的 `active.json`
+讀取現役封存的 Compose 檔，停止並移除入口專案的容器。
+
+```sh
+(
+  entry_state_root=$(jq -er '.state_root | strings | select(length > 0)' \
+    "$entry_config") || exit
+  active_entry_compose=$(jq -er '.compose_file | strings | select(length > 0)' \
+    "$entry_state_root/public-entry/active.json") || exit
+  docker compose --file "$active_entry_compose" down --timeout 10 &&
+    docker compose --file "$active_entry_compose" ps --all
+)
+```
+
+確認命令成功且 `ps --all` 已無容器，才停止 gateway。移除 APISIX 容器會解除它與
+gateway 的共用網路連線。保留入口設定、Compose 封存、憑證、金鑰及 Redis／Anubis
+資料。使用上面的 `down` 即可，勿加 `--volumes`。
+
+<a id="restore-native-public-entry"></a>
+
+#### Gateway 啟用後恢復入口與 HTTPS
+
+`activate-gateway` 或 `recover-runtime` 成功且私有 loopback 驗證通過後，從目標版本的
+checkout 用原入口設定重啟已封存的入口。同一份入口設定須仍由目標產品設定的
+`native_public_entry` 引用。輪替入口憑證時使用[憑證輪替流程](#rotate-native-entry-tls)。
+
+```sh
+python3 scripts/depositarai.py up-public-entry \
+  --entry-config "$entry_config" --native-gateway
+```
+
+入口啟動成功後，在外層 HTTPS 代理恢復此站台到防爬入口的轉送。`https_ca` 指向客戶端
+驗證外層 HTTPS 的測試 CA 憑證，`public_origin` 從入口設定取得。
+
+```sh
+public_origin=$(jq -er '.public_origin | strings' "$entry_config") &&
+  homepage=$(curl --fail --silent --show-error --cacert "$https_ca" "$public_origin/") &&
+  printf '%s\n' "$homepage" | grep -F '<div id="root"></div>'
+```
+
+使用瀏覽器經由同一 HTTPS origin 驗證首頁載入、訪客搜尋、追問及重設，再從兩個來源
+確認各自的配額。僅限登入的站台改用登入身分驗收。若入口啟動或 HTTPS 驗收失敗，
+停用外層轉送並查明失敗原因。
+
+<a id="first-native-public-entry"></a>
+
+### 測試站首次啟用公眾入口
+
+1. 準備公眾入口設定，為 gateway 與 APISIX 選一段未使用的 RFC1918 `/29`
+   Docker 子網。用 OpenSSL 產生本機 CA 及一組 mTLS 憑證。以下兩個目錄都
+   使用尚未存在的路徑，父目錄須由操作帳號獨占。把 `$tls_generation`
+   設為入口設定的 `native_gateway_tls`。
+
+   ```sh
+   python3 -m search.operations.deployment.tls create-ca "$local_ca"
+   python3 -m search.operations.deployment.tls issue-native "$local_ca" "$tls_generation"
+   ```
+
+   在新 checkout 的產品設定中，以 `native_public_entry` 指向
+   同一份入口設定。保留原 checkout 與純私有產品設定供回退。先用新設定建置
+   映像，並依「停機順序」核對推論是否需要更換。
+2. 停用既有的外層 HTTPS 轉送。若舊同主機入口仍在跑，先依
+   [退場舊同主機入口](#retire-legacy-public-entry)移除其容器及解除網路連線。
+   在維護時段用原 checkout 和設定執行 `stop-gateway`，再執行
+   `stop-release --release OLD_RELEASE_SLOT`。若仍有待命 release，先結束
+   該版本的回退期。保留共用 session Redis、catalog 和模型。
+3. 用新 checkout 和產品設定依序執行 `start-inference`、`start-release`、
+   `prepare-gateway`、`activate-gateway`。私有 loopback 驗證通過後，
+   先執行下列命令準備公眾入口。
+
+   ```sh
+   python3 scripts/depositarai.py prepare-public-entry --entry-config "$entry_config" --native-gateway
+   ```
+
+   若要接續舊資料，依[保留狀態流程](#retire-legacy-public-entry)搬回資料並以
+   `--reuse-stopped-state` 啟用。全新入口以這個命令啟用。
+
+   ```sh
+   python3 scripts/depositarai.py up-public-entry --entry-config "$entry_config" --native-gateway
+   ```
+
+4. 確認 APISIX 啟用成功，再恢復外層 HTTPS 轉送至防爬入口。
+   使用測試 CA 在設定的 HTTPS origin 驗證首頁、訪客搜尋、追問及 reset。
+   從兩個來源確認各自的配額。後續使用相同入口設定的相容 release，可用
+   `switch-gateway` 切換及回退。最後依本節末尾的步驟驗證辦公室私有 loopback。
+
+<a id="rotate-native-entry-tls"></a>
+
+### 輪替 native 入口憑證
+
+用原 CA 對一個新目錄重做 `issue-native`。若 CA 本身要輪替，先在新目錄執行
+`create-ca`。保留使用中的憑證目錄供回退，每個世代使用不同目錄。
+在維護時段先[停用入口並解除共用網路](#stop-native-public-entry)，再執行
+`stop-gateway`。以新設定和憑證路徑準備 gateway 與公眾入口。依
+[保留狀態流程](#retire-legacy-public-entry)保留 Redis 及 Anubis 資料。依
+[首次啟用順序](#first-native-public-entry)啟動 gateway、啟用入口、恢復 HTTPS 並驗證。
+若同時輪替 `edge_secret_file`，每個要服務或可回退的 BFF 都須以新金鑰啟動。
+切換、回退或恢復若回報 `gateway_activation_public_contract_changed`，
+檢查活躍 APISIX 與目標 BFF 是否已載入同一把金鑰再重試。
+
+入口設定欄位及 TLS 邊界見
+[Native gateway](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PUBLIC_ACCESS.md#native-gateway)。
+
+<a id="retire-legacy-public-entry"></a>
+
+### 退場舊同主機入口與保留狀態
+
+`up-public-entry` 回報 `public_entry_backend_legacy_entry_running` 時，先停用
+外層 HTTPS 轉送。以舊入口 `active.json` 中記錄的 Compose 檔作為
+`$old_entry_compose`，停止整個舊入口專案並確認容器已移除。
+
+```sh
+docker compose --file "$old_entry_compose" down --timeout 10
+docker compose --file "$old_entry_compose" ps --all
+```
+
+保留原入口設定、金鑰和停止後的整個 `public-entry/` 目錄備份。
+同一個 state root 遷移時，將舊目錄封存到其他位置，讓新命令重新準備
+`public-entry/`。先執行上節的 `prepare-public-entry`，再將封存目錄中
+`redis-data/` 與啟用防爬時的 `antibot-data/` 內容複製到新準備的對應目錄，
+保留所有者和權限。沿用對應的 Redis 密碼、訪客與 Anubis 簽章金鑰和配額設定。
+確認新的 Compose 專案尚未建立容器，再明確允許載入原資料。
+
+```sh
+python3 scripts/depositarai.py up-public-entry --entry-config "$entry_config" --native-gateway --reuse-stopped-state
+```
+
+### 回退到純私有版本
+
+先[停用入口並解除共用網路](#stop-native-public-entry)。接著用現役 checkout 和設定
+執行 `stop-gateway` 及 `stop-release`，按停機順序用舊 checkout 與純私有設定啟動。
+外層 HTTPS 轉送維持停用，依下節驗證私有 loopback。
+
+<a id="verify-private-loopback"></a>
+
+### 驗證辦公室使用的私有 loopback
+
+首次啟用、切換和回退後，先在 gateway 主機確認 loopback 的健康檢查和首頁。
+
+```sh
+curl --fail --silent --show-error http://127.0.0.1:18083/healthz
+curl --fail --silent --show-error http://127.0.0.1:18083/ | grep -F '<div id="root"></div>'
+```
+
+再從辦公室用已配置的 SSH 轉送或辦公室入口開啟同一私有網站，確認首頁載入並完成
+一次搜尋。公開 HTTPS origin 另用測試 CA 驗收。
 
 ## 打包交接與離線核對
 
@@ -690,9 +880,12 @@ python3 scripts/depositarai.py --config "$product_config" recover-runtime
 命令在改動前拒絕。配方改變後留下的舊 catalog slot 仍在執行時也會拒絕
 （`runtime_recovery_project_unknown`）；先依上文以 `stop-catalog` 停止，再重新執行。
 被 restart policy 自動重啟過的容器（例如 OOM 後）也會拒絕，須先查明原因，再以
-`docker stop` 停下該容器後重新執行。需要停服務時，依
+`docker stop` 停下該容器後重新執行。若要停 gateway 且已啟用 native 公開入口，先
+[停用入口並解除共用網路](#stop-native-public-entry)。需要停整組服務時，依
 [人工維護停用](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PRODUCT_LIFECYCLE.md#人工維護停用)
-以 Compose `stop` 停用，恢復時同樣執行 `recover-runtime`；`start-inference`、
+以 Compose `stop` 停用，恢復時同樣執行 `recover-runtime`。若維護前停了 native
+公開入口，等 `recover-runtime` 成功且私有網站正常後
+[重啟入口、恢復 HTTPS 並驗收](#restore-native-public-entry)。`start-inference`、
 `start-release` 或 Compose `up`／`start` 不能代替它。硬體故障、GPU 裝置更換與
 state 目錄遺失不在此範圍。步驟與拒絕代碼見
 [重新啟動後恢復 runtime](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PRODUCT_LIFECYCLE.md#重新啟動後恢復-runtime)。
