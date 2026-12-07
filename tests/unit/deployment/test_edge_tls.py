@@ -6,6 +6,8 @@ import fcntl
 import json
 import os
 from pathlib import Path
+import re
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -30,19 +32,9 @@ from tests.unit.deployment.gpu.fixtures import (
 NETWORK = "b" * 64
 SUBNET = edge.link_network("10.240.10.0/29")
 BASELINE = "33efb67192ba46afb50df2a001df5bae308cc15c"
-BASELINE_PREFLIGHT = """
-import json
-import sys
-from search.operations.deployment.gpu import snapshot
-from search.operations.deployment.public_entry.profile import (
-    load_public_entry_config, render_public_entry,
+BASELINE_FIXTURE = (
+    Path(__file__).with_name("edge_rollback_fixture.py").resolve()
 )
-
-config = load_public_entry_config(sys.argv[1])
-assert "edge-tls" not in render_public_entry(config)["compose"]["networks"]
-for row in json.load(sys.stdin):
-    snapshot._container(row)
-"""
 
 
 class OriginRunner(FakeRunner):
@@ -333,16 +325,27 @@ class EdgeOriginTests(unittest.TestCase):
             raw[field] = str(path)
         return raw
 
-    def test_baseline_preflight_after_disabling_edge(self):
+    def test_baseline_rollback_after_disabling_edge_and_stopping_release(self):
         checkout = self.root / "baseline"
         checkout.mkdir()
         archive = self.root / "baseline.tar"
         subprocess.run(
-            ["git", "archive", "-o", archive, BASELINE, "search", "deploy"],
+            [
+                "git",
+                "archive",
+                "-o",
+                archive,
+                BASELINE,
+                "search",
+                "deploy",
+                "tests",
+                "scripts",
+            ],
             check=True,
         )
         with tarfile.open(archive) as source:
             source.extractall(checkout, filter="data")
+        shutil.copyfile(BASELINE_FIXTURE, checkout / BASELINE_FIXTURE.name)
         self.runner.named = CPU_ID
         baseline = self.baseline_entry()
         path = self.root / "entry.json"
@@ -354,7 +357,7 @@ class EdgeOriginTests(unittest.TestCase):
                 [self.runner.containers[CPU_ID]] if self.runner.named else []
             )
             return subprocess.run(
-                [sys.executable, "-S", "-B", "-c", BASELINE_PREFLIGHT, path],
+                [sys.executable, "-S", "-B", BASELINE_FIXTURE.name, path],
                 cwd=checkout,
                 input=json.dumps(rows),
                 capture_output=True,
@@ -378,3 +381,23 @@ class EdgeOriginTests(unittest.TestCase):
         self.assertEqual(self.runner.actions, ["stop", "rm"])
         restored = preflight(baseline)
         self.assertEqual(restored.returncode, 0, restored.stderr)
+
+        handbook = (
+            Path(__file__).resolve().parents[3] / "docs/guide/operations.md"
+        ).read_text()
+        anchor = 'id="rollback-office-edge-tls"'
+        self.assertIn(anchor, handbook)
+        rollback = handbook.split(anchor, 1)[1]
+        rollback = rollback.split("\n## ", 1)[0]
+        self.assertNotIn("switch-gateway", rollback)
+        startup = re.findall(r"^ +rollback_cli ([a-z-]+)$", rollback, re.M)
+        self.assertEqual(
+            [
+                "build-images",
+                "start-inference",
+                "start-release",
+                "prepare-gateway",
+                "activate-gateway",
+            ],
+            startup,
+        )
