@@ -449,11 +449,28 @@ def validate_event(value):
 
 def validate_quality_event(value):
     """Read a trace for offline scoring of reranker candidate coverage."""
+    normalized = value
     if type(value) is dict and value.get("trace_version") in (5, 6):
+        normalized = dict(value, stages=_quality_stages(value.get("stages")))
+    event = _validate_event(normalized, context={"offline_quality": True})
+    if event["trace_version"] == 6:
+        # Defaults let validation proceed without replacing missing evidence.
         stages = value.get("stages")
-        if type(stages) is dict and "rerank" not in stages:
-            value = dict(value, stages=dict(stages, rerank=[]))
-    return _validate_event(value, context={"offline_quality": True})
+        if "stages" not in value:
+            del event["stages"]
+        elif type(stages) is dict and "rerank" not in stages["status"]:
+            del event["stages"]["status"]["rerank"]
+    return event
+
+
+def _quality_stages(stages):
+    if type(stages) is not dict:
+        return stages
+    stages = {"rerank": [], **stages}
+    status = stages.get("status")
+    if type(status) is dict:
+        stages["status"] = {"rerank": "unmeasured", **status}
+    return stages
 
 
 def _validate_event(value, *, context):

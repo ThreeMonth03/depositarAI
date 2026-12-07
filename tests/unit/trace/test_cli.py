@@ -384,6 +384,54 @@ class CLITests(unittest.TestCase):
             first, path, manifest, error="unused reranker replay query"
         )
 
+    def test_quality_marks_v6_replay_without_stages(self):
+        self._check_v6_missing_rerank_stage()
+
+    def test_quality_marks_v6_replay_without_rerank_stage_status(self):
+        self._check_v6_missing_rerank_stage(missing_status=True)
+
+    def test_quality_marks_v6_null_replay_without_stages(self):
+        self._check_v6_missing_rerank_stage(null_replay=True)
+
+    def test_quality_marks_v6_null_replay_without_rerank_stage_status(self):
+        self._check_v6_missing_rerank_stage(
+            missing_status=True, null_replay=True
+        )
+
+    def _check_v6_missing_rerank_stage(
+        self, *, missing_status=False, null_replay=False
+    ):
+        path, manifest, bundle, first = self._quality_replay_fixture()
+        self._seal_quality_turns(first, manifest, bundle)
+        if null_replay:
+            first["output"]["search"]["rerank_replay"] = None
+        if missing_status:
+            del first["stages"]["status"]["rerank"]
+            error = "missing stage status"
+        else:
+            del first["stages"]
+            error = "Field required"
+
+        report = self._check_damaged_replay(first, path, manifest, error=error)
+        self._assert_only_first_replay_unmeasured(report, "rerank_candidates")
+
+    def test_quality_passes_v6_null_replay_with_complete_stages(self):
+        path, manifest, bundle, first = self._quality_replay_fixture()
+        first["output"]["search"]["rerank_replay"] = None
+        self._seal_quality_turns(first, manifest, bundle)
+
+        report = self._quality_report(path, manifest, quality="passed")
+        self.assertEqual(2, report["summary"]["passed_turn_count"])
+        self.assertEqual(0, report["summary"]["unmeasured_turn_count"])
+
+    def test_quality_passes_two_complete_v6_replays(self):
+        path, manifest, bundle, first = self._quality_replay_fixture()
+        self._seal_quality_turns(first, manifest, bundle)
+
+        report = self._quality_report(path, manifest, quality="passed")
+        self.assertEqual(2, report["summary"]["passed_turn_count"])
+        self.assertEqual(0, report["summary"]["unmeasured_turn_count"])
+
     def _quality_replay_fixture(self, make_event=event_v6):
         path, manifest = sealed_bundle(self, self.base)
         bundle = CatalogBundle.load(path, expected_manifest_sha256=manifest)
