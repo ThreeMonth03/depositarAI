@@ -6,7 +6,12 @@ import asyncio
 from datetime import date
 from pathlib import Path
 import os
+from unittest.mock import patch
 
+from search.catalog.bundle import CatalogBundle
+from search.planning.conditions import classify_parts
+from search.catalog.policy import CATALOG_FIELDS
+from search.planning.predicates import combine, project
 from search.api.shared.admission import FairQueue
 from search.api.shared.backend import BackendFailure, BackendTimeout
 from search.api.shared.config import Settings
@@ -22,6 +27,8 @@ from search.tests.fixtures import (
     ConversationFixture,
     PLAN,
     include,
+    condition_document,
+    result,
     ranked_with_digests,
     report,
 )
@@ -36,7 +43,9 @@ def key():
 
 def _refinement_plan(query):
     result = {**PLAN, "action": "refine", "topic": None}
-    if "CSV" in query:
+    if query == "只要英文資料":
+        result["language"] = include("英文")
+    elif "CSV" in query:
         result.update(formats=include("CSV"))
     elif "2024" in query:
         result.update(time_op="set", time={"start": "2024", "end": "2024"})
@@ -94,6 +103,8 @@ def _conversation_plan(payload):
         }
     if payload["state"]["topic"]:
         return _refinement_plan(query)
+    if query == CATALOG_TOPIC:
+        return {**PLAN, "topic": CATALOG_TOPIC}
     if "澎湖" in (payload.get("pending") or query):
         return {**PLAN, "topic": "澎湖古蹟"}
     if calendar.exact:
@@ -156,6 +167,86 @@ HOLD = "佔用名額"
 HOLD_SECONDS = 6
 
 
+CATALOG_TOPIC = "樣本觀測"
+CATALOG_ROWS = (
+    ("測試氣候中心", ["影像"], ["英文"], "TIFF", "2024"),
+    ("測試氣候中心", ["影像", "科學資料"], ["中文"], "TIFF", "2024"),
+    ("觀測研究室", ["文件"], ["英文"], "CSV", "2024"),
+    ("觀測研究室", ["科學資料"], ["日文"], "TIFF", "2023"),
+    ("永續資料室", ["文件"], ["英文"], "PDF", "2023"),
+)
+CATALOG_IDS = [f"00000000-0000-4000-8001-{i:012}" for i in range(5)]
+CATALOG_METADATA = {
+    key: {
+        **condition_document(year, year, formats=[kind]),
+        "publisher": [publisher],
+        "data_type": types,
+        "language": languages,
+    }
+    for key, (publisher, types, languages, kind, year) in zip(
+        CATALOG_IDS, CATALOG_ROWS, strict=True
+    )
+}
+CATALOG = CatalogBundle("a" * 64, "b" * 64, "c" * 64, (), {}, CATALOG_METADATA)
+
+
+def _catalog_parts(ids, conditions):
+    return {
+        key: classify_parts(project(CATALOG_METADATA[key]), conditions)
+        for key in ids
+    }
+
+
+def _catalog_report(payload):
+    conditions = payload["conditions"]
+    parts = _catalog_parts(CATALOG_IDS, conditions)
+    rows = []
+    for i, key in enumerate(CATALOG_IDS, 1):
+        if combine(parts[key].values()) == "outside":
+            continue
+        publisher, _, _, kind, year = CATALOG_ROWS[i - 1]
+        row = result(i, 1 / i)
+        row.update(
+            dataset_id=key,
+            organization_title=publisher,
+            resource_formats=[kind],
+            temporal_coverage={
+                "start": year,
+                "end": year,
+                "status": "complete",
+            },
+            catalog_values={
+                name: CATALOG_METADATA[key][name] for name in CATALOG_FIELDS
+            },
+        )
+        rows.append(row)
+    envelope = report(payload["query"], 0, conditions=conditions)
+    envelope["results"] = rows[: payload["top_k"]]
+    return envelope
+
+
+def _catalog_fixture(operation, payload):
+    if operation == "retrieve":
+        if payload["query"] == CATALOG_TOPIC:
+            return _catalog_report(payload)
+        conditions = payload["conditions"]
+        if (conditions.get("time") or {}).get("start") == "2090-01-01":
+            return report(payload["query"], 0, conditions=conditions)
+    if (
+        operation == "condition_states"
+        and payload["ids"][0] in CATALOG_METADATA
+    ):
+        parts = _catalog_parts(payload["ids"], payload["conditions"])
+        return {
+            "manifest_sha256": "b" * 64,
+            "states": {
+                key: combine(fields.values()) for key, fields in parts.items()
+            },
+            "parts": parts,
+        }
+    return None
+
+
 class Backend(ConversationFixture):
     async def call(self, operation, payload, timeout):
         if operation == "scope" and HOLD in payload["query"]:
@@ -164,10 +255,8 @@ class Backend(ConversationFixture):
             return await self._rerank(payload, timeout)
         if operation == "conversation_plan" and _relevance_plan(payload):
             return _relevance_plan(payload)
-        if operation == "retrieve":
-            conditions = payload["conditions"]
-            if (conditions.get("time") or {}).get("start") == "2090-01-01":
-                return report(payload["query"], 0, conditions=conditions)
+        if (catalog := _catalog_fixture(operation, payload)) is not None:
+            return catalog
         if operation == "conversation_overview":
             return _overview(payload)
         if operation == "scope":
@@ -195,7 +284,7 @@ class Backend(ConversationFixture):
 
 def conversation():
     path = key()
-    return gpu_app(
+    fixture = gpu_app(
         Settings(
             "a" * 40,
             "b" * 64,
@@ -208,6 +297,18 @@ def conversation():
         # A short wait, so a turn behind HOLD turns plain within the test.
         queue=FairQueue(wait_seconds=2),
     )
+
+    async def app(scope, receive, send):
+        if scope["type"] == "lifespan":
+            with patch(
+                "search.api.conversation.engine.sealed_bundle",
+                return_value=CATALOG,
+            ):
+                await fixture(scope, receive, send)
+        else:
+            await fixture(scope, receive, send)
+
+    return app
 
 
 def website():

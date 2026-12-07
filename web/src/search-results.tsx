@@ -1,7 +1,11 @@
 import { Fragment, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { safeDatasetUrl } from "./api";
-import { ConditionGuidance, ConditionToolbar } from "./condition-tools";
+import { catalogFields, safeDatasetUrl } from "./api";
+import {
+  catalogNames,
+  ConditionGuidance,
+  ConditionToolbar,
+} from "./condition-tools";
 import type { ConditionChip } from "./condition-tools";
 import { ResultExportError, serializeResultExport } from "./search/export";
 import type { ResultExportSnapshot } from "./search/export";
@@ -80,7 +84,8 @@ function coverageLabel({
 
 type AppliedConditions = SearchConditions | null | undefined;
 
-function appliedChips({ time, formats, extensions }: SearchConditions) {
+function appliedChips(conditions: SearchConditions) {
+  const { time, formats, extensions } = conditions;
   const chips: { label: string; descriptions: string[] }[] = [];
   if (time) {
     const label = timeLabel(time);
@@ -101,7 +106,9 @@ function appliedChips({ time, formats, extensions }: SearchConditions) {
       label: extensionChip(extensions),
       descriptions: extensionParts(extensions),
     });
-  return chips.filter(({ descriptions }) => descriptions.length > 0);
+  return [...chips, ...catalogChips(conditions)].filter(
+    ({ descriptions }) => descriptions.length > 0,
+  );
 }
 
 // Dataset-level wording: "lists" means some resource of the dataset declares
@@ -194,13 +201,29 @@ function committedChips(state: SearchState): ConditionChip[] {
       });
     }
   }
-  return chips;
+  return [...chips, ...catalogChips(state)];
+}
+
+function catalogChips(
+  state: Pick<SearchState, (typeof catalogFields)[number]>,
+): ConditionChip[] {
+  return catalogFields.flatMap((field) =>
+    (["include", "exclude"] as const).flatMap((side) => {
+      const values = state[field]?.[side];
+      if (!values?.length) return [];
+      const name = catalogNames[field];
+      const action = side === "include" ? name : `排除${name}`;
+      const label = `${action} ${values.join(" 或 ")}`;
+      return [{ group: `${field}_${side}`, label, descriptions: [label] }];
+    }),
+  );
 }
 
 const CONDITION_NAMES: Record<ConditionField, string> = {
   time: "時間",
   formats: "格式",
   extensions: "副檔名",
+  ...catalogNames,
 };
 
 const FIELDS = Object.keys(CONDITION_NAMES) as ConditionField[];
@@ -229,7 +252,9 @@ function gap(card: Card, field: ConditionField): string {
     return card.temporal_coverage.source === "title"
       ? "標題的年份不夠精確"
       : TIME_GAPS[card.temporal_coverage.status];
-  return field === "formats" ? "有檔案無法判定格式" : "有檔案無法判定副檔名";
+  if (field === "formats") return "有檔案無法判定格式";
+  if (field === "extensions") return "有檔案無法判定副檔名";
+  return `資料沒有標示${CONDITION_NAMES[field]}`;
 }
 
 function gaps(cards: Card[]): string {
@@ -276,15 +301,18 @@ function UnknownNote({
   );
 }
 
-function stateParts({
-  time,
-  formats,
-  extensions,
-}: Pick<SearchState, "time" | "formats" | "extensions">): string[] {
+function stateParts(
+  state: Pick<
+    SearchState,
+    "time" | "formats" | "extensions" | (typeof catalogFields)[number]
+  >,
+): string[] {
+  const { time, formats, extensions } = state;
   return [
     ...(time ? [timeLabel(time)] : []),
     ...(formats ? [formatChip(formats)] : []),
     ...(extensions ? [extensionChip(extensions)] : []),
+    ...catalogChips(state).map(({ label }) => label),
   ];
 }
 
@@ -971,6 +999,7 @@ export function Results({
         <ConditionToolbar
           {...conditionEditor}
           chips={activeChips}
+          facets={result.status === "ok" ? result.search.facets : undefined}
           topic={topic}
           applied={hasAppliedChips && !showAppliedChips}
           suggest={
