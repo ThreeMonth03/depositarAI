@@ -72,7 +72,11 @@ from .contract import (
     ungrounded_formats,
 )
 from ..retrieval.engine import RetrievalEngine, public_conditions
-from ..retrieval.schemas import RetrievalRequest, RetrievalResponse
+from ..retrieval.schemas import (
+    RetrievalRequest,
+    RetrievalResponse,
+    RetrievalText,
+)
 
 LOGGER = logging.getLogger(__name__)
 # From arrival, including any wait for a slot; below the website's deadline.
@@ -696,8 +700,20 @@ def _condition_warning(limits):
     formats = " 或 ".join(limits.formats)
     return (
         f"{limits.warning}這次先用 {period}、{formats} 搜尋，"
-        "結果可能包含其他年份與格式的組合。"
+        f"結果可能包含{_extra_pairings(limits.choices)}。"
     )
+
+
+def _extra_pairings(choices):
+    if len(choices) == 2:
+        first, second = choices
+        if first.time.start == first.time.end and (
+            second.time.start == second.time.end
+        ):
+            a = range_text(first.time.start, first.time.end)
+            b = range_text(second.time.start, second.time.end)
+            return f" {a}的 {second.format} 或 {b}的 {first.format}"
+    return "其他年份與格式的組合"
 
 
 def _relative_plan(request, plan, calendar, relative_cues, response):
@@ -1488,6 +1504,20 @@ async def _plan(
     return plan, english, calendar, notices + _cue_notices(found, waived)
 
 
+def _retrieval_text(request, state, plan, english):
+    if isinstance(request, ConditionEditRequest):
+        # Older sessions have only the committed topic and unresolved time.
+        if request.retrieval_text is not None:
+            return request.retrieval_text
+        state = request.state
+    query = state.topic
+    if state.unapplied_time:
+        query += " " + state.unapplied_time.text
+    return RetrievalText(
+        query=query, query_zh=plan.topic_zh, query_en=list(english)
+    )
+
+
 class ConversationEngine:
     def __init__(self, settings, backend, *, slots=None):
         self.settings, self.backend = settings, backend
@@ -1580,18 +1610,7 @@ class ConversationEngine:
         self, request, request_id, call, response, deadline, limits
     ):
         if isinstance(request, ConditionEditRequest):
-            # Reuse checked translations already in this process. An edit
-            # can also search the committed topic after a release switch.
-            plan = request.plan()
-            forms = self.translations.get(request.query.casefold(), ())
-            if needs_translation(request.query):
-                return (
-                    _with_topic_zh(plan, next(iter(forms), None)),
-                    (),
-                    None,
-                    (),
-                )
-            return plan, forms, None, ()
+            return request.plan(), (), None, ()
         with observe_stage("planning"):
             return await _plan(
                 request,
@@ -1666,6 +1685,7 @@ class ConversationEngine:
                 reason="none",
                 notices=(),
                 plan=None,
+                retrieval_text=None,
             ):
                 timing["total"] = round((time.monotonic() - start) * 1000, 3)
                 return TurnResponse(
@@ -1678,6 +1698,7 @@ class ConversationEngine:
                     revision=self.settings.revision,
                     notices=list(notices),
                     plan=plan,
+                    retrieval_text=retrieval_text,
                     condition_choices=limits.choices if status == "ok" else [],
                     condition_warning=_condition_warning(limits)
                     if status == "ok"
@@ -1703,18 +1724,14 @@ class ConversationEngine:
                     if isinstance(state, TurnResponse):
                         return state
                     applied = plan
-                    retrieval_query = state.topic
                     notices = _turn_notices(
                         cue_notices, state, calendar, request.query
                     )
-                    if state.unapplied_time:
-                        retrieval_query += " " + state.unapplied_time.text
-                    # Retrieval accepts only verified state and the checked
-                    # translations, not another LLM request.
+                    retrieval_text = _retrieval_text(
+                        request, state, plan, english
+                    )
                     query = RetrievalRequest(
-                        query=retrieval_query,
-                        query_zh=plan.topic_zh,
-                        query_en=list(english),
+                        **retrieval_text.model_dump(),
                         top_k=request.top_k,
                         conditions=public_conditions(
                             {
@@ -1771,6 +1788,7 @@ class ConversationEngine:
                         search,
                         notices=notices,
                         plan=plan,
+                        retrieval_text=retrieval_text,
                     )
             except UnreadablePlan as unreadable:
                 LOGGER.warning(

@@ -18,7 +18,7 @@ from search.api.conversation.contract import (
     OverviewResponse,
     SearchState,
 )
-from search.api.retrieval.schemas import Card, RetrievalResponse
+from search.api.retrieval.schemas import Card, RetrievalResponse, RetrievalText
 from search.catalog.formats import MAX_EXTENSION_CHARS
 from search.planning.predicates import FORMATS
 from search.secrets import read_secret
@@ -81,6 +81,7 @@ class Upstream(FakeUpstream):
         self.overviews = []
         self.catalog = "b" * 64
         self.results = _results()
+        self.retrieval_text = None
 
     async def turn(
         self,
@@ -100,12 +101,14 @@ class Upstream(FakeUpstream):
             return result
         state = SearchState.model_validate(payload["state"])
         if "edit" in payload:
-            plan = ConditionEditRequest.model_validate(payload).plan()
+            request = ConditionEditRequest.model_validate(payload)
+            plan = request.plan()
             return result.model_copy(
                 update={
                     "state": plan.apply(state),
                     "search": self.results,
                     "plan": plan,
+                    "retrieval_text": request.retrieval_text,
                 }
             )
         if not state.topic:
@@ -116,7 +119,11 @@ class Upstream(FakeUpstream):
         if "CSV" in payload["query"]:
             state.formats = result.state.formats
         return result.model_copy(
-            update={"state": state, "search": self.results}
+            update={
+                "state": state,
+                "search": self.results,
+                "retrieval_text": self.retrieval_text,
+            }
         )
 
     async def overview(self, payload):
@@ -285,6 +292,16 @@ class SharedSessionsTests(unittest.IsolatedAsyncioTestCase):
         }
         return await self.b.get("/api/session", headers=headers)
 
+    async def edit(self, client, token, edit, attempt, version=1):
+        return await client.post(
+            "/api/turn",
+            json={"version": version, "edit": edit},
+            headers={
+                **self.bearer(token),
+                "X-Search-Turn": f"{version}:{attempt}",
+            },
+        )
+
     def assert_committed_without_reply(self, response, version=1):
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(
@@ -322,6 +339,97 @@ class SharedSessionsTests(unittest.IsolatedAsyncioTestCase):
             headers=self.bearer(token),
         )
         self.problem(stale, 422, "invalid_condition_id")
+
+    async def test_concurrent_edits_recover_only_the_winning_attempt(self):
+        token = await self.start(self.a)
+        first = await self.turn(self.a, token, 0)
+        condition_id = json.loads(first.headers["X-Search-Condition-Tools"])[
+            "ids"
+        ]["time"]
+        winner, loser = "a" * 32, "b" * 32
+        update = {
+            "op": "update",
+            "id": condition_id,
+            "value": {"group": "time", "start_year": 2024, "end_year": 2024},
+        }
+        remove = {"op": "remove", "id": condition_id}
+        self.upstream_a.entered.clear()
+        self.upstream_a.resume.clear()
+        task = asyncio.create_task(self.edit(self.a, token, update, winner))
+        try:
+            await asyncio.wait_for(self.upstream_a.entered.wait(), 5)
+            busy = await self.edit(self.b, token, remove, loser)
+            self.problem(busy, 429, "session_busy")
+        finally:
+            self.upstream_a.resume.set()
+            saved = await task
+        self.assertEqual(200, saved.status_code, saved.text)
+        self.problem(
+            await self.edit(self.b, token, update, winner),
+            409,
+            "session_changed",
+        )
+        self.problem(
+            await self.edit(self.b, token, remove, loser),
+            409,
+            "session_changed",
+        )
+        self.problem(
+            await self.edit(self.b, token, remove, loser, version=2),
+            422,
+            "invalid_condition_id",
+        )
+        recovered = await self.reconcile(token, 1, winner)
+        self.assertEqual(saved.json(), recovered.json())
+        self.assertEqual(
+            saved.headers["X-Search-Condition-Tools"],
+            recovered.headers["X-Search-Condition-Tools"],
+        )
+        self.problem(
+            await self.reconcile(token, 1, loser), 409, "session_changed"
+        )
+        self.assertEqual(2, len(self.upstream_a.calls))
+        self.assertEqual([], self.upstream_b.calls)
+
+    async def test_edit_reuses_committed_text_across_bffs_without_a_snapshot(
+        self,
+    ):
+        token = await self.start(self.a)
+        text = RetrievalText(
+            query="河川水質", query_en=["river water quality"]
+        )
+        self.upstream_a.retrieval_text = text
+        first = await self.turn(self.a, token, 0)
+        self.assertEqual(200, first.status_code, first.text)
+        self.assertNotIn("retrieval_text", first.json()["result"])
+        key = self.store_a._key(token)
+        redis = self.store_a.redis
+        record = json.loads(await redis.get(key))
+        self.assertEqual(2, record["schema_version"])
+        self.assertNotIn("retrieval_text", record)
+        self.assertIsNone(record["snapshot_id"])
+        self.assertAlmostEqual(
+            await redis.pttl(key),
+            await redis.pttl(key + ":metadata"),
+            delta=1000,
+        )
+        remove = {
+            "op": "remove",
+            "id": json.loads(first.headers["X-Search-Condition-Tools"])["ids"][
+                "time"
+            ],
+        }
+        reply = await self.edit(self.b, token, remove, "b" * 32)
+        self.assertEqual(200, reply.status_code, reply.text)
+        self.assertEqual(
+            text.model_dump(), self.upstream_b.calls[-1]["retrieval_text"]
+        )
+        self.assertIsNone(reply.json()["result"]["state"]["time"])
+        cleared = await self.b.delete(
+            "/api/session", headers=self.bearer(token)
+        )
+        self.assertEqual(200, cleared.status_code, cleared.text)
+        self.assertIsNone(await redis.get(key + ":metadata"))
 
     async def test_switch_rollback_and_replacing_the_old_bff(self):
         token = await self.start(self.a)
@@ -499,7 +607,7 @@ class SharedSessionsTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.turn(self.b, token, 1)).status_code, 200)
 
     async def test_maximum_width_fields_fit_the_state_budget(self):
-        from search.web.redis_sessions import _encode
+        from search.web.redis_sessions import _encode, _encode_metadata
 
         # Multibyte text, both condition groups and all overview IDs.
         word = "𠮷"
@@ -543,8 +651,16 @@ class SharedSessionsTests(unittest.IsolatedAsyncioTestCase):
             ),
             last_attempt="a" * 32,
             snapshot_id="b" * 32,
+            retrieval_text=RetrievalText(
+                query=word * 512,
+                query_zh=word * 256,
+                query_en=["a" * 128, "b" * 128, "c" * 128],
+            ),
         )
-        self.assertLessEqual(len(_encode(session)), MAX_SESSION_STATE_BYTES)
+        self.assertLessEqual(
+            len(_encode(session)) + len(_encode_metadata(session)),
+            MAX_SESSION_STATE_BYTES,
+        )
 
     async def test_reconcile_never_reports_an_inflight_turn_as_uncommitted(
         self,
@@ -759,6 +875,9 @@ class SharedSessionsTests(unittest.IsolatedAsyncioTestCase):
         "requires the container restart fixture",
     )
     async def test_write_restart_checkpoint(self):
+        self.upstream_a.retrieval_text = RetrievalText(
+            query="河川水質", query_en=["river water quality"]
+        )
         token, _ = await self.store_a.open(None)
         response = await self.a.post(
             "/api/turn",
@@ -786,3 +905,11 @@ class SharedSessionsTests(unittest.IsolatedAsyncioTestCase):
         state = response.json()["result"]["state"]
         self.assertEqual(state["topic"], "河川水質")
         self.assertEqual(state["formats"]["include"], ["CSV"])
+        tools = json.loads(response.headers["X-Search-Condition-Tools"])
+        edit = {"op": "remove", "id": tools["ids"]["time"]}
+        updated = await self.edit(self.b, token, edit, "b" * 32)
+        self.assertEqual(updated.status_code, 200, updated.text)
+        self.assertEqual(
+            ["river water quality"],
+            self.upstream_b.calls[-1]["retrieval_text"]["query_en"],
+        )

@@ -139,7 +139,9 @@ class Conditions(StrictModel):
         return self
 
 
-class RetrievalRequest(StrictModel):
+class RetrievalText(StrictModel):
+    """Validated primary and alternate text for retrieval and ranking."""
+
     query: str = Field(min_length=1, max_length=512)
     # The query in Chinese, when the query itself is not written in
     # Chinese: it also retrieves candidates and ranks Chinese metadata.
@@ -149,8 +151,6 @@ class RetrievalRequest(StrictModel):
     query_en: list[Annotated[str, Field(min_length=1, max_length=512)]] = (
         Field(default_factory=list, max_length=MAX_ALTERNATES)
     )
-    top_k: int = Field(default=5, ge=1, le=20)
-    conditions: Conditions = Field(default_factory=Conditions)
 
     @field_validator("query", "query_zh")
     @classmethod
@@ -168,6 +168,11 @@ class RetrievalRequest(StrictModel):
         for form in value:
             cls.valid_query(form)
         return value
+
+
+class RetrievalRequest(RetrievalText):
+    top_k: int = Field(default=5, ge=1, le=20)
+    conditions: Conditions = Field(default_factory=Conditions)
 
 
 class ConditionCounts(StrictModel):

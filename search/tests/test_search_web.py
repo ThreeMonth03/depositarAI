@@ -141,10 +141,12 @@ class WebHTTPTests(unittest.TestCase):
         self.assertEqual(self.upstream.calls[0]["top_k"], 20)
         self.assertNotIn("messages", self.upstream.calls[-1])
 
-    def edit(self, edit, version=1, **extra):
+    def edit(self, edit, version=1, *, attempt=None, **extra):
         return self.client.post(
             "/api/turn",
-            headers=self.headers,
+            headers=self.headers
+            if attempt is None
+            else {**self.headers, "X-Search-Turn": f"{version}:{attempt}"},
             json={"edit": edit, "version": version, **extra},
         )
 
@@ -170,16 +172,39 @@ class WebHTTPTests(unittest.TestCase):
                 )
         self.turn(version=1)
         old = {"op": "remove", "id": initial}
-        self.assert_edit_error(old, "invalid_condition_id", status=409)
+        self.assert_edit_error(old, "session_changed", status=409)
         self.assert_edit_error(old, "invalid_condition_id", version=2)
         self.assertEqual(2, len(self.upstream.calls))
         self.assertEqual(2, self.store.get(self.token).version)
+
+    def test_reconcile_a_committed_edit_with_the_original_attempt(self):
+        first = self.turn()
+        ids = json.loads(first.headers["X-Search-Condition-Tools"])["ids"]
+        edit = {"op": "remove", "id": ids["formats_include"]}
+        attempt = "a" * 32
+        headers = {**self.headers, "X-Search-Turn": f"1:{attempt}"}
+        initial = self.client.get("/api/session", headers=headers)
+        self.assertEqual(204, initial.status_code)
+        saved = self.edit(edit, attempt=attempt)
+        self.assertEqual(200, saved.status_code, saved.text)
+        self.assert_edit_error(
+            edit, "session_changed", status=409, attempt=attempt
+        )
+        recovered = self.client.get("/api/session", headers=headers)
+        self.assertEqual(200, recovered.status_code, recovered.text)
+        self.assertEqual(saved.json(), recovered.json())
+        self.assertEqual(
+            saved.headers["X-Search-Condition-Tools"],
+            recovered.headers["X-Search-Condition-Tools"],
+        )
+        self.assertEqual(2, len(self.upstream.calls))
 
     def test_condition_choice_uses_a_server_issued_pair_in_one_turn(self):
         backend = self.use_conversation_engine()
         response = self.turn(query="同時查 2023 年的 PDF 和 2024 年的 CSV")
         self.assertEqual(200, response.status_code, response.text)
         self.assertNotIn("condition_choices", response.json()["result"])
+        self.assertNotIn("retrieval_text", response.json()["result"])
         tools = json.loads(response.headers["X-Search-Condition-Tools"])
         self.assertEqual(
             ["只看 2023 年 PDF", "只看 2024 年 CSV"],
@@ -226,7 +251,11 @@ class WebHTTPTests(unittest.TestCase):
                 "end_year": 2024,
             },
         }
-        for fields in ({"query": "氣候"}, {"state": {"topic": "水質"}}):
+        for fields in (
+            {"query": "氣候"},
+            {"state": {"topic": "水質"}},
+            {"retrieval_text": {"query": "水質"}},
+        ):
             self.assert_edit_error(add, "invalid_condition_edit", **fields)
         for value in (
             {"group": "time", "start_year": "2024", "end_year": 2024},

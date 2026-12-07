@@ -19,6 +19,7 @@ from search.api.conversation.contract import (
     OverviewRequest,
     SearchState,
 )
+from search.api.retrieval.schemas import RetrievalText
 from search.api.shared.schemas import StrictModel
 from search.serialization import strict_json
 from search.web.session_limits import (
@@ -88,6 +89,15 @@ if ARGV[3] ~= '' and redis.call('GET', KEYS[2]) ~= ARGV[3] then
     return -1
 end
 if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
+if KEYS[3] then
+    local ttl = redis.call('PTTL', KEYS[1])
+    if ttl <= 0 then return 0 end
+    if ARGV[4] == '' then
+        redis.call('DEL', KEYS[3])
+    else
+        redis.call('SET', KEYS[3], ARGV[4], 'PX', ttl)
+    end
+end
 redis.call('SET', KEYS[1], ARGV[2], 'XX', 'KEEPTTL')
 return 1
 """
@@ -99,7 +109,11 @@ end
 """
 
 _READ_TURN = """
-return {redis.call('GET', KEYS[1]), redis.call('GET', KEYS[2])}
+return {
+    redis.call('GET', KEYS[1]),
+    redis.call('GET', KEYS[2]),
+    redis.call('GET', KEYS[3])
+}
 """
 
 _SAVE_SNAPSHOT = """
@@ -120,8 +134,8 @@ _CLEAR = (
 if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
 if ARGV[2] == '1' and redis.call('GET', KEYS[2]) then return 2 end
 local expiry = expires_at(KEYS[1])
-redis.call('DEL', KEYS[1], KEYS[2])
-for i = 3, #KEYS do
+redis.call('DEL', KEYS[1], KEYS[2], KEYS[3])
+for i = 4, #KEYS do
     redis.call('ZREM', KEYS[i], KEYS[1])
 end
 return expiry
@@ -153,6 +167,40 @@ class _Record(_RecordIdentity):
     client: TurnId
     last_attempt: TurnId | None
     snapshot_id: TurnId | None
+
+
+class _TurnMetadata(StrictModel):
+    version: int = Field(ge=1, le=20)
+    retrieval_text: RetrievalText | None
+    condition_choices: list[ConditionChoice] = Field(
+        max_length=MAX_FORMAT_VALUES
+    )
+
+
+def _encode_metadata(session):
+    if session.retrieval_text is None and not session.condition_choices:
+        return b""
+    return (
+        _TurnMetadata(
+            version=session.version,
+            retrieval_text=session.retrieval_text,
+            condition_choices=session.condition_choices,
+        )
+        .model_dump_json()
+        .encode()
+    )
+
+
+def _restore_metadata(session, raw):
+    if raw is None:
+        return
+    try:
+        metadata = _TurnMetadata.model_validate(strict_json(raw))
+    except (ValueError, TypeError, RecursionError):
+        raise SessionError(410, "session_expired") from None
+    if metadata.version == session.version:
+        session.retrieval_text = metadata.retrieval_text
+        session.condition_choices = metadata.condition_choices
 
 
 def _encode(session):
@@ -284,10 +332,17 @@ class RedisSessions(Sessions):
     async def read(self, token, owner):
         return (await self._load(self._key(token), owner))[1]
 
+    async def _load_turn(self, key, owner):
+        raw, claim, metadata = await self._script(
+            _READ_TURN, [key, key + ":turn", key + ":metadata"]
+        )
+        session = self._owned(raw, owner)
+        _restore_metadata(session, metadata)
+        return raw, session, claim
+
     async def reconcile(self, token, owner, version, attempt):
         key = self._key(token)
-        raw, claim = await self._script(_READ_TURN, [key, key + ":turn"])
-        session = self._owned(raw, owner)
+        _, session, claim = await self._load_turn(key, owner)
         committed = session.reconcile(version, attempt, busy=claim is not None)
         if not committed or session.snapshot_id is None:
             return session, committed, None
@@ -376,7 +431,12 @@ class RedisSessions(Sessions):
             raw, session = found
             status = await self._script(
                 _CLEAR,
-                [key, key + ":turn", *self._indexes(session)],
+                [
+                    key,
+                    key + ":turn",
+                    key + ":metadata",
+                    *self._indexes(session),
+                ],
                 raw,
                 "1" if owner is not None else "0",
             )
@@ -389,7 +449,7 @@ class RedisSessions(Sessions):
 
     async def _claim(self, key, owner, version, claim):
         for _ in range(CAS_ATTEMPTS):
-            raw, session = await self._load(key, owner)
+            raw, session, _ = await self._load_turn(key, owner)
             self.check_turn(session, version)
             status = await self._script(
                 _CLAIM,
@@ -406,9 +466,19 @@ class RedisSessions(Sessions):
         raise SessionError(409, "session_changed")
 
     async def _update(self, key, raw, value, claim=""):
-        return await self._script(
-            _UPDATE, [key, key + ":turn"], raw, _encode(value), claim
+        record = _encode(
+            replace(value, condition_choices=[]) if claim else value
         )
+        keys, args = [key, key + ":turn"], [raw, record, claim]
+        if claim:
+            # Keep schema 2 readable by previous releases. The metadata
+            # follows the same lease, version check and expiry as the state.
+            metadata = _encode_metadata(value)
+            if len(record) + len(metadata) > MAX_SESSION_STATE_BYTES:
+                raise ValueError("session state exceeds its reserved size")
+            keys.append(key + ":metadata")
+            args.append(metadata)
+        return await self._script(_UPDATE, keys, *args)
 
     async def _commit(self, key, owner, version, session, claim):
         for _ in range(CAS_ATTEMPTS):

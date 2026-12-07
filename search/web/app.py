@@ -146,7 +146,9 @@ def _upstream_turn(payload, session, sessions, context):
         else _condition_edit(payload.edit, sessions.condition_ids(session))
     )
     try:
-        return ConditionEditRequest(edit=edit, **fields)
+        return ConditionEditRequest(
+            edit=edit, retrieval_text=session.retrieval_text, **fields
+        )
     except ValidationError:
         raise SessionError(422, "invalid_condition_edit") from None
 
@@ -456,14 +458,6 @@ async def _turn(payload, request, upstream, sessions, slots, trace, revision):
                 return response
     except Busy:
         return problem(429, "busy")
-    except SessionError as error:
-        if (
-            error.code == "session_changed"
-            and isinstance(payload, UserConditionTurn)
-            and not isinstance(payload.edit, AddCondition)
-        ):
-            return problem(409, "invalid_condition_id")
-        raise
 
 
 def _lifecycle(stores, sink, limits):

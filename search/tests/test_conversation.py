@@ -4964,6 +4964,72 @@ class ChineseTopicTests(unittest.TestCase):
         self.assertEqual([], self.translated())
         self.assertEqual("珊瑚礁", value["plan"]["topic_zh"])
 
+    def assert_year_edit_preserves_text(self, previous, alternates, ranked):
+        first = next(p for op, p, _ in self.backend.calls if op == "retrieve")
+        self.assertEqual(alternates, first.get("alternates"))
+        self.assertEqual(ranked, self.ranked())
+        self.backend.calls.clear()
+        response = self.http.client.post(
+            "/v1/turn",
+            headers=self.http.headers,
+            json={
+                "state": previous["state"],
+                "retrieval_text": previous["retrieval_text"],
+                "edit": {
+                    "op": "add",
+                    "value": {
+                        "group": "time",
+                        "start_year": 2024,
+                        "end_year": 2024,
+                    },
+                },
+            },
+        )
+        self.assertEqual(200, response.status_code, response.text)
+        year = {"start": "2024-01-01", "end": "2024-12-31"}
+        result = response.json()
+        self.assertEqual("ok", result["status"])
+        self.assertEqual({**previous["state"], "time": year}, result["state"])
+        (edited,) = [p for op, p, _ in self.backend.calls if op == "retrieve"]
+        self.assertEqual(
+            {**first, "conditions": {**first["conditions"], "time": year}},
+            edited,
+        )
+        self.assertEqual(ranked, self.ranked())
+        operations = [op for op, _, _ in self.backend.calls]
+        for model in ("scope", "conversation_plan", "conversation_translate"):
+            self.assertEqual(0, operations.count(model))
+
+    def test_year_edit_preserves_the_planners_chinese_search_term(self):
+        self.backend.plan = {
+            **PLAN,
+            "topic": "coral reef",
+            "topic_zh": "珊瑚礁",
+        }
+        first = self.turn(query="coral reef data")
+        self.assertEqual([], self.translated())
+        self.assert_year_edit_preserves_text(first, ["珊瑚礁"], ["珊瑚礁"])
+
+    def test_year_edit_preserves_omitted_translation_with_a_warm_cache(self):
+        self.backend.plan = {**PLAN, "topic": "河川水質"}
+        self.backend.english = {"topic_en": ["river water quality"]}
+        fixture = self.backend.call
+
+        async def call(operation, payload, timeout):
+            value = await fixture(operation, payload, timeout)
+            if operation == "retrieve":
+                value["results"][0].update(
+                    title="River water quality", notes="Water samples", tags=[]
+                )
+            return value
+
+        self.backend.call = call
+        self.turn(query="河川水質")
+        self.assertEqual([["river water quality"]], self.retrieved())
+        self.assertIn("river water quality", self.ranked())
+        first = self.turn(query="河川水質，只要英文資料")
+        self.assert_year_edit_preserves_text(first, None, ["河川水質"])
+
     def retrieved(self):
         return [
             payload.get("alternates")

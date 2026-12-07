@@ -164,9 +164,11 @@ AND 合併，卡片的 `condition_parts` 另列 `extensions`。
 `edit`。移除使用 `{"op":"remove","id":"…"}`；修改使用
 `{"op":"update","id":"…","value":{…}}`；新增使用 `{"op":"add","value":{…}}`。
 逐組搜尋使用 `{"op":"choose","id":"…"}`，一次套用該選項的時間與格式。
-BFF 解析 ID 並從已提交的 session 取得狀態。其他 session 的 ID、已逾輪次的 ID，
-以及查無對應條件的 ID 都回 `invalid_condition_id`。不合法或衝突的值回
-`invalid_condition_edit`。
+BFF 先比對請求與當前 session 的輪次。輪次衝突回 HTTP 409 `session_changed`。
+輪次相符時，BFF 從已提交的狀態查找 ID，查無對應條件回 HTTP 422
+`invalid_condition_id`。不合法或衝突的值回 `invalid_condition_edit`。
+私有頁面遇到連線中斷或輪次衝突時，用原輪次和 attempt 核對。已提交就讀回結果和
+條件 ID。確認尚未提交時，可用原 attempt 重送。
 
 - 時間使用 `group: "time"` 和 `start_year`、`end_year` 兩個欄位，年份為
   1900–2100 的整數。可留一端為 `null`。設定起訖年份時，分別套用該年的
@@ -181,6 +183,9 @@ BFF 解析 ID 並從已提交的 session 取得狀態。其他 session 的 ID、
 逐組搜尋由 BFF 查出當輪的 `choice`，並傳送經驗證的 `{time, format}`。
 API 重新驗證並直接使用型別化編輯。條件調整沿用搜尋的排隊、額度與重試規則，
 成功檢索後才提交狀態。忙碌回覆為 `429 busy`，讓呼叫端重送同一個編輯。
+成功回覆的私有 `retrieval_text` 保存主查詢詞及已採用的替代詞。BFF 在後續編輯
+帶回這組文字，檢索與重排使用相同輸入。缺少此欄位的舊 session，使用已提交的主題
+及尚未解析的農曆文字作為主查詢詞。BFF 的瀏覽器回覆只包含公開欄位。
 
 ## 回應與狀態
 

@@ -22,6 +22,7 @@ from ..retrieval.schemas import (
     FormatCondition,
     QueryContext,
     RetrievalResponse,
+    RetrievalText,
 )
 from ..shared.schemas import StrictModel
 from .calendar import fiscal_year_offset, range_text, stated_civil_periods
@@ -632,8 +633,8 @@ class TurnPlan(StrictModel):
     topic: str | None = Field(max_length=256)
     # The searched topic in Chinese when it is written in another language,
     # for ranking Chinese metadata. The turn translates it after planning
-    # and never stores it. Defaults to None so that recorded plans without
-    # it still replay.
+    # if the planner did not supply it. Defaults to None so that recorded
+    # plans without it still replay.
     topic_zh: str | None = Field(default=None, max_length=256)
     time_op: Literal["keep", "set", "clear", "lunar", "relative"]
     time: Interval | None
@@ -921,6 +922,9 @@ class ConditionEditRequest(StrictModel):
 
     edit: ConditionEdit
     state: SearchState
+    retrieval_text: RetrievalText | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     context: QueryContext | None = None
     top_k: int = Field(default=5, ge=1, le=20)
 
@@ -991,6 +995,9 @@ class TurnResponse(StrictModel):
     condition_warning: str | None = Field(
         default=None, exclude_if=lambda v: v is None
     )
+    retrieval_text: RetrievalText | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     # The validated plan behind this reply: the one applied to the state,
     # or the model's own reject/clarify decision; null when a rule or
     # failure ended the turn before a plan was used. Only the website trace
@@ -1025,6 +1032,7 @@ TRACE_ONLY = {
     "plan": True,
     "search": {"rerank_scores": True},
     "condition_choices": True,
+    "retrieval_text": True,
 }
 
 
@@ -1037,6 +1045,7 @@ class BrowserTurnResponse(TurnResponse):
         search = value.get("search") if isinstance(value, dict) else None
         if isinstance(value, dict) and (
             "plan" in value
+            or "retrieval_text" in value
             or (isinstance(search, dict) and "rerank_scores" in search)
         ):
             raise ValueError("trace-only field in a browser reply")

@@ -12,6 +12,7 @@ from search.api.conversation.contract import (
     SearchState,
     removable_conditions,
 )
+from search.api.retrieval.schemas import RetrievalText
 from search.api.shared.admission import SESSION_TTL_SECONDS, ScoreSession
 from search.api.shared.schemas import StrictModel
 from search.web.session_limits import SESSION_CAPACITY
@@ -36,6 +37,7 @@ class Session:
     state: SearchState = field(default_factory=SearchState)
     pending: str | None = None
     condition_choices: list[ConditionChoice] = field(default_factory=list)
+    retrieval_text: RetrievalText | None = None
     version: int = 0
     busy: bool = False
     capture_enabled: bool = False
