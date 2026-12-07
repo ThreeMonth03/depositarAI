@@ -5,6 +5,7 @@ from dataclasses import replace
 import json
 import os
 from pathlib import Path
+import re
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -610,6 +611,25 @@ class PublicEntryTests(unittest.TestCase):
                     plan["apisix_config"],
                 )
                 self.assertFalse((self.state / "public-entry").exists())
+
+    def test_upstream_pool_expires_before_frontend_closes_idle_connections(
+        self,
+    ):
+        repo_root = Path(__file__).resolve().parents[4]
+        frontend = (
+            repo_root / "deploy/config/web-nginx/http.conf"
+        ).read_text()
+        timeout = re.search(
+            r"^\s*keepalive_timeout\s+(\d+)s\s*;", frontend, re.M
+        )
+        self.assertIsNotNone(timeout)
+        frontend_timeout = int(timeout[1])
+
+        upstream = self.routes()["session-status"]["upstream"]
+        self.assertIn("keepalive_pool", upstream)
+        idle_timeout = upstream["keepalive_pool"]["idle_timeout"]
+        self.assertGreater(idle_timeout, 0)
+        self.assertLess(idle_timeout, frontend_timeout)
 
     def test_session_management_routes_authenticate_without_quota(self):
         for raw in (self.raw, self.mixed_raw()):

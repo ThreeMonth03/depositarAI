@@ -546,6 +546,14 @@ python3 scripts/depositarai.py rollback-public-entry \
 首次部署後重跑 `up-public-entry` 仍可能暫停入口並重新執行同一組 Compose，保留 Redis；
 不要將它當成無變更的狀態查詢。回退選擇先前保存的整組映像，不允許只換回其中一個。
 
+在 APISIX 上游連線池加入 4 秒閒置期限前已準備的入口，重跑 `up-public-entry`
+或執行 `update-public-entry` 時仍使用封存設定中的舊期限。要套用 4 秒期限，請以
+含此設定的版本建立新的入口設定及 state root，依[同主機準備與啟動](#同主機準備與啟動)
+或[跨主機準備與啟動](#跨主機準備與啟動)的流程執行 `prepare-public-entry` 和
+`up-public-entry`。在原主機重建時，先暫停對外流量，再用舊入口的現役 Compose
+執行 `down` 移除同 project 的容器，保留封存設定、Redis 與 Anubis 資料。
+新入口啟動後，完成[驗收與暫停](#驗收與暫停)所列的檢查再放行流量。
+
 更新失敗回報 `deployment_failed`、退出碼 1，工具會盡力停止入口，**不自動回退**。
 先查看 Compose 狀態與已保存的 `pending.json`，確認私有 backend 和磁碟正常，再執行
 上面的人工 rollback。若工具無法成功送出停止命令，回報的
