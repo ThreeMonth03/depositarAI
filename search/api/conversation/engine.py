@@ -10,7 +10,7 @@ import logging
 import re
 import time
 
-from pydantic import ValidationError
+from pydantic import Field, ValidationError
 
 from search.planning.clock import normalize_context
 from search.planning.predicates import FORMATS, date_bounds
@@ -50,6 +50,7 @@ from .time import (
 from .translation import checked_forms, needs_translation
 from .contract import (
     MESSAGES,
+    ChoiceReply,
     ConditionChoice,
     ConditionEditRequest,
     FormatConflict,
@@ -62,15 +63,18 @@ from .contract import (
     TurnResponse,
     unresolved_reference,
     _civil_bounds,
+    carries_time,
     checked_file_groups,
     checked_format_edit,
     choose_formats,
+    clears_files,
     cross_field_alternatives,
     dated_format_replacement,
     format_parse_within_budget,
     format_replacement,
     grounded_choice_source,
     paired_conditions,
+    resume_choice,
     restates_alternative,
     stated_format_conditions,
     stated_format_mode,
@@ -457,6 +461,23 @@ def _closed_question(request):
     if calendar and calendar.reason == "invalid_date":
         return "日期無效。請確認有效的年月日、月份天數與閏年。", "invalid_date"
     return None
+
+
+class ChoiceTurn(TurnRequest):
+    """A verified choice and its required outcome before retrieval."""
+
+    choice: ChoiceReply = Field(exclude=True)
+
+
+def _resume_choice_turn(request):
+    if isinstance(request, ConditionEditRequest):
+        return request
+    if choice := resume_choice(request):
+        return ChoiceTurn(
+            **{**request.model_dump(), "query": choice.query, "pending": None},
+            choice=choice,
+        )
+    return request
 
 
 def _scope_text(text, context=""):
@@ -1210,14 +1231,38 @@ def _model_plan(output, request, request_id, waived, response):
     return plan
 
 
-def _checked_model_clear(plan, query, waived, response):
+def _restates_committed_conditions(request):
+    query = without_titles(request.query)
+    current = request.state
+    if carries_time(query):
+        return True
+    if time_wording(query):
+        if not current.time or not (current.time.start and current.time.end):
+            return False
+        bounds = (
+            date_bounds(current.time.start)[0],
+            date_bounds(current.time.end)[1],
+        )
+        return stated_civil_periods(query) == {bounds}
+    named = stated_format_conditions(query)
+    return bool(current.formats and named) and named <= {
+        *current.formats.include,
+        *current.formats.exclude,
+    }
+
+
+def _checked_model_clear(plan, request, waived, response):
     if isinstance(plan, TurnResponse):
         return plan
     if (
         plan.time_op == "clear"
         and not waived
-        and not cues.grounds_time_clear(query, plan.time_clear_text)
+        and not cues.grounds_time_clear(request.query, plan.time_clear_text)
     ):
+        if plan.action == "refine" and _restates_committed_conditions(request):
+            return plan.model_copy(
+                update={"time_op": "keep", "time_clear_text": None}
+            )
         return response(
             "clarification_required",
             MESSAGES["time_clear_not_stated"],
@@ -1240,7 +1285,7 @@ async def _translated_plan(request, plan, found, translate):
     dataset-language wording uses neither: the translated text cannot be
     checked for the excluded words.
     """
-    if found.places or found.language:
+    if isinstance(request, ChoiceTurn) or found.places or found.language:
         return _with_topic_zh(plan, None), ()
     topic = plan.topic if plan.topic is not None else request.state.topic
     if not needs_translation(topic):
@@ -1263,8 +1308,11 @@ def _year_span(interval):
 
 
 def _applied_state(plan, request, response):
+    if isinstance(request, ChoiceTurn):
+        if (plan.topic or request.state.topic) != request.choice.topic:
+            return _choice_question(response)
     try:
-        return plan.apply(request.state)
+        state = plan.apply(request.state)
     except FormatConflict:
         return response(
             "clarification_required",
@@ -1272,6 +1320,32 @@ def _applied_state(plan, request, response):
             reason="unsupported_condition",
             plan=plan,
         )
+    if isinstance(request, ChoiceTurn) and not _matches_choice(request, state):
+        return _choice_question(response)
+    return state
+
+
+def _choice_question(response):
+    return response(
+        "clarification_required",
+        MESSAGES["option_reference"],
+        reason="unsupported_condition",
+    )
+
+
+def _matches_choice(request, state):
+    choice = request.choice
+    expected = request.state if choice.refine else SearchState()
+    included = state.formats.include if state.formats else []
+    excluded = state.formats.exclude if state.formats else []
+    return (
+        state.topic == choice.topic
+        and included == ([choice.format] if choice.format else [])
+        and excluded == (expected.formats.exclude if expected.formats else [])
+        and state.time == expected.time
+        and state.unapplied_time == expected.unapplied_time
+        and state.extensions == expected.extensions
+    )
 
 
 def _stated_condition_notice(query, state, satisfied_lower_bound=None):
@@ -1379,7 +1453,7 @@ def _explicit_refinement(request, calendar):
         and added_time_question(request.pending, request.state)
     ):
         formats = format_replacement(request.query)
-    if time_op is None and formats is None:
+    if time_op is None and formats is None and not clears_files(request.query):
         return None
     return TurnPlan(
         action="refine",
@@ -1395,6 +1469,8 @@ def _check_time(plan, request, inputs, confirmed, response):
     if bounds := confirmed or _pending_half_year(request):
         return _with_confirmed_time(plan, bounds), []
     planning_request, calendar, relative_cues = inputs
+    if carries_time(request.query):
+        return _carried_time(plan, request.state), []
     if (
         exclusion_lower_bound(calendar)
         and cues.before_final_time_clear(request.query) is not None
@@ -1428,6 +1504,21 @@ def _check_time(plan, request, inputs, confirmed, response):
             reason="unsupported_condition",
         )
     return plan, notices
+
+
+def _carried_time(plan, previous):
+    patch = {
+        "time_op": "keep",
+        "time": None,
+        "relative_time": None,
+        "lunar_time": None,
+    }
+    if plan.action == "new_search":
+        if previous.time:
+            patch.update(time_op="set", time=previous.time)
+        elif previous.unapplied_time:
+            patch.update(time_op="lunar", lunar_time=previous.unapplied_time)
+    return plan.model_copy(update=patch)
 
 
 def _format_sources(original, planning_request, answered):
@@ -1470,7 +1561,7 @@ def _check_plan(
 
 
 def _check_extensions(plan, request, sources, response):
-    values = (request.query, request.pending or "")
+    values = (*sources, request.pending or "")
     if ungrounded_extensions(plan, request.state, values):
         return response(
             "clarification_required",
@@ -1550,7 +1641,7 @@ async def _plan(
             request,
             limits,
         )
-        plan = _checked_model_clear(plan, original.query, waived, response)
+        plan = _checked_model_clear(plan, original, waived, response)
     sources = _format_sources(
         original, inputs[0], answered=confirmed is not None or waived
     )
@@ -1696,6 +1787,7 @@ class ConversationEngine:
             and not format_parse_within_budget(request.pending)
         ):
             request = request.model_copy(update={"pending": None})
+        request = _resume_choice_turn(request)
         question = (
             None
             if isinstance(request, ConditionEditRequest)
@@ -1745,7 +1837,7 @@ class ConversationEngine:
         self, request, request_id, arrived, deadline, key, busy
     ):
         # A plain search drops every condition and cannot fulfill an edit.
-        if isinstance(request, ConditionEditRequest):
+        if isinstance(request, (ConditionEditRequest, ChoiceTurn)):
             raise busy
         LOGGER.warning(
             "conversation_degraded request_id=%s cause=%s", request_id, busy
@@ -1926,7 +2018,7 @@ class ConversationEngine:
                     unreadable,
                 )
                 return await self._unplanned(
-                    request, request_id, deadline, start, timing
+                    request, request_id, deadline, start, timing, response
                 )
             except (
                 BackendFailure,
@@ -1980,13 +2072,17 @@ class ConversationEngine:
         finally:
             self.plain_keys.discard(key)
 
-    async def _unplanned(self, request, request_id, deadline, start, timing):
+    async def _unplanned(
+        self, request, request_id, deadline, start, timing, response
+    ):
         """Search the user's own text after the planner gave no readable plan.
 
         The same plain search as for a full line, within the turn's own
         deadline; its reason tells the two apart. The turn already ran, so
         a plain search without room is unavailable, not busy.
         """
+        if isinstance(request, ChoiceTurn):
+            return _choice_question(response)
         try:
             return await self._plain(
                 request,

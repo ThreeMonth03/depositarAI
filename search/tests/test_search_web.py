@@ -643,6 +643,76 @@ class WebHTTPTests(unittest.TestCase):
         )
         self.assertIsNone(self.store.get(self.token).pending_choice)
 
+    def test_ordinal_answer_searches_the_pending_request_subject(self):
+        backend = self.use_conversation_engine()
+        for reply_text, previous in (("後者", False), ("第二個", True)):
+            with self.subTest(reply_text=reply_text):
+                version = 0
+                if previous:
+                    self.start_reference_session(backend, "CSV")
+                    version = 1
+                backend.plan = {
+                    **PLAN,
+                    "action": "clarify",
+                    "topic": None,
+                    "reason": "missing_topic",
+                    "clarification": {"options": ["XLSX", "PDF"]},
+                }
+                self.reference_turn(
+                    "找橋樑載重，XLSX 或 PDF，讓我選",
+                    version,
+                    "clarification_required",
+                )
+                backend.calls.clear()
+                self.assert_pending_subject_choice(
+                    backend, reply_text, version
+                )
+
+    def assert_pending_subject_choice(self, backend, reply_text, version):
+        backend.plan = {
+            **PLAN,
+            "action": "refine",
+            "topic": None,
+            "formats": include("PDF"),
+        }
+        self.reference_turn(reply_text, version + 1, "clarification_required")
+        self.assertNotIn("retrieve", [op for op, *_ in backend.calls])
+        backend.plan = {**PLAN, "topic": "橋樑載重", "formats": include("PDF")}
+        result = self.reference_turn(reply_text, version + 2)
+        self.assertEqual("橋樑載重", result.state.topic)
+        plans = [p for op, p, _ in backend.calls if op == "conversation_plan"]
+        self.assertIn("橋樑載重", plans[-1]["query"])
+        self.assertIn("PDF", plans[-1]["query"])
+        self.assertNotIn(
+            "XLSX", str(plans[-1]["pending"]) + plans[-1]["query"]
+        )
+        retrieved = [p for op, p, _ in backend.calls if op == "retrieve"]
+        self.assertEqual(["橋樑載重"], [p["query"] for p in retrieved])
+        self.assertEqual(
+            formats(["PDF"]), retrieved[-1]["conditions"]["formats"]
+        )
+
+    def test_unsupported_option_reply_reasks_without_retrieval(self):
+        backend = self.use_conversation_engine()
+        original = self.start_reference_session(backend, "CSV")
+        backend.plan = {
+            **PLAN,
+            "action": "clarify",
+            "topic": None,
+            "reason": "missing_topic",
+            "clarification": {"options": ["軌道檢查 PDF", "路面磨耗 CSV"]},
+        }
+        query = "請先讓我選軌道檢查 PDF 或路面磨耗 CSV"
+        self.reference_turn(query, 1, "clarification_required")
+        backend.plan = {
+            **PLAN,
+            "action": "refine",
+            "topic": None,
+            "formats": include("CSV"),
+        }
+        self.assert_reference_clarifies(backend, "後者", 2, original)
+        self.assertEqual(query, self.store.get(self.token).pending)
+
     def use_conversation_engine(self):
         clock = patch(
             "search.web.app.utc_now", return_value="2026-09-18T00:00:00Z"

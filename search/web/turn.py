@@ -9,10 +9,10 @@ from search.api.conversation.contract import (
     MAX_OVERVIEW_DATASETS,
     OverviewRequest,
     TRACE_ONLY,
+    choice_answer,
     cross_field_alternatives,
     format_parse_within_budget,
     grounded_choice_source,
-    selected_option,
     unresolved_reference,
 )
 from search.api.shared.admission import Busy
@@ -26,6 +26,8 @@ def _commit(session, result, query):
         session.state, session.pending = result.state, None
         session.pending_choice = None
         session.retrieval_text = result.retrieval_text
+        if unresolved_reference(query) == "option_reference":
+            query = result.state.topic
     elif result.status == "clarification_required":
         _commit_question(session, result, query)
     session.condition_choices = result.condition_choices
@@ -65,10 +67,15 @@ def _commit_question(session, result, query):
         session.pending = query
 
 
-def _selected_query(session, query):
-    if query is not None and session.pending_choice is not None:
-        return selected_option(query, session.pending_choice.options)
-    return None
+def _choice_reply(session, data):
+    query = data.get("query")
+    if query is None or session.pending_choice is None:
+        return
+    reply, pending = choice_answer(
+        query, session.pending, session.pending_choice.options
+    )
+    if reply != query or unresolved_reference(query) == "option_reference":
+        data.update(query=reply, pending=pending)
 
 
 def _upstream_problem(error, problem):
@@ -98,9 +105,7 @@ async def admitted_turn(
             snapshot = trace.begin(session, {**data, "query": turn.query})
         except Exception:
             trace.gap(session, "projection_invalid")
-        selection = _selected_query(session, turn.query)
-        if selection is not None:
-            data.update(query=selection, pending=None)
+        _choice_reply(session, data)
         trace_options = (
             {"capture_replay": True} if snapshot is not None else {}
         )
@@ -113,7 +118,7 @@ async def admitted_turn(
             reason = "result_unavailable"
             response = problem(503, "upstream_unavailable")
         else:
-            _commit(session, result, selection or turn.query)
+            _commit(session, result, data.get("query", turn.query))
             _link_overview(session, snapshot)
             response = Response(
                 {

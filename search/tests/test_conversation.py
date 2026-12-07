@@ -1562,6 +1562,173 @@ class ConversationHTTPTests(unittest.TestCase):
                     previous["formats"], value["state"]["formats"]
                 )
 
+    def test_joined_date_and_format_continuation(self):
+        previous = {
+            "topic": "貨運月報",
+            "time": {"start": "2019", "end": "2020"},
+            "formats": format_state(["PDF"], exclude=["ZIP"]),
+        }
+        self.use_model_output(topic="堤防巡檢", formats=include("PDF"))
+        for command in (
+            "沿用日期和格式",
+            "日期與格式照舊",
+            "保留時間、檔案格式",
+            "時間照舊並沿用格式",
+        ):
+            with self.subTest(command=command):
+                self.backend.calls.clear()
+                value = self.send(
+                    query=f"{command}，改找堤防巡檢", state=previous
+                ).json()
+                self.assertEqual("ok", value["status"], value)
+                self.assertEqual(previous["time"], value["state"]["time"])
+                self.assertEqual(
+                    previous["formats"], value["state"]["formats"]
+                )
+                payload = next(
+                    p for op, p, _ in self.backend.calls if op == "retrieve"
+                )
+                self.assertEqual("堤防巡檢", payload["query"])
+                self.assertEqual(
+                    previous["formats"], payload["conditions"]["formats"]
+                )
+
+    def test_restatement_keeps_the_committed_conditions(self):
+        previous = {
+            "topic": "水閘檢修",
+            "time": {"start": "2021", "end": "2021"},
+            "formats": format_state(["PDF"], exclude=["ZIP"]),
+        }
+        self.use_model_output(action="refine", topic=None, time="clear")
+        for query in (
+            "還是只看 PDF",
+            "這回仍要 PDF 格式",
+            "PDF 檔就好",
+            "PDF 的檢修紀錄即可",
+            "PDF 一樣保留",
+            "原本的 PDF 格式照舊",
+            "只看原來的 PDF 資料",
+            "水閘檢修還是看 PDF",
+            "繼續找 PDF 檔的檢修報告",
+            "keep the PDF format",
+            "照原來的 2021 年篩選",
+            "同樣只查 2021 年的水閘檢修",
+        ):
+            with self.subTest(query=query):
+                self.backend.calls.clear()
+                value = self.send(query=query, state=previous).json()
+                self.assertEqual("ok", value["status"], value)
+                self.assertEqual(previous["time"], value["state"]["time"])
+                self.assertEqual(
+                    previous["formats"], value["state"]["formats"]
+                )
+                self.assertIn(
+                    "retrieve", [op for op, _, _ in self.backend.calls]
+                )
+
+    def test_exclusion_restatement_cannot_be_the_only_include(self):
+        for field, wanted, excluded, other, label, written in (
+            ("formats", "CSV", "ZIP", "PDF", "格式", "ZIP、PDF"),
+            ("extensions", "csv", "zip", "pdf", "副檔名", ".zip、.pdf"),
+        ):
+            with self.subTest(field=field):
+                previous = {
+                    "topic": "玻璃光譜",
+                    field: format_state([wanted], exclude=[excluded]),
+                }
+                self.use_model_output(
+                    topic="陶器碎片",
+                    **{field: include(excluded, exclude=[other])},
+                )
+                value = self.send(
+                    query=f"沿用排除{label}，改找陶器碎片，{written}",
+                    state=previous,
+                ).json()
+                self.assertEqual("clarification_required", value["status"])
+                self.assertEqual(previous[field], value["state"][field])
+                self.assertNotIn(
+                    "retrieve", [op for op, _, _ in self.backend.calls]
+                )
+
+    def test_file_mentions_ground_only_their_stated_group(self):
+        for field, value, query in (
+            ("formats", "ZIP", "找木材密度資料，格式不要 ZIP"),
+            ("extensions", "zip", "找木材密度資料，副檔名不要 zip"),
+        ):
+            with self.subTest(field=field):
+                self.backend.calls.clear()
+                self.use_model_output(
+                    topic="木材密度", **{field: include(value)}
+                )
+                result = self.send(query=query).json()
+                self.assertEqual("clarification_required", result["status"])
+                self.assertNotIn(
+                    "retrieve", [op for op, _, _ in self.backend.calls]
+                )
+
+    def test_file_group_commands_override_a_stale_plan(self):
+        previous = {
+            "topic": "碼頭影像",
+            "formats": format_state(["JPEG"], exclude=["ZIP"]),
+            "extensions": format_state(["jpg"], exclude=["bak"]),
+        }
+        self.use_model_output(action="clarify", topic=None)
+        for query, field in (
+            ("任何格式都可以", "formats"),
+            ("這次不限副檔名", "extensions"),
+        ):
+            with self.subTest(query=query):
+                self.backend.calls.clear()
+                value = self.send(query=query, state=previous).json()
+                self.assertEqual("ok", value["status"], value)
+                self.assertIsNone(value["state"][field])
+                payload = next(
+                    p for op, p, _ in self.backend.calls if op == "retrieve"
+                )
+                self.assertNotIn(field, payload["conditions"])
+        self.use_model_output(
+            action="refine", topic=None, formats=include("PDF")
+        )
+        value = self.send(
+            query="沿用包含格式，PDF 也有",
+            state=previous,
+        ).json()
+        self.assertEqual("ok", value["status"], value)
+        self.assertEqual(previous["formats"], value["state"]["formats"])
+
+    def test_dated_replacement_accepts_the_same_quoted_format_operand(self):
+        self.use_model_output(action="clarify", topic=None)
+        previous = {
+            "topic": "船塢測繪",
+            "time": {"start": "2000", "end": "2000"},
+            "formats": format_state(["CSV"]),
+        }
+        for query in (
+            "涵蓋 2001 年的資料，改「PDF」",
+            "涵蓋 2001 年的影像，格式改成『JPEG』",
+        ):
+            with self.subTest(query=query):
+                value = self.send(query=query, state=previous).json()
+                self.assertEqual("ok", value["status"], value)
+                self.assertEqual(
+                    {"start": "2001", "end": "2001"},
+                    value["state"]["time"],
+                )
+                expected = "PDF" if "PDF" in query else "JPEG"
+                self.assertEqual(
+                    [expected], value["state"]["formats"]["include"]
+                )
+        for planned in ("keep", include("PDF")):
+            with self.subTest(planned=planned):
+                self.use_model_output(
+                    action="refine", topic=None, formats=planned
+                )
+                value = self.send(
+                    query="繼續查船塢測繪，格式換成「PDF」", state=previous
+                ).json()
+                self.assertEqual("ok", value["status"], value)
+                self.assertEqual(["PDF"], value["state"]["formats"]["include"])
+
     def test_short_year_with_lunar_subject_reaches_retrieval(self):
         self.use_model_output(action="refine", topic="農曆習俗")
         reply = self.send(
