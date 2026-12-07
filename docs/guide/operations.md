@@ -38,57 +38,65 @@ python3 scripts/depositarai.py --config "$product_config" doctor --deep
 建議將 state 放在本機持久儲存，避免網路延遲或中斷拖慢操作，以及遇到檔案鎖定
 或收據寫入失敗。
 
-### 將模型同步到主機本機磁碟
+### 預先同步到本機 Docker volume（網站繼續服務）
 
-將 `sync-model-cache` 的目的地及含 `model_digests` 的設定中三個模型根目錄放在
-本機持久儲存，例如 XFS 或 ext4。這些模型快取路徑會拒絕 NFS、tmpfs 與未支援的
-檔案系統。Catalog Ollama 使用 `state_root` 下各 slot 的模型目錄，初次準備 slot
-時從設定中的 embedding 模型來源建立該目錄。
+當操作帳號可寫的目錄都在 NFS 時，讓同一台主機的 Docker daemon 把模型快取
+存入本機持久儲存。測試站使用 Docker 29.7、Compose 5.5 及 XFS 上的 Docker
+資料目錄。先以操作帳號確認 `docker version`、`docker compose version`、
+`docker info --format '{{.DockerRootDir}}'`，再對回報的資料目錄執行
+`findmnt -T` 與 `df -h`。若快取與來源不同，請預留兩份新模型和全部舊快取的空間。
+catalog 新 slot 也需要額外的索引空間。
 
-### 建立本機模型快取
-
-預先建立由操作帳號擁有的專用快取目錄，權限設為 0700。選擇與 state、repository
-及來源模型根目錄互不重疊的路徑，避開系統目錄、symlink 和巢狀掛載。預留新副本與
-舊快取的空間。從含快取命令的乾淨 checkout 執行以下命令。
-`product_config` 指向原設定，`local_model_cache` 指向快取目錄。
+保留原設定、原 checkout 和原模型。將以下路徑換成實際值，在同一個 Bash shell
+貼上。兩個 checkout 都使用已提交的乾淨版本，設定檔設為 0600。
 
 ```sh
-product_cli() {
-  config_file=$1
-  shift
-  python3 -I -S -B scripts/depositarai.py --config "$config_file" "$@"
-}
-product_cli "$product_config" sync-model-cache --destination "$local_model_cache"
+product_config=/absolute/path/product.json
+volume_config=/absolute/path/product-volume.json
+previous_source=/absolute/path/previous-checkout
+volume_source=/absolute/path/volume-checkout
+catalog_snapshot=/absolute/path/datasets.jsonl.gz
+product_cli() (
+  source_dir=$1
+  config_file=$2
+  shift 2
+  cd "$source_dir" && python3 -I -S -B scripts/depositarai.py --config "$config_file" "$@"
+)
+probe_image=$(cd "$volume_source" && python3 -B -c 'from search.operations.doctor import PROBE_IMAGE; print(PROBE_IMAGE)')
+docker pull "$probe_image"
+umask 077
+sync_report=$(mktemp)
+product_cli "$volume_source" "$product_config" sync-model-cache > "$sync_report" &&
+jq -e --slurpfile cache "$sync_report" '
+  del(.api_model_root, .embedding_model_root, .reranker_model_root)
+  | . + ($cache[0] | {model_volume, model_digests})
+  | select(.model_volume | type == "string")
+' "$product_config" > "$volume_config"
 ```
 
-來源的列舉、雜湊和複製共用 30 分鐘上限。若回報 `product_model_source_timeout`，
-等來源恢復後用原命令重跑。已發布的 generation 和暫存進度會保留；已完成的檔案會重用，
-未完成的檔案從已寫入的位置繼續。先前的程序若仍卡在核心的檔案系統 I/O，重跑可能回報
-`product_model_cache_busy`，請等來源恢復並讓該程序結束。若回報
-`product_model_cache_file_digest_mismatch`，先確認來源再重跑。若暫存 generation
-反覆驗證失敗，等同步程序結束後將該暫存目錄移開再試。
+同步成功回報 `published` 或 `reused`。來源列舉、雜湊及兩段複製共用 30 分鐘。
+遇到 `product_model_source_timeout` 或 `product_model_cache_busy` 時，等來源恢復後
+重跑同步。已核對的檔案會重用，未完成的檔案從暫存位置接續。若回報
+`product_model_cache_file_digest_mismatch`，先核對來源內容再重跑。
+同步不切換產品 marker。正式 volume 使用內容 digest 命名，啟動及封存時核對 label、
+manifest、檔案清單、大小、權限與封存時的檔案身分。推論、filtered embedding
+與 catalog Ollama 透過唯讀 `volume.subpath` 讀取對應角色。保留舊 volume，
+完成回退窗口後再由操作人員逐一確認沒有容器引用才清理。
 
-同步核對整樹內容後，發布 `models-<digest>` 資料夾。發布的目錄權限為 0500，
-檔案為 0400；推論與 filtered embedding 的 bind 為唯讀。另存 0600 的新設定
-`local_product_config`，將 `api_model_root`、`embedding_model_root` 和
-`reranker_model_root` 指向該資料夾下對應的 `api`、`embedding` 和 `reranker`，
-並複製輸出的 `model_digests` 物件。每個 digest 涵蓋相對路徑、目錄清單和檔案內容。
-搬移時保留整份 generation（含 `manifest.json`、擁有者和權限），並同時更新三個路徑。
-啟動及封存時核對 manifest、實際掛載的完整清單、檔案大小與權限。首次部署可直接
-使用新設定依下節啟用。
+舊設定的路徑格式仍可啟動與回退。已有本機目錄快取的部署也可繼續用
+`sync-model-cache --destination "$cache_dir"` 修復舊快取。若舊設定已有
+`model_digests`，同步要求 digest 完全相同，切換和回退可沿用現有 marker。
 
-### 既有產品的切換與回退
+### 停機切換
 
-1. **安排停機窗口。** 私有網站從 `stop-gateway` 到 `activate-gateway` 完成前中斷。
+1. **記下現役版本與 slot。** 保留原有 metadata snapshot 與原先使用的 profile 參數，
+   兩個方向都用相同輸入。以下先設定 `current_config="$product_config"`。
+   使用原 checkout 執行 `product_cli "$previous_source" "$current_config" status`，
+   確認沒有未完成的操作，記下 routed 和 standby release。若是 provider 管理的
+   state，交由 provider 操作人員切換。
+   私有網站從 `stop-gateway` 到 `activate-gateway` 完成前中斷。
    啟用 native 公開入口時，公開網站的窗口從停用 HTTPS 到恢復並驗收為止。
-   遷移或回退會讀取並驗證原模型，請把讀取時間、
-   映像準備和重新啟動算入窗口。預先完成快取同步，保留原設定、原模型與兩份
-   0600 設定檔，並在窗口內暫停其他產品操作。兩個方向均在提供本節命令且與 catalog
-   相容的乾淨 checkout 操作。
-2. **確認目前的 marker 與 slot。** 首次遷移令 `current_config="$product_config"`，
-   回退令 `current_config="$local_product_config"`。以目前設定執行
-   `product_cli "$current_config" status`，記下 routed 和 standby release。
-   下面的唯讀查詢也可在目前模型不可讀時辨識 slot。先查候選與現役紀錄，再從
+   用下列唯讀查詢辨識 slot。先查候選與現役紀錄，再從
    `compose.json` 確認目錄名與專案名對應。
 
    ```sh
@@ -127,62 +135,188 @@ product_cli "$product_config" sync-model-cache --destination "$local_model_cache
    )
    ```
 
-   若 state 由 backend provider 管理，交由該 provider 的操作人員安排停機和變更；
-   這套產品命令會拒絕代替 provider 遷移。遇到 `started` 收據，先看
-   `status` 的 `operations`，或在模型不可讀時私下讀取
-   `state_root/op-*.json` 的 `operation`、`source_revision`、`status`。
-   切換中斷時，用目前 marker 對應的設定和該版本 checkout，依
-   [切換中斷時](#gateway-switch-interruption)的流程恢復。`recover-runtime` 自身中斷時，用原版本
-   重跑同一命令。其他中斷收據，或模型損壞導致恢復命令無法完成時，保留收據與
-   容器，交由維護者依封存紀錄核對實際狀態後處理。等待恢復完成再繼續本流程。
-3. **用目前設定停止掛載。** 將 `release_slot` 與 `inference_slot` 設為上一步確認的
-   目錄名。對每個連著該推論 slot 的 release 執行一次 `stop-release`，最後才停止
-   推論。Gateway 已停止且紀錄已封存時可從 release 開始。停止命令從 marker 和封存的
-   slot 身分辨識目標，因此快取不存在或損壞時也可執行。保留既有 catalog slot 與
-   session store。
+2. **停止網站。** 使用原 checkout 與原設定，先停止 gateway，再逐一停止連著舊推論
+   slot 的 release，最後停止推論。若有 standby release，先依
+   [更新到新版本與回退](#release-upgrade-and-rollback)結束待命回退。停止命令透過 marker
+   和封存紀錄辨識容器，即使模型損壞也能執行。保留原 catalog slot 持續執行，
+   以便回退時重用既有索引。
 
    只有啟用 native 公開入口時才需要在 `stop-gateway` 前
    [停用公開入口並解除共用網路](#stop-native-public-entry)。
 
    ```sh
-   product_cli "$current_config" stop-gateway
-   product_cli "$current_config" stop-release --release "$release_slot"
-   product_cli "$current_config" stop-inference --inference "$inference_slot"
+   product_cli "$previous_source" "$product_config" stop-gateway
+   product_cli "$previous_source" "$product_config" stop-release --release "$release_slot"
+   product_cli "$previous_source" "$product_config" stop-inference --inference "$inference_slot"
    ```
 
-4. **切換 marker。** 遷移使用原設定作為 `--config`，以新設定為目標。先在 product
-   lock 外核對模型，再重新核對原 marker 與收據並原子替換。原 marker、API key、
-   收據及索引均保留。只有目標模型快取須位於本機持久儲存，`state_root` 可沿用
-   原本的 NFS 路徑。可用同一命令重跑。
+3. **切換 marker 並建立新 catalog slot。** 下列遷移命令適用於一般的路徑設定。
+   若原設定已有 `model_digests`，先確認與新設定相同，直接從 `stage-catalog` 開始。
+   遷移核對來源 digest 和 volume 封存紀錄，再原子替換 marker，可重複執行。
+   `state_root`、密鑰、舊索引及收據沿用原處。請把 catalog 準備和向量建立計入
+   停機窗口。若原站使用 profile 檔案或 profile set，為 `stage-catalog` 加上
+   原先的選項。
 
    ```sh
-   product_cli "$product_config" migrate-model-state --target-config "$local_product_config"
-   next_config="$local_product_config"
+   product_cli "$volume_source" "$product_config" migrate-model-state --target-config "$volume_config"
+   product_cli "$volume_source" "$volume_config" stage-catalog --snapshot "$catalog_snapshot"
    ```
 
-   回退使用原設定，即使步驟 3 使用的是新設定。這一步只需要原模型可讀且內容相同。
-   若原來源逾時，marker 仍指向本機設定。等原來源恢復後重試，或用內容相同且已驗證的
-   本機 generation 恢復服務，並使用仍與 marker 相符的本機設定啟動。
+   若回報 `checkpoint`，用下列命令續跑，直到 `vectors-complete`。
 
    ```sh
-   product_cli "$product_config" migrate-model-state --rollback
-   next_config="$product_config"
+   product_cli "$volume_source" "$volume_config" build-vectors
    ```
 
-5. **用切換後的設定恢復網站。** 只有在步驟 4 成功後才依序執行。任何一步失敗時，
-   記下錯誤與已建立的 slot，先處理該步。
+4. **啟動新版本。** 依序執行，任何一步失敗就先處理該步。用 `status` 記下新上線的
+   release、推論和 catalog slot，供回退時使用。
 
    ```sh
-   product_cli "$next_config" status
-   product_cli "$next_config" build-images
-   product_cli "$next_config" start-inference
-   product_cli "$next_config" start-release
-   product_cli "$next_config" prepare-gateway
-   product_cli "$next_config" activate-gateway
+   product_cli "$volume_source" "$volume_config" doctor
+   product_cli "$volume_source" "$volume_config" prepare-query
+   product_cli "$volume_source" "$volume_config" build-images
+   product_cli "$volume_source" "$volume_config" start-inference
+   product_cli "$volume_source" "$volume_config" start-release
+   product_cli "$volume_source" "$volume_config" prepare-gateway
+   product_cli "$volume_source" "$volume_config" activate-gateway
+   product_cli "$volume_source" "$volume_config" status
    ```
 
-   確認私有網站的啟用診斷和實際搜尋都正常。步驟 3 若停用了 native 公開入口，
-   接著[重啟公開入口、恢復 HTTPS 並驗收](#restore-native-public-entry)，再結束窗口。
+   確認私有網站搜尋正常。若步驟 2 停用了 native 公開入口，而且目標版本仍使用它，
+   [重啟公開入口、恢復 HTTPS 並驗收](#restore-native-public-entry)。
+
+### 驗收模型 volume
+
+以 Docker Compose project 的封存紀錄辨識容器，檢查三個推論容器、filtered embedding
+與 catalog Ollama 的模型掛載。兩個 Ollama 推論容器使用
+`cache/models/api`、reranker 使用 `cache/models/reranker`，兩個 embedding
+容器使用 `cache/models/embedding`。實際掛載的 `RW` 必須是 `false`，
+宣告的 `ReadOnly` 必須是 `true`。將下列三個 slot 變數設為剛才記下的目錄名。
+
+```sh
+model_volume=$(jq -er '.model_volume' "$volume_config")
+docker volume inspect "$model_volume" --format '{{json .Labels}}'
+for project in "depositar-ai-$inference_slot" "depositar-ai-$release_slot" "depositar-ai-catalog-$catalog_slot"; do
+  for id in $(docker ps --filter "label=com.docker.compose.project=$project" --quiet); do
+    docker inspect "$id" | jq -c --arg volume "$model_volume" '
+      .[] | {
+        service: .Config.Labels["com.docker.compose.service"],
+        actual: [.Mounts[] | select(.Name == $volume) | {Name, Destination, RW}],
+        declared: [.HostConfig.Mounts[]? | select(.Source == $volume) |
+          {Target, ReadOnly, Subpath: .VolumeOptions.Subpath}]
+      }'
+  done
+done
+```
+
+在同一台主機上開一個終端，另外取樣原 NFS 模型目錄。只記錄 UTC 時間、耗時和
+`ls` 的 exit status，模型檔名不寫入量測紀錄。
+
+```sh
+nfs_manifests=$(jq -er '.api_model_root + "/manifests"' "$product_config")
+nfs_log=$(mktemp)
+(
+  until_time=$((SECONDS + 1800))
+  while (( SECONDS < until_time )); do
+    started=$(date +%s%3N)
+    timeout -k 1s 25s ls -U -- "$nfs_manifests" >/dev/null 2>&1
+    result=$?
+    printf '%s %s %s\n' "$(date -u +%FT%TZ)" "$(( $(date +%s%3N) - started ))" "$result"
+    sleep 1
+  done
+) > "$nfs_log"
+```
+
+同時從正常的網站入口登入，在搜尋頁的瀏覽器主控台貼上以下程式。每 20 秒送出一次
+獨立搜尋，連續 30 分鐘，記錄 90 筆回應的時間和狀態。先在頁面確認範例查詢
+「尋找公開的降雨資料集」會回傳搜尋結果。
+
+```js
+(async () => {
+  async function request(path, method, body, token) {
+    const response = await fetch(path, {
+      method,
+      headers: {
+        ...(body === undefined ? {} : {"Content-Type": "application/json"}),
+        ...(token ? {Authorization: `Bearer ${token}`} : {}),
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(135000),
+    });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return response.json();
+  }
+  async function sample() {
+    const started = performance.now();
+    const at = new Date().toISOString();
+    let token;
+    let status = "failed";
+    try {
+      ({token} = await request("/api/session", "POST", {}));
+      const {result} = await request("/api/turn", "POST", {
+        query: "尋找公開的降雨資料集", version: 0, top_k: 3,
+      }, token);
+      if (result?.status === "ok" && result.search?.status === "ok" &&
+          result.search?.rerank_status === "applied" && result.search?.cards?.length) {
+        status = "ok";
+      }
+    } catch {
+      status = "failed";
+    } finally {
+      if (token) await request("/api/session", "DELETE", undefined, token).catch(() => {});
+    }
+    const row = {at, status, ms: Math.round(performance.now() - started)};
+    console.log(row);
+    return row;
+  }
+  const rows = await Promise.all(Array.from({length: 90}, (_, index) =>
+    new Promise(resolve => setTimeout(() => resolve(sample()), index * 20000))
+  ));
+  console.table(rows);
+  console.log({searches: rows.length, failures: rows.filter(row => row.status !== "ok").length});
+})();
+```
+
+保持分頁開啟。通過條件是 90 筆搜尋皆成功，且可用 UTC 時間對照 NFS 延遲尖峰。
+如果量測期間未出現 NFS 延遲，保留結果並再量測一輪來驗證延遲期間的行為。
+
+### 回退至 NFS 模型
+
+1. 用新 checkout、新設定和新 slot 名稱重做停機順序。若已有未完成收據，先依
+   [切換中斷時](#gateway-switch-interruption)處理。停止後執行回退命令，回退只核對
+   原 NFS 來源和原 state。若原設定已有相同的 `model_digests`，省略 marker 回退。
+   若啟用了 native 公開入口，先[停用入口並解除共用網路](#stop-native-public-entry)。
+
+   ```sh
+   product_cli "$volume_source" "$volume_config" stop-gateway
+   product_cli "$volume_source" "$volume_config" stop-release --release "$release_slot"
+   product_cli "$volume_source" "$volume_config" stop-inference --inference "$inference_slot"
+   product_cli "$volume_source" "$product_config" migrate-model-state --rollback
+   ```
+
+2. 從原 checkout 恢復原 catalog 候選及查詢權限。續跑 `build-vectors` 的條件和
+   切換時相同。等候候選指回原 catalog 後，用新 checkout 停止已閒置的 volume
+   catalog slot，保留其索引與 volume。此處 `catalog_slot` 是新版本的 slot。
+   若新 slot 從未啟動，省略停止命令。
+
+   ```sh
+   product_cli "$previous_source" "$product_config" stage-catalog --snapshot "$catalog_snapshot"
+   product_cli "$previous_source" "$product_config" prepare-query
+   product_cli "$volume_source" "$product_config" stop-catalog --catalog "$catalog_slot"
+   ```
+
+3. 用原 checkout 和原設定重新啟動，並從正常網站入口實際送出搜尋。
+
+   ```sh
+   product_cli "$previous_source" "$product_config" build-images
+   product_cli "$previous_source" "$product_config" start-inference
+   product_cli "$previous_source" "$product_config" start-release
+   product_cli "$previous_source" "$product_config" prepare-gateway
+   product_cli "$previous_source" "$product_config" activate-gateway
+   ```
+
+   若回退的原設定使用 native 公開入口，
+   [重啟公開入口、恢復 HTTPS 並驗收](#restore-native-public-entry)。
 
 ## 首次啟用私有網站
 
@@ -224,6 +358,8 @@ catalog 版本；它不略過相容性或收據檢查。
 `prepare-query`、`start-release`、`prepare-gateway` 與 `activate-gateway` 仍可用於
 診斷及明確的分段操作，參數與前置條件見
 [產品 CLI 參考](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PRODUCT_LIFECYCLE.md)。
+
+<a id="release-upgrade-and-rollback"></a>
 
 ## 更新到新版本與回退
 
