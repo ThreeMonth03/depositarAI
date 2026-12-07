@@ -511,17 +511,18 @@ function ResultCard({
   const [expanded, setExpanded] = useState(false);
   const Title = level === 4 ? "h4" : "h3";
   const url = safeDatasetUrl(card.url);
+  const title = card.title.trim();
   const collapsible = card.snippet.length > 120;
   return (
     <article className="result-card" id={id}>
       <Title className="card-title">
         {url ? (
           <a href={url} target="_blank" rel="noopener noreferrer">
-            {card.title}
+            {title || "查看資料集"}
             <span aria-hidden="true">↗</span>
           </a>
         ) : (
-          card.title
+          title || "未命名資料集"
         )}
       </Title>
       <div className="card-byline">

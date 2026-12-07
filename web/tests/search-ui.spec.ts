@@ -180,6 +180,76 @@ async function verifyResultBrand(page: Page, logoPath: string) {
   await page.mouse.move(0, 0);
 }
 
+test("the first clarification lets users choose a result limit and retry it", async ({
+  page,
+}) => {
+  await page.setViewportSize(viewports.mobile);
+  const turns: { query: string; top_k: number }[] = [];
+  await page.route("**/api/turn", (route) => {
+    const { query, top_k } = route.request().postDataJSON();
+    turns.push({ query, top_k });
+    return turns.length === 2
+      ? route.fulfill({
+          status: 503,
+          json: { error: { code: "upstream_unavailable" } },
+        })
+      : route.continue();
+  });
+  await page.goto("/");
+  await expect(page.getByLabel("結果數")).toHaveCount(0);
+  await search(page, "只要附近的資料");
+  await expect(page.locator(".clarification")).toContainText(
+    "新條件尚未套用。",
+  );
+  await expect(page.locator(".results")).toHaveCount(0);
+
+  const limit = page.locator(".composer").getByLabel("結果數");
+  await expect(limit).toHaveValue("10");
+  await verifyLayout(page, viewports.mobile.width);
+  await limit.selectOption("20");
+  await search(page, "颱風路徑");
+  const alert = page.getByRole("alert");
+  await expect(alert).toContainText("搜尋服務暫時無法使用");
+  expect(turns).toEqual([
+    { query: "只要附近的資料", top_k: 10 },
+    { query: "颱風路徑", top_k: 20 },
+  ]);
+
+  await limit.selectOption("5");
+  await alert.getByRole("button", { name: "重試這次搜尋" }).click();
+  await expect(page.locator(".results")).toBeVisible();
+  expect(turns).toHaveLength(3);
+  expect(turns[2]).toEqual(turns[1]);
+  await expect(page.getByLabel("結果數")).toHaveValue("5");
+});
+
+test("a whitespace-only dataset title has a visible, named link", async ({
+  page,
+}) => {
+  await page.route("**/api/turn", async (route) => {
+    const response = await route.fetch();
+    const reply: Reply = await response.json();
+    reply.result.search!.cards[0].title = " \t\u3000 ";
+    await route.fulfill({ response, json: reply });
+  });
+  await page.goto("/");
+  await search(page, "颱風路徑");
+  const card = page.locator(".result-card").first();
+  await expect(card).toBeVisible();
+  const { violations } = await new AxeBuilder({ page })
+    .include(".results")
+    .withRules(["link-name", "color-contrast"])
+    .analyze();
+  expect(violations.map(({ id }) => id)).toEqual([]);
+  const link = card.getByRole("link", { name: "查看資料集", exact: true });
+  await expect(link).toBeVisible();
+  await expect(link).toContainText("查看資料集");
+  await expect(link).toHaveAttribute(
+    "href",
+    /^https:\/\/data\.depositar\.io\/dataset\//,
+  );
+});
+
 for (const [device, viewport] of Object.entries(viewports)) {
   for (const scheme of schemes) {
     test(`search UI preview and contrast: ${device} ${scheme}`, async ({

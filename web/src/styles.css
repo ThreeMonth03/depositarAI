@@ -14,7 +14,6 @@
   --space-6: 1.5rem;
   --space-8: 2rem;
   --space-10: 2.5rem;
-  --space-12: 3rem;
   --text-xs: 0.75rem;
   --text-sm: 0.875rem;
   --text-base: 1rem;
@@ -649,6 +648,12 @@ button:disabled {
 
 .result-options {
   margin-inline-start: auto;
+}
+
+.composer .result-limit {
+  min-height: var(--target);
+  color: var(--muted);
+  font-size: var(--text-sm);
 }
 
 .result-limit select {

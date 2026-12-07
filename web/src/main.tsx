@@ -361,6 +361,7 @@ function SearchApp() {
                     maxLength={512}
                     disabled={composerDisabled}
                   />
+                  {hasConversation && !latestResultId && resultLimit}
                   <ComposerPrimitive.Send
                     disabled={composerDisabled}
                     aria-label="送出搜尋"
