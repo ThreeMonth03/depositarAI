@@ -47,6 +47,7 @@ from .contract import (
     TurnPlan,
     TurnResponse,
     cross_field_alternatives,
+    format_replacement,
     restates_alternative,
     stated_formats,
     stated_format_mode,
@@ -439,16 +440,20 @@ def _time_question(text, state, calendar=None):
     return (added, "unsupported_condition") if added else None
 
 
-def _condition_question(request, calendar):
+def _condition_question(request, calendar, *, explicit_edit):
     asked = _time_question(request.query, request.state, calendar)
     if asked is not None:
         return asked
     pending = request.pending
     if _unresolved_alternatives(request):
         return MESSAGES["condition_alternatives"], "unsupported_condition"
-    if pending and (
-        short_non_date_reply(request.query)
-        or _AFFIRMATIVE.fullmatch(request.query)
+    if (
+        not explicit_edit
+        and pending
+        and (
+            short_non_date_reply(request.query)
+            or _AFFIRMATIVE.fullmatch(request.query)
+        )
     ):
         # A format or acknowledgement cannot settle a pending time question.
         return _time_question(pending, request.state)
@@ -463,7 +468,7 @@ def _unresolved_alternatives(request):
     )
 
 
-def _planning_inputs(request, calendar, found, response):
+def _planning_inputs(request, calendar, found, response, *, explicit_edit):
     """Keep the guards before planning and the planner input together."""
     if found.result_contents:
         # No search can read one shown file; ask for the kind of data
@@ -473,7 +478,7 @@ def _planning_inputs(request, calendar, found, response):
             MESSAGES["result_contents"],
             reason="unsupported_condition",
         )
-    asked = _condition_question(request, calendar)
+    asked = _condition_question(request, calendar, explicit_edit=explicit_edit)
     if asked is not None:
         return response("clarification_required", asked[0], reason=asked[1])
     if has_bare_recent(request.query):
@@ -928,6 +933,29 @@ def _resumable(request):
     return request
 
 
+def _explicit_refinement(request):
+    """Use closed edit wording once a search topic has been committed."""
+    if not request.state.topic:
+        return None
+    time_op, formats = "keep", "keep"
+    if cues.clears_time(request.query):
+        time_op = "clear"
+    elif request.pending and added_time_question(
+        request.pending, request.state
+    ):
+        formats = format_replacement(request.query) or "keep"
+    if time_op == formats == "keep":
+        return None
+    return TurnPlan(
+        action="refine",
+        topic=None,
+        time_op=time_op,
+        time=None,
+        formats=formats,
+        reason="none",
+    )
+
+
 def _check_time(plan, request, inputs, confirmed, response):
     if confirmed:
         return _with_confirmed_time(plan, confirmed), []
@@ -1010,11 +1038,15 @@ async def _plan(request, request_id, call, response, translate, deadline):
         scoped = await _scope_response(request, call, response)
         if scoped is not None:
             return scoped
-    inputs = _planning_inputs(request, calendar, found, response)
+    plan = None if waived else _explicit_refinement(request)
+    inputs = _planning_inputs(
+        request, calendar, found, response, explicit_edit=plan is not None
+    )
     if isinstance(inputs, TurnResponse):
         return inputs
-    output = await _planner_output(inputs[0], request_id, call, deadline)
-    plan = _model_plan(output, request, request_id, waived, response)
+    if plan is None:
+        output = await _planner_output(inputs[0], request_id, call, deadline)
+        plan = _model_plan(output, request, request_id, waived, response)
     sources = _format_sources(
         original, inputs[0], answered=confirmed is not None or waived
     )

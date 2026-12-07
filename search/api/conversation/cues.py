@@ -197,6 +197,15 @@ _WAIVER_CLAUSE = re.compile(
 # Bounds the closed grammar's backtracking; a waiver is a short reply.
 MAX_WAIVER_CHARS = 64
 
+_CLEAR_TIME = re.compile(
+    r"(?:請\s*|请\s*)?(?:取消|移除|清除|去掉|不限|不限制)\s*"
+    r"(?:時間|时间|年份|日期|期間|期间)(?:\s*(?:範圍|范围|條件|条件|限制))?"
+    r"|(?:時間|时间|年份|日期|期間|期间)\s*(?:不限|不限制)"
+    r"|(?:please\s+)?(?:remove|clear|drop)\s+(?:the\s+)?"
+    r"(?:time|date|year)\s+(?:limit|range|filter|restriction)",
+    re.IGNORECASE,
+)
+
 
 @dataclass(frozen=True)
 class Cues:
@@ -238,6 +247,11 @@ def waives_time(reply):
     return bool(clauses) and all(
         _WAIVER_CLAUSE.fullmatch(clause) for clause in clauses
     )
+
+
+def clears_time(query):
+    """Recognize a whole request to remove the committed time filter."""
+    return bool(_CLEAR_TIME.fullmatch(query.rstrip(" .!?。")))
 
 
 def excluded_places(text):

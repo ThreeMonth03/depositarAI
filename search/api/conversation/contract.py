@@ -313,6 +313,16 @@ def cross_field_alternatives(text):
 
 
 _FORMAT_AND = r"\s*(?:和|跟|與|与|及|以及|還有|还有|、|/|,|&|\band\b)?\s*"
+_FORMAT_ITEM = rf"(?:{_FORMAT_WORD.pattern})(?:\s*(?:格式|[檔档](?:案)?))?"
+_FORMAT_CHOICE = rf"\s*(?:{_OR.pattern})\s*"
+_REPLACE_FORMATS = re.compile(
+    r"(?:格式\s*)?(?:改成|改[為为]|換成|换成)\s*(?:只要\s*)?"
+    rf"(?:(?P<all>{_FORMAT_ITEM}(?:{_FORMAT_AND}{_FORMAT_ITEM})+)\s*都要"
+    rf"|{_FORMAT_ITEM}(?:{_FORMAT_CHOICE}{_FORMAT_ITEM})+"
+    r"(?:\s*(?:任一(?:即可|就好)?|都可(?:以)?))?"
+    rf"|{_FORMAT_ITEM})",
+    re.IGNORECASE,
+)
 # Wording that requires each listed format: 要有 CSV 也要有 PDF, CSV 和 PDF
 # 都要, 同時有 CSV 和 PDF, both CSV and PDF. Naming formats is not enough.
 _ALL_FORMATS = re.compile(
@@ -335,6 +345,22 @@ def required_together(text):
         name.upper()
         for match in _ALL_FORMATS.finditer(text)
         for name in re.findall(_FORMAT_NAME, match[0], re.IGNORECASE)
+    )
+
+
+def format_replacement(query):
+    """Read a whole, explicit format replacement with an unambiguous mode."""
+    match = _REPLACE_FORMATS.fullmatch(query.rstrip(" .!?。"))
+    if match is None:
+        return None
+    values = sorted(stated_formats(match[0]))
+    if not 1 <= len(values) <= MAX_FORMAT_VALUES:
+        return None
+    return FormatEdit(
+        include=IncludeEdit(
+            mode="all" if match["all"] else "any", values=values
+        ),
+        exclude="keep",
     )
 
 
