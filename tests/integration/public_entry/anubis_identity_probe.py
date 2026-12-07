@@ -207,6 +207,24 @@ def _reject_unverified_challenge():
         assert GUEST_NAME not in _response_cookies(response)
 
 
+def _native_trace_denied():
+    cookie = _native_cookie("client-a")
+    with _request("GET", "/api/access", cookie=cookie) as response:
+        assert response.status == 200, response.status
+        access = json.load(response)
+        assert access["principal"]["kind"] == "guest"
+        policy = access["trace_policy"]
+        assert policy["available"] is False
+    with _request(
+        "POST",
+        "/api/session",
+        cookie=cookie,
+        payload={"capture": True, "notice_version": policy["notice_version"]},
+    ) as response:
+        assert response.status == 503, response.status
+        assert json.load(response)["error"]["code"] == "capture_unavailable"
+
+
 def _native_connection(cookie, idle_seconds):
     start = time.monotonic()
     time.sleep(idle_seconds)
@@ -323,6 +341,8 @@ if __name__ == "__main__":
         print("cookie and binding passed")
     elif sys.argv[1] == "native":
         _native_turn(sys.argv[2], sys.argv[3], int(sys.argv[4]))
+    elif sys.argv[1] == "native-trace-denied":
+        _native_trace_denied()
     elif sys.argv[1] == "mtls-keepalive":
         _mtls_keepalive()
     elif sys.argv[1] == "isolated":

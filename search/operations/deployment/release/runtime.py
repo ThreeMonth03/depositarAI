@@ -21,7 +21,8 @@ from search.operations.deployment import (
     session_store,
     source_bundle,
 )
-from search.operations.shared import private_io
+from search.operations.deployment.gpu.contract import TraceBindProof
+from search.operations.shared import native_traces, private_io
 
 
 SERVICES = frozenset({"web", "conversation-api", "filtered-embedding"})
@@ -49,6 +50,20 @@ RESOURCE_PROFILES = {
     "filtered-embedding": (8, 8 * 1024**3, 96),
 }
 EMPTY = (None, [])
+
+
+def trace_bind_proofs(compose, runtime_proof):
+    """Use the verified release plan and its corresponding runtime identity."""
+    directory = compose["x-depositar-plan"].get(native_traces.FIELD)
+    if runtime_proof is None or directory is None:
+        return ()
+    return (
+        TraceBindProof(
+            runtime_proof["container_ids"]["web"],
+            compose["services"]["web"]["image"],
+            directory,
+        ),
+    )
 
 
 class ReleaseRuntimeError(ValueError):
@@ -137,6 +152,45 @@ def _service_limits(api, web, embedding):
             raise ReleaseRuntimeError("release_runtime_health_plan_invalid")
 
 
+def _trace_input_path(value):
+    if type(value) is not str or "\x00" in value:
+        raise ReleaseRuntimeError("release_runtime_mount_plan_invalid")
+    path = PurePosixPath(value)
+    if not path.is_absolute() or ".." in path.parts or str(path) != value:
+        raise ReleaseRuntimeError("release_runtime_mount_plan_invalid")
+    return path
+
+
+def _trace_plan(compose, state_root, environment, volumes):
+    plan = compose["x-depositar-plan"]
+    if native_traces.FIELD not in plan:
+        return
+    if state_root is None:
+        raise ReleaseRuntimeError("release_runtime_service_plan_invalid")
+    inputs = plan.get(native_traces.INPUTS, [])
+    if type(inputs) is not list or len(inputs) > 32:
+        raise ReleaseRuntimeError("release_runtime_mount_plan_invalid")
+    # Include any additional BFF bind sources already added by its profile.
+    protected = (
+        state_root,
+        *(_trace_input_path(path) for path in inputs),
+        *(client_lease._path(mount["source"]) for mount in volumes),
+    )
+    public = plan.get("native_public")
+    if public is not None:
+        protected += (_trace_input_path(public["tls_directory"]),)
+    directory = plan[native_traces.FIELD]
+    try:
+        native_traces.require_separate(
+            native_traces.source_path(directory), protected
+        )
+        native_traces.configure(directory, environment, volumes)
+    except ValueError:
+        raise ReleaseRuntimeError(
+            "release_runtime_mount_plan_invalid"
+        ) from None
+
+
 def _web_plan(compose, lease, web, api):
     project = compose["name"]
     networks = {"website": {"aliases": [project + "-web"]}}
@@ -151,6 +205,7 @@ def _web_plan(compose, lease, web, api):
         if mount["target"] == "/run/secrets/api_key"
     )
     volumes = [api_key]
+    state_root = None
     if session_store.enabled(compose):
         networks["sessions"] = {}
         environment.update(session_store.web_environment())
@@ -159,6 +214,7 @@ def _web_plan(compose, lease, web, api):
     composition.native_public_web(
         compose["x-depositar-plan"].get("native_public"), environment, volumes
     )
+    _trace_plan(compose, state_root, environment, volumes)
     source = web["labels"].get("io.depositar.ai.source.sha256")
     if (
         type(source) is not str
@@ -355,7 +411,7 @@ def _mounts(row, service):
         raise ReleaseRuntimeError("release_runtime_mounts_changed")
     binds, temporary = [], []
     for mount in mounts:
-        if type(mount) is not dict:
+        if type(mount) is not dict or type(mount.get("RW")) is not bool:
             raise ReleaseRuntimeError("release_runtime_mounts_changed")
         if mount.get("Type") == "tmpfs":
             if mount.get("RW") is not True:
@@ -371,7 +427,12 @@ def _mounts(row, service):
                 )
             )
     expected = [
-        (mount["type"], mount["source"], mount["target"], False)
+        (
+            mount["type"],
+            mount["source"],
+            mount["target"],
+            not mount["read_only"],
+        )
         for mount in service["volumes"]
     ]
     if (
@@ -410,6 +471,10 @@ def _image_and_command(role, service, image, row, revision):
     ):
         raise ReleaseRuntimeError("release_runtime_command_changed")
     environment = _environment(built.get("Env"))
+    if role == "web" and any(
+        key.startswith("WEB_TRACE_") for key in environment
+    ):
+        raise ReleaseRuntimeError("release_runtime_image_contract_changed")
     if (
         role != "filtered-embedding"
         and environment.get("SOURCE_REVISION") != revision

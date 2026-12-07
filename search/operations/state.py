@@ -23,7 +23,7 @@ from search.operations.model_integrity import (
     admitted_cache,
     verify_model_digests,
 )
-from search.operations.shared import private_io
+from search.operations.shared import native_traces, private_io
 from search.serialization import strict_json
 
 
@@ -170,10 +170,11 @@ def _marker_record(version, digest):
 
 def _identity(config):
     identity = config.to_dict()
-    # Freshness policy and the release-sealed public route can change
-    # without relabelling GPU or storage ownership.
+    # Freshness and release-specific website policies can change independently
+    # of GPU and storage ownership.
     identity.pop("cache_ttl_seconds")
     identity.pop("native_public_entry", None)
+    identity.pop(native_traces.FIELD, None)
     if config.model_digests is not None:
         for role in config.model_roots():
             del identity[f"{role}_model_root"]

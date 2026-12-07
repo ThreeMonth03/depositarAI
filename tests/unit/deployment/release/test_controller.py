@@ -397,7 +397,9 @@ class PrivateReleaseTests(unittest.TestCase):
         routed = SimpleNamespace(
             catalog=SimpleNamespace(
                 context=peer_context, authority=peer_authority
-            )
+            ),
+            compose=self.values["compose"],
+            release_proof=self.proof,
         )
         hosts, checks = [], []
 
@@ -482,7 +484,9 @@ class PrivateReleaseTests(unittest.TestCase):
         peer = SimpleNamespace(
             catalog=SimpleNamespace(
                 context=peer_context, authority=peer_authority
-            )
+            ),
+            compose=self.values["compose"],
+            release_proof=self.proof,
         )
 
         def query(context, *, observe_runtime, deadline):
@@ -543,7 +547,11 @@ class PrivateReleaseTests(unittest.TestCase):
                 locks.remove(key)
 
         def load(*args, catalogs, **kwargs):
-            return SimpleNamespace(catalog=catalogs(a.authority))
+            return SimpleNamespace(
+                catalog=catalogs(a.authority),
+                compose=self.values["compose"],
+                release_proof=self.proof,
+            )
 
         def catalog(_config, stack, _docker, _own, _lease):
             stack.enter_context(release.execution.operation_lock(a.context))

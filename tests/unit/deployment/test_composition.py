@@ -108,6 +108,52 @@ class CompositionTests(unittest.TestCase):
             "docker-volume", self.config.to_dict()["catalog_storage"]
         )
 
+    def test_trace_plan_seals_public_entry_inputs(self):
+        paths = (
+            Path("/private/entry/settings.json"),
+            Path("/private/entry/keys/edge"),
+            Path("/private/entry/state"),
+        )
+        config = replace(
+            self.config,
+            trace_directory=Path("/private/traces"),
+            trace_protected_inputs=paths,
+        )
+        plan = self.render(config=config)["release"]["x-depositar-plan"]
+        self.assertEqual(plan["trace_protected_inputs"], list(map(str, paths)))
+        with self.assertRaisesRegex(ValueError, "trace_directory_overlaps"):
+            self.render(
+                config=replace(config, trace_directory=Path("/private/entry"))
+            )
+
+    def test_trace_opt_in_changes_only_native_web_mount_and_environment(self):
+        directory = Path("/srv/private/search-traces")
+        config = replace(self.config, trace_directory=directory)
+        default = self.render()
+        enabled = self.render(config=config)
+        self.assertEqual(
+            str(directory),
+            enabled["release"]["x-depositar-plan"].pop("trace_directory"),
+        )
+        web = enabled["release"]["services"]["web"]
+        target = "/run/depositar/traces"
+        self.assertEqual(web["environment"].pop("WEB_TRACE_ROOT"), target)
+        self.assertEqual(
+            web["volumes"].pop(),
+            {
+                "type": "bind",
+                "source": str(directory),
+                "target": target,
+                "read_only": False,
+                "bind": {"create_host_path": False},
+            },
+        )
+        self.assertEqual(enabled, default)
+        self.assertEqual(
+            self.render(config=config, shared_sessions=False),
+            self.render(shared_sessions=False),
+        )
+
     def test_product_schema_and_catalog_storage_pairing_is_closed(self):
         for schema in (True, False, 1, 1.0, 2.0, "1", "2", None, 0, -1, 3):
             with (

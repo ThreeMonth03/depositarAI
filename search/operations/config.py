@@ -14,6 +14,8 @@ from pathlib import Path
 import re
 import stat
 
+from search.operations.shared import native_traces
+
 
 ROOT = Path(__file__).resolve().parents[2]
 MAX_CONFIG_BYTES = 16 * 1024
@@ -107,6 +109,8 @@ class ProductConfig:
     catalog_storage: str = "docker-volume"
     model_digests: ModelDigests | None = None
     native_public_entry: NativePublicEntry | None = None
+    trace_directory: Path | None = None
+    trace_protected_inputs: tuple[Path, ...] = ()
 
     def model_roots(self) -> dict[str, Path]:
         return {
@@ -141,6 +145,8 @@ class ProductConfig:
             value["native_public_entry"] = str(
                 self.native_public_entry.config_file
             )
+        if self.trace_directory is not None:
+            value[native_traces.FIELD] = str(self.trace_directory)
         return value
 
 
@@ -284,23 +290,46 @@ def _model_digests(value) -> ModelDigests | None:
     return digests
 
 
-def _native_public_entry(raw, *, repo_root, uid):
+def _native_public_entry(value, *, repo_root, uid):
+    if "native_public_entry" not in value:
+        return None, ()
     from search.operations.deployment.public_entry.profile import (
         load_public_entry_config,
     )
 
+    raw = value["native_public_entry"]
     if type(raw) is not str or not Path(raw).is_absolute():
         raise ValueError("product_native_public_entry_invalid")
-    profile = load_public_entry_config(Path(raw), repo_root=repo_root, uid=uid)
+    path = Path(raw)
+    profile = load_public_entry_config(path, repo_root=repo_root, uid=uid)
     if profile.native_gateway_subnet is None:
         raise ValueError("product_native_public_entry_required")
-    return NativePublicEntry(
-        Path(raw),
+    entry = NativePublicEntry(
+        path,
         profile.native_gateway_subnet,
         profile.public_origin,
         profile.edge_secret_file,
         profile.native_gateway_tls,
     )
+    return entry, profile.input_paths(path)
+
+
+def _trace_options(
+    value, roots, protected, *, config_path, repo_root, home, uid
+):
+    if native_traces.FIELD not in value:
+        return None, ()
+    raw = value[native_traces.FIELD]
+    native_traces.source_path(raw)
+    path = _root_path(raw, repo_root=repo_root, home=home)
+    if config_path is not None:
+        protected = (Path(os.path.normpath(config_path)), *protected)
+    native_traces.require_separate(path, (*roots, *protected))
+    try:
+        _directory(path, uid, private=True)
+    except OSError:
+        raise ValueError("release_trace_directory_unavailable") from None
+    return path, protected
 
 
 def validate_config(
@@ -310,6 +339,7 @@ def validate_config(
     home: Path | None = None,
     uid: int | None = None,
     inspect_models: bool = True,
+    config_path: Path | None = None,
 ) -> ProductConfig:
     """Validate a parsed object and existing roots without changing them."""
     home = Path.home() if home is None else Path(home)
@@ -318,7 +348,8 @@ def validate_config(
     if type(value) is not dict:
         raise ValueError("product_config_fields")
     schema = value.get("schema_version")
-    if set(value) - {"model_digests", "native_public_entry"} != CONFIG_KEYS:
+    optional = {"model_digests", "native_public_entry", native_traces.FIELD}
+    if set(value) - optional != CONFIG_KEYS:
         raise ValueError("product_config_fields")
     if type(schema) is not int or schema != 2:
         raise ValueError("product_config_schema")
@@ -352,20 +383,28 @@ def validate_config(
         uid=uid,
         inspect_models=inspect_models,
     )
+    entry, entry_inputs = _native_public_entry(
+        value, repo_root=repo_root, uid=uid
+    )
+    trace_directory, trace_inputs = _trace_options(
+        value,
+        roots.values(),
+        entry_inputs,
+        config_path=config_path,
+        repo_root=repo_root,
+        home=home,
+        uid=uid,
+    )
     return ProductConfig(
         schema,
         **roots,
         gpus=gpus,
         cache_ttl_seconds=ttl,
-        native_public_entry=(
-            _native_public_entry(
-                value["native_public_entry"], repo_root=repo_root, uid=uid
-            )
-            if "native_public_entry" in value
-            else None
-        ),
+        native_public_entry=entry,
         catalog_storage=catalog_storage,
         model_digests=_model_digests(value),
+        trace_directory=trace_directory,
+        trace_protected_inputs=trace_inputs,
     )
 
 
@@ -423,6 +462,7 @@ def load_config(
         home=home,
         uid=uid,
         inspect_models=inspect_models,
+        config_path=path,
     )
 
 

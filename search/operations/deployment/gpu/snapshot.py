@@ -6,6 +6,7 @@ import json
 from pathlib import PurePosixPath
 import re
 from search.operations.config import GPUConfig, GPU_UUID
+from search.operations.shared import native_traces
 from . import contract
 
 
@@ -80,6 +81,36 @@ def _cpu_proofs(values, gpu_proofs):
             raise contract.GPUOwnershipError("gpu_ownership_cpu_proof_invalid")
         result[proof.container_id] = proof
         roles.add(proof.role)
+    return result
+
+
+def _trace_binds(values, gpu_proofs, cpu_proofs):
+    if type(values) is not tuple or len(values) > 2:
+        raise contract.GPUOwnershipError(
+            "gpu_ownership_trace_bind_proof_invalid"
+        )
+    result = {}
+    for proof in values:
+        if (
+            type(proof) is not contract.TraceBindProof
+            or type(proof.container_id) is not str
+            or contract.CONTAINER_ID.fullmatch(proof.container_id) is None
+            or type(proof.image_id) is not str
+            or contract.IMAGE_ID.fullmatch(proof.image_id) is None
+            or proof.container_id in result
+            or proof.container_id in gpu_proofs
+            or proof.container_id in cpu_proofs
+        ):
+            raise contract.GPUOwnershipError(
+                "gpu_ownership_trace_bind_proof_invalid"
+            )
+        try:
+            native_traces.source_path(proof.source)
+        except ValueError:
+            raise contract.GPUOwnershipError(
+                "gpu_ownership_trace_bind_proof_invalid"
+            ) from None
+        result[proof.container_id] = proof
     return result
 
 
@@ -189,7 +220,7 @@ def _list(value, *, nullable=True):
     return value
 
 
-def _path(value, *, target=False, tls_targets=()):
+def _path(value, *, target=False, private_targets=()):
     if (
         type(value) is not str
         or not 1 <= len(value) <= 4096
@@ -202,7 +233,7 @@ def _path(value, *, target=False, tls_targets=()):
         raise contract.GPUOwnershipError("gpu_ownership_mount_path_invalid")
     path = PurePosixPath(value)
     private_target = target and (
-        value in tls_targets
+        value in private_targets
         or path == PurePosixPath("/run/opensearch-ca/root-ca.pem")
         or any(
             path == root or root in path.parents
@@ -293,11 +324,11 @@ def _local_volume_names(containers):
     return names
 
 
-def _mounts(row, cpu_proof=None):
+def _mounts(row, cpu_proof=None, trace_source=None):
     host = row["HostConfig"]
     sources, targets = [], set()
     mounts = _list(row.get("Mounts"), nullable=False)
-    tls_targets = _cpu_targets(cpu_proof) if cpu_proof is not None else set()
+    private_targets = _cpu_targets(cpu_proof) if cpu_proof else set()
     bind_targets = [
         m.get("Destination")
         for m in mounts
@@ -305,7 +336,7 @@ def _mounts(row, cpu_proof=None):
     ]
     if cpu_proof is not None and (
         any(type(target) is not str for target in bind_targets)
-        or set(bind_targets) != tls_targets
+        or set(bind_targets) != private_targets
         or any(
             type(m) is not dict
             or m.get("Type") not in {"bind", "tmpfs"}
@@ -315,12 +346,16 @@ def _mounts(row, cpu_proof=None):
         )
     ):
         raise contract.GPUOwnershipError("gpu_ownership_cpu_profile_invalid")
-    _observed_mounts(mounts, tls_targets, sources, targets)
-    _declared_binds(host, mounts, tls_targets)
+    if trace_source is not None:
+        private_targets.add(native_traces.TARGET)
+    _observed_mounts(mounts, private_targets, sources, targets, trace_source)
+    if trace_source is not None and native_traces.TARGET not in targets:
+        raise contract.GPUOwnershipError("gpu_ownership_host_access_mount")
+    _declared_binds(host, mounts, private_targets)
     return tuple(sources)
 
 
-def _container(row, cpu_proof=None):
+def _container(row, cpu_proof=None, trace_bind=None):
     (identifier, image) = _container_identity(row, cpu_proof)
     host = _host_state(row)
     _container_capabilities(host, cpu_proof)
@@ -351,7 +386,28 @@ def _container(row, cpu_proof=None):
         "NVIDIA_VISIBLE_DEVICES": "void"
     }:
         raise contract.GPUOwnershipError("gpu_ownership_cpu_profile_invalid")
-    return identifier, image, frozenset(exposed), _mounts(row, cpu_proof)
+    trace_source = _authorized_trace_source(row, trace_bind, exposed, visible)
+    return (
+        identifier,
+        image,
+        frozenset(exposed),
+        _mounts(row, cpu_proof, trace_source),
+    )
+
+
+def _authorized_trace_source(row, proof, exposed, visible):
+    if proof is None:
+        return None
+    if (
+        (row["Id"], row["Image"]) != (proof.container_id, proof.image_id)
+        or exposed
+        or visible != "void"
+        or row["HostConfig"]["Runtime"] != "runc"
+    ):
+        raise contract.GPUOwnershipError(
+            "gpu_ownership_sealed_identity_changed"
+        )
+    return proof.source
 
 
 def _containers(
@@ -361,6 +417,7 @@ def _containers(
     verified_bind_sources,
     verified_local_volumes=(),
     cpu_proofs=None,
+    trace_binds=None,
 ):
     if (
         type(containers) is not list
@@ -373,11 +430,14 @@ def _containers(
         )
     volumes = _volume_proofs(verified_local_volumes)
     cpu_proofs = {} if cpu_proofs is None else cpu_proofs
+    trace_binds = {} if trace_binds is None else trace_binds
     observed_volumes = set()
     result = {}
     for row in containers:
-        cpu = cpu_proofs.get(row.get("Id")) if type(row) is dict else None
-        identifier, image, exposed, sources = _container(row, cpu)
+        row_id = row.get("Id") if type(row) is dict else None
+        identifier, image, exposed, sources = _container(
+            row, cpu_proofs.get(row_id), trace_binds.get(row_id)
+        )
         if identifier in result:
             raise contract.GPUOwnershipError(
                 "gpu_ownership_container_duplicate"
@@ -396,6 +456,10 @@ def _containers(
     if not set(cpu_proofs) <= set(result):
         raise contract.GPUOwnershipError(
             "gpu_ownership_sealed_cpu_container_missing"
+        )
+    if not set(trace_binds) <= set(result):
+        raise contract.GPUOwnershipError(
+            "gpu_ownership_sealed_container_missing"
         )
     if observed_volumes != set(volumes):
         raise contract.GPUOwnershipError(
@@ -439,6 +503,7 @@ def validate_gpu_ownership(
     container_pids: dict[str, str],
     allowed: tuple[contract.GPUContainerProof, ...] = (),
     cpu_proofs: tuple[contract.CPUContainerProof, ...] = (),
+    trace_binds: tuple[contract.TraceBindProof, ...] = (),
     verified_bind_sources: frozenset[str] = frozenset(),
     verified_local_volumes: tuple[contract.LocalVolumeProof, ...] = (),
 ) -> dict:
@@ -458,6 +523,7 @@ def validate_gpu_ownership(
         verified_bind_sources,
         verified_local_volumes,
         cpu_proofs=cpu,
+        trace_binds=_trace_binds(trace_binds, proofs, cpu),
     )
     if type(container_pids) is not dict or set(container_pids) != set(proofs):
         raise contract.GPUOwnershipError("gpu_ownership_pid_evidence_missing")
@@ -504,13 +570,13 @@ def validate_gpu_ownership(
     }
 
 
-def _snapshot(row, cpu_proof=None):
+def _snapshot(row, cpu_proof=None, trace_bind=None):
     """Docker's mount map has no list-order contract; retain every field.
 
     Validate destinations and reject duplicates before ordering. This only
     removes presentation-order noise, not changed access, paths or peers.
     """
-    _container(row, cpu_proof)
+    _container(row, cpu_proof, trace_bind)
     return _projection(row)
 
 
@@ -701,7 +767,15 @@ def _nvidia_environment(row):
     return environment
 
 
-def _observed_mounts(mounts, tls_targets, sources, targets):
+def _run_bind_allowed(mount, target, trace_source):
+    if mount["Type"] != "bind":
+        return False
+    if target == native_traces.TARGET:
+        return mount.get("RW") is True and mount.get("Source") == trace_source
+    return mount.get("RW") is False
+
+
+def _observed_mounts(mounts, private_targets, sources, targets, trace_source):
     for mount in mounts:
         if type(mount) is not dict:
             raise contract.GPUOwnershipError("gpu_ownership_mount_invalid")
@@ -726,12 +800,12 @@ def _observed_mounts(mounts, tls_targets, sources, targets):
                 "gpu_ownership_mount_type_unknown"
             )
         target = _path(
-            mount.get("Destination"), target=True, tls_targets=tls_targets
+            mount.get("Destination"),
+            target=True,
+            private_targets=private_targets,
         )
-        # Container-local /run destinations require a read-only bind from
-        # an independently verified source.
-        if PurePosixPath(target).parts[1] == "run" and (
-            mount["Type"] != "bind" or mount.get("RW") is not False
+        if PurePosixPath(target).parts[1] == "run" and not _run_bind_allowed(
+            mount, target, trace_source
         ):
             raise contract.GPUOwnershipError("gpu_ownership_host_access_mount")
         if target in targets:
@@ -749,7 +823,7 @@ def _observed_mounts(mounts, tls_targets, sources, targets):
             _path(mount.get("Source"))
 
 
-def _declared_binds(host, mounts, tls_targets):
+def _declared_binds(host, mounts, private_targets):
     binds = _list(host.get("Binds"))
     if len(binds) > len(mounts):
         raise contract.GPUOwnershipError(
@@ -763,7 +837,7 @@ def _declared_binds(host, mounts, tls_targets):
             raise contract.GPUOwnershipError("gpu_ownership_mount_invalid")
         source, target = (
             pieces[0],
-            _path(pieces[1], target=True, tls_targets=tls_targets),
+            _path(pieces[1], target=True, private_targets=private_targets),
         )
         is_bind = source.startswith("/")
         if is_bind:

@@ -509,7 +509,7 @@ class GatewayActivationTests(unittest.TestCase):
             ),
             (activation.release, "_sealed_inference", lambda proof: None),
             (activation.inference, "_gpu", None),
-            (activation.inference_runtime, "ownership_proofs", []),
+            (activation.release.inference_runtime, "ownership_proofs", []),
         )
         for owner, name, value in patches:
             mock.patch.object(owner, name, return_value=value).start()
@@ -542,6 +542,9 @@ class GatewayActivationTests(unittest.TestCase):
                 self.lease = None
                 self.last = None
                 self.routed = bool(kwargs)
+
+            def verify_gpu_ownership(self, config, runner):
+                pass
 
             def observe(self, *args, **kwargs):
                 fixture.events.append(

@@ -62,6 +62,7 @@ class PublicEntryRuntimeFixture(unittest.TestCase):
     antibot = False
     counter_observer = False
     challenge_lifetime = "24h"
+    web_environment = {}
 
     @classmethod
     def command(cls, argv, *, timeout=30, check=True):
@@ -382,6 +383,7 @@ class PublicEntryRuntimeFixture(unittest.TestCase):
                 "WEB_ORIGIN": ORIGIN,
                 "WEB_UPSTREAM": "http://conversation-api:8000",
                 "WEB_EDGE_SECRET_FILE": "/run/secrets/edge-key",
+                **cls.web_environment,
             },
             "volumes": [
                 *mounts,
@@ -1194,6 +1196,35 @@ class PublicEntryConcurrencyTests(PublicEntryRuntimeFixture):
         time.sleep(1)
         self.assertEqual(self.probe("session", "bob")["status"], 200)
         self.assertEqual(self.calls(), calls)
+
+
+class PublicEntryTracePolicyTests(PublicEntryRuntimeFixture):
+    mixed = True
+    web_environment = {"WEB_TRACE_ROOT": "/tmp/public-trace-fixture"}
+
+    def test_configured_trace_is_unavailable_through_the_public_gateway(self):
+        for account in ("trace-guest", "trace-user"):
+            with self.subTest(account=account):
+                if account == "trace-user":
+                    self.assertEqual(
+                        self.probe("login", account)["status"], 200
+                    )
+                access = self.probe("access", account)
+                self.assertEqual(access["status"], 200)
+                policy = access["value"]["trace_policy"]
+                self.assertFalse(policy["available"])
+                response = self.probe(
+                    "session",
+                    account,
+                    {
+                        "capture": True,
+                        "notice_version": policy["notice_version"],
+                    },
+                )
+                self.assertEqual(response["status"], 503)
+                self.assertEqual(
+                    response["value"]["error"]["code"], "capture_unavailable"
+                )
 
 
 class PublicEntryMixedAccessTests(PublicEntryRuntimeFixture):

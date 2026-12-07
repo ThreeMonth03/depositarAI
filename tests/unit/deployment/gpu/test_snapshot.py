@@ -20,6 +20,7 @@ from tests.unit.deployment.gpu.fixtures import (
     bind,
     container,
     scope_container,
+    trace_bff,
 )
 
 
@@ -406,6 +407,64 @@ class GPUOwnershipTests(unittest.TestCase):
                 row["Mounts"][0].update(Type="tmpfs", RW=False)
                 self.blocked(
                     "gpu_ownership_host_access_mount", containers=[row]
+                )
+
+    def test_exact_trace_destination_requires_verified_writable_bind(self):
+        source, target = "/private/traces", "/run/depositar/traces"
+        row = trace_bff(source)
+        proofs = (gpu_contract.TraceBindProof(CPU_ID, IMAGE, source),)
+        self.blocked(
+            "gpu_ownership_mount_source_unverified",
+            containers=[row],
+            trace_binds=proofs,
+        )
+        self.assertEqual(
+            self.validate(
+                containers=[row],
+                trace_binds=proofs,
+                verified_bind_sources=frozenset({source}),
+            )["status"],
+            "ok",
+        )
+        cases = (
+            {"RW": False},
+            {"RW": 1},
+            {"Type": "tmpfs"},
+            {"Destination": target + "/nested"},
+            {"Destination": target + "-other"},
+            {"Destination": "/run/depositar"},
+            {"Source": target},
+            {"Source": "/var/run/docker.sock"},
+        )
+        mount = row["Mounts"][0].copy()
+        for edit in cases:
+            with self.subTest(edit=edit):
+                row["Mounts"][0] = {**mount, **edit}
+                self.blocked(
+                    "gpu_ownership_host_access_mount",
+                    containers=[row],
+                    trace_binds=proofs,
+                )
+
+    def test_trace_mount_needs_the_sealed_bff_and_exact_source(self):
+        source, other_source = "/private/traces", "/private/other"
+        bff = trace_bff(source)
+        other = trace_bff(source, "5" * 64)
+        wrong_image = {**bff, "Image": "sha256:" + "b" * 64}
+        proofs = (gpu_contract.TraceBindProof(CPU_ID, IMAGE, source),)
+        cases = (
+            ([bff], (), "host_access_mount"),
+            ([trace_bff(other_source)], proofs, "host_access_mount"),
+            ([bff, other], proofs, "host_access_mount"),
+            ([wrong_image], proofs, "sealed_identity_changed"),
+        )
+        for rows, trace_binds, rejection in cases:
+            with self.subTest(rejection=rejection, rows=len(rows)):
+                self.blocked(
+                    "gpu_ownership_" + rejection,
+                    containers=rows,
+                    trace_binds=trace_binds,
+                    verified_bind_sources=frozenset({source, other_source}),
                 )
 
     def test_private_destinations_reject_host_run_sources_and_sockets(self):

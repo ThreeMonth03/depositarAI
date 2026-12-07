@@ -48,7 +48,6 @@ from search.operations.deployment import (
     composition,
     credentials,
     inference,
-    inference_runtime,
     runtime_docker,
     teardown,
 )
@@ -611,13 +610,7 @@ class _Switch:
                 host.last[1],
                 "release_changed",
             )
-        inference._gpu(
-            self.config,
-            inference_runtime.ownership_proofs(
-                runtime.gpu_compose, host.last[0], runtime.gpu_images
-            ),
-            gpu_runner,
-        )
+        host.verify_gpu_ownership(self.config, gpu_runner)
         return built, host
 
     def _checker(self, runtime, auth, built):
@@ -843,13 +836,7 @@ class _Switch:
         _same(
             routed.last[1], routed_proof, "runtime_changed_during_acceptance"
         )
-        inference._gpu(
-            self.config,
-            inference_runtime.ownership_proofs(
-                runtime.gpu_compose, routed.last[0], runtime.gpu_images
-            ),
-            gpu_runner,
-        )
+        routed.verify_gpu_ownership(self.config, gpu_runner)
         check()
         runtime.verify_client()
         return acceptance

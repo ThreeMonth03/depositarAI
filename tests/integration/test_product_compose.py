@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
+from pathlib import Path
 import shutil
 import subprocess
 import unittest
@@ -19,8 +21,8 @@ from tests.unit.deployment.test_composition import REVISION, catalog, product
     shutil.which("docker"), "Docker Compose CLI is not installed"
 )
 class ProductComposeIntegrationTests(unittest.TestCase):
-    def render(self, plane):
-        config = product()
+    def render(self, plane, config=None):
+        config = product() if config is None else config
         plan = catalog(config)
         composition = render_composition(
             config,
@@ -107,6 +109,20 @@ class ProductComposeIntegrationTests(unittest.TestCase):
             )
             self.assertNotIn("ports", service)
             self.assertNotIn("deploy", service)
+
+    def test_native_trace_output_is_an_existing_writable_bind(self):
+        root = Path("/srv/private/search-traces")
+        config = replace(product(), trace_directory=root)
+        web = self.render("release", config)["services"]["web"]
+        output = [
+            mount for mount in web["volumes"] if not mount.get("read_only")
+        ]
+        self.assertEqual(len(output), 1)
+        self.assertEqual(output[0]["type"], "bind")
+        self.assertEqual(output[0]["source"], str(root))
+        self.assertEqual(output[0]["target"], "/run/depositar/traces")
+        self.assertIs(output[0]["bind"]["create_host_path"], False)
+        self.assertIs(web["read_only"], True)
 
     def test_gateway_parser_preserves_single_loopback_binding(self):
         service = self.render("gateway")["services"]["web-nginx"]

@@ -318,6 +318,7 @@ def run_gpu_ownership(
     *,
     allowed: tuple[contract.GPUContainerProof, ...] = (),
     cpu_proofs: tuple[contract.CPUContainerProof, ...] = (),
+    trace_binds: tuple[contract.TraceBindProof, ...] = (),
     runner=None,
     bind_source_probe=None,
     clock=time.monotonic,
@@ -391,6 +392,7 @@ def run_gpu_ownership(
             config,
             allowed,
             cpu_proofs,
+            trace_binds,
             command,
             bind_source_probe,
             clock,
@@ -448,13 +450,21 @@ def _stream_command_output(
 
 
 def _gather_gpu_snapshot(
-    config, allowed, cpu_proofs, command, bind_source_probe, clock, started
+    config,
+    allowed,
+    cpu_proofs,
+    trace_binds,
+    command,
+    bind_source_probe,
+    clock,
+    started,
 ):
     if type(config) is not ProductConfig:
         raise contract.GPUOwnershipError("gpu_ownership_config_invalid")
     roles = snapshot._roles(config.gpus)
     proofs = snapshot._proofs(allowed, roles)
     cpu = snapshot._cpu_proofs(cpu_proofs, proofs)
+    traces = snapshot._trace_binds(trace_binds, proofs, cpu)
     info = _strict_json(
         command(
             [
@@ -491,7 +501,9 @@ def _gather_gpu_snapshot(
     sources = {
         source
         for row in containers
-        for source in snapshot._container(row, cpu.get(row.get("Id")))[3]
+        for source in snapshot._container(
+            row, cpu.get(row.get("Id")), traces.get(row.get("Id"))
+        )[3]
     }
     if len(sources) > MAX_BIND_SOURCES:
         raise contract.GPUOwnershipError("gpu_ownership_mount_source_limit")
@@ -506,6 +518,7 @@ def _gather_gpu_snapshot(
         frozenset(sources),
         volumes,
         cpu_proofs=cpu,
+        trace_binds=traces,
     )
     pids = {
         identifier: command([*DOCKER_PREFIX, "top", identifier, "-eo", "pid"])
@@ -526,11 +539,12 @@ def _gather_gpu_snapshot(
         container_pids=pids,
         allowed=allowed,
         cpu_proofs=cpu_proofs,
+        trace_binds=trace_binds,
         verified_bind_sources=frozenset(sources),
         verified_local_volumes=volumes,
     )
     _recheck_gpu_snapshot(
-        command, ids, containers, cpu, volumes, info, clock, started
+        command, ids, containers, cpu, traces, volumes, info, clock, started
     )
     return result
 
@@ -553,7 +567,7 @@ def _probe_bind_sources(sources, command, bind_source_probe, started, clock):
 
 
 def _recheck_gpu_snapshot(
-    command, ids, containers, cpu, volumes, info, clock, started
+    command, ids, containers, cpu, traces, volumes, info, clock, started
 ):
     if ids != _container_ids(
         command([*DOCKER_PREFIX, "ps", "--quiet", "--no-trunc"])
@@ -561,8 +575,16 @@ def _recheck_gpu_snapshot(
         raise contract.GPUOwnershipError("gpu_ownership_snapshot_changed")
     after = [_inspect(command, identifier) for identifier in ids]
     if [
-        snapshot._snapshot(row, cpu.get(row.get("Id"))) for row in containers
-    ] != [snapshot._snapshot(row, cpu.get(row.get("Id"))) for row in after]:
+        snapshot._snapshot(
+            row, cpu.get(row.get("Id")), traces.get(row.get("Id"))
+        )
+        for row in containers
+    ] != [
+        snapshot._snapshot(
+            row, cpu.get(row.get("Id")), traces.get(row.get("Id"))
+        )
+        for row in after
+    ]:
         raise contract.GPUOwnershipError("gpu_ownership_snapshot_changed")
     if volumes:
         after_info = _strict_json(

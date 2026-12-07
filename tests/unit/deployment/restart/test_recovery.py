@@ -31,7 +31,6 @@ from search.operations.deployment import (
     composition,
     credentials,
     inference,
-    inference_runtime,
     process_identity,
     session_store,
 )
@@ -625,8 +624,6 @@ class RuntimeRecoveryTests(unittest.TestCase):
             (activation, "_check_authorities", None),
             (switch.gateway_runtime, "_plan", None),
             (inference, "_source_revision", None),
-            (inference, "_gpu", None),
-            (inference_runtime, "ownership_proofs", ()),
             (query, "read_authority", self.authority),
             (credentials, "read_api_key_authority", {"fixture": "key"}),
             (release_peer, "load_recorded", SimpleNamespace(project=S)),
@@ -688,6 +685,9 @@ class RuntimeRecoveryTests(unittest.TestCase):
                 fixture.events.append(("host", kwargs["gateway_id"], peer))
 
             def verify_peer_authority(self):
+                pass
+
+            def verify_gpu_ownership(self, config, runner):
                 pass
 
             def observe(self, *args, **kwargs):

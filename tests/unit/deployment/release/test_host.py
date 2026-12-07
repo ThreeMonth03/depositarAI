@@ -7,6 +7,7 @@ from __future__ import annotations
 import copy
 from dataclasses import replace
 import json
+from pathlib import Path
 from types import SimpleNamespace
 import unittest
 from unittest import mock
@@ -18,6 +19,7 @@ from search.operations.deployment import (
     session_store,
 )
 from search.operations.deployment.gateway import runtime as gateway_runtime
+from search.operations.deployment.gpu.contract import TraceBindProof
 from search.operations.deployment.release import controller as release
 from search.operations.deployment.release import peer as release_peer
 from tests.unit.catalog.test_client_lease import (
@@ -75,7 +77,7 @@ def add_sessions(compose, groups, networks):
     networks[session_store.NETWORK] = network
 
 
-def evidence(test):
+def evidence(test, *, trace_directory=None):
     """Align existing catalog, GPU and website fixtures to one actual topology.
 
     These are Docker inspection fixtures, not self-authenticating host
@@ -83,7 +85,8 @@ def evidence(test):
     receipt while every actual container/network profile is checked by the
     real validators.
     """
-    cpu, catalog = release_evidence(), catalog_evidence()
+    cpu = release_evidence(trace_directory=trace_directory)
+    catalog = catalog_evidence()
     catalog_project = catalog["core_plan"]["project"]
     cpu_compose = cpu["compose"]
     gpu_compose = composition._inference(
@@ -643,6 +646,31 @@ class ReleaseHostIntegrationTests(unittest.TestCase):
                         before,
                         "release_runtime_changed_during_acceptance",
                     )
+
+    def test_gpu_trace_authority_uses_the_verified_release(self):
+        directory = Path("/private/traces")
+        host, baseline, leased, _expected, _verified = evidence(
+            self, trace_directory=directory
+        )
+        config = product()
+        with mock.patch.object(release.inference, "_gpu") as check:
+            host.observe(snapshot=baseline)
+            host.verify_gpu_ownership(config, None)
+            self.assertEqual(check.call_args.kwargs["trace_binds"], ())
+
+            host.lease = host.make_lease(leased)
+            host.observe(snapshot=leased)
+            host.verify_gpu_ownership(config, None)
+            self.assertEqual(
+                check.call_args.kwargs["trace_binds"],
+                (
+                    TraceBindProof(
+                        host.last[1]["container_ids"]["web"],
+                        host.images["web"]["Id"],
+                        str(directory),
+                    ),
+                ),
+            )
 
     def test_collect_handles_shuffled_rows_and_observe_uses_real_validators(
         self,

@@ -22,6 +22,7 @@ from search.operations.deployment.public_entry.profile import (
 )
 from search.operations.deployment.source_bundle import NGINX_BASE, PYTHON_BASE
 from search.operations.deployment.release.runtime import WEB_COMMAND
+from search.operations.shared import native_traces
 from tests.integration.public_entry import test_runtime as runtime_fixture
 from tests.integration.public_entry import native_listener_probe
 from tests.integration.public_entry.gateway_switch_fixture import (
@@ -454,6 +455,65 @@ class NativePublicGatewayFixture(AnubisRuntimeFixture):
             )
             with connection.getresponse() as response:
                 return response.status, json.load(response)
+
+
+class NativePublicTraceTests(NativePublicGatewayFixture):
+    @classmethod
+    def configure_release_bffs(cls, root, services, base):
+        super().configure_release_bffs(root, services, base)
+        cls.trace_root = root / "traces"
+        cls.trace_root.mkdir(mode=0o700)
+        web = services["release-a"]
+        native_traces.configure(
+            str(cls.trace_root), web["environment"], web["volumes"]
+        )
+
+    def test_only_private_listener_can_capture_a_consented_turn(self):
+        self.public_probe("native-trace-denied")
+        self.assertEqual(list(self.trace_root.glob("*/turn-*.json")), [])
+
+        status, access = self.private_json("GET", "/api/access")
+        self.assertEqual(status, 200)
+        self.assertEqual(access["mode"], "private")
+        policy = access["trace_policy"]
+        self.assertIs(policy["available"], True)
+        status, session = self.private_json(
+            "POST",
+            "/api/session",
+            payload={
+                "capture": True,
+                "notice_version": policy["notice_version"],
+            },
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(session["revision"], self.revisions[0])
+        self.assertIs(session["trace"]["enabled"], True)
+
+        query = "氣候資料"
+        status, turn = self.private_json(
+            "POST",
+            "/api/turn",
+            payload={"query": query, "version": 0},
+            headers={"Authorization": "Bearer " + session["token"]},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(turn["version"], 1)
+        identifier = session["trace"]["test_session_id"]
+        self.assertRegex(identifier, r"^[0-9a-f]{32}$")
+        event = self.read_captured_turn(identifier)
+        self.assertEqual(event["test_session_id"], identifier)
+        self.assertEqual(
+            event["consent"]["notice_version"], policy["notice_version"]
+        )
+        self.assertEqual(event["input"]["query"], query)
+
+    def read_captured_turn(self, identifier):
+        path = self.trace_root / identifier / "turn-001.json"
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and not path.is_file():
+            time.sleep(0.05)
+        self.assertTrue(path.is_file(), "consented turn was not written")
+        return json.loads(path.read_text(encoding="utf-8"))
 
 
 class NativePublicKeepaliveTests(NativePublicGatewayFixture):

@@ -21,6 +21,7 @@ from search.operations.config import (
     validate_config,
     validate_gpu_inventory,
 )
+from search.operations.deployment import tls
 from search.operations.state import locked_state
 
 
@@ -173,6 +174,118 @@ class ProductConfigTests(unittest.TestCase):
             )
             for path in self.root.rglob("*")
         }
+
+    def test_native_trace_directory_is_optional_and_round_trips(self):
+        self.assertIsNone(self.load().trace_directory)
+        self.assertNotIn("trace_directory", self.load().to_dict())
+        root = self.root / "traces"
+        root.mkdir(mode=0o700)
+        self.value["trace_directory"] = str(root)
+        self.save()
+        before = self.snapshot()
+        config = self.load()
+        self.assertEqual(config.trace_directory, root)
+        self.assertEqual(config.to_dict(), self.value)
+        self.assertEqual(self.snapshot(), before)
+
+    def test_native_trace_directory_rejects_unsafe_or_shared_sources(self):
+        root = self.root / "traces"
+        root.mkdir(mode=0o750)
+        link = self.root / "alias"
+        link.symlink_to(root)
+        for value in (
+            None,
+            "traces",
+            "/run/traces",
+            str(root) + "/",
+            str(root),
+            str(link),
+            str(self.root / "absent"),
+            str(self.repo),
+            str(self.models[0]),
+            self.value["state_root"],
+        ):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                self.validate({**self.value, "trace_directory": value})
+
+    def test_combined_public_entry_paths_exclude_writable_trace_directory(
+        self,
+    ):
+        entry_config_root = self.root / "entry-config"
+        entry = entry_config_root / "entry.json"
+        key_root = self.state_parent / "keys"
+        entry_state = self.state_parent / "entry-state"
+        tls_root = self.state_parent / "entry-tls"
+        for path in (
+            entry_config_root,
+            key_root,
+            entry_state / "child",
+            tls_root,
+        ):
+            path.mkdir(mode=0o700, parents=True)
+        entry_state.chmod(0o700)
+        for filename in tls.generation_files(*tls.NATIVE_PEERS):
+            material = tls_root / filename
+            material.write_text("fixture\n")
+            material.chmod(0o600)
+        config = {
+            "schema_version": 1,
+            "state_root": str(entry_state),
+            "public_origin": "https://public.example.test",
+            "oidc_issuer": "https://identity.example.test",
+            "oidc_discovery": (
+                "https://identity.example.test/.well-known/openid-configuration"
+            ),
+            "oidc_client_id": "depositar-public",
+            "antibot_enabled": True,
+            "native_gateway_subnet": "192.168.50.0/29",
+            "native_gateway_tls": str(tls_root),
+        }
+        for name in (
+            "edge_secret_file",
+            "redis_password_file",
+            "oidc_session_secret_file",
+            "oidc_client_secret_file",
+            "antibot_signing_key_file",
+        ):
+            key = key_root / name
+            key.write_text("a" * 64 + "\n")
+            key.chmod(0o600)
+            config[name] = "/" + str(key)
+        entry.write_text(json.dumps(config))
+        entry.chmod(0o600)
+
+        traces = self.root / "traces"
+        traces.mkdir(mode=0o700)
+        self.value["trace_directory"] = str(traces)
+        self.value["native_public_entry"] = str(entry)
+        self.save()
+        loaded = self.load()
+        self.assertEqual(loaded.trace_directory, traces)
+        self.assertEqual(loaded.to_dict(), self.value)
+        self.assertEqual(
+            set(loaded.trace_protected_inputs),
+            {self.path, entry, entry_state, tls_root}
+            | {
+                Path(value)
+                for key, value in config.items()
+                if key.endswith("_file")
+            },
+        )
+        for directory in (
+            entry_config_root,
+            key_root,
+            entry_state,
+            entry_state / "child",
+            tls_root,
+        ):
+            with (
+                self.subTest(directory=directory),
+                self.assertRaisesRegex(ValueError, "trace_directory_overlaps"),
+            ):
+                self.value["trace_directory"] = str(directory)
+                self.save()
+                self.load()
 
     def test_value_errors_precede_gpu_and_root_admission(self):
         cases = (

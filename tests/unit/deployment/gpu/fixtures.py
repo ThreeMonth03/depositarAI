@@ -120,6 +120,14 @@ def bind(row, source, target="/data"):
     return row
 
 
+def trace_bff(source, identifier=CPU_ID):
+    row = bind(container(identifier), source, "/run/depositar/traces")
+    row["HostConfig"].update(Binds=None, MountSpecsCount=1)
+    row["Mounts"][0]["RW"] = True
+    row["NVIDIAEnv"] = ["NVIDIA_VISIBLE_DEVICES=void"]
+    return row
+
+
 def tls_container(role="inner", *, identifier=None):
     row = container(identifier or ("8" if role == "inner" else "9") * 64)
     row["NVIDIAEnv"] = ["NVIDIA_VISIBLE_DEVICES=void"]
