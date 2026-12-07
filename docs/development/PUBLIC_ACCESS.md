@@ -60,10 +60,8 @@ HTTPS 代理提供登入前的全站／IP 速率與連線限制。APISIX 自己�
 APISIX 使用固定的 Docker bridge 入口，每個 API 請求都由現役 BFF 核對入口金鑰和
 已驗證的訪客或使用者身分。公開靜態檔也須通過現役 BFF 的金鑰檢查。
 
-如果前端日後搬到另一台 server，仍應由對外入口把 `/api/*`、`/auth/*` 代理至受保護的
-服務，維持同一個網站 origin。單純把畫面移走，不會替 API 增加存取控制。
-同主機使用 [`--native-gateway`](#native-gateway)。獨立候選或遠端獨立站可使用下方的
-獨立網站映像流程。各入口須完成自己部署環境的 HTTPS 驗收。
+正式辦公室入口採用[VM HTTPS 邊緣代理](../guide/operations.md#office-edge-tls)，
+在主機使用 [native gateway](#native-gateway)。獨立網站映像流程供同機候選使用。
 
 ## 控制範圍與配額語意
 
@@ -439,6 +437,8 @@ APISIX、Anubis 與 Redis 留在原入口。遇到需執行 `stop-gateway` 的�
 啟用後再[重啟入口、恢復 HTTPS 並驗收](../guide/operations.md#restore-native-public-entry)。
 首次啟用與資料遷移的順序見
 [操作指南](../guide/operations.md#first-native-public-entry)。
+有辦公室 VM 時，再依[邊緣部署步驟](../guide/operations.md#office-edge-tls)
+設定 `edge_tls_subnet` 與專用 bridge。
 
 ### 3. 為獨立網站建置同一版本的前端與 BFF
 
@@ -495,6 +495,9 @@ alias，另經指定的私有 release network 呼叫 conversation API。
 APISIX 仍處理所有公開路由的登入、配額、身分清理與限速，再送往 Nginx。
 
 ## 跨主機準備與啟動
+
+> **已取代，不再支援。** VM BFF 的跨主機托管流程保留供歷史查閱。
+> 目前使用[辦公室 HTTPS 邊緣入口](../guide/operations.md#office-edge-tls)。
 
 在前端 VM 執行相同的入口命令，以私有設定取代 GPU 主機上的 release Compose。
 網頁、BFF、APISIX、Anubis 與 Redis 留在前端 VM；只有 BFF 經固定 HTTPS origin

@@ -1,5 +1,8 @@
 # 現役獨立前端的唯讀檢查
 
+> **退役路線。** 獨立 VM BFF 的配對檢查已由辦公室 HTTPS 邊緣入口驗收取代，不再支援。
+> 現行部署與回復見[辦公室 HTTPS 邊緣入口](../guide/operations.md#office-edge-tls)。以下內容供歷史部署查閱。
+
 在已有 Docker 權限的前端 VM 上執行：
 
 ```bash

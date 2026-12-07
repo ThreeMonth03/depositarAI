@@ -82,7 +82,7 @@ wrapper 只讀專用 env file 的設定，不採外層 shell 的 `WEB_TRACE_*` �
 配置目錄時才加入 `compose.search-web.traces.yaml`，容器內固定掛載到
 `/var/lib/depositar/traces`。這是唯一新增的可寫 bind；容器根目錄、API key、選填 CA
 與其他輸入維持唯讀。移除 `WEB_TRACE_DIRECTORY` 即恢復關閉擷取的設定。
-設定驗證不啟停服務；映像更新仍依既有[前端交付流程](FRONTEND_DELIVERY.md)執行。
+設定驗證不啟停服務。獨立開發前端的映像更新見[網站服務設定](../SEARCH_WEBSITE.md#部署獨立-cpu-前端)。
 新來源合併不代表現役服務已啟用。
 
 | env file 選項 | 預設值 | 預算 |

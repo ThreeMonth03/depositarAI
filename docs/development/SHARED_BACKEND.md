@@ -6,8 +6,8 @@ scope/planner 模型與 reranker，並可查現役或另一份已準備好的唯
 
 操作協調與 catalog 權限由 [`candidate/`](../../search/operations/deployment/candidate/controller.py)
 管理；有界案例執行見[批次流程](SHARED_BATCH.md)。
-候選通過審查後，以[後端更新](BACKEND_UPDATE.md)管理 API／TLS／VM binding 的
-成套切換、明確回退與舊 CPU backend 退休。
+跨主機 API／TLS／VM binding 的換版流程已取代，不再支援。現行產品使用
+[主機 gateway 切換與回退](PRODUCT_LIFECYCLE.md#切換-gateway)。
 
 ```text
 operator CLI → 候選 BFF → 候選 API ─┬→ 已封存 catalog/index（自己的 query-only 權限）
