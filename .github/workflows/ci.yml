@@ -126,6 +126,8 @@ jobs:
           printf 'CI_SOURCE sha=%s tree=%s\n' "$source_sha" "$source_tree"
       - name: Install verified Docker Compose
         run: bash scripts/ci/install-compose.sh
+      - name: Configure the Docker Hub pull mirror
+        run: bash scripts/ci/install-registry-mirror.sh
       - name: Run host checks
         id: check
         run: bash scripts/search-ci.sh --phase host
@@ -262,6 +264,9 @@ jobs:
       - name: Install verified Docker Compose
         if: steps.scope.outputs.run != 'false'
         run: bash scripts/ci/install-compose.sh
+      - name: Configure the Docker Hub pull mirror
+        if: steps.scope.outputs.run != 'false'
+        run: bash scripts/ci/install-registry-mirror.sh
       - name: Restore npm downloads
         id: npm-cache
         if: steps.scope.outputs.run != 'false'
@@ -331,6 +336,9 @@ jobs:
       - name: Install verified Docker Compose
         if: steps.scope.outputs.run != 'false'
         run: bash scripts/ci/install-compose.sh
+      - name: Configure the Docker Hub pull mirror
+        if: steps.scope.outputs.run != 'false'
+        run: bash scripts/ci/install-registry-mirror.sh
       - name: Restore npm downloads
         id: npm-cache
         if: steps.scope.outputs.run != 'false'
@@ -403,6 +411,9 @@ jobs:
       - name: Install verified Docker Compose
         if: steps.scope.outputs.run != 'false'
         run: bash scripts/ci/install-compose.sh
+      - name: Configure the Docker Hub pull mirror
+        if: steps.scope.outputs.run != 'false'
+        run: bash scripts/ci/install-registry-mirror.sh
       - name: Restore npm downloads
         id: npm-cache
         if: steps.scope.outputs.run != 'false'
@@ -471,6 +482,9 @@ jobs:
       - name: Install verified Docker Compose
         if: steps.scope.outputs.run != 'false'
         run: bash scripts/ci/install-compose.sh
+      - name: Configure the Docker Hub pull mirror
+        if: steps.scope.outputs.run != 'false'
+        run: bash scripts/ci/install-registry-mirror.sh
       - name: Restore npm downloads
         id: npm-cache
         if: steps.scope.outputs.run != 'false'

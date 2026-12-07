@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from contextlib import redirect_stdout
+from io import StringIO
 from itertools import product
 import os
 from pathlib import Path
@@ -8,6 +10,9 @@ import tempfile
 import textwrap
 import re
 import unittest
+from unittest.mock import patch
+
+from scripts.ci import registry
 
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -245,6 +250,7 @@ class WorkflowSyntaxTests(unittest.TestCase):
             "scripts/search-ci.sh",
             "scripts/ci/install-compose.sh",
             "scripts/ci/install-test-engine.sh",
+            "scripts/ci/install-registry-mirror.sh",
             "tests.unit.deployment.test_ci_compose_install",
             "tests.unit.deployment.test_ci_workflows",
         ):
@@ -280,6 +286,102 @@ class WorkflowSyntaxTests(unittest.TestCase):
         self.assertLess(stop, install)
         self.assertLess(install, containerd)
         self.assertLess(containerd, docker)
+
+
+class RegistryMirrorWorkflowTests(unittest.TestCase):
+    @staticmethod
+    def official_pins(dockerfile):
+        source = dockerfile.read_text()
+        return set(
+            re.findall(
+                r"(?<![\w./-])((?:docker\.io/library/)?([\w-]+)"
+                r"(?::[\w.-]+)?@(sha256:[a-f0-9]{64}))\b",
+                source,
+            )
+        )
+
+    def test_builds_use_each_official_base_from_the_mirror_at_its_pin(self):
+        names = set()
+        for dockerfile in sorted(ROOT.glob("deploy/docker/*/Dockerfile")):
+            with (
+                self.subTest(dockerfile=dockerfile.parent.name),
+                patch.object(registry, "_docker", return_value=(0, "")) as run,
+                redirect_stdout(StringIO()),
+            ):
+                pins = self.official_pins(dockerfile)
+                names.update(name for _, name, _ in pins)
+                self.assertEqual(
+                    0, registry.build_image(["-f", str(dockerfile), "."])
+                )
+                command = run.call_args.args[0]
+                self.assertEqual(["docker", "build"], command[:2])
+                self.assertEqual(
+                    {
+                        (
+                            f"{original}=docker-image://"
+                            f"mirror.gcr.io/library/{name}@{digest}"
+                        )
+                        for original, name, digest in pins
+                    },
+                    {
+                        command[index + 1]
+                        for index, arg in enumerate(command)
+                        if arg == "--build-context"
+                    },
+                )
+        self.assertTrue(
+            {"eclipse-temurin", "nginx", "node", "python"} <= names
+        )
+
+    def test_node_and_python_probe_pulls_use_the_same_pins_as_builds(self):
+        web = (ROOT / "scripts/test-search-web.sh").read_text()
+        node = next(
+            original
+            for original, name, _ in self.official_pins(
+                ROOT / "deploy/docker/web-nginx/Dockerfile"
+            )
+            if name == "node"
+        )
+        self.assertIn(f"node_image='mirror.gcr.io/library/{node}'", web)
+        self.assertIn('scripts/ci/registry.py pull "$node_image"', web)
+
+        from tests.integration.public_entry.test_anubis_identity import (
+            PROBE_IMAGE,
+        )
+
+        ((_, _, digest),) = self.official_pins(
+            ROOT / "deploy/docker/api/Dockerfile"
+        )
+        self.assertEqual(f"mirror.gcr.io/library/python@{digest}", PROBE_IMAGE)
+
+    def test_fixture_runners_configure_the_pull_mirror_before_the_gates(self):
+        ci = SourcePackageWorkflowTests.jobs(
+            (ROOT / ".github/workflows/ci.yml").read_text()
+        )
+        package = SourcePackageWorkflowTests.jobs(
+            (ROOT / ".github/workflows/package.yml").read_text()
+        )
+        installer = "run: bash scripts/ci/install-registry-mirror.sh"
+        for job, gate in (
+            (ci["core-host"], "bash scripts/search-ci.sh --phase host"),
+            (package["validate"], "make search-ci"),
+            (package["private-website"], "bash scripts/test-search-web.sh"),
+            *(
+                (
+                    ci[f"private-website-{suite}"],
+                    "bash scripts/test-search-web.sh",
+                )
+                for suite, _ in WEBSITE_SUITES
+            ),
+        ):
+            self.assertLess(job.index(installer), job.index("run: " + gate))
+            if "run: bash scripts/ci/install-test-engine.sh" in job:
+                self.assertLess(
+                    job.index("install-test-engine.sh"), job.index(installer)
+                )
+        setup = (ROOT / "scripts/ci/install-registry-mirror.sh").read_text()
+        self.assertIn("readonly mirror='https://mirror.gcr.io'", setup)
+        self.assertIn('"registry-mirrors" = [$mirror]', setup)
 
 
 class SourcePackageWorkflowTests(unittest.TestCase):

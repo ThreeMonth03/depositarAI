@@ -1,6 +1,6 @@
 """Exercise CI retry policy without a registry or Docker daemon."""
 
-from contextlib import ExitStack, redirect_stderr, suppress
+from contextlib import ExitStack, redirect_stderr, redirect_stdout, suppress
 import io
 import os
 from pathlib import Path
@@ -35,6 +35,7 @@ class RegistryTests(unittest.TestCase):
             patch.object(registry.time, "sleep", side_effect=self.advance)
         )
         self.stderr = contexts.enter_context(redirect_stderr(io.StringIO()))
+        self.stdout = contexts.enter_context(redirect_stdout(io.StringIO()))
 
     def advance(self, seconds):
         self.now += seconds
@@ -66,6 +67,7 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(registry.pull_images([IMAGE]), 0)
         self.assert_attempts(4, [5, 15, 45])
         self.assertIn("Rate exceeded", self.stderr.getvalue())
+        self.assertIn(f"Pulling CI image {IMAGE}", self.stdout.getvalue())
 
     def test_exhaustion_preserves_final_exit_status(self):
         self.docker_run.side_effect = [(1, "")] + [

@@ -52,6 +52,7 @@ shell_files=(
   scripts/search-ci.sh
   scripts/ci/install-compose.sh
   scripts/ci/install-test-engine.sh
+  scripts/ci/install-registry-mirror.sh
   scripts/ci/runtime-imports.sh
   scripts/ci/python-unused.sh
   scripts/ci/python-lint.sh
@@ -67,7 +68,7 @@ shell_files=(
   scripts/test-search-web.sh
 )
 bash -n "${shell_files[@]}"
-shellcheck_image='koalaman/shellcheck:v0.10.0@sha256:2097951f02e735b613f4a34de20c40f937a6c8f18ecb170612c88c34517221fb'
+shellcheck_image='mirror.gcr.io/koalaman/shellcheck:v0.10.0@sha256:2097951f02e735b613f4a34de20c40f937a6c8f18ecb170612c88c34517221fb'
 python3 -B scripts/ci/registry.py pull "$shellcheck_image"
 docker run --rm --pull never --network none \
   --mount "type=bind,src=$project_dir,dst=/mnt,readonly" \
