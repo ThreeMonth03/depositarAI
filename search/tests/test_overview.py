@@ -6,6 +6,7 @@ import tempfile
 from types import MappingProxyType, SimpleNamespace
 import unittest
 from unittest.mock import patch
+import unicodedata
 
 from search import eligibility
 from search.api.conversation import overview
@@ -45,6 +46,18 @@ DATASETS = [
         formats=["CSV", "KML", "ZIP", "URL"],
     ),
 ]
+
+TYPHOON = model_input(
+    title="Typhoon data",
+    coverage={"start": "1967-06", "end": "2020-11"},
+    formats=["TXT"],
+)
+TYPHOON_OVERVIEW = (
+    "Typhoon data 涵蓋 1967 年 6 月至 2020 年 11 月，提供 TXT 格式。"
+)
+TRANSLATED_TYPHOON_OVERVIEW = (
+    "颱風資料涵蓋 1967 年 6 月至 2020 年 11 月，提供 TXT 格式。"
+)
 
 
 def sentence(text, *sources):
@@ -1065,6 +1078,153 @@ class SupportTests(unittest.TestCase):
                 self.assertEqual([], check_sample(text, 1))
 
 
+class CrossLanguageSupportTests(unittest.TestCase):
+    def check(self, text, *sources, datasets=(DATASETS[0], TYPHOON)):
+        return overview.checked_sentences(
+            {"sentences": [sentence(text, *sources)]}, datasets
+        )
+
+    def test_original_titles_support_chinese_sentences_and_no_invented_fields(
+        self,
+    ):
+        for title, excerpt, label, invented in (
+            ("Typhoon data", "Typhoon data", "TXT", "wind speed"),
+            (
+                "River Discharge Archive",
+                "River Discharge",
+                "CSV",
+                "fish counts",
+            ),
+            ("Pollinator Census", "Pollinator Census", "XLSX", "nest size"),
+            (
+                "Matsu Shoreline Survey",
+                "Shoreline Survey",
+                "KML",
+                "wind speed",
+            ),
+            ("Museum Admissions", "Museum Admissions", "JSON", "donations"),
+            (
+                "Alpine Glacier Inventory",
+                "Glacier Inventory",
+                "SHP",
+                "rainfall",
+            ),
+            ("PM2.5", "PM2.5", "CSV", "humidity"),
+            ("Données littorales", "Données", "CSV", "donnèes"),
+            ("Vogeltellingen", "Vogeltellingen", "CSV", "broedplaatsen"),
+            ("Phòng khám", "Phòng khám", "CSV", "khảm"),
+            (
+                "Pho\u0300ng kha\u0301m",
+                "Pho\u0300ng kha\u0301m",
+                "CSV",
+                "khảm",
+            ),
+            ("ひまわり・さいばいきろく", "さいばいきろく", "CSV", "にんじん"),
+            ("해양 조사", "해양 조사", "CSV", "사막"),
+            ("Лесные пожары", "Лесные пожары", "CSV", "пустыня"),
+            ("ข้อมูลน้ำ", "ข้อมูลน้ำ", "CSV", "แผ่นดินไหว"),
+        ):
+            with self.subTest(title=title):
+                dataset = model_input(
+                    title=title, coverage=TYPHOON["coverage"], formats=[label]
+                )
+                description = f" 提供 1967 年至 2020 年的 {label} 檔案。"
+                shown = unicodedata.normalize("NFKC", excerpt) + description
+                self.assertEqual(
+                    [sentence(shown, 1)],
+                    self.check(excerpt + description, 1, datasets=[dataset]),
+                )
+                self.assert_rejection(
+                    f"{excerpt}包含{invented}欄位。",
+                    "unsupported_content",
+                    (dataset,),
+                )
+
+    def test_translated_titles_without_metadata_are_deliberately_rejected(
+        self,
+    ):
+        for text in (
+            TRANSLATED_TYPHOON_OVERVIEW,
+            "颱風資料涵蓋 1967–2020 年。",
+            "颱風資料提供 TXT 檔案。",
+        ):
+            with self.subTest(text=text):
+                self.assert_rejection(text, "unsupported_content")
+        for title, text in (
+            ("AIR QUALITY Dataset", "空氣品質資料提供 CSV 格式。"),
+            ("Sea Surface Temperature", "海水表面溫度資料提供 CSV 格式。"),
+        ):
+            with self.subTest(title=title):
+                dataset = model_input(title=title, formats=["CSV"])
+                self.assert_rejection(text, "unsupported_content", (dataset,))
+
+    def assert_rejection(self, text, reason, datasets=(TYPHOON,), *, source=1):
+        with self.assertLogs(overview.LOGGER, level="INFO") as logs:
+            self.assertEqual([], self.check(text, source, datasets=datasets))
+        event = json.loads(logs.records[0].getMessage())
+        self.assertEqual({reason: 1}, event["removed_by_reason"])
+
+    def test_cross_language_sentences_cannot_ground_invented_claims(self):
+        for text, reason in (
+            (
+                "颱風資料涵蓋 1967 年 11 月至 2020 年 6 月。",
+                "unsupported_time",
+            ),
+            ("颱風資料提供 CSV 格式。", "unsupported_format"),
+            ("颱風資料只提供 TXT 格式。", "unsupported_format"),
+            ("颱風資料提供 URL。", "unsupported_content"),
+            ("颱風資料共有 999 筆。", "unsupported_number"),
+            ("颱風資料共有 6 筆。", "unsupported_content"),
+            ("颱風資料涵蓋 1967 年 11 月。", "unsupported_content"),
+            ("颱風路徑資料提供 TXT 格式。", "unsupported_content"),
+            ("颱風資料提供 TXT 格式與風速。", "unsupported_content"),
+            ("空氣品質資料提供 TXT 格式。", "unsupported_content"),
+            (
+                "Typhoon data 涵蓋 1967 年 11 月至 2020 年 6 月。",
+                "unsupported_time",
+            ),
+            ("Typhoon data 提供 CSV 格式。", "unsupported_format"),
+            ("Typhoon data 只提供 TXT 格式。", "unsupported_format"),
+            ("Typhoon data 共有 999 筆。", "unsupported_number"),
+            ("Typhoon data 提供 TXT 格式與路徑。", "unsupported_content"),
+            ("Typhoon data 提供 TXT 格式與風速。", "unsupported_content"),
+        ):
+            with self.subTest(text=text):
+                self.assert_rejection(
+                    text, reason, (DATASETS[0], TYPHOON), source=2
+                )
+
+    def test_translated_title_cannot_borrow_evidence_from_other_titles(self):
+        self.assertEqual([], self.check("颱風資料提供 CSV 格式。", 1))
+        for title in ("Non-typhoon data", "Typhoon warning exercise"):
+            with self.subTest(title=title):
+                dataset = {**TYPHOON, "title": title}
+                self.assertEqual(
+                    [],
+                    self.check(
+                        TRANSLATED_TYPHOON_OVERVIEW, 1, datasets=[dataset]
+                    ),
+                )
+        self.assertEqual([], self.check("颱風資料提供 CSV 格式。", 1, 2))
+
+    def test_cross_language_coverage_cannot_use_filename_years_as_bounds(self):
+        dataset = model_input(title=TYPHOON["title"], file_years=[2019, 2020])
+        for text in (
+            "颱風資料涵蓋 2019 至 2020 年。",
+            "Typhoon data 涵蓋 2019 至 2020 年。",
+        ):
+            with self.subTest(text=text):
+                self.assert_rejection(text, "unsupported_time", (dataset,))
+
+    def test_title_digits_cannot_borrow_support_from_an_unrelated_number(self):
+        dataset = model_input(
+            title="Station7", description="8 sites", formats=["CSV"]
+        )
+        self.assert_rejection(
+            "Station8 提供 CSV 格式。", "unsupported_content", (dataset,)
+        )
+
+
 class FakePlanner:
     def __init__(self, output, status="ok"):
         self.output, self.status, self.calls = output, status, []
@@ -1201,6 +1361,49 @@ class GenerateTests(unittest.TestCase):
         self.assertEqual(
             [sentence("綠島溪流水質提供 CSV 與 KML。", 2)], result["sentences"]
         )
+
+    def test_chinese_overview_includes_sparse_english_result(self):
+        self.bundle.documents = (
+            document(IDS[0], title="颱風路徑", notes="", resource_context=()),
+            document(
+                IDS[1],
+                title=TYPHOON["title"],
+                notes="",
+                organization_title="",
+                tags=(),
+                resource_context=(),
+                resource_formats=("TXT",),
+            ),
+        )
+        self.bundle.condition_metadata[IDS[1]] = conditions(
+            "1967-06", "2020-11"
+        )
+        payload = self.payload(query="颱風路徑", dataset_ids=[IDS[0], IDS[1]])
+        expected = [
+            sentence("颱風路徑提供 CSV 格式。", 1),
+            sentence(TYPHOON_OVERVIEW, 2),
+        ]
+        for ungrounded in (
+            "颱風路徑資料提供 TXT 格式。",
+            TRANSLATED_TYPHOON_OVERVIEW,
+        ):
+            with self.subTest(text=ungrounded):
+                planner = FakePlanner(
+                    {"sentences": [*expected, sentence(ungrounded, 2)]}
+                )
+                result = overview.generate(payload, planner, self.settings)
+                self.assertEqual("ok", result["status"])
+                self.assertEqual(expected, result["sentences"])
+        ((prompt, model_input, _, _),) = planner.calls
+        self.assertIn("non-Chinese title in any language", prompt)
+        self.assertIn("copy the original title verbatim", prompt)
+        self.assertIn("one contiguous excerpt", prompt)
+        self.assertIn("Do not translate the title", prompt)
+        self.assertIn("only periods and formats recorded", prompt)
+        english = model_input["datasets"][1]
+        self.assertEqual(TYPHOON["coverage"], english["coverage"])
+        self.assertEqual(["TXT"], english["formats"])
+        self.assertEqual("", english["description"])
 
     def test_validation_logs_only_counts_and_fixed_rejection_codes(self):
         private_card = "PRIVATE_CARD_MARKER"
