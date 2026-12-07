@@ -732,6 +732,27 @@ async function savedExport(page: Page) {
   return JSON.parse(await readFile((await file.path())!, "utf8"));
 }
 
+async function expectExportRevision(
+  page: Page,
+  turnVersion: number,
+  dataVersion: string,
+) {
+  const metadata = (await savedExport(page)).metadata;
+  expect(metadata.turn_version).toBe(turnVersion);
+  // The base bundle is whatever main currently builds. Bundles before the
+  // public-field allowlist record both revisions; later ones record only the
+  // public data version.
+  if ("api_revision" in metadata) {
+    expect(metadata).toMatchObject({
+      api_revision: dataVersion,
+      bff_revision: dataVersion,
+    });
+  } else {
+    expect(metadata).not.toHaveProperty("bff_revision");
+    expect(metadata.data_version).toBe(dataVersion);
+  }
+}
+
 async function expectGeneralOrder(page: Page) {
   const summary = page.locator(".diagnostics > summary:visible");
   await expect(summary).toBeVisible();
@@ -781,11 +802,7 @@ test("the open main bundle keeps its token and ordering notice through switch an
   const dataVersion = publicReply.result.search.data_version;
   expect(dataVersion).toMatch(/^data-[0-9a-f]{24}$/);
   expect(Object.keys(publicReply.result.timing_ms)).toEqual(["total"]);
-  expect((await savedExport(page)).metadata).toMatchObject({
-    turn_version: 2,
-    api_revision: dataVersion,
-    bff_revision: dataVersion,
-  });
+  await expectExportRevision(page, 2, dataVersion);
   await expectGeneralOrder(page);
 
   let attempt: string | undefined;
@@ -807,11 +824,7 @@ test("the open main bundle keeps its token and ordering notice through switch an
     authorization: "Bearer " + token,
     "x-search-turn": attempt,
   });
-  expect((await savedExport(page)).metadata).toMatchObject({
-    turn_version: 3,
-    api_revision: dataVersion,
-    bff_revision: dataVersion,
-  });
+  await expectExportRevision(page, 3, dataVersion);
   await expectGeneralOrder(page);
 
   await page.unroute("**/api/turn");
