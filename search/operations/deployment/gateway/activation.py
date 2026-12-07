@@ -796,8 +796,11 @@ def _check_authorities(config, store, context, revision, auth, runtime, built):
     )
     _same(execution.load_images(context), runtime.catalog_images)
     _same(
-        inference._refresh_authority(
-            config, store, auth.source_plan, auth.gpu
+        # Reopen the inference slot's original build. Its revision can
+        # equal the rollback checkout while the image candidate names the
+        # newer release.
+        inference._authority(
+            config, store, auth.source_plan, runtime.gpu_compose
         ),
         auth.gpu,
     )

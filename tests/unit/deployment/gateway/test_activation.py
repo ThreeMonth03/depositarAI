@@ -481,7 +481,6 @@ class GatewayActivationTests(unittest.TestCase):
                 self.image_authority,
             ),
             (activation.inference, "_authority", self.image_authority),
-            (activation.inference, "_refresh_authority", self.image_authority),
             (activation.composition, "_inference", self.gpu_compose),
             (activation.inference, "_images", self.gpu_images),
             (

@@ -2,9 +2,11 @@
 
 import copy
 import hashlib
+import os
 from pathlib import Path
 import subprocess
 import sys
+from types import SimpleNamespace
 import unittest
 from unittest import mock
 
@@ -13,11 +15,14 @@ from search.operations.deployment import (
     runtime_docker,
     source_bundle,
 )
+from search.operations.deployment.gateway import activation
 from search.operations.deployment.images import authority as image_authority
 from search.operations.deployment.images import build as image_build
+from search.operations.deployment.images import staging
 from search.operations.shared import private_io
 from search.operations.state import locked_state
 from tests.unit.deployment.images.fixtures import (
+    FakeDocker,
     ImageStagingFixture,
     fixture_tree,
 )
@@ -287,6 +292,126 @@ class CompletedImageAuthorityTests(unittest.TestCase):
             "^inference_built_image_receipt_changed$",
         ):
             self.read()
+
+    def test_rollback_rechecks_inference_from_its_original_build(self):
+        # Both releases use the same inference slot. Rollback routes the
+        # release whose build originally started that slot.
+        fixture = self.fixture
+        original = self.read()
+        revision = fixture.revision
+        project = "depositar-ai-inference-" + "a" * 12
+        slot = (
+            fixture.config.state_root
+            / "inference"
+            / project.removeprefix("depositar-ai-")
+        )
+        slot.mkdir(mode=0o700, parents=True)
+        slot.parent.chmod(0o700)
+        self.write_inference_slot(slot, original, fixture.plan)
+        newer = self.stage_newer_web_image()
+        self.assertNotEqual(revision, newer["revision"])
+
+        compose = {"name": project}
+        auth = SimpleNamespace(
+            images=original,
+            own_images=True,
+            source_plan=fixture.plan,
+            gpu=original,
+            key={},
+            catalog={},
+        )
+        runtime = SimpleNamespace(
+            gpu_compose=compose,
+            gpu_images={},
+            catalog_images={},
+            catalog_inspections={},
+            docker=mock.Mock(),
+            verify_models=mock.Mock(),
+            images={"web": {}, "conversation-api": {}},
+        )
+        with locked_state(fixture.config) as store:
+            # The older gateway selected the latest candidate here by SHA
+            # equality, even after opening the slot's own sealed build.
+            with self.assertRaisesRegex(
+                staging.ImageStagingError,
+                "^image_staging_image_proof_changed$",
+            ):
+                inference._refresh_authority(
+                    fixture.config, store, fixture.plan, original
+                )
+            self.recheck_gateway(fixture, store, auth, runtime)
+            self.assertEqual(newer, store.read("image-candidate.json"))
+
+    def recheck_gateway(self, fixture, store, auth, runtime):
+        with (
+            mock.patch.object(
+                activation.query, "read_authority", return_value={}
+            ),
+            mock.patch.object(
+                activation.credentials,
+                "read_api_key_authority",
+                return_value={},
+            ),
+            mock.patch.object(
+                activation.execution, "load_images", return_value={}
+            ),
+            mock.patch.object(inference, "_images", return_value={}),
+            mock.patch.object(
+                activation.release, "_images", return_value=runtime.images
+            ),
+            mock.patch.object(activation, "_gateway_image", return_value={}),
+        ):
+            activation._check_authorities(
+                fixture.config, store, {}, fixture.revision, auth, runtime, {}
+            )
+
+    @staticmethod
+    def write_inference_slot(slot, original, plan):
+        files = {
+            "started.json": {
+                "schema_version": 2,
+                "revision": original["revision"],
+                "inference_source_sha256": plan["services"]["reranker"][
+                    "source_sha256"
+                ],
+            },
+            "compose.json": {},
+            "complete.json": {},
+        }
+        fd = private_io.open_directory(slot)
+        try:
+            for name, value in files.items():
+                private_io.write_json(fd, name, value, max_bytes=4096)
+        finally:
+            os.close(fd)
+
+    def stage_newer_web_image(self):
+        fixture = self.fixture
+        page = fixture.repo / "web/src/main.tsx"
+        page.write_bytes(page.read_bytes() + b"\n// new release\n")
+        fixture.git("add", "web/src/main.tsx")
+        fixture.git(
+            "-c",
+            "user.name=Fixture",
+            "-c",
+            "user.email=fixture@invalid",
+            "commit",
+            "--quiet",
+            "-m",
+            "Upgrade web assets",
+        )
+        revision = fixture.git("rev-parse", "HEAD").strip()
+        plan = source_bundle.committed_source_plan(fixture.repo, revision)
+        docker = FakeDocker(fixture.parent / ("source-" + revision), plan)
+        with locked_state(fixture.config) as store:
+            staging.stage_product_images(
+                fixture.config,
+                store,
+                revision,
+                repo_root=fixture.repo,
+                docker_runner=docker,
+            )
+            return store.read("image-candidate.json")
 
     def test_staged_source_tamper_keeps_source_bundle_error_classification(
         self,
