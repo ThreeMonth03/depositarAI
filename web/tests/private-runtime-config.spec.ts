@@ -23,6 +23,7 @@ test("private runtime lists its test using only the public data identity", () =>
           cwd: web,
           encoding: "utf8",
           env: {
+            HOME: parent,
             DEPOSITAR_ACCEPT_PRIVATE_RUNTIME: "1",
             DEPOSITAR_PRIVATE_RUNTIME_LAUNCHED: "1",
             DEPOSITAR_PRIVATE_RUNTIME_OUTPUT: join(parent, "output"),
