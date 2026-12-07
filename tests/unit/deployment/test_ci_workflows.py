@@ -269,6 +269,13 @@ class WorkflowSyntaxTests(unittest.TestCase):
         self.assertIn(
             "docker -H unix:///var/run/docker.sock version", installer
         )
+        stop = installer.index("systemctl stop docker.socket")
+        install = installer.index("sudo dpkg -i")
+        containerd = installer.index("systemctl restart containerd.service")
+        docker = installer.index("systemctl restart docker.service")
+        self.assertLess(stop, install)
+        self.assertLess(install, containerd)
+        self.assertLess(containerd, docker)
 
 
 class SourcePackageWorkflowTests(unittest.TestCase):
