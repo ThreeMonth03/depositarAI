@@ -9,13 +9,10 @@ if (process.env.DEPOSITAR_ACCEPT_PRIVATE_RUNTIME !== "1")
 if (process.env.DEPOSITAR_PRIVATE_RUNTIME_LAUNCHED !== "1")
   throw new Error("Use the private runtime acceptance launcher.");
 
-for (const [name, length] of [
-  ["DEPOSITAR_EXPECT_WEB_REVISION", 40],
-  ["DEPOSITAR_EXPECT_API_REVISION", 40],
-  ["DEPOSITAR_EXPECT_CATALOG_SHA256", 64],
-] as const)
-  if (!new RegExp(`^[a-f0-9]{${length}}$`).test(process.env[name] ?? ""))
-    throw new Error("Expected private runtime identity is missing or invalid.");
+if (
+  !/^data-[0-9a-f]{24}$/.test(process.env.DEPOSITAR_EXPECT_DATA_VERSION ?? "")
+)
+  throw new Error("Expected public data version is missing or invalid.");
 
 const output = process.env.DEPOSITAR_PRIVATE_RUNTIME_OUTPUT;
 if (!output || !isAbsolute(output) || resolve(output) !== output)
