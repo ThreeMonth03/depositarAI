@@ -69,7 +69,8 @@ pending null。它不啟動模型、切換入口或重寫原生完成收據。�
 命令會拒絕，不會重新採納舊 API 或自動修復不明 state。
 
 檢查時核對 Roles 的完整 canonical SHA256。若已封存的狀態仍標記未完成的交易，
-候選工具會拒絕使用它。保留原控制紀錄以供維護者查閱。
+候選工具會拒絕使用它。遇到舊雙主機狀態時，依
+[升級手冊的封存方式](../guide/operations.md#legacy-dual-host-state)保留原控制紀錄。
 
 ## 設定與操作
 
@@ -98,9 +99,8 @@ provider 的模型目錄／GPU 設定、embedding 與 query projection 相容，
 catalog locks。已註冊候選不能直接改 catalog 或 Roles；先處理原候選及其實際權威。
 
 Active／rollback 的 container、network、source、build 與共享依賴受到保護，不能
-透過 candidate `stop` 刪除。Active B 與 rollback A 同時存在時沒有第三 client 名額；
-回退窗口後，以 `backend-code-retire` 退休 A；它使用封存的 rollback 權責與
-獨立清理決定，不經一般候選 `stop`。來源、模型、catalog 與原收據保留。
+透過 candidate `stop` 刪除。Active 與 rollback 同時存在時沒有第三個 client 名額。
+現行 native release 依[結束回退期](../guide/operations.md#end-release-rollback)停止待命版本。
 
 候選來源必須是乾淨、已提交的 Git checkout。從包含此 operator 的已審查版本執行：
 

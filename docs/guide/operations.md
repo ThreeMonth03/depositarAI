@@ -392,6 +392,13 @@ catalog 版本；它不略過相容性或收據檢查。
 一律使用[專用停機流程](#rollback-office-edge-tls)。相容性判斷與 CLI 事前拒絕由
 [切換限制與診斷](https://github.com/ThreeMonth03/depositarAI/issues/498)追蹤。
 
+<a id="legacy-dual-host-state"></a>
+
+更新時若回報 `legacy_dual_host_state`，請保留原收據與 `legacy_state_file` 指出的
+檔案。這個欄位顯示 state 目錄中的檔名，或以 `--bootstrap` 指向採納時指定的檔案。
+請由維護者查核舊交易已結束、檔案已無現役依賴後，再把它連同原始收據移到私有的
+`retired/` 封存位置。
+
 只改 API、BFF 或前端時，新版本沿用已 staged 的 catalog、查詢權限與推論服務，
 不必重跑 `stage-catalog`、`prepare-query` 或 `start-inference`。新版本在舊版本
 旁邊啟動、準備好自己的入口設定並通過驗收後，才把網站切過去；網站只在
@@ -428,15 +435,20 @@ $cli switch-gateway
 - 回退：在舊版本的 clean checkout 只執行 `$cli switch-gateway`，不必
   `build-images` 或 `prepare-gateway`。舊版本持續執行，排空上限由該 checkout 的
   程式決定。兩個方向的切換可以重複。
-  確定不再回退後，在新版本執行
-  `$cli stop-release --release OLD_RELEASE_SLOT --end-rollback` 停止舊版本。
-  沒有 `--end-rollback` 時，`stop-release` 對可切回的版本回報
-  `teardown_release_previous`。
 - 舊版本還在待命時，不能再啟動第三個版本（`release_peer_standby_recorded`）；
-  先結束回退期。
+  先[結束回退期](#end-release-rollback)。
 - 第一次更新到支援切換的版本時，gateway 的健康檢查設定改變，`start-release` 會回報
   `release_peer_profile_incompatible`；這次改用停機順序。舊版本沒有
   `switch-gateway` 時，回退也用停機順序。
+
+<a id="end-release-rollback"></a>
+
+### 結束回退期
+
+確定不再回退後，在新版本執行
+`$cli stop-release --release OLD_RELEASE_SLOT --end-rollback` 停止舊版本。
+`stop-release` 對仍可切回的版本要求 `--end-rollback`，否則回報
+`teardown_release_previous`。
 
 ### 跨版本接續搜尋對話
 

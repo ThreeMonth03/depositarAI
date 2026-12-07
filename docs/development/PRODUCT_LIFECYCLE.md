@@ -920,7 +920,8 @@ slot 紀錄、容器、網路與索引 volume。
 |---|---|
 | `image_retention_operation_incomplete` | 有 `started` 操作收據，可能有建置中斷；先查明該操作 |
 | `image_retention_switch_open` | `gateway-switch/` 存在；先依切換中斷的步驟恢復 |
-| `image_retention_provider_managed` | 此 state 由共用後端 provider 管理 |
+| `image_retention_provider_managed` | 無法確認 state 目錄及其祖先的安全性 |
+| `legacy_dual_host_state` | state 仍有舊雙主機紀錄，依[升級手冊](../guide/operations.md#legacy-dual-host-state)封存 |
 | `image_retention_unknown_state` | `image-builds/` 有不屬於 staged source 的項目或類型 |
 | `image_retention_partial_source` | 某版本只有部分來源或紀錄，通常是來源 staging 中斷；`build-images` 對該版本也回報 `image_staging_partial_source_state`。保留紀錄並查明原因 |
 | `image_retention_reference_invalid` | 上表的紀錄無法讀取、缺 `revision`、slot 名稱不明，或 slot 有檔案卻缺第一份紀錄（`started.json`、`intent.json`） |
