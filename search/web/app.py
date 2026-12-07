@@ -83,9 +83,15 @@ class AddCondition(SetCondition):
     op: Literal["add"]
 
 
+class ChooseById(StrictModel):
+    op: Literal["choose"]
+    id: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
 class UserConditionTurn(TurnSettings):
     edit: Annotated[
-        RemoveById | UpdateById | AddCondition, Field(discriminator="op")
+        RemoveById | UpdateById | AddCondition | ChooseById,
+        Field(discriminator="op"),
     ]
 
 
@@ -97,7 +103,7 @@ def _user_turn(data):
     except ValidationError as error:
         invalid_id = any(
             entry["loc"]
-            in {("edit", "remove", "id"), ("edit", "update", "id")}
+            in {("edit", op, "id") for op in ("remove", "update", "choose")}
             for entry in error.errors()
         )
         code = (
@@ -121,13 +127,24 @@ def _condition_edit(edit, ids):
     return edit.model_dump(exclude={"id"})
 
 
+def _condition_choice(edit, session, sessions):
+    choice = sessions.condition_choice_ids(session).get(edit.id)
+    if choice is None:
+        raise SessionError(422, "invalid_condition_id")
+    return {"op": "choose", "choice": choice}
+
+
 def _upstream_turn(payload, session, sessions, context):
     fields = dict(state=session.state, context=context, top_k=payload.top_k)
     if isinstance(payload, UserTurn):
         return TurnRequest(
             query=payload.query, pending=session.pending, **fields
         )
-    edit = _condition_edit(payload.edit, sessions.condition_ids(session))
+    edit = (
+        _condition_choice(payload.edit, session, sessions)
+        if isinstance(payload.edit, ChooseById)
+        else _condition_edit(payload.edit, sessions.condition_ids(session))
+    )
     try:
         return ConditionEditRequest(edit=edit, **fields)
     except ValidationError:
@@ -140,6 +157,12 @@ def _condition_headers(session, sessions, revision):
         headers[CONDITION_TOOLS] = json.dumps(
             {
                 "ids": sessions.condition_ids(session),
+                "choices": [
+                    {"id": key, "label": choice.label()}
+                    for key, choice in sessions.condition_choice_ids(
+                        session
+                    ).items()
+                ],
                 "formats": FORMATS,
                 "max_formats": MAX_FORMAT_VALUES,
                 "min_year": MIN_CONDITION_YEAR,

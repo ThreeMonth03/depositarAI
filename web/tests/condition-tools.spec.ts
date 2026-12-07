@@ -55,6 +55,13 @@ async function setYears(page: Page, year: string) {
   return apply(page);
 }
 
+async function followUp(page: Page, text: string) {
+  await page.getByRole("textbox", { name: "搜尋或追問" }).fill(text);
+  return turn(page, () =>
+    page.getByRole("button", { name: "送出搜尋" }).click(),
+  );
+}
+
 function expectTime(reply: Reply, year: string) {
   expect(reply.result.state.time).toEqual({
     start: `${year}-01-01`,
@@ -155,6 +162,93 @@ test("condition tools edit and rerun the committed search through both HTTP APIs
   expect(removed.result.state.topic).toBe("氣候");
 });
 
+test("the toolbar combines flat format groups with one ordered time interval", async ({
+  page,
+}) => {
+  await firstSearch(page);
+  await byName(page, "時間").click();
+  await expect(byName(page, "套用")).toBeDisabled();
+  await expect(toolbar(page).getByRole("combobox")).toHaveCount(2);
+  await expect(toolbar(page).getByRole("checkbox")).toHaveCount(0);
+  await toolbar(page).getByLabel("起始年份").selectOption("2024");
+  await expect(
+    toolbar(page).getByLabel("結束年份").getByRole("option", { name: "2023" }),
+  ).toHaveAttribute("disabled", "");
+  expectTime(await setYears(page, "2024"), "2024");
+  await byName(page, "格式").click();
+  for (const name of ["CSV", "JSON"])
+    await toolbar(page).getByRole("checkbox", { name, exact: true }).check();
+  const result = await apply(page);
+  expectTime(result, "2024");
+  expectFormats(result, ["CSV", "JSON"], []);
+  const applied = page.getByRole("group", { name: "本輪搜尋條件" }).last();
+  await expect(applied.getByText("且", { exact: true })).toBeVisible();
+  await expect(byName(page, "修改條件：CSV 或 JSON")).toBeVisible();
+  await byName(page, "時間").click();
+  await expect(toolbar(page).getByRole("form")).toHaveAccessibleName(
+    "修改時間條件",
+  );
+  await expect(toolbar(page).getByLabel("起始年份")).toHaveValue("2024");
+  await byName(page, "格式").click();
+  await expect(toolbar(page).getByLabel("起始年份")).toHaveCount(0);
+  await toolbar(page)
+    .getByRole("combobox", { name: /^格式條件/ })
+    .selectOption("exclude");
+  await expect(
+    toolbar(page).getByRole("checkbox", { name: "CSV", exact: true }),
+  ).toHaveCount(0);
+});
+
+for (const [year, format] of [
+  ["2023", "PDF"],
+  ["2024", "CSV"],
+]) {
+  test(`paired time and format can be applied in one turn for ${year} ${format}`, async ({
+    page,
+  }) => {
+    await firstSearch(page);
+    const combined = await followUp(
+      page,
+      "同時查 2023 年的 PDF 和 2024 年的 CSV",
+    );
+    expect(combined.result.state.time).toEqual({ start: "2023", end: "2024" });
+    expectFormats(combined, ["PDF", "CSV"], []);
+    expect(combined.result.search?.cards.length).toBeGreaterThan(0);
+    await expect(
+      page.getByText(/目前一次只能用一組條件.*PDF 或 CSV/),
+    ).toBeVisible();
+    const latest = page.locator(".results").last();
+    await expect(latest.getByRole("button", { name: /^只看 20/ })).toHaveText([
+      "只看 2023 年 PDF",
+      "只看 2024 年 CSV",
+    ]);
+    if (year === "2023") await capture(page, "paired-options", latest);
+    const label = `只看 ${year} 年 ${format}`;
+    const button = latest.getByRole("button", { name: label });
+    const selected = await turn(page, () => button.press("Enter"));
+    expect(selected.result.state.time).toEqual({ start: year, end: year });
+    expect(selected.result.search?.applied_conditions?.time).toMatchObject({
+      start: `${year}-01-01`,
+      end: `${year}-12-31`,
+    });
+    expectFormats(selected, [format], []);
+    expect(selected.condition_tools?.choices).toEqual([]);
+  });
+}
+
+test("the excluded year warning stays visible with the searched range", async ({
+  page,
+}) => {
+  await firstSearch(page);
+  const result = await followUp(page, "2000–2010 但不要 2009");
+  expect(result.result.search?.applied_conditions?.time).toMatchObject({
+    start: "2000-01-01",
+    end: "2010-12-31",
+  });
+  await expect(page.getByText(/無法排除單一年份.*涵蓋 2009 年/)).toBeVisible();
+  await expect(byName(page, "修改條件：2000～2010 年")).toBeVisible();
+});
+
 async function capture(page: Page, name: string, region: Locator) {
   await page.evaluate(() => document.fonts.ready);
   await region.screenshot({
@@ -217,6 +311,10 @@ for (const [device, viewport] of Object.entries({
         .analyze();
       expect(audit.violations).toEqual([]);
       await capture(page, `${prefix}-empty`, page.locator(".results").last());
+      if (device === "mobile") {
+        await byName(page, "格式").scrollIntoViewIfNeeded();
+        await capture(page, `${prefix}-scroll`, toolbar(page));
+      }
     });
   }
 }

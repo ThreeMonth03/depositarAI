@@ -1346,6 +1346,11 @@ button:disabled {
   font-size: var(--text-sm);
 }
 
+.condition-join {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
 .condition-control button,
 .condition-action,
 .condition-fields select {
@@ -1442,6 +1447,10 @@ button:disabled {
   min-inline-size: 0;
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
+}
+
+.condition-guidance {
+  margin-block-end: var(--space-3);
 }
 
 .relax-conditions p {

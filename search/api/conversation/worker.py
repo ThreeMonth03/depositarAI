@@ -70,6 +70,10 @@ PROMPT = (
     "For ABSOLUTE civil dates use {start,end}, with\n"
     'at least one non-null endpoint. Otherwise use the string "keep" or '
     '"clear".\n'
+    "Coverage is one continuous interval. Keep the stated range when one "
+    "year inside it is excluded. For alternative year/format pairs, "
+    "use the enclosing interval with any listed format and keep the "
+    "requested topic. The website explains the approximation.\n"
     'An open end is null, never "keep": 2015年以後 or since 2015 -> '
     '{"start":"2015","end":null}.\n'
     '不要 2020 年以前的 -> {"start":"2020","end":null}. '

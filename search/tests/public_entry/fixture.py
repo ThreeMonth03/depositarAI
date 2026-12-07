@@ -48,7 +48,7 @@ def _backend_get(handler, path, root, version_requests, counter, counter_lock):
             else {
                 "revision": "a" * 40,
                 "catalog_manifest_sha256": "b" * 64,
-                "conversation_contract_version": 13,
+                "conversation_contract_version": 14,
             }
         )
         return handler.reply(200, value)

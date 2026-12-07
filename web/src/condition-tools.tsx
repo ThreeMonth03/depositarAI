@@ -1,4 +1,11 @@
-import { useEffect, useId, useRef, useState } from "react";
+import {
+  Fragment,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type { FormEvent } from "react";
 import type {
   ConditionEdit,
@@ -49,7 +56,8 @@ function YearEditor({
   const [start, setStart] = useState(bound(state.time?.start));
   const [end, setEnd] = useState(bound(state.time?.end));
 
-  useEffect(() => {
+  // Apply must see the same bounds as the controls, even on the next keypress.
+  useLayoutEffect(() => {
     const valid = (start || end) && (!start || !end || start <= end);
     onChange(
       valid
@@ -121,7 +129,7 @@ function FormatEditor({
   );
   const limit = tools.max_formats - (initial.id ? 0 : current.length);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     onChange(
       values.length === 0
         ? null
@@ -279,52 +287,56 @@ export function ConditionToolbar({
           const editable =
             key && (group === "time" || group.startsWith("formats_"));
           return (
-            <span
-              className="condition-chip condition-control"
-              key={group}
-              title={descriptions.join("；")}
-            >
-              {editable ? (
-                <button
-                  type="button"
-                  aria-label={`修改條件：${label}`}
-                  aria-expanded={
-                    !!editor &&
-                    editor.id === key &&
-                    editor.label === `修改條件：${label}`
-                  }
-                  aria-controls={editor ? id : undefined}
-                  disabled={disabled}
-                  onClick={(event) =>
-                    open(event.currentTarget, {
-                      group: group as Editor["group"],
-                      id: key,
-                      label: `修改條件：${label}`,
-                    })
-                  }
-                >
-                  {label}
-                </button>
-              ) : (
-                <span aria-hidden="true">{label}</span>
+            <Fragment key={group}>
+              {chips[0]?.group !== group && (
+                <span className="condition-join">且</span>
               )}
-              {descriptions.map((description) => (
-                <span className="applied-item sr-only" key={description}>
-                  {description}
-                </span>
-              ))}
-              {key && (
-                <button
-                  className="condition-remove"
-                  type="button"
-                  aria-label={`移除條件：${label}`}
-                  disabled={disabled}
-                  onClick={() => remove(group, label)}
-                >
-                  ×
-                </button>
-              )}
-            </span>
+              <span
+                className="condition-chip condition-control"
+                title={descriptions.join("；")}
+              >
+                {editable ? (
+                  <button
+                    type="button"
+                    aria-label={`修改條件：${label}`}
+                    aria-expanded={
+                      !!editor &&
+                      editor.id === key &&
+                      editor.label === `修改條件：${label}`
+                    }
+                    aria-controls={editor ? id : undefined}
+                    disabled={disabled}
+                    onClick={(event) =>
+                      open(event.currentTarget, {
+                        group: group as Editor["group"],
+                        id: key,
+                        label: `修改條件：${label}`,
+                      })
+                    }
+                  >
+                    {label}
+                  </button>
+                ) : (
+                  <span aria-hidden="true">{label}</span>
+                )}
+                {descriptions.map((description) => (
+                  <span className="applied-item sr-only" key={description}>
+                    {description}
+                  </span>
+                ))}
+                {key && (
+                  <button
+                    className="condition-remove"
+                    type="button"
+                    aria-label={`移除條件：${label}`}
+                    disabled={disabled}
+                    onClick={() => remove(group, label)}
+                  >
+                    ×
+                  </button>
+                )}
+              </span>
+            </Fragment>
           );
         })}
         <button
@@ -418,6 +430,31 @@ export function ConditionToolbar({
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+export function ConditionGuidance({
+  warning,
+  editor,
+}: {
+  warning: string;
+  editor?: { tools: ConditionTools; disabled: boolean; onEdit: SubmitEdit };
+}) {
+  return (
+    <div className="relax-conditions condition-guidance">
+      <p>{warning}</p>
+      {editor?.tools.choices?.map(({ id, label }) => (
+        <button
+          className="condition-action"
+          type="button"
+          key={id}
+          disabled={editor.disabled}
+          onClick={() => editor.onEdit({ op: "choose", id }, label)}
+        >
+          {label}
+        </button>
+      ))}
     </div>
   );
 }

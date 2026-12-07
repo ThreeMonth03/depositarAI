@@ -13,7 +13,12 @@ from redis.backoff import NoBackoff
 from redis.exceptions import RedisError
 from redis.retry import Retry
 
-from search.api.conversation.contract import OverviewRequest, SearchState
+from search.api.conversation.contract import (
+    MAX_FORMAT_VALUES,
+    ConditionChoice,
+    OverviewRequest,
+    SearchState,
+)
 from search.api.shared.schemas import StrictModel
 from search.serialization import strict_json
 from search.web.session_limits import (
@@ -137,6 +142,11 @@ class _Record(_RecordIdentity):
     schema_version: int
     state: SearchState
     pending: str | None = Field(max_length=512)
+    condition_choices: list[ConditionChoice] = Field(
+        default_factory=list,
+        max_length=MAX_FORMAT_VALUES,
+        exclude_if=lambda value: not value,
+    )
     version: int = Field(ge=0, le=20)
     overview: OverviewRequest | None
     overview_version: int | None
@@ -153,6 +163,7 @@ def _encode(session):
             network=session.network,
             state=session.state,
             pending=session.pending,
+            condition_choices=session.condition_choices,
             version=session.version,
             overview=session.overview,
             overview_version=session.overview_version,

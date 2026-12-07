@@ -40,7 +40,7 @@ API 不提供公開 Swagger UI；request／response 型別以
 API 與 BFF 共用嚴格的回應型別。變更契約時，兩者須協調切換；回退也須選回
 對應的 API 與 BFF。不要只更新其中一端，再把回應驗證失敗當成暫時網路問題。
 
-`/v1/version` 的整數 `conversation_contract_version` 目前為 `13`，表示使用目前的
+`/v1/version` 的整數 `conversation_contract_version` 目前為 `14`，表示使用目前的
 `TurnRequest`／`TurnResponse`（第 11 版加入 `degraded` 狀態，第 12 版在卡片的
 `temporal_coverage` 加入 `source`）：格式條件是下述的 `{mode, include, exclude}` 群組，
 資料集卡片必須包含 `temporal_coverage`、`resource_context` 與 `condition_parts`，
@@ -159,9 +159,11 @@ AND 合併，卡片的 `condition_parts` 另列 `extensions`。
 ### 從結果頁調整條件
 
 網站在搜尋回覆的 `X-Search-Condition-Tools` 標頭提供本輪條件 ID、可選格式、每組格式數
-上限和可選年份。瀏覽器沿用 `POST /api/turn`，送出目前的 `version` 與單一
+上限、可選年份與本輪逐組搜尋的 `choices`（各含 `id`、`label`）。瀏覽器沿用
+`POST /api/turn`，送出目前的 `version` 與單一
 `edit`。移除使用 `{"op":"remove","id":"…"}`；修改使用
 `{"op":"update","id":"…","value":{…}}`；新增使用 `{"op":"add","value":{…}}`。
+逐組搜尋使用 `{"op":"choose","id":"…"}`，一次套用該選項的時間與格式。
 BFF 解析 ID 並從已提交的 session 取得狀態。其他 session 的 ID、已逾輪次的 ID，
 以及查無對應條件的 ID 都回 `invalid_condition_id`。不合法或衝突的值回
 `invalid_condition_edit`。
@@ -176,6 +178,7 @@ BFF 解析 ID 並從已提交的 session 取得狀態。其他 session 的 ID、
 
 可信 BFF 向 `POST /v1/turn` 傳送 `edit`、`state`、`context` 和 `top_k`。
 移除以伺服器解析的 `group` 代替 ID，修改已核對 ID 的群組後只傳值。
+逐組搜尋由 BFF 查出當輪的 `choice`，並傳送經驗證的 `{time, format}`。
 API 重新驗證並直接使用型別化編輯。條件調整沿用搜尋的排隊、額度與重試規則，
 成功檢索後才提交狀態。忙碌回覆為 `429 busy`，讓呼叫端重送同一個編輯。
 
@@ -260,15 +263,14 @@ API 依上述短詞限制補詞，用補完後的主題搜尋並更新主題標�
 期間與格式。只回「是」或「好」時，保留目前條件且繼續要求重述。
 追加期間待澄清時，「改成 CSV檔」、「格式改成 CSV 或 JSON」或「改成 CSV 和 JSON 都要」
 會結束該問題，套用新格式並沿用已提交的期間。「取消時間限制」會清除期間並保留
-已提交的格式。跨欄位的「或」待澄清時，需要重述完整的條件。
+已提交的格式。「2000–2010 但不要 2009」仍搜尋 2000～2010 年，並說明無法排除單一年份。
 
 資料涵蓋截止條件（「資料涵蓋截至 2018 年底」）會採用明寫的起日。同一主題的
 細化也可沿用已提交的起日。兩者都沒有時使用開放起日。截止日含當日。
-「或」的分支同時在時間與格式（含字面副檔名）上各出現至少兩組不同的明寫值時，
-API 會要求明寫其中一組條件，保留已提交的狀態且不搜尋，例如「2020 年的 CSV 或
-2023 年的 PDF」。網站以該問題取代較早的待澄清輸入。只回格式或不限時間仍會要求
-補齊。比較各欄位時忽略未明寫值的分支。只有時間或只有格式不同時照一般規劃流程，
-例如「找 2019 年或 2020 年的 CSV 資料」。
+同一輪只套用一組扁平條件。「2023 年的 PDF 或 2024 年的 CSV」會搜尋
+2023～2024 年內列有 PDF 或 CSV 的資料，並在 `condition_warning` 說明可能出現其他組合。
+各分支都有可確認的國曆期間與格式時，API 在 `condition_choices` 回傳逐組搜尋選項。
+BFF 將選項綁定於該 session 和輪次，瀏覽器使用標頭中的選項 ID 選定一組。
 
 只說「最近」而沒有範圍時，API 不經規劃模型回 `ambiguous_time`。同一句另有
 「近十年」這類到今天為止的期間時照該期間處理，因為它已含最近的資料；說自己

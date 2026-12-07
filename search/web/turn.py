@@ -19,6 +19,7 @@ from search.web.upstream import UpstreamError
 def _commit(session, result, query):
     if result.status == "ok":
         session.state, session.pending = result.state, None
+    session.condition_choices = result.condition_choices
     session.version += 1
     session.overview, session.overview_version = None, None
     session.overview_trace = None

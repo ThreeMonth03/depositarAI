@@ -7,6 +7,7 @@ import secrets
 import time
 
 from search.api.conversation.contract import (
+    ConditionChoice,
     OverviewRequest,
     SearchState,
     removable_conditions,
@@ -34,6 +35,7 @@ class Session:
     owner: str | None = None
     state: SearchState = field(default_factory=SearchState)
     pending: str | None = None
+    condition_choices: list[ConditionChoice] = field(default_factory=list)
     version: int = 0
     busy: bool = False
     capture_enabled: bool = False
@@ -185,6 +187,14 @@ class Sessions:
                 f"condition:{session.client}:{session.version}:{group}"
             )
             for group in removable_conditions(session.state)
+        }
+
+    def condition_choice_ids(self, session):
+        return {
+            self._digest(
+                f"condition-choice:{session.client}:{session.version}:{index}"
+            ): choice
+            for index, choice in enumerate(session.condition_choices)
         }
 
     def network_key(self, network):

@@ -99,11 +99,14 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
             context=CLOCK,
         )
 
-    def assert_plain(self, result, request, searched="只要 PDF"):
+    def assert_plain(
+        self, result, request, searched="只要 PDF", *, omitted=""
+    ):
         self.assertEqual(result.status, "degraded")
         message = MESSAGES["degraded"]
-        if request.query == "只要 PDF":
-            message += "未套用的條件：PDF。"
+        conditions = omitted or ("PDF" if request.query == "只要 PDF" else "")
+        if conditions:
+            message += f"未套用的條件：{conditions}。"
         self.assertEqual(result.message, message)
         # The conditions stay as they were for the next turn.
         self.assertEqual(result.state, request.state)
@@ -228,10 +231,19 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
                     self.assertIsNone(result.search)
         self.assertEqual(self.backend.calls, [])
 
-    async def test_unresolved_dated_alternatives_never_search_plainly(self):
+    async def test_new_dated_alternatives_use_plain_search_when_busy(self):
+        query = "找 2020 年的 CSV 或者找 2023 年的 PDF"
+        request, result = await self.plain(query, None)
+        self.assert_plain(
+            result, request, query, omitted="2020 年、2023 年、CSV、PDF"
+        )
+        self.assertEqual([], result.condition_choices)
+
+    async def test_partial_reply_to_pending_dated_alternatives_does_not_search(
+        self,
+    ):
         alternatives = "找 2020 年的 CSV，或者找 2023 年的 PDF"
         for query, pending in (
-            (alternatives, None),
             ("CSV 就好", alternatives),
             ("不限時間", alternatives),
         ):

@@ -12,6 +12,7 @@ import httpx
 
 from search.api.conversation.contract import (
     MAX_OVERVIEW_DATASETS,
+    ConditionChoice,
     ConditionEditRequest,
     OverviewRequest,
     OverviewResponse,
@@ -353,6 +354,41 @@ class SharedSessionsTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(upstream.calls[-1]["pending"], "附近")
         self.assertEqual(upstream.calls[-1]["state"], state)
         self.assertEqual(upstream.clients[-1], self.upstream_a.clients[-1])
+
+    async def test_condition_choices_survive_reconciliation_and_bff_switch(
+        self,
+    ):
+        token = await self.start(self.a)
+        turn = self.upstream_a.turn
+        choice = ConditionChoice(
+            time={"start": "2024", "end": "2024"}, format="CSV"
+        )
+
+        async def with_choice(*args, **kwargs):
+            reply = await turn(*args, **kwargs)
+            return reply.model_copy(update={"condition_choices": [choice]})
+
+        with mock.patch.object(self.upstream_a, "turn", with_choice):
+            first = await self.turn(self.a, token, 0, attempt="a" * 32)
+        self.assertEqual(200, first.status_code, first.text)
+        tools = first.headers["X-Search-Condition-Tools"]
+        recovered = await self.reconcile(token)
+        self.assertEqual(tools, recovered.headers["X-Search-Condition-Tools"])
+        (option,) = json.loads(tools)["choices"]
+        edit = {"op": "choose", "id": option["id"]}
+        selected = await self.b.post(
+            "/api/turn",
+            json={"version": 1, "edit": edit},
+            headers=self.bearer(token),
+        )
+        self.assertEqual(200, selected.status_code, selected.text)
+        self.assertEqual(
+            {"op": "choose", "choice": choice.model_dump()},
+            self.upstream_b.calls[-1]["edit"],
+        )
+        state = selected.json()["result"]["state"]
+        self.assertEqual(choice.time.model_dump(), state["time"])
+        self.assertEqual([choice.format], state["formats"]["include"])
 
     async def test_reconcile_reads_the_matching_commit_from_another_bff(self):
         token = await self.start(self.a)

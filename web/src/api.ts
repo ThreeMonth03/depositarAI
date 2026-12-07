@@ -72,6 +72,7 @@ export type TurnResult = {
   revision: string;
   timing_ms: Record<string, number>;
   notices?: string[];
+  condition_warning?: string;
   search: null | {
     cards: Card[];
     filter_scope: "none" | "index_prefilter";
@@ -152,6 +153,7 @@ const conditionGroups = [
 export type ConditionGroup = (typeof conditionGroups)[number];
 export type ConditionTools = {
   ids: Partial<Record<ConditionGroup, string>>;
+  choices?: { id: string; label: string }[];
   formats: string[];
   max_formats: number;
   min_year: number;
@@ -166,7 +168,8 @@ export type ConditionValue =
 export type ConditionEdit =
   | { op: "remove"; id: string }
   | { op: "update"; id: string; value: ConditionValue }
-  | { op: "add"; value: ConditionValue };
+  | { op: "add"; value: ConditionValue }
+  | { op: "choose"; id: string };
 
 export type Reply = {
   condition_tools?: ConditionTools | null;
@@ -394,6 +397,8 @@ function result(value: unknown): boolean {
       (timing) => typeof timing === "number" && Number.isFinite(timing),
     ) &&
     (value.notices === undefined || strings(value.notices)) &&
+    (value.condition_warning === undefined ||
+      typeof value.condition_warning === "string") &&
     (value.search === null ||
       (record(value.search) &&
         typeof value.timing_ms.total === "number" &&
@@ -478,6 +483,10 @@ export function decodeSession(value: unknown): Session {
   return value as Session;
 }
 
+function conditionId(value: unknown): boolean {
+  return typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
+}
+
 function conditionTools(value: unknown): boolean {
   return (
     record(value) &&
@@ -485,9 +494,17 @@ function conditionTools(value: unknown): boolean {
     Object.entries(value.ids).every(
       ([group, id]) =>
         conditionGroups.some((candidate) => group === candidate) &&
-        typeof id === "string" &&
-        /^[0-9a-f]{64}$/.test(id),
+        conditionId(id),
     ) &&
+    (value.choices === undefined ||
+      (Array.isArray(value.choices) &&
+        value.choices.length <= 4 &&
+        value.choices.every(
+          (choice) =>
+            record(choice) &&
+            conditionId(choice.id) &&
+            typeof choice.label === "string",
+        ))) &&
     strings(value.formats) &&
     typeof value.max_formats === "number" &&
     Number.isInteger(value.max_formats) &&

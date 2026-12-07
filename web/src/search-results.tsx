@@ -1,7 +1,7 @@
 import { Fragment, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { safeDatasetUrl } from "./api";
-import { ConditionToolbar } from "./condition-tools";
+import { ConditionGuidance, ConditionToolbar } from "./condition-tools";
 import type { ConditionChip } from "./condition-tools";
 import { ResultExportError, serializeResultExport } from "./search/export";
 import type { ResultExportSnapshot } from "./search/export";
@@ -121,9 +121,9 @@ function formatParts({ mode, include, exclude }: FormatCondition): string[] {
 function formatChip({ mode, include, exclude }: FormatCondition): string {
   return [
     ...(include.length > 0
-      ? [include.join(mode === "all" ? " + " : " / ")]
+      ? [include.join(mode === "all" ? " 且 " : " 或 ")]
       : []),
-    ...(exclude.length > 0 ? [`不含 ${exclude.join("、")}`] : []),
+    ...(exclude.length > 0 ? [`不含 ${exclude.join(" 或 ")}`] : []),
   ].join(" · ");
 }
 
@@ -151,9 +151,9 @@ function extensionParts({
 function extensionChip({ mode, include, exclude }: ExtensionCondition): string {
   return [
     ...(include.length > 0
-      ? [`副檔名 ${dotted(include, mode === "all" ? " + " : " / ")}`]
+      ? [`副檔名 ${dotted(include, mode === "all" ? " 且 " : " 或 ")}`]
       : []),
-    ...(exclude.length > 0 ? [`不含 ${dotted(exclude, "、")}`] : []),
+    ...(exclude.length > 0 ? [`不含 ${dotted(exclude, " 或 ")}`] : []),
   ].join(" · ");
 }
 
@@ -878,6 +878,12 @@ export function Results({
           )}
         </div>
       </div>
+      {result.condition_warning && (
+        <ConditionGuidance
+          warning={result.condition_warning}
+          editor={conditionEditor}
+        />
+      )}
       {showAppliedChips && (
         <div className="conditions" role="group" aria-label="本輪搜尋條件">
           {topic && (

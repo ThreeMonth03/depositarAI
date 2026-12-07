@@ -1405,7 +1405,7 @@ class ConversationHTTPTests(unittest.TestCase):
         )
         self.assertFalse(version["persistent_memory"])
         self.assertFalse(version["generated_answers"])
-        self.assertEqual(version["conversation_contract_version"], 13)
+        self.assertEqual(version["conversation_contract_version"], 14)
 
     def test_ready_failure_does_not_echo_or_become_cached_success(self):
         self.backend.fail = "ready"
@@ -2425,12 +2425,6 @@ class ConversationHTTPTests(unittest.TestCase):
         self.backend.plan = clarified
         for query, decision, plan_calls, reason in (
             (
-                "找不是台北的空氣品質資料，2020 年的 CSV 或 2023 年的 PDF",
-                "search",
-                0,
-                "unsupported_condition",
-            ),
-            (
                 "找不是台北的空氣品質資料，或是 2020 年以後的",
                 "search",
                 1,
@@ -2441,12 +2435,6 @@ class ConversationHTTPTests(unittest.TestCase):
                 "unsafe",
                 0,
                 "unsafe",
-            ),
-            (
-                "找空氣品質資料（不含台北），2020 年的 CSV 或 2023 年的 PDF",
-                "search",
-                0,
-                "unsupported_condition",
             ),
             (
                 "找空氣品質資料（不含台北），或是 2020 年以後的",
@@ -3402,43 +3390,117 @@ class ConversationHTTPTests(unittest.TestCase):
             (value["plan"]["action"], value["plan"]["reason"]),
         )
 
-    def test_cross_field_alternatives_cannot_be_flattened(self):
-        state = SearchState(
-            topic="河川",
-            time={"start": "2022", "end": "2022"},
-            formats=format_state(["PDF"]),
-        ).model_dump()
-        self.backend.plan = {
-            **PLAN,
-            "topic": "水質 空氣品質",
-            "formats": include("CSV", "JSON"),
-        }
+    def test_cross_field_alternatives_search_the_enclosing_conditions(self):
+        cases = (
+            "同時查 2023 年的 PDF 和 2024 年的 CSV",
+            "2023 PDF 水質或 2024 CSV 空氣品質",
+            "Find 2023 PDF water data, or 2024 CSV air data.",
+            "找 2023 年的水質資料，PDF 或 2024 年的 CSV",
+            "找民國 112 年的 PDF 還是民國 113 年的 CSV 水質資料",
+        )
+        for query in cases:
+            with self.subTest(query=query):
+                self.backend.calls.clear()
+                value, _ = self.turn_with_model(
+                    {
+                        "action": "clarify",
+                        "topic": None,
+                        "time": "keep",
+                        "formats": "keep",
+                        "extensions": "keep",
+                        "reason": "unsupported_condition",
+                    },
+                    query=query,
+                    state={"topic": "河川"},
+                )
+                self.assertEqual("ok", value["status"], value)
+                self.assertIn(
+                    "目前一次只能用一組條件", value["condition_warning"]
+                )
+                self.assertIn("PDF 或 CSV", value["condition_warning"])
+                self.assertEqual(
+                    [
+                        {"format": kind, "time": {"start": year, "end": year}}
+                        for year, kind in (("2023", "PDF"), ("2024", "CSV"))
+                    ],
+                    value["condition_choices"],
+                )
+                self.assertEqual(
+                    [
+                        {
+                            "time": {
+                                "start": "2023-01-01",
+                                "end": "2024-12-31",
+                            },
+                            "formats": format_state(["PDF", "CSV"]),
+                        }
+                    ],
+                    [
+                        p["conditions"]
+                        for op, p, _ in self.backend.calls
+                        if op == "retrieve"
+                    ],
+                )
+
+    def test_mixed_alternatives_only_offer_choices_when_pairs_are_grounded(
+        self,
+    ):
+        cases = (
+            ("找 2020 年的 .abc123 或 2023 年的 .def456 水質資料", 0),
+            ("找 2020 年的水質資料副檔名 abc123，或 2023 年副檔名 def456", 0),
+            ("找 2020 年第一季的 CSV 水質，或找 2020 年第二季的 JSON 水質", 2),
+            ("找 2020 年的 CSV 或 JSON 或 2023 年的 PDF 水質資料", 0),
+            ("找 2020 年的 CSV，或 2023 年，或 PDF 的水質資料", 0),
+            ("找 2020 年的 CSV 或 2023 年不含 PDF 的水質資料", 0),
+            ("2010 年到 2015 年的 CSV 或是 2010 年到 2017 年的 PDF", 2),
+            ("近三年的 CSV 或者是近五年的 PDF 水質資料", 0),
+        )
+        for query, choice_count in cases:
+            with self.subTest(query=query):
+                self.backend.plan = {**PLAN, "topic": "水質"}
+                reply = self.send(query=query).json()
+                self.assertEqual("ok", reply["status"], reply)
+                self.assertIn(
+                    "目前一次只能用一組條件", reply["condition_warning"]
+                )
+                self.assertEqual(
+                    choice_count, len(reply.get("condition_choices", []))
+                )
+                if "不含 PDF" in query:
+                    self.assertIsNone(reply["state"]["formats"])
+
+    def test_time_range_excluding_one_year_searches_the_range_with_a_warning(
+        self,
+    ):
         for query in (
-            "2020 CSV 水質或 2021 JSON 空氣品質",
-            "2020 年的 CSV 或 2023 年的 PDF",
-            "找 2020 年的 CSV 或 2023 年的 PDF",
-            "Find 2020 CSV water data, or 2021 JSON air data.",
-            "找 2020 年的水質資料，CSV 或 2023 年的 PDF",
-            "找 2020 年的 .abc123 或 2023 年的 .def456 水質資料",
-            "找 2020 年的水質資料副檔名 abc123，或 2023 年副檔名 def456",
-            "找 2020 年第一季的 CSV 水質，或找 2020 年第二季的 JSON 水質",
-            "找民國 109 年的 CSV 還是民國 112 年的 PDF 水質資料",
-            "找 2020 年的 CSV 或 JSON 或 2023 年的 PDF 水質資料",
-            "找 2020 年的 CSV，或 2023 年，或 PDF 的水質資料",
-            "2010 年到 2015 年的 CSV 或是 2010 年到 2017 年的 PDF",
-            "近三年的 CSV 或者是近五年的 PDF 水質資料",
+            "2000–2010 但不要 2009",
+            "找 2000–2010 但不要 2009 的氣候資料",
         ):
             with self.subTest(query=query):
                 self.backend.calls.clear()
-                answer = self.send(query=query, state=state)
-                self.assertEqual(200, answer.status_code)
-                value = answer.json()
-                self.assertEqual("clarification_required", value["status"])
-                self.assertEqual("unsupported_condition", value["reason"])
-                self.assertEqual(state, value["state"])
-                self.assertIsNone(value["search"])
+                value, _ = self.turn_with_model(
+                    {
+                        "action": "refine",
+                        "topic": None,
+                        "time": "keep",
+                        "formats": "keep",
+                        "extensions": "keep",
+                        "reason": "none",
+                    },
+                    query=query,
+                    state={"topic": "氣候"},
+                )
+                self.assertEqual("ok", value["status"], value)
+                self.assertIn("無法排除單一年份", value["condition_warning"])
+                self.assertIn("涵蓋 2009 年", value["condition_warning"])
+                self.assertNotIn("condition_choices", value)
                 self.assertEqual(
-                    ["scope"], [op for op, _, _ in self.backend.calls]
+                    [{"time": {"start": "2000-01-01", "end": "2010-12-31"}}],
+                    [
+                        p["conditions"]
+                        for op, p, _ in self.backend.calls
+                        if op == "retrieve"
+                    ],
                 )
 
     def test_partial_reply_cannot_choose_a_cross_field_branch(self):
@@ -3516,7 +3578,14 @@ class ConversationHTTPTests(unittest.TestCase):
         )
         union = include("CSV", "PDF")
         cases = (
-            (alternatives, None, "keep", None, union, None),
+            (
+                alternatives,
+                None,
+                "keep",
+                None,
+                union,
+                ("2020-01-01", "2023-12-31"),
+            ),
             ("CSV 就好", alternatives, "keep", None, include("CSV"), None),
             ("不限時間", alternatives, "clear", None, "keep", None),
             (
