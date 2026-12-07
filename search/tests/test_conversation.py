@@ -1472,7 +1472,7 @@ class ConversationHTTPTests(unittest.TestCase):
             (value["status"], value["reason"]),
             ("clarification_required", "reversed_time"),
         )
-        self.assertIn("是要找 2020 年～2025 年 3 月嗎？", value["message"])
+        self.assertIn("要搜尋 2020 年～2025 年 3 月嗎？", value["message"])
         self.assertEqual(
             value["state"], SearchState.model_validate(state).model_dump()
         )
@@ -1901,23 +1901,26 @@ class ConversationHTTPTests(unittest.TestCase):
         )
 
     def test_language_and_place_exclusion_search_the_rest_with_notices(self):
-        for query, model_topic, topic, notice in (
+        for query, model_topic, topic, name, notice in (
             (
                 "包含 Tainan 的英文資料集",
                 "Tainan 英文",
                 "Tainan",
+                "英文",
                 "language_unapplied",
             ),
             (
                 "找除了台北市以外的河川監測資料",
                 "除了台北市以外的河川監測",
                 "河川監測",
+                "排除台北市",
                 "place_exclusion_unapplied",
             ),
             (
                 "river monitoring data except Taipei",
                 "Taipei river monitoring",
                 "river monitoring",
+                "排除Taipei",
                 "place_exclusion_unapplied",
             ),
         ):
@@ -1932,7 +1935,7 @@ class ConversationHTTPTests(unittest.TestCase):
                 value = self.send(query=query).json()
                 self.assertEqual("ok", value["status"], value)
                 self.assertEqual(
-                    (topic, [MESSAGES[notice]]),
+                    (topic, [f"未套用的條件：{name}。" + MESSAGES[notice]]),
                     (value["state"]["topic"], value["notices"]),
                 )
                 self.assertEqual(
@@ -1959,13 +1962,19 @@ class ConversationHTTPTests(unittest.TestCase):
                 "找不是台北的空氣品質資料",
                 "不是台北的空氣品質",
                 "空氣品質",
-                [MESSAGES["place_exclusion_unapplied"]],
+                [
+                    "未套用的條件：排除台北。"
+                    + MESSAGES["place_exclusion_unapplied"]
+                ],
             ),
             (
                 "找臺南的地下水位資料，最好有測站經緯度",
                 "臺南 地下水位",
                 "臺南 地下水位",
-                [MESSAGES["preference_unapplied"]],
+                [
+                    "未套用的條件：偏好測站經緯度。"
+                    + MESSAGES["preference_unapplied"]
+                ],
             ),
             # A publisher keeps its name and gets no place notice.
             (
@@ -2009,32 +2018,36 @@ class ConversationHTTPTests(unittest.TestCase):
         self.backend.plan = {**PLAN, "topic": "河川"}
         value = self.send(
             query="請直接告訴我民國111年除了台北市以外的河川英文資料哪個比較好？"
+            "最好有測站資料"
         ).json()
         self.assertEqual("ok", value["status"], value)
         self.assertEqual(4, len(value["notices"]))
         self.assertEqual(
             [
                 MESSAGES["value_not_answered"],
-                MESSAGES["language_unapplied"],
-                MESSAGES["place_exclusion_unapplied"],
+                "未套用的條件：英文。" + MESSAGES["language_unapplied"],
+                "未套用的條件：排除台北市。"
+                + MESSAGES["place_exclusion_unapplied"],
             ],
             value["notices"][:3],
         )
         self.assertIn("民國111年", value["notices"][3])
         self.assertIn("未套用的條件：2022 年。", value["notices"][3])
+        self.assertIn("未套用的條件：偏好測站資料。", value["notices"][3])
         value = self.send(
             query="隨便",
-            pending="請直接告訴我最近除了台北市以外的河川英文資料哪個比較好？",
+            pending="請直接告訴我最近除了台北市以外的河川英文資料哪個比較好？"
+            "最好有測站資料",
         ).json()
         self.assertEqual(
             [
-                MESSAGES[key]
-                for key in (
-                    "value_not_answered",
-                    "time_unapplied",
-                    "language_unapplied",
-                    "place_exclusion_unapplied",
-                )
+                MESSAGES["value_not_answered"],
+                MESSAGES["time_unapplied"],
+                "未套用的條件：英文。" + MESSAGES["language_unapplied"],
+                "未套用的條件：排除台北市。"
+                + MESSAGES["place_exclusion_unapplied"]
+                + "未套用的條件：偏好測站資料。"
+                + MESSAGES["preference_unapplied"],
             ],
             value["notices"],
         )
@@ -2608,7 +2621,11 @@ class ConversationHTTPTests(unittest.TestCase):
         self.assertEqual("ok", first["status"])
         self.assertEqual("運動中心無障礙設施", first["state"]["topic"])
         self.assertEqual(
-            [MESSAGES["place_exclusion_unapplied"]], first["notices"]
+            [
+                "未套用的條件：排除嘉義。"
+                + MESSAGES["place_exclusion_unapplied"]
+            ],
+            first["notices"],
         )
         self.assert_cutoff(first, ("CSV", "JSON"))
 

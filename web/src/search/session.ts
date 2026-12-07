@@ -443,10 +443,9 @@ export function useSearchSession(topK: number) {
         {
           id,
           role: "assistant",
-          text:
-            reply.result.status === "ok"
-              ? resultSummary(reply.result.search)
-              : reply.result.message,
+          text: reply.result.search
+            ? resultSummary(reply.result.search)
+            : reply.result.message,
           result: reply.result,
           exportSnapshot,
           ...(cited ? { overview: { state: "loading" as const } } : {}),
@@ -550,9 +549,7 @@ export function useSearchSession(topK: number) {
       if (!retry) overviewTargets.current.delete(id);
       setOverview(id, {
         state: "failed",
-        message: retry
-          ? "AI 摘要正在處理其他請求。"
-          : "這次無法產生 AI 摘要，下方搜尋結果不受影響。",
+        message: retry ? "AI 摘要目前忙碌。" : "本輪暫無 AI 摘要。",
         retry,
       });
     }

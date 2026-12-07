@@ -22,7 +22,7 @@ test("summarizes relevant results with citations to their cards", async ({
   await ask(page, "颱風路徑");
   const panel = overview(page);
   await expect(panel).toContainText("兩筆資料都整理了颱風路徑的觀測紀錄。");
-  await expect(panel).toContainText("可能不完整");
+  await expect(panel).toContainText("詳情請看原始資料");
   const cards = page.locator(".results").last().locator(".result-card");
   const titles = await cards.locator("h3").allInnerTexts();
   const citations = panel.locator("a.overview-cite");
@@ -37,6 +37,32 @@ test("summarizes relevant results with citations to their cards", async ({
   }
   await citations.nth(1).click();
   await expect(cards.nth(1)).toBeInViewport();
+});
+
+test("the newest visible ready overview carries the single source note", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await ask(page, "颱風路徑");
+  await expect(overview(page).locator(".overview-note")).toBeVisible();
+  await ask(page, "颱風路徑");
+  await expect(overview(page).locator(".overview-note")).toBeVisible();
+  const earlier = page.locator(".previous-results > summary");
+  await earlier.first().click();
+  await expect(overview(page)).toHaveCount(2);
+  await expect(overview(page).locator(".overview-note")).toHaveCount(1);
+  await expect(overview(page).last().locator(".overview-note")).toBeVisible();
+  await earlier.first().click();
+
+  await ask(page, "颱風路徑 摘要失敗");
+  await expect(overview(page).last()).toContainText("本輪暫無 AI 摘要。");
+  await earlier.first().click();
+  await expect(overview(page).first().locator(".overview-note")).toBeVisible();
+  await earlier.nth(1).click();
+  await expect(overview(page).locator(".overview-note")).toHaveCount(1);
+  await expect(overview(page).nth(1).locator(".overview-note")).toBeVisible();
+  await earlier.nth(1).click();
+  await expect(overview(page).first().locator(".overview-note")).toBeVisible();
 });
 
 test("asks for no overview when nothing is clearly relevant", async ({
@@ -59,9 +85,7 @@ test("asks for no overview when nothing is clearly relevant", async ({
 test("a failed overview leaves the results usable", async ({ page }) => {
   await page.goto("/");
   await ask(page, "颱風路徑 摘要失敗");
-  await expect(overview(page)).toContainText(
-    "這次無法產生 AI 摘要，下方搜尋結果不受影響。",
-  );
+  await expect(overview(page)).toContainText("本輪暫無 AI 摘要。");
   await expect(
     overview(page).getByRole("button", { name: "再試一次" }),
   ).toHaveCount(0);
@@ -114,7 +138,7 @@ test("a public overview that stays busy can be retried by hand", async ({
   );
   await page.goto("/");
   await ask(page, "颱風路徑");
-  await expect(overview(page)).toContainText("AI 摘要正在處理其他請求。");
+  await expect(overview(page)).toContainText("AI 摘要目前忙碌。");
   expect(calls).toBe(4);
   await overview(page).getByRole("button", { name: "再試一次" }).click();
   await expect(overview(page)).toContainText(

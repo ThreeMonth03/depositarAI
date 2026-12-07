@@ -83,14 +83,14 @@ _STATISTIC = re.compile(
 )
 
 _LANGUAGE_CONDITION = re.compile(
-    r"(?:英文|英語|英语|中文|華語|华语|漢語|汉语|日文|日語|日语)(?:版本?)?的?\s*"
+    r"(英文|英語|英语|中文|華語|华语|漢語|汉语|日文|日語|日语)(?:版本?)?的?\s*"
     r"(?:資料集|资料集|資料|资料|數據|数据)"
-    r"|(?:語言|语言)(?:是|為|为|要|限|限定)?\s*(?:英文|英語|中文|華語|日文)"
-    r"|(?:以|用)(?:英文|英語|中文|日文)(?:撰寫|撰写|寫成|写成|書寫|描述|呈現)"
-    r"|\b(?:english|chinese|mandarin|japanese)(?:-language)?\s+"
+    r"|(?:語言|语言)(?:是|為|为|要|限|限定)?\s*(英文|英語|中文|華語|日文)"
+    r"|(?:以|用)(英文|英語|中文|日文)(?:撰寫|撰写|寫成|写成|書寫|描述|呈現)"
+    r"|\b(english|chinese|mandarin|japanese)(?:-language)?\s+"
     r"(?:datasets?|data|metadata)\b"
     r"|\b(?:datasets?|data)\s+(?:written\s+)?in\s+"
-    r"(?:english|chinese|mandarin|japanese)\b",
+    r"(english|chinese|mandarin|japanese)\b",
     re.IGNORECASE,
 )
 # Only a whole topic token: "英文能力測驗" is a subject, not a condition.
@@ -215,9 +215,9 @@ class Cues:
     # Asks about values inside one shown result or named file, which no
     # search can answer; see _SHOWN_RESULT.
     result_contents: bool = False
-    language: bool = False
+    language: tuple[str, ...] = ()
     places: tuple[str, ...] = ()
-    preference: bool = False
+    preference: tuple[str, ...] = ()
 
 
 def _normalized(text):
@@ -266,12 +266,17 @@ def excluded_places(text):
     return tuple(dict.fromkeys(found))
 
 
-def has_preference(text):
-    """Whether a clause states a soft preference that is not a condition."""
-    return any(
-        _PREFERENCE.search(clause) and not _CONDITION_WORDS.search(clause)
-        for clause in _CLAUSE.findall(_normalized(text))
-    )
+def _preferences(text):
+    """Name the soft preferences that are not treated as conditions."""
+    found = []
+    for clause in _CLAUSE.findall(text):
+        match = _PREFERENCE.search(clause)
+        if match and not _CONDITION_WORDS.search(clause):
+            value = clause[match.end() :].lstrip(" ：:").strip()
+            if not value:
+                value = clause[: match.start()].rstrip(" ：:").strip()
+            found.append(f"偏好{value}" if value else "偏好條件")
+    return tuple(dict.fromkeys(found))
 
 
 def read(text):
@@ -284,9 +289,14 @@ def read(text):
             _SHOWN_RESULT.search(text)
             and (value_question or _STATISTIC.search(text))
         ),
-        language=bool(_LANGUAGE_CONDITION.search(text)),
+        language=tuple(
+            dict.fromkeys(
+                next(group for group in match.groups() if group)
+                for match in _LANGUAGE_CONDITION.finditer(text)
+            )
+        ),
         places=excluded_places(text),
-        preference=has_preference(text),
+        preference=_preferences(text),
     )
 
 

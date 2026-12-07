@@ -55,10 +55,9 @@ export function TraceChoice({
   withdrawing: boolean;
   withdraw: () => void;
 }) {
-  if (!policy) return null;
-  if (!policy.available && !trace?.test_session_id)
-    return <p className="trace-unavailable">此搜尋未啟用自願測試紀錄。</p>;
-
+  const hasTrace = !!trace?.test_session_id;
+  if (!policy || ((!policy.available || hasSession) && !hasTrace && !error))
+    return null;
   const canWithdraw =
     hasSession &&
     !!trace?.test_session_id &&
@@ -66,8 +65,16 @@ export function TraceChoice({
       error ||
       ["pending", "unavailable"].includes(trace.deletion_status));
   return (
-    <section className="trace-choice" aria-labelledby="trace-title">
-      <h2 id="trace-title">自願提供測試紀錄</h2>
+    <details className="trace-choice" key={trace?.test_session_id ?? undefined}>
+      <summary>
+        {error
+          ? "測試紀錄需要處理"
+          : trace?.enabled
+            ? "已啟用自願測試紀錄"
+            : hasTrace
+              ? "測試紀錄處理狀態"
+              : "自願提供測試紀錄"}
+      </summary>
       <p>
         選擇後，從本次新搜尋開始私下保存提問原文、前後搜尋條件、待釐清問題、
         結果資料集與順序、警告及耗時，最長 {policy.retention_days} 天。
@@ -87,9 +94,6 @@ export function TraceChoice({
         />
         我已了解，願意從這次新搜尋開始提供測試紀錄
       </label>
-      {hasSession && !trace?.enabled && !trace?.test_session_id && (
-        <p>本次搜尋未提供測試紀錄。請開始新搜尋後重新選擇。</p>
-      )}
       {trace?.test_session_id && (
         <div className="trace-state" aria-live="polite">
           <p>{deletionMessage(trace, hasSession)}</p>
@@ -116,6 +120,6 @@ export function TraceChoice({
                 : "確認刪除進度"}
         </button>
       )}
-    </section>
+    </details>
   );
 }

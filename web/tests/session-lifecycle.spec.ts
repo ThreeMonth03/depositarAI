@@ -374,7 +374,6 @@ async function scriptTurns(
 }
 
 const RIVER = "找 2024 年河川水質資料，只要 CSV";
-const REPLY_GUIDANCE = "請在下方搜尋框回覆上述問題。";
 
 function riverTurns(query: string, version: number): Reply {
   const first = appliedReply(1, { start: "2024", end: "2024" }, "CSV");
@@ -432,14 +431,7 @@ test("a clarification and a rejected reply keep the earlier result and its condi
 
   await submit(page, "改成最近，只要 PDF");
   const notice = page.locator(".turn-notice").first();
-  const guidance = page.getByText(REPLY_GUIDANCE);
-  await expect(notice).toContainText("需要補充");
   await expect(notice).toContainText("新條件尚未套用");
-  await expect(notice).toContainText(REPLY_GUIDANCE);
-  await expect(notice).toContainText("上次結果");
-  await expect(notice).toContainText("仍可閱讀");
-  await expect(notice).toContainText("資料涵蓋與 2024 年重疊");
-  await expect(notice).toContainText("至少列有 CSV");
   await expect(page.locator(".message.assistant").last()).toContainText(
     "「最近」指多久？",
   );
@@ -449,14 +441,19 @@ test("a clarification and a rejected reply keep the earlier result and its condi
   await expect(page.locator(".result-card:visible")).toHaveCount(1);
   await expect(page.locator(".result-card")).toContainText("測試河川水質");
   await expect(csv).toBeDisabled();
-  await expect(page.locator(".results")).toContainText("本輪已套用");
+  await page.locator(".diagnostics summary").click();
+  await expect(page.locator(".results .conditions")).toBeVisible();
+  await expect(page.locator(".results .conditions")).toContainText(
+    "資料涵蓋與 2024 年重疊",
+  );
+  await expect(page.locator(".results .conditions")).toContainText(
+    "至少列有 CSV",
+  );
 
   await submit(page, "今天天氣如何");
   await expect(page.locator(".message")).toHaveCount(6);
   const rejected = page.locator(".turn-notice").last();
-  await expect(rejected).toContainText("這次輸入未採用");
-  await expect(rejected).toContainText("原搜尋條件維持不變");
-  await expect(rejected).toContainText("資料涵蓋與 2024 年重疊");
+  await expect(rejected).toHaveText("本輪未套用新條件。");
   await expect(page.locator(".message.assistant").last()).toContainText(
     "這個問題不在資料集搜尋範圍。",
   );
@@ -464,8 +461,6 @@ test("a clarification and a rejected reply keep the earlier result and its condi
   await expect(page.locator(".message.assistant").nth(1)).toContainText(
     "「最近」指多久？",
   );
-  await expect(notice).toContainText(REPLY_GUIDANCE);
-  await expect(guidance).toHaveCount(1);
   await expect(page.locator(".result-card:visible")).toHaveCount(1);
   await expect(csv).toBeDisabled();
 
@@ -473,16 +468,10 @@ test("a clarification and a rejected reply keep the earlier result and its condi
   await expect(page.locator(".message")).toHaveCount(8);
   const latestQuestion = page.locator(".message.assistant").last();
   await expect(latestQuestion).toContainText("可以指定「最近」的時間範圍嗎？");
-  await expect(latestQuestion).toContainText(REPLY_GUIDANCE);
-  await expect(notice).not.toContainText(REPLY_GUIDANCE);
-  await expect(guidance).toHaveCount(1);
 
   await submit(page, "最近一年");
   await expect(page.locator(".message")).toHaveCount(10);
-  await expect(guidance).toHaveCount(0);
   await expect(notice).toContainText("新條件尚未套用");
-  await expect(notice).toContainText("仍可閱讀");
-  await expect(notice).toContainText("資料涵蓋與 2024 年重疊");
   await expect(page.locator(".message.assistant").nth(1)).toContainText(
     "「最近」指多久？",
   );
@@ -529,7 +518,6 @@ test("a stale reply is a protocol error and never restores the old session", asy
   await submit(page, "改成最近，只要 PDF");
   const question = page.locator(".message.assistant").nth(1);
   await expect(question).toContainText("「最近」指多久？");
-  await expect(question).toContainText(REPLY_GUIDANCE);
 
   await submit(page, "最近一年");
   await expect(page.getByRole("alert")).toContainText("連線中斷");
@@ -539,10 +527,11 @@ test("a stale reply is a protocol error and never restores the old session", asy
   await expect(
     page.getByRole("textbox", { name: "搜尋或追問" }),
   ).toBeDisabled();
-  await expect(page.getByText(REPLY_GUIDANCE)).toHaveCount(0);
   await expect(question).toContainText("「最近」指多久？");
   await expect(question).toContainText("新條件尚未套用");
-  await expect(question).toContainText("資料涵蓋與 2024 年重疊");
+  await expect(page.locator(".results .conditions")).toContainText(
+    "資料涵蓋與 2024 年重疊",
+  );
 
   await page.getByRole("button", { name: "＋ 新搜尋" }).click();
   await expect(page.locator(".message")).toHaveCount(0);
@@ -604,7 +593,7 @@ test("a clarification is answered from the same input at 320 CSS px without a po
   // The note is plain text: it adds no control and takes no focus.
   await expect(notice.locator("a, button, input, [tabindex]")).toHaveCount(0);
   await expect(page.locator(".sr-only")).toHaveText(
-    "需要補充：「最近」指多久？ 新條件尚未套用。",
+    "「最近」指多久？ 新條件尚未套用。",
   );
   // One polite region only; the existing progress status is not running now.
   await expect(page.locator("[aria-live], [role='status']")).toHaveCount(1);
@@ -622,9 +611,7 @@ test("a clarification is answered from the same input at 320 CSS px without a po
     "資料涵蓋與 2025 年 12 月 4 日～2026 年 12 月 4 日重疊",
   );
   await expect(page.locator(".sr-only")).toHaveText("");
-  expect(await spoken()).toEqual([
-    "需要補充：「最近」指多久？ 新條件尚未套用。",
-  ]);
+  expect(await spoken()).toEqual(["「最近」指多久？ 新條件尚未套用。"]);
   expect(turns.map(({ query }) => query)).toEqual([
     RIVER,
     "改成最近，只要 PDF",

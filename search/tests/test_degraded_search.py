@@ -235,7 +235,7 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual("clarification_required", result.status)
                 self.assertEqual("unsupported_condition", result.reason)
                 self.assertEqual(request.state, result.state)
-                self.assertIn("請重述完整的期間與格式", result.message)
+                self.assertIn("想改成哪一段連續期間和哪些格式", result.message)
                 self.assertIsNone(result.search)
                 self.assertEqual([], self.backend.calls)
 

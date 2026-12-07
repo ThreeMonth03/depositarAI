@@ -220,46 +220,18 @@ function UnknownNote({
     return gap(card, field) + (wanted ? `，不能確定是否${wanted}` : "");
   });
   return (
-    <p className="unknown">
-      <strong>{unknownLabel(card)}</strong>：
-      {reasons.length > 0 ? reasons.join("；") : "資料資訊不完整"}。
-      {fields.includes("formats") && "格式標籤只列出來源標示的格式。"}
-    </p>
+    <details className="unknown">
+      <summary>{unknownLabel(card)}</summary>
+      <p>{reasons.length > 0 ? reasons.join("；") : "資料資訊不完整"}。</p>
+    </details>
   );
 }
 
-// Shown above the results when none of them is confirmed, so empty or
-// unrelated-looking tags do not read as an error.
-function UnconfirmedNotice({
-  search,
-  applied,
-}: {
-  search: NonNullable<TurnResult["search"]>;
-  applied: SearchConditions;
-}) {
-  const fields = FIELDS.filter((field) => applied[field]);
-  const wanted = fields.length === 1 ? goal(fields[0], applied) : "";
-  const counts = search.condition_counts;
-  // The counts cover every checked candidate, not only the cards shown.
-  const none = counts !== undefined && counts.match === 0;
-  return (
-    <div className="condition-notice" role="note" aria-label="條件確認說明">
-      <p>
-        <strong>
-          {none ? "沒有結果能確認" : "列出的結果都無法確認"}
-          {wanted || "同時符合所有條件"}
-        </strong>
-      </p>
-      <p>
-        {none && `比對的 ${counts.unknown} 筆候選都缺少足夠資訊。`}
-        原因：{gaps(search.cards)}
-        。缺少資訊不代表不符合，所以結果仍列在下方，請到資料集頁面確認。
-      </p>
-    </div>
-  );
-}
-
-function stateParts({ time, formats, extensions }: SearchState): string[] {
+function stateParts({
+  time,
+  formats,
+  extensions,
+}: Pick<SearchState, "time" | "formats" | "extensions">): string[] {
   return [
     ...(time ? [timeLabel(time)] : []),
     ...(formats ? [formatChip(formats)] : []),
@@ -267,130 +239,138 @@ function stateParts({ time, formats, extensions }: SearchState): string[] {
   ];
 }
 
-// An omitted field means the API did not report it; null means no filter ran.
-function appliedSummary(result: TurnResult): string {
-  const applied: AppliedConditions = result.search?.applied_conditions;
-  if (applied === null) return "未套用任何篩選";
-  if (applied !== undefined)
-    return appliedParts(applied).join(" · ") || "無日期或格式篩選";
-  return ["套用狀態未知", ...stateParts(result.state)].join(" · ");
+// The v12 wire carries localized notices. Read only their condition labels,
+// including when a notice contains several sentences to fit the response limit.
+function omittedConditionNames(result: TurnResult): string[] {
+  const names = new Set<string>();
+  const notices = [...(result.notices ?? [])];
+  if (result.status === "degraded") notices.push(result.message);
+  for (const notice of notices) {
+    for (const [, values] of notice.matchAll(
+      /(?:^|。)未套用的條件：([^。]+)/g,
+    )) {
+      values.split("、").forEach((value) => names.add(value));
+    }
+    // Older notices may describe the category without supplying its values.
+    for (const [label, name] of [
+      ["語言條件", "語言"],
+      ["地點排除", "地點排除"],
+      ["偏好條件", "偏好"],
+      ["時間條件", "時間"],
+      ["新的時間條件", "新時間"],
+    ]) {
+      if (notice.startsWith(`未套用${label}`)) names.add(name);
+    }
+  }
+  if (result.state.unapplied_time && result.status !== "degraded")
+    names.add("農曆日期");
+  return [...names];
 }
 
-/** A busy service searched the user's text alone; the conditions wait. */
-function PlainSearch({ state }: { state: SearchState }) {
-  const kept = [state.topic, ...stateParts(state)].filter(Boolean);
-  return (
-    <div className="conditions" role="group" aria-label="一般搜尋">
-      <p className="conditions-line">
-        <strong>一般搜尋</strong>
-        <span className="status-text">
-          只依你輸入的文字搜尋，未套用條件、未依相關度重新排序，也不產生 AI
-          摘要。
-        </span>
-      </p>
-      {kept.length > 0 && (
-        <p className="conditions-line">
-          <strong>保留的條件</strong>
-          <span className="status-text">
-            {kept.join(" · ")}（下一輪搜尋時沿用）
-          </span>
-        </p>
-      )}
-    </div>
-  );
+function conditionCaption(
+  result: TurnResult,
+  unconfirmed: boolean,
+): string | null {
+  const { search } = result;
+  const applied = search?.applied_conditions;
+  const omitted = omittedConditionNames(result);
+  if (omitted.length > 0) {
+    const kept = applied ? stateParts(applied).join("、") : "";
+    return [kept && `已套用：${kept}`, `未套用：${omitted.join("、")}`]
+      .filter(Boolean)
+      .join("｜");
+  }
+  if (result.status === "degraded") return "一般搜尋，未套用條件";
+  if (applied === undefined) return "本輪條件套用狀態未確認";
+  if (!unconfirmed) return null;
+  return search?.condition_counts?.match === 0
+    ? "沒有結果能確認符合條件"
+    : "列出的資料仍待確認是否符合條件";
 }
 
-function Conditions({ result }: { result: TurnResult }) {
-  const { state } = result;
-  const applied: AppliedConditions = result.search?.applied_conditions;
-  const lunar = state.unapplied_time && (
-    <span className="chip">{state.unapplied_time.text}（僅文字搜尋）</span>
-  );
-  if (applied === undefined)
-    return (
-      <div className="conditions" role="group" aria-label="本輪條件">
-        <p className="conditions-line">
-          <strong>本輪條件</strong>
-          <span className="status-text">
-            套用狀態未知：回應未提供實際套用的篩選。
-          </span>
-        </p>
-        <div className="chips">
-          <span className="chip topic">{state.topic}</span>
-          {state.time && <span className="chip">{timeLabel(state.time)}</span>}
-          {lunar}
-          {state.formats && (
-            <span className="chip">{formatChip(state.formats)}</span>
-          )}
-          {state.extensions && (
-            <span className="chip">{extensionChip(state.extensions)}</span>
-          )}
-        </div>
-      </div>
-    );
-  const parts = applied === null ? [] : appliedParts(applied);
-  return (
-    <div className="conditions" role="group" aria-label="本輪搜尋條件">
-      <div className="chips">
-        <span className="chip topic">{state.topic}</span>
-        {lunar}
-      </div>
-      <p className="conditions-line">
-        <strong>本輪已套用</strong>
-        {parts.length === 0 ? (
-          <span className="applied-item">
-            {applied === null ? "無（未套用任何篩選）" : "無日期或格式篩選"}
-          </span>
-        ) : (
-          parts.map((part, index) => (
-            <span className="applied-item" key={part}>
-              {index > 0 && <span aria-hidden="true">· </span>}
-              {part}
-            </span>
-          ))
-        )}
-      </p>
-    </div>
-  );
-}
-
-/** Explain a turn that kept the earlier conditions instead of searching. */
-export function TurnNotice({
+function ConditionDetails({
   result,
-  previous,
-  showReplyGuidance,
+  unconfirmed,
 }: {
   result: TurnResult;
-  previous?: TurnResult;
-  showReplyGuidance: boolean;
+  unconfirmed: boolean;
 }) {
-  if (
-    result.search ||
-    (result.status !== "clarification_required" && result.status !== "rejected")
-  )
-    return null;
-  const clarification = result.status === "clarification_required";
+  const { search, state } = result;
+  if (!search) return null;
+  const applied = search.applied_conditions;
+  const parts = applied ? appliedParts(applied) : [];
+  const kept = [state.topic, ...stateParts(state)].filter(Boolean);
+  const counts = search.condition_counts;
+  const wanted = applied
+    ? FIELDS.filter((field) => applied[field])
+        .map((field) => goal(field, applied))
+        .join("、")
+    : "";
   return (
-    <div className="turn-notice">
-      <p>
-        <strong>{clarification ? "需要補充" : "這次輸入未採用"}</strong>
-        <span className="status-text">
-          {clarification
-            ? "新條件尚未套用。"
-            : "新條件尚未套用，原搜尋條件維持不變。"}
-          {clarification && showReplyGuidance && "請在下方搜尋框回覆上述問題。"}
-        </span>
-      </p>
-      {previous && (
+    <div className="conditions" role="group" aria-label="本輪搜尋條件">
+      {result.status === "degraded" ? (
+        <>
+          <p>{result.message}</p>
+          {kept.length > 0 && <p>下次搜尋沿用：{kept.join(" · ")}</p>}
+        </>
+      ) : (
+        <>
+          <p className="conditions-line">
+            {applied === undefined ? (
+              "本輪條件套用狀態未確認。"
+            ) : (
+              <>
+                <strong>本輪已套用</strong>
+                {parts.length ? (
+                  parts.map((part) => (
+                    <span className="applied-item" key={part}>
+                      {part}
+                    </span>
+                  ))
+                ) : (
+                  <span className="applied-item">無篩選條件</span>
+                )}
+              </>
+            )}
+          </p>
+          {applied === undefined && kept.length > 0 && (
+            <p>目前保留：{kept.join(" · ")}</p>
+          )}
+        </>
+      )}
+      {state.unapplied_time && result.status !== "degraded" && (
+        <p>農曆日期只作文字搜尋：{state.unapplied_time.text}</p>
+      )}
+      {result.notices?.map((notice, index) => (
+        <p className="calendar-note" key={index}>
+          {notice}
+        </p>
+      ))}
+      {unconfirmed && (
         <p>
-          <strong>上次結果</strong>
-          <span className="status-text">
-            仍可閱讀 · {appliedSummary(previous)}
-          </span>
+          {counts?.match === 0
+            ? `比對的 ${counts.unknown} 筆資料都缺少足夠資訊。`
+            : "顯示的資料都缺少足夠資訊。"}
+          {wanted && `待確認：${wanted}。`}
+          原因：{gaps(search.cards)}。
         </p>
       )}
     </div>
   );
+}
+
+export function TurnNotice({
+  result,
+  hasEarlierResults,
+}: {
+  result: TurnResult;
+  hasEarlierResults: boolean;
+}) {
+  if (result.status === "clarification_required")
+    return <p className="turn-notice">新條件尚未套用。</p>;
+  if (result.status === "rejected" && hasEarlierResults)
+    return <p className="turn-notice">本輪未套用新條件。</p>;
+  return null;
 }
 
 function ResourcePreview({ resource }: { resource: ResourceContext }) {
@@ -446,11 +426,13 @@ function OverviewPanel({
   cards,
   anchor,
   onRetry,
+  showNote,
 }: {
   overview: OverviewView;
   cards: Card[];
   anchor: string;
   onRetry?: () => void;
+  showNote: boolean;
 }) {
   if (overview.state === "none") return null;
   return (
@@ -485,9 +467,11 @@ function OverviewPanel({
               </Fragment>
             ))}
           </p>
-          <p className="overview-note">
-            由 AI 依下列資料集的描述整理，可能不完整，請以資料集頁面為準。
-          </p>
+          {showNote && (
+            <p className="overview-note">
+              AI 依資料集描述整理，詳情請看原始資料。
+            </p>
+          )}
         </>
       )}
       {overview.state === "failed" && (
@@ -565,15 +549,15 @@ function ResultCard({
           ))}
         </div>
       )}
-      {card.condition_status === "unknown" && (
-        <UnknownNote card={card} applied={applied} />
-      )}
       <div className="card-foot">
         <div className="format-tags" aria-label="資料集資訊">
           <span>資料涵蓋：{coverageLabel(card.temporal_coverage)}</span>
           {card.resource_formats.map((format) => (
             <span key={format}>{format}</span>
           ))}
+          {card.condition_status === "unknown" && (
+            <UnknownNote card={card} applied={applied} />
+          )}
         </div>
         {url && (
           <a
@@ -605,23 +589,6 @@ function conditionRuns(cards: Card[], weak: number | null): Run[] {
     else runs.push({ start: index, cards: [card], confirmed });
   });
   return runs;
-}
-
-// Shown first when no result reaches the relevance floor: the honest
-// answer and what to try, before the collapsed weaker results.
-function NoRelevantNotice({ filtered }: { filtered: boolean }) {
-  return (
-    <div className="relevance-notice" role="note" aria-label="相關性說明">
-      <p>
-        <strong>沒有找到和這次描述明顯相關的資料</strong>
-      </p>
-      <p>
-        可以換個說法或改用更常見的名稱再試
-        {filtered && "，也可以放寬時間、格式或副檔名條件"}
-        。關聯較弱的結果預設收合在下方。
-      </p>
-    </div>
-  );
 }
 
 // Weaker results stay in the page, ranked and labelled, behind one button.
@@ -709,11 +676,7 @@ function ExportControls({
           下載清單 JSON
         </button>
       </div>
-      <p>
-        {available
-          ? "僅含本次顯示的有界清單，不代表全部符合結果；資料狀態以此快照為準。"
-          : "此輪未提供可確認的清單資料，下載暫時不可用。"}
-      </p>
+      {!available && <p>本輪清單暫時無法下載。</p>}
       {error && <p role="alert">{error}</p>}
     </div>
   );
@@ -726,6 +689,7 @@ export function Results({
   anchor,
   overview,
   onRetryOverview,
+  showOverviewNote = false,
 }: {
   result: TurnResult;
   exportSnapshot?: ResultExportSnapshot | null;
@@ -733,12 +697,21 @@ export function Results({
   anchor?: string;
   overview?: OverviewView;
   onRetryOverview?: () => void;
+  showOverviewNote?: boolean;
 }) {
   if (!result.search) return null;
   const { cards } = result.search;
   const weak = weakFrom(result.search);
   const applied = result.search.applied_conditions;
   const grouped = conditionsApplied(result.search) && applied ? applied : null;
+  const unconfirmed =
+    grouped !== null &&
+    cards.length > 0 &&
+    cards.every((item) => item.condition_status !== "match");
+  const caption = conditionCaption(result, unconfirmed);
+  const details = (
+    <ConditionDetails result={result} unconfirmed={unconfirmed} />
+  );
   const card = (item: Card, index: number, level?: 4) => (
     <ResultCard
       key={item.dataset_id}
@@ -753,7 +726,7 @@ export function Results({
   const group = (run: Run) => (
     <div className="result-group" key={run.start}>
       <h3 className="result-group-title">
-        {run.confirmed ? "符合條件" : `條件待確認（${gaps(run.cards)}）`}{" "}
+        {run.confirmed ? "符合條件" : "條件待確認"}{" "}
         <span className="result-group-count">{run.cards.length} 筆</span>
       </h3>
       {run.cards.map((item, offset) => card(item, run.start + offset, 4))}
@@ -762,77 +735,64 @@ export function Results({
   // The cards ranked in [from, to); no condition group crosses the first
   // weaker card, so the relevant tier and the weaker tier render apart.
   const tier = (from: number, to: number) =>
-    grouped
+    grouped && cards.some((item) => item.condition_status !== "match")
       ? conditionRuns(cards, weak)
           .filter((run) => run.start >= from && run.start < to)
           .map(group)
       : cards.slice(from, to).map((item, offset) => card(item, from + offset));
   return (
     <div className="results">
-      {result.status === "degraded" ? (
-        <PlainSearch state={result.state} />
-      ) : (
-        <Conditions result={result} />
+      {caption && (
+        <details className="condition-notice">
+          <summary>
+            <span>{caption}</span>
+            <span className="condition-details-label">詳細</span>
+          </summary>
+          {details}
+        </details>
       )}
-      {result.notices?.map((notice) => (
-        <p className="calendar-note" key={notice}>
-          {notice}
-        </p>
-      ))}
-      {weak === 0 && <NoRelevantNotice filtered={grouped !== null} />}
-      {grouped &&
-        cards.length > 0 &&
-        cards.every((item) => item.condition_status !== "match") && (
-          <UnconfirmedNotice search={result.search} applied={grouped} />
-        )}
       {overview && anchor && (
         <OverviewPanel
           overview={overview}
           cards={result.search.cards}
           anchor={anchor}
           onRetry={onRetryOverview}
+          showNote={showOverviewNote}
         />
       )}
       <div className="result-note">
         <span>
+          {result.status === "ok" && result.state.topic && (
+            <span className="search-topic">主題：{result.state.topic}</span>
+          )}
           資料集{" "}
           <span className="result-count">{result.search.cards.length}</span>
         </span>
         <span>{(result.timing_ms.total / 1000).toFixed(1)} 秒</span>
       </div>
-      {exportSnapshot !== undefined && (
-        <ExportControls
-          snapshot={exportSnapshot}
-          canExport={canExportSnapshot}
-        />
-      )}
-      {result.search.cards.length === 0 && (
-        <p className="notice">試著放寬年份、移除格式限制，或換個主題再找找。</p>
-      )}
       {tier(0, weak ?? cards.length)}
       {weak !== null && (
         <WeakResults count={cards.length - weak}>
           {tier(weak, cards.length)}
         </WeakResults>
       )}
+      {exportSnapshot !== undefined && (
+        <ExportControls
+          snapshot={exportSnapshot}
+          canExport={canExportSnapshot}
+        />
+      )}
       <details className="diagnostics">
         <summary>搜尋詳情</summary>
-        <p>
-          資料來源：公開 metadata 快照，以及已建入索引的 CSV 欄位與 PDF
-          文字節錄。
-        </p>
-        <p>
-          地名僅作文字比對，未啟用地理篩選。日期指資料涵蓋範圍，不是上架日期。
-        </p>
-        <p>
-          API 版本：<code>{result.revision}</code>
-        </p>
-        <p>
-          快照：<code>{result.search.catalog_manifest_sha256}</code>
-        </p>
-        {result.search.warnings.length > 0 && (
-          <p>診斷：{result.search.warnings.join(", ")}</p>
+        {!caption && details}
+        <p>資料來源：公開資料集說明，以及已收錄的 CSV 欄位與 PDF 文字節錄。</p>
+        <p>地名以文字比對。日期指資料涵蓋的期間。</p>
+        {exportSnapshot !== undefined && (
+          <p>下載清單包含本輪列出的資料集（含已收合的結果）。</p>
         )}
+        {result.search.warnings.some((warning) =>
+          warning.startsWith("rerank_"),
+        ) && <p>本輪使用一般搜尋順序。</p>}
       </details>
     </div>
   );

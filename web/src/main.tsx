@@ -42,6 +42,7 @@ const examples = [
 
 function SearchApp() {
   const [topK, setTopK] = useState(5);
+  const [openResults, setOpenResults] = useState<Set<string>>(() => new Set());
   const {
     messages,
     canExportSnapshot,
@@ -108,27 +109,23 @@ function SearchApp() {
   const latestResultId = newestFirst.find(
     (message) => message.result?.search,
   )?.id;
-  // A rejected turn leaves the question pending. A successful turn clears it.
-  const latestScopeTurn = newestFirst.find(
-    ({ result }) =>
-      result?.status === "ok" || result?.status === "clarification_required",
-  );
-  const pendingClarificationId =
-    latestScopeTurn?.result?.status === "clarification_required"
-      ? latestScopeTurn.id
-      : undefined;
+  const latestOverviewId = newestFirst.find(
+    (message) =>
+      message.overview?.state === "ready" &&
+      (message.id === latestResultId || openResults.has(message.id)),
+  )?.id;
   const composerDisabled =
     isRunning ||
     isResetting ||
     captureBlocked ||
     mustReset ||
     access !== "ready";
-  // One polite region speaks a clarification once; the visible note is silent.
+  // Announce the clarification and its condition status together.
   const latest = messages[messages.length - 1];
   const announcement =
     latest?.role === "assistant" &&
     latest.result?.status === "clarification_required"
-      ? `需要補充：${latest.text} 新條件尚未套用。`
+      ? `${latest.text} 新條件尚未套用。`
       : "";
   return (
     <AssistantRuntimeProvider runtime={runtime}>
@@ -202,10 +199,9 @@ function SearchApp() {
                       (m) => m.id === message.id,
                     );
                     const source = messages[position];
-                    const previous = messages
-                      .slice(0, Math.max(position, 0))
-                      .reverse()
-                      .find((m) => m.result?.search)?.result;
+                    const hasEarlierResults = messages
+                      .slice(0, position)
+                      .some((m) => m.result?.search);
                     return (
                       <MessagePrimitive.Root
                         className={`message ${message.role}`}
@@ -217,24 +213,32 @@ function SearchApp() {
                         </div>
                         <MessagePrimitive.Parts
                           components={{
-                            Text: ({ text }) => (
-                              <p className="message-text">{text}</p>
-                            ),
+                            Text: ({ text }) =>
+                              text ? (
+                                <p className="message-text">{text}</p>
+                              ) : null,
                           }}
                         />
                         {source?.result && (
                           <TurnNotice
                             result={source.result}
-                            previous={previous}
-                            showReplyGuidance={
-                              source.id === pendingClarificationId &&
-                              !composerDisabled
-                            }
+                            hasEarlierResults={hasEarlierResults}
                           />
                         )}
                         {source?.result?.search &&
                         source.id !== latestResultId ? (
-                          <details className="previous-results">
+                          <details
+                            className="previous-results"
+                            onToggle={(event) => {
+                              const { open } = event.currentTarget;
+                              setOpenResults((previous) => {
+                                const next = new Set(previous);
+                                if (open) next.add(source.id);
+                                else next.delete(source.id);
+                                return next;
+                              });
+                            }}
+                          >
                             <summary>
                               查看這次的 {source.result.search.cards.length}{" "}
                               筆結果
@@ -243,6 +247,7 @@ function SearchApp() {
                               result={source.result}
                               anchor={source.id}
                               overview={source.overview}
+                              showOverviewNote={source.id === latestOverviewId}
                             />
                           </details>
                         ) : (
@@ -253,6 +258,7 @@ function SearchApp() {
                               canExportSnapshot={canExportSnapshot}
                               anchor={source.id}
                               overview={source.overview}
+                              showOverviewNote={source.id === latestOverviewId}
                               onRetryOverview={() => retryOverview(source.id)}
                             />
                           )
@@ -393,9 +399,8 @@ function SearchApp() {
               可追問主題、資料涵蓋時間或格式。目前不提供附近、距離篩選或檔案內文問答。各次結果的「搜尋詳情」提供來源與搜尋範圍。
             </p>
             <p>
-              與描述明顯相關的結果排在前面；關聯較弱的結果預設收合，按「顯示 N
-              筆關聯較弱的結果」才會展開。找不到明顯相關的資料時會先直接說明並建議改寫。相關性由排序模型估計，可能有誤。有相關結果時，AI
-              摘要會用幾句話整理這些資料集的內容，並標出依據的是第幾筆結果；摘要只根據資料集描述，不回答資料以外的問題。
+              關聯較弱的結果可按「顯示」展開。AI
+              摘要上的編號可跳到對應的資料集。
             </p>
             <p>
               年份可寫「民國111年」或「西元2022年」。農曆相關主題可以搜尋；農曆日期僅作文字搜尋，不換算或套用日期篩選。

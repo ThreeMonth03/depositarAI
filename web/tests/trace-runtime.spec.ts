@@ -39,7 +39,10 @@ test("real BFF consent captures two turns, polls status, withdraws and resets to
     statuses.push(value.trace);
   });
   await page.goto("/");
+  const openChoice = () =>
+    page.locator(".trace-choice:not([open]) > summary").press("Enter");
   const choice = page.getByRole("checkbox", { name: /願意從這次新搜尋開始/ });
+  await openChoice();
   await expect(choice).not.toBeChecked();
   await expect(page.locator(".trace-choice")).toContainText("最長 7 天");
   await expect(page.locator(".trace-choice")).toContainText("本次搜尋有效期間");
@@ -57,6 +60,7 @@ test("real BFF consent captures two turns, polls status, withdraws and resets to
   if (root) expect(await ids()).toEqual([]);
 
   await page.getByRole("button", { name: "新搜尋" }).click();
+  await openChoice();
   await expect(choice).toBeEnabled();
   await choice.check();
   const consent = page.waitForResponse(
@@ -65,6 +69,7 @@ test("real BFF consent captures two turns, polls status, withdraws and resets to
       response.request().method() === "POST",
   );
   const first = await ask(page, "找 2024 年的氣候資料");
+  await openChoice();
   const consentResponse = await consent;
   expect(consentResponse.request().postDataJSON()).toEqual({
     capture: true,
@@ -173,6 +178,7 @@ test("real BFF consent captures two turns, polls status, withdraws and resets to
   if (root) expect(await ids()).not.toContain(identifier);
 
   await page.getByRole("button", { name: "新搜尋" }).click();
+  await openChoice();
   await expect(choice).not.toBeChecked();
   const fresh = page.waitForResponse(
     (response) =>

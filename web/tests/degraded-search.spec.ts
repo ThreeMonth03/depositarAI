@@ -51,13 +51,12 @@ test("a busy service shows plain results and keeps the conditions", async ({
 
   await ask(page, "只要 CSV");
   const latest = page.locator(".results").last();
-  await expect(page.locator(".message.assistant").last()).toContainText(
-    "目前使用人數多，先顯示一般搜尋結果；條件與 AI 摘要暫不套用",
-  );
-  const plain = latest.getByRole("group", { name: "一般搜尋" });
-  await expect(plain).toContainText("未套用條件");
-  await expect(plain).toContainText("保留的條件颱風路徑");
-  await expect(plain).not.toContainText("CSV");
+  const plain = latest.locator(".condition-notice");
+  await expect(plain.locator("summary")).toHaveText("未套用：CSV詳細");
+  await plain.locator("summary").click();
+  await expect(plain).toContainText("下次搜尋沿用：颱風路徑");
+  await expect(plain).toContainText("未套用的條件：CSV");
+  await expect(plain).not.toContainText("沿用：颱風路徑 · CSV");
   await expect(latest.locator(".result-card")).not.toHaveCount(0);
   await expect(overview(page)).toHaveCount(0);
   await page.screenshot({
@@ -75,7 +74,7 @@ test("a busy service shows plain results and keeps the conditions", async ({
   const applied = page
     .locator(".results")
     .last()
-    .getByRole("group", { name: "本輪搜尋條件" })
+    .locator(".conditions")
     .locator(".applied-item");
   await expect(applied).toHaveCount(1);
   await expect(applied).toHaveText("資料涵蓋與 2024 年重疊");

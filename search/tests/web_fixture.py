@@ -38,12 +38,23 @@ def _refinement_plan(query):
 
 def _conversation_plan(payload):
     query = payload["query"]
-    if "附近" in query:
+    clarification = next(
+        (
+            reason
+            for wording, reason in (
+                ("附近", "location_not_supported"),
+                ("最後更新", "unsupported_condition"),
+            )
+            if wording in query
+        ),
+        None,
+    )
+    if clarification:
         return {
             **PLAN,
             "action": "clarify",
             "topic": None,
-            "reason": "location_not_supported",
+            "reason": clarification,
         }
     calendar = calendar_text(query)
     if calendar.lunar_date:

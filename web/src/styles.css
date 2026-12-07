@@ -208,63 +208,18 @@ main {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 7px;
-  margin-top: 18px;
-}
-.chip {
-  background: #f0f6f2;
-  border: 1px solid var(--line);
-  color: #435e50;
-  padding: 3px 11px;
-  border-radius: 20px;
-  font-size: 12px;
-  overflow-wrap: anywhere;
-}
-.chip.topic {
-  background: #dff9ee;
-  border-color: #beeedc;
-  color: var(--green);
-}
 .conditions-line {
   display: flex;
   flex-wrap: wrap;
-  gap: 2px 8px;
-  margin: 12px 0 0;
-  font-size: 13px;
-  color: var(--ink);
-  overflow-wrap: anywhere;
+  gap: 4px 10px;
 }
-.conditions .chips + .conditions-line {
-  margin-top: 10px;
-}
-.conditions > .conditions-line + .chips {
-  margin-top: 8px;
-}
-.status-text,
-.applied-item {
+.applied-item,
+.turn-notice {
   color: var(--muted);
-  min-width: 0;
 }
 .turn-notice {
-  margin-top: 14px;
-  padding: 12px 16px;
-  border: 1px dashed #beeedc;
-  border-radius: 10px;
-  background: #f6fbf8;
+  margin: 8px 0 0;
   font-size: 13px;
-  overflow-wrap: anywhere;
-}
-.turn-notice p {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px 8px;
-  margin: 0;
-}
-.turn-notice p + p {
-  margin-top: 6px;
 }
 .sr-only {
   position: absolute;
@@ -282,12 +237,20 @@ main {
   color: var(--muted);
   display: flex;
   justify-content: space-between;
+  gap: 12px;
   margin: 21px 0 12px;
 }
-.calendar-note {
-  color: var(--muted);
-  font-size: 12px;
-  margin: 10px 0;
+.result-note .search-topic {
+  display: inline-block;
+  margin-inline-end: 10px;
+  padding: 0 7px;
+  border-radius: 8px;
+  background: #eef9f3;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.result-note > span:last-child {
+  white-space: nowrap;
 }
 .result-count {
   margin-left: 5px;
@@ -460,10 +423,11 @@ main {
   min-width: 0;
 }
 .unknown {
-  margin: 12px 0 0;
-  color: #876338;
-  font-size: 13px;
+  align-self: center;
+  color: #77542c;
+  font-size: 11px;
   overflow-wrap: anywhere;
+  min-width: 0;
 }
 .result-group-title {
   display: flex;
@@ -483,35 +447,34 @@ main {
   font-variant-numeric: tabular-nums;
 }
 .condition-notice {
-  margin: 14px 0;
-  padding: 12px 16px;
-  border: 1px dashed #c9b48f;
-  border-radius: 10px;
-  background: #fdf9f1;
+  margin: 12px 0;
+  color: var(--ink);
   font-size: 13px;
   overflow-wrap: anywhere;
 }
-.condition-notice p {
-  margin: 0;
+.condition-notice > summary {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  cursor: pointer;
 }
-.condition-notice p + p {
-  margin-top: 4px;
-  color: var(--muted);
+.condition-notice > summary > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.relevance-notice {
-  margin: 14px 0;
-  padding: 12px 16px;
-  border: 1px dashed #c9b48f;
-  border-radius: 10px;
-  background: #fdf9f1;
-  font-size: 13px;
+.condition-details-label {
+  flex: none;
+  color: var(--green);
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
-.relevance-notice p {
-  margin: 0;
+.conditions p,
+.unknown p {
+  margin: 6px 0;
 }
-.relevance-notice p + p {
-  margin-top: 4px;
-  color: var(--muted);
+.unknown summary {
+  cursor: pointer;
 }
 .weak-results {
   margin: 18px 0 10px;
@@ -1072,19 +1035,20 @@ main {
 }
 
 .trace-choice {
-  margin: 0 auto 24px;
-  padding: 16px 20px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.7);
+  margin: 0 auto 16px;
   color: var(--muted);
   font-size: 0.85rem;
   line-height: 1.7;
 }
-.trace-choice h2 {
-  margin: 0 0 6px;
-  color: var(--ink);
-  font-size: 0.95rem;
+.trace-choice summary {
+  cursor: pointer;
+  color: var(--green);
+}
+.trace-choice[open] {
+  padding: 10px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.7);
 }
 .trace-choice p {
   margin: 6px 0;
@@ -1123,11 +1087,6 @@ main {
 .trace-withdraw:disabled {
   cursor: wait;
   opacity: 0.6;
-}
-.trace-unavailable {
-  color: var(--muted);
-  font-size: 0.8rem;
-  text-align: center;
 }
 .result-export {
   margin: 12px 0;

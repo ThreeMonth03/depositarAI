@@ -71,7 +71,7 @@ TRANSLATION_CACHE_SIZE = 256
 VALUE_FRAME = "找可能含有所需數據的公開資料集，不直接回答："
 # The planner reads a reply waiving a pending time question as this phrase.
 ANY_TIME = "不限時間"
-UNAVAILABLE = "搜尋暫時無法完成；本輪未更改搜尋條件，請稍後重試。"
+UNAVAILABLE = "搜尋暫時無法完成。請稍後重試，本輪條件未變更。"
 # Worker errors for a plan that cannot be read. The turn asks once more
 # with a note naming the error, then searches the user's own text plainly.
 UNREADABLE_PLANS = ("planner_incomplete", "planner_invalid_output")
@@ -239,9 +239,8 @@ def _compound_addition_message(state):
         f"；副檔名 {_group_text(state.extensions)}" if state.extensions else ""
     )
     return (
-        "目前只能設定一段連續的時間範圍。"
-        f"目前已套用的條件為期間 {period}；格式 {formats}{extensions}。"
-        "請重述完整的期間與格式，再進行搜尋。"
+        "想改成哪一段連續期間和哪些格式？"
+        f"目前條件：{period}、格式 {formats}{extensions}。"
     )
 
 
@@ -259,16 +258,15 @@ def added_time_question(query, state, *, compound_only=False):
     if not standalone:
         return _compound_addition_message(state)
     alone = range_text(*added)
-    message = (
-        "目前只能設定一段連續的時間範圍，原本的時間條件先保留。"
-        f"若只要 {alone}，請回覆「只要 {alone}」"
-    )
     covering = covering_range(state.time, added)
     if None in covering:
-        return message + "；也可以輸入涵蓋兩者的完整時間範圍。"
+        return (
+            f"要只查 {alone}，還是涵蓋兩段時間？"
+            f"請回覆「只要 {alone}」或輸入完整期間。"
+        )
     return (
-        message + f"；若要改成涵蓋兩者的 {range_text(*covering)}"
-        "（包含中間的時間），請回覆「是」。"
+        f"要只查 {alone}，還是查 {range_text(*covering)}（含中間期間）？"
+        f"請回覆「只要 {alone}」，或回覆「是」確認完整期間。"
     )
 
 
@@ -704,18 +702,23 @@ def _cue_text(request, waived):
 
 
 def _cue_notices(found, waived):
-    """Fixed notices for wording this turn does not apply or answer."""
-    return [
+    """Name unapplied cues and explain what the search can provide."""
+    notices = [
         MESSAGES[key]
         for key, present in (
             ("value_not_answered", found.value_question),
             ("time_unapplied", waived),
-            ("language_unapplied", found.language),
-            ("place_exclusion_unapplied", bool(found.places)),
-            ("preference_unapplied", found.preference),
         )
         if present
     ]
+    for key, values in (
+        ("language_unapplied", found.language),
+        ("place_exclusion_unapplied", tuple(f"排除{p}" for p in found.places)),
+        ("preference_unapplied", found.preference),
+    ):
+        if values:
+            notices.append(_omitted_notice(values) + MESSAGES[key])
+    return notices
 
 
 def without_time(plan):
@@ -811,11 +814,18 @@ def _model_plan(output, request, request_id, waived, response):
         return failed
     plan = TurnPlan.model_validate(output)
     if plan.action in {"reject", "clarify"}:
+        message_key = plan.reason
+        if plan.reason == "unsupported_condition" and re.search(
+            r"最後更新|更新日[期]?|\blast\s+(?:update[ds]?|modified)\b",
+            request.query,
+            re.I,
+        ):
+            message_key = "update_date_unsupported"
         return response(
             "rejected"
             if plan.action == "reject"
             else "clarification_required",
-            MESSAGES[plan.reason],
+            MESSAGES[message_key],
             reason=plan.reason,
             plan=plan,
         )
@@ -899,7 +909,11 @@ def _stated_condition_notice(query, state):
     values = [f"{year} 年" for year in sorted(requested_years)] + sorted(
         formats
     )
-    return f"未套用的條件：{'、'.join(values)}。" if values else None
+    return _omitted_notice(values) if values else None
+
+
+def _omitted_notice(values):
+    return f"未套用的條件：{'、'.join(values)}。"
 
 
 def _turn_notices(cue_notices, state, calendar, query):
@@ -909,7 +923,8 @@ def _turn_notices(cue_notices, state, calendar, query):
         notices.append(MESSAGES["lunar_time_unapplied"])
     else:
         notices.extend(calendar.notices)
-    notices = notices[:4]
+    if len(notices) > 4:
+        notices[3:] = ["".join(notices[3:])]
     if omitted := _stated_condition_notice(query, state):
         if len(notices) == 4:
             notices[-1] += omitted
@@ -1315,8 +1330,7 @@ class ConversationEngine:
                         )
                     return response(
                         "ok",
-                        f"找到 {len(search.cards)} 筆候選資料集。"
-                        "你可以繼續調整時間、格式或搜尋主題。",
+                        f"找到 {len(search.cards)} 筆資料集。",
                         state,
                         search,
                         notices=notices,

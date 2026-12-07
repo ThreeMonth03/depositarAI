@@ -493,8 +493,8 @@ class WebHTTPTests(unittest.TestCase):
                 self.assertEqual(committed, self.store.get(self.token).state)
                 self.assertEqual(addition, self.store.get(self.token).pending)
                 self.assertIsNone(reply.search)
-                self.assertIn("請重述完整的期間與格式", reply.message)
-                self.assertIn("目前已套用的條件", reply.message)
+                self.assertIn("想改成哪一段連續期間和哪些格式", reply.message)
+                self.assertIn("目前條件", reply.message)
                 self.assertIn("2010～2015 年", reply.message)
                 self.assertIn("PDF", reply.message)
                 self.assertIn("排除 ZIP", reply.message)
@@ -1998,6 +1998,7 @@ class TransportTests(unittest.TestCase):
             engine.turn(
                 TurnRequest(
                     query="請直接告訴我除了台北市以外的河川英文資料哪個比較好？"
+                    "最好有測站資料"
                 ),
                 "bff-notice-test",
             )
@@ -2011,8 +2012,11 @@ class TransportTests(unittest.TestCase):
         self.assertEqual(
             [
                 MESSAGES["value_not_answered"],
-                MESSAGES["language_unapplied"],
-                MESSAGES["place_exclusion_unapplied"],
+                "未套用的條件：英文。" + MESSAGES["language_unapplied"],
+                "未套用的條件：排除台北市。"
+                + MESSAGES["place_exclusion_unapplied"],
+                "未套用的條件：偏好測站資料。"
+                + MESSAGES["preference_unapplied"],
             ],
             browser.notices,
         )

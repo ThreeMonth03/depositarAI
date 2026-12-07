@@ -83,19 +83,18 @@ class CalendarTextTests(unittest.TestCase):
             (
                 "民國0年及111年資料",
                 "ambiguous_era",
-                "「111年」尚未註明紀年。"
-                "若指民國111年，請回覆「民國111年」"
-                "（西元2022年）；若指西元，請明寫「西元111年」。",
+                "「111年」是民國還是西元？"
+                "請回覆「民國111年」（西元2022年）或「西元111年」。",
             ),
             (
                 "民國0年及零年資料",
                 "invalid_date",
-                "年份必須有效且明確標示民國或西元，不能使用零年。",
+                "年份不能為零。請寫出民國或西元年份。",
             ),
             (
                 "十百年及111年資料",
                 "invalid_date",
-                "無法確認這個年份，請改用阿拉伯數字並註明民國或西元。",
+                "年份是哪一年？請用數字寫出民國或西元年份。",
             ),
         ):
             with self.subTest(query=query):
@@ -132,8 +131,7 @@ class CalendarTextTests(unittest.TestCase):
             CalendarText(
                 query,
                 "invalid_date",
-                "日期無效或超出支援範圍，請檢查年份、月份與日期；"
-                "民國與西元請明確標示。",
+                "日期無效。請確認年月日，並註明民國或西元。",
             ),
         )
 
@@ -349,8 +347,7 @@ class CalendarTextTests(unittest.TestCase):
                 self.assertEqual(result.reason, "reversed_time")
                 self.assertEqual(
                     result.message,
-                    f"起訖時間前後顛倒，是要找 {offered}嗎？"
-                    "若是，請回覆「是」；也可以重新輸入時間範圍。",
+                    f"要搜尋 {offered}嗎？請回覆「是」，或輸入另一段期間。",
                 )
                 self.assertIsNone(result.exact)
 
@@ -990,7 +987,7 @@ class CalendarEngineTests(unittest.TestCase):
                     (result.status, result.reason),
                     ("clarification_required", "reversed_time"),
                 )
-                self.assertIn("是要找 2020～2025 年嗎？", result.message)
+                self.assertIn("要搜尋 2020～2025 年嗎？", result.message)
                 self.assertEqual(result.state, state)
                 self.assertIsNone(result.search)
                 self.assertIsNone(result.plan)
@@ -1129,7 +1126,7 @@ class AddedTimeTests(unittest.TestCase):
                     (result.status, result.reason),
                 )
                 self.assertIn("請回覆「只要 2020 年」", result.message)
-                self.assertIn("涵蓋兩者的 2010～2020 年", result.message)
+                self.assertIn("2010～2020 年（含中間期間）", result.message)
                 self.assertEqual(
                     (self.STATE, None, None),
                     (result.state, result.search, result.plan),
@@ -1144,7 +1141,7 @@ class AddedTimeTests(unittest.TestCase):
         result = self.turn(query)
         self.assertEqual("clarification_required", result.status)
         self.assertEqual("unsupported_condition", result.reason)
-        self.assertIn("2010～2017 年（包含中間的時間）", result.message)
+        self.assertIn("2010～2017 年（含中間期間）", result.message)
         self.assertEqual(self.STATE, result.state)
         self.assertIsNone(result.search)
         self.assertEqual(["scope"], [call[0] for call in self.backend.calls])
