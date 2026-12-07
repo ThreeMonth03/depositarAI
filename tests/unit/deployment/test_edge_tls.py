@@ -155,46 +155,49 @@ class EdgeLockTests(unittest.TestCase):
                     self.fail("a competing operator acquired the origin lock")
 
 
+def seal_fixture_origin(state_root, materials, origin):
+    materials.mkdir(mode=0o700)
+    for name in edge.MATERIAL:
+        file = materials / name
+        file.write_text("fixture material\n")
+        file.chmod(0o600)
+    generation = edge_tls.prepare(
+        state_root,
+        SimpleNamespace(edge_tls_subnet=str(SUBNET), public_origin=origin),
+        materials,
+        bind_address="192.0.2.10",
+        port=9443,
+        vm_address="192.0.2.20",
+        fingerprints=["a" * 64],
+    )
+    state = state_root / edge_tls.STATE
+    runner = OriginRunner(state / generation)
+    with edge_tls._directory(state) as fd:
+        private_io.write_json(
+            fd,
+            edge_tls.ACTIVE,
+            {
+                "generation": generation,
+                "container": CPU_ID,
+                "network": NETWORK,
+                "image": runner.containers[CPU_ID]["Image"],
+            },
+            max_bytes=4096,
+        )
+    return generation, runner
+
+
 class EdgeOriginTests(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
-        materials = self.root / "materials"
-        materials.mkdir(mode=0o700)
-        for name in edge.MATERIAL:
-            file = materials / name
-            file.write_text("fixture material\n")
-            file.chmod(0o600)
-        profile = SimpleNamespace(
-            edge_tls_subnet=str(SUBNET),
-            public_origin="https://office.example.test",
-        )
-        generation = edge_tls.prepare(
-            self.root,
-            profile,
-            materials,
-            bind_address="192.0.2.10",
-            port=9443,
-            vm_address="192.0.2.20",
-            fingerprints=["a" * 64],
+        generation, self.runner = seal_fixture_origin(
+            self.root, self.root / "materials", "https://office.example.test"
         )
         state = self.root / edge_tls.STATE
         self.generation_dir = state / generation
         self.active = state / edge_tls.ACTIVE
-        self.runner = OriginRunner(self.generation_dir)
-        with edge_tls._directory(state) as fd:
-            private_io.write_json(
-                fd,
-                edge_tls.ACTIVE,
-                {
-                    "generation": generation,
-                    "container": CPU_ID,
-                    "network": NETWORK,
-                    "image": self.runner.containers[CPU_ID]["Image"],
-                },
-                max_bytes=4096,
-            )
 
     def interrupt_create(self):
         self.active.unlink()
@@ -218,6 +221,34 @@ class EdgeOriginTests(unittest.TestCase):
             self.runner.created["Labels"],
             {edge_tls.INTENT_LABEL: intent["intent"]},
         )
+
+    def test_switch_proves_the_origin_and_excludes_rotation(self):
+        self.runner.named = CPU_ID
+        before = self.active.read_bytes()
+        with edge_tls.switch_origin(
+            self.root, str(SUBNET), self.runner.docker
+        ):
+            with self.assertRaises(BlockingIOError):
+                with edge_tls._locked(self.root):
+                    self.fail("rotation acquired the origin lock")
+        self.assertEqual(before, self.active.read_bytes())
+        self.assertEqual([], self.runner.actions)
+
+    def test_switch_refuses_stopped_origin_or_another_subnet(self):
+        before = self.active.read_bytes()
+        with self.assertRaisesRegex(ValueError, "edge_tls_identity_invalid"):
+            with edge_tls.switch_origin(
+                self.root, str(SUBNET), self.runner.docker
+            ):
+                self.fail("the sealed origin is stopped")
+        self.runner.named = CPU_ID
+        with self.assertRaisesRegex(ValueError, "edge_tls_identity_invalid"):
+            with edge_tls.switch_origin(
+                self.root, "10.240.11.0/29", self.runner.docker
+            ):
+                self.fail("the origin is on another bridge")
+        self.assertEqual(before, self.active.read_bytes())
+        self.assertEqual([], self.runner.actions)
 
     def test_start_recovers_after_create_before_seal(self):
         self.interrupt_create()

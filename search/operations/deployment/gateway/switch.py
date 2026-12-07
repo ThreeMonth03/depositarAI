@@ -35,6 +35,7 @@ from __future__ import annotations
 
 from contextlib import ExitStack, contextmanager
 import copy
+from enum import Enum
 import hashlib
 import os
 from pathlib import Path
@@ -43,10 +44,12 @@ import time
 import uuid
 
 from search.operations.catalog import execution, query
-from search.operations.config import ProductConfig
+from search.catalog.errors import CatalogError
+from search.operations.config import ProductConfig, ProductStorageError
 from search.operations.deployment import (
     composition,
     credentials,
+    edge_tls,
     inference,
     runtime_docker,
     teardown,
@@ -59,11 +62,17 @@ from search.operations.deployment.gateway import (
     runtime as gateway_runtime,
 )
 from search.operations.deployment.images import build as image_build
+from search.operations.lifecycle_errors import ProductLifecycleError
+from search.operations.model_integrity import ModelIntegrityError
 from search.operations.deployment.release import controller as release
 from search.operations.deployment.release import peer as release_peer
 from search.operations.deployment.teardown import DRAIN_SECONDS
 from search.operations.shared import phase_timer, private_io
-from search.operations.state import StateStore
+from search.operations.state import (
+    ActivationOutcomeError,
+    ProductStateError,
+    StateStore,
+)
 
 
 INGRESS = composition.GATEWAY_PROJECT + "_ingress"
@@ -84,6 +93,7 @@ OWN_CODES = frozenset(
         "gateway_switch_" + code
         for code in (
             "authority_changed",
+            "incompatible_boundary",
             "command_budget",
             "deadline",
             "gateway_not_removed",
@@ -109,12 +119,111 @@ ERROR_CODES = (
     | gateway.ERROR_CODES
     | activation.ERROR_CODES
     | release_peer.ERROR_CODES
-    | {"release_peer_gateway_changed", "gateway_probe_runtime_failed"}
+    | {
+        "release_peer_gateway_changed",
+        "gateway_probe_runtime_failed",
+        "inference_gpu_ownership_blocked",
+        "inference_image_candidate_changed",
+        "inference_command_failed",
+        "inference_command_timeout",
+    }
 )
 
 
 class SwitchError(ValueError):
     """Closed switch failures; an open journal never implies success."""
+
+    def __init__(self, code, *, at=None):
+        super().__init__(code)
+        self.check = at
+
+
+class SwitchCheck(Enum):
+    CONFIGURATION = ("preflight", "product_configuration")
+    SOURCE = ("preflight", "checkout_revision")
+    STATE = ("preflight", "product_state")
+    COMPATIBILITY = ("preflight", "shared_gateway_profile")
+    PREPARATION = ("preflight", "standby_preparation")
+    CATALOG = ("preflight", "catalog_context")
+    AUTHORITY = ("preflight", "catalog_and_image_authority")
+    BINDINGS = ("preflight", "sealed_gateway_bindings")
+    GATEWAY_PLAN = ("preflight", "gateway_plan")
+    RUNTIME = ("preflight", "models_and_runtime_images")
+    PEER = ("preflight", "routed_release_authority")
+    GATEWAY_IMAGE = ("preflight", "gateway_image")
+    PUBLIC_ENTRY = ("preflight", "public_entry_contract")
+    ORIGIN = ("preflight", "mtls_origin")
+    HOST = ("preflight", "target_and_peer_runtime")
+    GPU = ("preflight", "gpu_ownership")
+    RECHECK = ("preflight", "authority_recheck")
+    COMPOSE = ("preflight", "compose_config")
+    BUDGET = ("preflight", "command_budget")
+    RECEIPT = ("receipt", "operation_receipt")
+    INTENT = ("journal", "switch_intent")
+    STOP = ("stop", "gateway_drain_and_removal")
+    EXCHANGE = ("exchange", "binding_exchange")
+    START = ("start", "bootstrap_compose_up")
+    READY = ("ready", "gateway_healthcheck")
+    PROOF = ("proof", "routed_runtime")
+    ROUTE = ("route", "nginx_route_test_and_reload")
+    ACCEPTANCE = ("acceptance", "search_and_runtime")
+    FINISH = ("finish", "activation_completion")
+    POINTER = ("finish", "active_pointer")
+    RETIRE = ("finish", "journal_retirement")
+    RECOVERY = ("recovery", "switch_journal_and_bindings")
+    RECOVERY_GATEWAY = ("recovery", "gateway_inventory")
+    RECOVERY_PROBE = ("recovery", "probe_inventory")
+    RECOVERY_EPOCH = ("recovery", "activation_epoch")
+
+
+@contextmanager
+def check(at, *, preserve=()):
+    """Keep the innermost check and expose only closed diagnostic codes."""
+    try:
+        yield
+    except ActivationOutcomeError as error:
+        cause = error.__cause__
+        if getattr(error, "check", None) is None:
+            error.check = getattr(cause, "check", None) or at
+        raise
+    except SwitchError as error:
+        if error.check is None:
+            error.check = at
+        raise
+    except (
+        ProductLifecycleError,
+        ProductStateError,
+        ProductStorageError,
+        ModelIntegrityError,
+        *preserve,
+    ) as error:
+        if getattr(error, "check", None) is None:
+            error.check = at
+        raise
+    except (
+        CatalogError,
+        activation.GatewayActivationError,
+        gateway.GatewayError,
+        release_peer.PeerError,
+        release.ReleaseError,
+        probe_runtime.GatewayProbeRuntimeError,
+        runtime_docker.InferenceError,
+    ) as error:
+        code = error.args[0] if len(error.args) == 1 else None
+        if type(code) is not str or code not in ERROR_CODES:
+            code = "gateway_switch_failed"
+        raise SwitchError(code, at=at) from None
+    except (
+        OSError,
+        ValueError,
+        TypeError,
+        KeyError,
+        AttributeError,
+        RecursionError,
+        OverflowError,
+        subprocess.SubprocessError,
+    ):
+        raise SwitchError("gateway_switch_failed", at=at) from None
 
 
 def _require(condition, code):
@@ -124,6 +233,135 @@ def _require(condition, code):
 
 def _same(left, right, code="standby_changed"):
     _require(private_io.canonical(left) == private_io.canonical(right), code)
+
+
+def require_compatible_boundary(config, store, revision, docker_runner, guard):
+    """Check sealed settings and live public generation before the receipt."""
+    with check(SwitchCheck.COMPATIBILITY):
+        names = set(os.listdir(store.fd))
+        if (
+            bindings.JOURNAL in names
+            or not {
+                "active.json",
+                bindings.ROUTED,
+                bindings.STANDBY,
+            }
+            <= names
+        ):
+            return
+        standby = bindings.standby_release(store)
+        if standby is None or standby["revision"] != revision:
+            return
+        routed = release_peer.read_pointer(store)
+        routed_gateway, routed_prepared, _proof = release_peer._gateway(
+            store, routed
+        )
+        standby_plans = release_peer._records(
+            store.fd, bindings.STANDBY, {"compose.json", "prepared.json"}
+        )
+        target_gateway = standby_plans["compose.json"]
+        routed_release = _sealed_release(
+            store, routed, routed_gateway, routed_prepared, "routed_changed"
+        )
+        target_release = _sealed_release(
+            store,
+            standby,
+            target_gateway,
+            standby_plans["prepared.json"],
+            "standby_changed",
+        )
+        _same(
+            bindings.switch_profile(
+                routed_gateway, routed_release["compose.json"]
+            ),
+            bindings.switch_profile(
+                target_gateway, target_release["compose.json"]
+            ),
+            "incompatible_boundary",
+        )
+        _require(
+            bindings.compatible_public_entry(
+                config,
+                _sealed_public_entry(routed_release),
+                _sealed_public_entry(target_release),
+            ),
+            "incompatible_boundary",
+        )
+    _verify_shared_entry(config, target_release, docker_runner, guard)
+
+
+def _sealed_release(store, identity, gateway, prepared, code):
+    records = release_peer._release(store, identity)
+    _require(
+        all(
+            prepared.get(key) == identity[key]
+            for key in ("release_project", "revision")
+        )
+        and prepared["compose_sha256"] == execution.digest_record(gateway)
+        and prepared["release_complete_sha256"]
+        == execution.digest_record(records["complete.json"])
+        and prepared["release_lease_sha256"]
+        == execution.digest_record(records["lease.json"]),
+        code,
+    )
+    return records
+
+
+def _sealed_public_entry(release):
+    return (
+        release["compose.json"]["x-depositar-plan"].get("native_public"),
+        release["complete.json"],
+    )
+
+
+def _verify_shared_entry(config, release, docker_runner, guard):
+    profile, receipt = _sealed_public_entry(release)
+    entry = config.native_public_entry
+    subnet = None if entry is None else entry.edge_tls_subnet
+    with check(SwitchCheck.ORIGIN):
+        _same(
+            subnet,
+            bindings.edge_subnet(config, profile, receipt),
+            "incompatible_boundary",
+        )
+    with ExitStack() as transport:
+        docker = None
+        if profile is not None:
+            with check(SwitchCheck.PUBLIC_ENTRY):
+                docker, _verify = activation._docker_client(
+                    transport, docker_runner, time.monotonic() + 60, 12
+                )
+        with check(SwitchCheck.ORIGIN):
+            _hold_origin(guard, config.state_root, subnet, docker)
+        if profile is not None:
+            with check(SwitchCheck.PUBLIC_ENTRY):
+                _verify_public_generation(release, profile, docker)
+
+
+def _hold_origin(guard, root, subnet, docker):
+    def command(arguments):
+        return docker.call(arguments).decode("utf-8")
+
+    try:
+        guard.enter_context(edge_tls.switch_origin(root, subnet, command))
+    except (OSError, ValueError, TypeError, KeyError, RecursionError):
+        _require(False, "incompatible_boundary")
+
+
+def _verify_public_generation(release, profile, docker):
+    target = release["complete.json"]["container_ids"]["web"]
+    activation._require(
+        type(target) is str
+        and activation.preflight.IDENTIFIER.fullmatch(target),
+        "public_contract_changed",
+    )
+    try:
+        entry = activation.preflight.compatible_running_entry(
+            docker.call, profile
+        )
+    except activation.preflight.PublicEntryPreflightError:
+        activation._require(False, "public_contract_changed")
+    activation.verify_public_generations(docker, profile, entry, target)
 
 
 def switch_gateway(
@@ -140,7 +378,7 @@ def switch_gateway(
     http_probe=None,
 ):
     """Route this checkout's standby binding; never retry after the intent."""
-    try:
+    with check(SwitchCheck.STATE):
         _require(
             isinstance(config, ProductConfig)
             and isinstance(store, StateStore)
@@ -150,6 +388,9 @@ def switch_gateway(
         )
         deadline = time.monotonic() + activation.TOTAL_SECONDS
         _require(bindings.JOURNAL not in os.listdir(store.fd), "journal_open")
+        _require(
+            http_probe is None or callable(http_probe), "http_probe_invalid"
+        )
         pointer = release_peer.read_pointer(store)
         _require(pointer is not None, "route_required")
         standby = bindings.standby_release(store)
@@ -157,19 +398,11 @@ def switch_gateway(
             standby is not None and standby["revision"] == revision,
             "standby_required",
         )
-        prepared = gateway.read_prepared_gateway(
-            config,
-            store,
-            revision,
-            catalog_plan,
-            repo_root=repo_root,
-            source_runner=source_runner,
+    with check(SwitchCheck.PREPARATION):
+        prepared = _prepared_target(
+            config, store, revision, catalog_plan, repo_root, source_runner
         )
-        _require(
-            prepared.get("binding") == bindings.STANDBY
-            and prepared.get("preparation_reused") is True,
-            "standby_required",
-        )
+    with check(SwitchCheck.CATALOG):
         context = execution.load_context(
             config,
             catalog_plan,
@@ -194,30 +427,23 @@ def switch_gateway(
                 if http_probe is None
                 else http_probe,
             )
-    except SwitchError:
-        raise
-    except (
-        activation.GatewayActivationError,
-        gateway.GatewayError,
-        release_peer.PeerError,
-        release.ReleaseError,
-        probe_runtime.GatewayProbeRuntimeError,
-    ) as error:
-        code = error.args[0] if len(error.args) == 1 else None
-        if type(code) is str and code in ERROR_CODES:
-            raise SwitchError(code) from None
-        raise SwitchError("gateway_switch_failed") from None
-    except (
-        OSError,
-        ValueError,
-        TypeError,
-        KeyError,
-        AttributeError,
-        RecursionError,
-        OverflowError,
-        subprocess.SubprocessError,
-    ):
-        raise SwitchError("gateway_switch_failed") from None
+
+
+def _prepared_target(config, store, revision, plan, repo_root, source_runner):
+    prepared = gateway.read_prepared_gateway(
+        config,
+        store,
+        revision,
+        plan,
+        repo_root=repo_root,
+        source_runner=source_runner,
+    )
+    _require(
+        prepared.get("binding") == bindings.STANDBY
+        and prepared.get("preparation_reused") is True,
+        "standby_required",
+    )
+    return prepared
 
 
 class _Layout:
@@ -484,19 +710,21 @@ class _Switch:
     # The switch ----------------------------------------------------------
 
     def run(self, docker_runner, gpu_runner, http_probe):
-        _require(callable(http_probe), "http_probe_invalid")
-        # Switching back: the previous release was built before the latest
-        # image candidate, so its own sealed build is read.
-        switching_back = bindings.standby_is_previous(self.store)
-        auth = self._authorities(own_images=switching_back)
+        with check(SwitchCheck.AUTHORITY):
+            # Read a previous release's own build instead of the candidate.
+            switching_back = bindings.standby_is_previous(self.store)
+            auth = self._authorities(own_images=switching_back)
         with ExitStack() as state:
-            previous = self._read_target(state)
-            _require(
-                (previous is not None) == switching_back, "standby_changed"
-            )
-            self._read_routed(state)
-            self.layout = _Layout(previous)
-            plan = self._gateway_plan(auth)
+            with check(SwitchCheck.BINDINGS):
+                previous = self._read_target(state)
+                _require(
+                    (previous is not None) == switching_back,
+                    "standby_changed",
+                )
+                self._read_routed(state)
+                self.layout = _Layout(previous)
+            with check(SwitchCheck.GATEWAY_PLAN):
+                plan = self._gateway_plan(auth)
             with ExitStack() as transport:
                 result = self._switch(
                     state,
@@ -507,7 +735,8 @@ class _Switch:
                     gpu_runner,
                     http_probe,
                 )
-            return self._finish(auth, *result)
+            with check(SwitchCheck.FINISH):
+                return self._finish(auth, *result)
 
     def _authorities(self, *, own_images):
         return activation._read_authorities(
@@ -581,14 +810,16 @@ class _Switch:
 
         :return: ``(built, host)``, the gateway image and the host view.
         """
-        built = activation._gateway_image(
-            runtime.docker, auth.source_plan, proof, self.revision
-        )
-        entry = None
-        if native_gateway is not None:
-            entry = activation.verify_public_target(
-                runtime, self.compose, native_gateway, built
+        with check(SwitchCheck.GATEWAY_IMAGE):
+            built = activation._gateway_image(
+                runtime.docker, auth.source_plan, proof, self.revision
             )
+        with check(SwitchCheck.PUBLIC_ENTRY):
+            entry = None
+            if native_gateway is not None:
+                entry = activation.verify_public_target(
+                    runtime, self.compose, native_gateway, built
+                )
         host = host_for(built)
         host.lease = self.lease
         _same(
@@ -597,20 +828,22 @@ class _Switch:
             "authority_changed",
         )
         host.verify_peer_authority()
-        if native_gateway is not None:
-            activation.verify_public_generations(
-                runtime.docker,
-                self.compose["x-depositar-plan"].get("native_public"),
-                entry,
-                host.last[1]["container_ids"]["web"],
-            )
+        with check(SwitchCheck.PUBLIC_ENTRY):
+            if native_gateway is not None:
+                activation.verify_public_generations(
+                    runtime.docker,
+                    self.compose["x-depositar-plan"].get("native_public"),
+                    entry,
+                    host.last[1]["container_ids"]["web"],
+                )
         if private:
             _same(
                 {field: self.completed[field] for field in host.last[1]},
                 host.last[1],
                 "release_changed",
             )
-        host.verify_gpu_ownership(self.config, gpu_runner)
+        with check(SwitchCheck.GPU):
+            host.verify_gpu_ownership(self.config, gpu_runner)
         return built, host
 
     def _checker(self, runtime, auth, built):
@@ -663,20 +896,82 @@ class _Switch:
         gpu_runner,
         http_probe,
     ):
-        store = self.store
         proof, native, gateway_compose = plan
-        runtime = self._open(transport, auth, docker_runner)
+        with check(SwitchCheck.RUNTIME):
+            runtime = self._open(transport, auth, docker_runner)
         docker = runtime.docker
+        with check(SwitchCheck.PEER):
+            routed_peer = self._load_routed_peer(state, runtime, auth, native)
+        with check(SwitchCheck.HOST):
+            built, host = self._verified_host(
+                runtime,
+                auth,
+                proof,
+                gpu_runner,
+                lambda _built: release._Host(
+                    *runtime.host_args, peer=routed_peer
+                ),
+                native_gateway=native,
+            )
+        verify_authority = self._checker(runtime, auth, built)
+        with check(SwitchCheck.RECHECK):
+            verify_authority()
+        private_proof = host.last[1]
+        with check(SwitchCheck.COMPOSE):
+            self._validate_compose(docker, native)
+        with check(SwitchCheck.BINDINGS):
+            self.state_check()
+        with check(SwitchCheck.BUDGET):
+            self._require_budget(docker)
+        with check(SwitchCheck.INTENT):
+            identity = self._identity(auth, native, private_proof)
+            self._write_intent(state, identity)
+        with self._outage():
+            with (
+                check(SwitchCheck.STOP),
+                phase_timer.phase("gateway_outage_stop"),
+            ):
+                self._remove_gateway(docker, routed_peer)
+            with (
+                check(SwitchCheck.EXCHANGE),
+                phase_timer.phase("gateway_outage_exchange"),
+            ):
+                self._exchange()
+            routed = self._start(
+                state,
+                runtime,
+                (identity, native, gateway_compose),
+                (built, proof, private_proof),
+                routed_peer.unrouted(),
+                routed_peer.ingress_id,
+                private_network_id=routed_peer.private_network_id,
+            )
+        with check(SwitchCheck.ACCEPTANCE):
+            routed_proof = self._routed(identity)
+            acceptance = self._acceptance(
+                state,
+                runtime,
+                auth,
+                identity,
+                routed,
+                verify_authority,
+                gpu_runner,
+                http_probe,
+            )
+            transport.close()
+        return identity, routed_proof, acceptance, routed_peer.project
+
+    def _load_routed_peer(self, state, runtime, auth, native):
         routed_peer = release_peer.load(
             self.config,
-            store,
-            docker,
+            self.store,
+            runtime.docker,
             self.pointer,
             identity=self._peer_identity(),
             source_plan=auth.source_plan,
             render=runtime.render,
             catalogs=release_peer.catalogs(
-                self.config, state, docker, self.context
+                self.config, state, runtime.docker, self.context
             ),
         )
         _require(routed_peer is not None, "route_required")
@@ -685,23 +980,11 @@ class _Switch:
             == composition.owned_gateway_networks(native),
             "public_contract_changed",
         )
-        built, host = self._verified_host(
-            runtime,
-            auth,
-            proof,
-            gpu_runner,
-            lambda _built: release._Host(*runtime.host_args, peer=routed_peer),
-            native_gateway=native,
-        )
-        private_proof = host.last[1]
-        check = self._checker(runtime, auth, built)
-        check()
-        self._validate_compose(docker, native)
-        self.state_check()
-        self._require_budget(docker)
-        identity = self._identity(auth, native, private_proof)
+        return routed_peer
+
+    def _write_intent(self, state, identity):
         self.journal_fd = private_io.open_child_directory(
-            store.fd, bindings.JOURNAL, create=True
+            self.store.fd, bindings.JOURNAL, create=True
         )
         state.callback(os.close, self.journal_fd)
         self.layout.journal = set()
@@ -719,33 +1002,6 @@ class _Switch:
                 "drain_seconds": DRAIN_SECONDS,
             },
         )
-        with self._outage():
-            with phase_timer.phase("gateway_outage_stop"):
-                self._remove_gateway(docker, routed_peer)
-            with phase_timer.phase("gateway_outage_exchange"):
-                self._exchange()
-            routed = self._start(
-                state,
-                runtime,
-                (identity, native, gateway_compose),
-                (built, proof, private_proof),
-                routed_peer.unrouted(),
-                routed_peer.ingress_id,
-                private_network_id=routed_peer.private_network_id,
-            )
-        routed_proof = self._routed(identity)
-        acceptance = self._acceptance(
-            state,
-            runtime,
-            auth,
-            identity,
-            routed,
-            check,
-            gpu_runner,
-            http_probe,
-        )
-        transport.close()
-        return identity, routed_proof, acceptance, routed_peer.project
 
     @contextmanager
     def _outage(self):
@@ -953,7 +1209,10 @@ class _Switch:
         identity, native, gateway_compose = records
         built, proof, private_proof = images
         docker = runtime.docker
-        with phase_timer.phase("gateway_outage_start"):
+        with (
+            check(SwitchCheck.START),
+            phase_timer.phase("gateway_outage_start"),
+        ):
             self._begin_epoch(state, identity, native)
             bootstrap = activation.bootstrap_route(
                 "private" in native["networks"]
@@ -977,9 +1236,15 @@ class _Switch:
                 validated=True,
                 wait=False,
             )
-        with phase_timer.phase("gateway_outage_ready"):
+        with (
+            check(SwitchCheck.READY),
+            phase_timer.phase("gateway_outage_ready"),
+        ):
             _ready(docker, ids[0])
-        with phase_timer.phase("gateway_outage_proof"):
+        with (
+            check(SwitchCheck.PROOF),
+            phase_timer.phase("gateway_outage_proof"),
+        ):
             routed = activation._RoutedHost(
                 *runtime.host_args,
                 gateway_compose=gateway_compose,
@@ -998,7 +1263,10 @@ class _Switch:
             routed.observe()
             # Every later snapshot needs Docker's own healthy state.
             routed.gateway_starting = False
-        with phase_timer.phase("gateway_outage_route"):
+        with (
+            check(SwitchCheck.ROUTE),
+            phase_timer.phase("gateway_outage_route"),
+        ):
             self._serve(
                 docker,
                 ids[0],
@@ -1036,18 +1304,20 @@ class _Switch:
             "journal_changed",
         )
         self.state_check()
-        pointer = activation._pointer(identity, result)
-        store.write("active.json", pointer, replace=True)
-        retired = teardown._retire(
-            store,
-            "switch",
-            [(store.fd, bindings.JOURNAL)],
-            {
-                "from_release_project": previous,
-                "to_release_project": identity["release_project"],
-                **(record or {}),
-            },
-        )
+        with check(SwitchCheck.POINTER):
+            pointer = activation._pointer(identity, result)
+            store.write("active.json", pointer, replace=True)
+        with check(SwitchCheck.RETIRE):
+            retired = teardown._retire(
+                store,
+                "switch",
+                [(store.fd, bindings.JOURNAL)],
+                {
+                    "from_release_project": previous,
+                    "to_release_project": identity["release_project"],
+                    **(record or {}),
+                },
+            )
         return {
             **result,
             "active_changed": True,

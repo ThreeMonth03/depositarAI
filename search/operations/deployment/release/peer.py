@@ -488,7 +488,7 @@ def _inspect(docker, image_id, config_sha256=None):
     return image
 
 
-def _require_profile(peer, plans, authority):
+def _require_profile(config, peer, plans, authority, complete):
     """A's sealed compose files must be what B's renderer makes for A.
 
     B checks A's running containers with B's own rendering rules. When the
@@ -515,7 +515,15 @@ def _require_profile(peer, plans, authority):
     _require(
         private_io.canonical(compose) == private_io.canonical(peer.compose)
         and private_io.canonical(routed)
-        == private_io.canonical(peer.gateway_compose),
+        == private_io.canonical(peer.gateway_compose)
+        and bindings.compatible_public_entry(
+            config,
+            (peer.compose["x-depositar-plan"].get("native_public"), complete),
+            (
+                compose["x-depositar-plan"].get("native_public"),
+                bindings.public_entry_receipt(config),
+            ),
+        ),
         "release_peer_profile_incompatible",
     )
 
@@ -689,5 +697,5 @@ def _peer(
         if catalog is None
         else render(pointer["revision"], catalog.context["plan"])
     )
-    _require_profile(peer, plans, authority)
+    _require_profile(config, peer, plans, authority, complete)
     return peer

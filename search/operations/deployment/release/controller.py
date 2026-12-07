@@ -29,6 +29,7 @@ from search.operations.deployment import (
     inference_runtime,
     session_store,
 )
+from search.operations.deployment.gateway import bindings
 from search.operations.deployment.images import authority as image_evidence
 from search.operations.deployment.images import build as image_build
 from search.operations.deployment.release import (
@@ -871,6 +872,7 @@ def _runtime_inputs(
             for role, image in images.items()
         },
         "active_changed": False,
+        **bindings.public_entry_receipt(config),
     }
     pointer = _peer_step(release_peer.read_pointer, store)
     _peer_step(release_peer.require_standby_free, store, compose["name"])

@@ -674,24 +674,7 @@ def _read_authorities(
     )
 
 
-def _open_runtime(
-    transport,
-    config,
-    store,
-    context,
-    revision,
-    auth,
-    compose,
-    *,
-    docker_runner,
-    deadline,
-):
-    """Open the private Docker client and seal every image it relies on."""
-    models, verify_models = transport.enter_context(
-        inference._verified_models(
-            config, deadline=deadline, include_embedding=True
-        )
-    )
+def _docker_client(transport, docker_runner, deadline, max_commands):
     client = Path(
         transport.enter_context(
             tempfile.TemporaryDirectory(
@@ -710,8 +693,32 @@ def _open_runtime(
         client,
         docker_runner,
         deadline=deadline,
-        max_commands=MAX_COMMANDS,
+        max_commands=max_commands,
         verify_client=verify_client,
+    )
+    return docker, verify_client
+
+
+def _open_runtime(
+    transport,
+    config,
+    store,
+    context,
+    revision,
+    auth,
+    compose,
+    *,
+    docker_runner,
+    deadline,
+):
+    """Open the private Docker client and seal every image it relies on."""
+    models, verify_models = transport.enter_context(
+        inference._verified_models(
+            config, deadline=deadline, include_embedding=True
+        )
+    )
+    docker, verify_client = _docker_client(
+        transport, docker_runner, deadline, MAX_COMMANDS
     )
     _require(
         image_build._json(
@@ -796,8 +803,11 @@ def _check_authorities(config, store, context, revision, auth, runtime, built):
     )
     _same(execution.load_images(context), runtime.catalog_images)
     _same(
-        inference._refresh_authority(
-            config, store, auth.source_plan, auth.gpu
+        # Reopen the inference slot's original build. Its revision can
+        # equal the rollback checkout while the image candidate names the
+        # newer release.
+        inference._authority(
+            config, store, auth.source_plan, runtime.gpu_compose
         ),
         auth.gpu,
     )

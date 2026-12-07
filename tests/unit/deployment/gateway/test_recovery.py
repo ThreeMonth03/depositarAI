@@ -170,12 +170,13 @@ class SwitchRecoveryTests(unittest.TestCase):
         root = self.config.state_root
         standby = root / "gateway-standby"
         compose = {**copy.deepcopy(self.compose), "name": A_RELEASE}
+        digest = activation.execution.digest_record
         complete = {
             **self.completed,
             "project": A_RELEASE,
             "revision": A_REVISION,
+            "compose_sha256": digest(compose),
         }
-        digest = activation.execution.digest_record
         self.a_prepared = {
             **json.loads((standby / "prepared.json").read_bytes()),
             "revision": A_REVISION,
@@ -494,6 +495,18 @@ class SwitchRecoveryTests(unittest.TestCase):
             {"recovery.json", "removed.json"},
             set(os.listdir(journal / "recovery-1")),
         )
+
+    def test_cli_resume_reports_compose_failure_before_an_outage(self):
+        self.refuse_phase = "stop"
+        self.interrupt()
+        self.refuse_phase = "config"
+        code, report = switch_tests.run_cli(self, "--recover", "resume")
+        self.assertEqual(1, code)
+        self.assertEqual("gateway_switch_failed", report["error_code"])
+        self.assertEqual("preflight", report["failed_step"])
+        self.assertEqual("compose_config", report["failed_check"])
+        self.assertFalse(report["active_changed"])
+        self.assertFalse(OUTAGE & set(self.events))
 
     def test_resume_uses_current_drain_for_an_older_intent(self):
         self.refuse_phase = "stop"

@@ -388,9 +388,7 @@ catalog 版本；它不略過相容性或收據檢查。
 ## 更新到新版本與回退
 
 快速切換只適用於同一代、已驗證相容的版本之間。相容性未確認或已知不相容時，
-直接使用[停機順序](#release-downtime-sequence)。跨過辦公室 mTLS 首次導入邊界的回退
-一律使用[專用停機流程](#rollback-office-edge-tls)。相容性判斷與 CLI 事前拒絕由
-[切換限制與診斷](https://github.com/ThreeMonth03/depositarAI/issues/498)追蹤。
+依[相容邊界與停機回退](#rollback-with-downtime)選擇操作順序。
 
 <a id="legacy-dual-host-state"></a>
 
@@ -402,7 +400,7 @@ catalog 版本；它不略過相容性或收據檢查。
 只改 API、BFF 或前端時，新版本沿用已 staged 的 catalog、查詢權限與推論服務，
 不必重跑 `stage-catalog`、`prepare-query` 或 `start-inference`。新版本在舊版本
 旁邊啟動、準備好自己的入口設定並通過驗收後，才把網站切過去；網站只在
-`switch-gateway` 換 gateway 的幾秒內中斷，舊版本繼續執行，可隨時切回。
+`switch-gateway` 換 gateway 的幾秒內中斷。舊版本繼續執行，可在相容的設定下切回。
 在新版本的 clean checkout 中依序執行：
 
 ```sh
@@ -425,16 +423,20 @@ $cli switch-gateway
 - `switch-gateway` 先在舊版本仍服務時核對 catalog、映像、兩個版本與現有 gateway，
   然後讓舊 gateway 最多排空 2 秒，時間到時仍未完成的請求會中斷，使用者需要重送。
   接著啟動新版本的 gateway、重新載入路由並跑一次搜尋驗收，最後改寫 `active.json`。
-  中斷從開始停止舊 gateway 到載入新路由為止，包含排空、移除與啟動。完全不中斷的
-  切換由常駐邊緣代理處理。輸出的 `phase_timings` 以
+  中斷從開始停止舊 gateway 到載入新路由為止，包含排空、移除與啟動。
+  輸出的 `phase_timings` 以
   `gateway_outage` 記錄總時間，`gateway_outage_stop`、`_exchange`、`_start`、
   `_ready`、`_proof`、`_route` 記錄各段，各段內容見
   [切換 gateway](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PRODUCT_LIFECYCLE.md#切換-gateway)。
-  `switch-gateway` 保留共用網路，native 公開入口可維持啟用。
+  `switch-gateway` 保留共用網路，native 公開入口可維持啟用。失敗時，輸出的
+  `failed_step` 與 `failed_check` 分別指出子步驟與檢查項目。
+
 - 新版本啟動與驗收期間，舊版本的搜尋與新版本的驗收共用模型，回應會暫時變慢。
 - 回退：在舊版本的 clean checkout 只執行 `$cli switch-gateway`，不必
   `build-images` 或 `prepare-gateway`。舊版本持續執行，排空上限由該 checkout 的
   程式決定。兩個方向的切換可以重複。
+  舊版 checkout 若在回退時仍要求最新映像候選與推論
+  slot 的原始建置相同，請依[停機回退順序](#rollback-with-downtime)操作。
 - 舊版本還在待命時，不能再啟動第三個版本（`release_peer_standby_recorded`）；
   先[結束回退期](#end-release-rollback)。
 - 第一次更新到支援切換的版本時，gateway 的健康檢查設定改變，`start-release` 會回報
@@ -494,6 +496,46 @@ session 可繼續追問。
 <a id="release-downtime-sequence"></a>
 
 ### 停機順序
+
+<a id="rollback-with-downtime"></a>
+
+#### 跨不相容邊界回退
+
+在寫入操作收據前，`switch-gateway` 在產品鎖內比對現役與待命 release 的封存設定。
+檢查涵蓋 gateway 的共用網路、網路連接方式、對外連接埠與掛載、native 公開入口
+世代與 BFF 的公開來源及金鑰掛載，以及搜尋紀錄、共用 session 和模型儲存設定。
+這些項目有差異時，指令回報 `gateway_switch_incompatible_boundary`，請依下方停機
+順序切換或回退。首次啟用或移除 native 公開入口也走停機順序。
+
+辦公室 mTLS 啟用時，兩版封存與目前入口設定須指向同一個專用 bridge，且主機
+origin 的封存、執行中的容器及網路須相符。已支援辦公室 mTLS 的舊版封存若與
+目前入口的 native 設定相符，可以從入口設定取得專用 bridge。無法確認相容時，
+請在維護窗口建立相容基線。回退到 mTLS 首次導入前的版本時，
+依[辦公室入口回退流程](#rollback-office-edge-tls)。
+
+已配置 native 公開入口時，指令在開收據前也會核對運行中的 APISIX 和待命 BFF
+是否使用現行公開入口金鑰。若回報 `gateway_activation_public_contract_changed`，
+先恢復相容的入口設定或重新載入金鑰。映像、catalog 與容器權威仍要在開收據後、
+排空舊 gateway 前通過完整核對。
+
+準備回退時，保留目標版本的乾淨 checkout、產品設定與入口封存。快速回退的基線須
+能從推論 slot 的原始建置核對映像，即使最新映像候選已屬於另一個 release，
+也能重驗原始建置。
+
+1. 預先確認目標版本的 catalog、推論與映像可用。用現役 checkout 和現役設定停止外層
+   轉送與主機代理（如有啟用），再依[入口停用步驟](#stop-native-public-entry)解除
+   入口對共用網路的連接。
+2. 用現役 checkout 執行 `stop-gateway`，再用 `stop-release --release SLOT` 逐一停止
+   現役和待命 release。這會封存兩份 gateway 綁定。保留 session、資料與模型。
+3. 在目標 checkout 使用該版設定執行 `build-images`，讓最新映像候選指向目標。若
+   `inference_slot.to_stop` 指出需要更換推論，用現役 checkout 和設定停止該 slot。
+   接著在目標 checkout 依序執行 `start-inference`、`start-release`、`prepare-gateway`
+   與 `activate-gateway`。
+4. 驗證私有 loopback 的首頁、健康檢查與搜尋。目標版本支援 native 公開入口時，恢復
+   該版入口設定和封存，依[公開入口恢復步驟](#restore-native-public-entry)恢復 HTTPS
+   並驗收搜尋及配額。
+
+#### 停機更新版本
 
 - 推論配方改變時，先用目標版本執行 `build-images`。從輸出的 `inference_slot`
   確認這次是否要更換推論服務，再開始停機。

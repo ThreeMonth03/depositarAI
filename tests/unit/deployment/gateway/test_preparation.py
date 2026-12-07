@@ -30,7 +30,7 @@ from tests.unit.deployment.release.test_host import (
 
 @unittest.skipIf(os.geteuid() == 0, "gateway operator requires non-root")
 class GatewayPreparationTests(unittest.TestCase):
-    def setUp(self, *, native_public=False):
+    def setUp(self, *, native_public=False, edge_subnet=None, revision=None):
         temporary = tempfile.TemporaryDirectory(
             prefix="depositar-gateway-prepare-"
         )
@@ -53,6 +53,7 @@ class GatewayPreparationTests(unittest.TestCase):
                     "https://public.example.test",
                     self.root / "edge-key",
                     generation,
+                    edge_subnet,
                 ),
             )
         self.plan = catalog(self.config)
@@ -65,8 +66,10 @@ class GatewayPreparationTests(unittest.TestCase):
                 composition.NATIVE_PUBLIC_LABEL
             ] = composition.NATIVE_PUBLIC_VERSION
         self.proof = self.values["gateway_image_proof"]
-        self.revision = self.proof["revision"]
+        self.revision = revision or self.proof["revision"]
+        self.proof["revision"] = self.revision
         self.lease = copy.deepcopy(self.values["lease"])
+        self.lease["revision"] = self.revision
         self.compose = composition.render_composition(
             self.config,
             self.plan,
@@ -87,9 +90,19 @@ class GatewayPreparationTests(unittest.TestCase):
             "status": "private_release_running",
             "revision": self.revision,
             "project": self.compose["name"],
+            "compose_sha256": gateway.release.execution.digest_record(
+                self.compose
+            ),
+            "lease_sha256": gateway.release.execution.digest_record(
+                self.lease
+            ),
+            **bindings.public_entry_receipt(self.config),
         }
         self.records = {
-            "started.json": {"revision": self.revision},
+            "started.json": {
+                "revision": self.revision,
+                **bindings.public_entry_receipt(self.config),
+            },
             "compose.json": self.compose,
             "lease.json": self.lease,
             "complete.json": self.completed,

@@ -11,6 +11,7 @@ import contextlib
 import copy
 from dataclasses import dataclass, replace
 import hashlib
+from io import StringIO
 import json
 import os
 from pathlib import Path
@@ -18,14 +19,25 @@ import re
 import unittest
 from unittest import mock
 
-from search.operations import lifecycle
+from search.operations import cli, config, lifecycle, state
 from search.operations.catalog import execution, projection, query
 from search.operations.deployment import composition, tls
+from search.operations.deployment import edge_tls
 from search.operations.deployment.gateway import activation, bindings, switch
 from search.operations.shared import private_io
 from search.operations.state import locked_state
 from tests.unit.catalog import test_query as query_tests
 from tests.unit.deployment.gateway import test_activation as activation_tests
+from tests.unit.deployment.release.compatibility_fixtures import (
+    BASELINE,
+    PRE_MTLS,
+    historical_module,
+)
+from tests.unit.deployment.test_edge_tls import (
+    CPU_ID,
+    SUBNET,
+    seal_fixture_origin,
+)
 
 ROUTED_RELEASE = "depositar-ai-release-" + "0" * 12 + "-" + "1" * 12
 ROUTED_GATEWAY = "d" * 64
@@ -126,6 +138,39 @@ def live_entry(profile):
     }
 
 
+def run_cli(fixture, *flags, use_catalog=True):
+    out, err = StringIO(), StringIO()
+    with contextlib.ExitStack() as stack:
+        stack.enter_context(
+            mock.patch.object(
+                config, "load_config", return_value=fixture.config
+            )
+        )
+        stack.enter_context(
+            mock.patch.object(
+                lifecycle, "revision", return_value=fixture.revision
+            )
+        )
+        stack.enter_context(mock.patch.object(cli, "ROOT", fixture.root))
+        stack.enter_context(
+            mock.patch.object(
+                switch.probe_runtime, "verify_gateway_from_image", fixture.http
+            )
+        )
+        if use_catalog:
+            stack.enter_context(
+                mock.patch.object(
+                    lifecycle,
+                    "_routed_catalog",
+                    return_value=(fixture.plan, {}, None),
+                )
+            )
+        stack.enter_context(contextlib.redirect_stdout(out))
+        stack.enter_context(contextlib.redirect_stderr(err))
+        code = cli.main(["--config", "fixture.json", "switch-gateway", *flags])
+    return code, json.loads(err.getvalue() if code else out.getvalue())
+
+
 @unittest.skipIf(os.geteuid() == 0, "gateway operator requires non-root")
 class GatewaySwitchTests(unittest.TestCase):
     # The activation fixture's helpers; its own setUp needs them by name.
@@ -136,9 +181,20 @@ class GatewaySwitchTests(unittest.TestCase):
         activation_tests.GatewayActivationTests.runtime_inventory
     )
 
-    def setUp(self, *, native_public=True):
+    def setUp(
+        self,
+        *,
+        native_public=True,
+        historical=None,
+        old_target=False,
+        edge_subnet=None,
+        routed_revision=BASELINE,
+    ):
         activation_tests.GatewayActivationTests.setUp(
-            self, native_public=native_public
+            self,
+            native_public=native_public,
+            edge_subnet=edge_subnet,
+            revision=BASELINE if old_target else None,
         )
         root = self.config.state_root
         # B's preparation becomes the standby binding beside routed A.
@@ -147,7 +203,13 @@ class GatewaySwitchTests(unittest.TestCase):
         self.target_prepared = json.loads(
             (root / "gateway-standby/prepared.json").read_bytes()
         )
+        self.routed_renderer = historical if not old_target else None
+        self.routed_revision = (
+            routed_revision if self.routed_renderer else "1" * 40
+        )
         self.pointer = self.route_a()
+        if old_target:
+            self.use_historical_target(historical)
         self.peer = FakePeer(
             private_network_id="f" * 64 if native_public else None
         )
@@ -213,25 +275,69 @@ class GatewaySwitchTests(unittest.TestCase):
 
     def route_a(self):
         """A's activated binding in gateway/ and the pointer naming it."""
-        records = {
-            "intent.json": {
-                "release_project": ROUTED_RELEASE,
-                "revision": "1" * 40,
-            },
-            "compose.json": {"name": composition.GATEWAY_PROJECT},
-            "prepared.json": {
-                "release_project": ROUTED_RELEASE,
-                "revision": "1" * 40,
-                "status": "gateway_prepared",
-            },
+        renderer, revision = self.routed_renderer, self.routed_revision
+        digest = execution.digest_record
+        compose = {**self.compose, "name": ROUTED_RELEASE}
+        if renderer is not None:
+            compose = copy.deepcopy(compose)
+            web = {"environment": {}, "volumes": []}
+            compose["x-depositar-plan"]["native_public"] = (
+                renderer._native_public_plan(self.config, web)
+            )
+        complete = {
+            **self.completed,
+            "project": ROUTED_RELEASE,
+            "revision": revision,
+            "compose_sha256": digest(compose),
         }
-        complete = {"status": "gateway_active", "routed": "A"}
+        if renderer is not None:
+            complete.pop(bindings.EDGE_SUBNET, None)
+        slot = self.slot.parent / ROUTED_RELEASE.removeprefix("depositar-ai-")
+        slot.mkdir(mode=0o700)
+        for name, record in {
+            "compose.json": compose,
+            "started.json": {"revision": revision},
+            "lease.json": self.lease,
+            "complete.json": complete,
+        }.items():
+            path = slot / name
+            path.touch(mode=0o600)
+            path.write_bytes(private_io.canonical(record))
+        gateway = json.loads(
+            (
+                self.config.state_root / bindings.STANDBY / "compose.json"
+            ).read_bytes()
+        )
         route = composition._route_text(
             ROUTED_RELEASE + "-web",
             native_public=self.compose["x-depositar-plan"].get(
                 "native_public"
             ),
         ).encode()
+        records = {
+            "intent.json": {
+                "release_project": ROUTED_RELEASE,
+                "revision": revision,
+            },
+            "compose.json": gateway,
+            "prepared.json": {
+                "release_project": ROUTED_RELEASE,
+                "revision": revision,
+                "status": "gateway_prepared",
+                "compose_sha256": digest(gateway),
+                "release_complete_sha256": digest(complete),
+                "release_lease_sha256": digest(self.lease),
+                "route_sha256": hashlib.sha256(route).hexdigest(),
+            },
+        }
+        active = {
+            "status": "gateway_active",
+            "release_project": ROUTED_RELEASE,
+            "revision": revision,
+            "prepared_sha256": digest(records["prepared.json"]),
+            "route_sha256": records["prepared.json"]["route_sha256"],
+            "proof": {},
+        }
         with locked_state(self.config) as store:
             routed = private_io.open_child_directory(
                 store.fd, "gateway", create=True
@@ -246,7 +352,7 @@ class GatewaySwitchTests(unittest.TestCase):
                     ),
                     (
                         "activation",
-                        {"complete.json": private_io.canonical(complete)},
+                        {"complete.json": private_io.canonical(active)},
                     ),
                 ):
                     child = private_io.open_child_directory(
@@ -261,20 +367,39 @@ class GatewaySwitchTests(unittest.TestCase):
                         os.close(child)
             finally:
                 os.close(routed)
-            digest = activation.execution.digest_record
             pointer = {
                 "schema_version": 1,
                 "status": "gateway_active",
-                "revision": "1" * 40,
+                "revision": revision,
                 "project": composition.GATEWAY_PROJECT,
                 "release_project": ROUTED_RELEASE,
                 "bundle_id": self.lease["bundle_id"],
                 "manifest_sha256": self.plan["manifest_sha256"],
-                "activation_complete_sha256": digest(complete),
+                "activation_complete_sha256": digest(active),
                 "active_changed": True,
             }
             store.write("active.json", pointer)
         return pointer
+
+    def use_historical_target(self, renderer):
+        web = {"environment": {}, "volumes": []}
+        self.compose["x-depositar-plan"]["native_public"] = (
+            renderer._native_public_plan(self.config, web)
+        )
+        self.completed.pop(bindings.EDGE_SUBNET)
+        started = self.slot / "started.json"
+        started.write_bytes(private_io.canonical({"revision": self.revision}))
+        standby = self.config.state_root / bindings.STANDBY
+        gateway = json.loads((standby / "compose.json").read_bytes())
+        self.reseal_standby(gateway, self.compose)
+        self.target_prepared = json.loads(
+            (standby / "prepared.json").read_bytes()
+        )
+        activation.gateway.read_prepared_gateway.return_value = {
+            **self.target_prepared,
+            "preparation_reused": True,
+            "binding": bindings.STANDBY,
+        }
 
     # Docker --------------------------------------------------------------
 
@@ -435,6 +560,362 @@ class GatewaySwitchTests(unittest.TestCase):
         with self.assertRaises(switch.SwitchError) as raised:
             self.switch()
         self.assertEqual((code,), raised.exception.args)
+
+    def state_bytes(self):
+        root = self.config.state_root
+        return {p: p.read_bytes() for p in root.rglob("*") if p.is_file()}
+
+    def prepare_origin(self):
+        entry = self.config.native_public_entry
+        _, runner = seal_fixture_origin(
+            self.config.state_root, self.root / "materials", entry.origin
+        )
+        runner.named = CPU_ID
+
+        def call(arguments, **kwargs):
+            if (
+                f"name=^/{edge_tls.NAME}$" in arguments
+                or edge_tls.tls.LINK in arguments
+                or arguments[0] in ("container", "inspect")
+                and arguments[-1] == CPU_ID
+            ):
+                return runner.docker(arguments).encode()
+            return self.command(arguments, **kwargs)
+
+        self.docker.call.side_effect = call
+        return runner
+
+    def reseal_standby(self, gateway, compose, **changes):
+        digest = execution.digest_record
+        if changes:
+            started = self.slot / "started.json"
+            identity = json.loads(started.read_bytes())
+            started.write_bytes(private_io.canonical(identity | changes))
+        complete = {
+            **self.completed,
+            "compose_sha256": digest(compose),
+            **changes,
+        }
+        prepared = {
+            **self.target_prepared,
+            "compose_sha256": digest(gateway),
+            "release_complete_sha256": digest(complete),
+        }
+        standby = self.config.state_root / bindings.STANDBY
+        for path, record in (
+            (self.slot / "compose.json", compose),
+            (self.slot / "complete.json", complete),
+            (standby / "compose.json", gateway),
+            (standby / "prepared.json", prepared),
+        ):
+            path.write_bytes(private_io.canonical(record))
+
+    def test_incompatible_boundary_refuses_before_any_state_change(self):
+        standby = self.config.state_root / bindings.STANDBY
+        original_gateway = json.loads((standby / "compose.json").read_bytes())
+        cases = (
+            ("gateway", ("networks", "ingress", "internal"), False),
+            ("gateway", ("services", "web-nginx", "networks"), ["route"]),
+            ("gateway", ("services", "web-nginx", "ports"), []),
+            ("gateway", ("services", "web-nginx", "volumes"), []),
+            ("release", ("x-depositar-plan", "native_public", "version"), 2),
+            (
+                "release",
+                ("x-depositar-plan", "native_public", "apisix_serial"),
+                "42",
+            ),
+            (
+                "release",
+                ("x-depositar-plan", "native_public", "edge_tls_subnet"),
+                "10.240.10.0/29",
+            ),
+            (
+                "release",
+                ("services", "web", "environment", "WEB_NATIVE_PUBLIC_ORIGIN"),
+                "https://other.example.test",
+            ),
+            (
+                "release",
+                ("services", "web", "environment", "WEB_EDGE_SECRET_FILE"),
+                "/run/secrets/other",
+            ),
+            (
+                "release",
+                ("x-depositar-plan", "trace_directory"),
+                "/fixture/traces",
+            ),
+            (
+                "release",
+                ("services", "web", "environment", "WEB_TRACE_ROOT"),
+                "/fixture/traces",
+            ),
+            ("release", ("services", "filtered-embedding", "volumes"), []),
+            ("release", ("volumes",), {"models": {"external": True}}),
+        )
+        for owner, path, value in cases:
+            with self.subTest(path=path):
+                gateway = copy.deepcopy(original_gateway)
+                release = copy.deepcopy(self.compose)
+                record = gateway if owner == "gateway" else release
+                for name in path[:-1]:
+                    record = record[name]
+                record[path[-1]] = value
+                self.reseal_standby(gateway, release)
+                before = self.state_bytes()
+                code, result = run_cli(self)
+                self.assertEqual(1, code)
+                self.assertEqual(
+                    "gateway_switch_incompatible_boundary",
+                    result["error_code"],
+                )
+                self.assertEqual("preflight", result["failed_step"])
+                self.assertEqual(
+                    "shared_gateway_profile", result["failed_check"]
+                )
+                self.assertTrue(
+                    result["recovery_guide"].endswith(
+                        "#rollback-with-downtime"
+                    )
+                )
+                self.assertEqual(before, self.state_bytes())
+                self.docker.call.assert_not_called()
+
+    def test_cli_rejects_stale_apisix_before_writing_a_receipt(self):
+        self.apisix = live_entry(
+            self.compose["x-depositar-plan"]["native_public"]
+        )
+        self.apisix_digest = b"0" * 64 + b"\n"
+        before = self.state_bytes()
+        self.assert_cli_check(
+            "gateway_activation_public_contract_changed",
+            "preflight",
+            "public_entry_contract",
+        )
+        self.assertEqual(before, self.state_bytes())
+        self.assertEqual(["apisix-generation"], self.events)
+
+    def test_sealed_compatible_profiles_pass_in_both_directions(self):
+        code, result = run_cli(self)
+        self.assertEqual(0, code, result)
+        self.assertTrue(result["active_changed"])
+        before = self.state_bytes()
+        with (
+            locked_state(self.config) as store,
+            contextlib.ExitStack() as guard,
+        ):
+            switch.require_compatible_boundary(
+                self.config, store, self.pointer["revision"], None, guard
+            )
+        self.assertEqual(before, self.state_bytes())
+
+    def test_main_and_head_switch_in_both_directions(self):
+        historical = historical_module(
+            "search/operations/deployment/composition.py"
+        )
+        for subnet in (None, str(SUBNET)):
+            for old_target in (False, True):
+                with self.subTest(subnet=subnet, old_target=old_target):
+                    self.doCleanups()
+                    self.setUp(
+                        historical=historical,
+                        old_target=old_target,
+                        edge_subnet=subnet,
+                    )
+                    origin = self.prepare_origin() if subnet else None
+                    code, result = run_cli(self)
+                    self.assertEqual(0, code, result)
+                    self.assertTrue(result["active_changed"])
+                    if origin is not None:
+                        self.assertEqual([], origin.actions)
+
+    def test_historical_boundary_refuses_before_writing_a_receipt(self):
+        for revision, difference in (
+            (BASELINE, bindings.EDGE_SUBNET),
+            (BASELINE, "origin"),
+            (BASELINE, "version"),
+            (PRE_MTLS, None),
+        ):
+            with self.subTest(revision=revision, difference=difference):
+                self.doCleanups()
+                self.setUp(
+                    historical=historical_module(
+                        "search/operations/deployment/composition.py",
+                        revision=revision,
+                    ),
+                    routed_revision=revision,
+                    edge_subnet=str(SUBNET),
+                )
+                self.change_standby_contract(difference)
+                before = self.state_bytes()
+                self.assert_cli_check(
+                    "gateway_switch_incompatible_boundary",
+                    "preflight",
+                    "shared_gateway_profile",
+                )
+                self.assertEqual(before, self.state_bytes())
+                self.docker.call.assert_not_called()
+
+    def change_standby_contract(self, difference):
+        standby = self.config.state_root / bindings.STANDBY
+        gateway = json.loads((standby / "compose.json").read_bytes())
+        compose = copy.deepcopy(self.compose)
+        changes = {}
+        if difference == bindings.EDGE_SUBNET:
+            changes[difference] = "10.240.11.0/29"
+        elif difference is not None:
+            profile = compose["x-depositar-plan"]["native_public"]
+            profile[difference] = {
+                "origin": "https://other.example.test",
+                "version": 2,
+            }[difference]
+        self.reseal_standby(gateway, compose, **changes)
+
+    def test_main_and_head_refuse_a_different_running_origin(self):
+        self.doCleanups()
+        self.setUp(
+            historical=historical_module(
+                "search/operations/deployment/composition.py"
+            ),
+            edge_subnet=str(SUBNET),
+        )
+        origin = self.prepare_origin()
+        origin.named = "f" * 64
+        before = self.state_bytes()
+        self.assert_cli_check(
+            "gateway_switch_incompatible_boundary",
+            "preflight",
+            "mtls_origin",
+        )
+        self.assertEqual(before, self.state_bytes())
+        self.assertEqual([], origin.actions)
+
+    def assert_origin_boundary_refused(self):
+        before = self.state_bytes()
+        self.assert_cli_check(
+            "gateway_switch_incompatible_boundary", "preflight", "mtls_origin"
+        )
+        self.assertEqual(before, self.state_bytes())
+        self.docker.call.assert_not_called()
+
+    def test_cli_refuses_mtls_config_for_the_pre_mtls_generation(self):
+        self.config = replace(
+            self.config,
+            native_public_entry=replace(
+                self.config.native_public_entry,
+                edge_tls_subnet="10.240.10.0/29",
+            ),
+        )
+        self.assert_origin_boundary_refused()
+
+    def test_cli_refuses_origin_state_for_the_pre_mtls_generation(self):
+        with edge_tls._locked(self.config.state_root) as fd:
+            private_io.write_json(
+                fd,
+                edge_tls.ACTIVE,
+                {
+                    "generation": "a" * 64,
+                    "container": "b" * 64,
+                    "network": "c" * 64,
+                    "image": "sha256:" + "d" * 64,
+                },
+                max_bytes=edge_tls.PLAN_LIMIT,
+            )
+        self.assert_origin_boundary_refused()
+
+    def assert_cli_check(
+        self, error, step, check, *, changed=False, **options
+    ):
+        code, result = run_cli(self, **options)
+        self.assertEqual(1, code)
+        self.assertEqual(error, result["error_code"])
+        self.assertEqual(step, result["failed_step"])
+        self.assertEqual(check, result["failed_check"])
+        self.assertIs(changed, result["active_changed"])
+
+    def test_cli_reports_missing_catalog_candidate(self):
+        self.assert_cli_check(
+            "gateway_switch_failed",
+            "preflight",
+            "catalog_context",
+            use_catalog=False,
+        )
+
+    def test_cli_reports_state_admission_failure(self):
+        with locked_state(self.config):
+            self.assert_cli_check(
+                "product_operation_busy", "preflight", "product_state"
+            )
+
+    def test_cli_reports_receipt_write_failure(self):
+        with mock.patch.object(
+            state.StateStore, "write", side_effect=OSError("fixture")
+        ):
+            self.assert_cli_check(
+                "gateway_switch_failed", "receipt", "operation_receipt"
+            )
+
+    def test_cli_reports_retirement_failure_after_writing_active(self):
+        with mock.patch.object(
+            switch.teardown, "_retire", side_effect=OSError("fixture")
+        ):
+            self.assert_cli_check(
+                "product_activation_outcome_unconfirmed",
+                "finish",
+                "journal_retirement",
+                changed=True,
+            )
+
+    def test_cli_reports_pointer_failure_with_uncertain_outcome(self):
+        write = private_io.write_json
+
+        def fail_after_pointer(parent, name, *args, **kwargs):
+            write(parent, name, *args, **kwargs)
+            if name == "active.json":
+                raise OSError("fixture")
+
+        with mock.patch.object(
+            private_io, "write_json", side_effect=fail_after_pointer
+        ):
+            self.assert_cli_check(
+                "product_activation_outcome_unconfirmed",
+                "finish",
+                "active_pointer",
+                changed=None,
+            )
+
+    def test_cli_reports_receipt_completion_failure_after_activation(self):
+        write = state.StateStore.write
+
+        def fail_receipt(store, name, value, **kwargs):
+            if name.startswith("op-") and value["status"] == "staged":
+                raise OSError("fixture")
+            return write(store, name, value, **kwargs)
+
+        with mock.patch.object(state.StateStore, "write", fail_receipt):
+            self.assert_cli_check(
+                "product_activation_outcome_unconfirmed",
+                "receipt",
+                "operation_receipt",
+                changed=True,
+            )
+
+    def test_compose_command_failure_reports_its_preflight_check(self):
+        with (
+            mock.patch.object(
+                switch._Switch,
+                "_validate_compose",
+                side_effect=switch.runtime_docker.InferenceError(
+                    "inference_command_failed"
+                ),
+            ),
+            self.assertRaises(switch.SwitchError) as raised,
+        ):
+            self.switch()
+        report = cli._failure_report(raised.exception, "switch-gateway")
+        self.assertEqual("inference_command_failed", report["error_code"])
+        self.assertEqual("preflight", report["failed_step"])
+        self.assertEqual("compose_config", report["failed_check"])
+        self.assertNotIn(bindings.JOURNAL, self.names())
 
     def names(self, *parts):
         return sorted(os.listdir(self.config.state_root.joinpath(*parts)))
@@ -669,7 +1150,12 @@ class GatewaySwitchTests(unittest.TestCase):
         self.unready = [
             switch.runtime_docker.InferenceError("inference_command_timeout")
         ]
-        self.refused("gateway_switch_failed")
+        with self.assertRaises(switch.SwitchError) as raised:
+            self.switch()
+        report = cli._failure_report(raised.exception, "switch-gateway")
+        self.assertEqual("inference_command_timeout", report["error_code"])
+        self.assertEqual("ready", report["failed_step"])
+        self.assertEqual("gateway_healthcheck", report["failed_check"])
         self.assertEqual(1, self.events.count("health"))
         self.assertIn(bindings.JOURNAL, self.names())
 
@@ -967,7 +1453,9 @@ class GatewaySwitchTests(unittest.TestCase):
 
     def test_short_command_budget_refuses_before_the_journal(self):
         self.docker.calls += 1
-        self.refused("gateway_switch_command_budget")
+        self.assert_cli_check(
+            "gateway_switch_command_budget", "preflight", "command_budget"
+        )
         self.assertNotIn("stop", self.events)
         self.assertNotIn(bindings.JOURNAL, self.names())
 

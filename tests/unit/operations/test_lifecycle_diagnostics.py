@@ -218,6 +218,17 @@ class FailureReportTests(unittest.TestCase):
                 report = self.run_error(command, recovery.RecoveryError(code))
                 self.assertNotIn("error_code", report)
 
+    def test_switch_check_reports_only_allowlisted_diagnostics(self):
+        for error in (
+            switch.SwitchError("private-detail", at=switch.SwitchCheck.STOP),
+            switch.SwitchError("gateway_switch_failed", at="private-detail"),
+        ):
+            with self.subTest(error=error):
+                report = self.run_error("switch-gateway", error)
+                self.assertNotIn("failed_step", report)
+                self.assertNotIn("failed_check", report)
+                self.assertNotIn("private-detail", json.dumps(report))
+
     def test_lifecycle_codes_are_reported(self):
         for code in (
             "product_release_candidate_source_changed",

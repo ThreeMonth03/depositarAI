@@ -64,32 +64,35 @@ def _locked(state_root):
         except FileExistsError:
             fd = private_io.open_child_directory(parent, STATE)
     try:
-        lock = os.open(
-            "lock",
-            os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK,
-            0o600,
-            dir_fd=fd,
-        )
-        try:
-            info = os.fstat(lock)
-            _require(
-                stat.S_ISREG(info.st_mode)
-                and stat.S_IMODE(info.st_mode) == 0o600
-                and info.st_uid == os.geteuid()
-                and info.st_nlink == 1
-            )
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            _require(
-                private_io.identity(info)
-                == private_io.identity(
-                    os.stat("lock", dir_fd=fd, follow_symlinks=False)
-                )
-            )
+        with _origin_lock(fd, os.O_CREAT | os.O_RDWR, fcntl.LOCK_EX):
             yield fd
-        finally:
-            os.close(lock)
     finally:
         os.close(fd)
+
+
+@contextmanager
+def _origin_lock(fd, flags, mode):
+    lock = os.open(
+        "lock", flags | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600, dir_fd=fd
+    )
+    try:
+        info = os.fstat(lock)
+        _require(
+            stat.S_ISREG(info.st_mode)
+            and stat.S_IMODE(info.st_mode) == 0o600
+            and info.st_uid == os.geteuid()
+            and info.st_nlink == 1
+        )
+        fcntl.flock(lock, mode | fcntl.LOCK_NB)
+        _require(
+            private_io.identity(info)
+            == private_io.identity(
+                os.stat("lock", dir_fd=fd, follow_symlinks=False)
+            )
+        )
+        yield
+    finally:
+        os.close(lock)
 
 
 def _read(fd, name, limit=PLAN_LIMIT):
@@ -399,12 +402,44 @@ def gpu_proofs(state_root, running_ids, command):
     )
 
 
-def _named_container(command):
+@contextmanager
+def switch_origin(state_root, subnet, command):
+    """Verify the configured origin and hold its lock through the switch."""
+    from search.operations.deployment.gpu import collect
+
+    state = state_root / STATE
+    try:
+        fd = private_io.open_directory(state)
+    except FileNotFoundError:
+        _require(subnet is None)
+        yield
+        return
+    try:
+        with _origin_lock(fd, os.O_RDONLY, fcntl.LOCK_SH):
+            record = _read_record(fd)
+            if subnet is None:
+                _require(record is None)
+            else:
+                _require(record is not None and "container" in record)
+                plan = _load_plan(state, record["generation"])
+                _require(
+                    plan["subnet"] == subnet
+                    and _named_container(command, running=True)
+                    == record["container"]
+                )
+                _proof(command, collect, state, record, plan)
+            private_io.verify_directory(fd, state)
+            yield
+    finally:
+        os.close(fd)
+
+
+def _named_container(command, *, running=False):
     raw = command(
         [
             "container",
             "ls",
-            "--all",
+            *([] if running else ["--all"]),
             "--quiet",
             "--no-trunc",
             "--filter",
