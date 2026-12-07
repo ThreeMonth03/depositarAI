@@ -14,8 +14,11 @@ from search.reranker.contract import text_sha256
 from search.trace.cli import main
 from search.trace.limits import TraceLimits
 from search.trace.store import TraceStore
+from search.api.shared.stages import StageTrace
+from . import fixtures
 from .fixtures import (
     event,
+    DATASET,
     event_v5,
     IDENTIFIER,
     event_v4,
@@ -49,28 +52,45 @@ class CLITests(unittest.TestCase):
     def test_replay_reports_earliest_failure_and_honestly_lists_missing_turns(
         self,
     ):
-        first, second = event_v5(1), event_v5(2)
+        first, second = event_v5(1), fixtures.event_v7(2)
         first["stages"]["status"].update(planning="failed", rerank="failed")
         self.store.append(first)
         self.store.append(second)
-        self.assertEqual(
-            "captured", self.store.attach_overview(overview_update(second))
-        )
+        trace = StageTrace()
+        trace.overview_input([None, None])
+        trace.overview_candidate([1], "unsupported_time")
+        trace.overview_candidate([1], "metadata_fallback")
+        update = overview_update(second)
+        stage = trace.overview_data([DATASET], "ok")
+        self.assertEqual("all_removed", stage["reason"])
+        update["overview_update"] = stage
+        self.assertEqual("captured", self.store.attach_overview(update))
         self.store.gap(IDENTIFIER, 3, "queue_full")
         self.store.append(event(4))
+        fifth = dict(fixtures.event_v7(), turn=5, request_id="5" * 32)
+        self.store.append(fifth)
+        self.assertEqual(
+            "captured", self.store.attach_overview(overview_update(fifth))
+        )
         destination = self.base / "export"
         code, _ = self.run_cli(
             "export", "--session", IDENTIFIER, "--output", str(destination)
         )
         self.assertEqual(0, code)
+        exported = json.loads((destination / "turn-002.json").read_bytes())
+        self.assertEqual(7, exported["trace_version"])
+        self.assertEqual(stage, exported["overview"])
         rows = self._replay_rows(
             "--root", str(self.root), "--session", IDENTIFIER
         )
         self.assertEqual(rows, self._replay_rows("--export", str(destination)))
         self.assertIn("| 1 | planning | — | trace |", rows)
-        self.assertIn("| 2 | overview | — | trace |", rows)
+        self.assertIn(
+            "| 2 | none recorded | some overview candidates | trace |", rows
+        )
         self.assertIn("| 3 | unknown | turn event | trace |", rows)
         self.assertIn("| 4 | unknown | turn stages, overview | trace |", rows)
+        self.assertIn("| 5 | overview | — | trace |", rows)
         self.assertNotIn("資料", rows)
         self.assertNotIn(IDENTIFIER, rows)
 
@@ -80,6 +100,38 @@ class CLITests(unittest.TestCase):
             code = main(["replay", *options])
         self.assertEqual(0, code)
         return output.getvalue()
+
+    def test_quality_reads_legacy_and_current_overviews_in_one_session(self):
+        bundle, manifest = sealed_bundle(self, self.base)
+        self.store.append(fixtures.event_v6(manifest=manifest))
+        second = fixtures.event_v7(2, manifest=manifest)
+        self.store.append(second)
+        self.assertEqual(
+            "captured", self.store.attach_overview(overview_update(second))
+        )
+        self.assertTrue(self.store.seal(IDENTIFIER))
+        expected = self.base / "plan.json"
+        expected.write_text(json.dumps(plan()))
+        expected.chmod(0o600)
+        destination = self.base / "quality"
+        code, summary = self.run_cli(
+            "quality",
+            "--session",
+            IDENTIFIER,
+            "--output",
+            str(destination),
+            "--plan",
+            str(expected),
+            "--case",
+            "climate",
+            "--bundle",
+            str(bundle),
+            "--manifest",
+            manifest,
+        )
+        self.assertEqual(0, code, summary)
+        report = json.loads((destination / "report.json").read_bytes())
+        self.assertEqual(2, report["summary"]["passed_turn_count"])
 
     def test_replay_continues_past_missing_stage_evidence_in_each_source(self):
         for turn in range(1, 8):

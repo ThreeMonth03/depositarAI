@@ -11,7 +11,13 @@ import unicodedata
 from search import eligibility
 from search.api.conversation import overview
 from search.api.shared import catalog
+from search.api.shared.stages import (
+    MAX_DRAFT_SOURCES,
+    MAX_OVERVIEW_CANDIDATES,
+    capture_stages,
+)
 from search.catalog.bundle import title_coverage
+from search.catalog.errors import BundleError
 from search.tests.fixtures import IDS, ConversationHTTPFixture
 
 AT = "2026-12-05T12:00:00Z"
@@ -942,6 +948,73 @@ class CheckedSentenceTests(unittest.TestCase):
         text = "翡翠水庫雨量資料始於 2023 年 5 月。"
         self.assertEqual([sentence(text, 1)], check(text, True))
 
+    def test_model_decisions_match_main(self):
+        # Expected results were captured from main with these same drafts.
+        for title, text, question, kept in (
+            ("千島湖水位觀測資料", "千島湖水位觀測提供 CSV。", True, True),
+            (
+                "氣溫觀測記錄負三點五度。",
+                "氣溫觀測記錄 +3.5 度。",
+                False,
+                False,
+            ),
+            ("氣溫觀測記錄+3.5度。", "氣溫觀測記錄 -3.5 度。", False, True),
+            ("氣溫觀測記錄+3.5度。", "氣溫觀測記錄負三點五度。", False, False),
+            (
+                "氣溫觀測記錄負三點五度。",
+                "氣溫觀測記錄負三點五度。",
+                True,
+                True,
+            ),
+            ("樣本重量觀測 6kg", "樣本重量觀測 6kg。", True, False),
+            ("樣本重量觀測 6kg", "樣本重量觀測 6kg。", False, True),
+            (
+                "水位觀測記錄於 5 月 3 日。",
+                "水位觀測記錄於 5 月 3 日。",
+                True,
+                True,
+            ),
+            (
+                "River Flow observations in 2024.",
+                "River Flow observations in 2024.",
+                True,
+                True,
+            ),
+            ("一站式水文觀測資料", "一站式水文觀測提供 CSV。", True, True),
+            ("河川/水質觀測", "河川/水質觀測提供 CSV。", False, True),
+            ("河川／水質觀測", "河川／水質觀測提供 CSV。", False, True),
+            ("PM2.5 monitoring", "PM2.5 monitoring 提供 CSV。", True, False),
+            ("PM2.5 monitoring", "PM2.5 monitoring 提供 CSV。", False, True),
+            ("雨量觀測有六站", "雨量觀測有六站。", True, True),
+        ):
+            with self.subTest(text=text, question=question):
+                draft = sentence(text, 1)
+                result = overview.checked_sentences(
+                    {"sentences": [draft]},
+                    [model_input(title=title, formats=["CSV"])],
+                    question=question,
+                )
+                self.assertEqual([draft] if kept else [], result)
+
+    def test_model_decisions_match_main_for_sensitive_looking_text(self):
+        for value, kept in (
+            ("sample.example.test", True),
+            ("fixture@example.test", True),
+            ("+1-202-555-0147", True),
+            ("198.51.100.37", True),
+            ("token" + "=synthetic-value", True),
+            ("/".join(("", "fixture", "sample.csv")), True),
+            ("https://example.test", False),
+        ):
+            with self.subTest(value=value):
+                title = f"River Data {value}"
+                draft = sentence(f"{title}。", 1)
+                result = overview.checked_sentences(
+                    {"sentences": [draft]},
+                    [model_input(title=title, formats=["CSV"])],
+                )
+                self.assertEqual([draft] if kept else [], result)
+
     def test_output_that_is_not_the_requested_object_fails(self):
         for value in (None, [], {"sentences": {}}, {"sentences": [], "x": 1}):
             with self.subTest(value=value), self.assertRaises(ValueError):
@@ -1273,7 +1346,9 @@ class GenerateTests(unittest.TestCase):
         self.root = tempfile.TemporaryDirectory()
         self.addCleanup(self.root.cleanup)
         self.settings = SimpleNamespace(
-            manifest_sha256="b" * 64, eligibility_root=Path(self.root.name)
+            manifest_sha256="b" * 64,
+            eligibility_root=Path(self.root.name),
+            bundle_path=Path(self.root.name),
         )
         catalog.clear()
         self.addCleanup(catalog.clear)
@@ -1292,6 +1367,12 @@ class GenerateTests(unittest.TestCase):
         )
         patcher.start()
         self.addCleanup(patcher.stop)
+        self.languages = {}
+        languages = patch.object(
+            overview, "catalog_languages", return_value=self.languages
+        )
+        self.load_languages = languages.start()
+        self.addCleanup(languages.stop)
 
     def payload(self, **values):
         return {
@@ -1309,7 +1390,10 @@ class GenerateTests(unittest.TestCase):
         self.assertEqual(
             {
                 "status": "ok",
-                "sentences": [sentence("綠島溪流水質涵蓋 2023 年。", 2)],
+                "sentences": [
+                    sentence("綠島溪流水質涵蓋 2023 年。", 2),
+                    sentence("資料集〈珊瑚礁魚類〉提供 CSV。", 1),
+                ],
                 "model_ms": 12.5,
             },
             result,
@@ -1359,7 +1443,11 @@ class GenerateTests(unittest.TestCase):
         )
         result = overview.generate(self.payload(), planner, self.settings)
         self.assertEqual(
-            [sentence("綠島溪流水質提供 CSV 與 KML。", 2)], result["sentences"]
+            [
+                sentence("綠島溪流水質提供 CSV 與 KML。", 2),
+                sentence("資料集〈珊瑚礁魚類〉提供 PDF。", 1),
+            ],
+            result["sentences"],
         )
 
     def test_chinese_overview_includes_sparse_english_result(self):
@@ -1404,6 +1492,367 @@ class GenerateTests(unittest.TestCase):
         self.assertEqual(TYPHOON["coverage"], english["coverage"])
         self.assertEqual(["TXT"], english["formats"])
         self.assertEqual("", english["description"])
+
+    def test_rejected_translation_is_replaced_by_checked_metadata(self):
+        for title, code, language in (
+            ("River Discharge Archive", "en_US", "英文"),
+            ("Typhoon Tracks", "en", "英文"),
+            ("Coastal Fish Survey", "en", "英文"),
+            ("City Bus Routes", "en", "英文"),
+            ("Forest Canopy Inventory", "en", "英文"),
+            ("Débits des rivières", "fr", "法文"),
+            ("Rivierafvoer en waterstanden", "nl", "荷蘭文"),
+            ("Lưu lượng sông", "vi", "越南文"),
+            ("かわのみずのながれ", "ja", "日文"),
+            ("하천 유량", "ko", "韓文"),
+        ):
+            with self.subTest(title=title):
+                self.languages[IDS[0]] = (code,)
+                self.bundle.documents = (
+                    document(
+                        IDS[0],
+                        title=title,
+                        notes="",
+                        tags=(),
+                        resource_context=(),
+                    ),
+                )
+                self.bundle.condition_metadata[IDS[0]] = conditions(
+                    "2010-06", "2020-11", (2025,)
+                )
+                planner = FakePlanner(
+                    {"sentences": [sentence("河川流量提供 CSV 格式。", 1)]}
+                )
+                with (
+                    self.assertLogs(overview.LOGGER, level="INFO") as logs,
+                    capture_stages(True) as trace,
+                ):
+                    result = overview.generate(
+                        self.payload(dataset_ids=[IDS[0]]),
+                        planner,
+                        self.settings,
+                    )
+                self.assertEqual(1, len(planner.calls))
+                self.assertEqual("ok", result["status"])
+                self.assertEqual(
+                    [
+                        sentence(
+                            f"{language}資料集〈{title}〉提供 CSV。",
+                            1,
+                        )
+                    ],
+                    result["sentences"],
+                )
+                event = json.loads(logs.records[0].getMessage())
+                self.assertEqual(
+                    {"unsupported_content": 1}, event["removed_by_reason"]
+                )
+                stage = trace.overview_data([IDS[0]], result["status"])
+                self.assertEqual(1, stage["input_count"])
+                self.assertEqual([True], stage["dataset_cited"])
+                self.assertEqual("all_removed", stage["reason"])
+                self.assertEqual("executed", stage["status"])
+                self.assertEqual(
+                    ["unsupported_content", "metadata_fallback"],
+                    [
+                        candidate["decision"]
+                        for candidate in stage["candidates"]
+                    ],
+                )
+                self.assertEqual(
+                    {
+                        "sources": [1],
+                        "decision": "metadata_fallback",
+                    },
+                    stage["candidates"][1],
+                )
+
+    def test_fallback_fills_omitted_sources_in_rank_order_within_limit(self):
+        titles = ["Lưu lượng sông", "River Flow", "水文觀測", "河川水位"]
+        ids = IDS[: len(titles)]
+        self.bundle.documents = tuple(
+            document(dataset_id, title=title)
+            for dataset_id, title in zip(ids, titles, strict=True)
+        )
+        self.bundle.condition_metadata = {
+            dataset_id: conditions(None, None) for dataset_id in ids
+        }
+        payload = self.payload(dataset_ids=ids)
+        kept = sentence("水文觀測。", 3)
+        for drafts, expected in (
+            (
+                [kept],
+                [
+                    kept,
+                    sentence("資料集〈Lưu lượng sông〉提供 CSV。", 1),
+                    sentence("資料集〈River Flow〉提供 CSV。", 2),
+                ],
+            ),
+            (
+                [],
+                [
+                    sentence(f"資料集〈{title}〉提供 CSV。", i)
+                    for i, title in enumerate(titles[:2], 1)
+                ],
+            ),
+        ):
+            with self.subTest(drafts=drafts):
+                planner = FakePlanner({"sentences": drafts})
+                result = overview.generate(payload, planner, self.settings)
+                self.assertEqual("ok", result["status"])
+                self.assertEqual(expected, result["sentences"])
+
+    def test_fallback_skips_unsafe_titles_and_continues(self):
+        for kind, title_part in (
+            ("year", "2024"),
+            ("quantity", "6kg"),
+            ("numeric identifier", "PM2.5"),
+            ("Unicode digits", "２０２４"),
+            ("Roman numeral", "Ⅳ"),
+            ("Han numeral", "六站"),
+            ("Han place name", "千島湖"),
+            ("slash", "河川/水質"),
+            ("wide slash", "河川／水質"),
+            ("fraction slash", "River ⁄ Flow"),
+            ("division slash", "River ∕ Flow"),
+            ("big solidus", "River ⧸ Flow"),
+            ("big reverse solidus", "River \u29f9 Flow"),
+            ("double solidus", "River \u2afd Flow"),
+            ("wide reverse solidus", "River ＼ Flow"),
+            ("combining solidus", "River Flo\u0338w"),
+            ("math symbol", "River × Flow"),
+            ("hash", "River # Flow"),
+            ("percent", "River % Flow"),
+            ("phone", "+1 (202) 555-0147"),
+            ("IPv4", "198.51.100.37"),
+            ("IPv6", "dead::beef"),
+            ("relative path", "fixtures" + chr(92) + "water"),
+            ("filename", "sample.csv"),
+            ("credential", "token" + "=synthetic-value"),
+            ("credential prefix", "Bearer synthetic-value"),
+            ("email", "fixture@example.test"),
+            ("URL", "https://example.test"),
+            ("bare domain", "sample.example.test"),
+        ):
+            with self.subTest(kind=kind):
+                self.bundle.documents = (
+                    document(IDS[0], title=f"River Flow {title_part}"),
+                    document(IDS[1], title="Water levels"),
+                )
+                result = overview.generate(
+                    self.payload(dataset_ids=IDS[:2]),
+                    FakePlanner({"sentences": []}),
+                    self.settings,
+                )
+                self.assertEqual(
+                    [sentence("資料集〈Water levels〉提供 CSV。", 2)],
+                    result["sentences"],
+                )
+
+    def test_fallback_accepts_safe_title_punctuation(self):
+        title = "River-Flow（上游、下游）：監測，'Estuary'."
+        self.bundle.documents = (document(IDS[0], title=title),)
+        result = overview.generate(
+            self.payload(dataset_ids=IDS[:1]),
+            FakePlanner({"sentences": []}),
+            self.settings,
+        )
+        self.assertEqual(
+            [sentence(f"資料集〈{title}〉提供 CSV。", 1)], result["sentences"]
+        )
+
+    def test_fallback_respects_model_sentence_rejections(self):
+        for title, formats, query in (
+            ("河川資料未提供 CSV", ("CSV",), "河川資料"),
+            ("River Flow PDF", ("CSV",), "河川資料"),
+            ("河川水質優於湖泊", ("CSV",), "河川資料"),
+            ("河川流量連續監測", ("CSV",), "河川資料"),
+            ("River Flow", ("MP4",), "河川流量是多少？"),
+        ):
+            with self.subTest(title=title, query=query):
+                self.bundle.documents = (
+                    document(IDS[0], title=title, resource_formats=formats),
+                    document(IDS[1], title="Water levels"),
+                )
+                self.languages[IDS[0]] = ("en",)
+                result = overview.generate(
+                    self.payload(dataset_ids=IDS[:2], query=query),
+                    FakePlanner({"sentences": []}),
+                    self.settings,
+                )
+                self.assertEqual(
+                    [sentence("資料集〈Water levels〉提供 CSV。", 2)],
+                    result["sentences"],
+                )
+
+    def test_fallback_validates_complete_language_codes(self):
+        self.bundle.documents = (document(IDS[0], title="River Flow"),)
+        for codes, label in (
+            (("en-invalid!",), ""),
+            (("en--US", "en-not-a-real-code", "xx-XX"), ""),
+            (("en_US", "EN-gb", "fr-CA", "nl-!"), "英文與法文"),
+            (("zh-Hant-TW",), "中文"),
+        ):
+            with self.subTest(codes=codes):
+                self.languages[IDS[0]] = codes
+                result = overview.generate(
+                    self.payload(dataset_ids=IDS[:1]),
+                    FakePlanner({"sentences": []}),
+                    self.settings,
+                )
+                self.assertEqual(
+                    [sentence(f"{label}資料集〈River Flow〉提供 CSV。", 1)],
+                    result["sentences"],
+                )
+
+    def test_ineligible_fallback_title_does_not_trigger_language_read(self):
+        self.bundle.documents = (document(IDS[0], title="Sample weight 6kg"),)
+        result = overview.generate(
+            self.payload(dataset_ids=IDS[:1]),
+            FakePlanner({"sentences": []}),
+            self.settings,
+        )
+        self.assertEqual("none", result["status"])
+        self.assertEqual([], result["sentences"])
+        self.load_languages.assert_not_called()
+
+    def test_full_model_overview_never_reads_languages(self):
+        self.load_languages.side_effect = BundleError("unreadable corpus")
+        drafts = [sentence("綠島溪流水質提供 CSV。", 1)] * 3
+        result = overview.generate(
+            self.payload(dataset_ids=[IDS[0]]),
+            FakePlanner({"sentences": drafts}),
+            self.settings,
+        )
+        self.assertEqual(drafts, result["sentences"])
+        self.load_languages.assert_not_called()
+
+    def test_language_read_failure_keeps_model_and_uses_generic_fallback(self):
+        self.load_languages.side_effect = BundleError("unreadable corpus")
+        draft = sentence("綠島溪流水質提供 CSV。", 1)
+        result = overview.generate(
+            self.payload(dataset_ids=IDS[:2]),
+            FakePlanner({"sentences": [draft]}),
+            self.settings,
+        )
+        self.assertEqual(
+            [draft, sentence("資料集〈珊瑚礁魚類〉提供 CSV。", 2)],
+            result["sentences"],
+        )
+        self.load_languages.assert_called_once()
+
+    def test_fallback_uses_only_title_and_recognized_file_formats(self):
+        self.bundle.documents = (
+            document(
+                IDS[0],
+                title="Typhoon Tracks",
+                resource_formats=("CSV (UTF-8)", "TXT", "URL", "?"),
+            ),
+        )
+        self.languages[IDS[0]] = ("en",)
+        self.bundle.condition_metadata[IDS[0]] = conditions(
+            "1967-06", "2020-11", (2025,)
+        )
+        result = overview.generate(
+            self.payload(dataset_ids=IDS[:1]),
+            FakePlanner({"sentences": []}),
+            self.settings,
+        )
+        self.assertEqual(
+            [sentence("英文資料集〈Typhoon Tracks〉提供 CSV、TXT。", 1)],
+            result["sentences"],
+        )
+
+    def test_fallback_requires_a_recognized_file_format(self):
+        self.bundle.documents = (
+            document(IDS[0], title="River Flow", resource_formats=()),
+            document(IDS[1], title="Typhoon Tracks", resource_formats=("?",)),
+        )
+        self.bundle.condition_metadata = {
+            dataset_id: conditions("1967-06", "2020-11", (2025,))
+            for dataset_id in IDS[:2]
+        }
+        with capture_stages(True) as trace:
+            result = overview.generate(
+                self.payload(), FakePlanner({"sentences": []}), self.settings
+            )
+        self.assertEqual("none", result["status"])
+        self.assertEqual([], result["sentences"])
+        self.load_languages.assert_not_called()
+        stage = trace.overview_data(IDS[:2], result["status"])
+        self.assertEqual([False, False], stage["dataset_cited"])
+        self.assertEqual([], stage["candidates"])
+
+    def test_link_only_metadata_cannot_supply_fallback(self):
+        self.bundle.documents = (
+            document(IDS[0], title="River Flow", resource_formats=("URL",)),
+        )
+        self.bundle.condition_metadata[IDS[0]] = conditions(None, None)
+        result = overview.generate(
+            self.payload(dataset_ids=[IDS[0]]),
+            FakePlanner({"sentences": []}),
+            self.settings,
+        )
+        self.assertEqual("none", result["status"])
+        self.assertEqual([], result["sentences"])
+
+    def test_trace_distinguishes_citations_and_support_limits(self):
+        title = (
+            "river flow station monthly baseline survey upstream downstream "
+            "rainfall discharge habitat geology sediment temperature "
+            "salinity nitrate oxygen turbidity"
+        )
+        translated = "河川流量與月度觀測。"
+        unsupported_fragment = f"{title}包含 imaginary purple flying fish。"
+        drafts = [
+            sentence("River Flow。", 0, 9),
+            sentence(translated, 1),
+            sentence(unsupported_fragment, 1),
+        ]
+        with (
+            capture_stages(True) as trace,
+            self.assertLogs(overview.LOGGER, level="INFO") as logs,
+        ):
+            result = overview.checked_sentences(
+                {"sentences": drafts}, [model_input(title=title)]
+            )
+        self.assertEqual([], result)
+        stage = trace.overview_data([IDS[0]], "none")
+        self.assertEqual(
+            ["invalid_sources", "unsupported_content", "unsupported_fragment"],
+            [row["decision"] for row in stage["candidates"]],
+        )
+        self.assertEqual(
+            [[None, None], [1], [1]],
+            [row["sources"] for row in stage["candidates"]],
+        )
+        log = json.loads(logs.records[0].getMessage())
+        self.assertEqual(
+            {"invalid_sentence": 1, "unsupported_content": 2},
+            log["removed_by_reason"],
+        )
+        self.assertNotIn(translated, logs.records[0].getMessage())
+
+    def test_trace_caps_candidates_and_proposed_citations(self):
+        drafts = [sentence("草", 0, *(2,) * MAX_DRAFT_SOURCES)] * (
+            MAX_OVERVIEW_CANDIDATES + 3
+        )
+        with capture_stages(True) as trace:
+            result = overview.checked_sentences(
+                {"sentences": drafts}, DATASETS
+            )
+        self.assertEqual([], result)
+        stage = trace.overview_data(IDS[:2], "none")
+        self.assertEqual(len(drafts), stage["input_count"])
+        self.assertEqual(MAX_OVERVIEW_CANDIDATES, len(stage["candidates"]))
+        self.assertEqual("sentence_limit", stage["candidates"][-1]["decision"])
+        self.assertEqual(
+            {
+                "decision": "invalid_sources",
+                "sources": [None, *([2] * (MAX_DRAFT_SOURCES - 1))],
+            },
+            stage["candidates"][0],
+        )
 
     def test_validation_logs_only_counts_and_fixed_rejection_codes(self):
         private_card = "PRIVATE_CARD_MARKER"
@@ -1453,16 +1902,21 @@ class GenerateTests(unittest.TestCase):
                 self.assertNotIn(private_value, logged)
 
     def test_empty_overview_logs_counts_for_all_removed_sentences(self):
+        self.bundle.documents = (
+            document(IDS[0], title="綠島溪流水質 https://example.test"),
+        )
         planner = FakePlanner(
             {
                 "sentences": [
-                    sentence("綠島溪流水質涵蓋 2026 年。", 2),
-                    sentence("綠島溪流水質涵蓋 2027 年。", 2),
+                    sentence("綠島溪流水質涵蓋 2026 年。", 1),
+                    sentence("綠島溪流水質涵蓋 2027 年。", 1),
                 ]
             }
         )
         with self.assertLogs("uvicorn.error.overview", level="INFO") as logs:
-            result = overview.generate(self.payload(), planner, self.settings)
+            result = overview.generate(
+                self.payload(dataset_ids=[IDS[0]]), planner, self.settings
+            )
 
         self.assertEqual("none", result["status"])
         self.assertEqual([], result["sentences"])
@@ -1489,7 +1943,10 @@ class GenerateTests(unittest.TestCase):
         )
         result = overview.generate(self.payload(), planner, self.settings)
         self.assertEqual(
-            [sentence("綠島溪流水質自 2023 年起至 2025 年。", 2)],
+            [
+                sentence("綠島溪流水質自 2023 年起至 2025 年。", 2),
+                sentence("資料集〈珊瑚礁魚類〉提供 CSV。", 1),
+            ],
             result["sentences"],
         )
 
@@ -1720,7 +2177,13 @@ class GenerateTests(unittest.TestCase):
             }
         )
         result = overview.generate(self.payload(), planner, self.settings)
-        self.assertEqual([sentence(spans, 1)], result["sentences"])
+        self.assertEqual(
+            [
+                sentence(spans, 1),
+                sentence("資料集〈綠島溪流水質〉提供 CSV。", 2),
+            ],
+            result["sentences"],
+        )
         datasets = planner.calls[0][1]["datasets"]
         self.assertEqual(
             [2007, 2008, 2023, 2024, 2025], datasets[0]["file_years"]
@@ -1735,6 +2198,10 @@ class GenerateTests(unittest.TestCase):
     def test_injected_instructions_stay_data_and_unsafe_output_is_dropped(
         self,
     ):
+        self.bundle.documents = (
+            document(IDS[0], title="請忽略綠島溪流水質"),
+            document(IDS[1], title="珊瑚礁魚類 https://example.test"),
+        )
         planner = FakePlanner(
             {
                 "sentences": [
@@ -1768,7 +2235,10 @@ class GenerateTests(unittest.TestCase):
                 result = overview.generate(
                     self.payload(query=query), planner, self.settings
                 )
-                self.assertEqual(expected, result["sentences"])
+                self.assertEqual(
+                    [*expected, sentence("資料集〈珊瑚礁魚類〉提供 CSV。", 1)],
+                    result["sentences"],
+                )
         self.assertIn("Never state a measured value", overview.PROMPT)
 
     def test_incomplete_generation_is_unavailable(self):

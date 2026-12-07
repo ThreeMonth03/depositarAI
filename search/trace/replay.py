@@ -4,7 +4,11 @@ import os
 
 from pydantic import ValidationError
 
-from search.api.shared.stage_contract import OverviewStage, TurnStages
+from search.api.shared.stage_contract import (
+    LegacyOverviewStage,
+    OverviewStage,
+    TurnStages,
+)
 from search.api.shared.stages import TURN_STAGES
 from search.operations.shared import private_io
 from search.serialization import strict_json
@@ -73,7 +77,7 @@ def _incomplete(value, model):
 
 def event_for_replay(value):
     """Read older or incomplete diagnostics without relaxing trace writes."""
-    if type(value) is not dict or value.get("trace_version") not in (5, 6):
+    if type(value) is not dict or value.get("trace_version") not in (5, 6, 7):
         return validate_event(value)
     value = value.copy()
     stages = value.get("stages")
@@ -82,7 +86,10 @@ def event_for_replay(value):
         type(status) is dict and set(TURN_STAGES) - status.keys()
     ):
         value["stages"] = None
-    if _incomplete(value.get("overview"), OverviewStage):
+    overview_model = (
+        OverviewStage if value["trace_version"] == 7 else LegacyOverviewStage
+    )
+    if _incomplete(value.get("overview"), overview_model):
         value["overview"] = {
             "status": "unmeasured",
             "reason": "evidence_unavailable",
@@ -165,8 +172,9 @@ def _gaps(missing, stages, overview, has_gap):
         and any(candidate["score"] is None for candidate in stages["rerank"])
     ):
         missing.append("rerank scores")
-    if overview is not None and overview["input_count"] > len(
-        overview["candidates"]
+    if overview is not None and overview["input_count"] > sum(
+        row["decision"] != "metadata_fallback"
+        for row in overview["candidates"]
     ):
         missing.append("some overview candidates")
     if has_gap:

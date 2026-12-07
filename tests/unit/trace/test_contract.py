@@ -3,8 +3,12 @@
 import copy
 import unittest
 
-from search.api.shared.stage_contract import OverviewCandidate
-from search.api.shared.stages import safe_excerpt
+from search.api.shared.stage_contract import (
+    LegacyOverviewCandidate,
+    OverviewCandidate,
+    OverviewStage,
+)
+from search.api.shared.stages import legacy_safe_excerpt
 from search.trace.contract import TRACE_VERSION, validate_event
 from tests.unit.trace.fixtures import (
     event,
@@ -12,10 +16,12 @@ from tests.unit.trace.fixtures import (
     event_v4,
     event_v5,
     event_v6,
+    event_v7,
+    overview_update,
 )
 
 
-class OverviewExcerptTests(unittest.TestCase):
+class OverviewProjectionTests(unittest.TestCase):
     def test_sensitive_spans_cannot_preserve_allowlisted_words(self):
         for private in (
             'password="CSV data"',
@@ -31,27 +37,42 @@ class OverviewExcerptTests(unittest.TestCase):
         ):
             source = f"datasets and {private}\ncoverage"
             with self.subTest(private=private):
-                excerpt = safe_excerpt(source)
+                excerpt = legacy_safe_excerpt(source)
                 self.assertEqual("datasets and ……coverage", excerpt)
                 candidate = {"sources": [1], "decision": "kept"}
-                OverviewCandidate.model_validate(
+                LegacyOverviewCandidate.model_validate(
                     {**candidate, "raw_text": excerpt}
                 )
                 with self.assertRaisesRegex(
                     ValueError, "unsafe overview excerpt"
                 ):
-                    OverviewCandidate.model_validate(
+                    LegacyOverviewCandidate.model_validate(
                         {**candidate, "raw_text": source}
                     )
 
     def test_sensitive_span_crossing_excerpt_limit_is_still_masked(self):
         source = " " * 194 + "資料" + "x" * 12 + "@example.test"
-        self.assertEqual(" " * 194 + "…", safe_excerpt(source))
+        self.assertEqual(" " * 194 + "…", legacy_safe_excerpt(source))
+
+    def test_only_candidate_decisions_and_citation_positions_round_trip(self):
+        raw = {"sources": [None, 1, None], "decision": "invalid_sources"}
+        self.assertEqual(
+            raw, OverviewCandidate.model_validate(raw).model_dump()
+        )
+        with self.assertRaisesRegex(ValueError, "valid citations"):
+            OverviewCandidate.model_validate({**raw, "decision": "kept"})
+        with self.assertRaisesRegex(ValueError, "raw_text"):
+            OverviewCandidate.model_validate({**raw, "raw_text": "資料"})
+
+    def test_citation_results_must_cover_every_input_dataset(self):
+        stage = overview_update(event_v5())["overview_update"]
+        with self.assertRaisesRegex(ValueError, "does not match inputs"):
+            OverviewStage.model_validate({**stage, "dataset_cited": []})
 
 
 class EventVersionTests(unittest.TestCase):
     def test_current_and_legacy_events_are_readable(self):
-        self.assertEqual(6, TRACE_VERSION)
+        self.assertEqual(7, TRACE_VERSION)
         for value in (
             event(1),
             event(2),
@@ -60,9 +81,25 @@ class EventVersionTests(unittest.TestCase):
             event_v4(),
             event_v5(),
             event_v6(),
+            event_v7(),
         ):
             with self.subTest(version=value["trace_version"]):
                 self.assertEqual(value, validate_event(copy.deepcopy(value)))
+
+    def test_legacy_excerpt_remains_readable_only_under_legacy_version(self):
+        value = event_v6()
+        stage = value["overview"]
+        stage.update(status="failed", reason="all_removed", input_count=1)
+        stage["candidates"] = [
+            {
+                "raw_text": "…提供 CSV。",
+                "decision": "unsupported_content",
+                "sources": [1],
+            }
+        ]
+        self.assertEqual(value, validate_event(value))
+        with self.assertRaisesRegex(ValueError, "raw_text"):
+            validate_event({**value, "trace_version": 7})
 
     def test_events_without_later_plan_fields_read_as_defaults(self):
         for value in (event(1), event_v3(2)):

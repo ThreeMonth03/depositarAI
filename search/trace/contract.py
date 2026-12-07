@@ -15,7 +15,11 @@ from search.api.retrieval.schemas import (
     TemporalCoverage,
 )
 from search.api.shared.schemas import StrictModel
-from search.api.shared.stage_contract import OverviewStage, TurnStages
+from search.api.shared.stage_contract import (
+    LegacyOverviewStage,
+    OverviewStage,
+    TurnStages,
+)
 from search.reranker.contract import (
     RELEVANCE_FLOOR,
     ReplayCoverageError,
@@ -29,7 +33,8 @@ from search.reranker.contract import (
 # 3: the executed plan, relevant_count and each card's reranker score.
 # 4: compact reranker replay evidence for the returned cards.
 # 5: stage evidence. 6: exact reranker wording, batch and version evidence.
-TRACE_VERSION = 6
+# 7: structured overview verdicts and final citation presence.
+TRACE_VERSION = 7
 NOTICE_VERSION = "search-trace-v3"
 LEGACY_NOTICE_VERSION = "search-trace-v2"
 CaptureStatus = Literal[
@@ -362,7 +367,7 @@ class TraceEventV5(TraceEventV4):
     trace_version: Literal[5]
     consent: StageConsent
     stages: TurnStages | None
-    overview: OverviewStage
+    overview: LegacyOverviewStage
 
     @model_validator(mode="after")
     def overview_matches_cards(self):
@@ -414,6 +419,11 @@ class TraceEventV6(TraceEventV5):
     output: TraceOutputV6
 
 
+class TraceEventV7(TraceEventV6):
+    trace_version: Literal[7]
+    overview: OverviewStage
+
+
 class OverviewUpdate(StrictModel):
     test_session_id: str = Field(pattern=r"^[0-9a-f]{32}$")
     epoch: int = Field(ge=0)
@@ -428,6 +438,7 @@ EVENT_MODELS = {
     4: TraceEventV4,
     5: TraceEventV5,
     6: TraceEventV6,
+    7: TraceEventV7,
 }
 
 

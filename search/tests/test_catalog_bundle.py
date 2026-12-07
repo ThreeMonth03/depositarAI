@@ -17,6 +17,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from search.api.shared.catalog import catalog_languages
 from search.catalog.build import builder, cli, identity, policy, storage
 from search.catalog.bundle import CatalogBundle, file_years, title_coverage
 from search.catalog.errors import BundleError
@@ -483,6 +484,21 @@ class CatalogBundleTests(unittest.TestCase):
             metadata["temporal"]["start"] = "2099"
         with self.assertRaises(TypeError):
             bundle.condition_metadata[UUID_1] = {}
+
+    def test_overview_reads_languages_from_the_manifest_bound_corpus(self):
+        source = self.write_jsonl([_dataset()])
+        built = builder.build_bundle(source, self.output)
+        path = Path(built["bundle_path"])
+        digest = hashlib.sha256(
+            (path / "bundle-manifest.json").read_bytes()
+        ).hexdigest()
+        CatalogBundle.load(path, expected_manifest_sha256=digest)
+        self.addCleanup(catalog_languages.cache_clear)
+        self.assertEqual(
+            {UUID_1: ("en", "zh_TW")}, catalog_languages(path, digest)
+        )
+        with self.assertRaisesRegex(BundleError, "manifest digest mismatch"):
+            catalog_languages(path, "0" * 64)
 
     def test_format_evidence_keeps_each_source_and_reaches_projection(self):
         package = _dataset()
