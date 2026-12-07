@@ -1,4 +1,4 @@
-"""Private, path-only configuration for the complete search product.
+"""Private configuration for the complete search product.
 
 Loading never creates directories, rewrites existing dotenv files, or returns
 credentials. Physical GPU UUIDs, not mutable indexes, identify the four roles.
@@ -16,6 +16,10 @@ import stat
 
 ROOT = Path(__file__).resolve().parents[2]
 MAX_CONFIG_BYTES = 16 * 1024
+_LOCAL_FILESYSTEMS = frozenset(
+    {"bcachefs", "btrfs", "ext2", "ext3", "ext4", "f2fs", "xfs", "zfs"}
+)
+_MOUNT_ESCAPE = re.compile(r"\\([0-7]{3})")
 GPU_UUID = re.compile(
     r"GPU-[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-"
     r"[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\Z"
@@ -44,6 +48,26 @@ class GPUConfig:
         return (self.scope, *self.planner, self.reranker)
 
 
+MODEL_ROLES = ("api", "embedding", "reranker")
+
+
+@dataclass(frozen=True)
+class ModelDigests:
+    api: str
+    embedding: str
+    reranker: str
+
+    def to_dict(self) -> dict[str, str]:
+        value = {role: getattr(self, role) for role in MODEL_ROLES}
+        if any(
+            type(digest) is not str
+            or re.fullmatch(r"[0-9a-f]{64}", digest) is None
+            for digest in value.values()
+        ):
+            raise ValueError("product_model_digests_invalid")
+        return value
+
+
 @dataclass(frozen=True)
 class ProductConfig:
     schema_version: int
@@ -54,6 +78,12 @@ class ProductConfig:
     gpus: GPUConfig
     cache_ttl_seconds: int = 0
     catalog_storage: str = "docker-volume"
+    model_digests: ModelDigests | None = None
+
+    def model_roots(self) -> dict[str, Path]:
+        return {
+            role: getattr(self, f"{role}_model_root") for role in MODEL_ROLES
+        }
 
     def to_dict(self) -> dict:
         if type(self.schema_version) is not int or self.schema_version != 2:
@@ -77,6 +107,8 @@ class ProductConfig:
             },
             "cache_ttl_seconds": self.cache_ttl_seconds,
         }
+        if self.model_digests is not None:
+            value["model_digests"] = self.model_digests.to_dict()
         return value
 
 
@@ -99,7 +131,7 @@ def _overlaps(left: Path, right: Path) -> bool:
     return left == right or left in right.parents or right in left.parents
 
 
-def _root_path(raw, *, repo_root: Path, home: Path) -> Path:
+def _root_path(raw, *, repo_root: Path, home: Path, inspect=True) -> Path:
     if type(raw) is not str or not raw or any(c in raw for c in "\x00\r\n,"):
         raise ValueError("product_path_invalid")
     path = Path(raw)
@@ -107,8 +139,47 @@ def _root_path(raw, *, repo_root: Path, home: Path) -> Path:
         raise ValueError("product_path_not_absolute")
     if path in (Path("/"), home) or _overlaps(path, repo_root):
         raise ValueError("product_path_not_dedicated")
-    _no_symlinks(path)
+    if inspect:
+        _no_symlinks(path)
     return path
+
+
+def _mounts():
+    with open(
+        "/proc/self/mountinfo", encoding="utf-8", errors="surrogateescape"
+    ) as stream:
+        for line in stream:
+            mount, filesystem = line.split(" - ", 1)
+            yield (
+                Path(
+                    _MOUNT_ESCAPE.sub(
+                        lambda match: chr(int(match[1], 8)), mount.split()[4]
+                    )
+                ),
+                filesystem.split()[0],
+            )
+
+
+def require_local_storage(path, *, error_code, single_mount=False):
+    """Check the Linux mount table without accessing the configured path."""
+    mounts = list(_mounts())
+    matching = [
+        (len(mount.parts), filesystem)
+        for mount, filesystem in mounts
+        if mount == path or mount in path.parents
+    ]
+    depth = max((depth for depth, _ in matching), default=0)
+    types = {filesystem for size, filesystem in matching if size == depth}
+    if (
+        not types
+        or not types <= _LOCAL_FILESYSTEMS
+        or (single_mount and any(path in mount.parents for mount, _ in mounts))
+    ):
+        raise ProductStorageError(error_code)
+
+
+class ProductStorageError(ValueError):
+    """A configured directory is outside supported local persistent storage."""
 
 
 def _directory(path: Path, uid: int, *, private: bool) -> None:
@@ -123,10 +194,12 @@ def _directory(path: Path, uid: int, *, private: bool) -> None:
 
 
 def _validated_roots(
-    value, *, repo_root: Path, home: Path, uid: int
+    value, *, repo_root: Path, home: Path, uid: int, inspect_models: bool
 ) -> dict[str, Path]:
     roots = {
-        name: _root_path(value[name], repo_root=repo_root, home=home)
+        name: _root_path(
+            value[name], repo_root=repo_root, home=home, inspect=False
+        )
         for name in (
             "state_root",
             "api_model_root",
@@ -134,24 +207,33 @@ def _validated_roots(
             "reranker_model_root",
         )
     }
-    for index, path in enumerate(roots.values()):
-        if any(
-            _overlaps(path, other) for other in list(roots.values())[:index]
-        ):
-            raise ValueError("product_roots_overlap")
+    _check_root_overlap(roots)
     state = roots["state_root"]
+    require_local_storage(state, error_code="product_state_storage_not_local")
+    _no_symlinks(state)
     if state.exists():
         _directory(state, uid, private=True)
     else:
         # Only the final component may be absent. No implicit broad mkdir -p.
         _directory(state.parent, uid, private=True)
-    for name in (
-        "api_model_root",
-        "embedding_model_root",
-        "reranker_model_root",
-    ):
-        _directory(roots[name], uid, private=False)
+    if inspect_models:
+        for role in MODEL_ROLES:
+            path = roots[f"{role}_model_root"]
+            if "model_digests" in value:
+                require_local_storage(
+                    path, error_code="product_model_cache_storage_not_local"
+                )
+            _no_symlinks(path)
+            _directory(path, uid, private=False)
     return roots
+
+
+def _check_root_overlap(roots):
+    for index, path in enumerate(roots.values()):
+        if any(
+            _overlaps(path, other) for other in list(roots.values())[:index]
+        ):
+            raise ValueError("product_roots_overlap")
 
 
 def _gpu(raw) -> str:
@@ -160,12 +242,24 @@ def _gpu(raw) -> str:
     return "GPU-" + raw[4:].lower()
 
 
+def _model_digests(value) -> ModelDigests | None:
+    if "model_digests" not in value:
+        return None
+    raw = value["model_digests"]
+    if type(raw) is not dict or set(raw) != set(MODEL_ROLES):
+        raise ValueError("product_model_digests_invalid")
+    digests = ModelDigests(**raw)
+    digests.to_dict()
+    return digests
+
+
 def validate_config(
     value,
     *,
     repo_root: Path = ROOT,
     home: Path | None = None,
     uid: int | None = None,
+    inspect_models: bool = True,
 ) -> ProductConfig:
     """Validate a parsed object and existing roots without changing them."""
     home = Path.home() if home is None else Path(home)
@@ -174,7 +268,7 @@ def validate_config(
     if type(value) is not dict:
         raise ValueError("product_config_fields")
     schema = value.get("schema_version")
-    if set(value) != CONFIG_KEYS:
+    if set(value) - {"model_digests"} != CONFIG_KEYS:
         raise ValueError("product_config_fields")
     if type(schema) is not int or schema != 2:
         raise ValueError("product_config_schema")
@@ -201,13 +295,20 @@ def validate_config(
     )
     if len(set(gpus.all_uuids())) != 4:
         raise ValueError("product_gpus_overlap")
-    roots = _validated_roots(value, repo_root=repo_root, home=home, uid=uid)
+    roots = _validated_roots(
+        value,
+        repo_root=repo_root,
+        home=home,
+        uid=uid,
+        inspect_models=inspect_models,
+    )
     return ProductConfig(
         schema,
         **roots,
         gpus=gpus,
         cache_ttl_seconds=ttl,
         catalog_storage=catalog_storage,
+        model_digests=_model_digests(value),
     )
 
 
@@ -217,6 +318,7 @@ def load_config(
     repo_root: Path = ROOT,
     home: Path | None = None,
     uid: int | None = None,
+    inspect_models: bool = True,
 ) -> ProductConfig:
     """Load one operator-owned 0600 regular file, rejecting links and races."""
     uid = os.geteuid() if uid is None else uid
@@ -258,7 +360,13 @@ def load_config(
         value = json.loads(raw, object_pairs_hook=_strict_object)
     except (UnicodeError, json.JSONDecodeError) as error:
         raise ValueError("product_config_json_invalid") from error
-    return validate_config(value, repo_root=repo_root, home=home, uid=uid)
+    return validate_config(
+        value,
+        repo_root=repo_root,
+        home=home,
+        uid=uid,
+        inspect_models=inspect_models,
+    )
 
 
 def validate_gpu_inventory(config: ProductConfig, inventory: str) -> None:

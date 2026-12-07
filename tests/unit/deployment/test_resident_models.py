@@ -4,6 +4,7 @@ authority.
 
 import hashlib
 from contextlib import ExitStack, suppress
+from dataclasses import replace
 import os
 from pathlib import Path
 import tempfile
@@ -11,7 +12,8 @@ import time
 import unittest
 from unittest import mock
 
-from search.operations.config import GPUConfig, ProductConfig
+from search.operations import model_cache, model_integrity
+from search.operations.config import GPUConfig, ModelDigests, ProductConfig
 from search.operations.deployment import inference
 from search.operations.shared import phase_timer, private_io
 
@@ -107,6 +109,61 @@ class ResidentModelFilesTests(unittest.TestCase):
 
     def cached(self, stamp, **options):
         return inference._resident_models(self.config, stamp, **options)
+
+    def local_generation(self):
+        cache = self.config.state_root.parent / "cache"
+        cache.mkdir(mode=0o700)
+        report = model_cache.sync_model_cache(self.config, cache)
+        generation = cache / report["generation"]
+        return replace(
+            self.config,
+            model_digests=ModelDigests(**report["model_digests"]),
+            **{
+                role + "_model_root": generation / role
+                for role in self.config.model_roots()
+            },
+        )
+
+    def test_local_start_and_seal_check_complete_inventory_without_hashing(
+        self,
+    ):
+        local = self.local_generation()
+        model = local.reranker_model_root / "model.safetensors"
+        large_inode = model.stat().st_ino
+        read = os.read
+
+        def reject_weights(fd, size):
+            if os.fstat(fd).st_ino == large_inode:
+                raise AssertionError("startup rehashed a sealed weight file")
+            return read(fd, size)
+
+        with (
+            mock.patch.object(os, "read", reject_weights),
+            self.assertRaisesRegex(
+                model_integrity.ModelIntegrityError,
+                "product_model_tree_changed",
+            ),
+            inference._verified_models(local, include_embedding=True) as (
+                _,
+                verify,
+            ),
+        ):
+            verify()
+            extra = local.embedding_model_root / "extra"
+            extra.parent.chmod(0o700)
+            self.write(extra, b"unexpected")
+            extra.parent.chmod(0o500)
+            verify()
+
+        with (
+            self.assertRaisesRegex(
+                model_integrity.ModelIntegrityError, "cache_inventory_mismatch"
+            ),
+            inference._verified_models(local, include_embedding=True),
+        ):
+            self.fail(
+                "start admitted an unexpected file in the embedding bind"
+            )
 
     def test_phase_timings_cover_verification_but_not_the_caller(self):
         clock = [0.0]

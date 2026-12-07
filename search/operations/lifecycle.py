@@ -1703,7 +1703,7 @@ def _stage_synced_locked(
 
 def _stop(config, name, action, repo_root, **options):
     source_revision = revision(repo_root)
-    with locked_state(config) as store:
+    with locked_state(config, inspect_models=False) as store:
         return _stop_locked(
             config, store, source_revision, name, action, repo_root, **options
         )
@@ -1778,7 +1778,7 @@ def stop_catalog(
     Every refusal comes before the operation receipt and changes nothing.
     """
     source_revision = revision(repo_root)
-    with locked_state(config) as store:
+    with locked_state(config, inspect_models=False) as store:
         return _stop_catalog_locked(
             config,
             store,

@@ -34,6 +34,143 @@ python3 scripts/depositarai.py --config "$product_config" doctor --deep
 `doctor` 核對主機、儲存與模型條件，`--deep` 另外讀取大型模型的 SHA256。
 回報 `blocked` 時，先修正列出的條件；它不會代為下載模型或調整主機設定。
 
+### 將模型同步到主機本機磁碟
+
+將 `state_root` 與模型快取放在本機持久儲存，例如 XFS 或 ext4。產品 admission
+會拒絕 NFS、tmpfs 與未支援的檔案系統。Catalog Ollama 使用 `state_root` 下各 slot
+的模型目錄，初次準備 slot 時從設定中的 embedding 模型來源建立該目錄。
+
+### 建立本機模型快取
+
+預先建立由操作帳號擁有的專用快取目錄，權限設為 0700。選擇與 state、repository
+及來源模型根目錄互不重疊的路徑，避開系統目錄、symlink 和巢狀掛載。預留新副本與
+舊快取的空間。從含快取命令的乾淨 checkout 執行以下命令。
+`product_config` 指向原設定，`local_model_cache` 指向快取目錄。
+
+```sh
+product_cli() {
+  config_file=$1
+  shift
+  python3 -I -S -B scripts/depositarai.py --config "$config_file" "$@"
+}
+product_cli "$product_config" sync-model-cache --destination "$local_model_cache"
+```
+
+來源的列舉、雜湊和複製共用 30 分鐘上限。若回報 `product_model_source_timeout`，
+等來源恢復後用原命令重跑。已發布的 generation 和暫存進度會保留；已完成的檔案會重用，
+未完成的檔案從已寫入的位置繼續。先前的程序若仍卡在核心的檔案系統 I/O，重跑可能回報
+`product_model_cache_busy`，請等來源恢復並讓該程序結束。若回報
+`product_model_cache_file_digest_mismatch`，先確認來源再重跑。若暫存 generation
+反覆驗證失敗，等同步程序結束後將該暫存目錄移開再試。
+
+同步核對整樹內容後，發布 `models-<digest>` 資料夾。發布的目錄權限為 0500，
+檔案為 0400；推論與 filtered embedding 的 bind 為唯讀。另存 0600 的新設定
+`local_product_config`，將 `api_model_root`、`embedding_model_root` 和
+`reranker_model_root` 指向該資料夾下對應的 `api`、`embedding` 和 `reranker`，
+並複製輸出的 `model_digests` 物件。每個 digest 涵蓋相對路徑、目錄清單和檔案內容。
+搬移時保留整份 generation（含 `manifest.json`、擁有者和權限），並同時更新三個路徑。
+啟動及封存時核對 manifest、實際掛載的完整清單、檔案大小與權限。首次部署可直接
+使用新設定依下節啟用。
+
+### 既有產品的切換與回退
+
+1. **安排停機窗口。** 網站從 `stop-gateway` 開始停止服務，直到
+   `activate-gateway` 完成。遷移或回退會讀取並驗證原模型，請把讀取時間、
+   映像準備和重新啟動算入窗口。預先完成快取同步，保留原設定、原模型與兩份
+   0600 設定檔，並在窗口內暫停其他產品操作。兩個方向均在提供本節命令且與 catalog
+   相容的乾淨 checkout 操作。
+2. **確認目前的 marker 與 slot。** 首次遷移令 `current_config="$product_config"`，
+   回退令 `current_config="$local_product_config"`。以目前設定執行
+   `product_cli "$current_config" status`，記下 routed 和 standby release。
+   下面的唯讀查詢也可在目前模型不可讀時辨識 slot。先查候選與現役紀錄，再從
+   `compose.json` 確認目錄名與專案名對應。
+
+   ```sh
+   state_root=$(jq -er '.state_root' "$current_config")
+   for record in active.json release-candidate.json inference-candidate.json; do
+     [ -f "$state_root/$record" ] || continue
+     jq -r '.release_project // .project' "$state_root/$record"
+   done
+   for plan in "$state_root"/releases/*/compose.json "$state_root"/inference/*/compose.json; do
+     [ -f "$plan" ] || continue
+     jq -er '.name | sub("^depositar-ai-"; "")' "$plan"
+   done
+   ```
+
+   將 `inference_slot` 設為要停止的推論目錄名。以下查詢逐一比對各 release 的外部
+   網路名稱與目標 slot 的 `inference`、`ranking` 網路，每行列出一個相符的 release
+   目錄名。記下全部結果，做為下一步的 `release_slot`。
+
+   ```sh
+   (
+     inference_plan="$state_root/inference/$inference_slot/compose.json"
+     networks=$(jq -ce '
+       [.networks.inference.name, .networks.ranking.name]
+       | select(all(.[]; type == "string" and length > 0))
+     ' "$inference_plan") || exit
+     for plan in "$state_root"/releases/*/compose.json; do
+       [ -f "$plan" ] || continue
+       jq -r --argjson networks "$networks" '
+         select(any(.networks[];
+           .external == true and
+           (.name as $name | $networks | index($name) != null)
+         ))
+         | input_filename | split("/") | .[-2]
+       ' "$plan" || exit
+     done
+   )
+   ```
+
+   若 state 由 backend provider 管理，交由該 provider 的操作人員安排停機和變更；
+   這套產品命令會拒絕代替 provider 遷移。遇到 `started` 收據，先看
+   `status` 的 `operations`，或在模型不可讀時私下讀取
+   `state_root/op-*.json` 的 `operation`、`source_revision`、`status`。
+   切換中斷時，用目前 marker 對應的設定和該版本 checkout，依
+   [切換中斷時](#gateway-switch-interruption)的流程恢復。`recover-runtime` 自身中斷時，用原版本
+   重跑同一命令。其他中斷收據，或模型損壞導致恢復命令無法完成時，保留收據與
+   容器，交由維護者依封存紀錄核對實際狀態後處理。等待恢復完成再繼續本流程。
+3. **用目前設定停止掛載。** 將 `release_slot` 與 `inference_slot` 設為上一步確認的
+   目錄名。對每個連著該推論 slot 的 release 執行一次 `stop-release`，最後才停止
+   推論。Gateway 已停止且紀錄已封存時可從 release 開始。停止命令從 marker 和封存的
+   slot 身分辨識目標，因此快取不存在或損壞時也可執行。保留既有 catalog slot 與
+   session store。
+
+   ```sh
+   product_cli "$current_config" stop-gateway
+   product_cli "$current_config" stop-release --release "$release_slot"
+   product_cli "$current_config" stop-inference --inference "$inference_slot"
+   ```
+
+4. **切換 marker。** 遷移使用原設定作為 `--config`，以新設定為目標。先在 product
+   lock 外核對模型，再重新核對原 marker 與收據並原子替換。原 marker、API key、
+   收據及索引均保留。可用同一命令重跑。
+
+   ```sh
+   product_cli "$product_config" migrate-model-state --target-config "$local_product_config"
+   next_config="$local_product_config"
+   ```
+
+   回退使用原設定，即使步驟 3 使用的是新設定。這一步只需要原模型可讀且內容相同。
+   若原來源逾時，marker 仍指向本機設定。等原來源恢復後重試，或用內容相同且已驗證的
+   本機 generation 恢復服務，並使用仍與 marker 相符的本機設定啟動。
+
+   ```sh
+   product_cli "$product_config" migrate-model-state --rollback
+   next_config="$product_config"
+   ```
+
+5. **用切換後的設定恢復網站。** 只有在步驟 4 成功後才依序執行。任何一步失敗時，
+   記下錯誤與已建立的 slot，先處理該步。確認啟用診斷和實際搜尋都正常後結束窗口。
+
+   ```sh
+   product_cli "$next_config" status
+   product_cli "$next_config" build-images
+   product_cli "$next_config" start-inference
+   product_cli "$next_config" start-release
+   product_cli "$next_config" prepare-gateway
+   product_cli "$next_config" activate-gateway
+   ```
+
 ## 首次啟用私有網站
 
 ```sh
@@ -269,6 +406,8 @@ $cli retire-images
 的 release 或推論服務。有中斷中的操作、切換紀錄未收尾，或建置中斷留下不完整的來源
 時，命令拒絕且不移動任何東西；錯誤碼見
 [產品 CLI 參考](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PRODUCT_LIFECYCLE.md#映像來源保留)。
+
+<a id="gateway-switch-interruption"></a>
 
 ### 切換中斷時
 

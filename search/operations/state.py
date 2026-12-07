@@ -5,6 +5,7 @@ success.
 from __future__ import annotations
 
 from contextlib import contextmanager
+from dataclasses import replace
 import fcntl
 import hashlib
 import os
@@ -13,13 +14,23 @@ import re
 import stat
 import uuid
 
-from search.operations.config import ProductConfig
+from search.operations.config import (
+    ProductConfig,
+    _model_digests,
+    require_local_storage,
+)
+from search.operations.model_integrity import (
+    ModelIntegrityError,
+    admitted_cache,
+    verify_model_digests,
+)
 from search.operations.shared import private_io
 from search.serialization import strict_json
 
 
 MAX_BYTES = 1024 * 1024
 MAX_OPERATIONS = 128
+MODEL_MIGRATION = "model-identity-migration.json"
 OPERATIONS = frozenset(
     {
         "sync",
@@ -54,6 +65,13 @@ OPERATIONS = frozenset(
 ROUTING_OPERATIONS = frozenset({"activate-gateway", "switch-gateway"})
 # The error type of an operation whose process ended without an outcome.
 INTERRUPTED = "OperationInterrupted"
+CONFIGURATION_MISMATCH = "product_state_configuration_mismatch"
+RECOVERY_REQUIRED = "product_operation_recovery_required"
+ERROR_CODES = frozenset({CONFIGURATION_MISMATCH, RECOVERY_REQUIRED})
+
+
+class ProductStateError(ValueError):
+    """A fixed product state admission diagnostic."""
 
 
 class ActivationOutcomeError(ValueError):
@@ -134,17 +152,89 @@ class StateStore:
 
 
 def _marker(config):
+    identity = _identity(config)
+    if config.model_digests is not None:
+        identity["model_digests"] = config.model_digests.to_dict()
+    return _marker_record(
+        1 if config.model_digests is None else 2,
+        hashlib.sha256(private_io.canonical(identity)).hexdigest(),
+    )
+
+
+def _marker_record(version, digest):
+    return {
+        "schema_version": version,
+        "kind": "depositar-ai-product",
+        "configuration_sha256": digest,
+    }
+
+
+def _identity(config):
     identity = config.to_dict()
-    # A freshness policy may change without relabelling GPU or storage
-    # ownership.
+    # A freshness policy does not identify GPU or storage ownership.
     identity.pop("cache_ttl_seconds")
+    if config.model_digests is not None:
+        for role in config.model_roots():
+            del identity[f"{role}_model_root"]
+        del identity["model_digests"]
+    return identity
+
+
+def _matches_marker(actual, expected):
+    return (
+        type(actual) is dict
+        and type(actual.get("schema_version")) is int
+        and actual == expected
+    )
+
+
+def _migration_record(previous, current, digests):
     return {
         "schema_version": 1,
-        "kind": "depositar-ai-product",
-        "configuration_sha256": hashlib.sha256(
-            private_io.canonical(identity)
-        ).hexdigest(),
+        "previous": previous,
+        "current": current,
+        "model_digests": digests.to_dict(),
     }
+
+
+def _check_migration_marker(marker, version):
+    digest = (
+        marker.get("configuration_sha256") if type(marker) is dict else None
+    )
+    if (
+        type(digest) is not str
+        or re.fullmatch(r"[0-9a-f]{64}", digest) is None
+        or not _matches_marker(marker, _marker_record(version, digest))
+    ):
+        raise ModelIntegrityError("product_model_migration_record_invalid")
+
+
+def _read_migration(store):
+    try:
+        record = store.read(MODEL_MIGRATION)
+    except FileNotFoundError:
+        return None
+    if (
+        type(record) is not dict
+        or set(record)
+        != {"schema_version", "previous", "current", "model_digests"}
+        or type(record.get("schema_version")) is not int
+        or record["schema_version"] != 1
+    ):
+        raise ModelIntegrityError("product_model_migration_record_invalid")
+    _check_migration_marker(record["previous"], 1)
+    _check_migration_marker(record["current"], 2)
+    return record
+
+
+def migrated_credential_binding(store, marker):
+    """Keep the original credential receipt authority through relocation."""
+    record = _read_migration(store)
+    if record is None:
+        return marker["configuration_sha256"]
+    if record["current"] != marker:
+        raise ModelIntegrityError("product_model_migration_record_invalid")
+    return record["previous"]["configuration_sha256"]
 
 
 def _receipt_active_changed(value):
@@ -262,20 +352,35 @@ def close_interrupted(store, name, value):
     store.write(name, _failed(value, INTERRUPTED), replace=True)
 
 
-def _admit_marker(store, config, *, create):
+def _admit_marker(store, config, *, create, inspect_models):
     """Verify or initialize the marker using the retained state directory."""
+    expected = _marker(config)
     try:
         marker = store.read("product.json")
     except FileNotFoundError:
         if not create or set(os.listdir(store.fd)) != {"operations.lock"}:
             raise ValueError("product_state_unmarked_nonempty") from None
-        store.write("product.json", _marker(config))
+        marker = None
     else:
-        if (
-            marker != _marker(config)
-            or type(marker.get("schema_version")) is not int
-        ):
-            raise ValueError("product_state_configuration_mismatch")
+        if not _matches_marker(marker, expected):
+            raise ProductStateError(CONFIGURATION_MISMATCH)
+    # Legacy admission uses only the configuration hash. Migration owns
+    # content verification of the original model roots.
+    if inspect_models and config.model_digests is not None:
+        _verify_admitted_models(store, config, expected)
+    if marker is None:
+        store.write("product.json", expected)
+
+
+def _verify_admitted_models(store, config, marker):
+    record = _read_migration(store)
+    if record is not None:
+        recorded_digests = _model_digests(record)
+        current = _marker(replace(config, model_digests=recorded_digests))
+        if record["current"] != marker or current != marker:
+            raise ModelIntegrityError("product_model_migration_record_invalid")
+    with admitted_cache(config):
+        pass
 
 
 def _admit_operation(store, name, *, resume_revision=None):
@@ -305,18 +410,16 @@ def _resume_prepare_query(store, name, revision):
         or value["operation"] != name
         or value["source_revision"] != revision
     ):
-        raise ValueError("product_operation_recovery_required")
+        raise ProductStateError(RECOVERY_REQUIRED)
     # The product lock proves the original process exited. Catalog recovery
     # independently validates its identity, journal and client-free runtime.
     close_interrupted(store, receipt, value)
 
 
 @contextmanager
-def locked_state(config: ProductConfig, *, create=False):
-    """Reject unmarked nonempty directories and concurrent product
-    operations.
-    """
-    root_fd = private_io.open_directory(config.state_root, create=create)
+def _locked_store(root, *, create):
+    require_local_storage(root, error_code="product_state_storage_not_local")
+    root_fd = private_io.open_directory(root, create=create)
     lock_fd = None
     try:
         try:
@@ -347,13 +450,96 @@ def locked_state(config: ProductConfig, *, create=False):
             os.stat("operations.lock", dir_fd=root_fd, follow_symlinks=False)
         ):
             raise ValueError("product_state_lock_changed")
-        store = StateStore(config.state_root, root_fd)
-        _admit_marker(store, config, create=create)
-        yield store
+        yield StateStore(root, root_fd)
     finally:
         if lock_fd is not None:
             os.close(lock_fd)
         os.close(root_fd)
+
+
+@contextmanager
+def locked_state(config: ProductConfig, *, create=False, inspect_models=True):
+    """Reject incompatible state, altered models and concurrent operations."""
+    with _locked_store(config.state_root, create=create) as store:
+        _admit_marker(
+            store, config, create=create, inspect_models=inspect_models
+        )
+        yield store
+
+
+def _migration_target(original, target):
+    if original.model_digests is not None or target.model_digests is None:
+        raise ModelIntegrityError("product_model_migration_configs_invalid")
+    before = _identity(replace(original, model_digests=target.model_digests))
+    after = _identity(target)
+    for field in before:
+        if before[field] != after[field]:
+            raise ProductStateError(CONFIGURATION_MISMATCH)
+
+
+def migrate_model_state(original, target=None):
+    """Migrate to verified content identity or restore the saved marker."""
+    if target is not None:
+        _migration_target(original, target)
+    with _locked_store(original.state_root, create=False) as store:
+        plan = _migration_plan(store, original, target)
+    saved, record, was_legacy = plan
+    digests = _model_digests(record)
+    verify_model_digests(original, digests)
+    with (
+        _migration_cache(target) as verify,
+        _locked_store(original.state_root, create=False) as store,
+    ):
+        if _migration_plan(store, original, target) != plan:
+            raise ProductStateError(CONFIGURATION_MISMATCH)
+        verify()
+        return _change_model_marker(
+            store, saved, record, was_legacy, rollback=target is None
+        )
+
+
+@contextmanager
+def _migration_cache(target):
+    if target is None:
+        yield lambda: None
+    else:
+        with admitted_cache(target, deep=True) as (_, _, _, verify):
+            yield verify
+
+
+def _migration_plan(store, original, target):
+    from search.operations.deployment.transition import enrollment
+
+    enrollment.require_unmanaged(store.root)
+    if started_receipts(store):
+        raise ProductStateError(RECOVERY_REQUIRED)
+    saved = _read_migration(store)
+    if target is None:
+        if saved is None:
+            raise ModelIntegrityError("product_model_migration_record_missing")
+        target = replace(original, model_digests=_model_digests(saved))
+    _migration_target(original, target)
+    previous, current = _marker(original), _marker(target)
+    record = _migration_record(previous, current, target.model_digests)
+    actual = store.read("product.json")
+    was_legacy = _matches_marker(actual, previous)
+    if not was_legacy and not _matches_marker(actual, current):
+        raise ProductStateError(CONFIGURATION_MISMATCH)
+    if saved != record and (saved is not None or not was_legacy):
+        raise ModelIntegrityError("product_model_migration_record_invalid")
+    return saved, record, was_legacy
+
+
+def _change_model_marker(store, saved, record, was_legacy, *, rollback):
+    if saved is None:
+        store.write(MODEL_MIGRATION, record)
+    if was_legacy != rollback:
+        store.write(
+            "product.json",
+            record["previous" if rollback else "current"],
+            replace=True,
+        )
+    return {"status": "rolled-back" if rollback else "migrated"}
 
 
 @contextmanager

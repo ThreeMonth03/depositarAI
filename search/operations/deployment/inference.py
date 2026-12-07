@@ -20,7 +20,7 @@ import tempfile
 import time
 
 from scripts import prepare_search_models, search_model_source
-from search.operations import doctor
+from search.operations import doctor, model_integrity
 from search.operations.config import ProductConfig
 from search.operations.deployment import (
     composition,
@@ -232,9 +232,7 @@ def _model_plan(config):
 
 @contextmanager
 def _verified_models(config, *, deadline=None, include_embedding=False):
-    """Deep verify fixed pin authority via retained no-follow ancestry/file
-    FDs.
-    """
+    """Verify fixed pins against sealed metadata or legacy model bytes."""
     with phase_timer.entering(
         "model_files",
         _model_files(
@@ -256,8 +254,8 @@ def _resident_models(
 
     The caller separately proves unchanged resident GPU processes, complete
     runtime ownership and fixed model/context residency. This cache cannot
-    authorize startup, reload, adoption or a different model recipe. Small
-    artifacts are still hashed; only large model-data reads are skipped.
+    authorize startup, reload, adoption or a different model recipe. For
+    legacy sources this still hashes small artifacts.
     """
     if (
         type(expected_file_identity_sha256) is not str
@@ -276,23 +274,29 @@ def _resident_models(
         yield verified
 
 
-def _model_sources(config, stack, include_embedding):
+def _model_sources(config, stack, include_embedding, cache_roots):
     """Retain original source roots and bound the complete model inventory."""
-    roots = {
-        "api": stack.enter_context(
-            search_model_source.open_source_root(config.api_model_root)
-        ),
-        "reranker": stack.enter_context(
-            search_model_source.open_source_root(config.reranker_model_root)
-        ),
-    }
+    roles = (
+        ("api", "reranker", "embedding")
+        if include_embedding
+        else ("api", "reranker")
+    )
+    roots = (
+        cache_roots
+        if cache_roots is not None
+        else {
+            role: stack.enter_context(
+                search_model_source.open_source_root(
+                    config.model_roots()[role]
+                )
+            )
+            for role in roles
+        }
+    )
     plans = _model_plan(config)
     if include_embedding:
         from search.catalog.embedding import MODEL, MODEL_DIGEST
 
-        roots["embedding"] = stack.enter_context(
-            search_model_source.open_source_root(config.embedding_model_root)
-        )
         plans["embedding"] = doctor._ollama_files(
             config.embedding_model_root, {MODEL: MODEL_DIGEST}
         )
@@ -316,6 +320,7 @@ def _verify_model_file(
     expected,
     expected_file_identity_sha256,
     check_deadline,
+    verify_bytes,
 ):
     """Pin one file to its caller-owned stack before checking its bytes."""
     check_deadline()
@@ -332,7 +337,7 @@ def _verify_model_file(
         opened
     ) != search_model_source._file_identity(named):
         raise InferenceError("inference_model_file_changed")
-    if (
+    if verify_bytes and (
         expected_file_identity_sha256 is None
         or expected["bytes"] <= RESIDENT_METADATA_BYTES
     ):
@@ -359,6 +364,36 @@ def _verify_model_file(
     return descriptor, parent, name, identity
 
 
+def _pin_model_files(stack, roots, plans, manifests, resident, check_deadline):
+    records, identities = [], []
+    for role, files in plans.items():
+        for relative, expected in sorted(files.items()):
+            if manifests is not None and manifests[role].get(relative) != [
+                expected["bytes"],
+                expected["sha256"],
+            ]:
+                raise InferenceError("inference_model_digest_changed")
+            record = _verify_model_file(
+                stack,
+                roots[role],
+                relative,
+                expected,
+                resident,
+                check_deadline,
+                manifests is None,
+            )
+            records.append(record)
+            identities.append(
+                {
+                    "role": role,
+                    "relative": relative,
+                    "expected_sha256": expected["sha256"],
+                    "file_identity": record[-1],
+                }
+            )
+    return records, identities
+
+
 @contextmanager
 def _model_files(
     config, *, deadline, include_embedding, expected_file_identity_sha256=None
@@ -373,39 +408,27 @@ def _model_files(
 
     check_deadline()
     with ExitStack() as stack:
-        roots, plans = _model_sources(config, stack, include_embedding)
-        records = []
-        identities = []
-        for role, files in plans.items():
-            root = roots[role]
-            for relative, expected in sorted(files.items()):
-                descriptor, parent, name, identity = _verify_model_file(
-                    stack,
-                    root,
-                    relative,
-                    expected,
-                    expected_file_identity_sha256,
-                    check_deadline,
-                )
-                records.append(
-                    (
-                        descriptor,
-                        parent,
-                        name,
-                        identity,
-                    )
-                )
-                identities.append(
-                    {
-                        "role": role,
-                        "relative": relative,
-                        "expected_sha256": expected["sha256"],
-                        "file_identity": identity,
-                    }
-                )
+        manifests = cache_roots = verify_cache = None
+        if config.model_digests is not None:
+            _, manifests, cache_roots, verify_cache = stack.enter_context(
+                model_integrity.admitted_cache(config)
+            )
+        roots, plans = _model_sources(
+            config, stack, include_embedding, cache_roots
+        )
+        records, identities = _pin_model_files(
+            stack,
+            roots,
+            plans,
+            manifests,
+            expected_file_identity_sha256,
+            check_deadline,
+        )
 
         def verify():
             check_deadline()
+            if verify_cache is not None:
+                verify_cache()
             for root in roots.values():
                 root.verify()
             for descriptor, parent, name, expected in records:
@@ -756,7 +779,7 @@ def start_private_inference(
 
     ``locked_state(config)`` and an outer durable operation are caller duties.
     Fresh starts require an empty exact project/network slot and globally free
-    configured GPUs. Completed reuse verifies all running IDs, model bytes,
+    configured GPUs. Completed reuse verifies running IDs, model pins,
     immutable images, resource/mount policies and host GPU PID ownership again.
     No missing image is pulled or built. There is no blind retry after a
     partial
