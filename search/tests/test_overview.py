@@ -799,6 +799,31 @@ class CheckedSentenceTests(unittest.TestCase):
                     ),
                 )
 
+    def test_file_words_do_not_ground_observation_years_in_the_same_clause(
+        self,
+    ):
+        dataset = model_input(
+            title="氣象觀測 Weather observations",
+            description="檔名標示 2024 年。Weather observations in files.",
+            coverage={"start": "2023", "end": "2024"},
+            file_years=[2023, 2024, 2025],
+        )
+        kept = sentence("氣象觀測，檔名標示 2023、2024、2025 年。", 1)
+        for text in (
+            "氣象觀測的檔案收錄 2025 年的觀測。",
+            "檔名標示 2025 年的氣象觀測。",
+            "2025 年的氣象觀測收錄在檔名標示 2025 的檔案。",
+            "氣象觀測的檔案涵蓋 2023–2025 年。",
+            "Weather observations in 2025 are recorded in files.",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(
+                    [kept],
+                    overview.checked_sentences(
+                        {"sentences": [sentence(text, 1), kept]}, [dataset]
+                    ),
+                )
+
     def test_recorded_range_can_be_reported_without_a_continuity_claim(self):
         dataset = model_input(
             title="降雨觀測",
@@ -1144,6 +1169,12 @@ class GenerateTests(unittest.TestCase):
         self.assertEqual(
             {"start": "2023", "end": "2025"}, query["datasets"][1]["coverage"]
         )
+        self.assertEqual(
+            [], query["datasets"][0]["file_years_outside_coverage"]
+        )
+        self.assertEqual(
+            [2026, 2027], query["datasets"][1]["file_years_outside_coverage"]
+        )
         sources = schema["properties"]["sentences"]["items"]["properties"]
         self.assertEqual(2, sources["sources"]["items"]["maximum"])
         # The turn already judged these datasets relevant; an empty list is
@@ -1296,6 +1327,120 @@ class GenerateTests(unittest.TestCase):
                 self.assertEqual("ok", result["status"])
                 self.assertEqual(expected, result["sentences"])
 
+    def test_weather_overview_separates_declared_coverage_from_filename(self):
+        self.bundle.documents = (document(IDS[0], title="氣象資料"),)
+        self.bundle.condition_metadata[IDS[0]] = conditions(
+            "2023-03-06", "2024-06-30", (2023, 2024, 2025, 2026)
+        )
+        grounded = sentence(
+            "氣象資料涵蓋 2023-03-06 至 2024-06-30，檔案名稱含 2025 年。", 1
+        )
+        planner = FakePlanner(
+            {
+                "sentences": [
+                    sentence("氣象資料涵蓋 2023-03-06 至 2025-06-30。", 1),
+                    sentence("氣象資料涵蓋 2025 年。", 1),
+                    grounded,
+                ]
+            }
+        )
+        payload = self.payload(
+            query="找 2025 年氣象資料", dataset_ids=[IDS[0]]
+        )
+        result = overview.generate(payload, planner, self.settings)
+        self.assertEqual([grounded], result["sentences"])
+        ((prompt, model_input, _, _),) = planner.calls
+        item = model_input["datasets"][0]
+        self.assertEqual(
+            {"start": "2023-03-06", "end": "2024-06-30"}, item["coverage"]
+        )
+        self.assertEqual([2023, 2024, 2025, 2026], item["file_years"])
+        self.assertEqual([2025, 2026], item["file_years_outside_coverage"])
+        self.assertIn("are years in file names, not observation dates", prompt)
+
+    def test_file_year_hint_compares_only_the_recorded_coverage_bound(self):
+        self.bundle.documents = (
+            document(IDS[0], title="氣象資料", notes="檔名標示年份。"),
+        )
+        payload = self.payload(query="找氣象資料", dataset_ids=[IDS[0]])
+        for start, end, year, text in (
+            (
+                None,
+                "2024-06-30",
+                2025,
+                "氣象資料截至 2024 年，檔名標示 2025。",
+            ),
+            (
+                "2024-03-06",
+                None,
+                2023,
+                "氣象資料始於 2024 年，檔名標示 2023。",
+            ),
+        ):
+            with self.subTest(start=start, end=end):
+                self.bundle.condition_metadata[IDS[0]] = conditions(
+                    start, end, (2023, 2024, 2025)
+                )
+                claim = sentence(text, 1)
+                planner = FakePlanner({"sentences": [claim]})
+                result = overview.generate(payload, planner, self.settings)
+                self.assertEqual([claim], result["sentences"])
+                item = planner.calls[0][1]["datasets"][0]
+                self.assertEqual(
+                    {"start": start, "end": end}, item["coverage"]
+                )
+                self.assertEqual([year], item["file_years_outside_coverage"])
+
+    def test_prompt_keeps_typhoon_and_tropical_depression_categories(self):
+        self.bundle.documents = (
+            document(
+                IDS[0],
+                title="風暴路徑圖",
+                notes="熱帶低氣壓與颱風的路徑。",
+            ),
+        )
+        grounded = sentence("風暴路徑圖收錄熱帶低氣壓與颱風。", 1)
+        planner = FakePlanner({"sentences": [grounded]})
+        payload = self.payload(query="找颱風路徑", dataset_ids=[IDS[0]])
+        result = overview.generate(payload, planner, self.settings)
+        self.assertEqual([grounded], result["sentences"])
+        ((prompt, model_input, _, _),) = planner.calls
+        self.assertIn("must not be counted together as typhoons", prompt)
+        self.assertEqual(
+            "熱帶低氣壓與颱風的路徑。",
+            model_input["datasets"][0]["description"],
+        )
+
+    def test_prompt_keeps_family_counts_distinct_from_family_names(self):
+        self.bundle.documents = (
+            document(
+                IDS[0],
+                title="沿海滯洪池太陽光電場鳥類監測工作",
+                notes="監測滯洪池鳥類。",
+                resource_formats=("PDF",),
+                resource_context=(
+                    {
+                        "name": "鳥類監測報告",
+                        "format": "PDF",
+                        "columns": (),
+                        "excerpt": "監測共紀錄 21科 55種。",
+                    },
+                ),
+            ),
+        )
+        grounded = sentence(
+            "沿海滯洪池太陽光電場鳥類監測工作記錄科數與種數。", 1
+        )
+        planner = FakePlanner({"sentences": [grounded]})
+        payload = self.payload(query="臺灣鳥類調查", dataset_ids=[IDS[0]])
+        result = overview.generate(payload, planner, self.settings)
+        self.assertEqual([grounded], result["sentences"])
+        ((prompt, model_input, _, _),) = planner.calls
+        self.assertIn("科數與種數 does not support 科別", prompt)
+        [resource] = model_input["datasets"][0]["resources"]
+        self.assertEqual("監測共紀錄 21科 55種。", resource["excerpt"])
+        self.assertEqual([], resource["columns"])
+
     def test_projected_roc_title_year_supports_a_filename_year(self):
         title = "民國114年氣象觀測"
         self.bundle.documents = (document(IDS[0], title=title),)
@@ -1378,6 +1523,10 @@ class GenerateTests(unittest.TestCase):
             [2007, 2008, 2023, 2024, 2025], datasets[0]["file_years"]
         )
         self.assertEqual(list(range(1990, 2002)), datasets[1]["file_years"])
+        self.assertEqual([], datasets[0]["file_years_outside_coverage"])
+        self.assertEqual(
+            list(range(1990, 2002)), datasets[1]["file_years_outside_coverage"]
+        )
         self.assertIn("file_years", overview.PROMPT)
 
     def test_injected_instructions_stay_data_and_unsafe_output_is_dropped(
