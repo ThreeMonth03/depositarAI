@@ -168,6 +168,10 @@ python3 scripts/measure_search_capacity.py \
 ```
 
 - `--origin` 必須與網站設定的 origin 相同；實際連線位址不同時另加 `--url`。
+- 公開模式的報告標示 `stage_timing: "not_measured"`（階段未量測），伺服器計時
+  只統計整輪 `total`。在核准的 BFF 容器內網或私有 loopback 閘道上加
+  `--private-diagnostics`，即可透過私有診斷 API 建立與清除 session、搜尋及取得
+  摘要，報告會標示 `stage_timing: "private_diagnostics"` 並統計回應中的各階段耗時。
 - 測試站另需 cookie 時，以環境變數 `SEARCH_LOAD_COOKIE` 提供；不接受命令列參數。
 - 私有 CA 使用 `--ca-file`；不提供關閉憑證驗證的選項，也不使用環境中的 proxy。
 - 每個情境最長 600 秒、最多 16 個 client；非預期錯誤累計達 `--max-errors`（預設 20）
