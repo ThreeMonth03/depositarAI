@@ -1,11 +1,17 @@
 """Fail-closed model volume inventory, metadata and daemon lifecycle."""
 
+from contextlib import redirect_stderr, redirect_stdout
+from dataclasses import replace
+import errno
+from io import StringIO
+import json
 import os
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from search.operations import model_integrity, model_mount, model_volume
+from search.operations import cli, model_cache, model_integrity, model_mount
+from search.operations import model_volume
 from search.operations.catalog import policy
 from search.operations.config import (
     ModelDigests,
@@ -209,13 +215,14 @@ class ModelVolumeTests(ModelFixture):
             "Subpath": "cache/models/embedding",
             "DriverConfigPresent": False,
         }
-        snapshot._check_volume_subpath(actual, gpu_spec, name)
+        expected_mount = name, "/models", "cache/models/embedding"
+        snapshot._check_volume_subpath(actual, gpu_spec, expected_mount)
         for changes in ({"Subpath": "cache/models"}, {"ReadOnly": False}):
             with self.assertRaisesRegex(
                 ValueError, "gpu_ownership_mount_inventory_mismatch"
             ):
                 snapshot._check_volume_subpath(
-                    actual, {**gpu_spec, **changes}, name
+                    actual, {**gpu_spec, **changes}, expected_mount
                 )
         policy._validate_mount_profile(
             compose,
@@ -249,3 +256,123 @@ class ModelVolumeTests(ModelFixture):
                     {"Mounts": [{**declared, **changes}]},
                     expected,
                 )
+
+
+class ModelVolumeSyncTests(ModelFixture):
+    def setUp(self):
+        super().setUp()
+        self.config_file = self.root / "config.json"
+        self.config_file.write_text(json.dumps(self.config.to_dict()))
+        self.config_file.chmod(0o600)
+        self.staging = self.cache / "staging"
+        self.published = self.cache / "published"
+        self.staging.mkdir(mode=0o700)
+        self.published.mkdir(mode=0o700)
+        self.phase = None
+        self.free = {}
+        self.copied = sum(
+            (path / "nested/model").stat().st_size
+            for path in self.config.model_roots().values()
+        )
+        self.competitor = None
+        self.contended = []
+        for name, options in {
+            "SYNC_LOCK_ROOT": {"new": self.root},
+            "_create_volume": {"return_value": {}},
+            "_inspect": {"return_value": {}},
+            "_helper": {"side_effect": self.helper},
+            "_call": {"side_effect": self.remove_volume},
+        }.items():
+            self.enterContext(patch.object(model_volume, name, **options))
+        self.enterContext(patch.object(os, "fstatvfs", self.available_space))
+
+    def available_space(self, fd):
+        return SimpleNamespace(
+            f_bavail=self.free.get(
+                self.phase, 2 * model_volume.SPACE_RESERVE_BYTES
+            ),
+            f_frsize=1,
+        )
+
+    def helper(self, mounts, args, deadline):
+        self.phase = args[0]
+        if self.competitor is not None:
+            self.assert_competitor_blocked(self.phase)
+        location = self.staging if self.phase == "stage" else self.published
+        output = StringIO()
+        with (
+            patch.object(model_volume, "PUBLISHED", location / "cache/models"),
+            patch.object(model_volume, "STAGING", self.staging / "cache"),
+            patch.object(model_volume, "SOURCES", self.root),
+            redirect_stdout(output),
+        ):
+            model_volume.main(args)
+        return model_volume._helper_result(
+            SimpleNamespace(returncode=0, stdout=output.getvalue().encode())
+        )
+
+    def remove_volume(self, args, deadline):
+        self.assertEqual(args[:2], ["volume", "rm"])
+        if self.competitor is not None:
+            self.assert_competitor_blocked("cleanup")
+
+    def run_sync_command(self):
+        out, err = StringIO(), StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            status = cli.main(
+                ["--config", str(self.config_file), "sync-model-cache"]
+            )
+        return status, json.loads(err.getvalue() if status else out.getvalue())
+
+    def assert_budget_failure(self):
+        status, report = self.run_sync_command()
+        self.assertEqual(status, 1)
+        self.assertEqual(
+            report["error_code"], "product_model_volume_insufficient_space"
+        )
+
+    def assert_checks_space_and_resumes(self, phase, folder):
+        reserve = model_volume.SPACE_RESERVE_BYTES
+        self.free[phase] = reserve + self.copied - 1
+        self.assert_budget_failure()
+        self.assertFalse(
+            list(folder.glob("cache/.models*.partial/*/nested/model"))
+        )
+
+        write = model_cache._write_remaining
+
+        def fill_disk(source_fd, target_fd, *, start, size):
+            write(source_fd, target_fd, start=start, size=min(size, start + 1))
+            raise OSError(errno.ENOSPC, "fixture disk full")
+
+        self.free[phase] += 1
+        with patch.object(model_cache, "_write_remaining", fill_disk):
+            self.assert_budget_failure()
+        (partial,) = folder.glob("cache/.models*.partial/*/nested/model")
+        self.assertEqual(partial.stat().st_size, 1)
+
+        self.free[phase] -= 1
+        status, report = self.run_sync_command()
+        self.assertEqual(status, 0, report)
+        self.assertEqual(report["status"], "published")
+
+    def test_sync_checks_space_and_resumes_staging(self):
+        self.assert_checks_space_and_resumes("stage", self.staging)
+
+    def test_sync_checks_space_and_resumes_publication(self):
+        self.assert_checks_space_and_resumes("publish", self.published)
+
+    def assert_competitor_blocked(self, phase):
+        if self.contended and self.contended[-1] == phase:
+            self.fail("another sync entered a locked phase")
+        self.contended.append(phase)
+        with self.assertRaisesRegex(ValueError, "product_model_cache_busy"):
+            model_volume.sync(self.competitor)
+
+    def test_sync_holds_one_lock_through_staging_publication_and_cleanup(self):
+        self.competitor = replace(self.config, state_root=self.root / "other")
+        status, report = self.run_sync_command()
+        self.assertEqual(status, 0, report)
+        self.assertEqual(self.contended, ["stage", "publish", "cleanup"])
+        self.competitor = None
+        self.assertEqual(model_volume.sync(self.config)["status"], "reused")

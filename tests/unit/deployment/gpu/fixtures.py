@@ -254,6 +254,8 @@ class FakeRunner:
         ):
             self.changed_inspect(row)
         row["HostConfig"]["DeviceRequests"].append(None)
+        if "VolumeMounts" in row["HostConfig"]:
+            row["HostConfig"]["VolumeMounts"].append(None)
         row["NVIDIAEnv"].append(None)
         return json.dumps(row)
 

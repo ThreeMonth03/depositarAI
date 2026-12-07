@@ -75,8 +75,11 @@ jq -e --slurpfile cache "$sync_report" '
 ```
 
 同步成功回報 `published` 或 `reused`。來源列舉、雜湊及兩段複製共用 30 分鐘。
-遇到 `product_model_source_timeout` 或 `product_model_cache_busy` 時，等來源恢復後
-重跑同步。已核對的檔案會重用，未完成的檔案從暫存位置接續。若回報
+遇到 `product_model_source_timeout` 時，等來源恢復後重跑同步。若回報
+`product_model_cache_busy`，等同一操作帳號的同步完成後再試。暫存與發布前都會依
+剩餘的待複製量檢查 Docker volume 的可用空間，並保留至少 1 GiB。遇到
+`product_model_volume_insufficient_space` 時，釋放 Docker 資料磁碟空間再重試。
+已核對的檔案會重用，未完成的檔案從暫存位置接續。若回報
 `product_model_cache_file_digest_mismatch`，先核對來源內容再重跑。
 同步不切換產品 marker。正式 volume 使用內容 digest 命名，啟動及封存時核對 label、
 manifest、檔案清單、大小、權限與封存時的檔案身分。推論、filtered embedding

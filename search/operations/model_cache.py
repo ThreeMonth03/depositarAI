@@ -165,7 +165,7 @@ def _copy_tree(src, target, manifest):
             _copy_file(src, target, relative, entry)
 
 
-def _stage_manifest(stage, roots, manifests):
+def _stage_manifest(stage, roots, manifests, *, check_space):
     name = integrity.MANIFEST
     try:
         prior = os.stat(name, dir_fd=stage.fd, follow_symlinks=False)
@@ -175,7 +175,11 @@ def _stage_manifest(stage, roots, manifests):
         _stage_info(prior, stage.uid)
         if stat.S_IMODE(prior.st_mode) == 0o400:
             # A retry may find a verified manifest and partly sealed dirs.
+            if check_space is not None:
+                check_space(stage, {})
             return
+    if check_space is not None:
+        check_space(stage, manifests)
     for role, src in roots.items():
         _copy_tree(src, _ensure_directory(stage, role), manifests[role])
     _write_manifest(stage.fd, name, prior, manifests)
@@ -217,7 +221,9 @@ def _seal_generation(path, digests):
     return identity
 
 
-def _stage_generation(cache, generation, roots, manifests, digests):
+def _stage_generation(
+    cache, generation, roots, manifests, digests, *, check_space=None
+):
     if generation in os.listdir(cache.fd):
         with integrity.verified_generation(
             cache.root / generation, digests, deep=True
@@ -235,7 +241,7 @@ def _stage_generation(cache, generation, roots, manifests, digests):
         integrity._cache_directory(
             os.fstat(stage.fd), stage.uid, {0o500, 0o700}
         )
-        _stage_manifest(stage, roots, manifests)
+        _stage_manifest(stage, roots, manifests, check_space=check_space)
     return pending, _seal_generation(cache.root / pending, digests)
 
 
@@ -259,7 +265,7 @@ def _publish(cache, generation, pending, digests, identity):
     return "published"
 
 
-def _stage(cache, config):
+def _stage(cache, config, *, check_space=None):
     with ExitStack() as stack:
         roots = {
             role: stack.enter_context(source.open_source_root(path))
@@ -279,7 +285,12 @@ def _stage(cache, config):
         digest = hashlib.sha256(private_io.canonical(value)).hexdigest()
         generation = "models-" + digest
         pending, identity = _stage_generation(
-            cache, generation, roots, manifests, digests
+            cache,
+            generation,
+            roots,
+            manifests,
+            digests,
+            check_space=check_space,
         )
     return generation, pending, value, identity
 

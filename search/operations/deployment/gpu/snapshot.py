@@ -447,8 +447,14 @@ def _containers(
             raise contract.GPUOwnershipError(
                 "gpu_ownership_mount_source_unverified"
             )
-        _container_volumes(row, volumes, observed_volumes, model_volume)
         _sealed_gpu_container(identifier, image, exposed, proofs, roles)
+        _container_volumes(
+            row,
+            volumes,
+            observed_volumes,
+            model_volume,
+            proofs.get(identifier),
+        )
         result[identifier] = row
     if not set(proofs) <= set(result):
         raise contract.GPUOwnershipError(
@@ -877,23 +883,29 @@ def _declared_binds(host, mounts, private_targets):
         )
 
 
+def _expected_model_mount(model_volume, proof):
+    if model_volume is None:
+        return None
+    if proof is None:
+        # CPU catalog and release validators independently seal their embedding
+        # containers. The GPU snapshot grants them no inference model access.
+        return model_volume, "/models", "cache/models/embedding"
+    if proof.role == "reranker":
+        return model_volume, "/model", "cache/models/reranker"
+    return model_volume, "/models", "cache/models/api"
+
+
 def _model_volume_mount(mount, spec, expected):
-    target = mount["Destination"]
     return (
         expected is not None
-        and mount["Name"] == expected
         and mount["RW"] is False
         and mount.get("Propagation") == ""
         and spec is not None
         and spec.get("ReadOnly") is True
         and spec.get("NoCopy") is True
         and spec.get("DriverConfigPresent") is False
-        and (target, spec.get("Subpath"))
-        in (
-            ("/models", "cache/models/api"),
-            ("/models", "cache/models/embedding"),
-            ("/model", "cache/models/reranker"),
-        )
+        and (mount["Name"], mount["Destination"], spec.get("Subpath"))
+        == expected
     )
 
 
@@ -923,8 +935,19 @@ def _check_volume_subpath(mount, spec, expected):
         )
 
 
-def _container_volumes(row, volumes, observed_volumes, model_volume):
+def _container_volumes(
+    row, volumes, observed_volumes, model_volume, gpu_proof
+):
     specs = _volume_specs(row)
+    expected = _expected_model_mount(model_volume, gpu_proof)
+    if (
+        gpu_proof is not None
+        and expected is not None
+        and expected[:2] not in specs
+    ):
+        raise contract.GPUOwnershipError(
+            "gpu_ownership_mount_inventory_mismatch"
+        )
     for mount in row["Mounts"]:
         if mount["Type"] != "volume":
             continue
@@ -935,7 +958,7 @@ def _container_volumes(row, volumes, observed_volumes, model_volume):
                 "gpu_ownership_volume_evidence_invalid"
             )
         _check_volume_subpath(
-            mount, specs.pop((name, mount["Destination"]), None), model_volume
+            mount, specs.pop((name, mount["Destination"]), None), expected
         )
         observed_volumes.add(name)
     if specs:

@@ -1,6 +1,8 @@
 """Publish and admit local, content-addressed Docker model volumes."""
 
 from contextlib import contextmanager
+import errno
+import fcntl
 import hashlib
 import os
 from pathlib import Path
@@ -33,6 +35,9 @@ STAGE_LABEL = "org.depositar.models.staging"
 DOCKER = ("docker", "--host", "unix:///var/run/docker.sock")
 COMMAND_FAILED = "product_model_volume_helper_failed"
 METADATA_INVALID = "product_model_volume_metadata_invalid"
+SPACE_RESERVE_BYTES = 1024**3
+SYNC_LOCK_ROOT = Path("/tmp")
+WORKER_ERROR_CODES = integrity.ERROR_CODES | model_cache.ERROR_CODES
 
 
 def _call(args, deadline):
@@ -154,9 +159,10 @@ def _helper_result(response):
         raise integrity.ModelIntegrityError(COMMAND_FAILED)
     if status["status"] == "error":
         code = status.get("code")
-        allowed = integrity.ERROR_CODES | model_cache.ERROR_CODES
         raise integrity.ModelIntegrityError(
-            code if type(code) is str and code in allowed else COMMAND_FAILED
+            code
+            if type(code) is str and code in WORKER_ERROR_CODES
+            else COMMAND_FAILED
         )
     return status
 
@@ -196,6 +202,24 @@ def _deadline():
     return time.monotonic() + integrity.SOURCE_TIMEOUT_SECONDS
 
 
+@contextmanager
+def _sync_lock():
+    # The daemon and staging names are shared across checkouts and state roots.
+    # Keep the lock inode in place so every invocation locks the same object.
+    path = SYNC_LOCK_ROOT / f"depositar-model-volume-sync-{os.geteuid()}"
+    fd = private_io.open_directory(path, create=True)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise model_cache.ModelCacheError(
+                "product_model_cache_busy"
+            ) from None
+        yield
+    finally:
+        os.close(fd)
+
+
 def sync(config):
     """Stage and verify source content before allocating a published name."""
     if config.model_volume is not None:
@@ -211,6 +235,11 @@ def sync(config):
     roots = integrity.source_root_identities(
         config, timeout=deadline - time.monotonic()
     )
+    with _sync_lock():
+        return _sync(config, paths, staging, roots, deadline)
+
+
+def _sync(config, paths, staging, roots, deadline):
     _create_volume(staging, deadline, staging=True)
     measured = _helper(
         [
@@ -235,8 +264,6 @@ def sync(config):
     )
     if _inspect(name, deadline) != metadata:
         raise integrity.ModelIntegrityError(METADATA_INVALID)
-    # A concurrent sync may still be using the staging volume. Docker
-    # refuses removal while it has container references.
     _call(["volume", "rm", staging], deadline)
     return {
         "status": result["status"],
@@ -299,6 +326,32 @@ def _writable_cache():
         yield cache
 
 
+def _remaining_bytes(stage, relative, size):
+    try:
+        parent, name = stage.relative_parent(relative, private=True)
+        prior = os.stat(name, dir_fd=parent, follow_symlinks=False)
+    except FileNotFoundError:
+        return size
+    model_cache._stage_info(prior, stage.uid)
+    if stat.S_IMODE(prior.st_mode) == 0o400:
+        return 0
+    return size - prior.st_size if prior.st_size <= size else size
+
+
+def _check_space(stage, manifests):
+    remaining = sum(
+        _remaining_bytes(stage, f"{role}/{relative}", entry[0])
+        for role, manifest in manifests.items()
+        for relative, entry in manifest.items()
+        if entry is not None
+    )
+    space = os.fstatvfs(stage.fd)
+    if space.f_bavail * space.f_frsize < remaining + SPACE_RESERVE_BYTES:
+        raise integrity.ModelIntegrityError(
+            integrity.VOLUME_INSUFFICIENT_SPACE
+        )
+
+
 def _stage(expected_roots):
     paths = {role: SOURCES / role for role in MODEL_ROLES}
     actual = {}
@@ -310,7 +363,7 @@ def _stage(expected_roots):
     source = SimpleNamespace(model_roots=lambda: paths, model_digests=None)
     with _writable_cache() as cache:
         generation, pending, value, identity = model_cache._stage(
-            cache, source
+            cache, source, check_space=_check_space
         )
         model_cache._publish(
             cache, generation, pending, ModelDigests(**value), identity
@@ -330,7 +383,12 @@ def _publish(digests):
         _writable_cache() as cache,
     ):
         pending, identity = model_cache._stage_generation(
-            cache, PUBLISHED.name, roots, manifests, digests
+            cache,
+            PUBLISHED.name,
+            roots,
+            manifests,
+            digests,
+            check_space=_check_space,
         )
         if pending is not None:
             _record_seal(cache.fd, cache.root / pending, digests)
@@ -457,16 +515,21 @@ def _worker(args):
     return _admit(action, digests)
 
 
-if __name__ == "__main__":
+def main(args):
     try:
-        result = _worker(sys.argv[1:])
+        result = _worker(args)
     except (OSError, ValueError) as error:
         code = error.args[0] if len(error.args) == 1 else None
-        allowed = integrity.ERROR_CODES | model_cache.ERROR_CODES
+        if isinstance(error, OSError) and error.errno == errno.ENOSPC:
+            code = integrity.VOLUME_INSUFFICIENT_SPACE
         result = {
             "status": "error",
             "code": code
-            if type(code) is str and code in allowed
+            if type(code) is str and code in WORKER_ERROR_CODES
             else COMMAND_FAILED,
         }
     print(private_io.canonical(result).decode())
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

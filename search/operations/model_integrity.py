@@ -24,9 +24,11 @@ MAX_MANIFEST_BYTES = 8 * 1024 * 1024
 SOURCE_TIMEOUT_SECONDS = 1800
 _WORKER_BYTES = 4096
 SOURCE_TIMEOUT = "product_model_source_timeout"
+VOLUME_INSUFFICIENT_SPACE = "product_model_volume_insufficient_space"
 ERROR_CODES = frozenset(
     {
         SOURCE_TIMEOUT,
+        VOLUME_INSUFFICIENT_SPACE,
         "product_model_digest_mismatch",
         "product_model_tree_changed",
         "product_model_tree_unreadable",

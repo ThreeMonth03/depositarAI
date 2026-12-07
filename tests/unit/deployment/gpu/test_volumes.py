@@ -6,6 +6,7 @@ from dataclasses import replace
 import json
 import unittest
 from unittest import mock
+from search.operations.config import ModelDigests, model_volume_name
 from search.operations.deployment.gpu import contract as gpu_contract
 from search.operations.deployment.gpu import snapshot as gpu_snapshot
 from search.operations.deployment.gpu import collect as gpu_collect
@@ -14,7 +15,9 @@ from tests.unit.deployment.gpu.fixtures import (
     GPUS,
     INVENTORY,
     LocalVolumeRunner,
+    SCOPE,
     local_volume_proof,
+    scope_container,
     volume_container,
 )
 
@@ -44,6 +47,36 @@ class LocalVolumeOwnershipTests(unittest.TestCase):
             self.validate([row], (local_volume_proof(),))["status"], "ok"
         )
         self.assertEqual(gpu_snapshot._container(row)[3], ())
+
+    def test_gpu_snapshot_binds_the_model_subpath_to_the_sealed_role(self):
+        digests = ModelDigests(*(["0" * 64] * 3))
+        name = model_volume_name(digests)
+        config = replace(CONFIG, model_volume=name, model_digests=digests)
+        row = scope_container()
+        row["Mounts"] = volume_container(local_volume_proof(name))["Mounts"]
+        row["Mounts"][0].update(Destination="/models", RW=False)
+        declaration = {
+            "Source": name,
+            "Target": "/models",
+            "ReadOnly": True,
+            "NoCopy": True,
+            "Subpath": "cache/models/api",
+            "DriverConfigPresent": False,
+        }
+        row["HostConfig"].update(MountSpecsCount=1, VolumeMounts=[declaration])
+
+        def verify():
+            runner = LocalVolumeRunner([row])
+            runner.pids[SCOPE.container_id] = "PID\n101\n"
+            return gpu_collect.run_gpu_ownership(
+                config, allowed=(SCOPE,), runner=runner
+            )
+
+        self.assertEqual(verify()["code"], "gpu_ownership_verified")
+        declaration["Subpath"] = "cache/models/embedding"
+        self.assertEqual(
+            verify()["code"], "gpu_ownership_mount_inventory_mismatch"
+        )
 
     def test_shared_local_volume_is_deduplicated_and_host_binds_match_name(
         self,
