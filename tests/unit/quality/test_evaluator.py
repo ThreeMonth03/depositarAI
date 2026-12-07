@@ -4,11 +4,15 @@ import copy
 import json
 from pathlib import Path
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from search.quality import contract, evaluator
 from search.api.conversation.calendar import calendar_text
 from search.tests.fixtures import formats, IDS, condition_document
+from search.reranker.contract import PASSAGE_VERSION, passage, text_sha256
+from search.tests.fixtures import result
+
 from tests.unit.quality.fixtures import capture, non_search, plan_for, turn
 
 
@@ -418,7 +422,7 @@ class QualityBoundaryTests(unittest.TestCase):
         )
         self.assertIsNone(state)
 
-    def test_missing_turns_stay_failed_with_unknown_evidence(self):
+    def test_missing_turns_are_incomplete_with_unknown_evidence(self):
         expected = {"start": "2024", "end": "2024"}
         source = condition_document(None, None, formats=["CSV", "PDF"])
         value = capture(
@@ -435,7 +439,7 @@ class QualityBoundaryTests(unittest.TestCase):
         plan = plan_for(value)
         del value["cases"][0]["turns"][2:]
         report = evaluator.evaluate(value, plan)
-        self.assertEqual(report["status"], "failed")
+        self.assertEqual(report["status"], "incomplete")
         self.assertEqual(
             report["summary"],
             {
@@ -443,7 +447,8 @@ class QualityBoundaryTests(unittest.TestCase):
                 "turn_count": 4,
                 "captured_turn_count": 2,
                 "passed_turn_count": 2,
-                "failed_turn_count": 2,
+                "failed_turn_count": 0,
+                "unmeasured_turn_count": 2,
             },
         )
         rows = report["cases"][0]["turns"]
@@ -811,7 +816,7 @@ class QualityPlanTests(unittest.TestCase):
         planned["cases"].append(another)
         plan = plan_for(planned)
         result = evaluator.evaluate({"schema_version": 1, "cases": []}, plan)
-        self.assertEqual("failed", result["status"])
+        self.assertEqual("incomplete", result["status"])
         self.assertEqual(
             ["climate", "separate-session"],
             [row["id"] for row in result["cases"]],
@@ -823,14 +828,14 @@ class QualityPlanTests(unittest.TestCase):
         )
         self.assertEqual(contract.plan_digest(plan), result["plan_sha256"])
 
-    def test_missing_last_turn_is_a_failed_planned_turn_not_a_smaller_success(
+    def test_missing_last_turn_keeps_the_plan_and_marks_it_incomplete(
         self,
     ):
         value = capture(turn(None), turn(None, version=2, retain_topic=True))
         plan = plan_for(value)
         value["cases"][0]["turns"].pop()
         result = evaluator.evaluate(value, plan)
-        self.assertEqual("failed", result["status"])
+        self.assertEqual("incomplete", result["status"])
         self.assertEqual([], result["cases"][0]["turns"][0]["issues"])
         self.assertEqual(
             ["turn_not_captured"], result["cases"][0]["turns"][1]["issues"]
@@ -843,7 +848,7 @@ class QualityPlanTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             evaluator.evaluate(value)
         result = evaluator.evaluate(value, plan)
-        self.assertEqual("failed", result["status"])
+        self.assertEqual("incomplete", result["status"])
         self.assertEqual(
             ["turn_not_captured"], result["cases"][0]["turns"][0]["issues"]
         )
@@ -989,9 +994,216 @@ class QualityPlanTests(unittest.TestCase):
         )
         self.assertRegex(contract.plan_digest(plan), r"^[0-9a-f]{64}$")
         self.assertEqual(
-            "39c929e8defe75d960d3f04b92584f95976d2e13c6a07f07a6c6053ec1d1b734",
+            "50cca15adea8a1e9937e1b966e4b965a06daee3cbdb2f4744a5bf878877bab50",
             contract.plan_digest(plan),
         )
+
+
+class RelevanceQualityTests(unittest.TestCase):
+    def setUp(self):
+        path = (
+            Path(__file__).resolve().parents[2]
+            / "fixtures/search-quality.json"
+        )
+        self.cases = {
+            case["id"]: case["turns"][0]
+            for case in json.loads(path.read_text())["cases"]
+            if "relevance_case" in case["turns"][0]["expected"]
+        }
+
+        self.bundle = SimpleNamespace(
+            bundle_id="1" * 64,
+            manifest_sha256="b" * 64,
+            documents=[dict(result(1, 1.0), dataset_id=key) for key in IDS],
+        )
+
+    def assessed_turn(self, case_id, verdicts, relevant_count, *, ids=None):
+        planned = self.cases[case_id]
+        expected = planned["expected"]
+        formats = expected["formats"]
+        metadata = condition_document(
+            "2020", "2025", formats=formats["include"] if formats else ["PDF"]
+        )
+        value = turn(expected["time"], formats=formats, source=metadata)
+        value.update(copy.deepcopy(planned))
+        search = value["response"]["result"]["search"]
+        card = search["cards"][0]
+        source = value["source_metadata"][card["dataset_id"]]
+        ids = IDS[: len(verdicts)] if ids is None else ids
+        search.update(
+            cards=[
+                dict(card, dataset_id=key, rank=i)
+                for i, key in enumerate(ids, 1)
+            ],
+            candidate_count=len(ids),
+            relevant_count=relevant_count,
+            rerank_replay={
+                "bundle_id": self.bundle.bundle_id,
+                "catalog_manifest_sha256": self.bundle.manifest_sha256,
+                "model_id": "example/reranker",
+                "model_revision": "c" * 40,
+                "passage_version": PASSAGE_VERSION,
+                "queries": [
+                    {
+                        "text": "fixture query",
+                        "sha256": text_sha256("fixture query"),
+                    }
+                ],
+                "inputs": [
+                    {
+                        "dataset_id": key,
+                        "query_index": 0,
+                        "passage_sha256": text_sha256(passage(result(1, 1.0))),
+                    }
+                    for key in ids
+                ],
+            },
+        )
+        search["condition_counts"][card["condition_status"]] = len(ids)
+        value["source_metadata"] = dict.fromkeys(ids, source)
+        value["relevance_review"] = {
+            "catalog_manifest_sha256": search["catalog_manifest_sha256"],
+            "judgments": dict(zip(ids, verdicts, strict=True)),
+        }
+        return value, search
+
+    def evaluate_turn(self, value):
+        captured = capture(value)
+        report = evaluator.evaluate(
+            captured, plan_for(captured), bundle=self.bundle
+        )
+        return report, report["cases"][0]["turns"][0]
+
+    def test_plan_covers_the_six_research_scenarios(self):
+        self.assertEqual(
+            set(self.cases),
+            {
+                "air-quality-english-pm25",
+                "water-quality-photo-evidence",
+                "tainan-historical-map-coverage",
+                "land-use-shp-zoning",
+                "river-quality-csv-confirmed",
+                "forest-survey-pdf-top-five",
+            },
+        )
+
+    def test_river_label_errors_even_when_both_cards_match_conditions(self):
+        value, _ = self.assessed_turn(
+            "river-quality-csv-confirmed", ["irrelevant", "relevant"], 1
+        )
+        report, row = self.evaluate_turn(value)
+        scored = row["relevance"]
+        self.assertEqual("failed", report["status"])
+        self.assertEqual(["relevance_label_mismatch"], row["issues"])
+        self.assertEqual(
+            (1, 1),
+            (scored["false_negative_count"], scored["false_positive_count"]),
+        )
+        self.assertEqual(2, scored["condition_counts"]["match"])
+        self.assertEqual(1, scored["top5"]["relevant_hit_count"])
+
+    def test_tainan_and_two_location_cards_get_credit_before_the_cutoff(self):
+        value, _ = self.assessed_turn(
+            "tainan-historical-map-coverage",
+            [
+                "relevant",
+                "irrelevant",
+                "relevant",
+                "irrelevant",
+                "irrelevant",
+                "relevant",
+            ],
+            3,
+        )
+        _, row = self.evaluate_turn(value)
+        scored = row["relevance"]
+        self.assertEqual(1, scored["false_positive_count"])
+        self.assertEqual(1, scored["false_negative_count"])
+        self.assertEqual(2, scored["top5"]["relevant_hit_count"])
+        self.assertEqual(6, scored["condition_counts"]["not_checked"])
+
+    def test_photo_with_insufficient_evidence_is_counted_separately(self):
+        value, _ = self.assessed_turn(
+            "water-quality-photo-evidence", ["relevant", "undetermined"], 2
+        )
+        report, row = self.evaluate_turn(value)
+        self.assertEqual("passed", report["status"])
+        scored = row["relevance"]
+        self.assertEqual(0, scored["false_positive_count"])
+        self.assertEqual(1, scored["undetermined_count"])
+        self.assertEqual(1, scored["top5"]["judged_count"])
+
+    def test_forest_first_card_and_top_five_regression_fails_acceptance(self):
+        case = "forest-survey-pdf-top-five"
+        judgments = dict(zip(IDS, ["relevant"] + ["irrelevant"] * 6))
+        before, after = IDS[:6], IDS[1:7]
+        value, _ = self.assessed_turn(case, [judgments[k] for k in before], 1)
+        baseline, first = self.evaluate_turn(value)
+        self.assertEqual("passed", baseline["status"])
+        value, _ = self.assessed_turn(
+            case, [judgments[k] for k in after], 0, ids=after
+        )
+        degraded, last = self.evaluate_turn(value)
+        self.assertEqual(
+            ("relevant", 1),
+            (
+                first["relevance"]["top5"]["first_verdict"],
+                first["relevance"]["top5"]["relevant_hit_count"],
+            ),
+        )
+        self.assertEqual(
+            ("irrelevant", 0),
+            (
+                last["relevance"]["top5"]["first_verdict"],
+                last["relevance"]["top5"]["relevant_hit_count"],
+            ),
+        )
+        self.assertEqual("failed", degraded["status"])
+        self.assertIn("relevance_first_card_mismatch", last["issues"])
+        self.assertIn("relevance_top_five_below_minimum", last["issues"])
+
+    def test_missing_or_mismatched_replay_cannot_pass(self):
+        for field in (
+            "model_id",
+            "model_revision",
+            "inputs",
+            "query",
+            "wrong_card",
+        ):
+            with self.subTest(field=field):
+                value, search = self.assessed_turn(
+                    "air-quality-english-pm25", ["relevant"], 1
+                )
+                replay = search["rerank_replay"]
+                if field == "wrong_card":
+                    replay["inputs"][0]["dataset_id"] = IDS[1]
+                elif field == "query":
+                    del replay["queries"][0]["text"]
+                else:
+                    del replay[field]
+                report, row = self.evaluate_turn(value)
+                self.assertEqual("incomplete", report["status"])
+                self.assertEqual("incomplete", report["topical_relevance"])
+                self.assertEqual(1, report["summary"]["unmeasured_turn_count"])
+                self.assertEqual(
+                    ["reranker_replay_not_measured"], row["issues"]
+                )
+                self.assertEqual(
+                    "not_measured",
+                    row["relevance"]["reranker_replay"]["status"],
+                )
+                self.assertEqual(
+                    1, row["relevance"]["top5"]["relevant_hit_count"]
+                )
+
+    def test_review_from_a_different_catalog_does_not_grade_the_cards(self):
+        value, _ = self.assessed_turn("land-use-shp-zoning", ["relevant"], 1)
+        value["relevance_review"]["catalog_manifest_sha256"] = "d" * 64
+        report, row = self.evaluate_turn(value)
+        self.assertEqual("incomplete", report["status"])
+        self.assertIn("relevance_review_incomplete", row["issues"])
+        self.assertEqual(1, row["relevance"]["unreviewed_count"])
+        self.assertIsNone(row["relevance"]["false_positive_count"])
 
 
 if __name__ == "__main__":

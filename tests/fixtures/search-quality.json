@@ -478,6 +478,193 @@
           }
         }
       ]
+    },
+    {
+      "id": "air-quality-english-pm25",
+      "turns": [
+        {
+          "query": "找 2021 年的空氣品質資料",
+          "expected": {
+            "time": {
+              "start": "2021",
+              "end": "2021"
+            },
+            "formats": null,
+            "retain_topic": false,
+            "relevance_case": {
+              "category": "air-quality-english-pm25",
+              "examples": [
+                {
+                  "verdict": "relevant",
+                  "evidence": "英文 PM2.5 監測資料提供空氣品質觀測，並有涵蓋 2021 年的證據。"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "water-quality-photo-evidence",
+      "turns": [
+        {
+          "query": "找 2020 到 2025 年的水質資料",
+          "expected": {
+            "time": {
+              "start": "2020",
+              "end": "2025"
+            },
+            "formats": null,
+            "retain_topic": false,
+            "relevance_case": {
+              "category": "water-quality-photo-evidence",
+              "examples": [
+                {
+                  "verdict": "relevant",
+                  "evidence": "水質監測資料有可查的採樣或量測內容。"
+                },
+                {
+                  "verdict": "undetermined",
+                  "evidence": "只有 HEIC 照片且沒有描述，現有內容無法判斷是否涵蓋水質觀測。"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "tainan-historical-map-coverage",
+      "turns": [
+        {
+          "query": "找台南的歷史地圖",
+          "expected": {
+            "time": null,
+            "formats": null,
+            "retain_topic": false,
+            "relevance_case": {
+              "category": "tainan-historical-map-coverage",
+              "examples": [
+                {
+                  "verdict": "relevant",
+                  "evidence": "歷史地圖的圖層明確涵蓋台南。"
+                },
+                {
+                  "verdict": "irrelevant",
+                  "evidence": "歷史圖層只涵蓋花蓮，與查詢地名明確矛盾。"
+                },
+                {
+                  "verdict": "relevant",
+                  "evidence": "歷史圖層同時涵蓋台南及花蓮，且符合歷史地圖主題。"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "land-use-shp-zoning",
+      "turns": [
+        {
+          "query": "找土地利用的 SHP 檔",
+          "expected": {
+            "time": null,
+            "formats": {
+              "mode": "any",
+              "include": [
+                "SHP"
+              ],
+              "exclude": []
+            },
+            "retain_topic": false,
+            "relevance_case": {
+              "category": "land-use-shp-zoning",
+              "examples": [
+                {
+                  "verdict": "relevant",
+                  "evidence": "台江國家公園的分區圖包含土地利用分區，且提供 SHP。"
+                },
+                {
+                  "verdict": "irrelevant",
+                  "evidence": "只有無關主題的空間圖層，雖然也提供 SHP。"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "river-quality-csv-confirmed",
+      "turns": [
+        {
+          "query": "找 2022 年的河川水質, 只要 CSV",
+          "expected": {
+            "time": {
+              "start": "2022",
+              "end": "2022"
+            },
+            "formats": {
+              "mode": "any",
+              "include": [
+                "CSV"
+              ],
+              "exclude": []
+            },
+            "retain_topic": false,
+            "relevance_case": {
+              "category": "river-quality-csv-confirmed",
+              "examples": [
+                {
+                  "verdict": "relevant",
+                  "evidence": "河川採樣資料有水質量測，時間與 CSV 都有證據。"
+                },
+                {
+                  "verdict": "irrelevant",
+                  "evidence": "同年同格式的排水工程行政表，內容沒有河川水質量測。"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "forest-survey-pdf-top-five",
+      "turns": [
+        {
+          "query": "找森林資源調查的 PDF 報告",
+          "expected": {
+            "time": null,
+            "formats": {
+              "mode": "any",
+              "include": [
+                "PDF"
+              ],
+              "exclude": []
+            },
+            "retain_topic": false,
+            "relevance_case": {
+              "category": "forest-survey-pdf-top-five",
+              "top_five": {
+                "first_verdict": "relevant",
+                "minimum_hits": 1
+              },
+              "examples": [
+                {
+                  "verdict": "relevant",
+                  "evidence": "報告記錄森林資源調查的方法或調查結果。"
+                },
+                {
+                  "verdict": "irrelevant",
+                  "evidence": "PDF 只談森林行政工作，內容與資源調查無關。"
+                }
+              ]
+            }
+          }
+        }
+      ]
     }
   ]
 }

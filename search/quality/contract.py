@@ -4,6 +4,7 @@ their unchanged query/expectation data.
 
 import hashlib
 import json
+import re
 
 from search.api.retrieval.metadata import bounded_text
 from search.planning.contract import checked_query
@@ -23,6 +24,7 @@ OUTCOMES = {
     },
     "rejected": {"off_topic", "unsafe"},
 }
+RELEVANCE_VERDICTS = {"relevant", "irrelevant", "undetermined"}
 
 
 def conditions(value):
@@ -80,6 +82,65 @@ def normalized(value):
     return result
 
 
+def _relevance_case(value, status):
+    if value is None:
+        return
+    if (
+        status != "ok"
+        or type(value) is not dict
+        or set(value) - {"top_five"} != {"category", "examples"}
+        or type(value["category"]) is not str
+        or not re.fullmatch(r"[a-z][a-z0-9-]{0,63}", value["category"])
+        or type(value["examples"]) is not list
+        or not 1 <= len(value["examples"]) <= 8
+    ):
+        raise ValueError("invalid relevance case")
+    if "top_five" in value:
+        _validate_top_five(value["top_five"])
+    for example in value["examples"]:
+        if (
+            type(example) is not dict
+            or set(example) != {"verdict", "evidence"}
+            or type(example["verdict"]) is not str
+            or example["verdict"] not in RELEVANCE_VERDICTS
+        ):
+            raise ValueError("invalid relevance example")
+        checked_query(example["evidence"])
+
+
+def _validate_top_five(value):
+    if (
+        type(value) is not dict
+        or set(value) != {"first_verdict", "minimum_hits"}
+        or value["first_verdict"] != "relevant"
+        or type(value["minimum_hits"]) is not int
+        or not 1 <= value["minimum_hits"] <= 5
+    ):
+        raise ValueError("invalid top-five expectation")
+
+
+def _relevance_review(value):
+    if value is None:
+        return
+    if (
+        type(value) is not dict
+        or set(value) != {"catalog_manifest_sha256", "judgments"}
+        or type(value["catalog_manifest_sha256"]) is not str
+        or not re.fullmatch(r"[0-9a-f]{64}", value["catalog_manifest_sha256"])
+        or type(value["judgments"]) is not dict
+        or len(value["judgments"]) > 20
+    ):
+        raise ValueError("invalid relevance review")
+    for dataset_id, verdict in value["judgments"].items():
+        if (
+            not bounded_text(dataset_id, 128)
+            or not dataset_id
+            or type(verdict) is not str
+            or verdict not in RELEVANCE_VERDICTS
+        ):
+            raise ValueError("invalid relevance judgment")
+
+
 def validate_cases(value, *, captured=False, allow_empty=False):
     """Validate the shared ordered case
     contract before inspecting any reply.
@@ -108,18 +169,26 @@ def validate_cases(value, *, captured=False, allow_empty=False):
         seen.add(case["id"])
         for number, turn in enumerate(case["turns"], 1):
             fields = {"query", "expected"}
+            optional_fields = set()
             if captured:
                 fields |= {"response", "source_metadata"}
+                optional_fields.add("relevance_review")
             if (
                 type(turn) is not dict
-                or set(turn) != fields
+                or not fields <= set(turn) <= fields | optional_fields
                 or type(turn["expected"]) is not dict
             ):
                 raise ValueError("invalid turn")
             checked_query(turn["query"])
             expected = turn["expected"]
             required = {"time", "formats", "retain_topic"}
-            optional = {"extensions", "status", "reason", "topic_changed"}
+            optional = {
+                "extensions",
+                "status",
+                "reason",
+                "topic_changed",
+                "relevance_case",
+            }
             if (
                 not required <= set(expected) <= required | optional
                 or type(expected["retain_topic"]) is not bool
@@ -141,6 +210,8 @@ def validate_cases(value, *, captured=False, allow_empty=False):
             ):
                 raise ValueError("invalid outcome")
             conditions(expected)
+            _relevance_case(expected.get("relevance_case"), status)
+            _relevance_review(turn.get("relevance_review"))
             if captured and (
                 type(turn["response"]) is not dict
                 or type(turn["source_metadata"]) is not dict

@@ -11,8 +11,9 @@ metadata 或排序程式前，保存同一組查詢的可重跑基準。
 ## 固定查詢集
 
 [search-quality.json](../../tests/fixtures/search-quality.json) 是可重複使用的案例計畫，
-只有查詢及預期行為，沒有模型回應或人工相關性分數。涵蓋多輪年份／格式覆寫、
-獨立清除條件、明確換主題、單側日期、民國紀年、無效日期、澄清及拒絕後繼續搜尋。
+包含查詢、預期行為與相關性判讀例子。涵蓋多輪年份／格式覆寫、獨立清除條件、
+明確換主題、單側日期、民國紀年、無效日期、澄清及拒絕後繼續搜尋，另有六類
+固定相關性案例。模型回應與實際卡片的判讀保存在 Git 外。
 
 先檢查計畫，再將同一份計畫與實機擷取結果一起核對：
 
@@ -76,8 +77,10 @@ digest；詳細報告含 case、卡片與來源身分，寫入指定的 `0600` �
 
 `evidence_missing_turn_count` 計算缺少可信證據的輪數，
 `quality_failed_turn_count` 只計算可信回應的斷言失敗，避免把執行失敗歸因於模型。
-報告狀態為 `passed`／`failed`／`incomplete`；退出碼分別為 `0`／`1`／`1`，
-拒絕輸入為 `2`。沒有提供的批次可以留缺；已提供的批次則必須帶齊固定三個檔案。
+單次報告與批次摘要都用 `summary.unmeasured_turn_count` 計算缺量測證據的輪數，
+另於 `relevance_summary.evidence_missing_turn_count` 列出相關性缺證據的輪數。
+全數通過時為 `passed`，有斷言失敗時為 `failed`，只有缺證據時為 `incomplete`。
+退出碼依序為 `0`、`1`、`1`，拒絕輸入為 `2`。沒有提供的批次可以留缺；已提供的批次則必須帶齊固定三個檔案。
 
 ## 準備輸入
 
@@ -101,6 +104,7 @@ digest；詳細報告含 case、卡片與來源身分，寫入指定的 `0600` �
 | `status` | 預設 `ok`；另可指定 `clarification_required` 或 `rejected`。 |
 | `reason` | 預設 `none`，核對回應原因。澄清／拒絕必填，且必須是該狀態的產品原因，例如 `ambiguous_time`／`off_topic`。 |
 | `topic_changed` | 預設 `false`；明確新搜尋可設為 `true`，要求主題異於上一個已提交主題，不能與 `retain_topic` 同時使用。 |
+| `relevance_case` | 成功搜尋可指定相關性類別，以及附判讀理由和 `verdict` 的例子。啟用本輪的相關性計分和重播證據檢查。 |
 
 不存在的日期使用 `invalid_date`，短年份未標示紀年使用 `ambiguous_era`，起訖時間
 寫反使用 `reversed_time`，時間條件不夠明確使用 `ambiguous_time`。這些澄清原因分別
@@ -137,9 +141,8 @@ revision 與 manifest，避免把不同部署或快照混成同一個對話基�
 - 資訊可用性：`unknown_condition_fraction` 是最終卡片的 unknown 比例。
   缺少日期不是 outside，也不會自動算成正確性錯誤。完整的 2020～2025 年資料
   與 2024 年依既有重疊契約相符；建立／更新日期不能代替資料涵蓋期間。
-- 排序：保留最終 ID、標題、涵蓋期間與順序，供人工判讀主題相關性。
-  沒有相關性標註時，`topical_relevance` 固定為 `not_evaluated`，不宣稱 precision、
-  recall 或 nDCG，也不能以 unknown 較少就斷言搜尋較好。
+- 排序：保留最終 ID、標題、涵蓋期間與順序，供人工判讀主題相關性。一般條件題組的
+  `topical_relevance` 為 `not_evaluated`；指定相關性類別的題組依下節計分。
 
 `candidate_count` 與 `condition_counts` 描述重排前的候選池，不是畫面的 top-k。
 工具檢查候選計數的內部一致性，不能只從回傳卡片獨立驗證整個候選池。
@@ -147,17 +150,63 @@ revision 與 manifest，避免把不同部署或快照混成同一個對話基�
 有 unknown 時，回應也必須保留資訊不足的 warning。候選為零時可以沒有卡片，
 候選為正數卻回傳零張卡片則不符合目前 top-k 契約。
 
-測試紀錄只保存最終 top-k 卡片的 reranker 分數；完整 branch 候選、RRF 候選
-順序／分數與 reranker 對全部候選的排序列為 `unavailable_trace`。不是每張卡片都有
-分數時（例如批次讀取的網站回覆、第 2 版紀錄或未套用 reranker），報告另列
-`reranker_scores`。只有最終
-top-k，無法證明 RRF 加 reranker 比 RRF 單獨更好，也無法回推未召回資料。要做這類比較，須另保存同一份候選與完整比較條件。
+測試紀錄保存最終 top-k 卡片的 reranker 分數。完整 branch 候選、RRF 候選
+順序／分數與 reranker 對全部候選的排序列為 `unavailable_trace`。回應缺卡片分數時，
+報告也列出 `reranker_scores`。比較 RRF 和加上 reranker 後的完整排序時，須另外保存
+同一份候選與比較條件。
 
-相關性標註另外保存於 Git 外，依 `plan_sha256 + case ID + turn + catalog manifest`
-識別問題，以 `dataset_id` 識別候選。人工檢查來源後記錄相關／部分相關／不相關、
-判斷理由及是否完成 review；模型產生的候選標籤與程式 fixture 不能直接當成 gold。
-不同方法的候選先合併成去重判讀池，未標註資料維持未標註；不要直接視為不相關，
-也不要只標註其中一個方法的第一名。現有工具保留排序供判讀，尚不計算相關性指標。
+## 相關性案例與重播證據
+
+| 類別 | 判讀依據 |
+|---|---|
+| 2021 空氣品質 | 英文 PM2.5 監測屬於空氣品質。年份另外查涵蓋期間。 |
+| 2020–2025 水質 | 查是否有水質觀測。有日期的 HEIC 照片若缺描述與主題證據，標為無法判定。 |
+| 台南歷史地圖 | 圖層只涵蓋花蓮或宜蘭且與台南矛盾時標為不相關。明確同時涵蓋台南和其他地方的圖層，按歷史地圖主題判讀。 |
+| 土地利用 SHP | 台江國家公園的土地利用分區可切題。SHP 由格式證據另行核對。 |
+| 2022 河川水質 CSV | 有採樣量測的河川水質資料切題。同年同格式的排水工程行政表，若沒有水質量測，標為不相關。 |
+| 森林資源調查 PDF | 查報告有無調查方法或結果。首筆須相關，前五名須至少一筆相關。另核對 PDF。 |
+
+用[同意式 trace 的 `quality` 匯出](SEARCH_TRACES.md#離線核對品質)，每次使用包含該
+case 原樣內容的單案例計畫與對應 sealed bundle。盲評最終卡片時先核對來源，私下保存
+理由與判讀者，並以 `plan_sha256 + case ID + turn + catalog manifest + dataset_id`
+對應到擷取。跨版本比較先合併兩邊回傳的卡片並去重，再套用同一批判讀。把該輪回傳
+卡片的判讀附在私有 `capture.json` 各輪的 `relevance_review`，保留原 `response`、
+`source_metadata` 和 `expected`。合成範例如下。
+
+```json
+{
+  "catalog_manifest_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "judgments": {"fixture-a": "relevant", "fixture-b": "irrelevant", "fixture-c": "undetermined"}
+}
+```
+
+用 `check_search_quality.py --plan … --input … --bundle … --manifest …` 讀取已判讀
+的副本與同一 sealed bundle。多個同 manifest 的案例可合併擷取的 `cases`，再提供
+對應的完整計畫。`relevance` 逐輪列出下列結果，並由
+`relevance_summary` 彙整已取得的判讀和證據。
+
+- 標籤依照回應的 `relevant_count` 分組。相關卡片列在較弱組記一筆漏標，不相關卡片
+  列在相關組記一筆誤標。無法判定與未判讀各自計數，都不記為誤標或漏標。
+- 條件直接使用來源重算的 match、unknown、outside 或 not_checked。缺少條件證據時
+  另列 unavailable。地名矛盾由主題判讀處理，產品的日期與格式條件沿用原契約。
+- 前五名依最終卡片位置計算。`top5.relevant_hit_count` 計入判為相關的卡片，與產品
+  標籤和條件是否確認無關。同時保留 `judged_count` 與首筆 verdict。這是回傳卡片的
+  命中數，分母為回傳卡片。森林案例的 `top_five` 以首筆相關及至少一筆命中驗收；
+  若已判讀的結果確定低於要求，驗收失敗。無法確定時列為未量測。
+- 缺判讀、整輪只有無法判定的卡片、未提供實際標籤或重播證據時，該輪無法通過。
+  若可判定的卡片出現漏標或誤標，該輪判為不符。
+
+第 4 版 trace 的 `rerank_replay` 記錄 bundle ID、catalog manifest、reranker 模型 ID
+和 revision 及 passage 規則版本。每張卡片以 dataset ID、passage 的 SHA-256 與查詢
+索引連到實際採用的說法。已記錄的原始提問或主題可保留相同文字，其他說法（含未獲
+同意保存的翻譯）只保留 SHA-256。
+
+離線評測用同一 sealed bundle 的文件重建 passage，核對每張卡的 SHA-256。通過時
+`reranker_replay.status` 為 `available`。可用的查詢與重建的 passage 可交給紀錄
+指定版本的 reranker，重播某張卡片的一組 `query` 和 `passages` 輸入。先前快取的
+分數也能以相同輸入核對。只有查詢雜湊、bundle 或版本不符、卡片或 passage 缺漏、
+或資料超過容量而省略時為 `not_measured`。`missing` 會列出缺項。舊版 trace 和
+一般網站擷取仍可核對原有條件案例。
 
 ## 跨語言相關門檻
 

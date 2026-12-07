@@ -4,6 +4,7 @@ import argparse
 import json
 from pathlib import Path
 
+from search.catalog.bundle import CatalogBundle
 from search.catalog.errors import BundleError
 from search.operations.deployment.candidate.batch.capture import (
     capture_run,
@@ -70,20 +71,21 @@ def _export(args, store):
 
 def _quality(args, store):
     plan = load_cases(args.plan)
-    value = capture(
-        store.export(args.session),
-        plan,
-        args.case,
-        args.bundle,
-        args.manifest,
+    bundle = CatalogBundle.load(
+        args.bundle, expected_manifest_sha256=args.manifest
     )
-    report = evaluate(value, plan)
+    value = capture(store.export(args.session), plan, args.case, bundle)
+    report = evaluate(value, plan, bundle=bundle)
     with capture_run(
         args.output, excluded=[args.root, args.plan, args.bundle]
     ) as output:
         output.write_json("capture.json", value)
         output.write_json("report.json", report)
-    return {"status": "quality_exported", "quality": report["status"]}
+    return {
+        "status": "quality_exported",
+        "quality": report["status"],
+        "unmeasured_turn_count": report["summary"]["unmeasured_turn_count"],
+    }
 
 
 def _execute(args):

@@ -119,6 +119,27 @@ class BatchCLITests(unittest.TestCase):
         self.assertEqual(0, summary["summary"]["evidence_missing_turn_count"])
         self.assertEqual(1, summary["summary"]["quality_failed_turn_count"])
 
+    def test_relevance_without_replay_is_counted_in_stdout(self):
+        captured = json.loads(self.records[0]["files"]["capture.json"])
+        captured["cases"][0]["turns"][0]["expected"]["relevance_case"] = {
+            "category": "cross-language",
+            "examples": [{"verdict": "relevant", "evidence": "Climate data"}],
+        }
+        record = make_record(captured)
+        self.plan["cases"][0] = record["plan"]["cases"][0]
+        self.write(self.planfile, self.plan)
+        self.write(self.subplans[0], record["plan"])
+        for name, raw in record["files"].items():
+            self.write(self.batchdirs[0] / name, raw)
+        code, summary, _ = self.run_cli()
+        self.assertEqual(1, code)
+        self.assertEqual("incomplete", summary["status"])
+        self.assertEqual("incomplete", summary["topical_relevance"])
+        self.assertEqual(1, summary["summary"]["unmeasured_turn_count"])
+        self.assertEqual(
+            1, summary["relevance_summary"]["evidence_missing_turn_count"]
+        )
+
     def test_public_summary_omits_queries_titles_case_ids_and_unknown_tokens(
         self,
     ):
