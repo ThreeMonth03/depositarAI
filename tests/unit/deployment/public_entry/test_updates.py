@@ -22,9 +22,11 @@ from search.operations.deployment import tls
 from search.operations.deployment.public_entry import (
     diagnostics,
     host,
+    modes,
     updates,
 )
 from search.operations.deployment.public_entry.antibot import INGRESS
+from search.operations.deployment.public_entry.quota import CEILINGS
 from search.operations.shared import private_io
 from tests.unit.deployment.public_entry import (
     test_preflight as preflight_fixture,
@@ -201,6 +203,197 @@ class PublicEntryUpdatesTests(unittest.TestCase):
 
     def active(self):
         return json.loads((self.base / "active.json").read_text())
+
+    def start_with_modes(self):
+        raw = json.loads(self.config_path.read_text())
+        raw["tightened_quotas"] = {
+            name: updates.public_entry.DEFAULT_LIMITS[name] // 2
+            for name in CEILINGS
+        }
+        self.config_path.write_text(json.dumps(raw))
+        self.assertEqual(
+            self.invoke(updates.bootstrap_public_entry)["status"],
+            "public_entry_started",
+        )
+        return raw
+
+    def test_mode_and_history_survive_entry_update_and_rollback(self):
+        raw = self.start_with_modes()
+        original_commands = list(self.runner.commands)
+        original_generation = self.active()["generation"]
+        normal = updates.public_entry_mode(self.config_path, "status")
+        with self.assertRaisesRegex(modes.ModeError, "mode_no_previous"):
+            updates.public_entry_mode(self.config_path, "previous")
+        tight = updates.public_entry_mode(self.config_path, "tightened")
+        self.assertEqual(tight["previous_change"], normal["change"])
+        unchanged = updates.public_entry_mode(self.config_path, "tightened")
+        self.assertFalse(unchanged["changed"])
+        self.assertEqual(unchanged["change"], tight["change"])
+        with (
+            patch.object(modes.os, "replace", side_effect=OSError),
+            self.assertRaisesRegex(modes.ModeError, "mode_state_invalid"),
+        ):
+            updates.public_entry_mode(self.config_path, "maintenance")
+        after_failure = updates.public_entry_mode(self.config_path, "status")
+        self.assertEqual(after_failure["change"], tight["change"])
+        maintenance = updates.public_entry_mode(
+            self.config_path, "maintenance"
+        )
+        self.assertEqual(maintenance["previous_change"], tight["change"])
+        self.assertEqual(self.runner.commands, original_commands)
+        self.assertEqual(self.active()["generation"], original_generation)
+
+        self.assertEqual(
+            self.invoke(updates.update_public_entry, NEW, NEW_FRONT)["status"],
+            "public_entry_updated",
+        )
+        self.assertEqual(
+            self.invoke(updates.rollback_public_entry)["status"],
+            "public_entry_rolled_back",
+        )
+        self.assertEqual(self.active()["generation"], original_generation)
+        selected = updates.public_entry_mode(self.config_path, "status")
+        self.assertEqual(selected["change"], maintenance["change"])
+        restore = updates.public_entry_mode(self.config_path, "previous")
+        self.assertEqual(restore["mode"], "tightened")
+        self.assertEqual(restore["previous_change"], maintenance["change"])
+        self.assertEqual(self.runner.redis_starts, 1)
+
+        raw["tightened_quotas"]["quota_per_guest"] -= 1
+        self.config_path.write_text(json.dumps(raw))
+        with self.assertRaisesRegex(ValueError, "material_changed"):
+            updates.public_entry_mode(self.config_path, "normal")
+        self.assertEqual(modes.current_mode(self.state), "tightened")
+
+    def test_mode_selector_sync_failure_restores_or_reports_unconfirmed(self):
+        self.start_with_modes()
+        previous = updates.public_entry_mode(self.config_path, "tightened")
+        store = self.state / modes.STATE_DIRECTORY
+        lock_path = self.state / ".public-entry-operation.lock"
+        sync = os.fsync
+        for fail_restore in (False, True):
+            with self.subTest(fail_restore=fail_restore):
+                selected_at_sync = []
+
+                def fsync(fd):
+                    if os.fstat(fd).st_ino == store.stat().st_ino:
+                        selected_at_sync.append(os.readlink(store / "current"))
+                        with lock_path.open("rb") as lock:
+                            with self.assertRaises(BlockingIOError):
+                                fcntl.flock(
+                                    lock, fcntl.LOCK_EX | fcntl.LOCK_NB
+                                )
+                        if len(selected_at_sync) == 2 or (
+                            len(selected_at_sync) == 3 and fail_restore
+                        ):
+                            raise OSError(errno.EIO, "fixture sync failure")
+                    sync(fd)
+
+                reason = (
+                    "public_entry_mode_state_unconfirmed"
+                    if fail_restore
+                    else "public_entry_mode_state_invalid"
+                )
+                with (
+                    patch.object(modes.os, "fsync", side_effect=fsync),
+                    self.assertRaisesRegex(modes.ModeError, f"^{reason}$"),
+                ):
+                    updates.public_entry_mode(self.config_path, "maintenance")
+                self.assertEqual(len(selected_at_sync), 3)
+                self.assertEqual(selected_at_sync[0], previous["change"])
+                self.assertNotEqual(selected_at_sync[1], previous["change"])
+                self.assertEqual(selected_at_sync[2], previous["change"])
+                self.assertEqual(
+                    updates.public_entry_mode(self.config_path, "status")[
+                        "change"
+                    ],
+                    previous["change"],
+                )
+
+    def test_preparing_an_existing_entry_requires_a_missing_mode_restore(self):
+        self.start_with_modes()
+        previous = updates.public_entry_mode(self.config_path, "maintenance")
+        store = self.state / modes.STATE_DIRECTORY
+        (self.state / modes.ENABLED_MARKER).unlink()
+        for path in (store / "current", store):
+            with self.subTest(path=path.name):
+                backup = self.state / "mode-backup"
+                path.rename(backup)
+                with self.assertRaisesRegex(
+                    modes.ModeError, "^public_entry_mode_restore_required$"
+                ):
+                    host.prepare_public_entry(
+                        self.config_path,
+                        self.release_path,
+                        OLD,
+                        FRONT,
+                        image_inspector=self.inspector,
+                    )
+                self.assertFalse(os.path.lexists(path))
+                backup.rename(path)
+                self.assertEqual(
+                    updates.public_entry_mode(self.config_path, "status")[
+                        "change"
+                    ],
+                    previous["change"],
+                )
+
+    def test_only_first_mode_preparation_can_initialize_a_missing_store(self):
+        self.assertEqual(
+            self.invoke(updates.bootstrap_public_entry)["status"],
+            "public_entry_started",
+        )
+        self.base.rename(self.state / "legacy-archive")
+        self.start_with_modes()
+        self.assertEqual(modes.current_mode(self.state), "normal")
+        self.base.rename(self.state / "mode-archive")
+        store = self.state / modes.STATE_DIRECTORY
+        store.rename(self.state / "mode-backup")
+        with self.assertRaisesRegex(
+            modes.ModeError, "^public_entry_mode_restore_required$"
+        ):
+            host.prepare_public_entry(
+                self.config_path,
+                self.release_path,
+                OLD,
+                FRONT,
+                image_inspector=self.inspector,
+            )
+        self.assertFalse(store.exists())
+        self.assertFalse(self.base.exists())
+
+    def test_mode_history_records_only_approved_fields_and_real_uid(self):
+        self.start_with_modes()
+        store = self.state / modes.STATE_DIRECTORY
+        previous = updates.public_entry_mode(self.config_path, "status")
+        initial = store / previous["change"] / "record.json"
+        legacy = json.loads(initial.read_text())
+        self.assertEqual(legacy.pop("operator_uid"), os.getuid())
+        legacy["schema_version"] = 1
+        initial.write_text(json.dumps(legacy))
+        with patch.object(modes.os, "getuid", return_value=12345):
+            change = updates.public_entry_mode(self.config_path, "tightened")
+        path = store / change["change"] / "record.json"
+        record = json.loads(path.read_text())
+        self.assertEqual(
+            set(record),
+            {
+                "schema_version",
+                "change",
+                "time",
+                "mode",
+                "previous_mode",
+                "previous_change",
+                "operator_uid",
+            },
+        )
+        self.assertEqual(record["operator_uid"], 12345)
+        self.assertEqual(record["previous_change"], previous["change"])
+        path.write_text(json.dumps({**record, "extra": "fixture"}))
+        with self.assertRaisesRegex(
+            modes.ModeError, "^public_entry_mode_state_invalid$"
+        ):
+            updates.public_entry_mode(self.config_path, "status")
 
     def use_native_profile(self):
         raw = json.loads(self.config_path.read_text())
@@ -843,6 +1036,87 @@ class PublicEntryUpdatesTests(unittest.TestCase):
 
 
 class ReadinessFailureTests(unittest.TestCase):
+    def test_maintenance_smoke_requires_healthy_backend_and_fixed_api_code(
+        self,
+    ):
+        config = SimpleNamespace(
+            loopback_port=18084,
+            public_origin="https://public.example.org:9443",
+            tightened_quotas={"quota_per_guest": 1},
+            state_root=None,
+        )
+
+        def response(status, body):
+            return SimpleNamespace(
+                status=status, read=lambda _: body, close=lambda: None
+            )
+
+        homepage = (
+            b'<div id="root"></div><script src="/assets/app.js"></script>'
+            b'<link rel="stylesheet" href="/assets/app.css">'
+        )
+        target = {"compose_file": "fixture/compose.json"}
+        paths = []
+        assets = {
+            "/": (200, b"text/html", homepage),
+            "/assets/app.css": (200, b"text/css", b"body{}"),
+            "/assets/app.js": (200, b"text/javascript", b"void 0"),
+        }
+
+        def runner(argv, **_kwargs):
+            self.assertEqual(
+                argv[:8],
+                [
+                    "docker",
+                    "compose",
+                    "-f",
+                    target["compose_file"],
+                    "exec",
+                    "--no-TTY",
+                    "public-entry",
+                    "/bin/bash",
+                ],
+            )
+            path, authority, _ = argv[-3:]
+            self.assertEqual(authority, "public.example.org:9443")
+            paths.append(path)
+            status, mime, body = assets[path]
+            wire = b"HTTP/1.0 %d Test\r\nContent-Type: %b\r\n\r\n%b"
+            return SimpleNamespace(stdout=wire % (status, mime, body))
+
+        replies = [
+            response(200, b'{"status":"ok"}'),
+            response(503, modes.MAINTENANCE_MARKER),
+            response(503, b'{"error":{"code":"public_entry_maintenance"}}'),
+        ]
+        with (
+            patch.object(
+                updates.modes, "current_mode", return_value="maintenance"
+            ),
+            patch.object(updates.http.client, "HTTPConnection") as factory,
+        ):
+            connection = factory.return_value
+            connection.getresponse.side_effect = replies
+            updates._smoke(config, target, runner)
+            self.assertEqual(
+                [call.args[1] for call in connection.request.call_args_list],
+                ["/healthz", "/", "/api/access"],
+            )
+            self.assertEqual(paths, ["/", "/assets/app.css", "/assets/app.js"])
+            assets["/assets/app.js"] = (404, b"text/html", b"missing")
+            connection.getresponse.side_effect = replies
+            with self.assertRaises(diagnostics.ReadinessError) as caught:
+                updates._smoke(config, target, runner)
+            self.assertEqual(caught.exception.probe, "js")
+            self.assertEqual(caught.exception.status, 404)
+            connection.getresponse.side_effect = [
+                *replies[:2],
+                response(503, b'{"error":{"code":"service_unavailable"}}'),
+            ]
+            with self.assertRaises(diagnostics.ReadinessError) as caught:
+                updates._smoke(config, target, runner)
+            self.assertEqual(caught.exception.probe, "maintenance_api")
+
     def test_http_transport_failures(self):
         for error, check in (
             (ConnectionRefusedError(), "connection_refused"),

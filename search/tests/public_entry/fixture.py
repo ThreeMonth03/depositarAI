@@ -13,6 +13,7 @@ from pathlib import Path
 import re
 import ssl
 import threading
+import time
 from urllib.error import HTTPError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import (
@@ -73,6 +74,12 @@ def _turn_response(handler, root, counter, counter_lock):
         )
     with counter_lock:
         counter["calls"] += 1
+    held = root / "hold-turn"
+    deadline = time.monotonic() + 8
+    while held.exists():
+        if time.monotonic() >= deadline:
+            return handler.reply(504, {"error": {"code": "fixture_timeout"}})
+        time.sleep(0.02)
     return handler.reply(
         200,
         {

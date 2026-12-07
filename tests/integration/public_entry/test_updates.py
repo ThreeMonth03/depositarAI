@@ -10,27 +10,33 @@ directories are used; no host ports or GPUs.
 from __future__ import annotations
 
 import copy
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 from pathlib import Path
 import subprocess
+import time
 import unittest
 from unittest.mock import patch
 import uuid
 
 from search.operations.deployment.public_entry import profile as edge
 from search.operations.deployment.public_entry import host
+from search.operations.deployment.public_entry import modes
 from search.operations.deployment.public_entry import updates
 from search.operations.deployment.public_entry.antibot import INGRESS
 from search.transport.version import CONVERSATION_CONTRACT_VERSION
 from tests.integration.public_entry.test_runtime import (
     PublicEntryRuntimeFixture,
+    read_entry_counters,
+    with_counter_reader,
 )
 
 
 class PublicEntryUpdatesRuntimeFixture(PublicEntryRuntimeFixture):
     quota_per_guest = 2
     quota_per_network = 4
+    mode_settings = {}
 
     @classmethod
     def setUpClass(cls):
@@ -159,6 +165,11 @@ class PublicEntryUpdatesRuntimeFixture(PublicEntryRuntimeFixture):
 
         def isolated_render(config, **kwargs):
             rendered = original_render(config, **kwargs)
+            if cls.mode_settings:
+                assets = rendered["assets"]
+                assets["redis-start.sh"] = with_counter_reader(
+                    assets["redis-start.sh"]
+                )
             compose = rendered["compose"]
             compose["services"]["public-entry"].pop("ports", None)
             compose["services"]["public-edge"].pop("ports", None)
@@ -210,6 +221,7 @@ class PublicEntryUpdatesRuntimeFixture(PublicEntryRuntimeFixture):
             json.dumps(
                 {
                     **cls.entry_settings,
+                    **cls.mode_settings,
                     "state_root": str(cls.managed_root),
                     "network_subnets": {
                         **cls.entry_settings["network_subnets"],
@@ -417,6 +429,22 @@ class PublicEntryUpdatesRuntimeFixture(PublicEntryRuntimeFixture):
     def smoke(cls, config):
         # Probe the actual managed entrance inside its private network. No host
         # port, alternate static server or no-op acceptance hook is required.
+        if config.tightened_quotas and (
+            modes.current_mode(config.state_root) == "maintenance"
+        ):
+            cls.maintenance_home()
+            if cls.probe("health")["status"] != 200:
+                raise AssertionError("backend is unhealthy during maintenance")
+            updates._verify_website(
+                lambda path, probe: updates._internal_check(
+                    {"compose_file": str(cls.managed_compose)},
+                    cls.compose_runner,
+                    config.public_origin.split("://", 1)[1],
+                    path,
+                    probe,
+                )
+            )
+            return
         script = (
             "import http.client,json,ssl\n"
             "context=ssl.create_default_context(cafile='/fixture/tls.crt')\n"
@@ -432,6 +460,25 @@ class PublicEntryUpdatesRuntimeFixture(PublicEntryRuntimeFixture):
             " else: assert b'<div id=\"root\"></div>' in body\n"
             "connection.close()\n"
         )
+        cls.compose("exec", "--no-TTY", "probe", "python", "-c", script)
+
+    @classmethod
+    def maintenance_home(cls):
+        script = """
+import http.client
+import ssl
+context = ssl.create_default_context(cafile='/fixture/tls.crt')
+connection = http.client.HTTPSConnection(
+    'public.test', 9443, timeout=5, context=context
+)
+connection.request('GET', '/')
+response = connection.getresponse()
+assert response.status == 503
+assert response.headers.get_content_type() == 'text/html'
+assert response.headers['Cache-Control'] == 'no-store'
+assert b'data-public-entry-mode="maintenance"' in response.read(4096)
+connection.close()
+"""
         cls.compose("exec", "--no-TTY", "probe", "python", "-c", script)
 
     def active(self):
@@ -700,6 +747,235 @@ class PublicEntryUpdatesRuntimeTests(PublicEntryUpdatesRuntimeFixture):
         self.assert_pair(self.old_pair)
         self.assert_unchanged_dependencies(original_runtime)
         self.assert_quotas_retained("recovered-guest")
+
+
+class PublicEntryModeRuntimeTests(PublicEntryUpdatesRuntimeFixture):
+    mode_settings = {
+        "session_limit": 2,
+        "tightened_quotas": {
+            "quota_per_guest": 1,
+            "quota_per_network": 2,
+            "quota_global": 8,
+            "session_limit": 1,
+            "session_per_network": 4,
+            "session_global": 16,
+        },
+    }
+
+    def select_mode(self, selection):
+        return updates.public_entry_mode(self.config_path, selection)
+
+    def turn(self, version=0):
+        return self.probe(
+            "turn", "alice", {"query": "氣候", "version": version}
+        )
+
+    def change_while_serving(self):
+        hold = self.fixture_root / "hold-turn"
+        hold.touch()
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            future = pool.submit(self.turn)
+            try:
+                deadline = time.monotonic() + 5
+                while self.calls() == 0 and time.monotonic() < deadline:
+                    time.sleep(0.02)
+                self.assertEqual(self.calls(), 1)
+                self.assertFalse(future.done())
+                self.assertEqual(
+                    self.select_mode("tightened")["mode"], "tightened"
+                )
+                maintenance = self.select_mode("maintenance")
+                self.assertEqual(maintenance["previous_mode"], "tightened")
+                expected = {"error": {"code": "public_entry_maintenance"}}
+                for response in (self.probe("access"), self.probe("session")):
+                    self.assertEqual(response["status"], 503)
+                    self.assertEqual(response["value"], expected)
+                self.assertFalse(future.done())
+            finally:
+                hold.unlink()
+            self.assertEqual(future.result(timeout=12)["status"], 200)
+        return maintenance
+
+    def test_switch_modes_preserves_inflight_requests_and_rollback_state(self):
+        started = updates.bootstrap_public_entry(
+            self.config_path,
+            self.release_path,
+            *self.old_pair,
+            runner=self.compose_runner,
+            smoke_probe=self.smoke,
+        )
+        self.assertEqual(started["status"], "public_entry_started", started)
+        self.open_guest_session("alice")
+        original = self.runtime()
+        maintenance = self.change_while_serving()
+        self.maintenance_home()
+        self.assertEqual(self.runtime(), original)
+
+        updated = updates.update_public_entry(
+            self.config_path,
+            self.release_path,
+            *self.new_pair,
+            runner=self.compose_runner,
+            smoke_probe=self.smoke,
+        )
+        self.assertEqual(updated["status"], "public_entry_updated", updated)
+        rolled_back = updates.rollback_public_entry(
+            self.config_path,
+            runner=self.compose_runner,
+            smoke_probe=self.smoke,
+        )
+        self.assertEqual(
+            rolled_back["status"], "public_entry_rolled_back", rolled_back
+        )
+        self.assertEqual(
+            self.select_mode("status")["change"], maintenance["change"]
+        )
+        self.assert_unchanged_dependencies(original)
+        self.assert_tightened_counts()
+        self.assert_archive_switch_preserves_counters()
+
+    def assert_tightened_counts(self):
+        self.assertEqual(self.select_mode("previous")["mode"], "tightened")
+        access = self.probe("access", "alice")
+        self.assertEqual(access["value"]["limits"]["turns"], 1)
+        # A normal-mode turn and session still consume their tightened windows.
+        rejected = self.turn(1)
+        self.assertEqual(rejected["status"], 429, rejected)
+        self.assertEqual(
+            rejected["value"]["error"]["code"], "guest_quota_exceeded"
+        )
+        self.assertEqual(self.probe("session", "alice")["status"], 429)
+        self.assertEqual(self.calls(), 1)
+        self.assertEqual(self.select_mode("normal")["mode"], "normal")
+        access = self.probe("access", "alice")
+        self.assertEqual(access["value"]["limits"]["turns"], 2)
+        self.open_guest_session("bob")
+        for version in range(2):
+            admitted = self.probe(
+                "turn", "bob", {"query": "氣候", "version": version}
+            )
+            self.assertEqual(admitted["status"], 200, admitted)
+
+    def managed_command(self, *arguments):
+        return self.command(
+            ["docker", "compose", "-f", str(self.managed_compose), *arguments]
+        )
+
+    def legacy_archive(self):
+        raw = json.loads(self.config_path.read_text())
+        del raw["tightened_quotas"]
+        state = self.managed_root.parent / "legacy-state"
+        state.mkdir(mode=0o700)
+        raw["state_root"] = str(state)
+        config = state / "entry.json"
+        config.write_text(json.dumps(raw))
+        config.chmod(0o600)
+        report = host.prepare_public_entry(
+            config, self.release_path, *self.old_pair
+        )
+        return report["compose_file"]
+
+    def switch_archive(self, compose_file):
+        self.command(
+            [
+                "docker",
+                "compose",
+                "-f",
+                str(compose_file),
+                "up",
+                "--detach",
+                "--no-deps",
+                "--no-build",
+                "--pull",
+                "never",
+                "--force-recreate",
+                "--wait",
+                "--wait-timeout",
+                "25",
+                "public-edge",
+                "public-entry",
+            ],
+            timeout=40,
+        )
+        self.wait_ready()
+
+    def assert_archive_switch_preserves_counters(self):
+        legacy = self.legacy_archive()
+        original = self.runtime()
+        existing = read_entry_counters(self.managed_command)
+        self.assertTrue(existing)
+        self.switch_archive(legacy)
+        self.assertEqual(read_entry_counters(self.managed_command), existing)
+        used, busy = "source-1-legacy-used", "source-2-legacy-busy"
+        for account in (used, busy):
+            self.open_guest_session(account)
+        turn = {"query": "氣候", "version": 0}
+        self.assertEqual(self.probe("session", used)["status"], 200)
+        self.assertEqual(self.probe("turn", used, turn)["status"], 200)
+        self.assertEqual(
+            self.probe("turn", used, {**turn, "version": 1})["status"], 200
+        )
+        legacy_counts = read_entry_counters(self.managed_command)
+        self.assertGreater(len(legacy_counts), len(existing))
+
+        self.switch_archive(self.managed_compose)
+        self.assertEqual(
+            read_entry_counters(self.managed_command), legacy_counts
+        )
+        self.select_mode("tightened")
+        self.assertEqual(self.probe("session", used)["status"], 429)
+        rejected = self.probe("turn", used, {**turn, "version": 2})
+        self.assertEqual(rejected["status"], 429, rejected)
+        self.assertEqual(
+            rejected["value"]["error"]["code"], "guest_quota_exceeded"
+        )
+        self.assert_busy_refund(busy, turn)
+
+        current = read_entry_counters(self.managed_command)
+        self.assertEqual(
+            {
+                key: expiry
+                for key, (_, expiry) in current.items()
+                if key in legacy_counts
+            },
+            {key: expiry for key, (_, expiry) in legacy_counts.items()},
+        )
+        self.switch_archive(legacy)
+        self.assertEqual(read_entry_counters(self.managed_command), current)
+        self.assertEqual(
+            self.runtime()["quota-redis"], original["quota-redis"]
+        )
+        self.assertEqual(
+            self.probe("turn", busy, {**turn, "version": 1})["status"], 200
+        )
+        self.assertEqual(
+            self.probe("turn", busy, {**turn, "version": 2})["status"], 429
+        )
+
+    def assert_busy_refund(self, account, turn):
+        before = read_entry_counters(self.managed_command)
+        busy = self.fixture_root / "turn-busy"
+        busy.touch()
+        try:
+            response = self.probe("turn", account, turn)
+            self.assertEqual(response["status"], 429, response)
+            self.assertEqual(response["value"]["error"]["code"], "busy")
+        finally:
+            busy.unlink()
+        deadline = time.monotonic() + 5
+        while True:
+            after = read_entry_counters(self.managed_command)
+            nonzero = {
+                key: value
+                for key, value in after.items()
+                if key in before or value[0] != 0
+            }
+            if nonzero == before or time.monotonic() >= deadline:
+                break
+            time.sleep(0.2)
+        self.assertEqual(nonzero, before)
+        response = self.probe("turn", account, turn)
+        self.assertEqual(response["status"], 200, response)
 
 
 if __name__ == "__main__":

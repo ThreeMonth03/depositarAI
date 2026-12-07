@@ -18,6 +18,7 @@ PUBLIC_COMMANDS = frozenset(
         "up-public-entry",
         "update-public-entry",
         "rollback-public-entry",
+        "public-entry-mode",
     }
 )
 PROVIDER_COMMANDS = frozenset(
@@ -555,6 +556,10 @@ def _public_entry_error_policy(owner):
         from search.operations.deployment.public_entry import preflight
 
         return preflight.PublicEntryPreflightError, preflight.ERROR_CODES
+    if owner == "search.operations.deployment.public_entry.modes":
+        from search.operations.deployment.public_entry import modes
+
+        return modes.ModeError, modes.ERROR_CODES
     else:
         from search.operations.deployment.public_entry import updates
 
@@ -701,6 +706,10 @@ _ERROR_POLICIES = {
         _public_entry_error_policy,
     ),
     "search.operations.deployment.public_entry.updates": (
+        PUBLIC_COMMANDS,
+        _public_entry_error_policy,
+    ),
+    "search.operations.deployment.public_entry.modes": (
         PUBLIC_COMMANDS,
         _public_entry_error_policy,
     ),
@@ -998,6 +1007,16 @@ def parser():
         help="restore the recorded website image pair; retain Redis quotas",
     )
     rollback.add_argument("--entry-config", type=Path, required=True)
+    mode = commands.add_parser(
+        "public-entry-mode",
+        help="inspect, switch or restore the sealed public admission mode",
+    )
+    mode.add_argument("--entry-config", type=Path, required=True)
+    # Parser construction also serves commands that never load deployment.
+    mode.add_argument(
+        "selection",
+        choices=("normal", "tightened", "maintenance", "status", "previous"),
+    )
     doctor = commands.add_parser(
         "doctor", help="read-only storage, GPU and model checks"
     )
@@ -1602,6 +1621,12 @@ def _profile_report(options):
 
 
 def _public_entry_report(options):
+    if options.command == "public-entry-mode":
+        from search.operations.deployment.public_entry import updates
+
+        return updates.public_entry_mode(
+            options.entry_config, options.selection
+        )
     extra = (
         (options.release_compose, options.web_image, options.web_nginx_image)
         if options.command
@@ -1743,7 +1768,10 @@ def _validate_admission_options(arguments, options):
 def _validate_options(arguments, options):
     if options.command in {"doctor", "build-images"}:
         _validate_admission_options(arguments, options)
-    if options.command in PUBLIC_COMMANDS - {"rollback-public-entry"}:
+    if options.command in PUBLIC_COMMANDS - {
+        "rollback-public-entry",
+        "public-entry-mode",
+    }:
         _validate_public_entry_options(arguments, options)
     independent = {
         "restore-product",

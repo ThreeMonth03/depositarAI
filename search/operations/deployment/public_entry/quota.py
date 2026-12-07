@@ -2,7 +2,10 @@
 the adapter supplies validated request variables.
 """
 
+import json
 from pathlib import Path
+
+from .modes import OPEN_FILE
 
 
 # The refund connects as the same restricted Redis user as limit-count.
@@ -14,6 +17,9 @@ REDIS = {
 }
 # Keep rule order and Redis key shapes stable for existing visitor counters.
 TURN_RULES = ("individual", "network", "global")
+TURN_CEILINGS = ("quota_per_guest", "quota_per_network", "quota_global")
+SESSION_CEILINGS = ("session_limit", "session_per_network", "session_global")
+CEILINGS = (*TURN_CEILINGS, *SESSION_CEILINGS)
 
 
 def lua_source(name):
@@ -111,3 +117,48 @@ def render_refund(config, *, session=False):
     """
     rules = render_counter(config, session=session)["rules"]
     return {"counters": [rule["key"] for rule in rules], **REDIS}
+
+
+def render_quota_selection(config, *, session=False, turn=False):
+    """Select ceilings in the request chain after APISIX resolves secrets."""
+    ceilings = SESSION_CEILINGS if session else TURN_CEILINGS
+    counts = ", ".join(str(config.tightened_quotas[name]) for name in ceilings)
+    lines = [
+        "local core = require('apisix.core')",
+        "local plugin = require('apisix.plugin')",
+        "return function(_, ctx)",
+        f" local selection = io.open({json.dumps(OPEN_FILE)}, 'r')",
+        " local normal = selection and selection:read(10) == 'normal'",
+        " if selection then selection:close() end",
+        " if normal then return end",
+    ]
+    if not session:
+        lines.append(
+            " core.request.set_header(ctx, 'X-Depositar-Turn-Limit', "
+            f"'{config.tightened_quotas['quota_per_guest']}')"
+        )
+    if turn or session:
+        lines.extend(
+            [
+                f" local counts = {{{counts}}}",
+                " local plugins = ctx.plugins",
+                " for index = 1, #plugins, 2 do",
+                "  if plugins[index].name == 'limit-count' then",
+                "   local legacy = plugins[index + 1]",
+                # APISIX 3.19 uses the resolved config's version in Redis
+                # keys. Calculate it before modifying the request-local copy.
+                "   local version = plugin.conf_version(legacy)",
+                "   local selected = core.table.deepcopy(legacy)",
+                "   selected._version = version",
+                "   selected._meta = legacy._meta",
+                "   for i, count in ipairs(counts) do",
+                "    selected.rules[i].count = count",
+                "   end",
+                "   plugins[index + 1] = selected",
+                "   return",
+                "  end",
+                " end",
+                " return 500",
+            ]
+        )
+    return "\n".join([*lines, "end"])

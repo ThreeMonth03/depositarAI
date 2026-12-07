@@ -10,7 +10,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from search.operations.deployment.public_entry import profile as edge
+from search.operations.deployment.public_entry import modes, profile as edge
+from search.operations.deployment.public_entry.quota import CEILINGS
 
 
 class PublicEntryTests(unittest.TestCase):
@@ -71,6 +72,68 @@ class PublicEntryTests(unittest.TestCase):
             route["id"]: route
             for route in self.plan()["apisix_routes"]["routes"]
         }
+
+    def test_tightened_ceilings_share_normal_counter_keys_and_windows(self):
+        original = self.routes()
+        self.raw["tightened_quotas"] = {
+            name: edge.DEFAULT_LIMITS[name] // 2 for name in CEILINGS
+        }
+        self.config = edge.validate_public_entry_config(self.raw)
+        plan = self.plan()
+        for service in ("public-entry", "public-edge"):
+            for mount in plan["compose"]["services"][service]["volumes"]:
+                if mount["target"] == modes.MOUNT:
+                    self.assertTrue(mount["read_only"])
+                    self.assertEqual(
+                        mount["source"],
+                        str(self.state / modes.STATE_DIRECTORY),
+                    )
+                    break
+            else:
+                self.fail(f"{service} missing mode state mount")
+        self.assertEqual(
+            plan["compose"]["x-depositar-plan"]["quota_modes"],
+            {
+                "normal": {
+                    name: edge.DEFAULT_LIMITS[name] for name in CEILINGS
+                },
+                "tightened": self.raw["tightened_quotas"],
+            },
+        )
+        for route in ("turn", "session-create"):
+            old = original[route]["plugins"]
+            current = self.routes()[route]["plugins"]
+            self.assertEqual(current["limit-count"], old["limit-count"])
+            self.assertEqual(
+                current["depositar-quota-refund"],
+                old["depositar-quota-refund"],
+            )
+
+    def test_tightened_ceilings_must_be_bounded_and_preapproved_as_a_set(self):
+        normal = {name: edge.DEFAULT_LIMITS[name] for name in CEILINGS}
+        with (
+            self.subTest("equal"),
+            self.assertRaisesRegex(
+                edge.PublicEntryError, "tightened_quotas_invalid"
+            ),
+        ):
+            edge.validate_public_entry_config(
+                {**self.raw, "tightened_quotas": normal}
+            )
+        for ceilings in (
+            {"quota_per_guest": 1},
+            {**normal, "quota_global": normal["quota_global"] + 1},
+            {**normal, "session_window_seconds": 1800},
+        ):
+            with (
+                self.subTest(ceilings=ceilings),
+                self.assertRaisesRegex(
+                    edge.PublicEntryError, "tightened_quotas_invalid"
+                ),
+            ):
+                edge.validate_public_entry_config(
+                    {**self.raw, "tightened_quotas": ceilings}
+                )
 
     def test_private_path_config_loads_and_contains_no_credentials(self):
         path = self.root / "entry.json"

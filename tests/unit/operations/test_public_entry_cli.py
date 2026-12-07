@@ -16,6 +16,24 @@ from search.operations.deployment.public_entry import updates
 
 
 class PublicEntryCLITests(unittest.TestCase):
+    def test_mode_accepts_selections_and_rejects_arbitrary_limits(self):
+        arguments = ["public-entry-mode", "--entry-config", "/private/entry"]
+        with (
+            patch.object(
+                updates, "public_entry_mode", return_value={}
+            ) as mode,
+            contextlib.redirect_stdout(io.StringIO()),
+            contextlib.redirect_stderr(io.StringIO()),
+        ):
+            self.assertEqual(cli.main([*arguments, "tightened"]), 0)
+            with self.assertRaises(SystemExit) as rejected:
+                cli.main([*arguments, "tightened", "--quota-per-guest", "200"])
+            self.assertEqual(rejected.exception.code, 2)
+            with self.assertRaises(SystemExit) as rejected:
+                cli.main([*arguments, "200"])
+            self.assertEqual(rejected.exception.code, 2)
+        mode.assert_called_once_with(Path("/private/entry"), "tightened")
+
     def arguments(self, command):
         common = [
             command,
