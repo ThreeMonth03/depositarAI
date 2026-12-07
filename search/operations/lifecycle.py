@@ -215,6 +215,7 @@ def _sync_locked(
     profile_set=None,
     profile_baseline_bundle=None,
     accept=None,
+    carry_profiles=False,
 ):
     """The public command and one-click staging share one sync
     implementation.
@@ -245,6 +246,7 @@ def _sync_locked(
             ttl_seconds=config.cache_ttl_seconds,
             force=force,
             fetch=fetch,
+            carry_profiles=carry_profiles,
         )
         _require_revision(source_revision, repo_root)
         if accept is None or accept(report):
@@ -2016,7 +2018,7 @@ def _refresh_locked(config, store, source_revision, run, options):
     if targets["status"] == "paused":
         return run.finish("paused", reason=targets["reason"])
     decision, reason = _refresh_sync(
-        config, store, source_revision, run, options
+        config, store, source_revision, run, options, targets["baseline"]
     )
     if decision != "changed":
         return run.finish(decision, **({"reason": reason} if reason else {}))
@@ -2128,6 +2130,10 @@ def _refresh_preflight(config, store, source_revision, options):
         "release_slot": facts["release_slot"],
         "catalog_slot": catalog,
         "receipts": facts["receipts"],
+        "baseline": (
+            Path(facts["candidate"]["bundle_path"]),
+            facts["active"]["manifest_sha256"],
+        ),
     }
 
 
@@ -2195,7 +2201,7 @@ def _refresh_room(config, store, run, receipts):
     return len(operation_receipts(store)) <= limit
 
 
-def _refresh_sync(config, store, source_revision, run, options):
+def _refresh_sync(config, store, source_revision, run, options, baseline):
     """Sync against the routed bundle; publish it only for a change.
 
     :return: the review's ``(status, reason)``.
@@ -2203,9 +2209,17 @@ def _refresh_sync(config, store, source_revision, run, options):
     from search.operations import refresh
 
     decision = {}
+    profiles = options["profiles"]
+    explicit_profiles = bool(profiles["profile_files"]) or (
+        profiles["profile_set"] is not None
+    )
 
     def accept(report):
-        decision["review"] = refresh.review(report["diff"], *options["limits"])
+        decision["review"] = refresh.review(
+            report["diff"],
+            *options["limits"],
+            explicit_profiles=explicit_profiles,
+        )
         return decision["review"][0] == "changed"
 
     report = run.step(
@@ -2217,10 +2231,11 @@ def _refresh_sync(config, store, source_revision, run, options):
             repo_root=options["repo_root"],
             snapshot=None,
             force=True,
-            baseline=None,
+            baseline=baseline,
             fetch=options["fetch"],
             accept=accept,
-            **options["profiles"],
+            carry_profiles=not explicit_profiles,
+            **profiles,
         ),
     )
     status, reason, counts = decision["review"]

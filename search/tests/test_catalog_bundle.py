@@ -1603,9 +1603,10 @@ class CatalogBundleTests(unittest.TestCase):
             events.append("normalize")
             return normalize_package(row, counters)
 
-        def enrich(corpus, context, counters):
+        def enrich(corpus, context, counters, *, sealed):
             events.append("enrich")
             self.assertIs(context, selected[UUID_1])
+            self.assertFalse(sealed)
             raise failure
 
         def root_descriptor(path):

@@ -51,7 +51,9 @@ def _make_manifest(
     return manifest, manifest_bytes, bundle_digest
 
 
-def _normalize_records(raw_records, resource_context):
+def _normalize_records(
+    raw_records, resource_context, resource_context_is_sealed
+):
     """Normalize unique records with context and deterministic ordering."""
     if resource_context is not None and not isinstance(
         resource_context, Mapping
@@ -86,7 +88,10 @@ def _normalize_records(raw_records, resource_context):
         seen_ids.add(dataset_id)
         seen_urls.add(dataset_url)
         enrichment = normalize.resource_enrichment(
-            corpus, selected_context.pop(dataset_id, []), counters
+            corpus,
+            selected_context.pop(dataset_id, []),
+            counters,
+            sealed=resource_context_is_sealed,
         )
         fess = normalize.fess_document(
             corpus, counters, resource_context=enrichment
@@ -121,8 +126,13 @@ def build_bundle(
     resource_context: Optional[
         Mapping[str, Sequence[Mapping[str, Any]]]
     ] = None,
+    resource_context_is_sealed: bool = False,
 ) -> Dict[str, Any]:
-    """Validate *input_path* and atomically publish a deterministic bundle."""
+    """Validate *input_path* and atomically publish a deterministic bundle.
+
+    Callers may supply already normalized profiles from a verified bundle.
+    These entries still undergo schema validation and candidate binding.
+    """
 
     source = storage._absolute_without_resolving(input_path)
     root = storage._absolute_without_resolving(output_root)
@@ -145,7 +155,7 @@ def build_bundle(
         lock_descriptor = storage._open_lock(root_descriptor)
         raw_records = snapshot.load_source(source)
         normalized, counters = _normalize_records(
-            raw_records, resource_context
+            raw_records, resource_context, resource_context_is_sealed
         )
 
         dataset_ids = [item[0] for item in normalized]

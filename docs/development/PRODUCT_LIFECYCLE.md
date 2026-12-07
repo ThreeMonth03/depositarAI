@@ -876,7 +876,7 @@ bundle 為基準、略過 TTL）、`stage-catalog` 其餘步驟、`prepare-query
 | `--max-changed` | `200` | 修改的資料集超過此數時暫停，範圍同上 |
 | `--inference-policy` | `shared-only` | 沿用現役推論 slot；人工維護可指定 `allow-outage`，允許停站更換已知的舊推論 slot |
 | `--deadline-seconds` | 無 | 整次 refresh 的時間預算（正整數秒）；剩餘時間不足以切換與清理時，在啟動新 release 或停止舊 gateway 前暫停 |
-| `--profile-set`、`--profile-file`、`--profile-baseline-bundle` | 無 | 與 `sync` 相同；須與現役 catalog 的選取相同 |
+| `--profile-set`、`--profile-file`、`--profile-baseline-bundle` | 無 | 預設依來源身分沿用現役摘要。顯式匯入與 `sync` 相同，若既有文件的摘要有變則暫停 |
 | `--max-passes`、`--wall-seconds` | `16`、`7200` | 與 `stage-catalog` 相同，只限制向量階段 |
 
 - 同步前先確認收據容量，必要時退役已完成的收據。搜尋文件沒有變更或差異超過門檻時，

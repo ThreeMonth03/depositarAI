@@ -712,6 +712,95 @@ def _failure_details(error):
     return "unexpected_failure", "Exception"
 
 
+def _build_with_profiles(
+    root,
+    snapshot_path,
+    built,
+    catalog,
+    *,
+    profile_files,
+    profile_set,
+    profile_baseline_bundle,
+    routed_bundle,
+    deadline,
+):
+    if routed_bundle is None and not (
+        profile_files or profile_set is not None
+    ):
+        return built, {
+            "selected_count": 0,
+            "included_count": 0,
+            "skipped_count": 0,
+            "resources": [],
+        }
+
+    from search.operations.documents import enrichment
+
+    if routed_bundle is not None:
+        context, report = enrichment.carry_forward(
+            *routed_bundle, built, catalog
+        )
+        if not context:
+            return built, report
+        enriched = builder.build_bundle(
+            snapshot_path,
+            root / "bundles",
+            resource_context=context,
+            resource_context_is_sealed=True,
+        )
+    else:
+        # Explicit admission is per request, including metadata TTL hits.
+        with _profile_baseline(
+            built, profile_baseline_bundle, profile_set
+        ) as (profile_bundle, profile_manifest, baseline_report):
+            context, report = enrichment.load_profiles(
+                profile_files,
+                profile_bundle,
+                profile_manifest,
+                snapshot_path,
+                profile_set=profile_set,
+                deadline=deadline,
+            )
+            report.update(baseline_report)
+            enriched = builder.build_bundle(
+                snapshot_path, root / "bundles", resource_context=context
+            )
+    if (
+        enriched["manifest"]["artifacts"]["source.jsonl.gz"]
+        != built["manifest"]["artifacts"]["source.jsonl.gz"]
+    ):
+        raise enrichment.EnrichmentError("document_enrichment_source_mismatch")
+    return enriched, report
+
+
+def _validate_profile_selection(
+    profile_files,
+    profile_set,
+    profile_baseline_bundle,
+    carry_profiles,
+    baseline,
+):
+    if (
+        not isinstance(profile_files, (list, tuple))
+        or len(profile_files) > 20
+        or profile_set is not None
+        and not isinstance(profile_set, (str, Path))
+        or profile_files
+        and profile_set is not None
+        or profile_baseline_bundle is not None
+        and (
+            not isinstance(profile_baseline_bundle, (str, Path))
+            or profile_set is None
+        )
+        or type(carry_profiles) is not bool
+        or carry_profiles
+        and (baseline is None or profile_files or profile_set is not None)
+    ):
+        raise storage.SyncError(
+            "TTL, force or profile selection is outside its bounded policy"
+        )
+
+
 def sync(
     cache_root,
     *,
@@ -723,6 +812,7 @@ def sync(
     profile_files=(),
     profile_set=None,
     profile_baseline_bundle=None,
+    carry_profiles=False,
 ):
     """Return a staged immutable snapshot/bundle/diff; never change active
     state.
@@ -732,21 +822,15 @@ def sync(
         or not math.isfinite(ttl_seconds)
         or not 0 <= ttl_seconds <= MAX_TTL_SECONDS
         or type(force) is not bool
-        or not isinstance(profile_files, (list, tuple))
-        or len(profile_files) > 20
-        or profile_set is not None
-        and not isinstance(profile_set, (str, Path))
-        or profile_files
-        and profile_set is not None
-        or profile_baseline_bundle is not None
-        and (
-            not isinstance(profile_baseline_bundle, (str, Path))
-            or profile_set is None
-        )
     ):
-        raise storage.SyncError(
-            "TTL, force or profile selection is outside its bounded policy"
-        )
+        raise storage.SyncError("TTL or force is outside its bounded policy")
+    _validate_profile_selection(
+        profile_files,
+        profile_set,
+        profile_baseline_bundle,
+        carry_profiles,
+        baseline,
+    )
     if snapshot is not None and fetch is not None:
         raise storage.SyncError(
             "offline snapshot and network fetch are mutually exclusive"
@@ -754,6 +838,7 @@ def sync(
     before = _baseline(
         baseline
     )  # Refuse bad active identity before any network request.
+    routed_bundle = (Path(baseline[0]), before) if carry_profiles else None
     started = time.monotonic()
     deadline = started + source.DEADLINE_SECONDS
     with _locked_cache(cache_root) as (root, root_fd, folders):
@@ -802,55 +887,24 @@ def sync(
                     bundle_path,
                     expected_manifest_sha256=built["manifest_sha256"],
                 )
-            profile_report = {
-                "selected_count": 0,
-                "included_count": 0,
-                "skipped_count": 0,
-                "resources": [],
-            }
-            if profile_files or profile_set is not None:
-                from search.operations.documents.enrichment import (
-                    load_profiles,
+            enriched, profile_report = _build_with_profiles(
+                root,
+                snapshot_path,
+                built,
+                catalog,
+                profile_files=profile_files,
+                profile_set=profile_set,
+                profile_baseline_bundle=profile_baseline_bundle,
+                routed_bundle=routed_bundle,
+                deadline=deadline,
+            )
+            if enriched is not built:
+                built = enriched
+                bundle_path = Path(built["bundle_path"])
+                catalog = CatalogBundle.load(
+                    bundle_path,
+                    expected_manifest_sha256=built["manifest_sha256"],
                 )
-
-                baseline_source = built["manifest"]["artifacts"][
-                    "source.jsonl.gz"
-                ]
-                # Profile admission is per request, including metadata TTL
-                # hits; prior receipts never authorize a captured baseline.
-                with _profile_baseline(
-                    built, profile_baseline_bundle, profile_set
-                ) as (profile_bundle, profile_manifest, baseline_report):
-                    context, profile_report = load_profiles(
-                        profile_files,
-                        profile_bundle,
-                        profile_manifest,
-                        snapshot_path,
-                        profile_set=profile_set,
-                        deadline=deadline,
-                    )
-                    profile_report.update(baseline_report)
-                    built = builder.build_bundle(
-                        snapshot_path,
-                        root / "bundles",
-                        resource_context=context,
-                    )
-                    if (
-                        built["manifest"]["artifacts"]["source.jsonl.gz"]
-                        != baseline_source
-                    ):
-                        from search.operations.documents.enrichment import (
-                            EnrichmentError,
-                        )
-
-                        raise EnrichmentError(
-                            "document_enrichment_source_mismatch"
-                        )
-                    bundle_path = Path(built["bundle_path"])
-                    catalog = CatalogBundle.load(
-                        bundle_path,
-                        expected_manifest_sha256=built["manifest_sha256"],
-                    )
             latest = {
                 **latest,
                 "run_id": run_id,

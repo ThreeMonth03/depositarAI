@@ -18,6 +18,9 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from search.catalog.build import builder
+from search.catalog.bundle import CatalogBundle
+from search.catalog.resources import resource_url
 from search.operations import cli, lifecycle, local_status, refresh
 from search.operations.config import GPUConfig, ProductConfig
 from search.operations.deployment import teardown
@@ -99,6 +102,46 @@ def fetcher(rows):
     return fetch
 
 
+def profiled_dataset(index):
+    row = {
+        **dataset(0),
+        "id": f"00000000-0000-4000-8000-{index:012d}",
+        "name": f"profiled-{index}",
+    }
+    identifier = f"11111111-1111-4111-8111-{index:012d}"
+    row["resources"] = [
+        {
+            "id": identifier,
+            "name": "Samples",
+            "format": "CSV",
+            "url": "https://data.depositar.io/samples.csv",
+            "size": 40,
+            "last_modified": "2026-01-01T00:00:00",
+        }
+    ]
+    entry = {
+        "context": {
+            "resource_id": identifier,
+            "name": "Samples",
+            "format": "CSV",
+            "url": resource_url(
+                f"https://data.depositar.io/dataset/{row['name']}", identifier
+            ),
+            "columns": ["sample_value"],
+            "excerpt": "",
+        },
+        "index_text": "sample_value",
+        "profile_sha256": "1" * 64,
+        "source_manifest_sha256": "2" * 64,
+        "content_sha256": "3" * 64,
+        "extractor_image_id": "sha256:" + "4" * 64,
+        "extractor_source_sha256": "5" * 64,
+        "acquired_at": 100,
+        "truncated": False,
+    }
+    return row, [entry]
+
+
 class StepFailure(ValueError):
     """A step's failure; the CLI would report it without a fixed code."""
 
@@ -136,8 +179,8 @@ class RefreshTests(unittest.TestCase):
         self.cases = 0
         self.new_case()
 
-    def new_case(self):
-        """A fresh state root that routes a release of three datasets."""
+    def new_case(self, rows=None, contexts=None):
+        """A fresh state root that routes a sealed catalog."""
         self.cases += 1
         self.config = ProductConfig(
             2,
@@ -154,9 +197,22 @@ class RefreshTests(unittest.TestCase):
         self.inference_changed = False
         self.to_stop = None
         self.now = 1796515200
-        self.rows = [dataset(index) for index in range(3)]
-        lifecycle.sync_metadata(self.config, fetch=fetcher(self.rows))
+        self.rows = (
+            [dataset(index) for index in range(3)] if rows is None else rows
+        )
+        initial = lifecycle.sync_metadata(
+            self.config, fetch=fetcher(self.rows)
+        )
         with locked_state(self.config) as store:
+            if contexts:
+                built = builder.build_bundle(
+                    Path(initial["snapshot_path"]),
+                    store.root / "cache/bundles",
+                    resource_context=contexts,
+                )
+                lifecycle._publish_candidate(
+                    store, REVISION, {**initial, **built}
+                )
             candidate = store.read("candidate.json")
             self.release_slot = (
                 f"release-{candidate['bundle_id'][:12]}-{REVISION[:12]}"
@@ -345,6 +401,77 @@ class RefreshTests(unittest.TestCase):
             ),
         )
         self.assertEqual(report, self.record(refresh.SUMMARY))
+
+    def test_unchanged_profiled_catalog_runs_only_sync(self):
+        row, entries = profiled_dataset(1)
+        self.new_case([row], {row["id"]: entries})
+        candidate = self.record("candidate.json")
+        report = self.refresh()
+        self.assertEqual("unchanged", report["status"])
+        self.assertEqual(0, report["diff"]["changed"])
+        self.assertEqual([], self.events)
+        self.assertEqual(candidate, self.record("candidate.json"))
+
+    def test_refresh_reconciles_kept_and_discarded_profile_resources(self):
+        profiled = [profiled_dataset(index) for index in range(1, 5)]
+        kept, removed, changed, incomplete = rows = [
+            row for row, _ in profiled
+        ]
+        incomplete["resources"][0]["last_modified"] = "unknown"
+        self.new_case(rows, {row["id"]: entries for row, entries in profiled})
+
+        removed["resources"].clear()
+        changed["resources"][0]["size"] += 1
+        report = self.refresh()
+        self.assertEqual("refreshed", report["status"])
+        result_path = (
+            self.config.state_root
+            / "cache/runs"
+            / report["sync_run"]
+            / "result.json"
+        )
+        sync = json.loads(result_path.read_text(encoding="utf-8"))
+        counts = sync["resource_profiles"]
+        self.assertEqual(1, counts["carried_count"])
+        self.assertEqual(2, counts["missing_count"])
+        self.assertEqual(3, counts["discarded_count"])
+
+        bundle = CatalogBundle.load(
+            Path(sync["bundle_path"]),
+            expected_manifest_sha256=sync["manifest_sha256"],
+        )
+        self.assertEqual(
+            3, sum(row["resource_count"] for row in bundle.documents)
+        )
+        self.assertEqual(
+            {(kept["id"], kept["resources"][0]["id"])},
+            {
+                (row["dataset_id"], context["resource_id"])
+                for row in bundle.documents
+                for context in row["resource_context"]
+            },
+        )
+
+    def test_real_profile_losses_count_toward_the_default_limit(self):
+        profiled = [profiled_dataset(index) for index in range(201)]
+        rows = [row for row, _ in profiled]
+        contexts = {row["id"]: entries for row, entries in profiled}
+        self.new_case(rows, contexts)
+        candidate = self.record("candidate.json")
+        for row in rows:
+            row["resources"][0]["size"] += 1
+        paused = self.refresh()
+        self.assertEqual("paused", paused["status"])
+        self.assertEqual("refresh_changed_limit", paused["reason"])
+        self.assertEqual(201, paused["diff"]["changed"])
+        self.assertEqual([], self.events)
+        self.assertEqual(candidate, self.record("candidate.json"))
+        self.assertEqual(self.pointer, self.record("active.json"))
+
+        rows[-1]["resources"][0]["size"] -= 1
+        accepted = self.refresh()
+        self.assertEqual("refreshed", accepted["status"])
+        self.assertEqual(200, accepted["diff"]["changed"])
 
     def test_a_change_switches_beside_the_routed_release(self):
         report = self.refresh(self.changed_rows())
@@ -837,17 +964,19 @@ class ReviewTests(unittest.TestCase):
                 self.diff(review_reasons=["dataset_count_more_than_doubled"]),
                 ("paused", "refresh_count_anomaly"),
             ),
-            (
-                self.diff(
-                    changed=[
-                        {"dataset_id": IDS[0], "fields": ["resource_context"]}
-                    ]
-                ),
-                ("paused", "refresh_profiles_changed"),
-            ),
         ):
             with self.subTest(expected=expected):
                 self.assertEqual(expected, refresh.review(diff, 2, 2)[:2])
+
+    def test_explicit_profile_changes_still_require_review(self):
+        diff = self.diff(
+            changed=[{"dataset_id": IDS[0], "fields": ["resource_context"]}]
+        )
+        self.assertEqual(("changed", None), refresh.review(diff, 2, 2)[:2])
+        self.assertEqual(
+            ("paused", "refresh_profiles_changed"),
+            refresh.review(diff, 2, 2, explicit_profiles=True)[:2],
+        )
 
     def test_limits_are_bounded_integers(self):
         for value in (0, 20, refresh.MAX_LIMIT):
