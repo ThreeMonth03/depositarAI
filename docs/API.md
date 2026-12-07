@@ -455,6 +455,39 @@ API 本身不保存 session；網站的版本衝突、到期與 session 所有�
 - 摘要與搜尋共用同一個本機模型，但使用各自的 admission slot，所以摘要不會讓下一輪
   搜尋回 429；兩者在模型伺服器排隊。單次期限 30 秒。
 
+### 測試站摘要驗證計數
+
+在測試站確認本輪使用的 `conversation-api` 容器，將容器名稱填入 `api_container`。
+一次測一題，在發出摘要請求前與回應後分別記下 UTC 時間，填入 `start_utc` 和
+`end_utc`，再讀取這個時段的伺服器 log：
+
+```sh
+docker logs --since "$start_utc" --until "$end_utc" "$api_container" 2>&1 \
+  | sed -n 's/^[^{]*\({"event":"overview_validation",.*\)$/\1/p'
+```
+
+每次完成驗證會寫一筆 INFO 事件。`input_sentences` 是模型輸出陣列的項目數，
+`kept_sentences` 是保留數，兩者相減即移除數。`removed_by_reason` 按每句遇到的
+第一個拒絕原因計數，只列非零項目。空摘要回 `none` 時也有事件。無法取得或解析成
+有效陣列的模型回應沒有計數事件。公開 API 回應維持原格式。
+
+| 代碼 | 判定 |
+| --- | --- |
+| `sentence_limit` | 超過三句的候選項目 |
+| `invalid_sentence` | 項目結構、文字型別或引用不符 |
+| `unsafe_normalization` | 正規化會改變受檢內容，或含殘留引用狀標記、隱藏字元 |
+| `invalid_text` | 文字長度、句末、純文字格式或資料集編號不符 |
+| `addressed_text` | 對讀者或模型說話 |
+| `answers_request` | 給出答案、比較結論或未允許的數值 |
+| `unsupported_time` | 日期、連續性或檔名年份缺乏所需依據 |
+| `unsupported_number` | 一般數字缺乏依據 |
+| `unsupported_character` | 罕用字缺乏依據 |
+| `unsupported_format` | 格式缺乏依據，或格式說法含排他或否定用語 |
+| `unsupported_content` | 用詞未達字面依據門檻 |
+
+事件只有固定名稱、原因代碼與計數。句子、查詢、卡片資料、引用和任何識別碼都留在事件之外。
+若同一時段看到多筆事件，請在沒有其他摘要請求的時段重測該題。
+
 ## 呈現與資料權限
 
 所有 title、snippet 與 metadata 都當成不可信文字，以文字 escaping 呈現。

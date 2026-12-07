@@ -1171,6 +1171,78 @@ class GenerateTests(unittest.TestCase):
             [sentence("綠島溪流水質提供 CSV 與 KML。", 2)], result["sentences"]
         )
 
+    def test_validation_logs_only_counts_and_fixed_rejection_codes(self):
+        private_card = "PRIVATE_CARD_MARKER"
+        self.bundle.documents = (document(IDS[0], notes=private_card),)
+        payload = self.payload(
+            query="PRIVATE_QUERY_MARKER", dataset_ids=[IDS[0]]
+        )
+        kept = sentence("綠島溪流水質提供 CSV。", 1)
+        candidates = [
+            kept,
+            sentence("綠島溪流水質涵蓋 2026 年。", 1),
+            sentence("綠島溪流水質提供 PDF。", 1),
+            sentence("PRIVATE_OMITTED_SENTENCE。", 1),
+        ]
+        planner = FakePlanner({"sentences": candidates})
+        with self.assertLogs("uvicorn.error.overview", level="INFO") as logs:
+            result = overview.generate(payload, planner, self.settings)
+
+        self.assertEqual([kept], result["sentences"])
+        self.assertEqual(1, len(logs.records))
+        message = logs.records[0].getMessage()
+        self.assertEqual(1, len(message.splitlines()))
+        event = json.loads(message)
+        self.assertEqual(
+            {
+                "event": "overview_validation",
+                "input_sentences": 4,
+                "kept_sentences": 1,
+                "removed_by_reason": {
+                    "sentence_limit": 1,
+                    "unsupported_time": 1,
+                    "unsupported_format": 1,
+                },
+            },
+            event,
+        )
+        logged = json.dumps(event, ensure_ascii=False)
+        for private_value in (
+            private_card,
+            payload["query"],
+            payload["catalog_manifest_sha256"],
+            IDS[0],
+            "綠島溪流水質",
+            *(candidate["text"] for candidate in candidates),
+        ):
+            with self.subTest(private_value=private_value):
+                self.assertNotIn(private_value, logged)
+
+    def test_empty_overview_logs_counts_for_all_removed_sentences(self):
+        planner = FakePlanner(
+            {
+                "sentences": [
+                    sentence("綠島溪流水質涵蓋 2026 年。", 2),
+                    sentence("綠島溪流水質涵蓋 2027 年。", 2),
+                ]
+            }
+        )
+        with self.assertLogs("uvicorn.error.overview", level="INFO") as logs:
+            result = overview.generate(self.payload(), planner, self.settings)
+
+        self.assertEqual("none", result["status"])
+        self.assertEqual([], result["sentences"])
+        self.assertEqual(1, len(logs.records))
+        self.assertEqual(
+            {
+                "event": "overview_validation",
+                "input_sentences": 2,
+                "kept_sentences": 0,
+                "removed_by_reason": {"unsupported_time": 2},
+            },
+            json.loads(logs.records[0].getMessage()),
+        )
+
     def test_open_starts_are_checked_against_the_model_input(self):
         self.bundle.condition_metadata[IDS[1]] = conditions("2007", None)
         planner = FakePlanner(

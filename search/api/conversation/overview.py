@@ -10,7 +10,9 @@ a value or a comparison. A sentence failing any check is dropped rather
 than repaired. Readers see exactly the text the checks read.
 """
 
+from collections import Counter
 import json
+import logging
 import re
 from typing import NamedTuple
 import unicodedata
@@ -25,6 +27,9 @@ from ..shared.config import Settings
 from ..shared.model_transport import ModelTransport
 from . import cues
 from .contract import OverviewRequest
+
+# The API container routes this logger to its server log at INFO.
+LOGGER = logging.getLogger("uvicorn.error.overview")
 
 PROMPT = (
     "You write a short overview of dataset search results for depositar, a "
@@ -834,40 +839,59 @@ def _sources(item, count):
     return sorted(set(sources))
 
 
-def _plain(text, checked, question):
-    """Whether a sentence is complete, plain text that describes datasets."""
-    return (
-        1 <= len(text) <= MAX_SENTENCE_CHARS
-        and bool(_COMPLETE.search(checked))
-        and not _UNSAFE.search(checked)
-        and not _DATASET_NUMBER.search(checked)
-        and not _ADDRESSED.search(checked)
-        and not answers_request(checked, question)
-    )
+def _plain_rejection(text, checked, question):
+    if (
+        not 1 <= len(text) <= MAX_SENTENCE_CHARS
+        or not _COMPLETE.search(checked)
+        or _UNSAFE.search(checked)
+        or _DATASET_NUMBER.search(checked)
+    ):
+        return "invalid_text"
+    if _ADDRESSED.search(checked):
+        return "addressed_text"
+    if answers_request(checked, question):
+        return "answers_request"
+    return None
 
 
-def _grounded(checked, cited):
-    """Whether the cited metadata supports a sentence's numbers, rare
-    characters, formats, coverage claims and content.
+def _grounding_rejection(checked, cited):
+    """Return the code for the first check with insufficient evidence.
 
     A sentence citing several datasets may use a number, format or word any
     of them has. A date range needs evidence from one dataset.
     """
-    text = "".join(item.text for item in cited)
-    formats = list(_format_matches(checked))
     remaining = _text_without_supported_dates(checked, cited)
-    return (
-        remaining is not None
-        and _numbers(remaining)
-        <= set().union(*(item.numbers for item in cited))
-        and not any(
-            _rare(char) and char not in text for char in _HAN.findall(checked)
-        )
-        and _formats_supported(
-            checked, formats, set().union(*(item.formats for item in cited))
-        )
-        and _supported(_omit_matches(checked, formats), cited)
+    if remaining is None:
+        return "unsupported_time"
+    if _numbers(remaining) - set().union(*(item.numbers for item in cited)):
+        return "unsupported_number"
+    text = "".join(item.text for item in cited)
+    if any(_rare(char) and char not in text for char in _HAN.findall(checked)):
+        return "unsupported_character"
+    formats = list(_format_matches(checked))
+    if not _formats_supported(
+        checked, formats, set().union(*(item.formats for item in cited))
+    ):
+        return "unsupported_format"
+    if not _supported(_omit_matches(checked, formats), cited):
+        return "unsupported_content"
+    return None
+
+
+def _checked_sentence(item, evidence, question):
+    sources = _sources(item, len(evidence))
+    if sources is None:
+        return None, "invalid_sentence"
+    text = _shown(item["text"])
+    checked = _read(text)
+    if checked is None:
+        return None, "unsafe_normalization"
+    reason = _plain_rejection(text, checked, question) or _grounding_rejection(
+        checked, [evidence[i - 1] for i in sources]
     )
+    if reason is not None:
+        return None, reason
+    return {"text": text, "sources": sources}, None
 
 
 def checked_sentences(
@@ -875,7 +899,7 @@ def checked_sentences(
 ):
     """Keep only cited, plain sentences whose content, numbers, formats and
     coverage claims the metadata they cite supports, and that neither
-    address a reader nor answer the request.
+    address a reader nor answer the request. Log anonymous validation counts.
 
     :param value: the model's parsed output.
     :param datasets: the model's input datasets, in source order.
@@ -893,6 +917,7 @@ def checked_sentences(
         or type(value["sentences"]) is not list
     ):
         raise ValueError("invalid overview output")
+    candidates = value["sentences"]
     conditions = (
         [None] * len(datasets)
         if catalog_conditions is None
@@ -903,18 +928,27 @@ def checked_sentences(
         for item, entry in zip(datasets, conditions, strict=True)
     ]
     sentences = []
-    for item in value["sentences"][:MAX_SENTENCES]:
-        sources = _sources(item, len(evidence))
-        if sources is None:
-            continue
-        text = _shown(item["text"])
-        checked = _read(text)
-        if (
-            checked is not None
-            and _plain(text, checked, question)
-            and _grounded(checked, [evidence[i - 1] for i in sources])
-        ):
-            sentences.append({"text": text, "sources": sources})
+    removed = Counter()
+    if len(candidates) > MAX_SENTENCES:
+        removed["sentence_limit"] = len(candidates) - MAX_SENTENCES
+    for item in candidates[:MAX_SENTENCES]:
+        sentence, reason = _checked_sentence(item, evidence, question)
+        if reason is None:
+            sentences.append(sentence)
+        else:
+            removed[reason] += 1
+    LOGGER.info(
+        "%s",
+        json.dumps(
+            {
+                "event": "overview_validation",
+                "input_sentences": len(candidates),
+                "kept_sentences": len(sentences),
+                "removed_by_reason": removed,
+            },
+            separators=(",", ":"),
+        ),
+    )
     return sentences
 
 
