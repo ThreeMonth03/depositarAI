@@ -2,6 +2,7 @@
 
 import asyncio
 from contextlib import asynccontextmanager
+import re
 
 from django.urls import path
 from pydantic import Field, ValidationError, field_validator
@@ -20,11 +21,12 @@ from search.http.body import bounded_body, replay_body
 from search.http.responses import json_response
 from search.http.views import APIView
 from search.serialization import strict_json
+from search.secrets import read_secret
 from search.api.shared.schemas import StrictModel
 from search.planning.clock import normalize_context
 from search.planning.contract import checked_query
 from .identity import QUOTA_REFUND, EdgeIdentity
-from .sessions import SessionError, Sessions
+from .sessions import CommittedTurn, SessionError, Sessions
 from search.trace.contract import CaptureChoice, WithdrawChoice
 from search.trace.worker import TraceSink
 from .trace import SearchTrace, utc_now
@@ -52,6 +54,8 @@ class UserOverview(StrictModel):
 # requests well below the API server's 16 connections; with room for every
 # admitted turn, excess requests still reach the API and get its wait hint.
 UPSTREAM_TURNS = 2 * (SEARCH_SLOTS + SEARCH_WAITING)
+TURN_ATTEMPT = re.compile(r"(0|[1-9]|1[0-9]):([0-9a-f]{32})")
+BFF_REVISION = "X-BFF-Revision"
 
 
 def problem(status, code, retry_after=2):
@@ -72,6 +76,7 @@ def _headers(raw):
             b"authorization",
             b"content-length",
             b"content-type",
+            b"x-search-turn",
         }:
             duplicate = True
         headers[name] = value.decode("latin-1")
@@ -110,8 +115,8 @@ class WebBoundary:
         if scope["path"].startswith("/api/"):
             if duplicate or scope.get("query_string"):
                 return 400, "invalid_request"
-            # Same-origin browser GET requests may omit Origin. Only this
-            # read-only metadata checks accept its absence; no CORS wildcard.
+            # Same-origin browser GET requests may omit Origin. Only these
+            # read-only endpoints accept its absence.
             access_check = scope["method"] == "GET" and scope["path"] in {
                 "/api/access",
                 "/api/session",
@@ -208,7 +213,36 @@ def _token(request):
     return auth[7:]
 
 
-async def _turn(payload, request, upstream, sessions, slots, trace):
+def _attempt(request):
+    header = request.headers.get("X-Search-Turn")
+    if header is None:
+        return None
+    match = TURN_ATTEMPT.fullmatch(header)
+    if match is None:
+        raise SessionError(422, "invalid_request")
+    return int(match[1]), match[2]
+
+
+def _record_turn(response, session, attempt, revision):
+    if response.status_code != 200:
+        return
+    response[BFF_REVISION] = revision
+    session.last_attempt = attempt[1] if attempt is not None else None
+    session.last_turn = (
+        CommittedTurn(
+            revision=revision,
+            result=response.data["result"],
+            context_used=response.data["context_used"],
+        )
+        if attempt is not None
+        else None
+    )
+
+
+async def _turn(payload, request, upstream, sessions, slots, trace, revision):
+    attempt = _attempt(request)
+    if attempt is not None and attempt[0] != payload.version:
+        return problem(422, "invalid_request")
     context = {"reference_time": utc_now(), "timezone": payload.timezone}
     try:
         normalize_context(context)
@@ -216,23 +250,25 @@ async def _turn(payload, request, upstream, sessions, slots, trace):
         return problem(422, "invalid_timezone")
     try:
         async with slots.claim():
-            session = sessions.begin(
+            async with sessions.turn(
                 _token(request),
                 payload.version,
                 request.scope["state"]["owner"],
-            )
-            return await admitted_turn(
-                payload,
-                session,
-                upstream,
-                trace,
-                context,
-                problem,
-                client=sessions.client_key(session),
-                network=sessions.network_key(
-                    request.scope["state"]["access"].network
-                ),
-            )
+            ) as session:
+                response = await admitted_turn(
+                    payload,
+                    session,
+                    upstream,
+                    trace,
+                    context,
+                    problem,
+                    client=sessions.client_key(session),
+                    network=sessions.network_key(
+                        request.scope["state"]["access"].network
+                    ),
+                )
+                _record_turn(response, session, attempt, revision)
+                return response
     except Busy:
         return problem(429, "busy")
 
@@ -255,7 +291,7 @@ def _lifecycle(sessions, sink, limits):
         finally:
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
-            sessions.items.clear()
+            await sessions.close()
             try:
                 sink.close(limits.shutdown_seconds)
             except Exception:
@@ -264,15 +300,36 @@ def _lifecycle(sessions, sink, limits):
     return lifespan
 
 
+async def _session_status(request, sessions, trace):
+    token, owner = _token(request), request.scope["state"]["owner"]
+    attempt = _attempt(request)
+    if attempt is None:
+        session = await sessions.read(token, owner)
+        return Response({"trace": trace.status(session)})
+    session, committed, reply = await sessions.reconcile(
+        token, owner, *attempt
+    )
+    if not committed:
+        return Response(status=204)
+    if reply is None:
+        return Response({"status": "committed", "version": session.version})
+    return Response(
+        {
+            "version": session.version,
+            "result": reply.result,
+            "context_used": reply.context_used,
+            "trace": trace.status(session),
+        },
+        headers={BFF_REVISION: reply.revision},
+    )
+
+
 def _session_view(sessions, trace, settings, identity):
     class SessionView(WebsiteView):
         http_method_names = ["get", "post", "patch", "delete"]
 
         async def get(self, request):
-            session = sessions.get(
-                _token(request), request.scope["state"]["owner"]
-            )
-            return Response({"trace": trace.status(session)})
+            return await _session_status(request, sessions, trace)
 
         async def post(self, request):
             choice = CaptureChoice.model_validate(request.data)
@@ -280,7 +337,7 @@ def _session_view(sessions, trace, settings, identity):
                 return problem(503, "capture_unavailable")
             access = request.scope["state"]["access"]
             try:
-                token = sessions.create(
+                token, session = await sessions.open(
                     request.scope["state"]["owner"],
                     # Challenge identities are cheap, so their sessions are
                     # also bounded by source network.
@@ -306,26 +363,20 @@ def _session_view(sessions, trace, settings, identity):
                     "expires_in": sessions.ttl,
                     "max_turns": sessions.max_turns,
                     "revision": settings.revision,
-                    "trace": trace.status(
-                        sessions.get(token, request.scope["state"]["owner"])
-                    ),
+                    "trace": trace.status(session),
                 }
             )
 
         async def patch(self, request):
             WithdrawChoice.model_validate(request.data)
-            session = sessions.get(
+            session = await sessions.read(
                 _token(request), request.scope["state"]["owner"]
             )
             return Response({"trace": trace.withdraw(session)})
 
         async def delete(self, request):
             token, owner = _token(request), request.scope["state"]["owner"]
-            session = sessions.items.get(token)
-            value = None
-            if session is not None and session.owner == owner:
-                value = trace.withdraw(session)
-            sessions.delete(token, owner)
+            value = await sessions.clear(token, owner, trace.withdraw)
             return Response({"status": "cleared", "trace": value})
 
     return SessionView
@@ -338,10 +389,28 @@ OVERVIEW_WAITING = 4
 OVERVIEW_WAIT_SECONDS = 15
 
 
+def _session_store(settings):
+    host = settings.session_redis_host
+    password = settings.session_redis_password_file
+    if host is None and password is None:
+        return Sessions()
+    if (
+        not host
+        or password is None
+        or settings.access_mode != "private"
+        or settings.trace_root is not None
+    ):
+        raise ValueError("invalid private session store configuration")
+    from .redis_sessions import RedisSessions
+
+    return RedisSessions(host, read_secret(password))
+
+
 def create_app(settings=None, upstream=None, sessions=None, trace_sink=None):
     settings = settings or WebSettings.from_environment()
     identity = EdgeIdentity(settings.edge_secret_file)
-    upstream, sessions = upstream or Upstream(settings), sessions or Sessions()
+    upstream = upstream or Upstream(settings)
+    sessions = sessions or _session_store(settings)
     slots = Slots(UPSTREAM_TURNS)
     # Overviews queue at the model server behind turns, never take a turn's
     # slot, and stay one per session turn.
@@ -355,6 +424,7 @@ def create_app(settings=None, upstream=None, sessions=None, trace_sink=None):
         http_method_names = ["get"]
 
         async def get(self, request):
+            await sessions.check()
             return Response({"status": "ok"})
 
     class AccessView(WebsiteView):
@@ -373,20 +443,22 @@ def create_app(settings=None, upstream=None, sessions=None, trace_sink=None):
 
         async def post(self, request):
             payload = UserOverview.model_validate(request.data)
-            session = sessions.get(
-                _token(request), request.scope["state"]["owner"]
-            )
-            return await admitted_overview(
-                session,
+            async with sessions.overview(
+                _token(request),
+                request.scope["state"]["owner"],
                 payload.version,
-                upstream,
-                overview_line,
-                problem,
-                client=sessions.client_key(session),
-                network=sessions.network_key(
-                    request.scope["state"]["access"].network
-                ),
-            )
+            ) as session:
+                return await admitted_overview(
+                    session,
+                    payload.version,
+                    upstream,
+                    overview_line,
+                    problem,
+                    client=sessions.client_key(session),
+                    network=sessions.network_key(
+                        request.scope["state"]["access"].network
+                    ),
+                )
 
     class TurnView(WebsiteView):
         http_method_names = ["post"]
@@ -399,6 +471,7 @@ def create_app(settings=None, upstream=None, sessions=None, trace_sink=None):
                 sessions,
                 slots,
                 trace,
+                settings.revision,
             )
             # The API never admitted a busy turn, so the entrance may
             # release the quota it counted for this request.

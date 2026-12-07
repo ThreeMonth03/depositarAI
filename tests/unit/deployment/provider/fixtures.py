@@ -48,10 +48,13 @@ def provider_cpu_images(cpu, models):
     cpu_fixtures.reseal(cpu)
 
 
-def provider_fixture():
+def provider_fixture(*, shared_sessions=False):
     def factory():
         return client_evidence(
-            revision="6" * 40, api_id="d" * 64, image_id="sha256:" + "f" * 64
+            revision="6" * 40,
+            api_id="d" * 64,
+            image_id="sha256:" + "f" * 64,
+            shared_sessions=shared_sessions,
         )
 
     with patch.object(cpu_fixtures, "client_evidence", factory):
@@ -923,7 +926,9 @@ def dual_snapshot(*, separate_catalogs=False):
     cpus = [
         _cpu(member, index, models)
         for index, member in enumerate(
-            shared_evidence(separate_catalogs=separate_catalogs)
+            shared_evidence(
+                separate_catalogs=separate_catalogs, shared_sessions=False
+            )
         )
     ]
     bindings, groups, networks = _catalogs(cpus)

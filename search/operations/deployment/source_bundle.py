@@ -136,7 +136,8 @@ RERANKER_PY = _paths(
 RERANKER = RERANKER_PY | {"search/reranker/requirements.lock"}
 WEB = _paths(
     "search/web/",
-    "__init__.py app.py identity.py origin.py sessions.py trace.py turn.py "
+    "__init__.py app.py identity.py origin.py redis_sessions.py "
+    "session_limits.py sessions.py trace.py turn.py "
     "upstream.py "
     "requirements.lock",
 )
@@ -201,8 +202,8 @@ RECIPES = {
         "dockerfile": "deploy/docker/web/Dockerfile",
         "dockerfile_sha256": "c2cf833fa18af7817785625988b25728"
         "7fc7fa799a9c4be5f1682ca3d15150eb",
-        "dockerignore_sha256": "e81d7e4ab33dd8ad371f1117f670512f"
-        "3bba0f2e4d28f9fbea96bf422a1c9969",
+        "dockerignore_sha256": "60a0a170c7140f6a6f854a3f1d5ff8dc"
+        "9bba08358c80a64b191731e68a78faab",
         "bases": (PYTHON_BASE,),
         "inputs": WEB_CONTRACT
         | HTTP

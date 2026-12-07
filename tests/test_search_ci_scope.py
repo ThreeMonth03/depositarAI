@@ -1455,7 +1455,7 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
             for line in result.stdout.splitlines()
             if line.startswith("CI_PHASE ")
         ]
-        self.assertEqual(14, len(phases))
+        self.assertEqual(15, len(phases))
         for line in phases:
             self.assertRegex(
                 line, r"^CI_PHASE phase=[a-z-]+ seconds=\d+ exit=0$"
@@ -1535,7 +1535,8 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
                     kind,
                     tuple(
                         re.sub(
-                            r"depositar-web-(?:ci-\d+|pull-[^/]+)",
+                            r"depositar-(?:web-(?:ci-\d+|pull-[^/]+)"
+                            r"|codex-sessions-ci(?:-\d+|\.[^/,]+))",
                             "depositar-web-fixture",
                             value,
                         )
@@ -1575,6 +1576,7 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
         }
         browser_phases = {
             "browser-image",
+            "shared-sessions",
             "gateway-bootstrap",
             "browser-fixture",
             "browser-image-wait",

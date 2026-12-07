@@ -12,9 +12,14 @@ profile.
 from __future__ import annotations
 
 import re
+from pathlib import PurePosixPath
 
 from search.operations.catalog import client_lease, policy
-from search.operations.deployment import process_identity, source_bundle
+from search.operations.deployment import (
+    process_identity,
+    session_store,
+    source_bundle,
+)
 from search.operations.shared import private_io
 
 
@@ -79,19 +84,7 @@ def _labels(lease, role, source):
     }
 
 
-def _plan(compose, lease):
-    """Close the other two renderer profiles; the lease checker closes API."""
-    api = compose["services"]["conversation-api"]
-    web = _closed(
-        compose["services"]["web"],
-        client_lease.API_FIELDS,
-        "release_runtime_web_plan_invalid",
-    )
-    embedding = _closed(
-        compose["services"]["filtered-embedding"],
-        client_lease.API_FIELDS - {"labels"} | {"command"},
-        "release_runtime_embedding_plan_invalid",
-    )
+def _service_limits(api, web, embedding):
     user = re.fullmatch(
         r"([1-9][0-9]{0,9}):([1-9][0-9]{0,9})", str(api["user"])
     )
@@ -141,20 +134,43 @@ def _plan(compose, lease):
             service["healthcheck"]
         ) != private_io.canonical(health):
             raise ReleaseRuntimeError("release_runtime_health_plan_invalid")
+
+
+def _web_plan(compose, lease, web, api):
+    project = compose["name"]
+    networks = {"website": {"aliases": [project + "-web"]}}
+    environment = {
+        "WEB_ORIGIN": "http://127.0.0.1:18083",
+        "WEB_UPSTREAM": "http://conversation-api:8000",
+        "NVIDIA_VISIBLE_DEVICES": "void",
+    }
+    api_key = next(
+        mount
+        for mount in api["volumes"]
+        if mount["target"] == "/run/secrets/api_key"
+    )
+    volumes = [api_key]
+    if session_store.enabled(compose):
+        networks["sessions"] = {}
+        environment.update(session_store.web_environment())
+        state_root = PurePosixPath(api_key["source"]).parents[1]
+        volumes.append(session_store.web_mount(state_root))
     source = web["labels"].get("io.depositar.ai.source.sha256")
     if (
         type(source) is not str
         or source_bundle.DIGEST.fullmatch(source) is None
         or web["labels"] != _labels(lease, "web", source)
-        or web["networks"]
-        != {"website": {"aliases": [compose["name"] + "-web"]}}
-        or web["environment"]
-        != {
-            "WEB_ORIGIN": "http://127.0.0.1:18083",
-            "WEB_UPSTREAM": "http://conversation-api:8000",
-            "NVIDIA_VISIBLE_DEVICES": "void",
-        }
-        or embedding["networks"] != ["website"]
+        or web["networks"] != networks
+        or web["environment"] != environment
+    ):
+        raise ReleaseRuntimeError("release_runtime_service_plan_invalid")
+    if web["volumes"] != volumes:
+        raise ReleaseRuntimeError("release_runtime_mount_plan_invalid")
+
+
+def _embedding_plan(embedding):
+    if (
+        embedding["networks"] != ["website"]
         or embedding["command"] != ["serve"]
         or embedding["environment"]
         != {
@@ -169,13 +185,6 @@ def _plan(compose, lease):
         }
     ):
         raise ReleaseRuntimeError("release_runtime_service_plan_invalid")
-    api_key = next(
-        mount
-        for mount in api["volumes"]
-        if mount["target"] == "/run/secrets/api_key"
-    )
-    if web["volumes"] != [api_key]:
-        raise ReleaseRuntimeError("release_runtime_mount_plan_invalid")
     volumes = embedding["volumes"]
     if type(volumes) is not list or len(volumes) != 1:
         raise ReleaseRuntimeError("release_runtime_mount_plan_invalid")
@@ -197,6 +206,24 @@ def _plan(compose, lease):
         or mount["bind"]["create_host_path"] is not False
     ):
         raise ReleaseRuntimeError("release_runtime_mount_plan_invalid")
+
+
+def _plan(compose, lease):
+    """Close the other two renderer profiles; the lease checker closes API."""
+    api = compose["services"]["conversation-api"]
+    web = _closed(
+        compose["services"]["web"],
+        client_lease.API_FIELDS,
+        "release_runtime_web_plan_invalid",
+    )
+    embedding = _closed(
+        compose["services"]["filtered-embedding"],
+        client_lease.API_FIELDS - {"labels"} | {"command"},
+        "release_runtime_embedding_plan_invalid",
+    )
+    _service_limits(api, web, embedding)
+    _web_plan(compose, lease, web, api)
+    _embedding_plan(embedding)
 
 
 def _healthy(state, starting):
@@ -450,6 +477,32 @@ def _release_client(member, validated_clients, seen):
     return client, core_ids
 
 
+def _attachments(role, row, compose, network_ids):
+    website = compose["networks"]["website"]["name"]
+    expected = {website}
+    if role == "web" and session_store.enabled(compose):
+        expected.add(session_store.NETWORK)
+    attachments = row["NetworkSettings"].get("Networks")
+    if (
+        row["HostConfig"].get("NetworkMode") not in expected
+        or type(attachments) is not dict
+        or set(attachments) != expected
+        or any(
+            type(value) is not dict
+            or value.get("NetworkID") != network_ids[name]
+            for name, value in attachments.items()
+        )
+    ):
+        raise ReleaseRuntimeError("release_runtime_network_attachment_changed")
+    if role == "web":
+        aliases = attachments[website].get("Aliases")
+        if (
+            type(aliases) is not list
+            or compose["name"] + "-web" not in aliases
+        ):
+            raise ReleaseRuntimeError("release_runtime_web_alias_changed")
+
+
 def _validate_containers(
     compose,
     images,
@@ -482,7 +535,6 @@ def _validate_containers(
     if seen & core_ids:
         raise ReleaseRuntimeError("release_runtime_identity_collision")
     _plan(compose, lease)
-    website = compose["networks"]["website"]["name"]
     network_ids = client["network_ids"]
     for role, row in by_role.items():
         service, image = compose["services"][role], images[role]
@@ -510,24 +562,7 @@ def _validate_containers(
             continue
         _resources(row, service, role)
         _mounts(row, service)
-        attachments = row["NetworkSettings"].get("Networks")
-        if (
-            row["HostConfig"].get("NetworkMode") != website
-            or type(attachments) is not dict
-            or set(attachments) != {website}
-            or type(attachments[website]) is not dict
-            or attachments[website].get("NetworkID") != network_ids[website]
-        ):
-            raise ReleaseRuntimeError(
-                "release_runtime_network_attachment_changed"
-            )
-        if role == "web":
-            aliases = attachments[website].get("Aliases")
-            if (
-                type(aliases) is not list
-                or compose["name"] + "-web" not in aliases
-            ):
-                raise ReleaseRuntimeError("release_runtime_web_alias_changed")
+        _attachments(role, row, compose, network_ids)
     return by_role, client
 
 
@@ -588,7 +623,7 @@ def validate_runtime(
             or type(containers) is not list
             or len(containers) != 3
             or type(networks) is not list
-            or not 1 <= len(networks) <= 4
+            or not 1 <= len(networks) <= len(compose["networks"])
         ):
             raise ReleaseRuntimeError("release_runtime_inventory_invalid")
         validated_clients = None

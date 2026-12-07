@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 from search.operations import lifecycle, local_status, state
 from search.operations.config import GPUConfig, ProductConfig
-from search.operations.deployment import composition, teardown
+from search.operations.deployment import composition, session_store, teardown
 from search.operations.shared import private_io
 from search.operations.state import locked_state
 
@@ -145,22 +145,32 @@ class TeardownTests(unittest.TestCase):
             finally:
                 os.close(parent_fd)
 
-    def release(self, slot=RELEASE):
+    def release(self, slot=RELEASE, *, sessions=False):
         project = "depositar-ai-" + slot
         website = project + "_website"
+        networks = {
+            "catalog": {"external": True, "name": CATALOG_NETWORK},
+            "website": {"internal": True, "name": website},
+        }
+        if sessions:
+            networks["sessions"] = {
+                "external": True,
+                "name": session_store.NETWORK,
+            }
         self.write_slot(
             "releases",
             slot,
             {
                 "name": project,
-                "networks": {
-                    "catalog": {"external": True, "name": CATALOG_NETWORK},
-                    "website": {"internal": True, "name": website},
-                },
+                "networks": networks,
             },
         )
         self.docker.network(website, project)
         ids = self.docker.run(project, {website, CATALOG_NETWORK}, 3)
+        if sessions:
+            self.docker.containers[ids[0]]["networks"].add(
+                session_store.NETWORK
+            )
         return project, website, ids
 
     def inference(self):
@@ -267,6 +277,16 @@ class TeardownTests(unittest.TestCase):
         self.assertEqual(("teardown_" + code,), raised.exception.args)
 
     # Releases --------------------------------------------------------------
+
+    def test_stopping_the_last_release_leaves_product_session_store(self):
+        self.docker.network(session_store.NETWORK, session_store.PROJECT)
+        redis = self.docker.run(
+            session_store.PROJECT, {session_store.NETWORK}, 1
+        )
+        self.release(sessions=True)
+        self.stop("stop_release", slot=RELEASE)
+        self.assertEqual(list(self.docker.containers), redis)
+        self.assertEqual(list(self.docker.networks), [session_store.NETWORK])
 
     def test_release_stop_removes_only_its_own_runtime_and_retires_records(
         self,

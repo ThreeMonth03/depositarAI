@@ -1,18 +1,25 @@
-"""Bounded RAM-only state, with monotonic
-absolute expiry and per-turn fencing.
-"""
+"""Search sessions and the in-memory backend for standalone websites."""
 
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 import hmac
 import secrets
 import time
 
 from search.api.conversation.contract import OverviewRequest, SearchState
+from search.api.shared.schemas import StrictModel
+from search.web.session_limits import SESSION_CAPACITY
 
 
 class SessionError(Exception):
     def __init__(self, status, code):
         self.status, self.code = status, code
+
+
+class CommittedTurn(StrictModel):
+    revision: str
+    result: dict[str, object]
+    context_used: dict[str, str]
 
 
 @dataclass
@@ -34,10 +41,22 @@ class Session:
     # The latest turn's relevant datasets; one overview per turn version.
     overview: OverviewRequest | None = None
     overview_version: int | None = None
+    last_attempt: str | None = None
+    snapshot_id: str | None = None
+    last_turn: CommittedTurn | None = None
     # Admission identity of an owner-less session; never its bearer token.
     client: str = field(default_factory=lambda: secrets.token_hex(16))
     # Opaque key of the source network a capped session counts under.
     network: str | None = None
+
+    def reconcile(self, version, attempt, *, busy):
+        if self.version == version:
+            if busy:
+                raise SessionError(429, "busy")
+            return False
+        if self.version == version + 1 and self.last_attempt == attempt:
+            return True
+        raise SessionError(409, "session_changed")
 
 
 class Sessions:
@@ -51,7 +70,7 @@ class Sessions:
     def __init__(
         self,
         *,
-        capacity=1000,
+        capacity=SESSION_CAPACITY,
         owner_capacity=2,
         network_capacity=20,
         ttl=1800,
@@ -127,14 +146,17 @@ class Sessions:
 
     def begin(self, token, version, owner=None):
         session = self.get(token, owner)
+        self.check_turn(session, version)
+        session.busy = True
+        return session
+
+    def check_turn(self, session, version):
         if session.busy:
             raise SessionError(429, "session_busy")
         if version != session.version:
             raise SessionError(409, "session_changed")
         if session.version >= self.max_turns:
             raise SessionError(410, "turn_limit")
-        session.busy = True
-        return session
 
     def client_key(self, session):
         """Return the API admission key: one per public owner, else session.
@@ -163,3 +185,44 @@ class Sessions:
             if owner is not None and session.busy:
                 raise SessionError(429, "session_busy")
             self.items.pop(token, None)
+
+    async def open(self, owner, **options):
+        token = self.create(owner, **options)
+        return token, self.get(token, owner)
+
+    async def read(self, token, owner):
+        return self.get(token, owner)
+
+    async def reconcile(self, token, owner, version, attempt):
+        session = self.get(token, owner)
+        committed = session.reconcile(version, attempt, busy=session.busy)
+        return session, committed, session.last_turn if committed else None
+
+    async def clear(self, token, owner, withdraw):
+        session = self.items.get(token)
+        value = None
+        if session is not None and session.owner == owner:
+            value = withdraw(session)
+        self.delete(token, owner)
+        return value
+
+    @asynccontextmanager
+    async def turn(self, token, version, owner):
+        session = self.begin(token, version, owner)
+        try:
+            yield session
+        finally:
+            session.busy = False
+
+    @asynccontextmanager
+    async def overview(self, token, owner, version):
+        session = self.get(token, owner)
+        if session.overview_version != version:
+            raise SessionError(409, "overview_unavailable")
+        yield session
+
+    async def check(self):
+        pass
+
+    async def close(self):
+        self.items.clear()

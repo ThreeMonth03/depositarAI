@@ -25,6 +25,7 @@ from search.operations.deployment import (
     composition,
     credentials,
     runtime_docker,
+    session_store,
 )
 from search.operations.deployment.images import build as image_build
 from search.operations.deployment.release import (
@@ -637,8 +638,9 @@ def collect(docker, projects):
     inventories, expected_networks = {}, set()
     for project, owned in projects:
         ids, names = discovered[project]
+        count = 1 if project == session_store.PROJECT else 3
         require(
-            len(ids) == len(set(ids)) == 3 and names == owned,
+            len(ids) == len(set(ids)) == count and names == owned,
             "inventory_changed",
         )
         inventories[project] = set(ids)

@@ -792,9 +792,9 @@ def recover_runtime(
 ):
     """Re-verify the recorded runtime after a container or host restart.
 
-    Run from the routed release's checkout. Only stopped recorded
-    containers start; nothing is routed, recreated or retired. Refusals
-    before the operation receipt change nothing.
+    Use the routed release's checkout for a full recovery. During a
+    maintenance outage with no routed release, recover the session store.
+    Only stopped recorded containers start.
     """
     from search.operations.deployment.restart import controller as restart
 
@@ -804,6 +804,21 @@ def recover_runtime(
     with locked_state(config) as store:
         _require_revision(source_revision, repo_root)
         interrupted = restart.close_interrupted(store, source_revision)
+        if "active.json" not in os.listdir(store.fd):
+            with (
+                restart.unrouted_sessions(
+                    store, docker_runner, sleep
+                ) as recover,
+                operation(store, "recover-runtime", source_revision),
+            ):
+                started = recover()
+                _require_revision(source_revision, repo_root)
+                return {
+                    "schema_version": 1,
+                    "status": "session_store_recovered",
+                    "started": started,
+                    "active_changed": False,
+                }
         evidence = {}
         plan, outcome, compatibility = _routed_catalog(
             store,

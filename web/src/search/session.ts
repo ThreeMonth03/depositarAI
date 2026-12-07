@@ -9,9 +9,11 @@ import {
   decodeReply,
   decodeSession,
   decodeTraceReply,
+  newTurnAttempt,
   overviewSources,
   request,
   retryWhileBusy,
+  sendTurn,
 } from "../api";
 import type {
   Access,
@@ -20,6 +22,7 @@ import type {
   Session,
   TraceStatus,
   TurnResult,
+  TurnSubmission,
 } from "../api";
 import { createResultExport } from "./export";
 import type { ResultExportSnapshot } from "./export";
@@ -64,7 +67,10 @@ export function useSearchSession(topK: number) {
   const [errorAction, setErrorAction] = useState<"login" | "verify" | null>(
     null,
   );
-  const [retryQuery, setRetryQuery] = useState<string | null>(null);
+  const [retryQuery, setRetryQuery] = useState<{
+    text: string;
+    submission?: TurnSubmission;
+  } | null>(null);
   // When a busy refusal suggests sending the failed search again.
   const [retryAt, setRetryAt] = useState<number | null>(null);
   const [accessAttempt, setAccessAttempt] = useState(0);
@@ -298,7 +304,18 @@ export function useSearchSession(topK: number) {
     }
   }
 
-  async function submit(text: string, retry = false) {
+  function checkTurnLimit(current: Session) {
+    if (current.version >= current.max_turns) {
+      setMustReset(true);
+      setError("已完成本次搜尋的 20 輪上限，請開始新搜尋。");
+    }
+  }
+
+  async function submit(
+    text: string,
+    retry = false,
+    previousSubmission?: TurnSubmission,
+  ) {
     if (
       !text ||
       busy.current ||
@@ -328,6 +345,7 @@ export function useSearchSession(topK: number) {
     // A newer attempt invalidates status responses from an earlier turn.
     const turnTraceGeneration = ++traceGeneration.current;
     let current = session.current;
+    let submission = previousSubmission;
     try {
       if (!current) {
         current = decodeSession(
@@ -353,16 +371,19 @@ export function useSearchSession(topK: number) {
         }, current.expires_in * 1000);
       }
       const active = current;
-      const sent = await retryWhileBusy(
-        () =>
-          request<unknown>(
-            "/api/turn",
-            { query: text, top_k: topK, timezone, version: active.version },
-            active.token,
-          ),
+      submission ??= {
+        query: text,
+        top_k: topK,
+        timezone,
+        version: active.version,
+        attempt:
+          previousAccess.current?.mode === "private" ? newTurnAttempt() : null,
+      };
+      const sent = await sendTurn(
+        submission,
+        active.token,
         () =>
           generation.current === ownerGeneration && session.current === active,
-        BUSY_RETRY_ATTEMPTS,
         setWaiting,
       );
       if (
@@ -371,13 +392,38 @@ export function useSearchSession(topK: number) {
         session.current !== current
       )
         return;
-      const reply = decodeReply(sent, current);
-      const exportSnapshot = createResultExport(
-        reply,
-        topK,
-        current.revision,
-        new Date().toISOString(),
-      );
+      if (sent === "uncommitted") {
+        setRetryQuery({ text, submission });
+        setRetryAt(null);
+        setError("連線已中斷，本輪未提交。可以重試這次搜尋。");
+        return;
+      }
+      if ("committedVersion" in sent) {
+        if (sent.committedVersion > current.max_turns)
+          throw new Error("invalid_committed_version");
+        current.version = sent.committedVersion;
+        activeExport.current = null;
+        const id = String(++nextMessageId.current);
+        setMessages((prev) => [
+          ...prev,
+          {
+            id,
+            role: "assistant",
+            text: "本輪已完成，但原結果已無法取回。你可以繼續追問，或送出新問題以取得目前的搜尋結果。",
+          },
+        ]);
+        checkTurnLimit(current);
+        return;
+      }
+      const reply = decodeReply(sent.reply, current);
+      const exportSnapshot = sent.revision
+        ? createResultExport(
+            reply,
+            submission.top_k,
+            sent.revision,
+            new Date().toISOString(),
+          )
+        : null;
       activeExport.current = exportSnapshot;
       current.version = reply.version;
       if (turnTraceGeneration === traceGeneration.current && reply.trace) {
@@ -414,10 +460,7 @@ export function useSearchSession(topK: number) {
         });
         void loadOverview(id);
       }
-      if (current.version >= current.max_turns) {
-        setMustReset(true);
-        setError("已完成本次搜尋的 20 輪上限，請開始新搜尋。");
-      }
+      checkTurnLimit(current);
     } catch (err) {
       // Expiry invalidates failed replies as well as successful ones.
       if (generation.current !== ownerGeneration || session.current !== current)
@@ -441,7 +484,7 @@ export function useSearchSession(topK: number) {
         setAccess("login");
       } else {
         if (failure.recovery === "reset") setMustReset(true);
-        else setRetryQuery(text);
+        else setRetryQuery({ text, submission: previousSubmission });
         const wait = busyRetryAfter(err);
         setRetryAt(wait === null ? null : Date.now() + wait * 1000);
         if (err instanceof ApiError && err.status === 410)
@@ -540,7 +583,8 @@ export function useSearchSession(topK: number) {
     errorAction,
     canRetry: retryQuery !== null,
     retryAt: retryQuery !== null ? retryAt : null,
-    retry: () => retryQuery && submit(retryQuery, true),
+    retry: () =>
+      retryQuery && submit(retryQuery.text, true, retryQuery.submission),
     reset,
     submit,
     recheckAccess: () => setAccessAttempt((value) => value + 1),

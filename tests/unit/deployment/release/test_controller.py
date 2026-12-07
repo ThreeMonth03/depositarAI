@@ -23,6 +23,7 @@ from search.operations.shared import private_io
 from search.operations.state import locked_state
 from tests.unit.deployment.test_composition import product
 from tests.unit.deployment.release.test_runtime import evidence
+from tests.unit.deployment.test_session_store import IDENTITY, snapshot
 
 
 class Docker:
@@ -228,6 +229,10 @@ class PrivateReleaseTests(unittest.TestCase):
             "verify_private_release",
             side_effect=lambda *args, **kwargs: dict(self.acceptance),
         ).start()
+        self.ensure_recorded_sessions = release.session_store.ensure
+        self.session_store = mock.patch.object(
+            release.session_store, "ensure", side_effect=self.ensure_sessions
+        ).start()
         mock.patch.object(
             release.credentials, "read_api_key_authority", side_effect=self.key
         ).start()
@@ -263,6 +268,11 @@ class PrivateReleaseTests(unittest.TestCase):
                 return copy.deepcopy(fixture.values["lease"])
 
         mock.patch.object(release, "_Host", Host).start()
+
+    def ensure_sessions(self, store, docker):
+        self.assertEqual(store.root, self.config.state_root)
+        self.assertIs(docker, self.docker)
+        self.assertFalse(docker.started)
 
     @contextmanager
     def models(self, *args, **options):
@@ -480,6 +490,58 @@ class PrivateReleaseTests(unittest.TestCase):
                 self.invoke()
         self.assertFalse(self.docker.started)
         self.assertFalse(self.slot().exists())
+
+    def test_maintenance_start_waits_for_the_original_session_store(self):
+        sessions = release.session_store
+        root = self.config.state_root / sessions.DIRECTORY
+        rows, network = snapshot(root)
+        row = rows[0]
+        row["State"].update(Status="exited", Running=False)
+        network["Containers"] = {}
+        identifier = IDENTITY["container"]
+        with locked_state(self.config) as store:
+            fd = private_io.open_child_directory(
+                store.fd, sessions.DIRECTORY, create=True
+            )
+            try:
+                sessions._provision(root, fd, sessions._config(root))
+                private_io.write_json(
+                    fd, "identity.json", IDENTITY, max_bytes=16384
+                )
+            finally:
+                os.close(fd)
+        self.session_store.side_effect = self.ensure_recorded_sessions
+        original_call = self.docker.call
+        events = []
+
+        def command(arguments, **options):
+            if arguments == ["start", identifier]:
+                with self.assertRaisesRegex(
+                    ValueError, "product_operation_busy"
+                ):
+                    with locked_state(self.config):
+                        self.fail("release start must hold the product lock")
+                events.append("Redis started")
+                row["State"].update(Status="running", Running=True)
+                network["Containers"] = {identifier: {}}
+                return b""
+            if arguments == ["inspect", identifier]:
+                events.append("Redis healthy")
+                return json.dumps(rows).encode()
+            if "up" in arguments:
+                events.append("BFF started")
+            return original_call(arguments, **options)
+
+        with (
+            mock.patch.object(self.docker, "call", side_effect=command),
+            mock.patch.object(
+                sessions, "_observe", return_value=(rows, network)
+            ),
+        ):
+            self.invoke()
+        self.assertEqual(
+            events, ["Redis started", "Redis healthy", "BFF started"]
+        )
 
     def test_fresh_start_seals_private_receipts_only_after_required_probe(
         self,

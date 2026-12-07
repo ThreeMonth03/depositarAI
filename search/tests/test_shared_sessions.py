@@ -1,0 +1,617 @@
+"""Run two independent BFFs against a disposable, authenticated CPU Redis."""
+
+import asyncio
+from dataclasses import replace
+import json
+import os
+from pathlib import Path
+import unittest
+from unittest import mock
+
+import httpx
+
+from search.api.conversation.contract import (
+    MAX_OVERVIEW_DATASETS,
+    OverviewRequest,
+    OverviewResponse,
+    SearchState,
+)
+from search.api.retrieval.schemas import Card, RetrievalResponse
+from search.catalog.formats import MAX_EXTENSION_CHARS
+from search.planning.predicates import FORMATS
+from search.secrets import read_secret
+from search.tests.web_support import (
+    ORIGIN,
+    SETTINGS,
+    FakeUpstream,
+    plain_search,
+)
+from search.web.app import create_app
+from search.web.session_limits import (
+    MAX_SESSION_STATE_BYTES,
+    SESSION_CAPACITY,
+    SNAPSHOT_CAPACITY,
+)
+from search.web.sessions import Session, SessionError
+from search.web.upstream import UpstreamError
+
+
+class Upstream(FakeUpstream):
+    def __init__(self):
+        super().__init__()
+        self.entered, self.resume = asyncio.Event(), asyncio.Event()
+        self.resume.set()
+        self.overviews = []
+        self.catalog = "b" * 64
+        self.results = _results()
+
+    async def turn(self, payload, client=None, network=None):
+        self.entered.set()
+        await self.resume.wait()
+        result = await super().turn(payload, client, network)
+        if result.status != "ok":
+            return result
+        state = SearchState.model_validate(payload["state"])
+        if not state.topic:
+            state.topic = "河川水質"
+            state.time = SearchState.model_validate(
+                {"time": {"start": "2020", "end": "2025"}}
+            ).time
+        if "CSV" in payload["query"]:
+            state.formats = result.state.formats
+        return result.model_copy(
+            update={"state": state, "search": self.results}
+        )
+
+    async def overview(self, payload):
+        self.overviews.append(payload)
+        if self.catalog != payload["catalog_manifest_sha256"]:
+            raise UpstreamError(503)
+        return OverviewResponse(status="none", sentences=[], revision="b" * 40)
+
+
+def _results():
+    return plain_search().model_copy(
+        update={
+            "relevant_count": 1,
+            "cards": [
+                Card.model_validate(
+                    {
+                        "dataset_id": "00000000-0000-4000-8000-000000000001",
+                        "rank": 1,
+                        "title": "河川資料",
+                        "url": "https://example.test/dataset",
+                        "snippet": "資料",
+                        "organization_title": "測試",
+                        "resource_formats": ["CSV"],
+                        "metadata_modified": "2025-01-01",
+                        "temporal_coverage": {
+                            "start": None,
+                            "end": None,
+                            "status": "absent",
+                        },
+                        "resource_context": [],
+                        "condition_status": "not_checked",
+                    }
+                )
+            ],
+        }
+    )
+
+
+def _full_results():
+    card = _results().cards[0].model_dump()
+    cards = []
+    for rank in range(1, 21):
+        dataset_id = f"00000000-0000-4000-8000-{rank:012x}"
+        cards.append(
+            {
+                **card,
+                "rank": rank,
+                "dataset_id": dataset_id,
+                "url": f"https://example.test/dataset/{dataset_id}",
+                "snippet": "河川測站監測資料。水位與水質定期更新。" * 105,
+            }
+        )
+    return RetrievalResponse.model_validate(
+        {
+            **plain_search().model_dump(),
+            "cards": cards,
+            "candidate_count": 20,
+            "relevant_count": 20,
+            "ranking": "nvidia-rerank",
+            "rerank_status": "applied",
+        }
+    )
+
+
+@unittest.skipUnless(
+    os.getenv("DEPOSITAR_TEST_SESSION_REDIS_HOST"), "requires disposable Redis"
+)
+class SharedSessionsTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        from search.web.redis_sessions import RedisSessions
+
+        self.store_class = RedisSessions
+        self.password = read_secret(
+            Path(os.environ["DEPOSITAR_TEST_SESSION_REDIS_PASSWORD_FILE"])
+        )
+        self.a, self.upstream_a, self.store_a = self.website("a")
+        self.b, self.upstream_b, self.store_b = self.website("b")
+
+    def backend(self, *, password=None, **limits):
+        store = self.store_class(
+            os.environ["DEPOSITAR_TEST_SESSION_REDIS_HOST"],
+            password if password is not None else self.password,
+            port=int(os.getenv("DEPOSITAR_TEST_SESSION_REDIS_PORT", "6379")),
+            **limits,
+        )
+        self.addAsyncCleanup(store.close)
+        return store
+
+    def website(self, revision, **limits):
+        upstream, store = Upstream(), self.backend(**limits)
+        app = create_app(replace(SETTINGS, revision=revision), upstream, store)
+        client = httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app),
+            base_url=ORIGIN,
+            headers={"Origin": ORIGIN},
+        )
+        self.addAsyncCleanup(client.aclose)
+        return client, upstream, store
+
+    async def start(self, client):
+        response = await client.post("/api/session", json={})
+        self.assertEqual(response.status_code, 200, response.text)
+        token = response.json()["token"]
+        self.addAsyncCleanup(self.store_a.clear, token, None, bool)
+        return token
+
+    @staticmethod
+    def bearer(token):
+        return {"Authorization": "Bearer " + token}
+
+    async def turn(
+        self, client, token, version, query="河川水質", *, attempt=None
+    ):
+        headers = self.bearer(token)
+        if attempt is not None:
+            headers["X-Search-Turn"] = f"{version}:{attempt}"
+        return await client.post(
+            "/api/turn",
+            json={"query": query, "version": version},
+            headers=headers,
+        )
+
+    async def reconcile(self, token, version=0, attempt="a" * 32):
+        headers = {
+            **self.bearer(token),
+            "X-Search-Turn": f"{version}:{attempt}",
+        }
+        return await self.b.get("/api/session", headers=headers)
+
+    def assert_committed_without_reply(self, response, version=1):
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(
+            response.json(), {"status": "committed", "version": version}
+        )
+
+    def problem(self, response, status, code):
+        self.assertEqual(response.status_code, status, response.text)
+        self.assertEqual(response.json()["error"]["code"], code)
+
+    async def test_switch_rollback_and_replacing_the_old_bff(self):
+        token = await self.start(self.a)
+        first = await self.turn(self.a, token, 0)
+        self.assertEqual(first.status_code, 200, first.text)
+        second = await self.turn(self.b, token, 1, "只要 CSV")
+        self.assertEqual(second.status_code, 200, second.text)
+        state = second.json()["result"]["state"]
+        self.assertEqual(state["topic"], "河川水質")
+        self.assertEqual(state["time"], {"start": "2020", "end": "2025"})
+        self.assertEqual(state["formats"]["include"], ["CSV"])
+        self.upstream_a.status = "clarification_required"
+        self.upstream_a.reason = "location_not_supported"
+        clarify = await self.turn(self.a, token, 2, "附近")
+        self.assertEqual(clarify.status_code, 200, clarify.text)
+        self.assertEqual(self.upstream_a.calls[-1]["state"], state)
+        self.assertEqual(
+            clarify.json()["result"]["state"]["formats"]["include"], ["CSV"]
+        )
+        self.assertEqual(clarify.json()["version"], 3)
+
+        await self.a.aclose()
+        await self.store_a.close()
+        await self.b.aclose()
+        await self.store_b.close()
+        replacement, upstream, _ = self.website("replacement")
+        reply = await self.turn(replacement, token, 3, "改查全台")
+        self.assertEqual(reply.status_code, 200, reply.text)
+        self.assertEqual(reply.json()["version"], 4)
+        self.assertEqual(upstream.calls[-1]["pending"], "附近")
+        self.assertEqual(upstream.calls[-1]["state"], state)
+        self.assertEqual(upstream.clients[-1], self.upstream_a.clients[-1])
+
+    async def test_reconcile_reads_the_matching_commit_from_another_bff(self):
+        token = await self.start(self.a)
+        attempt = "0:" + "a" * 32
+        headers = {**self.bearer(token), "X-Search-Turn": attempt}
+        absent = await self.b.get("/api/session", headers=headers)
+        self.assertEqual(absent.status_code, 204, absent.text)
+
+        committed = await self.a.post(
+            "/api/turn",
+            json={"query": "河川水質", "version": 0},
+            headers=headers,
+        )
+        self.assertEqual(committed.status_code, 200, committed.text)
+        self.assertEqual(committed.headers["X-BFF-Revision"], "a")
+        state = await self.store_a.redis.get(self.store_a._key(token))
+        self.assertNotIn(b'"result":', state)
+        self.assertEqual(
+            set(committed.json()),
+            {"version", "result", "context_used", "trace"},
+        )
+        recovered = await self.b.get("/api/session", headers=headers)
+        self.assertEqual(recovered.status_code, 200, recovered.text)
+        self.assertEqual(recovered.json(), committed.json())
+        self.assertEqual(recovered.headers["X-BFF-Revision"], "a")
+        self.assertEqual(self.upstream_b.calls, [])
+        mismatch = await self.b.get(
+            "/api/session",
+            headers={**headers, "X-Search-Turn": "0:" + "b" * 32},
+        )
+        self.problem(mismatch, 409, "session_changed")
+
+    async def test_full_site_keeps_state_after_snapshot_budget_fills(self):
+        from search.web.redis_sessions import SNAPSHOT_QUEUE
+
+        self.upstream_a.results = _full_results()
+        self.assertGreaterEqual(SESSION_CAPACITY, 1000)
+        first = await self.start(self.a)
+        reply = await self.turn(self.a, first, 0, attempt="a" * 32)
+        self.assertEqual(reply.status_code, 200)
+        self.assertEqual(len(reply.json()["result"]["search"]["cards"]), 20)
+        self.assertGreaterEqual(len(reply.content), 125_000)
+        self.assertLessEqual(len(reply.content), 133_000)
+        for _ in range(SESSION_CAPACITY - 1):
+            last = await self.start(self.a)
+            reply = await self.turn(self.a, last, 0, attempt="a" * 32)
+            self.assertEqual(reply.status_code, 200)
+
+        redis = self.store_a.redis
+        self.assertEqual(await redis.llen(SNAPSHOT_QUEUE), SNAPSHOT_CAPACITY)
+        self.assert_committed_without_reply(await self.reconcile(first))
+        saved = await self.reconcile(last)
+        self.assertEqual(saved.status_code, 200)
+        self.assertEqual(saved.json(), reply.json())
+        refused = await self.b.post("/api/session", json={})
+        self.problem(refused, 429, "session_capacity")
+
+        followup = await self.turn(
+            self.b, first, 1, "只要 CSV", attempt="b" * 32
+        )
+        self.assertEqual(followup.status_code, 200, followup.text)
+        self.assertEqual(followup.json()["version"], 2)
+        state = followup.json()["result"]["state"]
+        self.assertEqual(state["topic"], "河川水質")
+        self.assertEqual(state["formats"]["include"], ["CSV"])
+        self.assertEqual(await redis.llen(SNAPSHOT_QUEUE), SNAPSHOT_CAPACITY)
+
+    async def test_snapshot_expires_before_session_and_preserves_commit(self):
+        token = await self.start(self.a)
+        with mock.patch("search.web.redis_sessions.SNAPSHOT_TTL_SECONDS", 1):
+            reply = await self.turn(self.a, token, 0, attempt="a" * 32)
+        self.assertEqual(reply.status_code, 200, reply.text)
+        self.assertEqual((await self.reconcile(token)).json(), reply.json())
+        await asyncio.sleep(1.05)
+        self.assert_committed_without_reply(await self.reconcile(token))
+        self.problem(
+            await self.reconcile(token, attempt="b" * 32),
+            409,
+            "session_changed",
+        )
+        self.assertEqual((await self.turn(self.b, token, 1)).status_code, 200)
+
+    async def test_oversized_snapshot_preserves_commit(self):
+        token = await self.start(self.a)
+        with mock.patch("search.web.redis_sessions.MAX_SNAPSHOT_BYTES", 1):
+            reply = await self.turn(self.a, token, 0, attempt="a" * 32)
+        self.assertEqual(reply.status_code, 200, reply.text)
+        self.assert_committed_without_reply(await self.reconcile(token))
+
+    async def test_redis_snapshot_write_failure_preserves_commit(self):
+        from redis.exceptions import ResponseError
+
+        from search.web.redis_sessions import _SAVE_SNAPSHOT
+
+        token = await self.start(self.a)
+        redis = self.store_a.redis
+        execute = redis.execute_command
+
+        async def fail_snapshot(*command):
+            if command[:2] == ("EVAL", _SAVE_SNAPSHOT):
+                raise ResponseError("snapshot write refused")
+            return await execute(*command)
+
+        with mock.patch.object(redis, "execute_command", fail_snapshot):
+            reply = await self.turn(self.a, token, 0, attempt="a" * 32)
+        self.assertEqual(reply.status_code, 200, reply.text)
+        self.assert_committed_without_reply(await self.reconcile(token))
+        self.assertEqual((await self.turn(self.b, token, 1)).status_code, 200)
+
+    async def test_maximum_width_fields_fit_the_state_budget(self):
+        from search.web.redis_sessions import _encode
+
+        # Multibyte text, both condition groups and all overview IDs.
+        word = "𠮷"
+        extensions = [
+            ".".join([chr(97 + index) * 16] * 3) for index in range(8)
+        ]
+        self.assertEqual(len(extensions[0]), MAX_EXTENSION_CHARS)
+        session = Session(
+            expires=0,
+            owner="a" * 64,
+            network="b" * 64,
+            state=SearchState.model_validate(
+                {
+                    "topic": word * 256,
+                    "unapplied_time": {
+                        "calendar": "lunar",
+                        "text": word * 128,
+                    },
+                    "formats": {
+                        "mode": "all",
+                        "include": list(FORMATS[:4]),
+                        "exclude": list(FORMATS[4:]),
+                    },
+                    "extensions": {
+                        "mode": "all",
+                        "include": extensions[:4],
+                        "exclude": extensions[4:],
+                    },
+                }
+            ),
+            pending=word * 512,
+            version=20,
+            overview_version=20,
+            overview=OverviewRequest(
+                query=word * 512,
+                catalog_manifest_sha256="c" * 64,
+                dataset_ids=[
+                    f"00000000-0000-4000-8000-{index:012x}"
+                    for index in range(MAX_OVERVIEW_DATASETS)
+                ],
+            ),
+            last_attempt="a" * 32,
+            snapshot_id="b" * 32,
+        )
+        self.assertLessEqual(len(_encode(session)), MAX_SESSION_STATE_BYTES)
+
+    async def test_reconcile_never_reports_an_inflight_turn_as_uncommitted(
+        self,
+    ):
+        token = await self.start(self.a)
+        headers = {**self.bearer(token), "X-Search-Turn": "0:" + "a" * 32}
+        self.upstream_a.resume.clear()
+        task = asyncio.create_task(self.turn(self.a, token, 0))
+        try:
+            await asyncio.wait_for(self.upstream_a.entered.wait(), 5)
+            response = await self.b.get("/api/session", headers=headers)
+            self.problem(response, 429, "busy")
+        finally:
+            self.upstream_a.resume.set()
+            await task
+
+    async def test_same_turn_commits_once_and_stale_version_cannot_run(self):
+        token = await self.start(self.a)
+        self.upstream_a.resume.clear()
+        task = asyncio.create_task(self.turn(self.a, token, 0))
+        try:
+            await asyncio.wait_for(self.upstream_a.entered.wait(), 5)
+            duplicate = await self.turn(self.b, token, 0)
+            self.problem(duplicate, 429, "session_busy")
+        finally:
+            self.upstream_a.resume.set()
+            result = await task
+        self.assertEqual(result.status_code, 200, result.text)
+        stale = await self.turn(self.b, token, 0)
+        self.problem(stale, 409, "session_changed")
+        self.assertEqual(self.upstream_b.calls, [])
+
+    async def test_reset_fences_an_inflight_turn(self):
+        token = await self.start(self.a)
+        self.upstream_a.resume.clear()
+        task = asyncio.create_task(self.turn(self.a, token, 0))
+        try:
+            await asyncio.wait_for(self.upstream_a.entered.wait(), 5)
+            clear = await self.b.delete(
+                "/api/session", headers=self.bearer(token)
+            )
+            self.assertEqual(clear.status_code, 200, clear.text)
+        finally:
+            self.upstream_a.resume.set()
+            result = await task
+        self.problem(result, 410, "session_expired")
+        self.problem(await self.turn(self.b, token, 0), 410, "session_expired")
+
+    async def test_lost_lease_cannot_commit_over_a_new_claim(self):
+        token = await self.start(self.a)
+        self.upstream_a.resume.clear()
+        self.upstream_b.resume.clear()
+        task_a = asyncio.create_task(self.turn(self.a, token, 0))
+        await asyncio.wait_for(self.upstream_a.entered.wait(), 5)
+        key = self.store_a._key(token) + ":turn"
+        self.assertEqual(await self.store_a.redis.delete(key), 1)
+        task_b = asyncio.create_task(self.turn(self.b, token, 0))
+        try:
+            await asyncio.wait_for(self.upstream_b.entered.wait(), 5)
+            self.upstream_a.resume.set()
+            self.problem(await task_a, 409, "session_changed")
+        finally:
+            self.upstream_a.resume.set()
+            self.upstream_b.resume.set()
+            await asyncio.gather(task_a, task_b)
+        self.assertEqual(task_b.result().json()["version"], 1)
+
+    async def test_expiry_does_not_slide_and_releases_all_capacity(self):
+        a, b = [
+            self.backend(
+                ttl=1, capacity=1, owner_capacity=1, network_capacity=1
+            )
+            for _ in range(2)
+        ]
+        token, _ = await a.open("owner:a", network="example", capture=False)
+        with self.assertRaisesRegex(SessionError, "session_expired"):
+            await b.read(token, "owner:b")
+        with self.assertRaisesRegex(SessionError, "session_capacity"):
+            await b.open("owner:b", network=None, capture=False)
+        await asyncio.sleep(0.55)
+        await b.read(token, "owner:a")
+        await asyncio.sleep(0.65)
+        with self.assertRaisesRegex(SessionError, "session_expired"):
+            await b.read(token, "owner:a")
+        next_token, _ = await b.open(
+            "owner:a", network="example", capture=False
+        )
+        await a.clear(next_token, "owner:a", bool)
+
+    async def test_owner_network_and_turn_limits_are_shared(self):
+        a, b = [
+            self.backend(owner_capacity=1, network_capacity=1, max_turns=1)
+            for _ in range(2)
+        ]
+        token, _ = await a.open("owner:a", network="example", capture=False)
+        self.addAsyncCleanup(a.clear, token, "owner:a", bool)
+        for owner, network in (("owner:a", "other"), ("owner:b", "example")):
+            with self.assertRaisesRegex(SessionError, "session_capacity"):
+                await b.open(owner, network=network, capture=False)
+        await b.clear(token, "owner:b", bool)
+        async with b.turn(token, 0, "owner:a") as session:
+            session.version += 1
+        with self.assertRaisesRegex(SessionError, "turn_limit"):
+            async with a.turn(token, 1, "owner:a"):
+                self.fail("an exhausted session acquired a new turn")
+
+    async def test_acl_restricts_commands_and_keys(self):
+        from redis.exceptions import AuthenticationError, NoPermissionError
+
+        from redis.asyncio import Redis
+
+        async with Redis(
+            host=os.environ["DEPOSITAR_TEST_SESSION_REDIS_HOST"],
+            port=int(os.getenv("DEPOSITAR_TEST_SESSION_REDIS_PORT", "6379")),
+            protocol=2,
+        ) as unauthenticated:
+            with self.assertRaises(AuthenticationError):
+                await unauthenticated.get("depositar:session:live")
+
+        with self.assertRaises(NoPermissionError):
+            await self.store_a.redis.get("unrelated:quota")
+        with self.assertRaises(NoPermissionError):
+            await self.store_a.redis.config_get("appendonly")
+
+    async def test_overview_is_consumed_once_and_bound_to_its_turn_catalog(
+        self,
+    ):
+        token = await self.start(self.a)
+        result = await self.turn(self.a, token, 0)
+        self.assertEqual(result.status_code, 200, result.text)
+        stale = await self.b.post(
+            "/api/overview", json={"version": 2}, headers=self.bearer(token)
+        )
+        self.problem(stale, 409, "overview_unavailable")
+        self.upstream_b.catalog = "c" * 64
+        for site, status, code in (
+            (self.b, 503, "upstream_unavailable"),
+            (self.a, 409, "overview_unavailable"),
+        ):
+            response = await site.post(
+                "/api/overview",
+                json={"version": 1},
+                headers=self.bearer(token),
+            )
+            self.problem(response, status, code)
+        self.assertEqual(self.upstream_a.overviews, [])
+        self.assertEqual(
+            self.upstream_b.overviews,
+            [
+                {
+                    "query": "河川水質",
+                    "catalog_manifest_sha256": "b" * 64,
+                    "dataset_ids": ["00000000-0000-4000-8000-000000000001"],
+                }
+            ],
+        )
+
+    async def test_unknown_schema_and_store_failure_never_fall_back_to_ram(
+        self,
+    ):
+        token = await self.start(self.a)
+        key = self.store_a._key(token)
+        raw = await self.store_a.redis.get(key)
+        self.assertNotIn(token.encode(), raw)
+        value = json.loads(raw)
+        value["schema_version"] += 1
+        await self.store_a.redis.set(key, json.dumps(value), keepttl=True)
+        self.problem(await self.turn(self.b, token, 0), 410, "session_expired")
+        self.assertEqual(self.upstream_b.calls, [])
+
+        denied = self.backend(password="0" * 64)
+        client = httpx.AsyncClient(
+            transport=httpx.ASGITransport(
+                app=create_app(SETTINGS, self.upstream_b, denied)
+            ),
+            base_url=ORIGIN,
+            headers={"Origin": ORIGIN},
+        )
+        async with client as failed:
+            self.problem(
+                await self.turn(failed, token, 0),
+                503,
+                "session_store_unavailable",
+            )
+            self.problem(
+                await failed.post("/api/session", json={}),
+                503,
+                "session_store_unavailable",
+            )
+        self.assertEqual(self.upstream_b.calls, [])
+        cleared = await self.b.delete(
+            "/api/session", headers=self.bearer(token)
+        )
+        self.assertEqual(cleared.status_code, 200, cleared.text)
+        self.assertIsNone(await self.store_a.redis.get(key))
+
+    @unittest.skipUnless(
+        os.getenv("DEPOSITAR_TEST_SESSION_RESTART_FILE"),
+        "requires the container restart fixture",
+    )
+    async def test_write_restart_checkpoint(self):
+        token, _ = await self.store_a.open(None)
+        response = await self.a.post(
+            "/api/turn",
+            json={"query": "河川水質 CSV", "version": 0},
+            headers={**self.bearer(token), "X-Search-Turn": "0:" + "a" * 32},
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        checkpoint = Path(os.environ["DEPOSITAR_TEST_SESSION_RESTART_FILE"])
+        checkpoint.write_text(token)
+
+    @unittest.skipUnless(
+        os.getenv("DEPOSITAR_TEST_SESSION_RESTART_FILE"),
+        "requires the container restart fixture",
+    )
+    async def test_read_restart_checkpoint(self):
+        checkpoint = Path(os.environ["DEPOSITAR_TEST_SESSION_RESTART_FILE"])
+        token = checkpoint.read_text()
+        response = await self.b.get(
+            "/api/session",
+            headers={**self.bearer(token), "X-Search-Turn": "0:" + "a" * 32},
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.headers["X-BFF-Revision"], "a")
+        self.assertEqual(response.json()["version"], 1)
+        state = response.json()["result"]["state"]
+        self.assertEqual(state["topic"], "河川水質")
+        self.assertEqual(state["formats"]["include"], ["CSV"])

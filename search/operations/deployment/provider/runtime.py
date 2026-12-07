@@ -449,6 +449,7 @@ class Provider:
         from search.operations.deployment.candidate import catalog
         from search.operations.deployment.release import runtime
 
+        _verify_sessions(backends, groups, networks)
         clients = [_client(backend, groups, networks) for backend in backends]
         snapshots = {
             binding.context["plan"]["project"]: catalog.observe(
@@ -523,6 +524,7 @@ class Provider:
         )
 
     def _snapshot(self, backends, catalogs, *, deadline=None):
+        from search.operations.deployment import session_store
         from search.operations.deployment.candidate.catalog import collect
 
         projects = {
@@ -538,6 +540,8 @@ class Provider:
             projects[backend.compose["name"]] = {
                 backend.compose["networks"]["website"]["name"]
             }
+        if any(session_store.enabled(backend.compose) for backend in backends):
+            projects[session_store.PROJECT] = {session_store.NETWORK}
 
         def call(arguments, *, timeout=30):
             return self.docker.call(
@@ -756,6 +760,36 @@ def _client(backend, groups, networks):
     }
 
 
+def _verify_sessions(backends, groups, networks):
+    from search.operations.deployment import session_store
+
+    shared = [
+        backend.compose
+        for backend in backends
+        if session_store.enabled(backend.compose)
+    ]
+    if not shared:
+        return
+    contract.require(
+        len({session_store.root_for(compose) for compose in shared}) == 1
+        and session_store.PROJECT in groups
+        and session_store.NETWORK in networks,
+        "runtime_changed",
+    )
+    webs = [
+        row
+        for compose in shared
+        for row in groups[compose["name"]]
+        if row["Config"]["Labels"]["com.docker.compose.service"] == "web"
+    ]
+    session_store.verify(
+        shared[0],
+        groups[session_store.PROJECT],
+        networks[session_store.NETWORK],
+        webs,
+    )
+
+
 def _backend_runtime(backend, groups, networks, clients, runtime):
     from search.operations.deployment.candidate.catalog import client_identity
 
@@ -863,6 +897,8 @@ def _backend_images(provider, record, root, config):
 
 
 def _backend_compose(provider, record, config, context, images, module):
+    from search.operations.deployment import session_store
+
     plans = module.render_composition(
         config,
         context["plan"],
@@ -873,6 +909,7 @@ def _backend_compose(provider, record, config, context, images, module):
         inference_source_sha256=provider.anchor["inference_identity"][
             "inference_source_sha256"
         ],
+        shared_sessions=session_store.enabled(record["compose"]),
     )
     compose = plans["release"]
     for role, image in images.items():

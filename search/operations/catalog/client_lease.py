@@ -28,6 +28,9 @@ import re
 
 from search.operations.catalog import policy
 from search.operations.deployment import source_bundle
+from search.operations.deployment.session_store import (
+    NETWORK as SESSION_NETWORK,
+)
 from search.operations.shared import private_io
 
 
@@ -314,8 +317,19 @@ def _identity(lease, catalog, compose, image):
 
 
 def _network_plan(lease, compose):
+    definitions = compose["networks"]
+    sessions = "sessions" in definitions
+    if sessions and definitions["sessions"] != {
+        "name": SESSION_NETWORK,
+        "external": True,
+    }:
+        raise LeaseError("catalog_client_network_plan_invalid")
     definitions = _closed(
-        compose["networks"],
+        {
+            key: value
+            for key, value in definitions.items()
+            if key != "sessions"
+        },
         NETWORK_KEYS,
         "catalog_client_network_plan_invalid",
     )
@@ -351,6 +365,8 @@ def _network_plan(lease, compose):
         or names["ranking"] != inference[1] + "_ranking"
     ):
         raise LeaseError("catalog_client_network_plan_invalid")
+    if sessions:
+        names["sessions"] = SESSION_NETWORK
     network_ids = _closed(
         lease["network_ids"],
         set(names.values()),
@@ -361,7 +377,7 @@ def _network_plan(lease, compose):
             not _matches(value, policy.CONTAINER_ID)
             for value in network_ids.values()
         )
-        or len(set(network_ids.values())) != 4
+        or len(set(network_ids.values())) != len(names)
         or network_ids[names["catalog"]] != lease["catalog_network_id"]
     ):
         raise LeaseError("catalog_client_network_ids_invalid")
@@ -745,7 +761,14 @@ def _validate_client_member(
             or image_env.get("SOURCE_REVISION") != lease["revision"]
         ):
             raise LeaseError("catalog_client_image_environment_changed")
-        _actual(lease, expected, mounts, network_ids, image_env, api_container)
+        api_network_ids = {
+            key: value
+            for key, value in network_ids.items()
+            if key != SESSION_NETWORK
+        }
+        _actual(
+            lease, expected, mounts, api_network_ids, image_env, api_container
+        )
         peers = set(lease["core_container_ids"].values()) | {
             lease["api_container_id"]
         }

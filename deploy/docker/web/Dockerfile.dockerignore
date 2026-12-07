@@ -71,6 +71,8 @@ search/web/**
 !search/web/turn.py
 !search/web/identity.py
 !search/web/sessions.py
+!search/web/redis_sessions.py
+!search/web/session_limits.py
 !search/web/upstream.py
 !search/web/origin.py
 !search/web/requirements.lock

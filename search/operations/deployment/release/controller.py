@@ -1,8 +1,8 @@
 """Start a source-bound private CPU website against existing sealed services.
 
 The lifecycle owns the product lock; this facade also holds the catalog lock.
-There are no builds, pulls, query provisioning, GPU starts, public ports or
-route changes. A partial Compose start remains quarantined for explicit repair.
+The product session store may pull its pinned image on first start.
+A partial release Compose start remains quarantined for explicit repair.
 Start/reuse performs full functional acceptance. Gateway preparation rechecks
 completed authority and runtime without another start or model acceptance.
 """
@@ -27,6 +27,7 @@ from search.operations.deployment import (
     credentials,
     inference,
     inference_runtime,
+    session_store,
 )
 from search.operations.deployment.images import authority as image_evidence
 from search.operations.deployment.images import build as image_build
@@ -183,6 +184,10 @@ class _Host:
             expected[self.compose["name"]] = {
                 self.compose["networks"]["website"]["name"]
             }
+        if session_store.enabled(self.compose) and (
+            clients or self.peer is not None
+        ):
+            expected[session_store.PROJECT] = {session_store.NETWORK}
         if self.peer is not None:
             expected[self.peer.project] = {self.peer.website}
             if self.peer.routed:
@@ -197,7 +202,10 @@ class _Host:
         # One bulk read for every project keeps each snapshot at four calls.
         found = runtime_docker.project_inventories(self.docker, list(expected))
         for project, (ids, names) in found.items():
-            if project == composition.GATEWAY_PROJECT:
+            if project == session_store.PROJECT:
+                if len(ids) != 1 or names != {session_store.NETWORK}:
+                    raise ReleaseError("release_session_store_unverified")
+            elif project == composition.GATEWAY_PROJECT:
                 if ids != [self.peer.gateway_id] or names != expected[project]:
                     raise ReleaseError("release_peer_gateway_changed")
             elif len(ids) != 3 or names != expected[project]:
@@ -430,6 +438,8 @@ class _Host:
         groups, networks = snapshot or self.collect(
             clients=self.lease is not None
         )
+        if session_store.PROJECT in groups:
+            self._verify_session_store(groups, networks)
         catalog = groups[self.context["plan"]["project"]]
         execution.validate_storage_mounts(storage_proof, catalog)
         catalog_network = networks[
@@ -494,6 +504,23 @@ class _Host:
         self.verify_inference(gpu_proof)
         self.last = (gpu_proof, release_proof)
         return catalog_proof, catalog, catalog_network
+
+    def _verify_session_store(self, groups, networks):
+        projects = [self.compose["name"]]
+        if self.peer is not None:
+            projects.append(self.peer.project)
+        webs = [
+            row
+            for project in projects
+            for row in groups.get(project, ())
+            if row["Config"]["Labels"]["com.docker.compose.service"] == "web"
+        ]
+        session_store.verify(
+            self.compose,
+            groups[session_store.PROJECT],
+            networks[session_store.NETWORK],
+            webs,
+        )
 
     def _validate_release(
         self, clients, networks, catalog_network, *, shared_clients=None
@@ -645,6 +672,8 @@ def _run(
             )
     except ReleaseError:
         raise
+    except session_store.SessionStoreError as error:
+        raise ReleaseError(*error.args) from None
     except (
         OSError,
         ValueError,
@@ -1245,6 +1274,8 @@ def _start(
 
             if not reused:
                 inputs.refresh()
+                if session_store.enabled(host.compose) and host.peer is None:
+                    session_store.ensure(store, host.docker)
                 private_io.verify_directory(parent_fd, parent)
                 slot_fd = private_io.open_child_directory(
                     parent_fd, name, create=True

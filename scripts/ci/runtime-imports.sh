@@ -44,6 +44,7 @@ roles = {
     ),
     "web": (
         "search.web.app",
+        "search.web.redis_sessions",
         "search.web.sessions",
         "search.web.upstream",
         "search.trace.worker",

@@ -1,0 +1,250 @@
+"""Private session infrastructure uses a single pinned, sealed CPU service."""
+
+import os
+from pathlib import Path
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest import mock
+
+from search.operations.deployment import session_store
+from search.operations.deployment.public_entry.profile import REDIS_IMAGE
+from search.operations.shared import private_io
+from search.web import session_limits
+
+
+CONTAINER = "63" * 32
+NETWORK_ID = "f" * 64
+IDENTITY = {
+    "container": CONTAINER,
+    "image": "sha256:" + "63" * 32,
+    "network": NETWORK_ID,
+}
+
+
+def snapshot(root, webs=()):
+    """Synthetic Docker inspections matching the Redis capability profile."""
+    profile = session_store._config(root)["services"][session_store.SERVICE]
+    row = {
+        "Id": CONTAINER,
+        "Image": IDENTITY["image"],
+        "RestartCount": 0,
+        "Config": {
+            "Labels": {
+                "com.docker.compose.project": session_store.PROJECT,
+                "com.docker.compose.service": session_store.SERVICE,
+                "com.docker.compose.oneoff": "False",
+            },
+            "Image": REDIS_IMAGE,
+            "Cmd": [],
+            "Entrypoint": profile["entrypoint"],
+            "User": profile["user"],
+            "Env": ["NVIDIA_VISIBLE_DEVICES=void"],
+            "Healthcheck": {"Test": profile["healthcheck"]["test"]},
+        },
+        "HostConfig": {
+            "Runtime": "runc",
+            "Privileged": False,
+            "Init": True,
+            "ReadonlyRootfs": True,
+            "CapDrop": ["ALL"],
+            "SecurityOpt": ["no-new-privileges:true"],
+            "RestartPolicy": {"Name": "unless-stopped"},
+            "NanoCpus": 500_000_000,
+            "Memory": profile["mem_limit"],
+            "MemorySwap": profile["memswap_limit"],
+            "PidsLimit": profile["pids_limit"],
+        },
+        "Mounts": [
+            {
+                "Type": item["type"],
+                "Source": item["source"],
+                "Destination": item["target"],
+                "RW": not item["read_only"],
+            }
+            for item in profile["volumes"]
+        ],
+        "NetworkSettings": {
+            "Networks": {
+                session_store.NETWORK: {
+                    "NetworkID": NETWORK_ID,
+                    "Aliases": [session_store.SERVICE],
+                }
+            }
+        },
+        "State": {
+            "Status": "running",
+            "Running": True,
+            "Dead": False,
+            "Paused": False,
+            "Restarting": False,
+            "Health": {"Status": "healthy"},
+        },
+    }
+    network = {
+        "Name": session_store.NETWORK,
+        "Id": NETWORK_ID,
+        "Driver": "bridge",
+        "Scope": "local",
+        "Internal": True,
+        "Attachable": False,
+        "Ingress": False,
+        "EnableIPv6": False,
+        "Labels": {
+            "com.docker.compose.project": session_store.PROJECT,
+            "com.docker.compose.network": "private",
+        },
+        "Containers": {CONTAINER: {}},
+    }
+    for web in webs:
+        attachment = web["NetworkSettings"]["Networks"][session_store.NETWORK]
+        attachment["EndpointID"] = web["Id"]
+        network["Containers"][web["Id"]] = {"EndpointID": web["Id"]}
+    return [row], network
+
+
+class SessionStoreTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        state = Path(temporary.name)
+        fd = private_io.open_directory(state)
+        self.addCleanup(os.close, fd)
+        self.store = SimpleNamespace(root=state, fd=fd)
+        self.root = state / session_store.DIRECTORY
+        self.release = {
+            "services": {"web": {"volumes": [session_store.web_mount(state)]}}
+        }
+        self.docker = mock.Mock()
+        self.docker.inspect.return_value = {"Id": IDENTITY["image"]}
+
+    def provision(self):
+        fd = private_io.open_child_directory(
+            self.store.fd, session_store.DIRECTORY, create=True
+        )
+        try:
+            session_store._provision(
+                self.root, fd, session_store._config(self.root)
+            )
+            private_io.write_json(
+                fd, "identity.json", IDENTITY, max_bytes=16384
+            )
+        finally:
+            os.close(fd)
+        return self.root / "data" / "appendonlydir"
+
+    def test_redis_memory_reserves_all_session_slots_and_snapshots(self):
+        config = dict(
+            line.split(maxsplit=1)
+            for line in session_store.CONFIG.splitlines()
+        )
+        maxmemory = int(config["maxmemory"])
+        self.assertGreaterEqual(session_limits.SESSION_CAPACITY, 1000)
+        state_bytes = (
+            session_limits.SESSION_CAPACITY * session_limits.STATE_SLOT_BYTES
+        )
+        snapshot_bytes = (
+            session_limits.SNAPSHOT_CAPACITY
+            * session_limits.SNAPSHOT_SLOT_BYTES
+        )
+        self.assertGreaterEqual(
+            maxmemory,
+            state_bytes + snapshot_bytes + session_limits.REDIS_HEADROOM_BYTES,
+        )
+        self.assertEqual(config["maxmemory-policy"], "noeviction")
+        profile = session_store._config(self.root)["services"][
+            session_store.SERVICE
+        ]
+        self.assertGreaterEqual(profile["mem_limit"], maxmemory * 2)
+
+    def test_existing_store_refuses_missing_or_unsafe_aof(self):
+        aof = self.provision()
+        manifest = aof / "appendonly.aof.manifest"
+        data = aof / "appendonly.aof.1.incr.aof"
+        with mock.patch.object(
+            session_store, "_observe", return_value=snapshot(self.root)
+        ):
+            for path, mode in ((aof, 0o755), (manifest, 0o644), (data, 0o644)):
+                with self.subTest(path=path.name):
+                    path.chmod(mode)
+                    with self.assertRaises(session_store.SessionStoreError):
+                        session_store.ensure(self.store, self.docker)
+                    self.docker.call.assert_not_called()
+                    path.chmod(0o700 if path == aof else 0o600)
+            for path in (data, manifest, aof):
+                with self.subTest(missing=path.name):
+                    moved = path.with_suffix(".removed")
+                    path.rename(moved)
+                    with self.assertRaises(session_store.SessionStoreError):
+                        session_store.ensure(self.store, self.docker)
+                    self.docker.call.assert_not_called()
+                    moved.rename(path)
+
+    def test_aof_manifest_cannot_substitute_a_different_sequence(self):
+        aof = self.provision()
+        manifest = aof / "appendonly.aof.manifest"
+        manifest.write_text("file appendonly.aof.1.incr.aof seq 3 type i\n")
+        with (
+            mock.patch.object(
+                session_store, "_observe", return_value=snapshot(self.root)
+            ),
+            self.assertRaises(session_store.SessionStoreError),
+        ):
+            session_store.ensure(self.store, self.docker)
+        self.docker.call.assert_not_called()
+
+    def test_provision_is_product_owned_and_reuses_identity_and_password(self):
+        rows, network = snapshot(self.root)
+        with (
+            mock.patch.object(
+                session_store.runtime_docker,
+                "project_inventory",
+                return_value=([], set()),
+            ),
+            mock.patch.object(
+                session_store, "_observe", return_value=(rows, network)
+            ),
+        ):
+            session_store.ensure(self.store, self.docker)
+            self.assertEqual(session_store.recorded(self.release), IDENTITY)
+            self.docker.call.assert_called_once()
+            password = self.root / session_store.PASSWORD
+            inode = password.stat().st_ino
+            checkpoint = self.root / "data" / "fixture-aof"
+            checkpoint.touch(mode=0o600)
+            session_store.ensure(self.store, self.docker)
+            self.docker.call.assert_called_once()
+            self.assertEqual(password.stat().st_ino, inode)
+            self.assertTrue(checkpoint.is_file())
+
+    def test_render_has_one_private_network_and_no_port_or_gpu(self):
+        compose = session_store._config(self.root)
+        service = compose["services"][session_store.SERVICE]
+        self.assertEqual(service["image"], REDIS_IMAGE)
+        self.assertIn("@sha256:", service["image"])
+        self.assertEqual(service["networks"], ["private"])
+        self.assertTrue(compose["networks"]["private"]["internal"])
+        self.assertNotIn("ports", service)
+        self.assertEqual(service["runtime"], "runc")
+        self.assertEqual(
+            service["environment"], {"NVIDIA_VISIBLE_DEVICES": "void"}
+        )
+        self.assertEqual(service["restart"], "unless-stopped")
+
+    def test_proof_refuses_unknown_network_peers_and_published_port(self):
+        for kind in ("peer", "port", "image"):
+            with self.subTest(kind=kind):
+                rows, network = snapshot(self.root)
+                if kind == "peer":
+                    network["Containers"]["9" * 64] = {}
+                elif kind == "port":
+                    rows[0]["HostConfig"]["PortBindings"] = {"6379/tcp": [{}]}
+                else:
+                    rows[0]["Image"] = "sha256:" + "8" * 64
+                with (
+                    mock.patch.object(
+                        session_store, "recorded", return_value=IDENTITY
+                    ),
+                    self.assertRaises(session_store.SessionStoreError),
+                ):
+                    session_store.verify(self.release, rows, network, [])

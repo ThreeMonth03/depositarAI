@@ -120,6 +120,37 @@ $cli switch-gateway
 - 第一次更新到支援切換的版本時，gateway 的健康檢查設定改變，`start-release` 會回報
   `release_peer_profile_incompatible`；這次改用停機順序。舊版本沒有
   `switch-gateway` 時，回退也用停機順序。
+
+### 跨版本接續搜尋對話
+
+第一次從記憶體 session 更新到共用 Redis 時，依下方停機順序切換。這次
+`start-release` 會建立產品層的 session store；舊版記憶體中的對話須重新開始。
+選擇同樣支援共用 Redis 且使用相容 session schema 的版本作為後續回退基線。
+
+之後只要兩版使用同一個 `state_root`，同一頁可在切換、回退或停機順序升級後，
+沿用尚未到期的 token 和最後提交的條件。TTL 自建立起算 30 分鐘，每個 session
+最多 20 輪。瀏覽器重整會開啟空白頁面；需要保留對話時請保持原頁，
+待網站恢復後再送下一輪。
+
+若 session 遺失、已到期或 schema 不相容，介面會保留既有畫面並提示「新搜尋」。
+Redis 無法確認本輪狀態時，也會保留對話；待服務恢復後按「新搜尋」清除舊 session。
+若清除失敗，原對話會留在頁面，可再次按「新搜尋」。如果送出問題後連線中斷，
+原頁會先用原 token 核對本輪。若已提交且快照仍在，直接顯示該輪結果。若原結果
+已無法取回，頁面會接續已提交的輪次，可繼續追問或送出新問題以取得目前的結果。
+若確認尚未提交，可按「重試這次搜尋」送出原問題。若無法確認，保留原畫面並
+提示「新搜尋」。同時有 1,000 個 session 時，新搜尋會提示連線已滿，既有
+session 可繼續追問。
+
+`stop-release` 和 `stop-gateway` 都會保留 Redis。升級和回退期間請保留
+`state_root/sessions/`。主機重啟後 Docker 會重啟原本執行中的 Redis，並自磁碟載入
+尚未到期的 session。從現役版本執行 `recover-runtime`，會先驗證 Redis 並啟動
+已停止的原容器，再驗收網站。停機升級時，移除路由且停止舊 BFF 後，可用
+`recover-runtime` 單獨恢復原 Redis，也可繼續 `start-release`，讓它等 Redis
+健康後再啟動新 BFF。若 AOF 資料缺失或權限不符，先由維護者核對原資料。
+參閱[產品層搜尋對話儲存](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PRODUCT_LIFECYCLE.md#產品層搜尋對話儲存)。
+
+### 停機順序
+
 - 推論配方改變時，先停網站再更新（停機順序）。`build-images` 在網站停止之前執行，
   它的輸出 `inference_slot` 說明這個版本是否需要新的推論服務：
 

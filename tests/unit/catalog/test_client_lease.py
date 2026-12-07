@@ -36,6 +36,7 @@ def evidence(
     revision=REVISION,
     api_id=API_ID,
     image_id=IMAGE,
+    shared_sessions=True,
 ):
     """Use the actual renderer; only a future trusted host seal adds
     ID/labels."""
@@ -82,6 +83,7 @@ def evidence(
         uid=21599,
         gid=564,
         inference_source_sha256="6" * 64,
+        shared_sessions=shared_sessions,
     )["release"]
     inherited_env = {
         "PATH": "/usr/local/bin:/usr/bin",
@@ -108,9 +110,12 @@ def evidence(
     service = compose["services"]["conversation-api"]
     service.update(image=image_id, labels=labels)
     network_ids = {
-        entry["name"]: str(index + 6) * 64
-        for index, entry in enumerate(compose["networks"].values())
+        compose["networks"][name]["name"]: str(index + 6) * 64
+        for index, name in enumerate(service["networks"])
     }
+    api_network_ids = network_ids.copy()
+    if shared_sessions:
+        network_ids[compose["networks"]["sessions"]["name"]] = "f" * 64
     catalog_id = network_ids[plan["project"] + "_search_backend"]
     identity = {
         "catalog_project": plan["project"],
@@ -216,7 +221,7 @@ def evidence(
             "Ports": {"8000/tcp": None},
             "Networks": {
                 name: {"NetworkID": value}
-                for name, value in network_ids.items()
+                for name, value in api_network_ids.items()
             },
         },
     }
@@ -244,15 +249,16 @@ def evidence(
     }
 
 
-def shared_evidence(*, separate_catalogs=False):
+def shared_evidence(*, separate_catalogs=False, shared_sessions=True):
     """Two sealed CPU APIs, with real renderer plans and unfiltered
     snapshots."""
-    first = evidence()
+    first = evidence(shared_sessions=shared_sessions)
     second = evidence(
         catalog_revision="7" * 40 if separate_catalogs else REVISION,
         revision="6" * 40,
         api_id="d" * 64,
         image_id="sha256:" + "f" * 64,
+        shared_sessions=shared_sessions,
     )
     # Each release has its own website; inference/ranking IDs remain shared.
     website = second["release_compose"]["networks"]["website"]["name"]

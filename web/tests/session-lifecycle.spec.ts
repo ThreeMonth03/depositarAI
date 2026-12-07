@@ -365,7 +365,10 @@ async function scriptTurns(
       });
     const { query, version } = request.postDataJSON();
     turns.push({ query, version });
-    return route.fulfill({ json: respond(query, version) });
+    return route.fulfill({
+      headers: { "X-BFF-Revision": "test" },
+      json: respond(query, version),
+    });
   });
   return turns;
 }
@@ -628,3 +631,223 @@ test("a clarification is answered from the same input at 320 CSS px without a po
     "最近一年",
   ]);
 });
+
+for (const cause of [
+  "RAM migration",
+  "schema mismatch",
+  "Redis outage",
+] as const)
+  test(`retains the conversation and requires an explicit new search after ${cause}`, async ({
+    page,
+  }) => {
+    let sessions = 0;
+    let deletes = 0;
+    let storeUnavailable = cause === "Redis outage";
+    const turns: { token: string; version: number; query: string }[] = [];
+
+    await page.route("**/api/**", async (route) => {
+      const request = route.request();
+      const path = new URL(request.url()).pathname;
+      if (path === "/api/access") return route.fulfill({ json: privateAccess });
+      if (path === "/api/session" && request.method() === "POST")
+        return route.fulfill({
+          json: {
+            token: `cutover-fixture-${++sessions}`,
+            version: 0,
+            expires_in: 1800,
+            max_turns: 20,
+            revision: "test",
+          },
+        });
+      if (path === "/api/session" && request.method() === "DELETE") {
+        deletes++;
+        return storeUnavailable
+          ? route.fulfill({
+              status: 503,
+              json: { error: { code: "session_store_unavailable" } },
+            })
+          : route.fulfill({ json: { status: "cleared", trace: null } });
+      }
+      if (path !== "/api/turn") throw new Error(`unexpected request: ${path}`);
+      const { query, version } = request.postDataJSON();
+      turns.push({ token: request.headers().authorization, version, query });
+      if (version === 1)
+        return storeUnavailable
+          ? route.fulfill({
+              status: 503,
+              json: { error: { code: "session_store_unavailable" } },
+            })
+          : route.fulfill({
+              status: 410,
+              json: { error: { code: "session_expired" } },
+            });
+      return route.fulfill({ json: reply(1, "2026-10-29") });
+    });
+
+    await page.goto("/");
+    const input = page.getByRole("textbox", { name: "搜尋或追問" });
+    await expect(input).toBeEnabled();
+    await submit(page, "河川水質");
+    await expect(page.locator(".result-card:visible")).toHaveCount(1);
+    await expect(input).toBeEnabled();
+    await submit(page, "只要 CSV");
+    await expect(
+      page.getByText(
+        storeUnavailable
+          ? "搜尋對話暫時無法確認。請在服務恢復後開始新搜尋。原有對話暫時保留。"
+          : "搜尋已到期或狀態不同步，請開始新搜尋。",
+      ),
+    ).toBeVisible();
+    await expect(input).toBeDisabled();
+    await expect(page.locator(".message")).toHaveCount(3);
+    await expect(page.locator(".result-card:visible")).toHaveCount(1);
+    expect(sessions).toBe(1);
+    expect(deletes).toBe(0);
+    expect(turns).toEqual([
+      { token: "Bearer cutover-fixture-1", version: 0, query: "河川水質" },
+      { token: "Bearer cutover-fixture-1", version: 1, query: "只要 CSV" },
+    ]);
+
+    const reset = page.getByRole("button", { name: "新搜尋" });
+    if (storeUnavailable) {
+      await reset.click();
+      await expect(
+        page.getByText("原有對話暫時保留。", { exact: false }).last(),
+      ).toContainText("無法確認新搜尋是否完成");
+      await expect(page.locator(".message")).toHaveCount(3);
+      expect(sessions).toBe(1);
+      storeUnavailable = false;
+    }
+    await reset.click();
+    await expect(page.locator(".message")).toHaveCount(0);
+    await expect(input).toBeEnabled();
+    await submit(page, "氣候");
+    await expect(page.locator(".result-card:visible")).toHaveCount(1);
+    await expect(input).toBeEnabled();
+    await expect(page.locator(".message")).toHaveCount(2);
+    expect(sessions).toBe(2);
+    expect(deletes).toBe(cause === "Redis outage" ? 2 : 1);
+    expect(turns).toHaveLength(3);
+    expect(turns[2]).toEqual({
+      token: "Bearer cutover-fixture-2",
+      version: 0,
+      query: "氣候",
+    });
+  });
+
+for (const failure of [
+  "before commit",
+  "after commit",
+  "after snapshot expiry",
+  "during lookup",
+  "with a gateway error",
+]) {
+  test(`reconciles a disconnected turn ${failure} using its original token`, async ({
+    page,
+  }) => {
+    let sessions = 0;
+    let interrupted = 0;
+    let attempt: string | undefined;
+    const token = "Bearer interrupted-fixture";
+    const uncommitted =
+      failure === "before commit" || failure === "with a gateway error";
+    const lookups: { authorization: string; attempt: string }[] = [];
+    const csvReply = appliedReply(2, { start: "2020", end: "2025" }, "CSV");
+    csvReply.result.search!.cards[0].title = "本輪 CSV 搜尋結果";
+
+    await page.route("**/api/**", async (route) => {
+      const request = route.request();
+      const path = new URL(request.url()).pathname;
+      const headers = request.headers();
+      if (path === "/api/access") return route.fulfill({ json: privateAccess });
+      if (path === "/api/session" && request.method() === "POST") {
+        sessions++;
+        return route.fulfill({
+          json: {
+            token: "interrupted-fixture",
+            version: 0,
+            expires_in: 1800,
+            max_turns: 20,
+            revision: "a",
+          },
+        });
+      }
+      if (path === "/api/session" && request.method() === "GET") {
+        lookups.push({
+          authorization: headers.authorization,
+          attempt: headers["x-search-turn"],
+        });
+        if (failure === "during lookup") return route.abort("connectionreset");
+        if (uncommitted) return route.fulfill({ status: 204 });
+        if (failure === "after snapshot expiry")
+          return route.fulfill({ json: { status: "committed", version: 2 } });
+        return route.fulfill({
+          headers: { "X-BFF-Revision": "b" },
+          json: csvReply,
+        });
+      }
+      if (path !== "/api/turn") throw new Error(`unexpected request: ${path}`);
+      const body = request.postDataJSON();
+      expect(headers.authorization).toBe(token);
+      if (body.version === 0)
+        return route.fulfill({ json: reply(1, "2026-12-04") });
+      if (failure === "after snapshot expiry" && body.version === 2) {
+        expect(body.query).toBe("查看目前結果");
+        return route.fulfill({ json: reply(3, "2026-12-04") });
+      }
+      expect(body).toMatchObject({ query: "只要 CSV", version: 1, top_k: 5 });
+      if (++interrupted === 1) {
+        attempt = headers["x-search-turn"];
+        if (failure === "with a gateway error")
+          return route.fulfill({ status: 502, body: "Bad Gateway" });
+        return route.abort("connectionreset");
+      }
+      expect(headers["x-search-turn"]).toBe(attempt);
+      return route.fulfill({
+        headers: { "X-BFF-Revision": "b" },
+        json: csvReply,
+      });
+    });
+
+    await page.goto("/");
+    const input = page.getByRole("textbox", { name: "搜尋或追問" });
+    await expect(input).toBeEnabled();
+    await submit(page, "河川水質");
+    await expect(page.locator(".result-card:visible")).toHaveCount(1);
+    await submit(page, "只要 CSV");
+    const retry = page.getByRole("button", { name: "重試這次搜尋" });
+    if (failure === "during lookup") {
+      await expect(page.getByRole("alert")).toContainText("請開始新搜尋");
+      await expect(input).toBeDisabled();
+      await expect(page.locator(".result-card:visible")).toHaveCount(1);
+    } else if (failure === "after snapshot expiry") {
+      await expect(page.locator(".message").last()).toContainText(
+        "本輪已完成，但原結果已無法取回",
+      );
+      await expect(page.locator(".result-card:visible")).toHaveCount(1);
+      await expect(retry).toHaveCount(0);
+      await expect(input).toBeEnabled();
+      await submit(page, "查看目前結果");
+      await expect(page.locator(".message")).toHaveCount(6);
+      await expect(input).toBeEnabled();
+    } else {
+      if (uncommitted) {
+        await expect(retry).toBeEnabled();
+        await expect(page.locator(".result-card:visible")).toHaveCount(1);
+        expect(interrupted).toBe(1);
+        await page.getByLabel("結果數").selectOption("20");
+        await retry.click();
+      }
+      await expect(page.locator(".message")).toHaveCount(4);
+      await expect(page.locator(".result-card:visible")).toContainText(
+        "本輪 CSV 搜尋結果",
+      );
+      await expect(input).toBeEnabled();
+    }
+    await expect(retry).toHaveCount(0);
+    expect(attempt).toMatch(/^1:[a-f0-9]{32}$/);
+    expect(lookups).toEqual([{ authorization: token, attempt }]);
+    expect(sessions).toBe(1);
+    expect(interrupted).toBe(uncommitted ? 2 : 1);
+  });
+}
