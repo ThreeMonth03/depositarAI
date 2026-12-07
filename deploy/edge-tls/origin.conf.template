@@ -1,10 +1,10 @@
 load_module /usr/lib/nginx/modules/ngx_http_js_module.so;
 @COMMON@
 http {
+    map_hash_bucket_size 128;
     @HTTP@
     js_import client from /run/edge-tls/client-fingerprint.js;
     js_set $client_sha256 client.sha256;
-    map_hash_bucket_size 128;
     map $client_sha256 $approved_client {
         default 0;
         @APPROVED_FINGERPRINTS@

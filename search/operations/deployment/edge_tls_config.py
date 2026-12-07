@@ -93,7 +93,9 @@ def origin_source(transport, address, network):
     return str(network[1]) if transport == SSH_REVERSE else address
 
 
-def _render(template, public_origin, client_address, **variables):
+def _render(
+    template, public_origin, client_address, *, hsts=False, **variables
+):
     host, authority, port = public_authority(public_origin)
     fragments = {
         name: (ASSETS / f"{name.lower()}.conf").read_text().rstrip()
@@ -106,6 +108,7 @@ def _render(template, public_origin, client_address, **variables):
         "AUTHORITY": authority,
         "PUBLIC_PORT": str(port),
         "CLIENT_ADDRESS": client_address,
+        "HSTS": "max-age=86400" if hsts else "",
     }
     source = (ASSETS / f"{template}.conf.template").read_text()
     source = re.sub(r"@([A-Z_]+)@", lambda m: fields[m[1]], source)
@@ -145,6 +148,7 @@ def render_vm(
     *,
     transport=DIRECT,
     vm_bind_address=None,
+    hsts=False,
 ):
     origin_address = transport_address(transport, origin_address)
     timeout_response = ""
@@ -163,6 +167,7 @@ def render_vm(
         "vm",
         public_origin,
         "$remote_addr",
+        hsts=hsts,
         VM_LISTEN=listen,
         VM_TIMEOUT_RESPONSE=timeout_response,
         ORIGIN_NAME=dns_name(origin_name),

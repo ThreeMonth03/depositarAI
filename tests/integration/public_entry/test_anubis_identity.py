@@ -857,6 +857,9 @@ class NativePublicGatewayTests(NativePublicGatewayFixture):
     def test_origin_published_port_reaches_apisix(self):
         self.assertTrue(self.office.published_origin_health(self.profile))
 
+    def test_office_https_response_policy_and_cache(self):
+        self.public_probe("office-policy")
+
     @contextmanager
     def monitor_office_edge(self):
         ready, stop = Event(), Event()

@@ -1058,6 +1058,8 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
             "public_entry.test_anubis_identity.RealAnubisIdentityTests."
             "test_real_pass_cookie_and_guest_binding",
             "public_entry.test_anubis_identity.NativePublicGatewayTests."
+            "test_office_https_response_policy_and_cache",
+            "public_entry.test_anubis_identity.NativePublicGatewayTests."
             "test_origin_published_port_reaches_apisix",
             "public_entry.test_anubis_identity.NativePublicGatewayTests."
             "test_origin_requires_source_and_approved_certificate",

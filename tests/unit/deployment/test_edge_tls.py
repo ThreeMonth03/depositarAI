@@ -208,6 +208,10 @@ class EdgeTransportTests(unittest.TestCase):
         self.assertNotIn("transport", plan)
         self.assertEqual(plan["bind"], "127.0.0.1")
         config = (state / generation / "nginx.conf").read_text()
+        self.assertLess(
+            config.index("map_hash_bucket_size 128;"),
+            config.index("map $uri $edge_csp"),
+        )
         self.assertIn(f"allow {SUBNET[1]}/32;", config)
         self.assertIn("deny all;", config)
         self.assertIn("ssl_verify_client on;", config)
@@ -365,6 +369,19 @@ assert not runner.actions, runner.actions
         )
         self.assertIn("listen 8443 ssl;", direct)
         self.assertIn("proxy_pass https://192.0.2.10:18443;", direct)
+        self.assertIn(
+            'add_header Strict-Transport-Security "" always;', direct
+        )
+        hsts = subprocess.check_output(
+            [*cli, "--origin-address", "192.0.2.10", "--hsts"], text=True
+        )
+        self.assertIn(
+            'add_header Strict-Transport-Security "max-age=86400" always;',
+            hsts,
+        )
+        self.assertIn(
+            "add_header Content-Security-Policy $edge_csp always;", hsts
+        )
         reverse = [
             *cli,
             "--transport",

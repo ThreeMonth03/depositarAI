@@ -1182,6 +1182,14 @@ bash scripts/generate-edge-tls-test-certs.sh "$edge_certs" "$office_dns" "$origi
 `EDGE_TLS_VM_BIND` 指定核准的 VM IPv4，`EDGE_TLS_PUBLIC_PORT` 必須與
 `public_origin` 一致。
 
+正式網域在瀏覽器信任憑證、續期及重載流程驗證完成後，可在 `render-vm` 加上
+`--hsts` 啟用一天的 HSTS。政策只作用於目前的主機名稱。回退時，即使重新產生
+未啟用 HSTS 的設定，曾收到標頭的瀏覽器仍會在期限內要求 HTTPS。
+
+TLS 入口會統一套用安全標頭。防爬頁可載入同源 worker、字型與資產。
+`/robots.txt` 允許索引首頁，並排除 API、驗證與診斷路徑。版本化網站資產可快取
+一年，其他回應維持 `no-store`。
+
 ```sh
 umask 077
 export EDGE_TLS_UID="$(id -u)" EDGE_TLS_GID="$(id -g)"

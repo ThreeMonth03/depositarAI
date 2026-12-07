@@ -6,6 +6,29 @@ import ssl
 import sys
 
 
+def assert_response_policy(headers, *, hsts, challenge=False, immutable=False):
+    expected = {
+        "X-Content-Type-Options": ["nosniff"],
+        "X-Frame-Options": ["DENY"],
+        "Referrer-Policy": ["no-referrer"],
+        "Permissions-Policy": ["geolocation=(), camera=(), microphone=()"],
+        "Strict-Transport-Security": ["max-age=86400"] if hsts else [],
+        "Cache-Control": [
+            "public, max-age=31536000, immutable" if immutable else "no-store"
+        ],
+    }
+    for name, values in expected.items():
+        assert headers.get_all(name, []) == values, name
+    policies = headers.get_all("Content-Security-Policy", [])
+    assert len(policies) == 1, "single CSP"
+    directives = set(policies[0].split("; "))
+    assert "script-src 'self'" in directives
+    assert "frame-ancestors 'none'" in directives
+    assert ("worker-src 'self'" if challenge else "worker-src 'none'") in (
+        directives
+    )
+
+
 class TLSConnection(HTTPSConnection):
     def __init__(self, address, port, *, name, context, timeout=5):
         super().__init__(address, port, timeout=timeout, context=context)

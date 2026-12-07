@@ -15,7 +15,10 @@ from unittest.mock import patch
 
 from search.operations.deployment import edge_tls, edge_tls_config
 from search.operations.deployment.gpu.collect import DOCKER_PREFIX
-from tests.integration.public_entry.office_edge_probe import TLSConnection
+from tests.integration.public_entry.office_edge_probe import (
+    TLSConnection,
+    assert_response_policy,
+)
 
 
 ORIGIN_NAME = "origin.example.test"
@@ -102,6 +105,7 @@ class OfficeEdgeFixture:
         self.root = directory
         self.subnet = subnet
         self.public_origin = public_origin
+        self.hsts = False
         self.link = fixture.project + "-edge-link"
         self.name = fixture.project + "-tls-origin"
         for module, field, value in (
@@ -197,12 +201,14 @@ class OfficeEdgeFixture:
             profile, state_root, transport=edge_tls_config.DIRECT
         )
         vm = self.certs / "vm"
+        self.hsts = True
         (vm / "nginx.conf").write_bytes(
             edge_tls_config.render_vm(
                 self.public_origin,
                 ORIGIN_NAME,
                 str(self.subnet[2]),
                 edge_tls_config.PORT,
+                hsts=self.hsts,
             )
         )
         compose = json.loads(
@@ -327,6 +333,9 @@ class OfficeEdgeFixture:
         try:
             connection.request("GET", "/healthz", headers={"Host": authority})
             with connection.getresponse() as response:
+                assert_response_policy(
+                    response.headers, hsts=name != ORIGIN_NAME and self.hsts
+                )
                 payload = (
                     json.load(response) if response.status == 200 else None
                 )
