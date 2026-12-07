@@ -39,7 +39,7 @@ _FISCAL_YEAR_OFFSETS = {
 FISCAL_YEAR = re.compile(
     "|".join(r"\s*".join(text) for text in _FISCAL_YEAR_OFFSETS)
 )
-_TITLE = re.compile(r"《[^》]+》|〈[^〉]+〉")
+BOOK_TITLE = re.compile(r"《[^》]+》|〈[^〉]+〉")
 _LUNAR = r"(?:農曆|农历|陰曆|阴历|舊曆|旧历|lunar(?:\s+calendar)?)"
 _NUMERIC_DATE = r"[0-9]{4}(?:[-/][0-9]{1,2}){1,2}"
 _LUNAR_DATE = re.compile(
@@ -156,7 +156,7 @@ def fiscal_year_offset(text):
 
 def without_titled_fiscal_years(query):
     """Mask fiscal years in titles for cue detection while preserving spans."""
-    return _TITLE.sub(
+    return BOOK_TITLE.sub(
         lambda title: FISCAL_YEAR.sub(
             lambda year: " " * len(year[0]), title[0]
         ),
@@ -166,7 +166,7 @@ def without_titled_fiscal_years(query):
 
 def without_titles(query):
     """Mask book titles without shifting the offsets of surrounding text."""
-    return _TITLE.sub(lambda title: " " * len(title[0]), query)
+    return BOOK_TITLE.sub(lambda title: " " * len(title[0]), query)
 
 
 @dataclass(frozen=True)

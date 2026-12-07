@@ -1975,30 +1975,172 @@ class ConversationHTTPTests(unittest.TestCase):
             "topic": None,
             "reason": "unsupported_condition",
         }
-        backend = PlanSequence(clarified, {**PLAN, "topic": "空氣品質"})
-        fixture = ConversationHTTPFixture(self, backend)
-        query = "找不是台北的空氣品質資料，也不要 2020 年以前的"
-        value = fixture.turn(query=query, context=CLOCK).json()
-        self.assertEqual("ok", value["status"], value)
-        self.assertIn("未套用的條件：排除台北。", "".join(value["notices"]))
-        planned = [
-            p["query"]
-            for op, p, _ in backend.calls
-            if op == "conversation_plan"
-        ]
-        self.assertEqual(
-            [
-                "找不是台北的空氣品質資料,也不要 2020年以前的",
-                "找空氣品質資料,也不要 2020年以前的",
-            ],
-            planned,
+        for wording, normalized in (
+            ("找不是台北的空氣品質資料", "找不是台北的空氣品質資料"),
+            ("找空氣品質資料，不含台北", "找空氣品質資料,不含台北"),
+            ("找空氣品質資料（不含台北）", "找空氣品質資料(不含台北)"),
+            ("找空氣品質資料(不含台北)", "找空氣品質資料(不含台北)"),
+        ):
+            with self.subTest(wording=wording):
+                backend = PlanSequence(
+                    clarified, {**PLAN, "topic": "空氣品質"}
+                )
+                fixture = ConversationHTTPFixture(self, backend)
+                suffix = ",也不要 2020年以前的"
+                query = wording + "，也不要 2020 年以前的"
+                value = fixture.turn(query=query, context=CLOCK).json()
+                self.assertEqual("ok", value["status"], value)
+                self.assertIn(
+                    "未套用的條件：排除台北。", "".join(value["notices"])
+                )
+                planned = [
+                    p["query"]
+                    for op, p, _ in backend.calls
+                    if op == "conversation_plan"
+                ]
+                self.assertEqual(
+                    [
+                        normalized + suffix,
+                        "找空氣品質資料" + suffix,
+                    ],
+                    planned,
+                )
+                (payload,) = [
+                    p for op, p, _ in backend.calls if op == "retrieve"
+                ]
+                self.assertEqual("空氣品質", payload["query"])
+                self.assertEqual(
+                    {"time": {"start": "2020-01-01", "end": None}},
+                    payload["conditions"],
+                )
+
+    def test_comma_exclusion_replans_around_unmatched_parentheses(self):
+        clarified = {
+            **PLAN,
+            "action": "clarify",
+            "topic": None,
+            "reason": "unsupported_condition",
+        }
+        for head, tail in (
+            ("找空氣品質資料）", "也不要 2020 年以前的"),
+            ("找空氣品質資料", "也不要 2020 年以前的，備註（"),
+        ):
+            with self.subTest(head=head, tail=tail):
+                backend = PlanSequence(
+                    clarified, {**PLAN, "topic": "空氣品質"}
+                )
+                result = self.run_turn(
+                    backend, query=f"{head}，不含台北，{tail}"
+                )
+                self.assertEqual("ok", result.status)
+                (payload,) = [
+                    p for op, p, _ in backend.calls if op == "retrieve"
+                ]
+                self.assertEqual("空氣品質", payload["query"])
+                self.assertEqual(
+                    {"time": {"start": "2020-01-01", "end": None}},
+                    payload["conditions"],
+                )
+
+    def test_place_exclusion_replan_leaves_titles_and_quotes_intact(self):
+        clarified = {
+            **PLAN,
+            "action": "clarify",
+            "topic": None,
+            "reason": "unsupported_condition",
+        }
+        for title in (
+            "《空氣品質年報(不含台北)》",
+            "〈空氣品質年報(不含台北)〉",
+            "「空氣品質年報(不含台北)」",
+            "『空氣品質年報, 不含台北, 附錄』",
+            '"空氣品質年報 (excluding Taipei)"',
+            "'空氣品質年報 (excluding Taipei)'",
+            "“空氣品質年報 (excluding Taipei)”",
+            "‘空氣品質年報 (excluding Taipei)’",
+        ):
+            with self.subTest(title=title):
+                backend = PlanSequence(clarified, {**PLAN, "topic": title})
+                query = f"找{title}（不含高雄），也不要 2020 年以前的"
+                result = self.run_turn(backend, query=query)
+                self.assertEqual("ok", result.status)
+                operation, retry, _ = backend.calls[2]
+                self.assertEqual("conversation_plan", operation)
+                self.assertEqual(
+                    f"找{title},也不要 2020年以前的", retry["query"]
+                )
+                (payload,) = [
+                    p for op, p, _ in backend.calls if op == "retrieve"
+                ]
+                self.assertEqual(normalize_query(title), payload["query"])
+                self.assertEqual(
+                    {"time": {"start": "2020-01-01", "end": None}},
+                    payload["conditions"],
+                )
+                self.assertIn("排除高雄", "".join(result.notices))
+                self.assertNotIn("排除台北", "".join(result.notices))
+                self.assertNotIn("排除Taipei", "".join(result.notices))
+
+    def test_place_exclusion_replan_keeps_the_same_place_inside_a_title(self):
+        title = "《空氣品質年報（不含台北）》"
+        backend = PlanSequence(
+            {
+                **PLAN,
+                "action": "clarify",
+                "topic": None,
+                "reason": "unsupported_condition",
+            },
+            {**PLAN, "topic": title},
         )
-        payload = next(p for op, p, _ in backend.calls if op == "retrieve")
-        self.assertEqual("空氣品質", payload["query"])
+        result = self.run_turn(
+            backend, query=f"找{title}（不含台北），也不要 2020 年以前的"
+        )
+        self.assertEqual("ok", result.status)
+        (payload,) = [p for op, p, _ in backend.calls if op == "retrieve"]
+        self.assertEqual(normalize_query(title), payload["query"])
+        self.assertEqual("《空氣品質年報(不含台北)》", result.state.topic)
         self.assertEqual(
             {"time": {"start": "2020-01-01", "end": None}},
             payload["conditions"],
         )
+        self.assertEqual(
+            [
+                "未套用的條件：排除台北。"
+                + MESSAGES["place_exclusion_unapplied"]
+            ],
+            result.notices,
+        )
+
+    def test_non_independent_exclusions_still_clarify(self):
+        clarified = {
+            **PLAN,
+            "action": "clarify",
+            "topic": None,
+            "reason": "unsupported_condition",
+        }
+        for query in (
+            "找網頁備份資料（不含評論區）",
+            "找空氣品質資料（備註，不含台北，也不要 2020 年以前的",
+            "找《空氣品質年報（不含台北）》",
+            '找"空氣品質年報 (excluding Taipei)"',
+        ):
+            with self.subTest(query=query):
+                backend = PlanSequence(
+                    clarified, {**PLAN, "topic": "空氣品質"}
+                )
+                result = self.run_turn(backend, query=query)
+                self.assertEqual(
+                    [],
+                    [p for op, p, _ in backend.calls if op == "retrieve"],
+                )
+                self.assertEqual(
+                    ("clarification_required", "unsupported_condition"),
+                    (result.status, result.reason),
+                )
+                self.assertEqual(
+                    ["scope", "conversation_plan"],
+                    [op for op, _, _ in backend.calls],
+                )
 
     def test_place_exclusion_replan_preserves_clarifications_and_rejections(
         self,
@@ -2024,16 +2166,52 @@ class ConversationHTTPTests(unittest.TestCase):
                 "unsupported_condition",
             ),
             (
-                "找不是台北的空氣品質資料，也不要 2020 年以前的",
+                "找空氣品質資料（不含台北），也不要 2020 年以前的",
                 "unsafe",
                 0,
                 "unsafe",
+            ),
+            (
+                "找空氣品質資料（不含台北），2020 年的 CSV 或 2023 年的 PDF",
+                "search",
+                0,
+                "unsupported_condition",
+            ),
+            (
+                "找空氣品質資料（不含台北），或是 2020 年以後的",
+                "search",
+                1,
+                "unsupported_condition",
+            ),
+            (
+                "找空氣品質資料（不含台北，也不要 2020 年以前的）",
+                "search",
+                1,
+                "unsupported_condition",
+            ),
+            (
+                "找空氣品質資料(CSV,不含台北,也不要 2020 年以前的)",
+                "search",
+                1,
+                "unsupported_condition",
+            ),
+            (
+                "找空氣品質資料（CSV（不含台北），只要 2020 年以後的）",
+                "search",
+                1,
+                "unsupported_condition",
             ),
         ):
             with self.subTest(query=query, decision=decision):
                 self.backend.scope = {"decision": decision}
                 self.backend.calls.clear()
                 value = self.send(query=query).json()
+                self.assertEqual(
+                    "rejected"
+                    if decision == "unsafe"
+                    else "clarification_required",
+                    value["status"],
+                )
                 self.assertEqual(reason, value["reason"])
                 self.assertEqual(
                     ["scope"] + ["conversation_plan"] * plan_calls,
@@ -2052,7 +2230,7 @@ class ConversationHTTPTests(unittest.TestCase):
         )
         fixture = ConversationHTTPFixture(self, backend)
         value = fixture.turn(
-            query="找不是台北的空氣品質資料，也不要 2020 年以前的",
+            query="找空氣品質資料（不含台北），也不要 2020 年以前的",
             context=CLOCK,
         ).json()
         self.assertEqual(
@@ -2062,6 +2240,40 @@ class ConversationHTTPTests(unittest.TestCase):
             ["scope", "conversation_plan", "conversation_plan"],
             [op for op, _, _ in backend.calls],
         )
+
+    def test_place_exclusion_shares_the_unreadable_plan_retry(self):
+        query = "找空氣品質資料（不含台北），也不要 2020 年以前的"
+        clarified = {
+            **PLAN,
+            "action": "clarify",
+            "topic": None,
+            "reason": "unsupported_condition",
+        }
+        unreadable = {"error": "planner_incomplete"}
+        for outputs, expected_query, retry_after in (
+            (
+                (clarified, unreadable),
+                "找空氣品質資料,也不要 2020年以前的",
+                None,
+            ),
+            (
+                (unreadable, clarified),
+                "找空氣品質資料(不含台北),也不要 2020年以前的",
+                "planner_incomplete",
+            ),
+        ):
+            with self.subTest(retry_after=retry_after):
+                backend = PlanSequence(*outputs)
+                result = self.run_turn(backend, query=query)
+                self.assertEqual("clarification_required", result.status)
+                self.assertEqual("unsupported_condition", result.reason)
+                self.assertEqual(
+                    ["scope", "conversation_plan", "conversation_plan"],
+                    [op for op, _, _ in backend.calls],
+                )
+                payload = backend.calls[-1][1]
+                self.assertEqual(expected_query, payload["query"])
+                self.assertEqual(retry_after, payload["retry_after"])
 
     def test_place_exclusion_keeps_the_explicit_open_lower_bound(self):
         # The archive shows the time grounding guard rejected the plan.
@@ -2431,6 +2643,23 @@ class ConversationHTTPTests(unittest.TestCase):
         self.assertEqual(
             ("clarification_required", "missing_topic", "台北市"),
             (value["status"], value["reason"], value["state"]["topic"]),
+        )
+
+    def test_quoted_place_exclusion_keeps_its_unapplied_notice(self):
+        self.backend.plan = {**PLAN, "action": "refine", "topic": None}
+        value = self.send(query="不含「台北」", state={"topic": "空氣品質"})
+        self.assertEqual(200, value.status_code)
+        result = value.json()
+        self.assertEqual("ok", result["status"], result)
+        (payload,) = [p for op, p, _ in self.backend.calls if op == "retrieve"]
+        self.assertEqual("空氣品質", payload["query"])
+        self.assertEqual({}, payload["conditions"])
+        self.assertEqual(
+            [
+                "未套用的條件：排除台北。"
+                + MESSAGES["place_exclusion_unapplied"]
+            ],
+            result["notices"],
         )
 
     def test_all_unapplied_wording_fits_one_reply(self):
