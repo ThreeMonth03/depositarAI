@@ -445,6 +445,9 @@ http {
   2 192.0.2.9;
   3 198.18.0.9;
   4 198.18.1.9;
+  5 198.18.2.9;
+  6 198.18.3.9;
+  7 198.18.4.9;
  }
  client_body_temp_path /tmp/client_body;
  proxy_temp_path /tmp/proxy;
@@ -527,6 +530,33 @@ http {
                 *command, timeout=25 if action == "burst" else 15
             ).stdout
         )
+
+    def open_guest_session(self, guest):
+        self.assertEqual(self.probe("verify", guest)["status"], 200)
+        self.assertEqual(self.probe("session", guest)["status"], 200)
+
+    def spend_turns_on_source_networks(self, turns_per_network):
+        for network, count in enumerate(turns_per_network, start=1):
+            for offset in range(0, count, self.quota_per_guest):
+                guest = f"source-{network}-seed-{offset}"
+                self.open_guest_session(guest)
+                for version in range(
+                    min(self.quota_per_guest, count - offset)
+                ):
+                    result = self.probe(
+                        "turn", guest, {"query": "氣候", "version": version}
+                    )
+                    self.assertEqual(result["status"], 200, result)
+
+    def assert_site_quota_denies_fresh_guest(self, guest):
+        calls = self.calls()
+        self.open_guest_session(guest)
+        result = self.probe("turn", guest, {"query": "氣候", "version": 0})
+        self.assertEqual(result["status"], 429, result)
+        self.assertEqual(
+            result["value"]["error"]["code"], "global_quota_exceeded"
+        )
+        self.assertEqual(self.calls(), calls)
 
     @classmethod
     def wait_ready(cls):
@@ -902,21 +932,8 @@ class PublicEntryRuntimeTests(PublicEntryRuntimeFixture):
             200,
         )
         self.assertEqual(self.calls(), 3)
-
-        self.compose("restart", "public-entry", timeout=30)
-        self.wait_ready()
-        self.assertEqual(
-            self.probe(
-                "turn",
-                "alice",
-                {
-                    "query": "氣候",
-                    "version": 2,
-                },
-            )["status"],
-            429,
-        )
-        self.assertEqual(self.calls(), 3)
+        self.spend_turns_on_source_networks([4, 4, 4])
+        self.assertEqual(self.calls(), 15)
 
         self.compose("stop", "--timeout", "2", "quota-redis", timeout=15)
         self.assertIn(
@@ -930,7 +947,7 @@ class PublicEntryRuntimeTests(PublicEntryRuntimeFixture):
             )["status"],
             (500, 503),
         )
-        self.assertEqual(self.calls(), 3)
+        self.assertEqual(self.calls(), 15)
         self.compose("start", "quota-redis", timeout=15)
         time.sleep(1)
         self.assertEqual(
@@ -955,21 +972,29 @@ class PublicEntryRuntimeTests(PublicEntryRuntimeFixture):
             )["status"],
             200,
         )
-        self.assertEqual(self.calls(), 4)
-        self.assertEqual(self.probe("verify", "charlie")["status"], 200)
-        self.assertEqual(self.probe("session", "charlie")["status"], 200)
+        self.assertEqual(self.calls(), 16)
+        # Bob used the last site-wide turn after Redis came back. Use a
+        # different network so the network limit cannot mask a lost counter.
+        self.assert_site_quota_denies_fresh_guest("source-4-after-redis")
+
+        self.compose("restart", "--timeout", "2", "quota-redis", timeout=15)
+        self.assert_site_quota_denies_fresh_guest("source-5-after-full-redis")
+
+        self.compose("restart", "public-entry", timeout=30)
+        self.wait_ready()
         self.assertEqual(
             self.probe(
                 "turn",
-                "charlie",
+                "alice",
                 {
                     "query": "氣候",
-                    "version": 0,
+                    "version": 2,
                 },
             )["status"],
             429,
         )
-        self.assertEqual(self.calls(), 4)
+        self.assertEqual(self.calls(), 16)
+        self.assert_site_quota_denies_fresh_guest("source-6-after-apisix")
 
 
 class PublicEntryConcurrencyTests(PublicEntryRuntimeFixture):
@@ -1023,26 +1048,37 @@ class PublicEntryConcurrencyTests(PublicEntryRuntimeFixture):
         return admitted
 
     def assert_site_cap_across_source_networks(self):
+        # Top up the four counted turns to fourteen using other networks.
         calls = self.calls()
-        for address in range(1, 4):
-            for visitor in ("first", "second"):
-                account = f"source-{address}-{visitor}"
-                self.assertEqual(self.probe("verify", account)["status"], 200)
-                self.assertEqual(self.probe("session", account)["status"], 200)
-                for version in (0, 1):
-                    response = self.probe(
-                        "turn", account, {"query": "氣候", "version": version}
-                    )
-                    self.assertEqual(response["status"], 200, response)
-        account = "source-4-last"
-        self.assertEqual(self.probe("verify", account)["status"], 200)
-        self.assertEqual(self.probe("session", account)["status"], 200)
-        rejected = self.probe("turn", account, {"query": "氣候", "version": 0})
-        self.assertEqual(rejected["status"], 429, rejected)
+        self.spend_turns_on_source_networks([4, 4, 2])
+        self.assertEqual(self.calls(), calls + 10)
+
+        # Each guest has unused allowance and each of these networks could
+        # admit all four of its guests. Only the last two site slots bind.
+        guests = [
+            f"source-{network}-visitor-{number}"
+            for network in range(5, 8)
+            for number in range(4)
+        ]
+        for guest in guests:
+            self.open_guest_session(guest)
+        calls = self.calls()
+        results = self.burst("turn", guests)
+        admitted = self.turn_admissions(results)
+        self.assertEqual(sum(admitted.values()), 2, results)
+        self.assertTrue(all(count == 1 for count in admitted.values()))
+        site_rejections = [
+            result
+            for result in results
+            if result["code"] == "global_quota_exceeded"
+        ]
         self.assertEqual(
-            rejected["value"]["error"]["code"], "global_quota_exceeded"
+            [result["status"] for result in site_rejections],
+            [429] * 10,
+            results,
         )
-        self.assertEqual(self.calls(), calls + 12)
+        self.assertEqual(self.calls(), calls + 2)
+        self.assert_site_quota_denies_fresh_guest("source-4-after-burst")
 
     def test_guest_bursts_keep_individual_network_and_session_caps(self):
         for account in ("alice", "bob", "carol", "dave"):

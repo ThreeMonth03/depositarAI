@@ -100,7 +100,7 @@ def _turn_response(handler, root, counter, counter_lock):
 
 def _client_source(account):
     # The disposable TLS front maps these labels to fixed synthetic IPs.
-    matched = re.match(r"^source-([1-4])-", account)
+    matched = re.match(r"^source-([1-7])-", account)
     return {"X-Fixture-Source": matched[1]} if matched else {}
 
 
