@@ -1057,8 +1057,8 @@ process health、backend readiness、GPU residency 與完整 HTTP 搜尋各檢�
 
 | 層 | 行為 | 上限 |
 |---|---|---|
-| reranker | 通過驗證的請求等待 GPU 鎖；等不到就回 503 `{"error": "busy"}`，這時沒有執行推論 | `LOCK_WAIT_S` 2 秒。加上 6 秒推論預算不超過 API 的 8 秒期限，所以等到鎖的請求仍能在期限內回覆；9 秒 watchdog 從取得鎖才開始計時 |
-| conversation API | 只有 reranker 自己的 busy 回覆會重問，間隔 0.25、0.5、1 秒；仍忙碌時保留檢索順序並回報 `rerank_busy`。逾時與其他錯誤不重問，分別回報 `rerank_timeout`、`rerank_unavailable` | 一輪搜尋的所有排序呼叫（每次最多 20 筆）共用 8 秒（`REQUEST_DEADLINE_S`），後面的呼叫與每次重問只拿剩下的時間；剩下的時間容不下 reranker 的 2 秒等待就不再重問，用完就回報 `rerank_timeout` |
+| reranker | 初次等槽超過等待上限時回 HTTP 503 `{"error": "busy"}`。首次取槽後估算所有 micro-batch 的總耗時，之後每批開始前再檢查該批。預算不足時回 HTTP 504 | `LOCK_WAIT_S` 2 秒。6 秒推論預算從首次取槽起算，受 8 秒請求期限限制。取槽後啟動 9 秒 watchdog |
+| conversation API | 只有 reranker 自己的 busy 回覆可重問，暫停 0.25、0.5、1 秒。仍忙碌時保留檢索順序並回報 `rerank_busy`。逾時與其他錯誤分別回報 `rerank_timeout`、`rerank_unavailable` | 每輪排序共用 8 秒（`REQUEST_DEADLINE_S`）。暫停前後都檢查暫停後的剩餘時間，須超過 2 秒才可重問。剩餘時間無法再等槽時保留 `rerank_busy`，期限耗盡時回報 `rerank_timeout` |
 | release 驗收 | 排序因 `rerank_busy` 退回的那一輪，和 `degraded` 一樣以下一個 session 版本重送 | 兩者共用 5 次重送與 90 秒；最後採用的那一輪仍須 `rerank_status` 為 `applied`，其他退回原因立即失敗 |
 
 這些等待都在既有期限內，不延長搜尋 timeout，也不用來掩蓋冷啟動或 GPU ownership 問題。

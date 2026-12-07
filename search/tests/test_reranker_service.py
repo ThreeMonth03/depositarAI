@@ -227,6 +227,7 @@ class CUDAOutOfMemory(RuntimeError):
 
 def cpu_ranker():
     ranker = model.Ranker.__new__(model.Ranker)
+    ranker._batch_times = {}
     ranker.torch = SimpleNamespace(
         cuda=SimpleNamespace(OutOfMemoryError=CUDAOutOfMemory)
     )
@@ -294,6 +295,99 @@ class HTTPTests(unittest.TestCase):
             self.request("{}", headers={"Content-Type": "text/plain"})[0], 400
         )
         self.ranker._score_batch.assert_not_called()
+
+    def batch_clock(self):
+        clock = SimpleNamespace(now=100.0)
+        fake = SimpleNamespace(monotonic=lambda: clock.now)
+        for target in ("search.reranker.model", "search.reranker.server"):
+            patcher = patch(target + ".time", fake)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        return clock
+
+    def rank_before(self, passages, deadline):
+        return self.request(
+            json.dumps({"query": "fixture", "passages": passages}),
+            headers={
+                "Content-Type": "application/json",
+                contract.DEADLINE_HEADER: str(int(deadline * 1000)),
+            },
+        )
+
+    def test_cold_batch_admission_reserves_inference_time(self):
+        self.batch_clock()
+        self.assertEqual(
+            self.rank_before(["one"], 100.5), (504, {"error": "timeout"})
+        )
+        self.ranker._score_batch.assert_not_called()
+        self.assertFalse(self.server.inference.locked())
+
+    def test_request_admission_checks_every_batch_after_slot_wait(self):
+        clock = self.batch_clock()
+        slot = self.server.inference
+        acquire = slot.acquire
+
+        def acquire_after_wait(**kwargs):
+            claimed = acquire(**kwargs)
+            clock.now += 0.5
+            return claimed
+
+        with patch.object(slot, "acquire", side_effect=acquire_after_wait):
+            # Two full batches and a tail need 2.25 s, with 2 s left at entry.
+            self.assertEqual(
+                self.rank_before(["one"] * 9, 102.5),
+                (504, {"error": "timeout"}),
+            )
+        self.ranker._score_batch.assert_not_called()
+        self.assertFalse(slot.locked())
+
+    def test_next_batch_uses_measured_inference_time(self):
+        clock = self.batch_clock()
+
+        def score(_query, documents, _deadline):
+            clock.now += 1.0
+            return [1] * len(documents)
+
+        self.ranker._score_batch.side_effect = score
+        self.assertEqual(
+            self.rank_before(["one"] * 8, 101.875), (504, {"error": "timeout"})
+        )
+        self.ranker._score_batch.assert_called_once()
+        self.assertFalse(self.server.inference.locked())
+
+    def test_request_admission_uses_measured_inference_time(self):
+        clock = self.batch_clock()
+
+        def score(_query, documents, _deadline):
+            clock.now += 1.0
+            return [1] * len(documents)
+
+        self.ranker._score_batch.side_effect = score
+        self.assertEqual(
+            self.rank_before(["one"] * 4, 101.125),
+            (200, contract.rank_scores([1] * 4)),
+        )
+        self.ranker._score_batch.reset_mock()
+        self.assertEqual(
+            self.rank_before(["two"] * 8, 102.875), (504, {"error": "timeout"})
+        )
+        self.ranker._score_batch.assert_not_called()
+        self.assertFalse(self.server.inference.locked())
+
+    def test_admitted_batch_keeps_the_slot_until_its_forward_returns(self):
+        clock = self.batch_clock()
+
+        def score(_query, documents, _deadline):
+            clock.now += 2.0
+            self.assertTrue(self.server.inference.locked())
+            return [1] * len(documents)
+
+        self.ranker._score_batch.side_effect = score
+        self.assertEqual(
+            self.rank_before(["one"] * 8, 101.625), (504, {"error": "timeout"})
+        )
+        self.ranker._score_batch.assert_called_once()
+        self.assertFalse(self.server.inference.locked())
 
     def in_background(self, raw):
         """Send ``raw`` from another thread; join it for the reply."""
@@ -578,7 +672,7 @@ class APIClientTests(unittest.IsolatedAsyncioTestCase):
             expired = self.submit("short", documents, 0.35)
             tasks.append(expired)
             await self.wait_for_queue(1)
-            healthy = self.submit("healthy", ["2", "1"], 1.25)
+            healthy = self.submit("healthy", ["2", "1"], 2)
             tasks.append(healthy)
             await self.wait_for_queue(2)
             release_first.set()

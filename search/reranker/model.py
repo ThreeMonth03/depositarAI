@@ -1,13 +1,19 @@
 """Pinned FP32 NVIDIA cross-encoder, fully resident on exactly one GPU."""
 
 import hashlib
+from collections import deque
 from contextlib import nullcontext
+from math import ceil
 from pathlib import Path
 import time
 
 from .contract import INFERENCE_BUDGET_S, MODEL_SHA256, prompt, rank_scores
 
 INFERENCE_BATCH_SIZE = 4
+BATCH_TIMING_WINDOW = 32
+BATCH_COLD_START_S = 0.75
+BATCH_MIN_ESTIMATE_S = 0.05
+BATCH_MAX_ESTIMATE_S = 3.0
 
 MODEL_HASHES = {
     "model.safetensors": MODEL_SHA256,
@@ -81,8 +87,10 @@ class Ranker:
         self.model.config.pad_token_id = self.tokenizer.pad_token_id
         if any(str(p.device) != "cuda:0" for p in self.model.parameters()):
             raise RuntimeError("model is not fully on GPU")
+        self._batch_times = {}
         # Health becomes available only after CUDA/model warm-up has succeeded.
         self.rank("Where is Taipei?", ["Taipei is in Taiwan."])
+        self._batch_times.clear()
 
     def _score_batch(self, query, documents, deadline):
         # The pinned model masks padding in attention and pooling. Right
@@ -106,6 +114,35 @@ class Ranker:
                 .tolist()
             )
 
+    def _estimate_batch(self, size):
+        times = self._batch_times.get(size)
+        if not times:
+            return BATCH_COLD_START_S
+        p95 = sorted(times)[ceil(0.95 * len(times)) - 1]
+        return min(BATCH_MAX_ESTIMATE_S, max(BATCH_MIN_ESTIMATE_S, p95))
+
+    def _estimate_request(self, count):
+        full_batches, tail = divmod(count, INFERENCE_BATCH_SIZE)
+        estimate = full_batches * self._estimate_batch(INFERENCE_BATCH_SIZE)
+        if tail:
+            estimate += self._estimate_batch(tail)
+        return estimate
+
+    def _score_admitted_batch(self, query, documents, deadline):
+        # The inference slot serializes reads and writes of the timing history.
+        size = len(documents)
+        estimate = self._estimate_batch(size)
+        started = time.monotonic()
+        if deadline - started < estimate:
+            raise TimeoutError("ranking budget exceeded")
+        scores = self._score_batch(query, documents, deadline)
+        elapsed = time.monotonic() - started
+        times = self._batch_times.get(size)
+        if times is None:
+            times = self._batch_times[size] = deque(maxlen=BATCH_TIMING_WINDOW)
+        times.append(elapsed)
+        return scores
+
     def rank(self, query, passages, *, deadline=None, batch_slot=nullcontext):
         """Score passages within the request's monotonic deadline."""
         scores = []
@@ -121,9 +158,13 @@ class Ranker:
                         deadline = min(
                             deadline, time.monotonic() + INFERENCE_BUDGET_S
                         )
+                        estimate = self._estimate_request(len(passages))
+                        if deadline - time.monotonic() < estimate:
+                            raise TimeoutError("ranking budget exceeded")
                         started = True
-                    _require_time(deadline)
-                    value = self._score_batch(query, documents, deadline)
+                    value = self._score_admitted_batch(
+                        query, documents, deadline
+                    )
             except self.torch.cuda.OutOfMemoryError:
                 if len(documents) == 1:
                     raise

@@ -2,6 +2,7 @@
 shape.
 """
 
+from collections import deque
 from copy import deepcopy
 from contextlib import nullcontext
 from pathlib import Path
@@ -88,6 +89,7 @@ class TimedRankingBackend(ConversationFixture):
         self.retrieval["results"] = rows
         self.batches = []
         self.ranker = model.Ranker.__new__(model.Ranker)
+        self.ranker._batch_times = {}
         self.ranker.torch = SimpleNamespace(
             inference_mode=nullcontext,
             cuda=SimpleNamespace(OutOfMemoryError=MemoryError),
@@ -165,6 +167,11 @@ class TimedRankingBackend(ConversationFixture):
 class ConversationColdRerankTests(unittest.IsolatedAsyncioTestCase):
     async def first_turn(self, *, serial, stall=False):
         backend = TimedRankingBackend(stall=stall)
+        if serial:
+            # The serial baseline uses the observed CPU fixture cost per pair.
+            backend.ranker._batch_times[1] = deque(
+                [0.125], maxlen=model.BATCH_TIMING_WINDOW
+            )
         settings = Settings(
             "a" * 40, "b" * 64, Path("catalog"), Path("key"), True
         )
