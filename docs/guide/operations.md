@@ -606,6 +606,8 @@ origin 的封存、執行中的容器及網路須相符。已支援辦公室 mTL
   不能用上面的切換更新；停機順序要加上
   `stop-inference --inference OLD_INFERENCE_SLOT`，`OLD_INFERENCE_SLOT` 就是
   `to_stop` 的值。`to_stop` 是 `null` 時省略這一步。
+  更換 slot 時，預檢從目標版本的封存核對映像，並獨立檢查舊 slot 的容器、網路與
+  GPU 擁有權。舊 slot 使用 schema 1 的 `started.json` 時也可依此順序退場。
 
   預檢通過後，啟用 native 公開入口的站點先
   [停用公開入口並解除共用網路](#stop-native-public-entry)，再依序執行下列命令。
@@ -633,6 +635,9 @@ origin 的封存、執行中的容器及網路須相符。已支援辦公室 mTL
   回報 `inference_recorded_slot_holds_gpu`，輸出的 `inference_slot_to_stop` 就是要
   停止的 slot；停止後再重跑。GPU 上有不屬於任何已登記 slot 的程式時，仍回報
   `inference_gpu_ownership_blocked`，須先查明那個程式，不能用停止 slot 解決。
+  若啟動失敗且連回復收據也無法寫入，CLI 仍回報該次操作的錯誤與啟用結果。
+  已完成的停機記在 `update-preflight.json`，後續啟動的 `active_changed=false`
+  只描述該次命令。
 - 換上新的 catalog 時，網站照常服務期間先準備新的 catalog slot。同一代且已驗證相容
   的版本可在舊版本旁邊啟動並切換。來源資料更新時 `refresh-catalog` 自動執行這一串（見下方
   「每日更新 catalog」一節）；新版本改了 catalog 的產生來源時，

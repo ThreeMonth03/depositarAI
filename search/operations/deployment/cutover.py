@@ -91,6 +91,14 @@ class CutoverError(ValueError):
     """A closed cutover refusal."""
 
 
+class RecoveryReceiptError(ValueError):
+    """A failed operation with no route change and an unwritten receipt."""
+
+    def __init__(self, operation_error):
+        super().__init__("update_recovery_receipt_write_failed")
+        self.operation_error = operation_error
+
+
 class _Checks:
     def __init__(self, report, *, preserve):
         self.report = report
@@ -211,8 +219,8 @@ def _site_records(store):
     store._check_directory()
 
 
-def _target(config, store, revision, context, runtime):
-    auth = activation._read_authorities(
+def _target(config, store, revision, context, current, runtime):
+    auth = activation._read_release_authorities(
         config,
         store,
         context,
@@ -232,6 +240,11 @@ def _target(config, store, revision, context, runtime):
             "source_sha256"
         ],
     )
+    plan = plans["inference"]
+    planned = plan["name"].removeprefix(inference.PROJECT_PREFIX)
+    auth.gpu = auth.images
+    if planned == current:
+        auth.gpu = inference._authority(config, store, auth.source_plan, plan)
     return auth, plans
 
 
@@ -469,7 +482,7 @@ def _update_target(config, store, revision, context, current, stack, runtime):
     if pointer is None or bindings.JOURNAL in os.listdir(store.fd):
         raise CutoverError("update_preflight_configuration")
     releases = _recorded_releases(store, pointer)
-    auth, plans = _target(config, store, revision, context, runtime)
+    auth, plans = _target(config, store, revision, context, current, runtime)
     fd = _inference_slot(store, current, plans["inference"])
     stack.callback(os.close, fd)
     docker, _verify = activation._docker_client(
@@ -692,13 +705,15 @@ def _recovery(report, step, error):
     }
 
 
-def _write_outcome(store, report, changed):
+def _write_outcome(store, report, changed, *, operation_error=None):
     """Preserve route-change certainty if writing the cutover receipt fails."""
     try:
         store.write(UPDATE_RECEIPT, report, replace=True)
     except Exception as error:
         if changed is not False:
             raise ActivationOutcomeError(active_changed=changed) from error
+        if operation_error is not None:
+            raise RecoveryReceiptError(operation_error) from error
         raise
 
 
@@ -755,10 +770,12 @@ def track_step(store, step, *, revision=None, completes=True):
         _recovery(report, step, error)
         if state == "site_offline":
             report["cutover_status"] = "recovery_required"
-        changed = store._activation_changed
-        if step == "activate-gateway" and changed is not False:
+        changed = (
+            store._activation_changed if step == "activate-gateway" else False
+        )
+        if changed is not False and report.get("active_changed") is not True:
             report["active_changed"] = changed
-        _write_outcome(store, report, report.get("active_changed", True))
+        _write_outcome(store, report, changed, operation_error=error)
         raise
     else:
         if step == "activate-gateway" and completes:
@@ -767,7 +784,7 @@ def track_step(store, step, *, revision=None, completes=True):
                 active_changed=True,
             )
             report.pop("recovery", None)
-            _write_outcome(store, report, True)
+            _write_outcome(store, report, store._activation_changed)
 
 
 def _tracking(state, step, revision, expected):
@@ -801,7 +818,7 @@ def restore_catalog(store):
     store.write("candidate.json", candidate, replace=True)
     store.write("index-candidate.json", plan, replace=True)
     report["cutover_status"] = "recovering"
-    _write_outcome(store, report, report.get("active_changed", True))
+    store.write(UPDATE_RECEIPT, report, replace=True)
     return {
         "schema_version": 1,
         "status": "previous_catalog_selected",

@@ -1,8 +1,10 @@
 """Downtime admission and recovery with a synthetic Docker/GPU host."""
 
-from contextlib import ExitStack
+from contextlib import ExitStack, redirect_stderr, redirect_stdout
 from dataclasses import replace
 import hashlib
+import io
+import json
 import os
 from pathlib import Path
 import tempfile
@@ -111,8 +113,10 @@ class CutoverTests(unittest.TestCase):
             "release": {"name": TARGET_RELEASE},
         }
         self.catalog_verify = cutover.cutover_catalog.verify
+        self.target = cutover._target
         self.retiring_bridges = cutover._retiring_bridges
         self.recorded_releases = cutover._recorded_releases
+        self.teardown_gateway = teardown.stop_gateway
         for owner, name, value in (
             (lifecycle, "revision", REVISION),
             (lifecycle, "_candidate", {}),
@@ -253,10 +257,9 @@ class CutoverTests(unittest.TestCase):
             )
             store.write("active.json", self.pointer, replace=True)
 
-    def test_preflight_accepts_single_gateway_with_routed_release_proof(self):
+    def _routed_daemon(self):
         peer, rows, networks = routed_release()
         self._seal_routed_release(peer)
-        self.plans["inference"]["name"] = "depositar-ai-" + OLD_SLOT
         docker = FakeDocker()
         docker.networks = {row["Name"]: row for row in networks}
         docker.containers = {
@@ -269,6 +272,144 @@ class CutoverTests(unittest.TestCase):
             }
             for row in rows
         }
+        return peer, docker
+
+    def _seal_legacy_inference(self, peer, docker):
+        project = "depositar-ai-" + OLD_SLOT
+        network = project + "_inference"
+        docker.network(network, project)
+        ids = docker.run(project, {network}, 3)
+        docker.containers[peer.lease["api_container_id"]]["networks"].add(
+            network
+        )
+        with locked_state(self.config) as store:
+            for name, value in {
+                "started": {"schema_version": 1, "revision": PREVIOUS},
+                "compose": {
+                    "name": project,
+                    "networks": {"inference": {"name": network}},
+                },
+                "complete": {
+                    "container_ids": dict(
+                        zip(cutover.inference_runtime.SERVICES, ids)
+                    ),
+                    "network_ids": {
+                        "inference": docker.networks[network]["Id"]
+                    },
+                },
+            }.items():
+                write_record(
+                    store.fd, f"inference/{OLD_SLOT}/{name}.json", value
+                )
+        return set(ids)
+
+    def _update_with_target_image_receipt(self):
+        activation = cutover.activation
+        source = {"services": {"reranker": {"source_sha256": "4" * 64}}}
+        images = {"revision": REVISION}
+        for owner, name, options in (
+            (cutover, "_target", {"new": self.target}),
+            (activation.query, "read_authority", {"return_value": {}}),
+            (
+                activation.credentials,
+                "read_api_key_authority",
+                {"return_value": {}},
+            ),
+            (
+                activation.source_bundle,
+                "committed_source_plan",
+                {"return_value": source},
+            ),
+            (
+                activation.image_evidence,
+                "read_completed_images",
+                {"return_value": images},
+            ),
+            (
+                cutover.composition.QueryBindingPaths,
+                "for_catalog",
+                {"return_value": None},
+            ),
+            (
+                cutover.composition,
+                "_inference",
+                {"return_value": self.plans["inference"]},
+            ),
+            (
+                cutover.composition,
+                "render_composition",
+                {"return_value": self.plans},
+            ),
+        ):
+            self.enterContext(patch.object(owner, name, **options))
+        return images
+
+    def test_replacing_legacy_inference_preflights_then_retires_incumbent(
+        self,
+    ):
+        peer, docker = self._routed_daemon()
+        old_ids = self._seal_legacy_inference(peer, docker)
+        images = self._update_with_target_image_receipt()
+        self.enterContext(
+            patch.object(cutover, "_retiring_bridges", self.retiring_bridges)
+        )
+        self.enterContext(
+            patch.object(cutover, "_recorded_releases", self.recorded_releases)
+        )
+        self.stop_gateway.side_effect = self.teardown_gateway
+        networks = docker.containers[next(iter(old_ids))]["networks"]
+        (client,) = docker.run("unrelated-client", networks, 1)
+        with self.assertRaisesRegex(
+            cutover.CutoverError, "^update_preflight_networks$"
+        ):
+            self.preflight(docker_runner=docker)
+        self.assertFalse(docker.removals())
+        del docker.containers[client]
+
+        report = self.preflight(docker_runner=docker)
+        self.assertEqual("passed", report["status"])
+        self.assertEqual(NEW_SLOT, report["target_inference"])
+        self.assertIs(self.image_check.call_args.args[3].gpu, images)
+        self.assertIsNone(self.image_check.call_args.kwargs["reused_fd"])
+        self.assertFalse(docker.removals())
+
+        stopped = self.planned_stop(docker_runner=docker)
+        self.assertEqual("gateway_stopped", stopped["status"])
+        self.assertEqual(
+            {peer.gateway_id}, set(stopped["removed"]["container_ids"])
+        )
+        release = lifecycle.stop_release(
+            self.config,
+            slot=peer.project.removeprefix("depositar-ai-"),
+            docker_runner=docker,
+        )
+        self.assertEqual("release_stopped", release["status"])
+        inference_stop = lifecycle.stop_inference(
+            self.config, slot=OLD_SLOT, docker_runner=docker
+        )
+        self.assertEqual("inference_stopped", inference_stop["status"])
+        self.assertEqual(
+            old_ids, set(inference_stop["removed"]["container_ids"])
+        )
+        self.assertFalse(docker.containers)
+
+    def test_reusing_legacy_inference_still_requires_current_slot_authority(
+        self,
+    ):
+        peer, docker = self._routed_daemon()
+        self._seal_legacy_inference(peer, docker)
+        self.plans["inference"]["name"] = "depositar-ai-" + OLD_SLOT
+        self._update_with_target_image_receipt()
+        with self.assertRaisesRegex(
+            cutover.CutoverError, "^update_preflight_configuration$"
+        ):
+            self.preflight(docker_runner=docker)
+        self.image_check.assert_not_called()
+        self.assertFalse(docker.removals())
+
+    def test_preflight_accepts_single_gateway_with_routed_release_proof(self):
+        peer, docker = self._routed_daemon()
+        self.plans["inference"]["name"] = "depositar-ai-" + OLD_SLOT
         with (
             patch.object(cutover, "_retiring_bridges", self.retiring_bridges),
             patch.object(
@@ -327,6 +468,7 @@ class CutoverTests(unittest.TestCase):
                 )
         recovery = self.read(cutover.UPDATE_RECEIPT)
         self.assertEqual("recovery_required", recovery["cutover_status"])
+        self.assertIs(recovery["active_changed"], True)
         self.assertEqual(PREVIOUS, recovery["previous_revision"])
         self.assertEqual(
             "update_recovery_gpu_ownership_blocked",
@@ -729,6 +871,58 @@ class CutoverTests(unittest.TestCase):
         report = cli._failure_report(activated.exception, "activate-gateway")
         self.assertIs(report["active_changed"], True)
         self.assertIs(report["activation_performed"], True)
+
+    def test_unconfirmed_activation_keeps_recorded_stop_change(self):
+        self.preflight()
+        self.planned_stop()
+        with (
+            locked_state(self.config) as store,
+            self.assertRaises(ActivationOutcomeError) as failure,
+            cutover.track_step(store, "activate-gateway", revision=REVISION),
+            state.operation(store, "activate-gateway", REVISION),
+        ):
+            store._activation_changed = None
+            raise OSError("pointer storage failure")
+        receipt = self.read(cutover.UPDATE_RECEIPT)
+        self.assertEqual("recovery_required", receipt["cutover_status"])
+        self.assertIs(receipt["active_changed"], True)
+        report = cli._failure_report(failure.exception, "activate-gateway")
+        self.assertIsNone(report["active_changed"])
+        self.assertIsNone(report["activation_performed"])
+
+    def test_failed_recovery_receipt_does_not_claim_start_inference_activated(
+        self,
+    ):
+        self.preflight()
+        self.planned_stop()
+        errors = io.StringIO()
+        with (
+            self.fail_outcome_write("recovery_required"),
+            patch(
+                "search.operations.config.load_config",
+                return_value=self.config,
+            ),
+            patch.object(
+                inference,
+                "start_private_inference",
+                side_effect=InferenceError("inference_gpu_ownership_blocked"),
+            ),
+            redirect_stdout(io.StringIO()),
+            redirect_stderr(errors),
+        ):
+            result = cli.main(["--config", "product.json", "start-inference"])
+        self.assertEqual(1, result)
+        with self.assertRaises(FileNotFoundError):
+            self.read("active.json")
+        receipt = self.read(cutover.UPDATE_RECEIPT)
+        self.assertEqual("site_offline", receipt["cutover_status"])
+        self.assertIs(receipt["active_changed"], True)
+        report = json.loads(errors.getvalue())
+        self.assertIs(report["active_changed"], False)
+        self.assertIs(report["activation_performed"], False)
+        self.assertEqual(
+            "inference_gpu_ownership_blocked", report["error_code"]
+        )
 
     def test_emergency_stop_bypasses_preflight(self):
         lifecycle.stop_gateway(self.config)

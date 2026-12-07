@@ -811,6 +811,7 @@ def _operator_error_code(error, command):
 
 
 def _activation_outcome(error, command):
+    owner = type(error).__module__
     if (
         command
         not in {
@@ -819,16 +820,9 @@ def _activation_outcome(error, command):
             "up-private",
             "refresh-catalog",
             "stop-gateway",
-            "stop-release",
-            "stop-inference",
-            "stop-catalog",
-            "start-inference",
-            "start-release",
-            "prepare-gateway",
-            "migrate-model-state",
-            "restore-update-catalog",
         }
-        or type(error).__module__ != "search.operations.state"
+        or type(owner) is not str
+        or owner != "search.operations.state"
     ):
         return None
     from search.operations.state import ActivationOutcomeError
@@ -1950,17 +1944,26 @@ def _metadata_diagnostic(error, command):
     return known_failure_diagnostic(error)
 
 
+def _failure_outcome(error, command):
+    owner = type(error).__module__
+    if type(owner) is str and owner == "search.operations.deployment.cutover":
+        from search.operations.deployment.cutover import RecoveryReceiptError
+
+        if type(error) is RecoveryReceiptError:
+            return error.operation_error, {"activation_performed": False}
+    return error, _activation_outcome(error, command) or {}
+
+
 def _failure_report(error, command):
+    error, outcome = _failure_outcome(error, command)
     report = {
         "schema_version": 1,
         "status": "failed",
         "code": "product_operation_failed",
         "error_type": type(error).__name__,
         "active_changed": False,
+        **outcome,
     }
-    activation_outcome = _activation_outcome(error, command)
-    if activation_outcome is not None:
-        report.update(activation_outcome)
     report.update(_metadata_diagnostic(error, command))
     error_code = _operator_error_code(error, command)
     if error_code is not None:

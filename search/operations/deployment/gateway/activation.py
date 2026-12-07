@@ -655,7 +655,7 @@ def _start_gateway(
     return ids, network
 
 
-def _read_authorities(
+def _read_release_authorities(
     config,
     store,
     context,
@@ -666,7 +666,7 @@ def _read_authorities(
     own_images=False,
     credential_config=None,
 ):
-    """Every authority an activation or a switch holds for its whole run.
+    """Read the target catalog, credentials, source and sealed build.
 
     ``own_images`` reads the release's own image build instead of the latest
     candidate, for a switch back to the previous release.
@@ -681,23 +681,41 @@ def _read_authorities(
     images = image_evidence.read_completed_images(
         config, store, source_plan, own=own_images
     )
-    inference_plan = composition._inference(
-        config,
-        revision,
-        os.geteuid(),
-        os.getegid(),
-        inference_source_sha256=source_plan["services"]["reranker"][
-            "source_sha256"
-        ],
-    )
     return SimpleNamespace(
         catalog=catalog,
         key=key,
         source_plan=source_plan,
         images=images,
         own_images=own_images,
-        gpu=inference._authority(config, store, source_plan, inference_plan),
     )
+
+
+def _read_authorities(
+    config, store, context, repo, revision, source_runner, *, own_images=False
+):
+    """Read the release and reusable inference authorities for routing."""
+    auth = _read_release_authorities(
+        config,
+        store,
+        context,
+        repo,
+        revision,
+        source_runner,
+        own_images=own_images,
+    )
+    inference_plan = composition._inference(
+        config,
+        revision,
+        os.geteuid(),
+        os.getegid(),
+        inference_source_sha256=auth.source_plan["services"]["reranker"][
+            "source_sha256"
+        ],
+    )
+    auth.gpu = inference._authority(
+        config, store, auth.source_plan, inference_plan
+    )
+    return auth
 
 
 def _docker_client(transport, docker_runner, deadline, max_commands):
