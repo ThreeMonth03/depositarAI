@@ -210,6 +210,7 @@ def _path(value, *, target=False, tls_targets=()):
                 PurePosixPath("/run/secrets"),
                 PurePosixPath("/run/index"),
                 PurePosixPath("/run/eligibility"),
+                PurePosixPath("/run/session-store"),
             )
         )
     )
@@ -727,9 +728,8 @@ def _observed_mounts(mounts, tls_targets, sources, targets):
         target = _path(
             mount.get("Destination"), target=True, tls_targets=tls_targets
         )
-        # These are container-local query/secret destinations, not host /run.
-        # The independently verified source must still be an ordinary private
-        # path, and the actual mount must not permit writes at these targets.
+        # Container-local /run destinations require a read-only bind from
+        # an independently verified source.
         if PurePosixPath(target).parts[1] == "run" and (
             mount["Type"] != "bind" or mount.get("RW") is not False
         ):

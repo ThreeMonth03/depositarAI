@@ -367,6 +367,11 @@ GPU 部署身分由固定模型、GPU／執行設定及 reranker 的完整來源
 該 slot；其餘情況，包括 slot 旁還有不明 GPU 程式、slot 已停止或紀錄不完整，都維持
 `inference_gpu_ownership_blocked`。這次檢查只決定拒絕碼，不授權啟動或認領容器。
 
+GPU ownership 快照仍會檢查執行中的 session Redis。它的啟動腳本與設定檔掛載到
+容器內的 `/run/session-store/`，適用與 `/run/secrets/` 相同的規則。實際掛載必須是
+唯讀 bind，來源仍須通過主機端路徑驗證。未允許的 `/run` 目的地，以及快照期間
+容器清單或掛載變動，仍會使檢查拒絕。
+
 新版推論紀錄使用 schema 2。舊 schema 1 runtime 不會自動認領；首次切換須由維護者
 安排服務交接，保留原設定與紀錄，不手動改寫收據來接受既有容器。
 

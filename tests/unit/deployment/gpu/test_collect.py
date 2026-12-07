@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 from unittest import mock
+from search.operations.deployment import session_store
 from search.operations.deployment.gpu import contract as gpu_contract
 from search.operations.deployment.gpu import collect as gpu_collect
 from tests.unit.deployment.gpu.fixtures import (
@@ -55,6 +56,37 @@ class GPUHostGatherTests(unittest.TestCase):
                 for argv, _timeout, _cap in runner.calls
             )
         )
+
+    def test_running_session_redis_with_rendered_mounts_passes(self):
+        compose = session_store.render(
+            Path("/private/state") / session_store.DIRECTORY,
+            1000,
+            1000,
+            project=session_store.PROJECT,
+        )
+        service = compose["services"][session_store.SERVICE]
+        redis = container()
+        redis["HostConfig"]["Runtime"] = service["runtime"]
+        redis["HostConfig"]["MountSpecsCount"] = len(service["volumes"])
+        redis["NVIDIAEnv"] = [
+            f"{key}={value}" for key, value in service["environment"].items()
+        ]
+        redis["Mounts"] = [
+            {
+                "Type": mount["type"],
+                "Source": mount["source"],
+                "Destination": mount["target"],
+                "RW": not mount["read_only"],
+                "Propagation": "rprivate",
+            }
+            for mount in service["volumes"]
+        ]
+        runner = FakeRunner(
+            [scope_container(), redis], pids={SCOPE_ID: "PID\n101"}
+        )
+        result = self.run_preflight(runner, allowed=(SCOPE,))
+        self.assertEqual(result["status"], "ok", result)
+        self.assertEqual(result["sealed_gpu_container_count"], 1)
 
     def test_no_names_labels_env_commands_or_health_logs_in_projection(self):
         for excluded in (
