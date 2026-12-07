@@ -1,6 +1,8 @@
 import { Fragment, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { safeDatasetUrl } from "./api";
+import { ConditionToolbar } from "./condition-tools";
+import type { ConditionChip } from "./condition-tools";
 import { ResultExportError, serializeResultExport } from "./search/export";
 import type { ResultExportSnapshot } from "./search/export";
 import type { OverviewView } from "./search/session";
@@ -8,6 +10,8 @@ import { conditionsApplied, weakFrom } from "./search/summary";
 import type {
   Card,
   ConditionField,
+  ConditionTools,
+  ConditionEdit,
   ExtensionCondition,
   FormatCondition,
   ResourceContext,
@@ -153,6 +157,46 @@ function extensionChip({ mode, include, exclude }: ExtensionCondition): string {
   ].join(" · ");
 }
 
+function committedChips(state: SearchState): ConditionChip[] {
+  const chips: ConditionChip[] = [];
+  if (state.time && (state.time.start || state.time.end)) {
+    const time = {
+      ...state.time,
+      field: "data_coverage",
+      relation: "overlaps",
+      endpoints: "inclusive",
+    } as const;
+    const [chip] = appliedChips({
+      time,
+      formats: null,
+      extensions: null,
+      place: null,
+    });
+    chips.push({ group: "time", ...chip });
+  }
+  for (const group of ["formats", "extensions"] as const) {
+    const filter = state[group];
+    if (!filter) continue;
+    const [parts, label] =
+      group === "formats"
+        ? [formatParts, formatChip]
+        : [extensionParts, extensionChip];
+    for (const side of ["include", "exclude"] as const) {
+      if (filter[side].length === 0) continue;
+      const each = {
+        ...filter,
+        [side === "include" ? "exclude" : "include"]: [],
+      };
+      chips.push({
+        group: `${group}_${side}`,
+        label: label(each),
+        descriptions: parts(each),
+      });
+    }
+  }
+  return chips;
+}
+
 const CONDITION_NAMES: Record<ConditionField, string> = {
   time: "時間",
   formats: "格式",
@@ -244,7 +288,7 @@ function stateParts({
   ];
 }
 
-// The v12 wire carries localized notices. Read only their condition labels,
+// The wire carries localized notices. Read only their condition labels,
 // including when a notice contains several sentences to fit the response limit.
 function omittedConditionNames(result: TurnResult): string[] {
   const names = new Set<string>();
@@ -733,6 +777,7 @@ export function Results({
   onRetryOverview,
   showOverviewNote = false,
   controls,
+  conditionEditor,
 }: {
   result: TurnResult;
   exportSnapshot?: ResultExportSnapshot | null;
@@ -742,6 +787,12 @@ export function Results({
   onRetryOverview?: () => void;
   showOverviewNote?: boolean;
   controls?: ReactNode;
+  conditionEditor?: {
+    state: SearchState;
+    tools: ConditionTools;
+    disabled: boolean;
+    onEdit: (edit: ConditionEdit, label: string) => void;
+  };
 }) {
   if (!result.search) return null;
   const { cards } = result.search;
@@ -753,6 +804,17 @@ export function Results({
     cards.length > 0 &&
     cards.every((item) => item.condition_status !== "match");
   const chips = grouped ? appliedChips(grouped) : [];
+  const activeChips = conditionEditor
+    ? committedChips(conditionEditor.state).filter(
+        ({ group }) => conditionEditor.tools.ids[group],
+      )
+    : [];
+  const describe = (items: { descriptions: string[] }[]) =>
+    items.flatMap(({ descriptions }) => descriptions).join("；");
+  const hasAppliedChips = chips.length > 0;
+  const showAppliedChips =
+    hasAppliedChips &&
+    (!conditionEditor || describe(chips) !== describe(activeChips));
   const topic = result.status === "ok" ? result.state.topic : null;
   const card = (item: Card, index: number, level?: 4) => (
     <ResultCard
@@ -802,7 +864,7 @@ export function Results({
               {(result.timing_ms.total / 1000).toFixed(1)} 秒
             </span>
           </span>
-          {topic && chips.length === 0 && (
+          {topic && !showAppliedChips && activeChips.length === 0 && (
             <span className="search-topic">主題：{topic}</span>
           )}
         </div>
@@ -816,7 +878,7 @@ export function Results({
           )}
         </div>
       </div>
-      {chips.length > 0 && (
+      {showAppliedChips && (
         <div className="conditions" role="group" aria-label="本輪搜尋條件">
           {topic && (
             <span className="condition-chip search-topic">
@@ -839,6 +901,20 @@ export function Results({
             </span>
           ))}
         </div>
+      )}
+      {conditionEditor && (
+        <ConditionToolbar
+          {...conditionEditor}
+          chips={activeChips}
+          topic={hasAppliedChips && !showAppliedChips ? topic : null}
+          applied={hasAppliedChips && !showAppliedChips}
+          suggest={
+            result.status === "ok" &&
+            cards.length === 0 &&
+            hasAppliedChips &&
+            !showAppliedChips
+          }
+        />
       )}
       <AboutResult result={result} unconfirmed={unconfirmed} />
       {tier(0, weak ?? cards.length)}

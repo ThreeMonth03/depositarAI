@@ -18,6 +18,8 @@ import {
 import type {
   Access,
   BusyWait,
+  ConditionEdit,
+  ConditionTools,
   OverviewSentence,
   Session,
   TraceStatus,
@@ -39,12 +41,18 @@ export type SearchMessage = {
   role: "user" | "assistant";
   text: string;
   result?: TurnResult;
+  conditionTools?: ConditionTools | null;
   exportSnapshot?: ResultExportSnapshot | null;
   overview?: OverviewView;
 };
 
 type OverviewTarget = { session: Session; version: number; cited: number };
-type RetryQuery = { text: string; topK: number; submission?: TurnSubmission };
+type RetryQuery = {
+  text: string;
+  topK: number;
+  edit?: ConditionEdit;
+  submission?: TurnSubmission;
+};
 
 export function useSearchSession(topK: number) {
   const [messages, setMessages] = useState<SearchMessage[]>([]);
@@ -293,9 +301,10 @@ export function useSearchSession(topK: number) {
     }
   }
 
-  async function submit(text: string, retry?: RetryQuery) {
+  async function submit(text: string, retry?: RetryQuery, edit = retry?.edit) {
     if (
       !text ||
+      (edit !== undefined && session.current === null) ||
       busy.current ||
       resetting.current ||
       traceBusy.current ||
@@ -356,7 +365,7 @@ export function useSearchSession(topK: number) {
       }
       const active = current;
       submission ??= {
-        query: text,
+        ...(edit ? { edit } : { query: text }),
         top_k: requestedTopK,
         timezone,
         version: active.version,
@@ -377,7 +386,7 @@ export function useSearchSession(topK: number) {
       )
         return;
       if (sent === "uncommitted") {
-        setRetryQuery({ text, topK: requestedTopK, submission });
+        setRetryQuery({ text, topK: requestedTopK, edit, submission });
         setRetryAt(null);
         setError("連線已中斷，本輪未提交。可以重試這次搜尋。");
         return;
@@ -431,6 +440,7 @@ export function useSearchSession(topK: number) {
             ? resultSummary(reply.result.search)
             : reply.result.message,
           result: reply.result,
+          conditionTools: reply.condition_tools,
           exportSnapshot,
           ...(cited ? { overview: { state: "loading" as const } } : {}),
         },
@@ -461,10 +471,13 @@ export function useSearchSession(topK: number) {
       }
       const failure = classifySearchError(err, previousAccess.current);
       if (failure.recovery === "reset") setMustReset(true);
-      else
+      else if (!(
+        err instanceof ApiError && err.code === "invalid_condition_edit"
+      ))
         setRetryQuery({
           text,
           topK: requestedTopK,
+          edit,
           submission: retry?.submission,
         });
       const wait = busyRetryAfter(err);
@@ -565,6 +578,8 @@ export function useSearchSession(topK: number) {
     retry: () => retryQuery && submit(retryQuery.text, retryQuery),
     reset,
     submit,
+    editConditions: (edit: ConditionEdit, label: string) =>
+      submit(label, undefined, edit),
     recheckAccess: () => setAccessAttempt((value) => value + 1),
   };
 }

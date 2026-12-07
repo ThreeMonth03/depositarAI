@@ -159,7 +159,8 @@ ASSETS = (
     )
     | _paths(
         "web/src/",
-        "api.ts env.d.ts main.tsx search-access.tsx search-progress.tsx "
+        "api.ts condition-tools.tsx env.d.ts main.tsx search-access.tsx "
+        "search-progress.tsx "
         "trace-choice.tsx "
         "search-results.tsx styles.css",
     )

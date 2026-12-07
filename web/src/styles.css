@@ -1316,3 +1316,92 @@ button:disabled {
     flex-wrap: wrap;
   }
 }
+
+.condition-tools {
+  min-width: 0;
+  margin-block-end: var(--space-3);
+}
+
+.condition-tools .conditions {
+  align-items: center;
+}
+
+.condition-control {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding-block: 0;
+}
+
+.condition-control button,
+.condition-action,
+.condition-fields select {
+  min-height: 2rem;
+  color: inherit;
+  font-size: var(--text-sm);
+}
+
+.condition-control button {
+  min-width: 2rem;
+  padding-inline: var(--space-1);
+  border: 0;
+  background: transparent;
+  border-radius: var(--radius-pill);
+  overflow-wrap: anywhere;
+}
+
+.condition-remove {
+  flex-shrink: 0;
+}
+
+.condition-control button:hover:not(:disabled),
+.condition-action:hover:not(:disabled) {
+  text-decoration: underline;
+}
+
+.condition-action,
+.condition-fields select {
+  max-width: 100%;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.condition-editor {
+  width: fit-content;
+  max-width: 100%;
+  padding: var(--space-3);
+  margin-block-end: var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+}
+
+.condition-fields,
+.condition-formats,
+.relax-conditions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.condition-fields label,
+.condition-formats label {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  font-size: var(--text-sm);
+}
+
+.condition-fields + .condition-fields,
+.condition-formats {
+  margin-block: var(--space-2);
+}
+
+.condition-formats {
+  min-inline-size: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
