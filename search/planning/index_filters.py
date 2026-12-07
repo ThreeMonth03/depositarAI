@@ -1,4 +1,4 @@
-"""Versioned time/format metadata projected into sealed catalog documents.
+"""Versioned condition metadata projected into sealed catalog documents.
 
 Integer calendar-day ordinals preserve uncertain year/month endpoints exactly.
 Query compilation belongs to the retrieval layer.
@@ -6,12 +6,13 @@ Query compilation belongs to the retrieval layer.
 
 import re
 
+from search.catalog.policy import CATALOG_FIELDS
 from .predicates import FORMATS, project
 
 
 FIELD = "depositar_conditions"
-# v6: a period the title names in ROC years stands in for absent coverage.
-VERSION = "time-format-v6"
+# v7 adds TIFF and exact catalog metadata groups.
+VERSION = "time-format-v7"
 VECTOR_PATH = "content_chunk_vector"
 VECTOR_FIELD = VECTOR_PATH + ".vector"
 BOOLEAN_FIELDS = (
@@ -34,6 +35,7 @@ KEYWORD_FIELDS = (
     "start_precision",
     "end_precision",
     "extensions",
+    *CATALOG_FIELDS,
 )
 FIELDS = BOOLEAN_FIELDS + INTEGER_FIELDS + KEYWORD_FIELDS
 

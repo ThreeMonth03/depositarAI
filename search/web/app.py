@@ -45,7 +45,7 @@ from search.api.conversation.contract import (
 )
 from search.planning.clock import normalize_context
 from search.planning.contract import checked_query
-from search.planning.predicates import FORMATS
+from search.planning.predicates import FORMATS, MAX_CATALOG_VALUES
 from .identity import QUOTA_REFUND, EdgeIdentity, private_edge_peer
 from .origin import (
     NATIVE_PUBLIC_HEADER,
@@ -177,6 +177,7 @@ def _condition_headers(session, sessions, revision):
                 ],
                 "formats": FORMATS,
                 "max_formats": MAX_FORMAT_VALUES,
+                "max_catalog_values": MAX_CATALOG_VALUES,
                 "min_year": MIN_CONDITION_YEAR,
                 "max_year": MAX_CONDITION_YEAR,
             },

@@ -9,14 +9,18 @@ from dataclasses import dataclass, field
 import logging
 import re
 import time
+import unicodedata
 
 from pydantic import Field, ValidationError
 
+from search.catalog.errors import BundleError
+from search.catalog.policy import CATALOG_FIELDS
 from search.planning.clock import normalize_context
 from search.planning.predicates import FORMATS, MAX_DAY, MIN_DAY, date_bounds
 
 from ..shared.admission import Busy, FairQueue, ScoreSession, Slots
 from ..shared.backend import BackendFailure, observe_stage
+from ..shared.catalog import sealed_bundle
 from . import cues
 from .calendar import (
     calendar_text,
@@ -57,6 +61,8 @@ from .contract import (
     ConditionChoice,
     ConditionEditRequest,
     FormatConflict,
+    InvalidCatalogCondition,
+    SetCatalogCondition,
     Interval,
     OverviewResponse,
     PlanRequest,
@@ -1024,7 +1030,7 @@ def _cue_text(request, waived):
     return request.query
 
 
-def _cue_notices(found, waived):
+def _cue_notices(found, waived, language_applied=False):
     """Name unapplied cues and explain what the search can provide."""
     notices = [
         MESSAGES[key]
@@ -1035,7 +1041,7 @@ def _cue_notices(found, waived):
         if present
     ]
     for key, values in (
-        ("language_unapplied", found.language),
+        ("language_unapplied", () if language_applied else found.language),
         ("place_exclusion_unapplied", tuple(f"排除{p}" for p in found.places)),
         ("preference_unapplied", found.preference),
     ):
@@ -1697,7 +1703,7 @@ def _limit_plan(plan, request, limits):
 
 
 async def _plan(
-    request, request_id, call, response, translate, deadline, limits
+    request, request_id, call, response, translate, deadline, limits, catalog
 ):
     """Plan while borrowing the turn's timed call, reply factory, topic
     translator and deadline.
@@ -1767,10 +1773,373 @@ async def _plan(
     plan = _check_extensions(plan, request, sources, response)
     if isinstance(plan, TurnResponse):
         return plan
+    return await _finish_plan(
+        plan,
+        request,
+        subjects,
+        notices,
+        found,
+        waived,
+        translate,
+        catalog,
+        response,
+        calendar,
+    )
+
+
+# Equivalences resolve only to an actual, unambiguous catalog value.
+_CATALOG_ALIASES = {
+    "language": (
+        ("英文", "英語", "英语", "english", "en"),
+        (
+            "中文",
+            "華語",
+            "华语",
+            "漢語",
+            "汉语",
+            "chinese",
+            "mandarin",
+            "zh",
+            "zh_tw",
+            "zh-tw",
+        ),
+        ("日文", "日語", "日语", "japanese", "ja"),
+        ("荷蘭文", "荷蘭語", "荷兰语", "dutch", "nl"),
+    ),
+    "data_type": (
+        ("影像", "image", "images"),
+        ("文件", "document", "documents"),
+        ("科學資料", "scientific data"),
+        ("結構化資料", "structured data"),
+    ),
+}
+
+
+def _label_key(value):
+    return " ".join(unicodedata.normalize("NFKC", value).casefold().split())
+
+
+def _label_mentioned(label, text):
+    return _label_pattern(label).search(text) is not None
+
+
+def _label_pattern(label):
+    # Guard Latin words from substring matches, while allowing CJK labels
+    # next to ordinary grammatical particles.
+    start = (
+        r"(?<![a-z0-9])" if label[0].isascii() and label[0].isalnum() else ""
+    )
+    end = (
+        r"(?![a-z0-9])" if label[-1].isascii() and label[-1].isalnum() else ""
+    )
+    return re.compile(start + re.escape(label) + end)
+
+
+_CATALOG_NAMES = {
+    "publisher": r"發布者|发布者|發布機構|发布机构|publishers?",
+    "data_type": r"資料類型|资料类型|数据类型|data types?",
+    "language": r"資料語言|资料语言|数据语言|語言|语言|languages?",
+}
+_CATALOG_NAMES_TEXT = "|".join(_CATALOG_NAMES.values())
+_CATALOG_RESTRICTION = re.compile(
+    r"(?P<exclude>排除|剔除|不要|不含|不用|不是|exclude\b|without\b)"
+    r"|(?P<include>(?<![非不])只要|僅限|仅限|限定|包含|改用|加上|還要"
+    r"|only\b|include\b|from\b)"
+)
+_CATALOG_CLAUSE = re.compile(r"[,，。；;！？!?\n]")
+_CATALOG_OPERATOR_FIELDS = re.compile(
+    rf"(?:{_CATALOG_NAMES_TEXT})\s*(?:[:=：＝]|為|为|是|要|限)"
+)
+_PUBLISHER_WORDING = re.compile(
+    r"(?:發布|发布|提供|出品)的|(?:計[畫划]|中心|研究院|機構|机构|政府)的"
+)
+_POSSIBLE_PUBLISHER = re.compile(r"(?:只要|不要|排除)\s*[^,。；;]{1,96}的$")
+_CATALOG_VALUE_END = (
+    r"\s*(?:的\s*)?(?:$|[、/]|或|以及|和|與|与|跟|資料|资料|數據|数据"
+    r"|版本|撰寫|撰写|呈現|檔案|档案|-language|\b(?:data|datasets?|and|or)\b)"
+)
+_LANGUAGE_OPERAND = re.compile(
+    r"(?:法|德|西班牙|葡萄牙|阿拉伯|俄|韓|韩|義大利|意大利)(?:文|語|语)"
+    + _CATALOG_VALUE_END
+)
+_CATALOG_END = re.compile(_CATALOG_VALUE_END)
+_CATALOG_ALIAS_WORDING = re.compile(
+    "|".join(
+        _label_pattern(alias).pattern + "(?=" + _CATALOG_VALUE_END + ")"
+        for groups in _CATALOG_ALIASES.values()
+        for group in groups
+        for alias in group
+    )
+)
+
+
+def _catalog_clause_wording(clause):
+    return bool(_CATALOG_OPERATOR_FIELDS.search(clause)) or any(
+        _catalog_operand(clause[operator.end() :].lstrip())
+        for operator in _CATALOG_RESTRICTION.finditer(clause)
+    )
+
+
+def _catalog_operand(operand):
+    return bool(
+        _PUBLISHER_WORDING.search(operand)
+        or _CATALOG_ALIAS_WORDING.match(operand)
+        or _LANGUAGE_OPERAND.match(operand)
+    )
+
+
+def _catalog_clear(clause, name):
+    field = _CATALOG_NAMES[name]
+    return bool(
+        re.fullmatch(
+            rf"\s*(?:請|请|please )?\s*(?:"
+            rf"(?:取消|清除|解除|不限|不限制|clear |any )\s*(?:{field})"
+            rf"(?:的?(?:限制|條件|条件))?"
+            rf"|(?:{field})\s*(?:不限|不限制|限制取消))\s*",
+            clause,
+        )
+    )
+
+
+def _catalog_labels(name, labels):
+    by_word = {}
+    for label in labels:
+        by_word.setdefault(_label_key(label), set()).add(label)
+    for aliases in _CATALOG_ALIASES.get(name, ()):
+        matches = set().union(*(by_word.get(alias, ()) for alias in aliases))
+        for alias in aliases:
+            by_word.setdefault(alias, matches)
+    return by_word
+
+
+def _catalog_mentions(clause, by_word):
+    # A shorter label inside an explicitly stated longer label is not a
+    # separate operand, for example "研究中心" within "地理研究中心".
+    matches = [
+        (match.start(), match.end(), labels)
+        for word, labels in by_word.items()
+        if word and labels and word in clause
+        for match in _label_pattern(word).finditer(clause)
+    ]
+    cursor = 0
+    for start, end, labels in sorted(
+        matches, key=lambda item: (item[0], -item[1])
+    ):
+        if start >= cursor:
+            yield start, end, labels
+            cursor = end
+
+
+def _named_catalog_field(clause, name):
+    field = _CATALOG_NAMES[name]
+    return re.search(rf"(?:{field})\s*(?:[:=：＝]|為|为|是|要|限)", clause)
+
+
+def _catalog_clause_intent(clause, name, by_word):
+    named = _named_catalog_field(clause, name)
+    operators = tuple(_CATALOG_RESTRICTION.finditer(clause))
+    for start, end, labels in _catalog_mentions(clause, by_word):
+        if (named or name != "publisher") and not _CATALOG_END.match(
+            clause, end
+        ):
+            continue
+        operator = next(
+            (item for item in reversed(operators) if item.end() <= start),
+            None,
+        )
+        owned = name == "publisher" and _PUBLISHER_WORDING.search(clause)
+        # Bare names are evidence for a proposed inclusion, while explicit
+        # operands must be present with their written direction at commit.
+        required = bool(named or operator or owned)
+        side = operator.lastgroup if operator else "include"
+        add = bool(operator and operator[0] in ("加上", "還要"))
+        yield side, labels, required, add
+
+
+def _catalog_side_matches(evidence, side, earlier, later, clear):
+    supported = set()
+    required = []
+    preserve = False
+    for direction, labels, strict, add in evidence:
+        if direction == side:
+            supported.update(labels)
+            if strict:
+                required.append(labels)
+            preserve |= add
+    if not all(later & labels for labels in required):
+        return False
+    if later - earlier - supported:
+        return False
+    if clear:
+        return not (later - supported)
+    return not (earlier - later) or (bool(required) and not preserve)
+
+
+def _catalog_field_matches(evidence, clear, previous, candidate, values):
+    for side in ("include", "exclude"):
+        earlier = set(getattr(previous, side, ()))
+        later = set(getattr(candidate, side, ()))
+        if not later <= values or not _catalog_side_matches(
+            evidence, side, earlier, later, clear
+        ):
+            return False
+    return True
+
+
+def _catalog_clause_matches(clause, fields, evidence):
+    if not _catalog_clause_wording(clause):
+        return True
+    named = [name for name in fields if _named_catalog_field(clause, name)]
+    supported = {
+        name
+        for name in fields
+        if _catalog_clear(clause, name)
+        or any(strict for _, _, strict, _ in evidence[name][clause])
+    }
+    return bool(supported) and supported.issuperset(named)
+
+
+async def _catalog_commit_question(request, state, catalog):
+    text = _label_key(without_titles(request.query))
+    clauses = tuple(dict.fromkeys(_CATALOG_CLAUSE.split(text)))
+    wording = any(_catalog_clause_wording(clause) for clause in clauses)
+    possible = any(_POSSIBLE_PUBLISHER.search(clause) for clause in clauses)
+    fields = [
+        name
+        for name in CATALOG_FIELDS
+        if getattr(request.state, name) or getattr(state, name)
+    ]
+    if not fields and not (wording or possible):
+        return None
+    try:
+        values = await catalog()
+    except BackendFailure:
+        return MESSAGES["unknown_catalog_value"] if fields or wording else None
+    if wording:
+        fields = CATALOG_FIELDS
+    elif possible and "publisher" not in fields:
+        fields.append("publisher")
+    evidence = {}
+    for name in fields:
+        by_word = _catalog_labels(name, values[name])
+        evidence[name] = {
+            clause: tuple(_catalog_clause_intent(clause, name, by_word))
+            for clause in clauses
+        }
+    if not all(_catalog_clause_matches(c, fields, evidence) for c in clauses):
+        return MESSAGES["unknown_catalog_value"]
+    for name in fields:
+        if not _catalog_field_matches(
+            [item for items in evidence[name].values() for item in items],
+            any(_catalog_clear(clause, name) for clause in clauses),
+            getattr(request.state, name),
+            getattr(state, name),
+            values[name],
+        ):
+            return MESSAGES["unknown_catalog_value"]
+    return None
+
+
+def _resolve_label(name, value, vocab, sources, retained):
+    key = _label_key(value)
+    if not key:
+        raise InvalidCatalogCondition("empty catalog value")
+    if value in retained:
+        return value
+    aliases = next(
+        (group for group in _CATALOG_ALIASES.get(name, ()) if key in group),
+        (key,),
+    )
+    mentioned = {
+        alias
+        for alias in aliases
+        if any(_label_mentioned(alias, text) for text in sources)
+    }
+    if key in mentioned:
+        canonical = {label for label in vocab if _label_key(label) == key}
+        if len(canonical) == 1:
+            return canonical.pop()
+    exact = {label for label in vocab if _label_key(label) in mentioned}
+    compatible = {label for label in vocab if _label_key(label) in aliases}
+    candidates = exact or (compatible if mentioned else set())
+    if len(candidates) != 1:
+        raise InvalidCatalogCondition("ambiguous or unknown catalog value")
+    return candidates.pop()
+
+
+def _resolve_catalog_side(name, side, value, vocab, sources, previous):
+    if isinstance(value, str):
+        return value
+    values = value.values if side == "include" else value
+    retained = getattr(previous, side, ())
+    labels = list(
+        dict.fromkeys(
+            _resolve_label(name, label, vocab, sources, retained)
+            for label in values
+        )
+    )
+    return {"mode": "any", "values": labels} if side == "include" else labels
+
+
+async def _resolved_catalog_plan(plan, request, catalog):
+    edits = plan.catalog_edits()
+    if all(isinstance(edit, str) for edit in edits.values()):
+        return plan
+    vocab = await catalog()
+    sources = [
+        _label_key(text) for text in (request.query, request.pending) if text
+    ]
+    patch = {}
+    for name, edit in edits.items():
+        if not isinstance(edit, str):
+            patch[name] = {
+                side: _resolve_catalog_side(
+                    name,
+                    side,
+                    getattr(edit, side),
+                    vocab[name],
+                    sources,
+                    getattr(request.state, name),
+                )
+                for side in ("include", "exclude")
+            }
+    return TurnPlan.model_validate({**plan.model_dump(), **patch})
+
+
+def _catalog_warning(plan):
+    if plan is not None and plan.catalog_pairing:
+        return (
+            "目前一次只能套用一組條件。本輪已用可組合的條件搜尋，"
+            "可以拆成多次搜尋，或從工具列調整。"
+        )
+    return None
+
+
+async def _finish_plan(
+    plan,
+    request,
+    subjects,
+    notices,
+    found,
+    waived,
+    translate,
+    catalog,
+    response,
+    calendar,
+):
+    try:
+        plan = await _resolved_catalog_plan(plan, request, catalog)
+    except InvalidCatalogCondition:
+        return response(
+            "clarification_required",
+            MESSAGES["unknown_catalog_value"],
+            reason="unknown_catalog_value",
+        )
     plan, omitted_subjects = _complete_research_plan(plan, subjects)
-    notices.extend(omitted_subjects)
     plan, english = await _translated_plan(request, plan, found, translate)
-    return plan, english, calendar, notices + _cue_notices(found, waived)
+    notices.extend(omitted_subjects)
+    notices.extend(_cue_notices(found, waived, plan.language != "keep"))
+    return plan, english, calendar, notices
 
 
 def _retrieval_text(request, state, plan, english):
@@ -1923,10 +2292,28 @@ class ConversationEngine:
             capture_replay,
         )
 
+    async def _validate_catalog_edit(self, request):
+        edit = getattr(request.edit, "value", None)
+        if isinstance(edit, SetCatalogCondition):
+            name, _ = edit.group.rsplit("_", 1)
+            values = await self.catalog_values()
+            if not values[name].issuperset(edit.values):
+                raise InvalidCatalogCondition(
+                    "unknown catalog condition value"
+                )
+
+    async def catalog_values(self):
+        try:
+            bundle = await asyncio.to_thread(sealed_bundle, self.settings)
+        except (BundleError, OSError):
+            raise BackendFailure("condition catalog unavailable") from None
+        return bundle.condition_values
+
     async def _prepare_turn(
         self, request, request_id, call, response, deadline, limits, session
     ):
         if isinstance(request, ConditionEditRequest):
+            await self._validate_catalog_edit(request)
             return request.plan(), (), None, ()
         with observe_stage("planning"):
             return await _plan(
@@ -1939,6 +2326,7 @@ class ConversationEngine:
                 ),
                 deadline,
                 limits,
+                self.catalog_values,
             )
 
     async def _plain_after_busy(
@@ -2022,7 +2410,9 @@ class ConversationEngine:
                     plan=plan,
                     retrieval_text=retrieval_text,
                     condition_choices=limits.choices if status == "ok" else [],
-                    condition_warning=_condition_warning(limits)
+                    condition_warning=(
+                        _condition_warning(limits) or _catalog_warning(plan)
+                    )
                     if status == "ok"
                     else None,
                 )
@@ -2049,6 +2439,9 @@ class ConversationEngine:
                     plan, english, calendar, cue_notices = planned
                     stage = "state_application"
                     state = _applied_state(plan, request, response, calendar)
+                    state = await self._checked_catalog_state(
+                        request, state, response
+                    )
                     if isinstance(state, TurnResponse):
                         return state
                     applied = plan
@@ -2061,19 +2454,7 @@ class ConversationEngine:
                     query = RetrievalRequest(
                         **retrieval_text.model_dump(),
                         top_k=request.top_k,
-                        conditions=public_conditions(
-                            {
-                                "time": state.time.model_dump()
-                                if state.time
-                                else None,
-                                "formats": state.formats.model_dump()
-                                if state.formats
-                                else None,
-                                "extensions": state.extensions.model_dump()
-                                if state.extensions
-                                else None,
-                            }
-                        ),
+                        conditions=public_conditions(state.model_dump()),
                     )
                     stage = "retrieval_pipeline"
                     result = await self.search.search(
@@ -2128,6 +2509,8 @@ class ConversationEngine:
                 return await self._unplanned(
                     request, request_id, deadline, start, timing, response
                 )
+            except InvalidCatalogCondition:
+                raise
             except (
                 BackendFailure,
                 # Capacity lost after admission: the turn already ran, so it
@@ -2151,6 +2534,21 @@ class ConversationEngine:
                     UNAVAILABLE,
                     plan=applied,
                 )
+
+    async def _checked_catalog_state(self, request, state, response):
+        if isinstance(state, TurnResponse) or isinstance(
+            request, ConditionEditRequest
+        ):
+            return state
+        if message := await _catalog_commit_question(
+            request, state, self.catalog_values
+        ):
+            return response(
+                "clarification_required",
+                message,
+                reason="unknown_catalog_value",
+            )
+        return state
 
     async def plain(self, request, request_id, arrived, deadline, key=None):
         """Search the latest text with no model, condition or state change.
@@ -2231,7 +2629,7 @@ class ConversationEngine:
                 revision=self.settings.revision,
             )
 
-        if question := _plain_question(request):
+        if question := await self._plain_commit_question(request):
             return response(
                 "clarification_required",
                 question[0],
@@ -2262,6 +2660,15 @@ class ConversationEngine:
         if omitted := _stated_condition_notice(request.query, SearchState()):
             message += omitted
         return response("degraded", message, search)
+
+    async def _plain_commit_question(self, request):
+        if question := _plain_question(request):
+            return question
+        if message := await _catalog_commit_question(
+            request, SearchState(), self.catalog_values
+        ):
+            return message, "unknown_catalog_value"
+        return None
 
 
 class OverviewEngine:

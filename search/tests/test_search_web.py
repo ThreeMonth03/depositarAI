@@ -192,6 +192,37 @@ class PublicReplyTests(unittest.TestCase):
         self.assertEqual(self.assert_public_turn(recovered), live)
         self.assertEqual(len(self.upstream.calls), 1)
 
+    def test_public_recovery_projects_catalog_groups_and_facet_values(self):
+        live = self.post_turn()
+        self.assert_public_turn(live)
+        tools = json.loads(live.headers["X-Search-Condition-Tools"])
+        self.assertEqual(4, tools["max_catalog_values"])
+        stored = self.store.get(self.token).last_turn.result
+        group = formats(["英文"])
+        stored["state"]["language"] = {**group, "internal": "omit"}
+        search = stored["search"]
+        search["parsed_conditions"]["language"] = group
+        search["facets"] = {
+            "language": [{"value": "英文", "count": 1, "internal": "omit"}],
+            "internal": [{"value": "omit", "count": 1}],
+        }
+        search["cards"] = [{"condition_parts": {"language": "match"}}]
+        response = self.client.get("/api/session", headers=self.headers)
+        self.assertEqual(200, response.status_code, response.text)
+        public = response.json()["result"]
+        self.assertEqual(group, public["state"]["language"])
+        self.assertEqual(
+            group, public["search"]["parsed_conditions"]["language"]
+        )
+        self.assertEqual(
+            {"language": [{"value": "英文", "count": 1}]},
+            public["search"]["facets"],
+        )
+        self.assertEqual(
+            "match",
+            public["search"]["cards"][0]["condition_parts"]["language"],
+        )
+
     def test_missing_data_version_uses_neutral_compatibility_fields(self):
         self.key_file.unlink()
         response = self.post_turn()
@@ -854,6 +885,33 @@ class WebHTTPTests(unittest.TestCase):
 
         self.upstream.turn = turn
         return backend
+
+    def test_catalog_followups_preserve_state_on_a_silent_edit(self):
+        backend = self.use_conversation_engine()
+        original = self.start_reference_session(backend, "CSV")
+        refine = {**PLAN, "action": "refine", "topic": None}
+        vocab = {
+            "publisher": frozenset({"海岸研究中心"}),
+            "data_type": frozenset({"影像"}),
+            "language": frozenset({"英文"}),
+        }
+        with patch.object(
+            ConversationEngine, "catalog_values", return_value=vocab
+        ):
+            backend.plan = {**refine, "publisher": include("海岸研究中心")}
+            applied = self.reference_turn("只要海岸研究中心的", 1).state
+            self.assertEqual(original.time, applied.time)
+            self.assertEqual(original.formats, applied.formats)
+            self.assertEqual(["海岸研究中心"], applied.publisher.include)
+            backend.plan = {**refine, "publisher": "clear"}
+            backend.calls.clear()
+            reply = self.reference_turn(
+                "岩岸水質也想找", 2, "clarification_required"
+            )
+        self.assertEqual("unknown_catalog_value", reply.reason)
+        self.assertEqual(applied, reply.state)
+        self.assertEqual(applied, self.store.get(self.token).state)
+        self.assertFalse(any(op == "retrieve" for op, _, _ in backend.calls))
 
     def reference_turn(self, query, version, status="ok"):
         response = self.client.post(

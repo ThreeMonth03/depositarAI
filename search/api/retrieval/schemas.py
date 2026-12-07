@@ -18,7 +18,16 @@ from pydantic import Field, PrivateAttr, field_validator, model_validator
 
 
 from search.planning.clock import normalize_context
-from search.planning.predicates import FormatName, combine, validate_conditions
+from search.catalog.policy import CATALOG_FIELDS, CatalogField
+from search.planning.predicates import (
+    MAX_CATALOG_LABEL,
+    MAX_CATALOG_VALUES,
+    FormatName,
+    catalog_label,
+    checked_catalog_group,
+    combine,
+    validate_conditions,
+)
 from search.reranker.contract import RELEVANCE_FLOOR
 from .metadata import validate_temporal_coverage
 from search.catalog.query import MAX_ALTERNATES
@@ -121,7 +130,55 @@ class ExtensionCondition(_ValueGroup):
         return self
 
 
-class Conditions(StrictModel):
+CatalogLabel = Annotated[
+    str, Field(min_length=1, max_length=MAX_CATALOG_LABEL)
+]
+
+
+class CatalogCondition(StrictModel):
+    """Alternatives and exclusions over one exact catalog field."""
+
+    mode: Literal["any"] = "any"
+    include: list[CatalogLabel] = Field(
+        default_factory=list, max_length=MAX_CATALOG_VALUES
+    )
+    exclude: list[CatalogLabel] = Field(
+        default_factory=list, max_length=MAX_CATALOG_VALUES
+    )
+
+    @model_validator(mode="after")
+    def supported(self):
+        checked_catalog_group(self.model_dump())
+        return self
+
+
+class CatalogConditions(StrictModel):
+    publisher: CatalogCondition | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    data_type: CatalogCondition | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    language: CatalogCondition | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+
+    @model_validator(mode="after")
+    def bounded_catalog_groups(self):
+        # Leave room for overview and turn metadata in the Redis reservation.
+        if (
+            sum(
+                len(group.model_dump_json().encode())
+                for field in CATALOG_FIELDS
+                if (group := getattr(self, field)) is not None
+            )
+            > 3500
+        ):
+            raise ValueError("catalog conditions exceed their storage bound")
+        return self
+
+
+class Conditions(CatalogConditions):
     time: TimeRange | None = None
     place: None = None
     formats: FormatCondition | None = None
@@ -132,7 +189,7 @@ class Conditions(StrictModel):
         value = {}
         if self.time is not None:
             value["time"] = self.time.model_dump(include={"start", "end"})
-        for name in ("formats", "extensions"):
+        for name in ("formats", "extensions", *CATALOG_FIELDS):
             if getattr(self, name) is not None:
                 value[name] = getattr(self, name).model_dump()
         validate_conditions(value)
@@ -205,7 +262,19 @@ class ResourceContext(StrictModel):
 
 
 # Applied conditions a card is labelled for.
-ConditionName = Literal["time", "formats", "extensions"]
+ConditionName = Literal["time", "formats", "extensions", CatalogField]
+
+
+class FacetOption(StrictModel):
+    value: CatalogLabel
+    count: int = Field(ge=1, le=20)
+
+    @field_validator("value")
+    @classmethod
+    def valid_label(cls, value):
+        if not catalog_label(value):
+            raise ValueError("invalid catalog label")
+        return value
 
 
 class Card(StrictModel):
@@ -258,6 +327,9 @@ class RetrievalResponse(StrictModel):
     status: Literal["ok", "unavailable"]
     decision: Literal["search"] = "search"
     cards: list[Card]
+    facets: dict[CatalogField, list[FacetOption]] = Field(
+        default_factory=dict, exclude_if=lambda value: not value
+    )
     ranking: Literal["opensearch-haystack-rrf", "nvidia-rerank"]
     rerank_status: Literal["disabled", "not_run", "applied", "fallback"]
     candidate_count: int = Field(ge=0, le=20)
@@ -278,6 +350,15 @@ class RetrievalResponse(StrictModel):
     ) = Field(default=None, max_length=20)
     # Private HTTP header metadata lives outside the JSON schemas.
     _rerank_replay: dict | None = PrivateAttr(default=None)
+
+    @model_validator(mode="after")
+    def facets_count_returned_cards(self):
+        for options in self.facets.values():
+            if len({option.value for option in options}) != len(
+                options
+            ) or any(option.count > len(self.cards) for option in options):
+                raise ValueError("invalid catalog facet counts")
+        return self
 
     @model_validator(mode="after")
     def relevance_needs_applied_scores(self):

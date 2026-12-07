@@ -10,6 +10,7 @@ from pathlib import Path
 from time import process_time
 from time import time as wall_time
 from typing import get_args
+from types import SimpleNamespace
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
@@ -31,6 +32,7 @@ from search.api.conversation import cues, translation
 from search.api.conversation.contract import (
     MESSAGES,
     FormatConflict,
+    Interval,
     ModelTurnPlan,
     PlanRequest,
     SearchState,
@@ -57,6 +59,7 @@ from search.api.conversation.engine import (
     waived_time,
 )
 from search.catalog.query import normalize_query
+from search.catalog.policy import CATALOG_FIELDS
 from search.planning.predicates import FORMATS, FormatName, validate_conditions
 from search.api.shared.admission import (
     SESSION_EXPIRY_HEADER,
@@ -395,7 +398,7 @@ class CueTests(unittest.TestCase):
             with self.subTest(topic=topic):
                 self.assertEqual(expected, cues.without_places(topic, places))
 
-    def test_planner_examples_drop_language_and_excluded_places(self):
+    def test_planner_examples_apply_language_and_omit_excluded_places(self):
         for query, topic in (
             ("找高雄空氣品質的英文資料集", "高雄 空氣品質"),
             ("找除了高雄市以外的空氣品質資料", "空氣品質"),
@@ -410,7 +413,8 @@ class CueTests(unittest.TestCase):
         self.assertEqual(
             ("高雄市",), cues.read("找除了高雄市以外的空氣品質資料").places
         )
-        self.assertIn("never put the language word", PLANNER_PROMPT)
+        example = prompt_example("找高雄空氣品質的英文資料集")
+        self.assertEqual(include("英文"), example["language"])
 
     def test_every_planner_example_is_a_valid_model_plan(self):
         examples = [
@@ -671,7 +675,17 @@ class ContractTests(unittest.TestCase):
     def test_format_vocabulary_has_one_ordered_source(self):
         self.assertEqual(
             FORMATS,
-            ("CSV", "PDF", "XLSX", "ZIP", "JSON", "GEOJSON", "SHP", "JPEG"),
+            (
+                "CSV",
+                "PDF",
+                "XLSX",
+                "ZIP",
+                "JSON",
+                "GEOJSON",
+                "SHP",
+                "JPEG",
+                "TIFF",
+            ),
         )
         self.assertEqual(FORMATS, get_args(FormatName))
         self.assertEqual(len(set(FORMATS)), len(FORMATS))
@@ -1164,6 +1178,138 @@ class ConversationHTTPTests(unittest.TestCase):
             headers=headers,
             json={"query": "找氣候資料", "context": CLOCK, **kwargs},
         )
+
+    def test_catalog_commit_keeps_explicit_operands_and_committed_groups(self):
+        state = SearchState(
+            topic="河口觀測",
+            time=Interval(start="2018", end="2024"),
+            formats=format_state(["CSV"]),
+        ).model_dump()
+        valid = {
+            "publisher": include("海岸研究中心"),
+            "data_type": {"include": "keep", "exclude": ["影像"]},
+            "language": include("英文", "中文"),
+        }
+        query = "只要海岸研究中心的，排除影像，只要英文或中文資料"
+        cases = (
+            (query, {"publisher": "keep"}, state),
+            (query, {"data_type": include("影像")}, state),
+            (query, {"language": include("英文")}, state),
+            (query + "，發布者：不存在", {}, state),
+            ("只要河口資料室的", {}, state),
+            ("只要法文資料", {}, state),
+            ("資料類型：影像分析方法", {"data_type": include("影像")}, state),
+            (
+                "請查河口水位",
+                {"action": "new_search", "topic": "河口水位"},
+                {**state, "publisher": format_state(["海岸研究中心"])},
+            ),
+        )
+        with self.catalog_vocab():
+            for wording, patch_fields, previous in cases:
+                with self.subTest(query=wording, patch=patch_fields):
+                    edits = valid if wording.startswith(query) else {}
+                    self.assert_catalog_reasks(
+                        wording, previous, {**edits, **patch_fields}
+                    )
+            self.backend.plan = {
+                **PLAN,
+                "action": "refine",
+                "topic": None,
+                **valid,
+            }
+            result = self.send(query=query, state=state).json()
+            self.assertEqual("ok", result["status"], result)
+            (payload,) = self.catalog_retrievals()
+            self.assertEqual(
+                {
+                    "time": {"start": "2018-01-01", "end": "2024-12-31"},
+                    "formats": state["formats"],
+                    "publisher": format_state(["海岸研究中心"]),
+                    "data_type": format_state(exclude=["影像"]),
+                    "language": format_state(["英文", "中文"]),
+                },
+                payload["conditions"],
+            )
+
+    def test_unreadable_plan_cannot_drop_catalog_from_plain_search(self):
+        self.backend.plan = {"error": "planner_invalid_output"}
+        state = SearchState(
+            topic="河口觀測", language=format_state(["英文"])
+        ).model_dump()
+        with self.catalog_vocab():
+            result = self.send(query="河口水位也要", state=state).json()
+        self.assertEqual("clarification_required", result["status"], result)
+        self.assertEqual(state, result["state"])
+        self.assertEqual([], self.catalog_retrievals())
+
+    def test_catalog_label_inside_a_topic_is_not_a_filter_operand(self):
+        for topic in ("英文能力測驗", "作文", "文件分析方法"):
+            with self.subTest(topic=topic), self.catalog_vocab():
+                self.backend.calls.clear()
+                self.backend.plan = {**PLAN, "topic": topic}
+                result = self.send(query=f"只要{topic}資料").json()
+                self.assertEqual("ok", result["status"], result)
+                (payload,) = self.catalog_retrievals()
+                self.assertEqual(topic, payload["query"])
+                self.assertEqual({}, payload["conditions"])
+
+    def test_new_catalog_filter_still_checks_literal_date_before_commit(self):
+        state = SearchState(topic="河口觀測").model_dump()
+        self.backend.plan = {
+            **PLAN,
+            "action": "refine",
+            "topic": None,
+            "publisher": include("海岸研究中心"),
+        }
+        with (
+            self.catalog_vocab(),
+            patch(
+                "search.api.conversation.engine._check_time",
+                side_effect=lambda plan, *_: (plan, []),
+            ),
+        ):
+            result = self.send(
+                query="找 2024 年 2 月的河口資料，只要海岸研究中心的",
+                state=state,
+            ).json()
+        self.assertEqual(
+            ("clarification_required", "ambiguous_time"),
+            (result["status"], result["reason"]),
+        )
+        self.assertEqual(state, result["state"])
+        self.assertEqual([], self.catalog_retrievals())
+
+    def catalog_vocab(self):
+        return patch(
+            "search.api.conversation.engine.ConversationEngine.catalog_values",
+            return_value={
+                "publisher": frozenset(
+                    {"海岸研究中心", "台北市政府", "河口資料室"}
+                ),
+                "data_type": frozenset({"文件", "影像"}),
+                "language": frozenset({"中文", "英文"}),
+            },
+        )
+
+    def catalog_retrievals(self):
+        return [p for op, p, _ in self.backend.calls if op == "retrieve"]
+
+    def assert_catalog_reasks(self, query, state, edits):
+        self.backend.plan = {
+            **PLAN,
+            "action": "refine",
+            "topic": None,
+            **edits,
+        }
+        self.backend.calls.clear()
+        result = self.send(query=query, state=state).json()
+        self.assertEqual(
+            ("clarification_required", "unknown_catalog_value"),
+            (result["status"], result["reason"]),
+        )
+        self.assertEqual(state, result["state"])
+        self.assertEqual([], self.catalog_retrievals())
 
     def test_too_many_format_mentions_preserve_committed_state(self):
         state = SearchState(
@@ -2496,7 +2642,7 @@ class ConversationHTTPTests(unittest.TestCase):
         )
         self.assertFalse(version["persistent_memory"])
         self.assertFalse(version["generated_answers"])
-        self.assertEqual(version["conversation_contract_version"], 14)
+        self.assertEqual(version["conversation_contract_version"], 15)
 
     def test_ready_failure_does_not_echo_or_become_cached_success(self):
         self.backend.fail = "ready"
@@ -4382,7 +4528,7 @@ class ConversationHTTPTests(unittest.TestCase):
             ),
             # A publisher keeps its name and gets no place notice.
             (
-                "找不是台北市政府發布的空氣品質資料",
+                "找台北市政府發布的空氣品質資料",
                 "台北市政府 空氣品質",
                 "台北市政府 空氣品質",
                 [],
@@ -5439,7 +5585,7 @@ class ConversationHTTPTests(unittest.TestCase):
 
     def test_oversized_and_duplicate_json_rejected(self):
         for raw, expected in (
-            (b"x" * 8193, 413),
+            (b"x" * (16 * 1024 + 1), 413),
             (b'{"query":"a","query":"b"}', 400),
         ):
             response = self.client.post(
@@ -6464,8 +6610,20 @@ class ChineseTopicTests(unittest.TestCase):
         self.turn(query="河川水質")
         self.assertEqual([["river water quality"]], self.retrieved())
         self.assertIn("river water quality", self.ranked())
-        first = self.turn(query="河川水質，只要英文資料")
-        self.assert_year_edit_preserves_text(first, None, ["河川水質"])
+        with self.english_catalog_condition():
+            first = self.turn(query="河川水質，只要英文資料")
+            self.assert_year_edit_preserves_text(first, None, ["河川水質"])
+
+    def english_catalog_condition(self):
+        self.backend.plan["language"] = include("英文")
+        return patch(
+            "search.api.conversation.engine.ConversationEngine.catalog_values",
+            return_value={
+                "publisher": frozenset(),
+                "data_type": frozenset(),
+                "language": frozenset({"英文"}),
+            },
+        )
 
     def retrieved(self):
         return [
@@ -6545,11 +6703,13 @@ class ChineseTopicTests(unittest.TestCase):
 
     def test_a_place_exclusion_or_language_wording_translates_nothing(self):
         self.backend.plan = {**PLAN, "topic": "河川水質"}
-        for query in ("河川水質資料，不要台北", "河川水質，只要英文資料"):
-            with self.subTest(query=query):
-                self.turn(query=query)
-                self.assertEqual([], self.translated())
-                self.assertEqual([None], self.retrieved())
+        self.turn(query="河川水質資料，不要台北")
+        self.assertEqual([], self.translated())
+        self.assertEqual([None], self.retrieved())
+        with self.english_catalog_condition():
+            self.turn(query="河川水質，只要英文資料")
+        self.assertEqual([], self.translated())
+        self.assertEqual([None], self.retrieved())
 
     def test_a_reply_that_is_not_one_checked_chinese_phrase_is_unused(self):
         for index, reply in enumerate(
@@ -6787,10 +6947,117 @@ class ConditionEditHTTPTests(unittest.TestCase):
             {
                 key: value
                 for key, value in expected.items()
-                if key in {"time", "formats", "extensions"} and value
+                if key in {"time", "formats", "extensions", *CATALOG_FIELDS}
+                and value
             },
             retrieval["conditions"],
         )
+
+    def test_catalog_values_share_the_typed_editor_and_keep_time_and_format(
+        self,
+    ):
+        vocab = {
+            "publisher": ("Research Lab", "Climate Institute", "GIS Center"),
+            "data_type": ("影像", "文件", "科學資料"),
+            "language": ("英文", "中文", "日文"),
+        }
+        with patch(
+            "search.api.conversation.engine.sealed_bundle",
+            return_value=SimpleNamespace(
+                condition_values={k: frozenset(v) for k, v in vocab.items()}
+            ),
+        ):
+            for field, (first, second, third) in vocab.items():
+                with self.subTest(field=field):
+                    self.assert_catalog_edits(field, first, second, third)
+
+    def test_planner_resolves_grounded_catalog_values_to_the_same_conditions(
+        self,
+    ):
+        vocab = {
+            "publisher": frozenset({"測試觀測站"}),
+            "data_type": frozenset({"影像"}),
+            "language": frozenset({"en", "中文"}),
+        }
+        self.api.backend.plan = {
+            **PLAN,
+            "action": "refine",
+            "catalog_pairing": True,
+            "topic": None,
+            "publisher": include("測試觀測站"),
+            "data_type": {"include": "keep", "exclude": ["影像"]},
+            "language": include("英文"),
+        }
+        query = "只要測試觀測站發布的英文資料，排除影像"
+        with patch(
+            "search.api.conversation.engine.sealed_bundle",
+            return_value=SimpleNamespace(condition_values=vocab),
+        ):
+            response = self.api.turn(query=query, state=self.state)
+            unknown = self.api.turn(
+                query="只要未知的機構發布的", state=self.state
+            )
+        self.assertEqual(200, response.status_code)
+        result = response.json()
+        self.assertEqual("ok", result["status"], result)
+        expected = {
+            "publisher": format_state(["測試觀測站"]),
+            "data_type": format_state(exclude=["影像"]),
+            "language": format_state(["en"]),
+        }
+        self.assertEqual({**self.state, **expected}, result["state"])
+        applied = result["search"]["applied_conditions"]
+        self.assertEqual(
+            expected, {field: applied[field] for field in expected}
+        )
+        self.assertEqual(include("en"), result["plan"]["language"])
+        self.assertIn("一次只能套用一組條件", result["condition_warning"])
+        self.assertNotIn("未套用", "".join(result["notices"]))
+        self.assertEqual("clarification_required", unknown.json()["status"])
+        self.assertEqual("unknown_catalog_value", unknown.json()["reason"])
+        self.assertEqual(self.state, unknown.json()["state"])
+        self.assertEqual(
+            1, sum(op == "retrieve" for op, _, _ in self.api.backend.calls)
+        )
+
+    def assert_catalog_edits(self, field, first, second, third):
+        for side, values, condition in (
+            ("include", [first, second], format_state([first, second])),
+            ("exclude", [third], format_state(exclude=[third])),
+        ):
+            self.assert_search(
+                {
+                    "op": "add",
+                    "value": {"group": f"{field}_{side}", "values": values},
+                },
+                **{field: condition},
+            )
+        self.state[field] = format_state([first], exclude=[third])
+        self.assert_search(
+            {
+                "op": "update",
+                "value": {"group": f"{field}_include", "values": [second]},
+            },
+            **{field: format_state([second], exclude=[third])},
+        )
+        self.assert_search(
+            {"op": "remove", "group": f"{field}_exclude"},
+            **{field: format_state([first])},
+        )
+        bad = self.edit(
+            {
+                "op": "update",
+                "value": {
+                    "group": f"{field}_include",
+                    "values": ["Unknown value"],
+                },
+            }
+        )
+        self.assertEqual(422, bad.status_code)
+        self.assertEqual("invalid_request", bad.json()["error"]["code"])
+        self.assertNotIn("Unknown value", bad.text)
+        self.assertEqual([], self.api.backend.calls)
+        del self.state[field]
 
     def test_remove_and_modify_time_preserve_other_conditions(self):
         self.assert_search({"op": "remove", "group": "time"}, time=None)

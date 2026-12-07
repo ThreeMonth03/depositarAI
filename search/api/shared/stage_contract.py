@@ -4,6 +4,8 @@ from typing import Annotated, Literal
 
 from pydantic import Field, field_validator, model_validator
 
+from search.catalog.policy import CATALOG_FIELDS, CatalogField
+
 from .schemas import StrictModel
 from .stages import (
     MAX_EXCERPT,
@@ -37,9 +39,10 @@ class Recall(StrictModel):
 class ConditionCheck(StrictModel):
     dataset_id: DatasetID
     state: ConditionState
-    parts: dict[Literal["time", "formats", "extensions"], ConditionState] = (
-        Field(max_length=3)
-    )
+    parts: dict[
+        Literal["time", "formats", "extensions", CatalogField],
+        ConditionState,
+    ] = Field(max_length=3 + len(CATALOG_FIELDS))
     retained: bool
 
 

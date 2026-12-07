@@ -50,6 +50,46 @@ from search.web.sessions import Session, SessionError
 from search.web.upstream import UpstreamError
 
 
+class SessionSchemaTests(unittest.TestCase):
+    def test_compatible_records_keep_the_previous_schemas(self):
+        choice = ClarificationOptions(options=["河川", "海岸"])
+        for pending_choice, schema in ((None, 2), (choice, 3)):
+            session = Session(
+                expires=0,
+                state=SearchState(topic="氣候"),
+                version=1,
+                pending_choice=pending_choice,
+            )
+            encoded = _encode(session)
+            self.assertEqual(schema, json.loads(encoded)["schema_version"])
+            self.assertEqual(session.state, _decode(encoded).state)
+            self.assertEqual(pending_choice, _decode(encoded).pending_choice)
+
+    def test_new_conditions_and_tiff_write_the_new_schema(self):
+        choice = ClarificationOptions(options=["河川", "海岸"])
+        for fields in (
+            {"language": {"include": ["英文"]}},
+            {"formats": {"exclude": ["TIFF"]}},
+        ):
+            with self.subTest(fields=fields):
+                state = SearchState.model_validate({"topic": "氣候", **fields})
+                session = Session(
+                    expires=0, state=state, version=1, pending_choice=choice
+                )
+                encoded = _encode(session)
+                record = json.loads(encoded)
+                self.assertEqual(4, record["schema_version"])
+                self.assertEqual(state, _decode(encoded).state)
+                self.assertEqual(choice, _decode(encoded).pending_choice)
+                record["schema_version"] = 3
+                with self.assertRaises(SessionError) as expired:
+                    _decode(json.dumps(record).encode())
+                self.assertEqual(
+                    (410, "session_expired"),
+                    (expired.exception.status, expired.exception.code),
+                )
+
+
 class OverviewRestoreTests(unittest.IsolatedAsyncioTestCase):
     async def test_retry_only_restores_the_original_empty_slot(self):
         store = RedisSessions("example.test", "fixture")
@@ -707,6 +747,10 @@ class SharedSessionsTests(unittest.IsolatedAsyncioTestCase):
             state=SearchState.model_validate(
                 {
                     "topic": word * 256,
+                    "publisher": {
+                        "include": [word * 430],
+                        "exclude": [word * 429 + "別"],
+                    },
                     "unapplied_time": {
                         "calendar": "lunar",
                         "text": word * 128,
@@ -714,7 +758,7 @@ class SharedSessionsTests(unittest.IsolatedAsyncioTestCase):
                     "formats": {
                         "mode": "all",
                         "include": list(FORMATS[:4]),
-                        "exclude": list(FORMATS[4:]),
+                        "exclude": list(FORMATS[-4:]),
                     },
                     "extensions": {
                         "mode": "all",

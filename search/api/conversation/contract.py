@@ -13,12 +13,18 @@ from pydantic import Field, PrivateAttr, field_validator, model_validator
 
 from search.catalog.formats import MAX_EXTENSION_CHARS, literal_extension
 from search.planning.contract import checked_query
+from search.catalog.policy import CATALOG_FIELDS
 from search.planning.predicates import (
     FORMATS,
+    MAX_CATALOG_VALUES,
     FormatName,
+    catalog_label,
     validate_conditions,
 )
 from ..retrieval.schemas import (
+    CatalogCondition,
+    CatalogConditions,
+    CatalogLabel,
     ExtensionCondition,
     FormatCondition,
     QueryContext,
@@ -73,7 +79,7 @@ FormatValues = Annotated[
 
 def _unique(values):
     if len(values) != len(set(values)):
-        raise ValueError("duplicate formats")
+        raise ValueError("duplicate condition values")
     return values
 
 
@@ -215,6 +221,7 @@ _DOTTED_SUFFIX = r"\.[a-z0-9]+(?:\.[a-z0-9]+)*"
 _STANDALONE_SUFFIX = re.compile(rf"(?<![a-z0-9.]){_DOTTED_SUFFIX}")
 _FORMAT_ALIASES = {
     "JPG": "JPEG",
+    "TIF": "TIFF",
     "SHAPEFILE": "SHP",
     "逗號分隔": "CSV",
     "逗号分隔": "CSV",
@@ -223,7 +230,7 @@ _FORMAT_ALIASES = {
 }
 _FORMAT_WORD = re.compile(
     rf"(?<!\.){_FORMAT_NAME}"
-    r"|(?<![a-z0-9.])(?:JPG|SHAPEFILE|逗[號号]分隔"
+    r"|(?<![a-z0-9.])(?:JPG|TIF|SHAPEFILE|逗[號号]分隔"
     r"|COMMA(?:-|\s++)SEPARATED\s++VALUES"
     r"|EXCEL(?=\s*+(?:格式|[檔档]|\bFORMAT\b)))(?![a-z0-9])",
     re.IGNORECASE,
@@ -1072,7 +1079,7 @@ def stated_format_mode(plan, texts):
 
 
 class FormatConflict(ValueError):
-    """One format or extension would be both required and excluded."""
+    """One value would be both required and excluded."""
 
 
 def apply_format_edit(current, edit, condition=FormatCondition):
@@ -1112,7 +1119,69 @@ def canonical_format_edit(value):
     return value
 
 
-class SearchState(StrictModel):
+CatalogValues = Annotated[
+    list[CatalogLabel], Field(min_length=1, max_length=MAX_CATALOG_VALUES)
+]
+
+
+def _catalog_values(values):
+    if not all(catalog_label(value) for value in values):
+        raise ValueError("invalid catalog label")
+    return _unique(values)
+
+
+class CatalogInclude(StrictModel):
+    mode: Literal["any"]
+    values: CatalogValues
+
+    @field_validator("values")
+    @classmethod
+    def checked_values(cls, value):
+        return _catalog_values(value)
+
+
+class CatalogEdit(StrictModel):
+    """Keep, clear, or replace each side of an exact catalog condition."""
+
+    include: Literal["keep", "clear"] | CatalogInclude
+    exclude: Literal["keep", "clear"] | CatalogValues
+
+    @field_validator("exclude")
+    @classmethod
+    def checked_values(cls, value):
+        return value if isinstance(value, str) else _catalog_values(value)
+
+
+KeepOrCatalogEdit = Literal["keep", "clear"] | CatalogEdit
+
+
+class InvalidCatalogCondition(ValueError):
+    """A catalog value could not be resolved or no longer exists."""
+
+
+class CatalogEdits(StrictModel):
+    publisher: KeepOrCatalogEdit = Field(
+        default="keep", exclude_if=lambda value: value == "keep"
+    )
+    data_type: KeepOrCatalogEdit = Field(
+        default="keep", exclude_if=lambda value: value == "keep"
+    )
+    language: KeepOrCatalogEdit = Field(
+        default="keep", exclude_if=lambda value: value == "keep"
+    )
+    catalog_pairing: bool = Field(
+        default=False, exclude_if=lambda value: not value
+    )
+
+    def catalog_edits(self):
+        return {
+            name: edit
+            for name in CATALOG_FIELDS
+            if (edit := getattr(self, name)) != "keep"
+        }
+
+
+class SearchState(CatalogConditions):
     topic: str = Field(default="", max_length=256)
     time: Interval | None = None
     formats: FormatCondition | None = None
@@ -1376,7 +1445,7 @@ Clarification = (
 )
 
 
-class TurnPlan(StrictModel):
+class TurnPlan(CatalogEdits):
     action: Literal["new_search", "refine", "clarify", "reject"]
     topic: str | None = Field(max_length=256)
     # The searched topic in Chinese when it is written in another language,
@@ -1397,6 +1466,7 @@ class TurnPlan(StrictModel):
         "missing_topic",
         "unsupported_condition",
         "location_not_supported",
+        "unknown_catalog_value",
         "off_topic",
         "unsafe",
     ]
@@ -1431,6 +1501,7 @@ class TurnPlan(StrictModel):
                 "missing_topic",
                 "unsupported_condition",
                 "location_not_supported",
+                "unknown_catalog_value",
             },
             "reject": {"off_topic", "unsafe"},
         }
@@ -1443,6 +1514,8 @@ class TurnPlan(StrictModel):
             or self.time_op != "keep"
             or self.formats != "keep"
             or self.extensions != "keep"
+            or self.catalog_edits()
+            or self.catalog_pairing
         ):
             raise ValueError("non-search cannot change state")
         if self.action == "new_search" and not self.topic:
@@ -1483,17 +1556,31 @@ class TurnPlan(StrictModel):
         state.extensions = apply_format_edit(
             state.extensions, self.extensions, ExtensionCondition
         )
+        for name in CATALOG_FIELDS:
+            value = apply_format_edit(
+                getattr(state, name), getattr(self, name), CatalogCondition
+            )
+            setattr(state, name, value)
         if not state.topic:
             raise ValueError("refinement needs an existing topic")
         return SearchState.model_validate(state.model_dump())
 
 
+CatalogGroup = Literal[
+    "publisher_include",
+    "publisher_exclude",
+    "data_type_include",
+    "data_type_exclude",
+    "language_include",
+    "language_exclude",
+]
 ConditionGroup = Literal[
     "time",
     "formats_include",
     "formats_exclude",
     "extensions_include",
     "extensions_exclude",
+    CatalogGroup,
 ]
 
 
@@ -1504,16 +1591,13 @@ def removable_conditions(state: SearchState) -> list[ConditionGroup]:
         return groups
     if state.time and (state.time.start or state.time.end):
         groups.append("time")
-    if state.formats:
-        if state.formats.include:
-            groups.append("formats_include")
-        if state.formats.exclude:
-            groups.append("formats_exclude")
-    if state.extensions:
-        if state.extensions.include:
-            groups.append("extensions_include")
-        if state.extensions.exclude:
-            groups.append("extensions_exclude")
+    for name in ("formats", "extensions", *CATALOG_FIELDS):
+        if condition := getattr(state, name):
+            groups.extend(
+                f"{name}_{side}"
+                for side in ("include", "exclude")
+                if getattr(condition, side)
+            )
     return groups
 
 
@@ -1564,8 +1648,21 @@ class SetConditionExclude(StrictModel):
         return _unique(value)
 
 
+class SetCatalogCondition(StrictModel):
+    group: CatalogGroup
+    values: CatalogValues
+
+    @field_validator("values")
+    @classmethod
+    def checked_values(cls, value):
+        return _catalog_values(value)
+
+
 ConditionValue = Annotated[
-    SetConditionTime | SetConditionInclude | SetConditionExclude,
+    SetConditionTime
+    | SetConditionInclude
+    | SetConditionExclude
+    | SetCatalogCondition,
     Field(discriminator="group"),
 ]
 
@@ -1667,6 +1764,21 @@ def _set_condition(plan, state, edit):
     if isinstance(value, SetConditionTime):
         plan["time_op"], plan["time"] = "set", value.interval()
         return
+    if isinstance(value, SetCatalogCondition):
+        name, side = value.group.rsplit("_", 1)
+        previous = getattr(getattr(state, name), side, [])
+        values = (
+            [*previous, *value.values] if edit.op == "add" else value.values
+        )
+        change = (
+            CatalogInclude(mode="any", values=values)
+            if side == "include"
+            else values
+        )
+        plan[name] = CatalogEdit(
+            **{"include": "keep", "exclude": "keep", side: change}
+        )
+        return
     field = value.group.removeprefix("formats_")
     previous = getattr(state.formats, field, [])
     values = [*previous, *value.values] if edit.op == "add" else value.values
@@ -1733,8 +1845,11 @@ class ConditionEditRequest(StrictModel):
         elif edit.group == "time":
             patch["time_op"] = "clear"
         else:
-            field, side = edit.group.split("_")
-            model = FormatEdit if field == "formats" else ExtensionEdit
+            field, side = edit.group.rsplit("_", 1)
+            model = {
+                "formats": FormatEdit,
+                "extensions": ExtensionEdit,
+            }.get(field, CatalogEdit)
             sides = {"include": "keep", "exclude": "keep", side: "clear"}
             patch[field] = model(**sides)
         return TurnPlan(action="refine", topic=None, reason="none", **patch)
@@ -1908,7 +2023,7 @@ class OverviewResponse(StrictModel):
         return self
 
 
-class ModelTurnPlan(StrictModel):
+class ModelTurnPlan(CatalogEdits):
     """One value per field prevents contradictory
     operation/value pairs in JSON.
     """
@@ -1935,6 +2050,7 @@ class ModelTurnPlan(StrictModel):
         "missing_topic",
         "unsupported_condition",
         "location_not_supported",
+        "unknown_catalog_value",
         "off_topic",
         "unsafe",
     ]
@@ -1958,6 +2074,9 @@ class ModelTurnPlan(StrictModel):
                 "time_clear_text": self.time_clear_text
                 if self.time == "clear"
                 else None,
+                **self.model_dump(
+                    include={*CATALOG_FIELDS, "catalog_pairing"}
+                ),
                 "time_op": self.time
                 if isinstance(self.time, str)
                 else "lunar"
@@ -2123,6 +2242,7 @@ def model_plan_schema(
             "missing_topic",
             "unsupported_condition",
             "location_not_supported",
+            "unknown_catalog_value",
         ],
         "reject": ["off_topic", "unsafe"],
     }.items():
@@ -2158,7 +2278,8 @@ def _plan_branch(base, action, reasons, relative_only):
     if action in {"clarify", "reject"}:
         del fields["time_clear_text"]
         fields["topic"] = {"type": "null"}
-        for key in ("time", "formats", "extensions"):
+        fields["catalog_pairing"] = {"type": "boolean", "enum": [False]}
+        for key in ("time", "formats", "extensions", *CATALOG_FIELDS):
             fields[key] = {"type": "string", "enum": ["keep"]}
     return branch
 
@@ -2181,6 +2302,10 @@ MESSAGES = {
     "unsupported_condition": (
         "目前無法依這個條件篩選。要改用資料涵蓋期間、格式或副檔名嗎？"
     ),
+    "unknown_catalog_value": (
+        "請確認發布者、資料類型或語言的名稱。可輸入目錄上的名稱，"
+        "或從結果頁工具列選取條件。"
+    ),
     "update_date_unsupported": ("日期可依資料涵蓋期間篩選。想查哪段期間？"),
     "previous_conditions": (
         "要把條件改成什麼？請直接寫出日期或格式，例如「改成 CSV」。"
@@ -2188,7 +2313,7 @@ MESSAGES = {
     "option_reference": (
         "要採用哪個條件？請直接寫出日期或選項，例如「西元 2023 年」。"
     ),
-    "format_conflict": "要保留還是排除這個格式或副檔名？",
+    "format_conflict": "要保留還是排除這個條件值？",
     "format_not_stated": (
         "要找或排除哪種檔案格式？請直接寫出，例如 CSV 或 PDF。"
     ),

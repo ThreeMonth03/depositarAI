@@ -11,6 +11,7 @@ import calendar
 from collections.abc import Mapping
 from datetime import date
 import re
+import unicodedata
 from typing import Literal, get_args
 
 from search.catalog.formats import (
@@ -21,12 +22,16 @@ from search.catalog.formats import (
     literal_extension,
 )
 
+from search.catalog.policy import CATALOG_FIELDS
+
 FormatName = Literal[
-    "CSV", "PDF", "XLSX", "ZIP", "JSON", "GEOJSON", "SHP", "JPEG"
+    "CSV", "PDF", "XLSX", "ZIP", "JSON", "GEOJSON", "SHP", "JPEG", "TIFF"
 ]
 FORMATS: tuple[FormatName, ...] = get_args(FormatName)
+MAX_CATALOG_LABEL = 512
+MAX_CATALOG_VALUES = 4
 MIN_DAY, MAX_DAY = date.min.toordinal(), date.max.toordinal()
-_FORMAT_ALIASES = {"JPG": "JPEG", "SHAPEFILE": "SHP"}
+_FORMAT_ALIASES = {"JPG": "JPEG", "SHAPEFILE": "SHP", "TIF": "TIFF"}
 _FORMAT_TOKEN = re.compile(r"[A-Z][A-Z0-9]{0,11}")
 # Declared values that name a link or nothing, not one concrete file format.
 _UNRESOLVED_FORMATS = frozenset(
@@ -122,6 +127,8 @@ def project(document):
         result["bbox_known"] = False
     result.update(zip(("west", "south", "east", "north"), coordinates))
     result.update(_project_formats(document))
+    for field in CATALOG_FIELDS:
+        result[field] = sorted(set(document.get(field, ())))
     return result
 
 
@@ -314,6 +321,7 @@ def validate_conditions(conditions):
         "bbox",
         "formats",
         "extensions",
+        *CATALOG_FIELDS,
     }:
         raise ValueError("unsupported condition fields")
     result = {}
@@ -327,7 +335,31 @@ def validate_conditions(conditions):
         result["extensions"] = _checked_group(
             conditions["extensions"], _extension
         )
+    result.update(
+        (field, checked_catalog_group(conditions[field]))
+        for field in CATALOG_FIELDS
+        if field in conditions
+    )
     return result
+
+
+def catalog_label(value):
+    return (
+        isinstance(value, str)
+        and 0 < len(value) <= MAX_CATALOG_LABEL
+        and unicodedata.normalize("NFKC", value) == value
+        and not any(
+            unicodedata.category(character) in {"Cc", "Cf", "Cs"}
+            for character in value
+        )
+    )
+
+
+def checked_catalog_group(value):
+    mode, include, exclude = _checked_group(value, catalog_label)
+    if mode != "any":
+        raise ValueError("catalog groups use any")
+    return mode, include, exclude
 
 
 def _checked_time(value):
@@ -357,7 +389,7 @@ def _extension(value):
 def _group_list(values, valid):
     if (
         not isinstance(values, list)
-        or len(values) > 4
+        or len(values) > MAX_CATALOG_VALUES
         or not all(valid(value) for value in values)
         or len(set(values)) != len(values)
     ):
@@ -501,6 +533,27 @@ def _group_filters(terms, mode, include, exclude):
     return matches, exclusions
 
 
+def _catalog_filters(field, include, exclude):
+    # An absent field is an empty catalog value set. An inclusion must
+    # have evidence, and an exclusion only removes an exact match.
+    matches, outside = [], []
+    if include:
+        matches.append(_comparison(field, "in", list(include)))
+        outside.append(_comparison(field, "not in", list(include)))
+    if exclude:
+        matches.append(_comparison(field, "not in", list(exclude)))
+        outside.append(_comparison(field, "in", list(exclude)))
+    return matches, outside
+
+
+def _catalog_state(values, include, exclude):
+    values = set(values)
+    failed = (include and values.isdisjoint(include)) or not values.isdisjoint(
+        exclude
+    )
+    return "outside" if failed else "match"
+
+
 def compile_filters(conditions):
     """Produce disjoint match/outside filters; unknown is their complement."""
     query = validate_conditions(conditions)
@@ -513,6 +566,11 @@ def compile_filters(conditions):
         parts.append(_group_filters(_format_terms, *query["formats"]))
     if "extensions" in query:
         parts.append(_group_filters(_extension_terms, *query["extensions"]))
+    parts.extend(
+        _catalog_filters(field, *query[field][1:])
+        for field in CATALOG_FIELDS
+        if field in query
+    )
     matches = [node for match, _ in parts for node in match]
     exclusions = [node for _, outside in parts for node in outside]
     c, logic = _comparison, _logic
@@ -609,6 +667,11 @@ def classify_parts(meta, conditions):
         parts["extensions"] = _group_state(
             lambda value: extension_state(meta, value), *query["extensions"]
         )
+    parts.update(
+        (field, _catalog_state(meta.get(field, ()), *query[field][1:]))
+        for field in CATALOG_FIELDS
+        if field in query
+    )
     return parts
 
 
