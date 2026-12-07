@@ -30,6 +30,9 @@ sudo dpkg -i "$packages"/containerd.io_*.deb "$packages"/docker-ce-cli_*.deb "$p
 sudo systemctl daemon-reload
 sudo systemctl restart containerd.service
 for attempt in 1 2 3; do
+  # Package scripts can restart Docker several times while containerd is
+  # replaced. Clear systemd's start-limit state before each attempt.
+  sudo systemctl reset-failed docker.socket docker.service || true
   if sudo systemctl restart docker.service; then
     break
   fi
