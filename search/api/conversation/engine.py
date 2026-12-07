@@ -46,10 +46,11 @@ from .contract import (
     SearchState,
     TurnPlan,
     TurnResponse,
+    checked_format_edit,
     cross_field_alternatives,
     format_replacement,
     restates_alternative,
-    stated_formats,
+    stated_format_conditions,
     stated_format_mode,
     ungrounded_extensions,
     ungrounded_formats,
@@ -903,7 +904,7 @@ def _stated_condition_notice(query, state):
         requested_years = {
             year for year in requested_years if not first <= year <= last
         }
-    formats = stated_formats(query)
+    formats = stated_format_conditions(query)
     if state.formats:
         formats.difference_update(state.formats.include, state.formats.exclude)
     values = [f"{year} 年" for year in sorted(requested_years)] + sorted(
@@ -1021,6 +1022,13 @@ def _check_plan(plan, request, inputs, format_sources, confirmed, response):
         return response(
             "clarification_required",
             MESSAGES["format_not_stated"],
+            reason="unsupported_condition",
+        )
+    plan = checked_format_edit(plan, request.state, format_sources)
+    if plan is None:
+        return response(
+            "clarification_required",
+            MESSAGES["format_limit"],
             reason="unsupported_condition",
         )
     plan = stated_format_mode(plan, format_sources)

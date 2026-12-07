@@ -80,11 +80,17 @@ PROMPT = (
     '(CSV或JSON); {"mode":"all","values":[...]} when every listed format is '
     "required\n"
     "(CSV和JSON都要, 要有CSV也要有JSON).\n"
-    "exclude: formats the dataset must NOT list (不要ZIP), as an array.\n"
+    "exclude: formats the dataset must NOT list (不要 ZIP, 排除 ZIP), "
+    "as an array. Apply exclusions even when the same query sets a date "
+    "and required formats.\n"
     'Each group is "keep", "clear" or a COMPLETE replacement of 1 to 4 '
     "distinct values.\n"
     "To add or remove one format, restate the whole new group using the "
     "current state.\n"
+    'With required JSON, "改成 PDF" replaces include with PDF only. '
+    '"加上 PDF" adds PDF to JSON and keeps the mode. '
+    '"也要 PDF" requires both JSON and PDF. Keep the exclusion group '
+    "unless the user edits it.\n"
     "If the user wants a format excluded that the include group lists, or "
     "included\n"
     "while the exclude group lists it, and does not say to drop it from the "

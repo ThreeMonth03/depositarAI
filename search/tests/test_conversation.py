@@ -1900,6 +1900,162 @@ class ConversationHTTPTests(unittest.TestCase):
             (value["state"]["topic"], value["state"]["time"]),
         )
 
+    def test_explicit_format_replacement_and_addition_reach_retrieval(self):
+        state = SearchState(
+            topic="河川水質",
+            time={"start": "2021", "end": "2021"},
+            formats=format_state(["JSON"], exclude=["ZIP"]),
+            extensions=format_state(["csv"]),
+        ).model_dump()
+        # The archived turn committed both JSON and PDF. Reconstruct its
+        # inclusion edit from the committed values.
+        for query, model_edit, expected in (
+            (
+                "改成 PDF",
+                include("JSON", "PDF"),
+                format_state(["PDF"], exclude=["ZIP"]),
+            ),
+            (
+                "改成 CSV 和 PDF",
+                include("JSON", "PDF"),
+                format_state(["CSV", "PDF"], exclude=["ZIP"]),
+            ),
+            (
+                "不要 JSON 改成 PDF",
+                include("JSON", "PDF"),
+                format_state(["PDF"], exclude=["ZIP"]),
+            ),
+            (
+                "change to PDF",
+                include("JSON", "PDF"),
+                format_state(["PDF"], exclude=["ZIP"]),
+            ),
+            (
+                "加上 PDF",
+                include("PDF"),
+                format_state(["JSON", "PDF"], exclude=["ZIP"]),
+            ),
+            (
+                "也要 PDF",
+                include("JSON", "PDF"),
+                format_state(["JSON", "PDF"], "all", ["ZIP"]),
+            ),
+        ):
+            with self.subTest(query=query):
+                self.backend.calls.clear()
+                self.backend.plan = {
+                    **PLAN,
+                    "action": "refine",
+                    "topic": None,
+                    "formats": model_edit,
+                }
+                value = self.send(query=query, state=state).json()
+                self.assertEqual("ok", value["status"], value)
+                self.assertEqual(
+                    {**state, "formats": expected}, value["state"]
+                )
+                payload = next(
+                    p for op, p, _ in self.backend.calls if op == "retrieve"
+                )
+                self.assertEqual(
+                    {
+                        "formats": expected,
+                        "extensions": state["extensions"],
+                        "time": {"start": "2021-01-01", "end": "2021-12-31"},
+                    },
+                    payload["conditions"],
+                )
+                self.assertEqual("河川水質", payload["query"])
+                self.assertEqual([], value["notices"])
+
+    def test_explicit_format_exclusion_survives_an_omitted_plan_group(self):
+        # The archive committed CSV and no exclusion, and reported ZIP
+        # missing. Reconstruct just the planner's effective format edit.
+        self.backend.plan = {
+            **PLAN,
+            "topic": "河川水質",
+            "formats": include("CSV"),
+            "time_op": "set",
+            "time": {"start": "2021", "end": "2021"},
+        }
+        for query, excluded in (
+            ("找 2021 年的河川水質資料，格式限 CSV，排除 ZIP", ["ZIP"]),
+            ("找 2021 年的河川水質資料，格式限 CSV排除 ZIP", ["ZIP"]),
+            ("找 2021 年的河川水質資料，格式限 CSV 排除 ZIP", ["ZIP"]),
+            (
+                "找 2021 年河川水質，只要 CSV，但不要 ZIP 跟 SHP",
+                ["SHP", "ZIP"],
+            ),
+            ("找 2021 年河川水質，只要 CSV，排除 .zip", []),
+        ):
+            with self.subTest(query=query):
+                self.backend.calls.clear()
+                value = self.send(query=query).json()
+                self.assertEqual("ok", value["status"], value)
+                expected = format_state(["CSV"], exclude=excluded)
+                self.assertEqual(expected, value["state"]["formats"])
+                self.assertEqual(
+                    expected, value["search"]["applied_conditions"]["formats"]
+                )
+                self.assertEqual([], value["notices"])
+                payload = next(
+                    p for op, p, _ in self.backend.calls if op == "retrieve"
+                )
+                self.assertEqual(expected, payload["conditions"]["formats"])
+
+    def test_format_exclusions_respect_cancellation_and_group_replacement(
+        self,
+    ):
+        state = SearchState(
+            topic="水質", formats=format_state(["CSV"], exclude=["ZIP", "SHP"])
+        )
+        for query, planned, expected in (
+            ("排除 PDF，取消 ZIP 排除", ["SHP", "PDF"], ["SHP", "PDF"]),
+            ("排除 PDF取消 ZIP 排除", "keep", ["SHP", "PDF"]),
+            ("排除 PDF，取消排除 ZIP", "keep", ["SHP", "PDF"]),
+            ("排除 PDF，取消所有排除", "keep", []),
+            ("只排除 PDF", "keep", ["PDF"]),
+            ("排除改成 PDF", ["ZIP", "PDF"], ["PDF"]),
+            ("把排除清單換成 PDF，排除 JSON", ["PDF"], ["PDF", "JSON"]),
+        ):
+            with self.subTest(query=query):
+                self.backend.calls.clear()
+                self.backend.plan = {
+                    **PLAN,
+                    "action": "refine",
+                    "topic": None,
+                    "formats": {"include": "keep", "exclude": planned},
+                }
+                value = self.send(query=query, state=state.model_dump()).json()
+                self.assertEqual("ok", value["status"], value)
+                payload = next(
+                    p for op, p, _ in self.backend.calls if op == "retrieve"
+                )
+                self.assertEqual(
+                    format_state(["CSV"], exclude=expected),
+                    payload["conditions"]["formats"],
+                )
+                self.assertEqual([], value["notices"])
+
+    def test_explicit_exclusions_still_check_group_conflicts_and_limits(self):
+        self.backend.plan = {**PLAN, "action": "refine", "topic": None}
+        for query, message in (
+            ("排除 ZIP", "format_conflict"),
+            ("排除 PDF、CSV、JSON、SHP、XLSX", "format_limit"),
+        ):
+            with self.subTest(query=query):
+                self.backend.calls.clear()
+                state = SearchState(
+                    topic="河川水質", formats=format_state(["ZIP"])
+                ).model_dump()
+                value = self.send(query=query, state=state).json()
+                self.assertEqual("clarification_required", value["status"])
+                self.assertEqual(MESSAGES[message], value["message"])
+                self.assertEqual(state, value["state"])
+                self.assertNotIn(
+                    "retrieve", [op for op, _, _ in self.backend.calls]
+                )
+
     def test_language_and_place_exclusion_search_the_rest_with_notices(self):
         for query, model_topic, topic, name, notice in (
             (
