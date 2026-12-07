@@ -77,8 +77,11 @@ dataset UUID 下的同一 resource ID，須有一致的下載 URL、大小、檔
 
 ### 安全規則
 
-- 任何一步失敗就停在那一步並以 1 結束。不重試、不刪除資料、不自動回退。失敗
-  收據會暫停後續執行。
+- 每日同步遇到暫時性來源錯誤時，最多重試兩次。每次從頭重新完成兩次掃描，
+  第一次重試隨機等待 0.5–1 秒，第二次等待 1–2 秒。所有嘗試共用同步的 600 秒預算，
+  並受整次更新的 `--deadline-seconds` 限制。格式、重複鍵和大小限制錯誤立即停止。
+- 重試用盡或其他步驟失敗時，更新以 1 結束，保留資料與收據供診斷。只有在候選發布前
+  確定現役未變的失敗，後續排程才能繼續。更新沒有自動回退。
 - `shared-only` 模式下，`switch-gateway` 前失敗時舊網站繼續服務。交換本身失敗
   時依 journal 復原。交換成功後才執行 `stop-release` 和 `stop-catalog`，清理
   失敗時新網站繼續服務。
@@ -206,11 +209,28 @@ journal。`steps` 列出每步的結果（含失敗）與秒數，`diff` 是新�
 | `skipped` | 0 | Product lock 被占用，本次未執行 |
 | `paused` | 1 | 見 `reason`，下表 |
 | `checkpoint` | 2 | 向量預算用完，網站未動。候選已是新 bundle，`recover-runtime` 會拒絕；以 `build-vectors` 續跑，完成後依[換上新 catalog 的順序](#換上新-catalog-的順序)執行 `prepare-query` 之後的步驟 |
-| `failed` | 1 | `failed_step` 失敗，`error_code` 與 stderr 相同 |
+| `failed` | 1 | 查看 `failed_step`、固定 `error_code` 及 `error_description`。來源下載失敗時 `retry_count` 是已開始的重試次數 |
+
+若現役的啟用紀錄仍有效，`preflight` 或 `sync` 在 `site_offline=false`、
+`active_changed=false`，且尚未嘗試寫入新的 `candidate.json` 時失敗，`status` 維持
+`active_recorded`。`warnings` 裡的 `refresh_last_failed` 提供失敗步驟及錯誤代碼，
+後續排程可繼續，直到一次 `unchanged` 或 `refreshed` 清除警告。收據退役與下載快取
+屬於紀錄整理。開始寫入候選後失敗、`sync` 成功後後續步驟失敗、中止或路由狀態不明，
+都需要診斷，即使網站仍在服務。舊版已記為 `MetadataSourceError` 的 `sync` 失敗適用
+相同警告規則。若舊摘要缺少代碼，警告顯示 `refresh_failure_unknown`。
+
+| `error_code` | `sync` 失敗後的處理 |
+|---|---|
+| `source_count_changed`、`source_content_changed` | 來源在掃描期間變動。等下次排程重新取得穩定快照。反覆失敗時查來源更新時段與分頁一致性 |
+| `timeout`、`source_http_5xx`、`source_connection_failed` | 檢查剩餘更新時限、來源可用性及網路。短暫故障可等下次排程 |
+| `source_invalid`、`source_incomplete` | 檢查來源回應格式、HTTP 狀態、筆數與大小限制，包括重複鍵或資料集 ID。來源修復後再同步 |
+| `clock_invalid`、`clock_reversed`、`clock_future` | 確認主機時鐘及時間同步，再核對快取的觀測時間 |
+| `evidence_invalid`、`sync_invalid`、`io_failure` | 檢查現役基準、快取完整性、權限及磁碟空間 |
+| `refresh_failure_unknown`、`unexpected_failure` | 查看私有的 metadata 失敗收據或服務日誌。舊摘要的代碼缺漏時，無法從摘要確定原因 |
 
 | `reason` | 處理 |
 |---|---|
-| `refresh_recovery_required` | `status` 回報 `recovery_required`，包括上次失敗或中止的更新（摘要的 `last_failure`）；依[故障診斷](PRODUCT_LIFECYCLE.md#故障診斷與人工停用)處理，網站正常後以 `retire-receipts` 移走失敗收據 |
+| `refresh_recovery_required` | `status` 回報 `recovery_required`。檢查 `recovery_reasons`、操作收據及摘要的 `last_failure`。依[故障診斷](PRODUCT_LIFECYCLE.md#故障診斷與人工停用)處理，網站正常後以 `retire-receipts` 封存失敗收據及需復原的更新摘要 |
 | `refresh_not_routed` | 沒有路由中的版本 |
 | `refresh_rollback_open` | 回退期未結束；`stop-release --end-rollback` |
 | `refresh_revision_not_routed` | 單元檔指向的不是路由中版本的 checkout |

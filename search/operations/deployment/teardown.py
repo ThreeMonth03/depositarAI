@@ -463,7 +463,7 @@ def stop_inference(config, store, slot, *, docker_runner=None):
 
 
 @_guard
-def retire_receipts(config, store):
+def retire_receipts(config, store, *, acknowledge_refresh=False):
     """Archive finished and acknowledged failed operation receipts.
 
     A started receipt still means an interrupted operation, so nothing moves
@@ -472,6 +472,8 @@ def retire_receipts(config, store):
     receipt (it forbids silently regenerating a lost API key) and the import
     receipts of the current candidate (they let staging skip a re-import).
     Runtime epochs move with them, except the completed one in force.
+    Manual acknowledgment also archives the refresh summary for a failure
+    that requires recovery.
     """
     receipts = {}
     for name in sorted(os.listdir(store.fd)):
@@ -520,6 +522,12 @@ def retire_receipts(config, store):
     kept = len(receipts) - len(moves)
     epochs = runtime_epoch.retirable(store)
     record = {"counts": counts}
+    if acknowledge_refresh:
+        from search.operations import refresh
+
+        blocked, _warning = refresh.failure_status(refresh.summary(store))
+        if blocked:
+            moves.append((store.fd, refresh.SUMMARY))
     with ExitStack() as stack:
         if epochs:
             parent = private_io.open_child_directory(

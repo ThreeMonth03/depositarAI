@@ -89,7 +89,7 @@ probe 可能建立有界、無網路／無 GPU 的臨時容器，所需 probe im
 | `staged` | 尚無應用準備或啟用紀錄；包含乾淨的 catalog staging／checkpoint |
 | `partially_prepared` | 已準備部分應用素材或完成部分啟動步驟，尚無完整啟用紀錄 |
 | `active_recorded` | 啟用指標、完成紀錄與成功操作收據的身分相符 |
-| `recovery_required` | 有失敗、中斷、不完整啟用或不安全的應用紀錄；先依 `recovery_reasons` 與操作收據診斷 |
+| `recovery_required` | 有需復原的失敗、中斷、不完整啟用或不安全的應用紀錄；先依 `recovery_reasons` 與操作收據診斷 |
 
 `standby_release` 列出在 `gateway-standby/` 待命的 release 與版本，沒有時為 `null`；
 它只表示本地有待命設定，不代表該 release 正在執行。
@@ -102,6 +102,8 @@ probe 可能建立有界、無網路／無 GPU 的臨時容器，所需 probe im
 [停止舊 catalog slot](#停止舊-catalog-slot)。
 `catalog_refresh` 是最近一次 `refresh-catalog` 的摘要，從未執行時為 `null`，無法
 讀取時為 `{"status": "invalid"}`；見[每日更新 catalog](#每日更新-catalog)。
+候選發布前的更新失敗可在 `active_recorded` 的 `warnings` 裡看到 `refresh_last_failed`
+及錯誤代碼。處理方式見[每日更新故障處理](DATA_FRESHNESS.md#結果與故障處理)。
 `active_release` 只列出已核對的本地啟用身分；若指標與完成紀錄相符，但操作收據
 未完成，仍保留此身分並回報 `recovery_required`。`active_release=null` 不表示
 gateway 一定停止。所有結果的 `runtime_verified` 都是 `false`，不能當成網頁、
@@ -762,8 +764,8 @@ Epoch 無法讀取時這些命令回報 `product_runtime_epoch_invalid`。原本
 project），並略過
 該 epoch `intent.json` 的 `superseded_receipts` 列出的失敗恢復收據。最新的 epoch
 尚未完成時回報 `runtime_recovery_incomplete`，epoch 無法讀取時回報
-`runtime_epoch_invalid`，兩者都是 `recovery_required`。其他命令的失敗收據不會被
-取代，仍回報 `operation_failed`；`status` 仍不呼叫 Docker。`retire-receipts` 把
+`runtime_epoch_invalid`，兩者都是 `recovery_required`。其他需要復原的失敗收據仍回報
+`operation_failed`；`status` 仍不呼叫 Docker。`retire-receipts` 把
 生效中以外的 epoch 一起移到 `retired/NNNN-receipts/`；epoch 最多 128 個。
 
 被 Ctrl-C 或 SIGKILL 中止的恢復，收據停在 `started`；下次在同一版本的 checkout
@@ -818,7 +820,7 @@ project），並略過
 | `stop-inference --inference SLOT` | 移除推論容器與網路；仍有 release 連線時回報 `teardown_inference_clients_attached` |
 | `stop-catalog --catalog SLOT` | 停止並移除沒有紀錄使用的 catalog slot 的容器和網路，保留索引資料與 slot 紀錄；見[停止舊 catalog slot](#停止舊-catalog-slot) |
 | `retire-images` | 把沒有紀錄使用的 staged source 連同收據移到 `retired-images/NNNN/`；規則與拒絕條件見下節 |
-| `retire-receipts` | 把已完成與失敗的操作收據移到 `retired/NNNN-receipts/`；保留支撐 `active.json` 的啟用或切換收據、所有 `prepare-secrets` 收據（防止遺失 key 紀錄後被悄悄重建）與目前 candidate 的 import／reconcile 收據；生效中以外的 runtime epoch 一併移入；有 `started` 收據時回報 `teardown_receipt_recovery_required` |
+| `retire-receipts` | 把已完成與失敗的操作收據移到 `retired/NNNN-receipts/`；保留支撐 `active.json` 的啟用或切換收據、所有 `prepare-secrets` 收據（防止遺失 key 紀錄後被悄悄重建）與目前 candidate 的 import／reconcile 收據；生效中以外的 runtime epoch 一併移入；手動執行時也封存需要復原的更新摘要；有 `started` 收據時回報 `teardown_receipt_recovery_required` |
 
 `stop-gateway`、`stop-release` 與 `stop-inference` 都會寫操作收據。它們只處理
 Docker label `com.docker.compose.project` 等於該紀錄專案的容器與網路；網路上若有其他專案的
@@ -976,8 +978,8 @@ bundle 為基準、略過 TTL）、`stage-catalog` 其餘步驟、`prepare-query
   [停機維護規則](DATA_FRESHNESS.md#安全規則)在停機前解除入口的共用網路連線，
   並在 gateway 啟用後恢復入口與 HTTPS、完成驗收。
 
-最後以 `stop-catalog` 停止舊 release 使用的 slot。每一步保留自己的收據與錯誤碼；
-本命令不寫自己的操作收據。排程、安全規則、最長延遲與故障處理見
+最後以 `stop-catalog` 停止舊 release 使用的 slot。既有步驟各自保留操作收據，
+`catalog_refresh` 摘要記錄失敗步驟與錯誤碼。排程、安全規則、最長延遲與故障處理見
 [資料新鮮度](DATA_FRESHNESS.md#每日更新-catalog)。
 
 | 參數 | 預設 | 含義 |

@@ -269,6 +269,36 @@ def _receipt_active_changed(value):
     )
 
 
+_SYNC_FAILURE_FIELDS = {
+    "candidate_publish_started",
+    "error_code",
+    "error_description",
+    "retry_count",
+}
+
+
+def _valid_sync_failure(value):
+    if not value.keys() & _SYNC_FAILURE_FIELDS:
+        return True
+    from search.operations.metadata.sync import (
+        FAILURE_DESCRIPTIONS,
+        MAX_RETRIES,
+    )
+
+    code = value.get("error_code")
+    retries = value.get("retry_count", 0)
+    return (
+        value["operation"] == "sync"
+        and value["status"] == "failed"
+        and type(value.get("candidate_publish_started")) is bool
+        and type(code) is str
+        and code in FAILURE_DESCRIPTIONS
+        and value.get("error_description") == FAILURE_DESCRIPTIONS[code]
+        and type(retries) is int
+        and 0 <= retries <= MAX_RETRIES
+    )
+
+
 def operation_receipts(store):
     """Strict receipt validation before interpreting a possibly interrupted
     run.
@@ -292,6 +322,7 @@ def operation_receipts(store):
             or not base <= set(value)
             or set(value)
             - base
+            - _SYNC_FAILURE_FIELDS
             - {
                 "bundle_id",
                 "manifest_sha256",
@@ -308,6 +339,8 @@ def operation_receipts(store):
             or value["status"] not in {"started", "staged", "failed"}
             or not _receipt_active_changed(value)
         ):
+            raise ValueError("product_operation_receipt_invalid")
+        if not _valid_sync_failure(value):
             raise ValueError("product_operation_receipt_invalid")
         if "candidate_source_revision" in value and (
             type(value["candidate_source_revision"]) is not str
@@ -589,7 +622,7 @@ def _change_model_marker(store, saved, record, was_legacy, *, rollback):
 
 
 @contextmanager
-def operation(store: StateStore, name: str, revision: str):
+def operation(store: StateStore, name: str, revision: str, *, describe=None):
     """Leave a started receipt on SIGKILL; failures never become success
     receipts.
     """
@@ -618,9 +651,10 @@ def operation(store: StateStore, name: str, revision: str):
             raise ActivationOutcomeError(
                 active_changed=store._activation_changed
             ) from error
-        store.write(
-            receipt, _failed(value, type(error).__name__), replace=True
-        )
+        failure = _failed(value, type(error).__name__)
+        if describe is not None:
+            failure.update(describe(error))
+        store.write(receipt, failure, replace=True)
         raise
     else:
         try:

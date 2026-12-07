@@ -218,6 +218,8 @@ def _sync_locked(
     profile_baseline_bundle=None,
     accept=None,
     carry_profiles=False,
+    retry_source=False,
+    outer_deadline=None,
 ):
     """The public command and one-click staging share one sync
     implementation.
@@ -226,7 +228,17 @@ def _sync_locked(
     the metadata cache and the sync receipt still record the run.
     """
     _require_revision(source_revision, repo_root)
-    with operation(store, "sync", source_revision) as outcome:
+    publishing = False
+
+    def describe(error):
+        return {
+            **catalog_sync.failure_diagnostic(error),
+            "candidate_publish_started": publishing,
+        }
+
+    with operation(
+        store, "sync", source_revision, describe=describe
+    ) as outcome:
         cache = config.state_root / "cache"
         os.close(private_io.open_directory(cache, create=True))
         comparison = "provided" if baseline is not None else "none"
@@ -249,9 +261,12 @@ def _sync_locked(
             force=force,
             fetch=fetch,
             carry_profiles=carry_profiles,
+            retry_source=retry_source,
+            outer_deadline=outer_deadline,
         )
         _require_revision(source_revision, repo_root)
         if accept is None or accept(report):
+            publishing = True
             _publish_candidate(store, source_revision, report)
             outcome.update(_outcome(report))
         return {
@@ -1831,7 +1846,9 @@ def retire_receipts(config: ProductConfig):
     from search.operations.deployment import teardown
 
     with locked_state(config) as store:
-        return teardown.retire_receipts(config, store)
+        return teardown.retire_receipts(
+            config, store, acknowledge_refresh=True
+        )
 
 
 def retire_images(config: ProductConfig):
@@ -2237,7 +2254,9 @@ def _refresh_sync(config, store, source_revision, run, options, baseline):
             *options["limits"],
             explicit_profiles=explicit_profiles,
         )
-        return decision["review"][0] == "changed"
+        publish = decision["review"][0] == "changed"
+        run.note(candidate_publish_started=publish)
+        return publish
 
     report = run.step(
         "sync",
@@ -2252,6 +2271,8 @@ def _refresh_sync(config, store, source_revision, run, options, baseline):
             fetch=options["fetch"],
             accept=accept,
             carry_profiles=not explicit_profiles,
+            retry_source=True,
+            outer_deadline=refresh.download_deadline(options["deadline"]),
             **profiles,
         ),
     )

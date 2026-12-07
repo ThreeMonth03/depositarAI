@@ -19,9 +19,9 @@ gateway switches to it while both share the inference service.
    ``start-release``, ``prepare-gateway`` and ``activate-gateway``;
 4. ``stop-catalog`` on the slot the replaced release used.
 
-Every step is an existing lifecycle step with its own receipt. The first
-failure ends the run: nothing is retried, removed or rolled back. This
-module holds the decisions and the summary; it never observes Docker.
+Every step uses the existing lifecycle. Only transient failures during
+the source download are retried. This module holds the decisions and the
+summary without observing Docker.
 """
 
 from __future__ import annotations
@@ -29,6 +29,8 @@ from __future__ import annotations
 import time
 from time import monotonic_ns
 
+from search.operations.metadata import sync as metadata_sync
+from search.operations.state import ActivationOutcomeError
 from search.operations.withdrawals import observed_at
 
 
@@ -60,8 +62,13 @@ FAILURE_FIELDS = (
     "failed_step",
     "error_type",
     "error_code",
+    "error_description",
+    "retry_count",
     "site_offline",
+    "active_changed",
+    "candidate_publish_started",
     "outage_started_at",
+    "steps",
 )
 
 
@@ -74,6 +81,11 @@ def cutover_deadline(seconds):
     if seconds is None:
         return None
     return monotonic_ns() + seconds * _NS_PER_SECOND
+
+
+def download_deadline(deadline):
+    """Express the refresh deadline in the downloader's monotonic seconds."""
+    return None if deadline is None else deadline / _NS_PER_SECOND
 
 
 def cutover_fits(deadline, *, inference_outage):
@@ -205,13 +217,77 @@ def _unresolved(previous):
     """The failure an earlier run left, kept until a healthy run."""
     if type(previous) is not dict:
         return None
-    if previous.get("status") in {"failed", "running"}:
-        return {
+    status = previous.get("status")
+    if status in ("refreshed", "unchanged"):
+        return None
+    failure = previous.get("last_failure")
+    failure = failure if type(failure) is dict else None
+    if status in ("failed", "running"):
+        current = {
             key: previous[key] for key in FAILURE_FIELDS if key in previous
         }
-    if previous.get("status") in HEALTHY:
-        return None
-    return previous.get("last_failure")
+        if (
+            failure is not None
+            and _before_product_changes(current)
+            and not _before_product_changes(failure)
+        ):
+            return failure
+        return current
+    return failure
+
+
+def _early_step_history(steps, failed_step):
+    # Receipt retirement is archival bookkeeping before the source read.
+    if type(steps) is not list or not all(
+        type(step) is dict for step in steps
+    ):
+        return False
+    history = tuple((step.get("step"), step.get("status")) for step in steps)
+    failed = (failed_step, "failed")
+    if failed_step == "preflight":
+        return history == (failed,)
+    ready = ("preflight", "ready")
+    retired = ("retire-receipts", "receipts_retired")
+    return history in ((ready, failed), (ready, retired, failed))
+
+
+def _before_product_changes(failure):
+    # A completed download can still fail during candidate publication.
+    # Once that write is attempted, the outcome may require reconciliation.
+    step = failure.get("failed_step")
+    if (
+        failure.get("status") != "failed"
+        or step not in ("preflight", "sync")
+        or failure.get("site_offline") is not False
+        or failure.get("active_changed", False) is not False
+    ):
+        return False
+    if any(
+        key in failure
+        for key in ("steps", "active_changed", "candidate_publish_started")
+    ) and not _early_step_history(failure.get("steps"), step):
+        return False
+    if step == "preflight":
+        return failure.get("candidate_publish_started", False) is False
+    if "candidate_publish_started" in failure:
+        return failure["candidate_publish_started"] is False
+    # Legacy summaries did not record publication intent. MetadataSourceError
+    # was raised while collecting metadata, before publication could start.
+    return failure.get("error_type") == "MetadataSourceError"
+
+
+def failure_status(report):
+    """Return a warning or a recovery indication from the last failure."""
+    failure = _unresolved(report)
+    if failure is None:
+        return False, None
+    if not _before_product_changes(failure):
+        return True, None
+    return False, {
+        "code": "refresh_last_failed",
+        "failed_step": failure["failed_step"],
+        "error_code": failure.get("error_code", "refresh_failure_unknown"),
+    }
 
 
 def _outage_seconds(report, elapsed):
@@ -233,14 +309,16 @@ def _entry(name, report, seconds):
     status = report.get("status") if type(report) is dict else None
     if type(status) is str:
         entry["status"] = status
+    if name == "sync" and type(report) is dict and "retry_count" in report:
+        entry["retry_count"] = report["retry_count"]
     return entry
 
 
 class Run:
     """One refresh's summary, rewritten after every step.
 
-    A run killed between steps leaves ``status=running``, and the started
-    receipt of the killed step makes ``status`` report recovery. The
+    Preflight reads the previous result before the first summary write.
+    After preflight, an interrupted run leaves ``status=running``. The
     caller holds the product lock.
 
     :param describe: maps a step's error to its fixed CLI code, or None.
@@ -255,6 +333,7 @@ class Run:
         # None while a gateway step's outcome is unknown. A switch takes
         # the site offline and back within one step.
         self.offline = False
+        self.active_changed = False
         self.outage_started = None
         self.summary = {
             "schema_version": 1,
@@ -266,7 +345,6 @@ class Run:
         failure = _unresolved(summary(store))
         if failure is not None:
             self.summary["last_failure"] = failure
-        self._write()
 
     def note(self, **fields):
         """Add fields to the summary the next write records."""
@@ -295,6 +373,8 @@ class Run:
         self.summary["steps"].append(
             _entry(name, report, self.timer() - started)
         )
+        if type(report) is dict and report.get("active_changed") is True:
+            self.active_changed = True
         if ends:
             self.offline = False
             self.summary["outage_seconds"] = _outage_seconds(
@@ -321,10 +401,32 @@ class Run:
             "failed_step": name,
             "error_type": type(error).__name__,
             "site_offline": self.offline,
+            "active_changed": self.active_changed,
         }
+        if type(error) is ActivationOutcomeError:
+            fields["active_changed"] = error.active_changed
+        elif name in (OUTAGE[0], OUTAGE[-1], SWITCH):
+            fields["active_changed"] = None
+        if name == "sync":
+            fields["candidate_publish_started"] = self.summary.get(
+                "candidate_publish_started", False
+            )
+        diagnostic = metadata_sync.known_failure_diagnostic(error)
+        if diagnostic:
+            return {**fields, **diagnostic}
         code = self.describe(error) if self.describe is not None else None
         if type(code) is str:
             fields["error_code"] = code
+            fields["error_description"] = (
+                "The refresh step reported a failure."
+            )
+        elif name == "sync":
+            fields.update(metadata_sync.failure_diagnostic(error))
+        else:
+            fields["error_code"] = "refresh_step_failed"
+            fields["error_description"] = (
+                "The refresh step could not complete."
+            )
         return fields
 
     def _write(self):
