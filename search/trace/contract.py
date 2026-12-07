@@ -15,13 +15,17 @@ from search.api.retrieval.schemas import (
     TemporalCoverage,
 )
 from search.api.shared.schemas import StrictModel
-from search.reranker.contract import RELEVANCE_FLOOR
+from search.reranker.contract import (
+    RELEVANCE_FLOOR,
+    check_replay_query_consent,
+    validate_replay,
+)
 
 
 # Event schema. 2: conditions-v1 format groups and per-condition card labels.
 # 3: the executed plan, relevant_count and each card's reranker score.
-# Readers accept 2 and 3; producers write only TRACE_VERSION.
-TRACE_VERSION = 3
+# 4: compact reranker replay evidence for the returned cards.
+TRACE_VERSION = 4
 NOTICE_VERSION = "search-trace-v1"
 CaptureStatus = Literal[
     "disabled",
@@ -56,9 +60,9 @@ UnavailableField = Literal[
     "reranker_complete_order",
     "reranker_scores",
     "executed_plan",
+    "reranker_replay",
 ]
-# What a version 3 event never holds. Version 2 events listed
-# reranker_scores_and_complete_order instead of the last two.
+# Fields unavailable even when a version 4 event contains card replay data.
 UNAVAILABLE_TRACE = [
     "branch_candidates_and_scores",
     "rrf_candidate_order_and_scores",
@@ -296,7 +300,43 @@ class TraceEventV3(TraceEvent):
         return self
 
 
-EVENT_MODELS = {2: TraceEvent, 3: TraceEventV3}
+class TraceSearchV4(TraceSearchV3):
+    rerank_replay: dict | None
+
+    @model_validator(mode="after")
+    def replay_matches_cards(self):
+        if self.rerank_replay is not None:
+            if self.status != "ok" or self.rerank_status != "applied":
+                raise ValueError("trace_replay_ranking_invalid")
+            validate_replay(
+                self.rerank_replay, [card.dataset_id for card in self.cards]
+            )
+        return self
+
+
+class TraceOutputV4(TraceOutputV3):
+    search: TraceSearchV4 | None
+
+
+class TraceEventV4(TraceEventV3):
+    trace_version: Literal[4]
+    output: TraceOutputV4
+
+    @model_validator(mode="after")
+    def replay_query_was_already_recorded(self):
+        plan = self.execution.plan
+        if plan is not None and plan.topic_zh is not None:
+            raise ValueError("unconsented reranker replay query")
+        search = self.output.search
+        if search is not None and search.rerank_replay is not None:
+            check_replay_query_consent(
+                search.rerank_replay,
+                {self.input.query, self.state_after.topic},
+            )
+        return self
+
+
+EVENT_MODELS = {2: TraceEvent, 3: TraceEventV3, 4: TraceEventV4}
 
 
 def validate_event(value):

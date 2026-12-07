@@ -253,3 +253,31 @@ def event_v3(turn=1, *, identifier=IDENTIFIER, manifest=MANIFEST, score=None):
         "runtime_config_identity",
     ] + ([] if score is not None else ["reranker_scores"])
     return value
+
+
+def event_v4(turn=1, *, identifier=IDENTIFIER, manifest=MANIFEST, bundle=None):
+    from search.reranker.contract import PASSAGE_VERSION, passage, text_sha256
+
+    value = event_v3(turn, identifier=identifier, manifest=manifest, score=4.5)
+    value["trace_version"] = 4
+    topic = value["state_after"]["topic"]
+    value["output"]["search"]["rerank_replay"] = {
+        "bundle_id": bundle.bundle_id if bundle else "1" * 64,
+        "catalog_manifest_sha256": manifest,
+        "model_id": "example/reranker",
+        "model_revision": "c" * 40,
+        "passage_version": PASSAGE_VERSION,
+        "queries": [{"text": topic, "sha256": text_sha256(topic)}],
+        "inputs": [
+            {
+                "dataset_id": DATASET,
+                "query_index": 0,
+                "passage_sha256": text_sha256(
+                    passage(bundle.documents[0])
+                    if bundle
+                    else "Title: 氣候資料"
+                ),
+            }
+        ],
+    }
+    return value

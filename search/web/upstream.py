@@ -13,9 +13,16 @@ import httpx
 
 from search.secrets import read_secret
 from search.serialization import strict_json
+from search.reranker.contract import (
+    check_replay_query_consent,
+    validate_replay,
+)
 from search.trace.limits import TraceLimits
 from search.api.conversation.contract import OverviewResponse, TurnResponse
 from search.api.shared.admission import (
+    MAX_REPLAY_HEADER_BYTES,
+    MAX_TURN_RESPONSE_BYTES,
+    RERANK_REPLAY_HEADER,
     CLIENT_HEADER,
     NETWORK_HEADER,
     SESSION_EXPIRY_HEADER,
@@ -24,8 +31,29 @@ from search.api.shared.admission import (
 from search.web.origin import validate_origin
 
 
-MAX_TURN_RESPONSE_BYTES = 1024 * 1024
 MAX_OVERVIEW_RESPONSE_BYTES = 16 * 1024
+
+
+def _accept_replay(result, raw, query):
+    search = result.search
+    if (
+        not raw
+        or len(raw) > MAX_REPLAY_HEADER_BYTES
+        or result.status != "ok"
+        or search is None
+        or search.rerank_status != "applied"
+    ):
+        return
+    try:
+        replay = validate_replay(
+            strict_json(raw.encode("ascii")),
+            [card.dataset_id for card in search.cards],
+        )
+        check_replay_query_consent(replay, {query, result.state.topic})
+    except (ValueError, TypeError, RecursionError):
+        return
+    if replay["catalog_manifest_sha256"] == search.catalog_manifest_sha256:
+        search._rerank_replay = replay
 
 
 @dataclass(frozen=True)
@@ -139,11 +167,20 @@ class Upstream:
                 cafile=settings.upstream_ca_file
             )
 
-    async def turn(self, payload, client=None, network=None, session=None):
+    async def turn(
+        self,
+        payload,
+        client=None,
+        network=None,
+        session=None,
+        *,
+        capture_replay=False,
+    ):
         """Run one turn with any opaque keys set by the website."""
         keys = {
             CLIENT_HEADER: client,
             NETWORK_HEADER: network,
+            RERANK_REPLAY_HEADER: "1" if capture_replay else None,
         }
         return await self._post(
             "/v1/turn",
@@ -239,6 +276,12 @@ class Upstream:
                             value.status == "unavailable"
                         ):
                             raise ValueError("upstream status mismatch")
-                        return value
+                    if (admission or {}).get(RERANK_REPLAY_HEADER):
+                        _accept_replay(
+                            value,
+                            response.headers.get(RERANK_REPLAY_HEADER),
+                            payload["query"],
+                        )
+                    return value
         except (httpx.HTTPError, TimeoutError, ValueError, OSError):
             raise UpstreamError() from None

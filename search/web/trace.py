@@ -53,6 +53,7 @@ def _search_projection(result):
     if result is None or result.search is None:
         return None
     value = result.search.model_dump(include=SEARCH_FIELDS)
+    value["rerank_replay"] = result.search._rerank_replay
     scores = result.search.rerank_scores or [None] * len(result.search.cards)
     value["cards"] = [
         {**card.model_dump(include=CARD_FIELDS), "rerank_score": score}
@@ -217,6 +218,8 @@ class SearchTrace:
             missing.append("catalog_identity")
         elif result.search.rerank_scores is None:
             missing.append("reranker_scores")
+        if search is None or search["rerank_replay"] is None:
+            missing.append("reranker_replay")
         bff_revision = source_revision(self.settings.revision)
         backend_revision = source_revision(result.revision) if result else None
         if bff_revision is None:
@@ -231,7 +234,11 @@ class SearchTrace:
             "pending_after": session.pending,
             "execution": {
                 "kind": "condition_edits",
-                "plan": plan.model_dump() if plan is not None else None,
+                # Translation is only a retrieval hint. The condition plan
+                # can still be applied without storing that wording.
+                "plan": {**plan.model_dump(), "topic_zh": None}
+                if plan is not None
+                else None,
                 "parsed_conditions": search["parsed_conditions"]
                 if search
                 else None,

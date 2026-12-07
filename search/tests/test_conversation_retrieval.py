@@ -82,7 +82,7 @@ class ConversationRankingLatencyTests(unittest.IsolatedAsyncioTestCase):
 
         backend.call = call
         settings = Settings(
-            "a" * 40, "b" * 64, Path("catalog"), Path("key"), True
+            "a" * 40, "b" * 64, Path("sha256-" + "1" * 64), Path("key"), True
         )
         engine = ConversationEngine(settings, backend)
         expiry = int(time.time() * 1000) + 60_000
@@ -115,9 +115,14 @@ class ConversationRankingLatencyTests(unittest.IsolatedAsyncioTestCase):
             for i, row in enumerate(backend.retrieval["results"], 1):
                 row["rank_fusion_score"] = 1.0 / i
             refined = await engine.turn(
-                TurnRequest(query="只要 CSV", state=first.state, top_k=6),
+                TurnRequest(
+                    query="只要 CSV",
+                    state=first.state,
+                    top_k=6,
+                ),
                 "refined",
                 session=ScoreSession("d" * 64, expiry),
+                capture_replay=True,
             )
         return first, refined, backend.calls
 
@@ -132,6 +137,11 @@ class ConversationRankingLatencyTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(evidence(cold), evidence(warmup))
         self.assertEqual(evidence(before), evidence(after))
+        self.assertIsNone(warmup.search._rerank_replay)
+        self.assertEqual(6, len(after.search._rerank_replay["inputs"]))
+        self.assertEqual(
+            before.search._rerank_replay, after.search._rerank_replay
+        )
         self.assertEqual("ok", after.status)
         self.assertEqual(6, after.search.candidate_count)
         self.assertEqual(4, after.search.relevant_count)

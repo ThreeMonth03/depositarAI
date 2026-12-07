@@ -20,9 +20,11 @@ from search.reranker.contract import (
     MAX_CANDIDATES,
     MODEL_ID,
     MODEL_REVISION,
+    PASSAGE_VERSION,
     RELEVANCE_FLOOR,
     REQUEST_DEADLINE_S,
     passage,
+    text_sha256,
     validate_ranking,
     validate_request,
 )
@@ -258,6 +260,52 @@ def eligibility_unavailable(result):
     result.update(status="unavailable", warnings=["eligibility_unavailable"])
 
 
+def _replay_evidence(result, settings, replay_texts):
+    inputs = result.pop("_rerank_inputs")
+    # CatalogBundle.load verified this directory name against the manifest
+    # before its documents supplied any retrieval rows.
+    if (
+        not inputs
+        or result["status"] != "ok"
+        or result["rerank_status"] != "applied"
+        or not result["cards"]
+    ):
+        return
+    match = re.fullmatch(r"sha256-([0-9a-f]{64})", settings.bundle_path.name)
+    if match is None:
+        return
+    queries, cards = {}, []
+    for card in result["cards"]:
+        identifier = card["dataset_id"]
+        text, digest = inputs[identifier]
+        if text not in queries:
+            queries[text] = (len(queries), _replay_query(text, replay_texts))
+        index, _ = queries[text]
+        cards.append(
+            {
+                "dataset_id": identifier,
+                "query_index": index,
+                "passage_sha256": digest,
+            }
+        )
+    result["rerank_replay"] = {
+        "bundle_id": match[1],
+        "catalog_manifest_sha256": result["catalog_manifest_sha256"],
+        "model_id": MODEL_ID,
+        "model_revision": MODEL_REVISION,
+        "passage_version": PASSAGE_VERSION,
+        "queries": [query for _, query in queries.values()],
+        "inputs": cards,
+    }
+
+
+def _replay_query(text, replay_texts):
+    query = {"sha256": text_sha256(text)}
+    if text in replay_texts:
+        query["text"] = text
+    return query
+
+
 class RetrievalEngine:
     def __init__(self, backend, settings):
         self.backend, self.settings = backend, settings
@@ -462,7 +510,7 @@ class RetrievalEngine:
         return scores, [i for i, score in enumerate(scores) if score is None]
 
     async def _rank_groups(
-        self, request, rows, rank, remaining, identity, reuse
+        self, request, rows, rank, remaining, identity, reuse, inputs
     ):
         parts, learned = [], {}
         for text, group in ranking_calls(ranking_queries(request, rows)):
@@ -474,6 +522,12 @@ class RetrievalEngine:
             order, scores = await self._rank_group(
                 payload, rank, learned, identity, reuse
             )
+            if inputs is not None:
+                for i, document in zip(
+                    group, payload["passages"], strict=True
+                ):
+                    dataset_id = rows[i]["dataset_id"]
+                    inputs[dataset_id] = (text, text_sha256(document))
             parts.append((group, order, scores))
         remaining()
         return parts, learned
@@ -517,7 +571,13 @@ class RetrievalEngine:
 
                 reuse = self.reranker_scores is True
                 parts, learned = await self._rank_groups(
-                    request, found.rows, rank, remaining, identity, reuse
+                    request,
+                    found.rows,
+                    rank,
+                    remaining,
+                    identity,
+                    reuse,
+                    result.get("_rerank_inputs"),
                 )
                 result["timing_ms"]["rerank"] = round(
                     (time.monotonic() - clock) * 1000, 3
@@ -583,7 +643,9 @@ class RetrievalEngine:
         finally:
             _PLAIN.reset(token)
 
-    async def search(self, request, request_id, session=None):
+    async def search(
+        self, request, request_id, session=None, *, replay_texts=None
+    ):
         """Retrieve, check and rank candidates for verified conditions.
 
         :raises Busy: when no retrieval slot is free; nothing ran.
@@ -618,6 +680,7 @@ class RetrievalEngine:
             },
             "relevant_count": None,
             "rerank_scores": None,
+            "_rerank_inputs": {} if replay_texts is not None else None,
         }
 
         async def call(stage, payload, timeout):
@@ -639,6 +702,7 @@ class RetrievalEngine:
             result.pop("_condition_parts", None)
             result.pop("_relevant", None)
             result.pop("_scores", None)
+            _replay_evidence(result, self.settings, replay_texts)
             result["timing_ms"]["total"] = round(
                 (time.monotonic() - start) * 1000, 3
             )

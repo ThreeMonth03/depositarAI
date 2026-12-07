@@ -1,5 +1,6 @@
 """Private conversation API with bounded, authenticated search turns."""
 
+import json
 import re
 
 from django.http import JsonResponse
@@ -14,6 +15,9 @@ from search.eligibility import EligibilityError
 
 from ..shared.config import CONVERSATION_CONTRACT_VERSION, Settings
 from ..shared.admission import (
+    MAX_REPLAY_HEADER_BYTES,
+    MAX_TURN_RESPONSE_BYTES,
+    RERANK_REPLAY_HEADER,
     CLIENT_HEADER,
     NETWORK_HEADER,
     SESSION_EXPIRY_HEADER,
@@ -151,6 +155,9 @@ class SlotSearch(PrivateView):
             value = await self.run(payload, request_id, keys)
         except Busy as busy:
             return error_response(429, request_id, busy.retry_after)
+        return self.respond(value)
+
+    def respond(self, value):
         return Response(
             value.model_dump(),
             status=503 if value.status == "unavailable" else 200,
@@ -161,7 +168,33 @@ class Turn(SlotSearch):
     request_model = TurnRequest
 
     async def run(self, payload, request_id, keys):
-        return await self.engine.turn(payload, request_id, *keys)
+        return await self.engine.turn(
+            payload,
+            request_id,
+            *keys,
+            capture_replay=self.request.headers.get(RERANK_REPLAY_HEADER)
+            == "1",
+        )
+
+    def respond(self, value):
+        response = super().respond(value)
+        replay = value.search._rerank_replay if value.search else None
+        if replay is None:
+            return response
+        encoded = json.dumps(replay, separators=(",", ":"), allow_nan=False)
+
+        def attach(rendered):
+            # DRF has rendered the actual UTF-8 body at this point. Budget
+            # the ASCII header line as well, including separator and CRLF.
+            size = len(RERANK_REPLAY_HEADER) + len(encoded) + 4
+            if (
+                size <= MAX_REPLAY_HEADER_BYTES
+                and len(rendered.content) + size <= MAX_TURN_RESPONSE_BYTES
+            ):
+                rendered[RERANK_REPLAY_HEADER] = encoded
+
+        response.add_post_render_callback(attach)
+        return response
 
 
 class SessionScores(PrivateView):

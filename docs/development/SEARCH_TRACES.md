@@ -12,9 +12,11 @@
 
 紀錄包含原提問、前後搜尋條件與待澄清文字、本輪實際執行的條件操作（plan）、
 實際 parsed／applied 條件、卡片 ID 與順序、卡片標題／格式／涵蓋日期、
-`relevant_count` 與每張卡片的 reranker 分數、警告、狀態／原因、時間脈絡、耗時及
-可取得的來源版本。條件操作與分數只進紀錄，不回傳給瀏覽器。每個測試 ID 另行隨機產生，與登入憑證和搜尋 token 無關；它是關聯標籤，
-不代表完全匿名，也不賦予遠端讀取或刪除權限。
+`relevant_count` 與每張卡片的 reranker 分數。重播證據記錄已在本輪出現的原始提問或
+搜尋主題、其他重排說法的 SHA-256、逐卡 passage 的 SHA-256，以及 catalog、模型和
+passage 規則的版本。條件操作保留可套用至對話狀態的欄位，翻譯文字不寫入第 4 版
+計畫。也保存警告、狀態／原因、時間脈絡、耗時及可取得的來源版本。每個測試 ID
+另行隨機產生，是與登入憑證和搜尋 token 無關的關聯標籤。
 
 不擷取 Cookie、token、認證 header、秘密配置、任意連線資訊或模型隱藏推理。
 原提問本身仍可能含敏感內容，測試者應避免輸入秘密；功能不承諾自動辨識並清除任意
@@ -88,10 +90,12 @@ state 提交語意不因擷取失敗而改變。資料不會靜默截斷後標�
 ## 私有維護命令
 
 在有 OS 私有目錄存取權的維護環境，使用相同版本來源及其 Python 依賴執行。
-事件格式目前為 `trace_version: 3`：在第 2 版（格式群組與逐項條件標籤）之外，
-記錄本輪執行的 plan、`relevant_count` 與卡片分數。第 3 版事件必須能重放：成功的
-一輪，前一輪 state 套用 plan 後必須等於本輪 state；其他結果不得改變 state，否則
-該輪記為 `projection_invalid`。保存期限內的第 2 版事件仍可讀取、匯出與核對；
+事件格式目前為 `trace_version: 4`，新增最終卡片的 `rerank_replay`。同意後，BFF
+以私有 HTTP header 向 API 要求重播證據。任一元件尚未支援時，搜尋仍依現有 JSON
+契約完成。若序列化後會超過 API 回應或 trace 事件上限，省略重播並標記
+`reranker_replay` 為 unavailable。第 3 版起，
+成功一輪的前一輪 state 套用 plan 後必須等於本輪 state，其他結果保留原 state。
+不符時該輪記為 `projection_invalid`。保存期限內的第 2、3 版事件仍可讀取、匯出與核對；
 第 1 版事件不會被改寫或重新解讀，需以產生它的版本來源檢視。
 下例 ID 與 manifest 為合成佔位值，實際使用取得的測試 ID 與封存的 catalog digest。
 測試 ID 僅用來選取已驗證的 trace-owned 檔案；CLI 不接受任意待刪除路徑或跟隨
@@ -126,9 +130,10 @@ capture 工具，每個輸出 JSON 檔上限為 8 MiB；預設單輪上限為 1 
 ## 離線核對品質
 
 先獨立寫出查詢及 expected 計畫，再明確提供與紀錄中的 catalog manifest 相符的
-sealed bundle。adapter 只從 bundle 的 `condition_metadata` 取來源證據，不拿
-actual 卡片回填 expected，也不以 bundle 的欄位取代 actual 回應。CLI 產生
-`capture.json` 與 `report.json`，重用[既有 evaluator](SEARCH_QUALITY.md)。
+sealed bundle。adapter 從 bundle 的 `condition_metadata` 取條件證據，並以
+`documents` 重建 passage，核對每張卡的 SHA-256。計畫與原始回應是離線報告的獨立
+輸入。CLI 產生 `capture.json` 與 `report.json`，重用既有評測器，並輸出未量測輪數。
+詳見[搜尋品質指南](SEARCH_QUALITY.md)。
 
 ```bash
 python3 scripts/search_traces.py quality --root /private/search-traces \
@@ -141,5 +146,5 @@ python3 scripts/search_traces.py quality --root /private/search-traces \
 quality 只接受從第 1 輪開始、最多 8 輪的完整連續前綴，以及對應的獨立計畫。
 有 unavailable、漏輪、版本不連續、缺漏或未 sealed 的紀錄會被拒絕；不會跳過 503
 重編輪次，也不把 20 輪任意拆開稱為同一段連續評測。每輪的 manifest 都必須配對。
-第 2 版與第 3 版紀錄都可核對；第 2 版中只供人工契約 fixture 的 SQL 事件不進
+第 2、3、4 版紀錄都可核對；第 2 版中只供人工契約 fixture 的 SQL 事件不進
 evaluator。這些工具不證明真模型品質或現役部署已驗收。

@@ -70,7 +70,12 @@ async def admitted_turn(
             snapshot = trace.begin(session, data)
         except Exception:
             trace.gap(session, "projection_invalid")
-        result = await upstream.turn(data, client, network, score_session)
+        trace_options = (
+            {"capture_replay": True} if snapshot is not None else {}
+        )
+        result = await upstream.turn(
+            data, client, network, score_session, **trace_options
+        )
         if result.status == "unavailable":
             reason = "result_unavailable"
             response = problem(503, "upstream_unavailable")

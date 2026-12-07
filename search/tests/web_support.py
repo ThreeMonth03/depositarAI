@@ -31,7 +31,16 @@ class FakeUpstream:
         self.status = "ok"
         self.reason = "none"
 
-    async def turn(self, payload, client=None, network=None, session=None):
+    async def turn(
+        self,
+        payload,
+        client=None,
+        network=None,
+        session=None,
+        *,
+        capture_replay=False,
+    ):
+        self.capture_replay = capture_replay
         self.calls.append(payload)
         self.clients.append(client)
         self.score_sessions.append(session)

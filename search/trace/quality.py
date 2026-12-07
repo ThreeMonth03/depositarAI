@@ -78,8 +78,8 @@ def _case(plan, identifier):
     return plan["cases"][0]
 
 
-# Trace versions 2 and 3 record the conditions a search ran; SQL fixtures
-# never become evaluator turns.
+# Search events record the conditions a search ran; SQL fixtures never become
+# evaluator turns.
 SEARCH_EXECUTIONS = frozenset({"legacy_conditions", "condition_edits"})
 
 

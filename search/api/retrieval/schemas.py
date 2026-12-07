@@ -14,7 +14,7 @@ from search.catalog.resources import (
 
 from typing import Annotated, Literal, get_args
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, PrivateAttr, field_validator, model_validator
 
 
 from search.planning.clock import normalize_context
@@ -271,6 +271,8 @@ class RetrievalResponse(StrictModel):
     rerank_scores: (
         list[Annotated[float, Field(allow_inf_nan=False)]] | None
     ) = Field(default=None, max_length=20)
+    # Private HTTP header metadata lives outside the JSON schemas.
+    _rerank_replay: dict | None = PrivateAttr(default=None)
 
     @model_validator(mode="after")
     def relevance_needs_applied_scores(self):
