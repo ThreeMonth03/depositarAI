@@ -18,14 +18,33 @@ _DIGITS.update({"〇": 0, "○": 0, "兩": 2, "两": 2})
 _NUMBER = r"(?:[0-9]{1,4}|[零〇○一二三四五六七八九十百千兩两元]{1,7})"
 _ROC = r"(?:中華民國|中华民国|民國|民国|R\.?O\.?C\.?)"
 _CE = r"(?:西元|公元|西曆|西历|國曆|国历|公曆|公历)"
+# Inclusive civil bounds. Year precision intentionally accepts both era
+# names in a transition year.
+_JAPANESE_ERAS = {
+    "明治": (date(1868, 10, 23), date(1912, 7, 29)),
+    "大正": (date(1912, 7, 30), date(1926, 12, 24)),
+    "昭和": (date(1926, 12, 25), date(1989, 1, 7)),
+    "平成": (date(1989, 1, 8), date(2019, 4, 30)),
+    "令和": (date(2019, 5, 1), date.max),
+}
+_ERA = rf"(?:{_ROC}|{_CE}|{'|'.join(_JAPANESE_ERAS)})"
+_INVALID_ERA_DATE = (
+    "日本年號或日期無效。請確認年號與年份，或直接輸入西元日期。"
+)
+_MALFORMED_ERA_YEAR = re.compile(
+    rf"(?:{'|'.join(_JAPANESE_ERAS)})\s*(?:[-−]\s*{_NUMBER}|[0-9]{{5,}})\s*年"
+)
 _DATE = re.compile(
-    rf"(?:(?P<era>{_ROC}|{_CE})\s*)?(?P<year>{_NUMBER})"
-    rf"(?:\s*年(?!\s*[級级])|(?(era)(?!{_NUMBER})|(?!)))"
-    rf"(?:\s*(?P<month>{_NUMBER})\s*月(?:\s*(?P<day>{_NUMBER})\s*[日號号])?)?"
-    r"|(?<![0-9])(?P<iso>[0-9]{4}(?:-[0-9]{1,2}(?:-[0-9]{1,2})?)?)(?![0-9])",
+    rf"(?:(?P<leading_month>{_NUMBER})\s*月(?:份)?\s*,?\s*)?"
+    rf"(?:(?P<era>{_ERA})\s*)?(?P<year>{_NUMBER})"
+    rf"(?:\s*年(?!\s*[級级])|(?(era)(?!{_NUMBER})|"
+    r"(?(leading_month)(?<=[0-9]{4})(?![0-9])|(?!))))"
+    rf"(?(leading_month)|(?:\s*(?P<month>{_NUMBER})\s*月"
+    rf"(?:\s*(?P<day>{_NUMBER})\s*[日號号])?)?)"
+    r"|(?<![0-9])(?P<iso>[0-9]{4}(?:-[0-9]{1,2}(?:-[0-9]{1,2})?"
+    r"|/[0-9]{1,2}(?:/[0-9]{1,2})?)?)(?![0-9])",
     re.IGNORECASE,
 )
-_SHORT_YEAR = re.compile(rf"(?P<number>{_NUMBER})\s*年(?!\s*[級级])")
 _FISCAL_YEAR_OFFSETS = {
     "上一年度": -1,
     "上年度": -1,
@@ -51,17 +70,42 @@ _LUNAR_DATE = re.compile(
     re.IGNORECASE,
 )
 _RELATIVE_PREFIX = re.compile(
-    r"(?:最近|近期|過去|过去|未來|未来|近|前|後|后|每|連續|连续|第)\s*$"
+    r"(?:最近|近期|過去|过去|未來|未来|近|前|後|后|每|連續|连续|第|"
+    r"[這这那同某該该本上下]|為期|为期|長達|长达|相隔|至少|至多|最多|"
+    r"超[過过]|不到|不足|[須须][滿满]|[約约])\s*$"
 )
 _RELATIVE_SUFFIX = re.compile(r"\s*(?:前|後|后|來|来|內|内)")
 # The whole text between two dates of one range: 2025年到2020年, 2020-2025年.
 _RANGE_LINK = re.compile(r"\s*(?:起\s*)?(?:到|至|~|〜|—|–|-)\s*")
+_SHARED_ERA_LINK = re.compile(
+    rf"{_RANGE_LINK.pattern}|\s*(?:、|以及|及|和|與|与|或)\s*"
+)
 _COMPLEX_TIME = re.compile(
     r"以前|以後|以后|之前|之後|之后|截至|截止[於于]|最近|近期|過去|过去|未來|未来|"
     r"起|至|到|從|从|不|排除|取消|移除|清除|去掉|以外|前|後|后|"
     r"半年|季|初|底|末|春|夏|秋|冬|更新|發布|发布|上架|建立|出版|學年|学年|"
     r"[~～—]|\b(?:before|after|since|until|from|between|except|not|last|past|next)\b",
     re.IGNORECASE,
+)
+_DATE_CONTEXT = re.compile(
+    r"以前|以後|以后|之前|之後|之后|截至|截止|最近|近期|過去|过去|未來|未来|"
+    r"不含|不要|排除|取消|移除|清除|去掉|以外|"
+    r"更新|發布|发布|上架|建立|出版|學年|学年|"
+    r"\b(?:before|after|since|until|from|between|except|not|last|past|next)\b",
+    re.IGNORECASE,
+)
+_DATE_PREFIX = re.compile(
+    r"(?:起|至|(?<![縮缩改換换])到|從|从|自|始[於于]|"
+    r"(?:不(?:要|想|用|必)?|[別别])\s*(?:再|只)?\s*"
+    r"(?:查(?:找|[詢询]|看)?|找|搜(?:[尋寻]|索)|看|[納纳]入|使用)?)\s*$"
+)
+_DATE_SUFFIX = re.compile(
+    rf"\s*(?:{_NUMBER}\s*[月日]|[-/～~—–]|"
+    rf"(?:的\s*)?[前後后]\s*{_NUMBER}\s*(?:個|个)?\s*[年月日週周天]|"
+    r"以[來来內内]|"
+    r"起|[前後后]|到(?=\s*(?:[0-9]|今|[現现]在|目前))|"
+    r"至(?:今|少|(?=的|\W|$))|"
+    r"[初底末春夏秋冬季](?=的|\W|$)|[上下]?半年|季度)"
 )
 _CUTOFF_CLAUSE = re.compile(
     r"(?:^|[,;。!?])\s*(?:資料涵蓋|资料涵盖)?\s*(?:截至|截止[至於于])\s*"
@@ -106,7 +150,7 @@ _SHARED_YEAR_MONTH = re.compile(
     rf"\s*(?:到|至|~|〜|–|—)\s*(?P<month>{_NUMBER})\s*月"
     rf"(?:\s*(?P<day>{_NUMBER})\s*[日號号])?"
 )
-_YEAR_TEXT = rf"(?:(?:{_ROC}|{_CE})\s*)?{_NUMBER}\s*年"
+_YEAR_TEXT = rf"(?:{_ERA}\s*)?{_NUMBER}\s*年"
 _LUNAR_MONTH = rf"(?:(?:閏|闰)\s*)?(?:正|冬|臘|腊|{_NUMBER})\s*月"
 _LUNAR_DAY = (
     rf"(?:初[一二三四五六七八九十]|(?:二十|三十|十|廿)[一二三四五六七八九]?|{_NUMBER})"
@@ -176,8 +220,25 @@ class CalendarText:
     message: str = ""
     notices: tuple[str, ...] = ()
     exact: str | None = None
+    exact_context: tuple[str, str] | None = None
     literal: bool = False
     lunar_date: bool = False
+
+
+class InvalidEraDate(ValueError):
+    """A year or civil date outside the named Japanese era's bounds."""
+
+
+def _gregorian_year(year, era):
+    if era in _JAPANESE_ERAS:
+        first, last = _JAPANESE_ERAS[era]
+        result = first.year + year - 1
+        if not first.year <= result <= last.year:
+            raise InvalidEraDate
+        return result
+    if year < 1:
+        raise ValueError("nonpositive year")
+    return year + 1911 if era == "roc" else year
 
 
 def _duration(query, match):
@@ -188,79 +249,162 @@ def _duration(query, match):
     )
 
 
-def _civil_matches(query):
+def _civil_matches(query, inferred=()):
     matches = []
     for match in _DATE.finditer(query):
-        if match["year"] and not match["era"]:
-            if _duration(query, match):
-                continue
-            try:
-                if number(match["year"]) < 1000:
-                    continue
-            except ValueError:
-                continue
-        if match["year"] or "-" in match["iso"] or match[0] == query:
+        if match["year"] and (
+            match["era"] or match.span() in inferred or _unmarked_year(match)
+        ):
+            matches.append(match)
+        elif match["iso"] and (_dated_iso(match) or match[0] == query):
             matches.append(match)
     return matches
 
 
-def _short_year_clarification(query, matches):
-    covered = [*matches, *FISCAL_YEAR.finditer(query)]
-    for match in _SHORT_YEAR.finditer(query):
-        if any(span.start() <= match.start() < span.end() for span in covered):
+def _unmarked_year(match):
+    try:
+        written = match["year"]
+        return (written.isascii() and len(written) == 4) or (
+            number(written) >= 1000
+        )
+    except ValueError:
+        return False
+
+
+def _dated_iso(match):
+    return "-" in match["iso"] or "/" in match["iso"]
+
+
+def _short_year_value(query, match):
+    raw = match["year"]
+    year = number(raw)
+    if year == 0:
+        raise ValueError("zero year")
+    if year < 10 and not (match["month"] or match["leading_month"]):
+        # A small unmarked count of years commonly names a duration.
+        return None
+    if (
+        len(raw) == 2
+        and all(char in _DIGITS for char in raw)
+        and _DIGITS[raw[0]] > 0
+        and _DIGITS[raw[0]] + 1 == _DIGITS[raw[1]]
+        and not (match["month"] or match["leading_month"])
+    ):
+        return None  # Adjacent counts such as 兩三年 describe a duration.
+    if raw in {"百", "千", "一百", "一千"} and re.match(
+        r"(?:古蹟|古迹|歷史|历史|老|樹|树|傳統|传统)", query[match.end() :]
+    ):
+        return None
+    return year
+
+
+def _short_year_eras(match):
+    eras = []
+    for era in ("roc", "ce"):
+        try:
+            _checked_civil_value(match, era)
+        except ValueError:
             continue
-        if match["number"] in {"百", "千", "一百", "一千"} and re.match(
-            r"(?:古蹟|古迹|歷史|历史|老|樹|树|傳統|传统)", query[match.end() :]
+        eras.append(era)
+    return eras
+
+
+def _inherited_eras(query):
+    inferred = {}
+    for first, last in _linked_date_pairs(query, _SHARED_ERA_LINK):
+        for match, other in ((first, last), (last, first)):
+            era = _inherited_era(query, match, other)
+            if era:
+                inferred[match.span()] = era
+    return inferred
+
+
+def _inherited_era(query, match, other):
+    era = _era(other)
+    if (
+        not match["year"]
+        or match["era"]
+        or era is None
+        or _unmarked_year(match)
+        or _duration(query, match)
+    ):
+        return None
+    if era in _JAPANESE_ERAS:
+        if _RANGE_LINK.fullmatch(query, other.end(), match.start()):
+            return era
+        return None
+    try:
+        _checked_civil_value(other, era)
+    except ValueError:
+        return None
+    return era
+
+
+def _resolve_short_years(query):
+    inferred = _inherited_eras(query)
+    fiscal_years = list(FISCAL_YEAR.finditer(query))
+    for match in _DATE.finditer(query):
+        if (
+            not match["year"]
+            or match["era"]
+            or match.span() in inferred
+            or _duration(query, match)
         ):
             continue
-        if _duration(query, match):
+        if any(
+            span.start() <= match.start() < span.end() for span in fiscal_years
+        ):
             continue
         try:
-            year = number(match["number"])
-        except ValueError:
-            return CalendarText(
-                query,
-                "invalid_date",
-                "年份是哪一年？請用數字寫出民國或西元年份。",
-            )
-        if year < 1:
-            return CalendarText(
-                query,
-                "invalid_date",
-                "年份不能為零。請寫出民國或西元年份。",
-            )
-        if 0 < year < 1000:
-            return CalendarText(
-                query,
-                "ambiguous_era",
-                f"「{match['number']}年」是民國還是西元？"
-                f"請回覆「民國{year}年」（西元{year + 1911}年）"
-                f"或「西元{year}年」。",
-            )
-    return None
+            year = _short_year_value(query, match)
+        except ValueError as error:
+            return inferred, _invalid_short_year(query, error)
+        if year is None or _unmarked_year(match):
+            continue
+        eras = _short_year_eras(match)
+        if len(eras) == 1:
+            inferred[match.span()] = eras[0]
+        else:
+            return inferred, _short_year_question(query, match, year, eras)
+    return inferred, None
 
 
-def _normalize_civil_matches(query, matches):
+def _invalid_short_year(query, error):
+    message = (
+        "年份不能為零。請寫出民國或西元年份。"
+        if str(error) == "zero year"
+        else "年份是哪一年？請用數字寫出民國或西元年份。"
+    )
+    return CalendarText(query, "invalid_date", message)
+
+
+def _short_year_question(query, match, year, eras):
+    if not eras:
+        return CalendarText(query, "invalid_date", "日期無效。請確認年月日。")
+    return CalendarText(
+        query,
+        "ambiguous_era",
+        f"「{match['year']}年」是民國還是西元？"
+        f"請回覆「民國{year}年」（西元{year + 1911}年）"
+        f"或「西元{year}年」。",
+    )
+
+
+def _normalize_civil_matches(query, matches, inferred=None):
     replacements, dates, notices = [], [], []
     for match in matches:
         if match["iso"]:
-            value = match["iso"]
+            value = _civil_value(match, None)
+            if value != match[0]:
+                replacements.append((match.start(), match.end(), value))
         else:
-            year = number(match["year"])
-            if year < 1:
-                raise ValueError("nonpositive year")
-            roc = re.fullmatch(_ROC, match["era"] or "", re.IGNORECASE)
-            if roc:
-                year += 1911
-            value = f"{year:04d}"
-            for part in ("month", "day"):
-                if match[part]:
-                    value += f"-{number(match[part]):02d}"
-            if roc:
+            era = _era(match) or (inferred or {}).get(match.span())
+            value = _checked_civil_value(match, era)
+            if era == "roc" or era in _JAPANESE_ERAS:
                 notices.append(
                     f"{match[0]}已換算為西元 {value}；月份與日期按國曆處理。"
                 )
-            text = value + ("年" if not match["month"] else "")
+            text = value + ("年" if len(value) == 4 else "")
             replacements.append((match.start(), match.end(), text))
         date_bounds(value)
         dates.append(value)
@@ -344,12 +488,11 @@ def _civil_year(query, match):
             return None
         return int(match["iso"][:4])
     era, year = _era(match), number(match["year"])
-    if era == "roc":
-        return year + 1911
-    if era == "ce" or (
-        year >= 1000 and not _RELATIVE_PREFIX.search(query[: match.start()])
+    if era or (
+        _unmarked_year(match)
+        and not _RELATIVE_PREFIX.search(query[: match.start()])
     ):
-        return year
+        return _gregorian_year(year, era)
     return None
 
 
@@ -398,7 +541,8 @@ def half_year_qualifier(text):
 
 
 _DATE_EDIT_PREFIX = re.compile(
-    r"^(?:改查|改成|改[為为]|只查|只要|(?:日期|時間|时间)\s*改[為为成])\s*"
+    r"^(?:改查|改成|改[為为]|[換换]成|[縮缩]到|只查|只要|"
+    r"(?:把\s*)?(?:日期|時間|时间)\s*(?:改[為为成]|[縮缩]到))\s*"
 )
 
 
@@ -411,8 +555,22 @@ def civil_day_edit(query):
     """Parse a whole calendar day reply, including a nonexistent day."""
     text = date_edit_text(query)
     match = _DATE.fullmatch(text)
-    if match and (match["day"] or (match["iso"] or "").count("-") == 2):
+    if match and (
+        match["day"] or (match["iso"] or "").replace("/", "-").count("-") == 2
+    ):
         return calendar_text(text)
+    return None
+
+
+def invalid_era_literal(query):
+    """Explain an invalid Japanese date given on its own."""
+    match = _DATE.fullmatch(query)
+    if (match and _era(match) in _JAPANESE_ERAS) or (
+        _MALFORMED_ERA_YEAR.fullmatch(query)
+    ):
+        parsed = calendar_text(query)
+        if parsed.reason == "invalid_date":
+            return parsed.message
     return None
 
 
@@ -435,14 +593,37 @@ def civil_time_only(text):
 
 def _civil_value(match, year):
     if value := match.groupdict().get("iso"):
+        if "/" in value:
+            year_text, *rest = value.split("/")
+            return "-".join([year_text, *(part.zfill(2) for part in rest)])
         return value
     parts = [f"{year:04d}"]
+    month = match.groupdict().get("leading_month")
+    if month:
+        parts.append(f"{number(month):02d}")
     parts.extend(
         f"{number(match[part]):02d}"
         for part in ("month", "day")
         if match[part]
     )
     return "-".join(parts)
+
+
+def _checked_civil_value(match, era):
+    try:
+        value = _civil_value(
+            match, _gregorian_year(number(match["year"]), era)
+        )
+        low, high, precision = date_bounds(value)
+    except ValueError as error:
+        if era in _JAPANESE_ERAS:
+            raise InvalidEraDate from error
+        raise
+    if era in _JAPANESE_ERAS and precision != "year":
+        first, last = _JAPANESE_ERAS[era]
+        if high < first.toordinal() or low > last.toordinal():
+            raise InvalidEraDate
+    return value
 
 
 def _year_part_bounds(year, part):
@@ -497,14 +678,14 @@ def stated_month_ranges(query):
     ranges = set()
     for match, year in stated_years(query):
         end = _SHARED_YEAR_MONTH.match(query, match.end())
-        if not end or not match["month"]:
+        if not end:
             continue
         try:
-            start = date_bounds(_civil_value(match, year))[0]
+            start, _, precision = date_bounds(_civil_value(match, year))
             last = date_bounds(_civil_value(end, year))[1]
         except ValueError:
             continue
-        if start <= last:
+        if precision == "month" and start <= last:
             ranges.add((start, last))
     return ranges
 
@@ -521,7 +702,7 @@ def stated_days(query):
 
 
 def stated_civil_periods(query):
-    """Read explicit Gregorian or ROC dates and periods as ordinal bounds."""
+    """Read explicit civil dates and periods as ordinal bounds."""
     dates = stated_years(query)
     years = {match.span(): year for match, year in dates}
     periods, endpoints = set(), set()
@@ -553,40 +734,42 @@ def stated_civil_periods(query):
 
 def _range_pairs(query):
     """Yield consecutive date matches joined only by a range connector."""
+    return _linked_date_pairs(query, _RANGE_LINK)
+
+
+def _linked_date_pairs(query, connector):
     matches = list(_DATE.finditer(query))
     for first, second in zip(matches, matches[1:]):
-        if _RANGE_LINK.fullmatch(query, first.end(), second.start()):
+        if connector.fullmatch(query, first.end(), second.start()):
             yield first, second
 
 
 def _era(match):
-    if not match["era"]:
-        return None
-    return "roc" if re.fullmatch(_ROC, match["era"], re.IGNORECASE) else "ce"
+    era = match["era"]
+    if not era or era in _JAPANESE_ERAS:
+        return era
+    return "roc" if re.fullmatch(_ROC, era, re.IGNORECASE) else "ce"
 
 
 def _range_endpoint(query, match, other):
     """One endpoint as a Gregorian date, or None when it is not one.
 
-    An unmarked short year takes the other endpoint's ROC era, as in
-    民國114年至109年. A bare four-digit number counts only beside a 年 date.
+    An unmarked short year takes the other endpoint's explicit civil era.
+    A bare four-digit number counts only beside a 年 date.
     """
     if match["iso"]:
-        if "-" not in match["iso"] and not other["year"]:
+        if not _dated_iso(match) and not other["year"]:
             return None
-        value = match["iso"]
+        value = _civil_value(match, None)
     else:
         era, year = _era(match), number(match["year"])
         if era is None and _duration(query, match):
             return None
-        if era is None and year < 1000 and _era(other) == "roc":
-            era = "roc"
-        if year < 1 or (era is None and year < 1000):
+        if era is None:
+            era = _inherited_era(query, match, other)
+        if year < 1 or (era is None and not _unmarked_year(match)):
             return None
-        value = f"{year + 1911 if era == 'roc' else year:04d}"
-        for part in ("month", "day"):
-            if match[part]:
-                value += f"-{number(match[part]):02d}"
+        return _checked_civil_value(match, era)
     date_bounds(value)
     return value
 
@@ -680,7 +863,7 @@ def ordered_range(query):
     query = checked_query(query)
     if calendar_text(query).reason != "reversed_time":
         return None
-    (low, high), start, end = _reversed_range(query)
+    (low, high), start, end = _reversed_range(without_titles(query))
     first, last = (v + ("年" if len(v) == 4 else "") for v in (start, end))
     try:
         revised = checked_query(f"{query[:low]}{first}到{last}{query[high:]}")
@@ -690,52 +873,68 @@ def ordered_range(query):
     return revised, (start, end)
 
 
+def _exact_date_context(query, source, matches):
+    if len(matches) != 1:
+        return None
+    match = matches[0]
+    prefix = date_edit_text(query[: match.start()])
+    suffix = query[match.end() :]
+    if (
+        _DATE_CONTEXT.search(prefix + " " + suffix)
+        or _DATE_PREFIX.search(prefix)
+        or _DATE_SUFFIX.match(suffix)
+        or _YEAR_PART.match(suffix)
+        # A bare first year (2020-2025年) can be part of a range.
+        or next(_range_pairs(query), None) is not None
+    ):
+        return None
+    return source[: match.start()].strip(), source[match.end() :].strip(
+        " .!?。"
+    )
+
+
 def calendar_text(query):
     query = checked_query(query)
+    unquoted = without_titles(query)
     # A calendar name may be the subject. Never block it or apply Gregorian
     # arithmetic to its numbers; the planner separates topic from literal time.
-    lunar_mentioned = bool(re.search(_LUNAR, query, re.IGNORECASE))
-    if lunar_mentioned and _LUNAR_DATE.search(query):
+    lunar_mentioned = bool(re.search(_LUNAR, unquoted, re.IGNORECASE))
+    if lunar_mentioned and _LUNAR_DATE.search(unquoted):
         return CalendarText(query, lunar_date=True)
+    if _MALFORMED_ERA_YEAR.search(unquoted):
+        return CalendarText(query, "invalid_date", _INVALID_ERA_DATE)
     # Before era checks, so 民國114年至109年 is one ROC range, not a
     # question about 109年.
-    reversed_range = _reversed_range(query)
+    reversed_range = _reversed_range(unquoted)
     if reversed_range is not None:
         message = reversed_range_message(*reversed_range[1:])
         return CalendarText(query, "reversed_time", message)
-    matches = _civil_matches(query)
-    clarification = _short_year_clarification(query, matches)
+    inferred, clarification = _resolve_short_years(unquoted)
     if clarification is not None:
-        return clarification
+        return CalendarText(query, clarification.reason, clarification.message)
+    matches = _civil_matches(unquoted, inferred)
     try:
-        normalized, dates, notices = _normalize_civil_matches(query, matches)
+        normalized, dates, notices = _normalize_civil_matches(
+            query, matches, inferred
+        )
+    except InvalidEraDate:
+        return CalendarText(query, "invalid_date", _INVALID_ERA_DATE)
     except ValueError:
         return CalendarText(
             query,
             "invalid_date",
             "日期無效。請確認年月日，並註明民國或西元。",
         )
-    # Never widen an unconsumed month/day or an incomplete slash date to a
-    # year.
-    suffix = query[matches[0].end() :] if len(matches) == 1 else ""
-    exact = (
-        dates[0]
-        if len(dates) == 1
-        and not _COMPLEX_TIME.search(query)
-        and not _YEAR_PART.match(suffix)
-        and not re.match(rf"\s*{_NUMBER}\s*(?:月|日)|\s*[-/]", suffix)
-        # A bare first year (2020-2025年) is a range, not its last year.
-        and next(_range_pairs(query), None) is None
-        else None
-    )
     literal = len(matches) == 1 and matches[0].span() == (0, len(query))
+    context = _exact_date_context(unquoted, query, matches)
     return CalendarText(
         # Keep source text for semantic calendar classification. An independent
         # civil year may still apply when lunar words name the research
         # subject.
         query if lunar_mentioned else normalized,
         notices=tuple(notices[:4]),
-        exact=exact,
+        exact=dates[0] if context is not None else None,
+        exact_context=context,
         literal=literal,
     )
 

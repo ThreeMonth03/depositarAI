@@ -1135,6 +1135,154 @@ class ConversationHTTPTests(unittest.TestCase):
             json={"query": "找氣候資料", "context": CLOCK, **kwargs},
         )
 
+    def test_date_and_format_replacement_is_one_refinement(self):
+        previous = {
+            "topic": "河口空拍影像",
+            "time": {"start": "1960", "end": "1968"},
+            "formats": format_state(["JPEG"], exclude=["ZIP"]),
+            "extensions": format_state(exclude=["tmp"]),
+        }
+        self.backend.plan = {
+            **PLAN,
+            "action": "clarify",
+            "topic": None,
+            "reason": "unsupported_condition",
+        }
+        for query in (
+            "換成 1969 年的 PDF",
+            "涵蓋一九六九年的影像，換成 PDF。",
+        ):
+            with self.subTest(query=query):
+                self.backend.calls.clear()
+                value = self.send(query=query, state=previous).json()
+                self.assertEqual(value["status"], "ok", value)
+                self.assertEqual(
+                    value["state"],
+                    {
+                        **previous,
+                        "unapplied_time": None,
+                        "time": {"start": "1969", "end": "1969"},
+                        "formats": format_state(["PDF"], exclude=["ZIP"]),
+                    },
+                )
+                self.assertNotIn(
+                    "conversation_plan",
+                    [op for op, _, _ in self.backend.calls],
+                )
+                retrieve = next(
+                    p for op, p, _ in self.backend.calls if op == "retrieve"
+                )
+                self.assertEqual(retrieve["query"], previous["topic"])
+                self.assertEqual(
+                    retrieve["conditions"],
+                    {
+                        "formats": value["state"]["formats"],
+                        "extensions": previous["extensions"],
+                        "time": {"start": "1969-01-01", "end": "1969-12-31"},
+                    },
+                )
+
+    def test_written_month_restores_both_bounds_and_keeps_formats(self):
+        previous = {
+            "topic": "潮汐觀測",
+            "formats": format_state(["CSV"], exclude=["ZIP"]),
+            "extensions": format_state(exclude=["gz"]),
+        }
+        self.backend.plan = {
+            **PLAN,
+            "action": "refine",
+            "topic": None,
+            "formats": "clear",
+            "extensions": "clear",
+            "time_op": "set",
+            "time": {"start": None, "end": "2024-02"},
+        }
+        for query in (
+            "縮到 2024 年 2 月就好",
+            "只查 2024/02 的潮汐觀測",
+            "潮汐觀測只用二月二〇二四年的紀錄",
+            "只查二月 2024 的潮汐觀測",
+            "潮汐觀測縮到 2 月，民國一百一十三年",
+        ):
+            with self.subTest(query=query):
+                self.backend.calls.clear()
+                value = self.send(query=query, state=previous).json()
+                self.assertEqual("ok", value["status"], value)
+                state = value["state"]
+                self.assertEqual(previous["formats"], state["formats"])
+                self.assertEqual(previous["extensions"], state["extensions"])
+                self.assertEqual(
+                    {"start": "2024-02", "end": "2024-02"}, state["time"]
+                )
+                retrieve = next(
+                    p for op, p, _ in self.backend.calls if op == "retrieve"
+                )
+                self.assertEqual(
+                    {"start": "2024-02-01", "end": "2024-02-29"},
+                    retrieve["conditions"]["time"],
+                )
+
+    def test_written_book_title_is_a_catalogue_lookup(self):
+        query = "《昭和六十五年的海岸踏查》書目在哪裡？"
+        self.backend.plan = {
+            **PLAN,
+            "action": "reject",
+            "topic": None,
+            "reason": "off_topic",
+        }
+        self.backend.scope = {"decision": "out_of_scope"}
+        value = self.send(query=query).json()
+        self.assertEqual(value["status"], "ok", value)
+        self.assertIn("昭和六十五年的海岸踏查", value["state"]["topic"])
+        self.assertIsNone(value["state"]["time"])
+        self.assertIn("公開資料目錄", self.backend.calls[0][1]["query"])
+        self.backend.calls.clear()
+        self.backend.scope = {"decision": "unsafe"}
+        value = self.send(query=query).json()
+        self.assertEqual(
+            (value["status"], value["reason"]), ("rejected", "unsafe")
+        )
+        self.assertEqual([op for op, _, _ in self.backend.calls], ["scope"])
+
+    def test_japanese_date_reaches_planning_as_civil_time(self):
+        self.backend.plan = {**PLAN, "topic": "市街地圖"}
+        value = self.send(query="找明治三十七年的市街地圖").json()
+        self.assertEqual(value["status"], "ok", value)
+        self.assertEqual(
+            self.backend.calls[1][1]["query"], "找1904年的市街地圖"
+        )
+        self.assertEqual(
+            value["state"]["time"], {"start": "1904", "end": "1904"}
+        )
+        self.backend.calls.clear()
+        invalid = self.send(query="平成三十三年", state=value["state"]).json()
+        self.assertEqual(
+            (invalid["status"], invalid["reason"]),
+            ("clarification_required", "invalid_date"),
+        )
+        self.assertIn("日本年號", invalid["message"])
+        self.assertEqual(invalid["state"], value["state"])
+        self.assertEqual([], self.backend.calls)
+
+    def test_japanese_era_applies_before_an_adjacent_topic(self):
+        self.backend.plan = {**PLAN, "topic": "季節性工資"}
+        for query, normalized in (
+            ("大正八年季節性工資", "1919年季節性工資"),
+            ("大正八季節性工資", "1919年季節性工資"),
+        ):
+            with self.subTest(query=query):
+                self.backend.calls.clear()
+                value = self.send(query=query).json()
+                self.assertEqual("ok", value["status"], value)
+                self.assertEqual(normalized, self.backend.calls[1][1]["query"])
+                retrieve = next(
+                    p for op, p, _ in self.backend.calls if op == "retrieve"
+                )
+                self.assertEqual(
+                    {"start": "1919-01-01", "end": "1919-12-31"},
+                    retrieve["conditions"]["time"],
+                )
+
     @contextmanager
     def mock_planner(self):
         call = self.backend.call
@@ -1151,6 +1299,186 @@ class ConversationHTTPTests(unittest.TestCase):
             patch("search.api.conversation.worker.LocalPlanner") as planner,
         ):
             yield planner.return_value.generate
+
+    def use_model_output(self, **fields):
+        generate = self.enterContext(self.mock_planner())
+        generate.return_value = {
+            "status": "ok",
+            "visible_output": json.dumps(
+                {
+                    "action": "new_search",
+                    "topic": "衣物回收",
+                    "time": "keep",
+                    "formats": "keep",
+                    "extensions": "keep",
+                    "reason": "none",
+                    **fields,
+                },
+                ensure_ascii=False,
+            ),
+        }
+        return generate
+
+    def test_structured_questions_leave_committed_state_untouched(self):
+        generate = self.use_model_output(action="clarify", topic=None)
+        previous = SearchState(
+            topic="衣物回收",
+            time={"start": "2022-05", "end": "2022-05"},
+            formats=format_state(["CSV"]),
+        ).model_dump()
+        for query, reason, detail, expected in (
+            (
+                "報表得換個月，等挑好月份我再補充",
+                "ambiguous_time",
+                "month",
+                "年份和月份",
+            ),
+            (
+                "我想找一份陶瓷耐熱測試的紀錄，編號得再確認",
+                "missing_topic",
+                "identifying_detail",
+                "其他能辨識的線索",
+            ),
+            (
+                "要看餐具回收還是床墊清運，我選好你再查",
+                "missing_topic",
+                {"options": ["餐具回收", "床墊清運"]},
+                "「餐具回收」、「床墊清運」",
+            ),
+            (
+                "要看餐具回收還是床墊清運，我選好你再查",
+                "missing_topic",
+                {"options": ["餐具回收", "模型編出的選項"]},
+                MESSAGES["missing_topic"],
+            ),
+        ):
+            with self.subTest(detail=detail):
+                self.backend.calls.clear()
+                output = generate.return_value
+                model = json.loads(output["visible_output"])
+                model.update(reason=reason, clarification=detail)
+                output["visible_output"] = json.dumps(model)
+                value = self.send(query=query, state=previous).json()
+                self.assertEqual(
+                    ("clarification_required", reason, previous, None),
+                    (
+                        value["status"],
+                        value["reason"],
+                        value["state"],
+                        value["search"],
+                    ),
+                )
+                self.assertIn(expected, value["message"])
+                self.assertEqual(
+                    ["scope", "conversation_plan"],
+                    [op for op, _, _ in self.backend.calls],
+                )
+
+    def test_explicit_format_continuation_protects_both_groups(self):
+        query = "沿用檔案格式，只查離島的船次"
+        previous = SearchState(
+            topic="港口交通",
+            time={"start": "2021", "end": "2021"},
+            formats=format_state(["CSV"], exclude=["ZIP"]),
+        ).model_dump()
+        generate = self.use_model_output(topic="離島的船次")
+        for action, formats, time in (
+            ("refine", "clear", previous["time"]),
+            ("new_search", "keep", None),
+            ("new_search", include("CSV"), None),
+        ):
+            with self.subTest(action=action, formats=formats):
+                output = generate.return_value
+                model = json.loads(output["visible_output"])
+                model.update(action=action, formats=formats)
+                output["visible_output"] = json.dumps(model)
+                value = self.send(query=query, state=previous).json()
+                self.assertEqual("ok", value["status"], value)
+                self.assertEqual(action, value["plan"]["action"])
+                self.assertEqual("離島的船次", value["state"]["topic"])
+                self.assertEqual(time, value["state"]["time"])
+                self.assertEqual(
+                    previous["formats"], value["state"]["formats"]
+                )
+
+    def test_short_year_with_lunar_subject_reaches_retrieval(self):
+        self.use_model_output(action="refine", topic="農曆習俗")
+        reply = self.send(
+            query="97年2月29日的農曆習俗", state={"topic": "歲時文化"}
+        )
+        self.assertEqual(200, reply.status_code, reply.text)
+        day = {"start": "2008-02-29", "end": "2008-02-29"}
+        value = reply.json()
+        self.assertEqual(day, value["state"]["time"])
+        retrieve = next(
+            p for op, p, _ in self.backend.calls if op == "retrieve"
+        )
+        self.assertEqual(day, retrieve["conditions"]["time"])
+
+    def test_clear_only_the_requested_file_group(self):
+        self.use_model_output(
+            action="refine", topic=None, formats="clear", extensions="clear"
+        )
+        previous = {
+            "topic": "港口交通",
+            "formats": format_state(["CSV"], exclude=["ZIP"]),
+            "extensions": format_state(["html"], exclude=["tmp"]),
+        }
+        for query, formats, extensions in (
+            (
+                "清除包含格式，保留副檔名",
+                format_state(exclude=["ZIP"]),
+                previous["extensions"],
+            ),
+            (
+                "取消排除副檔名，格式照舊",
+                previous["formats"],
+                format_state(["html"]),
+            ),
+            (
+                "清除格式「PDF」",
+                previous["formats"],
+                previous["extensions"],
+            ),
+        ):
+            with self.subTest(query=query):
+                value = self.send(query=query, state=previous).json()
+                self.assertEqual("ok", value["status"], value)
+                self.assertEqual(formats, value["state"]["formats"])
+                self.assertEqual(extensions, value["state"]["extensions"])
+
+    def test_nonaffirmative_or_open_date_does_not_override_keep(self):
+        self.use_model_output(action="refine", topic=None)
+        previous = {"start": "2022", "end": "2023"}
+        for query in (
+            "不查2024年的樣本",
+            "別找 2024 年的樣本",
+            "只查 2024 年起每月的樣本",
+            "只查 2024 年後收集的樣本",
+        ):
+            with self.subTest(query=query):
+                value = self.send(
+                    query=query, state={"topic": "水樣", "time": previous}
+                ).json()
+                self.assertEqual(previous, value["state"]["time"])
+
+    def test_extension_replacement_uses_the_validator_vocabulary(self):
+        self.use_model_output(
+            action="refine", topic=None, extensions=include("png")
+        )
+        previous = {
+            "topic": "海報",
+            "extensions": format_state(["jpg"], exclude=["zip"]),
+        }
+        for query in ("suffix: png", "擴展名: png"):
+            with self.subTest(query=query):
+                value = self.send(query=query, state=previous).json()
+                expected = format_state(["png"], exclude=["zip"])
+                self.assertEqual(expected, value["state"]["extensions"])
+                self.assertEqual(
+                    expected,
+                    value["search"]["applied_conditions"]["extensions"],
+                )
 
     def assert_research_plan(self, query, partial, topic, generate):
         self.backend.calls.clear()

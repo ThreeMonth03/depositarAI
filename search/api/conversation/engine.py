@@ -28,6 +28,7 @@ from .calendar import (
     exclusion_lower_bound,
     half_year_qualifier,
     half_year_reply,
+    invalid_era_literal,
     literal_interval,
     ordered_range,
     range_text,
@@ -60,10 +61,13 @@ from .contract import (
     TurnRequest,
     TurnResponse,
     _civil_bounds,
+    checked_file_groups,
     checked_format_edit,
     choose_formats,
     cross_field_alternatives,
+    dated_format_replacement,
     format_replacement,
+    grounded_choice_source,
     paired_conditions,
     restates_alternative,
     stated_format_conditions,
@@ -90,6 +94,7 @@ TRANSLATION_CACHE_SIZE = 256
 # Tells the scope classifier how a question about data is handled: it is
 # searched for datasets that may hold the answer, never answered.
 VALUE_FRAME = "找可能含有所需數據的公開資料集，不直接回答："
+LOOKUP_FRAME = "查找公開資料目錄中的資料："
 # The planner reads a reply waiving a pending time question as this phrase.
 ANY_TIME = "不限時間"
 UNAVAILABLE = "搜尋暫時無法完成。請稍後重試，本輪條件未變更。"
@@ -438,6 +443,8 @@ def _closed_question(request):
         return MESSAGES[reference], "unsupported_condition"
     if grade := cues.school_grade(request.query):
         return f"想找{grade}的哪類資料？", "missing_topic"
+    if message := invalid_era_literal(request.query):
+        return message, "invalid_date"
     if not request.state.topic:
         return None
     if question := _half_year_question(request):
@@ -455,6 +462,8 @@ def _scope_text(text, context=""):
     context names the subject a follow-up refines.
     """
     prefix = VALUE_FRAME if cues.read(text).value_question else ""
+    if cues.titled_lookup(text):
+        prefix += LOOKUP_FRAME
     if context:
         prefix += f"找資料集：{context}；本輪搜尋條件："
     return prefix[: max(0, 512 - len(text))] + text
@@ -468,10 +477,15 @@ def _scope_queries(request):
     ):
         # The order question came before the gate, so the gate reads that
         # pending text whole, even before a literal reply.
-        queries.append(_scope_text(request.pending))
+        queries.append((_scope_text(request.pending), False))
     if not literal_refinement(request):
         context = request.state.topic or request.pending or ""
-        queries.append(_scope_text(request.query, context))
+        queries.append(
+            (
+                _scope_text(request.query, context),
+                bool(cues.titled_lookup(request.query)),
+            )
+        )
     return queries
 
 
@@ -483,7 +497,7 @@ def _new_temporal_request(request):
 
 async def _scope_response(request, call, response):
     """Return an admission reply before planning, or None."""
-    for query in _scope_queries(request):
+    for query, catalogue_lookup in _scope_queries(request):
         verdict = await call("scope", {"query": query}, 20)
         if (
             type(verdict) is not dict
@@ -497,10 +511,11 @@ async def _scope_response(request, call, response):
                 MESSAGES["missing_topic"],
                 reason="missing_topic",
             )
-        if verdict["decision"] != "search":
-            reason = (
-                "unsafe" if verdict["decision"] == "unsafe" else "off_topic"
-            )
+        decision = verdict["decision"]
+        if decision == "out_of_scope" and catalogue_lookup:
+            continue
+        if decision != "search":
+            reason = "unsafe" if decision == "unsafe" else "off_topic"
             return response("rejected", MESSAGES[reason], reason=reason)
     if has_spatial_constraint(request.query):
         return response(
@@ -575,14 +590,15 @@ def _planning_inputs(
     )
     if asked is not None:
         return response("clarification_required", asked[0], reason=asked[1])
-    if has_bare_recent(request.query):
+    temporal_text = without_titles(request.query)
+    if has_bare_recent(temporal_text):
         return response(
             "clarification_required",
             MESSAGES["ambiguous_time"],
             reason="ambiguous_time",
         )
     relative_cues = (
-        relative_literals(request.query) if not calendar.lunar_date else []
+        relative_literals(temporal_text) if not calendar.lunar_date else []
     )
     if relative_cues and (
         request.context is None or fiscal_year_requires_range(request.query)
@@ -727,7 +743,7 @@ def _relative_plan(request, plan, calendar, relative_cues, response):
             interval = resolve_relative(
                 plan.relative_time,
                 request.context.model_dump() if request.context else None,
-                request.query,
+                without_titles(request.query),
             )
         except (ValueError, OverflowError):
             return response(
@@ -1030,7 +1046,7 @@ def _retained_time(request, plan, calendar, relative_cues):
         or plan.time_op == "keep"
         or relative_cues
         or calendar.lunar_date
-        or time_wording(request.query)
+        or time_wording(without_titles(request.query))
     ):
         return plan
     return TurnPlan.model_validate(
@@ -1046,7 +1062,7 @@ def _retained_time(request, plan, calendar, relative_cues):
 
 def _ungrounded_time(interval, request):
     """Check each effective bound at the same precision used in retrieval."""
-    query, committed = request.query, request.state.time
+    query, committed = without_titles(request.query), request.state.time
     stated = stated_civil_periods(query)
     stated.update(stated_month_ranges(query))
     stated.update(stated_calendar_offsets(query, request.context))
@@ -1125,12 +1141,39 @@ def _cue_plan(request, plan, found, response):
     return _replace_plan_topic(plan, topic)
 
 
+def _catalogue_plan(request, plan):
+    """Recover a closed lookup only after successful scope classification."""
+    if plan.reason == "off_topic":
+        if topic := cues.titled_lookup(request.query):
+            return TurnPlan(
+                action="new_search",
+                topic=topic,
+                time_op="keep",
+                time=None,
+                formats="keep",
+                reason="none",
+            )
+    return plan
+
+
+def _clarification_message(plan, request):
+    detail = plan.clarification
+    if detail == "month":
+        return "要查哪個月份？請提供年份和月份，或回覆「不限時間」。"
+    if detail == "identifying_detail":
+        return "要找哪一筆資料？請提供名稱、來源，或其他能辨識的線索。"
+    if grounded_choice_source(plan, request.query, request.pending):
+        options = "、".join(f"「{option}」" for option in detail.options)
+        return f"要先查哪一項？請選擇{options}。"
+    return None
+
+
 def _model_plan(output, request, request_id, waived, response):
     """Validate the planner output, or return the reply it decides."""
     failed = _planner_error(output, request_id, response)
     if failed is not None:
         return failed
-    plan = TurnPlan.model_validate(output)
+    plan = _catalogue_plan(request, TurnPlan.model_validate(output))
     if plan.action in {"reject", "clarify"}:
         message_key = plan.reason
         if plan.reason == "unsupported_condition" and _UPDATE_DATE.search(
@@ -1141,7 +1184,7 @@ def _model_plan(output, request, request_id, waived, response):
             "rejected"
             if plan.action == "reject"
             else "clarification_required",
-            MESSAGES[message_key],
+            _clarification_message(plan, request) or MESSAGES[message_key],
             reason=plan.reason,
             plan=plan,
         )
@@ -1309,6 +1352,8 @@ def _explicit_refinement(request, calendar):
         )
     time_op = _explicit_time_edit(request.query, calendar)
     formats = None
+    if not request.pending and (context := calendar.exact_context):
+        formats = dated_format_replacement(*context)
     if (
         time_op is None
         and request.pending
@@ -1388,6 +1433,7 @@ def _check_plan(
             MESSAGES["format_not_stated"],
             reason="unsupported_condition",
         )
+    plan = checked_file_groups(plan, request.state, format_sources, "formats")
     plan = checked_format_edit(plan, request.state, format_sources)
     if plan is None:
         return response(
@@ -1402,6 +1448,18 @@ def _check_plan(
     if limits.active and isinstance(checked, TurnResponse):
         return without_time(plan), []
     return checked
+
+
+def _check_extensions(plan, request, sources, response):
+    values = (request.query, request.pending or "")
+    if ungrounded_extensions(plan, request.state, values):
+        return response(
+            "clarification_required",
+            MESSAGES["extension_not_stated"],
+            reason="unsupported_condition",
+            plan=plan,
+        )
+    return checked_file_groups(plan, request.state, sources, "extensions")
 
 
 def _limit_plan(plan, request, limits):
@@ -1487,17 +1545,9 @@ async def _plan(
     plan = _cue_plan(request, plan, found, response)
     if isinstance(plan, TurnResponse):
         return plan
-    if ungrounded_extensions(
-        plan, request.state, (request.query, request.pending or "")
-    ):
-        # Literal values are matched exactly, so the model may copy them
-        # from the user's words but never supply or correct one.
-        return response(
-            "clarification_required",
-            MESSAGES["extension_not_stated"],
-            reason="unsupported_condition",
-            plan=plan,
-        )
+    plan = _check_extensions(plan, request, sources, response)
+    if isinstance(plan, TurnResponse):
+        return plan
     plan, omitted_subjects = _complete_research_plan(plan, subjects)
     notices.extend(omitted_subjects)
     plan, english = await _translated_plan(request, plan, found, translate)
@@ -1516,6 +1566,20 @@ def _retrieval_text(request, state, plan, english):
     return RetrievalText(
         query=query, query_zh=plan.topic_zh, query_en=list(english)
     )
+
+
+def _plain_question(request):
+    if _new_temporal_request(request):
+        return MESSAGES["missing_topic"], "missing_topic"
+    if _unresolved_alternatives(request):
+        return MESSAGES["condition_alternatives"], "unsupported_condition"
+    if message := _compound_addition_question(request):
+        return message, "unsupported_condition"
+    if fiscal_year_requires_range(request.query):
+        calendar = calendar_text(request.query)
+        if not (calendar.reason or calendar.lunar_date):
+            return MESSAGES["ambiguous_time"], "ambiguous_time"
+    return None
 
 
 class ConversationEngine:
@@ -1933,32 +1997,12 @@ class ConversationEngine:
                 revision=self.settings.revision,
             )
 
-        if _new_temporal_request(request):
+        if question := _plain_question(request):
             return response(
                 "clarification_required",
-                MESSAGES["missing_topic"],
-                clarification="missing_topic",
+                question[0],
+                clarification=question[1],
             )
-        if _unresolved_alternatives(request):
-            return response(
-                "clarification_required",
-                MESSAGES["condition_alternatives"],
-                clarification="unsupported_condition",
-            )
-        if message := _compound_addition_question(request):
-            return response(
-                "clarification_required",
-                message,
-                clarification="unsupported_condition",
-            )
-        if fiscal_year_requires_range(request.query):
-            calendar = calendar_text(request.query)
-            if not (calendar.reason or calendar.lunar_date):
-                return response(
-                    "clarification_required",
-                    MESSAGES["ambiguous_time"],
-                    clarification="ambiguous_time",
-                )
         try:
             query = RetrievalRequest(
                 query=plain_text(request), top_k=request.top_k

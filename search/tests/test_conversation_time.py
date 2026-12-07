@@ -106,6 +106,18 @@ class RelativeArithmeticTests(unittest.TestCase):
             {"start": "2025-11-01", "end": "2025-11-30"},
         )
 
+    def test_previous_month_phrase_respects_a_written_anchor(self):
+        query = "查前一個月的包裹量"
+        self.assertEqual(relative_literals(query), ["前一個月"])
+        self.assertEqual(
+            resolve_relative(spec("前一個月"), CLOCK, query),
+            {"start": "2026-08-01", "end": "2026-08-31"},
+        )
+        query = "查2024年9月12日前一個月的包裹量"
+        self.assertEqual(relative_literals(query), [])
+        with self.assertRaises(ValueError):
+            resolve_relative(spec("前一個月"), CLOCK, query)
+
     def test_fiscal_years_use_the_local_calendar_year(self):
         context = {**CLOCK, "reference_time": "2025-12-31T16:30:00Z"}
         for year, phrases in (

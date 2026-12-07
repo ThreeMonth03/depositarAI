@@ -154,10 +154,13 @@ class ExtensionEdit(StrictModel):
 # or conjunctions. Text is NFKC-normalized, so "，" and "：" are ASCII.
 _LISTED = r"\.?[a-z0-9]+(?:\.[a-z0-9]+)*"
 _LIST_SEPARATOR = r"\s*(?:[,、/]|和|與|与|及|或|\band\b|\bor\b)\s*"
+_EXTENSION_WORD = (
+    r"(?:副檔名|副档名|延伸檔名|擴展名|扩展名|"
+    r"\bextensions?\b|\bsuffix(?:es)?\b)"
+)
 _EXTENSION_LIST = re.compile(
-    r"(?:副檔名|副档名|延伸檔名|擴展名|扩展名|\bextensions?\b|\bsuffix(?:es)?\b)"
-    r"(?:\s|[:=]|是|為|为|不是|不要|只要|要|\bis\b)*"
-    r"(" + _LISTED + r"(?:" + _LIST_SEPARATOR + _LISTED + r")*)"
+    _EXTENSION_WORD + r"(?:\s|[:=]|是|為|为|不是|不要|只要|要|\bis\b)*"
+    rf"({_LISTED}(?:{_LIST_SEPARATOR}{_LISTED})*)"
 )
 
 
@@ -183,16 +186,16 @@ def stated_extension(value, text):
 def ungrounded_extensions(plan, state, texts):
     """Whether a plan writes an extension the user did not state.
 
-    A refinement may restate the committed values; a new search starts
-    from nothing. Every other value must appear in the user's own text.
+    A refinement may restate the committed values. A new search can
+    restate a group the user explicitly carries from the previous search.
     """
     if isinstance(plan.extensions, str):
         return False
-    committed = (
-        {*state.extensions.include, *state.extensions.exclude}
-        if plan.action == "refine" and state.extensions is not None
-        else set()
-    )
+    committed = set()
+    if state.extensions is not None:
+        commands = _file_group_commands(texts, "extensions")
+        for group in _carried_groups(plan, commands):
+            committed.update(getattr(state.extensions, group))
     return any(
         value not in committed
         and not any(stated_extension(value, text) for text in texts)
@@ -401,6 +404,146 @@ def format_replacement(query):
     if replacement and len(replacement["values"]) <= MAX_FORMAT_VALUES:
         return FormatEdit(include=IncludeEdit(**replacement), exclude="keep")
     return None
+
+
+_DATE_BEFORE_FORMAT = re.compile(
+    r"(?:的\s*)?(?:原[圖图]|原始[檔档]|[資资]料(?:集)?|影像|[檔档]案)?\s*"
+    r"[,;]?\s*(?P<edit>(?:格式\s*)?(?:改|[換换]).+)"
+)
+_COVERAGE_REQUEST = re.compile(
+    r"(?:(?:我)?(?:想|要|請|请|只)?(?:找|查|看)\s*)?"
+    r"(?:[資资]料)?涵蓋"
+)
+_FORMAT_SCOPE = (
+    r"(?:(?:[檔档]案|[資资]料)?格式|[檔档]案[類类]型|"
+    r"\b(?:formats?|file types?)\b)"
+)
+_KEEP_FILE_GROUP = r"沿用|保留|照[舊旧]|不變|不变|\b(?:keep|retain)\b"
+_CLEAR_FILE_GROUP = r"不限(?:制)?|取消|清除|移除|解除|\b(?:clear|remove)\b"
+_FILE_GROUPS = ("include", "exclude")
+
+
+def _file_group_command(scope):
+    # Match a complete clause. Merely discussing formats or quoting a command
+    # as part of a title does not authorize an edit to a committed group.
+    operation = rf"{_KEEP_FILE_GROUP}|{_CLEAR_FILE_GROUP}"
+    group = r"(?:包含|[必需]要|required|排除|exclude(?:d)?)"
+    return re.compile(
+        rf"\s*(?P<before>{operation})?\s*(?:the\s+)?"
+        rf"(?P<leading>{group})?\s*{scope}\s*"
+        rf"(?(leading)|(?P<trailing>{group})?)"
+        rf"\s*(?:限制|[條条]件|filters?)?\s*(?P<after>{operation})?\s*",
+        re.I,
+    )
+
+
+_FILE_COMMANDS = {
+    "formats": _file_group_command(_FORMAT_SCOPE),
+    "extensions": _file_group_command(_EXTENSION_WORD),
+}
+
+
+def dated_format_replacement(head, tail):
+    """Read an explicit format replacement attached to one civil date."""
+    if re.fullmatch(_REPLACEMENT, head):
+        return format_replacement(head + " " + re.sub(r"^的\s*", "", tail))
+    if head and not _COVERAGE_REQUEST.fullmatch(head):
+        return None
+    if match := _DATE_BEFORE_FORMAT.fullmatch(tail):
+        edit = re.sub(r"^改(?![成為为])\s*", "改成 ", match["edit"])
+        return format_replacement(edit)
+    return None
+
+
+def _file_group_commands(texts, field):
+    commands = {}
+    for text in reversed(texts):
+        for clause in re.split(r"[,;。!?]", _QUOTED.sub("「」", text)):
+            match = _FILE_COMMANDS[field].fullmatch(clause.strip(" ."))
+            if match is None or bool(match["before"]) == bool(match["after"]):
+                continue
+            verb = match["before"] or match["after"]
+            group = match["leading"] or match["trailing"]
+            operation = (
+                "keep"
+                if re.fullmatch(_KEEP_FILE_GROUP, verb, re.I)
+                else "clear"
+            )
+            selected = (
+                _FILE_GROUPS
+                if group is None
+                else (
+                    "exclude"
+                    if re.match(r"排除|exclude", group, re.I)
+                    else "include",
+                )
+            )
+            commands.update(dict.fromkeys(selected, operation))
+    return commands
+
+
+def _carried_groups(plan, commands):
+    if plan.action == "refine":
+        return _FILE_GROUPS
+    return tuple(group for group, op in commands.items() if op == "keep")
+
+
+def _mentions_extension_values(query):
+    text = query.casefold()
+    return bool(
+        _STANDALONE_SUFFIX.search(text) or _EXTENSION_LIST.search(text)
+    )
+
+
+def checked_file_groups(plan, state, texts, field):
+    """Protect existing groups before applying the planner's file edits."""
+    current = getattr(state, field)
+    if current is None:
+        return plan
+    commands = _file_group_commands(texts, field)
+    carried = _carried_groups(plan, commands)
+    if not carried:
+        return plan
+    planned = getattr(plan, field)
+    edit = (
+        dict.fromkeys(_FILE_GROUPS, planned)
+        if isinstance(planned, str)
+        else planned.model_dump()
+    )
+    mentions = (
+        stated_formats if field == "formats" else _mentions_extension_values
+    )
+    mentioned = any(mentions(_QUOTED.sub(" ", text)) for text in texts)
+    for group in carried:
+        edit[group] = _protected_file_group(
+            edit[group],
+            group,
+            current,
+            commands.get(group),
+            mentioned,
+            plan.action,
+        )
+    model = FormatEdit if field == "formats" else ExtensionEdit
+    return plan.model_copy(
+        update={field: canonical_format_edit(model(**edit))}
+    )
+
+
+def _protected_file_group(edit, group, current, command, mentioned, action):
+    if command == "clear":
+        return edit if mentioned and not isinstance(edit, str) else "clear"
+    if edit == "clear" or not mentioned:
+        edit = "keep"
+    if action == "refine" or edit != "keep":
+        return edit
+    values = getattr(current, group)
+    if not values:
+        return "keep"
+    return (
+        {"mode": current.mode, "values": values}
+        if group == "include"
+        else values
+    )
 
 
 def _format_addition(text, current):
@@ -628,6 +771,27 @@ class PlanRequest(TurnRequest):
     ) = None
 
 
+class ClarificationOptions(StrictModel):
+    options: list[Annotated[str, Field(min_length=1, max_length=60)]] = Field(
+        min_length=2,
+        max_length=4,
+        description="Distinct alternatives copied verbatim from the turn.",
+    )
+
+    @field_validator("options")
+    @classmethod
+    def distinct_options(cls, values):
+        values = [checked_query(value) for value in values]
+        if len(set(values)) != len(values):
+            raise ValueError("duplicate clarification option")
+        return values
+
+
+Clarification = (
+    Literal["month", "identifying_detail"] | ClarificationOptions | None
+)
+
+
 class TurnPlan(StrictModel):
     action: Literal["new_search", "refine", "clarify", "reject"]
     topic: str | None = Field(max_length=256)
@@ -652,6 +816,9 @@ class TurnPlan(StrictModel):
         "off_topic",
         "unsafe",
     ]
+    clarification: Clarification = Field(
+        default=None, exclude_if=lambda detail: detail is None
+    )
 
     @model_validator(mode="after")
     def coherent(self):
@@ -680,6 +847,7 @@ class TurnPlan(StrictModel):
         }
         if self.reason not in allowed[self.action]:
             raise ValueError("action reason mismatch")
+        self.check_clarification()
         if self.action in {"clarify", "reject"} and (
             self.topic is not None
             or self.topic_zh is not None
@@ -691,6 +859,17 @@ class TurnPlan(StrictModel):
         if self.action == "new_search" and not self.topic:
             raise ValueError("new search needs topic")
         return self
+
+    def check_clarification(self):
+        if self.clarification is None:
+            return
+        reason = (
+            "ambiguous_time"
+            if self.clarification == "month"
+            else "missing_topic"
+        )
+        if self.action != "clarify" or self.reason != reason:
+            raise ValueError("clarification kind conflicts with action/reason")
 
     def apply(self, previous):
         if self.relative_time is not None:
@@ -972,6 +1151,20 @@ class ConditionEditRequest(StrictModel):
         return TurnPlan(action="refine", topic=None, reason="none", **patch)
 
 
+def grounded_choice_source(plan, query, pending):
+    """Find the user turn that contains the complete set of offered choices."""
+    if plan is None or not isinstance(
+        plan.clarification, ClarificationOptions
+    ):
+        return None
+    for text in (query, pending):
+        if text and all(
+            option in text for option in plan.clarification.options
+        ):
+            return text
+    return None
+
+
 class TurnResponse(StrictModel):
     _stage_trace: dict | None = PrivateAttr(default=None)
     # degraded: the line could not take the turn, so a plain search of the
@@ -1123,7 +1316,12 @@ class ModelTurnPlan(StrictModel):
     operation/value pairs in JSON.
     """
 
-    action: Literal["new_search", "refine", "clarify", "reject"]
+    action: Literal["new_search", "refine", "clarify", "reject"] = Field(
+        description=(
+            "Use refine for follow-ups and corrections that continue the "
+            "committed search. Use new_search for an independent subject."
+        )
+    )
     topic: str | None = Field(max_length=256)
     time: Literal["keep", "clear"] | Interval | LunarTime | RelativeTime
     formats: Literal["keep", "clear"] | FormatEdit
@@ -1138,6 +1336,15 @@ class ModelTurnPlan(StrictModel):
         "off_topic",
         "unsafe",
     ]
+    clarification: Clarification = Field(
+        default=None,
+        description=(
+            "Clarify only when a missing decision changes the search. "
+            "Use month with ambiguous_time for an undecided target month, "
+            "identifying_detail with missing_topic for an unknown identifier, "
+            "or options with missing_topic to ask the user to choose."
+        ),
+    )
 
     def compile(self):
         return TurnPlan.model_validate(
@@ -1145,6 +1352,7 @@ class ModelTurnPlan(StrictModel):
                 "action": self.action,
                 "topic": self.topic,
                 "reason": self.reason,
+                "clarification": self.clarification,
                 "time_op": self.time
                 if isinstance(self.time, str)
                 else "lunar"
@@ -1315,32 +1523,38 @@ def model_plan_schema(
     }.items():
         if action == "refine" and not allow_refine:
             continue
-        branch = copy.deepcopy(base)
-        fields = branch["properties"]
-        fields["action"] = {"type": "string", "enum": [action]}
-        fields["reason"] = {"type": "string", "enum": reasons}
-        if action == "new_search":
-            fields["topic"] = {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 256,
-            }
-        if relative_only and action in {"new_search", "refine"}:
-            fields["time"] = {
-                "anyOf": [
-                    {"$ref": "#/$defs/RelativeTime"},
-                    {"type": "string", "enum": ["clear"]},
-                ]
-            }
-        # Required in generation, so a model cannot drop a change by
-        # omitting the field; recorded plans without it still read as keep.
-        branch["required"] = sorted({*branch["required"], "extensions"})
-        if action in {"clarify", "reject"}:
-            fields["topic"] = {"type": "null"}
-            for key in ("time", "formats", "extensions"):
-                fields[key] = {"type": "string", "enum": ["keep"]}
-        branches.append(branch)
+        branches.append(_plan_branch(base, action, reasons, relative_only))
     return {"$defs": definitions, "anyOf": branches}
+
+
+def _plan_branch(base, action, reasons, relative_only):
+    branch = copy.deepcopy(base)
+    fields = branch["properties"]
+    fields["action"].update(type="string", enum=[action])
+    fields["reason"] = {"type": "string", "enum": reasons}
+    if action != "clarify":
+        del fields["clarification"]
+    if action == "new_search":
+        fields["topic"] = {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256,
+        }
+    if relative_only and action in {"new_search", "refine"}:
+        fields["time"] = {
+            "anyOf": [
+                {"$ref": "#/$defs/RelativeTime"},
+                {"type": "string", "enum": ["clear"]},
+            ]
+        }
+    # Required in generation, so a model cannot drop a change by
+    # omitting the field; recorded plans without it still read as keep.
+    branch["required"] = sorted({*branch["required"], "extensions"})
+    if action in {"clarify", "reject"}:
+        fields["topic"] = {"type": "null"}
+        for key in ("time", "formats", "extensions"):
+            fields[key] = {"type": "string", "enum": ["keep"]}
+    return branch
 
 
 MESSAGES = {

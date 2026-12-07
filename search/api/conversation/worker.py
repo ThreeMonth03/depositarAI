@@ -18,7 +18,7 @@ from .contract import (
     model_plan_schema,
 )
 from . import overview, translation
-from .calendar import calendar_text
+from .calendar import calendar_text, without_titles
 from .time import RELATIVE_POLICY, relative_literals
 from ..retrieval.worker import RetrievalBackend, run as retrieval_run
 from ..shared.model_transport import ModelTransport
@@ -35,16 +35,17 @@ PROMPT = (
     "\n"
     "Read current state, optional pending clarification query, and latest "
     "user query.\n"
-    "new_search: a new or clearly different subject. Drop only PREVIOUS "
-    "conditions;\n"
-    "ALWAYS apply every time/format restriction explicitly present in the NEW "
-    "query.\n"
-    "refine: follow-up to current topic. Unmentioned fields MUST use keep. "
-    "Change only\n"
-    "explicitly requested fields. A changed year MUST preserve topic and "
-    "formats.\n"
-    'Remove a restriction only on explicit request: time="clear" or '
-    'formats="clear".\n'
+    "new_search: start an independent search. It starts from empty "
+    "conditions, so keep does not carry old values. Apply all restrictions "
+    "in the new query. When the user asks to carry only specific previous "
+    "coverage, formats or extensions to a new subject, explicitly restate "
+    "only those groups from state in the new plan. Preserve their include "
+    "mode and excluded values when asked to keep both.\n"
+    "refine: continue the committed search. Use keep for unmentioned "
+    "conditions and topic=null to keep the subject. To correct the subject "
+    "or change it while explicitly continuing the current conditions, "
+    "output the revised topic with refine. Preserve the other conditions.\n"
+    'Use time="clear" only on an explicit request to remove coverage.\n'
     "topic: concise lexical retrieval phrase in the user's language. Keep "
     "named entities and coordinated subjects the user still wants to search. "
     "For a long personal or research narrative, first identify every data "
@@ -55,13 +56,15 @@ PROMPT = (
     "Dataset language, download or login requirements, licensing and "
     "publisher preferences are never topic terms.\n"
     "Omit withdrawn subjects, references to earlier turns, search filler, "
-    "dates and explicit format restrictions. "
+    "dates and explicit format restrictions. Time words inside a marked "
+    "title are part of its name. "
     "No invented\n"
     "synonyms, geography, terms or answers. For refine use null to keep the "
     "old topic.\n"
     "time: DATA COVERAGE, never publication/update/creation date. Gregorian\n"
-    "YYYY[-MM[-DD]], inclusive overlap. Convert explicit ROC years with "
-    "+1911.\n"
+    "YYYY[-MM[-DD]], inclusive overlap. The API normalizes explicit "
+    "civil eras. A named calendar year and month without open-end wording "
+    "uses the same YYYY-MM for start and end.\n"
     "An explicit future year or date (2035年) is valid coverage for plans, "
     "projections\n"
     "or scenarios: apply it as time. Never clarify or reject an absolute "
@@ -100,6 +103,9 @@ PROMPT = (
     "and required formats.\n"
     'Each group is "keep", "clear" or a COMPLETE replacement of 1 to 4 '
     "distinct values.\n"
+    'Use "clear" for the group the user explicitly removes. An unqualified '
+    '"clear" removes BOTH groups, so use it only when both are removed. '
+    "A request to keep a group is never a request to clear it.\n"
     "To add or remove one format, restate the whole new group using the "
     "current state.\n"
     'With required JSON, "改成 PDF" replaces include with PDF only. '
@@ -120,7 +126,8 @@ PROMPT = (
     "ONLY for a\n"
     "suffix the user writes with a leading dot (.abc123, .csv.gz) or right "
     "after the\n"
-    "word 副檔名 or extension. Write each value without the dot; a "
+    "a suffix label like 副檔名, 擴展名, extension or suffix. Write each "
+    "value without the dot; a "
     "compound suffix\n"
     "such as .csv.gz is ONE value. Groups work like formats. A format name "
     "without a\n"
@@ -207,6 +214,24 @@ PROMPT = (
     "about the user. Apply dates in the actual dataset request.\n"
     "Missing subject with no state or pending subject: "
     "clarify/missing_topic, including a date-only turn such as 去年.\n"
+    "A named book, catalogue entry or dataset lookup is an in-scope search "
+    "even when the user asks where it is or whether it exists. Retain its "
+    "literal name and requested file format.\n"
+    "Use clarify when a decision is still needed and changes the requested "
+    "search. Ask before searching if the user explicitly wants to choose "
+    "first, needs a particular item they have not identified, or wants to "
+    "change a condition without choosing its replacement. A broad request, "
+    "an authorized choice among alternatives, and an explicit removal of "
+    "a condition can proceed.\n"
+    'Use clarification="month" with ambiguous_time for an undecided '
+    "requested month. With missing_topic, use "
+    'clarification="identifying_detail" for a missing identifier, or '
+    'clarification={"options":[...]} when the user asks to choose from '
+    "two to four stated subjects or variants. Copy each option verbatim "
+    "from the latest or pending query. Leave clarification absent for "
+    "other replies. Clarification leaves state unchanged.\n"
+    "When a reply resolves a pending question, combine the answer with the "
+    "pending request and decide whether it continues the committed search.\n"
     "Search using supported conditions when an independent place "
     "exclusion, language condition or soft preference cannot be applied. "
     "Clarify when dropping a constraint would misrepresent the request "
@@ -391,6 +416,26 @@ PROMPT = (
     'Empty state + "幫我寫一首關於下雨的詩" ->\n'
     '{"action":"reject","topic":null,"time":"keep",'
     '"formats":"keep","extensions":"keep","reason":"off_topic"}\n'
+    "Current bakery inspections + "
+    '"我需要換個月份查稽查紀錄，月份還沒選好" ->\n'
+    '{"action":"clarify","topic":null,"time":"keep","formats":"keep",'
+    '"extensions":"keep","reason":"ambiguous_time","clarification":"month"}\n'
+    'Empty state + "找去年會議提到的那筆玻璃原料標準，手邊沒有標準編號" ->\n'
+    '{"action":"clarify","topic":null,"time":"keep","formats":"keep",'
+    '"extensions":"keep","reason":"missing_topic",'
+    '"clarification":"identifying_detail"}\n'
+    'Empty state + "我想在鐘錶零件和鏡片研磨之間先選一項，等我選好再查" ->\n'
+    '{"action":"clarify","topic":null,"time":"keep","formats":"keep",'
+    '"extensions":"keep","reason":"missing_topic","clarification":'
+    '{"options":["鐘錶零件","鏡片研磨"]}}\n'
+    'Current "紙漿產量" with PDF + "更正，我指的是紙板產量" ->\n'
+    '{"action":"refine","topic":"紙板產量","time":"keep","formats":"keep",'
+    '"extensions":"keep","reason":"none"}\n'
+    "Current ferry freight with PDF and a date filter + "
+    '"接著查冷鏈倉儲，只沿用原先的檔案格式" ->\n'
+    '{"action":"new_search","topic":"冷鏈倉儲","time":"keep","formats":'
+    '{"include":{"mode":"any","values":["PDF"]},"exclude":"keep"},'
+    '"extensions":"keep","reason":"none"}\n'
 )
 
 
@@ -459,7 +504,7 @@ def plan(payload):
     if request.retry_after:
         prompt += RETRY_NOTES[request.retry_after]
     relative = (
-        tuple(relative_literals(request.query))
+        tuple(relative_literals(without_titles(request.query)))
         if not calendar_text(request.query).lunar_date
         else ()
     )

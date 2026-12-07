@@ -309,6 +309,14 @@ _CLEAR_TIME = re.compile(
     re.IGNORECASE,
 )
 
+_TITLED_LOOKUP = re.compile(
+    rf"^(?:請|请)?(?:幫我|帮我)?(?P<lookup>{_SEARCH_VERB}\s*|我要\s*|想找\s*)?"
+    rf"(?P<topic>(?P<author>[\u3400-\u9fff]{{2,8}}\s*)?(?:{BOOK_TITLE.pattern})"
+    r"(?P<artifact>\s*的?\s*(?:[書书]目|[書书]影|目[錄录]|路[線线][圖图]|"
+    r"[掃扫]描[檔档]|[圖图][層层]|[資资]料(?:集)?))?)"
+    r"(?:\s*(?:在[哪那](?:[裡里]|兒|儿)?|在哪[兒儿]|有[嗎吗]|[嗎吗]))?$"
+)
+
 
 @dataclass(frozen=True)
 class Cues:
@@ -361,6 +369,14 @@ def waives_time(reply):
 def clears_time(query):
     """Recognize a whole request to remove the committed time filter."""
     return bool(_CLEAR_TIME.fullmatch(query.rstrip(" .!?。")))
+
+
+def titled_lookup(query):
+    """Recognize a complete catalogue lookup around a marked title."""
+    match = _TITLED_LOOKUP.fullmatch(query.rstrip(" .!?。"))
+    if match and (not match["author"] or match["artifact"] or match["lookup"]):
+        return match["topic"]
+    return None
 
 
 def before_final_time_clear(query):
