@@ -167,14 +167,16 @@ def _try_gateway_drain(docker, gateway_id):
             raise
 
 
-def _remove_project(
-    docker, project, *, networks, max_containers, in_use_code="network_shared"
+def removal_inventory(
+    docker,
+    project,
+    *,
+    networks,
+    max_containers,
+    in_use_code="network_shared",
+    retiring_clients=(),
 ):
-    """Remove one project's containers, then its now-empty networks.
-
-    :param networks: every network name the project may own.
-    :return: the removed container and network IDs.
-    """
+    """Prove ownership and that all current clients will be detached first."""
     ids, names = runtime_docker.project_inventory(docker, project)
     _require(
         len(ids) <= max_containers and names <= set(networks),
@@ -186,10 +188,25 @@ def _remove_project(
         # A container of another project (for example the gateway on a
         # release's website network) means the project is still in use.
         _require(
-            runtime_docker.network_references(docker, row) <= set(ids),
+            runtime_docker.network_references(docker, row)
+            <= set(ids).union(retiring_clients),
             in_use_code,
         )
         owned.append((name, row["Id"]))
+    return ids, owned
+
+
+def _remove_project(
+    docker, project, *, networks, max_containers, in_use_code="network_shared"
+):
+    """Remove one project's containers, then its now-empty networks."""
+    ids, owned = removal_inventory(
+        docker,
+        project,
+        networks=networks,
+        max_containers=max_containers,
+        in_use_code=in_use_code,
+    )
     for identifier in ids:
         if project == composition.GATEWAY_PROJECT:
             _try_gateway_drain(docker, identifier)
@@ -213,19 +230,61 @@ def _remove_project(
     }
 
 
+def _retired_entries(parent, *, reserve):
+    names = os.listdir(parent)
+    matches = [ENTRY.fullmatch(name) for name in names]
+    _require(all(matches), "retired_state_invalid")
+    indexes = {int(match["index"]) for match in matches}
+    latest = max(indexes, default=0)
+    _require(
+        len(indexes) == len(names)
+        and 0 not in indexes
+        and latest + reserve <= MAX_RETIRED,
+        "retired_state_invalid",
+    )
+    return latest + 1, names
+
+
+def verify_retired(store, *, reserve):
+    """Prove retirement capacity and completed entries without writing."""
+    try:
+        parent = private_io.open_child_directory(store.fd, RETIRED)
+    except FileNotFoundError:
+        _require(RETIRED not in os.listdir(store.fd), "retired_state_invalid")
+        return
+    try:
+        _require(
+            os.fstat(parent).st_dev == os.fstat(store.fd).st_dev
+            and not os.fstatvfs(parent).f_flag & os.ST_RDONLY,
+            "retired_state_invalid",
+        )
+        _, names = _retired_entries(parent, reserve=reserve)
+        for name in names:
+            _verify_retirement(parent, name)
+        private_io.verify_directory(parent, store.root / RETIRED)
+    finally:
+        os.close(parent)
+
+
+def _verify_retirement(parent, name):
+    fd = private_io.open_child_directory(parent, name)
+    try:
+        seal = image_build._record(fd, "retired.json")
+        _require(
+            seal["schema_version"] == 1 and seal["kind"] == name[5:],
+            "retired_state_invalid",
+        )
+    finally:
+        os.close(fd)
+
+
 def _open_retired(store):
     """Create the next ``retired/NNNN-kind`` index without reusing one."""
     parent = private_io.open_child_directory(
         store.fd, RETIRED, create=RETIRED not in os.listdir(store.fd)
     )
     try:
-        names = os.listdir(parent)
-        matches = [ENTRY.fullmatch(name) for name in names]
-        _require(
-            all(matches) and len(names) < MAX_RETIRED,
-            "retired_state_invalid",
-        )
-        index = 1 + max((int(m["index"]) for m in matches), default=0)
+        index, _ = _retired_entries(parent, reserve=1)
         private_io.verify_directory(parent, store.root / RETIRED)
     except BaseException:
         os.close(parent)

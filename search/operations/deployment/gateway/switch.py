@@ -49,6 +49,7 @@ from search.operations.config import ProductConfig, ProductStorageError
 from search.operations.deployment import (
     composition,
     credentials,
+    cutover,
     edge_tls,
     inference,
     runtime_docker,
@@ -67,7 +68,7 @@ from search.operations.model_integrity import ModelIntegrityError
 from search.operations.deployment.release import controller as release
 from search.operations.deployment.release import peer as release_peer
 from search.operations.deployment.teardown import DRAIN_SECONDS
-from search.operations.shared import phase_timer, private_io
+from search.operations.shared import network_pool, phase_timer, private_io
 from search.operations.state import (
     ActivationOutcomeError,
     ProductStateError,
@@ -96,6 +97,7 @@ OWN_CODES = frozenset(
             "incompatible_boundary",
             "command_budget",
             "deadline",
+            "disk_capacity_unverified",
             "gateway_not_removed",
             "gateway_unready",
             "http_probe_invalid",
@@ -127,6 +129,7 @@ ERROR_CODES = (
         "inference_command_failed",
         "inference_command_timeout",
     }
+    | network_pool.ERROR_CODES
 )
 
 
@@ -157,7 +160,9 @@ class SwitchCheck(Enum):
     GPU = ("preflight", "gpu_ownership")
     RECHECK = ("preflight", "authority_recheck")
     COMPOSE = ("preflight", "compose_config")
+    NETWORK = ("preflight", "retained_networks")
     BUDGET = ("preflight", "command_budget")
+    DISK = ("preflight", "disk_capacity")
     RECEIPT = ("receipt", "operation_receipt")
     INTENT = ("journal", "switch_intent")
     STOP = ("stop", "gateway_drain_and_removal")
@@ -208,6 +213,7 @@ def check(at, *, preserve=()):
         release.ReleaseError,
         probe_runtime.GatewayProbeRuntimeError,
         runtime_docker.InferenceError,
+        network_pool.NetworkPoolError,
     ) as error:
         code = error.args[0] if len(error.args) == 1 else None
         if type(code) is not str or code not in ERROR_CODES:
@@ -725,7 +731,7 @@ class _Switch:
                 self.layout = _Layout(previous)
             with check(SwitchCheck.GATEWAY_PLAN):
                 plan = self._gateway_plan(auth)
-            with ExitStack() as transport:
+            with cutover.track_switch(self.store), ExitStack() as transport:
                 result = self._switch(
                     state,
                     transport,
@@ -897,32 +903,18 @@ class _Switch:
         http_probe,
     ):
         proof, native, gateway_compose = plan
-        with check(SwitchCheck.RUNTIME):
-            runtime = self._open(transport, auth, docker_runner)
-        docker = runtime.docker
-        with check(SwitchCheck.PEER):
-            routed_peer = self._load_routed_peer(state, runtime, auth, native)
-        with check(SwitchCheck.HOST):
-            built, host = self._verified_host(
-                runtime,
+        runtime, routed_peer, built, private_proof, verify_authority = (
+            self._preflight(
+                state,
+                transport,
                 auth,
                 proof,
+                native,
+                docker_runner,
                 gpu_runner,
-                lambda _built: release._Host(
-                    *runtime.host_args, peer=routed_peer
-                ),
-                native_gateway=native,
             )
-        verify_authority = self._checker(runtime, auth, built)
-        with check(SwitchCheck.RECHECK):
-            verify_authority()
-        private_proof = host.last[1]
-        with check(SwitchCheck.COMPOSE):
-            self._validate_compose(docker, native)
-        with check(SwitchCheck.BINDINGS):
-            self.state_check()
-        with check(SwitchCheck.BUDGET):
-            self._require_budget(docker)
+        )
+        docker = runtime.docker
         with check(SwitchCheck.INTENT):
             identity = self._identity(auth, native, private_proof)
             self._write_intent(state, identity)
@@ -960,6 +952,79 @@ class _Switch:
             )
             transport.close()
         return identity, routed_proof, acceptance, routed_peer.project
+
+    def _preflight(
+        self, state, transport, auth, proof, native, docker_runner, gpu_runner
+    ):
+        with cutover.preflight(
+            self.store, self.revision, kind="switch"
+        ) as checks:
+            with checks.checking("site_lock"), check(SwitchCheck.STATE):
+                self.store._check_directory()
+            with checks.checking(
+                "configuration", "images", "gpu_ownership", "networks"
+            ):
+                values = self._observe_cutover(
+                    state,
+                    transport,
+                    auth,
+                    proof,
+                    native,
+                    docker_runner,
+                    gpu_runner,
+                )
+            with checks.checking("disk"), check(SwitchCheck.DISK):
+                try:
+                    cutover.disk_capacity(self.config, values[0].docker)
+                except cutover.CHECK_ERRORS:
+                    raise SwitchError(
+                        "gateway_switch_disk_capacity_unverified"
+                    ) from None
+            with checks.checking("configuration"), check(SwitchCheck.BUDGET):
+                self._require_budget(values[0].docker)
+            checks.report.update(previous_revision=self.pointer["revision"])
+        return values
+
+    def _observe_cutover(
+        self, state, transport, auth, proof, native, docker_runner, gpu_runner
+    ):
+        with check(SwitchCheck.RUNTIME):
+            runtime = self._open(transport, auth, docker_runner)
+        docker = runtime.docker
+        with check(SwitchCheck.PEER):
+            routed_peer = self._load_routed_peer(state, runtime, auth, native)
+        with check(SwitchCheck.HOST):
+            built, host = self._verified_host(
+                runtime,
+                auth,
+                proof,
+                gpu_runner,
+                lambda _built: release._Host(
+                    *runtime.host_args, peer=routed_peer
+                ),
+                native_gateway=native,
+            )
+        verify_authority = self._checker(runtime, auth, built)
+        with check(SwitchCheck.RECHECK):
+            verify_authority()
+        private_proof = host.last[1]
+        with check(SwitchCheck.COMPOSE):
+            self._validate_compose(docker, native)
+        with check(SwitchCheck.NETWORK):
+            network_pool.preflight_retained(
+                docker.call,
+                (
+                    routed_peer.ingress_id,
+                    *(
+                        (routed_peer.private_network_id,)
+                        if routed_peer.private_network_id is not None
+                        else ()
+                    ),
+                ),
+            )
+        with check(SwitchCheck.BINDINGS):
+            self.state_check()
+        return runtime, routed_peer, built, private_proof, verify_authority
 
     def _load_routed_peer(self, state, runtime, auth, native):
         routed_peer = release_peer.load(

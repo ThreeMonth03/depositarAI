@@ -165,56 +165,58 @@ manifest、檔案清單、大小、權限與封存時的檔案身分。推論、
    )
    ```
 
-2. **停止網站。** 使用原 checkout 與原設定，先停止 gateway，再逐一停止連著舊推論
-   slot 的 release，最後停止推論。若有 standby release，先依
-   [更新到新版本與回退](#release-upgrade-and-rollback)結束待命回退。停止命令透過 marker
-   和封存紀錄辨識容器，即使模型損壞也能執行。保留原 catalog slot 持續執行，
-   以便回退時重用既有索引。
+2. **網站運作時準備並預檢目標。** 在支援預檢的 checkout 設定
+   `operator_source`，以 `--current-config` 核對現役 marker，並替 volume
+   目標準備獨立的 catalog、查詢權限及映像。將 `volume_catalog_revision`
+   設為目標 checkout 的完整 revision，須與 NFS catalog 的 revision 不同。
+   視需要為 `stage-catalog` 加上原先的 profile 選項。
 
-   只有啟用 native 公開入口時才需要在 `stop-gateway` 前
+   ```sh
+   product_cli "$operator_source" "$volume_config" stage-catalog \
+     --current-config "$product_config" --target-source "$volume_source" \
+     --snapshot "$catalog_snapshot" --catalog-revision "$volume_catalog_revision"
+   ```
+
+   若回報 `checkpoint`，續跑 `build-vectors`，同樣傳入
+   `--current-config "$product_config"` 和 `--target-source "$volume_source"`。
+   回報 `vectors-complete` 後，完成其餘準備。
+
+   ```sh
+   product_cli "$operator_source" "$volume_config" prepare-query \
+     --current-config "$product_config" --target-source "$volume_source"
+   product_cli "$operator_source" "$volume_config" build-images \
+     --current-config "$product_config" --target-source "$volume_source"
+   product_cli "$operator_source" "$product_config" preflight-update \
+     --target-source "$volume_source" --target-config "$volume_config"
+   ```
+
+3. **通過預檢後停止現役。** 啟用 native 公開入口時，先
    [停用公開入口並解除共用網路](#stop-native-public-entry)。
+   `stop-gateway --for-update` 持鎖複查。接著逐一停止現役和待命的 release，
+   然後停止舊推論。保留原 catalog，供回退時重用既有索引。
 
    ```sh
-   product_cli "$previous_source" "$product_config" stop-gateway
-   product_cli "$previous_source" "$product_config" stop-release --release "$release_slot"
-   product_cli "$previous_source" "$product_config" stop-inference --inference "$inference_slot"
+   product_cli "$operator_source" "$product_config" stop-gateway --for-update \
+     --target-source "$volume_source" --target-config "$volume_config"
+   product_cli "$operator_source" "$product_config" stop-release --release "$release_slot"
+   product_cli "$operator_source" "$product_config" stop-inference --inference "$inference_slot"
    ```
 
-3. **切換 marker 並建立新 catalog slot。** 下列遷移命令適用於一般的路徑設定。
-   若原設定已有 `model_digests`，先確認與新設定相同，直接從 `stage-catalog` 開始。
-   遷移核對來源 digest 和 volume 封存紀錄，再原子替換 marker，可重複執行。
-   `state_root`、密鑰、舊索引及收據沿用原處。請把 catalog 準備和向量建立計入
-   停機窗口。若原站使用 profile 檔案或 profile set，為 `stage-catalog` 加上
-   原先的選項。
+4. **切換 marker 並啟動。** 路徑設定尚無 `model_digests` 時，先執行
+   `migrate-model-state`。它再次核對來源 digest 和 volume，然後原子替換
+   marker；可重複執行。兩份設定已有同一組 digest 時沿用 marker。
+   使用新版操作工具執行啟動步驟，讓失敗紀錄寫入停機收據。
 
    ```sh
-   product_cli "$volume_source" "$product_config" migrate-model-state --target-config "$volume_config"
-   product_cli "$volume_source" "$volume_config" stage-catalog --snapshot "$catalog_snapshot"
+   product_cli "$operator_source" "$product_config" migrate-model-state --target-config "$volume_config"
+   product_cli "$operator_source" "$volume_config" start-inference --target-source "$volume_source"
+   product_cli "$operator_source" "$volume_config" start-release --target-source "$volume_source"
+   product_cli "$operator_source" "$volume_config" prepare-gateway --target-source "$volume_source"
+   product_cli "$operator_source" "$volume_config" activate-gateway --target-source "$volume_source"
+   product_cli "$operator_source" "$volume_config" status
    ```
 
-   若回報 `checkpoint`，用下列命令續跑，直到 `vectors-complete`。向量步驟核對
-   catalog Ollama 唯讀掛載的 embedding volume，slot 內的 `ollama/models`
-   會是空的。若命令失敗，先核對操作收據並處理失敗原因。
-
-   ```sh
-   product_cli "$volume_source" "$volume_config" build-vectors
-   ```
-
-4. **啟動新版本。** 確認向量已完成，再執行 `prepare-query` 取得 `query-ready`。
-   依序啟動網站，每成功啟動一個服務就記下新 slot，供部分切換失敗時回退。
-
-   ```sh
-   product_cli "$volume_source" "$volume_config" doctor
-   product_cli "$volume_source" "$volume_config" prepare-query
-   product_cli "$volume_source" "$volume_config" build-images
-   product_cli "$volume_source" "$volume_config" start-inference
-   product_cli "$volume_source" "$volume_config" start-release
-   product_cli "$volume_source" "$volume_config" prepare-gateway
-   product_cli "$volume_source" "$volume_config" activate-gateway
-   product_cli "$volume_source" "$volume_config" status
-   ```
-
-   確認私有網站搜尋正常。若步驟 2 停用了 native 公開入口，而且目標版本仍使用它，
+   確認私有網站搜尋正常。若步驟 3 停用了 native 公開入口，而且目標版本仍使用它，
    [重啟公開入口、恢復 HTTPS 並驗收](#restore-native-public-entry)。
 
 ### 驗收模型 volume
@@ -314,52 +316,48 @@ nfs_log=$(mktemp)
 
 ### 回退至 NFS 模型
 
-1. 用新 checkout、新設定和新 slot 名稱停止已啟動的網站元件，順序為 gateway、
-   release、推論。若切換在 `stage-catalog` 就失敗，依 `status` 和已有收據確認
-   哪些元件已啟動，再執行對應的停止命令。若有進行中的 gateway 切換，先依
-   [切換中斷時](#gateway-switch-interruption)處理。若啟用了 native 公開入口，先
-   [停用入口並解除共用網路](#stop-native-public-entry)。
+若遷移失敗且網站已停機，依[停機後的回復](#downtime-recovery)處理。
+若 volume 版本已上線，先用共同預檢準備 NFS 回退，再停機。
+
+1. 以原 metadata snapshot 和 profile 選項重選先前保留的 NFS catalog。
+   將 `previous_catalog_revision` 設為切換前記下的 revision。若回報
+   `checkpoint`，以相同目標來源和現役設定續跑 `build-vectors`。
+   已有 `query-ready` 的 catalog 可重用既有查詢權限。
 
    ```sh
-   product_cli "$volume_source" "$volume_config" stop-gateway
-   product_cli "$volume_source" "$volume_config" stop-release --release "$release_slot"
-   product_cli "$volume_source" "$volume_config" stop-inference --inference "$inference_slot"
-   ```
-
-   若切換時執行過 marker 遷移，使用原 NFS 設定回退 marker。原設定已有相同的
-   `model_digests` 時沿用原 marker，可直接恢復 catalog。
-
-   ```sh
-   product_cli "$volume_source" "$product_config" migrate-model-state --rollback
-   ```
-
-2. 使用原 checkout、原 metadata snapshot 和原 profile 選項恢復 catalog 候選。
-   將 `previous_catalog_revision` 設為停機前記下的原 catalog revision。
-   若回報 `checkpoint`，續跑 `build-vectors` 至 `vectors-complete`，接著執行
-   `prepare-query` 並確認 `query-ready`。
-
-   ```sh
-   product_cli "$previous_source" "$product_config" stage-catalog \
+   product_cli "$operator_source" "$product_config" stage-catalog \
+     --current-config "$volume_config" --target-source "$previous_source" \
      --snapshot "$catalog_snapshot" --catalog-revision "$previous_catalog_revision"
-   product_cli "$previous_source" "$product_config" prepare-query
+   product_cli "$operator_source" "$product_config" prepare-query \
+     --current-config "$volume_config" --target-source "$previous_source"
+   product_cli "$operator_source" "$product_config" build-images \
+     --current-config "$volume_config" --target-source "$previous_source"
+   product_cli "$operator_source" "$volume_config" preflight-update \
+     --target-source "$previous_source" --target-config "$product_config"
    ```
 
-   確認候選指回原 catalog 後，若 volume catalog 已有完成的 `start-index` 收據，
-   用新 checkout 和已恢復的 NFS 設定停止這個閒置的 slot，保留其索引與 volume。
-   此處 `catalog_slot` 是新版本的 slot。
+2. 通過預檢後，若啟用了 native 公開入口，先
+   [停用入口並解除共用網路](#stop-native-public-entry)。
+   以現役設定停止 gateway、release 和推論。逐一停止預檢確認的 release。
+   若遷移時切換過 marker，再用原 NFS 設定回退 marker。
 
    ```sh
-   product_cli "$volume_source" "$product_config" stop-catalog --catalog "$catalog_slot"
+   product_cli "$operator_source" "$volume_config" stop-gateway --for-update \
+     --target-source "$previous_source" --target-config "$product_config"
+   product_cli "$operator_source" "$volume_config" stop-release --release "$release_slot"
+   product_cli "$operator_source" "$volume_config" stop-inference --inference "$inference_slot"
+   product_cli "$operator_source" "$product_config" migrate-model-state --rollback
    ```
 
-3. 用原 checkout 和原設定重新啟動，並從正常網站入口實際送出搜尋。
+3. 確認所選 catalog 是原 NFS slot。停止已無 release 或候選使用的 volume
+   catalog（`catalog_slot`），保留索引與 volume。接著啟動並實際送出搜尋。
 
    ```sh
-   product_cli "$previous_source" "$product_config" build-images
-   product_cli "$previous_source" "$product_config" start-inference
-   product_cli "$previous_source" "$product_config" start-release
-   product_cli "$previous_source" "$product_config" prepare-gateway
-   product_cli "$previous_source" "$product_config" activate-gateway
+   product_cli "$operator_source" "$product_config" stop-catalog --catalog "$catalog_slot"
+   product_cli "$operator_source" "$product_config" start-inference --target-source "$previous_source"
+   product_cli "$operator_source" "$product_config" start-release --target-source "$previous_source"
+   product_cli "$operator_source" "$product_config" prepare-gateway --target-source "$previous_source"
+   product_cli "$operator_source" "$product_config" activate-gateway --target-source "$previous_source"
    ```
 
    若回退的原設定使用 native 公開入口，
@@ -554,27 +552,42 @@ origin 的封存、執行中的容器及網路須相符。已支援辦公室 mTL
 能從推論 slot 的原始建置核對映像，即使最新映像候選已屬於另一個 release，
 也能重驗原始建置。
 
-1. 預先確認目標版本的 catalog、推論與映像可用。用現役 checkout 和現役設定停止外層
-   轉送與主機代理（如有啟用），再依[入口停用步驟](#stop-native-public-entry)解除
-   入口對共用網路的連接。
-2. 用現役 checkout 執行 `stop-gateway`，再用 `stop-release --release SLOT` 逐一停止
-   現役和待命 release。這會封存兩份 gateway 綁定。保留 session、資料與模型。
-3. 在目標 checkout 使用該版設定執行 `build-images`，讓最新映像候選指向目標。若
-   `inference_slot.to_stop` 指出需要更換推論，用現役 checkout 和設定停止該 slot。
-   接著在目標 checkout 依序執行 `start-inference`、`start-release`、`prepare-gateway`
-   與 `activate-gateway`。
+1. 網站運作期間，在目標 checkout 用該版設定執行 `build-images`，再執行
+   `preflight-update`。若目標 checkout 較舊，使用支援預檢的工具並指定
+   `--target-source TARGET_CHECKOUT`。用 `--config` 指定現役設定，設定不同時加上
+   `--target-config TARGET_CONFIG`。只有預檢通過，才可停止外層
+   轉送與主機代理，並依[入口停用步驟](#stop-native-public-entry)解除共用網路連接。
+2. 用相同的現役設定與目標選項執行 `stop-gateway --for-update`，再以現役設定用
+   `stop-release --release SLOT` 逐一停止現役和待命 release。這會封存兩份
+   gateway 綁定。保留 session、資料與模型。
+3. 若 `inference_slot.to_stop` 指出需要更換推論，用現役設定停止該 slot。
+   接著在目標 checkout 依序執行 `start-inference`、`start-release`、
+   `prepare-gateway` 與 `activate-gateway`。
 4. 驗證私有 loopback 的首頁、健康檢查與搜尋。目標版本支援 native 公開入口時，恢復
    該版入口設定和封存，依[公開入口恢復步驟](#restore-native-public-entry)恢復 HTTPS
    並驗收搜尋及配額。
 
 #### 停機更新版本
 
-- 推論配方改變時，先用目標版本執行 `build-images`。從輸出的 `inference_slot`
-  確認這次是否要更換推論服務，再開始停機。
+- 網站仍在運作時，用目標版本完成 catalog 的準備與查詢權限，再準備映像並執行預檢。
 
   ```sh
   $cli build-images
+  $cli preflight-update
   ```
+
+  預檢持有產品與目標 catalog 操作鎖，核對新 slot 能否接手 GPU、封存映像和模型、
+  目標產品與 Compose 身分、目標 catalog 的即時唯讀查詢、可用 Docker 網段、
+  `retired/` 封存完整性及容量，以及可寫的產品與 Docker 儲存空間。
+  GPU 檢查只承認已封存的現役推論容器與 release 掛載證明，並觀察整台主機，包含其他
+  容器和程序。模型 volume 準備在持鎖時執行，唯讀探測用的 helper 移除後才取 GPU
+  快照。若回報 `product_model_volume_helper_cleanup_failed`，依收據確認該次探測
+  的 helper，移除並確認已不存在，再重新預檢。預檢將起訖時間與逐項結果寫入
+  `state_root` 的私有 `update-preflight.json`。收到固定拒絕碼時，保持現役和公開
+  入口運作，排除問題後重跑。空間門檻為產品狀態 128 MiB、Docker 512 MiB，
+  同一個檔案系統須同時容納兩者。
+
+  從 `build-images` 的 `inference_slot` 確認這次是否要更換推論服務。
 
   ```json
   {
@@ -594,11 +607,14 @@ origin 的封存、執行中的容器及網路須相符。已支援辦公室 mTL
   `stop-inference --inference OLD_INFERENCE_SLOT`，`OLD_INFERENCE_SLOT` 就是
   `to_stop` 的值。`to_stop` 是 `null` 時省略這一步。
 
-  `build-images` 成功後，只有啟用 native 公開入口時才需要先
+  預檢通過後，啟用 native 公開入口的站點先
   [停用公開入口並解除共用網路](#stop-native-public-entry)，再依序執行下列命令。
+  `stop-gateway --for-update` 只接受最近 30 分鐘內通過的收據，並核對現役指標、
+  目標設定、Compose 身分與候選。它持有同一把產品鎖與目標 catalog 鎖，複查 GPU、
+  網段及鎖的身分後才停止 gateway。預檢後修改目標時，重新執行預檢。
 
   ```sh
-  $cli stop-gateway
+  $cli stop-gateway --for-update
   $cli stop-release --release OLD_RELEASE_SLOT
   $cli stop-inference --inference OLD_INFERENCE_SLOT
   $cli start-inference
@@ -641,7 +657,7 @@ origin 的封存、執行中的容器及網路須相符。已支援辦公室 mTL
 - 新版本須能核對舊版本的 catalog 才能在它旁邊啟動。新版本改了 catalog 的產生來源
   時無法核對，`start-release` 在啟動任何服務之前回報
   `release_peer_catalog_unverified`；這時 `build-images` 之後改用上方的停機順序，
-  啟用 native 公開入口時先停用入口，再執行 `stop-gateway`。
+  先通過 `preflight-update`，再停用公開入口並執行 `stop-gateway --for-update`。
 - 新的 catalog slot 開好後，舊 slot 的 OpenSearch、Fess 與 embedding 容器繼續執行、
   占用記憶體；切換後兩個 catalog 同時執行到舊 slot 停止。`switch-gateway` 或
   `activate-gateway` 成功、舊版本已停止（切換後以 `--end-rollback` 結束回退期），
@@ -663,11 +679,13 @@ origin 的封存、執行中的容器及網路須相符。已支援辦公室 mTL
   `build-images`），並停止新版本的 release slot；推論配方不同時，`to_stop` 指出
   新版本的推論 slot。舊映像仍在時，`build-images` 只
   重新核對；略過它的話，舊版本的 `start-inference` 會看到新版本的映像紀錄而失敗。
-- 舊版本若還沒有停止命令，啟用 native 公開入口時先
-  [停用入口並解除共用網路](#stop-native-public-entry)，再用新版本執行 `stop-gateway`、
-  `stop-release` 與 `retire-receipts`，到舊版本從 `build-images` 開始執行；舊版本
-  不認得停止命令的收據。若目標版本也支援並設定了 native 公開入口，在 `activate-gateway`
-  之後[恢復入口與 HTTPS 並驗收](#restore-native-public-entry)。
+- 如果目標 checkout 早於預檢命令，在新版操作工具的預檢、`stop-gateway --for-update`
+  及啟動命令指定相同的 `--target-source`，停機時用 `--config` 傳現役設定，
+  啟動時傳目標設定。若目標版本使用 native 公開入口，在 `activate-gateway` 之後
+  [恢復入口與 HTTPS 並驗收](#restore-native-public-entry)。
+
+省略 `--for-update` 的 `stop-gateway` 會略過更新預檢，只在緊急下架或
+故障回復時使用。單獨的停止命令仍可用於拆除部分啟動的服務。
 
 停止命令只移除 Docker 標記為該 Compose 專案的容器與網路，並拒絕仍在使用中的
 目標：gateway 正在路由或已準備路由的 release、仍有 release 連線的推論服務，以及
@@ -697,6 +715,30 @@ $cli retire-images
 的 release 或推論服務。有中斷中的操作、切換紀錄未收尾，或建置中斷留下不完整的來源
 時，命令拒絕且不移動任何東西；錯誤碼見
 [產品 CLI 參考](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PRODUCT_LIFECYCLE.md#映像來源保留)。
+
+<a id="downtime-recovery"></a>
+
+#### 停機後的回復
+
+`start-inference` 和後續啟動仍會重驗主機。若預檢後才發生衝突，私有收據的
+`recovery` 會記錄失敗步驟、固定原因及回復順序。若原因為
+`update_recovery_gpu_ownership_blocked`，先由該負載的管理者處理違反 GPU
+擁有權政策的容器或程序。回復舊 slot 仍須通過相同的主機安全檢查。
+
+1. 依失敗步驟和私有收據確認現況。若目標 gateway 已部分啟動，使用
+   `stop-gateway` 下架該綁定。依序停止已建立的目標 release 和目標推論 slot，
+   保留仍可重用的舊推論、catalog、模型與 session 資料。
+2. 若已遷移模型 marker，先以原設定回復 marker。網站處於停機狀態時，
+   以支援預檢的工具執行
+   `restore-update-catalog`，重選預檢時封存的舊 catalog。這個指令只改寫啟動所用
+   的候選指標。若要恢復 NFS 推論，先停止已無 release 或候選使用的目標 volume
+   catalog。
+3. 在支援預檢的工具使用舊產品設定與 `--target-source`，依序執行 `build-images`、`start-inference`、
+   `start-release`、`prepare-gateway`、`activate-gateway`。先驗證 loopback
+   的首頁、健康檢查與搜尋，再恢復舊公開入口。
+
+快切在 `switch-preflight.json` 留存預檢結果。若快切已開啟切換日誌，從之前
+的 checkout 執行 `switch-gateway --abort` 回復。回復前同樣須處理阻擋的安全檢查。
 
 <a id="gateway-switch-interruption"></a>
 
@@ -1010,12 +1052,14 @@ HTTPS 回應後恢復轉送。
 
    在新 checkout 的產品設定中，以 `native_public_entry` 指向
    同一份入口設定。保留原 checkout 與純私有產品設定供回退。先用新設定建置
-   映像，並依「停機順序」核對推論是否需要更換。
+   映像，並依「停機順序」核對推論是否需要更換。以現役設定執行 `preflight-update`，
+   加上 `--target-config` 指定新設定並確認通過。
 2. 停用既有的外層 HTTPS 轉送。若舊同主機入口仍在跑，先依
    [退場舊同主機入口](#retire-legacy-public-entry)移除其容器及解除網路連線。
-   在維護時段用原 checkout 和設定執行 `stop-gateway`，再執行
-   `stop-release --release OLD_RELEASE_SLOT`。若仍有待命 release，先結束
-   該版本的回退期。保留共用 session Redis、catalog 和模型。
+   在維護時段用支援預檢的工具與現役設定執行 `stop-gateway --for-update`，
+   傳入預檢使用的目標選項，
+   再執行 `stop-release --release OLD_RELEASE_SLOT`。逐一停掉預檢中確認的 release。
+   需要更換推論時依停機順序停止舊 slot。保留共用 session Redis、catalog 和模型。
 3. 用新 checkout 和產品設定依序執行 `start-inference`、`start-release`、
    `prepare-gateway`、`activate-gateway`。私有 loopback 驗證通過後，
    先執行下列命令準備公眾入口。
@@ -1042,8 +1086,9 @@ HTTPS 回應後恢復轉送。
 
 用原 CA 對一個新目錄重做 `issue-native`。若 CA 本身要輪替，先在新目錄執行
 `create-ca`。保留使用中的憑證目錄供回退，每個世代使用不同目錄。
-在維護時段先[停用入口並解除共用網路](#stop-native-public-entry)，再執行
-`stop-gateway`。以新設定和憑證路徑準備 gateway 與公眾入口。依
+以新設定和憑證路徑準備目標，通過 `preflight-update` 後，再於維護時段
+[停用入口並解除共用網路](#stop-native-public-entry)，執行 `stop-gateway --for-update`。
+依
 [保留狀態流程](#retire-legacy-public-entry)保留 Redis 及 Anubis 資料。依
 [首次啟用順序](#first-native-public-entry)啟動 gateway、啟用入口、恢復 HTTPS 並驗證。
 若同時輪替 `edge_secret_file`，每個要服務或可回退的 BFF 都須以新金鑰啟動。
@@ -1082,8 +1127,10 @@ python3 scripts/depositarai.py up-public-entry --entry-config "$entry_config" --
 
 ### 回退到純私有版本
 
-先[停用入口並解除共用網路](#stop-native-public-entry)。接著用現役 checkout 和設定
-執行 `stop-gateway` 及 `stop-release`，按停機順序用舊 checkout 與純私有設定啟動。
+先以純私有設定建置並預檢目標。通過後
+[停用入口並解除共用網路](#stop-native-public-entry)，以現役設定執行
+`stop-gateway --for-update`（使用預檢的目標選項）及 `stop-release`，
+按停機順序用舊 checkout 與純私有設定啟動。
 外層 HTTPS 轉送維持停用，依下節驗證私有 loopback。
 
 <a id="verify-private-loopback"></a>
@@ -1543,7 +1590,21 @@ schema 2 origin，保留現役反向入口與服務的操作 checkout。使用
 完整的 `public-entry/` 封存、入口金鑰、native TLS 及舊外層 HTTPS 轉送設定，
 並以現役設定的 `status` 記下要停止的 release 與推論 slot。
 
-1. 在 VM 沿用部署時的 checkout、環境變數與 VM 世代。直連模式執行
+1. 將 `old_source`、`old_product_config` 和 `old_entry_config` 設為導入前的
+   clean checkout、產品設定和入口設定的絕對路徑。舊產品設定指向 `old_entry_config`，
+   沿用原信任代理設定、金鑰與 native TLS。若兩版使用同一入口設定檔路徑，先從封存另備
+   一份舊入口設定供回退目標使用。保持現役入口運作，在現役 checkout 執行以下命令。
+
+   ```sh
+   (
+     set -e
+     cd "$old_source"
+     python3 scripts/depositarai.py --config "$old_product_config" build-images
+   ) &&
+   python3 scripts/depositarai.py --config "$product_config" preflight-update --target-source "$old_source" --target-config "$old_product_config"
+   ```
+
+   預檢通過後，在 VM 沿用部署時的 checkout、環境變數與 VM 世代。直連模式執行
    `docker compose -f deploy/edge-tls/vm.compose.json stop edge`。反向模式執行
    `docker compose -f deploy/edge-tls/vm.compose.json -f deploy/edge-tls/vm.ssh-reverse.compose.yaml stop edge`，
    再在主機執行 `systemctl --user disable --now depositar-edge-tls-reverse.service`。
@@ -1552,13 +1613,11 @@ schema 2 origin，保留現役反向入口與服務的操作 checkout。使用
    接著依[入口 Compose 下架命令](#stop-native-public-entry)停止現役入口 Compose，
    確認容器已移除且共用網路已解除連線。保留新版入口目錄和設定供再次導入。
 3. 用現役 checkout 與產品設定依[停機順序](#release-downtime-sequence)執行
-   `stop-gateway`，再用 `stop-release` 停止新版與仍在執行的待命 release。
+   `stop-gateway --for-update`（使用步驟一的目標選項），再用 `stop-release`
+   停止新版與仍在執行的待命 release。
    `stop-gateway` 會封存 `active.json` 與原待命綁定。若兩版無法共用推論服務，
    等連線的 release 都停止後再停止現役推論 slot。保留 catalog、模型及 session Redis。
-4. 將 `old_source`、`old_product_config` 和 `old_entry_config` 分別設為導入前的
-   clean checkout、產品設定和入口設定的絕對路徑。舊產品設定的 `native_public_entry`
-   須指向 `old_entry_config`，沿用原信任代理設定、金鑰與 native TLS。若兩版共用入口
-   設定檔路徑，此時先將舊設定檔恢復到原路徑。用舊版執行
+4. 用舊版與步驟一的產品設定執行
    [停機順序的啟動步驟](#release-downtime-sequence)。
 
    ```sh
@@ -1568,7 +1627,6 @@ schema 2 origin，保留現役反向入口與服務的操作 checkout。使用
      rollback_cli() {
        python3 scripts/depositarai.py --config "$old_product_config" "$@"
      }
-     rollback_cli build-images
      rollback_cli start-inference
      rollback_cli start-release
      rollback_cli prepare-gateway

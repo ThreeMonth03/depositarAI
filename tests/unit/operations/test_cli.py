@@ -57,6 +57,50 @@ class CLIStartupTests(unittest.TestCase):
             ["search", "search.operations", "search.operations.cli"], report
         )
 
+    def test_planned_gateway_stop_uses_the_preview_target(self):
+        from unittest.mock import patch
+        from search.operations import cli, config, lifecycle
+
+        source = Path("/fixture/target")
+        args = [
+            "--config",
+            "/fixture/current.json",
+            "preflight-update",
+            "--target-config",
+            "/fixture/target.json",
+            "--target-source",
+            str(source),
+        ]
+        incumbent, target = object(), object()
+        with (
+            patch.object(
+                config,
+                "load_config",
+                side_effect=[
+                    incumbent,
+                    target,
+                    incumbent,
+                    target,
+                ],
+            ),
+            patch.object(lifecycle, "preflight_update") as check,
+            patch.object(lifecycle, "stop_gateway") as stop,
+        ):
+            cli._runtime_report(cli.parser().parse_args(args))
+            args[2] = "stop-gateway"
+            cli._runtime_report(
+                cli.parser().parse_args([*args, "--for-update"])
+            )
+        check.assert_called_once_with(
+            incumbent, target_config=target, repo_root=source
+        )
+        stop.assert_called_once_with(
+            incumbent,
+            for_update=True,
+            target_config=target,
+            target_source=source,
+        )
+
     def test_native_help_and_argument_errors_load_only_the_cli_owner(self):
         for arguments, expected_code in (
             (["--help"], 0),

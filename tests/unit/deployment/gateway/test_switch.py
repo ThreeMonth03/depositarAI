@@ -197,6 +197,9 @@ class GatewaySwitchTests(unittest.TestCase):
             revision=BASELINE if old_target else None,
         )
         root = self.config.state_root
+        self.check_bridges = mock.patch.object(
+            switch.network_pool, "preflight_retained"
+        ).start()
         # B's preparation becomes the standby binding beside routed A.
         os.rename(root / "gateway", root / "gateway-standby")
         self.prepared["binding"] = bindings.STANDBY
@@ -428,7 +431,8 @@ class GatewaySwitchTests(unittest.TestCase):
 
     def command(self, arguments, **kwargs):
         if arguments[0] == "info":
-            return b'"linux"'
+            fields = {"{{json .DockerRootDir}}": str(self.root)}
+            return json.dumps(fields.get(arguments[-1], "linux")).encode()
         if (
             arguments[0] == "ps"
             and "label=com.docker.compose.service=public-entry" in arguments
@@ -916,6 +920,34 @@ class GatewaySwitchTests(unittest.TestCase):
         self.assertEqual("preflight", report["failed_step"])
         self.assertEqual("compose_config", report["failed_check"])
         self.assertNotIn(bindings.JOURNAL, self.names())
+
+    def test_low_disk_blocks_switch_before_writing_the_journal(self):
+        with mock.patch.object(switch.cutover, "MIN_DOCKER_BYTES", 2**63):
+            self.assert_cli_check(
+                "gateway_switch_disk_capacity_unverified",
+                "preflight",
+                "disk_capacity",
+            )
+        self.assertNotIn(bindings.JOURNAL, self.names())
+        self.assertEqual("routed", self.gateway)
+        receipt = json.loads(
+            (
+                self.config.state_root / switch.cutover.SWITCH_RECEIPT
+            ).read_text()
+        )
+        self.assertEqual("blocked", receipt["checks"]["disk"]["status"])
+
+    def test_conflicting_route_blocks_switch_before_writing_the_journal(self):
+        self.check_bridges.side_effect = switch.network_pool.NetworkPoolError(
+            "network_subnet_conflict"
+        )
+        self.assert_cli_check(
+            "network_subnet_conflict",
+            "preflight",
+            "retained_networks",
+        )
+        self.assertNotIn(bindings.JOURNAL, self.names())
+        self.assertEqual("routed", self.gateway)
 
     def names(self, *parts):
         return sorted(os.listdir(self.config.state_root.joinpath(*parts)))

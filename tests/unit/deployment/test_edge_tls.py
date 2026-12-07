@@ -705,10 +705,19 @@ class EdgeOriginTests(unittest.TestCase):
         rollback = handbook.split(anchor, 1)[1]
         rollback = rollback.split("\n## ", 1)[0]
         self.assertNotIn("switch-gateway", rollback)
+        stages = (
+            "build-images",
+            "preflight-update --target-source",
+            "stop edge",
+            "stop-origin",
+            "stop-gateway --for-update",
+            "rollback_cli start-inference",
+        )
+        offsets = [rollback.index(stage) for stage in stages]
+        self.assertEqual(sorted(offsets), offsets)
         startup = re.findall(r"^ +rollback_cli ([a-z-]+)$", rollback, re.M)
         self.assertEqual(
             [
-                "build-images",
                 "start-inference",
                 "start-release",
                 "prepare-gateway",

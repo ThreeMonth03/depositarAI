@@ -488,8 +488,8 @@ def _gateway_image(docker, source_plan, proof, revision):
     return image
 
 
-def verify_public_target(runtime, release_compose, gateway, built):
-    """Check the target and running APISIX before routing changes."""
+def verify_public_images(images, release_compose, gateway, built):
+    """Check the target images against the native public binding."""
     profile = release_compose["x-depositar-plan"].get("native_public")
     service = gateway["services"][gateway_runtime.ROLE]
     _require(
@@ -498,7 +498,7 @@ def verify_public_target(runtime, release_compose, gateway, built):
     )
     if profile is not None:
         web = release_compose["services"]["web"]
-        image = runtime.images["web"]["Config"]
+        image = images["web"]["Config"]
         _require(
             image.get("Labels", {}).get(composition.NATIVE_PUBLIC_LABEL)
             == composition.NATIVE_PUBLIC_VERSION
@@ -506,6 +506,14 @@ def verify_public_target(runtime, release_compose, gateway, built):
             == profile["origin"],
             "public_contract_changed",
         )
+    return profile
+
+
+def verify_public_target(runtime, release_compose, gateway, built):
+    """Check the target and running APISIX before routing changes."""
+    profile = verify_public_images(
+        runtime.images, release_compose, gateway, built
+    )
     try:
         return preflight.compatible_running_entry(runtime.docker.call, profile)
     except preflight.PublicEntryPreflightError:
@@ -648,7 +656,15 @@ def _start_gateway(
 
 
 def _read_authorities(
-    config, store, context, repo, revision, source_runner, *, own_images=False
+    config,
+    store,
+    context,
+    repo,
+    revision,
+    source_runner,
+    *,
+    own_images=False,
+    credential_config=None,
 ):
     """Every authority an activation or a switch holds for its whole run.
 
@@ -656,7 +672,9 @@ def _read_authorities(
     candidate, for a switch back to the previous release.
     """
     catalog = query.read_authority(context)
-    key = credentials.read_api_key_authority(config, store)
+    key = credentials.read_api_key_authority(
+        credential_config or config, store
+    )
     source_plan = source_bundle.committed_source_plan(
         repo, revision, runner=source_runner
     )

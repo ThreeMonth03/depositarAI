@@ -256,6 +256,7 @@ _CATALOG_RUNTIME_CODES = frozenset(
         "catalog_query_orphan_evidence",
         "catalog_query_peer_changed",
         "catalog_query_permissions_or_projection_changed",
+        "catalog_query_read_probe_failed",
         "catalog_query_receipt_changed",
         "catalog_query_recovery_required",
         "catalog_query_report_invalid",
@@ -599,6 +600,12 @@ def _network_pool_error_policy(_owner):
     return network_pool.NetworkPoolError, network_pool.ERROR_CODES
 
 
+def _cutover_error_policy(_owner):
+    from search.operations.deployment import cutover
+
+    return cutover.CutoverError, cutover.ERROR_CODES
+
+
 # The literal registry is authority for both owners and commands. Resolvers use
 # static imports; an exception's metadata can never select another module.
 _ERROR_POLICIES = {
@@ -652,6 +659,17 @@ _ERROR_POLICIES = {
         _network_pool_error_policy,
     ),
     "search.operations.deployment.teardown": (None, _teardown_error_policy),
+    "search.operations.deployment.cutover": (
+        frozenset(
+            {
+                "preflight-update",
+                "stop-gateway",
+                "refresh-catalog",
+                "restore-update-catalog",
+            }
+        ),
+        _cutover_error_policy,
+    ),
     "search.operations.deployment.catalog_stop": (
         frozenset({"stop-catalog", "refresh-catalog"}),
         _teardown_error_policy,
@@ -800,6 +818,15 @@ def _activation_outcome(error, command):
             "switch-gateway",
             "up-private",
             "refresh-catalog",
+            "stop-gateway",
+            "stop-release",
+            "stop-inference",
+            "stop-catalog",
+            "start-inference",
+            "start-release",
+            "prepare-gateway",
+            "migrate-model-state",
+            "restore-update-catalog",
         }
         or type(error).__module__ != "search.operations.state"
     ):
@@ -1047,34 +1074,13 @@ def parser():
             "rotate its bytes"
         ),
     )
-    commands.add_parser(
-        "start-inference",
-        help=(
-            "start/reverify three private GPU services; no website or "
-            "warmup claim"
-        ),
-    )
-    commands.add_parser(
-        "start-release",
-        help=(
-            "start/reverify three private CPU website services; no "
-            "ports or gateway"
-        ),
-    )
-    commands.add_parser(
-        "prepare-gateway",
-        help=(
-            "reverify completed CPU release and stage a route "
-            "candidate; no activation"
-        ),
-    )
-    commands.add_parser(
-        "activate-gateway",
-        help=(
-            "first gateway activation after completed preparation; "
-            "partial state requires recovery"
-        ),
-    )
+    for name, help_text in (
+        ("start-inference", "start/reverify private GPU inference services"),
+        ("start-release", "start/reverify the private website release"),
+        ("prepare-gateway", "verify the release and stage a gateway route"),
+        ("activate-gateway", "activate a prepared gateway route"),
+    ):
+        _target_source_option(commands.add_parser(name, help=help_text))
     switch = commands.add_parser(
         "switch-gateway",
         help=(
@@ -1117,12 +1123,27 @@ def parser():
             "the session store during a maintenance outage"
         ),
     )
+    update_preflight = commands.add_parser(
+        "preflight-update",
+        help="check a staged downtime update while the incumbent still serves",
+    )
+    _update_target_options(update_preflight)
     commands.add_parser(
+        "restore-update-catalog",
+        help="reselect the prior sealed catalog during downtime recovery",
+    )
+    stop_gateway = commands.add_parser(
         "stop-gateway",
         help=(
-            "take the site offline: remove the gateway and retire its "
-            "state, active pointer and any interrupted switch"
+            "remove and retire the gateway; without --for-update this "
+            "is an emergency stop that bypasses preflight"
         ),
+    )
+    _update_target_options(stop_gateway)
+    stop_gateway.add_argument(
+        "--for-update",
+        action="store_true",
+        help="require and consume a current downtime preflight receipt",
     )
     stop = commands.add_parser(
         "stop-release",
@@ -1229,6 +1250,7 @@ def parser():
         help=("build sealed private images or verify loaded package images"),
     )
     _package_admission_options(build_images)
+    _update_staging_options(build_images)
     commands.add_parser(
         "build-catalog-images",
         help=(
@@ -1255,13 +1277,14 @@ def parser():
             "incomplete"
         ),
     )
-    commands.add_parser(
+    prepare_query = commands.add_parser(
         "prepare-query",
         help=(
             "provision query-only identities for complete private "
             "vectors; no website"
         ),
     )
+    _update_staging_options(prepare_query)
     prepare = commands.add_parser(
         "prepare-index", help="prepare an isolated CPU catalog; no activation"
     )
@@ -1303,6 +1326,7 @@ def parser():
         "build-vectors",
         help="bounded CPU vector passes with clean checkpoints; no activation",
     )
+    _update_staging_options(vectors)
     vectors.add_argument("--max-passes", type=int, default=16)
     vectors.add_argument("--wall-seconds", type=int, default=7200)
     vectors.add_argument("--expected-inputs-sha256")
@@ -1331,6 +1355,8 @@ def parser():
                 "the command."
             ),
         )
+        if command == "stage-catalog":
+            _update_staging_options(stage)
         stage.add_argument(
             "--snapshot",
             type=Path,
@@ -1347,6 +1373,46 @@ def parser():
             help="original catalog revision from a compatible product package",
         )
     return result
+
+
+def _target_source_option(parser):
+    parser.add_argument(
+        "--target-source",
+        type=Path,
+        default=ROOT,
+        help="clean checkout for the target release",
+    )
+
+
+def _update_target_options(parser):
+    _target_source_option(parser)
+    parser.add_argument(
+        "--target-config",
+        type=Path,
+        help="target configuration when it differs from --config",
+    )
+
+
+def _update_staging_options(parser):
+    _target_source_option(parser)
+    parser.add_argument(
+        "--current-config",
+        type=Path,
+        help="admit the incumbent marker for model migration",
+    )
+
+
+def _staging_options(options):
+    from search.operations.config import load_config
+
+    current = getattr(options, "current_config", None)
+    repo = getattr(options, "target_source", ROOT)
+    fields = {} if repo == ROOT else {"repo_root": repo}
+    if current is not None:
+        fields["current_config"] = load_config(
+            current, repo_root=ROOT, inspect_models=False
+        )
+    return fields
 
 
 def _prebuilt_receipt(path):
@@ -1433,6 +1499,7 @@ def _stage_report(lifecycle, config, options):
         max_passes=options.max_passes,
         wall_seconds=options.wall_seconds,
         **_selected_profiles(options),
+        **_staging_options(options),
         **(
             {}
             if options.catalog_revision is None
@@ -1480,12 +1547,15 @@ def _runtime_report(options):
 
     if options.command in _CATALOG_REPORTS:
         return _CATALOG_REPORTS[options.command](lifecycle, config, options)
+    elif options.command in {"preflight-update", "stop-gateway"}:
+        return _update_report(lifecycle, config, options)
     elif options.command == "build-vectors":
         return lifecycle.build_vectors(
             config,
             max_passes=options.max_passes,
             wall_seconds=options.wall_seconds,
             expected_inputs_sha256=options.expected_inputs_sha256,
+            **_staging_options(options),
         )
     elif (
         options.command == "start-index"
@@ -1518,7 +1588,7 @@ def _runtime_report(options):
             config, **{keyword: getattr(options, option)}
         )
     actions = {
-        "stop-gateway": lifecycle.stop_gateway,
+        "restore-update-catalog": lifecycle.restore_update_catalog,
         "retire-receipts": lifecycle.retire_receipts,
         "retire-images": lifecycle.retire_images,
         "check-visibility": lifecycle.check_visibility,
@@ -1537,7 +1607,36 @@ def _runtime_report(options):
         "reconcile-index": lifecycle.reconcile_index,
         "vector-inputs": lifecycle.vector_inputs,
     }
-    return actions.get(options.command, lifecycle.status)(config)
+    return actions.get(options.command, lifecycle.status)(
+        config, **_staging_options(options)
+    )
+
+
+def _update_report(lifecycle, config, options):
+    from search.operations.config import load_config
+
+    target = options.target_config
+    target_config = (
+        None
+        if target is None
+        else load_config(
+            target, repo_root=options.target_source, inspect_models=False
+        )
+    )
+    if options.command == "preflight-update":
+        return lifecycle.preflight_update(
+            config,
+            target_config=target_config,
+            repo_root=options.target_source,
+        )
+    if options.for_update:
+        return lifecycle.stop_gateway(
+            config,
+            for_update=True,
+            target_config=target_config,
+            target_source=options.target_source,
+        )
+    return lifecycle.stop_gateway(config)
 
 
 def _load_runtime_config(product_config, options):
@@ -1549,11 +1648,18 @@ def _load_runtime_config(product_config, options):
 
         with check(SwitchCheck.CONFIGURATION):
             return product_config.load_config(options.config, repo_root=ROOT)
-    if options.command.startswith("stop-"):
+    if options.command.startswith("stop-") or options.command in {
+        "preflight-update",
+        "restore-update-catalog",
+    }:
         return product_config.load_config(
-            options.config, repo_root=ROOT, inspect_models=False
+            options.config,
+            repo_root=getattr(options, "target_source", ROOT),
+            inspect_models=False,
         )
-    return product_config.load_config(options.config, repo_root=ROOT)
+    return product_config.load_config(
+        options.config, repo_root=getattr(options, "target_source", ROOT)
+    )
 
 
 def _model_report(options):
@@ -1768,6 +1874,7 @@ def _validate_admission_options(arguments, options):
 def _validate_options(arguments, options):
     if options.command in {"doctor", "build-images"}:
         _validate_admission_options(arguments, options)
+    _validate_update_options(arguments, options)
     if options.command in PUBLIC_COMMANDS - {
         "rollback-public-entry",
         "public-entry-mode",
@@ -1790,6 +1897,17 @@ def _validate_options(arguments, options):
         and options.profile_set is None
     ):
         arguments.error("--profile-baseline-bundle requires --profile-set")
+
+
+def _validate_update_options(arguments, options):
+    if options.command == "stop-gateway" and not options.for_update:
+        if options.target_config is not None or options.target_source != ROOT:
+            arguments.error("stop-gateway target options require --for-update")
+    if _admission_mode(options) and (
+        getattr(options, "current_config", None) is not None
+        or getattr(options, "target_source", ROOT) != ROOT
+    ):
+        arguments.error("staging options require a product configuration")
 
 
 def _validate_public_entry_options(arguments, options):

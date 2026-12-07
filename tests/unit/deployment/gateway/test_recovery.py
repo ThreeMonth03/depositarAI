@@ -257,7 +257,8 @@ class SwitchRecoveryTests(unittest.TestCase):
 
     def command(self, arguments, **kwargs):
         if arguments[0] == "info":
-            return b'"linux"'
+            fields = {"{{json .DockerRootDir}}": str(self.root)}
+            return json.dumps(fields.get(arguments[-1], "linux")).encode()
         if arguments[:2] == ["network", "inspect"]:
             return json.dumps(
                 [

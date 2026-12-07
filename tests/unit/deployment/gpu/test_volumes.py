@@ -102,6 +102,34 @@ class LocalVolumeOwnershipTests(unittest.TestCase):
         ):
             self.validate([row], (proof,))
 
+    def test_only_the_verified_catalog_id_can_mount_the_target_volume(self):
+        name = model_volume_name(ModelDigests(*(["0" * 64] * 3)))
+        row = volume_container(local_volume_proof(name))
+        row["Mounts"][0].update(Destination="/models", RW=False)
+        row["HostConfig"].update(
+            MountSpecsCount=1,
+            VolumeMounts=[
+                {
+                    "Source": name,
+                    "Target": "/models",
+                    "ReadOnly": True,
+                    "NoCopy": True,
+                    "Subpath": "cache/models/embedding",
+                    "DriverConfigPresent": False,
+                }
+            ],
+        )
+        for source, expected in (
+            (row["Id"], "gpu_ownership_verified"),
+            ("9" * 64, "gpu_ownership_mount_inventory_mismatch"),
+        ):
+            with self.subTest(source=source):
+                runner = LocalVolumeRunner([row])
+                report = gpu_collect.run_gpu_ownership(
+                    CONFIG, runner=runner, target_catalog_model=(source, name)
+                )
+                self.assertEqual(expected, report["code"])
+
     def test_invalid_volume_metadata_and_aliases_are_rejected(self):
         class Nonliteral(str):
             pass

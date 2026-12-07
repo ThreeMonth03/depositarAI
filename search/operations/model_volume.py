@@ -1,6 +1,7 @@
 """Publish and admit local, content-addressed Docker model volumes."""
 
 from contextlib import contextmanager
+from contextvars import ContextVar
 import errno
 import fcntl
 import hashlib
@@ -34,10 +35,27 @@ LABEL = "org.depositar.models.digest"
 STAGE_LABEL = "org.depositar.models.staging"
 DOCKER = ("docker", "--host", "unix:///var/run/docker.sock")
 COMMAND_FAILED = "product_model_volume_helper_failed"
+CLEANUP_FAILED = "product_model_volume_helper_cleanup_failed"
+CLEANUP_STEPS = (
+    "identify_the_leftover_model_helper_for_this_attempt",
+    "remove_only_that_helper_and_verify_it_is_absent",
+    "rerun_preflight_before_stopping_services",
+)
 METADATA_INVALID = "product_model_volume_metadata_invalid"
 SPACE_RESERVE_BYTES = 1024**3
 SYNC_LOCK_ROOT = Path("/tmp")
 WORKER_ERROR_CODES = integrity.ERROR_CODES | model_cache.ERROR_CODES
+_PROBE_DEADLINE = ContextVar("model_volume_probe_deadline", default=None)
+
+
+@contextmanager
+def probe_deadline(deadline):
+    """Bound nested volume probes during preparation."""
+    token = _PROBE_DEADLINE.set(deadline)
+    try:
+        yield
+    finally:
+        _PROBE_DEADLINE.reset(token)
 
 
 def _call(args, deadline):
@@ -184,18 +202,29 @@ def _helper(mounts, args, deadline):
         # Killing the attached CLI does not stop the daemon's process.
         # The random name belongs only to this invocation, including a
         # timed-out create. Forced removal sends SIGKILL before removing it.
-        try:
-            if created or timed_out:
-                _remove_helper(name, created and not timed_out)
-        except integrity.ModelIntegrityError:
-            if not timed_out:
-                raise
+        if created or timed_out:
+            _remove_helper(name)
 
 
-def _remove_helper(name, required):
-    result = _call(["container", "rm", "--force", name], time.monotonic() + 10)
-    if required and result.returncode:
-        raise integrity.ModelIntegrityError(COMMAND_FAILED)
+def _remove_helper(name):
+    deadline = time.monotonic() + 10
+    try:
+        result = _call(["container", "rm", "--force", name], deadline)
+        if not result.returncode:
+            return
+        # A timed-out create may never have reached the daemon. Distinguish
+        # proven absence from an unavailable daemon or failed removal.
+        listing = _call(
+            ["container", "ls", "-aq", "--filter", f"name=^/{name}$"],
+            deadline,
+        )
+        if listing.returncode == 0 and not listing.stdout.strip():
+            return
+    except integrity.ModelIntegrityError:
+        pass
+    error = integrity.ModelIntegrityError(CLEANUP_FAILED)
+    error.helper_name = name
+    raise error from None
 
 
 def _deadline():
@@ -279,6 +308,9 @@ def probe(
     if name != model_volume_name(digests):
         raise integrity.ModelIntegrityError(METADATA_INVALID)
     deadline = _deadline() if deadline is None else deadline
+    cap = _PROBE_DEADLINE.get()
+    if cap is not None:
+        deadline = min(deadline, cap)
     before = _inspect(name, deadline)
     mounts = [_volume(name, "/tmp", readonly=True)]
     if destination is not None:

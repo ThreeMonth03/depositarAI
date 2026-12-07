@@ -64,6 +64,7 @@ OUTAGE_STEPS = (
     "stage-catalog",
     "prepare-query",
     "build-images",
+    "cutover-preflight",
     "stop-gateway",
     "stop-release",
     "stop-inference",
@@ -183,6 +184,7 @@ class RefreshTests(unittest.TestCase):
             ("_stage_synced_locked", self.stage),
             ("_prepare_query_locked", self.fake("prepare-query")),
             ("_build_images_locked", self.fake("build-images")),
+            ("_preflight_update_locked", self.cutover_preflight),
             ("_stop_locked", self.stop),
             ("_start_inference_locked", self.fake("start-inference")),
             ("_start_release_locked", self.fake("start-release")),
@@ -324,6 +326,16 @@ class RefreshTests(unittest.TestCase):
         report = self.step(store, "stage-catalog")
         return {**report, "status": self.vector_status}
 
+    def cutover_preflight(
+        self, _config, store, _target, _stack, runtime, **_options
+    ):
+        self.assert_locked(store)
+        self.preflight_deadline = runtime.deadline
+        self.events.append("cutover-preflight")
+        if self.failing == "cutover-preflight":
+            raise StepFailure("private detail")
+        return {"status": "passed"}, lambda **_: None
+
     def stop(self, _config, store, _revision, name, _action, _root, **options):
         if name == "stop-release":
             self.assertEqual(self.release_slot, options["slot"])
@@ -335,6 +347,7 @@ class RefreshTests(unittest.TestCase):
         if name == "stop-inference":
             self.assertEqual(self.to_stop, options["slot"])
             return self.step(store, name)
+        self.assertTrue(options["for_update"])
         report = self.step(store, name, {"active_changed": True})
         os.unlink("active.json", dir_fd=store.fd)
         return {**report, "active_changed": True}
@@ -570,6 +583,52 @@ class RefreshTests(unittest.TestCase):
                 self.assertNotIn("outage_started_at", report)
                 self.assertEqual(report, self.record(refresh.SUMMARY))
 
+    def test_outage_preflight_consumes_time_and_refresh_pauses_before_stop(
+        self,
+    ):
+        self.inference_changed = True
+        self.to_stop = INFERENCE
+        elapsed = 99_000 * 10**9
+        with (
+            patch.object(lifecycle.time, "monotonic", return_value=99_000),
+            patch.object(
+                refresh,
+                "monotonic_ns",
+                side_effect=[elapsed, elapsed, elapsed + 1_000 * 10**9],
+            ),
+        ):
+            report = self.refresh(
+                self.changed_rows(),
+                allow_inference_outage=True,
+                deadline_seconds=11_000,
+            )
+        self.assertEqual(100_800, self.preflight_deadline)
+        self.assertEqual("paused", report["status"])
+        self.assertEqual("refresh_cutover_deadline", report["reason"])
+        self.assertEqual(list(OUTAGE_STEPS[:4]), self.events)
+        self.assertEqual(self.pointer, self.record("active.json"))
+        self.assertNotIn("outage_started_at", report)
+
+    def test_short_remaining_budget_caps_preflight_transport(self):
+        self.inference_changed = True
+        self.to_stop = INFERENCE
+        with (
+            patch.object(lifecycle.time, "monotonic", return_value=10_000),
+            patch.object(
+                refresh,
+                "monotonic_ns",
+                side_effect=[0, 0, 10_000 * 10**9],
+            ),
+        ):
+            report = self.refresh(
+                self.changed_rows(),
+                allow_inference_outage=True,
+                deadline_seconds=11_000,
+            )
+        self.assertEqual(11_000, self.preflight_deadline)
+        self.assertEqual("paused", report["status"])
+        self.assertEqual(self.pointer, self.record("active.json"))
+
     def test_cutover_proceeds_with_enough_time_left(self):
         now = time.monotonic_ns()
         with patch.object(
@@ -587,6 +646,7 @@ class RefreshTests(unittest.TestCase):
             "stage-catalog": False,
             "prepare-query": False,
             "build-images": False,
+            "cutover-preflight": False,
             "stop-gateway": None,
             "activate-gateway": None,
             "stop-catalog": False,
@@ -643,12 +703,17 @@ class RefreshTests(unittest.TestCase):
             self.assertNotEqual(self.pointer, active)
         else:
             self.assertIsNone(active)
-        # The failed receipt pauses later runs until a person
-        # resolves it; the summary keeps the failure.
+        # The summary keeps the failure while later runs pause.
+        if name == "cutover-preflight":
+            status = lifecycle.status(self.config)
+            self.assertEqual("active_recorded", status["status"])
+            self.assertEqual(name, status["warnings"][0]["failed_step"])
         self.events = []
         report = self.refresh(self.changed_rows())
         self.assertEqual(
-            ("paused", "refresh_recovery_required"),
+            ("paused", "refresh_candidate_pending")
+            if name == "cutover-preflight"
+            else ("paused", "refresh_recovery_required"),
             (report["status"], report["reason"]),
         )
         self.assertEqual([], self.events)
@@ -1105,6 +1170,32 @@ class RefreshTests(unittest.TestCase):
         self.assertEqual(
             "active_recorded", lifecycle.status(self.config)["status"]
         )
+
+    def test_timeout_on_first_source_read_retries_and_refreshes(self):
+        fetch_page = fetcher(self.changed_rows())
+
+        def read(*args):
+            if fetch.call_count == 1:
+                raise TimeoutError()
+            return fetch_page(*args)
+
+        fetch = Mock(side_effect=read)
+        with patch.object(time, "sleep") as sleep:
+            report = lifecycle.refresh_catalog(self.config, fetch=fetch)
+        self.assertEqual("refreshed", report["status"])
+        self.assertEqual(list(STEPS), self.events)
+        self.assertEqual(1, report["steps"][1]["retry_count"])
+        self.assertEqual(
+            [None, None], [call.args[0] for call in fetch.call_args_list[:2]]
+        )
+        sleep.assert_called_once()
+        with locked_state(self.config) as store:
+            self.assertTrue(
+                all(
+                    row["status"] == "staged"
+                    for row in operation_receipts(store)
+                )
+            )
 
     def test_a_busy_lock_skips_the_run_without_reading_or_writing(self):
         before = self.receipts()

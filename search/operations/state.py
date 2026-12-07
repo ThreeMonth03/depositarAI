@@ -122,6 +122,10 @@ class StateStore:
     def _check_directory(self):
         private_io.verify_directory(self.fd, self.root)
 
+    def verify_lock(self):
+        self._check_directory()
+        _verify_operation_lock(self.fd, self._lock_fd)
+
     @staticmethod
     def _name(name):
         if (
@@ -461,6 +465,14 @@ def _resume_prepare_query(store, name, revision):
     close_interrupted(store, receipt, value)
 
 
+def _verify_operation_lock(root_fd, lock_fd):
+    info = os.fstat(lock_fd)
+    _owned_file(info)
+    named = os.stat("operations.lock", dir_fd=root_fd, follow_symlinks=False)
+    if private_io.identity(info) != private_io.identity(named):
+        raise ValueError("product_state_lock_changed")
+
+
 @contextmanager
 def _locked_store(root, *, create):
     root_fd = private_io.open_directory(root, create=create)
@@ -484,17 +496,15 @@ def _locked_store(root, *, create):
             fd = lock_fd
             os.fsync(root_fd)
         lock_fd = fd
-        before = os.fstat(fd)
-        _owned_file(before)
+        _owned_file(os.fstat(fd))
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             raise ProductStateError(OPERATION_BUSY) from None
-        if private_io.identity(before) != private_io.identity(
-            os.stat("operations.lock", dir_fd=root_fd, follow_symlinks=False)
-        ):
-            raise ValueError("product_state_lock_changed")
-        yield StateStore(root, root_fd)
+        _verify_operation_lock(root_fd, fd)
+        store = StateStore(root, root_fd)
+        store._lock_fd = fd
+        yield store
     finally:
         if lock_fd is not None:
             os.close(lock_fd)
@@ -502,12 +512,26 @@ def _locked_store(root, *, create):
 
 
 @contextmanager
-def locked_state(config: ProductConfig, *, create=False, inspect_models=True):
+def locked_state(
+    config: ProductConfig,
+    *,
+    create=False,
+    inspect_models=True,
+    cutover_step=None,
+):
     """Reject incompatible state, altered models and concurrent operations."""
     with _locked_store(config.state_root, create=create) as store:
-        _admit_marker(
-            store, config, create=create, inspect_models=inspect_models
-        )
+        if cutover_step is None:
+            _admit_marker(
+                store, config, create=create, inspect_models=inspect_models
+            )
+        else:
+            from search.operations.deployment import cutover
+
+            with cutover.track_step(store, cutover_step, completes=False):
+                _admit_marker(
+                    store, config, create=create, inspect_models=inspect_models
+                )
         yield store
 
 
@@ -521,25 +545,66 @@ def _migration_target(original, target):
             raise ProductStateError(CONFIGURATION_MISMATCH)
 
 
+def update_model_configs(store, current, target):
+    """Admit a target under the incumbent marker, including a model move."""
+    if current.state_root != target.state_root:
+        raise ProductStateError(CONFIGURATION_MISMATCH)
+    if _marker(current) == _marker(target):
+        return None
+    if current.model_digests is None:
+        _migration_plan(store, current, target)
+        return current, target.model_digests
+    saved, record, _legacy = _migration_plan(store, target, None)
+    if saved is None or _marker(current) != record["current"]:
+        raise ProductStateError(CONFIGURATION_MISMATCH)
+    return target, _model_digests(record)
+
+
+@contextmanager
+def staging_state(target, current=None, *, create=False):
+    """Stage replacement inputs without changing the incumbent marker."""
+    if current is None:
+        with locked_state(target, create=create) as store:
+            yield store
+        return
+    with locked_state(current, inspect_models=False) as store:
+        update_model_configs(store, current, target)
+        if target.model_digests is not None:
+            _verify_admitted_models(store, target, _marker(target))
+        yield store
+
+
 def migrate_model_state(original, target=None):
     """Migrate to verified content identity or restore the saved marker."""
-    if target is not None:
-        _migration_target(original, target)
-    with _locked_store(original.state_root, create=False) as store:
+    from search.operations.deployment import cutover
+
+    with (
+        _locked_store(original.state_root, create=False) as store,
+        cutover.track_step(store, "migrate-model-state"),
+    ):
         plan = _migration_plan(store, original, target)
     saved, record, was_legacy = plan
-    digests = _model_digests(record)
-    verify_model_digests(original, digests)
+    # A blocked legacy NFS read must leave the product lock available.
+    try:
+        verify_model_digests(original, _model_digests(record))
+    except cutover.CHECK_ERRORS:
+        with (
+            _locked_store(original.state_root, create=False) as store,
+            cutover.track_step(store, "migrate-model-state"),
+        ):
+            raise
     with (
-        _migration_cache(target) as verify,
         _locked_store(original.state_root, create=False) as store,
+        cutover.track_step(store, "migrate-model-state"),
     ):
         if _migration_plan(store, original, target) != plan:
             raise ProductStateError(CONFIGURATION_MISMATCH)
-        verify()
-        return _change_model_marker(
-            store, saved, record, was_legacy, rollback=target is None
-        )
+        with _migration_cache(target) as verify:
+            verify()
+            store.verify_lock()
+            return _change_model_marker(
+                store, saved, record, was_legacy, rollback=target is None
+            )
 
 
 @contextmanager
@@ -613,17 +678,15 @@ def operation(
         "status": "started",
         "active_changed": False,
     }
-    if name in ROUTING_OPERATIONS:
+    tracks_route = name in ROUTING_OPERATIONS or name == "stop-gateway"
+    if tracks_route:
         store._activation_changed = False
     store.write(receipt, value)
     outcome = {}
     try:
         yield outcome
     except Exception as error:
-        if (
-            name in ROUTING_OPERATIONS
-            and store._activation_changed is not False
-        ):
+        if tracks_route and store._activation_changed is not False:
             # Retain the started intent: a failed/unchanged receipt would lie,
             # and another write may mask the original storage failure.
             raise ActivationOutcomeError(
@@ -641,9 +704,6 @@ def operation(
                 receipt, {**value, "status": "staged", **outcome}, replace=True
             )
         except Exception as error:
-            if (
-                name in ROUTING_OPERATIONS
-                and outcome.get("active_changed") is True
-            ):
+            if tracks_route and outcome.get("active_changed") is True:
                 raise ActivationOutcomeError(active_changed=True) from error
             raise

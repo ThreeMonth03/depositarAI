@@ -68,7 +68,8 @@ dataset UUID 下的同一 resource ID，須有一致的下載 URL、大小、檔
 人員決定是否安排[停機維護](../guide/operations.md#更新到新版本與回退)。
 
 候選映像準備完成後，排程會檢查剩餘時間是否足夠啟動 release、切換 gateway 並停用
-舊版本與 slot。時間不足時，在啟動 release 或開始停機維護前以
+舊版本與 slot。允許推論停機時，預檢使用排程剩餘時間，並在首次停止服務前重新核對
+維護預算。時間不足時，在啟動 release 或開始停機維護前以
 `refresh_cutover_deadline` 暫停，保留已準備的新 catalog 供人工接續。
 
 從開始啟動新 release 到舊 slot 停止，兩個 release 與兩個 catalog 同時執行，比平常多
@@ -88,16 +89,12 @@ dataset UUID 下的同一 resource ID，須有一致的下載 URL、大小、檔
 - `shared-only` 模式下，`switch-gateway` 前失敗時舊網站繼續服務。交換本身失敗
   時依 journal 復原。交換成功後才執行 `stop-release` 和 `stop-catalog`，清理
   失敗時新網站繼續服務。
-- 人工用 `allow-outage` 更換推論 slot 時，命令以 `stop-gateway` 開始停機，接著執行
-  `stop-release` 並更換推論。已啟用 native 公開入口時，可先讓 `shared-only` 準備候選
-  並暫停，再依[停機順序](../guide/operations.md#gateway-outage-order)接續；若直接使用 `allow-outage`，
-  在執行命令前先[停用入口並解除共用網路](../guide/operations.md#stop-native-public-entry)。
-  Gateway 啟用成功且私有網站驗證通過後，
-  [重啟入口、恢復 HTTPS 並驗收](../guide/operations.md#restore-native-public-entry)。
-  如果 `allow-outage` 回報 `unchanged` 或 `paused`，確認原 gateway 仍服務後，
-  用相同步驟恢復原入口。
-  停機途中失敗時，依[故障處理](#結果與故障處理)的 `site_offline` 判斷私有網站狀態及
-  接續步驟。
+- 人工用 `allow-outage` 更換推論 slot 時，命令先完成共用預檢。只有通過才執行
+  `stop-gateway`、`stop-release` 與推論更換。若 native 公開入口仍連著 gateway，
+  改用 `shared-only` 準備候選，等命令暫停後依
+  [停機順序](../guide/operations.md#gateway-outage-order)預檢及更換。先保持入口運作，
+  等手動預檢通過再解除連線。停機後失敗時，讀取 `update-preflight.json` 的
+  `recovery` 和摘要的 `site_offline`，依[停機後的回復](../guide/operations.md#停機後的回復)接續。
 - Product lock 被占用時（例如手動部署進行中），該次回報 `skipped` 並以 0 結束，
   不等待也不寫摘要。
 - 消失的資料集超過 `--max-missing`（預設 20）、修改的超過 `--max-changed`（預設
@@ -218,7 +215,9 @@ journal。`steps` 列出每步的結果（含失敗）與秒數，`diff` 是新�
 `active_changed=false`，且尚未嘗試寫入新的 `candidate.json` 時失敗，`status` 維持
 `active_recorded`。`warnings` 裡的 `refresh_last_failed` 提供失敗步驟及錯誤代碼，
 後續排程可繼續，直到一次 `unchanged` 或 `refreshed` 清除警告。收據退役與下載快取
-屬於紀錄整理。開始寫入候選後失敗、`sync` 成功後後續步驟失敗、中止或路由狀態不明，
+屬於紀錄整理。候選已備妥但 `cutover-preflight` 拒絕停機時，現役紀錄維持
+`active_recorded` 並顯示警告。後續排程以 `refresh_candidate_pending` 暫停，
+等人員處理候選。開始寫入候選後失敗、其他後續步驟失敗、中止或路由狀態不明，
 都需要診斷，即使網站仍在服務。只有能與每日更新摘要配對的失敗操作收據適用警告規則。
 新版以摘要的 `sync_operation_id` 配對。舊版 `MetadataSourceError` 依摘要的版本與
 時間查找唯一符合的收據。若舊摘要缺少代碼，警告顯示 `refresh_failure_unknown`。
