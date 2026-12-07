@@ -105,6 +105,12 @@ class PublicEntryRuntimeFixture(unittest.TestCase):
     burst_fixture = False
     challenge_lifetime = "24h"
     web_environment = {}
+    web_app = "search.web.app:create_app"
+
+    @classmethod
+    def configure_storage_fixture(cls, root):
+        if cls.counter_observer:
+            _install_counter_reader(root)
 
     @classmethod
     def command(cls, argv, *, timeout=30, check=True):
@@ -420,7 +426,7 @@ class PublicEntryRuntimeFixture(unittest.TestCase):
                 "python",
                 "-m",
                 "uvicorn",
-                "search.web.app:create_app",
+                cls.web_app,
                 "--factory",
                 "--host",
                 "0.0.0.0",
@@ -541,8 +547,7 @@ http {
             "entrypoint": ["python", "-c", "import time; time.sleep(600)"],
             "networks": ["outbound"],
         }
-        if cls.counter_observer:
-            _install_counter_reader(root)
+        cls.configure_storage_fixture(root)
         cls.compose_file.write_text(json.dumps(composition))
         cls.compose_file.chmod(0o600)
         cls.addClassCleanup(

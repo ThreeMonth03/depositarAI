@@ -25,16 +25,20 @@ oss_policy_modules=(
   tests.integration.public_entry.test_runtime
   tests.integration.test_gpu_local_volume
 )
-oss_gateway_modules=(
+oss_gateway_a_modules=(
   tests.integration.public_entry.test_antibot_gateway
+  tests.integration.public_entry.test_storage_failures
+)
+oss_gateway_b_modules=(
   tests.integration.public_entry.test_identity_gateway
   tests.integration.public_entry.test_updates
 )
+oss_gateway_modules=("${oss_gateway_a_modules[@]}" "${oss_gateway_b_modules[@]}")
 case "$suite" in
   oss-policy) oss_modules=("${oss_policy_modules[@]}") ;;
   oss-gateway) oss_modules=("${oss_gateway_modules[@]}") ;;
-  oss-gateway-a) oss_modules=("${oss_gateway_modules[0]}") ;;
-  oss-gateway-b) oss_modules=("${oss_gateway_modules[@]:1}") ;;
+  oss-gateway-a) oss_modules=("${oss_gateway_a_modules[@]}") ;;
+  oss-gateway-b) oss_modules=("${oss_gateway_b_modules[@]}") ;;
   *) oss_modules=("${oss_policy_modules[@]}" "${oss_gateway_modules[@]}") ;;
 esac
 project_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
