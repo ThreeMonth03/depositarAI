@@ -139,6 +139,16 @@ class WebHTTPTests(unittest.TestCase):
         self.assertEqual(self.upstream.calls[0]["top_k"], 20)
         self.assertNotIn("messages", self.upstream.calls[-1])
 
+    def test_bare_time_clarification_reaches_the_browser(self):
+        backend = self.use_conversation_engine()
+        backend.scope = {"decision": "out_of_scope"}
+        reply = self.reference_turn("去年", 0, "clarification_required")
+        self.assertEqual("missing_topic", reply.reason)
+        self.assertEqual(MESSAGES["missing_topic"], reply.message)
+        self.assertEqual(SearchState(), self.store.get(self.token).state)
+        self.assertIsNone(reply.search)
+        self.assertEqual(["scope"], [op for op, _, _ in backend.calls])
+
     def test_error_does_not_advance_or_poison_state(self):
         self.upstream.error = UpstreamError()
         self.assertEqual(self.turn().status_code, 503)

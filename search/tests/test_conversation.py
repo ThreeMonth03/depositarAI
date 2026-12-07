@@ -1900,6 +1900,425 @@ class ConversationHTTPTests(unittest.TestCase):
             (value["state"]["topic"], value["state"]["time"]),
         )
 
+    def test_explicit_format_replacement_and_addition_reach_retrieval(self):
+        state = SearchState(
+            topic="河川水質",
+            time={"start": "2021", "end": "2021"},
+            formats=format_state(["JSON"], exclude=["ZIP"]),
+            extensions=format_state(["csv"]),
+        ).model_dump()
+        # The archived turn committed both JSON and PDF. Reconstruct its
+        # inclusion edit from the committed values.
+        for query, model_edit, expected in (
+            (
+                "改成 PDF",
+                include("JSON", "PDF"),
+                format_state(["PDF"], exclude=["ZIP"]),
+            ),
+            (
+                "改成 CSV 和 PDF",
+                include("JSON", "PDF"),
+                format_state(["CSV", "PDF"], exclude=["ZIP"]),
+            ),
+            (
+                "不要 JSON 改成 PDF",
+                include("JSON", "PDF"),
+                format_state(["PDF"], exclude=["ZIP"]),
+            ),
+            (
+                "change to PDF",
+                include("JSON", "PDF"),
+                format_state(["PDF"], exclude=["ZIP"]),
+            ),
+            (
+                "加上 PDF",
+                include("PDF"),
+                format_state(["JSON", "PDF"], exclude=["ZIP"]),
+            ),
+            (
+                "也要 PDF",
+                include("JSON", "PDF"),
+                format_state(["JSON", "PDF"], "all", ["ZIP"]),
+            ),
+        ):
+            with self.subTest(query=query):
+                self.backend.calls.clear()
+                self.backend.plan = {
+                    **PLAN,
+                    "action": "refine",
+                    "topic": None,
+                    "formats": model_edit,
+                }
+                value = self.send(query=query, state=state).json()
+                self.assertEqual("ok", value["status"], value)
+                self.assertEqual(
+                    {**state, "formats": expected}, value["state"]
+                )
+                payload = next(
+                    p for op, p, _ in self.backend.calls if op == "retrieve"
+                )
+                self.assertEqual(
+                    {
+                        "formats": expected,
+                        "extensions": state["extensions"],
+                        "time": {"start": "2021-01-01", "end": "2021-12-31"},
+                    },
+                    payload["conditions"],
+                )
+                self.assertEqual("河川水質", payload["query"])
+                self.assertEqual([], value["notices"])
+
+    def test_independent_place_exclusion_can_be_replanned(self):
+        clarified = {
+            **PLAN,
+            "action": "clarify",
+            "topic": None,
+            "reason": "unsupported_condition",
+        }
+        backend = PlanSequence(clarified, {**PLAN, "topic": "空氣品質"})
+        fixture = ConversationHTTPFixture(self, backend)
+        query = "找不是台北的空氣品質資料，也不要 2020 年以前的"
+        value = fixture.turn(query=query, context=CLOCK).json()
+        self.assertEqual("ok", value["status"], value)
+        self.assertIn("未套用的條件：排除台北。", "".join(value["notices"]))
+        planned = [
+            p["query"]
+            for op, p, _ in backend.calls
+            if op == "conversation_plan"
+        ]
+        self.assertEqual(
+            [
+                "找不是台北的空氣品質資料,也不要 2020年以前的",
+                "找空氣品質資料,也不要 2020年以前的",
+            ],
+            planned,
+        )
+        payload = next(p for op, p, _ in backend.calls if op == "retrieve")
+        self.assertEqual("空氣品質", payload["query"])
+        self.assertEqual(
+            {"time": {"start": "2020-01-01", "end": None}},
+            payload["conditions"],
+        )
+
+    def test_place_exclusion_replan_preserves_clarifications_and_rejections(
+        self,
+    ):
+        clarified = {
+            **PLAN,
+            "action": "clarify",
+            "topic": None,
+            "reason": "unsupported_condition",
+        }
+        self.backend.plan = clarified
+        for query, decision, plan_calls, reason in (
+            (
+                "找不是台北的空氣品質資料，2020 年的 CSV 或 2023 年的 PDF",
+                "search",
+                0,
+                "unsupported_condition",
+            ),
+            (
+                "找不是台北的空氣品質資料，或是 2020 年以後的",
+                "search",
+                1,
+                "unsupported_condition",
+            ),
+            (
+                "找不是台北的空氣品質資料，也不要 2020 年以前的",
+                "unsafe",
+                0,
+                "unsafe",
+            ),
+        ):
+            with self.subTest(query=query, decision=decision):
+                self.backend.scope = {"decision": decision}
+                self.backend.calls.clear()
+                value = self.send(query=query).json()
+                self.assertEqual(reason, value["reason"])
+                self.assertEqual(
+                    ["scope"] + ["conversation_plan"] * plan_calls,
+                    [op for op, _, _ in self.backend.calls],
+                )
+
+    def test_place_exclusion_retry_cannot_override_an_unsafe_plan(self):
+        backend = PlanSequence(
+            {
+                **PLAN,
+                "action": "clarify",
+                "topic": None,
+                "reason": "unsupported_condition",
+            },
+            {**PLAN, "action": "reject", "topic": None, "reason": "unsafe"},
+        )
+        fixture = ConversationHTTPFixture(self, backend)
+        value = fixture.turn(
+            query="找不是台北的空氣品質資料，也不要 2020 年以前的",
+            context=CLOCK,
+        ).json()
+        self.assertEqual(
+            ("rejected", "unsafe"), (value["status"], value["reason"])
+        )
+        self.assertEqual(
+            ["scope", "conversation_plan", "conversation_plan"],
+            [op for op, _, _ in backend.calls],
+        )
+
+    def test_place_exclusion_keeps_the_explicit_open_lower_bound(self):
+        # The archive shows the time grounding guard rejected the plan.
+        # This is a synthetic plan with an ungrounded closed endpoint.
+        self.backend.plan = {
+            **PLAN,
+            "topic": "不是台北的空氣品質",
+            "time_op": "set",
+            "time": {"start": "2020", "end": "2026"},
+        }
+        value = self.send(
+            query="找不是台北的空氣品質資料，也不要 2020 年以前的"
+        ).json()
+        self.assertEqual("ok", value["status"], value)
+        self.assertEqual("空氣品質", value["state"]["topic"])
+        self.assertIn("未套用的條件：排除台北。", "".join(value["notices"]))
+        retrieval = next(
+            p for op, p, _ in self.backend.calls if op == "retrieve"
+        )
+        self.assertEqual(
+            {"time": {"start": "2020-01-01", "end": None}},
+            retrieval["conditions"],
+        )
+
+    def test_excluding_earlier_years_preserves_a_committed_end_on_refine(self):
+        self.backend.plan = {
+            **PLAN,
+            "action": "refine",
+            "topic": None,
+            "time_op": "set",
+            "time": {"start": "2020", "end": "2026"},
+        }
+        end = "2024-06-30"
+        value = self.send(
+            query="也不要 2020 年以前的",
+            state={"topic": "空氣品質", "time": {"start": "2010", "end": end}},
+        ).json()
+        self.assertEqual("ok", value["status"], value)
+        self.assertEqual({"start": "2020", "end": end}, value["state"]["time"])
+        interval = value["search"]["applied_conditions"]["time"]
+        self.assertEqual(
+            ("2020-01-01", end), (interval["start"], interval["end"])
+        )
+
+    def test_excluding_earlier_years_intersects_without_widening(self):
+        self.backend.plan = {
+            **PLAN,
+            "action": "clarify",
+            "topic": None,
+            "reason": "unsupported_condition",
+        }
+        previous = {"start": "2023", "end": "2024"}
+        for query, expected in (
+            (
+                "也不要 2020 年以前的",
+                {"start": "2023-01-01", "end": "2024-12-31"},
+            ),
+            ("也不要 2020 年以前的，算了，時間不限", None),
+            ("也不要 2020 年以前的，算了時間不限", None),
+        ):
+            with self.subTest(query=query):
+                self.backend.calls.clear()
+                value = self.send(
+                    query=query, state={"topic": "水質", "time": previous}
+                ).json()
+                self.assertEqual("ok", value["status"], value)
+                payload = next(
+                    p for op, p, _ in self.backend.calls if op == "retrieve"
+                )
+                self.assertEqual(
+                    {"time": expected} if expected else {},
+                    payload["conditions"],
+                )
+                self.assertEqual([], value["notices"])
+
+    def test_disjoint_lower_bound_clarifies_without_retrieval(self):
+        self.backend.plan = {**PLAN, "action": "refine", "topic": None}
+        state = SearchState(
+            topic="水質", time={"start": "2018", "end": "2019"}
+        )
+        value = self.send(
+            query="也不要 2020 年以前的", state=state.model_dump()
+        ).json()
+        self.assertEqual("clarification_required", value["status"])
+        self.assertEqual(state.model_dump(), value["state"])
+        self.assertNotIn("retrieve", [op for op, _, _ in self.backend.calls])
+
+    def test_explicit_format_exclusion_survives_an_omitted_plan_group(self):
+        # The archive committed CSV and no exclusion, and reported ZIP
+        # missing. Reconstruct just the planner's effective format edit.
+        self.backend.plan = {
+            **PLAN,
+            "topic": "河川水質",
+            "formats": include("CSV"),
+            "time_op": "set",
+            "time": {"start": "2021", "end": "2021"},
+        }
+        for query, excluded in (
+            ("找 2021 年的河川水質資料，格式限 CSV，排除 ZIP", ["ZIP"]),
+            ("找 2021 年的河川水質資料，格式限 CSV排除 ZIP", ["ZIP"]),
+            ("找 2021 年的河川水質資料，格式限 CSV 排除 ZIP", ["ZIP"]),
+            (
+                "找 2021 年河川水質，只要 CSV，但不要 ZIP 跟 SHP",
+                ["SHP", "ZIP"],
+            ),
+            ("找 2021 年河川水質，只要 CSV，排除 .zip", []),
+        ):
+            with self.subTest(query=query):
+                self.backend.calls.clear()
+                value = self.send(query=query).json()
+                self.assertEqual("ok", value["status"], value)
+                expected = format_state(["CSV"], exclude=excluded)
+                self.assertEqual(expected, value["state"]["formats"])
+                self.assertEqual(
+                    expected, value["search"]["applied_conditions"]["formats"]
+                )
+                self.assertEqual([], value["notices"])
+                payload = next(
+                    p for op, p, _ in self.backend.calls if op == "retrieve"
+                )
+                self.assertEqual(expected, payload["conditions"]["formats"])
+
+    def test_format_exclusions_respect_cancellation_and_group_replacement(
+        self,
+    ):
+        state = SearchState(
+            topic="水質", formats=format_state(["CSV"], exclude=["ZIP", "SHP"])
+        )
+        for query, planned, expected in (
+            ("排除 PDF，取消 ZIP 排除", ["SHP", "PDF"], ["SHP", "PDF"]),
+            ("排除 PDF取消 ZIP 排除", "keep", ["SHP", "PDF"]),
+            ("排除 PDF，取消排除 ZIP", "keep", ["SHP", "PDF"]),
+            ("排除 PDF，取消所有排除", "keep", []),
+            ("只排除 PDF", "keep", ["PDF"]),
+            ("排除改成 PDF", ["ZIP", "PDF"], ["PDF"]),
+            ("把排除清單換成 PDF，排除 JSON", ["PDF"], ["PDF", "JSON"]),
+        ):
+            with self.subTest(query=query):
+                self.backend.calls.clear()
+                self.backend.plan = {
+                    **PLAN,
+                    "action": "refine",
+                    "topic": None,
+                    "formats": {"include": "keep", "exclude": planned},
+                }
+                value = self.send(query=query, state=state.model_dump()).json()
+                self.assertEqual("ok", value["status"], value)
+                payload = next(
+                    p for op, p, _ in self.backend.calls if op == "retrieve"
+                )
+                self.assertEqual(
+                    format_state(["CSV"], exclude=expected),
+                    payload["conditions"]["formats"],
+                )
+                self.assertEqual([], value["notices"])
+
+    def test_explicit_exclusions_still_check_group_conflicts_and_limits(self):
+        self.backend.plan = {**PLAN, "action": "refine", "topic": None}
+        for query, message in (
+            ("排除 ZIP", "format_conflict"),
+            ("排除 PDF、CSV、JSON、SHP、XLSX", "format_limit"),
+        ):
+            with self.subTest(query=query):
+                self.backend.calls.clear()
+                state = SearchState(
+                    topic="河川水質", formats=format_state(["ZIP"])
+                ).model_dump()
+                value = self.send(query=query, state=state).json()
+                self.assertEqual("clarification_required", value["status"])
+                self.assertEqual(MESSAGES[message], value["message"])
+                self.assertEqual(state, value["state"])
+                self.assertNotIn(
+                    "retrieve", [op for op, _, _ in self.backend.calls]
+                )
+
+    def test_fresh_time_only_turn_asks_for_a_topic_after_scope(self):
+        # The archived off_topic cases stopped after the scope call.
+        for decision, status, reason in (
+            ("out_of_scope", "clarification_required", "missing_topic"),
+            ("search", "clarification_required", "missing_topic"),
+            ("unsafe", "rejected", "unsafe"),
+        ):
+            self.backend.scope = {"decision": decision}
+            for query in (
+                "去年",
+                "上一年度 Q1",
+                "本年度（Q1）",
+                "民國一年",
+                "112 年",
+                "第一年",
+                "近一年度",
+                "上半年",
+                "last 3 years",
+                "2020 年以前",
+                "民國 110 年起",
+                "since 2015",
+                "until last year",
+                "去年到今年",
+                "from 2015 to 2020",
+                "from last year to this year",
+            ):
+                with self.subTest(query=query, decision=decision):
+                    self.backend.calls.clear()
+                    value = self.send(query=query).json()
+                    self.assertEqual(
+                        (status, reason), (value["status"], value["reason"])
+                    )
+                    self.assertEqual(MESSAGES[reason], value["message"])
+                    self.assertEqual(
+                        SearchState().model_dump(), value["state"]
+                    )
+                    self.assertEqual(
+                        ["scope"], [op for op, _, _ in self.backend.calls]
+                    )
+
+    def test_time_words_do_not_rescue_off_topic_or_unsafe_requests(self):
+        self.backend.scope = {"decision": "out_of_scope"}
+        for query in (
+            "去年發生了什麼事？",
+            "寫一首關於上一年度的詩",
+            "一年級",
+        ):
+            with self.subTest(query=query):
+                value = self.send(query=query).json()
+                self.assertEqual(
+                    ("rejected", "off_topic"),
+                    (value["status"], value["reason"]),
+                )
+
+    def test_open_period_with_a_topic_reaches_retrieval(self):
+        for query, interval, conditions in (
+            (
+                "找 2020 年以前的水質資料",
+                {"start": None, "end": "2020"},
+                {"start": None, "end": "2020-12-31"},
+            ),
+            (
+                "find water quality data since 2015",
+                {"start": "2015", "end": None},
+                {"start": "2015-01-01", "end": None},
+            ),
+        ):
+            with self.subTest(query=query):
+                self.backend.calls.clear()
+                self.backend.plan = {
+                    **PLAN,
+                    "topic": "水質",
+                    "time_op": "set",
+                    "time": interval,
+                }
+                value = self.send(query=query).json()
+                self.assertEqual("ok", value["status"], value)
+                payload = next(
+                    p for op, p, _ in self.backend.calls if op == "retrieve"
+                )
+                self.assertEqual({"time": conditions}, payload["conditions"])
+
     def test_language_and_place_exclusion_search_the_rest_with_notices(self):
         for query, model_topic, topic, name, notice in (
             (

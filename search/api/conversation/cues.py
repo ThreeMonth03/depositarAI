@@ -141,6 +141,16 @@ _ENGLISH_EXCLUSION = re.compile(
     r"|outside(?:\s+of)?|not\s+in)\s+(?P<x>[^,.;!?]{1,40})",
     re.IGNORECASE,
 )
+_PLACE_MODIFIER = re.compile(
+    r"^(?P<head>\s*(?:請\s*)?(?:(?:尋)?找|搜尋|查詢)?\s*)"
+    rf"(?:不是\s*(?:{_PLACE})\s*的|除了\s*(?:{_PLACE})\s*以外的?)\s*"
+)
+_PLACE_CLAUSE = re.compile(
+    rf"(?:也|且|並且|但)?\s*(?:排除|不含|不要)\s*(?:{_PLACE})"
+    rf"|(?:except(?: for)?|exclude|excluding)\s+{_ENGLISH_PLACE.pattern}",
+    re.IGNORECASE,
+)
+_PLACE_ALTERNATIVE = re.compile(r"或|還是|还是|\b(?:or|either)\b", re.I)
 # Exclusion wording left in a topic once its place is removed.
 _EXCLUSION_WORDS = re.compile(
     r"除了|除去|除開|以外|之外|排除|扣除|剔除|去掉|不要|不含|不包括|不包含|不是|不在"
@@ -254,6 +264,17 @@ def clears_time(query):
     return bool(_CLEAR_TIME.fullmatch(query.rstrip(" .!?。")))
 
 
+def before_final_time_clear(query):
+    """Return the text before a final time cancellation, if present."""
+    clauses = re.split(r"[,;。!?]+", query.rstrip(" .!?。"))
+    last = re.sub(r"^(?:算了|還是|还是)\s*", "", clauses.pop().strip())
+    if not clears_time(last):
+        return None
+    if clauses and clauses[-1].strip() == "算了":
+        clauses.pop()
+    return ",".join(clauses).strip()
+
+
 def excluded_places(text):
     """Places the text asks to exclude, in order of first appearance."""
     text = _normalized(text)
@@ -264,6 +285,21 @@ def excluded_places(text):
     for match in _ENGLISH_EXCLUSION.finditer(text):
         found.extend(place[0] for place in _ENGLISH_PLACE.finditer(match["x"]))
     return tuple(dict.fromkeys(found))
+
+
+def without_independent_place_exclusion(query, places):
+    """Omit one standalone exclusion and keep the rest of the turn intact."""
+    if len(places) != 1 or _PLACE_ALTERNATIVE.search(query):
+        return None
+    stripped = _PLACE_MODIFIER.sub(r"\g<head>", query, count=1)
+    if stripped != query and stripped.strip():
+        return stripped.strip()
+    clauses = re.split(r"([,;])", query)
+    for i in range(2, len(clauses), 2):
+        clause = clauses[i].strip(" .!?。")
+        if _PLACE_CLAUSE.fullmatch(clause):
+            return "".join(clauses[: i - 1] + clauses[i + 1 :])
+    return None
 
 
 def _preferences(text):

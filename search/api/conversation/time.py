@@ -17,12 +17,15 @@ from search.planning.contract import checked_query
 from .calendar import (
     FISCAL_YEAR,
     YEAR_PART,
+    civil_time_only,
     fiscal_year_offset,
     number,
     stated_civil_periods,
     stated_days,
     stated_year_parts,
+    time_qualifier,
     without_titled_fiscal_years,
+    without_titles,
 )
 from ..shared.schemas import StrictModel
 
@@ -113,6 +116,20 @@ _FISCAL_YEAR_QUALIFIER = re.compile(
     re.IGNORECASE,
 )
 _CURRENT_FISCAL_YEAR = re.compile(r"本\s*年\s*度")
+_OPEN_TIME_PREFIX = re.compile(
+    r"(?:從|从|自|截至|截止[至於于]|晚於|早於)\s*"
+    r"|(?:before|after|since|until|from|starting(?: on)?|up to|as of)\s+",
+    re.IGNORECASE,
+)
+_OPEN_TIME_SUFFIX = re.compile(
+    r"\s*(?:以前|之前|以[後后]|之[後后]|至今|迄今|起|開始|开始|前|[後后])的?$"
+    r"|\s+(?:onwards?|or later|or earlier)$",
+    re.IGNORECASE,
+)
+_TIME_RANGE = re.compile(
+    r"\s*(?:到|至|~|〜|—|–|\s-\s|\b(?:to|through|until)\b)\s*",
+    re.IGNORECASE,
+)
 _UNITS = {
     "年": "year",
     "月": "month",
@@ -154,6 +171,39 @@ def literal_spec(text):
     raise ValueError("unsupported relative phrase")
 
 
+def _time_endpoint(text):
+    if civil_time_only(text):
+        return True
+    fiscal = FISCAL_YEAR.match(text)
+    if fiscal and time_qualifier(text[fiscal.end() :]):
+        return True
+    if text.endswith("年度") and _ROLLING.fullmatch(text[:-1]):
+        return True
+    try:
+        literal_spec(text)
+    except ValueError:
+        return False
+    return True
+
+
+def time_only(query):
+    """Recognize a temporal fragment without interpreting its dates."""
+    text = query.rstrip(" .!?。")
+    if _time_endpoint(text):
+        return True
+    if text.lower().startswith("between "):
+        parts = re.split(r"\s+and\s+", text[8:], flags=re.IGNORECASE)
+        return len(parts) == 2 and all(map(_time_endpoint, parts))
+    core = _OPEN_TIME_PREFIX.sub("", text, count=1)
+    if core != text and _time_endpoint(core):
+        return True
+    core = _OPEN_TIME_SUFFIX.sub("", core).rstrip()
+    if core != text and _time_endpoint(core):
+        return True
+    parts = _TIME_RANGE.split(core, maxsplit=2)
+    return len(parts) == 2 and all(map(_time_endpoint, parts))
+
+
 def _relative_matches(query):
     # Longest spans own their substrings: 今年截至今天 is not independent
     # 今年 + 今天.
@@ -167,10 +217,14 @@ def _relative_matches(query):
             ):
                 spans.append(match)
     # A standalone 本年度 quarter uses the existing civil-interval planner.
-    # Keep the cue in compounds so another relative period cannot replace it.
+    # Keep the cue when the query supplies another relative or civil period.
     if len(spans) == 1 and _CURRENT_FISCAL_YEAR.fullmatch(spans[0][0]):
         suffix = _FISCAL_YEAR_QUALIFIER.match(query, spans[0].end())
-        if suffix and (suffix["quarter"] or suffix["quarter_code"]):
+        if (
+            suffix
+            and (suffix["quarter"] or suffix["quarter_code"])
+            and not stated_civil_periods(without_titles(query))
+        ):
             return []
     return sorted(spans, key=lambda match: match.start())
 
@@ -181,6 +235,7 @@ def relative_literals(query):
 
 
 def _fiscal_year_conflict(query, match):
+    query = without_titles(query)
     return FISCAL_YEAR.fullmatch(match[0]) is not None and bool(
         _FISCAL_YEAR_QUALIFIER.match(query, match.end())
         or stated_civil_periods(query)

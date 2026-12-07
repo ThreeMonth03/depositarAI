@@ -130,6 +130,40 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
             with self.assertLogs("search.api.conversation.engine"):
                 return request, await engine.turn(request, "reply", "b" * 64)
 
+    async def test_fresh_time_only_turn_needs_a_topic_even_when_busy(self):
+        engine = self.engine(waiting=0)
+        async with engine.slots.claim("a" * 64):
+            for query in ("去年", "2020 年以前", "去年到今年", "since 2015"):
+                with self.subTest(query=query):
+                    self.backend.calls.clear()
+                    request = TurnRequest(query=query, context=CLOCK)
+                    with self.assertLogs("search.api.conversation.engine"):
+                        result = await engine.turn(request, "reply", "b" * 64)
+                    self.assertEqual("clarification_required", result.status)
+                    self.assertEqual("missing_topic", result.reason)
+                    self.assertEqual([], self.backend.calls)
+
+    async def test_current_quarter_with_a_title_searches_plainly_when_busy(
+        self,
+    ):
+        for title in ("《2023 年水質報告》", "〈民國112年水質報告〉"):
+            with self.subTest(title=title):
+                query = f"找本年度第二季{title}的資料"
+                request, result = await self.plain(query, None)
+                self.assert_plain(
+                    result, request, f"找本年度第二季 {title[1:-1]} 的資料"
+                )
+
+    async def test_open_period_with_a_topic_searches_plainly_when_busy(self):
+        query = "找 2020 年以前的水質資料"
+        request, result = await self.plain(query, None)
+        self.assertEqual("degraded", result.status)
+        self.assertEqual(request.state, result.state)
+        [(operation, payload, _)] = self.backend.calls
+        self.assertEqual("retrieve", operation)
+        self.assertEqual(query, payload["query"])
+        self.assertEqual({}, payload["conditions"])
+
     async def test_a_bare_answer_searches_the_question_it_answers(self):
         for query, pending, searched in (
             # A yes to the offered order searches that order.
@@ -214,6 +248,8 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
             "上一年度（第一季）",
             "上一年度 Q1",
             "上一年度與 2024 年第一季",
+            "找本年度第二季與 2023 年的水質資料",
+            "找民國112年與本年度 Q2 的水質資料",
         ):
             with self.subTest(query=query):
                 request, result = await self.plain(query, None)

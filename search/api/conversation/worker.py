@@ -64,6 +64,9 @@ PROMPT = (
     '"clear".\n'
     'An open end is null, never "keep": 2015年以後 or since 2015 -> '
     '{"start":"2015","end":null}.\n'
+    '不要 2020 年以前的 -> {"start":"2020","end":null}. '
+    "Do not add an end year even alongside an unsupported place "
+    "exclusion.\n"
     "A cutoff without a requested or retained start leaves start=null: "
     '資料涵蓋截至 2018 年底 -> {"start":null,"end":"2018-12-31"}. '
     'When the user keeps that cutoff and only edits formats, time="keep".\n'
@@ -80,11 +83,17 @@ PROMPT = (
     '(CSV或JSON); {"mode":"all","values":[...]} when every listed format is '
     "required\n"
     "(CSV和JSON都要, 要有CSV也要有JSON).\n"
-    "exclude: formats the dataset must NOT list (不要ZIP), as an array.\n"
+    "exclude: formats the dataset must NOT list (不要 ZIP, 排除 ZIP), "
+    "as an array. Apply exclusions even when the same query sets a date "
+    "and required formats.\n"
     'Each group is "keep", "clear" or a COMPLETE replacement of 1 to 4 '
     "distinct values.\n"
     "To add or remove one format, restate the whole new group using the "
     "current state.\n"
+    'With required JSON, "改成 PDF" replaces include with PDF only. '
+    '"加上 PDF" adds PDF to JSON and keeps the mode. '
+    '"也要 PDF" requires both JSON and PDF. Keep the exclusion group '
+    "unless the user edits it.\n"
     "If the user wants a format excluded that the include group lists, or "
     "included\n"
     "while the exclude group lists it, and does not say to drop it from the "
@@ -184,10 +193,12 @@ PROMPT = (
     "Unclear recent dates: clarify/ambiguous_time. Treat first-person "
     "background such as 我最近在寫論文 or I recently changed teams as context "
     "about the user. Apply dates in the actual dataset request.\n"
-    "Missing subject with no "
-    "state or\n"
-    "pending subject: clarify/missing_topic. Unsupported constraints (update "
-    "date,\n"
+    "Missing subject with no state or pending subject: "
+    "clarify/missing_topic, including a date-only turn such as 去年.\n"
+    "Search using supported conditions when an independent place "
+    "exclusion, language condition or soft preference cannot be applied. "
+    "Clarify when dropping a constraint would misrepresent the request "
+    "(update date,\n"
     "OR across different fields such as 2024 CSV or 2022 JSON, formats of "
     "one\n"
     "specific file, more than 4 formats in one group, comparing the second "

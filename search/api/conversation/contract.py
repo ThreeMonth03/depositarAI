@@ -314,15 +314,48 @@ def cross_field_alternatives(text):
 
 _FORMAT_AND = r"\s*(?:和|跟|與|与|及|以及|還有|还有|、|/|,|&|\band\b)?\s*"
 _FORMAT_ITEM = rf"(?:{_FORMAT_WORD.pattern})(?:\s*(?:格式|[檔档](?:案)?))?"
+_FORMAT_LIST = rf"{_FORMAT_ITEM}(?:{_FORMAT_AND}{_FORMAT_ITEM})*"
 _FORMAT_CHOICE = rf"\s*(?:{_OR.pattern})\s*"
+_REPLACEMENT = r"改成|改[為为]|[換换]成"
 _REPLACE_FORMATS = re.compile(
-    r"(?:格式\s*)?(?:改成|改[為为]|換成|换成)\s*(?:只要\s*)?"
-    rf"(?:(?P<all>{_FORMAT_ITEM}(?:{_FORMAT_AND}{_FORMAT_ITEM})+)\s*都要"
-    rf"|{_FORMAT_ITEM}(?:{_FORMAT_CHOICE}{_FORMAT_ITEM})+"
-    r"(?:\s*(?:任一(?:即可|就好)?|都可(?:以)?))?"
-    rf"|{_FORMAT_ITEM})",
+    rf"(?:不要\s*{_FORMAT_LIST}\s*,?\s*)?"
+    rf"(?:(?:格式\s*)?(?:{_REPLACEMENT})|(?:change|switch)\s+to)\s*"
+    r"(?:只要\s*)?"
+    rf"(?:(?P<all>{_FORMAT_LIST})\s*都要|"
+    rf"(?P<any>{_FORMAT_ITEM}(?:{_FORMAT_CHOICE}{_FORMAT_ITEM})*|"
+    rf"(?P<joined>{_FORMAT_LIST}))"
+    r"(?:\s*(?:任一(?:即可|就好)?|都可(?:以)?))?)",
     re.IGNORECASE,
 )
+_ADD_FORMATS = re.compile(
+    r"(?:(?P<required>(?:也|還|还)要有?)|(?:再|也|還|还)?\s*(?:加上|加入))"
+    rf"\s*{_FORMAT_LIST}",
+    re.IGNORECASE,
+)
+_DROP_EXCLUSION = r"(?:取消|解除|移除)"
+_REPLACE_EXCLUSION = (
+    r"(?:只|僅|仅)\s*排除|(?:把\s*)?排除(?:清單|清单|群組|群组)?"
+    rf"\s*(?:{_REPLACEMENT})"
+)
+_ADD_EXCLUSION = (
+    r"排除|剔除|不含|不要|不包括|不包含|\bexclud(?:e|ing)\b"
+    r"|\bexcept(?:\s+for)?\b"
+)
+_EXCLUSION_START = rf"{_DROP_EXCLUSION}|{_REPLACE_EXCLUSION}|{_ADD_EXCLUSION}"
+_EXCLUSION_EDIT = re.compile(
+    r"(?:(?:但(?:是)?|也|並|并|且|以及)\s*)?"
+    rf"(?:(?:{_REPLACE_EXCLUSION})\s*(?P<replace>{_FORMAT_LIST})"
+    rf"|{_DROP_EXCLUSION}\s*排除\s*(?P<remove_prefix>{_FORMAT_LIST})"
+    rf"|{_DROP_EXCLUSION}\s*(?P<remove_suffix>{_FORMAT_LIST})\s*(?:的\s*)?排除"
+    rf"|(?P<clear>{_DROP_EXCLUSION}\s*(?:所有\s*)?排除(?:清[單单])?)"
+    rf"|(?:{_ADD_EXCLUSION})\s*(?P<add>{_FORMAT_LIST}))"
+    rf"\s*(?=$|[,;。!?]|\.(?:\s|$)|{_EXCLUSION_START})",
+    re.IGNORECASE,
+)
+_EXCLUSION_BOUNDARY = re.compile(
+    rf"(?:^|[,;。!?]|資料(?:集)?|资料(?:集)?|{_FORMAT_ITEM})\s*$", re.I
+)
+_QUOTED = re.compile(r"《[^》]*》|〈[^〉]*〉|「[^」]*」|『[^』]*』|\"[^\"]*\"")
 # Wording that requires each listed format: 要有 CSV 也要有 PDF, CSV 和 PDF
 # 都要, 同時有 CSV 和 PDF, both CSV and PDF. Naming formats is not enough.
 _ALL_FORMATS = re.compile(
@@ -348,20 +381,130 @@ def required_together(text):
     )
 
 
-def format_replacement(query):
-    """Read a whole, explicit format replacement with an unambiguous mode."""
+def _required_format_replacement(query, *, require_explicit_mode=False):
     match = _REPLACE_FORMATS.fullmatch(query.rstrip(" .!?。"))
+    if match is None or (require_explicit_mode and match["joined"]):
+        return None
+    return {
+        "mode": "all" if match["all"] else "any",
+        "values": sorted(stated_formats(match["all"] or match["any"])),
+    }
+
+
+def format_replacement(query):
+    """Read a format-only correction that resolves no pending time question."""
+    replacement = _required_format_replacement(
+        query, require_explicit_mode=True
+    )
+    if replacement and len(replacement["values"]) <= MAX_FORMAT_VALUES:
+        return FormatEdit(include=IncludeEdit(**replacement), exclude="keep")
+    return None
+
+
+def _format_addition(text, current):
+    match = _ADD_FORMATS.fullmatch(text.rstrip(" .!?。"))
     if match is None:
         return None
-    values = sorted(stated_formats(match[0]))
-    if not 1 <= len(values) <= MAX_FORMAT_VALUES:
+    stated = stated_formats(match[0])
+    if not stated:
         return None
-    return FormatEdit(
-        include=IncludeEdit(
-            mode="all" if match["all"] else "any", values=values
-        ),
-        exclude="keep",
+    existing = current.include if current else []
+    added = sorted(stated - set(existing))
+    mode = "all" if match["required"] else (current.mode if current else "any")
+    return {"mode": mode, "values": [*existing, *added]}
+
+
+def _exclusion_clauses(text):
+    """Read complete exclusion edits, keeping suffixes and titles separate."""
+    text = _QUOTED.sub(lambda title: " " * len(title[0]), text)
+    for match in _EXCLUSION_EDIT.finditer(text):
+        if _EXCLUSION_BOUNDARY.search(text, endpos=match.start()):
+            yield match
+
+
+def _apply_exclusion_clauses(values, clauses):
+    for match in clauses:
+        action = match.lastgroup
+        names = sorted(stated_formats(match[action]))
+        if action == "add":
+            values = list(dict.fromkeys([*values, *names]))
+        elif action.startswith("remove"):
+            values = [value for value in values if value not in names]
+        else:
+            values = names
+    return values
+
+
+def stated_format_conditions(query):
+    """Read values still requested after explicit file group edits."""
+    if replacement := _required_format_replacement(query):
+        return set(replacement["values"])
+    clauses = list(_exclusion_clauses(query))
+    values = set(_apply_exclusion_clauses([], clauses))
+    offset = 0
+    for match in clauses:
+        values.update(stated_formats(query[offset : match.start()]))
+        offset = match.end()
+    values.update(stated_formats(query[offset:]))
+    return values
+
+
+def _merge_exclusions(planned, current, clauses):
+    values = current.exclude if planned == "keep" and current else []
+    if isinstance(planned, list):
+        values = planned
+    return _apply_exclusion_clauses(values, clauses) or "clear"
+
+
+def checked_format_edit(plan, state, texts):
+    """Apply explicit group edits with the same limits as a planned edit."""
+    current = state.formats if plan.action == "refine" else None
+    put = (
+        _required_format_replacement(texts[0])
+        if plan.action == "refine"
+        else None
     )
+    add = (
+        _format_addition(texts[0], current)
+        if plan.action == "refine"
+        else None
+    )
+    exclusion_sources = texts[1:] if put else texts
+    exclusions = [
+        clause
+        for text in reversed(exclusion_sources)
+        for clause in _exclusion_clauses(text)
+    ]
+    if not (put or add or exclusions):
+        return plan
+
+    edit = (
+        {"include": plan.formats, "exclude": plan.formats}
+        if isinstance(plan.formats, str)
+        else plan.formats.model_dump()
+    )
+    if put or add:
+        edit["include"] = put or add
+        if not exclusions:
+            edit["exclude"] = "keep"
+    if exclusions:
+        edit["exclude"] = _merge_exclusions(
+            edit["exclude"], current, exclusions
+        )
+    return _checked_format_groups(plan, edit)
+
+
+def _checked_format_groups(plan, edit):
+    include = edit["include"]
+    exclude = edit["exclude"]
+    if (
+        isinstance(include, dict)
+        and len(include["values"]) > MAX_FORMAT_VALUES
+        or isinstance(exclude, list)
+        and len(exclude) > MAX_FORMAT_VALUES
+    ):
+        return None
+    return TurnPlan.model_validate({**plan.model_dump(), "formats": edit})
 
 
 def stated_format_mode(plan, texts):
@@ -954,6 +1097,7 @@ MESSAGES = {
     "format_not_stated": (
         "要找或排除哪種檔案格式？請直接寫出，例如 CSV 或 PDF。"
     ),
+    "format_limit": "每組最多四種格式。要保留哪幾種？",
     "time_not_stated": "想限定哪段時間？請直接寫出年份或起訖日期。",
     "time_edit_unapplied": "未套用新的時間條件。仍沿用原本的期間。",
     "extension_not_stated": (
