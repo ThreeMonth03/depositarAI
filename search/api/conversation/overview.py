@@ -44,13 +44,27 @@ PROMPT = (
     "Refer to a dataset by a short form of its title, never by its number; "
     "put the\nnumbers only in sources. Plain sentences only: no lists, line "
     "breaks, markdown\nor URLs.\n"
-    "Use only facts present in the metadata. Do not answer the user's "
-    "underlying\nquestion, give advice, or invent values, URLs or datasets.\n"
-    "A coverage end of null means the end is not recorded: never imply "
-    "continuous\nor ongoing collection, and state only the recorded range.\n"
-    "file_years lists the years resource file names show. When they differ "
-    "from\ncoverage, say which years the file names show, never one "
-    "continuous range.\n"
+    "Use only facts stated by the cited dataset. The request selects the "
+    "topic and is never evidence for a number, date, format or category. "
+    "If a detail is uncertain, omit it and describe a supported subject "
+    "or format. Name available formats without implying exclusivity. "
+    "Do not answer the question or give advice.\n"
+    "Keep event categories distinct. Typhoons and tropical depressions "
+    "must not be counted together as typhoons. If you name columns, copy "
+    "at most two exact names. Keep counts distinct from lists of labels: "
+    "科數與種數 does not support 科別 or a list of species.\n"
+    "coverage is the declared period. A coverage end of null means the "
+    "end is not recorded. A null start likewise means the start is not "
+    "recorded. State only recorded bounds and never imply continuous or "
+    "ongoing collection.\n"
+    "file_years are years in file names, not observation dates. When "
+    "relevant years in file_years_outside_coverage differ from the "
+    "declared period, state both with separate wording in the same "
+    "cited sentence: '涵蓋 [declared period]，檔案名稱含 [file year] 年。' "
+    "Use only the recorded bounds and individual file years in place of "
+    "the placeholders. Never join them into a range or infer that a file "
+    "year matches the requested coverage. If the requested date lacks "
+    "evidence, describe what the dataset contains without that date.\n"
     "Never state a measured value, total or average, or which place or "
     "dataset is\nbetter, higher or lower; when the request asks for one, say "
     "which datasets may\ncontain the data.\n"
@@ -360,6 +374,22 @@ def dataset_input(number, document, conditions):
             for resource in document["resource_context"][:3]
         ],
     }
+
+
+def _model_dataset(item):
+    # The hint draws attention to a conflict without adding evidence to
+    # the checker or inferring a bound that the catalog does not record.
+    start, end = item["coverage"]["start"], item["coverage"]["end"]
+    span = _date_span(start or end, end or start)
+    outside = []
+    if span is not None:
+        first, last = (endpoint[0] for endpoint in span)
+        outside = [
+            year
+            for year in item["file_years"]
+            if (start and year < first) or (end and year > last)
+        ]
+    return {**item, "file_years_outside_coverage": outside}
 
 
 def _normalized(text):
@@ -985,7 +1015,10 @@ def generate(payload, planner=None, settings=None):
     result = planner.generate(
         PROMPT,
         json.dumps(
-            {"request": request.query, "datasets": datasets},
+            {
+                "request": request.query,
+                "datasets": [_model_dataset(item) for item in datasets],
+            },
             ensure_ascii=False,
         ),
         schema(len(datasets)),
