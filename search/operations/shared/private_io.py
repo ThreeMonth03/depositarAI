@@ -143,32 +143,56 @@ def write_file(parent_fd, name, encoded, *, replace=False, max_bytes):
             pass
 
 
+def open_directory_path(path):
+    """Open an existing directory without following any path component.
+
+    The caller is responsible for any directory ownership or mode policy.
+    """
+    path = Path(path)
+    if path.anchor != "/" or ".." in path.parts:
+        raise ValueError("private_io_directory_path_unsafe")
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    fd = os.open("/", flags)
+    try:
+        for component in path.parts[1:]:
+            child = os.open(component, flags, dir_fd=fd)
+            os.close(fd)
+            fd = child
+        result, fd = fd, None
+        return result
+    finally:
+        if fd is not None:
+            os.close(fd)
+
+
 def open_directory(path, *, mode=0o700, create=False):
     """Walk using stable directory descriptors, creating at most one leaf."""
     path = Path(path)
     if (
-        not path.is_absolute()
+        path.anchor != "/"
         or path == Path("/")
         or ".." in path.parts
         or path.resolve() != path
     ):
         raise ValueError("private_io_directory_path_unsafe")
-    fd = os.open("/", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-    try:
-        for index, component in enumerate(path.parts[1:]):
-            if create and index == len(path.parts) - 2:
-                try:
-                    os.mkdir(component, mode=mode, dir_fd=fd)
-                    os.fsync(fd)
-                except FileExistsError:
-                    pass
-            child = os.open(
-                component,
+    if create:
+        parent_fd = open_directory_path(path.parent)
+        try:
+            try:
+                os.mkdir(path.name, mode=mode, dir_fd=parent_fd)
+                os.fsync(parent_fd)
+            except FileExistsError:
+                pass
+            fd = os.open(
+                path.name,
                 os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
-                dir_fd=fd,
+                dir_fd=parent_fd,
             )
-            os.close(fd)
-            fd = child
+        finally:
+            os.close(parent_fd)
+    else:
+        fd = open_directory_path(path)
+    try:
         actual, named = os.fstat(fd), path.lstat()
         if (
             not stat.S_ISDIR(actual.st_mode)

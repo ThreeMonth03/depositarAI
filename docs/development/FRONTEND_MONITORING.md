@@ -1,8 +1,8 @@
 # 既有前端監控收據與告警
 
-VM 前端檢查排程已退役。現行站台驗證見[辦公室 HTTPS 邊緣入口](../guide/operations.md#office-edge-tls)，
-資料集可見性檢查見[排程安裝](DATA_FRESHNESS.md#安裝排程)。既有前端監控收據仍可由
-原本的觀察器判讀。
+現行站台排程見[外部心跳監控](../guide/operations.md#external-heartbeat)。
+即時唯讀檢查沿用此觀察器的首次故障與恢復轉移，每次由當下的探測結果判讀。
+既有前端監控收據仍可由下方的觀察器判讀。資料集可見性檢查見[排程安裝](DATA_FRESHNESS.md#安裝排程)。
 
 ## 告警狀態與事件欄位
 

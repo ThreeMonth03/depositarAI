@@ -1,5 +1,7 @@
 """Evaluate cron snapshots and publish sanitized frontend alert transitions."""
 
+from __future__ import annotations
+
 from collections.abc import Callable, Mapping
 from contextlib import suppress
 from dataclasses import asdict, dataclass, fields
@@ -12,6 +14,7 @@ from pathlib import Path
 import re
 import stat
 from time import monotonic, sleep
+from typing import Optional
 from uuid import uuid4
 
 from search.operations.shared import private_io
@@ -63,7 +66,7 @@ _SUCCESS_FLAGS = (
     "backend_identity_verified",
     "upstream_tls_verified",
 )
-_Snapshot = tuple[bytes | None, bytes | None]
+_Snapshot = tuple[Optional[bytes], Optional[bytes]]
 
 
 class AlertMonitorError(ValueError):
@@ -131,7 +134,7 @@ def _matches(pattern, value):
 def _timestamp(value):
     if _matches(_UTC, value):
         try:
-            return datetime.fromisoformat(value)
+            return datetime.fromisoformat(value[:-1] + "+00:00")
         except ValueError:
             pass
     return None
@@ -718,6 +721,25 @@ def observe_cron(
     def sample():
         return _sample((receipt, output), retry_snapshot, inspect, now)
 
+    return _observe(state_root, sample, observed_at, sink, verified_revisions)
+
+
+def observe_live(state_root, *, now, healthy, frontend_checked, sink):
+    """Apply incident transitions to one new, locally executed health probe."""
+    observed_at = _observed_at(now, 1, False)
+    observation = Observation(
+        "ok" if healthy else "checker_failed",
+        checked_at=observed_at,
+        frontend="ok" if healthy and frontend_checked else _UNKNOWN,
+    )
+
+    def sample():
+        return observation, None, observed_at
+
+    return _observe(state_root, sample, observed_at, sink, {})
+
+
+def _observe(state_root, sample, observed_at, sink, verified_revisions):
     try:
         fd = private_io.open_directory(state_root)
         try:

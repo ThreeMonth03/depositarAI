@@ -1743,6 +1743,123 @@ schema 2 origin，保留現役反向入口與服務的操作 checkout。使用
 6. 用舊 HTTPS origin 驗證首頁、訪客搜尋、追問及重設，並從兩個來源確認各自的配額。
    若驗證失敗，停用外層轉送並查明原因。
 
+<a id="external-heartbeat"></a>
+
+## 外部心跳監控
+
+主機和辦公室 VM 各有一個 systemd user timer。主機從私有 loopback gateway
+探測產品，VM 經由[辦公室 HTTPS 邊緣入口](#office-edge-tls)探測 `/healthz`、首頁及引用的資產。
+探測只讀取網站，每次都送出本次結果，失敗使用 `/fail`。Healthchecks 依各自的
+check 狀態通知故障、失聯與恢復。本機保留首次故障及恢復的狀態，各自跨排程執行保存。
+
+### 建立檢查並設定秘密檔
+
+1. 在 Healthchecks.io 建立 `depositar-host` 與 `depositar-office-vm` 兩個檢查，分別設為每 **5 分鐘**
+   檢查一次、**10 分鐘**寬限。兩邊的週期必須一致，`interval_seconds` 的預設
+   300 秒對應網頁上的 5 分鐘。排程週期有變動時，一併更新網站上的週期和寬限，
+   並重裝對應的 timer。維護者在該頁確認收件人與通知通道。
+2. 在主機以操作帳號建立 `~/.config/depositarai/heartbeat-urls`。先設定
+   `umask 077`，以編輯器在私有目錄內建立檔案並確認模式為 **0600**，
+   擁有者是執行 timer 的帳號。路徑的每一層都須是實際目錄或檔案。
+   以兩個不同檢查的 Ping URL 取代以下值。
+
+   ```json
+   {"host": "<host 的 Ping URL>", "office_vm": "<office_vm 的 Ping URL>"}
+   ```
+
+   Ping URL 是可偽造心跳的憑證，保存在秘密檔內。支援精確名稱在允許清單中的
+   HTTPS Ping URL。Healthchecks.io 的預設允許名稱是 `hc-ping.com`。
+3. 在既有的 `product.json` 加入 `heartbeat`。各值可省略，下例將功能啟用並列出
+   其他預設值。`urls_file` 可使用絕對路徑或 `~/`。將 `host_check` 設為
+   `frontend` 時，檢查 `/healthz`、首頁的網站標記及引用的 JS、CSS 資產是否可讀。
+   若只需要健康端點，設為 `healthz`。各檢查的 `timeout_seconds` 至少為 5，
+   須小於各自的週期。`name` 對應 Healthchecks 的顯示名稱及本機 systemd 描述，
+   可使用 1 至 64 個英數字、空格、`.`、`_`、`-`，首尾須是英數字。
+
+   ```json
+   {
+     "heartbeat": {
+       "enabled": true,
+       "urls_file": "~/.config/depositarai/heartbeat-urls",
+       "allowed_hosts": ["hc-ping.com"],
+       "host": {"name": "depositar-host", "interval_seconds": 300, "timeout_seconds": 20},
+       "office_vm": {"name": "depositar-office-vm", "interval_seconds": 300, "timeout_seconds": 20},
+       "host_check": "frontend"
+     }
+   }
+   ```
+
+### 安裝和確認
+
+從維護者保留的來源 checkout，以一般操作帳號執行。主機與 VM 需有 Python 3
+及可執行 user unit 的 systemd 使用者管理器。將 `office_ssh` 設為現有管理
+SSH alias 或 `user@host`。沿用該設定的帳號、連接埠和已核對的主機金鑰。
+安裝使用可執行遠端命令的管理連線。邊緣反向轉送使用的專用金鑰只允許轉送。
+
+VM 從產品的 `native_public_entry` 取得 `public_origin`。確認 VM 能解析該名稱
+並連到其 HTTPS 監聽埠。若使用[安裝 VM 入口時的測試 CA](#deploy-office-edge-vm)，
+以 `--office-ca "$office_ca"` 提供 CA 公開憑證。使用系統受信任的憑證時省略此參數。
+
+```sh
+python3 scripts/depositarai.py --config "$product_config" doctor --heartbeat-only
+python3 scripts/depositarai.py --config "$product_config" heartbeat install-host
+python3 scripts/depositarai.py --config "$product_config" heartbeat install-office-vm \
+  --ssh-target "$office_ssh" --office-ca "$office_ca"
+python3 scripts/depositarai.py --config "$product_config" doctor --heartbeat-only \
+  --heartbeat-office-ssh "$office_ssh"
+```
+
+主機安裝會建立或驗證 `state_root/heartbeat` 私有狀態目錄，權限須為 0700。
+VM 會收到探測程式、探測設定及自己的 Ping URL。檔案設為 0600，位於該帳號的
+`~/.config/depositarai-heartbeat-office/` 私有目錄。安裝指令只啟用
+`depositarai-heartbeat-office-vm.timer` 及其對應服務。主機的 timer 是
+`depositarai-heartbeat-host.timer`。核對兩個 timer 的下次執行時間，並在
+Healthchecks 檢查兩邊都收到心跳。若操作帳號登出後仍須監控，確認部署原有的
+user manager 在登出後持續執行。
+
+VM 安裝和移除會核對目錄與檔案的管理標記及擁有者。遇到同名檔案衝突時，先確認
+它的歸屬，再由擁有者決定如何遷移。
+
+### 停用、移除與輪替
+
+計畫性停用前，維護者先在 Healthchecks 暫停對應檢查，避免預期中的失聯告警。
+
+```sh
+python3 scripts/depositarai.py --config "$product_config" heartbeat disable-host
+python3 scripts/depositarai.py --config "$product_config" heartbeat disable-office-vm \
+  --ssh-target "$office_ssh"
+```
+
+要退場，將上述兩個動作改為 `remove-host` 與 `remove-office-vm`。移除會刪除
+各自的 timer 與服務單元，VM 也會刪除心跳程式、探測設定及 URL 副本。主機秘密檔
+仍由維護者管理。歷史投遞紀錄保留。整體停用時在 `product.json` 設
+`"enabled": false`。`enabled` 控制主機執行與安裝，VM 上的排程透過部署指令停用。
+移除時，`systemctl --user disable --now` 會清除指向即將移除的 timer 的啟用連結，
+包含操作員手動建立的連結。
+
+1. 在 Healthchecks 建立替代檢查，核對週期、寬限、通知通道與收件人。
+2. 以操作帳號將替代檢查的 Ping URL 寫入同一私有目錄中的 0600 JSON 暫存檔，
+   再原子取代主機秘密檔。重跑對應安裝指令，VM 會收到新副本。
+3. 在 Healthchecks 確認替代檢查收到新心跳，並確認預期的通知能送達收件人。
+   兩項都確認後，撤銷舊檢查。
+
+### 故障判讀
+
+| 結果 | 檢查項目 |
+| --- | --- |
+| `configuration: incomplete` | 確認秘密檔格式、擁有者、0600 權限、允許清單與辦公室 HTTPS 公開 origin。 |
+| `last_sent.status: fail` | 心跳通道已接收故障。主機查看 loopback gateway，VM 查看 HTTPS、CA、首頁與 `/healthz`。 |
+| `last_attempt.delivery` 為 `dns_error`、`timeout`、`tls_error` 或其他錯誤 | 核對對外 DNS、TLS 信任與網路。比較 `last_sent.time` 和本次嘗試時間。暫時性投遞錯誤最多再試一次，兩次共用本次執行的期限。 |
+| `last_attempt.delivery: response_rejected` | 服務回覆缺少 `OK` 確認。核對檢查是否有效、是否已超過服務的頻率上限。 |
+| `heartbeat_state_unavailable` | 本次送出狀態目錄故障。檢查路徑、擁有者、0700 權限與可寫性。安全重建目錄後會恢復探測。 |
+| `heartbeat_busy` | 同一檢查已有執行中的程序，本次略過。 |
+| `no_receipt` 或 `receipt_unavailable` | 核對排程、操作帳號與私有 state。VM 可使用上面的 SSH 版 `doctor` 核對；預設 `doctor` 以 `remote` 標示 VM 紀錄。 |
+| Healthchecks 顯示失聯 | 確認 timer 是否在跑、主機或 VM 是否離線，以及該端能否出站。若只有 `office_vm` 故障，優先排查辦公室入口；兩邊同時故障時也要檢查共用主機與外部網路。 |
+
+`doctor` 以 UTC 顯示最後一次成功送達的結果和時間，以及最近一次投遞嘗試。
+心跳 payload 與本機投遞紀錄只保存固定狀態和診斷代碼所需的資訊。要核對
+Healthchecks 的通知與收件人，使用維護者帳號在服務網頁檢查。
+
 ## 打包交接與離線核對
 
 資料與映像準備完成後，指定新的目的目錄及已核對的 Gitleaks 執行檔：

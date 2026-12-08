@@ -695,6 +695,9 @@ def run_doctor(
     ):
         return report
 
+    from search.operations.heartbeat.operator import heartbeat_report
+
+    report["heartbeat"] = heartbeat_report(config)
     docker_ok = _runtime_checks(report, config, repo_root, runner)
 
     _model_checks(report, config, deep_verify)
