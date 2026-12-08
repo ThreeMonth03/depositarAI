@@ -644,10 +644,17 @@ export function isPublicEntryMaintenance(error: unknown): boolean {
   );
 }
 
+export function isVerificationRequired(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    error.status === 403 &&
+    error.code === "challenge_required"
+  );
+}
+
 export type SearchErrorPolicy = {
   recovery: "reset" | "retry";
   message: string;
-  action?: "verify";
 };
 
 function retryHint(seconds: number | undefined): string {
@@ -681,11 +688,10 @@ export function classifySearchError(
         recovery: "retry",
         message: "本輪的自動重試紀錄已滿。你可以手動重試這次搜尋。",
       };
-    if (error.code === "challenge_required")
+    if (isVerificationRequired(error))
       return {
         recovery: "retry",
-        message: "請先完成瀏覽器驗證，再回來送出搜尋。原有搜尋條件未修改。",
-        action: "verify",
+        message: "無法完成瀏覽器驗證，請稍後再試。",
       };
 
     const anonymousMessage = anonymousQuotaMessage(
@@ -1144,6 +1150,7 @@ export async function sendTurn(
   isCurrent: () => boolean,
   onWait: (wait: TurnWait | null) => void,
   recoveryAttempts: readonly string[] = [],
+  busyRetries = BUSY_RETRY_ATTEMPTS,
 ): Promise<TurnReconciliation | null> {
   const { attempt: firstAttempt, ...body } = submission;
   let attempt = firstAttempt;
@@ -1241,7 +1248,7 @@ export async function sendTurn(
         }
       },
       isCurrent,
-      BUSY_RETRY_ATTEMPTS,
+      busyRetries,
       onWait,
     ).catch((error) => {
       if (

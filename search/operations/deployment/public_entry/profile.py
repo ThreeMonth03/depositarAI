@@ -896,6 +896,7 @@ def _render_apisix_routes(config):
         )
 
     route("public-home", "/", ["GET", "HEAD"])
+    route("public-help", "/help", ["GET", "HEAD"])
     route("public-assets", "/assets/*", ["GET", "HEAD"], versioned_assets=True)
     route("public-favicon", "/favicon.ico", ["GET", "HEAD"])
     route("public-robots", "/robots.txt", ["GET", "HEAD"])

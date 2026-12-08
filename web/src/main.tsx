@@ -13,6 +13,7 @@ import type { SearchMessage } from "./search/session";
 import { Results, TurnNotice } from "./search-results";
 import { RetryCountdown, SearchProgress } from "./search-progress";
 import { SearchAccess } from "./search-access";
+import { SearchHelp, useHelpNavigation } from "./search-help";
 import { TraceChoice } from "./trace-choice";
 import searchSymbol from "./assets/search-symbol.svg?no-inline";
 import "./styles.css";
@@ -40,32 +41,9 @@ const examples = [
   { label: "颱風路徑", query: "找颱風路徑資料" },
 ];
 
-function SearchHelp({ clock }: { clock: string | null }) {
-  return (
-    <details className="usage-notes header-disclosure" name="search-header">
-      <summary>說明</summary>
-      <div className="header-panel">
-        <p>
-          每次搜尋暫存 30 分鐘，最多 20
-          輪。不建立永久對話記憶；重新整理或「新搜尋」即可重新開始。另行選擇提供的測試紀錄依告知期限保存，可在本次搜尋有效期間撤回；到期或重整後請聯絡維護者。
-        </p>
-        <p>
-          可追問主題、資料涵蓋時間或格式。目前不提供附近、距離篩選或檔案內文問答。AI
-          摘要上的編號可跳到對應的資料集。
-        </p>
-        <p>資料來源：公開資料集說明，以及已收錄的 CSV 欄位與 PDF 文字節錄。</p>
-        <p>地名以文字比對。日期指資料涵蓋的期間。</p>
-        <p>下載清單包含本輪列出的資料集（含已收合的結果）。</p>
-        <p>
-          年份可寫「民國111年」或「西元2022年」。農曆日期僅作文字搜尋，不換算或套用日期篩選。
-        </p>
-        {clock && <p>本次參考日：{clock}</p>}
-      </div>
-    </details>
-  );
-}
-
 function SearchApp() {
+  const { showHelp, helpPath, helpLink, openHelp, returnToSearch } =
+    useHelpNavigation();
   const [topK, setTopK] = useState(DEFAULT_RESULT_LIMIT);
   const [openResults, setOpenResults] = useState<Set<string>>(() => new Set());
   const {
@@ -88,7 +66,11 @@ function SearchApp() {
     epoch,
     access,
     accessInfo,
-    errorAction,
+    verification,
+    draft,
+    retryVerification,
+    confirmVerification,
+    cancelVerification,
     canRetry,
     retryAt,
     retry,
@@ -97,7 +79,7 @@ function SearchApp() {
     editConditions,
     recheckAccess,
     retryOverview,
-  } = useSearchSession(topK);
+  } = useSearchSession(topK, showHelp);
 
   useEffect(() => {
     setTopK(DEFAULT_RESULT_LIMIT);
@@ -141,6 +123,10 @@ function SearchApp() {
     isRunning,
     onNew,
   });
+  useEffect(() => {
+    if (draft !== null) runtime.thread.composer.setText(draft);
+  }, [draft, runtime]);
+
   const newestFirst = [...messages].reverse();
   const latestResultId = newestFirst.find(
     (message) => message.result?.search,
@@ -155,6 +141,7 @@ function SearchApp() {
     isResetting ||
     captureBlocked ||
     mustReset ||
+    verification?.phase === "leaving" ||
     access !== "ready";
   const hasConversation = messages.length > 0;
   const resultLimit = (
@@ -181,10 +168,27 @@ function SearchApp() {
     latest.result?.status === "clarification_required"
       ? `${latest.text} 新條件尚未套用。`
       : "";
+  const showConditionAccess =
+    verification?.condition && latestResultId && conditionTurn?.conditionTools;
+  const accessNotice = (
+    <SearchAccess
+      status={access}
+      phase={verification?.phase}
+      interrupted={verification?.interrupted ?? false}
+      condition={verification?.condition ?? false}
+      retryVerification={() =>
+        retryVerification(runtime.thread.composer.getState().text)
+      }
+      confirmVerification={confirmVerification}
+      cancelVerification={cancelVerification}
+      recheck={recheckAccess}
+    />
+  );
   return (
     <AssistantRuntimeProvider runtime={runtime}>
       <div
         className={`app-shell ${hasConversation ? "has-conversation" : "home"}`}
+        hidden={showHelp}
       >
         <header className="site-header">
           {hasConversation && (
@@ -219,7 +223,14 @@ function SearchApp() {
                 <span className="explore-prefix">探索 </span>depositar ↗
               </span>
             </a>
-            <SearchHelp clock={clock} />
+            <a
+              className="help-link"
+              href={helpPath}
+              ref={helpLink}
+              onClick={openHelp}
+            >
+              說明
+            </a>
             <button
               className="reset"
               onClick={reset}
@@ -249,11 +260,6 @@ function SearchApp() {
                   </p>
                 </div>
               )}
-              <SearchAccess
-                status={access}
-                info={accessInfo}
-                recheck={recheckAccess}
-              />
               <p className="sr-only" aria-live="polite" aria-atomic="true">
                 {announcement}
               </p>
@@ -337,9 +343,12 @@ function SearchApp() {
                                       state: conditionTurn.result.state,
                                       tools: conditionTurn.conditionTools,
                                       disabled: composerDisabled,
+                                      notice: showConditionAccess
+                                        ? accessNotice
+                                        : undefined,
                                       onEdit: (edit, label) => {
                                         restoreConditions.current = true;
-                                        void editConditions(edit, label);
+                                        return editConditions(edit, label);
                                       },
                                     }
                                   : undefined
@@ -358,20 +367,12 @@ function SearchApp() {
                 </ThreadPrimitive.Messages>
               </div>
               {isRunning && <SearchProgress waiting={waiting} />}
+              {!showHelp && !showConditionAccess && accessNotice}
               {error && (
                 <div className="state-notice error" role="alert">
                   <p>{error}</p>
                   {retryAt !== null && <RetryCountdown until={retryAt} />}
                   <div className="error-actions">
-                    {errorAction === "verify" && (
-                      <a
-                        href="/verify"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                      >
-                        完成瀏覽器驗證 ↗
-                      </a>
-                    )}
                     {canRetry && (
                       <button
                         onClick={retry}
@@ -425,6 +426,13 @@ function SearchApp() {
           </ThreadPrimitive.Root>
         </main>
       </div>
+      {showHelp && (
+        <SearchHelp
+          clock={clock}
+          access={accessInfo}
+          returnToSearch={returnToSearch}
+        />
+      )}
     </AssistantRuntimeProvider>
   );
 }

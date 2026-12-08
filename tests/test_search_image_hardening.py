@@ -90,6 +90,7 @@ class SearchImageHardeningTests(unittest.TestCase):
                 "!web/src/search/export.ts",
                 "!web/src/search/public-fields.json",
                 "!web/src/search/summary.ts",
+                "!web/src/search/verification.ts",
                 "!web/src/assets/",
                 "!web/src/assets/search-symbol.svg",
                 "!web/src/assets/search-logo.svg",

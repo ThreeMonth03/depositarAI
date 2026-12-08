@@ -2,6 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 import type { ConditionEdit, Reply } from "../src/api";
+import { anonymousAccess } from "./access-fixture";
 
 const toolbar = (page: Page) =>
   page.getByRole("group", { name: "調整搜尋條件" });
@@ -81,6 +82,61 @@ function expectFormats(reply: Reply, include: string[], exclude: string[]) {
   else
     expect(reply.result.search?.applied_conditions?.formats ?? null).toBeNull();
 }
+
+test("a challenged condition edit keeps the result and selected years until re-verification", async ({
+  page,
+}) => {
+  const visits: string[] = [];
+  await page.route("**/api/access", (route) =>
+    route.fulfill({ json: anonymousAccess }),
+  );
+  await page.route("**/verify", (route) => {
+    visits.push("/verify");
+    return route.fulfill({ status: 302, headers: { Location: "/" } });
+  });
+  const sends: object[] = [];
+  await page.route("**/api/turn", (route) => {
+    const sent = route.request().postDataJSON();
+    sends.push(sent);
+    return sent.edit
+      ? route.fulfill({
+          status: 403,
+          json: { error: { code: "challenge_required" } },
+        })
+      : route.continue();
+  });
+
+  await page.clock.install();
+  await firstSearch(page);
+  const result = page.locator(".result-card").first();
+  const title = await result.locator("h3").innerText();
+  await byName(page, "時間").click();
+  const start = toolbar(page).getByLabel("起始年份");
+  const end = toolbar(page).getByLabel("結束年份");
+  await start.selectOption("2024");
+  await end.selectOption("2024");
+  await byName(page, "套用").click();
+  const alert = page.getByRole("alert");
+  await expect(alert).toContainText("條件未套用");
+  await expect(alert).toContainText(
+    "需要重新完成瀏覽器驗證，驗證後會重新開始搜尋",
+  );
+  await expect(start).toHaveValue("2024");
+  await expect(end).toHaveValue("2024");
+  await expect(result).toContainText(title);
+  await expect(page).toHaveURL(/\/$/);
+  await page.clock.runFor(2000);
+  await page.screenshot({
+    path: `${output}/verification-condition-edit.png`,
+    fullPage: true,
+  });
+  expect(visits).toEqual([]);
+  await alert.getByRole("button", { name: "重新驗證", exact: true }).click();
+  await expect.poll(() => visits).toEqual(["/verify"]);
+  await expect(page.getByRole("textbox", { name: "搜尋或追問" })).toBeEnabled();
+  await expect(result).toHaveCount(0);
+  expect(sends).toHaveLength(2);
+});
 
 test("condition tools edit and rerun the committed search through both HTTP APIs", async ({
   page,
