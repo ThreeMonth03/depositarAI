@@ -20,7 +20,13 @@ from urllib.parse import urlsplit
 
 from search.operations.config import native_gateway_network
 from search.operations.deployment import composition, edge_tls_config, tls
-from search.operations.deployment.public_entry import modes, preflight, updates
+from search.operations.deployment import tls_reload
+from search.operations.deployment.public_entry import (
+    certificates,
+    modes,
+    preflight,
+    updates,
+)
 from search.operations.deployment.public_entry.antibot import INGRESS
 from search.operations.deployment.public_entry.profile import (
     validate_public_entry_config,
@@ -484,6 +490,67 @@ class NativePublicGatewayFixture(AnubisRuntimeFixture):
             )
             with connection.getresponse() as response:
                 return response.status, json.load(response)
+
+
+class NativeTLSReloadTests(NativePublicGatewayFixture):
+    publish_entry = True
+
+    @classmethod
+    def profile_overrides(cls, root):
+        overrides = super().profile_overrides(root)
+        seed = Path(overrides["native_gateway_tls"])
+        managed = root / "managed-tls"
+        tls_reload.initialize_native(managed, seed)
+        return {
+            **overrides,
+            "native_gateway_tls": str(managed),
+            "loopback_port": _port(),
+        }
+
+    def test_native_reload_keeps_all_three_peers_serving(self):
+        root = self.compose_file.parent
+        directory = self.profile.native_gateway_tls
+        candidate = root / "renewed"
+        tls.issue_generation(root / "ca", candidate, tls.NATIVE_PEERS)
+        call = self.gateway.docker.call
+        before = certificates._native_containers(self.profile, call, directory)
+        stop, served = Event(), Event()
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            monitor = pool.submit(self.watch_health, stop, served)
+            try:
+                self.assertTrue(served.wait(5))
+                tls_reload.rotate_native(
+                    directory,
+                    candidate,
+                    lambda: certificates.reload_containers(call, before),
+                    self.check_health,
+                )
+            finally:
+                stop.set()
+            self.assertGreater(monitor.result(timeout=5), 2)
+        self.assertEqual(
+            certificates._native_containers(self.profile, call, directory),
+            before,
+        )
+
+    def watch_health(self, stop, served):
+        count = 0
+        while not stop.is_set():
+            self.check_health()
+            count += 1
+            served.set()
+            stop.wait(0.35)
+        return count
+
+    def check_health(self):
+        authority = urlsplit(self.profile.public_origin).netloc
+        with closing(
+            HTTPConnection("127.0.0.1", self.profile.loopback_port, timeout=5)
+        ) as connection:
+            connection.request("GET", "/healthz", headers={"Host": authority})
+            with connection.getresponse() as response:
+                self.assertEqual(response.status, 200)
+                self.assertEqual(json.load(response), {"status": "ok"})
 
 
 class NativePublicTraceTests(NativePublicGatewayFixture):

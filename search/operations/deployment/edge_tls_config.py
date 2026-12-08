@@ -170,6 +170,7 @@ def render_vm(
     transport=DIRECT,
     vm_bind_address=None,
     hsts=False,
+    reloadable=False,
 ):
     origin_address = transport_address(transport, origin_address)
     if transport == SSH_REVERSE:
@@ -179,7 +180,7 @@ def render_vm(
         if vm_bind_address is not None:
             raise ValueError("edge_tls_vm_bind_requires_ssh_reverse")
         listen = str(PORT)
-    return _render(
+    config = _render(
         "vm",
         public_origin,
         "$proxy_protocol_addr",
@@ -194,3 +195,20 @@ def render_vm(
         ORIGIN_NAME=dns_name(origin_name),
         ORIGIN=f"{origin_address}:{port_number(origin_port)}",
     )
+    if reloadable:
+        config = vm_managed_config(config)
+    return config
+
+
+def vm_managed_config(config):
+    for name in (
+        b"server.crt",
+        b"server.key",
+        b"client.crt",
+        b"client.key",
+        b"origin-ca.crt",
+    ):
+        config = config.replace(
+            b"/run/edge-tls/" + name, b"/run/edge-tls/current/" + name
+        )
+    return config

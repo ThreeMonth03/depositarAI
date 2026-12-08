@@ -64,10 +64,12 @@ def _native_antibot(config, result):
     anubis["environment"]["POLICY_FNAME"] = "/etc/anubis/policy.yaml"
     anubis["volumes"][0]["target"] = "/etc/anubis/policy.yaml"
     edge["volumes"].extend(
-        _mount(config.native_gateway_tls / name, f"{tls.MOUNT_ROOT}/{name}")
-        for name in tls.generation_files("public-edge")
+        _mount(source, target)
+        for source, target in tls.native_mounts(
+            config.native_gateway_tls, "public-edge"
+        )
     )
-    mount = tls.MOUNT_ROOT
+    mount = tls.native_material_path(config.native_gateway_tls)
     result["assets"]["antibot-nginx.conf"] = (
         result["assets"]["antibot-nginx.conf"]
         .replace("http://antibot:8923", "http://127.0.0.1:8923")

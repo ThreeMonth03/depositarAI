@@ -1190,17 +1190,34 @@ Uvicorn listener 容量。若是 native gateway 的 BFF 授權子請求遇到 50
 
 ### 輪替 native 入口憑證
 
-用原 CA 對一個新目錄重做 `issue-native`。若 CA 本身要輪替，先在新目錄執行
-`create-ca`。保留使用中的憑證目錄供回退，每個世代使用不同目錄。
-以新設定和憑證路徑準備目標，通過 `preflight-update` 及
-[入口儲存預檢](#public-entry-storage-preflight)後，再於維護時段
-[停用入口並解除共用網路](#stop-native-public-entry)，執行 `stop-gateway --for-update`。
-依
-[保留狀態流程](#retire-legacy-public-entry)保留 Redis 及 Anubis 資料。依
-[首次啟用順序](#first-native-public-entry)啟動 gateway、啟用入口、恢復 HTTPS 並驗證。
-若同時輪替 `edge_secret_file`，每個要服務或可回退的 BFF 都須以新金鑰啟動。
-切換、回退或恢復若回報 `gateway_activation_public_contract_changed`，
-檢查活躍 APISIX 與目標 BFF 是否已載入同一把金鑰再重試。
+保留簽發 CA，將新 leaf 簽到新的私有世代目錄。下列命令在產品主機執行，
+`product_config` 指向現役產品設定。
+
+```sh
+python3 -m search.operations.deployment.tls issue-native "$native_ca" "$new_native_tls" &&
+python3 scripts/edge_tls.py reload-native --config "$product_config" \
+  --materials "$new_native_tls"
+```
+
+輪替會核對 CA、憑證效期、用途、伺服器名稱和私鑰配對，再重載 gateway、APISIX
+和 public-edge。mTLS 接收端在切換期間同時接受新舊 leaf 的序號，健康檢查通過後
+收回舊序號。指令失敗時會重載原世代。保留原憑證至回退窗口結束，回退時將
+`--materials` 改為仍有效的原世代目錄。輪替後由 HTTPS 驗證 `/healthz` 和首頁。
+
+舊入口使用逐檔 bind mount，需在一次維護窗口遷移。用現役憑證世代
+`old_native_tls` 初始化固定掛載目錄，再讓入口設定的 `native_gateway_tls`
+指向該目錄。
+
+```sh
+python3 -m search.operations.deployment.tls init-native "$old_native_tls" "$native_tls_mount"
+```
+
+依[更新預檢與停止現役順序](#release-upgrade-and-rollback)和
+[入口儲存預檢](#public-entry-storage-preflight)遷移 gateway 與公開入口，
+保留 Redis 及 Anubis 資料。使用[首次啟用順序](#first-native-public-entry)恢復入口。
+新安裝在準備 gateway 前初始化固定掛載目錄。輪替 CA 時，安排維護窗口，先在另一目錄
+用 `create-ca` 建立 CA 並簽發葉憑證，重新初始化掛載目錄，再依同一停機順序重新部署。
+如果也輪替 `edge_secret_file`，每個要服務或可回退的 BFF 都須以新金鑰啟動。
 
 入口設定欄位及 TLS 邊界見
 [Native gateway](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PUBLIC_ACCESS.md#native-gateway)。
@@ -1706,24 +1723,63 @@ schema 2 origin，保留現役反向入口與服務的操作 checkout。使用
 
 #### 憑證輪替與故障回復
 
-將新憑證放在新目錄並保留原世代與 CA 信任，避免更新正在掛載的檔案。VM
-伺服器憑證可單獨重建 VM 代理。更換 VM 用戶端憑證時，先封存同時帶有新舊
-兩個 `--client-sha256` 的主機世代。若更換用戶端 CA，該世代需包含新舊 CA 公憑證。
-主機同時驗證憑證鏈與核准的 leaf 指紋。安排短窗口，以 `stop-origin` 停止現役主機代理，
-再以 `start-origin --generation` 啟動過渡世代。重建 VM 代理使其載入新材料，從 VM
-驗證成功後，再封存並切至只接受新指紋／CA 的世代。主機伺服器 CA 輪替時，
-先在 VM 信任新舊 CA，再切主機世代，驗證後移除舊 CA。
+先確認舊 leaf 在回退期間仍有效。將新 leaf 及原 CA 放在新的 0700 目錄，
+檔案模式為 0600。以下為辦公室 90 天期 leaf 的更新順序。
 
-每次換主機或 VM 代理，從停止舊代理起計時，最多用 60 秒讓同一 HTTPS origin 的
-`/healthz` 恢復 200。啟停命令失敗、TLS 驗證失敗或 60 秒到期仍未恢復時，立即回退。
-另外預留 60 秒恢復原世代並確認健康。超過復原時間時，停用站台轉送並依故障處理接手。
-輪替前先準備好新舊兩邊的完整設定、映像與憑證，並確認回退時舊憑證仍在有效期內。
+1. 在產品主機，以現役的 `prepare-origin` 參數封存新世代，另加
+   `--server-ca "$origin_ca"`。這個參數封存 VM 驗證 origin 的 CA。
+   新裝或一次性遷移時，以這個世代在維護窗口啟動 origin，建立可熱載入的目錄掛載。
+   之後的 origin leaf 更新只需準備世代，再執行：
 
-若啟動中斷，在窗口內可用同一個 `--generation` 重試一次。主機會用啟動前寫入的
-意圖紀錄核對已建立的容器。要回退時，在 VM 停用此站台轉送。主機先執行
-`python3 scripts/edge_tls.py stop-origin --state-root "$product_state_root"`，
-再用原世代執行 `start-origin`。在 VM 以原世代目錄和來源版本重建代理，
-重新驗證 TLS、搜尋和來源配額。各世代、材料與資料保留到回退窗口結束。
+   ```sh
+   python3 scripts/edge_tls.py reload-origin --state-root "$product_state_root" \
+     --generation "$new_origin_generation" --origin-name "$origin_dns"
+   ```
+
+2. 若 VM 用戶端 leaf 有變更，先在 origin 用 `prepare-origin` 封存同時帶新舊
+   `--client-sha256` 的過渡世代，再以 `reload-origin` 切換。確認新舊指紋均
+   由維護者核准。只輪替 VM 的瀏覽器 leaf 時可跳過這一步。
+3. 在 VM 執行下列命令。`EDGE_TLS_VM_DIR` 是現役 Compose 的目錄掛載來源，
+   `new_vm_materials` 包含伺服器與 client 憑證／私鑰、`origin-ca.crt`。
+   `office_ca` 和 `vm_client_ca` 分別是瀏覽器信任的簽發 CA 和 origin 驗證
+   VM client 的 CA 公憑證。`vm_probe_address` 使用 VM 可達的現役 IPv4。
+
+   ```sh
+   python3 scripts/edge_tls.py reload-vm --vm-dir "$EDGE_TLS_VM_DIR" \
+     --materials "$new_vm_materials" --public-origin "$public_origin" \
+     --probe-address "$vm_probe_address" --office-ca "$office_ca" \
+     --client-ca "$vm_client_ca"
+   ```
+
+   指令會用原 HTTPS authority 確認送出的新 leaf 並核對 `/healthz`。
+   第一次輪替會把現役設定改成從 `current/` 載入。之後用 `render-vm` 重產
+   `nginx.conf` 時加 `--reloadable`。
+4. 透過 VM 驗證 HTTPS、搜尋與來源配額。若輪替了 VM client leaf，最後在 origin
+   封存只帶新指紋的世代，使用 `reload-origin` 移除舊指紋，並再次驗證。
+
+`tls_ca_mismatch`、`tls_certificate_untrusted`、`tls_certificate_expired`、
+`tls_certificate_not_yet_valid` 或 `tls_key_mismatch` 表示新材料在切換前被拒絕。
+`tls_reload_failed` 表示已重載原世代，`tls_rollback_failed` 需要操作員依手冊
+核對實際服務的憑證及健康狀態。若要手動回退，保留有效的原材料，依原順序重載。
+VM client 回退前，先讓 origin 恢復同時核准新舊指紋。CA 輪替需要維護窗口。
+先在接收端加入新 CA，再換 leaf 並確認流量，最後移除舊 CA。
+
+#### 檢查憑證到期
+
+`doctor` 的 `tls_expiry` 檢查與 `status` 的 `tls_expiry` 欄位列出角色、
+UTC 到期時間與剩餘整天數。21 天內為 warning，7 天內或已到期為 error。
+`doctor` 遇到 error 會回傳非零結束碼。CA bundle 會逐張列出到期時間。
+
+產品主機從現役 origin 封存及 native 入口設定讀取公憑證。辦公室 VM 的材料
+可在 VM 上直接檢查。若要在產品主機合併檢查，將下列相同的 VM 公憑證檔名複製到
+操作員的私人目錄，並在 `doctor` 或 `status` 加上 `--vm-tls-dir "$vm_public_certs"`。
+只需 `server.crt`、`client.crt`、`origin-ca.crt`、`office-ca.crt` 和
+`vm-ca.crt`。請在每次輪替後刷新這份副本。
+
+```sh
+python3 scripts/edge_tls.py doctor-vm --vm-dir "$EDGE_TLS_VM_DIR" \
+  --office-ca "$office_ca" --client-ca "$vm_client_ca"
+```
 
 <a id="rollback-office-edge-tls"></a>
 

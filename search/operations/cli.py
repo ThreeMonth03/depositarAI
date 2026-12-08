@@ -1091,6 +1091,9 @@ def parser():
         "--heartbeat-office-ssh",
         help="read the office receipt over an existing SSH management target",
     )
+    doctor.add_argument(
+        "--vm-tls-dir", type=Path, help="public VM TLS material"
+    )
     _package_admission_options(doctor)
     _restore_limits(doctor)
     sync = commands.add_parser(
@@ -1105,8 +1108,11 @@ def parser():
     _profile_selection(sync)
     sync.add_argument("--baseline-bundle", type=Path)
     sync.add_argument("--baseline-manifest-sha256")
-    commands.add_parser(
-        "status", help="local staging receipts, not runtime health"
+    status = commands.add_parser(
+        "status", help="local staging receipts and certificate expiry"
+    )
+    status.add_argument(
+        "--vm-tls-dir", type=Path, help="public VM TLS material"
     )
     commands.add_parser(
         "prepare-secrets",
@@ -1574,6 +1580,12 @@ _CATALOG_REPORTS = {
 }
 
 
+def _status_report(lifecycle, config, options):
+    if options.vm_tls_dir is not None:
+        return lifecycle.status(config, vm_tls_dir=options.vm_tls_dir)
+    return lifecycle.status(config)
+
+
 def _runtime_report(options):
     from search.operations import config as product_config
 
@@ -1582,7 +1594,14 @@ def _runtime_report(options):
         from search.operations import doctor
 
         return doctor.run_doctor(
-            config, repo_root=ROOT, deep_verify=options.deep
+            config,
+            repo_root=ROOT,
+            deep_verify=options.deep,
+            **(
+                {"vm_tls_dir": options.vm_tls_dir}
+                if options.vm_tls_dir
+                else {}
+            ),
         )
     from search.operations import lifecycle
 
@@ -1641,6 +1660,7 @@ def _runtime_report(options):
         "recover-runtime": lifecycle.recover_runtime,
         "build-images": lifecycle.build_images,
         "build-catalog-images": lifecycle.build_catalog_images,
+        "status": lambda config: _status_report(lifecycle, config, options),
         "prepare-query": lifecycle.prepare_query,
         "prepare-index": lifecycle.prepare_index,
         "start-index": lifecycle.start_index,

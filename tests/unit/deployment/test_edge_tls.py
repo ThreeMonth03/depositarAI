@@ -17,6 +17,7 @@ import unittest
 from unittest.mock import patch
 
 from search.operations.deployment import edge_tls, edge_tls_config as edge
+from search.operations.deployment import tls, tls_reload
 from search.operations.deployment.gpu import collect
 from search.operations.deployment.source_bundle import NGINX_BASE
 from search.operations.shared import private_io
@@ -187,6 +188,64 @@ class EdgeTransportTests(unittest.TestCase):
         }
         return edge_tls.prepare(
             self.root, self.entry, self.materials, **options
+        )
+
+    def _issue_origin(self, ca, label):
+        generation = self.root / label
+        tls.issue_generation(ca, generation, {"origin.example.test": "server"})
+        for source, target in (
+            ("origin.example.test.pem", "server.crt"),
+            ("origin.example.test.key", "server.key"),
+            (tls.CA_CERT, "vm-ca.crt"),
+        ):
+            shutil.copyfile(generation / source, self.materials / target)
+        return tls.certificate_serial(self.materials / "server.crt")
+
+    def test_origin_reload_keeps_the_container_seal_and_rolls_back(self):
+        ca = self.root / "ca"
+        tls.create_ca(ca)
+        self._issue_origin(ca, "first")
+        first = self.prepare(server_ca=ca / tls.CA_CERT)
+        state = self.root / edge_tls.STATE
+        bootstrap = state / first
+        plan = edge_tls._load_plan(state, first)
+        edge_tls._initialize_runtime(bootstrap, plan)
+        active = {
+            "generation": first,
+            "container": CPU_ID,
+            "image": IMAGE,
+            "network": NETWORK,
+        }
+        with edge_tls._locked(self.root) as fd:
+            private_io.write_json(
+                fd, edge_tls.ACTIVE, active, max_bytes=edge_tls.PLAN_LIMIT
+            )
+        serial = self._issue_origin(ca, "second")
+        target = self.prepare(
+            server_ca=ca / tls.CA_CERT, fingerprints=["a" * 64, "b" * 64]
+        )
+        with (
+            patch.object(edge_tls, "_proof"),
+            patch.object(tls_reload, "nginx_reload") as reload,
+        ):
+            edge_tls.reload_origin(
+                self.root, target, "origin.example.test", self.fail
+            )
+            selected = tls_reload.current(bootstrap / "runtime")
+            self.assertEqual(
+                tls.certificate_serial(selected / "server.crt"), serial
+            )
+            self.assertEqual(reload.call_args.args[1], CPU_ID)
+            reload.side_effect = [OSError, None]
+            with self.assertRaisesRegex(
+                tls.RotationError, "^tls_reload_failed$"
+            ):
+                edge_tls.reload_origin(
+                    self.root, first, "origin.example.test", self.fail
+                )
+        self.assertEqual(tls_reload.current(bootstrap / "runtime"), selected)
+        self.assertEqual(
+            json.loads((state / edge_tls.ACTIVE).read_bytes()), active
         )
 
     def test_reverse_origin_requires_loopback_and_enrollment(self):

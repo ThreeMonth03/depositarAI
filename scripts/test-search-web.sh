@@ -32,6 +32,7 @@ oss_gateway_a_modules=(
 oss_gateway_b_modules=(
   tests.integration.public_entry.test_identity_gateway
   tests.integration.public_entry.test_updates
+  tests.integration.public_entry.test_tls_reload
 )
 oss_gateway_modules=("${oss_gateway_a_modules[@]}" "${oss_gateway_b_modules[@]}")
 case "$suite" in

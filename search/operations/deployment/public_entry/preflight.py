@@ -370,7 +370,9 @@ def verify_bound_backend(profile, *, runner=subprocess.run):
     return verify_private_backend(profile, release, runner=runner)
 
 
-def _running_services(call, role, *, project=None):
+def _running_services(
+    call, role, *, project=None, inspect_format=CONTAINER_FORMAT
+):
     ids = (
         call(
             [
@@ -396,7 +398,7 @@ def _running_services(call, role, *, project=None):
     )
     if not ids:
         return []
-    rows = _objects(call(["inspect", "--format", CONTAINER_FORMAT, *ids]))
+    rows = _objects(call(["inspect", "--format", inspect_format, *ids]))
     _require(
         len(rows) == len(ids) and {row.get("Id") for row in rows} == set(ids),
         "inspection_failed",
@@ -448,6 +450,8 @@ def compatible_running_entry(call, native_public):
         return None
     _require(native_public is not None, "contract_changed")
     subnet = native_gateway_network(native_public["subnet"])
+    suffix = "" if native_public.get("tls_reload") else "/public-entry.pem"
+    source = native_public["tls_directory"] + (suffix or "/public-entry")
     _require(
         version == composition.NATIVE_ENTRY_VERSION
         and native_public["version"] == NATIVE_PUBLIC_VERSION
@@ -459,8 +463,7 @@ def compatible_running_entry(call, native_public):
         and ingress.get("IPAddress") == str(subnet[3])
         and _bind_sources(row, "/run/secrets/edge-key")
         == [native_public["edge_secret_file"]]
-        and _bind_sources(row, tls.MOUNT_ROOT + "/public-entry.pem")
-        == [native_public["tls_directory"] + "/public-entry.pem"],
+        and _bind_sources(row, tls.MOUNT_ROOT + suffix) == [source],
         "contract_changed",
     )
     return row["Id"]

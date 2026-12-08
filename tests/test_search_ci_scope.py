@@ -1086,6 +1086,8 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
             "test_published_loopback_serves_readiness_and_large_assets",
             "public_entry.test_anubis_identity.NativePublicTraceTests."
             "test_only_private_listener_can_capture_a_consented_turn",
+            "public_entry.test_anubis_identity.NativeTLSReloadTests."
+            "test_native_reload_keeps_all_three_peers_serving",
             "public_entry.test_anubis_identity.OfficeAbuseTests."
             "test_classifies_anubis_proof_responses",
             "public_entry.test_anubis_identity.OfficeAbuseTests."
@@ -1136,6 +1138,10 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
             "test_pair_update_manual_rollback_and_failed_frontend_preserve_quotas",
             "public_entry.test_updates.PublicEntryModeRuntimeTests."
             "test_switch_modes_preserves_inflight_requests_and_rollback_state",
+            "public_entry.test_tls_reload.TLSReloadRuntimeTests."
+            "test_serves_continuously_and_restores_old_leaf_after_failed_probe",
+            "public_entry.test_tls_reload.TLSReloadRuntimeTests."
+            "test_vm_rotation_verifies_leaf_and_https_health",
             "test_gpu_local_volume.LocalVolumeMetadataRuntimeTests."
             "test_real_local_volume_metadata_and_container_shape_without_gpu_probe",
         }
@@ -1190,7 +1196,7 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
         self.assertEqual(original, set(selected["oss"]))
         self.assertEqual(policy, set(selected["oss-policy"]))
         self.assertEqual(original - policy, set(selected["oss-gateway"]))
-        self.assertEqual(10, len(selected["oss-gateway"]))
+        self.assertEqual(12, len(selected["oss-gateway"]))
         self.assertFalse(
             set(selected["oss-policy"]) & set(selected["oss-gateway"])
         )
@@ -1199,7 +1205,7 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
             set(selected["oss-policy"]) | set(selected["oss-gateway"]),
         )
         self.assertEqual(6, len(selected["oss-gateway-a"]))
-        self.assertEqual(4, len(selected["oss-gateway-b"]))
+        self.assertEqual(6, len(selected["oss-gateway-b"]))
         self.assertEqual(
             Counter(selected["oss-gateway"]),
             Counter(selected["oss-gateway-a"])

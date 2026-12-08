@@ -145,6 +145,43 @@ class ProductDoctorTests(unittest.TestCase):
     def codes(self, report):
         return {item["name"]: item["code"] for item in report["checks"]}
 
+    def test_vm_certificate_error_blocks_doctor(self):
+        from search.operations.deployment import tls
+
+        ca, issued, public = (
+            self.private / name for name in ("ca", "issued", "vm-public")
+        )
+        tls.create_ca(ca)
+        tls.issue_generation(
+            ca, issued, {"browser": "server", "relay": "client"}, days=7
+        )
+        public.mkdir(mode=0o700)
+        for name, source in (
+            ("server.crt", "browser.pem"),
+            ("client.crt", "relay.pem"),
+            ("origin-ca.crt", tls.CA_CERT),
+            ("office-ca.crt", tls.CA_CERT),
+            ("vm-ca.crt", tls.CA_CERT),
+        ):
+            (public / name).write_bytes((issued / source).read_bytes())
+        report = self.run_doctor(vm_tls_dir=public)
+        check = next(
+            row for row in report["checks"] if row["name"] == "tls_expiry"
+        )
+        self.assertEqual(report["status"], "blocked")
+        self.assertEqual(check["status"], "error")
+        self.assertEqual(
+            {row["role"]: row["status"] for row in check["certificates"]},
+            {
+                "vm_server": "error",
+                "vm_client": "error",
+                "vm_origin_ca": "ok",
+                "vm_office_ca": "ok",
+                "vm_client_ca": "ok",
+            },
+        )
+        self.assertNotIn(str(public), json.dumps(check))
+
     def test_persistent_usage_boundaries_and_sanitized_report(self):
         receipts = self.config.state_root
         receipts.mkdir()
@@ -1098,3 +1135,53 @@ class MockRunnerTimeout:
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TLSExpiryTests(unittest.TestCase):
+    def test_doctor_uses_inclusive_thresholds_and_names_each_certificate(self):
+        from datetime import timedelta
+        from types import SimpleNamespace
+        from search.operations.deployment import tls, tls_expiry
+
+        with tempfile.TemporaryDirectory() as path:
+            directory = Path(path)
+            ca, generation = directory / "ca", directory / "native"
+            tls.create_ca(ca)
+            tls.issue_generation(ca, generation, tls.NATIVE_PEERS)
+            config = SimpleNamespace(
+                state_root=directory,
+                native_public_entry=SimpleNamespace(
+                    tls_directory=generation, edge_tls_subnet=None
+                ),
+            )
+            leaf = tls.certificate_bundle(generation / "native-gateway.pem")[0]
+            deadline = tls.certificate_expiry(leaf)
+            for days, expected in (
+                (22, "ok"),
+                (21, "warning"),
+                (8, "warning"),
+                (7, "error"),
+                (0, "error"),
+                (-1, "error"),
+            ):
+                with self.subTest(days=days):
+                    report = {"checks": []}
+                    rows = tls_expiry.expiry(
+                        tls_expiry.product_paths(config),
+                        now=deadline - timedelta(days=days),
+                    )
+                    with mock.patch.object(
+                        tls_expiry, "product_expiry", return_value=rows
+                    ):
+                        doctor._tls_checks(report, config, None)
+                    (check,) = report["checks"]
+                    row = next(
+                        row
+                        for row in check["certificates"]
+                        if row["role"] == "native_gateway"
+                    )
+                    self.assertEqual(row["status"], expected)
+                    self.assertEqual(row["expires_at"], deadline.isoformat())
+                    self.assertEqual(row["remaining_days"], days)
+                    self.assertIn(row["role"], row["message"])
+                    self.assertIn(row["expires_at"], row["message"])

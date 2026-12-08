@@ -483,7 +483,13 @@ def _route_text(alias, *, native_public=None):
         serial = native_public["apisix_serial"]
         if not re.fullmatch(r"[0-9A-F]{2,40}", serial):
             raise ValueError("native_public_contract_changed")
-        mount = tls.MOUNT_ROOT
+        managed = native_public.get("tls_reload") is True
+        mount = tls.MOUNT_ROOT + ("/current" if managed else "")
+        pin = (
+            f"include {tls.MOUNT_ROOT}/{tls.PEER_PINS};"
+            if managed
+            else f"if ($ssl_client_serial != {serial}) {{ return 403; }}"
+        )
         public = f"""    server {{
         listen {network[2]}:{NATIVE_PUBLIC_TARGET} ssl;
         ssl_protocols TLSv1.2 TLSv1.3;
@@ -491,7 +497,7 @@ def _route_text(alias, *, native_public=None):
         ssl_certificate_key {mount}/native-gateway.key;
         ssl_client_certificate {mount}/ca.pem;
         ssl_verify_client on;
-        if ($ssl_client_serial != {serial}) {{ return 403; }}
+        {pin}
         include /etc/nginx/public-website.conf;
     }}
     server {{
@@ -529,7 +535,7 @@ def native_public_web(profile, environment, volumes):
         return
     if (
         type(profile) is not dict
-        or set(profile)
+        or set(profile) - {"tls_reload"}
         != {
             "version",
             "subnet",
@@ -539,6 +545,7 @@ def native_public_web(profile, environment, volumes):
             "apisix_serial",
         }
         or profile["version"] != NATIVE_PUBLIC_VERSION
+        or ("tls_reload" in profile and profile["tls_reload"] is not True)
     ):
         raise ValueError("native_public_contract_changed")
     native_gateway_network(profile["subnet"])
@@ -622,10 +629,15 @@ def gateway_mounts(routes, native_public):
     mounts = [_mount(routes, "/etc/nginx/routes")]
     if native_public is not None:
         directory = _path(Path(native_public["tls_directory"]))
-        mounts.extend(
-            _mount(directory / name, f"{tls.MOUNT_ROOT}/{name}")
-            for name in tls.generation_files("native-gateway")
+        sources = (
+            ((directory / "native-gateway", tls.MOUNT_ROOT),)
+            if native_public.get("tls_reload")
+            else tuple(
+                (directory / name, f"{tls.MOUNT_ROOT}/{name}")
+                for name in tls.generation_files("native-gateway")
+            )
         )
+        mounts.extend(_mount(source, target) for source, target in sources)
     return mounts
 
 
@@ -643,6 +655,8 @@ def _native_public_plan(config, web):
             entry.tls_directory / "public-entry.pem"
         ),
     }
+    if tls.is_managed(entry.tls_directory):
+        profile["tls_reload"] = True
     native_public_web(profile, web["environment"], web["volumes"])
     return profile
 

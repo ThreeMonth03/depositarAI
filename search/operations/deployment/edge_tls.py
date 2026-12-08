@@ -5,6 +5,7 @@ from contextlib import contextmanager
 import fcntl
 from hashlib import sha256
 import os
+import re
 from pathlib import Path
 from secrets import token_hex
 import stat
@@ -16,6 +17,8 @@ from search.operations.deployment import (
     edge_tls_config as tls,
     edge_tls_ssh,
     runtime_docker,
+    tls as certificates,
+    tls_reload,
 )
 from search.operations.deployment.gpu import contract, snapshot
 from search.operations.deployment.source_bundle import NGINX_BASE
@@ -113,6 +116,7 @@ def prepare(
     vm_address,
     fingerprints,
     transport=tls.DIRECT,
+    server_ca=None,
 ):
     """Seal the origin configuration, server key and public certificates."""
     if entry.edge_tls_subnet is None or os.geteuid() == 0 or os.getegid() == 0:
@@ -132,8 +136,15 @@ def prepare(
         entry.public_origin, source, fingerprints, str(network[3]), 8080
     )
     files[tls.FINGERPRINT_SCRIPT] = tls.origin_script()
+    if server_ca is not None:
+        files["server-ca.crt"] = (
+            b"\n".join(certificates.certificate_bundle(server_ca)) + b"\n"
+        )
+        files["nginx.conf"] = files["nginx.conf"].replace(
+            b"/run/edge-tls/", b"/run/edge-tls/current/"
+        )
     plan = {
-        "schema_version": 2,
+        "schema_version": 2 if server_ca is None else 3,
         "image": NGINX_BASE,
         "subnet": str(network),
         "bind": bind_address,
@@ -178,6 +189,14 @@ def _discard_staging(parent, fd, staging, names):
     os.rmdir(staging, dir_fd=parent)
 
 
+def _plan_files(plan):
+    return (
+        (*tls.FILES, "server-ca.crt")
+        if plan["schema_version"] == 3
+        else tls.FILES
+    )
+
+
 def _load_plan(state, generation):
     _require(type(generation) is str and contract.DIGEST.fullmatch(generation))
     with _directory(state / generation) as fd:
@@ -188,18 +207,22 @@ def _load_plan(state, generation):
             and type(plan) is dict
             and set(plan)
             == {"schema_version", "image", "subnet", "bind", "port", "files"}
-            and plan["schema_version"] == 2
+            and plan["schema_version"] in (2, 3)
         )
         _require(
             plan["image"] == NGINX_BASE
-            and set(plan["files"]) == set(tls.FILES)
+            and set(plan["files"]) == set(_plan_files(plan))
         )
-        for name in tls.FILES:
-            _require(_sha(_read(fd, name, FILE_LIMIT)) == plan["files"][name])
+        _verify_files(fd, plan)
     tls.link_network(plan["subnet"])
     tls.ipv4(plan["bind"])
     tls.port_number(plan["port"])
     return plan
+
+
+def _verify_files(fd, plan):
+    for name, digest in plan["files"].items():
+        _require(_sha(_read(fd, name, FILE_LIMIT)) == digest)
 
 
 def _read_record(fd):
@@ -262,7 +285,9 @@ def _link(command, network):
     return row["Id"]
 
 
-def _mounts(directory):
+def _mounts(directory, plan):
+    if plan["schema_version"] == 3:
+        return {tls.DIRECTORY: str(directory / "runtime")}
     return {
         f"{tls.DIRECTORY}/{name}": str(directory / name) for name in tls.FILES
     }
@@ -316,7 +341,7 @@ def _create_arguments(plan, directory, network, intent):
         "--log-opt",
         "max-file=2",
     ]
-    for target, source in _mounts(directory).items():
+    for target, source in _mounts(directory, plan).items():
         args += ["--mount", f"type=bind,src={source},dst={target},readonly"]
     return [*args, "--entrypoint", tls.ENTRYPOINT, NGINX_BASE, *tls.ARGS]
 
@@ -387,10 +412,12 @@ def _proof(command, collect, state, record, plan):
         for mount in row["Mounts"]
         if mount["Type"] == "bind" and mount["RW"] is False
     }
+    directory = state / record["generation"]
     _require(
-        row["Image"] == record["image"]
-        and binds == _mounts(state / record["generation"])
+        row["Image"] == record["image"] and binds == _mounts(directory, plan)
     )
+    if plan["schema_version"] == 3:
+        _verify_runtime(directory, plan)
     proof = contract.CPUContainerProof(
         record["container"],
         record["image"],
@@ -487,10 +514,10 @@ def _pending_container(command, state, record, identifier, plan):
         and observed["Status"] == "created"
         and observed["Image"] == record["image"]
         and observed["Labels"].get(INTENT_LABEL) == record["intent"]
-        and len(mounts) == len(tls.FILES)
+        and len(mounts) == len(_mounts(directory, plan))
         and all(m["Type"] == "bind" and m["RW"] is False for m in mounts)
         and {m["Destination"]: m["Source"] for m in mounts}
-        == _mounts(directory)
+        == _mounts(directory, plan)
     )
     network = tls.link_network(plan["subnet"])
     _require(_link(command, network) == record["network"])
@@ -555,6 +582,8 @@ def start(state_root, generation, command):
             record["generation"] == generation
             and record["network"] == network_id
         )
+        if plan["schema_version"] == 3:
+            _initialize_runtime(state / generation, plan)
         if "intent" in record:
             record = _finish_creation(
                 fd, command, state, record, named, plan, network
@@ -574,6 +603,101 @@ def start(state_root, generation, command):
             ]
         )
         _proof(command, collect, state, record, plan)
+
+
+_RUNTIME_CONFIG = b"include /run/edge-tls/current/nginx.conf;\n"
+
+
+def _stage_runtime(root, source, plan):
+    return tls_reload.stage(
+        root,
+        {name: source / name for name in (*_plan_files(plan), "plan.json")},
+    )
+
+
+def _initialize_runtime(directory, plan):
+    root = directory / "runtime"
+    root.mkdir(mode=0o700, exist_ok=True)
+    if not (root / tls_reload.CURRENT).is_symlink():
+        tls_reload.write(root, "nginx.conf", _RUNTIME_CONFIG)
+        tls_reload.select(root, _stage_runtime(root, directory, plan))
+    _verify_runtime(directory, plan)
+
+
+def _verify_runtime(directory, bootstrap):
+    root = directory / "runtime"
+    selected = tls_reload.current(root)
+    with _directory(root) as fd:
+        _require(_read(fd, "nginx.conf") == _RUNTIME_CONFIG)
+    with _directory(selected) as fd:
+        plan = strict_json(_read(fd, "plan.json"))
+        _require(plan.keys() == bootstrap.keys())
+        _require(plan["files"].keys() == bootstrap["files"].keys())
+        _compare_runtime(bootstrap, plan)
+        _verify_files(fd, plan)
+    return selected
+
+
+def _compare_runtime(previous, target):
+    planned = ("schema_version", "image", "subnet", "bind", "port")
+    if (
+        any(previous[field] != target[field] for field in planned)
+        or previous["files"][tls.FINGERPRINT_SCRIPT]
+        != target["files"][tls.FINGERPRINT_SCRIPT]
+    ):
+        raise certificates.RotationError("tls_runtime_profile_changed")
+
+
+def _origin_config(path):
+    with _directory(path) as fd:
+        config = _read(fd, "nginx.conf", FILE_LIMIT)
+    # Client leaf changes may only change the approved fingerprint list.
+    return re.sub(rb'(?m)^ +"[0-9a-f]{64}" 1;\n', b"", config)
+
+
+def _validate_origin(previous, candidate, hostname):
+    if _origin_config(previous) != _origin_config(candidate):
+        raise certificates.RotationError("tls_runtime_profile_changed")
+    for name in ("server-ca.crt", "vm-ca.crt"):
+        certificates.require_same_ca(previous / name, candidate / name)
+    certificates.validate_leaf(
+        candidate / "server.crt",
+        candidate / "server.key",
+        previous / "server-ca.crt",
+        "sslserver",
+        hostname=hostname,
+    )
+
+
+def reload_origin(state_root, generation, origin_name, command):
+    """Hot-load an origin leaf or approved VM-client pin transition."""
+    from search.operations.deployment.gpu import collect
+
+    state = state_root / STATE
+    with _locked(state_root) as fd:
+        record = _read_record(fd)
+        _require(record is not None and "container" in record)
+        bootstrap = _load_plan(state, record["generation"])
+        if bootstrap["schema_version"] != 3:
+            raise certificates.RotationError("tls_reload_migration_required")
+        plan = _load_plan(state, generation)
+        _compare_runtime(bootstrap, plan)
+        _proof(command, collect, state, record, bootstrap)
+        directory = state / record["generation"]
+        old = _verify_runtime(directory, bootstrap)
+        root = directory / "runtime"
+        new = _stage_runtime(root, state / generation, plan)
+        _validate_origin(old, new, tls.dns_name(origin_name))
+        tls_reload.activate_generation(
+            root,
+            old,
+            new,
+            lambda: tls_reload.nginx_reload(
+                command,
+                record["container"],
+                config=f"{tls.DIRECTORY}/nginx.conf",
+            ),
+        )
 
 
 def stop(state_root, command):
@@ -609,11 +733,14 @@ def main():
     origin.add_argument("--port", type=int, required=True)
     origin.add_argument("--vm-address", required=True)
     origin.add_argument("--client-sha256", action="append", required=True)
-    for action in ("start-origin", "stop-origin"):
+    origin.add_argument("--server-ca", type=Path)
+    for action in ("start-origin", "stop-origin", "reload-origin"):
         operation = commands.add_parser(action)
         operation.add_argument("--state-root", type=Path, required=True)
-        if action == "start-origin":
+        if action != "stop-origin":
             operation.add_argument("--generation", required=True)
+        if action == "reload-origin":
+            operation.add_argument("--origin-name", required=True)
     vm = commands.add_parser("render-vm")
     vm.add_argument("--transport", choices=tls.TRANSPORTS, default=tls.DIRECT)
     vm.add_argument(
@@ -628,11 +755,16 @@ def main():
     vm.add_argument("--origin-name", required=True)
     vm.add_argument("--origin-address", required=True)
     vm.add_argument("--origin-port", type=int, required=True)
+    vm.add_argument("--reloadable", action="store_true")
+    _rotation_options(commands)
     reverse = commands.add_parser("run-reverse")
     reverse.add_argument("--settings", type=Path, required=True)
     options = parser.parse_args()
     try:
-        _operate(options)
+        return _operate(options) or 0
+    except certificates.RotationError as error:
+        print(str(error), file=sys.stderr)
+        return 1
     except (
         ValueError,
         OSError,
@@ -642,7 +774,6 @@ def main():
     ):
         print("edge_tls_operation_failed", file=sys.stderr)
         return 1
-    return 0
 
 
 def _operate(options):
@@ -659,6 +790,7 @@ def _operate(options):
                 transport=options.transport,
                 vm_bind_address=options.vm_bind_address,
                 hsts=options.hsts,
+                reloadable=options.reloadable,
             )
         )
     elif options.action == "prepare-origin":
@@ -676,15 +808,53 @@ def _operate(options):
                 vm_address=options.vm_address,
                 fingerprints=options.client_sha256,
                 transport=options.transport,
+                server_ca=options.server_ca,
             )
         )
     else:
-        docker = runtime_docker.Docker("/proc/self/fd", None)
+        return _operate_rotation(options)
 
-        def command(args):
-            return docker.call(args).decode("utf-8")
 
-        if options.action == "start-origin":
-            start(options.state_root, options.generation, command)
-        else:
-            stop(options.state_root, command)
+def _operate_rotation(options):
+    from search.operations.deployment import vm_tls
+
+    if options.action == "reload-native":
+        from search.operations.deployment.public_entry import certificates
+
+        return certificates.rotate(options.config, options.materials)
+    if options.action == "doctor-vm":
+        return vm_tls.doctor(options)
+    docker = runtime_docker.Docker("/proc/self/fd", None)
+
+    def command(args):
+        return docker.call(args).decode("utf-8")
+
+    if options.action == "start-origin":
+        start(options.state_root, options.generation, command)
+    elif options.action == "stop-origin":
+        stop(options.state_root, command)
+    elif options.action == "reload-origin":
+        reload_origin(
+            options.state_root,
+            options.generation,
+            options.origin_name,
+            command,
+        )
+    elif options.action == "reload-vm":
+        vm_tls.rotate(options, docker.call)
+
+
+def _rotation_options(commands):
+    reload = commands.add_parser("reload-native")
+    reload.add_argument("--config", type=Path, required=True)
+    reload.add_argument("--materials", type=Path, required=True)
+    for action in ("reload-vm", "doctor-vm"):
+        vm = commands.add_parser(action)
+        vm.add_argument("--vm-dir", type=Path, required=True)
+        rotating = action == "reload-vm"
+        vm.add_argument("--office-ca", type=Path, required=rotating)
+        vm.add_argument("--client-ca", type=Path, required=rotating)
+        if rotating:
+            vm.add_argument("--materials", type=Path, required=True)
+            vm.add_argument("--public-origin", required=True)
+            vm.add_argument("--probe-address", required=True)

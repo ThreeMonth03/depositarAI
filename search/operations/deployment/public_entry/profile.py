@@ -1025,10 +1025,13 @@ access_log /dev/stdout depositar_abuse;
 
 
 def _native_apisix_tls(config, apisix):
-    mount = tls.MOUNT_ROOT
-    serial = tls.certificate_serial(
-        config.native_gateway_tls / "public-edge.pem"
-    )
+    directory = config.native_gateway_tls
+    mount = tls.native_material_path(directory)
+    if tls.is_managed(directory):
+        pin = f"include {tls.MOUNT_ROOT}/{tls.PEER_PINS};"
+    else:
+        serial = tls.certificate_serial(directory / "public-edge.pem")
+        pin = f"if ($ssl_client_serial != {serial}) {{ return 403; }}"
     nginx = apisix["nginx_config"]
     apisix["apisix"]["node_listen"] = [{"ip": "127.0.0.1", "port": 9080}]
     nginx["envs"].append("DEPOSITAR_EDGE_KEY_SHA256")
@@ -1058,7 +1061,7 @@ server {{
     ssl_verify_client on;
     access_log /dev/stdout depositar_abuse if=$audit_tls_rejection;
     if ($audit_native_edge = 0) {{ return 403; }}
-    if ($ssl_client_serial != {serial}) {{ return 403; }}
+    {pin}
     location / {{
         proxy_http_version 1.1;
         proxy_set_header Connection "";
@@ -1100,8 +1103,10 @@ def _attach_native_gateway(config, compose, apisix):
         composition.NATIVE_PUBLIC_ORIGIN_LABEL: config.public_origin,
     }
     entry["volumes"].extend(
-        _mount(config.native_gateway_tls / name, f"{tls.MOUNT_ROOT}/{name}")
-        for name in tls.generation_files("public-entry")
+        _mount(source, target)
+        for source, target in tls.native_mounts(
+            config.native_gateway_tls, "public-entry"
+        )
     )
     _native_apisix_tls(config, apisix)
 
