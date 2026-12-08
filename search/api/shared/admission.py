@@ -97,7 +97,8 @@ class FairQueue:
     networks: many identities from one network still wait in one place.
     A priority claim (readiness) waits ahead of every client, one at a time.
     With a private reserve, public traffic can fill only the unreserved
-    waiting places, and private clients take the next available slot.
+    waiting places. When both queues have waiters, start with the oldest
+    public claim and alternate between queues in each queue's arrival order.
     A waiter that times out or is cancelled leaves the line at once. The
     state is owned by one event loop and is process-local.
     """
@@ -117,6 +118,7 @@ class FairQueue:
         # At most a handful of entries each, so plain lists suffice.
         self._line, self._private, self._first = [], [], []
         self.private_reserve = private_reserve
+        self._private_next = False
         self._clients = set()
         # Each network key's one waiting turn; a handed-off turn is done.
         self._networks = {}
@@ -214,14 +216,25 @@ class FairQueue:
 
     def _release(self):
         self.used -= 1
-        for line in (self._first, self._private, self._line):
-            while line and self.used < self.capacity:
-                turn = line.pop(0)
-                if not turn.done():
-                    # The slot passes directly, so a new arrival cannot take
-                    # it before the waiter resumes.
-                    turn.set_result(None)
-                    self.used += 1
+        if self._handoff(self._first):
+            return
+        if self._private_next and self._handoff(self._private):
+            self._private_next = False
+        elif self._handoff(self._line):
+            self._private_next = any(not turn.done() for turn in self._private)
+        else:
+            self._private_next = False
+            self._handoff(self._private)
+
+    def _handoff(self, line):
+        while line:
+            turn = line.pop(0)
+            if not turn.done():
+                # Transfer the slot before a new arrival can claim it.
+                turn.set_result(None)
+                self.used += 1
+                return True
+        return False
 
     def _observe(self, seconds):
         seconds = max(0.0, seconds)

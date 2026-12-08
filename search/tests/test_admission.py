@@ -96,12 +96,12 @@ class FairQueueTests(unittest.IsolatedAsyncioTestCase):
             task.cancel()
         await asyncio.gather(*self.tasks, return_exceptions=True)
 
-    def start(self, client, *, hold=True, network=None):
+    def start(self, client, *, hold=True, network=None, release=None):
         async def run():
             async with self.queue.claim(client, network):
                 self.order.append(client)
                 if hold:
-                    await self.release.wait()
+                    await (self.release if release is None else release).wait()
 
         task = asyncio.create_task(run())
         self.tasks.append(task)
@@ -114,16 +114,51 @@ class FairQueueTests(unittest.IsolatedAsyncioTestCase):
         self.queue = FairQueue(1, waiting=2, private_reserve=1)
         self.start("running", network="public-a")
         await until(lambda: self.order == ["running"])
-        self.start("public", network="public-b")
+        public = self.start("public", network="public-b")
         await self.waiting(1)
         with self.assertRaises(Busy):
             async with self.queue.claim("excess", "public-c"):
                 self.fail("public claim used reserved capacity")
-        self.start("private")
-        await until(lambda: "private" in self.queue._clients)
+        private = self.start("private")
+        await until(lambda: len(self.queue._private) == 1)
         self.release.set()
-        await until(lambda: self.queue.used == 0)
-        self.assertEqual(["running", "private", "public"], self.order)
+        await asyncio.wait_for(asyncio.gather(public, private), 2)
+
+    async def test_public_waiter_runs_before_a_later_private_claim(self):
+        self.queue = FairQueue(1, waiting=2, private_reserve=1, wait_seconds=1)
+        async with self.queue.claim("running"):
+            public = self.start("public", network="guest", hold=False)
+            await self.waiting(1)
+            private = self.start("private")
+            await until(lambda: len(self.queue._private) == 1)
+        # The private search stays open until the public search finishes.
+        await asyncio.wait_for(public, 2)
+        self.release.set()
+        await asyncio.wait_for(private, 2)
+        self.assertEqual(["public", "private"], self.order)
+
+    async def test_public_and_private_take_turns_under_continuing_load(self):
+        self.queue = FairQueue(1, waiting=4, private_reserve=1)
+        public_done, private_done = asyncio.Event(), asyncio.Event()
+        async with self.queue.claim("running"):
+            self.start("public-a", network="a", release=public_done)
+            public_b = self.start("public-b", network="b", hold=False)
+            await self.waiting(2)
+            self.start("private-a", release=private_done)
+            await until(lambda: len(self.queue._private) == 1)
+        await until(lambda: len(self.order) == 1)
+        self.assertEqual(["public-a"], self.order)
+        public_done.set()
+        await until(lambda: len(self.order) == 2)
+        self.assertEqual(["public-a", "private-a"], self.order)
+
+        private_b = self.start("private-b", hold=False)
+        await until(lambda: len(self.queue._private) == 1)
+        private_done.set()
+        await asyncio.wait_for(asyncio.gather(public_b, private_b), 2)
+        self.assertEqual(
+            ["public-a", "private-a", "public-b", "private-b"], self.order
+        )
 
     async def test_waiting_clients_run_in_arrival_order(self):
         holder = self.start("a")
