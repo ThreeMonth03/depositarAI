@@ -14,7 +14,13 @@ from search.catalog.resources import (
 
 from typing import Annotated, Literal, get_args
 
-from pydantic import Field, PrivateAttr, field_validator, model_validator
+from pydantic import (
+    Field,
+    PrivateAttr,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
 
 
 from search.planning.clock import normalize_context
@@ -281,6 +287,15 @@ class FacetOption(StrictModel):
         return value
 
 
+def _expand_selected_option(option, labels):
+    if not isinstance(option, dict) or set(option) != {"selected", "count"}:
+        return option
+    index = option["selected"]
+    if type(index) is not int or not 0 <= index < len(labels):
+        raise ValueError("invalid selected facet reference")
+    return {"value": labels[index], "count": option["count"]}
+
+
 class Card(StrictModel):
     rank: int
     dataset_id: str
@@ -331,10 +346,6 @@ class RetrievalResponse(StrictModel):
     status: Literal["ok", "unavailable"]
     decision: Literal["search"] = "search"
     cards: list[Card]
-    facets: dict[
-        CatalogField,
-        Annotated[list[FacetOption], Field(max_length=MAX_FACET_OPTIONS)],
-    ] = Field(default_factory=dict, exclude_if=lambda value: not value)
     ranking: Literal["opensearch-haystack-rrf", "nvidia-rerank"]
     rerank_status: Literal["disabled", "not_run", "applied", "fallback"]
     candidate_count: int = Field(ge=0, le=20)
@@ -343,6 +354,10 @@ class RetrievalResponse(StrictModel):
     context_used: ContextUsed | None
     parsed_conditions: Conditions
     applied_conditions: Conditions | None
+    facets: dict[
+        CatalogField,
+        Annotated[list[FacetOption], Field(max_length=MAX_FACET_OPTIONS)],
+    ] = Field(default_factory=dict, exclude_if=lambda value: not value)
     filter_scope: Literal["none", "index_prefilter"]
     condition_counts: ConditionCounts
     # The first relevant_count cards reach the reranker's relevance floor;
@@ -355,6 +370,24 @@ class RetrievalResponse(StrictModel):
     ) = Field(default=None, max_length=20)
     # Private HTTP header metadata lives outside the JSON schemas.
     _rerank_replay: dict | None = PrivateAttr(default=None)
+
+    @field_validator("facets", mode="before")
+    @classmethod
+    def expand_selected_facets(cls, value, info: ValidationInfo):
+        if not isinstance(value, dict):
+            return value
+        applied = info.data.get("applied_conditions")
+        expanded = {}
+        for name, options in value.items():
+            if name not in CATALOG_FIELDS or not isinstance(options, list):
+                expanded[name] = options
+                continue
+            group = getattr(applied, name, None)
+            labels = [*group.include, *group.exclude] if group else []
+            expanded[name] = [
+                _expand_selected_option(option, labels) for option in options
+            ]
+        return expanded
 
     @model_validator(mode="after")
     def facets_count_returned_cards(self):

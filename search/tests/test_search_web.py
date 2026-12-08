@@ -3327,36 +3327,8 @@ class TransportTests(unittest.TestCase):
         self.assertEqual(result.model_dump(), value)
 
     def test_extreme_catalog_facets_fit_the_bff_with_all_twenty_cards(self):
-        backend = ConversationFixture()
-        fixture = ConversationHTTPFixture(self, backend, rerank_enabled=False)
         selected = "🌍" * 512
-        conditions = {"data_type": formats(exclude=[selected])}
-        backend.plan.update(action="refine", topic=None)
-        backend.retrieval = report("氣候", count=1, conditions=conditions)
-        rows = backend.retrieval["results"]
-        template = rows.pop()
-        counts = {
-            field: Counter()
-            for field in ("publisher", "data_type", "language")
-        }
-        for i in range(20):
-            row = self.extreme_facet_row(template, i)
-            rows.append(row)
-            for field, labels in row["catalog_values"].items():
-                counts[field].update(labels)
-        with patch.object(
-            ConversationEngine,
-            "catalog_values",
-            return_value={
-                **{field: set(values) for field, values in counts.items()},
-                "data_type": {*counts["data_type"], selected},
-            },
-        ):
-            response = fixture.turn(
-                query="找氣候資料",
-                state={"topic": "氣候", **conditions},
-                top_k=20,
-            )
+        response, rows, counts = self.extreme_facet_response(selected)
         self.assertEqual(200, response.status_code)
         self.assertLess(len(response.content), MAX_TURN_RESPONSE_BYTES - 32768)
         result = self.invoke(
@@ -3384,6 +3356,98 @@ class TransportTests(unittest.TestCase):
             [(o.value, o.count) for o in search.facets["data_type"]],
         )
         self.assertEqual(20, search.facets["data_type"][0].count)
+
+    def test_compact_selected_facet_preserves_the_exact_bff_choice(self):
+        selected = "🌍" * 512
+        response, _, _ = self.extreme_facet_response(selected, format_limit=6)
+        self.assertEqual(200, response.status_code)
+        self.assertLessEqual(len(response.content), MAX_TURN_RESPONSE_BYTES)
+        wire = response.json()
+        options = wire["search"]["facets"]["data_type"]
+        self.assertEqual([{"selected": 0, "count": 0}], options)
+        result = self.invoke(
+            lambda _request: httpx.Response(200, content=response.content)
+        )
+        self.assertEqual(
+            [3] * 20, [len(c.resource_context) for c in result.search.cards]
+        )
+        self.assertEqual(
+            [{"value": selected, "count": 0}],
+            [
+                option.model_dump()
+                for option in result.search.facets["data_type"]
+            ],
+        )
+        options[0]["selected"] = 1
+        with self.assertRaises(UpstreamError):
+            self.invoke(lambda _request: httpx.Response(200, json=wire))
+
+    def extreme_facet_response(self, selected, *, format_limit=9):
+        backend = ConversationFixture()
+        fixture = ConversationHTTPFixture(self, backend, rerank_enabled=False)
+        conditions = {"data_type": formats(exclude=[selected])}
+        backend.plan.update(action="refine", topic=None)
+        backend.retrieval = report("氣候", count=1, conditions=conditions)
+        rows = backend.retrieval["results"]
+        template = rows.pop()
+        counts = {
+            field: Counter()
+            for field in ("publisher", "data_type", "language")
+        }
+        for i in range(20):
+            row = self.extreme_facet_row(template, i)
+            row["resource_formats"] = row["resource_formats"][:format_limit]
+            rows.append(row)
+            for field, labels in row["catalog_values"].items():
+                counts[field].update(labels)
+        with patch.object(
+            ConversationEngine,
+            "catalog_values",
+            return_value={
+                **{field: set(values) for field, values in counts.items()},
+                "data_type": {*counts["data_type"], selected},
+            },
+        ):
+            response = fixture.turn(
+                query="找氣候資料",
+                state={"topic": "氣候", **conditions},
+                top_k=20,
+            )
+        return response, rows, counts
+
+    def test_facets_preserve_each_card_that_fits_the_bff_without_facets(self):
+        backend = ConversationFixture()
+        fixture = ConversationHTTPFixture(self, backend, rerank_enabled=False)
+        backend.retrieval = report("氣候", count=1)
+        rows = backend.retrieval["results"]
+        template = rows.pop()
+        facet_values = []
+        for i in range(20):
+            row = self.extreme_facet_row(template, i)
+            facet_values.append(row.pop("catalog_values"))
+            rows.append(row)
+
+        baseline = fixture.turn(query="找氣候資料", top_k=20)
+        self.assertEqual(200, baseline.status_code)
+        self.assertGreater(
+            len(baseline.content), MAX_TURN_RESPONSE_BYTES - 32768
+        )
+        self.assertLessEqual(len(baseline.content), MAX_TURN_RESPONSE_BYTES)
+        expected = self.invoke(
+            lambda _request: httpx.Response(200, content=baseline.content)
+        ).search.cards
+        self.assertEqual(20, len(expected))
+
+        for row, values in zip(rows, facet_values, strict=True):
+            row["catalog_values"] = values
+        with_facets = fixture.turn(query="找氣候資料", top_k=20)
+        self.assertEqual(200, with_facets.status_code)
+        actual = self.invoke(
+            lambda _request: httpx.Response(200, content=with_facets.content)
+        ).search.cards
+        for old, new in zip(expected, actual, strict=True):
+            with self.subTest(rank=old.rank):
+                self.assertEqual(old, new)
 
     def extreme_facet_row(self, template, i):
         prefix = "https://data.depositar.io/dataset/"
