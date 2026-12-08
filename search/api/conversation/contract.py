@@ -1765,8 +1765,13 @@ class ChooseCondition(StrictModel):
     choice: ConditionChoice
 
 
+class RepeatCondition(StrictModel):
+    op: Literal["repeat"]
+
+
 ConditionEdit = Annotated[
-    RemoveCondition | SetCondition | ChooseCondition, Field(discriminator="op")
+    RemoveCondition | SetCondition | ChooseCondition | RepeatCondition,
+    Field(discriminator="op"),
 ]
 
 
@@ -1835,7 +1840,7 @@ class ConditionEditRequest(StrictModel):
     @model_validator(mode="after")
     def applicable_edit(self):
         edit = self.edit
-        if isinstance(edit, ChooseCondition):
+        if isinstance(edit, (ChooseCondition, RepeatCondition)):
             self.plan().apply(self.state)
             return self
         group = (
@@ -1862,16 +1867,17 @@ class ConditionEditRequest(StrictModel):
                 time=edit.choice.time,
                 formats=choose_formats(self.state, [edit.choice.format]),
             )
-        elif edit.group == "time":
-            patch["time_op"] = "clear"
-        else:
-            field, side = edit.group.rsplit("_", 1)
-            model = {
-                "formats": ConditionFormatEdit,
-                "extensions": ExtensionEdit,
-            }.get(field, CatalogEdit)
-            sides = {"include": "keep", "exclude": "keep", side: "clear"}
-            patch[field] = model(**sides)
+        elif isinstance(edit, RemoveCondition):
+            if edit.group == "time":
+                patch["time_op"] = "clear"
+            else:
+                field, side = edit.group.rsplit("_", 1)
+                model = {
+                    "formats": ConditionFormatEdit,
+                    "extensions": ExtensionEdit,
+                }.get(field, CatalogEdit)
+                sides = {"include": "keep", "exclude": "keep", side: "clear"}
+                patch[field] = model(**sides)
         plan_type = (
             CatalogConditionPlan
             if any(name in patch for name in CATALOG_FIELDS)

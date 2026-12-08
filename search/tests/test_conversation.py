@@ -7240,17 +7240,17 @@ class ConditionEditHTTPTests(unittest.TestCase):
             extensions={"exclude": ["rar"]},
         ).model_dump()
 
-    def edit(self, edit):
+    def edit(self, edit, **fields):
         self.api.backend.calls.clear()
         return self.api.client.post(
             "/v1/turn",
             headers=self.api.headers,
-            json={"state": self.state, "edit": edit},
+            json={"state": self.state, "edit": edit, **fields},
         )
 
-    def assert_search(self, edit, **conditions):
+    def assert_search(self, edit, *, top_k=5, **conditions):
         expected = {**self.state, **conditions}
-        response = self.edit(edit)
+        response = self.edit(edit, top_k=top_k)
         self.assertEqual(200, response.status_code, response.text)
         result = response.json()
         self.assertEqual("ok", result["status"])
@@ -7283,6 +7283,26 @@ class ConditionEditHTTPTests(unittest.TestCase):
             },
             retrieval["conditions"],
         )
+        return result
+
+    def test_repeat_keeps_all_conditions_and_applies_the_new_limit(self):
+        self.state.update(
+            publisher=format_state(
+                ["Climate Institute"], exclude=["GIS Center"]
+            ),
+            data_type=format_state(["影像"]),
+            language=format_state(exclude=["英文"]),
+        )
+        self.api.backend.retrieval = report(
+            self.state["topic"],
+            count=20,
+            conditions={
+                field: self.state[field]
+                for field in ("time", "formats", "extensions", *CATALOG_FIELDS)
+            },
+        )
+        result = self.assert_search({"op": "repeat"}, top_k=20)
+        self.assertEqual(20, len(result["search"]["cards"]))
 
     def test_catalog_values_share_the_typed_editor_and_keep_time_and_format(
         self,

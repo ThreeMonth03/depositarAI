@@ -203,8 +203,10 @@ HTTP 503 `unavailable`。
 `edit`。移除使用 `{"op":"remove","id":"…"}`；修改使用
 `{"op":"update","id":"…","value":{…}}`；新增使用 `{"op":"add","value":{…}}`。
 逐組搜尋使用 `{"op":"choose","id":"…"}`，一次套用該選項的時間與格式。
+「顯示更多結果」使用 `{"op":"repeat"}`，在請求的外層帶 `top_k: 20`。
+這項操作沿用已提交的搜尋文字與全部條件，跳過規劃模型，並計入一次搜尋額度。
 BFF 先比對請求與當前 session 的輪次。輪次衝突回 HTTP 409 `session_changed`。
-輪次相符時，BFF 從已提交的狀態查找 ID，查無對應條件回 HTTP 422
+編輯帶 ID 時，BFF 從已提交的狀態查找 ID，查無對應條件回 HTTP 422
 `invalid_condition_id`。不合法或衝突的值回 `invalid_condition_edit`。
 私有頁面遇到連線中斷或輪次衝突時，用原輪次和 attempt 核對。已提交就讀回結果和
 條件 ID。確認尚未提交時，可用原 attempt 重送。

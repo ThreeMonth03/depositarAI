@@ -860,7 +860,7 @@ export function Results({
   overview,
   onRetryOverview,
   showOverviewNote = false,
-  controls,
+  showMore = false,
   conditionEditor,
 }: {
   result: TurnResult;
@@ -870,7 +870,7 @@ export function Results({
   overview?: OverviewView;
   onRetryOverview?: () => void;
   showOverviewNote?: boolean;
-  controls?: ReactNode;
+  showMore?: boolean;
   conditionEditor?: {
     state: SearchState;
     tools: ConditionTools;
@@ -955,15 +955,12 @@ export function Results({
             <span className="search-topic">主題：{topic}</span>
           )}
         </div>
-        <div className="result-options">
-          {controls}
-          {exportSnapshot !== undefined && (
-            <ExportControls
-              snapshot={exportSnapshot}
-              canExport={canExportSnapshot}
-            />
-          )}
-        </div>
+        {exportSnapshot !== undefined && (
+          <ExportControls
+            snapshot={exportSnapshot}
+            canExport={canExportSnapshot}
+          />
+        )}
       </div>
       {result.condition_warning && (
         <ConditionGuidance
@@ -1017,6 +1014,18 @@ export function Results({
         <WeakResults count={cards.length - weak}>
           {tier(weak, cards.length)}
         </WeakResults>
+      )}
+      {showMore && conditionEditor && (
+        <button
+          type="button"
+          className="show-more-results"
+          disabled={conditionEditor.disabled}
+          onClick={() =>
+            void conditionEditor.onEdit({ op: "repeat" }, "顯示更多結果")
+          }
+        >
+          顯示更多結果
+        </button>
       )}
     </div>
   );

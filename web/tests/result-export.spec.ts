@@ -561,7 +561,7 @@ test("browser downloads the displayed snapshot without API, storage or link fetc
   ).toEqual([0, 0]);
 });
 
-test("selector changes and refinements cannot rewrite a prior accepted snapshot", async ({
+test("refinements preserve an independent export for each accepted search", async ({
   page,
 }) => {
   const calls = await mockWebsite(page, {
@@ -575,14 +575,13 @@ test("selector changes and refinements cannot rewrite a prior accepted snapshot"
   });
   await page.goto("/");
   await ask(page);
-  await page.getByLabel("結果數").selectOption("20");
   const first = JSON.parse(await download(page, "JSON"));
   expect(first.metadata.requested_top_k).toBe(10);
   expect(first.metadata.turn_version).toBe(1);
   expect(first.metadata.state.time.start).toBe("2024");
   await ask(page, "改查2023");
   const second = JSON.parse(await download(page, "JSON"));
-  expect(second.metadata.requested_top_k).toBe(20);
+  expect(second.metadata.requested_top_k).toBe(10);
   expect(second.metadata.turn_version).toBe(2);
   expect(second.metadata.data_version).toBe(DATA_B);
   expect(second.metadata.state.time.start).toBe("2023");

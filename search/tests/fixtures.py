@@ -52,7 +52,7 @@ def include(*values, mode="any", exclude="keep"):
 
 def result(index: int, score: float) -> dict:
     return {
-        "dataset_id": IDS[index - 1],
+        "dataset_id": f"00000000-0000-0000-0000-{index:012d}",
         "name": f"dataset-{index}",
         "title": f"第 {index} 個氣候資料集",
         "url": f"https://data.depositar.io/dataset/dataset-{index}",

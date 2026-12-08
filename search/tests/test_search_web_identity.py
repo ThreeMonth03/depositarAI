@@ -638,6 +638,21 @@ class PublicIdentityHTTPTests(unittest.TestCase):
     def test_condition_turn_uses_public_admission_and_the_same_quota_proof(
         self,
     ):
+        self.assert_public_condition_turn(
+            {
+                "op": "add",
+                "value": {
+                    "group": "formats_include",
+                    "mode": "any",
+                    "values": ["CSV"],
+                },
+            }
+        )
+
+    def test_repeat_uses_public_admission_and_refunds_only_when_busy(self):
+        self.assert_public_condition_turn({"op": "repeat"})
+
+    def assert_public_condition_turn(self, edit):
         token = self.store.create("guest:" + ALICE)
         session = self.store.get(token, "guest:" + ALICE)
         session.state.topic = "氣候"
@@ -647,17 +662,7 @@ class PublicIdentityHTTPTests(unittest.TestCase):
             "X-Depositar-Quota-Nonce": NONCE,
             "X-Depositar-Client-Network": "192.0.2.0/24",
         }
-        body = {
-            "version": 0,
-            "edit": {
-                "op": "add",
-                "value": {
-                    "group": "formats_include",
-                    "mode": "any",
-                    "values": ["CSV"],
-                },
-            },
-        }
+        body = {"version": 0, "edit": edit}
         for error, status in ((UpstreamError(429, 7), 429), (None, 200)):
             self.upstream.error = error
             response = self.client.post(

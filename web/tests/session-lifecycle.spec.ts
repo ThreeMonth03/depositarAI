@@ -797,7 +797,7 @@ for (const failure of [
         expect(body.query).toBe("查看目前結果");
         return route.fulfill({ json: reply(3, "2026-12-04") });
       }
-      expect(body).toMatchObject({ query: "只要 CSV", version: 1, top_k: 5 });
+      expect(body).toMatchObject({ query: "只要 CSV", version: 1, top_k: 10 });
       if (++interrupted === 1) {
         attempt = headers["x-search-turn"];
         if (failure === "with a gateway error")
@@ -816,7 +816,6 @@ for (const failure of [
     await expect(input).toBeEnabled();
     await submit(page, "河川水質");
     await expect(page.locator(".result-card:visible")).toHaveCount(1);
-    await page.getByLabel("結果數").selectOption("5");
     await submit(page, "只要 CSV");
     const retry = page.getByRole("button", { name: "重試這次搜尋" });
     if (failure === "during lookup") {
