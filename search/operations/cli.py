@@ -488,6 +488,16 @@ def _state_error_policy(owner):
     return state.ProductStateError, state.ERROR_CODES
 
 
+def _heartbeat_error_policy(owner):
+    if owner == "search.operations.heartbeat.settings":
+        from search.operations.heartbeat import settings
+
+        return settings.HeartbeatSettingsError, settings.ERROR_CODES
+    from search.operations.heartbeat import operator
+
+    return operator.HeartbeatOperationError, operator.ERROR_CODES
+
+
 # Commands that take one option: lifecycle function, its keyword and the
 # option that supplies it.
 _NAMED_TARGETS = {
@@ -639,6 +649,8 @@ _ERROR_POLICIES = {
     ),
     "search.operations.lifecycle_errors": (None, _lifecycle_error_policy),
     "search.operations.config": (None, _state_error_policy),
+    "search.operations.heartbeat.settings": (None, _heartbeat_error_policy),
+    "search.operations.heartbeat.operator": (None, _heartbeat_error_policy),
     "search.operations.state": (None, _state_error_policy),
     "search.operations.model_integrity": (None, _model_error_policy),
     "search.operations.model_cache": (
@@ -931,6 +943,24 @@ def _model_commands(commands):
     actions.add_argument("--rollback", action="store_true")
 
 
+def _heartbeat_parser(commands):
+    parser = commands.add_parser(
+        "heartbeat", help="manage external heartbeats"
+    )
+    actions = parser.add_subparsers(dest="heartbeat_action", required=True)
+    for action in ("run-host", "install-host", "disable-host", "remove-host"):
+        actions.add_parser(action)
+    for action in (
+        "install-office-vm",
+        "disable-office-vm",
+        "remove-office-vm",
+    ):
+        office = actions.add_parser(action)
+        office.add_argument("--ssh-target", required=True)
+        if action == "install-office-vm":
+            office.add_argument("--office-ca", type=Path)
+
+
 def parser():
     result = argparse.ArgumentParser(description=__doc__)
     result.add_argument(
@@ -939,6 +969,7 @@ def parser():
         help="operator-owned 0600 product JSON; required for runtime commands",
     )
     commands = result.add_subparsers(dest="command", required=True)
+    _heartbeat_parser(commands)
     _provider_parsers(commands)
     _model_commands(commands)
     restore = commands.add_parser(
@@ -1050,6 +1081,15 @@ def parser():
     )
     doctor.add_argument(
         "--deep", action="store_true", help="SHA256-check all model blobs"
+    )
+    doctor.add_argument(
+        "--heartbeat-only",
+        action="store_true",
+        help="read heartbeat status only",
+    )
+    doctor.add_argument(
+        "--heartbeat-office-ssh",
+        help="read the office receipt over an existing SSH management target",
     )
     _package_admission_options(doctor)
     _restore_limits(doctor)
@@ -1778,7 +1818,29 @@ def _provider_report(options):
     return runtime.verify_provider(options.control_config)
 
 
+def _heartbeat_only(options):
+    return options.command == "doctor" and options.heartbeat_only
+
+
+def _heartbeat_report(options):
+    from search.operations.config import load_config
+    from search.operations.heartbeat import operator
+
+    config = load_config(options.config, repo_root=ROOT, inspect_models=False)
+    if _heartbeat_only(options):
+        heartbeat = operator.heartbeat_report(
+            config, options.heartbeat_office_ssh
+        )
+        status = (
+            "blocked" if heartbeat["configuration"] == "incomplete" else "ok"
+        )
+        return {"schema_version": 1, "status": status, "heartbeat": heartbeat}
+    return operator.command(config, options)
+
+
 def _command_report(options):
+    if options.command == "heartbeat" or _heartbeat_only(options):
+        return _heartbeat_report(options)
     if options.command in PROVIDER_COMMANDS:
         return _provider_report(options)
     if options.command == "profile-resources":
@@ -1879,6 +1941,8 @@ def _validate_admission_options(arguments, options):
 def _validate_options(arguments, options):
     if options.command in {"doctor", "build-images"}:
         _validate_admission_options(arguments, options)
+    if options.command == "doctor":
+        _validate_heartbeat_options(arguments, options)
     _validate_update_options(arguments, options)
     if options.command in PUBLIC_COMMANDS - {
         "rollback-public-entry",
@@ -1903,6 +1967,15 @@ def _validate_options(arguments, options):
         and options.profile_set is None
     ):
         arguments.error("--profile-baseline-bundle requires --profile-set")
+
+
+def _validate_heartbeat_options(arguments, options):
+    if options.heartbeat_office_ssh and not options.heartbeat_only:
+        arguments.error("--heartbeat-office-ssh requires --heartbeat-only")
+    if options.heartbeat_only and (
+        options.package is not None or options.deep
+    ):
+        arguments.error("--heartbeat-only uses only the product configuration")
 
 
 def _validate_update_options(arguments, options):

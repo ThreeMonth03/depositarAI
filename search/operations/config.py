@@ -16,6 +16,7 @@ import re
 import stat
 
 from search.operations.shared import native_traces
+from search.operations.heartbeat import settings as heartbeat_settings
 from search.serialization import canonical_json
 
 
@@ -124,6 +125,7 @@ class ProductConfig:
     trace_directory: Path | None = None
     trace_protected_inputs: tuple[Path, ...] = ()
     model_volume: str | None = None
+    heartbeat: heartbeat_settings.Heartbeat | None = None
 
     def model_roots(self) -> dict[str, Path]:
         return (
@@ -162,6 +164,8 @@ class ProductConfig:
             )
         if self.trace_directory is not None:
             value[native_traces.FIELD] = str(self.trace_directory)
+        if self.heartbeat is not None:
+            value["heartbeat"] = self.heartbeat.to_dict()
         if self.model_volume is not None:
             _validate_model_volume(self.model_volume, self.model_digests)
             value["model_volume"] = self.model_volume
@@ -373,7 +377,8 @@ def _model_config(value):
         }
     else:
         fields = CONFIG_KEYS | ({"model_digests"} & value.keys())
-    if value.keys() - {"native_public_entry", native_traces.FIELD} != fields:
+    optional = {"native_public_entry", native_traces.FIELD, "heartbeat"}
+    if value.keys() - optional != fields:
         raise ValueError("product_config_fields")
     return digests
 
@@ -450,6 +455,11 @@ def validate_config(
         trace_protected_inputs=trace_inputs,
         model_digests=digests,
         model_volume=value.get("model_volume"),
+        heartbeat=(
+            heartbeat_settings.parse(value["heartbeat"], home)
+            if "heartbeat" in value
+            else None
+        ),
     )
 
 

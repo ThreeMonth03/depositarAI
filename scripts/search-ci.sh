@@ -116,6 +116,7 @@ python3 -m unittest -v "${unittest_timing[@]}" \
   tests.unit.operations.test_config \
   tests.unit.operations.test_volume_config \
   tests.unit.operations.test_doctor \
+  tests.unit.operations.test_heartbeat \
   tests.unit.operations.test_cli \
   tests.unit.operations.test_lifecycle \
   tests.unit.operations.test_lifecycle_diagnostics \
