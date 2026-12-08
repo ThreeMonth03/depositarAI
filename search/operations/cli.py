@@ -501,7 +501,6 @@ def _heartbeat_error_policy(owner):
 # Commands that take one option: lifecycle function, its keyword and the
 # option that supplies it.
 _NAMED_TARGETS = {
-    "status": ("status", "vm_tls_dir", "vm_tls_dir"),
     "switch-gateway": ("switch_gateway", "recover", "recover"),
     "stop-inference": ("stop_inference", "slot", "inference"),
     "stop-catalog": ("stop_catalog", "slot", "catalog"),
@@ -904,6 +903,17 @@ def _provider_parsers(commands):
             entry.add_argument("--expected-bootstrap-sha256", required=True)
 
 
+def _tls_inventory_options(command):
+    command.add_argument(
+        "--vm-tls-dir", type=Path, help="local copy of public VM certificates"
+    )
+    command.add_argument(
+        "--vm-local-tls-dir",
+        type=Path,
+        help="actual VM TLS generation on this host, including key metadata",
+    )
+
+
 def _package_admission_options(command):
     command.add_argument(
         "--package",
@@ -1092,9 +1102,7 @@ def parser():
         "--heartbeat-office-ssh",
         help="read the office receipt over an existing SSH management target",
     )
-    doctor.add_argument(
-        "--vm-tls-dir", type=Path, help="local copy of public VM certificates"
-    )
+    _tls_inventory_options(doctor)
     _package_admission_options(doctor)
     _restore_limits(doctor)
     sync = commands.add_parser(
@@ -1110,11 +1118,9 @@ def parser():
     sync.add_argument("--baseline-bundle", type=Path)
     sync.add_argument("--baseline-manifest-sha256")
     status = commands.add_parser(
-        "status", help="local staging receipts and certificate expiry"
+        "status", help="local staging receipts and TLS inventory"
     )
-    status.add_argument(
-        "--vm-tls-dir", type=Path, help="local copy of public VM certificates"
-    )
+    _tls_inventory_options(status)
     commands.add_parser(
         "prepare-secrets",
         help=(
@@ -1581,10 +1587,11 @@ _CATALOG_REPORTS = {
 }
 
 
-def _runtime_report(options):
-    from search.operations import config as product_config
-
-    config = _load_runtime_config(product_config, options)
+def _inventory_report(config, options):
+    vm = {
+        "vm_tls_dir": options.vm_tls_dir,
+        "vm_local_tls_dir": options.vm_local_tls_dir,
+    }
     if options.command == "doctor":
         from search.operations import doctor
 
@@ -1592,8 +1599,19 @@ def _runtime_report(options):
             config,
             repo_root=ROOT,
             deep_verify=options.deep,
-            vm_tls_dir=options.vm_tls_dir,
+            **vm,
         )
+    from search.operations import lifecycle
+
+    return lifecycle.status(config, **vm)
+
+
+def _runtime_report(options):
+    from search.operations import config as product_config
+
+    config = _load_runtime_config(product_config, options)
+    if options.command in {"doctor", "status"}:
+        return _inventory_report(config, options)
     from search.operations import lifecycle
 
     if options.command in _CATALOG_REPORTS:

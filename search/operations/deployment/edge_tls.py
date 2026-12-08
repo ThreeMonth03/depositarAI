@@ -688,10 +688,16 @@ def main():
     downtime.add_argument("--ca-file", type=Path)
     downtime.add_argument("--restore-at", help="ISO 8601 time with offset")
     downtime.add_argument("command", nargs=argparse.REMAINDER)
+    inventory = commands.add_parser(
+        "inventory-vm", help="report VM certificate expiry and key metadata"
+    )
+    inventory.add_argument("--vm-dir", type=Path, required=True)
     reverse = commands.add_parser("run-reverse")
     reverse.add_argument("--settings", type=Path, required=True)
     options = parser.parse_args()
     try:
+        if options.action == "inventory-vm":
+            return _vm_inventory(options.vm_dir)
         _operate(options)
     except (tls.ConnectionBudgetError, tls.NativeEndpointConflictError) as exc:
         print(exc.code, file=sys.stderr)
@@ -706,6 +712,14 @@ def main():
         print("edge_tls_operation_failed", file=sys.stderr)
         return 1
     return 0
+
+
+def _vm_inventory(directory):
+    from search.operations.deployment import tls_expiry
+
+    rows = tls_expiry.vm_expiry(directory)
+    sys.stdout.buffer.write(canonical_json({"tls_expiry": rows}) + b"\n")
+    return int(tls_expiry.worst_result(rows)[0] == "error")
 
 
 def _operate(options):

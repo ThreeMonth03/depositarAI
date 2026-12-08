@@ -312,11 +312,18 @@ def _publish_candidate(store, source_revision, report):
     )
 
 
-def status(config: ProductConfig, *, vm_tls_dir: Path | None = None):
-    """Report local receipt identities and public certificate expiration."""
+def status(
+    config: ProductConfig,
+    *,
+    vm_tls_dir: Path | None = None,
+    vm_local_tls_dir: Path | None = None,
+):
+    """Report local receipt identities and TLS inventory."""
     from search.operations.deployment.tls_expiry import product_expiry
 
-    certificates = product_expiry(config, vm_tls_dir)
+    certificates = product_expiry(
+        config, vm_tls_dir, vm_local_dir=vm_local_tls_dir
+    )
     expiry = {"tls_expiry": certificates} if certificates else {}
     try:
         config.state_root.lstat()

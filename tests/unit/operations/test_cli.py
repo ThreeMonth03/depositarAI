@@ -180,10 +180,13 @@ class CLIStartupTests(unittest.TestCase):
                 """Path('/unused/product.json') and repo_root == root
                 assert inspect_tls is False
                 return marker
-            def diagnose(value, *, repo_root, deep_verify, vm_tls_dir):
+            def diagnose(
+                value, *, repo_root, deep_verify, vm_tls_dir, vm_local_tls_dir
+            ):
                 assert value is marker and repo_root == """
                 """root and deep_verify is True
                 assert vm_tls_dir is None
+                assert vm_local_tls_dir is None
                 calls.append('doctor')
                 return {'status': 'ready'}
             config.load_config, doctor.run_doctor = load, diagnose

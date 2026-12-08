@@ -638,18 +638,19 @@ def _persistent_storage(report, config):
     )
 
 
-def _tls_checks(report, config, vm_tls_dir):
-    from search.operations.deployment.tls_expiry import product_expiry
+def _tls_checks(report, config, vm_tls_dir, vm_local_tls_dir):
+    from search.operations.deployment import tls_expiry
 
-    rows = product_expiry(config, vm_tls_dir)
+    rows = tls_expiry.product_expiry(
+        config, vm_tls_dir, vm_local_dir=vm_local_tls_dir
+    )
     if rows:
-        severity = {"ok": 0, "warning": 1, "error": 2}
-        worst = max(rows, key=lambda row: severity[row["status"]])
+        status, code = tls_expiry.worst_result(rows)
         report["checks"].append(
             {
                 "name": "tls_expiry",
-                "status": worst["status"],
-                "code": worst["code"],
+                "status": status,
+                "code": code,
                 "certificates": rows,
             }
         )
@@ -664,6 +665,7 @@ def run_doctor(
     probe_storage: bool = True,
     inventory: bool = True,
     vm_tls_dir: Path | None = None,
+    vm_local_tls_dir: Path | None = None,
     uid: int | None = None,
 ) -> dict:
     """Return sanitized readiness evidence; success does not deploy anything.
@@ -722,7 +724,7 @@ def run_doctor(
     from search.operations.heartbeat.operator import heartbeat_report
 
     report["heartbeat"] = heartbeat_report(config)
-    _tls_checks(report, config, vm_tls_dir)
+    _tls_checks(report, config, vm_tls_dir, vm_local_tls_dir)
     docker_ok = _runtime_checks(report, config, repo_root, runner)
 
     _model_checks(report, config, deep_verify)

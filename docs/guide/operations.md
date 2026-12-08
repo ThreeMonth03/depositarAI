@@ -1264,7 +1264,7 @@ HTTPS 監聽端點若與防爬入口的 loopback 端點重疊，兩個命令都�
 `tls_expiry` 清單。每項包含角色、UTC 到期時間及剩餘整天數。以實際剩餘時間
 判斷，超過 7 天且在 21 天內為 `warning`，7 天內（含 7 天）或已到期為
 `error`。清單逐張列出 bundle 內的憑證。若材料缺失、無法讀取或格式錯誤，
-對應角色會顯示固定診斷碼，到期時間與天數留空。`doctor` 的憑證檢查有
+對應角色會顯示固定診斷碼，到期時間與天數留空。`doctor` 的 TLS 檢查有
 `error` 時會回傳非零結束碼。`status` 的結束碼沿用本機狀態檢查。
 
 在產品主機上執行 `python3 scripts/depositarai.py --config "$product_config" status`
@@ -1281,6 +1281,35 @@ python3 scripts/depositarai.py --config "$product_config" status \
 python3 scripts/depositarai.py --config "$product_config" doctor \
   --vm-tls-dir "$vm_public_certs"
 ```
+
+使用私鑰的角色會在同一筆憑證資料列顯示 `key_status` 和 `key_code`。
+盤點只檢查檔案中繼資料。私鑰必須在目前世代中與憑證同目錄，由執行盤點的操作帳號
+擁有，且為沒有其他硬連結的一般檔案。路徑各層須為實際目錄，檔案權限為
+`0600` 或更嚴格。CA 信任套件只列公憑證。
+
+| `key_code` | 處理方式 |
+| --- | --- |
+| `ok` | 中繼資料檢查通過。 |
+| `tls_key_missing` | 將該世代的配對私鑰還原到憑證旁，或依輪替流程準備完整的新世代。 |
+| `tls_key_unsafe_path` | 核對路徑各層及檔案類型。使用實際目錄及一般檔案存放配對私鑰。 |
+| `tls_key_wrong_owner` | 請維護者核對部署帳號，將檔案擁有者修正為該操作帳號。 |
+| `tls_key_unsafe_mode` | 確認檔案與世代正確後，用 `chmod 600` 收緊私鑰權限。 |
+| `tls_key_generation_mismatch` | 檔案有多個硬連結。從受保護的備份還原該世代專用的配對私鑰，或輪替完整世代。 |
+| `tls_key_inventory_missing`、`tls_key_inventory_invalid`、`tls_key_unreadable` | 核對現役世代的選擇紀錄及路徑，確認操作帳號可查詢該目錄與檔案的中繼資料。 |
+| `tls_key_vm_unavailable` | VM 公憑證副本只提供到期資訊。到 VM 上用原操作帳號盤點現役私鑰。 |
+
+在 VM 上將 `EDGE_TLS_VM_DIR` 設成部署時使用的世代目錄，執行本機盤點。
+若 VM 材料與產品設定原本就在同一主機，也可在 `doctor` 或 `status` 使用
+`--vm-local-tls-dir` 傳入該世代目錄。仍可用 `--vm-tls-dir` 提供辦公室入口 CA
+和 VM 用戶端 CA 公憑證。私鑰留在部署主機。
+
+```sh
+python3 scripts/edge_tls.py inventory-vm --vm-dir "$EDGE_TLS_VM_DIR"
+```
+
+若 VM 路徑使用 `current` 選擇世代，盤點從其同層的 `generation-*` 實際目錄
+檢查憑證與私鑰。中繼資料能確認檔案位置、連結與權限，金鑰配對由正常的 TLS
+部署驗證確認。
 
 看到即將到期的警告時，安排維護時段，依角色準備新的憑證與回退材料。
 `native_*` 走[輪替 native 入口憑證](#rotate-native-entry-tls)的停用、準備和重啟流程。
