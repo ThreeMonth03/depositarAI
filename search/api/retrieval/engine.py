@@ -3,6 +3,7 @@
 from search.catalog.query import normalize_query
 
 import asyncio
+from asyncio import to_thread
 from collections import Counter, OrderedDict
 from contextlib import nullcontext
 import contextvars
@@ -18,6 +19,7 @@ import unicodedata
 from .results import RANKING, ValidatedSearch
 
 from search.catalog.policy import CATALOG_FIELDS, MAX_FACET_OPTIONS
+from search.catalog.errors import BundleError
 from search.planning.predicates import (
     combine,
     validate_conditions,
@@ -54,6 +56,7 @@ from ..shared.backend import (
     before_rerank_deadline,
     observe_stage,
 )
+from ..shared import catalog
 from ..shared.catalog import withdrawals
 from ..shared.stages import current_trace, stage_status
 
@@ -255,14 +258,12 @@ def _facet_order(option):
     return -option["count"], value.casefold(), value
 
 
-def _facet_options(rows, name, condition):
+def _facet_options(metadata, name, condition):
     selected = set(condition.get("include", ())) | set(
         condition.get("exclude", ())
     )
     counts = Counter(
-        value
-        for row in rows
-        for value in set(row.get("catalog_values", {}).get(name, ()))
+        value for row in metadata for value in set(row.get(name, ()))
     )
     return [
         {"value": value, "count": counts[value]}
@@ -306,11 +307,11 @@ def bounded_facets(options, conditions, budget=MAX_FACET_BYTES):
     return facets
 
 
-def result_facets(rows, conditions):
+def result_facets(metadata, conditions):
     """Count each exact label once per displayed dataset."""
     return bounded_facets(
         {
-            name: _facet_options(rows, name, conditions.get(name) or {})
+            name: _facet_options(metadata, name, conditions.get(name) or {})
             for name in CATALOG_FIELDS
         },
         conditions,
@@ -921,6 +922,7 @@ class RetrievalEngine:
             return finish()
         found = self.kept_candidates(request, result, found)
         self.render_cards(request, result, found)
+        await self.add_facets(result)
         return finish()
 
     def render_cards(self, request, result, found):
@@ -945,11 +947,22 @@ class RetrievalEngine:
         self.label_cards(
             result, ValidatedSearch(tuple(rows), found.query_sha256)
         )
+
+    async def add_facets(self, result):
+        """Read labels from the verified bundle for the final card IDs."""
         applied = result["applied_conditions"] or {}
-        if any(
-            "catalog_values" in row for row in rows
-        ) or applied.keys() & set(CATALOG_FIELDS):
-            result["facets"] = result_facets(rows, applied)
+        metadata = ()
+        if result["cards"]:
+            try:
+                bundle = await to_thread(catalog.sealed_bundle, self.settings)
+            except (BundleError, OSError):
+                return
+            metadata = tuple(
+                bundle.condition_metadata.get(card["dataset_id"], {})
+                for card in result["cards"]
+            )
+        if any(metadata) or applied.keys() & set(CATALOG_FIELDS):
+            result["facets"] = result_facets(metadata, applied)
 
     @staticmethod
     def label_cards(result, found):

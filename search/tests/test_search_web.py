@@ -16,6 +16,7 @@ import sys
 import tempfile
 import threading
 import time
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 from urllib.parse import quote
@@ -35,13 +36,16 @@ from search.api.conversation.contract import (
     TurnResponse,
 )
 from search.api.conversation.engine import ConversationEngine
+from search.api.retrieval import index as retrieval_index
 from search.api.shared.admission import ScoreSession
+from search.api.shared.backend import MAX_WORKER_BYTES, LocalBackend
 from search.api.shared.config import Settings
 from search.planning.contract import checked_query
 from search.tests.fixtures import (
     PLAN,
     ConversationFixture,
     ConversationHTTPFixture,
+    condition_document,
     formats,
     include,
     report,
@@ -3409,6 +3413,7 @@ class TransportTests(unittest.TestCase):
         backend.retrieval = report("氣候", count=1, conditions=conditions)
         rows = backend.retrieval["results"]
         template = rows.pop()
+        metadata = {}
         counts = {
             field: Counter()
             for field in ("publisher", "data_type", "language")
@@ -3417,15 +3422,23 @@ class TransportTests(unittest.TestCase):
             row = self.extreme_facet_row(template, i)
             row["resource_formats"] = row["resource_formats"][:format_limit]
             rows.append(row)
-            for field, labels in row["catalog_values"].items():
+            values = row.pop("catalog_values")
+            metadata[row["dataset_id"]] = values
+            for field, labels in values.items():
                 counts[field].update(labels)
-        with patch.object(
-            ConversationEngine,
-            "catalog_values",
-            return_value={
-                **{field: set(values) for field, values in counts.items()},
-                "data_type": {*counts["data_type"], selected},
-            },
+        with (
+            patch.object(
+                ConversationEngine,
+                "catalog_values",
+                return_value={
+                    **{field: set(values) for field, values in counts.items()},
+                    "data_type": {*counts["data_type"], selected},
+                },
+            ),
+            patch(
+                "search.api.shared.catalog.sealed_bundle",
+                return_value=SimpleNamespace(condition_metadata=metadata),
+            ),
         ):
             response = fixture.turn(
                 query="找氣候資料",
@@ -3440,10 +3453,10 @@ class TransportTests(unittest.TestCase):
         backend.retrieval = report("氣候", count=1)
         rows = backend.retrieval["results"]
         template = rows.pop()
-        facet_values = []
+        metadata = {}
         for i in range(20):
             row = self.extreme_facet_row(template, i)
-            facet_values.append(row.pop("catalog_values"))
+            metadata[row["dataset_id"]] = row.pop("catalog_values")
             rows.append(row)
 
         baseline = fixture.turn(query="找氣候資料", top_k=20)
@@ -3457,9 +3470,11 @@ class TransportTests(unittest.TestCase):
         ).search.cards
         self.assertEqual(20, len(expected))
 
-        for row, values in zip(rows, facet_values, strict=True):
-            row["catalog_values"] = values
-        with_facets = fixture.turn(query="找氣候資料", top_k=20)
+        with patch(
+            "search.api.shared.catalog.sealed_bundle",
+            return_value=SimpleNamespace(condition_metadata=metadata),
+        ):
+            with_facets = fixture.turn(query="找氣候資料", top_k=20)
         self.assertEqual(200, with_facets.status_code)
         actual = self.invoke(
             lambda _request: httpx.Response(200, content=with_facets.content)
@@ -3467,6 +3482,107 @@ class TransportTests(unittest.TestCase):
         for old, new in zip(expected, actual, strict=True):
             with self.subTest(rank=old.rank):
                 self.assertEqual(old, new)
+
+    def test_maximum_catalog_labels_fit_worker_api_and_bff(self):
+        template = report("氣候", count=1)["results"][0]
+        rows = [self.extreme_facet_row(template, i) for i in range(20)]
+        documents = {row["dataset_id"]: row for row in rows}
+        metadata = {
+            key: {
+                **condition_document("2020", "2025"),
+                **row["catalog_values"],
+            }
+            for key, row in documents.items()
+        }
+        bundle = SimpleNamespace(
+            manifest_sha256="b" * 64, condition_metadata=metadata
+        )
+        hits = [
+            SimpleNamespace(id=key, score=row["rank_fusion_score"])
+            for key, row in documents.items()
+        ]
+        branches = {name: documents for name in ("lexical", "vector")}
+        envelopes = []
+
+        class Worker(LocalBackend):
+            def dispatch(self, operation, payload):
+                envelope = retrieval_index.search(payload, fixture.settings)
+                envelopes.append(envelope)
+                return envelope
+
+        class Backend(ConversationFixture):
+            async def call(self, operation, payload, timeout):
+                if operation == "retrieve":
+                    return await Worker().call(operation, payload, timeout)
+                return await super().call(operation, payload, timeout)
+
+        fixture = ConversationHTTPFixture(
+            self, Backend(), rerank_enabled=False
+        )
+        with (
+            patch.object(
+                retrieval_index, "sealed_bundle", return_value=bundle
+            ),
+            patch.object(
+                retrieval_index,
+                "IndexClient",
+                return_value=SimpleNamespace(by_id=documents),
+            ),
+            patch(
+                "search.api.retrieval.pipeline.retrieve_with_embedding",
+                return_value=(hits, branches),
+            ),
+            patch(
+                "search.api.shared.catalog.sealed_bundle", return_value=bundle
+            ),
+        ):
+            response = fixture.turn(top_k=20)
+        (envelope,) = envelopes
+        self.assertLessEqual(
+            len(json.dumps(envelope, ensure_ascii=False).encode()),
+            MAX_WORKER_BYTES,
+        )
+        self.assertTrue(
+            all("catalog_values" not in r for r in envelope["results"])
+        )
+        self.assertEqual(200, response.status_code, response.text[:500])
+        self.assertLessEqual(len(response.content), MAX_TURN_RESPONSE_BYTES)
+        result = self.browser_budget_response(fixture, response)
+        self.assertEqual("ok", result["status"])
+        self.assertEqual(
+            list(documents),
+            [c["dataset_id"] for c in result["search"]["cards"]],
+        )
+        self.assertEqual(
+            [3] * 20,
+            [len(c["resource_context"]) for c in result["search"]["cards"]],
+        )
+
+    def browser_budget_response(self, fixture, response):
+        settings = replace(SETTINGS, key_file=fixture.key_file)
+        factory = httpx.AsyncClient
+        with ASGITestClient(create_app(settings, Upstream(settings))) as web:
+            headers = {"Origin": ORIGIN}
+            opened = web.post("/api/session", json={}, headers=headers)
+            self.assertEqual(200, opened.status_code, opened.text)
+            headers["Authorization"] = "Bearer " + opened.json()["token"]
+            transport = httpx.MockTransport(
+                lambda _request: httpx.Response(200, content=response.content)
+            )
+            with patch(
+                "search.web.upstream.httpx.AsyncClient",
+                side_effect=lambda **kwargs: factory(
+                    transport=transport, **kwargs
+                ),
+            ):
+                reply = web.post(
+                    "/api/turn",
+                    json={"query": "找氣候資料", "version": 0, "top_k": 20},
+                    headers=headers,
+                )
+        self.assertEqual(200, reply.status_code, reply.text[:500])
+        self.assertLessEqual(len(reply.content), MAX_TURN_RESPONSE_BYTES)
+        return reply.json()["result"]
 
     def extreme_facet_row(self, template, i):
         prefix = "https://data.depositar.io/dataset/"

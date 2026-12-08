@@ -33,7 +33,6 @@ from search.transport.http import HTTPRequest, UrllibTransport, _NoRedirect
 from search import eligibility
 from search.planning import index_filters as filters
 from search.planning.conditions import classify
-from search.catalog.policy import CATALOG_FIELDS
 from search.planning.predicates import (
     project,
     validate_conditions,
@@ -351,10 +350,6 @@ def search(payload, settings):
             resource_context=_json_wire_copy(
                 by_id[hit.id]["resource_context"]
             ),
-            catalog_values={
-                field: list(bundle.condition_metadata[hit.id].get(field, ()))
-                for field in CATALOG_FIELDS
-            },
             temporal_coverage=card_coverage(bundle.condition_metadata[hit.id]),
             rank_fusion_score=hit.score,
             searchers=[

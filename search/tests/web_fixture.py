@@ -10,7 +10,6 @@ from unittest.mock import patch
 
 from search.catalog.bundle import CatalogBundle
 from search.planning.conditions import classify_parts
-from search.catalog.policy import CATALOG_FIELDS
 from search.planning.predicates import combine, project
 from search.api.shared.admission import FairQueue
 from search.api.shared.backend import BackendFailure, BackendTimeout
@@ -213,9 +212,6 @@ def _catalog_report(payload):
                 "end": year,
                 "status": "complete",
             },
-            catalog_values={
-                name: CATALOG_METADATA[key][name] for name in CATALOG_FIELDS
-            },
         )
         rows.append(row)
     envelope = report(payload["query"], 0, conditions=conditions)
@@ -298,9 +294,15 @@ def conversation():
 
     async def app(scope, receive, send):
         if scope["type"] == "lifespan":
-            with patch(
-                "search.api.conversation.engine.sealed_bundle",
-                return_value=CATALOG,
+            with (
+                patch(
+                    "search.api.conversation.engine.sealed_bundle",
+                    return_value=CATALOG,
+                ),
+                patch(
+                    "search.api.shared.catalog.sealed_bundle",
+                    return_value=CATALOG,
+                ),
             ):
                 await fixture(scope, receive, send)
         else:
