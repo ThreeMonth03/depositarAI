@@ -7,6 +7,7 @@ import re
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
+from django.http import JsonResponse
 from django.urls import path
 from pydantic import Field, ValidationError, field_validator
 from rest_framework.exceptions import MethodNotAllowed
@@ -27,7 +28,7 @@ from search.http.abuse import (
 )
 from search.http.application import application
 from search.http.body import bounded_body, replay_body
-from search.http.responses import json_response
+from search.http.responses import asgi_response, json_response
 from search.http.views import APIView
 from search.serialization import strict_json
 from search.secrets import read_secret
@@ -271,12 +272,21 @@ def _empty_status(headers):
         return 400, "invalid_request"
 
 
-def _boundary_error(status, code):
-    return json_response(
+def _boundary_problem(status, code):
+    return JsonResponse(
         public_fields("error", {"error": {"code": code}}),
         status=status,
         headers={"Cache-Control": "no-store", "Retry-After": "2"},
     )
+
+
+def _boundary_error(status, code):
+    return asgi_response(_boundary_problem(status, code))
+
+
+def _internal_error(scope):
+    del scope
+    return _boundary_problem(503, "unavailable")
 
 
 class WebBoundary:
@@ -294,7 +304,9 @@ class WebBoundary:
         )
         self.key_file = settings.key_file
         self.pseudonyms = SourcePseudonyms()
-        self.audit = RequestAudit(self._dispatch, _ROUTE_CLASSES)
+        self.audit = RequestAudit(
+            self._dispatch, _ROUTE_CLASSES, _internal_error
+        )
 
     async def __call__(self, scope, receive, send):
         await self.audit(scope, receive, send)
@@ -492,7 +504,7 @@ class WebsiteView(APIView):
             return problem(422, "invalid_request")
         if isinstance(error, MethodNotAllowed):
             return problem(405, "method_not_allowed")
-        return problem(503, "unavailable")
+        raise error
 
 
 def _token(request):
@@ -879,6 +891,7 @@ def create_app(settings=None, upstream=None, sessions=None, trace_sink=None):
                 path("api/overview", OverviewView.as_view()),
             ],
             lifespan=_lifecycle(stores, sink, settings.trace_limits),
+            failure_response=_internal_error,
         ),
         settings,
         identity,

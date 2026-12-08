@@ -42,7 +42,11 @@ from ..shared.stages import (
     STAGE_TRACE_HEADER,
     capture_stages,
 )
-from ..shared.middleware import BoundaryMiddleware, error_details
+from ..shared.middleware import (
+    BoundaryMiddleware,
+    error_details,
+    internal_error,
+)
 from .contract import ConditionEditRequest, OverviewRequest, TurnRequest
 from .engine import ConversationEngine, OverviewEngine
 from .worker import ConversationBackend
@@ -84,14 +88,13 @@ def admission_keys(request):
 
 
 class PrivateView(APIView):
-    """Keep every framework and validation
-    error within the private contract.
-    """
+    """Keep expected framework errors within the private contract."""
 
     def handle_exception(self, error):
-        status = error.status_code if isinstance(error, APIException) else 500
+        if not isinstance(error, APIException):
+            raise error
         return error_response(
-            status, self.request.scope["state"]["request_id"]
+            error.status_code, self.request.scope["state"]["request_id"]
         )
 
 
@@ -300,7 +303,8 @@ def create_app(settings=None, backend=None, queue=None):
             ),
             path("v1/overview", Overview.as_view(engine=overviews)),
             re_path(r"^", missing_endpoint),
-        ]
+        ],
+        failure_response=internal_error,
     )
     return BoundaryMiddleware(
         app, key_file=settings.key_file, max_body_bytes=8192

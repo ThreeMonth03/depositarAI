@@ -7,9 +7,14 @@ from functools import partial
 import hmac
 import json
 import logging
+from queue import Full, Queue, ShutDown
 import re
 import secrets
+import sys
+from threading import Thread
 import time
+
+from search.http.responses import asgi_response
 
 
 REQUEST_ID_HEADER = "X-Request-ID"
@@ -28,15 +33,58 @@ _EVENTS = frozenset(
 )
 _LOGGER = logging.getLogger("depositar.abuse")
 _KEY_LIFETIME_SECONDS = 24 * 60 * 60
+_LOG_QUEUE_CAPACITY = 256
 
 
-def _request_id(headers):
+class AuditLogHandler(logging.Handler):
+    """Deliver bounded audit records on a process-local writer thread."""
+
+    def __init__(self):
+        super().__init__()
+        self.queue = Queue(maxsize=_LOG_QUEUE_CAPACITY)
+        self.stream = sys.stderr
+        self.dropped = 0
+        self.write_failures = 0
+        self._writer = Thread(
+            target=self._write, name="depositar-abuse-log", daemon=True
+        )
+        self._writer.start()
+
+    def emit(self, record):
+        try:
+            self.queue.put_nowait(record)
+        except (Full, ShutDown):
+            self.dropped += 1
+
+    def _write(self):
+        while True:
+            try:
+                record = self.queue.get()
+            except ShutDown:
+                return
+            try:
+                stream = self.stream
+                stream.write(self.format(record) + "\n")
+                stream.flush()
+            except Exception:
+                # Logging's default error handler also writes to stderr.
+                self.write_failures += 1
+            finally:
+                self.queue.task_done()
+
+    def close(self):
+        self.queue.shutdown()
+        # Drain on a healthy shutdown, with a bound if stderr stalls.
+        self._writer.join(timeout=0.2)
+        super().close()
+
+
+def _forwarded_id(headers):
     candidates = [
         value for key, value in headers if key.lower() == _REQUEST_ID
     ]
     if len(candidates) == 1 and re.fullmatch(rb"[0-9a-f]{32}", candidates[0]):
         return candidates[0].decode("ascii")
-    return secrets.token_hex(16)
 
 
 class SourcePseudonyms:
@@ -113,8 +161,31 @@ class _Request:
                 record["source"] = self.source
             _LOGGER.info(json.dumps(record, separators=(",", ":")))
 
+    def log_failure(self, error):
+        diagnostic = {
+            "exception": type(error).__name__,
+            "request_id": self.id,
+            "route": self.route,
+        }
+        _LOGGER.warning(json.dumps(diagnostic, separators=(",", ":")))
+
 
 _current = ContextVar("abuse_request", default=None)
+
+
+def adopt_authenticated_id(scope) -> None:
+    """Reuse a validated ID after private API authentication."""
+    incoming = _forwarded_id(scope["headers"])
+    if incoming is not None:
+        _current.get().id = incoming
+        scope["state"]["request_id"] = incoming
+
+
+def log_unhandled(error) -> None:
+    """Record safe diagnostics for a failure caught within Django."""
+    request = _current.get()
+    if request is not None:
+        request.log_failure(error)
 
 
 def mark_event(event: str | None) -> None:
@@ -140,14 +211,15 @@ def correlation_headers() -> dict[str, str]:
 class RequestAudit:
     """Carry one correlation ID and record the outcome at the ASGI boundary."""
 
-    def __init__(self, app, routes: dict[str, str]):
+    def __init__(self, app, routes: dict[str, str], failure_response):
         self.app, self.routes = app, routes
+        self.failure_response = failure_response
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
         request = _Request(
-            _request_id(scope["headers"]),
+            secrets.token_hex(16),
             self.routes.get(scope["path"], "other"),
         )
         scope.setdefault("state", {})["request_id"] = request.id
@@ -169,13 +241,26 @@ class RequestAudit:
                 request.events.add("cancel")
             return message
 
+        send = partial(request.send, send)
         try:
-            await self.app(scope, observe_receive, partial(request.send, send))
+            await self.app(scope, observe_receive, send)
         except asyncio.CancelledError:
             if not request.complete:
                 request.events.add("cancel")
             raise
+        except Exception as error:
+            if "cancel" not in request.events:
+                await self._recover(request, scope, receive, send, error)
+
+    async def _recover(self, request, scope, receive, send, error):
+        request.log_failure(error)
+        try:
+            if request.status is None:
+                await asgi_response(self.failure_response(scope))(
+                    scope, receive, send
+                )
+            elif not request.complete:
+                # An already started response cannot be replaced.
+                await send({"type": "http.response.body", "body": b""})
         except Exception:
-            if request.status is None and "cancel" not in request.events:
-                request.status = 500
-            raise
+            request.events.add("cancel")

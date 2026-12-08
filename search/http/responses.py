@@ -2,18 +2,24 @@
 
 from django.http import JsonResponse
 
-from .application import configure
-
 
 def json_response(data, *, status=200, headers=None):
     """Adapt a bounded JSON response for middleware before Django dispatch."""
+    from .application import configure
+
     configure()
-    response = JsonResponse(
-        data,
-        status=status,
-        headers=headers,
-        json_dumps_params={"ensure_ascii": False, "allow_nan": False},
+    return asgi_response(
+        JsonResponse(
+            data,
+            status=status,
+            headers=headers,
+            json_dumps_params={"ensure_ascii": False, "allow_nan": False},
+        )
     )
+
+
+def asgi_response(response):
+    """Send an already rendered, non-streaming response at the boundary."""
 
     async def send_response(scope, receive, send):
         del scope, receive

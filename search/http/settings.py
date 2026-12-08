@@ -7,6 +7,8 @@ INSTALLED_APPS = []
 ALLOWED_HOSTS = ["*"]
 APPEND_SLASH = False
 DEBUG = False
+# The public and private ASGI boundaries handle unexpected HTTP errors.
+DEBUG_PROPAGATE_EXCEPTIONS = True
 USE_I18N = False
 USE_TZ = True
 FILE_UPLOAD_MAX_MEMORY_SIZE = 8192
@@ -23,7 +25,7 @@ LOGGING = {
     "disable_existing_loggers": False,
     "handlers": {
         "null": {"class": "logging.NullHandler"},
-        "abuse": {"class": "logging.StreamHandler"},
+        "abuse": {"class": "search.http.abuse.AuditLogHandler"},
     },
     "loggers": {
         "django": {"handlers": ["null"], "propagate": False},
