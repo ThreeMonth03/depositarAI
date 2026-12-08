@@ -32,14 +32,13 @@ named volume，metadata、配置、憑證及模型另存於私有目錄。
 repository、home 根目錄或 symlink；設定檔設為0600，state 使用私有目錄。
 範本的路徑與 UUID 都要替換，不能直接當成可用設定。
 
-以下使用同一個設定路徑：
+後續命令使用同一個設定路徑。先將它指向已寫好的私有設定檔：
 
 ```sh
 product_config=/absolute/path/product.json
-python3 scripts/depositarai.py --config "$product_config" doctor --deep
 ```
 
-`doctor` 核對主機、儲存與模型條件，`--deep` 另外讀取大型模型的 SHA256。
+備妥模型後，`doctor` 核對主機、儲存與模型條件，`--deep` 另外讀取大型模型的 SHA256。
 回報 `blocked` 時，先修正列出的條件；它不會代為下載模型或調整主機設定。
 `state_root` 可使用 NFS 等網路檔案系統。`doctor` 在 `state_storage` 檢查回報
 `state_storage_network_filesystem` 警告，其他檢查通過時整體仍為 `ok`。
@@ -458,7 +457,7 @@ repository 的 `main` 並記錄 `git rev-parse HEAD` 的完整 SHA。設定、st
    及 `verify` 準備 API 快取，並取得固定版本的 reranker。純私有網站的產品 API key
    由 `prepare-secrets` 產生，catalog 的安全素材由 `prepare-index` 準備。公眾入口的
    TLS 憑證要在有配置該入口時依[首次啟用公眾入口](#first-native-public-entry)取得。
-3. 於允許下載的時段單獨執行 `sync`。線上同步最多每秒向 CKAN 發出兩個請求；
+3. <a id="first-catalog-sync"></a>於允許下載的時段單獨執行 `sync`。線上同步最多每秒向 CKAN 發出兩個請求；
    預留停止及收尾時間，避開同站的[每日 catalog 更新](#catalog-daily-refresh)。若有硬性
    UTC 截止時間，用外部程序時限在截止前停止 `sync`。向量的 `--wall-seconds` 不限制
    metadata 下載。若中斷留下 `started` 收據，保留它並依
@@ -467,14 +466,19 @@ repository 的 `main` 並記錄 `git rev-parse HEAD` 的完整 SHA。設定、st
 
    有截止時間時，先將 `sync_stop_utc` 設為預留收尾時間後的 UTC 停止點。
    例如要在 20:00 前停止所有請求，可把同一天的停止點設為 19:59:45 UTC。
-   以下範例使用 GNU `date` 與 `timeout`。等待停止及確認程序結束的時間也計在窗口內。
+   沒有截止時間時可略過此變數。以下範例使用 GNU `date` 與 `timeout`。
+   等待停止及確認程序結束的時間也計在窗口內。
 
    ```sh
-   stop_epoch=$(date -u -d "$sync_stop_utc" +%s)
-   remaining=$((stop_epoch - $(date -u +%s)))
-   test "$remaining" -gt 0 &&
-     timeout --kill-after=5s "${remaining}s" \
-       python3 scripts/depositarai.py --config "$product_config" sync
+   if [ -n "${sync_stop_utc:-}" ]; then
+     stop_epoch=$(date -u -d "$sync_stop_utc" +%s)
+     remaining=$((stop_epoch - $(date -u +%s)))
+     test "$remaining" -gt 0 &&
+       timeout --kill-after=5s "${remaining}s" \
+         python3 scripts/depositarai.py --config "$product_config" sync
+   else
+     python3 scripts/depositarai.py --config "$product_config" sync
+   fi
    ```
 
 4. 以成功的同步結果繼續下列步驟。它們從本次 state 讀取候選及收據，無須再次連線
@@ -484,13 +488,17 @@ repository 的 `main` 並記錄 `git rev-parse HEAD` 的完整 SHA。設定、st
    篩選，以及以該 Compose 的 `volumes` 名稱檢查 `docker volume ls`。若任一名稱
    已由別次部署使用，應停止並安排隔離的 daemon，再繼續 catalog 啟動。
 
+   先將 `catalog_plan` 設為新的私有收據路徑。以下用 `mktemp` 建立該檔案；
+   也可以指定自己的私有路徑以便留存。
+
    ```sh
    umask 077
+   catalog_plan=$(mktemp)
    python3 scripts/depositarai.py --config "$product_config" prepare-index \
      > "$catalog_plan"
    ```
 
-   將 `catalog_plan` 指向私有的收據路徑。確認 project 與 volume 後，從其中的
+   確認 project 與 volume 後，從收據的
    `compose_file` 讀出 `services["ollama-embedding"].image`。保留完整的
    digest-qualified reference，並從官方 registry `docker pull` 該 reference。
    `start-inference` 也要求本機已有產品固定的 Ollama 映像。
@@ -506,8 +514,27 @@ repository 的 `main` 並記錄 `git rev-parse HEAD` 的完整 SHA。設定、st
    來源與設定繼續 `build-vectors`。GPU 推論需另外協調四張卡的使用權與切換窗口；
    未取得窗口時先保留 CPU 準備結果。
 5. 執行 `prepare-secrets` 與 `doctor --deep`。保留各檢查結果並處理 `blocked` 項目。
-   後續依分段操作使用 `start-inference`、`prepare-query`、`start-release`、
-   `prepare-gateway` 及 `activate-gateway`。瀏覽器驗收依[連線與試用](#private-website-access)。
+
+   ```sh
+   python3 scripts/depositarai.py --config "$product_config" prepare-secrets
+   python3 scripts/depositarai.py --config "$product_config" doctor --deep
+   ```
+
+<a id="first-private-activation"></a>
+
+### 分段啟用服務
+
+完成映像、模型和 catalog 準備，且深度檢查通過後，在取得 GPU 與切換窗口時依序執行：
+
+```sh
+python3 scripts/depositarai.py --config "$product_config" start-inference
+python3 scripts/depositarai.py --config "$product_config" prepare-query
+python3 scripts/depositarai.py --config "$product_config" start-release
+python3 scripts/depositarai.py --config "$product_config" prepare-gateway
+python3 scripts/depositarai.py --config "$product_config" activate-gateway
+```
+
+瀏覽器驗收依[連線與試用](#private-website-access)。
 
 ### 在已準備的主機上一併啟用
 

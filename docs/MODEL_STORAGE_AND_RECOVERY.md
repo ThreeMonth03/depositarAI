@@ -30,10 +30,10 @@
    辦公室入口另依 [VM 邊緣 HTTPS](guide/operations.md#office-edge-tls)準備 VM 和 origin 的憑證。
 4. 建置應用映像。依[應用映像與推論](development/PRODUCT_LIFECYCLE.md#應用映像key-與推論)。
 5. 依[模型取得](#模型取得)下載固定版本，並準備產品模型目錄。
-6. 依[首次啟用的分段操作](guide/operations.md#first-build-from-source)同步及建立
+6. 從[同步 catalog](guide/operations.md#first-catalog-sync)接續建立
    catalog，再用 `doctor --deep` 核對新環境和模型。
-7. 啟動推論、release 與 gateway。依[首次啟用的分段操作](guide/operations.md#first-build-from-source)，
-   先準備產品 API key，並在啟動 release 前建立 catalog 查詢權限。
+7. 在排定的窗口依[分段啟用服務](guide/operations.md#first-private-activation)
+   啟動推論、release 與 gateway，並在啟動 release 前建立 catalog 查詢權限。
    有公眾入口時，依[首次啟用公眾入口](guide/operations.md#first-native-public-entry)啟用全新入口。
 8. 驗收。依[連線與試用](guide/operations.md#連線與試用)實際搜尋、追問並重設，
    有公眾入口時一併依[公眾入口驗證](guide/operations.md#first-native-public-entry)核對 HTTPS 與額度。

@@ -7,6 +7,7 @@ Copy requires a new destination and records the verified model inventory.
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import Future
 from contextlib import contextmanager, suppress
 import fcntl
 import hashlib
@@ -17,8 +18,10 @@ import os
 from pathlib import Path
 import re
 import secrets
+import socket
 import stat
 import sys
+from threading import Thread, Timer
 import time
 from urllib.parse import urljoin, urlsplit
 
@@ -33,6 +36,9 @@ from search.model_policy import (  # noqa: E402
 )
 from search.serialization import strict_json  # noqa: E402
 from search.operations.shared import private_io  # noqa: E402
+from search.operations.shared.bounded_http import (  # noqa: E402
+    AbortableConnection,
+)
 from scripts import search_model_source  # noqa: E402
 
 PINS = {SCOPE_MODEL: SCOPE_MODEL_DIGEST, PLANNER_MODEL: PLANNER_MODEL_DIGEST}
@@ -155,18 +161,100 @@ def plan(source):
     return files
 
 
-def _registry_response(connection, target):
+def _remaining(deadline):
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise TimeoutError("registry download deadline expired")
+    return remaining
+
+
+def _registry_addresses(host, port, deadline):
+    _remaining(deadline)
+    result = Future()
+
+    def resolve():
+        try:
+            result.set_result(
+                socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+            )
+        except Exception as error:
+            result.set_exception(error)
+
+    # A stalled system resolver must not hold the caller past the deadline.
+    Thread(target=resolve, daemon=True).start()
+    return result.result(timeout=_remaining(deadline))
+
+
+class _RegistryConnection(AbortableConnection, http.client.HTTPSConnection):
+    def __init__(self, host, deadline):
+        super().__init__(host)
+        self.deadline = deadline
+        self._init_abortable()
+
+    def _connect_tcp(self):
+        addresses = _registry_addresses(self.host, self.port, self.deadline)
+        error = OSError("registry has no usable address")
+        for family, kind, protocol, _, address in addresses:
+            timeout = min(SOCKET_TIMEOUT, _remaining(self.deadline))
+            channel = socket.socket(family, kind, protocol)
+            try:
+                channel.settimeout(timeout)
+                self._publish_channel(channel)
+                channel.connect(address)
+                return channel
+            except OSError as failure:
+                channel.close()
+                error = failure
+        raise error
+
+    def connect(self):
+        with self._connect_tcp() as raw:
+            channel = self._context.wrap_socket(
+                raw, server_hostname=self.host, do_handshake_on_connect=False
+            )
+            self._publish_channel(channel)
+            channel.settimeout(min(SOCKET_TIMEOUT, _remaining(self.deadline)))
+            channel.do_handshake()
+
+
+def _open_registry_response(connection, target, deadline):
     try:
+        connection.connect()
+        channel = connection.sock
+        channel.settimeout(min(SOCKET_TIMEOUT, _remaining(deadline)))
         connection.request(
             "GET", target, headers={"Accept-Encoding": "identity"}
         )
-        return connection.getresponse()
+        channel.settimeout(min(SOCKET_TIMEOUT, _remaining(deadline)))
+        # getresponse() can clear connection.sock on a Connection: close.
+        return connection.getresponse(), channel
     except (OSError, http.client.HTTPException):
+        _remaining(deadline)
         raise BlobTransportError("registry connection failed") from None
 
 
 @contextmanager
-def _registry_blob(model, digest):
+def _registry_response(host, target, deadline):
+    connection = _RegistryConnection(host, deadline)
+    # Header and chunk framing reads may loop internally on a slow drip.
+    watchdog = Timer(_remaining(deadline), connection.abort)
+    watchdog.daemon = True
+    watchdog.start()
+    try:
+        response, channel = _open_registry_response(
+            connection, target, deadline
+        )
+        with response:
+            _remaining(deadline)
+            yield response, channel
+    finally:
+        watchdog.cancel()
+        watchdog.join()
+        connection.finish()
+
+
+@contextmanager
+def _registry_blob(model, digest, deadline):
     name, _, _ = model.partition(":")
     url = f"https://{REGISTRY}/v2/library/{name}/blobs/sha256:{digest}"
     for _ in range(4):
@@ -176,43 +264,44 @@ def _registry_blob(model, digest):
                 "registry redirect is outside the HTTPS allowlist"
             )
         target = parts.path + (f"?{parts.query}" if parts.query else "")
-        connection = http.client.HTTPSConnection(
-            parts.netloc, timeout=SOCKET_TIMEOUT
-        )
-        try:
-            with _registry_response(connection, target) as response:
-                if response.status == 200:
-                    yield response
-                    return
-                if (
-                    response.status in {408, 429}
-                    or 500 <= response.status <= 599
-                ):
-                    raise BlobTransportError(
-                        f"registry HTTP {response.status}"
-                    )
-                location = response.getheader("Location")
-                if response.status not in REDIRECTS or not location:
-                    raise ValueError(f"registry HTTP {response.status}")
-                url = urljoin(url, location)
-        finally:
-            connection.close()
+        with _registry_response(parts.netloc, target, deadline) as (
+            response,
+            channel,
+        ):
+            if response.status == 200:
+                yield response, channel
+                return
+            if response.status in {408, 429} or 500 <= response.status <= 599:
+                raise BlobTransportError(f"registry HTTP {response.status}")
+            location = response.getheader("Location")
+            if response.status not in REDIRECTS or not location:
+                raise ValueError(f"registry HTTP {response.status}")
+            url = urljoin(url, location)
     raise ValueError("too many registry redirects")
 
 
-def _stream_blob(open_blob, model, item, output):
+def _read_registry_block(response, channel, size, deadline):
+    try:
+        channel.settimeout(min(SOCKET_TIMEOUT, _remaining(deadline)))
+        return response.read1(size)
+    except (OSError, http.client.HTTPException):
+        _remaining(deadline)
+        raise BlobTransportError("registry read failed") from None
+
+
+def _stream_blob(open_blob, model, item, output, deadline):
     expected = item["bytes"]
     digest = hashlib.sha256()
     count = 0
-    deadline = time.monotonic() + BLOB_TIMEOUT
-    with open_blob(model, item["sha256"]) as response:
-        while True:
-            if time.monotonic() >= deadline:
-                raise BlobTransportError("registry download deadline expired")
-            try:
-                block = response.read1(min(1024 * 1024, expected - count + 1))
-            except (OSError, http.client.HTTPException):
-                raise BlobTransportError("registry read failed") from None
+    _remaining(deadline)
+    with open_blob(model, item["sha256"], deadline) as (response, channel):
+        while not response.isclosed():
+            block = _read_registry_block(
+                response,
+                channel,
+                min(1024 * 1024, expected - count + 1),
+                deadline,
+            )
             if not block:
                 break
             count += len(block)
@@ -220,13 +309,34 @@ def _stream_blob(open_blob, model, item, output):
                 raise ValueError("registry blob size mismatch")
             digest.update(block)
             output.write(block)
+    _remaining(deadline)
     if count != expected:
         raise ValueError("registry blob size mismatch")
     if digest.hexdigest() != item["sha256"]:
         raise ValueError("registry blob digest mismatch")
 
 
-def _stage_file(root, relative, item, write):
+def _publish_stage_file(parent, leaf, descriptor):
+    # Link the verified inode even if the temporary name has been replaced.
+    # linkat follows this kernel-owned FD path and fails if leaf exists.
+    try:
+        os.link(
+            f"/proc/self/fd/{descriptor}",
+            leaf,
+            dst_dir_fd=parent,
+            follow_symlinks=True,
+        )
+    except FileExistsError:
+        raise FileExistsError(
+            "staging destination appeared during fetch"
+        ) from None
+    if not os.path.samestat(
+        os.fstat(descriptor), os.lstat(leaf, dir_fd=parent)
+    ):
+        raise ValueError("staging destination changed during fetch")
+
+
+def _stage_file(root, relative, item, write, *, deadline=None):
     parent, leaf = root.relative_parent(relative, private=True, create=True)
     try:
         checked_file(root.root / relative, item["sha256"], item["bytes"])
@@ -244,13 +354,10 @@ def _stage_file(root, relative, item, write):
             write(output)
             output.flush()
             os.fsync(output.fileno())
-        root.verify()
-        try:
-            os.stat(leaf, dir_fd=parent, follow_symlinks=False)
-        except FileNotFoundError:
-            os.rename(temporary, leaf, src_dir_fd=parent, dst_dir_fd=parent)
-        else:
-            raise FileExistsError("staging destination appeared during fetch")
+            root.verify()
+            if deadline is not None:
+                _remaining(deadline)
+            _publish_stage_file(parent, leaf, output.fileno())
     finally:
         with suppress(FileNotFoundError):
             os.unlink(temporary, dir_fd=parent)
@@ -259,19 +366,23 @@ def _stage_file(root, relative, item, write):
 
 
 def _fetch_blob(root, relative, model, item, open_blob):
+    deadline = time.monotonic() + BLOB_TIMEOUT
     for attempt in range(1, FETCH_ATTEMPTS + 1):
         try:
             _stage_file(
                 root,
                 relative,
                 item,
-                lambda output: _stream_blob(open_blob, model, item, output),
+                lambda output: _stream_blob(
+                    open_blob, model, item, output, deadline
+                ),
+                deadline=deadline,
             )
             return
         except BlobTransportError:
             if attempt == FETCH_ATTEMPTS:
                 raise
-            time.sleep(attempt)
+            time.sleep(min(attempt, _remaining(deadline)))
 
 
 def fetch(destination, *, model_set="api", open_blob=_registry_blob):

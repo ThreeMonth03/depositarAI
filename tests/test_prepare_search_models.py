@@ -9,11 +9,23 @@ import json
 import os
 from pathlib import Path
 import tempfile
+from threading import Event
 import unittest
-from unittest.mock import MagicMock, Mock, patch
+from unittest.mock import ANY, MagicMock, Mock, patch
 
 from scripts import prepare_search_models as models
 from search.operations import doctor
+
+
+class BlobResponse(io.BytesIO):
+    def isclosed(self):
+        return self.closed
+
+
+@contextmanager
+def blob_response(response, channel=None):
+    with response:
+        yield response, Mock() if channel is None else channel
 
 
 class ModelFetchTests(unittest.TestCase):
@@ -65,7 +77,12 @@ class ModelFetchTests(unittest.TestCase):
         return {"digest": "sha256:" + self.digest(data), "size": len(data)}
 
     def test_failed_fetch_resumes_and_feeds_copy_and_verify(self):
-        opener = Mock(side_effect=[io.BytesIO(self.config), KeyboardInterrupt])
+        opener = Mock(
+            side_effect=[
+                blob_response(BlobResponse(self.config)),
+                KeyboardInterrupt,
+            ]
+        )
         with self.assertRaises(KeyboardInterrupt):
             models.fetch(self.stage, open_blob=opener)
         self.assertEqual(
@@ -74,9 +91,11 @@ class ModelFetchTests(unittest.TestCase):
         )
         self.assertFalse((self.stage / "manifests").exists())
 
-        opener = Mock(return_value=io.BytesIO(self.weights))
+        opener = Mock(return_value=blob_response(BlobResponse(self.weights)))
         staged = models.fetch(self.stage, open_blob=opener)
-        opener.assert_called_once_with(self.model, self.digest(self.weights))
+        opener.assert_called_once_with(
+            self.model, self.digest(self.weights), ANY
+        )
         copied = self.root / "copied"
         models.prepare(self.stage, copied)
         self.assertEqual(models.verify(copied), {"schema": 1, **staged})
@@ -92,7 +111,10 @@ class ModelFetchTests(unittest.TestCase):
 
     def test_fetch_embedding_store_passes_deep_model_check(self):
         opener = Mock(
-            side_effect=[io.BytesIO(self.config), io.BytesIO(self.weights)]
+            side_effect=[
+                blob_response(BlobResponse(data))
+                for data in (self.config, self.weights)
+            ]
         )
         with (
             patch.object(models.embedding, "MODEL", self.model),
@@ -110,9 +132,7 @@ class ModelFetchTests(unittest.TestCase):
             (b"!" + self.config[1:], "digest"),
         ):
             with self.subTest(reason=reason, length=len(data)):
-                opener = Mock(
-                    side_effect=[io.BytesIO(data), io.BytesIO(self.weights)]
-                )
+                opener = Mock(return_value=blob_response(BlobResponse(data)))
                 with self.assertRaisesRegex(ValueError, reason + " mismatch"):
                     models.fetch(self.stage, open_blob=opener)
                 opener.assert_called_once()
@@ -131,10 +151,10 @@ class ModelFetchTests(unittest.TestCase):
         self.assertEqual(cached.read_bytes(), data)
 
     def test_read_timeout_has_bounded_retries_and_removes_partials(self):
-        def interrupted(_model, _digest):
-            stream = io.BytesIO(self.config)
+        def interrupted(_model, _digest, _deadline):
+            stream = BlobResponse(self.config)
             stream.read1 = Mock(side_effect=[self.config[:2], TimeoutError])
-            return stream
+            return blob_response(stream)
 
         opener = Mock(side_effect=interrupted)
         with (
@@ -143,8 +163,111 @@ class ModelFetchTests(unittest.TestCase):
         ):
             models.fetch(self.stage, open_blob=opener)
         self.assertEqual(opener.call_count, 3)
+        self.assertEqual(
+            len({call.args[2] for call in opener.call_args_list}), 1
+        )
         self.assertEqual(sleep.call_count, 2)
         self.assertEqual(list((self.stage / "blobs").iterdir()), [])
+
+    def test_eof_read_crossing_deadline_rejects_complete_blob(self):
+        clock = Mock(return_value=0)
+        channel = Mock()
+        response = BlobResponse(self.config)
+
+        def read(size):
+            block = BlobResponse.read1(response, size)
+            clock.return_value = 8 if block else 11
+            return block
+
+        response.read1 = Mock(side_effect=read)
+        opener = Mock(return_value=blob_response(response, channel))
+        with (
+            patch.object(models.time, "monotonic", clock),
+            patch.object(models, "BLOB_TIMEOUT", 10),
+            self.assertRaisesRegex(TimeoutError, "deadline expired"),
+        ):
+            models.fetch(self.stage, open_blob=opener)
+        opener.assert_called_once_with(
+            self.model, self.digest(self.config), 10
+        )
+        self.assertEqual(
+            [call.args[0] for call in channel.settimeout.call_args_list],
+            [10, 2],
+        )
+        self.assertEqual(list((self.stage / "blobs").iterdir()), [])
+        self.assertFalse((self.stage / "manifests").exists())
+
+    def test_staging_deadline_checked_after_fsync(self):
+        clock = Mock(return_value=0)
+        opener = Mock(return_value=blob_response(BlobResponse(self.config)))
+
+        def sync(_descriptor):
+            clock.return_value = 11
+
+        self.blob_path(self.config).parent.mkdir(mode=0o700)
+        with (
+            patch.object(models.time, "monotonic", clock),
+            patch.object(models, "BLOB_TIMEOUT", 10),
+            patch.object(models.os, "fsync", side_effect=sync),
+            self.assertRaisesRegex(TimeoutError, "deadline expired"),
+        ):
+            models.fetch(self.stage, open_blob=opener)
+        self.assertEqual(list((self.stage / "blobs").iterdir()), [])
+
+    def test_publication_preserves_concurrent_destination(self):
+        destination = self.blob_path(self.config)
+        winner = b"other writer's bytes"
+        opener = Mock(
+            side_effect=[
+                blob_response(BlobResponse(data))
+                for data in (self.config, self.weights)
+            ]
+        )
+
+        def race(operation):
+            def publish(source, target, **kwargs):
+                if target == destination.name:
+                    destination.write_bytes(winner)
+                operation(source, target, **kwargs)
+
+            return publish
+
+        with (
+            patch.object(models.os, "link", side_effect=race(os.link)),
+            patch.object(models.os, "rename", side_effect=race(os.rename)),
+            self.assertRaisesRegex(FileExistsError, "destination appeared"),
+        ):
+            models.fetch(self.stage, open_blob=opener)
+        opener.assert_called_once()
+        self.assertEqual(destination.read_bytes(), winner)
+        self.assertEqual(list(destination.parent.iterdir()), [destination])
+        self.assertFalse((self.stage / "manifests").exists())
+
+    def test_publication_uses_verified_inode_if_temporary_name_changes(self):
+        destination = self.blob_path(self.config)
+        publish_file = models._publish_stage_file
+        opener = Mock(
+            side_effect=[
+                blob_response(BlobResponse(data))
+                for data in (self.config, self.weights)
+            ]
+        )
+
+        def publish(parent, leaf, descriptor):
+            if leaf == destination.name:
+                (temporary,) = destination.parent.glob(".fetch-*")
+                retained = temporary.with_suffix(".retained")
+                temporary.rename(retained)
+                temporary.write_bytes(b"replacement")
+                publish_file(parent, leaf, descriptor)
+                retained.unlink()
+            else:
+                publish_file(parent, leaf, descriptor)
+
+        with patch.object(models, "_publish_stage_file", side_effect=publish):
+            models.fetch(self.stage, open_blob=opener)
+        self.assertEqual(destination.read_bytes(), self.config)
+        self.assertEqual(destination.stat().st_nlink, 1)
 
 
 class RegistryTests(unittest.TestCase):
@@ -157,12 +280,14 @@ class RegistryTests(unittest.TestCase):
                 path = models.PINNED_MANIFESTS / (
                     model.replace(":", "/") + ".json"
                 )
-                raw = models.verified_bytes(path, pin)
-                self.assertTrue(list(models._blob_records(raw)))
+                self.assertEqual(
+                    hashlib.sha256(path.read_bytes()).hexdigest(), pin
+                )
 
     def test_registry_redirect_only_to_allowed_https_hosts(self):
         cdn = "dd20bb891979d25aebc8bec07b2b3bbc.r2.cloudflarestorage.com"
         digest = "a" * 64
+        deadline = 20
         for location, allowed in (
             (f"https://{cdn}/blob?signature=example", True),
             (f"http://{cdn}/blob", False),
@@ -173,39 +298,91 @@ class RegistryTests(unittest.TestCase):
             with self.subTest(location=location):
                 registry = self.connection(307, location)
                 storage = self.connection(200)
-                with patch.object(
-                    models.http.client,
-                    "HTTPSConnection",
-                    side_effect=[registry, storage],
-                ) as connect:
+                with (
+                    patch.object(models.time, "monotonic", return_value=0),
+                    patch.object(
+                        models,
+                        "_RegistryConnection",
+                        side_effect=[registry, storage],
+                    ) as connect,
+                ):
                     if allowed:
-                        with models._registry_blob("example:one", digest):
+                        with models._registry_blob(
+                            "example:one", digest, deadline
+                        ):
                             pass
                         self.assertEqual(connect.call_count, 2)
-                        self.assertEqual(connect.call_args.args, (cdn,))
+                        self.assertEqual(
+                            connect.call_args.args, (cdn, deadline)
+                        )
                         self.assertEqual(
                             storage.request.call_args.args,
                             ("GET", "/blob?signature=example"),
                         )
                     else:
                         with self.assertRaisesRegex(ValueError, "allowlist"):
-                            with models._registry_blob("example:one", digest):
+                            with models._registry_blob(
+                                "example:one", digest, deadline
+                            ):
                                 self.fail("unexpected registry response")
                         self.assertEqual(connect.call_count, 1)
                 self.assertEqual(
                     registry.request.call_args.args,
                     ("GET", f"/v2/library/example/blobs/sha256:{digest}"),
                 )
-                registry.close.assert_called_once()
+                registry.finish.assert_called_once()
+
+    def test_registry_aborts_a_blocked_header_read(self):
+        connection = self.connection(200)
+        aborted = Event()
+        connection.abort.side_effect = aborted.set
+
+        def blocked_headers():
+            self.assertTrue(aborted.wait(2), "socket was not aborted")
+            raise OSError("socket aborted")
+
+        connection.getresponse.side_effect = blocked_headers
+        deadline = models.time.monotonic() + 0.15
+        with (
+            patch.object(
+                models, "_RegistryConnection", return_value=connection
+            ),
+            self.assertRaisesRegex(TimeoutError, "deadline expired"),
+            models._registry_blob("example:one", "a" * 64, deadline),
+        ):
+            self.fail("accepted an expired response")
+        connection.getresponse.assert_called_once()
+        connection.abort.assert_called_once()
+        connection.finish.assert_called_once()
+
+    def test_stalled_dns_cannot_hold_the_registry_past_deadline(self):
+        release = Event()
+        resolved = Event()
+
+        def resolve(*args, **kwargs):
+            release.wait(2)
+            resolved.set()
+            return []
+
+        deadline = models.time.monotonic() + 0.15
+        with patch.object(models.socket, "getaddrinfo", side_effect=resolve):
+            try:
+                with self.assertRaisesRegex(TimeoutError, "deadline expired"):
+                    with models._registry_blob(
+                        "example:one", "a" * 64, deadline
+                    ):
+                        self.fail("accepted an expired response")
+                self.assertFalse(resolved.is_set())
+            finally:
+                release.set()
+        self.assertTrue(resolved.wait(2))
 
     @staticmethod
     def connection(status, location=None):
-        response = Mock(status=status)
+        response = MagicMock(status=status)
         response.getheader.return_value = location
-        context = MagicMock()
-        context.__enter__.return_value = response
         conn = Mock()
-        conn.getresponse.return_value = context
+        conn.getresponse.return_value = response
         return conn
 
 
