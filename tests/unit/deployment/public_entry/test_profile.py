@@ -76,6 +76,19 @@ class PublicEntryTests(unittest.TestCase):
             for route in self.plan()["apisix_routes"]["routes"]
         }
 
+    def test_quota_redis_keeps_automatic_aof_rewrite(self):
+        config = self.plan()["redis_config"].splitlines()
+        rewrite = next(
+            (
+                int(line.split()[1])
+                for line in config
+                if line.startswith("auto-aof-rewrite-percentage ")
+            ),
+            100,
+        )
+        self.assertEqual(rewrite, 100)
+        self.assertIn("appendfsync always", config)
+
     def test_quota_aof_limit_reserves_existing_files_and_blocks_growth(self):
         data = self.root / "quota"
         aof = data / "appendonlydir"
@@ -102,15 +115,12 @@ class PublicEntryTests(unittest.TestCase):
         )
         start = self.plan()["assets"]["redis-start.sh"]
         self.assertIn(START_GUARD, start)
-        self.assertIn(
-            "auto-aof-rewrite-percentage 0", self.plan()["redis_config"]
-        )
         command = [
             "/bin/sh",
             "-eu",
             "-c",
             START_GUARD
-            + 'quota_disk_limit "$1" 128 4\n'
+            + 'quota_disk_limit "$1" 160 4 32\n'
             + 'exec "$2" -S -B -c "$3" "$4"',
             "fixture",
             str(data),

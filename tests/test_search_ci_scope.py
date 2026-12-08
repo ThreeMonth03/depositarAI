@@ -1098,6 +1098,8 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
             "public_entry.test_storage_failures.PublicEntryStorageFailureTests."
             "test_redis_aof_append_failure_never_reaches_the_backend",
             "public_entry.test_storage_failures.PublicEntryStorageFailureTests."
+            "test_redis_automatically_rewrites_quota_aof",
+            "public_entry.test_storage_failures.PublicEntryStorageFailureTests."
             "test_redis_maxmemory_refusal_never_reaches_the_backend",
             "public_entry.test_runtime.PublicEntryConcurrencyTests."
             "test_guest_bursts_keep_individual_network_and_session_caps",
@@ -1173,7 +1175,7 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
         self.assertEqual(original, set(selected["oss"]))
         self.assertEqual(policy, set(selected["oss-policy"]))
         self.assertEqual(original - policy, set(selected["oss-gateway"]))
-        self.assertEqual(9, len(selected["oss-gateway"]))
+        self.assertEqual(10, len(selected["oss-gateway"]))
         self.assertFalse(
             set(selected["oss-policy"]) & set(selected["oss-gateway"])
         )
@@ -1181,7 +1183,7 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
             original,
             set(selected["oss-policy"]) | set(selected["oss-gateway"]),
         )
-        self.assertEqual(5, len(selected["oss-gateway-a"]))
+        self.assertEqual(6, len(selected["oss-gateway-a"]))
         self.assertEqual(4, len(selected["oss-gateway-b"]))
         self.assertEqual(
             Counter(selected["oss-gateway"]),

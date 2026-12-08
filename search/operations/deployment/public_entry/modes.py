@@ -4,6 +4,7 @@ from contextlib import contextmanager, suppress
 from datetime import datetime, timezone
 import os
 import re
+import shutil
 import uuid
 
 from search.operations.shared import persistent_usage, private_io
@@ -28,6 +29,7 @@ ERROR_CODES = frozenset(
     }
 )
 CHANGE = re.compile(r"change-[0-9a-f]{32}")
+PENDING_CHANGE = ".pending-change"
 LEGACY_FIELDS = frozenset(
     {
         "schema_version",
@@ -110,7 +112,15 @@ def _publish(directory, mode, prior):
         "operator_uid": os.getuid(),
     }
     raw = private_io.canonical(record)
-    _check_history_capacity(directory, mode)
+    _reclaim_unpublished(directory, prior)
+    if not _history_has_room(directory, mode):
+        if prior is None or prior["mode"] != "maintenance":
+            raise ModeError("public_entry_mode_capacity")
+        _compact_history(directory, prior)
+    # Record the intended target before creating it. An interrupted switch
+    # can then reclaim this directory without pruning published history.
+    os.symlink(target, PENDING_CHANGE, dir_fd=directory)
+    os.fsync(directory)
     change = private_io.open_child_directory(directory, target, create=True)
     try:
         private_io.write_file(change, "record.json", raw, max_bytes=2048)
@@ -121,17 +131,53 @@ def _publish(directory, mode, prior):
     finally:
         os.close(change)
     _publish_selector(directory, target, prior)
+    with suppress(OSError):
+        os.unlink(PENDING_CHANGE, dir_fd=directory)
     return record
 
 
-def _check_history_capacity(directory, mode):
+def _history_has_room(directory, mode):
     used = persistent_usage.directory_bytes(directory, allocated=True)
     reserve = persistent_usage.publication_bytes(directory, 2048, 16)
     # One record remains available to reopen the entrance after maintenance.
     if mode == "maintenance":
         reserve += persistent_usage.publication_bytes(directory, 2048)
-    if used + reserve > persistent_usage.MODE_HISTORY_BYTES:
-        raise ModeError("public_entry_mode_capacity")
+    return used + reserve <= persistent_usage.MODE_HISTORY_BYTES
+
+
+def _protected_changes(prior):
+    return (prior["change"], prior["previous_change"]) if prior else ()
+
+
+def _remove_change(directory, name):
+    with suppress(FileNotFoundError):
+        shutil.rmtree(name, dir_fd=directory)
+
+
+def _reclaim_unpublished(directory, prior):
+    try:
+        target = os.readlink(PENDING_CHANGE, dir_fd=directory)
+    except FileNotFoundError:
+        return
+    if CHANGE.fullmatch(target) is None:
+        raise ModeError("public_entry_mode_state_invalid")
+    # Persist the selector observed after any unconfirmed switch before
+    # removing its unpublished candidate.
+    os.fsync(directory)
+    if target not in _protected_changes(prior):
+        _remove_change(directory, target)
+    os.unlink(PENDING_CHANGE, dir_fd=directory)
+    os.fsync(directory)
+
+
+def _compact_history(directory, prior):
+    # Legacy installations may enter maintenance above the current budget.
+    # Keep both published records used by the selector and previous mode.
+    protected = _protected_changes(prior)
+    for name in os.listdir(directory):
+        if CHANGE.fullmatch(name) and name not in protected:
+            _remove_change(directory, name)
+    os.fsync(directory)
 
 
 def _publish_selector(directory, target, prior):
@@ -229,3 +275,21 @@ def select(state_root, selection):
 
 def current_mode(state_root):
     return select(state_root, "status")[0]["mode"]
+
+
+def upgrade_status(state_root):
+    """Check the selector and report whether reopening will compact history."""
+    if not any(
+        os.path.lexists(state_root / name)
+        for name in (STATE_DIRECTORY, ENABLED_MARKER)
+    ):
+        return {"mode": None, "compaction_on_exit": False}
+    record, _ = select(state_root, "status")
+    with _directory(state_root) as directory:
+        return {
+            "mode": record["mode"],
+            "compaction_on_exit": (
+                record["mode"] == "maintenance"
+                and not _history_has_room(directory, "normal")
+            ),
+        }

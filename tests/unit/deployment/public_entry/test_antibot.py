@@ -97,7 +97,7 @@ class AntibotTests(unittest.TestCase):
         self.assertEqual(policy["store"]["backend"], "bbolt")
         self.assertEqual(
             plan["services"]["antibot"]["ulimits"],
-            {"core": 0, "fsize": 64 * 1024**2},
+            {"core": 0, "fsize": 256 * 1024**2},
         )
         self.assertEqual(
             policy["store"]["parameters"]["path"], "/data/anubis.bdb"

@@ -32,7 +32,7 @@ from search.operations.deployment.public_entry import (
     modes,
     profile as public_entry,
 )
-from search.operations.deployment.public_entry import preflight
+from search.operations.deployment.public_entry import preflight, redis_disk
 from search.operations.deployment.public_entry.antibot import INGRESS
 from search.operations.shared import persistent_usage, private_io
 
@@ -68,6 +68,9 @@ ERROR_CODES = frozenset(
         "pending_operation",
         "runtime_changed",
         "mode_unsealed",
+        "redis_disk_capacity",
+        "challenge_disk_capacity",
+        "storage_unavailable",
     )
 )
 
@@ -640,6 +643,40 @@ def public_entry_mode(config_path, selection):
         )
         record, changed = modes.select(config.state_root, selection)
         return {"status": "public_entry_mode", "changed": changed, **record}
+
+
+def check_public_entry_storage(config_path):
+    """Check retained storage before stopping an existing public entrance."""
+    config = public_entry.load_public_entry_config(Path(config_path))
+    with _lock(config.state_root) as root:
+        try:
+            mode = modes.upgrade_status(config.state_root)
+            data = root / "redis-data"
+            os.close(private_io.open_directory(data))
+            _require(
+                redis_disk.fits_startup_budget(data), "redis_disk_capacity"
+            )
+        except (OSError, subprocess.SubprocessError):
+            raise PublicEntryUpdateError(
+                "public_entry_storage_unavailable"
+            ) from None
+        if config.antibot_enabled:
+            _check_challenge_storage(root)
+    return {"status": "public_entry_storage_ready", **mode}
+
+
+def _check_challenge_storage(root):
+    try:
+        used = persistent_usage.challenge_bytes(root / "antibot-data")
+    except (OSError, ValueError):
+        raise PublicEntryUpdateError(
+            "public_entry_storage_unavailable"
+        ) from None
+    _require(
+        persistent_usage.challenge_next_allocation(used)
+        <= persistent_usage.CHALLENGE_BYTES,
+        "challenge_disk_capacity",
+    )
 
 
 def _start(

@@ -1,6 +1,7 @@
 """Exercise failed writes on the real public admission services."""
 
 import os
+import time
 import unittest
 
 from tests.integration.public_entry import test_runtime
@@ -43,7 +44,7 @@ class PublicEntryStorageFailureTests(test_runtime.PublicEntryRuntimeFixture):
             raise AssertionError("fixture Redis ACL initialization changed")
         writer = (
             "printf 'user fixture-storage on #%s "
-            "~fixture-storage -@all +config|set +set\\n' "
+            "~fixture-storage -@all +config|set +set +get\\n' "
             '"$digest" >> /tmp/users.acl\n'
         )
         path.write_text(source.replace(marker, writer + marker))
@@ -154,6 +155,29 @@ class PublicEntryStorageFailureTests(test_runtime.PublicEntryRuntimeFixture):
         log = self.compose("logs", "--no-color", "quota-redis").stdout
         self.assertTrue("Error writing to the AOF file: File too large" in log)
         self.assertEqual(tail.stat().st_size, length)
+
+    def test_redis_automatically_rewrites_quota_aof(self):
+        aof = self.fixture_root / "public-entry/redis-data/appendonlydir"
+        previous_bases = set(aof.glob("*.base.rdb"))
+        # Reach the real rewrite trigger with a small disposable journal.
+        self.redis("CONFIG", "SET", "auto-aof-rewrite-min-size", "65536")
+        self.addCleanup(
+            self.redis, "CONFIG", "SET", "auto-aof-rewrite-min-size", "64mb"
+        )
+        for index in range(12):
+            self.redis("SET", "fixture-storage", f"{index:02d}" + "q" * 8192)
+
+        deadline = time.monotonic() + 8
+        while time.monotonic() < deadline:
+            if set(aof.glob("*.base.rdb")) - previous_bases:
+                break
+            time.sleep(0.1)
+        else:
+            self.fail("quota AOF did not rewrite automatically")
+        self.assertEqual(
+            self.redis("GET", "fixture-storage", succeeds=False),
+            "11" + "q" * 8192,
+        )
 
     def test_anubis_storage_failure_keeps_challenge_proof_unusable(self):
         account = "anubis-storage"

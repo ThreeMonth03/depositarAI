@@ -767,7 +767,6 @@ dir /data
 appendonly yes
 appendfsync always
 no-appendfsync-on-rewrite no
-auto-aof-rewrite-percentage 0
 save ""
 maxmemory 64mb
 maxmemory-policy noeviction

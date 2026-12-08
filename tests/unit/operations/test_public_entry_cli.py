@@ -40,7 +40,7 @@ class PublicEntryCLITests(unittest.TestCase):
             "--entry-config",
             "/private/public.json",
         ]
-        if command == "rollback-public-entry":
+        if command in {"rollback-public-entry", "check-public-entry-storage"}:
             return common
         return common + [
             "--release-compose",
@@ -59,6 +59,11 @@ class PublicEntryCLITests(unittest.TestCase):
             ("up-public-entry", host, "up_public_entry"),
             ("update-public-entry", updates, "update_public_entry"),
             ("rollback-public-entry", updates, "rollback_public_entry"),
+            (
+                "check-public-entry-storage",
+                updates,
+                "check_public_entry_storage",
+            ),
         ):
             output = io.StringIO()
             with (
@@ -72,7 +77,10 @@ class PublicEntryCLITests(unittest.TestCase):
                 self.assertEqual(0, cli.main(self.arguments(command)))
             product.assert_not_called()
             expected = [Path("/private/public.json")]
-            if command != "rollback-public-entry":
+            if command not in {
+                "rollback-public-entry",
+                "check-public-entry-storage",
+            }:
                 expected.extend(
                     [
                         Path("/private/release/compose.json"),
