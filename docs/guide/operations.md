@@ -1198,10 +1198,65 @@ Uvicorn listener 容量。若是 native gateway 的 BFF 授權子請求遇到 50
    python3 scripts/depositarai.py up-public-entry --entry-config "$entry_config" --native-gateway
    ```
 
-4. 確認 APISIX 啟用成功，再恢復外層 HTTPS 轉送至防爬入口。
+4. 確認 APISIX 啟用成功，再恢復外層 HTTPS 轉送至防爬入口。由同主機直接接收訪客
+   連線時，依[同主機 HTTPS 第一跳](#native-first-hop-tls)啟用代理。
    使用測試 CA 在設定的 HTTPS origin 驗證首頁、訪客搜尋、追問及 reset。
    從兩個來源確認各自的配額。後續同一代、使用相同入口設定且已驗證相容的 release，可用
    `switch-gateway` 切換及回退。最後依本節末尾的步驟驗證辦公室私有 loopback。
+
+<a id="native-first-hop-tls"></a>
+
+#### 同主機 HTTPS 第一跳
+
+當訪客直接連到產品主機時，用固定映像的 Nginx 接收 HTTPS，轉送到防爬入口的
+loopback 埠（入口設定的 `loopback_port`，預設 18084）。按 TCP peer 位址分配
+每個來源 12 條 socket，全站 48 條，在 TLS 交握前計數。共用 NAT 位址的訪客
+共用同一份額度。代理覆寫訪客送來的來源標頭，防爬入口的 `trusted_proxy_cidrs`
+只列其實際看到的可信代理位址。
+
+TLS 交握與完整 HTTP 標頭各有 5 秒時限。請求內容上限 4 KiB，讀取內容、發送回應
+及 HTTP keep-alive 的閒置時限皆為 5 秒。標頭使用 1 KiB 緩衝及兩塊 8 KiB
+的大緩衝，可攜帶 Anubis 通行證與訪客 cookie。上游讀取可等 140 秒，外層
+TCP 閒置時限為 150 秒，供搜尋處理及轉送。逾時或斷線後，socket 額度可重新使用。
+
+`NATIVE_TLS_DIR` 指向產品操作帳號擁有的私有世代目錄（0700）。將該 HTTPS
+網域的憑證鏈與私鑰分別放在 `server.crt`、`server.key`（0600）。
+`public_origin` 使用入口設定中的 HTTPS authority。將 `native_bind` 設為核准的
+主機 IPv4，`entry_port` 設為防爬入口的 loopback 埠。
+以站台的公開憑證續期流程追蹤此 `server.crt` 的到期日。
+`doctor` 的 `native_*` 角色盤點的是站內 mTLS 憑證。
+代理使用主機網路，所選的
+HTTPS 埠須由產品操作帳號綁定且尚未被占用。若維護者在外層做保留來源位址的埠轉送，
+可在兩個命令加入同一個 `--listen-port` 指定主機上的非特權埠。
+
+```sh
+umask 077
+export EDGE_TLS_UID="$(id -u)" EDGE_TLS_GID="$(id -g)"
+export NATIVE_TLS_DIR
+python3 scripts/edge_tls.py render-native --public-origin "$public_origin" \
+  --bind-address "$native_bind" --entry-port "$entry_port" > "$NATIVE_TLS_DIR/nginx.conf" &&
+NATIVE_TLS_CONFIG_SHA256=$(python3 scripts/edge_tls.py verify-native \
+  --directory "$NATIVE_TLS_DIR" --public-origin "$public_origin" \
+  --bind-address "$native_bind" --entry-port "$entry_port") &&
+export NATIVE_TLS_CONFIG_SHA256 &&
+docker compose -f deploy/edge-tls/native.compose.json pull &&
+docker compose -f deploy/edge-tls/native.compose.json up -d --pull never
+```
+
+`verify-native` 會比對完整設定，容器核對私有暫存副本的 SHA-256 後從該副本啟動。
+HTTPS 監聽端點若與防爬入口的 loopback 端點重疊，兩個命令都回報
+`edge_tls_native_endpoint_conflict`。監聽所有 IPv4 位址時也涵蓋 loopback。
+調整預算時，對兩個命令傳入相同參數。`--total-connections` 接受 32 至 56，
+下限保留 gateway 併發容量，上限保留 Nginx worker 的 socket 餘裕。
+`--peer-connections` 至少為 12，並小於全站額度。`--upstream-read-seconds`
+至少為 130，`--idle-seconds` 須至少再多 10 秒，且最多 300 秒。
+額度不符、時限過短或設定缺漏時回報 `edge_tls_connection_budget_invalid`。
+修正參數後用新的私有世代重建設定再啟用。
+要啟用 HSTS，在符合[憑證續期條件](#office-edge-hsts)後，對兩個命令都加入
+`--hsts`。
+
+啟用後從核准的訪客來源驗證 HTTPS `/healthz`、首頁、挑戰及搜尋。回退時恢復上一個
+已驗證的世代及 digest，再以同一 Compose 專案重建代理。
 
 ### 檢查入口憑證到期
 
@@ -1399,6 +1454,9 @@ bash scripts/generate-edge-tls-test-certs.sh "$edge_certs" "$office_dns" "$origi
 
    保留世代識別碼及其私有目錄。入口容器由封存的固定映像、網路、唯讀掛載和完整
    container ID 辨識。若操作拒絕未知同名容器，先查清擁有權再恢復。
+   `start-origin` 在啟用前檢查封存的連線預算。若舊世代缺少預算而回報
+   `edge_tls_connection_budget_invalid`，以目前版本重新執行 `prepare-origin`
+   建立新世代。停機回退至舊世代時使用其原始 checkout。
 
 <a id="deploy-office-edge-vm"></a>
 
@@ -1499,12 +1557,12 @@ curl --cacert "$office_ca" -fsS -D - -o /dev/null "$public_origin/healthz"
 | 位置 | 預算 | 理由 |
 | --- | --- | --- |
 | VM TCP 監聽 | 每來源 12 條、全站 48 條、待接受佇列 64 | 在 TLS 之前限制開啟的 socket。12 條容納兩組各約六條的瀏覽器資產連線。48 條即使各佔 TCP 轉送、TLS 和上游的四個 socket，256 個 worker 位置仍有餘裕。待接受佇列容許短暫的流量突峰。 |
-| 主機 TLS 監聽 | 待接受佇列 64 | 容納 VM 在 48 條預算內的短暫重連。 |
+| 主機 origin TCP 監聽 | 全站 48 條、待接受佇列 64 | origin 在交握前計入總額度。直連時 TCP peer 是 VM，SSH 反向轉送時是主機 loopback 經專用 bridge 的閘道位址。VM 依實際訪客位址執行每來源額度，origin 對轉送連線適用總量與單連線時限。 |
 | 防爬 HTTP 入口 | 每來源 12 條、全站 16 條 | 讓共用來源的 12 條並行請求可進入既有請求與訪客配額檢查。全站上限為 BFF 32 條併發預算的一半，保留空間給私有流量。共用的 AI 排程仍依各自的准入規則運作。 |
 | HTTP 標頭 | 一般緩衝 1 KiB、兩塊各 8 KiB 的大緩衝 | TLS 代理、防爬代理、APISIX 與網站 Nginx 明確使用相同的解析緩衝。每個欄位須放進一塊緩衝，通行證與訪客 cookie 可以同時放進普通的 Cookie 標頭。 |
 | TLS 交握與 HTTP 標頭 | 5 秒 | 使用固定版 Nginx 的 HTTP TLS／讀標頭計時器，限制尚未送出完整標頭的連線。 |
 | 內容讀寫 | 4 KiB 請求內容，5 秒讀寫閒置時限 | 支援短 JSON 請求。網站發送回應可有 10 秒閒置等待，BFF 另有 JSON 請求內容的 5 秒整體時限。 |
-| AI 回應等待 | 站內上游讀取 130 秒、TLS 代理 140 秒、VM TCP 閒置 150 秒 | 保留約 130 秒的 AI 請求窗口。外層各多 10 秒吸收前一跳的處理及轉送時間。VM 內部 Unix socket 僅需 1 秒連線等待。 |
+| AI 回應等待 | 站內上游讀取 130 秒、TLS 代理 140 秒、VM 與 origin TCP 閒置 150 秒 | 保留約 130 秒的 AI 請求窗口。HTTP 與 TCP 計時器各多 10 秒吸收內部處理及轉送時間。內部 Unix socket 的連線等待為 1 秒。 |
 
 Nginx 用 5 秒的完整標頭期限和 64 個原始欄位的上限，在重建轉送標頭前拒絕
 超額或重複的單值欄位。內容讀寫的 5 秒閒置計時器適用於兩次操作的間隔。

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Operate the edge TLS origin and render a direct or SSH reverse VM proxy."""
+"""Operate the TLS origin and configure native and VM HTTPS proxies."""
 
 from pathlib import Path
 import sys

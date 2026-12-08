@@ -1,0 +1,14 @@
+# The Unix listener is private to this container, including in host mode.
+stream {
+    @PEER_ZONE@
+    limit_conn_zone $server_port zone=@ROLE@_total:1m;
+    server {
+        listen @LISTEN@ backlog=64;
+        @PEER_LIMIT@
+        limit_conn @ROLE@_total @TOTAL@;
+        proxy_connect_timeout 1s;
+        proxy_timeout @IDLE@s;
+        proxy_protocol on;
+        proxy_pass unix:/tmp/edge-https.sock;
+    }
+}

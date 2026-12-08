@@ -52,6 +52,9 @@ final HTTP status and overall elapsed time.
 
 The first managed HTTP proxy overwrites the client's `X-Request-ID` with a
 fresh 32-character lowercase hexadecimal ID and returns it on the response.
+For same-host HTTPS, the TLS proxy uses the public entry's response ID in its
+own response and log if the ID has exactly 32 lowercase hexadecimal characters.
+For other values and local errors, it uses its own generated ID.
 An office request starts at the VM. The origin TLS frontend accepts its ID
 only from the enrolled mTLS client and expected network peer. The public edge
 accepts an ID from that frontend's fixed address on the dedicated bridge and

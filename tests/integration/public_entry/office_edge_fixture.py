@@ -51,6 +51,7 @@ class ForwardConnection(BaseRequestHandler):
 
 class LoopbackServer(ThreadingTCPServer):
     allow_reuse_address = True
+    request_queue_size = 64
 
 
 @contextmanager
@@ -393,7 +394,12 @@ class OfficeEdgeFixture:
             edge_tls.stop(self.seal_root, self.docker)
             edge_tls.start(self.seal_root, self.generation, self.docker)
 
-    def origin_health(self, client=None):
+    def origin_health(self, client=None, *, port=None):
+        return self._health(
+            port or self.origin_port, ORIGIN_NAME, self.origin_context(client)
+        )
+
+    def origin_context(self, client):
         context = ssl.create_default_context(
             cafile=self.certs / "probe/origin-ca.crt",
         )
@@ -403,7 +409,7 @@ class OfficeEdgeFixture:
                 certificate.with_suffix(".crt"),
                 certificate.with_suffix(".key"),
             )
-        return self._health(self.origin_port, ORIGIN_NAME, context)
+        return context
 
     def _health(self, port, name, context, *, timeout=2):
         authority = urlsplit(self.public_origin).netloc
