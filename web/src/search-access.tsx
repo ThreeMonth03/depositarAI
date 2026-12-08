@@ -1,25 +1,16 @@
-import type { Access } from "./api";
 import { PUBLIC_ENTRY_MAINTENANCE_MESSAGE } from "./api";
-
-function allowance(limits: Access["limits"]): string {
-  if (limits.turns === null || limits.window_seconds === null) return "";
-  const seconds = limits.window_seconds;
-  const window =
-    seconds % 3600 === 0
-      ? `${seconds / 3600} 小時`
-      : seconds % 60 === 0
-        ? `${seconds / 60} 分鐘`
-        : `${seconds} 秒`;
-  return `每 ${window}最多 ${limits.turns} 次搜尋`;
-}
 
 export function SearchAccess({
   status,
-  info,
+  redirecting,
+  interrupted,
+  retryVerification,
   recheck,
 }: {
   status: "checking" | "ready" | "verify" | "unavailable" | "maintenance";
-  info: Access | null;
+  redirecting: boolean;
+  interrupted: boolean;
+  retryVerification: () => void;
   recheck: () => void;
 }) {
   if (status === "checking")
@@ -39,34 +30,22 @@ export function SearchAccess({
         <button onClick={recheck}>重新確認</button>
       </div>
     );
+  if (status === "verify" && redirecting)
+    return (
+      <p className="access-status" role="status">
+        {interrupted
+          ? "正在驗證瀏覽器，驗證後會開始新的搜尋對話。"
+          : "正在驗證瀏覽器…"}
+      </p>
+    );
   if (status === "verify")
     return (
-      <section className="access-notice" aria-labelledby="verify-title">
-        <h2 id="verify-title">完成瀏覽器驗證後開始搜尋</h2>
-        <p>請在新分頁完成驗證，再回來重新確認。搜尋不會自動送出。</p>
-        <div className="access-actions">
-          <a
-            className="verification-link"
-            href="/verify"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            完成瀏覽器驗證 ↗
-          </a>
-          <button className="reset" onClick={recheck}>
-            驗證後重新確認
-          </button>
-        </div>
-      </section>
+      <div className="state-notice error access-unavailable" role="alert">
+        <span>
+          無法完成瀏覽器驗證。{interrupted && "重新驗證會開始新的搜尋對話。"}
+        </span>
+        <button onClick={retryVerification}>重新驗證</button>
+      </div>
     );
-  if (!info || info.mode === "private") return null;
-  return (
-    <div className="access-status access-summary">
-      <p>
-        訪客使用
-        {" · "}
-        {allowance(info.limits)}
-      </p>
-    </div>
-  );
+  return null;
 }

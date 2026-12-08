@@ -51,10 +51,7 @@ test("anonymous mode lets guests search without any login or logout link", async
   });
   await page.goto("/");
   await expect(page.getByRole("textbox", { name: "搜尋或追問" })).toBeEnabled();
-  const summary = page.locator(".access-summary");
-  await expect(summary).toContainText("訪客使用");
-  await expect(summary).toContainText("每 1 小時最多 20 次搜尋");
-  await expect(summary).not.toContainText("登入");
+  await expect(page.getByText(/訪客使用.*最多/)).toHaveCount(0);
   await expectNoLogin(page);
   await submit(page);
   await expect(page.locator(".assistant")).toContainText("測試搜尋回覆");
@@ -69,6 +66,7 @@ for (const [code, retryAfter, message] of [
     "本小時的搜尋次數已用完，請約 2 分鐘後再試。",
   ],
   ["guest_quota_exceeded", null, "本小時的搜尋次數已用完，請稍後再試。"],
+  ["rate_limited", "5", "送出搜尋的頻率較高，請稍候再試。請約 5 秒後再試。"],
   [
     "pool_quota_exceeded",
     "120",

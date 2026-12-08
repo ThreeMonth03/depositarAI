@@ -9,6 +9,7 @@ import {
   decodeSession,
   decodeTraceReply,
   isPublicEntryMaintenance,
+  isVerificationRequired,
   MAX_LOOKUP_ATTEMPTS,
   newTurnAttempt,
   overviewSources,
@@ -32,6 +33,11 @@ import type {
 import { createResultExport } from "./export";
 import type { ResultExportSnapshot } from "./export";
 import { resultSummary } from "./summary";
+import {
+  canAutomaticallyVerify,
+  startVerification,
+  takeVerificationQuery,
+} from "./verification";
 
 export type OverviewView =
   | { state: "loading" }
@@ -57,6 +63,11 @@ type RetryQuery = {
   submission?: TurnSubmission;
   recoveryAttempts?: readonly string[];
 };
+type Verification = {
+  phase: "automatic" | "manual" | "required";
+  interrupted: boolean;
+  query?: string;
+};
 
 export function useSearchSession(topK: number) {
   const [messages, setMessages] = useState<SearchMessage[]>([]);
@@ -77,12 +88,13 @@ export function useSearchSession(topK: number) {
     "checking" | "ready" | "verify" | "unavailable" | "maintenance"
   >("checking");
   const [accessInfo, setAccessInfo] = useState<Access | null>(null);
-  const [errorAction, setErrorAction] = useState<"verify" | null>(null);
+  const [verification, setVerification] = useState<Verification | null>(null);
   const [retryQuery, setRetryQuery] = useState<RetryQuery | null>(null);
   // When a busy refusal suggests sending the failed search again.
   const [retryAt, setRetryAt] = useState<number | null>(null);
   const [accessAttempt, setAccessAttempt] = useState(0);
   const previousAccess = useRef<Access | null>(null);
+  const pendingReplay = useRef<string | null>(null);
   const session = useRef<Session | null>(null);
   const activeExport = useRef<ResultExportSnapshot | null>(null);
   // These IDs are component-local React keys, not authentication tokens.
@@ -109,6 +121,10 @@ export function useSearchSession(topK: number) {
   );
 
   useEffect(() => {
+    pendingReplay.current = takeVerificationQuery();
+  }, []);
+
+  useEffect(() => {
     let active = true;
     setAccess("checking");
     requestAccess()
@@ -124,7 +140,6 @@ export function useSearchSession(topK: number) {
           clearSession();
           setMustReset(false);
           setError("使用身分已變更，請開始新的搜尋。");
-          setErrorAction(null);
         }
         previousAccess.current = value;
         setAccessInfo(value);
@@ -132,8 +147,12 @@ export function useSearchSession(topK: number) {
       })
       .catch((err) => {
         if (!active) return;
-        if (err instanceof ApiError && err.code === "challenge_required") {
-          setAccess("verify");
+        pendingReplay.current = null;
+        if (
+          isVerificationRequired(err) &&
+          previousAccess.current?.mode !== "private"
+        ) {
+          requireVerification(false);
         } else {
           setAccess(
             isPublicEntryMaintenance(err) ? "maintenance" : "unavailable",
@@ -152,12 +171,52 @@ export function useSearchSession(topK: number) {
       clearSession();
       setMustReset(false);
       setError("");
-      setErrorAction(null);
+      setVerification(null);
       setAccessAttempt((value) => value + 1);
     };
     window.addEventListener("pageshow", restored);
     return () => window.removeEventListener("pageshow", restored);
   }, []);
+
+  useEffect(() => {
+    if (!verification || verification.phase === "required") return;
+    // Give an interrupted search time to show the notice before navigation.
+    const timer = window.setTimeout(
+      () => {
+        if (
+          !startVerification(
+            verification.phase === "automatic",
+            verification.query,
+          )
+        )
+          setVerification({ ...verification, phase: "required" });
+      },
+      verification.interrupted ? 1400 : 0,
+    );
+    return () => window.clearTimeout(timer);
+  }, [verification]);
+
+  useEffect(() => {
+    if (access !== "ready") return;
+    const query = pendingReplay.current;
+    pendingReplay.current = null;
+    if (query && accessInfo?.mode === "anonymous")
+      void submit(query, undefined, undefined, true);
+  }, [access]);
+
+  function requireVerification(interrupted: boolean, query?: string) {
+    setAccess("verify");
+    setVerification({
+      phase: canAutomaticallyVerify() ? "automatic" : "required",
+      interrupted,
+      query,
+    });
+  }
+
+  function retryVerification() {
+    if (verification?.phase === "required")
+      setVerification({ ...verification, phase: "manual" });
+  }
 
   function clearSession(traceStatus: TraceStatus | null = null) {
     generation.current++;
@@ -174,7 +233,6 @@ export function useSearchSession(topK: number) {
     expiry.current = null;
     setMessages([]);
     setClock("");
-    setErrorAction(null);
     setRetryQuery(null);
     setEpoch((e) => e + 1);
   }
@@ -256,7 +314,6 @@ export function useSearchSession(topK: number) {
         return;
       clearSession(clearedTrace);
       setError("");
-      setErrorAction(null);
       setMustReset(false);
     } catch (err) {
       if (generation.current !== ownerGeneration || session.current !== current)
@@ -324,7 +381,12 @@ export function useSearchSession(topK: number) {
     }
   }
 
-  async function submit(text: string, retry?: RetryQuery, edit = retry?.edit) {
+  async function submit(
+    text: string,
+    retry?: RetryQuery,
+    edit = retry?.edit,
+    replay = false,
+  ) {
     if (
       !text ||
       (edit !== undefined && session.current === null) ||
@@ -337,7 +399,6 @@ export function useSearchSession(topK: number) {
     )
       return;
     if ([...text].length > 512) {
-      setErrorAction(null);
       setRetryQuery(null);
       setError("每次請輸入 512 個字以內。");
       return;
@@ -345,7 +406,6 @@ export function useSearchSession(topK: number) {
     busy.current = true;
     setRunning(true);
     setError("");
-    setErrorAction(null);
     setRetryQuery(null);
     if (!retry) {
       const id = String(++nextMessageId.current);
@@ -405,6 +465,7 @@ export function useSearchSession(topK: number) {
           generation.current === ownerGeneration && session.current === active,
         setWaiting,
         recoveryAttempts,
+        replay ? 0 : undefined,
       );
       if (
         sent === null ||
@@ -493,6 +554,10 @@ export function useSearchSession(topK: number) {
       const traceSource = err instanceof ApiError ? err : cause;
       if (current && traceSource instanceof ApiError)
         applyTurnTrace(current, traceSource.trace, turnTraceGeneration);
+      if (isVerificationRequired(err) && accessInfo?.mode === "anonymous") {
+        requireVerification(true, edit || replay ? undefined : text);
+        return;
+      }
       const failure = classifySearchError(err, previousAccess.current);
       if (failure.recovery === "reset") setMustReset(true);
       else if (!(
@@ -509,7 +574,6 @@ export function useSearchSession(topK: number) {
       setRetryAt(wait === null ? null : Date.now() + wait * 1000);
       if (err instanceof ApiError && err.status === 410)
         setAccessAttempt((value) => value + 1);
-      setErrorAction(failure.action ?? null);
       setError(failure.message);
     } finally {
       busy.current = false;
@@ -603,7 +667,8 @@ export function useSearchSession(topK: number) {
     epoch,
     access,
     accessInfo,
-    errorAction,
+    verification,
+    retryVerification,
     canRetry: retryQuery !== null,
     retryAt: retryQuery !== null ? retryAt : null,
     retry: () => retryQuery && submit(retryQuery.text, retryQuery),

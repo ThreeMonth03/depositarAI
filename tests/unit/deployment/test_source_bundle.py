@@ -149,6 +149,9 @@ class SourceBundlePlanTests(unittest.TestCase):
             tree[path] = {"mode": "100644", "type": "blob", "object": "c" * 40}
         plan = bundle.plan_source_bundle(REVISION, tree, sources)
         self.assertIn("search/api/shared/readiness.py", plan["files"])
+        website_sources = plan["services"]["web-nginx"]["source_map"]
+        self.assertIn("web/src/search-help.tsx", website_sources)
+        self.assertIn("web/src/search/verification.ts", website_sources)
         self.assertNotIn(".env.private", plan["files"])
         self.assertNotIn(
             "search/reranker/requirements.lock",
