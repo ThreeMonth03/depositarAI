@@ -1,25 +1,30 @@
-"""Copy only the two API-pinned Ollama models; never modify a source or
-service.
+"""Fetch pinned Ollama blobs, or copy and verify the two API models.
 
-A new destination is required. Failed/partial copies remain for inspection and
-are never accepted by verify. Model hashes, not a mutable model tag, bind
-bytes.
+Fetch uses checked-in manifests and can resume in a private staging directory.
+Copy requires a new destination and records the verified model inventory.
 """
 
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager, suppress
+import fcntl
 import hashlib
+import http.client
 import io
 import json
 import os
 from pathlib import Path
 import re
+import secrets
 import stat
 import sys
+import time
+from urllib.parse import urljoin, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from search.catalog import embedding  # noqa: E402
 from search.model_policy import (  # noqa: E402
     SCOPE_MODEL,
     SCOPE_MODEL_DIGEST,
@@ -32,6 +37,20 @@ from scripts import search_model_source  # noqa: E402
 
 PINS = {SCOPE_MODEL: SCOPE_MODEL_DIGEST, PLANNER_MODEL: PLANNER_MODEL_DIGEST}
 RECEIPT = "verified-models.json"
+PINNED_MANIFESTS = ROOT / "deploy/models/ollama"
+REGISTRY = "registry.ollama.ai"
+BLOB_HOSTS = {
+    REGISTRY,
+    "dd20bb891979d25aebc8bec07b2b3bbc.r2.cloudflarestorage.com",
+}
+REDIRECTS = {301, 302, 303, 307, 308}
+SOCKET_TIMEOUT = 30
+BLOB_TIMEOUT = 2 * 60 * 60
+FETCH_ATTEMPTS = 3
+
+
+class BlobTransportError(OSError):
+    """A retryable failure opening or reading a registry response."""
 
 
 def directory(path):
@@ -92,32 +111,196 @@ def verified_bytes(path, expected, *, max_bytes=128 * 1024):
     return output.getvalue()
 
 
+def _model_path(model):
+    return model.replace(":", "/")
+
+
+def _manifest_path(model):
+    return f"manifests/{REGISTRY}/library/{_model_path(model)}"
+
+
+def _blob_records(raw):
+    value = strict_json(raw)
+    for descriptor in [value["config"], *value["layers"]]:
+        digest, count = descriptor["digest"], descriptor["size"]
+        if (
+            not re.fullmatch(r"sha256:[0-9a-f]{64}", digest)
+            or type(count) is not int
+            or not 0 < count <= 32 * 1024**3
+        ):
+            raise ValueError("invalid artifact descriptor")
+        yield (
+            "blobs/" + digest.replace(":", "-"),
+            {
+                "sha256": digest.removeprefix("sha256:"),
+                "bytes": count,
+            },
+        )
+
+
+def _add_blob(files, name, record):
+    if files.setdefault(name, record) != record:
+        raise ValueError("conflicting blob descriptor")
+
+
 def plan(source):
     source = directory(source)
     files = {}
     for model, expected in PINS.items():
-        relative = Path(
-            "manifests/registry.ollama.ai/library"
-        ) / model.replace(":", "/")
-        path = source / relative
-        raw = verified_bytes(path, expected)
-        size = len(raw)
-        value = strict_json(raw)
-        files[str(relative)] = {"sha256": expected, "bytes": size}
-        for descriptor in [value["config"], *value["layers"]]:
-            digest, count = descriptor["digest"], descriptor["size"]
-            if (
-                not re.fullmatch(r"sha256:[0-9a-f]{64}", digest)
-                or type(count) is not int
-                or not 0 < count <= 32 * 1024**3
-            ):
-                raise ValueError("invalid artifact descriptor")
-            name = "blobs/" + digest.replace(":", "-")
-            record = {"sha256": digest.removeprefix("sha256:"), "bytes": count}
-            if name in files and files[name] != record:
-                raise ValueError("conflicting blob descriptor")
-            files[name] = record
+        relative = _manifest_path(model)
+        raw = verified_bytes(source / relative, expected)
+        files[relative] = {"sha256": expected, "bytes": len(raw)}
+        for name, record in _blob_records(raw):
+            _add_blob(files, name, record)
     return files
+
+
+def _registry_response(connection, target):
+    try:
+        connection.request(
+            "GET", target, headers={"Accept-Encoding": "identity"}
+        )
+        return connection.getresponse()
+    except (OSError, http.client.HTTPException):
+        raise BlobTransportError("registry connection failed") from None
+
+
+@contextmanager
+def _registry_blob(model, digest):
+    name, _, _ = model.partition(":")
+    url = f"https://{REGISTRY}/v2/library/{name}/blobs/sha256:{digest}"
+    for _ in range(4):
+        parts = urlsplit(url)
+        if parts.scheme != "https" or parts.netloc not in BLOB_HOSTS:
+            raise ValueError(
+                "registry redirect is outside the HTTPS allowlist"
+            )
+        target = parts.path + (f"?{parts.query}" if parts.query else "")
+        connection = http.client.HTTPSConnection(
+            parts.netloc, timeout=SOCKET_TIMEOUT
+        )
+        try:
+            with _registry_response(connection, target) as response:
+                if response.status == 200:
+                    yield response
+                    return
+                if (
+                    response.status in {408, 429}
+                    or 500 <= response.status <= 599
+                ):
+                    raise BlobTransportError(
+                        f"registry HTTP {response.status}"
+                    )
+                location = response.getheader("Location")
+                if response.status not in REDIRECTS or not location:
+                    raise ValueError(f"registry HTTP {response.status}")
+                url = urljoin(url, location)
+        finally:
+            connection.close()
+    raise ValueError("too many registry redirects")
+
+
+def _stream_blob(open_blob, model, item, output):
+    expected = item["bytes"]
+    digest = hashlib.sha256()
+    count = 0
+    deadline = time.monotonic() + BLOB_TIMEOUT
+    with open_blob(model, item["sha256"]) as response:
+        while True:
+            if time.monotonic() >= deadline:
+                raise BlobTransportError("registry download deadline expired")
+            try:
+                block = response.read1(min(1024 * 1024, expected - count + 1))
+            except (OSError, http.client.HTTPException):
+                raise BlobTransportError("registry read failed") from None
+            if not block:
+                break
+            count += len(block)
+            if count > expected:
+                raise ValueError("registry blob size mismatch")
+            digest.update(block)
+            output.write(block)
+    if count != expected:
+        raise ValueError("registry blob size mismatch")
+    if digest.hexdigest() != item["sha256"]:
+        raise ValueError("registry blob digest mismatch")
+
+
+def _stage_file(root, relative, item, write):
+    parent, leaf = root.relative_parent(relative, private=True, create=True)
+    try:
+        checked_file(root.root / relative, item["sha256"], item["bytes"])
+    except FileNotFoundError:
+        pass
+    else:
+        print("reused", relative, item["bytes"], flush=True)
+        return
+    temporary = ".fetch-" + secrets.token_hex(16)
+    descriptor = os.open(
+        temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o400, dir_fd=parent
+    )
+    try:
+        with os.fdopen(descriptor, "wb") as output:
+            write(output)
+            output.flush()
+            os.fsync(output.fileno())
+        root.verify()
+        try:
+            os.stat(leaf, dir_fd=parent, follow_symlinks=False)
+        except FileNotFoundError:
+            os.rename(temporary, leaf, src_dir_fd=parent, dst_dir_fd=parent)
+        else:
+            raise FileExistsError("staging destination appeared during fetch")
+    finally:
+        with suppress(FileNotFoundError):
+            os.unlink(temporary, dir_fd=parent)
+    os.fsync(parent)
+    print("fetched", relative, item["bytes"], flush=True)
+
+
+def _fetch_blob(root, relative, model, item, open_blob):
+    for attempt in range(1, FETCH_ATTEMPTS + 1):
+        try:
+            _stage_file(
+                root,
+                relative,
+                item,
+                lambda output: _stream_blob(open_blob, model, item, output),
+            )
+            return
+        except BlobTransportError:
+            if attempt == FETCH_ATTEMPTS:
+                raise
+            time.sleep(attempt)
+
+
+def fetch(destination, *, model_set="api", open_blob=_registry_blob):
+    """Stage a model set from verified manifests and blobs."""
+    pins = {
+        "api": PINS,
+        "embedding": {embedding.MODEL: embedding.MODEL_DIGEST},
+    }[model_set]
+    manifests, blobs, blob_models = {}, {}, {}
+    for model, expected in pins.items():
+        path = PINNED_MANIFESTS / (_model_path(model) + ".json")
+        raw = verified_bytes(path, expected)
+        manifests[_manifest_path(model)] = (
+            raw,
+            {"sha256": expected, "bytes": len(raw)},
+        )
+        for name, record in _blob_records(raw):
+            _add_blob(blobs, name, record)
+            blob_models.setdefault(name, model)
+    with search_model_source.open_private_root(destination) as root:
+        fcntl.flock(root.fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        for name, record in blobs.items():
+            _fetch_blob(root, name, blob_models[name], record, open_blob)
+        for name, (raw, record) in manifests.items():
+            _stage_file(root, name, record, lambda output: output.write(raw))
+    manifest_records = {
+        name: record for name, (_, record) in manifests.items()
+    }
+    return {"models": pins, "files": blobs | manifest_records}
 
 
 def _verify_inventory(root, expected):
@@ -262,14 +445,26 @@ def prepare(source, destination):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("copy", "verify"))
+    parser.add_argument("action", choices=("fetch", "copy", "verify"))
     parser.add_argument("--source", type=Path)
     parser.add_argument("--destination", required=True, type=Path)
+    parser.add_argument("--model-set", choices=("api", "embedding"))
     args = parser.parse_args()
+    if args.model_set is not None and args.action != "fetch":
+        parser.error("--model-set is only for fetch")
     if args.action == "copy":
         if args.source is None:
             parser.error("copy requires --source")
         receipt = prepare(args.source, args.destination)
+    elif args.action == "fetch":
+        if args.source is not None:
+            parser.error("fetch uses the checked-in manifests")
+        try:
+            receipt = fetch(
+                args.destination, model_set=args.model_set or "api"
+            )
+        except (OSError, ValueError) as error:
+            parser.exit(1, f"fetch failed: {error}\n")
     else:
         receipt = verify(args.destination)
     print(

@@ -10,9 +10,203 @@ import os
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, Mock, patch
 
 from scripts import prepare_search_models as models
+from search.operations import doctor
+
+
+class ModelFetchTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.stage = self.root / "stage"
+        self.stage.mkdir(mode=0o700)
+        self.manifests = self.root / "pins"
+        self.config = b"example config"
+        self.weights = b"example weights"
+        self.model = "example:one"
+        self.pins = {
+            self.model: self.write_manifest(
+                self.model, self.config, self.weights
+            )
+        }
+        for name, value in (
+            ("PINNED_MANIFESTS", self.manifests),
+            ("PINS", self.pins),
+        ):
+            patcher = patch.object(models, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    @staticmethod
+    def digest(data):
+        return hashlib.sha256(data).hexdigest()
+
+    def blob_path(self, data):
+        return self.stage / "blobs" / ("sha256-" + self.digest(data))
+
+    def write_manifest(self, model, config, weights):
+        name, tag = model.split(":")
+        path = self.manifests / name / (tag + ".json")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        raw = json.dumps(
+            {
+                "schemaVersion": 2,
+                "config": self.descriptor(config),
+                "layers": [self.descriptor(weights)],
+            }
+        ).encode()
+        path.write_bytes(raw)
+        return self.digest(raw)
+
+    def descriptor(self, data):
+        return {"digest": "sha256:" + self.digest(data), "size": len(data)}
+
+    def test_failed_fetch_resumes_and_feeds_copy_and_verify(self):
+        opener = Mock(side_effect=[io.BytesIO(self.config), KeyboardInterrupt])
+        with self.assertRaises(KeyboardInterrupt):
+            models.fetch(self.stage, open_blob=opener)
+        self.assertEqual(
+            list(self.blob_path(self.config).parent.iterdir()),
+            [self.blob_path(self.config)],
+        )
+        self.assertFalse((self.stage / "manifests").exists())
+
+        opener = Mock(return_value=io.BytesIO(self.weights))
+        staged = models.fetch(self.stage, open_blob=opener)
+        opener.assert_called_once_with(self.model, self.digest(self.weights))
+        copied = self.root / "copied"
+        models.prepare(self.stage, copied)
+        self.assertEqual(models.verify(copied), {"schema": 1, **staged})
+
+    def test_checks_all_pins_before_download_or_write(self):
+        self.write_manifest("example:two", self.config, self.weights)
+        self.pins["example:two"] = "0" * 64
+        opener = Mock()
+        with self.assertRaisesRegex(ValueError, "digest mismatch"):
+            models.fetch(self.stage, open_blob=opener)
+        opener.assert_not_called()
+        self.assertEqual(list(self.stage.iterdir()), [])
+
+    def test_fetch_embedding_store_passes_deep_model_check(self):
+        opener = Mock(
+            side_effect=[io.BytesIO(self.config), io.BytesIO(self.weights)]
+        )
+        with (
+            patch.object(models.embedding, "MODEL", self.model),
+            patch.object(
+                models.embedding, "MODEL_DIGEST", self.pins[self.model]
+            ),
+        ):
+            models.fetch(self.stage, model_set="embedding", open_blob=opener)
+            doctor._embedding_model(self.stage, deep=True)
+
+    def test_bad_blob_leaves_no_temporary_file_or_manifest(self):
+        for data, reason in (
+            (self.config[:-1], "size"),
+            (self.config + b"!", "size"),
+            (b"!" + self.config[1:], "digest"),
+        ):
+            with self.subTest(reason=reason, length=len(data)):
+                opener = Mock(
+                    side_effect=[io.BytesIO(data), io.BytesIO(self.weights)]
+                )
+                with self.assertRaisesRegex(ValueError, reason + " mismatch"):
+                    models.fetch(self.stage, open_blob=opener)
+                opener.assert_called_once()
+                self.assertEqual(list((self.stage / "blobs").iterdir()), [])
+                self.assertFalse((self.stage / "manifests").exists())
+
+    def test_corrupt_cached_blob_fails_before_download(self):
+        cached = self.blob_path(self.config)
+        cached.parent.mkdir(mode=0o700)
+        data = b"!" + self.config[1:]
+        cached.write_bytes(data)
+        opener = Mock()
+        with self.assertRaisesRegex(ValueError, "digest mismatch"):
+            models.fetch(self.stage, open_blob=opener)
+        opener.assert_not_called()
+        self.assertEqual(cached.read_bytes(), data)
+
+    def test_read_timeout_has_bounded_retries_and_removes_partials(self):
+        def interrupted(_model, _digest):
+            stream = io.BytesIO(self.config)
+            stream.read1 = Mock(side_effect=[self.config[:2], TimeoutError])
+            return stream
+
+        opener = Mock(side_effect=interrupted)
+        with (
+            patch.object(models.time, "sleep") as sleep,
+            self.assertRaisesRegex(models.BlobTransportError, "read failed"),
+        ):
+            models.fetch(self.stage, open_blob=opener)
+        self.assertEqual(opener.call_count, 3)
+        self.assertEqual(sleep.call_count, 2)
+        self.assertEqual(list((self.stage / "blobs").iterdir()), [])
+
+
+class RegistryTests(unittest.TestCase):
+    def test_vendored_manifest_bytes_match_product_pins(self):
+        for model, pin in {
+            **models.PINS,
+            models.embedding.MODEL: models.embedding.MODEL_DIGEST,
+        }.items():
+            with self.subTest(model=model):
+                path = models.PINNED_MANIFESTS / (
+                    model.replace(":", "/") + ".json"
+                )
+                raw = models.verified_bytes(path, pin)
+                self.assertTrue(list(models._blob_records(raw)))
+
+    def test_registry_redirect_only_to_allowed_https_hosts(self):
+        cdn = "dd20bb891979d25aebc8bec07b2b3bbc.r2.cloudflarestorage.com"
+        digest = "a" * 64
+        for location, allowed in (
+            (f"https://{cdn}/blob?signature=example", True),
+            (f"http://{cdn}/blob", False),
+            ("https://example.test/blob", False),
+            (f"https://{cdn}@example.test/blob", False),
+            (f"https://{cdn}:8443/blob", False),
+        ):
+            with self.subTest(location=location):
+                registry = self.connection(307, location)
+                storage = self.connection(200)
+                with patch.object(
+                    models.http.client,
+                    "HTTPSConnection",
+                    side_effect=[registry, storage],
+                ) as connect:
+                    if allowed:
+                        with models._registry_blob("example:one", digest):
+                            pass
+                        self.assertEqual(connect.call_count, 2)
+                        self.assertEqual(connect.call_args.args, (cdn,))
+                        self.assertEqual(
+                            storage.request.call_args.args,
+                            ("GET", "/blob?signature=example"),
+                        )
+                    else:
+                        with self.assertRaisesRegex(ValueError, "allowlist"):
+                            with models._registry_blob("example:one", digest):
+                                self.fail("unexpected registry response")
+                        self.assertEqual(connect.call_count, 1)
+                self.assertEqual(
+                    registry.request.call_args.args,
+                    ("GET", f"/v2/library/example/blobs/sha256:{digest}"),
+                )
+                registry.close.assert_called_once()
+
+    @staticmethod
+    def connection(status, location=None):
+        response = Mock(status=status)
+        response.getheader.return_value = location
+        context = MagicMock()
+        context.__enter__.return_value = response
+        conn = Mock()
+        conn.getresponse.return_value = context
+        return conn
 
 
 class ModelStoreTests(unittest.TestCase):
