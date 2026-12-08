@@ -45,6 +45,10 @@ _DATE = re.compile(
     r"|/[0-9]{1,2}(?:/[0-9]{1,2})?)?)(?![0-9])",
     re.IGNORECASE,
 )
+_DETACHED_MONTH = re.compile(
+    rf"(?<![0-9月])(?P<month>{_NUMBER})\s*月(?:份)?"
+    r"(?!刊|報|报|台|臺|票|球|亮|光|經|经|餅|饼)"
+)
 _FISCAL_YEAR_OFFSETS = {
     "上一年度": -1,
     "上年度": -1,
@@ -269,6 +273,7 @@ class CalendarText:
     notices: tuple[str, ...] = ()
     exact: str | None = None
     exact_context: tuple[str, str] | None = None
+    detached_month: str | None = None
     literal: bool = False
     lunar_date: bool = False
 
@@ -304,7 +309,11 @@ def _civil_matches(query, inferred=()):
             match["era"] or match.span() in inferred or _unmarked_year(match)
         ):
             matches.append(match)
-        elif match["iso"] and (_dated_iso(match) or match[0] == query):
+        elif match["iso"] and (
+            _dated_iso(match)
+            or match[0] == query
+            or _english_year(query, match)
+        ):
             matches.append(match)
     return matches
 
@@ -321,6 +330,17 @@ def _unmarked_year(match):
 
 def _dated_iso(match):
     return "-" in match["iso"] or "/" in match["iso"]
+
+
+_ENGLISH_YEAR_PREFIX = re.compile(r"(?:\b(?:in|during)|[a-z][’']s)\s+$", re.I)
+_ENGLISH_YEAR_SUFFIX = re.compile(r"(?:\s+[a-z]|[,.!?]|$)", re.I)
+
+
+def _english_year(query, match):
+    return bool(
+        _ENGLISH_YEAR_PREFIX.search(query[: match.start()])
+        and _ENGLISH_YEAR_SUFFIX.match(query, match.end())
+    )
 
 
 def _short_year_value(query, match):
@@ -1005,6 +1025,30 @@ def _exact_date_context(query, source, matches):
     )
 
 
+def _detached_month(query, year_match, year):
+    """Read one month separated from its only written calendar year."""
+    if len(year) != 4 or not year_match["year"]:
+        return None
+    months = list(_DETACHED_MONTH.finditer(query))
+    if len(months) != 1:
+        return None
+    month = months[0]
+    if not (
+        month.start() >= year_match.end() or month.end() <= year_match.start()
+    ):
+        return None
+    if _duration(query, month) or _adjacent_date_modifier(query, month):
+        return None
+    era = _era(year_match)
+    value = f"{year}-{number(month['month']):02d}"
+    start, end, _ = date_bounds(value)
+    if era in _JAPANESE_ERAS:
+        first, last = _JAPANESE_ERAS[era]
+        if end < first.toordinal() or start > last.toordinal():
+            raise InvalidEraDate
+    return value
+
+
 def _civil_calendar(query, unquoted, normalized, dates, matches, notices):
     if len(matches) == 1 and any(
         _UNRESOLVED_ONE_YEAR.search(modifier[0])
@@ -1016,11 +1060,15 @@ def _civil_calendar(query, unquoted, normalized, dates, matches, notices):
             f"「{matches[0][0]}」應涵蓋哪一段期間？請提供起訖年份。",
         )
     context = _exact_date_context(unquoted, query, matches)
+    detached = (
+        _detached_month(unquoted, matches[0], dates[0]) if context else None
+    )
     return CalendarText(
         normalized,
         notices=tuple(notices[:4]),
         exact=dates[0] if context is not None else None,
-        exact_context=context,
+        exact_context=None if detached else context,
+        detached_month=detached,
         literal=len(matches) == 1 and matches[0].span() == (0, len(unquoted)),
     )
 
@@ -1049,6 +1097,15 @@ def calendar_text(query):
         normalized, dates, notices = _normalize_civil_matches(
             query, matches, inferred
         )
+        # Preserve original offsets and topic wording for the planner.
+        return _civil_calendar(
+            query,
+            unquoted,
+            query if lunar_mentioned else normalized,
+            dates,
+            matches,
+            notices,
+        )
     except InvalidEraDate:
         return CalendarText(query, "invalid_date", _INVALID_ERA_DATE)
     except ValueError:
@@ -1057,15 +1114,6 @@ def calendar_text(query):
             "invalid_date",
             "日期無效。請確認年月日，並註明民國或西元。",
         )
-    # Preserve the original offsets for separating the subject from the date.
-    return _civil_calendar(
-        query,
-        unquoted,
-        query if lunar_mentioned else normalized,
-        dates,
-        matches,
-        notices,
-    )
 
 
 def corrected_pending(pending, latest):

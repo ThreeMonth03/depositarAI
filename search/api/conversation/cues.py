@@ -37,7 +37,6 @@ _VALUE_QUESTION = re.compile(
     r"|\b(?:calculate|compute)\b",
     re.IGNORECASE,
 )
-
 _SCHOOL_GRADE = re.compile(rf"{NUMBER_WORD}\s*年\s*[級级]")
 
 # Chinese text has no word boundary, so an extension ends at the first
@@ -220,7 +219,7 @@ _TOPIC_CONSTRAINT = re.compile(
 _RESEARCH_RELATIONSHIP = re.compile(
     r"(?:(?:我的|我們的|我们的)?(?:論文|论文|研究|報告|报告)?主[題题]"
     r"\s*(?:是|[為为]|:)\s*|(?:我)?(?:這次|这次|主要)?"
-    r"(?:想|正在|在)(?:研究|分析|探討|探讨))"
+    r"(?:想|正在|在)(?:研究|分析|探討|探讨|重[畫画繪绘]|重現|重现))"
     r"(.+?)(?:(?:之間|之间)的?|的)(?:關係|关系|關聯|关联)"
 )
 _RELATIONSHIP_JOIN = re.compile(_TOPIC_JOIN.pattern + r"|\s*跟\s*")
@@ -294,6 +293,20 @@ _TITLED_LOOKUP = re.compile(
     r"[掃扫]描[檔档]|[圖图][層层]|[資资]料(?:集)?))?)"
     r"(?:\s*(?:在[哪那](?:[裡里]|兒|儿)?|在哪[兒儿]|有[嗎吗]|[嗎吗]))?$"
 )
+_COLLECTION_LOOKUP = re.compile(
+    rf"(?:我)?(?:想|要|想要|請|请)?\s*{_SEARCH_VERB}\s*"
+    r"(?P<topic>(?=[A-Z0-9_-]*[0-9])[A-Z][A-Z0-9_-]{2,47})\s*"
+    r"(?:(?:這|这|該|该)\s*(?:包|套|份|筆|笔)\s*)?(?:資料|资料)(?:集)?"
+)
+_ARTIFACT_LOOKUP = re.compile(
+    r"(?P<topic>[\u3400-\u9fff][\u3400-\u9fff ]{1,39}?)\s*"
+    r"有(?:提供|發布|发布)?(?:打包的)?\s*(?P<format>[A-Za-z0-9]{2,12})\s*"
+    r"(?:(?:格式|檔案|档案|檔|档|版本)\s*)?(?:嗎|吗)"
+)
+_RESEARCH_SOURCE_REQUEST = re.compile(
+    r"哪(?:一)?(?:份|筆|笔|些|種|种)\s*(?:資料|资料|數據|数据)(?:集)?"
+    r"\s*(?:可(?:以)?用|能用|適用|适用|可(?:以)?參考|可(?:以)?参考)"
+)
 
 
 @dataclass(frozen=True)
@@ -307,6 +320,71 @@ class Cues:
     language: tuple[str, ...] = ()
     places: tuple[str, ...] = ()
     preference: tuple[str, ...] = ()
+
+
+_UNDECIDED = (
+    r"(?:尚未|還沒|还没|未|沒有|没有)\s*(?:決定|决定|選定|选定|選好|选好|定)"
+)
+_MONTH_DETAIL = r"(?:哪(?:一|個|个)?月(?:份)?|月份)"
+_DATA_TYPE_DETAIL = (
+    r"(?:(?:資|资)料|(?:數|数)(?:據|据))(?:的)?(?:類型|类型|種類|种类)"
+)
+_MISSING_DETAIL = {
+    detail: re.compile(rf"{field}\s*{_UNDECIDED}|{_UNDECIDED}\s*{field}")
+    for detail, field in (
+        ("month", _MONTH_DETAIL),
+        ("data_type", _DATA_TYPE_DETAIL),
+    )
+}
+
+
+def clarification_detail(text):
+    """Recognize an explicitly undecided search detail outside titles."""
+    text = _without_quoted_text(_normalized(text))
+    return next(
+        (
+            detail
+            for detail, cue in _MISSING_DETAIL.items()
+            if cue.search(text)
+        ),
+        None,
+    )
+
+
+def explicit_dataset_request(text):
+    text = _without_quoted_text(_normalized(text))
+    return bool(
+        re.search(
+            rf"{_SEARCH_VERB}[^,.;!?]*?(?:資料|资料|數據|数据)"
+            r"|\b(?:find|search for|look for)\b[^,.;!?]*\bdatasets?\b",
+            text,
+            re.IGNORECASE,
+        )
+    )
+
+
+def catalogue_lookup(text):
+    """Read a closed title, collection identifier, or dataset file lookup."""
+    if title := titled_lookup(text):
+        return title, None
+    text = _normalized(text).strip(" .!?。")
+    if collection := _COLLECTION_LOOKUP.fullmatch(text):
+        return collection["topic"], None
+    artifact = _ARTIFACT_LOOKUP.fullmatch(text)
+    if artifact and not time_wording(artifact["topic"]):
+        if _TOPIC_UNCERTAINTY.search(artifact["topic"]):
+            return None
+        if formats := stated_formats(artifact["format"]):
+            return artifact["topic"].strip(), next(iter(formats))
+    return None
+
+
+def research_source_lookup(text):
+    """Use named variables when the only follow-up clause asks for sources."""
+    clauses = [part.strip() for part in _CLAUSE.findall(_normalized(text))]
+    if len(clauses) == 2 and _RESEARCH_SOURCE_REQUEST.fullmatch(clauses[1]):
+        return " ".join(research_subjects(text, pending=None)) or None
+    return None
 
 
 def _normalized(text):

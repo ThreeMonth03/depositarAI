@@ -237,12 +237,15 @@ class Turn(SlotSearch):
 
     def respond(self, value):
         response = super().respond(value)
-        if (
-            self.request.headers.get(CLARIFICATION_HEADER)
+        plan = response.data["plan"]
+        if plan is not None and (
+            plan.get("clarification") == "data_type"
+            or self.request.headers.get(CLARIFICATION_HEADER)
             != CLARIFICATION_CAPABILITY
-            and response.data["plan"] is not None
         ):
-            response.data["plan"].pop("clarification", None)
+            # Data type changes the wording only. Older peers can keep the
+            # pending query without seeing a new v14 clarification value.
+            plan.pop("clarification", None)
         replay = value.search._rerank_replay if value.search else None
         if (
             replay is not None

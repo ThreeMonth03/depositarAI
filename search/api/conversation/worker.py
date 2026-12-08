@@ -227,7 +227,8 @@ PROMPT = (
     "a condition can proceed.\n"
     'Use clarification="month" with ambiguous_time for an undecided '
     "requested month. With missing_topic, use "
-    'clarification="identifying_detail" for a missing identifier, or '
+    'clarification="identifying_detail" for a missing identifier, '
+    'clarification="data_type" for an undecided kind of data, or '
     'clarification={"options":[...]} when the user asks to choose from '
     "two to four stated subjects or variants. Copy each option in order "
     "and verbatim "

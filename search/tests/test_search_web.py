@@ -613,6 +613,30 @@ class WebHTTPTests(unittest.TestCase):
         self.assertEqual("海藻養殖", retrieved[-1]["query"])
         self.assertIsNone(self.store.get(self.token).pending)
 
+    def test_focused_clarification_retains_the_persisted_search(self):
+        backend = self.use_conversation_engine()
+        backend.plan = {**PLAN, "topic": "潮位觀測", "formats": include("CSV")}
+        previous = self.reference_turn("找 2024 年潮位觀測 CSV", 0).state
+        backend.calls.clear()
+        backend.scope = {"decision": "out_of_scope"}
+        backend.plan = {
+            **PLAN,
+            "action": "reject",
+            "topic": None,
+            "reason": "off_topic",
+        }
+        query = "潮位觀測的資料類型還沒決定,先問我"
+        reply = self.reference_turn(query, 1, "clarification_required")
+        self.assertIn("哪一類資料", reply.message)
+        self.assertEqual(previous, reply.state)
+        item = self.store.get(self.token)
+        self.assertEqual(previous, item.state)
+        self.assertEqual(query, item.pending)
+        self.assertIsNone(reply.search)
+        self.assertEqual(
+            ["scope", "conversation_plan"], [op for op, _, _ in backend.calls]
+        )
+
     def test_ordinal_answer_grounds_only_the_selected_format(self):
         backend = self.use_conversation_engine()
         original = self.start_reference_session(backend, "CSV")

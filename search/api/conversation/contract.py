@@ -11,7 +11,11 @@ from typing import Annotated, Literal
 
 from pydantic import Field, PrivateAttr, field_validator, model_validator
 
-from search.catalog.formats import MAX_EXTENSION_CHARS, literal_extension
+from search.catalog.formats import (
+    EXTENSION_FORMATS,
+    MAX_EXTENSION_CHARS,
+    literal_extension,
+)
 from search.planning.contract import checked_query
 from search.planning.predicates import (
     FORMATS,
@@ -262,6 +266,38 @@ def stated_formats(text):
         for match in _FORMAT_WORD.finditer(text)
     )
     return {_FORMAT_ALIASES.get(word, word) for word in words}
+
+
+def recover_aliased_format(plan, texts):
+    """Keep a stated format in its own field if the planner used a suffix."""
+    edit = plan.extensions
+    if (
+        plan.formats != "keep"
+        or not isinstance(edit, ExtensionEdit)
+        or edit.exclude != "keep"
+        or not isinstance(edit.include, ExtensionInclude)
+        or len(edit.include.values) != 1
+    ):
+        return plan
+    (suffix,) = edit.include.values
+    file_format = EXTENSION_FORMATS.get(suffix)
+    latest = _file_format_text(texts[0])
+    if (
+        file_format not in _FORMAT_ALIASES.values()
+        or stated_format_conditions(texts[0]) != {file_format}
+        or any(_exclusion_clauses(texts[0]))
+        or not any(
+            _FORMAT_ALIASES.get(match[0].upper()) == file_format
+            for match in _FORMAT_WORD.finditer(latest)
+        )
+        or any(stated_extension(suffix, text) for text in texts)
+    ):
+        return plan
+    formats = FormatEdit(
+        include=IncludeEdit(mode=edit.include.mode, values=[file_format]),
+        exclude="keep",
+    )
+    return plan.model_copy(update={"formats": formats, "extensions": "keep"})
 
 
 def ungrounded_formats(plan, state, texts):
@@ -1372,7 +1408,9 @@ class ClarificationOptions(StrictModel):
 
 
 Clarification = (
-    Literal["month", "identifying_detail"] | ClarificationOptions | None
+    Literal["month", "identifying_detail", "data_type"]
+    | ClarificationOptions
+    | None
 )
 
 
@@ -1944,6 +1982,7 @@ class ModelTurnPlan(StrictModel):
             "Clarify only when a missing decision changes the search. "
             "Use month with ambiguous_time for an undecided target month, "
             "identifying_detail with missing_topic for an unknown identifier, "
+            "data_type with missing_topic for an undecided dataset type, "
             "or options with missing_topic to ask the user to choose."
         ),
     )

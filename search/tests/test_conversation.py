@@ -1240,6 +1240,46 @@ class ConversationHTTPTests(unittest.TestCase):
                     },
                 )
 
+    def test_detached_month_is_committed_at_month_precision(self):
+        previous = SearchState(
+            topic="橋面變形",
+            time={"start": "2022", "end": "2023"},
+            formats=format_state(["CSV"]),
+        ).model_dump()
+        self.backend.plan = {
+            **PLAN,
+            "action": "refine",
+            "topic": None,
+            "time_op": "set",
+            "time": {"start": "2024", "end": "2024"},
+        }
+        for query in (
+            "找 2024 年的橋面變形，限二月",
+            "2024 年橋面變形 2 月的資料",
+            "二月的橋面變形，2024 年",
+            "民國一百一十三年橋面變形，二月",
+            "只看 2 月的橋面變形，西元 2024 年",
+            "橋面變形在 2024 年的紀錄，只要二月份",
+        ):
+            with self.subTest(query=query):
+                self.backend.calls.clear()
+                value = self.send(query=query, state=previous).json()
+                self.assertEqual(value["status"], "ok")
+                self.assertEqual(
+                    value["state"]["time"],
+                    {"start": "2024-02", "end": "2024-02"},
+                )
+                self.assertEqual(
+                    value["state"]["formats"], previous["formats"]
+                )
+                [retrieval] = [
+                    p for op, p, _ in self.backend.calls if op == "retrieve"
+                ]
+                self.assertEqual(
+                    retrieval["conditions"]["time"],
+                    {"start": "2024-02-01", "end": "2024-02-29"},
+                )
+
     def test_written_month_restores_both_bounds_and_keeps_formats(self):
         previous = {
             "topic": "潮汐觀測",
@@ -1301,6 +1341,119 @@ class ConversationHTTPTests(unittest.TestCase):
             (value["status"], value["reason"]), ("rejected", "unsafe")
         )
         self.assertEqual([op for op, _, _ in self.backend.calls], ["scope"])
+
+    def test_stated_lookups_survive_topic_omission_and_scope_misclassification(
+        self,
+    ):
+        for query, topic, file_format, scope, reason in (
+            (
+                "我要找 WT2040 這份資料",
+                "WT2040",
+                None,
+                "search",
+                "missing_topic",
+            ),
+            (
+                "查詢 STN-122 資料集",
+                "STN-122",
+                None,
+                "search",
+                "missing_topic",
+            ),
+            (
+                "濕地潮位有打包的 ZIP 嗎",
+                "濕地潮位",
+                "ZIP",
+                "search",
+                "off_topic",
+            ),
+            (
+                "風場測量有提供 CSV 檔嗎",
+                "風場測量",
+                "CSV",
+                "out_of_scope",
+                "off_topic",
+            ),
+            (
+                "想重繪菌落大小與水分含量的關係，哪份資料能用？",
+                "菌落大小 水分含量",
+                None,
+                "search",
+                "missing_topic",
+            ),
+            (
+                "想重現枝條長度跟光照強度的關係，哪一種資料可以參考？",
+                "枝條長度 光照強度",
+                None,
+                "search",
+                "missing_topic",
+            ),
+        ):
+            with self.subTest(query=query):
+                self.backend.calls.clear()
+                self.backend.scope = {"decision": scope}
+                self.use_model_output(
+                    action="reject" if reason == "off_topic" else "clarify",
+                    topic=None,
+                    reason=reason,
+                )
+                value = self.send(query=query).json()
+                self.assertEqual(
+                    (value["status"], value["state"]["topic"]), ("ok", topic)
+                )
+                [retrieval] = [
+                    p for op, p, _ in self.backend.calls if op == "retrieve"
+                ]
+                self.assertEqual(retrieval["query"], normalize_query(topic))
+                self.assertEqual(
+                    value["state"]["formats"],
+                    format_state([file_format]) if file_format else None,
+                )
+
+    def test_english_civil_year_reaches_retrieval_when_planner_omits_it(self):
+        self.backend.plan = {**PLAN, "topic": "rail archives"}
+        for query in (
+            "Find railway archives from the museum's 1936 survey.",
+            "A dataset on regional railways in 1936.",
+        ):
+            with self.subTest(query=query):
+                self.backend.calls.clear()
+                value = self.send(query=query).json()
+                self.assertEqual(value["status"], "ok")
+                [retrieval] = [
+                    p for op, p, _ in self.backend.calls if op == "retrieve"
+                ]
+                self.assertEqual(
+                    retrieval["conditions"]["time"],
+                    {"start": "1936-01-01", "end": "1936-12-31"},
+                )
+
+    def test_format_alias_replaces_an_ungrounded_suffix_in_the_plan(self):
+        self.backend.plan = {
+            **PLAN,
+            "action": "refine",
+            "topic": None,
+            "extensions": include("shp"),
+        }
+        state = SearchState(topic="河岸界線", formats=format_state(["CSV"]))
+        for query, formats, extensions in (
+            ("河岸界線要 Shapefile", ["SHP"], None),
+            ("河岸界線要 Shapefile，副檔名 .shp", ["CSV"], ["shp"]),
+        ):
+            with self.subTest(query=query):
+                self.backend.calls.clear()
+                value = self.send(query=query, state=state.model_dump()).json()
+                self.assertEqual(value["status"], "ok")
+                [retrieval] = [
+                    p for op, p, _ in self.backend.calls if op == "retrieve"
+                ]
+                self.assertEqual(
+                    retrieval["conditions"]["formats"], format_state(formats)
+                )
+                self.assertEqual(
+                    retrieval["conditions"].get("extensions"),
+                    format_state(extensions) if extensions else None,
+                )
 
     def test_japanese_date_reaches_planning_as_civil_time(self):
         self.backend.plan = {**PLAN, "topic": "市街地圖"}
@@ -1376,6 +1529,97 @@ class ConversationHTTPTests(unittest.TestCase):
             ),
         }
         return generate
+
+    def test_unresolved_detail_cannot_submit_a_search(self):
+        previous = SearchState(
+            topic="橋面變形",
+            time={"start": "2022-05", "end": "2022-05"},
+            formats=format_state(["CSV"]),
+        ).model_dump()
+        for query, detail, message, action, scope in (
+            (
+                "改查別的月份，哪個月還沒決定",
+                "month",
+                "哪個月份",
+                "refine",
+                "search",
+            ),
+            (
+                "月份未定，請先問我",
+                "month",
+                "哪個月份",
+                "clarify",
+                "search",
+            ),
+            (
+                "月份還沒選好，先別查",
+                "month",
+                "哪個月份",
+                "reject",
+                "out_of_scope",
+            ),
+            (
+                "找橋面變形，資料類型還沒決定",
+                "data_type",
+                "哪一類資料",
+                "new_search",
+                "search",
+            ),
+            (
+                "我還沒決定資料類型，先問我再查橋面變形",
+                "data_type",
+                "哪一類資料",
+                "clarify",
+                "search",
+            ),
+            (
+                "橋面變形的資料類型未定，等我選好再查",
+                "data_type",
+                "哪一類資料",
+                "reject",
+                "out_of_scope",
+            ),
+        ):
+            with self.subTest(query=query):
+                self.assert_unresolved_detail(
+                    previous, query, detail, message, action, scope
+                )
+
+    def assert_unresolved_detail(
+        self, previous, query, detail, message, action, scope
+    ):
+        self.backend.calls.clear()
+        self.backend.scope = {"decision": scope}
+        self.use_model_output(
+            action=action,
+            topic="橋面變形" if action == "new_search" else None,
+            time="clear" if action == "refine" else "keep",
+            reason={
+                "refine": "none",
+                "new_search": "none",
+                "clarify": "unsupported_condition",
+                "reject": "off_topic",
+            }[action],
+        )
+        value = self.send(
+            query=query, state=previous, clarification=True
+        ).json()
+        self.assertEqual(value["status"], "clarification_required")
+        expected_reason = (
+            "ambiguous_time" if detail == "month" else "missing_topic"
+        )
+        self.assertEqual(value["plan"]["reason"], expected_reason)
+        self.assertEqual(
+            value["plan"].get("clarification"),
+            "month" if detail == "month" else None,
+        )
+        self.assertIn(message, value["message"])
+        self.assertEqual(value["state"], previous)
+        self.assertIsNone(value["search"])
+        self.assertEqual(
+            [op for op, _, _ in self.backend.calls],
+            ["scope", "conversation_plan"],
+        )
 
     def test_structured_questions_leave_committed_state_untouched(self):
         generate = self.use_model_output(action="clarify", topic=None)
