@@ -2946,6 +2946,23 @@ class ConversationHTTPTests(unittest.TestCase):
             "找各縣市平均降雨量資料", self.backend.calls[0][1]["query"]
         )
 
+    def test_overview_question_wording_does_not_change_search(self):
+        topic = "北溪 河深"
+        self.backend.plan = {**PLAN, "topic": topic}
+        for query in ("北溪有多深？", "How deep is North Creek?"):
+            with self.subTest(query=query):
+                self.backend.calls.clear()
+                value = self.send(query=query).json()
+                self.assertEqual(
+                    ("ok", []), (value["status"], value["notices"])
+                )
+                calls = {op: payload for op, payload, _ in self.backend.calls}
+                self.assertEqual(
+                    TurnRequest(query=query).query, calls["scope"]["query"]
+                )
+                self.assertFalse(calls["conversation_plan"]["value_question"])
+                self.assertEqual(topic, calls["retrieve"]["query"])
+
     def planner_payload(self, **turn):
         self.backend.calls.clear()
         self.send(**turn)
