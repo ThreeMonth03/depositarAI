@@ -39,6 +39,7 @@ from search.tests.catalog_fixtures import (
     NONCE,
     PASSWORD,
     TOKEN,
+    _response,
 )
 
 
@@ -149,6 +150,100 @@ class VectorPassTests(unittest.TestCase):
         self.assertFalse(self.transport.token_active)
         self.assertFalse(self.transport.scheduler_available)
         self.assertFalse(self.transport.vector_job_running)
+
+    def reject_first_request(self, matches, retry_after="60"):
+        send = self.transport.send
+        attempts = []
+
+        def dispatch(request, **kwargs):
+            if matches(request):
+                attempts.append(self.clock())
+                if len(attempts) == 1:
+                    return _response(
+                        request,
+                        {"status": 9},
+                        status=429,
+                        headers=(("Retry-After", retry_after),),
+                    )
+            return send(request, **kwargs)
+
+        self.transport.send = dispatch
+        return attempts
+
+    def test_job_poll_respects_retry_after_before_proving_completion(self):
+        attempts = self.reject_first_request(
+            lambda request: request.url.endswith("/api/admin/joblog/logs")
+        )
+        with self.journal() as journal:
+            report = self.run_pass(journal)
+            self.assert_clean(journal, report)
+        self.assertEqual([60.0, 120.0], attempts)
+        self.assertEqual(0, self.transport.stop_calls)
+
+    def test_job_poll_enters_recovery_at_deadline_after_slow_retry(self):
+        self.transport.vector_job_status = "running"
+        send = self.transport.send
+        stop_times = []
+
+        def dispatch(request, **kwargs):
+            if (
+                request.url.endswith("/api/admin/joblog/logs")
+                and self.clock() == 1198.0
+            ):
+                self.clock.sleep(1.5)
+            if request.url.endswith("/vector-scheduler/stop"):
+                stop_times.append(self.clock())
+            return send(request, **kwargs)
+
+        self.transport.send = dispatch
+        attempts = self.reject_first_request(
+            lambda request: request.url.endswith("/api/admin/joblog/logs"),
+            retry_after="1138",
+        )
+        with self.journal() as journal:
+            with self.assertRaises(VectorBuildError) as caught:
+                self.run_pass(journal)
+            rows = evidence.read_events(journal.path)
+        events = {row["event"] for row in rows}
+        self.assertEqual([60.0, 1198.0], attempts[:2])
+        self.assertEqual([1200.0], stop_times)
+        self.assertFalse(caught.exception.possibly_polluted)
+        self.assertIn("scheduler-restored", events)
+        self.assertNotIn("pass-result", events)
+
+    def test_restore_read_retries_without_replaying_disable(self):
+        attempts = self.reject_first_request(
+            lambda request: (
+                request.url.endswith("/scheduler/setting/vector-scheduler")
+                and self.transport.scheduler_updates == ["true", "false"]
+            )
+        )
+        with self.journal() as journal:
+            report = self.run_pass(journal)
+            self.assert_clean(journal, report)
+        self.assertEqual([60.0, 120.0, 120.0], attempts)
+        self.assertEqual(["true", "false"], self.transport.scheduler_updates)
+        self.assertEqual(0, self.transport.stop_calls)
+
+    def test_busy_restore_quarantines_when_retry_after_cannot_fit(self):
+        attempts = self.reject_first_request(
+            lambda request: (
+                request.url.endswith("/scheduler/setting/vector-scheduler")
+                and self.transport.scheduler_updates == ["true", "false"]
+            ),
+            retry_after="300",
+        )
+        with self.journal() as journal:
+            with self.assertRaises(VectorBuildError) as error:
+                self.run_pass(journal)
+            events = evidence.read_events(journal.path)
+        self.assertTrue(error.exception.possibly_polluted)
+        self.assertNotIn(
+            "scheduler-restored", [event["event"] for event in events]
+        )
+        self.assertNotIn("pass-result", [event["event"] for event in events])
+        self.assertEqual([60.0], attempts)
+        self.assertEqual(["true", "false"], self.transport.scheduler_updates)
 
     def test_partial_clean_has_document_identity_progress_and_durable_cleanup(
         self,

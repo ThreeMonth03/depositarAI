@@ -211,6 +211,7 @@ def _response(request, value, status=200, headers=()):
 class FakeTransport:
     def __init__(self):
         self.requests = []
+        self.session_active = False
         self.token_active = False
         self.token_name = None
         self.token_expiry_override = None
@@ -265,7 +266,7 @@ class FakeTransport:
             raise AssertionError(
                 "admin HTML request did not pin the English locale"
             )
-        if path == "/api/v2/auth/login" or path == "/api/v2/auth/logout":
+        if path.startswith("/api/v2/auth/"):
             return self._session_response(request, path)
         if (
             path == "/admin/accesstoken/createnew/"
@@ -312,6 +313,7 @@ class FakeTransport:
             payload = json.loads(request.body)
             if payload["password"] != PASSWORD:
                 return _response(request, {"status": 3})
+            self.session_active = True
             return _response(
                 request,
                 {
@@ -329,7 +331,19 @@ class FakeTransport:
                 or request.header("X-Fess-CSRF-Token") is None
             ):
                 raise AssertionError("logout was not session authenticated")
+            self.session_active = False
             return _response(request, {"status": 0})
+        if path == "/api/v2/auth/me":
+            if (
+                request.method != "GET"
+                or request.header("Cookie") != "JSESSIONID=" + "s" * 32
+                or request.header("Authorization") is not None
+                or request.header("X-Fess-CSRF-Token") is not None
+            ):
+                raise AssertionError("invalid session verification request")
+            return _response(
+                request, {"status": 0, "authenticated": self.session_active}
+            )
         raise AssertionError("unexpected path %s" % path)
 
     def _token_admin_response(self, request, path):
