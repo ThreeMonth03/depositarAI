@@ -178,7 +178,7 @@ def _discard_staging(parent, fd, staging, names):
     os.rmdir(staging, dir_fd=parent)
 
 
-def _load_plan(state, generation):
+def _load_plan(state, generation, *, verify_budget=False):
     _require(type(generation) is str and contract.DIGEST.fullmatch(generation))
     with _directory(state / generation) as fd:
         raw = _read(fd, "plan.json")
@@ -195,7 +195,10 @@ def _load_plan(state, generation):
             and set(plan["files"]) == set(tls.FILES)
         )
         for name in tls.FILES:
-            _require(_sha(_read(fd, name, FILE_LIMIT)) == plan["files"][name])
+            contents = _read(fd, name, FILE_LIMIT)
+            _require(_sha(contents) == plan["files"][name])
+            if verify_budget and name == "nginx.conf":
+                tls.verify_origin_budget(contents)
     tls.link_network(plan["subnet"])
     tls.ipv4(plan["bind"])
     tls.port_number(plan["port"])
@@ -543,7 +546,7 @@ def start(state_root, generation, command):
 
     state = state_root / STATE
     with _locked(state_root) as fd:
-        plan = _load_plan(state, generation)
+        plan = _load_plan(state, generation, verify_budget=True)
         record = _read_record(fd)
         named = _named_container(command)
         network = tls.link_network(plan["subnet"])
@@ -595,9 +598,60 @@ def stop(state_root, command):
             os.fsync(fd)
 
 
+def _native_arguments(commands):
+    defaults = tls.ConnectionBudget()
+    for action in ("render-native", "verify-native"):
+        native = commands.add_parser(action)
+        native.add_argument("--public-origin", required=True)
+        native.add_argument("--bind-address", required=True)
+        native.add_argument("--listen-port", type=int)
+        native.add_argument("--entry-port", type=int, default=18084)
+        native.add_argument("--hsts", action="store_true")
+        native.add_argument("--peer-connections", default=defaults.peer)
+        native.add_argument("--total-connections", default=defaults.total)
+        native.add_argument("--idle-seconds", default=defaults.idle)
+        native.add_argument(
+            "--upstream-read-seconds", default=defaults.upstream_read
+        )
+        if action == "verify-native":
+            native.add_argument("--directory", type=Path, required=True)
+
+
+def _native_config(options):
+    try:
+        budget = tls.ConnectionBudget(
+            peer=int(options.peer_connections),
+            total=int(options.total_connections),
+            idle=int(options.idle_seconds),
+            upstream_read=int(options.upstream_read_seconds),
+        )
+    except ValueError:
+        raise tls.ConnectionBudgetError() from None
+    config = tls.render_native(
+        options.public_origin,
+        options.bind_address,
+        options.entry_port,
+        listen_port=options.listen_port,
+        budget=budget,
+        hsts=options.hsts,
+    )
+    if options.action == "render-native":
+        sys.stdout.buffer.write(config)
+        return
+    try:
+        with _directory(options.directory) as fd:
+            candidate = _read(fd, "nginx.conf", FILE_LIMIT)
+    except (OSError, ValueError):
+        raise tls.ConnectionBudgetError() from None
+    if candidate != config:
+        raise tls.ConnectionBudgetError()
+    print(_sha(config))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
+    _native_arguments(commands)
     origin = commands.add_parser("prepare-origin")
     origin.add_argument(
         "--transport", choices=tls.TRANSPORTS, default=tls.DIRECT
@@ -639,6 +693,9 @@ def main():
     options = parser.parse_args()
     try:
         _operate(options)
+    except tls.ConnectionBudgetError as exc:
+        print(exc.code, file=sys.stderr)
+        return 1
     except (
         ValueError,
         OSError,
@@ -655,6 +712,8 @@ def _operate(options):
     if options.action == "run-reverse":
         command = reverse_ssh_command(options.settings)
         os.execv(command[0], command)
+    elif options.action in ("render-native", "verify-native"):
+        _native_config(options)
     elif options.action == "render-vm":
         sys.stdout.buffer.write(
             tls.render_vm(

@@ -1,0 +1,331 @@
+"""Verify the shipped native HTTPS listener with its pinned Nginx image."""
+
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack, closing
+from http.client import HTTPSConnection
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import socket
+import ssl
+import subprocess
+import sys
+import tempfile
+from threading import Event, Thread
+import time
+import unittest
+from uuid import uuid4
+
+from search.operations.deployment import edge_tls_config as edge
+
+
+NAME = "public.example.test"
+PEER = "127.0.0.1"
+OTHER_PEER = "127.0.0.2"
+ROOT = edge.ASSETS.parents[1]
+
+
+class SearchFixture(BaseHTTPRequestHandler):
+    def log_message(self, *_args):
+        pass
+
+    def do_GET(self):
+        self.reply({"status": "ok", "peer": self.headers["X-Real-IP"]})
+
+    def do_POST(self):
+        query = json.loads(
+            self.rfile.read(int(self.headers["Content-Length"]))
+        )
+        self.server.search_started.set()
+        time.sleep(30)
+        self.reply({"query": query["query"], "version": 1})
+
+    def reply(self, result):
+        body = json.dumps(result).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+class NativeClient(HTTPSConnection):
+    def connect(self):
+        raw = socket.create_connection(
+            (self.host, self.port), self.timeout, self.source_address
+        )
+        with raw:
+            self.sock = self._context.wrap_socket(raw, server_hostname=NAME)
+
+
+@unittest.skipUnless(
+    os.environ.get("DEPOSITAR_TEST_PUBLIC_ENTRY_RUNTIME") == "1",
+    "set DEPOSITAR_TEST_PUBLIC_ENTRY_RUNTIME=1 to use isolated CPU Docker",
+)
+class NativeFirstHopBudgetTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        directory = tempfile.TemporaryDirectory(prefix="native-https-fixture-")
+        cls.addClassCleanup(directory.cleanup)
+        root = Path(directory.name)
+        with socket.socket() as reservation:
+            reservation.bind((PEER, 0))
+            cls.port = reservation.getsockname()[1]
+        cls.authority = f"{NAME}:{cls.port}"
+        cls.start_upstream()
+        cls.start_edge(root)
+
+    @classmethod
+    def start_upstream(cls):
+        upstream = ThreadingHTTPServer((PEER, 0), SearchFixture)
+        cls.search_started = upstream.search_started = Event()
+        cls.entry_port = upstream.server_port
+        worker = Thread(target=upstream.serve_forever)
+        worker.start()
+        cls.addClassCleanup(worker.join)
+        cls.addClassCleanup(upstream.server_close)
+        cls.addClassCleanup(upstream.shutdown)
+
+    @classmethod
+    def start_edge(cls, root):
+        certs = root / "certs"
+        subprocess.run(
+            [
+                "bash",
+                ROOT / "scripts/generate-edge-tls-test-certs.sh",
+                certs,
+                NAME,
+                "origin.example.test",
+            ],
+            capture_output=True,
+            check=True,
+            timeout=20,
+        )
+        cls.directory = directory = certs / "vm"
+        context = certs / "probe/office-ca.crt"
+        cls.context = ssl.create_default_context(cafile=context)
+        config = directory / "nginx.conf"
+        config.touch(mode=0o600)
+        config.write_text(cls.edge_cli("render-native"))
+        project = "depositar-native-https-test-" + uuid4().hex[:12]
+        cls.compose = [
+            "docker",
+            "compose",
+            "--env-file",
+            "/dev/null",
+            "--project-name",
+            project,
+            "--file",
+            edge.ASSETS / "native.compose.json",
+        ]
+        cls.environment = {
+            **os.environ,
+            "EDGE_TLS_UID": str(os.geteuid()),
+            "EDGE_TLS_GID": str(os.getegid()),
+            "NATIVE_TLS_DIR": str(directory),
+            "NATIVE_TLS_CONFIG_SHA256": cls.edge_cli(
+                "verify-native", "--directory", directory
+            ).strip(),
+        }
+        cls.addClassCleanup(cls.command, "down", "--timeout", "2")
+        cls.command("up", "--wait", "--pull", "never")
+        cls.await_ready()
+
+    @classmethod
+    def edge_cli(cls, action, *options):
+        return subprocess.check_output(
+            [
+                sys.executable,
+                "-S",
+                "-B",
+                ROOT / "scripts/edge_tls.py",
+                action,
+                "--public-origin",
+                f"https://{cls.authority}",
+                "--bind-address",
+                PEER,
+                "--entry-port",
+                str(cls.entry_port),
+                *options,
+            ],
+            text=True,
+            timeout=10,
+        )
+
+    @classmethod
+    def command(cls, *args):
+        result = subprocess.run(
+            [*cls.compose, *args],
+            env=cls.environment,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=30,
+        )
+        if result.returncode:
+            raise AssertionError(result.stderr)
+        return result.stdout
+
+    @classmethod
+    def await_ready(cls):
+        for _ in range(30):
+            try:
+                status, _ = cls.request(PEER)
+                if status == 200:
+                    return
+            except OSError:
+                pass
+            time.sleep(0.1)
+        raise AssertionError(cls.command("logs", "--tail", "10", "edge"))
+
+    @classmethod
+    def client(cls, source, *, timeout=8):
+        return NativeClient(
+            PEER,
+            cls.port,
+            timeout=timeout,
+            source_address=(source, 0),
+            context=cls.context,
+        )
+
+    @classmethod
+    def request(cls, source, *, body=None, headers=None):
+        with closing(cls.client(source, timeout=40)) as connection:
+            connection.request(
+                "POST" if body is not None else "GET",
+                "/api/turn" if body is not None else "/healthz",
+                body=body,
+                headers={"Host": cls.authority, **(headers or {})},
+            )
+            with connection.getresponse() as response:
+                return response.status, response.read()
+
+    def open_incomplete(self, peers, kind, source):
+        if kind == "handshake":
+            return peers.enter_context(
+                socket.create_connection(
+                    (PEER, self.port), timeout=2, source_address=(source, 0)
+                )
+            )
+        client = peers.enter_context(closing(self.client(source)))
+        client.connect()
+        if kind == "headers":
+            client.send(
+                f"GET /healthz HTTP/1.1\r\nHost: {self.authority}\r\n".encode()
+            )
+        else:
+            client.send(
+                (
+                    f"POST /api/turn HTTP/1.1\r\nHost: {self.authority}\r\n"
+                    "Content-Type: application/json\r\n"
+                    "Content-Length: 16\r\n\r\n{"
+                ).encode()
+            )
+        return client.sock
+
+    def assert_rejected(self, source):
+        with (
+            closing(self.client(source, timeout=2)) as connection,
+            self.assertRaises((ConnectionResetError, ssl.SSLEOFError)),
+        ):
+            connection.connect()
+
+    def assert_expired(self, transfers, started):
+        for peer in transfers:
+            peer.settimeout(max(0.05, started + 7 - time.monotonic()))
+            try:
+                data = peer.recv(4096)
+                if data.startswith(b"HTTP/1.1 408 "):
+                    data = peer.recv(4096)
+            except (ConnectionResetError, ssl.SSLEOFError):
+                continue
+            self.assertEqual(data, b"")
+
+    def test_each_source_has_its_own_slots_before_http(self):
+        for kind in ("handshake", "headers", "body"):
+            with self.subTest(kind=kind), ExitStack() as peers:
+                started = time.monotonic()
+                transfers = [
+                    self.open_incomplete(peers, kind, PEER) for _ in range(12)
+                ]
+                self.assert_rejected(PEER)
+                status, response = self.request(
+                    OTHER_PEER,
+                    headers={"X-Real-IP": PEER, "X-Forwarded-For": PEER},
+                )
+                self.assertEqual(status, 200)
+                self.assertEqual(json.loads(response)["peer"], OTHER_PEER)
+                self.assert_rejected(PEER)
+                if kind == "headers":
+                    time.sleep(max(0, started + 2.5 - time.monotonic()))
+                    transfers[0].sendall(b"X-Fixture: pending\r\n")
+                self.assert_expired(transfers, started)
+                self.assertEqual(self.request(PEER)[0], 200)
+
+    def test_total_limit_is_shared_between_sources(self):
+        with ExitStack() as peers:
+            started = time.monotonic()
+            transfers = [
+                self.open_incomplete(peers, "handshake", f"127.0.0.{index}")
+                for index in range(1, 5)
+                for _ in range(12)
+            ]
+            self.assert_rejected("127.0.0.5")
+            self.assert_expired(transfers, started)
+            self.assertEqual(self.request("127.0.0.5")[0], 200)
+
+    def test_header_size_preserves_room_for_both_cookies(self):
+        cookies = "pass=" + "a" * 3000 + "; guest=" + "b" * 3000
+        self.assertEqual(
+            self.request(PEER, headers={"Cookie": cookies})[0], 200
+        )
+        status, _ = self.request(PEER, headers={"X-Fixture": "a" * 8192})
+        self.assertEqual(status, 400)
+
+    def test_container_refuses_config_changed_after_verification(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)
+            for name in ("server.crt", "server.key"):
+                material = path / name
+                material.touch(mode=0o600)
+                material.write_bytes((self.directory / name).read_bytes())
+            config = (self.directory / "nginx.conf").read_bytes()
+            (path / "nginx.conf").write_bytes(
+                config.replace(b"limit_conn native_total 48;", b"")
+            )
+            rejected = subprocess.run(
+                [
+                    *self.compose,
+                    "run",
+                    "--rm",
+                    "--no-deps",
+                    "--pull",
+                    "never",
+                    "edge",
+                ],
+                env={**self.environment, "NATIVE_TLS_DIR": directory},
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=15,
+            )
+        self.assertEqual(rejected.returncode, 1)
+        self.assertIn("edge_tls_connection_budget_invalid", rejected.stderr)
+
+    def test_long_search_completes_while_other_source_remains_usable(self):
+        started = time.monotonic()
+        with ThreadPoolExecutor(max_workers=1) as worker:
+            search = worker.submit(
+                self.request,
+                PEER,
+                body='{"query":"climate"}',
+                headers={"Content-Type": "application/json"},
+            )
+            self.assertTrue(self.search_started.wait(timeout=5))
+            self.assertFalse(search.done())
+            self.assertEqual(self.request(OTHER_PEER)[0], 200)
+            status, body = search.result(timeout=38)
+        self.assertGreaterEqual(time.monotonic() - started, 30)
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body), {"query": "climate", "version": 1})

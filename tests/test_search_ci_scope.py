@@ -1051,12 +1051,22 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
                 result.append(case.id())
         return result
 
-    def test_oss_groups_partition_original_runtime_cases_exactly_once(self):
-        original = {
+    def test_oss_groups_partition_runtime_cases_exactly_once(self):
+        expected = {
             "public_entry.test_identity_adapter.IdentityAdapterRuntimeTests."
             "test_real_lua_identity_and_bounded_quota_response",
             "public_entry.test_challenge_edge.ChallengeEdgeRuntimeTests."
             "test_guest_identity_needs_a_verified_pass_and_a_trusted_network",
+            "public_entry.test_first_hop_budget.NativeFirstHopBudgetTests."
+            "test_container_refuses_config_changed_after_verification",
+            "public_entry.test_first_hop_budget.NativeFirstHopBudgetTests."
+            "test_each_source_has_its_own_slots_before_http",
+            "public_entry.test_first_hop_budget.NativeFirstHopBudgetTests."
+            "test_header_size_preserves_room_for_both_cookies",
+            "public_entry.test_first_hop_budget.NativeFirstHopBudgetTests."
+            "test_long_search_completes_while_other_source_remains_usable",
+            "public_entry.test_first_hop_budget.NativeFirstHopBudgetTests."
+            "test_total_limit_is_shared_between_sources",
             "public_entry.test_anubis_identity.RealAnubisIdentityTests."
             "test_real_pass_cookie_and_guest_binding",
             "public_entry.test_anubis_identity.NativePublicGatewayTests."
@@ -1101,6 +1111,8 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
             "test_forwarded_mtls_reaches_apisix_and_fails_closed",
             "public_entry.test_anubis_identity.SSHReverseOfficeEdgeTests."
             "test_loopback_still_requires_the_enrolled_client_leaf",
+            "public_entry.test_anubis_identity.SSHReverseOfficeEdgeTests."
+            "test_reverse_origin_shares_total_budget_without_peer_throttle",
             "public_entry.test_quota_refund.QuotaRefundRuntimeTests."
             "test_real_lua_releases_only_proven_busy_reservations",
             "public_entry.test_quota_refund.QuotaRefundRuntimeTests."
@@ -1142,7 +1154,7 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
             "test_gpu_local_volume.LocalVolumeMetadataRuntimeTests."
             "test_real_local_volume_metadata_and_container_shape_without_gpu_probe",
         }
-        original = {"tests.integration." + suffix for suffix in original}
+        expected = {"tests.integration." + suffix for suffix in expected}
         selected = {}
         for suite in (
             "all",
@@ -1178,6 +1190,7 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
         policy_modules = {
             "tests.integration.public_entry.test_identity_adapter",
             "tests.integration.public_entry.test_challenge_edge",
+            "tests.integration.public_entry.test_first_hop_budget",
             "tests.integration.public_entry.test_anubis_identity",
             "tests.integration.public_entry.test_quota_refund",
             "tests.integration.public_entry.test_antibot_runtime",
@@ -1186,19 +1199,19 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
         }
         policy = {
             name
-            for name in original
+            for name in expected
             if name.rsplit(".", 2)[0] in policy_modules
         }
-        self.assertEqual(original, set(selected["all"]))
-        self.assertEqual(original, set(selected["oss"]))
+        self.assertEqual(expected, set(selected["all"]))
+        self.assertEqual(expected, set(selected["oss"]))
         self.assertEqual(policy, set(selected["oss-policy"]))
-        self.assertEqual(original - policy, set(selected["oss-gateway"]))
+        self.assertEqual(expected - policy, set(selected["oss-gateway"]))
         self.assertEqual(10, len(selected["oss-gateway"]))
         self.assertFalse(
             set(selected["oss-policy"]) & set(selected["oss-gateway"])
         )
         self.assertEqual(
-            original,
+            expected,
             set(selected["oss-policy"]) | set(selected["oss-gateway"]),
         )
         self.assertEqual(6, len(selected["oss-gateway-a"]))
@@ -1214,7 +1227,7 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
         self.assertEqual(
             {
                 name
-                for name in original
+                for name in expected
                 if ".test_antibot_gateway." in name
                 or ".test_storage_failures." in name
             },

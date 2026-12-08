@@ -36,9 +36,11 @@ from tests.integration.public_entry.office_edge_fixture import (
     DOWNLOAD_BYTES,
     DOWNLOAD_PATH,
     OfficeEdgeFixture,
+    ORIGIN_NAME,
     loopback_forwarder,
     tls_upstream,
 )
+from tests.integration.public_entry.office_edge_probe import TLSConnection
 from tests.integration.public_entry.gateway_switch_fixture import (
     GatewaySwitchFixture,
     _port,
@@ -821,6 +823,45 @@ class SSHReverseOfficeEdgeTests(NativePublicGatewayFixture):
             client="vm/client",
             expected=403,
         )
+
+    def test_reverse_origin_shares_total_budget_without_peer_throttle(self):
+        with (
+            loopback_forwarder(self.office.origin_port) as relay,
+            ExitStack() as peers,
+        ):
+            host, port = relay.server_address
+            context = self.office.origin_context("vm/client")
+            started = time.monotonic()
+            # All forwarded streams have the same physical peer at the origin.
+            # The VM has already applied its budget to the individual clients.
+            transfers = []
+            for _ in range(48):
+                connection = peers.enter_context(
+                    closing(
+                        TLSConnection(
+                            host, port, name=ORIGIN_NAME, context=context
+                        )
+                    )
+                )
+                connection.connect()
+                transfers.append(connection.sock)
+            with self.assertRaises((ConnectionResetError, ssl.SSLEOFError)):
+                self.office.origin_health("vm/client", port=port)
+            host_header = urlsplit(self.profile.public_origin).netloc
+            connection.request(
+                "GET", "/healthz", headers={"Host": host_header}
+            )
+            with connection.getresponse() as response:
+                self.assertEqual(response.status, 200)
+                response.read()
+            # The health request has its own HTTP keepalive deadline.
+            transfers.pop()
+            for peer in transfers:
+                peer.settimeout(max(0.05, started + 7 - time.monotonic()))
+                self.assertEqual(peer.recv(1), b"")
+            self.assertEqual(
+                self.office.origin_health("vm/client", port=port)[0], 200
+            )
 
 
 class OfficeGatewayFixture(NativePublicGatewayFixture):

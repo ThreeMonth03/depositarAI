@@ -1,5 +1,6 @@
-"""Configuration shared by the public entry and its two TLS proxies."""
+"""Configuration shared by the public entry and its TLS proxies."""
 
+from dataclasses import dataclass
 from ipaddress import IPv4Address, IPv4Network
 from pathlib import Path
 import re
@@ -7,6 +8,7 @@ from urllib.parse import urlsplit
 
 from search.operations.config import native_gateway_network
 from search.operations.deployment.public_entry import modes
+from search.serialization import canonical_json, strict_json
 
 
 ASSETS = Path(__file__).resolve().parents[3] / "deploy/edge-tls"
@@ -29,6 +31,56 @@ DIRECT = "direct"
 SSH_REVERSE = "ssh-reverse"
 TRANSPORTS = (DIRECT, SSH_REVERSE)
 LOOPBACK = "127.0.0.1"
+ORIGIN_SETTINGS = b"# origin settings "
+# The native BFF accepts 32 concurrent connections. Its gateway and the HTTP
+# entry wait up to 130 seconds for an upstream response.
+GATEWAY_CONNECTIONS = 32
+GATEWAY_READ_SECONDS = 130
+
+
+class ConnectionBudgetError(ValueError):
+    code = "edge_tls_connection_budget_invalid"
+
+    def __init__(self):
+        super().__init__(self.code)
+
+
+@dataclass(frozen=True)
+class ConnectionBudget:
+    peer: int | None = 12
+    total: int = 48
+    idle: int = 150
+    upstream_read: int = 140
+
+    def verify(self):
+        if not (
+            # Four descriptors per visitor and at least 32 spare positions
+            # under the shared 256 worker_connections setting.
+            GATEWAY_CONNECTIONS <= self.total <= 56
+            and (self.peer is None or 12 <= self.peer < self.total)
+            and GATEWAY_READ_SECONDS <= self.upstream_read
+            and self.upstream_read + 10 <= self.idle <= 300
+        ):
+            raise ConnectionBudgetError()
+
+
+def _stream(role, listen, budget):
+    budget.verify()
+    source = (ASSETS / "stream.conf.template").read_text(encoding="utf-8")
+    fields = {
+        "ROLE": role,
+        "LISTEN": listen,
+        "TOTAL": str(budget.total),
+        "IDLE": str(budget.idle),
+        "PEER_ZONE": (
+            f"limit_conn_zone $binary_remote_addr zone={role}_peer:1m;"
+        ),
+        "PEER_LIMIT": f"limit_conn {role}_peer {budget.peer};",
+    }
+    if budget.peer is None:
+        source = source.replace("    @PEER_ZONE@\n", "")
+        source = source.replace("        @PEER_LIMIT@\n", "")
+    return re.sub(r"@([A-Z_]+)@", lambda m: fields[m[1]], source).rstrip()
 
 
 def link_network(value):
@@ -98,7 +150,14 @@ def origin_source(transport, address, network):
 
 
 def _render(
-    template, public_origin, client_address, *, hsts=False, **variables
+    template,
+    public_origin,
+    client_address,
+    listen,
+    budget,
+    *,
+    hsts=False,
+    **variables,
 ):
     host, authority, port = public_authority(public_origin)
     fragments = {
@@ -115,6 +174,8 @@ def _render(
         "AUTHORITY": authority,
         "PUBLIC_PORT": str(port),
         "CLIENT_ADDRESS": client_address,
+        "STREAM": _stream(template, listen, budget),
+        "UPSTREAM_READ": str(budget.upstream_read),
         "HSTS": "max-age=86400" if hsts else "",
         "ABUSE_SCRIPT": (
             f"{DIRECTORY}/{FINGERPRINT_SCRIPT}"
@@ -152,15 +213,62 @@ def render_origin(
         or len(set(fingerprints)) != len(fingerprints)
     ):
         raise ValueError("edge_tls_client_fingerprint_invalid")
+    settings = {
+        "public_origin": public_origin,
+        "vm_address": vm_address,
+        "fingerprints": fingerprints,
+        "entry_address": entry_address,
+        "entry_port": entry_port,
+    }
+    return (
+        ORIGIN_SETTINGS
+        + canonical_json(settings)
+        + _render(
+            "origin",
+            public_origin,
+            "$origin_client_address",
+            str(PORT),
+            ConnectionBudget(peer=None),
+            VM_SOURCE=ipv4(vm_address) + "/32",
+            APPROVED_FINGERPRINTS="\n        ".join(
+                f'"{value}" 1;' for value in fingerprints
+            ),
+            ENTRY=f"{ipv4(entry_address)}:{port_number(entry_port)}",
+        )
+    )
+
+
+def verify_origin_budget(config):
+    """Require the complete managed configuration before starting an origin."""
+    settings = config.partition(b"\n")[0]
+    if not settings.startswith(ORIGIN_SETTINGS):
+        raise ConnectionBudgetError()
+    try:
+        expected = render_origin(
+            **strict_json(settings.removeprefix(ORIGIN_SETTINGS))
+        )
+    except (ValueError, TypeError):
+        raise ConnectionBudgetError() from None
+    if config != expected:
+        raise ConnectionBudgetError()
+
+
+def render_native(
+    public_origin, bind_address, entry_port, *, listen_port, budget, hsts=False
+):
+    """Render the same-host HTTPS endpoint for native public ingress."""
+    if budget.peer is None:
+        raise ConnectionBudgetError()
+    _, _, public_port = public_authority(public_origin)
+    port = public_port if listen_port is None else port_number(listen_port)
     return _render(
-        "origin",
+        "native",
         public_origin,
-        "$remote_addr",
-        VM_SOURCE=ipv4(vm_address) + "/32",
-        APPROVED_FINGERPRINTS="\n        ".join(
-            f'"{value}" 1;' for value in fingerprints
-        ),
-        ENTRY=f"{ipv4(entry_address)}:{port_number(entry_port)}",
+        "$proxy_protocol_addr",
+        f"{ipv4(bind_address)}:{port}",
+        budget,
+        ENTRY_PORT=str(port_number(entry_port)),
+        hsts=hsts,
     )
 
 
@@ -186,8 +294,9 @@ def render_vm(
         "vm",
         public_origin,
         "$proxy_protocol_addr",
+        listen,
+        ConnectionBudget(),
         hsts=hsts,
-        VM_LISTEN=listen,
         VM_MAINTENANCE_PATH=f"{DIRECTORY}/{VM_MAINTENANCE_FILE}",
         VM_MAINTENANCE_HEADER=VM_MAINTENANCE_HEADER,
         VM_MAINTENANCE_CODE=modes.MAINTENANCE_CODE,

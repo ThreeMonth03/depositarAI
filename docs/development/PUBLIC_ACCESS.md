@@ -309,9 +309,10 @@ IPv4 前綴至少 /16、IPv6 至少 /48；範例中的
 實際代理來源可能是 Docker bridge 位址（例如 `antibot-gateway` 網段的閘道位址），
 不能單憑代理的 loopback 目標猜測。
 
-第一跳的 TLS 前連線預算與停滯連線回收的實測和保證，限於[VM HTTPS 邊緣代理](../guide/operations.md#office-edge-tls)。
-同主機拓撲的第一跳連線上限與時限取決於外層 HTTPS 代理的配置。站內入口的 HTTP 連線上限
-在讀完整請求標頭後才開始計數。
+由同主機直接接收訪客連線時，使用[同主機 HTTPS 第一跳](../guide/operations.md#native-first-hop-tls)
+在 TLS 前套用每來源與全站連線上限。辦公室拓撲的來源限額由
+[VM HTTPS 邊緣代理](../guide/operations.md#office-edge-tls)執行，主機 origin
+另有全站上限。站內入口仍在讀完整請求標頭後才開始 HTTP 連線計數。
 
 TLS 若由同主機的獨立代理終止，請在該代理套用與 VM 相同的
 [HTTPS 回應政策](../../deploy/edge-tls/http.conf)。替換上游同名標頭，讓一般頁面、驗證、

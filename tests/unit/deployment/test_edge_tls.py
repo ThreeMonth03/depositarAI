@@ -18,8 +18,10 @@ from unittest.mock import patch
 
 from search.operations.deployment import edge_tls, edge_tls_config as edge
 from search.operations.deployment.gpu import collect
+from search.operations.deployment.release.runtime import WEB_COMMAND
 from search.operations.deployment.source_bundle import NGINX_BASE
 from search.operations.shared import private_io
+from search.serialization import canonical_json
 from tests.unit.deployment.gpu.fixtures import (
     CONFIG,
     CPU_ID,
@@ -212,7 +214,8 @@ class EdgeTransportTests(unittest.TestCase):
             config.index("map_hash_bucket_size 128;"),
             config.index("map $uri $edge_csp"),
         )
-        self.assertIn(f"set_real_ip_from {SUBNET[1]}/32;", config)
+        self.assertIn("geo $proxy_protocol_addr $approved_vm_source", config)
+        self.assertIn(f"{SUBNET[1]}/32 1;", config)
         self.assertIn("if ($approved_vm_source = 0) { return 403; }", config)
         self.assertIn("ssl_verify_client on;", config)
         self.assertIn(f'"{"a" * 64}" 1;', config)
@@ -348,7 +351,7 @@ assert not runner.actions, runner.actions
         self.assertNotIn("transport", plan)
         self.assertEqual(plan["bind"], options["bind_address"])
         config = (state / generation / "nginx.conf").read_text()
-        self.assertIn("set_real_ip_from 192.0.2.20/32;", config)
+        self.assertIn("192.0.2.20/32 1;", config)
 
     def test_origin_keeps_local_bad_gateway_json(self):
         origin = edge.render_origin(
@@ -437,6 +440,87 @@ assert not runner.actions, runner.actions
         self.assertEqual(rejected.stdout, b"")
 
 
+class NativeBudgetTests(unittest.TestCase):
+    def cli(self, action, *arguments):
+        return subprocess.run(
+            [
+                sys.executable,
+                "-S",
+                "-B",
+                edge.ASSETS.parents[1] / "scripts/edge_tls.py",
+                action,
+                "--public-origin",
+                "https://public.example.test",
+                "--bind-address",
+                "192.0.2.10",
+                *arguments,
+            ],
+            capture_output=True,
+            check=False,
+            timeout=5,
+        )
+
+    def assert_budget_error(self, result):
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stdout, b"")
+        self.assertEqual(
+            result.stderr, b"edge_tls_connection_budget_invalid\n"
+        )
+
+    def test_native_policy_preserves_gateway_capacity_and_wait(self):
+        concurrency = int(
+            WEB_COMMAND[WEB_COMMAND.index("--limit-concurrency") + 1]
+        )
+        gateway = edge.ASSETS.parent / "config/web-nginx/website-server.conf"
+        read = re.search(r"proxy_read_timeout (\d+)s;", gateway.read_text())
+        self.assertEqual(edge.GATEWAY_CONNECTIONS, concurrency)
+        self.assertEqual(edge.GATEWAY_READ_SECONDS, int(read[1]))
+        for flag, value in (
+            ("--total-connections", str(concurrency - 1)),
+            ("--total-connections", "57"),
+            ("--total-connections", "invalid"),
+            ("--peer-connections", "48"),
+            ("--upstream-read-seconds", str(int(read[1]) - 1)),
+            ("--idle-seconds", "30"),
+        ):
+            with self.subTest(flag=flag, value=value):
+                self.assert_budget_error(
+                    self.cli("render-native", flag, value)
+                )
+
+    def test_native_activation_checks_generated_file_before_issuing_digest(
+        self,
+    ):
+        with tempfile.TemporaryDirectory() as directory:
+            options = ("--directory", directory)
+            path = Path(directory) / "nginx.conf"
+            config = self.cli("render-native")
+            self.assertEqual(config.returncode, 0, config.stderr)
+            self.assert_budget_error(self.cli("verify-native", *options))
+            path.touch(mode=0o600)
+            path.write_bytes(config.stdout)
+            result = self.cli("verify-native", *options)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(
+                result.stdout.decode().strip(), edge_tls._sha(config.stdout)
+            )
+            for directive in (
+                b"limit_conn native_peer 12;",
+                b"limit_conn native_total 48;",
+                b"client_header_timeout 5s;",
+                b"client_body_timeout 5s;",
+                b"keepalive_timeout 5s;",
+                b"large_client_header_buffers 2 8k;",
+                b"proxy_timeout 150s;",
+            ):
+                with self.subTest(directive=directive):
+                    self.assertIn(directive, config.stdout)
+                    path.write_bytes(config.stdout.replace(directive, b""))
+                    self.assert_budget_error(
+                        self.cli("verify-native", *options)
+                    )
+
+
 def seal_fixture_origin(state_root, materials, origin):
     write_fixture_materials(materials)
     generation = edge_tls.prepare(
@@ -504,6 +588,27 @@ class EdgeOriginTests(unittest.TestCase):
         state = self.root / edge_tls.STATE
         self.generation_dir = state / generation
         self.active = state / edge_tls.ACTIVE
+
+    def test_start_rejects_unbudgeted_origin_even_with_valid_seal(self):
+        files = {
+            name: (self.generation_dir / name).read_bytes()
+            for name in edge.FILES
+        }
+        original = files["nginx.conf"]
+        directive = b"limit_conn origin_total 48;"
+        self.assertIn(directive, original)
+        files["nginx.conf"] = original.replace(directive, b"")
+        plan = json.loads((self.generation_dir / "plan.json").read_bytes())
+        plan["files"]["nginx.conf"] = edge_tls._sha(files["nginx.conf"])
+        generation = edge_tls._sha(canonical_json(plan))
+        with edge_tls._locked(self.root) as fd:
+            edge_tls._publish_plan(fd, generation, plan, files)
+
+        with self.assertRaisesRegex(
+            ValueError, "^edge_tls_connection_budget_invalid$"
+        ):
+            edge_tls.start(self.root, generation, self.runner.docker)
+        self.assertEqual(self.runner.actions, [])
 
     def interrupt_create(self):
         self.active.unlink()
