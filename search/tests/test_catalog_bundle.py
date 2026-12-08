@@ -19,7 +19,12 @@ from unittest import mock
 
 from search.api.shared.catalog import catalog_languages
 from search.catalog.build import builder, cli, identity, policy, storage
-from search.catalog.bundle import CatalogBundle, file_years, title_coverage
+from search.catalog.bundle import (
+    DOCUMENTS_NAME,
+    CatalogBundle,
+    file_years,
+    title_coverage,
+)
 from search.catalog.errors import BundleError
 from search.planning import index_filters
 from search.planning.predicates import project
@@ -918,6 +923,33 @@ class CatalogBundleTests(unittest.TestCase):
             manifest["dataset_ids_sha256"],
             hashlib.sha256(expected_ids).hexdigest(),
         )
+
+    def test_bundle_rejects_same_size_artifact_rewrite_with_restored_mtime(
+        self,
+    ):
+        report = builder.build_bundle(
+            self.write_jsonl([_dataset()]), self.output
+        )
+        bundle = Path(report["bundle_path"])
+        path = bundle / DOCUMENTS_NAME
+        raw = bytearray(path.read_bytes())
+        path.chmod(0o600)
+        before = path.stat()
+        raw[len(raw) // 2] ^= 1
+        path.write_bytes(raw)
+        path.chmod(0o400)
+        os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
+        after = path.stat()
+        self.assertEqual(
+            (before.st_ino, before.st_size, before.st_mtime_ns),
+            (after.st_ino, after.st_size, after.st_mtime_ns),
+        )
+        with self.assertRaisesRegex(
+            BundleError, "sealed artifact digest differs from its manifest"
+        ):
+            CatalogBundle.load(
+                bundle, expected_manifest_sha256=report["manifest_sha256"]
+            )
 
     def test_build_cli_prints_only_a_bounded_summary(self):
         source = self.write_jsonl([_dataset()], "cli.jsonl")

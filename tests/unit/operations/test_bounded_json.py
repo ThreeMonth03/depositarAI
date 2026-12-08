@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import json
 import random
+import sys
 import time
 import unittest
-from unittest.mock import patch
 
 from search.operations.shared import bounded_json
 
@@ -51,15 +51,37 @@ def accepted(raw):
 
 
 class DecodedDepthTests(unittest.TestCase):
-    def test_vector_coordinates_do_not_need_iterator_calls(self):
-        # Count Python-visible iteration dispatches independently of CI load.
-        # The old walk made one next() call per coordinate.
+    def test_float_vector_avoids_python_loop_per_coordinate(self):
+        # Count interpreter work independently of machine load.
         vector = [0.25] * 768
-        with patch.object(bounded_json, "next", create=True, wraps=next) as (
-            next_item
-        ):
+        lines = []
+
+        def trace(frame, event, _):
+            if event == "line" and frame.f_globals is vars(bounded_json):
+                lines.append(frame.f_lineno)
+            return trace
+
+        previous = sys.gettrace()
+        sys.settrace(trace)
+        try:
             self.assertEqual(3, bounded_json.decoded_depth({"rows": [vector]}))
-        self.assertLess(next_item.call_count, len(vector))
+        finally:
+            sys.settrace(previous)
+        self.assertLess(len(lines), len(vector))
+
+    def test_wide_arrays_check_every_float_and_recurse_for_mixed_values(self):
+        for coordinate in (float("inf"), float("-inf"), float("nan")):
+            for prefix in ([0.25] * 767, [0.25] * 766 + [1]):
+                with self.subTest(coordinate=coordinate, mixed=1 in prefix):
+                    with self.assertRaises(bounded_json.BoundsError):
+                        bounded_json.decoded_depth(prefix + [coordinate])
+        nested = [0.25] * 767 + [{"coordinates": [0.25] * 768}]
+        self.assertEqual(3, bounded_json.decoded_depth(nested))
+        for _ in range(bounded_json.MAX_DEPTH - 2):
+            nested = [nested]
+        self.assertEqual(
+            bounded_json.MAX_DEPTH + 1, bounded_json.decoded_depth(nested)
+        )
 
     def test_full_walk_rejects_nonfinite_coordinates_and_caps_depth(self):
         self.assertEqual(2, bounded_json.decoded_depth({"vector": [0.25, 1]}))

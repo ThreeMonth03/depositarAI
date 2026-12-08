@@ -1474,6 +1474,53 @@ class CatalogQueryTests(unittest.TestCase):
         ):
             self.verify_authority()
 
+    def test_live_authority_rejects_a_same_size_index_rewrite(self):
+        self.prepare_authority()
+        index_file = self.root / "index.json"
+        original = private_io.canonical(self.client.projection.rows)
+        index_file.write_bytes(original)
+        before = index_file.stat()
+        changed = original.replace(b'"vector":[1.0', b'"vector":[2.0', 1)
+        self.assertNotEqual(original, changed)
+        self.assertEqual(len(original), len(changed))
+
+        def rewrite(_):
+            index_file.write_bytes(changed)
+            os.utime(index_file, ns=(before.st_atime_ns, before.st_mtime_ns))
+
+        project = self.client.projection.request
+
+        def request(method, path, payload=None, **kwargs):
+            if method == "POST" and path.endswith("/_search"):
+                self.client.projection.rows = json.loads(
+                    index_file.read_bytes()
+                )
+            return project(method, path, payload, **kwargs)
+
+        self.client.projection.request = request
+        self.client.after_access = rewrite
+        self.clock_trace = []
+        factory, _, _ = self.clocked_transport([0.0])
+        for expected in (
+            "permissions_or_projection_changed",
+            "vector_evidence_changed",
+        ):
+            with self.assertRaisesRegex(query.RuntimeError, expected):
+                query.verify_authority(
+                    self.context,
+                    observe_runtime=lambda _: (
+                        self.proof,
+                        self.containers,
+                        self.network,
+                    ),
+                    opensearch_factory=factory,
+                )
+        after = index_file.stat()
+        self.assertEqual(
+            (before.st_ino, before.st_size, before.st_mtime_ns),
+            (after.st_ino, after.st_size, after.st_mtime_ns),
+        )
+
     def test_live_authority_rechecks_credentials_after_query_probes(self):
         self.prepare_authority()
         self.client.after_access = lambda _: (
