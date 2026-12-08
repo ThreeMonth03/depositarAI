@@ -294,13 +294,20 @@ def period(value, unit):
 _PRECEDING_WEEK = re.compile(r"\s*前\s*[一1]\s*[週周]")
 
 
+def stated_day_offset(day, tail):
+    """Resolve a supported offset from one written calendar day."""
+    if day > 7 and _PRECEDING_WEEK.match(tail):
+        return day - 7, day - 1
+    return None
+
+
 def stated_calendar_offsets(query, context):
     """Resolve supported calendar wording around a stated day or clock."""
     days = list(stated_days(query))
     anchored = {
-        (day - 7, day - 1)
+        bounds
         for day, tail in days
-        if day > 7 and _PRECEDING_WEEK.match(tail)
+        if (bounds := stated_day_offset(day, tail)) is not None
     }
     if context is None:
         return anchored

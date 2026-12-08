@@ -855,7 +855,7 @@
     }
   },
   "synthetic-api/nonaffirmative_or_open_date_does_not_override_keep/2": {
-    "reason": "Keep coverage when the date is part of a negative request.",
+    "reason": "Ask how to apply an excluded year without retrieving over that year or keeping unrelated coverage.",
     "main": {
       "http": 200,
       "status": "ok",
@@ -864,9 +864,9 @@
     },
     "candidate": {
       "http": 200,
-      "status": "ok",
+      "status": "clarification_required",
       "state": {"topic": "水樣", "time": {"start": "2022", "end": "2023"}, "formats": null, "extensions": null, "unapplied_time": null},
-      "retrieval": [["水樣", {"time": {"start": "2022-01-01", "end": "2023-12-31"}}]]
+      "retrieval": []
     }
   },
   "synthetic-browser/format_parse_clarification_does_not_store_the_query/1": {
@@ -1088,6 +1088,121 @@
       "state": {"topic": "河川水質", "time": {"start": "2021", "end": "2021"}, "formats": {"mode": "any", "include": ["CSV"], "exclude": ["ZIP"]}, "extensions": null, "unapplied_time": null},
       "retrieval": [],
       "committed": {"topic": "河川水質", "time": {"start": "2021", "end": "2021"}, "formats": {"mode": "any", "include": ["CSV"], "exclude": ["ZIP"]}, "extensions": null, "unapplied_time": null}
+    }
+  },
+  "narratives/2": {
+    "reason": "Ask about two stated years before running an unfiltered search.",
+    "main_sha256": "d2cb23ebb43bf1f03c21455490240961848fbafc7eb139ba922b6b0e6ae11118",
+    "candidate": {
+      "http": 200,
+      "status": "clarification_required",
+      "state": {"topic": "", "time": null, "formats": null, "extensions": null, "unapplied_time": null},
+      "retrieval": []
+    }
+  },
+  "narratives/7": {
+    "reason": "Ask about the stated annual coverage independently of the requested formats.",
+    "main_sha256": "5657af09e4bfc2aa171e345d8aca8e05ccdf0bf0a6db252b03d16a31bd1dbe07",
+    "candidate": {
+      "http": 200,
+      "status": "clarification_required",
+      "state": {"topic": "", "time": null, "formats": null, "extensions": null, "unapplied_time": null},
+      "retrieval": []
+    }
+  },
+  "narratives/9": {
+    "reason": "Ask about the written date range instead of searching without it.",
+    "main_sha256": "9b8be2b770d423ae847ab26bceac1c61636cbdbfb2b862df0c6d99e9dd51a422",
+    "candidate": {
+      "http": 200,
+      "status": "clarification_required",
+      "state": {"topic": "", "time": null, "formats": null, "extensions": null, "unapplied_time": null},
+      "retrieval": []
+    }
+  },
+  "narratives/10": {
+    "reason": "Ask about the two written years independently of the requested fields.",
+    "main_sha256": "2909293b4024a63aabeb0538123fd8c2266b664ba16875c5c57040a11ba55432",
+    "candidate": {
+      "http": 200,
+      "status": "clarification_required",
+      "state": {"topic": "", "time": null, "formats": null, "extensions": null, "unapplied_time": null},
+      "retrieval": []
+    }
+  },
+  "narratives/13": {
+    "reason": "Ask which coverage to use for the written year alternatives.",
+    "main_sha256": "d1df3162110ca6de7d7a187448fb11435ae9fd008fae4c42cd3cbb4757440f40",
+    "candidate": {
+      "http": 200,
+      "status": "clarification_required",
+      "state": {"topic": "", "time": null, "formats": null, "extensions": null, "unapplied_time": null},
+      "retrieval": []
+    }
+  },
+  "narratives/17": {
+    "reason": "Ask about the stated nonadjacent years instead of ignoring them.",
+    "main_sha256": "d9eec5d055ac8e1f7fe7095657768b95708028e08e1470a0779dbc73f4751a4a",
+    "candidate": {
+      "http": 200,
+      "status": "clarification_required",
+      "state": {"topic": "", "time": null, "formats": null, "extensions": null, "unapplied_time": null},
+      "retrieval": []
+    }
+  },
+  "narratives/38": {
+    "reason": "Ask about both stated coverage and the excluded older period.",
+    "main_sha256": "74821bf282411248a20b6badfcec8ebff5def6cdc6dc6cfeea85e736b80593d4",
+    "candidate": {
+      "http": 200,
+      "status": "clarification_required",
+      "state": {"topic": "", "time": null, "formats": null, "extensions": null, "unapplied_time": null},
+      "retrieval": []
+    }
+  },
+  "synthetic-api/nonaffirmative_or_open_date_does_not_override_keep/1": {
+    "reason": "Ask how to apply an excluded year rather than keeping unrelated coverage and searching.",
+    "main": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "水樣", "time": {"start": "2022", "end": "2023"}, "formats": null, "extensions": null, "unapplied_time": null},
+      "retrieval": [["水樣", {"time": {"start": "2022-01-01", "end": "2023-12-31"}}]]
+    },
+    "candidate": {
+      "http": 200,
+      "status": "clarification_required",
+      "state": {"topic": "水樣", "time": {"start": "2022", "end": "2023"}, "formats": null, "extensions": null, "unapplied_time": null},
+      "retrieval": []
+    }
+  },
+  "synthetic-api/nonaffirmative_or_open_date_does_not_override_keep/3": {
+    "reason": "Ask for usable bounds when an open start is missing from the proposed coverage.",
+    "main": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "水樣", "time": {"start": "2022", "end": "2023"}, "formats": null, "extensions": null, "unapplied_time": null},
+      "retrieval": [["水樣", {"time": {"start": "2022-01-01", "end": "2023-12-31"}}]]
+    },
+    "candidate": {
+      "http": 200,
+      "status": "clarification_required",
+      "state": {"topic": "水樣", "time": {"start": "2022", "end": "2023"}, "formats": null, "extensions": null, "unapplied_time": null},
+      "retrieval": []
+    }
+  },
+  "synthetic-api/nonaffirmative_or_open_date_does_not_override_keep/4": {
+    "reason": "Ask about an open period that the proposed retained interval would omit.",
+    "main": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "水樣", "time": {"start": "2022", "end": "2023"}, "formats": null, "extensions": null, "unapplied_time": null},
+      "retrieval": [["水樣", {"time": {"start": "2022-01-01", "end": "2023-12-31"}}]]
+    },
+    "candidate": {
+      "http": 200,
+      "status": "clarification_required",
+      "state": {"topic": "水樣", "time": {"start": "2022", "end": "2023"}, "formats": null, "extensions": null, "unapplied_time": null},
+      "retrieval": []
     }
   }
 }

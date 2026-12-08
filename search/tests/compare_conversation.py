@@ -8,6 +8,7 @@ import argparse
 from collections import Counter
 from contextlib import contextmanager, redirect_stdout
 from copy import deepcopy
+from hashlib import sha256
 import io
 from inspect import signature
 import json
@@ -330,6 +331,14 @@ def _save_baseline(ref, directory):
             source.extractall(directory, filter="data")
 
 
+def _outcome_digest(outcome):
+    """Pin a historical outcome without publishing its query or topic."""
+    encoded = json.dumps(
+        outcome, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    ).encode("utf-8")
+    return sha256(encoded).hexdigest()
+
+
 def _matches_expected(earlier, later, expected):
     if any(
         row["status"] == "clarification_required" and row["retrieval"]
@@ -338,11 +347,12 @@ def _matches_expected(earlier, later, expected):
         return False
     if expected is None:
         return earlier == later
-    return (
-        earlier != later
-        and earlier == expected["main"]
-        and later == expected["candidate"]
+    main_matches = (
+        _outcome_digest(earlier) == expected["main_sha256"]
+        if "main_sha256" in expected
+        else earlier == expected["main"]
     )
+    return earlier != later and main_matches and later == expected["candidate"]
 
 
 def _check_results(before, after, expected):
@@ -357,8 +367,15 @@ def _check_results(before, after, expected):
         later = after[case]
         exception = expected.get(case)
         if not _matches_expected(earlier, later, exception):
-            print(f"{case} REGRESSION\n  main: {earlier}\n  head: {later}")
-            if exception:
+            if exception and "main_sha256" in exception:
+                print(
+                    f"{case} REGRESSION\n"
+                    f"  main digest: {_outcome_digest(earlier)}\n"
+                    f"  head digest: {_outcome_digest(later)}"
+                )
+            else:
+                print(f"{case} REGRESSION\n  main: {earlier}\n  head: {later}")
+            if exception is not None:
                 print(f"  expected: {exception}")
             passed = False
         elif exception:

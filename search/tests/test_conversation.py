@@ -14,7 +14,11 @@ import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
 from search.tests.asgi_client import ASGITestClient
-from search.tests.compare_conversation import _check_results, _expectations
+from search.tests.compare_conversation import (
+    _check_results,
+    _expectations,
+    _outcome_digest,
+)
 from search.tests.conversation_regressions import (
     cross_clause_period_regressions,
     grammar_regressions,
@@ -2205,10 +2209,16 @@ class ConversationHTTPTests(unittest.TestCase):
             "只查 2024 年後收集的樣本",
         ):
             with self.subTest(query=query):
+                self.backend.calls.clear()
                 value = self.send(
                     query=query, state={"topic": "水樣", "time": previous}
                 ).json()
+                self.assertEqual("clarification_required", value["status"])
                 self.assertEqual(previous, value["state"]["time"])
+                self.assertIn("2024", value["message"])
+                self.assertFalse(
+                    any(op == "retrieve" for op, *_ in self.backend.calls)
+                )
 
     def test_extension_replacement_uses_the_validator_vocabulary(self):
         self.use_model_output(
@@ -4426,7 +4436,9 @@ class ConversationHTTPTests(unittest.TestCase):
             value["notices"][:3],
         )
         self.assertIn("民國111年", value["notices"][3])
-        self.assertIn("未套用的條件：2022 年。", value["notices"][3])
+        self.assertEqual(
+            {"start": "2022", "end": "2022"}, value["state"]["time"]
+        )
         self.assertIn("未套用的條件：偏好測站資料。", value["notices"][3])
         value = self.send(
             query="隨便",
@@ -4657,6 +4669,7 @@ class ConversationHTTPTests(unittest.TestCase):
             "找 2020 年的水質資料，格式限 CSV；"
             "或者找 2023 年的空氣品質資料，格式限 PDF"
         )
+        cutoff = "找自元旦起的河川水質，資料涵蓋截至 2018 年底"
         union = include("CSV", "PDF")
         cases = (
             (
@@ -4679,12 +4692,12 @@ class ConversationHTTPTests(unittest.TestCase):
                 None,
             ),
             (
-                "找自元旦起的河川水質，資料涵蓋截至 2018 年底",
+                cutoff,
                 None,
                 "set",
                 ("2018-01-01", "2018-12-31"),
                 "keep",
-                ("2018-01-01", "2018-12-31"),
+                None,
             ),
             (
                 "找 2020 年的 CSV 檔或 PDF 檔水質資料",
@@ -4700,7 +4713,7 @@ class ConversationHTTPTests(unittest.TestCase):
                 self.backend.calls.clear()
                 state = (
                     previous
-                    if expected is None
+                    if expected is None and query != cutoff
                     else SearchState().model_dump()
                 )
                 self.backend.plan = {
@@ -4753,9 +4766,13 @@ class ConversationHTTPTests(unittest.TestCase):
             query="找 2020 年及民國 112 的河川水質，CSV 或 PDF 都可",
             pending="只要 JSON",
         ).json()
-        self.assertEqual("ok", value["status"])
-        self.assertIn("未套用的條件：2023 年、PDF。", value["notices"])
-        self.assertEqual("2020", value["state"]["time"]["start"])
+        self.assertEqual("clarification_required", value["status"])
+        self.assertIn("民國 112", value["message"])
+        self.assertNotIn("JSON", value["message"])
+        self.assertIsNone(value["state"]["time"])
+        self.assertFalse(
+            any(op == "retrieve" for op, *_ in self.backend.calls)
+        )
 
     def test_stated_civil_quarter_and_half_reach_retrieval(self):
         for query, start, end, last_day in (
@@ -5048,11 +5065,11 @@ class ConversationHTTPTests(unittest.TestCase):
         value = self.send(
             query="找 2020 年的 CSV 水質資料，或找 2020 年的 PDF 水質資料"
         ).json()
-        self.assertEqual("ok", value["status"])
-        self.assertEqual(format_state(["CSV"]), value["state"]["formats"])
-        self.assertEqual(
-            format_state(["CSV"]),
-            value["search"]["applied_conditions"]["formats"],
+        self.assertEqual("clarification_required", value["status"])
+        self.assertIn("2020 年", value["message"])
+        self.assertEqual(SearchState().model_dump(), value["state"])
+        self.assertFalse(
+            any(op == "retrieve" for op, *_ in self.backend.calls)
         )
 
     def test_undated_file_alternatives_match_main(self):
@@ -5318,16 +5335,14 @@ class ConversationHTTPTests(unittest.TestCase):
         value = response.json()
         self.assertEqual(
             (
-                "degraded",
-                "plan_unavailable",
-                MESSAGES["plan_unavailable"] + "未套用的條件：2020 年。",
+                "clarification_required",
+                "ambiguous_time",
                 [],
                 None,
             ),
             (
                 value["status"],
                 value["reason"],
-                value["message"],
                 value["notices"],
                 value["plan"],
             ),
@@ -5335,16 +5350,11 @@ class ConversationHTTPTests(unittest.TestCase):
         self.assertEqual(
             SearchState.model_validate(state).model_dump(), value["state"]
         )
-        self.assertIsNone(value["search"]["applied_conditions"])
-        self.assertIsNone(value["search"]["relevant_count"])
+        self.assertIn("2020 年", value["message"])
+        self.assertIsNone(value["search"])
         self.assertEqual(
-            ["scope", "conversation_plan", "conversation_plan", "retrieve"],
+            ["scope", "conversation_plan", "conversation_plan"],
             [c[0] for c in self.backend.calls],
-        )
-        retrieve = self.backend.calls[-1][1]
-        self.assertEqual(
-            (normalize_query(query), {}),
-            (retrieve["query"], retrieve["conditions"]),
         )
 
     def test_retry_and_plain_search_fit_the_turn_deadline(self):
@@ -5475,6 +5485,133 @@ class ConversationHTTPTests(unittest.TestCase):
         self.assertEqual(self.backend.calls[0][1]["query"], query)
 
 
+class CalendarCommitTests(unittest.TestCase):
+    def setUp(self):
+        self.http = ConversationHTTPFixture(self)
+        self.previous = SearchState(
+            topic="砂洲分布", time={"start": "1880", "end": "2025"}
+        ).model_dump()
+
+    def turn(self, query, **plan):
+        self.http.backend.calls.clear()
+        self.http.backend.plan = {**PLAN, "topic": "砂洲分布", **plan}
+        response = self.http.turn(query=query, state=self.previous)
+        self.assertEqual(200, response.status_code, response.text)
+        retrieval = [
+            payload["conditions"].get("time")
+            for op, payload, _ in self.http.backend.calls
+            if op == "retrieve"
+        ]
+        return response.json(), retrieval
+
+    def assert_calendar_question(self, value, retrieval, *dates):
+        self.assertEqual("clarification_required", value["status"], value)
+        self.assertEqual(self.previous, value["state"])
+        self.assertIsNone(value["search"])
+        self.assertEqual([], retrieval)
+        for literal in dates:
+            self.assertIn(literal, value["message"])
+
+    def test_cross_clause_period_scope_does_not_commit_a_year(self):
+        for query, literal, year in (
+            ("2021 年的潮間帶鹽度，請不要只查那一年", "2021 年", "2021"),
+            ("先別限制在那一年！2023 年礫石灘地形", "2023 年", "2023"),
+            ("昭和 50 年的海岸風場。不要只看這一年", "昭和 50 年", "1975"),
+            ("令和 3 年林道沉積;那年並不是唯一的年份", "令和 3 年", "2021"),
+            ("平成 8 年的魚塭分布。範圍不限", "平成 8 年", "1996"),
+            ("請納入更晚的年度：明治 22 年的灌溉渠道", "明治 22 年", "1889"),
+            ("河口水溫 2020 年（不要只看那一年）", "2020 年", "2020"),
+            ("這一年並非唯一的年份。找 2021 年的堤防斷面", "2021 年", "2021"),
+        ):
+            with self.subTest(query=query):
+                bounds = {"start": f"{year}-01-01", "end": f"{year}-12-31"}
+                result = self.turn(query, time_op="set", time=bounds)
+                self.assert_calendar_question(*result, literal)
+
+    def test_availability_questions_retrieve_the_written_era_date(self):
+        for query, value, first, last in (
+            ("令和 3 年的沼澤植群，查得到嗎？", "2021", "01-01", "12-31"),
+            ("石階分布：平成 12 年，有找得到的嗎?", "2000", "01-01", "12-31"),
+            ("找得到嗎？昭和 42 年的海灣底泥", "1967", "01-01", "12-31"),
+            ("大正 11 年的水門位置；能找到嗎？", "1922", "01-01", "12-31"),
+            ("港堤剖面,查得到明治 39 年的嗎？", "1906", "01-01", "12-31"),
+            ("明治 40 年的礁岩誌。可以找到資料嗎？", "1907", "01-01", "12-31"),
+            ("找不到嗎？昭和 47 年 2 月的河階圖", "1972-02", "02-01", "02-29"),
+            (
+                "河川鹽度（平成 9 年 6 月 12 日），找得到嗎？",
+                "1997-06-12",
+                "06-12",
+                "06-12",
+            ),
+        ):
+            with self.subTest(query=query):
+                reply, retrieval = self.turn(query)
+                self.assertEqual("ok", reply["status"], reply)
+                self.assertEqual(
+                    {"start": value, "end": value}, reply["state"]["time"]
+                )
+                year = value[:4]
+                self.assertEqual(
+                    [{"start": f"{year}-{first}", "end": f"{year}-{last}"}],
+                    retrieval,
+                )
+
+    def test_commit_rejects_a_bypassed_literal_date_check(self):
+        for query, proposed, expected in (
+            ("找民國 113 年 2 月的砂洲分布", "2024", ("民國 113 年 2 月",)),
+            (
+                "找西元 2020 年、令和 4 年的砂洲分布",
+                "2020",
+                ("西元 2020 年", "令和 4 年"),
+            ),
+            (
+                "找 2024 年 2 月到 5 月的砂洲分布",
+                "2024-02",
+                ("2024 年 2 月", "5 月"),
+            ),
+        ):
+            with (
+                self.subTest(query=query),
+                patch(
+                    "search.api.conversation.engine._check_time",
+                    side_effect=lambda plan, *_: (plan, []),
+                ),
+            ):
+                bounds = {"start": proposed, "end": proposed}
+                result = self.turn(query, time_op="set", time=bounds)
+                self.assert_calendar_question(*result, *expected)
+
+    def test_commit_rejects_a_bypassed_scope_check_even_when_retained(self):
+        year = {"start": "2022-01-01", "end": "2022-12-31"}
+        self.previous["time"] = year
+        with patch(
+            "search.api.conversation.engine._check_time",
+            side_effect=lambda plan, *_: (plan, []),
+        ):
+            result = self.turn(
+                "2022 年的砂洲分布。該年並不是唯一的年度",
+                action="refine",
+                topic=None,
+            )
+        self.assert_calendar_question(*result, "2022 年")
+
+    def test_file_noun_grounds_only_the_written_replacement_after_clear(self):
+        self.previous["formats"] = format_state(["CSV"])
+        query = "取消格式限制；改查潮溝水位，只收 PDF 的檔案"
+        reply, retrieval = self.turn(
+            query, topic="潮溝水位", formats=include("PDF")
+        )
+        self.assertEqual("ok", reply["status"], reply)
+        self.assertEqual([None], retrieval)
+        expected = format_state(["PDF"])
+        self.assertEqual(expected, reply["state"]["formats"])
+        self.assertEqual(
+            expected, reply["search"]["applied_conditions"]["formats"]
+        )
+        result = self.turn(query, topic="潮溝水位", formats=include("JSON"))
+        self.assert_calendar_question(*result)
+
+
 class ConversationReplayTests(unittest.TestCase):
     def setUp(self):
         self.case = (
@@ -5522,6 +5659,13 @@ class ConversationReplayTests(unittest.TestCase):
 
     def test_rejects_retrieval_during_clarification(self):
         self.before["retrieval"] = deepcopy(self.after["retrieval"])
+        self.assert_replay(False)
+
+    def test_historical_digest_checks_the_entire_baseline_outcome(self):
+        expected = self.expected[self.case]
+        expected["main_sha256"] = _outcome_digest(expected.pop("main"))
+        self.assert_replay(True)
+        self.before["http"] = 503
         self.assert_replay(False)
 
 

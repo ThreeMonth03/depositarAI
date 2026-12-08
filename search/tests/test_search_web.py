@@ -1492,8 +1492,8 @@ class WebHTTPTests(unittest.TestCase):
         full_range = ("2022-01-01", "2023-12-31")
         start, end = "2022 年 1 月 1 日", "2023 年 12 月 31 日"
 
-        # Main's behavior with the fixed BFF clock, plus fiscal-year handling.
-        # Tuples are inclusive retrieval dates. A reason expects no retrieval.
+        # Tuples are inclusive retrieval dates with the fixed BFF clock.
+        # A reason expects unchanged committed state and no retrieval.
         cases = (
             (
                 "2023 年 3 月到 5 月",
@@ -1509,7 +1509,7 @@ class WebHTTPTests(unittest.TestCase):
             (
                 "2020、2021 年",
                 interval("2020", "2021"),
-                ("2021-01-01", "2021-12-31"),
+                "ambiguous_time",
             ),
             (
                 "第一季",
@@ -1621,7 +1621,7 @@ class WebHTTPTests(unittest.TestCase):
             (
                 "找 2024 年 8 月 1 日前一週和上週的河川水質資料",
                 relative("上週", unit="week"),
-                previous_week,
+                "ambiguous_time",
             ),
             (
                 "找前一週和 2024-08-01 前一週的河川水質資料",
@@ -1631,22 +1631,22 @@ class WebHTTPTests(unittest.TestCase):
             (
                 "找 2024-08-01 前一週和民國 113 年 9 月 1 日前一週的河川水質",
                 interval(*anchored_week),
-                anchored_week,
+                "ambiguous_time",
             ),
             (
                 "找 2022 年到 2023 年和 2025 年的河川水質資料",
                 interval("2025", "2025"),
-                ("2025-01-01", "2025-12-31"),
+                "ambiguous_time",
             ),
             (
                 f"找 {start}起，至 {end}止，以及 2025 年的河川水質資料",
                 interval("2025", "2025"),
-                ("2025-01-01", "2025-12-31"),
+                "ambiguous_time",
             ),
             (
                 "找 2022 年、2023 年的河川水質資料",
                 interval("2023", "2023"),
-                ("2023-01-01", "2023-12-31"),
+                "ambiguous_time",
             ),
             (
                 f"從 {start}開始，到 {end}為止",

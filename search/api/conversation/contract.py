@@ -452,10 +452,10 @@ _MULTIPLE_FORMATS = f"{{1,{_MAX_FORMAT_CANDIDATES - 1}}}"
 _FORMAT_LIST = rf"{_FORMAT_ITEM}(?:{_FORMAT_AND}{_FORMAT_ITEM}){_MORE_FORMATS}"
 _FORMAT_CHOICE = rf"\s*+(?:{_OR.pattern})\s*+"
 _WRITTEN_FORMAT_INCLUDE = re.compile(
-    r"(?:(?:[檔档]案)?格式\s*+:\s*+|(?:只要|要有|包含|包括)\s*+)"
+    r"(?:(?:[檔档]案)?格式\s*+:\s*+|(?:只要|只收|要有|包含|包括)\s*+)"
     rf"(?:(?P<all>{_FORMAT_LIST})\s*+都要"
     rf"|{_FORMAT_ITEM}(?:{_FORMAT_CHOICE}{_FORMAT_ITEM}){_MULTIPLE_FORMATS}"
-    rf"|{_FORMAT_LIST})"
+    rf"|{_FORMAT_LIST})(?:\s*+的\s*+[檔档]案?)?"
     rf"|(?:{_FORMAT_WORD.pattern})\s*+[檔档]案?",
     re.IGNORECASE,
 )

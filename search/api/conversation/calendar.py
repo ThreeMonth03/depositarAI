@@ -80,17 +80,29 @@ _RANGE_LINK = re.compile(r"\s*(?:起\s*)?(?:到|至|~|〜|—|–|-)\s*")
 _SHARED_ERA_LINK = re.compile(
     rf"{_RANGE_LINK.pattern}|\s*(?:、|以及|及|和|與|与|或)\s*"
 )
-_COMPLEX_TIME_MARKERS = (
-    r"以前|以後|以后|之前|之後|之后|截至|截止[於于]|最近|近期|過去|过去|未來|未来|"
-    r"起|至|到|從|从|不|排除|取消|移除|清除|去掉|以外|前|後|后|"
-    r"半年|初|底|末|春|夏|秋|冬|更新|發布|发布|上架|建立|出版|學年|学年|"
-    r"[~～—]|\b(?:before|after|since|until|from|between|except|not|last|past|next)\b"
+_EXACT_ERA_QUALIFIERS = (
+    r"最近|近期|過去|过去|未來|未来|"
+    r"更新|發布|发布|上架|建立|出版|學年|学年|"
+    r"\b(?:last|past|next)\b"
 )
-_COMPLEX_TIME = re.compile(rf"{_COMPLEX_TIME_MARKERS}|季", re.IGNORECASE)
-_ERA_COMPLEX_TIME = re.compile(_COMPLEX_TIME_MARKERS, re.IGNORECASE)
+_COMPLEX_TIME_QUALIFIERS = (
+    rf"{_EXACT_ERA_QUALIFIERS}|半年|初|底|末|春|夏|秋|冬|季"
+)
+_COMPLEX_TIME = re.compile(
+    rf"{_COMPLEX_TIME_QUALIFIERS}|"
+    r"以前|以後|以后|之前|之後|之后|截至|截止[於于]|"
+    r"起|至|到|從|从|不|排除|取消|移除|清除|去掉|以外|前|後|后|"
+    r"[~～—]|\b(?:before|after|since|until|from|between|except|not)\b",
+    re.IGNORECASE,
+)
+_EXACT_TIME_QUALIFIERS = re.compile(_COMPLEX_TIME_QUALIFIERS, re.I)
+_ERA_QUALIFIERS = re.compile(_EXACT_ERA_QUALIFIERS, re.I)
 _DATE_PREFIX = re.compile(
-    r"(?:起|至|(?<![縮缩改換换])到|從|从|自|始[於于]|"
-    r"(?:最早|最[晚遲迟]|起算(?:年|日)?)\s*(?:是|[為为]|在)?|"
+    r"(?:起|至|(?<![得不縮缩改換换])到|從|从|自|始[於于]|截至|截止[於于]|"
+    r"排除|取消|移除|清除|去掉|以外|"
+    r"\b(?:before|after|since|until|from|between|except|not)|"
+    r"(?:最早|最[晚遲迟]|起算(?:年|日)?|起[點点])\s*(?:是|[為为]|在|:)?|"
+    r"不(?:受)?限(?:制|定)?\s*[於于在]?|"
     r"(?:不[要必用須须需]|[別别]|毋[須须]|无需)\s*"
     r"(?:再\s*)?(?:只|[僅仅])?\s*(?:限(?:制|定)?|局限)\s*(?:在|[於于])?|"
     r"(?:不(?:要|想|用|必)?|[別别])\s*(?:再|只)?\s*"
@@ -99,28 +111,37 @@ _DATE_PREFIX = re.compile(
 _DATE_SUFFIX = re.compile(
     rf"\s*(?:{_NUMBER}\s*[月日]|[-/～~—–]|"
     rf"(?:的\s*)?[前後后]\s*{_NUMBER}\s*(?:個|个)?\s*[年月日週周天]|"
-    r"以[來来內内]|"
-    r"(?:或(?:者)?|及|以及|和)\s*(?:再\s*)?(?:更[早晚遲迟]|往[前後后])|"
+    r"(?:以|之)[前後后来來內内]|以外|"
+    r"(?:或(?:者)?|及|以及|和)\s*(?:(?:再|其)\s*)?"
+    r"(?:更[早晚遲迟]|往[前後后]|[前後后]|更(?=\s|$))|"
     r"(?:[並并]?(?:非|不是)|不[必用須须需]|毋[須须]|无需)\s*(?:是\s*)?唯一|"
-    r"起|[前後后]|到(?=\s*(?:[0-9]|今|[現现]在|目前))|"
+    r"起|[前後后]|[再另]?\s*到(?=\s*(?:[0-9]|今|[現现]在|目前|更))|"
+    r"再\s*往[前後后]|"
     r"至(?:今|少|(?=的|\W|$))|"
-    r"[初底末春夏秋冬季](?=的|\W|$)|[上下]?半年|季度)"
+    r"[初底末春夏秋冬季](?=的|\W|$)|[上下]?半年|季度|"
+    r"\b(?:before|after|onwards?|or (?:earlier|later))\b)",
+    re.IGNORECASE,
 )
 _PERIOD_REFERENCE = (
     rf"(?:(?:[這这那該该此])\s*(?:(?:一|1)\s*(?:[個个]\s*)?)?|"
     rf"(?:[單单]\s*)?{_NUMBER}\s*)"
     r"(?:年(?:份|度)?|月|日|天|[週周]|季)"
 )
-# An independent clause can revise the scope of the date anywhere in the turn.
+_SCOPE_GAP = r"[\s,.;。!?:、()]*"
+# Scope wording can refer to a period from elsewhere in the turn.
 _NONEXCLUSIVE_PERIOD = re.compile(
-    r"(?:(?:[並并]?(?:非|不是)|[別别]|不[必用須须需]|毋[須须]|无需)"
-    r"\s*(?:再\s*)?(?:只|[僅仅]|光)|不(?:只|[僅仅]|光|[單单])|不限)"
-    r"\s*(?:(?:限(?:制|定)?|局限)(?:\s*[於于在])?|[於于在]|"
-    r"有|要|查(?:找|[詢询]|看)?|找|看|[納纳]入)?\s*"
-    rf"{_PERIOD_REFERENCE}"
+    r"(?:(?:[並并]?(?:非|不是)|[別别]|不[要必用須须需]|毋[須须]|无需)"
+    r"\s*(?:再\s*)?(?:只|[僅仅]|光)?|不(?:只|[僅仅]|光|[單单])|不(?:受)?限)"
+    rf"{_SCOPE_GAP}(?:(?:限(?:制|定)?|局限)(?:\s*[於于在])?|[於于在]|"
+    rf"有|要|用|查(?:找|[詢询]|看)?|找|看|[納纳]入)?{_SCOPE_GAP}"
+    rf"(?:{_PERIOD_REFERENCE})"
+    rf"|{_PERIOD_REFERENCE}{_SCOPE_GAP}"
+    r"(?:[並并]?(?:非|不是)|不[要必用須须需]|毋[須须]|无需)"
+    r"\s*(?:是\s*)?唯一"
+    r"|(?:[時时][間间]|日期|年份|年度|期[間间]|[範范][圍围])\s*不限"
     r"|(?:只|[僅仅])(?:是|算)\s*其中(?:的)?\s*一\s*(?:[個个]\s*)?年"
     r"|(?:(?:亦|也|都)?(?:可以?|能)|或(?:者)?(?:是)?)\s*(?:再\s*)?更[早晚遲迟]"
-    r"|更[早晚遲迟]的?(?:年份|日期|[時时][間间])"
+    r"|更[早晚遲迟]的?(?:年份|年度|日期|[時时][間间])"
     r"|(?:其他|其[餘余])(?:年份|日期|[時时]段)"
     r"|\b(?:not (?:only|just|limited to) (?:the year |that year|\d{4})"
     r"|earlier or later)\b",
@@ -128,6 +149,11 @@ _NONEXCLUSIVE_PERIOD = re.compile(
 )
 _UNRESOLVED_ONE_YEAR = re.compile(
     r"(?:[這这那該该此單单]|其中(?:的)?)\s*(?:一|1)\s*(?:[個个]\s*)?年"
+)
+_DETACHED_DATE_SCOPE = re.compile(
+    r"(?:^|[,.;。!?:、()])\s*(?:也|都|另外)?\s*"
+    r"(?:以前|之前|以[後后]|之[後后]|不限|不只|或\s*更[早晚遲迟]?)"
+    r"\s*(?:也|都)?\s*(?:要|算|可以|可|納入|纳入)?\s*(?=[,.;。!?:、()]|$)"
 )
 _CUTOFF_CLAUSE = re.compile(
     r"(?:^|[,;。!?])\s*(?:資料涵蓋|资料涵盖)?\s*(?:截至|截止[至於于])\s*"
@@ -245,7 +271,6 @@ class CalendarText:
     exact_context: tuple[str, str] | None = None
     literal: bool = False
     lunar_date: bool = False
-    nonexclusive_dates: tuple[str, ...] = ()
 
 
 class InvalidEraDate(ValueError):
@@ -757,6 +782,45 @@ def stated_civil_periods(query):
     return periods
 
 
+def stated_date_literals(query):
+    """Return the written civil dates with their individual ordinal bounds."""
+    years = {
+        match.span(): (match, year)
+        for match, year in stated_years(query)
+        if _written_date(query, match)
+    }
+    inferred, _ = _resolve_short_years(query)
+    for span, era in inferred.items():
+        match = _DATE.fullmatch(query, *span)
+        try:
+            years[span] = match, _gregorian_year(number(match["year"]), era)
+        except ValueError:
+            continue
+    for _, (match, year) in sorted(years.items()):
+        try:
+            yield match, _civil_period(query, match, year)
+        except ValueError:
+            continue
+        if (match["month"] or "-" in (match["iso"] or "")) and (
+            end := _SHARED_YEAR_MONTH.match(query, match.end())
+        ):
+            try:
+                yield end, date_bounds(_civil_value(end, year))[:2]
+            except ValueError:
+                continue
+
+
+def _written_date(query, match):
+    if match["year"] or _dated_iso(match) or match.start() == 0:
+        return True
+    # A bare number glued to a topic can be part of its name.
+    return (
+        not query[match.start() - 1].isalnum()
+        or query[match.end() :].startswith("的")
+        or _adjacent_date_modifier(query, match)
+    )
+
+
 def _range_pairs(query):
     """Yield consecutive date matches joined only by a range connector."""
     return _linked_date_pairs(query, _RANGE_LINK)
@@ -898,24 +962,42 @@ def ordered_range(query):
     return revised, (start, end)
 
 
+def _adjacent_date_modifier(query, match):
+    prefix = query[: match.start()].rstrip(" ,;。!?、:()「」『』")
+    prefix = _BEFORE_DATE_EDIT.sub("", prefix).strip()
+    suffix = query[match.end() :].lstrip(" ,;。!?、:()「」『』")
+    return (
+        _DATE_PREFIX.search(prefix)
+        or _DATE_SUFFIX.match(suffix)
+        or _YEAR_PART.match(suffix)
+        or _SHARED_YEAR_MONTH.match(suffix)
+        or _start_word(query, match)
+    )
+
+
+def modified_date_scope(query, matches):
+    """Recognize temporal modifiers next to a date or in a scope clause."""
+    return bool(
+        _NONEXCLUSIVE_PERIOD.search(query)
+        or _DETACHED_DATE_SCOPE.search(query)
+        or next(_range_pairs(query), None) is not None
+        or any(_adjacent_date_modifier(query, match) for match in matches)
+    )
+
+
 def _exact_date_context(query, source, matches):
     if len(matches) != 1:
         return None
     match = matches[0]
-    prefix = _BEFORE_DATE_EDIT.sub("", query[: match.start()]).strip()
+    prefix = query[: match.start()]
     suffix = query[match.end() :]
-    # The legacy qualifier test takes precedence over exact-date correction.
-    # Japanese eras also use the adjacent quarter/season checks below.
-    complex_time = (
-        _ERA_COMPLEX_TIME if match["era"] in _JAPANESE_ERAS else _COMPLEX_TIME
+    qualifiers = (
+        _ERA_QUALIFIERS
+        if match["era"] in _JAPANESE_ERAS
+        else _EXACT_TIME_QUALIFIERS
     )
-    if (
-        complex_time.search(prefix + " " + suffix)
-        or _DATE_PREFIX.search(prefix)
-        or _DATE_SUFFIX.match(suffix)
-        or _YEAR_PART.match(suffix)
-        # A bare first year (2020-2025年) can be part of a range.
-        or next(_range_pairs(query), None) is not None
+    if qualifiers.search(prefix + " " + suffix) or modified_date_scope(
+        query, matches
     ):
         return None
     return source[: match.start()].strip(), source[match.end() :].strip(
@@ -924,25 +1006,22 @@ def _exact_date_context(query, source, matches):
 
 
 def _civil_calendar(query, unquoted, normalized, dates, matches, notices):
-    modifiers = tuple(_NONEXCLUSIVE_PERIOD.finditer(unquoted))
     if len(matches) == 1 and any(
-        _UNRESOLVED_ONE_YEAR.search(modifier[0]) for modifier in modifiers
+        _UNRESOLVED_ONE_YEAR.search(modifier[0])
+        for modifier in _NONEXCLUSIVE_PERIOD.finditer(unquoted)
     ):
         return CalendarText(
             query,
             "ambiguous_time",
-            "要查哪一段期間？請提供起訖年份。",
+            f"「{matches[0][0]}」應涵蓋哪一段期間？請提供起訖年份。",
         )
-    context = (
-        None if modifiers else _exact_date_context(unquoted, query, matches)
-    )
+    context = _exact_date_context(unquoted, query, matches)
     return CalendarText(
         normalized,
         notices=tuple(notices[:4]),
         exact=dates[0] if context is not None else None,
         exact_context=context,
         literal=len(matches) == 1 and matches[0].span() == (0, len(unquoted)),
-        nonexclusive_dates=tuple(dates) if modifiers else (),
     )
 
 

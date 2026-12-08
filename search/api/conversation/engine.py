@@ -6,6 +6,7 @@ import asyncio
 from collections import OrderedDict
 from contextlib import AsyncExitStack
 from dataclasses import dataclass, field
+from datetime import date
 import logging
 import re
 import time
@@ -30,10 +31,12 @@ from .calendar import (
     half_year_reply,
     invalid_era_literal,
     literal_interval,
+    modified_date_scope,
     ordered_range,
     range_text,
     reversed_range_message,
     stated_civil_periods,
+    stated_date_literals,
     stated_month_ranges,
     stated_years,
     time_wording,
@@ -45,6 +48,7 @@ from .time import (
     relative_literals,
     resolve_relative,
     stated_calendar_offsets,
+    stated_day_offset,
     time_only,
 )
 from .translation import checked_forms, needs_translation
@@ -827,8 +831,6 @@ def _civil_interval(request, plan, calendar, relative_cues):
         return _intersect_lower_bound(start, previous)
     end = coverage_cutoff(calendar)
     if end is None:
-        if _collapses_nonexclusive_period(calendar, plan.time, previous):
-            raise ValueError("nonexclusive wording cannot set a single period")
         return None
     start = coverage_start(
         calendar,
@@ -837,23 +839,6 @@ def _civil_interval(request, plan, calendar, relative_cues):
         end,
     )
     return Interval(start=start, end=end)
-
-
-def _collapses_nonexclusive_period(calendar, planned, previous):
-    if not (
-        calendar.nonexclusive_dates
-        and planned
-        and planned.start
-        and planned.end
-    ):
-        return False
-    if planned == previous:
-        return False
-    bounds = date_bounds(planned.start)[0], date_bounds(planned.end)[1]
-    return any(
-        bounds == date_bounds(value)[:2]
-        for value in calendar.nonexclusive_dates
-    )
 
 
 def _calendar_plan(
@@ -1326,7 +1311,7 @@ def _year_span(interval):
     )
 
 
-def _applied_state(plan, request, response):
+def _applied_state(plan, request, response, calendar=None):
     if isinstance(request, ChoiceTurn):
         if (plan.topic or request.state.topic) != request.choice.topic:
             return _choice_question(response)
@@ -1341,7 +1326,80 @@ def _applied_state(plan, request, response):
         )
     if isinstance(request, ChoiceTurn) and not _matches_choice(request, state):
         return _choice_question(response)
+    if calendar is not None and (
+        question := _date_commit_question(request, state, calendar)
+    ):
+        return response(
+            "clarification_required", question, reason="ambiguous_time"
+        )
     return state
+
+
+def _single_closed_year(time, low, high):
+    if not (time and time.start and time.end):
+        return False
+    return (low, high) == date_bounds(time.start[:4])[:2]
+
+
+def _literal_dates_covered(dates, low, high, modified, request, text):
+    if not dates:
+        return True
+    half = _pending_half_year(request)
+    if half and (low, high) == (
+        date_bounds(half[0])[0],
+        date_bounds(half[1])[1],
+    ):
+        return True
+    periods = {
+        stated_day_offset(start, text[match.end() :]) or (start, end)
+        if start == end
+        else (start, end)
+        for match, (start, end) in dates
+    }
+    if not modified and len(periods) == 1:
+        ((start, end),) = periods
+        if start != low and end != high:
+            return False
+    return all(low <= start <= end <= high for start, end in periods)
+
+
+def _date_commit_question(request, state, calendar):
+    """Check literal coverage against the actual candidate retrieval bounds."""
+    if state.time is None and (
+        cues.before_final_time_clear(request.query) is not None
+    ):
+        return None
+    if calendar.lunar_date and state.unapplied_time:
+        return None
+    text = without_titles(request.query)
+    dates = tuple(stated_date_literals(text))
+    modified = modified_date_scope(text, [match for match, _ in dates])
+    time = state.time
+    low = date_bounds(time.start)[0] if time and time.start else 1
+    high = (
+        date_bounds(time.end)[1] if time and time.end else date.max.toordinal()
+    )
+    named = "、".join(dict.fromkeys(match[0] for match, _ in dates))
+    if (
+        dates
+        and not _satisfied_lower_bound(state, calendar, request.query)
+        and (
+            not time
+            or not _literal_dates_covered(
+                dates,
+                low,
+                high,
+                modified or relative_literals(text),
+                request,
+                text,
+            )
+        )
+    ):
+        return f"「{named}」應如何納入搜尋期間？請確認日期或提供起訖。"
+    if modified and _single_closed_year(time, low, high):
+        named = named or f"{time.start[:4]} 年"
+        return f"「{named}」應涵蓋哪一段期間？請提供起訖年份。"
+    return None
 
 
 def _choice_question(response):
@@ -1709,9 +1767,13 @@ def _plain_question(request):
         return MESSAGES["condition_alternatives"], "unsupported_condition"
     if message := _compound_addition_question(request):
         return message, "unsupported_condition"
+    calendar = calendar_text(request.query)
+    if calendar.reason:
+        return calendar.message, calendar.reason
+    if message := _date_commit_question(request, SearchState(), calendar):
+        return message, "ambiguous_time"
     if fiscal_year_requires_range(request.query):
-        calendar = calendar_text(request.query)
-        if not (calendar.reason or calendar.lunar_date):
+        if not calendar.lunar_date:
             return MESSAGES["ambiguous_time"], "ambiguous_time"
     return None
 
@@ -1959,7 +2021,7 @@ class ConversationEngine:
                         return planned
                     plan, english, calendar, cue_notices = planned
                     stage = "state_application"
-                    state = _applied_state(plan, request, response)
+                    state = _applied_state(plan, request, response, calendar)
                     if isinstance(state, TurnResponse):
                         return state
                     applied = plan
