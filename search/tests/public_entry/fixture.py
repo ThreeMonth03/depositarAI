@@ -245,8 +245,9 @@ def _redeem_challenge(jar, fetch, query):
     ) as response:
         response.read(128 * 1024)
         status = response.status
+        request_id = response.headers.get("X-Request-ID")
     jar.save(ignore_discard=True, ignore_expires=True)
-    print(json.dumps({"status": status}))
+    print(json.dumps({"status": status, "request_id": request_id}))
 
 
 def _probe_request(action, account, payload, headers, data, method):

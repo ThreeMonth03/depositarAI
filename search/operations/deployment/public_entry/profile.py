@@ -970,7 +970,7 @@ APISIX_GENERATION_REQUEST = (
     "printf 'GET / HTTP/1.0\\r\\n\\r\\n' >&3; cat <&3"
 )
 
-APISIX_AUDIT_HTTP = """
+APISIX_AUDIT_HTTP = r"""
 lua_shared_dict depositar_audit_keys 32k;
 map $depositar_audit_id $audit_id {
     default $depositar_audit_id;
@@ -978,7 +978,6 @@ map $depositar_audit_id $audit_id {
 }
 map "$depositar_audit_event:$status" $audit_event {
     default $depositar_audit_event;
-    ":429" rate_limit;
     ~^:4 deny;
     ~^:5 unavailable;
     ~^: request;
@@ -990,15 +989,31 @@ map $uri $audit_route {
     /api/session session;
     /api/access session;
     /healthz health;
-    ~^/(?:$|assets/|favicon\\.ico$|robots\\.txt$) static;
+    ~^/(?:$|assets/|favicon\.ico$|robots\.txt$) static;
 }
 map $upstream_status $audit_tls_rejection {
     "" 1;
     default 0;
 }
+map $status $audit_status {
+    default null;
+    ~^[1-9][0-9][0-9]$ $status;
+}
+map $request_time $audit_duration_ms {
+    default 0;
+    ~^([1-9][0-9]*)\.([0-9]+)$ $1$2;
+    ~^0\.0*([1-9][0-9]*)$ $1;
+}
+map "$audit_id:$upstream_http_x_request_id" $audit_upstream_id {
+    default "";
+    "~^([0-9a-f]{32}):\1$" "";
+    "~^[0-9a-f]{32}:([0-9a-f]{32})$" $1;
+}
 log_format depositar_abuse escape=json
     '{"event":"$audit_event","request_id":"$audit_id",'
-    '"route":"$audit_route","source":"$depositar_audit_source"}';
+    '"route":"$audit_route","source":"$depositar_audit_source",'
+    '"status":$audit_status,"duration_ms":$audit_duration_ms,'
+    '"upstream_request_id":"$audit_upstream_id"}';
 """
 APISIX_AUDIT_SERVER = """
 set $depositar_audit_id "";

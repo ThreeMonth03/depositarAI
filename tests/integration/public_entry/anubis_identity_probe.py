@@ -13,7 +13,7 @@ import socket
 import ssl
 import sys
 import time
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import parse_qsl, urlencode, urlsplit
 
 from office_edge_probe import (
     TLSConnection,
@@ -32,6 +32,7 @@ AUDIT_AGENT = "synthetic-audit-agent"
 AUDIT_PATH = "/synthetic-audit-path"
 AUDIT_IP = "192.0.2.73"
 AUDIT_COOKIE = "synthetic-audit-cookie"
+PASS_PATH = "/.within.website/x/cmd/anubis/api/pass-challenge?"
 API_ROUTES = (
     ("GET", "/api/access"),
     ("POST", "/api/session"),
@@ -91,7 +92,7 @@ def _cookie_header(cookie):
     return f"{cookie.key}={cookie.coded_value}"
 
 
-def _solve(lifetime_seconds, *, source="client-a", extra=None):
+def _issue_challenge(source, extra=None):
     # Reuse the bounded proof-of-work client from the HTTPS Compose fixture.
     challenge_cookie = None
 
@@ -109,10 +110,17 @@ def _solve(lifetime_seconds, *, source="client-a", extra=None):
         return response
 
     data, difficulty = _read_challenge(fetch)
-    query = _challenge_proof(data, difficulty)
-    path = "/.within.website/x/cmd/anubis/api/pass-challenge?" + query
+    return _challenge_proof(data, difficulty), challenge_cookie
+
+
+def _solve(lifetime_seconds, *, source="client-a", extra=None):
+    query, challenge_cookie = _issue_challenge(source, extra)
     with _request(
-        "GET", path, cookie=challenge_cookie, source=source, extra=extra
+        "GET",
+        PASS_PATH + query,
+        cookie=challenge_cookie,
+        source=source,
+        extra=extra,
     ) as response:
         response.read()
         assert response.status == 302, ("solve status", response.status)
@@ -412,44 +420,71 @@ def _audit_request(method, path, expected, *, extra=None, **options):
         return _audit_id(response), response.read()
 
 
-def _audit_challenge():
-    with _request("GET", "/verify") as response:
-        assert response.status == 403
-        issued = _audit_id(response)
-        cookies = "; ".join(
-            _cookie_header(cookie)
-            for cookie in _response_cookies(response).values()
-        )
+def _audit_proof_request(query, cookie, status, *, pass_issued=False):
+    with _request("GET", PASS_PATH + query, cookie=cookie) as response:
         response.read()
-    path = "/.within.website/x/cmd/anubis/api/pass-challenge?" + urlencode(
-        {"redir": "https://invalid.test/" + AUDIT_QUERY}
+        assert response.status == status, ("proof status", response.status)
+        passed = any(
+            PASS_NAME.fullmatch(name) and item.value
+            for name, item in _response_cookies(response).items()
+        )
+        assert passed == pass_issued, "pass_cookie"
+        return _audit_id(response)
+
+
+def _audit_proofs():
+    query, cookie = _issue_challenge("client-a")
+    invalid = dict(parse_qsl(query))
+    digest = invalid["response"]
+    invalid["response"] = digest[:-1] + ("1" if digest[-1] == "0" else "0")
+    print(
+        json.dumps(
+            {
+                "challenge_rejected": _audit_proof_request(
+                    urlencode(invalid), cookie, 403
+                ),
+                "challenge_retry": _audit_proof_request(query, None, 302),
+                "challenge_passed": _audit_proof_request(
+                    query, cookie, 302, pass_issued=True
+                ),
+            }
+        )
     )
-    failed, _ = _audit_request("GET", path, 400, cookie=cookies)
-    return issued, failed
+
+
+def _search_session(source):
+    cookie = _native_cookie(source)
+    _, response = _audit_request(
+        "POST", "/api/session", 200, cookie=cookie, source=source
+    )
+    return cookie, json.loads(response)["token"]
+
+
+def _audit_turn(cookie, token, version, expected, *, source="client-a"):
+    return _audit_request(
+        "POST",
+        "/api/turn",
+        expected,
+        extra={"Authorization": "Bearer " + token, "x-request-id": "9" * 32},
+        cookie=cookie,
+        source=source,
+        payload={"query": AUDIT_QUERY, "version": version},
+    )
 
 
 def _audit_turns():
-    cookie = _native_cookie("client-a")
-    _, response = _audit_request("POST", "/api/session", 200, cookie=cookie)
-    token = json.loads(response)["token"]
-    headers = {"Authorization": "Bearer " + token, "x-request-id": "9" * 32}
-    turn, _ = _audit_request(
-        "POST",
-        "/api/turn",
-        200,
-        extra=headers,
-        cookie=cookie,
-        payload={"query": AUDIT_QUERY, "version": 0},
-    )
-    with _held_connections("conversation-api", 16):
-        unavailable, _ = _audit_request(
-            "POST",
-            "/api/turn",
-            503,
-            extra=headers,
-            cookie=cookie,
-            payload={"query": AUDIT_QUERY, "version": 1},
+    cookie, token = _search_session("client-a")
+    Path("/audit-secrets.json").write_text(
+        json.dumps(
+            {
+                "pass_cookie": cookie.split("=", 1)[1],
+                "search_token": token,
+            }
         )
+    )
+    turn, _ = _audit_turn(cookie, token, 0, 200)
+    with _held_connections("conversation-api", 16):
+        unavailable, _ = _audit_turn(cookie, token, 1, 503)
     return turn, unavailable
 
 
@@ -457,10 +492,28 @@ def _audit_rate_limit():
     for _ in range(35):
         with _request("GET", "/healthz", source="client-b") as response:
             if response.status == 429:
+                assert json.load(response)["error"]["code"] == "rate_limited"
                 return _audit_id(response)
             assert response.status == 200, response.status
             response.read()
     raise AssertionError("APISIX did not rate limit the health route")
+
+
+def _audit_apisix_rejections():
+    source = "client-b"
+    cookie, token = _search_session(source)
+    for version in (0, 1):
+        _audit_turn(cookie, token, version, 200, source=source)
+    quota, body = _audit_turn(cookie, token, 2, 429, source=source)
+    assert json.loads(body)["error"]["code"] == "guest_quota_exceeded"
+    print(json.dumps({"quota": quota, "rate_limit": _audit_rate_limit()}))
+
+
+def _audit_rollback_turn(source):
+    cookie, token = _search_session(source)
+    turn, body = _audit_turn(cookie, token, 0, 200, source=source)
+    assert json.loads(body)["version"] == 1, "search turn committed"
+    print(turn)
 
 
 @contextmanager
@@ -477,28 +530,28 @@ def _held_connections(peer, count):
 
 
 def _office_audit():
-    issued, failed = _audit_challenge()
+    issued, _ = _audit_request("GET", "/verify", 403)
     denied, _ = _audit_request(
         "GET",
         AUDIT_PATH + "?query=" + AUDIT_QUERY,
         404,
         cookie="fixture=" + AUDIT_COOKIE,
-        extra={"Authorization": "Bearer " + AUDIT_COOKIE},
+        extra={
+            "Authorization": "Bearer " + AUDIT_COOKIE,
+            "X-Fixture-IPv6": "1",
+        },
     )
     gated, _ = _audit_request("POST", "/api/turn", 403)
     turn, api_overload = _audit_turns()
-    limited = _audit_rate_limit()
     with _held_connections("release-a", 32):
         overload, _ = _audit_request("GET", "/healthz", 502)
     print(
         json.dumps(
             {
                 "issued": issued,
-                "failed": failed,
                 "denied": denied,
                 "gated": gated,
                 "turn": turn,
-                "limited": limited,
                 "bff_overload": overload,
                 "api_overload": api_overload,
             }
@@ -679,6 +732,15 @@ if __name__ == "__main__":
     elif sys.argv[1] == "office-audit":
         OFFICE_TLS = True
         _office_audit()
+    elif sys.argv[1] == "office-audit-proofs":
+        OFFICE_TLS = True
+        _audit_proofs()
+    elif sys.argv[1] == "office-audit-apisix":
+        OFFICE_TLS = True
+        _audit_apisix_rejections()
+    elif sys.argv[1] == "office-audit-rollback":
+        OFFICE_TLS = True
+        _audit_rollback_turn(sys.argv[2])
     elif sys.argv[1] == "direct-audit":
         _direct_audit()
     elif sys.argv[1] == "office-maintenance-limit":

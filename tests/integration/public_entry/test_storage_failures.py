@@ -1,5 +1,6 @@
 """Exercise failed writes on the real public admission services."""
 
+import json
 import os
 import time
 import unittest
@@ -191,9 +192,22 @@ class PublicEntryStorageFailureTests(test_runtime.PublicEntryRuntimeFixture):
         self.addCleanup(self.compose, "restart", "antibot", timeout=45)
         failed = self.probe("verify", account, {"redeem_only": True})
         self.assertEqual(failed["status"], 500)
+        self.assert_proof_storage_error(failed["request_id"])
         denied = self.probe("session", account)
         self.assertEqual(denied["status"], 403)
         self.assertEqual(self.forwarding(), baseline)
+
+    def assert_proof_storage_error(self, request_id):
+        self.assertRegex(request_id, r"^[0-9a-f]{32}$")
+        identifier = self.compose(
+            "ps", "--quiet", "public-edge"
+        ).stdout.strip()
+        logs = self.command(["docker", "logs", identifier])
+        records = [json.loads(line) for line in logs.stdout.splitlines()]
+        proof = [row for row in records if row["request_id"] == request_id]
+        self.assertEqual(len(proof), 1)
+        self.assertEqual(proof[0]["event"], "challenge_error")
+        self.assertEqual(proof[0]["status"], 500)
 
 
 if __name__ == "__main__":

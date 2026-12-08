@@ -89,18 +89,29 @@ The API can be joined by request ID. Log lines exclude source addresses, full
 paths, query strings, searches, cookies, tokens, authorization and model
 inputs or outputs.
 
-Each public proxy records JSON with `event`, `request_id`, `route` and,
-where available, `source`. The proxy generates its own 128-bit HMAC-SHA256
-pseudonyms over IPv4 /24 or IPv6 /48 source prefixes with random keys
-that expire after 24 hours. A blank or absent source means that the layer
-did not record a pseudonym. Join layers by `request_id`.
+Each public proxy records JSON with `event`, `request_id`, `route`, HTTP
+`status`, and elapsed `duration_ms` as an integer. A connection that ends
+before an HTTP status is available may have a null status. An Anubis authorization
+record uses the status of the check and the elapsed time of the whole request.
+Where available, `source` contains a 128-bit HMAC-SHA256 pseudonym. Each proxy
+generates its own pseudonyms over IPv4 /24 or IPv6 /48 source prefixes with
+random keys that expire after 24 hours. A blank or absent source means that the
+layer did not record a pseudonym. Join layers by `request_id`. During a BFF
+rollback, the native gateway records an additional `upstream_request_id` when
+the BFF returns a different, valid ID. APISIX records that field when it
+receives a different ID from an older BFF through the legacy frontend.
 
 | Event | What the ingress observed |
 | --- | --- |
 | `request` | The proxy completed handling HTTP. |
-| `challenge` | Anubis presented or accepted a challenge, or its authorization check passed. |
-| `challenge_failed` | Anubis rejected a proof or failed its authorization check, or APISIX required a new pass. |
-| `rate_limit` | Ingress admission or an APISIX rate or quota policy blocked a request. |
+| `challenge` | Anubis presented a challenge or its authorization check passed. |
+| `challenge_failed` | Anubis declined authorization or APISIX required a pass. |
+| `challenge_passed` | Anubis accepted a proof and issued the pass cookie. |
+| `challenge_retry` | Anubis redirected the browser to retry after a missing verification cookie. |
+| `challenge_rejected` | Anubis returned a client error from the proof endpoint. |
+| `challenge_error` | Anubis returned a server error during challenge issuance, proof redemption or authorization. |
+| `rate_limit` | Ingress admission or an APISIX request-rate policy blocked a request. |
+| `quota` | An APISIX quota policy blocked a request. |
 | `deny` | The layer denied the HTTP request. |
 | `unavailable` | The layer observed a service or upstream failure. |
 | `upstream_503` | A backend listener returned 503 without its application correlation header. This includes a Uvicorn connection-limit rejection before ASGI. The native gateway also checks the BFF authorization subrequest, whose failure can appear to the browser as 502. |

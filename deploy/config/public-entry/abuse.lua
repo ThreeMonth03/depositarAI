@@ -14,6 +14,7 @@ local _M = {
         additionalProperties = false,
     },
 }
+local admission_events = { ["limit-req"] = "rate_limit", ["limit-count"] = "quota" }
 
 function _M.check_schema(conf)
     return core.schema.check(_M.schema, conf)
@@ -27,6 +28,28 @@ function _M.rewrite(conf, ctx)
     end
     ngx.var.depositar_audit_id = id
     core.request.set_header(ctx, "X-Request-ID", id)
+end
+
+local function observe_admission(plugin, outcome)
+    return setmetatable({
+        access = function(conf, ctx)
+            local status, body = plugin.access(conf, ctx)
+            if status == 429 then ctx.depositar_admission_rejection = outcome end
+            return status, body
+        end,
+    }, {__index = plugin})
+end
+
+function _M.access(_, ctx)
+    local plugins = ctx.plugins
+    if not plugins then return end
+    -- Wrap only this request's route plugins. APISIX hashes the original
+    -- plugin configuration into the persisted quota keys.
+    for index = 1, #plugins, 2 do
+        local plugin = plugins[index]
+        local outcome = admission_events[plugin.name]
+        if outcome then plugins[index] = observe_admission(plugin, outcome) end
+    end
 end
 
 local function source(address)
@@ -47,8 +70,8 @@ end
 local function event(ctx)
     local status = ngx.status
     if not ngx.var.upstream_status then
+        if ctx.depositar_admission_rejection then return ctx.depositar_admission_rejection end
         if ctx.depositar_challenge_failed then return "challenge_failed" end
-        if status == 429 then return "rate_limit" end
         if status >= 500 then return "unavailable" end
         if status >= 400 then return "deny" end
     elseif ngx.var.upstream_status == "503"

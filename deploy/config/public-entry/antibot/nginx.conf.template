@@ -21,26 +21,36 @@ http {
         ~^/\.within\.website/x/cmd/anubis/api/pass-challenge$ 2;
     }
     # Only the Anubis proxy locations set this marker.
-    map "$entry_anubis_call:$status:$upstream_http_x_anubis_action" $audit_event {
+    # Both proof redirects are 302. The successful one issues the signed pass;
+    # the retry clears it. Keep only the resulting event in the log.
+    map "$entry_anubis_call:$status:$upstream_http_set_cookie" $entry_proof_pass {
+        default 0;
+        "~^2:302:techaro\.lol-anubis-auth(?:-[0-9a-f]{8})?=[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+;" 1;
+    }
+    map "$entry_anubis_call:$status:$entry_proof_pass:$upstream_status:$upstream_http_x_anubis_action" $audit_event {
+        ~^2:302:1: challenge_passed;
+        ~^2:302:0: challenge_retry;
+        ~^[12]:5 challenge_error;
         ~^[12]:429: rate_limit;
-        ~^2:500: challenge_failed;
-        ~^[12]:5 unavailable;
-        ~^1:403:(?:CHALLENGE)?$ challenge;
+        ~^2:4 challenge_rejected;
+        ~^1:403:0:403:(?:CHALLENGE)?$ challenge;
         ~^1:4 deny;
-        ~^2:4 challenge_failed;
         ~^[12]: challenge;
-        ~^0?:429: rate_limit;
+        ~^0?:429:0::$ rate_limit;
+        ~^0?:429: request;
         ~^0?:4 deny;
         ~^0?:5 unavailable;
         default request;
     }
     map $entry_challenge_status $audit_check_event {
-        ~^2 challenge;
-        ~^[45] challenge_failed;
+        ~^2[0-9][0-9]$ challenge;
+        ~^4[0-9][0-9]$ challenge_failed;
+        ~^5[0-9][0-9]$ challenge_error;
         default '';
     }
     log_format abuse_check escape=json
-        '{"event":"$audit_check_event","request_id":"$audit_id","route":"$audit_route","source":"$audit_source"}';
+        '{"event":"$audit_check_event","request_id":"$audit_id","route":"$audit_route",'
+        '"source":"$audit_source","status":$entry_challenge_status,"duration_ms":$audit_duration_ms}';
     access_log /dev/stdout abuse;
     access_log /dev/stdout abuse_check if=$audit_check_event;
     server_tokens off;
