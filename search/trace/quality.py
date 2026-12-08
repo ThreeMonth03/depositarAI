@@ -104,16 +104,26 @@ def _reply(event, number, manifest):
             raise ValueError("trace_quality_identity_mismatch")
     version = output.pop("version")
     output["revision"] = event["identities"]["backend_revision"]
-    reply = {"version": version, "result": output}
+    return {"version": version, "result": output, **_rerank_evidence(event)}
+
+
+def _rerank_evidence(event):
     stages = event.get("stages")
-    if stages is not None:
-        reply["stages"] = {
+    if event["trace_version"] == 6 and (
+        "stages" not in event
+        or (stages is not None and "rerank" not in stages["status"])
+    ):
+        return {"rerank_stage_missing": True}
+    if stages is None:
+        return {}
+    return {
+        "stages": {
             "status": {"rerank": stages["status"]["rerank"]},
             "rerank": [
                 {"dataset_id": row["dataset_id"]} for row in stages["rerank"]
             ],
         }
-    return reply
+    }
 
 
 def capture(exported, plan, identifier, bundle):

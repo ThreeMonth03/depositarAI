@@ -325,8 +325,11 @@ def _rerank_candidate_ids(stages):
 def validate_replay_candidates(
     value, dataset_ids, revision, manifest_sha256, *, stages
 ):
-    """Validate replay evidence and return the full set of candidate IDs."""
-    validate_replay(value, dataset_ids, revision, manifest_sha256)
+    """Reconcile current or legacy replay with recorded stage candidates."""
+    if type(value) is dict and value.keys() == _LEGACY_REPLAY_FIELDS:
+        validate_legacy_replay(value, dataset_ids)
+    else:
+        validate_replay(value, dataset_ids, revision, manifest_sha256)
     return _reconcile_replay_candidates(value, stages)
 
 
