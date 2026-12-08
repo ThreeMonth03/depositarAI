@@ -10,6 +10,8 @@ from django.conf import Settings, settings
 from django.core.asgi import get_asgi_application
 from django.core.exceptions import ImproperlyConfigured
 
+from search.http.abuse import log_unhandled
+
 
 urlpatterns = ()
 _configuration_lock = Lock()
@@ -48,9 +50,18 @@ class ApplicationMiddleware:
         request.encoding = "utf-8"
         return await self.get_response(request)
 
+    def process_exception(self, request, exception):
+        """Handle view and render errors before Django converts them."""
+        scope = request.scope
+        failure_response = scope["depositar.application"].failure_response
+        if failure_response is None:
+            return None
+        log_unhandled(exception)
+        return failure_response(scope)
+
 
 class Application:
-    def __init__(self, patterns, *, lifespan=None):
+    def __init__(self, patterns, *, lifespan=None, failure_response=None):
         global _handler
         configure()
         with _handler_lock:
@@ -58,6 +69,7 @@ class Application:
                 _handler = get_asgi_application()
         self.handler = _handler
         self.lifespan = lifespan
+        self.failure_response = failure_response
         # Module objects are valid, identity-hashed Django URLconfs. Keeping
         # one
         # per factory avoids replacing another application's routes.
@@ -137,9 +149,11 @@ class Application:
         await send({"type": "lifespan.shutdown.complete"})
 
 
-def application(patterns, *, lifespan=None):
+def application(patterns, *, lifespan=None, failure_response=None):
     """Create a Django ASGI application with private routes and lifetime."""
-    return Application(patterns, lifespan=lifespan)
+    return Application(
+        patterns, lifespan=lifespan, failure_response=failure_response
+    )
 
 
 # DRF resolves default classes during import. Configure the shared framework

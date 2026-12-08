@@ -1,11 +1,14 @@
 """Bound concurrent requests; let a few clients wait their turn fairly."""
 
+from __future__ import annotations
+
 import asyncio
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 import math
 import time
+from typing import Callable
 
 
 # Turns one API process runs at once. The GPU models are the bottleneck, so
@@ -111,9 +114,11 @@ class FairQueue:
         private_reserve=0,
         wait_seconds=SEARCH_WAIT_SECONDS,
         clock=time.monotonic,
+        observe: Callable[[str], None] | None = None,
     ):
         self.capacity, self.waiting = capacity, waiting
         self.wait_seconds, self.clock = wait_seconds, clock
+        self.observe = observe
         self.used = 0
         # At most a handful of entries each, so plain lists suffice.
         self._line, self._private, self._first = [], [], []
@@ -141,10 +146,10 @@ class FairQueue:
         """
         key = DIRECT_CLIENT if client is None else client
         if key in self._clients:
-            raise Busy("client already admitted", self.retry_after())
+            raise self._throttled("client already admitted")
         waiter = self._networks.get(network)
         if waiter is not None and not waiter.done():
-            raise Busy("network already waiting", self.retry_after())
+            raise self._throttled("network already waiting")
         line = self._waiting_line(network)
         self._clients.add(key)
         try:
@@ -169,6 +174,11 @@ class FairQueue:
                 raise Busy("waiting line full", self.retry_after())
         return self._private if private else self._line
 
+    def _throttled(self, message):
+        if self.observe is not None:
+            self.observe("rate_limit")
+        return Busy(message, self.retry_after())
+
     @asynccontextmanager
     async def priority(self, seconds):
         """Claim the next free slot ahead of clients, waiting ``seconds``."""
@@ -191,6 +201,8 @@ class FairQueue:
         if network is not None:
             self._networks[network] = turn
         try:
+            if self.observe is not None:
+                self.observe("queue")
             async with asyncio.timeout(seconds):
                 await turn
         except TimeoutError:

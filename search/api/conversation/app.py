@@ -8,6 +8,7 @@ from pydantic import TypeAdapter, ValidationError
 from rest_framework.exceptions import APIException
 from rest_framework.response import Response
 
+from search.http.abuse import mark_event
 from search.http.application import application
 from search.http.views import APIView, JSONRenderer
 from search.eligibility import EligibilityError
@@ -41,7 +42,11 @@ from ..shared.stages import (
     STAGE_TRACE_HEADER,
     capture_stages,
 )
-from ..shared.middleware import BoundaryMiddleware, error_details
+from ..shared.middleware import (
+    BoundaryMiddleware,
+    error_details,
+    internal_error,
+)
 from .contract import ConditionEditRequest, OverviewRequest, TurnRequest
 from .engine import ConversationEngine, OverviewEngine
 from .worker import ConversationBackend
@@ -83,14 +88,13 @@ def admission_keys(request):
 
 
 class PrivateView(APIView):
-    """Keep every framework and validation
-    error within the private contract.
-    """
+    """Keep expected framework errors within the private contract."""
 
     def handle_exception(self, error):
-        status = error.status_code if isinstance(error, APIException) else 500
+        if not isinstance(error, APIException):
+            raise error
         return error_response(
-            status, self.request.scope["state"]["request_id"]
+            error.status_code, self.request.scope["state"]["request_id"]
         )
 
 
@@ -198,6 +202,8 @@ class SlotSearch(PrivateView):
         return response
 
     def respond(self, value):
+        if value.status == "degraded":
+            mark_event("degraded")
         return Response(
             value.model_dump(),
             status=503 if value.status == "unavailable" else 200,
@@ -269,7 +275,11 @@ def create_app(settings=None, backend=None, queue=None):
     settings = settings or Settings.from_environment()
     backend = backend or ConversationBackend()
     # Turns and uncached readiness share the turn slots and waiting line.
-    slots = queue if queue is not None else FairQueue(private_reserve=1)
+    slots = (
+        queue
+        if queue is not None
+        else FairQueue(private_reserve=1, observe=mark_event)
+    )
     engine = ConversationEngine(settings, backend, slots=slots)
     # Overviews share the planner model but never take a turn's slot; the
     # model server queues the two.
@@ -293,7 +303,8 @@ def create_app(settings=None, backend=None, queue=None):
             ),
             path("v1/overview", Overview.as_view(engine=overviews)),
             re_path(r"^", missing_endpoint),
-        ]
+        ],
+        failure_response=internal_error,
     )
     return BoundaryMiddleware(
         app, key_file=settings.key_file, max_body_bytes=8192

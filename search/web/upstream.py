@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from search.http.abuse import correlation_headers
 from search.secrets import read_secret
 from search.serialization import canonical_json, strict_json
 from search.reranker.contract import validate_replay
@@ -301,6 +302,7 @@ class Upstream:
                 ) as client:
                     headers = {
                         **(admission or {}),
+                        **correlation_headers(),
                         "Authorization": "Bearer "
                         + read_secret(self.settings.key_file),
                     }

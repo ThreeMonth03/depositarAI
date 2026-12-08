@@ -7,6 +7,7 @@ import re
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
+from django.http import JsonResponse
 from django.urls import path
 from pydantic import Field, ValidationError, field_validator
 from rest_framework.exceptions import MethodNotAllowed
@@ -19,9 +20,15 @@ from search.api.shared.admission import (
     FairQueue,
     Slots,
 )
+from search.http.abuse import (
+    RequestAudit,
+    SourcePseudonyms,
+    identify_source,
+    mark_event,
+)
 from search.http.application import application
 from search.http.body import bounded_body, replay_body
-from search.http.responses import json_response
+from search.http.responses import asgi_response, json_response
 from search.http.views import APIView
 from search.serialization import strict_json
 from search.secrets import read_secret
@@ -189,10 +196,34 @@ TURN_ATTEMPT = re.compile(r"(v2:)?(0|[1-9]|1[0-9]):([0-9a-f]{32})")
 MAX_LOOKUP_ATTEMPTS = 4
 BFF_REVISION = "X-BFF-Revision"
 CONDITION_TOOLS = "X-Search-Condition-Tools"
-API_PATHS = {"/api/access", "/api/session", "/api/turn", "/api/overview"}
+_WEB_ROUTES = {
+    "/api/access": "session",
+    "/api/session": "session",
+    "/api/turn": "turn",
+    "/api/overview": "overview",
+    "/healthz": "health",
+}
+_ROUTE_CLASSES = {
+    **_WEB_ROUTES,
+    **{
+        NATIVE_PUBLIC_PREFIX + path: route
+        for path, route in _WEB_ROUTES.items()
+    },
+    **{
+        OPERATOR_PREFIX + path: _WEB_ROUTES[path]
+        for path in ("/api/session", "/api/turn", "/api/overview")
+    },
+    NATIVE_PUBLIC_PREFIX + "/auth": "static",
+}
+_PROBLEM_EVENTS = {
+    "session_capacity": "quota",
+    "turn_limit": "quota",
+    "session_store_unavailable": "redis_health",
+}
 
 
 def problem(status, code, retry_after=2):
+    mark_event(_PROBLEM_EVENTS.get(code))
     return Response(
         public_fields("error", {"error": {"code": code}}),
         status=status,
@@ -241,12 +272,21 @@ def _empty_status(headers):
         return 400, "invalid_request"
 
 
-def _boundary_error(status, code):
-    return json_response(
+def _boundary_problem(status, code):
+    return JsonResponse(
         public_fields("error", {"error": {"code": code}}),
         status=status,
         headers={"Cache-Control": "no-store", "Retry-After": "2"},
     )
+
+
+def _boundary_error(status, code):
+    return asgi_response(_boundary_problem(status, code))
+
+
+def _internal_error(scope):
+    del scope
+    return _boundary_problem(503, "unavailable")
 
 
 class WebBoundary:
@@ -263,6 +303,13 @@ class WebBoundary:
             and not self.private_identity.required
         )
         self.key_file = settings.key_file
+        self.pseudonyms = SourcePseudonyms()
+        self.audit = RequestAudit(
+            self._dispatch, _ROUTE_CLASSES, _internal_error
+        )
+
+    async def __call__(self, scope, receive, send):
+        await self.audit(scope, receive, send)
 
     def _admit(self, scope, headers, duplicate, origin, identity):
         if scope["path"].startswith("/api/"):
@@ -282,6 +329,7 @@ class WebBoundary:
                 access = identity.authenticate(scope["headers"])
             except SessionError as error:
                 return error.status, error.code
+            identify_source(self.pseudonyms, access.network)
             state = scope.setdefault("state", {})
             state["access"] = access
             state["owner"] = access.principal.owner
@@ -304,6 +352,11 @@ class WebBoundary:
         await response(scope, receive, send)
 
     async def _public_authenticated(self, scope, receive, send, headers):
+        authorization_probe = (
+            scope["path"] == "/auth" and scope["method"] == "GET"
+        )
+        if authorization_probe:
+            mark_event("challenge")
         if not scope["path"].startswith("/api/"):
             try:
                 self.identity.check_key(scope["headers"])
@@ -311,7 +364,7 @@ class WebBoundary:
                 return await _boundary_error(error.status, error.code)(
                     scope, receive, send
                 )
-        if scope["path"] == "/auth" and scope["method"] == "GET":
+        if authorization_probe:
             return await json_response(
                 public_fields("health", {"status": "ok"}),
                 headers={
@@ -326,9 +379,13 @@ class WebBoundary:
             return await _boundary_error(*rejection)(scope, receive, send)
         return await self._serve(scope, receive, send, headers)
 
-    async def __call__(self, scope, receive, send):
+    async def _dispatch(self, scope, receive, send):
         if scope["type"] != "http":
-            return await self.app(scope, receive, send)
+            try:
+                return await self.app(scope, receive, send)
+            finally:
+                if scope["type"] == "lifespan":
+                    self.pseudonyms.clear()
         headers, duplicate = _headers(scope["headers"])
         if scope["path"].startswith(NATIVE_PUBLIC_ROOT):
             return await self._public(scope, receive, send, headers, duplicate)
@@ -378,7 +435,7 @@ class WebBoundary:
                 strict_json(body)
         except (ValueError, UnicodeError, RecursionError, TimeoutError):
             return await reject(400, "invalid_request")
-        if scope["path"] not in API_PATHS | {"/healthz"}:
+        if scope["path"] not in _WEB_ROUTES:
             return await reject(404, "not_found")
         await self._forward(scope, receive, send, body)
 
@@ -447,7 +504,7 @@ class WebsiteView(APIView):
             return problem(422, "invalid_request")
         if isinstance(error, MethodNotAllowed):
             return problem(405, "method_not_allowed")
-        return problem(503, "unavailable")
+        raise error
 
 
 def _token(request):
@@ -738,6 +795,7 @@ def create_app(settings=None, upstream=None, sessions=None, trace_sink=None):
         waiting=OVERVIEW_WAITING,
         private_reserve=1,
         wait_seconds=OVERVIEW_WAIT_SECONDS,
+        observe=mark_event,
     )
     sink = trace_sink or TraceSink(settings.trace_root, settings.trace_limits)
     trace = SearchTrace(settings, sink)
@@ -833,6 +891,7 @@ def create_app(settings=None, upstream=None, sessions=None, trace_sink=None):
                 path("api/overview", OverviewView.as_view()),
             ],
             lifespan=_lifecycle(stores, sink, settings.trace_limits),
+            failure_response=_internal_error,
         ),
         settings,
         identity,

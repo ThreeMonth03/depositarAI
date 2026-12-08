@@ -12,6 +12,7 @@ from search.api.conversation.contract import (
     cross_field_alternatives,
 )
 from search.api.shared.admission import Busy
+from search.http.abuse import mark_event
 from search.planning.clock import normalize_context
 from search.web.upstream import UpstreamError
 
@@ -72,6 +73,8 @@ async def admitted_turn(
         result = await upstream.turn(
             data, client, network, score_session, **trace_options
         )
+        if result.status == "degraded":
+            mark_event("degraded")
         if result.status == "unavailable":
             reason = "result_unavailable"
             response = problem(503, "upstream_unavailable")
