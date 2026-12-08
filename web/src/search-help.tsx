@@ -5,6 +5,7 @@ import type { Access } from "./api";
 import searchSymbol from "./assets/search-symbol.svg?no-inline";
 
 const helpPath = "/help";
+const mobileHelpQuery = "(max-width: 42rem)";
 const chapters = [
   { id: "usage", title: "使用方式" },
   { id: "conditions", title: "條件與格式" },
@@ -12,6 +13,7 @@ const chapters = [
   { id: "privacy", title: "資料與隱私" },
   { id: "test-records", title: "測試紀錄" },
 ] as const;
+type ChapterId = (typeof chapters)[number]["id"];
 
 function followHere(event: MouseEvent<HTMLAnchorElement>) {
   if (
@@ -64,7 +66,8 @@ export function useHelpNavigation() {
 
   function returnToSearch(event: MouseEvent<HTMLAnchorElement>) {
     if (!followHere(event)) return;
-    if (history.state?.fromSearch === true) history.back();
+    if (history.state?.fromSearch === true)
+      history.go(-1 - (history.state.chapterSteps ?? 0));
     else {
       history.replaceState(null, "", "/");
       history.scrollRestoration = searchRestoration.current;
@@ -77,12 +80,6 @@ export function useHelpNavigation() {
 
 function currentChapter() {
   return chapters.find(({ id }) => location.hash === `#${id}`)?.id;
-}
-
-function focusChapter(id: string) {
-  const heading = document.getElementById(id);
-  heading?.focus({ preventScroll: true });
-  heading?.scrollIntoView();
 }
 
 function guestAllowance(access: Access | null) {
@@ -113,26 +110,42 @@ export function SearchHelp({
 }) {
   const title = useRef<HTMLHeadingElement>(null);
   const sections = useRef<HTMLDivElement>(null);
-  const selected = useRef<{ id: string; scrollY: number } | null>(null);
+  const selected = useRef<{ id: ChapterId; scrollY: number } | null>(null);
   const [chapter, setChapter] = useState(
     () => currentChapter() ?? chapters[0].id,
   );
 
-  function selectChapter(id: (typeof chapters)[number]["id"]) {
-    focusChapter(id);
+  function scrollToChapter(id: ChapterId) {
+    const heading = document.getElementById(id);
+    heading?.focus({ preventScroll: true });
+    heading?.scrollIntoView();
     selected.current = { id, scrollY: window.scrollY };
     setChapter(id);
   }
 
   useLayoutEffect(() => {
+    const mobile = window.matchMedia(mobileHelpQuery);
     const initialChapter = currentChapter();
-    if (initialChapter) selectChapter(initialChapter);
-    else {
+    if (initialChapter) {
+      if (mobile.matches) scrollToChapter(initialChapter);
+      else
+        document.getElementById(initialChapter)?.focus({ preventScroll: true });
+    } else {
       title.current?.focus({ preventScroll: true });
       window.scrollTo(0, 0);
     }
 
+    const syncChapter = () => {
+      if (location.pathname !== helpPath) return;
+      const id = currentChapter();
+      if (mobile.matches && id) scrollToChapter(id);
+      else {
+        selected.current = null;
+        setChapter(id ?? chapters[0].id);
+      }
+    };
     const updateChapter = () => {
+      if (!mobile.matches) return;
       const target = selected.current;
       if (target?.scrollY === window.scrollY) {
         const heading = document.getElementById(target.id);
@@ -141,7 +154,7 @@ export function SearchHelp({
       }
       selected.current = null;
       const readingLine = Math.min(window.innerHeight / 3, 144);
-      let visible: (typeof chapters)[number]["id"] = chapters[0].id;
+      let visible: ChapterId = chapters[0].id;
       for (const { id } of chapters) {
         const heading = document.getElementById(id);
         if (heading && heading.getBoundingClientRect().top <= readingLine)
@@ -159,10 +172,14 @@ export function SearchHelp({
     if (sections.current) observer.observe(sections.current);
     window.addEventListener("scroll", updateChapter, { passive: true });
     window.addEventListener("resize", updateChapter);
+    window.addEventListener("popstate", syncChapter);
+    mobile.addEventListener("change", syncChapter);
     return () => {
       observer.disconnect();
       window.removeEventListener("scroll", updateChapter);
       window.removeEventListener("resize", updateChapter);
+      window.removeEventListener("popstate", syncChapter);
+      mobile.removeEventListener("change", syncChapter);
     };
   }, []);
 
@@ -233,8 +250,25 @@ export function SearchHelp({
                 aria-current={chapter === id ? "location" : undefined}
                 onClick={(event) => {
                   if (!followHere(event)) return;
-                  history.replaceState(history.state, "", `#${id}`);
-                  selectChapter(id);
+                  const hash = `#${id}`;
+                  if (window.matchMedia(mobileHelpQuery).matches) {
+                    history.replaceState(history.state, "", hash);
+                    scrollToChapter(id);
+                    return;
+                  }
+                  if (location.hash !== hash) {
+                    const state = history.state;
+                    // The return link skips all help entries opened from search.
+                    history.pushState(
+                      {
+                        ...state,
+                        chapterSteps: (state?.chapterSteps ?? 0) + 1,
+                      },
+                      "",
+                      hash,
+                    );
+                  }
+                  setChapter(id);
                 }}
               >
                 {title}
@@ -243,7 +277,11 @@ export function SearchHelp({
           </nav>
           <div className="help-content" ref={sections}>
             {chapters.map(({ id, title }) => (
-              <section aria-labelledby={id} key={id}>
+              <section
+                aria-labelledby={id}
+                data-current={chapter === id}
+                key={id}
+              >
                 <h2 id={id} tabIndex={-1}>
                   {title}
                 </h2>

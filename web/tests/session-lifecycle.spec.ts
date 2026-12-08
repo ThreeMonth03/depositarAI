@@ -191,8 +191,10 @@ for (const outcome of ["success", "unavailable", "identity_refused"] as const)
       const helpLink = page.getByRole("link", { name: "說明", exact: true });
       const help = page.getByRole("main", { name: "說明" });
       const back = page.getByRole("link", { name: "返回搜尋" });
+      const conditions = help.getByRole("region", { name: "條件與格式" });
       await helpLink.click();
-      await expect(help).toContainText("2026-10-16");
+      await help.getByRole("link", { name: "條件與格式" }).click();
+      await expect(conditions).toContainText("2026-10-16");
       await back.click();
 
       const pendingTurn = page.waitForRequest(
@@ -219,7 +221,8 @@ for (const outcome of ["success", "unavailable", "identity_refused"] as const)
       await expect(page.locator(".message")).toHaveCount(0);
       await expect(page.locator(".result-card")).toHaveCount(0);
       await helpLink.click();
-      await expect(help).not.toContainText("本次參考日");
+      await help.getByRole("link", { name: "條件與格式" }).click();
+      await expect(conditions).not.toContainText("本次參考日");
       await back.click();
       await expect(
         page.getByRole("textbox", { name: "搜尋或追問" }),

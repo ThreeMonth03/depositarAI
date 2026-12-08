@@ -106,10 +106,14 @@ test("depositar AI branding, quieter defaults and discoverable search limitation
   await expect(page.getByText(/公開資料集說明/)).toHaveCount(0);
   await page.getByRole("link", { name: "說明", exact: true }).click();
   const help = page.getByRole("main", { name: "說明" });
+  await help.getByRole("link", { name: "資料與隱私" }).click();
   await expect(
     help.getByText(/已收錄的 CSV 欄位與 PDF 文字節錄/),
   ).toBeVisible();
-  await expect(help).toContainText("30 分鐘");
+  await help.getByRole("link", { name: "使用限制" }).click();
+  await expect(help.getByRole("region", { name: "使用限制" })).toContainText(
+    "30 分鐘",
+  );
 });
 
 test("waiting shows actual elapsed time, not fabricated stream stages", async ({

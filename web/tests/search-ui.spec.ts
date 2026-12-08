@@ -523,10 +523,14 @@ for (const [device, viewport] of Object.entries(viewports)) {
 
       const help = page.getByRole("link", { name: "說明", exact: true });
       await help.press("Enter");
+      const chapters = page.getByRole("navigation", { name: "說明章節" });
+      await chapters.getByRole("link", { name: "資料與隱私" }).press("Enter");
       await expect(page.getByText(/不建立永久對話記憶/)).toBeVisible();
+      await chapters.getByRole("link", { name: "條件與格式" }).press("Enter");
       await expect(
-        page.getByText("地名以文字比對。日期指資料涵蓋的期間。"),
+        page.getByText(/^地名以文字比對。日期指資料涵蓋的期間。/),
       ).toBeVisible();
+      await chapters.getByRole("link", { name: "使用方式" }).press("Enter");
       await expect(
         page.getByText("下載清單包含本輪列出的資料集（含已收合的結果）。"),
       ).toBeVisible();

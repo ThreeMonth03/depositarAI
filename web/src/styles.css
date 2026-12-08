@@ -441,6 +441,17 @@ button:disabled {
   margin-block-start: var(--space-2);
 }
 
+@media (width > 42rem) {
+  .help-content section {
+    /* The tallest chapter sets the shared card height. */
+    grid-area: 1 / 1;
+  }
+
+  .help-content section[data-current="false"] {
+    visibility: hidden;
+  }
+}
+
 @media (max-width: 42rem) {
   .help-header {
     min-height: 4rem;
