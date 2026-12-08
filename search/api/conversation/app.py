@@ -73,20 +73,47 @@ def _turn_response_budget(data):
 
 def _fit_turn_facets(data):
     search = data.get("search") or {}
-    if facets := search.get("facets"):
-        renderer = JSONRenderer()
-        remaining = _turn_response_budget(data) - len(renderer.render(data))
-        if remaining >= 0:
-            return
-        facet_bytes = len(renderer.render(facets))
-        available = remaining + facet_bytes
-        # Leave room for applied values even when unusually large card
-        # previews alone consume the response budget.
-        reserve = min(16 * 1024, facet_bytes)
-        available = _fit_card_details(search["cards"], available, reserve)
-        search["facets"] = bounded_facets(
-            facets, search["applied_conditions"], available
-        )
+    if not (facets := search.get("facets")):
+        return
+    renderer = JSONRenderer()
+    remaining = _turn_response_budget(data) - len(renderer.render(data))
+    if remaining >= 0:
+        return
+    del search["facets"]
+    hard_room = MAX_TURN_RESPONSE_BYTES - len(renderer.render(data))
+    field_bytes = len(b',"facets":')
+    available = remaining + len(renderer.render(facets))
+    applied = search["applied_conditions"]
+    choices = bounded_facets(facets, applied, available)
+    if not any(choices.values()) and hard_room >= 0:
+        return
+    if len(renderer.render(choices)) > available:
+        choices = _compact_selected_facets(choices, applied)
+    if hard_room >= 0:
+        if len(renderer.render(choices)) + field_bytes <= hard_room:
+            search["facets"] = choices
+        return
+
+    # Even with facets omitted, this reply exceeds the BFF's limit.
+    reserve = min(16 * 1024, len(renderer.render(facets)))
+    available = _fit_card_details(search["cards"], available, reserve)
+    search["facets"] = bounded_facets(facets, applied, available)
+
+
+def _compact_selected_facets(facets, applied):
+    """Reuse full selected labels already present in applied conditions."""
+    compact = {}
+    for field, options in facets.items():
+        group = (applied or {}).get(field) or {}
+        labels = [*group.get("include", ()), *group.get("exclude", ())]
+        compact[field] = [
+            {
+                "selected": labels.index(option["value"]),
+                "count": option["count"],
+            }
+            for option in options
+        ]
+    return compact
 
 
 def _fit_card_details(cards, available, reserve):
