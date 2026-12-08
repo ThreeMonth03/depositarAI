@@ -209,7 +209,7 @@ function ValueEditor({
   }, [exclude, field, mode, overBudget, side, values, onChange]);
 
   const checkbox = (value: string, count: number | null) => (
-    <label key={value}>
+    <label key={value} title={value}>
       <input
         type="checkbox"
         checked={values.includes(value)}
