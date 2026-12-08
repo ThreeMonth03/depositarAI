@@ -180,6 +180,37 @@ class VectorPassTests(unittest.TestCase):
         self.assertEqual([60.0, 120.0], attempts)
         self.assertEqual(0, self.transport.stop_calls)
 
+    def test_job_poll_enters_recovery_at_deadline_after_slow_retry(self):
+        self.transport.vector_job_status = "running"
+        send = self.transport.send
+        stop_times = []
+
+        def dispatch(request, **kwargs):
+            if (
+                request.url.endswith("/api/admin/joblog/logs")
+                and self.clock() == 1198.0
+            ):
+                self.clock.sleep(1.5)
+            if request.url.endswith("/vector-scheduler/stop"):
+                stop_times.append(self.clock())
+            return send(request, **kwargs)
+
+        self.transport.send = dispatch
+        attempts = self.reject_first_request(
+            lambda request: request.url.endswith("/api/admin/joblog/logs"),
+            retry_after="1138",
+        )
+        with self.journal() as journal:
+            with self.assertRaises(VectorBuildError) as caught:
+                self.run_pass(journal)
+            rows = evidence.read_events(journal.path)
+        events = {row["event"] for row in rows}
+        self.assertEqual([60.0, 1198.0], attempts[:2])
+        self.assertEqual([1200.0], stop_times)
+        self.assertFalse(caught.exception.possibly_polluted)
+        self.assertIn("scheduler-restored", events)
+        self.assertNotIn("pass-result", events)
+
     def test_restore_read_retries_without_replaying_disable(self):
         attempts = self.reject_first_request(
             lambda request: (

@@ -846,7 +846,7 @@ class VectorBuilder:
                     {"scheduler_id": scheduler_id, "job_id": job_id},
                 )
                 return
-            self.access.sleep(float(poll_seconds))
+            self.access.sleep(deadline.remaining(float(poll_seconds)))
 
     def _recover_vector_job_scheduler(
         self,
