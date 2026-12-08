@@ -827,6 +827,8 @@ def _civil_interval(request, plan, calendar, relative_cues):
         return _intersect_lower_bound(start, previous)
     end = coverage_cutoff(calendar)
     if end is None:
+        if _collapses_nonexclusive_period(calendar, plan.time, previous):
+            raise ValueError("nonexclusive wording cannot set a single period")
         return None
     start = coverage_start(
         calendar,
@@ -835,6 +837,23 @@ def _civil_interval(request, plan, calendar, relative_cues):
         end,
     )
     return Interval(start=start, end=end)
+
+
+def _collapses_nonexclusive_period(calendar, planned, previous):
+    if not (
+        calendar.nonexclusive_dates
+        and planned
+        and planned.start
+        and planned.end
+    ):
+        return False
+    if planned == previous:
+        return False
+    bounds = date_bounds(planned.start)[0], date_bounds(planned.end)[1]
+    return any(
+        bounds == date_bounds(value)[:2]
+        for value in calendar.nonexclusive_dates
+    )
 
 
 def _calendar_plan(

@@ -106,6 +106,29 @@ _DATE_SUFFIX = re.compile(
     r"至(?:今|少|(?=的|\W|$))|"
     r"[初底末春夏秋冬季](?=的|\W|$)|[上下]?半年|季度)"
 )
+_PERIOD_REFERENCE = (
+    rf"(?:(?:[這这那該该此])\s*(?:(?:一|1)\s*(?:[個个]\s*)?)?|"
+    rf"(?:[單单]\s*)?{_NUMBER}\s*)"
+    r"(?:年(?:份|度)?|月|日|天|[週周]|季)"
+)
+# An independent clause can revise the scope of the date anywhere in the turn.
+_NONEXCLUSIVE_PERIOD = re.compile(
+    r"(?:(?:[並并]?(?:非|不是)|[別别]|不[必用須须需]|毋[須须]|无需)"
+    r"\s*(?:再\s*)?(?:只|[僅仅]|光)|不(?:只|[僅仅]|光|[單单])|不限)"
+    r"\s*(?:(?:限(?:制|定)?|局限)(?:\s*[於于在])?|[於于在]|"
+    r"有|要|查(?:找|[詢询]|看)?|找|看|[納纳]入)?\s*"
+    rf"{_PERIOD_REFERENCE}"
+    r"|(?:只|[僅仅])(?:是|算)\s*其中(?:的)?\s*一\s*(?:[個个]\s*)?年"
+    r"|(?:(?:亦|也|都)?(?:可以?|能)|或(?:者)?(?:是)?)\s*(?:再\s*)?更[早晚遲迟]"
+    r"|更[早晚遲迟]的?(?:年份|日期|[時时][間间])"
+    r"|(?:其他|其[餘余])(?:年份|日期|[時时]段)"
+    r"|\b(?:not (?:only|just|limited to) (?:the year |that year|\d{4})"
+    r"|earlier or later)\b",
+    re.IGNORECASE,
+)
+_UNRESOLVED_ONE_YEAR = re.compile(
+    r"(?:[這这那該该此單单]|其中(?:的)?)\s*(?:一|1)\s*(?:[個个]\s*)?年"
+)
 _CUTOFF_CLAUSE = re.compile(
     r"(?:^|[,;。!?])\s*(?:資料涵蓋|资料涵盖)?\s*(?:截至|截止[至於于])\s*"
 )
@@ -222,6 +245,7 @@ class CalendarText:
     exact_context: tuple[str, str] | None = None
     literal: bool = False
     lunar_date: bool = False
+    nonexclusive_dates: tuple[str, ...] = ()
 
 
 class InvalidEraDate(ValueError):
@@ -899,6 +923,29 @@ def _exact_date_context(query, source, matches):
     )
 
 
+def _civil_calendar(query, unquoted, normalized, dates, matches, notices):
+    modifiers = tuple(_NONEXCLUSIVE_PERIOD.finditer(unquoted))
+    if len(matches) == 1 and any(
+        _UNRESOLVED_ONE_YEAR.search(modifier[0]) for modifier in modifiers
+    ):
+        return CalendarText(
+            query,
+            "ambiguous_time",
+            "要查哪一段期間？請提供起訖年份。",
+        )
+    context = (
+        None if modifiers else _exact_date_context(unquoted, query, matches)
+    )
+    return CalendarText(
+        normalized,
+        notices=tuple(notices[:4]),
+        exact=dates[0] if context is not None else None,
+        exact_context=context,
+        literal=len(matches) == 1 and matches[0].span() == (0, len(unquoted)),
+        nonexclusive_dates=tuple(dates) if modifiers else (),
+    )
+
+
 def calendar_text(query):
     query = checked_query(query)
     unquoted = without_titles(query)
@@ -931,17 +978,14 @@ def calendar_text(query):
             "invalid_date",
             "日期無效。請確認年月日，並註明民國或西元。",
         )
-    literal = len(matches) == 1 and matches[0].span() == (0, len(query))
-    context = _exact_date_context(unquoted, query, matches)
-    return CalendarText(
-        # Keep source text for semantic calendar classification. An independent
-        # civil year may still apply when lunar words name the research
-        # subject.
+    # Preserve the original offsets for separating the subject from the date.
+    return _civil_calendar(
+        query,
+        unquoted,
         query if lunar_mentioned else normalized,
-        notices=tuple(notices[:4]),
-        exact=dates[0] if context is not None else None,
-        exact_context=context,
-        literal=literal,
+        dates,
+        matches,
+        notices,
     )
 
 

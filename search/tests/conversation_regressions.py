@@ -9,6 +9,65 @@ def grammar_regressions():
     yield from _date_regressions()
 
 
+def written_format_regressions():
+    state = {
+        "topic": "沙洲高程",
+        "formats": formats(["CSV"], exclude=["ZIP"]),
+    }
+    cases = (
+        ("取消格式限制；改查泥灘水鳥；格式：PDF", ["PDF"], "any"),
+        ("不限格式。改查泥灘水鳥，PDF 檔", ["PDF"], "any"),
+        ("清除格式條件, 只要 PDF; 改查泥灘水鳥", ["PDF"], "any"),
+        ("只要 PDF；查泥灘水鳥；原本的格式限制取消", ["PDF"], "any"),
+        ("取消格式限制; 改查泥灘水鳥. 包含 PDF", ["PDF"], "any"),
+        ("改查泥灘水鳥; 格式: PDF；格式不限", ["PDF"], "any"),
+        ("PDF 檔。改查泥灘水鳥; 取消格式限制", ["PDF"], "any"),
+        (
+            "取消格式限制；查泥灘水鳥，格式：PDF 或 XLSX",
+            ["PDF", "XLSX"],
+            "any",
+        ),
+    )
+    for query, values, mode in cases:
+        yield (
+            {"query": query, "state": state},
+            {
+                **PLAN,
+                "topic": "泥灘水鳥",
+                "formats": include(*values, mode=mode),
+            },
+            {"formats": formats(values, mode=mode)},
+        )
+
+
+def cross_clause_period_regressions():
+    retained = {"start": "2019", "end": "2023"}
+    earlier = {"start": None, "end": "2021"}
+    later = {"start": "2021", "end": None}
+    cases = (
+        ("2021 年，並非只要這一年", None),
+        ("2021 年；只是其中一年", None),
+        ("2021 年. 並非僅限這一年", None),
+        ("非僅限這一年。也查 2021 年", None),
+        ("縮到 2021 年，亦可更早", earlier),
+        ("縮到 2021 年; 也可以更晚", later),
+        ("還要其他年份。縮到 2021 年", retained),
+        ("更早的年份也算, 縮到 2021 年", earlier),
+    )
+    for query, expected in cases:
+        yield (
+            {"query": query, "state": {"topic": "車站客流", "time": retained}},
+            {
+                **PLAN,
+                "action": "refine",
+                "topic": None,
+                "time_op": "set" if expected else "keep",
+                "time": expected,
+            },
+            {"time": expected} if expected else None,
+        )
+
+
 def _clear_regressions():
     state = {
         "topic": "河口泥沙",

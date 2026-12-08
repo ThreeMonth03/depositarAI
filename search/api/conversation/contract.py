@@ -342,14 +342,26 @@ def _stated_inclusion_after_clear(planned, text, field):
 
 
 def _stated_format_inclusion(clause, values, mode):
-    edit = _required_format_replacement(clause) or _format_addition(
-        clause, None
+    edit = (
+        _required_format_replacement(clause)
+        or _format_addition(clause, None)
+        or _written_format_inclusion(clause)
     )
     if edit:
         return set(edit["values"]) == values and (
             len(values) == 1 or edit["mode"] == mode
         )
     return mode == "all" and required_together(clause) == values
+
+
+def _written_format_inclusion(clause):
+    match = _WRITTEN_FORMAT_INCLUDE.fullmatch(clause)
+    if match is None:
+        return None
+    return {
+        "mode": "all" if match["all"] else "any",
+        "values": stated_formats(match[0]),
+    }
 
 
 def _committed_file_values(current, planned, group, values, *, allow_subset):
@@ -439,6 +451,14 @@ _MORE_FORMATS = f"{{0,{_MAX_FORMAT_CANDIDATES - 1}}}"
 _MULTIPLE_FORMATS = f"{{1,{_MAX_FORMAT_CANDIDATES - 1}}}"
 _FORMAT_LIST = rf"{_FORMAT_ITEM}(?:{_FORMAT_AND}{_FORMAT_ITEM}){_MORE_FORMATS}"
 _FORMAT_CHOICE = rf"\s*+(?:{_OR.pattern})\s*+"
+_WRITTEN_FORMAT_INCLUDE = re.compile(
+    r"(?:(?:[檔档]案)?格式\s*+:\s*+|(?:只要|要有|包含|包括)\s*+)"
+    rf"(?:(?P<all>{_FORMAT_LIST})\s*+都要"
+    rf"|{_FORMAT_ITEM}(?:{_FORMAT_CHOICE}{_FORMAT_ITEM}){_MULTIPLE_FORMATS}"
+    rf"|{_FORMAT_LIST})"
+    rf"|(?:{_FORMAT_WORD.pattern})\s*+[檔档]案?",
+    re.IGNORECASE,
+)
 _REPLACEMENT = r"改成|改[為为]|[換换]成"
 _FORMAT_EDIT_PREFIX = r"(?:格式\s*+)?(?:[請请]\s*+)?"
 _REPLACE_FORMATS = re.compile(
@@ -555,7 +575,10 @@ def _file_format_clause(text):
 
 def _format_clause(text):
     unquoted = _QUOTED.sub(_unquote_format, text)
-    if unquoted != text and _replacement_match(unquoted):
+    if unquoted != text and (
+        _replacement_match(unquoted)
+        or _WRITTEN_FORMAT_INCLUDE.fullmatch(unquoted.strip())
+    ):
         return unquoted
     return _QUOTED.sub(" ", text)
 
@@ -630,7 +653,7 @@ def _file_group_command(scope):
         rf"(?P<leading>{group})?\s*{scope}\s*"
         rf"(?(leading)|(?P<trailing>{group})?)"
         rf"\s*(?:限制|[條条]件|filters?)?\s*"
-        rf"(?:(?:都|皆|一律)?\s*(?P<after>{operation}))?\s*",
+        rf"(?:(?:都|皆|一律)?\s*(?P<after>{operation}))?\s*了?\s*",
         re.I,
     )
 
@@ -669,7 +692,9 @@ def dated_format_replacement(head, tail):
     return format_replacement(edit) if edit else None
 
 
-_CLAUSE_PARTS = re.compile(rf"{_QUOTED.pattern}|[,;。!?]")
+_CLAUSE_PARTS = re.compile(
+    rf"{_QUOTED.pattern}|[,;。!?]|\.(?=\s|[^\x00-\x7f]|$)"
+)
 
 
 def _split_clauses(text):
@@ -728,7 +753,7 @@ def _group_commands(texts, field):
     for text in reversed(texts):
         if (text := _bounded_format_text(text)) is None:
             continue
-        for clause in re.split(r"[,;。!?]", _QUOTED.sub("「」", text)):
+        for clause in _split_clauses(_QUOTED.sub("「」", text)):
             clause = clause.strip(" .")
             if field in _ANY_FILE and _ANY_FILE[field].fullmatch(clause):
                 commands.update(dict.fromkeys(_FILE_GROUPS, "clear"))

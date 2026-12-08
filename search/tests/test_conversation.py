@@ -12,7 +12,11 @@ import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
 from search.tests.asgi_client import ASGITestClient
-from search.tests.conversation_regressions import grammar_regressions
+from search.tests.conversation_regressions import (
+    cross_clause_period_regressions,
+    grammar_regressions,
+    written_format_regressions,
+)
 
 from search.api.shared.config import Settings
 from search.api.conversation.app import create_app
@@ -1773,32 +1777,90 @@ class ConversationHTTPTests(unittest.TestCase):
     def test_main_grammar_regressions(self):
         for case, request, plan, expected in grammar_regressions():
             with self.subTest(case=case, query=request["query"]):
-                self.backend.calls.clear()
-                self.backend.plan = plan
-                reply = self.send(**request).json()
-                retrieval = [
-                    p for op, p, _ in self.backend.calls if op == "retrieve"
-                ]
-                if expected is None:
-                    self.assertEqual("clarification_required", reply["status"])
-                    self.assertEqual(
-                        SearchState.model_validate(
-                            request["state"]
-                        ).model_dump(),
-                        reply["state"],
-                    )
-                    self.assertEqual([], retrieval)
-                else:
-                    self.assertEqual("ok", reply["status"])
-                    self.assertEqual(1, len(retrieval))
-                    for field, value in expected.items():
-                        self.assertEqual(value, reply["state"][field])
-                        self.assertEqual(
-                            validate_conditions({field: value}),
-                            validate_conditions(
-                                {field: retrieval[0]["conditions"][field]}
-                            ),
-                        )
+                self.assert_grammar_turn(request, plan, expected)
+
+    def test_written_formats_ground_replacements_after_clear(self):
+        for request, plan, expected in written_format_regressions():
+            with self.subTest(query=request["query"]):
+                self.assert_grammar_turn(request, plan, expected)
+
+    def test_cross_clause_qualifiers_do_not_close_the_period(self):
+        for request, plan, expected in cross_clause_period_regressions():
+            with self.subTest(query=request["query"]):
+                self.assert_grammar_turn(request, plan, expected)
+
+    def test_nonexclusive_year_rejects_a_planned_single_year(self):
+        previous = {"start": "2018", "end": "2024"}
+        for query, narrowed in (
+            ("2021 年；不只那年", {"start": "2021", "end": "2021"}),
+            (
+                "別只查 2021 年。也納入其他年份",
+                {"start": "2021-01-01", "end": "2021-12-31"},
+            ),
+        ):
+            with self.subTest(query=query):
+                self.assert_grammar_turn(
+                    {
+                        "query": query,
+                        "state": {"topic": "車站客流", "time": previous},
+                    },
+                    {
+                        **PLAN,
+                        "action": "refine",
+                        "topic": None,
+                        "time_op": "set",
+                        "time": narrowed,
+                    },
+                    None,
+                )
+
+    def test_nonexclusive_year_accepts_explicit_wider_range(self):
+        wider = {"start": "2018", "end": "2024"}
+        self.assert_grammar_turn(
+            {
+                "query": "別只查 2021 年。查 2018 年到 2024 年的資料",
+                "state": {
+                    "topic": "車站客流",
+                    "time": {"start": "2019", "end": "2023"},
+                },
+            },
+            {
+                **PLAN,
+                "action": "refine",
+                "topic": None,
+                "time_op": "set",
+                "time": wider,
+            },
+            {"time": wider},
+        )
+
+    def assert_grammar_turn(self, request, plan, expected):
+        self.backend.calls.clear()
+        self.backend.plan = plan
+        response = self.send(**request)
+        self.assertEqual(200, response.status_code, response.text)
+        reply = response.json()
+        retrieval = [p for op, p, _ in self.backend.calls if op == "retrieve"]
+        if expected is None:
+            self.assertEqual("clarification_required", reply["status"])
+            self.assertEqual(
+                SearchState.model_validate(request["state"]).model_dump(),
+                reply["state"],
+            )
+            self.assertEqual([], retrieval)
+            return
+        self.assertEqual("ok", reply["status"])
+        self.assertEqual(1, len(retrieval))
+        topic = plan["topic"] or request.get("state", {}).get("topic")
+        self.assertEqual(topic, retrieval[0]["query"])
+        for field, value in expected.items():
+            self.assertEqual(value, reply["state"][field])
+            self.assertEqual(
+                validate_conditions({field: value}),
+                validate_conditions(
+                    {field: retrieval[0]["conditions"][field]}
+                ),
+            )
 
     def test_clear_replacement_requires_independent_group_evidence(self):
         previous = {
