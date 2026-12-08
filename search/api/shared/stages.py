@@ -126,6 +126,7 @@ class StageTrace:
     def __init__(self):
         self.lock = Lock()
         self.status = dict.fromkeys(TURN_STAGES, "skipped")
+        self.discarded_catalog_fields = set()
         self.first_recall_failure = None
         self.recall = {"bm25": {}, "vector": {}}
         self.index_filter = {}
@@ -139,6 +140,10 @@ class StageTrace:
     def mark(self, name, status):
         with self.lock:
             self.status[name] = status
+
+    def record_discarded_catalog_fields(self, fields):
+        with self.lock:
+            self.discarded_catalog_fields.update(fields)
 
     def recall_failed(self, name):
         with self.lock:
@@ -202,20 +207,23 @@ class StageTrace:
 
     def turn_data(self):
         with self.lock:
-            return deepcopy(
-                {
-                    "status": self.status,
-                    "first_recall_failure": self.first_recall_failure,
-                    **{
-                        name: [forms[key] for key in sorted(forms)]
-                        for name, forms in self.recall.items()
-                    },
-                    "rrf": self.rrf,
-                    "index_filter": self.index_filter,
-                    "conditions": self.conditions,
-                    "rerank": self.rerank,
-                }
-            )
+            data = {
+                "status": self.status,
+                "first_recall_failure": self.first_recall_failure,
+                **{
+                    name: [forms[key] for key in sorted(forms)]
+                    for name, forms in self.recall.items()
+                },
+                "rrf": self.rrf,
+                "index_filter": self.index_filter,
+                "conditions": self.conditions,
+                "rerank": self.rerank,
+            }
+            if self.discarded_catalog_fields:
+                data["discarded_catalog_fields"] = sorted(
+                    self.discarded_catalog_fields
+                )
+            return deepcopy(data)
 
     def overview_data(self, ids, status):
         reason = self.overview_reason

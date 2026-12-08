@@ -43,9 +43,7 @@ def key():
 
 def _refinement_plan(query):
     result = {**PLAN, "action": "refine", "topic": None}
-    if query == "只要英文資料":
-        result["language"] = include("英文")
-    elif "CSV" in query:
+    if "CSV" in query:
         result.update(formats=include("CSV"))
     elif "2024" in query:
         result.update(time_op="set", time={"start": "2024", "end": "2024"})

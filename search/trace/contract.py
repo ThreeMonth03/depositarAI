@@ -6,7 +6,7 @@ from typing import Annotated, Literal, get_args
 
 from pydantic import Field, ValidationInfo, field_validator, model_validator
 
-from search.api.conversation.contract import SearchState, TurnPlan
+from search.api.conversation.contract import CommittedPlan, SearchState
 from search.api.retrieval.schemas import (
     ConditionCounts,
     ConditionName,
@@ -281,7 +281,7 @@ class ConditionEdits(StrictModel):
     """The validated plan the API reported and the conditions it ran."""
 
     kind: Literal["condition_edits"] = "condition_edits"
-    plan: TurnPlan | None
+    plan: CommittedPlan | None
     parsed_conditions: Conditions | None
     applied_conditions: Conditions | None
 

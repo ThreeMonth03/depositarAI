@@ -36,10 +36,11 @@ async function turn(page: Page, action: () => Promise<void>): Promise<Reply> {
 async function firstSearch(page: Page, query = "氣候") {
   await page.goto("/");
   await page.getByRole("textbox", { name: "搜尋或追問" }).fill(query);
-  await turn(page, () =>
+  const reply = await turn(page, () =>
     page.getByRole("button", { name: "送出搜尋" }).click(),
   );
   await expect(toolbar(page)).toBeVisible();
+  return reply;
 }
 
 async function apply(page: Page) {
@@ -495,7 +496,7 @@ for (const [device, viewport] of Object.entries({
   }
 }
 
-test("catalog filters show exact counts through editing and a typed refinement", async ({
+test("catalog filters show exact counts and combine with time and format", async ({
   page,
 }) => {
   await firstSearch(page, "樣本觀測");
@@ -535,7 +536,14 @@ test("catalog filters show exact counts through editing and a typed refinement",
     { value: "科學資料", count: 0 },
   ]);
 
-  const english = await followUp(page, "只要英文資料");
+  const typed = await followUp(page, "只要英文資料");
+  expect(typed.result.state.language).toBeUndefined();
+  expect(typed.result.search?.applied_conditions).toEqual(
+    dataType.result.search?.applied_conditions,
+  );
+  await byName(page, "語言").click();
+  await toolbar(page).getByRole("checkbox", { name: "英文 1 筆" }).check();
+  const english = await apply(page);
   expectTime(english, "2024");
   expectFormats(english, ["TIFF"], []);
   expect(english.result.search?.applied_conditions).toMatchObject({
@@ -608,6 +616,37 @@ test("the BFF rejects a catalog value absent from the sealed vocabulary without 
   expect(result.version).toBe(2);
   expect(result.result.search?.cards).toHaveLength(2);
 });
+
+for (const [field, label, value, count, operator] of [
+  ["publisher", "發布者", "測試氣候中心", 2, "exclude"],
+  ["data_type", "資料類型", "影像", 2, "include"],
+  ["language", "語言", "英文", 3, "exclude"],
+] as const) {
+  test(`${label} can ${operator} a displayed value at its exact count`, async ({
+    page,
+  }) => {
+    const first = await firstSearch(page, "樣本觀測");
+    const total = first.result.search?.cards.length ?? 0;
+    expect(total).toBe(5);
+    await byName(page, label).click();
+    await toolbar(page)
+      .getByRole("combobox", { name: `${label}條件` })
+      .selectOption(operator);
+    await toolbar(page)
+      .getByRole("checkbox", { name: `${value} ${count} 筆` })
+      .check();
+    const { result } = await apply(page);
+    const hits = operator === "include" ? count : total - count;
+    expect(result.search?.cards).toHaveLength(hits);
+    expect(result.search?.applied_conditions?.[field]?.[operator]).toEqual([
+      value,
+    ]);
+    expect(
+      result.search?.facets?.[field]?.find((option) => option.value === value)
+        ?.count,
+    ).toBe(operator === "include" ? hits : 0);
+  });
+}
 
 for (const [device, viewport] of Object.entries({
   desktop: { width: 1280, height: 900 },

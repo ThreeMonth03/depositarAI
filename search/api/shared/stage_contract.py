@@ -48,6 +48,13 @@ class ConditionCheck(StrictModel):
 
 class TurnStages(StrictModel):
     status: dict[StageName, Status]
+    discarded_catalog_fields: list[
+        Literal[CatalogField, "catalog_pairing"]
+    ] = Field(
+        default_factory=list,
+        max_length=4,
+        exclude_if=lambda fields: not fields,
+    )
     first_recall_failure: Literal["bm25", "vector", "index_filter"] | None
     bm25: list[Recall] = Field(max_length=4)
     vector: list[Recall] = Field(max_length=4)

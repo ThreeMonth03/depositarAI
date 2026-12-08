@@ -20,13 +20,7 @@ from search.planning.predicates import FORMATS, MAX_DAY, MIN_DAY, date_bounds
 from ..shared.admission import Busy, FairQueue, ScoreSession, Slots
 from ..shared.backend import BackendFailure, observe_stage
 from ..shared.catalog import sealed_bundle
-from .catalog_conditions import (
-    ALIASES,
-    catalog_state_matches,
-    catalog_wording,
-    label_key,
-    label_pattern,
-)
+from ..shared.stages import current_trace
 from . import cues
 from .calendar import (
     calendar_text,
@@ -62,7 +56,9 @@ from .time import (
 )
 from .translation import checked_forms, needs_translation
 from .contract import (
+    DISCARDED_CATALOG_FIELDS,
     MESSAGES,
+    PLANNER_CATALOG_FIELDS,
     ChoiceReply,
     ConditionChoice,
     ConditionEditRequest,
@@ -76,6 +72,7 @@ from .contract import (
     TurnPlan,
     TurnRequest,
     TurnResponse,
+    strip_planner_catalog_fields,
     unresolved_reference,
     _civil_bounds,
     carries_time,
@@ -650,7 +647,7 @@ def _planning_inputs(
         )
     planning_request = PlanRequest.model_validate(
         {
-            **request.model_dump(),
+            **request.model_dump(exclude={"state": set(CATALOG_FIELDS)}),
             "query": calendar.query,
             "pending": corrected_pending(request.pending, calendar),
             # The scope gate read this question framed as a search; the
@@ -985,6 +982,23 @@ def _use_retried_topic(first, retried, subjects):
     return {**first, "topic": plan.topic, "topic_zh": None}
 
 
+async def _call_planner(call, payload, timeout, **kwargs):
+    output = await call("conversation_plan", payload, timeout, **kwargs)
+    output, discarded = strip_planner_catalog_fields(output)
+    if not isinstance(output, dict):
+        return output
+    output = dict(output)
+    reported = output.pop(DISCARDED_CATALOG_FIELDS, ())
+    if (trace := current_trace.get()) is not None:
+        fields = set(discarded)
+        if isinstance(reported, list):
+            fields.update(
+                name for name in PLANNER_CATALOG_FIELDS if name in reported
+            )
+        trace.record_discarded_catalog_fields(fields)
+    return output
+
+
 async def _planner_output(
     planning_request, found, request_id, call, deadline, subjects
 ):
@@ -995,8 +1009,8 @@ async def _planner_output(
     place exclusion can be removed independently. The caller checks the output
     against the original text.
     """
-    output = await call(
-        "conversation_plan", planning_request.model_dump(), PLAN_TIMEOUT_S
+    output = await _call_planner(
+        call, planning_request.model_dump(), PLAN_TIMEOUT_S
     )
     budget = deadline - asyncio.get_running_loop().time() - PLAIN_RESERVE_S
     if budget < MIN_RETRY_S:
@@ -1010,8 +1024,8 @@ async def _planner_output(
         payload["retry_after"] or "independent_place_exclusion",
     )
     try:
-        retried = await call(
-            "conversation_plan",
+        retried = await _call_planner(
+            call,
             payload,
             min(PLAN_TIMEOUT_S, budget),
             timed="conversation_plan_retry",
@@ -1036,7 +1050,7 @@ def _cue_text(request, waived):
     return request.query
 
 
-def _cue_notices(found, waived, language_applied=False):
+def _cue_notices(found, waived):
     """Name unapplied cues and explain what the search can provide."""
     notices = [
         MESSAGES[key]
@@ -1047,7 +1061,7 @@ def _cue_notices(found, waived, language_applied=False):
         if present
     ]
     for key, values in (
-        ("language_unapplied", () if language_applied else found.language),
+        ("language_unapplied", found.language),
         ("place_exclusion_unapplied", tuple(f"排除{p}" for p in found.places)),
         ("preference_unapplied", found.preference),
     ):
@@ -1709,7 +1723,7 @@ def _limit_plan(plan, request, limits):
 
 
 async def _plan(
-    request, request_id, call, response, translate, deadline, limits, catalog
+    request, request_id, call, response, translate, deadline, limits
 ):
     """Plan while borrowing the turn's timed call, reply factory, topic
     translator and deadline.
@@ -1779,143 +1793,10 @@ async def _plan(
     plan = _check_extensions(plan, request, sources, response)
     if isinstance(plan, TurnResponse):
         return plan
-    return await _finish_plan(
-        plan,
-        request,
-        subjects,
-        notices,
-        found,
-        waived,
-        translate,
-        catalog,
-        response,
-        calendar,
-    )
-
-
-def _catalog_question(request):
-    return (
-        f"「{request.query}」中的條件要怎麼套用？"
-        + MESSAGES["unknown_catalog_value"]
-    )
-
-
-async def _catalog_commit_question(request, state, catalog):
-    text = label_key(without_titles(request.query))
-    try:
-        values = await catalog()
-    except BackendFailure:
-        if catalog_wording(text, publisher_lookup=False) or any(
-            getattr(request.state, name) or getattr(state, name)
-            for name in CATALOG_FIELDS
-        ):
-            return _catalog_question(request)
-        return None
-    if not catalog_state_matches(request.query, request.state, state, values):
-        return _catalog_question(request)
-    return None
-
-
-def _resolve_label(name, value, vocab, sources, retained):
-    key = label_key(value)
-    if not key:
-        raise InvalidCatalogCondition("empty catalog value")
-    if value in retained:
-        return value
-    aliases = next(
-        (group for group in ALIASES.get(name, ()) if key in group),
-        (key,),
-    )
-    mentioned = {
-        alias
-        for alias in aliases
-        if any(label_pattern(alias).search(text) for text in sources)
-    }
-    if key in mentioned:
-        canonical = {label for label in vocab if label_key(label) == key}
-        if len(canonical) == 1:
-            return canonical.pop()
-    exact = {label for label in vocab if label_key(label) in mentioned}
-    compatible = {label for label in vocab if label_key(label) in aliases}
-    candidates = exact or (compatible if mentioned else set())
-    if len(candidates) != 1:
-        raise InvalidCatalogCondition("ambiguous or unknown catalog value")
-    return candidates.pop()
-
-
-def _resolve_catalog_side(name, side, value, vocab, sources, previous):
-    if isinstance(value, str):
-        return value
-    values = value.values if side == "include" else value
-    retained = getattr(previous, side, ())
-    labels = list(
-        dict.fromkeys(
-            _resolve_label(name, label, vocab, sources, retained)
-            for label in values
-        )
-    )
-    return {"mode": "any", "values": labels} if side == "include" else labels
-
-
-async def _resolved_catalog_plan(plan, request, catalog):
-    edits = plan.catalog_edits()
-    if all(isinstance(edit, str) for edit in edits.values()):
-        return plan
-    vocab = await catalog()
-    sources = [
-        label_key(text) for text in (request.query, request.pending) if text
-    ]
-    patch = {}
-    for name, edit in edits.items():
-        if not isinstance(edit, str):
-            patch[name] = {
-                side: _resolve_catalog_side(
-                    name,
-                    side,
-                    getattr(edit, side),
-                    vocab[name],
-                    sources,
-                    getattr(request.state, name),
-                )
-                for side in ("include", "exclude")
-            }
-    return TurnPlan.model_validate({**plan.model_dump(), **patch})
-
-
-def _catalog_warning(plan):
-    if plan is not None and plan.catalog_pairing:
-        return (
-            "目前一次只能套用一組條件。本輪已用可組合的條件搜尋，"
-            "可以拆成多次搜尋，或從工具列調整。"
-        )
-    return None
-
-
-async def _finish_plan(
-    plan,
-    request,
-    subjects,
-    notices,
-    found,
-    waived,
-    translate,
-    catalog,
-    response,
-    calendar,
-):
-    try:
-        plan = await _resolved_catalog_plan(plan, request, catalog)
-    except InvalidCatalogCondition:
-        return response(
-            "clarification_required",
-            _catalog_question(request),
-            reason="unknown_catalog_value",
-        )
     plan, omitted_subjects = _complete_research_plan(plan, subjects)
-    plan, english = await _translated_plan(request, plan, found, translate)
     notices.extend(omitted_subjects)
-    notices.extend(_cue_notices(found, waived, plan.language != "keep"))
-    return plan, english, calendar, notices
+    plan, english = await _translated_plan(request, plan, found, translate)
+    return plan, english, calendar, notices + _cue_notices(found, waived)
 
 
 def _retrieval_text(request, state, plan, english):
@@ -2102,7 +1983,6 @@ class ConversationEngine:
                 ),
                 deadline,
                 limits,
-                self.catalog_values,
             )
 
     async def _plain_after_busy(
@@ -2186,9 +2066,7 @@ class ConversationEngine:
                     plan=plan,
                     retrieval_text=retrieval_text,
                     condition_choices=limits.choices if status == "ok" else [],
-                    condition_warning=(
-                        _condition_warning(limits) or _catalog_warning(plan)
-                    )
+                    condition_warning=_condition_warning(limits)
                     if status == "ok"
                     else None,
                 )
@@ -2215,9 +2093,6 @@ class ConversationEngine:
                     plan, english, calendar, cue_notices = planned
                     stage = "state_application"
                     state = _applied_state(plan, request, response, calendar)
-                    state = await self._checked_catalog_state(
-                        request, state, response
-                    )
                     if isinstance(state, TurnResponse):
                         return state
                     applied = plan
@@ -2311,21 +2186,6 @@ class ConversationEngine:
                     plan=applied,
                 )
 
-    async def _checked_catalog_state(self, request, state, response):
-        if isinstance(state, TurnResponse) or isinstance(
-            request, ConditionEditRequest
-        ):
-            return state
-        if message := await _catalog_commit_question(
-            request, state, self.catalog_values
-        ):
-            return response(
-                "clarification_required",
-                message,
-                reason="unknown_catalog_value",
-            )
-        return state
-
     async def plain(self, request, request_id, arrived, deadline, key=None):
         """Search the latest text with no model, condition or state change.
 
@@ -2405,7 +2265,7 @@ class ConversationEngine:
                 revision=self.settings.revision,
             )
 
-        if question := await self._plain_commit_question(request):
+        if question := _plain_question(request):
             return response(
                 "clarification_required",
                 question[0],
@@ -2436,15 +2296,6 @@ class ConversationEngine:
         if omitted := _stated_condition_notice(request.query, SearchState()):
             message += omitted
         return response("degraded", message, search)
-
-    async def _plain_commit_question(self, request):
-        if question := _plain_question(request):
-            return question
-        if message := await _catalog_commit_question(
-            request, SearchState(), self.catalog_values
-        ):
-            return message, "unknown_catalog_value"
-        return None
 
 
 class OverviewEngine:

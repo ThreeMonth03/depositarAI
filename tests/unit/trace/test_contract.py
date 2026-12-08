@@ -71,6 +71,15 @@ class OverviewProjectionTests(unittest.TestCase):
 
 
 class EventVersionTests(unittest.TestCase):
+    def test_stage_trace_preserves_only_discarded_catalog_field_names(self):
+        value = event_v7()
+        stages = value["stages"]
+        stages["discarded_catalog_fields"] = ["data_type", "language"]
+        self.assertEqual(value, validate_event(copy.deepcopy(value)))
+        stages["discarded_catalog_fields"] = ["raw catalog value"]
+        with self.assertRaises(ValueError):
+            validate_event(value)
+
     def test_current_and_legacy_events_are_readable(self):
         self.assertEqual(7, TRACE_VERSION)
         for value in (

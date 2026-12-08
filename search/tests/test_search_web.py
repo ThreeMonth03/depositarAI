@@ -890,7 +890,7 @@ class WebHTTPTests(unittest.TestCase):
         self.upstream.turn = turn
         return backend
 
-    def test_catalog_followups_preserve_state_on_a_silent_edit(self):
+    def test_catalog_followups_preserve_toolbar_conditions(self):
         backend = self.use_conversation_engine()
         original = self.start_reference_session(backend, "CSV")
         refine = {**PLAN, "action": "refine", "topic": None}
@@ -901,21 +901,40 @@ class WebHTTPTests(unittest.TestCase):
         }
         with patch.object(
             ConversationEngine, "catalog_values", return_value=vocab
-        ):
-            backend.plan = {**refine, "publisher": include("海岸研究中心")}
-            applied = self.reference_turn("只要海岸研究中心的", 1).state
-            self.assertEqual(original.time, applied.time)
-            self.assertEqual(original.formats, applied.formats)
-            self.assertEqual(["海岸研究中心"], applied.publisher.include)
-            backend.plan = {**refine, "publisher": "clear"}
-            backend.calls.clear()
-            reply = self.reference_turn(
-                "岩岸水質也想找", 2, "clarification_required"
+        ) as catalog:
+            edited = self.edit(
+                {
+                    "op": "add",
+                    "value": {
+                        "group": "publisher_include",
+                        "values": ["海岸研究中心"],
+                    },
+                }
             )
-        self.assertEqual("unknown_catalog_value", reply.reason)
+        self.assertEqual(200, edited.status_code, edited.text)
+        catalog.assert_awaited_once()
+        applied = self.store.get(self.token).state
+        self.assertEqual(original.time, applied.time)
+        self.assertEqual(original.formats, applied.formats)
+        self.assertEqual(["海岸研究中心"], applied.publisher.include)
+
+        backend.plan = {
+            **refine,
+            "publisher": "clear",
+            "language": include("英文"),
+        }
+        backend.calls.clear()
+        reply = self.reference_turn("只要英文資料，不要海岸研究中心的", 2)
         self.assertEqual(applied, reply.state)
         self.assertEqual(applied, self.store.get(self.token).state)
-        self.assertFalse(any(op == "retrieve" for op, _, _ in backend.calls))
+        (retrieval,) = [
+            payload for op, payload, _ in backend.calls if op == "retrieve"
+        ]
+        self.assertEqual(
+            applied.publisher.model_dump(),
+            retrieval["conditions"]["publisher"],
+        )
+        self.assertNotIn("language", retrieval["conditions"])
 
     def reference_turn(self, query, version, status="ok"):
         response = self.client.post(

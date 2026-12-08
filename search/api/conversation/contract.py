@@ -1151,33 +1151,8 @@ class CatalogEdit(StrictModel):
         return value if isinstance(value, str) else _catalog_values(value)
 
 
-KeepOrCatalogEdit = Literal["keep", "clear"] | CatalogEdit
-
-
 class InvalidCatalogCondition(ValueError):
-    """A catalog value could not be resolved or no longer exists."""
-
-
-class CatalogEdits(StrictModel):
-    publisher: KeepOrCatalogEdit = Field(
-        default="keep", exclude_if=lambda value: value == "keep"
-    )
-    data_type: KeepOrCatalogEdit = Field(
-        default="keep", exclude_if=lambda value: value == "keep"
-    )
-    language: KeepOrCatalogEdit = Field(
-        default="keep", exclude_if=lambda value: value == "keep"
-    )
-    catalog_pairing: bool = Field(
-        default=False, exclude_if=lambda value: not value
-    )
-
-    def catalog_edits(self):
-        return {
-            name: edit
-            for name in CATALOG_FIELDS
-            if (edit := getattr(self, name)) != "keep"
-        }
+    """A submitted value does not exist in the catalog."""
 
 
 class SearchState(CatalogConditions):
@@ -1233,6 +1208,22 @@ class PlanRequest(TurnRequest):
         ]
         | None
     ) = None
+
+
+PLANNER_CATALOG_FIELDS = (*CATALOG_FIELDS, "catalog_pairing")
+DISCARDED_CATALOG_FIELDS = "discarded_catalog_fields"
+
+
+def strip_planner_catalog_fields(value):
+    """Remove unsupported catalog edits before validating a model reply."""
+    if not isinstance(value, dict):
+        return value, ()
+    fields = tuple(name for name in PLANNER_CATALOG_FIELDS if name in value)
+    if not fields:
+        return value, ()
+    return {
+        key: item for key, item in value.items() if key not in fields
+    }, fields
 
 
 # Optional v14 extension to the strict turn response.
@@ -1444,7 +1435,7 @@ Clarification = (
 )
 
 
-class TurnPlan(CatalogEdits):
+class TurnPlan(StrictModel):
     action: Literal["new_search", "refine", "clarify", "reject"]
     topic: str | None = Field(max_length=256)
     # The searched topic in Chinese when it is written in another language,
@@ -1465,7 +1456,6 @@ class TurnPlan(CatalogEdits):
         "missing_topic",
         "unsupported_condition",
         "location_not_supported",
-        "unknown_catalog_value",
         "off_topic",
         "unsafe",
     ]
@@ -1500,7 +1490,6 @@ class TurnPlan(CatalogEdits):
                 "missing_topic",
                 "unsupported_condition",
                 "location_not_supported",
-                "unknown_catalog_value",
             },
             "reject": {"off_topic", "unsafe"},
         }
@@ -1513,8 +1502,6 @@ class TurnPlan(CatalogEdits):
             or self.time_op != "keep"
             or self.formats != "keep"
             or self.extensions != "keep"
-            or self.catalog_edits()
-            or self.catalog_pairing
         ):
             raise ValueError("non-search cannot change state")
         if self.action == "new_search" and not self.topic:
@@ -1555,14 +1542,37 @@ class TurnPlan(CatalogEdits):
         state.extensions = apply_format_edit(
             state.extensions, self.extensions, ExtensionCondition
         )
-        for name in CATALOG_FIELDS:
-            value = apply_format_edit(
-                getattr(state, name), getattr(self, name), CatalogCondition
-            )
-            setattr(state, name, value)
         if not state.topic:
             raise ValueError("refinement needs an existing topic")
         return SearchState.model_validate(state.model_dump())
+
+
+class CatalogConditionPlan(TurnPlan):
+    """A toolbar edit that can change an exact catalog condition."""
+
+    action: Literal["refine"]
+    publisher: CatalogEdit | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    data_type: CatalogEdit | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    language: CatalogEdit | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+
+    def apply(self, previous):
+        state = super().apply(previous)
+        for name in CATALOG_FIELDS:
+            if edit := getattr(self, name):
+                value = apply_format_edit(
+                    getattr(state, name), edit, CatalogCondition
+                )
+                setattr(state, name, value)
+        return SearchState.model_validate(state.model_dump())
+
+
+CommittedPlan = TurnPlan | CatalogConditionPlan
 
 
 CatalogGroup = Literal[
@@ -1851,7 +1861,12 @@ class ConditionEditRequest(StrictModel):
             }.get(field, CatalogEdit)
             sides = {"include": "keep", "exclude": "keep", side: "clear"}
             patch[field] = model(**sides)
-        return TurnPlan(action="refine", topic=None, reason="none", **patch)
+        plan_type = (
+            CatalogConditionPlan
+            if any(name in patch for name in CATALOG_FIELDS)
+            else TurnPlan
+        )
+        return plan_type(action="refine", topic=None, reason="none", **patch)
 
 
 def grounded_choice_source(plan, query, pending):
@@ -1906,7 +1921,7 @@ class TurnResponse(StrictModel):
     # or the model's own reject/clarify decision; null when a rule or
     # failure ended the turn before a plan was used. Only the website trace
     # keeps it.
-    plan: TurnPlan | None = None
+    plan: CommittedPlan | None = None
 
     @model_validator(mode="after")
     def search_has_its_plan(self):
@@ -2022,7 +2037,7 @@ class OverviewResponse(StrictModel):
         return self
 
 
-class ModelTurnPlan(CatalogEdits):
+class ModelTurnPlan(StrictModel):
     """One value per field prevents contradictory
     operation/value pairs in JSON.
     """
@@ -2049,7 +2064,6 @@ class ModelTurnPlan(CatalogEdits):
         "missing_topic",
         "unsupported_condition",
         "location_not_supported",
-        "unknown_catalog_value",
         "off_topic",
         "unsafe",
     ]
@@ -2073,9 +2087,6 @@ class ModelTurnPlan(CatalogEdits):
                 "time_clear_text": self.time_clear_text
                 if self.time == "clear"
                 else None,
-                **self.model_dump(
-                    include={*CATALOG_FIELDS, "catalog_pairing"}
-                ),
                 "time_op": self.time
                 if isinstance(self.time, str)
                 else "lunar"
@@ -2241,7 +2252,6 @@ def model_plan_schema(
             "missing_topic",
             "unsupported_condition",
             "location_not_supported",
-            "unknown_catalog_value",
         ],
         "reject": ["off_topic", "unsafe"],
     }.items():
@@ -2277,8 +2287,7 @@ def _plan_branch(base, action, reasons, relative_only):
     if action in {"clarify", "reject"}:
         del fields["time_clear_text"]
         fields["topic"] = {"type": "null"}
-        fields["catalog_pairing"] = {"type": "boolean", "enum": [False]}
-        for key in ("time", "formats", "extensions", *CATALOG_FIELDS):
+        for key in ("time", "formats", "extensions"):
             fields[key] = {"type": "string", "enum": ["keep"]}
     return branch
 
@@ -2301,10 +2310,6 @@ MESSAGES = {
     "unsupported_condition": (
         "目前無法依這個條件篩選。要改用資料涵蓋期間、格式或副檔名嗎？"
     ),
-    "unknown_catalog_value": (
-        "請確認發布者、資料類型或語言的名稱。可輸入目錄上的名稱，"
-        "或從結果頁工具列選取條件。"
-    ),
     "update_date_unsupported": ("日期可依資料涵蓋期間篩選。想查哪段期間？"),
     "previous_conditions": (
         "要把條件改成什麼？請直接寫出日期或格式，例如「改成 CSV」。"
@@ -2312,7 +2317,7 @@ MESSAGES = {
     "option_reference": (
         "要採用哪個條件？請直接寫出日期或選項，例如「西元 2023 年」。"
     ),
-    "format_conflict": "要保留還是排除這個條件值？",
+    "format_conflict": "要保留還是排除這個格式或副檔名？",
     "format_not_stated": (
         "要找或排除哪種檔案格式？請直接寫出，例如 CSV 或 PDF。"
     ),

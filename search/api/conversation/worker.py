@@ -4,18 +4,21 @@ worker, not the public model API.
 
 import json
 
+from search.catalog.policy import CATALOG_FIELDS
 from search.planning.clock import normalize_context
 from search.planning.model import LocalPlanner
 from search.planning.predicates import FORMATS
 from ..shared.config import Settings
 from search.serialization import strict_json
 from .contract import (
+    DISCARDED_CATALOG_FIELDS,
     InvalidModelExtensions,
     PlanRequest,
     ReversedModelTime,
     TooManyModelExtensions,
     compile_model_plan,
     model_plan_schema,
+    strip_planner_catalog_fields,
 )
 from . import overview, translation
 from .calendar import calendar_text, without_titles
@@ -204,24 +207,14 @@ PROMPT = (
     "require\n"
     "clarify/location_not_supported. Do not geocode. Generic habitats are not "
     "places.\n"
-    "publisher, data_type, language: exact catalog conditions. A dataset's "
-    "publisher is the publishing project or organization. data_type is "
-    "the kind of data, such as 影像 or 文件, not a file format. language "
-    "is the dataset's language, not the language of your reply. Set the "
-    "named field on both a new search and a refinement when requested. "
-    "Copy the value as stated, without guessing or translating it. "
-    'For only 英文 use language={"include":{"mode":"any","values":'
-    '["英文"]},"exclude":"keep"}. For exclude 影像 use data_type='
-    '{"include":"keep","exclude":["影像"]}. Keep other groups. '
-    "Same-field inclusions are alternatives and exclusions remove "
-    "each listed value. Combine different fields with AND. "
-    "If required values were never supplied, use clarify with reason "
-    "unknown_catalog_value. The server resolves exact catalog labels. "
-    "Keep catalog restrictions out of topic. If OR pairs these fields "
-    "with different filters, set catalog_pairing=true and give the closest "
-    "flat search, keeping alternatives within each field.\n"
-    "An independent place exclusion cannot be applied. Search the "
-    "remaining subject without using the excluded place in topic.\n"
+    "Dataset LANGUAGE (英文資料集, English data) is not a condition, and a "
+    "place\n"
+    "EXCLUSION (除了台北市以外, 不要台北市的, 不是台北的, except Taipei) "
+    "cannot be "
+    "applied: search\n"
+    "the remaining subject; never put the language word or the excluded "
+    "place in topic.\n"
+    "The program tells the user they were not applied.\n"
     "Unclear recent dates: clarify/ambiguous_time. Treat first-person "
     "background such as 我最近在寫論文 or I recently changed teams as context "
     "about the user. Apply dates in the actual dataset request.\n"
@@ -247,10 +240,10 @@ PROMPT = (
     "When a reply resolves a pending question, combine the answer with the "
     "pending request and decide whether it continues the committed search.\n"
     "Search using supported conditions when an independent place "
-    "exclusion or soft preference cannot be applied. "
+    "exclusion, language condition or soft preference cannot be applied. "
     "Clarify when dropping a constraint would misrepresent the request "
     "(update date,\n"
-    "formats of "
+    "OR across different fields such as 2024 CSV or 2022 JSON, formats of "
     "one\n"
     "specific file, more than 4 formats in one group, comparing the second "
     "result,\n"
@@ -410,9 +403,7 @@ PROMPT = (
     '"time":"keep","formats":"keep","extensions":"keep","reason":"none"}\n'
     'Empty state + "找高雄空氣品質的英文資料集" ->\n'
     '{"action":"new_search","topic":"高雄 空氣品質",'
-    '"time":"keep","formats":"keep","extensions":"keep",'
-    '"language":{"include":{"mode":"any","values":["英文"]},'
-    '"exclude":"keep"},"reason":"none"}\n'
+    '"time":"keep","formats":"keep","extensions":"keep","reason":"none"}\n'
     'Empty state + "找除了高雄市以外的空氣品質資料" ->\n'
     '{"action":"new_search","topic":"空氣品質",'
     '"time":"keep","formats":"keep","extensions":"keep","reason":"none"}\n'
@@ -530,7 +521,12 @@ def plan(payload):
         prompt,
         json.dumps(
             request.model_dump(
-                exclude={"context", "value_question", "retry_after"}
+                exclude={
+                    "context": True,
+                    "value_question": True,
+                    "retry_after": True,
+                    "state": set(CATALOG_FIELDS),
+                }
             ),
             ensure_ascii=False,
         ),
@@ -544,9 +540,19 @@ def plan(payload):
     if result["status"] != "ok":
         return {"error": "planner_incomplete"}
     try:
-        return compile_model_plan(
-            strict_json(result["visible_output"].encode())
-        ).model_dump()
+        value = strict_json(result["visible_output"].encode())
+    except (ValueError, TypeError, KeyError):
+        return {"error": "planner_invalid_output"}
+    value, discarded = strip_planner_catalog_fields(value)
+    output = _compile_plan(value)
+    if discarded:
+        output[DISCARDED_CATALOG_FIELDS] = list(discarded)
+    return output
+
+
+def _compile_plan(value):
+    try:
+        return compile_model_plan(value).model_dump()
     except TooManyModelExtensions:
         return {"error": "planner_extension_limit"}
     except InvalidModelExtensions:
