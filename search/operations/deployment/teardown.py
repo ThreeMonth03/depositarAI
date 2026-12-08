@@ -55,6 +55,7 @@ ERROR_CODES = frozenset(
         "gateway_absent",
         "release_unknown",
         "release_routed",
+        "release_identity_changed",
         "inference_unknown",
         "inference_clients_attached",
         "inventory_changed",
@@ -358,6 +359,27 @@ def _read_optional(store, name):
 
 def _project_name(value):
     return value.get("project") if type(value) is dict else None
+
+
+def require_release_identity(store, slot, expected, runner):
+    """Match the start lease and live API container under the product lock."""
+    valid_slot = type(slot) is str and release.SLOT.fullmatch(slot)
+    _require(valid_slot, "release_identity_changed")
+    with ExitStack() as stack:
+        try:
+            parent = private_io.open_child_directory(store.fd, "releases")
+            stack.callback(os.close, parent)
+            slot_fd = private_io.open_child_directory(parent, slot)
+            stack.callback(os.close, slot_fd)
+            api_id = image_build._record(slot_fd, "lease.json")[
+                "api_container_id"
+            ]
+        except (OSError, ValueError, TypeError, KeyError):
+            api_id = None
+    _require(api_id == expected, "release_identity_changed")
+    with _Docker(runner) as docker:
+        ids, _ = runtime_docker.project_inventory(docker, _PREFIX + slot)
+        _require(expected in ids, "release_identity_changed")
 
 
 @_guard

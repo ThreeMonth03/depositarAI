@@ -376,7 +376,13 @@ class PrivateReleaseTests(unittest.TestCase):
 
         def launch():
             engine.network(website, self.project)
-            engine.run(self.project, {website}, 3)
+            ids = engine.run(self.project, {website}, 3)
+            lease = self.values["lease"]
+            lease["api_container_id"] = ids[0]
+            self.proof["container_ids"]["conversation-api"] = ids[0]
+            self.proof["lease_sha256"] = release.client_lease.lease_digest(
+                lease
+            )
 
         def run(argv, **options):
             result = engine(argv, **options)
@@ -468,7 +474,7 @@ class PrivateReleaseTests(unittest.TestCase):
             **options,
         )
 
-    def failed_start_cli(self, *flags):
+    def failed_start_cli(self, *flags, interrupted=False):
         output = io.StringIO()
         start = partial(
             lifecycle.start_release, docker_runner=self.cleanup_runner
@@ -482,7 +488,7 @@ class PrivateReleaseTests(unittest.TestCase):
             redirect_stderr(output),
         ):
             self.assertEqual(
-                1,
+                130 if interrupted else 1,
                 cli.main(
                     [
                         "--config",
@@ -494,7 +500,11 @@ class PrivateReleaseTests(unittest.TestCase):
                     ]
                 ),
             )
-        failure = json.loads(output.getvalue())
+        diagnostic = output.getvalue()
+        if interrupted:
+            interrupt, diagnostic = diagnostic.splitlines()
+            self.assertEqual("cleanup: interrupted", interrupt)
+        failure = json.loads(diagnostic)
         self.assertEqual("release_acceptance_blocked", failure["error_code"])
         self.assertFalse(failure["active_changed"])
         return failure
@@ -518,6 +528,11 @@ class PrivateReleaseTests(unittest.TestCase):
                 self.assertEqual(
                     "depositar-ai-" + options["slot"], started["project"]
                 )
+                lease = json.loads((self.slot() / "lease.json").read_bytes())
+                self.assertEqual(
+                    lease["api_container_id"],
+                    options["expected_api_container"],
+                )
             return stop(config, **options)
 
         with mock.patch.object(
@@ -527,6 +542,7 @@ class PrivateReleaseTests(unittest.TestCase):
         public_stop.assert_called_once_with(
             self.config,
             slot=self.slot().name,
+            expected_api_container=self.values["lease"]["api_container_id"],
             repo_root=self.root,
             docker_runner=self.cleanup_runner,
         )
@@ -546,6 +562,83 @@ class PrivateReleaseTests(unittest.TestCase):
 
     def test_planner_warmup_failure_retires_only_the_new_slot(self):
         self.assert_failed_warmup_cleanup("planner")
+
+    def test_cleanup_refuses_same_slot_recreated_before_taking_stop_lock(self):
+        _, engine = self.cleanup_fixture()
+        self.acceptance["readiness_verified"] = False
+        stop = lifecycle.stop_release
+        replacement = []
+
+        def rebuild_before_stop(config, **options):
+            slot = self.slot()
+            lease = self.values["lease"]
+            original_api = lease["api_container_id"]
+            stop(
+                config,
+                slot=slot.name,
+                repo_root=self.root,
+                docker_runner=self.cleanup_runner,
+            )
+            self.acceptance["readiness_verified"] = True
+            self.assertEqual(
+                "private_release_running", self.start_release()["status"]
+            )
+            self.assertTrue((slot / "complete.json").is_file())
+            self.assertNotEqual(original_api, lease["api_container_id"])
+            replacement.append(
+                copy.deepcopy(
+                    (
+                        engine.containers,
+                        engine.networks,
+                        engine.removals(),
+                        self.receipts(),
+                    )
+                )
+            )
+            return stop(config, **options)
+
+        with mock.patch.object(
+            lifecycle, "stop_release", side_effect=rebuild_before_stop
+        ):
+            self.assertEqual(
+                "stop_release_refused:teardown_release_identity_changed",
+                self.failed_start_cli().get("cleanup"),
+            )
+        self.assertEqual(
+            replacement,
+            [
+                (
+                    engine.containers,
+                    engine.networks,
+                    engine.removals(),
+                    self.receipts(),
+                )
+            ],
+        )
+
+    def test_cleanup_refuses_when_inventory_no_longer_contains_the_lease_api(
+        self,
+    ):
+        _, engine = self.cleanup_fixture()
+        self.acceptance["readiness_verified"] = False
+        self.failed_start_cli("--keep-failed-release")
+        api = self.values["lease"]["api_container_id"]
+        original = engine.containers.pop(api)
+        engine.run(self.project, original["networks"], 1)
+        before = (copy.deepcopy(engine.containers), self.receipts())
+
+        with self.assertRaisesRegex(
+            teardown.TeardownError, "^teardown_release_identity_changed$"
+        ):
+            lifecycle.stop_release(
+                self.config,
+                slot=self.slot().name,
+                expected_api_container=api,
+                repo_root=self.root,
+                docker_runner=self.cleanup_runner,
+            )
+        self.assertEqual([], engine.removals())
+        self.assertEqual(before, (engine.containers, self.receipts()))
 
     def assert_cleanup_refusal(self, engine, code):
         self.acceptance["readiness_verified"] = False
@@ -664,10 +757,9 @@ class PrivateReleaseTests(unittest.TestCase):
         self.acceptance["readiness_verified"] = False
         self.interrupt_stop = True
         if automatic:
-            with self.assertRaises(KeyboardInterrupt):
-                self.start_release()
+            failure = self.failed_start_cli(interrupted=True)
         else:
-            self.failed_start_cli("--keep-failed-release")
+            failure = self.failed_start_cli("--keep-failed-release")
             with self.assertRaises(KeyboardInterrupt):
                 lifecycle.stop_release(
                     self.config,
@@ -684,6 +776,7 @@ class PrivateReleaseTests(unittest.TestCase):
         )
         self.assertTrue((self.slot() / "lease.json").is_file())
         return (
+            failure,
             engine.containers,
             engine.networks,
             [

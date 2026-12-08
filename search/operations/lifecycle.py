@@ -526,10 +526,11 @@ def start_release(
                 stop_release(
                     config,
                     slot=slot,
+                    expected_api_container=error.failed_api,
                     repo_root=repo_root,
                     docker_runner=docker_runner,
                 )
-            except Exception as cleanup_error:
+            except (Exception, KeyboardInterrupt) as cleanup_error:
                 error.cleanup_error = cleanup_error
         raise
 
@@ -1985,10 +1986,15 @@ def _stop_locked(
     repo_root,
     *,
     for_update=False,
+    expected_api=None,
     **options,
 ):
     from search.operations.deployment import cutover, teardown
 
+    if expected_api is not None:
+        teardown.require_release_identity(
+            store, options["slot"], expected_api, options["docker_runner"]
+        )
     if for_update:
         track = cutover.track_stop(store)
     elif name == "stop-gateway":
@@ -2080,6 +2086,7 @@ def stop_release(
     *,
     slot,
     end_rollback=False,
+    expected_api_container=None,
     repo_root=ROOT,
     docker_runner=None,
 ):
@@ -2087,6 +2094,7 @@ def stop_release(
 
     ``end_rollback`` is required for the previous release of the last
     switch, the one a switch from its own checkout would route again.
+    ``expected_api_container`` ties automatic cleanup to its start lease.
     """
     return _stop(
         config,
@@ -2095,6 +2103,7 @@ def stop_release(
         repo_root,
         slot=slot,
         end_rollback=end_rollback,
+        expected_api=expected_api_container,
         docker_runner=docker_runner,
     )
 

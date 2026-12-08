@@ -2084,6 +2084,9 @@ def _release_cleanup_diagnostic(error):
     cleanup = getattr(error, "cleanup_error", None)
     if cleanup is None:
         return {}
+    if isinstance(cleanup, KeyboardInterrupt):
+        return {"cleanup": "interrupted"}
+    cleanup, _ = _failure_outcome(cleanup, "stop-release")
     code = _operator_error_code(cleanup, "stop-release")
     if type(cleanup) is ValueError and _diagnostic_argument(cleanup) == (
         "product_source_dirty"
@@ -2237,5 +2240,9 @@ def main(argv=None):
         failure = _failure_report(error, options.command)
         if _admission_mode(options):
             failure["install_complete"] = False
+        interrupted = failure.get("cleanup") == "interrupted"
+        if interrupted:
+            del failure["cleanup"]
+            print("cleanup: interrupted", file=sys.stderr)
         print(json.dumps(failure), file=sys.stderr)
-        return 1
+        return 130 if interrupted else 1

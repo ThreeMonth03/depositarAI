@@ -1268,6 +1268,7 @@ def _accept_started_release(store, inputs, revision, proof, *, reused):
                 error.failed_release_slot = project.removeprefix(
                     "depositar-ai-"
                 )
+                error.failed_api = inputs.host.lease["api_container_id"]
         raise
 
 
