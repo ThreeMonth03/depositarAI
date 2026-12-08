@@ -98,7 +98,7 @@ function record(value: unknown): Record<string, unknown> {
 }
 
 function text(value: unknown, maximum: number): string {
-  if (typeof value !== "string" || value.length > maximum)
+  if (typeof value !== "string" || Array.from(value).length > maximum)
     throw new ResultExportError("invalid_metadata");
   return value;
 }

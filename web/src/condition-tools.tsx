@@ -188,6 +188,7 @@ function ValueEditor({
   const limit = maximum - (initial.id ? 0 : current.length);
   const overBudget =
     field !== undefined &&
+    values.length > 0 &&
     catalogConditionBytes(
       state,
       field,
@@ -299,8 +300,10 @@ function ValueEditor({
           options.map(({ value, count }) => checkbox(value, count))
         )}
       </fieldset>
-      {overBudget && (
-        <p role="status">目錄條件合計超過 3,500 位元組，請減少選取的標籤。</p>
+      {field && (
+        <p className="condition-budget-status" role="status" aria-atomic="true">
+          {overBudget && "目錄條件合計超過 3,500 位元組，請減少選取的標籤。"}
+        </p>
       )}
     </>
   );

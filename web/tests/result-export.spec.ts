@@ -209,6 +209,28 @@ for (const status of [
     expect(createResultExport(input, 5, RECEIVED)).toBeNull();
   });
 
+test("export counts Unicode code points in catalog labels", () => {
+  const input = reply();
+  const state = input.result.state;
+  const search = input.result.search!;
+  const label = "😀".repeat(510) + "x\u0301";
+  const publisher = { mode: "any" as const, include: [label], exclude: [] };
+  state.publisher = publisher;
+  search.parsed_conditions!.publisher = publisher;
+  search.applied_conditions!.publisher = publisher;
+
+  const { metadata } = JSON.parse(
+    serializeResultExport(snapshot(input), "json", EXPORTED).content,
+  );
+  expect(metadata.state.publisher).toEqual(publisher);
+  expect(metadata.parsed_conditions.publisher).toEqual(publisher);
+  expect(metadata.applied_conditions.publisher).toEqual(publisher);
+
+  // x and the combining acute accent each count toward the limit.
+  publisher.include = ["😀" + label];
+  expect(createResultExport(input, 5, RECEIVED)).toBeNull();
+});
+
 test("empty results retain metadata in both ordinary CSV and JSON", () => {
   const saved = snapshot(reply(0));
   const json = JSON.parse(

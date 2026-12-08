@@ -617,44 +617,6 @@ test("the BFF rejects a catalog value absent from the sealed vocabulary without 
   expect(result.result.search?.cards).toHaveLength(2);
 });
 
-test("catalog filters fit the API's serialized UTF-8 budget", async ({
-  page,
-}) => {
-  await firstSearch(page, "長標籤樣本");
-  await byName(page, "發布者").click();
-  const label = (index: number, suffix = "") =>
-    `${index}${"研".repeat(287)}${suffix}`;
-  const option = (index: number, suffix?: string) =>
-    toolbar(page).getByRole("checkbox", {
-      name: `${label(index, suffix)} 1 筆`,
-      exact: true,
-    });
-  const hint = toolbar(page).getByText(
-    "目錄條件合計超過 3,500 位元組，請減少選取的標籤。",
-  );
-  for (const index of [1, 2, 3]) await option(index).press("Space");
-
-  // The quote costs an extra byte when the API serializes the value.
-  await option(5, '"').press("Space");
-  await expect(hint).toBeVisible();
-  await expect(byName(page, "套用")).toBeDisabled();
-  await option(5, '"').press("Space");
-  await option(4, "x").press("Space");
-  await expect(hint).toBeHidden();
-  const { result } = await apply(page);
-  expect(result.state.publisher?.include).toEqual([
-    label(1),
-    label(2),
-    label(3),
-    label(4, "x"),
-  ]);
-
-  await byName(page, "語言").click();
-  await toolbar(page).getByRole("checkbox", { name: "英文 4 筆" }).check();
-  await expect(hint).toBeVisible();
-  await expect(byName(page, "套用")).toBeDisabled();
-});
-
 for (const [field, label, value, count, operator] of [
   ["publisher", "發布者", "測試氣候中心", 2, "exclude"],
   ["data_type", "資料類型", "影像", 2, "include"],
@@ -691,6 +653,60 @@ for (const [device, viewport] of Object.entries({
   mobile: { width: 360, height: 800 },
 })) {
   for (const colorScheme of ["light", "dark"] as const) {
+    test(`catalog filter budget updates its live region on ${device} in ${colorScheme}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize(viewport);
+      await page.emulateMedia({ colorScheme });
+      await firstSearch(page, "長標籤樣本");
+      await byName(page, "發布者").press("Enter");
+      const editor = toolbar(page).getByRole("form");
+      const status = editor.getByRole("status");
+      const message = "目錄條件合計超過 3,500 位元組，請減少選取的標籤。";
+      await expect(status).toHaveText("");
+      await expect(status).toHaveAttribute("aria-atomic", "true");
+      const mountedStatus = await status.elementHandle();
+
+      const label = (index: number, suffix = "") =>
+        `${index}${"研".repeat(287)}${suffix}`;
+      const option = (index: number, suffix?: string) =>
+        editor.getByRole("checkbox", {
+          name: `${label(index, suffix)} 1 筆`,
+          exact: true,
+        });
+      for (const index of [1, 2, 3]) await option(index).press("Space");
+
+      // The quote costs an extra byte when the API serializes the value.
+      await option(5, '"').press("Space");
+      await expect(status).toHaveText(message);
+      await expect(status).toBeVisible();
+      expect(
+        await status.evaluate(
+          (node, mounted) => node === mounted,
+          mountedStatus,
+        ),
+      ).toBe(true);
+      await expect(byName(page, "套用")).toBeDisabled();
+      await capture(page, `${device}-${colorScheme}-over-budget`, editor);
+
+      await option(5, '"').press("Space");
+      await option(4, "x").press("Space");
+      await expect(status).toHaveText("");
+      const { result } = await apply(page);
+      expect(result.state.publisher?.include).toEqual([
+        label(1),
+        label(2),
+        label(3),
+        label(4, "x"),
+      ]);
+
+      await byName(page, "語言").click();
+      await expect(status).toHaveText("");
+      await editor.getByRole("checkbox", { name: "英文 4 筆" }).check();
+      await expect(status).toHaveText(message);
+      await expect(byName(page, "套用")).toBeDisabled();
+    });
+
     test(`expanded catalog filters on ${device} in ${colorScheme}`, async ({
       page,
     }) => {

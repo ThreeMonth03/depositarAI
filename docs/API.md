@@ -85,8 +85,9 @@ API 以原句中的主題及選中的條件規劃，並在檢索前核對套用�
 | `context` | 當輪的 offset-aware RFC3339 時間與 IANA 時區；相對日期需要可信參考時間。 |
 | `top_k` | 整數 1–20，預設 5，表示最多回傳幾張卡片。 |
 
-未知欄位一律拒絕。完整 body 上限為 8,192 bytes；需 `application/json` 與
-正確的 `Content-Length`，不接受壓縮、重複 JSON key、NaN／Infinity 或 query string。
+未知欄位一律拒絕。完整請求 body 上限為 16,384 bytes，以容納工具列送出的目錄條件
+編輯與已套用的搜尋狀態。需 `application/json` 與正確的 `Content-Length`，不接受
+壓縮、重複 JSON key、NaN／Infinity 或 query string。
 讀取 body 最多 5 秒；先驗證 service key，再處理輸入。
 
 時間條件比對資料涵蓋期間的重疊，不是 metadata 修改日。日期依原始精度視為一段
