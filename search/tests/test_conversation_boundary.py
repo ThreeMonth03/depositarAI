@@ -124,6 +124,7 @@ class ConversationBoundaryTests(unittest.TestCase):
         self.assertFalse(self.fixture.backend.calls)
 
     def test_body_media_type_compression_and_current_size_limit(self):
+        request_id = "4096" + "a" * 28
         for content, headers, status in (
             (b"x" * 8193, {"Content-Type": "application/json"}, 413),
             (b"{}", {}, 415),
@@ -144,10 +145,16 @@ class ConversationBoundaryTests(unittest.TestCase):
             response = self.client.post(
                 "/v1/turn",
                 content=content,
-                headers={**self.headers, **headers},
+                headers={
+                    **self.headers,
+                    **headers,
+                    "X-Request-ID": request_id,
+                },
             )
             self.assertEqual(response.status_code, status, response.text)
-            self.assertNotIn("4096", response.text)
+            body = response.json()
+            self.assertEqual(request_id, body.pop("request_id"))
+            self.assertNotIn("4096", json.dumps(body))
         self.assertFalse(self.fixture.backend.calls)
 
     def test_keys_in_query_string_are_rejected_and_responses_are_not_cached(

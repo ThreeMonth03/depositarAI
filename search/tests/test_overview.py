@@ -735,6 +735,68 @@ class CheckedSentenceTests(unittest.TestCase):
             ),
         )
 
+    def test_a_numeric_label_only_anchors_its_own_occurrence(self):
+        field = "面積（m2）"
+        text = f"CSV 有{field}這個欄位，面積為 ２ 公尺。"
+        draft = sentence(text, 1)
+        inputs = [
+            model_input(
+                title="河川監測",
+                formats=["CSV"],
+                description=text,
+                resources=[{"columns": [field]}],
+            )
+        ]
+        with self.assertLogs(overview.LOGGER, level="INFO") as logs:
+            result = overview.checked_sentences(
+                {"sentences": [draft]}, inputs, question=True
+            )
+        self.assertEqual([], result)
+        self.assertEqual(
+            {"answers_request": 1},
+            json.loads(logs.records[0].getMessage())["removed_by_reason"],
+        )
+
+    def test_numeric_fields_can_come_from_either_citation(self):
+        draft = sentence("CSV 的欄位包括面積（m2）與水量（m3）。", 1, 2)
+        inputs = [
+            model_input(
+                title="河川監測",
+                formats=["CSV"],
+                resources=[{"columns": [field]}],
+            )
+            for field in ("面積（m2）", "水量（m3）")
+        ]
+        self.assertEqual(
+            [draft],
+            overview.checked_sentences(
+                {"sentences": [draft]}, inputs, question=True
+            ),
+        )
+
+    def test_unused_columns_do_not_enter_the_sentence_regex(self):
+        labels = [f"unused_column_{index}_" + "x" * 102 for index in range(48)]
+        draft = sentence("CSV 的欄位包括 level_2。", 1)
+        inputs = [
+            model_input(
+                title="河川監測",
+                formats=["CSV"],
+                resources=[{"columns": [*labels, "level_2"]}],
+            )
+        ]
+        with patch.object(overview.re, "sub", wraps=overview.re.sub) as subs:
+            result = overview.checked_sentences(
+                {"sentences": [draft]}, inputs, question=True
+            )
+        self.assertEqual([draft], result)
+        self.assertFalse(
+            any(
+                isinstance(call.args[0], str)
+                and "unused_column_" in call.args[0]
+                for call in subs.call_args_list
+            )
+        )
+
     def test_filename_year_guard_preserves_other_grounded_clauses(self):
         for dataset, text in (
             (
@@ -948,8 +1010,7 @@ class CheckedSentenceTests(unittest.TestCase):
         text = "翡翠水庫雨量資料始於 2023 年 5 月。"
         self.assertEqual([sentence(text, 1)], check(text, True))
 
-    def test_model_decisions_match_main(self):
-        # Expected results were captured from main with these same drafts.
+    def test_model_decisions_for_values_and_literal_titles(self):
         for title, text, question, kept in (
             ("千島湖水位觀測資料", "千島湖水位觀測提供 CSV。", True, True),
             (
@@ -964,7 +1025,7 @@ class CheckedSentenceTests(unittest.TestCase):
                 "氣溫觀測記錄負三點五度。",
                 "氣溫觀測記錄負三點五度。",
                 True,
-                True,
+                False,
             ),
             ("樣本重量觀測 6kg", "樣本重量觀測 6kg。", True, False),
             ("樣本重量觀測 6kg", "樣本重量觀測 6kg。", False, True),
@@ -983,9 +1044,9 @@ class CheckedSentenceTests(unittest.TestCase):
             ("一站式水文觀測資料", "一站式水文觀測提供 CSV。", True, True),
             ("河川/水質觀測", "河川/水質觀測提供 CSV。", False, True),
             ("河川／水質觀測", "河川／水質觀測提供 CSV。", False, True),
-            ("PM2.5 monitoring", "PM2.5 monitoring 提供 CSV。", True, False),
+            ("PM2.5 monitoring", "PM2.5 monitoring 提供 CSV。", True, True),
             ("PM2.5 monitoring", "PM2.5 monitoring 提供 CSV。", False, True),
-            ("雨量觀測有六站", "雨量觀測有六站。", True, True),
+            ("雨量觀測有六站", "雨量觀測有六站。", True, False),
         ):
             with self.subTest(text=text, question=question):
                 draft = sentence(text, 1)
@@ -1382,6 +1443,360 @@ class GenerateTests(unittest.TestCase):
             **values,
         }
 
+    def test_measurement_answers_are_rejected_even_with_matching_metadata(
+        self,
+    ):
+        cases = (
+            ("這條河有多深？", "河深3.5公尺。"),
+            ("北溪水深？", "北溪水深四公尺。"),
+            ("這條河有多長？", "河長２０００ 公尺。"),
+            ("平均流量多少？", "流量 12 立方公尺每秒。"),
+            ("魚群數量多少？", "魚群數量 2024。"),
+            ("水位多高？", "水位 2024.5。"),
+            ("這項調查做了多久？", "調查歷時三年。"),
+            ("有多少座測站？", "共三座測站。"),
+            ("記錄共有幾筆？", "記錄共有十二筆。"),
+            ("河道有多寬？", "河道寬三點五公尺。"),
+            ("這條河有多深？", "河深一公尺。"),
+            ("這條河有多深？", "河深半公尺。"),
+            ("哪個測站的流量最高？", "北岸測站流量最高。"),
+            ("哪條溪比較深？", "北溪比南溪深。"),
+            ("哪條河最長？", "北溪是最長的河流。"),
+            ("How deep is the river?", "The river is 4 meters deep."),
+            ("How deep is the river?", "The river is half a meter deep."),
+            ("What is the river's depth?", "The river is five meters deep."),
+            ("How many stations are there?", "There are twenty-one stations."),
+            (
+                "What is the station count?",
+                "The count was one hundred and twenty.",
+            ),
+            ("What was the average flow?", "The average flow was six."),
+            ("Which station had the most rain?", "Hill had the most rain."),
+            ("Which river is deeper?", "North River is deeper than South."),
+            ("Which river is deeper?", "North River is deeper."),
+        )
+        for query, text in cases:
+            with self.subTest(query=query, text=text):
+                self.assert_measurement_answer_rejected(query, text)
+
+    def assert_measurement_answer_rejected(self, query, text):
+        self.bundle.documents = (
+            document(IDS[0], title="河川監測", notes=text),
+        )
+        planner = FakePlanner({"sentences": [sentence(text, 1)]})
+        with self.assertLogs(overview.LOGGER, level="INFO") as logs:
+            result = overview.generate(
+                self.payload(query=query, dataset_ids=[IDS[0]]),
+                planner,
+                self.settings,
+            )
+        self.assertEqual(
+            {"answers_request": 1},
+            json.loads(logs.records[0].getMessage())["removed_by_reason"],
+        )
+        self.assertEqual(
+            [sentence("資料集〈河川監測〉提供 CSV。", 1)], result["sentences"]
+        )
+
+    def test_overview_only_measurement_questions_reject_direct_answers(self):
+        for query, text in (
+            ("北溪深度為何？", "北溪深度四公尺。"),
+            ("What percentage of samples passed?", "Thirty percent passed."),
+            ("北溪比南溪深嗎？", "北溪比南溪深。"),
+            ("河岸步道有多長？", "步道長兩千多公尺。"),
+            ("河岸步道有多長？", "步道長一千餘公尺。"),
+            ("魚群數量多少？", "魚群數量約三萬。"),
+            ("這項調查做了多久？", "調查做了 3 年。"),
+            ("哪座測站的水位較高？", "北站的水位高於南站。"),
+            ("哪座測站的水位較高？", "北站的水位比南站高一些。"),
+        ):
+            with self.subTest(query=query, text=text):
+                self.assert_measurement_answer_rejected(query, text)
+
+    def test_overview_measurements_keep_literal_labels_and_inventory(self):
+        for text, title, columns, notes in (
+            (
+                "The dataset “Survey of Three Rivers” is available in CSV.",
+                "Survey of Three Rivers",
+                (),
+                "Available in CSV.",
+            ),
+            (
+                "CSV 有面積（m2）這個欄位。",
+                "河川監測",
+                ("面積（m2）",),
+                "CSV 有面積欄位。",
+            ),
+            (
+                "資料集提供 CSV 格式，共 120 筆紀錄。",
+                "河川監測",
+                (),
+                "共 120 筆紀錄。",
+            ),
+            (
+                "The dataset provides CSV with a total of 120 records.",
+                "River Monitoring",
+                (),
+                "A total of 120 records, available in CSV.",
+            ),
+        ):
+            self.bundle.documents = (
+                document(
+                    IDS[0],
+                    title=title,
+                    notes=notes,
+                    resource_context=(
+                        {
+                            "name": "測站表",
+                            "format": "CSV",
+                            "columns": columns,
+                            "excerpt": "",
+                        },
+                    ),
+                ),
+            )
+            with self.subTest(text=text):
+                draft = sentence(text, 1)
+                result = overview.generate(
+                    self.payload(
+                        query="What is the river depth?", dataset_ids=IDS[:1]
+                    ),
+                    FakePlanner({"sentences": [draft]}),
+                    self.settings,
+                )
+                self.assertEqual([draft], result["sentences"])
+
+    def test_inventory_count_requires_the_cited_record_total(self):
+        self.bundle.documents = (
+            document(
+                IDS[0], title="河川監測", notes="共 120 筆紀錄。編號 130。"
+            ),
+            document(IDS[1], title="河川流量", notes="共 130 筆紀錄。"),
+        )
+        for query, total in (
+            ("北溪有多深？", "130"),
+            ("這份資料總共有幾筆？", "120"),
+            ("找北溪監測資料", "130"),
+        ):
+            with (
+                self.subTest(query=query),
+                self.assertLogs(overview.LOGGER, level="INFO") as logs,
+            ):
+                draft = sentence(
+                    f"資料集提供 CSV 格式，共 {total} 筆紀錄。", 1
+                )
+                overview.generate(
+                    self.payload(query=query, dataset_ids=IDS[:2]),
+                    FakePlanner({"sentences": [draft]}),
+                    self.settings,
+                )
+                self.assertEqual(
+                    {"answers_request": 1},
+                    json.loads(logs.records[0].getMessage())[
+                        "removed_by_reason"
+                    ],
+                )
+
+    def assert_overview_drafts(self, query, drafts, kept, removed):
+        with self.assertLogs(overview.LOGGER, level="INFO") as logs:
+            result = overview.generate(
+                self.payload(query=query, dataset_ids=IDS[:1]),
+                FakePlanner(
+                    {"sentences": [sentence(text, 1) for text in drafts]}
+                ),
+                self.settings,
+            )
+        self.assertEqual(
+            removed,
+            json.loads(logs.records[0].getMessage())["removed_by_reason"],
+        )
+        self.assertEqual(
+            [sentence(text, 1) for text in kept], result["sentences"]
+        )
+
+    def test_station_total_cannot_borrow_an_unquoted_title_prefix(self):
+        self.bundle.documents = (
+            document(IDS[0], title="120 站監測資料", notes="流域共有監測站。"),
+        )
+        self.assert_overview_drafts(
+            "這個流域有幾站？",
+            ["流域共有 120 站資料。"],
+            [],
+            {"answers_request": 1},
+        )
+
+    def test_quoted_station_total_only_anchors_its_own_occurrence(self):
+        self.bundle.documents = (
+            document(
+                IDS[0], title="120 站監測資料", notes="顯示流域共有監測站。"
+            ),
+        )
+        quoted = "資料集〈120 站監測資料〉提供 CSV。"
+        self.assert_overview_drafts(
+            "這個流域有幾站？",
+            [quoted, "資料集〈120 站監測資料〉顯示流域共有 120 站資料。"],
+            [quoted],
+            {"answers_request": 1},
+        )
+
+    def test_english_record_total_questions_disable_the_inventory_anchor(self):
+        text = "This dataset contains 120 records."
+        self.bundle.documents = (
+            document(IDS[0], title="Sampling dataset", notes=text),
+        )
+        for query in (
+            "What is the total record count?",
+            "What is the total row count?",
+            "How many records are there?",
+            "How many rows does the dataset contain?",
+        ):
+            with self.subTest(query=query):
+                self.assert_overview_drafts(
+                    query,
+                    [text],
+                    ["資料集〈Sampling dataset〉提供 CSV。"],
+                    {"answers_request": 1},
+                )
+
+    def test_verified_periods_stay_in_measurement_overviews(self):
+        for text in (
+            "資料集提供 CSV，觀測期間為 2023–2025。",
+            "資料集涵蓋 2023 至 2025，提供 CSV。",
+            "Water levels were observed from 2023 to 2025.",
+        ):
+            with self.subTest(text=text):
+                self.bundle.documents = (
+                    document(IDS[0], title="河川監測", notes=text),
+                )
+                self.assert_overview_drafts(
+                    "這份資料有幾站？", [text], [text], {}
+                )
+
+    def test_a_quantity_interval_still_answers_a_measurement_question(self):
+        self.assert_measurement_answer_rejected(
+            "這份資料有幾站？", "流域共有 120 至 125 站。"
+        )
+
+    def test_inventory_can_rephrase_a_published_total(self):
+        self.bundle.documents = (
+            document(
+                IDS[0], title="採樣資料", notes="資料集筆數為 120 筆紀錄。"
+            ),
+        )
+        text = "資料集共 120 筆紀錄。"
+        self.assert_overview_drafts("找採樣資料", [text], [text], {})
+
+    def test_quoted_title_keeps_its_record_total(self):
+        self.bundle.documents = (
+            document(IDS[0], title="樣本共 120 筆紀錄", notes="提供 CSV。"),
+        )
+        text = "資料集〈樣本共 120 筆紀錄〉提供 CSV。"
+        self.assert_overview_drafts("找採樣資料", [text], [text], {})
+
+    def test_direct_answer_rejection_precedes_unsupported_period(self):
+        self.bundle.documents = (
+            document(IDS[0], title="河川監測", notes="流域共有 120 站。"),
+        )
+        self.assert_overview_drafts(
+            "這個流域有幾站？",
+            ["流域共有 120 站，觀測期間為 2018–2020。"],
+            ["資料集〈河川監測〉提供 CSV。"],
+            {"answers_request": 1},
+        )
+
+    def test_station_word_does_not_hide_an_unsupported_date_range(self):
+        self.bundle.documents = (
+            document(
+                IDS[0],
+                title="站點監測",
+                notes="2023 年調查。2025 年調查。資料涵蓋站點監測。",
+            ),
+        )
+        self.bundle.condition_metadata[IDS[0]] = conditions(None, None)
+        draft = sentence("資料涵蓋 2023 至 2025 站點監測。", 1)
+        for query in ("找站點監測資料", "站點水深為何？"):
+            with (
+                self.subTest(query=query),
+                self.assertLogs(overview.LOGGER, level="INFO") as logs,
+            ):
+                result = overview.generate(
+                    self.payload(query=query, dataset_ids=IDS[:1]),
+                    FakePlanner({"sentences": [draft]}),
+                    self.settings,
+                )
+                self.assertNotIn(draft, result["sentences"])
+                self.assertEqual(
+                    {"unsupported_time": 1},
+                    json.loads(logs.records[0].getMessage())[
+                        "removed_by_reason"
+                    ],
+                )
+
+    def test_measurement_request_keeps_grounded_dataset_descriptions(self):
+        title = "流量一站式監測"
+        self.bundle.documents = (
+            document(
+                IDS[0],
+                title=title,
+                resource_formats=("CSV", "MP4"),
+                resource_context=(
+                    {
+                        "name": "測站表",
+                        "format": "CSV",
+                        "columns": ("測站編號", "flow_m3", "level_2"),
+                        "excerpt": "",
+                    },
+                ),
+            ),
+            document(
+                IDS[1],
+                title="Survey of Three Rivers",
+                resource_formats=("MP4",),
+            ),
+        )
+        grounded = [
+            sentence(f"{title}涵蓋二〇二三年至二〇二五年。", 1),
+            sentence("測站表包含測站編號、flow_m3 與 level_2 欄位。", 1),
+            sentence(f"{title}提供 CSV 與 MP4 格式。", 1),
+        ]
+        for drafts in (grounded, grounded[:2]):
+            with self.subTest(drafts=len(drafts)):
+                planner = FakePlanner({"sentences": drafts})
+                result = overview.generate(
+                    self.payload(
+                        query="平均流量是多少？", dataset_ids=IDS[:2]
+                    ),
+                    planner,
+                    self.settings,
+                )
+                expected = drafts.copy()
+                if len(drafts) < 3:
+                    expected.append(
+                        sentence(
+                            "資料集〈Survey of Three Rivers〉提供 MP4。", 2
+                        )
+                    )
+                self.assertEqual(expected, result["sentences"])
+
+    def test_statistic_dataset_search_keeps_grounded_scope(self):
+        zh = "年平均降雨量資料涵蓋三座測站，提供 CSV 格式。"
+        en = "Average rainfall is one of the fields in Rainfall data."
+        for query, text, title in (
+            ("找各地的年平均降雨量資料", zh, "年平均降雨量資料"),
+            ("Find average rainfall datasets", en, "Rainfall data"),
+        ):
+            with self.subTest(query=query):
+                self.bundle.documents = (
+                    document(IDS[0], title=title, notes=text),
+                )
+                claim = sentence(text, 1)
+                result = overview.generate(
+                    self.payload(query=query, dataset_ids=[IDS[0]]),
+                    FakePlanner({"sentences": [claim]}),
+                    self.settings,
+                )
+                self.assertEqual([claim], result["sentences"])
+
     def test_model_sees_sealed_metadata_in_request_order(self):
         planner = FakePlanner(
             {"sentences": [sentence("綠島溪流水質涵蓋 2023 年。", 2)]}
@@ -1667,7 +2082,6 @@ class GenerateTests(unittest.TestCase):
             ("River Flow PDF", ("CSV",), "河川資料"),
             ("河川水質優於湖泊", ("CSV",), "河川資料"),
             ("河川流量連續監測", ("CSV",), "河川資料"),
-            ("River Flow", ("MP4",), "河川流量是多少？"),
         ):
             with self.subTest(title=title, query=query):
                 self.bundle.documents = (

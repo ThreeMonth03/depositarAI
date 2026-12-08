@@ -362,12 +362,128 @@ _STATED_VALUE = re.compile(
     r"(?:about\s+|approximately\s+|around\s+)?[-+]?\d",
     re.IGNORECASE,
 )
-# Calendar numbers; any other number may be the value a question asked for.
-_DATE_NUMBER = re.compile(
-    rf"(?<!\d)(?:{_GREGORIAN_YEAR}(?!{_MEASUREMENT})(?:[-/.]\d{{1,2}}){{0,2}}"
-    r"|\d{1,4}\s*年|\d{1,2}\s*(?:月|日|號))(?!\d)",
+# Only the overview uses these additional cues. The conversation planner
+# continues to read its own value_question cue.
+_MEASUREMENT_WORD = (
+    r"水深|深度|高度|[長长寬宽]度|重量|水位|流量|速度|[數数]量|"
+    r"[總总][數数]|百分比|比例|比率|[面體体][積积]"
+)
+_DEGREE = r"[深淺浅長长短寬宽高低遠远重輕轻大小厚薄快慢熱热冷多少]"
+_ENGLISH_MEASURE = (
+    r"depth|length|width|height|distance|weight|temperature|"
+    r"flow\s+rate|rate|speed|number|count|sum|area|volume|percentage|proportion"
+)
+_OVERVIEW_QUESTION = re.compile(
+    rf"(?:{_MEASUREMENT_WORD})\s*(?:(?:[是為为]\s*)?何|[?]|多少)"
+    r"|(?:多少|[幾几]多)\s*(?=[?。!,]|$)"
+    r"|(?:[有是為为]|共(?:有|計|计)?)\s*[幾几]"
+    r"|[幾几][筆笔座條条件份組组艘隻只間间位種种公秒成]"
+    rf"|多(?:{_DEGREE}|久)(?=\s*(?:[啊嗎吗呢呀?。!,]|$))"
+    rf"|(?:哪|何)[^,.;!?。]{{0,40}}(?:最|比較|比较|[較较更]){_DEGREE}"
+    rf"|比(?![例率較较對对])[^,.;!?。]{{1,40}}{_DEGREE}\s*[嗎吗?]"
+    r"|\bhow\s+(?:deep|shallow|long|wide|tall|high|far|heavy|large|big|"
+    r"thick|fast|hot|cold|old)\b"
+    r"|\bwhat\s+(?:percentage|proportion|fraction|number)\b"
+    rf"|\b(?:what\s+(?:is|was|were|are)|what['’]s)\s+[^,.;!?]{{0,60}}"
+    rf"\b(?:{_ENGLISH_MEASURE})\b"
+    r"|\b(?:what|which|where|is|are|was|were)\b[^,.;!?]{0,75}"
+    r"\b(?:deepest|shallowest|longest|shortest|highest|lowest|most|fewest|"
+    r"least|deeper|shallower|longer|shorter|higher|lower|more|fewer|less)\b",
     re.IGNORECASE,
 )
+_COMPARISON_ANSWER = re.compile(
+    rf"{_DEGREE}\s*[於于]|比(?![例率較较對对])[^,.;!?。]{{1,30}}{_DEGREE}"
+    r"(?=\s*(?:一[些點点]|許多|许多|很多|不少|得|了|[,.!?。;]|$))"
+    rf"|(?:最|[較较更]){_DEGREE}(?=\s*(?:的[是者]?|了|[,.;。!?]|$))"
+    r"|\b(?:deeper|shallower|longer|shorter|higher|lower|more|less|fewer)\b"
+    r"[^,.;]{0,30}\bthan\b"
+    r"|\b(?:is|are|was|were)\s+(?:deeper|shallower|longer|shorter|higher|lower)\b"
+    r"|\b(?:is|are|was|were|has|have|had|recorded)\s+the\s+"
+    r"(?:deepest|shallowest|longest|shortest|highest|lowest|most|fewest|least)\b",
+    re.IGNORECASE,
+)
+_HAN_CARDINAL = r"[〇零一二三四五六七八九十百千萬万億亿兆兩两廿卅]+"
+_HAN_QUANTITY = rf"(?:半|{_HAN_CARDINAL}(?:[點点]{_HAN_CARDINAL})?)"
+_ENGLISH_CARDINAL = (
+    r"zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|"
+    r"thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|"
+    r"twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|"
+    r"million|billion|trillion|dozen"
+)
+_ENGLISH_QUANTITY = (
+    rf"\b(?:{_ENGLISH_CARDINAL})\b"
+    rf"(?:[- ](?:and\s+)?(?:{_ENGLISH_CARDINAL})\b)*"
+)
+_ARABIC_CARDINAL = r"(?:\d{1,3}(?:,\d{3})+|\d+)"
+_QUANTITY = re.compile(
+    rf"[-+−]?{_ARABIC_CARDINAL}(?:\.\d+)?"
+    rf"|(?:[約约負负]|百分之\s*)?{_HAN_QUANTITY}(?:[多餘余](?![少數数]))?"
+    rf"|{_ENGLISH_QUANTITY}(?!\s+of\b|[- ]stop\b)"
+    r"|\b(?:half|quarter)\b",
+    re.IGNORECASE,
+)
+_STATION_UNIT = (
+    r"\s*(?:(?:座\s*)?[測测]站|站(?!式)|(?:monitoring\s+)?stations?\b)"
+)
+_STATION_COUNT_UNIT = re.compile(_STATION_UNIT)
+_CALENDAR_CUE = (
+    r"(?:涵蓋|年份?|年代|期間(?:\s*[為为是])?|始於|截至|自|從|在|於|"
+    r"\b(?:coverage|covers?|during|from|through|until|in|before|after)\b)"
+    r"\s*[:=]?\s*"
+)
+_CALENDAR_RANGE_PREFIX = re.compile(rf"{_CALENDAR_CUE}$", re.IGNORECASE)
+_YEAR_LABEL = rf"(?:{_GREGORIAN_YEAR}|{_HAN_YEAR})"
+_CALENDAR_POINT = re.compile(
+    rf"{_YEAR_NUMBER}\s*年(?:\s*\d{{1,2}}\s*月"
+    r"(?:\s*\d{1,2}\s*[日號号])?)?"
+    rf"|(?<!\d){_GREGORIAN_YEAR}[-/.]\d{{1,2}}[-/.]\d{{1,2}}(?!\d)"
+    rf"|{_CALENDAR_CUE}(?P<contextual>\d{{1,2}}\s*月\s*\d{{1,2}}\s*[日號号]"
+    rf"|{_YEAR_LABEL}(?![a-z0-9]|[.,-]\d|\s*年|{_MEASUREMENT}|{_STATION_UNIT}))",
+    re.IGNORECASE,
+)
+_TITLE_QUOTE = re.compile(
+    r'〈([^〉]+)〉|《([^》]+)》|「([^」]+)」|『([^』]+)』|“([^”]+)”|"([^"]+)"'
+)
+_TITLE_FRAME = re.compile(
+    r"\s*(?:資料集|資料|提供|收錄|涵蓋|包含|含有|可下載|記錄|紀錄|"
+    r"\b(?:datasets?|provides?|contains?|covers?|includes?|records?)\b)"
+)
+_FIELD_WORD = r"欄位|字段|\b(?:fields?|columns?)\b"
+_FIELD = re.compile(_FIELD_WORD)
+_FIELD_SEPARATOR = r"(?:[,、/與与和及]|\band\b)\s*"
+_FIELD_LIST = rf"\x00\s*+(?:{_FIELD_SEPARATOR}\x00\s*+)*+"
+_FIELD_CONTEXT = re.compile(
+    rf"(?:{_FIELD_WORD})\s*(?:包括|包含|分別為|有|為|为|\b(?:include|are)\b)?"
+    rf"\s*:?\s*{_FIELD_LIST}"
+    rf"|{_FIELD_LIST}(?:這[個些]|这[个些]|的)?"
+    rf"\s*(?:{_FIELD_WORD})"
+)
+_LABEL_CHAR = re.compile(r"[a-z0-9_]")
+_RECORD_TOTAL = re.compile(
+    rf"(?:共(?:有|計|计)?|收錄|包含|[有計计]|[筆笔][數数]\s*[為为是:=])\s*"
+    rf"(?P<han>{_ARABIC_CARDINAL}|{_HAN_CARDINAL})\s*[筆笔]"
+    r"(?!\s*(?:[紀纪記记][錄录]|資料)?\s*(?:[以之][上下]|左右|上下|多|[餘余]))"
+    r"|\b(?:total(?:\s+of)?|contains?|includes?|provides?|has|with)\s+"
+    rf"(?P<english>{_ARABIC_CARDINAL}|{_ENGLISH_QUANTITY})\s+"
+    r"(?:records?|rows?|entries)\b(?!\s+(?:or\s+(?:more|fewer)|at\s+least))",
+    re.IGNORECASE,
+)
+_RECORD_COUNT_QUESTION = re.compile(
+    r"(?:多少|[幾几])\s*[筆笔]"
+    r"|(?:筆數|笔数)\s*(?:[是為为]\s*)?(?:多少|[幾几]|何|\?)"
+    r"|\b(?:how\s+many|(?:number|count)\s+of)\s+(?:records?|rows?|entries)\b"
+    r"|\b(?:record|row|entry)\s+count\b",
+    re.IGNORECASE,
+)
+
+
+def _overview_question(query):
+    text = _TITLE_QUOTE.sub(" ", _normalized(query))
+    if _RECORD_COUNT_QUESTION.search(text):
+        return "records"
+    return bool(
+        _OVERVIEW_QUESTION.search(text) or cues.read(text).value_question
+    )
 
 
 def schema(count):
@@ -525,7 +641,7 @@ def _numbers(text):
 
 
 def _format_key(label):
-    return " ".join(_normalized(label).lower().split()).removeprefix(".")
+    return " ".join(label.lower().split()).removeprefix(".")
 
 
 def _label_format(label):
@@ -704,13 +820,13 @@ def _has_filename_only_year(text, cited):
     )
 
 
-def _text_without_supported_dates(text, cited):
-    """Remove verified dates from the number check, or reject the claim."""
+def _text_without_supported_dates(text, cited, ranges):
+    """Remove verified ranges, or reject the sentence's time claims."""
     if _ONGOING.search(text):
         return None
     matches = []
     independently_supported = []
-    for match, span in _date_ranges(text):
+    for match, span in ranges:
         if span is None:
             return None
         if any(_metadata_supports_range(span, item) for item in cited):
@@ -730,26 +846,197 @@ def _text_without_supported_dates(text, cited):
     return remaining
 
 
-def answers_request(text, question):
-    """Whether a checked sentence answers instead of describing datasets.
+def _calendar_range(text, match):
+    # A date-shaped interval with no calendar language may be a quantity
+    # range. Give it an anchor only with calendar wording or a date shape
+    # more specific than two numbers separated by a dash.
+    return (
+        "年" in match[0]
+        or _CALENDAR_RANGE_PREFIX.search(text[: match.start()])
+        or _CALENDAR_POINT.search(match[0])
+    )
 
-    :param text: the NFKC sentence without model citations.
-    :param question: whether the request asks for a value or comparison;
-        then any number other than a date may be that value.
-    """
-    if _CONCLUSION.search(text) or _STATED_VALUE.search(text):
+
+def _calendar_point(match):
+    text = match["contextual"] or match[0]
+    year = re.match(_YEAR_LABEL, text)
+    if year is None:
+        return (0, *map(int, _DATE_PART.findall(text)))
+    return (
+        _year_value(year[0]),
+        *map(int, _DATE_PART.findall(text[year.end() :])),
+    )
+
+
+def _calendar_points(coverage, stated, segments, years):
+    points = {(year,) for year in years}
+    for date in coverage.values():
+        if date is not None and (span := _date_span(date, date)) is not None:
+            points.add(span[0])
+    for start, end in stated:
+        points.update((start, end))
+    for segment in segments:
+        points.update(
+            _calendar_point(match)
+            for match in _CALENDAR_POINT.finditer(segment)
+        )
+    return frozenset(
+        point[:end] for point in points for end in range(1, len(point) + 1)
+    )
+
+
+def _label_boundary(text, position):
+    return position in (0, len(text)) or not (
+        _LABEL_CHAR.fullmatch(text[position - 1])
+        and _LABEL_CHAR.fullmatch(text[position])
+    )
+
+
+def _label_spans(text, labels):
+    """Find whole literal labels within the sentence-length budget."""
+    for label in labels:
+        if not 0 < len(label) <= len(text):
+            continue
+        start = text.find(label)
+        while start >= 0:
+            end = start + len(label)
+            if _label_boundary(text, start) and _label_boundary(text, end):
+                yield start, end
+            start = text.find(label, start + 1)
+
+
+def _without_quoted_titles(text, cited):
+    titles = {item.title for item in cited}
+
+    def mask(match):
+        quoted = next(group for group in match.groups() if group is not None)
+        return " " * len(match[0]) if quoted.lower() in titles else match[0]
+
+    return _TITLE_QUOTE.sub(mask, text)
+
+
+def _title_quantity_spans(text, title):
+    # A title prefix can identify a dataset, as in PM2.5 or 一站式.
+    # A station total needs the explicit title quotation.
+    for frame in _TITLE_FRAME.finditer(text):
+        end = len(text[: frame.start()].rstrip())
+        for start in range(max(0, end - len(title)), end - 1):
+            excerpt = text[start:end]
+            if (
+                _label_boundary(text, start)
+                and title.startswith(excerpt)
+                and _label_boundary(title, len(excerpt))
+                and not _QUANTITY.fullmatch(excerpt)
+            ):
+                for value in _QUANTITY.finditer(excerpt):
+                    if not _STATION_COUNT_UNIT.match(
+                        text, start + value.end()
+                    ):
+                        yield start + value.start(), start + value.end()
+                break
+
+
+def _field_spans(text, columns):
+    for clause in _CLAUSE.finditer(text):
+        if not _FIELD.search(clause[0]):
+            continue
+        for start, end in _named_fields(clause[0], columns):
+            yield clause.start() + start, clause.start() + end
+
+
+def _named_fields(clause, columns):
+    candidates = sorted(
+        _label_spans(clause, columns), key=lambda span: (span[0], -span[1])
+    )
+    masked = list(clause)
+    fields = []
+    end = 0
+    for first, last in candidates:
+        if first >= end:
+            # A marker keeps offsets and lets one fixed pattern recognize
+            # the citation's actual field list, including compound labels.
+            masked[first:last] = "\x00" + " " * (last - first - 1)
+            end = last
+            fields.append((first, last))
+    for match in _FIELD_CONTEXT.finditer("".join(masked)):
+        for first, last in fields:
+            if match.start() <= first < last <= match.end():
+                yield first, last
+
+
+def _record_value(match):
+    # Width is already normalized. Commas and whitespace are presentation.
+    return "".join((match["han"] or match["english"]).lower().split()).replace(
+        ",", ""
+    )
+
+
+def _supported_record_spans(text, cited, question):
+    for match in _RECORD_TOTAL.finditer(text):
+        value = _record_value(match)
+        if question != "records" and any(
+            value in item.record_totals for item in cited
+        ):
+            yield match
+        else:
+            yield None
+
+
+def _quantity_anchors(text, cited, record_spans):
+    offered = set().union(*(item.formats for item in cited))
+    yield from record_spans
+    for match in _format_matches(text):
+        if _FORMAT_NAMES[_format_key(match[0])] in offered:
+            yield match.span()
+    for match in _CALENDAR_POINT.finditer(text):
+        point = _calendar_point(match)
+        if any(point in item.date_points for item in cited):
+            yield match.span()
+    for item in cited:
+        yield from _title_quantity_spans(text, item.title)
+    columns = tuple(column for item in cited for column in item.columns)
+    yield from _field_spans(text, columns)
+
+
+def answers_request(checked, ranges, question, cited):
+    """Check for a direct answer after masking the cited title quotations."""
+    if not question:
+        return bool(_STATED_VALUE.search(checked))
+    if _COMPARISON_ANSWER.search(checked):
         return True
-    return question and bool(re.search(r"\d", _DATE_NUMBER.sub("", text)))
+    text = _omit_matches(
+        checked,
+        (match for match, _ in ranges if _calendar_range(checked, match)),
+    ).lower()
+    records = list(_supported_record_spans(text, cited, question))
+    if None in records or _STATED_VALUE.search(_omit_matches(text, records)):
+        return True
+    if not (values := list(_QUANTITY.finditer(text))):
+        return False
+    anchors = tuple(
+        _quantity_anchors(text, cited, (match.span() for match in records))
+    )
+    return any(
+        not any(
+            start <= value.start() and value.end() <= end
+            for start, end in anchors
+        )
+        for value in values
+    )
 
 
 class _Evidence(NamedTuple):
     """What one input dataset's metadata supports."""
 
     text: str
+    title: str
+    columns: tuple[str, ...]
+    record_totals: frozenset[str]
     numbers: set
     formats: set
     declared_span: _DateSpan | None
     stated_ranges: set[_DateSpan]
+    date_points: frozenset[tuple[int, ...]]
     file_years: frozenset[int]
     filename_only_years: frozenset[int]
     non_file_numbers: set[float]
@@ -779,18 +1066,20 @@ def _metadata_segments(values):
     return (
         segment
         for value in values
-        for segment in _SEGMENT.split(_normalized(value))
+        for segment in _SEGMENT.split(value)
         if not _ADDRESSED.search(segment)
     )
 
 
-def _non_file_numbers(item):
+def _non_file_numbers(item, normalized):
     # Resource names can repeat the same filenames that supply file_years.
     values = _values(item, excluded=("number", "file_years", "name"))
     return _numbers(
         " ".join(
             clause[0]
-            for segment in _metadata_segments(values)
+            for segment in _metadata_segments(
+                map(normalized.__getitem__, values)
+            )
             for clause in _CLAUSE.finditer(segment)
             if not _FILE_WORD.search(clause[0])
         )
@@ -870,31 +1159,61 @@ def _filename_only_years(item, conditions):
 def _evidence(item, conditions=None):
     """Index one input dataset's metadata, without text addressed to a
     reader or a model."""
-    text = " ".join(_metadata_segments(_values(item)))
+    values = _values(item)
+    normalized = {value: _normalized(value) for value in dict.fromkeys(values)}
+    title, description = (
+        normalized.get(item.get(field, ""), "")
+        for field in ("title", "description")
+    )
+    resources = item.get("resources", ())
+    text = " ".join(_metadata_segments(map(normalized.__getitem__, values)))
     folded = _fold(text)
+    time_segments = tuple(_metadata_segments((title, description)))
     stated_ranges = {
         span
-        for segment in _metadata_segments(
-            item.get(field, "") for field in ("title", "description")
-        )
+        for segment in time_segments
         for _match, span in _date_ranges(segment)
         if span is not None
     }
+    count_texts = (
+        description,
+        *(
+            normalized.get(resource.get("excerpt", ""), "")
+            for resource in resources
+        ),
+    )
+    years = frozenset(item.get("file_years", ()))
     return _Evidence(
         text=text,
+        title=title.strip().lower(),
+        columns=tuple(
+            normalized[column].strip().lower()
+            for resource in resources
+            for column in resource.get("columns", ())
+        ),
+        record_totals=frozenset(
+            _record_value(match)
+            for segment in _metadata_segments(count_texts)
+            for match in _RECORD_TOTAL.finditer(segment)
+        ),
         # The model reads each dataset's position number in its input, so
         # that number stays evidence for numbers, though not for words.
         numbers=_numbers(text) | _numbers(str(item.get("number", ""))),
         formats={
-            name for label in item["formats"] if (name := _label_format(label))
+            name
+            for label in item["formats"]
+            if (name := _label_format(normalized[label]))
         },
         declared_span=_date_span(
             item["coverage"]["start"], item["coverage"]["end"]
         ),
         stated_ranges=stated_ranges,
-        file_years=frozenset(item.get("file_years", ())),
+        date_points=_calendar_points(
+            item["coverage"], stated_ranges, time_segments, years
+        ),
+        file_years=years,
         filename_only_years=_filename_only_years(item, conditions),
-        non_file_numbers=_non_file_numbers(item),
+        non_file_numbers=_non_file_numbers(item, normalized),
         folded=folded,
         words=frozenset(
             _stem(word)
@@ -954,7 +1273,7 @@ def _sources(sources, count):
     return sorted(set(sources))
 
 
-def _plain_rejection(text, checked, question):
+def _plain_rejection(text, checked):
     if (
         not 1 <= len(text) <= MAX_SENTENCE_CHARS
         or not _COMPLETE.search(checked)
@@ -964,18 +1283,22 @@ def _plain_rejection(text, checked, question):
         return "invalid_text"
     if _ADDRESSED.search(checked):
         return "addressed_text"
-    if answers_request(checked, question):
+    if _CONCLUSION.search(checked):
         return "answers_request"
     return None
 
 
-def _grounding_rejection(checked, cited):
+def _grounding_rejection(checked, cited, question):
     """Return the code for the first check with insufficient evidence.
 
     A sentence citing several datasets may use a number, format or word any
     of them has. A date range needs evidence from one dataset.
     """
-    remaining = _text_without_supported_dates(checked, cited)
+    ranges = list(_date_ranges(checked))
+    unquoted = _without_quoted_titles(checked, cited)
+    if answers_request(unquoted, ranges, question, cited):
+        return "answers_request"
+    remaining = _text_without_supported_dates(checked, cited, ranges)
     if remaining is None:
         return "unsupported_time"
     if _numbers(remaining) - set().union(*(item.numbers for item in cited)):
@@ -988,7 +1311,20 @@ def _grounding_rejection(checked, cited):
         checked, formats, set().union(*(item.formats for item in cited))
     ):
         return "unsupported_format"
-    return _content_rejection(_omit_matches(checked, formats), cited)
+    reason = _content_rejection(_omit_matches(checked, formats), cited)
+    if (
+        not reason
+        and not question
+        and _unsupported_record_total(unquoted, cited)
+    ):
+        return "answers_request"
+    return reason
+
+
+def _unsupported_record_total(text, cited):
+    return any(
+        match is None for match in _supported_record_spans(text, cited, False)
+    )
 
 
 def _checked_sentence(item, evidence, question):
@@ -1005,8 +1341,9 @@ def _checked_sentence(item, evidence, question):
     checked = _read(text)
     if checked is None:
         return None, "unsafe_normalization"
-    reason = _plain_rejection(text, checked, question) or _grounding_rejection(
-        checked, [evidence[i - 1] for i in sources]
+    cited = [evidence[i - 1] for i in sources]
+    reason = _plain_rejection(text, checked) or _grounding_rejection(
+        checked, cited, question
     )
     if reason is not None:
         return None, reason
@@ -1133,6 +1470,7 @@ def checked_sentences(
     :param value: the model's parsed output.
     :param datasets: the model's input datasets, in source order.
     :param question: whether the request asks for a value or comparison.
+        "records" indicates a question about the record total itself.
     :param catalog_conditions: sealed time evidence in the same source order,
         when available. Older captured inputs have only the model fields.
     :param fill_from_metadata: after checking drafts, cite other datasets
@@ -1264,7 +1602,7 @@ def generate(payload, planner=None, settings=None):
         sentences = checked_sentences(
             strict_json(result["visible_output"].encode()),
             datasets,
-            question=cues.read(request.query).value_question,
+            question=_overview_question(request.query),
             catalog_conditions=catalog_conditions,
             fill_from_metadata=True,
             load_dataset_languages=partial(
