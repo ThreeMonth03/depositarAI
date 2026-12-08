@@ -20,7 +20,8 @@ from search.catalog.bundle import (
 )
 from search.serialization import strict_json
 
-_lock = threading.Lock()
+_bundle_lock = threading.Lock()
+_withdrawal_lock = threading.Lock()
 _cached = {}
 _readers = {}
 
@@ -28,7 +29,7 @@ _readers = {}
 def sealed_bundle(settings):
     # Read the binding once so the cache key and the verified copy agree.
     path, manifest = key = (settings.bundle_path, settings.manifest_sha256)
-    with _lock:
+    with _bundle_lock:
         bundle = _cached.get(key)
         if bundle is None:
             bundle = CatalogBundle.load(
@@ -81,7 +82,7 @@ def withdrawals(settings):
     root = settings.eligibility_root
     if root is None:
         return eligibility.EMPTY
-    with _lock:
+    with _withdrawal_lock:
         reader = _readers.get(root)
         if reader is None:
             reader = _readers[root] = eligibility.Reader(root)
@@ -95,7 +96,8 @@ def withdrawals(settings):
 
 def clear():
     """Forget the verified copy; tests use this between fixture catalogs."""
-    with _lock:
+    with _bundle_lock:
         _cached.clear()
         catalog_languages.cache_clear()
+    with _withdrawal_lock:
         _readers.clear()

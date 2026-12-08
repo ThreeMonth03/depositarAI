@@ -3407,7 +3407,6 @@ class TransportTests(unittest.TestCase):
 
     def extreme_facet_response(self, selected, *, format_limit=9):
         backend = ConversationFixture()
-        fixture = ConversationHTTPFixture(self, backend, rerank_enabled=False)
         conditions = {"data_type": formats(exclude=[selected])}
         backend.plan.update(action="refine", topic=None)
         backend.retrieval = report("氣候", count=1, conditions=conditions)
@@ -3440,6 +3439,9 @@ class TransportTests(unittest.TestCase):
                 return_value=SimpleNamespace(condition_metadata=metadata),
             ),
         ):
+            fixture = ConversationHTTPFixture(
+                self, backend, rerank_enabled=False
+            )
             response = fixture.turn(
                 query="找氣候資料",
                 state={"topic": "氣候", **conditions},
@@ -3474,7 +3476,10 @@ class TransportTests(unittest.TestCase):
             "search.api.shared.catalog.sealed_bundle",
             return_value=SimpleNamespace(condition_metadata=metadata),
         ):
-            with_facets = fixture.turn(query="找氣候資料", top_k=20)
+            facet_fixture = ConversationHTTPFixture(
+                self, backend, rerank_enabled=False
+            )
+            with_facets = facet_fixture.turn(query="找氣候資料", top_k=20)
         self.assertEqual(200, with_facets.status_code)
         actual = self.invoke(
             lambda _request: httpx.Response(200, content=with_facets.content)
@@ -3516,9 +3521,6 @@ class TransportTests(unittest.TestCase):
                     return await Worker().call(operation, payload, timeout)
                 return await super().call(operation, payload, timeout)
 
-        fixture = ConversationHTTPFixture(
-            self, Backend(), rerank_enabled=False
-        )
         with (
             patch.object(
                 retrieval_index, "sealed_bundle", return_value=bundle
@@ -3536,6 +3538,9 @@ class TransportTests(unittest.TestCase):
                 "search.api.shared.catalog.sealed_bundle", return_value=bundle
             ),
         ):
+            fixture = ConversationHTTPFixture(
+                self, Backend(), rerank_enabled=False
+            )
             response = fixture.turn(top_k=20)
         (envelope,) = envelopes
         self.assertLessEqual(

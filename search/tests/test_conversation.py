@@ -7,7 +7,7 @@ from io import StringIO
 import json
 import tempfile
 from pathlib import Path
-from time import process_time
+from time import monotonic, process_time, sleep
 from time import time as wall_time
 from typing import get_args
 from types import SimpleNamespace
@@ -2678,6 +2678,74 @@ class ConversationHTTPTests(unittest.TestCase):
             200, self.client.get("/readyz", headers=headers).status_code
         )
         self.assertEqual(2, len(self.backend.calls))
+
+    def test_first_search_after_readiness_uses_preloaded_facets(self):
+        loaded = False
+
+        def load_bundle(settings):
+            nonlocal loaded
+            self.assertEqual(self.settings, settings)
+            if not loaded:
+                sleep(0.15)
+                loaded = True
+            return SimpleNamespace(
+                condition_metadata={
+                    dataset_id: {"publisher": ("Bay Lab",)}
+                    for dataset_id in IDS
+                }
+            )
+
+        with patch(
+            "search.api.shared.catalog.sealed_bundle", side_effect=load_bundle
+        ) as load:
+            client = self.facet_test_client()
+            first, cold_seconds = self.facet_search(client)
+            _, warm_seconds = self.facet_search(client)
+            self.assertLessEqual(cold_seconds - warm_seconds, 0.05)
+            load.assert_called_once_with(self.settings)
+        self.assertEqual(
+            [{"value": "Bay Lab", "count": len(first["cards"])}],
+            first["facets"]["publisher"],
+        )
+
+    def test_facet_preload_failure_does_not_block_search_or_retry_on_request(
+        self,
+    ):
+        with patch(
+            "search.api.shared.catalog.sealed_bundle", side_effect=OSError
+        ) as load:
+            client = self.facet_test_client()
+            load.assert_called_once_with(self.settings)
+            first = client.post(
+                "/v1/turn",
+                headers={"Authorization": "Bearer " + KEY},
+                json={"query": "找氣候資料", "context": CLOCK},
+            ).json()
+            self.assertEqual("ok", first["status"])
+            self.assertTrue(first["search"]["cards"])
+            self.assertNotIn("facets", first["search"])
+            load.assert_called_once_with(self.settings)
+
+    def facet_test_client(self):
+        client = self.enterContext(
+            ASGITestClient(create_app(self.settings, self.backend))
+        )
+        ready = client.get(
+            "/readyz", headers={"Authorization": "Bearer " + KEY}
+        )
+        self.assertEqual(200, ready.status_code, ready.text)
+        return client
+
+    def facet_search(self, client):
+        start = monotonic()
+        response = client.post(
+            "/v1/turn",
+            headers={"Authorization": "Bearer " + KEY},
+            json={"query": "找氣候資料", "context": CLOCK},
+        )
+        elapsed = monotonic() - start
+        self.assertEqual(200, response.status_code, response.text)
+        return response.json()["search"], elapsed
 
     def test_pipeline_uses_one_planner_no_summary(self):
         response = self.send()

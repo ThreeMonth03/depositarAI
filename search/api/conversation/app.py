@@ -1,5 +1,6 @@
 """Private conversation API with bounded, authenticated search turns."""
 
+from contextlib import asynccontextmanager
 import re
 
 from django.http import JsonResponse
@@ -210,10 +211,13 @@ class Version(PrivateView):
 class Ready(PrivateView):
     http_method_names = ["get"]
     readiness = None
+    retrieval = None
 
     async def get(self, request):
         try:
-            return Response(await self.readiness.check())
+            report = await self.readiness.check()
+            await self.retrieval.preload_facets()
+            return Response(report)
         except (BackendFailure, Busy):
             return error_response(503, request.scope["state"]["request_id"])
 
@@ -369,11 +373,20 @@ def create_app(settings=None, backend=None, queue=None):
     # model server queues the two.
     overviews = OverviewEngine(settings, backend, slots=Slots(1))
     readiness = BackendReadiness(backend, slots=slots)
+
+    @asynccontextmanager
+    async def lifespan(_app):
+        await engine.search.preload_facets()
+        yield
+
     app = application(
         [
             path("healthz", Health.as_view()),
             path("v1/version", Version.as_view(service_settings=settings)),
-            path("readyz", Ready.as_view(readiness=readiness)),
+            path(
+                "readyz",
+                Ready.as_view(readiness=readiness, retrieval=engine.search),
+            ),
             path(
                 "v1/turn",
                 Turn.as_view(
@@ -388,6 +401,7 @@ def create_app(settings=None, backend=None, queue=None):
             path("v1/overview", Overview.as_view(engine=overviews)),
             re_path(r"^", missing_endpoint),
         ],
+        lifespan=lifespan,
         failure_response=internal_error,
     )
     return BoundaryMiddleware(

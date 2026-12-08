@@ -444,8 +444,24 @@ class RetrievalEngine:
         self.score_revocations = OrderedDict()
         self.score_revoked_until = 0
         self.reranker_scores = None
+        self._facet_metadata = None
+        self._facet_preload: asyncio.Task | None = None
         # Separate, so plain searches never take an admitted turn's room.
         self.plain_slots = Slots(PLAIN_SEARCH_SLOTS)
+
+    async def preload_facets(self):
+        """Verify this release's catalog before serving facet labels."""
+        if self._facet_preload is None:
+            self._facet_preload = asyncio.create_task(self._load_facets())
+        await asyncio.shield(self._facet_preload)
+
+    async def _load_facets(self):
+        try:
+            bundle = await to_thread(catalog.sealed_bundle, self.settings)
+        except (BundleError, OSError):
+            # Labels are optional. The worker still verifies retrieval.
+            return
+        self._facet_metadata = bundle.condition_metadata
 
     def candidate_limit(self, request):
         """Return how many candidates a search keeps and reports."""
@@ -922,7 +938,7 @@ class RetrievalEngine:
             return finish()
         found = self.kept_candidates(request, result, found)
         self.render_cards(request, result, found)
-        await self.add_facets(result)
+        self.add_facets(result)
         return finish()
 
     def render_cards(self, request, result, found):
@@ -948,19 +964,15 @@ class RetrievalEngine:
             result, ValidatedSearch(tuple(rows), found.query_sha256)
         )
 
-    async def add_facets(self, result):
-        """Read labels from the verified bundle for the final card IDs."""
+    def add_facets(self, result):
+        """Count labels from the preloaded metadata for the final card IDs."""
+        labels = self._facet_metadata
+        if labels is None:
+            return
         applied = result["applied_conditions"] or {}
-        metadata = ()
-        if result["cards"]:
-            try:
-                bundle = await to_thread(catalog.sealed_bundle, self.settings)
-            except (BundleError, OSError):
-                return
-            metadata = tuple(
-                bundle.condition_metadata.get(card["dataset_id"], {})
-                for card in result["cards"]
-            )
+        metadata = tuple(
+            labels.get(card["dataset_id"], {}) for card in result["cards"]
+        )
         if any(metadata) or applied.keys() & set(CATALOG_FIELDS):
             result["facets"] = result_facets(metadata, applied)
 
