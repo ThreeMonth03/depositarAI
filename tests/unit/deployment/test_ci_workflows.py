@@ -18,10 +18,22 @@ from scripts.ci import registry
 ROOT = Path(__file__).resolve().parents[3]
 WEBSITE_SUITES = (
     ("oss-policy", "OSS_POLICY"),
+    ("oss-policy-native", "OSS_POLICY_NATIVE"),
+    ("oss-policy-runtime", "OSS_POLICY_RUNTIME"),
+    ("oss-policy-common", "OSS_POLICY_COMMON"),
     ("oss-gateway", "OSS_GATEWAY"),
     ("oss-gateway-b", "OSS_GATEWAY_B"),
     ("browser", "BROWSER"),
 )
+
+
+WEBSITE_SHARDS = {
+    "oss-policy": "anubis",
+    "oss-policy-native": "native",
+    "oss-policy-runtime": "runtime",
+    "oss-gateway": "a",
+    "oss-gateway-b": "b",
+}
 
 
 def literal_run_blocks(source: str) -> list[str]:
@@ -233,7 +245,7 @@ class WorkflowSyntaxTests(unittest.TestCase):
             encoding="utf-8"
         )
         installer = "run: bash scripts/ci/install-compose.sh"
-        self.assertEqual(6, ci.count(installer))
+        self.assertEqual(9, ci.count(installer))
         self.assertIn(
             installer,
             SourcePackageWorkflowTests.jobs(ci)[
@@ -265,6 +277,8 @@ class WorkflowSyntaxTests(unittest.TestCase):
         install = "run: bash scripts/ci/install-test-engine.sh"
         for job in (
             "private-website-oss-policy",
+            "private-website-oss-policy-native",
+            "private-website-oss-policy-runtime",
             "private-website-oss-gateway-b",
         ):
             self.assertLess(
@@ -363,7 +377,7 @@ class RegistryMirrorWorkflowTests(unittest.TestCase):
         )
         installer = "run: bash scripts/ci/install-registry-mirror.sh"
         for job, gate in (
-            (ci["core-host"], "bash scripts/search-ci.sh --phase host"),
+            (ci["core-host"], "bash scripts/search-ci.sh --phase host-core"),
             (package["validate"], "make search-ci"),
             (package["private-website"], "bash scripts/test-search-web.sh"),
             *(
@@ -428,24 +442,24 @@ class SourcePackageWorkflowTests(unittest.TestCase):
             with self.subTest(job=name):
                 self.assertIn("run: " + command, jobs[name])
         ci_jobs = self.jobs(self.ci)
-        for phase in ("host", "api"):
+        for name, phase in CORE_PHASES:
             self.assertIn(
                 "run: bash scripts/search-ci.sh --phase " + phase,
-                ci_jobs["core-" + phase],
+                ci_jobs[name],
             )
         for suite, _ in WEBSITE_SUITES:
             self.assertIn(
                 "run: bash scripts/test-search-web.sh --suite "
-                + {"oss-gateway": "oss-gateway-a"}.get(suite, suite),
+                + {
+                    "oss-policy": "oss-policy-anubis",
+                    "oss-gateway": "oss-gateway-a",
+                }.get(suite, suite),
                 ci_jobs["private-website-" + suite],
             )
-        self.assertIn(
-            (
-                "needs: [private-website-oss-policy, "
-                "private-website-oss-gateway, private-website-oss-gateway-b, "
-                "private-website-browser]"
-            ),
-            ci_jobs["private-website"],
+        needs = ci_jobs["private-website"].split("needs:\n", 1)[1]
+        self.assertCountEqual(
+            ["private-website-" + suite for suite, _ in WEBSITE_SUITES],
+            re.findall(r"(?m)^      - ([a-z-]+)$", needs),
         )
         self.assertIn("if: always()", ci_jobs["private-website"])
 
@@ -507,7 +521,7 @@ class WebsiteAggregateTests(unittest.TestCase):
         blocks = [
             block
             for block in literal_run_blocks(self.jobs["private-website"])
-            if "OSS_POLICY_RESULT" in block
+            if "OSS_POLICY_SCOPE_RUN" in block
         ]
         self.assertEqual(1, len(blocks))
         self.aggregate = blocks[0]
@@ -533,7 +547,11 @@ class WebsiteAggregateTests(unittest.TestCase):
                     prefix + "_SOURCE_TREE": tree,
                 }
             )
-        values.update(OSS_GATEWAY_SHARD_ID="a", OSS_GATEWAY_B_SHARD_ID="b")
+        values.update(
+            (prefix + "_SHARD_ID", WEBSITE_SHARDS[suite])
+            for suite, prefix in WEBSITE_SUITES
+            if suite in WEBSITE_SHARDS
+        )
         return values
 
     def run_aggregate(self, values, *, missing=()):
@@ -571,7 +589,16 @@ class WebsiteAggregateTests(unittest.TestCase):
         self.assertNotIn("${{", self.aggregate)
         for suite, prefix in WEBSITE_SUITES:
             block = self.jobs["private-website-" + suite]
-            self.assertNotIn("needs:", block)
+            if suite in (
+                "oss-policy",
+                "oss-policy-native",
+                "oss-policy-runtime",
+            ):
+                self.assertIn(
+                    "needs: [private-website-oss-policy-common]", block
+                )
+            else:
+                self.assertNotIn("needs:", block)
             for output, expression in (
                 ("scope_run", "steps.scope.outputs.run"),
                 ("gate_outcome", "steps.website.outcome"),
@@ -600,10 +627,9 @@ class WebsiteAggregateTests(unittest.TestCase):
                     + " }}",
                     aggregate,
                 )
-        for suite, prefix in (
-            ("oss-gateway", "OSS_GATEWAY"),
-            ("oss-gateway-b", "OSS_GATEWAY_B"),
-        ):
+        for suite, prefix in WEBSITE_SUITES:
+            if suite not in WEBSITE_SHARDS:
+                continue
             self.assertIn(
                 "shard_id: ${{ steps.source.outputs.shard_id }}",
                 self.jobs["private-website-" + suite],
@@ -620,6 +646,30 @@ class WebsiteAggregateTests(unittest.TestCase):
             ("EXPECTED_TREE", "steps.source.outputs.tree"),
         ):
             self.assertIn(variable + ": ${{ " + expression + " }}", aggregate)
+
+    def test_policy_shards_use_the_common_jobs_source_image_artifact(self):
+        common = self.jobs["private-website-oss-policy-common"]
+        self.assertIn(
+            "image_artifact: ${{ steps.images.outputs.artifact }}", common
+        )
+        self.assertIn("name: ${{ steps.images.outputs.artifact }}", common)
+        self.assertIn(
+            "docker save depositar-search-api:ci depositar-search-web:ci",
+            common,
+        )
+        self.assertIn("depositar-search-web-nginx:ci | zstd", common)
+        for suite in ("oss-policy", "oss-policy-native", "oss-policy-runtime"):
+            with self.subTest(suite=suite):
+                block = self.jobs["private-website-" + suite]
+                self.assertIn("uses: actions/download-artifact@", block)
+                self.assertIn(
+                    "name: ${{ needs.private-website-oss-policy-common"
+                    ".outputs.image_artifact }}",
+                    block,
+                )
+                self.assertLess(
+                    block.index("docker load"), block.index("id: website")
+                )
 
     def test_affected_and_unaffected_cases_have_distinct_reports(
         self,
@@ -665,22 +715,34 @@ class WebsiteAggregateTests(unittest.TestCase):
                     )
 
     def test_scopes_must_agree_and_use_the_two_valid_boolean_values(self):
-        for scopes in product(
-            ("true", "false", "", "unknown", "True", "0"),
-            repeat=len(WEBSITE_SUITES),
-        ):
-            if scopes in (
-                ("true",) * len(WEBSITE_SUITES),
-                ("false",) * len(WEBSITE_SUITES),
+        dimensions = (
+            ("OSS_POLICY", "OSS_GATEWAY", "OSS_GATEWAY_B", "BROWSER"),
+            (
+                "OSS_POLICY",
+                "OSS_POLICY_NATIVE",
+                "OSS_POLICY_RUNTIME",
+                "OSS_POLICY_COMMON",
+            ),
+        )
+        for prefixes in dimensions:
+            for scopes in product(
+                ("true", "false", "", "unknown", "True", "0"),
+                repeat=len(prefixes),
             ):
-                continue
-            with self.subTest(scopes=scopes):
-                values = self.environment()
-                values.update(
-                    (prefix + "_SCOPE_RUN", scope)
-                    for (_, prefix), scope in zip(WEBSITE_SUITES, scopes)
-                )
-                self.assertNotEqual(0, self.run_aggregate(values).returncode)
+                if scopes in (
+                    ("true",) * len(prefixes),
+                    ("false",) * len(prefixes),
+                ):
+                    continue
+                with self.subTest(prefixes=prefixes, scopes=scopes):
+                    values = self.environment()
+                    values.update(
+                        (prefix + "_SCOPE_RUN", scope)
+                        for prefix, scope in zip(prefixes, scopes)
+                    )
+                    self.assertNotEqual(
+                        0, self.run_aggregate(values).returncode
+                    )
 
     def test_unaffected_requires_a_pull_request(self):
         for event in ("push", "workflow_dispatch", "", "unknown"):
@@ -718,17 +780,39 @@ class WebsiteAggregateTests(unittest.TestCase):
                     0, self.run_aggregate(values, missing=(key,)).returncode
                 )
 
+    def test_policy_shard_identity_must_match_its_worker(self):
+        for unaffected, (suite, prefix) in product(
+            (False, True), WEBSITE_SUITES[:3]
+        ):
+            for identity in ("", "anubis", "native", "runtime"):
+                if identity == WEBSITE_SHARDS[suite]:
+                    continue
+                with self.subTest(
+                    suite=suite, identity=identity, unaffected=unaffected
+                ):
+                    values = self.environment(unaffected=unaffected)
+                    values[prefix + "_SHARD_ID"] = identity
+                    self.assertNotEqual(
+                        0, self.run_aggregate(values).returncode
+                    )
+
     def test_source_evidence_must_match_for_both_scope_paths(self):
         for unaffected in (False, True):
             for key, value in product(
                 (
                     "EXPECTED_SHA",
                     "OSS_POLICY_SOURCE_SHA",
+                    "OSS_POLICY_NATIVE_SOURCE_SHA",
+                    "OSS_POLICY_RUNTIME_SOURCE_SHA",
+                    "OSS_POLICY_COMMON_SOURCE_SHA",
                     "OSS_GATEWAY_SOURCE_SHA",
                     "OSS_GATEWAY_B_SOURCE_SHA",
                     "BROWSER_SOURCE_SHA",
                     "EXPECTED_TREE",
                     "OSS_POLICY_SOURCE_TREE",
+                    "OSS_POLICY_NATIVE_SOURCE_TREE",
+                    "OSS_POLICY_RUNTIME_SOURCE_TREE",
+                    "OSS_POLICY_COMMON_SOURCE_TREE",
                     "OSS_GATEWAY_SOURCE_TREE",
                     "OSS_GATEWAY_B_SOURCE_TREE",
                     "BROWSER_SOURCE_TREE",
@@ -747,6 +831,9 @@ class WebsiteAggregateTests(unittest.TestCase):
                     "GITHUB_SHA",
                     "EXPECTED_SHA",
                     "OSS_POLICY_SOURCE_SHA",
+                    "OSS_POLICY_NATIVE_SOURCE_SHA",
+                    "OSS_POLICY_RUNTIME_SOURCE_SHA",
+                    "OSS_POLICY_COMMON_SOURCE_SHA",
                     "OSS_GATEWAY_SOURCE_SHA",
                     "OSS_GATEWAY_B_SOURCE_SHA",
                     "BROWSER_SOURCE_SHA",
@@ -754,6 +841,9 @@ class WebsiteAggregateTests(unittest.TestCase):
                 (
                     "EXPECTED_TREE",
                     "OSS_POLICY_SOURCE_TREE",
+                    "OSS_POLICY_NATIVE_SOURCE_TREE",
+                    "OSS_POLICY_RUNTIME_SOURCE_TREE",
+                    "OSS_POLICY_COMMON_SOURCE_TREE",
                     "OSS_GATEWAY_SOURCE_TREE",
                     "OSS_GATEWAY_B_SOURCE_TREE",
                     "BROWSER_SOURCE_TREE",
@@ -815,10 +905,7 @@ class WebsiteAggregateTests(unittest.TestCase):
                 timeout=10,
             ).strip()
             for name in (
-                "private-website-oss-policy",
-                "private-website-oss-gateway",
-                "private-website-oss-gateway-b",
-                "private-website-browser",
+                *("private-website-" + suite for suite, _ in WEBSITE_SUITES),
                 "private-website",
             ):
                 blocks = [
@@ -849,12 +936,11 @@ class WebsiteAggregateTests(unittest.TestCase):
                                 0, result.returncode, result.stderr
                             )
                             expected_outputs = {"sha": sha, "tree": tree}
-                            shards = {
-                                "private-website-oss-gateway": "a",
-                                "private-website-oss-gateway-b": "b",
-                            }
-                            if name in shards:
-                                expected_outputs["shard_id"] = shards[name]
+                            suite = name.removeprefix("private-website-")
+                            if suite in WEBSITE_SHARDS:
+                                expected_outputs["shard_id"] = WEBSITE_SHARDS[
+                                    suite
+                                ]
                             self.assertEqual(
                                 expected_outputs,
                                 dict(
@@ -874,7 +960,15 @@ class WebsiteAggregateTests(unittest.TestCase):
 CORE_JOBS = (
     ("core-source", "SOURCE"),
     ("core-host", "HOST"),
+    ("core-host-contracts", "HOST_CONTRACTS"),
     ("core-api", "API"),
+)
+
+
+CORE_PHASES = (
+    ("core-host", "host-core"),
+    ("core-host-contracts", "host-contracts"),
+    ("core-api", "api"),
 )
 
 
@@ -929,7 +1023,9 @@ class CoreAggregateTests(unittest.TestCase):
     ):
         validate = self.jobs["validate"]
         self.assertIn(
-            "needs: [lint, core-source, core-host, core-api]", validate
+            "needs: [lint, core-source, core-host, "
+            "core-host-contracts, core-api]",
+            validate,
         )
         self.assertIn("if: always()", validate)
         self.assertIn("if: cancelled()\n        run: exit 1", validate)
@@ -965,8 +1061,8 @@ class CoreAggregateTests(unittest.TestCase):
                 )
             self.assertIn("ref: ${{ github.sha }}", block)
             self.assertIn("persist-credentials: false", block)
-        for phase in ("host", "api"):
-            block = self.jobs["core-" + phase]
+        for name, phase in CORE_PHASES:
+            block = self.jobs[name]
             self.assertIn("needs: [core-source]", block)
             self.assertNotIn("if:", block)
             self.assertIn("gate_outcome: ${{ steps.check.outcome }}", block)
@@ -984,8 +1080,9 @@ class CoreAggregateTests(unittest.TestCase):
             )
 
     def test_failure_cancelled_skipped_missing_or_unknown_results_fail(self):
+        prefixes = ("LINT", *(prefix for _, prefix in CORE_JOBS))
         for prefix, outcome in product(
-            ("LINT", "SOURCE", "HOST", "API"),
+            prefixes,
             ("failure", "cancelled", "skipped", "", "unknown"),
         ):
             with self.subTest(prefix=prefix, outcome=outcome):
@@ -993,7 +1090,7 @@ class CoreAggregateTests(unittest.TestCase):
                 values[prefix + "_RESULT"] = outcome
                 result = self.execute(self.results, values)
                 self.assertNotEqual(0, result.returncode)
-        for prefix in ("LINT", "SOURCE", "HOST", "API"):
+        for prefix in prefixes:
             result = self.execute(
                 self.results,
                 self.environment(),

@@ -1,30 +1,44 @@
 #!/usr/bin/env bash
 set -euo pipefail
+usage='Usage: test-search-web.sh [--suite {all|oss|oss-policy|oss-policy-common|oss-policy-anubis|oss-policy-native|oss-policy-runtime|oss-gateway|oss-gateway-a|oss-gateway-b|browser}]'
 suite=all
 if [[ "$#" != 0 ]]; then
   if [[ "$#" != 2 || "$1" != --suite ]]; then
-    echo 'Usage: test-search-web.sh [--suite {all|oss|oss-policy|oss-gateway|oss-gateway-a|oss-gateway-b|browser}]' >&2
+    echo "$usage" >&2
     exit 64
   fi
   suite="$2"
 fi
 case "$suite" in
-  all|oss|oss-policy|oss-gateway|oss-gateway-a|oss-gateway-b|browser) ;;
+  all|oss|oss-policy|oss-policy-common|oss-policy-anubis|oss-policy-native|oss-policy-runtime|oss-gateway|oss-gateway-a|oss-gateway-b|browser) ;;
   *)
-    echo 'Usage: test-search-web.sh [--suite {all|oss|oss-policy|oss-gateway|oss-gateway-a|oss-gateway-b|browser}]' >&2
+    echo "$usage" >&2
     exit 64
     ;;
 esac
 printf 'CI_SUITE suite=%s\n' "$suite"
-oss_policy_modules=(
+anubis_module=tests.integration.public_entry.test_anubis_identity
+oss_policy_edge_modules=(
   tests.integration.public_entry.test_identity_adapter
   tests.integration.public_entry.test_challenge_edge
   tests.integration.public_entry.test_first_hop_budget
-  tests.integration.public_entry.test_anubis_identity
+)
+oss_policy_quota_modules=(
   tests.integration.public_entry.test_quota_refund
   tests.integration.public_entry.test_antibot_runtime
   tests.integration.public_entry.test_runtime
   tests.integration.test_gpu_local_volume
+)
+oss_policy_modules=(
+  "${oss_policy_edge_modules[@]}" "$anubis_module" "${oss_policy_quota_modules[@]}"
+)
+oss_policy_anubis_targets=(
+  "$anubis_module.NativePublicKeepaliveTests"
+  "$anubis_module.NativePublicTraceTests"
+  "$anubis_module.OfficeAbuseTests"
+  "$anubis_module.OfficeRollbackAuditTests"
+  "$anubis_module.RealAnubisIdentityTests"
+  "$anubis_module.SSHReverseOfficeEdgeTests"
 )
 oss_gateway_a_modules=(
   tests.integration.public_entry.test_antibot_gateway
@@ -37,6 +51,9 @@ oss_gateway_b_modules=(
 oss_gateway_modules=("${oss_gateway_a_modules[@]}" "${oss_gateway_b_modules[@]}")
 case "$suite" in
   oss-policy) oss_modules=("${oss_policy_modules[@]}") ;;
+  oss-policy-anubis) oss_modules=("${oss_policy_anubis_targets[@]}") ;;
+  oss-policy-native) oss_modules=("$anubis_module.NativePublicGatewayTests") ;;
+  oss-policy-runtime) oss_modules=("${oss_policy_edge_modules[@]}" "${oss_policy_quota_modules[@]}") ;;
   oss-gateway) oss_modules=("${oss_gateway_modules[@]}") ;;
   oss-gateway-a) oss_modules=("${oss_gateway_a_modules[@]}") ;;
   oss-gateway-b) oss_modules=("${oss_gateway_b_modules[@]}") ;;
@@ -50,6 +67,13 @@ browser_pull_pid=''
 browser_baseline=''
 session_fixture=''
 phase_name=contracts
+run_common=1
+case "$suite" in
+  oss-policy-anubis|oss-policy-native|oss-policy-runtime)
+    run_common=0
+    phase_name=public-entry-images
+    ;;
+esac
 phase_started=$SECONDS
 ci_started=$SECONDS
 begin_phase() {
@@ -109,90 +133,94 @@ raise SystemExit(0 if supported else 1)
 '; then
   unittest_timing=(--durations 25)
 fi
-python3 -m unittest "${unittest_timing[@]}" tests.test_search_web_deploy -v
-docker compose --env-file deploy/env/.env.search-web.example -f deploy/compose/compose.search-web.yaml \
-  config --format json | python3 scripts/validate_search_web.py
-node_image='mirror.gcr.io/library/node:24.14.0-bookworm-slim@sha256:d8e448a56fc63242f70026718378bd4b00f8c82e78d20eefb199224a4d8e33d8'
 browser_image='mcr.microsoft.com/playwright:v1.63.0-noble@sha256:eff16c30e6f3f4af0a03fa4b706120d5e9b0891c344a27d64559aff5900a4a27'
-begin_phase python-images
-python3 -B scripts/ci/registry.py build --target tests -f deploy/docker/api/Dockerfile -t depositar-search-api:ci .
-python3 -B scripts/ci/registry.py build -f deploy/docker/api/Dockerfile -t depositar-search-conversation:ci .
-begin_phase python-unit
-bash scripts/ci/runtime-imports.sh depositar-search-conversation:ci conversation
-docker run --rm --network none --user "$(id -u):$(id -g)" --workdir /app \
-  --mount "type=bind,src=$project_dir/search/tests,dst=/app/search/tests,readonly" \
-  --mount "type=bind,src=$project_dir/search/web,dst=/app/search/web,readonly" \
-  --mount "type=bind,src=$project_dir/web/src/search/public-fields.json,dst=/app/web/src/search/public-fields.json,readonly" \
-  --mount "type=bind,src=$project_dir/search/trace,dst=/app/search/trace,readonly" \
-  --mount "type=bind,src=$project_dir/search/operations/shared/private_io.py,dst=/app/search/operations/shared/private_io.py,readonly" \
-  --mount "type=bind,src=$project_dir/search/catalog/build,dst=/app/search/catalog/build,readonly" \
-  depositar-search-api:ci python -m unittest --durations 25 search.tests.test_http_application search.tests.test_conversation search.tests.test_conversation_calendar search.tests.test_conversation_time search.tests.test_search_web search.tests.test_search_web_trace search.tests.test_search_web_identity search.tests.test_web_overview search.tests.test_local_backend -v
-docker run --rm --network none --user "$(id -u):$(id -g)" --workdir /repo \
-  --mount "type=bind,src=$project_dir,dst=/repo,readonly" \
-  depositar-search-api:ci python -m unittest --durations 25 \
-  tests.unit.trace.test_store tests.unit.trace.test_worker \
-  tests.unit.trace.test_quality tests.unit.trace.test_cli \
-  tests.unit.trace.test_contract -v
-begin_phase python-style
-for action in check format; do
-  options=(--no-cache)
-  if [[ "$action" == format ]]; then options+=(--check); fi
+if (( run_common )); then
+  python3 -m unittest "${unittest_timing[@]}" tests.test_search_web_deploy -v
+  docker compose --env-file deploy/env/.env.search-web.example -f deploy/compose/compose.search-web.yaml \
+    config --format json | python3 scripts/validate_search_web.py
+  begin_phase python-images
+  python3 -B scripts/ci/registry.py build --target tests -f deploy/docker/api/Dockerfile -t depositar-search-api:ci .
+  python3 -B scripts/ci/registry.py build -f deploy/docker/api/Dockerfile -t depositar-search-conversation:ci .
+  begin_phase python-unit
+  bash scripts/ci/runtime-imports.sh depositar-search-conversation:ci conversation
   docker run --rm --network none --user "$(id -u):$(id -g)" --workdir /app \
-    --mount "type=bind,src=$project_dir/ruff.toml,dst=/app/ruff.toml,readonly" \
-    --mount "type=bind,src=$project_dir/search,dst=/app/search,readonly" \
-    depositar-search-api:ci ruff "$action" "${options[@]}" search/web search/trace search/api/conversation/app.py \
-      search/api/conversation/contract.py search/api/conversation/engine.py search/api/conversation/worker.py \
-      search/api/conversation/calendar.py search/tests/test_conversation_calendar.py \
-      search/api/conversation/time.py search/tests/test_conversation_time.py \
-      search/operations/deployment/frontend/access.py \
-      search/tests/test_conversation.py search/tests/test_search_web.py search/tests/test_search_web_identity.py search/tests/web_fixture.py
-done
-for action in check format; do
-  options=(--no-cache)
-  if [[ "$action" == format ]]; then options+=(--check); fi
-  docker run --rm --network none --user "$(id -u):$(id -g)" --workdir /app \
-    --mount "type=bind,src=$project_dir/ruff.toml,dst=/app/ruff.toml,readonly" \
-    --mount "type=bind,src=$project_dir/scripts,dst=/app/scripts,readonly" \
-    --mount "type=bind,src=$project_dir/tests,dst=/app/tests,readonly" \
-    depositar-search-api:ci ruff "$action" "${options[@]}" scripts/validate_search_web.py \
-      tests/test_search_web_deploy.py tests/integration/test_intranet_web_runtime.py
-done
-begin_phase npm
-npm_cache_dir="${CI_NPM_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/depositar-ai/npm}"
-[[ "$npm_cache_dir" == /* && "$npm_cache_dir" != *,* && \
-  "$npm_cache_dir" != *$'\n'* && "$npm_cache_dir" != *$'\r'* ]] || {
-  echo 'Error: npm cache must be an absolute path without commas or line breaks' >&2
-  exit 1
-}
-mkdir -p -- "$npm_cache_dir"
-python3 -B scripts/ci/registry.py pull "$node_image"
-docker run --rm --pull never --user "$(id -u):$(id -g)" -e npm_config_cache=/tmp/npm \
-  --mount "type=bind,src=$npm_cache_dir,dst=/tmp/npm" \
-  --mount "type=bind,src=$project_dir/web,dst=/web" --workdir /web "$node_image" \
-  npm ci --ignore-scripts --no-audit --no-fund
-docker run --rm --network none --pull never --user "$(id -u):$(id -g)" \
-  --mount "type=bind,src=$project_dir/web,dst=/web,readonly" --workdir /web "$node_image" npm run format:check
-begin_phase web-image
-ci_source_revision="$(git rev-parse HEAD)"
-python3 -B scripts/ci/registry.py build --build-arg "SOURCE_REVISION=$ci_source_revision" \
-  -f deploy/docker/web/Dockerfile -t depositar-search-web:ci .
-python3 -B scripts/ci/registry.py build --build-arg "SOURCE_REVISION=$ci_source_revision" \
-  -f deploy/docker/web-nginx/Dockerfile -t depositar-search-web-nginx:ci .
-bash scripts/ci/runtime-imports.sh depositar-search-web:ci web
-if [[ "$suite" == all || "$suite" == oss || "$suite" == oss-policy ]]; then
-  begin_phase intranet-entry-runtime
-  DEPOSITAR_TEST_INTRANET_WEB_RUNTIME=1 \
-    python3 -m unittest "${unittest_timing[@]}" tests.integration.test_intranet_web_runtime -v
+    --mount "type=bind,src=$project_dir/search/tests,dst=/app/search/tests,readonly" \
+    --mount "type=bind,src=$project_dir/search/web,dst=/app/search/web,readonly" \
+    --mount "type=bind,src=$project_dir/web/src/search/public-fields.json,dst=/app/web/src/search/public-fields.json,readonly" \
+    --mount "type=bind,src=$project_dir/search/trace,dst=/app/search/trace,readonly" \
+    --mount "type=bind,src=$project_dir/search/operations/shared/private_io.py,dst=/app/search/operations/shared/private_io.py,readonly" \
+    --mount "type=bind,src=$project_dir/search/catalog/build,dst=/app/search/catalog/build,readonly" \
+    depositar-search-api:ci python -m unittest --durations 25 search.tests.test_http_application search.tests.test_conversation search.tests.test_conversation_calendar search.tests.test_conversation_time search.tests.test_search_web search.tests.test_search_web_trace search.tests.test_search_web_identity search.tests.test_web_overview search.tests.test_local_backend -v
+  docker run --rm --network none --user "$(id -u):$(id -g)" --workdir /repo \
+    --mount "type=bind,src=$project_dir,dst=/repo,readonly" \
+    depositar-search-api:ci python -m unittest --durations 25 \
+    tests.unit.trace.test_store tests.unit.trace.test_worker \
+    tests.unit.trace.test_quality tests.unit.trace.test_cli \
+    tests.unit.trace.test_contract -v
+  begin_phase python-style
+  for action in check format; do
+    options=(--no-cache)
+    if [[ "$action" == format ]]; then options+=(--check); fi
+    docker run --rm --network none --user "$(id -u):$(id -g)" --workdir /app \
+      --mount "type=bind,src=$project_dir/ruff.toml,dst=/app/ruff.toml,readonly" \
+      --mount "type=bind,src=$project_dir/search,dst=/app/search,readonly" \
+      depositar-search-api:ci ruff "$action" "${options[@]}" search/web search/trace search/api/conversation/app.py \
+        search/api/conversation/contract.py search/api/conversation/engine.py search/api/conversation/worker.py \
+        search/api/conversation/calendar.py search/tests/test_conversation_calendar.py \
+        search/api/conversation/time.py search/tests/test_conversation_time.py \
+        search/operations/deployment/frontend/access.py \
+        search/tests/test_conversation.py search/tests/test_search_web.py search/tests/test_search_web_identity.py search/tests/web_fixture.py
+  done
+  for action in check format; do
+    options=(--no-cache)
+    if [[ "$action" == format ]]; then options+=(--check); fi
+    docker run --rm --network none --user "$(id -u):$(id -g)" --workdir /app \
+      --mount "type=bind,src=$project_dir/ruff.toml,dst=/app/ruff.toml,readonly" \
+      --mount "type=bind,src=$project_dir/scripts,dst=/app/scripts,readonly" \
+      --mount "type=bind,src=$project_dir/tests,dst=/app/tests,readonly" \
+      depositar-search-api:ci ruff "$action" "${options[@]}" scripts/validate_search_web.py \
+        tests/test_search_web_deploy.py tests/integration/test_intranet_web_runtime.py
+  done
+  begin_phase npm
+  node_image='mirror.gcr.io/library/node:24.14.0-bookworm-slim@sha256:d8e448a56fc63242f70026718378bd4b00f8c82e78d20eefb199224a4d8e33d8'
+  npm_cache_dir="${CI_NPM_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/depositar-ai/npm}"
+  [[ "$npm_cache_dir" == /* && "$npm_cache_dir" != *,* && \
+    "$npm_cache_dir" != *$'\n'* && "$npm_cache_dir" != *$'\r'* ]] || {
+    echo 'Error: npm cache must be an absolute path without commas or line breaks' >&2
+    exit 1
+  }
+  mkdir -p -- "$npm_cache_dir"
+  python3 -B scripts/ci/registry.py pull "$node_image"
+  docker run --rm --pull never --user "$(id -u):$(id -g)" -e npm_config_cache=/tmp/npm \
+    --mount "type=bind,src=$npm_cache_dir,dst=/tmp/npm" \
+    --mount "type=bind,src=$project_dir/web,dst=/web" --workdir /web "$node_image" \
+    npm ci --ignore-scripts --no-audit --no-fund
+  docker run --rm --network none --pull never --user "$(id -u):$(id -g)" \
+    --mount "type=bind,src=$project_dir/web,dst=/web,readonly" --workdir /web "$node_image" npm run format:check
+  begin_phase web-image
+  ci_source_revision="$(git rev-parse HEAD)"
+  python3 -B scripts/ci/registry.py build --build-arg "SOURCE_REVISION=$ci_source_revision" \
+    -f deploy/docker/web/Dockerfile -t depositar-search-web:ci .
+  python3 -B scripts/ci/registry.py build --build-arg "SOURCE_REVISION=$ci_source_revision" \
+    -f deploy/docker/web-nginx/Dockerfile -t depositar-search-web-nginx:ci .
+  bash scripts/ci/runtime-imports.sh depositar-search-web:ci web
+  if [[ "$suite" == all || "$suite" == oss || "$suite" == oss-policy || "$suite" == oss-policy-common ]]; then
+    begin_phase intranet-entry-runtime
+    DEPOSITAR_TEST_INTRANET_WEB_RUNTIME=1 \
+      python3 -m unittest "${unittest_timing[@]}" tests.integration.test_intranet_web_runtime -v
+  fi
 fi
 if [[ "$suite" == all || "$suite" == browser ]]; then
   # Start the bounded image check and download while other fixtures run.
   python3 -B scripts/ci/registry.py background-pull "$browser_image" &
   browser_pull_pid=$!
 fi
-if [[ "$suite" != browser ]]; then
+if [[ "$suite" != browser && "$suite" != oss-policy-common ]]; then
   # Exercise actual OSS authentication/counters with a disposable HTTPS identity
   # provider and a deterministic CPU upstream. No production service or GPU is used.
-  begin_phase public-entry-images
+  if (( run_common )); then
+    begin_phase public-entry-images
+  fi
   python3 -B - <<'PY'
 from scripts.ci.registry import pull_images
 from search.operations.deployment.public_entry.profile import APISIX_IMAGE, REDIS_IMAGE
@@ -325,6 +353,10 @@ case "$suite" in
   all) echo 'Website unit/contract, build, OSS, native bootstrap and real HTTP browser checks passed.' ;;
   oss) echo 'Website unit/contract, build and OSS runtime checks passed.' ;;
   oss-policy) echo 'Website unit/contract, build and OSS policy runtime checks passed.' ;;
+  oss-policy-common) echo 'Website common checks, fixture image builds and intranet runtime checks passed.' ;;
+  oss-policy-anubis) echo 'OSS Anubis policy runtime checks passed.' ;;
+  oss-policy-native) echo 'OSS native public gateway runtime checks passed.' ;;
+  oss-policy-runtime) echo 'OSS public-entry policy runtime checks passed.' ;;
   oss-gateway) echo 'Website unit/contract, build and OSS gateway runtime checks passed.' ;;
   oss-gateway-a) echo 'Website common checks and OSS gateway shard A runtime checks passed.' ;;
   oss-gateway-b) echo 'Website common checks and OSS gateway shard B runtime checks passed.' ;;

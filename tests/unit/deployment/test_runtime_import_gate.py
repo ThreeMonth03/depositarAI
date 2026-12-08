@@ -385,7 +385,13 @@ class RuntimeImportGateTests(unittest.TestCase):
                         + " "
                         + shlex.quote(role)
                     )
-                    self.assertEqual(1, source.splitlines().count(command))
+                    self.assertEqual(
+                        1,
+                        sum(
+                            line.strip() == command
+                            for line in source.splitlines()
+                        ),
+                    )
                     before_gate = source[: source.index(command)]
                     self.assertIn(" -t " + image + " .", before_gate)
                     after_gate = source[source.index(command) + len(command) :]

@@ -130,7 +130,42 @@ jobs:
         run: bash scripts/ci/install-registry-mirror.sh
       - name: Run host checks
         id: check
-        run: bash scripts/search-ci.sh --phase host
+        run: bash scripts/search-ci.sh --phase host-core
+
+  core-host-contracts:
+    needs: [core-source]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    outputs:
+      source_sha: ${{ steps.source.outputs.sha }}
+      source_tree: ${{ steps.source.outputs.tree }}
+      gate_outcome: ${{ steps.check.outcome }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Require checked source before product checks
+        id: source
+        env:
+          SOURCE_GATE_OUTCOME: ${{ needs.core-source.outputs.gate_outcome }}
+          EXPECTED_SHA: ${{ needs.core-source.outputs.source_sha }}
+          EXPECTED_TREE: ${{ needs.core-source.outputs.source_tree }}
+        run: |
+          set -euo pipefail
+          source_sha="$(git rev-parse HEAD)"
+          source_tree="$(git rev-parse 'HEAD^{tree}')"
+          [[ "$source_sha" =~ ^[0-9a-f]{40}$ && "$source_sha" == "$GITHUB_SHA" ]]
+          [[ "$source_tree" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$SOURCE_GATE_OUTCOME" == success ]]
+          [[ "$source_sha" == "$EXPECTED_SHA" && "$source_tree" == "$EXPECTED_TREE" ]]
+          printf 'sha=%s\ntree=%s\n' "$source_sha" "$source_tree" >> "$GITHUB_OUTPUT"
+          printf 'CI_SOURCE sha=%s tree=%s\n' "$source_sha" "$source_tree"
+      - name: Run host contract tests
+        id: check
+        run: bash scripts/search-ci.sh --phase host-contracts
 
   core-api:
     needs: [core-source]
@@ -170,7 +205,7 @@ jobs:
         run: bash scripts/search-ci.sh --phase api
 
   validate:
-    needs: [lint, core-source, core-host, core-api]
+    needs: [lint, core-source, core-host, core-host-contracts, core-api]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 3
@@ -180,12 +215,14 @@ jobs:
           LINT_RESULT: ${{ needs.lint.result }}
           SOURCE_RESULT: ${{ needs.core-source.result }}
           HOST_RESULT: ${{ needs.core-host.result }}
+          HOST_CONTRACTS_RESULT: ${{ needs.core-host-contracts.result }}
           API_RESULT: ${{ needs.core-api.result }}
         run: |
           set -euo pipefail
           test "$LINT_RESULT" = success
           test "$SOURCE_RESULT" = success
           test "$HOST_RESULT" = success
+          test "$HOST_CONTRACTS_RESULT" = success
           test "$API_RESULT" = success
       - name: Check out source
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -208,8 +245,11 @@ jobs:
           SOURCE_SOURCE_SHA: ${{ needs.core-source.outputs.source_sha }}
           SOURCE_SOURCE_TREE: ${{ needs.core-source.outputs.source_tree }}
           HOST_GATE_OUTCOME: ${{ needs.core-host.outputs.gate_outcome }}
+          HOST_CONTRACTS_GATE_OUTCOME: ${{ needs.core-host-contracts.outputs.gate_outcome }}
           HOST_SOURCE_SHA: ${{ needs.core-host.outputs.source_sha }}
+          HOST_CONTRACTS_SOURCE_SHA: ${{ needs.core-host-contracts.outputs.source_sha }}
           HOST_SOURCE_TREE: ${{ needs.core-host.outputs.source_tree }}
+          HOST_CONTRACTS_SOURCE_TREE: ${{ needs.core-host-contracts.outputs.source_tree }}
           API_GATE_OUTCOME: ${{ needs.core-api.outputs.gate_outcome }}
           API_SOURCE_SHA: ${{ needs.core-api.outputs.source_sha }}
           API_SOURCE_TREE: ${{ needs.core-api.outputs.source_tree }}
@@ -219,15 +259,15 @@ jobs:
           set -euo pipefail
           [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ && "$EXPECTED_SHA" == "$GITHUB_SHA" ]]
           [[ "$EXPECTED_TREE" =~ ^[0-9a-f]{40}$ ]]
-          [[ "$SOURCE_GATE_OUTCOME" == success && "$HOST_GATE_OUTCOME" == success && "$API_GATE_OUTCOME" == success ]]
-          [[ "$SOURCE_SOURCE_SHA" == "$GITHUB_SHA" && "$HOST_SOURCE_SHA" == "$GITHUB_SHA" && "$API_SOURCE_SHA" == "$GITHUB_SHA" ]]
-          [[ "$SOURCE_SOURCE_TREE" == "$EXPECTED_TREE" && "$HOST_SOURCE_TREE" == "$EXPECTED_TREE" && "$API_SOURCE_TREE" == "$EXPECTED_TREE" ]]
+          [[ "$SOURCE_GATE_OUTCOME" == success && "$HOST_GATE_OUTCOME" == success && "$HOST_CONTRACTS_GATE_OUTCOME" == success && "$API_GATE_OUTCOME" == success ]]
+          [[ "$SOURCE_SOURCE_SHA" == "$GITHUB_SHA" && "$HOST_SOURCE_SHA" == "$GITHUB_SHA" && "$HOST_CONTRACTS_SOURCE_SHA" == "$GITHUB_SHA" && "$API_SOURCE_SHA" == "$GITHUB_SHA" ]]
+          [[ "$SOURCE_SOURCE_TREE" == "$EXPECTED_TREE" && "$HOST_SOURCE_TREE" == "$EXPECTED_TREE" && "$HOST_CONTRACTS_SOURCE_TREE" == "$EXPECTED_TREE" && "$API_SOURCE_TREE" == "$EXPECTED_TREE" ]]
           echo 'All core checks passed on the exact workflow source.'
       - name: Reject cancelled workflow
         if: cancelled()
         run: exit 1
 
-  private-website-oss-policy:
+  private-website-oss-policy-common:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     outputs:
@@ -235,6 +275,7 @@ jobs:
       gate_outcome: ${{ steps.website.outcome }}
       source_sha: ${{ steps.source.outputs.sha }}
       source_tree: ${{ steps.source.outputs.tree }}
+      image_artifact: ${{ steps.images.outputs.artifact }}
     steps:
       - name: Check out source
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -258,9 +299,6 @@ jobs:
           CI_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           CI_HEAD_SHA: ${{ github.sha }}
         run: python3 scripts/ci/changed-scope.py private-website >> "$GITHUB_OUTPUT"
-      - name: Install verified Docker Engine for public-entry tests
-        if: steps.scope.outputs.run != 'false'
-        run: bash scripts/ci/install-test-engine.sh
       - name: Install verified Docker Compose
         if: steps.scope.outputs.run != 'false'
         run: bash scripts/ci/install-compose.sh
@@ -279,12 +317,32 @@ jobs:
           path: ${{ runner.temp }}/depositar-npm/_cacache
           key: ${{ runner.os }}-${{ runner.arch }}-web-npm-node24-${{ hashFiles('web/package-lock.json') }}
           restore-keys: ${{ runner.os }}-${{ runner.arch }}-web-npm-node24-
-      - name: Unit, TypeScript, build and OSS policy runtime tests
+      - name: Common website checks and intranet runtime tests
         id: website
         if: steps.scope.outputs.run != 'false'
         env:
           CI_NPM_CACHE: ${{ runner.temp }}/depositar-npm
-        run: bash scripts/test-search-web.sh --suite oss-policy
+        run: bash scripts/test-search-web.sh --suite oss-policy-common
+      - name: Export policy fixtures
+        id: images
+        if: steps.scope.outputs.run != 'false'
+        run: |
+          set -euo pipefail
+          printf 'artifact=policy-images-%s-%s\n' "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+          docker save depositar-search-api:ci depositar-search-web:ci \
+            depositar-search-web-nginx:ci | zstd -T0 -q -o "$RUNNER_TEMP/policy-images.tar.zst"
+          tar --zstd -cf "$RUNNER_TEMP/policy-node-modules.tar.zst" -C web node_modules
+      - name: Upload policy fixtures for this run
+        if: steps.scope.outputs.run != 'false'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ${{ steps.images.outputs.artifact }}
+          path: |
+            ${{ runner.temp }}/policy-images.tar.zst
+            ${{ runner.temp }}/policy-node-modules.tar.zst
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
       - name: Save npm downloads
         if: >-
           success() && steps.scope.outputs.run != 'false' &&
@@ -297,6 +355,186 @@ jobs:
         with:
           path: ${{ runner.temp }}/depositar-npm/_cacache
           key: ${{ steps.npm-cache.outputs.cache-primary-key }}
+      - name: Report unaffected gate
+        if: steps.scope.outputs.run == 'false'
+        run: echo 'No website dependency changed; the full validate gate still runs.'
+
+  private-website-oss-policy:
+    needs: [private-website-oss-policy-common]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      scope_run: ${{ steps.scope.outputs.run }}
+      gate_outcome: ${{ steps.website.outcome }}
+      source_sha: ${{ steps.source.outputs.sha }}
+      source_tree: ${{ steps.source.outputs.tree }}
+      shard_id: ${{ steps.source.outputs.shard_id }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Record actual checkout
+        id: source
+        run: |
+          set -euo pipefail
+          source_sha="$(git rev-parse HEAD)"
+          source_tree="$(git rev-parse 'HEAD^{tree}')"
+          [[ "$source_sha" =~ ^[0-9a-f]{40}$ && "$source_sha" == "$GITHUB_SHA" ]]
+          [[ "$source_tree" =~ ^[0-9a-f]{40}$ ]]
+          printf 'sha=%s\ntree=%s\nshard_id=anubis\n' "$source_sha" "$source_tree" >> "$GITHUB_OUTPUT"
+          printf 'CI_SOURCE sha=%s tree=%s\n' "$source_sha" "$source_tree"
+      - name: Select affected specialist gate
+        id: scope
+        env:
+          CI_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          CI_HEAD_SHA: ${{ github.sha }}
+        run: python3 scripts/ci/changed-scope.py private-website >> "$GITHUB_OUTPUT"
+      - name: Install verified Docker Engine for public-entry tests
+        if: steps.scope.outputs.run != 'false'
+        run: bash scripts/ci/install-test-engine.sh
+      - name: Install verified Docker Compose
+        if: steps.scope.outputs.run != 'false'
+        run: bash scripts/ci/install-compose.sh
+      - name: Configure the Docker Hub pull mirror
+        if: steps.scope.outputs.run != 'false'
+        run: bash scripts/ci/install-registry-mirror.sh
+      - name: Download this run's policy fixture images
+        if: steps.scope.outputs.run != 'false'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: ${{ needs.private-website-oss-policy-common.outputs.image_artifact }}
+          path: ${{ runner.temp }}/policy-images
+      - name: Load policy fixture images
+        if: steps.scope.outputs.run != 'false'
+        run: docker load --input "$RUNNER_TEMP/policy-images/policy-images.tar.zst"
+      - name: OSS policy runtime tests
+        id: website
+        if: steps.scope.outputs.run != 'false'
+        run: bash scripts/test-search-web.sh --suite oss-policy-anubis
+      - name: Report unaffected gate
+        if: steps.scope.outputs.run == 'false'
+        run: echo 'No website dependency changed; the full validate gate still runs.'
+
+  private-website-oss-policy-native:
+    needs: [private-website-oss-policy-common]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      scope_run: ${{ steps.scope.outputs.run }}
+      gate_outcome: ${{ steps.website.outcome }}
+      source_sha: ${{ steps.source.outputs.sha }}
+      source_tree: ${{ steps.source.outputs.tree }}
+      shard_id: ${{ steps.source.outputs.shard_id }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Record actual checkout
+        id: source
+        run: |
+          set -euo pipefail
+          source_sha="$(git rev-parse HEAD)"
+          source_tree="$(git rev-parse 'HEAD^{tree}')"
+          [[ "$source_sha" =~ ^[0-9a-f]{40}$ && "$source_sha" == "$GITHUB_SHA" ]]
+          [[ "$source_tree" =~ ^[0-9a-f]{40}$ ]]
+          printf 'sha=%s\ntree=%s\nshard_id=native\n' "$source_sha" "$source_tree" >> "$GITHUB_OUTPUT"
+          printf 'CI_SOURCE sha=%s tree=%s\n' "$source_sha" "$source_tree"
+      - name: Select affected specialist gate
+        id: scope
+        env:
+          CI_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          CI_HEAD_SHA: ${{ github.sha }}
+        run: python3 scripts/ci/changed-scope.py private-website >> "$GITHUB_OUTPUT"
+      - name: Install verified Docker Engine for public-entry tests
+        if: steps.scope.outputs.run != 'false'
+        run: bash scripts/ci/install-test-engine.sh
+      - name: Install verified Docker Compose
+        if: steps.scope.outputs.run != 'false'
+        run: bash scripts/ci/install-compose.sh
+      - name: Configure the Docker Hub pull mirror
+        if: steps.scope.outputs.run != 'false'
+        run: bash scripts/ci/install-registry-mirror.sh
+      - name: Download this run's policy fixture images
+        if: steps.scope.outputs.run != 'false'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: ${{ needs.private-website-oss-policy-common.outputs.image_artifact }}
+          path: ${{ runner.temp }}/policy-images
+      - name: Load policy fixture images
+        if: steps.scope.outputs.run != 'false'
+        run: docker load --input "$RUNNER_TEMP/policy-images/policy-images.tar.zst"
+      - name: OSS policy runtime tests
+        id: website
+        if: steps.scope.outputs.run != 'false'
+        run: bash scripts/test-search-web.sh --suite oss-policy-native
+      - name: Report unaffected gate
+        if: steps.scope.outputs.run == 'false'
+        run: echo 'No website dependency changed; the full validate gate still runs.'
+
+  private-website-oss-policy-runtime:
+    needs: [private-website-oss-policy-common]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      scope_run: ${{ steps.scope.outputs.run }}
+      gate_outcome: ${{ steps.website.outcome }}
+      source_sha: ${{ steps.source.outputs.sha }}
+      source_tree: ${{ steps.source.outputs.tree }}
+      shard_id: ${{ steps.source.outputs.shard_id }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Record actual checkout
+        id: source
+        run: |
+          set -euo pipefail
+          source_sha="$(git rev-parse HEAD)"
+          source_tree="$(git rev-parse 'HEAD^{tree}')"
+          [[ "$source_sha" =~ ^[0-9a-f]{40}$ && "$source_sha" == "$GITHUB_SHA" ]]
+          [[ "$source_tree" =~ ^[0-9a-f]{40}$ ]]
+          printf 'sha=%s\ntree=%s\nshard_id=runtime\n' "$source_sha" "$source_tree" >> "$GITHUB_OUTPUT"
+          printf 'CI_SOURCE sha=%s tree=%s\n' "$source_sha" "$source_tree"
+      - name: Select affected specialist gate
+        id: scope
+        env:
+          CI_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          CI_HEAD_SHA: ${{ github.sha }}
+        run: python3 scripts/ci/changed-scope.py private-website >> "$GITHUB_OUTPUT"
+      - name: Install verified Docker Engine for public-entry tests
+        if: steps.scope.outputs.run != 'false'
+        run: bash scripts/ci/install-test-engine.sh
+      - name: Install verified Docker Compose
+        if: steps.scope.outputs.run != 'false'
+        run: bash scripts/ci/install-compose.sh
+      - name: Configure the Docker Hub pull mirror
+        if: steps.scope.outputs.run != 'false'
+        run: bash scripts/ci/install-registry-mirror.sh
+      - name: Download this run's policy fixture images
+        if: steps.scope.outputs.run != 'false'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: ${{ needs.private-website-oss-policy-common.outputs.image_artifact }}
+          path: ${{ runner.temp }}/policy-images
+      - name: Load policy fixture images
+        if: steps.scope.outputs.run != 'false'
+        run: docker load --input "$RUNNER_TEMP/policy-images/policy-images.tar.zst"
+      - name: Restore locked dependencies for the Anubis browser probe
+        if: steps.scope.outputs.run != 'false'
+        run: tar --zstd -xf "$RUNNER_TEMP/policy-images/policy-node-modules.tar.zst" -C web
+      - name: OSS policy runtime tests
+        id: website
+        if: steps.scope.outputs.run != 'false'
+        run: bash scripts/test-search-web.sh --suite oss-policy-runtime
       - name: Report unaffected gate
         if: steps.scope.outputs.run == 'false'
         run: echo 'No website dependency changed; the full validate gate still runs.'
@@ -530,7 +768,14 @@ jobs:
         run: echo 'No website dependency changed; the full validate gate still runs.'
 
   private-website:
-    needs: [private-website-oss-policy, private-website-oss-gateway, private-website-oss-gateway-b, private-website-browser]
+    needs:
+      - private-website-oss-policy-common
+      - private-website-oss-policy
+      - private-website-oss-policy-native
+      - private-website-oss-policy-runtime
+      - private-website-oss-gateway
+      - private-website-oss-gateway-b
+      - private-website-browser
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 3
@@ -555,53 +800,83 @@ jobs:
         id: aggregate
         if: always() && !cancelled()
         env:
+          OSS_POLICY_COMMON_RESULT: ${{ needs.private-website-oss-policy-common.result }}
           OSS_POLICY_RESULT: ${{ needs.private-website-oss-policy.result }}
+          OSS_POLICY_NATIVE_RESULT: ${{ needs.private-website-oss-policy-native.result }}
+          OSS_POLICY_RUNTIME_RESULT: ${{ needs.private-website-oss-policy-runtime.result }}
           OSS_GATEWAY_RESULT: ${{ needs.private-website-oss-gateway.result }}
           OSS_GATEWAY_B_RESULT: ${{ needs.private-website-oss-gateway-b.result }}
           BROWSER_RESULT: ${{ needs.private-website-browser.result }}
+          OSS_POLICY_COMMON_SCOPE_RUN: ${{ needs.private-website-oss-policy-common.outputs.scope_run }}
           OSS_POLICY_SCOPE_RUN: ${{ needs.private-website-oss-policy.outputs.scope_run }}
+          OSS_POLICY_NATIVE_SCOPE_RUN: ${{ needs.private-website-oss-policy-native.outputs.scope_run }}
+          OSS_POLICY_RUNTIME_SCOPE_RUN: ${{ needs.private-website-oss-policy-runtime.outputs.scope_run }}
           OSS_GATEWAY_SCOPE_RUN: ${{ needs.private-website-oss-gateway.outputs.scope_run }}
           OSS_GATEWAY_B_SCOPE_RUN: ${{ needs.private-website-oss-gateway-b.outputs.scope_run }}
           BROWSER_SCOPE_RUN: ${{ needs.private-website-browser.outputs.scope_run }}
+          OSS_POLICY_COMMON_GATE_OUTCOME: ${{ needs.private-website-oss-policy-common.outputs.gate_outcome }}
           OSS_POLICY_GATE_OUTCOME: ${{ needs.private-website-oss-policy.outputs.gate_outcome }}
+          OSS_POLICY_NATIVE_GATE_OUTCOME: ${{ needs.private-website-oss-policy-native.outputs.gate_outcome }}
+          OSS_POLICY_RUNTIME_GATE_OUTCOME: ${{ needs.private-website-oss-policy-runtime.outputs.gate_outcome }}
           OSS_GATEWAY_GATE_OUTCOME: ${{ needs.private-website-oss-gateway.outputs.gate_outcome }}
           OSS_GATEWAY_B_GATE_OUTCOME: ${{ needs.private-website-oss-gateway-b.outputs.gate_outcome }}
           BROWSER_GATE_OUTCOME: ${{ needs.private-website-browser.outputs.gate_outcome }}
+          OSS_POLICY_COMMON_SOURCE_SHA: ${{ needs.private-website-oss-policy-common.outputs.source_sha }}
           OSS_POLICY_SOURCE_SHA: ${{ needs.private-website-oss-policy.outputs.source_sha }}
+          OSS_POLICY_NATIVE_SOURCE_SHA: ${{ needs.private-website-oss-policy-native.outputs.source_sha }}
+          OSS_POLICY_RUNTIME_SOURCE_SHA: ${{ needs.private-website-oss-policy-runtime.outputs.source_sha }}
           OSS_GATEWAY_SOURCE_SHA: ${{ needs.private-website-oss-gateway.outputs.source_sha }}
           OSS_GATEWAY_B_SOURCE_SHA: ${{ needs.private-website-oss-gateway-b.outputs.source_sha }}
           BROWSER_SOURCE_SHA: ${{ needs.private-website-browser.outputs.source_sha }}
+          OSS_POLICY_COMMON_SOURCE_TREE: ${{ needs.private-website-oss-policy-common.outputs.source_tree }}
           OSS_POLICY_SOURCE_TREE: ${{ needs.private-website-oss-policy.outputs.source_tree }}
+          OSS_POLICY_NATIVE_SOURCE_TREE: ${{ needs.private-website-oss-policy-native.outputs.source_tree }}
+          OSS_POLICY_RUNTIME_SOURCE_TREE: ${{ needs.private-website-oss-policy-runtime.outputs.source_tree }}
           OSS_GATEWAY_SOURCE_TREE: ${{ needs.private-website-oss-gateway.outputs.source_tree }}
           OSS_GATEWAY_B_SOURCE_TREE: ${{ needs.private-website-oss-gateway-b.outputs.source_tree }}
           BROWSER_SOURCE_TREE: ${{ needs.private-website-browser.outputs.source_tree }}
+          OSS_POLICY_SHARD_ID: ${{ needs.private-website-oss-policy.outputs.shard_id }}
+          OSS_POLICY_NATIVE_SHARD_ID: ${{ needs.private-website-oss-policy-native.outputs.shard_id }}
+          OSS_POLICY_RUNTIME_SHARD_ID: ${{ needs.private-website-oss-policy-runtime.outputs.shard_id }}
           OSS_GATEWAY_SHARD_ID: ${{ needs.private-website-oss-gateway.outputs.shard_id }}
           OSS_GATEWAY_B_SHARD_ID: ${{ needs.private-website-oss-gateway-b.outputs.shard_id }}
           EXPECTED_SHA: ${{ steps.source.outputs.sha }}
           EXPECTED_TREE: ${{ steps.source.outputs.tree }}
         run: |
           set -euo pipefail
-          [[ "$OSS_POLICY_RESULT" == success && "$OSS_GATEWAY_RESULT" == success && "$OSS_GATEWAY_B_RESULT" == success && "$BROWSER_RESULT" == success ]]
           [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ && "$EXPECTED_SHA" == "$GITHUB_SHA" ]]
-          [[ "$OSS_POLICY_SOURCE_SHA" == "$GITHUB_SHA" && "$OSS_GATEWAY_SOURCE_SHA" == "$GITHUB_SHA" && "$OSS_GATEWAY_B_SOURCE_SHA" == "$GITHUB_SHA" && "$BROWSER_SOURCE_SHA" == "$GITHUB_SHA" ]]
           [[ "$EXPECTED_TREE" =~ ^[0-9a-f]{40}$ ]]
-          [[ "$OSS_POLICY_SOURCE_TREE" == "$EXPECTED_TREE" && "$OSS_GATEWAY_SOURCE_TREE" == "$EXPECTED_TREE" && "$OSS_GATEWAY_B_SOURCE_TREE" == "$EXPECTED_TREE" && "$BROWSER_SOURCE_TREE" == "$EXPECTED_TREE" ]]
+          [[ "$OSS_POLICY_SHARD_ID" == anubis && "$OSS_POLICY_NATIVE_SHARD_ID" == native && "$OSS_POLICY_RUNTIME_SHARD_ID" == runtime ]]
           [[ "$OSS_GATEWAY_SHARD_ID" == a && "$OSS_GATEWAY_B_SHARD_ID" == b ]]
-          case "$OSS_POLICY_SCOPE_RUN:$OSS_GATEWAY_SCOPE_RUN:$OSS_GATEWAY_B_SCOPE_RUN:$BROWSER_SCOPE_RUN" in
-            true:true:true:true)
-              [[ "$OSS_POLICY_GATE_OUTCOME" == success && "$OSS_GATEWAY_GATE_OUTCOME" == success && "$OSS_GATEWAY_B_GATE_OUTCOME" == success && "$BROWSER_GATE_OUTCOME" == success ]]
-              echo 'All website suites passed on the exact workflow source.'
-              ;;
-            false:false:false:false)
+          case "$OSS_POLICY_SCOPE_RUN" in
+            true) expected_outcome=success ;;
+            false)
               [[ "$GITHUB_EVENT_NAME" == pull_request ]]
-              [[ "$OSS_POLICY_GATE_OUTCOME" == skipped && "$OSS_GATEWAY_GATE_OUTCOME" == skipped && "$OSS_GATEWAY_B_GATE_OUTCOME" == skipped && "$BROWSER_GATE_OUTCOME" == skipped ]]
-              echo 'Confirmed unaffected website suites; the full validate gate still runs.'
+              expected_outcome=skipped
               ;;
             *)
               echo 'Website scope evidence is missing or inconsistent.' >&2
               exit 1
               ;;
           esac
+          for gate in OSS_POLICY_COMMON OSS_POLICY OSS_POLICY_NATIVE OSS_POLICY_RUNTIME OSS_GATEWAY OSS_GATEWAY_B BROWSER; do
+            result="${gate}_RESULT"
+            scope="${gate}_SCOPE_RUN"
+            outcome="${gate}_GATE_OUTCOME"
+            sha="${gate}_SOURCE_SHA"
+            tree="${gate}_SOURCE_TREE"
+            if [[ "${!result}" != success || "${!scope}" != "$OSS_POLICY_SCOPE_RUN" ||
+                  "${!outcome}" != "$expected_outcome" || "${!sha}" != "$GITHUB_SHA" ||
+                  "${!tree}" != "$EXPECTED_TREE" ]]; then
+              echo "Website evidence is unsuccessful, missing or inconsistent for $gate." >&2
+              exit 1
+            fi
+          done
+          if [[ "$expected_outcome" == success ]]; then
+            echo 'All website suites passed on the exact workflow source.'
+          else
+            echo 'Confirmed unaffected website suites; the full validate gate still runs.'
+          fi
       - name: Reject cancelled workflow
         if: cancelled()
         run: exit 1
