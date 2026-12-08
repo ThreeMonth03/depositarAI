@@ -7,13 +7,13 @@ import itertools
 import json
 import os
 import socket
+from ssl import SSLCertVerificationError
 import threading
 import time
 import unittest
 from unittest.mock import Mock, patch
 from urllib.parse import parse_qs, urlsplit
 
-from search.catalog.build.policy import BundleError
 from search.operations.metadata import source, sync
 from tests.unit.operations.metadata.fixtures import keyset_page
 
@@ -281,22 +281,24 @@ class FetchPageTests(unittest.TestCase):
 
     def test_headers_win_over_length_and_expired_body_deadline(self):
         cases = (
-            {"status": 403},
-            {"headers": {"Content-Type": "text/html"}},
-            {"headers": {"Content-Encoding": "gzip"}},
+            ({"status": 302}, "source_http_status"),
+            ({"status": 403}, "source_http_status"),
+            (
+                {"headers": {"Content-Type": "text/html"}},
+                "source_http_headers",
+            ),
+            ({"headers": {"Content-Encoding": "gzip"}}, "source_http_headers"),
         )
-        for options in cases:
+        for options, code in cases:
             with self.subTest(options=options):
                 headers = {"Content-Length": "999999999"}
                 headers.update(options.get("headers", {}))
                 response = self.response(
                     status=options.get("status", 200), headers=headers
                 )
-                with self.assertRaisesRegex(
-                    source.MetadataSourceError,
-                    "^unexpected CKAN response headers$",
-                ):
+                with self.assertRaises(source.MetadataSourceError) as caught:
                     self.fetch(response, ticks=[0, 11])
+                self.assertEqual(code, caught.exception.code)
                 self.assertEqual([], self.read_sizes())
                 self.assertEqual(1, self.timer.call_count)
                 self.assertEqual(1, response.closed)
@@ -340,17 +342,17 @@ class FetchPageTests(unittest.TestCase):
         for declared in ("", "-1", "+1", "1.0", "one", "²", "999999999"):
             with self.subTest(declared=declared):
                 response = self.response(headers={"Content-Length": declared})
-                with self.assertRaisesRegex(
-                    source.MetadataSourceError, "page exceeds its byte limit"
-                ):
+                with self.assertRaises(source.MetadataSourceError) as caught:
                     self.fetch(response)
+                self.assertEqual("source_page_limit", caught.exception.code)
                 self.assertEqual([], self.read_sizes())
                 self.assertEqual(1, response.closed)
 
     def test_zero_declared_length_reaches_post_close_json_error(self):
         response = self.response(b"", headers={"Content-Length": "0"})
-        with self.assertRaises(json.JSONDecodeError):
+        with self.assertRaises(source.MetadataSourceError) as caught:
             self.fetch(response)
+        self.assertEqual("source_json_invalid", caught.exception.code)
         self.assertEqual(1, response.closed)
         self.assertEqual(["exit", "parse"], self.event_names()[-2:])
 
@@ -378,18 +380,17 @@ class FetchPageTests(unittest.TestCase):
         response = self.response(raw + b" ")
         with (
             patch.object(source, "MAX_PAGE_BYTES", len(raw)),
-            self.assertRaisesRegex(
-                source.MetadataSourceError, "page exceeds its byte limit"
-            ),
+            self.assertRaises(source.MetadataSourceError) as caught,
         ):
             self.fetch(response)
+        self.assertEqual("source_page_limit", caught.exception.code)
         self.assertEqual([len(raw) + 1], self.read_sizes())
         self.assertNotIn("parse", self.event_names())
         self.assertEqual(1, response.closed)
 
     def test_declared_length_mismatch_precedes_json_parsing(self):
         for declared, code in (
-            (1, "source_invalid"),
+            (1, "source_http_headers"),
             (3, "source_connection_failed"),
         ):
             with self.subTest(declared=declared):
@@ -448,39 +449,53 @@ class FetchPageTests(unittest.TestCase):
 
     def test_strict_json_failures_escape_only_after_response_exit(self):
         cases = (
-            (b"\xff", UnicodeDecodeError),
-            (b"{", json.JSONDecodeError),
-            (b'{"success":true,"result":{},"result":{}}', BundleError),
-            (b"NaN", BundleError),
-            (b"1e999", BundleError),
-            (b"9" * 129, BundleError),
-            (b'"\\ud800"', BundleError),
-            (b"[" * 33 + b"0" + b"]" * 33, BundleError),
+            b"\xff",
+            b"{",
+            b'{"success":true,"result":{},"result":{}}',
+            b"NaN",
+            b"1e999",
+            b"9" * 129,
+            b'"\\ud800"',
+            b"[" * 33 + b"0" + b"]" * 33,
         )
-        for raw, kind in cases:
+        for raw in cases:
             with self.subTest(raw=raw[:20]):
                 response = self.response(raw)
-                with self.assertRaises(kind) as caught:
+                with self.assertRaises(source.MetadataSourceError) as caught:
                     self.fetch(response)
-                self.assertIs(kind, type(caught.exception))
+                self.assertEqual("source_json_invalid", caught.exception.code)
                 self.assertEqual(["exit", "parse"], self.event_names()[-2:])
                 self.assertEqual(1, response.closed)
 
     def test_action_success_requires_true_and_result_requires_dict(self):
         cases = (
-            (b"[]", "CKAN action failed"),
-            (wire(success=False), "CKAN action failed"),
-            (wire(success=1), "CKAN action failed"),
-            (b'{"success":true}', "CKAN returned an invalid page"),
-            (b'{"success":true,"result":[]}', "CKAN returned an invalid page"),
+            (b"[]", "source_action_failed"),
+            (wire(success=False), "source_action_failed"),
+            (wire(success=1), "source_action_failed"),
+            (b'{"success":true}', "source_page_invalid"),
+            (b'{"success":true,"result":[]}', "source_page_invalid"),
         )
-        for raw, message in cases:
+        for raw, code in cases:
             with self.subTest(raw=raw):
                 response = self.response(raw)
                 with self.assertRaises(source.MetadataSourceError) as caught:
                     self.fetch(response)
-                self.assertEqual((message,), caught.exception.args)
+                self.assertEqual(code, caught.exception.code)
                 self.assertEqual(1, response.closed)
+
+    def test_tls_certificate_failure_has_a_closed_diagnostic(self):
+        with (
+            patch.object(source.time, "monotonic", return_value=0),
+            patch.object(
+                source,
+                "_read_page",
+                side_effect=SSLCertVerificationError("private-peer.example"),
+            ),
+            self.assertRaises(source.MetadataSourceError) as caught,
+        ):
+            source.fetch_page(None, 1, 10)
+        self.assertEqual("source_tls_certificate", caught.exception.code)
+        self.assertNotIn("private-peer.example", str(caught.exception))
 
     def test_result_dictionary_is_returned_without_copy(self):
         result = {"count": 1, "results": []}
@@ -538,9 +553,7 @@ class CollectTests(unittest.TestCase):
             with self.subTest(page=page):
                 with self.assertRaises(source.MetadataSourceError) as caught:
                     self.collect([page])
-                self.assertEqual(
-                    ("CKAN returned an invalid page",), caught.exception.args
-                )
+                self.assertEqual("source_page_invalid", caught.exception.code)
                 self.assertEqual([(None, 1, 10)], self.calls)
 
     def test_invalid_count_and_results_refuse_before_normalization(self):
@@ -640,10 +653,9 @@ class CollectTests(unittest.TestCase):
         with patch.object(
             source.normalize, "normalize_package", side_effect=AssertionError
         ):
-            with self.assertRaisesRegex(
-                source.MetadataSourceError, "^invalid CKAN record$"
-            ):
+            with self.assertRaises(source.MetadataSourceError) as caught:
                 self.collect([{"count": 1, "results": [None]}])
+        self.assertEqual("source_record_invalid", caught.exception.code)
 
     def test_repeated_and_reversed_ids_are_not_sorted_or_skipped(self):
         for items in ([dataset(), dataset()], [dataset(2), dataset()]):
@@ -658,17 +670,15 @@ class CollectTests(unittest.TestCase):
 
     def test_record_normalization_error_precedes_duplicate_id(self):
         items = [dataset(), dataset(private=True)]
-        with self.assertRaises(BundleError) as caught:
+        with self.assertRaises(source.MetadataSourceError) as caught:
             self.collect([{"count": 2, "results": items}], rows=2)
-        self.assertEqual(
-            ("every dataset must have private=false",), caught.exception.args
-        )
+        self.assertEqual("source_record_invalid", caught.exception.code)
 
     def test_cursor_must_exclude_the_previous_page_boundary(self):
         page = {"count": 1, "results": [dataset()]}
         with self.assertRaises(source.MetadataSourceError) as caught:
             self.collect([page, page])
-        self.assertEqual("source_invalid", caught.exception.code)
+        self.assertEqual("source_id_order", caught.exception.code)
         self.assertEqual([(None, 1, 10), (dataset()["id"], 1, 10)], self.calls)
 
     def test_line_limit_counts_original_utf8_bytes_and_newline(self):
@@ -680,11 +690,10 @@ class CollectTests(unittest.TestCase):
             self.assertIs(item, records[0])
         with (
             patch.object(source.policy, "MAX_LINE_BYTES", size - 1),
-            self.assertRaisesRegex(
-                source.MetadataSourceError, "snapshot exceeds its byte limit"
-            ),
+            self.assertRaises(source.MetadataSourceError) as caught,
         ):
             self.collect([{"count": 1, "results": [item]}])
+        self.assertEqual("source_snapshot_limit", caught.exception.code)
 
     def test_expanded_limit_counts_both_pages_without_dropping_items(self):
         items = [dataset(), dataset(2)]

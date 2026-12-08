@@ -231,7 +231,12 @@ journal。`steps` 列出每步的結果（含失敗）與秒數，`diff` 是新�
 | `source_count_changed` | CKAN 回報筆數超出容許差異，或兩次掃描取得的筆數不同。從 metadata 收據的 `source_count_checks` 查看已完成掃描的差異，並等下次排程重取 |
 | `source_content_changed` | 兩次掃描取得的資料集 ID 或 metadata 不同。等下次排程重取，反覆失敗時查來源更新時段與分頁一致性 |
 | `timeout`、`source_http_5xx`、`source_connection_failed` | 檢查剩餘更新時限、來源可用性及網路。短暫故障可等下次排程 |
-| `source_invalid`、`source_incomplete` | 檢查來源回應格式、HTTP 狀態、筆數與大小限制，包括重複鍵或資料集 ID。來源修復後再同步 |
+| `source_http_status`、`source_http_headers` | 檢查 HTTP 狀態、重新導向、媒體類型、壓縮與回應長度 |
+| `source_tls_certificate` | 檢查來源憑證、主機信任鏈與時鐘 |
+| `source_json_invalid`、`source_action_failed`、`source_page_invalid` | 分別檢查回應的 JSON（含重複鍵）、CKAN action 成功旗標與結果物件 |
+| `source_record_invalid`、`source_id_order` | 分別檢查資料集或資源欄位，以及分頁是否回傳重複或未依序遞增的 ID |
+| `source_page_limit`、`source_snapshot_limit`、`source_incomplete` | 檢查分頁的長度宣告及位元組上限、快照的資料集筆數與大小上限，或分頁的筆數和結果完整性 |
+| `source_invalid` | 舊收據或無可用細分代碼的驗證失敗。查閱同時段的私有收據與服務日誌 |
 | `clock_invalid`、`clock_reversed`、`clock_future` | 確認主機時鐘及時間同步，再核對快取的觀測時間 |
 | `evidence_invalid`、`sync_invalid`、`io_failure` | 檢查現役基準、快取完整性、權限及磁碟空間 |
 | `refresh_failure_unknown`、`unexpected_failure` | 查看私有的 metadata 失敗收據或服務日誌。舊摘要的代碼缺漏時，無法從摘要確定原因 |

@@ -76,22 +76,31 @@ def strict_json(raw):
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        raise MetadataSourceError("CKAN redirects are not accepted")
+        raise MetadataSourceError(
+            "CKAN redirects are not accepted", code="source_http_status"
+        )
 
 
 def _response_body(response, deadline):
     """Read one bounded response before its owning context closes."""
+    if response.status != 200:
+        raise MetadataSourceError(
+            "unexpected CKAN HTTP status", code="source_http_status"
+        )
     if (
-        response.status != 200
-        or response.headers.get_content_type() != "application/json"
+        response.headers.get_content_type() != "application/json"
         or response.headers.get("Content-Encoding", "identity") != "identity"
     ):
-        raise MetadataSourceError("unexpected CKAN response headers")
+        raise MetadataSourceError(
+            "unexpected CKAN response headers", code="source_http_headers"
+        )
     declared = response.headers.get("Content-Length")
     if declared is not None and (
         not declared.isdecimal() or int(declared) > MAX_PAGE_BYTES
     ):
-        raise MetadataSourceError("CKAN page exceeds its byte limit")
+        raise MetadataSourceError(
+            "CKAN page exceeds its byte limit", code="source_page_limit"
+        )
     raw = bytearray()
     while True:
         if time.monotonic() >= deadline:
@@ -103,12 +112,14 @@ def _response_body(response, deadline):
             break
         raw.extend(chunk)
         if len(raw) > MAX_PAGE_BYTES:
-            raise MetadataSourceError("CKAN page exceeds its byte limit")
+            raise MetadataSourceError(
+                "CKAN page exceeds its byte limit", code="source_page_limit"
+            )
     if declared is not None and int(declared) != len(raw):
         code = (
             "source_connection_failed"
             if len(raw) < int(declared)
-            else "source_invalid"
+            else "source_http_headers"
         )
         raise MetadataSourceError(
             "CKAN response length did not match its declaration", code=code
@@ -238,13 +249,32 @@ def fetch_page(after_id, rows, deadline):
             "User-Agent": "depositar-public-metadata-sync/1",
         },
     )
-    raw = _read_page(request, request_deadline)
-    payload = strict_json(bytes(raw))
+    try:
+        raw = _read_page(request, request_deadline)
+    except ssl.SSLCertVerificationError:
+        raise MetadataSourceError(
+            "CKAN certificate verification failed",
+            code="source_tls_certificate",
+        ) from None
+    return _decode_page(raw)
+
+
+def _decode_page(raw):
+    try:
+        payload = strict_json(bytes(raw))
+    except ValueError:
+        raise MetadataSourceError(
+            "invalid CKAN JSON", code="source_json_invalid"
+        ) from None
     if not isinstance(payload, dict) or payload.get("success") is not True:
-        raise MetadataSourceError("CKAN action failed")
+        raise MetadataSourceError(
+            "CKAN action failed", code="source_action_failed"
+        )
     result = payload.get("result")
     if not isinstance(result, dict):
-        raise MetadataSourceError("CKAN returned an invalid page")
+        raise MetadataSourceError(
+            "CKAN returned an invalid page", code="source_page_invalid"
+        )
     return result
 
 
@@ -271,7 +301,9 @@ def _paced_fetch():
 def _page_items(page, rows):
     """Validate one page before adding its records to the scan."""
     if not isinstance(page, dict):
-        raise MetadataSourceError("CKAN returned an invalid page")
+        raise MetadataSourceError(
+            "CKAN returned an invalid page", code="source_page_invalid"
+        )
     count, items = page.get("count"), page.get("results")
     if (
         type(count) is not int
@@ -285,17 +317,33 @@ def _page_items(page, rows):
     return count, items
 
 
+def _record_id(item):
+    if not isinstance(item, dict):
+        raise MetadataSourceError(
+            "invalid CKAN record", code="source_record_invalid"
+        )
+    try:
+        identifier, _, _ = normalize.normalize_package(item, {})
+    except policy.BundleError:
+        raise MetadataSourceError(
+            "invalid CKAN record", code="source_record_invalid"
+        ) from None
+    return identifier
+
+
 def _append_page(records, items, seen, previous_id, expanded):
     if len(records) + len(items) > policy.MAX_ROWS:
-        raise MetadataSourceError("CKAN snapshot exceeds its row limit")
+        raise MetadataSourceError(
+            "CKAN snapshot exceeds its row limit",
+            code="source_snapshot_limit",
+        )
     for item in items:
-        if not isinstance(item, dict):
-            raise MetadataSourceError("invalid CKAN record")
-        identifier, _, _ = normalize.normalize_package(item, {})
+        identifier = _record_id(item)
         raw_id = item["id"]
         if raw_id <= previous_id or identifier in seen:
             raise MetadataSourceError(
-                "CKAN IDs are repeated or not in stable order"
+                "CKAN IDs are repeated or not in stable order",
+                code="source_id_order",
             )
         line_bytes = len(canonical(item)) + 1
         expanded += line_bytes
@@ -303,7 +351,10 @@ def _append_page(records, items, seen, previous_id, expanded):
             line_bytes > policy.MAX_LINE_BYTES
             or expanded > policy.MAX_EXPANDED_BYTES
         ):
-            raise MetadataSourceError("CKAN snapshot exceeds its byte limit")
+            raise MetadataSourceError(
+                "CKAN snapshot exceeds its byte limit",
+                code="source_snapshot_limit",
+            )
         seen.add(identifier)
         records.append(item)
         previous_id = raw_id

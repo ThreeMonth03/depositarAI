@@ -1039,6 +1039,11 @@ class CatalogSyncTests(unittest.TestCase):
             ([OSError("secret-url")], "io_failure"),
             ([empty], "source_incomplete"),
             ([page, {"count": -1, "results": []}], "source_incomplete"),
+            ([page, page], "source_id_order"),
+            (
+                [{"count": 1, "results": [dataset(private=True)]}],
+                "source_record_invalid",
+            ),
             (
                 [*complete, {"count": 2, "results": self.rows}, empty],
                 "source_count_changed",

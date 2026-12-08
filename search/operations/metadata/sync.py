@@ -62,6 +62,16 @@ FAILURE_DESCRIPTIONS = {
     "source_content_changed": "Metadata differed between complete scans.",
     "source_http_5xx": "The metadata source returned a server error.",
     "source_connection_failed": "The metadata source connection failed.",
+    "source_http_status": "The source returned an unexpected HTTP status.",
+    "source_http_headers": "Source response headers failed validation.",
+    "source_page_limit": "The source page failed its byte limit check.",
+    "source_tls_certificate": "Source TLS certificate verification failed.",
+    "source_json_invalid": "The source response failed strict JSON decoding.",
+    "source_action_failed": "The source action did not report success.",
+    "source_page_invalid": "The source result was not a page object.",
+    "source_record_invalid": "A source record failed schema validation.",
+    "source_id_order": "Source dataset IDs repeated or were out of order.",
+    "source_snapshot_limit": "The source snapshot exceeded a dataset limit.",
     "source_invalid": "The source response failed validation.",
     "clock_invalid": "The operator clock returned an invalid timestamp.",
     "clock_reversed": "The operator clock moved backward during observation.",
@@ -524,13 +534,13 @@ def _download_error_code(error):
         error.close()
         if 500 <= error.code <= 599:
             return "source_http_5xx"
-        return "source_invalid"
+        return "source_http_status"
     if isinstance(error, urllib.error.URLError):
         error = error.reason
         if not isinstance(error, (TimeoutError, SSLCertVerificationError)):
             return "source_connection_failed"
     if isinstance(error, SSLCertVerificationError):
-        return "source_invalid"
+        return "source_tls_certificate"
     if isinstance(error, TimeoutError):
         return "timeout"
     if isinstance(error, (OSError, IncompleteRead)):

@@ -15,6 +15,7 @@ import json
 import os
 from pathlib import Path
 import runpy
+from ssl import SSLCertVerificationError
 import subprocess
 import sys
 import tarfile
@@ -901,15 +902,17 @@ class RefreshTests(unittest.TestCase):
             ("timeout", "timeout", 2),
             ("server", "source_http_5xx", 2),
             ("connection", "source_connection_failed", 2),
-            ("http_4xx", "source_invalid", 0),
+            ("http_4xx", "source_http_status", 0),
+            ("certificate", "source_tls_certificate", 0),
             ("clock_invalid", "clock_invalid", 0),
             ("clock_reversed", "clock_reversed", 0),
             ("shape", "source_incomplete", 0),
             ("missing", "source_page_missing", 2),
             ("oversized", "source_incomplete", 0),
-            ("duplicate_key", "source_invalid", 0),
-            ("duplicate_id", "source_invalid", 0),
-            ("malformed_json", "source_invalid", 0),
+            ("duplicate_key", "source_json_invalid", 0),
+            ("duplicate_id", "source_id_order", 0),
+            ("malformed_json", "source_json_invalid", 0),
+            ("invalid_record", "source_record_invalid", 0),
         ):
             with self.subTest(mode=mode):
                 self.new_case()
@@ -935,6 +938,7 @@ class RefreshTests(unittest.TestCase):
             "server": HTTPError(fixture, 503, fixture, None, io.BytesIO()),
             "connection": URLError(ConnectionResetError(fixture)),
             "http_4xx": HTTPError(fixture, 403, fixture, None, io.BytesIO()),
+            "certificate": URLError(SSLCertVerificationError(fixture)),
             "clock_invalid": source.MetadataSourceError(
                 fixture, code="clock_invalid"
             ),
@@ -947,6 +951,7 @@ class RefreshTests(unittest.TestCase):
             "duplicate_key": b'{"key": 1, "key": 2}',
             "duplicate_id": {"count": 2, "results": [self.rows[0]] * 2},
             "malformed_json": fixture.encode(),
+            "invalid_record": {"count": 1, "results": [{"id": fixture}]},
         }[mode]
         scans = 0
 
@@ -959,13 +964,25 @@ class RefreshTests(unittest.TestCase):
                     scans += 1
                 return (fetch if scans % 2 else bad)(after_id, size, deadline)
             if isinstance(bad, bytes):
-                return source.strict_json(bad)
+                with patch.object(source, "_read_page", return_value=bad):
+                    return source.fetch_page(after_id, size, deadline)
             return bad
 
         return broken
 
     def assert_source_failure(self, code, retries, fixture):
         summary = self.record(refresh.SUMMARY)
+        self.assertEqual(
+            (
+                False,
+                {
+                    "code": "refresh_last_failed",
+                    "error_code": code,
+                    "failed_step": "sync",
+                },
+            ),
+            refresh.failure_status(summary),
+        )
         operation_id = summary["sync_operation_id"]
         (operation_failure,) = (
             receipt
