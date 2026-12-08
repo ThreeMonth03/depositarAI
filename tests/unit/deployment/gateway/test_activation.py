@@ -673,7 +673,11 @@ class GatewayActivationTests(unittest.TestCase):
     def test_first_activation_publishes_after_fresh_native_route_http_proof(
         self,
     ):
-        result = self.activate()
+        with activation.phase_timer.recording() as timings:
+            result = self.activate()
+        for phase in ("gateway_compose_up", "gateway_reload", "http_probe"):
+            self.assertEqual(1, timings[phase]["count"])
+        self.assertGreater(timings["gateway_state_check"]["count"], 1)
         self.assertTrue(result["activation_performed"])
         self.assertTrue(result["active_changed"])
         self.assertTrue(result["confers_runtime_authority"])

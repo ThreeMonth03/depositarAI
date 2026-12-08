@@ -95,6 +95,7 @@ def _require_revision(source_revision, repo_root):
         raise ProductLifecycleError("product_invocation_source_changed")
 
 
+@phase_timer.timed("catalog_compatibility")
 def _compatible_candidate(
     candidate, source_revision, code, outcome, *, repo_root, runner
 ):
@@ -465,6 +466,7 @@ def _start_inference_locked(
             store, "start-inference", source_revision, repo_root
         ),
         operation(store, "start-inference", source_revision),
+        phase_timer.recording() as timings,
     ):
         report = start_private_inference(
             config,
@@ -477,7 +479,7 @@ def _start_inference_locked(
         )
         _require_revision(source_revision, repo_root)
         _inactive_step(report, "runtime_running")
-        return report
+        return _with_evidence(report, None, timings)
 
 
 def start_release(
@@ -1056,6 +1058,7 @@ def _journal_target(store, action):
     return _target(lambda: recovery.target_release(store, action))
 
 
+@phase_timer.timed("catalog_plan")
 def _index_plan(
     store, candidate, source_revision, *, repo_root=ROOT, runner=None
 ):

@@ -468,6 +468,7 @@ def _verify_activation_epoch(
             )
 
 
+@phase_timer.timed("gateway_images")
 def _gateway_image(docker, source_plan, proof, revision):
     """Refresh both immutable-image and revision-tag proofs."""
     image = docker.inspect(proof["image_id"])
@@ -629,7 +630,7 @@ def _start_gateway(
         if provision
         else nullcontext()
     )
-    with network_context:
+    with network_context, phase_timer.phase("gateway_compose_up"):
         docker.call(
             [
                 *prefix,
@@ -743,6 +744,7 @@ def _docker_client(transport, docker_runner, deadline, max_commands):
     return docker, verify_client
 
 
+@phase_timer.timed("gateway_runtime_inputs")
 def _open_runtime(
     transport,
     config,
@@ -832,6 +834,7 @@ def _open_runtime(
     )
 
 
+@phase_timer.timed("gateway_authority_recheck")
 def _check_authorities(config, store, context, revision, auth, runtime, built):
     """Every authority and image must still be the one first read."""
     proof = auth.images["images"][gateway_runtime.ROLE]
@@ -893,6 +896,7 @@ def _identity(revision, compose, context, auth, preparation, native, route):
     }
 
 
+@phase_timer.timed("gateway_route")
 def _route(docker, gateway_id, routes_fd, candidate, state_check, routes):
     """Test the candidate, publish it as active.conf and reload Nginx.
 
@@ -929,17 +933,18 @@ def _route(docker, gateway_id, routes_fd, candidate, state_check, routes):
         ]
     )
     state_check()
-    docker.call(
-        [
-            "exec",
-            gateway_id,
-            "nginx",
-            "-s",
-            "reload",
-            "-c",
-            "/etc/nginx/routes/active.conf",
-        ]
-    )
+    with phase_timer.phase("gateway_reload"):
+        docker.call(
+            [
+                "exec",
+                gateway_id,
+                "nginx",
+                "-s",
+                "reload",
+                "-c",
+                "/etc/nginx/routes/active.conf",
+            ]
+        )
 
 
 def _accept(http_probe, runtime, auth, identity, probe_fd, probe_path):
@@ -1089,6 +1094,7 @@ def _activate(
         activation_records = {}
         routes = {"active": None}
 
+        @phase_timer.timed("gateway_state_check")
         def state_check():
             inference._source_revision(repo, revision, source_runner)
             store._check_directory()

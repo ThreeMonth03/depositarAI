@@ -1364,7 +1364,12 @@ class CatalogQueryTests(unittest.TestCase):
             return self.proof, self.containers, self.network
 
         before = self.authority_snapshot()
-        report = self.verify_authority(observer)
+        with query.phase_timer.recording() as timings:
+            report = self.verify_authority(observer)
+        self.assertEqual(2, timings["query_projection"]["count"])
+        self.assertEqual(2, timings["query_permissions"]["count"])
+        self.assertEqual(2, timings["query_sealed_authority"]["count"])
+        self.assertEqual(1, timings["query_transport_setup"]["count"])
         self.assertEqual(2, len(observer_calls))
         self.assertEqual(before, self.authority_snapshot())
         self.assertEqual([], self.client.access.admin_writes())

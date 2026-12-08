@@ -181,7 +181,12 @@ class HostProbeTests(unittest.TestCase):
 
     def test_ready_uses_existing_namespaces_and_public_identity_only(self):
         docker = FakeDocker()
-        result = self.verify(docker)
+        with probe.phase_timer.recording() as timings:
+            result = self.verify(docker)
+        self.assertEqual(
+            {"release_warmup", "release_readiness", "release_website_probe"},
+            set(timings),
+        )
         self.assertEqual(result["status"], "ready")
         for flag in (
             "model_warmup_verified",
@@ -526,13 +531,14 @@ def execute(script, fixture, *, modules=None):
             "search.transport.http.UrllibTransport", return_value=fixture
         ),
         mock.patch.dict(sys.modules, {} if modules is None else modules),
-        mock.patch("time.sleep"),
+        mock.patch("time.sleep") as sleep,
         redirect_stdout(output),
     ):
         exec(
             compile(script, "<private-release-probe>", "exec"),
             {"__name__": "__main__"},
         )
+    fixture.waits = [call.args[0] for call in sleep.call_args_list]
     raw = output.getvalue()
     if PRIVATE in raw:
         raise AssertionError("private body escaped")
@@ -575,7 +581,7 @@ class WarmupScriptTests(unittest.TestCase):
             mock.patch("time.monotonic", side_effect=[1, 13]),
         ):
             result = execute(probe._WARMUP_SCRIPT, fixture)
-        helper.assert_called_once_with(budget_seconds=300)
+        helper.assert_called_once_with(budget_seconds=300, parallel=True)
         self.assertFalse(fixture.calls)
         probe._warmup(result, REVISION, BUNDLE, MANIFEST)
         return result
@@ -696,11 +702,13 @@ class APIScriptTests(unittest.TestCase):
                 ("/v1/version", 200, self.version),
                 ("/readyz", 503, {"error": PRIVATE}),
                 ("/readyz", 503, {"error": PRIVATE}),
+                ("/readyz", 503, {"error": PRIVATE}),
                 ("/readyz", 200, self.ready),
             ]
         )
         self.assertEqual(value, api_ready())
-        self.assertEqual(len(fixture.calls), 4)
+        self.assertEqual([0.25, 0.75, 1], fixture.waits)
+        self.assertEqual(len(fixture.calls), 5)
 
     def test_api_requires_exact_current_integer_conversation_contract(self):
         missing = dict(self.version)
@@ -791,12 +799,12 @@ class APIScriptTests(unittest.TestCase):
                 value, fixture = self.run_script(
                     [
                         ("/v1/version", 200, self.version),
-                        *[("/readyz", 200, ready)] * 3,
+                        *[("/readyz", 200, ready)] * 4,
                     ]
                 )
                 self.assertFalse(value["backend_ready"])
                 self.assertEqual(value["documents"], 0)
-                self.assertEqual(len(fixture.calls), 4)
+                self.assertEqual(len(fixture.calls), 5)
                 probe._api(value, REVISION, BUNDLE, MANIFEST)
 
     def test_api_response_bounds_and_duplicate_json_fail_closed(self):

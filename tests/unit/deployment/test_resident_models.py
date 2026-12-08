@@ -194,6 +194,7 @@ class ResidentModelFilesTests(unittest.TestCase):
             {
                 "model_files": {"count": 1, "ms": files * 1000},
                 "model_files_resident": {"count": 1, "ms": files * 1000},
+                "model_host_files": {"count": 2, "ms": files * 2000},
             },
             timings,
         )
@@ -225,7 +226,13 @@ class ResidentModelFilesTests(unittest.TestCase):
             ):
                 with context():
                     self.fail("failed verification entered the context")
-            self.assertEqual({name: {"count": 1, "ms": 2500}}, failed)
+            self.assertEqual(
+                {
+                    name: {"count": 1, "ms": 2500},
+                    "model_host_files": {"count": 1, "ms": 2500},
+                },
+                failed,
+            )
 
     def test_deep_reads_all_weights_and_resident_reuse_skips_only_large_data(
         self,

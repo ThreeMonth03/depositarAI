@@ -15,6 +15,8 @@ import re
 import subprocess
 import time
 
+from search.operations.shared import phase_timer
+
 from search.model_policy import (
     PLANNER_MODEL,
     PLANNER_MODEL_DIGEST,
@@ -67,7 +69,7 @@ report = {
 }
 
 try:
-    value = probe_models(budget_seconds=300)
+    value = probe_models(budget_seconds=300, parallel=True)
     fields = {
         "role", "model", "digest", "status", "code", "resident_before",
         "num_ctx", "size_bytes", "vram_bytes", "processor", "load_ms",
@@ -229,6 +231,9 @@ from search.secrets import read_secret
 from search.catalog.bundle import CatalogBundle
 
 DEADLINE = started + 95
+# Attempt once more during the first second while keeping the existing
+# longer backoffs and the absolute deadline for slow upstreams.
+READY_RETRY_DELAYS = (0.25, 0.75, 1, None)
 ORIGIN = None
 report = {
     "schema_version": 1,
@@ -284,7 +289,7 @@ def run():
     ):
         raise ValueError("version")
     report["api_version_verified"] = True
-    for attempt in range(3):
+    for retry_after in READY_RETRY_DELAYS:
         try:
             value = request("GET", "/readyz", token=token, timeout=30)
             if (
@@ -305,9 +310,9 @@ def run():
             )
             return
         except (OSError, ValueError, TypeError, KeyError, TimeoutError):
-            if attempt == 2:
+            if retry_after is None:
                 raise
-            time.sleep(remaining(1))
+            time.sleep(remaining(retry_after))
 
 try:
     run()
@@ -887,23 +892,24 @@ def verify_private_release(
         WARMUP_SECONDS + WEB_SECONDS if search else 0
     )
 
-    def run(service, script, timeout):
+    def run(phase, service, script, timeout):
         nonlocal previous
         try:
-            raw = docker.call(
-                [
-                    "exec",
-                    container_ids[service],
-                    "python",
-                    "-B",
-                    "-c",
-                    script,
-                    revision,
-                    bundle_id,
-                    manifest_sha256,
-                ],
-                timeout=timeout,
-            )
+            with phase_timer.phase(phase):
+                raw = docker.call(
+                    [
+                        "exec",
+                        container_ids[service],
+                        "python",
+                        "-B",
+                        "-c",
+                        script,
+                        revision,
+                        bundle_id,
+                        manifest_sha256,
+                    ],
+                    timeout=timeout,
+                )
         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
             raise ReleaseProbeError("release_probe_command_failed") from None
         now = clock()
@@ -920,14 +926,24 @@ def verify_private_release(
     warmup, api = None, None
     if search:
         warmup = _warmup(
-            run("conversation-api", _WARMUP_SCRIPT, WARMUP_SECONDS),
+            run(
+                "release_warmup",
+                "conversation-api",
+                _WARMUP_SCRIPT,
+                WARMUP_SECONDS,
+            ),
             revision,
             bundle_id,
             manifest_sha256,
         )
     if not search or warmup["model_warmup_verified"]:
         api = _api(
-            run("conversation-api", _API_SCRIPT, API_SECONDS),
+            run(
+                "release_readiness",
+                "conversation-api",
+                _API_SCRIPT,
+                API_SECONDS,
+            ),
             revision,
             bundle_id,
             manifest_sha256,
@@ -935,7 +951,7 @@ def verify_private_release(
     website = None
     if search and api and api["backend_ready"]:
         website = _web(
-            run("web", _WEB_SCRIPT, WEB_SECONDS),
+            run("release_website_probe", "web", _WEB_SCRIPT, WEB_SECONDS),
             revision,
             bundle_id,
             manifest_sha256,

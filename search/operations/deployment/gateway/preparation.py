@@ -241,6 +241,7 @@ def _verify_runtime(
             verify_client=verify_client,
         )
 
+        @phase_timer.timed("gateway_images")
         def verify_gateway_image():
             for reference in (
                 proof["image_id"],

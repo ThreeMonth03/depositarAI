@@ -290,11 +290,17 @@ catalog cache 使用同一套規則。因此只改 API、BFF 或前端時，
   `product_gateway_candidate_source_changed`；這時須完整 `stage-catalog`。
 - release、gateway 與 query 的實際 runtime、映像與權限仍照常重新核對。
 
-`start-release`、`prepare-gateway`、`activate-gateway` 與 `switch-gateway` 的輸出另含
-`phase_timings`：
-主要驗證階段（例如 `query_authority`、`model_files`、`release_verification`、
-`http_probe`）的次數與累計毫秒。巢狀階段會同時計入外層；這些數字只出現在輸出，
-不寫入任何持久紀錄。
+`start-inference`、`start-release`、`prepare-gateway`、`activate-gateway` 與
+`switch-gateway` 的 JSON 輸出用 `phase_timings` 記錄各階段的執行次數與累計毫秒。
+比較重啟時，可核對推論與 release 的 Compose 健康等待、映像與模型、GPU 擁有權、
+catalog 封存依據、投影掃描、查詢權限，以及 release 暖機、就緒與網站驗收。
+gateway 另外記錄 Compose 啟動、路由驗證、reload、狀態核對與 loopback 驗收。
+巢狀階段會同時計入外層。請在重啟演練時保留命令的 JSON 輸出及獨立的首頁探測時間，
+用來對照命令完成與首頁恢復的時間。封存的產品狀態與操作紀錄維持原 schema。
+
+release 暖機同時驗證使用不同 GPU 配額的 scope 與 planner，兩者各自保留既有的
+時間上限、模型 digest 與完整 GPU residency 檢查。兩者通過後才檢查 API 就緒，
+接著執行固定的兩輪搜尋與 reset。
 
 #### Catalog 配方輸入
 

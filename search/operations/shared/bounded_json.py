@@ -60,21 +60,22 @@ def decoded_depth(value):
     Callers map the observed depth to their domain error codes. The supported
     limit is fixed and does not accept a decoder callback.
     """
-    observed = 0
-    stack = [(iter((value,)), 0)]
-    while stack:
-        items, depth = stack[-1]
-        try:
-            item = next(items)
-        except StopIteration:
-            stack.pop()
-            continue
-        if type(item) in {dict, list}:
-            observed = max(observed, depth + 1)
+    return _children_depth((value,), 0)
+
+
+def _children_depth(items, depth):
+    # Use direct iteration over each array. Most hits contain thousands of
+    # vector coordinates, and only containers need a depth check.
+    observed = depth
+    for item in items:
+        kind = type(item)
+        if kind is list or kind is dict:
+            if depth == MAX_DEPTH:
+                return depth + 1
+            children = item.values() if kind is dict else item
+            observed = max(observed, _children_depth(children, depth + 1))
             if observed > MAX_DEPTH:
                 return observed
-            children = item.values() if type(item) is dict else item
-            stack.append((iter(children), depth + 1))
-        elif type(item) is float and not math.isfinite(item):
+        elif kind is float and not math.isfinite(item):
             raise BoundsError("operator_json_bounds_invalid")
     return observed

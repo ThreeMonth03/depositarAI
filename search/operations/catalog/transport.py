@@ -24,7 +24,7 @@ import threading
 import time
 
 from search.serialization import strict_json
-from search.operations.shared import bounded_json, private_io
+from search.operations.shared import bounded_json, phase_timer, private_io
 from search.operations.shared.bounded_http import AbortableConnection
 
 
@@ -346,6 +346,7 @@ class OpenSearchClient:
             )
         return data
 
+    @phase_timer.timed("query_response_decode")
     def _response_value(self, response, data, expired):
         if not 200 <= response.status <= 299:
             # Denial/absence probes only require status. Never return an

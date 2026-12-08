@@ -1424,7 +1424,10 @@ class ProductLifecycleTests(unittest.TestCase):
 
         with patch.object(gateway, "prepare_gateway", side_effect=prepare):
             report = lifecycle.prepare_gateway(self.config)
-        self.assertEqual({"query_authority"}, set(report["phase_timings"]))
+        self.assertEqual(
+            {"catalog_compatibility", "catalog_plan", "query_authority"},
+            set(report["phase_timings"]),
+        )
         self.assertEqual(
             1, report["phase_timings"]["query_authority"]["count"]
         )
