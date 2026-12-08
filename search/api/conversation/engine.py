@@ -6,7 +6,6 @@ import asyncio
 from collections import OrderedDict
 from contextlib import AsyncExitStack
 from dataclasses import dataclass, field
-from datetime import date
 import logging
 import re
 import time
@@ -14,7 +13,7 @@ import time
 from pydantic import Field, ValidationError
 
 from search.planning.clock import normalize_context
-from search.planning.predicates import FORMATS, date_bounds
+from search.planning.predicates import FORMATS, MAX_DAY, MIN_DAY, date_bounds
 
 from ..shared.admission import Busy, FairQueue, ScoreSession, Slots
 from ..shared.backend import BackendFailure, observe_stage
@@ -1341,6 +1340,32 @@ def _single_closed_year(time, low, high):
     return (low, high) == date_bounds(time.start[:4])[:2]
 
 
+def _effective_date_bounds(time):
+    return (
+        date_bounds(time.start)[0] if time and time.start else MIN_DAY,
+        date_bounds(time.end)[1] if time and time.end else MAX_DAY,
+    )
+
+
+def _narrows_to_closed_period(previous, candidate, bounds):
+    if previous is None or not (
+        candidate and candidate.start and candidate.end
+    ):
+        return False
+    first, last = _effective_date_bounds(previous)
+    low, high = bounds
+    return first <= low <= high <= last and bounds != (first, last)
+
+
+def _negated_exclusivity(query):
+    # Pair markers across the full turn, including across modal wording and
+    # clause boundaries.
+    return bool(
+        re.search(r"[不非別别勿沒没未無无]", query)
+        and re.search(r"[只僅仅限光]|唯一", query)
+    )
+
+
 def _literal_dates_covered(dates, low, high, modified, request, text):
     if not dates:
         return True
@@ -1375,10 +1400,7 @@ def _date_commit_question(request, state, calendar):
     dates = tuple(stated_date_literals(text))
     modified = modified_date_scope(text, [match for match, _ in dates])
     time = state.time
-    low = date_bounds(time.start)[0] if time and time.start else 1
-    high = (
-        date_bounds(time.end)[1] if time and time.end else date.max.toordinal()
-    )
+    low, high = _effective_date_bounds(time)
     named = "、".join(dict.fromkeys(match[0] for match, _ in dates))
     if (
         dates
@@ -1399,6 +1421,11 @@ def _date_commit_question(request, state, calendar):
     if modified and _single_closed_year(time, low, high):
         named = named or f"{time.start[:4]} 年"
         return f"「{named}」應涵蓋哪一段期間？請提供起訖年份。"
+    if _narrows_to_closed_period(
+        request.state.time, time, (low, high)
+    ) and _negated_exclusivity(request.query):
+        named = named or range_text(time.start, time.end)
+        return f"「{named}」應涵蓋哪一段期間？請提供起訖日期。"
     return None
 
 

@@ -5528,6 +5528,86 @@ class CalendarCommitTests(unittest.TestCase):
                 result = self.turn(query, time_op="set", time=bounds)
                 self.assert_calendar_question(*result, literal)
 
+    def test_modal_negation_does_not_narrow_committed_period(self):
+        for query in (
+            "2021 年的砂洲分布。不能只查那一年",
+            "砂洲分布，2021 年；不應該只限那一年",
+            "不可以僅看那一年，請找 2021 年砂洲分布",
+            "2021 年砂洲分布、不得僅查那一年",
+            "不必非得只查那一年。找 2021 年的砂洲分布",
+            "不能光查看那一年\n查 2021 年的砂洲分布",
+            "2021 年砂洲分布；不可以把那一年當成唯一範圍",
+            "2021 年砂洲分布。不要只收錄那一年",
+            "2021 年砂洲分布\n不需要只看那一年",
+            "2021 年砂洲分布。並沒有必要只看那一年",
+            "不應該把範圍限在那一年、2021 年的砂洲分布",
+            "2021 年砂洲分布；不需要只收這一年度",
+        ):
+            with self.subTest(query=query):
+                result = self.turn(
+                    query,
+                    action="refine",
+                    topic=None,
+                    time_op="set",
+                    time={"start": "2021-01-01", "end": "2021-12-31"},
+                )
+                self.assert_calendar_question(*result, "2021 年")
+
+    def test_affirmative_year_narrowing(self):
+        for query in (
+            "僅查 2021 年的砂洲分布",
+            "砂洲分布只查 2021 年",
+            "查 2021 年的砂洲分布，不必解釋",
+            "找砂洲分布，期間限於 2021 年",
+            "只要 2021 年的砂洲分布即可",
+        ):
+            with self.subTest(query=query):
+                bounds = {"start": "2021", "end": "2021"}
+                reply, retrieval = self.turn(query, time_op="set", time=bounds)
+                self.assertEqual("ok", reply["status"], reply)
+                self.assertEqual(bounds, reply["state"]["time"])
+                self.assertEqual(
+                    [{"start": "2021-01-01", "end": "2021-12-31"}], retrieval
+                )
+
+    def test_conservative_narrowing_guard_also_clarifies_affirmative_intent(
+        self,
+    ):
+        for query in (
+            "只要 2021 年的砂洲分布，不必附註",
+            "只要 2021 年的砂洲分布，不需要其他年份",
+        ):
+            with self.subTest(query=query):
+                bounds = {"start": "2021", "end": "2021"}
+                result = self.turn(query, time_op="set", time=bounds)
+                self.assert_calendar_question(*result, "2021 年")
+
+    def test_commit_blocks_other_closed_periods_when_time_checks_are_bypassed(
+        self,
+    ):
+        for query, previous, bounds in (
+            (
+                "2021 年 7 月的砂洲分布。不能僅查那個月",
+                {"start": "1880", "end": None},
+                {"start": "2021-07", "end": "2021-07"},
+            ),
+            (
+                "找 2020 年到 2022 年的砂洲分布。不能只查看那段期間",
+                {"start": None, "end": "2025"},
+                {"start": "2020", "end": "2022"},
+            ),
+        ):
+            with (
+                self.subTest(query=query),
+                patch(
+                    "search.api.conversation.engine._check_time",
+                    side_effect=lambda plan, *_: (plan, []),
+                ),
+            ):
+                self.previous["time"] = previous
+                result = self.turn(query, time_op="set", time=bounds)
+                self.assert_calendar_question(*result)
+
     def test_availability_questions_retrieve_the_written_era_date(self):
         for query, value, first, last in (
             ("令和 3 年的沼澤植群，查得到嗎？", "2021", "01-01", "12-31"),
