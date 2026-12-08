@@ -11,8 +11,16 @@
 ## 先準備主機與設定
 
 - 準備 Docker、Compose 及 NVIDIA container runtime，操作帳號須能使用 Docker。
+- 部署 CLI 使用主機的 Python。請使用 Python 3.13，並以 `python3 --version` 確認下列
+  指令使用的版本。若預設 `python3` 是舊版，可將範例中的 `python3` 換成已驗證的直譯器
+  絕對路徑。Python 3.9 上的 `product_operation_failed` 搭配 `TypeError` 時，先確認
+  直譯器版本。隔離演練也須確認其實際執行檔及標準函式庫來自獨立的環境。
 - 準備四張互不重疊的 GPU：scope 使用一張、planner 使用兩張、reranker 使用一張。
-- 將固定版本的模型放入專用目錄，預留索引、metadata、模型副本及交付包的空間。
+- 依[模型取得](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/MODEL_STORAGE_AND_RECOVERY.md#模型取得)
+  準備專用模型目錄。主機檔案系統要容納下載暫存、模型副本與 metadata；Docker daemon
+  的本機檔案系統另外要容納映像與索引。兩處都要確認操作者的配額及可用空間。
+  共用儲存回報的可用空間不代表個人配額。空間不足時，在可持久保留且由本機 Docker
+  daemon 看得到的儲存新建私有目錄，再用新路徑製作設定。
 - 使用已提交且沒有未提交修改的 checkout；整個準備流程使用同一版本與設定。
 
 從 `deploy/env/product.example.json` 複製設定到 Git 外，調整 `state_root`、三個
@@ -427,6 +435,81 @@ nfs_log=$(mktemp)
    [重啟公開入口、恢復 HTTPS 並驗收](#restore-native-public-entry)。
 
 ## 首次啟用私有網站
+
+<a id="first-build-from-source"></a>
+
+### 先準備來源、映像與 catalog
+
+在新環境演練時，先保留來源、模型、資料和映像的身分與耗時。請在新目錄 clone
+repository 的 `main` 並記錄 `git rev-parse HEAD` 的完整 SHA。設定、state 和
+模型目錄使用獨立位置，後續操作維持同一份設定與 checkout。可依下列順序準備應用映像
+和 CPU catalog，將 GPU 推論及網站啟用留在已排定的時段。
+
+1. 執行 `build-images`，保留每個角色的 image ID、revision 與來源摘要。共享 daemon
+   的建置可能命中既有 layer 或映像；記錄結果和使用的 builder。需要驗證沒有既有
+   cache 的建置時，使用專用的乾淨 daemon 或 builder，避免清理其他工作使用的 cache。
+
+   ```sh
+   python3 scripts/depositarai.py --config "$product_config" build-images
+   ```
+
+2. 依[模型手冊](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/MODEL_STORAGE_AND_RECOVERY.md#模型取得)
+   執行 `fetch`，以固定 manifest 依摘要下載 API 與 embedding 模型。接著以 `copy`
+   及 `verify` 準備 API 快取，並取得固定版本的 reranker。純私有網站的產品 API key
+   由 `prepare-secrets` 產生，catalog 的安全素材由 `prepare-index` 準備。公眾入口的
+   TLS 憑證要在有配置該入口時依[首次啟用公眾入口](#first-native-public-entry)取得。
+3. 於允許下載的時段單獨執行 `sync`。線上同步最多每秒向 CKAN 發出兩個請求；
+   預留停止及收尾時間，避開同站的[每日 catalog 更新](#catalog-daily-refresh)。若有硬性
+   UTC 截止時間，用外部程序時限在截止前停止 `sync`。向量的 `--wall-seconds` 不限制
+   metadata 下載。若中斷留下 `started` 收據，保留它並依
+   [故障診斷](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PRODUCT_LIFECYCLE.md#故障診斷與人工停用)
+   處置。完成後記錄 snapshot hash、筆數、觀測時間和下載用量的量測方式。
+
+   有截止時間時，先將 `sync_stop_utc` 設為預留收尾時間後的 UTC 停止點。
+   例如要在 20:00 前停止所有請求，可把同一天的停止點設為 19:59:45 UTC。
+   以下範例使用 GNU `date` 與 `timeout`。等待停止及確認程序結束的時間也計在窗口內。
+
+   ```sh
+   stop_epoch=$(date -u -d "$sync_stop_utc" +%s)
+   remaining=$((stop_epoch - $(date -u +%s)))
+   test "$remaining" -gt 0 &&
+     timeout --kill-after=5s "${remaining}s" \
+       python3 scripts/depositarai.py --config "$product_config" sync
+   ```
+
+4. 以成功的同步結果繼續下列步驟。它們從本次 state 讀取候選及收據，無須再次連線
+   CKAN。新 `state_root` 並不保證 Docker project 隔離。在共用 daemon 上，根據
+   `prepare-index` 輸出的 `project` 和 `compose_file` 核對 project、網路與索引
+   volume。可用 `docker ps -a` 和 `docker network ls` 的 Compose project label
+   篩選，以及以該 Compose 的 `volumes` 名稱檢查 `docker volume ls`。若任一名稱
+   已由別次部署使用，應停止並安排隔離的 daemon，再繼續 catalog 啟動。
+
+   ```sh
+   umask 077
+   python3 scripts/depositarai.py --config "$product_config" prepare-index \
+     > "$catalog_plan"
+   ```
+
+   將 `catalog_plan` 指向私有的收據路徑。確認 project 與 volume 後，從其中的
+   `compose_file` 讀出 `services["ollama-embedding"].image`。保留完整的
+   digest-qualified reference，並從官方 registry `docker pull` 該 reference。
+   `start-inference` 也要求本機已有產品固定的 Ollama 映像。
+
+   ```sh
+   python3 scripts/depositarai.py --config "$product_config" build-catalog-images
+   python3 scripts/depositarai.py --config "$product_config" start-index
+   python3 scripts/depositarai.py --config "$product_config" import-index
+   python3 scripts/depositarai.py --config "$product_config" build-vectors
+   ```
+
+   Catalog 的 Granite embedding 在 CPU 執行。保留乾淨的向量 checkpoint，可用同一
+   來源與設定繼續 `build-vectors`。GPU 推論需另外協調四張卡的使用權與切換窗口；
+   未取得窗口時先保留 CPU 準備結果。
+5. 執行 `prepare-secrets` 與 `doctor --deep`。保留各檢查結果並處理 `blocked` 項目。
+   後續依分段操作使用 `start-inference`、`prepare-query`、`start-release`、
+   `prepare-gateway` 及 `activate-gateway`。瀏覽器驗收依[連線與試用](#private-website-access)。
+
+### 在已準備的主機上一併啟用
 
 ```sh
 python3 scripts/depositarai.py --config "$product_config" up-private
@@ -932,6 +1015,8 @@ Metadata builder 或資料配方變更時，需要新 catalog、重新匯入及�
 判定規則、最長延遲與故障處理見
 [資料新鮮度與撤下](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/DATA_FRESHNESS.md)。
 
+<a id="catalog-daily-refresh"></a>
+
 ## 每日更新 catalog
 
 來源新增或修改的資料要等 catalog 重建才搜得到。`refresh-catalog` 每天同步一次；
@@ -968,6 +1053,8 @@ provider 與已登記的完整 API clients；遇到未完成操作會拒絕，�
 明確指定 control 與 catalog。Bootstrap 結構、權責與候選操作見
 [共用後端參考](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/SHARED_BACKEND.md)。
 辦公室流量接入 [HTTPS 邊緣入口](#office-edge-tls)，網站及 API 隨同主機的 gateway 切換和回退。
+
+<a id="private-website-access"></a>
 
 ## 連線與試用
 

@@ -28,12 +28,11 @@
 3. 寫產品設定並準備站台金鑰及連線憑證。依[設定範本](guide/operations.md#先準備主機與設定)。
    有公眾入口時，依[入口憑證準備](guide/operations.md#first-native-public-entry)簽發憑證。
    辦公室入口另依 [VM 邊緣 HTTPS](guide/operations.md#office-edge-tls)準備 VM 和 origin 的憑證。
-4. 下載並驗證模型。依[模型取得](#模型取得)下載固定版本，再依
-   [部署指南](guide/operations.md#先準備主機與設定)做深度驗證。
-5. 同步並建立 catalog。依[同步與候選索引](development/PRODUCT_LIFECYCLE.md#metadata-與候選索引)
-   建立 metadata、索引與向量。
-6. 建置應用映像。依[應用映像與推論](development/PRODUCT_LIFECYCLE.md#應用映像key-與推論)。
-7. 啟動推論、release 與 gateway。依[首次啟用的分段操作](guide/operations.md#首次啟用私有網站)，
+4. 建置應用映像。依[應用映像與推論](development/PRODUCT_LIFECYCLE.md#應用映像key-與推論)。
+5. 依[模型取得](#模型取得)下載固定版本，並準備產品模型目錄。
+6. 依[首次啟用的分段操作](guide/operations.md#first-build-from-source)同步及建立
+   catalog，再用 `doctor --deep` 核對新環境和模型。
+7. 啟動推論、release 與 gateway。依[首次啟用的分段操作](guide/operations.md#first-build-from-source)，
    先準備產品 API key，並在啟動 release 前建立 catalog 查詢權限。
    有公眾入口時，依[首次啟用公眾入口](guide/operations.md#first-native-public-entry)啟用全新入口。
 8. 驗收。依[連線與試用](guide/operations.md#連線與試用)實際搜尋、追問並重設，
@@ -61,6 +60,59 @@
 
 Reranker 的固定版本同時提供 LICENSE 與 model card 中的 Llama 相關條款，使用前
 須一起閱讀。下載與準備仍依程式中的固定 manifest、revision 及檔案雜湊驗證。
+
+### 取得 Ollama 模型檔
+
+Scope、planner 與 embedding 需要 Ollama Registry 的 manifest 和 blob。從上游模型頁
+取得的單一權重檔還需要這些運行素材。下載時使用新的私有目錄，不需要啟動 Ollama
+服務或占用 GPU。
+
+| 用途 | Ollama Registry 模型 | 部署前核對 |
+|---|---|---|
+| Scope | `ministral-3:8b-instruct-2512-q4_K_M` | `fetch`、`copy` 和 `doctor --deep` |
+| Planner | `gpt-oss:20b` | `fetch`、`copy` 和 `doctor --deep` |
+| Embedding | `granite-embedding:278m` | `fetch --model-set embedding` 和 `doctor --deep` |
+
+上游可以把 `gpt-oss:20b` 等 tag 改指另一份 manifest。這個 checkout 使用
+`deploy/models/ollama/` 內的原始 manifest，並以程式中的 pin 核對其 SHA-256。
+`fetch` 依 manifest 裡的摘要向官方 Ollama Registry 取得 config 及各層 blob，
+逐檔核對大小及 SHA-256，並保留授權層。下載只透過 HTTPS 連線至 Registry 與
+工具內固定允許的 Ollama blob CDN。上游 tag 移動時繼續使用目前的 pin。
+變更 pin 前須重新驗證新模型的品質。
+
+先設定 `ollama_download_root`、`api_model_root` 與 `embedding_model_root` 為各自的
+絕對路徑。後兩者須與產品設定相符。`api_model_root` 必須尚未存在，且其父目錄
+須為操作帳號擁有的 0700 私有目錄。首次準備時建立以下兩個獨立目錄，再依序執行：
+
+```sh
+install -d -m 0700 -- "$ollama_download_root" "$embedding_model_root"
+python3 scripts/prepare_search_models.py fetch --destination "$ollama_download_root"
+python3 scripts/prepare_search_models.py fetch --model-set embedding \
+  --destination "$embedding_model_root"
+python3 scripts/prepare_search_models.py copy \
+  --source "$ollama_download_root" --destination "$api_model_root"
+python3 scripts/prepare_search_models.py verify --destination "$api_model_root"
+```
+
+下載中斷時，使用同一目錄重跑對應的 `fetch`。通過重新核對的 blob 會跳過，未完成
+的 blob 會從頭下載。若目錄內已有摘要或大小不符的檔案，保留該目錄供診斷，改用
+新的私有目錄重試。若官方 Registry 無法供應固定摘要或回傳的 blob 核對失敗，停止
+模型準備並保留錯誤資訊。
+
+`copy` 將 scope 和 planner 的檔案複製到新的 API 快取，並建立 `verify` 所需的
+`verified-models.json`。Embedding 的下載目錄可直接使用。備妥下節的 reranker 後，
+以 `python3 scripts/depositarai.py --config "$product_config" doctor --deep`
+核對產品設定中的三個模型目錄。
+
+### 取得 NVIDIA reranker
+
+從表中的固定 Hugging Face revision 下載 `config.json`、`llama_bidirectional_model.py`、
+`model.safetensors`、`special_tokens_map.json`、`tokenizer.json` 與 `tokenizer_config.json`。
+放在新建的 `reranker_model_root`，保持原始檔名。核對上游 revision 的檔案資料，
+並以 `doctor --deep` 核對產品 pin。`model.safetensors` 的大小為
+2,471,649,792 bytes，SHA-256 為
+`7d60ff24db62fe6a639c4c6f4aeac3a3b32ed20939ab72a0be4b019c2219e5e0`。
+若續傳後的 SHA-256 不符，即使檔案大小正確，也應另存並重新完整下載。
 
 ## 儲存分工
 
