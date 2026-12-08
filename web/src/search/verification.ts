@@ -1,0 +1,127 @@
+const redirectKey = "depositar.verification.redirectedAt";
+const textKey = "depositar.verification.query";
+const replayKeyPrefix = "depositar.verification.replay.";
+const cooldownMs = 10 * 60 * 1000;
+const replayWindowMs = 2 * 60 * 1000;
+
+type PendingQuery = { query: string; id: string; leftAt: number };
+type PendingDraft = { draft: string };
+
+function redirectedRecently() {
+  const timestamp = Number(sessionStorage.getItem(redirectKey));
+  return timestamp > 0 && Date.now() - timestamp < cooldownMs;
+}
+
+export function canAutomaticallyVerify() {
+  try {
+    return !redirectedRecently();
+  } catch {
+    return false;
+  }
+}
+
+export function startVerification(
+  automatic: boolean,
+  text?: { query: string } | PendingDraft,
+) {
+  try {
+    if (automatic && redirectedRecently()) return "blocked";
+    sessionStorage.removeItem(textKey);
+    const leftAt = Date.now();
+    const pending =
+      text && "query" in text
+        ? { query: text.query, id: crypto.randomUUID(), leftAt }
+        : text;
+    if (pending) sessionStorage.setItem(textKey, JSON.stringify(pending));
+    // Start the cooldown after saving any pending text.
+    sessionStorage.setItem(redirectKey, String(leftAt));
+    if (pending && "id" in pending) registerReplay(pending);
+  } catch {
+    clearVerificationText();
+    if (text) return "storage-unavailable";
+    // Without a tab-scoped cooldown an automatic redirect could loop.
+    if (automatic) return "blocked";
+  }
+  window.location.replace("/verify");
+  return "leaving";
+}
+
+export function clearVerificationText() {
+  try {
+    sessionStorage.removeItem(textKey);
+  } catch {
+    // Storage may be disabled.
+  }
+}
+
+export function takeVerificationText(): PendingQuery | PendingDraft | null {
+  if (location.pathname !== "/") return null;
+  try {
+    const stored = sessionStorage.getItem(textKey);
+    if (!stored) return null;
+    sessionStorage.removeItem(textKey);
+    try {
+      const pending: Partial<PendingQuery & PendingDraft> = JSON.parse(stored);
+      if (typeof pending?.draft === "string") return { draft: pending.draft };
+      if (
+        typeof pending?.query === "string" &&
+        typeof pending.id === "string" &&
+        typeof pending.leftAt === "number" &&
+        Number.isFinite(pending.leftAt)
+      )
+        return { query: pending.query, id: pending.id, leftAt: pending.leftAt };
+    } catch {
+      // Older tabs stored only the text. It can still be restored as a draft.
+    }
+    return { draft: stored };
+  } catch {
+    return null;
+  }
+}
+
+export function returnedFromVerification() {
+  const navigation = performance.getEntriesByType("navigation")[0] as
+    PerformanceNavigationTiming | undefined;
+  // The same-origin verifier and proof endpoint redirect to /. A direct visit
+  // after an error has no redirect, even if the old guest cookie is accepted.
+  return (
+    navigation?.type === "navigate" &&
+    navigation.redirectCount > 0 &&
+    new URL(navigation.name).pathname === "/"
+  );
+}
+
+export function canReplay(pending: PendingQuery, arrivedAt: number) {
+  const elapsed = arrivedAt - pending.leftAt;
+  return !!pending.id && elapsed >= 0 && elapsed < replayWindowMs;
+}
+
+function registerReplay(pending: PendingQuery) {
+  try {
+    for (const key of Object.keys(localStorage)) {
+      if (
+        key.startsWith(replayKeyPrefix) &&
+        pending.leftAt - Number(localStorage.getItem(key)) >= replayWindowMs
+      )
+        localStorage.removeItem(key);
+    }
+    localStorage.setItem(replayKeyPrefix + pending.id, String(pending.leftAt));
+  } catch {
+    // A tab can still restore its draft without shared storage.
+  }
+}
+
+export async function claimReplay(pending: PendingQuery) {
+  try {
+    // Opener-created tabs can copy sessionStorage. Use a shared one-time
+    // permit so only one copy of the query can be sent.
+    const key = replayKeyPrefix + pending.id;
+    return await navigator.locks.request(key, { ifAvailable: true }, (lock) => {
+      if (!lock || localStorage.getItem(key) === null) return false;
+      localStorage.removeItem(key);
+      return true;
+    });
+  } catch {
+    return false;
+  }
+}

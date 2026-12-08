@@ -336,7 +336,9 @@ async function verifyResultBrand(page: Page, logoPath: string) {
 
 async function verifyHeader(page: Page, width: number) {
   const link = explore(page);
-  const help = page.getByRole("banner").getByText("說明", { exact: true });
+  const help = page
+    .getByRole("banner")
+    .getByRole("link", { name: "說明", exact: true });
   const reset = page.getByRole("button", { name: "＋ 新搜尋", exact: true });
   await expect(page.getByRole("contentinfo")).toHaveCount(0);
   await expect(link).toHaveAttribute("target", "_blank");
@@ -519,7 +521,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
       await verifyGlowContrast(page);
       await capture(page, prefix, "home");
 
-      const help = page.locator("header").getByText("說明", { exact: true });
+      const help = page.getByRole("link", { name: "說明", exact: true });
       await help.press("Enter");
       await expect(page.getByText(/不建立永久對話記憶/)).toBeVisible();
       await expect(
@@ -529,7 +531,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
         page.getByText("下載清單包含本輪列出的資料集（含已收合的結果）。"),
       ).toBeVisible();
       await verifyColorContrast(page);
-      await help.press("Enter");
+      await page.getByRole("link", { name: "返回搜尋" }).press("Enter");
       const request = page.waitForRequest(
         (item) => item.url().endsWith("/api/turn") && item.method() === "POST",
       );

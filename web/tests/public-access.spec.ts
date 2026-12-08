@@ -28,47 +28,6 @@ async function submit(page: Page) {
   await page.getByRole("button", { name: "送出搜尋" }).click();
 }
 
-test("browser verification keeps the homepage readable without allocating a search session", async ({
-  page,
-}) => {
-  const calls: string[] = [];
-  await page.route("**/api/**", (route) => {
-    calls.push(new URL(route.request().url()).pathname);
-    return route.fulfill({
-      status: 403,
-      json: {
-        error: { code: "challenge_required", verification_path: "/verify" },
-      },
-    });
-  });
-  await page.setViewportSize({ width: 320, height: 780 });
-  await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-  await expect(
-    page.getByRole("heading", { name: "完成瀏覽器驗證後開始搜尋" }),
-  ).toBeVisible();
-  await expect(
-    page.getByRole("link", { name: /完成瀏覽器驗證/ }),
-  ).toHaveAttribute("href", "/verify");
-  await expect(
-    page.getByRole("textbox", { name: "搜尋或追問" }),
-  ).toBeDisabled();
-  await expect(
-    page.getByRole("button", { name: "找河川水質觀測資料" }),
-  ).toBeDisabled();
-  await page.locator(".usage-notes summary").click();
-  await expect(page.locator(".usage-notes")).toContainText("30 分鐘");
-  expect(calls).toEqual(["/api/access"]);
-  expect(
-    await page.evaluate(
-      () => document.documentElement.scrollWidth <= innerWidth,
-    ),
-  ).toBe(true);
-  expect(
-    await page.evaluate(() => [localStorage.length, sessionStorage.length]),
-  ).toEqual([0, 0]);
-});
-
 test("public guest requests send the same-origin guest cookie and keep the search token separate", async ({
   page,
   context,
@@ -431,7 +390,7 @@ const searchReply = {
   },
 };
 
-test("guest mode lets visitors search immediately and describes allowance without inventing remaining quota", async ({
+test("guest mode lets visitors search immediately with a compact mobile layout", async ({
   page,
 }) => {
   const calls: string[] = [];
@@ -450,11 +409,7 @@ test("guest mode lets visitors search immediately and describes allowance withou
   await page.setViewportSize({ width: 320, height: 780 });
   await page.goto("/");
   await expect(page.getByRole("textbox", { name: "搜尋或追問" })).toBeEnabled();
-  await expect(page.locator(".access-summary")).toContainText("訪客使用");
-  await expect(page.locator(".access-summary")).toContainText(
-    "每 1 小時最多 20 次搜尋",
-  );
-  await expect(page.locator(".access-summary")).not.toContainText("剩餘");
+  await expect(page.getByText(/訪客每.*最多可搜尋/)).toHaveCount(0);
   await expect(
     page.getByRole("link", { name: "免費登入，取得較多額度" }),
   ).toHaveCount(0);
@@ -546,62 +501,6 @@ for (const [code, message] of [
     ]);
   });
 
-test("browser verification uses a separate tab and preserves the failed query until manual retry", async ({
-  page,
-  context,
-}) => {
-  const turns: { query: string; version: number; cookie: string }[] = [];
-  await context.route("**/verify", (route) =>
-    route.fulfill({
-      contentType: "text/html; charset=utf-8",
-      headers: { "Set-Cookie": "test_challenge=passed; Path=/; SameSite=Lax" },
-      body: "<html><body>瀏覽器驗證完成，請回到搜尋頁。</body></html>",
-    }),
-  );
-  await page.route("**/api/**", (route) => {
-    const request = route.request();
-    const path = new URL(request.url()).pathname;
-    if (path === "/api/access") return route.fulfill({ json: anonymousAccess });
-    if (path === "/api/session") return route.fulfill({ json: session });
-    const body = request.postDataJSON();
-    const cookie = request.headers().cookie ?? "";
-    turns.push({ query: body.query, version: body.version, cookie });
-    return turns.length > 1 && !cookie.includes("test_challenge=passed")
-      ? route.fulfill({
-          status: 403,
-          json: { error: { code: "challenge_required" } },
-        })
-      : route.fulfill({
-          json: { ...searchReply, version: turns.length === 1 ? 1 : 2 },
-        });
-  });
-  await page.goto("/");
-  await submit(page);
-  await expect(page.locator(".result-card:visible")).toHaveCount(1);
-  await page.getByRole("textbox", { name: "搜尋或追問" }).fill("只要 CSV");
-  await page.getByRole("button", { name: "送出搜尋" }).click();
-  const alert = page.getByRole("alert");
-  await expect(alert).toContainText("完成瀏覽器驗證");
-  const verify = alert.getByRole("link", { name: "完成瀏覽器驗證" });
-  await expect(verify).toHaveAttribute("href", "/verify");
-  await expect(verify).toHaveAttribute("rel", "noopener noreferrer");
-  const popupPromise = context.waitForEvent("page");
-  await verify.click();
-  const popup = await popupPromise;
-  await expect(popup.getByText("瀏覽器驗證完成，請回到搜尋頁。")).toBeVisible();
-  await popup.close();
-  expect(turns).toHaveLength(2);
-  await expect(page.locator(".result-card:visible")).toHaveCount(1);
-  await alert.getByRole("button", { name: "重試這次搜尋" }).click();
-  await expect(page.getByRole("alert")).toHaveCount(0);
-  expect(turns).toHaveLength(3);
-  expect(turns[2]).toEqual({
-    query: "只要 CSV",
-    version: 1,
-    cookie: "test_challenge=passed",
-  });
-});
-
 test("identity changes discard the old conversation and use a fresh session", async ({
   page,
 }) => {
@@ -672,37 +571,6 @@ test("malformed access and external navigation URLs never enable search", async 
     page.getByRole("textbox", { name: "搜尋或追問" }),
   ).toBeDisabled();
   await expect(page.locator('a[href*="attacker.example"]')).toHaveCount(0);
-  expect(calls).toEqual(["/api/access", "/api/access"]);
-});
-
-test("an initial browser challenge offers verification and only checks access when requested", async ({
-  page,
-}) => {
-  let checks = 0;
-  const calls: string[] = [];
-  await page.route("**/api/**", (route) => {
-    calls.push(new URL(route.request().url()).pathname);
-    checks++;
-    return checks === 1
-      ? route.fulfill({
-          status: 403,
-          json: { error: { code: "challenge_required" } },
-        })
-      : route.fulfill({ json: anonymousAccess });
-  });
-  await page.goto("/");
-  await expect(
-    page.getByRole("heading", { name: "完成瀏覽器驗證後開始搜尋" }),
-  ).toBeVisible();
-  await expect(
-    page.getByRole("link", { name: "完成瀏覽器驗證" }),
-  ).toHaveAttribute("href", "/verify");
-  await expect(
-    page.getByRole("textbox", { name: "搜尋或追問" }),
-  ).toBeDisabled();
-  expect(calls).toEqual(["/api/access"]);
-  await page.getByRole("button", { name: "驗證後重新確認" }).click();
-  await expect(page.getByRole("textbox", { name: "搜尋或追問" })).toBeEnabled();
   expect(calls).toEqual(["/api/access", "/api/access"]);
 });
 

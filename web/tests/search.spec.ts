@@ -103,9 +103,9 @@ test("depositar AI branding, quieter defaults and discoverable search limitation
   await expect(page.getByText(/不建立永久對話記憶/)).toBeHidden();
   await ask(page, "找 2025 年的氣候資料");
   await expect(page.locator(".unknown").first()).toBeVisible();
-  const help = page.locator(".usage-notes");
-  await expect(help.getByText(/公開資料集說明/)).toBeHidden();
-  await help.getByText("說明", { exact: true }).click();
+  await expect(page.getByText(/公開資料集說明/)).toHaveCount(0);
+  await page.getByRole("link", { name: "說明", exact: true }).click();
+  const help = page.getByRole("main", { name: "說明" });
   await expect(
     help.getByText(/已收錄的 CSV 欄位與 PDF 文字節錄/),
   ).toBeVisible();

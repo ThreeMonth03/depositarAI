@@ -39,6 +39,25 @@ test("summarizes relevant results with citations to their cards", async ({
   await expect(cards.nth(1)).toBeInViewport();
 });
 
+test("browser Back restores the native scroll position after an overview citation", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 640, height: 520 });
+  await page.goto("/");
+  await ask(page, "颱風路徑");
+  const citation = overview(page).locator("a.overview-cite").nth(1);
+  await citation.scrollIntoViewIfNeeded();
+  const original = await page.evaluate(() => window.scrollY);
+  await citation.click();
+  await expect(page).toHaveURL(/#result-/);
+  await expect
+    .poll(() => page.evaluate(() => window.scrollY))
+    .toBeGreaterThan(original + 100);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/$/);
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(original);
+});
+
 test("the newest visible ready overview carries the single source note", async ({
   page,
 }) => {

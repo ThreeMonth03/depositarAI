@@ -186,10 +186,14 @@ for (const outcome of ["success", "unavailable", "identity_refused"] as const)
       await expect(
         page.getByRole("textbox", { name: "搜尋或追問" }),
       ).toBeEnabled();
-      await page.locator(".usage-notes summary").click();
       await submit(page, "河川水質");
       await expect(page.locator(".result-card")).toHaveCount(1);
-      await expect(page.locator(".usage-notes")).toContainText("2026-10-16");
+      const helpLink = page.getByRole("link", { name: "說明", exact: true });
+      const help = page.getByRole("main", { name: "說明" });
+      const back = page.getByRole("link", { name: "返回搜尋" });
+      await helpLink.click();
+      await expect(help).toContainText("2026-10-16");
+      await back.click();
 
       const pendingTurn = page.waitForRequest(
         (request) =>
@@ -205,10 +209,6 @@ for (const outcome of ["success", "unavailable", "identity_refused"] as const)
         /河川水質|只要 CSV/,
       );
       await expect(page.locator(".result-card")).toHaveCount(0);
-      if (outcome === "success")
-        await expect(page.locator(".usage-notes")).not.toContainText(
-          "本次參考日",
-        );
       await expect(
         page.getByRole("textbox", { name: "搜尋或追問" }),
       ).toBeDisabled();
@@ -218,9 +218,9 @@ for (const outcome of ["success", "unavailable", "identity_refused"] as const)
       await expect(page.getByRole("alert")).toHaveText(expiryMessage);
       await expect(page.locator(".message")).toHaveCount(0);
       await expect(page.locator(".result-card")).toHaveCount(0);
-      await expect(page.locator(".usage-notes")).not.toContainText(
-        "本次參考日",
-      );
+      await helpLink.click();
+      await expect(help).not.toContainText("本次參考日");
+      await back.click();
       await expect(
         page.getByRole("textbox", { name: "搜尋或追問" }),
       ).toBeDisabled();
@@ -242,10 +242,10 @@ for (const outcome of ["success", "unavailable", "identity_refused"] as const)
       await submit(page, "氣候");
       await expect(page.locator(".message")).toHaveCount(2);
       await expect(page.locator(".result-card")).toHaveCount(1);
-      await expect(page.locator(".usage-notes")).toContainText("2026-10-17");
-      await expect(page.locator(".usage-notes")).not.toContainText(
-        "2026-10-18",
-      );
+      await helpLink.click();
+      await expect(help).toContainText("2026-10-17");
+      await expect(help).not.toContainText("2026-10-18");
+      await back.click();
       expect(sessions).toBe(2);
       expect(turns).toEqual([
         {

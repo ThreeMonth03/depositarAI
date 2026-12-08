@@ -162,11 +162,12 @@ ASSETS = (
     | _paths(
         "web/src/",
         "api.ts condition-tools.tsx env.d.ts main.tsx search-access.tsx "
-        "search-progress.tsx "
-        "trace-choice.tsx "
-        "search-results.tsx styles.css",
+        "search-help.tsx search-progress.tsx search-results.tsx styles.css "
+        "trace-choice.tsx",
     )
-    | _paths("web/src/search/", "session.ts export.ts summary.ts")
+    | _paths(
+        "web/src/search/", "session.ts export.ts summary.ts verification.ts"
+    )
     | {PUBLIC_FIELDS}
     | _paths("web/src/assets/", "search-symbol.svg search-logo.svg")
 )
@@ -247,8 +248,8 @@ RECIPES = {
         "dockerfile": "deploy/docker/web-nginx/Dockerfile",
         "dockerfile_sha256": "e3f1cb980a9a7063e1faee999619762f"
         "e76f30a647a7ad94c443845d796dddd2",
-        "dockerignore_sha256": "ead981af86cbc03594386454f694b0f7"
-        "323d78eb720b321bfa5f9edcc958f524",
+        "dockerignore_sha256": "4c1104df2fcddc4a5d1bf49675c0887e"
+        "320dfc5a2cae0b9942ffc06e72dd27d4",
         "bases": (NODE_BASE, NGINX_BASE),
         "inputs": ASSETS
         | _paths(
