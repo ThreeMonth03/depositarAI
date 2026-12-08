@@ -23,6 +23,7 @@ from search.trace.limits import TraceLimits
 from search.api.conversation.contract import (
     CLARIFICATION_CAPABILITY,
     CLARIFICATION_HEADER,
+    CLARIFICATION_MISSING_HEADER,
     OverviewResponse,
     TurnResponse,
 )
@@ -263,6 +264,7 @@ class Upstream:
         """Run one turn with any opaque keys set by the website."""
         keys = {
             CLARIFICATION_HEADER: CLARIFICATION_CAPABILITY,
+            CLARIFICATION_MISSING_HEADER: "1",
             CLIENT_HEADER: client,
             NETWORK_HEADER: network,
             RERANK_REPLAY_HEADER: "1" if capture_replay else None,

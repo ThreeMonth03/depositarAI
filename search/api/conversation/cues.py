@@ -41,17 +41,24 @@ _VALUE_QUESTION = re.compile(
 _DATA_WORD = r"(?:資料(?:集)?|资料(?:集)?|數據|数据)"
 _DATA_REFERENCE = (
     rf"(?:(?:這些|这些|這份|这份|這個|这个|該份|该份){_DATA_WORD}"
-    rf"|(?:上面|前面|剛才|刚才|先前)那(?:份|筆|笔|套)(?:{_DATA_WORD})?)"
+    rf"|(?:上面|前面|剛才|刚才|先前)那(?:份|套|(?:幾|几)?[筆笔])"
+    rf"(?:{_DATA_WORD})?|(?:這|这|該|该)[筆笔](?:{_DATA_WORD})?)"
 )
-_COUNT_FOLLOWUP = re.compile(
-    rf"(?:(?:{_DATA_REFERENCE}|其中)\s*(?:裡面|裏面|里面|中|裡|里)?\s*)?"
+_COUNT_OBJECT = (
+    rf"(?:資料列|资料列|{_DATA_WORD}|(?:[觀观][測测]|[測测]量)?[紀記记][錄录]"
+    r"|[觀观][測测](?:值|次[數数])?|[測测]量值|[讀读][值數数]|[樣样]本"
+    r"|[測测]站|站[點点]|[測测][點点])"
+)
+_FOLLOWUP_REFERENCE = (
+    rf"(?:{_DATA_REFERENCE}|其中|(?:上面|前面)(?:的{_DATA_WORD})?|"
+    rf"(?:這些|这些|那些)(?:{_COUNT_OBJECT})?|"
+    rf"(?:(?:上面|前面)\s*)?(?:這|这|那)(?:幾筆|几笔|批)(?:{_DATA_WORD})?|"
+    rf"(?:這|这|那|該|该)(?:筆|笔|份)(?:{_DATA_WORD})?)"
+)
+_ZH_COUNT = (
     r"(?:大[約约]|大概|[約约])?\s*(?:一共|總共|总共|總計|总计|合計|合计)?"
-    r"\s*(?:有|是)?\s*(?:幾|几|多少)\s*"
-    rf"(?:筆|笔|個|个|項|项|份)(?:觀測|观测|測量|测量)?(?:紀錄|記錄|记录|{_DATA_WORD})?"
-    r"|how many(?: (?:observations|measurements|records|rows|entries"
-    r"|datasets))?(?: (?:are there|are in (?:this|that|the) dataset"
-    r"|does (?:it|this dataset) contain))?",
-    re.IGNORECASE,
+    r"\s*(?:有|包含|包括|收[錄录]|[記记][錄录])?\s*(?:幾|几|多少)\s*"
+    rf"(?:(?:筆|笔)(?:{_COUNT_OBJECT})?|(?:個|个|項|项|份|次)?{_COUNT_OBJECT})"
 )
 _OBSERVATION_SITE = r"(?:測站|测站|站點|站点|監測站|监测站|站)"
 _WHICH_OBSERVATION = rf"哪(?:一)?(?:個|个)?(?:{_OBSERVATION_SITE}|天|日|月)"
@@ -64,15 +71,38 @@ _ENGLISH_FIELD = (
     r"(?:depth|(?:water |air )?temperature|water level|flow(?: rate)?"
     r"|rainfall|precipitation|wind speed|(?:recorded |observed )?value)"
 )
-_EXTREME_FOLLOWUP = re.compile(
-    rf"(?:{_DATA_REFERENCE}(?:中|裡|里)?\s*)?"
-    rf"(?:{_WHICH_OBSERVATION}(?:的?{_FIELD})?\s*{_EXTREME}"
-    rf"|(?:{_FIELD}?{_EXTREME}|{_EXTREME}(?:溫|温|{_FIELD})?)"
-    rf"(?:的)?(?:是|為|为)\s*{_WHICH_OBSERVATION})"
-    r"|which (?:monitoring )?(?:station|site|day|date) "
-    r"(?:(?:is|was) (?:the )?(?:deepest|shallowest|warmest|coldest)"
-    r"|(?:is|was|had|has|recorded) (?:the )?(?:highest|lowest)"
-    rf"(?: {_ENGLISH_FIELD})?)",
+_ZH_EXTREME = (
+    rf"(?:{_WHICH_OBSERVATION}(?:[測测]得|[測测]到|[記记][錄录])?的?\s*"
+    rf"{_FIELD}\s*{_EXTREME}"
+    rf"|(?:{_FIELD}\s*{_EXTREME}|{_EXTREME}的?\s*{_FIELD})"
+    rf"(?:(?:的)?(?:是|為|为|出在|出現於|出现于)\s*{_WHICH_OBSERVATION}"
+    r"|(?:是|為|为|有)?多少|(?:是|為|为)?(?:什麼|什么)))"
+)
+_ZH_DATA_FOLLOWUP = re.compile(
+    rf"{_FOLLOWUP_REFERENCE}(?:裡面|里面|裏面|中|裡|里)?\s*,?\s*"
+    rf"(?:{_ZH_COUNT}|{_ZH_EXTREME})"
+)
+_EN_DATA_REFERENCE = (
+    r"(?:(?:this|that|the) dataset|(?:these|those) "
+    r"(?:datasets|data|observations|records|measurements|readings|results|rows)"
+    r"|the (?:data|results|records|datasets) above)"
+)
+_EN_COUNT = (
+    r"how many (?:datasets|observations|measurements|records|rows|entries"
+    r"|readings|samples|stations|sites)"
+)
+_EN_EXTREME = (
+    r"(?:which (?:monitoring )?(?:station|site|day|date|record|observation)"
+    r" (?:is|was|had|has|recorded|measured|saw)|what (?:is|was)) (?:the )?"
+    r"(?:highest|lowest|largest|smallest|greatest|maximum|minimum) "
+    rf"{_ENGLISH_FIELD}"
+)
+_EN_DATA_FOLLOWUP = re.compile(
+    rf"(?:in|among|of) (?:{_EN_DATA_REFERENCE}|these|those),? "
+    rf"(?:{_EN_COUNT}(?: are there)?|{_EN_EXTREME})"
+    rf"|{_EN_COUNT}(?:(?: are(?: there)?)? in {_EN_DATA_REFERENCE}"
+    rf"| (?:does|did) {_EN_DATA_REFERENCE} (?:have|contain|include|record))"
+    rf"|{_EN_EXTREME} (?:in|among|of) {_EN_DATA_REFERENCE}",
     re.IGNORECASE,
 )
 
@@ -339,7 +369,8 @@ _COLLECTION_LOOKUP = re.compile(
 )
 _ARTIFACT_LOOKUP = re.compile(
     r"(?P<topic>[\u3400-\u9fff][\u3400-\u9fff ]{1,39}?)\s*"
-    r"有(?:提供|發布|发布)?(?:打包的)?\s*(?P<format>[A-Za-z0-9]{2,12})\s*"
+    rf"{_DATA_WORD}\s*有(?:提供|發布|发布)?(?:打包的)?\s*"
+    r"(?P<format>[A-Za-z0-9]{2,12})\s*"
     r"(?:(?:格式|檔案|档案|檔|档|版本)\s*)?(?:嗎|吗)"
 )
 _RESEARCH_SOURCE_REQUEST = re.compile(
@@ -410,11 +441,29 @@ _MONTH_SELECTION = re.compile(
     r"(?:選|选|查|用|改[成為为]|決定(?:用)?|决定(?:用)?|只看|限)?\s*"
     rf"(?:{NUMBER_WORD}\s*年\s*)?{NUMBER_WORD}\s*月(?:份)?(?:就好|即可)?"
 )
+_PARTIAL_MONTH = re.compile(
+    r"[0-9]{4}\s*年\s*(?:的\s*)?"
+    r"(?:某(?:一)?(?:個|个)?月(?:份)?|"
+    r"(?:尚未|還沒|还没)[選选]定的月份)"
+)
+_PARTIAL_RANGE = re.compile(r"某(?:一)?段(?:時間|时间|期間|期间)")
+_PARTIAL_DATA_SEARCH = re.compile(
+    rf"(?:請|请|我|想|要|幫我|帮我)*\s*(?:{_SEARCH_VERB}|查)\s*"
+    rf"(?P<subject>[^,.;!?。]+?)\s*{_DATA_WORD}"
+)
+_PLACE_ONLY = re.compile(rf"(?:{_KNOWN_PLACE}|{_ENGLISH_PLACE.pattern})", re.I)
+_PARTIAL_PERIOD_CLAUSE = re.compile(
+    r"(?:[時时][間间]|[期時时][間间段]|月份)?\s*"
+    r"(?:先用|先選|先选|想用|[為为]|限[於于])?\s*(?P<period>.+)"
+)
 
 
 def clarification_detail(text, topic, *, explicit=False):
     """Find a single unresolved detail in a dataset lookup or refinement."""
-    text = _without_quoted_text(_normalized(text))
+    text = _normalized(text)
+    if explicit and _TITLE_OR_QUOTE.search(text):
+        return None
+    text = _without_quoted_text(text)
     missing = _unresolved_details(text)
     if len(missing) != 1:
         return None
@@ -452,7 +501,7 @@ def _detail_search_scope(text, topic, explicit):
         clause = _DETAIL_FILLER.sub("", clause.strip()).strip(" 的")
         if not clause or literal_interval(clause) or clears_time(clause):
             continue
-        if _detail_lookup_clause(clause, topic):
+        if _detail_lookup_clause(clause, topic, explicit=explicit):
             search = True
         elif not _detail_condition_clause(clause):
             return False
@@ -461,32 +510,92 @@ def _detail_search_scope(text, topic, explicit):
 
 def _detail_condition_clause(clause):
     return bool(
-        _TYPE_SELECTION.match(clause)
+        _DETAIL_SEARCH_EDIT.fullmatch(clause)
+        or _TYPE_SELECTION.match(clause)
         or _MONTH_WAIVER.fullmatch(clause)
         or _MONTH_SELECTION.fullmatch(clause)
         or (_FILE_WORDS.search(clause) and _topic_suffix(clause))
     )
 
 
-def _detail_lookup_clause(clause, topic):
-    if topic and (
-        re.fullmatch(_DATA_REFERENCE, clause)
-        or _DETAIL_SEARCH_EDIT.fullmatch(clause)
-    ):
+def _detail_lookup_clause(clause, topic, *, explicit):
+    if topic and re.fullmatch(_DATA_REFERENCE, clause):
+        return True
+    if not explicit and topic and _DETAIL_SEARCH_EDIT.fullmatch(clause):
         return True
     match = _DETAIL_SEARCH.fullmatch(clause)
     if match is None:
         return False
     subject = match["subject"].strip().removesuffix("的")
-    if topic and (
+    committed_subject = bool(topic) and (
         _topic_key(subject) == topic or re.fullmatch(_DATA_REFERENCE, subject)
-    ):
-        return True
-    return bool(
-        match["action"]
-        and match["data"]
-        and _DETAIL_SUBJECT.fullmatch(subject)
     )
+    if explicit:
+        # A bare topic, file condition, or instruction to wait cannot
+        # contradict either off-topic decision.
+        return bool(
+            committed_subject and re.match(_DATA_WORD, match["data"] or "")
+        )
+    return bool(
+        committed_subject
+        or (
+            match["action"]
+            and match["data"]
+            and _DETAIL_SUBJECT.fullmatch(subject)
+        )
+    )
+
+
+def partial_detail(text, reason):
+    """Identify the unique missing field in an already unresolved request."""
+    text = _normalized(text).strip(" .!?。")
+    if reason not in (
+        "missing_topic",
+        "ambiguous_time",
+        "unsupported_condition",
+    ):
+        return None
+    lookup, separator, clause = text.partition(",")
+    if not (match := _PARTIAL_DATA_SEARCH.fullmatch(lookup.strip())):
+        return None
+    subject = match["subject"].strip().removesuffix("的").strip()
+    if (
+        not separator
+        and reason == "missing_topic"
+        and _PLACE_ONLY.fullmatch(subject)
+    ):
+        return "topic"
+    if states_calendar_month(text):
+        return None
+    if separator:
+        part = _PARTIAL_PERIOD_CLAUSE.fullmatch(clause.strip())
+        return (
+            _missing_period_detail(part["period"], subject) if part else None
+        )
+    return _missing_period_detail(subject)
+
+
+def _missing_period_detail(text, subject=None):
+    for pattern, detail in (
+        (_PARTIAL_MONTH, "month"),
+        (_PARTIAL_RANGE, "time_range"),
+    ):
+        match = pattern.fullmatch(text) if subject else pattern.match(text)
+        if not match:
+            continue
+        topic = _RESEARCH_GENERIC_CONDITION.sub(
+            "", subject or text[match.end() :].strip(" 的")
+        )
+        if (
+            _DETAIL_SUBJECT.fullmatch(topic)
+            and not _PLACE_ONLY.fullmatch(topic)
+            and not _topic_suffix(topic)
+            and not re.fullmatch(r"(?:某一?|任意|任何)[種類种类]?", topic)
+            and not time_wording(topic)
+            and not _TOPIC_UNCERTAINTY.search(topic)
+        ):
+            return detail
+    return None
 
 
 def catalogue_lookup(text):
@@ -513,14 +622,14 @@ def research_source_lookup(text):
     return None
 
 
-def bare_value_followup(text):
-    """Recognize a complete question whose data subject comes from context."""
+def data_value_followup(text):
+    """Recognize a complete count or extreme question about referenced data."""
     text = re.sub(r"\s+", " ", _normalized(text)).strip(" .!?。")
     text = (
         text.removesuffix("嗎").removesuffix("吗").removesuffix("呢").strip()
     )
     return bool(
-        _COUNT_FOLLOWUP.fullmatch(text) or _EXTREME_FOLLOWUP.fullmatch(text)
+        _ZH_DATA_FOLLOWUP.fullmatch(text) or _EN_DATA_FOLLOWUP.fullmatch(text)
     )
 
 
@@ -673,7 +782,7 @@ def read(text):
     """Read the cues of one user text."""
     text = _normalized(text)
     value_question = bool(
-        _VALUE_QUESTION.search(text) or bare_value_followup(text)
+        _VALUE_QUESTION.search(text) or data_value_followup(text)
     )
     return Cues(
         value_question=value_question,

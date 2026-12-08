@@ -1206,6 +1206,8 @@ class PlanRequest(TurnRequest):
 # Optional v14 extension to the strict turn response.
 CLARIFICATION_HEADER = "X-Depositar-Clarification"
 CLARIFICATION_CAPABILITY = "1"
+# Separate negotiation preserves clarification kinds on older APIs.
+CLARIFICATION_MISSING_HEADER = "X-Depositar-Clarification-Missing"
 
 NUMBER_WORD = r"[0-9一二兩两三四五六七八九十]+"
 _PREVIOUS_CONDITIONS = re.compile(
@@ -1408,10 +1410,12 @@ class ClarificationOptions(StrictModel):
 
 
 Clarification = (
-    Literal["month", "identifying_detail", "data_type"]
-    | ClarificationOptions
-    | None
+    Literal["month", "identifying_detail"] | ClarificationOptions | None
 )
+
+
+class ClarificationMissing(StrictModel):
+    missing: Literal["month", "time_range", "topic", "data_type"]
 
 
 class TurnPlan(StrictModel):
@@ -1438,7 +1442,7 @@ class TurnPlan(StrictModel):
         "off_topic",
         "unsafe",
     ]
-    clarification: Clarification = Field(
+    clarification: Clarification | ClarificationMissing = Field(
         default=None, exclude_if=lambda detail: detail is None
     )
     time_clear_text: str | None = Field(
@@ -1488,11 +1492,14 @@ class TurnPlan(StrictModel):
         return self
 
     def check_clarification(self):
-        if self.clarification is None:
+        detail = self.clarification
+        if detail is None:
             return
+        if isinstance(detail, ClarificationMissing):
+            detail = detail.missing
         reason = (
             "ambiguous_time"
-            if self.clarification == "month"
+            if detail in ("month", "time_range")
             else "missing_topic"
         )
         if self.action != "clarify" or self.reason != reason:
@@ -1982,7 +1989,6 @@ class ModelTurnPlan(StrictModel):
             "Clarify only when a missing decision changes the search. "
             "Use month with ambiguous_time for an undecided target month, "
             "identifying_detail with missing_topic for an unknown identifier, "
-            "data_type with missing_topic for an undecided dataset type, "
             "or options with missing_topic to ask the user to choose."
         ),
     )

@@ -227,8 +227,7 @@ PROMPT = (
     "a condition can proceed.\n"
     'Use clarification="month" with ambiguous_time for an undecided '
     "requested month. With missing_topic, use "
-    'clarification="identifying_detail" for a missing identifier, '
-    'clarification="data_type" for an undecided kind of data, or '
+    'clarification="identifying_detail" for a missing identifier, or '
     'clarification={"options":[...]} when the user asks to choose from '
     "two to four stated subjects or variants. Copy each option in order "
     "and verbatim "
@@ -260,9 +259,7 @@ PROMPT = (
     "words;\n"
     "apply explicit time and formats. A subject different from the current "
     "topic is\n"
-    "new_search. A count or extreme-value follow-up that leaves the data "
-    "subject implicit uses refine with topic=null and keeps the committed "
-    "conditions. Never answer; the program tells the user the question is "
+    "new_search. Never answer; the program tells the user the question is "
     "not\n"
     "answered.\n"
     "Coding tasks, ordinary chat, general knowledge without a data subject, "

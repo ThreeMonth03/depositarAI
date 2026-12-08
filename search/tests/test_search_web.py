@@ -625,7 +625,7 @@ class WebHTTPTests(unittest.TestCase):
             "topic": None,
             "reason": "off_topic",
         }
-        query = "潮位觀測的資料類型還沒決定,先問我"
+        query = "這些資料,資料類型還沒決定,先問我"
         reply = self.reference_turn(query, 1, "clarification_required")
         self.assertIn("哪一類資料", reply.message)
         self.assertEqual(previous, reply.state)
@@ -3119,6 +3119,33 @@ class TransportTests(unittest.TestCase):
         result = self.invoke(legacy_api)
         self.assertEqual("clarification_required", result.status)
         self.assertIsNone(result.plan.clarification)
+
+    def test_client_negotiates_a_structured_missing_field(self):
+        value = self.search_response()
+        value.update(
+            status="clarification_required",
+            reason="ambiguous_time",
+            search=None,
+            plan={
+                **PLAN,
+                "action": "clarify",
+                "topic": None,
+                "reason": "ambiguous_time",
+                "clarification": {"missing": "time_range"},
+            },
+        )
+
+        def current_api(request):
+            self.assertEqual(
+                "1", request.headers.get("X-Depositar-Clarification")
+            )
+            self.assertEqual(
+                "1", request.headers.get("X-Depositar-Clarification-Missing")
+            )
+            return httpx.Response(200, json=value)
+
+        result = self.invoke(current_api)
+        self.assertEqual("time_range", result.plan.clarification.missing)
 
     def test_unapplied_wording_notices_reach_the_browser_reply(self):
         backend = ConversationFixture()

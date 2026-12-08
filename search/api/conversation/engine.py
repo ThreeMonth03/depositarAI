@@ -54,6 +54,8 @@ from .translation import checked_forms, needs_translation
 from .contract import (
     MESSAGES,
     ChoiceReply,
+    ClarificationMissing,
+    ClarificationOptions,
     ConditionChoice,
     ConditionEditRequest,
     FormatConflict,
@@ -531,7 +533,9 @@ def _closed_scope_lookup(request):
 
 def _committed_value_followup(request):
     return bool(
-        request.state.topic and cues.bare_value_followup(request.query)
+        request.state.topic
+        and not request.pending
+        and cues.data_value_followup(request.query)
     )
 
 
@@ -1204,12 +1208,7 @@ def _resolve_plan_scope(request, plan):
     """Recover closed dataset requests after the unsafe verdict was checked."""
     if plan.reason == "unsafe":
         return plan
-    if focused := _focused_plan(request, explicit=plan.reason == "off_topic"):
-        return focused
-    if plan.reason in {"off_topic", "missing_topic"}:
-        if recovered := _stated_lookup_plan(request.query):
-            return recovered
-    if plan.reason == "off_topic" and _committed_value_followup(request):
+    if _committed_value_followup(request):
         return TurnPlan(
             action="refine",
             topic=None,
@@ -1218,6 +1217,11 @@ def _resolve_plan_scope(request, plan):
             formats="keep",
             reason="none",
         )
+    if focused := _focused_plan(request, plan):
+        return focused
+    if plan.reason in {"off_topic", "missing_topic"}:
+        if recovered := _stated_lookup_plan(request.query):
+            return recovered
     return plan
 
 
@@ -1247,25 +1251,40 @@ _DETAIL_QUESTIONS = {
         "要找哪一筆資料？請提供名稱、來源，或其他能辨識的線索。"
     ),
     "data_type": "要查哪一類資料？請指定資料類型或想看的觀測項目。",
+    "time_range": "要查哪一段期間？請提供起訖時間。",
+    "topic": "要查這個地點的什麼主題？請提供資料主題。",
 }
 
 
-def _focused_plan(request, *, explicit=False):
-    if detail := _focused_detail(request, explicit=explicit):
-        return TurnPlan(
-            action="clarify",
-            topic=None,
-            time_op="keep",
-            time=None,
-            formats="keep",
-            reason="ambiguous_time" if detail == "month" else "missing_topic",
-            clarification=detail,
-        )
-    return None
+def _focused_plan(request, plan=None):
+    explicit = plan is not None and plan.reason == "off_topic"
+    detail = _focused_detail(request, explicit=explicit)
+    if (
+        not detail
+        and plan
+        and plan.action == "clarify"
+        and not isinstance(plan.clarification, ClarificationOptions)
+    ):
+        detail = cues.partial_detail(request.query, plan.reason)
+    if detail is None:
+        return None
+    return TurnPlan(
+        action="clarify",
+        topic=None,
+        time_op="keep",
+        time=None,
+        formats="keep",
+        reason="ambiguous_time"
+        if detail in ("month", "time_range")
+        else "missing_topic",
+        clarification=ClarificationMissing(missing=detail),
+    )
 
 
 def _clarification_message(plan, request):
     detail = plan.clarification
+    if isinstance(detail, ClarificationMissing):
+        return _DETAIL_QUESTIONS[detail.missing]
     if isinstance(detail, str):
         return _DETAIL_QUESTIONS[detail]
     if grounded_choice_source(plan, request.query, request.pending):

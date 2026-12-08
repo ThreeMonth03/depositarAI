@@ -50,6 +50,7 @@ from ..shared.middleware import (
 from .contract import (
     CLARIFICATION_CAPABILITY,
     CLARIFICATION_HEADER,
+    CLARIFICATION_MISSING_HEADER,
     ConditionEditRequest,
     OverviewRequest,
     TurnRequest,
@@ -238,14 +239,8 @@ class Turn(SlotSearch):
     def respond(self, value):
         response = super().respond(value)
         plan = response.data["plan"]
-        if plan is not None and (
-            plan.get("clarification") == "data_type"
-            or self.request.headers.get(CLARIFICATION_HEADER)
-            != CLARIFICATION_CAPABILITY
-        ):
-            # Data type changes the wording only. Older peers can keep the
-            # pending query without seeing a new v14 clarification value.
-            plan.pop("clarification", None)
+        if plan is not None:
+            self._compatible_clarification(plan)
         replay = value.search._rerank_replay if value.search else None
         if (
             replay is not None
@@ -256,6 +251,21 @@ class Turn(SlotSearch):
             if len(renderer.render(data)) <= MAX_TURN_RESPONSE_BYTES:
                 response.data = data
         return response
+
+    def _compatible_clarification(self, plan):
+        headers = self.request.headers
+        detail = plan.get("clarification")
+        if isinstance(detail, dict) and "missing" in detail:
+            if headers.get(CLARIFICATION_MISSING_HEADER) == "1":
+                return
+            detail = "month" if detail["missing"] == "month" else None
+        if (
+            detail is None
+            or headers.get(CLARIFICATION_HEADER) != CLARIFICATION_CAPABILITY
+        ):
+            plan.pop("clarification", None)
+        else:
+            plan["clarification"] = detail
 
 
 class SessionCache(PrivateView):
