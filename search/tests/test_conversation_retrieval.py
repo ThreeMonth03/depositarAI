@@ -90,6 +90,7 @@ class TimedRankingBackend(ConversationFixture):
         self.batches = []
         self.ranker = model.Ranker.__new__(model.Ranker)
         self.ranker._batch_times = {}
+        self.ranker._request_rejected_since = None
         self.ranker.torch = SimpleNamespace(
             inference_mode=nullcontext,
             cuda=SimpleNamespace(OutOfMemoryError=MemoryError),
@@ -170,7 +171,8 @@ class ConversationColdRerankTests(unittest.IsolatedAsyncioTestCase):
         if serial:
             # The serial baseline uses the observed CPU fixture cost per pair.
             backend.ranker._batch_times[1] = deque(
-                [0.125], maxlen=model.BATCH_TIMING_WINDOW
+                [(backend.monotonic(), 0.125)],
+                maxlen=model.BATCH_TIMING_WINDOW,
             )
         settings = Settings(
             "a" * 40, "b" * 64, Path("catalog"), Path("key"), True

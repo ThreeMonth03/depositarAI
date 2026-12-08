@@ -11,9 +11,11 @@ from .contract import INFERENCE_BUDGET_S, MODEL_SHA256, prompt, rank_scores
 
 INFERENCE_BATCH_SIZE = 4
 BATCH_TIMING_WINDOW = 32
+BATCH_TIMING_MAX_AGE_S = 120
 BATCH_COLD_START_S = 0.75
 BATCH_MIN_ESTIMATE_S = 0.05
 BATCH_MAX_ESTIMATE_S = 3.0
+REQUEST_PROBE_INTERVAL_S = 30
 
 MODEL_HASHES = {
     "model.safetensors": MODEL_SHA256,
@@ -87,7 +89,8 @@ class Ranker:
         self.model.config.pad_token_id = self.tokenizer.pad_token_id
         if any(str(p.device) != "cuda:0" for p in self.model.parameters()):
             raise RuntimeError("model is not fully on GPU")
-        self._batch_times = {}
+        self._batch_times: dict[int, deque[tuple[float, float]]] = {}
+        self._request_rejected_since: float | None = None
         # Health becomes available only after CUDA/model warm-up has succeeded.
         self.rank("Where is Taipei?", ["Taipei is in Taiwan."])
         self._batch_times.clear()
@@ -114,33 +117,55 @@ class Ranker:
                 .tolist()
             )
 
-    def _estimate_batch(self, size):
+    def _estimate_batch(self, size, now):
         times = self._batch_times.get(size)
+        cutoff = now - BATCH_TIMING_MAX_AGE_S
+        while times and times[0][0] <= cutoff:
+            times.popleft()
         if not times:
             return BATCH_COLD_START_S
-        p95 = sorted(times)[ceil(0.95 * len(times)) - 1]
+        durations = sorted(elapsed for _, elapsed in times)
+        p95 = durations[ceil(0.95 * len(durations)) - 1]
         return min(BATCH_MAX_ESTIMATE_S, max(BATCH_MIN_ESTIMATE_S, p95))
 
-    def _estimate_request(self, count):
+    def _estimate_request(self, count, now):
         full_batches, tail = divmod(count, INFERENCE_BATCH_SIZE)
-        estimate = full_batches * self._estimate_batch(INFERENCE_BATCH_SIZE)
+        estimate = full_batches * self._estimate_batch(
+            INFERENCE_BATCH_SIZE, now
+        )
         if tail:
-            estimate += self._estimate_batch(tail)
+            estimate += self._estimate_batch(tail, now)
         return estimate
 
+    def _admit_request(self, count, deadline):
+        now = time.monotonic()
+        deadline = min(deadline, now + INFERENCE_BUDGET_S)
+        estimate = self._estimate_request(count, now)
+        now = time.monotonic()
+        if deadline - now >= estimate:
+            self._request_rejected_since = None
+            return deadline
+        if self._request_rejected_since is None:
+            self._request_rejected_since = now
+        if now - self._request_rejected_since < REQUEST_PROBE_INTERVAL_S:
+            raise TimeoutError("ranking budget exceeded")
+        # Sustained rejections starve the estimator of new samples. Allow a
+        # probe through the request check while enforcing every batch check.
+        self._request_rejected_since = now
+        return deadline
+
     def _score_admitted_batch(self, query, documents, deadline):
-        # The inference slot serializes reads and writes of the timing history.
         size = len(documents)
-        estimate = self._estimate_batch(size)
+        estimate = self._estimate_batch(size, time.monotonic())
         started = time.monotonic()
         if deadline - started < estimate:
             raise TimeoutError("ranking budget exceeded")
         scores = self._score_batch(query, documents, deadline)
-        elapsed = time.monotonic() - started
+        finished = time.monotonic()
         times = self._batch_times.get(size)
         if times is None:
             times = self._batch_times[size] = deque(maxlen=BATCH_TIMING_WINDOW)
-        times.append(elapsed)
+        times.append((finished, finished - started))
         return scores
 
     def rank(self, query, passages, *, deadline=None, batch_slot=nullcontext):
@@ -154,13 +179,9 @@ class Ranker:
             try:
                 # Yield the slot between forwards, including OOM retries.
                 with batch_slot(deadline):
+                    # The slot serializes admission state and timing samples.
                     if not started:
-                        deadline = min(
-                            deadline, time.monotonic() + INFERENCE_BUDGET_S
-                        )
-                        estimate = self._estimate_request(len(passages))
-                        if deadline - time.monotonic() < estimate:
-                            raise TimeoutError("ranking budget exceeded")
+                        deadline = self._admit_request(len(passages), deadline)
                         started = True
                     value = self._score_admitted_batch(
                         query, documents, deadline
