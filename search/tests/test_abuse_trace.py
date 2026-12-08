@@ -170,9 +170,9 @@ class AbuseTraceTests(unittest.IsolatedAsyncioTestCase):
         path.chmod(0o600)
         return path
 
-    def client(self, app, headers=None):
+    def client(self, app, headers=None, *, peer=IP):
         client = httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app, client=(IP, 8080)),
+            transport=httpx.ASGITransport(app=app, client=(peer, 8080)),
             base_url="http://fixture.test",
             headers={
                 "Cookie": "fixture=" + COOKIE,
@@ -287,6 +287,35 @@ class AbuseTraceTests(unittest.IsolatedAsyncioTestCase):
             )
             self.assertEqual([row["status"] for row in linked], statuses)
         self.assertNotIn(VALID_ID, self.stream.getvalue())
+
+    async def test_bff_accepts_one_id_from_an_authenticated_private_peer(self):
+        app = website(
+            replace(
+                self.web_settings,
+                native_public_origin="https://public.example.test",
+            )
+        )
+        key = ("X-Depositar-Edge-Key", EDGE_KEY)
+        forwarded = ("X-Request-ID", VALID_ID)
+        private = "10.0.0.27"
+        for peer, headers, status, adopted in (
+            (private, [key, forwarded], 200, True),
+            (private, [key, forwarded, forwarded], 200, False),
+            (private, [key, ("X-Request-ID", VALID_ID.upper())], 200, False),
+            (private, [forwarded], 401, False),
+            (IP, [key, forwarded], 200, False),
+            ("127.0.0.1", [key, forwarded], 200, False),
+        ):
+            with self.subTest(peer=peer, status=status, adopted=adopted):
+                client = self.client(app, peer=peer)
+                response = await client.get(
+                    "/_depositar_public/v1/auth",
+                    headers=[("Host", "public.example.test"), *headers],
+                )
+                self.assertEqual(response.status_code, status)
+                request_id = response.headers["X-Request-ID"]
+                self.assertEqual(request_id == VALID_ID, adopted)
+                self.assertIn("request", self.events(request_id))
 
     async def test_api_ignores_ids_without_private_api_authentication(self):
         client = self.client(self.api)

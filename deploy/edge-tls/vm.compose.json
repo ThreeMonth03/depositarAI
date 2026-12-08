@@ -28,6 +28,12 @@
         "target": "/run/edge-tls",
         "read_only": true,
         "bind": {"create_host_path": false}
+      }, {
+        "type": "bind",
+        "source": "./abuse.js",
+        "target": "/etc/nginx/abuse.js",
+        "read_only": true,
+        "bind": {"create_host_path": false}
       }],
       "logging": {
         "driver": "json-file",

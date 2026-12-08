@@ -212,8 +212,8 @@ class EdgeTransportTests(unittest.TestCase):
             config.index("map_hash_bucket_size 128;"),
             config.index("map $uri $edge_csp"),
         )
-        self.assertIn(f"allow {SUBNET[1]}/32;", config)
-        self.assertIn("deny all;", config)
+        self.assertIn(f"set_real_ip_from {SUBNET[1]}/32;", config)
+        self.assertIn("if ($approved_vm_source = 0) { return 403; }", config)
         self.assertIn("ssl_verify_client on;", config)
         self.assertIn(f'"{"a" * 64}" 1;', config)
 
@@ -348,7 +348,7 @@ assert not runner.actions, runner.actions
         self.assertNotIn("transport", plan)
         self.assertEqual(plan["bind"], options["bind_address"])
         config = (state / generation / "nginx.conf").read_text()
-        self.assertIn("allow 192.0.2.20/32;", config)
+        self.assertIn("set_real_ip_from 192.0.2.20/32;", config)
 
     def test_tls_proxies_keep_local_bad_gateway_json(self):
         origin = edge.render_origin(

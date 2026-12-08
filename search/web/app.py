@@ -23,6 +23,7 @@ from search.api.shared.admission import (
 from search.http.abuse import (
     RequestAudit,
     SourcePseudonyms,
+    adopt_authenticated_id,
     identify_source,
     mark_event,
 )
@@ -45,7 +46,7 @@ from search.api.conversation.contract import (
 from search.planning.clock import normalize_context
 from search.planning.contract import checked_query
 from search.planning.predicates import FORMATS
-from .identity import QUOTA_REFUND, EdgeIdentity
+from .identity import QUOTA_REFUND, EdgeIdentity, private_edge_peer
 from .origin import (
     NATIVE_PUBLIC_HEADER,
     NATIVE_PUBLIC_PREFIX,
@@ -311,6 +312,20 @@ class WebBoundary:
     async def __call__(self, scope, receive, send):
         await self.audit(scope, receive, send)
 
+    def _adopt_ingress_id(self, scope):
+        # Uvicorn disables proxy headers. The native mTLS listener is the
+        # only public gateway on the private website network, and APISIX
+        # replaces the edge credential before that listener forwards it.
+        if not self.identity.required or not private_edge_peer(
+            scope.get("client")
+        ):
+            return
+        try:
+            self.identity.check_key(scope["headers"])
+        except SessionError:
+            return
+        adopt_authenticated_id(scope)
+
     def _admit(self, scope, headers, duplicate, origin, identity):
         if scope["path"].startswith("/api/"):
             if duplicate or scope.get("query_string"):
@@ -388,7 +403,11 @@ class WebBoundary:
                     self.pseudonyms.clear()
         headers, duplicate = _headers(scope["headers"])
         if scope["path"].startswith(NATIVE_PUBLIC_ROOT):
+            if self.public_origin is not None:
+                self._adopt_ingress_id(scope)
             return await self._public(scope, receive, send, headers, duplicate)
+        if self.public_origin is None:
+            self._adopt_ingress_id(scope)
         scope = self._operator_scope(scope)
         rejection = self._admit(
             scope, headers, duplicate, self.origin, self.private_identity

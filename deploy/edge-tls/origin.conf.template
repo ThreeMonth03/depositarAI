@@ -2,13 +2,21 @@ load_module /usr/lib/nginx/modules/ngx_http_js_module.so;
 @COMMON@
 http {
     map_hash_bucket_size 128;
-    @HTTP@
     js_import client from /run/edge-tls/client-fingerprint.js;
     js_set $client_sha256 client.sha256;
     map $client_sha256 $approved_client {
         default 0;
         @APPROVED_FINGERPRINTS@
     }
+    geo $realip_remote_addr $approved_vm_source {
+        default 0;
+        @VM_SOURCE@ 1;
+    }
+    map "$ssl_client_verify:$approved_client:$approved_vm_source:$http_x_request_id" $audit_id {
+        default $request_id;
+        "~^SUCCESS:1:1:([0-9a-f]{32})$" $1;
+    }
+    @HTTP@
     server {
         listen 8443 ssl backlog=64;
         server_name @HOST@;
@@ -16,6 +24,8 @@ http {
         ssl_certificate_key /run/edge-tls/server.key;
         ssl_client_certificate /run/edge-tls/vm-ca.crt;
         ssl_verify_client on;
+        set_real_ip_from @VM_SOURCE@;
+        real_ip_header X-Real-IP;
         default_type application/json;
         if ($approved_client = 0) { return 403; }
         if ($http_host != "@AUTHORITY@") {
@@ -34,8 +44,7 @@ http {
             return 504 '{"error":{"code":"gateway_timeout"}}';
         }
         location / {
-            allow @VM_SOURCE@;
-            deny all;
+            if ($approved_vm_source = 0) { return 403; }
             @PROXY@
             proxy_pass http://@ENTRY@;
         }

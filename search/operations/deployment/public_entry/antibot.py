@@ -111,8 +111,10 @@ def render_antibot(config, *, uid=None, gid=None):
     if origin.scheme != "https" or not origin.hostname:
         raise ValueError("public_entry_antibot_origin_invalid")
     proxy_sources = config.trusted_proxy_cidrs
+    audit_peer = ""
     if subnet := getattr(config, "edge_tls_subnet", None):
         proxy_sources = (f"{edge_tls_config.link_network(subnet)[2]}/32",)
+        audit_peer = f"        {proxy_sources[0]} 1;"
     for cidr in proxy_sources:
         # Never interpolate unparsed configuration into nginx directives.
         ipaddress.ip_network(cidr, strict=True)
@@ -126,6 +128,10 @@ def render_antibot(config, *, uid=None, gid=None):
         "AUTHORITY": origin.netloc,
         "PORT": str(origin.port or 443),
         "TRUSTED_PROXIES": trusted,
+        "AUDIT_PEER": audit_peer,
+        "ABUSE": (edge_tls_config.ASSETS / "abuse.conf")
+        .read_text(encoding="utf-8")
+        .replace("@ABUSE_SCRIPT@", "/etc/nginx/abuse.js"),
         "MODE_OPEN": modes.OPEN_FILE if mode_enabled else "",
         "MAINTENANCE_CODE": modes.MAINTENANCE_CODE,
         "MAINTENANCE_MARKER": modes.MAINTENANCE_MARKER.decode("ascii"),
@@ -159,6 +165,9 @@ def render_antibot(config, *, uid=None, gid=None):
             "antibot-policy.yaml": (ASSET_ROOT / "policy.json").read_text(
                 encoding="utf-8"
             ),
+            "abuse.js": (
+                edge_tls_config.ASSETS / edge_tls_config.ABUSE_SCRIPT
+            ).read_text(encoding="utf-8"),
         },
         "services": {
             "public-edge": {
@@ -188,6 +197,7 @@ def render_antibot(config, *, uid=None, gid=None):
                         root / "antibot-request.js",
                         "/etc/nginx/antibot-request.js",
                     ),
+                    _mount(root / "abuse.js", "/etc/nginx/abuse.js"),
                 ],
                 "ports": [
                     {
@@ -214,6 +224,9 @@ def render_antibot(config, *, uid=None, gid=None):
             },
             "antibot": {
                 **runtime,
+                # Anubis attaches request attributes to even error-level
+                # logs. The edge records its outcomes with a fixed schema.
+                "logging": {"driver": "none"},
                 "image": ANUBIS_IMAGE,
                 "cpus": 0.5,
                 "mem_limit": "128m",

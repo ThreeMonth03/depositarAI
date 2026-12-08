@@ -970,6 +970,43 @@ APISIX_GENERATION_REQUEST = (
     "printf 'GET / HTTP/1.0\\r\\n\\r\\n' >&3; cat <&3"
 )
 
+APISIX_AUDIT_HTTP = """
+lua_shared_dict depositar_audit_keys 32k;
+map $depositar_audit_id $audit_id {
+    default $depositar_audit_id;
+    "" $request_id;
+}
+map "$depositar_audit_event:$status" $audit_event {
+    default $depositar_audit_event;
+    ":429" rate_limit;
+    ~^:4 deny;
+    ~^:5 unavailable;
+    ~^: request;
+}
+map $uri $audit_route {
+    default other;
+    /api/turn turn;
+    /api/overview overview;
+    /api/session session;
+    /api/access session;
+    /healthz health;
+    ~^/(?:$|assets/|favicon\\.ico$|robots\\.txt$) static;
+}
+map $upstream_status $audit_tls_rejection {
+    "" 1;
+    default 0;
+}
+log_format depositar_abuse escape=json
+    '{"event":"$audit_event","request_id":"$audit_id",'
+    '"route":"$audit_route","source":"$depositar_audit_source"}';
+"""
+APISIX_AUDIT_SERVER = """
+set $depositar_audit_id "";
+set $depositar_audit_event "";
+set $depositar_audit_source "";
+access_log /dev/stdout depositar_abuse;
+"""
+
 
 def _native_apisix_tls(config, apisix):
     mount = tls.MOUNT_ROOT
@@ -980,9 +1017,14 @@ def _native_apisix_tls(config, apisix):
     apisix["apisix"]["node_listen"] = [{"ip": "127.0.0.1", "port": 9080}]
     nginx["envs"].append("DEPOSITAR_EDGE_KEY_SHA256")
     nginx["http"]["real_ip_from"].append("127.0.0.1")
+    _, edge_peer = pinned_edge(config.network_subnets[NETWORK])
     # Keep TLS termination in a separate nginx server. The APISIX access
     # phase expects HTTPS requests to have matched an APISIX SSL object.
     nginx["http_configuration_snippet"] += f"""
+geo $realip_remote_addr $audit_native_edge {{
+    default 0;
+    {edge_peer}/32 1;
+}}
 server {{
     listen 127.0.0.1:9081;
     location = / {{
@@ -998,6 +1040,8 @@ server {{
     ssl_certificate_key {mount}/public-entry.key;
     ssl_client_certificate {mount}/ca.pem;
     ssl_verify_client on;
+    access_log /dev/stdout depositar_abuse if=$audit_tls_rejection;
+    if ($audit_native_edge = 0) {{ return 403; }}
     if ($ssl_client_serial != {serial}) {{ return 403; }}
     location / {{
         proxy_http_version 1.1;
@@ -1106,6 +1150,7 @@ def render_public_entry(config, *, uid=None, gid=None, sealed_ingress=None):
         "/etc/depositar" if config.native_gateway_subnet else "/run/entry"
     )
     routes = _render_apisix_routes(config)
+    _, edge_peer = pinned_edge(config.network_subnets[NETWORK])
     apisix_config = {
         "apisix": {
             "node_listen": 9080,
@@ -1119,6 +1164,7 @@ def render_public_entry(config, *, uid=None, gid=None, sealed_ingress=None):
             "role_data_plane": {"config_provider": "yaml"},
         },
         "plugins": [
+            "depositar-abuse",
             "serverless-pre-function",
             "serverless-post-function",
             "limit-count",
@@ -1129,7 +1175,7 @@ def render_public_entry(config, *, uid=None, gid=None, sealed_ingress=None):
         ],
         "nginx_config": {
             "worker_processes": 1,
-            "error_log": "/dev/stderr",
+            "error_log": "/dev/null",
             "error_log_level": "crit",
             ("http_configuration_snippet"): (
                 "client_header_buffer_size 1k;\n"
@@ -1139,8 +1185,9 @@ def render_public_entry(config, *, uid=None, gid=None, sealed_ingress=None):
                 "proxy_temp_path /tmp/proxy;\n"
                 "fastcgi_temp_path /tmp/fastcgi;\n"
                 "uwsgi_temp_path /tmp/uwsgi;\n"
-                "scgi_temp_path /tmp/scgi;"
+                "scgi_temp_path /tmp/scgi;" + APISIX_AUDIT_HTTP
             ),
+            "http_server_configuration_snippet": APISIX_AUDIT_SERVER,
             "envs": [
                 "DEPOSITAR_EDGE_KEY",
                 "DEPOSITAR_REDIS_PASSWORD",
@@ -1159,7 +1206,23 @@ def render_public_entry(config, *, uid=None, gid=None, sealed_ingress=None):
             },
         },
     }
-    routes_config = {"routes": routes}
+    routes_config = {
+        "routes": routes,
+        "global_rules": [
+            {
+                "id": "depositar-abuse",
+                "plugins": {
+                    "depositar-abuse": {
+                        "peer": (
+                            "127.0.0.1"
+                            if config.native_gateway_subnet
+                            else edge_peer
+                        ),
+                    },
+                },
+            },
+        ],
+    }
     assets = {
         "config.yaml": _json(apisix_config),
         "apisix.yaml": _json(routes_config) + "#END\n",
@@ -1169,6 +1232,9 @@ def render_public_entry(config, *, uid=None, gid=None, sealed_ingress=None):
         "depositar_identity.lua": identity_lua(),
         "depositar-quota-response.lua": lua_source("quota_response.lua"),
         "depositar-quota-refund.lua": lua_source("quota_refund.lua"),
+        "depositar-abuse.lua": (
+            ROOT / "deploy/config/public-entry/abuse.lua"
+        ).read_text(encoding="utf-8"),
     }
     runtime = {
         "user": f"{uid}:{gid}",
@@ -1244,6 +1310,10 @@ def render_public_entry(config, *, uid=None, gid=None, sealed_ingress=None):
                             "/usr/local/apisix/apisix/plugins/"
                             "depositar-quota-refund.lua"
                         ),
+                    ),
+                    _mount(
+                        root / "depositar-abuse.lua",
+                        "/usr/local/apisix/apisix/plugins/depositar-abuse.lua",
                     ),
                     _mount(config.edge_secret_file, "/run/secrets/edge-key"),
                     _mount(
