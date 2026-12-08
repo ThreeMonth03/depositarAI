@@ -505,6 +505,15 @@ def _usage_scans(config):
         name: (limit, partial(persistent_usage.path_bytes, path, **options))
         for name, (path, limit, options) in _persistent_stores(config).items()
     }
+    entry = config.native_public_entry
+    if entry is not None and entry.state_root is not None:
+        scans["challenge"] = (
+            persistent_usage.CHALLENGE_BYTES,
+            partial(
+                persistent_usage.challenge_bytes,
+                entry.state_root / "public-entry" / "antibot-data",
+            ),
+        )
     if config.model_volume is not None:
         from . import model_volume
 
@@ -533,7 +542,6 @@ def _entry_stores(root):
     allocated = {"allocated": True}
     return {
         "quota_redis": (entry / "redis-data", usage.QUOTA_BYTES, allocated),
-        "challenge": (entry / "antibot-data", usage.CHALLENGE_BYTES, {}),
         "public_entry_versions": (
             entry / "versions",
             usage.ENTRY_HISTORY_BYTES,
@@ -575,14 +583,21 @@ def _usage_unavailable(limit):
     }
 
 
-def _persistent_store_status(limit, scan):
+def _persistent_store_status(name, limit, scan):
+    from .model_integrity import bounded_model_io
+
     try:
-        used = scan()
-    except (OSError, ValueError, RecursionError):
+        used = bounded_model_io(scan, timeout=USAGE_TIMEOUT_SECONDS)
+    except (OSError, ValueError):
         return _usage_unavailable(limit)
     status, code = "ok", "ok"
     if 100 * used > 95 * limit:
         status, code = "blocked", "persistent_usage_critical"
+    elif (
+        name == "challenge"
+        and persistent_usage.challenge_next_allocation(used) > limit
+    ):
+        status, code = "warning", "persistent_usage_next_allocation"
     elif 100 * used > 80 * limit:
         status, code = "warning", "persistent_usage_high"
     return {
@@ -595,23 +610,10 @@ def _persistent_store_status(limit, scan):
 
 
 def _persistent_storage(report, config):
-    from .model_integrity import bounded_model_io
-
-    scans = _usage_scans(config)
-
-    def measure():
-        return {
-            name: _persistent_store_status(*store)
-            for name, store in scans.items()
-        }
-
-    try:
-        usage = bounded_model_io(measure, timeout=USAGE_TIMEOUT_SECONDS)
-    except (OSError, ValueError):
-        usage = {
-            name: _usage_unavailable(limit)
-            for name, (limit, _) in scans.items()
-        }
+    usage = {
+        name: _persistent_store_status(name, *store)
+        for name, store in _usage_scans(config).items()
+    }
     severity = {"ok": 0, "warning": 1, "blocked": 2}
     summary = max(
         usage.values(),
@@ -637,6 +639,7 @@ def run_doctor(
     runner=None,
     deep_verify: bool = False,
     probe_storage: bool = True,
+    inventory: bool = True,
     uid: int | None = None,
 ) -> dict:
     """Return sanitized readiness evidence; success does not deploy anything.
@@ -696,7 +699,8 @@ def run_doctor(
 
     _model_checks(report, config, deep_verify)
     _storage_checks(report, config, runner, uid, docker_ok and probe_storage)
-    _persistent_storage(report, config)
+    if inventory:
+        _persistent_storage(report, config)
     if all(item["status"] in {"ok", "warning"} for item in report["checks"]):
         report["status"] = "ok"
     return report

@@ -306,6 +306,7 @@ def _check_host(report, options, config, repo_root, runner, docker):
         runner=runner,
         deep_verify=True,
         probe_storage=False,
+        inventory=False,
     )
     # Hostnames, GPU UUIDs and model paths belong to the operator's host.
     report["checks"].extend(host["checks"])

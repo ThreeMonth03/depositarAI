@@ -183,7 +183,8 @@ class ProductDoctorTests(unittest.TestCase):
         entry_root = self.private / "separate-entry"
         challenge = entry_root / "public-entry" / "antibot-data"
         challenge.mkdir(parents=True)
-        (challenge / "private.db").write_bytes(b"x" * 70)
+        database = challenge / "anubis.bdb"
+        database.write_bytes(b"x" * 70)
         (challenge / "ignored-link").symlink_to("/dev/zero")
         self.config = replace(
             self.config,
@@ -206,6 +207,18 @@ class ProductDoctorTests(unittest.TestCase):
         self.assertEqual(row["usage"]["challenge"]["used_bytes"], 70)
         self.assertEqual(row["usage"]["quota_redis"]["used_bytes"], 0)
         self.assertNotIn(str(entry_root), json.dumps(report))
+        # Pinned bbolt reached 48 MiB + two pages before the next growth
+        # failed with a 64 MiB file limit.
+        with (
+            database.open("r+b") as handle,
+            mock.patch.object(
+                persistent_usage, "CHALLENGE_BYTES", 64 * 1024**2
+            ),
+        ):
+            handle.truncate(48 * 1024**2 + 8192)
+            row = self.usage()["usage"]["challenge"]
+        self.assertEqual(row["status"], "warning")
+        self.assertEqual(row["used_bytes"], 48 * 1024**2 + 8192)
 
     def usage(self):
         return next(
@@ -306,9 +319,12 @@ class ProductDoctorTests(unittest.TestCase):
     def test_stalled_usage_scan_returns_a_bounded_diagnostic(self):
         start = time.monotonic()
         measure = persistent_usage.path_bytes
+        cache = self.private / "slow-model-cache"
+        self.config.state_root.mkdir(mode=0o700, exist_ok=True)
+        (self.config.state_root / "op-fixture.json").write_bytes(b"fixture")
 
         def stall(path, **options):
-            if path == self.config.state_root:
+            if path == cache:
                 time.sleep(2)
             return measure(path, **options)
 
@@ -316,6 +332,7 @@ class ProductDoctorTests(unittest.TestCase):
             mock.patch.object(
                 doctor, "USAGE_TIMEOUT_SECONDS", 0.05, create=True
             ),
+            mock.patch.object(doctor, "_model_cache_root", return_value=cache),
             mock.patch.object(
                 persistent_usage, "path_bytes", side_effect=stall
             ),
@@ -324,7 +341,11 @@ class ProductDoctorTests(unittest.TestCase):
         self.assertLess(time.monotonic() - start, 1.5)
         self.assertEqual(result["status"], "blocked")
         self.assertEqual(result["code"], "persistent_usage_unavailable")
-        self.assertIsNone(result["usage"]["operation_receipts"]["used_bytes"])
+        self.assertIsNone(result["usage"]["model_cache"]["used_bytes"])
+        self.assertEqual(result["usage"]["operation_receipts"]["status"], "ok")
+        self.assertEqual(
+            result["usage"]["operation_receipts"]["used_bytes"], 7
+        )
 
     def test_light_check_reports_roles_resources_revision_without_paths(
         self,
