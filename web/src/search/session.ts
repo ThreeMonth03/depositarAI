@@ -74,12 +74,13 @@ type Verification = {
   condition: boolean;
   query?: string;
 };
+type SearchNotice = { message: string; tone: "error" | "info" };
 
 export function useSearchSession(topK: number, showHelp: boolean) {
   const [messages, setMessages] = useState<SearchMessage[]>([]);
   const [isRunning, setRunning] = useState(false);
   const [waiting, setWaiting] = useState<TurnWait | null>(null);
-  const [error, setError] = useState("");
+  const [notice, setNotice] = useState<SearchNotice | null>(null);
   const [mustReset, setMustReset] = useState(false);
   const [clock, setClock] = useState("");
   const [epoch, setEpoch] = useState(0);
@@ -130,6 +131,10 @@ export function useSearchSession(topK: number, showHelp: boolean) {
     [],
   );
 
+  function setError(message: string) {
+    setNotice({ message, tone: "error" });
+  }
+
   useEffect(() => {
     let active = true;
     setAccess("checking");
@@ -176,7 +181,7 @@ export function useSearchSession(topK: number, showHelp: boolean) {
       // Recheck the identity before reusing a restored page.
       clearSession();
       setMustReset(false);
-      setError("");
+      setNotice(null);
       setVerification(null);
       setAccessAttempt((value) => value + 1);
     };
@@ -401,13 +406,13 @@ export function useSearchSession(topK: number, showHelp: boolean) {
         return;
       clearSession(clearedTrace);
       if (access === "verify") setAccessAttempt((value) => value + 1);
-      setError("");
+      setNotice(null);
       setMustReset(false);
     } catch (err) {
       if (generation.current !== ownerGeneration || session.current !== current)
         return;
       if (isPublicEntryMaintenance(err)) {
-        setError(maintenanceMessage(err));
+        setNotice({ message: maintenanceMessage(err), tone: "info" });
         return;
       }
       setError("無法確認新搜尋是否完成，請重試。原有對話暫時保留。");
@@ -494,7 +499,7 @@ export function useSearchSession(topK: number, showHelp: boolean) {
     }
     busy.current = true;
     setRunning(true);
-    setError("");
+    setNotice(null);
     setRetryQuery(null);
     setDraft(null);
     maintenanceDraft.current = null;
@@ -671,7 +676,8 @@ export function useSearchSession(topK: number, showHelp: boolean) {
         return false;
       }
       const failure = classifySearchError(err, previousAccess.current);
-      if (isPublicEntryMaintenance(err) && !edit) {
+      const maintenance = isPublicEntryMaintenance(err);
+      if (maintenance && !edit) {
         maintenanceDraft.current = {
           text,
           topK: requestedTopK,
@@ -694,7 +700,10 @@ export function useSearchSession(topK: number, showHelp: boolean) {
       setRetryAt(wait === null ? null : Date.now() + wait * 1000);
       if (err instanceof ApiError && err.status === 410)
         setAccessAttempt((value) => value + 1);
-      setError(failure.message);
+      setNotice({
+        message: failure.message,
+        tone: maintenance ? "info" : "error",
+      });
     } finally {
       busy.current = false;
       setWaiting(null);
@@ -781,7 +790,7 @@ export function useSearchSession(topK: number, showHelp: boolean) {
     captureBlocked,
     hasSession,
     withdrawCapture,
-    error,
+    notice,
     mustReset,
     clock,
     epoch,

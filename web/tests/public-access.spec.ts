@@ -1,3 +1,4 @@
+import AxeBuilder from "@axe-core/playwright";
 import { anonymousAccess, privateAccess } from "./access-fixture";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
@@ -222,9 +223,9 @@ test("maintenance on access offers a manual recheck before enabling search", asy
       : route.fulfill({ json: anonymousAccess });
   });
   await page.goto("/");
-  await expect(page.getByRole("alert")).toContainText(
-    "搜尋服務維護中，請稍後再試。",
-  );
+  const notice = page.getByRole("alert");
+  await expect(notice).toContainText("搜尋服務維護中，請稍後再試。");
+  await expect(notice).toHaveCSS("border-left-color", "rgb(20, 100, 72)");
   const input = page.getByRole("textbox", { name: "搜尋或追問" });
   await expect(input).toBeDisabled();
   expect(checks).toBe(1);
@@ -267,6 +268,10 @@ test("a guest can retry invalid input and unavailable service with the same sess
   expect(turns).toHaveLength(1);
   await submit(page);
   await expect(page.getByRole("alert")).toContainText("搜尋服務暫時無法使用");
+  await expect(page.getByRole("alert")).toHaveCSS(
+    "border-left-color",
+    "rgb(138, 48, 39)",
+  );
   await expect(page.getByRole("textbox", { name: "搜尋或追問" })).toBeEnabled();
   expect(turns).toHaveLength(2);
   await submit(page);
@@ -320,6 +325,19 @@ const outage = {
   json: { error: { code: "public_entry_maintenance" } },
 };
 
+const maintenanceColors = {
+  light: {
+    background: "rgb(238, 242, 239)",
+    border: "rgb(20, 100, 72)",
+    text: "rgb(21, 42, 36)",
+  },
+  dark: {
+    background: "rgb(41, 52, 46)",
+    border: "rgb(160, 223, 191)",
+    text: "rgb(239, 246, 241)",
+  },
+};
+
 test.describe("office edge maintenance", () => {
   test.use({ timezoneId: "Asia/Taipei" });
 
@@ -349,11 +367,16 @@ test.describe("office edge maintenance", () => {
         });
         await page.goto("/");
         await submit(page);
-        await expect(page.getByRole("alert")).toContainText(
-          "服務維護中，預計 12:30 恢復",
-        );
+        const notice = page.getByRole("alert");
+        await expect(notice).toContainText("服務維護中，預計 12:30 恢復");
+        const { background, border, text } = maintenanceColors[colorScheme];
+        await expect(notice).toHaveCSS("background-color", background);
+        await expect(notice).toHaveCSS("border-left-color", border);
+        await expect(notice).toHaveCSS("color", text);
         const draft = page.getByRole("textbox", { name: "搜尋或追問" });
         await expect(draft).toHaveValue("河川水質");
+        const audit = await new AxeBuilder({ page }).analyze();
+        expect(audit.violations).toEqual([]);
         await page.screenshot({
           path: `test-results/ui-preview/maintenance-${device}-${colorScheme}.png`,
           animations: "disabled",
@@ -568,6 +591,7 @@ for (const [code, message] of [
     await page.getByRole("button", { name: "送出搜尋" }).click();
     const alert = page.getByRole("alert");
     await expect(alert).toContainText(message);
+    await expect(alert).toHaveCSS("border-left-color", "rgb(138, 48, 39)");
     await expect(alert).toContainText("約 2 分鐘後再試");
     await expect(
       alert.getByRole("link", { name: "免費登入，取得較多額度" }),

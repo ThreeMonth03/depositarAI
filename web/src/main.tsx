@@ -60,7 +60,7 @@ function SearchApp() {
     captureBlocked,
     hasSession,
     withdrawCapture,
-    error,
+    notice,
     mustReset,
     clock,
     epoch,
@@ -374,11 +374,11 @@ function SearchApp() {
               </div>
               {isRunning && <SearchProgress waiting={waiting} />}
               {!showHelp && !showConditionAccess && accessNotice}
-              {error && (
-                <div className="state-notice error" role="alert">
-                  <p>{error}</p>
+              {notice && (
+                <div className={`state-notice ${notice.tone}`} role="alert">
+                  <p>{notice.message}</p>
                   {retryAt !== null && <RetryCountdown until={retryAt} />}
-                  <div className="error-actions">
+                  <div className="notice-actions">
                     {canRetry && (
                       <button
                         onClick={() => {

@@ -27,7 +27,10 @@ export function SearchAccess({
     );
   if (status === "unavailable" || status === "maintenance")
     return (
-      <div className="state-notice error access-unavailable" role="alert">
+      <div
+        className={`state-notice ${status === "maintenance" ? "info" : "error"} access-unavailable`}
+        role="alert"
+      >
         <span>
           {status === "maintenance"
             ? maintenance
