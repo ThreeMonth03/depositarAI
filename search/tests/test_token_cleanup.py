@@ -39,6 +39,7 @@ DELETE = ("DELETE", "/api/admin/accesstoken/setting/token-id")
 BULK = ("PUT", "/api/admin/documents/bulk")
 LOGOUT = ("POST", "/api/v2/auth/logout")
 PROBE = ("GET", "/api/admin/systeminfo")
+SESSION_PROBE = ("GET", "/api/v2/auth/me")
 
 
 def busy(seconds="60"):
@@ -108,25 +109,25 @@ class TokenCleanupTests(unittest.TestCase):
         for secret in (PASSWORD, TOKEN, REMOTE_SECRET):
             self.assertNotIn(secret, str(error))
 
-    def test_revoke_429_waits_without_redispatching_bulk(
-        self,
-    ):
+    def test_delete_429_does_not_replay_delete_or_bulk(self):
         self.transport.faults[DELETE] = [busy()]
-        self.assertEqual(self.run_import().status, "imported")
-        self.assertEqual(self.clock.value, 60)
-        self.assertEqual(self.transport.count(DELETE), 2)
+        with self.assertRaises(TokenCleanupError) as caught:
+            self.run_import()
+        self.assertEqual(self.transport.count(DELETE), 1)
         self.assertEqual(self.transport.count(BULK), 1)
-        self.assertFalse(self.transport.token_active)
+        self.assertTrue(self.transport.token_active)
+        self.assertFalse(self.transport.session_active)
+        self.assertTrue(caught.exception.possibly_polluted)
 
     def test_partial_import_remains_failed_after_successful_cleanup(self):
         self.transport.faults[BULK] = [None, busy()]
-        self.transport.faults[DELETE] = [busy()]
+        self.transport.faults[DELETE] = ["lost_after_commit"]
         with self.assertRaises(ImportFailed) as caught:
             self.run_import(batch_size=1)
         self.assertTrue(caught.exception.possibly_polluted)
         self.assertEqual(len(self.transport.documents), 1)
         self.assertEqual(self.transport.count(BULK), 2)
-        self.assertEqual(self.transport.count(DELETE), 2)
+        self.assertEqual(self.transport.count(DELETE), 1)
         self.assertFalse(self.transport.token_active)
         self.assert_safe_error(caught.exception)
 
@@ -137,17 +138,21 @@ class TokenCleanupTests(unittest.TestCase):
         self.assertFalse(self.transport.token_active)
         self.assertGreater(self.transport.count(PROBE), 0)
 
-    def test_retry_rechecks_absence_before_any_second_delete(self):
+    def test_delete_429_after_commit_retries_token_listing_only(self):
         self.transport.faults[DELETE] = ["busy_after_commit"]
-        self.assertEqual(self.run_import().status, "imported")
+        listing = ("GET", "/admin/accesstoken/list/1")
+        with self.client.access.token(
+            "admin", PASSWORD, NONCE, Deadline.after(600, self.clock)
+        ):
+            self.transport.faults[listing] = [busy("61")]
         self.assertEqual(self.transport.count(DELETE), 1)
-        self.assertEqual(self.clock.value, 60)
+        self.assertEqual(self.clock.value, 61)
         self.assertFalse(self.transport.token_active)
 
     def test_cleanup_phases_share_one_budget_instead_of_renewing_it(self):
-        self.transport.faults[DELETE] = [busy()]
-        self.transport.faults[PROBE] = [None, busy()]
+        self.transport.faults[PROBE] = [None, busy(), busy()]
         self.transport.faults[LOGOUT] = [busy()]
+        self.transport.faults[SESSION_PROBE] = [busy()]
         with self.assertRaises(TokenCleanupError):
             self.run_import()
         self.assertEqual(self.clock.value, 120)
@@ -173,23 +178,25 @@ class TokenCleanupTests(unittest.TestCase):
         self.assertEqual(self.clock.value, 0)
 
     def test_persistent_429_has_three_attempt_cap(self):
-        self.transport.faults[DELETE] = [busy()] * 4
+        self.transport.faults[PROBE] = [None] + [busy()] * 4
         with self.assertRaises(TokenCleanupError):
             self.run_import()
         self.assertEqual(self.clock.value, 120)
-        self.assertEqual(self.transport.count(DELETE), 3)
-        self.assertTrue(self.transport.token_active)
+        self.assertEqual(self.transport.count(DELETE), 1)
+        self.assertEqual(self.transport.count(PROBE), 4)
+        self.assertFalse(self.transport.token_active)
 
     def test_missing_retry_after_has_bounded_backoff(self):
-        self.transport.faults[DELETE] = [busy(None), busy(None)]
+        self.transport.faults[PROBE] = [None, busy(None), busy(None)]
         self.assertEqual(self.run_import().status, "imported")
         self.assertEqual(self.clock.value, 6)
 
     def test_retry_after_exceeding_budget_is_not_shortened(self):
-        self.transport.faults[DELETE] = [busy("600")]
+        self.transport.faults[PROBE] = [None, busy("600")]
         with self.assertRaises(TokenCleanupError):
             self.run_import()
         self.assertEqual(self.transport.count(DELETE), 1)
+        self.assertEqual(self.transport.count(PROBE), 2)
         self.assertEqual(self.clock.value, 0)
 
     def test_unsupported_retry_hints_fail_without_retry(self):
@@ -210,16 +217,19 @@ class TokenCleanupTests(unittest.TestCase):
                 self.assertNotIsInstance(caught.exception, FessBusy)
                 self.assert_safe_error(caught.exception)
 
-    def test_logout_429_retains_cookie_only_for_retry_then_clears_it(self):
+    def test_logout_429_sends_once_and_fails_if_session_is_active(self):
         self.transport.faults[LOGOUT] = [busy()]
         session = self.client.access._session()
         with patch.object(
             self.client.access, "_session", return_value=session
         ):
-            self.assertEqual(self.run_import().status, "imported")
-        self.assertEqual(self.transport.count(LOGOUT), 2)
-        self.assertEqual(self.clock.value, 60)
+            with self.assertRaises(TokenCleanupError):
+                self.run_import()
+        self.assertEqual(self.transport.count(LOGOUT), 1)
+        self.assertEqual(self.transport.count(SESSION_PROBE), 1)
+        self.assertTrue(self.transport.session_active)
         self.assertIsNone(session._session_id)
+        self.assertIsNone(session._csrf_token)
         self.assertFalse(self.transport.token_active)
         self.assertTrue(
             all(
@@ -229,12 +239,32 @@ class TokenCleanupTests(unittest.TestCase):
             )
         )
 
-    def test_lost_logout_response_is_not_replayed(self):
+    def test_logout_429_after_commit_retries_session_verification_only(self):
+        self.transport.faults[LOGOUT] = ["busy_after_commit"]
+        self.transport.faults[SESSION_PROBE] = [busy()]
+        self.assertEqual(self.run_import().status, "imported")
+        self.assertEqual(self.transport.count(LOGOUT), 1)
+        self.assertEqual(self.transport.count(SESSION_PROBE), 2)
+        self.assertEqual(self.clock.value, 60)
+        self.assertFalse(self.transport.session_active)
+
+    def test_lost_logout_response_is_reconciled_without_replay(self):
         self.transport.faults[LOGOUT] = ["lost_after_commit"]
+        self.assertEqual(self.run_import().status, "imported")
+        self.assertEqual(self.transport.count(LOGOUT), 1)
+        self.assertEqual(self.transport.count(SESSION_PROBE), 1)
+        self.assertFalse(self.transport.session_active)
+        self.assertFalse(self.transport.token_active)
+
+    def test_logout_verification_requires_explicit_anonymous_state(self):
+        self.transport.faults[LOGOUT] = ["busy_after_commit"]
+        self.transport.faults[SESSION_PROBE] = [
+            {"value": {"status": 0, "authenticated": 0}}
+        ]
         with self.assertRaises(TokenCleanupError):
             self.run_import()
         self.assertEqual(self.transport.count(LOGOUT), 1)
-        self.assertFalse(self.transport.token_active)
+        self.assertEqual(self.transport.count(SESSION_PROBE), 1)
 
     def test_revocation_probe_429_retries_read_only(self):
         self.transport.faults[PROBE] = [None, busy()]
@@ -258,22 +288,10 @@ class TokenCleanupTests(unittest.TestCase):
         ]
         self.assertEqual(self.run_import().status, "imported")
 
-    def test_retry_refuses_a_changed_token_identity(self):
-        self.transport.faults[DELETE] = [busy("0")]
-        with patch.object(
-            AdminSession,
-            "recover_ephemeral_token",
-            return_value=("other-id", TOKEN),
-        ):
-            with self.assertRaises(TokenCleanupError):
-                self.run_import()
-        self.assertEqual(self.transport.count(DELETE), 1)
-        self.assertTrue(self.transport.token_active)
-
     def test_late_vector_cleanup_cannot_borrow_past_existing_expiry_margin(
         self,
     ):
-        self.transport.faults[DELETE] = [busy()]
+        self.transport.faults[PROBE] = [None, busy()]
         with self.assertRaises(TokenCleanupError):
             with self.client.access.token(
                 "admin",
@@ -292,7 +310,7 @@ class TokenCleanupTests(unittest.TestCase):
     def test_import_uses_cleanup_reserve_with_fixed_token_expiry(
         self,
     ):
-        self.transport.faults[DELETE] = [busy(), busy()]
+        self.transport.faults[PROBE] = [None, busy(), busy()]
         with self.client.access.token(
             "admin",
             PASSWORD,

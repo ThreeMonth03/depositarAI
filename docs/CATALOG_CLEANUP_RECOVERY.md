@@ -23,22 +23,21 @@ nonce 與錯誤；不要刪除 quarantine、覆寫收據或補送部分資料讓
 
 ## Client 的重試與清理規則
 
-- 向量 job 完成輪詢、排程恢復查核及 token 清理，遇到明確 HTTP 429 時每個操作至多
-  嘗試三次，共用該階段原有的 deadline。HTTP 429 發生在停用後的查核時，先重新讀取
-  排程器狀態，只有仍為啟用才可送出停用。向量 job 的 start 與 stop 各至多送出一次。
-  HTTP 200 內的 status=9、一般 4xx／5xx 及 timeout 不套用這個重試。
+- 向量 job 完成輪詢、排程停用及待命查核、token 列表與撤銷查證、session 登出查證，
+  遇到明確 HTTP 429 時每個操作至多嘗試三次，共用該階段原有的 deadline。
+  停用後的查核遇到 429 時，先重新讀取排程器狀態，只有仍為啟用才可送出停用。
+  向量 job 的 start 與 stop 各至多送出一次。stop 後的查證沿用定期輪詢，未套用此重試。
+  HTTP 200 內的 status=9、一般 4xx／5xx 及 timeout 不套用此重試。
 - 尊重合法的 `Retry-After` delta-seconds；無 header 時退避 2、4 秒。
   重複、負數、過長或 HTTP-date 格式會拒絕；超出預算也不能縮短等待後硬試。
 - 清理最多使用 180 秒，並在原 token 到期前 30 秒停止，另留最後 5 秒供 logout。
   這是使用剩餘有效期，不會延長 token 權限或核心工作 deadline。
-- 重試 DELETE 前，依原 nonce 重新核對同一 token ID／內容。已消失就不再刪除；
-  身分改變則失敗，不掃描或刪除其他工作的 token。
-- DELETE 結果不明時只讀取查證：原 token 在雙次列表快照均不見，且純 bearer
-  驗證確實被拒絕，才算清理完成。無法證明時回 `TokenCleanupError`，不重送 DELETE。
+- DELETE 至多送出一次。原 token 在雙次列表快照均不見，且純 bearer 驗證確實被拒絕，
+  才算清理完成。無法證明時回 `TokenCleanupError`。
 - 撤銷驗證接受 HTTP 401 或明確的 authentication-failure envelope，
   不接受 `403 {"error":"ip_blocked"}`；bearer request 不附管理 cookie。
-- Logout 遇明確 429 才保留 session 狀態以供有限重試；其他不明結果不重送。
-  清除 client cookie／CSRF 不代表 server-side logout 已成功。
+- Logout POST 至多送出一次。回應不明時，用原 session cookie 讀取 `/api/v2/auth/me`，
+  只有明確回報未登入才算登出完成。查證結束後清除 client cookie／CSRF。
 
 ## 時間預算
 

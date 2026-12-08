@@ -95,6 +95,7 @@ _FIXED_ENDPOINTS = frozenset(
     (
         ("POST", "/api/v2/auth/login"),
         ("POST", "/api/v2/auth/logout"),
+        ("GET", "/api/v2/auth/me"),
         ("GET", "/admin/accesstoken/"),
         ("GET", "/admin/accesstoken/createnew/"),
         ("POST", "/admin/accesstoken/"),
@@ -805,6 +806,17 @@ class AdminSession(FessSession):
             return
         raise TokenCleanupError("revoked access token still authenticates")
 
+    def assert_logged_out(self, deadline: Deadline) -> None:
+        response = self._request(
+            "GET",
+            "/api/v2/auth/me",
+            deadline=deadline,
+            max_bytes=64 * 1024,
+            require_session=True,
+        )
+        if self._envelope(response).get("authenticated") is not False:
+            raise TokenCleanupError("administrator logout is unverified")
+
 
 class _CleanupNotes:
     """Record whether cleanup failed, keeping only the first diagnostic."""
@@ -886,21 +898,8 @@ class AdminAccess:
         token: str,
         deadline: Deadline,
     ) -> None:
-        attempted = False
-
-        def revoke() -> None:
-            nonlocal attempted
-            if attempted:
-                found = session.recover_ephemeral_token(token_name, deadline)
-                if found is None:
-                    return
-                if found != (token_id, token):
-                    raise TokenCleanupError("cleanup token identity changed")
-            attempted = True
-            session.revoke_access_token(token_id, token, deadline)
-
         try:
-            self.retry_busy(revoke, deadline)
+            session.revoke_access_token(token_id, token, deadline)
         except CatalogError:
             # A failed response may follow a committed deletion. Reconcile by
             # reads; never replay an ambiguous DELETE, and never delete a peer.
@@ -1080,9 +1079,14 @@ class AdminAccess:
         notes: "_CleanupNotes",
     ) -> None:
         try:
-            self.retry_busy(
-                lambda: session.logout(cleanup_deadline), cleanup_deadline
-            )
+            try:
+                session._post_logout(cleanup_deadline)
+            except CatalogError:
+                # Keep the original cookie until the remote state is known.
+                self.retry_busy(
+                    lambda: session.assert_logged_out(cleanup_deadline),
+                    cleanup_deadline,
+                )
             _vector_event(journal, "session-logged-out", {})
         except CatalogError as error:
             notes.note(error, stage="logout")
