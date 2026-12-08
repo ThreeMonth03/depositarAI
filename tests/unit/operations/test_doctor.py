@@ -469,6 +469,17 @@ class ProductDoctorTests(unittest.TestCase):
                 )
                 self.assertEqual(filesystem, warning["storage"]["filesystem"])
 
+    def test_network_state_storage_warning_links_to_trust_requirements(self):
+        self.runner.filesystem = "nfs"
+        warning = next(
+            check
+            for check in self.run_doctor()["checks"]
+            if check["name"] == "state_storage"
+        )
+        self.assertIn(
+            "docs/guide/operations.md#state-storage-trust", warning["message"]
+        )
+
     def test_network_pool_warns_when_first_install_is_one_bridge_short(self):
         self.runner.pool.defaults = [{"Base": "172.30.0.0/17", "Size": 20}]
         self.runner.pool.add("used-first", "172.30.0.0/19")

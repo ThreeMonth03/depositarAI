@@ -405,7 +405,13 @@ def _check_host_storage(report, runner, name, path, *, writable):
             and details["filesystem"] in _NETWORK_FILESYSTEMS
         ):
             result.update(
-                status="warning", code="state_storage_network_filesystem"
+                status="warning",
+                code="state_storage_network_filesystem",
+                message=(
+                    "See the state storage trust requirements at "
+                    "https://github.com/ThreeMonth03/depositarAI/blob/main/"
+                    "docs/guide/operations.md#state-storage-trust"
+                ),
             )
 
 
