@@ -26,7 +26,7 @@ end
 -- count as one place. IPv4-mapped and 6to4 addresses count as the IPv4
 -- network they carry. The address is nginx's remote_addr, which realip takes
 -- only from the trusted edge's X-Real-IP; browser headers never reach it.
-local function client_network(address)
+function _M.client_network(address)
     local value = ipmatcher.parse_ipv4(address)
     if value then return ipv4_network(value) end
     local words = ipmatcher.parse_ipv6(address)
@@ -153,12 +153,13 @@ function _M.handler(options)
         if not internal or internal_address(internal, address) then
             return 503, UNAVAILABLE
         end
-        local network = client_network(address)
+        local network = _M.client_network(address)
         if not network then return 503, UNAVAILABLE end
         local counted = network_key(network)
         if not counted then return 503, UNAVAILABLE end
         local subject, failure = guest_subject(options, ctx.depositar_challenge)
         if failure then
+            ctx.depositar_challenge_failed = true
             -- APISIX serializes the table without setting its content type.
             ngx.header["Content-Type"] = "application/json"
             return 403, CHALLENGE_REQUIRED

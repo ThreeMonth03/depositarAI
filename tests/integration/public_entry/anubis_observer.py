@@ -3,6 +3,7 @@
 from contextlib import closing
 from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import re
 
 
 PROBE_LANGUAGE = "zh-TW,zh;q=0.9,en;q=0.8"
@@ -20,6 +21,7 @@ ALLOWED = {
     "x-forwarded-proto",
     "x-forwarded-uri",
     "x-real-ip",
+    "x-request-id",
 }
 
 
@@ -47,12 +49,18 @@ class Observer(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(payload)))
         if probe:
             self.send_header("X-Fixture-Anubis-Headers", "checked")
+            self.send_header(
+                "X-Fixture-Anubis-Request-ID", self.headers["X-Request-ID"]
+            )
         self.end_headers()
         self.wfile.write(payload)
 
     def valid_headers(self):
+        ids = self.headers.get_all("X-Request-ID", [])
         return (
             {name.lower() for name in self.headers} <= ALLOWED
+            and len(ids) == 1
+            and re.fullmatch(r"[0-9a-f]{32}", ids[0]) is not None
             and self.headers.get("X-Forwarded-Host") == "public.test:9443"
             and self.headers.get("X-Forwarded-Proto") == "https"
             and self.headers.get("X-Forwarded-Port") == "9443"

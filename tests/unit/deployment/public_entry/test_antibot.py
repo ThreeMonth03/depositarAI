@@ -296,6 +296,7 @@ class AntibotProbeTests(unittest.TestCase):
         )
         completed = io.BytesIO(b"fixture home")
         completed.status = 200
+        completed.headers = {"X-Request-ID": "a1" * 16}
         self.opener.open.side_effect = [initial, completed]
         with (
             mock.patch.object(
@@ -311,7 +312,10 @@ class AntibotProbeTests(unittest.TestCase):
 
     def test_gzip_challenge_is_requested_decoded_and_solved(self):
         self.verify(self.challenge, compressed=True)
-        self.assertEqual(json.loads(self.output.getvalue()), {"status": 200})
+        self.assertEqual(
+            json.loads(self.output.getvalue()),
+            {"status": 200, "request_id": "a1" * 16},
+        )
         requests = [call.args[0] for call in self.opener.open.call_args_list]
         self.assertEqual(len(requests), 2)
         for request in requests:

@@ -26,6 +26,21 @@ EDGE_KEY = b"x-depositar-edge-key"
 # as the IPv4 network it carries.
 NETWORK_PREFIXES = {4: 24, 6: 48}
 SIX_TO_FOUR = ipaddress.ip_network("2002::/16")
+EDGE_PEER_NETWORKS = tuple(
+    ipaddress.ip_network(network)
+    for network in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
+)
+
+
+def private_edge_peer(client):
+    """Check the actual socket peer on the private IPv4 deployment network."""
+    if not client:
+        return False
+    try:
+        address = ipaddress.ip_address(client[0])
+    except ValueError:
+        return False
+    return any(address in network for network in EDGE_PEER_NETWORKS)
 
 
 def client_network(headers):

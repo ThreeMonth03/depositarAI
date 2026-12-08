@@ -50,12 +50,23 @@ Route classes are `turn`, `overview`, `session`, `static`, `health` and
 `other`. An application may emit several events for a request. Each uses the
 final HTTP status and overall elapsed time.
 
-The BFF generates the ID and returns it in `X-Request-ID`. The API uses a
-forwarded ID only after authenticating the private API credential. Unhandled
-HTTP errors also record a diagnostic with `exception` (class name), `route`
-and `request_id`. The two services use a bounded queue of 256 records per
-process and count overflow and write failures in memory. A slow or
-unavailable log stream can leave gaps.
+The first managed HTTP proxy overwrites the client's `X-Request-ID` with a
+fresh 32-character lowercase hexadecimal ID and returns it on the response.
+An office request starts at the VM. The origin TLS frontend accepts its ID
+only from the enrolled mTLS client and expected network peer. The public edge
+accepts an ID from that frontend's fixed address on the dedicated bridge and
+generates its own for other callers. APISIX checks the pinned public edge
+peer and, in the native deployment, its mTLS identity. The native gateway
+authenticates APISIX by mTLS on its dedicated private ingress listener.
+
+The BFF accepts one well-formed ID after checking the socket peer on the
+private deployment network and authenticating the edge credential. The
+native private listener and direct requests without a verified edge origin
+receive BFF-generated IDs. The API accepts an ID after authenticating the
+private API credential. Unhandled HTTP errors also record a diagnostic with
+`exception` (class name), `route` and `request_id`. Each application uses a
+bounded queue of 256 records per process and counts overflow and write
+failures in memory. A slow or unavailable log stream can leave gaps.
 
 | Event | What the BFF or API observed |
 | --- | --- |
@@ -68,6 +79,7 @@ unavailable log stream can leave gaps.
 | `redis_health` | The BFF probed the Redis session store or reported it unavailable. |
 | `cancel` | The request task was cancelled or the client disconnected before completion. |
 | `request` | The application finished handling the request. |
+| `upstream_503` | The BFF received a private API 503 without an application correlation header. |
 
 For classified BFF events, an authenticated public source network may appear
 as `source`. This is the first 128 bits of an HMAC-SHA256, in hex. Its
@@ -77,8 +89,49 @@ The API can be joined by request ID. Log lines exclude source addresses, full
 paths, query strings, searches, cookies, tokens, authorization and model
 inputs or outputs.
 
+Each public proxy records JSON with `event`, `request_id`, `route`, HTTP
+`status`, and elapsed `duration_ms` as an integer. A connection that ends
+before an HTTP status is available may have a null status. An Anubis authorization
+record uses the status of the check and the elapsed time of the whole request.
+Where available, `source` contains a 128-bit HMAC-SHA256 pseudonym. Each proxy
+generates its own pseudonyms over IPv4 /24 or IPv6 /48 source prefixes with
+random keys that expire after 24 hours. A blank or absent source means that the
+layer did not record a pseudonym. Join layers by `request_id`. During a BFF
+rollback, the native gateway records an additional `upstream_request_id` when
+the BFF returns a different, valid ID. APISIX records that field when it
+receives a different ID from an older BFF through the legacy frontend.
+
+| Event | What the ingress observed |
+| --- | --- |
+| `request` | The proxy completed handling HTTP. |
+| `challenge` | Anubis presented a challenge or its authorization check passed. |
+| `challenge_failed` | Anubis declined authorization or APISIX required a pass. |
+| `challenge_passed` | Anubis accepted a proof and issued the pass cookie. |
+| `challenge_retry` | Anubis redirected the browser to retry after a missing verification cookie. |
+| `challenge_rejected` | Anubis returned a client error from the proof endpoint. |
+| `challenge_error` | Anubis returned a server error during challenge issuance, proof redemption or authorization. |
+| `rate_limit` | Ingress admission or an APISIX request-rate policy blocked a request. |
+| `quota` | An APISIX quota policy blocked a request. |
+| `deny` | The layer denied the HTTP request. |
+| `unavailable` | The layer observed a service or upstream failure. |
+| `upstream_503` | A backend listener returned 503 without its application correlation header. This includes a Uvicorn connection-limit rejection before ASGI. The native gateway also checks the BFF authorization subrequest, whose failure can appear to the browser as 502. |
+
+The public proxies suppress native Nginx request error logs. The public edge
+records Anubis decisions under the request ID it forwards to Anubis, including
+the authorization subrequest. Anubis v1.28.1 can include the raw source
+address, path and User-Agent in error-level request logs. Its managed
+container uses Docker's `none` logging driver. Use the public edge records
+for incident lookup. Connection failures before HTTP, including the VM
+socket budget and failed TLS handshakes, may have no HTTP request ID.
+See the [pinned Anubis request logger](https://github.com/TecharoHQ/anubis/blob/v1.28.1/internal/log.go).
+
 Restrict these logs to maintainers and designated incident responders with
 approved read access on the service hosts or log collector.
+
+The office VM edge, origin TLS frontend, public edge and APISIX each default
+to two 5 MB files with the `json-file` driver. The native web gateway uses
+three 5 MB files. Ingress requests and health probes share the rotation
+budget. Check the oldest retained entry on each hop for the actual window.
 
 Each BFF or API container uses Docker's `json-file` driver with
 `max-size=5m` and `max-file=3`, for a nominal limit of 15 MB (about 14.3 MiB)
@@ -112,16 +165,8 @@ destination, local log cache and incident extract.
 See the [Docker logging drivers](https://docs.docker.com/engine/logging/configure/)
 and [journald settings](https://www.freedesktop.org/software/systemd/man/latest/journald.conf.html).
 
-1. Get the approximate UTC time and `X-Request-ID` response header for the
-   affected request. The ID contains exactly 32 lowercase hex digits. Treat
-   it as a lookup value.
-2. Search the restricted BFF and API logs in that time range. For JSON
-   messages exported as newline-delimited JSON, filter on the exact value
-   with `jq -c --arg id "$request_id" 'select(.request_id == $id)'`.
-3. Compare the two services' events, routes, statuses and durations. A BFF
-   rejection before forwarding has only a BFF record. At the native entrance,
-   challenge and rate-limit rejections can occur before the BFF receives a
-   request. Use the relevant ingress records when those are available.
+Follow the [request ID lookup in the operations guide](docs/guide/operations.md#public-request-investigation)
+on the hosts that handled the affected request.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for public work items and
 [AGENTS.md](AGENTS.md) for agent scope and shared runtime ownership.

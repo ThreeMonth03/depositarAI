@@ -11,7 +11,11 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from search.http.abuse import correlation_headers
+from search.http.abuse import (
+    REQUEST_ID_HEADER,
+    correlation_headers,
+    mark_event,
+)
 from search.secrets import read_secret
 from search.serialization import canonical_json, strict_json
 from search.reranker.contract import validate_replay
@@ -327,6 +331,11 @@ class Upstream:
                             )
                         if response.status_code not in {200, 503}:
                             raise UpstreamError()
+                        if (
+                            response.status_code == 503
+                            and REQUEST_ID_HEADER not in response.headers
+                        ):
+                            mark_event("upstream_503")
                         raw = bytearray()
                         async for block in response.aiter_bytes():
                             raw.extend(block)

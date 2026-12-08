@@ -113,6 +113,12 @@ def render_fixture():
         ),
         ("    js_set $entry_invalid_headers entry.invalid;\n", ""),
         ("    js_set $entry_destination entry.destination;\n", ""),
+        ("js_import abuse from /etc/nginx/abuse.js;\n", ""),
+        ("js_shared_dict_zone zone=audit_keys:32k timeout=24h;\n", ""),
+        (
+            "js_set $audit_source abuse.source;\n",
+            'map $request_id $audit_source { default ""; }\n',
+        ),
         ('try_files "" $entry_destination;', 'try_files "" $entry_route;'),
         ("        if ($entry_invalid_headers = 1) { return 400; }\n", ""),
         ("    resolver 127.0.0.11 valid=10s ipv6=off;\n", ""),

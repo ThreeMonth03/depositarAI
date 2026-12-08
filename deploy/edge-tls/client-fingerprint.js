@@ -1,4 +1,4 @@
-import crypto from "crypto";
+import certCrypto from "crypto";
 
 function sha256(request) {
     const escaped = request.variables.ssl_client_escaped_cert;
@@ -7,7 +7,7 @@ function sha256(request) {
     }
     const pem = decodeURIComponent(escaped);
     const base64 = pem.replace(/-----(BEGIN|END) CERTIFICATE-----|\s/g, "");
-    return crypto.createHash("sha256").update(Buffer.from(base64, "base64")).digest("hex");
+    return certCrypto.createHash("sha256").update(Buffer.from(base64, "base64")).digest("hex");
 }
 
 export default { sha256 };

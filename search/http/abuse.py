@@ -29,6 +29,7 @@ _EVENTS = frozenset(
         "degraded",
         "redis_health",
         "cancel",
+        "upstream_503",
     }
 )
 _LOGGER = logging.getLogger("depositar.abuse")
@@ -174,7 +175,7 @@ _current = ContextVar("abuse_request", default=None)
 
 
 def adopt_authenticated_id(scope) -> None:
-    """Reuse a validated ID after private API authentication."""
+    """Reuse a validated ID after authenticating the forwarding hop."""
     incoming = _forwarded_id(scope["headers"])
     if incoming is not None:
         _current.get().id = incoming

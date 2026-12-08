@@ -1,13 +1,58 @@
 load_module /usr/lib/nginx/modules/ngx_http_js_module.so;
 worker_processes 1;
 pid /tmp/nginx.pid;
-error_log /dev/stderr crit;
+error_log /dev/null crit;
 events { worker_connections 256; }
 http {
     js_import entry from /etc/nginx/antibot-request.js;
     js_set $entry_invalid_headers entry.invalid;
     js_set $entry_destination entry.destination;
-    access_log off;
+@@ABUSE@@
+    geo $realip_remote_addr $entry_audit_peer {
+        default 0;
+@@AUDIT_PEER@@
+    }
+    map "$entry_audit_peer:$http_x_request_id" $audit_id {
+        default $request_id;
+        "~^1:([0-9a-f]{32})$" $1;
+    }
+    map $uri $entry_anubis_endpoint {
+        default 0;
+        ~^/\.within\.website/x/cmd/anubis/api/pass-challenge$ 2;
+    }
+    # Only the Anubis proxy locations set this marker.
+    # Both proof redirects are 302. The successful one issues the signed pass;
+    # the retry clears it. Keep only the resulting event in the log.
+    map "$entry_anubis_call:$status:$upstream_http_set_cookie" $entry_proof_pass {
+        default 0;
+        "~^2:302:techaro\.lol-anubis-auth(?:-[0-9a-f]{8})?=[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+;" 1;
+    }
+    map "$entry_anubis_call:$status:$entry_proof_pass:$upstream_status:$upstream_http_x_anubis_action" $audit_event {
+        ~^2:302:1: challenge_passed;
+        ~^2:302:0: challenge_retry;
+        ~^[12]:5 challenge_error;
+        ~^[12]:429: rate_limit;
+        ~^2:4 challenge_rejected;
+        ~^1:403:0:403:(?:CHALLENGE)?$ challenge;
+        ~^1:4 deny;
+        ~^[12]: challenge;
+        ~^0?:429:0::$ rate_limit;
+        ~^0?:429: request;
+        ~^0?:4 deny;
+        ~^0?:5 unavailable;
+        default request;
+    }
+    map $entry_challenge_status $audit_check_event {
+        ~^2[0-9][0-9]$ challenge;
+        ~^4[0-9][0-9]$ challenge_failed;
+        ~^5[0-9][0-9]$ challenge_error;
+        default '';
+    }
+    log_format abuse_check escape=json
+        '{"event":"$audit_check_event","request_id":"$audit_id","route":"$audit_route",'
+        '"source":"$audit_source","status":$entry_challenge_status,"duration_ms":$audit_duration_ms}';
+    access_log /dev/stdout abuse;
+    access_log /dev/stdout abuse_check if=$audit_check_event;
     server_tokens off;
     client_max_body_size 4k;
     client_header_buffer_size 1k;
@@ -103,6 +148,7 @@ http {
     server {
         listen 8080;
         server_name @@HOST@@;
+        set $entry_anubis_call 0;
         set $entry_retry_after '';
         set $entry_open '@@MODE_OPEN@@';
         if ($http_host != '@@AUTHORITY@@') {
@@ -122,8 +168,10 @@ http {
         add_header X-Content-Type-Options nosniff always;
         add_header Referrer-Policy no-referrer always;
         add_header X-Frame-Options DENY always;
+        add_header X-Request-ID $audit_id always;
         include /etc/nginx/antibot-errors.conf;
         proxy_hide_header Cache-Control;
+        proxy_hide_header X-Request-ID;
 
         # Runtime DNS avoids a dependency cycle: this entry can start first.
         set $gateway http://public-entry:9080;
@@ -153,6 +201,7 @@ http {
         proxy_set_header User-Agent $http_user_agent;
         proxy_set_header X-Search-Turn $http_x_search_turn;
         proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Request-ID $audit_id;
         proxy_set_header X-Forwarded-Proto https;
         proxy_set_header X-Forwarded-Host '@@AUTHORITY@@';
         proxy_set_header X-Forwarded-Port '@@PORT@@';
@@ -196,14 +245,19 @@ http {
         }
         location @verify {
             # The target is fixed. User query parameters never choose a redirect.
+            set $entry_anubis_call 1;
             proxy_pass $antibot/?redir=/;
         }
-        location @anubis { proxy_pass $antibot$uri$is_args$args; }
+        location @anubis {
+            set $entry_anubis_call $entry_anubis_endpoint;
+            proxy_pass $antibot$uri$is_args$args;
+        }
         location @method_not_allowed { return 405; }
         location @search {
             error_page 401 403 = @challenge_required;
             include /etc/nginx/antibot-errors.conf;
             auth_request /_antibot_check;
+            auth_request_set $entry_challenge_status $upstream_status;
             auth_request_set $depositar_challenge $depositar_challenge_pass;
             proxy_pass $gateway;
         }
@@ -214,6 +268,7 @@ http {
             include /etc/nginx/antibot-errors.conf;
             auth_request /_antibot_check;
             error_page 401 403 = @access_without_challenge;
+            auth_request_set $entry_challenge_status $upstream_status;
             auth_request_set $depositar_challenge $depositar_challenge_pass;
             proxy_pass $gateway;
         }

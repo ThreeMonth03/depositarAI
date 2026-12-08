@@ -105,8 +105,10 @@ PROBE = (
     "code,headers,body=request('GET','/verify?redir=https://untrusted."
     "invalid/',headers={'Accept-Language':'zh-TW,zh;q=0.9,en;q=0.8',"
     "'X-Unused-Fixture':'fixture','Authorization':'Bearer fixture-session',"
-    "'X-Real-IP':'192.0.2.1'})\n"
+    "'X-Real-IP':'192.0.2.1','X-Request-ID':'5'*32})\n"
     "assert headers.get('x-fixture-anubis-headers')=='checked'\n"
+    "assert headers['x-fixture-anubis-request-id']==headers['x-request-id']\n"
+    "assert headers['x-request-id']!='5'*32\n"
     "assert code==403 and '<html' in body.lower(),(code,body[:200])\n"
     'assets=re.findall(r\'(?:href|src)="(/\\.within\\.website/[^"]+)"\',body)\n'
     "assert any('/main.mjs' in asset for asset in assets),assets\n"

@@ -15,6 +15,7 @@ PORT = 8443
 DIRECTORY = "/run/edge-tls"
 MATERIAL = ("server.crt", "server.key", "vm-ca.crt")
 FINGERPRINT_SCRIPT = "client-fingerprint.js"
+ABUSE_SCRIPT = "abuse.js"
 FILES = ("nginx.conf", FINGERPRINT_SCRIPT, *MATERIAL)
 ENTRYPOINT = "/usr/sbin/nginx"
 ARGS = ("-c", DIRECTORY + "/nginx.conf", "-g", "daemon off;")
@@ -99,8 +100,11 @@ def _render(
     host, authority, port = public_authority(public_origin)
     fragments = {
         name: (ASSETS / f"{name.lower()}.conf").read_text().rstrip()
-        for name in ("COMMON", "HTTP", "PROXY")
+        for name in ("COMMON", "HTTP", "PROXY", "ABUSE")
     }
+    fragments["HTTP"] = fragments["HTTP"].replace(
+        "@ABUSE@", fragments.pop("ABUSE")
+    )
     fields = {
         **variables,
         **fragments,
@@ -109,10 +113,27 @@ def _render(
         "PUBLIC_PORT": str(port),
         "CLIENT_ADDRESS": client_address,
         "HSTS": "max-age=86400" if hsts else "",
+        "ABUSE_SCRIPT": (
+            f"{DIRECTORY}/{FINGERPRINT_SCRIPT}"
+            if template == "origin"
+            else f"/etc/nginx/{ABUSE_SCRIPT}"
+        ),
     }
     source = (ASSETS / f"{template}.conf.template").read_text()
     source = re.sub(r"@([A-Z_]+)@", lambda m: fields[m[1]], source)
     return re.sub(r"@([A-Z_]+)@", lambda m: fields[m[1]], source).encode()
+
+
+def origin_script():
+    """Seal both handlers in the original, rollback-compatible asset set."""
+    abuse = (ASSETS / ABUSE_SCRIPT).read_text(encoding="utf-8")
+    fingerprint = (ASSETS / FINGERPRINT_SCRIPT).read_text(encoding="utf-8")
+    return (
+        abuse.removesuffix("export default { source };\n")
+        + fingerprint.replace(
+            "export default { sha256 };", "export default { sha256, source };"
+        )
+    ).encode()
 
 
 def render_origin(
@@ -131,7 +152,7 @@ def render_origin(
     return _render(
         "origin",
         public_origin,
-        "$http_x_real_ip",
+        "$remote_addr",
         VM_SOURCE=ipv4(vm_address) + "/32",
         APPROVED_FINGERPRINTS="\n        ".join(
             f'"{value}" 1;' for value in fingerprints

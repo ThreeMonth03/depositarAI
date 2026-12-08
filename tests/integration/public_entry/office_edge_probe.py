@@ -2,6 +2,7 @@
 
 from http.client import HTTPSConnection
 import json
+import re
 import socket
 import ssl
 import sys
@@ -58,6 +59,7 @@ def assert_local_error(response, status, error, *, hsts, challenge=False):
         "strict-transport-security",
         "cache-control",
         "retry-after",
+        "x-request-id",
     }
     assert {name.lower() for name in headers} <= allowed
     assert json.load(response) == {"error": error}
@@ -98,11 +100,16 @@ def check_origin(address, port, name, authority, expected, client):
     if client == "client":
         context.load_cert_chain("/client.crt", "/client.key")
     connection = TLSConnection(address, int(port), name=name, context=context)
+    supplied = "1234567890abcdef" * 2
     try:
         connection.request(
             "GET",
             "/healthz",
-            headers={"Host": authority, "X-Real-IP": "203.0.113.14"},
+            headers={
+                "Host": authority,
+                "X-Real-IP": "203.0.113.14",
+                "X-Request-ID": supplied,
+            },
         )
         with connection.getresponse() as response:
             if expected == "tls-denied":
@@ -113,6 +120,9 @@ def check_origin(address, port, name, authority, expected, client):
                 )
             else:
                 assert response.status == int(expected), response.status
+                request_id = response.headers["X-Request-ID"]
+                assert re.fullmatch(r"[0-9a-f]{32}", request_id)
+                assert (request_id == supplied) == (expected == "200")
                 response.read()
     except ssl.SSLError as error:
         assert expected == "tls-denied", error

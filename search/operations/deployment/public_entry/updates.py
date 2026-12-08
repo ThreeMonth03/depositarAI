@@ -180,10 +180,12 @@ def _base(root):
             "depositar_identity.lua",
             "depositar-quota-response.lua",
             "depositar-quota-refund.lua",
+            "depositar-abuse.lua",
             "antibot-nginx.conf",
             "antibot-errors.conf",
             "antibot-request.js",
             "antibot-policy.yaml",
+            "abuse.js",
         },
         "preparation_changed",
     )

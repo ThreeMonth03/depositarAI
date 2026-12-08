@@ -131,9 +131,7 @@ def prepare(
     files["nginx.conf"] = tls.render_origin(
         entry.public_origin, source, fingerprints, str(network[3]), 8080
     )
-    files[tls.FINGERPRINT_SCRIPT] = (
-        tls.ASSETS / tls.FINGERPRINT_SCRIPT
-    ).read_bytes()
+    files[tls.FINGERPRINT_SCRIPT] = tls.origin_script()
     plan = {
         "schema_version": 2,
         "image": NGINX_BASE,
