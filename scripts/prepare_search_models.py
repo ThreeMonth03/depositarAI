@@ -1,25 +1,33 @@
-"""Copy only the two API-pinned Ollama models; never modify a source or
-service.
+"""Fetch pinned Ollama blobs, or copy and verify the two API models.
 
-A new destination is required. Failed/partial copies remain for inspection and
-are never accepted by verify. Model hashes, not a mutable model tag, bind
-bytes.
+Fetch uses checked-in manifests and can resume in a private staging directory.
+Copy requires a new destination and records the verified model inventory.
 """
 
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import Future
+from contextlib import contextmanager, suppress
+import fcntl
 import hashlib
+import http.client
 import io
 import json
 import os
 from pathlib import Path
 import re
+import secrets
+import socket
 import stat
 import sys
+from threading import Thread, Timer
+import time
+from urllib.parse import urljoin, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from search.catalog import embedding  # noqa: E402
 from search.model_policy import (  # noqa: E402
     SCOPE_MODEL,
     SCOPE_MODEL_DIGEST,
@@ -28,10 +36,27 @@ from search.model_policy import (  # noqa: E402
 )
 from search.serialization import strict_json  # noqa: E402
 from search.operations.shared import private_io  # noqa: E402
+from search.operations.shared.bounded_http import (  # noqa: E402
+    AbortableConnection,
+)
 from scripts import search_model_source  # noqa: E402
 
 PINS = {SCOPE_MODEL: SCOPE_MODEL_DIGEST, PLANNER_MODEL: PLANNER_MODEL_DIGEST}
 RECEIPT = "verified-models.json"
+PINNED_MANIFESTS = ROOT / "deploy/models/ollama"
+REGISTRY = "registry.ollama.ai"
+BLOB_HOSTS = {
+    REGISTRY,
+    "dd20bb891979d25aebc8bec07b2b3bbc.r2.cloudflarestorage.com",
+}
+REDIRECTS = {301, 302, 303, 307, 308}
+SOCKET_TIMEOUT = 30
+BLOB_TIMEOUT = 2 * 60 * 60
+FETCH_ATTEMPTS = 3
+
+
+class BlobTransportError(OSError):
+    """A retryable failure opening or reading a registry response."""
 
 
 def directory(path):
@@ -92,32 +117,301 @@ def verified_bytes(path, expected, *, max_bytes=128 * 1024):
     return output.getvalue()
 
 
+def _model_path(model):
+    return model.replace(":", "/")
+
+
+def _manifest_path(model):
+    return f"manifests/{REGISTRY}/library/{_model_path(model)}"
+
+
+def _blob_records(raw):
+    value = strict_json(raw)
+    for descriptor in [value["config"], *value["layers"]]:
+        digest, count = descriptor["digest"], descriptor["size"]
+        if (
+            not re.fullmatch(r"sha256:[0-9a-f]{64}", digest)
+            or type(count) is not int
+            or not 0 < count <= 32 * 1024**3
+        ):
+            raise ValueError("invalid artifact descriptor")
+        yield (
+            "blobs/" + digest.replace(":", "-"),
+            {
+                "sha256": digest.removeprefix("sha256:"),
+                "bytes": count,
+            },
+        )
+
+
+def _add_blob(files, name, record):
+    if files.setdefault(name, record) != record:
+        raise ValueError("conflicting blob descriptor")
+
+
 def plan(source):
     source = directory(source)
     files = {}
     for model, expected in PINS.items():
-        relative = Path(
-            "manifests/registry.ollama.ai/library"
-        ) / model.replace(":", "/")
-        path = source / relative
-        raw = verified_bytes(path, expected)
-        size = len(raw)
-        value = strict_json(raw)
-        files[str(relative)] = {"sha256": expected, "bytes": size}
-        for descriptor in [value["config"], *value["layers"]]:
-            digest, count = descriptor["digest"], descriptor["size"]
-            if (
-                not re.fullmatch(r"sha256:[0-9a-f]{64}", digest)
-                or type(count) is not int
-                or not 0 < count <= 32 * 1024**3
-            ):
-                raise ValueError("invalid artifact descriptor")
-            name = "blobs/" + digest.replace(":", "-")
-            record = {"sha256": digest.removeprefix("sha256:"), "bytes": count}
-            if name in files and files[name] != record:
-                raise ValueError("conflicting blob descriptor")
-            files[name] = record
+        relative = _manifest_path(model)
+        raw = verified_bytes(source / relative, expected)
+        files[relative] = {"sha256": expected, "bytes": len(raw)}
+        for name, record in _blob_records(raw):
+            _add_blob(files, name, record)
     return files
+
+
+def _remaining(deadline):
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise TimeoutError("registry download deadline expired")
+    return remaining
+
+
+def _registry_addresses(host, port, deadline):
+    _remaining(deadline)
+    result = Future()
+
+    def resolve():
+        try:
+            result.set_result(
+                socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+            )
+        except Exception as error:
+            result.set_exception(error)
+
+    # A stalled system resolver must not hold the caller past the deadline.
+    Thread(target=resolve, daemon=True).start()
+    return result.result(timeout=_remaining(deadline))
+
+
+class _RegistryConnection(AbortableConnection, http.client.HTTPSConnection):
+    def __init__(self, host, deadline):
+        super().__init__(host)
+        self.deadline = deadline
+        self._init_abortable()
+
+    def _connect_tcp(self):
+        addresses = _registry_addresses(self.host, self.port, self.deadline)
+        error = OSError("registry has no usable address")
+        for family, kind, protocol, _, address in addresses:
+            timeout = min(SOCKET_TIMEOUT, _remaining(self.deadline))
+            channel = socket.socket(family, kind, protocol)
+            try:
+                channel.settimeout(timeout)
+                self._publish_channel(channel)
+                channel.connect(address)
+                return channel
+            except OSError as failure:
+                channel.close()
+                error = failure
+        raise error
+
+    def connect(self):
+        with self._connect_tcp() as raw:
+            channel = self._context.wrap_socket(
+                raw, server_hostname=self.host, do_handshake_on_connect=False
+            )
+            self._publish_channel(channel)
+            channel.settimeout(min(SOCKET_TIMEOUT, _remaining(self.deadline)))
+            channel.do_handshake()
+
+
+def _open_registry_response(connection, target, deadline):
+    try:
+        connection.connect()
+        channel = connection.sock
+        channel.settimeout(min(SOCKET_TIMEOUT, _remaining(deadline)))
+        connection.request(
+            "GET", target, headers={"Accept-Encoding": "identity"}
+        )
+        channel.settimeout(min(SOCKET_TIMEOUT, _remaining(deadline)))
+        # getresponse() can clear connection.sock on a Connection: close.
+        return connection.getresponse(), channel
+    except (OSError, http.client.HTTPException):
+        _remaining(deadline)
+        raise BlobTransportError("registry connection failed") from None
+
+
+@contextmanager
+def _registry_response(host, target, deadline):
+    connection = _RegistryConnection(host, deadline)
+    # Header and chunk framing reads may loop internally on a slow drip.
+    watchdog = Timer(_remaining(deadline), connection.abort)
+    watchdog.daemon = True
+    watchdog.start()
+    try:
+        response, channel = _open_registry_response(
+            connection, target, deadline
+        )
+        with response:
+            _remaining(deadline)
+            yield response, channel
+    finally:
+        watchdog.cancel()
+        watchdog.join()
+        connection.finish()
+
+
+@contextmanager
+def _registry_blob(model, digest, deadline):
+    name, _, _ = model.partition(":")
+    url = f"https://{REGISTRY}/v2/library/{name}/blobs/sha256:{digest}"
+    for _ in range(4):
+        parts = urlsplit(url)
+        if parts.scheme != "https" or parts.netloc not in BLOB_HOSTS:
+            raise ValueError(
+                "registry redirect is outside the HTTPS allowlist"
+            )
+        target = parts.path + (f"?{parts.query}" if parts.query else "")
+        with _registry_response(parts.netloc, target, deadline) as (
+            response,
+            channel,
+        ):
+            if response.status == 200:
+                yield response, channel
+                return
+            if response.status in {408, 429} or 500 <= response.status <= 599:
+                raise BlobTransportError(f"registry HTTP {response.status}")
+            location = response.getheader("Location")
+            if response.status not in REDIRECTS or not location:
+                raise ValueError(f"registry HTTP {response.status}")
+            url = urljoin(url, location)
+    raise ValueError("too many registry redirects")
+
+
+def _read_registry_block(response, channel, size, deadline):
+    try:
+        channel.settimeout(min(SOCKET_TIMEOUT, _remaining(deadline)))
+        return response.read1(size)
+    except (OSError, http.client.HTTPException):
+        _remaining(deadline)
+        raise BlobTransportError("registry read failed") from None
+
+
+def _stream_blob(open_blob, model, item, output, deadline):
+    expected = item["bytes"]
+    digest = hashlib.sha256()
+    count = 0
+    _remaining(deadline)
+    with open_blob(model, item["sha256"], deadline) as (response, channel):
+        while not response.isclosed():
+            block = _read_registry_block(
+                response,
+                channel,
+                min(1024 * 1024, expected - count + 1),
+                deadline,
+            )
+            if not block:
+                break
+            count += len(block)
+            if count > expected:
+                raise ValueError("registry blob size mismatch")
+            digest.update(block)
+            output.write(block)
+    _remaining(deadline)
+    if count != expected:
+        raise ValueError("registry blob size mismatch")
+    if digest.hexdigest() != item["sha256"]:
+        raise ValueError("registry blob digest mismatch")
+
+
+def _publish_stage_file(parent, leaf, descriptor):
+    # Link the verified inode even if the temporary name has been replaced.
+    # linkat follows this kernel-owned FD path and fails if leaf exists.
+    try:
+        os.link(
+            f"/proc/self/fd/{descriptor}",
+            leaf,
+            dst_dir_fd=parent,
+            follow_symlinks=True,
+        )
+    except FileExistsError:
+        raise FileExistsError(
+            "staging destination appeared during fetch"
+        ) from None
+    if not os.path.samestat(
+        os.fstat(descriptor), os.lstat(leaf, dir_fd=parent)
+    ):
+        raise ValueError("staging destination changed during fetch")
+
+
+def _stage_file(root, relative, item, write, *, deadline=None):
+    parent, leaf = root.relative_parent(relative, private=True, create=True)
+    try:
+        checked_file(root.root / relative, item["sha256"], item["bytes"])
+    except FileNotFoundError:
+        pass
+    else:
+        print("reused", relative, item["bytes"], flush=True)
+        return
+    temporary = ".fetch-" + secrets.token_hex(16)
+    descriptor = os.open(
+        temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o400, dir_fd=parent
+    )
+    try:
+        with os.fdopen(descriptor, "wb") as output:
+            write(output)
+            output.flush()
+            os.fsync(output.fileno())
+            root.verify()
+            if deadline is not None:
+                _remaining(deadline)
+            _publish_stage_file(parent, leaf, output.fileno())
+    finally:
+        with suppress(FileNotFoundError):
+            os.unlink(temporary, dir_fd=parent)
+    os.fsync(parent)
+    print("fetched", relative, item["bytes"], flush=True)
+
+
+def _fetch_blob(root, relative, model, item, open_blob):
+    deadline = time.monotonic() + BLOB_TIMEOUT
+    for attempt in range(1, FETCH_ATTEMPTS + 1):
+        try:
+            _stage_file(
+                root,
+                relative,
+                item,
+                lambda output: _stream_blob(
+                    open_blob, model, item, output, deadline
+                ),
+                deadline=deadline,
+            )
+            return
+        except BlobTransportError:
+            if attempt == FETCH_ATTEMPTS:
+                raise
+            time.sleep(min(attempt, _remaining(deadline)))
+
+
+def fetch(destination, *, model_set="api", open_blob=_registry_blob):
+    """Stage a model set from verified manifests and blobs."""
+    pins = {
+        "api": PINS,
+        "embedding": {embedding.MODEL: embedding.MODEL_DIGEST},
+    }[model_set]
+    manifests, blobs, blob_models = {}, {}, {}
+    for model, expected in pins.items():
+        path = PINNED_MANIFESTS / (_model_path(model) + ".json")
+        raw = verified_bytes(path, expected)
+        manifests[_manifest_path(model)] = (
+            raw,
+            {"sha256": expected, "bytes": len(raw)},
+        )
+        for name, record in _blob_records(raw):
+            _add_blob(blobs, name, record)
+            blob_models.setdefault(name, model)
+    with search_model_source.open_private_root(destination) as root:
+        fcntl.flock(root.fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        for name, record in blobs.items():
+            _fetch_blob(root, name, blob_models[name], record, open_blob)
+        for name, (raw, record) in manifests.items():
+            _stage_file(root, name, record, lambda output: output.write(raw))
+    manifest_records = {
+        name: record for name, (_, record) in manifests.items()
+    }
+    return {"models": pins, "files": blobs | manifest_records}
 
 
 def _verify_inventory(root, expected):
@@ -262,14 +556,26 @@ def prepare(source, destination):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("copy", "verify"))
+    parser.add_argument("action", choices=("fetch", "copy", "verify"))
     parser.add_argument("--source", type=Path)
     parser.add_argument("--destination", required=True, type=Path)
+    parser.add_argument("--model-set", choices=("api", "embedding"))
     args = parser.parse_args()
+    if args.model_set is not None and args.action != "fetch":
+        parser.error("--model-set is only for fetch")
     if args.action == "copy":
         if args.source is None:
             parser.error("copy requires --source")
         receipt = prepare(args.source, args.destination)
+    elif args.action == "fetch":
+        if args.source is not None:
+            parser.error("fetch uses the checked-in manifests")
+        try:
+            receipt = fetch(
+                args.destination, model_set=args.model_set or "api"
+            )
+        except (OSError, ValueError) as error:
+            parser.exit(1, f"fetch failed: {error}\n")
     else:
         receipt = verify(args.destination)
     print(
