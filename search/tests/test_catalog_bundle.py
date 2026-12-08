@@ -230,6 +230,20 @@ class CatalogBundleTests(unittest.TestCase):
             path, expected_manifest_sha256=result["manifest_sha256"]
         )
         self.assertEqual((), bundle.documents[0]["resource_context"])
+        self.assertEqual(
+            {
+                "publisher": {"Research Lab"},
+                "data_type": {"CSV"},
+                "language": {"en", "zh_TW"},
+            },
+            bundle.condition_values,
+        )
+        projected = index_filters.metadata(
+            bundle.condition_metadata[UUID_1], bundle.bundle_id
+        )
+        self.assertEqual(["Research Lab"], projected["publisher"])
+        self.assertEqual(["CSV"], projected["data_type"])
+        self.assertEqual(["en", "zh_TW"], projected["language"])
 
     def test_csv_columns_preserve_condition_metadata(
         self,
@@ -499,6 +513,42 @@ class CatalogBundleTests(unittest.TestCase):
         )
         with self.assertRaisesRegex(BundleError, "manifest digest mismatch"):
             catalog_languages(path, "0" * 64)
+
+    def test_catalog_projection_uses_only_clean_facet_labels(self):
+        hidden = "monitor@example.test"
+        dirty = [
+            hidden,
+            "HTTPS://example.test/metadata",
+            "www.example.test",
+            "not\u200ba label",
+            "line&#x09;break",
+            "過" * 513,
+        ]
+        package = _dataset()
+        package["organization"]["title"] = "Research Lab " + hidden
+        package["language"] = [" ＥＮ ", *dirty]
+        package["data_type"] = ["影像", *dirty]
+        other = _dataset(UUID_2, "dataset-two")
+        source = self.write_jsonl([package, other])
+        built = builder.build_bundle(source, self.output)
+        path = Path(built["bundle_path"])
+        digest = hashlib.sha256(
+            (path / "bundle-manifest.json").read_bytes()
+        ).hexdigest()
+        bundle = CatalogBundle.load(path, expected_manifest_sha256=digest)
+        document = bundle.documents[0]
+        self.assertIn("[email removed]", document["organization_title"])
+        self.assertNotIn(hidden, document["content"])
+        first = project(bundle.condition_metadata[UUID_1])
+        self.assertEqual([], first["publisher"])
+        self.assertEqual(["EN"], first["language"])
+        self.assertEqual(["影像"], first["data_type"])
+        for field in ("publisher", "language", "data_type"):
+            second = project(bundle.condition_metadata[UUID_2])
+            self.assertEqual(
+                set(first[field]) | set(second[field]),
+                bundle.condition_values[field],
+            )
 
     def test_format_evidence_keeps_each_source_and_reaches_projection(self):
         package = _dataset()

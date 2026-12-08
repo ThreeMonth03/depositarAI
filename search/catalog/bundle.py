@@ -5,8 +5,10 @@ from __future__ import annotations
 import calendar
 from dataclasses import dataclass
 from datetime import date
+from functools import cached_property
 import gzip
 import hashlib
+import html
 import os
 from pathlib import Path
 import re
@@ -31,12 +33,14 @@ from . import formats as format_contract
 from . import resources as resource_contract
 from .policy import (
     BUNDLE_BUILDER_NAME,
+    CATALOG_FIELDS,
     CATALOG_LABEL,
     CATALOG_SEARCH_ROLE,
     CATALOG_VIRTUAL_HOST,
     MAX_DOCUMENTS,
     SHA256_RE,
     _BIDI_CONTROLS,
+    catalog_label,
 )
 
 MANIFEST_NAME = "bundle-manifest.json"
@@ -556,10 +560,12 @@ def _safe_text(value: Any, field: str, maximum: int) -> str:
     return value
 
 
-def _safe_string_list(value: Any, *, maximum_items: int = 256) -> List[str]:
+def _safe_string_list(
+    value: Any, *, maximum_items: int = 256, maximum_chars: int = 1024
+) -> List[str]:
     if not isinstance(value, list) or len(value) > maximum_items:
         raise BundleError("catalog document array field is invalid")
-    result = [_safe_text(item, "array", 1024) for item in value]
+    result = [_safe_text(item, "array", maximum_chars) for item in value]
     if len(result) != len(set(result)):
         raise BundleError("catalog document array contains duplicates")
     return result
@@ -961,7 +967,9 @@ def _bound_row(
     corpus_line: bytes,
     document_line: bytes,
     context_line: bytes,
-) -> Tuple[Dict[str, Any], List[Dict[str, Any]], Mapping[str, Any]]:
+) -> Tuple[
+    Dict[str, Any], List[Dict[str, Any]], Mapping[str, Any], Mapping[str, Any]
+]:
     source, corpus, document, context_row = _parse_row(
         source_line, corpus_line, document_line, context_line
     )
@@ -975,7 +983,7 @@ def _bound_row(
         entry["index_text"] not in document["content"] for entry in enrichment
     ):
         raise BundleError("catalog indexed content omits resource enrichment")
-    return document, contexts, corpus
+    return document, contexts, corpus, source
 
 
 def _frozen_document(
@@ -1179,8 +1187,48 @@ def title_coverage(title: Any, modified: Any) -> Optional[Mapping[str, str]]:
     return MappingProxyType({"start": start, "end": end})
 
 
+def _source_condition_labels(values):
+    if not isinstance(values, (list, tuple)):
+        return set()
+    clean = set()
+    for raw in values:
+        if not isinstance(raw, str):
+            continue
+        text = unicodedata.normalize("NFKC", html.unescape(raw)).strip(" ")
+        # Reject controls even when the corpus's prose cleanup removed them.
+        label = " ".join(part for part in text.split(" ") if part)
+        if catalog_label(label):
+            clean.add(label)
+    return clean
+
+
+def _condition_labels(corpus, source, field):
+    values = _safe_string_list(
+        corpus[field],
+        maximum_items=_CATALOG_ARRAY_LIMITS[field],
+        maximum_chars=_CATALOG_STRING_LIMITS["list_item"],
+    )
+    if not all(values):
+        raise BundleError("empty catalog condition label")
+    clean = _source_condition_labels(source.get(field))
+    return tuple(value for value in values if value in clean)
+
+
+def _condition_publisher(source, publisher):
+    organization = source.get("organization")
+    title = (
+        organization.get("title") if isinstance(organization, dict) else None
+    )
+    return (
+        (publisher,) if publisher in _source_condition_labels((title,)) else ()
+    )
+
+
 def _condition_entry(
-    corpus: Mapping[str, Any], contexts: List[Dict[str, Any]]
+    corpus: Mapping[str, Any],
+    contexts: List[Dict[str, Any]],
+    publisher: str,
+    source: Mapping[str, Any],
 ) -> Mapping[str, Any]:
     if not isinstance(corpus.get("temporal"), dict) or not isinstance(
         corpus.get("bbox"), dict
@@ -1191,6 +1239,9 @@ def _condition_entry(
             "temporal": MappingProxyType(dict(corpus["temporal"])),
             "bbox": MappingProxyType(dict(corpus["bbox"])),
             "resource_formats": tuple(corpus["resource_formats"]),
+            "publisher": _condition_publisher(source, publisher),
+            "data_type": _condition_labels(corpus, source, "data_type"),
+            "language": _condition_labels(corpus, source, "language"),
             # Validates each resource as a mapping before names are read.
             "resource_evidence": _resource_evidence(corpus, contexts),
             "file_years": file_years(
@@ -1223,7 +1274,7 @@ def _load_documents(
         artifact_lines[DOCUMENTS_NAME],
         artifact_lines[RESOURCE_CONTEXT_NAME],
     ):
-        document, contexts, corpus = _bound_row(*row_lines)
+        document, contexts, corpus, source = _bound_row(*row_lines)
         url = document["url"]
         dataset_id = document["dataset_id"]
         if url in by_url or dataset_id in dataset_ids:
@@ -1231,7 +1282,9 @@ def _load_documents(
         frozen = _frozen_document(document, contexts, manifest["bundle_id"])
         documents.append(frozen)
         by_url[url] = frozen
-        condition_metadata[dataset_id] = _condition_entry(corpus, contexts)
+        condition_metadata[dataset_id] = _condition_entry(
+            corpus, contexts, document["organization_title"], source
+        )
         dataset_ids.add(dataset_id)
         summed_resource_count += document["resource_count"]
         dataset_id_digest.update(dataset_id.encode("ascii") + b"\n")
@@ -1250,6 +1303,20 @@ class CatalogBundle:
     documents: Tuple[Mapping[str, Any], ...]
     by_url: Mapping[str, Mapping[str, Any]]
     condition_metadata: Mapping[str, Mapping[str, Any]]
+
+    @cached_property
+    def condition_values(self) -> Mapping[str, frozenset[str]]:
+        """Exact labels drawn from the same verified records as projection."""
+        return MappingProxyType(
+            {
+                field: frozenset(
+                    value
+                    for row in self.condition_metadata.values()
+                    for value in row.get(field, ())
+                )
+                for field in CATALOG_FIELDS
+            }
+        )
 
     @property
     def expected_inventory_entries(self) -> Tuple[Tuple[str, str, str], ...]:

@@ -9,9 +9,12 @@ uses these instead. The other helpers stay there until that recipe next
 changes.
 """
 
+from search.catalog.policy import CATALOG_FIELDS
 from search.planning.predicates import (
     _bbox_filters,
     _bbox_state,
+    _catalog_filters,
+    _catalog_state,
     _comparison,
     _extension_terms,
     _format_terms,
@@ -118,6 +121,11 @@ def compile_filters(conditions):
         parts.append(_group_filters(_format_terms, *query["formats"]))
     if "extensions" in query:
         parts.append(_group_filters(_extension_terms, *query["extensions"]))
+    parts.extend(
+        _catalog_filters(field, *query[field][1:])
+        for field in CATALOG_FIELDS
+        if field in query
+    )
     matches = [node for match, _ in parts for node in match]
     exclusions = [node for _, outside in parts for node in outside]
     c, logic = _comparison, _logic
@@ -147,6 +155,11 @@ def classify_parts(meta, conditions):
         parts["extensions"] = _group_state(
             lambda value: extension_state(meta, value), *query["extensions"]
         )
+    parts.update(
+        (field, _catalog_state(meta.get(field, ()), *query[field][1:]))
+        for field in CATALOG_FIELDS
+        if field in query
+    )
     return parts
 
 

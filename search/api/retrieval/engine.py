@@ -3,19 +3,27 @@
 from search.catalog.query import normalize_query
 
 import asyncio
-from collections import OrderedDict
+from collections import Counter, OrderedDict
+from concurrent.futures import Future
 from contextlib import nullcontext
 import contextvars
 from datetime import date
 import hashlib
+from itertools import zip_longest
+import json
 from pathlib import Path
 import re
+from threading import Thread
 import time
 import unicodedata
 
 from .results import RANKING, ValidatedSearch
 
-from search.planning.predicates import combine, validate_conditions
+from search.catalog.policy import CATALOG_FIELDS, MAX_FACET_OPTIONS
+from search.planning.predicates import (
+    combine,
+    validate_conditions,
+)
 from search.reranker.contract import (
     LOCK_WAIT_S,
     MAX_CANDIDATES,
@@ -48,6 +56,7 @@ from ..shared.backend import (
     before_rerank_deadline,
     observe_stage,
 )
+from ..shared import catalog
 from ..shared.catalog import withdrawals
 from ..shared.stages import current_trace, stage_status
 
@@ -237,7 +246,77 @@ def public_conditions(plan):
         "place": None,
         "formats": plan["formats"],
         "extensions": plan["extensions"],
+        **{name: plan[name] for name in CATALOG_FIELDS if name in plan},
     }
+
+
+MAX_FACET_BYTES = 48 * 1024
+FACET_PRELOAD_SECONDS = 5
+
+
+def _facet_order(option):
+    value = option["value"]
+    return -option["count"], value.casefold(), value
+
+
+def _facet_options(metadata, name, condition):
+    selected = set(condition.get("include", ())) | set(
+        condition.get("exclude", ())
+    )
+    counts = Counter(
+        value for row in metadata for value in set(row.get(name, ()))
+    )
+    return [
+        {"value": value, "count": counts[value]}
+        for value in counts.keys() | selected
+    ]
+
+
+def _facet_size(value):
+    return len(
+        json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode()
+    )
+
+
+def bounded_facets(options, conditions, budget=MAX_FACET_BYTES):
+    """Reserve applied choices and bound the remaining options collectively."""
+    conditions = conditions or {}
+    facets, available = {}, {}
+    for name, choices in options.items():
+        condition = conditions.get(name) or {}
+        selected = set(condition.get("include", ())) | set(
+            condition.get("exclude", ())
+        )
+        facets[name] = [item for item in choices if item["value"] in selected]
+        available[name] = sorted(
+            (item for item in choices if item["value"] not in selected),
+            key=_facet_order,
+        )[: MAX_FACET_OPTIONS - len(facets[name])]
+    remaining = budget - _facet_size(facets)
+    # Reserve applied choices first, then consider the highest count in each
+    # field before moving to lower-ranked options.
+    for options in zip_longest(*available.values()):
+        for name, option in zip(available, options, strict=True):
+            if option is None:
+                continue
+            size = _facet_size(option) + 1
+            if size <= remaining:
+                facets[name].append(option)
+                remaining -= size
+    for options in facets.values():
+        options.sort(key=_facet_order)
+    return facets
+
+
+def result_facets(metadata, conditions):
+    """Count each exact label once per displayed dataset."""
+    return bounded_facets(
+        {
+            name: _facet_options(metadata, name, conditions.get(name) or {})
+            for name in CATALOG_FIELDS
+        },
+        conditions,
+    )
 
 
 def executable_conditions(parsed):
@@ -246,8 +325,8 @@ def executable_conditions(parsed):
         conditions["time"] = {
             key: parsed["time"][key] for key in ("start", "end")
         }
-    for name in ("formats", "extensions"):
-        if parsed[name] is not None:
+    for name in ("formats", "extensions", *CATALOG_FIELDS):
+        if parsed.get(name) is not None:
             conditions[name] = parsed[name]
     validate_conditions(conditions)
     return conditions
@@ -366,8 +445,40 @@ class RetrievalEngine:
         self.score_revocations = OrderedDict()
         self.score_revoked_until = 0
         self.reranker_scores = None
+        self._facet_metadata = None
+        self._facet_preload: asyncio.Task | None = None
         # Separate, so plain searches never take an admitted turn's room.
         self.plain_slots = Slots(PLAIN_SEARCH_SLOTS)
+
+    async def preload_facets(self):
+        """Verify this release's catalog before serving facet labels."""
+        await asyncio.shield(self.start_facet_preload())
+
+    def start_facet_preload(self):
+        if self._facet_preload is None:
+            self._facet_preload = asyncio.create_task(self._load_facets())
+        return self._facet_preload
+
+    async def _load_facets(self):
+        read = Future()
+        # A timed-out filesystem read can outlive the app. Keep it out of the
+        # default executor so event-loop shutdown can also finish.
+        try:
+            Thread(target=self._read_facets, args=(read,), daemon=True).start()
+            self._facet_metadata = await asyncio.wait_for(
+                asyncio.wrap_future(read), FACET_PRELOAD_SECONDS
+            )
+        except Exception:
+            # Optional labels stay absent for the rest of this process.
+            pass
+
+    def _read_facets(self, read):
+        if not read.set_running_or_notify_cancel():
+            return
+        try:
+            read.set_result(catalog.read_facet_metadata(self.settings))
+        except Exception as error:
+            read.set_exception(error)
 
     def candidate_limit(self, request):
         """Return how many candidates a search keeps and reports."""
@@ -844,6 +955,7 @@ class RetrievalEngine:
             return finish()
         found = self.kept_candidates(request, result, found)
         self.render_cards(request, result, found)
+        self.add_facets(result)
         return finish()
 
     def render_cards(self, request, result, found):
@@ -868,6 +980,18 @@ class RetrievalEngine:
         self.label_cards(
             result, ValidatedSearch(tuple(rows), found.query_sha256)
         )
+
+    def add_facets(self, result):
+        """Count labels from the preloaded metadata for the final card IDs."""
+        labels = self._facet_metadata
+        if labels is None:
+            return
+        applied = result["applied_conditions"] or {}
+        metadata = tuple(
+            labels.get(card["dataset_id"], {}) for card in result["cards"]
+        )
+        if any(metadata) or applied.keys() & set(CATALOG_FIELDS):
+            result["facets"] = result_facets(metadata, applied)
 
     @staticmethod
     def label_cards(result, found):

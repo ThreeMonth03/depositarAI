@@ -633,6 +633,33 @@ origin 的封存、執行中的容器及網路須相符。已支援辦公室 mTL
    該版入口設定和封存，依[公開入口恢復步驟](#restore-native-public-entry)恢復 HTTPS
    並驗收搜尋及配額。
 
+#### 更新到條件投影 v7
+
+1. 更新必須重建 catalog。保留目前路由的 checkout、舊 catalog slot、設定與映像供回退。用新 checkout
+   執行 `stage-catalog` 準備新 slot；若回報 `checkpoint`，執行 `build-vectors`
+   直到向量就緒，再執行 `prepare-query`。確認新 slot 回報 `query-ready`，投影為
+   `time-format-v7`。v6 slot 留給舊版使用。
+2. 使用新 slot 與同為契約 15 的 API 和 BFF，依[停機更新版本](#release-downtime-upgrade)
+   停止原路由並啟動新組合。確認 gateway 及原入口恢復，並驗收搜尋、篩選和追問。
+3. 路由與驗收成功後，才將每日 `refresh-catalog` 單元的 `WorkingDirectory` 與
+   `ExecStart` 改指已路由版本的 checkout，重新載入單元。切換未完成時保留原 checkout。
+4. 回退時依同一停機順序恢復舊版 API、BFF 和 v6 slot；確認舊路由成功後再將 refresh
+   指回舊 checkout。原 slot 及其版本材料保留至回退期結束。
+
+Redis 的主要 session 紀錄沿用 schema 2，待選澄清使用 schema 3。新版將發布者、資料類型、
+語言和 TIFF 條件另存，綁定主題世代、提交輪次和該次提交在舊版可見的條件摘要，並與
+session 同時到期。回退到契約 14 後，原 token 可以繼續追問，沿用主題、時間和舊版支援的格式。
+重新整理頁面可載入契約 14 的工具列。兩個版本都能以原 token 清除 session。
+
+恢復契約 15 時，三項證明完全相符才會恢復整份另存條件。任一項不同或無法驗證，就捨棄
+整份另存條件並沿用契約 14 的狀態，包括契約 14 只改時間或只改格式時。使用者可以在
+新版工具列重新選擇條件。請求追蹤會以 `rollback_conditions_omitted` 記錄這次捨棄。
+
+API 啟動時預載依 manifest 驗證的 facet 中繼資料。`/readyz` 同時執行必要的就緒檢查，
+並等候最多五秒的預載結果。讀取逾時或失敗時，該 API 程序的搜尋結果會省略 facet 標籤。
+
+<a id="release-downtime-upgrade"></a>
+
 #### 停機更新版本
 
 - 網站仍在運作時，用目標版本完成 catalog 的準備與查詢權限，再準備映像並執行預檢。

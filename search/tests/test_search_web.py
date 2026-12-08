@@ -3,6 +3,7 @@ deadlines.
 """
 
 import asyncio
+from collections import Counter
 from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -15,8 +16,10 @@ import sys
 import tempfile
 import threading
 import time
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
+from urllib.parse import quote
 
 import httpx
 
@@ -33,14 +36,19 @@ from search.api.conversation.contract import (
     TurnResponse,
 )
 from search.api.conversation.engine import ConversationEngine
+from search.api.retrieval import index as retrieval_index
 from search.api.shared.admission import ScoreSession
+from search.api.shared.backend import MAX_WORKER_BYTES, LocalBackend
 from search.api.shared.config import Settings
 from search.planning.contract import checked_query
 from search.tests.fixtures import (
     PLAN,
     ConversationFixture,
+    ConversationHTTPFixture,
+    condition_document,
     formats,
     include,
+    report,
 )
 from search.tests.session_cache_fixture import (
     GenerationCacheFixture,
@@ -191,6 +199,37 @@ class PublicReplyTests(unittest.TestCase):
         recovered = self.client.get("/api/session", headers=self.headers)
         self.assertEqual(self.assert_public_turn(recovered), live)
         self.assertEqual(len(self.upstream.calls), 1)
+
+    def test_public_recovery_projects_catalog_groups_and_facet_values(self):
+        live = self.post_turn()
+        self.assert_public_turn(live)
+        tools = json.loads(live.headers["X-Search-Condition-Tools"])
+        self.assertEqual(4, tools["max_catalog_values"])
+        stored = self.store.get(self.token).last_turn.result
+        group = formats(["英文"])
+        stored["state"]["language"] = {**group, "internal": "omit"}
+        search = stored["search"]
+        search["parsed_conditions"]["language"] = group
+        search["facets"] = {
+            "language": [{"value": "英文", "count": 1, "internal": "omit"}],
+            "internal": [{"value": "omit", "count": 1}],
+        }
+        search["cards"] = [{"condition_parts": {"language": "match"}}]
+        response = self.client.get("/api/session", headers=self.headers)
+        self.assertEqual(200, response.status_code, response.text)
+        public = response.json()["result"]
+        self.assertEqual(group, public["state"]["language"])
+        self.assertEqual(
+            group, public["search"]["parsed_conditions"]["language"]
+        )
+        self.assertEqual(
+            {"language": [{"value": "英文", "count": 1}]},
+            public["search"]["facets"],
+        )
+        self.assertEqual(
+            "match",
+            public["search"]["cards"][0]["condition_parts"]["language"],
+        )
 
     def test_missing_data_version_uses_neutral_compatibility_fields(self):
         self.key_file.unlink()
@@ -854,6 +893,60 @@ class WebHTTPTests(unittest.TestCase):
 
         self.upstream.turn = turn
         return backend
+
+    def test_catalog_followups_preserve_toolbar_conditions(self):
+        backend = self.use_conversation_engine()
+        original = self.start_reference_session(backend, "CSV")
+        refine = {**PLAN, "action": "refine", "topic": None}
+        vocab = {
+            "publisher": frozenset({"海岸研究中心"}),
+            "data_type": frozenset({"影像"}),
+            "language": frozenset({"英文"}),
+        }
+        with patch.object(
+            ConversationEngine, "catalog_values", return_value=vocab
+        ) as catalog:
+            edited = self.edit(
+                {
+                    "op": "add",
+                    "value": {
+                        "group": "publisher_include",
+                        "values": ["海岸研究中心"],
+                    },
+                }
+            )
+        self.assertEqual(200, edited.status_code, edited.text)
+        catalog.assert_awaited_once()
+        applied = self.store.get(self.token).state
+        self.assertEqual(original.time, applied.time)
+        self.assertEqual(original.formats, applied.formats)
+        self.assertEqual(["海岸研究中心"], applied.publisher.include)
+
+        query = "只要英文資料，不要海岸研究中心的"
+        backend.calls.clear()
+        backend.plan = {
+            **refine,
+            "publisher": "clear",
+            "language": include("英文"),
+        }
+        invalid = self.turn(query=query, version=2)
+        self.assertEqual(503, invalid.status_code, invalid.text)
+        self.assertEqual(applied, self.store.get(self.token).state)
+        self.assertNotIn("retrieve", [op for op, _, _ in backend.calls])
+
+        backend.plan = refine
+        backend.calls.clear()
+        reply = self.reference_turn(query, 2)
+        self.assertEqual(applied, reply.state)
+        self.assertEqual(applied, self.store.get(self.token).state)
+        (retrieval,) = [
+            payload for op, payload, _ in backend.calls if op == "retrieve"
+        ]
+        self.assertEqual(
+            applied.publisher.model_dump(),
+            retrieval["conditions"]["publisher"],
+        )
+        self.assertNotIn("language", retrieval["conditions"])
 
     def reference_turn(self, query, version, status="ok"):
         response = self.client.post(
@@ -3263,6 +3356,295 @@ class TransportTests(unittest.TestCase):
         self.assertLess(len(raw), MAX_TURN_RESPONSE_BYTES)
         result = self.invoke(lambda _request: httpx.Response(200, content=raw))
         self.assertEqual(result.model_dump(), value)
+
+    def test_extreme_catalog_facets_fit_the_bff_with_all_twenty_cards(self):
+        selected = "🌍" * 512
+        response, rows, counts = self.extreme_facet_response(selected)
+        self.assertEqual(200, response.status_code)
+        self.assertLess(len(response.content), MAX_TURN_RESPONSE_BYTES - 32768)
+        result = self.invoke(
+            lambda _request: httpx.Response(200, content=response.content)
+        )
+        search = result.search
+        self.assertCountEqual(
+            [row["dataset_id"] for row in rows],
+            [card.dataset_id for card in search.cards],
+        )
+        self.assertEqual(
+            list(range(1, 21)), [card.rank for card in search.cards]
+        )
+        for field, options in search.facets.items():
+            self.assertGreater(len(options), 0)
+            self.assertLessEqual(len(options), 32)
+            self.assertEqual(
+                sorted((o.count for o in options), reverse=True),
+                [o.count for o in options],
+            )
+            for option in options:
+                self.assertEqual(counts[field][option.value], option.count)
+        self.assertIn(
+            (selected, 0),
+            [(o.value, o.count) for o in search.facets["data_type"]],
+        )
+        self.assertEqual(20, search.facets["data_type"][0].count)
+
+    def test_compact_selected_facet_preserves_the_exact_bff_choice(self):
+        selected = "🌍" * 512
+        response, _, _ = self.extreme_facet_response(selected, format_limit=6)
+        self.assertEqual(200, response.status_code)
+        self.assertLessEqual(len(response.content), MAX_TURN_RESPONSE_BYTES)
+        wire = response.json()
+        options = wire["search"]["facets"]["data_type"]
+        self.assertEqual([{"selected": 0, "count": 0}], options)
+        result = self.invoke(
+            lambda _request: httpx.Response(200, content=response.content)
+        )
+        self.assertEqual(
+            [3] * 20, [len(c.resource_context) for c in result.search.cards]
+        )
+        self.assertEqual(
+            [{"value": selected, "count": 0}],
+            [
+                option.model_dump()
+                for option in result.search.facets["data_type"]
+            ],
+        )
+        options[0]["selected"] = 1
+        with self.assertRaises(UpstreamError):
+            self.invoke(lambda _request: httpx.Response(200, json=wire))
+
+    def extreme_facet_response(self, selected, *, format_limit=9):
+        backend = ConversationFixture()
+        conditions = {"data_type": formats(exclude=[selected])}
+        backend.plan.update(action="refine", topic=None)
+        backend.retrieval = report("氣候", count=1, conditions=conditions)
+        rows = backend.retrieval["results"]
+        template = rows.pop()
+        metadata = {}
+        counts = {
+            field: Counter()
+            for field in ("publisher", "data_type", "language")
+        }
+        for i in range(20):
+            row = self.extreme_facet_row(template, i)
+            row["resource_formats"] = row["resource_formats"][:format_limit]
+            rows.append(row)
+            values = row.pop("catalog_values")
+            metadata[row["dataset_id"]] = values
+            for field, labels in values.items():
+                counts[field].update(labels)
+        with (
+            patch.object(
+                ConversationEngine,
+                "catalog_values",
+                return_value={
+                    **{field: set(values) for field, values in counts.items()},
+                    "data_type": {*counts["data_type"], selected},
+                },
+            ),
+            patch(
+                "search.api.shared.catalog.read_facet_metadata",
+                return_value=metadata,
+            ),
+        ):
+            fixture = ConversationHTTPFixture(
+                self, backend, rerank_enabled=False
+            )
+            self.assertEqual(200, fixture.ready().status_code)
+            response = fixture.turn(
+                query="找氣候資料",
+                state={"topic": "氣候", **conditions},
+                top_k=20,
+            )
+        return response, rows, counts
+
+    def test_facets_preserve_each_card_that_fits_the_bff_without_facets(self):
+        backend = ConversationFixture()
+        fixture = ConversationHTTPFixture(self, backend, rerank_enabled=False)
+        backend.retrieval = report("氣候", count=1)
+        rows = backend.retrieval["results"]
+        template = rows.pop()
+        metadata = {}
+        for i in range(20):
+            row = self.extreme_facet_row(template, i)
+            metadata[row["dataset_id"]] = row.pop("catalog_values")
+            rows.append(row)
+
+        baseline = fixture.turn(query="找氣候資料", top_k=20)
+        self.assertEqual(200, baseline.status_code)
+        self.assertGreater(
+            len(baseline.content), MAX_TURN_RESPONSE_BYTES - 32768
+        )
+        self.assertLessEqual(len(baseline.content), MAX_TURN_RESPONSE_BYTES)
+        expected = self.invoke(
+            lambda _request: httpx.Response(200, content=baseline.content)
+        ).search.cards
+        self.assertEqual(20, len(expected))
+
+        with patch(
+            "search.api.shared.catalog.read_facet_metadata",
+            return_value=metadata,
+        ):
+            facet_fixture = ConversationHTTPFixture(
+                self, backend, rerank_enabled=False
+            )
+            self.assertEqual(200, facet_fixture.ready().status_code)
+            with_facets = facet_fixture.turn(query="找氣候資料", top_k=20)
+        self.assertEqual(200, with_facets.status_code)
+        actual = self.invoke(
+            lambda _request: httpx.Response(200, content=with_facets.content)
+        ).search.cards
+        for old, new in zip(expected, actual, strict=True):
+            with self.subTest(rank=old.rank):
+                self.assertEqual(old, new)
+
+    def test_maximum_catalog_labels_fit_worker_api_and_bff(self):
+        template = report("氣候", count=1)["results"][0]
+        rows = [self.extreme_facet_row(template, i) for i in range(20)]
+        documents = {row["dataset_id"]: row for row in rows}
+        metadata = {
+            key: {
+                **condition_document("2020", "2025"),
+                **row["catalog_values"],
+            }
+            for key, row in documents.items()
+        }
+        bundle = SimpleNamespace(
+            manifest_sha256="b" * 64, condition_metadata=metadata
+        )
+        hits = [
+            SimpleNamespace(id=key, score=row["rank_fusion_score"])
+            for key, row in documents.items()
+        ]
+        branches = {name: documents for name in ("lexical", "vector")}
+        envelopes = []
+
+        class Worker(LocalBackend):
+            def dispatch(self, operation, payload):
+                envelope = retrieval_index.search(payload, fixture.settings)
+                envelopes.append(envelope)
+                return envelope
+
+        class Backend(ConversationFixture):
+            async def call(self, operation, payload, timeout):
+                if operation == "retrieve":
+                    return await Worker().call(operation, payload, timeout)
+                return await super().call(operation, payload, timeout)
+
+        with (
+            patch.object(
+                retrieval_index, "sealed_bundle", return_value=bundle
+            ),
+            patch.object(
+                retrieval_index,
+                "IndexClient",
+                return_value=SimpleNamespace(by_id=documents),
+            ),
+            patch(
+                "search.api.retrieval.pipeline.retrieve_with_embedding",
+                return_value=(hits, branches),
+            ),
+            patch(
+                "search.api.shared.catalog.read_facet_metadata",
+                return_value=metadata,
+            ),
+        ):
+            fixture = ConversationHTTPFixture(
+                self, Backend(), rerank_enabled=False
+            )
+            self.assertEqual(200, fixture.ready().status_code)
+            response = fixture.turn(top_k=20)
+        (envelope,) = envelopes
+        self.assertLessEqual(
+            len(json.dumps(envelope, ensure_ascii=False).encode()),
+            MAX_WORKER_BYTES,
+        )
+        self.assertTrue(
+            all("catalog_values" not in r for r in envelope["results"])
+        )
+        self.assertEqual(200, response.status_code, response.text[:500])
+        self.assertLessEqual(len(response.content), MAX_TURN_RESPONSE_BYTES)
+        result = self.browser_budget_response(fixture, response)
+        self.assertEqual("ok", result["status"])
+        self.assertEqual(
+            list(documents),
+            [c["dataset_id"] for c in result["search"]["cards"]],
+        )
+        self.assertEqual(
+            [3] * 20,
+            [len(c["resource_context"]) for c in result["search"]["cards"]],
+        )
+
+    def browser_budget_response(self, fixture, response):
+        settings = replace(SETTINGS, key_file=fixture.key_file)
+        factory = httpx.AsyncClient
+        with ASGITestClient(create_app(settings, Upstream(settings))) as web:
+            headers = {"Origin": ORIGIN}
+            opened = web.post("/api/session", json={}, headers=headers)
+            self.assertEqual(200, opened.status_code, opened.text)
+            headers["Authorization"] = "Bearer " + opened.json()["token"]
+            transport = httpx.MockTransport(
+                lambda _request: httpx.Response(200, content=response.content)
+            )
+            with patch(
+                "search.web.upstream.httpx.AsyncClient",
+                side_effect=lambda **kwargs: factory(
+                    transport=transport, **kwargs
+                ),
+            ):
+                reply = web.post(
+                    "/api/turn",
+                    json={"query": "找氣候資料", "version": 0, "top_k": 20},
+                    headers=headers,
+                )
+        self.assertEqual(200, reply.status_code, reply.text[:500])
+        self.assertLessEqual(len(reply.content), MAX_TURN_RESPONSE_BYTES)
+        return reply.json()["result"]
+
+    def extreme_facet_row(self, template, i):
+        prefix = "https://data.depositar.io/dataset/"
+        length = 2048 - len(prefix) - len("/resource/") - 36
+        suffix = f"{i:02d}"
+        wide_chars, ascii_chars = divmod(length - len(suffix), 12)
+        slug = "🌍" * wide_chars + "a" * ascii_chars + suffix
+        url = prefix + quote(slug, safe="")
+        wide = "🌊"
+        values = {
+            field: [wide * 505 + f"{i:03d}-{j:03d}" for j in range(count)]
+            for field, count in (
+                ("publisher", 1),
+                ("data_type", 64),
+                ("language", 32),
+            )
+        }
+        values["data_type"][0] = "潮位"
+        contexts = []
+        for j in range(3):
+            identifier = f"{i:08x}-1111-4111-8111-{j:012x}"
+            contexts.append(
+                {
+                    "resource_id": identifier,
+                    "name": wide * 160,
+                    "format": "CSV",
+                    "url": url + "/resource/" + identifier,
+                    "columns": [wide * 128] * 16,
+                    "excerpt": "",
+                }
+            )
+        return {
+            **template,
+            "dataset_id": f"{i:08x}-0000-4000-8000-000000000000",
+            "url": url,
+            "name": slug,
+            "title": wide * 512,
+            "notes": wide * 2000,
+            "organization_title": values["publisher"][0],
+            "resource_formats": [wide * 126 + f"{n:02d}" for n in range(9)],
+            "resource_count": 3,
+            "resource_context": contexts,
+            "rank_fusion_score": 1.0 / (i + 1),
+            "catalog_values": values,
+        }
 
     def test_missing_or_invalid_resource_context_rejects_upstream(self):
         dataset_url = self.search_response()["search"]["cards"][0]["url"]

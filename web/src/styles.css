@@ -1556,6 +1556,49 @@ button:disabled {
   border-radius: var(--radius-sm);
 }
 
+.facet-search {
+  display: grid;
+  gap: var(--space-1);
+  margin-block-start: var(--space-3);
+  font-size: var(--text-sm);
+}
+
+.facet-search input {
+  min-width: 0;
+  width: 100%;
+  min-height: var(--space-8);
+  padding-inline: var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+}
+
+.facet-options {
+  display: grid;
+  min-width: min(18rem, 100%);
+  max-height: 14rem;
+  overflow-y: auto;
+}
+
+.facet-options label {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: var(--space-2);
+  min-height: var(--space-6);
+  overflow-wrap: anywhere;
+}
+
+.facet-count {
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.condition-budget-status:empty {
+  margin-block: 0;
+}
+
 .condition-guidance {
   margin-block-end: var(--space-3);
 }

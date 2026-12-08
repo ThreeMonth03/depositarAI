@@ -1,5 +1,7 @@
 """Private conversation API with bounded, authenticated search turns."""
 
+import asyncio
+from contextlib import asynccontextmanager
 import re
 
 from django.http import JsonResponse
@@ -14,6 +16,7 @@ from search.http.views import APIView, JSONRenderer
 from search.eligibility import EligibilityError
 from search.serialization import canonical_json
 
+from ..retrieval.engine import bounded_facets
 from ..shared.config import CONVERSATION_CONTRACT_VERSION, Settings
 from ..shared.admission import (
     MAX_REPLAY_BYTES,
@@ -51,6 +54,7 @@ from .contract import (
     CLARIFICATION_CAPABILITY,
     CLARIFICATION_HEADER,
     ConditionEditRequest,
+    InvalidCatalogCondition,
     OverviewRequest,
     TurnRequest,
 )
@@ -61,6 +65,71 @@ from .worker import ConversationBackend
 def error_response(status, request_id, retry_after=2):
     data, headers = error_details(status, request_id, retry_after)
     return Response(data, status=status, headers=headers)
+
+
+def _turn_response_budget(data):
+    if (data.get("search") or {}).get("facets"):
+        return MAX_TURN_RESPONSE_BYTES - 32 * 1024
+    return MAX_TURN_RESPONSE_BYTES
+
+
+def _fit_turn_facets(data):
+    search = data.get("search") or {}
+    if not (facets := search.get("facets")):
+        return
+    renderer = JSONRenderer()
+    remaining = _turn_response_budget(data) - len(renderer.render(data))
+    if remaining >= 0:
+        return
+    del search["facets"]
+    hard_room = MAX_TURN_RESPONSE_BYTES - len(renderer.render(data))
+    field_bytes = len(b',"facets":')
+    available = remaining + len(renderer.render(facets))
+    applied = search["applied_conditions"]
+    choices = bounded_facets(facets, applied, available)
+    if not any(choices.values()) and hard_room >= 0:
+        return
+    if len(renderer.render(choices)) > available:
+        choices = _compact_selected_facets(choices, applied)
+    if hard_room >= 0:
+        if len(renderer.render(choices)) + field_bytes <= hard_room:
+            search["facets"] = choices
+        return
+
+    # Even with facets omitted, this reply exceeds the BFF's limit.
+    reserve = min(16 * 1024, len(renderer.render(facets)))
+    available = _fit_card_details(search["cards"], available, reserve)
+    search["facets"] = bounded_facets(facets, applied, available)
+
+
+def _compact_selected_facets(facets, applied):
+    """Reuse full selected labels already present in applied conditions."""
+    compact = {}
+    for field, options in facets.items():
+        group = (applied or {}).get(field) or {}
+        labels = [*group.get("include", ()), *group.get("exclude", ())]
+        compact[field] = [
+            {
+                "selected": labels.index(option["value"]),
+                "count": option["count"],
+            }
+            for option in options
+        ]
+    return compact
+
+
+def _fit_card_details(cards, available, reserve):
+    """Remove lower-ranked preview details at whole-item boundaries."""
+    renderer = JSONRenderer()
+    for field in ("resource_context", "resource_formats"):
+        for card in reversed(cards):
+            values = card[field]
+            while values and available < reserve:
+                value = values.pop()
+                available += len(renderer.render(value)) + bool(values)
+            if available >= reserve:
+                return available
+    return available
 
 
 def score_session(request, key) -> ScoreSession | None:
@@ -143,10 +212,14 @@ class Version(PrivateView):
 class Ready(PrivateView):
     http_method_names = ["get"]
     readiness = None
+    retrieval = None
 
     async def get(self, request):
         try:
-            return Response(await self.readiness.check())
+            report, _ = await asyncio.gather(
+                self.readiness.check(), self.retrieval.preload_facets()
+            )
+            return Response(report)
         except (BackendFailure, Busy):
             return error_response(503, request.scope["state"]["request_id"])
 
@@ -164,7 +237,7 @@ def _attach_stages(response, trace, payload):
             limit = MAX_OVERVIEW_RESPONSE_BYTES
         else:
             stages = TurnStages.model_validate(trace.turn_data()).model_dump()
-            limit = MAX_TURN_RESPONSE_BYTES
+            limit = _turn_response_budget(response.data)
         if len(JSONRenderer().render(stages)) > MAX_STAGE_BYTES:
             return
         data = {**response.data, "stage_trace": stages}
@@ -203,6 +276,10 @@ class SlotSearch(PrivateView):
                 value = await self.run(payload, request_id, keys)
             except Busy as busy:
                 return error_response(429, request_id, busy.retry_after)
+            except InvalidCatalogCondition:
+                return error_response(422, request_id)
+            except BackendFailure:
+                return error_response(503, request_id)
             response = self.respond(value)
         _attach_stages(response, trace, payload)
         return response
@@ -237,6 +314,7 @@ class Turn(SlotSearch):
 
     def respond(self, value):
         response = super().respond(value)
+        _fit_turn_facets(response.data)
         if (
             self.request.headers.get(CLARIFICATION_HEADER)
             != CLARIFICATION_CAPABILITY
@@ -250,7 +328,7 @@ class Turn(SlotSearch):
         ):
             data = {**response.data, RERANK_REPLAY_FIELD: replay}
             renderer = JSONRenderer()
-            if len(renderer.render(data)) <= MAX_TURN_RESPONSE_BYTES:
+            if len(renderer.render(data)) <= _turn_response_budget(data):
                 response.data = data
         return response
 
@@ -297,11 +375,20 @@ def create_app(settings=None, backend=None, queue=None):
     # model server queues the two.
     overviews = OverviewEngine(settings, backend, slots=Slots(1))
     readiness = BackendReadiness(backend, slots=slots)
+
+    @asynccontextmanager
+    async def lifespan(_app):
+        engine.search.start_facet_preload()
+        yield
+
     app = application(
         [
             path("healthz", Health.as_view()),
             path("v1/version", Version.as_view(service_settings=settings)),
-            path("readyz", Ready.as_view(readiness=readiness)),
+            path(
+                "readyz",
+                Ready.as_view(readiness=readiness, retrieval=engine.search),
+            ),
             path(
                 "v1/turn",
                 Turn.as_view(
@@ -316,8 +403,9 @@ def create_app(settings=None, backend=None, queue=None):
             path("v1/overview", Overview.as_view(engine=overviews)),
             re_path(r"^", missing_endpoint),
         ],
+        lifespan=lifespan,
         failure_response=internal_error,
     )
     return BoundaryMiddleware(
-        app, key_file=settings.key_file, max_body_bytes=8192
+        app, key_file=settings.key_file, max_body_bytes=16 * 1024
     )

@@ -12,11 +12,19 @@ import time
 
 from pydantic import Field, ValidationError
 
+from search.catalog.errors import BundleError
+from search.catalog.policy import CATALOG_FIELDS
 from search.planning.clock import normalize_context
-from search.planning.predicates import FORMATS, MAX_DAY, MIN_DAY, date_bounds
+from search.planning.predicates import (
+    MAX_DAY,
+    MIN_DAY,
+    TEXT_FORMATS,
+    date_bounds,
+)
 
 from ..shared.admission import Busy, FairQueue, ScoreSession, Slots
 from ..shared.backend import BackendFailure, observe_stage
+from ..shared.catalog import sealed_bundle
 from . import cues
 from .calendar import (
     calendar_text,
@@ -57,9 +65,12 @@ from .contract import (
     ConditionChoice,
     ConditionEditRequest,
     FormatConflict,
+    InvalidCatalogCondition,
+    SetCatalogCondition,
     Interval,
     OverviewResponse,
     PlanRequest,
+    PlannerTurnPlan,
     SearchState,
     TurnPlan,
     TurnRequest,
@@ -182,7 +193,7 @@ def short_non_date_reply(query):
     return bool(
         re.fullmatch(
             r"(?:(?:只要|只看|改成|改為|改为|格式改成|格式改為)\s*)?(?:"
-            + "|".join(FORMATS)
+            + "|".join(TEXT_FORMATS)
             + r")|是|對|对|好|好的|yes|ok|民國|民国|西元|公元",
             query,
             re.IGNORECASE,
@@ -395,7 +406,7 @@ def literal_refinement(request):
     """
     if not (request.state.topic or request.pending):
         return False
-    if request.query.upper() in FORMATS:
+    if request.query.upper() in TEXT_FORMATS:
         return True
     if _explicit_day(request) or _pending_half_year(request):
         return True
@@ -638,7 +649,7 @@ def _planning_inputs(
         )
     planning_request = PlanRequest.model_validate(
         {
-            **request.model_dump(),
+            **request.model_dump(exclude={"state": set(CATALOG_FIELDS)}),
             "query": calendar.query,
             "pending": corrected_pending(request.pending, calendar),
             # The scope gate read this question framed as a search; the
@@ -942,7 +953,7 @@ def _retry_payload(output, planning_request, found, subjects):
         or not found.places
     ):
         return None
-    TurnPlan.model_validate(output)
+    PlannerTurnPlan.model_validate(output)
     revised = cues.without_independent_place_exclusion(
         planning_request.query, found.places
     )
@@ -955,7 +966,7 @@ def _retry_payload(output, planning_request, found, subjects):
 
 def _missing_plan_subjects(output, subjects):
     if subjects and output.get("action") == "new_search":
-        plan = TurnPlan.model_validate(output)
+        plan = PlannerTurnPlan.model_validate(output)
         return cues.missing_research_subjects(subjects, plan.topic)
     return ()
 
@@ -963,7 +974,7 @@ def _missing_plan_subjects(output, subjects):
 def _use_retried_topic(first, retried, subjects):
     # The retry can supply a better topic. Keep all first-plan conditions.
     try:
-        plan = TurnPlan.model_validate(retried)
+        plan = PlannerTurnPlan.model_validate(retried)
     except ValidationError:
         return first
     if plan.action != "new_search" or cues.missing_research_subjects(
@@ -1201,6 +1212,8 @@ def _model_plan(output, request, request_id, waived, response):
     failed = _planner_error(output, request_id, response)
     if failed is not None:
         return failed
+    PlannerTurnPlan.model_validate(output)
+    # The planner and turn schemas check lengths before normalizing text.
     plan = _catalogue_plan(request, TurnPlan.model_validate(output))
     if plan.action in {"reject", "clarify"}:
         message_key = plan.reason
@@ -1923,10 +1936,28 @@ class ConversationEngine:
             capture_replay,
         )
 
+    async def _validate_catalog_edit(self, request):
+        edit = getattr(request.edit, "value", None)
+        if isinstance(edit, SetCatalogCondition):
+            name, _ = edit.group.rsplit("_", 1)
+            values = await self.catalog_values()
+            if not values[name].issuperset(edit.values):
+                raise InvalidCatalogCondition(
+                    "unknown catalog condition value"
+                )
+
+    async def catalog_values(self):
+        try:
+            bundle = await asyncio.to_thread(sealed_bundle, self.settings)
+        except (BundleError, OSError):
+            raise BackendFailure("condition catalog unavailable") from None
+        return bundle.condition_values
+
     async def _prepare_turn(
         self, request, request_id, call, response, deadline, limits, session
     ):
         if isinstance(request, ConditionEditRequest):
+            await self._validate_catalog_edit(request)
             return request.plan(), (), None, ()
         with observe_stage("planning"):
             return await _plan(
@@ -2061,19 +2092,7 @@ class ConversationEngine:
                     query = RetrievalRequest(
                         **retrieval_text.model_dump(),
                         top_k=request.top_k,
-                        conditions=public_conditions(
-                            {
-                                "time": state.time.model_dump()
-                                if state.time
-                                else None,
-                                "formats": state.formats.model_dump()
-                                if state.formats
-                                else None,
-                                "extensions": state.extensions.model_dump()
-                                if state.extensions
-                                else None,
-                            }
-                        ),
+                        conditions=public_conditions(state.model_dump()),
                     )
                     stage = "retrieval_pipeline"
                     result = await self.search.search(
@@ -2128,6 +2147,8 @@ class ConversationEngine:
                 return await self._unplanned(
                     request, request_id, deadline, start, timing, response
                 )
+            except InvalidCatalogCondition:
+                raise
             except (
                 BackendFailure,
                 # Capacity lost after admission: the turn already ran, so it

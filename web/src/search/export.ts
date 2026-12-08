@@ -1,7 +1,8 @@
-import { safeDatasetUrl } from "../api";
+import { catalogFields, isConditionField, safeDatasetUrl } from "../api";
 import publicFields from "./public-fields.json" with { type: "json" };
 import type {
   Card,
+  CatalogField,
   FormatCondition,
   Reply,
   SearchConditions,
@@ -97,7 +98,7 @@ function record(value: unknown): Record<string, unknown> {
 }
 
 function text(value: unknown, maximum: number): string {
-  if (typeof value !== "string" || value.length > maximum)
+  if (typeof value !== "string" || Array.from(value).length > maximum)
     throw new ResultExportError("invalid_metadata");
   return value;
 }
@@ -126,10 +127,7 @@ function formats(value: unknown): FormatCondition | null {
 function parts(value: Card["condition_parts"]): Card["condition_parts"] {
   const result: Card["condition_parts"] = {};
   for (const [field, label] of Object.entries(record(value))) {
-    if (
-      (field !== "time" && field !== "formats" && field !== "extensions") ||
-      (label !== "match" && label !== "unknown")
-    )
+    if (!isConditionField(field) || (label !== "match" && label !== "unknown"))
       throw new ResultExportError("invalid_metadata");
     result[field] = label;
   }
@@ -177,12 +175,32 @@ function conditions(value: unknown): SearchConditions {
     place: null,
     formats: formats(source.formats),
     ...extensions(source.extensions),
+    ...catalogConditions(source),
   };
 }
 
 // Keep the extension group exactly when the reply carried the field.
 function extensions(value: unknown): { extensions?: FormatCondition | null } {
   return value === undefined ? {} : { extensions: formats(value) };
+}
+
+function catalogConditions(
+  source: Partial<Record<CatalogField, unknown>>,
+): Partial<Record<CatalogField, (FormatCondition & { mode: "any" }) | null>> {
+  const result: Partial<
+    Record<CatalogField, (FormatCondition & { mode: "any" }) | null>
+  > = {};
+  for (const field of catalogFields) {
+    if (source[field] === undefined) continue;
+    const group = formats(source[field]);
+    if (group === null) {
+      result[field] = null;
+    } else {
+      if (group.mode !== "any") throw new ResultExportError("invalid_metadata");
+      result[field] = { ...group, mode: "any" };
+    }
+  }
+  return result;
 }
 
 function state(value: SearchState): SearchState {
@@ -197,6 +215,7 @@ function state(value: SearchState): SearchState {
           },
     formats: formats(value.formats),
     ...extensions(value.extensions),
+    ...catalogConditions(value),
     ...(value.unapplied_time
       ? {
           unapplied_time: {

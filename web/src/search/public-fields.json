@@ -16,11 +16,18 @@
       "formats_include": true,
       "formats_exclude": true,
       "extensions_include": true,
-      "extensions_exclude": true
+      "extensions_exclude": true,
+      "publisher_include": true,
+      "publisher_exclude": true,
+      "data_type_include": true,
+      "data_type_exclude": true,
+      "language_include": true,
+      "language_exclude": true
     },
     "choices": [{ "id": true, "label": true }],
     "formats": [true],
     "max_formats": true,
+    "max_catalog_values": true,
     "min_year": true,
     "max_year": true
   },
@@ -83,6 +90,11 @@
   },
   "search": {
     "cards": ["card"],
+    "facets": {
+      "publisher": [{ "value": true, "count": true }],
+      "data_type": [{ "value": true, "count": true }],
+      "language": [{ "value": true, "count": true }]
+    },
     "warnings": [true],
     "parsed_conditions": "conditions",
     "applied_conditions": "conditions",
@@ -120,7 +132,14 @@
     "condition_status": true,
     "condition_parts": "conditionParts"
   },
-  "conditionParts": { "time": true, "formats": true, "extensions": true },
+  "conditionParts": {
+    "time": true,
+    "formats": true,
+    "extensions": true,
+    "publisher": true,
+    "data_type": true,
+    "language": true
+  },
   "coverage": { "start": true, "end": true, "status": true, "source": true },
   "context": {
     "reference_time": true,
@@ -133,6 +152,9 @@
     "time": { "start": true, "end": true },
     "formats": "formatGroup",
     "extensions": "formatGroup",
+    "publisher": "formatGroup",
+    "data_type": "formatGroup",
+    "language": "formatGroup",
     "unapplied_time": { "calendar": true, "text": true }
   },
   "formatGroup": { "mode": true, "include": [true], "exclude": [true] },
@@ -146,7 +168,10 @@
     },
     "place": true,
     "formats": "formatGroup",
-    "extensions": "formatGroup"
+    "extensions": "formatGroup",
+    "publisher": "formatGroup",
+    "data_type": "formatGroup",
+    "language": "formatGroup"
   },
   "overview": {
     "version": true,

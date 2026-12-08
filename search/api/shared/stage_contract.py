@@ -4,6 +4,8 @@ from typing import Annotated, Literal
 
 from pydantic import Field, field_validator, model_validator
 
+from search.catalog.policy import CATALOG_FIELDS, CatalogField
+
 from .schemas import StrictModel
 from .stages import (
     MAX_EXCERPT,
@@ -37,14 +39,22 @@ class Recall(StrictModel):
 class ConditionCheck(StrictModel):
     dataset_id: DatasetID
     state: ConditionState
-    parts: dict[Literal["time", "formats", "extensions"], ConditionState] = (
-        Field(max_length=3)
-    )
+    parts: dict[
+        Literal["time", "formats", "extensions", CatalogField],
+        ConditionState,
+    ] = Field(max_length=3 + len(CATALOG_FIELDS))
     retained: bool
 
 
 class TurnStages(StrictModel):
     status: dict[StageName, Status]
+    discarded_catalog_fields: list[
+        Literal[CatalogField, "catalog_pairing"]
+    ] = Field(
+        default_factory=list,
+        max_length=4,
+        exclude_if=lambda fields: not fields,
+    )
     first_recall_failure: Literal["bm25", "vector", "index_filter"] | None
     bm25: list[Recall] = Field(max_length=4)
     vector: list[Recall] = Field(max_length=4)

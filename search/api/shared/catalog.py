@@ -1,9 +1,8 @@
 """Verify the sealed catalog bundle once per API process.
 
-A release binds one immutable bundle path and manifest digest. Loading checks
-the manifest and every artifact, which takes seconds for a profiled catalog, so
-retrieval, condition labels and readiness share the verified read-only copy.
-A different binding replaces the cached copy instead of growing a cache.
+A release binds one immutable bundle path and manifest digest. Required readers
+share a verified read-only copy. A different binding replaces the cached copy.
+Optional facet preload verifies the same artifacts without taking the lock.
 """
 
 from functools import lru_cache
@@ -20,7 +19,8 @@ from search.catalog.bundle import (
 )
 from search.serialization import strict_json
 
-_lock = threading.Lock()
+_bundle_lock = threading.Lock()
+_withdrawal_lock = threading.Lock()
 _cached = {}
 _readers = {}
 
@@ -28,7 +28,7 @@ _readers = {}
 def sealed_bundle(settings):
     # Read the binding once so the cache key and the verified copy agree.
     path, manifest = key = (settings.bundle_path, settings.manifest_sha256)
-    with _lock:
+    with _bundle_lock:
         bundle = _cached.get(key)
         if bundle is None:
             bundle = CatalogBundle.load(
@@ -37,6 +37,14 @@ def sealed_bundle(settings):
             _cached.clear()
             _cached[key] = bundle
         return bundle
+
+
+def read_facet_metadata(settings):
+    """Read verified facet labels independently of the shared bundle lock."""
+    return CatalogBundle.load(
+        settings.bundle_path,
+        expected_manifest_sha256=settings.manifest_sha256,
+    ).condition_metadata
 
 
 def _declared_languages(row):
@@ -81,7 +89,7 @@ def withdrawals(settings):
     root = settings.eligibility_root
     if root is None:
         return eligibility.EMPTY
-    with _lock:
+    with _withdrawal_lock:
         reader = _readers.get(root)
         if reader is None:
             reader = _readers[root] = eligibility.Reader(root)
@@ -95,7 +103,8 @@ def withdrawals(settings):
 
 def clear():
     """Forget the verified copy; tests use this between fixture catalogs."""
-    with _lock:
+    with _bundle_lock:
         _cached.clear()
         catalog_languages.cache_clear()
+    with _withdrawal_lock:
         _readers.clear()
