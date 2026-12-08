@@ -582,7 +582,9 @@ class GatewayActivationTests(unittest.TestCase):
             else ([], set())
         )
 
-    def query(self, context, *, observe_runtime):
+    def query(self, context, *, observe_runtime, deadline=None):
+        if deadline is not None:
+            self.assertGreater(deadline, activation.time.monotonic())
         observe_runtime()
         observe_runtime()
         return self.authority

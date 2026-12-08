@@ -20,6 +20,7 @@ import sys
 import tarfile
 import tempfile
 import time
+from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 from urllib.error import HTTPError, URLError
@@ -28,8 +29,9 @@ from search.catalog.build import builder
 from search.catalog.bundle import CatalogBundle
 from search.catalog.resources import resource_url
 from search.operations import cli, lifecycle, local_status, refresh
+from search.operations.catalog import query
 from search.operations.config import ProductConfig
-from search.operations.deployment import teardown
+from search.operations.deployment import query_verification, teardown
 from search.operations.lifecycle_errors import ProductLifecycleError
 from search.operations.metadata import source, sync, visibility
 from search.operations.state import (
@@ -554,6 +556,87 @@ class RefreshTests(unittest.TestCase):
         self.assertNotEqual(
             self.pointer["bundle_id"], self.record("active.json")["bundle_id"]
         )
+
+    def test_refresh_shares_a_fresh_id_and_summarizes_checks(self):
+        operation_ids = []
+        supplied_id = "d" * 32
+        modes = {
+            "start-release": ["full", "reused"],
+            "prepare-gateway": ["reused"],
+            "activate-gateway": ["reused", "reused"],
+        }
+
+        def evidence(name, action):
+            def run(*args, **kwargs):
+                operation_ids.append(query_verification.operation_id())
+                report = action(*args, **kwargs)
+                return {
+                    **report,
+                    "query_verification": {
+                        "checks": [{"mode": mode} for mode in modes[name]]
+                    },
+                }
+
+            return run
+
+        self.inference_changed = True
+        self.to_stop = INFERENCE
+        with (
+            patch.dict(
+                os.environ, {query_verification.OPERATION_ENV: supplied_id}
+            ),
+            ExitStack() as stack,
+        ):
+            for name, action in (
+                ("start-release", self.fake("start-release")),
+                ("prepare-gateway", self.fake("prepare-gateway")),
+                ("activate-gateway", self.activate),
+            ):
+                stack.enter_context(
+                    patch.object(
+                        lifecycle,
+                        "_" + name.replace("-", "_") + "_locked",
+                        side_effect=evidence(name, action),
+                    )
+                )
+            result = self.refresh(
+                self.changed_rows(), allow_inference_outage=True
+            )
+        self.assertEqual(3, len(operation_ids))
+        self.assertEqual([operation_ids[0]] * 3, operation_ids)
+        self.assertRegex(operation_ids[0], r"^[0-9a-f]{32}$")
+        self.assertNotEqual(supplied_id, operation_ids[0])
+        self.assertEqual(
+            modes,
+            {
+                step["step"]: step["query_verification_modes"]
+                for step in result["steps"]
+                if "query_verification_modes" in step
+            },
+        )
+        self.assertEqual(result, self.record(refresh.SUMMARY))
+
+    def test_refresh_summarizes_a_failed_query_authority_step(self):
+        host = SimpleNamespace(peer=object(), observe=lambda context: context)
+
+        def prepare(_config, store, revision, **_options):
+            with query_verification.step(store, "prepare-gateway", revision):
+                query_verification.verify({}, host)
+
+        with (
+            patch.object(
+                lifecycle, "_prepare_gateway_locked", side_effect=prepare
+            ),
+            patch.object(query, "verify_authority", side_effect=StepFailure),
+            self.assertRaises(StepFailure),
+        ):
+            self.refresh(self.changed_rows())
+        report = self.record(refresh.SUMMARY)
+        self.assertEqual("prepare-gateway", report["failed_step"])
+        self.assertEqual(
+            ["full"], report["steps"][-1]["query_verification_modes"]
+        )
+        self.assertEqual(self.pointer, self.record("active.json"))
 
     def test_late_image_build_pauses_before_starting_cutover(self):
         for inference in (None, INFERENCE):

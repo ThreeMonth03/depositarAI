@@ -20,6 +20,7 @@ from search.catalog.vectors import VectorProgressSnapshot
 
 from search.operations.catalog import (
     access,
+    authority_pages,
     connection,
     execution,
     projection,
@@ -595,8 +596,12 @@ def _check_authority_deadline(deadline):
 
 
 @phase_timer.timed("query_transport_setup")
-def _authority_client(context, peers, opensearch_factory, deadline):
-    admin, ca = connection.materials(context)
+def _authority_client(
+    context, peers, opensearch_factory, deadline, *, materials=None
+):
+    admin, ca = (
+        connection.materials(context) if materials is None else materials
+    )
     _check_authority_deadline(deadline)
     options = {} if deadline is None else {"deadline": deadline}
     return opensearch_factory(peers["opensearch-search"], ca, admin, **options)
@@ -690,11 +695,7 @@ def verify_preflight(
     )
     client = _authority_client(context, peers, opensearch_factory, deadline)
     _, projected = _verify_projection_evidence(context, authority, client)
-    if (
-        execution.digest_record(projected)
-        != (authority["catalog_identity"]["projection_sha256"])
-    ):
-        raise RuntimeError("catalog_query_permissions_or_projection_changed")
+    _require_projection_digest(projected, authority["catalog_identity"])
     _preflight_query_access(client, context, authority)
     _recheck_authority(context, authority, peers, observe_runtime, deadline)
     return authority
@@ -735,50 +736,125 @@ def verify_authority(
     observe_runtime,
     opensearch_factory=OpenSearchClient,
     deadline=None,
+    verification=None,
 ):
-    """Recheck sealed authority and live read-only query behavior under a lock.
+    """Recheck sealed authority and live read-only behavior under a lock.
 
-    ``observe_runtime(context)`` is a trusted host observer, never user input.
-    It must first validate complete unfiltered Docker snapshots under either
-    the baseline or sealed client-lease policy and return the catalog snapshot
-    ``(proof, containers, network)``. This function does not relax peer policy,
-    create operation receipts, create identities, rotate secrets or get tokens.
-    Denied OpenSearch write probes must remain denied for a successful result.
-    An optional absolute monotonic deadline also bounds the HTTP transport.
+    The trusted observer validates the complete Docker snapshot and returns
+    its proof, containers and network. All callers recheck live permissions,
+    including denied write probes, and runtime identity. The optional
+    deployment proof reuses semantic validation only on identical inputs.
+    The absolute monotonic deadline also bounds the HTTP transport.
     """
     if not callable(observe_runtime):
         raise RuntimeError("catalog_query_runtime_observer_invalid")
     _check_authority_deadline(deadline)
     authority = read_authority(context)
-    peers = connection.snapshot_peers(
-        context, authority["runtime"], observe_runtime(context)
+    snapshot = observe_runtime(context)
+    peers = connection.snapshot_peers(context, authority["runtime"], snapshot)
+
+    materials, binding = None, None
+    if verification is not None:
+        materials = connection.materials(context)
+        binding = verification.binding(context, authority, snapshot, materials)
+    client = _authority_client(
+        context, peers, opensearch_factory, deadline, materials=materials
     )
-    client = _authority_client(context, peers, opensearch_factory, deadline)
+
+    def fence():
+        _verify_authority_fence(
+            context, authority, peers, observe_runtime, binding, verification
+        )
+        _check_authority_deadline(deadline)
+
+    _verify_with_fallback(
+        context, authority, client, verification, binding, fence
+    )
+    return authority
+
+
+def _verify_with_fallback(
+    context, authority, client, verification, binding, fence
+):
+    pages = verification.match(binding) if verification is not None else None
+    if pages is not None:
+        try:
+            _verify_live_query(
+                context, authority, client, pages, capture=False
+            )
+        except authority_pages.PagesChanged:
+            verification.fallback("scan_changed")
+        else:
+            fence()
+            if verification.fresh():
+                verification.complete(binding, pages, reused=True)
+                return
+
+    observed = _verify_live_query(
+        context,
+        authority,
+        client,
+        None,
+        capture=verification is not None and verification.capturing(),
+    )
+    fence()
+    if verification is not None:
+        verification.complete(binding, observed, reused=False)
+
+
+def _verify_authority_fence(
+    context, authority, peers, observe_runtime, binding, verification
+):
+    current = read_authority(context)
+    if not projection.same_json(current, authority):
+        raise RuntimeError("catalog_query_authority_changed")
+    snapshot = observe_runtime(context)
+    if peers != (
+        connection.snapshot_peers(context, authority["runtime"], snapshot)
+    ):
+        raise RuntimeError("catalog_query_authority_changed")
+    if verification is not None and binding != verification.binding(
+        context, current, snapshot, connection.materials(context)
+    ):
+        raise RuntimeError("catalog_query_authority_changed")
+
+
+def _require_projection_digest(projected, catalog):
+    if execution.digest_record(projected) != catalog["projection_sha256"]:
+        raise RuntimeError("catalog_query_permissions_or_projection_changed")
+
+
+def _check_query_access(context, authority, client, root):
+    catalog = authority["catalog_identity"]
+    bundle, index = context["bundle"], catalog["physical_index"]
+    indexed = _verify_access(client, bundle, index, root)
+    if execution.digest_record(indexed) != catalog["access_sha256"]:
+        raise RuntimeError("catalog_query_permissions_or_projection_changed")
+
+
+def _verify_live_query(context, authority, client, pages, *, capture):
     root = context["root"] / "query-access"
     catalog = authority["catalog_identity"]
-    index, projected = _verify_projection_evidence(context, authority, client)
-    indexed = _verify_access(client, context["bundle"], index, root)
-    if (
-        execution.digest_record(projected) != catalog["projection_sha256"]
-        or execution.digest_record(indexed) != catalog["access_sha256"]
-    ):
-        raise RuntimeError("catalog_query_permissions_or_projection_changed")
-    _index_password, hashes = _credentials(root, context["bundle"], index)
+    bundle, index = context["bundle"], catalog["physical_index"]
+    first = authority_pages.Capture(client) if capture else client
+    second = authority_pages.Capture(client) if capture else client
+    if pages is None:
+        _, projected = _verify_projection_evidence(context, authority, first)
+        _require_projection_digest(projected, catalog)
+    else:
+        authority_pages.recheck(client, pages[0], bundle, index)
+    _check_query_access(context, authority, client, root)
+    _password, hashes = _credentials(root, bundle, index)
     if hashes != authority["credential_sha256"]:
         raise RuntimeError("catalog_query_secret_changed")
-    if (
-        execution.digest_record(
-            _verify_projection(client, context["bundle"], index)
+    if pages is None:
+        _require_projection_digest(
+            _verify_projection(second, bundle, index), catalog
         )
-        != catalog["projection_sha256"]
-        or execution.digest_record(
-            _verify_access(client, context["bundle"], index, root)
-        )
-        != catalog["access_sha256"]
-    ):
-        raise RuntimeError("catalog_query_permissions_or_projection_changed")
-    _recheck_authority(context, authority, peers, observe_runtime, deadline)
-    return authority
+    else:
+        authority_pages.recheck(client, pages[1], bundle, index)
+    _check_query_access(context, authority, client, root)
+    return (first.pages, second.pages) if capture and pages is None else pages
 
 
 def provision(

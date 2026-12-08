@@ -52,6 +52,7 @@ from search.operations.deployment import (
     cutover,
     edge_tls,
     inference,
+    query_verification,
     runtime_docker,
     teardown,
 )
@@ -846,7 +847,7 @@ class _Switch:
         host = host_for(built)
         host.lease = self.lease
         _same(
-            query.verify_authority(self.context, observe_runtime=host.observe),
+            query_verification.verify(self.context, host),
             auth.catalog,
             "authority_changed",
         )

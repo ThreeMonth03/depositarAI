@@ -1211,7 +1211,9 @@ class GatewaySwitchTests(unittest.TestCase):
         ):
             with (
                 mock.patch.object(lifecycle, "_candidate"),
-                mock.patch.object(lifecycle, "_compatible_candidate"),
+                mock.patch.object(
+                    lifecycle, "_compatible_candidate", return_value=None
+                ),
                 mock.patch.object(
                     lifecycle, "_index_plan", return_value=self.plan
                 ),
@@ -1223,13 +1225,14 @@ class GatewaySwitchTests(unittest.TestCase):
                         "manifest_sha256": self.plan["manifest_sha256"],
                     },
                 ),
-                mock.patch.object(
-                    lifecycle, "_with_evidence", side_effect=lambda r, *a: r
-                ),
             ):
-                lifecycle.switch_gateway(
+                result = lifecycle.switch_gateway(
                     self.config, repo_root=self.root, http_probe=self.http
                 )
+        self.assertEqual(
+            ["full"],
+            [row["mode"] for row in result["query_verification"]["checks"]],
+        )
         summary = lifecycle.status(self.config)
         self.assertEqual([], summary["recovery_reasons"])
         self.assertEqual("active_recorded", summary["status"])

@@ -30,6 +30,7 @@ import os
 import time
 from time import monotonic_ns
 
+from search.operations.deployment import query_verification
 from search.operations.metadata import sync as metadata_sync
 from search.operations.state import (
     ActivationOutcomeError,
@@ -416,11 +417,13 @@ def _outage_seconds(report, elapsed):
 
 def _entry(name, report, seconds):
     entry = {"step": name, "seconds": round(seconds, 3)}
-    status = report.get("status") if type(report) is dict else None
+    report = report if type(report) is dict else {}
+    status = report.get("status")
     if type(status) is str:
         entry["status"] = status
-    if name == "sync" and type(report) is dict and "retry_count" in report:
+    if name == "sync" and "retry_count" in report:
         entry["retry_count"] = report["retry_count"]
+    entry.update(query_verification.modes(report.get("query_verification")))
     return entry
 
 
@@ -481,8 +484,14 @@ class Run:
         except Exception as error:
             if isinstance(error, ActivationOutcomeError):
                 self.active_changed = error.active_changed
+            report = {
+                "status": "failed",
+                "query_verification": getattr(
+                    error, "query_verification", None
+                ),
+            }
             self.summary["steps"].append(
-                _entry(name, {"status": "failed"}, self.timer() - started)
+                _entry(name, report, self.timer() - started)
             )
             self.finish("failed", **self._failure(name, error))
             raise

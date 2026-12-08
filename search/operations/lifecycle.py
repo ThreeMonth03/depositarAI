@@ -124,13 +124,15 @@ def _compatible_candidate(
     return proof
 
 
-def _with_evidence(report, compatibility, timings):
+def _with_evidence(report, compatibility, timings, *, verification=None):
     """Add printed operator evidence; persisted records keep their schema."""
     extra = {}
     if compatibility is not None:
         extra["catalog_compatibility"] = compatibility
     if timings:
         extra["phase_timings"] = timings
+    if verification is not None:
+        extra["query_verification"] = verification
     return {**report, **extra} if extra else report
 
 
@@ -519,13 +521,16 @@ def _start_release_locked(
     catalog_runner=None,
     gpu_runner=None,
 ):
+    from search.operations.deployment import query_verification
     from search.operations.deployment.release.controller import (
         start_private_release,
     )
 
     with (
         _track_source_step(store, "start-release", source_revision, repo_root),
-        operation(store, "start-release", source_revision) as outcome,
+        query_verification.step(
+            store, "start-release", source_revision
+        ) as outcome,
         phase_timer.recording() as timings,
     ):
         candidate = _candidate(store)
@@ -558,7 +563,12 @@ def _start_release_locked(
         _require_revision(source_revision, repo_root)
         outcome.update(_outcome(candidate))
         _inactive_step(report, "private_release_running")
-        return _with_evidence(report, compatibility, timings)
+    return _with_evidence(
+        report,
+        compatibility,
+        timings,
+        verification=outcome.query_verification,
+    )
 
 
 def prepare_gateway(
@@ -598,6 +608,7 @@ def _prepare_gateway_locked(
     catalog_runner=None,
     gpu_runner=None,
 ):
+    from search.operations.deployment import query_verification
     from search.operations.deployment.gateway.preparation import (
         prepare_gateway as prepare,
     )
@@ -606,7 +617,9 @@ def _prepare_gateway_locked(
         _track_source_step(
             store, "prepare-gateway", source_revision, repo_root
         ),
-        operation(store, "prepare-gateway", source_revision) as outcome,
+        query_verification.step(
+            store, "prepare-gateway", source_revision
+        ) as outcome,
         phase_timer.recording() as timings,
     ):
         candidate = _candidate(store)
@@ -639,7 +652,12 @@ def _prepare_gateway_locked(
         _require_revision(source_revision, repo_root)
         outcome.update(_outcome(candidate))
         _inactive_step(report, "gateway_prepared")
-        return _with_evidence(report, compatibility, timings)
+    return _with_evidence(
+        report,
+        compatibility,
+        timings,
+        verification=outcome.query_verification,
+    )
 
 
 def activate_gateway(
@@ -680,6 +698,7 @@ def _activate_gateway_locked(
     gpu_runner=None,
     http_probe=None,
 ):
+    from search.operations.deployment import query_verification
     from search.operations.deployment.gateway.activation import (
         activate_gateway as activate,
     )
@@ -688,7 +707,9 @@ def _activate_gateway_locked(
         _track_source_step(
             store, "activate-gateway", source_revision, repo_root
         ),
-        operation(store, "activate-gateway", source_revision) as outcome,
+        query_verification.step(
+            store, "activate-gateway", source_revision
+        ) as outcome,
         phase_timer.recording() as timings,
     ):
         candidate = _candidate(store)
@@ -731,7 +752,12 @@ def _activate_gateway_locked(
             )
         outcome.update(metadata)
         outcome["active_changed"] = True
-        return _with_evidence(report, compatibility, timings)
+    return _with_evidence(
+        report,
+        compatibility,
+        timings,
+        verification=outcome.query_verification,
+    )
 
 
 def switch_gateway(
@@ -790,6 +816,7 @@ def _switch_gateway_locked(
 ):
     from functools import partial
 
+    from search.operations.deployment import query_verification
     from search.operations.deployment.gateway import recovery, switch as step
     from search.operations.deployment.release.controller import ReleaseError
 
@@ -813,7 +840,7 @@ def _switch_gateway_locked(
             step.check(step.SwitchCheck.RECEIPT, preserve=(ReleaseError,))
         )
         outcome = guard.enter_context(
-            operation(store, "switch-gateway", source_revision)
+            query_verification.step(store, "switch-gateway", source_revision)
         )
         timings = guard.enter_context(phase_timer.recording())
         target = (
@@ -854,7 +881,9 @@ def _switch_gateway_locked(
                 )
         outcome.update(metadata)
         outcome["active_changed"] = True
-        return _with_evidence(report, compatibility, timings)
+    return _with_evidence(
+        report, compatibility, timings, verification=outcome.query_verification
+    )
 
 
 def recover_runtime(
@@ -2111,7 +2140,11 @@ def stop_catalog(
 def _stop_catalog_locked(
     config, store, source_revision, *, slot, repo_root, docker_runner=None
 ):
-    from search.operations.deployment import catalog_stop, cutover
+    from search.operations.deployment import (
+        catalog_stop,
+        cutover,
+        query_verification,
+    )
 
     with (
         cutover.track_step(store, "stop-catalog"),
@@ -2121,6 +2154,7 @@ def _stop_catalog_locked(
         operation(store, "stop-catalog", source_revision),
     ):
         report = stop.run()
+        query_verification.discard(store)
         _require_revision(source_revision, repo_root)
         return report
 
@@ -2276,6 +2310,7 @@ def refresh_catalog(
     :param describe: maps a step's error to its fixed CLI code.
     """
     from search.operations import refresh
+    from search.operations.deployment import query_verification
 
     if deadline_seconds is not None and (
         type(deadline_seconds) is not int or deadline_seconds <= 0
@@ -2320,7 +2355,10 @@ def refresh_catalog(
         run = refresh.Run(
             store, source_revision, clock=clock, describe=describe
         )
-        return _refresh_locked(config, store, source_revision, run, options)
+        with query_verification.new_deployment():
+            return _refresh_locked(
+                config, store, source_revision, run, options
+            )
 
 
 def _refresh_locked(config, store, source_revision, run, options):
@@ -2732,11 +2770,17 @@ def up_private(
     Existing activation or interrupted work is never repaired or adopted.
     Every owner retains its granular receipt and actual runtime acceptance.
     """
-    from search.operations.deployment import first_activation
+    from search.operations.deployment import (
+        first_activation,
+        query_verification,
+    )
 
     _validate_stage_budget(max_passes, wall_seconds)
     source_revision = revision(repo_root)
-    with locked_state(config, create=True) as store:
+    with (
+        locked_state(config, create=True) as store,
+        query_verification.new_deployment(),
+    ):
         _require_revision(source_revision, repo_root)
         try:
             first_activation.require_first_activation(
@@ -2826,7 +2870,7 @@ def up_private(
             report = action(
                 config, store, source_revision, repo_root=repo_root, **options
             )
-            steps.append({"operation": name, "status": report["status"]})
+            steps.append(_private_step(name, report))
         _require_private_candidate(
             store,
             candidate,
@@ -2852,9 +2896,19 @@ def up_private(
             "catalog_revision": plan["revision"],
             "steps": [
                 *steps,
-                {"operation": "activate-gateway", "status": report["status"]},
+                _private_step("activate-gateway", report),
             ],
         }
+
+
+def _private_step(name, report):
+    from search.operations.deployment import query_verification
+
+    return {
+        "operation": name,
+        "status": report["status"],
+        **query_verification.modes(report.get("query_verification")),
+    }
 
 
 def _require_private_candidate(

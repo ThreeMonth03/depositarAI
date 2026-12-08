@@ -12,8 +12,10 @@ import copy
 import errno
 import io
 import json
+import os
 from pathlib import Path
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -26,6 +28,7 @@ from search.operations.deployment import (
     credentials,
     first_activation,
     inference,
+    query_verification,
 )
 from search.operations.deployment.images import staging as image_staging
 from search.operations.deployment.gateway import activation, preparation
@@ -504,6 +507,48 @@ class PrivateUpTests(unittest.TestCase):
         self.assertFalse((self.config.state_root / "active.json").exists())
         self.assertEqual(
             {row["operation"] for row in self.receipts()}, set(STAGE_STEPS)
+        )
+
+    def test_up_private_shares_a_fresh_id_and_summarizes_checks(self):
+        supplied_id = "d" * 32
+        operation_ids = []
+        host = SimpleNamespace(peer=object(), observe=lambda context: context)
+
+        def with_query_check(owner):
+            def run(*args, **kwargs):
+                operation_ids.append(query_verification.operation_id())
+                query_verification.verify({}, host)
+                return owner(*args, **kwargs)
+
+            return run
+
+        self.owners["start_private_release"].side_effect = with_query_check(
+            self.start_release
+        )
+        self.owners["prepare_gateway"].side_effect = with_query_check(
+            self.prepare_gateway
+        )
+        self.owners["activate_gateway"].side_effect = with_query_check(
+            self.activate_gateway
+        )
+        with (
+            patch.dict(
+                os.environ, {query_verification.OPERATION_ENV: supplied_id}
+            ),
+            patch.object(query, "verify_authority", return_value={}),
+        ):
+            result = self.up()
+        self.assertEqual(3, len(operation_ids))
+        self.assertEqual([operation_ids[0]] * 3, operation_ids)
+        self.assertRegex(operation_ids[0], r"^[0-9a-f]{32}$")
+        self.assertNotEqual(supplied_id, operation_ids[0])
+        self.assertEqual(
+            {name: ["full"] for name in query_verification.STEPS},
+            {
+                entry["operation"]: entry["query_verification_modes"]
+                for entry in result["steps"]
+                if "query_verification_modes" in entry
+            },
         )
 
     def test_runners_and_native_http_probe_reach_their_existing_owners(self):

@@ -24,7 +24,11 @@ import uuid
 
 from search.operations.catalog import execution, query
 from search.operations.config import ProductConfig
-from search.operations.deployment import composition, credentials
+from search.operations.deployment import (
+    composition,
+    credentials,
+    query_verification,
+)
 from search.operations.deployment.images import authority as image_evidence
 from search.operations.deployment.gateway import (
     preparation as gateway,
@@ -830,6 +834,9 @@ def _open_runtime(
             compose,
             images,
             auth.images["images"]["conversation-api"],
+            query_verification.release_manifest(
+                auth.images, models, auth.gpu, gpu_identity, auth.key
+            ),
         ),
     )
 
@@ -1161,7 +1168,7 @@ def _activate(
             built = _gateway_image(docker, auth.source_plan, proof, revision)
             entry = verify_public_target(runtime, compose, native, built)
             _same(
-                query.verify_authority(context, observe_runtime=host.observe),
+                query_verification.verify(context, host, deadline=deadline),
                 auth.catalog,
             )
             private_proof = host.last[1]
@@ -1297,9 +1304,7 @@ def _activate(
             )
             state_check()
             _same(
-                query.verify_authority(
-                    context, observe_runtime=routed.observe
-                ),
+                query_verification.verify(context, routed, deadline=deadline),
                 auth.catalog,
             )
             _same(

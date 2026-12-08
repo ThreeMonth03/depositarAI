@@ -37,7 +37,11 @@ from search.operations.deployment.release import (
     probe as release_probe,
     runtime as release_runtime,
 )
-from search.operations.deployment import runtime_docker, source_bundle
+from search.operations.deployment import (
+    query_verification,
+    runtime_docker,
+    source_bundle,
+)
 from search import eligibility
 from search.operations.shared import network_pool, private_io
 from search.operations.shared import phase_timer
@@ -127,6 +131,7 @@ def _sealed_inference(stack, config, store, compose, identity):
         _same(store.read("inference-candidate.json"), complete)
         private_io.verify_directory(parent_fd, parent)
         private_io.verify_directory(descriptor, parent / name)
+        return complete
 
     # The initial check authenticates the receipt; a current runtime proof is
     # still mandatory before any query connection or Compose mutation.
@@ -148,6 +153,7 @@ class _Host:
         compose,
         images,
         image_proof,
+        query_manifest=None,
         *,
         peer=None,
     ):
@@ -173,6 +179,10 @@ class _Host:
         )
         self.lease = None
         self.last = None
+        self.query_release_rows = ()
+        self.query_manifest = query_manifest
+        self.query_inference = None
+        self.query_inference_rows = ()
 
     def _expected_projects(self, clients):
         """Each Compose project to read, with its exact network names."""
@@ -513,8 +523,18 @@ class _Host:
             },
             "release_catalog_runtime_changed",
         )
-        self.verify_inference(gpu_proof)
+        complete = self.verify_inference(gpu_proof)
         self.last = (gpu_proof, release_proof)
+        if query_verification.observing():
+            self.query_inference = complete
+            self.query_inference_rows = gpu
+            slots = groups.get(self.compose["name"], ())
+            ids = (getattr(self, "release_proof", release_proof) or {}).get(
+                "container_ids", {}
+            )
+            self.query_release_rows = tuple(
+                row for row in slots if row["Id"] in ids.values()
+            )
         return catalog_proof, catalog, catalog_network
 
     def verify_gpu_ownership(self, config, runner):
@@ -907,6 +927,9 @@ def _runtime_inputs(
         compose,
         images,
         image_authority["images"]["conversation-api"],
+        query_verification.release_manifest(
+            image_authority, models, gpu_authority, gpu_identity, key
+        ),
         peer=peer,
     )
 
@@ -987,9 +1010,7 @@ def _verify_catalogs(context, inputs, deadline, *, reserve=0):
     try:
         _require_operation_time(deadline, reserve=reserve)
         _same(
-            query.verify_authority(
-                context, observe_runtime=host.observe, deadline=deadline
-            ),
+            query_verification.verify(context, host, deadline=deadline),
             inputs.authority,
         )
         _require_operation_time(deadline, reserve=reserve)

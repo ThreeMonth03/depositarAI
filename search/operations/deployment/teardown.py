@@ -23,7 +23,11 @@ import tempfile
 import time
 
 from search.operations.config import ProductConfig
-from search.operations.deployment import composition, inference
+from search.operations.deployment import (
+    composition,
+    inference,
+    query_verification,
+)
 from search.operations.deployment import runtime_docker
 from search.operations.deployment.gateway import bindings
 from search.operations.deployment.images import build as image_build
@@ -407,6 +411,7 @@ def stop_gateway(config, store, *, docker_runner=None):
         moves,
         {"removed": removed, "active": active},
     )
+    query_verification.discard(store)
     return {
         "schema_version": 1,
         "status": "gateway_stopped",
@@ -489,6 +494,7 @@ def stop_release(
         retired = _retire(store, "release", moves, {"removed": removed})
     finally:
         os.close(parent)
+    query_verification.discard(store)
     return {
         "schema_version": 1,
         "status": "release_stopped",
@@ -534,6 +540,7 @@ def stop_inference(config, store, slot, *, docker_runner=None):
         retired = _retire(store, "inference", moves, {"removed": removed})
     finally:
         os.close(parent)
+    query_verification.discard(store)
     return {
         "schema_version": 1,
         "status": "inference_stopped",
@@ -618,6 +625,7 @@ def retire_receipts(config, store, *, acknowledge_refresh=False):
             moves += [(parent, name) for name in epochs]
             record["runtime_epochs"] = epochs
         retired = _retire(store, "receipts", moves, record) if moves else None
+    query_verification.discard(store)
     return {
         "schema_version": 1,
         "status": "receipts_retired",

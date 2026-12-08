@@ -2,6 +2,7 @@
 
 from contextlib import ExitStack, redirect_stderr, redirect_stdout
 from dataclasses import replace
+import errno
 import hashlib
 import io
 import json
@@ -14,19 +15,28 @@ from unittest.mock import patch
 
 from search.operations import cli, lifecycle, model_integrity, model_volume
 from search.operations import state
-from search.operations.deployment import cutover, inference, teardown
+from search.operations.catalog import access, query
+from search.operations.deployment import (
+    cutover,
+    inference,
+    query_verification,
+    teardown,
+)
+from search.operations.deployment.gateway import activation, preparation
 from search.operations.deployment.runtime_docker import InferenceError
 from search.operations.config import ModelDigests, model_volume_name
-from search.operations.shared import private_io
+from search.operations.shared import persistent_usage, private_io
 from search.operations.state import (
     ActivationOutcomeError,
     StateStore,
     locked_state,
 )
+from tests.unit.catalog.test_access import AccessClient
+from tests.unit.catalog.test_projection import INDEX
 from tests.unit.deployment.gpu import fixtures
 from tests.unit.deployment.release.test_host import routed_release
 from tests.unit.deployment.release.test_peer import write as write_record
-from tests.unit.deployment.test_teardown import FakeDocker
+from tests.unit.deployment.test_teardown import FakeDocker, cache_fixture
 
 
 REVISION = "a" * 40
@@ -575,6 +585,63 @@ class CutoverTests(unittest.TestCase):
         self.stop_gateway.assert_not_called()
         self.assertEqual(self.pointer, self.read("active.json"))
 
+    def _planned_stop_with_cache(self, *, fail_cleanup):
+        peer, docker = self._routed_daemon()
+        self.stop_gateway.side_effect = self.teardown_gateway
+        cache = cache_fixture(self, self.config.state_root)
+        with locked_state(self.config) as store:
+            with state.operation(
+                store, "activate-gateway", PREVIOUS
+            ) as result:
+                result["active_changed"] = True
+            names = ["active.json", "gateway", result.receipt]
+            budget = persistent_usage.directory_bytes(
+                store.fd, names, allocated=True
+            ) + persistent_usage.publication_bytes(
+                store.fd, state.MAX_BYTES, 0
+            )
+        unlink = os.unlink
+
+        def fail_cache_unlink(name, **kwargs):
+            if name == cache.name:
+                raise OSError(errno.EIO, str(cache))
+            return unlink(name, **kwargs)
+
+        with (
+            patch.object(persistent_usage, "RETIRED_BYTES", budget),
+            patch.object(os, "unlink", side_effect=fail_cache_unlink)
+            if fail_cleanup
+            else ExitStack(),
+        ):
+            self.assertEqual(
+                "passed", self.preflight(docker_runner=docker)["status"]
+            )
+            stopped = self.planned_stop(docker_runner=docker)
+        self.assertEqual("gateway_stopped", stopped["status"])
+        self.assertNotIn(peer.gateway_id, docker.containers)
+        self.assertEqual(
+            "site_offline", self.read(cutover.UPDATE_RECEIPT)["cutover_status"]
+        )
+        retired = self.config.state_root / stopped["retired"]
+        self.assertEqual(
+            {"active.json", "gateway", result.receipt, "retired.json"},
+            {path.name for path in retired.iterdir()},
+        )
+        self.assertEqual(fail_cleanup, cache.exists())
+        with locked_state(self.config) as store:
+            self.assertFalse(state.started_receipts(store))
+
+    def test_planned_stop_fits_retirement_budget_with_verification_cache(self):
+        self._planned_stop_with_cache(fail_cleanup=False)
+
+    def test_planned_stop_ignores_verification_cache_unlink_failure(self):
+        with self.assertLogs(query_verification.__name__, "WARNING") as logs:
+            self._planned_stop_with_cache(fail_cleanup=True)
+        self.assertEqual(
+            ["query_verification_cache_cleanup_failed"],
+            [record.getMessage() for record in logs.records],
+        )
+
     def test_live_catalog_query_failure_stops_the_cutover_before_gpu_check(
         self,
     ):
@@ -587,6 +654,71 @@ class CutoverTests(unittest.TestCase):
         snapshot.assert_not_called()
         self.stop_gateway.assert_not_called()
         self.assertEqual(self.pointer, self.read("active.json"))
+
+    def test_denied_read_probe_during_stop_recheck_leaves_gateway_running(
+        self,
+    ):
+        self.context.update(root=self.root, bundle=SimpleNamespace())
+        self.context["plan"]["project"] = CATALOG
+        catalog = cutover.cutover_catalog
+        client = AccessClient(1)
+        client.password = "fixture-password"
+        client.values.update(
+            roles=access.role_definition(INDEX),
+            internalusers={"backend_roles": []},
+            rolesmapping={
+                "users": [access.USER],
+                "backend_roles": [],
+                "hosts": [],
+            },
+        )
+        path = f"/{INDEX}/_search"
+        client.probe_status[("POST", path)] = 401
+        projected = {}
+        authority = {
+            "runtime": {},
+            "catalog_identity": {
+                "physical_index": INDEX,
+                "projection_sha256": cutover.execution.digest_record(
+                    projected
+                ),
+            },
+            "credential_sha256": {},
+        }
+        cutover._target.return_value[0].catalog = authority
+        self.preflight()
+        self.query_check.side_effect = self.catalog_verify
+        gateway = cutover.composition.GATEWAY_PROJECT
+        docker = FakeDocker()
+        (gateway_id,) = docker.run(gateway, set(), 1)
+        with (
+            patch.object(catalog, "_leased", return_value=({}, [], {})),
+            patch.object(query.connection, "snapshot_peers", return_value={}),
+            patch.object(query, "read_authority", return_value=authority),
+            patch.object(query, "_authority_client", return_value=client),
+            patch.object(
+                query,
+                "_verify_projection_evidence",
+                return_value=(INDEX, projected),
+            ),
+            patch.object(
+                query, "_credentials", return_value=(client.password, {})
+            ),
+            self.assertRaisesRegex(
+                cutover.CutoverError, "^update_preflight_catalog_query$"
+            ),
+        ):
+            self.planned_stop(docker_runner=docker)
+        self.stop_gateway.assert_not_called()
+        self.assertEqual(self.pointer, self.read("active.json"))
+        self.assertEqual("running", docker.containers[gateway_id]["status"])
+        self.assertEqual([], docker.removals())
+        self.assertEqual({"GET", "POST"}, {call[0] for call in client.calls})
+        self.assertEqual(("POST", path), client.calls[-1][:2])
+        self.assertEqual(access.USER, client.calls[-1][3]["username"])
+        report = self.read(cutover.UPDATE_RECEIPT)
+        self.assertEqual("blocked", report["status"])
+        self.assertIs(report["active_changed"], False)
 
     def test_catalog_observation_feeds_live_query_verifier(self):
         catalog = cutover.cutover_catalog
@@ -871,6 +1003,70 @@ class CutoverTests(unittest.TestCase):
         report = cli._failure_report(activated.exception, "activate-gateway")
         self.assertIs(report["active_changed"], True)
         self.assertIs(report["activation_performed"], True)
+
+    def test_rollback_tracks_failed_preparation_and_previous_activation(self):
+        self.preflight()
+        self.planned_stop()
+        with patch.object(
+            cutover.CatalogBundle,
+            "load",
+            return_value=SimpleNamespace(bundle_id="1" * 64, documents=[{}]),
+        ):
+            lifecycle.restore_update_catalog(self.config)
+
+        host = SimpleNamespace(peer=object(), observe=object())
+        candidate = self.read("candidate.json")
+
+        def prepare(_config, _store, _revision, _plan, **_options):
+            query_verification.verify(self.context, host)
+            return {"status": "gateway_prepared", "active_changed": False}
+
+        def activate(_config, store, _revision, _plan, **_options):
+            query_verification.verify(self.context, host)
+            store.write("active.json", self.pointer)
+            return {
+                "status": "gateway_active",
+                "active_changed": True,
+                "activation_performed": True,
+                "confers_runtime_authority": True,
+            }
+
+        with (
+            patch.object(lifecycle, "revision", return_value=PREVIOUS),
+            patch.object(lifecycle, "_candidate", return_value=candidate),
+            patch.object(preparation, "prepare_gateway", side_effect=prepare),
+            patch.object(activation, "activate_gateway", side_effect=activate),
+            patch.object(
+                query,
+                "verify_authority",
+                side_effect=[OSError("query IO"), {}, {}],
+            ),
+            query_verification.new_deployment(),
+        ):
+            with self.assertRaisesRegex(OSError, "^query IO$") as failed:
+                lifecycle.prepare_gateway(self.config)
+            recovering = self.read(cutover.UPDATE_RECEIPT)
+            self.assertEqual("recovering", recovering["cutover_status"])
+            self.assertEqual(
+                "prepare-gateway", recovering["recovery"]["failed_step"]
+            )
+            lifecycle.prepare_gateway(self.config)
+            activated = lifecycle.activate_gateway(self.config)
+
+        outcome = self.read(cutover.UPDATE_RECEIPT)
+        self.assertEqual("rolled_back", outcome["cutover_status"])
+        self.assertNotIn("recovery", outcome)
+        self.assertEqual(self.pointer, self.read("active.json"))
+        for evidence, status, check_status in (
+            (failed.exception.query_verification, "failed", "failed"),
+            (activated["query_verification"], "staged", "verified"),
+        ):
+            receipt = evidence["receipt"]
+            self.assertEqual(PREVIOUS, self.read(receipt)["source_revision"])
+            self.assertEqual(status, self.read(receipt)["status"])
+            self.assertNotIn("query_verification", self.read(receipt))
+            self.assertEqual("full", evidence["checks"][0]["mode"])
+            self.assertEqual(check_status, evidence["checks"][0]["status"])
 
     def test_unconfirmed_activation_keeps_recorded_stop_change(self):
         self.preflight()

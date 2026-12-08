@@ -608,15 +608,42 @@ origin 的封存、執行中的容器及網路須相符。已支援辦公室 mTL
    `--target-source TARGET_CHECKOUT`。用 `--config` 指定現役設定，設定不同時加上
    `--target-config TARGET_CONFIG`。只有預檢通過，才可停止外層
    轉送與主機代理，並依[入口停用步驟](#stop-native-public-entry)解除共用網路連接。
-2. 用相同的現役設定與目標選項執行 `stop-gateway --for-update`，再以現役設定用
-   `stop-release --release SLOT` 逐一停止現役和待命 release。這會封存兩份
-   gateway 綁定。保留 session、資料與模型。
+2. 為本次回退建立[部署操作 ID](#deployment-operation-id)。用相同的現役設定與目標選項
+   執行 `stop-gateway --for-update`，再以現役設定用 `stop-release --release SLOT`
+   逐一停止現役和待命 release。這會封存兩份 gateway 綁定。保留 session、資料與模型。
 3. 若 `inference_slot.to_stop` 指出需要更換推論，用現役設定停止該 slot。
    接著在目標 checkout 依序執行 `start-inference`、`start-release`、
    `prepare-gateway` 與 `activate-gateway`。
 4. 驗證私有 loopback 的首頁、健康檢查與搜尋。目標版本支援 native 公開入口時，恢復
    該版入口設定和封存，依[公開入口恢復步驟](#restore-native-public-entry)恢復 HTTPS
    並驗收搜尋及配額。
+
+<a id="deployment-operation-id"></a>
+
+每次手動停機更新或回退開始前，請在執行部署指令的同一個 shell 建立新的操作 ID。
+`up-private` 與 `refresh-catalog` 會各自為每次執行建立 ID。
+
+```sh
+DEPOSITARAI_DEPLOYMENT_OPERATION_ID=$(python3 -I -S -B -c 'import uuid; print(uuid.uuid4().hex)')
+export DEPOSITARAI_DEPLOYMENT_OPERATION_ID
+```
+
+同一次部署連續成功執行 `start-release`、`prepare-gateway` 與 `activate-gateway` 時，
+後續步驟可沿用 release 運行後完成的查詢權威檢查。證明快取綁定完整的有效設定、
+解析後的公開入口 profile、release 清單、release ID 與部署 ID。清單包含映像及推論
+模型證據、執行身分、候選來源、索引及目錄快照。任何一項變更都會觸發完整檢查。
+快取存於 `$XDG_RUNTIME_DIR` 下的專用目錄，須由操作人員擁有、權限為 0700，且位於
+經核對的本機檔案系統。主機重啟、有其他操作插入、前一步收據無法確認或在最後核對時
+證明滿 30 分鐘，也會觸發完整檢查。
+沿用時，verifier 依封存的 catalog 獨立安排兩輪完整頁面與 mapping 讀取，
+比對所有文件與向量的即時回應，也照常核對查詢權限、憑證與容器狀態。
+
+`query_verification.checks` 在指令輸出記錄每次檢查的 `full` 或 `reused`、結果與完整檢查原因。
+每個產品狀態根最多保留一筆 1 MiB 的證明快取。快取使用獨立的磁碟統計，
+由 `doctor` 的 `query_verification_cache` 列出。寫入前須保留停機回退所需的磁碟空間。
+若空間不足、寫入失敗或摘要不符，下一步會做完整驗證。停機或退役時直接刪除快取，
+刪除失敗會記錄 `query_verification_cache_cleanup_failed`，停機仍可完成。
+`up-private` 與 `refresh-catalog` 的各子步驟以 `query_verification_modes` 彙總模式。
 
 #### 停機更新版本
 
@@ -660,6 +687,7 @@ origin 的封存、執行中的容器及網路須相符。已支援辦公室 mTL
   更換 slot 時，預檢從目標版本的封存核對映像，並獨立檢查舊 slot 的容器、網路與
   GPU 擁有權。舊 slot 使用 schema 1 的 `started.json` 時也可依此順序退場。
 
+  開始前先建立本次的[部署操作 ID](#deployment-operation-id)。
   預檢通過後，若新版本需要重新準備入口並沿用舊資料，先做
   [公開入口儲存預檢](#public-entry-storage-preflight)。啟用 native 公開入口的站點接著
   [停用入口並解除共用網路](#stop-native-public-entry)，再依序執行下列命令。
@@ -675,6 +703,7 @@ origin 的封存、執行中的容器及網路須相符。已支援辦公室 mTL
   $cli start-release
   $cli prepare-gateway
   $cli activate-gateway
+  unset DEPOSITARAI_DEPLOYMENT_OPERATION_ID
   ```
 
   Gateway 啟用成功且私有網站正常後，若前面停用了 native 公開入口且目標版本仍使用它，

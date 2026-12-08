@@ -197,15 +197,30 @@ def disk_capacity(config, docker):
 
 
 def _space(path, minimum):
-    info = os.statvfs(path)
+    available = _available(os.statvfs(path), minimum)
+    return path.stat().st_dev, available
+
+
+def reserve_cache_space(fd, pending):
+    """Leave the planned rollback disk reserve after optional publication."""
+    # The local cache may share its device with state, Docker, or both.
+    # Reserve both budgets without relying on a cached daemon configuration.
+    _available(
+        os.fstatvfs(fd),
+        MIN_STATE_BYTES + MIN_DOCKER_BYTES + pending,
+        free_inodes=3,
+    )
+
+
+def _available(info, minimum, *, free_inodes=1):
     available = info.f_bavail * info.f_frsize
     if (
         available < minimum
         or info.f_flag & os.ST_RDONLY
-        or (info.f_files and not info.f_favail)
+        or (info.f_files and info.f_favail < free_inodes)
     ):
         raise CutoverError("update_preflight_disk")
-    return path.stat().st_dev, available
+    return available
 
 
 def _site_records(store):

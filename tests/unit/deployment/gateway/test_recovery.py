@@ -953,7 +953,9 @@ class SwitchRecoveryTests(unittest.TestCase):
         with (
             mock.patch.object(lifecycle, "revision", return_value=revision),
             mock.patch.object(lifecycle, "_candidate"),
-            mock.patch.object(lifecycle, "_compatible_candidate"),
+            mock.patch.object(
+                lifecycle, "_compatible_candidate", return_value=None
+            ),
             mock.patch.object(
                 lifecycle, "_index_plan", return_value=self.plan
             ),
@@ -964,9 +966,6 @@ class SwitchRecoveryTests(unittest.TestCase):
                     "bundle_id": self.lease["bundle_id"],
                     "manifest_sha256": self.plan["manifest_sha256"],
                 },
-            ),
-            mock.patch.object(
-                lifecycle, "_with_evidence", side_effect=lambda r, *a: r
             ),
         ):
             return lifecycle.switch_gateway(

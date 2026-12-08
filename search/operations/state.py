@@ -676,6 +676,15 @@ def _change_model_marker(store, saved, record, was_legacy, *, rollback):
     return {"status": "rolled-back" if rollback else "migrated"}
 
 
+class OperationOutcome(dict):
+    """Mutable result fields bound to one operation receipt."""
+
+    def __init__(self, receipt):
+        super().__init__()
+        self.receipt = receipt
+        self.query_verification = None
+
+
 @contextmanager
 def operation(
     store: StateStore,
@@ -704,7 +713,7 @@ def operation(
     if tracks_route:
         store._activation_changed = False
     store.write(receipt, value)
-    outcome = {}
+    outcome = OperationOutcome(receipt)
     try:
         if on_started is not None:
             on_started(receipt)

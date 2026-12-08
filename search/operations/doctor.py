@@ -610,6 +610,8 @@ def _persistent_store_status(name, limit, scan):
 
 
 def _persistent_storage(report, config):
+    from search.operations.deployment import query_verification
+
     usage = {
         name: _persistent_store_status(name, *store)
         for name, store in _usage_scans(config).items()
@@ -622,6 +624,13 @@ def _persistent_storage(report, config):
             row["code"] == "persistent_usage_unavailable",
         ),
     )
+    cache = query_verification.cache_directory(config.state_root)
+    if cache is not None:
+        usage["query_verification_cache"] = _persistent_store_status(
+            "query_verification_cache",
+            query_verification.MAX_BYTES,
+            partial(persistent_usage.path_bytes, cache),
+        )
     report["checks"].append(
         {
             "name": "persistent_usage",

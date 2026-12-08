@@ -13,7 +13,12 @@ from unittest.mock import patch
 
 from search.operations import lifecycle, local_status, state
 from search.operations.config import GPUConfig, ProductConfig
-from search.operations.deployment import composition, session_store, teardown
+from search.operations.deployment import (
+    composition,
+    query_verification,
+    session_store,
+    teardown,
+)
 from search.operations.shared import persistent_usage, private_io
 from search.operations.state import locked_state
 
@@ -28,6 +33,17 @@ PREFIX = 5  # docker --host HOST --config DIRECTORY
 
 def container(number):
     return f"{number:064x}"
+
+
+def cache_fixture(test, root):
+    runtime = test.enterContext(tempfile.TemporaryDirectory(dir="/dev/shm"))
+    test.enterContext(patch.dict(os.environ, XDG_RUNTIME_DIR=runtime))
+    cache = query_verification.cache_directory(root)
+    cache.mkdir(mode=0o700)
+    path = cache / query_verification.CACHE_FILE
+    path.write_text("{}")
+    path.chmod(0o600)
+    return path
 
 
 class FakeDocker:
@@ -491,6 +507,8 @@ class TeardownTests(unittest.TestCase):
     def test_gateway_stop_retires_pointer_and_its_activation_receipts(self):
         project, website, release_ids = self.release()
         self.gateway(project)
+        receipt = "op-" + "1" * 32 + ".json"
+        cache = cache_fixture(self, self.config.state_root)
         with locked_state(self.config) as store:
             self.receipt(store, "2", "start-release", "staged")
         report = self.stop("stop_gateway")
@@ -512,11 +530,12 @@ class TeardownTests(unittest.TestCase):
         self.assertIn(website, self.docker.networks)
         self.assertNotIn("active.json", self.names())
         self.assertNotIn("gateway", self.names())
+        self.assertFalse(cache.exists())
         self.assertEqual(
             [
                 "active.json",
                 "gateway",
-                "op-" + "1" * 32 + ".json",
+                receipt,
                 "retired.json",
             ],
             self.names("retired", "0001-gateway"),
@@ -757,6 +776,26 @@ class TeardownTests(unittest.TestCase):
         reasons = lifecycle.status(self.config)["recovery_reasons"]
         self.assertNotIn("operation_failed", reasons)
         self.assertNotIn("activation_operation_unconfirmed", reasons)
+
+    def test_retire_receipts_discards_the_verification_cache(self):
+        project, _, _ = self.release()
+        self.gateway(project)
+        cache = cache_fixture(self, self.config.state_root)
+        partial = cache.with_name(".record-interrupted")
+        partial.write_text("{}")
+        with locked_state(self.config) as store:
+            self.receipt(store, "2", "start-release", "staged")
+            self.receipt(store, "3", "prepare-gateway", "failed")
+        report = lifecycle.retire_receipts(self.config)
+        self.assertEqual({"staged": 1, "failed": 1}, report["counts"])
+        root = self.config.state_root
+        retired = root / report["retired"]
+        for index, expected in (("1", root), ("2", retired), ("3", retired)):
+            receipt = "op-" + index * 32 + ".json"
+            self.assertTrue((expected / receipt).is_file())
+        self.assertFalse(cache.exists())
+        self.assertFalse(partial.exists())
+        self.assertFalse((retired / cache.name).exists())
 
     def test_retire_receipts_refuses_an_interrupted_operation(self):
         with locked_state(self.config) as store:

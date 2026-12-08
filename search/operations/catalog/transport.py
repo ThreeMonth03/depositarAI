@@ -23,6 +23,7 @@ import ssl
 import threading
 import time
 
+from search.operations.catalog.authority_pages import Page, PagesChanged
 from search.serialization import strict_json
 from search.operations.shared import bounded_json, phase_timer, private_io
 from search.operations.shared.bounded_http import AbortableConnection
@@ -176,6 +177,20 @@ def _credential_operation(username, method, path):
             )
     elif probe:
         raise TransportError("catalog_transport_credentials_operation_invalid")
+
+
+def _check_page(page, username, method, path):
+    if page is None:
+        return
+    if (
+        type(page) is not Page
+        or username is not None
+        or type(method) is not str
+        or type(path) is not str
+        or (method, path.rsplit("/", 1)[-1])
+        not in {("GET", "_mapping"), ("POST", "_search")}
+    ):
+        raise TransportError("catalog_transport_operation_invalid")
 
 
 class _PinnedHTTPSConnection(AbortableConnection, http.client.HTTPSConnection):
@@ -346,8 +361,7 @@ class OpenSearchClient:
             )
         return data
 
-    @phase_timer.timed("query_response_decode")
-    def _response_value(self, response, data, expired):
+    def _response_value(self, response, data, expired, page=None):
         if not 200 <= response.status <= 299:
             # Denial/absence probes only require status. Never return an
             # administrator error body, even if it happens to be JSON.
@@ -357,6 +371,17 @@ class OpenSearchClient:
             != "application/json"
         ):
             raise TransportError("catalog_transport_response_invalid")
+        if page is not None and page.matches(data):
+            self._remaining()
+            if expired.is_set():
+                raise TransportError(
+                    "catalog_transport_deadline_exceeded", transport="timeout"
+                )
+            return response.status, None
+        return self._decode_response(response.status, data, expired)
+
+    @phase_timer.timed("query_response_decode")
+    def _decode_response(self, status, data, expired):
         raw = bytes(data)
         bounded_json.predecode(raw)
         value = strict_json(raw)
@@ -368,7 +393,7 @@ class OpenSearchClient:
             raise TransportError(
                 "catalog_transport_deadline_exceeded", transport="timeout"
             )
-        return response.status, value
+        return status, value
 
     def request(
         self,
@@ -379,7 +404,9 @@ class OpenSearchClient:
         username=None,
         password=None,
         ndjson=False,
+        page=None,
     ):
+        _check_page(page, username, method, path)
         body, auth = self._prepare_request(
             method, path, payload, username, password, ndjson
         )
@@ -419,7 +446,9 @@ class OpenSearchClient:
             channel.settimeout(self._remaining())
             response = connection.getresponse()
             data = self._read_response(response, channel, expired)
-            return self._response_value(response, data, expired)
+            return self._response_value(response, data, expired, page)
+        except PagesChanged:
+            raise
         except (
             OSError,
             ValueError,

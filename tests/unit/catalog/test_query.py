@@ -6,13 +6,18 @@ from __future__ import annotations
 import base64
 from contextlib import contextmanager, nullcontext, redirect_stderr
 import copy
+from dataclasses import fields, is_dataclass, replace
+import errno
 import hashlib
 import io
+from ipaddress import IPv4Network
 import json
 import os
 from pathlib import Path
 import tempfile
+import threading
 import time
+from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
@@ -27,7 +32,16 @@ from search.operations.catalog import (
     transport,
 )
 from search.operations import cli, lifecycle
-from search.operations.shared import private_io
+from search.operations.config import (
+    GPUConfig,
+    NativePublicEntry,
+    ProductConfig,
+)
+from search.operations import state as product_state
+from search.operations.deployment import cutover, query_verification
+from search.operations.deployment.public_entry.profile import PublicEntryConfig
+from search.operations.heartbeat import settings as heartbeat_settings
+from search.operations.shared import persistent_usage, private_io
 from tests.unit.catalog.test_access import AccessClient
 from tests.unit.catalog.test_projection import (
     INDEX,
@@ -40,6 +54,31 @@ from tests.unit.catalog.test_reuse import PROFILE
 
 READ_MATERIALS = connection.materials
 EXPORT_CACHE = reuse.export
+DEPLOYMENT_ID = "1" * 32
+
+
+def changed_leaves(record):
+    """Produce independent alterations to each leaf of a parsed fixture."""
+    if is_dataclass(record):
+        for field in fields(record):
+            for path, value in changed_leaves(getattr(record, field.name)):
+                yield (
+                    (field.name, *path),
+                    replace(record, **{field.name: value}),
+                )
+    elif isinstance(record, dict) and record:
+        for key, nested in record.items():
+            for path, value in changed_leaves(nested):
+                yield (key, *path), {**record, key: value}
+    elif isinstance(record, tuple) and record:
+        for index, nested in enumerate(record):
+            for path, value in changed_leaves(nested):
+                yield (
+                    (index, *path),
+                    record[:index] + (value,) + record[index + 1 :],
+                )
+    else:
+        yield (), "changed"
 
 
 class QueryClient:
@@ -1116,6 +1155,899 @@ class CatalogQueryTests(unittest.TestCase):
             or (lambda _: (self.proof, self.containers, self.network)),
             opensearch_factory=self.os_factory,
         )
+
+    def deployment_fixture(self):
+        self.prepare_authority()
+        for container in self.containers:
+            container.update(self.inspect_row(container["Id"]))
+        embedding = self.proof["container_ids"]["ollama-embedding"]
+        self.containers.append(self.inspect_row(embedding))
+        self.network["Containers"][embedding] = {
+            "IPv4Address": "172.19.0.4/16"
+        }
+        self.context.update(
+            config=ProductConfig(
+                2,
+                self.root,
+                None,
+                None,
+                None,
+                GPUConfig("GPU-a", ("GPU-b", "GPU-c"), "GPU-d"),
+            ),
+            source_revision=self.context["plan"]["revision"],
+        )
+        image = {"image_id": "sha256:" + "a" * 64}
+        self.deployment_host = SimpleNamespace(
+            peer=None,
+            compose={"name": "release-fixture"},
+            image_proof=image,
+            inference_compose={"name": "inference-fixture"},
+            query_inference={"receipt": {"runtime_verified": True}},
+            query_inference_rows=[self.inspect_row("9" * 64)],
+            query_manifest=query_verification.release_manifest(
+                {"conversation-api": image},
+                {"api": {"model": {"sha256": "b" * 64}}},
+                {"scope-model": {"image_id": "sha256:" + "c" * 64}},
+                {"project": "inference-fixture"},
+                {"status": "sealed"},
+            ),
+            query_release_rows=[self.inspect_row("8" * 64)],
+            observe=lambda _: (self.proof, self.containers, self.network),
+        )
+        original = self.client.request
+        wire = object.__new__(transport.OpenSearchClient)
+        wire._remaining = lambda: 20
+        expired = threading.Event()
+        takes = iter(range(10000))
+
+        def http(method, path, payload=None, *, page=None, **kwargs):
+            status, value = original(method, path, payload, **kwargs)
+            if page is None:
+                return status, value
+            if method == "POST":
+                value = {"took": next(takes), **value}
+            response = SimpleNamespace(
+                status=status,
+                getheader=lambda *_: "application/json",
+            )
+            return wire._response_value(
+                response,
+                private_io.canonical(value)
+                if method == "GET"
+                else json.dumps(value, separators=(",", ":")).encode(),
+                expired,
+                page,
+            )
+
+        self.client.request = http
+        call = query.verify_authority
+
+        def verify(ctx, **options):
+            return call(ctx, opensearch_factory=self.os_factory, **options)
+
+        patch.object(query, "verify_authority", side_effect=verify).start()
+
+    @staticmethod
+    def inspect_row(identifier):
+        return {
+            "Id": identifier,
+            "State": {"StartedAt": "fixture-start"},
+            "Image": "sha256:" + "7" * 64,
+            "Config": {},
+            "HostConfig": {},
+            "Mounts": [
+                {"Source": "/fixture", "Destination": "/catalog", "RW": False}
+            ],
+        }
+
+    @contextmanager
+    def deployment_store(self):
+        with (
+            tempfile.TemporaryDirectory(dir=self.root) as raw,
+            tempfile.TemporaryDirectory(dir="/dev/shm") as runtime,
+            patch.dict(
+                os.environ,
+                {
+                    "XDG_RUNTIME_DIR": runtime,
+                    query_verification.OPERATION_ENV: DEPLOYMENT_ID,
+                },
+            ),
+        ):
+            root = Path(raw)
+            (root / "candidate.json").write_text(
+                '{"source_revision":"fixture"}'
+            )
+            (root / "candidate.json").chmod(0o600)
+            yield root
+
+    def proof_path(self, root):
+        return query_verification.cache_directory(root) / (
+            query_verification.CACHE_FILE
+        )
+
+    def deployment_step(
+        self,
+        root,
+        name,
+        *,
+        start=False,
+        checks=2,
+        scope=None,
+        reject=False,
+    ):
+        fd = private_io.open_directory(root)
+        store = product_state.StateStore(root, fd)
+        revision = self.context["plan"]["revision"]
+        try:
+            with (
+                scope if scope is not None else nullcontext(),
+                query_verification.step(store, name, revision) as outcome,
+                query.phase_timer.recording() as timings,
+            ):
+                for index in range(checks):
+                    if start and index == 0:
+                        rows = self.deployment_host.query_release_rows
+                        self.deployment_host.query_release_rows = []
+                    query_verification.verify(
+                        self.context, self.deployment_host
+                    )
+                    if start and index == 0:
+                        self.deployment_host.query_release_rows = rows
+                if name == "activate-gateway":
+                    outcome["active_changed"] = True
+                if reject:
+                    raise RuntimeError("fixture rejects after authority check")
+            receipt = store.read(outcome.receipt)
+            self.assertNotIn("query_verification", receipt)
+            self.assertIn(receipt, product_state.operation_receipts(store))
+            evidence = outcome.query_verification
+            self.assertFalse(list(root.glob("query-verification-*.json")))
+            modes = [check["mode"] for check in evidence["checks"]]
+        finally:
+            os.close(fd)
+        return modes, timings, evidence
+
+    def test_deployment_reuses_only_after_release_runtime_is_present(self):
+        self.deployment_fixture()
+        with self.deployment_store() as root:
+            start, timings, evidence = self.deployment_step(
+                root, "start-release", start=True
+            )
+            self.assertEqual(["full", "full"], start)
+            self.assertEqual(4, timings["query_projection"]["count"])
+            path = self.proof_path(root)
+            self.assertEqual(0o600, path.stat().st_mode & 0o777)
+            origin = evidence["receipt"]
+            prepare, timings, carried = self.deployment_step(
+                root, "prepare-gateway"
+            )
+            self.assertEqual(["reused", "reused"], prepare)
+            self.assertEqual(origin, carried["checks"][0]["origin_operation"])
+            self.assertNotIn("query_projection", timings)
+            self.assertEqual(4, timings["query_permissions"]["count"])
+            activate, timings, evidence = self.deployment_step(
+                root, "activate-gateway"
+            )
+            self.assertEqual(["reused", "reused"], activate)
+            self.assertEqual(origin, evidence["checks"][0]["origin_operation"])
+            self.assertNotIn("query_projection", timings)
+            self.assertEqual(4, timings["query_projection_witness"]["count"])
+            self.assertEqual(4, timings["query_permissions"]["count"])
+            self.assertEqual([path], list(path.parent.iterdir()))
+
+    def assert_deployment_full_check(self, name, change, *, reason=None):
+        with self.subTest(change=name), self.deployment_store() as root:
+            self.assertEqual(
+                ["full", "reused"],
+                self.deployment_step(root, "start-release")[0],
+            )
+            with change(root):
+                modes, timings, evidence = self.deployment_step(
+                    root, "prepare-gateway", checks=1
+                )
+            self.assertEqual(["full"], modes)
+            self.assertEqual(2, timings["query_projection"]["count"])
+            if reason:
+                self.assertEqual(reason, evidence["checks"][0]["reason"])
+
+    def test_failed_preparation_cache_cannot_spend_rollback_receipt_budget(
+        self,
+    ):
+        self.deployment_fixture()
+        with self.deployment_store() as root:
+            self.deployment_step(root, "start-release")
+            with self.assertRaisesRegex(RuntimeError, "fixture rejects"):
+                self.deployment_step(root, "prepare-gateway", reject=True)
+            self.assertTrue(self.proof_path(root).is_file())
+            receipt_bytes = sum(
+                item.stat().st_size for item in root.glob("op-*.json")
+            )
+            stop_bytes = len(
+                private_io.canonical(
+                    {
+                        "schema_version": 1,
+                        "operation": "stop-release",
+                        "source_revision": self.context["source_revision"],
+                        "status": "staged",
+                        "active_changed": False,
+                    }
+                )
+            )
+            with (root / ".record-interrupted").open("wb") as pending:
+                pending.truncate(
+                    persistent_usage.RECEIPT_BYTES
+                    - 2 * product_state.MAX_BYTES
+                    - receipt_bytes
+                    - stop_bytes
+                    - 200
+                )
+            self.deployment_step(root, "stop-release", checks=0)
+            self.assertEqual(
+                ["full"],
+                self.deployment_step(root, "start-release", checks=1)[0],
+            )
+            self.assertEqual(4, len(list(root.glob("op-*.json"))))
+
+    def test_cache_preserves_physical_space_for_the_whole_rollback(self):
+        self.deployment_fixture()
+        with self.deployment_store() as root:
+            self.deployment_step(root, "start-release")
+            parent = self.proof_path(root).parent.parent.stat()
+            statvfs = os.fstatvfs
+
+            def capacity(fd):
+                info = os.fstat(fd)
+                if (info.st_dev, info.st_ino) != (
+                    parent.st_dev,
+                    parent.st_ino,
+                ):
+                    return statvfs(fd)
+                return SimpleNamespace(
+                    f_bsize=4096,
+                    f_frsize=4096,
+                    f_favail=32,
+                    f_files=64,
+                    f_bavail=(
+                        cutover.MIN_STATE_BYTES + cutover.MIN_DOCKER_BYTES
+                    )
+                    // 4096,
+                    f_flag=0,
+                )
+
+            with patch.object(os, "fstatvfs", side_effect=capacity):
+                modes, _, prepare = self.deployment_step(
+                    root, "prepare-gateway", checks=1
+                )
+            self.assertEqual(["reused"], modes)
+            self.assertEqual("staged", prepare["status"])
+            self.assertEqual("unavailable", prepare["proof_status"])
+            self.assertFalse(self.proof_path(root).exists())
+            modes, timings, _ = self.deployment_step(
+                root, "activate-gateway", checks=1
+            )
+            self.assertEqual(["full"], modes)
+            self.assertEqual(2, timings["query_projection"]["count"])
+
+    def test_cache_io_failure_including_post_link_fsync_discards_record(self):
+        self.deployment_fixture()
+        for operation in ("link", "fsync"):
+            with (
+                self.subTest(operation=operation),
+                self.deployment_store() as root,
+            ):
+                self.deployment_step(root, "start-release")
+                path = self.proof_path(root)
+                with self.fail_cache_io(operation, path):
+                    _, _, prepared = self.deployment_step(
+                        root, "prepare-gateway", checks=1
+                    )
+                self.assertEqual("staged", prepared["status"])
+                self.assertEqual("unavailable", prepared["proof_status"])
+                self.assertEqual([], list(path.parent.iterdir()))
+                modes, timings, _ = self.deployment_step(
+                    root, "activate-gateway", checks=1
+                )
+                self.assertEqual(["full"], modes)
+                self.assertEqual(2, timings["query_projection"]["count"])
+
+    def fail_cache_io(self, operation, path):
+        original = getattr(os, operation)
+        parent = path.parent.stat()
+
+        def link(source, target, **kwargs):
+            if target == path.name:
+                raise OSError(errno.EIO, "fixture cache link")
+            return original(source, target, **kwargs)
+
+        def fsync(fd):
+            info = os.fstat(fd)
+            if (info.st_dev, info.st_ino) == (parent.st_dev, parent.st_ino):
+                if path.exists():
+                    raise OSError(errno.EIO, "fixture cache directory fsync")
+            return original(fd)
+
+        return patch.object(
+            os, operation, link if operation == "link" else fsync
+        )
+
+    def test_deployment_binding_changes_force_full_check(self):
+        self.deployment_fixture()
+        mount = self.containers[0]["Mounts"][0]
+        release_row = self.deployment_host.query_release_rows[0]
+        plan = self.context["plan"]
+        changes = (
+            ("catalog slot", plan, {"slot": "different"}),
+            (
+                "catalog start",
+                self.containers[0]["State"],
+                {"StartedAt": "new"},
+            ),
+            (
+                "catalog image",
+                self.containers[0],
+                {"Image": "sha256:" + "9" * 64},
+            ),
+            ("catalog mount source", mount, {"Source": "/other"}),
+            ("catalog mount read-only flag", mount, {"RW": True}),
+            ("release ID", release_row, {"Id": "9" * 64}),
+            ("release start", release_row["State"], {"StartedAt": "new"}),
+            (
+                "release intent",
+                self.deployment_host.compose,
+                {"name": "other"},
+            ),
+            (
+                "release image",
+                self.deployment_host.image_proof,
+                {"image_id": "different"},
+            ),
+        )
+        for name, target, replacement in changes:
+            self.assert_deployment_full_check(
+                name,
+                lambda _, target=target, replacement=replacement: patch.dict(
+                    target, replacement
+                ),
+            )
+
+    def public_entry_fixture(self):
+        file = self.root / "entry.json"
+        secret = self.root / "edge-secret"
+        tls = self.root / "tls"
+        entry = NativePublicEntry(
+            file,
+            "10.23.1.0/28",
+            "https://public.example.test",
+            secret,
+            tls,
+            ingress_subnet=IPv4Network("10.23.2.0/28"),
+            state_root=self.root / "entry",
+        )
+        self.context["config"] = replace(
+            self.context["config"], native_public_entry=entry
+        )
+        profile = PublicEntryConfig(
+            1,
+            entry.state_root,
+            entry.origin,
+            secret,
+            self.root / "redis",
+            native_gateway_subnet=entry.subnet,
+            native_gateway_tls=tls,
+            network_subnets={"website": "10.23.3.0/28"},
+        )
+        return patch.object(
+            query_verification,
+            "load_public_entry_config",
+            return_value=profile,
+        )
+
+    def test_reviewed_release_inputs_independently_force_full_verification(
+        self,
+    ):
+        self.deployment_fixture()
+        with self.public_entry_fixture() as parsed:
+            config = self.context["config"]
+            manifest = self.deployment_host.query_manifest
+            profile = parsed.return_value
+            changes = (
+                (
+                    "cache TTL",
+                    patch.dict(
+                        self.context,
+                        config=replace(
+                            config,
+                            cache_ttl_seconds=60,
+                        ),
+                    ),
+                ),
+                (
+                    "inference model evidence",
+                    patch.dict(
+                        manifest["models"]["api"]["model"],
+                        sha256="9" * 64,
+                    ),
+                ),
+                (
+                    "inference image",
+                    patch.dict(
+                        manifest["inference_images"]["scope-model"],
+                        image_id="sha256:" + "9" * 64,
+                    ),
+                ),
+                (
+                    "reserved ingress subnet",
+                    patch.dict(
+                        self.context,
+                        config=replace(
+                            config,
+                            native_public_entry=replace(
+                                config.native_public_entry,
+                                ingress_subnet=IPv4Network("10.23.4.0/28"),
+                            ),
+                        ),
+                    ),
+                ),
+                (
+                    "parsed public entry",
+                    patch.dict(
+                        profile.network_subnets,
+                        website="10.23.5.0/28",
+                    ),
+                ),
+            )
+            for label, change in changes:
+                self.assert_deployment_full_check(
+                    label, lambda _: change, reason="binding_changed"
+                )
+
+    def test_every_effective_configuration_leaf_is_bound(self):
+        self.deployment_fixture()
+        with self.public_entry_fixture():
+            heartbeat = heartbeat_settings.parse(
+                {
+                    "urls_file": str(self.root / "heartbeat-urls"),
+                    "allowed_hosts": ["monitor.example.test"],
+                },
+                self.root,
+            )
+            original = replace(self.context["config"], heartbeat=heartbeat)
+            with patch.dict(self.context, config=original):
+                for path, modified in changed_leaves(original):
+                    self.assert_deployment_full_check(
+                        path,
+                        lambda _: patch.dict(self.context, config=modified),
+                        reason="binding_changed",
+                    )
+
+    def test_deployment_manifest_and_admin_material_change_force_full_check(
+        self,
+    ):
+        self.deployment_fixture()
+        original = query.read_authority
+
+        def authority(context):
+            current = original(context)
+            return {
+                **current,
+                "catalog_identity": {
+                    **current["catalog_identity"],
+                    "manifest_sha256": "4" * 64,
+                },
+            }
+
+        self.assert_deployment_full_check(
+            "sealed manifest",
+            lambda _: patch.object(
+                query, "read_authority", side_effect=authority
+            ),
+        )
+        for name, materials in (
+            ("admin password", ("8" * 64, b"sealed-ca")),
+            ("root CA", ("a" * 64, b"different-ca")),
+        ):
+            self.assert_deployment_full_check(
+                name,
+                lambda _, materials=materials: patch.object(
+                    connection, "materials", return_value=materials
+                ),
+            )
+
+    def test_deployment_catalog_id_and_network_change_force_full_check(self):
+        self.deployment_fixture()
+        original = query.read_authority
+
+        @contextmanager
+        def change(_root):
+            role = "fess-search"
+            previous, replacement = self.proof["container_ids"][role], "d" * 64
+            entry = self.network["Containers"][previous]
+
+            def authority(context):
+                current = original(context)
+                return {
+                    **current,
+                    "runtime": {
+                        **current["runtime"],
+                        "container_ids": self.proof["container_ids"],
+                    },
+                }
+
+            with (
+                patch.dict(self.proof["container_ids"], {role: replacement}),
+                patch.dict(self.containers[0], {"Id": replacement}),
+                patch.dict(self.network["Containers"], {replacement: entry}),
+                patch.object(query, "read_authority", side_effect=authority),
+            ):
+                yield
+
+        self.assert_deployment_full_check(
+            "catalog container replacement", change
+        )
+        old_ip = self.containers[0]["NetworkSettings"]["Networks"]
+        attachment = next(iter(old_ip.values()))
+        entry = self.network["Containers"][self.containers[0]["Id"]]
+
+        @contextmanager
+        def peer(_root):
+            with (
+                patch.dict(attachment, {"IPAddress": "172.19.0.9"}),
+                patch.dict(entry, {"IPv4Address": "172.19.0.9/16"}),
+            ):
+                yield
+
+        self.assert_deployment_full_check("pinned peer", peer)
+
+        @contextmanager
+        def network(_root):
+            replacement = "e" * 64
+
+            def authority(context):
+                current = original(context)
+                return {
+                    **current,
+                    "runtime": {
+                        **current["runtime"],
+                        "network_id": replacement,
+                    },
+                }
+
+            with (
+                patch.dict(self.proof, {"network_id": replacement}),
+                patch.dict(attachment, {"NetworkID": replacement}),
+                patch.dict(
+                    next(
+                        iter(
+                            self.containers[1]["NetworkSettings"][
+                                "Networks"
+                            ].values()
+                        )
+                    ),
+                    {"NetworkID": replacement},
+                ),
+                patch.object(query, "read_authority", side_effect=authority),
+            ):
+                yield
+
+        self.assert_deployment_full_check(
+            "catalog network replacement", network
+        )
+
+    def test_deployment_missing_unsafe_or_tampered_proof_forces_full_check(
+        self,
+    ):
+        self.deployment_fixture()
+
+        @contextmanager
+        def modify(root, change):
+            proof_path = self.proof_path(root)
+            if change == "missing":
+                proof_path.unlink()
+            elif change == "mode":
+                proof_path.chmod(0o644)
+            elif change == "invalid":
+                proof_path.write_text("{")
+            else:
+                record = json.loads(proof_path.read_bytes())
+                if change == "altered valid JSON":
+                    record["record"]["verified_ns"] += 1
+                else:
+                    record["record"].pop("binding")
+                    record["sha256"] = execution.digest_record(
+                        record["record"]
+                    )
+                proof_path.write_bytes(private_io.canonical(record))
+            yield
+
+        for name in (
+            "missing",
+            "mode",
+            "invalid",
+            "altered valid JSON",
+            "valid digest without binding",
+        ):
+            self.assert_deployment_full_check(
+                name, lambda root, name=name: modify(root, name)
+            )
+
+    def test_deployment_proof_requires_its_private_receipt(self):
+        self.deployment_fixture()
+
+        @contextmanager
+        def remove_receipt(root):
+            entry = json.loads(self.proof_path(root).read_bytes())
+            (root / entry["record"]["producer"]).unlink()
+            yield
+
+        self.assert_deployment_full_check(
+            "missing operation receipt", remove_receipt
+        )
+
+    def test_deployment_proof_expires_at_the_limit_and_after_reboot(self):
+        self.deployment_fixture()
+        start = ("fixture-boot", 100)
+        with patch.object(query_verification, "_clock", return_value=start):
+            for current in (
+                ("fixture-boot", 100 + query_verification.MAX_AGE_NS),
+                ("different-boot", 100),
+                ("fixture-boot", 99),
+            ):
+                self.assert_deployment_full_check(
+                    current,
+                    lambda _, current=current: patch.object(
+                        query_verification, "_clock", return_value=current
+                    ),
+                )
+
+    def test_deployment_expiry_during_final_fence_forces_full_check(self):
+        self.deployment_fixture()
+        clock = [100]
+        fence = query._verify_authority_fence
+
+        def late_fence(*args):
+            fence(*args)
+            clock[0] = 100 + query_verification.MAX_AGE_NS
+
+        with (
+            self.deployment_store() as root,
+            patch.object(
+                query_verification,
+                "_clock",
+                side_effect=lambda: ("boot", clock[0]),
+            ),
+        ):
+            self.deployment_step(root, "start-release")
+            with patch.object(
+                query, "_verify_authority_fence", side_effect=late_fence
+            ):
+                modes, timings, details = self.deployment_step(
+                    root, "prepare-gateway", checks=1
+                )
+        self.assertEqual(["full"], modes)
+        self.assertEqual("proof_expired", details["checks"][0]["reason"])
+        self.assertEqual(2, timings["query_projection_witness"]["count"])
+        self.assertEqual(2, timings["query_projection"]["count"])
+
+    def test_deployment_missing_inventory_page_forces_two_full_scans(self):
+        with patch.object(projection, "PAGE_SIZE", 1):
+            self.deployment_fixture()
+            for scan in (0, 1):
+                with self.subTest(scan=scan), self.deployment_store() as root:
+                    self.deployment_step(root, "start-release", checks=1)
+                    self.omit_inventory_page(root, scan)
+                    modes, timings, details = self.deployment_step(
+                        root, "prepare-gateway", checks=1
+                    )
+                    self.assertEqual(["full"], modes)
+                    self.assertEqual(
+                        "scan_changed", details["checks"][0]["reason"]
+                    )
+                    self.assertEqual(2, timings["query_projection"]["count"])
+
+    def test_deployment_runtime_storage_revoked_during_final_fence(self):
+        self.deployment_fixture()
+        fence = query._verify_authority_fence
+
+        def revoke_storage(*args):
+            fence(*args)
+            Path(os.environ["XDG_RUNTIME_DIR"]).chmod(0o755)
+
+        with self.deployment_store() as root:
+            self.deployment_step(root, "start-release")
+            with patch.object(
+                query, "_verify_authority_fence", side_effect=revoke_storage
+            ):
+                modes, timings, details = self.deployment_step(
+                    root, "prepare-gateway"
+                )
+        self.assertEqual(["full", "full"], modes)
+        self.assertEqual(4, timings["query_projection"]["count"])
+        self.assertEqual(
+            ["runtime_directory_unsafe"] * 2,
+            [check["reason"] for check in details["checks"]],
+        )
+
+    def omit_inventory_page(self, root, scan):
+        proof = self.proof_path(root)
+        entry = json.loads(proof.read_bytes())
+        record = entry["record"]
+        self.assertEqual(
+            [0, 1], [page[2]["from"] for page in record["pages"][scan][1:-1]]
+        )
+        del record["pages"][scan][2]
+        entry["sha256"] = execution.digest_record(record)
+        proof.write_bytes(private_io.canonical(entry))
+
+    def test_deployment_id_required_for_all_reuse(self):
+        self.deployment_fixture()
+        for operation_id, reason in (
+            (None, "operation_id_missing"),
+            ("2" * 32, "operation_id_changed"),
+        ):
+            with self.subTest(reason=reason), self.deployment_store() as root:
+                self.deployment_step(root, "start-release")
+                modes, timings, details = self.deployment_step(
+                    root,
+                    "prepare-gateway",
+                    checks=1,
+                    scope=query_verification.deployment(operation_id),
+                )
+                self.assertEqual(["full"], modes)
+                self.assertEqual(reason, details["checks"][0]["reason"])
+                self.assertEqual(2, timings["query_projection"]["count"])
+        with self.deployment_store() as root:
+            modes, _, _ = self.deployment_step(
+                root,
+                "start-release",
+                scope=query_verification.deployment(None),
+            )
+            self.assertEqual(["full", "full"], modes)
+            self.assertFalse(self.proof_path(root).exists())
+
+    def test_deployment_runtime_storage_must_be_local_and_private(self):
+        self.deployment_fixture()
+
+        @contextmanager
+        def bad_mode():
+            runtime = Path(os.environ["XDG_RUNTIME_DIR"])
+            runtime.chmod(0o755)
+            try:
+                yield
+            finally:
+                runtime.chmod(0o700)
+
+        @contextmanager
+        def bad_owner():
+            owner = Path(os.environ["XDG_RUNTIME_DIR"]).stat()
+            fstat = os.fstat
+
+            def other_uid(fd):
+                info = fstat(fd)
+                if (info.st_dev, info.st_ino) != (owner.st_dev, owner.st_ino):
+                    return info
+                fields = list(info)
+                fields[4] = owner.st_uid + 1
+                return os.stat_result(fields)
+
+            with patch.object(os, "fstat", side_effect=other_uid):
+                yield
+
+        for change, reason in (
+            (
+                patch.dict(os.environ, {"XDG_RUNTIME_DIR": ""}),
+                "runtime_directory_missing",
+            ),
+            (
+                patch.object(
+                    query_verification, "_filesystem_type", return_value=0x6969
+                ),
+                "runtime_filesystem_untrusted",
+            ),
+            (bad_mode(), "runtime_directory_unsafe"),
+            (bad_owner(), "runtime_directory_unsafe"),
+        ):
+            with self.subTest(change=change), self.deployment_store() as root:
+                self.deployment_step(root, "start-release")
+                with change:
+                    modes, timings, details = self.deployment_step(
+                        root, "prepare-gateway"
+                    )
+                self.assertEqual(["full", "full"], modes)
+                self.assertEqual(
+                    [reason] * 2,
+                    [check["reason"] for check in details["checks"]],
+                )
+                self.assertEqual(4, timings["query_projection"]["count"])
+
+    def test_deployment_reports_failed_check_details_without_publishing(self):
+        self.deployment_fixture()
+        with self.deployment_store() as root:
+            _, _, start = self.deployment_step(root, "start-release")
+            self.client.access.probe_status[
+                ("PUT", "/" + INDEX + "/_doc/authorization-probe")
+            ] = 200
+            with self.assertRaisesRegex(
+                ValueError, "privilege_probe_failed"
+            ) as raised:
+                self.deployment_step(root, "prepare-gateway")
+            evidence = raised.exception.query_verification
+            receipt = evidence["receipt"]
+            self.assertEqual("failed", evidence["status"])
+            self.assertEqual("failed", evidence["checks"][0]["status"])
+            self.assertEqual(
+                "failed", json.loads((root / receipt).read_bytes())["status"]
+            )
+            summary = json.loads(self.proof_path(root).read_bytes())
+            self.assertEqual(start["receipt"], summary["record"]["producer"])
+
+    def test_verified_checks_do_not_publish_for_failed_or_unchecked_steps(
+        self,
+    ):
+        self.deployment_fixture()
+        for checked in (True, False):
+            with (
+                self.subTest(checked=checked),
+                self.deployment_store() as root,
+            ):
+                _, _, start = self.deployment_step(root, "start-release")
+                if checked:
+                    with self.assertRaisesRegex(
+                        RuntimeError, "fixture rejects"
+                    ):
+                        self.deployment_step(
+                            root, "prepare-gateway", checks=1, reject=True
+                        )
+                else:
+                    self.deployment_step(root, "prepare-gateway", checks=0)
+                summary = json.loads(self.proof_path(root).read_bytes())
+                self.assertEqual(
+                    start["receipt"], summary["record"]["producer"]
+                )
+
+    def test_deployment_chain_cannot_cross_an_intervening_operation(self):
+        self.deployment_fixture()
+
+        @contextmanager
+        def intervening(root):
+            descriptor = private_io.open_directory(root)
+            try:
+                with product_state.operation(
+                    product_state.StateStore(root, descriptor),
+                    "start-inference",
+                    self.context["plan"]["revision"],
+                ):
+                    pass
+            finally:
+                os.close(descriptor)
+            yield
+
+        self.assert_deployment_full_check("intervening operation", intervening)
+
+    def test_deployment_reuse_detects_live_projection_drift_after_permissions(
+        self,
+    ):
+        self.deployment_fixture()
+        with self.deployment_store() as root:
+            self.deployment_step(root, "start-release")
+            row = self.client.projection.rows[0]["_source"]
+            vectors = row[projection.filters.VECTOR_PATH]
+
+            def drift(_):
+                vectors[0]["vector"][0] = 2.0
+
+            self.client.after_access = drift
+            with self.assertRaisesRegex(ValueError, "vector_evidence_changed"):
+                self.deployment_step(root, "prepare-gateway")
+
+    def test_deployment_reuse_runs_live_permission_probes(self):
+        self.deployment_fixture()
+        with self.deployment_store() as root:
+            self.deployment_step(root, "start-release")
+            self.client.access.probe_status[
+                ("PUT", "/" + INDEX + "/_doc/authorization-probe")
+            ] = 200
+            with self.assertRaisesRegex(ValueError, "privilege_probe_failed"):
+                self.deployment_step(root, "prepare-gateway")
 
     def test_read_authority_rechecks_sealed_receipts_without_writes_or_http(
         self,

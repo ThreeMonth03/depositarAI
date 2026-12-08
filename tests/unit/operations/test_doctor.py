@@ -21,6 +21,7 @@ from search.operations.config import (
     model_volume_name,
     validate_config,
 )
+from search.operations.deployment import query_verification
 from search.operations.shared import network_pool, persistent_usage
 from search.operations.shared.source_identity import (
     SOURCE_PATHS,
@@ -161,7 +162,8 @@ class ProductDoctorTests(unittest.TestCase):
                 self.subTest(used=used),
                 mock.patch.object(persistent_usage, "RECEIPT_BYTES", cap),
             ):
-                (receipts / "op-private.json").write_bytes(b"x" * used)
+                primary = receipts / "op-private.json"
+                primary.write_bytes(b"x" * used)
                 report = self.run_doctor()
                 row = next(
                     item
@@ -178,6 +180,20 @@ class ProductDoctorTests(unittest.TestCase):
                     "blocked" if status == "blocked" else "ok",
                 )
                 self.assertNotIn("op-private.json", json.dumps(report))
+
+    def test_verification_cache_usage_is_separate_and_advisory(self):
+        runtime = self.private / "runtime"
+        with mock.patch.dict(os.environ, XDG_RUNTIME_DIR=str(runtime)):
+            cache = query_verification.cache_directory(self.config.state_root)
+            cache.mkdir(parents=True)
+            (cache / query_verification.CACHE_FILE).write_bytes(b"x" * 97)
+            with mock.patch.object(query_verification, "MAX_BYTES", 100):
+                row = self.usage()
+        usage = row["usage"]
+        self.assertEqual(0, usage["operation_receipts"]["used_bytes"])
+        self.assertEqual(97, usage["query_verification_cache"]["used_bytes"])
+        self.assertEqual("ok", row["status"])
+        self.assertNotIn(str(cache), json.dumps(row))
 
     def test_public_entry_usage_is_measured_in_its_separate_root(self):
         entry_root = self.private / "separate-entry"
