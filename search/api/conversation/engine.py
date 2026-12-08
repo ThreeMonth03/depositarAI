@@ -28,6 +28,7 @@ from ..shared.catalog import sealed_bundle
 from . import cues
 from .calendar import (
     calendar_text,
+    calendar_with_month_range,
     civil_day_edit,
     corrected_pending,
     coverage_cutoff,
@@ -829,6 +830,9 @@ def _intersect_lower_bound(start, previous):
 def _civil_interval(request, plan, calendar, relative_cues):
     if plan.lunar_time or relative_cues:
         return None
+    months = calendar.month_range
+    if months and (plan.action == "refine" or not months.inherits_year):
+        return Interval(start=months.start, end=months.end)
     previous = request.state.time if plan.action == "refine" else None
     if previous is not None:
         added, _ = _period_addition(request.query)
@@ -1709,6 +1713,18 @@ def _limit_plan(plan, request, limits):
     return plan
 
 
+def _calendar_for_turn(request):
+    interval = request.state.time
+    year = None
+    if request.state.topic and _single_closed_year(
+        interval, *_effective_date_bounds(interval)
+    ):
+        year = interval.start[:4]
+    return calendar_with_month_range(
+        request.query, calendar_text(request.query), committed_year=year
+    )
+
+
 async def _plan(
     request, request_id, call, response, translate, deadline, limits
 ):
@@ -1720,7 +1736,7 @@ async def _plan(
     original = _resumable(request)
     # A yes takes the offered order before any gate reads the turn.
     request, confirmed = confirmed_range(original)
-    calendar = calendar_text(request.query)
+    calendar = _calendar_for_turn(request)
     if calendar.reason == "reversed_time":
         # Only digits from the user's own dates; no model reads the turn.
         return response(

@@ -11,6 +11,7 @@ from search.api.shared.config import Settings
 from search.api.conversation.calendar import (
     CalendarText,
     calendar_text,
+    calendar_with_month_range,
     corrected_pending,
     literal_interval,
     number,
@@ -40,6 +41,22 @@ CSV_ONLY = FormatCondition(include=["CSV"])
 
 
 class CalendarTextTests(unittest.TestCase):
+    def test_month_range_requires_an_isolated_valid_civil_interval(self):
+        for query in (
+            "找 2024 年 2 月到 13 月的資料",
+            "找 2024 年 7 月到 2 月的資料",
+            "找令和元年六月到四月的資料",
+            "找《2024 年 2 月至 4 月》",
+            "找 2024 年全年資料，也包括 2024 年 2 月至 4 月",
+            "找 2024 年 2 月至 4 月及 2024 年 7 月至 9 月",
+            "找最後更新在 2024 年 2 月至 4 月的資料",
+            "找 2024 年 2 月至 4 月 10 日的資料",
+            "換成三月至六月的觀測資料",
+        ):
+            with self.subTest(query=query):
+                parsed = calendar_text(query)
+                self.assertIs(calendar_with_month_range(query, parsed), parsed)
+
     def test_japanese_era_arithmetic_and_transition_years(self):
         for value, expected in (
             ("明治元年", "1868"),
@@ -777,6 +794,67 @@ class CalendarEngineTests(unittest.TestCase):
                 TurnRequest(query=query, **kwargs), "calendar-test"
             )
         )
+
+    def test_month_range_followup_keeps_topic_format_and_closed_year(self):
+        self.backend.plan = {**PLAN, "action": "refine", "topic": None}
+        previous = SearchState(
+            topic="河口鹽度",
+            time={"start": "2016", "end": "2016"},
+            formats=CSV_ONLY,
+        )
+        query = "換成三月至六月的觀測資料"
+        result = self.turn(query, state=previous)
+
+        self.assertEqual(result.status, "ok")
+        self.assertEqual(result.state.topic, previous.topic)
+        self.assertEqual(result.state.formats, CSV_ONLY)
+        self.assertEqual(
+            result.state.time.model_dump(),
+            {"start": "2016-03", "end": "2016-06"},
+        )
+        self.assertEqual(
+            result.search.applied_conditions.time.model_dump(),
+            {
+                "start": "2016-03-01",
+                "end": "2016-06-30",
+                "endpoints": "inclusive",
+                "field": "data_coverage",
+                "relation": "overlaps",
+            },
+        )
+        calls = {op: body for op, body, _ in self.backend.calls}
+        self.assertTrue(calls["scope"]["query"].endswith(query))
+        self.assertIn(
+            "2016-03 至 2016-06", calls["conversation_plan"]["query"]
+        )
+
+    def test_explicit_month_ranges_have_two_validated_endpoints(self):
+        for query, start, end in (
+            ("找 2024 年 2 月至 4 月的潮位資料", "2024-02", "2024-04"),
+            (
+                "找 2007 年 11 月到 2008 年 2 月的濕地資料",
+                "2007-11",
+                "2008-02",
+            ),
+            ("找令和元年七月至十月的地震觀測", "2019-07", "2019-10"),
+        ):
+            with self.subTest(query=query):
+                result = self.turn(query)
+                self.assertEqual(result.status, "ok")
+                self.assertEqual(result.state.time.start, start)
+                self.assertEqual(result.state.time.end, end)
+
+    def test_month_range_does_not_override_existing_calendar_controls(self):
+        for query, start, end in (
+            ("找 2018 年全年工程資料，工期 3 個月至 8 個月", "2018", "2018"),
+            ("找 2024 年 2 月 29 日的潮位資料", "2024-02-29", "2024-02-29"),
+            ("找大正三年四月的植物調查資料", "1914-04", "1914-04"),
+        ):
+            with self.subTest(query=query):
+                result = self.turn(query)
+                self.assertEqual(result.status, "ok")
+                self.assertEqual(result.state.time.start, start)
+                self.assertEqual(result.state.time.end, end)
 
     def test_bare_111_is_a_successful_clarification_not_503(self):
         result = self.turn("111年的澎湖古蹟資料")

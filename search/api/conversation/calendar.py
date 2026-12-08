@@ -2,11 +2,12 @@
 
 Era conversion is arithmetic; lunar conversion is deliberately unsupported.
 Never edits the original text used by the scope classifier. A single, ordinary
-date can supply an exact interval; ranges/relative/excluded dates stay with the
-planner. Ambiguity is a normal clarification, never a backend exception.
+date or a closed month range can supply an exact interval. Other ranges,
+relative dates and exclusions stay with the planner. Ambiguity is a normal
+clarification, never a backend exception.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 import re
 
@@ -262,6 +263,13 @@ def without_titles(query):
 
 
 @dataclass(frozen=True)
+class ClosedMonthRange:
+    start: str
+    end: str
+    inherits_year: bool
+
+
+@dataclass(frozen=True)
 class CalendarText:
     query: str
     reason: str = ""
@@ -271,6 +279,7 @@ class CalendarText:
     exact_context: tuple[str, str] | None = None
     literal: bool = False
     lunar_date: bool = False
+    month_range: ClosedMonthRange | None = None
 
 
 class InvalidEraDate(ValueError):
@@ -594,6 +603,123 @@ _DATE_EDIT = (
 )
 _DATE_EDIT_PREFIX = re.compile(rf"^{_DATE_EDIT}\s*")
 _BEFORE_DATE_EDIT = re.compile(rf"{_DATE_EDIT}\s*$")
+
+
+_WRITTEN_MONTH_RANGE = re.compile(
+    rf"(?<![a-z0-9_.])(?:(?P<era>{_ERA})\s*)?"
+    rf"(?P<year>{_NUMBER})\s*年\s*(?P<first>{_NUMBER})\s*月"
+    rf"\s*[到至]\s*(?:(?P<end_year>[0-9]{{4}})\s*年\s*)?"
+    rf"(?P<last>{_NUMBER})\s*月",
+    re.IGNORECASE,
+)
+_MONTH_RANGE_EDIT = re.compile(
+    rf"(?:{_DATE_EDIT}\s*)?(?P<months>(?P<first>{_NUMBER})\s*月"
+    rf"\s*[到至]\s*(?P<last>{_NUMBER})\s*月)"
+    r"(?:\s*的?(?:觀測)?(?:資料集?|數據))?[。.!！]?"
+)
+_RANGE_SCOPE_WORDS = re.compile(
+    r"全年|整年|年度|排除|不要|不含|不只|不限|之前|之[後后]|以前|以[後后]|"
+    r"工期|時長|时长|耗時|耗时|歷時|历时|為期|为期|長達|长达|至少|至多|"
+    r"每[個个]月|或是|或者|"
+    r"\b(?:entire year|whole year|except|excluding|duration)\b",
+    re.IGNORECASE,
+)
+_OTHER_DATE = re.compile(rf"{_NUMBER}\s*[年月日]")
+
+
+def _isolated_written_month_range(text):
+    matches = list(_WRITTEN_MONTH_RANGE.finditer(text))
+    if len(matches) != 1:
+        return None
+    (match,) = matches
+    before, after = text[: match.start()], text[match.end() :]
+    rest = f"{before} {after}"
+    if (
+        _DATE_PREFIX.search(before)
+        or _RELATIVE_PREFIX.search(before)
+        or _DATE_SUFFIX.match(after)
+        or _RANGE_SCOPE_WORDS.search(rest)
+        or _ERA_QUALIFIERS.search(rest)
+        or _OTHER_DATE.search(rest)
+        or any(
+            _dated_iso(other) for other in _DATE.finditer(rest) if other["iso"]
+        )
+    ):
+        return None
+    return match
+
+
+def _month_range_years(match):
+    era, first, end = match["era"], match["year"], match["end_year"]
+    if era in _JAPANESE_ERAS:
+        if end is not None:
+            raise ValueError("mixed era in month range")
+        year = f"{_gregorian_year(number(first), era):04d}"
+        return year, year
+    if (era and not re.fullmatch(_CE, era)) or not re.fullmatch(
+        r"[0-9]{4}", first
+    ):
+        raise ValueError("month range requires a full civil year")
+    return first, end or first
+
+
+def _closed_month_bounds(match, years, era=None):
+    first, last = years
+    start = f"{first}-{number(match['first']):02d}"
+    end = f"{last}-{number(match['last']):02d}"
+    low, start_high, _ = date_bounds(start)
+    end_low, high, _ = date_bounds(end)
+    if low > high:
+        raise ValueError("reversed month range")
+    if era in _JAPANESE_ERAS:
+        first_day, last_day = _JAPANESE_ERAS[era]
+        if (
+            start_high < first_day.toordinal()
+            or end_low > last_day.toordinal()
+        ):
+            raise InvalidEraDate
+    return start, end
+
+
+def _rewrite_month_range(query, calendar, match, bounds, *, inherited):
+    start, end = bounds
+    first, last = match.span("months") if inherited else match.span()
+    normalized = checked_query(
+        f"{query[:first]}{start} 至 {end}{query[last:]}"
+    )
+    return replace(
+        calendar,
+        query=normalized,
+        month_range=ClosedMonthRange(start, end, inherited),
+    )
+
+
+def calendar_with_month_range(
+    query: str, calendar: CalendarText, *, committed_year: str | None = None
+) -> CalendarText:
+    """Normalize a closed month span, inheriting only a full committed year."""
+    if calendar.reason or calendar.lunar_date:
+        return calendar
+    try:
+        if match := _isolated_written_month_range(without_titles(query)):
+            bounds = _closed_month_bounds(
+                match, _month_range_years(match), match["era"]
+            )
+            return _rewrite_month_range(
+                query, calendar, match, bounds, inherited=False
+            )
+        if committed_year and (match := _MONTH_RANGE_EDIT.fullmatch(query)):
+            bounds = _closed_month_bounds(
+                match, (committed_year, committed_year)
+            )
+            return _rewrite_month_range(
+                query, calendar, match, bounds, inherited=True
+            )
+    except ValueError:
+        # Preserve the existing calendar interpretation for invalid ranges
+        # and planner text that would exceed the validated query length.
+        pass
+    return calendar
 
 
 def date_edit_text(query):
