@@ -501,22 +501,37 @@ def start_release(
     docker_runner=None,
     catalog_runner=None,
     gpu_runner=None,
+    keep_failed_release=False,
 ):
-    """Start/reverify one private CPU release; no gateway or live
-    activation.
-    """
+    """Start or reverify a private CPU release and retire failed new slots."""
+    from search.operations.deployment.release.controller import ReleaseError
+
     source_revision = revision(repo_root)
-    with _runtime_state(config, cutover_step="start-release") as store:
-        return _start_release_locked(
-            config,
-            store,
-            source_revision,
-            repo_root=repo_root,
-            source_runner=source_runner,
-            docker_runner=docker_runner,
-            catalog_runner=catalog_runner,
-            gpu_runner=gpu_runner,
-        )
+    try:
+        with _runtime_state(config, cutover_step="start-release") as store:
+            return _start_release_locked(
+                config,
+                store,
+                source_revision,
+                repo_root=repo_root,
+                source_runner=source_runner,
+                docker_runner=docker_runner,
+                catalog_runner=catalog_runner,
+                gpu_runner=gpu_runner,
+            )
+    except ReleaseError as error:
+        slot = getattr(error, "failed_release_slot", None)
+        if slot is not None and not keep_failed_release:
+            try:
+                stop_release(
+                    config,
+                    slot=slot,
+                    repo_root=repo_root,
+                    docker_runner=docker_runner,
+                )
+            except Exception as cleanup_error:
+                error.cleanup_error = cleanup_error
+        raise
 
 
 def _start_release_locked(

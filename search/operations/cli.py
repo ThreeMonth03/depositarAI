@@ -1130,11 +1130,19 @@ def parser():
     )
     for name, help_text in (
         ("start-inference", "start/reverify private GPU inference services"),
-        ("start-release", "start/reverify the private website release"),
         ("prepare-gateway", "verify the release and stage a gateway route"),
         ("activate-gateway", "activate a prepared gateway route"),
     ):
         _target_source_option(commands.add_parser(name, help=help_text))
+    start_release = commands.add_parser(
+        "start-release", help="start/reverify the private website release"
+    )
+    _target_source_option(start_release)
+    start_release.add_argument(
+        "--keep-failed-release",
+        action="store_true",
+        help="keep a new release for debugging if acceptance fails",
+    )
     switch = commands.add_parser(
         "switch-gateway",
         help=(
@@ -1466,6 +1474,8 @@ def _staging_options(options):
         fields["current_config"] = load_config(
             current, repo_root=ROOT, inspect_models=False
         )
+    if getattr(options, "keep_failed_release", False):
+        fields["keep_failed_release"] = True
     return fields
 
 
@@ -2070,6 +2080,20 @@ def _failure_outcome(error, command):
     return error, _activation_outcome(error, command) or {}
 
 
+def _release_cleanup_diagnostic(error):
+    cleanup = getattr(error, "cleanup_error", None)
+    if cleanup is None:
+        return {}
+    code = _operator_error_code(cleanup, "stop-release")
+    if type(cleanup) is ValueError and _diagnostic_argument(cleanup) == (
+        "product_source_dirty"
+    ):
+        code = "product_source_dirty"
+    return {
+        "cleanup": f"stop_release_refused:{code or 'product_operation_failed'}"
+    }
+
+
 def _failure_report(error, command):
     error, outcome = _failure_outcome(error, command)
     report = {
@@ -2102,6 +2126,8 @@ def _failure_report(error, command):
         report["cause_code"] = cause_code
     if command == "switch-gateway":
         report.update(_switch_diagnostic(error, report.get("error_code")))
+    if command == "start-release":
+        report.update(_release_cleanup_diagnostic(error))
     return report
 
 

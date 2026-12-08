@@ -530,6 +530,17 @@ $cli switch-gateway
   `release_peer_profile_incompatible`；這次改用停機順序。舊版本沒有
   `switch-gateway` 時，回退也用停機順序。
 
+### 暖機或驗收失敗後清理
+
+`start-release` 在新建且尚未路由的 release 暖機或驗收失敗時，先寫入失敗收據並釋放
+產品鎖，再執行一次 `stop-release` 清理該 slot。成功清理後可直接重跑 `start-release`。
+清理保留共用模型與正在服務的 release。原本的啟動錯誤及結束碼會保留。
+
+除錯時可用 `$cli start-release --keep-failed-release` 保留該 slot 的資源。
+如果 stderr 的 `cleanup` 欄位回報 `stop_release_refused:<code>`，依該代碼排除原因，
+並依[失敗診斷步驟](#diagnose-operation-failure)核對 slot 與操作收據。確認該 slot 未路由、
+可以停用後，從 clean checkout 執行 `$cli stop-release --release "$release_slot"`。
+
 <a id="end-release-rollback"></a>
 
 ### 結束回退期
@@ -2229,6 +2240,8 @@ python3 scripts/depositarai.py --config "$product_config" recover-runtime
 `start-release` 或 Compose `up`／`start` 不能代替它。硬體故障、GPU 裝置更換與
 state 目錄遺失不在此範圍。步驟與拒絕代碼見
 [重新啟動後恢復 runtime](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PRODUCT_LIFECYCLE.md#重新啟動後恢復-runtime)。
+
+<a id="diagnose-operation-failure"></a>
 
 ## 失敗時先看什麼
 

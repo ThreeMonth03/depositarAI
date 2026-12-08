@@ -279,11 +279,12 @@ def _verify_retirement(parent, name):
         os.close(fd)
 
 
-def _open_retired(store):
-    """Create the next ``retired/NNNN-kind`` index without reusing one."""
-    parent = private_io.open_child_directory(
-        store.fd, RETIRED, create=RETIRED not in os.listdir(store.fd)
-    )
+def _open_retired(store, *, create=True):
+    """Open the archive and find the next index without reusing one."""
+    missing = RETIRED not in os.listdir(store.fd)
+    if missing and not create:
+        return None, 1
+    parent = private_io.open_child_directory(store.fd, RETIRED, create=missing)
     try:
         index, _ = _retired_entries(parent, reserve=1)
         private_io.verify_directory(parent, store.root / RETIRED)
@@ -417,22 +418,6 @@ def stop_gateway(config, store, *, docker_runner=None):
     }
 
 
-def _routed_release_projects(store):
-    projects = set()
-    active = _read_optional(store, "active.json")
-    if type(active) is dict:
-        projects.add(active.get("release_project"))
-    if "gateway" in os.listdir(store.fd):
-        gateway = private_io.open_child_directory(store.fd, "gateway")
-        try:
-            if "intent.json" in os.listdir(gateway):
-                intent = image_build._record(gateway, "intent.json")
-                projects.add(intent.get("release_project"))
-        finally:
-            os.close(gateway)
-    return projects
-
-
 @_guard
 def stop_release(
     config, store, slot, *, docker_runner=None, end_rollback=False
@@ -451,7 +436,10 @@ def stop_release(
     _require(bindings.JOURNAL not in names, "switch_open")
     _require("releases" in names, "release_unknown")
     project = _PREFIX + slot
-    _require(project not in _routed_release_projects(store), "release_routed")
+    _require(
+        project not in bindings.routed_release_projects(store),
+        "release_routed",
+    )
     standby = bindings.standby_release(store)
     owns_standby = (
         standby is not None and standby["release_project"] == project
@@ -482,6 +470,10 @@ def stop_release(
             # The binding prepared for this release can never be routed now.
             moves.append((store.fd, bindings.STANDBY))
         require_retirement_capacity(store, moves)
+        # Check the index before touching Docker. Retirement opens it again.
+        retired_parent, _ = _open_retired(store, create=False)
+        if retired_parent is not None:
+            os.close(retired_parent)
         with _Docker(docker_runner) as docker:
             removed = _remove_project(
                 docker, project, networks=owned, max_containers=3

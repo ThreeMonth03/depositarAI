@@ -37,6 +37,26 @@ _LEGACY_OFFICE_ORIGIN = frozenset(
 )
 
 
+def routed_release_projects(store):
+    """Return release projects protected by the pointer or routed binding."""
+    projects = set()
+    try:
+        active = store.read("active.json")
+    except FileNotFoundError:
+        active = None
+    if type(active) is dict:
+        projects.add(active.get("release_project"))
+    if ROUTED in os.listdir(store.fd):
+        gateway = private_io.open_child_directory(store.fd, ROUTED)
+        try:
+            if "intent.json" in os.listdir(gateway):
+                intent = image_build._record(gateway, "intent.json")
+                projects.add(intent.get("release_project"))
+        finally:
+            os.close(gateway)
+    return projects
+
+
 def standby_is_previous(store):
     """Whether the standby binding is the one routed before the last switch."""
     descriptor = private_io.open_child_directory(store.fd, STANDBY)
