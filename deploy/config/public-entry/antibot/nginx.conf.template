@@ -1,15 +1,22 @@
+load_module /usr/lib/nginx/modules/ngx_http_js_module.so;
 worker_processes 1;
 pid /tmp/nginx.pid;
 error_log /dev/stderr crit;
 events { worker_connections 256; }
 http {
+    js_import entry from /etc/nginx/antibot-request.js;
+    js_set $entry_invalid_headers entry.invalid;
+    js_set $entry_destination entry.destination;
     access_log off;
     server_tokens off;
     client_max_body_size 4k;
+    client_header_buffer_size 1k;
+    large_client_header_buffers 2 8k;
     client_header_timeout 5s;
     client_body_timeout 5s;
     keepalive_timeout 5s;
     send_timeout 5s;
+    reset_timedout_connection on;
     client_body_temp_path /tmp/client_body;
     proxy_temp_path /tmp/proxy;
     fastcgi_temp_path /tmp/fastcgi;
@@ -23,7 +30,11 @@ http {
     real_ip_recursive off;
 @@TRUSTED_PROXIES@@
     limit_req_zone $binary_remote_addr zone=entry_ip:1m rate=20r/s;
-    limit_req_zone $binary_remote_addr zone=expensive_ip:1m rate=2r/s;
+    map $entry_route $entry_expensive_source {
+        default '';
+        @search $binary_remote_addr;
+    }
+    limit_req_zone $entry_expensive_source zone=expensive_ip:1m rate=2r/s;
     limit_req_zone $server_name zone=entry_global:1m rate=100r/s;
     limit_conn_zone $binary_remote_addr zone=connections_ip:1m;
     limit_conn_zone $server_name zone=connections_global:1m;
@@ -31,6 +42,53 @@ http {
     map "$status:$uri:$upstream_http_cache_control:$upstream_http_set_cookie" $entry_cache_control {
         default "no-store";
         "~^(200|206|304):/assets/[^:]+:public, max-age=31536000, immutable:$" $upstream_http_cache_control;
+    }
+
+    map "$request_method:$uri" $entry_route {
+        default @gateway;
+        ~^POST:/api/(?:session|turn|overview)$ @search;
+        ~^[^:]+:/api/(?:turn|overview)$ @method_not_allowed;
+        ~^[^:]+:/api/access$ @access;
+        ~^[^:]+:/verify$ $entry_verify_route;
+        ~^[^:]+:/\.within\.website/x/cmd/anubis/api/pass-challenge$ $entry_anubis_route;
+        "~^[^:]+:/\.within\.website/x/cmd/anubis/static/(?:img/(?:happy|pensive|reject)\.webp|js/(?:main\.mjs|worker/sha256\.mjs)|locales/[A-Za-z0-9_-]+\.json)$" $entry_anubis_route;
+        "~^[^:]+:/\.within\.website/x/xess/(?:xess(?:\.min)?\.css|static/(?:geist|iosevka-curly|podkova)\.woff2)$" $entry_anubis_route;
+        ~^[^:]+:/\.within\.website/ @not_found;
+    }
+    map $request_method $entry_verify_route {
+        default @method_not_allowed;
+        GET @verify;
+    }
+    map $request_method $entry_anubis_route {
+        default @method_not_allowed;
+        GET @anubis;
+    }
+    map $uri $entry_maintenance {
+        ~^/api(?:/|$) @maintenance_json;
+        default @maintenance_html;
+    }
+    map $proxy_host $entry_authorization {
+        volatile;
+        default '';
+        public-entry:9080 $http_authorization;
+        public-entry:9443 $http_authorization;
+    }
+    # Auth subrequests share request headers and indexed variables. Compute
+    # these values for each request, using nginx's own proxy framing.
+    map $uri $entry_content_length {
+        volatile;
+        default $proxy_internal_body_length;
+        /_antibot_check '';
+    }
+    map $uri $entry_transfer_encoding {
+        volatile;
+        default $proxy_internal_chunked;
+        /_antibot_check '';
+    }
+    map $uri $entry_forwarded_uri {
+        volatile;
+        default '';
+        /_antibot_check /verify;
     }
 
     # Anubis checks the first cookie with its exact name. Take the signed
@@ -46,14 +104,17 @@ http {
         listen 8080;
         server_name @@HOST@@;
         set $entry_retry_after '';
+        set $entry_open '@@MODE_OPEN@@';
         if ($http_host != '@@AUTHORITY@@') {
             return 421 '{"error":{"code":"misdirected_request"}}';
         }
+        if ($entry_invalid_headers = 1) { return 400; }
         limit_req zone=entry_ip burst=40 nodelay;
         limit_req zone=entry_global burst=100 nodelay;
+        limit_req zone=expensive_ip burst=6 nodelay;
         limit_req_status 429;
-        limit_conn connections_ip 20;
-        limit_conn connections_global 64;
+        limit_conn connections_ip 12;
+        limit_conn connections_global 16;
         limit_conn_status 429;
         default_type application/json;
         add_header Cache-Control $entry_cache_control always;
@@ -68,21 +129,34 @@ http {
         set $gateway http://public-entry:9080;
         set $antibot http://antibot:8923;
         proxy_http_version 1.1;
+        # Every proxied location inherits this allowlist. Client forwarding
+        # and identity headers are excluded by default.
+        proxy_pass_request_headers off;
         proxy_set_header Connection '';
+        proxy_set_header Content-Length $entry_content_length;
+        proxy_set_header Transfer-Encoding $entry_transfer_encoding;
         proxy_set_header Host '@@AUTHORITY@@';
+        proxy_set_header Accept $http_accept;
+        proxy_set_header Accept-Encoding $http_accept_encoding;
+        proxy_set_header Accept-Language $http_accept_language;
+        proxy_set_header Authorization $entry_authorization;
+        proxy_set_header Content-Encoding $http_content_encoding;
+        proxy_set_header Content-Type $http_content_type;
+        proxy_set_header Cookie $http_cookie;
+        proxy_set_header If-Match $http_if_match;
+        proxy_set_header If-Modified-Since $http_if_modified_since;
+        proxy_set_header If-None-Match $http_if_none_match;
+        proxy_set_header If-Range $http_if_range;
+        proxy_set_header If-Unmodified-Since $http_if_unmodified_since;
+        proxy_set_header Origin $http_origin;
+        proxy_set_header Range $http_range;
+        proxy_set_header User-Agent $http_user_agent;
+        proxy_set_header X-Search-Turn $http_x_search_turn;
         proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For '';
-        proxy_set_header Forwarded '';
         proxy_set_header X-Forwarded-Proto https;
         proxy_set_header X-Forwarded-Host '@@AUTHORITY@@';
         proxy_set_header X-Forwarded-Port '@@PORT@@';
-        proxy_set_header X-Anubis-Rule '';
-        proxy_set_header X-Anubis-Action '';
-        proxy_set_header X-Anubis-Status '';
-        proxy_set_header X-Depositar-Subject '';
-        proxy_set_header X-Depositar-Edge-Key '';
-        proxy_set_header X-Depositar-Quota-Bucket '';
-        proxy_set_header X-Depositar-Client-Network '';
+        proxy_set_header X-Forwarded-Uri $entry_forwarded_uri;
         # Only a location's challenge check sets this, once it completes. A
         # check subrequest shares variables and runs this server-level set
         # again, so a location must not set the value before its check.
@@ -91,6 +165,7 @@ http {
         proxy_connect_timeout 3s;
         proxy_send_timeout 5s;
         proxy_read_timeout 130s;
+        proxy_max_temp_file_size 0;
 
         location = /_edge_healthz {
             # Health is cheap and proves only this entry process is listening.
@@ -99,86 +174,40 @@ http {
         location = /_antibot_check {
             internal;
             proxy_pass_request_body off;
-            proxy_set_header Content-Length '';
-            proxy_set_header Authorization '';
-            proxy_set_header Host '@@AUTHORITY@@';
-            proxy_set_header X-Real-IP $remote_addr;
-            proxy_set_header X-Forwarded-For '';
-            proxy_set_header X-Forwarded-Proto https;
-            proxy_set_header X-Forwarded-Host '@@AUTHORITY@@';
-            proxy_set_header X-Forwarded-Uri /verify;
             proxy_pass $antibot/.within.website/x/cmd/anubis/api/check;
         }
-        location = /.within.website/x/cmd/anubis/api/check { return 404; }
-        location = /verify {
-            if ($request_method != GET) { return 405; }
+        location = /healthz { proxy_pass $gateway; }
+        location / {
+            # Evaluate the selector in precontent, after HTTP admission.
+            # A named location preserves the original URI, method and body.
+            root /;
+            try_files "" $entry_destination;
+        }
+        location @maintenance_json {
+            return 503 '{"error":{"code":"@@MAINTENANCE_CODE@@"}}';
+        }
+        location @maintenance_html {
+            default_type 'text/html; charset=utf-8';
+            return 503 '<!doctype html><html lang="zh-Hant">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>搜尋服務維護中</title>
+<main @@MAINTENANCE_MARKER@@>
+<h1>搜尋服務維護中</h1><p>請稍後重新載入此頁。</p></main></html>';
+        }
+        location @verify {
             # The target is fixed. User query parameters never choose a redirect.
-            proxy_set_header Authorization '';
-            proxy_set_header Host '@@AUTHORITY@@';
-            proxy_set_header X-Real-IP $remote_addr;
-            proxy_set_header X-Forwarded-For '';
             proxy_pass $antibot/?redir=/;
         }
-        location ^~ /.within.website/x/cmd/anubis/ {
-            if ($request_method != GET) { return 405; }
-            proxy_set_header Authorization '';
-            proxy_set_header Host '@@AUTHORITY@@';
-            proxy_set_header X-Real-IP $remote_addr;
-            proxy_set_header X-Forwarded-For '';
-            proxy_pass $antibot;
-        }
-        location ^~ /.within.website/x/xess/ {
-            if ($request_method != GET) { return 405; }
-            proxy_set_header Authorization '';
-            proxy_set_header Host '@@AUTHORITY@@';
-            proxy_set_header X-Real-IP $remote_addr;
-            proxy_set_header X-Forwarded-For '';
-            proxy_pass $antibot;
-        }
-        location = /api/session {
-            # Deleting one's own session remains possible after challenge expiry.
-            recursive_error_pages on;
-            include /etc/nginx/antibot-errors.conf;
-            error_page 418 = @session_create;
-            if ($request_method = POST) { return 418; }
-            proxy_pass $gateway;
-        }
-        location @session_create {
-            # Allow auth denial handling after the method dispatch above.
-            # Keep this local: the JSON error locations must not recurse.
-            recursive_error_pages on;
-            include /etc/nginx/antibot-errors.conf;
-            limit_req zone=entry_ip burst=40 nodelay;
-            limit_req zone=entry_global burst=100 nodelay;
-            limit_req zone=expensive_ip burst=6 nodelay;
-            auth_request /_antibot_check;
+        location @anubis { proxy_pass $antibot$uri$is_args$args; }
+        location @method_not_allowed { return 405; }
+        location @search {
             error_page 401 403 = @challenge_required;
+            include /etc/nginx/antibot-errors.conf;
+            auth_request /_antibot_check;
             auth_request_set $depositar_challenge $depositar_challenge_pass;
             proxy_pass $gateway;
         }
-        location = /api/turn {
-            if ($request_method != POST) { return 405; }
-            limit_req zone=entry_ip burst=40 nodelay;
-            limit_req zone=entry_global burst=100 nodelay;
-            limit_req zone=expensive_ip burst=6 nodelay;
-            auth_request /_antibot_check;
-            include /etc/nginx/antibot-errors.conf;
-            error_page 401 403 = @challenge_required;
-            auth_request_set $depositar_challenge $depositar_challenge_pass;
-            proxy_pass $gateway;
-        }
-        location = /api/overview {
-            if ($request_method != POST) { return 405; }
-            limit_req zone=entry_ip burst=40 nodelay;
-            limit_req zone=entry_global burst=100 nodelay;
-            limit_req zone=expensive_ip burst=6 nodelay;
-            auth_request /_antibot_check;
-            include /etc/nginx/antibot-errors.conf;
-            error_page 401 403 = @challenge_required;
-            auth_request_set $depositar_challenge $depositar_challenge_pass;
-            proxy_pass $gateway;
-        }
-        location = /api/access {
+        location @access {
             # A first visit takes its guest identity from a passed challenge.
             # Without one, the gateway still answers from an existing guest
             # cookie or asks for the challenge in JSON.
@@ -194,7 +223,7 @@ http {
             set $depositar_challenge '';
             proxy_pass $gateway;
         }
-        location / { proxy_pass $gateway; }
+        location @gateway { proxy_pass $gateway; }
         location @challenge_required {
             return 403 '{"error":{"code":"challenge_required","verification_path":"/verify"}}';
         }

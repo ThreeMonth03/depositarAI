@@ -104,6 +104,17 @@ def render_fixture():
         plan = render_public_entry(validate_public_entry_config(raw))
     edge = plan["assets"]["antibot-nginx.conf"]
     for old, new in (
+        # OpenResty runs the APISIX Lua contracts in this fixture. The
+        # pinned Nginx ingress fixture exercises the njs header guard.
+        ("load_module /usr/lib/nginx/modules/ngx_http_js_module.so;\n", ""),
+        (
+            "    js_import entry from /etc/nginx/antibot-request.js;\n",
+            "",
+        ),
+        ("    js_set $entry_invalid_headers entry.invalid;\n", ""),
+        ("    js_set $entry_destination entry.destination;\n", ""),
+        ('try_files "" $entry_destination;', 'try_files "" $entry_route;'),
+        ("        if ($entry_invalid_headers = 1) { return 400; }\n", ""),
         ("    resolver 127.0.0.11 valid=10s ipv6=off;\n", ""),
         ("http://public-entry:9080", "http://127.0.0.1:9080"),
         ("http://antibot:8923", "http://127.0.0.1:8923"),

@@ -2,6 +2,7 @@
 
 import asyncio
 from contextlib import asynccontextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 import math
 import time
@@ -32,6 +33,8 @@ SESSION_EXPIRY_HEADER = "X-Depositar-Session-Expiry"
 SESSION_TTL_SECONDS = 1800
 # Bounds of the Retry-After hint, in seconds.
 RETRY_AFTER_SECONDS = (2, 30)
+# The authenticated turn endpoint sets this from the BFF's network key.
+PUBLIC_PLAIN_SLOTS = ContextVar("public_plain_slots", default=None)
 
 # A request header with value "1" opts into the private body extension.
 RERANK_REPLAY_HEADER = "X-Search-Rerank-Replay-V3"
@@ -64,18 +67,24 @@ class Slots:
     requests fail immediately, never queue.
     """
 
-    def __init__(self, capacity):
+    def __init__(self, capacity, *, private_reserve=0):
         self.capacity, self.used = capacity, 0
+        self.public_capacity = capacity - private_reserve
+        self.public_used = 0
 
     @asynccontextmanager
-    async def claim(self):
-        if self.used >= self.capacity:
+    async def claim(self, *, public=False):
+        if self.used >= self.capacity or (
+            public and self.public_used >= self.public_capacity
+        ):
             raise Busy("service busy")
         self.used += 1
+        self.public_used += public
         try:
             yield
         finally:
             self.used -= 1
+            self.public_used -= public
 
 
 class FairQueue:
@@ -87,6 +96,9 @@ class FairQueue:
     place for all its clients, so the line also alternates between source
     networks: many identities from one network still wait in one place.
     A priority claim (readiness) waits ahead of every client, one at a time.
+    With a private reserve, public traffic can fill only the unreserved
+    waiting places. When both queues have waiters, start with the oldest
+    public claim and alternate between queues in each queue's arrival order.
     A waiter that times out or is cancelled leaves the line at once. The
     state is owned by one event loop and is process-local.
     """
@@ -96,6 +108,7 @@ class FairQueue:
         capacity=SEARCH_SLOTS,
         *,
         waiting=SEARCH_WAITING,
+        private_reserve=0,
         wait_seconds=SEARCH_WAIT_SECONDS,
         clock=time.monotonic,
     ):
@@ -103,7 +116,9 @@ class FairQueue:
         self.wait_seconds, self.clock = wait_seconds, clock
         self.used = 0
         # At most a handful of entries each, so plain lists suffice.
-        self._line, self._first = [], []
+        self._line, self._private, self._first = [], [], []
+        self.private_reserve = private_reserve
+        self._private_next = False
         self._clients = set()
         # Each network key's one waiting turn; a handed-off turn is done.
         self._networks = {}
@@ -130,11 +145,10 @@ class FairQueue:
         waiter = self._networks.get(network)
         if waiter is not None and not waiter.done():
             raise Busy("network already waiting", self.retry_after())
-        if self.used >= self.capacity and len(self._line) >= self.waiting:
-            raise Busy("waiting line full", self.retry_after())
+        line = self._waiting_line(network)
         self._clients.add(key)
         try:
-            await self._acquire(self._line, self.wait_seconds, network)
+            await self._acquire(line, self.wait_seconds, network)
             started = self.clock()
             try:
                 yield
@@ -143,6 +157,17 @@ class FairQueue:
                 self._release()
         finally:
             self._clients.discard(key)
+
+    def _waiting_line(self, network):
+        private = self.private_reserve and network is None
+        if self.used >= self.capacity:
+            if len(self._line) + len(self._private) >= self.waiting:
+                raise Busy("waiting line full", self.retry_after())
+            if not private and len(self._line) >= (
+                self.waiting - self.private_reserve
+            ):
+                raise Busy("waiting line full", self.retry_after())
+        return self._private if private else self._line
 
     @asynccontextmanager
     async def priority(self, seconds):
@@ -191,14 +216,25 @@ class FairQueue:
 
     def _release(self):
         self.used -= 1
-        for line in (self._first, self._line):
-            while line and self.used < self.capacity:
-                turn = line.pop(0)
-                if not turn.done():
-                    # The slot passes directly, so a new arrival cannot take
-                    # it before the waiter resumes.
-                    turn.set_result(None)
-                    self.used += 1
+        if self._handoff(self._first):
+            return
+        if self._private_next and self._handoff(self._private):
+            self._private_next = False
+        elif self._handoff(self._line):
+            self._private_next = any(not turn.done() for turn in self._private)
+        else:
+            self._private_next = False
+            self._handoff(self._private)
+
+    def _handoff(self, line):
+        while line:
+            turn = line.pop(0)
+            if not turn.done():
+                # Transfer the slot before a new arrival can claim it.
+                turn.set_result(None)
+                self.used += 1
+                return True
+        return False
 
     def _observe(self, seconds):
         seconds = max(0.0, seconds)

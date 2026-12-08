@@ -515,6 +515,21 @@ class PublicEntryTests(unittest.TestCase):
             0o700,
         )
 
+    def test_header_and_io_budgets_reach_the_apisix_nginx_template(self):
+        nginx = self.plan()["apisix_config"]["nginx_config"]
+        snippet = nginx["http_configuration_snippet"]
+        self.assertIn("client_header_buffer_size 1k;", snippet)
+        self.assertIn("large_client_header_buffers 2 8k;", snippet)
+        self.assertIn("reset_timedout_connection on;", snippet)
+        for name in (
+            "client_header_timeout",
+            "client_body_timeout",
+            "send_timeout",
+            "keepalive_timeout",
+        ):
+            with self.subTest(name=name):
+                self.assertEqual(nginx["http"][name], "5s")
+
     def test_staging_is_private_and_refuses_overwrite(self):
         plan = edge.write_public_entry(self.config)
         output = self.state / "public-entry"

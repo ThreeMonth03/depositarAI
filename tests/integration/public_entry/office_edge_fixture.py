@@ -23,6 +23,8 @@ from tests.integration.public_entry.office_edge_probe import (
 
 
 ORIGIN_NAME = "origin.example.test"
+DOWNLOAD_PATH = "/_fixture-download"
+DOWNLOAD_BYTES = 8 * 1024 * 1024
 
 
 class ForwardConnection(BaseRequestHandler):
@@ -203,13 +205,25 @@ class OfficeEdgeFixture:
         )
         vm = self.certs / "vm"
         self.hsts = True
+        config = edge_tls_config.render_vm(
+            self.public_origin,
+            ORIGIN_NAME,
+            str(self.subnet[2]),
+            edge_tls_config.PORT,
+            hsts=self.hsts,
+        )
+        # Serve a bounded fixture at the outer HTTPS writer. The production
+        # socket admission and timeout directives still apply to this path.
+        with (vm / "download.bin").open("wb") as artifact:
+            artifact.truncate(DOWNLOAD_BYTES)
         (vm / "nginx.conf").write_bytes(
-            edge_tls_config.render_vm(
-                self.public_origin,
-                ORIGIN_NAME,
-                str(self.subnet[2]),
-                edge_tls_config.PORT,
-                hsts=self.hsts,
+            config.replace(
+                b"        location / {",
+                (
+                    f"        location = {DOWNLOAD_PATH} {{ "
+                    "alias /run/edge-tls/download.bin; }\n"
+                    "        location / {"
+                ).encode(),
             )
         )
         compose = json.loads(
@@ -303,6 +317,16 @@ class OfficeEdgeFixture:
     def _office_context(self):
         return ssl.create_default_context(
             cafile=self.certs / "probe/office-ca.crt",
+        )
+
+    def vm_connection(self, *, receive_buffer=None):
+        return TLSConnection(
+            str(self.subnet[4]),
+            edge_tls_config.PORT,
+            name=urlsplit(self.public_origin).hostname,
+            context=self._office_context(),
+            timeout=2,
+            receive_buffer=receive_buffer,
         )
 
     def published_origin_health(self, profile):

@@ -20,7 +20,7 @@ from urllib.parse import urlsplit
 
 from search.operations.config import native_gateway_network
 from search.operations.deployment import composition, edge_tls_config, tls
-from search.operations.deployment.public_entry import preflight, updates
+from search.operations.deployment.public_entry import modes, preflight, updates
 from search.operations.deployment.public_entry.antibot import INGRESS
 from search.operations.deployment.public_entry.profile import (
     validate_public_entry_config,
@@ -33,6 +33,8 @@ from search.web.origin import OPERATOR_PREFIX
 from tests.integration.public_entry import test_runtime as runtime_fixture
 from tests.integration.public_entry import native_listener_probe
 from tests.integration.public_entry.office_edge_fixture import (
+    DOWNLOAD_BYTES,
+    DOWNLOAD_PATH,
     OfficeEdgeFixture,
     loopback_forwarder,
     stall_after_tls,
@@ -824,6 +826,14 @@ class NativePublicGatewayTests(NativePublicGatewayFixture):
             **native,
             "edge_tls_subnet": str(office),
             "trusted_proxy_cidrs": [],
+            "tightened_quotas": {
+                "quota_per_guest": 1,
+                "quota_per_network": 2,
+                "quota_global": 8,
+                "session_limit": 1,
+                "session_per_network": 4,
+                "session_global": 16,
+            },
         }
 
     @classmethod
@@ -860,6 +870,102 @@ class NativePublicGatewayTests(NativePublicGatewayFixture):
 
     def test_office_https_local_denial_and_rate_limit(self):
         self.public_probe("office-local-denial-and-limit")
+
+    def test_office_https_maintenance_still_applies_http_rate_limit(self):
+        modes.select(self.profile.state_root, "maintenance")
+        self.addCleanup(modes.select, self.profile.state_root, "normal")
+        self.public_probe("office-maintenance-limit")
+
+    def test_incomplete_office_transfers_release_the_source_budget(self):
+        # Connect on the fixture bridge so the Docker publish proxy does not
+        # add buffering between the paused reader and the VM.
+        for kind in ("handshake", "headers", "body", "download"):
+            with self.subTest(kind=kind), ExitStack() as peers:
+                started = time.monotonic()
+                transfers = [
+                    self.open_office_transfer(peers, kind) for _ in range(12)
+                ]
+                self.assert_office_source_at_capacity()
+                self.public_probe("office-guest-access")
+                self.assert_private_turn()
+                self.assert_office_source_at_capacity()
+                if kind == "headers":
+                    # A later fragment must leave the original deadline intact.
+                    time.sleep(max(0, started + 2.5 - time.monotonic()))
+                    transfers[0].sendall(b"X-Fixture: pending\r\n")
+                self.assert_office_transfers_closed(
+                    transfers, kind, started=started
+                )
+                # The timed-out clients are still owned by the ExitStack.
+                self.assert_office_budget_reusable()
+
+    def open_office_transfer(self, peers, kind):
+        if kind == "handshake":
+            peer = create_connection(
+                (str(self.office.subnet[4]), edge_tls_config.PORT), timeout=2
+            )
+            return peers.enter_context(peer)
+        receive_buffer = 4096 if kind == "download" else None
+        connection = peers.enter_context(
+            closing(self.office.vm_connection(receive_buffer=receive_buffer))
+        )
+        connection.connect()
+        authority = urlsplit(self.profile.public_origin).netloc
+        if kind == "download":
+            connection.request(
+                "GET", DOWNLOAD_PATH, headers={"Host": authority}
+            )
+            response = peers.enter_context(connection.getresponse())
+            self.assertEqual(response.status, 200)
+            self.assertEqual(response.length, DOWNLOAD_BYTES)
+            self.assertTrue(response.read(1))
+            return response
+        if kind == "body":
+            prefix = (
+                f"POST /api/turn HTTP/1.1\r\nHost: {authority}\r\n"
+                "Content-Type: application/json\r\nContent-Length: 16\r\n\r\n{"
+            )
+        else:
+            prefix = f"GET / HTTP/1.1\r\nHost: {authority}\r\n"
+        connection.send(prefix.encode())
+        return connection.sock
+
+    def assert_office_source_at_capacity(self):
+        with (
+            closing(self.office.vm_connection()) as connection,
+            self.assertRaises((ConnectionResetError, ssl.SSLEOFError)),
+        ):
+            connection.connect()
+
+    def assert_office_budget_reusable(self):
+        with ExitStack() as peers:
+            for _ in range(12):
+                connection = peers.enter_context(
+                    closing(self.office.vm_connection())
+                )
+                connection.connect()
+            authority = urlsplit(self.profile.public_origin).netloc
+            connection.request("GET", "/healthz", headers={"Host": authority})
+            with connection.getresponse() as response:
+                self.assertEqual(response.status, 200)
+                self.assertEqual(json.load(response), {"status": "ok"})
+
+    def assert_office_transfers_closed(self, transfers, kind, *, started):
+        if kind == "download":
+            # Stream can retain pending output after the HTTP writer stops.
+            # Let its 150-second idle timer run without draining the responses.
+            time.sleep(160)
+            return
+        deadline = started + 7
+        for peer in transfers:
+            peer.settimeout(max(0.05, deadline - time.monotonic()))
+            try:
+                data = peer.recv(4096)
+            except (ConnectionResetError, ssl.SSLEOFError):
+                continue
+            if data.startswith(b"HTTP/1.1 408 "):
+                data = peer.recv(4096)
+            self.assertEqual(data, b"", kind)
 
     def test_office_https_local_anubis_upstream_failure(self):
         self.compose("stop", "--timeout", "2", "antibot")
@@ -1103,7 +1209,59 @@ class NativePublicGatewayTests(NativePublicGatewayFixture):
         self.assertEqual(self.office.proof(origin[0]), proof)
         self.assert_direct_denied()
         self.assert_reused_address_denied()
+        self.assert_long_office_turn()
         self.assert_disabled_public_mode_reports_upgrade_required()
+
+    def assert_long_office_turn(self):
+        flag = self.compose_file.parent / "allow-long-turn"
+        flag.touch()
+        request = ("exec", "-T", "probe", "python", "-B", "/probe.py")
+        try:
+            with ThreadPoolExecutor(max_workers=1) as worker:
+                running = worker.submit(
+                    self.compose, *request, "office-long-turn", timeout=145
+                )
+                self.wait_for_long_turn(running)
+                self.public_probe("office-guest-access")
+                self.assert_private_turn()
+                running.result()
+        finally:
+            flag.unlink()
+
+    def wait_for_long_turn(self, running):
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline:
+            if running.done():
+                running.result()
+                self.fail("public search completed without its fixture delay")
+            probe = self.compose(
+                "exec",
+                "-T",
+                "release-a",
+                "python",
+                "-B",
+                "-c",
+                "import urllib.request; print(urllib.request.urlopen("
+                "'http://conversation-api:8000/__calls', timeout=2)"
+                ".read().decode())",
+                timeout=5,
+            )
+            if json.loads(probe.stdout).get("long_turn_active"):
+                return
+            time.sleep(0.5)
+        self.fail("public search did not reach its fixture delay")
+
+    def assert_private_turn(self):
+        status, session = self.private_json("POST", "/api/session", payload={})
+        self.assertEqual(status, 200)
+        status, result = self.private_json(
+            "POST",
+            "/api/turn",
+            payload={"query": "氣候", "version": 0},
+            headers={"Authorization": "Bearer " + session["token"]},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(result["version"], 1)
 
     def assert_disabled_public_mode_reports_upgrade_required(self):
         web = self.composition["services"]["release-a"]

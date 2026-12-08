@@ -21,6 +21,8 @@ from ..shared.admission import (
     RERANK_REPLAY_HEADER,
     CLIENT_HEADER,
     NETWORK_HEADER,
+    PLAIN_SEARCH_SLOTS,
+    PUBLIC_PLAIN_SLOTS,
     SESSION_EXPIRY_HEADER,
     SESSION_HEADER,
     SESSION_TTL_SECONDS,
@@ -169,6 +171,7 @@ class SlotSearch(PrivateView):
     http_method_names = ["post"]
     request_model = None
     engine = None
+    public_plain_slots = None
 
     async def run(self, payload, request_id, keys):
         raise NotImplementedError
@@ -205,13 +208,20 @@ class Turn(SlotSearch):
     request_model = TypeAdapter(TurnRequest | ConditionEditRequest)
 
     async def run(self, payload, request_id, keys):
-        return await self.engine.turn(
-            payload,
-            request_id,
-            *keys,
-            capture_replay=self.request.headers.get(RERANK_REPLAY_HEADER)
-            == "1",
+        _, network, _ = keys
+        token = PUBLIC_PLAIN_SLOTS.set(
+            self.public_plain_slots if network is not None else None
         )
+        try:
+            return await self.engine.turn(
+                payload,
+                request_id,
+                *keys,
+                capture_replay=self.request.headers.get(RERANK_REPLAY_HEADER)
+                == "1",
+            )
+        finally:
+            PUBLIC_PLAIN_SLOTS.reset(token)
 
     def respond(self, value):
         response = super().respond(value)
@@ -259,7 +269,7 @@ def create_app(settings=None, backend=None, queue=None):
     settings = settings or Settings.from_environment()
     backend = backend or ConversationBackend()
     # Turns and uncached readiness share the turn slots and waiting line.
-    slots = queue if queue is not None else FairQueue()
+    slots = queue if queue is not None else FairQueue(private_reserve=1)
     engine = ConversationEngine(settings, backend, slots=slots)
     # Overviews share the planner model but never take a turn's slot; the
     # model server queues the two.
@@ -270,7 +280,13 @@ def create_app(settings=None, backend=None, queue=None):
             path("healthz", Health.as_view()),
             path("v1/version", Version.as_view(service_settings=settings)),
             path("readyz", Ready.as_view(readiness=readiness)),
-            path("v1/turn", Turn.as_view(engine=engine)),
+            path(
+                "v1/turn",
+                Turn.as_view(
+                    engine=engine,
+                    public_plain_slots=Slots(PLAIN_SEARCH_SLOTS - 1),
+                ),
+            ),
             path(
                 "v1/session-scores",
                 SessionCache.as_view(engine=engine),

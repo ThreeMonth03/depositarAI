@@ -64,13 +64,27 @@ def assert_local_error(response, status, error, *, hsts, challenge=False):
 
 
 class TLSConnection(HTTPSConnection):
-    def __init__(self, address, port, *, name, context, timeout=5):
+    def __init__(
+        self, address, port, *, name, context, timeout=5, receive_buffer=None
+    ):
         super().__init__(address, port, timeout=timeout, context=context)
         self.name = name
+        self.receive_buffer = receive_buffer
 
     def connect(self):
-        raw = socket.create_connection((self.host, self.port), self.timeout)
+        if self.receive_buffer is None:
+            raw = socket.create_connection(
+                (self.host, self.port), self.timeout
+            )
+        else:
+            raw = socket.socket()
         try:
+            if self.receive_buffer is not None:
+                raw.settimeout(self.timeout)
+                raw.setsockopt(
+                    socket.SOL_SOCKET, socket.SO_RCVBUF, self.receive_buffer
+                )
+                raw.connect((self.host, self.port))
             self.sock = self._context.wrap_socket(
                 raw, server_hostname=self.name
             )

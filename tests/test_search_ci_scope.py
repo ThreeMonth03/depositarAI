@@ -762,7 +762,8 @@ class SpecialistChangedScopeTests(unittest.TestCase):
             gate = "private-website"
             self.assertIn("runs-on: ubuntu-24.04", jobs[name])
             self.assertNotIn("needs:", jobs[name])
-            self.assertIn("fetch-depth: 2", jobs[name])
+            depth = 0 if name == "private-website-browser" else 2
+            self.assertIn(f"fetch-depth: {depth}", jobs[name])
             self.assertIn(f"scripts/ci/changed-scope.py {gate}", jobs[name])
             self.assertIn(
                 "CI_BASE_SHA: ${{ github.event.pull_request.base.sha }}",
@@ -1063,6 +1064,10 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
             "test_office_https_local_anubis_upstream_failure",
             "public_entry.test_anubis_identity.NativePublicGatewayTests."
             "test_office_https_local_denial_and_rate_limit",
+            "public_entry.test_anubis_identity.NativePublicGatewayTests."
+            "test_office_https_maintenance_still_applies_http_rate_limit",
+            "public_entry.test_anubis_identity.NativePublicGatewayTests."
+            "test_incomplete_office_transfers_release_the_source_budget",
             "public_entry.test_anubis_identity.NativePublicGatewayTests."
             "test_office_https_local_origin_upstream_failure",
             "public_entry.test_anubis_identity.NativePublicGatewayTests."

@@ -387,7 +387,17 @@ assert not runner.actions, runner.actions
         direct = subprocess.check_output(
             [*cli, "--origin-address", "192.0.2.10"], text=True
         )
-        self.assertIn("listen 8443 ssl;", direct)
+        self.assertIn("listen 8443 backlog=64;", direct)
+        self.assertIn(
+            "listen unix:/tmp/edge-https.sock ssl proxy_protocol;", direct
+        )
+        self.assertIn("limit_conn vm_peer 12;", direct)
+        self.assertIn("limit_conn vm_total 48;", direct)
+        self.assertIn(
+            "proxy_set_header X-Real-IP $proxy_protocol_addr;", direct
+        )
+        self.assertIn("client_header_timeout 5s;", direct)
+        self.assertIn("large_client_header_buffers 2 8k;", direct)
         self.assertIn("proxy_pass https://192.0.2.10:18443;", direct)
         self.assertIn(
             'add_header Strict-Transport-Security "" always;', direct
@@ -414,7 +424,7 @@ assert not runner.actions, runner.actions
         config = subprocess.check_output(
             [*reverse, "--origin-address", "127.0.0.1"], text=True
         )
-        self.assertIn("listen 192.0.2.20:8445 ssl;", config)
+        self.assertIn("listen 192.0.2.20:8445 backlog=64;", config)
         self.assertIn("proxy_pass https://127.0.0.1:18443;", config)
         for directive in (
             "proxy_ssl_server_name on;",

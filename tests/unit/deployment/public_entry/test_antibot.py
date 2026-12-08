@@ -137,26 +137,39 @@ class AntibotTests(unittest.TestCase):
             "location = /_antibot_check {\n            internal;", nginx
         )
         self.assertIn("proxy_pass_request_body off;", nginx)
+        self.assertIn(r"~^[^:]+:/\.within\.website/ @not_found;", nginx)
         self.assertIn(
-            "location = /.within.website/x/cmd/anubis/api/check "
-            "{ return 404; }",
+            r"/\.within\.website/x/cmd/anubis/api/pass-challenge$",
             nginx,
         )
+
+    def test_raw_headers_are_checked_before_the_allowlist_rebuilds_them(self):
+        plan = self.plan()
+        config = plan["assets"]["antibot-nginx.conf"]
+        script = plan["assets"]["antibot-request.js"]
+        self.assertIn("js_set $entry_invalid_headers entry.invalid;", config)
+        self.assertLess(
+            config.index("if ($entry_invalid_headers = 1) { return 400; }"),
+            config.index("proxy_pass_request_headers off;"),
+        )
+        self.assertIn("request.rawHeadersIn", script)
+        self.assertIn('"content-type"', script)
+        self.assertNotIn("wasm", config)
 
     def test_fixed_verification_redirect_never_replays_cookie_as_api_post(
         self,
     ):
         nginx = self.plan()["assets"]["antibot-nginx.conf"]
-        verify = nginx.split("location = /verify {", 1)[1].split(
+        verify = nginx.split("location @verify {", 1)[1].split(
             "\n        }", 1
         )[0]
-        self.assertIn("if ($request_method != GET)", verify)
         self.assertIn("proxy_pass $antibot/?redir=/;", verify)
         self.assertNotIn("$args", verify)
         self.assertNotIn("$request_body", verify)
         self.assertNotIn("location = /auth/", nginx)
-        self.assertIn("location / { proxy_pass $gateway; }", nginx)
-        self.assertIn("if ($request_method = POST) { return 418; }", nginx)
+        self.assertIn("GET @verify;", nginx)
+        self.assertIn("location @gateway { proxy_pass $gateway; }", nginx)
+        self.assertIn("~^POST:/api/(?:session|turn|overview)$ @search;", nginx)
 
     def test_forwarded_identity_replaced_and_gateway_has_no_direct_port(
         self,
@@ -165,8 +178,11 @@ class AntibotTests(unittest.TestCase):
         nginx = plan["assets"]["antibot-nginx.conf"]
         self.assertIn("set_real_ip_from 192.0.2.0/24;", nginx)
         self.assertIn("proxy_set_header X-Real-IP $remote_addr;", nginx)
-        self.assertIn("proxy_set_header X-Forwarded-For '';", nginx)
-        self.assertIn("proxy_set_header X-Anubis-Status '';", nginx)
+        self.assertIn("proxy_pass_request_headers off;", nginx)
+        self.assertNotIn("proxy_set_header X-Forwarded-For ", nginx)
+        self.assertNotIn("proxy_set_header X-Anubis-Status ", nginx)
+        locations = nginx.split("        location ", 1)[1]
+        self.assertNotIn("proxy_set_header ", locations)
         self.assertNotIn("@@", nginx)
         overrides = plan["apisix_overrides"]
         self.assertEqual(overrides["ports"], [])
@@ -185,6 +201,13 @@ class AntibotTests(unittest.TestCase):
         self.assertIn('"retry_after_seconds":$entry_retry_after', block)
         self.assertNotIn("add_header", block)
 
+    def test_public_http_budget_leaves_room_for_private_requests(self):
+        nginx = self.plan()["assets"]["antibot-nginx.conf"]
+        self.assertIn("limit_conn connections_ip 12;", nginx)
+        self.assertIn("limit_conn connections_global 16;", nginx)
+        self.assertIn("large_client_header_buffers 2 8k;", nginx)
+        self.assertIn("proxy_read_timeout 130s;", nginx)
+
     def test_only_verified_challenges_reach_the_gateway(self):
         nginx = self.plan()["assets"]["antibot-nginx.conf"]
         # Every proxied request names a challenge, empty unless a check
@@ -195,25 +218,19 @@ class AntibotTests(unittest.TestCase):
             "$depositar_challenge;",
             nginx,
         )
-        self.assertIn("proxy_set_header X-Depositar-Client-Network '';", nginx)
-        for location in (
-            "location @session_create {",
-            "location = /api/turn {",
-            "location = /api/overview {",
-        ):
-            block = nginx.split(location, 1)[1].split("\n        }", 1)[0]
-            with self.subTest(location=location):
-                self.assertIn("auth_request /_antibot_check;", block)
-                self.assertIn(
-                    "error_page 401 403 = @challenge_required;", block
-                )
-                self.assertIn(CHALLENGE_SET, block)
+        self.assertNotIn("proxy_set_header X-Depositar-Client-Network ", nginx)
+        block = nginx.split("location @search {", 1)[1].split(
+            "\n        }", 1
+        )[0]
+        self.assertIn("auth_request /_antibot_check;", block)
+        self.assertIn("error_page 401 403 = @challenge_required;", block)
+        self.assertIn(CHALLENGE_SET, block)
         self.assertNotIn("@@", nginx)
 
     def test_anonymous_access_takes_a_challenge_when_one_passed(self):
         nginx = self.plan()["assets"]["antibot-nginx.conf"]
         self.assertNotIn("@@", nginx)
-        access = nginx.split("location = /api/access {", 1)[1].split(
+        access = nginx.split("location @access {", 1)[1].split(
             "\n        }", 1
         )[0]
         self.assertIn("auth_request /_antibot_check;", access)

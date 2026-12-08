@@ -12,7 +12,12 @@ from tests.unit.deployment.public_entry import test_updates as fixture
 
 ALL_SERVICES = updates.SERVICES | updates.ANTIBOT_SERVICES
 ANTIBOT_ASSETS = frozenset(
-    {"antibot-nginx.conf", "antibot-errors.conf", "antibot-policy.yaml"}
+    {
+        "antibot-nginx.conf",
+        "antibot-errors.conf",
+        "antibot-policy.yaml",
+        "antibot-request.js",
+    }
 )
 
 

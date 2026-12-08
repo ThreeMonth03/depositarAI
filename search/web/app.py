@@ -506,8 +506,9 @@ async def _turn(payload, request, upstream, sessions, slots, trace, revision):
         normalize_context(context)
     except ValueError:
         return problem(422, "invalid_timezone")
+    network = request.scope["state"]["access"].network
     try:
-        async with slots.claim():
+        async with slots.claim(public=network is not None):
             async with sessions.turn(
                 _token(request),
                 payload.version,
@@ -524,9 +525,7 @@ async def _turn(payload, request, upstream, sessions, slots, trace, revision):
                     context,
                     problem,
                     client=sessions.client_key(session),
-                    network=sessions.network_key(
-                        request.scope["state"]["access"].network
-                    ),
+                    network=sessions.network_key(network),
                     score_session=sessions.score_session(session),
                 )
                 _record_turn(response, session, sessions, attempt, revision)
@@ -731,11 +730,14 @@ def create_app(settings=None, upstream=None, sessions=None, trace_sink=None):
             return captured
         return sessions
 
-    slots = Slots(UPSTREAM_TURNS)
+    slots = Slots(UPSTREAM_TURNS, private_reserve=1)
     # Overviews queue at the model server behind turns, never take a turn's
     # slot, and stay one per session turn.
     overview_line = FairQueue(
-        1, waiting=OVERVIEW_WAITING, wait_seconds=OVERVIEW_WAIT_SECONDS
+        1,
+        waiting=OVERVIEW_WAITING,
+        private_reserve=1,
+        wait_seconds=OVERVIEW_WAIT_SECONDS,
     )
     sink = trace_sink or TraceSink(settings.trace_root, settings.trace_limits)
     trace = SearchTrace(settings, sink)

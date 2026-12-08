@@ -10,7 +10,7 @@ http {
         @APPROVED_FINGERPRINTS@
     }
     server {
-        listen 8443 ssl;
+        listen 8443 ssl backlog=64;
         server_name @HOST@;
         ssl_certificate /run/edge-tls/server.crt;
         ssl_certificate_key /run/edge-tls/server.key;

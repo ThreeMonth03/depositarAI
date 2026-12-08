@@ -1383,14 +1383,37 @@ curl --cacert "$office_ca" -fsS -D - -o /dev/null "$public_origin/healthz"
 | origin、直連 VM | 504 | `gateway_timeout` | 無 |
 | SSH 反向轉送 VM | 503 | `service_unavailable` | 無 |
 
-防爬入口將本地的 500、502、503、504 統一回成 503。維護模式的網頁回 503 HTML，
-同樣套用安全標頭與 `no-store`。上述回應的 JSON 頂層只含
+防爬入口將本地的 500、502、503、504 統一回成 503。HTTP 速率與連線預算先於
+維護回應和防爬驗證，超額請求仍回 429。維護模式的網頁回 503 HTML，同樣套用
+安全標頭與 `no-store`。上述回應的 JSON 頂層只含
 `error`。防爬入口加上 `Content-Type: application/json`、`Cache-Control: no-store`、
 `X-Content-Type-Options`、`X-Frame-Options`、`Referrer-Policy`，只在本地 429
 加 `Retry-After`。origin 與 VM 的 HTTPS 政策統一這些安全與快取標頭，再加上
 `Content-Security-Policy`、`Permissions-Policy`，在 VM 啟用 HSTS 時再加
 `Strict-Transport-Security`。回應可帶標準 HTTP 傳輸標頭
 `Date`、`Server`、`Content-Length` 和 `Connection`。
+
+#### 入口連線預算
+
+| 位置 | 預算 | 理由 |
+| --- | --- | --- |
+| VM TCP 監聽 | 每來源 12 條、全站 48 條、待接受佇列 64 | 在 TLS 之前限制開啟的 socket。12 條容納兩組各約六條的瀏覽器資產連線。48 條即使各佔 TCP 轉送、TLS 和上游的四個 socket，256 個 worker 位置仍有餘裕。待接受佇列容許短暫的流量突峰。 |
+| 主機 TLS 監聽 | 待接受佇列 64 | 容納 VM 在 48 條預算內的短暫重連。 |
+| 防爬 HTTP 入口 | 每來源 12 條、全站 16 條 | 讓共用來源的 12 條並行請求可進入既有請求與訪客配額檢查。全站上限為 BFF 32 條併發預算的一半，保留空間給私有流量。共用的 AI 排程仍依各自的准入規則運作。 |
+| HTTP 標頭 | 一般緩衝 1 KiB、兩塊各 8 KiB 的大緩衝 | TLS 代理、防爬代理、APISIX 與網站 Nginx 明確使用相同的解析緩衝。每個欄位須放進一塊緩衝，通行證與訪客 cookie 可以同時放進普通的 Cookie 標頭。 |
+| TLS 交握與 HTTP 標頭 | 5 秒 | 使用固定版 Nginx 的 HTTP TLS／讀標頭計時器，限制尚未送出完整標頭的連線。 |
+| 內容讀寫 | 4 KiB 請求內容，5 秒讀寫閒置時限 | 支援短 JSON 請求。網站發送回應可有 10 秒閒置等待，BFF 另有 JSON 請求內容的 5 秒整體時限。 |
+| AI 回應等待 | 站內上游讀取 130 秒、TLS 代理 140 秒、VM TCP 閒置 150 秒 | 保留約 130 秒的 AI 請求窗口。外層各多 10 秒吸收前一跳的處理及轉送時間。VM 內部 Unix socket 僅需 1 秒連線等待。 |
+
+Nginx 用 5 秒的完整標頭期限和 64 個原始欄位的上限，在重建轉送標頭前拒絕
+超額或重複的單值欄位。內容讀寫的 5 秒閒置計時器適用於兩次操作的間隔。
+HTTPS 停止送出後，外層 TCP 轉送可能仍有資料等待用戶端讀取，這些連線由
+150 秒的 TCP 閒置時限回收。
+第一跳的來源與全站連線預算與大小上限共同限制一個來源能占用的資源。公開流量
+最多使用共用 BFF 准入和普通搜尋各自的未保留容量，API 另保留一個私有排隊位置。
+GPU 搜尋依既有單槽設定逐一執行。兩邊都在排隊時，先接手最早排隊的公開搜尋，
+再交替服務私有與公開請求，各自依排隊順序執行。測試站驗收需檢查校園與行動網路
+共用來源位址的流量是否適合目前的預算。
 
 <a id="office-edge-ssh-reverse"></a>
 
