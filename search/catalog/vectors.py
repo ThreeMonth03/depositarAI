@@ -518,8 +518,13 @@ class VectorBuilder:
     ) -> bool:
         recovery = recovery_deadline
         try:
-            self._disable_recovered_scheduler(
-                session, token, scheduler_id, recovery
+            # Recheck the sealed scheduler before any disable attempt. A 429
+            # can also follow a committed disable on its verification read.
+            self.access.retry_busy(
+                lambda: self._disable_recovered_scheduler(
+                    session, token, scheduler_id, recovery
+                ),
+                recovery,
             )
             if stop_job_id is not None:
                 return self._stop_recovered_job(
@@ -531,13 +536,16 @@ class VectorBuilder:
                     recovery,
                     journal,
                 )
-            return self._await_scheduler_idle(
-                session,
-                token,
-                scheduler_id,
-                poll_seconds,
+            return self.access.retry_busy(
+                lambda: self._await_scheduler_idle(
+                    session,
+                    token,
+                    scheduler_id,
+                    poll_seconds,
+                    recovery,
+                    require_quiescence,
+                ),
                 recovery,
-                require_quiescence,
             )
         except CatalogError:
             return False
@@ -826,10 +834,10 @@ class VectorBuilder:
         attempt: _VectorJobAttempt,
     ) -> None:
         while True:
-            deadline.remaining(self.access.request_timeout)
-            rows = self._job_rows(
-                session.job_logs(token, job_id, deadline), job_id
+            response = self.access.retry_busy(
+                lambda: session.job_logs(token, job_id, deadline), deadline
             )
+            rows = self._job_rows(response, job_id)
             if rows and self._completed_vector_job(rows[0], job_id):
                 attempt.completed = rows[0]
                 _vector_event(
@@ -838,7 +846,7 @@ class VectorBuilder:
                     {"scheduler_id": scheduler_id, "job_id": job_id},
                 )
                 return
-            self.access.sleep(float(poll_seconds))
+            self.access.sleep(deadline.remaining(float(poll_seconds)))
 
     def _recover_vector_job_scheduler(
         self,

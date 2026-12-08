@@ -79,7 +79,7 @@ MAX_TOKEN_CLEANUP_SECONDS = 180.0
 TOKEN_CLEANUP_LOGOUT_RESERVE_SECONDS = 5.0
 
 
-MAX_CLEANUP_ATTEMPTS = 3
+MAX_FESS_BUSY_ATTEMPTS = 3
 
 
 TOKEN_EXPIRY_MARGIN_SECONDS = 30.0
@@ -95,6 +95,7 @@ _FIXED_ENDPOINTS = frozenset(
     (
         ("POST", "/api/v2/auth/login"),
         ("POST", "/api/v2/auth/logout"),
+        ("GET", "/api/v2/auth/me"),
         ("GET", "/admin/accesstoken/"),
         ("GET", "/admin/accesstoken/createnew/"),
         ("POST", "/admin/accesstoken/"),
@@ -805,6 +806,17 @@ class AdminSession(FessSession):
             return
         raise TokenCleanupError("revoked access token still authenticates")
 
+    def assert_logged_out(self, deadline: Deadline) -> None:
+        response = self._request(
+            "GET",
+            "/api/v2/auth/me",
+            deadline=deadline,
+            max_bytes=64 * 1024,
+            require_session=True,
+        )
+        if self._envelope(response).get("authenticated") is not False:
+            raise TokenCleanupError("administrator logout is unverified")
+
 
 class _CleanupNotes:
     """Record whether cleanup failed, keeping only the first diagnostic."""
@@ -854,16 +866,16 @@ class AdminAccess:
             clock=self.clock,
         )
 
-    def _cleanup_retry(
+    def retry_busy(
         self, operation: Callable[[], Any], deadline: Deadline
     ) -> Any:
-        """Cleanup-only HTTP-429 retries, never bulk/create/start retries."""
-        for attempt in range(MAX_CLEANUP_ATTEMPTS):
+        """Honor HTTP 429 for reads and cleanup that rechecks remote state."""
+        for attempt in range(MAX_FESS_BUSY_ATTEMPTS):
             deadline.remaining(self.request_timeout)
             try:
                 return operation()
             except FessBusy as error:
-                if attempt + 1 == MAX_CLEANUP_ATTEMPTS:
+                if attempt + 1 == MAX_FESS_BUSY_ATTEMPTS:
                     raise
                 delay = max(
                     1.0,
@@ -873,10 +885,10 @@ class AdminAccess:
                 )
                 if delay + 1.0 >= deadline.end - self.clock():
                     raise CatalogTimeout(
-                        "cleanup retry does not fit its deadline"
+                        "Fess retry does not fit its deadline"
                     ) from None
                 self.sleep(delay)
-        raise TokenCleanupError("cleanup attempt cap reached")
+        raise CatalogTimeout("Fess retry attempt cap reached")
 
     def _cleanup_token(
         self,
@@ -886,30 +898,17 @@ class AdminAccess:
         token: str,
         deadline: Deadline,
     ) -> None:
-        attempted = False
-
-        def revoke() -> None:
-            nonlocal attempted
-            if attempted:
-                found = session.recover_ephemeral_token(token_name, deadline)
-                if found is None:
-                    return
-                if found != (token_id, token):
-                    raise TokenCleanupError("cleanup token identity changed")
-            attempted = True
-            session.revoke_access_token(token_id, token, deadline)
-
         try:
-            self._cleanup_retry(revoke, deadline)
+            session.revoke_access_token(token_id, token, deadline)
         except CatalogError:
             # A failed response may follow a committed deletion. Reconcile by
             # reads; never replay an ambiguous DELETE, and never delete a peer.
             pass
-        if self._cleanup_retry(
+        if self.retry_busy(
             lambda: session._listed_token_paths(token_name, deadline), deadline
         ):
             raise TokenCleanupError("revoked access token remains listed")
-        self._cleanup_retry(
+        self.retry_busy(
             lambda: session.assert_token_revoked(token, deadline), deadline
         )
 
@@ -1042,7 +1041,7 @@ class AdminAccess:
         notes: "_CleanupNotes",
     ) -> Optional[Tuple[str, str]]:
         try:
-            return self._cleanup_retry(
+            return self.retry_busy(
                 lambda: session.recover_ephemeral_token(
                     token_name, token_deadline
                 ),
@@ -1062,7 +1061,7 @@ class AdminAccess:
         # A failed create request may have committed.  Absence was
         # established only when recovery completed successfully.
         try:
-            if self._cleanup_retry(
+            if self.retry_busy(
                 lambda: session._listed_token_paths(
                     token_name, token_deadline
                 ),
@@ -1080,9 +1079,14 @@ class AdminAccess:
         notes: "_CleanupNotes",
     ) -> None:
         try:
-            self._cleanup_retry(
-                lambda: session.logout(cleanup_deadline), cleanup_deadline
-            )
+            try:
+                session._post_logout(cleanup_deadline)
+            except CatalogError:
+                # Keep the original cookie until the remote state is known.
+                self.retry_busy(
+                    lambda: session.assert_logged_out(cleanup_deadline),
+                    cleanup_deadline,
+                )
             _vector_event(journal, "session-logged-out", {})
         except CatalogError as error:
             notes.note(error, stage="logout")

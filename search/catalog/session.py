@@ -409,28 +409,24 @@ class FessSession:
         self._csrf_token = csrf
 
     def logout(self, deadline: Deadline) -> None:
+        try:
+            self._post_logout(deadline)
+        finally:
+            self._forget_session()
+
+    def _post_logout(self, deadline: Deadline) -> None:
         if self._session_id is None:
             return
-        forget = True
-        try:
-            response = self._request(
-                "POST",
-                "/api/v2/auth/logout",
-                deadline=deadline,
-                json_body={},
-                max_bytes=64 * 1024,
-                require_session=True,
-                csrf=True,
-            )
-            self._envelope(response)
-        except FessBusy:
-            # Only an explicit pre-handler HTTP 429 permits a bounded retry.
-            # Other failures may mean logout committed; never replay those.
-            forget = False
-            raise
-        finally:
-            if forget:
-                self._forget_session()
+        response = self._request(
+            "POST",
+            "/api/v2/auth/logout",
+            deadline=deadline,
+            json_body={},
+            max_bytes=64 * 1024,
+            require_session=True,
+            csrf=True,
+        )
+        self._envelope(response)
 
     def _forget_session(self) -> None:
         self._session_id = None
