@@ -47,7 +47,13 @@ from ..shared.middleware import (
     error_details,
     internal_error,
 )
-from .contract import ConditionEditRequest, OverviewRequest, TurnRequest
+from .contract import (
+    CLARIFICATION_CAPABILITY,
+    CLARIFICATION_HEADER,
+    ConditionEditRequest,
+    OverviewRequest,
+    TurnRequest,
+)
 from .engine import ConversationEngine, OverviewEngine
 from .worker import ConversationBackend
 
@@ -231,6 +237,12 @@ class Turn(SlotSearch):
 
     def respond(self, value):
         response = super().respond(value)
+        if (
+            self.request.headers.get(CLARIFICATION_HEADER)
+            != CLARIFICATION_CAPABILITY
+            and response.data["plan"] is not None
+        ):
+            response.data["plan"].pop("clarification", None)
         replay = value.search._rerank_replay if value.search else None
         if (
             replay is not None

@@ -3,13 +3,17 @@ boundary.
 """
 
 import asyncio
+from datetime import date
 from pathlib import Path
 import os
 
 from search.api.shared.admission import FairQueue
 from search.api.shared.backend import BackendFailure, BackendTimeout
 from search.api.shared.config import Settings
-from search.api.conversation.calendar import calendar_text
+from search.api.conversation.calendar import (
+    calendar_text,
+    stated_civil_periods,
+)
 from search.api.conversation.app import create_app as gpu_app
 from search.api.conversation.time import literal_spec, relative_literals
 from search.reranker.contract import MODEL_SHA256, PROMPT_SHA256
@@ -130,7 +134,20 @@ def _relevance_plan(payload):
         return None
     topics = (*RELEVANCE_TOPICS, ORDER_FALLBACK_TOPIC)
     topic = next((t for t in topics if t in payload["query"]), None)
-    return None if topic is None else {**PLAN, "topic": topic}
+    if topic is None:
+        return None
+    plan = {**PLAN, "topic": topic}
+    periods = stated_civil_periods(payload["query"])
+    if len(periods) == 1:
+        ((start, end),) = periods
+        plan.update(
+            time_op="set",
+            time={
+                "start": date.fromordinal(start).isoformat(),
+                "end": date.fromordinal(end).isoformat(),
+            },
+        )
+    return plan
 
 
 # A turn with this text holds the only search slot for HOLD_SECONDS, so a

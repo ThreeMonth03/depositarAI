@@ -7,6 +7,7 @@ import secrets
 import time
 
 from search.api.conversation.contract import (
+    ClarificationOptions,
     ConditionChoice,
     OverviewRequest,
     SearchState,
@@ -36,6 +37,7 @@ class Session:
     owner: str | None = None
     state: SearchState = field(default_factory=SearchState)
     pending: str | None = None
+    pending_choice: ClarificationOptions | None = None
     condition_choices: list[ConditionChoice] = field(default_factory=list)
     retrieval_text: RetrievalText | None = None
     version: int = 0

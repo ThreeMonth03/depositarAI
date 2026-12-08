@@ -9,7 +9,11 @@ from search.api.conversation.contract import (
     MAX_OVERVIEW_DATASETS,
     OverviewRequest,
     TRACE_ONLY,
+    choice_answer,
     cross_field_alternatives,
+    format_parse_within_budget,
+    grounded_choice_source,
+    unresolved_reference,
 )
 from search.api.shared.admission import Busy
 from search.http.abuse import mark_event
@@ -20,7 +24,12 @@ from search.web.upstream import UpstreamError
 def _commit(session, result, query):
     if result.status == "ok":
         session.state, session.pending = result.state, None
+        session.pending_choice = None
         session.retrieval_text = result.retrieval_text
+        if unresolved_reference(query) == "option_reference":
+            query = result.state.topic
+    elif result.status == "clarification_required":
+        _commit_question(session, result, query)
     session.condition_choices = result.condition_choices
     session.version += 1
     session.overview, session.overview_version = None, None
@@ -38,6 +47,33 @@ def _commit(session, result, query):
             ],
         )
         session.overview_version = session.version
+
+
+def _commit_question(session, result, query):
+    if not format_parse_within_budget(query):
+        return
+    if session.pending and not format_parse_within_budget(session.pending):
+        session.pending, session.pending_choice = None, None
+    if source := grounded_choice_source(result.plan, query, session.pending):
+        session.pending = source
+        session.pending_choice = result.plan.clarification
+        return
+    if session.pending_choice is not None:
+        if unresolved_reference(query) == "option_reference":
+            return
+        session.pending = None
+        session.pending_choice = None
+    if session.pending is None or cross_field_alternatives(query):
+        session.pending = query
+
+
+def _choice_reply(session, data):
+    query = data.get("query")
+    if query is None or session.pending_choice is None:
+        return
+    data["query"], data["pending"] = choice_answer(
+        query, session.pending, session.pending_choice.options, session.state
+    )
 
 
 def _upstream_problem(error, problem):
@@ -67,6 +103,7 @@ async def admitted_turn(
             snapshot = trace.begin(session, {**data, "query": turn.query})
         except Exception:
             trace.gap(session, "projection_invalid")
+        _choice_reply(session, data)
         trace_options = (
             {"capture_replay": True} if snapshot is not None else {}
         )
@@ -79,11 +116,7 @@ async def admitted_turn(
             reason = "result_unavailable"
             response = problem(503, "upstream_unavailable")
         else:
-            if result.status == "clarification_required" and (
-                session.pending is None or cross_field_alternatives(turn.query)
-            ):
-                session.pending = turn.query
-            _commit(session, result, turn.query)
+            _commit(session, result, data.get("query", turn.query))
             _link_overview(session, snapshot)
             response = Response(
                 {

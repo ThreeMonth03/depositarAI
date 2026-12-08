@@ -157,15 +157,15 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
                     result, request, f"找本年度第二季 {title[1:-1]} 的資料"
                 )
 
-    async def test_open_period_with_a_topic_searches_plainly_when_busy(self):
+    async def test_open_period_with_a_topic_requires_dates_when_busy(self):
         query = "找 2020 年以前的水質資料"
         request, result = await self.plain(query, None)
-        self.assertEqual("degraded", result.status)
+        self.assertEqual("clarification_required", result.status)
+        self.assertEqual("ambiguous_time", result.reason)
+        self.assertIn("2020 年", result.message)
         self.assertEqual(request.state, result.state)
-        [(operation, payload, _)] = self.backend.calls
-        self.assertEqual("retrieve", operation)
-        self.assertEqual(query, payload["query"])
-        self.assertEqual({}, payload["conditions"])
+        self.assertIsNone(result.search)
+        self.assertEqual([], self.backend.calls)
 
     async def test_a_bare_answer_searches_the_question_it_answers(self):
         for query, pending, searched in (
@@ -231,12 +231,16 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
                     self.assertIsNone(result.search)
         self.assertEqual(self.backend.calls, [])
 
-    async def test_new_dated_alternatives_use_plain_search_when_busy(self):
+    async def test_new_dated_alternatives_require_dates_when_busy(self):
         query = "找 2020 年的 CSV 或者找 2023 年的 PDF"
         request, result = await self.plain(query, None)
-        self.assert_plain(
-            result, request, query, omitted="2020 年、2023 年、CSV、PDF"
-        )
+        self.assertEqual("clarification_required", result.status)
+        self.assertEqual("ambiguous_time", result.reason)
+        self.assertIn("2020 年", result.message)
+        self.assertIn("2023 年", result.message)
+        self.assertEqual(request.state, result.state)
+        self.assertIsNone(result.search)
+        self.assertEqual([], self.backend.calls)
         self.assertEqual([], result.condition_choices)
 
     async def test_partial_reply_to_pending_dated_alternatives_does_not_search(

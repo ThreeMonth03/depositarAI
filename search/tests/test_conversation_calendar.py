@@ -40,6 +40,99 @@ CSV_ONLY = FormatCondition(include=["CSV"])
 
 
 class CalendarTextTests(unittest.TestCase):
+    def test_japanese_era_arithmetic_and_transition_years(self):
+        for value, expected in (
+            ("明治元年", "1868"),
+            ("明治四十五年", "1912"),
+            ("大正元年", "1912"),
+            ("大正十五年", "1926"),
+            ("昭和元年", "1926"),
+            ("昭和六十四年", "1989"),
+            ("平成元年", "1989"),
+            ("平成三十一年", "2019"),
+            ("令和元年", "2019"),
+            ("令和七年", "2025"),
+            ("令和６年二月二十九日", "2024-02-29"),
+            ("大正三年四月", "1914-04"),
+        ):
+            with self.subTest(value=value):
+                parsed = calendar_text(value)
+                self.assertEqual(parsed.reason, "")
+                self.assertEqual(parsed.exact, expected)
+                self.assertEqual(literal_interval(value), (expected, expected))
+                self.assertIn(f"西元 {expected}", parsed.notices[0])
+        self.assertEqual(
+            literal_interval("明治四十四年至大正二年"), ("1911", "1913")
+        )
+
+    def test_invalid_japanese_era_years_and_civil_days(self):
+        invalid = (
+            "明治四十六年",
+            "大正16年",
+            "昭和六十五年",
+            "平成三十二年",
+            "令和零年",
+            "令和7982年",
+            "令和五年二月二十九日",
+            "令和10000年",
+            "大正-1年",
+        )
+        messages = set()
+        for value in invalid:
+            with self.subTest(value=value):
+                parsed = calendar_text(value)
+                self.assertEqual(parsed.reason, "invalid_date")
+                self.assertIsNone(parsed.exact)
+                messages.add(parsed.message)
+        self.assertEqual(len(messages), 1)
+        self.assertIn("日本年號", messages.pop())
+
+    def test_japanese_era_transition_days_and_months(self):
+        for day, expected in (
+            ("明治元年10月23日", "1868-10-23"),
+            ("大正元年7月30日", "1912-07-30"),
+            ("昭和元年12月25日", "1926-12-25"),
+            ("昭和64年1月7日", "1989-01-07"),
+            ("平成元年1月8日", "1989-01-08"),
+            ("平成31年4月", "2019-04"),
+            ("令和元年5月1日", "2019-05-01"),
+        ):
+            with self.subTest(day=day):
+                self.assertEqual(expected, calendar_text(day).exact)
+        for day in (
+            "明治元年10月22日",
+            "大正元年7月29日",
+            "昭和元年12月24日",
+            "昭和64年1月8日",
+            "昭和64年2月1日",
+            "平成元年1月7日",
+            "平成31年5月",
+            "令和元年4月30日",
+            "令和元年4月",
+            "昭和63年至64年2月1日",
+        ):
+            with self.subTest(day=day):
+                self.assertEqual("invalid_date", calendar_text(day).reason)
+
+    def test_range_inherits_japanese_era_from_first_endpoint(self):
+        query = "昭和63年至64年"
+        result = calendar_text(query)
+        self.assertEqual("", result.reason)
+        self.assertEqual("1988年至1989年", result.query)
+        self.assertEqual(("1988", "1989"), literal_interval(query))
+        self.assertEqual(
+            ("2019-05-01", "2020-04-01"),
+            literal_interval("令和元年5月1日至2年4月1日"),
+        )
+
+    def test_unmarked_durations_are_not_ambiguous_eras(self):
+        for query in ("至少十年的雨量", "超過30年的樹木", "須滿二十年"):
+            with self.subTest(query=query):
+                result = calendar_text(query)
+                self.assertEqual(query, result.query)
+                self.assertEqual("", result.reason)
+                self.assertIsNone(result.exact)
+
     def test_normalization_preserves_the_complete_result(self):
         self.assertEqual(
             calendar_text("  民國１１３年２月２９日的 PDF資料  "),
@@ -50,6 +143,7 @@ class CalendarTextTests(unittest.TestCase):
                     "月份與日期按國曆處理。",
                 ),
                 exact="2024-02-29",
+                exact_context=("", "的 PDF資料"),
             ),
         )
         self.assertEqual(
@@ -60,6 +154,7 @@ class CalendarTextTests(unittest.TestCase):
                     "民國111年已換算為西元 2022；月份與日期按國曆處理。",
                 ),
                 exact="2022",
+                exact_context=("", "農曆文化研究"),
             ),
         )
 
@@ -227,6 +322,24 @@ class CalendarTextTests(unittest.TestCase):
                 result = calendar_text(query)
                 self.assertEqual(result.reason, "")
                 self.assertIsNone(result.exact)
+
+    def test_era_question_requires_an_unresolved_civil_year(self):
+        for query in (
+            "比較這兩年的租屋供給",
+            "同一年與前一個月的包裹量",
+            "用兩三年的樂器銷售紀錄",
+            "分別查民國九十八年、九十九年的旅館數",
+            "民國九十八年至九十九年的旅館數",
+        ):
+            with self.subTest(query=query):
+                result = calendar_text(query)
+                self.assertEqual(result.reason, "")
+                self.assertIsNone(result.exact)
+        self.assertEqual(
+            calendar_text("找九十八年的旅館數").reason, "ambiguous_era"
+        )
+        self.assertEqual(calendar_text("97年2月29日").exact, "2008-02-29")
+        self.assertEqual(calendar_text("98年2月29日").reason, "invalid_date")
 
     def test_lunar_dates_are_literal_not_gregorian_or_blocked(self):
         for query in (

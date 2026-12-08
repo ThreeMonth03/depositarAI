@@ -23,6 +23,7 @@ from .calendar import (
     stated_civil_periods,
     stated_days,
     stated_year_parts,
+    stated_years,
     time_qualifier,
     without_titled_fiscal_years,
     without_titles,
@@ -68,6 +69,7 @@ _ROLLING = re.compile(
     rf"|(?<![A-Za-z0-9_])(?:past|last|recent)\s+(?P<en>{_E})\s+(?P<eu>years?|months?|weeks?|days?)(?![A-Za-z0-9_])",
     re.IGNORECASE,
 )
+_PREVIOUS_MONTH = ("上一個月", "上一个月", "前一個月", "前一个月")
 _NAMED = {
     "今年": ("year", 0),
     "去年": ("year", -1),
@@ -78,6 +80,7 @@ _NAMED = {
     "上個月": ("month", -1),
     "上个月": ("month", -1),
     "上月": ("month", -1),
+    **dict.fromkeys(_PREVIOUS_MONTH, ("month", -1)),
     "本週": ("week", 0),
     "本周": ("week", 0),
     "上週": ("week", -1),
@@ -211,6 +214,8 @@ def _relative_matches(query):
     spans = []
     for pattern in (_TO_DATE, _ROLLING, FISCAL_YEAR, _NAMED_RE):
         for match in pattern.finditer(cue_text):
+            if match[0] in _PREVIOUS_MONTH and _has_civil_anchor(query, match):
+                continue
             if not any(
                 span.start() < match.end() and match.start() < span.end()
                 for span in spans
@@ -227,6 +232,13 @@ def _relative_matches(query):
         ):
             return []
     return sorted(spans, key=lambda match: match.start())
+
+
+def _has_civil_anchor(query, relative):
+    """A month relative to a written civil date uses that date as anchor."""
+    prefix = without_titles(query[: relative.start()])
+    prefix = prefix.rstrip().removesuffix("的").rstrip()
+    return any(match.end() == len(prefix) for match, _ in stated_years(prefix))
 
 
 def relative_literals(query):
@@ -282,13 +294,20 @@ def period(value, unit):
 _PRECEDING_WEEK = re.compile(r"\s*前\s*[一1]\s*[週周]")
 
 
+def stated_day_offset(day, tail):
+    """Resolve a supported offset from one written calendar day."""
+    if day > 7 and _PRECEDING_WEEK.match(tail):
+        return day - 7, day - 1
+    return None
+
+
 def stated_calendar_offsets(query, context):
     """Resolve supported calendar wording around a stated day or clock."""
     days = list(stated_days(query))
     anchored = {
-        (day - 7, day - 1)
+        bounds
         for day, tail in days
-        if day > 7 and _PRECEDING_WEEK.match(tail)
+        if (bounds := stated_day_offset(day, tail)) is not None
     }
     if context is None:
         return anchored
@@ -376,7 +395,8 @@ RELATIVE_POLICY = (
     "that quarter in the verified reference year. For other fiscal-year "
     "subperiods or fiscal years combined with civil dates, ask for an "
     "explicit date range.\n"
-    "前年 -> year,-2. 上個月/last month -> month,-1; 本月 -> month,0.\n"
+    "前年 -> year,-2. 上個月/前一個月/last month -> month,-1; "
+    "本月 -> month,0.\n"
     "上週/last week -> week,-1; 本週 -> week,0. 今天/today -> day,0; 昨天 -> "
     "day,-1.\n"
     "to_date: 今年截至今天/今年至今/year-to-date -> unit=year,value=0;\n"

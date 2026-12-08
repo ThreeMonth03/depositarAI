@@ -16,7 +16,12 @@ from search.secrets import read_secret
 from search.serialization import canonical_json, strict_json
 from search.reranker.contract import validate_replay
 from search.trace.limits import TraceLimits
-from search.api.conversation.contract import OverviewResponse, TurnResponse
+from search.api.conversation.contract import (
+    CLARIFICATION_CAPABILITY,
+    CLARIFICATION_HEADER,
+    OverviewResponse,
+    TurnResponse,
+)
 from search.api.shared.admission import (
     MAX_REPLAY_BYTES,
     MAX_TURN_RESPONSE_BYTES,
@@ -253,6 +258,7 @@ class Upstream:
     ):
         """Run one turn with any opaque keys set by the website."""
         keys = {
+            CLARIFICATION_HEADER: CLARIFICATION_CAPABILITY,
             CLIENT_HEADER: client,
             NETWORK_HEADER: network,
             RERANK_REPLAY_HEADER: "1" if capture_replay else None,
