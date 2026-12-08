@@ -15,7 +15,7 @@ import os
 from pathlib import Path
 import re
 import stat
-from urllib.parse import urlsplit
+from urllib.parse import SplitResult, urlsplit
 
 from search.operations.config import native_gateway_network
 from search.operations.deployment import composition, edge_tls_config, tls
@@ -287,7 +287,8 @@ def _read_private(path, *, uid, maximum):
         os.close(fd)
 
 
-def _public_origin(raw):
+def validate_public_origin(raw: str) -> SplitResult:
+    """Validate the fixed HTTPS origin shared by the public entry proxies."""
     _require(
         type(raw) is str
         and 1 <= len(raw) <= 2048
@@ -318,12 +319,14 @@ def _public_origin(raw):
             ),
             "url_host_invalid",
         )
+    # IPv6 scope IDs also become literal text in the proxy configuration.
     _require(
-        raw == value.geturl() and value.netloc == value.netloc.lower(),
+        raw == value.geturl()
+        and re.fullmatch(r"[a-z0-9.:\[\]%_~-]+", value.netloc),
         "url_invalid",
     )
     _require(value.path == "" and value.port != 443, "origin_invalid")
-    return raw
+    return value
 
 
 def _fits(narrow, wide):
@@ -585,7 +588,7 @@ def validate_public_entry_config(
             "state_root_unsafe",
         )
         _validate_access(value)
-        parsed["public_origin"] = _public_origin(value["public_origin"])
+        validate_public_origin(value["public_origin"])
         _native_config(value, parsed, repo_root, uid, inspect_tls)
         _read_secrets(value, parsed, repo_root=repo_root, uid=uid)
         _validate_quota_limits(value)

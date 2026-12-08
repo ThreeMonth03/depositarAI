@@ -520,6 +520,34 @@ class NativeBudgetTests(unittest.TestCase):
                         self.cli("verify-native", *options)
                     )
 
+    def test_native_activation_refuses_overlapping_loopback_endpoints(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "nginx.conf"
+            path.touch(mode=0o600)
+            options = ("--listen-port", "18084", "--entry-port", "18084")
+            separate = self.cli("render-native", *options)
+            self.assertEqual(separate.returncode, 0, separate.stderr)
+            for bind in ("127.0.0.1", "0.0.0.0"):
+                path.write_bytes(
+                    separate.stdout.replace(
+                        b"listen 192.0.2.10:18084",
+                        f"listen {bind}:18084".encode(),
+                    )
+                )
+                args = (*options, "--bind-address", bind)
+                for action, extra in (
+                    ("render-native", ()),
+                    ("verify-native", ("--directory", directory)),
+                ):
+                    with self.subTest(bind=bind, action=action):
+                        result = self.cli(action, *args, *extra)
+                        self.assertEqual(result.returncode, 1)
+                        self.assertEqual(result.stdout, b"")
+                        self.assertEqual(
+                            result.stderr,
+                            b"edge_tls_native_endpoint_conflict\n",
+                        )
+
 
 def seal_fixture_origin(state_root, materials, origin):
     write_fixture_materials(materials)

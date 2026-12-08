@@ -331,6 +331,41 @@ class PublicEntryTests(unittest.TestCase):
             value.public_origin, "https://public.example.org:9443"
         )
 
+    def test_native_https_accepts_public_entry_authorities(self):
+        for authority, port in (
+            ("192.0.2.10", 443),
+            ("intranet", 443),
+            ("[2001:db8::10]:8443", 8443),
+        ):
+            with self.subTest(authority=authority):
+                origin = "https://" + authority
+                self.config = edge.validate_public_entry_config(
+                    {**self.raw, "public_origin": origin}
+                )
+                self.plan()
+                result = subprocess.run(
+                    [
+                        sys.executable,
+                        "-S",
+                        "-B",
+                        edge.ROOT / "scripts/edge_tls.py",
+                        "render-native",
+                        "--public-origin",
+                        origin,
+                        "--bind-address",
+                        "192.0.2.10",
+                    ],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                    timeout=5,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(
+                    f'proxy_set_header Host "{authority}";', result.stdout
+                )
+                self.assertIn(f"listen 192.0.2.10:{port} ", result.stdout)
+
     def test_limits_and_proxy_trust_reject_unsafe_values(self):
         for fields in (
             {"loopback_port": 18083},

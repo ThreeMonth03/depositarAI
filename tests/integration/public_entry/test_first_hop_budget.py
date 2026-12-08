@@ -23,6 +23,7 @@ from search.operations.deployment import edge_tls_config as edge
 NAME = "public.example.test"
 PEER = "127.0.0.1"
 OTHER_PEER = "127.0.0.2"
+UPSTREAM_REQUEST_ID = "e" * 32
 ROOT = edge.ASSETS.parents[1]
 
 
@@ -46,6 +47,7 @@ class SearchFixture(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
+        self.send_header("X-Request-ID", UPSTREAM_REQUEST_ID)
         self.end_headers()
         self.wfile.write(body)
 
@@ -282,6 +284,28 @@ class NativeFirstHopBudgetTests(unittest.TestCase):
         )
         status, _ = self.request(PEER, headers={"X-Fixture": "a" * 8192})
         self.assertEqual(status, 400)
+
+    def test_response_and_log_use_upstream_request_id_when_present(self):
+        def request(host, status):
+            with closing(self.client(PEER)) as connection:
+                connection.request("GET", "/healthz", headers={"Host": host})
+                with connection.getresponse() as response:
+                    self.assertEqual(response.status, status)
+                    response.read()
+                    return response.getheader("X-Request-ID")
+
+        upstream = request(self.authority, 200)
+        local = request("other.example.test", 421)
+        self.assertEqual(upstream, UPSTREAM_REQUEST_ID)
+        self.assertRegex(local, r"^[0-9a-f]{32}$")
+        self.assertNotEqual(local, UPSTREAM_REQUEST_ID)
+        logs = self.command("logs", "--no-log-prefix", "edge")
+        records = {
+            (row["status"], row["request_id"])
+            for row in map(json.loads, logs.splitlines())
+        }
+        self.assertIn((421, local), records)
+        self.assertIn((200, upstream), records)
 
     def test_container_refuses_config_changed_after_verification(self):
         with tempfile.TemporaryDirectory() as directory:

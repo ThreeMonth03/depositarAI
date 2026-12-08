@@ -1244,6 +1244,8 @@ docker compose -f deploy/edge-tls/native.compose.json up -d --pull never
 ```
 
 `verify-native` 會比對完整設定，容器核對私有暫存副本的 SHA-256 後從該副本啟動。
+HTTPS 監聽端點若與防爬入口的 loopback 端點重疊，兩個命令都回報
+`edge_tls_native_endpoint_conflict`。監聽所有 IPv4 位址時也涵蓋 loopback。
 調整預算時，對兩個命令傳入相同參數。`--total-connections` 接受 32 至 56，
 下限保留 gateway 併發容量，上限保留 Nginx worker 的 socket 餘裕。
 `--peer-connections` 至少為 12，並小於全站額度。`--upstream-read-seconds`

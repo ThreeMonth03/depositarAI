@@ -45,6 +45,13 @@ class ConnectionBudgetError(ValueError):
         super().__init__(self.code)
 
 
+class NativeEndpointConflictError(ValueError):
+    code = "edge_tls_native_endpoint_conflict"
+
+    def __init__(self):
+        super().__init__(self.code)
+
+
 @dataclass(frozen=True)
 class ConnectionBudget:
     peer: int | None = 12
@@ -119,11 +126,15 @@ def public_authority(value):
     return host, authority, port
 
 
-def ipv4(value):
+def ipv4(value, *, allow_unspecified=False):
     if type(value) is not str:
         raise ValueError("edge_tls_address_invalid")
     address = IPv4Address(value)
-    if address.is_unspecified or address.is_multicast or address.is_reserved:
+    if (
+        (address.is_unspecified and not allow_unspecified)
+        or address.is_multicast
+        or address.is_reserved
+    ):
         raise ValueError("edge_tls_address_invalid")
     return str(address)
 
@@ -151,15 +162,16 @@ def origin_source(transport, address, network):
 
 def _render(
     template,
-    public_origin,
+    authority_parts,
     client_address,
     listen,
     budget,
     *,
     hsts=False,
+    proxy_request_id="$audit_id",
     **variables,
 ):
-    host, authority, port = public_authority(public_origin)
+    host, authority, port = authority_parts
     fragments = {
         name: (ASSETS / f"{name.lower()}.conf").read_text().rstrip()
         for name in ("COMMON", "HTTP", "PROXY", "ABUSE")
@@ -174,6 +186,7 @@ def _render(
         "AUTHORITY": authority,
         "PUBLIC_PORT": str(port),
         "CLIENT_ADDRESS": client_address,
+        "PROXY_REQUEST_ID": proxy_request_id,
         "STREAM": _stream(template, listen, budget),
         "UPSTREAM_READ": str(budget.upstream_read),
         "HSTS": "max-age=86400" if hsts else "",
@@ -225,7 +238,7 @@ def render_origin(
         + canonical_json(settings)
         + _render(
             "origin",
-            public_origin,
+            public_authority(public_origin),
             "$origin_client_address",
             str(PORT),
             ConnectionBudget(peer=None),
@@ -257,18 +270,28 @@ def render_native(
     public_origin, bind_address, entry_port, *, listen_port, budget, hsts=False
 ):
     """Render the same-host HTTPS endpoint for native public ingress."""
+    from search.operations.deployment.public_entry.profile import (
+        validate_public_origin,
+    )
+
     if budget.peer is None:
         raise ConnectionBudgetError()
-    _, _, public_port = public_authority(public_origin)
+    origin = validate_public_origin(public_origin)
+    public_port = origin.port or 443
     port = public_port if listen_port is None else port_number(listen_port)
+    bind = ipv4(bind_address, allow_unspecified=True)
+    entry_port = port_number(entry_port)
+    if port == entry_port and bind in (LOOPBACK, "0.0.0.0"):
+        raise NativeEndpointConflictError()
     return _render(
         "native",
-        public_origin,
+        (origin.hostname, origin.netloc, public_port),
         "$proxy_protocol_addr",
-        f"{ipv4(bind_address)}:{port}",
+        f"{bind}:{port}",
         budget,
-        ENTRY_PORT=str(port_number(entry_port)),
+        ENTRY=f"{LOOPBACK}:{entry_port}",
         hsts=hsts,
+        proxy_request_id="$request_id",
     )
 
 
@@ -283,8 +306,9 @@ def render_vm(
     hsts=False,
 ):
     origin_address = transport_address(transport, origin_address)
+    authority_parts = public_authority(public_origin)
     if transport == SSH_REVERSE:
-        _, _, port = public_authority(public_origin)
+        _, _, port = authority_parts
         listen = f"{ipv4(vm_bind_address)}:{port}"
     else:
         if vm_bind_address is not None:
@@ -292,7 +316,7 @@ def render_vm(
         listen = str(PORT)
     return _render(
         "vm",
-        public_origin,
+        authority_parts,
         "$proxy_protocol_addr",
         listen,
         ConnectionBudget(),

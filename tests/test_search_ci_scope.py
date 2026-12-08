@@ -1066,6 +1066,8 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
             "public_entry.test_first_hop_budget.NativeFirstHopBudgetTests."
             "test_long_search_completes_while_other_source_remains_usable",
             "public_entry.test_first_hop_budget.NativeFirstHopBudgetTests."
+            "test_response_and_log_use_upstream_request_id_when_present",
+            "public_entry.test_first_hop_budget.NativeFirstHopBudgetTests."
             "test_total_limit_is_shared_between_sources",
             "public_entry.test_anubis_identity.RealAnubisIdentityTests."
             "test_real_pass_cookie_and_guest_binding",

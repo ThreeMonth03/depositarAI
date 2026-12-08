@@ -693,7 +693,7 @@ def main():
     options = parser.parse_args()
     try:
         _operate(options)
-    except tls.ConnectionBudgetError as exc:
+    except (tls.ConnectionBudgetError, tls.NativeEndpointConflictError) as exc:
         print(exc.code, file=sys.stderr)
         return 1
     except (
