@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import type { BusyWait } from "./api";
+import type { TurnWait } from "./api";
 
-function hint(seconds: number, waiting: BusyWait | null): string {
-  if (waiting)
+function hint(seconds: number, waiting: TurnWait | null): string {
+  if (waiting?.kind === "reconnect") return "正在確認這輪搜尋，請稍候。";
+  if (waiting?.kind === "busy")
     return (
       `目前搜尋的人較多，約 ${waiting.seconds} 秒後自動重試` +
       `（第 ${waiting.retry}／${waiting.attempts} 次），不需要重新送出。`
@@ -17,7 +18,7 @@ function hint(seconds: number, waiting: BusyWait | null): string {
  * Real elapsed time only: the JSON API does not yet emit stage events, and a
  * search waiting in the service's line looks the same as one running.
  */
-export function SearchProgress({ waiting }: { waiting: BusyWait | null }) {
+export function SearchProgress({ waiting }: { waiting: TurnWait | null }) {
   const [seconds, setSeconds] = useState(0);
   useEffect(() => {
     const start = performance.now();
@@ -31,7 +32,13 @@ export function SearchProgress({ waiting }: { waiting: BusyWait | null }) {
     <div className="search-progress">
       <div className="progress" role="status">
         <span className="pulse" aria-hidden="true" />
-        <span>{waiting ? "正在等候搜尋名額" : "正在處理你的搜尋"}</span>
+        <span>
+          {waiting?.kind === "reconnect"
+            ? "連線中斷，正在重新連線…"
+            : waiting?.kind === "busy"
+              ? "正在等候搜尋名額"
+              : "正在處理你的搜尋"}
+        </span>
         <span className="elapsed" aria-hidden="true">
           已等候 {seconds} 秒
         </span>

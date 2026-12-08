@@ -262,7 +262,9 @@ test("maintenance on access offers a manual recheck before enabling search", asy
       : route.fulfill({ json: anonymousAccess });
   });
   await page.goto("/");
-  await expect(page.getByRole("alert")).toContainText("搜尋服務維護中");
+  await expect(page.getByRole("alert")).toContainText(
+    "搜尋服務維護中，請稍後再試。",
+  );
   const input = page.getByRole("textbox", { name: "搜尋或追問" });
   await expect(input).toBeDisabled();
   expect(checks).toBe(1);
@@ -270,7 +272,7 @@ test("maintenance on access offers a manual recheck before enabling search", asy
   await expect(input).toBeEnabled();
 });
 
-test("invalid input and unavailable service allow manual retry with the same search session and version", async ({
+test("a guest can retry invalid input and unavailable service with the same session and version", async ({
   page,
 }) => {
   let sessions = 0;
@@ -280,9 +282,10 @@ test("invalid input and unavailable service allow manual retry with the same sea
     const path = new URL(request.url()).pathname;
     if (path === "/api/access")
       return route.fulfill({
-        json: privateAccess,
+        json: anonymousAccess,
       });
     if (path === "/api/session") {
+      expect(request.method()).toBe("POST");
       sessions++;
       return route.fulfill({ json: session });
     }
@@ -340,7 +343,9 @@ test("maintenance during a turn allows retry with the existing session and versi
   });
   await page.goto("/");
   await submit(page);
-  await expect(page.getByRole("alert")).toContainText("搜尋服務維護中");
+  await expect(page.getByRole("alert")).toContainText(
+    "搜尋服務維護中，請稍後再試。",
+  );
   expect(turns).toEqual([0]);
   await page.getByRole("button", { name: "重試這次搜尋" }).click();
   await expect(page.locator(".assistant")).toContainText("測試搜尋回覆");
@@ -363,6 +368,8 @@ test("an interrupted turn requires a new search before another model request", a
       });
     if (path === "/api/session") {
       if (request.method() === "POST") sessions++;
+      else if (request.method() === "GET")
+        return route.fulfill({ status: 409 });
       return route.fulfill({ json: session });
     }
     turns++;

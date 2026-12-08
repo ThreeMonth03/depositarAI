@@ -185,7 +185,8 @@ class UserOverview(StrictModel):
 # requests well below the API server's 16 connections; with room for every
 # admitted turn, excess requests still reach the API and get its wait hint.
 UPSTREAM_TURNS = 2 * (SEARCH_SLOTS + SEARCH_WAITING)
-TURN_ATTEMPT = re.compile(r"(0|[1-9]|1[0-9]):([0-9a-f]{32})")
+TURN_ATTEMPT = re.compile(r"(v2:)?(0|[1-9]|1[0-9]):([0-9a-f]{32})")
+MAX_LOOKUP_ATTEMPTS = 4
 BFF_REVISION = "X-BFF-Revision"
 CONDITION_TOOLS = "X-Search-Condition-Tools"
 API_PATHS = {"/api/access", "/api/session", "/api/turn", "/api/overview"}
@@ -456,14 +457,26 @@ def _token(request):
     return auth[7:]
 
 
-def _attempt(request):
-    header = request.headers.get("X-Search-Turn")
-    if header is None:
-        return None
+def _attempt(header):
     match = TURN_ATTEMPT.fullmatch(header)
     if match is None:
         raise SessionError(422, "invalid_request")
-    return int(match[1]), match[2]
+    return int(match[2]), match[3], bool(match[1])
+
+
+def _lookup_attempts(header):
+    parts = header.split(",", MAX_LOOKUP_ATTEMPTS)
+    if len(parts) > MAX_LOOKUP_ATTEMPTS:
+        raise SessionError(422, "invalid_request")
+    version, first, protected = _attempt(parts[0])
+    if len(parts) == 1:
+        return version, (first,)
+    candidates = [_attempt(part) for part in parts[1:]]
+    if protected or any(
+        other != version or fenced for other, _, fenced in candidates
+    ):
+        raise SessionError(422, "invalid_request")
+    return version, (first, *(attempt for _, attempt, _ in candidates))
 
 
 def _record_turn(response, session, sessions, attempt, revision):
@@ -484,7 +497,8 @@ def _record_turn(response, session, sessions, attempt, revision):
 
 
 async def _turn(payload, request, upstream, sessions, slots, trace, revision):
-    attempt = _attempt(request)
+    header = request.headers.get("X-Search-Turn")
+    attempt = _attempt(header) if header is not None else None
     if attempt is not None and attempt[0] != payload.version:
         return problem(422, "invalid_request")
     context = {"reference_time": utc_now(), "timezone": payload.timezone}
@@ -498,6 +512,8 @@ async def _turn(payload, request, upstream, sessions, slots, trace, revision):
                 _token(request),
                 payload.version,
                 request.scope["state"]["owner"],
+                attempt=attempt[1] if attempt is not None else None,
+                protect_attempt=attempt is not None and attempt[2],
             ) as session:
                 turn = _upstream_turn(payload, session, sessions, context)
                 response = await admitted_turn(
@@ -550,15 +566,20 @@ def _lifecycle(stores, sink, limits):
 
 async def _session_status(request, sessions, trace):
     token, owner = _token(request), request.scope["state"]["owner"]
-    attempt = _attempt(request)
-    if attempt is None:
+    header = request.headers.get("X-Search-Turn")
+    if header is None:
         session = await sessions.read(token, owner)
         return Response({"trace": trace.status(session)})
-    session, committed, reply = await sessions.reconcile(
-        token, owner, *attempt
+    version, attempts = _lookup_attempts(header)
+    session, status, reply = await sessions.reconcile(
+        token, owner, version, attempts
     )
-    if not committed:
-        return Response(status=204)
+    if status == "not_admitted":
+        return Response(
+            status=204, headers={"X-Search-Turn-Status": "not_admitted"}
+        )
+    if status == "failed":
+        return Response({"status": status, "trace": trace.status(session)})
     if reply is None:
         return Response({"status": "committed", "version": session.version})
     return Response(

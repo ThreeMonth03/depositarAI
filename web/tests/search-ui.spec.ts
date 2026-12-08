@@ -95,7 +95,7 @@ async function previewFixture(
     if (query === "找空氣品質資料") {
       await route.fulfill({
         status: 503,
-        json: { error: { code: "upstream_unavailable" } },
+        json: { error: { code: "public_entry_maintenance" } },
       });
     } else if (["颱風路徑", detailsQuery, descriptionQuery].includes(query)) {
       await hold;
@@ -401,7 +401,7 @@ test("the first clarification lets users choose a result limit and retry it", as
     return turns.length === 2
       ? route.fulfill({
           status: 503,
-          json: { error: { code: "upstream_unavailable" } },
+          json: { error: { code: "public_entry_maintenance" } },
         })
       : route.continue();
   });
@@ -419,7 +419,7 @@ test("the first clarification lets users choose a result limit and retry it", as
   await limit.selectOption("20");
   await search(page, "颱風路徑");
   const alert = page.getByRole("alert");
-  await expect(alert).toContainText("搜尋服務暫時無法使用");
+  await expect(alert).toContainText("搜尋服務維護中，請稍後再試。");
   expect(turns).toEqual([
     { query: "只要附近的資料", top_k: 10 },
     { query: "颱風路徑", top_k: 20 },
@@ -462,6 +462,40 @@ test("a whitespace-only dataset title has a visible, named link", async ({
 
 for (const [device, viewport] of Object.entries(viewports)) {
   for (const scheme of schemes) {
+    test(`reconnecting search preview: ${device} ${scheme}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize(viewport);
+      await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
+      await previewFixture(page);
+      await page.route(
+        "**/api/turn",
+        (route) => route.fulfill({ status: 502, body: "Bad Gateway" }),
+        { times: 1 },
+      );
+      let resume = () => {};
+      const hold = new Promise<void>((resolve) => {
+        resume = resolve;
+      });
+      await page.route("**/api/session", async (route) => {
+        if (route.request().method() === "GET") await hold;
+        await route.continue();
+      });
+      await page.goto("/");
+      await search(page, "颱風路徑");
+      try {
+        await expect(page.getByRole("status")).toContainText(
+          "連線中斷，正在重新連線…",
+        );
+        await expect(textbox(page)).toBeDisabled();
+        await verifyLayout(page, viewport.width);
+        await capture(page, `after-${device}-${scheme}`, "reconnecting");
+      } finally {
+        resume();
+      }
+      await expect(page.getByRole("heading", { name: title })).toBeVisible();
+    });
+
     test(`search UI preview and contrast: ${device} ${scheme}`, async ({
       page,
     }) => {
@@ -579,7 +613,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
       await search(page, "找空氣品質資料");
       expect((await nextRequest).postDataJSON().top_k).toBe(10);
       await expect(page.getByRole("alert")).toContainText(
-        "搜尋服務暫時無法使用",
+        "搜尋服務維護中，請稍後再試。",
       );
       await expect(
         page.getByRole("button", { name: "重試這次搜尋" }),

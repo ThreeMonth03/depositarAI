@@ -7,7 +7,8 @@
     "vary",
     "x-bff-revision",
     "x-depositar-quota-refund",
-    "x-search-condition-tools"
+    "x-search-condition-tools",
+    "x-search-turn-status"
   ],
   "conditionTools": {
     "ids": {

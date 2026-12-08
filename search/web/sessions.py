@@ -15,7 +15,7 @@ from search.api.conversation.contract import (
 from search.api.retrieval.schemas import RetrievalText
 from search.api.shared.admission import SESSION_TTL_SECONDS, ScoreSession
 from search.api.shared.schemas import StrictModel
-from search.web.session_limits import SESSION_CAPACITY
+from search.web.session_limits import MAX_TURN_ATTEMPTS, SESSION_CAPACITY
 
 
 class SessionError(Exception):
@@ -40,6 +40,8 @@ class Session:
     retrieval_text: RetrievalText | None = None
     version: int = 0
     busy: bool = False
+    # Only the worker holding the turn uses this upstream admission outcome.
+    upstream_busy: bool = False
     capture_enabled: bool = False
     consented_at: str | None = None
     test_session_id: str | None = None
@@ -52,6 +54,7 @@ class Session:
     overview_version: int | None = None
     overview_trace: tuple[int, int, str] | None = None
     last_attempt: str | None = None
+    admitted_attempts: set[str] = field(default_factory=set)
     snapshot_id: str | None = None
     last_turn: CommittedTurn | None = None
     # Server-owned identity used for owner-less admission and cache scoping.
@@ -61,13 +64,16 @@ class Session:
     network: str | None = None
     expires_at_ms: int = 0
 
-    def reconcile(self, version, attempt, *, busy):
+    def reconcile(self, version, attempts, *, busy, admitted_attempts):
         if self.version == version:
             if busy:
                 raise SessionError(429, "busy")
-            return False
-        if self.version == version + 1 and self.last_attempt == attempt:
-            return True
+            # Only the primary attempt's admission can authorize a resend.
+            if attempts[0] in admitted_attempts:
+                return "failed"
+            return "not_admitted"
+        if self.version == version + 1 and self.last_attempt in attempts:
+            return "committed"
         raise SessionError(409, "session_changed")
 
 
@@ -161,9 +167,17 @@ class Sessions:
             raise SessionError(410, "session_expired")
         return self.items[token]
 
-    def begin(self, token, version, owner=None):
+    def begin(
+        self, token, version, owner=None, *, attempt=None, protect_attempt=True
+    ):
         session = self.get(token, owner)
         self.check_turn(session, version)
+        if attempt in session.admitted_attempts:
+            raise SessionError(409, "attempt_failed")
+        if attempt is not None and protect_attempt:
+            if len(session.admitted_attempts) >= MAX_TURN_ATTEMPTS:
+                raise SessionError(409, "attempt_capacity")
+            session.admitted_attempts.add(attempt)
         session.busy = True
         return session
 
@@ -239,10 +253,19 @@ class Sessions:
     async def read(self, token, owner):
         return self.get(token, owner)
 
-    async def reconcile(self, token, owner, version, attempt):
+    async def reconcile(self, token, owner, version, attempts):
         session = self.get(token, owner)
-        committed = session.reconcile(version, attempt, busy=session.busy)
-        return session, committed, session.last_turn if committed else None
+        status = session.reconcile(
+            version,
+            attempts,
+            busy=session.busy,
+            admitted_attempts=session.admitted_attempts,
+        )
+        return (
+            session,
+            status,
+            session.last_turn if status == "committed" else None,
+        )
 
     async def clear(self, token, owner, withdraw):
         session = self.items.get(token)
@@ -252,8 +275,16 @@ class Sessions:
         return withdraw(session)
 
     @asynccontextmanager
-    async def turn(self, token, version, owner):
-        session = self.begin(token, version, owner)
+    async def turn(
+        self, token, version, owner, *, attempt=None, protect_attempt=True
+    ):
+        session = self.begin(
+            token,
+            version,
+            owner,
+            attempt=attempt,
+            protect_attempt=protect_attempt,
+        )
         try:
             yield session
             if (
@@ -262,6 +293,15 @@ class Sessions:
             ):
                 raise SessionError(410, "session_expired")
         finally:
+            if session.version != version:
+                session.admitted_attempts.clear()
+            elif (
+                session.upstream_busy
+                and attempt is not None
+                and protect_attempt
+            ):
+                session.admitted_attempts.discard(attempt)
+            session.upstream_busy = False
             session.busy = False
 
     @asynccontextmanager

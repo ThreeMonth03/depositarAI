@@ -187,8 +187,18 @@ export type TurnSubmission = ({ query: string } | { edit: ConditionEdit }) & {
 };
 
 type TurnResponse = { reply: unknown };
+type UncommittedTurn = {
+  uncommitted: true;
+  neverAdmitted?: boolean;
+  recoveryAttempt?: string;
+  trace?: TraceStatus;
+};
 type TurnReconciliation =
-  TurnResponse | { committedVersion: number } | "uncommitted";
+  TurnResponse | { committedVersion: number } | UncommittedTurn;
+type ReconcileTurn = (
+  timeoutMs: number,
+  turnFailure?: unknown,
+) => Promise<TurnReconciliation>;
 
 export function newTurnAttempt(): string {
   return Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
@@ -666,6 +676,11 @@ export function classifySearchError(
   access: Access | null = null,
 ): SearchErrorPolicy {
   if (error instanceof ApiError) {
+    if (isAttemptCapacity(error))
+      return {
+        recovery: "retry",
+        message: "本輪的自動重試紀錄已滿。你可以手動重試這次搜尋。",
+      };
     if (error.code === "challenge_required")
       return {
         recovery: "retry",
@@ -755,16 +770,30 @@ export function classifySearchError(
   };
 }
 
-// Only `busy` is retried: the service did not admit the request, so sending it
-// again cannot repeat a turn, and a public entrance returns the quota it
-// counted for a busy reply. Searches and overviews therefore retry in every
-// access mode. Retries stay few and stop after a minute.
+// A busy refusal means the service did not admit the request. The public
+// entrance returns the quota it counted for that reply.
 export const BUSY_RETRY_ATTEMPTS = 3;
 const BUSY_RETRY_MAX_SECONDS = 15;
 const BUSY_RETRY_BUDGET_MS = 60_000;
 const BUSY_HINT_MAX_SECONDS = 60;
 
-export type BusyWait = { seconds: number; retry: number; attempts: number };
+type BusyWait = {
+  kind: "busy";
+  seconds: number;
+  retry: number;
+  attempts: number;
+};
+export type TurnWait = BusyWait | { kind: "reconnect" };
+
+function withJitter(delayMs: number, maxExtraMs = Infinity): number {
+  return (
+    delayMs + Math.floor(Math.random() * Math.min(delayMs / 4, 500, maxExtraMs))
+  );
+}
+
+function wait(delayMs: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, delayMs));
+}
 
 /** Whole seconds a `busy` refusal suggests waiting, or null for others. */
 export function busyRetryAfter(error: unknown): number | null {
@@ -780,20 +809,6 @@ export function busyRetryAfter(error: unknown): number | null {
   );
 }
 
-/** Seconds to wait before retrying a request refused as busy, or null. */
-function busyRetrySeconds(
-  error: unknown,
-  retries: number,
-  attempts: number,
-  elapsedMs: number,
-  budgetMs: number,
-): number | null {
-  const hint = busyRetryAfter(error);
-  if (hint === null || retries >= attempts) return null;
-  const seconds = Math.min(hint, BUSY_RETRY_MAX_SECONDS);
-  return elapsedMs + seconds * 1000 > budgetMs ? null : seconds;
-}
-
 /**
  * Send, and while the reply is `busy`, wait its hint and send again, at most
  * `attempts` more times. Resolves null when `isCurrent` turns false during a
@@ -806,24 +821,30 @@ export async function retryWhileBusy<T>(
   attempts: number,
   onWait: (wait: BusyWait | null) => void = () => {},
   budgetMs = BUSY_RETRY_BUDGET_MS,
+  getRetryAfter = busyRetryAfter,
 ): Promise<T | null> {
-  const started = performance.now();
+  const deadline = performance.now() + budgetMs;
   for (let retries = 0; ; retries++) {
     try {
       return await send();
     } catch (error) {
-      const seconds = busyRetrySeconds(
-        error,
-        retries,
+      const hint = getRetryAfter(error);
+      if (hint === null || retries >= attempts || !isCurrent()) throw error;
+      const baseMs = Math.min(hint, BUSY_RETRY_MAX_SECONDS) * 1000;
+      const slackMs = deadline - performance.now() - baseMs;
+      if (slackMs <= 0) throw error;
+      // Leave room for timer delivery when the server's hint barely fits.
+      const delayMs = withJitter(baseMs, slackMs / 2);
+      onWait({
+        kind: "busy",
+        seconds: Math.round(delayMs / 1000),
+        retry: retries + 1,
         attempts,
-        performance.now() - started,
-        budgetMs,
-      );
-      if (seconds === null || !isCurrent()) throw error;
-      onWait({ seconds, retry: retries + 1, attempts });
-      await new Promise((resolve) => setTimeout(resolve, seconds * 1000));
+      });
+      await wait(delayMs);
       onWait(null);
       if (!isCurrent()) return null;
+      if (performance.now() >= deadline) throw error;
     }
   }
 }
@@ -932,9 +953,23 @@ async function readTurn(response: Response): Promise<TurnResponse> {
 async function readReconciliation(
   response: Response,
   version: number,
+  attempt: string | null,
+  protectedAttempt: boolean,
 ): Promise<TurnReconciliation> {
-  if (response.status === 204) return "uncommitted";
+  if (response.status === 204) {
+    // The v2 ledger cannot establish admission of a legacy POST.
+    const neverAdmitted =
+      protectedAttempt &&
+      response.headers.get("X-Search-Turn-Status") === "not_admitted";
+    return {
+      uncommitted: true,
+      neverAdmitted,
+      recoveryAttempt: neverAdmitted ? undefined : (attempt ?? undefined),
+    };
+  }
   const turn = await readTurn(response);
+  if (record(turn.reply) && turn.reply.status === "failed")
+    return { uncommitted: true, trace: optionalTrace(turn.reply) };
   if (record(turn.reply) && turn.reply.status === "committed") {
     if (turn.reply.version !== version + 1)
       throw new Error("invalid_committed_version");
@@ -947,57 +982,297 @@ function mayHaveCommitted(error: unknown): boolean {
   return (
     !(error instanceof ApiError) ||
     (!error.hasErrorCode && [502, 503, 504].includes(error.status)) ||
+    error.code === "attempt_failed" ||
     error.code === "session_busy" ||
     error.code === "session_changed"
   );
+}
+
+function isSwitchFailure(error: unknown): boolean {
+  if (error instanceof TypeError) return true;
+  return (
+    error instanceof ApiError &&
+    !error.hasErrorCode &&
+    (error.status === 502 || error.status === 503)
+  );
+}
+
+function isLookupInterruption(error: unknown): boolean {
+  return (
+    isSwitchFailure(error) ||
+    (error instanceof DOMException && error.name === "TimeoutError") ||
+    (error instanceof ApiError && !error.hasErrorCode && error.status === 504)
+  );
+}
+
+function isSessionChanged(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    error.status === 409 &&
+    error.code === "session_changed"
+  );
+}
+
+const SWITCH_RETRY_BUDGET_MS = 10_000;
+const SWITCH_RETRY_INITIAL_MS = 500;
+const SWITCH_RETRY_MAX_MS = 2_000;
+const TURN_TIMEOUT_MS = 135_000;
+const TURN_LOOKUP_TIMEOUT_MS = 10_000;
+export const MAX_LOOKUP_ATTEMPTS = 4;
+
+function rejectsAttemptProtocol(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    error.status === 422 &&
+    error.code === "invalid_request"
+  );
+}
+
+function isAttemptCapacity(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    error.status === 409 &&
+    error.code === "attempt_capacity"
+  );
+}
+
+async function reconcileWhileBusy(
+  reconcile: ReconcileTurn,
+  isCurrent: () => boolean,
+  onWait: (wait: TurnWait | null) => void,
+  turnFailure?: unknown,
+  pending = false,
+): Promise<TurnReconciliation | null> {
+  // A disconnected worker can still hold the 150-second Redis write lease.
+  try {
+    return await retryWhileBusy(
+      () => reconcile(TURN_LOOKUP_TIMEOUT_MS, turnFailure),
+      isCurrent,
+      80,
+      onWait,
+      160_000,
+      (error) => {
+        const hint = busyRetryAfter(error);
+        if (hint !== null) pending = true;
+        return hint ?? (pending && isLookupInterruption(error) ? 2 : null);
+      },
+    );
+  } catch (error) {
+    throw new Error("turn_reconciliation_failed", { cause: error });
+  }
+}
+
+async function retryInterruptedTurn(
+  resend: (() => Promise<TurnResponse>) | null,
+  reconcile: ReconcileTurn,
+  isCurrent: () => boolean,
+  onWait: (wait: TurnWait | null) => void,
+  failure: unknown,
+): Promise<TurnReconciliation | null> {
+  let deadline = performance.now() + SWITCH_RETRY_BUDGET_MS;
+  const remaining = () => Math.max(0, Math.ceil(deadline - performance.now()));
+  let backoffMs = SWITCH_RETRY_INITIAL_MS;
+  let turnFailure = failure;
+  let pending = false;
+
+  while (isCurrent() && remaining() > 0) {
+    const hint = Math.min(busyRetryAfter(failure) ?? 0, BUSY_RETRY_MAX_SECONDS);
+    const delayMs = withJitter(Math.max(backoffMs, hint * 1000));
+    const canResend = resend !== null && delayMs < remaining();
+    // Keep time for a final read if the next backoff would use the budget.
+    await wait(canResend ? delayMs : Math.min(delayMs, remaining() / 2));
+    if (!isCurrent() || remaining() === 0) break;
+    backoffMs = Math.min(backoffMs * 2, SWITCH_RETRY_MAX_MS);
+
+    let checked: TurnReconciliation;
+    try {
+      checked = await reconcile(TURN_LOOKUP_TIMEOUT_MS);
+    } catch (error) {
+      failure = error;
+      if (busyRetryAfter(error) !== null) pending = true;
+      else if (!isLookupInterruption(error)) {
+        pending = false;
+        break;
+      }
+      if (delayMs >= remaining()) break;
+      continue;
+    }
+    if (!isCurrent()) return null;
+    if (!("uncommitted" in checked)) return checked;
+    if (!canResend || !checked.neverAdmitted || remaining() === 0)
+      return {
+        ...checked,
+        trace:
+          checked.trace ??
+          (turnFailure instanceof ApiError ? turnFailure.trace : undefined),
+      };
+
+    onWait(null);
+    pending = false;
+    const started = performance.now();
+    try {
+      return await resend();
+    } catch (error) {
+      if (!isCurrent()) return null;
+      if (!isSwitchFailure(error) && busyRetryAfter(error) === null) {
+        if (rejectsAttemptProtocol(error) || mayHaveCommitted(error))
+          return reconcileWhileBusy(reconcile, isCurrent, onWait, error);
+        throw error;
+      }
+      // The search uses its normal timeout. Charge only reconnection time.
+      deadline += performance.now() - started;
+      turnFailure = failure = error;
+      onWait({ kind: "reconnect" });
+    }
+  }
+  if (!isCurrent()) return null;
+  if (pending) {
+    onWait(null);
+    return reconcileWhileBusy(reconcile, isCurrent, onWait, undefined, pending);
+  }
+  if (
+    failure instanceof ApiError &&
+    failure.code === "session_store_unavailable"
+  )
+    throw failure;
+  throw new Error("turn_reconciliation_failed", { cause: turnFailure });
 }
 
 export async function sendTurn(
   submission: TurnSubmission,
   token: string,
   isCurrent: () => boolean,
-  onWait: (wait: BusyWait | null) => void,
+  onWait: (wait: TurnWait | null) => void,
+  recoveryAttempts: readonly string[] = [],
 ): Promise<TurnReconciliation | null> {
-  const { attempt, ...body } = submission;
-  const headers = attempt
-    ? { "X-Search-Turn": `${body.version}:${attempt}` }
-    : undefined;
+  const { attempt: firstAttempt, ...body } = submission;
+  let attempt = firstAttempt;
+  let protectedAttempt = attempt !== null;
+  const headers = (id: string | null, protect = false) =>
+    id
+      ? { "X-Search-Turn": `${protect ? "v2:" : ""}${body.version}:${id}` }
+      : undefined;
+  const send = async (protect: boolean) =>
+    readTurn(
+      await fetchApi(
+        "/api/turn",
+        body,
+        token,
+        "POST",
+        TURN_TIMEOUT_MS,
+        headers(attempt, protect),
+      ),
+    );
+  const sendLegacy = () => {
+    protectedAttempt = false;
+    return send(false);
+  };
+  const lookup = async (timeoutMs: number, ids: readonly (string | null)[]) =>
+    readReconciliation(
+      await fetchApi(
+        "/api/session",
+        undefined,
+        token,
+        "GET",
+        timeoutMs,
+        ids[0] === null
+          ? undefined
+          : {
+              "X-Search-Turn": ids
+                .map((id) => `${body.version}:${id}`)
+                .join(","),
+            },
+      ),
+      body.version,
+      ids[0],
+      ids[0] === attempt && protectedAttempt,
+    );
+  const reconcile: ReconcileTurn = async (timeoutMs, turnFailure) => {
+    // After a retry conflicts, start with the earlier attempts that can still
+    // commit. A 409 on lookup means that attempt doesn't own the saved result.
+    const prior = recoveryAttempts.slice(1 - MAX_LOOKUP_ATTEMPTS);
+    const candidates = [
+      ...new Set(
+        isSessionChanged(turnFailure)
+          ? [...prior, attempt]
+          : [attempt, ...prior],
+      ),
+    ];
+    try {
+      return await lookup(timeoutMs, candidates);
+    } catch (error) {
+      if (candidates.length === 1 || !rejectsAttemptProtocol(error))
+        throw error;
+    }
+    // Older BFFs reject a list in the single-attempt header.
+    const [first, ...fallbacks] = candidates;
+    const started = performance.now();
+    let id = first;
+    let remaining = timeoutMs;
+    for (const fallback of fallbacks) {
+      try {
+        return await lookup(remaining, [id]);
+      } catch (error) {
+        remaining = Math.ceil(timeoutMs - (performance.now() - started));
+        if (!isSessionChanged(error) || remaining <= 0) throw error;
+        id = fallback;
+      }
+    }
+    return lookup(remaining, [id]);
+  };
   try {
+    let first = true;
     return await retryWhileBusy(
-      async () =>
-        readTurn(
-          await fetchApi("/api/turn", body, token, "POST", 135_000, headers),
-        ),
+      async () => {
+        if (!first && attempt !== null) attempt = newTurnAttempt();
+        first = false;
+        protectedAttempt = attempt !== null;
+        try {
+          return await send(protectedAttempt);
+        } catch (error) {
+          // An older release rejects the v2 header before running the turn.
+          if (
+            !protectedAttempt ||
+            !rejectsAttemptProtocol(error) ||
+            !isCurrent()
+          )
+            throw error;
+          return sendLegacy();
+        }
+      },
       isCurrent,
       BUSY_RETRY_ATTEMPTS,
       onWait,
-    );
+    ).catch((error) => {
+      if (
+        !protectedAttempt ||
+        attempt !== firstAttempt ||
+        !isAttemptCapacity(error) ||
+        !isCurrent()
+      )
+        throw error;
+      // Admission was refused. This manual submission gets one legacy POST.
+      return sendLegacy();
+    });
   } catch (error) {
     if (!isCurrent()) return null;
-    if (!headers || !mayHaveCommitted(error)) throw error;
-    // A disconnected worker can still hold the 150-second Redis write lease.
-    // Poll just the read while the store reports a turn in flight.
-    try {
-      return await retryWhileBusy(
-        async () => {
-          const response = await fetchApi(
-            "/api/session",
-            undefined,
-            token,
-            "GET",
-            10_000,
-            headers,
-          );
-          return readReconciliation(response, body.version);
-        },
-        isCurrent,
-        80,
-        onWait,
-        160_000,
-      );
-    } catch {
-      throw new Error("turn_reconciliation_failed");
+    if (attempt === null) throw error;
+    if (isSwitchFailure(error)) {
+      onWait({ kind: "reconnect" });
+      try {
+        return await retryInterruptedTurn(
+          protectedAttempt ? () => send(true) : null,
+          reconcile,
+          isCurrent,
+          onWait,
+          error,
+        );
+      } finally {
+        onWait(null);
+      }
     }
+    if (!mayHaveCommitted(error)) throw error;
+    return reconcileWhileBusy(reconcile, isCurrent, onWait, error);
   }
 }
 
