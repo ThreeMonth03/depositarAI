@@ -177,8 +177,10 @@ AND 合併，卡片的 `condition_parts` 另列 `extensions`。
 條件，仍可通過該欄位的排除條件。每組最多四個值。
 
 這三種條件只透過下方的型別化編輯設定。打字搜尋沿用一般文字搜尋與既有的詞彙
-處理。模型輸出若含這些欄位，API 會丟棄，並在已同意的階段追蹤中以
-`discarded_catalog_fields` 只記下欄位名。
+處理。規劃 worker 嚴格拒絕含額外欄位的模型回覆，回報 `planner_invalid_output`。
+API 在時間預算足夠時重試一次。若仍無有效規劃，則保留已提交狀態，並在剩餘預算內
+嘗試以原查詢降級為一般搜尋。直接提供已編譯規劃的 adapter 若違反契約，API 回
+HTTP 503 `unavailable`。
 格式白名單的 `TIFF` 涵蓋宣告的 TIFF／TIF 與相應檔名；字面副檔名 `.tiff` 和 `.tif`
 仍分別比對。
 
@@ -215,6 +217,8 @@ BFF 先比對請求與當前 session 的輪次。輪次衝突回 HTTP 409 `sessi
 - 發布者、資料類型和語言使用上列欄位名加上 `_include` 或 `_exclude`，
   帶目前 catalog 的正式 `values`，由 API 逐值驗證。API 對不存在的編輯值回
   422 `invalid_request`，網站回 422 `invalid_condition_edit`。
+  三個欄位的 JSON 群組合計最多 3,500 個 UTF-8 位元組，包含已套用的值。
+  超過上限時，工具列會提示減少選取的標籤。
 - 已套用的副檔名群組可用 ID 移除。
 
 可信 BFF 向 `POST /v1/turn` 傳送 `edit`、`state`、`context` 和 `top_k`。

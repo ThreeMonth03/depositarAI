@@ -1212,10 +1212,9 @@ def _model_plan(output, request, request_id, waived, response):
     failed = _planner_error(output, request_id, response)
     if failed is not None:
         return failed
-    compiled = PlannerTurnPlan.model_validate(output)
-    plan = _catalogue_plan(
-        request, TurnPlan.model_validate(compiled.model_dump())
-    )
+    PlannerTurnPlan.model_validate(output)
+    # The planner and turn schemas check lengths before normalizing text.
+    plan = _catalogue_plan(request, TurnPlan.model_validate(output))
     if plan.action in {"reject", "clarify"}:
         message_key = plan.reason
         if plan.reason == "unsupported_condition" and _UPDATE_DATE.search(

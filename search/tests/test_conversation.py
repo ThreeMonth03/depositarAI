@@ -1382,6 +1382,81 @@ class ConversationHTTPTests(unittest.TestCase):
                     [op for op, _, _ in self.backend.calls],
                 )
 
+    def assert_compiled_unicode_search(self, topic, expected, localized):
+        self.backend.calls.clear()
+        self.backend.plan = {**PLAN, "topic": topic, "topic_zh": localized}
+        response = self.send(query="Find river datasets")
+        self.assertEqual(200, response.status_code, response.text)
+        result = response.json()
+        self.assertEqual("ok", result["status"])
+        self.assertEqual(expected, result["plan"]["topic"])
+        self.assertEqual(expected, result["state"]["topic"])
+        translation = "河" * 255 + "株式会社"
+        self.assertEqual(translation, result["plan"]["topic_zh"])
+        (retrieval,) = [
+            payload
+            for op, payload, _ in self.backend.calls
+            if op == "retrieve"
+        ]
+        self.assertEqual(expected, retrieval["query"])
+        self.assertEqual([translation], retrieval["alternates"])
+
+    def test_compiled_plan_normalization_can_expand_at_the_length_limit(self):
+        self.assert_compiled_unicode_search(
+            "river", "river", "河" * 255 + "㍿"
+        )
+
+    def test_compiled_plan_checks_shrinking_text_at_its_raw_length_limit(self):
+        prefix = "r" * 254
+        topic = prefix + "e\u0301"
+        localized = "河" * 255 + "㍿"
+        state = SearchState(topic="河口觀測").model_dump()
+        self.backend.plan = {
+            **PLAN,
+            "topic": " " + topic,
+            "topic_zh": localized,
+        }
+        response = self.send(query="Find river datasets", state=state)
+        self.assertEqual(503, response.status_code)
+        self.assertEqual(state, response.json()["state"])
+        self.assertEqual(
+            ["scope", "conversation_plan"],
+            [op for op, _, _ in self.backend.calls],
+        )
+
+        # The topic shrinks while its localized counterpart expands.
+        self.assert_compiled_unicode_search(topic, prefix + "é", localized)
+
+    def test_compiled_clarification_accepts_normalized_unicode_options(self):
+        first = "Ａ" + "河" * 55 + "㍿㍿"
+        second = "Ｂ次流域e\u0301"
+        options = ["A" + "河" * 55 + "株式会社株式会社", "B次流域é"]
+        self.backend.plan = {
+            **PLAN,
+            "action": "clarify",
+            "topic": None,
+            "reason": "missing_topic",
+            "clarification": {"options": [first, second]},
+        }
+        state = SearchState(topic="河口觀測").model_dump()
+        response = self.send(
+            clarification=True, query=f"找{first}或{second}的資料", state=state
+        )
+        self.assertEqual(200, response.status_code, response.text)
+        value = response.json()
+        self.assertEqual("clarification_required", value["status"])
+        self.assertEqual("missing_topic", value["reason"])
+        self.assertEqual({"options": options}, value["plan"]["clarification"])
+        self.assertEqual(
+            f"要先查哪一項？請選擇「{options[0]}」、「{options[1]}」。",
+            value["message"],
+        )
+        self.assertEqual(state, value["state"])
+        self.assertEqual(
+            ["scope", "conversation_plan"],
+            [op for op, _, _ in self.backend.calls],
+        )
+
     def test_conforming_refinement_keeps_existing_catalog_conditions(self):
         state = SearchState(
             topic="河口觀測",
