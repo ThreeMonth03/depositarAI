@@ -13,12 +13,18 @@ from pydantic import Field, PrivateAttr, field_validator, model_validator
 
 from search.catalog.formats import MAX_EXTENSION_CHARS, literal_extension
 from search.planning.contract import checked_query
+from search.catalog.policy import CATALOG_FIELDS, catalog_label
 from search.planning.predicates import (
-    FORMATS,
+    MAX_CATALOG_VALUES,
+    TEXT_FORMATS,
     FormatName,
+    TextFormatName,
     validate_conditions,
 )
 from ..retrieval.schemas import (
+    CatalogCondition,
+    CatalogConditions,
+    CatalogLabel,
     ExtensionCondition,
     FormatCondition,
     QueryContext,
@@ -69,11 +75,19 @@ FormatValues = Annotated[
         json_schema_extra={"uniqueItems": True},
     ),
 ]
+TextFormatValues = Annotated[
+    list[TextFormatName],
+    Field(
+        min_length=1,
+        max_length=MAX_FORMAT_VALUES,
+        json_schema_extra={"uniqueItems": True},
+    ),
+]
 
 
 def _unique(values):
     if len(values) != len(set(values)):
-        raise ValueError("duplicate formats")
+        raise ValueError("duplicate condition values")
     return values
 
 
@@ -81,7 +95,7 @@ class IncludeEdit(StrictModel):
     """Replace the required-format group: any one, or every listed format."""
 
     mode: Literal["any", "all"]
-    values: FormatValues
+    values: TextFormatValues
 
     @field_validator("values")
     @classmethod
@@ -93,12 +107,23 @@ class FormatEdit(StrictModel):
     """Edit each format group: keep it, clear it, or replace it whole."""
 
     include: Literal["keep", "clear"] | IncludeEdit
-    exclude: Literal["keep", "clear"] | FormatValues
+    exclude: Literal["keep", "clear"] | TextFormatValues
 
     @field_validator("exclude")
     @classmethod
     def unique_exclusions(cls, value):
         return value if isinstance(value, str) else _unique(value)
+
+
+class ConditionIncludeEdit(IncludeEdit):
+    values: FormatValues
+
+
+class ConditionFormatEdit(FormatEdit):
+    """A committed edit can carry formats supported by the toolbar."""
+
+    include: Literal["keep", "clear"] | ConditionIncludeEdit
+    exclude: Literal["keep", "clear"] | FormatValues
 
 
 # A model may write ".CSV" or "csv"; the edit stores the canonical form.
@@ -207,7 +232,7 @@ def ungrounded_extensions(plan, state, texts):
 
 _FORMAT_NAME = (
     r"(?<![a-z0-9])(?:"
-    + "|".join(sorted(FORMATS, key=len, reverse=True))
+    + "|".join(sorted(TEXT_FORMATS, key=len, reverse=True))
     + r")(?![a-z0-9])"
 )
 _OR = re.compile(r"或(?:者是?|是)?(?![許许])|[還还]是|\bor\b", re.IGNORECASE)
@@ -610,7 +635,9 @@ def format_replacement(query):
         query, require_explicit_mode=True
     )
     if replacement and len(replacement["values"]) <= MAX_FORMAT_VALUES:
-        return FormatEdit(include=IncludeEdit(**replacement), exclude="keep")
+        return ConditionFormatEdit(
+            include=ConditionIncludeEdit(**replacement), exclude="keep"
+        )
     return None
 
 
@@ -895,7 +922,7 @@ def checked_file_groups(plan, state, texts, field):
             mentioned,
             plan.action,
         )
-    model = FormatEdit if field == "formats" else ExtensionEdit
+    model = ConditionFormatEdit if field == "formats" else ExtensionEdit
     return plan.model_copy(
         update={field: canonical_format_edit(model(**edit))}
     )
@@ -1072,7 +1099,7 @@ def stated_format_mode(plan, texts):
 
 
 class FormatConflict(ValueError):
-    """One format or extension would be both required and excluded."""
+    """One value would be both required and excluded."""
 
 
 def apply_format_edit(current, edit, condition=FormatCondition):
@@ -1112,7 +1139,44 @@ def canonical_format_edit(value):
     return value
 
 
-class SearchState(StrictModel):
+CatalogValues = Annotated[
+    list[CatalogLabel], Field(min_length=1, max_length=MAX_CATALOG_VALUES)
+]
+
+
+def _catalog_values(values):
+    if not all(catalog_label(value) for value in values):
+        raise ValueError("invalid catalog label")
+    return _unique(values)
+
+
+class CatalogInclude(StrictModel):
+    mode: Literal["any"]
+    values: CatalogValues
+
+    @field_validator("values")
+    @classmethod
+    def checked_values(cls, value):
+        return _catalog_values(value)
+
+
+class CatalogEdit(StrictModel):
+    """Keep, clear, or replace each side of an exact catalog condition."""
+
+    include: Literal["keep", "clear"] | CatalogInclude
+    exclude: Literal["keep", "clear"] | CatalogValues
+
+    @field_validator("exclude")
+    @classmethod
+    def checked_values(cls, value):
+        return value if isinstance(value, str) else _catalog_values(value)
+
+
+class InvalidCatalogCondition(ValueError):
+    """A submitted value does not exist in the catalog."""
+
+
+class SearchState(CatalogConditions):
     topic: str = Field(default="", max_length=256)
     time: Interval | None = None
     formats: FormatCondition | None = None
@@ -1165,6 +1229,22 @@ class PlanRequest(TurnRequest):
         ]
         | None
     ) = None
+
+
+PLANNER_CATALOG_FIELDS = (*CATALOG_FIELDS, "catalog_pairing")
+DISCARDED_CATALOG_FIELDS = "discarded_catalog_fields"
+
+
+def strip_planner_catalog_fields(value):
+    """Remove unsupported catalog edits before validating a model reply."""
+    if not isinstance(value, dict):
+        return value, ()
+    fields = tuple(name for name in PLANNER_CATALOG_FIELDS if name in value)
+    if not fields:
+        return value, ()
+    return {
+        key: item for key, item in value.items() if key not in fields
+    }, fields
 
 
 # Optional v14 extension to the strict turn response.
@@ -1388,7 +1468,7 @@ class TurnPlan(StrictModel):
     time: Interval | None
     lunar_time: LunarTime | None = None
     relative_time: RelativeTime | None = None
-    formats: Literal["keep", "clear"] | FormatEdit
+    formats: Literal["keep", "clear"] | ConditionFormatEdit
     # Defaults to keep so that recorded plans without it still replay.
     extensions: Literal["keep", "clear"] | ExtensionEdit = "keep"
     reason: Literal[
@@ -1488,12 +1568,49 @@ class TurnPlan(StrictModel):
         return SearchState.model_validate(state.model_dump())
 
 
+class CatalogConditionPlan(TurnPlan):
+    """A toolbar edit that can change an exact catalog condition."""
+
+    action: Literal["refine"]
+    publisher: CatalogEdit | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    data_type: CatalogEdit | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    language: CatalogEdit | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+
+    def apply(self, previous):
+        state = super().apply(previous)
+        for name in CATALOG_FIELDS:
+            if edit := getattr(self, name):
+                value = apply_format_edit(
+                    getattr(state, name), edit, CatalogCondition
+                )
+                setattr(state, name, value)
+        return SearchState.model_validate(state.model_dump())
+
+
+CommittedPlan = TurnPlan | CatalogConditionPlan
+
+
+CatalogGroup = Literal[
+    "publisher_include",
+    "publisher_exclude",
+    "data_type_include",
+    "data_type_exclude",
+    "language_include",
+    "language_exclude",
+]
 ConditionGroup = Literal[
     "time",
     "formats_include",
     "formats_exclude",
     "extensions_include",
     "extensions_exclude",
+    CatalogGroup,
 ]
 
 
@@ -1504,16 +1621,13 @@ def removable_conditions(state: SearchState) -> list[ConditionGroup]:
         return groups
     if state.time and (state.time.start or state.time.end):
         groups.append("time")
-    if state.formats:
-        if state.formats.include:
-            groups.append("formats_include")
-        if state.formats.exclude:
-            groups.append("formats_exclude")
-    if state.extensions:
-        if state.extensions.include:
-            groups.append("extensions_include")
-        if state.extensions.exclude:
-            groups.append("extensions_exclude")
+    for name in ("formats", "extensions", *CATALOG_FIELDS):
+        if condition := getattr(state, name):
+            groups.extend(
+                f"{name}_{side}"
+                for side in ("include", "exclude")
+                if getattr(condition, side)
+            )
     return groups
 
 
@@ -1550,7 +1664,7 @@ class SetConditionTime(StrictModel):
         )
 
 
-class SetConditionInclude(IncludeEdit):
+class SetConditionInclude(ConditionIncludeEdit):
     group: Literal["formats_include"]
 
 
@@ -1564,8 +1678,21 @@ class SetConditionExclude(StrictModel):
         return _unique(value)
 
 
+class SetCatalogCondition(StrictModel):
+    group: CatalogGroup
+    values: CatalogValues
+
+    @field_validator("values")
+    @classmethod
+    def checked_values(cls, value):
+        return _catalog_values(value)
+
+
 ConditionValue = Annotated[
-    SetConditionTime | SetConditionInclude | SetConditionExclude,
+    SetConditionTime
+    | SetConditionInclude
+    | SetConditionExclude
+    | SetCatalogCondition,
     Field(discriminator="group"),
 ]
 
@@ -1656,8 +1783,8 @@ ConditionEdit = Annotated[
 def choose_formats(state, formats):
     excluded = state.formats.exclude if state.formats else []
     remaining = [item for item in excluded if item not in formats]
-    return FormatEdit(
-        include=IncludeEdit(mode="any", values=formats),
+    return ConditionFormatEdit(
+        include=ConditionIncludeEdit(mode="any", values=formats),
         exclude=remaining or "clear",
     )
 
@@ -1667,11 +1794,26 @@ def _set_condition(plan, state, edit):
     if isinstance(value, SetConditionTime):
         plan["time_op"], plan["time"] = "set", value.interval()
         return
+    if isinstance(value, SetCatalogCondition):
+        name, side = value.group.rsplit("_", 1)
+        previous = getattr(getattr(state, name), side, [])
+        values = (
+            [*previous, *value.values] if edit.op == "add" else value.values
+        )
+        change = (
+            CatalogInclude(mode="any", values=values)
+            if side == "include"
+            else values
+        )
+        plan[name] = CatalogEdit(
+            **{"include": "keep", "exclude": "keep", side: change}
+        )
+        return
     field = value.group.removeprefix("formats_")
     previous = getattr(state.formats, field, [])
     values = [*previous, *value.values] if edit.op == "add" else value.values
     change = (
-        IncludeEdit(
+        ConditionIncludeEdit(
             mode=state.formats.mode
             if previous and edit.op == "add"
             else value.mode,
@@ -1680,7 +1822,7 @@ def _set_condition(plan, state, edit):
         if isinstance(value, SetConditionInclude)
         else values
     )
-    plan["formats"] = FormatEdit(
+    plan["formats"] = ConditionFormatEdit(
         **{"include": "keep", "exclude": "keep", field: change}
     )
 
@@ -1733,11 +1875,19 @@ class ConditionEditRequest(StrictModel):
         elif edit.group == "time":
             patch["time_op"] = "clear"
         else:
-            field, side = edit.group.split("_")
-            model = FormatEdit if field == "formats" else ExtensionEdit
+            field, side = edit.group.rsplit("_", 1)
+            model = {
+                "formats": ConditionFormatEdit,
+                "extensions": ExtensionEdit,
+            }.get(field, CatalogEdit)
             sides = {"include": "keep", "exclude": "keep", side: "clear"}
             patch[field] = model(**sides)
-        return TurnPlan(action="refine", topic=None, reason="none", **patch)
+        plan_type = (
+            CatalogConditionPlan
+            if any(name in patch for name in CATALOG_FIELDS)
+            else TurnPlan
+        )
+        return plan_type(action="refine", topic=None, reason="none", **patch)
 
 
 def grounded_choice_source(plan, query, pending):
@@ -1792,7 +1942,7 @@ class TurnResponse(StrictModel):
     # or the model's own reject/clarify decision; null when a rule or
     # failure ended the turn before a plan was used. Only the website trace
     # keeps it.
-    plan: TurnPlan | None = None
+    plan: CommittedPlan | None = None
 
     @model_validator(mode="after")
     def search_has_its_plan(self):

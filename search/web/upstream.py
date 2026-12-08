@@ -329,6 +329,8 @@ class Upstream:
                                     response.headers.get("retry-after")
                                 ),
                             )
+                        if response.status_code == 422 and "edit" in payload:
+                            raise UpstreamError(422)
                         if response.status_code not in {200, 503}:
                             raise UpstreamError()
                         if (

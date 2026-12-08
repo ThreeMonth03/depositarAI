@@ -7,6 +7,11 @@ import itertools
 from operator import ge, gt, le, lt
 import unittest
 
+from search.catalog.policy import (
+    CATALOG_LABEL,
+    CATALOG_SEARCH_ROLE,
+    CATALOG_VIRTUAL_HOST,
+)
 from search.eligibility import MAX_DATASETS
 from search.planning import index_filters as index
 from search.api.retrieval import query as compiler
@@ -34,7 +39,11 @@ def evaluate(query, flat):
     field, expected = next(iter(values.items()))
     actual = flat.get(field)
     if kind == "term":
-        return actual == expected
+        return (
+            expected in actual
+            if isinstance(actual, list)
+            else actual == expected
+        )
     if kind == "terms":
         # A keyword array matches when any one of its values does.
         values = actual if isinstance(actual, list) else [actual]
@@ -79,6 +88,89 @@ class IndexFilterTests(unittest.TestCase):
         )
         self.assertEqual(projected["extensions"], ["abc123"])
         self.assertIs(projected["extensions_complete"], True)
+
+    def test_catalog_filters_run_before_each_branch_limit(self):
+        fields = index.mapping()["properties"][index.FIELD]["properties"]
+        for field in ("publisher", "data_type", "language"):
+            self.assertEqual(fields[field], {"type": "keyword"})
+
+        conditions = {
+            "time": {"start": "2024", "end": "2024"},
+            "formats": formats(["TIFF"]),
+            "publisher": formats(["Lab A", "Lab B"], exclude=["Lab C"]),
+            "data_type": formats(["科學資料", "影像"], exclude=["文件"]),
+            "language": formats(["英文", "中文"], exclude=["日文"]),
+        }
+        base = {
+            **evidence_document(
+                resource(upload("scan.tiff")), start="2024", end="2024"
+            ),
+            "publisher": ["Lab B"],
+            "data_type": ["影像"],
+            "language": ["英文"],
+        }
+        records = [
+            {**base, "publisher": ["Lab C"]},
+            {**base, "data_type": ["影像", "文件"]},
+            {**base, "language": ["英文", "日文"]},
+            {**base, "language": []},
+            {**base, "temporal": {"start": "2022", "end": "2022"}},
+            base,
+            {**base, "publisher": ["Lab A"], "data_type": ["科學資料"]},
+        ]
+        self.assertEqual(
+            ["outside"] * 5 + ["match", "match"],
+            [classify(project(row), conditions) for row in records],
+        )
+        self.assertTrue(
+            index.metadata(
+                evidence_document(resource(declared="TIF")), "a" * 64
+            )["format_TIFF"]
+        )
+        self.assertTrue(
+            index.metadata(
+                evidence_document(resource(upload("scan.tif"))), "a" * 64
+            )["format_TIFF"]
+        )
+        for branch in ("lexical", "vector"):
+            body = compiler.retrieval_query(
+                "maps",
+                conditions,
+                "a" * 64,
+                branch=branch,
+                vector=[1.0] * 768,
+                top_k=2,
+            )
+            query = body["query"]["bool"]
+            filters = query["filter"][0]
+            if branch == "vector":
+                vector_query = query["must"][0]["nested"]["query"]["knn"]
+                self.assertEqual(
+                    filters, vector_query[index.VECTOR_FIELD]["filter"]
+                )
+            found = [
+                i
+                for i, row in enumerate(records)
+                if evaluate(filters, self._flat_catalog_doc(row))
+            ][: body["size"]]
+            self.assertEqual([5, 6], found, branch)
+
+    def _flat_catalog_doc(self, row):
+        return {
+            **{
+                index.FIELD + "." + field: value
+                for field, value in index.metadata(row, "a" * 64).items()
+            },
+            "label": [CATALOG_LABEL],
+            "virtual_host": [CATALOG_VIRTUAL_HOST],
+            "role": [CATALOG_SEARCH_ROLE],
+        }
+
+    def test_v6_projection_never_enters_results(self):
+        current = self._flat_catalog_doc(condition_document())
+        old = {**current, index.FIELD + ".schema": "time-format-v6"}
+        self.assertTrue(evaluate(compiler.condition_filter({}), current))
+        self.assertFalse(evaluate(compiler.condition_filter({}), old))
 
     def test_filter_retains_matches_and_unknowns_from_independent_reference(
         self,

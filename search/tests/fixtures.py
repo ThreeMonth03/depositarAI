@@ -311,6 +311,9 @@ class ConversationHTTPFixture:
         parent.addCleanup(self.client.close)
         self.headers = {"Authorization": "Bearer " + KEY}
 
+    def ready(self):
+        return self.client.get("/readyz", headers=self.headers)
+
     def turn(self, **body):
         return self.client.post(
             "/v1/turn",

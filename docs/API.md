@@ -40,9 +40,9 @@ API 不提供公開 Swagger UI；request／response 型別以
 API 與 BFF 共用嚴格的回應型別。變更契約時，兩者須協調切換；回退也須選回
 對應的 API 與 BFF。不要只更新其中一端，再把回應驗證失敗當成暫時網路問題。
 
-`/v1/version` 的整數 `conversation_contract_version` 目前為 `14`，表示使用目前的
+`/v1/version` 的整數 `conversation_contract_version` 目前為 `15`，表示使用目前的
 `TurnRequest`／`TurnResponse`（第 11 版加入 `degraded` 狀態，第 12 版在卡片的
-`temporal_coverage` 加入 `source`）：格式條件是下述的 `{mode, include, exclude}` 群組，
+`temporal_coverage` 加入 `source`）：格式、發布者、資料類型和語言使用下述的 `{mode, include, exclude}` 群組，
 資料集卡片必須包含 `temporal_coverage`、`resource_context` 與 `condition_parts`，
 搜尋結果必須包含 `relevant_count`（見下方「結果相關性」），並提供
 `POST /v1/overview`（見下方「AI 摘要」，`/v1/version` 的 `dataset_overview` 為 `true`）。
@@ -169,10 +169,33 @@ AND 合併，卡片的 `condition_parts` 另列 `extensions`。
 不要求使用者重寫副檔名。
 `CSV`、`PDF` 等不帶點的格式名稱屬於格式條件。
 
+### 目錄欄位條件
+
+`publisher`、`data_type`、`language` 分別比對資料集目錄中的發布計畫或機構名稱、
+資料類型及語言。群組形狀同格式，`mode` 固定為 `any`，包含中任一選項命中即可；
+排除列表任一命中即移除該筆。不同欄位一併套用。目錄未填欄位的資料集無法命中包含
+條件，仍可通過該欄位的排除條件。每組最多四個值。
+
+這三種條件只透過下方的型別化編輯設定。打字搜尋沿用一般文字搜尋與既有的詞彙
+處理。模型輸出若含這些欄位，API 會丟棄，並在已同意的階段追蹤中以
+`discarded_catalog_fields` 只記下欄位名。
+格式白名單的 `TIFF` 涵蓋宣告的 TIFF／TIF 與相應檔名；字面副檔名 `.tiff` 和 `.tif`
+仍分別比對。
+
+`search.facets` 提供本輪卡片的 `publisher`、`data_type` 和 `language` 各值及筆數，
+例如 `"publisher": [{"value":"研究機構","count":2}]`。同一資料集對每個值最多計一次。
+每欄最多回傳 32 個選項，依筆數排序，三欄共用 48 KiB 的大小預算。
+已選值優先保留，可能為零筆。其餘選項只列出回傳卡片中有命中的值。
+回覆接近大小上限時，先減少未選選項，再縮減已選值在私有 API 中的重複文字。
+私有回覆的 `{"selected":0,"count":2}` 以欄位的 `applied_conditions` 包含列表接排除列表、
+從零開始取值，BFF 會還原成完整的 `value`。若移除 facet 後的回覆仍超過 BFF 上限，
+才會省略排序較後卡片的部分資源預覽或格式標籤。
+較早保存的回覆可能省略此欄位。
+
 ### 從結果頁調整條件
 
 網站在搜尋回覆的 `X-Search-Condition-Tools` 標頭提供本輪條件 ID、可選格式、每組格式數
-上限、可選年份與本輪逐組搜尋的 `choices`（各含 `id`、`label`）。瀏覽器沿用
+上限、目錄欄位每組值數上限、可選年份與本輪逐組搜尋的 `choices`（各含 `id`、`label`）。瀏覽器沿用
 `POST /api/turn`，送出目前的 `version` 與單一
 `edit`。移除使用 `{"op":"remove","id":"…"}`；修改使用
 `{"op":"update","id":"…","value":{…}}`；新增使用 `{"op":"add","value":{…}}`。
@@ -189,6 +212,9 @@ BFF 先比對請求與當前 session 的輪次。輪次衝突回 HTTP 409 `sessi
 - 格式使用 `group: "formats_include"` 或 `"formats_exclude"` 和白名單
   `values`。包含群組另帶 `mode: "any" | "all"`。修改取代該組，新增把值
   加入該組並沿用既有群組模式。移除清除整組，因此也適用於「任一格式」。
+- 發布者、資料類型和語言使用上列欄位名加上 `_include` 或 `_exclude`，
+  帶目前 catalog 的正式 `values`，由 API 逐值驗證。API 對不存在的編輯值回
+  422 `invalid_request`，網站回 422 `invalid_condition_edit`。
 - 已套用的副檔名群組可用 ID 移除。
 
 可信 BFF 向 `POST /v1/turn` 傳送 `edit`、`state`、`context` 和 `top_k`。
@@ -339,7 +365,7 @@ BFF 將選項綁定於該 session 和輪次，瀏覽器使用標頭中的選項 
 `search` 包含資料集卡片、解析／套用條件、實際參考時間、排序及降級資訊。
 需要澄清時，使用對話層的 `status`、`message` 與 `reason`；不另在檢索結果保存
 澄清或答案物件。是否提供生成式回答等功能，由 `/v1/version` 的功能旗標表示。
-每次搜尋都透過 OpenSearch 進行文字及向量檢索，兩路使用相同的時間與格式條件，
+每次搜尋都透過 OpenSearch 進行文字及向量檢索，兩路在截斷候選前套用同一組時間、格式、副檔名及目錄欄位條件，
 也都排除[撤下](development/DATA_FRESHNESS.md#撤下清單)的資料集，
 再以 Haystack RRF 合併候選。成功套用條件時，`filter_scope` 為 `index_prefilter`；
 沒有條件時為 `none`。每路檢索及合併候選都有上限，不能宣稱找齊所有符合條件的

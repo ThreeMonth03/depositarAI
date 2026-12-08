@@ -146,8 +146,22 @@ def _canonical_dataset_url(value: Any, slug: Any) -> bool:
     )
 
 
+def _copy_catalog_context(row):
+    try:
+        return {
+            "temporal_coverage": validate_temporal_coverage(
+                row["temporal_coverage"]
+            ),
+            "resource_context": validate_resource_context(
+                row["resource_context"]
+            ),
+        }
+    except ValueError:
+        raise ResultError("invalid catalog context") from None
+
+
 def validate_result(row: Any) -> dict[str, Any]:
-    if type(row) is not dict or not _exact_keys(row, _RESULT_FIELDS):
+    if type(row) is not dict or set(row) != _RESULT_FIELDS:
         raise ResultError("invalid retrieval result")
     if (
         type(row.get("dataset_id")) is not str
@@ -183,16 +197,7 @@ def validate_result(row: Any) -> dict[str, Any]:
         raise ResultError("invalid retrieval text")
 
     # Copy every nested collection before an injected adapter can mutate it.
-    copied = dict(row)
-    try:
-        copied["temporal_coverage"] = validate_temporal_coverage(
-            row["temporal_coverage"]
-        )
-        copied["resource_context"] = validate_resource_context(
-            row["resource_context"]
-        )
-    except ValueError:
-        raise ResultError("invalid catalog context") from None
+    copied = {**row, **_copy_catalog_context(row)}
     if any(
         context["url"] != row["url"] + "/resource/" + context["resource_id"]
         for context in copied["resource_context"]

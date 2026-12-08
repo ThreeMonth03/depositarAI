@@ -12,11 +12,20 @@ import time
 
 from pydantic import Field, ValidationError
 
+from search.catalog.errors import BundleError
+from search.catalog.policy import CATALOG_FIELDS
 from search.planning.clock import normalize_context
-from search.planning.predicates import FORMATS, MAX_DAY, MIN_DAY, date_bounds
+from search.planning.predicates import (
+    MAX_DAY,
+    MIN_DAY,
+    TEXT_FORMATS,
+    date_bounds,
+)
 
 from ..shared.admission import Busy, FairQueue, ScoreSession, Slots
 from ..shared.backend import BackendFailure, observe_stage
+from ..shared.catalog import sealed_bundle
+from ..shared.stages import current_trace
 from . import cues
 from .calendar import (
     calendar_text,
@@ -52,11 +61,15 @@ from .time import (
 )
 from .translation import checked_forms, needs_translation
 from .contract import (
+    DISCARDED_CATALOG_FIELDS,
     MESSAGES,
+    PLANNER_CATALOG_FIELDS,
     ChoiceReply,
     ConditionChoice,
     ConditionEditRequest,
     FormatConflict,
+    InvalidCatalogCondition,
+    SetCatalogCondition,
     Interval,
     OverviewResponse,
     PlanRequest,
@@ -64,6 +77,7 @@ from .contract import (
     TurnPlan,
     TurnRequest,
     TurnResponse,
+    strip_planner_catalog_fields,
     unresolved_reference,
     _civil_bounds,
     carries_time,
@@ -182,7 +196,7 @@ def short_non_date_reply(query):
     return bool(
         re.fullmatch(
             r"(?:(?:只要|只看|改成|改為|改为|格式改成|格式改為)\s*)?(?:"
-            + "|".join(FORMATS)
+            + "|".join(TEXT_FORMATS)
             + r")|是|對|对|好|好的|yes|ok|民國|民国|西元|公元",
             query,
             re.IGNORECASE,
@@ -395,7 +409,7 @@ def literal_refinement(request):
     """
     if not (request.state.topic or request.pending):
         return False
-    if request.query.upper() in FORMATS:
+    if request.query.upper() in TEXT_FORMATS:
         return True
     if _explicit_day(request) or _pending_half_year(request):
         return True
@@ -638,7 +652,7 @@ def _planning_inputs(
         )
     planning_request = PlanRequest.model_validate(
         {
-            **request.model_dump(),
+            **request.model_dump(exclude={"state": set(CATALOG_FIELDS)}),
             "query": calendar.query,
             "pending": corrected_pending(request.pending, calendar),
             # The scope gate read this question framed as a search; the
@@ -973,6 +987,23 @@ def _use_retried_topic(first, retried, subjects):
     return {**first, "topic": plan.topic, "topic_zh": None}
 
 
+async def _call_planner(call, payload, timeout, **kwargs):
+    output = await call("conversation_plan", payload, timeout, **kwargs)
+    output, discarded = strip_planner_catalog_fields(output)
+    if not isinstance(output, dict):
+        return output
+    output = dict(output)
+    reported = output.pop(DISCARDED_CATALOG_FIELDS, ())
+    if (trace := current_trace.get()) is not None:
+        fields = set(discarded)
+        if isinstance(reported, list):
+            fields.update(
+                name for name in PLANNER_CATALOG_FIELDS if name in reported
+            )
+        trace.record_discarded_catalog_fields(fields)
+    return output
+
+
 async def _planner_output(
     planning_request, found, request_id, call, deadline, subjects
 ):
@@ -983,8 +1014,8 @@ async def _planner_output(
     place exclusion can be removed independently. The caller checks the output
     against the original text.
     """
-    output = await call(
-        "conversation_plan", planning_request.model_dump(), PLAN_TIMEOUT_S
+    output = await _call_planner(
+        call, planning_request.model_dump(), PLAN_TIMEOUT_S
     )
     budget = deadline - asyncio.get_running_loop().time() - PLAIN_RESERVE_S
     if budget < MIN_RETRY_S:
@@ -998,8 +1029,8 @@ async def _planner_output(
         payload["retry_after"] or "independent_place_exclusion",
     )
     try:
-        retried = await call(
-            "conversation_plan",
+        retried = await _call_planner(
+            call,
             payload,
             min(PLAN_TIMEOUT_S, budget),
             timed="conversation_plan_retry",
@@ -1923,10 +1954,28 @@ class ConversationEngine:
             capture_replay,
         )
 
+    async def _validate_catalog_edit(self, request):
+        edit = getattr(request.edit, "value", None)
+        if isinstance(edit, SetCatalogCondition):
+            name, _ = edit.group.rsplit("_", 1)
+            values = await self.catalog_values()
+            if not values[name].issuperset(edit.values):
+                raise InvalidCatalogCondition(
+                    "unknown catalog condition value"
+                )
+
+    async def catalog_values(self):
+        try:
+            bundle = await asyncio.to_thread(sealed_bundle, self.settings)
+        except (BundleError, OSError):
+            raise BackendFailure("condition catalog unavailable") from None
+        return bundle.condition_values
+
     async def _prepare_turn(
         self, request, request_id, call, response, deadline, limits, session
     ):
         if isinstance(request, ConditionEditRequest):
+            await self._validate_catalog_edit(request)
             return request.plan(), (), None, ()
         with observe_stage("planning"):
             return await _plan(
@@ -2061,19 +2110,7 @@ class ConversationEngine:
                     query = RetrievalRequest(
                         **retrieval_text.model_dump(),
                         top_k=request.top_k,
-                        conditions=public_conditions(
-                            {
-                                "time": state.time.model_dump()
-                                if state.time
-                                else None,
-                                "formats": state.formats.model_dump()
-                                if state.formats
-                                else None,
-                                "extensions": state.extensions.model_dump()
-                                if state.extensions
-                                else None,
-                            }
-                        ),
+                        conditions=public_conditions(state.model_dump()),
                     )
                     stage = "retrieval_pipeline"
                     result = await self.search.search(
@@ -2128,6 +2165,8 @@ class ConversationEngine:
                 return await self._unplanned(
                     request, request_id, deadline, start, timing, response
                 )
+            except InvalidCatalogCondition:
+                raise
             except (
                 BackendFailure,
                 # Capacity lost after admission: the turn already ran, so it

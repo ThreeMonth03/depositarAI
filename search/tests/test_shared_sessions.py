@@ -37,8 +37,12 @@ from search.web.app import create_app
 from search.web.redis_sessions import (
     KEY_PREFIX,
     RedisSessions,
+    _READ_TURN,
+    _TurnMetadata,
+    _UPDATE,
     _decode,
     _encode,
+    _encode_metadata,
 )
 from search.web.session_limits import (
     MAX_SESSION_STATE_BYTES,
@@ -48,6 +52,45 @@ from search.web.session_limits import (
 )
 from search.web.sessions import Session, SessionError
 from search.web.upstream import UpstreamError
+
+
+class SessionSchemaTests(unittest.TestCase):
+    def test_compatible_records_keep_the_previous_schemas(self):
+        choice = ClarificationOptions(options=["河川", "海岸"])
+        for pending_choice, schema in ((None, 2), (choice, 3)):
+            session = Session(
+                expires=0,
+                state=SearchState(topic="氣候"),
+                version=1,
+                pending_choice=pending_choice,
+            )
+            encoded = _encode(session)
+            self.assertEqual(schema, json.loads(encoded)["schema_version"])
+            self.assertEqual(session.state, _decode(encoded).state)
+            self.assertEqual(pending_choice, _decode(encoded).pending_choice)
+
+    def test_new_conditions_and_tiff_keep_the_legacy_record_readable(self):
+        choice = ClarificationOptions(options=["河川", "海岸"])
+        for fields in (
+            {"language": {"include": ["英文"]}},
+            {"formats": {"exclude": ["TIFF"]}},
+        ):
+            with self.subTest(fields=fields):
+                state = SearchState.model_validate({"topic": "氣候", **fields})
+                session = Session(
+                    expires=0, state=state, version=1, pending_choice=choice
+                )
+                encoded = _encode(session)
+                record = json.loads(encoded)
+                self.assertEqual(3, record["schema_version"])
+                self.assertEqual(
+                    SearchState(topic="氣候"), _decode(encoded).state
+                )
+                self.assertEqual(choice, _decode(encoded).pending_choice)
+                record.update(schema_version=4, state=state.model_dump())
+                self.assertEqual(
+                    state, _decode(json.dumps(record).encode()).state
+                )
 
 
 class OverviewRestoreTests(unittest.IsolatedAsyncioTestCase):
@@ -105,6 +148,57 @@ class ChoiceRecordTests(unittest.TestCase):
         self.assertEqual(
             (410, "session_expired"),
             (caught.exception.status, caught.exception.code),
+        )
+
+
+class Contract14Store(RedisSessions):
+    """Exercise the older BFF's Redis keys and strict record format."""
+
+    @staticmethod
+    def check_state(raw):
+        state = json.loads(raw)["state"]
+        if state.keys() & {"publisher", "data_type", "language"}:
+            raise SessionError(410, "session_expired")
+        if "TIFF" in json.dumps(state.get("formats")):
+            raise SessionError(410, "session_expired")
+
+    def _owned(self, raw, owner):
+        if raw is not None:
+            if json.loads(raw)["schema_version"] not in (2, 3):
+                raise SessionError(410, "session_expired")
+            self.check_state(raw)
+        return super()._owned(raw, owner)
+
+    async def read(self, token, owner):
+        return (await self._load(self._key(token), owner))[1]
+
+    async def _load_turn(self, key, owner):
+        raw, claim, metadata, attempts, *_ = await self._script(
+            _READ_TURN,
+            [key, key + ":turn", key + ":metadata", key + ":attempts"],
+        )
+        session = self._owned(raw, owner)
+        if metadata and any(
+            choice["format"] == "TIFF"
+            for choice in json.loads(metadata)["condition_choices"]
+        ):
+            raise SessionError(410, "session_expired")
+        if metadata:
+            saved = _TurnMetadata.model_validate_json(metadata)
+            if saved.version == session.version:
+                session.retrieval_text = saved.retrieval_text
+                session.condition_choices = saved.condition_choices
+        return raw, session, claim, attempts
+
+    async def _update(self, key, raw, value, claim=""):
+        record = _encode(replace(value, condition_choices=[]))
+        return await self._script(
+            _UPDATE,
+            [key, key + ":turn", key + ":metadata", key + ":attempts"],
+            raw,
+            record,
+            claim,
+            _encode_metadata(value),
         )
 
 
@@ -512,6 +606,248 @@ class SharedSessionsTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(upstream.calls[-1]["state"], state)
         self.assertEqual(upstream.clients[-1], self.upstream_a.clients[-1])
 
+    async def test_contract_14_can_continue_a_session_with_new_conditions(
+        self,
+    ):
+        token, expected, choice = await self.session_with_new_conditions()
+        original = await self.store_b.read(token, None)
+        self.assertEqual(expected, original.state)
+        self.store_class = Contract14Store
+        legacy, upstream, legacy_store = self.website("contract-14")
+        reply = await legacy.get("/api/session", headers=self.bearer(token))
+        self.assertEqual(200, reply.status_code, reply.text)
+        await self.assert_rollback_choice(
+            token, original, legacy_store, choice
+        )
+        reply = await self.turn(legacy, token, 1, "再找一些")
+        self.assertEqual(200, reply.status_code, reply.text)
+        old_state = upstream.calls[-1]["state"]
+        self.assertEqual(expected.time.model_dump(), old_state["time"])
+        self.assertEqual(["CSV", "PDF"], old_state["formats"]["include"])
+        self.assertFalse(
+            old_state.keys() & {"publisher", "data_type", "language"}
+        )
+
+        with mock.patch("search.web.redis_sessions.mark_event") as trace:
+            resumed = await self.store_b.read(token, None)
+        trace.assert_called_with("rollback_conditions_omitted")
+        self.assertEqual(2, resumed.version)
+        self.assertEqual(
+            (await legacy_store.read(token, None)).state, resumed.state
+        )
+        self.assertEqual([], resumed.condition_choices)
+
+    async def session_with_new_conditions(self, *, attempt=None):
+        token = await self.start(self.a)
+        expected = SearchState(
+            topic="河川水質",
+            time={"start": "2020", "end": "2025"},
+            formats={"mode": "all", "include": ["CSV", "PDF", "TIFF"]},
+            publisher={"include": ["觀測研究室"]},
+            data_type={"exclude": ["影像"]},
+            language={"include": ["英文"]},
+        )
+        choice = ConditionChoice(
+            time={"start": "2024", "end": "2024"}, format="TIFF"
+        )
+        csv_choice = choice.model_copy(update={"format": "CSV"})
+        turn = self.upstream_a.turn
+
+        async def first_turn(*args, **kwargs):
+            reply = await turn(*args, **kwargs)
+            return reply.model_copy(
+                update={
+                    "state": expected,
+                    "condition_choices": [choice, csv_choice],
+                    "retrieval_text": RetrievalText(query=expected.topic),
+                }
+            )
+
+        with mock.patch.object(self.upstream_a, "turn", first_turn):
+            reply = await self.turn(self.a, token, 0, attempt=attempt)
+        self.assertEqual(200, reply.status_code, reply.text)
+        return token, expected, csv_choice
+
+    async def test_rollback_does_not_restore_a_new_search_with_the_same_topic(
+        self,
+    ):
+        token, expected, _ = await self.session_with_new_conditions()
+        self.store_class = Contract14Store
+        _, _, legacy = self.website("contract-14")
+        for version, topic in enumerate(("潮位", expected.topic), 1):
+            async with legacy.turn(token, version, None) as session:
+                session.state = SearchState(topic=topic)
+                session.retrieval_text = RetrievalText(query=topic)
+                session.version += 1
+        restored = await self.store_b.read(token, None)
+        self.assertEqual(3, restored.version)
+        self.assertEqual(SearchState(topic=expected.topic), restored.state)
+
+    async def legacy_edit(self, token, client, store, version, group, edit):
+        state = await store.read(token, None)
+        if edit["op"] != "add":
+            edit = {**edit, "id": store.condition_ids(state)[group]}
+        reply = await client.post(
+            "/api/turn",
+            json={"version": version, "edit": edit},
+            headers=self.bearer(token),
+        )
+        self.assertEqual(200, reply.status_code, reply.text)
+
+    async def test_rollback_remove_formats_then_add_csv_drops_all_extras(
+        self,
+    ):
+        token, _, _ = await self.session_with_new_conditions()
+        self.store_class = Contract14Store
+        legacy, _, store = self.website("contract-14")
+        await self.legacy_edit(
+            token, legacy, store, 1, "formats_include", {"op": "remove"}
+        )
+        await self.legacy_edit(
+            token,
+            legacy,
+            store,
+            2,
+            "formats_include",
+            {
+                "op": "add",
+                "value": {
+                    "group": "formats_include",
+                    "mode": "any",
+                    "values": ["CSV"],
+                },
+            },
+        )
+        restored = await self.assert_legacy_state_wins(token, store, 3)
+        self.assertEqual(["CSV"], restored.formats.include)
+
+    async def test_rollback_time_only_edit_drops_all_extras(self):
+        token, _, _ = await self.session_with_new_conditions()
+        self.store_class = Contract14Store
+        legacy, _, store = self.website("contract-14")
+        await self.legacy_edit(
+            token,
+            legacy,
+            store,
+            1,
+            "time",
+            {
+                "op": "update",
+                "value": {
+                    "group": "time",
+                    "start_year": 2023,
+                    "end_year": 2023,
+                },
+            },
+        )
+        restored = await self.assert_legacy_state_wins(token, store, 2)
+        self.assertEqual(
+            {"start": "2023-01-01", "end": "2023-12-31"},
+            restored.time.model_dump(),
+        )
+        self.assertEqual(["CSV", "PDF"], restored.formats.include)
+
+    async def test_rollback_multiple_topics_even_with_original_visible_state(
+        self,
+    ):
+        token, _, _ = await self.session_with_new_conditions()
+        self.store_class = Contract14Store
+        _, _, legacy = self.website("contract-14")
+        original = (await legacy.read(token, None)).state
+        for version, topic in enumerate(
+            ("潮位", "濕地", "雨量", original.topic), 1
+        ):
+            async with legacy.turn(token, version, None) as session:
+                session.state = original.model_copy(update={"topic": topic})
+                session.retrieval_text = RetrievalText(query=topic)
+                session.version += 1
+        self.assertEqual(
+            original, await self.assert_legacy_state_wins(token, legacy, 5)
+        )
+
+    async def test_rollback_without_edits_restores_all_extras(self):
+        token, expected, _ = await self.session_with_new_conditions(
+            attempt="a" * 32
+        )
+        self.store_class = Contract14Store
+        client, _, legacy = self.website("contract-14")
+        reply = await client.get("/api/session", headers=self.bearer(token))
+        self.assertEqual(200, reply.status_code, reply.text)
+        self.assertEqual(
+            ["CSV", "PDF"],
+            (await legacy.read(token, None)).state.formats.include,
+        )
+        key = self.store_b._key(token)
+        _, restored, _, _ = await self.store_b._load_turn(key, None)
+        self.assertEqual(expected, restored.state)
+        self.assertEqual(
+            ["TIFF", "CSV"],
+            [choice.format for choice in restored.condition_choices],
+        )
+        self.assertEqual(
+            RetrievalText(query=expected.topic), restored.retrieval_text
+        )
+        replay = await self.reconcile(token)
+        self.assertEqual(200, replay.status_code, replay.text)
+        self.assertEqual(
+            expected,
+            SearchState.model_validate(replay.json()["result"]["state"]),
+        )
+
+    async def test_each_rollback_binding_is_required(self):
+        for proof in ("generation", "turn", "visible_conditions"):
+            with self.subTest(proof=proof):
+                token, _, _ = await self.session_with_new_conditions(
+                    attempt="a" * 32
+                )
+                key = self.store_b._key(token)
+                redis = self.store_b.redis
+                if proof == "generation":
+                    await redis.set(
+                        key + ":catalog-generation", b"0" * 32, keepttl=True
+                    )
+                else:
+                    record = json.loads(await redis.get(key))
+                    if proof == "turn":
+                        record["version"] += 1
+                    else:
+                        record["state"]["time"] = {
+                            "start": "2024",
+                            "end": "2024",
+                        }
+                    await redis.set(key, json.dumps(record), keepttl=True)
+                self.store_class = Contract14Store
+                _, _, legacy = self.website("contract-14")
+                version = 2 if proof == "turn" else 1
+                await self.assert_legacy_state_wins(token, legacy, version)
+                if version == 1:
+                    replay = await self.reconcile(token)
+                    self.assert_committed_without_reply(replay)
+                self.store_class = RedisSessions
+
+    async def assert_legacy_state_wins(self, token, store, version):
+        key = self.store_b._key(token)
+        expected = (await store.read(token, None)).state
+        restored = await self.store_b.read(token, None)
+        self.assertEqual(version, restored.version)
+        self.assertEqual(expected, restored.state)
+        self.assertIsNone(await self.store_b.redis.get(key + ":catalog"))
+        self.assertIsNone(
+            await self.store_b.redis.get(key + ":catalog-generation")
+        )
+        return restored.state
+
+    async def assert_rollback_choice(self, token, original, legacy, choice):
+        self.assertEqual(
+            ["TIFF", "CSV"], [c.format for c in original.condition_choices]
+        )
+        _, projected, _, _ = await legacy._load_turn(legacy._key(token), None)
+        ids = self.store_b.condition_choice_ids(original)
+        self.assertEqual(
+            {key: choice for key, value in ids.items() if value == choice},
+            legacy.condition_choice_ids(projected),
+        )
+
     async def test_condition_choices_survive_reconciliation_and_bff_switch(
         self,
     ):
@@ -707,6 +1043,10 @@ class SharedSessionsTests(unittest.IsolatedAsyncioTestCase):
             state=SearchState.model_validate(
                 {
                     "topic": word * 256,
+                    "publisher": {
+                        "include": [word * 430],
+                        "exclude": [word * 429 + "別"],
+                    },
                     "unapplied_time": {
                         "calendar": "lunar",
                         "text": word * 128,
@@ -714,7 +1054,7 @@ class SharedSessionsTests(unittest.IsolatedAsyncioTestCase):
                     "formats": {
                         "mode": "all",
                         "include": list(FORMATS[:4]),
-                        "exclude": list(FORMATS[4:]),
+                        "exclude": list(FORMATS[-4:]),
                     },
                     "extensions": {
                         "mode": "all",

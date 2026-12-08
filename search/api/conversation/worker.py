@@ -4,18 +4,21 @@ worker, not the public model API.
 
 import json
 
+from search.catalog.policy import CATALOG_FIELDS
 from search.planning.clock import normalize_context
 from search.planning.model import LocalPlanner
-from search.planning.predicates import FORMATS
+from search.planning.predicates import TEXT_FORMATS
 from ..shared.config import Settings
 from search.serialization import strict_json
 from .contract import (
+    DISCARDED_CATALOG_FIELDS,
     InvalidModelExtensions,
     PlanRequest,
     ReversedModelTime,
     TooManyModelExtensions,
     compile_model_plan,
     model_plan_schema,
+    strip_planner_catalog_fields,
 )
 from . import overview, translation
 from .calendar import calendar_text, without_titles
@@ -494,7 +497,7 @@ def plan(payload):
     clock = normalize_context(
         request.context.model_dump() if request.context else None
     )
-    prompt = PROMPT + "\nAllowed formats: " + ", ".join(FORMATS)
+    prompt = PROMPT + "\nAllowed formats: " + ", ".join(TEXT_FORMATS)
     # The relative-time contract works in civil days. A new request within
     # the same local day should send identical model inputs.
     prompt += "\nVerified local reference date: " + json.dumps(
@@ -517,7 +520,12 @@ def plan(payload):
         prompt,
         json.dumps(
             request.model_dump(
-                exclude={"context", "value_question", "retry_after"}
+                exclude={
+                    "context": True,
+                    "value_question": True,
+                    "retry_after": True,
+                    "state": set(CATALOG_FIELDS),
+                }
             ),
             ensure_ascii=False,
         ),
@@ -531,9 +539,19 @@ def plan(payload):
     if result["status"] != "ok":
         return {"error": "planner_incomplete"}
     try:
-        return compile_model_plan(
-            strict_json(result["visible_output"].encode())
-        ).model_dump()
+        value = strict_json(result["visible_output"].encode())
+    except (ValueError, TypeError, KeyError):
+        return {"error": "planner_invalid_output"}
+    value, discarded = strip_planner_catalog_fields(value)
+    output = _compile_plan(value)
+    if discarded:
+        output[DISCARDED_CATALOG_FIELDS] = list(discarded)
+    return output
+
+
+def _compile_plan(value):
+    try:
+        return compile_model_plan(value).model_dump()
     except TooManyModelExtensions:
         return {"error": "planner_extension_limit"}
     except InvalidModelExtensions:

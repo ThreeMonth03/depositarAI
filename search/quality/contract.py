@@ -7,6 +7,7 @@ import json
 import re
 
 from search.api.retrieval.metadata import bounded_text
+from search.catalog.policy import CATALOG_FIELDS
 from search.planning.contract import checked_query
 from search.planning.predicates import validate_conditions
 
@@ -21,6 +22,7 @@ OUTCOMES = {
         "reversed_time",
         "unsupported_condition",
         "location_not_supported",
+        "unknown_catalog_value",
     },
     "rejected": {"off_topic", "unsafe"},
 }
@@ -38,7 +40,7 @@ def conditions(value):
     # array is refused rather than reread with different semantics.
     groups = {
         name: value.get(name)
-        for name in ("formats", "extensions")
+        for name in ("formats", "extensions", *CATALOG_FIELDS)
         if value.get(name) is not None
     }
     if value.get("place") is not None or any(
@@ -70,7 +72,7 @@ def normalized(value):
     groups using production predicates.
     """
     result = validate_conditions(conditions(value))
-    for name in ("formats", "extensions"):
+    for name in ("formats", "extensions", *CATALOG_FIELDS):
         if name in result:
             mode, include, exclude = result[name]
             # "all" over one value means "any"; group order has no meaning.
@@ -184,6 +186,7 @@ def validate_cases(value, *, captured=False, allow_empty=False):
             required = {"time", "formats", "retain_topic"}
             optional = {
                 "extensions",
+                *CATALOG_FIELDS,
                 "status",
                 "reason",
                 "topic_changed",

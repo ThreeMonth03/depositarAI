@@ -23,6 +23,13 @@ from search.web.upstream import UpstreamError
 
 def _commit(session, result, query):
     if result.status == "ok":
+        plan = result.plan
+        if (
+            plan is None
+            or plan.action == "new_search"
+            or plan.topic is not None
+        ):
+            session.topic_generation = None
         session.state, session.pending = result.state, None
         session.pending_choice = None
         session.retrieval_text = result.retrieval_text
@@ -80,6 +87,8 @@ def _upstream_problem(error, problem):
     """A 429 means the API did not admit the turn: the browser may wait."""
     if error.status == 429:
         return problem(429, "busy", error.retry_after)
+    if error.status == 422:
+        return problem(422, "invalid_condition_edit")
     return problem(error.status, "upstream_unavailable")
 
 

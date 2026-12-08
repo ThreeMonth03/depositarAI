@@ -126,7 +126,11 @@ class ConversationBoundaryTests(unittest.TestCase):
     def test_body_media_type_compression_and_current_size_limit(self):
         request_id = "4096" + "a" * 28
         for content, headers, status in (
-            (b"x" * 8193, {"Content-Type": "application/json"}, 413),
+            (
+                b"x" * (16 * 1024 + 1),
+                {"Content-Type": "application/json"},
+                413,
+            ),
             (b"{}", {}, 415),
             (
                 b"{}",
@@ -268,7 +272,7 @@ class ConversationBoundaryTests(unittest.TestCase):
         body = b'{"query":"climate"}'
         response = self.client.post(
             "/v1/turn",
-            content=body + b" " * (8192 - len(body)),
+            content=body + b" " * (16 * 1024 - len(body)),
             headers={**self.headers, "Content-Type": "application/json"},
         )
         self.assertEqual(response.status_code, 200, response.text)
@@ -474,12 +478,12 @@ class ConversationASGITests(unittest.IsolatedAsyncioTestCase):
             [
                 {
                     "type": "http.request",
-                    "body": b"x" * 4096,
+                    "body": b"x" * 8192,
                     "more_body": True,
                 },
                 {
                     "type": "http.request",
-                    "body": b"x" * 4097,
+                    "body": b"x" * 8193,
                     "more_body": True,
                 },
             ]
