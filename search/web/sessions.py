@@ -54,8 +54,9 @@ class Session:
     last_attempt: str | None = None
     snapshot_id: str | None = None
     last_turn: CommittedTurn | None = None
-    # Server-owned identity used for scoring and owner-less admission.
+    # Server-owned identity used for owner-less admission and cache scoping.
     client: str = field(default_factory=lambda: secrets.token_hex(16))
+    cache_generation: int = 0
     # Opaque key of the source network a capped session counts under.
     network: str | None = None
     expires_at_ms: int = 0
@@ -98,6 +99,9 @@ class Sessions:
         self.network_capacity = network_capacity
         self.items = {}
         self._client_secret = secrets.token_bytes(32)
+        # New sessions take the current generation. A reset retires its
+        # record and advances the allocator without changing live peers.
+        self._cache_generation = 0
 
     def reap(self):
         now = self.clock()
@@ -137,6 +141,7 @@ class Sessions:
         self.items[token] = Session(
             self.clock() + self.ttl,
             expires_at_ms=int((time.time() + self.ttl) * 1000),
+            cache_generation=self._cache_generation,
             owner=owner,
             network=network,
             capture_enabled=capture,
@@ -205,7 +210,9 @@ class Sessions:
 
     def cache_key(self, session):
         """Return an opaque key for an ownership-checked conversation."""
-        return self._digest("rerank:" + session.client)
+        return self._digest(
+            f"query-cache:{session.client}:{session.cache_generation}"
+        )
 
     def score_session(self, session: Session) -> ScoreSession | None:
         if session.client and session.expires_at_ms > 0:
@@ -222,6 +229,7 @@ class Sessions:
         if session is not None and session.owner == owner:
             if owner is not None and session.busy:
                 raise SessionError(429, "session_busy")
+            self._cache_generation += 1
             self.items.pop(token, None)
 
     async def open(self, owner, **options):
@@ -238,17 +246,21 @@ class Sessions:
 
     async def clear(self, token, owner, withdraw):
         session = self.items.get(token)
-        value = None
-        if session is not None and session.owner == owner:
-            value = withdraw(session)
+        if session is None or session.owner != owner:
+            return None
         self.delete(token, owner)
-        return value
+        return withdraw(session)
 
     @asynccontextmanager
     async def turn(self, token, version, owner):
         session = self.begin(token, version, owner)
         try:
             yield session
+            if (
+                session.version != version
+                and self.items.get(token) is not session
+            ):
+                raise SessionError(410, "session_expired")
         finally:
             session.busy = False
 

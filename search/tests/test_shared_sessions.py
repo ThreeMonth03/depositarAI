@@ -10,6 +10,7 @@ import unittest
 from unittest import mock
 
 import httpx
+from redis.exceptions import OutOfMemoryError
 
 from search.api.conversation.contract import (
     MAX_OVERVIEW_DATASETS,
@@ -23,6 +24,7 @@ from search.api.retrieval.schemas import Card, RetrievalResponse, RetrievalText
 from search.catalog.formats import MAX_EXTENSION_CHARS
 from search.planning.predicates import FORMATS
 from search.secrets import read_secret
+from search.tests.session_cache_fixture import GenerationCacheFixture
 from search.tests.web_support import (
     ORIGIN,
     SETTINGS,
@@ -31,9 +33,10 @@ from search.tests.web_support import (
 )
 from search.trace.contract import NOTICE_VERSION
 from search.web.app import create_app
-from search.web.redis_sessions import RedisSessions
+from search.web.redis_sessions import KEY_PREFIX, RedisSessions
 from search.web.session_limits import (
     MAX_SESSION_STATE_BYTES,
+    REDIS_MAX_MEMORY,
     SESSION_CAPACITY,
     SNAPSHOT_CAPACITY,
 )
@@ -728,7 +731,58 @@ class SharedSessionsTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(scope, self.upstream_b.score_sessions[1])
         clear = await self.b.delete("/api/session", headers=self.bearer(token))
         self.assertEqual(200, clear.status_code, clear.text)
-        self.assertEqual([scope], self.upstream_b.forgotten_scores)
+        self.problem(await self.turn(self.a, token, 2), 410, "session_expired")
+
+    async def test_reset_changes_cache_generation_for_both_apis(self):
+        fixture = GenerationCacheFixture(self, self.store_a, self.store_b)
+        await fixture.check_reset()
+
+    async def test_reset_revokes_session_at_redis_memory_limit(self):
+        token = await self.start(self.a)
+        redis = self.store_a.redis
+        block_size = 1024 * 1024
+        # Allocate inside Redis so the write request itself stays small.
+        fill = """
+return redis.call('SET', KEYS[1], string.rep('x', ARGV[1]), 'EX', 60)
+"""
+        headers = self.bearer(token)
+        keys = []
+        try:
+            with self.assertRaises(OutOfMemoryError):
+                for block in range(REDIS_MAX_MEMORY // block_size + 1):
+                    key = f"{KEY_PREFIX}test-memory:{block}"
+                    await redis.eval(fill, 1, key, block_size)
+                    keys.append(key)
+            response = await self.b.delete("/api/session", headers=headers)
+        finally:
+            if keys:
+                await redis.delete(*keys)
+        self.assertEqual(response.status_code, 200, response.text)
+        response = await self.a.get("/api/session", headers=headers)
+        self.problem(response, 410, "session_expired")
+
+    async def test_reset_revokes_session_when_generation_advance_fails(self):
+        redis = self.store_a.redis
+        live_index = KEY_PREFIX + "live"
+        live_before = await redis.zcard(live_index)
+        token = await self.start(self.a)
+        invalid_generation = KEY_PREFIX + "test-invalid-generation"
+        await redis.set(invalid_generation, "invalid", ex=60)
+        self.addAsyncCleanup(redis.execute_command, "DEL", invalid_generation)
+
+        headers = self.bearer(token)
+        with mock.patch(
+            "search.web.redis_sessions.CACHE_GENERATION", invalid_generation
+        ):
+            response = await self.b.delete("/api/session", headers=headers)
+        self.problem(response, 503, "session_store_unavailable")
+        response = await self.a.get("/api/session", headers=headers)
+        self.problem(response, 410, "session_expired")
+        self.assertEqual(await redis.zcard(live_index), live_before)
+
+    async def test_late_cache_write_stays_in_the_retired_generation(self):
+        fixture = GenerationCacheFixture(self, self.store_a, self.store_b)
+        await fixture.check_late_write()
 
     async def test_lost_lease_cannot_commit_over_a_new_claim(self):
         token = await self.start(self.a)
@@ -886,7 +940,10 @@ class SharedSessionsTests(unittest.IsolatedAsyncioTestCase):
         self.upstream_a.retrieval_text = RetrievalText(
             query="河川水質", query_en=["river water quality"]
         )
-        token, _ = await self.store_a.open(None)
+        retired, _ = await self.store_a.open(None)
+        self.assertTrue(await self.store_a.clear(retired, None, bool))
+        token, session = await self.store_a.open(None)
+        scope = self.store_a.score_session(session)
         response = await self.a.post(
             "/api/turn",
             json={"query": "河川水質 CSV", "version": 0},
@@ -894,7 +951,7 @@ class SharedSessionsTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(response.status_code, 200, response.text)
         checkpoint = Path(os.environ["DEPOSITAR_TEST_SESSION_RESTART_FILE"])
-        checkpoint.write_text(token)
+        checkpoint.write_text(json.dumps({"token": token, "key": scope.key}))
 
     @unittest.skipUnless(
         os.getenv("DEPOSITAR_TEST_SESSION_RESTART_FILE"),
@@ -902,7 +959,18 @@ class SharedSessionsTests(unittest.IsolatedAsyncioTestCase):
     )
     async def test_read_restart_checkpoint(self):
         checkpoint = Path(os.environ["DEPOSITAR_TEST_SESSION_RESTART_FILE"])
-        token = checkpoint.read_text()
+        data = json.loads(checkpoint.read_text())
+        token = data["token"]
+        async with self.store_b.turn(token, 1, None) as session:
+            scope = self.store_b.score_session(session)
+            self.assertGreater(session.cache_generation, 0)
+        self.assertEqual(data["key"], scope.key)
+        fresh, new_session = await self.store_b.open(None)
+        self.addAsyncCleanup(self.store_b.clear, fresh, None, bool)
+        self.addAsyncCleanup(self.store_b.clear, token, None, bool)
+        self.assertEqual(
+            session.cache_generation, new_session.cache_generation
+        )
         response = await self.b.get(
             "/api/session",
             headers={**self.bearer(token), "X-Search-Turn": "0:" + "a" * 32},

@@ -227,7 +227,7 @@ class Turn(SlotSearch):
         return response
 
 
-class SessionScores(PrivateView):
+class SessionCache(PrivateView):
     http_method_names = ["delete"]
     engine = None
 
@@ -237,7 +237,7 @@ class SessionScores(PrivateView):
         except ValueError:
             return error_response(400, request.scope["state"]["request_id"])
         if session is not None:
-            self.engine.forget_scores(session)
+            self.engine.forget_session_cache(session)
         return Response(status=204)
 
 
@@ -273,7 +273,7 @@ def create_app(settings=None, backend=None, queue=None):
             path("v1/turn", Turn.as_view(engine=engine)),
             path(
                 "v1/session-scores",
-                SessionScores.as_view(engine=engine.search),
+                SessionCache.as_view(engine=engine),
             ),
             path("v1/overview", Overview.as_view(engine=overviews)),
             re_path(r"^", missing_endpoint),

@@ -15,7 +15,7 @@ from pydantic import ValidationError
 from search.planning.clock import normalize_context
 from search.planning.predicates import FORMATS, date_bounds
 
-from ..shared.admission import Busy, FairQueue, Slots
+from ..shared.admission import Busy, FairQueue, ScoreSession, Slots
 from ..shared.backend import BackendFailure, observe_stage
 from . import cues
 from .calendar import (
@@ -85,7 +85,7 @@ TURN_DEADLINE_S = 120
 OVERVIEW_DEADLINE_S = 30
 # One short generation, usually 2-5 s; a slower one searches without it.
 TRANSLATION_DEADLINE_S = 15
-# Recent searched topics whose other-language forms are kept in process.
+# Bound the number of session-owned translations in this process.
 TRANSLATION_CACHE_SIZE = 256
 # Tells the scope classifier how a question about data is handled: it is
 # searched for datasets that may hold the answer, never answered.
@@ -1526,21 +1526,45 @@ class ConversationEngine:
         # Admission keys with a plain search running: one each, so one
         # network or client cannot hold every plain search.
         self.plain_keys = set()
-        # Searched topic, casefolded -> its checked forms in the other
-        # language; least recently used first.
-        self.translations = OrderedDict()
+        self.translations: OrderedDict[
+            tuple[str, str], tuple[tuple[str, ...], asyncio.TimerHandle]
+        ] = OrderedDict()
 
-    async def topic_forms(self, topic, call, request_id):
-        """Return a topic's checked forms in the other language, or ().
+    def forget_session_cache(self, session: ScoreSession):
+        """Clear the session's query data and fence in-flight writes."""
+        self.search.forget_scores(session)
+        for key in list(self.translations):
+            if key[0] == session.key:
+                self._discard_translation(key)
 
-        A refinement keeps its topic, so a recent topic is not translated
-        again. A failed or late call searches this turn without them and
-        is retried by a later turn; the turn itself goes on.
+    def _discard_translation(self, key):
+        entry = self.translations.pop(key, None)
+        if entry is not None:
+            entry[1].cancel()
+
+    def _remember_translation(self, key, value, session):
+        self._discard_translation(key)
+        loop = asyncio.get_running_loop()
+        timer = loop.call_later(
+            session.seconds_left(), self.translations.pop, key, None
+        )
+        self.translations[key] = value, timer
+        if len(self.translations) > TRANSLATION_CACHE_SIZE:
+            _, (_, evicted_timer) = self.translations.popitem(last=False)
+            evicted_timer.cancel()
+
+    async def topic_forms(self, topic, call, request_id, session):
+        """Return checked forms, reusing only this session's translations.
+
+        A failed or late call leaves this turn to search with the original
+        topic. Later turns can try again.
         """
-        key = topic.casefold()
-        if key in self.translations:
-            self.translations.move_to_end(key)
-            return self.translations[key]
+        key = None
+        if self.search._score_session_active(session):
+            key = session.key, topic.casefold()
+            if key in self.translations:
+                self.translations.move_to_end(key)
+                return self.translations[key][0]
         try:
             value = checked_forms(
                 topic,
@@ -1557,9 +1581,8 @@ class ConversationEngine:
                 type(error).__name__,
             )
             return ()
-        self.translations[key] = value
-        if len(self.translations) > TRANSLATION_CACHE_SIZE:
-            self.translations.popitem(last=False)
+        if key is not None and self.search._score_session_active(session):
+            self._remember_translation(key, value, session)
         return value
 
     async def turn(
@@ -1607,7 +1630,7 @@ class ConversationEngine:
         )
 
     async def _prepare_turn(
-        self, request, request_id, call, response, deadline, limits
+        self, request, request_id, call, response, deadline, limits, session
     ):
         if isinstance(request, ConditionEditRequest):
             return request.plan(), (), None, ()
@@ -1617,7 +1640,9 @@ class ConversationEngine:
                 request_id,
                 call,
                 response,
-                lambda topic: self.topic_forms(topic, call, request_id),
+                lambda topic: self.topic_forms(
+                    topic, call, request_id, session
+                ),
                 deadline,
                 limits,
             )
@@ -1717,7 +1742,13 @@ class ConversationEngine:
                     # short follow-up; it does not confer trust on the latest
                     # text.
                     planned = await self._prepare_turn(
-                        request, request_id, call, response, deadline, limits
+                        request,
+                        request_id,
+                        call,
+                        response,
+                        deadline,
+                        limits,
+                        session,
                     )
                     if isinstance(planned, TurnResponse):
                         return planned

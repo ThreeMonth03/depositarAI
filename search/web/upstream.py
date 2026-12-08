@@ -264,29 +264,6 @@ class Upstream:
             SESSION_EXPIRY_HEADER: str(session.expires_at_ms),
         }
 
-    async def forget_scores(self, session):
-        """Notify the current API after a committed website reset."""
-        try:
-            async with asyncio.timeout(2):
-                async with httpx.AsyncClient(
-                    verify=self.tls_context,
-                    trust_env=False,
-                    follow_redirects=False,
-                ) as client:
-                    async with client.stream(
-                        "DELETE",
-                        self.settings.upstream + "/v1/session-scores",
-                        headers={
-                            **self._score_headers(session),
-                            "Authorization": "Bearer "
-                            + read_secret(self.settings.key_file),
-                        },
-                    ):
-                        pass
-        except (httpx.HTTPError, TimeoutError, ValueError, OSError):
-            # The session is already revoked, and every entry has its TTL.
-            pass
-
     async def overview(self, payload, *, capture_stages=False):
         return await self._post(
             "/v1/overview",

@@ -26,7 +26,6 @@ class FakeUpstream:
         self.calls, self.clients, self.networks = [], [], []
         self.session_keys = []
         self.score_sessions = []
-        self.forgotten_scores = []
         self.error = None
         self.status = "ok"
         self.reason = "none"
@@ -73,9 +72,6 @@ class FakeUpstream:
             reason=self.reason,
             plan=SEARCH_PLAN,
         )
-
-    async def forget_scores(self, session):
-        self.forgotten_scores.append(session)
 
 
 # The new search that yields the double's fixed state from any prior one.

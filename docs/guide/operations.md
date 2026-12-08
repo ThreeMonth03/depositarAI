@@ -412,6 +412,8 @@ catalog 版本；它不略過相容性或收據檢查。
 
 快速切換只適用於同一代、已驗證相容的版本之間。相容性未確認或已知不相容時，
 依[相容邊界與停機回退](#rollback-with-downtime)選擇操作順序。
+快速切換與熱回退的兩個版本都須包含以工作階段世代隔離查詢快取的修正。
+首次導入這項修正時，使用停機順序建立新的切換基線。
 
 <a id="legacy-dual-host-state"></a>
 
@@ -455,7 +457,8 @@ $cli switch-gateway
   `failed_step` 與 `failed_check` 分別指出子步驟與檢查項目。
 
 - 新版本啟動與驗收期間，舊版本的搜尋與新版本的驗收共用模型，回應會暫時變慢。
-- 回退：在舊版本的 clean checkout 只執行 `$cli switch-gateway`，不必
+- 回退：確認目標版本包含工作階段世代的查詢快取隔離修正後，在目標版本的
+  clean checkout 只執行 `$cli switch-gateway`，不必
   `build-images` 或 `prepare-gateway`。舊版本持續執行，排空上限由該 checkout 的
   程式決定。兩個方向的切換可以重複。
   舊版 checkout 若在回退時仍要求最新映像候選與推論
@@ -526,6 +529,9 @@ session 可繼續追問。
 <a id="rollback-with-downtime"></a>
 
 #### 跨不相容邊界回退
+
+未包含工作階段世代快取隔離修正的版本只能透過停機順序啟用。準備熱回退時，
+請核對目標版本的發行來源是否包含這項修正。
 
 在寫入操作收據前，`switch-gateway` 在產品鎖內比對現役與待命 release 的封存設定。
 檢查涵蓋 gateway 的共用網路、網路連接方式、對外連接埠與掛載、native 公開入口

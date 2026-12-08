@@ -572,18 +572,9 @@ async def _session_status(request, sessions, trace):
     )
 
 
-async def _reset_session(request, sessions, trace, upstream):
+async def _reset_session(request, sessions, trace):
     token, owner = _token(request), request.scope["state"]["owner"]
-
-    def reset(session):
-        return trace.withdraw(session), sessions.score_session(session)
-
-    value, score_session = await sessions.clear(token, owner, reset) or (
-        None,
-        None,
-    )
-    if score_session is not None:
-        await upstream.forget_scores(score_session)
+    value = await sessions.clear(token, owner, trace.withdraw)
     return Response({"status": "cleared", "trace": value})
 
 
@@ -605,7 +596,7 @@ def _capture_problem(request, settings, choice):
     return None
 
 
-def _session_view(sessions, captured, backend, trace, settings, upstream):
+def _session_view(sessions, captured, backend, trace, settings):
     class SessionView(WebsiteView):
         http_method_names = ["get", "post", "patch", "delete"]
         public_reply = {
@@ -666,9 +657,7 @@ def _session_view(sessions, captured, backend, trace, settings, upstream):
             return Response({"trace": trace.withdraw(session)})
 
         async def delete(self, request):
-            return await _reset_session(
-                request, backend(request), trace, upstream
-            )
+            return await _reset_session(request, backend(request), trace)
 
     return SessionView
 
@@ -815,7 +804,6 @@ def create_app(settings=None, upstream=None, sessions=None, trace_sink=None):
                         backend,
                         trace,
                         settings,
-                        upstream,
                     ).as_view(),
                 ),
                 path("api/turn", TurnView.as_view()),

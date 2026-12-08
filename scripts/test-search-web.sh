@@ -60,7 +60,7 @@ session_unittest() {
     -e DEPOSITAR_TEST_SESSION_REDIS_HOST=session-redis \
     -e DEPOSITAR_TEST_SESSION_REDIS_PASSWORD_FILE=/run/secrets/session_redis_password \
     --mount "type=bind,src=$session_fixture/sessions/password,dst=/run/secrets/session_redis_password,readonly" \
-    --mount "type=bind,src=$project_dir/search/tests,dst=/app/search/tests,readonly" \
+    --mount "type=bind,src=$project_dir/search,dst=/app/search,readonly" \
     "$@"
 }
 cleanup() {
