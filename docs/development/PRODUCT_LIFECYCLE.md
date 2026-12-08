@@ -1312,9 +1312,9 @@ CLI 可回報以下固定 `error_code`，協助定位原 owner 拒絕的原因�
 | `inference_partial_state_recovery_required` | 啟動紀錄不完整；保留 slot，不重送啟動或刪除 intent。 |
 | `inference_completed_runtime_changed` | 現行 runtime proof 不再等於完成證據；核對容器、網路與 process start，不補寫新的 digest。 |
 | `inference_start_identity_changed` | 原啟動身分與目前來源、映像或模型契約不一致；回到原 slot 與來源查明差異。 |
-| `release_acceptance_blocked` | 暖機、API 版本、readiness 或兩輪搜尋驗收未通過。容器可能已啟動；保留失敗 slot 與操作紀錄，先查明原因，不直接重試部分完成的啟動。 |
+| `release_acceptance_blocked` | 暖機、API 版本、readiness 或兩輪搜尋驗收未通過。依[暖機或驗收失敗後清理](../guide/operations.md#failed-release-cleanup)確認是否可重試。 |
 | `release_acceptance_invalid` | 驗收回報的結構或識別資訊不符；核對 operator 與應用介面版本，不放寬欄位檢查或補寫成功收據。 |
-| `release_acceptance_probe_failed` | 容器內驗收程式無法執行，或其回報未通過結構驗證；核對映像是否包含驗收相依模組，保留失敗 slot，不補寫成功收據。 |
+| `release_acceptance_probe_failed` | 容器內驗收程式無法執行，或其回報未通過結構驗證。核對映像是否包含驗收相依模組，並參考[暖機或驗收失敗後清理](../guide/operations.md#failed-release-cleanup)。 |
 | `release_operation_deadline` | Release 的剩餘期限不足以啟動新 slot，或查核未能在操作期限內完成。兩邊 catalog 的 OpenSearch 查核共用此期限。啟動途中超時時，依部分啟動的復原流程處理。 |
 | `release_verification_failed` | Release 流程中某個元件拒絕了目前狀態，但沒有自己的 release 碼；先看 `cause_code`（例如 GPU ownership、runtime 或驗收碼），保留失敗 slot。 |
 | `release_peer_*` | 在路由中的舊 release 旁邊啟動被拒絕：舊 release、gateway 或其紀錄與啟用時不符（`records_invalid`、`runtime_changed`、`image_changed`、`gateway_changed`），舊 release 的 catalog 無法從它封存的 plan 驗證或與其查詢權限紀錄不符（`catalog_unverified`、`catalog_changed`），兩者在同一個 catalog slot 卻記錄不同的 catalog（`catalog_not_shared`），兩者不共用推論服務（`inference_not_shared`），新版本產生 release 或 gateway 設定的方式與舊版本不同（`profile_incompatible`：新版本無法用自己的規則核對舊版本），或 `active.json` 改變或格式不支援。另一個 release 仍在 `gateway-standby/` 待命時回報 `standby_recorded`，切換紀錄存在時回報 `switch_open`。新版本自己或第三個 client 的問題保留各自的錯誤碼。不修改舊 release 來配合；共用條件不成立時改用停機更新順序。 |

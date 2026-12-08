@@ -530,6 +530,23 @@ $cli switch-gateway
   `release_peer_profile_incompatible`；這次改用停機順序。舊版本沒有
   `switch-gateway` 時，回退也用停機順序。
 
+<a id="failed-release-cleanup"></a>
+
+### 暖機或驗收失敗後清理
+
+`start-release` 在新建且尚未路由的 release 暖機或驗收失敗時，先寫入失敗收據並釋放
+產品鎖，再執行一次 `stop-release` 清理該 slot。成功清理後可直接重跑 `start-release`。
+`stop-release` 持鎖核對原 lease 的 API 容器 ID，保護同名重建的 release。
+清理保留共用模型與正在服務的 release，並回報原本的啟動錯誤。
+清理中按下 Ctrl-C 時，stderr 會多一行 `cleanup: interrupted`，結束碼為 `130`，
+並保留當時已寫入的操作收據。其他啟動錯誤的結束碼為 `1`。
+
+除錯時可用 `$cli start-release --keep-failed-release` 保留該 slot 的資源。
+如果 stderr 的 `cleanup` 欄位回報 `stop_release_refused:<code>`，依該代碼排除原因，
+並依[失敗診斷步驟](#diagnose-operation-failure)核對 slot 與操作收據。確認該 slot 未路由、
+可以停用後，從 clean checkout 執行 `$cli stop-release --release "$release_slot"`。
+若原因為 `teardown_release_identity_changed`，先核對該 slot 目前的 lease 與容器身分。
+
 <a id="end-release-rollback"></a>
 
 ### 結束回退期
@@ -2229,6 +2246,8 @@ python3 scripts/depositarai.py --config "$product_config" recover-runtime
 `start-release` 或 Compose `up`／`start` 不能代替它。硬體故障、GPU 裝置更換與
 state 目錄遺失不在此範圍。步驟與拒絕代碼見
 [重新啟動後恢復 runtime](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PRODUCT_LIFECYCLE.md#重新啟動後恢復-runtime)。
+
+<a id="diagnose-operation-failure"></a>
 
 ## 失敗時先看什麼
 

@@ -1247,6 +1247,31 @@ def _accept_probe(inputs, revision, proof):
         raise ReleaseError("release_acceptance_invalid")
 
 
+def _accept_started_release(store, inputs, revision, proof, *, reused):
+    try:
+        _accept_probe(inputs, revision, proof)
+    except ReleaseError as error:
+        if not reused:
+            # This is the identity written to this slot's started.json.
+            project = inputs.identity["project"]
+            try:
+                routed = bindings.routed_release_projects(store)
+            except (
+                OSError,
+                ValueError,
+                TypeError,
+                AttributeError,
+                RecursionError,
+            ):
+                routed = {project}
+            if project not in routed:
+                error.failed_release_slot = project.removeprefix(
+                    "depositar-ai-"
+                )
+                error.failed_api = inputs.host.lease["api_container_id"]
+        raise
+
+
 def _recheck_after_acceptance(
     config, context, inputs, proof, gpu_runner, deadline
 ):
@@ -1387,7 +1412,9 @@ def _start(
             if reused:
                 _same(completed, result, "release_completed_runtime_changed")
                 _same(store.read("release-candidate.json"), result)
-            _accept_probe(inputs, revision, proof)
+            _accept_started_release(
+                store, inputs, revision, proof, reused=reused
+            )
             snapshot = _recheck_after_acceptance(
                 config, context, inputs, proof, gpu_runner, deadline
             )
