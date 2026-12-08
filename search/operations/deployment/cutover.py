@@ -44,6 +44,8 @@ SWITCH_RECEIPT = "switch-preflight.json"
 MAX_AGE_SECONDS = 30 * 60
 MIN_STATE_BYTES = 128 * 1024**2
 MIN_DOCKER_BYTES = 512 * 1024**2
+MAX_COMPOSE_INPUT_BYTES = 256 * 1024
+COMPOSE_TOO_LARGE = "update_preflight_compose_too_large"
 CHECKS = (
     "site_lock",
     "configuration",
@@ -67,6 +69,7 @@ ERROR_CODES = frozenset(
         "update_preflight_required",
         "update_preflight_stale",
         "update_preflight_public_entry_attached",
+        COMPOSE_TOO_LARGE,
         "update_recovery_catalog_unverified",
         model_volume.CLEANUP_FAILED,
         "inference_gpu_ownership_blocked",
@@ -138,6 +141,8 @@ def _reason(name, error):
         return model_volume.CLEANUP_FAILED
     if type(error) is CutoverError and str(error) in ERROR_CODES:
         return str(error)
+    if name == "networks" and error.args == (COMPOSE_TOO_LARGE,):
+        return COMPOSE_TOO_LARGE
     if name == "gpu_ownership":
         return "inference_gpu_ownership_blocked"
     if isinstance(error, network_pool.NetworkPoolError):
@@ -341,9 +346,14 @@ def _image_checks(config, docker, context, auth, plans, *, reused_fd):
 
 
 def _compose_check(docker, root, plan):
+    """Validate canonical Compose bytes with the plan-specific stdin cap."""
+    payload = private_io.canonical(plan)
+    if len(payload) > MAX_COMPOSE_INPUT_BYTES:
+        raise CutoverError(COMPOSE_TOO_LARGE)
     docker.call(
         [*activation.compose_prefix(root, "-"), "config", "--quiet"],
-        input_bytes=private_io.canonical(plan),
+        input_bytes=payload,
+        max_input_bytes=MAX_COMPOSE_INPUT_BYTES,
     )
 
 

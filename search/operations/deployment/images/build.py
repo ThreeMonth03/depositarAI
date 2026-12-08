@@ -25,6 +25,7 @@ from search.operations.shared import private_io
 from search.operations.shared.bounded_process import (
     MAX_INPUT_BYTES,
     captured_pipes,
+    valid_input,
 )
 
 
@@ -83,13 +84,18 @@ def _record(descriptor, name):
     return value
 
 
-def _run(argv, *, timeout, environment, input_bytes=None):
+def _run(
+    argv,
+    *,
+    timeout,
+    environment,
+    input_bytes=None,
+    max_input_bytes=MAX_INPUT_BYTES,
+):
     """Capture bounded pipes live; isolate and always terminate the child
     group.
     """
-    if input_bytes is not None and (
-        type(input_bytes) is not bytes or len(input_bytes) > MAX_INPUT_BYTES
-    ):
+    if not valid_input(input_bytes, max_input_bytes):
         raise ImageBuildError("image_build_input_invalid")
     process = subprocess.Popen(
         argv,
@@ -107,6 +113,7 @@ def _run(argv, *, timeout, environment, input_bytes=None):
         timeout_error=lambda: ImageBuildError("image_build_command_timeout"),
         output_error=lambda: ImageBuildError("image_build_output_limit"),
         input_bytes=input_bytes,
+        max_input_bytes=max_input_bytes,
     ) as (remaining, stdout, stderr):
         try:
             status = process.wait(timeout=remaining)

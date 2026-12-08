@@ -641,6 +641,10 @@ origin 的封存、執行中的容器及網路須相符。已支援辦公室 mTL
   入口運作，排除問題後重跑。空間門檻為產品狀態 128 MiB、Docker 512 MiB，
   同一個檔案系統須同時容納兩者。
 
+  `preflight-update` 和 `switch-gateway` 以 stdin 逐份驗證 Compose 計畫。
+  單份計畫的序列化內容上限為 256 KiB。超過上限時會在停止服務前回報
+  `update_preflight_compose_too_large`。
+
   從 `build-images` 的 `inference_slot` 確認這次是否要更換推論服務。
 
   ```json
