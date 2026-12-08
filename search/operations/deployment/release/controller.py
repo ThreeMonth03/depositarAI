@@ -62,6 +62,19 @@ CLIENT_ARGUMENTS = (
 class ReleaseError(ValueError):
     """Fixed operator errors without raw commands, inspect rows or secrets."""
 
+    failed_warmup: _FailedWarmup | None = None
+
+
+@dataclass(frozen=True)
+class _FailedWarmup:
+    slot: str
+    device: int
+    inode: int
+    records: dict
+    container_ids: frozenset
+    networks: dict
+    deadline: float
+
 
 def _same(actual, expected, code="release_authority_changed"):
     if private_io.canonical(actual) != private_io.canonical(expected):
@@ -607,6 +620,7 @@ def start_private_release(
     docker_runner=None,
     catalog_runner=None,
     gpu_runner=None,
+    deadline=None,
 ):
     """
     Start exactly three CPU services or freshly verify completed private reuse.
@@ -622,6 +636,7 @@ def start_private_release(
         docker_runner=docker_runner,
         catalog_runner=catalog_runner,
         gpu_runner=gpu_runner,
+        deadline=deadline,
     )
 
 
@@ -672,6 +687,7 @@ def _run(
     docker_runner,
     catalog_runner,
     gpu_runner,
+    **options,
 ):
     try:
         if (
@@ -696,6 +712,7 @@ def _run(
                 source_runner,
                 docker_runner,
                 gpu_runner,
+                **options,
             )
     except (ReleaseError, network_pool.NetworkPoolError):
         raise
@@ -1219,7 +1236,7 @@ def _start_services(
     )
 
 
-def _accept_probe(inputs, revision, proof):
+def _accept_probe(inputs, revision, proof, *, deadline=None, fresh_fd=None):
     identity = inputs.identity
     try:
         probe = release_probe.verify_private_release(
@@ -1228,6 +1245,7 @@ def _accept_probe(inputs, revision, proof):
             revision=revision,
             bundle_id=identity["bundle_id"],
             manifest_sha256=identity["manifest_sha256"],
+            warmup_deadline=deadline,
         )
     except release_probe.ReleaseProbeError:
         raise ReleaseError("release_acceptance_probe_failed") from None
@@ -1238,13 +1256,44 @@ def _accept_probe(inputs, revision, proof):
         "session_reset_verified",
     ):
         if probe.get(field) is not True:
-            raise ReleaseError("release_acceptance_blocked")
+            error = ReleaseError("release_acceptance_blocked")
+            if (
+                fresh_fd is not None
+                and field == "model_warmup_verified"
+                and (probe.get("warmup") or {}).get("code") == "warmup_failed"
+            ):
+                error.failed_warmup = _failed_warmup(
+                    inputs, proof, fresh_fd, deadline
+                )
+            raise error
     if (
         probe.get("status") != "ready"
         or probe.get("search_quality_verified") is not False
         or probe.get("gateway_verified") is not False
     ):
         raise ReleaseError("release_acceptance_invalid")
+
+
+def _failed_warmup(inputs, proof, slot_fd, deadline):
+    host = inputs.host
+    info = os.fstat(slot_fd)
+    return _FailedWarmup(
+        slot=host.compose["name"].removeprefix("depositar-ai-"),
+        device=info.st_dev,
+        inode=info.st_ino,
+        records={
+            "started.json": inputs.identity,
+            "compose.json": host.compose,
+            "lease.json": host.lease,
+        },
+        container_ids=frozenset(proof["container_ids"].values()),
+        networks={
+            value["name"]: proof["network_ids"][value["name"]]
+            for value in host.compose["networks"].values()
+            if value.get("external") is not True
+        },
+        deadline=deadline,
+    )
 
 
 def _recheck_after_acceptance(
@@ -1307,8 +1356,11 @@ def _start(
     source_runner,
     docker_runner,
     gpu_runner,
+    *,
+    deadline,
 ):
-    deadline = time.monotonic() + runtime_docker.TOTAL_SECONDS
+    limit = time.monotonic() + runtime_docker.TOTAL_SECONDS
+    deadline = limit if deadline is None else min(limit, deadline)
     # All acquired model/ancestry/client handles must exit before publication.
     with ExitStack() as peer_locks, ExitStack() as stack:
         inputs = _runtime_inputs(
@@ -1387,7 +1439,16 @@ def _start(
             if reused:
                 _same(completed, result, "release_completed_runtime_changed")
                 _same(store.read("release-candidate.json"), result)
-            _accept_probe(inputs, revision, proof)
+            warmup_deadline = min(
+                deadline, time.monotonic() + release_probe.WARMUP_SECONDS
+            )
+            _accept_probe(
+                inputs,
+                revision,
+                proof,
+                deadline=warmup_deadline,
+                fresh_fd=None if reused else slot_fd,
+            )
             snapshot = _recheck_after_acceptance(
                 config, context, inputs, proof, gpu_runner, deadline
             )

@@ -500,6 +500,17 @@ catalog／vectors／query authority。它啟動 web BFF、conversation API、CPU
 核對 immutable images、resource／mount／network identities，再封存 API client lease。
 此階段不發布 host ports；未知 peer 不能因名字看似正確就被接受或從 inventory 過濾。
 
+新建私有 release 的模型暖機失敗時，`start-release` 回報
+`release_acceptance_blocked`。若退役編號、位元組額度和本次未路由 slot 的
+身分檢查均通過，命令會在暖機剩餘期限內執行既有的 `stop-release`，
+移除本次的 CPU 容器和網站網路，再封存 slot 與 lease。暖機紀錄無法證明模型
+由本次載入且沒有其他 client 使用，因此模型會保留。
+
+清理完成後可直接重跑 `start-release`。清理若遭拒絕或中途停止，請依
+`stop-release` 的既有收據與退役狀態處理；可恢復的情況沿用
+`stop-release` 或 `recover-runtime`。遇到未封存的退役目錄或卡住的
+操作收據時，保留現場以供診斷。
+
 gateway 正在路由另一個 release 時，新 release 在它旁邊啟動。舊 release 從自己的封存
 紀錄載入：`active.json`、release slot、gateway 準備紀錄與啟用完成紀錄須彼此對上，
 並以舊版本自己的建置紀錄核對其映像；不讀舊版本的 checkout。每次 runtime 快照同時

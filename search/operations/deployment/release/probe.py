@@ -853,6 +853,7 @@ def verify_private_release(
     manifest_sha256,
     search=True,
     clock=time.monotonic,
+    warmup_deadline=None,
 ):
     """
     Return closed readiness and optional warmup/two-turn acceptance evidence.
@@ -894,6 +895,8 @@ def verify_private_release(
 
     def run(phase, service, script, timeout):
         nonlocal previous
+        if timeout <= 0:
+            raise ReleaseProbeError("release_probe_deadline_exceeded")
         try:
             with phase_timer.phase(phase):
                 raw = docker.call(
@@ -925,12 +928,17 @@ def verify_private_release(
 
     warmup, api = None, None
     if search:
+        timeout = (
+            WARMUP_SECONDS
+            if warmup_deadline is None
+            else min(WARMUP_SECONDS, warmup_deadline - started)
+        )
         warmup = _warmup(
             run(
                 "release_warmup",
                 "conversation-api",
                 _WARMUP_SCRIPT,
-                WARMUP_SECONDS,
+                timeout,
             ),
             revision,
             bundle_id,

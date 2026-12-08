@@ -5,6 +5,7 @@ output.
 from pathlib import Path
 import re
 import subprocess
+import time
 
 
 MAX_OUTPUT_BYTES = 64 * 1024
@@ -40,9 +41,12 @@ def _runner(argv, *, timeout):
     )
 
 
-def _output(runner, argv):
+def _output(runner, argv, deadline):
+    timeout = 15 if deadline is None else min(15, deadline - time.monotonic())
+    if timeout <= 0:
+        raise ValueError("product_source_unavailable")
     try:
-        result = runner(argv, timeout=15)
+        result = runner(argv, timeout=timeout)
     except (OSError, subprocess.SubprocessError) as error:
         raise ValueError("product_source_unavailable") from error
     if (
@@ -54,7 +58,9 @@ def _output(runner, argv):
     return result.stdout.strip()
 
 
-def require_clean_revision(repo_root: Path, runner=None) -> str:
+def require_clean_revision(
+    repo_root: Path, runner=None, *, deadline=None
+) -> str:
     """Return one exact clean Git revision; no mutation, shell, or raw errors.
 
     runner(argv, *, timeout) returns CompletedProcess, matching doctor
@@ -64,7 +70,7 @@ def require_clean_revision(repo_root: Path, runner=None) -> str:
     """
     runner = _runner if runner is None else runner
     prefix = ["git", "-C", str(Path(repo_root))]
-    revision = _output(runner, prefix + ["rev-parse", "HEAD"])
+    revision = _output(runner, prefix + ["rev-parse", "HEAD"], deadline)
     if re.fullmatch(r"[0-9a-f]{40}", revision) is None:
         raise ValueError("product_source_revision_invalid")
     if _output(
@@ -77,6 +83,7 @@ def require_clean_revision(repo_root: Path, runner=None) -> str:
             "--",
             *SOURCE_PATHS,
         ],
+        deadline,
     ):
         raise ValueError("product_source_dirty")
     return revision

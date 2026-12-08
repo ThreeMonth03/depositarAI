@@ -4,6 +4,7 @@ from contextlib import contextmanager
 import os
 import re
 import stat
+import time
 
 
 MIB = 1024**2
@@ -57,7 +58,9 @@ def challenge_bytes(path):
         return 0
 
 
-def _entry_bytes(parent, name, *, allocated):
+def _entry_bytes(parent, name, *, allocated, deadline):
+    if deadline is not None and time.monotonic() >= deadline:
+        raise TimeoutError("persistent_usage_deadline")
     try:
         info = os.stat(name, dir_fd=parent, follow_symlinks=False)
         if stat.S_ISDIR(info.st_mode):
@@ -67,7 +70,9 @@ def _entry_bytes(parent, name, *, allocated):
                 dir_fd=parent,
             )
             try:
-                return directory_bytes(fd, allocated=allocated)
+                return directory_bytes(
+                    fd, allocated=allocated, deadline=deadline
+                )
             finally:
                 os.close(fd)
     except FileNotFoundError:
@@ -78,14 +83,15 @@ def _entry_bytes(parent, name, *, allocated):
     return 0
 
 
-def directory_bytes(fd, names=None, *, allocated=False):
+def directory_bytes(fd, names=None, *, allocated=False, deadline=None):
     """Measure selected entries without following symlinks or reading files."""
     own = 0
     if names is None:
         own = os.fstat(fd).st_blocks * 512 if allocated else 0
         names = os.listdir(fd)
     return own + sum(
-        _entry_bytes(fd, name, allocated=allocated) for name in names
+        _entry_bytes(fd, name, allocated=allocated, deadline=deadline)
+        for name in names
     )
 
 

@@ -114,18 +114,24 @@ def _guard(function):
 class _Docker:
     """A bounded Docker client in a private, empty configuration directory."""
 
-    def __init__(self, runner):
+    def __init__(self, runner, *, deadline=None):
         self.runner = runner
+        self.deadline = deadline
 
     def __enter__(self):
         self._directory = tempfile.TemporaryDirectory(
             prefix="depositar-teardown-"
         )
         client = Path(self._directory.name)
+        deadline = self.deadline
         return runtime_docker.Docker(
             client,
             self.runner,
-            deadline=time.monotonic() + DOCKER_SECONDS,
+            deadline=(
+                time.monotonic() + DOCKER_SECONDS
+                if deadline is None
+                else deadline
+            ),
             max_commands=64,
         )
 
@@ -198,7 +204,13 @@ def removal_inventory(
 
 
 def _remove_project(
-    docker, project, *, networks, max_containers, in_use_code="network_shared"
+    docker,
+    project,
+    *,
+    networks,
+    max_containers,
+    in_use_code="network_shared",
+    before_remove=None,
 ):
     """Remove one project's containers, then its now-empty networks."""
     ids, owned = removal_inventory(
@@ -208,6 +220,8 @@ def _remove_project(
         max_containers=max_containers,
         in_use_code=in_use_code,
     )
+    if before_remove is not None:
+        before_remove(ids, owned)
     for identifier in ids:
         if project == composition.GATEWAY_PROJECT:
             _try_gateway_drain(docker, identifier)
@@ -246,7 +260,7 @@ def _retired_entries(parent, *, reserve):
     return latest + 1, names
 
 
-def verify_retired(store, *, reserve):
+def verify_retired(store, *, reserve, deadline=None):
     """Prove retirement capacity and completed entries without writing."""
     try:
         parent = private_io.open_child_directory(store.fd, RETIRED)
@@ -261,6 +275,7 @@ def verify_retired(store, *, reserve):
         )
         _, names = _retired_entries(parent, reserve=reserve)
         for name in names:
+            _check_deadline(deadline)
             _verify_retirement(parent, name)
         private_io.verify_directory(parent, store.root / RETIRED)
     finally:
@@ -293,13 +308,19 @@ def _open_retired(store):
     return parent, index
 
 
-def _retire(store, kind, moves, record):
+def _check_deadline(deadline):
+    if deadline is not None and time.monotonic() >= deadline:
+        raise TeardownError("teardown_failed")
+
+
+def _retire(store, kind, moves, record, *, deadline=None):
     """Move state entries under ``retired/NNNN-kind`` and seal the record.
 
     :param moves: ``(source_fd, name)`` pairs to move; directories keep
         their contents.
     """
-    require_retirement_capacity(store, moves)
+    require_retirement_capacity(store, moves, deadline=deadline)
+    _check_deadline(deadline)
     parent, index = _open_retired(store)
     name = f"{index:04d}-{kind}"
     try:
@@ -314,13 +335,15 @@ def _retire(store, kind, moves, record):
     return RETIRED + "/" + name
 
 
-def require_retirement_capacity(store, moves, *, pending=0):
+def require_retirement_capacity(store, moves, *, pending=0, deadline=None):
     """Reserve space before changing a service that will retire state."""
     used = persistent_usage.directory_bytes(
-        store.fd, (RETIRED,), allocated=True
+        store.fd, (RETIRED,), allocated=True, deadline=deadline
     )
     incoming = sum(
-        persistent_usage.directory_bytes(fd, (name,), allocated=True)
+        persistent_usage.directory_bytes(
+            fd, (name,), allocated=True, deadline=deadline
+        )
         for fd, name in moves
     )
     reserve = persistent_usage.publication_bytes(store.fd, MAX_BYTES, pending)
@@ -433,9 +456,79 @@ def _routed_release_projects(store):
     return projects
 
 
+def _verify_failed_warmup(store, parent, target, ids, owned):
+    """Prove the failed start still owns the unrouted slot and inventory."""
+    store.verify_lock()
+    path = store.root / "releases"
+    private_io.verify_directory(parent, path)
+    project = _PREFIX + target.slot
+    standby = bindings.standby_release(store)
+    _require(
+        bindings.JOURNAL not in os.listdir(store.fd)
+        and project not in _routed_release_projects(store)
+        and _project_name(_read_optional(store, "release-candidate.json"))
+        != project
+        and (standby is None or standby["release_project"] != project),
+        "release_routed",
+    )
+    slot_fd = private_io.open_child_directory(parent, target.slot)
+    try:
+        info = os.fstat(slot_fd)
+        _require(
+            (info.st_dev, info.st_ino) == (target.device, target.inode)
+            and set(os.listdir(slot_fd)) == set(target.records)
+            and all(
+                private_io.canonical(image_build._record(slot_fd, name))
+                == private_io.canonical(value)
+                for name, value in target.records.items()
+            ),
+            "inventory_changed",
+        )
+        private_io.verify_directory(slot_fd, path / target.slot)
+    finally:
+        os.close(slot_fd)
+    _require(
+        set(ids) == target.container_ids and dict(owned) == target.networks,
+        "inventory_changed",
+    )
+
+
+def _remove_release_runtime(
+    store, parent, project, owned, runner, failed_warmup, deadline
+):
+    before_remove = None
+    if failed_warmup is not None:
+        verify_retired(store, reserve=1, deadline=deadline)
+
+        def before_remove(ids, networks):
+            _verify_failed_warmup(store, parent, failed_warmup, ids, networks)
+
+    _check_deadline(deadline)
+    client = (
+        _Docker(runner)
+        if deadline is None
+        else _Docker(runner, deadline=deadline)
+    )
+    with client as docker:
+        return _remove_project(
+            docker,
+            project,
+            networks=owned,
+            max_containers=3,
+            before_remove=before_remove,
+        )
+
+
 @_guard
 def stop_release(
-    config, store, slot, *, docker_runner=None, end_rollback=False
+    config,
+    store,
+    slot,
+    *,
+    docker_runner=None,
+    end_rollback=False,
+    failed_warmup=None,
+    deadline=None,
 ):
     """Stop one release that neither the gateway nor the pointer routes.
 
@@ -447,6 +540,7 @@ def stop_release(
         type(slot) is str and release.SLOT.fullmatch(slot) is not None,
         "release_unknown",
     )
+    _check_deadline(deadline)
     names = set(os.listdir(store.fd))
     _require(bindings.JOURNAL not in names, "switch_open")
     _require("releases" in names, "release_unknown")
@@ -481,12 +575,19 @@ def stop_release(
         if owns_standby:
             # The binding prepared for this release can never be routed now.
             moves.append((store.fd, bindings.STANDBY))
-        require_retirement_capacity(store, moves)
-        with _Docker(docker_runner) as docker:
-            removed = _remove_project(
-                docker, project, networks=owned, max_containers=3
-            )
-        retired = _retire(store, "release", moves, {"removed": removed})
+        require_retirement_capacity(store, moves, deadline=deadline)
+        removed = _remove_release_runtime(
+            store,
+            parent,
+            project,
+            owned,
+            docker_runner,
+            failed_warmup,
+            deadline,
+        )
+        retired = _retire(
+            store, "release", moves, {"removed": removed}, deadline=deadline
+        )
     finally:
         os.close(parent)
     return {

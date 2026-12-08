@@ -5,6 +5,7 @@ service.
 from __future__ import annotations
 
 from contextlib import ExitStack, contextmanager, nullcontext
+import logging
 import os
 from pathlib import Path
 import re
@@ -34,6 +35,7 @@ from search.operations.state import (
 from search.operations.lifecycle_errors import ProductLifecycleError
 
 ROOT = Path(__file__).resolve().parents[2]
+_LOG = logging.getLogger(__name__)
 
 
 UP_PRIVATE_ERROR_CODES = frozenset(
@@ -86,12 +88,12 @@ def _runtime_state(config, *, inspect_models=True, cutover_step=None):
             yield store
 
 
-def revision(repo_root=ROOT):
-    return require_clean_revision(repo_root)
+def revision(repo_root=ROOT, *, deadline=None):
+    return require_clean_revision(repo_root, deadline=deadline)
 
 
-def _require_revision(source_revision, repo_root):
-    if revision(repo_root) != source_revision:
+def _require_revision(source_revision, repo_root, **options):
+    if revision(repo_root, **options) != source_revision:
         raise ProductLifecycleError("product_invocation_source_changed")
 
 
@@ -529,12 +531,17 @@ def _start_release_locked(
     docker_runner=None,
     catalog_runner=None,
     gpu_runner=None,
+    deadline=None,
 ):
     from search.operations.deployment.release.controller import (
         start_private_release,
     )
 
+    deadline_options = {} if deadline is None else {"deadline": deadline}
     with (
+        _stop_failed_warmup(
+            config, store, source_revision, repo_root, docker_runner
+        ),
         _track_source_step(store, "start-release", source_revision, repo_root),
         operation(store, "start-release", source_revision) as outcome,
         phase_timer.recording() as timings,
@@ -565,11 +572,44 @@ def _start_release_locked(
             docker_runner=docker_runner,
             catalog_runner=catalog_runner,
             gpu_runner=gpu_runner,
+            **deadline_options,
         )
         _require_revision(source_revision, repo_root)
         outcome.update(_outcome(candidate))
         _inactive_step(report, "private_release_running")
         return _with_evidence(report, compatibility, timings)
+
+
+@contextmanager
+def _stop_failed_warmup(config, store, source_revision, repo_root, runner):
+    from search.operations.deployment import cutover, teardown
+    from search.operations.deployment.release.controller import ReleaseError
+
+    try:
+        yield
+    except ReleaseError as error:
+        target = error.failed_warmup
+        if target is not None:
+            # The failed start receipt is closed before the stop begins.
+            # Warmup evidence cannot prove exclusive ownership of model loads.
+            try:
+                _stop_locked(
+                    config,
+                    store,
+                    source_revision,
+                    "stop-release",
+                    "stop_release",
+                    repo_root,
+                    slot=target.slot,
+                    docker_runner=runner,
+                    failed_warmup=target,
+                    deadline=target.deadline,
+                )
+            except teardown.TeardownError as cleanup:
+                _LOG.warning("Warmup cleanup stopped (%s)", cleanup)
+            except cutover.CHECK_ERRORS:
+                _LOG.warning("Warmup cleanup stopped (teardown_failed)")
+        raise
 
 
 def prepare_gateway(
@@ -1992,7 +2032,12 @@ def _stop_locked(
         if for_update:
             store._activation_changed = report["active_changed"]
         outcome["active_changed"] = report["active_changed"]
-        _require_revision(source_revision, repo_root)
+        revision_options = (
+            {"deadline": options["deadline"]}
+            if ("deadline" in options)
+            else {}
+        )
+        _require_revision(source_revision, repo_root, **revision_options)
         return report
 
 
@@ -2643,6 +2688,8 @@ def _refresh_steps(config, store, source_revision, targets, options):
     one and the gateway switches; the replaced release then stops and its
     rollback window ends. Manual maintenance can opt into the outage order.
     """
+    from search.operations import refresh
+
     runtime = _refresh_runtime(options)
 
     def stop(name, **fields):
@@ -2668,7 +2715,11 @@ def _refresh_steps(config, store, source_revision, targets, options):
             ),
         )
 
-    start = step("start-release", _start_release_locked)
+    start = step(
+        "start-release",
+        _start_release_locked,
+        deadline=refresh.transport_deadline(options["deadline"]),
+    )
     prepare = step("prepare-gateway", _prepare_gateway_locked)
     probe = {"http_probe": options["http_probe"]}
     if targets["inference"] is None:

@@ -7,24 +7,37 @@ and interrupted-state publication without Docker or reading actual credentials.
 
 from __future__ import annotations
 
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager, nullcontext, redirect_stdout
 from dataclasses import replace
 import copy
+import errno
+import io
 import json
 import os
 from pathlib import Path
+import shutil
+import signal
+import sys
 from types import SimpleNamespace
 import tempfile
 import unittest
 from unittest import mock
 
+from search.operations import lifecycle
+from search.operations.deployment import teardown
 from search.operations.deployment.release import controller as release
-from search.operations.shared import private_io
-from search.operations.state import locked_state
+from search.operations.deployment.restart import controller as restart
+from search.operations.shared import (
+    persistent_usage,
+    private_io,
+    runtime_probe,
+)
+from search.operations.state import locked_state, operation_receipts
 from tests.unit.deployment.network_fixtures import NetworkCommands
 from tests.unit.deployment.test_composition import product
 from tests.unit.deployment.release.test_runtime import evidence
 from tests.unit.deployment.test_session_store import IDENTITY, snapshot
+from tests.unit.deployment.test_teardown import FakeDocker, PREFIX
 
 
 class Docker:
@@ -33,6 +46,7 @@ class Docker:
         self.calls = []
         self.started = False
         self.fail_up = False
+        self.on_up = lambda: None
         self.pool = NetworkCommands()
         self.ostype = "linux"
 
@@ -63,6 +77,7 @@ class Docker:
             self.started = True
             if self.fail_up:
                 raise ValueError("PRIVATE_SENTINEL compose failed")
+            self.on_up()
         return b""
 
     def inspect(self, identifier):
@@ -151,6 +166,11 @@ class PrivateReleaseTests(unittest.TestCase):
         self.on_observe = None
         self.source_changed = False
         self.existing = False
+        self.read_inventory = release.runtime_docker.project_inventory
+        self.runtime_docker = release.runtime_docker.Docker
+        self.verify_private_release = (
+            release.release_probe.verify_private_release
+        )
         self.acceptance = {
             "status": "ready",
             "model_warmup_verified": True,
@@ -317,6 +337,8 @@ class PrivateReleaseTests(unittest.TestCase):
             raise ValueError("PRIVATE_SENTINEL source changed")
 
     def inventory(self, docker, project):
+        if docker is not self.docker:
+            return self.read_inventory(docker, project)
         if self.existing:
             return {"f" * 64}, set()
         return set(), set()
@@ -338,6 +360,675 @@ class PrivateReleaseTests(unittest.TestCase):
                 self.plan,
                 repo_root=self.root,
             )
+
+    def simulate_warmup_failure(
+        self, failed_role, *, clock=None, consume=None
+    ):
+        """Run the warmup script and validate its host receipt with fake IO."""
+        probe = release.release_probe
+        roles = set()
+
+        def warm(row, role, *args):
+            roles.add(role)
+            if role == failed_role:
+                raise ValueError("injected warmup failure")
+            context = (
+                probe.SCOPE_NUM_CTX
+                if role == "scope"
+                else probe.PLANNER_OPTIONS["num_ctx"]
+            )
+            row.update(
+                status="ready",
+                code="ready",
+                processor="GPU",
+                resident_before=False,
+                num_ctx=context,
+                size_bytes=1024,
+                vram_bytes=1024,
+                load_ms=1,
+                prompt_ms=1,
+                decode_ms=1,
+                prompt_eval_count=1,
+                eval_count=1,
+            )
+
+        def command(arguments, *, timeout):
+            self.assertGreater(timeout, 0)
+            self.assertLessEqual(timeout, probe.WARMUP_SECONDS)
+            self.assertEqual(probe._WARMUP_SCRIPT, arguments[5])
+            output = io.StringIO()
+            with (
+                redirect_stdout(output),
+                mock.patch.object(sys, "argv", ["-c", *arguments[6:]]),
+            ):
+                exec(probe._WARMUP_SCRIPT, {})
+            if consume is not None:
+                consume(timeout)
+            return output.getvalue().encode()
+
+        def acceptance(_docker, ids, **identity):
+            if clock is not None:
+                identity["clock"] = clock
+            return self.verify_private_release(
+                SimpleNamespace(call=command), ids, **identity
+            )
+
+        self.enterContext(mock.patch.object(runtime_probe, "_warm_role", warm))
+        self.probe.side_effect = acceptance
+        return roles
+
+    def warmup_cleanup_fixture(self):
+        pointer = self.route()
+        incumbent = pointer["release_project"]
+        engine = FakeDocker()
+        website = self.project + "_website"
+        incumbent_network = incumbent + "_website"
+        engine.network(incumbent_network, incumbent)
+        engine.run(incumbent, {incumbent_network}, 3)
+        engine.run(pointer["project"], {incumbent_network}, 1)
+        lease = self.values["lease"]
+        incumbent_runtime = copy.deepcopy((engine.containers, engine.networks))
+
+        def launch():
+            engine.network(website, self.project)
+            engine.networks[website]["Id"] = self.proof["network_ids"][website]
+            for identifier in self.proof["container_ids"].values():
+                engine.containers[identifier] = {
+                    "project": self.project,
+                    "networks": {website},
+                    "status": "running",
+                }
+
+        def daemon(argv, **options):
+            arguments = argv[PREFIX:]
+            result = engine(argv, **options)
+            if arguments[:2] == ["network", "rm"]:
+                pool = self.docker.pool
+                identifier = next(
+                    key
+                    for key, row in pool.rows.items()
+                    if row["name"] == website
+                )
+                pool.call(["network", "rm", identifier])
+            self.docker.started = any(
+                row["project"] == self.project
+                for row in engine.containers.values()
+            )
+            return result
+
+        def docker(client, runner, **options):
+            if client.name.startswith("depositar-teardown-"):
+                return self.runtime_docker(client, daemon, **options)
+            return self.docker
+
+        release.runtime_docker.Docker.side_effect = docker
+        self.docker.on_up = launch
+        peer = SimpleNamespace(
+            catalog=None, compose=self.compose, release_proof=self.proof
+        )
+        for owner, name, value in (
+            (lifecycle, "revision", self.revision),
+            (
+                lifecycle,
+                "_candidate",
+                {**lease, "source_revision": self.revision},
+            ),
+            (lifecycle, "_index_plan", self.plan),
+            (release.release_peer, "load", peer),
+        ):
+            self.enterContext(
+                mock.patch.object(owner, name, return_value=value)
+            )
+        return pointer, engine, incumbent_runtime
+
+    def start_release(self):
+        return lifecycle.start_release(self.config, repo_root=self.root)
+
+    def assert_warmup_cleanup_and_retry(self, role):
+        pointer, daemon, incumbent = self.warmup_cleanup_fixture()
+        roles = self.simulate_warmup_failure(role)
+        lease = self.values["lease"]
+        with self.assertRaisesRegex(
+            release.ReleaseError, "acceptance_blocked"
+        ):
+            self.start_release()
+        self.assertEqual(roles, {"scope", "planner"})
+        self.assertFalse(self.slot().exists())
+        self.assertEqual((daemon.containers, daemon.networks), incumbent)
+        with locked_state(self.config) as store:
+            self.assertEqual(pointer, store.read("active.json"))
+            teardown.verify_retired(store, reserve=1)
+        retired = self.config.state_root / "retired" / "0001-release"
+        self.assertEqual(
+            lease,
+            json.loads(
+                (retired / self.slot().name / "lease.json").read_bytes()
+            ),
+        )
+        self.assertEqual(
+            {"schema_version", "kind", "removed"},
+            json.loads((retired / "retired.json").read_bytes()).keys(),
+        )
+        self.assertTrue(all(argv[0] != "exec" for argv in daemon.calls))
+        self.probe.side_effect = lambda *args, **kwargs: dict(self.acceptance)
+        self.assertEqual(
+            "private_release_running", self.start_release()["status"]
+        )
+
+    def test_scope_warmup_failure_retires_only_the_new_release(self):
+        self.assert_warmup_cleanup_and_retry("scope")
+
+    def test_planner_warmup_failure_retires_only_the_new_release(self):
+        self.assert_warmup_cleanup_and_retry("planner")
+
+    def test_warmup_failure_never_retires_a_completed_release(self):
+        _, daemon, _ = self.warmup_cleanup_fixture()
+        self.start_release()
+        before = copy.deepcopy((daemon.containers, daemon.networks))
+        self.simulate_warmup_failure("scope")
+        with self.assertRaisesRegex(
+            release.ReleaseError, "acceptance_blocked"
+        ):
+            self.start_release()
+        self.assertEqual(before, (daemon.containers, daemon.networks))
+        self.assertTrue((self.slot() / "complete.json").is_file())
+        self.assertFalse((self.config.state_root / "retired").exists())
+
+    def assert_cleanup_refused(self, reason):
+        pointer, daemon, _ = self.warmup_cleanup_fixture()
+        self.simulate_warmup_failure("scope")
+        original = self.probe.side_effect
+
+        def warmup(*args, **kwargs):
+            before["runtime"] = copy.deepcopy(
+                (daemon.containers, daemon.networks)
+            )
+            before["files"] = {
+                key: value
+                for key, value in self.receipts().items()
+                if not key.startswith("op-")
+            }
+            return original(*args, **kwargs)
+
+        before = {}
+        self.probe.side_effect = warmup
+        with self.assertLogs(lifecycle.__name__, "WARNING") as logs:
+            with self.assertRaisesRegex(
+                release.ReleaseError, "acceptance_blocked"
+            ):
+                self.start_release()
+        self.assertIn(reason, "\n".join(logs.output))
+        self.assertEqual(
+            before["runtime"], (daemon.containers, daemon.networks)
+        )
+        self.assertEqual(
+            before["files"],
+            {
+                key: value
+                for key, value in self.receipts().items()
+                if not key.startswith("op-")
+            },
+        )
+        self.assertEqual([], daemon.removals())
+        with locked_state(self.config) as store:
+            self.assertEqual(pointer, store.read("active.json"))
+        with self.assertRaisesRegex(release.ReleaseError, "partial_state"):
+            self.start_release()
+
+    def test_warmup_failure_preserves_resources_when_retirement_indexes_end(
+        self,
+    ):
+        entry = self.config.state_root / "retired" / "9999-release"
+        entry.parent.mkdir(mode=0o700)
+        entry.mkdir(mode=0o700)
+        seal = entry / "retired.json"
+        seal.write_bytes(
+            private_io.canonical({"schema_version": 1, "kind": "release"})
+        )
+        seal.chmod(0o600)
+        self.assert_cleanup_refused("teardown_retired_state_invalid")
+
+    def test_warmup_failure_preserves_resources_when_retirement_quota_ends(
+        self,
+    ):
+        with mock.patch.object(persistent_usage, "RETIRED_BYTES", 0):
+            self.assert_cleanup_refused("teardown_retired_capacity")
+
+    def test_warmup_cleanup_checks_route_lease_and_slot_before_removing(self):
+        for change in ("route", "lease", "slot", "start-revision"):
+            with self.subTest(change=change):
+                self.assert_changed_target_refused(change)
+
+    def assert_changed_target_refused(self, change):
+        self.config = replace(self.config, state_root=self.root / change)
+        self.docker.started = False
+        self.docker.pool.rows.clear()
+        with locked_state(self.config, create=True):
+            pass
+        _, engine, _ = self.warmup_cleanup_fixture()
+        self.simulate_warmup_failure("scope")
+        run = FakeDocker.__call__
+
+        def change_before_removal(argv, **options):
+            result = run(engine, argv, **options)
+            if argv[PREFIX] == "ps" and "network=" in argv[-1]:
+                self.replace_target(change)
+            return result
+
+        with (
+            mock.patch.object(
+                FakeDocker, "__call__", side_effect=change_before_removal
+            ),
+            self.assertLogs(lifecycle.__name__, "WARNING"),
+            self.assertRaisesRegex(release.ReleaseError, "acceptance_blocked"),
+        ):
+            self.start_release()
+        self.assertEqual([], engine.removals())
+        self.assertTrue(self.slot().exists())
+
+    def replace_target(self, change):
+        if change == "route":
+            path = self.config.state_root / "active.json"
+            pointer = json.loads(path.read_bytes())
+            pointer["release_project"] = self.project
+            path.write_bytes(private_io.canonical(pointer))
+        elif change == "lease":
+            (self.slot() / "lease.json").write_text('{"fixture":"replaced"}\n')
+        elif change == "start-revision":
+            path = self.slot() / "started.json"
+            started = json.loads(path.read_bytes())
+            started["revision"] = "f" * 40
+            path.write_bytes(private_io.canonical(started))
+        else:
+            prior = self.slot().with_name("displaced")
+            self.slot().rename(prior)
+            shutil.copytree(prior, self.slot())
+
+    def assert_shared_deadline(self, *, refresh_remaining=None):
+        _, engine, _ = self.warmup_cleanup_fixture()
+        now, timeouts = [100.0], []
+        clock = SimpleNamespace(monotonic=lambda: now[0])
+        budget = refresh_remaining or release.release_probe.WARMUP_SECONDS
+        run = FakeDocker.__call__
+
+        def consume(timeout):
+            self.assertEqual(timeout, budget)
+            assert_locked()
+            now[0] += timeout - 4
+
+        def docker_call(argv, *, timeout, **options):
+            assert_locked()
+            timeouts.append(timeout)
+            result = run(engine, argv, timeout=timeout, **options)
+            now[0] += timeout
+            return result
+
+        def assert_locked():
+            with self.assertRaisesRegex(ValueError, "product_operation_busy"):
+                with locked_state(self.config):
+                    self.fail("product lock became available")
+
+        self.simulate_warmup_failure(
+            "scope", clock=clock.monotonic, consume=consume
+        )
+        with (
+            mock.patch.object(release, "time", clock),
+            mock.patch.object(teardown, "time", clock),
+            mock.patch.object(persistent_usage, "time", clock),
+            mock.patch.object(release.runtime_docker, "time", clock),
+            mock.patch.object(FakeDocker, "__call__", side_effect=docker_call),
+            self.assertLogs(lifecycle.__name__, "WARNING"),
+            self.assertRaisesRegex(release.ReleaseError, "acceptance_blocked"),
+        ):
+            if refresh_remaining is None:
+                self.start_release()
+            else:
+                self.refresh_release(100 + refresh_remaining)
+        self.assertEqual([4], timeouts)
+        self.assertEqual(100 + budget, now[0])
+        self.assertEqual([], engine.removals())
+        self.assertTrue((self.slot() / "lease.json").is_file())
+        self.assertFalse((self.config.state_root / "retired").exists())
+        with locked_state(self.config):
+            pass
+
+    def refresh_release(self, deadline):
+        options = dict.fromkeys(
+            (
+                "source_runner",
+                "docker_runner",
+                "runner",
+                "gpu_runner",
+                "http_probe",
+            )
+        )
+        options.update(repo_root=self.root, deadline=int(deadline * 10**9))
+        with locked_state(self.config) as store:
+            steps = lifecycle._refresh_steps(
+                self.config,
+                store,
+                self.revision,
+                {
+                    "inference": None,
+                    "release_slot": "old",
+                    "catalog_slot": "old",
+                },
+                options,
+            )
+            name, action = steps[0]
+            self.assertEqual("start-release", name)
+            action()
+
+    def test_docker_cleanup_has_only_the_remaining_warmup_budget(self):
+        self.assert_shared_deadline()
+
+    def test_refresh_deadline_caps_warmup_and_cleanup(self):
+        self.assert_shared_deadline(refresh_remaining=45)
+
+    def stop_release(self):
+        return lifecycle.stop_release(
+            self.config, slot=self.slot().name, repo_root=self.root
+        )
+
+    def retirement_entry(self):
+        return self.config.state_root / "retired" / "0001-release"
+
+    def stop_snapshot(self, engine):
+        root = self.config.state_root
+        with locked_state(self.config) as store:
+            receipts = sorted(
+                operation_receipts(store), key=lambda value: value["operation"]
+            )
+        files = {
+            path.relative_to(root).with_name(
+                ".record-tmp"
+                if path.name.startswith(".record-")
+                else path.name
+            ): path.read_bytes()
+            for path in root.rglob("*")
+            if path.is_file() and not path.name.startswith("op-")
+        }
+        return (
+            copy.deepcopy((engine.containers, engine.networks)),
+            {
+                path.relative_to(root)
+                for path in root.rglob("*")
+                if path.is_dir()
+            },
+            files,
+            receipts,
+        )
+
+    def prepare_stop_comparison(self, name, *, automatic):
+        self.config = replace(self.config, state_root=self.root / name)
+        if self.config.state_root.exists():
+            shutil.rmtree(self.config.state_root)
+        self.docker.started = False
+        self.docker.pool.rows.clear()
+        with locked_state(self.config, create=True):
+            pass
+        _, engine, _ = self.warmup_cleanup_fixture()
+        self.simulate_warmup_failure("scope")
+        if not automatic:
+            with (
+                mock.patch.object(
+                    lifecycle,
+                    "_stop_failed_warmup",
+                    return_value=nullcontext(),
+                ),
+                self.assertRaisesRegex(
+                    release.ReleaseError, "^release_acceptance_blocked$"
+                ),
+            ):
+                self.start_release()
+        return engine
+
+    def stop_outcome(self, action):
+        try:
+            return action()["status"]
+        except OSError as error:
+            return errno.errorcode[error.errno]
+        except ValueError as error:
+            return str(error)
+
+    def recovery_admission(self):
+        with locked_state(self.config) as store:
+            return restart.close_interrupted(store, self.revision)
+
+    def stop_fault(self, fault):
+        """Inject faults in the native stop path using real temporary state."""
+        rename, link, replace_file = os.rename, os.link, os.replace
+        entry = self.retirement_entry()
+
+        def fail():
+            raise OSError(errno.ENOSPC, "fixture")
+
+        def move(source, destination, **options):
+            if source == self.slot().name:
+                if fault == "slot-rename":
+                    fail()
+                lease = self.slot() / "lease.json"
+                lease.write_text('{"fixture":"replaced"}\n')
+            return rename(source, destination, **options)
+
+        def publish(source, destination, **options):
+            if destination == "retired.json":
+                fail()
+            return link(source, destination, **options)
+
+        def outcome(source, destination, **options):
+            if (
+                destination.startswith("op-")
+                and (entry / "retired.json").exists()
+            ):
+                fail()
+            return replace_file(source, destination, **options)
+
+        attribute, hook = {
+            "slot-rename": ("rename", move),
+            "lease-at-rename": ("rename", move),
+            "seal-publication": ("link", publish),
+            "stop-receipt-publication": ("replace", outcome),
+        }[fault]
+        return mock.patch.object(os, attribute, side_effect=hook)
+
+    def fail_open_archive(self):
+        open_file = os.open
+        entry = self.retirement_entry().name
+
+        def open_entry(name, flags, *args, **options):
+            if name == entry:
+                raise OSError(errno.ENOSPC, "fixture")
+            return open_file(name, flags, *args, **options)
+
+        return mock.patch.object(os, "open", side_effect=open_entry)
+
+    def fail_network_removal(self):
+        run = FakeDocker.__call__
+
+        def call(engine, argv, **options):
+            if argv[PREFIX : PREFIX + 2] == ["network", "rm"]:
+                raise OSError(errno.EIO, "fixture")
+            return run(engine, argv, **options)
+
+        return mock.patch.object(FakeDocker, "__call__", new=call)
+
+    def compare_caught_stop_failure(self, fault, stop_status, retry, complete):
+        results = []
+        for automatic in (False, True):
+            engine = self.prepare_stop_comparison(fault, automatic=automatic)
+            action = self.start_release if automatic else self.stop_release
+            special_fault = {
+                "entry-open": self.fail_open_archive,
+                "network-removal": self.fail_network_removal,
+            }.get(fault)
+            with (
+                self.stop_fault(fault)
+                if special_fault is None
+                else special_fault()
+            ):
+                outcome = self.stop_outcome(action)
+            self.assertEqual(
+                "release_acceptance_blocked" if automatic else stop_status,
+                outcome,
+            )
+            results.append(self.stop_snapshot(engine))
+            expected_admission = (
+                "runtime_recovery_operation_started"
+                if fault == "stop-receipt-publication"
+                else "admitted"
+            )
+            self.assertEqual(
+                expected_admission,
+                self.stop_outcome(
+                    lambda: {"status": self.recovery_admission() or "admitted"}
+                ),
+            )
+            with locked_state(self.config) as store:
+                if complete:
+                    teardown.verify_retired(store, reserve=1)
+                else:
+                    with self.assertRaisesRegex(
+                        (FileNotFoundError, teardown.TeardownError),
+                        "retired.json|retired_state_invalid",
+                    ):
+                        teardown.verify_retired(store, reserve=1)
+            self.assertEqual(retry, self.stop_outcome(self.stop_release))
+        self.assertEqual(*results)
+
+    def kill_during_stop(self, fault, engine, action):
+        """Capture daemon state at SIGKILL while the filesystem stays real."""
+        archive = self.retirement_entry()
+        sync, docker = os.fsync, FakeDocker.__call__
+        read_fd, write_fd = os.pipe()
+
+        def kill():
+            inventory = {
+                "containers": {
+                    key: {**row, "networks": sorted(row["networks"])}
+                    for key, row in engine.containers.items()
+                },
+                "networks": engine.networks,
+            }
+            os.write(write_fd, json.dumps(inventory).encode())
+            os.kill(os.getpid(), signal.SIGKILL)
+
+        def fsync(fd):
+            path = Path(os.readlink(f"/proc/self/fd/{fd}"))
+            seal_file = path.parent == archive and path.name.startswith(
+                ".record-"
+            )
+            if fault == "before-seal-sync" and seal_file:
+                kill()
+            if (
+                fault == "seal-directory-sync"
+                and path == archive
+                and (archive / "retired.json").exists()
+            ):
+                kill()
+            sync(fd)
+            if fault == "after-seal-sync" and seal_file:
+                kill()
+
+        def docker_call(argv, **options):
+            result = docker(engine, argv, **options)
+            if fault == "first-container-removed" and argv[
+                PREFIX : PREFIX + 2
+            ] == [
+                "rm",
+                "--force",
+            ]:
+                kill()
+            return result
+
+        pid = os.fork()
+        if pid == 0:
+            os.close(read_fd)
+            try:
+                with (
+                    mock.patch.object(os, "fsync", side_effect=fsync),
+                    mock.patch.object(
+                        FakeDocker, "__call__", side_effect=docker_call
+                    ),
+                ):
+                    action()
+            finally:
+                os._exit(1)
+        os.close(write_fd)
+        with os.fdopen(read_fd, "rb") as incoming:
+            data = incoming.read()
+        _, status = os.waitpid(pid, 0)
+        self.assertEqual(-signal.SIGKILL, os.waitstatus_to_exitcode(status))
+        inventory = json.loads(data)
+        engine.containers = {
+            key: {**row, "networks": set(row["networks"])}
+            for key, row in inventory["containers"].items()
+        }
+        engine.networks = inventory["networks"]
+
+    def assert_killed_stop_parity(self, fault):
+        results = []
+        for automatic in (False, True):
+            engine = self.prepare_stop_comparison(fault, automatic=automatic)
+            self.kill_during_stop(
+                fault,
+                engine,
+                self.start_release if automatic else self.stop_release,
+            )
+            results.append(self.stop_snapshot(engine))
+            self.assertEqual(
+                "product_operation_recovery_required",
+                self.stop_outcome(self.stop_release),
+            )
+            self.assertEqual(
+                "runtime_recovery_operation_started",
+                self.stop_outcome(
+                    lambda: lifecycle.recover_runtime(
+                        self.config,
+                        repo_root=self.root,
+                    )
+                ),
+            )
+        self.assertEqual(*results)
+
+    def test_sigkill_leaves_the_same_state_as_manual_stop(self):
+        for fault in (
+            "first-container-removed",
+            "before-seal-sync",
+            "after-seal-sync",
+            "seal-directory-sync",
+        ):
+            with self.subTest(fault=fault):
+                self.assert_killed_stop_parity(fault)
+
+    def test_existing_stop_faults_leave_the_same_state_as_manual_stop(self):
+        for fault, status, retry, complete in (
+            ("network-removal", "teardown_failed", "release_stopped", True),
+            (
+                "lease-at-rename",
+                "release_stopped",
+                "teardown_release_unknown",
+                True,
+            ),
+            ("slot-rename", "teardown_failed", "release_stopped", False),
+            (
+                "seal-publication",
+                "teardown_failed",
+                "teardown_release_unknown",
+                False,
+            ),
+            ("entry-open", "teardown_failed", "release_stopped", False),
+            (
+                "stop-receipt-publication",
+                "ENOSPC",
+                "product_operation_recovery_required",
+                True,
+            ),
+        ):
+            with self.subTest(fault=fault):
+                self.compare_caught_stop_failure(
+                    fault, status, retry, complete
+                )
 
     def verify_completed(self):
         with locked_state(self.config) as store:
