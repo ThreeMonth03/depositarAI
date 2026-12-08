@@ -9,7 +9,6 @@ from dataclasses import dataclass, field
 import logging
 import re
 import time
-import unicodedata
 
 from pydantic import Field, ValidationError
 
@@ -21,6 +20,13 @@ from search.planning.predicates import FORMATS, MAX_DAY, MIN_DAY, date_bounds
 from ..shared.admission import Busy, FairQueue, ScoreSession, Slots
 from ..shared.backend import BackendFailure, observe_stage
 from ..shared.catalog import sealed_bundle
+from .catalog_conditions import (
+    ALIASES,
+    catalog_state_matches,
+    catalog_wording,
+    label_key,
+    label_pattern,
+)
 from . import cues
 from .calendar import (
     calendar_text,
@@ -1787,280 +1793,50 @@ async def _plan(
     )
 
 
-# Equivalences resolve only to an actual, unambiguous catalog value.
-_CATALOG_ALIASES = {
-    "language": (
-        ("英文", "英語", "英语", "english", "en"),
-        (
-            "中文",
-            "華語",
-            "华语",
-            "漢語",
-            "汉语",
-            "chinese",
-            "mandarin",
-            "zh",
-            "zh_tw",
-            "zh-tw",
-        ),
-        ("日文", "日語", "日语", "japanese", "ja"),
-        ("荷蘭文", "荷蘭語", "荷兰语", "dutch", "nl"),
-    ),
-    "data_type": (
-        ("影像", "image", "images"),
-        ("文件", "document", "documents"),
-        ("科學資料", "scientific data"),
-        ("結構化資料", "structured data"),
-    ),
-}
-
-
-def _label_key(value):
-    return " ".join(unicodedata.normalize("NFKC", value).casefold().split())
-
-
-def _label_mentioned(label, text):
-    return _label_pattern(label).search(text) is not None
-
-
-def _label_pattern(label):
-    # Guard Latin words from substring matches, while allowing CJK labels
-    # next to ordinary grammatical particles.
-    start = (
-        r"(?<![a-z0-9])" if label[0].isascii() and label[0].isalnum() else ""
+def _catalog_question(request):
+    return (
+        f"「{request.query}」中的條件要怎麼套用？"
+        + MESSAGES["unknown_catalog_value"]
     )
-    end = (
-        r"(?![a-z0-9])" if label[-1].isascii() and label[-1].isalnum() else ""
-    )
-    return re.compile(start + re.escape(label) + end)
-
-
-_CATALOG_NAMES = {
-    "publisher": r"發布者|发布者|發布機構|发布机构|publishers?",
-    "data_type": r"資料類型|资料类型|数据类型|data types?",
-    "language": r"資料語言|资料语言|数据语言|語言|语言|languages?",
-}
-_CATALOG_NAMES_TEXT = "|".join(_CATALOG_NAMES.values())
-_CATALOG_RESTRICTION = re.compile(
-    r"(?P<exclude>排除|剔除|不要|不含|不用|不是|exclude\b|without\b)"
-    r"|(?P<include>(?<![非不])只要|僅限|仅限|限定|包含|改用|加上|還要"
-    r"|only\b|include\b|from\b)"
-)
-_CATALOG_CLAUSE = re.compile(r"[,，。；;！？!?\n]")
-_CATALOG_OPERATOR_FIELDS = re.compile(
-    rf"(?:{_CATALOG_NAMES_TEXT})\s*(?:[:=：＝]|為|为|是|要|限)"
-)
-_PUBLISHER_WORDING = re.compile(
-    r"(?:發布|发布|提供|出品)的|(?:計[畫划]|中心|研究院|機構|机构|政府)的"
-)
-_POSSIBLE_PUBLISHER = re.compile(r"(?:只要|不要|排除)\s*[^,。；;]{1,96}的$")
-_CATALOG_VALUE_END = (
-    r"\s*(?:的\s*)?(?:$|[、/]|或|以及|和|與|与|跟|資料|资料|數據|数据"
-    r"|版本|撰寫|撰写|呈現|檔案|档案|-language|\b(?:data|datasets?|and|or)\b)"
-)
-_LANGUAGE_OPERAND = re.compile(
-    r"(?:法|德|西班牙|葡萄牙|阿拉伯|俄|韓|韩|義大利|意大利)(?:文|語|语)"
-    + _CATALOG_VALUE_END
-)
-_CATALOG_END = re.compile(_CATALOG_VALUE_END)
-_CATALOG_ALIAS_WORDING = re.compile(
-    "|".join(
-        _label_pattern(alias).pattern + "(?=" + _CATALOG_VALUE_END + ")"
-        for groups in _CATALOG_ALIASES.values()
-        for group in groups
-        for alias in group
-    )
-)
-
-
-def _catalog_clause_wording(clause):
-    return bool(_CATALOG_OPERATOR_FIELDS.search(clause)) or any(
-        _catalog_operand(clause[operator.end() :].lstrip())
-        for operator in _CATALOG_RESTRICTION.finditer(clause)
-    )
-
-
-def _catalog_operand(operand):
-    return bool(
-        _PUBLISHER_WORDING.search(operand)
-        or _CATALOG_ALIAS_WORDING.match(operand)
-        or _LANGUAGE_OPERAND.match(operand)
-    )
-
-
-def _catalog_clear(clause, name):
-    field = _CATALOG_NAMES[name]
-    return bool(
-        re.fullmatch(
-            rf"\s*(?:請|请|please )?\s*(?:"
-            rf"(?:取消|清除|解除|不限|不限制|clear |any )\s*(?:{field})"
-            rf"(?:的?(?:限制|條件|条件))?"
-            rf"|(?:{field})\s*(?:不限|不限制|限制取消))\s*",
-            clause,
-        )
-    )
-
-
-def _catalog_labels(name, labels):
-    by_word = {}
-    for label in labels:
-        by_word.setdefault(_label_key(label), set()).add(label)
-    for aliases in _CATALOG_ALIASES.get(name, ()):
-        matches = set().union(*(by_word.get(alias, ()) for alias in aliases))
-        for alias in aliases:
-            by_word.setdefault(alias, matches)
-    return by_word
-
-
-def _catalog_mentions(clause, by_word):
-    # A shorter label inside an explicitly stated longer label is not a
-    # separate operand, for example "研究中心" within "地理研究中心".
-    matches = [
-        (match.start(), match.end(), labels)
-        for word, labels in by_word.items()
-        if word and labels and word in clause
-        for match in _label_pattern(word).finditer(clause)
-    ]
-    cursor = 0
-    for start, end, labels in sorted(
-        matches, key=lambda item: (item[0], -item[1])
-    ):
-        if start >= cursor:
-            yield start, end, labels
-            cursor = end
-
-
-def _named_catalog_field(clause, name):
-    field = _CATALOG_NAMES[name]
-    return re.search(rf"(?:{field})\s*(?:[:=：＝]|為|为|是|要|限)", clause)
-
-
-def _catalog_clause_intent(clause, name, by_word):
-    named = _named_catalog_field(clause, name)
-    operators = tuple(_CATALOG_RESTRICTION.finditer(clause))
-    for start, end, labels in _catalog_mentions(clause, by_word):
-        if (named or name != "publisher") and not _CATALOG_END.match(
-            clause, end
-        ):
-            continue
-        operator = next(
-            (item for item in reversed(operators) if item.end() <= start),
-            None,
-        )
-        owned = name == "publisher" and _PUBLISHER_WORDING.search(clause)
-        # Bare names are evidence for a proposed inclusion, while explicit
-        # operands must be present with their written direction at commit.
-        required = bool(named or operator or owned)
-        side = operator.lastgroup if operator else "include"
-        add = bool(operator and operator[0] in ("加上", "還要"))
-        yield side, labels, required, add
-
-
-def _catalog_side_matches(evidence, side, earlier, later, clear):
-    supported = set()
-    required = []
-    preserve = False
-    for direction, labels, strict, add in evidence:
-        if direction == side:
-            supported.update(labels)
-            if strict:
-                required.append(labels)
-            preserve |= add
-    if not all(later & labels for labels in required):
-        return False
-    if later - earlier - supported:
-        return False
-    if clear:
-        return not (later - supported)
-    return not (earlier - later) or (bool(required) and not preserve)
-
-
-def _catalog_field_matches(evidence, clear, previous, candidate, values):
-    for side in ("include", "exclude"):
-        earlier = set(getattr(previous, side, ()))
-        later = set(getattr(candidate, side, ()))
-        if not later <= values or not _catalog_side_matches(
-            evidence, side, earlier, later, clear
-        ):
-            return False
-    return True
-
-
-def _catalog_clause_matches(clause, fields, evidence):
-    if not _catalog_clause_wording(clause):
-        return True
-    named = [name for name in fields if _named_catalog_field(clause, name)]
-    supported = {
-        name
-        for name in fields
-        if _catalog_clear(clause, name)
-        or any(strict for _, _, strict, _ in evidence[name][clause])
-    }
-    return bool(supported) and supported.issuperset(named)
 
 
 async def _catalog_commit_question(request, state, catalog):
-    text = _label_key(without_titles(request.query))
-    clauses = tuple(dict.fromkeys(_CATALOG_CLAUSE.split(text)))
-    wording = any(_catalog_clause_wording(clause) for clause in clauses)
-    possible = any(_POSSIBLE_PUBLISHER.search(clause) for clause in clauses)
-    fields = [
-        name
-        for name in CATALOG_FIELDS
-        if getattr(request.state, name) or getattr(state, name)
-    ]
-    if not fields and not (wording or possible):
-        return None
+    text = label_key(without_titles(request.query))
     try:
         values = await catalog()
     except BackendFailure:
-        return MESSAGES["unknown_catalog_value"] if fields or wording else None
-    if wording:
-        fields = CATALOG_FIELDS
-    elif possible and "publisher" not in fields:
-        fields.append("publisher")
-    evidence = {}
-    for name in fields:
-        by_word = _catalog_labels(name, values[name])
-        evidence[name] = {
-            clause: tuple(_catalog_clause_intent(clause, name, by_word))
-            for clause in clauses
-        }
-    if not all(_catalog_clause_matches(c, fields, evidence) for c in clauses):
-        return MESSAGES["unknown_catalog_value"]
-    for name in fields:
-        if not _catalog_field_matches(
-            [item for items in evidence[name].values() for item in items],
-            any(_catalog_clear(clause, name) for clause in clauses),
-            getattr(request.state, name),
-            getattr(state, name),
-            values[name],
+        if catalog_wording(text, publisher_lookup=False) or any(
+            getattr(request.state, name) or getattr(state, name)
+            for name in CATALOG_FIELDS
         ):
-            return MESSAGES["unknown_catalog_value"]
+            return _catalog_question(request)
+        return None
+    if not catalog_state_matches(request.query, request.state, state, values):
+        return _catalog_question(request)
     return None
 
 
 def _resolve_label(name, value, vocab, sources, retained):
-    key = _label_key(value)
+    key = label_key(value)
     if not key:
         raise InvalidCatalogCondition("empty catalog value")
     if value in retained:
         return value
     aliases = next(
-        (group for group in _CATALOG_ALIASES.get(name, ()) if key in group),
+        (group for group in ALIASES.get(name, ()) if key in group),
         (key,),
     )
     mentioned = {
         alias
         for alias in aliases
-        if any(_label_mentioned(alias, text) for text in sources)
+        if any(label_pattern(alias).search(text) for text in sources)
     }
     if key in mentioned:
-        canonical = {label for label in vocab if _label_key(label) == key}
+        canonical = {label for label in vocab if label_key(label) == key}
         if len(canonical) == 1:
             return canonical.pop()
-    exact = {label for label in vocab if _label_key(label) in mentioned}
-    compatible = {label for label in vocab if _label_key(label) in aliases}
+    exact = {label for label in vocab if label_key(label) in mentioned}
+    compatible = {label for label in vocab if label_key(label) in aliases}
     candidates = exact or (compatible if mentioned else set())
     if len(candidates) != 1:
         raise InvalidCatalogCondition("ambiguous or unknown catalog value")
@@ -2087,7 +1863,7 @@ async def _resolved_catalog_plan(plan, request, catalog):
         return plan
     vocab = await catalog()
     sources = [
-        _label_key(text) for text in (request.query, request.pending) if text
+        label_key(text) for text in (request.query, request.pending) if text
     ]
     patch = {}
     for name, edit in edits.items():
@@ -2132,7 +1908,7 @@ async def _finish_plan(
     except InvalidCatalogCondition:
         return response(
             "clarification_required",
-            MESSAGES["unknown_catalog_value"],
+            _catalog_question(request),
             reason="unknown_catalog_value",
         )
     plan, omitted_subjects = _complete_research_plan(plan, subjects)

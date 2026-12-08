@@ -8,6 +8,8 @@ from contextlib import nullcontext
 import contextvars
 from datetime import date
 import hashlib
+from itertools import zip_longest
+import json
 from pathlib import Path
 import re
 import time
@@ -15,7 +17,7 @@ import unicodedata
 
 from .results import RANKING, ValidatedSearch
 
-from search.catalog.policy import CATALOG_FIELDS
+from search.catalog.policy import CATALOG_FIELDS, MAX_FACET_OPTIONS
 from search.planning.predicates import (
     combine,
     validate_conditions,
@@ -245,23 +247,74 @@ def public_conditions(plan):
     }
 
 
-def result_facets(rows):
-    """Count each exact label once per displayed dataset."""
-    facets = {}
-    for name in CATALOG_FIELDS:
-        counts = Counter(
-            value
-            for row in rows
-            for value in row.get("catalog_values", {}).get(name, ())
+MAX_FACET_BYTES = 48 * 1024
+
+
+def _facet_order(option):
+    value = option["value"]
+    return -option["count"], value.casefold(), value
+
+
+def _facet_options(rows, name, condition):
+    selected = set(condition.get("include", ())) | set(
+        condition.get("exclude", ())
+    )
+    counts = Counter(
+        value
+        for row in rows
+        for value in set(row.get("catalog_values", {}).get(name, ()))
+    )
+    return [
+        {"value": value, "count": counts[value]}
+        for value in counts.keys() | selected
+    ]
+
+
+def _facet_size(value):
+    return len(
+        json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode()
+    )
+
+
+def bounded_facets(options, conditions, budget=MAX_FACET_BYTES):
+    """Reserve applied choices and bound the remaining options collectively."""
+    conditions = conditions or {}
+    facets, available = {}, {}
+    for name, choices in options.items():
+        condition = conditions.get(name) or {}
+        selected = set(condition.get("include", ())) | set(
+            condition.get("exclude", ())
         )
-        facets[name] = [
-            {"value": value, "count": count}
-            for value, count in sorted(
-                counts.items(),
-                key=lambda entry: (-entry[1], entry[0].casefold(), entry[0]),
-            )
-        ]
+        facets[name] = [item for item in choices if item["value"] in selected]
+        available[name] = sorted(
+            (item for item in choices if item["value"] not in selected),
+            key=_facet_order,
+        )[: MAX_FACET_OPTIONS - len(facets[name])]
+    remaining = budget - _facet_size(facets)
+    # Reserve applied choices first, then consider the highest count in each
+    # field before moving to lower-ranked options.
+    for options in zip_longest(*available.values()):
+        for name, option in zip(available, options, strict=True):
+            if option is None:
+                continue
+            size = _facet_size(option) + 1
+            if size <= remaining:
+                facets[name].append(option)
+                remaining -= size
+    for options in facets.values():
+        options.sort(key=_facet_order)
     return facets
+
+
+def result_facets(rows, conditions):
+    """Count each exact label once per displayed dataset."""
+    return bounded_facets(
+        {
+            name: _facet_options(rows, name, conditions.get(name) or {})
+            for name in CATALOG_FIELDS
+        },
+        conditions,
+    )
 
 
 def executable_conditions(parsed):
@@ -892,8 +945,11 @@ class RetrievalEngine:
         self.label_cards(
             result, ValidatedSearch(tuple(rows), found.query_sha256)
         )
-        if any("catalog_values" in row for row in rows):
-            result["facets"] = result_facets(rows)
+        applied = result["applied_conditions"] or {}
+        if any(
+            "catalog_values" in row for row in rows
+        ) or applied.keys() & set(CATALOG_FIELDS):
+            result["facets"] = result_facets(rows, applied)
 
     @staticmethod
     def label_cards(result, found):

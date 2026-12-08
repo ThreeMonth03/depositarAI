@@ -11,8 +11,7 @@ import urllib.parse
 
 from search.catalog.query import MAX_TOP_K, normalize_query
 from search.catalog.resources import validate_resource_context
-from search.catalog.policy import CATALOG_FIELDS
-from search.planning.predicates import catalog_label
+from search.catalog.policy import CATALOG_FIELDS, catalog_label
 
 from .metadata import bounded_text, validate_temporal_coverage
 

@@ -532,6 +532,7 @@ test("catalog filters show exact counts through editing and a typed refinement",
   expect(dataType.result.search?.cards).toHaveLength(1);
   expect(dataType.result.search?.facets?.data_type).toEqual([
     { value: "影像", count: 1 },
+    { value: "科學資料", count: 0 },
   ]);
 
   const english = await followUp(page, "只要英文資料");
@@ -548,7 +549,7 @@ test("catalog filters show exact counts through editing and a typed refinement",
 
   await byName(page, "修改條件：排除資料類型 科學資料").click();
   const appliedValue = toolbar(page).getByRole("checkbox", {
-    name: "科學資料",
+    name: "科學資料 0 筆",
     exact: true,
   });
   await expect(appliedValue).toBeChecked();
@@ -556,7 +557,9 @@ test("catalog filters show exact counts through editing and a typed refinement",
   await toolbar(page).getByRole("checkbox", { name: "影像 1 筆" }).check();
   const empty = await apply(page);
   expect(empty.result.search?.cards).toHaveLength(0);
-  expect(empty.result.search?.facets?.data_type ?? []).toEqual([]);
+  expect(empty.result.search?.facets?.data_type).toEqual([
+    { value: "影像", count: 0 },
+  ]);
   const remove = relax(page).getByRole("button", {
     name: "移除 排除資料類型 影像 條件",
   });

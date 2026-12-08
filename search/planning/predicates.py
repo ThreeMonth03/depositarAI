@@ -11,7 +11,6 @@ import calendar
 from collections.abc import Mapping
 from datetime import date
 import re
-import unicodedata
 from typing import Literal, get_args
 
 from search.catalog.formats import (
@@ -22,13 +21,12 @@ from search.catalog.formats import (
     literal_extension,
 )
 
-from search.catalog.policy import CATALOG_FIELDS
+from search.catalog.policy import CATALOG_FIELDS, catalog_label
 
 FormatName = Literal[
     "CSV", "PDF", "XLSX", "ZIP", "JSON", "GEOJSON", "SHP", "JPEG", "TIFF"
 ]
 FORMATS: tuple[FormatName, ...] = get_args(FormatName)
-MAX_CATALOG_LABEL = 512
 MAX_CATALOG_VALUES = 4
 MIN_DAY, MAX_DAY = date.min.toordinal(), date.max.toordinal()
 _FORMAT_ALIASES = {"JPG": "JPEG", "SHAPEFILE": "SHP", "TIF": "TIFF"}
@@ -341,18 +339,6 @@ def validate_conditions(conditions):
         if field in conditions
     )
     return result
-
-
-def catalog_label(value):
-    return (
-        isinstance(value, str)
-        and 0 < len(value) <= MAX_CATALOG_LABEL
-        and unicodedata.normalize("NFKC", value) == value
-        and not any(
-            unicodedata.category(character) in {"Cc", "Cf", "Cs"}
-            for character in value
-        )
-    )
 
 
 def checked_catalog_group(value):
