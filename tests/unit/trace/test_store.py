@@ -11,7 +11,7 @@ from search.operations.shared.private_io import canonical
 from search.trace.contract import validate_event
 from search.trace.limits import TraceLimits
 from search.trace.store import TraceStore
-from .fixtures import event, event_v5, overview_update, IDENTIFIER, OTHER
+from .fixtures import event, event_v7, overview_update, IDENTIFIER, OTHER
 
 
 class StoreTests(unittest.TestCase):
@@ -43,7 +43,7 @@ class StoreTests(unittest.TestCase):
             self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
 
     def test_overview_retains_turn_and_expiry_when_fenced_or_oversize(self):
-        turn = event_v5()
+        turn = event_v7()
         update = overview_update(turn)
         cap = len(canonical(validate_event(turn)))
         store = TraceStore(
@@ -60,7 +60,7 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(before, store.export(IDENTIFIER))
 
     def test_overview_amendment_checks_fence_and_round_trips_once(self):
-        turn = event_v5()
+        turn = event_v7()
         update = overview_update(turn)
         self.store.append(turn)
         self.assertEqual(

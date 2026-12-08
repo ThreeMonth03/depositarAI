@@ -7,10 +7,12 @@ use only numbers present in that metadata, name only formats in their
 format lists, claim no coverage the metadata does not record, address no
 reader or model and describe datasets rather than answer the request with
 a value or a comparison. A sentence failing any check is dropped rather
-than repaired. Readers see exactly the text the checks read.
+than repaired. Spare slots can cite other results by original catalog title
+and recorded file formats.
 """
 
 from collections import Counter
+from functools import partial
 from itertools import groupby
 import json
 import logging
@@ -19,11 +21,12 @@ from typing import NamedTuple
 import unicodedata
 
 from search.catalog.bundle import file_years
+from search.catalog.errors import BundleError
 from search.catalog.formats import EXTENSION_FORMATS
 from search.planning.model import LocalPlanner
 from search.planning.predicates import date_bounds
 from search.serialization import strict_json
-from ..shared.catalog import sealed_bundle, withdrawals
+from ..shared.catalog import catalog_languages, sealed_bundle, withdrawals
 from ..shared.config import Settings
 from ..shared.stages import MAX_OVERVIEW_CANDIDATES, current_trace
 from ..shared.model_transport import ModelTransport
@@ -79,9 +82,41 @@ PROMPT = (
     "so write at least one\nsentence."
 )
 MAX_SENTENCES = 3
+MAX_FALLBACK_SENTENCES = 2
 MAX_FILE_YEARS = 12
 MAX_SENTENCE_CHARS = 200
+_LANGUAGE_LABELS = {
+    "de": "德文",
+    "en": "英文",
+    "es": "西班牙文",
+    "fr": "法文",
+    "id": "印尼文",
+    "ja": "日文",
+    "ko": "韓文",
+    "nl": "荷蘭文",
+    "ru": "俄文",
+    "th": "泰文",
+    "vi": "越南文",
+    "zh": "中文",
+}
+_LANGUAGE_CODE = re.compile(
+    r"([a-z]{2})(?:[-_][a-z]{4})?(?:[-_](?:[a-z]{2}|[0-9]{3}))?",
+    re.IGNORECASE | re.ASCII,
+)
+_LOG_REASON = {
+    "invalid_sources": "invalid_sentence",
+    "unsupported_fragment": "unsupported_content",
+}
 _UNSAFE = re.compile(r"[\r\n<>`#|]|\*\*|\]\(|https?:|www\.", re.IGNORECASE)
+_TITLE_PUNCTUATION = frozenset("-－()（）,，、:：.．。\"＂'＇“”‘’「」『』")
+# Even allowed punctuation can join the parts of a host, filename or address.
+_FALLBACK_SENSITIVE = re.compile(
+    r"[^\W_]\.[^\W_]|(?a:[a-z]。[a-z])|::"
+    r"|\b(?:bearer|basic|authorization|cookie|(?:api|private)[ -]?key|"
+    r"pass(?:word|wd|phrase)|token|secret|credentials?)\b"
+    r"|\bsk-|密碼|密码|憑證|凭证|權杖",
+    re.IGNORECASE,
+)
 _DATASET_NUMBER = re.compile(r"(?:資料集|dataset)\s*#?\d", re.IGNORECASE)
 # The interface renders citations from sources; drop the model's own.
 _CITATION = re.compile(
@@ -889,9 +924,8 @@ def _found_units(text, folded, words):
             )
 
 
-def _supported(text, cited):
-    """Whether the cited metadata has enough of a sentence's content units
-    and leaves no long run of them missing."""
+def _content_rejection(text, cited):
+    """Keep both support thresholds and report which one rejected a draft."""
     found = list(
         _found_units(
             text,
@@ -899,22 +933,20 @@ def _supported(text, cited):
             frozenset().union(*(item.words for item in cited)),
         )
     )
+    if sum(found) < MIN_SUPPORT * len(found):
+        return "unsupported_content"
     missing = 0
     for unit in found:
         missing = 0 if unit else missing + 1
         if missing > MAX_MISSING_RUN:
-            return False
-    return sum(found) >= MIN_SUPPORT * len(found)
+            return "unsupported_fragment"
+    return None
 
 
-def _sources(item, count):
+def _sources(sources, count):
     """The sorted, distinct sources of a well-formed sentence, or None."""
-    if type(item) is not dict or set(item) != {"text", "sources"}:
-        return None
-    text, sources = item["text"], item["sources"]
     if (
-        type(text) is not str
-        or type(sources) is not list
+        type(sources) is not list
         or not 1 <= len(sources) <= 3
         or any(type(i) is not int or not 1 <= i <= count for i in sources)
     ):
@@ -956,15 +988,19 @@ def _grounding_rejection(checked, cited):
         checked, formats, set().union(*(item.formats for item in cited))
     ):
         return "unsupported_format"
-    if not _supported(_omit_matches(checked, formats), cited):
-        return "unsupported_content"
-    return None
+    return _content_rejection(_omit_matches(checked, formats), cited)
 
 
 def _checked_sentence(item, evidence, question):
-    sources = _sources(item, len(evidence))
-    if sources is None:
+    if (
+        type(item) is not dict
+        or set(item) != {"text", "sources"}
+        or type(item["text"]) is not str
+    ):
         return None, "invalid_sentence"
+    sources = _sources(item["sources"], len(evidence))
+    if sources is None:
+        return None, "invalid_sources"
     text = _shown(item["text"])
     checked = _read(text)
     if checked is None:
@@ -977,32 +1013,134 @@ def _checked_sentence(item, evidence, question):
     return {"text": text, "sources": sources}, None
 
 
+def _language_label(languages):
+    labels = (
+        _LANGUAGE_LABELS.get(match[1].lower())
+        for code in languages
+        if (match := _LANGUAGE_CODE.fullmatch(code))
+    )
+    return "與".join(dict.fromkeys(label for label in labels if label))
+
+
+def _fallback_title_character(char):
+    category = unicodedata.category(char)
+    return (
+        (char.isalpha() and not char.isnumeric())
+        or category == "Zs"
+        or char in _TITLE_PUNCTUATION
+        # Keep orthographic marks without allowing overlays such as a slash.
+        or (category in {"Mn", "Mc"} and unicodedata.combining(char) != 1)
+    )
+
+
+def _fallback_title(title):
+    checked = _normalized(title)
+    if (
+        not any(char.isalpha() for char in checked)
+        or not all(map(_fallback_title_character, title + checked))
+        or _FALLBACK_SENSITIVE.search(checked)
+    ):
+        return None
+    return title.strip()
+
+
+def _metadata_sentence(dataset, source, formats):
+    title = _fallback_title(dataset["title"])
+    names = "、".join(sorted(formats - {"URL"}))
+    if title is None or not names:
+        return None
+    text = f"資料集〈{title}〉提供 {names}。"
+    return {"text": text, "sources": [source]}
+
+
+def _with_language_label(sentence, language, evidence, question):
+    text = language + sentence["text"]
+    if not language or len(text) > MAX_SENTENCE_CHARS:
+        return sentence
+    [source] = sentence["sources"]
+    # The label comes from the cited catalog entry. Only the added label
+    # needs this evidence, since the unlabelled sentence already passed.
+    labelled_evidence = evidence.copy()
+    item = evidence[source - 1]
+    labelled_evidence[source - 1] = item._replace(
+        text=f"{item.text} {language}", folded=f"{item.folded} {language}"
+    )
+    checked, _ = _checked_sentence(
+        {"text": text, "sources": [source]}, labelled_evidence, question
+    )
+    return checked
+
+
+def _fill_from_metadata(
+    sentences, datasets, evidence, question, trace, load_dataset_languages
+):
+    cited = {
+        source for sentence in sentences for source in sentence["sources"]
+    }
+    limit = min(MAX_SENTENCES, len(sentences) + MAX_FALLBACK_SENTENCES)
+    dataset_languages = None
+    for source, dataset in enumerate(datasets, 1):
+        if len(sentences) == limit:
+            break
+        if source in cited:
+            continue
+        draft = _metadata_sentence(
+            dataset, source, evidence[source - 1].formats
+        )
+        sentence, _ = _checked_sentence(draft, evidence, question)
+        if sentence is None:
+            continue
+        if dataset_languages is None:
+            dataset_languages = (
+                load_dataset_languages() if load_dataset_languages else {}
+            )
+        language = _language_label(dataset_languages.get(source, ()))
+        sentence = _with_language_label(sentence, language, evidence, question)
+        if sentence is None:
+            continue
+        sentences.append(sentence)
+        if trace is not None:
+            trace.overview_candidate([source], "metadata_fallback")
+
+
 def _observe_candidate(trace, item, reason):
     if trace is not None:
-        trace.overview_candidate(item, reason or "kept")
+        sources = item.get("sources") if type(item) is dict else None
+        trace.overview_candidate(sources, reason or "kept")
 
 
 def _observe_sentence_limit(trace, candidates):
     if trace is not None:
         for item in candidates[MAX_SENTENCES:MAX_OVERVIEW_CANDIDATES]:
-            trace.overview_candidate(item, "sentence_limit")
+            _observe_candidate(trace, item, "sentence_limit")
 
 
 def checked_sentences(
-    value, datasets, *, question=False, catalog_conditions=None
+    value,
+    datasets,
+    *,
+    question=False,
+    catalog_conditions=None,
+    fill_from_metadata=False,
+    load_dataset_languages=None,
 ):
-    """Keep only cited, plain sentences whose content, numbers, formats and
-    coverage claims the metadata they cite supports, and that neither
-    address a reader nor answer the request. Log anonymous validation counts.
+    """Check model drafts and optionally fill spare slots with catalog facts.
+
+    Model drafts must be plain and cited, with content, numbers, formats
+    and coverage claims supported by the cited metadata. They neither
+    address a reader nor answer the request. Log model validation counts.
 
     :param value: the model's parsed output.
     :param datasets: the model's input datasets, in source order.
     :param question: whether the request asks for a value or comparison.
     :param catalog_conditions: sealed time evidence in the same source order,
         when available. Older captured inputs have only the model fields.
-    :return: at most three ``{"text", "sources"}`` sentences. Each text is
-        exactly what the checks read, apart from the width of full-width
-        punctuation, and is shown as it is.
+    :param fill_from_metadata: after checking drafts, cite other datasets
+        using their catalog titles and recorded file formats.
+    :param load_dataset_languages: optional reader of language codes by
+        source number, called only when a metadata sentence can be added.
+    :return: at most three ``{"text", "sources"}`` sentences. Checked model
+        sentences and catalog titles are shown as returned.
     :raises ValueError: when the output is not the requested object.
     """
     if (
@@ -1033,9 +1171,8 @@ def checked_sentences(
         if reason is None:
             sentences.append(sentence)
         else:
-            removed[reason] += 1
+            removed[_LOG_REASON.get(reason, reason)] += 1
         _observe_candidate(trace, item, reason)
-    _observe_sentence_limit(trace, candidates)
     LOGGER.info(
         "%s",
         json.dumps(
@@ -1048,13 +1185,20 @@ def checked_sentences(
             separators=(",", ":"),
         ),
     )
+    if fill_from_metadata:
+        _fill_from_metadata(
+            sentences,
+            datasets,
+            evidence,
+            question,
+            trace,
+            load_dataset_languages,
+        )
+    _observe_sentence_limit(trace, candidates)
     return sentences
 
 
-def generate(payload, planner=None, settings=None):
-    """Return ``{"status", "sentences", "model_ms"}`` for one request."""
-    request = OverviewRequest.model_validate(payload)
-    settings = settings or Settings.from_environment()
+def _overview_datasets(request, settings):
     if request.catalog_manifest_sha256 != settings.manifest_sha256:
         raise ValueError("overview catalog mismatch")
     bundle = sealed_bundle(settings)
@@ -1080,6 +1224,27 @@ def generate(payload, planner=None, settings=None):
             zip(request.dataset_ids, catalog_conditions, strict=True), 1
         )
     ]
+    return datasets, catalog_conditions
+
+
+def _overview_languages(settings, dataset_ids):
+    try:
+        languages = catalog_languages(
+            settings.bundle_path, settings.manifest_sha256
+        )
+    except (BundleError, OSError):
+        return {}
+    return {
+        number: languages.get(dataset_id, ())
+        for number, dataset_id in enumerate(dataset_ids, 1)
+    }
+
+
+def generate(payload, planner=None, settings=None):
+    """Return ``{"status", "sentences", "model_ms"}`` for one request."""
+    request = OverviewRequest.model_validate(payload)
+    settings = settings or Settings.from_environment()
+    datasets, catalog_conditions = _overview_datasets(request, settings)
     planner = planner or LocalPlanner(ModelTransport("answer", keep_alive=-1))
     result = planner.generate(
         PROMPT,
@@ -1101,6 +1266,10 @@ def generate(payload, planner=None, settings=None):
             datasets,
             question=cues.read(request.query).value_question,
             catalog_conditions=catalog_conditions,
+            fill_from_metadata=True,
+            load_dataset_languages=partial(
+                _overview_languages, settings, request.dataset_ids
+            ),
         )
     except ValueError:
         trace = current_trace.get()

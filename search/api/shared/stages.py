@@ -25,9 +25,8 @@ StageName = Literal[
 TURN_STAGES = get_args(StageName)
 
 
-# Free-form model text can repeat contact data or arbitrary catalog content.
-# Only these fixed words and punctuation can leave the overview worker as
-# text. The redaction marker represents one or more omitted characters.
+# Earlier trace events validate excerpts against this fixed vocabulary.
+# The redaction marker represents one or more omitted characters.
 _FIELD = (
     r"(?<![a-z0-9_-])(?:authorization|(?:set[-_ ]?)?cookie|"
     r"(?:x[-_ ]?)?api[-_ ]?key|private[-_ ]?key|pass(?:word|wd|phrase)?|"
@@ -65,10 +64,12 @@ _SAFE_WORDS = re.compile(
 _REDACTED = "…"
 MAX_EXCERPT = 200
 MAX_OVERVIEW_CANDIDATES = 12
+MAX_DRAFT_SOURCES = 12
+MAX_OVERVIEW_INPUTS = 5
 
 
-def safe_excerpt(value):
-    """Project a raw sentence onto a small, fixed vocabulary."""
+def legacy_safe_excerpt(value):
+    """Validate the fixed-vocabulary projection in earlier trace events."""
     if type(value) is not str:
         return None
     # Mask before clipping so the start of a sensitive span cannot survive
@@ -108,15 +109,15 @@ def _candidate(identifier, score):
     return {"dataset_id": identifier, "score": score}
 
 
-def _raw_sources(item):
-    sources = item.get("sources") if type(item) is dict else None
-    if (
-        type(sources) is list
-        and len(sources) <= 3
-        and all(type(source) is int and 1 <= source <= 5 for source in sources)
-    ):
-        return sources.copy()
-    return None
+def _draft_sources(sources):
+    if type(sources) is not list:
+        return None
+    return [
+        source
+        if type(source) is int and 1 <= source <= MAX_OVERVIEW_INPUTS
+        else None
+        for source in sources[:MAX_DRAFT_SOURCES]
+    ]
 
 
 class StageTrace:
@@ -191,16 +192,10 @@ class StageTrace:
             "no_candidates" if not candidates else "all_removed"
         )
 
-    def overview_candidate(self, item, decision):
+    def overview_candidate(self, sources, decision):
         if len(self.overview) < MAX_OVERVIEW_CANDIDATES:
             self.overview.append(
-                {
-                    "raw_text": safe_excerpt(item.get("text"))
-                    if type(item) is dict
-                    else None,
-                    "sources": _raw_sources(item),
-                    "decision": decision,
-                }
+                {"sources": _draft_sources(sources), "decision": decision}
             )
         if decision == "kept":
             self.overview_reason = "validated"
@@ -232,16 +227,23 @@ class StageTrace:
             )
         elif reason == "unavailable":
             reason = "evidence_unavailable"
-        status = {
-            "all_removed": "failed",
-            "invalid_output": "failed",
-            "unavailable": "unmeasured",
-            "evidence_unavailable": "unmeasured",
-        }.get(reason, "executed")
+        if reason in {"unavailable", "evidence_unavailable"}:
+            stage_status = "unmeasured"
+        else:
+            stage_status = "executed" if status == "ok" else "failed"
+        cited = {
+            source
+            for row in self.overview
+            if row["decision"] in {"kept", "metadata_fallback"}
+            for source in row["sources"]
+        }
         return {
-            "status": status,
+            "status": stage_status,
             "reason": reason,
             "dataset_ids": ids,
             "input_count": self.overview_count,
             "candidates": deepcopy(self.overview),
+            "dataset_cited": [
+                source in cited for source in range(1, len(ids) + 1)
+            ],
         }

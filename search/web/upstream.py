@@ -51,10 +51,24 @@ def _validate_stages(raw, model):
 def _overview_matches(value, stage):
     if stage is None:
         return False
-    kept = sum(row["decision"] == "kept" for row in stage["candidates"])
-    return kept == len(value.sentences) and (
-        value.status != "unavailable"
-        or stage["status"] in {"failed", "unmeasured"}
+    kept = [
+        sorted(set(row["sources"]))
+        for row in stage["candidates"]
+        if row["decision"] in {"kept", "metadata_fallback"}
+    ]
+    if kept != [sentence.sources for sentence in value.sentences]:
+        return False
+    cited = {source for sources in kept for source in sources}
+    expected = [
+        source in cited for source in range(1, len(stage["dataset_ids"]) + 1)
+    ]
+    return stage.get("dataset_cited") == expected and (
+        stage["status"]
+        in {
+            "ok": {"executed", "unmeasured"},
+            "none": {"failed", "unmeasured"},
+            "unavailable": {"failed", "unmeasured"},
+        }[value.status]
     )
 
 

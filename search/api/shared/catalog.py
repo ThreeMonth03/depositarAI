@@ -6,10 +6,19 @@ retrieval, condition labels and readiness share the verified read-only copy.
 A different binding replaces the cached copy instead of growing a cache.
 """
 
+from functools import lru_cache
+import os
 import threading
+from types import MappingProxyType
 
 from search import eligibility
-from search.catalog.bundle import CatalogBundle
+from search.catalog.bundle import (
+    CatalogBundle,
+    MAX_ARTIFACT_EXPANDED_BYTES,
+    _read_manifest,
+    _secure_gzip_lines,
+)
+from search.serialization import strict_json
 
 _lock = threading.Lock()
 _cached = {}
@@ -28,6 +37,38 @@ def sealed_bundle(settings):
             _cached.clear()
             _cached[key] = bundle
         return bundle
+
+
+def _declared_languages(row):
+    languages = row["language"]
+    if not isinstance(languages, list):
+        return ()
+    return tuple(code for code in languages if isinstance(code, str))
+
+
+@lru_cache(maxsize=1)
+def catalog_languages(path, manifest_sha256):
+    """Read the declared languages from an already validated bundle."""
+    uid = os.geteuid()
+    path_name = "corpus.v2.jsonl.gz"
+    manifest = _read_manifest(path, uid, manifest_sha256)
+    artifact = manifest["artifacts"][path_name]
+    lines = _secure_gzip_lines(
+        path / path_name,
+        expected_uid=uid,
+        expected_sha256=artifact["sha256"],
+        expected_bytes=artifact["bytes"],
+        expected_expanded_bytes=artifact["expanded_bytes"],
+        expected_records=artifact["records"],
+        max_expanded_bytes=MAX_ARTIFACT_EXPANDED_BYTES,
+        collect=True,
+    )
+    return MappingProxyType(
+        {
+            row["dataset_id"]: _declared_languages(row)
+            for row in map(strict_json, lines)
+        }
+    )
 
 
 def withdrawals(settings):
@@ -56,4 +97,5 @@ def clear():
     """Forget the verified copy; tests use this between fixture catalogs."""
     with _lock:
         _cached.clear()
+        catalog_languages.cache_clear()
         _readers.clear()

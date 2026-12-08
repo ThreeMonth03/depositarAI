@@ -8,14 +8,15 @@ import uuid
 from search.operations.shared import private_io
 from search.serialization import strict_json
 from . import files
-from .contract import OverviewUpdate, validate_event
+from .contract import TRACE_VERSION, OverviewUpdate, validate_event
 from .limits import TraceLimits
 
 
 def _accepts_overview(event, update):
     overview = event.get("overview")
     return (
-        overview is not None
+        event["trace_version"] == TRACE_VERSION
+        and overview is not None
         and overview["reason"] == "not_requested"
         and event["epoch"] == update["epoch"]
         and event["request_id"] == update["request_id"]

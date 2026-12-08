@@ -329,6 +329,12 @@ def event_v6(turn=1, **options):
     return value
 
 
+def event_v7(turn=1, **options):
+    value = event_v6(turn, **options)
+    value["trace_version"] = 7
+    return value
+
+
 def overview_update(value):
     return {
         key: value[key]
@@ -339,9 +345,9 @@ def overview_update(value):
             "reason": "all_removed",
             "dataset_ids": [DATASET],
             "input_count": 1,
+            "dataset_cited": [False],
             "candidates": [
                 {
-                    "raw_text": "資料…。",
                     "sources": [1],
                     "decision": "unsupported_time",
                 }

@@ -69,6 +69,12 @@ from search.web.upstream import (
     WebSettings,
 )
 
+PRIVATE_DRAFT_VALUES = (
+    "202-555-0147",
+    "2001:db8::a42",
+    "fixtureCredentialZ9pQ7k2",
+)
+
 
 class MemorySink:
     def __init__(self):
@@ -270,6 +276,7 @@ class ReplayHTTPBridge:
         self.sent_stage_header = []
         self.turn_rankings = []
         self.extra_stage = False
+        self.bad_overview_citations = False
         self.transport = httpx.ASGITransport(app=api)
         self.async_client = httpx.AsyncClient
 
@@ -296,6 +303,9 @@ class ReplayHTTPBridge:
             return httpx.Response(
                 response.status_code, json={**value, "stage_trace": []}
             )
+        if self.bad_overview_citations and request.url.path == "/v1/overview":
+            value["stage_trace"]["dataset_cited"] = [False] * 5
+            return httpx.Response(response.status_code, json=value)
         return response
 
     def client(self, **options):
@@ -324,13 +334,13 @@ class StageBackend(LargeReplayBackend):
         sentences = checked_sentences(
             {
                 "sentences": [
-                    {"text": "資料集包含 CSV 檔案。", "sources": [1]},
+                    {"text": "資料集包含 CSV 檔案。", "sources": [1, 1]},
+                    {"text": "河川流量資料提供 CSV。", "sources": [2]},
                     {
-                        "text": (
-                            "聯絡人小王 analyst@example.test "
-                            "password=fixture-secret。"
-                        ),
-                        "sources": [1],
+                        "text": "聯繫 "
+                        + " ".join(PRIVATE_DRAFT_VALUES)
+                        + "。",
+                        "sources": [0, 7, 2025550147],
                     },
                 ]
             },
@@ -340,8 +350,16 @@ class StageBackend(LargeReplayBackend):
                     "title": "資料集包含 CSV 檔案",
                     "formats": ["CSV"],
                     "coverage": {"start": None, "end": None},
-                }
+                },
+                {
+                    "number": 2,
+                    "title": "Débits des rivières",
+                    "formats": ["CSV"],
+                    "coverage": {"start": None, "end": None},
+                },
             ],
+            fill_from_metadata=True,
+            load_dataset_languages=lambda: {2: ("fr",)},
         )
         return {
             "status": "ok" if sentences else "none",
@@ -960,6 +978,7 @@ class ConsentedWebsiteTests(unittest.TestCase):
                 disabled, plain, plain_overview = self._turn_and_overview(
                     client, False
                 )
+                self.assertIsNone(bridge.stage_reply)
                 identifier, traced, traced_overview = self._turn_and_overview(
                     client, True
                 )
@@ -967,7 +986,16 @@ class ConsentedWebsiteTests(unittest.TestCase):
             self.assertEqual([None, None, "1", "1"], bridge.sent_stage_header)
             self.assertEqual(plain, traced)
             self.assertEqual(plain_overview, traced_overview)
-            self.assertEqual(1, len(traced_overview["overview"]["sentences"]))
+            self.assertEqual(
+                [
+                    {"text": "資料集包含 CSV 檔案。", "sources": [1]},
+                    {
+                        "text": "法文資料集〈Débits des rivières〉提供 CSV。",
+                        "sources": [2],
+                    },
+                ],
+                traced_overview["overview"]["sentences"],
+            )
             expected = [
                 (f"00000000-0000-0000-0000-{i:012d}", (i - 1) / 4)
                 for i in range(20, 0, -1)
@@ -985,7 +1013,20 @@ class ConsentedWebsiteTests(unittest.TestCase):
             export = store.export(identifier)
             self.assertTrue(export["complete"])
             self.assertEqual(1, len(export["events"]))
-            self._check_observed_turn(export["events"][0], expected)
+            event = export["events"][0]
+            self._check_private_overview_export(
+                store, identifier, bridge.stage_reply, event
+            )
+            self._check_observed_turn(event, expected)
+
+    def _check_private_overview_export(self, store, identifier, wire, event):
+        stored = (store.root / identifier / "turn-001.json").read_text()
+        self.assertEqual(7, event["trace_version"])
+        self.assertEqual(wire, event["overview"])
+        self.assertEqual(event, json.loads(stored))
+        for payload in (json.dumps(wire), stored, json.dumps(event)):
+            for private in (*PRIVATE_DRAFT_VALUES, "2025550147", "raw_text"):
+                self.assertNotIn(private, payload)
 
     def _check_observed_turn(self, event, expected):
         stages, overview = event["stages"], event["overview"]
@@ -1009,13 +1050,34 @@ class ConsentedWebsiteTests(unittest.TestCase):
             [row["dataset_id"] for row in event["output"]["search"]["cards"]],
             overview["dataset_ids"],
         )
-        first, second = overview["candidates"]
-        self.assertEqual("資料集包含 CSV 檔案。", first["raw_text"])
+        self.assertEqual(3, overview["input_count"])
+        self.assertEqual(
+            [True, True, False, False, False], overview["dataset_cited"]
+        )
+        first, second, invalid, fallback = overview["candidates"]
         self.assertEqual("kept", first["decision"])
-        self.assertNotEqual("kept", second["decision"])
-        self.assertIn("…", second["raw_text"])
-        for private in ("小王", "analyst", "example.test", "fixture-secret"):
-            self.assertNotIn(private, str(overview))
+        self.assertEqual([1, 1], first["sources"])
+        self.assertEqual(
+            {
+                "sources": [2],
+                "decision": "unsupported_content",
+            },
+            second,
+        )
+        self.assertEqual(
+            {
+                "sources": [None, None, None],
+                "decision": "invalid_sources",
+            },
+            invalid,
+        )
+        self.assertEqual(
+            {
+                "sources": [2],
+                "decision": "metadata_fallback",
+            },
+            fallback,
+        )
 
     def test_unrequested_stages_are_rejected_on_turn_and_overview(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -1031,6 +1093,18 @@ class ConsentedWebsiteTests(unittest.TestCase):
                 self.assertEqual(
                     503, self.turn(client, headers, version=1).status_code
                 )
+
+    def test_inconsistent_citation_results_are_unmeasured_in_trace(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            client, bridge, store = self._stage_website(Path(temporary))
+            bridge.bad_overview_citations = True
+            with patch("search.web.upstream.httpx.AsyncClient", bridge.client):
+                identifier, _, overview = self._turn_and_overview(client, True)
+            self.assertEqual("ok", overview["overview"]["status"])
+            client.close()
+            stage = store.export(identifier)["events"][0]["overview"]
+            self.assertEqual("evidence_unavailable", stage["reason"])
+            self.assertNotIn("dataset_cited", stage)
 
     def test_overview_503_without_internal_error_is_unmeasured(self):
         with tempfile.TemporaryDirectory() as temporary:
