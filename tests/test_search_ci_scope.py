@@ -24,7 +24,7 @@ PYTHON_BASE = (
 )
 PYTHON_CONTEXT = (
     PYTHON_BASE
-    + "=docker-image://public.ecr.aws/docker/library/python@"
+    + "=docker-image://mirror.gcr.io/library/python@"
     + PYTHON_BASE.rsplit("@", 1)[1]
 )
 
@@ -1230,6 +1230,7 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
             fake_docker = temporary / "docker"
             fake_docker.write_text(
                 common + "record('docker')\n"
+                "probe = 'mirror.gcr.io/library/python@'\n"
                 "if arguments[:1] == ['build'] and "
                 "os.environ.get('DEPOSITAR_TEST_FAILED_BUILD') == "
                 "arguments[arguments.index('-t') + 1]:\n"
@@ -1265,11 +1266,11 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
                 "    if 'playwright' in arguments[-1]:\n"
                 "        sys.exit(0 if mode in {'cached', 'redis-client'} "
                 "else 1)\n"
-                "    if mode == 'registry-limit' and 'public.ecr.aws' "
-                "in arguments[-1]: sys.exit(1)\n"
+                "    if mode == 'registry-limit' and "
+                "arguments[-1].startswith(probe): sys.exit(1)\n"
                 "    print('sha256:' + 'a' * 64)\n"
-                "if arguments[:1] == ['pull'] and 'public.ecr.aws' "
-                "in arguments[-1]:\n"
+                "if (arguments[:1] == ['pull'] "
+                "and arguments[-1].startswith(probe)):\n"
                 "    attempt = root / 'probe-pull-attempt'\n"
                 "    if not attempt.exists():\n"
                 "        attempt.touch()\n"
@@ -1468,7 +1469,7 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
             commands[False], [args[:2] + args[4:] for args in commands[True]]
         )
 
-    def test_python_builds_use_exact_ecr_context_without_other_overrides(self):
+    def test_website_builds_use_exact_mirror_contexts(self):
         result, calls, running = self.run_website_gate(
             "cached", suite="browser"
         )
@@ -1483,7 +1484,14 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
                     PYTHON_CONTEXT,
                     arguments[arguments.index("--build-context") + 1],
                 )
-        self.assertNotIn("--build-context", builds[3])
+        self.assertEqual(
+            ["nginx", "node"],
+            sorted(
+                arg.split(":", 1)[0]
+                for arg in builds[3]
+                if "=docker-image://mirror.gcr.io/library/" in arg
+            ),
+        )
 
     def test_python_build_failures_keep_exit_phase_and_stop_downstream(self):
         targets = (
@@ -1565,9 +1573,7 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
         pulls = [args for kind, args in calls if args[:1] == ["pull"]]
         self.assertEqual(2, len(pulls))
         self.assertEqual(pulls[0], pulls[1])
-        self.assertIn(
-            "public.ecr.aws/docker/library/python@sha256:", pulls[0][1]
-        )
+        self.assertIn("mirror.gcr.io/library/python@sha256:", pulls[0][1])
         self.assertIn("toomanyrequests: Rate exceeded", result.stderr)
         self.assertIn("Retrying in 5s", result.stderr)
         self.assertIn("phase=public-entry-runtime", result.stdout)
@@ -2085,6 +2091,13 @@ class CorePhaseInvocationTests(unittest.TestCase):
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes((ROOT / relative).read_bytes())
             target.chmod(0o700)
+        for relative in (
+            Path("deploy/docker/api"),
+            Path("deploy/docker/importer"),
+        ):
+            target = self.root / relative / "Dockerfile"
+            target.parent.mkdir(parents=True)
+            target.write_bytes((ROOT / relative / "Dockerfile").read_bytes())
         registry = Path("scripts/ci/registry.py")
         (self.root / registry).write_bytes((ROOT / registry).read_bytes())
         (self.root / "Makefile").write_bytes((ROOT / "Makefile").read_bytes())
@@ -2251,7 +2264,7 @@ raise SystemExit(0)
                     self.assertEqual(code, result.returncode, result.stderr)
                     self.assertNotIn("CI_PHASE phase=api", result.stdout)
 
-    def test_python_builds_use_exact_ecr_context_and_keep_offline_importer(
+    def test_python_builds_use_exact_mirror_context_and_keep_offline_importer(
         self,
     ):
         result, rows = self.invoke(("--phase", "api"))

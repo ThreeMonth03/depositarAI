@@ -43,9 +43,7 @@ from tests.integration.public_entry.gateway_switch_fixture import (
 )
 
 
-PROBE_IMAGE = (
-    "public.ecr.aws/docker/library/python@" + PYTHON_BASE.split("@", 1)[1]
-)
+PROBE_IMAGE = "mirror.gcr.io/library/python@" + PYTHON_BASE.split("@", 1)[1]
 CLIENT_NETWORKS = ("client-a", "client-b")
 SHORT_LIFETIME_SECONDS = 8
 UPSTREAM = """events {}

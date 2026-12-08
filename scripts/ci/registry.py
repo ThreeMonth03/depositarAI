@@ -2,6 +2,7 @@
 
 from contextlib import ExitStack, suppress
 import os
+from pathlib import Path
 import re
 import signal
 import subprocess
@@ -9,6 +10,13 @@ import sys
 import time
 
 
+DOCKER_HUB_MIRROR = "mirror.gcr.io"
+OFFICIAL_BASE = re.compile(
+    r"^(?:FROM[ \t]+(?:--platform=\S+[ \t]+)?|ARG[ \t]+\w+=)"
+    r"((?:docker\.io/library/)?([\w.-]+)"
+    r"(?::[\w.-]+)?@(sha256:[0-9a-f]{64}))(?=\s|$)",
+    re.IGNORECASE | re.MULTILINE,
+)
 BACKOFF = (5, 15, 45)
 PULL_TIMEOUT = 180
 BUILD_TIMEOUT = 600
@@ -157,6 +165,7 @@ def _pull_images(images, budget, docker_command, environment):
             quiet=True,
         )
         if status:
+            print(f"Pulling CI image {image}", flush=True)
             status = _retry(
                 lambda: _pull(pull, budget, environment),
                 budget,
@@ -176,7 +185,9 @@ def pull_images(images, *, docker_command=("docker",), environment=None):
 
 
 def _build(arguments, budget):
-    status, output = _docker(["docker", "build", *arguments], budget)
+    status, output = _docker(
+        ["docker", "build", "--progress=plain", *arguments], budget
+    )
     sys.stderr.write(output)
     error = next(
         (
@@ -190,8 +201,21 @@ def _build(arguments, budget):
     return status, error if BUILD_REGISTRY_FAILURE.search(error) else ""
 
 
+def mirror_build_contexts(dockerfile):
+    """Bind digest-pinned official FROM images and base ARG defaults."""
+    for ref, name, digest in dict.fromkeys(
+        OFFICIAL_BASE.findall(dockerfile.read_text(encoding="utf-8"))
+    ):
+        yield f"{ref}=docker-image://{DOCKER_HUB_MIRROR}/library/{name}@{digest}"
+
+
 def build_image(arguments, *, cancel_on=()):
     """Retry registry failures within one budget for the whole build."""
+    if "-f" in arguments:
+        dockerfile = Path(arguments[arguments.index("-f") + 1])
+        for context in mirror_build_contexts(dockerfile):
+            print(f"CI build image {context}", flush=True)
+            arguments = ["--build-context", context, *arguments]
     budget = _Budget(BUILD_TIMEOUT)
     return _bounded(
         lambda: _retry(lambda: _build(arguments, budget), budget),

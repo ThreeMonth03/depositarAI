@@ -18,6 +18,8 @@ jobs:
           persist-credentials: false
       - name: Install verified Docker Compose
         run: bash scripts/ci/install-compose.sh
+      - name: Configure the Docker Hub pull mirror
+        run: bash scripts/ci/install-registry-mirror.sh
       - name: Validate search, API and runtime packages
         run: make search-ci
 
@@ -32,6 +34,8 @@ jobs:
           persist-credentials: false
       - name: Install verified Docker Compose
         run: bash scripts/ci/install-compose.sh
+      - name: Configure the Docker Hub pull mirror
+        run: bash scripts/ci/install-registry-mirror.sh
       - name: Unit, TypeScript, build and real HTTP browser tests
         run: bash scripts/test-search-web.sh
 
