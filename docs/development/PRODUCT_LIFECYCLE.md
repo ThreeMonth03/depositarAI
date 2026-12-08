@@ -641,14 +641,16 @@ recovery。更新到另一版本時，新版本先在舊版本旁邊完成 `star
 | `gateway_outage_exchange` | 步驟 4：搬移紀錄與交換兩份設定，只有檔案操作 |
 | `gateway_outage_start` | 寫入 B 的啟用紀錄與 bootstrap 路由，確認沒有 gateway 容器後 `compose up --detach` |
 | `gateway_outage_ready` | 在容器內執行健康檢查命令，通過即繼續 |
-| `gateway_outage_proof` | runtime 快照，寫入 `created.json` |
-| `gateway_outage_route` | 兩次 `nginx -t` 與 reload |
+| `gateway_outage_proof` | runtime 快照，核對租約、儲存、模型與掛載 |
+| `gateway_outage_route` | 寫入 `created.json`、兩次 `nginx -t` 與 reload |
 
 中斷期間只留下必須在沒有 gateway 服務時做的步驟：
 
 - loopback 連接埠與 Compose 的容器身分（專案、服務、容器編號）同時只能屬於一個
   gateway，所以 B 的容器只能在 A 移除後建立，無法預先建立；
-- B 的路由只載入已通過 runtime 快照的容器，所以快照留在 reload 之前；
+- B 的路由只載入已通過 runtime 快照的容器，所以快照留在 reload 之前。四次 Docker
+  查詢取得專案容器、網路名稱、容器詳情及完整網路成員。回應缺列、多列或成員不符時，
+  原本的分開查詢用來判定錯誤原因，切換仍會拒絕該批快照；
 - Compose 對設定檔的檢查移到中斷前；中斷期間的狀態檢查不讀 checkout，所以 Git
   的 checkout 檢查在中斷前與恢復服務後各做一次，不在中斷中的每一步重做；
 - Docker 自己的第一次健康檢查在容器啟動約 1 秒後才執行。切換在容器內執行同一個
@@ -659,8 +661,8 @@ recovery。更新到另一版本時，新版本先在舊版本旁邊完成 `star
   `gateway_switch_gateway_unready`，切換紀錄保留；
 - `routed.json` 在 reload 之後才寫入，不算在中斷時間內。
 
-沒有進行中的請求時，中斷主要是 Docker 命令本身的時間：停止與移除容器、建立並
-啟動容器、四次 `docker exec` 與快照的八次唯讀查詢，在開發主機上合計約 2 秒。
+沒有進行中的請求時，中斷主要包含停止與移除容器、建立並啟動容器、健康檢查與路由
+載入的 `docker exec`、快照查詢與串行的儲存及模型核對。
 A 正在處理請求時，步驟 3 的排空最多增加 2 秒，期間新連線會被拒絕。
 `gateway_outage_stop` 包含這段時間。
 `gateway/` 永遠是 gateway 實際掛載的目錄，執行中的容器不會看到目錄改名。

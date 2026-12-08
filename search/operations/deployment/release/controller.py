@@ -204,23 +204,31 @@ class _Host:
                 }
         return expected
 
-    def _inventory(self, expected):
+    def _inventory(self, expected, check_inventory):
         # One bulk read for every project keeps each snapshot at four calls.
         found = runtime_docker.project_inventories(self.docker, list(expected))
-        for project, (ids, names) in found.items():
-            if project == session_store.PROJECT:
-                if len(ids) != 1 or names != {session_store.NETWORK}:
-                    raise ReleaseError("release_session_store_unverified")
-            elif project == composition.GATEWAY_PROJECT:
-                if ids != [self.peer.gateway_id] or names != expected[project]:
-                    raise ReleaseError("release_peer_gateway_changed")
-            elif len(ids) != 3 or names != expected[project]:
-                raise ReleaseError("release_runtime_inventory_changed")
+        for project, inventory in found.items():
+            check_inventory(project, inventory, expected[project])
         return {project: set(ids) for project, (ids, _names) in found.items()}
 
+    def _check_inventory(self, project, inventory, expected_networks):
+        ids, names = inventory
+        if project == session_store.PROJECT:
+            if len(ids) != 1 or names != {session_store.NETWORK}:
+                raise ReleaseError("release_session_store_unverified")
+        elif project == composition.GATEWAY_PROJECT:
+            if ids != [self.peer.gateway_id] or names != expected_networks:
+                raise ReleaseError("release_peer_gateway_changed")
+        elif len(ids) != 3 or names != expected_networks:
+            raise ReleaseError("release_runtime_inventory_changed")
+
     def collect(self, *, clients):
-        expected = self._expected_projects(clients)
-        inventories = self._inventory(expected)
+        return self._collect_projects(
+            self._expected_projects(clients), self._check_inventory
+        )
+
+    def _collect_projects(self, expected, check_inventory):
+        inventories = self._inventory(expected, check_inventory)
         all_ids = [value for ids in inventories.values() for value in ids]
         if len(set(all_ids)) != len(all_ids):
             raise ReleaseError("release_runtime_identity_collision")

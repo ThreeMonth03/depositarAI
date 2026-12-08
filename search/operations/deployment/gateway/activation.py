@@ -147,9 +147,8 @@ def _same(left, right, code="evidence_changed"):
 class _RoutedHost(release._Host):
     """Extend the existing host snapshot with one separately sealed gateway.
 
-    The base collector still authenticates its original three project IDs and
-    supplies the entire website network. No gateway peer is removed or hidden.
-    The inherited observer keeps catalog/GPU/API lease validation unchanged.
+    The bulk collector reads the gateway with the other projects and keeps
+    unfiltered network membership for the inherited lease validation.
     """
 
     def __init__(
@@ -182,16 +181,72 @@ class _RoutedHost(release._Host):
             clients is True and self.lease is not None,
             "private_lease_required",
         )
-        groups, networks = super().collect(clients=True)
         expected = _gateway_network_ids(
             self.gateway_compose, self.ingress_id, self.private_network_id
         )
+        try:
+            return self._collect_batched(expected)
+        except (
+            GatewayActivationError,
+            runtime_docker.InferenceError,
+            release.ReleaseError,
+            image_build.ImageBuildError,
+            TypeError,
+        ) as error:
+            if isinstance(error, runtime_docker.InferenceError) and str(
+                error
+            ) not in {
+                "inference_command_failed",
+                "inference_container_inventory_invalid",
+                "inference_network_inventory_invalid",
+            }:
+                raise
+            # Replay the original reads for their diagnostics. A later
+            # healthy response cannot make the failed snapshot authoritative.
+            self._check_separate_snapshot(expected)
+            if isinstance(error, GatewayActivationError):
+                raise
+            _require(False, "gateway_snapshot_changed")
+
+    def _collect_batched(self, expected):
+        projects = self._expected_projects(clients=True)
+        _require(
+            composition.GATEWAY_PROJECT not in projects
+            and set(expected).isdisjoint(set().union(*projects.values())),
+            "gateway_snapshot_changed",
+        )
+        projects[composition.GATEWAY_PROJECT] = set(expected)
+        groups, networks = self._collect_projects(
+            projects, self._check_routed_inventory
+        )
+        _require(
+            all(
+                identifier in (None, networks[name].get("Id"))
+                for name, identifier in expected.items()
+            ),
+            "gateway_snapshot_changed",
+        )
+        groups[self.compose["name"]].extend(
+            groups.pop(composition.GATEWAY_PROJECT)
+        )
+        return groups, networks
+
+    def _check_routed_inventory(self, project, inventory, expected_networks):
+        if project != composition.GATEWAY_PROJECT:
+            self._check_inventory(project, inventory, expected_networks)
+            return
+        _require(
+            inventory == ([self.gateway_id], expected_networks),
+            "gateway_inventory_changed",
+        )
+
+    def _check_separate_snapshot(self, expected):
+        groups, networks = super().collect(clients=True)
         ids, names = runtime_docker.project_inventory(
             self.docker, composition.GATEWAY_PROJECT
         )
-        _require(
-            ids == [self.gateway_id] and names == set(expected),
-            "gateway_inventory_changed",
+        self._check_routed_inventory(
+            composition.GATEWAY_PROJECT, (ids, names), set(expected)
         )
         _require(
             self.gateway_id
@@ -211,9 +266,6 @@ class _RoutedHost(release._Host):
             and gateway_networks is not None,
             "gateway_snapshot_changed",
         )
-        groups[self.compose["name"]].append(rows[0])
-        networks.update((row["Name"], row) for row in gateway_networks)
-        return groups, networks
 
     def _validate_release(
         self, clients, networks, catalog_network, *, shared_clients=None

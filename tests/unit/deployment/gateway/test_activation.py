@@ -226,6 +226,95 @@ def routed_fixture(test):
 
 
 class RoutedHostTests(unittest.TestCase):
+    def _reject_gateway_inspect(self, command, change):
+        _, routed = routed_fixture(self)
+        routed.docker.calls.clear()
+        original = routed.docker.call
+        gateway = routed.gateway_id
+        ingress = composition.GATEWAY_INGRESS
+        target = gateway if command == ["inspect"] else ingress
+
+        def call(arguments, **options):
+            raw = original(arguments, **options)
+            if (
+                arguments[: len(command)] != command
+                or target not in arguments[len(command) :]
+            ):
+                return raw
+            return json.dumps(change(json.loads(raw), target)).encode()
+
+        with (
+            mock.patch.object(routed.docker, "call", side_effect=call),
+            self.assertRaisesRegex(
+                activation.GatewayActivationError,
+                "^gateway_activation_gateway_snapshot_changed$",
+            ),
+        ):
+            routed.observe()
+        self.assertIsNone(routed.last)
+        self.assertEqual(
+            [["inspect", gateway], ["network", "inspect", ingress]],
+            [argv for argv, _ in routed.docker.calls[-2:]],
+        )
+
+    def test_missing_gateway_container_inspect_row_keeps_diagnostic(self):
+        self._reject_gateway_inspect(
+            ["inspect"],
+            lambda rows, target: [row for row in rows if row["Id"] != target],
+        )
+
+    def test_missing_gateway_ingress_inspect_row_keeps_diagnostic(self):
+        self._reject_gateway_inspect(
+            ["network", "inspect"],
+            lambda rows, target: [
+                row for row in rows if row["Name"] != target
+            ],
+        )
+
+    def test_unrequested_container_inspect_row_keeps_gateway_diagnostic(self):
+        self._reject_gateway_inspect(
+            ["inspect"], lambda rows, _: [*rows, {"Id": "9" * 64}]
+        )
+
+    def test_valid_separate_reads_cannot_rescue_invalid_batched_inspect(self):
+        self._reject_gateway_inspect(
+            ["inspect"],
+            lambda rows, _: [*rows, {"Id": "9" * 64}]
+            if len(rows) > 1
+            else rows,
+        )
+
+    def test_gateway_project_membership_mismatch_keeps_diagnostic(self):
+        _, routed = routed_fixture(self)
+        docker = routed.docker
+        docker.calls.clear()
+        docker.groups[composition.GATEWAY_PROJECT].append({"Id": "9" * 64})
+        with self.assertRaisesRegex(
+            activation.GatewayActivationError,
+            "^gateway_activation_gateway_inventory_changed$",
+        ):
+            routed.observe()
+        self.assertIsNone(routed.last)
+        self.assertEqual(
+            "label=com.docker.compose.project=" + composition.GATEWAY_PROJECT,
+            docker.calls[-2][0][-1],
+        )
+
+    def test_routed_snapshot_batches_the_gateway_with_the_other_projects(self):
+        _, routed = routed_fixture(self)
+        routed.docker.calls.clear()
+        routed.observe()
+        listing, network_list, inspect, network_inspect = [
+            argv for argv, _timeout in routed.docker.calls
+        ]
+        self.assertEqual("ps", listing[0])
+        self.assertEqual(["network", "ls"], network_list[:2])
+        self.assertEqual("inspect", inspect[0])
+        self.assertIn(routed.gateway_id, inspect)
+        self.assertIn(routed.lease["api_container_id"], inspect)
+        self.assertEqual(["network", "inspect"], network_inspect[:2])
+        self.assertIn(composition.GATEWAY_INGRESS, network_inspect)
+
     def test_four_peer_route_keeps_catalog_gpu_and_private_strict_three(
         self,
     ):
@@ -1010,7 +1099,7 @@ class GatewayActivationTests(unittest.TestCase):
                 repo_root=self.root,
             )
         self.assertIs(result["active_changed"], True)
-        self.assertEqual(112, len(all_calls))
+        self.assertEqual(96, len(all_calls))
         self.assertEqual(len(all_calls), transports[0].calls)
         self.assertEqual(128, transports[0].max_commands)
         self.assertEqual(12, len(native.calls))
