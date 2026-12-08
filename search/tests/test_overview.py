@@ -14,6 +14,7 @@ from search.api.shared import catalog
 from search.api.shared.stages import (
     MAX_DRAFT_SOURCES,
     MAX_OVERVIEW_CANDIDATES,
+    STAGE_TRACE_HEADER,
     capture_stages,
 )
 from search.catalog.bundle import title_coverage
@@ -744,7 +745,7 @@ class CheckedSentenceTests(unittest.TestCase):
                 title="河川監測",
                 formats=["CSV"],
                 description=text,
-                resources=[{"columns": [field]}],
+                resources=[{"format": "CSV", "columns": [field]}],
             )
         ]
         with self.assertLogs(overview.LOGGER, level="INFO") as logs:
@@ -757,20 +758,25 @@ class CheckedSentenceTests(unittest.TestCase):
             json.loads(logs.records[0].getMessage())["removed_by_reason"],
         )
 
-    def test_numeric_fields_can_come_from_either_citation(self):
-        draft = sentence("CSV 的欄位包括面積（m2）與水量（m3）。", 1, 2)
+    def test_numeric_fields_match_the_cited_csv_header(self):
+        fields = ("面積（m2）", "水量（m3）")
+        drafts = [
+            sentence(f"CSV 的欄位包括{field}。", source)
+            for source, field in enumerate(fields, 1)
+        ]
+        mixed = sentence("CSV 的欄位包括面積（m2）與水量（m3）。", 1, 2)
         inputs = [
             model_input(
                 title="河川監測",
                 formats=["CSV"],
-                resources=[{"columns": [field]}],
+                resources=[{"format": "CSV", "columns": [field]}],
             )
-            for field in ("面積（m2）", "水量（m3）")
+            for field in fields
         ]
         self.assertEqual(
-            [draft],
+            drafts,
             overview.checked_sentences(
-                {"sentences": [draft]}, inputs, question=True
+                {"sentences": [mixed, *drafts]}, inputs, question=True
             ),
         )
 
@@ -781,7 +787,7 @@ class CheckedSentenceTests(unittest.TestCase):
             model_input(
                 title="河川監測",
                 formats=["CSV"],
-                resources=[{"columns": [*labels, "level_2"]}],
+                resources=[{"format": "CSV", "columns": [*labels, "level_2"]}],
             )
         ]
         with patch.object(overview.re, "sub", wraps=overview.re.sub) as subs:
@@ -955,7 +961,9 @@ class CheckedSentenceTests(unittest.TestCase):
     def test_answers_and_comparisons_are_dropped_even_when_grounded(self):
         grounding = [
             model_input(
-                title="翡翠水庫水質", description="年平均雨量 2500 毫米"
+                title="翡翠水庫水質",
+                description="年平均雨量 2500 毫米",
+                resources=[{"format": "CSV", "columns": ["年平均雨量"]}],
             ),
             model_input(
                 title="石門水庫水質",
@@ -1494,9 +1502,10 @@ class GenerateTests(unittest.TestCase):
             {"answers_request": 1},
             json.loads(logs.records[0].getMessage())["removed_by_reason"],
         )
-        self.assertEqual(
-            [sentence("資料集〈河川監測〉提供 CSV。", 1)], result["sentences"]
-        )
+        [fallback] = result["sentences"]
+        self.assertEqual([1], fallback["sources"])
+        self.assertIn("河川監測", fallback["text"])
+        self.assertNotEqual(text, fallback["text"])
 
     def test_comparison_conclusions_are_rejected_even_with_matching_notes(
         self,
@@ -1547,7 +1556,8 @@ class GenerateTests(unittest.TestCase):
                     FakePlanner({"sentences": drafts}),
                     self.settings,
                 )
-                self.assertEqual(drafts, result["sentences"])
+                self.assertEqual(drafts, result["sentences"][:2])
+                self.assertIn("涵蓋 2023–2025", result["sentences"][2]["text"])
 
     def test_overview_only_measurement_questions_reject_direct_answers(self):
         for query, text in (
@@ -1672,7 +1682,7 @@ class GenerateTests(unittest.TestCase):
         self.assert_overview_drafts(
             "這個流域有幾站？",
             ["流域共有 120 站資料。"],
-            [],
+            ["資料集〈120 站監測資料〉欄位包括 pH、水溫，涵蓋 2023–2025。"],
             {"answers_request": 1},
         )
 
@@ -1686,7 +1696,10 @@ class GenerateTests(unittest.TestCase):
         self.assert_overview_drafts(
             "這個流域有幾站？",
             [quoted, "資料集〈120 站監測資料〉顯示流域共有 120 站資料。"],
-            [quoted],
+            [
+                quoted,
+                "資料集〈120 站監測資料〉欄位包括 pH、水溫，涵蓋 2023–2025。",
+            ],
             {"answers_request": 1},
         )
 
@@ -1705,7 +1718,10 @@ class GenerateTests(unittest.TestCase):
                 self.assert_overview_drafts(
                     query,
                     [text],
-                    ["資料集〈Sampling dataset〉提供 CSV。"],
+                    [
+                        "資料集〈Sampling dataset〉欄位包括 pH、水溫，"
+                        "涵蓋 2023–2025。"
+                    ],
                     {"answers_request": 1},
                 )
 
@@ -1717,7 +1733,12 @@ class GenerateTests(unittest.TestCase):
         ):
             with self.subTest(text=text):
                 self.bundle.documents = (
-                    document(IDS[0], title="河川監測", notes=text),
+                    document(
+                        IDS[0],
+                        title="河川監測",
+                        notes=text,
+                        resource_context=(),
+                    ),
                 )
                 self.assert_overview_drafts(
                     "這份資料有幾站？", [text], [text], {}
@@ -1751,7 +1772,7 @@ class GenerateTests(unittest.TestCase):
         self.assert_overview_drafts(
             "這個流域有幾站？",
             ["流域共有 120 站，觀測期間為 2018–2020。"],
-            ["資料集〈河川監測〉提供 CSV。"],
+            ["資料集〈河川監測〉欄位包括 pH、水溫，涵蓋 2023–2025。"],
             {"answers_request": 1},
         )
 
@@ -1803,6 +1824,7 @@ class GenerateTests(unittest.TestCase):
                 IDS[1],
                 title="Survey of Three Rivers",
                 resource_formats=("MP4",),
+                resource_context=(),
             ),
         )
         grounded = [
@@ -1838,7 +1860,19 @@ class GenerateTests(unittest.TestCase):
         ):
             with self.subTest(query=query):
                 self.bundle.documents = (
-                    document(IDS[0], title=title, notes=text),
+                    document(
+                        IDS[0],
+                        title=title,
+                        notes=text,
+                        resource_context=(
+                            {
+                                "name": "Rainfall table",
+                                "format": "CSV",
+                                "columns": ("Average rainfall",),
+                                "excerpt": "",
+                            },
+                        ),
+                    ),
                 )
                 claim = sentence(text, 1)
                 result = overview.generate(
@@ -1847,6 +1881,389 @@ class GenerateTests(unittest.TestCase):
                     self.settings,
                 )
                 self.assertEqual([claim], result["sentences"])
+
+    def use_verification_datasets(self):
+        water = {
+            "name": "水溫表",
+            "format": "CSV",
+            "columns": ("sample_date", "station_id", "water_temp_c"),
+            "excerpt": "",
+        }
+        self.bundle.documents = (
+            document(
+                IDS[0],
+                title="北岸水溫觀測",
+                notes=(
+                    "北岸水溫觀測提供 CSV。標題別名 water_temp 與 salinity。"
+                    "平均水溫為 23 度。北岸排名第一。"
+                    "發布日期為 2024 年 2 月 29 日。"
+                ),
+                resource_context=(water,),
+            ),
+            document(
+                IDS[1],
+                title="南岸鹽度觀測",
+                notes="南岸鹽度觀測提供 CSV。",
+                resource_context=({**water, "columns": ("salinity",)},),
+            ),
+        )
+        self.bundle.condition_metadata = {
+            IDS[0]: conditions("2024-01", "2024-12"),
+            IDS[1]: conditions("2022", "2023"),
+        }
+
+    def verification_overview(self, query, drafts, ids=IDS[:1]):
+        return overview.generate(
+            self.payload(query=query, dataset_ids=ids),
+            FakePlanner({"sentences": drafts}),
+            self.settings,
+        )["sentences"]
+
+    def test_calculations_get_verification_details_after_model_omissions(self):
+        self.use_verification_datasets()
+        for query in (
+            "幫我算水溫平均",
+            "平均？",
+            "這份資料共幾筆？",
+            "最低水溫是哪一站？",
+            "比較北岸和南岸的水溫",
+            "Could you please compare the stations?",
+            "Find the highest water temperature in this dataset.",
+        ):
+            with self.subTest(query=query):
+                drafts = [sentence("北岸水溫觀測提供 CSV。", 1)] * 3
+                result = self.verification_overview(query, drafts)
+                self.assertLessEqual(len(result), 3)
+                self.assertTrue(
+                    any(
+                        item["sources"] == [1]
+                        and all(
+                            value in item["text"]
+                            for value in (
+                                "北岸水溫觀測",
+                                "water_temp_c",
+                                "2024-01",
+                                "2024-12",
+                            )
+                        )
+                        for item in result
+                    )
+                )
+
+    def test_complete_model_verification_sentence_is_kept(self):
+        self.use_verification_datasets()
+        for text in (
+            "北岸水溫觀測包含 water_temp_c 欄位，涵蓋 2024-01 至 2024-12。",
+            '北岸水溫觀測的欄位包括 "water_temp_c"，涵蓋 2024-01 至 2024-12。',
+        ):
+            with self.subTest(text=text):
+                draft = sentence(text, 1)
+                self.assertEqual(
+                    [draft],
+                    self.verification_overview("計算平均水溫", [draft]),
+                )
+
+    def test_verification_rejects_false_and_cross_dataset_metadata(self):
+        self.use_verification_datasets()
+        for draft in (
+            sentence("北岸水溫觀測包含 water_temp 欄位。", 1),
+            sentence("北岸水溫觀測包含 salinity 欄位。", 1),
+            sentence("北岸水溫觀測包含 salinity 欄位。", 1, 2),
+            sentence("欄位包括 sample_date 與 salinity。", 1),
+            sentence("欄位包括 sample_date、salinity。", 1, 2),
+            sentence("欄位包括 sample_date，salinity。", 1),
+            sentence("欄位包括 salinity，涵蓋 2024-01 至 2024-12。", 1, 2),
+            sentence("北岸水溫觀測涵蓋 2022 至 2023 年。", 1, 2),
+            sentence("北岸水溫觀測涵蓋 2024-02 至 2024-12。", 1),
+            sentence("北岸水溫觀測的觀測期間為 2024 年 2 月 29 日。", 1),
+            sentence("北岸水溫觀測的期間截至 2024 年 1 月。", 1),
+            sentence("〈北岸水溫新觀測〉包含 water_temp_c 欄位。", 1),
+            sentence("平均水溫為 23 度。", 1),
+            sentence("北岸排名第一。", 1),
+        ):
+            with self.subTest(draft=draft):
+                self.assertNotIn(
+                    draft,
+                    self.verification_overview(
+                        "計算平均水溫", [draft], ids=IDS[:2]
+                    ),
+                )
+
+    def test_verification_uses_only_the_available_metadata(self):
+        self.use_verification_datasets()
+        for start, end, field in (
+            (None, "2024-12", True),
+            ("2024-01", None, True),
+            (None, None, True),
+            ("2024-01", "2024-12", False),
+        ):
+            with self.subTest(start=start, end=end, field=field):
+                self.bundle.condition_metadata[IDS[0]] = conditions(
+                    start, end, (2019,)
+                )
+                dataset, *rest = self.bundle.documents
+                self.bundle.documents = (
+                    dataset if field else {**dataset, "resource_context": ()},
+                    *rest,
+                )
+                [result] = self.verification_overview("計算平均水溫", [])
+                self.assertEqual([1], result["sources"])
+                text = result["text"]
+                self.assertIn("北岸水溫觀測", text)
+                self.assertEqual(field, "water_temp_c" in text)
+                self.assertEqual(bool(start), "2024-01" in text)
+                self.assertEqual(bool(end), "2024-12" in text)
+                self.assertNotIn("2019", text)
+
+    def test_verification_requires_the_whole_column_label(self):
+        self.bundle.documents = (
+            document(
+                IDS[0],
+                title="水溫觀測",
+                notes="提供水溫變化與平均水溫資料。",
+                resource_context=(
+                    {
+                        "name": "水溫表",
+                        "format": "CSV",
+                        "columns": ("水溫",),
+                        "excerpt": "",
+                    },
+                ),
+            ),
+        )
+        valid = sentence("水溫觀測提供水溫欄位，涵蓋 2023 至 2025 年。", 1)
+        for false_field in (
+            "水溫觀測的欄位包括水溫變化。",
+            "水溫觀測包含平均水溫欄位。",
+        ):
+            with self.subTest(false_field=false_field):
+                result = self.verification_overview(
+                    "計算平均水溫", [valid, sentence(false_field, 1)]
+                )
+                self.assertEqual([valid], result)
+
+    def test_verification_drops_a_rank_stated_without_a_numeric_value(self):
+        text = "North ranks first."
+        self.bundle.documents = (document(IDS[0], notes=text),)
+        self.assert_overview_drafts(
+            "Which station has the highest temperature?",
+            [text],
+            ["資料集〈綠島溪流水質〉欄位包括 pH、水溫，涵蓋 2023–2025。"],
+            {"answers_request": 1},
+        )
+
+    def test_rejected_draft_does_not_supply_calculation_intent(self):
+        self.use_verification_datasets()
+        direct = sentence("平均水溫為 23 度。", 1)
+        self.assertEqual(
+            [sentence("資料集〈北岸水溫觀測〉提供 CSV。", 1)],
+            self.verification_overview("北岸水溫", [direct]),
+        )
+
+    def test_dataset_lookup_can_explain_a_comparison_research_goal(self):
+        self.use_verification_datasets()
+        draft = sentence("北岸水溫觀測提供 CSV。", 1)
+        self.assertEqual(
+            [draft],
+            self.verification_overview(
+                "我在寫報告，比較兩岸的水溫，希望找到每月觀測資料。", [draft]
+            ),
+        )
+
+    def test_verification_uses_one_explicit_observation_range_in_notes(self):
+        self.use_verification_datasets()
+        dataset, other = self.bundle.documents
+        self.bundle.documents = (
+            {**dataset, "notes": "觀測期間為 2021-02–2022-06。"},
+            other,
+        )
+        self.bundle.condition_metadata[IDS[0]] = conditions(
+            None, None, (2024,)
+        )
+        [result] = self.verification_overview("做平均", [])
+        self.assertIn("2021-02–2022-06", result["text"])
+        self.assertIn("water_temp_c", result["text"])
+        self.assertNotIn("2024", result["text"])
+
+    def test_calculation_checks_each_draft_for_same_source_verification(self):
+        self.use_verification_datasets()
+        mixed = sentence("北岸水溫觀測包含 salinity 欄位。", 1, 2)
+        direct = sentence("平均水溫為 23 度。", 1)
+        result = self.verification_overview(
+            "計算北岸的平均水溫", [mixed, direct], ids=IDS[:2]
+        )
+        self.assertNotIn(mixed, result)
+        self.assertNotIn(direct, result)
+        self.assertEqual([[1], [2]], [item["sources"] for item in result])
+
+    def test_lookup_intent_never_adds_calculation_guidance(self):
+        self.use_verification_datasets()
+        draft = sentence("北岸水溫觀測提供 CSV。", 1)
+        for query, other in (
+            ("找雨量資料", "北站雨量勝於南站。"),
+            ("Find rainfall datasets to calculate average rainfall.", None),
+            ("請幫我找雨量資料來計算平均", None),
+            ("I'm looking for CSV files to compute a total.", None),
+            ("我要寫報告，比較兩地流量，希望找到近十年的逐月流量。", None),
+        ):
+            with self.subTest(query=query):
+                drafts = [draft] + ([sentence(other, 1)] if other else [])
+                self.assertEqual(
+                    [draft], self.verification_overview(query, drafts)
+                )
+
+    def test_original_turn_controls_verification_after_query_resolution(self):
+        self.use_verification_datasets()
+        draft = sentence("北岸水溫觀測提供 CSV。", 1)
+        for original in ("第二個", "", "找資料來計算平均"):
+            with self.subTest(original=original):
+                planner = FakePlanner({"sentences": [draft]})
+                result = overview.generate(
+                    self.payload(
+                        query="計算平均水溫",
+                        original_query=original,
+                        dataset_ids=IDS[:1],
+                    ),
+                    planner,
+                    self.settings,
+                )
+                self.assertEqual(
+                    "計算平均水溫", planner.calls[0][1]["request"]
+                )
+                self.assertEqual([draft], result["sentences"])
+
+    def test_verification_never_treats_lifecycle_dates_as_observations(self):
+        self.use_verification_datasets()
+        dataset, other = self.bundle.documents
+        self.bundle.condition_metadata[IDS[0]] = conditions(None, None)
+        for note in (
+            "資料集建立期間為 2021–2022。",
+            "資料上架期間為 2021–2022。",
+            "Dataset update coverage: 2021–2022.",
+            "彙整期間為 2021–2022。",
+        ):
+            with self.subTest(note=note):
+                self.bundle.documents = ({**dataset, "notes": note}, other)
+                draft = sentence("北岸水溫觀測涵蓋 2021 至 2022 年。", 1)
+                results = self.verification_overview("計算平均水溫", [draft])
+                shown = " ".join(result["text"] for result in results)
+                self.assertNotIn("2021", shown)
+                self.assertNotIn("2022", shown)
+                self.assertIn("water_temp_c", shown)
+
+    def test_period_can_use_either_observation_label_or_card_metadata(self):
+        for source, notes, expected in (
+            ("metadata", "", "2020–2021"),
+            ("title", "採樣期間 2022–2023。", "2022–2023"),
+            ("title", "Observation period: 2024 to 2025.", "2024–2025"),
+        ):
+            with self.subTest(source=source, notes=notes):
+                dataset = model_input(
+                    title="河川水溫",
+                    description=notes,
+                    formats=["CSV"],
+                    card_period={
+                        "start": "2020",
+                        "end": "2021",
+                        "source": source,
+                    },
+                )
+                [result] = overview.checked_sentences(
+                    {"sentences": []},
+                    [dataset],
+                    question="calculation",
+                    fill_from_metadata=True,
+                )
+                self.assertIn(expected, result["text"])
+
+    def test_short_titles_bind_verification_to_the_named_citation(self):
+        self.use_verification_datasets()
+        north, south = self.bundle.documents
+        [resource] = south["resource_context"]
+        south = {
+            **south,
+            "resource_context": ({**resource, "columns": ("salt_pct",)},),
+        }
+        self.bundle.documents = (north, south)
+        for title in ("「北岸水溫」", "『北岸水溫』", "北岸水溫"):
+            with self.subTest(title=title):
+                draft = sentence(
+                    f"{title}的欄位包括 salt_pct，涵蓋 2022 至 2023 年。", 1, 2
+                )
+                self.assertNotIn(
+                    draft,
+                    self.verification_overview(
+                        "計算平均水溫", [draft], ids=IDS[:2]
+                    ),
+                )
+
+    def test_fields_require_csv_headers_even_in_subject_position(self):
+        self.use_verification_datasets()
+        dataset, other = self.bundle.documents
+        for text, columns in (
+            ("salinity 欄記錄鹽度。", ()),
+            ("salt_pct 欄位儲存鹽度。", ("salt_pct",)),
+            ("The salinity column records salt levels.", ("salinity",)),
+        ):
+            with self.subTest(text=text):
+                pdf = {
+                    "name": "鹽度報告",
+                    "format": "PDF",
+                    "columns": columns,
+                    "excerpt": text,
+                }
+                self.bundle.documents = (
+                    {**dataset, "resource_context": (pdf,)},
+                    other,
+                )
+                for query in ("計算平均水溫", "找鹽度資料"):
+                    results = self.verification_overview(
+                        query, [sentence(text, 1)]
+                    )
+                    shown = " ".join(result["text"] for result in results)
+                    self.assertNotIn("欄", shown)
+                    self.assertNotIn("salinity", shown)
+                    self.assertNotIn("salt_pct", shown)
+
+    def test_verification_suppresses_result_shaped_and_sensitive_headers(self):
+        self.use_verification_datasets()
+        dataset, other = self.bundle.documents
+        [resource] = dataset["resource_context"]
+        results_in_headers = (
+            "平均水溫 23 度",
+            "最高水溫出現在北站",
+            "最低氣溫 5 °C",
+            "Maximum rainfall North Station",
+        )
+        sensitive = (
+            "internal.example.test",
+            "collector.example.test",
+            "password",
+        )
+        for field in (*results_in_headers, *sensitive):
+            with self.subTest(field=field):
+                self.bundle.documents = (
+                    {
+                        **dataset,
+                        "notes": field,
+                        "resource_context": (
+                            {**resource, "columns": (field, "water_temp_c")},
+                        ),
+                    },
+                    other,
+                )
+                cases = [[], [sentence(f"欄位包括 {field}。", 1)]]
+                if field in results_in_headers:
+                    cases.append([sentence(f"{field}。", 1)])
+                for drafts in cases:
+                    with self.subTest(drafts=drafts):
+                        results = self.verification_overview(
+                            "最高水溫是哪一站？", drafts
+                        )
+                        shown = " ".join(result["text"] for result in results)
+                        self.assertNotIn(field, shown)
+                        self.assertIn("water_temp_c", shown)
+                        self.assertIn("2024-01", shown)
 
     def test_model_sees_sealed_metadata_in_request_order(self):
         planner = FakePlanner(
@@ -2691,19 +3108,34 @@ class GenerateTests(unittest.TestCase):
         stations = sentence("綠島溪流水質有 4 個水溫測站。", 2)
         coverage = sentence("綠島溪流水質涵蓋 2023 到 2025 年。", 2)
         for query, expected in (
-            ("找綠島水溫資料", [stations, coverage]),
+            (
+                "找綠島水溫資料",
+                [
+                    stations,
+                    coverage,
+                    sentence("資料集〈珊瑚礁魚類〉提供 CSV。", 1),
+                ],
+            ),
             # The grounded 4 may be the value asked for; dates are not.
-            ("綠島溪流的平均水溫是多少？", [coverage]),
+            (
+                "綠島溪流的平均水溫是多少？",
+                [
+                    coverage,
+                    sentence(
+                        "資料集〈綠島溪流水質〉欄位包括 水溫、pH，"
+                        "涵蓋 2023–2025。",
+                        2,
+                    ),
+                    sentence("資料集〈珊瑚礁魚類〉欄位包括 水溫、pH。", 1),
+                ],
+            ),
         ):
             with self.subTest(query=query):
                 planner = FakePlanner({"sentences": [stations, coverage]})
                 result = overview.generate(
                     self.payload(query=query), planner, self.settings
                 )
-                self.assertEqual(
-                    [*expected, sentence("資料集〈珊瑚礁魚類〉提供 CSV。", 1)],
-                    result["sentences"],
-                )
+                self.assertEqual(expected, result["sentences"])
         self.assertIn("Never state a measured value", overview.PROMPT)
 
     def test_incomplete_generation_is_unavailable(self):
@@ -2768,6 +3200,64 @@ class OverviewHTTPTests(unittest.TestCase):
         self.assertEqual("conversation_overview", operation)
         self.assertEqual([IDS[0], IDS[1]], payload["dataset_ids"])
         self.assertEqual(30, timeout)
+
+    def test_verification_decisions_preserve_the_api_stage_trace(self):
+        datasets = [
+            model_input(
+                title="北岸觀測",
+                formats=["CSV"],
+                description="水溫、鹽度。",
+                resources=[{"format": "CSV", "columns": ["水溫"]}],
+                coverage={"start": "2020", "end": "2021"},
+            ),
+            model_input(
+                title="南岸觀測",
+                formats=["CSV"],
+                resources=[{"format": "CSV", "columns": ["鹽度"]}],
+                coverage={"start": "2022", "end": "2023"},
+            ),
+        ]
+        invalid = (
+            sentence("北岸觀測的欄位包括鹽度。", 1),
+            sentence("北岸觀測的欄位包括鹽度。", 1, 2),
+        )
+        generic = sentence("北岸觀測提供 CSV。", 1)
+        for drafts in ([*invalid, generic], [generic] * 3):
+            with self.subTest(drafts=drafts):
+
+                async def backend_call(operation, payload, timeout):
+                    self.assertEqual("conversation_overview", operation)
+                    query = payload.get("original_query", payload["query"])
+                    return {
+                        "status": "ok",
+                        "model_ms": 0,
+                        "sentences": overview.checked_sentences(
+                            {"sentences": drafts},
+                            datasets,
+                            question=overview._overview_question(query),
+                            query=query,
+                            fill_from_metadata=True,
+                        ),
+                    }
+
+                with (
+                    patch.object(self.backend, "call", backend_call),
+                    patch.dict(
+                        self.fixture.headers, {STAGE_TRACE_HEADER: "1"}
+                    ),
+                ):
+                    response = self.fixture.overview(query="計算平均水溫")
+                self.assertEqual(200, response.status_code)
+                body = response.json()
+                self.assertIn("stage_trace", body)
+                self.assertEqual(3, body["stage_trace"]["input_count"])
+                self.assertIn(
+                    "metadata_fallback",
+                    [
+                        row["decision"]
+                        for row in body["stage_trace"]["candidates"]
+                    ],
+                )
 
     def test_invalid_requests_are_rejected_before_the_backend(self):
         for body in (

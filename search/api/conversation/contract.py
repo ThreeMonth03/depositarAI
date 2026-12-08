@@ -1861,15 +1861,18 @@ class OverviewRequest(StrictModel):
     """
 
     query: str = Field(min_length=1, max_length=512)
+    original_query: str | None = Field(
+        default=None, max_length=512, exclude_if=lambda value: value is None
+    )
     catalog_manifest_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     dataset_ids: list[DatasetId] = Field(
         min_length=1, max_length=MAX_OVERVIEW_DATASETS
     )
 
-    @field_validator("query")
+    @field_validator("query", "original_query")
     @classmethod
     def query_text(cls, value):
-        return checked_query(value)
+        return checked_query(value) if value else value
 
     @field_validator("dataset_ids")
     @classmethod

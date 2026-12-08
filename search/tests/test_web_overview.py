@@ -2,6 +2,7 @@
 
 import asyncio
 import unittest
+from unittest.mock import patch
 
 from search.api.conversation.contract import (
     OverviewRequest,
@@ -134,6 +135,19 @@ class WebOverviewTests(unittest.TestCase):
                 code = 409 if version else 422
                 self.assertEqual(code, self.overview(version).status_code)
         self.assertEqual(200, self.overview(2).status_code)
+
+    def test_overview_keeps_the_user_text_when_choice_resolves_to_a_query(
+        self,
+    ):
+        def resolve_choice(_session, data):
+            data["query"] = "氣候觀測"
+
+        with patch("search.web.turn._choice_reply", resolve_choice):
+            self.assertEqual(200, self.turn(query="第二個").status_code)
+        self.assertEqual(200, self.overview().status_code)
+        [request] = self.upstream.overviews
+        self.assertEqual("第二個", request["original_query"])
+        self.assertEqual("氣候觀測", request["query"])
 
     def test_turns_without_relevant_results_have_no_overview(self):
         for change in (

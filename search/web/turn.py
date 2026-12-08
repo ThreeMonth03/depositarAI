@@ -21,7 +21,7 @@ from search.planning.clock import normalize_context
 from search.web.upstream import UpstreamError
 
 
-def _commit(session, result, query):
+def _commit(session, result, query, original_query):
     if result.status == "ok":
         session.state, session.pending = result.state, None
         session.pending_choice = None
@@ -38,6 +38,7 @@ def _commit(session, result, query):
     if result.status == "ok" and search is not None and search.relevant_count:
         session.overview = OverviewRequest(
             query=query,
+            original_query=original_query if original_query != query else None,
             catalog_manifest_sha256=search.catalog_manifest_sha256,
             dataset_ids=[
                 card.dataset_id
@@ -116,7 +117,12 @@ async def admitted_turn(
             reason = "result_unavailable"
             response = problem(503, "upstream_unavailable")
         else:
-            _commit(session, result, data.get("query", turn.query))
+            _commit(
+                session,
+                result,
+                data.get("query", turn.query),
+                "" if "edit" in data else turn.query,
+            )
             _link_overview(session, snapshot)
             response = Response(
                 {
