@@ -451,8 +451,14 @@ class RetrievalEngine:
         self.plain_slots = Slots(PLAIN_SEARCH_SLOTS)
 
     async def preload_facets(self):
-        """Verify this release's catalog before serving facet labels."""
-        await asyncio.shield(self.start_facet_preload())
+        """Wait briefly for the optional facet labels during readiness."""
+        try:
+            await asyncio.wait_for(
+                asyncio.shield(self.start_facet_preload()),
+                FACET_PRELOAD_SECONDS,
+            )
+        except TimeoutError:
+            pass
 
     def start_facet_preload(self):
         if self._facet_preload is None:
@@ -461,13 +467,11 @@ class RetrievalEngine:
 
     async def _load_facets(self):
         read = Future()
-        # A timed-out filesystem read can outlive the app. Keep it out of the
+        # A blocked filesystem read can outlive the app. Keep it out of the
         # default executor so event-loop shutdown can also finish.
         try:
             Thread(target=self._read_facets, args=(read,), daemon=True).start()
-            self._facet_metadata = await asyncio.wait_for(
-                asyncio.wrap_future(read), FACET_PRELOAD_SECONDS
-            )
+            self._facet_metadata = await asyncio.wrap_future(read)
         except Exception:
             # Optional labels stay absent for the rest of this process.
             pass
