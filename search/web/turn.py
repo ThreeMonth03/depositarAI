@@ -23,6 +23,13 @@ from search.web.upstream import UpstreamError
 
 def _commit(session, result, query):
     if result.status == "ok":
+        plan = result.plan
+        if (
+            plan is None
+            or plan.action == "new_search"
+            or plan.topic is not None
+        ):
+            session.topic_generation = None
         session.state, session.pending = result.state, None
         session.pending_choice = None
         session.retrieval_text = result.retrieval_text

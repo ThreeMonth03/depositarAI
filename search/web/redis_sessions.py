@@ -3,8 +3,10 @@
 from contextlib import asynccontextmanager
 from dataclasses import replace
 import hashlib
+import re
 import secrets
 from typing import Annotated
+import unicodedata
 import zlib
 
 from pydantic import Field
@@ -27,6 +29,7 @@ from search.api.retrieval.schemas import (
 )
 from search.api.shared.schemas import StrictModel
 from search.catalog.policy import CATALOG_FIELDS
+from search.catalog.query import MAX_ALTERNATES
 from search.http.abuse import mark_event
 from search.serialization import strict_json
 from search.web.session_limits import (
@@ -61,6 +64,10 @@ MAX_SNAPSHOT_JSON_BYTES = 2 * 1024**2
 # its claim after this interval, and only the current claimant can commit.
 TURN_LEASE_SECONDS = 150
 CAS_ATTEMPTS = 4
+_TOPIC_MARKER = re.compile(r"depositar_catalog_([0-9a-f]{32})_([1-9][0-9]?)")
+# Match the frozen contract-14 retrieval branch when choosing an unused field.
+_LEGACY_HAN = re.compile("[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
+_LEGACY_OTHER = re.compile("[A-Za-z]+|[\u3040-\u30ff\uac00-\ud7af]")
 
 _CREATE = """
 local now = redis.call('TIME')
@@ -171,7 +178,12 @@ return {
 """
 
 _READ_STATE = """
-return {redis.call('GET', KEYS[1]), redis.call('GET', KEYS[2])}
+local catalog = redis.call('GET', KEYS[2])
+return {
+    redis.call('GET', KEYS[1]),
+    catalog,
+    catalog and redis.call('GET', KEYS[3]) or false
+}
 """
 
 _SAVE_SNAPSHOT = """
@@ -241,7 +253,8 @@ class _TurnMetadata(StrictModel):
 class _CatalogState(CatalogConditions):
     client: TurnId
     version: int = Field(ge=1, le=20)
-    topic: str = Field(max_length=256)
+    generation: TurnId
+    commit_id: TurnId
     formats: FormatCondition | None = None
     condition_choices: list[ConditionChoice] = Field(
         default_factory=list, max_length=MAX_FORMAT_VALUES
@@ -262,7 +275,7 @@ def _legacy_choices(choices):
     return [choice for choice in choices if choice.format in ROLLBACK_FORMATS]
 
 
-def _encode_catalog(session):
+def _encode_catalog(session, claim):
     state = session.state
     facets = {
         field: group
@@ -281,7 +294,8 @@ def _encode_catalog(session):
         _CatalogState(
             client=session.client,
             version=session.version,
-            topic=state.topic,
+            generation=session.topic_generation or claim,
+            commit_id=claim,
             formats=formats,
             condition_choices=choices,
             **facets,
@@ -291,7 +305,28 @@ def _encode_catalog(session):
     )
 
 
-def _restore_catalog(session, raw):
+def _with_saved_formats(visible, saved):
+    if saved is None:
+        return visible
+    if visible == _legacy_formats(saved):
+        return saved
+    sides = {}
+    for side in ("include", "exclude"):
+        old_values = getattr(saved, side)
+        current_values = list(getattr(visible, side, ()))
+        # An empty visible group clears the whole group if it existed in
+        # the projection. Only carry formats the old writer could not see.
+        if current_values or ROLLBACK_FORMATS.isdisjoint(old_values):
+            current_values.extend(
+                name for name in old_values if name not in ROLLBACK_FORMATS
+            )
+        sides[side] = current_values[:MAX_FORMAT_VALUES]
+    if not any(sides.values()):
+        return None
+    return FormatCondition(mode=getattr(visible, "mode", "any"), **sides)
+
+
+def _restore_catalog(session, raw, provenance):
     if raw is None:
         return
     try:
@@ -300,29 +335,76 @@ def _restore_catalog(session, raw):
         return
     if extra.client != session.client or extra.version > session.version:
         return
+    expected = (extra.generation, extra.version)
     if extra.version < session.version:
         mark_event("rollback_conditions_omitted")
-    if extra.topic != session.state.topic:
+        if provenance != expected:
+            return
+    elif session.snapshot_id != extra.commit_id or provenance not in (
+        None,
+        expected,
+    ):
         return
     additions = {field: getattr(extra, field) for field in CATALOG_FIELDS}
-    if (
-        extra.formats
-        and _legacy_formats(extra.formats) == session.state.formats
-    ):
-        additions["formats"] = extra.formats
+    additions["formats"] = _with_saved_formats(
+        session.state.formats, extra.formats
+    )
     session.state = session.state.model_copy(update=additions)
+    session.topic_generation = extra.generation
     if extra.version == session.version and extra.condition_choices:
         session.condition_choices = extra.condition_choices
 
 
-def _encode_metadata(session):
+def _uses_chinese(text):
+    query = unicodedata.normalize("NFKC", text.query)
+    return len(_LEGACY_HAN.findall(query)) > len(_LEGACY_OTHER.findall(query))
+
+
+def _mark_retrieval_text(text, generation, version):
+    if text is None:
+        return None
+    # Contract 14 echoes RetrievalText for structured edits. A successful
+    # text search rebuilds it, even when it returns to the same topic.
+    # Recall and ranking ignore the alternate for the unused language.
+    marker = f"depositar_catalog_{generation}_{version}"
+    if _uses_chinese(text):
+        if text.query_zh is None:
+            return text.model_copy(update={"query_zh": marker})
+    elif len(text.query_en) < MAX_ALTERNATES:
+        return text.model_copy(update={"query_en": [*text.query_en, marker]})
+    return text
+
+
+def _unmark_retrieval_text(text):
+    if text is None:
+        return text, None
+    if _uses_chinese(text):
+        match = _TOPIC_MARKER.fullmatch(text.query_zh or "")
+        update = {"query_zh": None}
+    else:
+        match = (
+            _TOPIC_MARKER.fullmatch(text.query_en[-1])
+            if text.query_en
+            else None
+        )
+        update = {"query_en": text.query_en[:-1]}
+    if match is None:
+        return text, None
+    generation, version = match.groups()
+    return text.model_copy(update=update), (generation, int(version))
+
+
+def _encode_metadata(session, generation=None):
     choices = _legacy_choices(session.condition_choices)
-    if session.retrieval_text is None and not choices:
+    text = session.retrieval_text
+    if text is None and not choices:
         return b""
+    if generation is not None:
+        text = _mark_retrieval_text(text, generation, session.version)
     return (
         _TurnMetadata(
             version=session.version,
-            retrieval_text=session.retrieval_text,
+            retrieval_text=text,
             condition_choices=choices,
         )
         .model_dump_json()
@@ -330,16 +412,21 @@ def _encode_metadata(session):
     )
 
 
-def _restore_metadata(session, raw):
+def _restore_metadata(session, raw, *, load=True):
     if raw is None:
         return
     try:
         metadata = _TurnMetadata.model_validate(strict_json(raw))
     except (ValueError, TypeError, RecursionError):
-        raise SessionError(410, "session_expired") from None
+        if load:
+            raise SessionError(410, "session_expired") from None
+        return
     if metadata.version == session.version:
-        session.retrieval_text = metadata.retrieval_text
-        session.condition_choices = metadata.condition_choices
+        text, provenance = _unmark_retrieval_text(metadata.retrieval_text)
+        if load:
+            session.retrieval_text = text
+            session.condition_choices = metadata.condition_choices
+        return provenance
 
 
 def _legacy_state(state):
@@ -496,9 +583,13 @@ class RedisSessions(Sessions):
 
     async def read(self, token, owner):
         key = self._key(token)
-        raw, extra = await self._script(_READ_STATE, [key, key + ":catalog"])
+        raw, extra, metadata = await self._script(
+            _READ_STATE, [key, key + ":catalog", key + ":metadata"]
+        )
         session = self._owned(raw, owner)
-        _restore_catalog(session, extra)
+        if extra is not None:
+            provenance = _restore_metadata(session, metadata, load=False)
+            _restore_catalog(session, extra, provenance)
         return session
 
     async def _load_turn(self, key, owner):
@@ -513,8 +604,8 @@ class RedisSessions(Sessions):
             ],
         )
         session = self._owned(raw, owner)
-        _restore_metadata(session, metadata)
-        _restore_catalog(session, extra)
+        provenance = _restore_metadata(session, metadata)
+        _restore_catalog(session, extra, provenance)
         return raw, session, claim, attempts
 
     async def reconcile(self, token, owner, version, attempts):
@@ -663,16 +754,27 @@ class RedisSessions(Sessions):
         raise SessionError(409, "session_changed")
 
     async def _update(self, key, raw, value, claim=""):
+        catalog_state = _encode_catalog(value, claim) if claim else b""
+        # Use the existing commit ID to bind the sidecar to this record,
+        # including turns that did not opt into a browser replay snapshot.
         record = _encode(
-            replace(value, condition_choices=[]) if claim else value,
+            replace(
+                value,
+                condition_choices=[],
+                snapshot_id=claim if catalog_state else value.snapshot_id,
+            )
+            if claim
+            else value,
             preserve_schema_4=not claim,
         )
         keys, args = [key, key + ":turn"], [raw, record, claim]
         if claim:
             # The metadata follows the same lease, version and expiry
             # as the record.
-            metadata = _encode_metadata(value)
-            catalog_state = _encode_catalog(value)
+            generation = (
+                (value.topic_generation or claim) if catalog_state else None
+            )
+            metadata = _encode_metadata(value, generation)
             if (
                 len(record) + len(metadata) + len(catalog_state)
                 > MAX_SESSION_STATE_BYTES
