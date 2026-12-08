@@ -652,6 +652,64 @@ for (const [device, viewport] of Object.entries({
   desktop: { width: 1280, height: 900 },
   mobile: { width: 360, height: 800 },
 })) {
+  test(`long publisher labels stay within scrollable options on ${device}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(viewport);
+    await page.emulateMedia({ colorScheme: "light" });
+    const publisher = "跨區域流域監測與開放觀測資料研究計畫".repeat(18);
+    const options = [
+      { value: publisher, count: 1 },
+      ...Array.from({ length: 12 }, (_, index) => ({
+        value: `測試觀測中心 ${index + 1}`,
+        count: 1,
+      })),
+    ];
+    await page.route("**/api/turn", async (route) => {
+      const response = await route.fetch();
+      const reply: Reply = await response.json();
+      reply.result.search!.facets = { publisher: options };
+      await route.fulfill({ response, json: reply });
+    });
+    await firstSearch(page, "樣本觀測");
+    await byName(page, "發布者").click();
+    const menu = toolbar(page).getByRole("group", { name: "要包含的發布者" });
+    const rows = menu.locator("label");
+    await expect(rows).toHaveCount(options.length);
+    expect(
+      await menu.evaluate((list) => list.scrollHeight > list.clientHeight),
+    ).toBe(true);
+    await page.evaluate(() => document.fonts.ready);
+
+    const bounds = await rows.evaluateAll((labels) =>
+      labels.map((label) => {
+        const row = label.getBoundingClientRect();
+        const text = label.querySelector("span")!.getBoundingClientRect();
+        return {
+          top: Math.min(row.top, text.top),
+          bottom: Math.max(row.bottom, text.bottom),
+        };
+      }),
+    );
+    for (let index = 1; index < bounds.length; index++)
+      expect(bounds[index - 1].bottom).toBeLessThanOrEqual(bounds[index].top);
+
+    const longRow = rows.first();
+    const metrics = await longRow
+      .locator("span")
+      .first()
+      .evaluate((text) => ({
+        height: text.getBoundingClientRect().height,
+        lineHeight: Number.parseFloat(getComputedStyle(text).lineHeight),
+      }));
+    expect(metrics.height).toBeLessThanOrEqual(2 * metrics.lineHeight + 0.5);
+    await expect(longRow).toHaveAttribute("title", publisher);
+    await expect(longRow.getByRole("checkbox")).toHaveAccessibleName(
+      `${publisher} 1 筆`,
+    );
+    await capture(page, `${device}-long-publisher`, toolbar(page));
+  });
+
   for (const colorScheme of ["light", "dark"] as const) {
     test(`catalog filter budget updates its live region on ${device} in ${colorScheme}`, async ({
       page,
