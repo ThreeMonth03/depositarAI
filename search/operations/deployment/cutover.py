@@ -1,10 +1,13 @@
 """Observe replacement prerequisites and record the cutover decision."""
 
-from contextlib import ExitStack, contextmanager
-from datetime import datetime
+from contextlib import ExitStack, closing, contextmanager
+from datetime import datetime, timezone
+import fcntl
+from http.client import HTTPSConnection
 import os
 from pathlib import Path
 import re
+import ssl
 import subprocess
 import time
 from types import SimpleNamespace
@@ -15,6 +18,7 @@ from search.operations.catalog import execution
 from search.operations.deployment import (
     composition,
     cutover_catalog,
+    edge_tls_config,
     inference,
     inference_runtime,
     runtime_docker,
@@ -25,6 +29,7 @@ from search.operations.deployment.gateway import activation, bindings
 from search.operations.deployment.gateway import runtime as gateway_runtime
 from search.operations.deployment.images import build as image_build
 from search.operations.deployment.public_entry import preflight as public_entry
+from search.operations.deployment.public_entry import modes
 from search.operations.deployment.release import controller, peer
 from search.operations.deployment.release import runtime as release_runtime
 from search.operations.shared import network_pool, private_io
@@ -100,6 +105,53 @@ class RecoveryReceiptError(ValueError):
     def __init__(self, operation_error):
         super().__init__("update_recovery_receipt_write_failed")
         self.operation_error = operation_error
+
+
+def _restore_time(value):
+    if value is None:
+        return b"unknown\n"
+    instant = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    if instant.tzinfo is None or instant <= datetime.now(timezone.utc):
+        raise ValueError("vm_maintenance_restore_time_invalid")
+    return (
+        instant.astimezone(timezone.utc)
+        .strftime("%Y-%m-%dT%H:%M:%SZ\n")
+        .encode("ascii")
+    )
+
+
+def _verify_vm_maintenance(public_origin, ca_file):
+    host, authority, port = edge_tls_config.public_authority(public_origin)
+    context = ssl.create_default_context(cafile=ca_file)
+    with closing(
+        HTTPSConnection(host, port, context=context, timeout=5)
+    ) as connection:
+        connection.request("GET", "/", headers={"Host": authority})
+        with connection.getresponse() as response:
+            if (
+                response.status != 503
+                or response.getheader(edge_tls_config.VM_MAINTENANCE_HEADER)
+                != "planned"
+                or modes.MAINTENANCE_MARKER not in response.read(8192)
+            ):
+                raise ValueError("vm_maintenance_not_active")
+
+
+def vm_downtime(directory, public_origin, command, *, restore_at, ca_file):
+    """Keep VM maintenance active through stop and verified startup."""
+    # The VM keeps this generation mounted while the product host is offline.
+    # An interrupted or failed command leaves its maintenance response active.
+    estimate = _restore_time(restore_at)
+    fd = private_io.open_directory(directory)
+    name = edge_tls_config.VM_MAINTENANCE_FILE
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        private_io.write_file(fd, name, estimate, replace=True, max_bytes=32)
+        _verify_vm_maintenance(public_origin, ca_file)
+        subprocess.run(command, check=True)
+        os.unlink(name, dir_fd=fd)
+    finally:
+        os.close(fd)
 
 
 class _Checks:

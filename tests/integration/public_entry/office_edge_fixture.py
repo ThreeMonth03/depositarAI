@@ -17,7 +17,7 @@ from search.operations.deployment import edge_tls, edge_tls_config
 from search.operations.deployment.gpu.collect import DOCKER_PREFIX
 from tests.integration.public_entry.office_edge_probe import (
     TLSConnection,
-    assert_local_error,
+    assert_maintenance,
     assert_response_policy,
 )
 
@@ -73,7 +73,7 @@ def loopback_forwarder(origin_port, *, listen_port=0):
 
 
 @contextmanager
-def stall_after_tls(certs):
+def tls_upstream(certs, *, status=None):
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(certs / "server.crt", certs / "server.key")
     context.load_verify_locations(certs / "vm-ca.crt")
@@ -89,7 +89,14 @@ def stall_after_tls(certs):
             ):
                 if tls.recv(65536):
                     requested.set()
-                    stopping.wait()
+                    if status is None:
+                        stopping.wait()
+                    else:
+                        response = (
+                            f"HTTP/1.1 {status} Upstream\r\n"
+                            "Content-Length: 0\r\nConnection: close\r\n\r\n"
+                        )
+                        tls.sendall(response.encode("ascii"))
 
     with LoopbackServer(("127.0.0.1", 0), StalledResponse) as server:
         worker = Thread(target=server.serve_forever)
@@ -236,6 +243,9 @@ class OfficeEdgeFixture:
         service["volumes"][1]["source"] = str(
             edge_tls_config.ASSETS / edge_tls_config.ABUSE_SCRIPT
         )
+        service["volumes"][2]["source"] = str(
+            edge_tls_config.ASSETS / "vm-maintenance.js"
+        )
         service["networks"] = {
             "edge-tls": {"ipv4_address": str(self.subnet[4])},
             **{name: {"aliases": [name + "-office"]} for name in clients},
@@ -308,14 +318,26 @@ class OfficeEdgeFixture:
             timeout=timeout,
         )
 
-    def assert_vm_transport_error(self, port, status, code, *, timeout=8):
-        self._health(
+    def assert_vm_maintenance(self, port, *, path="/", **expected):
+        authority = urlsplit(self.public_origin).netloc
+        connection = TLSConnection(
+            "127.0.0.1",
             port,
-            urlsplit(self.public_origin).hostname,
-            self._office_context(),
-            timeout=timeout,
-            error=(status, code),
+            name=urlsplit(self.public_origin).hostname,
+            context=self._office_context(),
+            timeout=8,
         )
+        api = path.startswith("/api/")
+        try:
+            connection.request(
+                "POST" if api else "GET", path, headers={"Host": authority}
+            )
+            with connection.getresponse() as response:
+                assert_maintenance(
+                    response, hsts=self.hsts, api=api, **expected
+                )
+        finally:
+            connection.close()
 
     def _office_context(self):
         return ssl.create_default_context(
@@ -383,7 +405,7 @@ class OfficeEdgeFixture:
             )
         return self._health(self.origin_port, ORIGIN_NAME, context)
 
-    def _health(self, port, name, context, *, timeout=2, error=None):
+    def _health(self, port, name, context, *, timeout=2):
         authority = urlsplit(self.public_origin).netloc
         connection = TLSConnection(
             "127.0.0.1",
@@ -396,12 +418,6 @@ class OfficeEdgeFixture:
             connection.request("GET", "/healthz", headers={"Host": authority})
             with connection.getresponse() as response:
                 hsts = name != ORIGIN_NAME and self.hsts
-                if error is not None:
-                    status, code = error
-                    assert_local_error(
-                        response, status, {"code": code}, hsts=hsts
-                    )
-                    return
                 assert_response_policy(response.headers, hsts=hsts)
                 payload = (
                     json.load(response) if response.status == 200 else None

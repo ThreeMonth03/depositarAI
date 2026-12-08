@@ -628,6 +628,12 @@ def main():
     vm.add_argument("--origin-name", required=True)
     vm.add_argument("--origin-address", required=True)
     vm.add_argument("--origin-port", type=int, required=True)
+    downtime = commands.add_parser("vm-downtime")
+    downtime.add_argument("--vm-dir", type=Path, required=True)
+    downtime.add_argument("--public-origin", required=True)
+    downtime.add_argument("--ca-file", type=Path)
+    downtime.add_argument("--restore-at", help="ISO 8601 time with offset")
+    downtime.add_argument("command", nargs=argparse.REMAINDER)
     reverse = commands.add_parser("run-reverse")
     reverse.add_argument("--settings", type=Path, required=True)
     options = parser.parse_args()
@@ -661,6 +667,8 @@ def _operate(options):
                 hsts=options.hsts,
             )
         )
+    elif options.action == "vm-downtime":
+        _vm_downtime(options)
     elif options.action == "prepare-origin":
         from search.operations.deployment.public_entry.profile import (
             load_public_entry_config,
@@ -688,3 +696,18 @@ def _operate(options):
             start(options.state_root, options.generation, command)
         else:
             stop(options.state_root, command)
+
+
+def _vm_downtime(options):
+    from search.operations.deployment.cutover import vm_downtime
+
+    command = options.command
+    if len(command) < 2 or command[0] != "--":
+        raise ValueError("vm_downtime_command_required")
+    vm_downtime(
+        options.vm_dir,
+        options.public_origin,
+        command[1:],
+        restore_at=options.restore_at,
+        ca_file=options.ca_file,
+    )

@@ -6,6 +6,7 @@ import re
 from urllib.parse import urlsplit
 
 from search.operations.config import native_gateway_network
+from search.operations.deployment.public_entry import modes
 
 
 ASSETS = Path(__file__).resolve().parents[3] / "deploy/edge-tls"
@@ -16,6 +17,8 @@ DIRECTORY = "/run/edge-tls"
 MATERIAL = ("server.crt", "server.key", "vm-ca.crt")
 FINGERPRINT_SCRIPT = "client-fingerprint.js"
 ABUSE_SCRIPT = "abuse.js"
+VM_MAINTENANCE_FILE = "maintenance"
+VM_MAINTENANCE_HEADER = "X-DepositAR-Maintenance"
 FILES = ("nginx.conf", FINGERPRINT_SCRIPT, *MATERIAL)
 ENTRYPOINT = "/usr/sbin/nginx"
 ARGS = ("-c", DIRECTORY + "/nginx.conf", "-g", "daemon off;")
@@ -119,7 +122,7 @@ def _render(
             else f"/etc/nginx/{ABUSE_SCRIPT}"
         ),
     }
-    source = (ASSETS / f"{template}.conf.template").read_text()
+    source = (ASSETS / f"{template}.conf.template").read_text(encoding="utf-8")
     source = re.sub(r"@([A-Z_]+)@", lambda m: fields[m[1]], source)
     return re.sub(r"@([A-Z_]+)@", lambda m: fields[m[1]], source).encode()
 
@@ -185,11 +188,15 @@ def render_vm(
         "$proxy_protocol_addr",
         hsts=hsts,
         VM_LISTEN=listen,
-        VM_TIMEOUT_STATUS="503" if transport == SSH_REVERSE else "504",
-        VM_TIMEOUT_CODE=(
-            "service_unavailable"
-            if transport == SSH_REVERSE
-            else "gateway_timeout"
+        VM_MAINTENANCE_PATH=f"{DIRECTORY}/{VM_MAINTENANCE_FILE}",
+        VM_MAINTENANCE_HEADER=VM_MAINTENANCE_HEADER,
+        VM_MAINTENANCE_CODE=modes.MAINTENANCE_CODE,
+        VM_MAINTENANCE_HTML=(
+            (ASSETS / "maintenance.html")
+            .read_text(encoding="utf-8")
+            .rstrip()
+            .replace("@MARKER@", modes.MAINTENANCE_MARKER.decode("ascii"))
+            .replace("'", "\\'")
         ),
         ORIGIN_NAME=dns_name(origin_name),
         ORIGIN=f"{origin_address}:{port_number(origin_port)}",

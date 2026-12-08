@@ -18,6 +18,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit
 from office_edge_probe import (
     TLSConnection,
     assert_local_error,
+    assert_maintenance,
     assert_response_policy,
 )
 from public_entry_fixture import ORIGIN, _challenge_proof, _read_challenge
@@ -544,7 +545,7 @@ def _office_audit():
     gated, _ = _audit_request("POST", "/api/turn", 403)
     turn, api_overload = _audit_turns()
     with _held_connections("release-a", 32):
-        overload, _ = _audit_request("GET", "/healthz", 502)
+        overload, _ = _audit_request("GET", "/healthz", 503)
     print(
         json.dumps(
             {
@@ -579,14 +580,9 @@ def _direct_audit():
 def _office_maintenance_limit():
     source = "client-b"
     with _request("GET", "/verify", source=source) as response:
-        assert response.status == 503
-        assert response.headers.get_content_type() == "text/html"
-        assert_response_policy(response.headers, hsts=True, challenge=True)
-        assert b'data-public-entry-mode="maintenance"' in response.read()
+        assert_maintenance(response, hsts=True, challenge=True)
     with _request("POST", "/api/turn", source=source) as response:
-        assert_local_error(
-            response, 503, {"code": "public_entry_maintenance"}, hsts=True
-        )
+        assert_maintenance(response, hsts=True, api=True)
     with _request("GET", "/healthz", source=source) as response:
         assert response.status == 200
         assert json.load(response) == {"status": "ok"}
@@ -611,18 +607,7 @@ def _office_expensive_limit(*, source, before_limit):
 
 def _office_unavailable(path):
     with _request("GET", path) as response:
-        if path == "/verify":
-            assert_local_error(
-                response,
-                503,
-                {"code": "service_unavailable"},
-                hsts=True,
-                challenge=True,
-            )
-        else:
-            assert_local_error(
-                response, 502, {"code": "bad_gateway"}, hsts=True
-            )
+        assert_maintenance(response, hsts=True, challenge=path == "/verify")
 
 
 def _assert_asset_policy(path):

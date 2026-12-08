@@ -681,7 +681,8 @@ origin 的封存、執行中的容器及網路須相符。已支援辦公室 mTL
 
   預檢通過後，若新版本需要重新準備入口並沿用舊資料，先做
   [公開入口儲存預檢](#public-entry-storage-preflight)。啟用 native 公開入口的站點接著
-  [停用入口並解除共用網路](#stop-native-public-entry)，再依序執行下列命令。
+  [進入維護並解除公開入口的共用網路](#stop-native-public-entry)，再依序執行下列命令。
+  使用辦公室 VM 的站點，把停止、啟動與驗證放在同一次 `vm-downtime` 操作中。
   `stop-gateway --for-update` 只接受最近 30 分鐘內通過的收據，並核對現役指標、
   目標設定、Compose 身分與候選。它持有同一把產品鎖與目標 catalog 鎖，複查 GPU、
   網段及鎖的身分後才停止 gateway。預檢後修改目標時，重新執行預檢。
@@ -967,13 +968,26 @@ ssh -N -L 18083:127.0.0.1:18083 user@your-server
 
 <a id="stop-native-public-entry"></a>
 
-#### 停機前停用入口並解除共用網路
+#### 停機前進入維護並解除共用網路
 
-先在外層 HTTPS 代理停用此站台到防爬入口的轉送。外層代理獨立於產品，使用站台既有的
-維護設定套用變更。辦公室 VM 使用部署時的 Compose 與環境變數，在 VM 執行
-`docker compose -f deploy/edge-tls/vm.compose.json stop edge`。
-若代理是由 systemd 管理的 Nginx，修改本站的轉送規則後，執行
-`sudo nginx -t && sudo systemctl reload nginx` 套用，恢復轉送時也用同一命令。
+辦公室 VM 先依[部署 VM](#deploy-office-edge-vm)安裝支援維護頁的版本。停機更新時保持 VM
+的 HTTPS listener、origin 與 SSH 反向轉送運行。從 VM 用部署帳號執行 `vm-downtime`，
+把下方解除入口、[停機更新](#release-downtime-sequence)和[恢復](#restore-native-public-entry)
+的步驟放入操作者準備的主機端流程。流程中每一步失敗都須讓整個命令以非零狀態結束。
+以下使用既有的操作 SSH 登入。產品主機上的腳本需包含私有網站驗證及 `up-public-entry`。
+
+```sh
+python3 scripts/edge_tls.py vm-downtime --vm-dir "$EDGE_TLS_VM_DIR" \
+  --public-origin "$public_origin" --ca-file "$office_ca" \
+  --restore-at "$estimated_restore_at" -- ssh "$product_host" bash -se < "$update_steps"
+```
+
+`EDGE_TLS_VM_DIR` 指向目前運行的私有世代目錄。VM 必須能用公眾主機名連回自己的 HTTPS
+入口。若入口使用系統信任的憑證，可省略 `--ca-file`。`--restore-at` 接受帶時區的 ISO 8601
+時間（例如 `2030-01-15T18:30:00+08:00`），沒有可靠估計時省略該參數。
+工具先在 VM 切換到維護回應並經 HTTPS 核對 `503`，才執行主機端命令。等待期間每個新請求
+由 VM 回應。其他外層 HTTPS 代理沿用各站台的維護設定，在拆除公開入口前先停用本站的轉送。
+
 將 `entry_config` 設為現役的入口設定檔路徑。下列命令從入口的 `active.json`
 讀取現役封存的 Compose 檔，停止並移除入口專案的容器。
 
@@ -1005,9 +1019,11 @@ python3 scripts/depositarai.py up-public-entry \
   --entry-config "$entry_config" --native-gateway
 ```
 
-入口啟動成功後，在外層 HTTPS 代理恢復此站台到防爬入口的轉送。辦公室 VM 使用
-[部署 VM 的啟動命令](#deploy-office-edge-vm)。`https_ca` 指向客戶端
-驗證外層 HTTPS 的測試 CA 憑證，`public_origin` 從入口設定取得。
+`up-public-entry` 通過入口內部健康與網站檢查、主機端命令成功結束後，`vm-downtime`
+會解除 VM 維護，原 listener 接續轉送。若命令失敗或中斷，VM 保留維護頁。查明原因後，用
+同一個 `vm-downtime` 執行剩下的步驟，或包住[回復舊版本](#downtime-recovery)的步驟，驗證
+成功後再解除。其他外層 HTTPS 代理依原操作恢復轉送。`https_ca` 指向客戶端驗證外層 HTTPS
+的測試 CA 憑證，`public_origin` 從入口設定取得。
 
 ```sh
 public_origin=$(jq -er '.public_origin | strings' "$entry_config") &&
@@ -1017,7 +1033,8 @@ public_origin=$(jq -er '.public_origin | strings' "$entry_config") &&
 
 使用瀏覽器經由同一 HTTPS origin 驗證首頁載入、訪客搜尋、追問及重設，再從兩個來源
 確認各自的配額。若保留中的模式為 `maintenance`，先驗證首頁與 API 都回維護狀態，
-待事件結束再執行搜尋驗收。若入口啟動或 HTTPS 驗收失敗，先停用外層轉送。
+待事件結束再執行搜尋驗收。若解除 VM 維護後的 HTTPS 驗收失敗，以 `vm-downtime` 包住
+診斷和回復流程，讓訪客在處理期間繼續看到維護頁。
 
 `deployment_failed` 會在清理前把階段、原因代碼、受影響服務、容器狀態、
 發布埠檢查和最近最多五次健康檢查的時間與退出碼寫入私人
@@ -1366,6 +1383,12 @@ TLS 入口會統一套用安全標頭。防爬頁可從同源載入資產，並�
 `/robots.txt` 允許索引首頁，並排除 API、驗證與診斷路徑。版本化網站資產可快取
 一年，其他回應維持 `no-store`。
 
+在第一次保留 listener 的停機更新前，先以這套部署資產更新正在使用的 VM 代理。
+`render-vm` 將雙語維護頁封入 Nginx 設定。遇到上游 502、503、504、連線失敗或
+計畫停機時，由 VM 回 `503` 和 `Retry-After`。有預計恢復時間時，頁面顯示 UTC 時間，
+已開啟的搜尋頁換算為瀏覽器當地時間。沒有估計值或估計時間已過時，頁面顯示稍後恢復，
+`Retry-After` 提示等待 60 秒。已開啟的搜尋頁會保留失敗的搜尋文字，供使用者手動重送。
+
 ```sh
 umask 077
 export EDGE_TLS_UID="$(id -u)" EDGE_TLS_GID="$(id -g)"
@@ -1426,16 +1449,17 @@ curl --cacert "$office_ca" -fsS -D - -o /dev/null "$public_origin/healthz"
 | 防爬入口 | 503 | `service_unavailable` | 無 |
 | 防爬入口維護模式的 API | 503 | `public_entry_maintenance` | 無 |
 | origin | 403 | `forbidden` | 無 |
-| origin、VM | 502 | `bad_gateway` | 無 |
-| origin、直連 VM | 504 | `gateway_timeout` | 無 |
-| SSH 反向轉送 VM | 503 | `service_unavailable` | 無 |
+| origin | 502 | `bad_gateway` | 無 |
+| origin | 504 | `gateway_timeout` | 無 |
+| VM 維護 API | 503 | `public_entry_maintenance` | 無 |
 
 防爬入口將本地的 500、502、503、504 統一回成 503。HTTP 速率與連線預算先於
 維護回應和防爬驗證，超額請求仍回 429。維護模式的網頁回 503 HTML，同樣套用
 安全標頭與 `no-store`。上述回應的 JSON 頂層只含
 `error`。防爬入口加上 `Content-Type: application/json`、`Cache-Control: no-store`、
-`X-Content-Type-Options`、`X-Frame-Options`、`Referrer-Policy`，只在本地 429
-加 `Retry-After`。origin 與 VM 的 HTTPS 政策統一這些安全與快取標頭，再加上
+`X-Content-Type-Options`、`X-Frame-Options`、`Referrer-Policy`，在本地 429
+加 `Retry-After`。VM 在維護頁和維護 API 也加 `Retry-After`，計畫停機期間另帶
+`X-DepositAR-Maintenance: planned`。origin 與 VM 的 HTTPS 政策統一這些安全與快取標頭，再加上
 `Content-Security-Policy`、`Permissions-Policy`，在 VM 啟用 HSTS 時再加
 `Strict-Transport-Security`。回應可帶標準 HTTP 傳輸標頭
 `Date`、`Server`、`Content-Length` 和 `Connection`。
@@ -1650,7 +1674,7 @@ VM 憑證私鑰才能通過主機驗證。
 
 6. 依 [VM 驗收](#deploy-office-edge-vm)確認 HTTPS、Secure cookie、搜尋與來源配額。
    在維護窗口停用並重啟 SSH 服務做一次故障演練。在無轉送或 upstream 逾時時，
-   VM 回 502 或 503。TLS 握手後的讀取上限沿用正常長請求的 140 秒。
+   VM 回 503 維護頁。TLS 握手後的讀取上限沿用正常長請求的 140 秒。
    VM 端的私有 SSH session 在 keepalive 連續無回應後關閉舊監聽。若 VM 持續收到
    本機探測，獨立的 30 秒用戶端輸入期限仍會回收失聯 session，即使外層系統 SSH
    連線仍存活。若埠暫時被佔用，SSH 會退出，systemd 五秒後重試。

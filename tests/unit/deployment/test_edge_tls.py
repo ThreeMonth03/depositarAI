@@ -350,7 +350,7 @@ assert not runner.actions, runner.actions
         config = (state / generation / "nginx.conf").read_text()
         self.assertIn("set_real_ip_from 192.0.2.20/32;", config)
 
-    def test_tls_proxies_keep_local_bad_gateway_json(self):
+    def test_origin_keeps_local_bad_gateway_json(self):
         origin = edge.render_origin(
             self.entry.public_origin,
             "192.0.2.20",
@@ -358,17 +358,11 @@ assert not runner.actions, runner.actions
             "192.0.2.10",
             8080,
         )
-        direct = edge.render_vm(
-            self.entry.public_origin, "origin.test", "192.0.2.10", 8443
+        self.assertIn(b"error_page 502 = @bad_gateway;", origin)
+        self.assertIn(b"default_type application/json;", origin)
+        self.assertIn(
+            b"""return 502 '{"error":{"code":"bad_gateway"}}';""", origin
         )
-        for config in (origin, direct):
-            with self.subTest(config=config.splitlines()[0]):
-                self.assertIn(b"error_page 502 = @bad_gateway;", config)
-                self.assertIn(b"default_type application/json;", config)
-                self.assertIn(
-                    b"""return 502 '{"error":{"code":"bad_gateway"}}';""",
-                    config,
-                )
 
     def test_render_vm_cli_keeps_mtls_and_uses_only_reverse_loopback(self):
         cli = [
