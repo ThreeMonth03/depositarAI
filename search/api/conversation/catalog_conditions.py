@@ -39,16 +39,15 @@ ALIASES = {
 }
 
 _NAMES = {
-    "publisher": r"發布者|发布者|發布機構|发布机构|\bpublishers?\b",
-    "data_type": r"資料類型|资料类型|数据类型|\bdata types?\b",
+    "publisher": (
+        r"發布者|发布者|出版單位|出版单位|發布機構|发布机构|機關|机关"
+        r"|\bpublishers?\b"
+    ),
+    "data_type": r"資料類型|资料类型|数据类型|類型|类型|\b(?:data )?types?\b",
     "language": r"資料語言|资料语言|数据语言|語言|语言|\blanguages?\b",
 }
 _FIELD = "(?:" + "|".join(_NAMES.values()) + ")"
 _CLAUSE_PUNCTUATION = re.compile(r"[,。.;!?\n]")
-_NEGATION = re.compile(
-    r"不|[別别非]|排除|剔除|除了|去掉"
-    r"|(?<![a-z0-9])(?:not|except|without|exclude)(?![a-z0-9])"
-)
 _OPERATORS = {
     "exclude": (
         r"(?:排除|剔除|除了|去掉|[別别非]|"
@@ -58,7 +57,7 @@ _OPERATORS = {
     ),
     "include": (
         r"(?<![非不])只要|僅限|仅限|限定|包含"
-        r"|\b(?:only|include|published by|from)\b"
+        r"|\b(?:only|include)\b"
     ),
     "replace": r"改成|改為|改为|改用|\b(?:switch|change) to\b",
     "add": r"加上|還要|还要|也要|\balso include\b",
@@ -68,6 +67,15 @@ _OPERATOR = re.compile(
     "|".join(rf"(?P<{name}>{pattern})" for name, pattern in _OPERATORS.items())
 )
 _ASSIGN = r"[:=]|為|为|是|要|限於|限于|\bis\b"
+_VALUE_PREFIX = {
+    field: re.compile(rf"(?:{name})\s*(?:{_ASSIGN})?\s*$")
+    for field, name in _NAMES.items()
+}
+_FIELD_PREPOSITION = {
+    "publisher": re.compile(r"\bby\s*$|(?:由|取自)\s*$"),
+    "data_type": re.compile(r"格式\s*[:=]?\s*$"),
+    "language": re.compile(r"\bin\s*$"),
+}
 _CLAUSE = re.compile(
     rf"{_CLAUSE_PUNCTUATION.pattern}|"
     r"(?:而且|另外|同時|同时|並且|并且|並|并|但|\bbut\b)"
@@ -81,15 +89,19 @@ _OPEN_QUOTE = r"[「『“‘\x22']"
 _CLOSE_QUOTE = r"[」』”’\x22']"
 _VALUE_END = re.compile(
     rf"\s*{_CLOSE_QUOTE}?\s*(?:的\s*)?"
-    r"(?:$|資料|资料|數據|数据|版|撰寫|撰写|呈現|檔案|档案"
-    r"|(?:以|之)外|-language|\b(?:data|datasets?)\b)"
+    r"(?:$|(?:資料集?|资料集?|數據|数据|檔案|档案)(?=$|\s|的)"
+    r"|版(?=$|\s|的|資料|资料)|-language|\b(?:data|datasets?)\b)"
 )
 _PUBLISHER_END = re.compile(
     rf"\s*{_CLOSE_QUOTE}?\s*"
-    r"(?:所?(?:發布|发布|提供|出品)的|的(?:資料|资料|$))"
+    r"(?:所?(?:發布|发布|出版|提供|出品)的|的(?:資料|资料|$)"
+    r"|(?:聯合|联合)?(?:編製|编制))"
 )
-_PUBLISHER_SOURCE = re.compile(
-    r"(?:找|由|所|只要|不要|排除|除了|不接受).*(?:發布|发布|提供|出品)的"
+_PUBLISHER_SUFFIX = re.compile(
+    rf"\s*{_CLOSE_QUOTE}?\s*所?(?:發布|发布|出版|提供|出品)的"
+)
+_LANGUAGE_SUFFIX = re.compile(
+    r"\s*(?:版(?=$|\s|的|資料|资料|數據|数据)|[語语]的(?:資料|资料))"
 )
 _OPERAND_PREFIX = re.compile(
     rf"\s*(?:(?:{_FIELD})\s*)?(?:(?:{_ASSIGN})\s*)?"
@@ -101,9 +113,12 @@ _LOOKUP_PREFIX = re.compile(
 )
 _LINK_LEFT = re.compile(rf"\s*{_CLOSE_QUOTE}?\s*")
 _LINK_RIGHT = re.compile(rf"\s*{_OPEN_QUOTE}?\s*")
-_POSTFIX = re.compile(
-    rf"\s*{_CLOSE_QUOTE}?\s*(?:一律|一概|都|也|則|要)?\s*"
-    rf"{_OPERATOR.pattern}\s*$"
+_POSTFIX_EXCLUDE = re.compile(
+    rf"\s*{_CLOSE_QUOTE}?\s*"
+    r"(?:所?(?:發布|发布|出版)的\s*)?"
+    r"(?:(?:的\s*)?(?:資料|资料|data)\s*)?"
+    r"(?:一律|一概|都|也|則)?\s*"
+    r"(?:以外|之外|除外|(?:不算|不要|\bexcluded|\bexcept)(?=\s*(?:$|的)))"
 )
 _UNKNOWN_LANGUAGE = re.compile(
     r"(?:法|德|西班牙|葡萄牙|阿拉伯|俄|韓|韩|義大利|意大利)(?:文|語|语)"
@@ -176,43 +191,15 @@ def _mentions(text, vocabulary):
             end = -negative_end
 
 
-def _mention_operations(text, vocabulary):
-    """Collect every facet value directly from the submitted wording."""
-    mentions = tuple(_mentions(text, vocabulary))
-    punctuation = iter(_outside_mentions(text, _CLAUSE_PUNCTUATION, mentions))
-    boundary = next(punctuation, None)
-    start = previous = 0
-    negative = affirmative = False
-    for (_, end), group in groupby(
-        mentions, key=lambda item: (item.start, item.end)
-    ):
-        items = tuple(group)
-        offset = items[0].start
-        while boundary and boundary.start() < offset:
-            start = boundary.end()
-            boundary = next(punctuation, None)
-            negative = affirmative = False
-        prefix = text[max(start, previous) : offset]
-        local_negative = bool(_NEGATION.search(prefix))
-        negative = negative or local_negative
-        affirmative = (affirmative and not local_negative) or any(
-            op.lastgroup in {"include", "add", "replace"}
-            for op in _OPERATOR.finditer(prefix)
-        )
-        for item in items:
-            if item.labels:
-                operation = "exclude" if negative else "mention"
-                yield item.field, operation, item.labels
-                if affirmative:
-                    yield item.field, "include", item.labels
-        previous = end
-
-
 def _field_mentions(text):
     return {
         field
         for field, name in _NAMES.items()
-        if re.search(rf"(?:{name})\s*(?:{_ASSIGN}|{_OPERATOR.pattern})", text)
+        if re.search(
+            rf"(?:{name})\s*(?:[:=]|{_OPERATORS['replace']}|"
+            rf"{_OPERATORS['add']}|排除|剔除|不要|\bexclude\b)",
+            text,
+        )
         or re.search(
             rf"(?:{_OPERATORS['clear']})\s*(?:{name})"
             r"(?:的?(?:限制|條件|条件)| filters?)?\s*(?=$|[,。;!?並并])",
@@ -244,7 +231,7 @@ def _outside_mentions(text, pattern, mentions):
     )
 
 
-def _parts(text, mentions, named):
+def _parts(text, mentions):
     """Split separately written operands while protecting complete labels."""
     start = 0
     alternatives = False
@@ -255,7 +242,7 @@ def _parts(text, mentions, named):
             else _LINK_RIGHT.fullmatch(text[link.end() : item.start])
             for item in mentions
         )
-        if named or adjacent:
+        if adjacent:
             yield text[start : link.start()], alternatives
             start = link.end()
             alternatives = bool(_OR.fullmatch(link[0].strip(" ,")))
@@ -276,76 +263,155 @@ def _operation(operators):
     )
 
 
-def _explicit(text, item, named, operators, prior):
-    prefix = text[: item.start]
+def _explicit_operation(text, item, named, operators, previous):
+    prefix = text[: item.start].rstrip(" 「『“‘\x22'")
     tail = text[item.end :]
     if named and item.field not in named:
-        return False
-    publisher_phrase = item.field == "publisher" and _PUBLISHER_END.match(tail)
-    if not (
-        publisher_phrase
-        or _VALUE_END.match(tail)
+        return None
+    if _POSTFIX_EXCLUDE.match(tail):
+        return "exclude"
+    operation = _operation(operators)
+    bounded = (
+        _VALUE_END.match(tail)
         or _OPERATOR.match(tail.lstrip())
-        or _POSTFIX.fullmatch(tail)
+        or (item.field == "publisher" and _PUBLISHER_END.match(tail))
+    )
+    if (
+        bounded
+        and operators
+        and _OPERAND_PREFIX.fullmatch(text[operators[-1].end() : item.start])
     ):
-        return False
-    if operators:
-        return bool(
-            _OPERAND_PREFIX.fullmatch(text[operators[-1].end() : item.start])
-            or prior
-        )
+        if operation not in {"add", "replace"} or named or previous:
+            return operation
+    word = text[item.start : item.end]
+    if _adjacent_field(item.field, prefix, word, tail, bounded):
+        return operation
+    if previous and re.fullmatch(r"\s*的(?:資料|资料)", tail):
+        if _LOOKUP_PREFIX.search(prefix):
+            return "include"
+    return None
+
+
+def _adjacent_field(field, prefix, word, tail, bounded):
+    if _VALUE_PREFIX[field].search(prefix) or _FIELD_PREPOSITION[field].search(
+        prefix
+    ):
+        return bool(bounded or tail.startswith(" "))
+    if field == "publisher":
+        return bool(_PUBLISHER_SUFFIX.match(tail))
     return bool(
-        _LOOKUP_PREFIX.search(prefix)
-        or (item.field in named and _OPERAND_PREFIX.fullmatch(prefix))
-        or (
-            item.field != "publisher"
-            and (prior or prefix.rstrip().endswith("的"))
+        field == "language"
+        and (
+            _LANGUAGE_SUFFIX.match(tail)
+            or (
+                word.endswith(("語", "语"))
+                and re.fullmatch(r"\s*的(?:資料|资料)", tail)
+            )
         )
     )
 
 
-def _part_operands(text, mentions, named, inherited):
+def _part_operands(text, mentions, named, previous):
     operators = tuple(_outside_mentions(text, _OPERATOR, mentions))
-    previous = 0
-    operation = inherited
-    for item in sorted(mentions, key=lambda item: (item.start, item.end)):
-        local = [op for op in operators if previous <= op.start() < item.start]
-        if _explicit(text, item, named, local, previous):
-            if postfix := _POSTFIX.fullmatch(text[item.end :]):
-                local.append(postfix)
-            operation = _operation(local) if local else operation
+    end = 0
+    for item in mentions:
+        local = [op for op in operators if end <= op.start() < item.start]
+        operation = _explicit_operation(
+            text, item, named, local, getattr(previous, item.field)
+        )
+        if operation:
             yield item.field, operation, item.labels
-            previous = item.end
+        end = item.end
 
 
-def _reads_clause(text, vocabulary):
-    mentions = tuple(_mentions(text, vocabulary))
-    named = _field_mentions(text)
-    inherited = "include"
-    scopes = []
-    for part, alternative in _parts(text, mentions, named):
-        part_mentions = tuple(_mentions(part, vocabulary))
-        operands = list(_part_operands(part, part_mentions, named, inherited))
-        operations = tuple(_outside_mentions(part, _OPERATOR, part_mentions))
-        operation = _operation(operations)
-        if operation == "clear":
-            operands.extend(
-                (name, "clear", None) for name in _cleared_fields(part)
+def _linked_operands(text, mentions, operation, fields):
+    for item in mentions:
+        if item.field not in fields:
+            continue
+        prefix = text[: item.start]
+        tail = text[item.end :]
+        if _LINK_RIGHT.fullmatch(prefix) and (
+            _VALUE_END.match(tail)
+            or (item.field == "publisher" and _PUBLISHER_END.match(tail))
+        ):
+            yield item.field, operation, item.labels
+
+
+def _read_part(part, vocabulary, previous):
+    mentions = tuple(_mentions(part, vocabulary))
+    named = _field_mentions(part)
+    operands = list(_part_operands(part, mentions, named, previous))
+    operands.extend((name, "clear", None) for name in _cleared_fields(part))
+    return part, mentions, operands, named
+
+
+def _list_operands(parts):
+    postfix = _list_postfix(parts)
+    anchors = [
+        (
+            index,
+            "exclude" if postfix else operands[-1][1],
+            {field for field, _, _ in operands},
+        )
+        for index, (_, _, operands, _) in enumerate(parts)
+        if operands
+    ]
+    for index, (part, mentions, operands, _) in enumerate(parts):
+        if operands or not anchors:
+            yield (
+                [(field, "exclude", labels) for field, _, labels in operands]
+                if postfix
+                else operands
             )
-        if operations:
-            inherited = operands[-1][1] if operands else operation
-        scopes.append((operands, alternative))
+            continue
+        anchor, operation, fields = min(
+            anchors, key=lambda item: abs(index - item[0])
+        )
+        if anchor < index and _OPERATOR.search(parts[anchor][0]):
+            fields = CATALOG_FIELDS
+        yield list(_linked_operands(part, mentions, operation, fields))
+
+
+def _list_postfix(parts):
+    # A terminal exclusion can qualify a list under one field or operator.
+    if len(parts) < 2:
+        return False
+    last, mentions, operands, _ = parts[-1]
+    if len(mentions) != 1 or len(operands) != 1:
+        return False
+    item = mentions[0]
+    if not (
+        _LINK_RIGHT.fullmatch(last[: item.start])
+        and _POSTFIX_EXCLUDE.match(last[item.end :])
+    ):
+        return False
+    return all(
+        len(mentions) == 1
+        and mentions[0].field == item.field
+        and mentions[0].labels.isdisjoint(item.labels)
+        and (index == 0 or _LINK_RIGHT.fullmatch(part[: mentions[0].start]))
+        for index, (part, mentions, _, _) in enumerate(parts[:-1])
+    )
+
+
+def _reads_clause(text, vocabulary, previous):
+    mentions = tuple(_mentions(text, vocabulary))
+    sections = list(_parts(text, mentions))
+    parts = [_read_part(part, vocabulary, previous) for part, _ in sections]
+    scopes = [
+        (operands, alternative)
+        for operands, (_, alternative) in zip(_list_operands(parts), sections)
+    ]
+    named = set().union(*(names for _, _, _, names in parts))
     return scopes, named
 
 
-def _written_clause(text, vocabulary):
-    scopes, named = _reads_clause(text, vocabulary)
+def _written_clause(text, vocabulary, previous, *, available):
+    scopes, named = _reads_clause(text, vocabulary, previous)
     operands = [item for group, _ in scopes for item in group]
     fields = {field for field, _, _ in operands}
     if not operands:
-        if named or (
-            catalog_wording(text) and not tuple(_mentions(text, vocabulary))
-        ):
+        if named or available and _unresolved_operand(text):
             return None
         return []
     if named - fields or any(not group for group, _ in scopes):
@@ -366,15 +432,13 @@ def _written_clause(text, vocabulary):
     return operands
 
 
-def catalog_wording(text, *, publisher_lookup=True):
+def _unresolved_operand(text):
     """Recognize explicit edits even before a catalog value is resolved."""
-    if _field_mentions(text) or (
-        publisher_lookup and _PUBLISHER_SOURCE.search(text)
-    ):
-        return True
     for edit in _OPERATOR.finditer(text):
         operand = text[edit.end() :].lstrip()
-        if re.search(r"(?:發布|发布|提供|出品)的", operand):
+        if re.search(
+            r"(?:發布|发布|出版|提供|出品)的(?:$|資料|资料)", operand
+        ):
             return True
         match = _ALIAS_START.match(operand) or _UNKNOWN_LANGUAGE.match(operand)
         if match and (
@@ -400,17 +464,9 @@ def _field_satisfies(name, operands, previous, candidate, vocabulary):
     for op, labels in operands:
         if op == "ambiguous" or len(labels) != 1:
             return False
-        side = _operand_side(op, labels, new)
+        side = "exclude" if op == "exclude" else "include"
         written[side].update(labels)
     return _directions_match(written, old, new, operations, vocabulary)
-
-
-def _operand_side(operation, labels, candidate):
-    if operation == "mention" and labels.issubset(
-        getattr(candidate, "exclude", ())
-    ):
-        return "exclude"
-    return "exclude" if operation == "exclude" else "include"
 
 
 def _directions_match(written, old, new, operations, vocabulary):
@@ -434,7 +490,7 @@ def _directions_match(written, old, new, operations, vocabulary):
     return True
 
 
-def _written_edits(query, vocabulary, evidence):
+def _written_edits(query, vocabulary, previous, evidence, *, available):
     """Check explicit edits and unresolved operands with the edit grammar."""
     text = unicodedata.normalize("NFKC", without_titles(query)).casefold()
     mentions = tuple(_mentions(text, vocabulary))
@@ -446,7 +502,12 @@ def _written_edits(query, vocabulary, evidence):
         if not any(low <= match.start() < high for low, high in coordinated)
     ]
     for end, next_start in [*endings, (len(text), len(text))]:
-        operands = _written_clause(label_key(text[start:end]), vocabulary)
+        operands = _written_clause(
+            label_key(text[start:end]),
+            vocabulary,
+            previous,
+            available=available,
+        )
         if operands is None:
             return False
         for name, operation, labels in operands:
@@ -455,24 +516,47 @@ def _written_edits(query, vocabulary, evidence):
     return True
 
 
-def catalog_state_matches(query, previous, candidate, values):
-    """Require all written facet values and directions at submission."""
+@dataclass(frozen=True)
+class CatalogIntent:
+    values: dict[str, frozenset[str]]
+    evidence: dict[str, list]
+    resolved: bool
+
+    @property
+    def stated(self):
+        return not self.resolved or any(self.evidence.values())
+
+
+def catalog_intent(query, previous, values):
+    """Read facet operands only where the query states a filter."""
+    available = values is not None
+    values = (
+        values if available else {name: frozenset() for name in CATALOG_FIELDS}
+    )
     vocabulary = {
-        name: _words(name, frozenset(values[name])) for name in CATALOG_FIELDS
+        name: _words(name, frozenset(values[name])) if available else {}
+        for name in CATALOG_FIELDS
     }
     evidence = {name: [] for name in CATALOG_FIELDS}
-    text = "\n".join(label_key(line) for line in query.splitlines())
-    known_words = {
-        name: {word: labels for word, labels in words.items() if labels}
-        for name, words in vocabulary.items()
-    }
-    for name, operation, labels in _mention_operations(text, known_words):
-        evidence[name].append((operation, labels))
-    if not _written_edits(query, vocabulary, evidence):
-        return False
-    return all(
-        _field_satisfies(
-            name, evidence[name], previous, candidate, values[name]
+    resolved = _written_edits(
+        query, vocabulary, previous, evidence, available=available
+    )
+    return CatalogIntent(values, evidence, resolved)
+
+
+def catalog_state_matches(intent, previous, candidate):
+    """Require all written facet values and directions at submission."""
+    return (
+        not intent.stated
+        or intent.resolved
+        and all(
+            _field_satisfies(
+                name,
+                intent.evidence[name],
+                previous,
+                candidate,
+                intent.values[name],
+            )
+            for name in CATALOG_FIELDS
         )
-        for name in CATALOG_FIELDS
     )

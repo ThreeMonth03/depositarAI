@@ -890,7 +890,7 @@ class WebHTTPTests(unittest.TestCase):
         self.upstream.turn = turn
         return backend
 
-    def test_catalog_followups_preserve_state_on_a_silent_edit(self):
+    def test_catalog_followups_keep_state_until_an_explicit_edit(self):
         backend = self.use_conversation_engine()
         original = self.start_reference_session(backend, "CSV")
         refine = {**PLAN, "action": "refine", "topic": None}
@@ -909,8 +909,15 @@ class WebHTTPTests(unittest.TestCase):
             self.assertEqual(["海岸研究中心"], applied.publisher.include)
             backend.plan = {**refine, "publisher": "clear"}
             backend.calls.clear()
+            reply = self.reference_turn("岩岸水質也想找", 2)
+            self.assertEqual(applied, reply.state)
+            self.assertEqual(applied, self.store.get(self.token).state)
+            self.assertTrue(
+                any(op == "retrieve" for op, _, _ in backend.calls)
+            )
+            backend.calls.clear()
             reply = self.reference_turn(
-                "岩岸水質也想找", 2, "clarification_required"
+                "發布者改成海岸研究中心", 3, "clarification_required"
             )
         self.assertEqual("unknown_catalog_value", reply.reason)
         self.assertEqual(applied, reply.state)

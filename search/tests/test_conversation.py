@@ -1199,11 +1199,6 @@ class ConversationHTTPTests(unittest.TestCase):
             ("只要河口資料室的", {}, state),
             ("只要法文資料", {}, state),
             ("資料類型：影像分析方法", {"data_type": include("影像")}, state),
-            (
-                "請查河口水位",
-                {"action": "new_search", "topic": "河口水位"},
-                {**state, "publisher": format_state(["海岸研究中心"])},
-            ),
         )
         with self.catalog_vocab():
             for wording, patch_fields, previous in cases:
@@ -1242,20 +1237,6 @@ class ConversationHTTPTests(unittest.TestCase):
         self.assertEqual("clarification_required", result["status"], result)
         self.assertEqual(state, result["state"])
         self.assertEqual([], self.catalog_retrievals())
-
-    def test_catalog_label_inside_a_topic_asks_about_the_filter(self):
-        with self.catalog_vocab():
-            for topic in ("英文能力測驗", "文件分析方法"):
-                with self.subTest(topic=topic):
-                    self.assert_catalog_reasks(
-                        f"只要{topic}資料",
-                        SearchState().model_dump(),
-                        {"action": "new_search", "topic": topic},
-                    )
-            self.backend.plan = {**PLAN, "topic": "作文"}
-            self.assertEqual(
-                "ok", self.send(query="只要作文資料").json()["status"]
-            )
 
     def test_new_catalog_filter_still_checks_literal_date_before_commit(self):
         state = SearchState(topic="河口觀測").model_dump()
@@ -6991,7 +6972,7 @@ class ConditionEditHTTPTests(unittest.TestCase):
             "data_type": {"include": "keep", "exclude": ["影像"]},
             "language": include("英文"),
         }
-        query = "只要測試觀測站發布的英文資料，排除影像"
+        query = "只要測試觀測站發布的，語言英文，排除影像"
         with patch(
             "search.api.conversation.engine.sealed_bundle",
             return_value=SimpleNamespace(condition_values=vocab),
@@ -7194,7 +7175,112 @@ class ConditionEditHTTPTests(unittest.TestCase):
         "data_type": ("影像", "文件"),
     }
 
-    def test_every_catalog_mention_must_reach_retrieval_or_the_question(self):
+    ORDINARY_CATALOG_TOPICS = (
+        ("找北岸台的歷史沿革", "publisher", "北岸台"),
+        ("Bay Lab 潮流模式研究", "publisher", "Bay Lab"),
+        ("只要影像辨識研究資料", "data_type", "影像"),
+        ("找文件分析方法的資料", "data_type", "文件"),
+        ("只要英文能力測驗資料", "language", "en"),
+        ("《日文潮位圖》相關觀測", "language", "日文"),
+        ("語言是社會學的研究主題，找語言不平等的資料", "language", "中文"),
+        ("資料類型分類法的研究資料", "data_type", "結構化資料"),
+    )
+
+    def test_topics_with_catalog_words_match_search_without_catalog_edits(
+        self,
+    ):
+        for query, field, label in self.ORDINARY_CATALOG_TOPICS:
+            with self.subTest(query=query):
+                plan = {"action": "new_search", "topic": query}
+                baseline = self.catalog_search_snapshot(query, field, {}, plan)
+                for vocab in ({}, self.MENTION_VOCAB):
+                    proposed = {
+                        **plan,
+                        field: include(label),
+                        "catalog_pairing": True,
+                    }
+                    self.assertEqual(
+                        baseline,
+                        self.catalog_search_snapshot(
+                            query, field, vocab, proposed
+                        ),
+                    )
+
+    def catalog_search_snapshot(self, query, field, vocab, plan):
+        response, sent = self.catalog_turn(query, field, vocab, **plan)
+        self.assertEqual("ok", response["status"], response)
+        self.assertEqual([{}], sent)
+        self.assertIsNone(response.get("condition_warning"))
+        calls = [
+            (op, payload)
+            for op, payload, _ in self.api.backend.calls
+            if op in {"conversation_plan", "retrieve", "retrieve_lexical"}
+        ]
+        return response["plan"], response["state"], response["notices"], calls
+
+    def test_postfix_catalog_exclusion_controls_actual_retrieval(self):
+        for query, field, word, label in (
+            ("僅限北岸台以外", "publisher", "北岸台", "北岸台"),
+            ("Bay Lab 以外的", "publisher", "Bay Lab", "Bay Lab"),
+            (
+                "發布者北岸台海洋組除外",
+                "publisher",
+                "北岸台海洋組",
+                "北岸台海洋組",
+            ),
+            ("資料類型影像之外", "data_type", "影像", "影像"),
+            ("type: documents 不算", "data_type", "documents", "文件"),
+            ("語言中文不要", "language", "中文", "中文"),
+            ("僅限 English except", "language", "English", "en"),
+            ("in Japanese excluded", "language", "Japanese", "日文"),
+        ):
+            with self.subTest(query=query):
+                args = (query, field, self.MENTION_VOCAB)
+                self.assert_catalog_question(*args, word, include(word))
+                response, sent = self.catalog_turn(
+                    *args, {"include": "keep", "exclude": [word]}
+                )
+                self.assertEqual("ok", response["status"], response)
+                self.assert_catalog_submission(
+                    sent, **{field: format_state(exclude=[label])}
+                )
+
+    def test_postfix_catalog_exclusion_scopes_over_the_written_list(self):
+        query = "僅限影像、文件以外"
+        args = (query, "data_type", self.MENTION_VOCAB)
+        self.assert_catalog_question(*args, "文件", include("影像"))
+        result, sent = self.catalog_turn(
+            *args, {"include": "keep", "exclude": ["影像", "文件"]}
+        )
+        self.assertEqual("ok", result["status"], result)
+        self.assert_catalog_submission(
+            sent, data_type=format_state(exclude=["影像", "文件"])
+        )
+
+    def test_explicit_catalog_fields_control_only_the_stated_value(self):
+        for query, field, word, label in (
+            ("找日文研究，發布者北岸台", "publisher", "北岸台", "北岸台"),
+            (
+                "find 影像辨識 data by Bay Lab",
+                "publisher",
+                "Bay Lab",
+                "Bay Lab",
+            ),
+            ("北岸台的沿革，類型 文件", "data_type", "文件", "文件"),
+            ("中文辨識研究，type: images", "data_type", "images", "影像"),
+            ("Bay Lab 潮流研究的英文版", "language", "英文", "en"),
+            ("find 文件管理 data in English", "language", "English", "en"),
+        ):
+            with self.subTest(query=query):
+                args = (query, field, self.MENTION_VOCAB)
+                self.assert_catalog_question(*args, word, "keep")
+                response, sent = self.catalog_turn(*args, include(word))
+                self.assertEqual("ok", response["status"], response)
+                self.assert_catalog_submission(
+                    sent, **{field: format_state([label])}
+                )
+
+    def test_every_written_operand_must_reach_retrieval_or_the_question(self):
         for query, field, value, edit in (
             (
                 "潮位由北岸台、Bay Lab 和潮汐站聯合編製",
@@ -7203,20 +7289,19 @@ class ConditionEditHTTPTests(unittest.TestCase):
                 "keep",
             ),
             ("潮位由北岸台/Bay Lab 聯合編製", "publisher", "Bay Lab", "keep"),
-            ("潮位觀測中文或英文優先", "language", "英文", "keep"),
-            ("潮位觀測影像/文件皆可參考", "data_type", "文件", "keep"),
-            ("潮位觀測附 images 和文件供參考", "data_type", "images", "keep"),
-            ("潮位觀測中文、English 皆有", "language", "English", "keep"),
-            ("《日文潮位圖》相關觀測", "language", "日文", "keep"),
+            ("潮位觀測，語言中文或英文", "language", "英文", "keep"),
+            ("潮位觀測，類型影像/文件", "data_type", "文件", "keep"),
+            ("潮位觀測，類型 images 和文件", "data_type", "images", "keep"),
+            ("潮位觀測，語言中文、English", "language", "English", "keep"),
             ("潮位取自 Bay Lab 的公開月報", "publisher", "Bay Lab", "keep"),
             (
-                "只要北岸台發布的潮位觀測，並以中文為主",
+                "只要北岸台發布的潮位觀測，並用中文版",
                 "publisher",
                 "中文",
                 include("北岸台"),
             ),
             (
-                "只要北岸台發布的 English 潮位觀測",
+                "只要北岸台發布的潮位觀測 in English",
                 "publisher",
                 "English",
                 include("北岸台"),
@@ -7247,7 +7332,7 @@ class ConditionEditHTTPTests(unittest.TestCase):
         self.assertEqual([{**prior_conditions, **edits}], sent)
 
     def test_mention_coverage_detects_a_bypassed_submission_guard(self):
-        query = "潮位觀測影像/文件皆可參考"
+        query = "潮位觀測，類型影像/文件"
         args = (query, "data_type", self.MENTION_VOCAB, "文件", "keep")
         self.assert_catalog_question(*args)
         with patch(
@@ -7351,13 +7436,15 @@ class ConditionEditHTTPTests(unittest.TestCase):
         )
 
     def test_conflicting_catalog_directions_reask(self):
-        self.assert_catalog_question(
-            "不包含中文，另外只要中文",
-            "language",
-            self.MENTION_VOCAB,
-            "中文",
-            include("中文"),
-        )
+        for query in ("不包含中文，另外只要中文", "只要中文不要中文"):
+            with self.subTest(query=query):
+                self.assert_catalog_question(
+                    query,
+                    "language",
+                    self.MENTION_VOCAB,
+                    "中文",
+                    include("中文"),
+                )
 
     def test_negation_direction_detects_a_bypassed_submission_guard(self):
         query = "不包含 English 資料"

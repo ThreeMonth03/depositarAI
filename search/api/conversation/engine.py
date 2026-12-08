@@ -22,8 +22,8 @@ from ..shared.backend import BackendFailure, observe_stage
 from ..shared.catalog import sealed_bundle
 from .catalog_conditions import (
     ALIASES,
+    catalog_intent,
     catalog_state_matches,
-    catalog_wording,
     label_key,
     label_pattern,
 )
@@ -1752,6 +1752,7 @@ async def _plan(
         output = await _planner_output(
             inputs[0], found, request_id, call, deadline, subjects
         )
+        await _check_catalog_clarification(output, request, catalog)
         plan = _limit_plan(
             _model_plan(output, request, request_id, waived, response),
             request,
@@ -1800,18 +1801,28 @@ def _catalog_question(request):
     )
 
 
-async def _catalog_commit_question(request, state, catalog):
-    text = label_key(without_titles(request.query))
+async def _catalog_intent(request, catalog):
     try:
         values = await catalog()
     except BackendFailure:
-        if catalog_wording(text, publisher_lookup=False) or any(
-            getattr(request.state, name) or getattr(state, name)
-            for name in CATALOG_FIELDS
-        ):
-            return _catalog_question(request)
-        return None
-    if not catalog_state_matches(request.query, request.state, state, values):
+        values = None
+    return catalog_intent(request.query, request.state, values)
+
+
+async def _check_catalog_clarification(output, request, catalog):
+    if not isinstance(output, dict) or not (
+        output.get("action") == "clarify"
+        and output.get("reason") == "unknown_catalog_value"
+    ):
+        return
+    intent = await _catalog_intent(request, catalog)
+    if not intent.stated:
+        raise UnreadablePlan("planner_invalid_output")
+
+
+def _catalog_commit_question(request, state, plan, intent):
+    previous = SearchState() if plan.action == "new_search" else request.state
+    if not catalog_state_matches(intent, previous, state):
         return _catalog_question(request)
     return None
 
@@ -1857,11 +1868,17 @@ def _resolve_catalog_side(name, side, value, vocab, sources, previous):
     return {"mode": "any", "values": labels} if side == "include" else labels
 
 
-async def _resolved_catalog_plan(plan, request, catalog):
+def _resolved_catalog_plan(plan, request, intent):
+    if not intent.stated:
+        return plan.model_copy(
+            update={
+                **{name: "keep" for name in CATALOG_FIELDS},
+                "catalog_pairing": False,
+            }
+        )
     edits = plan.catalog_edits()
     if all(isinstance(edit, str) for edit in edits.values()):
         return plan
-    vocab = await catalog()
     sources = [
         label_key(text) for text in (request.query, request.pending) if text
     ]
@@ -1873,7 +1890,7 @@ async def _resolved_catalog_plan(plan, request, catalog):
                     name,
                     side,
                     getattr(edit, side),
-                    vocab[name],
+                    intent.values[name],
                     sources,
                     getattr(request.state, name),
                 )
@@ -1903,8 +1920,9 @@ async def _finish_plan(
     response,
     calendar,
 ):
+    intent = await _catalog_intent(request, catalog)
     try:
-        plan = await _resolved_catalog_plan(plan, request, catalog)
+        plan = _resolved_catalog_plan(plan, request, intent)
     except InvalidCatalogCondition:
         return response(
             "clarification_required",
@@ -1915,7 +1933,7 @@ async def _finish_plan(
     plan, english = await _translated_plan(request, plan, found, translate)
     notices.extend(omitted_subjects)
     notices.extend(_cue_notices(found, waived, plan.language != "keep"))
-    return plan, english, calendar, notices
+    return plan, english, calendar, notices, intent
 
 
 def _retrieval_text(request, state, plan, english):
@@ -2090,7 +2108,7 @@ class ConversationEngine:
     ):
         if isinstance(request, ConditionEditRequest):
             await self._validate_catalog_edit(request)
-            return request.plan(), (), None, ()
+            return request.plan(), (), None, (), None
         with observe_stage("planning"):
             return await _plan(
                 request,
@@ -2212,11 +2230,11 @@ class ConversationEngine:
                     )
                     if isinstance(planned, TurnResponse):
                         return planned
-                    plan, english, calendar, cue_notices = planned
+                    plan, english, calendar, cue_notices, intent = planned
                     stage = "state_application"
                     state = _applied_state(plan, request, response, calendar)
-                    state = await self._checked_catalog_state(
-                        request, state, response
+                    state = self._checked_catalog_state(
+                        request, state, plan, intent, response
                     )
                     if isinstance(state, TurnResponse):
                         return state
@@ -2311,14 +2329,10 @@ class ConversationEngine:
                     plan=applied,
                 )
 
-    async def _checked_catalog_state(self, request, state, response):
-        if isinstance(state, TurnResponse) or isinstance(
-            request, ConditionEditRequest
-        ):
+    def _checked_catalog_state(self, request, state, plan, intent, response):
+        if isinstance(state, TurnResponse) or intent is None:
             return state
-        if message := await _catalog_commit_question(
-            request, state, self.catalog_values
-        ):
+        if message := _catalog_commit_question(request, state, plan, intent):
             return response(
                 "clarification_required",
                 message,
@@ -2440,10 +2454,11 @@ class ConversationEngine:
     async def _plain_commit_question(self, request):
         if question := _plain_question(request):
             return question
-        if message := await _catalog_commit_question(
-            request, SearchState(), self.catalog_values
+        intent = await _catalog_intent(request, self.catalog_values)
+        if intent.stated or any(
+            getattr(request.state, name) for name in CATALOG_FIELDS
         ):
-            return message, "unknown_catalog_value"
+            return _catalog_question(request), "unknown_catalog_value"
         return None
 
 

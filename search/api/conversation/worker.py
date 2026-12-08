@@ -208,14 +208,17 @@ PROMPT = (
     "publisher is the publishing project or organization. data_type is "
     "the kind of data, such as 影像 or 文件, not a file format. language "
     "is the dataset's language, not the language of your reply. Set the "
-    "named field on both a new search and a refinement when requested. "
+    "field only when the turn explicitly filters by it or changes a "
+    "selected value. Keep publisher names, data types and languages used "
+    "as research subjects in the topic. Treat exclusion words before or "
+    "after a filter value as exclusions, including 僅限 X 以外. "
     "Copy the value as stated, without guessing or translating it. "
     'For only 英文 use language={"include":{"mode":"any","values":'
     '["英文"]},"exclude":"keep"}. For exclude 影像 use data_type='
     '{"include":"keep","exclude":["影像"]}. Keep other groups. '
     "Same-field inclusions are alternatives and exclusions remove "
     "each listed value. Combine different fields with AND. "
-    "If required values were never supplied, use clarify with reason "
+    "If an explicit filter has an unresolved value, use clarify with reason "
     "unknown_catalog_value. The server resolves exact catalog labels. "
     "Keep catalog restrictions out of topic. If OR pairs these fields "
     "with different filters, set catalog_pairing=true and give the closest "
