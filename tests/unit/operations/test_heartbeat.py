@@ -287,7 +287,8 @@ class LoopbackHandler(BaseHTTPRequestHandler):
             "/assets/app.css": (200, b"body {}", "text/css"),
         }[self.path]
         self.send_response(status)
-        self.send_header("Content-Length", str(len(body)))
+        length = self.server.content_lengths.get(self.path, len(body))
+        self.send_header("Content-Length", str(length))
         self.send_header("Content-Type", mime)
         self.end_headers()
         self.wfile.write(body)
@@ -336,6 +337,7 @@ class HeartbeatDeliveryTests(HeartbeatFixtures):
         server.health_status = 200
         server.home = HOME
         server.javascript = (200, b"void 0", "application/javascript")
+        server.content_lengths = {}
         server.stall = 0
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
@@ -522,6 +524,15 @@ class HeartbeatDeliveryTests(HeartbeatFixtures):
             self.heartbeat(homepage=False)["last_sent"]["code"], "ok"
         )
         self.assertEqual(self.website.get_paths, ["/healthz"])
+
+    def test_frontend_reports_failure_for_a_truncated_asset(self):
+        self.website.content_lengths["/assets/app.js"] = 100
+
+        result = self.heartbeat()
+
+        self.assertEqual(result["last_sent"]["status"], "fail")
+        self.assertEqual(result["last_sent"]["code"], "homepage_failed")
+        self.assertTrue(self.sink.pings[-1][0].endswith("/fail"))
 
     def test_first_run_and_lost_state_root_rebuild_before_probing(self):
         self.receipts = self.root / "state" / "heartbeat"

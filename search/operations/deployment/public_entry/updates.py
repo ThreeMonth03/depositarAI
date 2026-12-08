@@ -472,14 +472,14 @@ def _http_check(connection, authority, path, probe):
             check = "http_transport"
         raise diagnostics.ReadinessError(probe, check, status) from None
     finally:
-        # Asset checks deliberately leave the response body unread.
         connection.close()
 
 
 def _internal_check(target, runner, authority, path, probe):
     # Use APISIX's own loopback from inside the sealed container. The public
     # listener has no header, query parameter or path that bypasses the mode.
-    limit = (0 if probe in ASSET_TYPES else DOCUMENT_LIMIT) + 65536
+    body_limit = health.ASSET_LIMIT if probe in ASSET_TYPES else DOCUMENT_LIMIT
+    wire_limit = body_limit + 65536 + 1
     try:
         result = _compose(
             target,
@@ -495,12 +495,17 @@ def _internal_check(target, runner, authority, path, probe):
             "--",
             path,
             authority,
-            str(limit),
+            str(wire_limit),
             timeout=5,
         )
         wire = SimpleNamespace(makefile=lambda _: BytesIO(result.stdout))
         with closing(http.client.HTTPResponse(wire)) as response:
             response.begin()
+            # The capture may end before the upstream response does.
+            if len(result.stdout) >= wire_limit:
+                raise diagnostics.ReadinessError(
+                    probe, "body_limit", response.status
+                )
             return _read_probe(response, probe)
     except subprocess.TimeoutExpired:
         raise diagnostics.ReadinessError(probe, "timeout") from None

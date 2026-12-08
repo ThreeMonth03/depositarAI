@@ -1,5 +1,6 @@
 """Interpret the existing read-only website health and homepage contracts."""
 
+from http.client import IncompleteRead
 import re
 
 from search.serialization import strict_json
@@ -10,6 +11,7 @@ ASSET_MIME_TYPES = {
     "js": frozenset({"text/javascript", "application/javascript"}),
 }
 DOCUMENT_LIMIT = 256 * 1024
+ASSET_LIMIT = 4 * 1024 * 1024
 
 
 def health_ok(body):
@@ -36,12 +38,38 @@ def homepage_assets(body):
 
 
 def asset_error(response, kind):
-    """Validate the headers and one byte of a referenced website asset."""
+    """Validate the status, MIME type and complete body of a website asset."""
     if response.status != 200:
         return "http_status"
     mime = response.getheader("Content-Type", "").split(";", 1)[0]
     if mime.strip().lower() not in ASSET_MIME_TYPES[kind]:
         return "asset_mime"
-    if not response.read(1):
+    return _asset_body_error(response)
+
+
+def _asset_body_error(response):
+    declared = response.getheader("Content-Length")
+    expected = None
+    if declared is not None:
+        declared = declared.strip()
+        if not declared.isascii() or not declared.isdecimal():
+            return "asset_incomplete"
+        try:
+            expected = int(declared)
+        except ValueError:
+            return "body_limit"
+        if expected > ASSET_LIMIT:
+            return "body_limit"
+
+    try:
+        body = response.read(ASSET_LIMIT + 1)
+    except IncompleteRead:
+        return "asset_incomplete"
+    if len(body) > ASSET_LIMIT:
+        return "body_limit"
+    # A bounded HTTPResponse.read can return early at EOF without raising.
+    if expected is not None and len(body) != expected:
+        return "asset_incomplete"
+    if not body:
         return "asset_empty"
     return None

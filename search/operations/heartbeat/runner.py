@@ -82,7 +82,6 @@ def _asset_ok(connection, path):
         with connection.getresponse() as response:
             return health.asset_error(response, path.rsplit(".", 1)[1]) is None
     finally:
-        # The shared asset check reads one byte and leaves the rest unread.
         connection.close()
 
 

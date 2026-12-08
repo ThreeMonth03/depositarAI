@@ -21,6 +21,7 @@ import unittest
 from unittest.mock import patch
 
 from search.operations.deployment import tls
+from search.operations.deployment.frontend import health
 from search.operations.deployment.public_entry import (
     diagnostics,
     host,
@@ -1364,7 +1365,10 @@ class PublicEntryUpdatesTests(unittest.TestCase):
             return SimpleNamespace(
                 status=200,
                 read=lambda limit: body[:limit],
-                getheader=lambda *_: mime,
+                getheader=lambda name, default=None: {
+                    "Content-Type": mime,
+                    "Content-Length": str(len(body)),
+                }.get(name, default),
                 close=lambda: None,
             )
 
@@ -1409,6 +1413,57 @@ class PublicEntryUpdatesTests(unittest.TestCase):
 
 
 class ReadinessFailureTests(unittest.TestCase):
+    def test_maintenance_asset_probe_rejects_incomplete_responses(self):
+        target = {"compose_file": "fixture/compose.json"}
+        for header, body in (
+            (b"Content-Length: 100", b"x"),
+            (b"Transfer-Encoding: chunked", b"1\r\nx\r\n"),
+            (b"Content-Length: invalid", b"x"),
+        ):
+            with self.subTest(header=header):
+                wire = (
+                    b"HTTP/1.1 200 OK\r\nContent-Type: text/javascript\r\n"
+                    + header
+                    + b"\r\n\r\n"
+                    + body
+                )
+                with self.assertRaises(diagnostics.ReadinessError) as caught:
+                    updates._internal_check(
+                        target,
+                        lambda *_args, **_kwargs: SimpleNamespace(stdout=wire),
+                        "public.test",
+                        "/assets/app.js",
+                        "js",
+                    )
+                self.assertEqual(
+                    caught.exception.details(),
+                    {
+                        "probe": "js",
+                        "check": "asset_incomplete",
+                        "http_status": 200,
+                    },
+                )
+
+    def test_asset_probe_enforces_the_body_limit_with_or_without_length(self):
+        for headers in ({}, {"Content-Length": "5"}):
+            with (
+                self.subTest(headers=headers),
+                patch.object(health, "ASSET_LIMIT", 4),
+            ):
+                reader = unittest.mock.Mock(return_value=b"abcde")
+                response = SimpleNamespace(
+                    status=200,
+                    read=reader,
+                    getheader={"Content-Type": "text/css", **headers}.get,
+                )
+                with self.assertRaises(diagnostics.ReadinessError) as caught:
+                    updates._read_probe(response, "css")
+                self.assertEqual(caught.exception.check, "body_limit")
+                if headers:
+                    reader.assert_not_called()
+                else:
+                    reader.assert_called_once_with(5)
+
     def test_maintenance_smoke_requires_healthy_backend_and_fixed_api_code(
         self,
     ):
@@ -1433,7 +1488,7 @@ class ReadinessFailureTests(unittest.TestCase):
         assets = {
             "/": (200, b"text/html", homepage),
             "/assets/app.css": (200, b"text/css", b"body{}"),
-            "/assets/app.js": (200, b"text/javascript", b"void 0"),
+            "/assets/app.js": (200, b"text/javascript", b"x" * 300_000),
         }
 
         def runner(argv, **_kwargs):
@@ -1450,12 +1505,15 @@ class ReadinessFailureTests(unittest.TestCase):
                     "/bin/bash",
                 ],
             )
-            path, authority, _ = argv[-3:]
+            path, authority, limit = argv[-3:]
             self.assertEqual(authority, "public.example.org:9443")
             paths.append(path)
             status, mime, body = assets[path]
-            wire = b"HTTP/1.0 %d Test\r\nContent-Type: %b\r\n\r\n%b"
-            return SimpleNamespace(stdout=wire % (status, mime, body))
+            wire = (
+                b"HTTP/1.0 %d Test\r\nContent-Type: %b\r\n"
+                b"Content-Length: %d\r\n\r\n%b"
+            ) % (status, mime, len(body), body)
+            return SimpleNamespace(stdout=wire[: int(limit)])
 
         replies = [
             response(200, b'{"status":"ok"}'),
@@ -1529,7 +1587,13 @@ class ReadinessFailureTests(unittest.TestCase):
                 len(oversized),
             ),
             ("homepage", oversized, "text/html", "body_limit", len(oversized)),
-            ("js", b"", "application/javascript", "asset_empty", 1),
+            (
+                "js",
+                b"",
+                "application/javascript",
+                "asset_empty",
+                health.ASSET_LIMIT + 1,
+            ),
             (
                 "css",
                 b"fixture",
@@ -1541,7 +1605,9 @@ class ReadinessFailureTests(unittest.TestCase):
             with self.subTest(probe=probe, check=check):
                 reader = unittest.mock.Mock(return_value=body)
                 response = SimpleNamespace(
-                    status=200, read=reader, getheader=lambda *_: mime
+                    status=200,
+                    read=reader,
+                    getheader={"Content-Type": mime}.get,
                 )
                 with self.assertRaises(diagnostics.ReadinessError) as caught:
                     updates._read_probe(response, probe)
