@@ -21,9 +21,11 @@ DELETE 回應遺失可能發生在實際刪除之後，不能將所有錯誤都�
 Bulk、建立 token 與啟動 vector job **不自動重送**。先保存工作目錄、輸入 manifest、
 nonce 與錯誤；不要刪除 quarantine、覆寫收據或補送部分資料讓狀態看似完成。
 
-## Client 的清理規則
+## Client 的重試與清理規則
 
-- 只有清理時的明確 HTTP 429 可以重試；每個清理操作至多三次，共用 deadline。
+- 向量 job 完成輪詢、排程恢復查核及 token 清理，遇到明確 HTTP 429 時每個操作至多
+  嘗試三次，共用該階段原有的 deadline。HTTP 429 發生在停用後的查核時，先重新讀取
+  排程器狀態，只有仍為啟用才可送出停用。向量 job 的 start 與 stop 各至多送出一次。
   HTTP 200 內的 status=9、一般 4xx／5xx 及 timeout 不套用這個重試。
 - 尊重合法的 `Retry-After` delta-seconds；無 header 時退避 2、4 秒。
   重複、負數、過長或 HTTP-date 格式會拒絕；超出預算也不能縮短等待後硬試。
