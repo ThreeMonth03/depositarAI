@@ -1477,9 +1477,9 @@ class GenerateTests(unittest.TestCase):
         )
         for query, text in cases:
             with self.subTest(query=query, text=text):
-                self.assert_measurement_answer_rejected(query, text)
+                self.assert_direct_answer_rejected(query, text)
 
-    def assert_measurement_answer_rejected(self, query, text):
+    def assert_direct_answer_rejected(self, query, text):
         self.bundle.documents = (
             document(IDS[0], title="河川監測", notes=text),
         )
@@ -1498,6 +1498,57 @@ class GenerateTests(unittest.TestCase):
             [sentence("資料集〈河川監測〉提供 CSV。", 1)], result["sentences"]
         )
 
+    def test_comparison_conclusions_are_rejected_even_with_matching_notes(
+        self,
+    ):
+        cases = (
+            ("哪條溪的水質比較好？", "北溪水質勝於南溪。"),
+            ("哪条溪的水质更好？", "北溪水质胜于南溪。"),
+            ("找南北溪水質比較資料", "北溪水質遜於南溪。"),
+            ("哪条溪的水质更好？", "北溪水质不亚于南溪。"),
+            (
+                "Which brook has better water quality?",
+                "North Brook outdoes South Brook in water quality.",
+            ),
+            (
+                "Find water quality comparison datasets",
+                "North Brook surpassed South Brook in water quality.",
+            ),
+        )
+        for query, text in cases:
+            with self.subTest(query=query, text=text):
+                self.assert_direct_answer_rejected(query, text)
+
+    def test_comparison_overviews_keep_quoted_titles_and_dataset_scope(self):
+        cases = (
+            (
+                "哪條溪的水質比較好？",
+                "北溪水質勝於南溪",
+                "〈北溪水質勝於南溪〉涵蓋南北溪的水質監測。",
+                "資料比較北溪與南溪的水質。",
+            ),
+            (
+                "Which brook has better water quality?",
+                "North Brook Outdoes South Brook",
+                '"North Brook Outdoes South Brook" covers both brooks.',
+                "The dataset compares water quality in both brooks.",
+            ),
+        )
+        for query, title, description, scope in cases:
+            with self.subTest(query=query):
+                self.bundle.documents = (
+                    document(
+                        IDS[0], title=title, notes=f"{description} {scope}"
+                    ),
+                )
+                drafts = [sentence(description, 1), sentence(scope, 1)]
+                result = overview.generate(
+                    self.payload(query=query, dataset_ids=IDS[:1]),
+                    FakePlanner({"sentences": drafts}),
+                    self.settings,
+                )
+                self.assertEqual(drafts, result["sentences"])
+
     def test_overview_only_measurement_questions_reject_direct_answers(self):
         for query, text in (
             ("北溪深度為何？", "北溪深度四公尺。"),
@@ -1511,7 +1562,7 @@ class GenerateTests(unittest.TestCase):
             ("哪座測站的水位較高？", "北站的水位比南站高一些。"),
         ):
             with self.subTest(query=query, text=text):
-                self.assert_measurement_answer_rejected(query, text)
+                self.assert_direct_answer_rejected(query, text)
 
     def test_overview_measurements_keep_literal_labels_and_inventory(self):
         for text, title, columns, notes in (
@@ -1673,7 +1724,7 @@ class GenerateTests(unittest.TestCase):
                 )
 
     def test_a_quantity_interval_still_answers_a_measurement_question(self):
-        self.assert_measurement_answer_rejected(
+        self.assert_direct_answer_rejected(
             "這份資料有幾站？", "流域共有 120 至 125 站。"
         )
 

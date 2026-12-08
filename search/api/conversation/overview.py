@@ -402,6 +402,11 @@ _COMPARISON_ANSWER = re.compile(
     r"(?:deepest|shallowest|longest|shortest|highest|lowest|most|fewest|least)\b",
     re.IGNORECASE,
 )
+_COMPARISON_PREDICATE = re.compile(
+    rf"{_HAN.pattern}\s*(?:[勝胜遜逊]|不[亞亚])\s*[於于]\s*(?={_HAN.pattern})"
+    r"|\b[a-z]+\s+(?:outdo(?:es)?|outdid|surpass(?:es|ed)?)\s+(?=[a-z])",
+    re.IGNORECASE,
+)
 _HAN_CARDINAL = r"[〇零一二三四五六七八九十百千萬万億亿兆兩两廿卅]+"
 _HAN_QUANTITY = rf"(?:半|{_HAN_CARDINAL}(?:[點点]{_HAN_CARDINAL})?)"
 _ENGLISH_CARDINAL = (
@@ -1000,6 +1005,10 @@ def _quantity_anchors(text, cited, record_spans):
 
 def answers_request(checked, ranges, question, cited):
     """Check for a direct answer after masking the cited title quotations."""
+    # A predicate between comparands states an outcome. Matching description
+    # text does not establish it, and exact quoted titles are already masked.
+    if _COMPARISON_PREDICATE.search(checked):
+        return True
     if not question:
         return bool(_STATED_VALUE.search(checked))
     if _COMPARISON_ANSWER.search(checked):
