@@ -11,14 +11,12 @@ from search.planning.predicates import TEXT_FORMATS
 from ..shared.config import Settings
 from search.serialization import strict_json
 from .contract import (
-    DISCARDED_CATALOG_FIELDS,
     InvalidModelExtensions,
     PlanRequest,
     ReversedModelTime,
     TooManyModelExtensions,
     compile_model_plan,
     model_plan_schema,
-    strip_planner_catalog_fields,
 )
 from . import overview, translation
 from .calendar import calendar_text, without_titles
@@ -539,19 +537,9 @@ def plan(payload):
     if result["status"] != "ok":
         return {"error": "planner_incomplete"}
     try:
-        value = strict_json(result["visible_output"].encode())
-    except (ValueError, TypeError, KeyError):
-        return {"error": "planner_invalid_output"}
-    value, discarded = strip_planner_catalog_fields(value)
-    output = _compile_plan(value)
-    if discarded:
-        output[DISCARDED_CATALOG_FIELDS] = list(discarded)
-    return output
-
-
-def _compile_plan(value):
-    try:
-        return compile_model_plan(value).model_dump()
+        return compile_model_plan(
+            strict_json(result["visible_output"].encode())
+        ).model_dump()
     except TooManyModelExtensions:
         return {"error": "planner_extension_limit"}
     except InvalidModelExtensions:

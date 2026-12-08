@@ -922,13 +922,21 @@ class WebHTTPTests(unittest.TestCase):
         self.assertEqual(original.formats, applied.formats)
         self.assertEqual(["海岸研究中心"], applied.publisher.include)
 
+        query = "只要英文資料，不要海岸研究中心的"
+        backend.calls.clear()
         backend.plan = {
             **refine,
             "publisher": "clear",
             "language": include("英文"),
         }
+        invalid = self.turn(query=query, version=2)
+        self.assertEqual(503, invalid.status_code, invalid.text)
+        self.assertEqual(applied, self.store.get(self.token).state)
+        self.assertNotIn("retrieve", [op for op, _, _ in backend.calls])
+
+        backend.plan = refine
         backend.calls.clear()
-        reply = self.reference_turn("只要英文資料，不要海岸研究中心的", 2)
+        reply = self.reference_turn(query, 2)
         self.assertEqual(applied, reply.state)
         self.assertEqual(applied, self.store.get(self.token).state)
         (retrieval,) = [

@@ -1231,22 +1231,6 @@ class PlanRequest(TurnRequest):
     ) = None
 
 
-PLANNER_CATALOG_FIELDS = (*CATALOG_FIELDS, "catalog_pairing")
-DISCARDED_CATALOG_FIELDS = "discarded_catalog_fields"
-
-
-def strip_planner_catalog_fields(value):
-    """Remove unsupported catalog edits before validating a model reply."""
-    if not isinstance(value, dict):
-        return value, ()
-    fields = tuple(name for name in PLANNER_CATALOG_FIELDS if name in value)
-    if not fields:
-        return value, ()
-    return {
-        key: item for key, item in value.items() if key not in fields
-    }, fields
-
-
 # Optional v14 extension to the strict turn response.
 CLARIFICATION_HEADER = "X-Depositar-Clarification"
 CLARIFICATION_CAPABILITY = "1"
@@ -1566,6 +1550,12 @@ class TurnPlan(StrictModel):
         if not state.topic:
             raise ValueError("refinement needs an existing topic")
         return SearchState.model_validate(state.model_dump())
+
+
+class PlannerTurnPlan(TurnPlan):
+    """A compiled reply uses only the formats supported by text planning."""
+
+    formats: Literal["keep", "clear"] | FormatEdit
 
 
 class CatalogConditionPlan(TurnPlan):

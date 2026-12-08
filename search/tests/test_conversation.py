@@ -1281,15 +1281,9 @@ class ConversationHTTPTests(unittest.TestCase):
             for op, payload, _ in self.backend.calls
             if op in ("conversation_plan", "retrieve", "retrieve_lexical")
         ]
-        return snapshot, value["stage_trace"].get("discarded_catalog_fields")
+        return snapshot
 
-    def test_catalog_text_matches_main_with_or_without_model_edits(self):
-        injected = {
-            "publisher": include("北岸台", "Bay Lab"),
-            "data_type": {"include": "keep", "exclude": ["影像"]},
-            "language": {"malformed": ["model-only value"]},
-            "catalog_pairing": True,
-        }
+    def test_catalog_text_with_conforming_model_replies_matches_main(self):
         snapshots = []
         with self.mock_planner() as generate:
             for query in self.CATALOG_PHRASINGS:
@@ -1306,17 +1300,7 @@ class ConversationHTTPTests(unittest.TestCase):
                         "status": "ok",
                         "visible_output": json.dumps(plan),
                     }
-                    expected, baseline_trace = self.catalog_text_snapshot(
-                        query
-                    )
-                    self.assertIsNone(baseline_trace)
-                    snapshots.append(expected)
-                    generate.return_value["visible_output"] = json.dumps(
-                        {**plan, **injected}
-                    )
-                    observed, discarded = self.catalog_text_snapshot(query)
-                    self.assertEqual(expected, observed)
-                    self.assertEqual(sorted(injected), discarded)
+                    snapshots.append(self.catalog_text_snapshot(query))
 
         # The snapshots were captured on main using the same planner fixture.
         self.assertEqual(
@@ -1324,7 +1308,81 @@ class ConversationHTTPTests(unittest.TestCase):
             _outcome_digest(snapshots),
         )
 
-    def test_raw_adapter_cannot_edit_existing_catalog_conditions(self):
+    def catalog_model_extras(self):
+        excluded = {"include": "keep", "exclude": ["影像"]}
+        return (
+            {"publisher": include("北岸台", "Bay Lab")},
+            {"data_type": excluded},
+            {"language": include("日文")},
+            {"catalog_pairing": True},
+            {"publisher": "clear"},
+            {"data_type": None},
+            {"language": {"malformed": ["model-only value"]}},
+            {
+                "publisher": include("北岸台"),
+                "data_type": excluded,
+                "language": include("日文"),
+                "catalog_pairing": True,
+            },
+        )
+
+    def test_worker_retries_invalid_catalog_model_replies_then_degrades(self):
+        query = "找衣物回收資料"
+        state = SearchState(topic="河口觀測").model_dump()
+        for extras in self.catalog_model_extras():
+            with self.subTest(extras=extras), self.mock_planner() as generate:
+                generate.return_value = {
+                    "status": "ok",
+                    "visible_output": json.dumps(
+                        {
+                            "action": "new_search",
+                            "topic": "衣物回收",
+                            "time": "keep",
+                            "formats": "keep",
+                            "reason": "none",
+                            **extras,
+                        }
+                    ),
+                }
+                result = self.catalog_text_snapshot(query, state=state)
+                self.assertEqual("degraded", result["status"])
+                self.assertEqual("plan_unavailable", result["reason"])
+                self.assertIsNone(result["plan"])
+                self.assertEqual(state, result["state"])
+                first, retry, retrieve = result["operations"]
+                self.assertEqual("conversation_plan", first[0])
+                self.assertEqual("conversation_plan", retry[0])
+                self.assertIsNone(first[1]["retry_after"])
+                self.assertEqual(
+                    "planner_invalid_output", retry[1]["retry_after"]
+                )
+                self.assertEqual("retrieve", retrieve[0])
+                self.assertEqual(query, retrieve[1]["query"])
+                self.assertEqual({}, retrieve[1]["conditions"])
+
+    def test_raw_adapter_rejects_toolbar_only_edits_in_a_compiled_plan(self):
+        state = SearchState(topic="河口觀測").model_dump()
+        for extras in (
+            *self.catalog_model_extras(),
+            {"discarded_catalog_fields": []},
+            {"formats": include("TIFF")},
+            {"formats": {"include": "keep", "exclude": ["TIFF"]}},
+        ):
+            with self.subTest(extras=extras):
+                self.backend.calls.clear()
+                self.backend.plan = {**PLAN, **extras}
+                response = self.send(query="找氣候資料", state=state)
+                self.assertEqual(503, response.status_code)
+                value = response.json()
+                self.assertEqual("unavailable", value["status"])
+                self.assertIsNone(value["plan"])
+                self.assertEqual(state, value["state"])
+                self.assertEqual(
+                    ["scope", "conversation_plan"],
+                    [op for op, _, _ in self.backend.calls],
+                )
+
+    def test_conforming_refinement_keeps_existing_catalog_conditions(self):
         state = SearchState(
             topic="河口觀測",
             publisher=format_state(["北岸台"]),
@@ -1335,16 +1393,10 @@ class ConversationHTTPTests(unittest.TestCase):
             **PLAN,
             "action": "refine",
             "topic": None,
-            "publisher": "clear",
-            "data_type": include("文件"),
-            "language": include("法文"),
         }
-        result, discarded = self.catalog_text_snapshot(
-            "只要法文資料", state=state
-        )
+        result = self.catalog_text_snapshot("只要法文資料", state=state)
         self.assertEqual("ok", result["status"])
         self.assertEqual(state, result["state"])
-        self.assertEqual(sorted(CATALOG_FIELDS), discarded)
         self.assertTrue(set(CATALOG_FIELDS).isdisjoint(result["plan"]))
         operations = dict(result["operations"])
         self.assertTrue(

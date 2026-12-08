@@ -25,7 +25,6 @@ from search.planning.predicates import (
 from ..shared.admission import Busy, FairQueue, ScoreSession, Slots
 from ..shared.backend import BackendFailure, observe_stage
 from ..shared.catalog import sealed_bundle
-from ..shared.stages import current_trace
 from . import cues
 from .calendar import (
     calendar_text,
@@ -61,9 +60,7 @@ from .time import (
 )
 from .translation import checked_forms, needs_translation
 from .contract import (
-    DISCARDED_CATALOG_FIELDS,
     MESSAGES,
-    PLANNER_CATALOG_FIELDS,
     ChoiceReply,
     ConditionChoice,
     ConditionEditRequest,
@@ -73,11 +70,11 @@ from .contract import (
     Interval,
     OverviewResponse,
     PlanRequest,
+    PlannerTurnPlan,
     SearchState,
     TurnPlan,
     TurnRequest,
     TurnResponse,
-    strip_planner_catalog_fields,
     unresolved_reference,
     _civil_bounds,
     carries_time,
@@ -956,7 +953,7 @@ def _retry_payload(output, planning_request, found, subjects):
         or not found.places
     ):
         return None
-    TurnPlan.model_validate(output)
+    PlannerTurnPlan.model_validate(output)
     revised = cues.without_independent_place_exclusion(
         planning_request.query, found.places
     )
@@ -969,7 +966,7 @@ def _retry_payload(output, planning_request, found, subjects):
 
 def _missing_plan_subjects(output, subjects):
     if subjects and output.get("action") == "new_search":
-        plan = TurnPlan.model_validate(output)
+        plan = PlannerTurnPlan.model_validate(output)
         return cues.missing_research_subjects(subjects, plan.topic)
     return ()
 
@@ -977,7 +974,7 @@ def _missing_plan_subjects(output, subjects):
 def _use_retried_topic(first, retried, subjects):
     # The retry can supply a better topic. Keep all first-plan conditions.
     try:
-        plan = TurnPlan.model_validate(retried)
+        plan = PlannerTurnPlan.model_validate(retried)
     except ValidationError:
         return first
     if plan.action != "new_search" or cues.missing_research_subjects(
@@ -985,23 +982,6 @@ def _use_retried_topic(first, retried, subjects):
     ):
         return first
     return {**first, "topic": plan.topic, "topic_zh": None}
-
-
-async def _call_planner(call, payload, timeout, **kwargs):
-    output = await call("conversation_plan", payload, timeout, **kwargs)
-    output, discarded = strip_planner_catalog_fields(output)
-    if not isinstance(output, dict):
-        return output
-    output = dict(output)
-    reported = output.pop(DISCARDED_CATALOG_FIELDS, ())
-    if (trace := current_trace.get()) is not None:
-        fields = set(discarded)
-        if isinstance(reported, list):
-            fields.update(
-                name for name in PLANNER_CATALOG_FIELDS if name in reported
-            )
-        trace.record_discarded_catalog_fields(fields)
-    return output
 
 
 async def _planner_output(
@@ -1014,8 +994,8 @@ async def _planner_output(
     place exclusion can be removed independently. The caller checks the output
     against the original text.
     """
-    output = await _call_planner(
-        call, planning_request.model_dump(), PLAN_TIMEOUT_S
+    output = await call(
+        "conversation_plan", planning_request.model_dump(), PLAN_TIMEOUT_S
     )
     budget = deadline - asyncio.get_running_loop().time() - PLAIN_RESERVE_S
     if budget < MIN_RETRY_S:
@@ -1029,8 +1009,8 @@ async def _planner_output(
         payload["retry_after"] or "independent_place_exclusion",
     )
     try:
-        retried = await _call_planner(
-            call,
+        retried = await call(
+            "conversation_plan",
             payload,
             min(PLAN_TIMEOUT_S, budget),
             timed="conversation_plan_retry",
@@ -1232,7 +1212,10 @@ def _model_plan(output, request, request_id, waived, response):
     failed = _planner_error(output, request_id, response)
     if failed is not None:
         return failed
-    plan = _catalogue_plan(request, TurnPlan.model_validate(output))
+    compiled = PlannerTurnPlan.model_validate(output)
+    plan = _catalogue_plan(
+        request, TurnPlan.model_validate(compiled.model_dump())
+    )
     if plan.action in {"reject", "clarify"}:
         message_key = plan.reason
         if plan.reason == "unsupported_condition" and _UPDATE_DATE.search(
