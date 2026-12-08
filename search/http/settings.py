@@ -21,6 +21,16 @@ REST_FRAMEWORK = {
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,
-    "handlers": {"null": {"class": "logging.NullHandler"}},
-    "loggers": {"django": {"handlers": ["null"], "propagate": False}},
+    "handlers": {
+        "null": {"class": "logging.NullHandler"},
+        "abuse": {"class": "logging.StreamHandler"},
+    },
+    "loggers": {
+        "django": {"handlers": ["null"], "propagate": False},
+        "depositar.abuse": {
+            "handlers": ["abuse"],
+            "level": "INFO",
+            "propagate": False,
+        },
+    },
 }

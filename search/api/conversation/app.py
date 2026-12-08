@@ -8,6 +8,7 @@ from pydantic import TypeAdapter, ValidationError
 from rest_framework.exceptions import APIException
 from rest_framework.response import Response
 
+from search.http.abuse import mark_event
 from search.http.application import application
 from search.http.views import APIView, JSONRenderer
 from search.eligibility import EligibilityError
@@ -198,6 +199,8 @@ class SlotSearch(PrivateView):
         return response
 
     def respond(self, value):
+        if value.status == "degraded":
+            mark_event("degraded")
         return Response(
             value.model_dump(),
             status=503 if value.status == "unavailable" else 200,
@@ -269,7 +272,11 @@ def create_app(settings=None, backend=None, queue=None):
     settings = settings or Settings.from_environment()
     backend = backend or ConversationBackend()
     # Turns and uncached readiness share the turn slots and waiting line.
-    slots = queue if queue is not None else FairQueue(private_reserve=1)
+    slots = (
+        queue
+        if queue is not None
+        else FairQueue(private_reserve=1, observe=mark_event)
+    )
     engine = ConversationEngine(settings, backend, slots=slots)
     # Overviews share the planner model but never take a turn's slot; the
     # model server queues the two.

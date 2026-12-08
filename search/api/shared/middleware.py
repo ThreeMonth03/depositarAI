@@ -1,8 +1,8 @@
 """Authenticate before parsing; cap body bytes and never echo invalid input."""
 
 import hmac
-import uuid
 
+from search.http.abuse import RequestAudit
 from search.http.body import bounded_body, replay_body
 from search.http.responses import json_response
 from search.secrets import read_secret
@@ -28,6 +28,15 @@ ERRORS = {
     429: ("busy", "Service busy. Retry later."),
     500: ("internal_error", "Search could not be completed."),
     503: ("unavailable", "Search is temporarily unavailable."),
+}
+
+ROUTE_CLASSES = {
+    "/healthz": "health",
+    "/readyz": "health",
+    "/v1/version": "health",
+    "/v1/turn": "turn",
+    "/v1/overview": "overview",
+    "/v1/session-scores": "session",
 }
 
 
@@ -95,6 +104,10 @@ class BoundaryMiddleware:
     def __init__(self, app, key_file, max_body_bytes=8192):
         self.app, self.key_file = app, key_file
         self.max_body_bytes = max_body_bytes
+        self.audit = RequestAudit(self._dispatch, ROUTE_CLASSES)
+
+    async def __call__(self, scope, receive, send):
+        await self.audit(scope, receive, send)
 
     def _authentication_status(self, path, headers):
         if path != "/healthz":
@@ -108,11 +121,10 @@ class BoundaryMiddleware:
             ):
                 return 401
 
-    async def __call__(self, scope, receive, send):
+    async def _dispatch(self, scope, receive, send):
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
-        request_id = uuid.uuid4().hex
-        scope.setdefault("state", {})["request_id"] = request_id
+        request_id = scope["state"]["request_id"]
         headers, duplicate = _headers(scope["headers"])
 
         async def reject(status):
@@ -147,9 +159,9 @@ class BoundaryMiddleware:
             return await reject(408)
         except (ValueError, UnicodeError, RecursionError):
             return await reject(400)
-        await self._forward(scope, receive, send, body, request_id)
+        await self._forward(scope, receive, send, body)
 
-    async def _forward(self, scope, receive, send, body, request_id):
+    async def _forward(self, scope, receive, send, body):
         async def send_headers(message):
             if message["type"] == "http.response.start":
                 message["headers"] = [
@@ -157,12 +169,10 @@ class BoundaryMiddleware:
                     for key, value in message.get("headers", [])
                     if key.lower()
                     not in {
-                        b"x-request-id",
                         b"cache-control",
                         b"x-content-type-options",
                     }
                 ] + [
-                    (b"x-request-id", request_id.encode()),
                     (b"cache-control", b"no-store"),
                     (b"x-content-type-options", b"nosniff"),
                 ]

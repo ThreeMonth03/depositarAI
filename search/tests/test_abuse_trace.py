@@ -1,0 +1,329 @@
+"""Exercise private abuse records at the BFF and API request boundaries."""
+
+import asyncio
+from dataclasses import replace
+import hmac
+import io
+import json
+import logging
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import Mock, patch
+
+import httpx
+
+from search.api.conversation import app as conversation_api
+from search.api.conversation.contract import OverviewRequest
+from search.api.shared.admission import Busy
+from search.api.shared.config import Settings
+from search.http.abuse import SourcePseudonyms, mark_event
+from search.tests.fixtures import IDS, KEY, ConversationFixture
+from search.tests.web_support import ORIGIN, SETTINGS
+from search.web.app import create_app as website
+from search.web.sessions import SessionError, Sessions
+
+
+IP = "192.0.2.37"
+NETWORK = "192.0.2.0/24"
+EDGE_KEY = "d" * 64
+GUEST_ID = "e" * 64
+COOKIE = "fictional-private-cookie"
+QUERY = "氣候合成查詢"
+URI = "/fixture-private-path"
+QUERY_STRING = "query=fixture-private-query-string"
+MODEL_OUTPUT = "Synthetic overview output."
+ABUSE_FIELDS = {"event", "route", "status", "duration_ms", "request_id"}
+VALID_ID = "0123456789abcdef0123456789abcdef"
+
+
+class UnreachableStore(Sessions):
+    async def check(self):
+        raise SessionError(503, "session_store_unavailable")
+
+
+class AbuseTraceTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        service_key = self.secret(directory.name, "api", KEY)
+        edge_key = self.secret(directory.name, "edge", EDGE_KEY)
+        self.api_settings = Settings(
+            "a" * 40,
+            "b" * 64,
+            Path("/catalog"),
+            service_key,
+            rerank_enabled=True,
+        )
+        self.web_settings = replace(
+            SETTINGS, key_file=service_key, edge_secret_file=edge_key
+        )
+        self.backend = ConversationFixture()
+        self.backend.overview["sentences"][0]["text"] = MODEL_OUTPUT
+        self.api = conversation_api.create_app(self.api_settings, self.backend)
+        self.stream = io.StringIO()
+        handler = logging.getLogger("depositar.abuse").handlers[0]
+        self.addCleanup(handler.setStream, handler.setStream(self.stream))
+        self.secrets = [IP, NETWORK, KEY, EDGE_KEY, GUEST_ID, COOKIE, URI]
+        self.secrets.extend([QUERY, QUERY_STRING, MODEL_OUTPUT])
+
+    @staticmethod
+    def secret(directory, label, value):
+        path = Path(directory) / label
+        path.write_text(value + "\n")
+        path.chmod(0o600)
+        return path
+
+    def client(self, app, headers=None):
+        client = httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app, client=(IP, 8080)),
+            base_url="http://fixture.test",
+            headers={
+                "Cookie": "fixture=" + COOKIE,
+                "X-Forwarded-For": IP,
+                **(headers or {}),
+            },
+        )
+        self.addAsyncCleanup(client.aclose)
+        return client
+
+    def records(self):
+        raw = self.stream.getvalue()
+        for value in self.secrets:
+            self.assertNotIn(value, raw)
+            self.assertNotIn(json.dumps(value)[1:-1], raw)
+        records = [json.loads(line) for line in raw.splitlines()]
+        for record in records:
+            self.assertEqual(set(record) - {"source"}, ABUSE_FIELDS)
+            self.assertRegex(record["request_id"], r"^[0-9a-f]{32}$")
+            self.assertGreaterEqual(record["duration_ms"], 0)
+            if "source" in record:
+                self.assertRegex(record["source"], r"^[0-9a-f]{32}$")
+                self.assertNotEqual(record["event"], "request")
+        return records
+
+    def events(self, request_id):
+        return {
+            record["event"]
+            for record in self.records()
+            if record["request_id"] == request_id
+        }
+
+    @staticmethod
+    def edge_headers(origin=ORIGIN):
+        return {
+            "Origin": origin,
+            "X-Depositar-Edge-Key": EDGE_KEY,
+            "X-Depositar-Subject": GUEST_ID,
+            "X-Depositar-Principal-Kind": "guest",
+            "X-Depositar-Access-Mode": "anonymous",
+            "X-Depositar-Turn-Limit": "10",
+            "X-Depositar-Window-Seconds": "86400",
+            "X-Depositar-Client-Network": NETWORK,
+        }
+
+    async def test_bff_correlates_turn_and_overview_and_logs_local_reset(self):
+        sessions = Sessions()
+        app = website(self.web_settings, sessions=sessions)
+        client = self.client(app, self.edge_headers())
+        session = await client.post("/api/session", json={})
+        self.assertEqual(session.status_code, 200, session.text)
+        token = session.json()["token"]
+        self.secrets.append(token)
+        client.headers["Authorization"] = "Bearer " + token
+        transport = httpx.ASGITransport(app=self.api)
+        httpx_client = httpx.AsyncClient
+        with patch(
+            "search.web.upstream.httpx.AsyncClient",
+            side_effect=lambda **options: httpx_client(
+                transport=transport, **options
+            ),
+        ):
+            turn = await client.post(
+                "/api/turn",
+                json={"query": QUERY, "version": 0},
+                headers={"X-Request-ID": VALID_ID},
+            )
+            self.assertEqual(turn.status_code, 200, turn.text)
+            # Give the committed session a deterministic overview target.
+            saved = sessions.get(token, "guest:" + GUEST_ID)
+            saved.overview = OverviewRequest(
+                query=QUERY,
+                dataset_ids=IDS[:1],
+                catalog_manifest_sha256="b" * 64,
+            )
+            saved.overview_version = saved.version
+            overview = await client.post(
+                "/api/overview",
+                json={"version": 1},
+                headers={"X-Request-ID": "fixture-spoofed-id"},
+            )
+            reset = await client.delete("/api/session")
+        self.assertEqual(overview.status_code, 200, overview.text)
+        self.assertIn(MODEL_OUTPUT, overview.text)
+        self.assertEqual(reset.status_code, 200, reset.text)
+        self.assertEqual(turn.headers["X-Request-ID"], VALID_ID)
+        records = self.records()
+        for response, route, statuses in (
+            (turn, "turn", [200, 200]),
+            (overview, "overview", [200, 200]),
+            (reset, "session", [200]),
+        ):
+            request_id = response.headers["X-Request-ID"]
+            self.assertNotIn(request_id, response.text)
+            linked = [
+                row for row in records if row["request_id"] == request_id
+            ]
+            self.assertEqual(
+                [row["event"] for row in linked], ["request"] * len(statuses)
+            )
+            self.assertEqual(
+                [row["route"] for row in linked], [route] * len(statuses)
+            )
+            self.assertEqual([row["status"] for row in linked], statuses)
+        self.assertNotIn("fixture-spoofed-id", self.stream.getvalue())
+
+    async def test_id_validation_for_both_services_and_unknown_routes(self):
+        for app in (self.api, website(self.web_settings)):
+            client = self.client(app)
+            for values in (
+                [],
+                [VALID_ID, VALID_ID],
+                [VALID_ID.upper()],
+                [VALID_ID + " "],
+                [VALID_ID + "\n"],
+                [VALID_ID + "0"],
+            ):
+                with self.subTest(app=app, values=values):
+                    response = await client.get(
+                        URI + "?" + QUERY_STRING,
+                        headers=[("X-Request-ID", value) for value in values],
+                    )
+                    request_id = response.headers["X-Request-ID"]
+                    self.assertRegex(request_id, r"^[0-9a-f]{32}$")
+                    self.assertNotEqual(request_id, VALID_ID)
+        records = self.records()
+        self.assertEqual(len(records), 12)
+        self.assertEqual(len({row["request_id"] for row in records}), 12)
+        self.assertEqual({row["route"] for row in records}, {"other"})
+
+    async def test_bff_classifies_challenge_quota_and_redis_health(self):
+        origin = "https://public.example.test"
+        settings = replace(self.web_settings, native_public_origin=origin)
+        app = website(settings, sessions=UnreachableStore(capacity=1))
+        client = self.client(
+            app, {"Host": "public.example.test", **self.edge_headers(origin)}
+        )
+        gate = await client.get("/_depositar_public/v1/auth")
+        self.assertEqual(gate.status_code, 200)
+        self.assertEqual(
+            self.events(gate.headers["X-Request-ID"]), {"challenge", "request"}
+        )
+        session_url = "/_depositar_public/v1/api/session"
+        self.assertEqual(
+            (await client.post(session_url, json={})).status_code, 200
+        )
+        for _ in range(2):
+            quota = await client.post(session_url, json={})
+            self.assertEqual(quota.status_code, 429)
+            self.assertEqual(
+                self.events(quota.headers["X-Request-ID"]),
+                {"quota", "request"},
+            )
+            self.assertNotIn(quota.headers["X-Request-ID"], quota.text)
+        health = await client.get("/_depositar_public/v1/healthz")
+        self.assertEqual(health.status_code, 503)
+        self.assertEqual(
+            self.events(health.headers["X-Request-ID"]),
+            {"redis_health", "request"},
+        )
+        pseudonyms = [
+            row["source"] for row in self.records() if "source" in row
+        ]
+        self.assertEqual(len(pseudonyms), 2)
+        self.assertEqual(len(set(pseudonyms)), 1)
+
+    async def test_api_classifies_wait_throttle_busy_degraded_and_cancel(self):
+        active, queued = asyncio.Event(), asyncio.Event()
+
+        async def hold_scope(operation, payload, timeout):
+            if operation == "scope":
+                active.set()
+                await asyncio.Future()
+            return await call(operation, payload, timeout)
+
+        def observe(event):
+            mark_event(event)
+            if event == "queue":
+                queued.set()
+
+        call = self.backend.call
+        with patch.object(conversation_api, "mark_event", observe):
+            app = conversation_api.create_app(self.api_settings, self.backend)
+        client = self.client(app, {"Authorization": "Bearer " + KEY})
+
+        async def turn(request_id, owner):
+            return await client.post(
+                "/v1/turn",
+                json={"query": QUERY},
+                headers={
+                    "X-Request-ID": request_id,
+                    "X-Depositar-Client": owner * 64,
+                },
+            )
+
+        with (
+            patch.object(self.backend, "call", hold_scope),
+            self.assertLogs("search.api.conversation.engine"),
+        ):
+            async with asyncio.timeout(5), asyncio.TaskGroup() as group:
+                first = group.create_task(turn("1" * 32, "a"))
+                await active.wait()
+                second = group.create_task(turn("2" * 32, "b"))
+                await queued.wait()
+                degraded = await turn("3" * 32, "a")
+                with patch(
+                    "search.api.retrieval.engine.Slots.claim",
+                    side_effect=Busy("service busy"),
+                ):
+                    busy = await turn("4" * 32, "a")
+                second.cancel()
+                first.cancel()
+        self.assertEqual(degraded.json()["status"], "degraded")
+        self.assertEqual(busy.status_code, 429)
+        self.assertEqual(self.events("1" * 32), {"cancel", "request"})
+        self.assertEqual(self.events("2" * 32), {"queue", "cancel", "request"})
+        self.assertEqual(
+            self.events("3" * 32), {"rate_limit", "degraded", "request"}
+        )
+        self.assertEqual(
+            self.events("4" * 32), {"rate_limit", "busy", "request"}
+        )
+
+
+class SourcePseudonymTests(unittest.TestCase):
+    def test_key_rotates_and_idle_expiry_drops_it(self):
+        pseudonyms = SourcePseudonyms()
+        loop = Mock()
+        loop.time.return_value = 100
+        first, second = b"\x01" * 32, b"\x02" * 32
+        with (
+            patch(
+                "search.http.abuse.asyncio.get_running_loop", return_value=loop
+            ),
+            patch(
+                "search.http.abuse.secrets.token_bytes",
+                side_effect=[first, second],
+            ),
+        ):
+            old = pseudonyms.digest(NETWORK)
+            self.assertEqual(
+                hmac.digest(first, NETWORK.encode(), "sha256")[:16].hex(), old
+            )
+            self.assertEqual(pseudonyms.digest(NETWORK), old)
+            expiry, expire = loop.call_at.call_args.args
+            self.assertEqual(expiry, 100 + 24 * 60 * 60)
+            expire()
+            self.assertIsNone(pseudonyms._key)
+            loop.time.return_value = expiry
+            self.assertNotEqual(pseudonyms.digest(NETWORK), old)
