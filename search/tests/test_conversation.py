@@ -1319,6 +1319,30 @@ class ConversationHTTPTests(unittest.TestCase):
                         self.backend.plan["time"], reply["plan"]["time"]
                     )
 
+    def test_written_engineering_duration_does_not_narrow_the_year(self):
+        self.backend.plan = dict(
+            PLAN,
+            topic="堤防影像",
+            time_op="set",
+            time={"start": "2024", "end": "2024"},
+        )
+        for query in (
+            "2024 年堤防工程時長三月的影像",
+            "2024 年堤防工程工期約三月的影像",
+            "2024 年堤防工程歷時約三月的影像",
+        ):
+            with self.subTest(query=query):
+                self.backend.calls.clear()
+                reply = self.send(query=query).json()
+                self.assertEqual("ok", reply["status"])
+                [retrieve] = [
+                    p for op, p, _ in self.backend.calls if op == "retrieve"
+                ]
+                self.assertEqual(
+                    {"start": "2024-01-01", "end": "2024-12-31"},
+                    retrieve["conditions"]["time"],
+                )
+
     def test_written_month_restores_both_bounds_and_keeps_formats(self):
         previous = {
             "topic": "潮汐觀測",
