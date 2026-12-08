@@ -3,6 +3,7 @@ deadlines.
 """
 
 import asyncio
+from collections import Counter
 from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -17,6 +18,7 @@ import threading
 import time
 import unittest
 from unittest.mock import patch
+from urllib.parse import quote
 
 import httpx
 
@@ -39,8 +41,10 @@ from search.planning.contract import checked_query
 from search.tests.fixtures import (
     PLAN,
     ConversationFixture,
+    ConversationHTTPFixture,
     formats,
     include,
+    report,
 )
 from search.tests.session_cache_fixture import (
     GenerationCacheFixture,
@@ -3321,6 +3325,110 @@ class TransportTests(unittest.TestCase):
         self.assertLess(len(raw), MAX_TURN_RESPONSE_BYTES)
         result = self.invoke(lambda _request: httpx.Response(200, content=raw))
         self.assertEqual(result.model_dump(), value)
+
+    def test_extreme_catalog_facets_fit_the_bff_with_all_twenty_cards(self):
+        backend = ConversationFixture()
+        fixture = ConversationHTTPFixture(self, backend, rerank_enabled=False)
+        selected = "🌍" * 512
+        conditions = {"data_type": formats(exclude=[selected])}
+        backend.plan.update(action="refine", topic=None)
+        backend.retrieval = report("氣候", count=1, conditions=conditions)
+        rows = backend.retrieval["results"]
+        template = rows.pop()
+        counts = {
+            field: Counter()
+            for field in ("publisher", "data_type", "language")
+        }
+        for i in range(20):
+            row = self.extreme_facet_row(template, i)
+            rows.append(row)
+            for field, labels in row["catalog_values"].items():
+                counts[field].update(labels)
+        with patch.object(
+            ConversationEngine,
+            "catalog_values",
+            return_value={
+                **{field: set(values) for field, values in counts.items()},
+                "data_type": {*counts["data_type"], selected},
+            },
+        ):
+            response = fixture.turn(
+                query="找氣候資料",
+                state={"topic": "氣候", **conditions},
+                top_k=20,
+            )
+        self.assertEqual(200, response.status_code)
+        self.assertLess(len(response.content), MAX_TURN_RESPONSE_BYTES - 32768)
+        result = self.invoke(
+            lambda _request: httpx.Response(200, content=response.content)
+        )
+        search = result.search
+        self.assertCountEqual(
+            [row["dataset_id"] for row in rows],
+            [card.dataset_id for card in search.cards],
+        )
+        self.assertEqual(
+            list(range(1, 21)), [card.rank for card in search.cards]
+        )
+        for field, options in search.facets.items():
+            self.assertGreater(len(options), 0)
+            self.assertLessEqual(len(options), 32)
+            self.assertEqual(
+                sorted((o.count for o in options), reverse=True),
+                [o.count for o in options],
+            )
+            for option in options:
+                self.assertEqual(counts[field][option.value], option.count)
+        self.assertIn(
+            (selected, 0),
+            [(o.value, o.count) for o in search.facets["data_type"]],
+        )
+        self.assertEqual(20, search.facets["data_type"][0].count)
+
+    def extreme_facet_row(self, template, i):
+        prefix = "https://data.depositar.io/dataset/"
+        length = 2048 - len(prefix) - len("/resource/") - 36
+        suffix = f"{i:02d}"
+        wide_chars, ascii_chars = divmod(length - len(suffix), 12)
+        slug = "🌍" * wide_chars + "a" * ascii_chars + suffix
+        url = prefix + quote(slug, safe="")
+        wide = "🌊"
+        values = {
+            field: [wide * 505 + f"{i:03d}-{j:03d}" for j in range(count)]
+            for field, count in (
+                ("publisher", 1),
+                ("data_type", 64),
+                ("language", 32),
+            )
+        }
+        values["data_type"][0] = "潮位"
+        contexts = []
+        for j in range(3):
+            identifier = f"{i:08x}-1111-4111-8111-{j:012x}"
+            contexts.append(
+                {
+                    "resource_id": identifier,
+                    "name": wide * 160,
+                    "format": "CSV",
+                    "url": url + "/resource/" + identifier,
+                    "columns": [wide * 128] * 16,
+                    "excerpt": "",
+                }
+            )
+        return {
+            **template,
+            "dataset_id": f"{i:08x}-0000-4000-8000-000000000000",
+            "url": url,
+            "name": slug,
+            "title": wide * 512,
+            "notes": wide * 2000,
+            "organization_title": values["publisher"][0],
+            "resource_formats": [wide * 126 + f"{n:02d}" for n in range(9)],
+            "resource_count": 3,
+            "resource_context": contexts,
+            "rank_fusion_score": 1.0 / (i + 1),
+            "catalog_values": values,
+        }
 
     def test_missing_or_invalid_resource_context_rejects_upstream(self):
         dataset_url = self.search_response()["search"]["cards"][0]["url"]

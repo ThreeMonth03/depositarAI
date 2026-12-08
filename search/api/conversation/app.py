@@ -14,6 +14,7 @@ from search.http.views import APIView, JSONRenderer
 from search.eligibility import EligibilityError
 from search.serialization import canonical_json
 
+from ..retrieval.engine import bounded_facets
 from ..shared.config import CONVERSATION_CONTRACT_VERSION, Settings
 from ..shared.admission import (
     MAX_REPLAY_BYTES,
@@ -62,6 +63,44 @@ from .worker import ConversationBackend
 def error_response(status, request_id, retry_after=2):
     data, headers = error_details(status, request_id, retry_after)
     return Response(data, status=status, headers=headers)
+
+
+def _turn_response_budget(data):
+    if (data.get("search") or {}).get("facets"):
+        return MAX_TURN_RESPONSE_BYTES - 32 * 1024
+    return MAX_TURN_RESPONSE_BYTES
+
+
+def _fit_turn_facets(data):
+    search = data.get("search") or {}
+    if facets := search.get("facets"):
+        renderer = JSONRenderer()
+        remaining = _turn_response_budget(data) - len(renderer.render(data))
+        if remaining >= 0:
+            return
+        facet_bytes = len(renderer.render(facets))
+        available = remaining + facet_bytes
+        # Leave room for applied values even when unusually large card
+        # previews alone consume the response budget.
+        reserve = min(16 * 1024, facet_bytes)
+        available = _fit_card_details(search["cards"], available, reserve)
+        search["facets"] = bounded_facets(
+            facets, search["applied_conditions"], available
+        )
+
+
+def _fit_card_details(cards, available, reserve):
+    """Remove lower-ranked preview details at whole-item boundaries."""
+    renderer = JSONRenderer()
+    for field in ("resource_context", "resource_formats"):
+        for card in reversed(cards):
+            values = card[field]
+            while values and available < reserve:
+                value = values.pop()
+                available += len(renderer.render(value)) + bool(values)
+            if available >= reserve:
+                return available
+    return available
 
 
 def score_session(request, key) -> ScoreSession | None:
@@ -165,7 +204,7 @@ def _attach_stages(response, trace, payload):
             limit = MAX_OVERVIEW_RESPONSE_BYTES
         else:
             stages = TurnStages.model_validate(trace.turn_data()).model_dump()
-            limit = MAX_TURN_RESPONSE_BYTES
+            limit = _turn_response_budget(response.data)
         if len(JSONRenderer().render(stages)) > MAX_STAGE_BYTES:
             return
         data = {**response.data, "stage_trace": stages}
@@ -242,6 +281,7 @@ class Turn(SlotSearch):
 
     def respond(self, value):
         response = super().respond(value)
+        _fit_turn_facets(response.data)
         if (
             self.request.headers.get(CLARIFICATION_HEADER)
             != CLARIFICATION_CAPABILITY
@@ -255,7 +295,7 @@ class Turn(SlotSearch):
         ):
             data = {**response.data, RERANK_REPLAY_FIELD: replay}
             renderer = JSONRenderer()
-            if len(renderer.render(data)) <= MAX_TURN_RESPONSE_BYTES:
+            if len(renderer.render(data)) <= _turn_response_budget(data):
                 response.data = data
         return response
 

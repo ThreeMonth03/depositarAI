@@ -123,6 +123,7 @@ TIFF 格式同時涵蓋 TIFF 與 TIF 檔案。
 JSON 包含 `metadata` 與 `items`，目前為 `schema_version: 6`；每筆另附各條件的確認狀態 `condition_parts`，例如格式或副檔名待確認；和描述的相關性 `relevance`：`relevant`（相關）、`weak`（關聯較弱，畫面上預設收合的結果也會列入清單）或 `not_judged`（這次沒有相關性分數）；以及涵蓋期間的來源 `temporal_coverage.source`（CSV 的 `coverage_source`），`title` 表示取自標題。CSV 使用 UTF-8；`record_type=metadata` 的一列保存條件與版本等資料，`dataset` 列才是資料集清單。即使零結果，兩種格式仍保留 metadata。CSV 對可能被試算表當成公式的文字加上文字前綴；JSON 保留原值。
 
 若網站提供資料版本代號，`metadata.data_version` 會一併保存，方便回報時追查 catalog 快照。清單另標示查詢參考時間、瀏覽器接收時間及匯出時間。
+篩選選項旁的筆數只保存在本輪搜尋回覆與復原資料中。
 
 一次最多下載 20 筆已顯示結果，檔案上限 1 MiB。若此輪資料不足以確認清單，開啟「下載」會提示清單暫時無法下載，搜尋結果仍可閱讀。新搜尋、到期或身分變更會清除頁面中的清單；已下載到個人電腦的檔案須自行保管與刪除。
 

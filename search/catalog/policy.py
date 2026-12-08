@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from typing import Literal, get_args
+import unicodedata
 
 
 CATALOG_LABEL = "depositar-public-dataset"
@@ -20,6 +21,33 @@ BUNDLE_BUILDER_NAME = "search.catalog.build"
 
 CatalogField = Literal["publisher", "data_type", "language"]
 CATALOG_FIELDS: tuple[CatalogField, ...] = get_args(CatalogField)
+
+MAX_CATALOG_LABEL = 512
+MAX_FACET_OPTIONS = 32
+_CATALOG_LINK = re.compile(
+    r"\b(?:[a-z][a-z0-9+.-]*://|mailto:|www\.)"
+    r"|\b(?:[a-z0-9-]+\.)+[a-z]{2,63}\b",
+    re.IGNORECASE | re.ASCII,
+)
+
+
+def catalog_label(value):
+    """Accept complete plain-text catalog filter labels."""
+    return (
+        isinstance(value, str)
+        and 0 < len(value) <= MAX_CATALOG_LABEL
+        and value == " ".join(value.split())
+        and unicodedata.normalize("NFKC", value) == value
+        and not any(
+            unicodedata.category(character) in {"Cc", "Cf", "Cs"}
+            for character in value
+        )
+        # Fess masks every email-like token. Facets omit the whole label.
+        and "@" not in value
+        and "[email removed]" not in value
+        and "...[truncated]" not in value
+        and not _CATALOG_LINK.search(value)
+    )
 
 
 MAX_DOCUMENTS = 10_000

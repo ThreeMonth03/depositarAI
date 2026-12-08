@@ -18,12 +18,16 @@ from pydantic import Field, PrivateAttr, field_validator, model_validator
 
 
 from search.planning.clock import normalize_context
-from search.catalog.policy import CATALOG_FIELDS, CatalogField
-from search.planning.predicates import (
+from search.catalog.policy import (
+    CATALOG_FIELDS,
     MAX_CATALOG_LABEL,
+    MAX_FACET_OPTIONS,
+    CatalogField,
+    catalog_label,
+)
+from search.planning.predicates import (
     MAX_CATALOG_VALUES,
     FormatName,
-    catalog_label,
     checked_catalog_group,
     combine,
     validate_conditions,
@@ -267,7 +271,7 @@ ConditionName = Literal["time", "formats", "extensions", CatalogField]
 
 class FacetOption(StrictModel):
     value: CatalogLabel
-    count: int = Field(ge=1, le=20)
+    count: int = Field(ge=0, le=20)
 
     @field_validator("value")
     @classmethod
@@ -327,9 +331,10 @@ class RetrievalResponse(StrictModel):
     status: Literal["ok", "unavailable"]
     decision: Literal["search"] = "search"
     cards: list[Card]
-    facets: dict[CatalogField, list[FacetOption]] = Field(
-        default_factory=dict, exclude_if=lambda value: not value
-    )
+    facets: dict[
+        CatalogField,
+        Annotated[list[FacetOption], Field(max_length=MAX_FACET_OPTIONS)],
+    ] = Field(default_factory=dict, exclude_if=lambda value: not value)
     ranking: Literal["opensearch-haystack-rrf", "nvidia-rerank"]
     rerank_status: Literal["disabled", "not_run", "applied", "fallback"]
     candidate_count: int = Field(ge=0, le=20)
@@ -353,10 +358,16 @@ class RetrievalResponse(StrictModel):
 
     @model_validator(mode="after")
     def facets_count_returned_cards(self):
-        for options in self.facets.values():
+        for name, options in self.facets.items():
+            group = getattr(self.applied_conditions, name, None)
+            selected = {*group.include, *group.exclude} if group else set()
             if len({option.value for option in options}) != len(
                 options
-            ) or any(option.count > len(self.cards) for option in options):
+            ) or any(
+                option.count > len(self.cards)
+                or (option.count == 0 and option.value not in selected)
+                for option in options
+            ):
                 raise ValueError("invalid catalog facet counts")
         return self
 

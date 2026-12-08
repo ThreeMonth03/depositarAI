@@ -7020,6 +7020,171 @@ class ConditionEditHTTPTests(unittest.TestCase):
             1, sum(op == "retrieve" for op, _, _ in self.api.backend.calls)
         )
 
+    CATALOG_CASES = (
+        (
+            "publisher",
+            "發布者",
+            "北岸海況站",
+            "北岸海況站",
+            "南港潮流站",
+            "新灣觀測站",
+            "發布的",
+        ),
+        ("data_type", "資料類型", "影像", "影像", "文件", "聲景索引", "的"),
+        ("language", "語言", "英語", "en", "中文", "克林貢語", "的"),
+    )
+
+    def catalog_turn(self, query, field, vocab, edit="keep", **plan):
+        self.api.backend.calls.clear()
+        self.api.backend.plan = {
+            **PLAN,
+            "action": "refine",
+            "topic": None,
+            field: edit,
+            **plan,
+        }
+        with patch.object(
+            ConversationEngine,
+            "catalog_values",
+            return_value={
+                name: frozenset(vocab.get(name, ())) for name in CATALOG_FIELDS
+            },
+        ):
+            response = self.api.turn(query=query, state=self.state)
+        self.assertEqual(200, response.status_code, response.text)
+        sent = [
+            payload["conditions"]
+            for op, payload, _ in self.api.backend.calls
+            if op in ("retrieve", "retrieve_lexical")
+        ]
+        return response.json(), sent
+
+    def assert_catalog_question(
+        self, query, field, vocab, value, edit, **plan
+    ):
+        response, sent = self.catalog_turn(query, field, vocab, edit, **plan)
+        self.assertEqual(
+            "clarification_required", response["status"], response
+        )
+        self.assertEqual("unknown_catalog_value", response["reason"])
+        self.assertEqual(self.state, response["state"])
+        self.assertIn(value, response["message"])
+        self.assertEqual([], sent)
+
+    def test_written_catalog_edits_cannot_be_silently_dropped_or_changed(self):
+        self.state["formats"] = format_state(["CSV"])
+        for (
+            field,
+            name,
+            word,
+            value,
+            old,
+            unknown,
+            suffix,
+        ) in self.CATALOG_CASES:
+            vocab = {field: (value, old)}
+            for query, edit, evidence, plan in (
+                (f"找{word}{suffix}資料", "keep", word, {}),
+                (
+                    f"只要{word}或{unknown}{suffix}資料",
+                    include(word),
+                    unknown,
+                    {},
+                ),
+                (
+                    f"{name}：{unknown}或「{word}」",
+                    include(word),
+                    unknown,
+                    {},
+                ),
+                (
+                    f"只要{word}，或{unknown}{suffix}資料",
+                    include(word),
+                    unknown,
+                    {},
+                ),
+                (f"不接受{word}{suffix}資料", include(word), word, {}),
+                (f"{name}改成{word}", include(old, word), word, {}),
+                (
+                    f"不限{name}並排除 PDF",
+                    "keep",
+                    name,
+                    {"formats": {"include": "keep", "exclude": ["PDF"]}},
+                ),
+                (f"{name}不要只要{word}", include(word), word, {}),
+            ):
+                with self.subTest(field=field, query=query):
+                    self.state[field] = format_state([old])
+                    self.assert_catalog_question(
+                        query, field, vocab, evidence, edit, **plan
+                    )
+            del self.state[field]
+
+    def test_catalog_edits_submit_the_written_operation_to_retrieval(self):
+        self.state["formats"] = format_state(["CSV"])
+        for field, name, word, value, old, _, suffix in self.CATALOG_CASES:
+            vocab = {field: (value, old)}
+            for query, edit, expected in (
+                (
+                    f"除了{word}{suffix}資料，其餘都可以",
+                    {"include": "keep", "exclude": [word]},
+                    format_state([old], exclude=[value]),
+                ),
+                (
+                    f"「{word}」不要",
+                    {"include": "keep", "exclude": [word]},
+                    format_state([old], exclude=[value]),
+                ),
+                (f"{name}改成{word}", include(word), format_state([value])),
+                (f"不限{name}並排除 PDF", "clear", None),
+            ):
+                with self.subTest(field=field, query=query):
+                    self.state[field] = format_state([old])
+                    formats = (
+                        {"include": "keep", "exclude": ["PDF"]}
+                        if edit == "clear"
+                        else "keep"
+                    )
+                    response, sent = self.catalog_turn(
+                        query, field, vocab, edit, formats=formats
+                    )
+                    search = {
+                        key: val
+                        for key, val in self.state.items()
+                        if key in {"time", "formats", "extensions"}
+                    }
+                    if expected:
+                        search[field] = expected
+                    if edit == "clear":
+                        search["formats"] = format_state(
+                            ["CSV"], exclude=["PDF"]
+                        )
+                    self.assertEqual("ok", response["status"], response)
+                    self.assertEqual(expected, response["state"].get(field))
+                    self.assertEqual([search], sent)
+            del self.state[field]
+
+    def test_catalog_omission_regression_detects_a_bypassed_submission_guard(
+        self,
+    ):
+        field, _, word, value, _, _, suffix = self.CATALOG_CASES[0]
+        args = (
+            f"找{word}{suffix}資料",
+            field,
+            {field: (value,)},
+            word,
+            "keep",
+        )
+        self.assert_catalog_question(*args)
+        with (
+            patch(
+                "search.api.conversation.engine._catalog_commit_question",
+                return_value=None,
+            ),
+            self.assertRaisesRegex(AssertionError, "clarification_required"),
+        ):
+            self.assert_catalog_question(*args)
+
     def assert_catalog_edits(self, field, first, second, third):
         for side, values, condition in (
             ("include", [first, second], format_state([first, second])),

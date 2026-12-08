@@ -13,12 +13,11 @@ from pydantic import Field, PrivateAttr, field_validator, model_validator
 
 from search.catalog.formats import MAX_EXTENSION_CHARS, literal_extension
 from search.planning.contract import checked_query
-from search.catalog.policy import CATALOG_FIELDS
+from search.catalog.policy import CATALOG_FIELDS, catalog_label
 from search.planning.predicates import (
     FORMATS,
     MAX_CATALOG_VALUES,
     FormatName,
-    catalog_label,
     validate_conditions,
 )
 from ..retrieval.schemas import (

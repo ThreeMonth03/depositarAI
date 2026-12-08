@@ -280,7 +280,7 @@ function facets(value: unknown, cardCount: number): boolean {
             record(option) &&
             catalogLabel(option.value) &&
             Number.isSafeInteger(option.count) &&
-            Number(option.count) >= 1 &&
+            Number(option.count) >= 0 &&
             Number(option.count) <= cardCount,
         ),
     )
