@@ -1,6 +1,6 @@
 """Exercise the disposable entry. Cookie values stay in this process."""
 
-from contextlib import closing
+from contextlib import ExitStack, closing, contextmanager
 from email.utils import parsedate_to_datetime
 import errno
 from http.client import HTTPConnection
@@ -9,10 +9,11 @@ import json
 import os
 from pathlib import Path
 import re
+import socket
 import ssl
 import sys
 import time
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 
 from office_edge_probe import (
     TLSConnection,
@@ -25,6 +26,12 @@ from public_entry_fixture import ORIGIN, _challenge_proof, _read_challenge
 PASS_NAME = re.compile(r"techaro\.lol-anubis-auth-[0-9a-f]{8}\Z")
 GUEST_NAME = "__Host-depositar-guest"
 OFFICE_TLS = False
+SPOOFED_ID = "0123456789abcdef" * 2
+AUDIT_QUERY = "synthetic_audit_query"
+AUDIT_AGENT = "synthetic-audit-agent"
+AUDIT_PATH = "/synthetic-audit-path"
+AUDIT_IP = "192.0.2.73"
+AUDIT_COOKIE = "synthetic-audit-cookie"
 API_ROUTES = (
     ("GET", "/api/access"),
     ("POST", "/api/session"),
@@ -383,6 +390,139 @@ def _office_local_denial_and_limit():
     _office_expensive_limit(source="client-a", before_limit=403)
 
 
+def _audit_id(response):
+    ids = response.headers.get_all("X-Request-ID")
+    assert ids and len(ids) == 1 and re.fullmatch("[0-9a-f]{32}", ids[0]), (
+        "expected one valid response ID"
+    )
+    assert ids[0] != SPOOFED_ID, "client selected the response ID"
+    return ids[0]
+
+
+def _audit_request(method, path, expected, *, extra=None, **options):
+    headers = {
+        "User-Agent": AUDIT_AGENT,
+        "X-Request-ID": SPOOFED_ID,
+        "X-Real-IP": AUDIT_IP,
+        "X-Forwarded-For": AUDIT_IP,
+        **(extra or {}),
+    }
+    with _request(method, path, extra=headers, **options) as response:
+        assert response.status == expected, ("audit status", response.status)
+        return _audit_id(response), response.read()
+
+
+def _audit_challenge():
+    with _request("GET", "/verify") as response:
+        assert response.status == 403
+        issued = _audit_id(response)
+        cookies = "; ".join(
+            _cookie_header(cookie)
+            for cookie in _response_cookies(response).values()
+        )
+        response.read()
+    path = "/.within.website/x/cmd/anubis/api/pass-challenge?" + urlencode(
+        {"redir": "https://invalid.test/" + AUDIT_QUERY}
+    )
+    failed, _ = _audit_request("GET", path, 400, cookie=cookies)
+    return issued, failed
+
+
+def _audit_turns():
+    cookie = _native_cookie("client-a")
+    _, response = _audit_request("POST", "/api/session", 200, cookie=cookie)
+    token = json.loads(response)["token"]
+    headers = {"Authorization": "Bearer " + token, "x-request-id": "9" * 32}
+    turn, _ = _audit_request(
+        "POST",
+        "/api/turn",
+        200,
+        extra=headers,
+        cookie=cookie,
+        payload={"query": AUDIT_QUERY, "version": 0},
+    )
+    with _held_connections("conversation-api", 16):
+        unavailable, _ = _audit_request(
+            "POST",
+            "/api/turn",
+            503,
+            extra=headers,
+            cookie=cookie,
+            payload={"query": AUDIT_QUERY, "version": 1},
+        )
+    return turn, unavailable
+
+
+def _audit_rate_limit():
+    for _ in range(35):
+        with _request("GET", "/healthz", source="client-b") as response:
+            if response.status == 429:
+                return _audit_id(response)
+            assert response.status == 200, response.status
+            response.read()
+    raise AssertionError("APISIX did not rate limit the health route")
+
+
+@contextmanager
+def _held_connections(peer, count):
+    with ExitStack() as held:
+        for _ in range(count):
+            connection = held.enter_context(
+                socket.create_connection((peer, 8000), timeout=2)
+            )
+            connection.sendall(b"GET /healthz HTTP/1.1\r\n")
+        # Give Uvicorn time to register the fixture connections.
+        time.sleep(0.1)
+        yield
+
+
+def _office_audit():
+    issued, failed = _audit_challenge()
+    denied, _ = _audit_request(
+        "GET",
+        AUDIT_PATH + "?query=" + AUDIT_QUERY,
+        404,
+        cookie="fixture=" + AUDIT_COOKIE,
+        extra={"Authorization": "Bearer " + AUDIT_COOKIE},
+    )
+    gated, _ = _audit_request("POST", "/api/turn", 403)
+    turn, api_overload = _audit_turns()
+    limited = _audit_rate_limit()
+    with _held_connections("release-a", 32):
+        overload, _ = _audit_request("GET", "/healthz", 502)
+    print(
+        json.dumps(
+            {
+                "issued": issued,
+                "failed": failed,
+                "denied": denied,
+                "gated": gated,
+                "turn": turn,
+                "limited": limited,
+                "bff_overload": overload,
+                "api_overload": api_overload,
+            }
+        )
+    )
+
+
+def _direct_audit():
+    edge, _ = _audit_request("GET", "/healthz", 200)
+    with closing(HTTPConnection("release-a", 8000, timeout=4)) as peer:
+        peer.request(
+            "GET",
+            "/_depositar_public/v1/auth",
+            headers={
+                "Host": urlsplit(ORIGIN).netloc,
+                "X-Request-ID": SPOOFED_ID,
+            },
+        )
+        with peer.getresponse() as response:
+            assert response.status == 401, response.status
+            direct = _audit_id(response)
+    print(json.dumps([edge, direct]))
+
+
 def _office_maintenance_limit():
     source = "client-b"
     with _request("GET", "/verify", source=source) as response:
@@ -536,6 +676,11 @@ if __name__ == "__main__":
     elif sys.argv[1] == "office-local-denial-and-limit":
         OFFICE_TLS = True
         _office_local_denial_and_limit()
+    elif sys.argv[1] == "office-audit":
+        OFFICE_TLS = True
+        _office_audit()
+    elif sys.argv[1] == "direct-audit":
+        _direct_audit()
     elif sys.argv[1] == "office-maintenance-limit":
         OFFICE_TLS = True
         _office_maintenance_limit()

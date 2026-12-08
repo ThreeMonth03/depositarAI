@@ -233,6 +233,9 @@ class OfficeEdgeFixture:
         service["ports"] = ["127.0.0.1::8443"]
         service["user"] = f"{os.geteuid()}:{os.getegid()}"
         service["volumes"][0]["source"] = str(vm)
+        service["volumes"][1]["source"] = str(
+            edge_tls_config.ASSETS / edge_tls_config.ABUSE_SCRIPT
+        )
         service["networks"] = {
             "edge-tls": {"ipv4_address": str(self.subnet[4])},
             **{name: {"aliases": [name + "-office"]} for name in clients},

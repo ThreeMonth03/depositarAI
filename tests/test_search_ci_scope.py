@@ -1084,6 +1084,8 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
             "test_published_loopback_serves_readiness_and_large_assets",
             "public_entry.test_anubis_identity.NativePublicTraceTests."
             "test_only_private_listener_can_capture_a_consented_turn",
+            "public_entry.test_anubis_identity.OfficeAbuseTests."
+            "test_joins_edge_events_and_real_application_records",
             "public_entry.test_anubis_identity.SSHReverseOfficeEdgeTests."
             "test_forwarded_mtls_reaches_apisix_and_fails_closed",
             "public_entry.test_anubis_identity.SSHReverseOfficeEdgeTests."

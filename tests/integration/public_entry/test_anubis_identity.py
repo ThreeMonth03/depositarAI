@@ -809,11 +809,7 @@ class SSHReverseOfficeEdgeTests(NativePublicGatewayFixture):
         )
 
 
-class NativePublicGatewayTests(NativePublicGatewayFixture):
-    counter_snapshot = (
-        runtime_fixture.PublicEntrySessionManagementTests.counter_snapshot
-    )
-
+class OfficeGatewayFixture(NativePublicGatewayFixture):
     @classmethod
     def profile_overrides(cls, root):
         native = super().profile_overrides(root)
@@ -842,6 +838,12 @@ class NativePublicGatewayTests(NativePublicGatewayFixture):
         cls.office.install(
             cls.profile, services, CLIENT_NETWORKS, cls.gateway.root
         )
+
+
+class NativePublicGatewayTests(OfficeGatewayFixture):
+    counter_snapshot = (
+        runtime_fixture.PublicEntrySessionManagementTests.counter_snapshot
+    )
 
     def test_origin_requires_source_and_approved_certificate(self):
         vm = self.compose("ps", "-q", "vm-proxy").stdout.strip()
@@ -1306,3 +1308,173 @@ class NativePublicGatewayTests(NativePublicGatewayFixture):
                 counts,
                 scope,
             )
+
+
+class OfficeAbuseTests(OfficeGatewayFixture):
+    @classmethod
+    def configure_release_bffs(cls, root, services, base):
+        super().configure_release_bffs(root, services, base)
+        api = services["conversation-api"]
+        api["mem_limit"] = "256m"
+        api["entrypoint"] = [
+            "python",
+            "-B",
+            "-m",
+            "uvicorn",
+            "search.tests.public_entry.fixture:audit_api",
+            "--factory",
+            "--host",
+            "0.0.0.0",
+            "--port",
+            "8000",
+            "--limit-concurrency",
+            "16",
+            "--no-access-log",
+            "--no-proxy-headers",
+        ]
+
+    def _records(self, identifier):
+        logs = self.command(["docker", "logs", identifier])
+        raw = logs.stdout + logs.stderr
+        for marker in (
+            "synthetic-audit-agent",
+            "public-entry-contract-fixture",
+            "synthetic_audit_query",
+            "synthetic-audit-path",
+            "synthetic-audit-cookie",
+            "192.0.2.73",
+            "0123456789abcdef" * 2,
+            *(secret * 64 for secret in "abcdef"),
+        ):
+            if marker in raw:
+                self.fail("fixture request material appeared in service logs")
+        text = raw.replace("http://0.0.0.0:8000", "[listener]")
+        self.assertIsNone(
+            re.search(r"\b(?:\d{1,3}\.){3}\d{1,3}\b", text),
+            "raw address in service logs",
+        )
+        return [
+            json.loads(line)
+            for line in raw.splitlines()
+            if line.startswith("{")
+        ]
+
+    def _service_records(self, role):
+        identifier = self.compose("ps", "-q", role).stdout.strip()
+        self.assertTrue(identifier, role)
+        return self._records(identifier)
+
+    def _assert_edge_record(self, rows, name, request_id, event, route):
+        matching = [
+            row
+            for row in rows[name]
+            if row["request_id"] == request_id and row["event"] == event
+        ]
+        self.assertEqual(len(matching), 1, (name, request_id, event))
+        record = matching[0]
+        self.assertEqual(record["route"], route)
+        self.assertLessEqual(
+            record.keys(), {"event", "request_id", "route", "source"}
+        )
+        if name != "native" and event != "request":
+            self.assertRegex(record["source"], r"^[0-9a-f]{32}$")
+        return record.get("source")
+
+    def _assert_anubis_log_is_disabled(self):
+        identifier = self.compose("ps", "-q", "antibot").stdout.strip()
+        driver = self.command(
+            [
+                "docker",
+                "inspect",
+                "--format",
+                "{{.HostConfig.LogConfig.Type}}",
+                identifier,
+            ]
+        ).stdout.strip()
+        self.assertEqual(driver, "none")
+        self.assertEqual(
+            self.command(["docker", "logs", identifier], check=False).stdout,
+            "",
+        )
+
+    def _assert_application_record(self, rows, request_id, event, route):
+        self.assertTrue(
+            any(
+                (row.get("request_id"), row.get("event"), row.get("route"))
+                == (request_id, event, route)
+                for row in rows
+            ),
+            (request_id, event, route),
+        )
+
+    def test_joins_edge_events_and_real_application_records(self):
+        ids = json.loads(self.public_probe("office-audit").stdout)
+        edge, direct = json.loads(self.public_probe("direct-audit").stdout)
+        rows = {
+            role: self._service_records(role)
+            for role in (
+                "vm-proxy",
+                "public-edge",
+                "public-entry",
+                "release-a",
+                "conversation-api",
+            )
+        }
+        rows["origin"] = self._records(self.office.origin_identity()[0])
+        rows["native"] = self._records(self.gateway.project + "-web-nginx-1")
+        for name in (
+            "vm-proxy",
+            "origin",
+            "public-edge",
+            "public-entry",
+            "native",
+        ):
+            self._assert_edge_record(
+                rows, name, ids["turn"], "request", "turn"
+            )
+        for name in ("release-a", "conversation-api"):
+            self._assert_application_record(
+                rows[name], ids["turn"], "request", "turn"
+            )
+        self._assert_observed_denials(rows, ids)
+        self._assert_listener_overload(rows, ids)
+        self._assert_application_record(
+            rows["release-a"], direct, "request", "static"
+        )
+        self._assert_application_record(
+            rows["release-a"], edge, "request", "health"
+        )
+        self._assert_anubis_log_is_disabled()
+
+    def _assert_listener_overload(self, rows, ids):
+        self._assert_edge_record(
+            rows, "native", ids["bff_overload"], "upstream_503", "health"
+        )
+        self._assert_application_record(
+            rows["release-a"], ids["api_overload"], "upstream_503", "turn"
+        )
+        for name, event in (
+            ("release-a", "bff_overload"),
+            ("conversation-api", "api_overload"),
+        ):
+            self.assertFalse(
+                any(row["request_id"] == ids[event] for row in rows[name])
+            )
+
+    def _assert_observed_denials(self, rows, ids):
+        self._assert_edge_record(
+            rows, "public-edge", ids["issued"], "challenge", "static"
+        )
+        first = self._assert_edge_record(
+            rows, "public-edge", ids["failed"], "challenge_failed", "static"
+        )
+        second = self._assert_edge_record(
+            rows, "public-edge", ids["gated"], "challenge_failed", "turn"
+        )
+        self.assertEqual(first, second)
+        self._assert_edge_record(
+            rows, "public-entry", ids["denied"], "deny", "other"
+        )
+        self._assert_edge_record(
+            rows, "public-entry", ids["limited"], "rate_limit", "health"
+        )

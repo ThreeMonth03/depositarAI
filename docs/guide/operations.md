@@ -1098,6 +1098,29 @@ ln -s -- "$saved_change" "$state_root/public-entry-mode/current"
 若還原的是另一份目錄，以該入口封存重新建立掛載模式目錄的入口容器，再驗證
 HTTPS 回應後恢復轉送。
 
+<a id="public-request-investigation"></a>
+
+#### 用關聯 ID 追查公開請求
+
+1. 向使用者取得回應的 `X-Request-ID` 和約略的 UTC 時間。ID 是 32 位小寫十六進位字元。
+2. 辦公室流量先查 VM 邊緣，再到部署主機查 origin TLS 前端。其他流量從公開入口的
+   `public-edge` 開始。
+3. 依序查 `public-edge`（含 Anubis 挑戰與驗證結果）、`public-entry`（APISIX）、
+   native web gateway、對應版本的 BFF，以及私有 conversation API。各層都用同一個
+   ID 做精確比對。先用部署的 Compose 清單確認對應的容器，再於該主機查詢。
+
+```bash
+docker logs --since "$from_utc" --until "$to_utc" "$container_id" 2>&1 |
+  jq -Rc --arg id "$request_id" 'fromjson? | select(.request_id == $id)'
+```
+
+從最後有紀錄的層判斷結果。`challenge_failed`、`rate_limit` 和 `deny` 可能發生在
+BFF 之前。`upstream_503` 表示收到了沒有應用程式 ID 的 503，應檢查對應的
+Uvicorn listener 容量。若是 native gateway 的 BFF 授權子請求遇到 503，使用者可能
+收到 502。BFF 或 API 已處理的請求可再比對狀態和耗時。若缺少某層紀錄，先確認該層
+的輪替時間與流量經過的路徑。紀錄欄位、Anubis 設定與存取限制見
+[安全規範](https://github.com/ThreeMonth03/depositarAI/blob/main/SECURITY.md#investigate-website-abuse)。
+
 <a id="first-native-public-entry"></a>
 
 ### 測試站首次啟用公眾入口
