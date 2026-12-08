@@ -1058,11 +1058,15 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
             "public_entry.test_challenge_edge.ChallengeEdgeRuntimeTests."
             "test_guest_identity_needs_a_verified_pass_and_a_trusted_network",
             "public_entry.test_first_hop_budget.NativeFirstHopBudgetTests."
+            "test_client_request_id_is_replaced_before_proxying",
+            "public_entry.test_first_hop_budget.NativeFirstHopBudgetTests."
             "test_container_refuses_config_changed_after_verification",
             "public_entry.test_first_hop_budget.NativeFirstHopBudgetTests."
             "test_each_source_has_its_own_slots_before_http",
             "public_entry.test_first_hop_budget.NativeFirstHopBudgetTests."
             "test_header_size_preserves_room_for_both_cookies",
+            "public_entry.test_first_hop_budget.NativeFirstHopBudgetTests."
+            "test_invalid_upstream_request_ids_use_local_id",
             "public_entry.test_first_hop_budget.NativeFirstHopBudgetTests."
             "test_long_search_completes_while_other_source_remains_usable",
             "public_entry.test_first_hop_budget.NativeFirstHopBudgetTests."

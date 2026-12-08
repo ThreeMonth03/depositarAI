@@ -24,6 +24,12 @@ NAME = "public.example.test"
 PEER = "127.0.0.1"
 OTHER_PEER = "127.0.0.2"
 UPSTREAM_REQUEST_ID = "e" * 32
+INVALID_UPSTREAM_REQUEST_IDS = {
+    "/request-id/malformed": "g" * 32,
+    "/request-id/overlong": "a" * 33,
+    "/request-id/control": "b" * 31 + "\x01",
+    "/request-id/uppercase": "C" * 32,
+}
 ROOT = edge.ASSETS.parents[1]
 
 
@@ -32,7 +38,15 @@ class SearchFixture(BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
-        self.reply({"status": "ok", "peer": self.headers["X-Real-IP"]})
+        request_id = INVALID_UPSTREAM_REQUEST_IDS.get(
+            self.path, UPSTREAM_REQUEST_ID
+        )
+        if self.path == "/request-id/echo":
+            request_id = self.headers["X-Request-ID"]
+        self.reply(
+            {"status": "ok", "peer": self.headers["X-Real-IP"]},
+            request_id=request_id,
+        )
 
     def do_POST(self):
         query = json.loads(
@@ -42,12 +56,12 @@ class SearchFixture(BaseHTTPRequestHandler):
         time.sleep(30)
         self.reply({"query": query["query"], "version": 1})
 
-    def reply(self, result):
+    def reply(self, result, *, request_id=UPSTREAM_REQUEST_ID):
         body = json.dumps(result).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("X-Request-ID", UPSTREAM_REQUEST_ID)
+        self.send_header("X-Request-ID", request_id)
         self.end_headers()
         self.wfile.write(body)
 
@@ -285,27 +299,48 @@ class NativeFirstHopBudgetTests(unittest.TestCase):
         status, _ = self.request(PEER, headers={"X-Fixture": "a" * 8192})
         self.assertEqual(status, 400)
 
-    def test_response_and_log_use_upstream_request_id_when_present(self):
-        def request(host, status):
-            with closing(self.client(PEER)) as connection:
-                connection.request("GET", "/healthz", headers={"Host": host})
-                with connection.getresponse() as response:
-                    self.assertEqual(response.status, status)
-                    response.read()
-                    return response.getheader("X-Request-ID")
+    def audited_request_id(self, path, *, host=None, status=200, headers=None):
+        with closing(self.client(PEER)) as connection:
+            connection.request(
+                "GET",
+                path,
+                headers={"Host": host or self.authority, **(headers or {})},
+            )
+            with connection.getresponse() as response:
+                self.assertEqual(response.status, status)
+                request_id = response.getheader("X-Request-ID")
+                response.read()
 
-        upstream = request(self.authority, 200)
-        local = request("other.example.test", 421)
-        self.assertEqual(upstream, UPSTREAM_REQUEST_ID)
-        self.assertRegex(local, r"^[0-9a-f]{32}$")
+        logs = self.command("logs", "--no-log-prefix", "--tail", "1", "edge")
+        record = json.loads(logs)
+        self.assertEqual(
+            (record["status"], record["request_id"]), (status, request_id)
+        )
+        return request_id
+
+    def test_response_and_log_use_upstream_request_id_when_present(self):
+        self.assertEqual(
+            self.audited_request_id("/healthz"), UPSTREAM_REQUEST_ID
+        )
+        local = self.audited_request_id(
+            "/healthz", host="other.example.test", status=421
+        )
+        self.assertRegex(local, r"\A[0-9a-f]{32}\Z")
         self.assertNotEqual(local, UPSTREAM_REQUEST_ID)
-        logs = self.command("logs", "--no-log-prefix", "edge")
-        records = {
-            (row["status"], row["request_id"])
-            for row in map(json.loads, logs.splitlines())
-        }
-        self.assertIn((421, local), records)
-        self.assertIn((200, upstream), records)
+
+    def test_invalid_upstream_request_ids_use_local_id(self):
+        for path in INVALID_UPSTREAM_REQUEST_IDS:
+            with self.subTest(path=path):
+                request_id = self.audited_request_id(path)
+                self.assertRegex(request_id, r"\A[0-9a-f]{32}\Z")
+
+    def test_client_request_id_is_replaced_before_proxying(self):
+        client_id = "d" * 32
+        request_id = self.audited_request_id(
+            "/request-id/echo", headers={"X-Request-ID": client_id}
+        )
+        self.assertRegex(request_id, r"\A[0-9a-f]{32}\Z")
+        self.assertNotEqual(request_id, client_id)
 
     def test_container_refuses_config_changed_after_verification(self):
         with tempfile.TemporaryDirectory() as directory:

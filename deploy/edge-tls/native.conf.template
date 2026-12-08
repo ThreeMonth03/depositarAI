@@ -3,8 +3,8 @@ load_module /usr/lib/nginx/modules/ngx_http_js_module.so;
 @STREAM@
 http {
     map $upstream_http_x_request_id $audit_id {
-        "" $request_id;
-        default $upstream_http_x_request_id;
+        default $request_id;
+        "~\A[0-9a-f]{32}\z" $upstream_http_x_request_id;
     }
     @HTTP@
     server {
