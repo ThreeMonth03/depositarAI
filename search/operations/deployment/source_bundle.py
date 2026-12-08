@@ -79,7 +79,8 @@ COMMON = _paths(
 )
 HTTP = _paths(
     "search/http/",
-    "__init__.py application.py body.py responses.py settings.py views.py",
+    "__init__.py abuse.py application.py body.py responses.py settings.py "
+    "views.py",
 )
 CATALOG_QUERY = _paths(
     "search/catalog/",

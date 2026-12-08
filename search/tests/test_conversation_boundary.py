@@ -388,9 +388,9 @@ class ConversationASGITests(unittest.IsolatedAsyncioTestCase):
             sent[0]["headers"],
             [
                 (b"fixture", b"retained"),
-                (b"x-request-id", scope["state"]["request_id"].encode()),
                 (b"cache-control", b"no-store"),
                 (b"x-content-type-options", b"nosniff"),
+                (b"x-request-id", scope["state"]["request_id"].encode()),
             ],
         )
 

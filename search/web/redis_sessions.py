@@ -21,6 +21,7 @@ from search.api.conversation.contract import (
 )
 from search.api.retrieval.schemas import RetrievalText
 from search.api.shared.schemas import StrictModel
+from search.http.abuse import mark_event
 from search.serialization import strict_json
 from search.web.session_limits import (
     MAX_SESSION_STATE_BYTES,
@@ -608,6 +609,7 @@ class RedisSessions(Sessions):
             await self._restore_overview(key, owner, session)
 
     async def check(self):
+        mark_event("redis_health")
         await self._call("PING")
 
     async def close(self):

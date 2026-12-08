@@ -126,6 +126,22 @@ class CompositionTests(unittest.TestCase):
                 config=replace(config, trace_directory=Path("/private/entry"))
             )
 
+    def test_abuse_log_retention_matches_release_logging_driver(self):
+        services = self.render()["release"]["services"]
+        path = Path(__file__).resolve().parents[3] / "SECURITY.md"
+        security = path.read_text()
+        for name in ("web", "conversation-api"):
+            logging = services[name]["logging"]
+            self.assertEqual(logging["driver"], "json-file")
+            size = int(logging["options"]["max-size"].removesuffix("m"))
+            count = int(logging["options"]["max-file"])
+            self.assertIn(f"`max-size={size}m`", security)
+            self.assertIn(f"`max-file={count}`", security)
+            self.assertIn(f"{size * count} MB", security)
+        self.assertNotIn("Keep 14 days at\nmost.", security)
+        self.assertIn("MaxRetentionSec=", security)
+        self.assertIn("journalctl", security)
+
     def test_trace_opt_in_changes_only_native_web_mount_and_environment(self):
         directory = Path("/srv/private/search-traces")
         config = replace(self.config, trace_directory=directory)
