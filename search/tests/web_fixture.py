@@ -100,8 +100,8 @@ def _conversation_plan(payload):
         }
     if payload["state"]["topic"]:
         return _refinement_plan(query)
-    if query == CATALOG_TOPIC:
-        return {**PLAN, "topic": CATALOG_TOPIC}
+    if query in CATALOG_QUERY_IDS:
+        return {**PLAN, "topic": query}
     if "澎湖" in (payload.get("pending") or query):
         return {**PLAN, "topic": "澎湖古蹟"}
     if calendar.exact:
@@ -165,6 +165,7 @@ HOLD_SECONDS = 6
 
 
 CATALOG_TOPIC = "樣本觀測"
+CATALOG_BUDGET_TOPIC = "長標籤樣本"
 CATALOG_ROWS = (
     ("測試氣候中心", ["影像"], ["英文"], "TIFF", "2024"),
     ("測試氣候中心", ["影像", "科學資料"], ["中文"], "TIFF", "2024"),
@@ -172,7 +173,21 @@ CATALOG_ROWS = (
     ("觀測研究室", ["科學資料"], ["日文"], "TIFF", "2023"),
     ("永續資料室", ["文件"], ["英文"], "PDF", "2023"),
 )
-CATALOG_IDS = [f"00000000-0000-4000-8001-{i:012}" for i in range(5)]
+CATALOG_BUDGET_ROWS = tuple(
+    (f"{index}" + "研" * 287 + suffix, ["文件"], ["英文"], "CSV", "2024")
+    for index, suffix in enumerate(("", "", "", "x", '"'), 1)
+)
+CATALOG_IDS = [
+    f"00000000-0000-4000-8001-{i:012}"
+    for i in range(len(CATALOG_ROWS) + len(CATALOG_BUDGET_ROWS))
+]
+CATALOG_QUERY_IDS = {
+    CATALOG_TOPIC: CATALOG_IDS[: len(CATALOG_ROWS)],
+    CATALOG_BUDGET_TOPIC: CATALOG_IDS[len(CATALOG_ROWS) :],
+}
+CATALOG_ROWS_BY_ID = dict(
+    zip(CATALOG_IDS, (*CATALOG_ROWS, *CATALOG_BUDGET_ROWS), strict=True)
+)
 CATALOG_METADATA = {
     key: {
         **condition_document(year, year, formats=[kind]),
@@ -180,9 +195,13 @@ CATALOG_METADATA = {
         "data_type": types,
         "language": languages,
     }
-    for key, (publisher, types, languages, kind, year) in zip(
-        CATALOG_IDS, CATALOG_ROWS, strict=True
-    )
+    for key, (
+        publisher,
+        types,
+        languages,
+        kind,
+        year,
+    ) in CATALOG_ROWS_BY_ID.items()
 }
 CATALOG = CatalogBundle("a" * 64, "b" * 64, "c" * 64, (), {}, CATALOG_METADATA)
 
@@ -194,14 +213,14 @@ def _catalog_parts(ids, conditions):
     }
 
 
-def _catalog_report(payload):
+def _catalog_report(payload, ids):
     conditions = payload["conditions"]
-    parts = _catalog_parts(CATALOG_IDS, conditions)
+    parts = _catalog_parts(ids, conditions)
     rows = []
-    for i, key in enumerate(CATALOG_IDS, 1):
+    for i, key in enumerate(ids, 1):
         if combine(parts[key].values()) == "outside":
             continue
-        publisher, _, _, kind, year = CATALOG_ROWS[i - 1]
+        publisher, _, _, kind, year = CATALOG_ROWS_BY_ID[key]
         row = result(i, 1 / i)
         row.update(
             dataset_id=key,
@@ -221,8 +240,8 @@ def _catalog_report(payload):
 
 def _catalog_fixture(operation, payload):
     if operation == "retrieve":
-        if payload["query"] == CATALOG_TOPIC:
-            return _catalog_report(payload)
+        if ids := CATALOG_QUERY_IDS.get(payload["query"]):
+            return _catalog_report(payload, ids)
         conditions = payload["conditions"]
         if (conditions.get("time") or {}).get("start") == "2090-01-01":
             return report(payload["query"], 0, conditions=conditions)

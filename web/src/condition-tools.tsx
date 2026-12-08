@@ -24,6 +24,31 @@ export const catalogNames: Record<CatalogField, string> = {
   language: "語言",
 };
 
+// The API sums the compact JSON size of the three catalog groups.
+const MAX_CATALOG_CONDITION_BYTES = 3_500;
+
+function catalogConditionBytes(
+  state: SearchState,
+  field: CatalogField,
+  side: "include" | "exclude",
+  values: string[],
+) {
+  const encoder = new TextEncoder();
+  return catalogFields.reduce((total, name) => {
+    const current = state[name];
+    const group =
+      name === field
+        ? {
+            mode: "any",
+            include: current?.include ?? [],
+            exclude: current?.exclude ?? [],
+            [side]: values,
+          }
+        : current;
+    return group ? total + encoder.encode(JSON.stringify(group)).length : total;
+  }, 0);
+}
+
 function catalogField(group: ConditionGroup) {
   return catalogFields.find((field) => group.startsWith(field + "_"));
 }
@@ -161,10 +186,18 @@ function ValueEditor({
       : [];
   const maximum = field ? (tools.max_catalog_values ?? 0) : tools.max_formats;
   const limit = maximum - (initial.id ? 0 : current.length);
+  const overBudget =
+    field !== undefined &&
+    catalogConditionBytes(
+      state,
+      field,
+      side,
+      initial.id ? values : [...current, ...values],
+    ) > MAX_CATALOG_CONDITION_BYTES;
 
   useLayoutEffect(() => {
     onChange(
-      values.length === 0
+      values.length === 0 || overBudget
         ? null
         : field
           ? { group: `${field}_${side}`, values }
@@ -172,7 +205,7 @@ function ValueEditor({
             ? { group: "formats_exclude", values }
             : { group: "formats_include", mode, values },
     );
-  }, [exclude, field, mode, side, values, onChange]);
+  }, [exclude, field, mode, overBudget, side, values, onChange]);
 
   const checkbox = (value: string, count: number | null) => (
     <label key={value}>
@@ -266,6 +299,9 @@ function ValueEditor({
           options.map(({ value, count }) => checkbox(value, count))
         )}
       </fieldset>
+      {overBudget && (
+        <p role="status">目錄條件合計超過 3,500 位元組，請減少選取的標籤。</p>
+      )}
     </>
   );
 }
