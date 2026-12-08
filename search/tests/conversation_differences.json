@@ -1,0 +1,1093 @@
+{
+  "synthetic-api/too_many_format_mentions_preserve_committed_state/1": {
+    "reason": "Stop over-budget format parsing while keeping committed state.",
+    "main": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "河川水質", "time": null, "formats": {"mode": "any", "include": ["JSON"], "exclude": []}, "extensions": null, "unapplied_time": null},
+      "retrieval": [["河川水質", {"formats": {"mode": "any", "include": ["JSON"], "exclude": []}}]]
+    },
+    "candidate": {
+      "http": 200,
+      "status": "clarification_required",
+      "state": {"topic": "河川水質", "time": null, "formats": {"mode": "any", "include": ["JSON"], "exclude": []}, "extensions": null, "unapplied_time": null},
+      "retrieval": []
+    }
+  },
+  "synthetic-api/date_and_format_replacement_is_one_refinement/1": {
+    "reason": "Apply the explicitly supplied year and format in one edit.",
+    "main": {
+      "http": 200,
+      "status": "clarification_required",
+      "state": {"topic": "河口空拍影像", "time": {"start": "1960", "end": "1968"}, "formats": {"mode": "any", "include": ["JPEG"], "exclude": ["ZIP"]}, "extensions": {"mode": "any", "include": [], "exclude": ["tmp"]}, "unapplied_time": null},
+      "retrieval": []
+    },
+    "candidate": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "河口空拍影像", "time": {"start": "1969", "end": "1969"}, "formats": {"mode": "any", "include": ["PDF"], "exclude": ["ZIP"]}, "extensions": {"mode": "any", "include": [], "exclude": ["tmp"]}, "unapplied_time": null},
+      "retrieval": [["河口空拍影像", {"time": {"start": "1969-01-01", "end": "1969-12-31"}, "formats": {"mode": "any", "include": ["PDF"], "exclude": ["ZIP"]}, "extensions": {"mode": "any", "include": [], "exclude": ["tmp"]}}]]
+    }
+  },
+  "synthetic-api/date_and_format_replacement_is_one_refinement/2": {
+    "reason": "Apply the explicitly supplied year and format in one edit.",
+    "main": {
+      "http": 200,
+      "status": "clarification_required",
+      "state": {"topic": "河口空拍影像", "time": {"start": "1960", "end": "1968"}, "formats": {"mode": "any", "include": ["JPEG"], "exclude": ["ZIP"]}, "extensions": {"mode": "any", "include": [], "exclude": ["tmp"]}, "unapplied_time": null},
+      "retrieval": []
+    },
+    "candidate": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "河口空拍影像", "time": {"start": "1969", "end": "1969"}, "formats": {"mode": "any", "include": ["PDF"], "exclude": ["ZIP"]}, "extensions": {"mode": "any", "include": [], "exclude": ["tmp"]}, "unapplied_time": null},
+      "retrieval": [["河口空拍影像", {"time": {"start": "1969-01-01", "end": "1969-12-31"}, "formats": {"mode": "any", "include": ["PDF"], "exclude": ["ZIP"]}, "extensions": {"mode": "any", "include": [], "exclude": ["tmp"]}}]]
+    }
+  },
+  "synthetic-api/written_month_restores_both_bounds_and_keeps_formats/1": {
+    "reason": "Apply both endpoints of February 2024 and retain the file filters.",
+    "main": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "潮汐觀測", "time": {"start": null, "end": "2024-02"}, "formats": null, "extensions": null, "unapplied_time": null},
+      "retrieval": [["潮汐觀測", {"time": {"start": null, "end": "2024-02-29"}}]]
+    },
+    "candidate": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "潮汐觀測", "time": {"start": "2024-02", "end": "2024-02"}, "formats": {"mode": "any", "include": ["CSV"], "exclude": ["ZIP"]}, "extensions": {"mode": "any", "include": [], "exclude": ["gz"]}, "unapplied_time": null},
+      "retrieval": [["潮汐觀測", {"time": {"start": "2024-02-01", "end": "2024-02-29"}, "formats": {"mode": "any", "include": ["CSV"], "exclude": ["ZIP"]}, "extensions": {"mode": "any", "include": [], "exclude": ["gz"]}}]]
+    }
+  },
+  "synthetic-api/written_month_restores_both_bounds_and_keeps_formats/3": {
+    "reason": "Apply both endpoints of February 2024 and retain the file filters.",
+    "main": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "潮汐觀測", "time": {"start": "2024", "end": "2024"}, "formats": null, "extensions": null, "unapplied_time": null},
+      "retrieval": [["潮汐觀測", {"time": {"start": "2024-01-01", "end": "2024-12-31"}}]]
+    },
+    "candidate": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "潮汐觀測", "time": {"start": "2024-02", "end": "2024-02"}, "formats": {"mode": "any", "include": ["CSV"], "exclude": ["ZIP"]}, "extensions": {"mode": "any", "include": [], "exclude": ["gz"]}, "unapplied_time": null},
+      "retrieval": [["潮汐觀測", {"time": {"start": "2024-02-01", "end": "2024-02-29"}, "formats": {"mode": "any", "include": ["CSV"], "exclude": ["ZIP"]}, "extensions": {"mode": "any", "include": [], "exclude": ["gz"]}}]]
+    }
+  },
+  "synthetic-api/written_month_restores_both_bounds_and_keeps_formats/2": {
+    "reason": "Apply February 2024 and retain the file filters.",
+    "main": {
+      "http": 200,
+      "status": "clarification_required",
+      "state": {"topic": "潮汐觀測", "time": null, "formats": {"mode": "any", "include": ["CSV"], "exclude": ["ZIP"]}, "extensions": {"mode": "any", "include": [], "exclude": ["gz"]}, "unapplied_time": null},
+      "retrieval": []
+    },
+    "candidate": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "潮汐觀測", "time": {"start": "2024-02", "end": "2024-02"}, "formats": {"mode": "any", "include": ["CSV"], "exclude": ["ZIP"]}, "extensions": {"mode": "any", "include": [], "exclude": ["gz"]}, "unapplied_time": null},
+      "retrieval": [["潮汐觀測", {"time": {"start": "2024-02-01", "end": "2024-02-29"}, "formats": {"mode": "any", "include": ["CSV"], "exclude": ["ZIP"]}, "extensions": {"mode": "any", "include": [], "exclude": ["gz"]}}]]
+    }
+  },
+  "synthetic-api/written_month_restores_both_bounds_and_keeps_formats/4": {
+    "reason": "Apply February 2024 and retain the file filters.",
+    "main": {
+      "http": 200,
+      "status": "clarification_required",
+      "state": {"topic": "潮汐觀測", "time": null, "formats": {"mode": "any", "include": ["CSV"], "exclude": ["ZIP"]}, "extensions": {"mode": "any", "include": [], "exclude": ["gz"]}, "unapplied_time": null},
+      "retrieval": []
+    },
+    "candidate": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "潮汐觀測", "time": {"start": "2024-02", "end": "2024-02"}, "formats": {"mode": "any", "include": ["CSV"], "exclude": ["ZIP"]}, "extensions": {"mode": "any", "include": [], "exclude": ["gz"]}, "unapplied_time": null},
+      "retrieval": [["潮汐觀測", {"time": {"start": "2024-02-01", "end": "2024-02-29"}, "formats": {"mode": "any", "include": ["CSV"], "exclude": ["ZIP"]}, "extensions": {"mode": "any", "include": [], "exclude": ["gz"]}}]]
+    }
+  },
+  "synthetic-api/written_month_restores_both_bounds_and_keeps_formats/5": {
+    "reason": "Apply February 2024 and retain the file filters.",
+    "main": {
+      "http": 200,
+      "status": "clarification_required",
+      "state": {"topic": "潮汐觀測", "time": null, "formats": {"mode": "any", "include": ["CSV"], "exclude": ["ZIP"]}, "extensions": {"mode": "any", "include": [], "exclude": ["gz"]}, "unapplied_time": null},
+      "retrieval": []
+    },
+    "candidate": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "潮汐觀測", "time": {"start": "2024-02", "end": "2024-02"}, "formats": {"mode": "any", "include": ["CSV"], "exclude": ["ZIP"]}, "extensions": {"mode": "any", "include": [], "exclude": ["gz"]}, "unapplied_time": null},
+      "retrieval": [["潮汐觀測", {"time": {"start": "2024-02-01", "end": "2024-02-29"}, "formats": {"mode": "any", "include": ["CSV"], "exclude": ["ZIP"]}, "extensions": {"mode": "any", "include": [], "exclude": ["gz"]}}]]
+    }
+  },
+  "synthetic-api/written_book_title_is_a_catalogue_lookup/1": {
+    "reason": "Search the written book title without treating its year as a filter.",
+    "main": {
+      "http": 200,
+      "status": "rejected",
+      "state": {"topic": "", "time": null, "formats": null, "extensions": null, "unapplied_time": null},
+      "retrieval": []
+    },
+    "candidate": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "《昭和六十五年的海岸踏查》書目", "time": null, "formats": null, "extensions": null, "unapplied_time": null},
+      "retrieval": [["昭和六十五年的海岸踏查 書目", {}]]
+    }
+  },
+  "synthetic-api/japanese_date_reaches_planning_as_civil_time/1": {
+    "reason": "Convert the written Japanese era year to 1904.",
+    "main": {
+      "http": 200,
+      "status": "clarification_required",
+      "state": {"topic": "", "time": null, "formats": null, "extensions": null, "unapplied_time": null},
+      "retrieval": []
+    },
+    "candidate": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "市街地圖", "time": {"start": "1904", "end": "1904"}, "formats": null, "extensions": null, "unapplied_time": null},
+      "retrieval": [["市街地圖", {"time": {"start": "1904-01-01", "end": "1904-12-31"}}]]
+    }
+  },
+  "synthetic-api/japanese_era_applies_before_an_adjacent_topic/1": {
+    "reason": "Recognize the Taisho date adjacent to the subject.",
+    "main": {
+      "http": 200,
+      "status": "clarification_required",
+      "state": {"topic": "", "time": null, "formats": null, "extensions": null, "unapplied_time": null},
+      "retrieval": []
+    },
+    "candidate": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "季節性工資", "time": {"start": "1919", "end": "1919"}, "formats": null, "extensions": null, "unapplied_time": null},
+      "retrieval": [["季節性工資", {"time": {"start": "1919-01-01", "end": "1919-12-31"}}]]
+    }
+  },
+  "synthetic-api/japanese_era_applies_before_an_adjacent_topic/2": {
+    "reason": "Apply the Taisho year even when \u5e74 is omitted before the subject.",
+    "main": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "季節性工資", "time": null, "formats": null, "extensions": null, "unapplied_time": null},
+      "retrieval": [["季節性工資", {}]]
+    },
+    "candidate": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "季節性工資", "time": {"start": "1919", "end": "1919"}, "formats": null, "extensions": null, "unapplied_time": null},
+      "retrieval": [["季節性工資", {"time": {"start": "1919-01-01", "end": "1919-12-31"}}]]
+    }
+  },
+  "synthetic-api/model_time_clear_requires_a_current_cancellation_clause/1": {
+    "reason": "Ask which coverage the user wants when clear is ungrounded.",
+    "main": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "河道整治", "time": {"start": "2022", "end": "2025"}, "formats": null, "extensions": null, "unapplied_time": null},
+      "retrieval": [["河道整治", {"time": {"start": "2022-01-01", "end": "2025-12-31"}}]]
+    },
+    "candidate": {
+      "http": 200,
+      "status": "clarification_required",
+      "state": {"topic": "河道整治", "time": {"start": "2022", "end": "2025"}, "formats": null, "extensions": null, "unapplied_time": null},
+      "retrieval": []
+    }
+  },
+  "synthetic-api/model_time_clear_requires_a_current_cancellation_clause/2": {
+    "reason": "Ask which coverage the user wants when clear is ungrounded.",
+    "main": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "河道整治", "time": {"start": "2022", "end": "2025"}, "formats": null, "extensions": null, "unapplied_time": null},
+      "retrieval": [["河道整治", {"time": {"start": "2022-01-01", "end": "2025-12-31"}}]]
+    },
+    "candidate": {
+      "http": 200,
+      "status": "clarification_required",
+      "state": {"topic": "河道整治", "time": {"start": "2022", "end": "2025"}, "formats": null, "extensions": null, "unapplied_time": null},
+      "retrieval": []
+    }
+  },
+  "synthetic-api/model_time_clear_requires_a_current_cancellation_clause/3": {
+    "reason": "Ask which coverage the user wants when clear is ungrounded.",
+    "main": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "河道整治", "time": {"start": "2022", "end": "2025"}, "formats": null, "extensions": null, "unapplied_time": null},
+      "retrieval": [["河道整治", {"time": {"start": "2022-01-01", "end": "2025-12-31"}}]]
+    },
+    "candidate": {
+      "http": 200,
+      "status": "clarification_required",
+      "state": {"topic": "河道整治", "time": {"start": "2022", "end": "2025"}, "formats": null, "extensions": null, "unapplied_time": null},
+      "retrieval": []
+    }
+  },
+  "synthetic-api/model_time_clear_requires_a_current_cancellation_clause/4": {
+    "reason": "Ask which coverage the user wants when clear is ungrounded.",
+    "main": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "河道整治", "time": null, "formats": null, "extensions": null, "unapplied_time": null},
+      "retrieval": [["河道整治", {}]]
+    },
+    "candidate": {
+      "http": 200,
+      "status": "clarification_required",
+      "state": {"topic": "河道整治", "time": {"start": "2022", "end": "2025"}, "formats": null, "extensions": null, "unapplied_time": null},
+      "retrieval": []
+    }
+  },
+  "synthetic-api/model_time_clear_requires_a_current_cancellation_clause/5": {
+    "reason": "Ask which coverage the user wants when clear is ungrounded.",
+    "main": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "河道整治", "time": null, "formats": null, "extensions": null, "unapplied_time": null},
+      "retrieval": [["河道整治", {}]]
+    },
+    "candidate": {
+      "http": 200,
+      "status": "clarification_required",
+      "state": {"topic": "河道整治", "time": {"start": "2022", "end": "2025"}, "formats": null, "extensions": null, "unapplied_time": null},
+      "retrieval": []
+    }
+  },
+  "synthetic-api/carried_file_values_do_not_ground_the_opposite_group/1": {
+    "reason": "Reject a planned file edit that reverses the carried group.",
+    "main": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "太陽黑子", "time": null, "formats": {"mode": "any", "include": ["ZIP"], "exclude": ["PDF"]}, "extensions": null, "unapplied_time": null},
+      "retrieval": [["太陽黑子", {"formats": {"mode": "any", "include": ["ZIP"], "exclude": ["PDF"]}}]]
+    },
+    "candidate": {
+      "http": 200,
+      "status": "clarification_required",
+      "state": {"topic": "天文底片", "time": null, "formats": {"mode": "any", "include": ["CSV"], "exclude": ["ZIP"]}, "extensions": null, "unapplied_time": null},
+      "retrieval": []
+    }
+  },
+  "synthetic-api/carried_file_values_do_not_ground_the_opposite_group/2": {
+    "reason": "Reject a planned file edit that reverses the carried group.",
+    "main": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "太陽黑子", "time": null, "formats": {"mode": "any", "include": ["PDF"], "exclude": ["CSV"]}, "extensions": null, "unapplied_time": null},
+      "retrieval": [["太陽黑子", {"formats": {"mode": "any", "include": ["PDF"], "exclude": ["CSV"]}}]]
+    },
+    "candidate": {
+      "http": 200,
+      "status": "clarification_required",
+      "state": {"topic": "天文底片", "time": null, "formats": {"mode": "any", "include": ["CSV"], "exclude": ["ZIP"]}, "extensions": null, "unapplied_time": null},
+      "retrieval": []
+    }
+  },
+  "synthetic-api/quotes_can_mark_a_format_operand_or_a_title/1": {
+    "reason": "Apply the explicitly quoted PDF or XLSX replacement.",
+    "main": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "航道疏濬紀錄", "time": null, "formats": {"mode": "any", "include": ["CSV"], "exclude": ["ZIP"]}, "extensions": null, "unapplied_time": null},
+      "retrieval": [["航道疏濬紀錄", {"formats": {"mode": "any", "include": ["CSV"], "exclude": ["ZIP"]}}]]
+    },
+    "candidate": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "航道疏濬紀錄", "time": null, "formats": {"mode": "any", "include": ["PDF"], "exclude": ["ZIP"]}, "extensions": null, "unapplied_time": null},
+      "retrieval": [["航道疏濬紀錄", {"formats": {"mode": "any", "include": ["PDF"], "exclude": ["ZIP"]}}]]
+    }
+  },
+  "synthetic-api/quotes_can_mark_a_format_operand_or_a_title/2": {
+    "reason": "Apply the explicitly quoted PDF or XLSX replacement.",
+    "main": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "航道疏濬紀錄", "time": null, "formats": {"mode": "any", "include": ["CSV"], "exclude": ["ZIP"]}, "extensions": null, "unapplied_time": null},
+      "retrieval": [["航道疏濬紀錄", {"formats": {"mode": "any", "include": ["CSV"], "exclude": ["ZIP"]}}]]
+    },
+    "candidate": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "航道疏濬紀錄", "time": null, "formats": {"mode": "any", "include": ["XLSX"], "exclude": ["ZIP"]}, "extensions": null, "unapplied_time": null},
+      "retrieval": [["航道疏濬紀錄", {"formats": {"mode": "any", "include": ["XLSX"], "exclude": ["ZIP"]}}]]
+    }
+  },
+  "synthetic-api/explicit_format_continuation_protects_both_groups/1": {
+    "reason": "Carry both explicitly retained format groups for the new subject.",
+    "main": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "離島的船次", "time": {"start": "2021", "end": "2021"}, "formats": null, "extensions": null, "unapplied_time": null},
+      "retrieval": [["離島的船次", {"time": {"start": "2021-01-01", "end": "2021-12-31"}}]]
+    },
+    "candidate": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "離島的船次", "time": {"start": "2021", "end": "2021"}, "formats": {"mode": "any", "include": ["CSV"], "exclude": ["ZIP"]}, "extensions": null, "unapplied_time": null},
+      "retrieval": [["離島的船次", {"time": {"start": "2021-01-01", "end": "2021-12-31"}, "formats": {"mode": "any", "include": ["CSV"], "exclude": ["ZIP"]}}]]
+    }
+  },
+  "synthetic-api/explicit_format_continuation_protects_both_groups/2": {
+    "reason": "Carry both explicitly retained format groups for the new subject.",
+    "main": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "離島的船次", "time": null, "formats": null, "extensions": null, "unapplied_time": null},
+      "retrieval": [["離島的船次", {}]]
+    },
+    "candidate": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "離島的船次", "time": null, "formats": {"mode": "any", "include": ["CSV"], "exclude": ["ZIP"]}, "extensions": null, "unapplied_time": null},
+      "retrieval": [["離島的船次", {"formats": {"mode": "any", "include": ["CSV"], "exclude": ["ZIP"]}}]]
+    }
+  },
+  "synthetic-api/explicit_format_continuation_protects_both_groups/3": {
+    "reason": "Carry both explicitly retained format groups for the new subject.",
+    "main": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "離島的船次", "time": null, "formats": {"mode": "any", "include": ["CSV"], "exclude": []}, "extensions": null, "unapplied_time": null},
+      "retrieval": [["離島的船次", {"formats": {"mode": "any", "include": ["CSV"], "exclude": []}}]]
+    },
+    "candidate": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "離島的船次", "time": null, "formats": {"mode": "any", "include": ["CSV"], "exclude": ["ZIP"]}, "extensions": null, "unapplied_time": null},
+      "retrieval": [["離島的船次", {"formats": {"mode": "any", "include": ["CSV"], "exclude": ["ZIP"]}}]]
+    }
+  },
+  "synthetic-api/joined_date_and_format_continuation/1": {
+    "reason": "Retain both dates and both file groups under the shared verb.",
+    "main": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "堤防巡檢", "time": null, "formats": {"mode": "any", "include": ["PDF"], "exclude": []}, "extensions": null, "unapplied_time": null},
+      "retrieval": [["堤防巡檢", {"formats": {"mode": "any", "include": ["PDF"], "exclude": []}}]]
+    },
+    "candidate": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "堤防巡檢", "time": {"start": "2019", "end": "2020"}, "formats": {"mode": "any", "include": ["PDF"], "exclude": ["ZIP"]}, "extensions": null, "unapplied_time": null},
+      "retrieval": [["堤防巡檢", {"time": {"start": "2019-01-01", "end": "2020-12-31"}, "formats": {"mode": "any", "include": ["PDF"], "exclude": ["ZIP"]}}]]
+    }
+  },
+  "synthetic-api/joined_date_and_format_continuation/2": {
+    "reason": "Retain both dates and both file groups under the shared verb.",
+    "main": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "堤防巡檢", "time": null, "formats": {"mode": "any", "include": ["PDF"], "exclude": []}, "extensions": null, "unapplied_time": null},
+      "retrieval": [["堤防巡檢", {"formats": {"mode": "any", "include": ["PDF"], "exclude": []}}]]
+    },
+    "candidate": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "堤防巡檢", "time": {"start": "2019", "end": "2020"}, "formats": {"mode": "any", "include": ["PDF"], "exclude": ["ZIP"]}, "extensions": null, "unapplied_time": null},
+      "retrieval": [["堤防巡檢", {"time": {"start": "2019-01-01", "end": "2020-12-31"}, "formats": {"mode": "any", "include": ["PDF"], "exclude": ["ZIP"]}}]]
+    }
+  },
+  "synthetic-api/joined_date_and_format_continuation/3": {
+    "reason": "Retain both dates and both file groups under the shared verb.",
+    "main": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "堤防巡檢", "time": null, "formats": {"mode": "any", "include": ["PDF"], "exclude": []}, "extensions": null, "unapplied_time": null},
+      "retrieval": [["堤防巡檢", {"formats": {"mode": "any", "include": ["PDF"], "exclude": []}}]]
+    },
+    "candidate": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "堤防巡檢", "time": {"start": "2019", "end": "2020"}, "formats": {"mode": "any", "include": ["PDF"], "exclude": ["ZIP"]}, "extensions": null, "unapplied_time": null},
+      "retrieval": [["堤防巡檢", {"time": {"start": "2019-01-01", "end": "2020-12-31"}, "formats": {"mode": "any", "include": ["PDF"], "exclude": ["ZIP"]}}]]
+    }
+  },
+  "synthetic-api/joined_date_and_format_continuation/4": {
+    "reason": "Retain both dates and both file groups under the shared verb.",
+    "main": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "堤防巡檢", "time": null, "formats": {"mode": "any", "include": ["PDF"], "exclude": []}, "extensions": null, "unapplied_time": null},
+      "retrieval": [["堤防巡檢", {"formats": {"mode": "any", "include": ["PDF"], "exclude": []}}]]
+    },
+    "candidate": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "堤防巡檢", "time": {"start": "2019", "end": "2020"}, "formats": {"mode": "any", "include": ["PDF"], "exclude": ["ZIP"]}, "extensions": null, "unapplied_time": null},
+      "retrieval": [["堤防巡檢", {"time": {"start": "2019-01-01", "end": "2020-12-31"}, "formats": {"mode": "any", "include": ["PDF"], "exclude": ["ZIP"]}}]]
+    }
+  },
+  "synthetic-api/changed_planned_conditions_still_need_evidence/3": {
+    "reason": "Reject a changed mode or direction in a restatement.",
+    "main": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "潮位觀測", "time": null, "formats": {"mode": "any", "include": ["CSV", "JSON"], "exclude": ["ZIP"]}, "extensions": null, "unapplied_time": null},
+      "retrieval": [["潮位觀測", {"formats": {"mode": "any", "include": ["CSV", "JSON"], "exclude": ["ZIP"]}}]]
+    },
+    "candidate": {
+      "http": 200,
+      "status": "clarification_required",
+      "state": {"topic": "河口鹽度", "time": {"start": "2012", "end": "2017"}, "formats": {"mode": "all", "include": ["CSV", "JSON"], "exclude": ["ZIP"]}, "extensions": null, "unapplied_time": null},
+      "retrieval": []
+    }
+  },
+  "synthetic-api/changed_planned_conditions_still_need_evidence/4": {
+    "reason": "Reject a changed mode or direction in a restatement.",
+    "main": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "潮位觀測", "time": null, "formats": {"mode": "any", "include": ["ZIP"], "exclude": ["CSV", "JSON"]}, "extensions": null, "unapplied_time": null},
+      "retrieval": [["潮位觀測", {"formats": {"mode": "any", "include": ["ZIP"], "exclude": ["CSV", "JSON"]}}]]
+    },
+    "candidate": {
+      "http": 200,
+      "status": "clarification_required",
+      "state": {"topic": "河口鹽度", "time": {"start": "2012", "end": "2017"}, "formats": {"mode": "all", "include": ["CSV", "JSON"], "exclude": ["ZIP"]}, "extensions": null, "unapplied_time": null},
+      "retrieval": []
+    }
+  },
+  "synthetic-api/file_exclusion_evidence_preserves_direction_and_book_titles/3": {
+    "reason": "Reject a title operand or a condition in the opposite group.",
+    "main": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "木材密度", "time": null, "formats": {"mode": "any", "include": [], "exclude": ["CSV"]}, "extensions": null, "unapplied_time": null},
+      "retrieval": [["木材密度", {"formats": {"mode": "any", "include": [], "exclude": ["CSV"]}}]]
+    },
+    "candidate": {
+      "http": 200,
+      "status": "clarification_required",
+      "state": {"topic": "", "time": null, "formats": null, "extensions": null, "unapplied_time": null},
+      "retrieval": []
+    }
+  },
+  "synthetic-api/file_exclusion_evidence_preserves_direction_and_book_titles/4": {
+    "reason": "Reject a title operand or a condition in the opposite group.",
+    "main": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "木材密度", "time": null, "formats": null, "extensions": {"mode": "any", "include": [], "exclude": ["zip"]}, "unapplied_time": null},
+      "retrieval": [["木材密度", {"extensions": {"mode": "any", "include": [], "exclude": ["zip"]}}]]
+    },
+    "candidate": {
+      "http": 200,
+      "status": "clarification_required",
+      "state": {"topic": "", "time": null, "formats": null, "extensions": null, "unapplied_time": null},
+      "retrieval": []
+    }
+  },
+  "synthetic-api/file_exclusion_evidence_preserves_direction_and_book_titles/5": {
+    "reason": "Reject a title operand or a condition in the opposite group.",
+    "main": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "木材密度", "time": null, "formats": {"mode": "any", "include": ["CSV"], "exclude": []}, "extensions": null, "unapplied_time": null},
+      "retrieval": [["木材密度", {"formats": {"mode": "any", "include": ["CSV"], "exclude": []}}]]
+    },
+    "candidate": {
+      "http": 200,
+      "status": "clarification_required",
+      "state": {"topic": "", "time": null, "formats": null, "extensions": null, "unapplied_time": null},
+      "retrieval": []
+    }
+  },
+  "synthetic-api/file_exclusion_evidence_preserves_direction_and_book_titles/6": {
+    "reason": "Reject a title operand or a condition in the opposite group.",
+    "main": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "木材密度", "time": null, "formats": null, "extensions": {"mode": "any", "include": ["zip"], "exclude": []}, "unapplied_time": null},
+      "retrieval": [["木材密度", {"extensions": {"mode": "any", "include": ["zip"], "exclude": []}}]]
+    },
+    "candidate": {
+      "http": 200,
+      "status": "clarification_required",
+      "state": {"topic": "", "time": null, "formats": null, "extensions": null, "unapplied_time": null},
+      "retrieval": []
+    }
+  },
+  "synthetic-api/nonexclusive_year_rejects_a_planned_single_year/1": {
+    "reason": "Honor the trailing exclusion of a one-year limit by asking for coverage and preserving 2018–2024.",
+    "main": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "車站客流", "time": {"start": "2021", "end": "2021"}, "formats": null, "extensions": null, "unapplied_time": null},
+      "retrieval": [["車站客流", {"time": {"start": "2021-01-01", "end": "2021-12-31"}}]]
+    },
+    "candidate": {
+      "http": 200,
+      "status": "clarification_required",
+      "state": {"topic": "車站客流", "time": {"start": "2018", "end": "2024"}, "formats": null, "extensions": null, "unapplied_time": null},
+      "retrieval": []
+    }
+  },
+  "synthetic-api/nonexclusive_year_rejects_a_planned_single_year/2": {
+    "reason": "Reject the same one-year narrowing expressed by full dates after a leading negation and a request for other years.",
+    "main": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "車站客流", "time": {"start": "2021", "end": "2021"}, "formats": null, "extensions": null, "unapplied_time": null},
+      "retrieval": [["車站客流", {"time": {"start": "2021-01-01", "end": "2021-12-31"}}]]
+    },
+    "candidate": {
+      "http": 200,
+      "status": "clarification_required",
+      "state": {"topic": "車站客流", "time": {"start": "2018", "end": "2024"}, "formats": null, "extensions": null, "unapplied_time": null},
+      "retrieval": []
+    }
+  },
+  "synthetic-api/clear_replacement_requires_independent_group_evidence/2": {
+    "reason": "Apply the stated TSV replacement after removing the old exclusions.",
+    "main": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "溪流地形", "time": null, "formats": {"mode": "any", "include": ["CSV"], "exclude": ["ZIP"]}, "extensions": {"mode": "any", "include": ["tsv"], "exclude": ["tmp"]}, "unapplied_time": null},
+      "retrieval": [["溪流地形", {"formats": {"mode": "any", "include": ["CSV"], "exclude": ["ZIP"]}, "extensions": {"mode": "any", "include": ["tsv"], "exclude": ["tmp"]}}]]
+    },
+    "candidate": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "溪流地形", "time": null, "formats": {"mode": "any", "include": ["CSV"], "exclude": ["ZIP"]}, "extensions": {"mode": "any", "include": ["tsv"], "exclude": []}, "unapplied_time": null},
+      "retrieval": [["溪流地形", {"formats": {"mode": "any", "include": ["CSV"], "exclude": ["ZIP"]}, "extensions": {"mode": "any", "include": ["tsv"], "exclude": []}}]]
+    }
+  },
+  "synthetic-api/clear_replacement_requires_independent_group_evidence/3": {
+    "reason": "Reject an invented mode, direction or file filter after clear.",
+    "main": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "溪流地形", "time": null, "formats": {"mode": "all", "include": ["PDF", "JSON"], "exclude": ["ZIP"]}, "extensions": {"mode": "any", "include": ["csv"], "exclude": ["tmp"]}, "unapplied_time": null},
+      "retrieval": [["溪流地形", {"formats": {"mode": "all", "include": ["PDF", "JSON"], "exclude": ["ZIP"]}, "extensions": {"mode": "any", "include": ["csv"], "exclude": ["tmp"]}}]]
+    },
+    "candidate": {
+      "http": 200,
+      "status": "clarification_required",
+      "state": {"topic": "溪流地形", "time": null, "formats": {"mode": "any", "include": ["CSV"], "exclude": ["ZIP"]}, "extensions": {"mode": "any", "include": ["csv"], "exclude": ["tmp"]}, "unapplied_time": null},
+      "retrieval": []
+    }
+  },
+  "synthetic-api/clear_replacement_requires_independent_group_evidence/4": {
+    "reason": "Reject an invented mode, direction or file filter after clear.",
+    "main": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "溪流地形", "time": null, "formats": {"mode": "any", "include": ["CSV"], "exclude": ["ZIP"]}, "extensions": {"mode": "any", "include": ["tsv"], "exclude": ["tmp"]}, "unapplied_time": null},
+      "retrieval": [["溪流地形", {"formats": {"mode": "any", "include": ["CSV"], "exclude": ["ZIP"]}, "extensions": {"mode": "any", "include": ["tsv"], "exclude": ["tmp"]}}]]
+    },
+    "candidate": {
+      "http": 200,
+      "status": "clarification_required",
+      "state": {"topic": "溪流地形", "time": null, "formats": {"mode": "any", "include": ["CSV"], "exclude": ["ZIP"]}, "extensions": {"mode": "any", "include": ["csv"], "exclude": ["tmp"]}, "unapplied_time": null},
+      "retrieval": []
+    }
+  },
+  "synthetic-api/clear_replacement_requires_independent_group_evidence/5": {
+    "reason": "Reject an invented mode, direction or file filter after clear.",
+    "main": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "溪流地形", "time": null, "formats": {"mode": "any", "include": ["PDF"], "exclude": ["ZIP"]}, "extensions": {"mode": "any", "include": ["csv"], "exclude": ["tmp"]}, "unapplied_time": null},
+      "retrieval": [["溪流地形", {"formats": {"mode": "any", "include": ["PDF"], "exclude": ["ZIP"]}, "extensions": {"mode": "any", "include": ["csv"], "exclude": ["tmp"]}}]]
+    },
+    "candidate": {
+      "http": 200,
+      "status": "clarification_required",
+      "state": {"topic": "溪流地形", "time": null, "formats": {"mode": "any", "include": ["CSV"], "exclude": ["ZIP"]}, "extensions": {"mode": "any", "include": ["csv"], "exclude": ["tmp"]}, "unapplied_time": null},
+      "retrieval": []
+    }
+  },
+  "synthetic-api/clear_replacement_requires_independent_group_evidence/7": {
+    "reason": "Reject an invented mode, direction or file filter after clear.",
+    "main": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "溪流地形", "time": null, "formats": {"mode": "all", "include": ["CSV", "PDF"], "exclude": ["ZIP"]}, "extensions": {"mode": "any", "include": ["csv"], "exclude": ["tmp"]}, "unapplied_time": null},
+      "retrieval": [["溪流地形", {"formats": {"mode": "all", "include": ["CSV", "PDF"], "exclude": ["ZIP"]}, "extensions": {"mode": "any", "include": ["csv"], "exclude": ["tmp"]}}]]
+    },
+    "candidate": {
+      "http": 200,
+      "status": "clarification_required",
+      "state": {"topic": "溪流地形", "time": null, "formats": {"mode": "any", "include": ["CSV"], "exclude": ["ZIP"]}, "extensions": {"mode": "any", "include": ["csv"], "exclude": ["tmp"]}, "unapplied_time": null},
+      "retrieval": []
+    }
+  },
+  "synthetic-api/explicit_format_edits_with_politeness_or_any_format/2": {
+    "reason": "Honor quoted replacements and explicit format clears.",
+    "main": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "珊瑚覆蓋", "time": {"start": "2013-01-01", "end": "2017-12-31"}, "formats": {"mode": "any", "include": ["CSV"], "exclude": ["ZIP"]}, "extensions": {"mode": "any", "include": ["csv"], "exclude": ["tmp"]}, "unapplied_time": null},
+      "retrieval": [["珊瑚覆蓋", {"time": {"start": "2013-01-01", "end": "2017-12-31"}, "formats": {"mode": "any", "include": ["CSV"], "exclude": ["ZIP"]}, "extensions": {"mode": "any", "include": ["csv"], "exclude": ["tmp"]}}]]
+    },
+    "candidate": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "珊瑚覆蓋", "time": {"start": "2013-01-01", "end": "2017-12-31"}, "formats": {"mode": "any", "include": ["PDF"], "exclude": ["ZIP"]}, "extensions": {"mode": "any", "include": ["csv"], "exclude": ["tmp"]}, "unapplied_time": null},
+      "retrieval": [["珊瑚覆蓋", {"time": {"start": "2013-01-01", "end": "2017-12-31"}, "formats": {"mode": "any", "include": ["PDF"], "exclude": ["ZIP"]}, "extensions": {"mode": "any", "include": ["csv"], "exclude": ["tmp"]}}]]
+    }
+  },
+  "synthetic-api/explicit_format_edits_with_politeness_or_any_format/3": {
+    "reason": "Honor quoted replacements and explicit format clears.",
+    "main": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "珊瑚覆蓋", "time": {"start": "2013-01-01", "end": "2017-12-31"}, "formats": {"mode": "any", "include": ["CSV"], "exclude": ["ZIP"]}, "extensions": {"mode": "any", "include": ["csv"], "exclude": ["tmp"]}, "unapplied_time": null},
+      "retrieval": [["珊瑚覆蓋", {"time": {"start": "2013-01-01", "end": "2017-12-31"}, "formats": {"mode": "any", "include": ["CSV"], "exclude": ["ZIP"]}, "extensions": {"mode": "any", "include": ["csv"], "exclude": ["tmp"]}}]]
+    },
+    "candidate": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "珊瑚覆蓋", "time": {"start": "2013-01-01", "end": "2017-12-31"}, "formats": null, "extensions": {"mode": "any", "include": ["csv"], "exclude": ["tmp"]}, "unapplied_time": null},
+      "retrieval": [["珊瑚覆蓋", {"time": {"start": "2013-01-01", "end": "2017-12-31"}, "extensions": {"mode": "any", "include": ["csv"], "exclude": ["tmp"]}}]]
+    }
+  },
+  "synthetic-api/exclusion_restatement_cannot_be_the_only_include/1": {
+    "reason": "Keep the retained exclusions out of the include group.",
+    "main": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "陶器碎片", "time": null, "formats": {"mode": "any", "include": ["ZIP"], "exclude": ["PDF"]}, "extensions": null, "unapplied_time": null},
+      "retrieval": [["陶器碎片", {"formats": {"mode": "any", "include": ["ZIP"], "exclude": ["PDF"]}}]]
+    },
+    "candidate": {
+      "http": 200,
+      "status": "clarification_required",
+      "state": {"topic": "玻璃光譜", "time": null, "formats": {"mode": "any", "include": ["CSV"], "exclude": ["ZIP"]}, "extensions": null, "unapplied_time": null},
+      "retrieval": []
+    }
+  },
+  "synthetic-api/exclusion_restatement_cannot_be_the_only_include/2": {
+    "reason": "Keep the retained exclusions out of the include group.",
+    "main": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "陶器碎片", "time": null, "formats": null, "extensions": {"mode": "any", "include": ["zip"], "exclude": ["pdf"]}, "unapplied_time": null},
+      "retrieval": [["陶器碎片", {"extensions": {"mode": "any", "include": ["zip"], "exclude": ["pdf"]}}]]
+    },
+    "candidate": {
+      "http": 200,
+      "status": "clarification_required",
+      "state": {"topic": "玻璃光譜", "time": null, "formats": null, "extensions": {"mode": "any", "include": ["csv"], "exclude": ["zip"]}, "unapplied_time": null},
+      "retrieval": []
+    }
+  },
+  "synthetic-api/file_mentions_ground_only_their_stated_group/1": {
+    "reason": "Reject an include supported only by explicit exclusion wording.",
+    "main": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "木材密度", "time": null, "formats": {"mode": "any", "include": ["ZIP"], "exclude": []}, "extensions": null, "unapplied_time": null},
+      "retrieval": [["木材密度", {"formats": {"mode": "any", "include": ["ZIP"], "exclude": []}}]]
+    },
+    "candidate": {
+      "http": 200,
+      "status": "clarification_required",
+      "state": {"topic": "", "time": null, "formats": null, "extensions": null, "unapplied_time": null},
+      "retrieval": []
+    }
+  },
+  "synthetic-api/file_mentions_ground_only_their_stated_group/2": {
+    "reason": "Reject an include supported only by explicit exclusion wording.",
+    "main": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "木材密度", "time": null, "formats": null, "extensions": {"mode": "any", "include": ["zip"], "exclude": []}, "unapplied_time": null},
+      "retrieval": [["木材密度", {"extensions": {"mode": "any", "include": ["zip"], "exclude": []}}]]
+    },
+    "candidate": {
+      "http": 200,
+      "status": "clarification_required",
+      "state": {"topic": "", "time": null, "formats": null, "extensions": null, "unapplied_time": null},
+      "retrieval": []
+    }
+  },
+  "synthetic-api/file_group_commands_override_a_stale_plan/1": {
+    "reason": "Apply a closed file-filter clear and retain the other conditions.",
+    "main": {
+      "http": 200,
+      "status": "degraded",
+      "state": {"topic": "碼頭影像", "time": null, "formats": {"mode": "any", "include": ["JPEG"], "exclude": ["ZIP"]}, "extensions": {"mode": "any", "include": ["jpg"], "exclude": ["bak"]}, "unapplied_time": null},
+      "retrieval": [["任何格式都可以", {}]]
+    },
+    "candidate": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "碼頭影像", "time": null, "formats": null, "extensions": {"mode": "any", "include": ["jpg"], "exclude": ["bak"]}, "unapplied_time": null},
+      "retrieval": [["碼頭影像", {"extensions": {"mode": "any", "include": ["jpg"], "exclude": ["bak"]}}]]
+    }
+  },
+  "synthetic-api/file_group_commands_override_a_stale_plan/2": {
+    "reason": "Apply a closed file-filter clear and retain the other conditions.",
+    "main": {
+      "http": 200,
+      "status": "degraded",
+      "state": {"topic": "碼頭影像", "time": null, "formats": {"mode": "any", "include": ["JPEG"], "exclude": ["ZIP"]}, "extensions": {"mode": "any", "include": ["jpg"], "exclude": ["bak"]}, "unapplied_time": null},
+      "retrieval": [["這次不限副檔名", {}]]
+    },
+    "candidate": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "碼頭影像", "time": null, "formats": {"mode": "any", "include": ["JPEG"], "exclude": ["ZIP"]}, "extensions": null, "unapplied_time": null},
+      "retrieval": [["碼頭影像", {"formats": {"mode": "any", "include": ["JPEG"], "exclude": ["ZIP"]}}]]
+    }
+  },
+  "synthetic-api/file_group_commands_override_a_stale_plan/3": {
+    "reason": "Retain the stated include group when the plan changes it.",
+    "main": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "碼頭影像", "time": null, "formats": {"mode": "any", "include": ["PDF"], "exclude": ["ZIP"]}, "extensions": {"mode": "any", "include": ["jpg"], "exclude": ["bak"]}, "unapplied_time": null},
+      "retrieval": [["碼頭影像", {"formats": {"mode": "any", "include": ["PDF"], "exclude": ["ZIP"]}, "extensions": {"mode": "any", "include": ["jpg"], "exclude": ["bak"]}}]]
+    },
+    "candidate": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "碼頭影像", "time": null, "formats": {"mode": "any", "include": ["JPEG"], "exclude": ["ZIP"]}, "extensions": {"mode": "any", "include": ["jpg"], "exclude": ["bak"]}, "unapplied_time": null},
+      "retrieval": [["碼頭影像", {"formats": {"mode": "any", "include": ["JPEG"], "exclude": ["ZIP"]}, "extensions": {"mode": "any", "include": ["jpg"], "exclude": ["bak"]}}]]
+    }
+  },
+  "synthetic-api/dated_replacement_accepts_the_same_quoted_format_operand/1": {
+    "reason": "Apply the explicit year and quoted format together.",
+    "main": {
+      "http": 200,
+      "status": "degraded",
+      "state": {"topic": "船塢測繪", "time": {"start": "2000", "end": "2000"}, "formats": {"mode": "any", "include": ["CSV"], "exclude": []}, "extensions": null, "unapplied_time": null},
+      "retrieval": [["涵蓋 2001 年的資料 改 PDF", {}]]
+    },
+    "candidate": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "船塢測繪", "time": {"start": "2001", "end": "2001"}, "formats": {"mode": "any", "include": ["PDF"], "exclude": []}, "extensions": null, "unapplied_time": null},
+      "retrieval": [["船塢測繪", {"time": {"start": "2001-01-01", "end": "2001-12-31"}, "formats": {"mode": "any", "include": ["PDF"], "exclude": []}}]]
+    }
+  },
+  "synthetic-api/dated_replacement_accepts_the_same_quoted_format_operand/2": {
+    "reason": "Apply the explicit year and quoted format together.",
+    "main": {
+      "http": 200,
+      "status": "degraded",
+      "state": {"topic": "船塢測繪", "time": {"start": "2000", "end": "2000"}, "formats": {"mode": "any", "include": ["CSV"], "exclude": []}, "extensions": null, "unapplied_time": null},
+      "retrieval": [["涵蓋 2001 年的影像 格式改成 JPEG", {}]]
+    },
+    "candidate": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "船塢測繪", "time": {"start": "2001", "end": "2001"}, "formats": {"mode": "any", "include": ["JPEG"], "exclude": []}, "extensions": null, "unapplied_time": null},
+      "retrieval": [["船塢測繪", {"time": {"start": "2001-01-01", "end": "2001-12-31"}, "formats": {"mode": "any", "include": ["JPEG"], "exclude": []}}]]
+    }
+  },
+  "synthetic-api/dated_replacement_accepts_the_same_quoted_format_operand/3": {
+    "reason": "Apply the quoted PDF replacement in the format clause.",
+    "main": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "船塢測繪", "time": {"start": "2000", "end": "2000"}, "formats": {"mode": "any", "include": ["CSV"], "exclude": []}, "extensions": null, "unapplied_time": null},
+      "retrieval": [["船塢測繪", {"time": {"start": "2000-01-01", "end": "2000-12-31"}, "formats": {"mode": "any", "include": ["CSV"], "exclude": []}}]]
+    },
+    "candidate": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "船塢測繪", "time": {"start": "2000", "end": "2000"}, "formats": {"mode": "any", "include": ["PDF"], "exclude": []}, "extensions": null, "unapplied_time": null},
+      "retrieval": [["船塢測繪", {"time": {"start": "2000-01-01", "end": "2000-12-31"}, "formats": {"mode": "any", "include": ["PDF"], "exclude": []}}]]
+    }
+  },
+  "synthetic-api/short_year_with_lunar_subject_reaches_retrieval/1": {
+    "reason": "Apply the ROC leap day and retain the lunar-culture subject.",
+    "main": {
+      "http": 200,
+      "status": "clarification_required",
+      "state": {"topic": "歲時文化", "time": null, "formats": null, "extensions": null, "unapplied_time": null},
+      "retrieval": []
+    },
+    "candidate": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "農曆習俗", "time": {"start": "2008-02-29", "end": "2008-02-29"}, "formats": null, "extensions": null, "unapplied_time": null},
+      "retrieval": [["農曆習俗", {"time": {"start": "2008-02-29", "end": "2008-02-29"}}]]
+    }
+  },
+  "synthetic-api/clear_only_the_requested_file_group/1": {
+    "reason": "Preserve all file conditions outside the explicitly cleared group.",
+    "main": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "港口交通", "time": null, "formats": null, "extensions": null, "unapplied_time": null},
+      "retrieval": [["港口交通", {}]]
+    },
+    "candidate": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "港口交通", "time": null, "formats": {"mode": "any", "include": [], "exclude": ["ZIP"]}, "extensions": {"mode": "any", "include": ["html"], "exclude": ["tmp"]}, "unapplied_time": null},
+      "retrieval": [["港口交通", {"formats": {"mode": "any", "include": [], "exclude": ["ZIP"]}, "extensions": {"mode": "any", "include": ["html"], "exclude": ["tmp"]}}]]
+    }
+  },
+  "synthetic-api/clear_only_the_requested_file_group/2": {
+    "reason": "Preserve all file conditions outside the explicitly cleared group.",
+    "main": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "港口交通", "time": null, "formats": null, "extensions": null, "unapplied_time": null},
+      "retrieval": [["港口交通", {}]]
+    },
+    "candidate": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "港口交通", "time": null, "formats": {"mode": "any", "include": ["CSV"], "exclude": ["ZIP"]}, "extensions": {"mode": "any", "include": ["html"], "exclude": []}, "unapplied_time": null},
+      "retrieval": [["港口交通", {"formats": {"mode": "any", "include": ["CSV"], "exclude": ["ZIP"]}, "extensions": {"mode": "any", "include": ["html"], "exclude": []}}]]
+    }
+  },
+  "synthetic-api/clear_only_the_requested_file_group/3": {
+    "reason": "Preserve all file conditions outside the explicitly cleared group.",
+    "main": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "港口交通", "time": null, "formats": null, "extensions": null, "unapplied_time": null},
+      "retrieval": [["港口交通", {}]]
+    },
+    "candidate": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "港口交通", "time": null, "formats": {"mode": "any", "include": ["CSV"], "exclude": ["ZIP"]}, "extensions": {"mode": "any", "include": ["html"], "exclude": ["tmp"]}, "unapplied_time": null},
+      "retrieval": [["港口交通", {"formats": {"mode": "any", "include": ["CSV"], "exclude": ["ZIP"]}, "extensions": {"mode": "any", "include": ["html"], "exclude": ["tmp"]}}]]
+    }
+  },
+  "synthetic-api/nonaffirmative_or_open_date_does_not_override_keep/2": {
+    "reason": "Keep coverage when the date is part of a negative request.",
+    "main": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "水樣", "time": {"start": "2024", "end": "2024"}, "formats": null, "extensions": null, "unapplied_time": null},
+      "retrieval": [["水樣", {"time": {"start": "2024-01-01", "end": "2024-12-31"}}]]
+    },
+    "candidate": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "水樣", "time": {"start": "2022", "end": "2023"}, "formats": null, "extensions": null, "unapplied_time": null},
+      "retrieval": [["水樣", {"time": {"start": "2022-01-01", "end": "2023-12-31"}}]]
+    }
+  },
+  "synthetic-browser/format_parse_clarification_does_not_store_the_query/1": {
+    "reason": "Ask a focused question for an over-budget format turn.",
+    "main": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "氣候", "time": null, "formats": null, "extensions": null, "unapplied_time": null},
+      "retrieval": [["氣候", {}]],
+      "committed": {"topic": "氣候", "time": null, "formats": null, "extensions": null, "unapplied_time": null}
+    },
+    "candidate": {
+      "http": 200,
+      "status": "clarification_required",
+      "state": {"topic": "", "time": null, "formats": null, "extensions": null, "unapplied_time": null},
+      "retrieval": [],
+      "committed": {"topic": "", "time": null, "formats": null, "extensions": null, "unapplied_time": null}
+    }
+  },
+  "synthetic-browser/ordinal_answer_grounds_only_the_selected_format/4": {
+    "reason": "Apply the saved choice and retain coverage and exclusions.",
+    "main": {
+      "http": 200,
+      "status": "clarification_required",
+      "state": {"topic": "河川水質", "time": {"start": "2021", "end": "2021"}, "formats": {"mode": "any", "include": ["CSV"], "exclude": ["ZIP"]}, "extensions": null, "unapplied_time": null},
+      "retrieval": [],
+      "committed": {"topic": "河川水質", "time": {"start": "2021", "end": "2021"}, "formats": {"mode": "any", "include": ["CSV"], "exclude": ["ZIP"]}, "extensions": null, "unapplied_time": null}
+    },
+    "candidate": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "河川水質", "time": {"start": "2021", "end": "2021"}, "formats": {"mode": "any", "include": ["PDF"], "exclude": ["ZIP"]}, "extensions": null, "unapplied_time": null},
+      "retrieval": [["河川水質", {"time": {"start": "2021-01-01", "end": "2021-12-31"}, "formats": {"mode": "any", "include": ["PDF"], "exclude": ["ZIP"]}}]],
+      "committed": {"topic": "河川水質", "time": {"start": "2021", "end": "2021"}, "formats": {"mode": "any", "include": ["PDF"], "exclude": ["ZIP"]}, "extensions": null, "unapplied_time": null}
+    }
+  },
+  "synthetic-browser/ordinal_answer_searches_the_pending_request_subject/3": {
+    "reason": "Resume the pending subject with the verified PDF choice.",
+    "main": {
+      "http": 200,
+      "status": "clarification_required",
+      "state": {"topic": "", "time": null, "formats": null, "extensions": null, "unapplied_time": null},
+      "retrieval": [],
+      "committed": {"topic": "", "time": null, "formats": null, "extensions": null, "unapplied_time": null}
+    },
+    "candidate": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "橋樑載重", "time": null, "formats": {"mode": "any", "include": ["PDF"], "exclude": []}, "extensions": null, "unapplied_time": null},
+      "retrieval": [["橋樑載重", {"formats": {"mode": "any", "include": ["PDF"], "exclude": []}}]],
+      "committed": {"topic": "橋樑載重", "time": null, "formats": {"mode": "any", "include": ["PDF"], "exclude": []}, "extensions": null, "unapplied_time": null}
+    }
+  },
+  "synthetic-browser/ordinal_answer_searches_the_pending_request_subject/7": {
+    "reason": "Resume the pending subject with the verified PDF choice.",
+    "main": {
+      "http": 200,
+      "status": "clarification_required",
+      "state": {"topic": "河川水質", "time": {"start": "2021", "end": "2021"}, "formats": {"mode": "any", "include": ["CSV"], "exclude": ["ZIP"]}, "extensions": null, "unapplied_time": null},
+      "retrieval": [],
+      "committed": {"topic": "河川水質", "time": {"start": "2021", "end": "2021"}, "formats": {"mode": "any", "include": ["CSV"], "exclude": ["ZIP"]}, "extensions": null, "unapplied_time": null}
+    },
+    "candidate": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "橋樑載重", "time": null, "formats": {"mode": "any", "include": ["PDF"], "exclude": []}, "extensions": null, "unapplied_time": null},
+      "retrieval": [["橋樑載重", {"formats": {"mode": "any", "include": ["PDF"], "exclude": []}}]],
+      "committed": {"topic": "橋樑載重", "time": null, "formats": {"mode": "any", "include": ["PDF"], "exclude": []}, "extensions": null, "unapplied_time": null}
+    }
+  },
+  "synthetic-browser/named_and_ordinal_answers_resume_an_explicit_format_choice/2": {
+    "reason": "Re-ask when the planner omits the chosen format.",
+    "main": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "鳥類繫放", "time": null, "formats": null, "extensions": null, "unapplied_time": null},
+      "retrieval": [["鳥類繫放", {}]],
+      "committed": {"topic": "鳥類繫放", "time": null, "formats": null, "extensions": null, "unapplied_time": null}
+    },
+    "candidate": {
+      "http": 200,
+      "status": "clarification_required",
+      "state": {"topic": "", "time": null, "formats": null, "extensions": null, "unapplied_time": null},
+      "retrieval": [],
+      "committed": {"topic": "", "time": null, "formats": null, "extensions": null, "unapplied_time": null}
+    }
+  },
+  "synthetic-browser/named_and_ordinal_answers_resume_an_explicit_format_choice/6": {
+    "reason": "Re-ask when the planner omits the chosen format.",
+    "main": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "鳥類繫放", "time": null, "formats": null, "extensions": null, "unapplied_time": null},
+      "retrieval": [["鳥類繫放", {}]],
+      "committed": {"topic": "鳥類繫放", "time": null, "formats": null, "extensions": null, "unapplied_time": null}
+    },
+    "candidate": {
+      "http": 200,
+      "status": "clarification_required",
+      "state": {"topic": "河川水質", "time": {"start": "2021", "end": "2021"}, "formats": {"mode": "any", "include": ["CSV"], "exclude": ["ZIP"]}, "extensions": null, "unapplied_time": null},
+      "retrieval": [],
+      "committed": {"topic": "河川水質", "time": {"start": "2021", "end": "2021"}, "formats": {"mode": "any", "include": ["CSV"], "exclude": ["ZIP"]}, "extensions": null, "unapplied_time": null}
+    }
+  },
+  "synthetic-browser/named_and_ordinal_answers_resume_an_explicit_format_choice/9": {
+    "reason": "Re-ask when the planner omits the chosen format.",
+    "main": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "鳥類繫放", "time": null, "formats": null, "extensions": null, "unapplied_time": null},
+      "retrieval": [["鳥類繫放", {}]],
+      "committed": {"topic": "鳥類繫放", "time": null, "formats": null, "extensions": null, "unapplied_time": null}
+    },
+    "candidate": {
+      "http": 200,
+      "status": "clarification_required",
+      "state": {"topic": "", "time": null, "formats": null, "extensions": null, "unapplied_time": null},
+      "retrieval": [],
+      "committed": {"topic": "", "time": null, "formats": null, "extensions": null, "unapplied_time": null}
+    }
+  },
+  "synthetic-browser/named_and_ordinal_answers_resume_an_explicit_format_choice/13": {
+    "reason": "Re-ask when the planner omits the chosen format.",
+    "main": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "鳥類繫放", "time": null, "formats": null, "extensions": null, "unapplied_time": null},
+      "retrieval": [["鳥類繫放", {}]],
+      "committed": {"topic": "鳥類繫放", "time": null, "formats": null, "extensions": null, "unapplied_time": null}
+    },
+    "candidate": {
+      "http": 200,
+      "status": "clarification_required",
+      "state": {"topic": "河川水質", "time": {"start": "2021", "end": "2021"}, "formats": {"mode": "any", "include": ["CSV"], "exclude": ["ZIP"]}, "extensions": null, "unapplied_time": null},
+      "retrieval": [],
+      "committed": {"topic": "河川水質", "time": {"start": "2021", "end": "2021"}, "formats": {"mode": "any", "include": ["CSV"], "exclude": ["ZIP"]}, "extensions": null, "unapplied_time": null}
+    }
+  },
+  "synthetic-browser/named_and_ordinal_answers_resume_an_explicit_format_choice/10": {
+    "reason": "Retrieve with the verified PDF selection and the pending subject.",
+    "main": {
+      "http": 200,
+      "status": "clarification_required",
+      "state": {"topic": "鳥類繫放", "time": null, "formats": null, "extensions": null, "unapplied_time": null},
+      "retrieval": [],
+      "committed": {"topic": "鳥類繫放", "time": null, "formats": null, "extensions": null, "unapplied_time": null}
+    },
+    "candidate": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "鳥類繫放", "time": null, "formats": {"mode": "any", "include": ["PDF"], "exclude": []}, "extensions": null, "unapplied_time": null},
+      "retrieval": [["鳥類繫放", {"formats": {"mode": "any", "include": ["PDF"], "exclude": []}}]],
+      "committed": {"topic": "鳥類繫放", "time": null, "formats": {"mode": "any", "include": ["PDF"], "exclude": []}, "extensions": null, "unapplied_time": null}
+    }
+  },
+  "synthetic-browser/named_and_ordinal_answers_resume_an_explicit_format_choice/14": {
+    "reason": "Retrieve with the verified PDF selection and the pending subject.",
+    "main": {
+      "http": 200,
+      "status": "clarification_required",
+      "state": {"topic": "鳥類繫放", "time": null, "formats": null, "extensions": null, "unapplied_time": null},
+      "retrieval": [],
+      "committed": {"topic": "鳥類繫放", "time": null, "formats": null, "extensions": null, "unapplied_time": null}
+    },
+    "candidate": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "鳥類繫放", "time": null, "formats": {"mode": "any", "include": ["PDF"], "exclude": []}, "extensions": null, "unapplied_time": null},
+      "retrieval": [["鳥類繫放", {"formats": {"mode": "any", "include": ["PDF"], "exclude": []}}]],
+      "committed": {"topic": "鳥類繫放", "time": null, "formats": {"mode": "any", "include": ["PDF"], "exclude": []}, "extensions": null, "unapplied_time": null}
+    }
+  },
+  "synthetic-browser/named_and_ordinal_answers_resume_an_explicit_format_choice/17": {
+    "reason": "Retrieve with the verified PDF selection and the pending subject.",
+    "main": {
+      "http": 200,
+      "status": "clarification_required",
+      "state": {"topic": "", "time": null, "formats": null, "extensions": null, "unapplied_time": null},
+      "retrieval": [],
+      "committed": {"topic": "", "time": null, "formats": null, "extensions": null, "unapplied_time": null}
+    },
+    "candidate": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "鳥類繫放", "time": null, "formats": {"mode": "any", "include": ["PDF"], "exclude": []}, "extensions": null, "unapplied_time": null},
+      "retrieval": [["鳥類繫放", {"formats": {"mode": "any", "include": ["PDF"], "exclude": []}}]],
+      "committed": {"topic": "鳥類繫放", "time": null, "formats": {"mode": "any", "include": ["PDF"], "exclude": []}, "extensions": null, "unapplied_time": null}
+    }
+  },
+  "synthetic-browser/named_and_ordinal_answers_resume_an_explicit_format_choice/21": {
+    "reason": "Retrieve with the verified PDF selection and the pending subject.",
+    "main": {
+      "http": 200,
+      "status": "clarification_required",
+      "state": {"topic": "河川水質", "time": {"start": "2021", "end": "2021"}, "formats": {"mode": "any", "include": ["CSV"], "exclude": ["ZIP"]}, "extensions": null, "unapplied_time": null},
+      "retrieval": [],
+      "committed": {"topic": "河川水質", "time": {"start": "2021", "end": "2021"}, "formats": {"mode": "any", "include": ["CSV"], "exclude": ["ZIP"]}, "extensions": null, "unapplied_time": null}
+    },
+    "candidate": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "鳥類繫放", "time": null, "formats": {"mode": "any", "include": ["PDF"], "exclude": []}, "extensions": null, "unapplied_time": null},
+      "retrieval": [["鳥類繫放", {"formats": {"mode": "any", "include": ["PDF"], "exclude": []}}]],
+      "committed": {"topic": "鳥類繫放", "time": null, "formats": {"mode": "any", "include": ["PDF"], "exclude": []}, "extensions": null, "unapplied_time": null}
+    }
+  },
+  "synthetic-browser/unsupported_option_reply_reasks_without_retrieval/3": {
+    "reason": "Re-ask when the saved options cannot reconstruct a valid edit.",
+    "main": {
+      "http": 200,
+      "status": "ok",
+      "state": {"topic": "河川水質", "time": {"start": "2021", "end": "2021"}, "formats": {"mode": "any", "include": ["CSV"], "exclude": ["ZIP"]}, "extensions": null, "unapplied_time": null},
+      "retrieval": [["河川水質", {"time": {"start": "2021-01-01", "end": "2021-12-31"}, "formats": {"mode": "any", "include": ["CSV"], "exclude": ["ZIP"]}}]],
+      "committed": {"topic": "河川水質", "time": {"start": "2021", "end": "2021"}, "formats": {"mode": "any", "include": ["CSV"], "exclude": ["ZIP"]}, "extensions": null, "unapplied_time": null}
+    },
+    "candidate": {
+      "http": 200,
+      "status": "clarification_required",
+      "state": {"topic": "河川水質", "time": {"start": "2021", "end": "2021"}, "formats": {"mode": "any", "include": ["CSV"], "exclude": ["ZIP"]}, "extensions": null, "unapplied_time": null},
+      "retrieval": [],
+      "committed": {"topic": "河川水質", "time": {"start": "2021", "end": "2021"}, "formats": {"mode": "any", "include": ["CSV"], "exclude": ["ZIP"]}, "extensions": null, "unapplied_time": null}
+    }
+  }
+}

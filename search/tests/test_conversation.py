@@ -1,7 +1,9 @@
 """State transitions and private HTTP contract, no probabilistic assertions."""
 
 import asyncio
-from contextlib import contextmanager
+from contextlib import contextmanager, redirect_stdout
+from copy import deepcopy
+from io import StringIO
 import json
 import tempfile
 from pathlib import Path
@@ -12,6 +14,7 @@ import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
 from search.tests.asgi_client import ASGITestClient
+from search.tests.compare_conversation import _check_results, _expectations
 from search.tests.conversation_regressions import (
     cross_clause_period_regressions,
     grammar_regressions,
@@ -5470,6 +5473,56 @@ class ConversationHTTPTests(unittest.TestCase):
         query = "最新" * 256
         self.send(query=query, state={"topic": "a" * 256})
         self.assertEqual(self.backend.calls[0][1]["query"], query)
+
+
+class ConversationReplayTests(unittest.TestCase):
+    def setUp(self):
+        self.case = (
+            "synthetic-browser/"
+            "ordinal_answer_grounds_only_the_selected_format/4"
+        )
+        expected = _expectations()[self.case]
+        self.expected = {self.case: expected}
+        self.before = deepcopy(expected["main"])
+        self.after = deepcopy(expected["candidate"])
+
+    def assert_replay(self, accepted):
+        with redirect_stdout(StringIO()):
+            self.assertEqual(
+                accepted,
+                _check_results(
+                    {self.case: self.before},
+                    {self.case: self.after},
+                    self.expected,
+                ),
+            )
+
+    def test_accepts_the_reviewed_outcomes(self):
+        self.assert_replay(True)
+
+    def test_rejects_wrong_http_status(self):
+        self.after["http"] = 500
+        self.assert_replay(False)
+
+    def test_rejects_wrong_response_state(self):
+        self.after["state"]["time"] = None
+        self.assert_replay(False)
+
+    def test_rejects_wrong_committed_state(self):
+        self.after["committed"]["formats"] = None
+        self.assert_replay(False)
+
+    def test_rejects_wrong_retrieval_topic(self):
+        self.after["retrieval"][0][0] = "其他主題"
+        self.assert_replay(False)
+
+    def test_rejects_wrong_retrieval_conditions(self):
+        self.after["retrieval"][0][1] = {}
+        self.assert_replay(False)
+
+    def test_rejects_retrieval_during_clarification(self):
+        self.before["retrieval"] = deepcopy(self.after["retrieval"])
+        self.assert_replay(False)
 
 
 class WorkerTests(unittest.TestCase):

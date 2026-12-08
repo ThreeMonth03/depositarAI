@@ -27,254 +27,14 @@ COORDINATED_TOPIC_TESTS = (
     "test_topic_completion_leaves_alternatives_to_the_planner",
 )
 
-# Each row names one synthetic test, the case indices that differ, and the
-# accepted direction. New differences fail the replay.
-_INTENTIONAL_API = (
-    (
-        "too_many_format_mentions_preserve_committed_state",
-        (1,),
-        "ok",
-        "clarification_required",
-        "Stop over-budget format parsing while keeping committed state.",
-    ),
-    (
-        "date_and_format_replacement_is_one_refinement",
-        (1, 2),
-        "clarification_required",
-        "ok",
-        "Apply the explicitly supplied year and format in one edit.",
-    ),
-    (
-        "written_month_restores_both_bounds_and_keeps_formats",
-        (1, 3),
-        "ok",
-        "ok",
-        "Apply both endpoints of February 2024 and retain the file filters.",
-    ),
-    (
-        "written_month_restores_both_bounds_and_keeps_formats",
-        (2, 4, 5),
-        "clarification_required",
-        "ok",
-        "Apply February 2024 and retain the file filters.",
-    ),
-    (
-        "written_book_title_is_a_catalogue_lookup",
-        (1,),
-        "rejected",
-        "ok",
-        "Search the written book title without treating its year as a filter.",
-    ),
-    (
-        "japanese_date_reaches_planning_as_civil_time",
-        (1,),
-        "clarification_required",
-        "ok",
-        "Convert the written Japanese era year to 1904.",
-    ),
-    (
-        "japanese_era_applies_before_an_adjacent_topic",
-        (1,),
-        "clarification_required",
-        "ok",
-        "Recognize the Taisho date adjacent to the subject.",
-    ),
-    (
-        "japanese_era_applies_before_an_adjacent_topic",
-        (2,),
-        "ok",
-        "ok",
-        "Apply the Taisho year even when 年 is omitted before the subject.",
-    ),
-    (
-        "model_time_clear_requires_a_current_cancellation_clause",
-        (1, 2, 3, 4, 5),
-        "ok",
-        "clarification_required",
-        "Ask which coverage the user wants when clear is ungrounded.",
-    ),
-    (
-        "carried_file_values_do_not_ground_the_opposite_group",
-        (1, 2),
-        "ok",
-        "clarification_required",
-        "Reject a planned file edit that reverses the carried group.",
-    ),
-    (
-        "quotes_can_mark_a_format_operand_or_a_title",
-        (1, 2),
-        "ok",
-        "ok",
-        "Apply the explicitly quoted PDF or XLSX replacement.",
-    ),
-    (
-        "explicit_format_continuation_protects_both_groups",
-        (1, 2, 3),
-        "ok",
-        "ok",
-        "Carry both explicitly retained format groups for the new subject.",
-    ),
-    (
-        "joined_date_and_format_continuation",
-        (1, 2, 3, 4),
-        "ok",
-        "ok",
-        "Retain both dates and both file groups under the shared verb.",
-    ),
-    (
-        "changed_planned_conditions_still_need_evidence",
-        (3, 4),
-        "ok",
-        "clarification_required",
-        "Reject a changed mode or direction in a restatement.",
-    ),
-    (
-        "file_exclusion_evidence_preserves_direction_and_book_titles",
-        (3, 4, 5, 6),
-        "ok",
-        "clarification_required",
-        "Reject a title operand or a condition in the opposite group.",
-    ),
-    (
-        "clear_replacement_requires_independent_group_evidence",
-        (2,),
-        "ok",
-        "ok",
-        "Apply the stated TSV replacement after removing the old exclusions.",
-    ),
-    (
-        "clear_replacement_requires_independent_group_evidence",
-        (3, 4, 5, 7),
-        "ok",
-        "clarification_required",
-        "Reject an invented mode, direction or file filter after clear.",
-    ),
-    (
-        "explicit_format_edits_with_politeness_or_any_format",
-        (2, 3),
-        "ok",
-        "ok",
-        "Honor quoted replacements and explicit format clears.",
-    ),
-    (
-        "exclusion_restatement_cannot_be_the_only_include",
-        (1, 2),
-        "ok",
-        "clarification_required",
-        "Keep the retained exclusions out of the include group.",
-    ),
-    (
-        "file_mentions_ground_only_their_stated_group",
-        (1, 2),
-        "ok",
-        "clarification_required",
-        "Reject an include supported only by explicit exclusion wording.",
-    ),
-    (
-        "file_group_commands_override_a_stale_plan",
-        (1, 2),
-        "degraded",
-        "ok",
-        "Apply a closed file-filter clear and retain the other conditions.",
-    ),
-    (
-        "file_group_commands_override_a_stale_plan",
-        (3,),
-        "ok",
-        "ok",
-        "Retain the stated include group when the plan changes it.",
-    ),
-    (
-        "dated_replacement_accepts_the_same_quoted_format_operand",
-        (1, 2),
-        "degraded",
-        "ok",
-        "Apply the explicit year and quoted format together.",
-    ),
-    (
-        "dated_replacement_accepts_the_same_quoted_format_operand",
-        (3,),
-        "ok",
-        "ok",
-        "Apply the quoted PDF replacement in the format clause.",
-    ),
-    (
-        "short_year_with_lunar_subject_reaches_retrieval",
-        (1,),
-        "clarification_required",
-        "ok",
-        "Apply the ROC leap day and retain the lunar-culture subject.",
-    ),
-    (
-        "clear_only_the_requested_file_group",
-        (1, 2, 3),
-        "ok",
-        "ok",
-        "Preserve all file conditions outside the explicitly cleared group.",
-    ),
-    (
-        "nonaffirmative_or_open_date_does_not_override_keep",
-        (2,),
-        "ok",
-        "ok",
-        "Keep coverage when the date is part of a negative request.",
-    ),
-)
 
-_INTENTIONAL_BROWSER = (
-    (
-        "format_parse_clarification_does_not_store_the_query",
-        (1,),
-        "ok",
-        "clarification_required",
-        "Ask a focused question for an over-budget format turn.",
-    ),
-    (
-        "ordinal_answer_grounds_only_the_selected_format",
-        (4,),
-        "clarification_required",
-        "ok",
-        "Apply the saved choice and retain coverage and exclusions.",
-    ),
-    (
-        "ordinal_answer_searches_the_pending_request_subject",
-        (3, 7),
-        "clarification_required",
-        "ok",
-        "Resume the pending subject with the verified PDF choice.",
-    ),
-    (
-        "named_and_ordinal_answers_resume_an_explicit_format_choice",
-        (2, 6, 9, 13),
-        "ok",
-        "clarification_required",
-        "Re-ask when the planner omits the chosen format.",
-    ),
-    (
-        "named_and_ordinal_answers_resume_an_explicit_format_choice",
-        (10, 14, 17, 21),
-        "clarification_required",
-        "ok",
-        "Retrieve with the verified PDF selection and the pending subject.",
-    ),
-    (
-        "unsupported_option_reply_reasks_without_retrieval",
-        (3,),
-        "ok",
-        "clarification_required",
-        "Re-ask when the saved options cannot reconstruct a valid edit.",
-    ),
-)
-
-INTENTIONAL_CHANGES = {
-    f"{surface}/{method}/{index}": (before, after, reason)
-    for surface, cases in (
-        ("synthetic-api", _INTENTIONAL_API),
-        ("synthetic-browser", _INTENTIONAL_BROWSER),
+def _expectations():
+    """Load reviewed main and candidate outcomes for intentional changes."""
+    return json.loads(
+        Path(__file__)
+        .with_name("conversation_differences.json")
+        .read_text(encoding="utf-8")
     )
-    for method, indices, before, after, reason in cases
-    for index in indices
-}
 
 
 def _record_api(base, names, group):
@@ -525,10 +285,11 @@ def _replay_browser(sessions):
                     )
                 body = response.json()
                 version = body.get("version", version)
-                yield (
-                    row["id"],
-                    _result(response, body.get("result", {}), backend),
-                )
+                result = _result(response, body.get("result", {}), backend)
+                result["committed"] = test.store.get(
+                    test.token
+                ).state.model_dump()
+                yield row["id"], result
         finally:
             test.doCleanups()
 
@@ -569,28 +330,40 @@ def _save_baseline(ref, directory):
             source.extractall(directory, filter="data")
 
 
-def _check_results(before, after):
-    expected = set(INTENTIONAL_CHANGES)
-    observed = set()
-    for case, earlier in before.items():
-        later = after[case]
-        if earlier == later:
-            continue
-        statuses = earlier["status"], later["status"]
-        allowed = INTENTIONAL_CHANGES.get(case)
-        if allowed and allowed[:2] == statuses:
-            observed.add(case)
-            outcome = f"INTENTIONAL: {allowed[2]}"
-        else:
-            outcome = "REGRESSION"
-        print(f"{case} {statuses[0]} -> {statuses[1]} {outcome}")
-        if case not in observed:
-            print(f"  main: {earlier}\n  head: {later}")
-            observed.add(f"unexpected difference: {case}")
-    missing = expected - observed
+def _matches_expected(earlier, later, expected):
+    if any(
+        row["status"] == "clarification_required" and row["retrieval"]
+        for row in (earlier, later)
+    ):
+        return False
+    if expected is None:
+        return earlier == later
+    return (
+        earlier != later
+        and earlier == expected["main"]
+        and later == expected["candidate"]
+    )
+
+
+def _check_results(before, after, expected):
+    common = before.keys() & after.keys()
+    missing = (before.keys() | after.keys() | expected.keys()) - common
     if missing:
-        print(f"Expected differences absent: {sorted(missing)}")
-    return observed == expected and before.keys() == after.keys()
+        print(f"Replay cases missing on one or both sides: {sorted(missing)}")
+    passed = not missing
+    for case, earlier in before.items():
+        if case not in common:
+            continue
+        later = after[case]
+        exception = expected.get(case)
+        if not _matches_expected(earlier, later, exception):
+            print(f"{case} REGRESSION\n  main: {earlier}\n  head: {later}")
+            if exception:
+                print(f"  expected: {exception}")
+            passed = False
+        elif exception:
+            print(f"{case} INTENTIONAL: {exception['reason']}")
+    return passed
 
 
 def main():
@@ -626,7 +399,7 @@ def main():
         _save_baseline(args.base, baseline)
         before = _run_revision(baseline, rows)
     after = _run_revision(Path.cwd(), rows)
-    return 0 if _check_results(before, after) else 1
+    return 0 if _check_results(before, after, _expectations()) else 1
 
 
 if __name__ == "__main__":
