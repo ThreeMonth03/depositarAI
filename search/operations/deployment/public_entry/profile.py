@@ -230,7 +230,7 @@ def _require(condition, code):
         raise PublicEntryError("public_entry_" + code)
 
 
-def _path(raw, repo_root):
+def _path(raw, repo_root, *, inspect=True):
     _require(
         type(raw) is str and raw and not any(c in raw for c in "\x00\r\n,"),
         "path_invalid",
@@ -247,7 +247,8 @@ def _path(raw, repo_root):
         "path_in_repository",
     )
     _require(
-        all(not item.is_symlink() for item in (path, *path.parents)),
+        not inspect
+        or all(not item.is_symlink() for item in (path, *path.parents)),
         "path_symlink",
     )
     return path
@@ -516,7 +517,7 @@ def _normalize_trusted_proxy_cidrs(cidrs, *, narrow=False):
     return tuple(normalized)
 
 
-def _native_config(value, parsed, repo_root, uid):
+def _native_config(value, parsed, repo_root, uid, inspect_tls):
     if "native_gateway_subnet" not in value:
         _require("native_gateway_tls" not in value, "native_tls_unexpected")
         return
@@ -527,9 +528,12 @@ def _native_config(value, parsed, repo_root, uid):
     parsed["native_gateway_subnet"] = str(
         native_gateway_network(value["native_gateway_subnet"])
     )
-    directory = _path(value["native_gateway_tls"], repo_root)
-    for filename in tls.generation_files(*tls.NATIVE_PEERS):
-        _read_private(directory / filename, uid=uid, maximum=16384)
+    directory = _path(
+        value["native_gateway_tls"], repo_root, inspect=inspect_tls
+    )
+    if inspect_tls:
+        for filename in tls.generation_files(*tls.NATIVE_PEERS):
+            _read_private(directory / filename, uid=uid, maximum=16384)
     parsed["native_gateway_tls"] = directory
 
 
@@ -549,9 +553,12 @@ def _parse_edge_tls(value, parsed):
     return str(network)
 
 
-def validate_public_entry_config(value, *, repo_root=None, uid=None):
-    """Validate existing private inputs, including bounded secret-file
-    formats.
+def validate_public_entry_config(
+    value, *, repo_root=None, uid=None, inspect_tls=True
+):
+    """Validate existing private inputs, including bounded secret-file formats.
+
+    Read-only reports can defer native TLS files to the expiry inventory.
     """
     repo_root = ROOT if repo_root is None else Path(repo_root).resolve()
     uid = os.geteuid() if uid is None else uid
@@ -579,7 +586,7 @@ def validate_public_entry_config(value, *, repo_root=None, uid=None):
         )
         _validate_access(value)
         parsed["public_origin"] = _public_origin(value["public_origin"])
-        _native_config(value, parsed, repo_root, uid)
+        _native_config(value, parsed, repo_root, uid, inspect_tls)
         _read_secrets(value, parsed, repo_root=repo_root, uid=uid)
         _validate_quota_limits(value)
         _validate_quota_modes(value)
@@ -604,7 +611,9 @@ def validate_public_entry_config(value, *, repo_root=None, uid=None):
         raise PublicEntryError("public_entry_configuration_invalid") from None
 
 
-def load_public_entry_config(path, *, repo_root=None, uid=None):
+def load_public_entry_config(
+    path, *, repo_root=None, uid=None, inspect_tls=True
+):
     uid = os.geteuid() if uid is None else uid
     try:
         path = Path(path)
@@ -621,7 +630,7 @@ def load_public_entry_config(path, *, repo_root=None, uid=None):
                 raise PublicEntryError("public_entry_duplicate_key") from None
             raise
         return validate_public_entry_config(
-            value, repo_root=repo_root, uid=uid
+            value, repo_root=repo_root, uid=uid, inspect_tls=inspect_tls
         )
     except PublicEntryError:
         raise

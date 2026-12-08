@@ -501,6 +501,7 @@ def _heartbeat_error_policy(owner):
 # Commands that take one option: lifecycle function, its keyword and the
 # option that supplies it.
 _NAMED_TARGETS = {
+    "status": ("status", "vm_tls_dir", "vm_tls_dir"),
     "switch-gateway": ("switch_gateway", "recover", "recover"),
     "stop-inference": ("stop_inference", "slot", "inference"),
     "stop-catalog": ("stop_catalog", "slot", "catalog"),
@@ -1077,7 +1078,7 @@ def parser():
     )
     storage.add_argument("--entry-config", type=Path, required=True)
     doctor = commands.add_parser(
-        "doctor", help="read-only storage, GPU and model checks"
+        "doctor", help="read-only storage, GPU, model and certificate checks"
     )
     doctor.add_argument(
         "--deep", action="store_true", help="SHA256-check all model blobs"
@@ -1090,6 +1091,9 @@ def parser():
     doctor.add_argument(
         "--heartbeat-office-ssh",
         help="read the office receipt over an existing SSH management target",
+    )
+    doctor.add_argument(
+        "--vm-tls-dir", type=Path, help="local copy of public VM certificates"
     )
     _package_admission_options(doctor)
     _restore_limits(doctor)
@@ -1105,8 +1109,11 @@ def parser():
     _profile_selection(sync)
     sync.add_argument("--baseline-bundle", type=Path)
     sync.add_argument("--baseline-manifest-sha256")
-    commands.add_parser(
-        "status", help="local staging receipts, not runtime health"
+    status = commands.add_parser(
+        "status", help="local staging receipts and certificate expiry"
+    )
+    status.add_argument(
+        "--vm-tls-dir", type=Path, help="local copy of public VM certificates"
     )
     commands.add_parser(
         "prepare-secrets",
@@ -1582,7 +1589,10 @@ def _runtime_report(options):
         from search.operations import doctor
 
         return doctor.run_doctor(
-            config, repo_root=ROOT, deep_verify=options.deep
+            config,
+            repo_root=ROOT,
+            deep_verify=options.deep,
+            vm_tls_dir=options.vm_tls_dir,
         )
     from search.operations import lifecycle
 
@@ -1681,6 +1691,10 @@ def _update_report(lifecycle, config, options):
 
 
 def _load_runtime_config(product_config, options):
+    if options.command in {"doctor", "status"}:
+        return product_config.load_config(
+            options.config, repo_root=ROOT, inspect_tls=False
+        )
     if options.command == "switch-gateway":
         from search.operations.deployment.gateway.switch import (
             SwitchCheck,
