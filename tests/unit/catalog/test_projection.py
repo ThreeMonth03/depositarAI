@@ -3,6 +3,7 @@ only."""
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import copy
 from dataclasses import replace
 import hashlib
@@ -10,6 +11,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from search.catalog.build import builder
 from search.catalog.bundle import CatalogBundle
@@ -17,16 +19,17 @@ from search.catalog.codec import _json_wire_copy
 from search.catalog.inventory import InventorySnapshot
 from search.catalog.resources import validate_resource_context
 from search.catalog.vectors import VectorProgressSnapshot
-from search.operations.catalog import projection, query
+from search.operations.catalog import projection, query, query_scan, transport
 from search.operations.catalog.transport import (
     MAX_REQUEST_BYTES,
     MAX_RESPONSE_BYTES,
 )
-from search.operations.shared import private_io
+from search.operations.shared import phase_timer, private_io
 from search.planning import index_filters as filters
 from search.planning.conditions import classify
 from search.planning.predicates import project
 from search.vector_journal import state_sha256
+from tests.unit.catalog.test_transport import Response
 from tests.unit.operations.test_metadata_sync import dataset
 
 
@@ -240,6 +243,150 @@ class ProjectionClient:
         if self.refresh_fault:
             self.refresh_fault(response)
         return 200, response
+
+
+class KeysetProjectionClient(ProjectionClient):
+    def _search(self, payload, kwargs):
+        self.assert_cursor_request(payload)
+        ordered = sorted(self.rows, key=lambda row: row["_source"]["url"])
+        anchor = payload.get("search_after")
+        start = (
+            sum(row["_source"]["url"] <= anchor[0] for row in ordered)
+            if anchor is not None
+            else 0
+        )
+        return super()._search({**payload, "from": start}, kwargs)
+
+    @staticmethod
+    def assert_cursor_request(payload):
+        assert "from" not in payload
+        assert payload["track_total_hits"] is True
+        assert payload["seq_no_primary_term"] is True
+
+
+class QueryInventoryRangeTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        root = tempfile.TemporaryDirectory(prefix="catalog-inventory-range-")
+        cls.addClassCleanup(root.cleanup)
+        cls.bundle = make_bundle(Path(root.name), count=105)
+
+    def setUp(self):
+        original = ProjectionClient(self.bundle)
+        self.expected = projection.provision_projection(original, self.bundle)
+        self.client = KeysetProjectionClient(self.bundle)
+        self.client.mapping = original.mapping
+        self.client.rows = original.rows
+
+    def scan(self):
+        # Keep the fake server in this process. The production reader sends
+        # the same inputs to workers with their own pinned transport.
+        with (
+            ThreadPoolExecutor(1) as pool,
+            patch.object(
+                query_scan, "OpenSearchClient", return_value=self.client
+            ),
+        ):
+            return query_scan._scan(
+                pool,
+                ("peer", "CA", "password", None),
+                INDEX,
+                len(self.bundle.documents),
+                tuple(query_scan._ranges(self.bundle, 2)),
+            )
+
+    def test_ranges_match_the_original_report_with_a_partial_last_page(self):
+        measure = phase_timer.timed("query_response_decode")
+        with (
+            phase_timer.recording() as timings,
+            patch.object(self.client, "_search", measure(self.client._search)),
+        ):
+            result = self.scan()
+        self.assertEqual(3, timings["query_response_decode"]["count"])
+        self.assertEqual(
+            (
+                self.expected["vector_chunk_count"],
+                self.expected["vectors_sha256"],
+            ),
+            result,
+        )
+        payloads = [call[2] for call in self.client.calls]
+        urls = sorted(row["url"] for row in self.bundle.documents)
+        self.assertEqual(
+            [None, [urls[49]], [urls[99]]],
+            [page.get("search_after") for page in payloads],
+        )
+        self.assertEqual([50, 50, 5], [page["size"] for page in payloads])
+
+    def test_rejects_later_pages_with_inexact_count_incomplete_shards_or_seq(
+        self,
+    ):
+        for fault, code in (
+            (
+                ("hits", "total", {"value": 104, "relation": "eq"}),
+                "inventory_incomplete",
+            ),
+            (("_shards", "successful", 0), "partial_shards"),
+            (("hit", "_seq_no", True), "inventory_changed"),
+        ):
+
+            def change(response, start, _scans):
+                if start == 50:
+                    container, key, value = fault
+                    target = (
+                        response["hits"]["hits"][0]
+                        if container == "hit"
+                        else response[container]
+                    )
+                    target[key] = value
+
+            with self.subTest(fault=fault):
+                self.client.search_fault = change
+                with self.assertRaisesRegex(projection.ProjectionError, code):
+                    self.scan()
+
+    def test_rejects_native_id_reused_in_another_range(self):
+        ordered = sorted(
+            self.client.rows, key=lambda row: row["_source"]["url"]
+        )
+        ordered[-1]["_id"] = ordered[0]["_id"]
+        with self.assertRaisesRegex(
+            projection.ProjectionError, "inventory_changed"
+        ):
+            self.scan()
+
+    def test_later_page_observes_vector_rewrite_in_current_index(self):
+        ordered = sorted(
+            self.client.rows, key=lambda row: row["_source"]["url"]
+        )
+
+        def change(_response, start, _scans):
+            if start == 0:
+                vector = ordered[50]["_source"][filters.VECTOR_PATH][0]
+                vector["vector"][0] = 2.0
+
+        self.client.search_fault = change
+        chunk_count, digest = self.scan()
+        self.assertEqual(self.expected["vector_chunk_count"], chunk_count)
+        self.assertNotEqual(self.expected["vectors_sha256"], digest)
+
+    def test_range_page_rejects_transport_response_over_the_byte_cap(self):
+        oversized = Response(
+            headers={"Content-Length": str(MAX_RESPONSE_BYTES + 1)}
+        )
+        with (
+            patch.object(transport.ssl, "SSLContext"),
+            patch.object(transport, "_PinnedHTTPSConnection") as connection,
+        ):
+            self.client = transport.OpenSearchClient(
+                "172.30.0.2", b"synthetic CA", "a" * 64
+            )
+            connection.return_value.getresponse.return_value = oversized
+            with self.assertRaisesRegex(
+                projection.ProjectionError, "transport_failed"
+            ):
+                self.scan()
+        self.assertTrue(oversized.closed)
 
 
 class CatalogConditionMappingTests(unittest.TestCase):
