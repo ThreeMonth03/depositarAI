@@ -1,7 +1,6 @@
-import { PUBLIC_ENTRY_MAINTENANCE_MESSAGE } from "./api";
-
 export function SearchAccess({
   status,
+  maintenance,
   phase,
   interrupted,
   condition,
@@ -11,6 +10,7 @@ export function SearchAccess({
   recheck,
 }: {
   status: "checking" | "ready" | "verify" | "unavailable" | "maintenance";
+  maintenance: string;
   phase?: "automatic" | "required" | "storage-unavailable" | "leaving";
   interrupted: boolean;
   condition: boolean;
@@ -30,7 +30,7 @@ export function SearchAccess({
       <div className="state-notice error access-unavailable" role="alert">
         <span>
           {status === "maintenance"
-            ? PUBLIC_ENTRY_MAINTENANCE_MESSAGE
+            ? maintenance
             : "暫時無法確認使用狀態，請稍後再試。"}
         </span>
         <button onClick={recheck}>重新確認</button>

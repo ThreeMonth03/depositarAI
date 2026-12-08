@@ -65,6 +65,7 @@ function SearchApp() {
     clock,
     epoch,
     access,
+    accessMaintenance,
     accessInfo,
     verification,
     draft,
@@ -72,6 +73,7 @@ function SearchApp() {
     confirmVerification,
     cancelVerification,
     canRetry,
+    maintenanceDraftText,
     retryAt,
     retry,
     reset,
@@ -124,8 +126,11 @@ function SearchApp() {
     onNew,
   });
   useEffect(() => {
-    if (draft !== null) runtime.thread.composer.setText(draft);
-  }, [draft, runtime]);
+    if (draft === null) return;
+    const composer = runtime.thread.composer;
+    if (draft === maintenanceDraftText && composer.getState().text) return;
+    composer.setText(draft);
+  }, [draft, maintenanceDraftText, runtime]);
 
   const newestFirst = [...messages].reverse();
   const latestResultId = newestFirst.find(
@@ -173,6 +178,7 @@ function SearchApp() {
   const accessNotice = (
     <SearchAccess
       status={access}
+      maintenance={accessMaintenance}
       phase={verification?.phase}
       interrupted={verification?.interrupted ?? false}
       condition={verification?.condition ?? false}
@@ -375,7 +381,14 @@ function SearchApp() {
                   <div className="error-actions">
                     {canRetry && (
                       <button
-                        onClick={retry}
+                        onClick={() => {
+                          if (
+                            runtime.thread.composer.getState().text ===
+                            maintenanceDraftText
+                          )
+                            runtime.thread.composer.setText("");
+                          void retry();
+                        }}
                         disabled={
                           isRunning ||
                           isResetting ||

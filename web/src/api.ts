@@ -629,12 +629,11 @@ export class ApiError extends Error {
     public retryAfterSeconds?: number,
     public trace?: TraceStatus,
     public hasErrorCode = true,
+    public maintenanceUntil?: number,
   ) {
     super(code);
   }
 }
-
-export const PUBLIC_ENTRY_MAINTENANCE_MESSAGE = "搜尋服務維護中，請稍後再試。";
 
 export function isPublicEntryMaintenance(error: unknown): boolean {
   return (
@@ -642,6 +641,18 @@ export function isPublicEntryMaintenance(error: unknown): boolean {
     error.status === 503 &&
     error.code === "public_entry_maintenance"
   );
+}
+
+export function maintenanceMessage(error: unknown): string {
+  const until = error instanceof ApiError ? error.maintenanceUntil : undefined;
+  if (until === undefined || until <= Date.now())
+    return "搜尋服務維護中，請稍後再試。";
+  const time = new Intl.DateTimeFormat("zh-TW", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).format(until);
+  return `搜尋服務維護中，預計 ${time} 恢復。`;
 }
 
 export function isVerificationRequired(error: unknown): boolean {
@@ -756,7 +767,7 @@ export function classifySearchError(
         if (isPublicEntryMaintenance(error))
           return {
             recovery: "retry",
-            message: PUBLIC_ENTRY_MAINTENANCE_MESSAGE,
+            message: maintenanceMessage(error),
           };
         if (error.code === "session_store_unavailable")
           return {
@@ -910,12 +921,20 @@ async function fetchApi(
     const value = await response.json().catch(() => null);
     const code = value?.error?.code;
     const hasErrorCode = typeof code === "string";
+    const retryDate = response.headers.get("Retry-After") ?? "";
+    const until =
+      response.status === 503 &&
+      code === "public_entry_maintenance" &&
+      /^[A-Z][a-z]{2}, /.test(retryDate)
+        ? Date.parse(retryDate)
+        : NaN;
     throw new ApiError(
       response.status,
       hasErrorCode ? code : "unavailable",
       retryAfter(response, value?.error),
       optionalTrace(value),
       hasErrorCode,
+      Number.isFinite(until) ? until : undefined,
     );
   }
   return response;

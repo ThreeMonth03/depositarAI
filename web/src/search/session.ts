@@ -10,10 +10,10 @@ import {
   decodeTraceReply,
   isPublicEntryMaintenance,
   isVerificationRequired,
+  maintenanceMessage,
   MAX_LOOKUP_ATTEMPTS,
   newTurnAttempt,
   overviewSources,
-  PUBLIC_ENTRY_MAINTENANCE_MESSAGE,
   request,
   requestAccess,
   retryWhileBusy,
@@ -66,6 +66,7 @@ type RetryQuery = {
   edit?: ConditionEdit;
   submission?: TurnSubmission;
   recoveryAttempts?: readonly string[];
+  freshSession?: boolean;
 };
 type Verification = {
   phase: "automatic" | "required" | "storage-unavailable" | "leaving";
@@ -92,12 +93,14 @@ export function useSearchSession(topK: number, showHelp: boolean) {
   const [access, setAccess] = useState<
     "checking" | "ready" | "verify" | "unavailable" | "maintenance"
   >("checking");
+  const [accessMaintenance, setAccessMaintenance] = useState("");
   const [accessInfo, setAccessInfo] = useState<Access | null>(null);
   const [verification, setVerification] = useState<Verification | null>(null);
   const [draft, setDraft] = useState<string | null>(null);
   const [arrivedAt] = useState(Date.now);
   const verificationTimer = useRef<number | null>(null);
   const [retryQuery, setRetryQuery] = useState<RetryQuery | null>(null);
+  const maintenanceDraft = useRef<RetryQuery | null>(null);
   // When a busy refusal suggests sending the failed search again.
   const [retryAt, setRetryAt] = useState<number | null>(null);
   const [accessAttempt, setAccessAttempt] = useState(0);
@@ -155,10 +158,11 @@ export function useSearchSession(topK: number, showHelp: boolean) {
           previousAccess.current?.mode !== "private"
         ) {
           requireVerification(messages.length > 0);
+        } else if (isPublicEntryMaintenance(err)) {
+          setAccessMaintenance(maintenanceMessage(err));
+          setAccess("maintenance");
         } else {
-          setAccess(
-            isPublicEntryMaintenance(err) ? "maintenance" : "unavailable",
-          );
+          setAccess("unavailable");
         }
       });
     return () => {
@@ -312,6 +316,7 @@ export function useSearchSession(topK: number, showHelp: boolean) {
     setMessages([]);
     setClock("");
     setRetryQuery(null);
+    maintenanceDraft.current = null;
     setEpoch((e) => e + 1);
   }
 
@@ -402,7 +407,7 @@ export function useSearchSession(topK: number, showHelp: boolean) {
       if (generation.current !== ownerGeneration || session.current !== current)
         return;
       if (isPublicEntryMaintenance(err)) {
-        setError(PUBLIC_ENTRY_MAINTENANCE_MESSAGE);
+        setError(maintenanceMessage(err));
         return;
       }
       setError("無法確認新搜尋是否完成，請重試。原有對話暫時保留。");
@@ -492,8 +497,10 @@ export function useSearchSession(topK: number, showHelp: boolean) {
     setError("");
     setRetryQuery(null);
     setDraft(null);
+    maintenanceDraft.current = null;
     setVerification(null);
-    const attemptId = retry ? null : String(++nextMessageId.current);
+    const attemptId =
+      retry && !retry.freshSession ? null : String(++nextMessageId.current);
     if (attemptId) {
       setMessages((prev) => [...prev, { id: attemptId, role: "user", text }]);
     }
@@ -528,7 +535,14 @@ export function useSearchSession(topK: number, showHelp: boolean) {
         if (!captureChoice && current.trace?.enabled)
           throw new Error("unexpected_capture");
         expiry.current = setTimeout(() => {
+          const pending = maintenanceDraft.current;
           clearSession();
+          if (pending) {
+            maintenanceDraft.current = pending;
+            setDraft(pending.text);
+            setRetryQuery(pending);
+            return;
+          }
           setMustReset(true);
           setError("本次搜尋已到期並清除，請開始新搜尋。");
         }, current.expires_in * 1000);
@@ -657,6 +671,14 @@ export function useSearchSession(topK: number, showHelp: boolean) {
         return false;
       }
       const failure = classifySearchError(err, previousAccess.current);
+      if (isPublicEntryMaintenance(err) && !edit) {
+        maintenanceDraft.current = {
+          text,
+          topK: requestedTopK,
+          freshSession: true,
+        };
+        setDraft(text);
+      }
       if (failure.recovery === "reset") setMustReset(true);
       else if (!(
         err instanceof ApiError && err.code === "invalid_condition_edit"
@@ -734,7 +756,7 @@ export function useSearchSession(topK: number, showHelp: boolean) {
       setOverview(id, {
         state: "failed",
         message: maintenance
-          ? PUBLIC_ENTRY_MAINTENANCE_MESSAGE
+          ? maintenanceMessage(err)
           : retry
             ? "AI 摘要目前忙碌。"
             : "本輪暫無 AI 摘要。",
@@ -764,6 +786,7 @@ export function useSearchSession(topK: number, showHelp: boolean) {
     clock,
     epoch,
     access,
+    accessMaintenance,
     accessInfo,
     verification,
     draft,
@@ -771,6 +794,7 @@ export function useSearchSession(topK: number, showHelp: boolean) {
     confirmVerification,
     cancelVerification,
     canRetry: retryQuery !== null,
+    maintenanceDraftText: maintenanceDraft.current?.text,
     retryAt: retryQuery !== null ? retryAt : null,
     retry: () => retryQuery && submit(retryQuery.text, retryQuery),
     reset,
