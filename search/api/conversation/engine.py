@@ -524,7 +524,7 @@ def _closed_scope_lookup(request):
     return bool(
         cues.catalogue_lookup(request.query)
         or cues.research_source_lookup(request.query)
-        or _focused_detail(request)
+        or _focused_detail(request, explicit=True)
         or _committed_value_followup(request)
     )
 
@@ -535,15 +535,10 @@ def _committed_value_followup(request):
     )
 
 
-def _focused_detail(request):
-    detail = cues.clarification_detail(request.query)
-    if detail == "month" and not (
-        request.state.topic
-        or request.pending
-        or cues.explicit_dataset_request(request.query)
-    ):
-        return None
-    return detail
+def _focused_detail(request, *, explicit=False):
+    return cues.clarification_detail(
+        request.query, request.state.topic, explicit=explicit
+    )
 
 
 def _new_temporal_request(request):
@@ -793,7 +788,7 @@ def _relative_plan(request, plan, calendar, relative_cues, response):
     """Resolve grounded relative intent before calendar adaptation."""
     if plan.relative_time is not None:
         try:
-            if calendar.lunar_date or calendar.exact:
+            if calendar.lunar_date or calendar.exact or calendar.month_period:
                 raise ValueError(
                     ("relative and explicit calendar conditions conflict")
                 )
@@ -853,7 +848,10 @@ def _civil_interval(request, plan, calendar, relative_cues):
         if added is not None and _period_touches(previous, added):
             start, end = covering_range(previous, added)
             return Interval(start=start, end=end)
-    if exact := calendar.detached_month or calendar.exact:
+    if calendar.month_period:
+        start, end = calendar.month_period
+        return Interval(start=start, end=end)
+    if exact := calendar.exact:
         return Interval(start=exact, end=exact)
     if start := exclusion_lower_bound(calendar):
         return _intersect_lower_bound(start, previous)
@@ -907,6 +905,10 @@ def _calendar_plan(
             reason="ambiguous_time",
         )
     if interval is not None:
+        if calendar.month_period and _effective_date_bounds(
+            plan.time if plan.time_op == "set" else None
+        ) == _effective_date_bounds(interval):
+            return plan, True
         # Apply the checked literal, including an open start for a cutoff.
         plan = TurnPlan.model_validate(
             {
@@ -1202,7 +1204,7 @@ def _resolve_plan_scope(request, plan):
     """Recover closed dataset requests after the unsafe verdict was checked."""
     if plan.reason == "unsafe":
         return plan
-    if focused := _focused_plan(request):
+    if focused := _focused_plan(request, explicit=plan.reason == "off_topic"):
         return focused
     if plan.reason in {"off_topic", "missing_topic"}:
         if recovered := _stated_lookup_plan(request.query):
@@ -1248,8 +1250,8 @@ _DETAIL_QUESTIONS = {
 }
 
 
-def _focused_plan(request):
-    if detail := _focused_detail(request):
+def _focused_plan(request, *, explicit=False):
+    if detail := _focused_detail(request, explicit=explicit):
         return TurnPlan(
             action="clarify",
             topic=None,
@@ -1506,9 +1508,13 @@ def _date_commit_question(request, state, calendar):
 
 
 def _calendar_commit_question(request, state, calendar):
-    if month := calendar.detached_month:
-        if _effective_date_bounds(state.time) != date_bounds(month)[:2]:
-            return f"請確認是否只查 {month} 這個月的資料。"
+    if calendar.month_period:
+        start, end = calendar.month_period
+        if _effective_date_bounds(state.time) != (
+            date_bounds(start)[0],
+            date_bounds(end)[1],
+        ):
+            return f"請確認是否只查 {range_text(start, end)} 的資料。"
         return None
     return _date_commit_question(request, state, calendar)
 

@@ -45,9 +45,16 @@ _DATE = re.compile(
     r"|/[0-9]{1,2}(?:/[0-9]{1,2})?)?)(?![0-9])",
     re.IGNORECASE,
 )
-_DETACHED_MONTH = re.compile(
-    rf"(?<![0-9月])(?P<month>{_NUMBER})\s*月(?:份)?"
+_MONTH_CLAUSE = re.compile(
+    rf"(?<![0-9月])(?P<first>{_NUMBER})"
+    rf"(?:\s*(?:月(?:份)?\s*起?)?\s*(?:到|至|~|〜|–|—|-)\s*"
+    rf"(?:同年\s*)?(?P<last>{_NUMBER}))?"
+    r"\s*月(?:份)?"
     r"(?!刊|報|报|台|臺|票|球|亮|光|經|经|餅|饼)"
+)
+_MONTH_DURATION_PREFIX = re.compile(
+    r"(?:工期|工程|施工|耗時|耗时|歷時|历时|持續|持续|延長|延长|"
+    r"為期|为期|總長|总长|長達|长达)\s*$"
 )
 _FISCAL_YEAR_OFFSETS = {
     "上一年度": -1,
@@ -273,7 +280,7 @@ class CalendarText:
     notices: tuple[str, ...] = ()
     exact: str | None = None
     exact_context: tuple[str, str] | None = None
-    detached_month: str | None = None
+    month_period: tuple[str, str] | None = None
     literal: bool = False
     lunar_date: bool = False
 
@@ -982,16 +989,18 @@ def ordered_range(query):
     return revised, (start, end)
 
 
-def _adjacent_date_modifier(query, match):
+def _adjacent_date_modifier(query, match, *, closed_range=False):
     prefix = query[: match.start()].rstrip(" ,;。!?、:()「」『』")
     prefix = _BEFORE_DATE_EDIT.sub("", prefix).strip()
+    if closed_range:
+        prefix = _START_PREFIX.sub("", prefix).rstrip()
     suffix = query[match.end() :].lstrip(" ,;。!?、:()「」『』")
     return (
         _DATE_PREFIX.search(prefix)
         or _DATE_SUFFIX.match(suffix)
         or _YEAR_PART.match(suffix)
         or _SHARED_YEAR_MONTH.match(suffix)
-        or _start_word(query, match)
+        or (not closed_range and _start_word(query, match))
     )
 
 
@@ -1025,28 +1034,72 @@ def _exact_date_context(query, source, matches):
     )
 
 
-def _detached_month(query, year_match, year):
-    """Read one month separated from its only written calendar year."""
-    if len(year) != 4 or not year_match["year"]:
-        return None
-    months = list(_DETACHED_MONTH.finditer(query))
-    if len(months) != 1:
-        return None
-    month = months[0]
-    if not (
-        month.start() >= year_match.end() or month.end() <= year_match.start()
-    ):
-        return None
-    if _duration(query, month) or _adjacent_date_modifier(query, month):
-        return None
-    era = _era(year_match)
-    value = f"{year}-{number(month['month']):02d}"
+def _closed_month_clause(query, match):
+    return not (
+        _MONTH_DURATION_PREFIX.search(query[: match.start()])
+        or _duration(query, match)
+        or _adjacent_date_modifier(
+            query, match, closed_range=bool(match["last"])
+        )
+    )
+
+
+def states_calendar_month(query):
+    """Recognize a written calendar month without requiring a written year."""
+    for match in _MONTH_CLAUSE.finditer(query):
+        if not _closed_month_clause(query, match):
+            continue
+        try:
+            start = number(match["first"])
+            end = number(match["last"]) if match["last"] else start
+        except ValueError:
+            continue
+        if 1 <= start <= end <= 12:
+            return True
+    return False
+
+
+def _checked_month_value(year, month, era):
+    value = f"{year}-{number(month):02d}"
     start, end, _ = date_bounds(value)
     if era in _JAPANESE_ERAS:
         first, last = _JAPANESE_ERAS[era]
         if end < first.toordinal() or start > last.toordinal():
             raise InvalidEraDate
     return value
+
+
+def _civil_month_period(query, year_match, value, context):
+    if not year_match["year"] or len(value) not in (4, 7):
+        return None
+    clauses = [
+        match
+        for match in _MONTH_CLAUSE.finditer(query)
+        if _closed_month_clause(query, match)
+    ]
+    if len(clauses) != 1:
+        return None
+    month = clauses[0]
+    if len(value) == 4:
+        if context is None:
+            return None
+    elif not _shares_written_year(month, year_match):
+        return None
+    era = _era(year_match)
+    return (
+        _checked_month_value(value[:4], month["first"], era),
+        _checked_month_value(value[:4], month["last"] or month["first"], era),
+    )
+
+
+def _shares_written_year(month, year_match):
+    return bool(
+        month["last"]
+        and (
+            year_match.start("month") == month.start("first")
+            or year_match.start("leading_month") == month.start("last")
+        )
+    )
 
 
 def _civil_calendar(query, unquoted, normalized, dates, matches, notices):
@@ -1060,15 +1113,17 @@ def _civil_calendar(query, unquoted, normalized, dates, matches, notices):
             f"「{matches[0][0]}」應涵蓋哪一段期間？請提供起訖年份。",
         )
     context = _exact_date_context(unquoted, query, matches)
-    detached = (
-        _detached_month(unquoted, matches[0], dates[0]) if context else None
+    month_period = (
+        _civil_month_period(unquoted, matches[0], dates[0], context)
+        if len(matches) == 1 and not _NONEXCLUSIVE_PERIOD.search(unquoted)
+        else None
     )
     return CalendarText(
         normalized,
         notices=tuple(notices[:4]),
-        exact=dates[0] if context is not None else None,
-        exact_context=None if detached else context,
-        detached_month=detached,
+        exact=dates[0] if context is not None and not month_period else None,
+        exact_context=None if month_period else context,
+        month_period=month_period,
         literal=len(matches) == 1 and matches[0].span() == (0, len(unquoted)),
     )
 

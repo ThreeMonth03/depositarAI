@@ -1280,6 +1280,45 @@ class ConversationHTTPTests(unittest.TestCase):
                     {"start": "2024-02-01", "end": "2024-02-29"},
                 )
 
+    def test_a_written_month_clause_sets_both_retrieval_bounds(self):
+        cases = (
+            ("2024 年河階影像，從二月至四月", "2024-02-01", "2024-04-30"),
+            ("2024 年的河階影像，只看 2 到 4 月", "2024-02-01", "2024-04-30"),
+            ("2024 年河階影像 2 月～4 月", "2024-02-01", "2024-04-30"),
+            ("2024 年河階影像，限 2 月份", "2024-02-01", "2024-02-29"),
+            ("2024 年 2 月至 4 月的河階影像", "2024-02-01", "2024-04-30"),
+            ("2024 年河階影像於三月拍攝", "2024-03-01", "2024-03-31"),
+            ("2024 年為期 6 個月的河階工程影像", "2024-01-01", "2024-12-31"),
+            ("2024 年河階整理工程三月的影像", "2024-01-01", "2024-12-31"),
+            ("2024 年河階工程持續三月的影像", "2024-01-01", "2024-12-31"),
+            ("2 月至 4 月 2024 年的河階影像", "2024-02-01", "2024-04-30"),
+        )
+        for index, (query, start, end) in enumerate(cases):
+            with self.subTest(query=query):
+                self.backend.calls.clear()
+                proposed = (
+                    (start, end) if index in (2, 4) else ("2024", "2024")
+                )
+                self.backend.plan = {
+                    **PLAN,
+                    "topic": "河階影像",
+                    "time_op": "set",
+                    "time": dict(zip(("start", "end"), proposed)),
+                }
+                reply = self.send(query=query).json()
+                self.assertEqual("ok", reply["status"], reply)
+                [retrieve] = [
+                    p for op, p, _ in self.backend.calls if op == "retrieve"
+                ]
+                self.assertEqual(
+                    {"start": start, "end": end},
+                    retrieve["conditions"]["time"],
+                )
+                if index in (2, 4):
+                    self.assertEqual(
+                        self.backend.plan["time"], reply["plan"]["time"]
+                    )
+
     def test_written_month_restores_both_bounds_and_keeps_formats(self):
         previous = {
             "topic": "潮汐觀測",
@@ -1620,6 +1659,90 @@ class ConversationHTTPTests(unittest.TestCase):
             [op for op, _, _ in self.backend.calls],
             ["scope", "conversation_plan"],
         )
+
+    def test_only_a_still_missing_search_field_triggers_clarification(self):
+        previous = SearchState(
+            topic="魚類洄游",
+            time={"start": "2022", "end": "2022"},
+            formats=format_state(["CSV"]),
+        ).model_dump()
+        for query, field in (
+            ("這些資料，還沒確定月份，請先問我", "month"),
+            ("這些資料，月份還沒決定，十十月", "month"),
+            ("找魚類洄游資料，月份還沒想好", "month"),
+            ("上面那份，先問我要哪個月", "month"),
+            ("我想下載魚類洄游資料，資料種類還沒選定", "data_type"),
+            ("找魚類洄游的資料，還沒選要哪種資料", "data_type"),
+            (
+                "找魚類洄游資料，月份未定，資料類型未定，就選 2024 年 4 月",
+                "data_type",
+            ),
+            (
+                "找魚類洄游資料，資料類型未定，月份未定，後來決定用標記紀錄",
+                "month",
+            ),
+            ("月份還沒決定，找 2024 年 4 月的魚類洄游資料", None),
+            ("找魚類洄游資料，月份未定，就選 2024 年 4 月", None),
+            ("找魚類洄游資料，資料類型還沒決定，後來決定要標記紀錄", None),
+            ("魚類洄游的資料種類未定，改找魚類洄游追蹤資料", None),
+            ("找收錄〈資料類型還沒決定〉的圖書目錄資料", None),
+        ):
+            with self.subTest(query=query):
+                self.backend.calls.clear()
+                self.backend.plan = {**PLAN, "action": "refine", "topic": None}
+                reply = self.send(query=query, state=previous).json()
+                retrievals = [
+                    p for op, p, _ in self.backend.calls if op == "retrieve"
+                ]
+                if field:
+                    self.assertEqual(
+                        "clarification_required", reply["status"], reply
+                    )
+                    self.assertIn(
+                        "哪個月份" if field == "month" else "哪一類資料",
+                        reply["message"],
+                    )
+                    self.assertEqual(previous, reply["state"])
+                    self.assertEqual([], retrievals)
+                else:
+                    self.assertEqual("ok", reply["status"], reply)
+                    self.assertEqual(1, len(retrievals))
+
+    def test_off_topic_override_requires_a_dataset_search(self):
+        previous = {"topic": "海岸鹽度"}
+        for query, in_scope in (
+            ("幫我寫程式，資料類型還沒決定，先問我", False),
+            ("我還沒決定資料類型，可以聊個天嗎", False),
+            ("查一下最新新聞，月份未定", False),
+            ("算一下 17 加 26，哪個月還沒決定", False),
+            ("用這些資料做簡報，資料類型未定", False),
+            ("幫我解釋海岸鹽度，資料類型未定", False),
+            ("這些資料的月份未定，先問我", True),
+            ("上面那份，資料類型還沒確定", True),
+            ("想下載海岸鹽度資料，還沒決定月份", True),
+            ("找海岸鹽度資料集，資料種類還沒選好", True),
+        ):
+            with self.subTest(query=query):
+                self.backend.calls.clear()
+                self.backend.scope = {"decision": "out_of_scope"}
+                self.backend.plan = dict(
+                    PLAN, action="reject", topic=None, reason="off_topic"
+                )
+                reply = self.send(query=query, state=previous).json()
+                self.assertEqual(
+                    "clarification_required" if in_scope else "rejected",
+                    reply["status"],
+                    reply,
+                )
+                self.assertEqual(
+                    SearchState(**previous).model_dump(), reply["state"]
+                )
+                self.assertIsNone(reply["search"])
+                if not in_scope:
+                    self.assertEqual("off_topic", reply["reason"])
+                    self.assertEqual(
+                        ["scope"], [op for op, _, _ in self.backend.calls]
+                    )
 
     def test_structured_questions_leave_committed_state_untouched(self):
         generate = self.use_model_output(action="clarify", topic=None)
@@ -3172,6 +3295,54 @@ class ConversationHTTPTests(unittest.TestCase):
                     retrieve["conditions"]["formats"], previous["formats"]
                 )
 
+    def test_count_and_field_extremes_use_the_committed_dataset(self):
+        previous = SearchState(
+            topic="水文站溫度與水深觀測", formats=format_state(["CSV"])
+        ).model_dump()
+        self.backend.scope = {"decision": "out_of_scope"}
+        self.backend.plan = dict(
+            PLAN, action="reject", topic=None, reason="off_topic"
+        )
+        for query, search in (
+            ("幾筆？", True),
+            ("這些資料一共有多少筆？", True),
+            ("總共有幾個？", True),
+            ("How many?", True),
+            ("How many rows are in that dataset?", True),
+            ("最高溫是哪天？", True),
+            ("哪個測站的水溫最高？", True),
+            ("Which station had the highest?", True),
+            ("Which site recorded the lowest water temperature?", True),
+            ("幾筆？請用 Python 計算", False),
+            ("總共有幾個議員？", False),
+            ("How many planets are there?", False),
+            ("Which country had the highest population?", False),
+            ("哪個月的股票獲利最高？", False),
+        ):
+            with self.subTest(query=query):
+                self.backend.calls.clear()
+                reply = self.send(query=query, state=previous).json()
+                self.assertEqual(previous, reply["state"])
+                retrievals = [
+                    p for op, p, _ in self.backend.calls if op == "retrieve"
+                ]
+                if search:
+                    self.assertEqual("ok", reply["status"], reply)
+                    self.assertIn(
+                        MESSAGES["value_not_answered"], reply["notices"]
+                    )
+                    [retrieve] = retrievals
+                    self.assertEqual(previous["topic"], retrieve["query"])
+                    self.assertEqual(
+                        previous["formats"], retrieve["conditions"]["formats"]
+                    )
+                else:
+                    self.assertEqual(
+                        ("rejected", "off_topic"),
+                        (reply["status"], reply["reason"]),
+                    )
+                    self.assertEqual([], retrievals)
+
     def test_calculation_fallback_requires_a_closed_dataset_followup(self):
         for query, state, verdict, reason in (
             ("有幾筆？", {}, "search", "off_topic"),
@@ -3247,6 +3418,84 @@ class ConversationHTTPTests(unittest.TestCase):
         self.assertEqual(
             "找各縣市平均降雨量資料", self.backend.calls[0][1]["query"]
         )
+
+    def test_ordinary_search_and_off_topic_outcomes_match_main(self):
+        topics = (
+            "道路車流",
+            "鹽田地圖",
+            "珊瑚生態",
+            "圖書借閱",
+            "稻作分布",
+            "海岸地形",
+            "河道流量",
+            "山區步道",
+            "公園樹種",
+            "市場物價",
+        )
+        searches = (
+            "找{topic}資料",
+            "請查詢{topic}資料集",
+            "要找{topic}的資料",
+            "搜尋關於{topic}的紀錄",
+            "可以查到{topic}資料嗎",
+            "請列出{topic}的公開資料",
+            "我想下載{topic}資料",
+            "有沒有{topic}的歷史資料集",
+            "想看看有哪些{topic}的統計資料",
+            "查詢{topic}資料，不用限制年份",
+            "想找{topic}相關資料，謝謝",
+        )
+        unrelated = (
+            "把{topic}寫成一首詩",
+            "今天可以聊聊{topic}嗎",
+            "用{topic}當變數寫一個計數程式",
+            "講個有關{topic}的笑話",
+            "求解這題算術：{topic}加上三",
+            "請評論今天{topic}的新聞",
+            "把{topic}翻成日語",
+            "為我的{topic}簡報畫插圖，月份未定",
+            "寫一份{topic}企劃，資料類型還沒決定",
+            "解釋{topic}這個詞，哪個月還沒決定",
+            "寫封信討論{topic}，請先問我",
+        )
+        for topic in topics:
+            for pattern, search in [
+                *((p, True) for p in searches),
+                *((p, False) for p in unrelated),
+            ]:
+                query = pattern.format(topic=topic)
+                with self.subTest(query=query):
+                    self.assert_main_outcome(query, topic, search)
+
+    def assert_main_outcome(self, query, topic, search):
+        self.backend.calls.clear()
+        self.backend.scope = {
+            "decision": "search" if search else "out_of_scope"
+        }
+        self.backend.plan = dict(PLAN, topic=topic)
+        state = SearchState(topic=topic).model_dump()
+        response = self.send(query=query, state=state)
+        self.assertEqual(200, response.status_code)
+        reply = response.json()
+        self.assertEqual(state, reply["state"])
+        self.assertEqual([], reply["notices"])
+        retrievals = [p for op, p, _ in self.backend.calls if op == "retrieve"]
+        if search:
+            self.assertEqual(
+                ("ok", "none"), (reply["status"], reply["reason"])
+            )
+            self.assertEqual(
+                TurnPlan(**self.backend.plan).model_dump(), reply["plan"]
+            )
+            [retrieve] = retrievals
+            self.assertEqual(normalize_query(topic), retrieve["query"])
+            self.assertEqual({}, retrieve["conditions"])
+        else:
+            self.assertEqual(
+                ("rejected", "off_topic"), (reply["status"], reply["reason"])
+            )
+            self.assertIsNone(reply["plan"])
+            self.assertEqual([], retrievals)
 
     def test_overview_question_wording_does_not_change_search(self):
         topic = "北溪 河深"
