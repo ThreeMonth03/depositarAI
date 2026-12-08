@@ -3,6 +3,7 @@
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 import hmac
+from itertools import count
 import secrets
 import time
 
@@ -17,6 +18,11 @@ from search.api.retrieval.schemas import RetrievalText
 from search.api.shared.admission import SESSION_TTL_SECONDS, ScoreSession
 from search.api.shared.schemas import StrictModel
 from search.web.session_limits import MAX_TURN_ATTEMPTS, SESSION_CAPACITY
+
+
+ROLLBACK_FORMATS = frozenset(
+    {"CSV", "PDF", "XLSX", "ZIP", "JSON", "GEOJSON", "SHP", "JPEG"}
+)
 
 
 class SessionError(Exception):
@@ -213,9 +219,13 @@ class Sessions:
         }
 
     def condition_choice_ids(self, session):
+        legacy_indexes = count()
+        prefix = f"{session.client}:{session.version}"
         return {
             self._digest(
-                f"condition-choice:{session.client}:{session.version}:{index}"
+                f"condition-choice:{prefix}:{next(legacy_indexes)}"
+                if choice.format in ROLLBACK_FORMATS
+                else f"condition-choice-extra:{prefix}:{index}"
             ): choice
             for index, choice in enumerate(session.condition_choices)
         }

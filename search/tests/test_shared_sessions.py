@@ -37,8 +37,12 @@ from search.web.app import create_app
 from search.web.redis_sessions import (
     KEY_PREFIX,
     RedisSessions,
+    _READ_TURN,
+    _UPDATE,
     _decode,
     _encode,
+    _encode_metadata,
+    _restore_metadata,
 )
 from search.web.session_limits import (
     MAX_SESSION_STATE_BYTES,
@@ -65,7 +69,7 @@ class SessionSchemaTests(unittest.TestCase):
             self.assertEqual(session.state, _decode(encoded).state)
             self.assertEqual(pending_choice, _decode(encoded).pending_choice)
 
-    def test_new_conditions_and_tiff_write_the_new_schema(self):
+    def test_new_conditions_and_tiff_keep_the_legacy_record_readable(self):
         choice = ClarificationOptions(options=["河川", "海岸"])
         for fields in (
             {"language": {"include": ["英文"]}},
@@ -78,15 +82,14 @@ class SessionSchemaTests(unittest.TestCase):
                 )
                 encoded = _encode(session)
                 record = json.loads(encoded)
-                self.assertEqual(4, record["schema_version"])
-                self.assertEqual(state, _decode(encoded).state)
-                self.assertEqual(choice, _decode(encoded).pending_choice)
-                record["schema_version"] = 3
-                with self.assertRaises(SessionError) as expired:
-                    _decode(json.dumps(record).encode())
+                self.assertEqual(3, record["schema_version"])
                 self.assertEqual(
-                    (410, "session_expired"),
-                    (expired.exception.status, expired.exception.code),
+                    SearchState(topic="氣候"), _decode(encoded).state
+                )
+                self.assertEqual(choice, _decode(encoded).pending_choice)
+                record.update(schema_version=4, state=state.model_dump())
+                self.assertEqual(
+                    state, _decode(json.dumps(record).encode()).state
                 )
 
 
@@ -145,6 +148,53 @@ class ChoiceRecordTests(unittest.TestCase):
         self.assertEqual(
             (410, "session_expired"),
             (caught.exception.status, caught.exception.code),
+        )
+
+
+class Contract14Store(RedisSessions):
+    """Exercise the older BFF's Redis keys and strict record format."""
+
+    @staticmethod
+    def check_state(raw):
+        state = json.loads(raw)["state"]
+        if state.keys() & {"publisher", "data_type", "language"}:
+            raise SessionError(410, "session_expired")
+        if "TIFF" in json.dumps(state.get("formats")):
+            raise SessionError(410, "session_expired")
+
+    def _owned(self, raw, owner):
+        if raw is not None:
+            if json.loads(raw)["schema_version"] not in (2, 3):
+                raise SessionError(410, "session_expired")
+            self.check_state(raw)
+        return super()._owned(raw, owner)
+
+    async def read(self, token, owner):
+        return (await self._load(self._key(token), owner))[1]
+
+    async def _load_turn(self, key, owner):
+        raw, claim, metadata, attempts, *_ = await self._script(
+            _READ_TURN,
+            [key, key + ":turn", key + ":metadata", key + ":attempts"],
+        )
+        session = self._owned(raw, owner)
+        if metadata and any(
+            choice["format"] == "TIFF"
+            for choice in json.loads(metadata)["condition_choices"]
+        ):
+            raise SessionError(410, "session_expired")
+        _restore_metadata(session, metadata)
+        return raw, session, claim, attempts
+
+    async def _update(self, key, raw, value, claim=""):
+        record = _encode(replace(value, condition_choices=[]))
+        return await self._script(
+            _UPDATE,
+            [key, key + ":turn", key + ":metadata", key + ":attempts"],
+            raw,
+            record,
+            claim,
+            _encode_metadata(value),
         )
 
 
@@ -551,6 +601,72 @@ class SharedSessionsTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(upstream.calls[-1]["pending"], "附近")
         self.assertEqual(upstream.calls[-1]["state"], state)
         self.assertEqual(upstream.clients[-1], self.upstream_a.clients[-1])
+
+    async def test_contract_14_can_continue_a_session_with_new_conditions(
+        self,
+    ):
+        token = await self.start(self.a)
+        expected = SearchState(
+            topic="河川水質",
+            time={"start": "2020", "end": "2025"},
+            formats={"mode": "all", "include": ["CSV", "TIFF"]},
+            publisher={"include": ["觀測研究室"]},
+            data_type={"exclude": ["影像"]},
+            language={"include": ["英文"]},
+        )
+        choice = ConditionChoice(
+            time={"start": "2024", "end": "2024"}, format="TIFF"
+        )
+        csv_choice = choice.model_copy(update={"format": "CSV"})
+        turn = self.upstream_a.turn
+
+        async def first_turn(*args, **kwargs):
+            reply = await turn(*args, **kwargs)
+            return reply.model_copy(
+                update={
+                    "state": expected,
+                    "condition_choices": [choice, csv_choice],
+                }
+            )
+
+        with mock.patch.object(self.upstream_a, "turn", first_turn):
+            reply = await self.turn(self.a, token, 0)
+        self.assertEqual(200, reply.status_code, reply.text)
+        original = await self.store_b.read(token, None)
+        self.assertEqual(expected, original.state)
+        self.store_class = Contract14Store
+        legacy, upstream, legacy_store = self.website("contract-14")
+        reply = await legacy.get("/api/session", headers=self.bearer(token))
+        self.assertEqual(200, reply.status_code, reply.text)
+        await self.assert_rollback_choice(
+            token, original, legacy_store, csv_choice
+        )
+        reply = await self.turn(legacy, token, 1, "再找一些")
+        self.assertEqual(200, reply.status_code, reply.text)
+        old_state = upstream.calls[-1]["state"]
+        self.assertEqual(expected.time.model_dump(), old_state["time"])
+        self.assertEqual(["CSV"], old_state["formats"]["include"])
+        self.assertFalse(
+            old_state.keys() & {"publisher", "data_type", "language"}
+        )
+
+        with mock.patch("search.web.redis_sessions.mark_event") as trace:
+            resumed = await self.store_b.read(token, None)
+        trace.assert_called_with("rollback_conditions_omitted")
+        self.assertEqual(2, resumed.version)
+        self.assertEqual(expected, resumed.state)
+        self.assertEqual([], resumed.condition_choices)
+
+    async def assert_rollback_choice(self, token, original, legacy, choice):
+        self.assertEqual(
+            ["TIFF", "CSV"], [c.format for c in original.condition_choices]
+        )
+        _, projected, _, _ = await legacy._load_turn(legacy._key(token), None)
+        ids = self.store_b.condition_choice_ids(original)
+        self.assertEqual(
+            {key: choice for key, value in ids.items() if value == choice},
+            legacy.condition_choice_ids(projected),
+        )
 
     async def test_condition_choices_survive_reconciliation_and_bff_switch(
         self,

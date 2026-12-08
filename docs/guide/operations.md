@@ -646,10 +646,13 @@ origin 的封存、執行中的容器及網路須相符。已支援辦公室 mTL
 4. 回退時依同一停機順序恢復舊版 API、BFF 和 v6 slot；確認舊路由成功後再將 refresh
    指回舊 checkout。原 slot 及其版本材料保留至回退期結束。
 
-新 BFF 可接續 Redis session schema 2 與待選澄清使用的 schema 3。只有提交的查詢含
-發布者、資料類型、語言或 TIFF 條件時，才使用 schema 4。回退到契約 14 時，schema 2
-與 3 可繼續，schema 4 會回 HTTP 410 `session_expired`，使用者可重新開始搜尋。
-兩個版本都能以原 token 清除 session。需要新版本工具列時，可重新整理以載入對應前端。
+Redis 的主要 session 紀錄沿用 schema 2，待選澄清使用 schema 3。新版將發布者、資料類型、
+語言和 TIFF 條件另存，與提交的輪次及 session 同時到期。回退到契約 14 後，原 token
+可以繼續追問，沿用主題、時間和舊版支援的格式。重新整理頁面可載入契約 14 的工具列。
+
+恢復契約 15 後，同一主題可接回另存的條件。若回退期間改了格式條件，沿用當時提交的
+格式。新版第一次讀到回退期間已推進的輪次時，會在該請求的追蹤記錄
+`rollback_conditions_omitted`，只記事件類型。兩個版本都能以原 token 清除 session。
 
 <a id="release-downtime-upgrade"></a>
 

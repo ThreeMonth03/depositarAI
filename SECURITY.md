@@ -77,6 +77,7 @@ failures in memory. A slow or unavailable log stream can leave gaps.
 | `busy` | The request received a capacity rejection (HTTP 429). |
 | `degraded` | A turn returned plain search through the degraded path. |
 | `redis_health` | The BFF probed the Redis session store or reported it unavailable. |
+| `rollback_conditions_omitted` | The restored BFF observed a turn committed while extended search conditions were unavailable. |
 | `cancel` | The request task was cancelled or the client disconnected before completion. |
 | `request` | The application finished handling the request. |
 | `upstream_503` | The BFF received a private API 503 without an application correlation header. |
