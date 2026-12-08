@@ -298,6 +298,13 @@ gateway 另外記錄 Compose 啟動、路由驗證、reload、狀態核對與 lo
 巢狀階段會同時計入外層。請在重啟演練時保留命令的 JSON 輸出及獨立的首頁探測時間，
 用來對照命令完成與首頁恢復的時間。封存的產品狀態與操作紀錄維持原 schema。
 
+`query_authority` 包含 `query_projection`、`query_permissions` 和
+`query_sealed_authority`。`query_response_decode` 累計 OpenSearch HTTPS
+回應的 JSON 解碼、深度和數值界限檢查。大型 catalog 使用 CPU worker 進行分段掃描，
+各 worker 的解碼時間相加。比較操作的實際時間時，請看外層的 `query_projection`
+或 `query_authority`。每次完整複驗仍重新讀取索引並比對內容摘要，即使檔案大小
+與修改時間相同也會驗證實際讀到的內容。
+
 release 暖機同時驗證使用不同 GPU 配額的 scope 與 planner，兩者各自保留既有的
 時間上限、模型 digest 與完整 GPU residency 檢查。兩者通過後才檢查 API 就緒，
 接著執行固定的兩輪搜尋與 reset。

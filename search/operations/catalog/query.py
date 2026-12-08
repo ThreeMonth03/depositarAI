@@ -23,6 +23,7 @@ from search.operations.catalog import (
     connection,
     execution,
     projection,
+    query_scan,
     reuse,
     vectors,
 )
@@ -558,7 +559,7 @@ def _authority_identity(context, identity, runtime, projected, indexed):
 
 
 @phase_timer.timed("query_projection")
-def _vectors_and_projection(client, bundle, index):
+def _vectors_and_projection(client, bundle, index, read_inventory=None):
     """Return the verify_vectors and verify_projection reports from one scan.
 
     A projected scan checks every field the vector scan checks, so reading
@@ -566,15 +567,7 @@ def _vectors_and_projection(client, bundle, index):
     file is a catalog recipe input compared byte for byte, and any edit there
     makes every staged catalog incompatible with the new revision.
     """
-    projection._bundle(bundle)
-    projection.require_index(index)
-    max_url_length = max(len(row["url"]) for row in bundle.documents)
-    mapping = {"projected": True, "max_url_length": max_url_length}
-    projection._mapping(client, index, **mapping)
-    _rows, chunks, digest = projection._inventory(
-        client, bundle, index, projected=True
-    )
-    projection._mapping(client, index, **mapping)
+    chunks, digest = _scan_projection(client, bundle, index, read_inventory)
     entries = bundle.expected_inventory_entries
     state = VectorProgressSnapshot(
         InventorySnapshot(entries), done_entries=entries, pending_entries=()
@@ -587,6 +580,22 @@ def _vectors_and_projection(client, bundle, index):
         "after_state_sha256": state.sha256,
     }
     return vectors, projection._report(bundle, index, chunks, digest, 0)
+
+
+def _scan_projection(client, bundle, index, read_inventory):
+    projection._bundle(bundle)
+    projection.require_index(index)
+    max_url_length = max(len(row["url"]) for row in bundle.documents)
+    mapping = {"projected": True, "max_url_length": max_url_length}
+    projection._mapping(client, index, **mapping)
+    if read_inventory is None:
+        _rows, chunks, digest = projection._inventory(
+            client, bundle, index, projected=True
+        )
+    else:
+        chunks, digest = read_inventory()
+    projection._mapping(client, index, **mapping)
+    return chunks, digest
 
 
 def _check_authority_deadline(deadline):
@@ -608,8 +617,11 @@ def _verify_access(client, bundle, index, root):
 
 
 @phase_timer.timed("query_projection")
-def _verify_projection(client, bundle, index):
-    return projection.verify_projection(client, bundle, index)
+def _verify_projection(client, bundle, index, read_inventory):
+    if read_inventory is None:
+        return projection.verify_projection(client, bundle, index)
+    chunks, digest = _scan_projection(client, bundle, index, read_inventory)
+    return projection._report(bundle, index, chunks, digest, 0)
 
 
 def verify_live_access(
@@ -700,9 +712,13 @@ def verify_preflight(
     return authority
 
 
-def _verify_projection_evidence(context, authority, client):
+def _verify_projection_evidence(
+    context, authority, client, read_inventory=None
+):
     index = authority["catalog_identity"]["physical_index"]
-    scan, projected = _vectors_and_projection(client, context["bundle"], index)
+    scan, projected = _vectors_and_projection(
+        client, context["bundle"], index, read_inventory
+    )
     ready = _read(context["root"] / "query-access", "ready.json")
     if type(ready) is not dict:
         raise RuntimeError("catalog_query_receipt_changed")
@@ -754,9 +770,19 @@ def verify_authority(
         context, authority["runtime"], observe_runtime(context)
     )
     client = _authority_client(context, peers, opensearch_factory, deadline)
+    index = authority["catalog_identity"]["physical_index"]
+    with query_scan.inventory(client, context["bundle"], index) as reader:
+        _verify_live_evidence(context, authority, client, reader)
+    _recheck_authority(context, authority, peers, observe_runtime, deadline)
+    return authority
+
+
+def _verify_live_evidence(context, authority, client, read_inventory):
     root = context["root"] / "query-access"
     catalog = authority["catalog_identity"]
-    index, projected = _verify_projection_evidence(context, authority, client)
+    index, projected = _verify_projection_evidence(
+        context, authority, client, read_inventory
+    )
     indexed = _verify_access(client, context["bundle"], index, root)
     if (
         execution.digest_record(projected) != catalog["projection_sha256"]
@@ -768,7 +794,9 @@ def verify_authority(
         raise RuntimeError("catalog_query_secret_changed")
     if (
         execution.digest_record(
-            _verify_projection(client, context["bundle"], index)
+            _verify_projection(
+                client, context["bundle"], index, read_inventory
+            )
         )
         != catalog["projection_sha256"]
         or execution.digest_record(
@@ -777,8 +805,6 @@ def verify_authority(
         != catalog["access_sha256"]
     ):
         raise RuntimeError("catalog_query_permissions_or_projection_changed")
-    _recheck_authority(context, authority, peers, observe_runtime, deadline)
-    return authority
 
 
 def provision(

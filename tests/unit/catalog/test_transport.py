@@ -535,12 +535,21 @@ class OperatorTransportTests(unittest.TestCase):
         self.assertEqual(1, self.response.close_count)
 
     def test_exponent_overflow_cannot_enter_a_successful_response(self):
-        self.response = Response(b'{"value":1e999}')
-        with self.assertRaisesRegex(
-            transport.TransportError, "catalog_transport_request_failed$"
+        for raw in (
+            b'{"value":1e999}',
+            b'{"vectors":[' + b"0.25," * 767 + b"1e999]}",
         ):
-            self.request()
-        self.connection.finish.assert_called_once()
+            self.response = Response(raw)
+            with (
+                self.subTest(size=len(raw)),
+                self.assertRaisesRegex(
+                    transport.TransportError,
+                    "catalog_transport_request_failed$",
+                ),
+            ):
+                self.request()
+            self.assertEqual(1, self.response.close_count)
+        self.assertEqual(2, self.connection.finish.call_count)
 
     def test_response_parser_overflow_is_sanitized_and_closed(self):
         with (

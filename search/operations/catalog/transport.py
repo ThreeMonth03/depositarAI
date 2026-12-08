@@ -235,6 +235,7 @@ class OpenSearchClient:
         context.check_hostname = True
         context.verify_mode = ssl.CERT_REQUIRED
         self._context = context
+        self._ca_pem = ca_pem
         self._admin_password = admin_password
         self._clock = clock
         self._started = clock()
@@ -245,6 +246,13 @@ class OpenSearchClient:
         if deadline is not None:
             self._deadline = min(self._deadline, deadline)
             self._remaining()
+
+    def projection_worker_settings(self):
+        """Pass on the pinned endpoint, TLS material and absolute deadline."""
+        if self._clock is not time.monotonic:
+            return None
+        self._remaining()
+        return self._peer, self._ca_pem, self._admin_password, self._deadline
 
     def _remaining(self):
         tick = self._clock()

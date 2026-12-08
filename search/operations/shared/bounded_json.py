@@ -33,6 +33,7 @@ _NUMBER_MASK = bytes(
 _LONG_NUMBER = b"0" * (MAX_NUMBER_BYTES + 1)
 _NOT_BRACKET = bytes(value for value in range(256) if value not in b"[]{}")
 _STEP = {91: 1, 123: 1, 93: -1, 125: -1}
+_MIN_FLOAT_ARRAY = 64
 
 
 def predecode(raw):
@@ -64,8 +65,18 @@ def decoded_depth(value):
 
 
 def _children_depth(items, depth):
-    # Use direct iteration over each array. Most hits contain thousands of
-    # vector coordinates, and only containers need a depth check.
+    # Dense vectors contain only float leaves. Check every coordinate with
+    # built-in iteration and use the recursive walk for mixed arrays, which
+    # can contain nested objects or arrays at any position.
+    if (
+        type(items) is list
+        and len(items) >= _MIN_FLOAT_ARRAY
+        and set(map(type, items)) == {float}
+    ):
+        if not all(map(math.isfinite, items)):
+            raise BoundsError("operator_json_bounds_invalid")
+        return depth
+
     observed = depth
     for item in items:
         kind = type(item)
