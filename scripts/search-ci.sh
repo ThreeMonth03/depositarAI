@@ -3,8 +3,8 @@ set -euo pipefail
 
 phase=all
 if [[ $# != 0 ]]; then
-  if [[ $# != 2 || "$1" != --phase || ! "$2" =~ ^(all|host|api)$ ]]; then
-    echo 'Usage: search-ci.sh [--phase {all|host|api}]' >&2
+  if [[ $# != 2 || "$1" != --phase || ! "$2" =~ ^(all|host|host-core|host-contracts|api)$ ]]; then
+    echo 'Usage: search-ci.sh [--phase {all|host|host-core|host-contracts|api}]' >&2
     exit 64
   fi
   phase="$2"
@@ -17,6 +17,30 @@ command -v python3 >/dev/null 2>&1 || {
   echo "Error: python3 is required" >&2
   exit 1
 }
+configure_unittest_timing() {
+  unittest_timing=()
+  if python3 -c '
+import sys
+supported = sys.version_info >= (3, 12)
+print("CI_TIMING interpreter=host python=%s durations=%s shared_fixtures=unknown residual=unknown" % (
+    ".".join(map(str, sys.version_info[:3])), "25" if supported else "unavailable"))
+raise SystemExit(0 if supported else 1)
+'; then
+    unittest_timing=(--durations 25)
+  fi
+}
+
+ci_contract_modules=(tests.test_search_ci_scope)
+candidate_contract_modules=(tests.unit.deployment.candidate.test_policy)
+if [[ "$phase" == host-contracts ]]; then
+  configure_unittest_timing
+  phase_started=$SECONDS
+  python3 -S -B -m unittest -v "${unittest_timing[@]}" \
+    "${ci_contract_modules[@]}" "${candidate_contract_modules[@]}"
+  printf 'CI_PHASE phase=host-contracts seconds=%s exit=0\n' "$((SECONDS - phase_started))"
+  exit
+fi
+
 command -v docker >/dev/null 2>&1 || {
   echo "Error: Docker with Compose v2 is required" >&2
   exit 1
@@ -37,16 +61,7 @@ if [[ "$phase" == api ]]; then
   exit
 fi
 
-unittest_timing=()
-if python3 -c '
-import sys
-supported = sys.version_info >= (3, 12)
-print("CI_TIMING interpreter=host python=%s durations=%s shared_fixtures=unknown residual=unknown" % (
-    ".".join(map(str, sys.version_info[:3])), "25" if supported else "unavailable"))
-raise SystemExit(0 if supported else 1)
-'; then
-  unittest_timing=(--durations 25)
-fi
+configure_unittest_timing
 
 shell_files=(
   scripts/search-ci.sh
@@ -75,6 +90,10 @@ docker run --rm --pull never --network none \
   "$shellcheck_image" \
   -x "${shell_files[@]}"
 
+if [[ "$phase" == host-core ]]; then
+  ci_contract_modules=()
+  candidate_contract_modules=()
+fi
 phase_started=$SECONDS
 python3 -m unittest -v "${unittest_timing[@]}" \
   search.tests.test_catalog_bundle \
@@ -97,7 +116,7 @@ python3 -m unittest -v "${unittest_timing[@]}" \
   tests.test_prepare_search_models \
   tests.test_measure_search_capacity \
   tests.test_catalog_bootstrap \
-  tests.test_search_ci_scope \
+  "${ci_contract_modules[@]}" \
   tests.unit.deployment.test_ci_compose_install \
   tests.unit.deployment.test_ci_registry \
   tests.unit.deployment.test_ci_workflows \
@@ -211,7 +230,7 @@ python3 -m unittest -v "${unittest_timing[@]}" \
   tests.unit.deployment.test_credentials \
   tests.unit.deployment.test_inference \
   tests.unit.deployment.test_resident_models \
-  tests.unit.deployment.candidate.test_policy \
+  "${candidate_contract_modules[@]}" \
   tests.unit.deployment.candidate.test_probe \
   tests.unit.deployment.candidate.test_catalog \
   tests.unit.deployment.candidate.test_controller \

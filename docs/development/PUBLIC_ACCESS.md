@@ -580,8 +580,10 @@ HTTP 逾時、取消、本地 slot 釋放或停止入口，都不證明遠端 GP
 設定、各路由的邊界程式與身分銜接程式及真實加密 cookie；Anubis 的判定與 APISIX 本體由
 替身代替。
 
-網站 CI 的 `oss-policy` 另外以固定 digest 的 Anubis、正式渲染的 Nginx／APISIX 設定及
-Redis 執行 `tests.integration.public_entry.test_anubis_identity`。測試解真實挑戰，檢查通行
+網站 CI 的 `oss-policy-anubis` 與 `oss-policy-native` 使用固定 digest 的 Anubis、
+正式渲染的 Nginx／APISIX 設定及 Redis，分別執行
+`tests.integration.public_entry.test_anubis_identity` 的其餘類別與
+`NativePublicGatewayTests`。測試解真實挑戰，檢查通行
 cookie 的名稱、屬性與 24 小時期限，以及狀態查詢、建立 session 和搜尋收到的訪客身分。
 重送竄改、逾期或從另一來源位址送來的通行證，必須回 `403 challenge_required`，且不能發出訪客 cookie。
 逾期案例只縮短測試容器的通行期限，直接重送原先有效的通行證。

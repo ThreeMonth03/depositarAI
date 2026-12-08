@@ -726,7 +726,10 @@ class SpecialistChangedScopeTests(unittest.TestCase):
             )
         }
         website_jobs = {
+            "private-website-oss-policy-common",
             "private-website-oss-policy",
+            "private-website-oss-policy-native",
+            "private-website-oss-policy-runtime",
             "private-website-oss-gateway",
             "private-website-oss-gateway-b",
             "private-website-browser",
@@ -736,6 +739,7 @@ class SpecialistChangedScopeTests(unittest.TestCase):
                 "lint",
                 "core-source",
                 "core-host",
+                "core-host-contracts",
                 "core-api",
                 "validate",
                 *self.scope.JOBS,
@@ -744,7 +748,9 @@ class SpecialistChangedScopeTests(unittest.TestCase):
             set(jobs),
         )
         self.assertIn(
-            "needs: [lint, core-source, core-host, core-api]", jobs["validate"]
+            "needs: [lint, core-source, core-host, "
+            "core-host-contracts, core-api]",
+            jobs["validate"],
         )
         self.assertIn("if: always()", jobs["validate"])
         self.assertIn(
@@ -753,8 +759,12 @@ class SpecialistChangedScopeTests(unittest.TestCase):
         self.assertIn('test "$LINT_RESULT" = success', jobs["validate"])
         self.assertIn("needs: [lint]", jobs["core-source"])
         self.assertIn("scripts/ci/source-package.sh", jobs["core-source"])
-        for phase in ("host", "api"):
-            job = jobs["core-" + phase]
+        for name, phase in (
+            ("core-host", "host-core"),
+            ("core-host-contracts", "host-contracts"),
+            ("core-api", "api"),
+        ):
+            job = jobs[name]
             self.assertIn("needs: [core-source]", job)
             self.assertIn(
                 "run: bash scripts/search-ci.sh --phase " + phase, job
@@ -762,7 +772,16 @@ class SpecialistChangedScopeTests(unittest.TestCase):
         for name in sorted(website_jobs):
             gate = "private-website"
             self.assertIn("runs-on: ubuntu-24.04", jobs[name])
-            self.assertNotIn("needs:", jobs[name])
+            if name in {
+                "private-website-oss-policy",
+                "private-website-oss-policy-native",
+                "private-website-oss-policy-runtime",
+            }:
+                self.assertIn(
+                    "needs: [private-website-oss-policy-common]", jobs[name]
+                )
+            else:
+                self.assertNotIn("needs:", jobs[name])
             depth = 0 if name == "private-website-browser" else 2
             self.assertIn(f"fetch-depth: {depth}", jobs[name])
             self.assertIn(f"scripts/ci/changed-scope.py {gate}", jobs[name])
@@ -773,11 +792,22 @@ class SpecialistChangedScopeTests(unittest.TestCase):
             self.assertIn("CI_HEAD_SHA: ${{ github.sha }}", jobs[name])
             self.assertIn("if: steps.scope.outputs.run != 'false'", jobs[name])
             self.assertIn("Report unaffected gate", jobs[name])
-        for suite in ("oss-policy", "oss-gateway", "oss-gateway-b", "browser"):
+        for suite in (
+            "oss-policy-common",
+            "oss-policy",
+            "oss-policy-native",
+            "oss-policy-runtime",
+            "oss-gateway",
+            "oss-gateway-b",
+            "browser",
+        ):
             job = jobs["private-website-" + suite]
             self.assertIn(
                 "run: bash scripts/test-search-web.sh --suite "
-                + {"oss-gateway": "oss-gateway-a"}.get(suite, suite),
+                + {
+                    "oss-policy": "oss-policy-anubis",
+                    "oss-gateway": "oss-gateway-a",
+                }.get(suite, suite),
                 job,
             )
             self.assertIn("id: website", job)
@@ -789,11 +819,9 @@ class SpecialistChangedScopeTests(unittest.TestCase):
             ):
                 self.assertIn(field + ": ${{ " + value + " }}", job)
         aggregate = jobs["private-website"]
-        self.assertIn(
-            "needs: [private-website-oss-policy, "
-            "private-website-oss-gateway, private-website-oss-gateway-b, "
-            "private-website-browser]",
-            aggregate,
+        needs = aggregate.split("needs:\n", 1)[1].split("    if:", 1)[0]
+        self.assertCountEqual(
+            website_jobs, re.findall(r"(?m)^      - (.+)$", needs)
         )
         self.assertIn("if: always()", aggregate)
         self.assertNotIn("run: bash scripts/test-search-web.sh", aggregate)
@@ -809,7 +837,7 @@ class SpecialistChangedScopeTests(unittest.TestCase):
             )
         )
         for name in (
-            "private-website-oss-policy",
+            "private-website-oss-policy-common",
             "private-website-oss-gateway",
             "private-website-oss-gateway-b",
             "private-website-browser",
@@ -848,7 +876,7 @@ class WebsiteNpmCacheInvocationTests(unittest.TestCase):
     def run_npm_install(self, cache_path=None):
         source = (ROOT / "scripts/test-search-web.sh").read_text()
         start = source.index("npm_cache_dir=")
-        end = source.index("\ndocker run --rm --network none", start)
+        end = source.index("\n  docker run --rm --network none", start)
         program = (
             'set -euo pipefail\nproject_dir="$1"\nnode_image=fixture-node\n'
             + source[start:end]
@@ -1238,6 +1266,87 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
                 or ".test_storage_failures." in name
             },
             set(selected["oss-gateway-a"]),
+        )
+
+    def test_oss_policy_shards_partition_runtime_ids_and_common_checks(self):
+        expected_sizes = {"anubis": 13, "native": 10, "runtime": 20}
+        full, full_calls, _ = self.run_website_gate("cold", suite="oss-policy")
+        self.assertEqual(0, full.returncode, full.stderr)
+        selected = Counter()
+        for shard, size in expected_sizes.items():
+            with self.subTest(shard=shard):
+                result, calls, running = self.run_website_gate(
+                    "cold", suite="oss-policy-" + shard
+                )
+                self.assertEqual(0, result.returncode, result.stderr)
+                self.assertFalse(running)
+                ids = self.invoked_runtime_ids(calls)
+                self.assertEqual(size, len(ids))
+                selected.update(ids)
+                self.assert_policy_shard_is_runtime_only(result, calls)
+        self.assertEqual(
+            Counter(self.invoked_runtime_ids(full_calls)), selected
+        )
+
+    def invoked_runtime_ids(self, calls):
+        names = [
+            [name for name in args if name.startswith("tests.integration.")]
+            for kind, args in calls
+            if kind == "python"
+            and any(
+                name.startswith("tests.integration.public_entry.")
+                for name in args
+            )
+        ]
+        self.assertEqual(1, len(names))
+        return self.runtime_ids(names[0])
+
+    def assert_policy_shard_is_runtime_only(self, result, calls):
+        phases = re.findall(r"(?m)^CI_PHASE phase=([a-z-]+) ", result.stdout)
+        self.assertEqual(
+            ["public-entry-images", "public-entry-runtime"], phases
+        )
+        self.assertFalse(
+            any(
+                "tests.test_search_web_deploy" in args
+                or "search.tests.test_conversation" in args
+                or "npm" in args
+                or "ruff" in args
+                or (kind == "docker" and args[0] == "build")
+                for kind, args in calls
+            )
+        )
+
+    def test_policy_common_runs_once_without_public_runtime(self):
+        result, calls, running = self.run_website_gate(
+            "cold", suite="oss-policy-common"
+        )
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertFalse(running)
+        self.assertEqual(
+            [
+                "contracts",
+                "python-images",
+                "python-unit",
+                "python-style",
+                "npm",
+                "web-image",
+                "intranet-entry-runtime",
+            ],
+            re.findall(r"(?m)^CI_PHASE phase=([a-z-]+) ", result.stdout),
+        )
+        self.assertEqual(
+            [
+                "depositar-search-api:ci",
+                "depositar-search-conversation:ci",
+                "depositar-search-web:ci",
+                "depositar-search-web-nginx:ci",
+            ],
+            [
+                args[args.index("-t") + 1]
+                for kind, args in calls
+                if kind == "docker" and args[0] == "build"
+            ],
         )
 
     def test_gateway_shard_runtime_signals_preserve_the_exit_status(self):
@@ -1990,6 +2099,7 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
             "all",
             "oss",
             "oss-policy",
+            "oss-policy-common",
             "oss-gateway",
             "oss-gateway-a",
             "oss-gateway-b",
@@ -2024,6 +2134,9 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
         for suite in (
             "oss",
             "oss-policy",
+            "oss-policy-anubis",
+            "oss-policy-native",
+            "oss-policy-runtime",
             "oss-gateway",
             "oss-gateway-a",
             "oss-gateway-b",
@@ -2170,7 +2283,9 @@ mode = os.environ.get("CI_FAKE_FAILURE", "")
 if name == "python3":
     if arguments[:2] == ["-B", "scripts/ci/registry.py"]:
         os.execv(sys.executable, [sys.executable, *arguments])
-    if mode == "host" and arguments[:2] == ["-m", "unittest"]:
+    if mode == "host" and (
+            arguments[:2] == ["-m", "unittest"]
+            or arguments[:4] == ["-S", "-B", "-m", "unittest"]):
         raise SystemExit(17)
     if mode == "syntax" and arguments == ["-"]:
         raise SystemExit(18)
@@ -2270,6 +2385,50 @@ raise SystemExit(0)
         self.assertNotIn("CI_PHASE phase=api", host.stdout)
         self.assertIn("CI_PHASE phase=api", api.stdout)
         self.assertNotIn("CI_PHASE phase=host-unit", api.stdout)
+
+    def test_hosted_host_partition_preserves_the_local_module_inventory(self):
+        invocations = {}
+        for phase in ("host", "host-core", "host-contracts"):
+            result, rows = self.invoke(("--phase", phase))
+            self.assertEqual(0, result.returncode, result.stderr)
+            args = [
+                row["argv"]
+                for row in rows
+                if row["tool"] == "python3" and "unittest" in row["argv"]
+            ]
+            self.assertEqual(1, len(args))
+            invocations[phase] = Counter(
+                target
+                for target in args[0]
+                if target.startswith(("tests.", "search.tests."))
+            )
+            if phase == "host-contracts":
+                self.assertEqual(["-S", "-B", "-m", "unittest"], args[0][:4])
+                self.assertFalse(any(row["tool"] == "docker" for row in rows))
+                self.assertIn("CI_PHASE phase=host-contracts", result.stdout)
+        self.assertEqual(
+            Counter(
+                {
+                    "tests.test_search_ci_scope": 1,
+                    "tests.unit.deployment.candidate.test_policy": 1,
+                }
+            ),
+            invocations["host-contracts"],
+        )
+        self.assertEqual(
+            invocations["host"],
+            invocations["host-core"] + invocations["host-contracts"],
+        )
+        self.assertFalse(
+            invocations["host-core"] & invocations["host-contracts"]
+        )
+
+    def test_split_host_failures_keep_their_unittest_exit_status(self):
+        for phase in ("host-core", "host-contracts"):
+            with self.subTest(phase=phase):
+                result, _ = self.invoke(("--phase", phase), failure="host")
+                self.assertEqual(17, result.returncode, result.stderr)
+                self.assertNotIn("CI_PHASE phase=", result.stdout)
 
     def test_invalid_phase_arguments_reject_before_any_tool(self):
         for arguments in (

@@ -492,7 +492,9 @@ class PythonLintWorkflowTests(unittest.TestCase):
         )
         self.assertIn("persist-credentials: false", lint)
         self.assertIn(
-            "needs: [lint, core-source, core-host, core-api]", validate
+            "needs: [lint, core-source, core-host, "
+            "core-host-contracts, core-api]",
+            validate,
         )
         self.assertIn("if: always()", validate)
         self.assertIn("LINT_RESULT: ${{ needs.lint.result }}", validate)
@@ -513,6 +515,7 @@ class PythonLintWorkflowTests(unittest.TestCase):
                         "LINT_RESULT": outcome,
                         "SOURCE_RESULT": "success",
                         "HOST_RESULT": "success",
+                        "HOST_CONTRACTS_RESULT": "success",
                         "API_RESULT": "success",
                     },
                     capture_output=True,
@@ -520,7 +523,8 @@ class PythonLintWorkflowTests(unittest.TestCase):
                 )
                 self.assertEqual(outcome == "success", result.returncode == 0)
         self.assertIn("scripts/ci/source-package.sh", jobs["core-source"])
-        self.assertIn("--phase host", jobs["core-host"])
+        self.assertIn("--phase host-core", jobs["core-host"])
+        self.assertIn("--phase host-contracts", jobs["core-host-contracts"])
         self.assertIn("--phase api", jobs["core-api"])
         self.assertIn("permissions:\n  contents: read", source)
         for job in (

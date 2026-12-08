@@ -21,7 +21,8 @@ digest、來源與失敗階段。npm 快取只包含套件下載。若 registry 
 階段回傳 429，瀏覽器測試尚未開始。
 
 `validate` 先以固定版本的 Gitleaks 掃描該 commit 的完整歷史，並驗證原始碼
-打包，再執行核心測試。這份暫存包不會上傳；交付 artifact 使用
+打包，再平行執行核心 host、契約與 API 測試。契約分組執行 CI scope 與部署
+candidate policy 的 Python 測試。這份暫存包不會上傳，交付 artifact 使用
 [Source package](SOURCE_PACKAGE.md) workflow。
 
 ## 選擇檢查入口
@@ -29,27 +30,33 @@ digest、來源與失敗階段。npm 快取只包含套件下載。若 registry 
 | Gate | 用途與本機入口 |
 |---|---|
 | `validate` | 核心 Python、部署政策、來源封裝與 API；`make search-ci`。 |
-| `private-website-oss-policy` | 網站共同檢查、intranet 與身分／額度政策 runtime；`bash scripts/test-search-web.sh --suite oss-policy`。 |
+| `core-host-contracts` | CI scope 與 deployment candidate policy；`bash scripts/search-ci.sh --phase host-contracts`。 |
+| `private-website-oss-policy-common` | 網站共同檢查、fixture 映像建置與 intranet；`bash scripts/test-search-web.sh --suite oss-policy-common`。 |
+| `private-website-oss-policy` | 其餘 Anubis runtime 類別；`bash scripts/test-search-web.sh --suite oss-policy-anubis`。 |
+| `private-website-oss-policy-native` | `NativePublicGatewayTests`；`bash scripts/test-search-web.sh --suite oss-policy-native`。 |
+| `private-website-oss-policy-runtime` | 其餘 policy 模組，涵蓋身分轉接、挑戰、第一跳預算、額度及本機 volume；`bash scripts/test-search-web.sh --suite oss-policy-runtime`。 |
 | `private-website-oss-gateway` | 網站共同檢查與 gateway A 組；`bash scripts/test-search-web.sh --suite oss-gateway-a`。 |
 | `private-website-oss-gateway-b` | 網站共同檢查與 gateway B 組；`bash scripts/test-search-web.sh --suite oss-gateway-b`。 |
 | `private-website-browser` | 網站共同檢查、native gateway bootstrap 與真實 HTTP browser 流程；`bash scripts/test-search-web.sh --suite browser`。 |
-| `private-website` | 彙整 policy、gateway A／B 與 browser 的結果、scope、來源及 shard 識別，不是另一組測試。 |
+| `private-website` | 彙整 policy 準備與三個 runtime 分組、gateway A／B 與 browser 的結果、scope、來源及 shard 識別。 |
 
 `make search-web-ci` 執行完整網站流程，等同 `--suite all`；source package workflow
 也使用完整流程。`--suite oss` 保留完整 OSS 流程，依序執行 intranet 與所有 OSS
-runtime 案例。`--suite oss-gateway` 依原順序執行完整 gateway 案例。
-Policy、gateway A／B 與 browser 各自在獨立 hosted runner 建置 API／web 映像，
-執行共同的契約、Python、Ruff、npm、TypeScript／Vite 及 image-owned import 檢查。
-日期、曆法與正式 OpenSearch／Haystack 行為仍由產品測試保護。分流可重疊彼此獨立的工作，
-但會重複準備工作，不能把 runner 時間總和當成等待時間。
+runtime 案例。`--suite oss-policy` 和 `--suite oss-gateway` 分別依原順序執行完整
+policy 或 gateway 案例。
 
-OSS policy 組驗證身分轉接、Anubis 挑戰、native gateway、額度及本機 volume。
-Gateway 更新測試依 module 分為兩組：
+Policy 的共同契約、Python、Ruff、npm、TypeScript／Vite、映像建置與
+image-owned import 檢查由 `oss-policy-common` 執行一次。三個 runtime 分組在
+準備成功後平行啟動，各自載入同一個 workflow run 的來源綁定映像。
+在本機執行個別分組前，先跑 `oss-policy-common` 準備映像。
+Gateway A／B 與 browser 各自執行原有的共同檢查。
+
+Gateway 更新測試依 module 分為兩組。
 
 - A：`antibot_gateway` 的兩個案例。
 - B：`identity_gateway` 的兩個案例與 `updates` 的一個案例。
 
-intranet 只由 policy 組執行。每組內的完整 module／class fixtures 依序啟動與清理，
+intranet 只由 `oss-policy-common` 執行。每組內的完整 module／class fixtures 依序啟動與清理，
 平行只發生在不同 runner，不共用 Redis、session、額度、憑證或可寫資料。
 完整本機入口保留原 module 順序；hosted 分組各執行一次保留的 runtime 案例。變更案例時須同步檢查
 [partition test](../../tests/test_search_ci_scope.py)。
@@ -73,8 +80,10 @@ PR CI checkout 是 GitHub 的整合 merge revision，與 PR head 不同；`main`
 checkout 則是合併後的實際提交。重跑或新增提交後，先核對 run 的 event、head
 與 attempt，再讀取該次 job log，避免用前一輪結果判斷新程式。
 
-網站 job 的 `CI_SOURCE sha=... tree=...` 必須與當次 checkout 一致，四個分流與
-彙整也必須相同。Gateway workers 另提供固定的 `shard_id=a`／`shard_id=b`，
+網站 job 的 `CI_SOURCE sha=... tree=...` 必須與當次 checkout 一致，準備 job、
+六個 runtime 分流與彙整的來源必須相同。Policy workers 提供
+`shard_id=anubis`／`native`／`runtime`，
+gateway workers 提供 `shard_id=a`／`b`。
 彙整不接受缺少、重複或互換的 shard。文件 workflow 使用 `DOCS_SOURCE`。
 來源／結果不全、scope 不一致、任一 suite 失敗或 workflow 取消，都不能視為成功。
 
@@ -84,8 +93,11 @@ checkout 則是合併後的實際提交。重跑或新增提交後，先核對 r
 網站 script 的紀錄格式如下：
 
 ```text
-CI_SUITE suite=oss-policy
+CI_SUITE suite=oss-policy-common
 CI_PHASE phase=intranet-entry-runtime seconds=... exit=...
+CI_TOTAL seconds=... exit=...
+
+CI_SUITE suite=oss-policy-anubis
 CI_PHASE phase=public-entry-runtime seconds=... exit=...
 CI_TOTAL seconds=... exit=...
 
@@ -106,8 +118,10 @@ Python 3.12 以上的 host unittest 及固定 Python 3.13 測試映像使用
 案例 duration 包含個別 cleanup，不代表完整 class/module fixture 成本；
 `shared_fixtures=unknown residual=unknown` 保留尚未拆分的時間。
 
-核心 script 在原順序的成功邊界輸出 `host-unit`、`python-syntax`、
-`catalog-config`、`api` phases。某階段失敗時沿用原退出與清理行為，
+核心 script 在成功邊界輸出 `host-unit`、`python-syntax`、`catalog-config`、
+`api` 或 `host-contracts`。本機 `--phase host` 保留完整 host 測試，hosted
+`--phase host-core` 與 `--phase host-contracts` 各執行其中一部分。
+某階段失敗時沿用原退出與清理行為，
 未完成的 phase 不補零或列為成功，從失敗 step 與最後完成的 marker 定位。
 計時報告不改測試選取、順序、fixture、skip 或驗收結果。
 
@@ -134,7 +148,7 @@ Browser 使用單一 worker，直接連到使用正常 image entrypoint 的隔�
 | Unit 或契約失敗 | 第一個 traceback、失敗案例及該 phase exit code；先在相同來源重現最小範圍。 |
 | OSS readiness／bootstrap 失敗 | 該次隔離 fixture 的狀態與啟動 log，不延長所有 timeout 掩蓋真正錯誤。 |
 | Browser 429 或偶發互相影響 | 先辨識回應來自 BFF、私有 API 或公眾 APISIX，再查並發與 fixture 殘留；公眾限流由 OSS suite 驗證。 |
-| 分流成功但彙整失敗 | 各組 SHA／tree、scope、suite outcome、gateway shard 識別與取消狀態。 |
+| 分流成功但彙整失敗 | 各組 SHA／tree、scope、suite outcome、policy／gateway shard 識別與取消狀態。 |
 | 中斷後仍有背景工作 | 該次 image pull、process group 與 fixture cleanup；只清理已辨識的本輪資源。 |
 
 只在確認為暫時的 runner／網路問題後重跑，保留原失敗與新 attempt，避免把重跑
