@@ -434,6 +434,10 @@ button:disabled {
 
 .help-content p {
   margin: 0;
+  color: var(--ink);
+}
+
+.help-content .help-note {
   color: var(--muted);
 }
 
@@ -1382,14 +1386,6 @@ button:disabled {
     display: none;
   }
 
-  .trace-label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
-
   .has-conversation .viewport {
     padding-block: var(--space-4);
   }
@@ -1403,15 +1399,23 @@ button:disabled {
     font-size: var(--text-lg);
   }
 
-  .trace-indicator {
-    flex: none;
-  }
-}
-
-@media (max-width: 25rem) {
-  .site-header:has(.wordmark):has(.trace-choice) {
+  .site-header:has(.trace-choice) {
     --header-action-row: 2;
     flex-wrap: wrap;
+  }
+
+  .site-header:has(.trace-choice) .header-actions {
+    flex-wrap: wrap;
+  }
+
+  .trace-choice > summary {
+    grid-row: 1;
+    grid-column: 2 / -1;
+    justify-self: end;
+  }
+
+  .trace-indicator {
+    flex: none;
   }
 }
 

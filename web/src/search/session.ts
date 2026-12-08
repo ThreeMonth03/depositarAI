@@ -417,7 +417,7 @@ export function useSearchSession(topK: number, showHelp: boolean) {
       }
       setError("無法確認新搜尋是否完成，請重試。原有對話暫時保留。");
       if (current?.trace?.test_session_id) {
-        setTraceError("無法確認測試紀錄是否已停止或刪除，請重試撤回。");
+        setTraceError("目前無法確認是否已停止記錄或刪除紀錄。請重試撤回。");
         setCaptureBlocked(true);
       }
     } finally {
@@ -460,7 +460,7 @@ export function useSearchSession(topK: number, showHelp: boolean) {
         pollTraceStatus(current, traceGeneration.current);
     } catch {
       if (session.current !== current) return;
-      setTraceError("無法確認撤回是否完成。已暫停送出新的搜尋，請重試撤回。");
+      setTraceError("目前無法確認是否已撤回。請重試撤回後再搜尋。");
     } finally {
       traceBusy.current = false;
       setTraceBusy(false);

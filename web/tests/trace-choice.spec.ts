@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
-import type { TraceStatus } from "../src/api";
+import type { TracePolicy, TraceStatus } from "../src/api";
 import { privateAccess } from "./access-fixture";
 
 const noticeVersion = "search-trace-v3";
@@ -16,7 +16,10 @@ function status(enabled = false): TraceStatus {
   };
 }
 
-async function installAPI(page: Page) {
+async function installAPI(
+  page: Page,
+  policyVersion: TracePolicy["notice_version"] = noticeVersion,
+) {
   const state = {
     available: true,
     expires: 1800,
@@ -45,7 +48,7 @@ async function installAPI(page: Page) {
           ...privateAccess,
           trace_policy: {
             available: state.available,
-            notice_version: noticeVersion,
+            notice_version: policyVersion,
             retention_days: 3,
           },
         },
@@ -162,7 +165,7 @@ const completedReplies = (page: Page) =>
   page.locator(".assistant").filter({ hasText: "合成搜尋回覆" });
 
 const choice = (page: Page) =>
-  page.getByRole("checkbox", { name: /願意從這次新搜尋開始/ });
+  page.getByRole("checkbox", { name: "我已了解，並同意提供這次搜尋的紀錄" });
 
 const traceDisclosure = (page: Page) => page.locator(".trace-choice > summary");
 const openTrace = (page: Page) =>
@@ -174,26 +177,37 @@ test("notice precedes the default-off choice and an ordinary session cannot opt 
   const api = await installAPI(page);
   await page.setViewportSize({ width: 320, height: 780 });
   await page.goto("/");
-  await expect(traceDisclosure(page)).toHaveText("自願提供測試紀錄");
+  await expect(traceDisclosure(page)).toHaveText("協助改進搜尋");
   await expect(choice(page)).toBeHidden();
   await traceDisclosure(page).focus();
   await page.keyboard.press("Enter");
   await expect(choice(page)).not.toBeChecked();
-  await expect(page.locator(".trace-choice")).toContainText("最長 3 天");
-  await expect(page.locator(".trace-choice")).toContainText("提問原文");
-  await expect(page.locator(".trace-choice")).toContainText(
-    "摘要的遮罩後原文與驗證去留",
+  const panel = page.locator(".trace-choice .header-panel");
+  await expect(panel.locator("p").first()).toContainText(
+    "用來找出搜尋哪裡答錯",
   );
-  await expect(page.locator(".trace-choice")).toContainText(
-    "重排實際採用的查詢文字（含譯文）",
-  );
-  await expect(page.locator(".trace-choice")).toContainText("不代表完全匿名");
+  await expect(panel.locator("p").first()).toContainText("不勾選也能照常搜尋");
+  await expect(panel).toContainText("最多保留 3 天");
+  await expect(panel).toContainText("提問原文");
+  await expect(panel).toContainText("登入時用來確認身分的資料");
+  await expect(panel).toContainText("內容仍可能讓人認出你");
+  await expect(panel).toContainText("搜尋到期或重新整理頁面後");
+  await expect(panel).toContainText("請把編號提供給維護者");
   expect(api.sessionBodies).toEqual([]);
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   ).toBe(true);
+  await expect(
+    traceDisclosure(page).getByText("協助改進搜尋"),
+  ).toBeInViewport();
+  await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+  await traceDisclosure(page).blur();
+  await page.screenshot({
+    path: "test-results/ui-preview/search-improvement-mobile-dark.png",
+    fullPage: true,
+  });
   await submit(page);
   await expect(page.locator(".assistant")).toContainText("合成搜尋回覆");
   expect(api.sessionBodies).toEqual([{}]);
@@ -208,6 +222,36 @@ test("notice precedes the default-off choice and an ordinary session cannot opt 
   ).toEqual([0, 0]);
 });
 
+for (const [version, stageDetails, replayDetails] of [
+  ["search-trace-v1", false, false],
+  ["search-trace-v2", true, false],
+  ["search-trace-v3", true, true],
+] as const) {
+  test(`${version} explains the data covered by that choice`, async ({
+    page,
+  }) => {
+    await installAPI(page, version);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
+    await page.goto("/");
+    await openTrace(page);
+    const panel = page.locator(".trace-choice .header-panel");
+    await expect(panel.getByText(/每個步驟曾考慮的資料集和分數/)).toHaveCount(
+      stageDetails ? 1 : 0,
+    );
+    await expect(panel.getByText(/重新排序時實際使用的搜尋文字/)).toHaveCount(
+      replayDetails ? 1 : 0,
+    );
+    if (replayDetails) {
+      await traceDisclosure(page).blur();
+      await page.screenshot({
+        path: "test-results/ui-preview/search-improvement-desktop-light.png",
+        fullPage: true,
+      });
+    }
+  });
+}
+
 test("consent uses the notice version and withdrawal distinguishes pending from deleted", async ({
   page,
 }) => {
@@ -218,7 +262,7 @@ test("consent uses the notice version and withdrawal distinguishes pending from 
   await openTrace(page);
   await choice(page).check();
   await submit(page, "氣候 2024 CSV");
-  await expect(traceDisclosure(page)).toHaveText("已啟用自願測試紀錄");
+  await expect(traceDisclosure(page)).toHaveText("已同意提供紀錄");
   const brand = page.getByRole("link", { name: "depositar AI 首頁" });
   await expect(brand.getByText("depositar AI")).toBeVisible();
   await expect(brand.locator("img")).toBeInViewport({ ratio: 1 });
@@ -231,15 +275,17 @@ test("consent uses the notice version and withdrawal distinguishes pending from 
   await expect(page.locator(".trace-state")).toBeHidden();
   await openTrace(page);
   await expect(page.locator(".trace-state")).toBeVisible();
-  await expect(page.locator(".trace-state")).toContainText("已排隊");
-  await expect(page.locator(".trace-state")).not.toContainText("已確認保存");
+  await expect(page.locator(".trace-state")).toContainText("正在等待保存");
+  await expect(page.locator(".trace-state")).not.toContainText(
+    "先前提問的紀錄已保存",
+  );
   await submit(page, "改成 2023");
   await expect(completedReplies(page)).toHaveCount(2);
   expect(api.sessionBodies).toEqual([
     { capture: true, notice_version: noticeVersion },
   ]);
-  await page.getByRole("button", { name: "撤回並刪除測試紀錄" }).click();
-  await expect(page.locator(".trace-state")).toContainText("仍待刪除");
+  await page.getByRole("button", { name: "撤回並刪除紀錄" }).click();
+  await expect(page.locator(".trace-state")).toContainText("還在等候刪除");
   await expect(page.locator(".trace-state")).not.toContainText("已刪除");
   await expect(choice(page)).not.toBeChecked();
   expect(api.patches).toEqual([
@@ -249,7 +295,7 @@ test("consent uses the notice version and withdrawal distinguishes pending from 
     },
   ]);
   api.deletion = "complete";
-  await page.getByRole("button", { name: "確認刪除進度" }).click();
+  await page.getByRole("button", { name: "查看刪除進度" }).click();
   await expect(page.locator(".trace-state")).toContainText("紀錄已刪除");
   await submit(page, "只要 CSV");
   await expect(completedReplies(page)).toHaveCount(3);
@@ -274,16 +320,16 @@ test("withdrawal remains available in flight and a late turn cannot restore capt
     await submit(page);
     await openTrace(page);
     await expect(
-      page.getByRole("button", { name: "撤回並刪除測試紀錄" }),
+      page.getByRole("button", { name: "撤回並刪除紀錄" }),
     ).toBeEnabled();
-    await page.getByRole("button", { name: "撤回並刪除測試紀錄" }).click();
-    await expect(page.locator(".trace-state")).toContainText("仍待刪除");
+    await page.getByRole("button", { name: "撤回並刪除紀錄" }).click();
+    await expect(page.locator(".trace-state")).toContainText("還在等候刪除");
     release();
     await expect(page.locator(".assistant")).toContainText("合成搜尋回覆");
-    await expect(page.locator(".trace-state")).toContainText("仍待刪除");
+    await expect(page.locator(".trace-state")).toContainText("還在等候刪除");
     await expect(choice(page)).not.toBeChecked();
     await expect(
-      page.getByRole("button", { name: "撤回並刪除測試紀錄" }),
+      page.getByRole("button", { name: "撤回並刪除紀錄" }),
     ).toHaveCount(0);
   } finally {
     release();
@@ -301,8 +347,10 @@ test("failed withdrawal pauses new turns until a successful retry", async ({
   await submit(page);
   await openTrace(page);
   await expect(completedReplies(page)).toHaveCount(1);
-  await page.getByRole("button", { name: "撤回並刪除測試紀錄" }).click();
-  await expect(page.locator(".trace-error")).toContainText("無法確認撤回");
+  await page.getByRole("button", { name: "撤回並刪除紀錄" }).click();
+  await expect(page.locator(".trace-error")).toContainText(
+    "無法確認是否已撤回",
+  );
   await expect(
     page.getByRole("textbox", { name: "搜尋或追問" }),
   ).toBeDisabled();
@@ -326,7 +374,9 @@ test("failed reset keeps the conversation and never claims deletion; pending res
   await openTrace(page);
   await expect(completedReplies(page)).toHaveCount(1);
   await page.getByRole("button", { name: "新搜尋" }).click();
-  await expect(page.locator(".trace-error")).toContainText("無法確認測試紀錄");
+  await expect(page.locator(".trace-error")).toContainText(
+    "無法確認是否已停止記錄或刪除紀錄",
+  );
   await expect(page.locator(".message")).toHaveCount(2);
   await expect(page.locator(".trace-state")).not.toContainText("已刪除");
   api.failDelete = false;
@@ -336,9 +386,9 @@ test("failed reset keeps the conversation and never claims deletion; pending res
   await openTrace(page);
   await expect(choice(page)).not.toBeChecked();
   await expect(choice(page)).toBeEnabled();
-  await expect(page.locator(".trace-state")).toContainText("仍待刪除");
+  await expect(page.locator(".trace-state")).toContainText("還在等候刪除");
   await expect(page.locator(".trace-state")).toContainText("請聯絡維護者");
-  await expect(page.getByRole("button", { name: "確認刪除進度" })).toHaveCount(
+  await expect(page.getByRole("button", { name: "查看刪除進度" })).toHaveCount(
     0,
   );
   expect(api.deletes).toBe(2);
@@ -418,9 +468,7 @@ test("upstream errors preserve capture degradation and require manual retry", as
   api.failTurn = true;
   await submit(page, "改 2023");
   await expect(page.getByRole("alert")).toContainText("條件未修改");
-  await expect(page.locator(".trace-state")).toContainText(
-    "部分測試紀錄未能保存",
-  );
+  await expect(page.locator(".trace-state")).toContainText("有些紀錄沒能保存");
   expect(api.turns).toEqual([
     { query: "氣候資料", version: 0 },
     { query: "改 2023", version: 1 },
@@ -467,7 +515,7 @@ test("an unavailable trace policy offers no consent control and keeps ordinary s
   api.available = false;
   await page.goto("/");
   await expect(choice(page)).toHaveCount(0);
-  await expect(page.getByText("此搜尋未啟用自願測試紀錄。")).toHaveCount(0);
+  await expect(page.getByText("這次搜尋沒有提供紀錄。")).toHaveCount(0);
   await expect(traceDisclosure(page)).toHaveCount(0);
   await submit(page);
   await expect(completedReplies(page)).toHaveCount(1);
@@ -484,8 +532,10 @@ test("authenticated status polling recognizes captured and stops after success",
   await choice(page).check();
   await submit(page);
   await openTrace(page);
-  await expect(page.locator(".trace-state")).toContainText("已確認保存");
-  await expect(page.locator(".trace-state")).not.toContainText("未能保存");
+  await expect(page.locator(".trace-state")).toContainText(
+    "先前提問的紀錄已保存",
+  );
+  await expect(page.locator(".trace-state")).not.toContainText("沒能保存");
   expect(api.gets).toEqual(["Bearer synthetic-session-1"]);
 });
 
@@ -510,7 +560,7 @@ for (const outcome of ["queued", "unavailable", "unknown"] as const)
     await expect(
       page.getByRole("textbox", { name: "搜尋或追問" }),
     ).toBeEnabled();
-    await expect(page.locator(".trace-state")).toContainText("已排隊");
+    await expect(page.locator(".trace-state")).toContainText("正在等待保存");
     await expect(page.locator(".error")).toHaveCount(0);
   });
 
@@ -533,10 +583,12 @@ test("a late status poll cannot replace the next turn's degraded capture status"
     api.trace.capture_status = "queue_full";
     await submit(page, "改成 2023");
     await expect(completedReplies(page)).toHaveCount(2);
-    await expect(page.locator(".trace-state")).toContainText("未能保存");
+    await expect(page.locator(".trace-state")).toContainText("沒能保存");
     release();
-    await expect(page.locator(".trace-state")).toContainText("未能保存");
-    await expect(page.locator(".trace-state")).not.toContainText("已確認保存");
+    await expect(page.locator(".trace-state")).toContainText("沒能保存");
+    await expect(page.locator(".trace-state")).not.toContainText(
+      "先前提問的紀錄已保存",
+    );
   } finally {
     release();
   }
@@ -560,7 +612,7 @@ for (const action of ["withdraw", "reset", "restore"] as const)
       await openTrace(page);
       await expect.poll(() => api.gets.length).toBe(1);
       if (action === "withdraw")
-        await page.getByRole("button", { name: "撤回並刪除測試紀錄" }).click();
+        await page.getByRole("button", { name: "撤回並刪除紀錄" }).click();
       else if (action === "reset")
         await page.getByRole("button", { name: "新搜尋" }).click();
       else

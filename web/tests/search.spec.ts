@@ -100,20 +100,20 @@ test("depositar AI branding, quieter defaults and discoverable search limitation
     page.getByRole("link", { name: "depositar AI 首頁" }),
   ).toBeVisible();
   await expect(page.getByText("私有試用", { exact: true })).toHaveCount(0);
-  await expect(page.getByText(/不建立永久對話記憶/)).toBeHidden();
+  await expect(page.getByText(/網站不會永久記住你的對話/)).toBeHidden();
   await ask(page, "找 2025 年的氣候資料");
   await expect(page.locator(".unknown").first()).toBeVisible();
-  await expect(page.getByText(/公開資料集說明/)).toHaveCount(0);
+  const sourceScope =
+    /depositar 上公開的資料集說明.*CSV 欄位.*PDF 文字.*不會搜尋其他網站/;
+  await expect(page.getByText(sourceScope)).toHaveCount(0);
   await page.getByRole("link", { name: "說明", exact: true }).click();
   const help = page.getByRole("main", { name: "說明" });
   await help.getByRole("link", { name: "資料與隱私" }).click();
-  await expect(
-    help.getByText(/已收錄的 CSV 欄位與 PDF 文字節錄/),
-  ).toBeVisible();
+  await expect(help.getByText(sourceScope)).toBeVisible();
   await help.getByRole("link", { name: "使用限制" }).click();
-  await expect(help.getByRole("region", { name: "使用限制" })).toContainText(
-    "30 分鐘",
-  );
+  const limits = help.getByRole("region", { name: "使用限制" });
+  await expect(limits).toContainText("重新開始找土地利用資料");
+  await expect(limits).toContainText("30 分鐘");
 });
 
 test("waiting shows actual elapsed time, not fabricated stream stages", async ({
