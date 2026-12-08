@@ -37,6 +37,26 @@ _VALUE_QUESTION = re.compile(
     r"|\b(?:calculate|compute)\b",
     re.IGNORECASE,
 )
+_COUNT_FOLLOWUP = re.compile(
+    r"(?:(?:這些|这些|這份|这份|其中)(?:資料|资料|數據|数据)?\s*)?"
+    r"(?:一共|總共|总共|合計|合计)?\s*(?:有|是)?\s*(?:幾|几|多少)\s*"
+    r"(?:筆|笔)(?:觀測|观测|測量|测量)?(?:紀錄|记录|資料|资料|數據|数据)?"
+    r"|how many (?:observations|measurements|records|entries|datasets)"
+    r"(?: are there)?",
+    re.IGNORECASE,
+)
+_OBSERVATION_SITE = r"(?:測站|测站|站點|站点|監測站|监测站|站)"
+_WHICH_SITE = rf"哪(?:一|個|个|一個|一个)?{_OBSERVATION_SITE}"
+_EXTREME = r"最(?:深|淺|浅|高|低|大|小|多|少|長|长|短|冷|熱|热)"
+_EXTREME_FOLLOWUP = re.compile(
+    rf"{_WHICH_SITE}(?:的(?:水深|水位|溫度|温度|流量|雨量))?{_EXTREME}"
+    rf"|{_EXTREME}(?:的)?(?:是|為|为){_WHICH_SITE}"
+    r"|which (?:monitoring )?(?:station|site) "
+    r"(?:is|was) (?:the )?(?:deepest|shallowest|highest|lowest|"
+    r"warmest|coldest)",
+    re.IGNORECASE,
+)
+
 _SCHOOL_GRADE = re.compile(rf"{NUMBER_WORD}\s*年\s*[級级]")
 
 # Chinese text has no word boundary, so an extension ends at the first
@@ -387,6 +407,17 @@ def research_source_lookup(text):
     return None
 
 
+def bare_value_followup(text):
+    """Recognize a complete question whose data subject comes from context."""
+    text = re.sub(r"\s+", " ", _normalized(text)).strip(" .!?。")
+    text = (
+        text.removesuffix("嗎").removesuffix("吗").removesuffix("呢").strip()
+    )
+    return bool(
+        _COUNT_FOLLOWUP.fullmatch(text) or _EXTREME_FOLLOWUP.fullmatch(text)
+    )
+
+
 def _normalized(text):
     return unicodedata.normalize("NFKC", text)
 
@@ -535,7 +566,9 @@ def _preferences(text):
 def read(text):
     """Read the cues of one user text."""
     text = _normalized(text)
-    value_question = bool(_VALUE_QUESTION.search(text))
+    value_question = bool(
+        _VALUE_QUESTION.search(text) or bare_value_followup(text)
+    )
     return Cues(
         value_question=value_question,
         result_contents=bool(

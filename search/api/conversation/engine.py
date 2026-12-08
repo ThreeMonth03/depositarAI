@@ -525,6 +525,13 @@ def _closed_scope_lookup(request):
         cues.catalogue_lookup(request.query)
         or cues.research_source_lookup(request.query)
         or _focused_detail(request)
+        or _committed_value_followup(request)
+    )
+
+
+def _committed_value_followup(request):
+    return bool(
+        request.state.topic and cues.bare_value_followup(request.query)
     )
 
 
@@ -1200,6 +1207,15 @@ def _resolve_plan_scope(request, plan):
     if plan.reason in {"off_topic", "missing_topic"}:
         if recovered := _stated_lookup_plan(request.query):
             return recovered
+    if plan.reason == "off_topic" and _committed_value_followup(request):
+        return TurnPlan(
+            action="refine",
+            topic=None,
+            time_op="keep",
+            time=None,
+            formats="keep",
+            reason="none",
+        )
     return plan
 
 

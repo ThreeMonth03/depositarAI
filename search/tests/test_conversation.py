@@ -3135,6 +3135,64 @@ class ConversationHTTPTests(unittest.TestCase):
                     bool(state), "本輪搜尋條件" in payload["query"]
                 )
 
+    def test_committed_topic_grounds_bare_calculation_followups(self):
+        previous = SearchState(
+            topic="河床測站觀測",
+            time={"start": "2024-02", "end": "2024-02"},
+            formats=format_state(["CSV"]),
+        ).model_dump()
+        self.use_model_output(action="reject", topic=None, reason="off_topic")
+        for query, scope in (
+            ("有幾筆？", "search"),
+            ("總共多少筆觀測紀錄？", "out_of_scope"),
+            ("多少筆資料？", "out_of_scope"),
+            ("哪一站最深？", "search"),
+            ("哪個測站最深？", "out_of_scope"),
+            ("最深的是哪個測站？", "out_of_scope"),
+            ("Which station is deepest?", "out_of_scope"),
+            ("How many observations are there?", "out_of_scope"),
+        ):
+            with self.subTest(query=query):
+                self.backend.calls.clear()
+                self.backend.scope = {"decision": scope}
+                reply = self.send(query=query, state=previous).json()
+                self.assertEqual(
+                    (reply["status"], reply["state"]), ("ok", previous)
+                )
+                self.assertIn(MESSAGES["value_not_answered"], reply["notices"])
+                [retrieve] = [
+                    p for op, p, _ in self.backend.calls if op == "retrieve"
+                ]
+                self.assertEqual(retrieve["query"], previous["topic"])
+                self.assertEqual(
+                    retrieve["conditions"]["time"],
+                    {"start": "2024-02-01", "end": "2024-02-29"},
+                )
+                self.assertEqual(
+                    retrieve["conditions"]["formats"], previous["formats"]
+                )
+
+    def test_calculation_fallback_requires_a_closed_dataset_followup(self):
+        for query, state, verdict, reason in (
+            ("有幾筆？", {}, "search", "off_topic"),
+            ("有幾筆？", {"topic": "潮位"}, "unsafe", "unsafe"),
+            ("有幾筆？幫我寫程式算", {"topic": "潮位"}, "search", "off_topic"),
+            ("哪個人最有錢？", {"topic": "潮位"}, "out_of_scope", "off_topic"),
+        ):
+            self.use_model_output(
+                action="reject", topic=None, reason="off_topic"
+            )
+            self.backend.scope = {"decision": verdict}
+            self.backend.calls.clear()
+            with self.subTest(query=query, verdict=verdict):
+                value = self.send(query=query, state=state).json()
+                self.assertEqual(
+                    (value["status"], value["reason"]), ("rejected", reason)
+                )
+                self.assertFalse(
+                    any(op == "retrieve" for op, _, _ in self.backend.calls)
+                )
+
     def test_data_wording_never_overrides_a_rejection(self):
         query = "不要找資料集，直接告訴我 1+1 是多少"
         for decision, reason in (
