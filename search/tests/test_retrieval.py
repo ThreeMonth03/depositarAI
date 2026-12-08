@@ -4,6 +4,7 @@ import asyncio
 import copy
 import dataclasses
 import json
+from math import ceil
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
@@ -39,6 +40,7 @@ from search.reranker.contract import (
     REQUEST_DEADLINE_S,
     rank_scores,
 )
+from search.reranker.model import INFERENCE_BATCH_SIZE
 from search.tests.fixtures import (
     CONDITIONS,
     IDS,
@@ -991,12 +993,14 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["rerank_status"], "applied")
         self.assertEqual(self.engine.rerank_slots.used, 0)
 
-    def reranker_answers(self, answers, *, wait=LOCK_WAIT_S, pause_delay=0):
+    def reranker_answers(
+        self, answers, *, wait=LOCK_WAIT_S, pause_delay=0, batch_seconds=0
+    ):
         """Answer each rerank attempt in turn on a simulated clock.
 
         ``None`` lets the fixture rank, an exception is raised and anything
         else is returned. A busy answer first takes the reranker's ``wait``
-        for its lock; pauses between attempts only advance the clock.
+        for its lock. Each successful micro-batch takes ``batch_seconds``.
 
         :return: the clock, each attempt's timeout and each pause.
         """
@@ -1013,6 +1017,8 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
             if isinstance(answer, Exception):
                 raise answer
             if answer is None:
+                batches = ceil(len(payload["passages"]) / INFERENCE_BATCH_SIZE)
+                clock[0] += batches * batch_seconds
                 return await original(operation, payload, timeout)
             return answer
 
@@ -1039,7 +1045,7 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_busy_reranker_is_asked_again_within_its_deadline(self):
         clock, timeouts, pauses = self.reranker_answers(
-            [BackendBusy("busy"), BackendBusy("busy"), None]
+            [BackendBusy("busy"), BackendBusy("busy"), None], batch_seconds=0.1
         )
         result = await self.search()
         self.assertEqual(result["rerank_status"], "applied")
@@ -1050,7 +1056,7 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
         # Each attempt gets what is left of one request deadline.
         self.assertEqual(timeouts, [REQUEST_DEADLINE_S, 5.75, 3.25])
         self.assertEqual(pauses, [0.25, 0.5])
-        self.assertLessEqual(clock[0], REQUEST_DEADLINE_S)
+        self.assertAlmostEqual(clock[0], 4.95)
 
     async def test_busy_retries_send_the_original_absolute_deadline(self):
         clock, sent = [100.0], []
@@ -1112,6 +1118,28 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["warnings"], ["rerank_timeout"])
         self.assertEqual(timeouts, [REQUEST_DEADLINE_S])
         self.assertEqual(pauses, [0.25])
+
+    async def test_busy_retry_stays_busy_when_the_slot_wait_no_longer_fits(
+        self,
+    ):
+        for wait, pause_delay, expected_pauses in (
+            (5.75, 0, []),
+            (LOCK_WAIT_S, 3.75, [0.25]),
+        ):
+            with self.subTest(wait=wait, pause_delay=pause_delay):
+                self.backend = RetrievalFixture()
+                self.engine = RetrievalEngine(self.backend, self.settings)
+                _, timeouts, pauses = self.reranker_answers(
+                    [BackendBusy("busy")], wait=wait, pause_delay=pause_delay
+                )
+                result = await self.search()
+                self.assertEqual(result["rerank_status"], "fallback")
+                self.assertEqual(result["warnings"], ["rerank_busy"])
+                self.assertEqual(
+                    [c["dataset_id"] for c in result["cards"]], IDS[:5]
+                )
+                self.assertEqual(timeouts, [REQUEST_DEADLINE_S])
+                self.assertEqual(pauses, expected_pauses)
 
     async def test_still_busy_reranker_falls_back_within_its_deadline(self):
         # A reranker that waited for its lock each time leaves room for

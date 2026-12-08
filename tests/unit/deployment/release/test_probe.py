@@ -1158,6 +1158,7 @@ class WebControlFlowTests(unittest.TestCase):
             ("rerank_unavailable",),
             ("rerank_timeout",),
             ("rerank_busy", "rerank_unavailable"),
+            ("rerank_busy", "rerank_timeout"),
             (),
         ):
             with self.subTest(warnings=warnings):
