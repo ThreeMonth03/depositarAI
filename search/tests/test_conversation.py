@@ -60,6 +60,7 @@ from search.api.conversation.engine import (
     literal_refinement,
     waived_time,
 )
+from search.api.retrieval.engine import RetrievalEngine
 from search.catalog.query import normalize_query
 from search.catalog.policy import CATALOG_FIELDS
 from search.planning.predicates import (
@@ -2876,6 +2877,41 @@ class ConversationHTTPTests(unittest.TestCase):
             self.assertNotIn("facets", first["search"])
             load.assert_called_once_with(self.settings)
 
+    def test_facet_read_beyond_readiness_deadline_supplies_labels(self):
+        release = Event()
+        labels = {IDS[0]: {"publisher": ("Bay Lab",)}}
+
+        def read_labels(settings):
+            self.assertEqual(self.settings, settings)
+            self.assertTrue(release.wait(2))
+            return labels
+
+        async def preload():
+            engine = RetrievalEngine(self.backend, self.settings)
+            task = engine.start_facet_preload()
+            try:
+                await asyncio.wait_for(engine.preload_facets(), 2)
+            finally:
+                release.set()
+            await asyncio.wait_for(task, 2)
+            result = {
+                "cards": [{"dataset_id": IDS[0]}],
+                "applied_conditions": {},
+            }
+            engine.add_facets(result)
+            self.assertEqual(
+                [{"value": "Bay Lab", "count": 1}],
+                result.get("facets", {}).get("publisher"),
+            )
+
+        with (
+            patch("search.api.retrieval.engine.FACET_PRELOAD_SECONDS", 0.01),
+            patch.object(
+                catalog, "read_facet_metadata", side_effect=read_labels
+            ),
+        ):
+            asyncio.run(preload())
+
     def test_stalled_facet_read_leaves_startup_and_required_catalog_usable(
         self,
     ):
@@ -2891,8 +2927,13 @@ class ConversationHTTPTests(unittest.TestCase):
             if not entered.is_set():
                 entered.set()
                 release.wait(31)
-                done.set()
             return bundle
+
+        original_load = RetrievalEngine._load_facets
+
+        async def load_facets(engine):
+            await original_load(engine)
+            done.set()
 
         backend_call = self.backend.call
 
@@ -2908,6 +2949,7 @@ class ConversationHTTPTests(unittest.TestCase):
             patch.object(
                 catalog.CatalogBundle, "load", side_effect=read_bundle
             ),
+            patch.object(RetrievalEngine, "_load_facets", load_facets),
             patch.object(self.backend, "call", side_effect=check_catalog),
         ):
             try:
@@ -2923,7 +2965,10 @@ class ConversationHTTPTests(unittest.TestCase):
                 release.set()
             self.assertTrue(done.wait(2))
             search, _ = self.facet_search(client)
-            self.assertNotIn("facets", search)
+            self.assertEqual(
+                [{"value": "Bay Lab", "count": len(search["cards"])}],
+                search["facets"]["publisher"],
+            )
 
     def facet_test_client(self):
         client = self.enterContext(
