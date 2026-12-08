@@ -19,7 +19,7 @@ async function turn(page: Page, action: () => Promise<void>): Promise<Reply> {
   );
   await action();
   const response = await pending;
-  expect(response.ok()).toBe(true);
+  expect(response.status()).toBe(200);
   const sent = response.request().postDataJSON();
   const reply: Reply = await response.json();
   const tools = await response.headerValue("X-Search-Condition-Tools");
@@ -33,13 +33,14 @@ async function turn(page: Page, action: () => Promise<void>): Promise<Reply> {
   return reply;
 }
 
-async function firstSearch(page: Page) {
+async function firstSearch(page: Page, query = "氣候") {
   await page.goto("/");
-  await page.getByRole("textbox", { name: "搜尋或追問" }).fill("氣候");
-  await turn(page, () =>
+  await page.getByRole("textbox", { name: "搜尋或追問" }).fill(query);
+  const reply = await turn(page, () =>
     page.getByRole("button", { name: "送出搜尋" }).click(),
   );
   await expect(toolbar(page)).toBeVisible();
+  return reply;
 }
 
 async function apply(page: Page) {
@@ -490,6 +491,193 @@ for (const [device, viewport] of Object.entries({
       if (device === "mobile") {
         await byName(page, "格式").scrollIntoViewIfNeeded();
         await capture(page, `${prefix}-scroll`, toolbar(page));
+      }
+    });
+  }
+}
+
+test("catalog filters show exact counts and combine with time and format", async ({
+  page,
+}) => {
+  await firstSearch(page, "樣本觀測");
+
+  await byName(page, "發布者").press("Enter");
+  const search = toolbar(page).getByRole("searchbox", { name: "搜尋發布者" });
+  await expect(search).toBeFocused();
+  await expect(toolbar(page).getByRole("checkbox")).toHaveCount(3);
+  await search.fill("氣候");
+  await expect(toolbar(page).getByRole("checkbox")).toHaveCount(1);
+  await toolbar(page)
+    .getByRole("checkbox", { name: "測試氣候中心 2 筆" })
+    .check();
+  const publisher = await apply(page);
+  expect(publisher.result.search?.cards).toHaveLength(2);
+  expect(publisher.result.search?.facets?.publisher).toEqual([
+    { value: "測試氣候中心", count: 2 },
+  ]);
+
+  await byName(page, "格式").click();
+  await toolbar(page)
+    .getByRole("checkbox", { name: "TIFF", exact: true })
+    .check();
+  expectFormats(await apply(page), ["TIFF"], []);
+  await byName(page, "時間").click();
+  expectTime(await setYears(page, "2024"), "2024");
+
+  await byName(page, "資料類型").click();
+  await toolbar(page)
+    .getByRole("combobox", { name: "資料類型條件" })
+    .selectOption("exclude");
+  await toolbar(page).getByRole("checkbox", { name: "科學資料 1 筆" }).check();
+  const dataType = await apply(page);
+  expect(dataType.result.search?.cards).toHaveLength(1);
+  expect(dataType.result.search?.facets?.data_type).toEqual([
+    { value: "影像", count: 1 },
+    { value: "科學資料", count: 0 },
+  ]);
+
+  const typed = await followUp(page, "只要英文資料");
+  expect(typed.result.state.language).toBeUndefined();
+  expect(typed.result.search?.applied_conditions).toEqual(
+    dataType.result.search?.applied_conditions,
+  );
+  await byName(page, "語言").click();
+  await toolbar(page).getByRole("checkbox", { name: "英文 1 筆" }).check();
+  const english = await apply(page);
+  expectTime(english, "2024");
+  expectFormats(english, ["TIFF"], []);
+  expect(english.result.search?.applied_conditions).toMatchObject({
+    publisher: { include: ["測試氣候中心"] },
+    data_type: { exclude: ["科學資料"] },
+    language: { include: ["英文"] },
+  });
+  expect(english.result.search?.cards).toHaveLength(1);
+  await expect(byName(page, "修改條件：語言 英文")).toBeVisible();
+  await expect(byName(page, "修改條件：排除資料類型 科學資料")).toBeVisible();
+
+  await byName(page, "修改條件：排除資料類型 科學資料").click();
+  const appliedValue = toolbar(page).getByRole("checkbox", {
+    name: "科學資料 0 筆",
+    exact: true,
+  });
+  await expect(appliedValue).toBeChecked();
+  await appliedValue.uncheck();
+  await toolbar(page).getByRole("checkbox", { name: "影像 1 筆" }).check();
+  const empty = await apply(page);
+  expect(empty.result.search?.cards).toHaveLength(0);
+  expect(empty.result.search?.facets?.data_type).toEqual([
+    { value: "影像", count: 0 },
+  ]);
+  const remove = relax(page).getByRole("button", {
+    name: "移除 排除資料類型 影像 條件",
+  });
+  const restored = await turn(page, () => remove.click());
+  expect(restored.result.state.data_type).toBeUndefined();
+  expect(restored.result.search?.cards).toHaveLength(1);
+});
+
+test("the BFF rejects a catalog value absent from the sealed vocabulary without advancing the turn", async ({
+  page,
+}) => {
+  await firstSearch(page, "樣本觀測");
+  let forged: unknown;
+  await page.route("**/api/turn", async (route) => {
+    const request = route.request();
+    const body = request.postDataJSON();
+    const headers = request.headers();
+    const denied = await route.fetch({
+      headers: {
+        ...headers,
+        "x-search-turn": headers["x-search-turn"].replace(
+          /[0-9a-f]{32}$/,
+          "f".repeat(32),
+        ),
+      },
+      postData: {
+        ...body,
+        edit: {
+          ...body.edit,
+          value: { ...body.edit.value, values: ["未知機構"] },
+        },
+      },
+    });
+    expect(denied.status()).toBe(422);
+    forged = await denied.json();
+    const committed = await route.fetch();
+    await route.fulfill({ response: committed });
+  });
+  await byName(page, "發布者").click();
+  await toolbar(page)
+    .getByRole("checkbox", { name: "測試氣候中心 2 筆" })
+    .check();
+  const result = await apply(page);
+  expect(forged).toMatchObject({ error: { code: "invalid_condition_edit" } });
+  expect(JSON.stringify(forged)).not.toContain("未知機構");
+  expect(result.version).toBe(2);
+  expect(result.result.search?.cards).toHaveLength(2);
+});
+
+for (const [field, label, value, count, operator] of [
+  ["publisher", "發布者", "測試氣候中心", 2, "exclude"],
+  ["data_type", "資料類型", "影像", 2, "include"],
+  ["language", "語言", "英文", 3, "exclude"],
+] as const) {
+  test(`${label} can ${operator} a displayed value at its exact count`, async ({
+    page,
+  }) => {
+    const first = await firstSearch(page, "樣本觀測");
+    const total = first.result.search?.cards.length ?? 0;
+    expect(total).toBe(5);
+    await byName(page, label).click();
+    await toolbar(page)
+      .getByRole("combobox", { name: `${label}條件` })
+      .selectOption(operator);
+    await toolbar(page)
+      .getByRole("checkbox", { name: `${value} ${count} 筆` })
+      .check();
+    const { result } = await apply(page);
+    const hits = operator === "include" ? count : total - count;
+    expect(result.search?.cards).toHaveLength(hits);
+    expect(result.search?.applied_conditions?.[field]?.[operator]).toEqual([
+      value,
+    ]);
+    expect(
+      result.search?.facets?.[field]?.find((option) => option.value === value)
+        ?.count,
+    ).toBe(operator === "include" ? hits : 0);
+  });
+}
+
+for (const [device, viewport] of Object.entries({
+  desktop: { width: 1280, height: 900 },
+  mobile: { width: 360, height: 800 },
+})) {
+  for (const colorScheme of ["light", "dark"] as const) {
+    test(`expanded catalog filters on ${device} in ${colorScheme}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize(viewport);
+      await page.emulateMedia({ colorScheme });
+      await firstSearch(page, "樣本觀測");
+      for (const [field, name] of [
+        ["publisher", "發布者"],
+        ["type", "資料類型"],
+        ["language", "語言"],
+      ]) {
+        await byName(page, name).click();
+        const editor = toolbar(page).getByRole("form", {
+          name: `新增${name}條件`,
+        });
+        await expect(editor).toBeVisible();
+        expect(
+          await page.evaluate(() => document.documentElement.scrollWidth),
+        ).toBeLessThanOrEqual(viewport.width);
+        const audit = await new AxeBuilder({ page })
+          .include(".condition-tools")
+          .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+          .analyze();
+        expect(audit.violations).toEqual([]);
+        await capture(page, `${device}-${colorScheme}-${field}`, toolbar(page));
       }
     });
   }

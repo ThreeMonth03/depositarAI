@@ -1,3 +1,4 @@
+import { catalogFields } from "../api";
 import type { TurnResult } from "../api";
 
 type Search = NonNullable<TurnResult["search"]>;
@@ -9,10 +10,15 @@ export function weakFrom(search: Search): number | null {
   return relevant !== null && relevant < search.cards.length ? relevant : null;
 }
 
-// Whether this search ran at least one time, format or extension filter.
+// Whether this search applied any committed condition.
 export function conditionsApplied(search: Search): boolean {
   const applied = search.applied_conditions;
-  return Boolean(applied?.time || applied?.formats || applied?.extensions);
+  return Boolean(
+    applied?.time ||
+    applied?.formats ||
+    applied?.extensions ||
+    catalogFields.some((field) => applied?.[field]),
+  );
 }
 
 export function resultSummary(search: Search): string {

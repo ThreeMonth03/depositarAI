@@ -7,13 +7,26 @@ import {
   useState,
 } from "react";
 import type { FormEvent } from "react";
+import { catalogFields } from "./api";
 import type {
+  CatalogFacets,
+  CatalogField,
   ConditionEdit,
   ConditionGroup,
   ConditionTools,
   ConditionValue,
   SearchState,
 } from "./api";
+
+export const catalogNames: Record<CatalogField, string> = {
+  publisher: "發布者",
+  data_type: "資料類型",
+  language: "語言",
+};
+
+function catalogField(group: ConditionGroup) {
+  return catalogFields.find((field) => group.startsWith(field + "_"));
+}
 
 export type ConditionChip = {
   group: ConditionGroup;
@@ -31,6 +44,7 @@ type ToolProps = {
   tools: ConditionTools;
   state: SearchState;
   disabled: boolean;
+  facets?: CatalogFacets;
 };
 
 type SubmitEdit = (edit: ConditionEdit, label: string) => Promise<false | void>;
@@ -106,45 +120,85 @@ function YearEditor({
   );
 }
 
-function FormatEditor({
+function ValueEditor({
   state,
   tools,
   disabled,
   initial,
+  facets,
   onChange,
 }: ToolProps & {
   initial: Editor;
   onChange: (value: ConditionValue | null) => void;
 }) {
-  const [exclude, setExclude] = useState(initial.group === "formats_exclude");
-  const [mode, setMode] = useState(state.formats?.mode ?? "any");
-  const [values, setValues] = useState<string[]>(
-    initial.id ? (state.formats?.[exclude ? "exclude" : "include"] ?? []) : [],
+  const field = catalogField(initial.group);
+  const name = field ? catalogNames[field] : "格式";
+  const filter = state[field ?? "formats"];
+  const [exclude, setExclude] = useState(initial.group.endsWith("_exclude"));
+  const [mode, setMode] = useState(filter?.mode ?? "any");
+  const [lookup, setLookup] = useState("");
+  const side = exclude ? "exclude" : "include";
+  const current = filter?.[side] ?? [];
+  const other = filter?.[exclude ? "include" : "exclude"] ?? [];
+  const [values, setValues] = useState<string[]>(initial.id ? current : []);
+  const available = field
+    ? (facets?.[field] ?? [])
+    : tools.formats.map((value) => ({ value, count: null }));
+  const options = available.filter(
+    ({ value }) =>
+      !other.includes(value) &&
+      (initial.id || !current.includes(value)) &&
+      value
+        .normalize("NFKC")
+        .toLowerCase()
+        .includes(lookup.trim().normalize("NFKC").toLowerCase()),
   );
-  const current = state.formats?.[exclude ? "exclude" : "include"] ?? [];
-  const other = state.formats?.[exclude ? "include" : "exclude"] ?? [];
-  const options = tools.formats.filter(
-    (format) =>
-      !other.includes(format) && (initial.id || !current.includes(format)),
-  );
-  const limit = tools.max_formats - (initial.id ? 0 : current.length);
+  const retained =
+    initial.id && field
+      ? current.filter(
+          (value) => !available.some((option) => value === option.value),
+        )
+      : [];
+  const maximum = field ? (tools.max_catalog_values ?? 0) : tools.max_formats;
+  const limit = maximum - (initial.id ? 0 : current.length);
 
   useLayoutEffect(() => {
     onChange(
       values.length === 0
         ? null
-        : exclude
-          ? { group: "formats_exclude", values }
-          : { group: "formats_include", mode, values },
+        : field
+          ? { group: `${field}_${side}`, values }
+          : exclude
+            ? { group: "formats_exclude", values }
+            : { group: "formats_include", mode, values },
     );
-  }, [exclude, mode, values, onChange]);
+  }, [exclude, field, mode, side, values, onChange]);
+
+  const checkbox = (value: string, count: number | null) => (
+    <label key={value}>
+      <input
+        type="checkbox"
+        checked={values.includes(value)}
+        disabled={!values.includes(value) && values.length >= limit}
+        onChange={(event) =>
+          setValues(
+            event.target.checked
+              ? [...values, value]
+              : values.filter((item) => item !== value),
+          )
+        }
+      />
+      <span>{value}</span>
+      {count !== null && <span className="facet-count">{count} 筆</span>}
+    </label>
+  );
 
   return (
     <>
       <div className="condition-fields">
         {!initial.id && (
           <label>
-            格式條件
+            {name}條件
             <select
               value={exclude ? "exclude" : "include"}
               disabled={disabled}
@@ -158,7 +212,7 @@ function FormatEditor({
             </select>
           </label>
         )}
-        {!exclude && (initial.id || current.length === 0) && (
+        {!field && !exclude && (initial.id || current.length === 0) && (
           <label>
             符合方式
             <select
@@ -174,28 +228,42 @@ function FormatEditor({
           </label>
         )}
       </div>
-      <fieldset className="condition-formats" disabled={disabled}>
-        <legend>{exclude ? "要排除的格式" : "要包含的格式"}</legend>
-        {limit <= 0 || options.length === 0 ? (
-          <span>可用格式已選完。</span>
+      {field === "publisher" && (
+        <label className="facet-search">
+          搜尋發布者
+          <input
+            type="search"
+            value={lookup}
+            disabled={disabled}
+            onChange={(event) => setLookup(event.target.value)}
+          />
+        </label>
+      )}
+      {retained.length > 0 && (
+        <fieldset
+          className="condition-formats facet-options"
+          disabled={disabled}
+        >
+          <legend>已選取的{name}</legend>
+          {retained.map((value) => checkbox(value, null))}
+        </fieldset>
+      )}
+      <fieldset
+        className={
+          field ? "condition-formats facet-options" : "condition-formats"
+        }
+        disabled={disabled}
+      >
+        <legend>
+          {exclude ? "要排除的" : "要包含的"}
+          {name}
+        </legend>
+        {limit <= 0 ? (
+          <span>已達選取上限。</span>
+        ) : options.length === 0 ? (
+          <span>{field ? "目前沒有符合的選項。" : "可用格式已選完。"}</span>
         ) : (
-          options.map((format) => (
-            <label key={format}>
-              <input
-                type="checkbox"
-                checked={values.includes(format)}
-                disabled={!values.includes(format) && values.length >= limit}
-                onChange={(event) =>
-                  setValues(
-                    event.target.checked
-                      ? [...values, format]
-                      : values.filter((value) => value !== format),
-                  )
-                }
-              />
-              {format}
-            </label>
-          ))
+          options.map(({ value, count }) => checkbox(value, count))
         )}
       </fieldset>
     </>
@@ -206,6 +274,7 @@ export function ConditionToolbar({
   tools,
   state,
   disabled,
+  facets,
   chips,
   topic,
   suggest,
@@ -225,7 +294,11 @@ export function ConditionToolbar({
   const id = useId();
 
   useEffect(() => {
-    form.current?.querySelector<HTMLElement>("select, input")?.focus();
+    const input =
+      form.current?.querySelector<HTMLElement>("input[type=search]");
+    (
+      input ?? form.current?.querySelector<HTMLElement>("select, input")
+    )?.focus();
   }, [editor]);
 
   function open(button: HTMLButtonElement, target: Editor) {
@@ -286,7 +359,10 @@ export function ConditionToolbar({
         {chips.map(({ group, label, descriptions }) => {
           const key = tools.ids[group];
           const editable =
-            key && (group === "time" || group.startsWith("formats_"));
+            key &&
+            (group === "time" ||
+              group.startsWith("formats_") ||
+              catalogField(group));
           return (
             <Fragment key={group}>
               {chips[0]?.group !== group && (
@@ -365,6 +441,29 @@ export function ConditionToolbar({
         >
           格式 <span aria-hidden="true">▾</span>
         </button>
+        {tools.max_catalog_values &&
+          catalogFields.map((field) => {
+            const name = catalogNames[field];
+            const label = `新增${name}條件`;
+            return (
+              <button
+                key={field}
+                type="button"
+                className="condition-action"
+                aria-expanded={editor?.label === label}
+                aria-controls={editor ? id : undefined}
+                disabled={disabled}
+                onClick={(event) =>
+                  open(event.currentTarget, {
+                    group: `${field}_include`,
+                    label,
+                  })
+                }
+              >
+                {name} <span aria-hidden="true">▾</span>
+              </button>
+            );
+          })}
       </div>
       {editor && (
         <form
@@ -387,7 +486,8 @@ export function ConditionToolbar({
               onChange={setValue}
             />
           ) : (
-            <FormatEditor
+            <ValueEditor
+              facets={facets}
               state={state}
               tools={tools}
               disabled={disabled}
