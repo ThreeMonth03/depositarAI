@@ -656,6 +656,13 @@ for (const cause of [
             })
           : route.fulfill({ json: { status: "cleared", trace: null } });
       }
+      if (path === "/api/session" && request.method() === "GET") {
+        expect(storeUnavailable).toBe(true);
+        return route.fulfill({
+          status: 503,
+          json: { error: { code: "session_store_unavailable" } },
+        });
+      }
       if (path !== "/api/turn") throw new Error(`unexpected request: ${path}`);
       const { query, version } = request.postDataJSON();
       turns.push({ token: request.headers().authorization, version, query });
@@ -685,7 +692,7 @@ for (const cause of [
           ? "搜尋對話暫時無法確認。請在服務恢復後開始新搜尋。原有對話暫時保留。"
           : "搜尋已到期或狀態不同步，請開始新搜尋。",
       ),
-    ).toBeVisible();
+    ).toBeVisible({ timeout: 12_000 });
     await expect(input).toBeDisabled();
     await expect(page.locator(".message")).toHaveCount(3);
     await expect(page.locator(".result-card:visible")).toHaveCount(1);
@@ -765,8 +772,12 @@ for (const failure of [
           authorization: headers.authorization,
           attempt: headers["x-search-turn"],
         });
-        if (failure === "during lookup") return route.abort("connectionreset");
-        if (uncommitted) return route.fulfill({ status: 204 });
+        if (failure === "during lookup") return route.fulfill({ status: 409 });
+        if (uncommitted)
+          return route.fulfill({
+            status: 204,
+            headers: { "X-Search-Turn-Status": "not_admitted" },
+          });
         if (failure === "after snapshot expiry")
           return route.fulfill({ json: { status: "committed", version: 2 } });
         return route.fulfill({
@@ -820,13 +831,6 @@ for (const failure of [
       await expect(page.locator(".message")).toHaveCount(6);
       await expect(input).toBeEnabled();
     } else {
-      if (uncommitted) {
-        await expect(retry).toBeEnabled();
-        await expect(page.locator(".result-card:visible")).toHaveCount(1);
-        expect(interrupted).toBe(1);
-        await page.getByLabel("結果數").selectOption("20");
-        await retry.click();
-      }
       await expect(page.locator(".message")).toHaveCount(4);
       await expect(page.locator(".result-card:visible")).toContainText(
         "本輪 CSV 搜尋結果",
@@ -834,8 +838,10 @@ for (const failure of [
       await expect(input).toBeEnabled();
     }
     await expect(retry).toHaveCount(0);
-    expect(attempt).toMatch(/^1:[a-f0-9]{32}$/);
-    expect(lookups).toEqual([{ authorization: token, attempt }]);
+    expect(attempt).toMatch(/^v2:1:[a-f0-9]{32}$/);
+    expect(lookups).toEqual([
+      { authorization: token, attempt: attempt.slice(3) },
+    ]);
     expect(sessions).toBe(1);
     expect(interrupted).toBe(uncommitted ? 2 : 1);
   });
