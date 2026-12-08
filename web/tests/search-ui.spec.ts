@@ -12,7 +12,7 @@ const viewports = {
 };
 const schemes = ["light", "dark"] as const;
 const title = "臺灣颱風路徑觀測資料";
-const detailsQuery = "颱風路徑 2020–2025 CSV 英文";
+const detailsQuery = "颱風路徑 2020–2025 CSV";
 const descriptionQuery = "颱風路徑觀測紀錄";
 const descriptionTitle = "颱風路徑逐時觀測紀錄";
 const longDescription = [
@@ -74,6 +74,7 @@ async function syntheticResults(route: Route, query: string) {
       card.condition_status = "match";
       card.condition_parts = { time: "match", formats: "match" };
     }
+    // Exercise display of a notice from an older saved reply.
     reply.result.notices = [
       "未套用的條件：語言。目前不支援依語言篩選，結果可能包含其他語言。",
     ];

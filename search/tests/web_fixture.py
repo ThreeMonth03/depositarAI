@@ -119,7 +119,7 @@ def _conversation_plan(payload):
 # Reranker scores for topics that exercise relevance groups in the browser:
 # nothing relevant, or the first two results relevant and the rest weaker.
 RELEVANCE_TOPICS = {
-    "火星探測影像": lambda i: -10.0 - i,
+    "火星探測": lambda i: -10.0 - i,
     "颱風路徑": lambda i: 5.0 - i if i < 2 else -5.0 - i,
 }
 ORDER_FALLBACK_TOPIC = "排序逾時測試"

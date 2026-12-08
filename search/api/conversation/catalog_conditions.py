@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from functools import lru_cache
+from itertools import groupby
 import re
 import unicodedata
 
@@ -43,10 +44,17 @@ _NAMES = {
     "language": r"資料語言|资料语言|数据语言|語言|语言|\blanguages?\b",
 }
 _FIELD = "(?:" + "|".join(_NAMES.values()) + ")"
+_CLAUSE_PUNCTUATION = re.compile(r"[,。.;!?\n]")
+_NEGATION = re.compile(
+    r"不|[別别非]|排除|剔除|除了|去掉"
+    r"|(?<![a-z0-9])(?:not|except|without|exclude)(?![a-z0-9])"
+)
 _OPERATORS = {
     "exclude": (
-        r"排除|剔除|不要|不接受|不含|不用|不是|除了"
-        r"|\b(?:exclude|without|except)\b"
+        r"(?:排除|剔除|除了|去掉|[別别非]|"
+        r"不(?:要|接受|用|是|含)?(?![再限]))\s*(?:包含|只要|採用|采用)?"
+        r"|(?<![a-z0-9])(?:exclude|without|except|not)(?![a-z0-9])"
+        r"(?:\s+(?:include|including|for)\b)?"
     ),
     "include": (
         r"(?<![非不])只要|僅限|仅限|限定|包含"
@@ -61,7 +69,8 @@ _OPERATOR = re.compile(
 )
 _ASSIGN = r"[:=]|為|为|是|要|限於|限于|\bis\b"
 _CLAUSE = re.compile(
-    r"[,。;!?\n]|(?:而且|另外|同時|同时|並且|并且|並|并|但|\bbut\b)"
+    rf"{_CLAUSE_PUNCTUATION.pattern}|"
+    r"(?:而且|另外|同時|同时|並且|并且|並|并|但|\bbut\b)"
     rf"(?=\s*(?:{_OPERATOR.pattern}|{_FIELD}))"
 )
 _OR = re.compile(r"或者|或是|或|/|\bor\b")
@@ -147,18 +156,56 @@ class Mention:
 
 
 def _mentions(text, vocabulary):
-    for field, words in vocabulary.items():
-        matches = [
-            Mention(field, match.start(), match.end(), labels)
-            for word, labels in words.items()
-            if word and word in text
-            for match in label_pattern(word).finditer(text)
-        ]
-        end = 0
-        for item in sorted(matches, key=lambda item: (item.start, -item.end)):
-            if item.start >= end:
-                yield item
-                end = item.end
+    matches = [
+        Mention(field, match.start(), match.end(), labels)
+        for field, words in vocabulary.items()
+        for word, labels in words.items()
+        if word and word in text
+        for match in label_pattern(word).finditer(text)
+    ]
+    end = 0
+
+    def span(item):
+        return item.start, -item.end
+
+    for (start, negative_end), items in groupby(
+        sorted(matches, key=span), key=span
+    ):
+        if start >= end:
+            yield from items
+            end = -negative_end
+
+
+def _mention_operations(text, vocabulary):
+    """Collect every facet value directly from the submitted wording."""
+    mentions = tuple(_mentions(text, vocabulary))
+    punctuation = iter(_outside_mentions(text, _CLAUSE_PUNCTUATION, mentions))
+    boundary = next(punctuation, None)
+    start = previous = 0
+    negative = affirmative = False
+    for (_, end), group in groupby(
+        mentions, key=lambda item: (item.start, item.end)
+    ):
+        items = tuple(group)
+        offset = items[0].start
+        while boundary and boundary.start() < offset:
+            start = boundary.end()
+            boundary = next(punctuation, None)
+            negative = affirmative = False
+        prefix = text[max(start, previous) : offset]
+        local_negative = bool(_NEGATION.search(prefix))
+        negative = negative or local_negative
+        affirmative = (affirmative and not local_negative) or any(
+            op.lastgroup in {"include", "add", "replace"}
+            for op in _OPERATOR.finditer(prefix)
+        )
+        for item in items:
+            if item.labels:
+                operation = "exclude" if negative else "mention"
+                yield item.field, operation, item.labels
+                if affirmative:
+                    yield item.field, "include", item.labels
+        previous = end
 
 
 def _field_mentions(text):
@@ -296,7 +343,11 @@ def _written_clause(text, vocabulary):
     operands = [item for group, _ in scopes for item in group]
     fields = {field for field, _, _ in operands}
     if not operands:
-        return None if named or catalog_wording(text) else []
+        if named or (
+            catalog_wording(text) and not tuple(_mentions(text, vocabulary))
+        ):
+            return None
+        return []
     if named - fields or any(not group for group, _ in scopes):
         return None
     if "除了" in text and any(op == "add" for _, op, _ in operands):
@@ -349,8 +400,17 @@ def _field_satisfies(name, operands, previous, candidate, vocabulary):
     for op, labels in operands:
         if op == "ambiguous" or len(labels) != 1:
             return False
-        written["exclude" if op == "exclude" else "include"].update(labels)
+        side = _operand_side(op, labels, new)
+        written[side].update(labels)
     return _directions_match(written, old, new, operations, vocabulary)
+
+
+def _operand_side(operation, labels, candidate):
+    if operation == "mention" and labels.issubset(
+        getattr(candidate, "exclude", ())
+    ):
+        return "exclude"
+    return "exclude" if operation == "exclude" else "include"
 
 
 def _directions_match(written, old, new, operations, vocabulary):
@@ -374,12 +434,8 @@ def _directions_match(written, old, new, operations, vocabulary):
     return True
 
 
-def catalog_state_matches(query, previous, candidate, values):
-    """Require a determinate operation for every explicit operand."""
-    vocabulary = {
-        name: _words(name, frozenset(values[name])) for name in CATALOG_FIELDS
-    }
-    evidence = {name: [] for name in CATALOG_FIELDS}
+def _written_edits(query, vocabulary, evidence):
+    """Check explicit edits and unresolved operands with the edit grammar."""
     text = unicodedata.normalize("NFKC", without_titles(query)).casefold()
     mentions = tuple(_mentions(text, vocabulary))
     coordinated = tuple(match.span() for match in _LINK.finditer(text))
@@ -396,6 +452,24 @@ def catalog_state_matches(query, previous, candidate, values):
         for name, operation, labels in operands:
             evidence[name].append((operation, labels))
         start = next_start
+    return True
+
+
+def catalog_state_matches(query, previous, candidate, values):
+    """Require all written facet values and directions at submission."""
+    vocabulary = {
+        name: _words(name, frozenset(values[name])) for name in CATALOG_FIELDS
+    }
+    evidence = {name: [] for name in CATALOG_FIELDS}
+    text = "\n".join(label_key(line) for line in query.splitlines())
+    known_words = {
+        name: {word: labels for word, labels in words.items() if labels}
+        for name, words in vocabulary.items()
+    }
+    for name, operation, labels in _mention_operations(text, known_words):
+        evidence[name].append((operation, labels))
+    if not _written_edits(query, vocabulary, evidence):
+        return False
     return all(
         _field_satisfies(
             name, evidence[name], previous, candidate, values[name]

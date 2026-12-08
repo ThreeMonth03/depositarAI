@@ -1243,16 +1243,19 @@ class ConversationHTTPTests(unittest.TestCase):
         self.assertEqual(state, result["state"])
         self.assertEqual([], self.catalog_retrievals())
 
-    def test_catalog_label_inside_a_topic_is_not_a_filter_operand(self):
-        for topic in ("英文能力測驗", "作文", "文件分析方法"):
-            with self.subTest(topic=topic), self.catalog_vocab():
-                self.backend.calls.clear()
-                self.backend.plan = {**PLAN, "topic": topic}
-                result = self.send(query=f"只要{topic}資料").json()
-                self.assertEqual("ok", result["status"], result)
-                (payload,) = self.catalog_retrievals()
-                self.assertEqual(topic, payload["query"])
-                self.assertEqual({}, payload["conditions"])
+    def test_catalog_label_inside_a_topic_asks_about_the_filter(self):
+        with self.catalog_vocab():
+            for topic in ("英文能力測驗", "文件分析方法"):
+                with self.subTest(topic=topic):
+                    self.assert_catalog_reasks(
+                        f"只要{topic}資料",
+                        SearchState().model_dump(),
+                        {"action": "new_search", "topic": topic},
+                    )
+            self.backend.plan = {**PLAN, "topic": "作文"}
+            self.assertEqual(
+                "ok", self.send(query="只要作文資料").json()["status"]
+            )
 
     def test_new_catalog_filter_still_checks_literal_date_before_commit(self):
         state = SearchState(topic="河口觀測").model_dump()
@@ -7184,6 +7187,190 @@ class ConditionEditHTTPTests(unittest.TestCase):
             self.assertRaisesRegex(AssertionError, "clarification_required"),
         ):
             self.assert_catalog_question(*args)
+
+    MENTION_VOCAB = {
+        "publisher": ("北岸台", "北岸台海洋組", "Bay Lab", "潮汐站"),
+        "language": ("中文", "en", "日文"),
+        "data_type": ("影像", "文件"),
+    }
+
+    def test_every_catalog_mention_must_reach_retrieval_or_the_question(self):
+        for query, field, value, edit in (
+            (
+                "潮位由北岸台、Bay Lab 和潮汐站聯合編製",
+                "publisher",
+                "潮汐站",
+                "keep",
+            ),
+            ("潮位由北岸台/Bay Lab 聯合編製", "publisher", "Bay Lab", "keep"),
+            ("潮位觀測中文或英文優先", "language", "英文", "keep"),
+            ("潮位觀測影像/文件皆可參考", "data_type", "文件", "keep"),
+            ("潮位觀測附 images 和文件供參考", "data_type", "images", "keep"),
+            ("潮位觀測中文、English 皆有", "language", "English", "keep"),
+            ("《日文潮位圖》相關觀測", "language", "日文", "keep"),
+            ("潮位取自 Bay Lab 的公開月報", "publisher", "Bay Lab", "keep"),
+            (
+                "只要北岸台發布的潮位觀測，並以中文為主",
+                "publisher",
+                "中文",
+                include("北岸台"),
+            ),
+            (
+                "只要北岸台發布的 English 潮位觀測",
+                "publisher",
+                "English",
+                include("北岸台"),
+            ),
+        ):
+            with self.subTest(query=query):
+                self.assert_catalog_question(
+                    query, field, self.MENTION_VOCAB, value, edit
+                )
+
+    def test_catalog_mentions_use_the_longest_word_and_latin_boundaries(self):
+        query = "北岸台海洋組、Bay Lab 發布的潮位 open data"
+        field = "publisher"
+        publishers = ["北岸台海洋組", "Bay Lab"]
+        response, sent = self.catalog_turn(
+            query, field, self.MENTION_VOCAB, include(*publishers)
+        )
+        self.assertEqual("ok", response["status"], response)
+        self.assert_catalog_submission(
+            sent, **{field: format_state(publishers)}
+        )
+
+    def assert_catalog_submission(self, sent, **edits):
+        prior_conditions = {
+            field: self.state[field]
+            for field in ("time", "formats", "extensions")
+        }
+        self.assertEqual([{**prior_conditions, **edits}], sent)
+
+    def test_mention_coverage_detects_a_bypassed_submission_guard(self):
+        query = "潮位觀測影像/文件皆可參考"
+        args = (query, "data_type", self.MENTION_VOCAB, "文件", "keep")
+        self.assert_catalog_question(*args)
+        with patch(
+            "search.api.conversation.engine.catalog_state_matches",
+            return_value=True,
+        ):
+            response, sent = self.catalog_turn(query, *args[1:3])
+        self.assertEqual("ok", response["status"], response)
+        self.assert_catalog_submission(sent)
+
+    def test_catalog_negation_controls_actual_retrieval_conditions(self):
+        for query, field, words, labels in (
+            ("不包含北岸台發布的", "publisher", ["北岸台"], ["北岸台"]),
+            (
+                "不要包含影像/文件",
+                "data_type",
+                ["影像", "文件"],
+                ["影像", "文件"],
+            ),
+            (
+                "別包含中文或 English",
+                "language",
+                ["中文", "English"],
+                ["中文", "en"],
+            ),
+            ("非英文資料", "language", ["英文"], ["en"]),
+            (
+                "去掉 Bay Lab 和潮汐站",
+                "publisher",
+                ["Bay Lab", "潮汐站"],
+                ["Bay Lab", "潮汐站"],
+            ),
+            (
+                "not include 中文、英文",
+                "language",
+                ["中文", "英文"],
+                ["中文", "en"],
+            ),
+            ("without including images", "data_type", ["images"], ["影像"]),
+            ("except for documents", "data_type", ["documents"], ["文件"]),
+        ):
+            with self.subTest(query=query):
+                self.assert_catalog_question(
+                    query,
+                    field,
+                    self.MENTION_VOCAB,
+                    words[-1],
+                    include(*words),
+                )
+                response, sent = self.catalog_turn(
+                    query,
+                    field,
+                    self.MENTION_VOCAB,
+                    {"include": "keep", "exclude": words},
+                )
+                self.assertEqual("ok", response["status"], response)
+                self.assert_catalog_submission(
+                    sent, **{field: format_state(exclude=labels)}
+                )
+
+    def test_catalog_negation_resets_at_punctuation(self):
+        languages = include("中文")
+        types = {"include": "keep", "exclude": ["images"]}
+        response, sent = self.catalog_turn(
+            "別包含 images。只要中文。",
+            "data_type",
+            self.MENTION_VOCAB,
+            types,
+            language=languages,
+        )
+        self.assertEqual("ok", response["status"], response)
+        self.assert_catalog_submission(
+            sent,
+            data_type=format_state(exclude=["影像"]),
+            language=format_state(["中文"]),
+        )
+
+    def test_catalog_negation_covers_multiple_fields_in_one_clause(self):
+        query = "去掉 images 和中文資料"
+        field = "data_type"
+        self.assert_catalog_question(
+            query,
+            field,
+            self.MENTION_VOCAB,
+            "中文",
+            include("images"),
+            language=include("中文"),
+        )
+        response, sent = self.catalog_turn(
+            query,
+            field,
+            self.MENTION_VOCAB,
+            {"include": "keep", "exclude": ["images"]},
+            language={"include": "keep", "exclude": ["中文"]},
+        )
+        self.assertEqual("ok", response["status"], response)
+        self.assert_catalog_submission(
+            sent,
+            data_type=format_state(exclude=["影像"]),
+            language=format_state(exclude=["中文"]),
+        )
+
+    def test_conflicting_catalog_directions_reask(self):
+        self.assert_catalog_question(
+            "不包含中文，另外只要中文",
+            "language",
+            self.MENTION_VOCAB,
+            "中文",
+            include("中文"),
+        )
+
+    def test_negation_direction_detects_a_bypassed_submission_guard(self):
+        query = "不包含 English 資料"
+        args = (query, "language", self.MENTION_VOCAB)
+        edit = include("English")
+        self.assert_catalog_question(*args, "English", edit)
+        with patch(
+            "search.api.conversation.engine.catalog_state_matches",
+            return_value=True,
+        ):
+            response, sent = self.catalog_turn(*args, edit)
+        self.assertEqual("ok", response["status"], response)
+        self.assert_catalog_submission(sent, language=format_state(["en"]))
 
     def assert_catalog_edits(self, field, first, second, third):
         for side, values, condition in (

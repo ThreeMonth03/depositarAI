@@ -4,7 +4,7 @@ import type { Page, Route } from "@playwright/test";
 
 // The CI fixture scores the first two "颱風路徑" results as relevant and returns
 // one overview sentence citing both; "摘要失敗" makes the overview model fail.
-// "火星探測影像" has no relevant result.
+// "火星探測" has no relevant result.
 async function ask(page: Page, query: string) {
   await page.getByRole("textbox", { name: "搜尋或追問" }).fill(query);
   await page.getByRole("button", { name: "送出搜尋" }).click();
@@ -93,7 +93,7 @@ test("asks for no overview when nothing is clearly relevant", async ({
       overviews.push(request.url());
   });
   await page.goto("/");
-  await ask(page, "火星探測影像");
+  await ask(page, "火星探測");
   await expect(
     page.locator(".results").last().locator(".result-card"),
   ).toHaveCount(5);

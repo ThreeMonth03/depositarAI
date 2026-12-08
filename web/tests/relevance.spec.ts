@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
-// The CI fixture reranker scores "火星探測影像" below the relevance floor for
+// The CI fixture reranker scores "火星探測" below the relevance floor for
 // every result, and "颱風路徑" above it for the first two results only.
 async function ask(page: Page, query: string) {
   await page.getByRole("textbox", { name: "搜尋或追問" }).fill(query);
@@ -25,7 +25,7 @@ test("says plainly when nothing is relevant, before the collapsed results", asyn
   page,
 }) => {
   await page.goto("/");
-  await ask(page, "火星探測影像");
+  await ask(page, "火星探測");
   const reason = lastAnswer(page).locator(".message-text");
   await expect(reason).toHaveText(
     "沒有找到明顯相關的資料。可以換個關鍵字再試。",
