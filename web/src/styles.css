@@ -185,7 +185,7 @@ button:disabled {
 .help-link,
 .header-disclosure > summary,
 .examples button,
-.error button {
+.state-notice:is(.error, .info) button {
   min-height: var(--target);
   padding-inline: var(--space-3);
   border: 1px solid transparent;
@@ -196,7 +196,7 @@ button:disabled {
 }
 
 .examples button,
-.error button {
+.state-notice:is(.error, .info) button {
   border-color: var(--line);
   background: var(--surface);
 }
@@ -240,7 +240,7 @@ button:disabled {
 .header-disclosure[open] > summary,
 .help-link:hover,
 .examples button:hover:not(:disabled),
-.error button:hover:not(:disabled) {
+.state-notice:is(.error, .info) button:hover:not(:disabled) {
   background: var(--tint);
 }
 
@@ -756,7 +756,12 @@ button:disabled {
   background: var(--error-bg);
 }
 
-.error > p {
+.state-notice.info {
+  color: var(--ink);
+  background: var(--subtle);
+}
+
+.state-notice:is(.error, .info) > p {
   margin: 0;
 }
 
@@ -765,14 +770,14 @@ button:disabled {
   font-variant-numeric: tabular-nums;
 }
 
-.error-actions {
+.notice-actions {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: var(--space-2) var(--space-4);
 }
 
-.error-actions:not(:empty) {
+.notice-actions:not(:empty) {
   margin-block-start: var(--space-3);
 }
 

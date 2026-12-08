@@ -1,5 +1,6 @@
 """Probe the origin without exposing the synthetic client key or headers."""
 
+from email.utils import parsedate_to_datetime
 from http.client import HTTPSConnection
 import json
 import re
@@ -63,6 +64,43 @@ def assert_local_error(response, status, error, *, hsts, challenge=False):
     }
     assert {name.lower() for name in headers} <= allowed
     assert json.load(response) == {"error": error}
+
+
+def assert_maintenance(
+    response,
+    *,
+    hsts,
+    api=False,
+    challenge=False,
+    retry_after="60",
+    planned=False,
+):
+    assert response.status == 503, response.status
+    headers = response.headers
+    assert_response_policy(headers, hsts=hsts, challenge=challenge)
+    assert headers.get_all("Retry-After") == [retry_after]
+    assert headers.get("X-DepositAR-Maintenance") == (
+        "planned" if planned else None
+    )
+    if api:
+        assert headers.get_all("Content-Type") == ["application/json"]
+        assert json.load(response) == {
+            "error": {"code": "public_entry_maintenance"}
+        }
+        return
+    assert headers.get_all("Content-Type") == ["text/html; charset=utf-8"]
+    page = response.read().decode("utf-8")
+    assert 'data-public-entry-mode="maintenance"' in page
+    assert "服務維護中" in page and "Service maintenance" in page
+    assert "prefers-color-scheme: dark" in page
+    assert not re.search(r"\b(?:src|href)\s*=|\burl\s*\(|@import", page)
+    if retry_after == "60":
+        assert "<time>" not in page and "服務稍後恢復" in page
+    else:
+        time = parsedate_to_datetime(retry_after).strftime(
+            "%Y-%m-%d %H:%M UTC"
+        )
+        assert f"<time>{time}</time>" in page
 
 
 class TLSConnection(HTTPSConnection):

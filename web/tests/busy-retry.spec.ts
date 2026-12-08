@@ -119,6 +119,7 @@ for (const [name, access] of [["guest", anonymousAccess]] as const) {
     await expect(alert).toContainText("服務正在處理其他搜尋", {
       timeout: 15_000,
     });
+    await expect(alert).toHaveCSS("border-left-color", "rgb(138, 48, 39)");
     // The first attempt plus three automatic retries, then nothing more.
     expect(bodies).toHaveLength(4);
     await expect(alert).not.toContainText("額度");

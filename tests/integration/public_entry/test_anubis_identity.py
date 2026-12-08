@@ -37,7 +37,7 @@ from tests.integration.public_entry.office_edge_fixture import (
     DOWNLOAD_PATH,
     OfficeEdgeFixture,
     loopback_forwarder,
-    stall_after_tls,
+    tls_upstream,
 )
 from tests.integration.public_entry.gateway_switch_fixture import (
     GatewaySwitchFixture,
@@ -781,15 +781,13 @@ class SSHReverseOfficeEdgeTests(NativePublicGatewayFixture):
             self.assertTrue(identity)
             self.assert_vm_ready()
             relay.stalled.set()
-            self.office.assert_vm_transport_error(
-                self.public_port, 503, "service_unavailable"
-            )
+            self.office.assert_vm_maintenance(self.public_port)
             relay.stalled.clear()
-            self.assert_read_timeout(relay)
+            self.assert_upstream_maintenance(relay, status=None)
+            self.assert_upstream_maintenance(relay, status=504)
 
-        self.office.assert_vm_transport_error(
-            self.public_port, 502, "bad_gateway"
-        )
+        self.office.assert_vm_maintenance(self.public_port)
+        self.office.assert_vm_maintenance(self.public_port, path="/api/turn")
         with loopback_forwarder(
             self.office.origin_port, listen_port=forward_port
         ):
@@ -797,15 +795,13 @@ class SSHReverseOfficeEdgeTests(NativePublicGatewayFixture):
             current = self.command([*vm, "ps", "-q", "edge"]).stdout.strip()
             self.assertEqual(current, identity)
 
-    def assert_read_timeout(self, relay):
-        with stall_after_tls(self.office.certs / "origin") as (
+    def assert_upstream_maintenance(self, relay, *, status):
+        with tls_upstream(self.office.certs / "origin", status=status) as (
             port,
             requested,
         ):
             relay.origin_port = port
-            self.office.assert_vm_transport_error(
-                self.public_port, 503, "service_unavailable"
-            )
+            self.office.assert_vm_maintenance(self.public_port)
             self.assertTrue(
                 requested.is_set(), "origin received no HTTP request"
             )
@@ -1006,6 +1002,26 @@ class NativePublicGatewayTests(OfficeGatewayFixture):
                 expected=502,
             )
             self.public_probe("office-unavailable", "/healthz")
+
+    def test_office_planned_maintenance_keeps_healthy_origin_closed(self):
+        published = self.compose("port", "vm-proxy", "8443").stdout.strip()
+        port = int(published.rsplit(":", 1)[-1])
+        marker = self.office.certs / "vm" / edge_tls_config.VM_MAINTENANCE_FILE
+        self.assertTrue(self.office.published_health(port))
+        marker.write_text("2099-01-01T00:00:00Z\n")
+        try:
+            for path in ("/", "/api/turn"):
+                self.office.assert_vm_maintenance(
+                    port,
+                    path=path,
+                    retry_after="Thu, 01 Jan 2099 00:00:00 GMT",
+                    planned=True,
+                )
+            marker.write_text("2000-01-01T00:00:00Z\n")
+            self.office.assert_vm_maintenance(port, planned=True)
+        finally:
+            marker.unlink()
+        self.assertTrue(self.office.published_health(port))
 
     @contextmanager
     def monitor_office_edge(self):

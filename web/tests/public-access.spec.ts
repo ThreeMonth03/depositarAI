@@ -1,3 +1,4 @@
+import AxeBuilder from "@axe-core/playwright";
 import { anonymousAccess, privateAccess } from "./access-fixture";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
@@ -216,14 +217,15 @@ test("maintenance on access offers a manual recheck before enabling search", asy
     return checks === 1
       ? route.fulfill({
           status: 503,
+          headers: { "Retry-After": "60" },
           json: { error: { code: "public_entry_maintenance" } },
         })
       : route.fulfill({ json: anonymousAccess });
   });
   await page.goto("/");
-  await expect(page.getByRole("alert")).toContainText(
-    "搜尋服務維護中，請稍後再試。",
-  );
+  const notice = page.getByRole("alert");
+  await expect(notice).toContainText("搜尋服務維護中，請稍後再試。");
+  await expect(notice).toHaveCSS("border-left-color", "rgb(20, 100, 72)");
   const input = page.getByRole("textbox", { name: "搜尋或追問" });
   await expect(input).toBeDisabled();
   expect(checks).toBe(1);
@@ -266,6 +268,10 @@ test("a guest can retry invalid input and unavailable service with the same sess
   expect(turns).toHaveLength(1);
   await submit(page);
   await expect(page.getByRole("alert")).toContainText("搜尋服務暫時無法使用");
+  await expect(page.getByRole("alert")).toHaveCSS(
+    "border-left-color",
+    "rgb(138, 48, 39)",
+  );
   await expect(page.getByRole("textbox", { name: "搜尋或追問" })).toBeEnabled();
   expect(turns).toHaveLength(2);
   await submit(page);
@@ -311,6 +317,112 @@ test("maintenance during a turn allows retry with the existing session and versi
   await expect(page.getByRole("alert")).toHaveCount(0);
   expect(sessions).toBe(1);
   expect(turns).toEqual([0, 0]);
+});
+
+const outage = {
+  status: 503,
+  headers: { "Retry-After": "Thu, 01 Jan 2099 04:30:00 GMT" },
+  json: { error: { code: "public_entry_maintenance" } },
+};
+
+const maintenanceColors = {
+  light: {
+    background: "rgb(238, 242, 239)",
+    border: "rgb(20, 100, 72)",
+    text: "rgb(21, 42, 36)",
+  },
+  dark: {
+    background: "rgb(41, 52, 46)",
+    border: "rgb(160, 223, 191)",
+    text: "rgb(239, 246, 241)",
+  },
+};
+
+test.describe("office edge maintenance", () => {
+  test.use({ timezoneId: "Asia/Taipei" });
+
+  for (const [device, viewport] of Object.entries({
+    desktop: { width: 1280, height: 900 },
+    mobile: { width: 390, height: 844 },
+  })) {
+    for (const colorScheme of ["light", "dark"] as const) {
+      test(`${device} ${colorScheme} retains the query and offers one-click retry`, async ({
+        page,
+      }) => {
+        await page.setViewportSize(viewport);
+        await page.emulateMedia({ colorScheme });
+        let sessions = 0;
+        const turns: { query: string; version: number }[] = [];
+        await page.route("**/api/**", (route) => {
+          const path = new URL(route.request().url()).pathname;
+          if (path === "/api/access")
+            return route.fulfill({ json: anonymousAccess });
+          if (path === "/api/session") {
+            sessions++;
+            return route.fulfill({ json: session });
+          }
+          const { query, version } = route.request().postDataJSON();
+          turns.push({ query, version });
+          return route.fulfill(turns.length === 1 ? outage : { json: reply });
+        });
+        await page.goto("/");
+        await submit(page);
+        const notice = page.getByRole("alert");
+        await expect(notice).toContainText("服務維護中，預計 12:30 恢復");
+        const { background, border, text } = maintenanceColors[colorScheme];
+        await expect(notice).toHaveCSS("background-color", background);
+        await expect(notice).toHaveCSS("border-left-color", border);
+        await expect(notice).toHaveCSS("color", text);
+        const draft = page.getByRole("textbox", { name: "搜尋或追問" });
+        await expect(draft).toHaveValue("河川水質");
+        const audit = await new AxeBuilder({ page }).analyze();
+        expect(audit.violations).toEqual([]);
+        await page.screenshot({
+          path: `test-results/ui-preview/maintenance-${device}-${colorScheme}.png`,
+          animations: "disabled",
+        });
+        expect(turns).toEqual([{ query: "河川水質", version: 0 }]);
+        await page.getByRole("button", { name: "重試這次搜尋" }).click();
+        await expect(page.locator(".assistant")).toContainText("測試搜尋回覆");
+        await expect(draft).toHaveValue("");
+        expect(sessions).toBe(1);
+        expect(turns).toEqual([
+          { query: "河川水質", version: 0 },
+          { query: "河川水質", version: 0 },
+        ]);
+      });
+    }
+  }
+
+  test("a maintenance draft can be resent after the session expires", async ({
+    page,
+  }) => {
+    await page.clock.install({ time: new Date("2099-01-01T04:20:00Z") });
+    let sessions = 0;
+    let turns = 0;
+    await page.route("**/api/**", (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path === "/api/access")
+        return route.fulfill({ json: anonymousAccess });
+      if (path === "/api/session") {
+        sessions++;
+        return route.fulfill({ json: { ...session, expires_in: 120 } });
+      }
+      expect(route.request().postDataJSON().query).toBe("河川水質");
+      return route.fulfill(++turns === 1 ? outage : { json: reply });
+    });
+    await page.goto("/");
+    await submit(page);
+    await expect(page.getByRole("alert")).toContainText("服務維護中");
+    await page.clock.fastForward(121_000);
+    await expect(page.getByRole("textbox", { name: "搜尋或追問" })).toHaveValue(
+      "河川水質",
+    );
+    expect(turns).toBe(1);
+    await page.getByRole("button", { name: "重試這次搜尋" }).click();
+    await expect(page.locator(".assistant")).toContainText("測試搜尋回覆");
+    expect(sessions).toBe(2);
+  });
 });
 
 test("an interrupted turn requires a new search before another model request", async ({
@@ -479,6 +591,7 @@ for (const [code, message] of [
     await page.getByRole("button", { name: "送出搜尋" }).click();
     const alert = page.getByRole("alert");
     await expect(alert).toContainText(message);
+    await expect(alert).toHaveCSS("border-left-color", "rgb(138, 48, 39)");
     await expect(alert).toContainText("約 2 分鐘後再試");
     await expect(
       alert.getByRole("link", { name: "免費登入，取得較多額度" }),

@@ -7,11 +7,12 @@ import io
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 from search.operations import cli, lifecycle, model_integrity, model_volume
 from search.operations import state
@@ -48,6 +49,71 @@ CATALOG = "depositar-ai-catalog-" + "1" * 12 + "-" + "2" * 12
 RELEASE = "depositar-ai-release-" + "1" * 12 + "-" + PREVIOUS[:12]
 TARGET_RELEASE = "depositar-ai-release-" + "1" * 12 + "-" + REVISION[:12]
 GPU_CONTAINERS = (fixtures.SCOPE, fixtures.PLANNER, fixtures.RERANKER)
+
+
+class VmDowntimeTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.marker = self.root / cutover.edge_tls_config.VM_MAINTENANCE_FILE
+        self.origin = "https://search.example.test"
+        self.command = ["synthetic-cutover"]
+
+    def run_downtime(self, restore_at=None):
+        cutover.vm_downtime(
+            self.root,
+            self.origin,
+            self.command,
+            restore_at=restore_at,
+            ca_file=None,
+        )
+
+    def test_enters_before_stop_and_reopens_after_verified_startup(self):
+        def preflight(origin, ca_file):
+            self.assertEqual((origin, ca_file), (self.origin, None))
+            self.assertEqual(self.marker.read_text(), "2099-01-01T00:00:00Z\n")
+
+        def cut_over(command, *, check):
+            self.assertEqual(command, self.command)
+            self.assertTrue(check)
+            verifier.assert_called_once()
+            self.assertTrue(self.marker.exists())
+
+        with (
+            patch.object(
+                cutover, "_verify_vm_maintenance", side_effect=preflight
+            ) as verifier,
+            patch.object(cutover.subprocess, "run", side_effect=cut_over),
+        ):
+            self.run_downtime("2099-01-01T08:00:00+08:00")
+        self.assertFalse(self.marker.exists())
+
+    def test_failed_cutover_keeps_maintenance_until_recovered(self):
+        with (
+            patch.object(cutover, "_verify_vm_maintenance"),
+            patch.object(cutover.subprocess, "run") as run,
+        ):
+            run.side_effect = subprocess.CalledProcessError(1, self.command)
+            with self.assertRaises(subprocess.CalledProcessError):
+                self.run_downtime()
+            self.assertEqual(self.marker.read_text(), "unknown\n")
+            run.side_effect = None
+            self.run_downtime()
+        self.assertFalse(self.marker.exists())
+
+    def test_unconfirmed_vm_refuses_to_begin_the_outage(self):
+        connection = Mock()
+        response = connection.getresponse.return_value = MagicMock()
+        response.__enter__.return_value = response
+        response.status = 503
+        response.getheader.return_value = None
+        with (
+            patch.object(cutover, "HTTPSConnection", return_value=connection),
+            patch.object(cutover.subprocess, "run") as run,
+            self.assertRaisesRegex(ValueError, "vm_maintenance_not_active"),
+        ):
+            self.run_downtime()
+        run.assert_not_called()
+        self.assertTrue(self.marker.exists())
 
 
 class CutoverTests(unittest.TestCase):

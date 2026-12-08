@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="zh-Hant">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>服務維護中 · Service maintenance | depositar AI</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --canvas: #f7f9f7;
+    --surface: #fff;
+    --line: #d5dfd9;
+    --ink: #152a24;
+    --muted: #4e625a;
+    --accent: #146448;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --canvas: #141b18;
+      --surface: #1d2722;
+      --line: #40564b;
+      --ink: #edf6f0;
+      --muted: #b6c8bf;
+      --accent: #8cdbb6;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    display: grid;
+    place-items: center;
+    padding: 1rem;
+    color: var(--ink);
+    background: var(--canvas);
+    font: 1rem/1.65 system-ui, sans-serif;
+  }
+  main {
+    width: min(100%, 34rem);
+    padding: clamp(1.5rem, 6vw, 3rem);
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-top: .25rem solid var(--accent);
+    border-radius: 1rem;
+  }
+  h1 { margin: 0; font-size: clamp(1.65rem, 5vw, 2.25rem); }
+  h2 { margin: 0; font-size: 1.125rem; }
+  p { margin: .35rem 0 0; color: var(--muted); }
+  .brand { margin: 0 0 1rem; color: var(--accent); font-weight: 700; }
+  section { margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--line); }
+</style>
+<main @MARKER@>
+  <p class="brand">depositar AI</p>
+  <h1>服務維護中</h1>
+  <p>$vm_maintenance_zh</p>
+  <section lang="en">
+    <h2>Service maintenance</h2>
+    <p>$vm_maintenance_en</p>
+  </section>
+</main>
+</html>

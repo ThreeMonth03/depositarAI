@@ -34,6 +34,12 @@
         "target": "/etc/nginx/abuse.js",
         "read_only": true,
         "bind": {"create_host_path": false}
+      }, {
+        "type": "bind",
+        "source": "./vm-maintenance.js",
+        "target": "/etc/nginx/vm-maintenance.js",
+        "read_only": true,
+        "bind": {"create_host_path": false}
       }],
       "logging": {
         "driver": "json-file",

@@ -17,7 +17,24 @@ stream {
 }
 http {
     map $request_id $audit_id { default $request_id; }
+    js_import maintenance from /etc/nginx/vm-maintenance.js;
+    js_set $vm_maintenance_state maintenance.state;
+    js_set $vm_maintenance_retry_after maintenance.retryAfter;
+    js_set $vm_maintenance_time maintenance.displayTime;
+    map $vm_maintenance_time $vm_maintenance_zh {
+        "" "服務稍後恢復。";
+        default "預計恢復時間 <time>$vm_maintenance_time</time>";
+    }
+    map $vm_maintenance_time $vm_maintenance_en {
+        "" "The service will be back shortly.";
+        default "Estimated recovery <time>$vm_maintenance_time</time>";
+    }
+    map $uri $vm_maintenance_response {
+        ~^/api(?:/|$) json;
+        default html;
+    }
     @HTTP@
+    proxy_hide_header @VM_MAINTENANCE_HEADER@;
     server {
         listen unix:/tmp/edge-https.sock ssl proxy_protocol;
         set_real_ip_from unix:;
@@ -29,16 +46,18 @@ http {
         if ($http_host != "@AUTHORITY@") {
             return 421 '{"error":{"code":"misdirected_request"}}';
         }
-        error_page 502 = @bad_gateway;
-        error_page 504 = @gateway_timeout;
-        location @bad_gateway {
-            return 502 '{"error":{"code":"bad_gateway"}}';
+        error_page 502 503 504 = @maintenance;
+        location @maintenance {
+            set $vm_maintenance_page '@VM_MAINTENANCE_HTML@';
+            set $vm_maintenance_error '{"error":{"code":"@VM_MAINTENANCE_CODE@"}}';
+            set $vm_maintenance_header '@VM_MAINTENANCE_HEADER@';
+            js_content maintenance.respond;
         }
-        location @gateway_timeout {
-            return @VM_TIMEOUT_STATUS@ '{"error":{"code":"@VM_TIMEOUT_CODE@"}}';
-        }
+        set $vm_maintenance_path '@VM_MAINTENANCE_PATH@';
         location / {
+            if ($vm_maintenance_state != "") { return 503; }
             @PROXY@
+            proxy_intercept_errors on;
             proxy_ssl_server_name on;
             proxy_ssl_name @ORIGIN_NAME@;
             proxy_ssl_verify on;

@@ -1071,6 +1071,8 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
             "public_entry.test_anubis_identity.NativePublicGatewayTests."
             "test_office_https_local_origin_upstream_failure",
             "public_entry.test_anubis_identity.NativePublicGatewayTests."
+            "test_office_planned_maintenance_keeps_healthy_origin_closed",
+            "public_entry.test_anubis_identity.NativePublicGatewayTests."
             "test_origin_published_port_reaches_apisix",
             "public_entry.test_anubis_identity.NativePublicGatewayTests."
             "test_origin_requires_source_and_approved_certificate",
