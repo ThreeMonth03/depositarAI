@@ -409,7 +409,7 @@ test("guest mode lets visitors search immediately with a compact mobile layout",
   await page.setViewportSize({ width: 320, height: 780 });
   await page.goto("/");
   await expect(page.getByRole("textbox", { name: "搜尋或追問" })).toBeEnabled();
-  await expect(page.getByText(/訪客使用.*最多/)).toHaveCount(0);
+  await expect(page.getByText(/訪客每.*最多可搜尋/)).toHaveCount(0);
   await expect(
     page.getByRole("link", { name: "免費登入，取得較多額度" }),
   ).toHaveCount(0);

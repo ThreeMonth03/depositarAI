@@ -2,15 +2,21 @@ import { PUBLIC_ENTRY_MAINTENANCE_MESSAGE } from "./api";
 
 export function SearchAccess({
   status,
-  redirecting,
+  phase,
   interrupted,
+  condition,
   retryVerification,
+  confirmVerification,
+  cancelVerification,
   recheck,
 }: {
   status: "checking" | "ready" | "verify" | "unavailable" | "maintenance";
-  redirecting: boolean;
+  phase?: "automatic" | "required" | "storage-unavailable" | "leaving";
   interrupted: boolean;
+  condition: boolean;
   retryVerification: () => void;
+  confirmVerification: () => void;
+  cancelVerification: () => void;
   recheck: () => void;
 }) {
   if (status === "checking")
@@ -30,19 +36,28 @@ export function SearchAccess({
         <button onClick={recheck}>重新確認</button>
       </div>
     );
-  if (status === "verify" && redirecting)
+  if (phase === "automatic" || phase === "leaving")
     return (
       <p className="access-status" role="status">
-        {interrupted
-          ? "正在驗證瀏覽器，驗證後會開始新的搜尋對話。"
-          : "正在驗證瀏覽器…"}
+        正在驗證瀏覽器…
       </p>
     );
-  if (status === "verify")
+  if (phase === "storage-unavailable")
+    return (
+      <div className="state-notice error access-unavailable" role="alert">
+        <span>無法暫存這次的查詢，驗證後請重新輸入</span>
+        <button onClick={confirmVerification}>繼續驗證</button>
+        <button onClick={cancelVerification}>取消</button>
+      </div>
+    );
+  if (status === "verify" || phase === "required")
     return (
       <div className="state-notice error access-unavailable" role="alert">
         <span>
-          無法完成瀏覽器驗證。{interrupted && "重新驗證會開始新的搜尋對話。"}
+          {condition && "條件未套用。"}
+          {interrupted
+            ? "需要重新完成瀏覽器驗證，驗證後會重新開始搜尋"
+            : "無法完成瀏覽器驗證。請確認瀏覽器允許 cookie 與 JavaScript，再重新驗證。"}
         </span>
         <button onClick={retryVerification}>重新驗證</button>
       </div>

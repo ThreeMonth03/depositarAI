@@ -847,7 +847,8 @@ export function Results({
     state: SearchState;
     tools: ConditionTools;
     disabled: boolean;
-    onEdit: (edit: ConditionEdit, label: string) => void;
+    notice?: ReactNode;
+    onEdit: (edit: ConditionEdit, label: string) => Promise<false | void>;
   };
 }) {
   if (!result.search) return null;
@@ -980,6 +981,7 @@ export function Results({
           }
         />
       )}
+      {conditionEditor?.notice}
       <ResultNotices result={result} unconfirmed={unconfirmed} />
       {tier(0, weak ?? cards.length)}
       {weak !== null && (

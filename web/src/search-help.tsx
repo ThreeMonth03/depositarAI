@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import type { MouseEvent, ReactNode } from "react";
+import type { MouseEvent } from "react";
+import { flushSync } from "react-dom";
 import type { Access } from "./api";
 import searchSymbol from "./assets/search-symbol.svg?no-inline";
 
@@ -30,25 +31,23 @@ export function useHelpNavigation() {
   const searchScroll = useRef(0);
   const helpLink = useRef<HTMLAnchorElement>(null);
   const previousView = useRef(showHelp);
+  const searchRestoration = useRef(history.scrollRestoration);
 
   useLayoutEffect(() => {
-    const restoration = history.scrollRestoration;
-    history.scrollRestoration = "manual";
     const syncView = () => {
       const nextView = location.pathname === helpPath;
-      if (nextView && !previousView.current)
-        searchScroll.current = window.scrollY;
-      setShowHelp(nextView);
+      if (nextView === previousView.current) return;
+      if (nextView) searchScroll.current = window.scrollY;
+      // Keep the search layout in place when the browser restores its entry.
+      flushSync(() => setShowHelp(nextView));
     };
     window.addEventListener("popstate", syncView);
-    return () => {
-      window.removeEventListener("popstate", syncView);
-      history.scrollRestoration = restoration;
-    };
+    return () => window.removeEventListener("popstate", syncView);
   }, []);
 
   useLayoutEffect(() => {
     document.title = showHelp ? "說明 | depositar AI" : "depositar AI";
+    if (showHelp) history.scrollRestoration = "manual";
     if (previousView.current && !showHelp) {
       helpLink.current?.focus({ preventScroll: true });
       window.scrollTo(0, searchScroll.current);
@@ -68,6 +67,7 @@ export function useHelpNavigation() {
     if (history.state?.fromSearch === true) history.back();
     else {
       history.replaceState(null, "", "/");
+      history.scrollRestoration = searchRestoration.current;
       setShowHelp(false);
     }
   }
@@ -97,7 +97,7 @@ function guestAllowance(access: Access | null) {
         : `${seconds} 秒`;
   return (
     <p>
-      訪客使用 · 每 {window}最多 {turns} 次搜尋
+      訪客每 {window}最多可搜尋 {turns} 次。
     </p>
   );
 }
@@ -106,23 +106,64 @@ export function SearchHelp({
   clock,
   access,
   returnToSearch,
-  children,
 }: {
   clock: string;
   access: Access | null;
   returnToSearch: (event: MouseEvent<HTMLAnchorElement>) => void;
-  children: ReactNode;
 }) {
   const title = useRef<HTMLHeadingElement>(null);
-  const [chapter, setChapter] = useState(currentChapter);
+  const sections = useRef<HTMLDivElement>(null);
+  const selected = useRef<{ id: string; scrollY: number } | null>(null);
+  const [chapter, setChapter] = useState(
+    () => currentChapter() ?? chapters[0].id,
+  );
+
+  function selectChapter(id: (typeof chapters)[number]["id"]) {
+    focusChapter(id);
+    selected.current = { id, scrollY: window.scrollY };
+    setChapter(id);
+  }
 
   useLayoutEffect(() => {
     const initialChapter = currentChapter();
-    if (initialChapter) focusChapter(initialChapter);
+    if (initialChapter) selectChapter(initialChapter);
     else {
       title.current?.focus({ preventScroll: true });
       window.scrollTo(0, 0);
     }
+
+    const updateChapter = () => {
+      const target = selected.current;
+      if (target?.scrollY === window.scrollY) {
+        const heading = document.getElementById(target.id);
+        const top = heading?.getBoundingClientRect().top;
+        if (top !== undefined && top >= 0 && top < window.innerHeight) return;
+      }
+      selected.current = null;
+      const readingLine = Math.min(window.innerHeight / 3, 144);
+      let visible: (typeof chapters)[number]["id"] = chapters[0].id;
+      for (const { id } of chapters) {
+        const heading = document.getElementById(id);
+        if (heading && heading.getBoundingClientRect().top <= readingLine)
+          visible = id;
+      }
+      if (
+        window.scrollY > 0 &&
+        Math.ceil(window.scrollY + window.innerHeight) >=
+          document.documentElement.scrollHeight
+      )
+        visible = chapters[chapters.length - 1].id;
+      setChapter(visible);
+    };
+    const observer = new ResizeObserver(updateChapter);
+    if (sections.current) observer.observe(sections.current);
+    window.addEventListener("scroll", updateChapter, { passive: true });
+    window.addEventListener("resize", updateChapter);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("scroll", updateChapter);
+      window.removeEventListener("resize", updateChapter);
+    };
   }, []);
 
   const content = {
@@ -183,7 +224,6 @@ export function SearchHelp({
         <h1 id="help-title" tabIndex={-1} ref={title}>
           說明
         </h1>
-        {children}
         <div className="help-layout">
           <nav className="help-nav" aria-label="說明章節">
             {chapters.map(({ id, title }) => (
@@ -194,15 +234,14 @@ export function SearchHelp({
                 onClick={(event) => {
                   if (!followHere(event)) return;
                   history.replaceState(history.state, "", `#${id}`);
-                  setChapter(id);
-                  focusChapter(id);
+                  selectChapter(id);
                 }}
               >
                 {title}
               </a>
             ))}
           </nav>
-          <div className="help-content">
+          <div className="help-content" ref={sections}>
             {chapters.map(({ id, title }) => (
               <section aria-labelledby={id} key={id}>
                 <h2 id={id} tabIndex={-1}>

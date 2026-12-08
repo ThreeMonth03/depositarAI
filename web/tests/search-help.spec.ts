@@ -9,7 +9,7 @@ const chapters = [
   "資料與隱私",
   "測試紀錄",
 ];
-const allowance = "訪客使用 · 每 2 小時最多 173 次搜尋";
+const allowance = "訪客每 2 小時最多可搜尋 173 次。";
 const accessWithAllowance = {
   ...anonymousAccess,
   limits: { turns: 173, window_seconds: 7200 },
@@ -112,7 +112,7 @@ test("direct help navigation serves the app while unknown and hidden routes stay
   expect(response?.headers()["cache-control"]).toBe("no-store");
   await expect(page).toHaveTitle("說明 | depositar AI");
   await expect(page.getByRole("heading", { name: "資料與隱私" })).toBeFocused();
-  await expect(page.getByText(/訪客使用.*最多/)).toHaveCount(0);
+  await expect(page.getByText(/訪客.*最多/)).toHaveCount(0);
   expect((await request.head("/help")).status()).toBe(200);
   expect((await request.post("/help")).status()).toBe(405);
   for (const path of [
@@ -153,6 +153,9 @@ for (const [device, viewport] of [
       await expect(heading).toBeFocused();
       const nav = page.getByRole("navigation", { name: "說明章節" });
       await expect(nav.getByRole("link")).toHaveText(chapters);
+      const current = nav.locator('[aria-current="location"]');
+      await expect(current).toHaveText("使用方式");
+      await expect(current).toHaveCSS("box-shadow", /inset/);
       await expect(page.getByRole("heading", { level: 2 })).toHaveText(
         chapters,
       );
@@ -194,4 +197,48 @@ for (const [device, viewport] of [
       await expect(page.getByText(allowance)).toHaveCount(0);
     });
   }
+}
+
+test("chapter navigation tracks the visible section when scrolling from a deep link", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 480 });
+  await page.route("**/api/access", (route) =>
+    route.fulfill({ json: privateAccess }),
+  );
+  await page.goto("/help#privacy");
+  const current = page
+    .getByRole("navigation", { name: "說明章節" })
+    .locator('[aria-current="location"]');
+  await expect(current).toHaveText("資料與隱私");
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await expect(current).toHaveText("使用方式");
+  await page
+    .getByRole("heading", { name: "條件與格式" })
+    .evaluate((heading) =>
+      window.scrollBy(0, heading.getBoundingClientRect().top - 125),
+    );
+  await expect(current).toHaveText("條件與格式");
+});
+
+for (const [seconds, time] of [
+  [60, "1 分鐘"],
+  [61, "61 秒"],
+] as const) {
+  test(`the guest allowance uses the configured ${time} window`, async ({
+    page,
+  }) => {
+    await page.route("**/api/access", (route) =>
+      route.fulfill({
+        json: {
+          ...anonymousAccess,
+          limits: { turns: 9, window_seconds: seconds },
+        },
+      }),
+    );
+    await page.goto("/help#limits");
+    await expect(page.getByRole("region", { name: "使用限制" })).toContainText(
+      `訪客每 ${time}最多可搜尋 9 次。`,
+    );
+  });
 }

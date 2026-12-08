@@ -67,7 +67,10 @@ function SearchApp() {
     access,
     accessInfo,
     verification,
+    draft,
     retryVerification,
+    confirmVerification,
+    cancelVerification,
     canRetry,
     retryAt,
     retry,
@@ -76,7 +79,7 @@ function SearchApp() {
     editConditions,
     recheckAccess,
     retryOverview,
-  } = useSearchSession(topK);
+  } = useSearchSession(topK, showHelp);
 
   useEffect(() => {
     setTopK(DEFAULT_RESULT_LIMIT);
@@ -120,6 +123,10 @@ function SearchApp() {
     isRunning,
     onNew,
   });
+  useEffect(() => {
+    if (draft !== null) runtime.thread.composer.setText(draft);
+  }, [draft, runtime]);
+
   const newestFirst = [...messages].reverse();
   const latestResultId = newestFirst.find(
     (message) => message.result?.search,
@@ -134,6 +141,7 @@ function SearchApp() {
     isResetting ||
     captureBlocked ||
     mustReset ||
+    verification?.phase === "leaving" ||
     access !== "ready";
   const hasConversation = messages.length > 0;
   const resultLimit = (
@@ -160,12 +168,17 @@ function SearchApp() {
     latest.result?.status === "clarification_required"
       ? `${latest.text} 新條件尚未套用。`
       : "";
+  const showConditionAccess =
+    verification?.condition && latestResultId && conditionTurn?.conditionTools;
   const accessNotice = (
     <SearchAccess
       status={access}
-      redirecting={verification !== null && verification.phase !== "required"}
+      phase={verification?.phase}
       interrupted={verification?.interrupted ?? false}
+      condition={verification?.condition ?? false}
       retryVerification={retryVerification}
+      confirmVerification={confirmVerification}
+      cancelVerification={cancelVerification}
       recheck={recheckAccess}
     />
   );
@@ -328,9 +341,12 @@ function SearchApp() {
                                       state: conditionTurn.result.state,
                                       tools: conditionTurn.conditionTools,
                                       disabled: composerDisabled,
+                                      notice: showConditionAccess
+                                        ? accessNotice
+                                        : undefined,
                                       onEdit: (edit, label) => {
                                         restoreConditions.current = true;
-                                        void editConditions(edit, label);
+                                        return editConditions(edit, label);
                                       },
                                     }
                                   : undefined
@@ -349,7 +365,7 @@ function SearchApp() {
                 </ThreadPrimitive.Messages>
               </div>
               {isRunning && <SearchProgress waiting={waiting} />}
-              {!showHelp && accessNotice}
+              {!showHelp && !showConditionAccess && accessNotice}
               {error && (
                 <div className="state-notice error" role="alert">
                   <p>{error}</p>
@@ -413,9 +429,7 @@ function SearchApp() {
           clock={clock}
           access={accessInfo}
           returnToSearch={returnToSearch}
-        >
-          {access === "verify" && accessNotice}
-        </SearchHelp>
+        />
       )}
     </AssistantRuntimeProvider>
   );

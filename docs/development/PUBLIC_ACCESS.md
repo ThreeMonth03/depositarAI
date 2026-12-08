@@ -196,10 +196,14 @@ Bearer 與相同 `kind:subject` owner，可在 turn 尚未結束時使用，不�
 
 Anubis 固定在 v1.28.1 與映像 digest，採 bbolt 持久化、獨立簽署金鑰及有限
 CPU／記憶體。外層 Nginx 對狀態查詢、建立 session、turn 與 overview 執行
-auth_request。需要新挑戰時，API 回傳 `403 challenge_required` JSON。前端在同一分頁導向
-`/verify`，驗證後固定回到 `/`。若文字搜尋因驗證而未受理，前端將查詢暫存在該分頁的
-`sessionStorage`，回到首頁後取出並清除，再以新對話送出一次。每個分頁在 10 分鐘內
-最多自動導向一次，再遇到挑戰時會顯示「重新驗證」。
+auth_request。需要新挑戰時，API 回傳 `403 challenge_required` JSON。搜尋頁沒有對話時，
+前端在同一分頁自動導向 `/verify`。已有對話時保留畫面，由使用者按「重新驗證」才離開。
+說明頁可直接開啟，離開說明返回搜尋時才會啟動驗證。
+
+驗證固定導回 `/`。前端在離開前將未受理的文字查詢暫存在該分頁的 `sessionStorage`。
+兩分鐘內經驗證導回首頁且存取檢查通過時，以新對話最多送出一次。超時或失敗時恢復草稿。
+每個分頁在 10 分鐘內最多自動導向一次；冷卻中可手動重新驗證。
+
 有效訪客 cookie 與同一搜尋 Bearer 可在挑戰過期後使用 GET／PATCH／DELETE
 管理自己的搜尋 session。
 
@@ -522,7 +526,8 @@ loopback HTTP 檢查不代替正式 HTTPS 與來源代理鏈驗收。開放流�
 - 驗證網段：從兩個不同來源 IP 確認網段計數分開，同一網段換訪客身分仍共用
   網段額度；瀏覽器自帶 `X-Real-IP`／`X-Forwarded-For`／`X-Depositar-Client-Network`
   不改變網段。
-- 未通過挑戰的 session／turn 回 JSON。瀏覽器從同一分頁完成挑戰後，未受理的文字查詢以新對話送出一次。
+- 未通過挑戰的 session／turn 回 JSON。空白搜尋同分頁自動驗證，有對話時保留畫面等待手動驗證。
+  及時驗證返回且存取檢查通過時，未受理的文字查詢以新對話送出一次。
 - 以多位訪客及多個來源網段驗證全站總量。確認搜尋、追問、重設及訪客間
   session 隔離正常。
 - 額度用完、Redis 不可用、私有 backend 異常時，不會放行無限 AI 請求。

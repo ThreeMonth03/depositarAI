@@ -33,7 +33,7 @@ type ToolProps = {
   disabled: boolean;
 };
 
-type SubmitEdit = (edit: ConditionEdit, label: string) => void;
+type SubmitEdit = (edit: ConditionEdit, label: string) => Promise<false | void>;
 
 function YearEditor({
   state,
@@ -243,14 +243,15 @@ export function ConditionToolbar({
     trigger.current?.focus();
   }
 
-  function apply(event: FormEvent) {
+  async function apply(event: FormEvent) {
     event.preventDefault();
     if (!editor || !value || disabled) return;
-    close();
-    onEdit(
+    const submittedForm = form.current;
+    const applied = await onEdit(
       editor.id ? { op: "update", id: editor.id, value } : { op: "add", value },
       editor.label,
     );
+    if (applied !== false && form.current === submittedForm) close();
   }
 
   function remove(group: ConditionGroup, label: string) {

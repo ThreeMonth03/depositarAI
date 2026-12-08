@@ -19,11 +19,15 @@ function requireVerification(route: Route) {
   });
 }
 
-async function stubVerification(page: Page) {
+async function stubVerification(
+  page: Page,
+  respond?: (route: Route) => Promise<void>,
+) {
   const visits: string[] = [];
   await page.route("**/verify", (route) => {
     const url = new URL(route.request().url());
     visits.push(url.pathname + url.search);
+    if (respond) return respond(route);
     return route.fulfill({
       status: 302,
       headers: {
@@ -111,7 +115,7 @@ test("first access verifies in the same tab and accepts the first search", async
   expect(context.pages()).toEqual([page]);
 });
 
-test("a refused follow-up resumes once in a fresh search and clears the stored query", async ({
+test("a refused follow-up stays visible until the user chooses to verify and replays once", async ({
   page,
   context,
 }) => {
@@ -137,15 +141,21 @@ test("a refused follow-up resumes once in a fresh search and clears the stored q
   });
 
   await page.goto("/");
-  await page.addInitScript((key) => {
-    Object.assign(window, { queryAtLoad: sessionStorage.getItem(key) });
-  }, queryKey);
   await search(page, "河川水質");
   await expect(page.locator(".assistant")).toContainText(replyMessage);
   await search(page, "只要 CSV");
-  await expect(page.getByRole("status")).toContainText(
-    "驗證後會開始新的搜尋對話",
+  await expect(page.getByRole("alert")).toContainText(
+    "需要重新完成瀏覽器驗證，驗證後會重新開始搜尋",
   );
+  await expect(page.locator(".assistant")).toContainText(replyMessage);
+  await expect(page.getByText("河川水質", { exact: true })).toBeVisible();
+  // Wait past the automatic redirect delay while keeping real navigation timing.
+  await page.waitForTimeout(1600);
+  expect(visits).toEqual([]);
+  expect(
+    await page.evaluate((key) => sessionStorage.getItem(key), queryKey),
+  ).toBeNull();
+  await page.getByRole("button", { name: "重新驗證", exact: true }).click();
   await expect.poll(() => turns.length).toBe(3);
   await expect(page.locator(".assistant")).toHaveCount(1);
   await expect(page.locator(".assistant")).toContainText(replyMessage);
@@ -156,9 +166,6 @@ test("a refused follow-up resumes once in a fresh search and clears the stored q
   ).toHaveCount(0);
   expect(context.pages()).toEqual([page]);
   expect(visits).toEqual(["/verify"]);
-  expect(await page.evaluate(() => Reflect.get(window, "queryAtLoad"))).toBe(
-    "只要 CSV",
-  );
   expect(sessions).toBe(2);
   expect(turns).toEqual([
     {
@@ -201,7 +208,9 @@ test("a second challenge offers same-tab verification and the automatic cooldown
   const retry = page.getByRole("button", { name: "重新驗證" });
   await expect(retry).toBeVisible();
   await expect(input(page)).toBeDisabled();
-  await expect(page.getByRole("alert")).toContainText("無法完成瀏覽器驗證");
+  await expect(page.getByRole("alert")).toContainText(
+    "無法完成瀏覽器驗證。請確認瀏覽器允許 cookie 與 JavaScript，再重新驗證。",
+  );
   await expect(page.getByRole("button", { name: /重新確認/ })).toHaveCount(0);
   expect(visits).toEqual(["/verify"]);
   for (const [device, viewport] of [
@@ -310,4 +319,318 @@ test("a private access reply drops a pending guest query without creating a sess
   expect(
     await page.evaluate((key) => sessionStorage.getItem(key), queryKey),
   ).toBeNull();
+});
+
+async function refuseFirstSession(page: Page) {
+  let sessions = 0;
+  const turns: string[] = [];
+  await page.route("**/api/access", (route) =>
+    route.fulfill({ json: anonymousAccess }),
+  );
+  await page.route("**/api/session", (route) =>
+    ++sessions === 1
+      ? requireVerification(route)
+      : session(route, "verification-test"),
+  );
+  await page.route("**/api/turn", (route) => {
+    turns.push(route.request().postDataJSON().query);
+    return reply(route, 1);
+  });
+  return turns;
+}
+
+test("new search cancels an imminent verification and forgets the refused query", async ({
+  page,
+}) => {
+  const visits = await stubVerification(page);
+  await page.route("**/api/access", (route) =>
+    route.fulfill({ json: anonymousAccess }),
+  );
+  await page.route("**/api/session", (route) =>
+    route.request().method() === "DELETE"
+      ? route.fulfill({ status: 204 })
+      : session(route, "verification-test"),
+  );
+  const turns: string[] = [];
+  await page.route("**/api/turn", (route) => {
+    turns.push(route.request().postDataJSON().query);
+    return requireVerification(route);
+  });
+  await page.clock.install();
+  await page.goto("/");
+  await search(page, "取消的河川水質查詢");
+  await expect(page.getByRole("status")).toContainText("正在驗證瀏覽器");
+  await page.getByRole("button", { name: /新搜尋/ }).click();
+  await expect(input(page)).toBeEnabled();
+  await expect(input(page)).toHaveValue("");
+  await page.clock.runFor(2000);
+  expect(visits).toEqual([]);
+  expect(turns).toEqual(["取消的河川水質查詢"]);
+  expect(
+    await page.evaluate((key) => sessionStorage.getItem(key), queryKey),
+  ).toBeNull();
+});
+
+test("a new blank search can verify automatically after an interrupted conversation", async ({
+  page,
+}) => {
+  let accessNeedsVerification = false;
+  const visits = await stubVerification(page, (route) => {
+    accessNeedsVerification = false;
+    return route.fulfill({ status: 302, headers: { Location: "/" } });
+  });
+  await page.route("**/api/access", (route) =>
+    accessNeedsVerification
+      ? requireVerification(route)
+      : route.fulfill({ json: anonymousAccess }),
+  );
+  await page.route("**/api/session", (route) =>
+    route.request().method() === "DELETE"
+      ? route.fulfill({ status: 204 })
+      : session(route, "verification-test"),
+  );
+  let turns = 0;
+  await page.route("**/api/turn", (route) => {
+    if (++turns === 1) return reply(route, 1);
+    accessNeedsVerification = true;
+    return requireVerification(route);
+  });
+  await page.goto("/");
+  await search(page, "河川水質");
+  await expect(page.locator(".assistant")).toContainText(replyMessage);
+  await search(page, "放棄這個追問");
+  await expect(
+    page.getByRole("button", { name: "重新驗證", exact: true }),
+  ).toBeVisible();
+  expect(visits).toEqual([]);
+  await page.getByRole("button", { name: /新搜尋/ }).click();
+  await expect.poll(() => visits).toEqual(["/verify"]);
+  await expect(input(page)).toBeEnabled();
+  await expect(input(page)).toHaveValue("");
+  await expect(page.locator(".assistant")).toHaveCount(0);
+  expect(turns).toBe(2);
+});
+
+test("a failed verification restores the query as a draft even when guest access is ready", async ({
+  page,
+}) => {
+  const visits = await stubVerification(page, (route) =>
+    route.fulfill({
+      status: 503,
+      contentType: "text/html; charset=utf-8",
+      body: '<a href="/">回到搜尋</a>',
+    }),
+  );
+  const turns = await refuseFirstSession(page);
+  await page.goto("/");
+  await search(page, "保留河川水質草稿");
+  await expect(page).toHaveURL(/\/verify$/);
+  await expect(page.getByRole("link", { name: "回到搜尋" })).toBeVisible();
+  await page.goto("/");
+  await expect(input(page)).toBeEnabled();
+  await expect(input(page)).toHaveValue("保留河川水質草稿");
+  await expect(page.getByRole("alert")).toContainText(
+    "請確認瀏覽器允許 cookie 與 JavaScript",
+  );
+  expect(visits).toEqual(["/verify"]);
+  expect(turns).toEqual([]);
+  expect(
+    await page.evaluate((key) => sessionStorage.getItem(key), queryKey),
+  ).toBeNull();
+});
+
+for (const delay of [119_000, 120_000, 601_000]) {
+  test(`verification return after ${delay / 1000}s follows the two-minute replay window`, async ({
+    page,
+  }) => {
+    const now = Date.now();
+    const proof = "/.within.website/x/cmd/anubis/api/pass-challenge";
+    // Keep real Navigation Timing entries and vary only the replay clock.
+    await page.addInitScript((initialTime) => {
+      Date.now = () =>
+        Number(sessionStorage.getItem("replayTestTime") ?? initialTime);
+    }, now);
+    const visits = await stubVerification(page, (route) =>
+      route.fulfill({
+        status: 403,
+        contentType: "text/html; charset=utf-8",
+        body: `<a href="${proof}">驗證完成</a>`,
+      }),
+    );
+    await page.route(`**${proof}`, (route) =>
+      route.fulfill({ status: 302, headers: { Location: "/" } }),
+    );
+    const turns = await refuseFirstSession(page);
+    await page.goto("/");
+    const query = "河川水質暫存";
+    await search(page, query);
+    const proofLink = page.getByRole("link", { name: "驗證完成" });
+    await expect(proofLink).toBeVisible();
+    await page.evaluate(
+      (returnTime) =>
+        sessionStorage.setItem("replayTestTime", String(returnTime)),
+      now + delay,
+    );
+    await proofLink.click();
+    await expect(page).toHaveURL(/\/$/);
+    await expect(input(page)).toBeEnabled();
+    if (delay < 120_000) {
+      await expect(page.locator(".assistant")).toContainText(replyMessage);
+      expect(turns).toEqual([query]);
+    } else {
+      await expect(input(page)).toHaveValue(query);
+      expect(turns).toEqual([]);
+    }
+    expect(visits).toEqual(["/verify"]);
+    expect(
+      await page.evaluate((key) => sessionStorage.getItem(key), queryKey),
+    ).toBeNull();
+  });
+}
+
+test("returning quickly still restores a draft when the access check refuses", async ({
+  page,
+}) => {
+  let returned = false;
+  const visits = await stubVerification(page, async (route) => {
+    returned = true;
+    await route.fulfill({ status: 302, headers: { Location: "/" } });
+  });
+  const turns = await refuseFirstSession(page);
+  await page.route("**/api/access", (route) =>
+    returned
+      ? requireVerification(route)
+      : route.fulfill({ json: anonymousAccess }),
+  );
+  await page.goto("/");
+  await search(page, "尚未通過的草稿");
+  await expect(
+    page.getByRole("button", { name: "重新驗證", exact: true }),
+  ).toBeVisible();
+  await expect(input(page)).toHaveValue("尚未通過的草稿");
+  expect(turns).toEqual([]);
+  expect(visits).toEqual(["/verify"]);
+});
+
+for (const blocked of ["storage disabled", "query write quota"]) {
+  test(`${blocked} warns before leaving and lets the user cancel`, async ({
+    page,
+  }) => {
+    await page.addInitScript(
+      ({ blocked, queryKey }) => {
+        const setItem = Storage.prototype.setItem;
+        if (blocked === "storage disabled") {
+          Object.defineProperty(window, "sessionStorage", {
+            get: () => {
+              throw new DOMException("Disabled", "SecurityError");
+            },
+          });
+        } else {
+          Storage.prototype.setItem = function (key, value) {
+            if (key === queryKey)
+              throw new DOMException("Full", "QuotaExceededError");
+            return setItem.call(this, key, value);
+          };
+        }
+      },
+      { blocked, queryKey },
+    );
+    const visits = await stubVerification(page);
+    const turns = await refuseFirstSession(page);
+    await page.goto("/");
+    await search(page, "這次查詢不能遺失");
+    const warning = page.getByText("無法暫存這次的查詢，驗證後請重新輸入");
+    const retry = page.getByRole("button", { name: "重新驗證", exact: true });
+    if (blocked === "storage disabled") await retry.click();
+    await expect(warning).toBeVisible();
+    expect(visits).toEqual([]);
+    await expect(input(page)).toHaveValue("這次查詢不能遺失");
+    await page.getByRole("button", { name: "取消", exact: true }).click();
+    await expect(warning).toHaveCount(0);
+    await expect(input(page)).toHaveValue("這次查詢不能遺失");
+    expect(visits).toEqual([]);
+    await retry.click();
+    await expect(warning).toBeVisible();
+    await page.getByRole("button", { name: "繼續驗證", exact: true }).click();
+    await expect(input(page)).toBeEnabled();
+    await expect(input(page)).toHaveValue("");
+    expect(visits).toEqual(["/verify"]);
+    expect(turns).toEqual([]);
+  });
+}
+
+test("the same-origin opener copy cannot submit a second replay", async ({
+  page,
+  context,
+}) => {
+  const proof = "/.within.website/x/cmd/anubis/api/pass-challenge";
+  await context.route(`**${proof}`, (route) =>
+    route.fulfill({ status: 302, headers: { Location: "/" } }),
+  );
+  await context.route("**/verify", (route) =>
+    route.fulfill({
+      status: 403,
+      headers: { "Referrer-Policy": "no-referrer" },
+      contentType: "text/html; charset=utf-8",
+      body: `<a href="${proof}">驗證完成</a>`,
+    }),
+  );
+  let sessions = 0;
+  const turns: string[] = [];
+  await context.route("**/api/access", (route) =>
+    route.fulfill({ json: anonymousAccess }),
+  );
+  await context.route("**/api/session", (route) =>
+    ++sessions === 1
+      ? requireVerification(route)
+      : session(route, "verification-test"),
+  );
+  await context.route("**/api/turn", (route) => {
+    turns.push(route.request().postDataJSON().query);
+    return reply(route, 1);
+  });
+
+  await page.goto("/");
+  const query = "只能重送一次的查詢";
+  await search(page, query);
+  const proofLink = page.getByRole("link", { name: "驗證完成" });
+  await expect(proofLink).toBeVisible();
+  const [copy] = await Promise.all([
+    page.waitForEvent("popup"),
+    page.evaluate(() => {
+      window.open("/verify");
+    }),
+  ]);
+  await expect(copy.getByRole("link", { name: "驗證完成" })).toBeVisible();
+  expect(
+    await copy.evaluate((key) => sessionStorage.getItem(key), queryKey),
+  ).toBe(await page.evaluate((key) => sessionStorage.getItem(key), queryKey));
+  await proofLink.click();
+  await expect(page.locator(".assistant")).toContainText(replyMessage);
+  await copy.getByRole("link", { name: "驗證完成" }).click();
+  await expect(input(copy)).toBeEnabled();
+  await expect(input(copy)).toHaveValue(query);
+  expect(turns).toEqual([query]);
+});
+
+test("unverified visitors can read the direct help URL before verifying on return", async ({
+  page,
+}) => {
+  const visits = await stubVerification(page);
+  await page.route("**/api/access", (route) =>
+    route.request().headers().cookie?.includes("test_challenge=passed")
+      ? route.fulfill({ json: anonymousAccess })
+      : requireVerification(route),
+  );
+  const preflight = page.waitForResponse("**/api/access");
+  await page.goto("/help#privacy");
+  expect((await preflight).status()).toBe(403);
+  const heading = page.getByRole("heading", { name: "資料與隱私" });
+  await expect(heading).toBeFocused();
+  await expect(page).toHaveURL(/\/help#privacy$/);
+  await expect(page.getByRole("button", { name: "重新驗證" })).toHaveCount(0);
+  expect(visits).toEqual([]);
+  await page.getByRole("link", { name: "返回搜尋" }).click();
+  await expect.poll(() => visits).toEqual(["/verify"]);
+  await expect(input(page)).toBeEnabled();
 });

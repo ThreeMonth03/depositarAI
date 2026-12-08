@@ -35,6 +35,10 @@ import type { ResultExportSnapshot } from "./export";
 import { resultSummary } from "./summary";
 import {
   canAutomaticallyVerify,
+  canReplay,
+  claimReplay,
+  clearVerificationQuery,
+  returnedFromVerification,
   startVerification,
   takeVerificationQuery,
 } from "./verification";
@@ -64,12 +68,13 @@ type RetryQuery = {
   recoveryAttempts?: readonly string[];
 };
 type Verification = {
-  phase: "automatic" | "manual" | "required";
+  phase: "automatic" | "required" | "storage-unavailable" | "leaving";
   interrupted: boolean;
+  condition: boolean;
   query?: string;
 };
 
-export function useSearchSession(topK: number) {
+export function useSearchSession(topK: number, showHelp: boolean) {
   const [messages, setMessages] = useState<SearchMessage[]>([]);
   const [isRunning, setRunning] = useState(false);
   const [waiting, setWaiting] = useState<TurnWait | null>(null);
@@ -89,12 +94,14 @@ export function useSearchSession(topK: number) {
   >("checking");
   const [accessInfo, setAccessInfo] = useState<Access | null>(null);
   const [verification, setVerification] = useState<Verification | null>(null);
+  const [draft, setDraft] = useState<string | null>(null);
+  const [arrivedAt] = useState(Date.now);
+  const verificationTimer = useRef<number | null>(null);
   const [retryQuery, setRetryQuery] = useState<RetryQuery | null>(null);
   // When a busy refusal suggests sending the failed search again.
   const [retryAt, setRetryAt] = useState<number | null>(null);
   const [accessAttempt, setAccessAttempt] = useState(0);
   const previousAccess = useRef<Access | null>(null);
-  const pendingReplay = useRef<string | null>(null);
   const session = useRef<Session | null>(null);
   const activeExport = useRef<ResultExportSnapshot | null>(null);
   // These IDs are component-local React keys, not authentication tokens.
@@ -121,10 +128,6 @@ export function useSearchSession(topK: number) {
   );
 
   useEffect(() => {
-    pendingReplay.current = takeVerificationQuery();
-  }, []);
-
-  useEffect(() => {
     let active = true;
     setAccess("checking");
     requestAccess()
@@ -147,12 +150,11 @@ export function useSearchSession(topK: number) {
       })
       .catch((err) => {
         if (!active) return;
-        pendingReplay.current = null;
         if (
           isVerificationRequired(err) &&
           previousAccess.current?.mode !== "private"
         ) {
-          requireVerification(false);
+          requireVerification(messages.length > 0);
         } else {
           setAccess(
             isPublicEntryMaintenance(err) ? "maintenance" : "unavailable",
@@ -179,43 +181,109 @@ export function useSearchSession(topK: number) {
   }, []);
 
   useEffect(() => {
-    if (!verification || verification.phase === "required") return;
-    // Give an interrupted search time to show the notice before navigation.
-    const timer = window.setTimeout(
+    if (showHelp || verification?.phase !== "automatic") return;
+    verificationTimer.current = window.setTimeout(
       () => {
-        if (
-          !startVerification(
-            verification.phase === "automatic",
-            verification.query,
-          )
-        )
-          setVerification({ ...verification, phase: "required" });
+        verificationTimer.current = null;
+        if (location.pathname === "/")
+          navigateToVerification(verification, true);
       },
-      verification.interrupted ? 1400 : 0,
+      verification.query ? 1400 : 0,
     );
-    return () => window.clearTimeout(timer);
-  }, [verification]);
+    return cancelVerificationTimer;
+  }, [showHelp, verification]);
 
   useEffect(() => {
-    if (access !== "ready") return;
-    const query = pendingReplay.current;
-    pendingReplay.current = null;
-    if (query && accessInfo?.mode === "anonymous")
-      void submit(query, undefined, undefined, true);
-  }, [access]);
+    if (showHelp || access === "checking") return;
+    const pending = takeVerificationQuery();
+    if (!pending || accessInfo?.mode === "private") return;
+    const redirected = returnedFromVerification();
+    const restoreDraft = () => {
+      setDraft(pending.query);
+      if (access === "verify" || !redirected)
+        setVerification({
+          phase: "required",
+          interrupted: false,
+          condition: false,
+          query: pending.query,
+        });
+    };
+    if (
+      access !== "ready" ||
+      accessInfo?.mode !== "anonymous" ||
+      !redirected ||
+      !canReplay(pending, arrivedAt)
+    ) {
+      restoreDraft();
+      return;
+    }
+    const ownerGeneration = generation.current;
+    void claimReplay(pending).then((claimed) => {
+      if (generation.current !== ownerGeneration) return;
+      if (claimed && location.pathname === "/")
+        void submit(pending.query, undefined, undefined, true);
+      else restoreDraft();
+    });
+  }, [access, showHelp]);
 
-  function requireVerification(interrupted: boolean, query?: string) {
+  function requireVerification(
+    interrupted: boolean,
+    query?: string,
+    condition = false,
+    allowAutomatic = true,
+  ) {
     setAccess("verify");
     setVerification({
-      phase: canAutomaticallyVerify() ? "automatic" : "required",
+      phase:
+        allowAutomatic && !interrupted && canAutomaticallyVerify()
+          ? "automatic"
+          : "required",
       interrupted,
+      condition,
       query,
     });
+    if (!interrupted && query) setDraft(query);
+  }
+
+  function navigateToVerification(
+    attempt: Verification,
+    automatic: boolean,
+    discardQuery = false,
+  ) {
+    const outcome = startVerification(
+      automatic,
+      discardQuery ? undefined : attempt.query,
+    );
+    setVerification({
+      ...attempt,
+      phase: outcome === "blocked" ? "required" : outcome,
+    });
+  }
+
+  function cancelVerificationTimer() {
+    if (verificationTimer.current !== null)
+      window.clearTimeout(verificationTimer.current);
+    verificationTimer.current = null;
   }
 
   function retryVerification() {
     if (verification?.phase === "required")
-      setVerification({ ...verification, phase: "manual" });
+      navigateToVerification(verification, false);
+    else if (!verification && access === "verify")
+      navigateToVerification(
+        { phase: "required", interrupted: false, condition: false },
+        false,
+      );
+  }
+
+  function confirmVerification() {
+    if (verification?.phase === "storage-unavailable")
+      navigateToVerification(verification, false, true);
+  }
+
+  function cancelVerification() {
+    if (verification?.phase === "storage-unavailable")
+      setVerification({ ...verification, phase: "required" });
   }
 
   function clearSession(traceStatus: TraceStatus | null = null) {
@@ -231,6 +299,10 @@ export function useSearchSession(topK: number) {
     overviewTargets.current.clear();
     if (expiry.current) clearTimeout(expiry.current);
     expiry.current = null;
+    cancelVerificationTimer();
+    clearVerificationQuery();
+    setVerification(null);
+    setDraft("");
     setMessages([]);
     setClock("");
     setRetryQuery(null);
@@ -291,6 +363,10 @@ export function useSearchSession(topK: number) {
   async function reset() {
     if (busy.current || traceBusy.current || resetting.current) return;
     resetting.current = true;
+    cancelVerificationTimer();
+    clearVerificationQuery();
+    if (verification)
+      setVerification({ ...verification, phase: "required", query: undefined });
     traceGeneration.current++;
     setResetting(true);
     const current = session.current;
@@ -313,6 +389,7 @@ export function useSearchSession(topK: number) {
       if (generation.current !== ownerGeneration || session.current !== current)
         return;
       clearSession(clearedTrace);
+      if (access === "verify") setAccessAttempt((value) => value + 1);
       setError("");
       setMustReset(false);
     } catch (err) {
@@ -395,6 +472,7 @@ export function useSearchSession(topK: number) {
       traceBusy.current ||
       captureBlocked ||
       mustReset ||
+      verification?.phase === "leaving" ||
       access !== "ready"
     )
       return;
@@ -407,9 +485,11 @@ export function useSearchSession(topK: number) {
     setRunning(true);
     setError("");
     setRetryQuery(null);
-    if (!retry) {
-      const id = String(++nextMessageId.current);
-      setMessages((prev) => [...prev, { id, role: "user", text }]);
+    setDraft(null);
+    setVerification(null);
+    const attemptId = retry ? null : String(++nextMessageId.current);
+    if (attemptId) {
+      setMessages((prev) => [...prev, { id: attemptId, role: "user", text }]);
     }
     const ownerGeneration = generation.current;
     // A newer attempt invalidates status responses from an earlier turn.
@@ -555,8 +635,20 @@ export function useSearchSession(topK: number) {
       if (current && traceSource instanceof ApiError)
         applyTurnTrace(current, traceSource.trace, turnTraceGeneration);
       if (isVerificationRequired(err) && accessInfo?.mode === "anonymous") {
-        requireVerification(true, edit || replay ? undefined : text);
-        return;
+        const conversation = messages.length > (retry ? 1 : 0);
+        if (!conversation)
+          setMessages((prev) =>
+            prev.filter((message) =>
+              retry ? message.role !== "user" : message.id !== attemptId,
+            ),
+          );
+        requireVerification(
+          conversation,
+          edit ? undefined : text,
+          !!edit,
+          !replay,
+        );
+        return false;
       }
       const failure = classifySearchError(err, previousAccess.current);
       if (failure.recovery === "reset") setMustReset(true);
@@ -668,7 +760,10 @@ export function useSearchSession(topK: number) {
     access,
     accessInfo,
     verification,
+    draft,
     retryVerification,
+    confirmVerification,
+    cancelVerification,
     canRetry: retryQuery !== null,
     retryAt: retryQuery !== null ? retryAt : null,
     retry: () => retryQuery && submit(retryQuery.text, retryQuery),
