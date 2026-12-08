@@ -12,6 +12,7 @@ import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
 from search.tests.asgi_client import ASGITestClient
+from search.tests.conversation_regressions import grammar_regressions
 
 from search.api.shared.config import Settings
 from search.api.conversation.app import create_app
@@ -1768,6 +1769,102 @@ class ConversationHTTPTests(unittest.TestCase):
                 }
                 reply = self.send(query=query).json()
                 self.assertEqual(expected, reply["status"], reply)
+
+    def test_main_grammar_regressions(self):
+        for case, request, plan, expected in grammar_regressions():
+            with self.subTest(case=case, query=request["query"]):
+                self.backend.calls.clear()
+                self.backend.plan = plan
+                reply = self.send(**request).json()
+                retrieval = [
+                    p for op, p, _ in self.backend.calls if op == "retrieve"
+                ]
+                if expected is None:
+                    self.assertEqual("clarification_required", reply["status"])
+                    self.assertEqual(
+                        SearchState.model_validate(
+                            request["state"]
+                        ).model_dump(),
+                        reply["state"],
+                    )
+                    self.assertEqual([], retrieval)
+                else:
+                    self.assertEqual("ok", reply["status"])
+                    self.assertEqual(1, len(retrieval))
+                    for field, value in expected.items():
+                        self.assertEqual(value, reply["state"][field])
+                        self.assertEqual(
+                            validate_conditions({field: value}),
+                            validate_conditions(
+                                {field: retrieval[0]["conditions"][field]}
+                            ),
+                        )
+
+    def test_clear_replacement_requires_independent_group_evidence(self):
+        previous = {
+            "topic": "溪流地形",
+            "formats": format_state(["CSV"], exclude=["ZIP"]),
+            "extensions": format_state(["csv"], exclude=["tmp"]),
+        }
+        cases = (
+            (
+                "清除包含格式，改成 PDF",
+                "formats",
+                include("PDF"),
+                format_state(["PDF"], exclude=["ZIP"]),
+            ),
+            (
+                "副檔名不限，副檔名：tsv",
+                "extensions",
+                include("tsv"),
+                format_state(["tsv"]),
+            ),
+            (
+                "清除包含格式，改成 PDF 或 JSON",
+                "formats",
+                include("PDF", "JSON", mode="all"),
+                None,
+            ),
+            (
+                "取消副檔名限制，排除副檔名：tsv",
+                "extensions",
+                include("tsv"),
+                None,
+            ),
+            ("格式不限，查 PDF 閱讀器", "formats", include("PDF"), None),
+            (
+                "取消排除副檔名；不含 suffix＝bak",
+                "extensions",
+                {"include": "keep", "exclude": ["bak"]},
+                format_state(["csv"], exclude=["bak"]),
+            ),
+            (
+                "取消排除格式，CSV 和 PDF 其中一個就好",
+                "formats",
+                include("CSV", "PDF", mode="all"),
+                None,
+            ),
+        )
+        for query, field, edit, expected in cases:
+            with self.subTest(query=query):
+                self.backend.plan = {
+                    **PLAN,
+                    "action": "refine",
+                    "topic": None,
+                    field: edit,
+                }
+                if expected:
+                    self.assert_retrieved_conditions(
+                        query, previous, previous["topic"], **{field: expected}
+                    )
+                else:
+                    self.backend.calls.clear()
+                    reply = self.send(query=query, state=previous).json()
+                    self.assertEqual("clarification_required", reply["status"])
+                    self.assertEqual(previous[field], reply["state"][field])
+                    self.assertFalse(
+                        any(op == "retrieve" for op, *_ in self.backend.calls)
+                    )
 
     def test_qualified_years_keep_the_planned_interval(self):
         years = {"start": "2019", "end": "2023"}

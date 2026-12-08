@@ -80,20 +80,14 @@ _RANGE_LINK = re.compile(r"\s*(?:起\s*)?(?:到|至|~|〜|—|–|-)\s*")
 _SHARED_ERA_LINK = re.compile(
     rf"{_RANGE_LINK.pattern}|\s*(?:、|以及|及|和|與|与|或)\s*"
 )
-_COMPLEX_TIME = re.compile(
+_COMPLEX_TIME_MARKERS = (
     r"以前|以後|以后|之前|之後|之后|截至|截止[於于]|最近|近期|過去|过去|未來|未来|"
     r"起|至|到|從|从|不|排除|取消|移除|清除|去掉|以外|前|後|后|"
-    r"半年|季|初|底|末|春|夏|秋|冬|更新|發布|发布|上架|建立|出版|學年|学年|"
-    r"[~～—]|\b(?:before|after|since|until|from|between|except|not|last|past|next)\b",
-    re.IGNORECASE,
+    r"半年|初|底|末|春|夏|秋|冬|更新|發布|发布|上架|建立|出版|學年|学年|"
+    r"[~～—]|\b(?:before|after|since|until|from|between|except|not|last|past|next)\b"
 )
-_DATE_CONTEXT = re.compile(
-    r"以前|以後|以后|之前|之後|之后|截至|截止|最近|近期|過去|过去|未來|未来|"
-    r"不含|不要|排除|取消|移除|清除|去掉|以外|"
-    r"更新|發布|发布|上架|建立|出版|學年|学年|"
-    r"\b(?:before|after|since|until|from|between|except|not|last|past|next)\b",
-    re.IGNORECASE,
-)
+_COMPLEX_TIME = re.compile(rf"{_COMPLEX_TIME_MARKERS}|季", re.IGNORECASE)
+_ERA_COMPLEX_TIME = re.compile(_COMPLEX_TIME_MARKERS, re.IGNORECASE)
 _DATE_PREFIX = re.compile(
     r"(?:起|至|(?<![縮缩改換换])到|從|从|自|始[於于]|"
     r"(?:最早|最[晚遲迟]|起算(?:年|日)?)\s*(?:是|[為为]|在)?|"
@@ -545,10 +539,12 @@ def half_year_qualifier(text):
     return bool(match and match["half"])
 
 
-_DATE_EDIT_PREFIX = re.compile(
-    r"^(?:改查|改成|改[為为]|[換换]成|[縮缩]到|只查|只要|"
-    r"(?:把\s*)?(?:日期|時間|时间)\s*(?:改[為为成]|[縮缩]到))\s*"
+_DATE_EDIT = (
+    r"(?:改查|改成|改[為为]|[換换]成|[縮缩]到|只查|只要|"
+    r"(?:把\s*)?(?:日期|時間|时间)\s*(?:改[為为成]|[縮缩]到))"
 )
+_DATE_EDIT_PREFIX = re.compile(rf"^{_DATE_EDIT}\s*")
+_BEFORE_DATE_EDIT = re.compile(rf"{_DATE_EDIT}\s*$")
 
 
 def date_edit_text(query):
@@ -882,10 +878,15 @@ def _exact_date_context(query, source, matches):
     if len(matches) != 1:
         return None
     match = matches[0]
-    prefix = date_edit_text(query[: match.start()])
+    prefix = _BEFORE_DATE_EDIT.sub("", query[: match.start()]).strip()
     suffix = query[match.end() :]
+    # The legacy qualifier test takes precedence over exact-date correction.
+    # Japanese eras also use the adjacent quarter/season checks below.
+    complex_time = (
+        _ERA_COMPLEX_TIME if match["era"] in _JAPANESE_ERAS else _COMPLEX_TIME
+    )
     if (
-        _DATE_CONTEXT.search(prefix + " " + suffix)
+        complex_time.search(prefix + " " + suffix)
         or _DATE_PREFIX.search(prefix)
         or _DATE_SUFFIX.match(suffix)
         or _YEAR_PART.match(suffix)

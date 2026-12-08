@@ -167,9 +167,11 @@ _EXTENSION_WORD = (
     r"(?:副檔名|副档名|延伸檔名|擴展名|扩展名|"
     r"\bextensions?\b|\bsuffix(?:es)?\b)"
 )
+_EXTENSION_LINK = r"(?:\s|[:=]|是|為|为|不是|不要|只要|要|\bis\b)*"
+_EXTENSION_VALUES = rf"{_LISTED}(?:{_LIST_SEPARATOR}{_LISTED})*"
 _EXTENSION_LIST = re.compile(
-    _EXTENSION_WORD + r"(?:\s|[:=]|是|為|为|不是|不要|只要|要|\bis\b)*"
-    rf"({_LISTED}(?:{_LIST_SEPARATOR}{_LISTED})*)"
+    rf"{_EXTENSION_WORD}(?P<link>{_EXTENSION_LINK})"
+    rf"(?P<values>{_EXTENSION_VALUES})"
 )
 
 
@@ -188,7 +190,7 @@ def stated_extension(value, text):
     return any(
         value == item.removeprefix(".")
         for listed in _EXTENSION_LIST.finditer(text)
-        for item in re.split(_LIST_SEPARATOR, listed.group(1))
+        for item in re.split(_LIST_SEPARATOR, listed["values"])
     )
 
 
@@ -278,19 +280,32 @@ def _ungrounded_file_groups(plan, current, texts, field, stated):
     if isinstance(edit, str):
         return False
     commands = _group_commands(texts, field)
+    clearing = "clear" in commands.values()
     for group, other in (("include", "exclude"), ("exclude", "include")):
         planned = getattr(edit, group)
-        if group in commands or isinstance(planned, str):
+        command = commands.get(group)
+        if command == "keep" or isinstance(planned, str):
             continue
         values = planned.values if group == "include" else planned
-        committed = _committed_file_values(
-            current, planned, group, values, plan.action
-        )
         held = (
             getattr(current, other)
             if current and commands.get(other) == "keep"
             else ()
         )
+        committed = _committed_file_values(
+            current,
+            planned,
+            group,
+            values,
+            allow_subset=plan.action == "refine" and not clearing,
+        )
+        if command == "clear" or (clearing and not committed):
+            # Pending wording and old values cannot authorize a replacement.
+            if not _grounded_after_clear(
+                planned, group, texts[0], field, stated
+            ):
+                return True
+            continue
         sources = tuple(_file_group_sources(texts, field, group))
         if any(
             _ungrounded_value(v, held, committed, sources, stated)
@@ -300,12 +315,49 @@ def _ungrounded_file_groups(plan, current, texts, field, stated):
     return False
 
 
-def _committed_file_values(current, planned, group, values, action):
+def _grounded_after_clear(planned, group, text, field, stated):
+    if group == "include":
+        return _stated_inclusion_after_clear(planned, text, field)
+    sources = tuple(_file_group_sources((text,), field, group, strict=True))
+    return all(any(stated(v, source) for source in sources) for v in planned)
+
+
+def _stated_inclusion_after_clear(planned, text, field):
+    value_set = set(planned.values)
+    for clause in _file_group_sources((text,), field, "include"):
+        for part in _split_clauses(clause):
+            part = part.strip()
+            if field == "extensions":
+                if (
+                    _EXTENSION_LIST.fullmatch(part)
+                    and (len(value_set) == 1 or planned.mode == "any")
+                    and all(
+                        stated_extension(value, part) for value in value_set
+                    )
+                ):
+                    return True
+            elif _stated_format_inclusion(part, value_set, planned.mode):
+                return True
+    return False
+
+
+def _stated_format_inclusion(clause, values, mode):
+    edit = _required_format_replacement(clause) or _format_addition(
+        clause, None
+    )
+    if edit:
+        return set(edit["values"]) == values and (
+            len(values) == 1 or edit["mode"] == mode
+        )
+    return mode == "all" and required_together(clause) == values
+
+
+def _committed_file_values(current, planned, group, values, *, allow_subset):
     if not current or (group == "include" and planned.mode != current.mode):
         return ()
     committed = getattr(current, group)
     # A restatement has the same meaning even when the topic changes.
-    if action == "refine" or set(values) == set(committed):
+    if allow_subset or set(values) == set(committed):
         return committed
     return ()
 
@@ -334,7 +386,7 @@ def _stated_branch_file_values(text):
     suffixes.update(
         item
         for listed in _EXTENSION_LIST.finditer(text)
-        for item in re.split(_LIST_SEPARATOR, listed.group(1))
+        for item in re.split(_LIST_SEPARATOR, listed["values"])
     )
     for suffix in suffixes:
         try:
@@ -414,17 +466,33 @@ _ADD_EXCLUSION = (
     r"|\bexcept(?:\s++for)?\b"
 )
 _EXCLUSION_START = rf"{_DROP_EXCLUSION}|{_REPLACE_EXCLUSION}|{_ADD_EXCLUSION}"
-_EXCLUSION_EDIT = re.compile(
-    r"(?:(?:但(?:是)?|也|並|并|且|以及)\s*+)?"
-    rf"(?:(?:{_REPLACE_EXCLUSION})\s*+(?P<replace>{_FORMAT_LIST})"
-    rf"|{_DROP_EXCLUSION}\s*+排除\s*+(?P<remove_prefix>{_FORMAT_LIST})"
-    rf"|{_DROP_EXCLUSION}\s*+(?P<remove_suffix>{_FORMAT_LIST})"
-    r"\s*+(?:的\s*+)?排除"
-    rf"|(?P<clear>{_DROP_EXCLUSION}\s*+(?:所有\s*+)?排除(?:清[單单])?)"
-    rf"|(?:{_ADD_EXCLUSION})\s*+(?P<add>{_FORMAT_LIST}))"
-    rf"\s*+(?=$|[,;。!?]|\.(?:\s|$)|{_EXCLUSION_START})",
-    re.IGNORECASE,
+_EXCLUSION_END = rf"(?=$|[,;。!?]|\.(?:\s|$)|{_EXCLUSION_START})"
+_NEGATIVE_OPERATION = (
+    rf"{_ADD_EXCLUSION}|不[選选]|不使用|不是|避免|\bwithout\b"
 )
+
+
+def _exclusion_edit(operand, *, whole_clause):
+    lists = (
+        rf"(?:{_REPLACE_EXCLUSION})\s*+(?P<replace>{operand})"
+        rf"|{_DROP_EXCLUSION}\s*+排除\s*+(?P<remove_prefix>{operand})"
+        rf"|{_DROP_EXCLUSION}\s*+(?P<remove_suffix>{operand})\s*+(?:的\s*+)?排除"
+        rf"|(?P<clear>{_DROP_EXCLUSION}\s*+(?:所有\s*+)?排除(?:清[單单])?)"
+    )
+    lead = _ADD_EXCLUSION if whole_clause else _NEGATIVE_OPERATION
+    forward = rf"(?:{lead})\s*+(?P<add>{operand})"
+    if whole_clause:
+        edits = rf"(?:{lists}|{forward})\s*+{_EXCLUSION_END}"
+    else:
+        ending = r"\s*+(?:的\s*+)?(?:都\s*+)?(?:[請请]\s*+)?"
+        reverse = (
+            rf"(?P<postposed>{operand}){ending}(?:{lead})\s*+{_EXCLUSION_END}"
+        )
+        edits = rf"(?:{lists}|{forward}|{reverse})"
+    return re.compile(rf"(?:(?:但(?:是)?|也|並|并|且|以及)\s*+)?{edits}", re.I)
+
+
+_EXCLUSION_EDIT = _exclusion_edit(_FORMAT_LIST, whole_clause=True)
 _EXCLUSION_BOUNDARY = re.compile(
     rf"(?:^|[,;。!?]|資料(?:集)?|资料(?:集)?|{_FORMAT_ITEM})\s*+$", re.I
 )
@@ -696,44 +764,83 @@ def _mentions_extension_values(query):
     )
 
 
-_NEGATIVE_OPERATION = (
-    rf"{_ADD_EXCLUSION}|不[選选]|不使用|不是|避免|\bwithout\b"
+_FORMAT_EXCLUSION_WORDING = _exclusion_edit(_FORMAT_LIST, whole_clause=False)
+_EXTENSION_TOKEN = "\0"
+_EXTENSION_TOKEN_LIST = (
+    rf"{_EXTENSION_TOKEN}(?:{_LIST_SEPARATOR}{_EXTENSION_TOKEN})*"
+    r"(?:\s*+[檔档]案?+)?+"
 )
-_NEGATIVE_VALUE = (
-    rf"(?:{_DROP_EXCLUSION}|{_REPLACE_EXCLUSION}|{_NEGATIVE_OPERATION})\s*+"
+_EXTENSION_EXCLUSION_WORDING = _exclusion_edit(
+    _EXTENSION_TOKEN_LIST, whole_clause=False
 )
-_POSTPOSED_EXCLUSION = (
-    r"\s*+(?:的\s*+)?(?:都\s*+)?(?:[請请]\s*+)?"
-    rf"(?:{_NEGATIVE_OPERATION})(?=\s*+(?:$|[,;。!?]|\.(?:\s|$)))"
-)
-_NEGATIVE_FORMAT_VALUES = re.compile(
-    rf"(?:{_FORMAT_SCOPE}\s*+)?"
-    rf"(?:{_NEGATIVE_VALUE}{_FORMAT_LIST}|{_FORMAT_LIST}{_POSTPOSED_EXCLUSION})",
-    re.I,
-)
-_DOTTED_LIST = rf"{_DOTTED_SUFFIX}(?:{_LIST_SEPARATOR}{_DOTTED_SUFFIX})*"
-_NEGATIVE_EXTENSION_VALUES = re.compile(
-    rf"(?:{_EXTENSION_WORD}\s*+{_NEGATIVE_VALUE}"
-    rf"{_LISTED}(?:{_LIST_SEPARATOR}{_LISTED})*"
-    rf"|{_NEGATIVE_VALUE}(?:{_EXTENSION_WORD}\s*+)?{_DOTTED_LIST}"
-    rf"|(?:{_EXTENSION_LIST.pattern}|{_DOTTED_LIST})"
-    rf"(?:\s*+[檔档]案?+)?+{_POSTPOSED_EXCLUSION})",
-    re.I,
-)
+_EXCLUDED_LABEL_VALUE = re.compile(_NEGATIVE_OPERATION, re.I)
 
 
-def _file_group_sources(texts, field, group):
-    """Isolate stated exclusions from the evidence for required files."""
+def _file_exclusion_evidence(text, field):
+    if field == "formats":
+        for edit in _FORMAT_EXCLUSION_WORDING.finditer(text):
+            yield (
+                edit.span(),
+                edit.lastgroup in {"add", "replace", "postposed"},
+            )
+        return
+    labelled = tuple(_EXTENSION_LIST.finditer(text))
+    operands, starts = _extension_operands(text, labelled)
+    for edit in _EXTENSION_EXCLUSION_WORDING.finditer(operands):
+        start, end = edit.span()
+        yield (
+            (starts.get(start, start), end),
+            edit.lastgroup in {"add", "replace", "postposed"},
+        )
+    for match in labelled:
+        if _EXCLUDED_LABEL_VALUE.search(match["link"]):
+            yield match.span(), True
+
+
+def _extension_operands(text, labelled):
+    # Keep offsets so the exclusion parser can return the original operands.
+    # It sees file tokens after the extension parser has read their syntax.
+    masked = _mask_file_edits(
+        text, ((match.span(), True) for match in labelled)
+    )
+    spans = [*labelled, *_STANDALONE_SUFFIX.finditer(masked)]
+    operands = list(text)
+    starts = {}
+    for match in spans:
+        start, end = match.span()
+        starts[end - 1] = start
+        operands[start:end] = [" "] * (end - start - 1) + [_EXTENSION_TOKEN]
+    return "".join(operands), starts
+
+
+def _file_group_sources(texts, field, group, *, strict=False):
+    """Use the parsed operands of file edits as evidence for each group."""
     for text in texts:
-        if field == "formats":
-            text, pattern = _file_format_text(text), _NEGATIVE_FORMAT_VALUES
-        else:
-            text = _QUOTED.sub(" ", unicodedata.normalize("NFKC", text))
-            pattern = _NEGATIVE_EXTENSION_VALUES
+        text = _file_evidence_text(text, field)
+        edits = tuple(_file_exclusion_evidence(text, field))
         if group == "include":
-            yield pattern.sub(" ", text)
+            yield _mask_file_edits(text, edits)
         else:
-            yield from (match[0] for match in pattern.finditer(text))
+            yield from (text[a:b] for (a, b), active in edits if active)
+            if not strict:
+                # The planner also recognizes exclusions phrased outside a
+                # complete explicit edit. Main accepts their stated values.
+                yield _mask_file_edits(text, edits)
+
+
+def _file_evidence_text(text, field):
+    if field == "formats":
+        return _EXTENSION_LIST.sub(" ", _file_format_text(text).casefold())
+    return _QUOTED.sub(" ", unicodedata.normalize("NFKC", text).casefold())
+
+
+def _mask_file_edits(text, edits):
+    if not edits:
+        return text
+    masked = list(text)
+    for (start, end), _ in edits:
+        masked[start:end] = " " * (end - start)
+    return "".join(masked)
 
 
 def checked_file_groups(plan, state, texts, field):
