@@ -28,12 +28,16 @@ def generation_files(*peers):
     )
 
 
-def _openssl(*arguments):
+def _openssl(*arguments, data=None):
     try:
         result = subprocess.run(
             ["openssl", *arguments],
             check=True,
-            stdin=subprocess.DEVNULL,
+            **(
+                {"stdin": subprocess.DEVNULL}
+                if data is None
+                else {"input": data}
+            ),
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
             timeout=15,

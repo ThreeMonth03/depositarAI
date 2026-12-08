@@ -317,7 +317,7 @@ def _model_digests(value) -> ModelDigests | None:
     return digests
 
 
-def _native_public_entry(value, *, repo_root, uid):
+def _native_public_entry(value, *, repo_root, uid, inspect_tls):
     if "native_public_entry" not in value:
         return None, ()
     from search.operations.deployment.public_entry.profile import (
@@ -328,7 +328,9 @@ def _native_public_entry(value, *, repo_root, uid):
     if type(raw) is not str or not Path(raw).is_absolute():
         raise ValueError("product_native_public_entry_invalid")
     path = Path(raw)
-    profile = load_public_entry_config(path, repo_root=repo_root, uid=uid)
+    profile = load_public_entry_config(
+        path, repo_root=repo_root, uid=uid, inspect_tls=inspect_tls
+    )
     if profile.native_gateway_subnet is None:
         raise ValueError("product_native_public_entry_required")
     entry = NativePublicEntry(
@@ -390,6 +392,7 @@ def validate_config(
     home: Path | None = None,
     uid: int | None = None,
     inspect_models: bool = True,
+    inspect_tls: bool = True,
     config_path: Path | None = None,
 ) -> ProductConfig:
     """Validate a parsed object and existing roots without changing them."""
@@ -433,7 +436,7 @@ def validate_config(
         inspect_models=inspect_models,
     )
     entry, entry_inputs = _native_public_entry(
-        value, repo_root=repo_root, uid=uid
+        value, repo_root=repo_root, uid=uid, inspect_tls=inspect_tls
     )
     trace_directory, trace_inputs = _trace_options(
         value,
@@ -470,6 +473,7 @@ def load_config(
     home: Path | None = None,
     uid: int | None = None,
     inspect_models: bool = True,
+    inspect_tls: bool = True,
 ) -> ProductConfig:
     """Load one operator-owned 0600 regular file, rejecting links and races."""
     uid = os.geteuid() if uid is None else uid
@@ -517,6 +521,7 @@ def load_config(
         home=home,
         uid=uid,
         inspect_models=inspect_models,
+        inspect_tls=inspect_tls,
         config_path=path,
     )
 

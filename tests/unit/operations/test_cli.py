@@ -175,13 +175,15 @@ class CLIStartupTests(unittest.TestCase):
                 'search.api', 'search.planning')))
             from search.operations import cli, config, doctor
             marker, calls = object(), []
-            def load(path, *, repo_root):
+            def load(path, *, repo_root, inspect_tls):
                 assert path == """
                 """Path('/unused/product.json') and repo_root == root
+                assert inspect_tls is False
                 return marker
-            def diagnose(value, *, repo_root, deep_verify):
+            def diagnose(value, *, repo_root, deep_verify, vm_tls_dir):
                 assert value is marker and repo_root == """
                 """root and deep_verify is True
+                assert vm_tls_dir is None
                 calls.append('doctor')
                 return {'status': 'ready'}
             config.load_config, doctor.run_doctor = load, diagnose

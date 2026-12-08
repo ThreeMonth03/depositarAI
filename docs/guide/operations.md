@@ -1203,6 +1203,36 @@ Uvicorn listener 容量。若是 native gateway 的 BFF 授權子請求遇到 50
    從兩個來源確認各自的配額。後續同一代、使用相同入口設定且已驗證相容的 release，可用
    `switch-gateway` 切換及回退。最後依本節末尾的步驟驗證辦公室私有 loopback。
 
+### 檢查入口憑證到期
+
+`doctor` 在 `checks` 的 `tls_expiry` 項目列出憑證，`status` 直接回傳
+`tls_expiry` 清單。每項包含角色、UTC 到期時間及剩餘整天數。以實際剩餘時間
+判斷，超過 7 天且在 21 天內為 `warning`，7 天內（含 7 天）或已到期為
+`error`。清單逐張列出 bundle 內的憑證。若材料缺失、無法讀取或格式錯誤，
+對應角色會顯示固定診斷碼，到期時間與天數留空。`doctor` 的憑證檢查有
+`error` 時會回傳非零結束碼。`status` 的結束碼沿用本機狀態檢查。
+
+在產品主機上執行 `python3 scripts/depositarai.py --config "$product_config" status`
+盤點 native 入口與現役 origin 的公憑證。若使用辦公室 VM，將 VM 現役的
+`server.crt`、`client.crt`、`origin-ca.crt`，以及現役的辦公室入口 CA
+和 VM 用戶端 CA 公憑證（分別命名為 `office-ca.crt` 與 `vm-ca.crt`）
+存入一個私人目錄。`origin_server_ca` 取自 VM 信任的 `origin-ca.crt`。
+請在每次輪替後更新副本。未提供副本時，需要 VM 材料的角色會回報
+`tls_vm_inventory_unavailable`。
+
+```sh
+python3 scripts/depositarai.py --config "$product_config" status \
+  --vm-tls-dir "$vm_public_certs"
+python3 scripts/depositarai.py --config "$product_config" doctor \
+  --vm-tls-dir "$vm_public_certs"
+```
+
+看到即將到期的警告時，安排維護時段，依角色準備新的憑證與回退材料。
+`native_*` 走[輪替 native 入口憑證](#rotate-native-entry-tls)的停用、準備和重啟流程。
+`vm_*` 或 `origin_*` 走[辦公室入口憑證輪替](#rotate-office-edge-tls)，
+依角色重建 VM 代理，或先封存新世代再以 `stop-origin` 和 `start-origin` 切換。
+完成後驗證 `/healthz`，並重新盤點到期時間。
+
 <a id="rotate-native-entry-tls"></a>
 
 ### 輪替 native 入口憑證
@@ -1727,6 +1757,8 @@ schema 2 origin，保留現役反向入口與服務的操作 checkout。使用
 [版本切換與回退](#release-upgrade-and-rollback)的相容性檢查。若目標版本早於辦公室 mTLS 導入，
 依[首次導入前回退](#rollback-office-edge-tls)停機。若反向 origin 重新封存到
 不同的主機埠，在切換 origin 後重啟 SSH 服務，讓它讀取現役世代的新埠。
+
+<a id="rotate-office-edge-tls"></a>
 
 #### 憑證輪替與故障回復
 

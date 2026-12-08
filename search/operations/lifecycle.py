@@ -312,15 +312,18 @@ def _publish_candidate(store, source_revision, report):
     )
 
 
-def status(config: ProductConfig):
-    """Report local receipt identities; do not pretend they are runtime
-    health.
-    """
+def status(config: ProductConfig, *, vm_tls_dir: Path | None = None):
+    """Report local receipt identities and public certificate expiration."""
+    from search.operations.deployment.tls_expiry import product_expiry
+
+    certificates = product_expiry(config, vm_tls_dir)
+    expiry = {"tls_expiry": certificates} if certificates else {}
     try:
         config.state_root.lstat()
     except FileNotFoundError:
         return {
             "schema_version": 1,
+            **expiry,
             "status": "not_initialized",
             "active_release": None,
             "standby_release": None,
@@ -341,6 +344,7 @@ def status(config: ProductConfig):
         local, operations, runtime_epoch = _local_state(store)
         return {
             "schema_version": 1,
+            **expiry,
             **local,
             "candidate": candidate,
             "operations": operations,

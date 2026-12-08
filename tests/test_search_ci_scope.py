@@ -59,6 +59,7 @@ class SearchCIScopeTests(unittest.TestCase):
             "tests.unit.deployment.gpu.test_collect",
             "tests.unit.deployment.gpu.test_volumes",
             "tests.unit.deployment.test_edge_tls",
+            "tests.unit.deployment.test_tls_expiry",
             "tests.unit.deployment.test_source_bundle",
             "tests.unit.deployment.images.test_build",
             "tests.unit.deployment.images.test_staging",
