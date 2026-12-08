@@ -24,6 +24,7 @@ import uuid
 from urllib.parse import urlsplit
 
 from search.operations.deployment import tls
+from search.operations.deployment.frontend import health
 from search.serialization import strict_json
 from search.transport.version import CONVERSATION_CONTRACT_VERSION
 from search.operations.deployment.public_entry import (
@@ -451,11 +452,8 @@ def _stop(snapshot, runner):
     )
 
 
-DOCUMENT_LIMIT = 256 * 1024
-ASSET_TYPES = {
-    "js": frozenset({"text/javascript", "application/javascript"}),
-    "css": frozenset({"text/css"}),
-}
+DOCUMENT_LIMIT = health.DOCUMENT_LIMIT
+ASSET_TYPES = health.ASSET_MIME_TYPES
 
 
 def _http_check(connection, authority, path, probe):
@@ -512,16 +510,14 @@ def _internal_check(target, runner, authority, path, probe):
 
 def _read_probe(response, probe):
     status = response.status
+    if probe in ASSET_TYPES:
+        error = health.asset_error(response, probe)
+        if error:
+            raise diagnostics.ReadinessError(probe, error, status)
+        return b""
     expected = 503 if probe in {"maintenance_home", "maintenance_api"} else 200
     if status != expected:
         raise diagnostics.ReadinessError(probe, "http_status", status)
-    if probe in ASSET_TYPES:
-        mime = response.getheader("Content-Type", "").split(";", 1)[0]
-        if mime.strip().lower() not in ASSET_TYPES[probe]:
-            raise diagnostics.ReadinessError(probe, "asset_mime", status)
-        if not response.read(1):
-            raise diagnostics.ReadinessError(probe, "asset_empty", status)
-        return b""
     body = response.read(DOCUMENT_LIMIT + 1)
     if len(body) > DOCUMENT_LIMIT:
         raise diagnostics.ReadinessError(probe, "body_limit", status)
@@ -529,28 +525,15 @@ def _read_probe(response, probe):
 
 
 def _verify_health(body):
-    try:
-        if strict_json(body) == {"status": "ok"}:
-            return
-    except ValueError:
-        pass
-    raise diagnostics.ReadinessError("health", "health_json", 200)
+    if not health.health_ok(body):
+        raise diagnostics.ReadinessError("health", "health_json", 200)
 
 
 def _homepage_assets(body):
-    if b'<div id="root"></div>' not in body:
-        raise diagnostics.ReadinessError("homepage", "root_missing", 200)
-    assets = sorted(
-        set(
-            re.findall(
-                rb'(?:src|href)="(/assets/[A-Za-z0-9_-]+\.(?:js|css))"', body
-            )
-        )
-    )
-    paths = [asset.decode("ascii") for asset in assets]
-    if {path.rsplit(".", 1)[1] for path in paths} != ASSET_TYPES.keys():
-        raise diagnostics.ReadinessError("homepage", "assets_missing", 200)
-    return paths
+    try:
+        return health.homepage_assets(body)
+    except ValueError as error:
+        raise diagnostics.ReadinessError("homepage", str(error), 200) from None
 
 
 def _smoke(config, target=None, runner=subprocess.run):
