@@ -853,11 +853,14 @@ test("the open main bundle keeps its token and ordering notice through switch an
   await search(page, "改為 2024 年");
   const recovered = await recovery;
   expect(recovered.status()).toBe(200);
-  expect(attempt).toMatch(/^2:[0-9a-f]{32}$/);
-  expect(recovered.request().headers()).toMatchObject({
-    authorization: "Bearer " + token,
-    "x-search-turn": attempt,
-  });
+  // The open page is built from main. Bundles with protected attempts mark
+  // the submission with "v2:" and look it up by turn version and attempt ID.
+  expect(attempt).toMatch(/^(?:v2:)?2:[0-9a-f]{32}$/);
+  const lookup = recovered.request().headers();
+  expect(lookup.authorization).toBe("Bearer " + token);
+  expect(lookup["x-search-turn"]?.replace(/^v2:/, "")).toBe(
+    attempt!.replace(/^v2:/, ""),
+  );
   await expectExportRevision(page, 3, dataVersion);
   await expectGeneralOrder(page);
 
