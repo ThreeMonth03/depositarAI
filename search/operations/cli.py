@@ -19,6 +19,7 @@ PUBLIC_COMMANDS = frozenset(
         "update-public-entry",
         "rollback-public-entry",
         "public-entry-mode",
+        "check-public-entry-storage",
     }
 )
 PROVIDER_COMMANDS = frozenset(
@@ -552,7 +553,7 @@ def _public_entry_error_policy(owner):
     if owner == "search.operations.deployment.public_entry.profile":
         from search.operations.deployment.public_entry import profile
 
-        return profile.PublicEntryError, profile.RETIRED_CODES
+        return profile.PublicEntryError, profile.OPERATOR_CODES
     if owner == "search.operations.deployment.public_entry.preflight":
         from search.operations.deployment.public_entry import preflight
 
@@ -1039,6 +1040,11 @@ def parser():
         "selection",
         choices=("normal", "tightened", "maintenance", "status", "previous"),
     )
+    storage = commands.add_parser(
+        "check-public-entry-storage",
+        help="check retained public entry data before an upgrade",
+    )
+    storage.add_argument("--entry-config", type=Path, required=True)
     doctor = commands.add_parser(
         "doctor", help="read-only storage, GPU and model checks"
     )
@@ -1722,6 +1728,10 @@ def _profile_report(options):
 
 
 def _public_entry_report(options):
+    if options.command == "check-public-entry-storage":
+        from search.operations.deployment.public_entry import updates
+
+        return updates.check_public_entry_storage(options.entry_config)
     if options.command == "public-entry-mode":
         from search.operations.deployment.public_entry import updates
 
@@ -1873,6 +1883,7 @@ def _validate_options(arguments, options):
     if options.command in PUBLIC_COMMANDS - {
         "rollback-public-entry",
         "public-entry-mode",
+        "check-public-entry-storage",
     }:
         _validate_public_entry_options(arguments, options)
     independent = {

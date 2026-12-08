@@ -30,6 +30,7 @@ from .identity import identity_lua, render_identity
 from . import modes
 from .quota import CEILINGS, lua_source, render_counter, render_quota_selection
 from .quota import render_refund
+from .redis_disk import START_COMMAND, START_GUARD
 
 
 APISIX_IMAGE = (
@@ -93,8 +94,12 @@ RETIRED_FIELDS = frozenset(
         "quota_pool_window_seconds",
     }
 )
-RETIRED_CODES = frozenset(
-    {"public_entry_oidc_retired", "public_entry_access_mode_retired"}
+OPERATOR_CODES = frozenset(
+    {
+        "public_entry_oidc_retired",
+        "public_entry_access_mode_retired",
+        "public_entry_staging_capacity",
+    }
 )
 LIMIT_BOUNDS = {
     "loopback_port": (1024, 65535),
@@ -751,8 +756,7 @@ printf 'user default off\\nuser gateway on #%s ~plugin-limit-count:"""
     """-@all +auth +ping +eval +evalsha +pttl +set +incrby\\n' "$digest" > /"""
     """tmp/users.acl
 unset password digest
-exec redis-server /etc/redis/redis.conf
-"""
+""" + START_GUARD + START_COMMAND + "exec redis-server /etc/redis/redis.conf\n"
 )
 
 REDIS_CONFIG = """bind 0.0.0.0

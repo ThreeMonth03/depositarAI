@@ -96,6 +96,10 @@ class AntibotTests(unittest.TestCase):
         policy = json.loads(plan["assets"]["antibot-policy.yaml"])
         self.assertEqual(policy["store"]["backend"], "bbolt")
         self.assertEqual(
+            plan["services"]["antibot"]["ulimits"],
+            {"core": 0, "fsize": 256 * 1024**2},
+        )
+        self.assertEqual(
             policy["store"]["parameters"]["path"], "/data/anubis.bdb"
         )
         self.assertEqual(policy["metrics"]["bind"], "127.0.0.1:9090")

@@ -23,7 +23,12 @@ from search.operations.model_integrity import (
     admitted_cache,
     verify_model_digests,
 )
-from search.operations.shared import namespace, native_traces, private_io
+from search.operations.shared import (
+    namespace,
+    native_traces,
+    persistent_usage,
+    private_io,
+)
 from search.serialization import strict_json
 
 
@@ -443,7 +448,17 @@ def _admit_operation(store, name, *, resume_revision=None):
     except namespace.NamespaceError:
         raise ValueError("product_operation_provider_managed") from None
     receipts = operation_receipts(store)
-    if len(receipts) >= MAX_OPERATIONS:
+    # Reserve room for both the intent and atomic completion. The existing
+    # lock covers the check, execution, and final receipt publication.
+    # A sync failure companion is written after the intent has been replaced.
+    receipt_bytes = persistent_usage.directory_bytes(
+        store.fd,
+        filter(persistent_usage.operation_receipt_entry, os.listdir(store.fd)),
+    )
+    if (
+        len(receipts) >= MAX_OPERATIONS
+        or receipt_bytes + 2 * MAX_BYTES > persistent_usage.RECEIPT_BYTES
+    ):
         raise ValueError("product_operation_retention_limit")
     if any(receipt["status"] == "started" for receipt in receipts):
         _resume_prepare_query(store, name, resume_revision)

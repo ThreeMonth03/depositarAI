@@ -13,6 +13,7 @@ import subprocess
 import tarfile
 import tempfile
 import threading
+import time
 from types import SimpleNamespace
 import unittest
 from unittest import mock
@@ -22,7 +23,7 @@ from search.operations.deployment import composition
 from search.operations.deployment.images import build
 from search.operations.deployment.payload import admission, identity, restore
 from search.operations.deployment.payload.plan import BUILT_ROLES, IMAGE_ROLES
-from search.operations.shared import private_io
+from search.operations.shared import persistent_usage, private_io
 from tests.unit.deployment.network_fixtures import NetworkCommands
 from tests.unit.deployment.payload import test_restore
 from tests.unit.deployment.payload.fixtures import record
@@ -279,6 +280,25 @@ class RestoreAdmissionTests(PayloadCase):
         self.assertEqual(
             "state_storage_network_filesystem",
             self.checks(report)["state_storage"],
+        )
+
+    def test_preflight_does_not_depend_on_persistent_usage_inventory(self):
+        lifecycle.prepare_secrets(self.config, repo_root=self.payload.repo)
+        with (
+            mock.patch.object(
+                admission.doctor, "USAGE_TIMEOUT_SECONDS", 0.05, create=True
+            ),
+            mock.patch.object(
+                persistent_usage,
+                "path_bytes",
+                side_effect=lambda *a, **k: time.sleep(2),
+            ),
+        ):
+            report = self.preflight()
+        self.assertEqual("ok", report["status"], report["checks"])
+        self.assertNotIn("persistent_usage", self.checks(report))
+        self.assertEqual(
+            "space_available", self.checks(report)["state_capacity"]
         )
 
     def test_old_driver_missing_daemon_gpu_and_shared_space_block(self):

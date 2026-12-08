@@ -38,6 +38,57 @@ python3 scripts/depositarai.py --config "$product_config" doctor --deep
 建議將 state 放在本機持久儲存，避免網路延遲或中斷拖慢操作，以及遇到檔案鎖定
 或收據寫入失敗。
 
+### 持久化用量
+
+以同一份產品設定執行 `doctor`，在 `persistent_usage` 查看每類資料的
+`used_bytes`、`limit_bytes` 和 `remaining_ratio`。剩餘比例從 1 到 0。
+超過上限的 80% 時回報 `warning`，超過 95% 時回報 `blocked`。
+配置了 native 公開入口或私有 trace 時，也會檢查它們的目錄。公開入口和產品
+可以使用不同的 state root。每類用量掃描各有 5 秒時限。遇到
+`persistent_usage_unavailable`，其他類別的結果仍會顯示。先確認該儲存可讀且回應
+正常，再重跑 `doctor`。產品還原預檢會另外驗證模型與必要的檔案系統空間。
+
+| 資料 | 上限 | 容量不足時 |
+|---|---:|---|
+| 公開額度 Redis AOF、RDB 與重寫遺留檔 | 512 MiB 啟動及重寫預算，每檔 112 MiB 上限 | 舊資料與重寫所需空間超過預算時拒絕啟動。AOF 無法繼續寫入時，公開額度檢查拒絕新請求。 |
+| 共用 session Redis AOF、RDB 與重寫暫存 | 512 MiB 維運預算 | 檢查自動重寫與剩餘磁碟空間，安排維護。 |
+| 模型快取的已發布世代與同步暫存 | 64 GiB 維運預算 | 檢查容器引用與回退需求，安排清理。 |
+| Anubis 挑戰資料庫 | 256 MiB | 下一次 bbolt 擴張會超過上限時即告警。資料庫無法擴充時，需新增狀態的挑戰會失敗。 |
+| 公開入口版本封存 | 64 MiB | 拒絕建立新封存，現役入口繼續運行。 |
+| 公開入口準備暫存 | 16 MiB | 拒絕新的準備。 |
+| 公開入口模式歷史、首次準備暫存 | 各 4 MiB | 進入維護前須同時容納本次和恢復紀錄。退出維護如需騰出空間，會先保留現役及上一筆紀錄並清理其餘歷史。 |
+| 現役操作收據、同步失敗附檔與中斷留下的寫入暫存 | 16 MiB，最多 128 份操作收據 | 拒絕開立新收據，預留當次收據完成所需的容量。 |
+| 退役狀態與收據 | 512 MiB | 拒絕新的本機封存，保留既有收據。 |
+| 同意式私有 trace | 100 MiB | 停止新增 trace，搜尋仍可使用。 |
+
+共用 session Redis 與模型快取的預算用於 `doctor` 告警。需要強制限制時，
+配置獨立儲存的檔案系統配額。對本機目錄型模型快取，`doctor` 盤點目前
+設定所指世代的同層世代及未完成的同步目錄。對 Docker model volume，
+它合計本機 Docker daemon 上的產品模型世代及 staging volumes。
+
+入口 Redis 維持同步 AOF 和自動重寫。重寫至少等到 AOF 合計 64 MiB，
+且相對上次重寫後增加 100%。啟動預算計入現有檔案、現役增量檔剩餘空間、
+重寫時並存的新 base 與增量檔，以及 manifest 和檔案系統的餘量。
+若重寫反覆失敗，舊增量檔可能持續累積。檢查 Redis 診斷，並依實際需要在專用
+檔案系統配置總量配額。
+
+估算正常流量時，以每天 1 萬筆配額內請求、每筆約 0.6 KiB AOF 寫入為例，
+每日新增約 5.9 MiB。若上次重寫後的 base 約 4 MiB，約 10 至 11 天會觸發
+下一次重寫。若重寫耗時 10 分鐘，平均流量約再新增 42 KiB，檔案並存時約
+需 68 MiB，加上 manifest 和檔案系統配置。用近期 AOF 增長量、重寫時間、
+base 大小及尖峰流量更新估算，並確認檔案系統有足夠可用空間。
+
+若舊檔超過啟動預算，安排維護並在隔離的私人儲存上重寫 Redis 備份副本。
+核對計數和到期時間，在入口停止時還原整組資料。Anubis 則應在停止後壓縮
+或依站台保留政策退役舊資料庫。
+保留可回復的副本在有獨立容量配額的私人備份。請勿移除使用中的 Redis segment、
+Anubis 資料庫、模式選擇或目前與上一版所用的入口封存。
+
+對已部署的入口，依[保留狀態流程](#retire-legacy-public-entry)先做停機前檢查，
+再重新準備入口封存並沿用 Redis 與 Anubis 資料啟動。
+處理收據時使用下方的 `retire-receipts` 流程。退役儲存接近上限時，
+將已封存且無需留在本機供回復的資料移往私人備份，保留現役及未完成的資料。
+
 ### Docker 網段容量
 
 新建的 catalog、inference、release、session store 和 gateway 私有 bridge 從產品
@@ -609,8 +660,9 @@ origin 的封存、執行中的容器及網路須相符。已支援辦公室 mTL
   更換 slot 時，預檢從目標版本的封存核對映像，並獨立檢查舊 slot 的容器、網路與
   GPU 擁有權。舊 slot 使用 schema 1 的 `started.json` 時也可依此順序退場。
 
-  預檢通過後，啟用 native 公開入口的站點先
-  [停用公開入口並解除共用網路](#stop-native-public-entry)，再依序執行下列命令。
+  預檢通過後，若新版本需要重新準備入口並沿用舊資料，先做
+  [公開入口儲存預檢](#public-entry-storage-preflight)。啟用 native 公開入口的站點接著
+  [停用入口並解除共用網路](#stop-native-public-entry)，再依序執行下列命令。
   `stop-gateway --for-update` 只接受最近 30 分鐘內通過的收據，並核對現役指標、
   目標設定、Compose 身分與候選。它持有同一把產品鎖與目標 catalog 鎖，複查 GPU、
   網段及鎖的身分後才停止 gateway。預檢後修改目標時，重新執行預檢。
@@ -976,7 +1028,7 @@ APISIX、Redis 和網站容器維持原網路，native Anubis 的 HTTP 和 metri
 
 Docker Engine 29 可能不發布只接 internal 網路的入口埠。若入口封存的
 `public-edge` 缺少 `public-ingress`，或 ingress 缺少顯式 IPAM，安排一次入口維護。
-停用外層轉送，使用
+先做[入口儲存預檢](#public-entry-storage-preflight)，再停用外層轉送，使用
 該入口封存的 Compose 執行 `down --timeout 10` 並確認專案已無容器。如果首次啟用
 失敗而只有 `pending.json`，使用其 `candidate` 選擇
 `public-entry/versions/<generation>/compose.json`。保留整份原封存，再依
@@ -1093,7 +1145,8 @@ HTTPS 回應後恢復轉送。
 
 用原 CA 對一個新目錄重做 `issue-native`。若 CA 本身要輪替，先在新目錄執行
 `create-ca`。保留使用中的憑證目錄供回退，每個世代使用不同目錄。
-以新設定和憑證路徑準備目標，通過 `preflight-update` 後，再於維護時段
+以新設定和憑證路徑準備目標，通過 `preflight-update` 及
+[入口儲存預檢](#public-entry-storage-preflight)後，再於維護時段
 [停用入口並解除共用網路](#stop-native-public-entry)，執行 `stop-gateway --for-update`。
 依
 [保留狀態流程](#retire-legacy-public-entry)保留 Redis 及 Anubis 資料。依
@@ -1109,8 +1162,21 @@ HTTPS 回應後恢復轉送。
 
 ### 退場舊同主機入口與保留狀態
 
-`up-public-entry` 回報 `public_entry_backend_legacy_entry_running` 時，先停用
-外層 HTTPS 轉送。以舊入口 `active.json` 中記錄的 Compose 檔作為
+<a id="public-entry-storage-preflight"></a>
+
+更新有持久化資料的入口時，先用新版本和指向舊入口 state root 的設定執行下列命令。
+在停用 HTTPS 轉送或停止容器前，確認回報 `public_entry_storage_ready`。
+預檢會用啟動時的預算檢查舊 AOF，確認 Anubis 資料庫有下一次擴張空間，並驗證
+既有模式選擇。若 `compaction_on_exit` 為 `true`，退出維護時會保留現役及
+上一筆紀錄，清理較早的紀錄後再切換。需要保留完整歷史時，先將它複製到私人備份。
+
+```sh
+python3 scripts/depositarai.py check-public-entry-storage --entry-config "$entry_config"
+```
+
+若預檢回報容量不足，先準備有足夠空間的遷移或離線重寫方案，再開始停機。
+若 `up-public-entry` 回報 `public_entry_backend_legacy_entry_running`，依下列步驟
+退場舊入口。停用外層 HTTPS 轉送。以舊入口 `active.json` 中記錄的 Compose 檔作為
 `$old_entry_compose`，停止整個舊入口專案並確認容器已移除。
 
 ```sh
@@ -1209,7 +1275,8 @@ bash scripts/generate-edge-tls-test-certs.sh "$edge_certs" "$office_dns" "$origi
    ```
 
 3. 首次部署依[公眾入口啟用順序](#first-native-public-entry)啟動 native gateway
-   與 APISIX。遷移已有的 native 入口時，先停用外層轉送及停止入口 Compose。
+   與 APISIX。遷移已有的 native 入口時，先做
+   [入口儲存預檢](#public-entry-storage-preflight)，再停用外層轉送及停止入口 Compose。
    依[保留狀態流程](#retire-legacy-public-entry)封存入口設定與舊 `public-entry/`，
    在原入口 state root 下以新設定重新 prepare，恢復 Redis／Anubis 資料後用
    `--reuse-stopped-state` 啟動。若 HTTPS authority、入口金鑰與 native TLS 皆沿用，

@@ -8,6 +8,7 @@ network, a read-only container and mounts, and an already-local pinned image.
 
 from __future__ import annotations
 
+from functools import partial
 import json
 import os
 from pathlib import Path
@@ -16,7 +17,7 @@ import socket
 import stat
 import subprocess
 
-from .shared import network_pool
+from .shared import network_pool, persistent_usage
 from .config import (
     ProductConfig,
     ROOT,
@@ -35,6 +36,7 @@ PROBE_IMAGE = (
 )
 MAX_COMMAND_OUTPUT = 64 * 1024
 MAX_MANIFEST_BYTES = 128 * 1024
+USAGE_TIMEOUT_SECONDS = 5
 _NETWORK_FILESYSTEMS = frozenset(
     {
         "afs",
@@ -456,6 +458,180 @@ def _storage_checks(report, config, runner, uid, docker_ok):
                 )
 
 
+def _persistent_stores(config):
+    from search.operations.deployment import session_store
+    from search.trace.limits import TraceLimits
+
+    usage = persistent_usage
+    allocated = {"allocated": True}
+    stores = {
+        "operation_receipts": (
+            config.state_root,
+            usage.RECEIPT_BYTES,
+            {"select": usage.operation_receipt_entry},
+        ),
+        "session_redis": (
+            config.state_root / session_store.DIRECTORY / "data",
+            usage.SESSION_REDIS_BYTES,
+            allocated,
+        ),
+        "retired_state": (
+            config.state_root / "retired",
+            usage.RETIRED_BYTES,
+            allocated,
+        ),
+    }
+    if config.trace_directory is not None:
+        stores["traces"] = (
+            config.trace_directory,
+            TraceLimits().max_total_bytes,
+            {},
+        )
+    cache_root = _model_cache_root(config)
+    if cache_root is not None:
+        stores["model_cache"] = (
+            cache_root,
+            usage.MODEL_CACHE_BYTES,
+            {"select": usage.model_generation_entry, **allocated},
+        )
+    entry = config.native_public_entry
+    if entry is not None and entry.state_root is not None:
+        stores.update(_entry_stores(entry.state_root))
+    return stores
+
+
+def _usage_scans(config):
+    scans = {
+        name: (limit, partial(persistent_usage.path_bytes, path, **options))
+        for name, (path, limit, options) in _persistent_stores(config).items()
+    }
+    entry = config.native_public_entry
+    if entry is not None and entry.state_root is not None:
+        scans["challenge"] = (
+            persistent_usage.CHALLENGE_BYTES,
+            partial(
+                persistent_usage.challenge_bytes,
+                entry.state_root / "public-entry" / "antibot-data",
+            ),
+        )
+    if config.model_volume is not None:
+        from . import model_volume
+
+        scans["model_cache"] = (
+            persistent_usage.MODEL_CACHE_BYTES,
+            partial(model_volume.disk_usage, config.model_volume),
+        )
+    return scans
+
+
+def _model_cache_root(config):
+    roots = config.model_roots()
+    if not roots:
+        return None
+    generation = roots["api"].parent
+    if persistent_usage.MODEL_GENERATION.fullmatch(generation.name) and all(
+        path == generation / role for role, path in roots.items()
+    ):
+        return generation.parent
+    return None
+
+
+def _entry_stores(root):
+    usage = persistent_usage
+    entry = root / "public-entry"
+    allocated = {"allocated": True}
+    return {
+        "quota_redis": (entry / "redis-data", usage.QUOTA_BYTES, allocated),
+        "public_entry_versions": (
+            entry / "versions",
+            usage.ENTRY_HISTORY_BYTES,
+            allocated,
+        ),
+        "public_entry_staging": (
+            root,
+            usage.ENTRY_STAGING_BYTES,
+            {
+                "select": lambda name: name.startswith(
+                    ".public-entry-staging-"
+                ),
+                **allocated,
+            },
+        ),
+        "public_entry_modes": (
+            root / "public-entry-mode",
+            usage.MODE_HISTORY_BYTES,
+            allocated,
+        ),
+        "public_entry_mode_staging": (
+            root,
+            usage.MODE_HISTORY_BYTES,
+            {
+                "select": lambda name: name.startswith(".entry-mode-"),
+                **allocated,
+            },
+        ),
+    }
+
+
+def _usage_unavailable(limit):
+    return {
+        "status": "blocked",
+        "code": "persistent_usage_unavailable",
+        "used_bytes": None,
+        "limit_bytes": limit,
+        "remaining_ratio": None,
+    }
+
+
+def _persistent_store_status(name, limit, scan):
+    from .model_integrity import bounded_model_io
+
+    try:
+        used = bounded_model_io(scan, timeout=USAGE_TIMEOUT_SECONDS)
+    except (OSError, ValueError):
+        return _usage_unavailable(limit)
+    status, code = "ok", "ok"
+    if 100 * used > 95 * limit:
+        status, code = "blocked", "persistent_usage_critical"
+    elif (
+        name == "challenge"
+        and persistent_usage.challenge_next_allocation(used) > limit
+    ):
+        status, code = "warning", "persistent_usage_next_allocation"
+    elif 100 * used > 80 * limit:
+        status, code = "warning", "persistent_usage_high"
+    return {
+        "status": status,
+        "code": code,
+        "used_bytes": used,
+        "limit_bytes": limit,
+        "remaining_ratio": round(max(0, limit - used) / limit, 4),
+    }
+
+
+def _persistent_storage(report, config):
+    usage = {
+        name: _persistent_store_status(name, *store)
+        for name, store in _usage_scans(config).items()
+    }
+    severity = {"ok": 0, "warning": 1, "blocked": 2}
+    summary = max(
+        usage.values(),
+        key=lambda row: (
+            severity[row["status"]],
+            row["code"] == "persistent_usage_unavailable",
+        ),
+    )
+    report["checks"].append(
+        {
+            "name": "persistent_usage",
+            "status": summary["status"],
+            "code": summary["code"],
+            "usage": usage,
+        }
+    )
+
+
 def run_doctor(
     config: ProductConfig,
     *,
@@ -463,6 +639,7 @@ def run_doctor(
     runner=None,
     deep_verify: bool = False,
     probe_storage: bool = True,
+    inventory: bool = True,
     uid: int | None = None,
 ) -> dict:
     """Return sanitized readiness evidence; success does not deploy anything.
@@ -522,6 +699,8 @@ def run_doctor(
 
     _model_checks(report, config, deep_verify)
     _storage_checks(report, config, runner, uid, docker_ok and probe_storage)
+    if inventory:
+        _persistent_storage(report, config)
     if all(item["status"] in {"ok", "warning"} for item in report["checks"]):
         report["status"] = "ok"
     return report

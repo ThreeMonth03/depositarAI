@@ -218,8 +218,20 @@ def _verify_challenge(jar, opener, payload, account):
         except HTTPError as error:
             return error
 
+    saved = Path("/tmp/" + account + ".challenge")
+    if payload and payload.get("redeem_only"):
+        return _redeem_challenge(jar, fetch, saved.read_text())
     (data, difficulty) = _read_challenge(fetch)
     query = _challenge_proof(data, difficulty)
+    if payload and payload.get("prepare_only"):
+        saved.write_text(query)
+        jar.save(ignore_discard=True, ignore_expires=True)
+        print(json.dumps({"status": 403}))
+        return
+    _redeem_challenge(jar, fetch, query)
+
+
+def _redeem_challenge(jar, fetch, query):
     with fetch(
         ORIGIN + "/.within.website/x/cmd/anubis/api/pass-challenge?" + query
     ) as response:
@@ -227,7 +239,6 @@ def _verify_challenge(jar, opener, payload, account):
         status = response.status
     jar.save(ignore_discard=True, ignore_expires=True)
     print(json.dumps({"status": status}))
-    return
 
 
 def _probe_request(action, account, payload, headers, data, method):
@@ -474,6 +485,26 @@ def probe(action, account, directory, payload=None):
         response = error
     raw = response.read(16384)
     _probe_result(action, account, jar, response, raw)
+
+
+STORAGE_FORWARD_COUNT = Path("/tmp/storage-forward-count")
+
+
+def observed_web_app():
+    from search.web.app import create_app
+
+    app = create_app()
+
+    async def count_forwarded_requests(scope, receive, send):
+        if scope["type"] == "http" and scope["path"] in (
+            "/api/session",
+            "/api/turn",
+        ):
+            with STORAGE_FORWARD_COUNT.open("ab") as stream:
+                stream.write(b"1")
+        await app(scope, receive, send)
+
+    return count_forwarded_requests
 
 
 if __name__ == "__main__":

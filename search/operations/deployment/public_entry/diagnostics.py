@@ -42,6 +42,7 @@ TEXT_EVENTS = {
     "public-frontend": NGINX_EVENTS,
     "public-entry": NGINX_EVENTS,
     "quota-redis": (
+        (r"^quota_redis_disk_capacity$", "redis_disk_capacity"),
         (r"\d+:[A-Z] .{24} # Failed listening", "redis_bind_failed"),
         (r"\d+:[A-Z] .{24} \* Ready to accept", "redis_ready"),
         (r"\*\*\* FATAL CONFIG FILE ERROR", "redis_config_failed"),

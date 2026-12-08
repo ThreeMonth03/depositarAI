@@ -32,9 +32,9 @@ from search.operations.deployment.public_entry import (
     modes,
     profile as public_entry,
 )
-from search.operations.deployment.public_entry import preflight
+from search.operations.deployment.public_entry import preflight, redis_disk
 from search.operations.deployment.public_entry.antibot import INGRESS
-from search.operations.shared import private_io
+from search.operations.shared import persistent_usage, private_io
 
 EDGE_SERVICES = frozenset({"public-entry", "quota-redis"})
 SERVICES = EDGE_SERVICES | {"public-web", "public-frontend"}
@@ -60,6 +60,7 @@ ERROR_CODES = frozenset(
         "lock_unsafe",
         "not_started",
         "snapshot_invalid",
+        "snapshot_capacity",
         "preparation_changed",
         "material_changed",
         "profile_changed",
@@ -67,6 +68,9 @@ ERROR_CODES = frozenset(
         "pending_operation",
         "runtime_changed",
         "mode_unsealed",
+        "redis_disk_capacity",
+        "challenge_disk_capacity",
+        "storage_unavailable",
     )
 )
 
@@ -246,19 +250,29 @@ def _save_snapshot(root, snapshot):
             existing = _read_snapshot(root, generation)
             _require(existing == snapshot, "snapshot_invalid")
             return
+        compose = private_io.canonical(snapshot["compose"])
+        record = private_io.canonical(snapshot)
+        used = persistent_usage.directory_bytes(versions, allocated=True)
+        reserve = persistent_usage.publication_bytes(
+            versions, len(compose), len(record)
+        )
+        _require(
+            used + reserve <= persistent_usage.ENTRY_HISTORY_BYTES,
+            "snapshot_capacity",
+        )
         temporary = ".staging-" + uuid.uuid4().hex
         directory = private_io.open_child_directory(
             versions, temporary, create=True
         )
         try:
-            private_io.write_json(
+            private_io.write_file(
                 directory,
                 "compose.json",
-                snapshot["compose"],
+                compose,
                 max_bytes=2 * 1024**2,
             )
-            private_io.write_json(
-                directory, "snapshot.json", snapshot, max_bytes=2 * 1024**2
+            private_io.write_file(
+                directory, "snapshot.json", record, max_bytes=2 * 1024**2
             )
         finally:
             os.close(directory)
@@ -629,6 +643,40 @@ def public_entry_mode(config_path, selection):
         )
         record, changed = modes.select(config.state_root, selection)
         return {"status": "public_entry_mode", "changed": changed, **record}
+
+
+def check_public_entry_storage(config_path):
+    """Check retained storage before stopping an existing public entrance."""
+    config = public_entry.load_public_entry_config(Path(config_path))
+    with _lock(config.state_root) as root:
+        try:
+            mode = modes.upgrade_status(config.state_root)
+            data = root / "redis-data"
+            os.close(private_io.open_directory(data))
+            _require(
+                redis_disk.fits_startup_budget(data), "redis_disk_capacity"
+            )
+        except (OSError, subprocess.SubprocessError):
+            raise PublicEntryUpdateError(
+                "public_entry_storage_unavailable"
+            ) from None
+        if config.antibot_enabled:
+            _check_challenge_storage(root)
+    return {"status": "public_entry_storage_ready", **mode}
+
+
+def _check_challenge_storage(root):
+    try:
+        used = persistent_usage.challenge_bytes(root / "antibot-data")
+    except (OSError, ValueError):
+        raise PublicEntryUpdateError(
+            "public_entry_storage_unavailable"
+        ) from None
+    _require(
+        persistent_usage.challenge_next_allocation(used)
+        <= persistent_usage.CHALLENGE_BYTES,
+        "challenge_disk_capacity",
+    )
 
 
 def _start(

@@ -25,11 +25,12 @@ from search.operations.deployment.public_entry import (
     diagnostics,
     host,
     modes,
+    redis_disk,
     updates,
 )
 from search.operations.deployment.public_entry.antibot import INGRESS
 from search.operations.deployment.public_entry.quota import CEILINGS
-from search.operations.shared import network_pool, private_io
+from search.operations.shared import network_pool, persistent_usage, private_io
 from tests.unit.deployment.public_entry import (
     test_preflight as preflight_fixture,
 )
@@ -287,6 +288,175 @@ class PublicEntryUpdatesTests(unittest.TestCase):
             updates.public_entry_mode(self.config_path, "normal")
         self.assertEqual(modes.current_mode(self.state), "tightened")
 
+    def test_full_mode_history_preserves_the_current_selector(self):
+        self.start_with_modes()
+        active = updates.public_entry_mode(self.config_path, "status")
+        store = self.state / modes.STATE_DIRECTORY
+        before = sorted(store.iterdir())
+        with (
+            patch.object(persistent_usage, "MODE_HISTORY_BYTES", 1),
+            self.assertRaisesRegex(modes.ModeError, "mode_capacity"),
+        ):
+            updates.public_entry_mode(self.config_path, "tightened")
+        self.assertEqual(before, sorted(store.iterdir()))
+        self.assertEqual(
+            active, updates.public_entry_mode(self.config_path, "status")
+        )
+
+    def test_maintenance_keeps_room_to_reopen_at_the_history_limit(self):
+        self.start_with_modes()
+        store = self.state / modes.STATE_DIRECTORY
+        for initial, restore in (
+            ("normal", "normal"),
+            ("tightened", "previous"),
+        ):
+            with self.subTest(restore=restore):
+                updates.public_entry_mode(self.config_path, initial)
+                used, record = self.mode_storage(store)
+                with patch.object(
+                    persistent_usage, "MODE_HISTORY_BYTES", used + record
+                ):
+                    with self.assertRaisesRegex(modes.ModeError, "capacity"):
+                        updates.public_entry_mode(
+                            self.config_path, "maintenance"
+                        )
+                    self.assertEqual(modes.current_mode(self.state), initial)
+                with patch.object(
+                    persistent_usage, "MODE_HISTORY_BYTES", used + 2 * record
+                ):
+                    updates.public_entry_mode(self.config_path, "maintenance")
+                    self.assertEqual(
+                        modes.current_mode(self.state), "maintenance"
+                    )
+                    updates.public_entry_mode(self.config_path, restore)
+                    self.assertEqual(modes.current_mode(self.state), initial)
+
+    def mode_storage(self, store):
+        fd = private_io.open_directory(store)
+        try:
+            return (
+                persistent_usage.directory_bytes(fd, allocated=True),
+                persistent_usage.publication_bytes(fd, 2048, 16),
+            )
+        finally:
+            os.close(fd)
+
+    def test_legacy_maintenance_can_exit_with_a_full_history(self):
+        self.start_with_modes()
+        store = self.state / modes.STATE_DIRECTORY
+        for selection in ("normal", "previous"):
+            with self.subTest(selection=selection):
+                for mode in ("normal", "tightened") * 3:
+                    updates.public_entry_mode(self.config_path, mode)
+                maintenance = updates.public_entry_mode(
+                    self.config_path, "maintenance"
+                )
+                used, record = self.mode_storage(store)
+                older = set(store.glob("change-*"))
+                with patch.object(
+                    persistent_usage, "MODE_HISTORY_BYTES", used - record
+                ):
+                    selected = updates.public_entry_mode(
+                        self.config_path, selection
+                    )
+                self.assertEqual(
+                    selected["mode"],
+                    "normal" if selection == "normal" else "tightened",
+                )
+                self.assertEqual(
+                    {path.name for path in older if path.exists()},
+                    {maintenance["change"], maintenance["previous_change"]},
+                )
+
+    def test_two_selector_failures_leave_room_for_a_third_exit(self):
+        self.start_with_modes()
+        store = self.state / modes.STATE_DIRECTORY
+        used, record = self.mode_storage(store)
+        with patch.object(
+            persistent_usage, "MODE_HISTORY_BYTES", used + 2 * record
+        ):
+            maintenance = updates.public_entry_mode(
+                self.config_path, "maintenance"
+            )
+            with patch.object(
+                modes, "_replace_selector", side_effect=OSError(errno.EIO, "")
+            ) as replace_selector:
+                for _ in range(2):
+                    with self.assertRaisesRegex(modes.ModeError, "invalid"):
+                        updates.public_entry_mode(self.config_path, "previous")
+                self.assertEqual(replace_selector.call_count, 2)
+            self.assertEqual(
+                os.readlink(store / "current"), maintenance["change"]
+            )
+            selected = updates.public_entry_mode(self.config_path, "previous")
+            self.assertEqual(selected["mode"], "normal")
+        self.assertEqual(len(list(store.glob("change-*"))), 3)
+
+    def test_upgrade_preflight_reserves_space_for_old_aof_rewrite(self):
+        self.start_with_modes()
+        updates.public_entry_mode(self.config_path, "maintenance")
+        store = self.state / modes.STATE_DIRECTORY
+        history = set(store.iterdir())
+        old_base = self.base / "redis-data" / "appendonly.aof"
+        old_base.write_bytes(b"a" * 4096)
+        before = len(self.runner.commands)
+        with (
+            patch.object(persistent_usage, "QUOTA_BYTES", 160 * 1024),
+            patch.object(persistent_usage, "MODE_HISTORY_BYTES", 1),
+            patch.object(redis_disk, "METADATA_KIB", 4),
+            patch.object(redis_disk, "FILE_KIB", 32),
+        ):
+            report = updates.check_public_entry_storage(self.config_path)
+            self.assertEqual(report["status"], "public_entry_storage_ready")
+            self.assertTrue(report["compaction_on_exit"])
+            old_base.write_bytes(b"a" * (64 * 1024))
+            with self.assertRaisesRegex(
+                updates.PublicEntryUpdateError,
+                "public_entry_redis_disk_capacity",
+            ):
+                updates.check_public_entry_storage(self.config_path)
+        self.assertEqual(len(self.runner.commands), before)
+        self.assertEqual(set(store.iterdir()), history)
+        self.assertEqual(old_base.stat().st_size, 64 * 1024)
+
+    def test_upgrade_preflight_checks_next_bbolt_growth(self):
+        self.start_with_modes()
+        data = self.base / "antibot-data"
+        with (
+            (data / "anubis.bdb").open("wb") as database,
+            patch.object(persistent_usage, "CHALLENGE_BYTES", 64 * 1024**2),
+        ):
+            database.truncate(48 * 1024**2 - os.sysconf("SC_PAGE_SIZE"))
+            updates.check_public_entry_storage(self.config_path)
+            database.truncate(48 * 1024**2 + 8192)
+            with self.assertRaisesRegex(
+                updates.PublicEntryUpdateError,
+                "public_entry_challenge_disk_capacity",
+            ):
+                updates.check_public_entry_storage(self.config_path)
+
+    def test_full_version_archive_preserves_the_running_entrance(self):
+        self.start_with_modes()
+        active = self.active()
+        commands = len(self.runner.commands)
+        with (
+            patch.object(persistent_usage, "ENTRY_HISTORY_BYTES", 1),
+            self.assertRaisesRegex(
+                updates.PublicEntryUpdateError, "snapshot_capacity"
+            ),
+        ):
+            self.invoke(updates.update_public_entry, NEW, NEW_FRONT)
+        self.assertTrue(self.runner.entrance)
+        self.assertEqual(self.active(), active)
+        self.assertFalse((self.base / "pending.json").exists())
+        self.assertFalse(
+            any(
+                operation in command
+                for command in self.runner.commands[commands:]
+                for operation in ("stop", "up")
+            )
+        )
+
     def test_mode_selector_sync_failure_restores_or_reports_unconfirmed(self):
         self.start_with_modes()
         previous = updates.public_entry_mode(self.config_path, "tightened")
@@ -299,16 +469,25 @@ class PublicEntryUpdatesTests(unittest.TestCase):
 
                 def fsync(fd):
                     if os.fstat(fd).st_ino == store.stat().st_ino:
-                        selected_at_sync.append(os.readlink(store / "current"))
                         with lock_path.open("rb") as lock:
                             with self.assertRaises(BlockingIOError):
                                 fcntl.flock(
                                     lock, fcntl.LOCK_EX | fcntl.LOCK_NB
                                 )
-                        if len(selected_at_sync) == 2 or (
-                            len(selected_at_sync) == 3 and fail_restore
+                        selected = os.readlink(store / "current")
+                        if (
+                            not selected_at_sync
+                            or selected != selected_at_sync[-1]
                         ):
-                            raise OSError(errno.EIO, "fixture sync failure")
+                            selected_at_sync.append(selected)
+                            if (
+                                len(selected_at_sync) == 2
+                                or fail_restore
+                                and len(selected_at_sync) == 3
+                            ):
+                                raise OSError(
+                                    errno.EIO, "fixture sync failure"
+                                )
                     sync(fd)
 
                 reason = (

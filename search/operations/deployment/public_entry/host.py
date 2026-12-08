@@ -22,7 +22,7 @@ from search.transport.version import CONVERSATION_CONTRACT_VERSION
 from search.operations.deployment import composition
 from search.operations.deployment.public_entry import modes
 from search.operations.deployment.public_entry import profile as public_entry
-from search.operations.shared import private_io
+from search.operations.shared import persistent_usage, private_io
 
 
 IMAGE = re.compile(r"sha256:[0-9a-f]{64}\Z")
@@ -306,6 +306,17 @@ def _verify_mode_preparation(root, descriptor):
 
 
 def _stage_prepared(root, parent, assets, report, state_directories):
+    files = [
+        name
+        for name in os.listdir(parent)
+        if name.startswith(".public-entry-staging-")
+    ]
+    used = persistent_usage.directory_bytes(parent, files, allocated=True)
+    reserve = persistent_usage.publication_bytes(
+        parent, *map(len, assets.values()), len(private_io.canonical(report))
+    )
+    if used + reserve > persistent_usage.ENTRY_STAGING_BYTES:
+        raise public_entry.PublicEntryError("public_entry_staging_capacity")
     name = ".public-entry-staging-" + uuid.uuid4().hex
     descriptor = private_io.open_child_directory(parent, name, create=True)
     try:
