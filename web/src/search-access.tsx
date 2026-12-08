@@ -56,7 +56,7 @@ export function SearchAccess({
         <span>
           {condition && "條件未套用。"}
           {interrupted
-            ? "需要重新完成瀏覽器驗證，驗證後會重新開始搜尋"
+            ? "需要重新完成瀏覽器驗證，驗證後會重新開始搜尋。"
             : "無法完成瀏覽器驗證。請確認瀏覽器允許 cookie 與 JavaScript，再重新驗證。"}
         </span>
         <button onClick={retryVerification}>重新驗證</button>

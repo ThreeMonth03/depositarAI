@@ -176,7 +176,9 @@ function SearchApp() {
       phase={verification?.phase}
       interrupted={verification?.interrupted ?? false}
       condition={verification?.condition ?? false}
-      retryVerification={retryVerification}
+      retryVerification={() =>
+        retryVerification(runtime.thread.composer.getState().text)
+      }
       confirmVerification={confirmVerification}
       cancelVerification={cancelVerification}
       recheck={recheckAccess}

@@ -37,10 +37,10 @@ import {
   canAutomaticallyVerify,
   canReplay,
   claimReplay,
-  clearVerificationQuery,
+  clearVerificationText,
   returnedFromVerification,
   startVerification,
-  takeVerificationQuery,
+  takeVerificationText,
 } from "./verification";
 
 export type OverviewView =
@@ -195,26 +195,29 @@ export function useSearchSession(topK: number, showHelp: boolean) {
 
   useEffect(() => {
     if (showHelp || access === "checking") return;
-    const pending = takeVerificationQuery();
+    const pending = takeVerificationText();
     if (!pending || accessInfo?.mode === "private") return;
     const redirected = returnedFromVerification();
-    const restoreDraft = () => {
-      setDraft(pending.query);
+    const restoreDraft = (query: string) => {
+      setDraft(query);
       if (access === "verify" || !redirected)
         setVerification({
           phase: "required",
           interrupted: false,
           condition: false,
-          query: pending.query,
         });
     };
+    if ("draft" in pending) {
+      restoreDraft(pending.draft);
+      return;
+    }
     if (
       access !== "ready" ||
       accessInfo?.mode !== "anonymous" ||
       !redirected ||
       !canReplay(pending, arrivedAt)
     ) {
-      restoreDraft();
+      restoreDraft(pending.query);
       return;
     }
     const ownerGeneration = generation.current;
@@ -222,7 +225,7 @@ export function useSearchSession(topK: number, showHelp: boolean) {
       if (generation.current !== ownerGeneration) return;
       if (claimed && location.pathname === "/")
         void submit(pending.query, undefined, undefined, true);
-      else restoreDraft();
+      else restoreDraft(pending.query);
     });
   }, [access, showHelp]);
 
@@ -248,12 +251,14 @@ export function useSearchSession(topK: number, showHelp: boolean) {
   function navigateToVerification(
     attempt: Verification,
     automatic: boolean,
-    discardQuery = false,
+    draft?: string,
   ) {
-    const outcome = startVerification(
-      automatic,
-      discardQuery ? undefined : attempt.query,
-    );
+    const text = attempt.query
+      ? { query: attempt.query }
+      : draft
+        ? { draft }
+        : undefined;
+    const outcome = startVerification(automatic, text);
     setVerification({
       ...attempt,
       phase: outcome === "blocked" ? "required" : outcome,
@@ -266,19 +271,20 @@ export function useSearchSession(topK: number, showHelp: boolean) {
     verificationTimer.current = null;
   }
 
-  function retryVerification() {
+  function retryVerification(draft: string) {
     if (verification?.phase === "required")
-      navigateToVerification(verification, false);
+      navigateToVerification(verification, false, draft);
     else if (!verification && access === "verify")
       navigateToVerification(
         { phase: "required", interrupted: false, condition: false },
         false,
+        draft,
       );
   }
 
   function confirmVerification() {
     if (verification?.phase === "storage-unavailable")
-      navigateToVerification(verification, false, true);
+      navigateToVerification({ ...verification, query: undefined }, false);
   }
 
   function cancelVerification() {
@@ -300,7 +306,7 @@ export function useSearchSession(topK: number, showHelp: boolean) {
     if (expiry.current) clearTimeout(expiry.current);
     expiry.current = null;
     cancelVerificationTimer();
-    clearVerificationQuery();
+    clearVerificationText();
     setVerification(null);
     setDraft("");
     setMessages([]);
@@ -364,7 +370,7 @@ export function useSearchSession(topK: number, showHelp: boolean) {
     if (busy.current || traceBusy.current || resetting.current) return;
     resetting.current = true;
     cancelVerificationTimer();
-    clearVerificationQuery();
+    clearVerificationText();
     if (verification)
       setVerification({ ...verification, phase: "required", query: undefined });
     traceGeneration.current++;

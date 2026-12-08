@@ -1,10 +1,11 @@
 const redirectKey = "depositar.verification.redirectedAt";
-const queryKey = "depositar.verification.query";
+const textKey = "depositar.verification.query";
 const replayKeyPrefix = "depositar.verification.replay.";
 const cooldownMs = 10 * 60 * 1000;
 const replayWindowMs = 2 * 60 * 1000;
 
 type PendingQuery = { query: string; id: string; leftAt: number };
+type PendingDraft = { draft: string };
 
 function redirectedRecently() {
   const timestamp = Number(sessionStorage.getItem(redirectKey));
@@ -19,19 +20,25 @@ export function canAutomaticallyVerify() {
   }
 }
 
-export function startVerification(automatic: boolean, query?: string) {
+export function startVerification(
+  automatic: boolean,
+  text?: { query: string } | PendingDraft,
+) {
   try {
     if (automatic && redirectedRecently()) return "blocked";
-    sessionStorage.removeItem(queryKey);
+    sessionStorage.removeItem(textKey);
     const leftAt = Date.now();
-    const pending = query ? { query, id: crypto.randomUUID(), leftAt } : null;
-    if (pending) sessionStorage.setItem(queryKey, JSON.stringify(pending));
-    // Only successful writes of the pending query start a new cooldown.
+    const pending =
+      text && "query" in text
+        ? { query: text.query, id: crypto.randomUUID(), leftAt }
+        : text;
+    if (pending) sessionStorage.setItem(textKey, JSON.stringify(pending));
+    // Start the cooldown after saving any pending text.
     sessionStorage.setItem(redirectKey, String(leftAt));
-    if (pending) registerReplay(pending);
+    if (pending && "id" in pending) registerReplay(pending);
   } catch {
-    clearVerificationQuery();
-    if (query) return "storage-unavailable";
+    clearVerificationText();
+    if (text) return "storage-unavailable";
     // Without a tab-scoped cooldown an automatic redirect could loop.
     if (automatic) return "blocked";
   }
@@ -39,32 +46,34 @@ export function startVerification(automatic: boolean, query?: string) {
   return "leaving";
 }
 
-export function clearVerificationQuery() {
+export function clearVerificationText() {
   try {
-    sessionStorage.removeItem(queryKey);
+    sessionStorage.removeItem(textKey);
   } catch {
     // Storage may be disabled.
   }
 }
 
-export function takeVerificationQuery(): PendingQuery | null {
+export function takeVerificationText(): PendingQuery | PendingDraft | null {
   if (location.pathname !== "/") return null;
   try {
-    const stored = sessionStorage.getItem(queryKey);
+    const stored = sessionStorage.getItem(textKey);
     if (!stored) return null;
-    sessionStorage.removeItem(queryKey);
+    sessionStorage.removeItem(textKey);
     try {
-      const pending: PendingQuery = JSON.parse(stored);
+      const pending: Partial<PendingQuery & PendingDraft> = JSON.parse(stored);
+      if (typeof pending?.draft === "string") return { draft: pending.draft };
       if (
         typeof pending?.query === "string" &&
         typeof pending.id === "string" &&
+        typeof pending.leftAt === "number" &&
         Number.isFinite(pending.leftAt)
       )
-        return pending;
+        return { query: pending.query, id: pending.id, leftAt: pending.leftAt };
     } catch {
       // Older tabs stored only the text. It can still be restored as a draft.
     }
-    return { query: stored, id: "", leftAt: 0 };
+    return { draft: stored };
   } catch {
     return null;
   }

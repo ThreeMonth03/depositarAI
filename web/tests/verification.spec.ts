@@ -145,7 +145,7 @@ test("a refused follow-up stays visible until the user chooses to verify and rep
   await expect(page.locator(".assistant")).toContainText(replyMessage);
   await search(page, "只要 CSV");
   await expect(page.getByRole("alert")).toContainText(
-    "需要重新完成瀏覽器驗證，驗證後會重新開始搜尋",
+    "需要重新完成瀏覽器驗證，驗證後會重新開始搜尋。",
   );
   await expect(page.locator(".assistant")).toContainText(replyMessage);
   await expect(page.getByText("河川水質", { exact: true })).toBeVisible();
@@ -411,24 +411,32 @@ test("a new blank search can verify automatically after an interrupted conversat
   expect(turns).toBe(2);
 });
 
-test("a failed verification restores the query as a draft even when guest access is ready", async ({
+test("retrying a failed verification preserves the edited draft for manual submission", async ({
   page,
 }) => {
-  const visits = await stubVerification(page, (route) =>
-    route.fulfill({
-      status: 503,
-      contentType: "text/html; charset=utf-8",
-      body: '<a href="/">回到搜尋</a>',
-    }),
-  );
+  let attempts = 0;
+  const visits = await stubVerification(page, (route) => {
+    if (++attempts === 1)
+      return route.fulfill({
+        status: 503,
+        contentType: "text/html; charset=utf-8",
+        body: '<a href="/">回到搜尋</a>',
+      });
+    return route.fulfill({ status: 302, headers: { Location: "/" } });
+  });
   const turns = await refuseFirstSession(page);
   await page.goto("/");
-  await search(page, "保留河川水質草稿");
+  const query = "保留河川水質草稿";
+  const edited = "找 2025 年的河川水質資料";
+  const refused = page.waitForResponse("**/api/session");
+  const failed = page.waitForResponse("**/verify");
+  await search(page, query);
+  expect((await refused).status()).toBe(403);
+  expect((await failed).status()).toBe(503);
   await expect(page).toHaveURL(/\/verify$/);
-  await expect(page.getByRole("link", { name: "回到搜尋" })).toBeVisible();
-  await page.goto("/");
+  await page.getByRole("link", { name: "回到搜尋" }).click();
   await expect(input(page)).toBeEnabled();
-  await expect(input(page)).toHaveValue("保留河川水質草稿");
+  await expect(input(page)).toHaveValue(query);
   await expect(page.getByRole("alert")).toContainText(
     "請確認瀏覽器允許 cookie 與 JavaScript",
   );
@@ -437,6 +445,20 @@ test("a failed verification restores the query as a draft even when guest access
   expect(
     await page.evaluate((key) => sessionStorage.getItem(key), queryKey),
   ).toBeNull();
+
+  await input(page).fill(edited);
+  const succeeded = page.waitForResponse("**/verify");
+  await page.getByRole("button", { name: "重新驗證", exact: true }).click();
+  expect((await succeeded).status()).toBe(302);
+  await expect(page).toHaveURL(/\/$/);
+  await expect(input(page)).toBeEnabled();
+  await expect(input(page)).toHaveValue(edited);
+  expect(visits).toEqual(["/verify", "/verify"]);
+  expect(turns).toEqual([]);
+
+  await page.getByRole("button", { name: "送出搜尋" }).click();
+  await expect(page.locator(".assistant")).toContainText(replyMessage);
+  expect(turns).toEqual([edited]);
 });
 
 for (const delay of [119_000, 120_000, 601_000]) {
