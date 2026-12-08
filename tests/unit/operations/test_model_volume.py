@@ -183,6 +183,30 @@ class ModelVolumeTests(ModelFixture):
             ",ro,bind-propagation=rprivate,bind-recursive=readonly", spec
         )
 
+    def test_cleanup_failure_after_success_or_timeout_has_a_fixed_reason(self):
+        created = SimpleNamespace(returncode=0)
+        ready = SimpleNamespace(returncode=0, stdout=b'{"status":"ready"}')
+        timeout = model_integrity.ModelIntegrityError(
+            model_integrity.SOURCE_TIMEOUT
+        )
+        failed = SimpleNamespace(returncode=1, stdout=b"private stderr")
+        for start in (ready, timeout):
+            with (
+                self.subTest(start=type(start).__name__),
+                patch.object(
+                    model_volume,
+                    "_call",
+                    side_effect=[created, start, failed, failed],
+                ) as run,
+                self.assertRaisesRegex(
+                    ValueError, model_volume.CLEANUP_FAILED
+                ) as raised,
+            ):
+                model_volume._helper([], ["inventory"], 1)
+            name = raised.exception.helper_name
+            self.assertRegex(name, r"^depositar-model-helper-[0-9a-f]{32}$")
+            self.assertEqual(f"name=^/{name}$", run.call_args.args[0][-1])
+
     def test_catalog_and_gpu_admission_require_the_exact_subpath(self):
         name = model_volume_name(ModelDigests(*(["0" * 64] * 3)))
         compose = {"volumes": model_mount.compose_volumes(name)}

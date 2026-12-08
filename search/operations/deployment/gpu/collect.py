@@ -334,6 +334,7 @@ def run_gpu_ownership(
     trace_binds: tuple[contract.TraceBindProof, ...] = (),
     runner=None,
     bind_source_probe=None,
+    target_catalog_model=None,
     clock=time.monotonic,
 ) -> dict:
     """Gather a bounded local Docker/NVIDIA snapshot and return sanitized
@@ -409,6 +410,7 @@ def run_gpu_ownership(
             bind_source_probe,
             clock,
             started,
+            target_catalog_model,
         )
         result["command_count"] = calls
         return result
@@ -469,6 +471,7 @@ def _gather_gpu_snapshot(
     bind_source_probe,
     clock,
     started,
+    target_catalog_model,
 ):
     if type(config) is not ProductConfig:
         raise contract.GPUOwnershipError("gpu_ownership_config_invalid")
@@ -536,6 +539,7 @@ def _gather_gpu_snapshot(
         cpu_proofs=cpu,
         trace_binds=traces,
         model_volume=config.model_volume,
+        target_catalog_model=target_catalog_model,
     )
     pids = {
         identifier: command([*DOCKER_PREFIX, "top", identifier, "-eo", "pid"])
@@ -560,6 +564,7 @@ def _gather_gpu_snapshot(
         verified_bind_sources=frozenset(sources),
         verified_local_volumes=volumes,
         model_volume=config.model_volume,
+        target_catalog_model=target_catalog_model,
     )
     _recheck_gpu_snapshot(
         command, ids, containers, cpu, traces, volumes, info, clock, started

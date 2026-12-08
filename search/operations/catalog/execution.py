@@ -123,7 +123,7 @@ def load_context(config, plan, *, repo_root, runner=None):
 
 
 @contextmanager
-def operation_lock(context):
+def operation_lock(context, *, recheck=False):
     state = context["data"] / "state"
     directory = private_io.open_directory(state)
     lock = None
@@ -142,13 +142,17 @@ def operation_lock(context):
         ):
             raise RuntimeError("catalog_operation_lock_unsafe")
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        named = os.stat(
-            "operations.lock", dir_fd=directory, follow_symlinks=False
-        )
-        if private_io.identity(info) != private_io.identity(named):
-            raise RuntimeError("catalog_operation_lock_changed")
-        private_io.verify_directory(directory, state)
-        yield
+
+        def verify():
+            named = os.stat(
+                "operations.lock", dir_fd=directory, follow_symlinks=False
+            )
+            if private_io.identity(info) != private_io.identity(named):
+                raise RuntimeError("catalog_operation_lock_changed")
+            private_io.verify_directory(directory, state)
+
+        verify()
+        yield verify if recheck else None
     finally:
         if lock is not None:
             os.close(lock)

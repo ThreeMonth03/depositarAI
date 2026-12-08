@@ -598,7 +598,10 @@ class PublicEntryUpdatesTests(unittest.TestCase):
             },
         ]
         self.assertEqual(self.start_native()["status"], "public_entry_started")
-        self.assertEqual(self.routes.call_args.args[0].identifier, "0" * 64)
+        (excluded,) = self.routes.call_args.args
+        self.assertEqual(
+            [bridge.identifier for bridge in excluded], ["0" * 64]
+        )
 
     def test_static_route_on_the_existing_bridge_blocks_entry_start(self):
         self.use_native_profile()

@@ -497,12 +497,13 @@ def _inspect_runtime(docker, compose, images):
     )
 
 
-def _gpu(config, allowed, runner, *, trace_binds=()):
+def _gpu(config, allowed, runner, *, trace_binds=(), **snapshot_options):
     result = gpu_collect.run_gpu_ownership(
         config,
         allowed=allowed,
         runner=runner,
         **({"trace_binds": trace_binds} if trace_binds else {}),
+        **snapshot_options,
     )
     if (
         type(result) is not dict

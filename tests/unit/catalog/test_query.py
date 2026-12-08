@@ -1382,6 +1382,35 @@ class CatalogQueryTests(unittest.TestCase):
         ):
             self.verify_authority()
 
+    def test_cutover_preflight_uses_query_credentials_without_writes(
+        self,
+    ):
+        self.prepare_authority()
+        before = self.authority_snapshot()
+
+        def verify():
+            return query.verify_preflight(
+                self.context,
+                observe_runtime=lambda _: (
+                    self.proof,
+                    self.containers,
+                    self.network,
+                ),
+                opensearch_factory=self.os_factory,
+                deadline=None,
+            )
+
+        self.assertEqual(query.read_authority(self.context), verify())
+        self.assertEqual(before, self.authority_snapshot())
+        self.assertTrue(
+            all(
+                call[0] in {"POST", "GET"} for call in self.client.access.calls
+            )
+        )
+        self.client.access.probe_status[("POST", f"/{INDEX}/_search")] = 401
+        with self.assertRaisesRegex(query.RuntimeError, "query_read_probe"):
+            verify()
+
     def test_final_live_access_checks_denial_without_scanning_projection(self):
         self.prepare_authority()
         authority = self.verify_authority()

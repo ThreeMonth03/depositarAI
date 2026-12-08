@@ -628,6 +628,93 @@ def verify_live_access(
     _check_authority_deadline(deadline)
 
 
+def _preflight_query_access(client, context, authority):
+    bundle = context["bundle"]
+    index = authority["catalog_identity"]["physical_index"]
+    password, hashes = _credentials(
+        context["root"] / "query-access", bundle, index
+    )
+    if hashes != authority["credential_sha256"]:
+        raise RuntimeError("catalog_query_secret_changed")
+    access._verify_remote(access._remote(client), index)
+    status, body = access._request(
+        client,
+        "POST",
+        f"/{index}/_search",
+        {"size": 0, "track_total_hits": True, "query": {"match_all": {}}},
+        username=access.USER,
+        password=password,
+    )
+    if status != 200:
+        raise RuntimeError("catalog_query_read_probe_failed")
+    projection.require_complete_shards(body)
+    if (
+        body.get("timed_out") is not False
+        or body.get("terminated_early", False) is not False
+        or not _expected_query_hits(body.get("hits"), len(bundle.documents))
+    ):
+        raise RuntimeError("catalog_query_read_probe_failed")
+
+
+def _expected_query_hits(hits, count):
+    return (
+        type(hits) is dict
+        and projection.same_json(
+            hits.get("total"), {"value": count, "relation": "eq"}
+        )
+        and hits.get("hits") == []
+    )
+
+
+def verify_preflight(
+    context, *, observe_runtime, deadline, opensearch_factory=OpenSearchClient
+):
+    """Verify the staged catalog with read requests before a planned outage."""
+    _check_authority_deadline(deadline)
+    authority = read_authority(context)
+    peers = connection.snapshot_peers(
+        context, authority["runtime"], observe_runtime(context)
+    )
+    client = _authority_client(context, peers, opensearch_factory, deadline)
+    _, projected = _verify_projection_evidence(context, authority, client)
+    if (
+        execution.digest_record(projected)
+        != (authority["catalog_identity"]["projection_sha256"])
+    ):
+        raise RuntimeError("catalog_query_permissions_or_projection_changed")
+    _preflight_query_access(client, context, authority)
+    _recheck_authority(context, authority, peers, observe_runtime, deadline)
+    return authority
+
+
+def _verify_projection_evidence(context, authority, client):
+    index = authority["catalog_identity"]["physical_index"]
+    scan, projected = _vectors_and_projection(client, context["bundle"], index)
+    ready = _read(context["root"] / "query-access", "ready.json")
+    if type(ready) is not dict:
+        raise RuntimeError("catalog_query_receipt_changed")
+    if not projection.same_json(
+        scan,
+        _sealed_scan(
+            context,
+            vectors.read_complete_evidence(context)[0],
+            ready.get("identity"),
+        ),
+    ):
+        raise RuntimeError("catalog_query_vector_evidence_changed")
+    return index, projected
+
+
+def _recheck_authority(context, authority, peers, observe_runtime, deadline):
+    if not projection.same_json(
+        authority, read_authority(context)
+    ) or peers != connection.snapshot_peers(
+        context, authority["runtime"], observe_runtime(context)
+    ):
+        raise RuntimeError("catalog_query_authority_changed")
+    _check_authority_deadline(deadline)
+
+
 @phase_timer.timed("query_authority")
 def verify_authority(
     context,
@@ -656,20 +743,7 @@ def verify_authority(
     client = _authority_client(context, peers, opensearch_factory, deadline)
     root = context["root"] / "query-access"
     catalog = authority["catalog_identity"]
-    index = catalog["physical_index"]
-    scan, projected = _vectors_and_projection(client, context["bundle"], index)
-    ready = _read(root, "ready.json")
-    if type(ready) is not dict:
-        raise RuntimeError("catalog_query_receipt_changed")
-    if not projection.same_json(
-        scan,
-        _sealed_scan(
-            context,
-            vectors.read_complete_evidence(context)[0],
-            ready.get("identity"),
-        ),
-    ):
-        raise RuntimeError("catalog_query_vector_evidence_changed")
+    index, projected = _verify_projection_evidence(context, authority, client)
     indexed = access.verify_access(client, context["bundle"], index, root)
     if (
         execution.digest_record(projected) != catalog["projection_sha256"]
@@ -690,13 +764,7 @@ def verify_authority(
         != catalog["access_sha256"]
     ):
         raise RuntimeError("catalog_query_permissions_or_projection_changed")
-    if not projection.same_json(
-        authority, read_authority(context)
-    ) or peers != connection.snapshot_peers(
-        context, authority["runtime"], observe_runtime(context)
-    ):
-        raise RuntimeError("catalog_query_authority_changed")
-    _check_authority_deadline(deadline)
+    _recheck_authority(context, authority, peers, observe_runtime, deadline)
     return authority
 
 

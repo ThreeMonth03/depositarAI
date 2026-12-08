@@ -54,8 +54,12 @@ class HostRoutesTests(unittest.TestCase):
                     IPv4Network("10.254.0.4/32"),
                 ],
                 network_pool._host_routes(
-                    network_pool._FixedBridge(
-                        identifier, IPv4Network(subnet), IPv4Address(gateway)
+                    (
+                        network_pool._FixedBridge(
+                            identifier,
+                            IPv4Network(subnet),
+                            IPv4Address(gateway),
+                        ),
                     )
                 ),
             )
@@ -154,6 +158,59 @@ class NetworkPoolTests(unittest.TestCase):
             ):
                 self.fail("admitted exhausted pool")
         self.assertEqual(2, len(self.docker.rows))
+
+    def test_replacement_excludes_only_the_proven_retiring_bridge(self):
+        subnet = "10.254.0.16/28"
+        retiring = self.docker.add("old", subnet)
+        gateway = "10.254.0.17"
+        self.docker.rows[retiring]["ipam"][0]["Gateway"] = gateway
+        plan = compose(ingress=network("old", subnet=subnet))
+        with self.assertRaisesRegex(
+            network_pool.NetworkPoolError, "network_subnet_conflict"
+        ):
+            network_pool.preflight(self.docker.call, plan)
+        checks = network_pool.preflight(
+            self.docker.call, plan, retiring=(retiring,)
+        )
+        self.assertEqual(subnet, checks["ingress"][1]["subnet"])
+        self.routes.assert_called_with(
+            [
+                network_pool._FixedBridge(
+                    retiring, IPv4Network(subnet), IPv4Address(gateway)
+                )
+            ]
+        )
+        self.routes.return_value = [IPv4Network(subnet)]
+        with self.assertRaisesRegex(
+            network_pool.NetworkPoolError, "network_subnet_conflict"
+        ):
+            network_pool.preflight(
+                self.docker.call, plan, retiring=(retiring,)
+            )
+        self.assertEqual({retiring}, set(self.docker.rows))
+
+    def test_retiring_bridge_does_not_release_publishing_reservation(self):
+        subnet = "10.254.0.16/28"
+        retiring = self.docker.add("old", subnet)
+        with self.assertRaisesRegex(
+            network_pool.NetworkPoolError, "^network_subnet_conflict$"
+        ):
+            network_pool.preflight(
+                self.docker.call,
+                compose(ingress=network("old", subnet=subnet)),
+                reserved=(subnet,),
+                retiring=(retiring,),
+            )
+
+    def test_reused_bridge_rejects_an_unrelated_host_route(self):
+        subnet = "10.254.0.16/28"
+        bridge = self.docker.add("current_gateway", subnet)
+        network_pool.preflight_retained(self.docker.call, (bridge,))
+        self.routes.return_value = [IPv4Network(subnet)]
+        with self.assertRaisesRegex(
+            network_pool.NetworkPoolError, "^network_subnet_conflict$"
+        ):
+            network_pool.preflight_retained(self.docker.call, (bridge,))
 
     def test_host_route_alone_reduces_capacity_and_blocks_both_allocations(
         self,

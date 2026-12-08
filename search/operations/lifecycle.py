@@ -4,12 +4,13 @@ service.
 
 from __future__ import annotations
 
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, contextmanager, nullcontext
 import os
 from pathlib import Path
 import re
 import stat
 import time
+from types import SimpleNamespace
 
 from search.catalog.bundle import CatalogBundle
 from search.operations.config import ProductConfig
@@ -24,7 +25,9 @@ from search.operations.state import (
     named_operation_receipts,
     operation,
     operation_receipts,
+    staging_state,
     sync_failure_name,
+    update_model_configs,
 )
 
 
@@ -59,23 +62,26 @@ def _inactive_step(report, status):
 
 
 @contextmanager
-def _runtime_state(config):
+def _runtime_state(config, *, inspect_models=True, cutover_step=None):
     """Hold the product lock with the newest runtime epoch in force.
 
     A completed ``recover-runtime`` attests the processes that restarted
     in recorded containers; every runtime proof then reads them as the
     starts their records sealed.
     """
-    from search.operations.deployment import process_identity
+    from search.operations.deployment import cutover, process_identity
     from search.operations.deployment.restart import epoch
 
-    with locked_state(config) as store:
-        try:
-            successors = epoch.in_force(store)
-        except (OSError, ValueError, TypeError, KeyError, RecursionError):
-            raise ProductLifecycleError(
-                "product_runtime_epoch_invalid"
-            ) from None
+    with locked_state(
+        config, inspect_models=inspect_models, cutover_step=cutover_step
+    ) as store:
+        with cutover.track_step(store, cutover_step, completes=False):
+            try:
+                successors = epoch.in_force(store)
+            except (OSError, ValueError, TypeError, KeyError, RecursionError):
+                raise ProductLifecycleError(
+                    "product_runtime_epoch_invalid"
+                ) from None
         with process_identity.successors(successors):
             yield store
 
@@ -411,6 +417,15 @@ def _prepare_secrets_locked(
         return report
 
 
+@contextmanager
+def _track_source_step(store, name, source_revision, repo_root):
+    from search.operations.deployment import cutover
+
+    with cutover.track_step(store, name, revision=source_revision):
+        _require_revision(source_revision, repo_root)
+        yield
+
+
 def start_inference(
     config: ProductConfig,
     *,
@@ -421,7 +436,7 @@ def start_inference(
 ):
     """Start/reverify unpublished GPU services; runtime is not model warmup."""
     source_revision = revision(repo_root)
-    with _runtime_state(config) as store:
+    with _runtime_state(config, cutover_step="start-inference") as store:
         return _start_inference_locked(
             config,
             store,
@@ -445,8 +460,12 @@ def _start_inference_locked(
 ):
     from search.operations.deployment.inference import start_private_inference
 
-    _require_revision(source_revision, repo_root)
-    with operation(store, "start-inference", source_revision):
+    with (
+        _track_source_step(
+            store, "start-inference", source_revision, repo_root
+        ),
+        operation(store, "start-inference", source_revision),
+    ):
         report = start_private_inference(
             config,
             store,
@@ -474,7 +493,7 @@ def start_release(
     activation.
     """
     source_revision = revision(repo_root)
-    with _runtime_state(config) as store:
+    with _runtime_state(config, cutover_step="start-release") as store:
         return _start_release_locked(
             config,
             store,
@@ -502,8 +521,8 @@ def _start_release_locked(
         start_private_release,
     )
 
-    _require_revision(source_revision, repo_root)
     with (
+        _track_source_step(store, "start-release", source_revision, repo_root),
         operation(store, "start-release", source_revision) as outcome,
         phase_timer.recording() as timings,
     ):
@@ -553,7 +572,7 @@ def prepare_gateway(
     routing.
     """
     source_revision = revision(repo_root)
-    with _runtime_state(config) as store:
+    with _runtime_state(config, cutover_step="prepare-gateway") as store:
         return _prepare_gateway_locked(
             config,
             store,
@@ -581,8 +600,10 @@ def _prepare_gateway_locked(
         prepare_gateway as prepare,
     )
 
-    _require_revision(source_revision, repo_root)
     with (
+        _track_source_step(
+            store, "prepare-gateway", source_revision, repo_root
+        ),
         operation(store, "prepare-gateway", source_revision) as outcome,
         phase_timer.recording() as timings,
     ):
@@ -631,7 +652,7 @@ def activate_gateway(
 ):
     """First activation only; partial attempts require explicit recovery."""
     source_revision = revision(repo_root)
-    with _runtime_state(config) as store:
+    with _runtime_state(config, cutover_step="activate-gateway") as store:
         return _activate_gateway_locked(
             config,
             store,
@@ -661,8 +682,10 @@ def _activate_gateway_locked(
         activate_gateway as activate,
     )
 
-    _require_revision(source_revision, repo_root)
     with (
+        _track_source_step(
+            store, "activate-gateway", source_revision, repo_root
+        ),
         operation(store, "activate-gateway", source_revision) as outcome,
         phase_timer.recording() as timings,
     ):
@@ -1234,6 +1257,7 @@ def build_images(
     config: ProductConfig,
     *,
     repo_root=ROOT,
+    current_config=None,
     source_runner=None,
     docker_runner=None,
     catalog_runner=None,
@@ -1242,7 +1266,7 @@ def build_images(
     services.
     """
     source_revision = revision(repo_root)
-    with locked_state(config, create=True) as store:
+    with staging_state(config, current_config, create=True) as store:
         return _build_images_locked(
             config,
             store,
@@ -1268,8 +1292,10 @@ def _build_images_locked(
         stage_product_images,
     )
 
-    _require_revision(source_revision, repo_root)
-    with operation(store, "build-images", source_revision) as outcome:
+    with (
+        _track_source_step(store, "build-images", source_revision, repo_root),
+        operation(store, "build-images", source_revision) as outcome,
+    ):
         # An upgrade builds images before it stops the live site. Refuse here
         # what start-release would refuse only after the outage began.
         try:
@@ -1345,10 +1371,12 @@ def _inference_slot(config, store, source_revision, staged):
     }
 
 
-def prepare_query(config: ProductConfig, *, repo_root=ROOT, runner=None):
+def prepare_query(
+    config: ProductConfig, *, repo_root=ROOT, runner=None, current_config=None
+):
     """Provision verified query-only access to a complete isolated catalog."""
     source_revision = revision(repo_root)
-    with locked_state(config) as store:
+    with staging_state(config, current_config) as store:
         return _prepare_query_locked(
             config,
             store,
@@ -1426,6 +1454,7 @@ def build_vectors(
     config: ProductConfig,
     *,
     repo_root=ROOT,
+    current_config=None,
     runner=None,
     max_passes=16,
     wall_seconds=7200,
@@ -1435,7 +1464,7 @@ def build_vectors(
     site.
     """
     source_revision = revision(repo_root)
-    with locked_state(config) as store:
+    with staging_state(config, current_config) as store:
         return _vectors_locked(
             config,
             store,
@@ -1554,6 +1583,7 @@ def stage_catalog(
     profile_baseline_bundle=None,
     force=False,
     repo_root=ROOT,
+    current_config=None,
     fetch=None,
     runner=None,
     max_passes=16,
@@ -1574,7 +1604,7 @@ def stage_catalog(
     """
     _validate_stage_budget(max_passes, wall_seconds)
     source_revision = revision(repo_root)
-    with locked_state(config, create=True) as store:
+    with staging_state(config, current_config, create=True) as store:
         return _stage_catalog_locked(
             config,
             store,
@@ -1752,28 +1782,230 @@ def _stage_synced_locked(
     }
 
 
+def preflight_update(
+    config: ProductConfig,
+    *,
+    target_config=None,
+    repo_root=ROOT,
+    source_runner=None,
+    docker_runner=None,
+    catalog_runner=None,
+    gpu_runner=None,
+):
+    """Check a staged replacement while all incumbent services still run."""
+    runtime = _cutover_runtime(
+        repo_root, source_runner, docker_runner, catalog_runner, gpu_runner
+    )
+    with (
+        _runtime_state(config, inspect_models=False) as store,
+        ExitStack() as stack,
+    ):
+        report, _confirm = _preflight_update_locked(
+            config,
+            store,
+            target_config or config,
+            stack,
+            runtime,
+        )
+        return report
+
+
+def _cutover_runtime(
+    repo_root,
+    source_runner,
+    docker_runner,
+    catalog_runner,
+    gpu_runner,
+    *,
+    deadline=None,
+):
+    from search.operations.deployment.gpu import collect
+    from search.operations.deployment.runtime_docker import TOTAL_SECONDS
+
+    limit = time.monotonic() + TOTAL_SECONDS
+    limit = limit if deadline is None else min(limit, deadline)
+
+    def gpu(argv, *, timeout, max_bytes):
+        runner = gpu_runner or collect.bounded_runner
+        return runner(
+            argv,
+            timeout=min(timeout, _cutover_remaining(limit)),
+            max_bytes=max_bytes,
+        )
+
+    return SimpleNamespace(
+        repo=repo_root,
+        source=source_runner,
+        docker=docker_runner,
+        catalog=catalog_runner,
+        gpu=gpu,
+        deadline=limit,
+    )
+
+
+def _cutover_remaining(deadline):
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise TimeoutError("update_preflight_deadline")
+    return remaining
+
+
+def _checked_update_context(config, store, revision, runtime, checks, stack):
+    from search.operations.catalog import commands, execution
+    from search.operations.deployment import cutover_catalog
+
+    runner = runtime.catalog or commands.default_runner(runtime.repo)
+
+    def bounded(argv, *, timeout):
+        return runner(
+            argv, timeout=min(timeout, _cutover_remaining(runtime.deadline))
+        )
+
+    with checks.checking("configuration"):
+        candidate = _candidate(store)
+        plan = _index_plan(
+            store, candidate, revision, repo_root=runtime.repo, runner=bounded
+        )
+    with checks.checking("site_lock"):
+        lock = stack.enter_context(cutover_catalog.lock_for_plan(config, plan))
+    with checks.checking("configuration"):
+        context = execution.load_context(
+            config, plan, repo_root=runtime.repo, runner=bounded
+        )
+    return context, lock
+
+
+def _preflight_update_locked(
+    config, store, target, stack, runtime, *, detach_public=True, expected=None
+):
+    from search.operations import model_integrity, model_volume
+    from search.operations.deployment import cutover
+
+    source_revision = revision(runtime.repo)
+    runtime.incumbent = config
+    with (
+        model_volume.probe_deadline(runtime.deadline),
+        cutover.preflight(store, source_revision, kind="update") as checks,
+    ):
+        with checks.checking("site_lock"):
+            cutover._site_records(store)
+        with checks.checking("configuration"):
+            current = _recorded_inference_slot(store)
+            migration = update_model_configs(store, config, target)
+        context, lock = _checked_update_context(
+            target, store, source_revision, runtime, checks, stack
+        )
+        with checks.checking("configuration"):
+            if migration is not None:
+                model_integrity.verify_model_digests(
+                    *migration, timeout=_cutover_remaining(runtime.deadline)
+                )
+        confirm = cutover.update(
+            target,
+            store,
+            source_revision,
+            checks,
+            context,
+            current,
+            stack=stack,
+            lock=lock,
+            runtime=runtime,
+            detach_public=detach_public,
+            expected=expected,
+        )
+
+    def recheck(*, detach_public):
+        with checks.checking("configuration"):
+            _require_revision(source_revision, runtime.repo)
+        confirm(detach_public=detach_public)
+
+    return checks.report, recheck
+
+
+def restore_update_catalog(config: ProductConfig):
+    """Restore startup selection to the recorded prior catalog."""
+    from search.operations.deployment import cutover
+
+    with (
+        locked_state(
+            config, inspect_models=False, cutover_step="restore-update-catalog"
+        ) as store,
+        cutover.track_step(store, "restore-update-catalog"),
+    ):
+        return cutover.restore_catalog(store)
+
+
 def _stop(config, name, action, repo_root, **options):
     source_revision = revision(repo_root)
-    with locked_state(config, inspect_models=False) as store:
+    with locked_state(
+        config,
+        inspect_models=False,
+        cutover_step=None if name == "stop-gateway" else name,
+    ) as store:
         return _stop_locked(
             config, store, source_revision, name, action, repo_root, **options
         )
 
 
 def _stop_locked(
-    config, store, source_revision, name, action, repo_root, **options
+    config,
+    store,
+    source_revision,
+    name,
+    action,
+    repo_root,
+    *,
+    for_update=False,
+    **options,
 ):
-    from search.operations.deployment import teardown
+    from search.operations.deployment import cutover, teardown
 
-    with operation(store, name, source_revision) as outcome:
+    if for_update:
+        track = cutover.track_stop(store)
+    elif name == "stop-gateway":
+        track = nullcontext()
+    else:
+        track = cutover.track_step(store, name)
+    with (
+        track as on_started,
+        operation(
+            store, name, source_revision, on_started=on_started
+        ) as outcome,
+    ):
+        if for_update:
+            store._activation_changed = None
         report = getattr(teardown, action)(config, store, **options)
-        _require_revision(source_revision, repo_root)
+        if for_update:
+            store._activation_changed = report["active_changed"]
         outcome["active_changed"] = report["active_changed"]
+        _require_revision(source_revision, repo_root)
         return report
 
 
-def stop_gateway(config: ProductConfig, *, repo_root=ROOT, docker_runner=None):
-    """Take the site offline: remove the gateway and retire its pointer."""
+def stop_gateway(
+    config: ProductConfig,
+    *,
+    for_update=False,
+    target_config=None,
+    target_source=None,
+    repo_root=ROOT,
+    docker_runner=None,
+    source_runner=None,
+    catalog_runner=None,
+    gpu_runner=None,
+):
+    """Take the site offline, with a locked recheck for planned downtime."""
+    if for_update:
+        runtime = _cutover_runtime(
+            target_source or repo_root,
+            source_runner,
+            docker_runner,
+            catalog_runner,
+            gpu_runner,
+        )
+        return _stop_for_update(
+            config, target_config or config, repo_root, runtime
+        )
     return _stop(
         config,
         "stop-gateway",
@@ -1781,6 +2013,37 @@ def stop_gateway(config: ProductConfig, *, repo_root=ROOT, docker_runner=None):
         repo_root,
         docker_runner=docker_runner,
     )
+
+
+def _stop_for_update(config, target, repo_root, runtime):
+    from search.operations.deployment import cutover
+
+    source_revision = revision(repo_root)
+    with (
+        _runtime_state(config, inspect_models=False) as store,
+        ExitStack() as stack,
+    ):
+        expected = cutover.require_update(store)
+        report, confirm = _preflight_update_locked(
+            config,
+            store,
+            target,
+            stack,
+            runtime,
+            detach_public=False,
+            expected=expected,
+        )
+        cutover.confirm_update(store, report, confirm)
+        return _stop_locked(
+            config,
+            store,
+            source_revision,
+            "stop-gateway",
+            "stop_gateway",
+            repo_root,
+            for_update=True,
+            docker_runner=runtime.docker,
+        )
 
 
 def stop_release(
@@ -1829,7 +2092,9 @@ def stop_catalog(
     Every refusal comes before the operation receipt and changes nothing.
     """
     source_revision = revision(repo_root)
-    with locked_state(config, inspect_models=False) as store:
+    with locked_state(
+        config, inspect_models=False, cutover_step="stop-catalog"
+    ) as store:
         return _stop_catalog_locked(
             config,
             store,
@@ -1843,9 +2108,10 @@ def stop_catalog(
 def _stop_catalog_locked(
     config, store, source_revision, *, slot, repo_root, docker_runner=None
 ):
-    from search.operations.deployment import catalog_stop
+    from search.operations.deployment import catalog_stop, cutover
 
     with (
+        cutover.track_step(store, "stop-catalog"),
         catalog_stop.session(
             config, store, slot, docker_runner=docker_runner
         ) as stop,
@@ -2126,13 +2392,20 @@ def _refresh_cutover(
     ):
         return run.finish("paused", reason="refresh_cutover_deadline")
     run.note(path="switch" if to_stop is None else "outage")
-    for name, action in _refresh_steps(
-        config,
-        store,
-        source_revision,
-        {**targets, "inference": to_stop},
-        options,
-    ):
+    steps = iter(
+        _refresh_steps(
+            config,
+            store,
+            source_revision,
+            {**targets, "inference": to_stop},
+            options,
+        )
+    )
+    if to_stop is not None:
+        paused = _refresh_open_outage(config, store, run, options, next(steps))
+        if paused is not None:
+            return paused
+    for name, action in steps:
         run.step(name, action)
     return run.finish(
         "refreshed",
@@ -2141,6 +2414,41 @@ def _refresh_cutover(
             "catalog": targets["catalog_slot"],
         },
     )
+
+
+def _refresh_open_outage(config, store, run, options, stop):
+    from search.operations import refresh
+    from search.operations.deployment import cutover
+
+    deadline = options["deadline"]
+    runtime = _cutover_runtime(
+        options["repo_root"],
+        options["source_runner"],
+        options["docker_runner"],
+        options["runner"],
+        options["gpu_runner"],
+        deadline=refresh.transport_deadline(deadline),
+    )
+    with ExitStack() as stack:
+
+        def prepare():
+            report, confirm = _preflight_update_locked(
+                config,
+                store,
+                config,
+                stack,
+                runtime,
+                detach_public=False,
+            )
+            cutover.confirm_update(store, report, confirm)
+            return report
+
+        report = run.step(refresh.CUTOVER_PREFLIGHT, prepare)
+        run.note(cutover_preflight=report)
+        if not refresh.cutover_fits(deadline, inference_outage=True):
+            return run.finish("paused", reason="refresh_cutover_deadline")
+        run.step(*stop)
+    return None
 
 
 def _refresh_preflight(config, store, source_revision, options):
@@ -2287,7 +2595,7 @@ def _refresh_sync(config, store, source_revision, run, options, baseline):
             accept=accept,
             carry_profiles=not explicit_profiles,
             retry_source=True,
-            outer_deadline=refresh.download_deadline(options["deadline"]),
+            outer_deadline=refresh.transport_deadline(options["deadline"]),
             refresh_run=run,
             **profiles,
         ),
@@ -2360,7 +2668,7 @@ def _refresh_steps(config, store, source_revision, targets, options):
         )
     else:
         steps = (
-            stop("stop-gateway"),
+            stop("stop-gateway", for_update=True),
             stop("stop-release", slot=targets["release_slot"]),
             stop("stop-inference", slot=targets["inference"]),
             (

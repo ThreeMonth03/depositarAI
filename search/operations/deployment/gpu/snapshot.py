@@ -418,6 +418,7 @@ def _containers(
     cpu_proofs=None,
     trace_binds=None,
     model_volume=None,
+    target_catalog_model=None,
 ):
     if (
         type(containers) is not list
@@ -447,13 +448,11 @@ def _containers(
                 "gpu_ownership_mount_source_unverified"
             )
         _sealed_gpu_container(identifier, image, exposed, proofs, roles)
-        _container_volumes(
-            row,
-            volumes,
-            observed_volumes,
-            model_volume,
-            proofs.get(identifier),
+        proof = proofs.get(identifier)
+        volume = _snapshot_model_volume(
+            model_volume, target_catalog_model, identifier, proof
         )
+        _container_volumes(row, volumes, observed_volumes, volume, proof)
         result[identifier] = row
     if not set(proofs) <= set(result):
         raise contract.GPUOwnershipError(
@@ -513,6 +512,7 @@ def validate_gpu_ownership(
     verified_bind_sources: frozenset[str] = frozenset(),
     verified_local_volumes: tuple[contract.LocalVolumeProof, ...] = (),
     model_volume: str | None = None,
+    target_catalog_model: tuple[str, str] | None = None,
 ) -> dict:
     """Pure snapshot validation; mount evidence is supplied by host gather.
 
@@ -532,6 +532,7 @@ def validate_gpu_ownership(
         cpu_proofs=cpu,
         trace_binds=_trace_binds(trace_binds, proofs, cpu),
         model_volume=model_volume,
+        target_catalog_model=target_catalog_model,
     )
     if type(container_pids) is not dict or set(container_pids) != set(proofs):
         raise contract.GPUOwnershipError("gpu_ownership_pid_evidence_missing")
@@ -874,6 +875,14 @@ def _expected_model_mount(model_volume, proof):
     if proof.role == "reranker":
         return model_volume, "/model", "cache/models/reranker"
     return model_volume, "/models", "cache/models/api"
+
+
+def _snapshot_model_volume(incumbent, target_catalog, identifier, proof):
+    if proof is None and target_catalog is not None:
+        catalog_id, volume = target_catalog
+        if identifier == catalog_id:
+            return volume
+    return incumbent
 
 
 def _model_volume_mount(mount, spec, expected):

@@ -58,6 +58,7 @@ OUTAGE = (
 )
 # The step whose gateway outage lasts seconds on the beside path.
 SWITCH = "switch-gateway"
+CUTOVER_PREFLIGHT = "cutover-preflight"
 # Outcomes after which an earlier failure no longer needs attention.
 HEALTHY = frozenset({"refreshed", "unchanged"})
 FAILURE_FIELDS = (
@@ -92,8 +93,8 @@ def cutover_deadline(seconds):
     return monotonic_ns() + seconds * _NS_PER_SECOND
 
 
-def download_deadline(deadline):
-    """Express the refresh deadline in the downloader's monotonic seconds."""
+def transport_deadline(deadline):
+    """Share the run's absolute deadline with monotonic-second transports."""
     return None if deadline is None else deadline / _NS_PER_SECOND
 
 
@@ -238,15 +239,15 @@ def _unresolved(previous):
         if (
             failure is not None
             and _uses_summary_recovery(failure)
-            and _before_product_changes(current)
-            and not _before_product_changes(failure)
+            and _warning_only(current)
+            and not _warning_only(failure)
         ):
             return failure
         return current
     return failure
 
 
-def _early_step_history(steps, failed_step):
+def _failure_step_history(steps, failed_step):
     # Receipt retirement is archival bookkeeping before the source read.
     if type(steps) is not list or not all(
         type(step) is dict for step in steps
@@ -258,6 +259,15 @@ def _early_step_history(steps, failed_step):
         return history == (failed,)
     ready = ("preflight", "ready")
     retired = ("retire-receipts", "receipts_retired")
+    if failed_step == CUTOVER_PREFLIGHT:
+        staged = (
+            ("sync", "ready"),
+            ("stage-catalog", "vectors-complete"),
+            ("prepare-query", "query-ready"),
+            ("build-images", "images_staged"),
+            failed,
+        )
+        return history in ((ready, *staged), (ready, retired, *staged))
     return history in ((ready, failed), (ready, retired, failed))
 
 
@@ -275,7 +285,7 @@ def _before_product_changes(failure):
     if any(
         key in failure
         for key in ("steps", "active_changed", "candidate_publish_started")
-    ) and not _early_step_history(failure.get("steps"), step):
+    ) and not _failure_step_history(failure.get("steps"), step):
         return False
     if step == "preflight":
         return failure.get("candidate_publish_started", False) is False
@@ -284,6 +294,20 @@ def _before_product_changes(failure):
     # Legacy summaries did not record publication intent. MetadataSourceError
     # was raised while collecting metadata, before publication could start.
     return failure.get("error_type") == "MetadataSourceError"
+
+
+def _warning_only(failure):
+    if _before_product_changes(failure):
+        return True
+    # A completed staging sequence can refuse the outage before any stop.
+    return (
+        failure.get("status") == "failed"
+        and failure.get("failed_step") == CUTOVER_PREFLIGHT
+        and failure.get("active_changed") is False
+        and failure.get("site_offline") is False
+        and failure.get("candidate_publish_started") is True
+        and _failure_step_history(failure.get("steps"), CUTOVER_PREFLIGHT)
+    )
 
 
 def _uses_summary_recovery(failure):
@@ -298,7 +322,7 @@ def failure_status(report):
     failure = _unresolved(report)
     if failure is None:
         return False, None
-    if not _before_product_changes(failure):
+    if not _warning_only(failure):
         return _uses_summary_recovery(failure), None
     return False, {
         "code": "refresh_last_failed",
@@ -455,6 +479,8 @@ class Run:
         try:
             report = action()
         except Exception as error:
+            if isinstance(error, ActivationOutcomeError):
+                self.active_changed = error.active_changed
             self.summary["steps"].append(
                 _entry(name, {"status": "failed"}, self.timer() - started)
             )
@@ -527,9 +553,20 @@ class Run:
         return fields
 
     def _write(self):
-        names = set(os.listdir(self.store.fd))
-        self.safe_sync_ids = {
-            item for item in self.safe_sync_ids if f"op-{item}.json" in names
-        }
-        self.summary["prepublication_sync_ids"] = sorted(self.safe_sync_ids)
-        self.store.write(SUMMARY, self.summary, replace=True)
+        try:
+            names = set(os.listdir(self.store.fd))
+            self.safe_sync_ids = {
+                item
+                for item in self.safe_sync_ids
+                if f"op-{item}.json" in names
+            }
+            self.summary["prepublication_sync_ids"] = sorted(
+                self.safe_sync_ids
+            )
+            self.store.write(SUMMARY, self.summary, replace=True)
+        except Exception as error:
+            if self.active_changed is not False:
+                raise ActivationOutcomeError(
+                    active_changed=self.active_changed
+                ) from error
+            raise

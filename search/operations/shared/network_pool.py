@@ -188,7 +188,7 @@ def _bridge_route(row, destination, bridge):
     )
 
 
-def _host_routes(own_bridge=None):
+def _host_routes(bridges=()):
     """Read IPv4 destinations on the Linux host running the local daemon."""
     result = subprocess.run(
         ["ip", "-j", "-4", "route", "show", "table", "all"],
@@ -207,8 +207,8 @@ def _host_routes(own_bridge=None):
         if row["dst"] in {"default", "0.0.0.0/0"}:
             continue
         destination = IPv4Network(row["dst"])
-        if own_bridge is None or not _bridge_route(
-            row, destination, own_bridge
+        if not any(
+            _bridge_route(row, destination, bridge) for bridge in bridges
         ):
             routes.append(destination)
     return routes
@@ -223,7 +223,20 @@ def _inspect(call, references):
     return rows
 
 
-def _inventory(call, own_bridge=None):
+def _bridge_addresses(rows, identifiers):
+    for row in rows:
+        if row["id"] not in identifiers:
+            continue
+        for spec in row["ipam"] or []:
+            subnet = ip_network(spec["Subnet"])
+            if subnet.version == 4 and spec.get("Gateway"):
+                gateway = IPv4Address(spec["Gateway"])
+                if gateway not in subnet:
+                    raise ValueError
+                yield _FixedBridge(row["id"], subnet, gateway)
+
+
+def _inventory(call, own_bridge=None, *, retiring=()):
     raw = call(["network", "ls", "--quiet", "--no-trunc"])
     ids = raw.decode("ascii") if type(raw) is bytes else raw
     ids = ids.splitlines()
@@ -234,26 +247,31 @@ def _inventory(call, own_bridge=None):
     ):
         raise ValueError
     rows = _inspect(call, ids)
-    if sorted(row["id"] for row in rows) != sorted(ids):
-        raise ValueError
+    excluded = set(retiring)
     if own_bridge is not None:
-        if own_bridge.identifier not in ids:
-            raise ValueError
-        rows = [row for row in rows if row["id"] != own_bridge.identifier]
+        excluded.add(own_bridge.identifier)
+    if sorted(row["id"] for row in rows) != sorted(ids) or not excluded <= set(
+        ids
+    ):
+        raise ValueError
+    bridges = list(_bridge_addresses(rows, retiring))
+    if own_bridge is not None:
+        bridges.append(own_bridge)
+    rows = [row for row in rows if row["id"] not in excluded]
     subnets = [
         ip_network(spec["Subnet"])
         for row in rows
         for spec in row["ipam"] or []
     ]
     occupied = [subnet for subnet in subnets if subnet.version == 4]
-    occupied.extend(_host_routes(own_bridge) if own_bridge else _host_routes())
+    occupied.extend(_host_routes(bridges) if bridges else _host_routes())
     return {row["name"] for row in rows}, occupied
 
 
-def _observe(call, reserved):
+def _observe(call, reserved, *, retiring=()):
     try:
         defaults = _default_pools(call)
-        names, occupied = _inventory(call)
+        names, occupied = _inventory(call, retiring=retiring)
         occupied.extend(IPv4Network(subnet) for subnet in reserved)
         return defaults, (names, occupied)
     except (
@@ -346,12 +364,43 @@ def _planned(compose, pool, inventory):
     return networks
 
 
-def preflight(call, compose, *, reserved=()):
+def preflight(call, compose, *, reserved=(), retiring=()):
     """Validate settings and plan every fresh bridge without writing."""
     pool = product_pool()
-    defaults, inventory = _observe(call, reserved)
+    defaults, inventory = _observe(call, reserved, retiring=retiring)
     _pool_separate(pool, defaults)
     return _planned(compose, pool, inventory)
+
+
+def preflight_retained(call, network_ids):
+    """Check the installed bridges a compatible gateway switch will reuse."""
+    identifiers = tuple(sorted(network_ids))
+    try:
+        _, occupied = _inventory(call, retiring=identifiers)
+        rows = _inspect(call, identifiers)
+        if sorted(row["id"] for row in rows) != list(identifiers):
+            raise ValueError
+        subnets = [
+            ip_network(spec["Subnet"])
+            for row in rows
+            for spec in row["ipam"] or []
+        ]
+    except (
+        OSError,
+        ValueError,
+        TypeError,
+        KeyError,
+        AttributeError,
+        RecursionError,
+        subprocess.SubprocessError,
+    ):
+        raise NetworkPoolError("network_pool_inventory_failed") from None
+    for subnet in subnets:
+        if subnet.version != 4:
+            continue
+        if any(subnet.overlaps(other) for other in occupied):
+            raise NetworkPoolError("network_subnet_conflict")
+        occupied.append(subnet)
 
 
 def _create_args(project, role, policy, ipam):

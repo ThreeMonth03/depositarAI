@@ -39,6 +39,7 @@ ERROR_CODES = frozenset(
         "product_model_migration_configs_invalid",
         "product_model_migration_record_invalid",
         "product_model_migration_record_missing",
+        "product_model_volume_helper_cleanup_failed",
     }
 )
 
@@ -428,14 +429,14 @@ def model_digests(config):
     return ModelDigests(**result)
 
 
-def verify_model_digests(config, expected):
+def verify_model_digests(config, expected, *, timeout=None):
     """Reject mismatched legacy sources using bounded blocking IO."""
 
     def verify():
         if model_digests(config) != expected:
             raise ModelIntegrityError("product_model_digest_mismatch")
 
-    bounded_model_io(verify)
+    bounded_model_io(verify, timeout=timeout)
 
 
 def source_root_identities(config, *, timeout):

@@ -478,6 +478,34 @@ class ProductLifecycleTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "directory_changed"):
                 store.write("test.json", {})
 
+    def test_preoperation_source_change_leaves_staged_state_intact(self):
+        for action in (
+            lifecycle.start_inference,
+            lifecycle.start_release,
+            lifecycle.prepare_gateway,
+            lifecycle.activate_gateway,
+            lifecycle.build_images,
+        ):
+            with self.subTest(action=action.__name__):
+                config = replace(
+                    self.config, state_root=self.root / action.__name__
+                )
+                lifecycle.sync_metadata(config, fetch=self.fetch)
+                previous = lifecycle.status(config)
+                with (
+                    patch.object(
+                        lifecycle, "revision", side_effect=[REVISION, "b" * 40]
+                    ),
+                    self.assertRaisesRegex(
+                        ValueError, "^product_invocation_source_changed$"
+                    ),
+                ):
+                    action(config)
+                current = lifecycle.status(config)
+                self.assertEqual("staged", current["status"])
+                self.assertEqual(previous["operations"], current["operations"])
+                self.assertEqual(previous["candidate"], current["candidate"])
+
     def test_dirty_source_does_not_invent_a_sealed_revision(self):
         patch.stopall()
         from subprocess import CompletedProcess
@@ -2531,10 +2559,10 @@ class ProductLifecycleTests(unittest.TestCase):
     def test_stage_catalog_uses_single_lock_and_granular_receipts(
         self,
     ):
+        from search.operations import state
+
         self.fake_stage_backend()
-        with patch.object(
-            lifecycle, "locked_state", wraps=locked_state
-        ) as lock:
+        with patch.object(state, "locked_state", wraps=locked_state) as lock:
             result = self.stage(max_passes=2, wall_seconds=4800)
         lock.assert_called_once_with(self.config, create=True)
         self.assertEqual(

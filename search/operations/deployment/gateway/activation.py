@@ -488,8 +488,8 @@ def _gateway_image(docker, source_plan, proof, revision):
     return image
 
 
-def verify_public_target(runtime, release_compose, gateway, built):
-    """Check the target and running APISIX before routing changes."""
+def verify_public_images(images, release_compose, gateway, built):
+    """Check the target images against the native public binding."""
     profile = release_compose["x-depositar-plan"].get("native_public")
     service = gateway["services"][gateway_runtime.ROLE]
     _require(
@@ -498,7 +498,7 @@ def verify_public_target(runtime, release_compose, gateway, built):
     )
     if profile is not None:
         web = release_compose["services"]["web"]
-        image = runtime.images["web"]["Config"]
+        image = images["web"]["Config"]
         _require(
             image.get("Labels", {}).get(composition.NATIVE_PUBLIC_LABEL)
             == composition.NATIVE_PUBLIC_VERSION
@@ -506,6 +506,14 @@ def verify_public_target(runtime, release_compose, gateway, built):
             == profile["origin"],
             "public_contract_changed",
         )
+    return profile
+
+
+def verify_public_target(runtime, release_compose, gateway, built):
+    """Check the target and running APISIX before routing changes."""
+    profile = verify_public_images(
+        runtime.images, release_compose, gateway, built
+    )
     try:
         return preflight.compatible_running_entry(runtime.docker.call, profile)
     except preflight.PublicEntryPreflightError:
@@ -647,30 +655,31 @@ def _start_gateway(
     return ids, network
 
 
-def _read_authorities(
-    config, store, context, repo, revision, source_runner, *, own_images=False
+def _read_release_authorities(
+    config,
+    store,
+    context,
+    repo,
+    revision,
+    source_runner,
+    *,
+    own_images=False,
+    credential_config=None,
 ):
-    """Every authority an activation or a switch holds for its whole run.
+    """Read the target catalog, credentials, source and sealed build.
 
     ``own_images`` reads the release's own image build instead of the latest
     candidate, for a switch back to the previous release.
     """
     catalog = query.read_authority(context)
-    key = credentials.read_api_key_authority(config, store)
+    key = credentials.read_api_key_authority(
+        credential_config or config, store
+    )
     source_plan = source_bundle.committed_source_plan(
         repo, revision, runner=source_runner
     )
     images = image_evidence.read_completed_images(
         config, store, source_plan, own=own_images
-    )
-    inference_plan = composition._inference(
-        config,
-        revision,
-        os.geteuid(),
-        os.getegid(),
-        inference_source_sha256=source_plan["services"]["reranker"][
-            "source_sha256"
-        ],
     )
     return SimpleNamespace(
         catalog=catalog,
@@ -678,8 +687,35 @@ def _read_authorities(
         source_plan=source_plan,
         images=images,
         own_images=own_images,
-        gpu=inference._authority(config, store, source_plan, inference_plan),
     )
+
+
+def _read_authorities(
+    config, store, context, repo, revision, source_runner, *, own_images=False
+):
+    """Read the release and reusable inference authorities for routing."""
+    auth = _read_release_authorities(
+        config,
+        store,
+        context,
+        repo,
+        revision,
+        source_runner,
+        own_images=own_images,
+    )
+    inference_plan = composition._inference(
+        config,
+        revision,
+        os.geteuid(),
+        os.getegid(),
+        inference_source_sha256=auth.source_plan["services"]["reranker"][
+            "source_sha256"
+        ],
+    )
+    auth.gpu = inference._authority(
+        config, store, auth.source_plan, inference_plan
+    )
+    return auth
 
 
 def _docker_client(transport, docker_runner, deadline, max_commands):
