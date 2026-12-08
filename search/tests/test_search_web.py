@@ -727,12 +727,61 @@ class WebHTTPTests(unittest.TestCase):
         self.assertEqual(formats(["PDF"]), payload["conditions"]["formats"])
         self.assertIsNone(item.pending_choice)
 
-    def test_format_reply_reasks_when_saved_option_order_disagrees(self):
+    def test_concrete_year_replies_keep_the_pending_question(self):
+        backend = self.use_conversation_engine()
+        for first, second, answer, year in (
+            ("2020 年", "2022 年", "2022 年", "2022"),
+            ("西元 2023 年", "西元 2024 年", "西元 2023 年", "2023"),
+            ("2017 年度", "2018 年度", "2018 年度", "2018"),
+            ("二〇一九年", "二〇二〇年", "二〇一九年", "2019"),
+        ):
+            with self.subTest(answer=answer):
+                original = self.start_reference_session(backend, "CSV")
+                question = f"要 {first} 還是 {second} 的資料？"
+                backend.plan = {
+                    **PLAN,
+                    "action": "clarify",
+                    "topic": None,
+                    "reason": "missing_topic",
+                    "clarification": {"options": [first, second]},
+                }
+                self.reference_turn(question, 1, "clarification_required")
+                item = self.store.get(self.token)
+                self.assertEqual([first, second], item.pending_choice.options)
+                backend.calls.clear()
+                bounds = {"start": year, "end": year}
+                backend.plan = {
+                    **PLAN,
+                    "action": "refine",
+                    "topic": None,
+                    "time_op": "set",
+                    "time": bounds,
+                }
+                reply = self.reference_turn(answer, 2)
+                self.assertEqual(original.topic, reply.state.topic)
+                self.assertEqual(original.formats, reply.state.formats)
+                self.assertEqual(bounds, reply.state.time.model_dump())
+                self.assertEqual(answer, self.upstream.calls[-1]["query"])
+                planner = next(
+                    data
+                    for op, data, _ in backend.calls
+                    if op == "conversation_plan"
+                )
+                self.assertEqual(checked_query(question), planner["pending"])
+                retrieval = next(
+                    data for op, data, _ in backend.calls if op == "retrieve"
+                )
+                self.assertEqual(
+                    {"start": f"{year}-01-01", "end": f"{year}-12-31"},
+                    retrieval["conditions"]["time"],
+                )
+
+    def test_ordinal_reply_reasks_when_saved_option_order_disagrees(self):
         backend = self.use_conversation_engine()
         item = self.store.get(self.token)
         item.pending = "找飛行路徑,檔案格式從 PDF 或 CSV 裡挑一種"
         item.pending_choice = ClarificationOptions(options=["CSV", "PDF"])
-        self.assert_reference_clarifies(backend, "PDF", 0, SearchState())
+        self.assert_reference_clarifies(backend, "第二個", 0, SearchState())
         self.assertIsNone(self.upstream.calls[-1]["pending"])
 
     def assert_pending_subject_choice(self, backend, reply_text, version):

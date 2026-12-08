@@ -193,11 +193,7 @@ def stated_extension(value, text):
 
 
 def ungrounded_extensions(plan, state, texts):
-    """Whether a plan writes an extension the user did not state.
-
-    A refinement may restate the committed values. A new search can
-    restate a group the user explicitly carries from the previous search.
-    """
+    """Check changed extension conditions against the user's wording."""
     return _ungrounded_file_groups(
         plan,
         state.extensions,
@@ -282,22 +278,18 @@ def _ungrounded_file_groups(plan, current, texts, field, stated):
     if isinstance(edit, str):
         return False
     commands = _group_commands(texts, field)
-    carried = _carried_groups(plan, commands)
-    included = () if isinstance(edit.include, str) else edit.include.values
-    excluded = () if isinstance(edit.exclude, str) else edit.exclude
-    for group, other, values in (
-        ("include", "exclude", included),
-        ("exclude", "include", excluded),
-    ):
-        if group in commands or not values:
+    for group, other in (("include", "exclude"), ("exclude", "include")):
+        planned = getattr(edit, group)
+        if group in commands or isinstance(planned, str):
             continue
+        values = planned.values if group == "include" else planned
+        committed = _committed_file_values(
+            current, planned, group, values, plan.action
+        )
         held = (
             getattr(current, other)
             if current and commands.get(other) == "keep"
             else ()
-        )
-        committed = (
-            getattr(current, group) if current and group in carried else ()
         )
         sources = tuple(_file_group_sources(texts, field, group))
         if any(
@@ -306,6 +298,16 @@ def _ungrounded_file_groups(plan, current, texts, field, stated):
         ):
             return True
     return False
+
+
+def _committed_file_values(current, planned, group, values, action):
+    if not current or (group == "include" and planned.mode != current.mode):
+        return ()
+    committed = getattr(current, group)
+    # A restatement has the same meaning even when the topic changes.
+    if action == "refine" or set(values) == set(committed):
+        return committed
+    return ()
 
 
 def _ungrounded_value(value, held, committed, sources, stated):
@@ -687,12 +689,6 @@ def clears_files(query):
     return bool(target and target[0] in _ANY_FILE and target[2] == "clear")
 
 
-def _carried_groups(plan, commands):
-    if plan.action == "refine":
-        return _FILE_GROUPS
-    return tuple(group for group, op in commands.items() if op == "keep")
-
-
 def _mentions_extension_values(query):
     text = query.casefold()
     return bool(
@@ -700,17 +696,28 @@ def _mentions_extension_values(query):
     )
 
 
+_NEGATIVE_OPERATION = (
+    rf"{_ADD_EXCLUSION}|不[選选]|不使用|不是|避免|\bwithout\b"
+)
 _NEGATIVE_VALUE = (
-    rf"(?:{_EXCLUSION_START}|不[選选]|不使用|不是|避免|\bwithout\b)\s*+"
+    rf"(?:{_DROP_EXCLUSION}|{_REPLACE_EXCLUSION}|{_NEGATIVE_OPERATION})\s*+"
+)
+_POSTPOSED_EXCLUSION = (
+    r"\s*+(?:的\s*+)?(?:都\s*+)?(?:[請请]\s*+)?"
+    rf"(?:{_NEGATIVE_OPERATION})(?=\s*+(?:$|[,;。!?]|\.(?:\s|$)))"
 )
 _NEGATIVE_FORMAT_VALUES = re.compile(
-    rf"(?:{_FORMAT_SCOPE}\s*+)?{_NEGATIVE_VALUE}{_FORMAT_LIST}", re.I
+    rf"(?:{_FORMAT_SCOPE}\s*+)?"
+    rf"(?:{_NEGATIVE_VALUE}{_FORMAT_LIST}|{_FORMAT_LIST}{_POSTPOSED_EXCLUSION})",
+    re.I,
 )
+_DOTTED_LIST = rf"{_DOTTED_SUFFIX}(?:{_LIST_SEPARATOR}{_DOTTED_SUFFIX})*"
 _NEGATIVE_EXTENSION_VALUES = re.compile(
     rf"(?:{_EXTENSION_WORD}\s*+{_NEGATIVE_VALUE}"
     rf"{_LISTED}(?:{_LIST_SEPARATOR}{_LISTED})*"
-    rf"|{_NEGATIVE_VALUE}(?:{_EXTENSION_WORD}\s*+)?"
-    rf"{_DOTTED_SUFFIX}(?:{_LIST_SEPARATOR}{_DOTTED_SUFFIX})*)",
+    rf"|{_NEGATIVE_VALUE}(?:{_EXTENSION_WORD}\s*+)?{_DOTTED_LIST}"
+    rf"|(?:{_EXTENSION_LIST.pattern}|{_DOTTED_LIST})"
+    rf"(?:\s*+[檔档]案?+)?+{_POSTPOSED_EXCLUSION})",
     re.I,
 )
 
@@ -1155,29 +1162,34 @@ def _choice_parts(source):
     return body[:start], [part.strip() for part in _OR.split(body[start:])]
 
 
-def choice_answer(query, pending, options):
-    """Keep the ordinal on the wire so an older API re-asks safely."""
-    if selected := selected_option(query, options):
-        ordinal = f"選項 {options.index(selected) + 1}"
-        _, written = _choice_parts(pending)
-        return ordinal, pending if written == options else None
-    return query, None
+def choice_answer(query, pending, options, state):
+    """Encode a resumable choice for API peers that recognize ordinals."""
+    head, written = _choice_parts(pending)
+    if written == options and (selected := selected_option(query, options)):
+        if _resolved_choice(head, options, selected, state):
+            return f"選項 {options.index(selected) + 1}", pending
+    if unresolved_reference(query) == "option_reference":
+        return query, None
+    return query, pending
 
 
 def resume_choice(request):
     """Rebuild supported requests after discarding the other alternatives."""
     head, options = _choice_parts(request.pending)
+    if selected := selected_option(request.query, options):
+        return _resolved_choice(head, options, selected, request.state)
+    return None
+
+
+def _resolved_choice(head, options, selected, state):
     if not 2 <= len(options) <= MAX_FORMAT_VALUES:
         return None
     if len(set(options)) != len(options):
         return None
-    selected = selected_option(request.query, options)
-    if selected is None:
-        return None
     if all(_FORMAT_ITEM_RE.fullmatch(option) for option in options):
         if len(set().union(*map(stated_formats, options))) != len(options):
             return None
-        return _resume_format_choice(request, head, selected)
+        return _resume_format_choice(head, selected, state)
     if not (not head or _CHOICE_SEARCH.fullmatch(head)):
         return None
     if all(_plain_choice_subject(option) for option in options):
@@ -1194,10 +1206,10 @@ def _plain_choice_subject(text):
     )
 
 
-def _resume_format_choice(request, head, selected):
+def _resume_format_choice(head, selected, state):
     (name,) = stated_formats(selected)
-    if _CHOICE_FORMAT_EDIT.fullmatch(head) and request.state.topic:
-        return ChoiceReply(head + selected, request.state.topic, name, True)
+    if _CHOICE_FORMAT_EDIT.fullmatch(head) and state.topic:
+        return ChoiceReply(head + selected, state.topic, name, True)
     if topic := _stated_choice_topic(head):
         return ChoiceReply(head + selected, topic, name)
     return None

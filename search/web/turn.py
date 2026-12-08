@@ -71,11 +71,9 @@ def _choice_reply(session, data):
     query = data.get("query")
     if query is None or session.pending_choice is None:
         return
-    reply, pending = choice_answer(
-        query, session.pending, session.pending_choice.options
+    data["query"], data["pending"] = choice_answer(
+        query, session.pending, session.pending_choice.options, session.state
     )
-    if reply != query or unresolved_reference(query) == "option_reference":
-        data.update(query=reply, pending=pending)
 
 
 def _upstream_problem(error, problem):

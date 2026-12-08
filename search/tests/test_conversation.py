@@ -45,7 +45,7 @@ from search.api.conversation.engine import (
     waived_time,
 )
 from search.catalog.query import normalize_query
-from search.planning.predicates import FORMATS, FormatName
+from search.planning.predicates import FORMATS, FormatName, validate_conditions
 from search.api.shared.admission import (
     SESSION_EXPIRY_HEADER,
     SESSION_HEADER,
@@ -1642,6 +1642,173 @@ class ConversationHTTPTests(unittest.TestCase):
                 for field, value in (("time", years), ("formats", formats)):
                     self.assertEqual(value, reply["state"][field])
                     self.assertEqual(value, payload["conditions"][field])
+
+    def test_new_topic_accepts_identical_planned_conditions(self):
+        years = {"start": "2012", "end": "2017"}
+        groups = format_state(["CSV", "JSON"], exclude=["ZIP"], mode="all")
+        self.backend.plan = {
+            **PLAN,
+            "topic": "河口鹽度",
+            "time_op": "set",
+            "time": years,
+            "formats": include("CSV", "JSON", exclude=["ZIP"], mode="all"),
+        }
+        previous = self.send(
+            query="查 2012 至 2017 年的河口鹽度，CSV 和 JSON 都要，排除 ZIP"
+        ).json()["state"]
+        self.assertEqual(years, previous["time"])
+        self.assertEqual(groups, previous["formats"])
+        self.backend.plan["topic"] = "潮位觀測"
+        for query in (
+            "格式和年份得跟上次相同，改找潮位觀測",
+            "請照之前的年份和格式查潮位觀測",
+            "改查潮位觀測，之前的期間及檔案格式一樣",
+            "查潮位觀測，日期和格式跟前次一致",
+        ):
+            with self.subTest(query=query):
+                self.assert_retrieved_conditions(
+                    query, previous, "潮位觀測", time=years, formats=groups
+                )
+
+    def test_changed_planned_conditions_still_need_evidence(self):
+        previous = {
+            "topic": "河口鹽度",
+            "time": {"start": "2012", "end": "2017"},
+            "formats": format_state(
+                ["CSV", "JSON"], exclude=["ZIP"], mode="all"
+            ),
+        }
+        for edits in (
+            {"formats": include("CSV", "PDF", exclude=["ZIP"], mode="all")},
+            {"formats": include("CSV", "JSON", exclude=["PDF"], mode="all")},
+            {"formats": include("CSV", "JSON", exclude=["ZIP"], mode="any")},
+            {"formats": include("ZIP", exclude=["CSV", "JSON"], mode="all")},
+            {"time_op": "set", "time": {"start": "2012", "end": "2018"}},
+        ):
+            with self.subTest(edits=edits):
+                self.backend.calls.clear()
+                self.backend.plan = {**PLAN, "topic": "潮位觀測", **edits}
+                reply = self.send(
+                    query="查潮位觀測，日期和格式跟前次一致", state=previous
+                ).json()
+                self.assertEqual("clarification_required", reply["status"])
+                self.assertEqual(previous["time"], reply["state"]["time"])
+                self.assertEqual(
+                    previous["formats"], reply["state"]["formats"]
+                )
+                self.assertNotIn(
+                    "retrieve", [op for op, _, _ in self.backend.calls]
+                )
+
+    def test_postposed_file_exclusions_reach_retrieval(self):
+        for clause, field, value in (
+            ("CSV 格式的不要", "formats", "CSV"),
+            ("JSON 檔案請排除", "formats", "JSON"),
+            (".zip 檔排除", "extensions", "zip"),
+            ("副檔名 .bak 的請剔除", "extensions", "bak"),
+        ):
+            with self.subTest(clause=clause):
+                self.backend.plan = {
+                    **PLAN,
+                    "topic": "木材密度",
+                    field: {"include": "keep", "exclude": [value]},
+                }
+                self.assert_retrieved_conditions(
+                    f"找木材密度，{clause}",
+                    {},
+                    "木材密度",
+                    **{field: format_state(exclude=[value])},
+                )
+
+    def test_file_exclusion_evidence_preserves_direction_and_book_titles(self):
+        for query, field, edit, expected in (
+            (
+                "找木材密度，格式不要 JSON",
+                "formats",
+                {"exclude": ["JSON"]},
+                "ok",
+            ),
+            (
+                "找木材密度，不要 .zip 檔",
+                "extensions",
+                {"exclude": ["zip"]},
+                "ok",
+            ),
+            (
+                "找《CSV 格式的不要》的書目",
+                "formats",
+                {"exclude": ["CSV"]},
+                "clarification_required",
+            ),
+            (
+                "找〈.zip 檔排除〉的書目",
+                "extensions",
+                {"exclude": ["zip"]},
+                "clarification_required",
+            ),
+            (
+                "找木材密度，CSV 檔不要",
+                "formats",
+                include("CSV"),
+                "clarification_required",
+            ),
+            (
+                "找木材密度，.zip 檔排除",
+                "extensions",
+                include("zip"),
+                "clarification_required",
+            ),
+        ):
+            with self.subTest(query=query):
+                self.backend.calls.clear()
+                self.backend.plan = {
+                    **PLAN,
+                    "topic": "木材密度",
+                    field: {"include": "keep", **edit},
+                }
+                reply = self.send(query=query).json()
+                self.assertEqual(expected, reply["status"], reply)
+
+    def test_qualified_years_keep_the_planned_interval(self):
+        years = {"start": "2019", "end": "2023"}
+        previous = {"topic": "車站客流", "time": years}
+        for query, expected in (
+            ("不必只限 2021 年", years),
+            ("不用限制在 2021 年", years),
+            ("2021 年並不是唯一的年份", years),
+            ("2021 年不用是唯一的年份", years),
+            ("2021 年或更晚，往後都算", {"start": "2021", "end": None}),
+            ("起算年是 2021 年", {"start": "2021", "end": None}),
+            ("2021 年及往後的資料", {"start": "2021", "end": None}),
+            ("2021 年或再往前", {"start": None, "end": "2021"}),
+        ):
+            with self.subTest(query=query):
+                self.backend.plan = {
+                    **PLAN,
+                    "action": "refine",
+                    "topic": None,
+                    "time_op": "set",
+                    "time": expected,
+                }
+                self.assert_retrieved_conditions(
+                    query, previous, "車站客流", time=expected
+                )
+
+    def assert_retrieved_conditions(self, query, previous, topic, **expected):
+        self.backend.calls.clear()
+        reply = self.send(query=query, state=previous).json()
+        self.assertEqual("ok", reply["status"], reply)
+        self.assertEqual(topic, reply["state"]["topic"])
+        payload = next(
+            p for op, p, _ in self.backend.calls if op == "retrieve"
+        )
+        self.assertEqual(topic, payload["query"])
+        for field, value in expected.items():
+            self.assertEqual(value, reply["state"][field])
+            self.assertEqual(
+                validate_conditions({field: value}),
+                validate_conditions({field: payload["conditions"][field]}),
+            )
 
     def test_explicit_format_edits_with_politeness_or_any_format(self):
         previous = {
