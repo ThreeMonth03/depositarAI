@@ -14,7 +14,7 @@ from search.trace.worker import TraceSink
 from .fixtures import (
     event,
     event_v4,
-    event_v5,
+    event_v7,
     overview_update,
     IDENTIFIER,
     OTHER,
@@ -129,7 +129,7 @@ class WorkerTests(unittest.TestCase):
 
     def test_withdraw_fences_inflight_overview_update_and_deletes_turn(self):
         entered, release = threading.Event(), threading.Event()
-        value = event_v5()
+        value = event_v7()
         overview = overview_update(value)
         original = self.sink.store.attach_overview
 

@@ -124,7 +124,7 @@ test("real BFF consent captures two turns, polls status, withdraws and resets to
       [one, first],
       [two, second],
     ]) {
-      expect(event.trace_version).toBe(6);
+      expect(event.trace_version).toBe(7);
       expect(event.stages.status.planning).toBe("executed");
       expect(event.stages.status.rerank).toBe("executed");
       expect(event.execution.kind).toBe("condition_edits");

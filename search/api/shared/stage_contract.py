@@ -2,15 +2,17 @@
 
 from typing import Annotated, Literal
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 
 from .schemas import StrictModel
 from .stages import (
     MAX_EXCERPT,
+    MAX_DRAFT_SOURCES,
     MAX_OVERVIEW_CANDIDATES,
+    MAX_OVERVIEW_INPUTS,
     StageName,
     TURN_STAGES,
-    safe_excerpt,
+    legacy_safe_excerpt,
 )
 
 
@@ -59,7 +61,7 @@ class TurnStages(StrictModel):
         return value
 
 
-OverviewDecision = Literal[
+LegacyOverviewDecision = Literal[
     "kept",
     "sentence_limit",
     "invalid_sentence",
@@ -75,22 +77,47 @@ OverviewDecision = Literal[
 ]
 
 
-class OverviewCandidate(StrictModel):
+class LegacyOverviewCandidate(StrictModel):
     raw_text: str | None = Field(max_length=MAX_EXCERPT + 1)
     sources: list[Annotated[int, Field(ge=1, le=5)]] | None = Field(
         max_length=3
     )
-    decision: OverviewDecision
+    decision: LegacyOverviewDecision
 
     @field_validator("raw_text")
     @staticmethod
     def allowed_text(value):
-        if value is not None and safe_excerpt(value) != value:
+        if value is not None and legacy_safe_excerpt(value) != value:
             raise ValueError("unsafe overview excerpt")
         return value
 
 
-class OverviewStage(StrictModel):
+OverviewDecision = (
+    LegacyOverviewDecision
+    | Literal[
+        "metadata_fallback",
+        "invalid_sources",
+        "unsupported_fragment",
+    ]
+)
+
+
+class OverviewCandidate(StrictModel):
+    sources: (
+        list[Annotated[int, Field(ge=1, le=MAX_OVERVIEW_INPUTS)] | None] | None
+    ) = Field(max_length=MAX_DRAFT_SOURCES)
+    decision: OverviewDecision
+
+    @model_validator(mode="after")
+    def accepted_sources(self):
+        if self.decision in {"kept", "metadata_fallback"} and (
+            not self.sources or len(self.sources) > 3 or None in self.sources
+        ):
+            raise ValueError("accepted overview requires valid citations")
+        return self
+
+
+class OverviewStageFields(StrictModel):
     status: Status
     reason: Literal[
         "not_requested",
@@ -101,8 +128,30 @@ class OverviewStage(StrictModel):
         "validated",
         "evidence_unavailable",
     ]
-    dataset_ids: list[DatasetID] = Field(max_length=5)
+    dataset_ids: list[DatasetID] = Field(max_length=MAX_OVERVIEW_INPUTS)
     input_count: int = Field(ge=0)
+
+
+class LegacyOverviewStage(OverviewStageFields):
+    candidates: list[LegacyOverviewCandidate] = Field(
+        max_length=MAX_OVERVIEW_CANDIDATES
+    )
+
+
+class OverviewStage(OverviewStageFields):
     candidates: list[OverviewCandidate] = Field(
         max_length=MAX_OVERVIEW_CANDIDATES
     )
+    dataset_cited: list[bool] | None = Field(
+        default=None,
+        max_length=MAX_OVERVIEW_INPUTS,
+        exclude_if=lambda value: value is None,
+    )
+
+    @model_validator(mode="after")
+    def citations_match_datasets(self):
+        if self.dataset_cited is not None and len(self.dataset_cited) != len(
+            self.dataset_ids
+        ):
+            raise ValueError("overview citation count does not match inputs")
+        return self
