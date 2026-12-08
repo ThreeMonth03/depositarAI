@@ -228,6 +228,7 @@ class CUDAOutOfMemory(RuntimeError):
 def cpu_ranker():
     ranker = model.Ranker.__new__(model.Ranker)
     ranker._batch_times = {}
+    ranker._request_rejected_since = None
     ranker.torch = SimpleNamespace(
         cuda=SimpleNamespace(OutOfMemoryError=CUDAOutOfMemory)
     )
@@ -373,6 +374,75 @@ class HTTPTests(unittest.TestCase):
         )
         self.ranker._score_batch.assert_not_called()
         self.assertFalse(self.server.inference.locked())
+
+    def measure_slow_batch(self):
+        clock = self.batch_clock()
+        timing = SimpleNamespace(elapsed=1.375)
+
+        def score(_query, documents, _deadline):
+            clock.now += timing.elapsed
+            return [1] * len(documents)
+
+        self.ranker._score_batch.side_effect = score
+        self.assertEqual(
+            self.rank_before(["one"] * 4, clock.now + 6),
+            (200, contract.rank_scores([1] * 4)),
+        )
+        self.ranker._score_batch.reset_mock()
+        return clock, timing
+
+    def test_sustained_request_rejection_allows_one_recovery_probe(self):
+        clock, timing = self.measure_slow_batch()
+        timing.elapsed = 0.125
+        passages = ["one"] * 20
+        timeout = (504, {"error": "timeout"})
+        first_rejection = clock.now
+
+        self.assertEqual(self.rank_before(passages, clock.now + 6), timeout)
+        clock.now = first_rejection + 29
+        self.assertEqual(self.rank_before(passages, clock.now + 6), timeout)
+        self.ranker._score_batch.assert_not_called()
+
+        clock.now = first_rejection + 30
+        self.assertEqual(
+            self.rank_before(passages, clock.now + 6),
+            (200, contract.rank_scores([1] * 20)),
+        )
+        self.assertEqual(self.ranker._score_batch.call_count, 5)
+        # A single probe leaves the slow sample in the p95.
+        self.assertEqual(self.rank_before(passages, clock.now + 6), timeout)
+        self.assertEqual(self.ranker._score_batch.call_count, 5)
+        self.assertFalse(self.server.inference.locked())
+
+    def test_probe_still_checks_the_remaining_budget_before_each_batch(self):
+        clock, _timing = self.measure_slow_batch()
+        passages = ["one"] * 20
+        timeout = (504, {"error": "timeout"})
+        self.assertEqual(self.rank_before(passages, clock.now + 6), timeout)
+        self.ranker._score_batch.assert_not_called()
+
+        clock.now += 30
+        self.assertEqual(self.rank_before(passages, clock.now + 6), timeout)
+        self.assertEqual(self.ranker._score_batch.call_count, 4)
+        self.assertFalse(self.server.inference.locked())
+
+    def test_idle_ranker_recovers_when_the_slow_sample_expires(self):
+        clock, timing = self.measure_slow_batch()
+        timing.elapsed = 0.125
+        passages = ["one"] * 20
+        clock.now += 119
+        self.assertEqual(
+            self.rank_before(passages, clock.now + 6),
+            (504, {"error": "timeout"}),
+        )
+        self.ranker._score_batch.assert_not_called()
+
+        clock.now += 1
+        self.assertEqual(
+            self.rank_before(passages, clock.now + 6),
+            (200, contract.rank_scores([1] * 20)),
+        )
+        self.assertEqual(self.ranker._score_batch.call_count, 5)
 
     def test_admitted_batch_keeps_the_slot_until_its_forward_returns(self):
         clock = self.batch_clock()
