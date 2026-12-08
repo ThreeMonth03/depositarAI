@@ -42,13 +42,20 @@ access. Sanitized summaries must not imply that unperformed checks succeeded.
 
 ## Investigate website abuse
 
-The website BFF and private conversation API emit one JSON line per observed
+The website BFF and private conversation API submit one JSON line per observed
 event, including a `request` completion line for each request. The fields are
 `event`, `route`, HTTP `status`, elapsed `duration_ms` and `request_id`.
 A cancelled request can have a null status if it never started a response.
 Route classes are `turn`, `overview`, `session`, `static`, `health` and
 `other`. An application may emit several events for a request. Each uses the
 final HTTP status and overall elapsed time.
+
+The BFF generates the ID and returns it in `X-Request-ID`. The API uses a
+forwarded ID only after authenticating the private API credential. Unhandled
+HTTP errors also record a diagnostic with `exception` (class name), `route`
+and `request_id`. The two services use a bounded queue of 256 records per
+process and count overflow and write failures in memory. A slow or
+unavailable log stream can leave gaps.
 
 | Event | What the BFF or API observed |
 | --- | --- |
@@ -71,10 +78,39 @@ paths, query strings, searches, cookies, tokens, authorization and model
 inputs or outputs.
 
 Restrict these logs to maintainers and designated incident responders with
-approved read access on the service hosts or log collector. Keep 14 days at
-most. Configure expiry in the host's log collector or journald retention
-policy, including any forwarded copies. Container size-based rotation can
-evict logs sooner. Apply the same expiry to incident extracts.
+approved read access on the service hosts or log collector.
+
+Each BFF or API container uses Docker's `json-file` driver with
+`max-size=5m` and `max-file=3`, for a nominal limit of 15 MB (about 14.3 MiB)
+per container.
+It rotates by size. Budget roughly 7–10 days at an estimated 6,000 records
+per container per day and 250 bytes per record including Docker metadata.
+This estimate includes the 20-second health probes. Extra traffic, repeated
+events and other service output shorten the window. Logs may also outlive
+14 days at lower volume.
+
+For an age-based policy, a host administrator must change the logging
+driver in the container creation specifications and recreate the containers
+in an approved maintenance window. The managed release validates
+`json-file` explicitly, so changing the Docker daemon default alone cannot
+change these services. In an administrator-managed deployment on systemd,
+set both services' Compose `logging.driver` to `journald` and remove the
+`json-file` options. In a `journald.conf.d` drop-in under `[Journal]`, set
+`MaxRetentionSec=12day` and `MaxFileSec=1day`, then restart
+`systemd-journald`. Schedule a daily `journalctl --rotate --vacuum-time=12d`
+to leave margin for file rotation and cleanup. This journal policy applies
+host-wide. For a strict age limit, monitor the timer and the age of the
+oldest entry, or use a host-managed collector with per-record expiration.
+
+Verify the active driver with `docker inspect` and check recent and expired
+entries using `journalctl CONTAINER_ID_FULL=<container-id>` and
+`--until='14 days ago'`. Include retired container IDs in the check.
+Remove retired `json-file` containers through Docker to remove their local
+log copies. Apply and verify the same age policy in every forwarding
+destination, local log cache and incident extract.
+
+See the [Docker logging drivers](https://docs.docker.com/engine/logging/configure/)
+and [journald settings](https://www.freedesktop.org/software/systemd/man/latest/journald.conf.html).
 
 1. Get the approximate UTC time and `X-Request-ID` response header for the
    affected request. The ID contains exactly 32 lowercase hex digits. Treat
