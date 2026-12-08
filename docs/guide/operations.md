@@ -1834,6 +1834,8 @@ python3 scripts/depositarai.py --config "$product_config" heartbeat disable-offi
 各自的 timer 與服務單元，VM 也會刪除心跳程式、探測設定及 URL 副本。主機秘密檔
 仍由維護者管理。歷史投遞紀錄保留。整體停用時在 `product.json` 設
 `"enabled": false`。`enabled` 控制主機執行與安裝，VM 上的排程透過部署指令停用。
+移除時，`systemctl --user disable --now` 會清除指向即將移除的 timer 的啟用連結，
+包含操作員手動建立的連結。
 
 1. 在 Healthchecks 建立替代檢查，核對週期、寬限、通知通道與收件人。
 2. 以操作帳號將替代檢查的 Ping URL 寫入同一私有目錄中的 0600 JSON 暫存檔，

@@ -145,10 +145,11 @@ def _owned(path, *, private=False):
     return True
 
 
-def _halt(timer, service):
+def _halt(timer, service, *, disable_timer):
     has_timer, has_service = _owned(timer), _owned(service)
     if has_timer:
-        _systemctl("disable", "--now", timer.name)
+        args = ("disable", "--now") if disable_timer else ("stop",)
+        _systemctl(*args, timer.name)
     if has_service:
         _systemctl("stop", service.name)
     return has_timer or has_service
@@ -162,7 +163,7 @@ def configure(action, root, name, *, unit_files=None, files=None):
         return
     _directory(unit_root, mode=0o755)
     with _locked(unit_root):
-        installed = _halt(timer, service)
+        installed = _halt(timer, service, disable_timer=action != "install")
         if action == "install":
             for path, data in (files or {}).items():
                 _write(path, data, replace=_owned(path, private=True))

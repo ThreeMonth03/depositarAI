@@ -807,6 +807,49 @@ class HeartbeatInstallationTests(HeartbeatFixtures):
                 self.assert_office_collision(payload, foreign)
                 systemctl.assert_not_called()
 
+    def test_office_reinstall_preserves_operator_timer_link(self):
+        home = self.root / "home"
+        unit_dir = home / ".config/systemd/user"
+        timer = unit_dir / (units.VM_UNIT + ".timer")
+        link = unit_dir / "operator.target.wants" / timer.name
+        product = SimpleNamespace(
+            native_public_entry=SimpleNamespace(origin=OFFICE_ORIGIN),
+        )
+        payload = operator._office_payload(product, self.config, None)
+
+        def systemctl_effect(*args):
+            # systemd disable removes operator links to the disabled unit.
+            if args == ("disable", "--now", timer.name):
+                link.unlink(missing_ok=True)
+
+        with (
+            patch.object(Path, "home", return_value=home),
+            patch.object(
+                units, "_systemctl", side_effect=systemctl_effect
+            ) as systemctl,
+        ):
+            self.install_office(payload)
+            link.parent.mkdir()
+            link.symlink_to(timer)
+            systemctl.reset_mock()
+
+            self.install_office(payload)
+
+            self.assertTrue(link.is_symlink())
+            self.assertEqual(link.resolve(strict=True), timer)
+            self.assertEqual(
+                systemctl.call_args_list,
+                [
+                    call("stop", timer.name),
+                    call("stop", timer.with_suffix(".service").name),
+                    call("daemon-reload"),
+                    call("enable", "--now", timer.name),
+                ],
+            )
+            units._office_apply("remove")
+            systemctl.assert_any_call("disable", "--now", timer.name)
+            self.assertFalse(link.is_symlink())
+
     def install_office(self, payload):
         stdin = SimpleNamespace(buffer=io.BytesIO(payload))
         with patch.object(sys, "stdin", stdin):
