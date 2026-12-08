@@ -15,6 +15,15 @@ import time
 MAX_INPUT_BYTES = 4096
 
 
+def valid_input(input_bytes, max_input_bytes):
+    """Accept absent stdin or bytes within the caller's explicit cap."""
+    return input_bytes is None or (
+        type(input_bytes) is bytes
+        and type(max_input_bytes) is int
+        and len(input_bytes) <= max_input_bytes
+    )
+
+
 def _write_input(selector, key, input_bytes, offset):
     """Advance pending stdin bytes and close the pipe after its final write."""
     try:
@@ -93,22 +102,20 @@ def captured_pipes(
     timeout_error,
     output_error,
     input_bytes=None,
+    max_input_bytes=MAX_INPUT_BYTES,
 ):
     """Yield remaining wait time and raw stdout/stderr chunk lists.
 
     The process must have PIPE stdout/stderr and its own session. Error
     factories retain caller diagnostics; final wait errors remain caller
     policy. No bytes are decoded and the cap counts both output streams
-    together. Optional input is bounded and written concurrently, then its pipe
-    closes to deliver EOF.
+    together. Optional input is bounded by ``max_input_bytes`` and written
+    concurrently, then its pipe closes to deliver EOF.
     """
     selector = None
     chunks = {"stdout": [], "stderr": []}
     try:
-        if input_bytes is not None and (
-            type(input_bytes) is not bytes
-            or len(input_bytes) > MAX_INPUT_BYTES
-        ):
+        if not valid_input(input_bytes, max_input_bytes):
             raise ValueError("process_input_invalid")
         selector = selectors.DefaultSelector()
         deadline = time.monotonic() + timeout

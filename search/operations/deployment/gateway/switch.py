@@ -123,6 +123,7 @@ ERROR_CODES = (
     | activation.ERROR_CODES
     | release_peer.ERROR_CODES
     | {
+        cutover.COMPOSE_TOO_LARGE,
         "release_peer_gateway_changed",
         "gateway_probe_runtime_failed",
         "inference_gpu_ownership_blocked",
@@ -208,6 +209,7 @@ def check(at, *, preserve=()):
         raise
     except (
         CatalogError,
+        cutover.CutoverError,
         activation.GatewayActivationError,
         gateway.GatewayError,
         release_peer.PeerError,
@@ -1103,14 +1105,7 @@ class _Switch:
         reads that file. The file names only absolute paths, so the state
         root, which always exists, serves as its project directory here.
         """
-        docker.call(
-            [
-                *activation.compose_prefix(self.root, "-"),
-                "config",
-                "--quiet",
-            ],
-            input_bytes=private_io.canonical(native),
-        )
+        cutover._compose_check(docker, self.root, native)
 
     def _serve(self, docker, gateway_id, proof, identity, *, status):
         """Record the running gateway with its proof, then load the route.

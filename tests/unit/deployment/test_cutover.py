@@ -7,16 +7,26 @@ import io
 import json
 import os
 from pathlib import Path
+import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from search.operations import cli, lifecycle, model_integrity, model_volume
 from search.operations import state
-from search.operations.deployment import cutover, inference, teardown
+from search.operations.deployment import (
+    composition,
+    cutover,
+    inference,
+    teardown,
+)
 from search.operations.deployment.runtime_docker import InferenceError
-from search.operations.config import ModelDigests, model_volume_name
+from search.operations.config import (
+    ModelDigests,
+    NativePublicEntry,
+    model_volume_name,
+)
 from search.operations.shared import private_io
 from search.operations.state import (
     ActivationOutcomeError,
@@ -26,6 +36,7 @@ from search.operations.state import (
 from tests.unit.deployment.gpu import fixtures
 from tests.unit.deployment.release.test_host import routed_release
 from tests.unit.deployment.release.test_peer import write as write_record
+from tests.unit.deployment.test_composition import catalog
 from tests.unit.deployment.test_teardown import FakeDocker
 
 
@@ -105,7 +116,7 @@ class CutoverTests(unittest.TestCase):
         self.context = {"plan": {}, "compose": {}, "data": catalog_data}
         release = {
             "lease.json": {"catalog_project": CATALOG},
-            "compose.json": {"x-depositar-plan": {}},
+            "compose.json": {"name": RELEASE, "x-depositar-plan": {}},
             "complete.json": {},
         }
         self.plans = {
@@ -114,6 +125,7 @@ class CutoverTests(unittest.TestCase):
         }
         self.catalog_verify = cutover.cutover_catalog.verify
         self.target = cutover._target
+        self.networks = cutover._networks
         self.retiring_bridges = cutover._retiring_bridges
         self.recorded_releases = cutover._recorded_releases
         self.teardown_gateway = teardown.stop_gateway
@@ -182,6 +194,125 @@ class CutoverTests(unittest.TestCase):
         return fixtures.bind(
             fixtures.container(), "/var/run/docker.sock", "/socket"
         )
+
+    def _enable_compose_preflight(self):
+        self.enterContext(patch.object(cutover, "_networks", self.networks))
+        self.enterContext(patch.object(cutover.network_pool, "preflight"))
+        self.enterContext(
+            patch.object(cutover.controller, "_require_no_runtime")
+        )
+
+    def _render_compose_plans(self):
+        public = Path(
+            "/srv/example/deployments/production/search/website"
+            "/private/configuration/public-entry"
+        )
+        generation = public / "generations" / ("a" * 64)
+        profile = NativePublicEntry(
+            public / "config.json",
+            "192.168.50.0/29",
+            "https://public.example.test",
+            public / "keys/edge",
+            generation / "native-gateway-tls",
+            "192.168.60.0/29",
+        )
+        self.config = replace(
+            self.config,
+            native_public_entry=profile,
+            trace_directory=self.root / "traces",
+            trace_protected_inputs=(
+                profile.config_file,
+                profile.edge_secret_file,
+                profile.tls_directory,
+                generation / "origin-tls",
+                generation / "office-client-ca.pem",
+                generation / "origin-client-ca.pem",
+                generation / "upstream-root-ca.pem",
+                generation / "identity-key",
+                generation / "quota-key",
+                generation / "antibot-state",
+            ),
+        )
+        plan = catalog(self.config, revision=PREVIOUS)
+        with patch.object(
+            composition.tls, "certificate_serial", return_value="A1"
+        ):
+            self.plans.update(
+                composition.render_composition(
+                    self.config,
+                    plan,
+                    composition.QueryBindingPaths.for_catalog(
+                        self.config, plan
+                    ),
+                    REVISION,
+                    uid=1000,
+                    gid=1000,
+                    inference_source_sha256="6" * 64,
+                )
+            )
+
+    def test_preflight_accepts_rendered_product_compose_plans(self):
+        self._render_compose_plans()
+        self._enable_compose_preflight()
+        payloads = [
+            private_io.canonical(self.plans[role])
+            for role in ("release", "gateway", "inference")
+        ]
+        self.assertGreater(len(payloads[0]), 8 * 1024)
+        self.assertGreater(len(payloads[2]), 4 * 1024)
+        observed = []
+
+        def runner(argv, **options):
+            self.assertEqual(["--file", "-", "config", "--quiet"], argv[-4:])
+            result = cutover.image_build._run(
+                [
+                    sys.executable,
+                    "-I",
+                    "-S",
+                    "-B",
+                    "-c",
+                    "import hashlib, sys; "
+                    "print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest())",
+                ],
+                **options,
+            )
+            observed.append(result.stdout.strip().decode())
+            return result
+
+        report = self.preflight(docker_runner=runner)
+        self.assertEqual("passed", report["status"])
+        self.assertEqual(
+            [hashlib.sha256(payload).hexdigest() for payload in payloads],
+            observed,
+        )
+
+    def test_oversized_compose_plan_blocks_preflight_before_running_compose(
+        self,
+    ):
+        self._render_compose_plans()
+        self._enable_compose_preflight()
+        plan = self.plans["release"]
+        plan["x-fixture"] = ""
+        plan["x-fixture"] = "x" * (
+            256 * 1024 + 1 - len(private_io.canonical(plan))
+        )
+        runner = Mock()
+        code = "update_preflight_compose_too_large"
+        with self.assertRaisesRegex(
+            cutover.CutoverError, f"^{code}$"
+        ) as raised:
+            self.preflight(docker_runner=runner)
+        failure = cli._failure_report(raised.exception, "preflight-update")
+        self.assertEqual(code, failure["error_code"])
+        runner.assert_not_called()
+        receipt = self.read(cutover.UPDATE_RECEIPT)
+        self.assertEqual("blocked", receipt["status"])
+        self.assertEqual(code, receipt["reason"])
+        self.assertEqual(
+            {"status": "blocked", "code": code}, receipt["checks"]["networks"]
+        )
+        self.stop_gateway.assert_not_called()
+        self.assertEqual(self.pointer, self.read("active.json"))
 
     def test_running_conflict_blocks_update_before_stopping_the_gateway(self):
         with self.assertRaisesRegex(

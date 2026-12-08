@@ -465,6 +465,7 @@ class GatewaySwitchTests(unittest.TestCase):
             self.assertEqual(
                 ["--file", "-", "config", "--quiet"], arguments[-4:]
             )
+            self.assertEqual(256 * 1024, kwargs["max_input_bytes"])
             self.compose_input = kwargs["input_bytes"]
             phase = "config"
         else:
@@ -919,6 +920,25 @@ class GatewaySwitchTests(unittest.TestCase):
         self.assertEqual("inference_command_failed", report["error_code"])
         self.assertEqual("preflight", report["failed_step"])
         self.assertEqual("compose_config", report["failed_check"])
+        self.assertNotIn(bindings.JOURNAL, self.names())
+
+    def test_oversized_gateway_plan_reports_compose_check_before_outage(self):
+        with (
+            mock.patch.object(switch.cutover, "MAX_COMPOSE_INPUT_BYTES", 1),
+            self.assertRaises(switch.SwitchError) as raised,
+        ):
+            self.switch()
+        code = "update_preflight_compose_too_large"
+        report = cli._failure_report(raised.exception, "switch-gateway")
+        self.assertEqual(code, report["error_code"])
+        self.assertEqual("preflight", report["failed_step"])
+        self.assertEqual("compose_config", report["failed_check"])
+        with locked_state(self.config) as store:
+            receipt = store.read(switch.cutover.SWITCH_RECEIPT)
+            self.assertEqual(self.pointer, store.read("active.json"))
+        self.assertEqual(code, receipt["reason"])
+        self.assertNotIn("config", self.events)
+        self.assertNotIn("stop", self.events)
         self.assertNotIn(bindings.JOURNAL, self.names())
 
     def test_low_disk_blocks_switch_before_writing_the_journal(self):

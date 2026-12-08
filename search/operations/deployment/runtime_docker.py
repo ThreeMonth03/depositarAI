@@ -12,6 +12,10 @@ import subprocess
 import time
 
 from search.operations.deployment.images import build as image_build
+from search.operations.shared.bounded_process import (
+    MAX_INPUT_BYTES,
+    valid_input,
+)
 
 
 MAX_COMMANDS = 64
@@ -26,6 +30,17 @@ _NETWORK_INVENTORY_FORMAT = '{"Name":{{json .Name}}}'
 
 class InferenceError(ValueError):
     """Fixed operator errors without command output, Env, secrets or bytes."""
+
+
+def _stdin_options(input_bytes, max_input_bytes):
+    if not valid_input(input_bytes, max_input_bytes):
+        raise InferenceError("inference_input_invalid")
+    if input_bytes is None:
+        return {}
+    options = {"input_bytes": input_bytes}
+    if max_input_bytes != MAX_INPUT_BYTES:
+        options["max_input_bytes"] = max_input_bytes
+    return options
 
 
 class Docker:
@@ -66,12 +81,15 @@ class Docker:
         )
         self.calls, self.total_bytes = 0, 0
 
-    def call(self, arguments, *, timeout=30, input_bytes=None):
-        if input_bytes is not None and (
-            type(input_bytes) is not bytes
-            or len(input_bytes) > image_build.MAX_INPUT_BYTES
-        ):
-            raise InferenceError("inference_input_invalid")
+    def call(
+        self,
+        arguments,
+        *,
+        timeout=30,
+        input_bytes=None,
+        max_input_bytes=MAX_INPUT_BYTES,
+    ):
+        stdin = _stdin_options(input_bytes, max_input_bytes)
         if self.verify_client is not None:
             self.verify_client()
         self.calls += 1
@@ -83,9 +101,7 @@ class Docker:
                 self.prefix + arguments,
                 timeout=min(timeout, remaining),
                 environment=dict(self.environment),
-                **(
-                    {} if input_bytes is None else {"input_bytes": input_bytes}
-                ),
+                **stdin,
             )
             if self.verify_client is not None:
                 self.verify_client()
