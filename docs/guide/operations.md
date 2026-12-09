@@ -56,6 +56,8 @@ product_config=/absolute/path/product.json
 ```
 
 備妥模型後，`doctor` 核對主機、儲存與模型條件，`--deep` 另外讀取大型模型的 SHA256。
+Docker 儲存探針和 `model_volume` 驗證會建立、啟動並清除短暫的容器。
+若主機限制建立或啟動容器，執行前先取得運行這些探針的權限。
 回報 `blocked` 時，先修正列出的條件；它不會代為下載模型或調整主機設定。
 `state_root` 可使用 NFS 等網路檔案系統。`doctor` 在 `state_storage` 檢查回報
 `state_storage_network_filesystem` 警告，其他檢查通過時整體仍為 `ok`。
