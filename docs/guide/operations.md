@@ -610,6 +610,12 @@ catalog 和設定中的 `session_project` 所需的 Docker 資源。
   容器並保留索引與模型資料，或依[模型 volume 準備](#local-model-volume)核對相容素材。
   其他需要主機 namespace、裝置或特權的容器也須納入同一清冊。
 
+若同主機演練選擇已發布的共用模型 volume，從演練自己的模型樹核對完整摘要，
+再核對 volume 身分與內容封存。產品讀取既有 volume 的准入會短暫啟動唯讀 helper。
+需準備新 catalog 時，以新 state、已驗證的快照及不用到既有索引 volume 的
+catalog revision 建立 slot。新 state 本身不會變更同一 bundle 與 revision 算出的
+Docker 名稱。新主機可獨立建置模型素材，選用自己的路徑式設定或模型 volume。
+
 先處理不相容的資源，再在窗口中啟動。若需要保留這些工作負載，安排可獨立維護的
 主機，使用相容的 Docker runtime，並確認 NVIDIA inventory 與設定中的四張 GPU 相符。
 遇到 `inference_gpu_ownership_blocked`
