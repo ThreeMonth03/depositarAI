@@ -4,6 +4,30 @@ import { flushSync } from "react-dom";
 import type { Access } from "./api";
 import searchSymbol from "./assets/search-symbol.svg?no-inline";
 
+export function BrandMark({
+  size = "small",
+  nameId,
+  onClick,
+}: {
+  size?: "large" | "small";
+  nameId?: string;
+  onClick?: (event: MouseEvent<HTMLAnchorElement>) => void;
+}) {
+  return (
+    <a
+      className={`brand-mark ${size === "large" ? "brand-mark-large" : "wordmark"}`}
+      href="/"
+      aria-label="depositar AI 首頁"
+      onClick={onClick}
+    >
+      <img src={searchSymbol} alt="" width="64" height="64" />
+      <span id={nameId}>
+        depositar <span className="brand-accent">AI</span>
+      </span>
+    </a>
+  );
+}
+
 const helpPath = "/help";
 const mobileHelpQuery = "(max-width: 42rem)";
 const chapters = [
@@ -261,15 +285,7 @@ export function SearchHelp({
   return (
     <div className="app-shell">
       <header className="help-header">
-        <a
-          className="wordmark"
-          href="/"
-          onClick={returnToSearch}
-          aria-label="depositar AI 首頁"
-        >
-          <img src={searchSymbol} alt="" width="32" height="32" />
-          <span>depositar AI</span>
-        </a>
+        <BrandMark onClick={returnToSearch} />
         <a className="help-link" href="/" onClick={returnToSearch}>
           <span aria-hidden="true">←</span> 返回搜尋
         </a>

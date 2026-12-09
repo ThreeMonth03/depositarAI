@@ -38,6 +38,8 @@ const explore = (page: Page) =>
     name: "探索 depositar（另開新視窗）",
     exact: true,
   });
+const brandLink = (scope: Page | Locator) =>
+  scope.getByRole("link", { name: "depositar AI 首頁", exact: true });
 
 async function syntheticResults(route: Route, query: string) {
   const response = await route.fetch();
@@ -145,6 +147,35 @@ async function capture(page: Page, prefix: string, state: string) {
     fullPage: true,
     animations: "disabled",
   });
+}
+
+async function captureBrandHeader(page: Page, prefix: string, state: string) {
+  await page.getByRole("banner").screenshot({
+    path: `${output}/${prefix}-${state}-header.png`,
+    animations: "disabled",
+  });
+}
+
+async function verifyBrand(brand: Locator) {
+  const ai = brand.getByText("AI", { exact: true });
+  await expect(ai).toBeVisible();
+  const { color, accent, tracking, weight } = await ai.evaluate((element) => {
+    const swatch = document.createElement("span");
+    swatch.style.color = "var(--accent)";
+    element.append(swatch);
+    const style = getComputedStyle(element);
+    const appearance = {
+      color: style.color,
+      accent: getComputedStyle(swatch).color,
+      tracking: parseFloat(style.letterSpacing) / parseFloat(style.fontSize),
+      weight: style.fontWeight,
+    };
+    swatch.remove();
+    return appearance;
+  });
+  expect(color).toBe(accent);
+  expect(tracking).toBeCloseTo(-0.065, 3);
+  expect(weight).toBe("700");
 }
 
 async function verifyLayout(page: Page, width: number) {
@@ -272,6 +303,7 @@ async function verifyGlowContrast(page: Page) {
 
 async function verifyHomeBrand(page: Page, height: number) {
   const heading = page.getByRole("heading", { name: "depositar AI" });
+  await verifyBrand(brandLink(heading));
   const subtitle = page.getByText("用一句話搜尋 depositar 的研究資料");
   await expect(subtitle).toBeVisible();
   await expect(page.locator("header img")).toHaveCount(0);
@@ -313,9 +345,8 @@ async function verifyHomeBrand(page: Page, height: number) {
 }
 
 async function verifyResultBrand(page: Page, logoPath: string) {
-  const brand = page
-    .locator("header")
-    .getByRole("link", { name: "depositar AI 首頁" });
+  const brand = brandLink(page.getByRole("banner"));
+  await verifyBrand(brand);
   await expect(brand.getByText("depositar AI")).toBeVisible();
   const logo = brand.locator("img");
   await expect(logo).toBeVisible();
@@ -325,64 +356,65 @@ async function verifyResultBrand(page: Page, logoPath: string) {
     .getByRole("link");
   await expect(titleLink).toHaveCSS("text-decoration-line", "none");
   await expect(titleLink).toHaveCSS("font-weight", "700");
-  const accent = await explore(page).evaluate(
-    (element) => getComputedStyle(element).color,
-  );
+  const accent = await overview(page)
+    .getByRole("heading")
+    .evaluate((element) => getComputedStyle(element).color);
   await expect(titleLink).toHaveCSS("color", accent);
   await titleLink.hover();
   await expect(titleLink).toHaveCSS("text-decoration-line", "underline");
   await page.mouse.move(0, 0);
 }
 
-async function verifyHeader(page: Page, width: number) {
+async function verifyHeader(page: Page, hasConversation = false) {
   const link = explore(page);
-  const help = page
-    .getByRole("banner")
-    .getByRole("link", { name: "說明", exact: true });
-  const reset = page.getByRole("button", { name: "＋ 新搜尋", exact: true });
+  const banner = page.getByRole("banner");
+  const help = banner.getByRole("link", { name: "說明", exact: true });
+  const reset = banner.getByRole("button", { name: "＋ 新搜尋", exact: true });
   await expect(page.getByRole("contentinfo")).toHaveCount(0);
   await expect(link).toHaveAttribute("target", "_blank");
   await expect(link).toHaveAttribute("rel", "noopener noreferrer");
-  const linkRadius = await link.evaluate(
-    (element) => getComputedStyle(element).borderRadius,
-  );
-  const exploreBorder = await link.evaluate(
-    (element) => getComputedStyle(element).borderTopColor,
-  );
-  const exploreBackground = await link.evaluate(
-    (element) => getComputedStyle(element).backgroundColor,
-  );
-  await expect(help).toHaveCSS("border-radius", linkRadius);
-  await expect(help).toHaveCSS("border-top-width", "1px");
-  await expect(help).toHaveCSS("border-top-style", "solid");
-  await expect(help).not.toHaveCSS("border-top-color", "rgba(0, 0, 0, 0)");
-  await expect(help).not.toHaveCSS("border-top-color", exploreBorder);
-  await expect(help).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-  await expect(help).toHaveCSS("font-weight", "400");
-  await expect(link).toHaveCSS("font-weight", "650");
-  await expect(reset).toHaveCSS("font-weight", "650");
-  await expect(reset).not.toHaveCSS("background-color", exploreBackground);
-  const [a, b, c] = await Promise.all(
-    [link, help, reset].map(async (control) => {
+  for (const property of [
+    "height",
+    "border",
+    "border-radius",
+    "color",
+    "font-weight",
+    "font-size",
+  ]) {
+    const value = await link.evaluate(
+      (element, property) =>
+        getComputedStyle(element).getPropertyValue(property),
+      property,
+    );
+    await expect(help).toHaveCSS(property, value);
+  }
+  const ink = await page
+    .locator("body")
+    .evaluate((element) => getComputedStyle(element).color);
+  await expect(link).toHaveCSS("color", ink);
+  await expect(link).toHaveCSS("font-weight", "500");
+  await expect(link).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(reset).toHaveCount(hasConversation ? 1 : 0);
+  const controls = hasConversation ? [link, help, reset] : [link, help];
+  const boxes = await Promise.all(
+    controls.map(async (control) => {
       await expect(control).toBeInViewport({ ratio: 1 });
       return (await control.boundingBox())!;
     }),
   );
-  expect(a.x + a.width).toBeLessThan(b.x);
-  expect(b.x + b.width).toBeLessThan(c.x);
-  expect(c.x + c.width).toBeLessThanOrEqual(width);
-  expect(a.y + a.height / 2).toBeCloseTo(b.y + b.height / 2, 0);
-  expect(b.y + b.height / 2).toBeCloseTo(c.y + c.height / 2, 0);
-  const wordmark = page.getByRole("banner").locator(".wordmark");
-  if (await wordmark.count()) {
-    const box = (await wordmark.boundingBox())!;
-    expect(a.x - box.x - box.width).toBeGreaterThanOrEqual(4);
+  for (const [index, box] of boxes.entries()) {
+    expect(box.y).toBeCloseTo(boxes[0].y, 0);
+    if (index > 0)
+      expect(boxes[index - 1].x + boxes[index - 1].width).toBeLessThan(box.x);
   }
-  const normal = await link.evaluate(
-    (element) => getComputedStyle(element).backgroundColor,
-  );
+  if (hasConversation) {
+    await expect(reset).toHaveCSS("font-weight", "650");
+    await expect(reset).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    const brand = (await banner.locator(".wordmark").boundingBox())!;
+    expect(boxes[0].x - brand.x - brand.width).toBeGreaterThanOrEqual(4);
+  }
   await link.hover();
-  await expect(link).not.toHaveCSS("background-color", normal);
+  await expect(link).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   await verifyColorContrast(page);
   await page.mouse.move(0, 0);
   await help.press("Shift+Tab");
@@ -390,6 +422,40 @@ async function verifyHeader(page: Page, width: number) {
   await expect(link).toHaveCSS("outline-style", "solid");
   await expect(link).toHaveCSS("outline-width", "2px");
   await link.blur();
+}
+
+async function captureHeaderPanel(page: Page, prefix: string, width?: number) {
+  await page.route("**/api/access", (route) =>
+    route.fulfill({
+      json: {
+        ...privateAccess,
+        trace_policy: {
+          available: true,
+          notice_version: "search-trace-v3",
+          retention_days: 3,
+        },
+      },
+    }),
+  );
+  await page.goto("/");
+  const toggle = page.locator(".trace-choice > summary");
+  const panel = page.locator(".header-panel");
+  await toggle.press("Enter");
+  await expect(panel.getByRole("checkbox")).toBeVisible();
+  if (width !== undefined) {
+    const ink = await page
+      .locator("body")
+      .evaluate((element) => getComputedStyle(element).color);
+    await expect(toggle).toHaveCSS("color", ink);
+    await expect(toggle).toHaveCSS("border-top-color", "rgba(0, 0, 0, 0)");
+    const link = (await explore(page).boundingBox())!;
+    await expect(toggle).toHaveCSS("height", `${link.height}px`);
+    expect((await toggle.boundingBox())!.y).toBe(link.y);
+    await expect(panel.locator("p").first()).toHaveCSS("color", ink);
+    await verifyLayout(page, width);
+  }
+  await toggle.blur();
+  await capture(page, prefix, "header-panel");
 }
 
 test("a search after clarification and its retry request ten results", async ({
@@ -512,7 +578,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
       await expect(page.locator(".trace-choice")).toHaveCount(0);
       await expect(page.getByText(/網站不會永久記住你的對話/)).toBeHidden();
       const logoPath = await verifyHomeBrand(page, viewport.height);
-      await verifyHeader(page, viewport.width);
+      await verifyHeader(page);
       const prefix = `after-${device}-${scheme}`;
       await verifyLayout(page, viewport.width);
       await verifyGlowContrast(page);
@@ -546,7 +612,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
       await expect(page.getByRole("heading", { name: title })).toBeVisible();
       await expect(page.getByLabel("結果數")).toHaveCount(0);
       await verifyResultBrand(page, logoPath!);
-      await verifyHeader(page, viewport.width);
+      await verifyHeader(page, true);
       const results = page.locator(".results").last();
       await expect(
         results.getByRole("group", { name: "本輪搜尋條件" }),
@@ -594,6 +660,22 @@ for (const [device, viewport] of Object.entries(viewports)) {
       await download.blur();
       await verifyLayout(page, viewport.width);
       await capture(page, prefix, "results");
+      await captureBrandHeader(page, prefix, "results");
+
+      await help.click();
+      const helpHeader = page.getByRole("banner");
+      const helpBrand = brandLink(helpHeader);
+      await verifyBrand(helpBrand);
+      await expect(helpBrand.locator("img")).toHaveAttribute("src", logoPath!);
+      const back = helpHeader.getByRole("link", { name: "返回搜尋" });
+      await expect(back).toBeInViewport({ ratio: 1 });
+      const brandBox = (await helpBrand.boundingBox())!;
+      expect(brandBox.x + brandBox.width).toBeLessThan(
+        (await back.boundingBox())!.x,
+      );
+      await captureBrandHeader(page, prefix, "help");
+      await helpBrand.click();
+      await expect(page.getByRole("heading", { name: title })).toBeVisible();
 
       await search(page, "只要附近的資料");
       const clarification = page.locator(".clarification");
@@ -601,7 +683,9 @@ for (const [device, viewport] of Object.entries(viewports)) {
       await verifyLayout(page, viewport.width);
       await capture(page, prefix, "clarification");
 
-      await page.getByRole("button", { name: "新搜尋" }).click();
+      const reset = page.getByRole("button", { name: "新搜尋" });
+      await reset.click();
+      await expect(reset).toHaveCount(0);
       await expect(page.getByLabel("結果數")).toHaveCount(0);
       const nextRequest = page.waitForRequest(
         (item) => item.url().endsWith("/api/turn") && item.method() === "POST",
@@ -616,6 +700,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
       ).toBeEnabled();
       await verifyLayout(page, viewport.width);
       await capture(page, prefix, "error");
+      await captureHeaderPanel(page, prefix, viewport.width);
     });
 
     test(`show more at the bottom of results: ${device} ${scheme}`, async ({
@@ -737,38 +822,32 @@ for (const [device, viewport] of Object.entries(viewports)) {
       if (scheme === "light")
         await capture(page, `after-${device}-light`, "result-details");
     });
-  }
-
-  if (baseline) {
-    test(`search UI before comparison: ${device} light`, async ({
-      page,
-      baseURL,
-    }) => {
-      await page.setViewportSize(viewport);
-      await page.emulateMedia({
-        colorScheme: "light",
-        reducedMotion: "reduce",
+    if (baseline) {
+      test(`search UI before comparison: ${device} ${scheme}`, async ({
+        page,
+        baseURL,
+      }) => {
+        await page.setViewportSize(viewport);
+        await page.emulateMedia({
+          colorScheme: scheme,
+          reducedMotion: "reduce",
+        });
+        await serveBaseline(page, baseURL!, baseline);
+        await previewFixture(page);
+        await page.goto("/");
+        await expect(textbox(page)).toBeEnabled();
+        const prefix = `before-${device}-${scheme}`;
+        await capture(page, prefix, "home");
+        await search(page, "颱風路徑");
+        await expect(overview(page).getByRole("link")).toHaveText(["1", "2"]);
+        await expect(page.getByRole("heading", { name: title })).toBeVisible();
+        await capture(page, prefix, "results");
+        await captureBrandHeader(page, prefix, "results");
+        await page.getByRole("link", { name: "說明", exact: true }).click();
+        await captureBrandHeader(page, prefix, "help");
+        await captureHeaderPanel(page, prefix);
       });
-      await serveBaseline(page, baseURL!, baseline);
-      await previewFixture(page);
-      await page.route("**/api/access", (route) => route.continue());
-      await page.goto("/");
-      await expect(textbox(page)).toBeEnabled();
-      const rechecked = page.waitForResponse("**/api/access");
-      await page.evaluate(() => {
-        window.dispatchEvent(
-          new PageTransitionEvent("pageshow", { persisted: true }),
-        );
-      });
-      await rechecked;
-      await expect(textbox(page)).toBeEnabled();
-      const prefix = `before-${device}-light`;
-      await capture(page, prefix, "home");
-      await search(page, "颱風路徑");
-      await expect(overview(page).getByRole("link")).toHaveText(["1", "2"]);
-      await expect(page.getByRole("heading", { name: title })).toBeVisible();
-      await capture(page, prefix, "results");
-    });
+    }
   }
 }
 

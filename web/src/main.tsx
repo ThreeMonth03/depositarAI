@@ -13,9 +13,8 @@ import type { SearchMessage } from "./search/session";
 import { Results, TurnNotice } from "./search-results";
 import { RetryCountdown, SearchProgress } from "./search-progress";
 import { SearchAccess, SiteNoticeBanner } from "./search-access";
-import { SearchHelp, useHelpNavigation } from "./search-help";
+import { BrandMark, SearchHelp, useHelpNavigation } from "./search-help";
 import { TraceChoice } from "./trace-choice";
-import searchSymbol from "./assets/search-symbol.svg?no-inline";
 import "./styles.css";
 
 const convertMessage = (message: SearchMessage): ThreadMessageLike => ({
@@ -142,6 +141,15 @@ function SearchApp() {
     verification?.phase === "leaving" ||
     access !== "ready";
   const hasConversation = messages.length > 0;
+  const resetButton = (
+    <button
+      className="reset"
+      onClick={reset}
+      disabled={isRunning || isTraceBusy || isResetting}
+    >
+      ＋ 新搜尋
+    </button>
+  );
   // Announce the clarification and its condition status together.
   const latest = messages[messages.length - 1];
   const conditionTurn = newestFirst.find(
@@ -184,12 +192,7 @@ function SearchApp() {
           />
         )}
         <header className="site-header">
-          {hasConversation && (
-            <a className="wordmark" href="/" aria-label="depositar AI 首頁">
-              <img src={searchSymbol} alt="" width="32" height="32" />
-              <span>depositar AI</span>
-            </a>
-          )}
+          {hasConversation && <BrandMark />}
           <div className="header-actions">
             {access === "ready" && (
               <TraceChoice
@@ -224,13 +227,7 @@ function SearchApp() {
             >
               說明
             </a>
-            <button
-              className="reset"
-              onClick={reset}
-              disabled={isRunning || isTraceBusy || isResetting}
-            >
-              ＋ 新搜尋
-            </button>
+            {hasConversation && resetButton}
           </div>
         </header>
         <main>
@@ -241,12 +238,7 @@ function SearchApp() {
               ) : (
                 <div className="home-brand">
                   <h1 className="home-title" aria-labelledby="home-name">
-                    <a href="/" aria-label="depositar AI 首頁">
-                      <img src={searchSymbol} alt="" width="64" height="64" />
-                      <span id="home-name">
-                        depositar <span className="brand-accent">AI</span>
-                      </span>
-                    </a>
+                    <BrandMark size="large" nameId="home-name" />
                   </h1>
                   <p className="home-subtitle">
                     用一句話搜尋 depositar 的研究資料
@@ -367,11 +359,17 @@ function SearchApp() {
               </div>
               {isRunning && <SearchProgress waiting={waiting} />}
               {!showHelp && !showConditionAccess && accessNotice}
+              {!hasConversation &&
+                verification &&
+                (verification.query || hasSession) && (
+                  <div className="notice-actions">{resetButton}</div>
+                )}
               {notice && (
                 <div className={`state-notice ${notice.tone}`} role="alert">
                   <p>{notice.message}</p>
                   {retryAt !== null && <RetryCountdown until={retryAt} />}
                   <div className="notice-actions">
+                    {!hasConversation && mustReset && resetButton}
                     {canRetry && (
                       <button
                         onClick={() => {

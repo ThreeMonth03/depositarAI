@@ -206,7 +206,8 @@ for (const outcome of ["success", "unavailable", "identity_refused"] as const)
       await pendingTurn;
       await page.clock.runFor(5000);
       const expiryMessage = "本次搜尋已到期並清除，請開始新搜尋。";
-      await expect(page.getByRole("alert")).toHaveText(expiryMessage);
+      const expired = page.getByRole("alert");
+      await expect(expired.locator("p").first()).toHaveText(expiryMessage);
       await expect(page.locator(".transcript")).not.toContainText(
         /河川水質|只要 CSV/,
       );
@@ -216,8 +217,12 @@ for (const outcome of ["success", "unavailable", "identity_refused"] as const)
       ).toBeDisabled();
 
       release();
-      await expect(page.getByRole("button", { name: "新搜尋" })).toBeEnabled();
-      await expect(page.getByRole("alert")).toHaveText(expiryMessage);
+      const reset = expired.getByRole("button", { name: "新搜尋" });
+      await expect(reset).toBeEnabled();
+      await expect(
+        page.getByRole("banner").getByRole("button", { name: "新搜尋" }),
+      ).toHaveCount(0);
+      await expect(expired.locator("p").first()).toHaveText(expiryMessage);
       await expect(page.locator(".message")).toHaveCount(0);
       await expect(page.locator(".result-card")).toHaveCount(0);
       await helpLink.click();
@@ -237,7 +242,7 @@ for (const outcome of ["success", "unavailable", "identity_refused"] as const)
         "POST /api/turn",
       ]);
 
-      await page.getByRole("button", { name: "新搜尋" }).click();
+      await reset.click();
       await expect(page.getByRole("alert")).toHaveCount(0);
       await expect(
         page.getByRole("textbox", { name: "搜尋或追問" }),
