@@ -120,6 +120,10 @@ button:disabled {
   outline-offset: var(--space-1);
 }
 
+.pointer-navigation-focus:focus {
+  outline: none;
+}
+
 .app-shell {
   display: flex;
   flex-direction: column;
@@ -716,6 +720,12 @@ button:disabled {
   margin: 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.transcript-action {
+  margin: 0 0 var(--space-4);
+  color: var(--muted);
+  font-size: var(--text-sm);
 }
 
 .turn-notice {

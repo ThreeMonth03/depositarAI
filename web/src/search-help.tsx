@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import type { MouseEvent } from "react";
 import { flushSync } from "react-dom";
 import type { Access } from "./api";
@@ -58,6 +58,23 @@ export function useHelpNavigation() {
   const helpLink = useRef<HTMLAnchorElement>(null);
   const previousView = useRef(showHelp);
   const searchRestoration = useRef(history.scrollRestoration);
+  const pointerNavigation = useRef(false);
+
+  const focusDestination = useCallback((target: HTMLElement | null) => {
+    const fromPointer = pointerNavigation.current;
+    pointerNavigation.current = false;
+    if (!target) return;
+    // Hiding the old view can drop focus before the browser transfers it.
+    if (fromPointer) {
+      target.classList.add("pointer-navigation-focus");
+      target.addEventListener(
+        "blur",
+        () => target.classList.remove("pointer-navigation-focus"),
+        { once: true },
+      );
+    }
+    target.focus({ preventScroll: true });
+  }, []);
 
   useLayoutEffect(() => {
     const syncView = () => {
@@ -75,14 +92,15 @@ export function useHelpNavigation() {
     document.title = showHelp ? "說明 | depositar AI" : "depositar AI";
     if (showHelp) history.scrollRestoration = "manual";
     if (previousView.current && !showHelp) {
-      helpLink.current?.focus({ preventScroll: true });
+      focusDestination(helpLink.current);
       window.scrollTo(0, searchScroll.current);
     }
     previousView.current = showHelp;
-  }, [showHelp]);
+  }, [showHelp, focusDestination]);
 
   function openHelp(event: MouseEvent<HTMLAnchorElement>) {
     if (!followHere(event)) return;
+    pointerNavigation.current = event.detail > 0;
     searchScroll.current = window.scrollY;
     history.pushState({ fromSearch: true }, "", helpPath);
     setShowHelp(true);
@@ -90,6 +108,7 @@ export function useHelpNavigation() {
 
   function returnToSearch(event: MouseEvent<HTMLAnchorElement>) {
     if (!followHere(event)) return;
+    pointerNavigation.current = event.detail > 0;
     if (history.state?.fromSearch === true)
       history.go(-1 - (history.state.chapterSteps ?? 0));
     else {
@@ -99,7 +118,14 @@ export function useHelpNavigation() {
     }
   }
 
-  return { showHelp, helpPath, helpLink, openHelp, returnToSearch };
+  return {
+    showHelp,
+    helpPath,
+    helpLink,
+    openHelp,
+    returnToSearch,
+    focusDestination,
+  };
 }
 
 function currentChapter() {
@@ -127,10 +153,12 @@ export function SearchHelp({
   clock,
   access,
   returnToSearch,
+  focusDestination,
 }: {
   clock: string;
   access: Access | null;
   returnToSearch: (event: MouseEvent<HTMLAnchorElement>) => void;
+  focusDestination: (target: HTMLElement | null) => void;
 }) {
   const title = useRef<HTMLHeadingElement>(null);
   const sections = useRef<HTMLDivElement>(null);
@@ -155,7 +183,7 @@ export function SearchHelp({
       else
         document.getElementById(initialChapter)?.focus({ preventScroll: true });
     } else {
-      title.current?.focus({ preventScroll: true });
+      focusDestination(title.current);
       window.scrollTo(0, 0);
     }
 
@@ -205,7 +233,7 @@ export function SearchHelp({
       window.removeEventListener("popstate", syncChapter);
       mobile.removeEventListener("change", syncChapter);
     };
-  }, []);
+  }, [focusDestination]);
 
   const content = {
     usage: (

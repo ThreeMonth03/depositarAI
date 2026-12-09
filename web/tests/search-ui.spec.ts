@@ -703,6 +703,52 @@ for (const [device, viewport] of Object.entries(viewports)) {
       await captureHeaderPanel(page, prefix, viewport.width);
     });
 
+    test.describe(`help focus: ${device} ${scheme}`, () => {
+      test.use({
+        viewport,
+        colorScheme: scheme,
+        hasTouch: device === "mobile",
+      });
+
+      test("moves focus on pointer and keyboard navigation", async ({
+        page,
+      }) => {
+        await page.goto("/");
+        const help = page.getByRole("link", { name: "說明", exact: true });
+        const title = page.getByRole("heading", { name: "說明", level: 1 });
+        const back = page.getByRole("link", { name: "返回搜尋" });
+        const activate = (link: Locator) =>
+          device === "mobile" ? link.tap() : link.click();
+
+        // Exercise pointer activation on platforms that do not focus links
+        // before the application moves focus to the new page.
+        await textbox(page).focus();
+        await help.evaluate((link) =>
+          link.addEventListener(
+            "mousedown",
+            (event) => event.preventDefault(),
+            {
+              once: true,
+            },
+          ),
+        );
+        await activate(help);
+        await expect(title).toBeFocused();
+        await expect(title).toHaveCSS("outline-style", "none");
+        await capture(page, `${device}-${scheme}`, "help-pointer");
+        await activate(back);
+        await expect(help).toBeFocused();
+        await expect(help).toHaveCSS("outline-style", "none");
+
+        await help.press("Enter");
+        await expect(title).toBeFocused();
+        await expect(title).toHaveCSS("outline-style", "solid");
+        await back.press("Enter");
+        await expect(help).toBeFocused();
+        await expect(help).toHaveCSS("outline-style", "solid");
+      });
+    });
+
     test(`show more at the bottom of results: ${device} ${scheme}`, async ({
       page,
     }) => {
@@ -723,6 +769,22 @@ for (const [device, viewport] of Object.entries(viewports)) {
         path: `${output}/${device}-${scheme}-show-more.png`,
         animations: "disabled",
       });
+
+      await more.click();
+      await expect(page.locator(".result-count").last()).toHaveText("20");
+      await expect(
+        page.getByText("已顯示更多結果", { exact: true }),
+      ).toBeVisible();
+      await expect(page.locator(".message.user")).toHaveText([
+        "你的搜尋氣候觀測樣本",
+      ]);
+      const previous = page.locator(".previous-results");
+      await expect(previous.locator("summary")).toHaveText(
+        "查看這次的 10 筆結果",
+      );
+      await expect(previous).not.toHaveAttribute("open");
+      await verifyLayout(page, viewport.width);
+      await capture(page, `${device}-${scheme}`, "results-expanded");
     });
 
     test(`long description disclosure: ${device} ${scheme}`, async ({

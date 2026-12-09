@@ -116,6 +116,8 @@ test("show more submits one structured search and exports the expanded list", as
       });
       await expect(more).toBeDisabled();
       await expect(cards).toHaveCount(10);
+      await expect(page.getByText("已顯示更多結果")).toHaveCount(0);
+      await expect(page.locator(".message.user")).toHaveCount(1);
     } finally {
       release();
     }
@@ -151,6 +153,10 @@ test("show more submits one structured search and exports the expanded list", as
   const nextRequest = page.waitForRequest("**/api/turn");
   await followUp(page, "只要 CSV");
   expect((await nextRequest).postDataJSON().top_k).toBe(10);
+  await followUp(page, "顯示更多結果");
+  await expect(page.locator(".message.user").last()).toHaveText(
+    "你的搜尋顯示更多結果",
+  );
 });
 
 test("show more belongs only to a full latest default search", async ({

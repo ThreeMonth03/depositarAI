@@ -39,8 +39,14 @@ const examples = [
 ];
 
 function SearchApp() {
-  const { showHelp, helpPath, helpLink, openHelp, returnToSearch } =
-    useHelpNavigation();
+  const {
+    showHelp,
+    helpPath,
+    helpLink,
+    openHelp,
+    returnToSearch,
+    focusDestination,
+  } = useHelpNavigation();
   const [openResults, setOpenResults] = useState<Set<string>>(() => new Set());
   const {
     messages,
@@ -268,6 +274,9 @@ function SearchApp() {
                       <MessagePrimitive.Root
                         className={`message ${message.role}${needsInput ? " state-notice clarification" : ""}`}
                       >
+                        {source?.expandedResults && (
+                          <p className="transcript-action">已顯示更多結果</p>
+                        )}
                         {source?.text && (
                           <div className="message-label">
                             {message.role === "user"
@@ -434,6 +443,7 @@ function SearchApp() {
           clock={clock}
           access={accessInfo}
           returnToSearch={returnToSearch}
+          focusDestination={focusDestination}
         />
       )}
     </AssistantRuntimeProvider>
