@@ -38,6 +38,8 @@ const explore = (page: Page) =>
     name: "探索 depositar（另開新視窗）",
     exact: true,
   });
+const brandLink = (scope: Page | Locator) =>
+  scope.getByRole("link", { name: "depositar AI 首頁", exact: true });
 
 async function syntheticResults(route: Route, query: string) {
   const response = await route.fetch();
@@ -145,6 +147,35 @@ async function capture(page: Page, prefix: string, state: string) {
     fullPage: true,
     animations: "disabled",
   });
+}
+
+async function captureBrandHeader(page: Page, prefix: string, state: string) {
+  await page.getByRole("banner").screenshot({
+    path: `${output}/${prefix}-${state}-header.png`,
+    animations: "disabled",
+  });
+}
+
+async function verifyBrand(brand: Locator) {
+  const ai = brand.getByText("AI", { exact: true });
+  await expect(ai).toBeVisible();
+  const { color, accent, tracking, weight } = await ai.evaluate((element) => {
+    const swatch = document.createElement("span");
+    swatch.style.color = "var(--accent)";
+    element.append(swatch);
+    const style = getComputedStyle(element);
+    const appearance = {
+      color: style.color,
+      accent: getComputedStyle(swatch).color,
+      tracking: parseFloat(style.letterSpacing) / parseFloat(style.fontSize),
+      weight: style.fontWeight,
+    };
+    swatch.remove();
+    return appearance;
+  });
+  expect(color).toBe(accent);
+  expect(tracking).toBeCloseTo(-0.065, 3);
+  expect(weight).toBe("700");
 }
 
 async function verifyLayout(page: Page, width: number) {
@@ -272,6 +303,7 @@ async function verifyGlowContrast(page: Page) {
 
 async function verifyHomeBrand(page: Page, height: number) {
   const heading = page.getByRole("heading", { name: "depositar AI" });
+  await verifyBrand(brandLink(heading));
   const subtitle = page.getByText("用一句話搜尋 depositar 的研究資料");
   await expect(subtitle).toBeVisible();
   await expect(page.locator("header img")).toHaveCount(0);
@@ -313,9 +345,8 @@ async function verifyHomeBrand(page: Page, height: number) {
 }
 
 async function verifyResultBrand(page: Page, logoPath: string) {
-  const brand = page
-    .locator("header")
-    .getByRole("link", { name: "depositar AI 首頁" });
+  const brand = brandLink(page.getByRole("banner"));
+  await verifyBrand(brand);
   await expect(brand.getByText("depositar AI")).toBeVisible();
   const logo = brand.locator("img");
   await expect(logo).toBeVisible();
@@ -629,6 +660,22 @@ for (const [device, viewport] of Object.entries(viewports)) {
       await download.blur();
       await verifyLayout(page, viewport.width);
       await capture(page, prefix, "results");
+      await captureBrandHeader(page, prefix, "results");
+
+      await help.click();
+      const helpHeader = page.getByRole("banner");
+      const helpBrand = brandLink(helpHeader);
+      await verifyBrand(helpBrand);
+      await expect(helpBrand.locator("img")).toHaveAttribute("src", logoPath!);
+      const back = helpHeader.getByRole("link", { name: "返回搜尋" });
+      await expect(back).toBeInViewport({ ratio: 1 });
+      const brandBox = (await helpBrand.boundingBox())!;
+      expect(brandBox.x + brandBox.width).toBeLessThan(
+        (await back.boundingBox())!.x,
+      );
+      await captureBrandHeader(page, prefix, "help");
+      await helpBrand.click();
+      await expect(page.getByRole("heading", { name: title })).toBeVisible();
 
       await search(page, "只要附近的資料");
       const clarification = page.locator(".clarification");
@@ -795,6 +842,9 @@ for (const [device, viewport] of Object.entries(viewports)) {
         await expect(overview(page).getByRole("link")).toHaveText(["1", "2"]);
         await expect(page.getByRole("heading", { name: title })).toBeVisible();
         await capture(page, prefix, "results");
+        await captureBrandHeader(page, prefix, "results");
+        await page.getByRole("link", { name: "說明", exact: true }).click();
+        await captureBrandHeader(page, prefix, "help");
         await captureHeaderPanel(page, prefix);
       });
     }

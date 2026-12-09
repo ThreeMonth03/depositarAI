@@ -13,9 +13,8 @@ import type { SearchMessage } from "./search/session";
 import { Results, TurnNotice } from "./search-results";
 import { RetryCountdown, SearchProgress } from "./search-progress";
 import { SearchAccess, SiteNoticeBanner } from "./search-access";
-import { SearchHelp, useHelpNavigation } from "./search-help";
+import { BrandMark, SearchHelp, useHelpNavigation } from "./search-help";
 import { TraceChoice } from "./trace-choice";
-import searchSymbol from "./assets/search-symbol.svg?no-inline";
 import "./styles.css";
 
 const convertMessage = (message: SearchMessage): ThreadMessageLike => ({
@@ -193,12 +192,7 @@ function SearchApp() {
           />
         )}
         <header className="site-header">
-          {hasConversation && (
-            <a className="wordmark" href="/" aria-label="depositar AI 首頁">
-              <img src={searchSymbol} alt="" width="32" height="32" />
-              <span>depositar AI</span>
-            </a>
-          )}
+          {hasConversation && <BrandMark />}
           <div className="header-actions">
             {access === "ready" && (
               <TraceChoice
@@ -244,12 +238,7 @@ function SearchApp() {
               ) : (
                 <div className="home-brand">
                   <h1 className="home-title" aria-labelledby="home-name">
-                    <a href="/" aria-label="depositar AI 首頁">
-                      <img src={searchSymbol} alt="" width="64" height="64" />
-                      <span id="home-name">
-                        depositar <span className="brand-accent">AI</span>
-                      </span>
-                    </a>
+                    <BrandMark size="large" nameId="home-name" />
                   </h1>
                   <p className="home-subtitle">
                     用一句話搜尋 depositar 的研究資料
