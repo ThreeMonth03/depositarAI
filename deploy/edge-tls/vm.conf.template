@@ -3,6 +3,9 @@ load_module /usr/lib/nginx/modules/ngx_http_js_module.so;
 @STREAM@
 http {
     map $request_id $audit_id { default $request_id; }
+    # RealIP restores the stream peer from the private Unix PROXY header.
+    limit_req_zone $binary_remote_addr zone=vm_http_rate:1m rate=30r/s;
+    limit_conn_zone $binary_remote_addr zone=vm_http_peer:1m;
     js_import maintenance from /etc/nginx/vm-maintenance.js;
     js_set $vm_maintenance_state maintenance.state;
     js_set $vm_maintenance_retry_after maintenance.retryAfter;
@@ -25,6 +28,10 @@ http {
         listen unix:/tmp/edge-https.sock ssl proxy_protocol;
         set_real_ip_from unix:;
         real_ip_header proxy_protocol;
+        limit_req zone=vm_http_rate burst=90 nodelay;
+        limit_req_status 429;
+        limit_conn vm_http_peer 18;
+        limit_conn_status 429;
         server_name @HOST@;
         ssl_certificate /run/edge-tls/server.crt;
         ssl_certificate_key /run/edge-tls/server.key;

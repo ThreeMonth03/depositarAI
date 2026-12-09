@@ -782,6 +782,7 @@ class SSHReverseOfficeEdgeTests(NativePublicGatewayFixture):
             identity = self.command([*vm, "ps", "-q", "edge"]).stdout.strip()
             self.assertTrue(identity)
             self.assert_vm_ready()
+            self.assert_vm_rejects_unlisted_peer()
             relay.stalled.set()
             self.office.assert_vm_maintenance(self.public_port)
             relay.stalled.clear()
@@ -796,6 +797,18 @@ class SSHReverseOfficeEdgeTests(NativePublicGatewayFixture):
             self.assert_vm_ready()
             current = self.command([*vm, "ps", "-q", "edge"]).stdout.strip()
             self.assertEqual(current, identity)
+
+    def assert_vm_rejects_unlisted_peer(self):
+        with create_connection(
+            (edge_tls_config.LOOPBACK, self.public_port),
+            timeout=2,
+            source_address=("127.0.0.2", 0),
+        ) as peer:
+            try:
+                received = peer.recv(1)
+            except ConnectionResetError:
+                return
+            self.assertEqual(received, b"")
 
     def assert_upstream_maintenance(self, relay, *, status):
         with tls_upstream(self.office.certs / "origin", status=status) as (
@@ -936,16 +949,18 @@ class NativePublicGatewayTests(OfficeGatewayFixture):
     def test_incomplete_office_transfers_release_the_source_budget(self):
         # Connect on the fixture bridge so the Docker publish proxy does not
         # add buffering between the paused reader and the VM.
-        for kind in ("handshake", "headers", "body", "download"):
+        budgets = {"handshake": 24, "headers": 24, "body": 18, "download": 18}
+        for kind, limit in budgets.items():
             with self.subTest(kind=kind), ExitStack() as peers:
                 started = time.monotonic()
                 transfers = [
-                    self.open_office_transfer(peers, kind) for _ in range(12)
+                    self.open_office_transfer(peers, kind)
+                    for _ in range(limit)
                 ]
-                self.assert_office_source_at_capacity()
+                self.assert_office_source_at_capacity(kind)
                 self.public_probe("office-guest-access")
                 self.assert_private_turn()
-                self.assert_office_source_at_capacity()
+                self.assert_office_source_at_capacity(kind)
                 if kind == "headers":
                     # A later fragment must leave the original deadline intact.
                     time.sleep(max(0, started + 2.5 - time.monotonic()))
@@ -987,7 +1002,22 @@ class NativePublicGatewayTests(OfficeGatewayFixture):
         connection.send(prefix.encode())
         return connection.sock
 
-    def assert_office_source_at_capacity(self):
+    def assert_office_source_at_capacity(self, kind):
+        if kind in ("body", "download"):
+            with closing(self.office.vm_connection()) as connection:
+                authority = urlsplit(self.profile.public_origin).netloc
+                connection.request(
+                    "GET",
+                    "/healthz",
+                    headers={
+                        "Host": authority,
+                        "X-Forwarded-For": "client.test",
+                    },
+                )
+                with connection.getresponse() as response:
+                    self.assertEqual(response.status, 429)
+                    response.read()
+            return
         with (
             closing(self.office.vm_connection()) as connection,
             self.assertRaises((ConnectionResetError, ssl.SSLEOFError)),
@@ -996,7 +1026,7 @@ class NativePublicGatewayTests(OfficeGatewayFixture):
 
     def assert_office_budget_reusable(self):
         with ExitStack() as peers:
-            for _ in range(12):
+            for _ in range(24):
                 connection = peers.enter_context(
                     closing(self.office.vm_connection())
                 )

@@ -36,6 +36,7 @@ ORIGIN_SETTINGS = b"# origin settings "
 # entry wait up to 130 seconds for an upstream response.
 GATEWAY_CONNECTIONS = 32
 GATEWAY_READ_SECONDS = 130
+VM_TCP_PEER_LIMIT = 24
 
 
 class ConnectionBudgetError(ValueError):
@@ -47,6 +48,13 @@ class ConnectionBudgetError(ValueError):
 
 class NativeEndpointConflictError(ValueError):
     code = "edge_tls_native_endpoint_conflict"
+
+    def __init__(self):
+        super().__init__(self.code)
+
+
+class VMClientAllowlistError(ValueError):
+    code = "edge_tls_vm_client_allowlist_invalid"
 
     def __init__(self):
         super().__init__(self.code)
@@ -71,12 +79,13 @@ class ConnectionBudget:
             raise ConnectionBudgetError()
 
 
-def _stream(role, listen, budget):
+def _stream(role, listen, budget, client_access):
     budget.verify()
     source = (ASSETS / "stream.conf.template").read_text(encoding="utf-8")
     fields = {
         "ROLE": role,
         "LISTEN": listen,
+        "CLIENT_ACCESS": client_access,
         "TOTAL": str(budget.total),
         "IDLE": str(budget.idle),
         "PEER_ZONE": (
@@ -160,6 +169,23 @@ def origin_source(transport, address, network):
     return str(network[1]) if transport == SSH_REVERSE else address
 
 
+def _vm_client_access(cidrs):
+    if not isinstance(cidrs, (list, tuple)) or not cidrs:
+        raise VMClientAllowlistError()
+    rules = []
+    for cidr in cidrs:
+        if not isinstance(cidr, str):
+            raise VMClientAllowlistError()
+        try:
+            network = IPv4Network(cidr)
+        except ValueError:
+            raise VMClientAllowlistError() from None
+        if network.prefixlen == 0 or str(network) != cidr:
+            raise VMClientAllowlistError()
+        rules.append(f"\n        allow {network};")
+    return "".join(rules) + "\n        deny all;"
+
+
 def _render(
     template,
     authority_parts,
@@ -169,6 +195,7 @@ def _render(
     *,
     hsts=False,
     proxy_request_id="$audit_id",
+    client_access="",
     **variables,
 ):
     host, authority, port = authority_parts
@@ -187,7 +214,7 @@ def _render(
         "PUBLIC_PORT": str(port),
         "CLIENT_ADDRESS": client_address,
         "PROXY_REQUEST_ID": proxy_request_id,
-        "STREAM": _stream(template, listen, budget),
+        "STREAM": _stream(template, listen, budget, client_access),
         "UPSTREAM_READ": str(budget.upstream_read),
         "HSTS": "max-age=86400" if hsts else "",
         "ABUSE_SCRIPT": (
@@ -303,6 +330,7 @@ def render_vm(
     *,
     transport=DIRECT,
     vm_bind_address=None,
+    client_cidrs=(),
     hsts=False,
 ):
     origin_address = transport_address(transport, origin_address)
@@ -319,7 +347,8 @@ def render_vm(
         authority_parts,
         "$proxy_protocol_addr",
         listen,
-        ConnectionBudget(),
+        ConnectionBudget(peer=VM_TCP_PEER_LIMIT),
+        client_access=_vm_client_access(client_cidrs),
         hsts=hsts,
         VM_MAINTENANCE_PATH=f"{DIRECTORY}/{VM_MAINTENANCE_FILE}",
         VM_MAINTENANCE_HEADER=VM_MAINTENANCE_HEADER,

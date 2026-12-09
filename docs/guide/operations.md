@@ -1885,8 +1885,10 @@ curl --fail --silent --show-error http://127.0.0.1:18083/ | grep -F '<div id="ro
 ### 辦公室 HTTPS 邊緣入口
 
 辦公室瀏覽器 → VM HTTPS → 主機 Nginx（mTLS）→ Anubis／APISIX → native
-gateway → 現役網站與 API。直連模式核對 VM IPv4 /32 和用戶端憑證。VM 無法直連時，
-使用下方的 [SSH 反向轉送](#office-edge-ssh-reverse) 承載同一條 mTLS 連線。VM 使用
+gateway → 現役網站與 API。此部署預設使用 `direct`。VM 是公眾流量的唯一入口。
+產品主機不得直接對一般公眾提供服務。主機只允許核准的出站來源 IPv4 /32，
+並以釘選的 mTLS 用戶端 leaf 指紋辨識 VM。VM 無法直連時，使用
+[`ssh-reverse`](#office-edge-ssh-reverse) 承載同一條 mTLS 連線。VM 使用
 [Compose 設定](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/edge-tls/vm.compose.json)
 中固定 digest 的 Nginx。主機的代理有獨立封存，在同一代、已驗證相容的版本之間用
 `switch-gateway` 切換和回退時保持運行。
@@ -1896,9 +1898,13 @@ gateway → 現役網站與 API。直連模式核對 VM IPv4 /32 和用戶端憑
 #### 準備網路與憑證
 
 直連模式由維護者先核准辦公室可達的 VM IPv4、主機 IPv4 與連接埠，以及 VM 出站到主機時
-實際使用的單一來源 IPv4。若中間做 NAT，須使用主機實際看到、且由 VM 獨占的位址。
-在 Docker 轉送流量也適用的防火牆或上游 ACL，只允許該 /32 存取主機入口埠。
-VM 的公開埠僅開給核准的辦公室來源。正式網域、信任的憑證與網路規則由維護者安排。
+實際使用的單一來源 IPv4。若實驗室共用 NAT，可經維護者核准沿用主機實際看到的
+出口 /32。在 Docker 轉送流量也適用的防火牆或上游 ACL，只允許該 /32 存取主機入口埠。
+共用 /32 限縮網路來源。主機另驗證用戶端憑證鏈和釘選的 leaf 指紋，確認 VM 身分。
+實驗室的其他電腦即使使用相同出口，缺少用戶端憑證仍無法通過 mTLS 驗證，會在轉送至
+Anubis／APISIX 之前遭拒。Nginx 可在 TLS 層中斷連線，或先回 HTTP 400。
+VM 的入口埠只綁私有介面並對核准的辦公室來源開放。
+正式網域、信任的憑證與網路規則由維護者安排。
 
 驗收可用短期測試 CA。設 `office_dns` 為入口設定 `public_origin` 的主機名稱，
 `origin_dns` 為另一個 DNS 名稱，`edge_certs` 為 Git 外尚未存在的私有目錄。
@@ -1941,8 +1947,7 @@ bash scripts/generate-edge-tls-test-certs.sh "$edge_certs" "$office_dns" "$origi
    在原入口 state root 下以新設定重新 prepare，恢復 Redis／Anubis 資料後用
    `--reuse-stopped-state` 啟動。若 HTTPS authority、入口金鑰與 native TLS 皆沿用，
    gateway 可保持運行。保留舊 checkout 和入口封存供[停機回退](#rollback-office-edge-tls)。
-   authority 變更時，依[首次啟用順序](#first-native-public-entry)
-   重建相符的 gateway 與 release 公開契約。
+   更換 HTTPS authority 時，依下方的[測試入口變更](#change-office-edge-authority)。
 4. `product_state_root` 取自現役產品設定的 `state_root`，供 GPU 擁有權快照定位
    主機代理的封存。`entry_config` 指向入口設定，`origin_materials` 指向私有
    `origin/` 目錄。以管理者核對過的 VM leaf 憑證計算 DER 的 SHA-256 指紋，
@@ -1978,6 +1983,14 @@ bash scripts/generate-edge-tls-test-certs.sh "$edge_certs" "$office_dns" "$origi
 `EDGE_TLS_VM_BIND` 指定核准的 VM IPv4，`EDGE_TLS_PUBLIC_PORT` 必須與
 `public_origin` 一致。
 
+以 0600 私有設定檔保存允許的用戶端 IPv4 CIDR，每行一個。將路徑設為
+`office_client_cidrs_file`。範圍由維護者核准，
+包含辦公室使用的 RFC1918 私有網段，以及包含實驗室出站位址的機構網段。
+每段都要傳給一個 `--allow-client-cidr`。清單至少一段，必須是寫到網段邊界的
+IPv4 CIDR，不接受涵蓋全部位址的網段。兩種傳輸均在 VM stream 層依 TCP peer
+比對，未列出的來源在 TLS 前斷線。上游若把外部連線的來源改寫成允許位址，
+VM 會看到改寫後的位址。網管仍須確認沒有將此入口埠轉送給網際網路。
+
 TLS 入口會統一套用安全標頭。防爬頁可從同源載入資產，並使用 Blob worker 和內嵌字型。
 `/robots.txt` 允許索引首頁，並排除 API、驗證與診斷路徑。版本化網站資產可快取
 一年，其他回應維持 `no-store`。
@@ -1988,13 +2001,18 @@ TLS 入口會統一套用安全標頭。防爬頁可從同源載入資產，並�
 已開啟的搜尋頁換算為瀏覽器當地時間。沒有估計值或估計時間已過時，頁面顯示稍後恢復，
 `Retry-After` 提示等待 60 秒。已開啟的搜尋頁會保留失敗的搜尋文字，供使用者手動重送。
 
-```sh
+```bash
 umask 077
 export EDGE_TLS_UID="$(id -u)" EDGE_TLS_GID="$(id -g)"
 export EDGE_TLS_VM_DIR EDGE_TLS_VM_BIND EDGE_TLS_PUBLIC_PORT
+mapfile -t office_client_cidrs < "$office_client_cidrs_file"
+office_allow=()
+for cidr in "${office_client_cidrs[@]}"; do
+  office_allow+=(--allow-client-cidr "$cidr")
+done
 python3 scripts/edge_tls.py render-vm --public-origin "$public_origin" \
   --origin-name "$origin_dns" --origin-address "$origin_address" \
-  --origin-port "$origin_port" > "$EDGE_TLS_VM_DIR/nginx.conf" &&
+  --origin-port "$origin_port" "${office_allow[@]}" > "$EDGE_TLS_VM_DIR/nginx.conf" &&
 docker compose -f deploy/edge-tls/vm.compose.json pull &&
 docker compose -f deploy/edge-tls/vm.compose.json up -d --pull never
 ```
@@ -2005,6 +2023,34 @@ cookie 的 Secure 屬性。從兩個核准來源送出請求，核對 Redis 各�
 加入偽造轉送標頭時，計數應仍落在實際來源。保留經清理的狀態碼、版本與計數，
 cookie、token 與原始資料留在私有紀錄內。正常切換與回退後，再核對相同主機代理
 container ID、HTTPS 搜尋及配額。
+
+變更允許清單時先保留上一份設定，在同一世代另產生暫存檔。用現役 VM Compose 的
+`nginx -t` 檢查暫存檔，再替換設定並重載。切換傳輸前，先在仍運行的反向入口
+套用清單，保留 VM 管理 SSH 連線，從核准的實際辦公室用戶端確認 HTTPS。
+若驗證失敗，透過管理連線還原舊設定、檢查並重載。保留現役反向轉送，等允許來源驗證
+通過才切換。驗收時記錄 VM 的介面位址、入口監聽 socket、渲染出的清單，以及
+未列入來源在 TLS 前遭拒的結果。含實際位址的證據留在私有紀錄。
+
+<a id="change-office-edge-authority"></a>
+
+#### 更換辦公室測試入口網址
+
+1. 用既有測試 CA 簽發符合新 DNS 名稱的伺服器憑證，準備新 VM 私有世代目錄。
+   若沿用非預設 HTTPS 埠，將埠寫入新的 `public_origin`。確認測試客戶端能解析
+   新名稱到 VM，並核對新憑證的 SAN 和 CA。
+2. 保留舊產品／入口設定、兩端代理世代與 checkout。另備私有入口設定，
+   更新 `public_origin`，讓新產品設定的 `native_public_entry` 指向這份設定。
+   用新設定先建置映像。以現役設定執行 `preflight-update --target-config`，
+   加上目標 checkout 的 `--target-source`，並執行入口儲存預檢。
+3. 取得站台租約後，依[首次啟用順序](#first-native-public-entry)和
+   [保留狀態流程](#retire-legacy-public-entry)停用外層入口，停止舊公眾入口、
+   gateway 與 release。用新設定重啟 release，準備及啟用相符的 gateway，
+   再重建公眾入口。沿用已核對的資料與金鑰。主機 origin 與 VM 都用新 authority
+   建立及啟動新世代，驗證 TLS、挑戰、搜尋、追問、摘要、重設及來源配額。
+
+跨 authority 回退需重做上述停機流程，使用舊產品設定和 checkout 重建舊 release
+公開契約及 gateway，再恢復舊主機 origin 和 VM 世代。舊入口使用反向轉送時，依
+[反向世代回退](#rollback-office-edge-transport)恢復轉送。
 
 <a id="office-edge-hsts"></a>
 
@@ -2063,12 +2109,16 @@ curl --cacert "$office_ca" -fsS -D - -o /dev/null "$public_origin/healthz"
 `Strict-Transport-Security`。回應可帶標準 HTTP 傳輸標頭
 `Date`、`Server`、`Content-Length` 和 `Connection`。
 
+VM 達到 HTTP 速率或併發上限時直接回 HTTP 429，該請求不送往主機。VM 保留主機
+回傳的 429 格式與 `Retry-After`。TLS 前的 TCP 上限會拒絕連線。
+
 #### 入口連線預算
 
 | 位置 | 預算 | 理由 |
 | --- | --- | --- |
-| VM TCP 監聽 | 每來源 12 條、全站 48 條、待接受佇列 64 | 在 TLS 之前限制開啟的 socket。12 條容納兩組各約六條的瀏覽器資產連線。48 條即使各佔 TCP 轉送、TLS 和上游的四個 socket，256 個 worker 位置仍有餘裕。待接受佇列容許短暫的流量突峰。 |
-| 主機 origin TCP 監聽 | 全站 48 條、待接受佇列 64 | origin 在交握前計入總額度。直連時 TCP peer 是 VM，SSH 反向轉送時是主機 loopback 經專用 bridge 的閘道位址。VM 依實際訪客位址執行每來源額度，origin 對轉送連線適用總量與單連線時限。 |
+| VM TCP 監聽 | 每來源 24 條、全站 48 條、待接受佇列 64 | 在 TLS 之前限制開啟的 socket。每來源多留 6 條給交握、閒置連線及能回 HTTP 429 的空間。48 條即使各佔 TCP 轉送、TLS 和上游的四個 socket，256 個 worker 位置仍有餘裕。 |
+| VM HTTP 入口 | 每來源每秒 30 個請求，突發額度 90 個且不排隊，並行上限 18 個請求 | 18 條可容納三組各約六條的瀏覽器請求。突發額度讓共用 NAT 的瀏覽器同時載入挑戰及資產，也涵蓋搜尋、追問、摘要和輪詢。 |
+| 主機 origin TCP 監聽 | 全站 48 條、待接受佇列 64 | origin 在交握前計入總額度。直連時 TCP peer 是主機實際看到的 VM 出站位址，SSH 反向轉送時是主機 loopback 經專用 bridge 的閘道位址。VM 依實際訪客位址執行每來源額度，origin 對轉送連線適用總量與單連線時限。 |
 | 防爬 HTTP 入口 | 每來源 12 條、全站 16 條 | 讓共用來源的 12 條並行請求可進入既有請求與訪客配額檢查。全站上限為 BFF 32 條併發預算的一半，保留空間給私有流量。共用的 AI 排程仍依各自的准入規則運作。 |
 | HTTP 標頭 | 一般緩衝 1 KiB、兩塊各 8 KiB 的大緩衝 | TLS 代理、防爬代理、APISIX 與網站 Nginx 明確使用相同的解析緩衝。每個欄位須放進一塊緩衝，通行證與訪客 cookie 可以同時放進普通的 Cookie 標頭。 |
 | TLS 交握與 HTTP 標頭 | 5 秒 | 使用固定版 Nginx 的 HTTP TLS／讀標頭計時器，限制尚未送出完整標頭的連線。 |
@@ -2077,6 +2127,9 @@ curl --cacert "$office_ca" -fsS -D - -o /dev/null "$public_origin/healthz"
 
 Nginx 用 5 秒的完整標頭期限和 64 個原始欄位的上限，在重建轉送標頭前拒絕
 超額或重複的單值欄位。內容讀寫的 5 秒閒置計時器適用於兩次操作的間隔。
+VM 的 HTTP 限流以 RealIP 從私有 Unix socket 上的 PROXY protocol 取回的
+TCP peer 位址計數，忽略訪客送來的轉送標頭。共用 NAT 的訪客共用 VM 額度。
+兩種辦公室傳輸都套用此上限，Anubis 與 APISIX 仍在主機做細部配額。
 HTTPS 停止送出後，外層 TCP 轉送可能仍有資料等待用戶端讀取，這些連線由
 150 秒的 TCP 閒置時限回收。
 第一跳的來源與全站連線預算與大小上限共同限制一個來源能占用的資源。公開流量
@@ -2213,8 +2266,9 @@ VM 憑證私鑰才能通過主機驗證。
    VM 使用 v5.6.0，隔離 CI 使用 v5.5.0。停止舊入口前，先產生設定並唯讀檢查
    合併結果。若檢查失敗，保持既有入口運行。VM 的 Nginx 透過 host network 存取
    VM loopback，HTTPS 只聽 `EDGE_TLS_VM_BIND` 和 `public_origin` 指定的埠。
+   先依 [VM 部署](#deploy-office-edge-vm)讀取允許清單並建立 `office_allow` 陣列。
 
-   ```sh
+   ```bash
    umask 077
    export EDGE_TLS_UID="$(id -u)" EDGE_TLS_GID="$(id -g)"
    export EDGE_TLS_VM_DIR="$reverse_vm_dir" EDGE_TLS_VM_BIND EDGE_TLS_PUBLIC_PORT
@@ -2228,7 +2282,7 @@ VM 憑證私鑰才能通過主機驗證。
    python3 scripts/edge_tls.py render-vm --transport ssh-reverse \
      --public-origin "$public_origin" --vm-bind-address "$EDGE_TLS_VM_BIND" \
      --origin-name "$origin_dns" --origin-address 127.0.0.1 \
-     --origin-port "$forward_port" > "$EDGE_TLS_VM_DIR/nginx.conf" &&
+     --origin-port "$forward_port" "${office_allow[@]}" > "$EDGE_TLS_VM_DIR/nginx.conf" &&
    docker compose version --short &&
    office_vm_compose config --format json | python3 -c '
    import json, sys
@@ -2286,7 +2340,7 @@ VM 憑證私鑰才能通過主機驗證。
 
 保留各模式的主機 origin 世代（`direct_origin_generation`、`reverse_origin_generation`）
 與 VM 目錄（`direct_vm_dir`、`reverse_vm_dir`）。先從維護者取得直連 ACL，
-核對主機看見的 VM IPv4，依[主機部署](#deploy-office-edge-origin)封存直連 origin。
+核對主機看見的 VM 出站來源，依[主機部署](#deploy-office-edge-origin)封存直連 origin。
 直連 VM 設定使用 `render-vm --transport direct` 與主機可達的 IPv4。切換前以
 `EDGE_TLS_VM_DIR="$direct_vm_dir" office_vm_direct_compose config --quiet` 核對直連，
 反向模式沿用上面的 host network 與埠發布檢查。
@@ -2308,6 +2362,8 @@ EDGE_TLS_VM_DIR="$direct_vm_dir" office_vm_direct_compose up -d --pull never
 
 直連未如期通過 HTTPS、搜尋或配額驗證時，依序還原反向模式。啟動服務後先在
 VM 核對 loopback 監聽，再啟動 VM 代理並驗證同一 HTTPS 網址。
+若這次同時變更 authority，先依[測試入口變更](#change-office-edge-authority)
+恢復舊的 release 公開契約、gateway 和公眾入口，再接回原反向世代。
 
 ```sh
 # VM

@@ -3,7 +3,7 @@ stream {
     @PEER_ZONE@
     limit_conn_zone $server_port zone=@ROLE@_total:1m;
     server {
-        listen @LISTEN@ backlog=64;
+        listen @LISTEN@ backlog=64;@CLIENT_ACCESS@
         @PEER_LIMIT@
         limit_conn @ROLE@_total @TOTAL@;
         proxy_connect_timeout 1s;
