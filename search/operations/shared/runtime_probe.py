@@ -226,11 +226,14 @@ def _warm_role(row, role, model, digest, role_budget, transports, remaining):
             ),
             body,
         )
+        row.pop("_http_status", None)
         response = transport.send(
             logical,
             timeout=remaining(timeout),
             max_bytes=MAX_RESPONSE_BYTES,
         )
+        if isinstance(response, HTTPResponse):
+            row["_http_status"] = response.status
         remaining(timeout)
         if (
             not isinstance(response, HTTPResponse)
@@ -282,6 +285,7 @@ def probe_models(
     clock=time.monotonic,
     budget_seconds=TOTAL_BUDGET_SECONDS,
     parallel=False,
+    diagnose_failure=None,
 ):
     """Warm scope and planner once, return bounded sanitized evidence.
 
@@ -290,6 +294,8 @@ def probe_models(
     failed warmup automatically. Total elapsed time is bounded by the injected
     transports' remaining deadline as well as a final monotonic deadline check.
     Parallel warmup requires separate upstreams with disjoint GPU allocations.
+    The release probe may attach a sanitized classification to failed roles
+    through diagnose_failure(error, http_status).
     """
     if (
         type(budget_seconds) not in {int, float}
@@ -339,8 +345,19 @@ def probe_models(
                 transports,
                 remaining,
             )
-        except (OSError, ValueError, KeyError, TypeError, RuntimeError):
-            pass
+        except (
+            OSError,
+            ValueError,
+            KeyError,
+            TypeError,
+            RuntimeError,
+        ) as error:
+            if diagnose_failure is not None:
+                row["failure"] = diagnose_failure(
+                    error, row.get("_http_status")
+                )
+        finally:
+            row.pop("_http_status", None)
         row["elapsed_ms"] = round(max(0, clock() - tick) * 1000, 3)
         return row
 

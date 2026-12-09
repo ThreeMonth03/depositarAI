@@ -15,6 +15,8 @@ import re
 import subprocess
 import time
 
+from search.operations.shared import release_diagnostics as diagnostics
+from search.operations.deployment.runtime_docker import InferenceError
 from search.operations.shared import phase_timer
 
 from search.model_policy import (
@@ -38,8 +40,57 @@ class ReleaseProbeError(ValueError):
     """Fixed diagnostics without captured subprocess or HTTP output."""
 
 
+_DIAGNOSTIC_SCRIPT = (
+    f"ERROR_CODES = {sorted(diagnostics.CODES)!r}\n"
+    f"TIMEOUT_KINDS = {diagnostics.TIMEOUTS!r}\n"
+    f"RERANK_FALLBACKS = {diagnostics.FALLBACKS!r}\n"
+    + r"""
+from contextlib import ExitStack, contextmanager
+
+observations = {}
+
+def failure_code(error):
+    if isinstance(error, TimeoutError):
+        return "http_timeout"
+    if isinstance(error, OSError):
+        return "transport_failed"
+    if type(error) is ValueError and len(error.args) == 1:
+        code = error.args[0]
+        if type(code) is str and code in ERROR_CODES:
+            return code
+    return "probe_failed"
+
+@contextmanager
+def acceptance_stage(stage):
+    global observations
+    previous, observations = observations, {}
+    tick = time.monotonic()
+    try:
+        yield
+    except Exception as error:
+        key = "acceptance_failure"
+        original = report.get(key)
+        if stage == "cleanup" and original and original["stage"] != "cleanup":
+            key = "acceptance_cleanup_failure"
+        code = failure_code(error)
+        detail = {
+            "stage": stage,
+            "code": code,
+            "elapsed_ms": round((time.monotonic() - tick) * 1000),
+            **observations,
+        }
+        if code in TIMEOUT_KINDS:
+            detail["timeout_kind"] = TIMEOUT_KINDS[code]
+        report.setdefault(key, detail)
+        raise
+    finally:
+        observations = previous
+"""
+)
+
 _WARMUP_SCRIPT = (
-    r"""
+    _DIAGNOSTIC_SCRIPT + r"""
+from inspect import signature
 import json
 import math
 import sys
@@ -68,8 +119,36 @@ report = {
     "code": "warmup_failed",
 }
 
-try:
-    value = probe_models(budget_seconds=300, parallel=True)
+def describe_model_failure(error, status):
+    detail = {"code": failure_code(error)}
+    if type(status) is int and 100 <= status <= 599:
+        detail["http_status"] = status
+    return detail
+
+def model_failure(value):
+    if type(value) is not dict or type(value.get("models")) is not list:
+        return
+    for model in value["models"]:
+        if type(model) is not dict or model.get("status") != "blocked":
+            continue
+        if type(model.get("failure")) is not dict:
+            continue
+        detail = model["failure"]
+        code = detail.get("code")
+        if type(code) is not str or code not in ERROR_CODES:
+            continue
+        status = detail.get("http_status")
+        if type(status) is int and 100 <= status <= 599:
+            observations["http_status"] = status
+        raise ValueError(code)
+
+def run():
+    # A rollback image may predate the optional sanitized role diagnostics.
+    options = {}
+    if "diagnose_failure" in signature(probe_models).parameters:
+        options["diagnose_failure"] = describe_model_failure
+    value = probe_models(budget_seconds=300, parallel=True, **options)
+    model_failure(value)
     fields = {
         "role", "model", "digest", "status", "code", "resident_before",
         "num_ctx", "size_bytes", "vram_bytes", "processor", "load_ms",
@@ -133,6 +212,9 @@ try:
         model_warmup_verified=True, """
     r"""full_gpu_residency_verified=True, code="ready",
     )
+try:
+    with acceptance_stage("warmup"):
+        run()
 except Exception:
     pass
 report["elapsed_ms"] = round(max(0, time.monotonic() - started) * 1000, 3)
@@ -168,10 +250,14 @@ def request(method, path, *, payload=None, token=None, expected=200,"""
     url = BASE_URL + prefix + path
     busy_until = time.monotonic() + BUSY_SECONDS
     while True:
+        observations.pop("http_status", None)
         response = transport.send(
             HTTPRequest(method, url, tuple(headers), body),
             timeout=remaining(timeout), max_bytes=MAX_RESPONSE_BYTES,
         )
+        if isinstance(response, HTTPResponse) and type(response.status) is int:
+            if 100 <= response.status <= 599:
+                observations["http_status"] = response.status
         remaining(timeout)
         if (
             not busy or not isinstance(response, HTTPResponse)
@@ -219,6 +305,7 @@ started = time.monotonic()
 BASE_URL = "http://127.0.0.1:8000"
 WEB_PROBE_PREFIX = ""
 """
+    + _DIAGNOSTIC_SCRIPT
     + _HTTP_SCRIPT
 )
 
@@ -315,7 +402,8 @@ def run():
             time.sleep(remaining(retry_after))
 
 try:
-    run()
+    with acceptance_stage("api_readiness"):
+        run()
 except Exception:
     pass
 emit(report)
@@ -416,6 +504,7 @@ def turn(token, query, version, filtered):
     tick = time.monotonic()
     busy_until, retries = tick + BUSY_SECONDS, CAPACITY_RETRIES
     while True:
+        observations.pop("rerank_fallback", None)
         value = request(
             "POST", "/api/turn", token=token,
             payload={"query": query, "version": version, "top_k": 3, """
@@ -431,6 +520,12 @@ def turn(token, query, version, filtered):
         ):
             raise ValueError("turn")
         result = BrowserTurnResponse.model_validate(value["result"])
+        search = getattr(result, "search", None)
+        if search is not None and search.rerank_status == "fallback":
+            observations["rerank_fallback"] = next(
+                (code for code in RERANK_FALLBACKS if code in search.warnings),
+                "other",
+            )
         if (
             not capacity_limited(result) or not retries
             or time.monotonic() >= busy_until
@@ -533,50 +628,56 @@ def csv_only(value):
         value.mode, value.include, value.exclude
     ) == ("any", ["CSV"], [])
 
-def run():
-    check_website()
-    if request("GET", "/healthz") != {"status": "ok"}:
-        raise ValueError("website_health")
-    check_assets()
-    report["website_ready"] = True
-    token = session()
-    try:
-        first, version = turn(token, "尋找公開的降雨資料集", 0, False)
-        overview(token, version, first)
-        second, version = turn(token, "CSV", version, True)
-        if (
-            first.state.formats is not None or first.state.time is not None
-            or first.state.unapplied_time is not None
-            or second.state.topic != first.state.topic
-            or second.state.time != first.state.time
-            or second.state.unapplied_time != first.state.unapplied_time
-            or not csv_only(second.state.formats)
-            or not csv_only(second.search.applied_conditions.formats)
-            or any(card.condition_status != "match" for card in """
+def cleanup_session(token, *, check=False):
+    with acceptance_stage("cleanup"):
+        value = request("DELETE", "/api/session", token=token)
+        if check and not cleared(value, known=False):
+            raise ValueError("cleanup")
+
+def verify_refinement(first, second):
+    if (
+        first.state.formats is not None or first.state.time is not None
+        or first.state.unapplied_time is not None
+        or second.state.topic != first.state.topic
+        or second.state.time != first.state.time
+        or second.state.unapplied_time != first.state.unapplied_time
+        or not csv_only(second.state.formats)
+        or not csv_only(second.search.applied_conditions.formats)
+        or any(card.condition_status != "match" for card in """
     r"""second.search.cards)
-        ):
-            raise ValueError("refinement")
-        report["two_turn_search_verified"] = True
-        if not cleared(request("DELETE", "/api/session", token=token)):
-            raise ValueError("reset")
-        # Reject the old token before a new turn can reach GPU inference.
-        if request(
-            "POST", "/api/turn", token=token, expected=410,
-            payload={"query": "尋找公開的降雨資料集", "version": version},
-        ) != {"error": {"code": "session_expired"}}:
-            raise ValueError("reset_old_token")
-        replacement = session()
-        try:
+    ):
+        raise ValueError("refinement")
+
+def run():
+    with ExitStack() as sessions:
+        with acceptance_stage("first_turn"):
+            check_website()
+            if request("GET", "/healthz") != {"status": "ok"}:
+                raise ValueError("website_health")
+            check_assets()
+            report["website_ready"] = True
+            token = session()
+            sessions.callback(cleanup_session, token, check=True)
+            first, version = turn(token, "尋找公開的降雨資料集", 0, False)
+        with acceptance_stage("overview"):
+            overview(token, version, first)
+        with acceptance_stage("second_turn"):
+            second, version = turn(token, "CSV", version, True)
+            verify_refinement(first, second)
+            report["two_turn_search_verified"] = True
+        with acceptance_stage("reset"):
+            if not cleared(request("DELETE", "/api/session", token=token)):
+                raise ValueError("reset")
+            # Reject the old token before it can reach GPU inference.
+            if request(
+                "POST", "/api/turn", token=token, expected=410,
+                payload={"query": "尋找公開的降雨資料集", "version": version},
+            ) != {"error": {"code": "session_expired"}}:
+                raise ValueError("reset_old_token")
+            replacement = session()
+            sessions.callback(cleanup_session, replacement)
             if replacement == token:
                 raise ValueError("session_reuse")
-        finally:
-            request("DELETE", "/api/session", token=replacement)
-    finally:
-        # Cleanup is safe after deletion and also on partial search failure.
-        if not cleared(
-            request("DELETE", "/api/session", token=token), known=False
-        ):
-            raise ValueError("cleanup")
     report["session_reset_verified"] = True
     report["code"] = "ready"
 
@@ -653,6 +754,19 @@ def _identity(value, revision, bundle_id, manifest_sha256):
     )
 
 
+def _valid_failure(value, stages):
+    primary, cleanup = diagnostics.KEYS
+    if not diagnostics.valid_fields(value):
+        return False
+    if primary not in value:
+        return True
+    return (
+        value.get("code") != "ready"
+        and value[primary]["stage"] in stages
+        and (cleanup not in value or "cleanup" in stages)
+    )
+
+
 def _warmup(value, revision, bundle_id, manifest_sha256):
     fields = {
         "schema_version",
@@ -668,7 +782,8 @@ def _warmup(value, revision, bundle_id, manifest_sha256):
         "code",
     }
     if (
-        set(value) != fields
+        set(value) - set(diagnostics.KEYS) != fields
+        or not _valid_failure(value, {"warmup"})
         or not _identity(value, revision, bundle_id, manifest_sha256)
         or type(value["model_warmup_verified"]) is not bool
         or type(value["full_gpu_residency_verified"]) is not bool
@@ -738,7 +853,7 @@ def _api(value, revision, bundle_id, manifest_sha256):
         "reranker_ready",
     }
     if (
-        set(value)
+        set(value) - set(diagnostics.KEYS)
         != flags
         | {
             "schema_version",
@@ -748,6 +863,7 @@ def _api(value, revision, bundle_id, manifest_sha256):
             "documents",
             "code",
         }
+        or not _valid_failure(value, {"api_readiness"})
         or not _identity(value, revision, bundle_id, manifest_sha256)
         or any(type(value[key]) is not bool for key in flags)
         or type(value["documents"]) is not int
@@ -775,7 +891,7 @@ def _web(value, revision, bundle_id, manifest_sha256):
         "search_quality_verified",
     }
     if (
-        set(value)
+        set(value) - set(diagnostics.KEYS)
         != flags
         | {
             "schema_version",
@@ -786,6 +902,10 @@ def _web(value, revision, bundle_id, manifest_sha256):
             "overview",
             "code",
         }
+        or not _valid_failure(
+            value,
+            {"first_turn", "overview", "second_turn", "reset", "cleanup"},
+        )
         or not _identity(value, revision, bundle_id, manifest_sha256)
         or any(type(value[key]) is not bool for key in flags)
         or value["search_quality_verified"] is not False
@@ -844,6 +964,72 @@ def _web(value, revision, bundle_id, manifest_sha256):
     return value
 
 
+def _failure_detail(stage, code, tick, *, command_timeout=False):
+    detail = {
+        "stage": stage,
+        "code": code,
+        "elapsed_ms": round((time.monotonic() - tick) * 1000),
+    }
+    if code == "release_probe_deadline_exceeded" or command_timeout:
+        detail["timeout_kind"] = diagnostics.TIMEOUTS[code]
+    return detail
+
+
+def _command_timeout(error):
+    return isinstance(error, (TimeoutError, subprocess.TimeoutExpired)) or (
+        type(error) is InferenceError
+        and error.args == ("inference_command_timeout",)
+    )
+
+
+def _call_worker(docker, phase, arguments, timeout):
+    try:
+        with phase_timer.phase(phase):
+            return docker.call(arguments, timeout=timeout)
+    except (
+        OSError,
+        ValueError,
+        RuntimeError,
+        subprocess.SubprocessError,
+    ) as error:
+        failure = ReleaseProbeError("release_probe_command_failed")
+        failure.command_timeout = _command_timeout(error)
+        raise failure from None
+
+
+def _within_budget(now, previous, started, total_seconds):
+    return (
+        type(now) in {int, float}
+        and math.isfinite(now)
+        and now >= previous
+        and now - started <= total_seconds
+    )
+
+
+def _require_probe_identity(
+    container_ids, revision, bundle_id, manifest, search
+):
+    if (
+        type(container_ids) is not dict
+        or set(container_ids) != SERVICES
+        or any(
+            type(value) is not str
+            or re.fullmatch(r"[0-9a-f]{64}", value) is None
+            for value in container_ids.values()
+        )
+        or len(set(container_ids.values())) != 3
+        or type(revision) is not str
+        or re.fullmatch(r"[0-9a-f]{40}", revision) is None
+        or any(
+            type(value) is not str
+            or re.fullmatch(r"[0-9a-f]{64}", value) is None
+            for value in (bundle_id, manifest)
+        )
+        or type(search) is not bool
+    ):
+        raise ReleaseProbeError("release_probe_identity_invalid")
+
+
 def verify_private_release(
     docker,
     container_ids,
@@ -865,25 +1051,9 @@ def verify_private_release(
     fixed private probe. ``search=False`` checks readiness only and makes no
     warmup/search claim.
     """
-    if (
-        type(container_ids) is not dict
-        or set(container_ids) != SERVICES
-        or any(
-            type(value) is not str
-            or re.fullmatch(r"[0-9a-f]{64}", value) is None
-            for value in container_ids.values()
-        )
-        or len(set(container_ids.values())) != 3
-        or type(revision) is not str
-        or re.fullmatch(r"[0-9a-f]{40}", revision) is None
-        or any(
-            type(value) is not str
-            or re.fullmatch(r"[0-9a-f]{64}", value) is None
-            for value in (bundle_id, manifest_sha256)
-        )
-        or type(search) is not bool
-    ):
-        raise ReleaseProbeError("release_probe_identity_invalid")
+    _require_probe_identity(
+        container_ids, revision, bundle_id, manifest_sha256, search
+    )
     started = clock()
     if type(started) not in {int, float} or not math.isfinite(started):
         raise ReleaseProbeError("release_probe_clock_invalid")
@@ -892,69 +1062,68 @@ def verify_private_release(
         WARMUP_SECONDS + WEB_SECONDS if search else 0
     )
 
-    def run(phase, service, script, timeout):
+    def run(phase, stage, service, script, timeout, validate):
         nonlocal previous
+        tick = time.monotonic()
         try:
-            with phase_timer.phase(phase):
-                raw = docker.call(
-                    [
-                        "exec",
-                        container_ids[service],
-                        "python",
-                        "-B",
-                        "-c",
-                        script,
-                        revision,
-                        bundle_id,
-                        manifest_sha256,
-                    ],
-                    timeout=timeout,
-                )
-        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
-            raise ReleaseProbeError("release_probe_command_failed") from None
-        now = clock()
-        if (
-            type(now) not in {int, float}
-            or not math.isfinite(now)
-            or now < previous
-            or now - started > total_seconds
-        ):
-            raise ReleaseProbeError("release_probe_deadline_exceeded")
-        previous = now
-        return _json(raw)
+            arguments = [
+                "exec",
+                container_ids[service],
+                "python",
+                "-B",
+                "-c",
+                script,
+                revision,
+                bundle_id,
+                manifest_sha256,
+            ]
+            raw = _call_worker(docker, phase, arguments, timeout)
+            now = clock()
+            if not _within_budget(now, previous, started, total_seconds):
+                raise ReleaseProbeError("release_probe_deadline_exceeded")
+            previous = now
+            value = validate(_json(raw), revision, bundle_id, manifest_sha256)
+        except ReleaseProbeError as error:
+            error.acceptance_failure = _failure_detail(
+                stage,
+                error.args[0],
+                tick,
+                command_timeout=getattr(error, "command_timeout", False),
+            )
+            raise
+        if value["code"] != "ready" and "acceptance_failure" not in value:
+            value["acceptance_failure"] = _failure_detail(
+                stage, value["code"], tick
+            )
+        return value
 
-    warmup, api = None, None
+    warmup, api, website = None, None, None
     if search:
-        warmup = _warmup(
-            run(
-                "release_warmup",
-                "conversation-api",
-                _WARMUP_SCRIPT,
-                WARMUP_SECONDS,
-            ),
-            revision,
-            bundle_id,
-            manifest_sha256,
+        warmup = run(
+            "release_warmup",
+            "warmup",
+            "conversation-api",
+            _WARMUP_SCRIPT,
+            WARMUP_SECONDS,
+            _warmup,
         )
     if not search or warmup["model_warmup_verified"]:
-        api = _api(
-            run(
-                "release_readiness",
-                "conversation-api",
-                _API_SCRIPT,
-                API_SECONDS,
-            ),
-            revision,
-            bundle_id,
-            manifest_sha256,
+        api = run(
+            "release_readiness",
+            "api_readiness",
+            "conversation-api",
+            _API_SCRIPT,
+            API_SECONDS,
+            _api,
         )
-    website = None
     if search and api and api["backend_ready"]:
-        website = _web(
-            run("release_website_probe", "web", _WEB_SCRIPT, WEB_SECONDS),
-            revision,
-            bundle_id,
-            manifest_sha256,
+        website = run(
+            "release_website_probe",
+            "website_probe",
+            "web",
+            _WEB_SCRIPT,
+            WEB_SECONDS,
+            _web,
         )
     return {
         "schema_version": 1,
@@ -982,4 +1151,5 @@ def verify_private_release(
         "warmup": warmup,
         "api": api,
         "website": website,
+        **diagnostics.fields(website or api or warmup or {}),
     }

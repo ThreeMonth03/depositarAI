@@ -30,6 +30,7 @@ import os
 import time
 from time import monotonic_ns
 
+from search.operations.shared import release_diagnostics as diagnostics
 from search.operations.metadata import sync as metadata_sync
 from search.operations.state import (
     ActivationOutcomeError,
@@ -70,6 +71,7 @@ FAILURE_FIELDS = (
     "error_type",
     "error_code",
     "error_description",
+    *diagnostics.KEYS,
     "retry_count",
     "source_count_checks",
     "site_offline",
@@ -534,6 +536,8 @@ class Run:
             fields["candidate_publish_started"] = self.summary.get(
                 "candidate_publish_started", False
             )
+        if name == "start-release":
+            fields.update(diagnostics.fields(vars(error)))
         diagnostic = metadata_sync.known_failure_diagnostic(error)
         if diagnostic:
             return {**fields, **diagnostic}

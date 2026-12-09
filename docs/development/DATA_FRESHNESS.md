@@ -23,8 +23,8 @@ catalog，以及已知的撤下如何不必重建 catalog 就生效。命令細�
 ## 每日更新 catalog
 
 `refresh-catalog` 串接既有命令，把來源的新增與修改帶進搜尋。每一步都是原本的
-命令與收據，不另寫部署流程；整次執行持有同一把 product lock，其他產品操作不會
-插在中間。
+命令與收據。更新步驟共用一把 product lock。旁啟驗收失敗後，排程先寫入失敗收據，
+釋放 lock，再以 `stop-release` 獨立取得 lock 並核對失敗 release 的啟動身分。
 
 ### 換上新 catalog 的順序
 
@@ -224,6 +224,14 @@ journal。`steps` 列出每步的結果（含失敗）與秒數，`diff` 是新�
 舊版摘要的復原判定由仍在使用的操作收據決定。舊版退役後保留的摘要只供查閱，
 不會再次暫停排程。
 獨立執行的 `sync` 失敗仍依操作收據進入復原。
+
+旁啟時 `start-release` 若驗收失敗，現役 gateway 繼續路由。清理成功會移除該次
+未路由的 release 及指向它的 release 候選紀錄，新 catalog 與 query 候選可供
+後續手動續用。若退役因身分變動或其他保護拒絕，服務日誌的 `cleanup` 顯示
+`stop_release_refused:<代碼>`。確認失敗的 slot 和收據後再續跑。排程失敗摘要與
+私有操作收據會保留 `acceptance_failure` 的階段、代碼、毫秒數，以及可用的 HTTP
+狀態、排序退回或逾時分類。驗收 session 清理若也失敗，記在
+`acceptance_cleanup_failure`。欄位見[私有 runtime 驗證錯誤碼](PRODUCT_LIFECYCLE.md#私有-runtime-驗證錯誤碼)。
 
 | `error_code` | `sync` 失敗後的處理 |
 |---|---|

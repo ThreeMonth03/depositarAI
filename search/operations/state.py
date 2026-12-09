@@ -18,6 +18,7 @@ from search.operations.config import (
     ProductConfig,
     _model_digests,
 )
+from search.operations.shared import release_diagnostics as diagnostics
 from search.operations.model_integrity import (
     ModelIntegrityError,
     admitted_cache,
@@ -286,6 +287,14 @@ def operation_receipts(store):
     return list(named_operation_receipts(store).values())
 
 
+def _receipt_acceptance(value):
+    return not any(key in value for key in diagnostics.KEYS) or (
+        value["status"] == "failed"
+        and value["operation"] == "start-release"
+        and diagnostics.valid_fields(value)
+    )
+
+
 def named_operation_receipts(store):
     """Strict receipt validation before interpreting a possibly interrupted
     run.
@@ -314,6 +323,7 @@ def named_operation_receipts(store):
                 "manifest_sha256",
                 "error_type",
                 "candidate_source_revision",
+                *diagnostics.KEYS,
             }
             or type(value.get("schema_version")) is not int
             or value["schema_version"] != 1
@@ -324,6 +334,7 @@ def named_operation_receipts(store):
             or type(value["status"]) is not str
             or value["status"] not in {"started", "staged", "failed"}
             or not _receipt_active_changed(value)
+            or not _receipt_acceptance(value)
         ):
             raise ValueError("product_operation_receipt_invalid")
         if "candidate_source_revision" in value and (
@@ -366,6 +377,13 @@ def started_receipts(store):
 def _failed(value, error_type):
     """Close a started receipt as failed; its original fields stay."""
     return {**value, "status": "failed", "error_type": error_type}
+
+
+def _operation_failure(value, error):
+    failed = _failed(value, type(error).__name__)
+    if value["operation"] == "start-release":
+        failed.update(diagnostics.fields(vars(error)))
+    return failed
 
 
 def close_interrupted(store, name, value):
@@ -716,9 +734,7 @@ def operation(
             raise ActivationOutcomeError(
                 active_changed=store._activation_changed
             ) from error
-        store.write(
-            receipt, _failed(value, type(error).__name__), replace=True
-        )
+        store.write(receipt, _operation_failure(value, error), replace=True)
         if record_failure is not None:
             record_failure(operation_id, error)
         raise

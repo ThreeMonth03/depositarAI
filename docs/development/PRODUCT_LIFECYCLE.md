@@ -1033,6 +1033,9 @@ bundle 為基準、略過 TTL）、`stage-catalog` 其餘步驟、`prepare-query
   開始的時間，`outage_seconds` 是它自己量到的 gateway 中斷時間。
   上次失敗或中止的結果保留在 `last_failure`，直到某次結果為 `unchanged` 或
   `refreshed`。`status` 以 `catalog_refresh` 回報它。
+- 旁啟的新 release 驗收失敗時，排程先寫入收據，再釋放 product lock 並執行與手動
+  `start-release` 相同的身分核對及退役。現役繼續路由，退役只移除失敗 release
+  及指向它的 release 候選紀錄。已備妥的新 catalog 和 query 候選可續用。
 - `skipped`、`unchanged`、`refreshed` 以 0 結束，`paused` 與 `failed` 以 1，
   `checkpoint` 以 2。
 
@@ -1328,6 +1331,23 @@ CLI 可回報以下固定 `error_code`，協助定位原 owner 拒絕的原因�
 | `release_runtime_*` | 執行中的 release 容器、網路、映像或掛載與計畫不符，名稱指出哪一項；核對實際容器與 compose 計畫，不修改容器來符合。 |
 | `release_probe_*` | 容器內驗收程式的執行、期限或回報結構有誤；與 `release_acceptance_probe_failed` 一起出現時是它的原因。 |
 | 其他 `release_*` | 啟動前後的身分、紀錄、期限或 inventory 檢查未通過，名稱指出哪一項；保留收據，查明原因後再用 `stop-release` 收拾失敗的 slot。 |
+
+手動 `start-release` 或排程的 `start-release` 驗收失敗時，CLI 的 stderr 和
+私有的失敗操作收據含 `acceptance_failure`。排程也將這些欄位記在 `catalog_refresh`
+摘要。欄位如下。
+
+| 欄位 | 含義 |
+|---|---|
+| `stage` | `warmup` 暖機、`api_readiness` API readiness、`first_turn` 首輪、`overview` 摘要、`second_turn` 次輪、`reset` 重設、`cleanup` 驗收 session 清理。網站探針未能回傳子階段時記為 `website_probe` |
+| `code`、`elapsed_ms` | 允許清單內的錯誤代碼，及該階段經過的整數毫秒 |
+| `http_status` | 可取得時記錄該階段最後一次請求的 HTTP 狀態 |
+| `rerank_fallback` | 排序退回時記 `rerank_busy`、`rerank_timeout`、`rerank_unavailable` 或 `other` |
+| `timeout_kind` | 可判定時記 `http`、`probe_deadline` 或 `command` |
+
+先記下原始失敗。後續清理驗收 session 若也失敗，以同一欄位格式另記
+`acceptance_cleanup_failure`。分類只含固定值與數字，無查詢內容、模型輸出、
+HTTP 內文或 trace。另有候選 release 退役失敗時，CLI 的 `cleanup` 顯示
+`stop_release_refused:<代碼>`，可和上述驗收欄位同時出現。
 
 ### 共用 Docker client 錯誤碼
 
