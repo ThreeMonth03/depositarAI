@@ -64,12 +64,7 @@ from search.api.conversation.engine import (
 from search.api.retrieval.engine import RetrievalEngine
 from search.catalog.query import normalize_query
 from search.catalog.policy import CATALOG_FIELDS
-from search.planning.predicates import (
-    FORMATS,
-    TEXT_FORMATS,
-    FormatName,
-    validate_conditions,
-)
+from search.planning.conditions import FORMATS, FormatName, validate_conditions
 from search.api.shared.admission import (
     SESSION_EXPIRY_HEADER,
     SESSION_HEADER,
@@ -671,8 +666,6 @@ class ContractTests(unittest.TestCase):
             {"action": "reject", "reason": "unsafe"},
             {"formats": ["CSV"]},
             {"formats": include("EXE")},
-            {"formats": include("TIFF")},
-            {"formats": {"include": "keep", "exclude": ["TIFF"]}},
             {"formats": include()},
             {"formats": include(*["CSV"] * 5)},
             {"formats": include("CSV", mode="some")},
@@ -706,17 +699,18 @@ class ContractTests(unittest.TestCase):
                 "SHP",
                 "JPEG",
                 "TIFF",
+                "PNG",
+                "DOCX",
             ),
         )
         self.assertEqual(FORMATS, get_args(FormatName))
         self.assertEqual(len(set(FORMATS)), len(FORMATS))
-        self.assertEqual((*TEXT_FORMATS, "TIFF"), FORMATS)
 
-    def test_tiff_spellings_keep_the_existing_text_search_grammar(self):
+    def test_tiff_spellings_are_recognized_by_text_search(self):
         for name in ("TIF", "TIFF"):
             with self.subTest(name=name):
                 self.assertEqual(
-                    {"CSV"}, stated_format_conditions(f"CSV 或 {name}")
+                    {"CSV", "TIFF"}, stated_format_conditions(f"CSV 或 {name}")
                 )
                 request = TurnRequest(
                     query=name, state=SearchState(topic="氣候")
@@ -747,7 +741,7 @@ class ContractTests(unittest.TestCase):
                 )
         self.assertEqual(len(arrays), 6)
         for array in arrays:
-            self.assertEqual(array["items"]["enum"], list(TEXT_FORMATS))
+            self.assertEqual(array["items"]["enum"], list(FORMATS))
             self.assertEqual(array["minItems"], 1)
             self.assertEqual(array["maxItems"], 4)
             self.assertTrue(array["uniqueItems"])
@@ -763,15 +757,15 @@ class ContractTests(unittest.TestCase):
                 }
             )
 
-        for name in TEXT_FORMATS:
+        for name in FORMATS:
             with self.subTest(name=name):
                 edit = include(name, exclude=[name])
                 self.assertEqual(
                     plan(edit).compile().formats.model_dump(), edit
                 )
         for values in (
-            list(TEXT_FORMATS[:4]),
-            list(reversed(TEXT_FORMATS))[:4],
+            list(FORMATS[:4]),
+            list(reversed(FORMATS))[:4],
         ):
             with self.subTest(values=values):
                 edit = include(*values, mode="all")
@@ -783,7 +777,7 @@ class ContractTests(unittest.TestCase):
             ["EXE"],
             [],
             ["CSV", "CSV"],
-            list(TEXT_FORMATS[:5]),
+            list(FORMATS[:5]),
         ):
             with self.subTest(values=values), self.assertRaises(ValueError):
                 plan(include(*values))
@@ -1364,13 +1358,13 @@ class ConversationHTTPTests(unittest.TestCase):
                 self.assertEqual(query, retrieve[1]["query"])
                 self.assertEqual({}, retrieve[1]["conditions"])
 
-    def test_raw_adapter_rejects_toolbar_only_edits_in_a_compiled_plan(self):
+    def test_raw_adapter_rejects_toolbar_only_fields_and_unknown_formats(self):
         state = SearchState(topic="河口觀測").model_dump()
         for extras in (
             *self.catalog_model_extras(),
             {"discarded_catalog_fields": []},
-            {"formats": include("TIFF")},
-            {"formats": {"include": "keep", "exclude": ["TIFF"]}},
+            {"formats": include("EXE")},
+            {"formats": {"include": "keep", "exclude": ["EXE"]}},
         ):
             with self.subTest(extras=extras):
                 self.backend.calls.clear()
@@ -5442,7 +5436,8 @@ class ConversationHTTPTests(unittest.TestCase):
                 value = self.send(query=query).json()
                 self.assertEqual("ok", value["status"], value["message"])
                 self.assertEqual(
-                    format_state([name]), value["state"]["formats"]
+                    format_state([name]),
+                    value["state"]["formats"],
                 )
                 self.assertEqual(
                     [{"formats": format_state([name])}],
@@ -5451,6 +5446,98 @@ class ConversationHTTPTests(unittest.TestCase):
                         for op, payload, _ in self.backend.calls
                         if op == "retrieve"
                     ],
+                )
+
+    def test_named_conditions_reach_search_after_bad_plans(self):
+        for query, names, extension in (
+            ("尋找地質圖，請附 PNG 圖檔", ["PNG"], None),
+            ("有 PNG 的鳥類棲地圖嗎", ["PNG"], None),
+            ("需要堤防圖的 TIF 原圖", ["TIFF"], None),
+            ("哪裡有 TIFF 版本的海圖", ["TIFF"], None),
+            ("搜尋 DOCX 的調查範本", ["DOCX"], None),
+            ("潮位紀錄表有 DOCX 格式嗎", ["DOCX"], None),
+            ("請找 Excel 記錄的風速", ["XLSX"], None),
+            ("想查潮差的 Excel 檔案", ["XLSX"], None),
+            ("尋找 Word 文件的防洪手冊", ["DOCX"], None),
+            ("河川報告有 Word 檔嗎", ["DOCX"], None),
+            ("尋找可疊圖的 Shapefile 水系邊界", ["SHP"], "shapefile"),
+            ("請找濕地範圍 Shapefile", ["SHP"], "shp"),
+        ):
+            with self.subTest(query=query):
+                self.backend.plan = (
+                    {**PLAN, "extensions": include(extension)}
+                    if extension
+                    else {**PLAN, "formats": include("CSV")}
+                )
+                self.assert_condition_search(
+                    query, formats=format_state(names)
+                )
+
+    def assert_condition_search(self, query, state=None, **conditions):
+        self.backend.calls.clear()
+        reply = self.send(query=query, state=state or {}).json()
+        self.assertEqual("ok", reply["status"], reply["message"])
+        requests = [p for op, p, _ in self.backend.calls if op == "retrieve"]
+        self.assertEqual([conditions], [p["conditions"] for p in requests])
+        return reply
+
+    def test_stated_english_months_use_complete_calendar_bounds(self):
+        self.backend.plan = PLAN
+        for clause, start, end in (
+            ("February 2024", "2024-02-01", "2024-02-29"),
+            ("September 2025", "2025-09-01", "2025-09-30"),
+            ("May through August 2022", "2022-05-01", "2022-08-31"),
+            ("November 2023 to February 2024", "2023-11-01", "2024-02-29"),
+            ("May through July 2024，時間不限", None, None),
+            ("May 2024, clear the date filter", None, None),
+        ):
+            with self.subTest(clause=clause):
+                time = {"time": {"start": start, "end": end}} if start else {}
+                self.assert_condition_search(
+                    f"Find streamflow in {clause}", **time
+                )
+
+    def test_format_replacement_can_include_a_closed_period(self):
+        self.backend.plan = {
+            **PLAN,
+            "action": "clarify",
+            "topic": None,
+            "reason": "ambiguous_time",
+        }
+        state = {"topic": "古河道圖", "formats": format_state(["PDF"])}
+        for query, name, start, end in (
+            ("改拿 TIF，涵蓋 1960 到 1962 年", "TIFF", "1960", "1962"),
+            ("改成 PNG，涵蓋 1981 到 1983 年", "PNG", "1981", "1983"),
+        ):
+            with self.subTest(query=query):
+                self.assert_condition_search(
+                    query,
+                    state,
+                    formats=format_state([name]),
+                    time={"start": start + "-01-01", "end": end + "-12-31"},
+                )
+
+    def test_naming_an_unavailable_format_searches_with_a_notice(self):
+        self.backend.plan = {
+            **PLAN,
+            "action": "clarify",
+            "topic": None,
+            "reason": "unsupported_condition",
+        }
+        for query, name in (
+            ("請找水文資料，格式要 Parquet", "PARQUET"),
+            ("請找海浪圖的SVG格式", "SVG"),
+        ):
+            with self.subTest(query=query):
+                reply = self.assert_condition_search(query)
+                self.assertIn(
+                    f"{name} 條件目前無法套用", "".join(reply["notices"])
+                )
+        for query in ("水文資料要某種格式", "我需要指定格式的海浪圖"):
+            with self.subTest(query=query):
+                self.assertEqual(
+                    "clarification_required",
+                    self.send(query=query).json()["status"],
                 )
 
     def test_unstated_dates_and_formats_do_not_reach_retrieval(self):

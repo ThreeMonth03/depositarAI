@@ -16,7 +16,7 @@ from search.api.conversation.calendar import (
 from search.api.conversation.contract import NUMBER_WORD, stated_formats
 from search.api.conversation.time import relative_literals
 from search.catalog.formats import EXTENSION_FORMATS
-from search.planning.predicates import TEXT_FORMATS
+from search.planning.conditions import FORMATS
 
 # Question or operation wording only: a dataset request may name a statistic
 # ("平均雨量資料") without asking for its value.
@@ -177,7 +177,7 @@ _PREFERENCE = re.compile(
     re.IGNORECASE,
 )
 _CONDITION_WORDS = re.compile(
-    r"(?<![a-z0-9])(?:" + "|".join(TEXT_FORMATS) + r")(?![a-z0-9])"
+    r"(?<![a-z0-9])(?:" + "|".join(FORMATS) + r")(?![a-z0-9])"
     r"|\.[a-z0-9]|副檔名|副档名|[0-9]|年|月|日|季|週|周|天|最近|近期|今|去年"
     r"|\b(?:years?|months?|weeks?|days?|since|before|after|recent)\b",
     re.IGNORECASE,

@@ -9,7 +9,7 @@ import re
 from search.api.retrieval.metadata import bounded_text
 from search.catalog.policy import CATALOG_FIELDS
 from search.planning.contract import checked_query
-from search.planning.predicates import validate_conditions
+from search.planning.conditions import validate_conditions
 
 
 OUTCOMES = {

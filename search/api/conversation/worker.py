@@ -7,7 +7,7 @@ import json
 from search.catalog.policy import CATALOG_FIELDS
 from search.planning.clock import normalize_context
 from search.planning.model import LocalPlanner
-from search.planning.predicates import TEXT_FORMATS
+from search.planning.conditions import FORMATS
 from ..shared.config import Settings
 from search.serialization import strict_json
 from .contract import (
@@ -496,7 +496,7 @@ def plan(payload):
     clock = normalize_context(
         request.context.model_dump() if request.context else None
     )
-    prompt = PROMPT + "\nAllowed formats: " + ", ".join(TEXT_FORMATS)
+    prompt = PROMPT + "\nAllowed formats: " + ", ".join(FORMATS)
     # The relative-time contract works in civil days. A new request within
     # the same local day should send identical model inputs.
     prompt += "\nVerified local reference date: " + json.dumps(

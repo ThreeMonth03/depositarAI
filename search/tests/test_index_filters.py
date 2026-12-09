@@ -15,7 +15,11 @@ from search.catalog.policy import (
 from search.eligibility import MAX_DATASETS
 from search.planning import index_filters as index
 from search.api.retrieval import query as compiler
-from search.planning.conditions import classify, compile_filters
+from search.planning.conditions import (
+    classify,
+    compile_filters,
+    declared_added_formats,
+)
 from search.planning.predicates import project
 from search.tests.fixtures import (
     condition_document,
@@ -88,6 +92,46 @@ class IndexFilterTests(unittest.TestCase):
         )
         self.assertEqual(projected["extensions"], ["abc123"])
         self.assertIs(projected["extensions_complete"], True)
+
+    def test_added_formats_match_v7_suffixes_and_bundle_declarations(self):
+        url = "https://example.test/dataset/example"
+        for name in ("PNG", "DOCX"):
+            for row, expected in (
+                (resource(upload(f"field.{name.lower()}")), "match"),
+                (resource(declared=name), "match"),
+                (resource(upload("field.pdf")), "outside"),
+                (resource(), "unknown"),
+            ):
+                with self.subTest(name=name, row=row):
+                    document = evidence_document(row)
+                    declared = declared_added_formats(document)
+                    postings = {name: [url]} if name in declared else {}
+                    flat = {
+                        f"{index.FIELD}.{key}": value
+                        for key, value in index.metadata(
+                            document, "a" * 64
+                        ).items()
+                    }
+                    flat["url"] = url
+                    opposite = {"match": "outside", "outside": "match"}
+                    for group, state in (
+                        (formats([name]), expected),
+                        (
+                            formats(exclude=[name]),
+                            opposite.get(expected, "unknown"),
+                        ),
+                    ):
+                        conditions = {"formats": group}
+                        actual = classify(
+                            project(document), conditions, declared=declared
+                        )
+                        query = compiler.condition_filter(
+                            conditions, declared_urls=postings
+                        )
+                        self.assertEqual(state, actual)
+                        self.assertEqual(
+                            state != "outside", evaluate(query, flat)
+                        )
 
     def test_catalog_filters_run_before_each_branch_limit(self):
         fields = index.mapping()["properties"][index.FIELD]["properties"]

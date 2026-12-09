@@ -104,7 +104,8 @@ WEB_CONTRACT = (
         "__init__.py admission.py schemas.py stages.py stage_contract.py",
     )
     | _paths(
-        "search/planning/", "__init__.py clock.py contract.py predicates.py"
+        "search/planning/",
+        "__init__.py clock.py conditions.py contract.py predicates.py",
     )
     | _paths("search/reranker/", "__init__.py contract.py")
 )
@@ -210,10 +211,10 @@ RECIPES = {
     },
     "web": {
         "dockerfile": "deploy/docker/web/Dockerfile",
-        "dockerfile_sha256": "2b9b3abd50e6c027a28e2e571e8308"
-        "e54924d71e2d1978a55abc73153da481d0",
-        "dockerignore_sha256": "61c2c0143ac48c39350786daa46dde8a"
-        "4abe913dd180025f97ffcaeb515b7799",
+        "dockerfile_sha256": "88ca9a69d45e90ddf5ba04aee99f872d"
+        "d60563180ca01a789dbe4520fd4720ec",
+        "dockerignore_sha256": "84b4a9ddbba2bdd7cb07fd130b8c6422"
+        "9b2fcda243113ef6bbda8bc4c26781ba",
         "bases": (PYTHON_BASE,),
         "inputs": WEB_CONTRACT
         | HTTP

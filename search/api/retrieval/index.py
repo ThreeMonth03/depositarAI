@@ -10,6 +10,7 @@ from search.catalog.query import MAX_ALTERNATES, normalize_query
 from search.catalog.resources import validate_resource_context
 
 import base64
+from functools import lru_cache
 import hashlib
 import json
 import math
@@ -32,11 +33,13 @@ from search.transport.http import HTTPRequest, UrllibTransport, _NoRedirect
 
 from search import eligibility
 from search.planning import index_filters as filters
-from search.planning.conditions import classify
-from search.planning.predicates import (
-    project,
+from search.planning.conditions import (
+    ADDED_FORMATS,
+    classify,
+    declared_added_formats,
     validate_conditions,
 )
+from search.planning.predicates import project
 from search.secrets import read_secret
 from search.serialization import strict_json
 from ..shared.peers import service_address
@@ -76,6 +79,8 @@ def load_binding(path, bundle):
 
 
 class IndexClient:
+    declared_urls = None
+
     def __init__(self, bundle, withdrawn):
         self.bundle = bundle
         self.withdrawn = withdrawn
@@ -156,6 +161,7 @@ class IndexClient:
             self.bundle.bundle_id,
             branch=branch,
             vector=vector,
+            declared_urls=self.declared_urls,
             withdrawn_urls=[
                 row["url"]
                 for row in self.bundle.documents
@@ -195,7 +201,11 @@ class IndexClient:
 
 
 def _classified_hit(identifier, metadata, conditions):
-    status = classify(project(metadata), conditions)
+    status = classify(
+        project(metadata),
+        conditions,
+        declared=declared_added_formats(metadata),
+    )
     trace = current_trace.get()
     if trace is not None:
         trace.checked_index(
@@ -309,6 +319,17 @@ def alternate_queries(value, query):
     return texts
 
 
+@lru_cache(maxsize=1)
+def _declared_format_urls(settings):
+    bundle = sealed_bundle(settings)
+    result = {name: [] for name in ADDED_FORMATS}
+    for row in bundle.documents:
+        metadata = bundle.condition_metadata[row["dataset_id"]]
+        for name in declared_added_formats(metadata):
+            result[name].append(row["url"])
+    return result
+
+
 def search(payload, settings):
     """Retrieve fused candidates for one bounded request.
 
@@ -331,12 +352,16 @@ def search(payload, settings):
     ):
         raise ValueError("index top_k bound")
     conditions = payload["conditions"]
-    validate_conditions(conditions)
+    checked = validate_conditions(conditions)
     if "bbox" in conditions:
         raise ValueError("geographic retrieval is not enabled")
     withdrawn = withdrawn_ids(payload["withdrawn"])
     bundle = sealed_bundle(settings)
+    _, include, exclude = checked.get("formats", (None, (), ()))
+    added = set(ADDED_FORMATS).intersection((*include, *exclude))
     client = IndexClient(bundle, withdrawn)
+    if added:
+        client.declared_urls = _declared_format_urls(settings)
     from .pipeline import retrieve_with_embedding
 
     fused, branches = retrieve_with_embedding(

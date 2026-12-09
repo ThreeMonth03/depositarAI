@@ -9,8 +9,13 @@ uses these instead. The other helpers stay there until that recipe next
 changes.
 """
 
+from functools import partial
+from typing import Literal, get_args
+
 from search.catalog.policy import CATALOG_FIELDS
 from search.planning.predicates import (
+    FORMATS as INDEX_FORMATS,
+    FormatName as IndexFormatName,
     _bbox_filters,
     _bbox_state,
     _catalog_filters,
@@ -19,14 +24,70 @@ from search.planning.predicates import (
     _extension_terms,
     _format_terms,
     _group_filters,
+    _checked_group,
     _group_state,
     _logic,
     _query_years,
     combine,
     extension_state,
     format_state,
-    validate_conditions,
+    validate_conditions as _validate_index_conditions,
 )
+
+
+# The v7 projection already indexes literal extensions. Keep its recipe
+# stable and supplement those terms with exact declarations from the bundle.
+AddedFormatName = Literal["PNG", "DOCX"]
+FormatName = Literal[IndexFormatName, AddedFormatName]
+ADDED_FORMATS = get_args(AddedFormatName)
+FORMATS: tuple[FormatName, ...] = (*INDEX_FORMATS, *ADDED_FORMATS)
+
+
+def validate_conditions(conditions):
+    if not isinstance(conditions, dict) or "formats" not in conditions:
+        return _validate_index_conditions(conditions)
+    validated = _validate_index_conditions(
+        {key: value for key, value in conditions.items() if key != "formats"}
+    )
+    validated["formats"] = _checked_group(
+        conditions["formats"], lambda value: value in FORMATS
+    )
+    return validated
+
+
+def declared_added_formats(document):
+    """Read exact format declarations from verified per-resource metadata."""
+    return {
+        value
+        for entry in document.get("resource_evidence", ())
+        if (value := entry["declared"].strip().upper().removeprefix("."))
+        in ADDED_FORMATS
+    }
+
+
+def _query_format_state(meta, name, declared):
+    if name not in ADDED_FORMATS:
+        return format_state(meta, name)
+    if name in declared or name.lower() in meta["extensions"]:
+        return "present"
+    return "absent" if meta["formats_complete"] else "unknown"
+
+
+def _query_format_terms(name, declared_urls):
+    if name not in ADDED_FORMATS:
+        return _format_terms(name)
+    c = _comparison
+    extensions = [name.lower()]
+    declared = declared_urls.get(name, [])
+    present = c("extensions", "in", extensions)
+    absent = [
+        c("formats_complete", "==", True),
+        c("extensions", "not in", extensions),
+    ]
+    if declared:
+        present = _logic("OR", present, c("url", "in", declared))
+        absent.append(c("url", "not in", declared))
+    return present, _logic("AND", *absent)
 
 
 def _time_filters(low, high):
@@ -109,7 +170,7 @@ def _time_state(meta, low, high):
     return "unknown"
 
 
-def compile_filters(conditions):
+def compile_filters(conditions, *, declared_urls=None):
     """Produce disjoint match/outside filters; unknown is their complement."""
     query = validate_conditions(conditions)
     parts = []
@@ -118,7 +179,8 @@ def compile_filters(conditions):
     if "bbox" in query:
         parts.append(_bbox_filters(query["bbox"]))
     if "formats" in query:
-        parts.append(_group_filters(_format_terms, *query["formats"]))
+        terms = partial(_query_format_terms, declared_urls=declared_urls or {})
+        parts.append(_group_filters(terms, *query["formats"]))
     if "extensions" in query:
         parts.append(_group_filters(_extension_terms, *query["extensions"]))
     parts.extend(
@@ -139,7 +201,7 @@ def compile_filters(conditions):
     }
 
 
-def classify_parts(meta, conditions):
+def classify_parts(meta, conditions, *, declared=()):
     """Per-condition states: imperative, independent of the filter AST."""
     query = validate_conditions(conditions)
     parts = {}
@@ -149,7 +211,8 @@ def classify_parts(meta, conditions):
         parts["bbox"] = _bbox_state(meta, query["bbox"])
     if "formats" in query:
         parts["formats"] = _group_state(
-            lambda name: format_state(meta, name), *query["formats"]
+            lambda name: _query_format_state(meta, name, declared),
+            *query["formats"],
         )
     if "extensions" in query:
         parts["extensions"] = _group_state(
@@ -163,6 +226,8 @@ def classify_parts(meta, conditions):
     return parts
 
 
-def classify(meta, conditions):
+def classify(meta, conditions, *, declared=()):
     """Reference dataset state for all conditions combined."""
-    return combine(classify_parts(meta, conditions).values())
+    return combine(
+        classify_parts(meta, conditions, declared=declared).values()
+    )

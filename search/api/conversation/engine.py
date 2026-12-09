@@ -16,6 +16,7 @@ from search.catalog.errors import BundleError
 from search.catalog.policy import CATALOG_FIELDS
 from search.catalog.query import MAX_QUERY_CHARS
 from search.planning.clock import normalize_context
+from search.planning.conditions import FORMATS
 from search.planning.predicates import (
     MAX_DAY,
     MIN_DAY,
@@ -35,6 +36,7 @@ from .calendar import (
     coverage_start,
     date_edit_text,
     exclusion_lower_bound,
+    english_month_text,
     half_year_qualifier,
     half_year_reply,
     invalid_era_literal,
@@ -66,6 +68,8 @@ from .contract import (
     ConditionChoice,
     ConditionEditRequest,
     FormatConflict,
+    FormatEdit,
+    IncludeEdit,
     InvalidCatalogCondition,
     SetCatalogCondition,
     Interval,
@@ -88,10 +92,13 @@ from .contract import (
     format_parse_within_budget,
     format_replacement,
     grounded_choice_source,
+    mistaken_format_extensions,
+    omitted_file_formats,
     paired_conditions,
     resume_choice,
     restates_alternative,
     stated_format_conditions,
+    stated_format_edit,
     stated_format_mode,
     ungrounded_extensions,
     ungrounded_formats,
@@ -194,7 +201,7 @@ def short_non_date_reply(query):
     return bool(
         re.fullmatch(
             r"(?:(?:只要|只看|改成|改為|改为|格式改成|格式改為)\s*)?(?:"
-            + "|".join(TEXT_FORMATS)
+            + "|".join(FORMATS)
             + r")|是|對|对|好|好的|yes|ok|民國|民国|西元|公元",
             query,
             re.IGNORECASE,
@@ -839,6 +846,9 @@ def _civil_interval(request, plan, calendar, relative_cues):
         if added is not None and _period_touches(previous, added):
             start, end = covering_range(previous, added)
             return Interval(start=start, end=end)
+    if calendar.english_range and plan.time_op != "clear":
+        start, end = calendar.english_range
+        return Interval(start=start, end=end)
     if calendar.exact:
         return Interval(start=calendar.exact, end=calendar.exact)
     if start := exclusion_lower_bound(calendar):
@@ -1105,7 +1115,8 @@ def _retained_time(request, plan, calendar, relative_cues):
 
 def _ungrounded_time(interval, request):
     """Check each effective bound at the same precision used in retrieval."""
-    query, committed = without_titles(request.query), request.state.time
+    query = without_titles(english_month_text(request.query)[0])
+    committed = request.state.time
     stated = stated_civil_periods(query)
     stated.update(stated_month_ranges(query))
     stated.update(stated_calendar_offsets(query, request.context))
@@ -1211,7 +1222,7 @@ def _clarification_message(plan, request):
     return None
 
 
-def _model_plan(output, request, request_id, waived, response):
+def _model_plan(output, request, request_id, waived, response, calendar):
     """Validate the planner output, or return the reply it decides."""
     failed = _planner_error(output, request_id, response)
     if failed is not None:
@@ -1219,6 +1230,7 @@ def _model_plan(output, request, request_id, waived, response):
     PlannerTurnPlan.model_validate(output)
     # The planner and turn schemas check lengths before normalizing text.
     plan = _catalogue_plan(request, TurnPlan.model_validate(output))
+    plan = _recover_named_condition(plan, request, calendar)
     if plan.action in {"reject", "clarify"}:
         message_key = plan.reason
         if plan.reason == "unsupported_condition" and _UPDATE_DATE.search(
@@ -1249,6 +1261,33 @@ def _model_plan(output, request, request_id, waived, response):
     # kept, set or chose from the pending text.
     plan = without_time(plan) if waived else plan
     return plan
+
+
+def _recover_named_condition(plan, request, calendar):
+    if plan.action != "clarify" or isinstance(request, ChoiceTurn):
+        return plan
+    has_date = bool(calendar.exact or calendar.english_range) and (
+        english_month_text(request.query)[0] != request.query
+    )
+    named_file = stated_format_edit(request.query) or omitted_file_formats(
+        request.query
+    )
+    recover = {
+        "ambiguous_time": has_date,
+        "unsupported_condition": bool(has_date or named_file),
+    }
+    if not recover.get(plan.reason) or (plan.clarification and not has_date):
+        return plan
+    topic = None if request.state.topic else request.query
+    interval = _closed_replacement_period(request.query, calendar)
+    return TurnPlan(
+        action="new_search" if topic else "refine",
+        topic=topic,
+        time_op="set" if interval else "keep",
+        time=interval,
+        formats="keep",
+        reason="none",
+    )
 
 
 def _restates_committed_conditions(request):
@@ -1413,7 +1452,7 @@ def _date_commit_question(request, state, calendar):
         return None
     if calendar.lunar_date and state.unapplied_time:
         return None
-    text = without_titles(request.query)
+    text = without_titles(english_month_text(request.query)[0])
     dates = tuple(stated_date_literals(text))
     modified = modified_date_scope(text, [match for match, _ in dates])
     time = state.time
@@ -1511,6 +1550,9 @@ def _turn_notices(cue_notices, state, calendar, query):
         notices.extend(calendar.notices)
     if calendar is None:
         return notices
+    if omitted := omitted_file_formats(query):
+        names = "、".join(omitted)
+        notices.insert(0, f"{names} 條件目前無法套用，以下結果未依它篩選。")
     if len(notices) > 4:
         notices[3:] = ["".join(notices[3:])]
     lower = _satisfied_lower_bound(state, calendar, query)
@@ -1549,6 +1591,45 @@ def _explicit_time_edit(query, calendar):
     return None
 
 
+_COMPLEX_REPLACEMENT_TIME = re.compile(
+    r"不|取消|清除|排除|以前|之[前後后]|以[後后]|"
+    r"\b(?:not|before|after|except|excluding|remove|clear)\b",
+    re.I,
+)
+
+
+def _closed_replacement_period(query, calendar):
+    if calendar.exact:
+        return Interval(start=calendar.exact, end=calendar.exact)
+    if calendar.english_range:
+        return Interval(
+            start=calendar.english_range[0], end=calendar.english_range[1]
+        )
+    text = without_titles(query)
+    if (
+        calendar.lunar_date
+        or _COMPLEX_REPLACEMENT_TIME.search(text)
+        or relative_literals(text)
+    ):
+        return None
+    periods = stated_civil_periods(text)
+    if len(periods) == 1 and len(stated_years(text)) == 2:
+        return _civil_bounds(*periods.pop())
+    return None
+
+
+def _stated_replacement(request, calendar):
+    query = request.query
+    if request.pending or not stated_format_edit(query):
+        return None, None
+    if edit := format_replacement(query):
+        return edit, None
+    if edit := format_replacement(query, allow_other_clauses=True):
+        if interval := _closed_replacement_period(query, calendar):
+            return edit, interval
+    return None, None
+
+
 def _explicit_refinement(request, calendar):
     """Use closed edit wording once a search topic has been committed."""
     if not request.state.topic:
@@ -1565,8 +1646,12 @@ def _explicit_refinement(request, calendar):
             reason="none",
         )
     time_op = _explicit_time_edit(request.query, calendar)
-    formats = None
-    if not request.pending and (context := calendar.exact_context):
+    formats, interval = _stated_replacement(request, calendar)
+    if (
+        not request.pending
+        and not formats
+        and (context := calendar.exact_context)
+    ):
         formats = dated_format_replacement(*context)
     if (
         time_op is None
@@ -1579,8 +1664,8 @@ def _explicit_refinement(request, calendar):
     return TurnPlan(
         action="refine",
         topic=None,
-        time_op=time_op or "keep",
-        time=None,
+        time_op=time_op or ("set" if interval else "keep"),
+        time=interval,
         formats=formats or "keep",
         reason="none",
     )
@@ -1592,9 +1677,9 @@ def _check_time(plan, request, inputs, confirmed, response):
     planning_request, calendar, relative_cues = inputs
     if carries_time(request.query):
         return _carried_time(plan, request.state), []
-    if (
+    if cues.before_final_time_clear(request.query) is not None and (
         exclusion_lower_bound(calendar)
-        and cues.before_final_time_clear(request.query) is not None
+        or english_month_text(request.query)[0] != request.query
     ):
         return without_time(plan), []
     retained = _retained_time(request, plan, calendar, relative_cues)
@@ -1651,6 +1736,27 @@ def _format_sources(original, planning_request, answered):
     return (original.query,)
 
 
+def _ground_named_formats(plan, request, sources):
+    written = stated_format_edit(sources[0])
+    if not written and not omitted_file_formats(sources[0]):
+        return plan
+    current = plan.formats
+    wrong = ungrounded_formats(plan, request.state, sources)
+    if not written:
+        return plan.model_copy(update={"formats": "keep"}) if wrong else plan
+    include = current.include if isinstance(current, FormatEdit) else current
+    if not wrong and isinstance(include, IncludeEdit):
+        if set(include.values) == set(written["values"]):
+            return plan
+    exclude = (
+        current.exclude
+        if isinstance(current, FormatEdit) and not wrong
+        else "keep"
+    )
+    edit = FormatEdit(include=IncludeEdit(**written), exclude=exclude)
+    return plan.model_copy(update={"formats": edit})
+
+
 def _check_plan(
     plan, request, inputs, format_sources, confirmed, response, limits
 ):
@@ -1658,6 +1764,7 @@ def _check_plan(
         return plan
     if limits.formats:
         return limits.apply(plan, request.state), []
+    plan = _ground_named_formats(plan, request, format_sources)
     if ungrounded_formats(plan, request.state, format_sources):
         return response(
             "clarification_required",
@@ -1684,6 +1791,8 @@ def _check_plan(
 def _check_extensions(plan, request, sources, response):
     values = (*sources, request.pending or "")
     if ungrounded_extensions(plan, request.state, values):
+        if mistaken_format_extensions(plan, request.query):
+            return plan.model_copy(update={"extensions": "keep"})
         return response(
             "clarification_required",
             MESSAGES["extension_not_stated"],
@@ -1802,7 +1911,9 @@ async def _plan(
             inputs[0], found, request_id, call, deadline, subjects
         )
         plan = _limit_plan(
-            _model_plan(output, request, request_id, waived, response),
+            _model_plan(
+                output, request, request_id, waived, response, calendar
+            ),
             request,
             limits,
         )
