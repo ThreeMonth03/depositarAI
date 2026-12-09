@@ -160,8 +160,8 @@ def sync_pause(facts):
             and candidate.get("manifest_sha256") == active["manifest_sha256"],
             "refresh_candidate_pending",
         ),
-        (facts["catalog_room"], "refresh_catalog_slots_full"),
         (facts["metadata_room"], "refresh_metadata_runs_full"),
+        (facts["catalog_room"], "refresh_catalog_slots_full"),
     )
     return next((reason for passed, reason in checks if not passed), None)
 
@@ -234,6 +234,15 @@ def _unresolved(previous):
         return None
     failure = previous.get("last_failure")
     failure = failure if type(failure) is dict else None
+    if (
+        status == "running"
+        and type(steps := previous.get("steps")) is list
+        and len(steps) == 1
+        and type(steps[0]) is dict
+        and steps[0].get("step") == "retire-catalogs"
+    ):
+        # The retirement journal alone tracks incomplete archive work.
+        return failure
     if status in ("failed", "running"):
         current = {
             key: previous[key] for key in FAILURE_FIELDS if key in previous
@@ -256,6 +265,8 @@ def _failure_step_history(steps, failed_step):
     ):
         return False
     history = tuple((step.get("step"), step.get("status")) for step in steps)
+    if history[:1] == (("retire-catalogs", "catalogs_retired"),):
+        history = history[1:]
     failed = (failed_step, "failed")
     if failed_step == "preflight":
         return history == (failed,)
@@ -478,16 +489,7 @@ class Run:
             self.outage_started = self.timer()
             self.summary["outage_started_at"] = observed_at(self.clock())
         started = self.timer()
-        try:
-            report = action()
-        except Exception as error:
-            if isinstance(error, ActivationOutcomeError):
-                self.active_changed = error.active_changed
-            self.summary["steps"].append(
-                _entry(name, {"status": "failed"}, self.timer() - started)
-            )
-            self.finish("failed", **self._failure(name, error))
-            raise
+        report = self.checked(name, action, started=started)
         self.summary["steps"].append(
             _entry(name, report, self.timer() - started)
         )
@@ -502,6 +504,21 @@ class Run:
             self.offline = True
         self._write()
         return report
+
+    def checked(self, name, action, *, started=None):
+        """Record failures from a step or from a check preceding that step."""
+        if started is None:
+            started = self.timer()
+        try:
+            return action()
+        except Exception as error:
+            if isinstance(error, ActivationOutcomeError):
+                self.active_changed = error.active_changed
+            self.summary["steps"].append(
+                _entry(name, {"status": "failed"}, self.timer() - started)
+            )
+            self.finish("failed", **self._failure(name, error))
+            raise
 
     def finish(self, status, **fields):
         """Record the outcome and return the summary."""

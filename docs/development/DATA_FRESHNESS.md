@@ -35,9 +35,9 @@ catalog。配方與推論 slot 相同時可以並行完成重建和驗收，交�
 短暫中斷。每個 catalog 只登記自己的 release，各項保護見
 [兩個 release 使用不同 catalog](PRODUCT_LIFECYCLE.md#兩個-release-使用不同-catalog)。
 
-1. **檢查**：讀取本地紀錄，確認現役及收據可安全退役。若收據容量不足，先在
-   product lock 內執行 `retire-receipts`，再因未完成候選或 catalog、metadata
-   容量不足而暫停（代碼見下表）。
+1. **檢查**：讀取本地紀錄。Catalog 滿額時，在同一把 product lock 內先獨立
+   嘗試退役一個 slot，再執行預檢。若收據容量不足，執行 `retire-receipts`，
+   再因未完成候選或容量不足而暫停（代碼見下表）。
 2. **同步**：以路由中的 bundle 為基準執行 `sync`（略過 TTL）。搜尋文件沒變就結束；
    變更超過門檻也結束。這兩種情況都不把新快照寫成候選，路由中的版本仍可由
    `recover-runtime` 恢復。
@@ -184,13 +184,13 @@ systemctl --user list-timers --all depositarai-catalog-refresh.timer
 |---|---|
 | 操作收據 | 確認本地狀態可安全退役後，若剩餘容量不足 16 份，自動 `retire-receipts`，移到 `retired/NNNN-receipts/`，為同步保留 1 份、為換版保留 15 份。即使未完成候選、catalog slot 或 metadata run 滿額而暫停，仍先處理容量，讓 `check-visibility` 能繼續寫入收據 |
 | 舊 release、gateway 紀錄 | `stop-release` 與切換紀錄（停機順序為 `stop-gateway`、`stop-inference`）移到 `retired/`；每次換版增加兩個項目（停機順序三個），上限 9999 |
-| 舊 catalog slot | `stop-catalog` 只停止容器；容器、網路、索引 volume 與紀錄留在磁碟，仍計入 16 個 slot 的上限 |
+| 舊 catalog slot | `stop-catalog` 移除容器和專用網路，保留索引與紀錄。滿額時排程至多退役一個不再引用的較舊 slot |
 | metadata cache | 每次同步在 `cache/runs/` 增加一筆（上限 128）；有變更時另增一份快照與 bundle |
 
-目前沒有刪除 catalog slot 或封存 metadata cache 的命令。每次有變更的更新會用掉一個
-slot，所以排程最多再換 16 減去現有 slot 數次，之後以 `refresh_catalog_slots_full`
-暫停；同步滿 128 次後以 `refresh_metadata_runs_full` 暫停。這兩項須另外提供退役
-命令。
+沒有可安全退役的 slot 時，排程以 `refresh_catalog_slots_full` 暫停。保留規則、
+退役後從快照重建和人工操作見[退役已停止的 catalog](../guide/operations.md#retire-catalog-slots)。
+Metadata runs 滿 128 次後以 `refresh_metadata_runs_full` 暫停，快照與 bundle 仍保留。
+
 
 ### 結果與故障處理
 
@@ -258,6 +258,7 @@ journal。`steps` 列出每步的結果（含失敗）與秒數，`diff` 是新�
 | `refresh_candidate_pending` | 候選不是路由中的 bundle，例如手動 staging 或上次 checkpoint；完成或放棄那次更新 |
 | `refresh_release_unrouted` | `releases/` 還有其他 release；不需要時 `stop-release` |
 | `refresh_catalog_slots_full`、`refresh_metadata_runs_full` | 見[舊資料保留](#舊資料保留) |
+| `refresh_catalog_retirement_pending` | 退役 intent 尚未完成。依[退役規則](../guide/operations.md#retire-catalog-slots)在原 daemon 接續，再確認狀態 |
 | `refresh_receipts_full` | 自動退役後仍沒有同步和換版所需的容量。由操作人員檢查仍須保留的收據及 `status`，處理容量後再執行 |
 | `refresh_missing_limit`、`refresh_changed_limit` | 先看 `sync_run` 的差異並確認來源正常。接受時手動執行一次並將相關門檻提高到核准的筆數，例如 `refresh-catalog --max-missing 25`；它會重新同步、重新判斷，timer 的門檻維持原值 |
 | `refresh_count_anomaly`、`refresh_baseline_missing` | 確認來源及現役基準後，以 `stage-catalog` 與[換上新 catalog 的順序](#換上新-catalog-的順序)手動更新 |

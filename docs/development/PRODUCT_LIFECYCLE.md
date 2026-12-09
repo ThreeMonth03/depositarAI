@@ -908,7 +908,8 @@ slot 名稱是 `catalogs/` 下的目錄名（bundle 與配方 revision 各取前
 移除失敗時可用同一命令完成剩餘工作。由舊版命令停止而保留網路的 slot 也可用相同流程
 核對和移除。先前以 Compose `stop` 人工停止的 slot 會先補上 `stopped.json`。
 
-停止的 slot 仍計入 16 個 slot 的上限；目前沒有重新啟用或刪除 slot 的命令。之後的
+已停止的 slot 在退役前仍計入 16 個 slot 的上限。釋放 slot 與重建步驟見
+[退役已停止的 catalog](../guide/operations.md#retire-catalog-slots)。之後的
 命令若選到已停止的 slot（例如回到舊配方的 `stage-catalog`），catalog 核對會因容器未
 執行而拒絕，不會自動啟動它。較舊的 operator checkout 不認得 `stop-catalog` 收據；
 回到那些版本前先執行 `retire-receipts`。

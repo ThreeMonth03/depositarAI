@@ -517,6 +517,10 @@ def _withdrawal_error_policy(_owner):
 
 
 def _teardown_error_policy(owner):
+    if owner == "search.operations.deployment.catalog_retire":
+        from search.operations.deployment import catalog_retire
+
+        return catalog_retire.CatalogRetireError, catalog_retire.ERROR_CODES
     if owner == "search.operations.deployment.catalog_stop":
         from search.operations.deployment import catalog_stop
 
@@ -692,7 +696,11 @@ _ERROR_POLICIES = {
         _cutover_error_policy,
     ),
     "search.operations.deployment.catalog_stop": (
-        frozenset({"stop-catalog", "refresh-catalog"}),
+        frozenset({"stop-catalog", "retire-catalogs", "refresh-catalog"}),
+        _teardown_error_policy,
+    ),
+    "search.operations.deployment.catalog_retire": (
+        frozenset({"retire-catalogs", "refresh-catalog"}),
         _teardown_error_policy,
     ),
     # Staged-evidence readers in other commands raise the same fixed codes.
@@ -1313,6 +1321,12 @@ def parser():
     ):
         command = commands.add_parser(name, help=text)
         command.add_argument("--dataset-id", required=True)
+    retire_catalogs = commands.add_parser(
+        "retire-catalogs", help="retire stopped, unused catalog slots"
+    )
+    retire_catalogs.add_argument(
+        "--dry-run", action="store_true", help="show what would be retired"
+    )
     commands.add_parser(
         "retire-receipts",
         help=(
@@ -1610,7 +1624,12 @@ def _refresh_report(lifecycle, config, options):
     )
 
 
+def _retire_catalogs_report(lifecycle, config, options):
+    return lifecycle.retire_catalogs(config, dry_run=options.dry_run)
+
+
 _CATALOG_REPORTS = {
+    "retire-catalogs": _retire_catalogs_report,
     "sync": _sync_report,
     "stage-catalog": _stage_report,
     "up-private": _stage_report,
@@ -1755,6 +1774,7 @@ def _load_runtime_config(product_config, options):
     if options.command.startswith("stop-") or options.command in {
         "preflight-update",
         "restore-update-catalog",
+        "retire-catalogs",
     }:
         return product_config.load_config(
             options.config,

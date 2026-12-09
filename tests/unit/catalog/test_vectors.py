@@ -19,7 +19,7 @@ import unittest
 from unittest.mock import patch
 
 from search import vector_journal
-from search.operations.catalog import execution, vectors
+from search.operations.catalog import execution, vector_dependencies, vectors
 from search.operations.catalog.policy import admin_arguments
 from search.operations.shared import private_io
 from search.tests.catalog_fixtures import (
@@ -675,6 +675,40 @@ class DurableVectorHistoryTests(unittest.TestCase):
             observed,
         )
         self.assert_no_scheduler_mutation_since(request_count)
+
+    def test_durable_first_pass_releases_vector_donor(self):
+        plan = self.context["plan"]
+        target = execution.catalog_identity(self.context)
+        donor = "1" * 12 + "-" + "2" * 12
+        digest = "3" * 64
+        intent = self.root / "vector-reuse"
+        intent.mkdir(mode=0o700)
+        execution.write_record(
+            intent,
+            "started.json",
+            {
+                "schema_version": 1,
+                "target": target,
+                "metadata_sha256": {"new": "4" * 64},
+                "hits": [
+                    {
+                        "dataset_id": "new",
+                        "source_slot": donor,
+                        "source_manifest_sha256": digest,
+                        "source_dataset_id": "old",
+                        "record_sha256": "5" * 64,
+                    }
+                ],
+            },
+        )
+        self.assertEqual(
+            {(donor, digest)},
+            vector_dependencies.unfinished_donors(self.root, plan),
+        )
+        self.run_pass(1)
+        self.assertEqual(
+            set(), vector_dependencies.unfinished_donors(self.root, plan)
+        )
 
     def test_build_reuses_durable_checkpoint_as_helper_preflight_digest(self):
         first = self.run_pass(1)

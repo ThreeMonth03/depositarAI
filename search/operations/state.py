@@ -35,6 +35,7 @@ from search.serialization import strict_json
 
 MAX_BYTES = 1024 * 1024
 MAX_OPERATIONS = 128
+CATALOG_RETIREMENT = "catalog-retirement.json"
 MODEL_MIGRATION = "model-identity-migration.json"
 RETIRED_BINDING_MARKERS = ("binding-owner.json", "binding-reservation.json")
 LEGACY_BOOTSTRAP_FILE = "--bootstrap"
@@ -457,14 +458,38 @@ def unmanaged_state_names(store):
     return names
 
 
-def _admit_operation(store, name, *, resume_revision=None):
+def _unrelated_recovery(store, project):
+    from search.operations.deployment import catalog_retire, catalog_stop
+
+    if not isinstance(project, str) or not project.startswith(
+        catalog_stop.PREFIX
+    ):
+        return False
+    name = project.removeprefix(catalog_stop.PREFIX)
+    try:
+        return bool(
+            catalog_stop.SLOT.fullmatch(name)
+            and name != catalog_retire.pending_slot(store)
+        )
+    except (OSError, ValueError, TypeError, KeyError):
+        return False
+
+
+def _admit_operation(
+    store, name, *, resume_revision=None, recovery_catalog=None
+):
     """Validate an operation and all prior intents before a new receipt."""
     if name not in OPERATIONS:
         raise ValueError("product_operation_invalid")
     try:
-        unmanaged_state_names(store)
+        names = unmanaged_state_names(store)
     except namespace.NamespaceError:
         raise ValueError("product_operation_provider_managed") from None
+    if CATALOG_RETIREMENT in names and not (
+        name == "recover-runtime"
+        and _unrelated_recovery(store, recovery_catalog)
+    ):
+        raise ProductStateError(RECOVERY_REQUIRED)
     receipts = operation_receipts(store)
     # Reserve room for both the intent and atomic completion. The existing
     # lock covers the check, execution, and final receipt publication.
@@ -702,13 +727,19 @@ def operation(
     *,
     on_started=None,
     record_failure=None,
+    recovery_catalog=None,
 ):
     """Leave a started receipt on SIGKILL; failures never become success
     receipts.
 
     If supplied, call on_started with the receipt filename before yielding.
     """
-    _admit_operation(store, name, resume_revision=revision)
+    _admit_operation(
+        store,
+        name,
+        resume_revision=revision,
+        recovery_catalog=recovery_catalog,
+    )
     operation_id = uuid.uuid4().hex
     receipt = f"op-{operation_id}.json"
     value = {
