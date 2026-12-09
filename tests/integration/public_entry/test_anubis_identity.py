@@ -519,7 +519,7 @@ class NativePublicTraceTests(NativePublicGatewayFixture):
             },
         )
         self.assertEqual(status, 200)
-        self.assertEqual(session.get("revision"), "")
+        self.assertNotIn("revision", session)
         self.assertIs(session["trace"]["enabled"], True)
 
         query = "氣候資料"
@@ -1255,7 +1255,7 @@ class NativePublicGatewayTests(OfficeGatewayFixture):
         self.assertEqual(access["principal"]["kind"], "private")
         status, session = self.private_json("POST", "/api/session", payload={})
         self.assertEqual(status, 200)
-        self.assertEqual(session.get("revision"), "")
+        self.assertNotIn("revision", session)
         first = self.counter_snapshot()
         self.change_route(self.revisions[1])
         self.native_turn(self.revisions[1], "client-a")

@@ -498,15 +498,13 @@ class WebsiteView(APIView):
         state = request.scope["state"]
         if state.get("operator"):
             return response
-        version = None
         if response.data is not None:
             shape = self._response_shape(request, response)
             if shape == "turn":
                 response.data = browser_turn(response.data, state["key_file"])
-                version = response.data["result"]["revision"]
             else:
                 response.data = public_fields(shape, response.data)
-        filter_headers(response.headers, version)
+        filter_headers(response.headers)
         return response
 
     def _response_shape(self, request, response):
@@ -735,18 +733,16 @@ def _session_view(sessions, captured, backend, trace, settings):
                     if proof is not None:
                         response[QUOTA_REFUND] = proof
                 return response
-            return Response(
-                {
-                    "token": token,
-                    "version": 0,
-                    "expires_in": store.ttl,
-                    "max_turns": store.max_turns,
-                    "revision": settings.revision
-                    if request.scope["state"].get("operator")
-                    else "",
-                    "trace": trace.status(session),
-                }
-            )
+            reply = {
+                "token": token,
+                "version": 0,
+                "expires_in": store.ttl,
+                "max_turns": store.max_turns,
+                "trace": trace.status(session),
+            }
+            if request.scope["state"].get("operator"):
+                reply["revision"] = settings.revision
+            return Response(reply)
 
         async def patch(self, request):
             WithdrawChoice.model_validate(request.data)

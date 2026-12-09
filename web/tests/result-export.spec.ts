@@ -816,7 +816,8 @@ test("real BFF reply, displayed cards and both downloaded files agree without ex
       item.url().endsWith("/api/turn") && item.request().method() === "POST",
   );
   await ask(page, "找2024年的氣候資料 CSV");
-  const actual = await (await response).json();
+  const turn = await response;
+  const actual = await turn.json();
   await expect(exportOption(page, "JSON")).toBeEnabled();
   const before = [...requests];
   const json = JSON.parse(await download(page, "JSON", info));
@@ -843,11 +844,11 @@ test("real BFF reply, displayed cards and both downloaded files agree without ex
   );
   expect(actual.result.search.data_version).toMatch(/^data-[a-f0-9]{24}$/);
   expect(json.metadata.data_version).toBe(actual.result.search.data_version);
-  expect(actual.result.revision).toBe(actual.result.search.data_version);
-  expect(actual.result.search.catalog_manifest_sha256).toBe(
-    actual.result.search.data_version.slice(5).padEnd(64, "0"),
-  );
-  expect(actual.result.search.filter_scope).toBe("none");
+  expect(turn.headers()["x-bff-revision"]).toBeUndefined();
+  expect(actual.result).not.toHaveProperty("revision");
+  expect(actual.result.timing_ms).toEqual({ total: expect.any(Number) });
+  expect(actual.result.search).not.toHaveProperty("catalog_manifest_sha256");
+  expect(actual.result.search).not.toHaveProperty("filter_scope");
   expect(actual.result.search).not.toHaveProperty("ranking");
   for (const internal of [
     "api_revision",

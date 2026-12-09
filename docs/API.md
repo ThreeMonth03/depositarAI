@@ -4,6 +4,10 @@
 [網站 HTTP 契約](SEARCH_WEBSITE.md#瀏覽器-http-契約)，不直接取得這裡的 service key。
 完整產品的啟動與路由由[產品 CLI](development/PRODUCT_LIFECYCLE.md)管理。
 
+BFF 依[公開欄位清單](../web/src/search/public-fields.json)投影瀏覽器回應。
+搜尋與復原回應可附公開資料版號 `result.search.data_version` 與整輪耗時
+`result.timing_ms.total`（毫秒）。私有 API 可提供來源版本、catalog 雜湊與分階段計時。
+
 API factory 是 `search.api.conversation.app:create_app`。條件檢索是內部模組，
 不另外提供單輪或 planned HTTP 服務；不接受任意模型、工具或上游 URL。
 HTTP 層使用 Django／DRF，非同步工作由 ADRF view 呼叫既有對話與檢索服務。

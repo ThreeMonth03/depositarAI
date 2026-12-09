@@ -86,7 +86,7 @@ test("one real private search, responsive results and session reset", async ({
     await page.getByRole("button", { name: "送出搜尋" }).click();
     const session = await sessionReply;
     expect(session.status()).toBe(200);
-    expect(await session.json()).toHaveProperty("revision", "");
+    expect(await session.json()).not.toHaveProperty("revision");
 
     const response = await turnReply;
     expect(response.status()).toBe(200);
@@ -97,7 +97,11 @@ test("one real private search, responsive results and session reset", async ({
     expect(dataVersion).toMatch(/^data-[a-f0-9]{24}$/);
     proof.data_version = dataVersion;
     expect(proof.data_version).toBe(process.env.DEPOSITAR_EXPECT_DATA_VERSION);
-    expect(response.headers()["x-bff-revision"]).toBe(dataVersion);
+    expect(response.headers()["x-bff-revision"]).toBeUndefined();
+    expect(reply.result).not.toHaveProperty("revision");
+    expect(reply.result.search).not.toHaveProperty("catalog_manifest_sha256");
+    expect(reply.result.search).not.toHaveProperty("filter_scope");
+    expect(reply.result.timing_ms).toEqual({ total: expect.any(Number) });
     proof.cards = Array.isArray(reply.result?.search?.cards)
       ? reply.result.search.cards.length
       : 0;
