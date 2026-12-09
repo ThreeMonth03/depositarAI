@@ -632,6 +632,8 @@ python3 scripts/depositarai.py --config "$product_config" activate-gateway
 
 瀏覽器驗收依[連線與試用](#private-website-access)。記錄每個啟動命令的耗時，
 並從瀏覽器送出第一個搜尋時計到頁面顯示結果。命令內的暖機搜尋可另記於啟動耗時。
+自動驗收可檢查瀏覽器回應的 `result.status`、`result.search.cards` 與實際顯示的卡片。
+排序服務由啟動命令的內建搜尋探針核對，瀏覽器回應使用網站對外的欄位。
 
 需要結束隔離演練時，依[停止命令](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PRODUCT_LIFECYCLE.md#停止命令)
 先拆除 gateway，再依本次啟動紀錄停止 release 和 inference。
