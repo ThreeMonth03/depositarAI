@@ -13,7 +13,7 @@ import unittest
 from unittest.mock import patch
 
 from search.catalog.bundle import CatalogBundle, RESOURCE_CONTEXT_NAME
-from search.catalog.build import identity
+from search.catalog.build import identity, normalize
 from search.catalog.errors import BundleError
 from search.operations.documents import controller, enrichment, sets
 from search.operations.metadata import sync as metadata_sync
@@ -697,6 +697,87 @@ class ResourceEnrichmentTests(unittest.TestCase):
         )
         self.assertNotIn("<p>", entry["index_text"])
         self.assertEqual(1, report["included_count"])
+
+    def pdf_profile_with_line_breaks(self):
+        self.rows[0]["resources"][0]["format"] = "PDF"
+        self.base = self.sync()
+        profile = self.make_profile()
+        profile["result"].update(
+            detected_mime="application/pdf",
+            columns=[],
+            text="서울 大氣 데이터 "
+            + "水 " * 308
+            + "澎 \t\n湖\u3000縣 ，資料 PDF 2023 年",
+            rows_observed=None,
+        )
+        return self.publish(profile)
+
+    def test_catalog_build_repairs_pdf_text_from_an_existing_profile_set(self):
+        profile = self.pdf_profile_with_line_breaks()
+        selected = self.publish_set(
+            [
+                {
+                    "dataset_id": DATASET,
+                    "resource_id": RESOURCE,
+                    "profile_sha256": profile.stem,
+                }
+            ]
+        )
+        before = (profile.read_bytes(), selected.read_bytes())
+        with (
+            patch.object(
+                enrichment.source,
+                "acquire",
+                side_effect=AssertionError("resource acquisition"),
+            ),
+            patch.object(
+                enrichment.source, "fetch", side_effect=AssertionError("fetch")
+            ),
+            patch.object(
+                enrichment.extractor,
+                "extract",
+                side_effect=AssertionError("resource extraction"),
+            ),
+        ):
+            result = self.sync(profile_set=selected)
+
+        document, entry = self.sealed_profile(result)
+        text = "서울 大氣 데이터 " + "水" * 308 + "澎湖縣,資料 PDF 2023 年"
+        self.assertEqual(text, entry["index_text"])
+        self.assertEqual(text[:320], entry["context"]["excerpt"])
+        self.assertEqual(
+            text[:320], document["resource_context"][0]["excerpt"]
+        )
+        self.assertIn(text, document["content"])
+        self.assertNotRegex(
+            document["content"], r"[\u4e00-\u9fff]\s+[\u4e00-\u9fff]"
+        )
+        self.assertEqual(profile.stem, entry["profile_sha256"])
+        self.assertEqual(before, (profile.read_bytes(), selected.read_bytes()))
+
+    def test_carry_forward_repairs_a_legacy_sealed_pdf_profile(self):
+        profile = self.pdf_profile_with_line_breaks()
+        with patch.object(
+            normalize, "join_cjk_file_text", side_effect=lambda text: text
+        ):
+            legacy = self.sync(profile_files=[profile])
+        old_document, old_entry = self.sealed_profile(legacy)
+        self.assertIn("澎 湖 縣", old_entry["index_text"])
+
+        rebuilt = self.carry(legacy)
+        document, entry = self.sealed_profile(rebuilt)
+        text = "서울 大氣 데이터 " + "水" * 308 + "澎湖縣 ,資料 PDF 2023 年"
+        self.assertEqual(text, entry["index_text"])
+        self.assertEqual(text[:320], entry["context"]["excerpt"])
+        self.assertEqual(profile.stem, entry["profile_sha256"])
+        self.assertIn(text, document["content"])
+        self.assertNotEqual(
+            old_document["depositar_document_sha256"],
+            document["depositar_document_sha256"],
+        )
+        self.assertEqual(
+            (document, entry), self.sealed_profile(self.carry(rebuilt))
+        )
 
     def many_profiles(self, count, *, dataset_groups=None):
         template = deepcopy(self.rows[0])

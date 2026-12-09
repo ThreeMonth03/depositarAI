@@ -41,6 +41,26 @@ _SUPPRESSED_TAG_TOKEN_RE = re.compile(
 
 _WHITESPACE_RE = re.compile(r"\s+")
 
+# Han (unified, extensions and compatibility), kana, bopomofo,
+# ideographic punctuation and East Asian width forms used as punctuation.
+# Korean uses spaces between words, including at Hangul–Han boundaries.
+_CJK_CHARS = (
+    "\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff"
+    "\U00020000-\U0002ee5f\U0002f800-\U0002fa1f"
+    "\U00030000-\U0003347f"
+    "\u3040-\u30ff\u31f0-\u31ff\uff66-\uff9f"
+    "\U0001aff0-\U0001afff\U0001b000-\U0001b16f"
+    "\u3100-\u312f\u31a0-\u31bf"
+    "\u3001-\u303f\uff01\uff08\uff09\uff0c\uff0e"
+    "\uff1a\uff1b\uff1f\uff3b\uff3d\uff5b\uff5d\uff5f-\uff65"
+)
+_CJK_WHITESPACE_RE = re.compile(rf"(?<=[{_CJK_CHARS}])\s+(?=[{_CJK_CHARS}])")
+
+
+def join_cjk_file_text(value: str) -> str:
+    """Join adjacent Han, kana, bopomofo and supported punctuation."""
+    return _CJK_WHITESPACE_RE.sub("", value)
+
 
 class _TextExtractor(HTMLParser):
     _SUPPRESSED = frozenset({"script", "style", "noscript"})
@@ -116,22 +136,18 @@ def _clean_unicode(extracted: str, counters: MutableMapping[str, Any]) -> str:
     return unicodedata.normalize("NFKC", cleaned)
 
 
-def _clean_text(
-    value: Any,
-    limit_name: str,
+def _extract_plain_text(
+    value: str,
     counters: MutableMapping[str, Any],
     field_name: str,
     *,
-    required: bool = False,
-    truncate: bool = True,
+    join_cjk: bool,
 ) -> str:
-    if value is None:
-        value = ""
-    if not isinstance(value, str):
-        raise policy.BundleError("%s must be a string or null" % field_name)
-
-    original = value
-    value = unicodedata.normalize("NFKC", html.unescape(value))
+    value = html.unescape(value)
+    if join_cjk:
+        # NFKC folds fullwidth punctuation into ASCII punctuation.
+        value = join_cjk_file_text(value)
+    value = unicodedata.normalize("NFKC", value)
     parser = _TextExtractor()
     try:
         parser.feed(value)
@@ -143,8 +159,31 @@ def _clean_text(
     extracted = " ".join(parser.parts)
     if extracted != value:
         _increment(counters, "html_fields_cleaned")
+    return extracted
 
+
+def _clean_text(
+    value: Any,
+    limit_name: str,
+    counters: MutableMapping[str, Any],
+    field_name: str,
+    *,
+    required: bool = False,
+    truncate: bool = True,
+    join_cjk: bool = False,
+) -> str:
+    if value is None:
+        value = ""
+    if not isinstance(value, str):
+        raise policy.BundleError("%s must be a string or null" % field_name)
+
+    extracted = _extract_plain_text(
+        value, counters, field_name, join_cjk=join_cjk
+    )
     cleaned = _clean_unicode(extracted, counters)
+    if join_cjk:
+        # HTML and control cleanup can expose additional whitespace runs.
+        cleaned = unicodedata.normalize("NFKC", join_cjk_file_text(cleaned))
     limit = policy.STRING_LIMITS[limit_name]
     if len(cleaned) > limit:
         if not truncate:
@@ -154,7 +193,7 @@ def _clean_text(
         marker = "...[truncated]"
         cleaned = cleaned[: limit - len(marker)] + marker
         _increment(counters, "truncated_fields")
-    if original != cleaned:
+    if value != cleaned:
         _increment(counters, "normalized_fields")
     if required and not cleaned:
         raise policy.BundleError(
@@ -633,13 +672,15 @@ def resource_profile_content(
         raise policy.BundleError("resource profile content is malformed")
     truncated = len(columns) > resource_contract.MAX_COLUMNS
 
-    def public_text(value: Any, limit_name: str, field: str) -> str:
+    def public_text(
+        value: Any, limit_name: str, field: str, *, join_cjk: bool = False
+    ) -> str:
         nonlocal truncated
         before = counters.get("truncated_fields", 0) + counters.get(
             "fess_fields_truncated_after_redaction", 0
         )
         result = _redacted_fess_text(
-            _clean_text(value, limit_name, counters, field),
+            _clean_text(value, limit_name, counters, field, join_cjk=join_cjk),
             limit_name,
             counters,
         )
@@ -656,7 +697,10 @@ def resource_profile_content(
     remaining = resource_contract.MAX_COLUMN_TOTAL_CHARS
     for column in columns[: resource_contract.MAX_COLUMNS]:
         cleaned = public_text(
-            column, "resource_context_column", "resource context column"
+            column,
+            "resource_context_column",
+            "resource context column",
+            join_cjk=True,
         )
         if len(cleaned) > remaining:
             cleaned = cleaned[:remaining]
@@ -670,7 +714,10 @@ def resource_profile_content(
         " ".join(bounded_columns)
         if file_format == "CSV"
         else public_text(
-            text, "resource_context_index_text", "resource context index text"
+            text,
+            "resource_context_index_text",
+            "resource context index text",
+            join_cjk=True,
         )
     )
     return {
@@ -710,6 +757,23 @@ def _clean_enrichment_entry(
         result["truncated"] = result["truncated"] or content["truncated"]
     result["context"] = context
     return result
+
+
+def _join_sealed_file_text(entry: Dict[str, Any]) -> None:
+    """Normalize a validated copy without reinterpreting sealed HTML."""
+    context = entry["context"]
+    if context["format"] == "CSV":
+        context["columns"] = [
+            unicodedata.normalize("NFKC", join_cjk_file_text(column))
+            for column in context["columns"]
+        ]
+        entry["index_text"] = " ".join(context["columns"])
+    else:
+        text = unicodedata.normalize(
+            "NFKC", join_cjk_file_text(entry["index_text"])
+        )
+        entry["index_text"] = text
+        context["excerpt"] = text[: resource_contract.MAX_EXCERPT_CHARS]
 
 
 def resource_enrichment(
@@ -761,6 +825,8 @@ def resource_enrichment(
             raise policy.BundleError(
                 "resource context does not match its dataset resource"
             )
+        if sealed:
+            _join_sealed_file_text(entry)
     return validated
 
 
