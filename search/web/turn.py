@@ -33,7 +33,10 @@ def _commit(session, result, query):
         session.state, session.pending = result.state, None
         session.pending_choice = None
         session.retrieval_text = result.retrieval_text
-        if unresolved_reference(query) == "option_reference":
+        if (
+            result.followup_notice
+            or unresolved_reference(query) == "option_reference"
+        ):
             query = result.state.topic
     elif result.status == "clarification_required":
         _commit_question(session, result, query)
@@ -42,6 +45,9 @@ def _commit(session, result, query):
     session.overview, session.overview_version = None, None
     session.overview_trace = None
     search = result.search
+    session.has_previous_results = (
+        result.status == "ok" and search is not None and bool(search.cards)
+    )
     if result.status == "ok" and search is not None and search.relevant_count:
         session.overview = OverviewRequest(
             query=query,

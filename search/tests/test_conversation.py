@@ -3399,6 +3399,92 @@ class ConversationHTTPTests(unittest.TestCase):
             (value["status"], value["reason"], value["notices"]),
         )
 
+    def test_planner_rejected_followups_repeat_the_committed_search(self):
+        self.backend.plan = {
+            **PLAN,
+            "topic": "河川水位",
+            "time_op": "set",
+            "time": {"start": "2024", "end": "2024"},
+            "formats": include("CSV"),
+        }
+        self.backend.english = {"topic_en": ["river water level"]}
+        prior = self.send(query="找 2024 年的河川水位 CSV 資料").json()
+        self.assertEqual("ok", prior["status"], prior)
+        self.assertTrue(prior["search"]["cards"])
+        original = [p for op, p, _ in self.backend.calls if op == "retrieve"]
+        self.backend.plan = {
+            **PLAN,
+            "action": "reject",
+            "topic": None,
+            "reason": "off_topic",
+        }
+        for query, message in (
+            ("總共有幾筆觀測紀錄？", "followup_not_answered"),
+            ("用河川水位幫我發想咖啡店名", "followup_not_answered"),
+            (
+                "Which station reported the highest water level?",
+                ("followup_not_answered_en"),
+            ),
+        ):
+            with self.subTest(query=query):
+                self.backend.calls.clear()
+                value = self.send(
+                    query=query,
+                    state=prior["state"],
+                    previous_search=prior["retrieval_text"],
+                ).json()
+                self.assertEqual("ok", value["status"], value)
+                self.assertEqual(MESSAGES[message], value["followup_notice"])
+                self.assertEqual([], value["notices"])
+                self.assertEqual(prior["state"], value["state"])
+                self.assertEqual(
+                    prior["retrieval_text"], value["retrieval_text"]
+                )
+                calls = {op: p for op, p, _ in self.backend.calls}
+                self.assertEqual(original, [calls["retrieve"]])
+                self.assertNotIn("previous_search", calls["conversation_plan"])
+                self.assertNotIn("conversation_translate", calls)
+
+    def test_planner_rejection_override_requires_scope_topic_and_results(self):
+        state = {"topic": "河川水位"}
+        past = {"previous_search": {"query": "河川水位"}}
+        for decision, reason, action, context in (
+            ("search", "off_topic", "reject", {}),
+            ("search", "off_topic", "reject", past),
+            ("search", "off_topic", "reject", {"state": state}),
+            ("out_of_scope", "off_topic", "reject", {"state": state, **past}),
+            ("unsafe", "unsafe", "reject", {"state": state, **past}),
+            ("search", "unsafe", "reject", {"state": state, **past}),
+            ("search", "missing_topic", "clarify", {"state": state, **past}),
+        ):
+            with self.subTest(decision=decision, reason=reason, **context):
+                self.backend.calls.clear()
+                self.backend.scope = {"decision": decision}
+                self.backend.plan = {
+                    **PLAN,
+                    "action": action,
+                    "topic": None,
+                    "reason": reason,
+                }
+                result = self.send(
+                    query="請幫我想一個咖啡店名", **context
+                ).json()
+                status = (
+                    "rejected"
+                    if action == "reject"
+                    else "clarification_required"
+                )
+                self.assertEqual(
+                    (status, reason), (result["status"], result["reason"])
+                )
+                self.assertNotIn("followup_notice", result)
+                expected = ["scope"]
+                if decision == "search":
+                    expected.append("conversation_plan")
+                self.assertEqual(
+                    expected, [op for op, _, _ in self.backend.calls]
+                )
+
     def test_a_value_question_with_a_reversed_range_is_framed(self):
         # The order question came before the gate, which reads the question
         # after the reply, framed as the search it becomes.

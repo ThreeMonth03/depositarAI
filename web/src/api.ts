@@ -82,6 +82,7 @@ export type TurnResult = {
   state: SearchState;
   timing_ms: { total?: number };
   notices?: string[];
+  followup_notice?: string;
   condition_warning?: string;
   search: null | {
     cards: Card[];
@@ -466,6 +467,8 @@ function result(value: unknown): boolean {
       (typeof value.timing_ms.total === "number" &&
         Number.isFinite(value.timing_ms.total))) &&
     (value.notices === undefined || strings(value.notices)) &&
+    (value.followup_notice === undefined ||
+      typeof value.followup_notice === "string") &&
     (value.condition_warning === undefined ||
       typeof value.condition_warning === "string") &&
     (value.search === null ||

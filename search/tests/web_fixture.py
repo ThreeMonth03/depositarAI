@@ -53,6 +53,16 @@ def _refinement_plan(query):
 
 def _conversation_plan(payload):
     query = payload["query"]
+    if query in {
+        "請用目前的主題幫我想一個咖啡店名",
+        "Name a café after the current topic.",
+    }:
+        return {
+            **PLAN,
+            "action": "reject",
+            "topic": None,
+            "reason": "off_topic",
+        }
     clarification = next(
         (
             reason

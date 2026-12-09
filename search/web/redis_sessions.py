@@ -138,6 +138,13 @@ if KEYS[3] then
             redis.call('SET', KEYS[6], ARGV[6], 'PX', ttl)
         end
     end
+    if KEYS[7] then
+        if ARGV[7] == '' then
+            redis.call('DEL', KEYS[7])
+        else
+            redis.call('SET', KEYS[7], ARGV[7], 'PX', ttl)
+        end
+    end
 end
 redis.call('SET', KEYS[1], ARGV[2], 'XX', 'KEEPTTL')
 if KEYS[4] then redis.call('DEL', KEYS[4]) end
@@ -168,7 +175,8 @@ return {
     redis.call('GET', KEYS[3]),
     redis.call('GET', KEYS[4]),
     KEYS[5] and redis.call('GET', KEYS[5]) or false,
-    KEYS[6] and redis.call('GET', KEYS[6]) or false
+    KEYS[6] and redis.call('GET', KEYS[6]) or false,
+    KEYS[7] and redis.call('GET', KEYS[7]) or false
 }
 """
 
@@ -207,8 +215,8 @@ if ARGV[2] == '1' and redis.call('GET', KEYS[2]) then return 2 end
 -- Revoke first. Redis can reject an allocating first write at maxmemory,
 -- and an error advancing the generation must leave the token revoked.
 redis.call('DEL',
-    KEYS[1], KEYS[2], KEYS[3], KEYS[5], KEYS[6], KEYS[7], KEYS[8])
-for i = 9, #KEYS do
+    KEYS[1], KEYS[2], KEYS[3], KEYS[5], KEYS[6], KEYS[7], KEYS[8], KEYS[9])
+for i = 10, #KEYS do
     redis.call('ZREM', KEYS[i], KEYS[1])
 end
 local generation = redis.call('GET', KEYS[4]) or '0'
@@ -551,7 +559,7 @@ class RedisSessions(Sessions):
             pass
 
     async def _load_turn(self, key, owner):
-        raw, claim, metadata, attempts, extra, generation = await self._script(
+        record = await self._script(
             _READ_TURN,
             [
                 key,
@@ -560,10 +568,15 @@ class RedisSessions(Sessions):
                 key + ":attempts",
                 key + ":catalog",
                 key + ":catalog-generation",
+                key + ":previous-results",
             ],
         )
+        raw, claim, metadata, attempts, extra, generation, previous = record
         session = self._owned(raw, owner)
         _restore_metadata(session, metadata)
+        session.has_previous_results = (
+            previous == str(session.version).encode()
+        )
         await self._load_catalog(key, raw, session, extra, generation)
         return raw, session, claim, attempts
 
@@ -673,6 +686,7 @@ class RedisSessions(Sessions):
                     key + ":attempts",
                     key + ":catalog",
                     key + ":catalog-generation",
+                    key + ":previous-results",
                     *self._indexes(session),
                 ],
                 raw,
@@ -741,11 +755,15 @@ class RedisSessions(Sessions):
             # as the record.
             metadata = _encode_metadata(value)
             generation = generation if catalog_state else ""
+            # Bind to the committed version so an older writer can advance
+            # the session without either consuming or refreshing this proof.
+            previous = str(value.version) if value.has_previous_results else ""
             if (
                 len(record)
                 + len(metadata)
                 + len(catalog_state)
                 + len(generation)
+                + len(previous)
                 > MAX_SESSION_STATE_BYTES
             ):
                 raise ValueError("session state exceeds its reserved size")
@@ -755,9 +773,10 @@ class RedisSessions(Sessions):
                     key + ":attempts",
                     key + ":catalog",
                     key + ":catalog-generation",
+                    key + ":previous-results",
                 ]
             )
-            args.extend([metadata, catalog_state, generation])
+            args.extend([metadata, catalog_state, generation, previous])
         return await self._script(_UPDATE, keys, *args)
 
     async def _commit(self, key, owner, version, session, claim):

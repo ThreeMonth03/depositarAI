@@ -584,6 +584,7 @@ class SharedSessionsTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(state["topic"], "河川水質")
         self.assertEqual(state["time"], {"start": "2020", "end": "2025"})
         self.assertEqual(state["formats"]["include"], ["CSV"])
+
         self.upstream_a.status = "clarification_required"
         self.upstream_a.reason = "location_not_supported"
         clarify = await self.turn(self.a, token, 2, "附近")
@@ -605,6 +606,23 @@ class SharedSessionsTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(upstream.calls[-1]["pending"], "附近")
         self.assertEqual(upstream.calls[-1]["state"], state)
         self.assertEqual(upstream.clients[-1], self.upstream_a.clients[-1])
+
+    async def test_previous_results_cross_bffs_without_a_reply_snapshot(self):
+        token = await self.start(self.a)
+        text = RetrievalText(
+            query="河川水質", query_en=["river water quality"]
+        )
+        self.upstream_a.retrieval_text = self.upstream_b.retrieval_text = text
+        self.assertEqual(200, (await self.turn(self.a, token, 0)).status_code)
+        self.upstream_b.results = plain_search()
+        second = await self.turn(self.b, token, 1)
+        self.assertEqual(200, second.status_code, second.text)
+        self.assertEqual(
+            text.model_dump(), self.upstream_b.calls[-1]["previous_search"]
+        )
+        self.assertEqual([], second.json()["result"]["search"]["cards"])
+        self.assertEqual(200, (await self.turn(self.a, token, 2)).status_code)
+        self.assertNotIn("previous_search", self.upstream_a.calls[-1])
 
     async def test_contract_14_can_continue_a_session_with_new_conditions(
         self,
