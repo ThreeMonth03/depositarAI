@@ -48,6 +48,30 @@ test("shows a recovered search question above the result cards", async ({
   expect(noticeBox!.y).toBeLessThan(cardBox!.y);
 });
 
+test("labels an unsupported condition while keeping time and format", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await ask(page, "找 2018 年的潮位觀測");
+  await ask(page, "只要 CSV");
+  await expect(
+    applied(page).filter({ hasText: wholeYear("2018") }),
+  ).toBeVisible();
+  await expect(
+    applied(page).filter({ hasText: listsFormat("CSV") }),
+  ).toBeVisible();
+
+  const limit = "影像解析度至少 620 dpi";
+  await ask(page, `${limit}，保留年份`);
+  await expect(caption(page)).toHaveText(`未套用：「${limit}」`);
+  await expect(
+    applied(page).filter({ hasText: wholeYear("2018") }),
+  ).toBeVisible();
+  await expect(
+    applied(page).filter({ hasText: listsFormat("CSV") }),
+  ).toBeVisible();
+});
+
 test("search → format → year, reset; real website and private API HTTP", async ({
   page,
 }) => {

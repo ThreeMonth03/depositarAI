@@ -215,7 +215,6 @@ _CONDITION_WORDS = re.compile(
     re.IGNORECASE,
 )
 _CLAUSE = re.compile(r"[^,.;!?。]+")
-
 _TOPIC_JOIN = re.compile(r"\s*(?:以及|[和與与及、])\s*")
 _TOPIC_ALTERNATIVE = re.compile(r"或|還是|还是|跟|/")
 _NAMED_TOPIC = re.compile(

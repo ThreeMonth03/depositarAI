@@ -6474,6 +6474,156 @@ class CalendarCommitTests(unittest.TestCase):
         for literal in dates:
             self.assertIn(literal, value["message"])
 
+    def test_month_and_season_edits_apply_inside_the_committed_year(self):
+        self.previous["time"] = {"start": "2024-02", "end": "2024-10"}
+        self.previous["formats"] = format_state(["CSV"])
+        for query, start, end in (
+            ("改查 2 月到 4 月的資料", "2024-02-01", "2024-04-30"),
+            ("換成春季至秋季", "2024-03-01", "2024-11-30"),
+            ("改成第二季到第三季", "2024-04-01", "2024-09-30"),
+            ("Change it to March through June.", "2024-03-01", "2024-06-30"),
+            ("改查 2020 年 2 月到 4 月", "2020-02-01", "2020-04-30"),
+            ("改成 2020 年春季到夏季", "2020-03-01", "2020-08-31"),
+        ):
+            with self.subTest(query=query):
+                value, retrieval = self.turn(
+                    query,
+                    action="clarify",
+                    topic=None,
+                    reason="ambiguous_time",
+                    clarification="month",
+                )
+                self.assertEqual("ok", value["status"], value)
+                self.assertEqual([{"start": start, "end": end}], retrieval)
+                self.assertEqual(
+                    self.previous["topic"], value["state"]["topic"]
+                )
+                self.assertEqual(
+                    self.previous["formats"],
+                    value["search"]["applied_conditions"]["formats"],
+                )
+
+    def test_yearless_month_edits_still_ask_without_one_closed_year(self):
+        for time in (
+            None,
+            {"start": "2020", "end": "2024"},
+            {"start": "2024", "end": None},
+        ):
+            with self.subTest(time=time):
+                self.previous["time"] = time
+                result = self.turn("把時間改成三月到六月")
+                self.assert_calendar_question(*result, "時間")
+
+    def test_cross_year_season_does_not_assume_a_boundary(self):
+        self.previous["time"] = {"start": "2024", "end": "2024"}
+        self.assert_calendar_question(*self.turn("改成秋季到冬季"), "時間")
+
+    def test_unsupported_clauses_leave_unmentioned_conditions_applied(self):
+        self.previous["time"] = {"start": "2016", "end": "2016"}
+        self.previous["formats"] = format_state(["CSV"], exclude=["ZIP"])
+        self.previous["extensions"] = format_state(["csv"])
+        for limit, retained in (
+            ("工期介於 3 個月到 7 個月", "仍沿用全年範圍"),
+            ("檔案大小不到 53 MB", "保留年份"),
+            ("解析度要高於 1800 dpi", "保留格式"),
+            ("至少 7100 筆", "保留格式"),
+        ):
+            with self.subTest(limit=limit):
+                value, retrieval = self.unsupported_turn(
+                    f"{limit}，{retained}"
+                )
+                self.assertEqual("ok", value["status"], value)
+                self.assertEqual(self.previous, value["state"])
+                self.assertEqual(
+                    [{"start": "2016-01-01", "end": "2016-12-31"}], retrieval
+                )
+                self.assertIn(
+                    f"未套用的條件：「{limit}」。目前無法依此篩選，未套用。",
+                    value["notices"],
+                )
+                operations = [op for op, _, _ in self.http.backend.calls]
+                self.assertEqual(1, operations.count("conversation_plan"))
+                self.assertNotIn("conversation_translate", operations)
+
+    def unsupported_turn(self, query):
+        return self.turn(
+            query, action="clarify", topic=None, reason="unsupported_condition"
+        )
+
+    def test_unsupported_clause_does_not_block_new_or_cleared_conditions(self):
+        self.previous["time"] = {"start": "2016", "end": "2016"}
+        self.previous["formats"] = format_state(["CSV"], exclude=["ZIP"])
+        for edit, bounds, expected_formats in (
+            (
+                "2020 年",
+                {"start": "2020-01-01", "end": "2020-12-31"},
+                self.previous["formats"],
+            ),
+            (
+                "改成 XLSX",
+                {"start": "2016-01-01", "end": "2016-12-31"},
+                format_state(["XLSX"], exclude=["ZIP"]),
+            ),
+            (
+                "改為二月到六月",
+                {"start": "2016-02-01", "end": "2016-06-30"},
+                self.previous["formats"],
+            ),
+            (
+                "取消時間，改成 XLSX",
+                None,
+                format_state(["XLSX"], exclude=["ZIP"]),
+            ),
+            ("取消格式", {"start": "2016-01-01", "end": "2016-12-31"}, None),
+        ):
+            with self.subTest(edit=edit):
+                value, retrieval = self.unsupported_turn(
+                    f"檔案不得大於 27 MB，{edit}"
+                )
+                self.assertEqual("ok", value["status"], value)
+                self.assertEqual([bounds], retrieval)
+                self.assertEqual(
+                    expected_formats,
+                    value["search"]["applied_conditions"].get("formats"),
+                )
+                self.assertTrue(
+                    any("27 MB" in notice for notice in value["notices"])
+                )
+
+    def test_unsupported_only_and_supported_only_keep_the_planner_question(
+        self,
+    ):
+        for query in ("只要工期至少 3 個月", "保留年份，改成 XLSX"):
+            with self.subTest(query=query):
+                result = self.unsupported_turn(query)
+                self.assert_calendar_question(*result, "無法依這個條件篩選")
+
+    def test_partial_condition_without_topic_or_clue_still_asks(self):
+        self.previous = SearchState().model_dump()
+        result = self.unsupported_turn("至少 540 筆，只要 XLSX")
+        self.assert_calendar_question(*result, "無法依這個條件篩選")
+
+    def test_successful_topic_change_does_not_omit_clauses(self):
+        value, _ = self.turn("換查夜市分布，保留年份", topic="夜市分布")
+        self.assertEqual("ok", value["status"], value)
+        self.assertEqual("夜市分布", value["state"]["topic"])
+        self.assertFalse(
+            any("目前無法依此篩選" in n for n in value["notices"])
+        )
+
+    def test_scope_refusals_stop_a_partial_condition_search(self):
+        self.previous["time"] = {"start": "2016", "end": "2016"}
+        for verdict, reason in (
+            ("unsafe", "unsafe"),
+            ("out_of_scope", "off_topic"),
+        ):
+            with self.subTest(verdict=verdict):
+                self.http.backend.scope = {"decision": verdict}
+                reply, retrieval = self.turn("工期至少 3 個月，保留年份")
+                self.assertEqual("rejected", reply["status"])
+                self.assertEqual(reason, reply["reason"])
+                self.assertEqual([], retrieval)
+
     def test_minimum_record_count_does_not_change_requested_coverage(self):
         for query, plan, bounds, count in (
             (

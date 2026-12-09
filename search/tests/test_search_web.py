@@ -416,6 +416,50 @@ class WebHTTPTests(unittest.TestCase):
         self.assertEqual(self.upstream.calls[0]["top_k"], 20)
         self.assertNotIn("messages", self.upstream.calls[-1])
 
+    def test_unsupported_notice_and_kept_conditions_reach_the_browser(self):
+        backend = ConversationFixture()
+        backend.plan = {**PLAN, "topic": "河岸護欄", "formats": include("CSV")}
+        engine = ConversationEngine(
+            Settings(
+                "a" * 40, "b" * 64, Path("/catalog"), Path("/unused"), True, 20
+            ),
+            backend,
+        )
+
+        async def run(payload, *_keys):
+            return await engine.turn(
+                TurnRequest.model_validate(payload), "test"
+            )
+
+        limit = "檔案大小小於 36 MB"
+        with patch.object(self.upstream, "turn", side_effect=run):
+            first = self.turn(query="找 2018 年河岸護欄 CSV")
+            backend.plan = {
+                **PLAN,
+                "action": "clarify",
+                "topic": None,
+                "reason": "unsupported_condition",
+            }
+            second = self.turn(query=f"{limit}，保留年份", version=1)
+        self.assertEqual(200, first.status_code, first.text)
+        self.assertEqual(200, second.status_code, second.text)
+        initial = first.json()["result"]
+        value = second.json()["result"]
+        self.assertEqual("ok", value["status"], value)
+        self.assertEqual(initial["state"], value["state"])
+        self.assertEqual(
+            initial["search"]["applied_conditions"],
+            value["search"]["applied_conditions"],
+        )
+        self.assertEqual(
+            {"start": "2018", "end": "2018"}, value["state"]["time"]
+        )
+        self.assertEqual(formats(["CSV"]), value["state"]["formats"])
+        self.assertIn(
+            f"未套用的條件：「{limit}」。目前無法依此篩選，未套用。",
+            value["notices"],
+        )
+
     def test_repeated_search_overview_uses_the_committed_topic(self):
         from search.tests.web_fixture import Backend
 

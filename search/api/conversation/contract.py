@@ -798,6 +798,13 @@ def carries_time(query):
     )
 
 
+def carries_formats(query):
+    """Whether a complete current clause explicitly keeps file formats."""
+    return _group_commands((query,), "formats") == dict.fromkeys(
+        _FILE_GROUPS, "keep"
+    )
+
+
 def clears_files(query):
     """Recognize a standalone file-filter cancellation."""
     text = _bounded_format_text(query)
@@ -1127,6 +1134,37 @@ def checked_format_edit(plan, state, texts):
             edit["exclude"], current, exclusions
         )
     return _checked_format_groups(plan, edit)
+
+
+def literal_format_patch(clause, state):
+    """Read a complete supported format clause using the normal edit rules."""
+    text = _file_format_text(clause)
+    inclusion = _written_format_inclusion(text)
+    if not inclusion and _FORMAT_ITEM_RE.fullmatch(text):
+        inclusion = {"mode": "any", "values": sorted(stated_formats(text))}
+    if not (
+        inclusion
+        or _required_format_replacement(text)
+        or _format_addition(text, state.formats)
+        or _EXCLUSION_EDIT.fullmatch(text)
+        or _group_commands((clause,), "formats")
+    ):
+        return None
+    plan = TurnPlan(
+        action="refine",
+        topic=None,
+        time_op="keep",
+        time=None,
+        formats={"include": inclusion, "exclude": "keep"}
+        if inclusion
+        else "keep",
+        reason="none",
+    )
+    plan = checked_file_groups(plan, state, (clause,), "formats")
+    checked = checked_format_edit(plan, state, (clause,))
+    if checked is None:
+        raise FormatConflict("format edit exceeds its limit")
+    return checked.formats
 
 
 def _checked_format_groups(plan, edit):
