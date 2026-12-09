@@ -388,7 +388,7 @@ assert not runner.actions, runner.actions
         self.assertIn(
             "listen unix:/tmp/edge-https.sock ssl proxy_protocol;", direct
         )
-        self.assertIn("limit_conn vm_peer 12;", direct)
+        self.assertIn("limit_conn vm_peer 24;", direct)
         self.assertIn("limit_conn vm_total 48;", direct)
         self.assertIn(
             "proxy_set_header X-Real-IP $proxy_protocol_addr;", direct
@@ -438,6 +438,37 @@ assert not runner.actions, runner.actions
         )
         self.assertNotEqual(rejected.returncode, 0)
         self.assertEqual(rejected.stdout, b"")
+
+    def test_vm_limits_http_by_trusted_client_address_for_both_transports(
+        self,
+    ):
+        for config in (
+            edge.render_vm(
+                self.entry.public_origin, "origin.test", edge.LOOPBACK, 443
+            ),
+            edge.render_vm(
+                self.entry.public_origin,
+                "origin.test",
+                edge.LOOPBACK,
+                18443,
+                transport=edge.SSH_REVERSE,
+                vm_bind_address=edge.LOOPBACK,
+            ),
+        ):
+            for directive in (
+                b"proxy_protocol on;",
+                b"listen unix:/tmp/edge-https.sock ssl proxy_protocol;",
+                b"set_real_ip_from unix:;",
+                b"real_ip_header proxy_protocol;",
+                b"limit_req_zone $binary_remote_addr"
+                b" zone=vm_http_rate:1m rate=30r/s;",
+                b"limit_conn_zone $binary_remote_addr zone=vm_http_peer:1m;",
+                b"limit_req zone=vm_http_rate burst=90 nodelay;",
+                b"limit_req_status 429;",
+                b"limit_conn vm_http_peer 18;",
+                b"limit_conn_status 429;",
+            ):
+                self.assertIn(directive, config)
 
 
 class NativeBudgetTests(unittest.TestCase):

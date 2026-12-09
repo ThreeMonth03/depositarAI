@@ -36,6 +36,7 @@ ORIGIN_SETTINGS = b"# origin settings "
 # entry wait up to 130 seconds for an upstream response.
 GATEWAY_CONNECTIONS = 32
 GATEWAY_READ_SECONDS = 130
+VM_TCP_PEER_LIMIT = 24
 
 
 class ConnectionBudgetError(ValueError):
@@ -319,7 +320,7 @@ def render_vm(
         authority_parts,
         "$proxy_protocol_addr",
         listen,
-        ConnectionBudget(),
+        ConnectionBudget(peer=VM_TCP_PEER_LIMIT),
         hsts=hsts,
         VM_MAINTENANCE_PATH=f"{DIRECTORY}/{VM_MAINTENANCE_FILE}",
         VM_MAINTENANCE_HEADER=VM_MAINTENANCE_HEADER,

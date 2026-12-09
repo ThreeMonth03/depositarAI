@@ -1885,8 +1885,10 @@ curl --fail --silent --show-error http://127.0.0.1:18083/ | grep -F '<div id="ro
 ### 辦公室 HTTPS 邊緣入口
 
 辦公室瀏覽器 → VM HTTPS → 主機 Nginx（mTLS）→ Anubis／APISIX → native
-gateway → 現役網站與 API。直連模式核對 VM IPv4 /32 和用戶端憑證。VM 無法直連時，
-使用下方的 [SSH 反向轉送](#office-edge-ssh-reverse) 承載同一條 mTLS 連線。VM 使用
+gateway → 現役網站與 API。此部署預設使用 `direct`。VM 是公眾流量的唯一入口。
+產品主機不得直接對一般公眾提供服務，入口只接受核准的 VM 來源 IPv4 /32 和用戶端
+憑證。VM 無法直連時，使用 [`ssh-reverse`](#office-edge-ssh-reverse)
+承載同一條 mTLS 連線。VM 使用
 [Compose 設定](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/edge-tls/vm.compose.json)
 中固定 digest 的 Nginx。主機的代理有獨立封存，在同一代、已驗證相容的版本之間用
 `switch-gateway` 切換和回退時保持運行。
@@ -1941,8 +1943,7 @@ bash scripts/generate-edge-tls-test-certs.sh "$edge_certs" "$office_dns" "$origi
    在原入口 state root 下以新設定重新 prepare，恢復 Redis／Anubis 資料後用
    `--reuse-stopped-state` 啟動。若 HTTPS authority、入口金鑰與 native TLS 皆沿用，
    gateway 可保持運行。保留舊 checkout 和入口封存供[停機回退](#rollback-office-edge-tls)。
-   authority 變更時，依[首次啟用順序](#first-native-public-entry)
-   重建相符的 gateway 與 release 公開契約。
+   更換 HTTPS authority 時，依下方的[測試入口變更](#change-office-edge-authority)。
 4. `product_state_root` 取自現役產品設定的 `state_root`，供 GPU 擁有權快照定位
    主機代理的封存。`entry_config` 指向入口設定，`origin_materials` 指向私有
    `origin/` 目錄。以管理者核對過的 VM leaf 憑證計算 DER 的 SHA-256 指紋，
@@ -2006,6 +2007,27 @@ cookie 的 Secure 屬性。從兩個核准來源送出請求，核對 Redis 各�
 cookie、token 與原始資料留在私有紀錄內。正常切換與回退後，再核對相同主機代理
 container ID、HTTPS 搜尋及配額。
 
+<a id="change-office-edge-authority"></a>
+
+#### 更換辦公室測試入口網址
+
+1. 用既有測試 CA 簽發符合新 DNS 名稱的伺服器憑證，準備新 VM 私有世代目錄。
+   若沿用非預設 HTTPS 埠，將埠寫入新的 `public_origin`。確認測試客戶端能解析
+   新名稱到 VM，並核對新憑證的 SAN 和 CA。
+2. 保留舊產品／入口設定、兩端代理世代與 checkout。另備私有入口設定，
+   更新 `public_origin`，讓新產品設定的 `native_public_entry` 指向這份設定。
+   用新設定先建置映像。以現役設定執行 `preflight-update --target-config`，
+   加上目標 checkout 的 `--target-source`，並執行入口儲存預檢。
+3. 取得站台租約後，依[首次啟用順序](#first-native-public-entry)和
+   [保留狀態流程](#retire-legacy-public-entry)停用外層入口，停止舊公眾入口、
+   gateway 與 release。用新設定重啟 release，準備及啟用相符的 gateway，
+   再重建公眾入口。沿用已核對的資料與金鑰。主機 origin 與 VM 都用新 authority
+   建立及啟動新世代，驗證 TLS、挑戰、搜尋、追問、摘要、重設及來源配額。
+
+跨 authority 回退需重做上述停機流程，使用舊產品設定和 checkout 重建舊 release
+公開契約及 gateway，再恢復舊主機 origin 和 VM 世代。舊入口使用反向轉送時，依
+[反向世代回退](#rollback-office-edge-transport)恢復轉送。
+
 <a id="office-edge-hsts"></a>
 
 #### 啟用或回退 HSTS
@@ -2063,11 +2085,15 @@ curl --cacert "$office_ca" -fsS -D - -o /dev/null "$public_origin/healthz"
 `Strict-Transport-Security`。回應可帶標準 HTTP 傳輸標頭
 `Date`、`Server`、`Content-Length` 和 `Connection`。
 
+VM 達到 HTTP 速率或併發上限時直接回 HTTP 429，該請求不送往主機。VM 保留主機
+回傳的 429 格式與 `Retry-After`。TLS 前的 TCP 上限會拒絕連線。
+
 #### 入口連線預算
 
 | 位置 | 預算 | 理由 |
 | --- | --- | --- |
-| VM TCP 監聽 | 每來源 12 條、全站 48 條、待接受佇列 64 | 在 TLS 之前限制開啟的 socket。12 條容納兩組各約六條的瀏覽器資產連線。48 條即使各佔 TCP 轉送、TLS 和上游的四個 socket，256 個 worker 位置仍有餘裕。待接受佇列容許短暫的流量突峰。 |
+| VM TCP 監聽 | 每來源 24 條、全站 48 條、待接受佇列 64 | 在 TLS 之前限制開啟的 socket。每來源多留 6 條給交握、閒置連線及能回 HTTP 429 的空間。48 條即使各佔 TCP 轉送、TLS 和上游的四個 socket，256 個 worker 位置仍有餘裕。 |
+| VM HTTP 入口 | 每來源每秒 30 個請求，突發額度 90 個且不排隊，並行上限 18 個請求 | 18 條可容納三組各約六條的瀏覽器請求。突發額度讓共用 NAT 的瀏覽器同時載入挑戰及資產，也涵蓋搜尋、追問、摘要和輪詢。 |
 | 主機 origin TCP 監聽 | 全站 48 條、待接受佇列 64 | origin 在交握前計入總額度。直連時 TCP peer 是 VM，SSH 反向轉送時是主機 loopback 經專用 bridge 的閘道位址。VM 依實際訪客位址執行每來源額度，origin 對轉送連線適用總量與單連線時限。 |
 | 防爬 HTTP 入口 | 每來源 12 條、全站 16 條 | 讓共用來源的 12 條並行請求可進入既有請求與訪客配額檢查。全站上限為 BFF 32 條併發預算的一半，保留空間給私有流量。共用的 AI 排程仍依各自的准入規則運作。 |
 | HTTP 標頭 | 一般緩衝 1 KiB、兩塊各 8 KiB 的大緩衝 | TLS 代理、防爬代理、APISIX 與網站 Nginx 明確使用相同的解析緩衝。每個欄位須放進一塊緩衝，通行證與訪客 cookie 可以同時放進普通的 Cookie 標頭。 |
@@ -2077,6 +2103,9 @@ curl --cacert "$office_ca" -fsS -D - -o /dev/null "$public_origin/healthz"
 
 Nginx 用 5 秒的完整標頭期限和 64 個原始欄位的上限，在重建轉送標頭前拒絕
 超額或重複的單值欄位。內容讀寫的 5 秒閒置計時器適用於兩次操作的間隔。
+VM 的 HTTP 限流以 RealIP 從私有 Unix socket 上的 PROXY protocol 取回的
+TCP peer 位址計數，忽略訪客送來的轉送標頭。共用 NAT 的訪客共用 VM 額度。
+兩種辦公室傳輸都套用此上限，Anubis 與 APISIX 仍在主機做細部配額。
 HTTPS 停止送出後，外層 TCP 轉送可能仍有資料等待用戶端讀取，這些連線由
 150 秒的 TCP 閒置時限回收。
 第一跳的來源與全站連線預算與大小上限共同限制一個來源能占用的資源。公開流量
@@ -2308,6 +2337,8 @@ EDGE_TLS_VM_DIR="$direct_vm_dir" office_vm_direct_compose up -d --pull never
 
 直連未如期通過 HTTPS、搜尋或配額驗證時，依序還原反向模式。啟動服務後先在
 VM 核對 loopback 監聽，再啟動 VM 代理並驗證同一 HTTPS 網址。
+若這次同時變更 authority，先依[測試入口變更](#change-office-edge-authority)
+恢復舊的 release 公開契約、gateway 和公眾入口，再接回原反向世代。
 
 ```sh
 # VM
