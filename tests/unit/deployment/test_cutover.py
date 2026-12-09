@@ -2,11 +2,13 @@
 
 from contextlib import ExitStack, redirect_stderr, redirect_stdout
 from dataclasses import replace
+import errno
 import hashlib
 import io
 import json
 import os
 from pathlib import Path
+import stat
 import subprocess
 import sys
 import tempfile
@@ -15,7 +17,8 @@ import unittest
 from unittest.mock import MagicMock, Mock, patch
 
 from search.operations import cli, lifecycle, model_integrity, model_volume
-from search.operations import state
+from search.operations import config as product_config, state
+from search.operations.catalog.client_lease import lease_digest
 from search.operations.deployment import (
     composition,
     cutover,
@@ -28,7 +31,7 @@ from search.operations.config import (
     NativePublicEntry,
     model_volume_name,
 )
-from search.operations.shared import private_io
+from search.operations.shared import private_io, source_identity
 from search.operations.state import (
     ActivationOutcomeError,
     StateStore,
@@ -771,6 +774,301 @@ class CutoverTests(unittest.TestCase):
                         retired.rmdir()
         self.stop_gateway.assert_not_called()
         self.assertEqual(self.pointer, self.read("active.json"))
+
+    def release_stop_fixture(self):
+        engine = FakeDocker()
+        network = TARGET_RELEASE + "_website"
+        engine.network(network, TARGET_RELEASE)
+        api, *_ = engine.run(TARGET_RELEASE, {network}, 3)
+        slot = TARGET_RELEASE.removeprefix("depositar-ai-")
+        lease = {"release_project": TARGET_RELEASE, "api_container_id": api}
+        with locked_state(self.config) as store:
+            for name, value in {
+                "compose.json": {
+                    "name": TARGET_RELEASE,
+                    "networks": {"website": {"name": network}},
+                },
+                "lease.json": lease,
+                "complete.json": {"lease_sha256": lease_digest(lease)},
+            }.items():
+                write_record(store.fd, f"releases/{slot}/{name}", value)
+        return SimpleNamespace(
+            slot=self.config.state_root / "releases" / slot,
+            stop=lambda: lifecycle.stop_release(
+                self.config, slot=slot, docker_runner=engine
+            ),
+            archive=self.config.state_root / "retired/0001-release",
+            engine=engine,
+        )
+
+    def repair_stop_from_guide(self, fixture, *, archive=False):
+        guide = (
+            Path(__file__).resolve().parents[3] / "docs/guide/operations.md"
+        )
+        section = guide.read_text(encoding="utf-8").split(
+            "#### 復原未完成封存或結束 stop 收據\n", 1
+        )[1]
+        script = section.split("<<'PY'\n", 1)[1].split("\nPY\n", 1)[0]
+        arguments = ["-", "fixture.json", fixture.slot.name]
+        arguments.append(fixture.archive.name if archive else "-")
+        with (
+            patch.object(
+                product_config, "load_config", return_value=self.config
+            ),
+            patch.object(
+                source_identity,
+                "require_clean_revision",
+                return_value=REVISION,
+            ),
+            patch.object(sys, "argv", arguments),
+        ):
+            exec(compile(script, str(guide), "exec"), {})
+
+    def assert_stop_recovered(self, fixture):
+        self.assertFalse(fixture.slot.exists())
+        self.assertFalse(fixture.engine.containers)
+        self.assertFalse(fixture.engine.networks)
+        self.assertEqual(self.pointer, self.read("active.json"))
+        report = self.preflight()
+        self.assertEqual("passed", report["status"])
+        self.assertEqual("passed", report["checks"]["retirement"]["status"])
+        self.assertEqual("passed", report["checks"]["site_lock"]["status"])
+
+    def assert_started_stop_blocks_recovery(self, fixture):
+        status = lifecycle.status(self.config)
+        self.assertIn("operation_incomplete", status["recovery_reasons"])
+        self.assertIn(
+            ("stop-release", "started"),
+            [
+                (row["operation"], row["status"])
+                for row in status["operations"]
+            ],
+        )
+        with self.assertRaisesRegex(
+            ValueError, "^product_operation_recovery_required$"
+        ):
+            fixture.stop()
+        with self.assertRaisesRegex(
+            ValueError, "^runtime_recovery_operation_started$"
+        ):
+            lifecycle.recover_runtime(self.config)
+        with self.assertRaisesRegex(
+            ValueError, "^product_operation_recovery_required$"
+        ):
+            self.preflight()
+
+    def assert_archive_entry_or_slot_rename_disk_full(self, operation):
+        fixture = self.release_stop_fixture()
+        open_directory = private_io.open_child_directory
+        rename = os.rename
+
+        def open_entry(parent, name, **options):
+            fd = open_directory(parent, name, **options)
+            if operation == "open" and name == fixture.archive.name:
+                os.close(fd)
+                raise OSError(errno.ENOSPC, "fixture disk full")
+            return fd
+
+        def move_entry(source, destination, **options):
+            if operation == "rename" and source == fixture.slot.name:
+                raise OSError(errno.ENOSPC, "fixture disk full")
+            return rename(source, destination, **options)
+
+        with (
+            patch.object(private_io, "open_child_directory", open_entry),
+            patch.object(os, "rename", move_entry),
+            self.assertRaisesRegex(
+                teardown.TeardownError, "^teardown_failed$"
+            ),
+        ):
+            fixture.stop()
+        self.assertTrue(fixture.slot.is_dir())
+        self.assertEqual([], list(fixture.archive.iterdir()))
+        self.assert_unsealed_archive_recovered(fixture)
+
+    def test_archive_entry_open_disk_full(self):
+        self.assert_archive_entry_or_slot_rename_disk_full("open")
+
+    def test_archive_slot_rename_disk_full(self):
+        self.assert_archive_entry_or_slot_rename_disk_full("rename")
+
+    def assert_unsealed_archive_recovered(self, fixture):
+        with self.assertRaisesRegex(
+            ValueError, "^update_preflight_retirement$"
+        ):
+            self.preflight()
+        self.repair_stop_from_guide(fixture, archive=True)
+        self.assertEqual("release_stopped", fixture.stop()["status"])
+        self.assert_stop_recovered(fixture)
+
+    def test_seal_publication_disk_full(self):
+        fixture = self.release_stop_fixture()
+        candidate = {"project": TARGET_RELEASE}
+        standby = {"release_project": TARGET_RELEASE, "revision": REVISION}
+        with locked_state(self.config) as store:
+            store.write("release-candidate.json", candidate)
+            write_record(store.fd, "gateway-standby/intent.json", standby)
+        publish = private_io.write_file
+
+        def write(parent, name, encoded, **options):
+            if name == "retired.json":
+                raise OSError(errno.ENOSPC, "fixture disk full")
+            return publish(parent, name, encoded, **options)
+
+        with (
+            patch.object(private_io, "write_file", write),
+            self.assertRaisesRegex(
+                teardown.TeardownError, "^teardown_failed$"
+            ),
+        ):
+            fixture.stop()
+        self.assertTrue((fixture.archive / fixture.slot.name).is_dir())
+        with self.assertRaisesRegex(
+            teardown.TeardownError, "^teardown_release_unknown$"
+        ):
+            fixture.stop()
+        with self.assertRaisesRegex(
+            ValueError, "^update_preflight_retirement$"
+        ):
+            self.preflight()
+        self.repair_stop_from_guide(fixture, archive=True)
+        self.assertEqual(candidate, self.read("release-candidate.json"))
+        restored = self.config.state_root / "gateway-standby/intent.json"
+        self.assertEqual(standby, json.loads(restored.read_bytes()))
+        self.assertEqual("release_stopped", fixture.stop()["status"])
+        self.assert_stop_recovered(fixture)
+
+    def test_stop_outcome_disk_full(self):
+        fixture = self.release_stop_fixture()
+        original = StateStore.write
+
+        def write(store, name, value, **options):
+            if (
+                value.get("operation") == "stop-release"
+                and value["status"] == "staged"
+            ):
+                raise OSError(errno.ENOSPC, "fixture disk full")
+            return original(store, name, value, **options)
+
+        with (
+            patch.object(StateStore, "write", write),
+            self.assertRaises(OSError),
+        ):
+            fixture.stop()
+        seal = fixture.archive / "retired.json"
+        before = seal.read_bytes()
+        self.assert_started_stop_blocks_recovery(fixture)
+        self.repair_stop_from_guide(fixture)
+        self.assertEqual(before, seal.read_bytes())
+        self.assert_stop_recovered(fixture)
+
+    def test_killed_after_container_removal(self):
+        fixture = self.release_stop_fixture()
+
+        def remove(docker, argv, **options):
+            result = original(docker, argv, **options)
+            if argv[5:7] == ["rm", "--force"]:
+                raise KeyboardInterrupt  # Bypass the stop's failure receipt.
+            return result
+
+        original = FakeDocker.__call__
+        with (
+            patch.object(FakeDocker, "__call__", remove),
+            self.assertRaises(KeyboardInterrupt),
+        ):
+            fixture.stop()
+        self.assertEqual(2, len(fixture.engine.containers))
+        self.assert_started_stop_blocks_recovery(fixture)
+        self.repair_stop_from_guide(fixture)
+        self.assertEqual("release_stopped", fixture.stop()["status"])
+        self.assert_stop_recovered(fixture)
+
+    def assert_killed_at_seal(self, stage):
+        fixture = self.release_stop_fixture()
+        publish, fsync, unlink = private_io.write_file, os.fsync, os.unlink
+        killed = False
+
+        def interrupt():
+            nonlocal killed
+            killed = True
+            raise KeyboardInterrupt
+
+        def sync(fd):
+            regular = stat.S_ISREG(os.fstat(fd).st_mode)
+            if (regular and stage == "before") or not regular:
+                interrupt()
+            fsync(fd)
+            if stage == "after":
+                interrupt()
+
+        def remove(name, **options):
+            # SIGKILL would skip the writer's finally block.
+            if killed:
+                return
+            if stage == "link":
+                interrupt()
+            unlink(name, **options)
+
+        def write(parent, name, encoded, **options):
+            with ExitStack() as changes:
+                if name == "retired.json":
+                    changes.enter_context(patch.object(os, "fsync", sync))
+                    changes.enter_context(patch.object(os, "unlink", remove))
+                return publish(parent, name, encoded, **options)
+
+        with (
+            patch.object(private_io, "write_file", write),
+            self.assertRaises(KeyboardInterrupt),
+        ):
+            fixture.stop()
+        self.recover_killed_seal(fixture, stage)
+
+    def recover_killed_seal(self, fixture, stage):
+        self.assert_started_stop_blocks_recovery(fixture)
+        if stage == "directory":
+            self.assertTrue((fixture.archive / "retired.json").is_file())
+            subprocess.run(["sync", "-f", "--", fixture.archive], check=True)
+            self.repair_stop_from_guide(fixture)
+        else:
+            self.assertTrue(list(fixture.archive.glob(".record-*")))
+            self.repair_stop_from_guide(fixture, archive=True)
+            self.assertEqual("release_stopped", fixture.stop()["status"])
+        self.assert_stop_recovered(fixture)
+
+    def test_killed_before_seal_file_sync(self):
+        self.assert_killed_at_seal("before")
+
+    def test_killed_after_seal_file_sync(self):
+        self.assert_killed_at_seal("after")
+
+    def test_killed_after_seal_link(self):
+        self.assert_killed_at_seal("link")
+
+    def test_killed_before_seal_directory_sync(self):
+        self.assert_killed_at_seal("directory")
+
+    def test_lease_replaced_at_slot_rename(self):
+        fixture = self.release_stop_fixture()
+        original = os.rename
+        lease_path = fixture.slot / "lease.json"
+        replacement = json.loads(lease_path.read_bytes())
+        replacement["api_container_id"] = "f" * 64
+
+        def rename(source, destination, **options):
+            if source == fixture.slot.name:
+                lease_path.write_text(
+                    json.dumps(replacement), encoding="utf-8"
+                )
+            return original(source, destination, **options)
+
+        with patch.object(os, "rename", rename):
+            self.assertEqual("release_stopped", fixture.stop()["status"])
+        archived = fixture.archive / fixture.slot.name
+        lease = json.loads((archived / "lease.json").read_bytes())
+        complete = json.loads((archived / "complete.json").read_bytes())
+        self.assertEqual(replacement, lease)
+        self.assertNotEqual(complete["lease_sha256"], lease_digest(lease))
+        self.assert_stop_recovered(fixture)
 
     def test_live_catalog_query_failure_stops_the_cutover_before_gpu_check(
         self,

@@ -656,6 +656,7 @@ $cli switch-gateway
 並依[失敗診斷步驟](#diagnose-operation-failure)核對 slot 與操作收據。確認該 slot 未路由、
 可以停用後，從 clean checkout 執行 `$cli stop-release --release "$release_slot"`。
 若原因為 `teardown_release_identity_changed`，先核對該 slot 目前的 lease 與容器身分。
+若清理因磁碟已滿或程序被終止而中斷，依[停止 release 中斷後復原](#recover-interrupted-release-stop)操作。
 
 <a id="end-release-rollback"></a>
 
@@ -665,6 +666,198 @@ $cli switch-gateway
 `$cli stop-release --release OLD_RELEASE_SLOT --end-rollback` 停止舊版本。
 `stop-release` 對仍可切回的版本要求 `--end-rollback`，否則回報
 `teardown_release_previous`。
+
+<a id="recover-interrupted-release-stop"></a>
+
+### 停止 release 中斷後復原
+
+先暫停會修改同一份 state 的排程及操作，確認當次 stop 程序已結束。若磁碟已滿，
+先恢復 `state_root` 與 Docker 儲存的可用空間及 inode。從執行 stop 的 clean checkout
+用同一份 `product_config` 執行 `$cli status`，核對 `operations`、`recovery_reasons`
+與路由。將 `state_root` 設為此設定的產品狀態目錄，`release_slot` 設為當次
+`--release` 的值。用 `active.json`、
+`gateway/intent.json` 和實際路由確認該 slot 未路由，並確認沒有待收尾的 switch。
+
+用 `docker ps -a --no-trunc` 和 `docker network ls --no-trunc` 各加上
+`--filter "label=com.docker.compose.project=depositar-ai-$release_slot"`，核對當次
+project 的容器與網路。凡 slot 已移入封存的情況，兩個命令都應成功且清單為空。
+如果 slot 已重建、仍在服務、同時存在於兩處，或無法將檔案與收據對應到此次停止，
+保留現場交由維護者處理。所有路徑均相對於該站的 `state_root`。
+
+#### 建立封存項目或移動 slot 時空間不足
+
+1. `stop-release` 回報 `teardown_failed`，slot 還在 `releases/SLOT/`，Docker 資源
+   已移除。`retired/NNNN-release/` 可能為空且沒有 `retired.json`，也可能尚未建立。
+   若留下空項目，預檢回報 `update_preflight_retirement`。連失敗收據也寫不下時，
+   CLI 可能回報 `error_type=OSError`，且預檢先被 `started` 收據擋下。
+2. 有空項目時，依下文復原它。若沒有項目，略過封存搬移。若 `status` 仍列出
+   `started`，先依下文結束該收據。用原命令重試
+   `$cli stop-release --release "$release_slot"`，原本有 `--end-rollback` 時保留。
+3. 確認輸出 `release_stopped`、slot 已移入帶 `retired.json` 的封存，再做下方預檢。
+
+#### 發布封存 seal 時空間不足
+
+1. `stop-release` 回報 `teardown_failed`，`releases/SLOT/` 已移入
+   `retired/NNNN-release/SLOT/`，但該項目缺少 `retired.json`。若收據已結束，
+   重試 stop 會回報 `teardown_release_unknown`，預檢回報 `update_preflight_retirement`。
+   若收據還是 `started`，預檢先回報 `product_operation_recovery_required`。
+2. 依下文將該項目中已移出的檔案移回原位，並結束尚為 `started` 的收據。
+   用原命令及參數重試 stop，讓它重新封存。
+3. 確認輸出 `release_stopped`、新項目有 `retired.json`，再做下方預檢。
+
+#### 寫入 stop 結果收據時空間不足
+
+1. CLI 回報 `code=product_operation_failed`、`error_type=OSError`。
+   slot 與 `retired.json` 都已封存，但 `status` 仍列出 `stop-release` 的
+   `started` 收據與 `operation_incomplete`。stop 和預檢會回報
+   `product_operation_recovery_required`，`recover-runtime` 則回報
+   `runtime_recovery_operation_started`。
+2. 核對 `retired/NNNN-release/retired.json` 為 schema 1、`kind=release`、
+   `removed.project` 符合此 slot，且只有一個硬連結。依下文只結束收據。
+3. 確認沒有此 stop 的 `started`，原封存仍可讀，再做下方預檢。
+
+#### 移除容器後或同步 seal 前後遭 SIGKILL
+
+1. 被終止的程序沒有機會回報 CLI 錯誤。下一次 `status` 列出
+   `started` 與 `operation_incomplete`，stop、預檢及 `recover-runtime`
+   會出現上一段的拒絕碼。若切在容器移除後，可能還有部分容器、網路和原位 slot。
+   若切在 seal 發布前後，slot 可能已移走，並留下 `.record-<32 位十六進位>`。
+2. slot 仍在原位且無封存項目時，只結束收據，再重試原 stop 命令。封存未完成時，
+   先復原該項目並結束收據，再重試原命令。若 `retired.json` 已發布，依上一段
+   核對完整封存，再只結束收據。若 seal 與暫存檔仍是同 inode 的兩個硬連結，
+   依下文復原該未完成項目。
+3. 確認原位 slot 已移走，封存可讀且沒有 `started`，再做下方預檢。
+
+#### 移動 slot 時 lease 被置換
+
+1. stop 可能已回報 `release_stopped`，`status` 顯示該 stop 為 `staged`。
+   檢查 `retired/NNNN-release/SLOT/lease.json`。若有完整的 `complete.json`，
+   算出 lease 的摘要，與其 `lease_sha256` 比對。也可將 `lease.json` 的
+   `api_container_id` 與此次 stop 前保存的 API 容器 ID 比對。
+
+   ```sh
+   python3 -c 'import json, sys; from search.operations.catalog.client_lease import lease_digest; print(lease_digest(json.load(sys.stdin)))' \
+     < "$state_root/retired/$archive_name/$release_slot/lease.json"
+   ```
+
+   置換後的 lease 仍可能通過退役預檢，因為該檢查只核對封存的 seal。
+2. 確認原位 slot 已不存在、該 project 的容器及網路清單皆空，且現役路由仍指向
+   原來的其他 release。保留封存，在私有事件紀錄註記該份 lease 身分不可靠。
+   若需要再次部署該版本，從其 clean checkout 依正常流程執行 `start-release`，
+   由啟動流程產生新 lease。
+3. 核對後執行下方預檢。以退役封存保留觀察結果，後續啟動以新 lease 為準。
+
+#### 復原未完成封存或結束 stop 收據
+
+在產品 checkout 根目錄執行下面的命令。`archive_name` 設為本次 stop 的
+`NNNN-release` 目錄名。選取前先核對它是該次中斷留下的項目，且只有原位或歸檔
+其中一份未重建的 slot；`compose.json` 的 `name` 須等於該 project。若封存
+有 `release-candidate.json` 或 `gateway-standby/intent.json`，核對其
+`project` 或 `release_project` 也等於該 project。核對來源與目的都在同一可寫
+檔案系統，目錄為操作者擁有的真實 `0700` 目錄，紀錄是 `0600` 普通檔案。
+只結束收據且 seal 已發布時，先用原封存名稱執行
+`sync -f -- "$state_root/retired/$archive_name"`。同步成功或沒有封存項目時，
+將 `archive_name` 設為 `-`。
+
+命令持有產品鎖，先把可辨認的檔案移回原路徑以供 stop 重試，再把未完成項目與
+殘留暫存檔移到 `state_root/.release-stop-recovery-*/` 保留。最後把唯一且與
+此 checkout 相符的 `started` stop 收據原子改記為失敗。若命令中斷，重新核對路徑
+及收據。原封存項目已移入保留目錄時，改用 `archive_name=-` 結束收據。
+
+```sh
+python3 - "$product_config" "$release_slot" "$archive_name" <<'PY'
+import json
+import os
+from pathlib import Path
+import re
+import sys
+import tempfile
+
+from search.operations.config import load_config
+from search.operations.deployment.gateway import bindings
+from search.operations.deployment.release.controller import SLOT
+from search.operations.shared.private_io import open_directory, read_file
+from search.operations.shared.source_identity import require_clean_revision
+from search.operations.state import MAX_BYTES, close_interrupted, locked_state, started_receipts
+
+
+def record(directory, name):
+    fd = open_directory(directory)
+    try:
+        return json.loads(read_file(fd, name, mode=0o600, max_bytes=MAX_BYTES))
+    finally:
+        os.close(fd)
+
+
+def sync_directories(*paths):
+    for path in paths:
+        fd = open_directory(path)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+
+
+config_path, slot, name = sys.argv[1:]
+if not SLOT.fullmatch(slot) or (name != "-" and not re.fullmatch(r"[0-9]{4}-release", name)):
+    raise SystemExit("Check the release slot and retirement entry names.")
+revision = require_clean_revision(Path.cwd())
+config = load_config(Path(config_path), inspect_models=False, inspect_tls=False)
+with locked_state(config, inspect_models=False) as store:
+    project = "depositar-ai-" + slot
+    if (os.path.lexists(store.root / bindings.JOURNAL)
+            or project in bindings.routed_release_projects(store)):
+        raise SystemExit("Resolve routing before repairing the stop.")
+    pending = started_receipts(store)
+    for value in pending.values():
+        if len(pending) != 1 or value["operation"] != "stop-release" or value["source_revision"] != revision:
+            raise SystemExit("Check the started operation and source revision.")
+    if name != "-":
+        entry = store.root / "retired" / name
+        targets = {
+            "gateway-standby": store.root / "gateway-standby",
+            "release-candidate.json": store.root / "release-candidate.json",
+            slot: store.root / "releases" / slot,
+        }
+        entries = set(os.listdir(entry))
+        temporaries = {item for item in entries if re.fullmatch(r"\.record-[0-9a-f]{32}", item)}
+        if "retired.json" in entries:
+            seal = entry / "retired.json"
+            if (len(temporaries) != 1 or seal.lstat().st_nlink != 2
+                    or not seal.samefile(entry / next(iter(temporaries)))):
+                raise SystemExit("Preserve the seal and check the archive.")
+        if entries - targets.keys() - temporaries - {"retired.json"}:
+            raise SystemExit("Preserve unexpected archive contents.")
+        for item, target in targets.items():
+            if item in entries and os.path.lexists(target):
+                raise SystemExit("Preserve both copies and check their identities.")
+        slot_path = entry / slot if slot in entries else targets[slot]
+        if record(slot_path, "compose.json")["name"] != project:
+            raise SystemExit("Check the slot project.")
+        candidate, standby = "release-candidate.json", "gateway-standby"
+        if candidate in entries and record(entry, candidate)["project"] != project:
+            raise SystemExit("Check the archived release candidate.")
+        if standby in entries and record(entry / standby, "intent.json")["release_project"] != project:
+            raise SystemExit("Check the archived standby binding.")
+        for item, target in targets.items():
+            if item in entries:
+                os.rename(entry / item, target)
+        sync_directories(entry, store.root / "releases", store.root)
+        evidence = Path(tempfile.mkdtemp(prefix=".release-stop-recovery-", dir=store.root))
+        os.rename(entry, evidence / name)
+        sync_directories(entry.parent, evidence, store.root)
+    for receipt, value in pending.items():
+        close_interrupted(store, receipt, value)
+PY
+```
+
+復原後用與原計畫相同的來源與設定執行 `$cli preflight-update`，確認
+`status=passed`，且 `checks.site_lock.status` 和 `checks.retirement.status`
+都為 `passed`。停止失敗的歷史收據仍可能使 `status` 列出 `operation_failed`。
+若 gateway 已在停機更新中移除，依[停機更新順序](#release-downtime-upgrade)繼續
+啟用或依[停機回退](#rollback-with-downtime)恢復路由，再從有路由的狀態執行預檢。
+`recover-runtime` 可在主機重啟後驗證仍有完整紀錄的現役 runtime。
+它會拒絕尚為 `started` 的 stop，封存須先照本節處理。
 
 ### 跨版本接續搜尋對話
 
