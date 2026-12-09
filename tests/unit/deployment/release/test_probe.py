@@ -13,6 +13,7 @@ import copy
 import io
 import json
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 from types import ModuleType, SimpleNamespace
@@ -24,6 +25,7 @@ from search.api.shared.config import CONVERSATION_CONTRACT_VERSION, Settings
 from search.transport.http import HTTPResponse
 from search.catalog.bundle import CatalogBundle
 from search.operations.deployment.release import probe
+from search.operations.shared import runtime_probe
 
 
 REVISION = "a" * 40
@@ -72,6 +74,16 @@ def identity():
         "bundle_id": BUNDLE,
         "manifest_sha256": MANIFEST,
     }
+
+
+def assert_failure(
+    test, report, stage, code, *, key="acceptance_failure", **details
+):
+    failure = dict(report[key])
+    elapsed = failure.pop("elapsed_ms")
+    test.assertIs(type(elapsed), int)
+    test.assertGreaterEqual(elapsed, 0)
+    test.assertEqual({"stage": stage, "code": code, **details}, failure)
 
 
 def api_ready():
@@ -493,6 +505,77 @@ class HostProbeTests(unittest.TestCase):
             self.verify(docker)
         self.assertNotIn(PRIVATE, str(caught.exception))
 
+    def test_command_timeout_does_not_expose_the_command_or_its_output(self):
+        docker = FakeDocker()
+        original_call = docker.call
+
+        def call(arguments, *, timeout):
+            if arguments[1] == IDS["web"]:
+                raise subprocess.TimeoutExpired(PRIVATE, timeout, PRIVATE)
+            return original_call(arguments, timeout=timeout)
+
+        docker.call = call
+        with self.assertRaises(probe.ReleaseProbeError) as caught:
+            self.verify(docker)
+        details = vars(caught.exception)
+        assert_failure(
+            self,
+            details,
+            "website_probe",
+            "release_probe_command_failed",
+            timeout_kind="command",
+        )
+        self.assertNotIn(PRIVATE, json.dumps(details))
+
+    def test_worker_cannot_export_unrecognized_failure_content(self):
+        detail = {
+            "stage": "first_turn",
+            "code": "http_contract",
+            "elapsed_ms": 13,
+            "http_status": 503,
+        }
+        failed = {
+            **web_ready(),
+            "two_turn_search_verified": False,
+            "session_reset_verified": False,
+            "turns": [],
+            "overview": None,
+            "code": "web_probe_failed",
+        }
+        result = self.verify(
+            FakeDocker(
+                website={
+                    **failed,
+                    "acceptance_failure": detail,
+                }
+            )
+        )
+        self.assertEqual(detail, result["acceptance_failure"])
+        for new in (
+            {"code": PRIVATE},
+            {"stage": "warmup"},
+            {"elapsed_ms": True},
+            {"http_status": PRIVATE},
+            {"rerank_fallback": PRIVATE},
+            {"timeout_kind": PRIVATE},
+            {"trace": PRIVATE},
+        ):
+            with (
+                self.subTest(fields=new),
+                self.assertRaisesRegex(
+                    probe.ReleaseProbeError,
+                    "release_probe_web_contract_invalid",
+                ),
+            ):
+                self.verify(
+                    FakeDocker(
+                        website={
+                            **failed,
+                            "acceptance_failure": {**detail, **new},
+                        }
+                    )
+                )
+
     def test_clock_and_total_deadline_fail_closed(self):
         for ticks, code in (
             ([float("nan")], "clock_invalid"),
@@ -517,6 +600,8 @@ class ScriptFixture:
     def send(self, request, *, timeout, max_bytes):
         self.calls.append((request, timeout, max_bytes))
         expected_path, status, body = self.responses.pop(0)
+        if isinstance(body, Exception):
+            raise body
         if not request.url.endswith(expected_path):
             raise AssertionError("unexpected fixture endpoint")
         raw = body if isinstance(body, bytes) else json.dumps(body).encode()
@@ -578,7 +663,7 @@ class WarmupScriptTests(unittest.TestCase):
                 return_value=helper_ready() if value is None else value,
                 side_effect=error,
             ) as helper,
-            mock.patch("time.monotonic", side_effect=[1, 13]),
+            mock.patch("time.monotonic", side_effect=[1, 1, 13, 13]),
         ):
             result = execute(probe._WARMUP_SCRIPT, fixture)
         helper.assert_called_once_with(budget_seconds=300, parallel=True)
@@ -630,10 +715,40 @@ class WarmupScriptTests(unittest.TestCase):
             values.append(value)
         for value in values:
             with self.subTest(value=value):
-                self.assertEqual(self.run_script(value), warmup_failed())
-        self.assertEqual(
-            self.run_script(error=RuntimeError(PRIVATE)), warmup_failed()
+                actual = self.run_script(value)
+                detail = actual.pop("acceptance_failure")
+                self.assertEqual(actual, warmup_failed())
+                self.assertEqual(detail["stage"], "warmup")
+                self.assertEqual(detail["elapsed_ms"], 12000)
+                self.assertIn(
+                    detail["code"], {"warmup_contract", "warmup_identity"}
+                )
+        assert_failure(
+            self,
+            self.run_script(error=RuntimeError(PRIVATE)),
+            "warmup",
+            "probe_failed",
         )
+
+    def test_warmup_records_model_http_status_with_no_raw_body(self):
+        transports = {
+            role: ScriptFixture([("/api/tags", 503, {"error": PRIVATE})])
+            for role in ("scope", "planner")
+        }
+        with mock.patch.object(
+            runtime_probe, "ProbeTransport", side_effect=transports.__getitem__
+        ):
+            value = execute(probe._WARMUP_SCRIPT, ScriptFixture([]))
+        assert_failure(
+            self,
+            value,
+            "warmup",
+            "probe_response_invalid",
+            http_status=503,
+        )
+        for transport in transports.values():
+            self.assertEqual(len(transport.calls), 1)
+        probe._warmup(value, REVISION, BUNDLE, MANIFEST)
 
 
 class APIScriptTests(unittest.TestCase):
@@ -709,6 +824,22 @@ class APIScriptTests(unittest.TestCase):
         self.assertEqual(value, api_ready())
         self.assertEqual([0.25, 0.75, 1], fixture.waits)
         self.assertEqual(len(fixture.calls), 5)
+
+    def test_readiness_reports_exhausted_http_status_and_keeps_retries(self):
+        value, fixture = self.run_script(
+            [("/v1/version", 200, self.version)]
+            + [("/readyz", 503, {"error": PRIVATE})] * 4
+        )
+        assert_failure(
+            self,
+            value,
+            "api_readiness",
+            "http_contract",
+            http_status=503,
+        )
+        self.assertEqual(fixture.waits, [0.25, 0.75, 1])
+        self.assertEqual(len(fixture.calls), 5)
+        probe._api(value, REVISION, BUNDLE, MANIFEST)
 
     def test_api_requires_exact_current_integer_conversation_contract(self):
         missing = dict(self.version)
@@ -1192,6 +1323,93 @@ class WebControlFlowTests(unittest.TestCase):
         )
         self.assertEqual(fixture.calls[-1][0].method, "DELETE")
         probe._web(value, REVISION, BUNDLE, MANIFEST)
+
+    def test_each_website_stage_reports_the_failure_and_known_status(self):
+        for index, stage in (
+            (2, "first_turn"),
+            (3, "overview"),
+            (4, "second_turn"),
+            (5, "reset"),
+            (9, "cleanup"),
+        ):
+            with self.subTest(stage=stage):
+                self.modules[
+                    "search.api.conversation.contract"
+                ].BrowserTurnResponse.model_validate.side_effect = self.results
+                responses = self.responses()[: index + 1]
+                path = responses[-1][0]
+                responses[-1] = (path, 503, {"error": PRIVATE})
+                if stage != "cleanup":
+                    responses.append(("/api/session", 200, CLEARED))
+                value, fixture = self.run_script(responses)
+                assert_failure(
+                    self,
+                    value,
+                    stage,
+                    "http_contract",
+                    http_status=503,
+                )
+                self.assertNotIn("acceptance_cleanup_failure", value)
+                self.assertEqual(fixture.calls[-1][0].method, "DELETE")
+                probe._web(value, REVISION, BUNDLE, MANIFEST)
+
+    def test_cleanup_failure_keeps_the_first_failure_and_its_timeout(self):
+        responses = self.responses()[:4]
+        responses[-1] = ("/api/overview", None, TimeoutError(PRIVATE))
+        responses.append(("/api/session", 502, {"error": PRIVATE}))
+        value, _fixture = self.run_script(responses)
+        assert_failure(
+            self,
+            value,
+            "overview",
+            "http_timeout",
+            timeout_kind="http",
+        )
+        assert_failure(
+            self,
+            value,
+            "cleanup",
+            "http_contract",
+            key="acceptance_cleanup_failure",
+            http_status=502,
+        )
+        probe._web(value, REVISION, BUNDLE, MANIFEST)
+
+    def test_two_cleanup_errors_preserve_the_first_cleanup_failure(self):
+        responses = self.responses()
+        responses[-2:] = [
+            ("/api/session", 502, {"error": PRIVATE}),
+            ("/api/session", 503, {"error": PRIVATE}),
+        ]
+        value, fixture = self.run_script(responses)
+        assert_failure(
+            self,
+            value,
+            "cleanup",
+            "http_contract",
+            http_status=502,
+        )
+        self.assertNotIn("acceptance_cleanup_failure", value)
+        self.assertEqual(len(fixture.calls), len(responses))
+        probe._web(value, REVISION, BUNDLE, MANIFEST)
+
+    def test_ranking_fallback_uses_a_closed_category(self):
+        self.modules[
+            "search.api.conversation.contract"
+        ].BrowserTurnResponse.model_validate.side_effect = [
+            self.busy_ranking([], ("rerank_timeout", PRIVATE))
+        ]
+        value, _fixture = self.run_script(
+            self.responses()[:3] + [("/api/session", 200, CLEARED)]
+        )
+        assert_failure(
+            self,
+            value,
+            "first_turn",
+            "search_contract",
+            http_status=200,
+            rerank_fallback="rerank_timeout",
+        )
 
     def test_failed_second_turn_cleans_session_and_keeps_partial_evidence(
         self,

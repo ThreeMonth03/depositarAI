@@ -41,6 +41,7 @@ from search.operations.deployment import runtime_docker, source_bundle
 from search import eligibility
 from search.operations.shared import network_pool, private_io
 from search.operations.shared import phase_timer
+from search.operations.shared import release_diagnostics as diagnostics
 from search.operations.state import StateStore
 from search.web import site_notice
 
@@ -62,6 +63,11 @@ CLIENT_ARGUMENTS = (
 
 class ReleaseError(ValueError):
     """Fixed operator errors without raw commands, inspect rows or secrets."""
+
+    def __init__(self, *args, acceptance=None):
+        super().__init__(*args)
+        if acceptance is not None:
+            self.__dict__.update(diagnostics.fields(acceptance))
 
 
 def _same(actual, expected, code="release_authority_changed"):
@@ -1244,8 +1250,10 @@ def _accept_probe(inputs, revision, proof):
             bundle_id=identity["bundle_id"],
             manifest_sha256=identity["manifest_sha256"],
         )
-    except release_probe.ReleaseProbeError:
-        raise ReleaseError("release_acceptance_probe_failed") from None
+    except release_probe.ReleaseProbeError as error:
+        raise ReleaseError(
+            "release_acceptance_probe_failed", acceptance=vars(error)
+        ) from None
     for field in (
         "model_warmup_verified",
         "readiness_verified",
@@ -1253,7 +1261,7 @@ def _accept_probe(inputs, revision, proof):
         "session_reset_verified",
     ):
         if probe.get(field) is not True:
-            raise ReleaseError("release_acceptance_blocked")
+            raise ReleaseError("release_acceptance_blocked", acceptance=probe)
     if (
         probe.get("status") != "ready"
         or probe.get("search_quality_verified") is not False

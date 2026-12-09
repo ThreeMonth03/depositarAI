@@ -523,6 +523,10 @@ class PrivateReleaseTests(unittest.TestCase):
                     [("start-release", "failed")],
                     [(row["operation"], row["status"]) for row in receipts],
                 )
+                detail = receipts[0]["acceptance_failure"]
+                self.assertEqual(detail["stage"], "warmup")
+                self.assertEqual(detail["code"], "probe_failed")
+                self.assertIs(type(detail["elapsed_ms"]), int)
                 started = json.loads(
                     (self.slot() / "started.json").read_bytes()
                 )
@@ -539,7 +543,12 @@ class PrivateReleaseTests(unittest.TestCase):
         with mock.patch.object(
             lifecycle, "stop_release", side_effect=after_start
         ) as public_stop:
-            self.assertNotIn("cleanup", self.failed_start_cli())
+            failure = self.failed_start_cli()
+            self.assertNotIn("cleanup", failure)
+            self.assertEqual(failure["acceptance_failure"]["stage"], "warmup")
+            self.assertEqual(
+                failure["acceptance_failure"]["code"], "probe_failed"
+            )
         public_stop.assert_called_once_with(
             self.config,
             slot=self.slot().name,

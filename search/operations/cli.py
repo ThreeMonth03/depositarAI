@@ -2130,6 +2130,20 @@ def _release_cleanup_diagnostic(error):
     }
 
 
+def _release_failure_details(error, command, error_code):
+    if command not in {"start-release", "refresh-catalog"}:
+        return {}
+    details = _release_cleanup_diagnostic(error)
+    if error_code in {
+        "release_acceptance_blocked",
+        "release_acceptance_probe_failed",
+    }:
+        from search.operations.shared import release_diagnostics as diagnostics
+
+        details.update(diagnostics.fields(vars(error)))
+    return details
+
+
 def _failure_report(error, command):
     error, outcome = _failure_outcome(error, command)
     report = {
@@ -2162,8 +2176,7 @@ def _failure_report(error, command):
         report["cause_code"] = cause_code
     if command == "switch-gateway":
         report.update(_switch_diagnostic(error, report.get("error_code")))
-    if command == "start-release":
-        report.update(_release_cleanup_diagnostic(error))
+    report.update(_release_failure_details(error, command, error_code))
     return report
 
 
