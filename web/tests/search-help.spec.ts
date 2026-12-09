@@ -7,7 +7,7 @@ const chapters = [
   "條件與格式",
   "使用限制",
   "資料與隱私",
-  "測試紀錄",
+  "協助改進搜尋",
 ];
 const allowance = "訪客每 2 小時最多可搜尋 173 次。";
 const accessWithAllowance = {
@@ -139,6 +139,45 @@ test("direct help navigation serves the app while unknown and hidden routes stay
   await expect(page.getByRole("textbox", { name: "搜尋或追問" })).toBeEnabled();
 });
 
+test("help chapters and the expanded record panel keep Chinese text together", async ({
+  page,
+}) => {
+  const tracePolicy = {
+    available: true,
+    notice_version: "search-trace-v3",
+    retention_days: 3,
+  };
+  // innerText uses newlines to separate blocks such as headings and paragraphs.
+  const unwantedSpace =
+    /[、，。；：！？][^\S\r\n]|\p{Script=Han}[^\S\r\n]+\p{Script=Han}/u;
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.route("**/api/access", (route) =>
+    route.fulfill({ json: accessWithAllowance }),
+  );
+  await page.goto("/help");
+  const nav = page.getByRole("navigation", { name: "說明章節" });
+  for (const chapter of chapters) {
+    await nav.getByRole("link", { name: chapter, exact: true }).click();
+    const section = page.getByRole("region", { name: chapter, exact: true });
+    expect.soft(await section.innerText(), chapter).not.toMatch(unwantedSpace);
+  }
+  await nav.getByRole("link", { name: "使用方式", exact: true }).click();
+  const usage = await page
+    .getByRole("region", { name: "使用方式" })
+    .innerText();
+  expect(usage).toContain("AI 摘要");
+  expect(usage).toContain("2022 年");
+
+  await page.unroute("**/api/access");
+  await page.route("**/api/access", (route) =>
+    route.fulfill({ json: { ...privateAccess, trace_policy: tracePolicy } }),
+  );
+  await page.goto("/");
+  await page.locator(".trace-choice > summary").click();
+  const panel = page.locator(".trace-choice[open] .header-panel");
+  expect(await panel.innerText()).not.toMatch(unwantedSpace);
+});
+
 for (const [device, viewport] of [
   ["desktop", { width: 1440, height: 900 }],
   ["mobile", { width: 390, height: 844 }],
@@ -204,12 +243,18 @@ for (const [device, viewport] of [
 
       await limitsLink.blur();
       await limits.getByRole("heading").blur();
-      if (device === "mobile") {
+      if (device === "desktop") {
+        const usageLink = nav.getByRole("link", { name: "使用方式" });
+        await usageLink.click();
+        await usageLink.blur();
+        await expect(current).toHaveText("使用方式");
+      } else {
         expect(
           await nav.evaluate(
             (element) => element.scrollWidth > element.clientWidth,
           ),
         ).toBe(true);
+        await nav.evaluate((element) => element.scrollTo(0, 0));
         await page.evaluate(() => window.scrollTo(0, 0));
         await expect(current).toHaveText("使用方式");
       }
@@ -283,10 +328,10 @@ test("chapter navigation tracks the visible section when scrolling from a deep l
     );
   await expect(current).toHaveText("條件與格式");
   const saved = await page.evaluate(() => window.scrollY);
-  await nav.getByRole("link", { name: "測試紀錄" }).click();
+  await nav.getByRole("link", { name: "協助改進搜尋" }).click();
   await expect(page).toHaveURL("/help#test-records");
-  await expect(current).toHaveText("測試紀錄");
-  const target = page.getByRole("heading", { name: "測試紀錄" });
+  await expect(current).toHaveText("協助改進搜尋");
+  const target = page.getByRole("heading", { name: "協助改進搜尋" });
   await expect(target).toBeFocused();
   await expect(target).toBeInViewport();
   expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(saved);
@@ -294,9 +339,9 @@ test("chapter navigation tracks the visible section when scrolling from a deep l
   await expect(current).toHaveText("使用方式");
   await page.setViewportSize({ width: 673, height: 480 });
   await expect(page.getByRole("heading", { level: 2 })).toHaveText([
-    "測試紀錄",
+    "協助改進搜尋",
   ]);
-  await expect(current).toHaveText("測試紀錄");
+  await expect(current).toHaveText("協助改進搜尋");
 });
 
 for (const [seconds, time] of [

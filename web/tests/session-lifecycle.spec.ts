@@ -222,7 +222,7 @@ for (const outcome of ["success", "unavailable", "identity_refused"] as const)
       await expect(page.locator(".result-card")).toHaveCount(0);
       await helpLink.click();
       await help.getByRole("link", { name: "條件與格式" }).click();
-      await expect(conditions).not.toContainText("本次參考日");
+      await expect(conditions).not.toContainText("當作今天");
       await back.click();
       await expect(
         page.getByRole("textbox", { name: "搜尋或追問" }),

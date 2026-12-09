@@ -41,11 +41,13 @@ test("real BFF consent captures two turns, polls status, withdraws and resets to
   await page.goto("/");
   const openChoice = () =>
     page.locator(".trace-choice:not([open]) > summary").press("Enter");
-  const choice = page.getByRole("checkbox", { name: /願意從這次新搜尋開始/ });
+  const choice = page.getByRole("checkbox", {
+    name: "我已了解，並同意提供這次搜尋的紀錄",
+  });
   await openChoice();
   await expect(choice).not.toBeChecked();
-  await expect(page.locator(".trace-choice")).toContainText("最長 7 天");
-  await expect(page.locator(".trace-choice")).toContainText("本次搜尋有效期間");
+  await expect(page.locator(".trace-choice")).toContainText("最多保留 7 天");
+  await expect(page.locator(".trace-choice")).toContainText("這次搜尋還有效時");
   const ordinary = page.waitForResponse(
     (response) =>
       response.url().endsWith("/api/session") &&
@@ -91,10 +93,14 @@ test("real BFF consent captures two turns, polls status, withdraws and resets to
       if (!response.ok) throw new Error("fixture_trace_status_unavailable");
       return response.json();
     }, session.token);
-  await expect(page.locator(".trace-state")).toContainText("已確認保存");
-  await expect(page.locator(".trace-state")).not.toContainText("未能保存");
+  await expect(page.locator(".trace-state")).toContainText(
+    "先前提問的紀錄已保存",
+  );
+  await expect(page.locator(".trace-state")).not.toContainText("沒能保存");
   const second = await ask(page, "只要 CSV");
-  await expect(page.locator(".trace-state")).toContainText("已確認保存");
+  await expect(page.locator(".trace-state")).toContainText(
+    "先前提問的紀錄已保存",
+  );
   expect(first.version).toBe(1);
   expect(second.version).toBe(2);
   expect(second.result.state.topic).toBe(first.result.state.topic);
@@ -167,13 +173,13 @@ test("real BFF consent captures two turns, polls status, withdraws and resets to
       response.url().endsWith("/api/session") &&
       response.request().method() === "PATCH",
   );
-  await page.getByRole("button", { name: "撤回並刪除測試紀錄" }).click();
+  await page.getByRole("button", { name: "撤回並刪除紀錄" }).click();
   const withdrawn = await (await withdrawal).json();
   expect(withdrawn.trace.enabled).toBe(false);
   expect(["pending", "complete"]).toContain(withdrawn.trace.deletion_status);
   if (requirePending) {
     expect(withdrawn.trace.deletion_status).toBe("pending");
-    await expect(page.locator(".trace-state")).toContainText("仍待刪除");
+    await expect(page.locator(".trace-state")).toContainText("還在等候刪除");
   }
   await expect
     .poll(async () => (await readStatus()).trace.deletion_status)
