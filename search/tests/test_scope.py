@@ -101,7 +101,7 @@ class ScopeAdapterTests(unittest.TestCase):
             PLANNER_MODEL_DIGEST,
         )
         self.assertEqual(
-            "be7c38898c74b3f59d9ea602738cce70b3dd13dab7bae07fccc61549a976078e",
+            "a7567f66bba62a48835483e21e8426fb217f2d0fb78da54bcc90696924492d35",
             SCOPE_SYSTEM_PROMPT_SHA256,
         )
         self.assertEqual(
@@ -131,6 +131,7 @@ class ScopeAdapterTests(unittest.TestCase):
             "Questions asking a value, comparison or calculation", search
         )
         self.assertIn("not general knowledge", search)
+        self.assertIn("Dataset choices are search", search)
         self.assertNotIn("end result is not dataset discovery", out_of_scope)
         for task in (
             "chat",
