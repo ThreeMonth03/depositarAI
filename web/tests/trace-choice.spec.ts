@@ -419,7 +419,10 @@ test("a late reset response cannot restore traces after account restoration", as
     await openTrace(page);
     await expect(choice(page)).not.toBeChecked();
     release();
-    await expect(page.getByRole("button", { name: "新搜尋" })).toBeEnabled();
+    await expect(
+      page.getByRole("textbox", { name: "搜尋或追問" }),
+    ).toBeEnabled();
+    await expect(page.getByRole("button", { name: "新搜尋" })).toHaveCount(0);
     await expect(page.locator(".trace-state")).toHaveCount(0);
     await expect(page.locator(".message")).toHaveCount(0);
   } finally {

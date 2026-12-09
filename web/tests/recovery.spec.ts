@@ -107,7 +107,6 @@ test("invalid successful session replies never allocate a turn or arm an invalid
     { max_turns: 1.5 },
   ]) {
     changed = invalid;
-    await page.getByRole("button", { name: "新搜尋" }).click();
     calls.length = 0;
     await page.getByRole("textbox", { name: "搜尋或追問" }).fill("河川水質");
     await page.getByRole("button", { name: "送出搜尋" }).click();
@@ -115,8 +114,8 @@ test("invalid successful session replies never allocate a turn or arm an invalid
     await expect(
       page.getByRole("textbox", { name: "搜尋或追問" }),
     ).toBeDisabled();
-    await expect(page.getByRole("button", { name: "新搜尋" })).toBeEnabled();
     expect(calls).toEqual(["POST /api/session"]);
+    await page.getByRole("button", { name: "新搜尋" }).click();
   }
   expect(errors).toEqual([]);
 });
@@ -268,7 +267,6 @@ test("malformed successful turns keep prior results and require an explicit new 
   });
   await page.goto("/");
   for (const changed of invalidResults) {
-    await page.getByRole("button", { name: "新搜尋" }).click();
     invalid = changed;
     sessions = 0;
     turns.length = 0;
@@ -299,5 +297,6 @@ test("malformed successful turns keep prior results and require an explicit new 
       { version: 0, token: "Bearer session-2" },
     ]);
     expect(errors).toEqual([]);
+    await page.getByRole("button", { name: "新搜尋" }).click();
   }
 });

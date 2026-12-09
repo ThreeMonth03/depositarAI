@@ -142,6 +142,15 @@ function SearchApp() {
     verification?.phase === "leaving" ||
     access !== "ready";
   const hasConversation = messages.length > 0;
+  const resetButton = (
+    <button
+      className="reset"
+      onClick={reset}
+      disabled={isRunning || isTraceBusy || isResetting}
+    >
+      ＋ 新搜尋
+    </button>
+  );
   // Announce the clarification and its condition status together.
   const latest = messages[messages.length - 1];
   const conditionTurn = newestFirst.find(
@@ -224,13 +233,7 @@ function SearchApp() {
             >
               說明
             </a>
-            <button
-              className="reset"
-              onClick={reset}
-              disabled={isRunning || isTraceBusy || isResetting}
-            >
-              ＋ 新搜尋
-            </button>
+            {hasConversation && resetButton}
           </div>
         </header>
         <main>
@@ -367,11 +370,17 @@ function SearchApp() {
               </div>
               {isRunning && <SearchProgress waiting={waiting} />}
               {!showHelp && !showConditionAccess && accessNotice}
+              {!hasConversation &&
+                verification &&
+                (verification.query || hasSession) && (
+                  <div className="notice-actions">{resetButton}</div>
+                )}
               {notice && (
                 <div className={`state-notice ${notice.tone}`} role="alert">
                   <p>{notice.message}</p>
                   {retryAt !== null && <RetryCountdown until={retryAt} />}
                   <div className="notice-actions">
+                    {!hasConversation && mustReset && resetButton}
                     {canRetry && (
                       <button
                         onClick={() => {
