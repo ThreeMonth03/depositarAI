@@ -11,15 +11,16 @@ from typing import Annotated, Literal
 
 from pydantic import Field, PrivateAttr, field_validator, model_validator
 
-from search.catalog.formats import MAX_EXTENSION_CHARS, literal_extension
+from search.catalog.formats import (
+    EXTENSION_FORMATS,
+    MAX_EXTENSION_CHARS,
+    literal_extension,
+)
 from search.planning.contract import checked_query
 from search.catalog.policy import CATALOG_FIELDS, catalog_label
+from search.planning.conditions import FORMATS, FormatName, validate_conditions
 from search.planning.predicates import (
     MAX_CATALOG_VALUES,
-    TEXT_FORMATS,
-    FormatName,
-    TextFormatName,
-    validate_conditions,
 )
 from ..retrieval.schemas import (
     CatalogCondition,
@@ -75,14 +76,6 @@ FormatValues = Annotated[
         json_schema_extra={"uniqueItems": True},
     ),
 ]
-TextFormatValues = Annotated[
-    list[TextFormatName],
-    Field(
-        min_length=1,
-        max_length=MAX_FORMAT_VALUES,
-        json_schema_extra={"uniqueItems": True},
-    ),
-]
 
 
 def _unique(values):
@@ -95,7 +88,7 @@ class IncludeEdit(StrictModel):
     """Replace the required-format group: any one, or every listed format."""
 
     mode: Literal["any", "all"]
-    values: TextFormatValues
+    values: FormatValues
 
     @field_validator("values")
     @classmethod
@@ -107,7 +100,7 @@ class FormatEdit(StrictModel):
     """Edit each format group: keep it, clear it, or replace it whole."""
 
     include: Literal["keep", "clear"] | IncludeEdit
-    exclude: Literal["keep", "clear"] | TextFormatValues
+    exclude: Literal["keep", "clear"] | FormatValues
 
     @field_validator("exclude")
     @classmethod
@@ -115,15 +108,10 @@ class FormatEdit(StrictModel):
         return value if isinstance(value, str) else _unique(value)
 
 
-class ConditionIncludeEdit(IncludeEdit):
-    values: FormatValues
+ConditionIncludeEdit = IncludeEdit
 
 
-class ConditionFormatEdit(FormatEdit):
-    """A committed edit can carry formats supported by the toolbar."""
-
-    include: Literal["keep", "clear"] | ConditionIncludeEdit
-    exclude: Literal["keep", "clear"] | FormatValues
+ConditionFormatEdit = FormatEdit
 
 
 # A model may write ".CSV" or "csv"; the edit stores the canonical form.
@@ -232,7 +220,7 @@ def ungrounded_extensions(plan, state, texts):
 
 _FORMAT_NAME = (
     r"(?<![a-z0-9])(?:"
-    + "|".join(sorted(TEXT_FORMATS, key=len, reverse=True))
+    + "|".join(sorted(FORMATS, key=len, reverse=True))
     + r")(?![a-z0-9])"
 )
 _OR = re.compile(r"或(?:者是?|是)?(?![許许])|[還还]是|\bor\b", re.IGNORECASE)
@@ -240,17 +228,24 @@ _DOTTED_SUFFIX = r"\.[a-z0-9]+(?:\.[a-z0-9]+)*"
 _STANDALONE_SUFFIX = re.compile(rf"(?<![a-z0-9.]){_DOTTED_SUFFIX}")
 _FORMAT_ALIASES = {
     "JPG": "JPEG",
+    "TIF": "TIFF",
     "SHAPEFILE": "SHP",
+    "EXCEL": "XLSX",
+    "WORD": "DOCX",
     "逗號分隔": "CSV",
     "逗号分隔": "CSV",
     "COMMA SEPARATED VALUES": "CSV",
-    "EXCEL": "XLSX",
 }
+_OFFICE_WORD = (
+    r"(?:EXCEL|WORD)(?=\s*+(?:格式|[檔档]|[紀記纪记][錄录]|[文表]件|表格|"
+    r"\b(?:format|files?|documents?|records?|spreadsheets?|workbooks?)\b|"
+    r"[/,;。!?]|$))"
+)
 _FORMAT_WORD = re.compile(
     rf"(?<!\.){_FORMAT_NAME}"
-    r"|(?<![a-z0-9.])(?:JPG|SHAPEFILE|逗[號号]分隔"
+    r"|(?<![a-z0-9.])(?:JPG|TIF|SHAPEFILE|逗[號号]分隔"
     r"|COMMA(?:-|\s++)SEPARATED\s++VALUES"
-    r"|EXCEL(?=\s*+(?:格式|[檔档]|\bFORMAT\b)))(?![a-z0-9])",
+    rf"|{_OFFICE_WORD})(?![a-z0-9])",
     re.IGNORECASE,
 )
 _FILE_CONDITION = re.compile(
@@ -471,7 +466,10 @@ def cross_field_alternatives(text):
 _FORMAT_AND = (
     r"\s*+(?:(?:和|跟|與|与|及|以及|還有|还有|、|/|,|&|\band\b)\s*+)?+"
 )
-_FORMAT_ITEM = rf"(?:{_FORMAT_WORD.pattern})(?:\s*+(?:格式|[檔档]案?+))?+"
+_FORMAT_ITEM = (
+    rf"(?:{_FORMAT_WORD.pattern})"
+    r"(?:\s*+(?:格式|[檔档]案?+|[圖图][檔档]|原[圖图]|影像))?+"
+)
 _MORE_FORMATS = f"{{0,{_MAX_FORMAT_CANDIDATES - 1}}}"
 _MULTIPLE_FORMATS = f"{{1,{_MAX_FORMAT_CANDIDATES - 1}}}"
 _FORMAT_LIST = rf"{_FORMAT_ITEM}(?:{_FORMAT_AND}{_FORMAT_ITEM}){_MORE_FORMATS}"
@@ -484,7 +482,7 @@ _WRITTEN_FORMAT_INCLUDE = re.compile(
     rf"|(?:{_FORMAT_WORD.pattern})\s*+[檔档]案?",
     re.IGNORECASE,
 )
-_REPLACEMENT = r"改成|改[為为]|[換换]成"
+_REPLACEMENT = r"改成|改[為为]|改拿|[換换]成"
 _FORMAT_EDIT_PREFIX = r"(?:格式\s*+)?(?:[請请]\s*+)?"
 _REPLACE_FORMATS = re.compile(
     rf"(?:不要\s*+{_FORMAT_LIST}\s*+(?:,\s*+)?)?"
@@ -629,12 +627,15 @@ def _required_format_replacement(query, *, require_explicit_mode=False):
     }
 
 
-def format_replacement(query):
-    """Read a format-only correction that resolves no pending time question."""
-    replacement = _required_format_replacement(
-        query, require_explicit_mode=True
-    )
-    if replacement and len(replacement["values"]) <= MAX_FORMAT_VALUES:
+def format_replacement(query, *, allow_other_clauses=False):
+    """Read a stated format replacement with an explicit operand."""
+    if allow_other_clauses:
+        replacement, _ = _format_replacement_sources((query,))
+    else:
+        replacement = _required_format_replacement(
+            query, require_explicit_mode=True
+        )
+    if replacement and 0 < len(replacement["values"]) <= MAX_FORMAT_VALUES:
         return ConditionFormatEdit(
             include=ConditionIncludeEdit(**replacement), exclude="keep"
         )
@@ -997,6 +998,72 @@ def stated_format_conditions(query):
         offset = match.end()
     values.update(stated_formats(query[offset:]))
     return values
+
+
+_NEW_FILE_WORD = re.compile(
+    r"(?<![a-z0-9.])(?:PNG|DOCX|TIFF?|SHAPEFILE|EXCEL|WORD)"
+    r"(?![a-z0-9])",
+    re.I,
+)
+_FORMAT_PREFERENCE = re.compile(
+    r"最好|優先|优先|\b(?:preferably|ideally)\b", re.I
+)
+_OTHER_FORMAT_NAME = r"[A-Za-z][A-Za-z0-9]{1,15}"
+_OTHER_FORMAT = re.compile(
+    rf"(?:(?:格式|file type|format)\s*(?:要|用|為|为|is|[:=])\s*"
+    rf"(?P<after>{_OTHER_FORMAT_NAME})(?![a-z0-9])|"
+    rf"(?<![.a-z0-9])(?P<before>{_OTHER_FORMAT_NAME})\s*(?:格式|圖檔|圖档|"
+    r"[檔档]案?|format\b|files?\b))",
+    re.I,
+)
+_OTHER_KNOWN_FORMATS = {*EXTENSION_FORMATS.values(), "PARQUET"} - set(FORMATS)
+
+
+def omitted_file_formats(query):
+    """Read unsupported names where the wording identifies a format."""
+    text = _QUOTED.sub(" ", _file_format_text(query))
+    return sorted(
+        {
+            value.upper()
+            for match in _OTHER_FORMAT.finditer(text)
+            if (value := match[match.lastgroup]).upper() not in FORMATS
+            and (value.isupper() or value.upper() in _OTHER_KNOWN_FORMATS)
+            and value.upper() not in _FORMAT_ALIASES
+        }
+    )
+
+
+def stated_format_edit(query):
+    text = _file_format_text(query)
+    if _FORMAT_PREFERENCE.search(text) or not _NEW_FILE_WORD.search(text):
+        return None
+    values = stated_format_conditions(query)
+    excluded = _apply_exclusion_clauses([], _exclusion_clauses(query))
+    values.difference_update(excluded)
+    if 0 < len(values) <= MAX_FORMAT_VALUES:
+        return {
+            "mode": "all" if required_together(query) == values else "any",
+            "values": sorted(values),
+        }
+    return None
+
+
+def mistaken_format_extensions(plan, query):
+    """Recognize formats written as extensions by the planner."""
+    if isinstance(plan.extensions, str) or not _NEW_FILE_WORD.search(query):
+        return False
+    values = set()
+    if not isinstance(plan.extensions.include, str):
+        values.update(plan.extensions.include.values)
+    if not isinstance(plan.extensions.exclude, str):
+        values.update(plan.extensions.exclude)
+    mentioned = stated_formats(query)
+    aliases = {
+        key.lower()
+        for key, name in _FORMAT_ALIASES.items()
+        if name in mentioned
+    }
+    return bool(values) and values <= aliases | {v.lower() for v in mentioned}
 
 
 def _merge_exclusions(planned, current, clauses):

@@ -21,8 +21,7 @@ from search.planning.index_filters import (
     VECTOR_FIELD,
     validate_bundle_id,
 )
-from search.planning.conditions import compile_filters
-from search.planning.predicates import validate_conditions
+from search.planning.conditions import compile_filters, validate_conditions
 
 
 def _translate(node):
@@ -35,9 +34,10 @@ def _translate(node):
             return {"bool": {"should": children, "minimum_should_match": 1}}
         raise ValueError("unsupported internal boolean operation")
     name = node["field"].removeprefix("meta.")
-    if name not in FIELDS:
+    if name not in FIELDS and name != "url":
         raise ValueError("unsupported internal field")
-    field, op, value = FIELD + "." + name, node["operator"], node["value"]
+    field = name if name == "url" else FIELD + "." + name
+    op, value = node["operator"], node["value"]
     if op == "==":
         return {"term": {field: value}}
     if op == "in":
@@ -63,11 +63,13 @@ def _translate(node):
     raise ValueError("unsupported internal comparison")
 
 
-def condition_filter(conditions):
+def condition_filter(conditions, *, declared_urls=None):
     validate_conditions(conditions)
     if "bbox" in conditions:
         raise ValueError("geographic index filtering not enabled")
-    outside = _translate(compile_filters(conditions)["outside"])
+    outside = _translate(
+        compile_filters(conditions, declared_urls=declared_urls)["outside"]
+    )
     # Retain matching and unknown observations; exclude only proven mismatches.
     # A missing/unmigrated projection is an error in the index, NOT an unknown
     # observation date, so those documents must fail closed.
@@ -127,6 +129,7 @@ def retrieval_query(
     top_k=20,
     vector=None,
     withdrawn_urls=(),
+    declared_urls=None,
 ):
     """Both lexical and nested ANN paths enforce the SAME bounded filter.
 
@@ -140,7 +143,10 @@ def retrieval_query(
     literal = normalize_query(query)
     filt = {
         "bool": {
-            "filter": [catalog_filter(bundle_id), condition_filter(conditions)]
+            "filter": [
+                catalog_filter(bundle_id),
+                condition_filter(conditions, declared_urls=declared_urls),
+            ]
         }
     }
     if withdrawn_urls:

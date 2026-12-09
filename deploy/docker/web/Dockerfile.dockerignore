@@ -44,6 +44,7 @@ search/api/shared/**
 search/planning/**
 !search/planning/__init__.py
 !search/planning/clock.py
+!search/planning/conditions.py
 !search/planning/contract.py
 !search/planning/predicates.py
 !search/reranker/

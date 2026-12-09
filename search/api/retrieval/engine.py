@@ -20,10 +20,8 @@ import unicodedata
 from .results import RANKING, ValidatedSearch
 
 from search.catalog.policy import CATALOG_FIELDS, MAX_FACET_OPTIONS
-from search.planning.predicates import (
-    combine,
-    validate_conditions,
-)
+from search.planning.conditions import validate_conditions
+from search.planning.predicates import combine
 from search.reranker.contract import (
     LOCK_WAIT_S,
     MAX_CANDIDATES,

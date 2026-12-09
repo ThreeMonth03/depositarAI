@@ -17,7 +17,8 @@ COPY search/api/shared/__init__.py search/api/shared/admission.py \
     search/api/shared/schemas.py search/api/shared/stages.py \
     search/api/shared/stage_contract.py /app/search/api/shared/
 COPY search/planning/__init__.py search/planning/clock.py \
-    search/planning/contract.py search/planning/predicates.py /app/search/planning/
+    search/planning/conditions.py search/planning/contract.py \
+    search/planning/predicates.py /app/search/planning/
 COPY search/reranker/__init__.py search/reranker/contract.py /app/search/reranker/
 COPY search/http /app/search/http/
 COPY search/operations/__init__.py /app/search/operations/

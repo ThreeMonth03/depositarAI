@@ -6,7 +6,7 @@ date can supply an exact interval; ranges/relative/excluded dates stay with the
 planner. Ambiguity is a normal clarification, never a backend exception.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 import re
 
@@ -271,6 +271,7 @@ class CalendarText:
     exact_context: tuple[str, str] | None = None
     literal: bool = False
     lunar_date: bool = False
+    english_range: tuple[str, str] | None = None
 
 
 class InvalidEraDate(ValueError):
@@ -1025,8 +1026,69 @@ def _civil_calendar(query, unquoted, normalized, dates, matches, notices):
     )
 
 
+_MONTH_NAMES = (
+    "january february march april may june july august september "
+    "october november december"
+)
+_ENGLISH_MONTHS = {name: n for n, name in enumerate(_MONTH_NAMES.split(), 1)}
+_MONTH_WORD = r"(?<![a-z])(?:" + "|".join(_ENGLISH_MONTHS) + r")(?![a-z])"
+_MONTH_YEAR = r"[0-9]{4}(?![0-9])"
+_ENGLISH_MONTH_RANGE = re.compile(
+    rf"(?P<first>{_MONTH_WORD})(?:\s+(?P<first_year>{_MONTH_YEAR}))?\s*"
+    rf"(?:\b(?:through|to|until)\b|[-–—])\s*"
+    rf"(?P<last>{_MONTH_WORD})(?:\s+(?P<last_year>{_MONTH_YEAR}))?"
+    r"(?!\s+[0-9])",
+    re.I,
+)
+_ENGLISH_MONTH_DATE = re.compile(
+    rf"(?P<month>{_MONTH_WORD})\s+(?P<year>{_MONTH_YEAR})", re.I
+)
+_ENGLISH_DATE_QUOTES = re.compile(
+    r"""「[^」]*」|『[^』]*』|“[^”]*”|"[^"]*"|‘[^’]*’|(?<!\w)'[^']*'(?!\w)"""
+)
+_OPEN_ENGLISH_MONTH = re.compile(
+    r"\b(?:not|except|excluding|before|after|since|until|earlier|later|"
+    r"updated|published|clear|remove)\b",
+    re.I,
+)
+
+
+def _english_month_value(month, year):
+    return f"{year}-{_ENGLISH_MONTHS[month.lower()]:02d}"
+
+
+def english_month_text(query):
+    """Give explicit month names the same date tokens as numeric months."""
+    unquoted = _ENGLISH_DATE_QUOTES.sub(
+        lambda match: " " * len(match[0]), without_titles(query)
+    )
+    edits, ranges = [], []
+    for match in _ENGLISH_MONTH_RANGE.finditer(unquoted):
+        first = match["first_year"] or match["last_year"]
+        last = match["last_year"] or first
+        if first:
+            low = _english_month_value(match["first"], first)
+            high = _english_month_value(match["last"], last)
+            edits.append((*match.span(), f"{low} 到 {high}"))
+            ranges.append((low, high))
+    for match in _ENGLISH_MONTH_DATE.finditer(unquoted):
+        if not any(start <= match.start() < end for start, end, _ in edits):
+            edits.append(
+                (*match.span(), _english_month_value(*match.groups()))
+            )
+    for start, end, value in sorted(edits, reverse=True):
+        query = query[:start] + value + query[end:]
+    if (
+        len(ranges) == 1
+        and len(edits) == 1
+        and not _OPEN_ENGLISH_MONTH.search(unquoted)
+    ):
+        return query, ranges[0]
+    return query, None
+
+
 def calendar_text(query):
-    query = checked_query(query)
+    query, english_range = english_month_text(checked_query(query))
     unquoted = without_titles(query)
     # A calendar name may be the subject. Never block it or apply Gregorian
     # arithmetic to its numbers; the planner separates topic from literal time.
@@ -1058,7 +1120,7 @@ def calendar_text(query):
             "日期無效。請確認年月日，並註明民國或西元。",
         )
     # Preserve the original offsets for separating the subject from the date.
-    return _civil_calendar(
+    parsed = _civil_calendar(
         query,
         unquoted,
         query if lunar_mentioned else normalized,
@@ -1066,6 +1128,7 @@ def calendar_text(query):
         matches,
         notices,
     )
+    return replace(parsed, english_range=english_range)
 
 
 def corrected_pending(pending, latest):

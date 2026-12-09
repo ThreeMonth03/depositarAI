@@ -31,12 +31,11 @@ from search.catalog.policy import (
     CatalogField,
     catalog_label,
 )
+from search.planning.conditions import FormatName, validate_conditions
 from search.planning.predicates import (
     MAX_CATALOG_VALUES,
-    FormatName,
     checked_catalog_group,
     combine,
-    validate_conditions,
 )
 from search.reranker.contract import RELEVANCE_FLOOR
 from .metadata import validate_temporal_coverage

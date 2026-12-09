@@ -2,12 +2,12 @@
 conversation state has been verified.
 """
 
-from search.planning.conditions import classify_parts
-from search.planning.predicates import (
-    combine,
-    project,
+from search.planning.conditions import (
+    classify_parts,
+    declared_added_formats,
     validate_conditions,
 )
+from search.planning.predicates import combine, project
 from ..shared.backend import LocalBackend
 from ..shared.catalog import sealed_bundle
 from ..shared.config import Settings
@@ -42,9 +42,12 @@ def run(operation, payload, settings):
         bundle = sealed_bundle(settings)
         parts = {
             k: classify_parts(
-                project(bundle.condition_metadata[k]), conditions
+                project(metadata),
+                conditions,
+                declared=declared_added_formats(metadata),
             )
             for k in ids
+            for metadata in (bundle.condition_metadata[k],)
         }
         return {
             "manifest_sha256": bundle.manifest_sha256,
