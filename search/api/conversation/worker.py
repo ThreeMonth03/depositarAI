@@ -23,6 +23,7 @@ from .calendar import calendar_text, without_titles
 from .time import RELATIVE_POLICY, relative_literals
 from ..retrieval.worker import RetrievalBackend, run as retrieval_run
 from ..shared.model_transport import ModelTransport
+from ..shared.stages import record_model_call
 
 PROMPT = (
     "You are a bounded multi-turn search planner for depositar PUBLIC "
@@ -534,6 +535,7 @@ def plan(payload):
         ),
         think="low",
     )
+    record_model_call("conversation_plan", result)
     if result["status"] != "ok":
         return {"error": "planner_incomplete"}
     try:

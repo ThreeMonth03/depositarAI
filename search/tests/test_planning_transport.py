@@ -9,12 +9,15 @@ from search.model_policy import (
     PLANNER_MODEL,
     PLANNER_MODEL_DIGEST,
 )
+from search.api.shared.stages import capture_stages, measure_model_call
 from search.transport.http import HTTPResponse
 from search.planning.model import LocalPlanner, OPTIONS
 
 
 class PlanningTransportTests(unittest.TestCase):
-    def transport(self, *, digest=PLANNER_MODEL_DIGEST, done_reason="stop"):
+    def transport(
+        self, *, digest=PLANNER_MODEL_DIGEST, done_reason="stop", metrics=True
+    ):
         transport = Mock()
         transport.send.side_effect = [
             HTTPResponse(
@@ -36,10 +39,21 @@ class PlanningTransportTests(unittest.TestCase):
                             "content": '{"action":"clarify","time":null,'
                             '"place":null,"formats":[],"reason":'
                             '"ambiguous_time"}',
-                            "thinking": "PRIVATE-THINKING",
+                            **(
+                                {"thinking": "PRIVATE-THINKING"}
+                                if metrics
+                                else {}
+                            ),
                         },
-                        "prompt_eval_count": 1000,
-                        "eval_count": 100,
+                        **(
+                            {
+                                "prompt_eval_count": 1000,
+                                "eval_count": 100,
+                                "eval_duration": 9876,
+                            }
+                            if metrics
+                            else {}
+                        ),
                     }
                 ).encode(),
                 "unused",
@@ -75,6 +89,35 @@ class PlanningTransportTests(unittest.TestCase):
         self.assertNotIn("PRIVATE-THINKING", json.dumps(result))
         self.assertEqual(
             result["thinking_characters"], len("PRIVATE-THINKING")
+        )
+
+    def test_each_reply_records_only_available_model_numbers(self):
+        with capture_stages(True, metrics=True) as trace:
+            results = [
+                measure_model_call(
+                    "conversation_plan",
+                    LocalPlanner(self.transport(metrics=metrics)).generate,
+                    "system",
+                    "PRIVATE-QUERY",
+                    {},
+                )
+                for metrics in (True, False)
+            ]
+        first, second = trace.turn_data()["model_calls"]["conversation_plan"]
+        self.assertEqual(
+            results[0]["visible_output"], results[1]["visible_output"]
+        )
+        self.assertEqual({"model_http_ms", "visible_characters"}, set(second))
+        self.assertEqual(
+            {
+                **second,
+                "model_http_ms": results[0]["model_http_ms"],
+                "prompt_eval_count": 1000,
+                "eval_count": 100,
+                "eval_duration": 9876,
+                "thinking_characters": 16,
+            },
+            first,
         )
 
     def test_wrong_model_digest_stops_before_chat(self):

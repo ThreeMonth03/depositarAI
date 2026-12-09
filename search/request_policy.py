@@ -825,6 +825,10 @@ def _project_deadline_wire(trees):
 # statement sequences so changes inside a request, deadline or cache path
 # still affect the policy. The old AST remains valid for existing providers.
 _RERANKER_DIAGNOSTICS = {
+    "model_metrics": (
+        ("tick = time.perf_counter()", ""),
+        ("_record_rerank_metrics(response, url, tick)", ""),
+    ),
     "worker": (
         (
             """
@@ -982,6 +986,7 @@ def _without_reranker_diagnostics(node, name):
 
 def _reranker_wire_operations(trees, tree, cache_methods):
     worker = _worker_operation(trees["search/api/worker.py"], "rerank")
+    worker = _without_reranker_diagnostics(worker, "model_metrics")
     boundary, *methods = _engine_rerank(tree, cache_methods)
     return (
         _without_reranker_diagnostics(worker, "worker"),

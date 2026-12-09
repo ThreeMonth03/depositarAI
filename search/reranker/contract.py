@@ -19,6 +19,8 @@ MAX_PASSAGE_CHARS = 8192
 PASSAGE_VERSION = 1
 MAX_REQUEST_BYTES = 1024 * 1024
 MAX_RESPONSE_BYTES = 4096
+MAX_BATCH_METRICS = MAX_CANDIDATES + 1  # Includes an OOM attempt.
+METRICS_HEADER = "X-Reranker-Batch-Metrics-V1"
 MODEL_DIGEST_HEADER = "X-Reranker-Model-SHA256"
 PROMPT_DIGEST_HEADER = "X-Reranker-Prompt-SHA256"
 # The private API and inference containers share the host's monotonic clock.

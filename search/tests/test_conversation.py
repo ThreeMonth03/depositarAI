@@ -75,7 +75,7 @@ from search.api.shared.admission import (
     Busy,
 )
 from search.api.shared.backend import BackendFailure, BackendTimeout
-from search.api.shared.stages import STAGE_TRACE_HEADER
+from search.api.shared.stages import STAGE_TRACE_HEADER, capture_stages
 from search.api.conversation.time import RELATIVE_POLICY
 from search.api.conversation.worker import PROMPT as PLANNER_PROMPT
 from search.api.conversation.worker import RETRY_NOTES
@@ -7123,12 +7123,16 @@ class TranslationWorkerTests(unittest.TestCase):
         return value, planner.generate.call_args
 
     def test_one_short_generation_reads_the_topic_as_data(self):
-        value, call = self.generate(
-            {
-                "status": "ok",
-                "visible_output": '{"topic_zh": " 珊瑚礁\u3000調查 "}',
-            }
-        )
+        with capture_stages(True, metrics=True) as trace:
+            value, call = self.generate(
+                {
+                    "status": "ok",
+                    "visible_output": '{"topic_zh": " 珊瑚礁\u3000調查 "}',
+                    "eval_count": 19,
+                }
+            )
+        calls = trace.turn_data()["model_calls"]["conversation_translate"]
+        self.assertEqual(19, calls[0]["eval_count"])
         self.assertEqual({"topic_zh": "珊瑚礁 調查"}, value)
         prompt, message, schema = call.args
         self.assertEqual(translation.PROMPT, prompt)

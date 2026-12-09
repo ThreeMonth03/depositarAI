@@ -64,14 +64,17 @@ class LocalPlanner:
         if response.status != 200:
             raise ValueError("model HTTP failure")
         raw = json.loads(response.body)
-        visible = raw.get("message", {}).get("content", "")
+        message = raw.get("message", {})
+        visible = message.get("content", "")
+        thinking = message.get("thinking")
         complete = raw.get("done") is True and raw.get("done_reason") == "stop"
         return {
             "status": "ok" if complete else "incomplete",
             "visible_output": visible[:8192],
-            "thinking_characters": len(
-                raw.get("message", {}).get("thinking", "")
-            ),
+            "visible_characters": len(visible),
+            "thinking_characters": len(thinking)
+            if isinstance(thinking, str)
+            else None,
             "model_http_ms": (time.perf_counter() - tick) * 1000,
             "prompt_sha256": hashlib.sha256(prompt.encode()).hexdigest(),
             "options": OPTIONS,
@@ -82,6 +85,7 @@ class LocalPlanner:
                     "done_reason",
                     "prompt_eval_count",
                     "eval_count",
+                    "total_duration",
                     "load_duration",
                     "prompt_eval_duration",
                     "eval_duration",

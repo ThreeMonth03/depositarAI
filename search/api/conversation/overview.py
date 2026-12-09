@@ -17,6 +17,7 @@ from itertools import groupby
 import json
 import logging
 import re
+import time
 from typing import NamedTuple
 import unicodedata
 
@@ -28,7 +29,11 @@ from search.planning.predicates import date_bounds
 from search.serialization import strict_json
 from ..shared.catalog import catalog_languages, sealed_bundle, withdrawals
 from ..shared.config import Settings
-from ..shared.stages import MAX_OVERVIEW_CANDIDATES, current_trace
+from ..shared.stages import (
+    MAX_OVERVIEW_CANDIDATES,
+    current_trace,
+    measure_model_call,
+)
 from ..shared.model_transport import ModelTransport
 from . import cues
 from .contract import OverviewRequest
@@ -1588,12 +1593,17 @@ def _overview_languages(settings, dataset_ids):
 
 
 def generate(payload, planner=None, settings=None):
-    """Return ``{"status", "sentences", "model_ms"}`` for one request."""
+    """Return checked sentences and elapsed milliseconds for one request."""
     request = OverviewRequest.model_validate(payload)
     settings = settings or Settings.from_environment()
+    tick = time.perf_counter()
     datasets, catalog_conditions = _overview_datasets(request, settings)
+    metadata_ms = (time.perf_counter() - tick) * 1000
+    timing = {"overview_metadata": round(metadata_ms, 3)}
     planner = planner or LocalPlanner(ModelTransport("answer", keep_alive=-1))
-    result = planner.generate(
+    result = measure_model_call(
+        "conversation_overview",
+        planner.generate,
         PROMPT,
         json.dumps(
             {
@@ -1606,12 +1616,20 @@ def generate(payload, planner=None, settings=None):
         think="low",
     )
     if result["status"] != "ok":
-        return {"status": "unavailable", "sentences": [], "model_ms": 0.0}
+        return {
+            "status": "unavailable",
+            "sentences": [],
+            "model_ms": 0.0,
+            "timing_ms": timing,
+        }
     try:
+        draft = strict_json(result["visible_output"].encode())
+        question = _overview_question(request.query)
+        tick = time.perf_counter()
         sentences = checked_sentences(
-            strict_json(result["visible_output"].encode()),
+            draft,
             datasets,
-            question=_overview_question(request.query),
+            question=question,
             catalog_conditions=catalog_conditions,
             fill_from_metadata=True,
             load_dataset_languages=partial(
@@ -1623,8 +1641,10 @@ def generate(payload, planner=None, settings=None):
         if trace is not None:
             trace.overview_reason = "invalid_output"
         raise
+    timing["overview_check"] = round((time.perf_counter() - tick) * 1000, 3)
     return {
         "status": "ok" if sentences else "none",
+        "timing_ms": timing,
         "sentences": sentences,
         "model_ms": round(result["model_http_ms"], 3),
     }
