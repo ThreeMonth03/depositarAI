@@ -108,6 +108,22 @@ class CompositionTests(unittest.TestCase):
             "docker-volume", self.config.to_dict()["catalog_storage"]
         )
 
+    def test_notice_directory_is_bound_read_only_to_the_managed_website(self):
+        release = self.render()["release"]
+        self.assertIs(release["x-depositar-plan"]["site_notice"], True)
+        self.assertIn(
+            {
+                "type": "bind",
+                "source": str(self.config.state_root / "site-notice"),
+                "target": "/site-notice",
+                "read_only": True,
+                "bind": {"create_host_path": False},
+            },
+            release["services"]["web"]["volumes"],
+        )
+        candidate = self.render(shared_sessions=False)["release"]
+        self.assertNotIn("site_notice", candidate["x-depositar-plan"])
+
     def test_trace_plan_seals_public_entry_inputs(self):
         paths = (
             Path("/private/entry/settings.json"),

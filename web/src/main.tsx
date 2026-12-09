@@ -12,7 +12,7 @@ import { DEFAULT_RESULT_LIMIT, useSearchSession } from "./search/session";
 import type { SearchMessage } from "./search/session";
 import { Results, TurnNotice } from "./search-results";
 import { RetryCountdown, SearchProgress } from "./search-progress";
-import { SearchAccess } from "./search-access";
+import { SearchAccess, SiteNoticeBanner } from "./search-access";
 import { SearchHelp, useHelpNavigation } from "./search-help";
 import { TraceChoice } from "./trace-choice";
 import searchSymbol from "./assets/search-symbol.svg?no-inline";
@@ -154,6 +154,7 @@ function SearchApp() {
       : "";
   const showConditionAccess =
     verification?.condition && latestResultId && conditionTurn?.conditionTools;
+  const siteNotice = accessInfo?.site_notice;
   const accessNotice = (
     <SearchAccess
       status={access}
@@ -175,6 +176,13 @@ function SearchApp() {
         className={`app-shell ${hasConversation ? "has-conversation" : "home"}`}
         hidden={showHelp}
       >
+        {siteNotice && (
+          <SiteNoticeBanner
+            key={JSON.stringify(siteNotice)}
+            notice={siteNotice}
+            onDismiss={() => composer.current?.focus()}
+          />
+        )}
         <header className="site-header">
           {hasConversation && (
             <a className="wordmark" href="/" aria-label="depositar AI 首頁">
@@ -248,7 +256,11 @@ function SearchApp() {
               <p className="sr-only" aria-live="polite" aria-atomic="true">
                 {announcement}
               </p>
-              <div className="transcript" aria-label="本次搜尋對話">
+              <div
+                className="transcript"
+                role="group"
+                aria-label="本次搜尋對話"
+              >
                 <ThreadPrimitive.Messages>
                   {({ message }) => {
                     const position = messages.findIndex(
@@ -408,7 +420,7 @@ function SearchApp() {
                       prompt={example.query}
                       send
                       disabled={composerDisabled}
-                      aria-label={example.query}
+                      aria-label={`${example.label}：${example.query}`}
                     >
                       {example.label}
                     </ThreadPrimitive.Suggestion>

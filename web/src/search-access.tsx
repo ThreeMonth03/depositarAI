@@ -1,3 +1,6 @@
+import { useEffect, useState } from "react";
+import type { SiteNotice } from "./api";
+
 export function SearchAccess({
   status,
   maintenance,
@@ -66,4 +69,74 @@ export function SearchAccess({
       </div>
     );
   return null;
+}
+
+const noticeStorageKey = "depositar.site-notice.dismissed";
+const noticeTime = new Intl.DateTimeFormat("zh-TW", {
+  dateStyle: "medium",
+  timeStyle: "short",
+  hourCycle: "h23",
+});
+
+export function SiteNoticeBanner({
+  notice,
+  onDismiss,
+}: {
+  notice: SiteNotice;
+  onDismiss: () => void;
+}) {
+  const end = Date.parse(notice.end);
+  const id = JSON.stringify(notice);
+  const [hidden, setHidden] = useState(() => {
+    try {
+      return sessionStorage.getItem(noticeStorageKey) === id;
+    } catch {
+      return false;
+    }
+  });
+
+  useEffect(() => {
+    if (hidden) return;
+    let timeout: ReturnType<typeof setTimeout>;
+    function scheduleExpiry() {
+      const remaining = end - Date.now();
+      if (remaining <= 0) setHidden(true);
+      else
+        timeout = setTimeout(scheduleExpiry, Math.min(remaining, 2 ** 31 - 1));
+    }
+    scheduleExpiry();
+    return () => clearTimeout(timeout);
+  }, [end, hidden]);
+
+  if (hidden || end <= Date.now()) return null;
+  return (
+    <aside className="state-notice site-notice" aria-label="站台公告">
+      <div role="status">
+        <strong>{notice.kind === "scheduled" ? "預定維護" : "服務降級"}</strong>
+        <div>
+          <time dateTime={notice.start}>
+            {noticeTime.format(new Date(notice.start))}
+          </time>
+          {" – "}
+          <time dateTime={notice.end}>{noticeTime.format(end)}</time>
+        </div>
+        <div>{notice.text}</div>
+      </div>
+      <button
+        type="button"
+        aria-label="關閉公告"
+        onClick={() => {
+          try {
+            sessionStorage.setItem(noticeStorageKey, id);
+          } catch {
+            // Keep the dismissal in this page when storage is unavailable.
+          }
+          setHidden(true);
+          onDismiss();
+        }}
+      >
+        ×
+      </button>
+    </aside>
+  );
 }

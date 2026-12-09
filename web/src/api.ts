@@ -144,7 +144,15 @@ export type Session = {
   trace?: TraceStatus;
   max_turns: number;
 };
+export type SiteNotice = {
+  start: string;
+  end: string;
+  kind: "scheduled" | "degraded";
+  text: string;
+};
+
 export type Access = {
+  site_notice?: SiteNotice;
   trace_policy?: TracePolicy;
   mode: "private" | "anonymous";
   principal: { kind: "private" | "guest"; id: string | null };
@@ -649,6 +657,18 @@ export function decodeOverview(
   return value.overview as Overview;
 }
 
+function siteNotice(value: unknown): value is SiteNotice {
+  return (
+    record(value) &&
+    (value.kind === "scheduled" || value.kind === "degraded") &&
+    boundedText(value.text, 120) &&
+    value.text.trim().length > 0 &&
+    typeof value.start === "string" &&
+    typeof value.end === "string" &&
+    Date.parse(value.start) < Date.parse(value.end)
+  );
+}
+
 export function decodeAccess(value: unknown): Access {
   if (
     !record(value) ||
@@ -683,7 +703,10 @@ export function decodeAccess(value: unknown): Access {
         (limits.window_seconds as number) >= 60 &&
         principal.kind === "guest";
   if (!valid) throw new Error("invalid_access_response");
-  return value as Access;
+  const { site_notice, ...access } = value;
+  return (
+    siteNotice(site_notice) ? { ...access, site_notice } : access
+  ) as Access;
 }
 
 export class ApiError extends Error {

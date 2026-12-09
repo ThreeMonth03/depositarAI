@@ -5,6 +5,7 @@ deadlines.
 import asyncio
 from collections import Counter
 from dataclasses import replace
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
@@ -60,6 +61,7 @@ from search.web.app import WebBoundary, create_app
 from search.web.identity import EdgeIdentity
 from search.web.origin import NATIVE_PUBLIC_PREFIX, OPERATOR_PREFIX
 from search.web.sessions import SessionError, Sessions
+from search.web import site_notice
 from search.web.public_reply import data_version, filter_headers
 from search.web.upstream import (
     MAX_TURN_RESPONSE_BYTES,
@@ -2885,6 +2887,58 @@ class WebsiteRouteTests(unittest.TestCase):
                 },
             },
         )
+
+    def test_access_projects_only_unexpired_notices_without_changing_access(
+        self,
+    ):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            notice_root = root / site_notice.DIRECTORY
+            settings = replace(SETTINGS, notice_root=notice_root)
+            client = ASGITestClient(create_app(settings, FakeUpstream()))
+            self.addCleanup(client.close)
+            headers = {"X-Depositar-Access-Version": "3"}
+            baseline = self.client.get("/api/access", headers=headers).json()
+
+            def access(notice=None):
+                response = client.get("/api/access", headers=headers)
+                self.assertEqual(200, response.status_code)
+                expected = (
+                    baseline
+                    if notice is None
+                    else {
+                        **baseline,
+                        "site_notice": notice,
+                    }
+                )
+                self.assertEqual(expected, response.json())
+
+            with patch.object(
+                site_notice, "datetime", wraps=datetime
+            ) as clock:
+                clock.now.return_value = datetime(
+                    2030, 1, 15, 12, tzinfo=timezone.utc
+                )
+                access()
+                options = SimpleNamespace(
+                    notice_action="set",
+                    start="2030-01-15T13:00:00Z",
+                    end="2030-01-15T14:00:00Z",
+                    kind="degraded",
+                    text="搜尋回應可能較慢。",
+                )
+                notice = site_notice.command(root, options)["notice"]
+                access(notice)
+                clock.now.return_value = datetime(
+                    2030, 1, 15, 14, tzinfo=timezone.utc
+                )
+                access()
+                file = notice_root / site_notice.FILENAME
+                file.write_bytes(b"{")
+                access()
+                options.notice_action = "clear"
+                site_notice.command(root, options)
+                access()
 
     def test_shutdown_clears_ram_sessions(self):
         self.store.create()

@@ -56,6 +56,7 @@ from .origin import (
     OPERATOR_PREFIX,
 )
 from .sessions import CommittedTurn, SessionError, Sessions
+from .site_notice import public_notice
 from .public_reply import browser_turn, filter_headers, public_fields
 from search.trace.contract import NOTICE_VERSION, CaptureChoice, WithdrawChoice
 from search.trace.worker import TraceSink
@@ -836,9 +837,13 @@ def create_app(settings=None, upstream=None, sessions=None, trace_sink=None):
         async def get(self, request):
             version = request.headers.get("X-Depositar-Access-Version")
             access = request.scope["state"]["access"]
+            notice = await asyncio.to_thread(
+                public_notice, settings.notice_root
+            )
             return Response(
                 {
                     **access.payload(legacy=version not in {"2", "3"}),
+                    **({"site_notice": notice} if notice is not None else {}),
                     "trace_policy": trace.policy(
                         replay_consent=version == "3",
                         available=_trace_available(request, settings),

@@ -1,12 +1,18 @@
 """Native CLI startup and selected-command dependency boundaries."""
 
+from contextlib import redirect_stderr, redirect_stdout
+from dataclasses import replace
+from datetime import datetime, timezone
+import io
 from pathlib import Path
 import json
+import stat
 import subprocess
 import sys
 import tempfile
 import textwrap
 import unittest
+from unittest import mock
 
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -2059,3 +2065,95 @@ class ExtractorDiagnosticCLITests(unittest.TestCase):
         self.assert_failure(
             caught.exception, "document_extractor_report_invalid"
         )
+
+
+class NoticeCLITests(unittest.TestCase):
+    def setUp(self):
+        from search.web import site_notice
+        from tests.unit.deployment.test_composition import product
+
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        state = self.root / "state"
+        state.mkdir(mode=0o700)
+        self.file = state / site_notice.DIRECTORY / site_notice.FILENAME
+        self.config = self.root / "product.json"
+        self.config.write_text(
+            json.dumps(replace(product(), state_root=state).to_dict())
+        )
+        self.config.chmod(0o600)
+        self.now = datetime(2030, 1, 15, 12, tzinfo=timezone.utc)
+        clock = mock.patch.object(site_notice, "datetime", wraps=datetime)
+        self.clock = clock.start()
+        self.clock.now.return_value = self.now
+        self.addCleanup(clock.stop)
+        self.fields = {
+            "start": "2030-01-15T21:30:00+08:00",
+            "end": "2030-01-15T22:00:00+08:00",
+            "kind": "scheduled",
+            "text": "系統更新期間將暫停搜尋。",
+        }
+
+    def run_notice(self, action, **overrides):
+        from search.operations.cli import main
+
+        args = ["--config", str(self.config), "notice", action]
+        if action == "set":
+            for key, value in (self.fields | overrides).items():
+                args.extend(("--" + key, value))
+        output, errors = io.StringIO(), io.StringIO()
+        with redirect_stdout(output), redirect_stderr(errors):
+            status = main(args)
+        return status, json.loads(output.getvalue() or errors.getvalue())
+
+    def test_notice_set_replace_expire_and_clear(self):
+        self.assertEqual((0, None), self.notice("show"))
+        status, notice = self.notice("set")
+        self.assertEqual(0, status)
+        self.assertEqual("2030-01-15T13:30:00Z", notice["start"])
+        self.assertEqual(0o600, stat.S_IMODE(self.file.stat().st_mode))
+        self.assertEqual((0, notice), self.notice("show"))
+        with self.file.open("rb") as first:
+            status, changed = self.notice(
+                "set", kind="degraded", text="界" * 120
+            )
+            self.assertEqual(0, status)
+            self.assertEqual("界" * 120, changed["text"])
+            self.assertEqual(notice, json.load(first))
+        self.assertEqual((0, changed), self.notice("show"))
+        self.clock.now.return_value = datetime(
+            2030, 1, 15, 14, tzinfo=timezone.utc
+        )
+        self.assertEqual((0, None), self.notice("show"))
+        self.assertTrue(self.file.is_file())
+        self.assertEqual((0, None), self.notice("clear"))
+        self.assertEqual((0, None), self.notice("clear"))
+        self.assertFalse(self.file.exists())
+
+    def notice(self, action, **overrides):
+        status, report = self.run_notice(action, **overrides)
+        return status, report["notice"]
+
+    def test_notice_rejects_invalid_input_without_changing_record(self):
+        self.assertEqual(0, self.notice("set")[0])
+        before = self.file.read_bytes()
+        for key, value, code in (
+            ("text", "<b>維護</b>", "text"),
+            ("text", "界" * 121, "text"),
+            ("text", "一行\n兩行", "text"),
+            ("text", "字\x7f元", "text"),
+            ("text", "字\u202e元", "text"),
+            ("end", self.fields["start"], "window"),
+            ("start", "2030-01-15T23:00:00+08:00", "window"),
+            ("end", "2030-02-14T12:00:01Z", "window"),
+            ("end", "2030-01-15T22:00:00", "time"),
+            ("kind", "unknown", "kind"),
+        ):
+            with self.subTest(key=key, value=value):
+                status, report = self.run_notice("set", **{key: value})
+                self.assertEqual(1, status)
+                self.assertEqual(
+                    "site_notice_invalid_" + code, report["error_code"]
+                )
+                self.assertEqual(before, self.file.read_bytes())

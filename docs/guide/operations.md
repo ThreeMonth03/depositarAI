@@ -1234,6 +1234,27 @@ Docker Engine 29 可能不發布只接 internal 網路的入口埠。若入口�
 同契約的 release，使用支援新 bridge 的 checkout 恢復這份入口封存。回退到不同的
 native 或 mTLS 契約時，依[停機回退順序](#rollback-office-edge-tls)重建相容的入口封存。
 
+### 事先公告維護或服務降級
+
+在產品主機用站台操作者帳號執行。由支援公告的網站 release 提供橫幅。
+設定後，網站在下次載入或重新確認存取時就會顯示公告，即使維護尚未開始。
+原本已顯示的橫幅會在結束時間自動消失。
+
+```sh
+python3 scripts/depositarai.py --config "$product_config" notice set \
+  --start "$maintenance_start" --end "$maintenance_end" \
+  --kind scheduled --text "系統更新期間將暫停搜尋。"
+python3 scripts/depositarai.py --config "$product_config" notice show
+python3 scripts/depositarai.py --config "$product_config" notice clear
+```
+
+開始與結束時間須包含 UTC 偏移，例如 `2030-01-15T21:30:00+08:00`。
+結束時間須晚於開始與目前時間，且在目前時間起 30 天內。
+`scheduled` 顯示「預定維護」，`degraded` 顯示「服務降級」。
+訊息限 120 字的純文字，含 HTML 或控制字元會回報 `site_notice_invalid_text`。
+使用 `show` 確認目前有效的公告，使用 `clear` 提前撤下。訪客會以自己的時區
+看到時間，並可在目前分頁關閉公告。實際停機時仍依[公開入口維護流程](#public-entry-modes)。
+
 <a id="public-entry-modes"></a>
 
 ### 公開入口遇到異常流量

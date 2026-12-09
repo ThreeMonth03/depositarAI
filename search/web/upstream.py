@@ -44,6 +44,7 @@ from search.api.shared.stages import (
     STAGE_METRICS_HEADER,
 )
 from search.web.origin import validate_origin
+from search.web.site_notice import MOUNT
 
 
 def _validate_stages(raw, model):
@@ -140,6 +141,7 @@ class WebSettings:
     session_redis_host: str | None = None
     session_redis_password_file: Path | None = None
     native_public_origin: str | None = None
+    notice_root: Path = MOUNT
 
     def __post_init__(self):
         validate_origin(self.origin, access_mode=self.access_mode)
