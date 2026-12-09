@@ -39,9 +39,15 @@ repository、home 根目錄或 symlink；設定檔設為0600，state 使用私�
 前綴保留給其他產品服務。`doctor` 與 `status` 會顯示 `session_project`，
 省略時使用 `depositar-search-sessions`。
 
-請在首次啟動前選定名稱，後續更新與復原都使用原名稱。Docker 已有另一套
-state 的同名容器或網路時，啟動會回報 `release_session_project_collision`。
-如果兩份設定都還未建立任何 Docker 資源，請事先確認名稱不同。
+在第一次執行會寫入 state 的命令前確定 session 專案名及各角色的 GPU UUID，
+例如先核對配置再執行 `sync` 或 `build-images`。請按相同角色分配安排啟動窗口，
+後續準備、更新與復原也沿用此設定。即使尚未啟動服務，改動已初始化 state 的
+`session_project` 或 GPU 角色分配也可能收到 `product_state_configuration_mismatch`。
+需變更此設定時，保留原設定及收據，使用新的私有 `state_root`。已核對的 metadata
+快照可用 `sync --snapshot` 離線匯入，再依序建置 catalog。新 state 需要自己的索引
+volume、向量與查詢權限。
+Docker 已有另一套 state 的同名容器或網路時，啟動會回報
+`release_session_project_collision`。在兩套服務開始準備前就分配不同名稱。
 
 後續命令使用同一個設定路徑。先將它指向已寫好的私有設定檔：
 
@@ -464,6 +470,9 @@ repository 的 `main` 並記錄 `git rev-parse HEAD` 的完整 SHA。設定、st
    是 `--package` 的載入後核對選項。對同一 revision 重跑會使用同一組產品標籤；
    如果無法確認這些標籤的歸屬，請把冷建置安排在產品預設端點為獨立 daemon 的環境。
    記錄建置前的映像及 cache 狀態，以及各映像的建置時間、整批耗時和 layer 命中情形。
+   若產品輸出未列出 layer 命中，且使用的 Buildx 支援 history，可從同一 builder 的
+   `docker buildx history ls` 與 `docker buildx history logs` 核對這次新增的建置紀錄。
+   `source_staging_reused` 只表示產品是否重用已封存的來源。
    Catalog 冷建置也要涵蓋 `prepare-index`。它會先建置 OpenSearch 密碼雜湊 helper，
    其餘 catalog 映像由 `build-catalog-images` 準備。保存 builder 的紀錄以確認
    兩個命令都確實使用所選的 builder。
@@ -544,10 +553,14 @@ repository 的 `main` 並記錄 `git rev-parse HEAD` 的完整 SHA。設定、st
    python3 scripts/depositarai.py --config "$product_config" build-vectors
    ```
 
-   Catalog 的 Granite embedding 在 CPU 執行。保留乾淨的向量 checkpoint，可用同一
-   來源與設定繼續 `build-vectors`。向量建置持有產品鎖，同一 state 的 `status`
-   可能回報 `product_operation_busy`。等本次命令結束後再核對結果。
-   GPU 推論需另外協調四張卡的使用權與切換窗口；
+   Catalog 的 Granite embedding 在 CPU 執行。共用主機可用
+   `build-vectors --max-passes 2 --wall-seconds 4800` 分段執行，在各次開始前重新
+   核對主機窗口。只有乾淨的 checkpoint 可以用同一來源、設定與候選續跑。
+   若回報逾時並留下 quarantine，保留該次 state 和收據，依
+   [向量失敗處理](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/VECTOR_PASSES.md#結果續跑與失敗)
+   核對。隔離重建時，新的 catalog project 與 volume 必須先檢查同名資源。
+   向量建置持有產品鎖，同一 state 的 `status` 可能回報 `product_operation_busy`。
+   等本次命令結束後再核對結果。GPU 推論需另外協調四張卡的使用權與切換窗口；
    未取得窗口時先保留 CPU 準備結果。
 5. 執行 `prepare-secrets` 與 `doctor --deep`。保留各檢查結果並處理 `blocked` 項目。
 
@@ -562,7 +575,10 @@ repository 的 `main` 並記錄 `git rev-parse HEAD` 的完整 SHA。設定、st
 
 已有上一個演練版本的 catalog 時，先依[配方相容規則](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PRODUCT_LIFECYCLE.md#只改程式時沿用已-staged-的-catalog)
 核對來源。`build-images` 回報 `product_release_candidate_source_changed` 時，
-依前一節在允許的時段重新同步並建置 CPU catalog。
+依前一節建置 CPU catalog。手上有身分相符的 JSONL 或 gzip 快照時，可用
+`sync --snapshot` 離線建置 metadata。另行保留原先的公開性觀測時間，離線匯入
+不會再查詢 CKAN。若同一設定下僅更新應用來源，且 `build-images` 的
+`catalog_compatibility` 核對通過，沿用原 slot 及已準備的查詢權限。
 
 完成映像、模型和 catalog 準備後，先核對 `doctor --deep` 與 `status`。首次啟用
 可在 GPU 窗口前執行 `prepare-query`，確認新 catalog 已具備查詢權限及投影。這一步會
@@ -573,9 +589,9 @@ repository 的 `main` 並記錄 `git rev-parse HEAD` 的完整 SHA。設定、st
 python3 scripts/depositarai.py --config "$product_config" prepare-query
 ```
 
-開始前，確認四張指定 GPU、私有 gateway 的 loopback port，以及 gateway 和
-`depositar-search-sessions` 等固定 Compose project 可供本次部署使用。
-以 [Compose project 核對方式](#first-build-from-source)檢查同名容器及網路。
+開始前，確認四張指定 GPU、私有 gateway 的 loopback port，以及 gateway、
+catalog 和設定中的 `session_project` 所需的 Docker 資源。
+以[前一節的 Compose project 核對方式](#first-build-from-source)檢查同名容器及網路。
 若有其他部署的同名資源，請由管理者安排隔離環境或協調專用窗口，再依序執行：
 
 ```sh
@@ -585,13 +601,15 @@ python3 scripts/depositarai.py --config "$product_config" prepare-gateway
 python3 scripts/depositarai.py --config "$product_config" activate-gateway
 ```
 
-瀏覽器驗收依[連線與試用](#private-website-access)。
+瀏覽器驗收依[連線與試用](#private-website-access)。記錄每個啟動命令的耗時，
+並從瀏覽器送出第一個搜尋時計到頁面顯示結果。命令內的暖機搜尋可另記於啟動耗時。
 
 需要結束隔離演練時，依[停止命令](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PRODUCT_LIFECYCLE.md#停止命令)
 先拆除 gateway，再依本次啟動紀錄停止 release 和 inference。
-`stop-catalog` 只接受已解除候選及 release 引用的 slot。產品層 session store 會保留。
+`stop-catalog` 只接受已解除候選及 release 引用的 slot，並保留索引 volume 和收據。
+停止 gateway 與 release 也會保留 `session_project` 的容器和網路，以便更新與回退。
 若驗收要求清除所有容器與網路，演練前須安排能整體退役的隔離 daemon，或由維護者
-先核准逐一確認歸屬的清除流程。
+先核准逐一確認歸屬的清除流程。保留每個專案的容器與網路 ID 供拆除時核對。
 
 ### 在已準備的主機上一併啟用
 
@@ -1113,6 +1131,8 @@ API 啟動時預載依 manifest 驗證的 facet 中繼資料。`/readyz` 同時�
   回報 `inference_recorded_slot_holds_gpu`，輸出的 `inference_slot_to_stop` 就是要
   停止的 slot；停止後再重跑。GPU 上有不屬於任何已登記 slot 的程式時，仍回報
   `inference_gpu_ownership_blocked`，須先查明那個程式，不能用停止 slot 解決。
+  即使指定 GPU 上沒有 compute PID，執行中的容器、掛載或主機快照核對也可能
+  回報此碼。先保留私有失敗收據，由管理者核對完整主機狀態再重試。
   若啟動失敗且連回復收據也無法寫入，CLI 仍回報該次操作的錯誤與啟用結果。
   已完成的停機記在 `update-preflight.json`，後續啟動的 `active_changed=false`
   只描述該次命令。
