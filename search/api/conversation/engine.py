@@ -1900,6 +1900,35 @@ def _keep_nearby_refinement(plan, request, raw):
     return plan
 
 
+def _clue_fallback(reply, request, calendar, scope_search):
+    if (
+        not scope_search
+        or not isinstance(reply, TurnResponse)
+        or reply.plan is None
+        or reply.plan.action != "clarify"
+        or reply.plan.reason != "missing_topic"
+        or reply.plan.clarification not in (None, "identifying_detail")
+        or not cues.searchable_clue(request.query)
+    ):
+        return reply, []
+    interval = _closed_replacement_period(request.query, calendar)
+    stated = stated_format_edit(request.query, include_standard=True)
+    formats = (
+        FormatEdit(include=IncludeEdit(**stated), exclude="keep")
+        if stated
+        else "keep"
+    )
+    fallback = TurnPlan(
+        action="new_search",
+        topic=request.query,
+        time_op="set" if interval else "keep",
+        time=interval,
+        formats=formats,
+        reason="none",
+    )
+    return fallback, [reply.message]
+
+
 async def _plan(
     request, request_id, call, response, translate, deadline, limits
 ):
@@ -1945,6 +1974,7 @@ async def _plan(
     if isinstance(inputs, TurnResponse):
         return inputs
     subjects = cues.research_subjects(request.query, pending=request.pending)
+    clue_notices = []
     if plan is None:
         output = await _planner_output(
             inputs[0], found, request_id, call, deadline, subjects
@@ -1960,6 +1990,9 @@ async def _plan(
             plan, request, scope_search, found, translate
         ):
             return override
+        plan, clue_notices = _clue_fallback(
+            plan, request, calendar, scope_search
+        )
         plan = _keep_nearby_refinement(plan, request, raw)
         plan = _checked_model_clear(plan, original, waived, response)
     sources = _format_sources(
@@ -1984,6 +2017,7 @@ async def _plan(
     if isinstance(plan, TurnResponse):
         return plan
     plan, omitted_subjects = _complete_research_plan(plan, subjects)
+    notices.extend(clue_notices)
     notices.extend(omitted_subjects)
     plan, english = await _translated_plan(request, plan, found, translate)
     return plan, english, calendar, notices + _cue_notices(found, waived), None

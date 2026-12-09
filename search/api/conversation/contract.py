@@ -1033,9 +1033,11 @@ def omitted_file_formats(query):
     )
 
 
-def stated_format_edit(query):
+def stated_format_edit(query, *, include_standard=False):
     text = _file_format_text(query)
-    if _FORMAT_PREFERENCE.search(text) or not _NEW_FILE_WORD.search(text):
+    if _FORMAT_PREFERENCE.search(text) or (
+        not include_standard and not _NEW_FILE_WORD.search(text)
+    ):
         return None
     values = stated_format_conditions(query)
     excluded = _apply_exclusion_clauses([], _exclusion_clauses(query))

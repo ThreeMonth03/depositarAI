@@ -23,6 +23,31 @@ const overlap = (label: string) => new RegExp(`^資料涵蓋與 ${label}重疊$`
 const wholeYear = (year: string) => overlap(`${year} 年`);
 const listsFormat = (format: string) => new RegExp(`^(· )?至少列有 ${format}$`);
 
+test("shows a recovered search question above the result cards", async ({
+  page,
+}) => {
+  const question = "要找哪一筆資料？請提供名稱、來源，或其他能辨識的線索。";
+  await page.goto("/");
+  await page.route("**/api/turn", async (route) => {
+    const response = await route.fetch();
+    const value = await response.json();
+    value.result.notices = [question];
+    await route.fulfill({ json: value });
+  });
+  await ask(page, "找港口照度監測的 CSV 資料");
+  const result = latest(page);
+  const notice = result.getByText(question, { exact: true });
+  await expect(notice).toHaveClass("turn-notice");
+  await expect(notice).toBeVisible();
+  const firstCard = result.locator(".result-card").first();
+  await expect(firstCard).toBeVisible();
+  const [noticeBox, cardBox] = await Promise.all([
+    notice.boundingBox(),
+    firstCard.boundingBox(),
+  ]);
+  expect(noticeBox!.y).toBeLessThan(cardBox!.y);
+});
+
 test("search → format → year, reset; real website and private API HTTP", async ({
   page,
 }) => {
