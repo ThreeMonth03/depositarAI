@@ -27,7 +27,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from search.operations import cli, lifecycle
+from search.operations import cli, lifecycle, refresh
 from search.operations.deployment import teardown
 from search.operations.deployment.release import controller as release
 from search.operations.shared import (
@@ -364,8 +364,8 @@ class PrivateReleaseTests(unittest.TestCase):
                 repo_root=self.root,
             )
 
-    def cleanup_fixture(self):
-        pointer = self.route()
+    def cleanup_fixture(self, **route_fields):
+        pointer = self.route(**route_fields)
         incumbent = pointer["release_project"]
         engine = FakeDocker()
         website = self.project + "_website"
@@ -572,6 +572,182 @@ class PrivateReleaseTests(unittest.TestCase):
 
     def test_planner_warmup_failure_retires_only_the_new_slot(self):
         self.assert_failed_warmup_cleanup("planner")
+
+    def failed_refresh_cli(self):
+        refresh_catalog = partial(
+            lifecycle.refresh_catalog,
+            repo_root=self.root,
+            docker_runner=self.cleanup_runner,
+        )
+        output = io.StringIO()
+        with (
+            mock.patch.object(lifecycle, "refresh_catalog", refresh_catalog),
+            mock.patch(
+                "search.operations.config.load_config",
+                return_value=self.config,
+            ),
+            redirect_stderr(output),
+        ):
+            self.assertEqual(
+                1, cli.main(["--config", "fixture.json", "refresh-catalog"])
+            )
+        return json.loads(output.getvalue())
+
+    def schedule_beside_failure(self):
+        old_bundle = "8" * 64
+        pointer, engine = self.cleanup_fixture(
+            bundle_id=old_bundle,
+            manifest_sha256="9" * 64,
+            release_project="depositar-ai-release-"
+            + old_bundle[:12]
+            + "-"
+            + "6" * 12,
+        )
+        lease = self.values["lease"]
+        ready = {key: lease[key] for key in ("bundle_id", "manifest_sha256")}
+        catalog = Path(self.plan["work_root"])
+        catalog.mkdir(parents=True)
+        marker = catalog / "ready.json"
+        marker.write_text(json.dumps(ready))
+        with locked_state(self.config) as store:
+            store.write("candidate.json", ready)
+            store.write("query-candidate.json", ready)
+        self.acceptance.update(
+            two_turn_search_verified=False,
+            acceptance_failure={
+                "stage": "second_turn",
+                "code": "http_contract",
+                "elapsed_ms": 31,
+                "http_status": 503,
+            },
+            acceptance_cleanup_failure={
+                "stage": "cleanup",
+                "code": "http_timeout",
+                "elapsed_ms": 5010,
+                "timeout_kind": "http",
+            },
+        )
+        for name, result in (
+            (
+                "_refresh_preflight",
+                {
+                    "status": "ready",
+                    "baseline": {},
+                    "release_slot": pointer["release_project"].removeprefix(
+                        "depositar-ai-"
+                    ),
+                    "catalog_slot": "old",
+                },
+            ),
+            ("_refresh_sync", ("changed", None)),
+            ("_stage_synced_locked", {"status": "vectors-complete"}),
+            ("_prepare_query_locked", {"status": "ready"}),
+            (
+                "_build_images_locked",
+                {
+                    "inference_slot": {
+                        "to_stop": None,
+                        "new_slot_required": False,
+                    },
+                },
+            ),
+        ):
+            self.enterContext(
+                mock.patch.object(lifecycle, name, return_value=result)
+            )
+        prepare = self.enterContext(
+            mock.patch.object(lifecycle, "_prepare_gateway_locked")
+        )
+        self.addCleanup(prepare.assert_not_called)
+        return pointer, engine, marker, ready
+
+    def assert_failed_refresh_evidence(self, pointer, marker, ready, report):
+        self.assertEqual(report["error_code"], "release_acceptance_blocked")
+        self.assertIs(report["active_changed"], False)
+        with locked_state(self.config) as store:
+            self.assertEqual(store.read("active.json"), pointer)
+            self.assertEqual(store.read("candidate.json"), ready)
+            self.assertEqual(store.read("query-candidate.json"), ready)
+            self.assertEqual(json.loads(marker.read_text()), ready)
+            summary = refresh.summary(store)
+            self.assertEqual(summary["failed_step"], "start-release")
+            self.assertEqual(summary["error_code"], report["error_code"])
+            self.assertIs(summary["site_offline"], False)
+            (receipt,) = [
+                row
+                for row in operation_receipts(store)
+                if row["operation"] == "start-release"
+            ]
+            for field in ("acceptance_failure", "acceptance_cleanup_failure"):
+                self.assertEqual(report[field], self.acceptance[field])
+                self.assertEqual(summary[field], report[field])
+                self.assertEqual(receipt[field], report[field])
+
+    def test_refresh_retires_only_failed_beside_release_and_reuses_catalog(
+        self,
+    ):
+        pointer, engine, marker, ready = self.schedule_beside_failure()
+        active = copy.deepcopy((engine.containers, engine.networks))
+        stop = lifecycle.stop_release
+
+        def after_refresh_unlock(config, **options):
+            with locked_state(config) as store:
+                self.assertEqual(refresh.summary(store)["status"], "failed")
+                lease = json.loads((self.slot() / "lease.json").read_bytes())
+                self.assertEqual(
+                    options["expected_api_container"],
+                    lease["api_container_id"],
+                )
+                # A candidate pointer to this same release is retired with it.
+                store.write(
+                    "release-candidate.json", {"project": self.project}
+                )
+            return stop(config, **options)
+
+        with mock.patch.object(
+            lifecycle, "stop_release", side_effect=after_refresh_unlock
+        ) as guarded_stop:
+            report = self.failed_refresh_cli()
+        guarded_stop.assert_called_once()
+        self.assertNotIn("cleanup", report)
+        self.assertFalse(self.slot().exists())
+        self.assertFalse(
+            (self.config.state_root / "release-candidate.json").exists()
+        )
+        self.assertEqual(active, (engine.containers, engine.networks))
+        self.assert_failed_refresh_evidence(pointer, marker, ready, report)
+        self.acceptance["two_turn_search_verified"] = True
+        for key in ("acceptance_failure", "acceptance_cleanup_failure"):
+            self.acceptance.pop(key)
+        self.assertEqual(
+            self.start_release()["status"], "private_release_running"
+        )
+        self.assertEqual(json.loads(marker.read_text()), ready)
+
+    def test_refresh_reports_cleanup_refusal_without_overwriting_acceptance(
+        self,
+    ):
+        pointer, engine, marker, ready = self.schedule_beside_failure()
+        stop = lifecycle.stop_release
+
+        def replace_api_before_stop(config, **options):
+            api = options["expected_api_container"]
+            original = engine.containers.pop(api)
+            engine.run(self.project, original["networks"], 1)
+            return stop(config, **options)
+
+        with mock.patch.object(
+            lifecycle, "stop_release", side_effect=replace_api_before_stop
+        ) as guarded_stop:
+            report = self.failed_refresh_cli()
+        guarded_stop.assert_called_once()
+        self.assertEqual(
+            report["cleanup"],
+            "stop_release_refused:teardown_release_identity_changed",
+        )
+        self.assertEqual(engine.removals(), [])
+        self.assertTrue((self.slot() / "lease.json").is_file())
+        self.assert_failed_refresh_evidence(pointer, marker, ready, report)
 
     def test_cleanup_refuses_same_slot_recreated_before_taking_stop_lock(self):
         _, engine = self.cleanup_fixture()

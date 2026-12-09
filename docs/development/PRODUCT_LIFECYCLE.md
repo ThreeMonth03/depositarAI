@@ -1033,6 +1033,9 @@ bundle 為基準、略過 TTL）、`stage-catalog` 其餘步驟、`prepare-query
   開始的時間，`outage_seconds` 是它自己量到的 gateway 中斷時間。
   上次失敗或中止的結果保留在 `last_failure`，直到某次結果為 `unchanged` 或
   `refreshed`。`status` 以 `catalog_refresh` 回報它。
+- 旁啟的新 release 驗收失敗時，排程先寫入收據，再釋放 product lock 並執行與手動
+  `start-release` 相同的身分核對及退役。現役繼續路由，退役只移除失敗 release
+  及指向它的 release 候選紀錄。已備妥的新 catalog 和 query 候選可續用。
 - `skipped`、`unchanged`、`refreshed` 以 0 結束，`paused` 與 `failed` 以 1，
   `checkpoint` 以 2。
 

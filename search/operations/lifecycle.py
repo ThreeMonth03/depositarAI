@@ -507,24 +507,38 @@ def start_release(
     keep_failed_release=False,
 ):
     """Start or reverify a private CPU release and retire failed new slots."""
+    source_revision = revision(repo_root)
+    with (
+        _retire_failed_release(
+            config,
+            repo_root,
+            docker_runner,
+            enabled=lambda: not keep_failed_release,
+        ),
+        _runtime_state(config, cutover_step="start-release") as store,
+    ):
+        return _start_release_locked(
+            config,
+            store,
+            source_revision,
+            repo_root=repo_root,
+            source_runner=source_runner,
+            docker_runner=docker_runner,
+            catalog_runner=catalog_runner,
+            gpu_runner=gpu_runner,
+        )
+
+
+@contextmanager
+def _retire_failed_release(config, repo_root, docker_runner, *, enabled):
+    """Release the product lock before retiring the failed candidate."""
     from search.operations.deployment.release.controller import ReleaseError
 
-    source_revision = revision(repo_root)
     try:
-        with _runtime_state(config, cutover_step="start-release") as store:
-            return _start_release_locked(
-                config,
-                store,
-                source_revision,
-                repo_root=repo_root,
-                source_runner=source_runner,
-                docker_runner=docker_runner,
-                catalog_runner=catalog_runner,
-                gpu_runner=gpu_runner,
-            )
+        yield
     except ReleaseError as error:
         slot = getattr(error, "failed_release_slot", None)
-        if slot is not None and not keep_failed_release:
+        if slot is not None and enabled():
             try:
                 stop_release(
                     config,
@@ -2347,7 +2361,23 @@ def refresh_catalog(
         "http_probe": http_probe,
     }
     source_revision = revision(repo_root)
-    with ExitStack() as stack:
+    run = None
+
+    def failed_beside_start():
+        return (
+            run is not None
+            and run.summary.get("path") == "switch"
+            and run.summary.get("failed_step") == "start-release"
+            and run.offline is False
+            and run.active_changed is False
+        )
+
+    with (
+        _retire_failed_release(
+            config, repo_root, docker_runner, enabled=failed_beside_start
+        ),
+        ExitStack() as stack,
+    ):
         try:
             store = stack.enter_context(_runtime_state(config))
         except ProductStateError as error:

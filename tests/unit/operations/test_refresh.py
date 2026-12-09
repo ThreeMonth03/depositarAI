@@ -31,6 +31,7 @@ from search.catalog.resources import resource_url
 from search.operations import cli, lifecycle, local_status, refresh
 from search.operations.config import ProductConfig
 from search.operations.deployment import teardown
+from search.operations.deployment.release.controller import ReleaseError
 from search.operations.lifecycle_errors import ProductLifecycleError
 from search.operations.metadata import source, sync, visibility
 from search.operations.state import (
@@ -719,6 +720,33 @@ class RefreshTests(unittest.TestCase):
         )
         self.assertEqual([], self.events)
         self.assertEqual(name, report["last_failure"]["failed_step"])
+
+    def test_release_failure_on_outage_path_leaves_slot_for_recovery(self):
+        self.inference_changed = True
+        self.to_stop = INFERENCE
+        failure = ReleaseError("release_acceptance_blocked")
+        failure.failed_release_slot = (
+            "release-" + "9" * 12 + "-" + REVISION[:12]
+        )
+        failure.failed_api = "f" * 64
+
+        def fail(_config, store, _revision, **_options):
+            self.assert_locked(store)
+            with operation(store, "start-release", REVISION):
+                raise failure
+
+        with (
+            patch.object(lifecycle, "_start_release_locked", side_effect=fail),
+            patch.object(lifecycle, "stop_release") as stop,
+            self.assertRaises(ReleaseError) as caught,
+        ):
+            self.refresh(self.changed_rows(), allow_inference_outage=True)
+        self.assertIs(caught.exception, failure)
+        stop.assert_not_called()
+        summary = self.record(refresh.SUMMARY)
+        self.assertEqual(summary["failed_step"], "start-release")
+        self.assertEqual(summary["path"], "outage")
+        self.assertIs(summary["site_offline"], True)
 
     def test_a_failed_sync_changes_neither_candidate_nor_route(self):
         candidate = self.record("candidate.json")
