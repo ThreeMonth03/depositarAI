@@ -15,9 +15,8 @@ import unittest
 from search.operations.deployment.frontend.alert import (
     AlertMonitorError,
     MockSink,
-    observe_cron,
+    replay_cron_receipt,
 )
-from search.transport.version import CONVERSATION_CONTRACT_VERSION
 
 
 TTL = 900
@@ -27,7 +26,7 @@ OK = {
     "deployment_mode": "private",
     "project": "fixture-frontend",
     "origin": "https://frontend.example.test",
-    "conversation_contract_version": CONVERSATION_CONTRACT_VERSION,
+    "conversation_contract_version": 12,
     "status": "frontend_checked",
     "frontend_revision": "a" * 40,
     "api_revision": "b" * 40,
@@ -53,7 +52,7 @@ import os
 from pathlib import Path
 import sys
 from search.operations.deployment.frontend.alert import (
-    AlertMonitorError, MockSink, observe_cron,
+    AlertMonitorError, MockSink, replay_cron_receipt,
 )
 
 receipt, output, now, ttl = json.load(sys.stdin)
@@ -66,7 +65,7 @@ def send(event):
         os._exit(71)
 
 try:
-    status = observe_cron(
+    status = replay_cron_receipt(
         Path(sys.argv[1]),
         receipt.encode(),
         output.encode(),
@@ -80,7 +79,9 @@ print(json.dumps([status, list(sink.events.values())]))
 """
 
 
-def receipt_for(output, *, checked_at=FIRST, exit_code=0, run_sequence=None):
+def receipt_for(
+    output, *, checked_at=FIRST, exit_code=0, run_sequence=None, **ordering
+):
     sequence = {} if run_sequence is None else {"run_sequence": run_sequence}
     return json.dumps(
         {
@@ -88,6 +89,7 @@ def receipt_for(output, *, checked_at=FIRST, exit_code=0, run_sequence=None):
             "exit_code": exit_code,
             "output_sha256": sha256(output).hexdigest(),
             **sequence,
+            **ordering,
         }
     ).encode()
 
@@ -102,7 +104,7 @@ class AlertTests(unittest.TestCase):
         self.sink = MockSink()
 
     def observe(self, receipt, output, now=FIRST, **options):
-        return observe_cron(
+        return replay_cron_receipt(
             self.state_root,
             receipt,
             output,
@@ -223,9 +225,13 @@ class AlertTests(unittest.TestCase):
             ["checker_failed"],
         )
 
-    def test_distinct_completions_in_same_second_are_judged(self):
-        failure = receipt_for(FAILURE, exit_code=1, run_sequence=1)
-        success = receipt_for(OK_BYTES, run_sequence=2)
+    def test_versioned_receipts_order_distinct_completions_in_one_second(self):
+        order = {
+            "schema_version": 1,
+            "run_epoch": "b2f54491-cba0-4919-9aad-8ab51156c39f",
+        }
+        failure = receipt_for(FAILURE, exit_code=1, run_sequence=1, **order)
+        success = receipt_for(OK_BYTES, run_sequence=2, **order)
         self.assertEqual(
             self.observe(failure, FAILURE).status, "checker_failed"
         )
