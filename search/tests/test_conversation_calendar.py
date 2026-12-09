@@ -3,6 +3,7 @@ safety.
 """
 
 import asyncio
+from datetime import date
 from pathlib import Path
 import unittest
 from unittest.mock import AsyncMock
@@ -16,6 +17,9 @@ from search.api.conversation.calendar import (
     number,
     ordered_range,
     range_text,
+    stated_civil_periods,
+    stated_date_literals,
+    stated_years,
 )
 from search.api.conversation.contract import (
     ModelTurnPlan,
@@ -40,6 +44,71 @@ CSV_ONLY = FormatCondition(include=["CSV"])
 
 
 class CalendarTextTests(unittest.TestCase):
+    def test_quantities_are_not_civil_dates(self):
+        for query in (
+            "潮位觀測至少 2450 筆",
+            "港區事故共 2380 件",
+            "測站資料至少 1500 列",
+            "衛星影像，資料量不少於 2048",
+            "積水圖，資料規模 2800",
+            "丘陵氣溫，樣本數：2300",
+            "沿岸浮標，record count >= 1800",
+            "波高資料，at least 1600 observations",
+            "濕地調查 2100 筆以上",
+            "渠道長度 1720 公尺",
+            "浮標風速取樣 2600–3100 筆",
+            "港口通行量 2200 至 1750 件",
+        ):
+            with self.subTest(query=query):
+                self.assertEqual([], stated_years(query))
+                self.assertEqual([], list(stated_date_literals(query)))
+                self.assertEqual(set(), stated_civil_periods(query))
+                self.assertEqual("", calendar_text(query).reason)
+
+    def test_dates_keep_their_spans_next_to_quantities(self):
+        for literal, start, end in (
+            ("2021", date(2021, 1, 1), date(2021, 12, 31)),
+            ("西元 2021 年", date(2021, 1, 1), date(2021, 12, 31)),
+            ("民國 109 年", date(2020, 1, 1), date(2020, 12, 31)),
+            ("令和 4 年", date(2022, 1, 1), date(2022, 12, 31)),
+            ("2024-02", date(2024, 2, 1), date(2024, 2, 29)),
+        ):
+            query = f"找 {literal} 的港口風速，至少 2350 筆"
+            with self.subTest(literal=literal):
+                ((match, year),) = stated_years(query)
+                self.assertEqual((literal, start.year), (match[0], year))
+                self.assertEqual((2, 2 + len(literal)), match.span())
+                bounds = (start.toordinal(), end.toordinal())
+                self.assertEqual({bounds}, stated_civil_periods(query))
+                self.assertEqual(
+                    [(match.span(), bounds)],
+                    [
+                        (date_match.span(), period)
+                        for date_match, period in stated_date_literals(query)
+                    ],
+                )
+
+    def test_quantities_preserve_range_and_ambiguity_handling(self):
+        query = "2020 至 2022 年的潮位資料，至少 2450 筆"
+        self.assertEqual(
+            {(date(2020, 1, 1).toordinal(), date(2022, 12, 31).toordinal())},
+            stated_civil_periods(query),
+        )
+        self.assertEqual(
+            "reversed_time",
+            calendar_text("2022 到 2020 年的潮位，至少 2450 筆").reason,
+        )
+        self.assertEqual(
+            "ambiguous_era",
+            calendar_text("找 112 年的棚架，至少 2450 筆").reason,
+        )
+        self.assertEqual("2024", calendar_text("2024").exact)
+        for query in ("找 2024 列車資料", "找 2024 筆記", "找 2024 個人所得"):
+            with self.subTest(query=query):
+                self.assertEqual([2024], [y for _, y in stated_years(query)])
+        title = "《2024 坡地野外筆記》"
+        self.assertEqual(title, calendar_text(title).query)
+
     def test_japanese_era_arithmetic_and_transition_years(self):
         for value, expected in (
             ("明治元年", "1868"),

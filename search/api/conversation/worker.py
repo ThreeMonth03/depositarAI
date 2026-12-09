@@ -288,6 +288,10 @@ PROMPT = (
     '{"action":"new_search","topic":"澎湖古蹟",'
     '"time":{"start":"2022","end":"2022"},"formats":"keep",'
     '"extensions":"keep","reason":"none"}\n'
+    "Current estuary salinity topic covering all of 2022 + "
+    '"維持全年，至少 2460 筆觀測" (record count is unsupported) ->\n'
+    '{"action":"refine","topic":null,"time":"keep","formats":"keep",'
+    '"extensions":"keep","reason":"none"}\n'
     'Empty state + "找2040年的都市計畫資料" (future coverage) ->\n'
     '{"action":"new_search","topic":"都市計畫",'
     '"time":{"start":"2040","end":"2040"},"formats":"keep",'
