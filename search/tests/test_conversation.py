@@ -6217,6 +6217,49 @@ class CalendarCommitTests(unittest.TestCase):
         for literal in dates:
             self.assertIn(literal, value["message"])
 
+    def test_minimum_record_count_does_not_change_requested_coverage(self):
+        for query, plan, bounds in (
+            (
+                "找砂洲分布，至少 2460 筆",
+                {},
+                None,
+            ),
+            (
+                "找 2022 年全年砂洲分布，至少 2460 筆",
+                {"time": {"start": "2022", "end": "2022"}, "time_op": "set"},
+                {"start": "2022-01-01", "end": "2022-12-31"},
+            ),
+        ):
+            with self.subTest(query=query):
+                value, retrieval = self.turn(query, **plan)
+                self.assertEqual("ok", value["status"], value)
+                self.assertEqual([bounds], retrieval)
+                self.assertIn("未套用的條件：至少 2460 筆。", value["notices"])
+                (payload,) = [
+                    p
+                    for op, p, _ in self.http.backend.calls
+                    if op == "retrieve"
+                ]
+                self.assertEqual("砂洲分布", payload["query"])
+                self.assertEqual(
+                    {"time": bounds} if bounds else {}, payload["conditions"]
+                )
+
+    def test_record_count_followup_retains_the_committed_whole_year(self):
+        self.previous["time"] = {"start": "2022", "end": "2022"}
+        value, retrieval = self.turn(
+            "維持全年，觀測數至少 2460",
+            action="refine",
+            topic=None,
+            time_op="keep",
+        )
+        self.assertEqual("ok", value["status"], value)
+        self.assertEqual(self.previous, value["state"])
+        self.assertEqual(
+            [{"start": "2022-01-01", "end": "2022-12-31"}], retrieval
+        )
+        self.assertIn("未套用的條件：觀測數至少 2460。", value["notices"])
+
     def test_cross_clause_period_scope_does_not_commit_a_year(self):
         for query, literal, year in (
             ("2021 年的潮間帶鹽度，請不要只查那一年", "2021 年", "2021"),

@@ -77,6 +77,46 @@ _RELATIVE_PREFIX = re.compile(
 _RELATIVE_SUFFIX = re.compile(r"\s*(?:前|後|后|來|来|內|内)")
 # The whole text between two dates of one range: 2025年到2020年, 2020-2025年.
 _RANGE_LINK = re.compile(r"\s*(?:起\s*)?(?:到|至|~|〜|—|–|-)\s*")
+_RECORD_UNIT = (
+    r"(?:[筆笔](?![記记录錄])|件(?![數数])|列(?![車车為为])|份(?![額额])|"
+    r"[個个](?:案|樣本|样本|[資资]料集|(?=\s*[,.;!?，。]|$))|"
+    r"\b(?:records?|rows?|samples?|observations?|entries|cases?)\b)"
+)
+_MEASUREMENT_UNIT = (
+    r"(?:公尺|公分|公里|公釐|毫米|公斤|公噸|人次|元(?!旦)|%|"
+    r"\b(?:mm|cm|km|kg|kwh|mwh|kb|mb|gb|tb)\b)"
+)
+_COUNT_LABEL = (
+    r"(?:[資资][料源]量|[資资]料(?:[筆笔][數数]|[規规]模)|[筆笔列行件][數数]|"
+    r"(?:樣本|样本|紀錄|記錄|记录|觀測|观测|案件|事件)[數数]|"
+    r"\b(?:(?:record|row|sample|observation|case) count|dataset size)\b)"
+)
+_COUNT_LIMIT = (
+    r"(?:至少|至多|最[多少]|超[過过]|多[於于]|少[於于]|不少[於于]|"
+    r"不低[於于]|不[超高][過过於于]|[約约]|"
+    r"\b(?:at least|at most|more than|fewer than|no fewer than)\b)"
+)
+_COUNT_AMOUNT = r"(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:\.[0-9]+)?"
+_COUNT_RANGE = rf"{_COUNT_AMOUNT}(?:\s*(?:到|至|[-~〜—–])\s*{_COUNT_AMOUNT})?"
+_COUNT_UNIT = (
+    rf"\s*(?:[多餘余萬万億亿]\s*)?(?:{_RECORD_UNIT}|{_MEASUREMENT_UNIT})"
+)
+_LABEL_AMOUNT = (
+    rf"{_COUNT_LABEL}\s*[:：]?\s*"
+    rf"(?:{_COUNT_LIMIT}|[為为是]|[<>=≥≤]{{1,2}})?\s*{_COUNT_RANGE}"
+    r"(?![0-9.]|[-/][0-9]|\s*[年月日])"
+)
+_QUANTITY = re.compile(
+    rf"{_LABEL_AMOUNT}(?:{_COUNT_UNIT})?"
+    rf"|(?<![a-z0-9_.]){_COUNT_RANGE}{_COUNT_UNIT}",
+    re.IGNORECASE,
+)
+_RECORD_COUNT_CONDITION = re.compile(
+    rf"{_LABEL_AMOUNT}(?:\s*{_RECORD_UNIT})?"
+    rf"|{_COUNT_LIMIT}\s*{_COUNT_RANGE}\s*{_RECORD_UNIT}"
+    rf"|(?<![a-z0-9_.]){_COUNT_RANGE}\s*{_RECORD_UNIT}\s*以[上下]",
+    re.IGNORECASE,
+)
 _SHARED_ERA_LINK = re.compile(
     rf"{_RANGE_LINK.pattern}|\s*(?:、|以及|及|和|與|与|或)\s*"
 )
@@ -298,9 +338,25 @@ def _duration(query, match):
     )
 
 
+def _date_matches(query):
+    # Keep the original matches and offsets for date scopes and corrections.
+    quantities = [quantity.span() for quantity in _QUANTITY.finditer(query)]
+    for match in _DATE.finditer(query):
+        if (
+            match["iso"]
+            and not _dated_iso(match)
+            and any(
+                start <= match.start() and match.end() <= end
+                for start, end in quantities
+            )
+        ):
+            continue
+        yield match
+
+
 def _civil_matches(query, inferred=()):
     matches = []
-    for match in _DATE.finditer(query):
+    for match in _date_matches(query):
         if match["year"] and (
             match["era"] or match.span() in inferred or _unmarked_year(match)
         ):
@@ -392,7 +448,7 @@ def _inherited_era(query, match, other):
 def _resolve_short_years(query):
     inferred = _inherited_eras(query)
     fiscal_years = list(FISCAL_YEAR.finditer(query))
-    for match in _DATE.finditer(query):
+    for match in _date_matches(query):
         if (
             not match["year"]
             or match["era"]
@@ -548,7 +604,7 @@ def _civil_year(query, match):
 def stated_years(query):
     """Find whole year/date literals, keeping their spans for range wording."""
     found = []
-    for match in _DATE.finditer(query):
+    for match in _date_matches(query):
         try:
             year = _civil_year(query, match)
         except ValueError:
@@ -556,6 +612,12 @@ def stated_years(query):
         if year is not None and 1 <= year <= 9999:
             found.append((match, year))
     return found
+
+
+def stated_record_counts(query):
+    """Return explicit record-count conditions omitted from retrieval."""
+    matches = _RECORD_COUNT_CONDITION.finditer(query)
+    return tuple(dict.fromkeys(match[0] for match in matches))
 
 
 def time_wording(query):
@@ -828,7 +890,7 @@ def _range_pairs(query):
 
 
 def _linked_date_pairs(query, connector):
-    matches = list(_DATE.finditer(query))
+    matches = list(_date_matches(query))
     for first, second in zip(matches, matches[1:]):
         if connector.fullmatch(query, first.end(), second.start()):
             yield first, second
@@ -924,7 +986,7 @@ def literal_interval(text):
         return None
     if calendar.literal and calendar.exact:
         return calendar.exact, calendar.exact
-    matches = list(_DATE.finditer(text))
+    matches = list(_date_matches(text))
     if (
         len(matches) != 2
         or matches[0].start() != 0

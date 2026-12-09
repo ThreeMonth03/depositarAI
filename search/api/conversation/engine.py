@@ -48,6 +48,7 @@ from .calendar import (
     stated_civil_periods,
     stated_date_literals,
     stated_month_ranges,
+    stated_record_counts,
     stated_years,
     time_wording,
     without_titles,
@@ -1509,8 +1510,9 @@ def _matches_choice(request, state):
 
 
 def _stated_condition_notice(query, state, satisfied_lower_bound=None):
-    """List stated values absent from the actual civil and file filters."""
-    requested_years = {year for _, year in stated_years(without_titles(query))}
+    """List stated conditions omitted from retrieval."""
+    unquoted = without_titles(query)
+    requested_years = {year for _, year in stated_years(unquoted)}
     if satisfied_lower_bound:
         requested_years.discard(int(satisfied_lower_bound))
     if state.time is not None:
@@ -1524,6 +1526,7 @@ def _stated_condition_notice(query, state, satisfied_lower_bound=None):
     values = [f"{year} 年" for year in sorted(requested_years)] + sorted(
         formats
     )
+    values.extend(stated_record_counts(unquoted))
     return _omitted_notice(values) if values else None
 
 
