@@ -95,6 +95,15 @@ class CalendarTextTests(unittest.TestCase):
             with self.subTest(query=query):
                 self.assertEqual((count,), stated_record_counts(query))
 
+    def test_duration_limits_are_not_stated_record_counts(self):
+        for query in (
+            "2021 年至少 2 個月",
+            "至少 3 個年度的樣本",
+            "連續不少於 4 個星期",
+        ):
+            with self.subTest(query=query):
+                self.assertEqual((), stated_record_counts(query))
+
     def test_dates_keep_their_spans_next_to_quantities(self):
         for literal, start, end in (
             ("2021", date(2021, 1, 1), date(2021, 12, 31)),

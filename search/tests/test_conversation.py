@@ -6510,6 +6510,44 @@ class CalendarCommitTests(unittest.TestCase):
                     {"time": bounds} if bounds else {}, payload["conditions"]
                 )
 
+    def test_adjacent_record_limits_preserve_year_and_format(self):
+        for year, limit, query in (
+            ("2022", "至少 450 筆", "2022 年至少 450 筆的潮位觀測 CSV"),
+            ("2022", "不少於 320 件", "2022 年 不少於 320 件的名錄，只要 CSV"),
+            ("2017", "最多 1700 筆", "2017年最多 1700 筆的潮位觀測 CSV"),
+            ("2022", "at least 450 records", "2022 at least 450 records CSV"),
+        ):
+            with self.subTest(query=query):
+                reply, retrieval = self.turn(
+                    query,
+                    time_op="set",
+                    time={"start": year, "end": year},
+                    formats=include("CSV"),
+                )
+                self.assertEqual("ok", reply["status"], reply)
+                self.assertEqual(
+                    [{"start": f"{year}-01-01", "end": f"{year}-12-31"}],
+                    retrieval,
+                )
+                self.assertEqual(
+                    format_state(["CSV"]),
+                    reply["search"]["applied_conditions"]["formats"],
+                )
+                self.assertIn(f"未套用的條件：{limit}。", reply["notices"])
+
+    def test_record_limits_leave_explicit_open_years_open(self):
+        for query in (
+            "2021 年以後的潮位，至少 450 筆",
+            "至少從 2021 年起的潮位，最多 1700 筆",
+            "2021 年至少 2 個月的潮位",
+            "2021 年的潮位，不要只查這 1 個年度，至少 450 筆",
+        ):
+            with self.subTest(query=query):
+                result = self.turn(
+                    query, time_op="set", time={"start": "2021", "end": "2021"}
+                )
+                self.assert_calendar_question(*result, "2021 年")
+
     def test_record_count_followup_retains_the_committed_whole_year(self):
         self.previous["time"] = {"start": "2022", "end": "2022"}
         value, retrieval = self.turn(

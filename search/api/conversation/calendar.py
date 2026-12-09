@@ -81,7 +81,8 @@ _RANGE_LINK = re.compile(r"\s*(?:起\s*)?(?:到|至|~|〜|—|–|-)\s*")
 _RECORD_UNIT = (
     r"(?:[筆笔](?![記记录錄])|件(?![數数])|列(?![車车為为])|份(?![額额])|"
     r"[個个](?:案|樣本|样本|[資资]料集|人(?=\s*[,.;!?，。]|$)|"
-    r"(?!人|[資资](?![源料])))|"
+    r"(?!人|[資资](?![源料])|\s*(?:年|月(?![台臺])|[週周](?!期)|"
+    r"星期|[禮礼]拜|小[時时])))|"
     r"人次|人(?![口均民員员事力工文才體体身權权類类])|次(?![世級级數数要序])|"
     r"[張张](?![貼贴力量])|[項项](?!目)|[組组](?![織织成合別别])|"
     r"(?:樣本|样本)(?![數数]|[規规]模)|"
@@ -119,7 +120,8 @@ _LABEL_AMOUNT = (
 _QUANTITY = re.compile(
     rf"(?:{_LABEL_AMOUNT}|{_COUNT_TOTAL}\s*{_COUNT_RANGE}{_AMOUNT_END})"
     rf"(?:{_COUNT_UNIT})?"
-    rf"|(?<![a-z0-9_.]){_COUNT_RANGE}{_COUNT_UNIT}",
+    rf"|(?<![a-z0-9_.])(?:{_COUNT_LIMIT}\s*)?"
+    rf"{_COUNT_RANGE}{_COUNT_UNIT}",
     re.IGNORECASE,
 )
 _RECORD_COUNT_CONDITION = re.compile(
@@ -310,6 +312,11 @@ def without_titled_fiscal_years(query):
 def without_titles(query):
     """Mask book titles without shifting the offsets of surrounding text."""
     return BOOK_TITLE.sub(lambda title: " " * len(title[0]), query)
+
+
+def without_quantities(query):
+    """Mask recognized amounts and their limits without shifting date spans."""
+    return _QUANTITY.sub(lambda quantity: " " * len(quantity[0]), query)
 
 
 @dataclass(frozen=True)
@@ -891,7 +898,7 @@ def _written_date(query, match):
     return (
         not query[match.start() - 1].isalnum()
         or query[match.end() :].startswith("的")
-        or _adjacent_date_modifier(query, match)
+        or _adjacent_date_modifier(without_quantities(query), match)
     )
 
 
@@ -1051,11 +1058,12 @@ def _adjacent_date_modifier(query, match):
 
 def modified_date_scope(query, matches):
     """Recognize temporal modifiers next to a date or in a scope clause."""
+    scope = without_quantities(query)
     return bool(
-        _NONEXCLUSIVE_PERIOD.search(query)
-        or _DETACHED_DATE_SCOPE.search(query)
+        _NONEXCLUSIVE_PERIOD.search(scope)
+        or _DETACHED_DATE_SCOPE.search(scope)
         or next(_range_pairs(query), None) is not None
-        or any(_adjacent_date_modifier(query, match) for match in matches)
+        or any(_adjacent_date_modifier(scope, match) for match in matches)
     )
 
 
@@ -1082,7 +1090,9 @@ def _exact_date_context(query, source, matches):
 def _civil_calendar(query, unquoted, normalized, dates, matches, notices):
     if len(matches) == 1 and any(
         _UNRESOLVED_ONE_YEAR.search(modifier[0])
-        for modifier in _NONEXCLUSIVE_PERIOD.finditer(unquoted)
+        for modifier in _NONEXCLUSIVE_PERIOD.finditer(
+            without_quantities(unquoted)
+        )
     ):
         return CalendarText(
             query,

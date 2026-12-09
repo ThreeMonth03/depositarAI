@@ -51,6 +51,7 @@ from .calendar import (
     stated_record_counts,
     stated_years,
     time_wording,
+    without_quantities,
     without_titles,
 )
 from .time import (
@@ -1408,6 +1409,7 @@ def _narrows_to_closed_period(previous, candidate, bounds):
 def _negated_exclusivity(query):
     # Pair markers across the full turn, including across modal wording and
     # clause boundaries.
+    query = without_quantities(query)
     return bool(
         re.search(r"[不非別别勿沒没未無无]", query)
         and re.search(r"[只僅仅限光]|唯一", query)
