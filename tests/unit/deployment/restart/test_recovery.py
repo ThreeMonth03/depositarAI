@@ -40,7 +40,11 @@ from search.operations.deployment.release import controller as release
 from search.operations.deployment.release import peer as release_peer
 from search.operations.deployment.restart import controller, epoch, host
 from search.operations.shared import private_io
-from search.operations.state import locked_state, operation_receipts
+from search.operations.state import (
+    CATALOG_RETIREMENT,
+    locked_state,
+    operation_receipts,
+)
 from tests.unit.deployment.test_composition import product
 from tests.unit.deployment.test_session_store import (
     IDENTITY as SESSION_IDENTITY,
@@ -51,7 +55,7 @@ REVISION, S_REVISION = "a" * 40, "b" * 40
 BUNDLE, MANIFEST, SOURCE = "c" * 64, "d" * 64, "e" * 64
 R = "depositar-ai-release-" + BUNDLE[:12] + "-" + REVISION[:12]
 S = "depositar-ai-release-" + BUNDLE[:12] + "-" + S_REVISION[:12]
-CATALOG = "depositar-ai-catalog-x"
+CATALOG = "depositar-ai-catalog-" + BUNDLE[:12] + "-" + REVISION[:12]
 INFERENCE = "depositar-ai-inference-" + "f" * 12
 GATEWAY = composition.GATEWAY_PROJECT
 INGRESS = GATEWAY + "_ingress"
@@ -619,7 +623,7 @@ class RuntimeRecoveryTests(unittest.TestCase):
                     "manifest_sha256": MANIFEST,
                 },
             ),
-            (lifecycle, "_index_plan", {"fixture": "plan"}),
+            (lifecycle, "_index_plan", self.context["plan"]),
             (execution, "load_context", self.context),
             (
                 execution,
@@ -980,11 +984,43 @@ class SingleReleaseTests(RuntimeRecoveryTests):
             [("host", self.docker.ids["gateway"]["web-nginx"], None)], hosts
         )
 
+    def test_pending_retirement_only_fences_recovery_of_its_catalog(self):
+        slot = CATALOG.removeprefix("depositar-ai-catalog-")
+        intent = {
+            "schema_version": 1,
+            "slot": slot,
+            "archive": slot + "-" + "0" * 32,
+            "daemon": {"id": "fixture-daemon", "root": "/docker"},
+            "proof": {},
+            "vector_bytes": 0,
+        }
+        with locked_state(self.config) as store:
+            store.write(CATALOG_RETIREMENT, intent)
+        self.docker.restart("release")
+        with self.assertRaisesRegex(
+            ValueError, "product_operation_recovery_required"
+        ):
+            self.recover()
+        self.assertEqual([], self.docker.starts())
+
+        slot = "1" * 12 + "-" + "2" * 12
+        with locked_state(self.config) as store:
+            store.write(
+                CATALOG_RETIREMENT,
+                {**intent, "slot": slot, "archive": slot + "-" + "0" * 32},
+                replace=True,
+            )
+        self.assertEqual(
+            ["release", "gateway"], self.recover()["recovered_layers"]
+        )
+
 
 class StandbyOnAnotherCatalogTests(RuntimeRecoveryTests):
     """After a metadata refresh A may stand by on its own catalog."""
 
-    standby_catalog = "depositar-ai-catalog-" + "c" * 12 + "-" + "a" * 12
+    standby_catalog = (
+        "depositar-ai-catalog-" + BUNDLE[:12] + "-" + S_REVISION[:12]
+    )
 
     def test_recovery_refuses_until_the_rollback_window_ends(self):
         self.docker.restart("standby")

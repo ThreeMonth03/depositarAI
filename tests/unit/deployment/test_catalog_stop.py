@@ -8,6 +8,7 @@ that keeps container states and networks through stop and retirement.
 from __future__ import annotations
 
 import ast
+import contextlib
 import fcntl
 import json
 import os
@@ -18,11 +19,16 @@ import unittest
 from unittest.mock import patch
 
 from search.operations import lifecycle
+from search.operations.catalog import chunks, execution, reuse, volume_policy
 from search.operations.config import GPUConfig, ProductConfig
-from search.operations.deployment import catalog_stop, runtime_docker
+from search.operations.deployment import (
+    catalog_retire,
+    catalog_stop,
+    runtime_docker,
+)
 from search.operations.deployment.restart import host
 from search.operations.shared import private_io
-from search.operations.state import locked_state
+from search.operations.state import CATALOG_RETIREMENT, locked_state, operation
 
 REVISION = "a" * 40
 OLD, ROUTED = "1" * 12 + "-" + "2" * 12, "1" * 12 + "-" + "3" * 12
@@ -46,6 +52,10 @@ class FakeDocker:
 
     def __init__(self):
         self.containers, self.networks, self.calls = {}, {}, []
+        self.volumes = {}
+        self.daemon = {"id": "fixture-daemon", "root": "/docker"}
+        self.partial_mount_inventory = False
+        self.fail_volume_remove = False
         self.serial = 0
         self.fail_remove = None
 
@@ -103,6 +113,13 @@ class FakeDocker:
 
     def _ps(self, arguments):
         rows = sorted(self.containers.items())
+        if arguments[-1].startswith("volume="):
+            name = arguments[-1].removeprefix("volume=")
+            return "".join(
+                key + "\n"
+                for key, value in rows
+                if value.get("volume") == name
+            ).encode()
         if arguments[-1].startswith("network="):
             references = {
                 value.removeprefix("network=")
@@ -119,6 +136,8 @@ class FakeDocker:
                 for key, value in rows
                 if key in allowed and references & value["networks"]
             ).encode()
+        if arguments == ["ps", "--all", "--no-trunc", "--quiet"]:
+            return "".join(key + "\n" for key, _ in rows).encode()
         if "--quiet" in arguments:
             owner = arguments[-1].split("=", 2)[2]
             return "".join(
@@ -182,11 +201,49 @@ class FakeDocker:
         del self.containers[identifier]
         return b""
 
+    def _volume(self, arguments):
+        command, name = arguments[1], arguments[-1]
+        if command == "ls":
+            name = name.removeprefix("name=")
+            return (name + "\n").encode() if name in self.volumes else b""
+        if command == "inspect":
+            return json.dumps(self.volumes[name]).encode()
+        assert command == "rm"
+        if self.fail_volume_remove:
+            return None
+        assert not any(
+            row.get("volume") == name for row in self.containers.values()
+        )
+        mountpoint = Path(self.volumes.pop(name)["mountpoint"])
+        mountpoint.rmdir()
+        if not any(mountpoint.parent.iterdir()):
+            mountpoint.parent.rmdir()
+        return b""
+
+    def _mounts(self, arguments):
+        ids = [] if self.partial_mount_inventory else arguments[4:]
+        rows = []
+        for key in ids:
+            row = self.containers[key]
+            mounts = list(row.get("mounts", []))
+            if row.get("volume") in self.volumes:
+                mounts.append(
+                    {
+                        "Type": "volume",
+                        "Source": self.volumes[row["volume"]]["mountpoint"],
+                    }
+                )
+            rows.append(json.dumps({"id": key, "mounts": mounts}))
+        return "\n".join(rows).encode()
+
     def __call__(self, argv, *, timeout, environment, input_bytes=None):
         arguments = argv[PREFIX:]
         self.calls.append(arguments)
         handler = {
             "ps": self._ps,
+            "container": self._mounts,
+            "info": lambda _: json.dumps(self.daemon).encode(),
+            "volume": self._volume,
             "network": self._network,
             "inspect": self._inspect,
             "stop": self._stop,
@@ -226,7 +283,7 @@ class CatalogStopTests(unittest.TestCase):
 
     # State helpers -------------------------------------------------------
 
-    def write(self, path, value):
+    def write(self, path, value, *, replace=False):
         """Write a private JSON record at a path under the state root."""
         *directories, name = path.split("/")
         with locked_state(self.config) as store:
@@ -242,7 +299,11 @@ class CatalogStopTests(unittest.TestCase):
                         )
                     )
                 private_io.write_json(
-                    descriptors[-1], name, value, max_bytes=1 << 20
+                    descriptors[-1],
+                    name,
+                    value,
+                    replace=replace,
+                    max_bytes=1 << 20,
                 )
             finally:
                 for descriptor in descriptors[1:]:
@@ -304,7 +365,12 @@ class CatalogStopTests(unittest.TestCase):
         )
         self.write(
             "releases/" + slot + "/lease.json",
-            {"catalog_project": project(catalog)},
+            {
+                "catalog_project": project(catalog),
+                "release_project": "depositar-ai-" + slot,
+                "manifest_sha256": BUNDLE["manifest_sha256"],
+                "bundle_id": catalog[:12] + "1" * 52,
+            },
         )
         return "depositar-ai-" + slot
 
@@ -652,6 +718,614 @@ class CatalogStopTests(unittest.TestCase):
                     self.fresh()
                     action(self.slot(OLD))
                     self.refused(code)
+
+    # Retirement -----------------------------------------------------------
+
+    @staticmethod
+    def retired_slot(index):
+        return f"{index:012x}-{REVISION[:12]}"
+
+    @staticmethod
+    def index_compose(volume):
+        return {
+            "services": {
+                "opensearch-search": {
+                    "volumes": [
+                        {
+                            "type": "volume",
+                            "source": volume_policy.ALIAS,
+                            "target": volume_policy.TARGET,
+                            "volume": {"nocopy": True},
+                        }
+                    ]
+                }
+            },
+            "volumes": {
+                volume_policy.ALIAS: {"external": True, "name": volume}
+            },
+        }
+
+    def add_retirement_slot(self, index, *, stopped=True, legacy=False):
+        name = self.retired_slot(index)
+        ids = self.slot(name)
+        work = self.path("catalogs", name)
+        volume = project(name) + "-index"
+        compose = self.index_compose(volume)
+        identity = {
+            "schema_version": 1,
+            "project": project(name),
+            "revision": REVISION,
+            "bundle_id": name[:12] + "1" * 52,
+            "manifest_sha256": BUNDLE["manifest_sha256"],
+            "compose_sha256": execution.digest_record(compose),
+            "security_material_sha256": "b" * 64,
+            "active_changed": False,
+        }
+        base = "catalogs/" + name + "/"
+        self.write(
+            base + "plan.json",
+            {
+                **identity,
+                "work_root": str(work),
+                "data_root": str(work / "data"),
+                "compose_file": str(work / "compose.json"),
+                "bundle_path": "/history/sha256-" + identity["bundle_id"],
+                "document_count": 7,
+            },
+            replace=True,
+        )
+        runtime = json.loads((work / "runtime.json").read_bytes())
+        runtime.update({k: v for k, v in identity.items() if k not in runtime})
+        self.write(base + "runtime.json", runtime, replace=True)
+        self.write(base + "compose.json", compose)
+        self.add_index_volume(base, work, identity, compose)
+        self.docker.containers[ids["opensearch-search"]]["volume"] = volume
+        self.write(
+            base + "vector-cache/manifest.json",
+            {
+                "schema_version": 1,
+                "source": identity,
+                "entries": [{"record_sha256": "f" * 64}],
+            },
+        )
+        (work / "vector-cache" / "manifest.json").chmod(0o400)
+        blob = work / "vector-cache" / ("f" * 64 + ".json")
+        blob.write_text("fixture vector")
+        blob.chmod(0o400)
+        if stopped:
+            with (
+                patch.object(catalog_stop._Stop, "_remove", return_value={})
+                if legacy
+                else contextlib.nullcontext()
+            ):
+                with (
+                    locked_state(self.config) as store,
+                    catalog_stop.session(
+                        self.config, store, name, docker_runner=self.docker
+                    ) as stop,
+                    operation(store, "stop-catalog", REVISION),
+                ):
+                    stop.run()
+            os.utime(work / "stopped.json", ns=(index * 10**9,) * 2)
+        return name
+
+    def add_index_volume(self, base, work, identity, compose):
+        sealed = volume_policy.identity(
+            identity,
+            compose=compose,
+            work_root=work,
+            data_root=work / "data",
+            uid=os.geteuid(),
+            gid=os.getegid(),
+        )
+        helper = "sha256:" + "c" * 64
+        mountpoint = self.path("docker-fixture", sealed["name"], "_data")
+        mountpoint.mkdir(parents=True)
+        metadata = {
+            "name": sealed["name"],
+            "driver": "local",
+            "scope": "local",
+            "options": {},
+            "labels": volume_policy.labels(sealed),
+            "created_at": "fixture-date",
+            "mountpoint": str(mountpoint),
+        }
+        self.write(base + "admin-image.json", {"image_id": helper})
+        self.write(
+            base + "volume-started.json", volume_policy.started(sealed, helper)
+        )
+        self.write(
+            base + "volume.json",
+            volume_policy.expected_receipt(sealed, helper, metadata),
+        )
+        self.docker.volumes[sealed["name"]] = metadata.copy()
+
+    def retire(self, *, dry_run=False):
+        return lifecycle.retire_catalogs(
+            self.config, dry_run=dry_run, docker_runner=self.docker
+        )
+
+    def retirement_batch(self, *, legacy=False):
+        result = self.add_retirement_slot(1, legacy=legacy)
+        self.add_retirement_slot(2)
+        self.add_retirement_slot(3)
+        return result
+
+    def test_retirement_preserves_references_and_two_most_recent(self):
+        victim = self.retirement_batch()
+        live = self.add_retirement_slot(4, stopped=False)
+        rollback = self.add_retirement_slot(0, stopped=False)
+        candidate = self.add_retirement_slot(5, stopped=False)
+        self.route(self.release(RELEASE, live))
+        standby = self.release(OTHER_RELEASE, rollback)
+        self.write("gateway-standby/intent.json", {"release_project": standby})
+        self.write("index-candidate.json", {"project": project(candidate)})
+
+        report = self.retire(dry_run=True)
+        self.assertEqual("catalog_retirement_planned", report["status"])
+        self.assertEqual(
+            [victim], [row["slot"] for row in report["would_retire"]]
+        )
+        self.assertEqual(
+            {
+                live: "live_or_rollback",
+                rollback: "live_or_rollback",
+                candidate: "candidate",
+                self.retired_slot(2): "recent_stopped",
+                self.retired_slot(3): "recent_stopped",
+            },
+            {row["slot"]: row["reason"] for row in report["kept"]},
+        )
+        self.assertFalse(self.path(catalog_retire.ARCHIVE).exists())
+        self.assertTrue(self.path("catalogs", victim).is_dir())
+        self.assertIn(project(victim) + "-index", self.docker.volumes)
+
+    def test_retirement_reclaims_index_and_vector_payload_preserving_receipts(
+        self,
+    ):
+        victim = self.retirement_batch()
+        root = self.path("catalogs", victim)
+        original = (root / "volume.json").read_bytes()
+        report = self.retire()
+        self.assertEqual("catalogs_retired", report["status"])
+        (result,) = report["retired"]
+        archived = self.path(result["archive"])
+        self.assertFalse(root.exists())
+        self.assertNotIn(result["volume"], self.docker.volumes)
+        self.assertTrue(
+            set(self.ids[victim].values()).isdisjoint(self.docker.containers)
+        )
+        self.assertEqual(original, (archived / "volume.json").read_bytes())
+        self.assertTrue((archived / "retirement.json").exists())
+        self.assertEqual(
+            ["manifest.json"], os.listdir(archived / "vector-cache")
+        )
+        self.assertFalse(self.path(CATALOG_RETIREMENT).exists())
+        self.assertEqual([], self.retire()["retired"])
+
+    def test_retirement_resumes_after_volume_removal_fails(self):
+        victim = self.retirement_batch()
+        self.docker.fail_volume_remove = True
+        with self.assertRaisesRegex(
+            catalog_retire.CatalogRetireError, "catalog_retire_invalid"
+        ):
+            self.retire()
+        self.assertFalse(self.path("catalogs", victim).exists())
+        self.assertTrue(self.path(CATALOG_RETIREMENT).exists())
+        self.assertEqual(
+            [True],
+            [
+                row["resume"]
+                for row in self.retire(dry_run=True)["would_retire"]
+            ],
+        )
+        self.docker.fail_volume_remove = False
+        outsider = self.docker.container("unrelated", "backup")
+        self.docker.containers[outsider]["mounts"] = [
+            {"Type": "bind", "Source": str(self.path(catalog_retire.ARCHIVE))}
+        ]
+        with self.assertRaisesRegex(
+            ValueError, "catalog_retire_volume_in_use"
+        ):
+            self.retire()
+        self.assertIn(project(victim) + "-index", self.docker.volumes)
+        self.assertTrue(self.path(CATALOG_RETIREMENT).exists())
+        del self.docker.containers[outsider]
+        self.assertEqual(victim, self.retire()["retired"][0]["slot"])
+        self.assertFalse(self.path(CATALOG_RETIREMENT).exists())
+
+    def test_retirement_resumes_after_volume_is_gone(self):
+        victim = self.retirement_batch()
+        with (
+            patch.object(
+                catalog_retire._Target, "prune_payloads", side_effect=OSError
+            ),
+            self.assertRaisesRegex(
+                catalog_retire.CatalogRetireError, "catalog_retire_invalid"
+            ),
+        ):
+            self.retire()
+        self.assertNotIn(project(victim) + "-index", self.docker.volumes)
+        self.assertEqual(victim, self.retire()["retired"][0]["slot"])
+
+    def test_retirement_refuses_unknown_slot_and_changed_volume(self):
+        victim = self.retirement_batch()
+        unknown = self.path("catalogs", "unknown")
+        unknown.mkdir(mode=0o700)
+        with self.assertRaisesRegex(
+            catalog_retire.CatalogRetireError, "catalog_retire_invalid"
+        ):
+            self.retire()
+        unknown.rmdir()
+        self.docker.volumes[project(victim) + "-index"]["created_at"] = (
+            "replacement"
+        )
+        with self.assertRaisesRegex(
+            catalog_retire.CatalogRetireError, "catalog_retire_volume_changed"
+        ):
+            self.retire()
+        self.assertTrue(self.path("catalogs", victim).is_dir())
+
+    def test_retirement_refuses_transaction_lock_and_external_volume_user(
+        self,
+    ):
+        victim = self.retirement_batch()
+        with (
+            locked_state(self.config) as store,
+            operation(store, "sync", REVISION),
+        ):
+            with self.assertRaisesRegex(
+                catalog_stop.CatalogStopError, "catalog_stop_operation_started"
+            ):
+                catalog_retire.retire(
+                    self.config, store, docker_runner=self.docker
+                )
+        lock = self.path("catalogs", victim, "data/state/operations.lock")
+        with lock.open("r+b") as handle:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            with self.assertRaisesRegex(
+                catalog_stop.CatalogStopError, "catalog_stop_busy"
+            ):
+                self.retire()
+        outsider = self.docker.container("unrelated", "search", image="")
+        self.docker.containers[outsider]["volume"] = project(victim) + "-index"
+        self.assertIn(
+            {"slot": victim, "reason": "volume_in_use"},
+            [
+                {k: row[k] for k in ("slot", "reason")}
+                for row in self.retire()["kept"]
+            ],
+        )
+        self.assertTrue(self.path("catalogs", victim).exists())
+
+    def test_retirement_fences_other_writes_while_its_intent_is_durable(self):
+        self.retirement_batch()
+        self.docker.fail_volume_remove = True
+        with self.assertRaises(catalog_retire.CatalogRetireError):
+            self.retire()
+        with locked_state(self.config) as store:
+            with self.assertRaisesRegex(
+                ValueError, "product_operation_recovery_required"
+            ):
+                with operation(store, "sync", REVISION):
+                    self.fail(
+                        "retirement must finish before another product write"
+                    )
+
+    def test_retirement_keeps_legacy_runtime_remnants(self):
+        victim = self.retirement_batch(legacy=True)
+        report = self.retire()
+        self.assertEqual([], report["retired"])
+        self.assertEqual(
+            "runtime_remaining",
+            {row["slot"]: row["reason"] for row in report["kept"]}[victim],
+        )
+
+    def test_retirement_checks_external_bind_paths_and_incomplete_inventory(
+        self,
+    ):
+        victim = self.retirement_batch()
+        root = self.path("catalogs", victim)
+        outsider = self.docker.container("unrelated", "search")
+        row = self.docker.containers[outsider]
+        mountpoint = Path(
+            self.docker.volumes[project(victim) + "-index"]["mountpoint"]
+        )
+        nested = mountpoint / "nested"
+        nested.mkdir()
+        archive = self.path(catalog_retire.ARCHIVE)
+        archive.mkdir(mode=0o700)
+        alias = self.path("bind-alias")
+        alias.symlink_to(root / "data")
+        for state, source in (
+            ("created", root / "data"),
+            ("exited", mountpoint.parent),
+            ("exited", nested),
+            ("exited", root.parent),
+            ("created", alias),
+            ("created", archive),
+        ):
+            with self.subTest(state=state, source=source):
+                row.update(
+                    status=state,
+                    mounts=[{"Type": "bind", "Source": str(source)}],
+                )
+                report = self.retire()
+                self.assertEqual([], report["retired"])
+                self.assertIn(
+                    "volume_in_use",
+                    [item["reason"] for item in report["kept"]],
+                )
+                self.assertTrue(root.exists())
+                self.assertFalse(self.path(CATALOG_RETIREMENT).exists())
+        nested.rmdir()
+        alias.unlink()
+        row["mounts"] = [{"Type": "bind", "Source": str(alias)}]
+        with self.assertRaisesRegex(ValueError, "catalog_retire_invalid"):
+            self.retire()
+        alias.mkdir()
+        lookalike = mountpoint.with_name(mountpoint.name + "-other")
+        lookalike.mkdir()
+        row["mounts"] = [{"Type": "bind", "Source": str(lookalike)}]
+        self.docker.partial_mount_inventory = True
+        with self.assertRaisesRegex(ValueError, "catalog_retire_invalid"):
+            self.retire()
+        self.docker.partial_mount_inventory = False
+        self.assertEqual(victim, self.retire()["retired"][0]["slot"])
+
+    def test_retirement_refuses_binding_owner_and_replaced_slot_lock(self):
+        victim = self.retirement_batch()
+        self.write("binding-owner.json", {})
+        with self.assertRaisesRegex(ValueError, "legacy_dual_host_state"):
+            self.retire()
+        self.path("binding-owner.json").unlink()
+        root = self.path("catalogs", victim)
+        lock = root / "data/state/operations.lock"
+        real_move = catalog_retire._move
+
+        def replace_lock(*args):
+            lock.rename(lock.with_suffix(".old"))
+            lock.touch(mode=0o600)
+            return real_move(*args)
+
+        with patch.object(catalog_retire, "_move", side_effect=replace_lock):
+            with self.assertRaisesRegex(ValueError, "catalog_retire_invalid"):
+                self.retire()
+        self.assertTrue(root.exists())
+        self.assertIn(project(victim) + "-index", self.docker.volumes)
+
+    def test_retirement_rechecks_references_after_intent(self):
+        victim = self.retirement_batch()
+        move = catalog_retire._move
+
+        def publish_reference(store, *args):
+            store.write("index-candidate.json", {"project": project(victim)})
+            return move(store, *args)
+
+        with patch.object(
+            catalog_retire, "_move", side_effect=publish_reference
+        ):
+            with self.assertRaisesRegex(ValueError, "catalog_retire_pending"):
+                self.retire()
+        self.assertTrue(self.path("catalogs", victim).exists())
+        self.assertIn(project(victim) + "-index", self.docker.volumes)
+
+    def test_retirement_repairs_interrupted_hard_link_publications(self):
+        class Interrupted(BaseException):
+            pass
+
+        unlink = os.unlink
+        for final in (CATALOG_RETIREMENT, "retirement.json"):
+            with self.subTest(final=final):
+                self.fresh()
+                victim = self.retirement_batch()
+
+                def crash_at_unlink(name, *, dir_fd=None):
+                    if name.startswith(".record-"):
+                        try:
+                            info = os.stat(final, dir_fd=dir_fd)
+                        except FileNotFoundError:
+                            pass
+                        else:
+                            if (
+                                info.st_ino
+                                == os.stat(name, dir_fd=dir_fd).st_ino
+                            ):
+                                raise Interrupted
+                    return unlink(name, dir_fd=dir_fd)
+
+                with patch.object(
+                    private_io.os, "unlink", side_effect=crash_at_unlink
+                ):
+                    with self.assertRaises(Interrupted):
+                        self.retire()
+                directory = self.config.state_root
+                if final == "retirement.json":
+                    (directory,) = list(
+                        (directory / catalog_retire.ARCHIVE).iterdir()
+                    )
+                self.assertEqual(2, (directory / final).stat().st_nlink)
+                self.assertTrue(
+                    self.retire(dry_run=True)["would_retire"][0]["resume"]
+                )
+                self.assertEqual(2, (directory / final).stat().st_nlink)
+                self.assertEqual(victim, self.retire()["retired"][0]["slot"])
+                self.assertFalse(list(directory.glob(".record-*")))
+                self.assertFalse(self.path(CATALOG_RETIREMENT).exists())
+
+    def test_retirement_resume_rejects_different_daemon_or_data_root(self):
+        victim = self.retirement_batch()
+        self.docker.fail_volume_remove = True
+        with self.assertRaisesRegex(ValueError, "catalog_retire_invalid"):
+            self.retire()
+        for changed in ({"id": "other-daemon"}, {"root": "/other-data"}):
+            other = FakeDocker()
+            other.daemon.update(changed)
+            with self.assertRaisesRegex(
+                ValueError, "catalog_retire_daemon_changed"
+            ):
+                lifecycle.retire_catalogs(self.config, docker_runner=other)
+            self.assertFalse(other.volumes)
+            self.assertTrue(self.path(CATALOG_RETIREMENT).exists())
+        self.assertIn(project(victim) + "-index", self.docker.volumes)
+        self.docker.fail_volume_remove = False
+        self.assertEqual(victim, self.retire()["retired"][0]["slot"])
+
+    def test_retirement_requires_absolute_daemon_root_on_start_and_resume(
+        self,
+    ):
+        victim = self.retirement_batch()
+        volume = project(victim) + "-index"
+        saved = self.docker.daemon.copy()
+        for proof in ({}, {"root": None}, {"root": ""}, {"root": "relative"}):
+            with self.subTest(proof=proof):
+                self.docker.daemon = {"id": saved["id"], **proof}
+                with self.assertRaisesRegex(
+                    ValueError, "catalog_retire_daemon_root_invalid"
+                ):
+                    self.retire()
+                self.assertFalse(self.path(CATALOG_RETIREMENT).exists())
+                self.assertTrue(self.path("catalogs", victim).exists())
+        self.docker.daemon = saved
+        self.docker.fail_volume_remove = True
+        with self.assertRaisesRegex(ValueError, "catalog_retire_invalid"):
+            self.retire()
+        self.docker.daemon["root"] = None
+        for _ in range(2):
+            with self.assertRaisesRegex(
+                ValueError, "catalog_retire_daemon_root_invalid"
+            ):
+                self.retire()
+            self.assertIn(volume, self.docker.volumes)
+            self.assertTrue(self.path(CATALOG_RETIREMENT).exists())
+
+    def test_retirement_batch_checks_a_fresh_deadline_per_target(self):
+        first = self.retirement_batch()
+        latest = self.add_retirement_slot(4)
+        second = self.retired_slot(2)
+        with patch.object(
+            catalog_retire, "monotonic", side_effect=[0, float("inf")]
+        ):
+            with self.assertRaisesRegex(ValueError, "catalog_retire_invalid"):
+                self.retire()
+        self.assertFalse(self.path("catalogs", first).exists())
+        self.assertFalse(self.path(CATALOG_RETIREMENT).exists())
+        self.assertTrue(self.path("catalogs", second).exists())
+        self.assertEqual(second, self.retire()["retired"][0]["slot"])
+        self.assertTrue(self.path("catalogs", latest).exists())
+
+    def test_retirement_reinspects_volume_after_move(self):
+        victim = self.retirement_batch()
+        volume = project(victim) + "-index"
+        move = catalog_retire._move
+
+        def swap_volume(*args):
+            move(*args)
+            self.docker.volumes[volume]["created_at"] = "new-identity"
+
+        with patch.object(catalog_retire, "_move", side_effect=swap_volume):
+            with self.assertRaisesRegex(
+                ValueError, "catalog_retire_volume_changed"
+            ):
+                self.retire()
+        self.assertIn(volume, self.docker.volumes)
+        self.assertTrue(self.path(CATALOG_RETIREMENT).exists())
+
+    def test_zero_pass_checkpoint_resumes_with_retained_donor(self):
+        donor = self.retirement_batch()
+        candidate = self.add_retirement_slot(4, stopped=False)
+        root = self.path("catalogs", candidate)
+        donor_root = self.path("catalogs", donor)
+        cache = donor_root / "vector-cache"
+        manifest = cache / "manifest.json"
+        vectors = [{"vector": [0.5] * chunks.DIMENSIONS}]
+        native = {"content": ["text"], "content_chunk_vector": vectors}
+        record = reuse._record("text", ["text"], vectors)
+        digest = execution.digest_record(record)
+        entry = {
+            "dataset_id": "old",
+            "record_sha256": digest,
+            "content_sha256": record["content_sha256"],
+            "vectors_sha256": chunks.digest(native),
+        }
+        exported = json.loads(manifest.read_bytes())
+        (cache / ("f" * 64 + ".json")).unlink()
+        manifest.unlink()
+        reuse._write(cache / (digest + ".json"), record, immutable=True)
+        manifest_sha = reuse._write(
+            manifest, {**exported, "entries": [entry]}, immutable=True
+        )
+        plan = json.loads((root / "plan.json").read_bytes())
+        target = {
+            key: plan[key]
+            for key in (
+                "project",
+                "revision",
+                "bundle_id",
+                "manifest_sha256",
+                "compose_sha256",
+                "security_material_sha256",
+            )
+        }
+        base = {"schema_version": 1, "target": target}
+        hit = {
+            "dataset_id": "new",
+            "source_slot": donor,
+            "source_dataset_id": "old",
+            "source_manifest_sha256": manifest_sha,
+            "record_sha256": entry["record_sha256"],
+        }
+        directory = root / "vector-reuse"
+        self.write(
+            f"catalogs/{candidate}/vector-reuse/started.json",
+            {**base, "metadata_sha256": {"new": "c" * 64}, "hits": [hit]},
+        )
+        self.write(
+            f"catalogs/{candidate}/vector-reuse/complete.json",
+            {"status": "seeded"},
+        )
+        report = self.retire()
+        self.assertIn(
+            {"slot": donor, "reason": "vector_donor"},
+            [
+                {k: row[k] for k in ("slot", "reason")}
+                for row in report["kept"]
+            ],
+        )
+        intent, _ = reuse._started_intent(directory, base, {}, {"new": {}}, [])
+        sources = [
+            {
+                "root": donor_root,
+                "manifest": {"entries": [entry]},
+                "manifest_sha256": manifest_sha,
+            }
+        ]
+        self.assertEqual(
+            {**native, "content_chunk_status": "done"},
+            reuse._donor_record(sources, intent["hits"][0], "text"),
+        )
+        self.stop(candidate)
+        self.assertIn(donor, [row["slot"] for row in self.retire()["retired"]])
+
+    def test_retirement_refuses_an_unbound_active_record(self):
+        victim = self.retirement_batch()
+        live = self.add_retirement_slot(4, stopped=False)
+        self.write(
+            "active.json", {"release_project": self.release(RELEASE, live)}
+        )
+        with self.assertRaisesRegex(
+            catalog_retire.CatalogRetireError, "catalog_retire_invalid"
+        ):
+            self.retire()
+        self.assertTrue(self.path("catalogs", victim).exists())
+
+    def test_retirement_refuses_interrupted_downtime_cutover(self):
+        self.retirement_batch()
+        self.write("update-preflight.json", {"cutover_status": "site_offline"})
+        with self.assertRaisesRegex(
+            catalog_retire.CatalogRetireError, "catalog_retire_pending"
+        ):
+            self.retire()
 
 
 class CatalogStopCodeTests(unittest.TestCase):

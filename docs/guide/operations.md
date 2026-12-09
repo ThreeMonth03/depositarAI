@@ -1205,7 +1205,7 @@ API 啟動時預載依 manifest 驗證的 facet 中繼資料。`/readyz` 同時�
   全部 slot 與已停止的 slot。仍被路由中或待命的版本、任何 release 或候選紀錄使用的
   slot，命令在改動前拒絕。停止後會移除該 slot 的容器與專用 bridge，保留索引和
   slot 紀錄。已驗證並記錄停止的 slot 可以重複執行以完成移除。現有流程會拒絕
-  重新啟動已停止的 slot。
+  重新啟動已停止的 slot。待退役或重建時依[退役規則](#retire-catalog-slots)操作。
   沒有停止的舊 slot 會在主機重開後被 Docker 帶起來，讓 `recover-runtime` 拒絕。
   拒絕代碼見
   [停止舊 catalog slot](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PRODUCT_LIFECYCLE.md#停止舊-catalog-slot)。
@@ -1362,6 +1362,61 @@ Metadata builder 或資料配方變更時，需要新 catalog、重新匯入及�
 判定規則、最長延遲與故障處理見
 [資料新鮮度與撤下](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/DATA_FRESHNESS.md)。
 
+<a id="retire-catalog-slots"></a>
+
+## 退役已停止的 catalog
+
+先結束回退期並用 `stop-catalog` 停止舊 slot。需要騰出 slot 或儲存空間時，
+從 clean operator checkout 先預覽，核對清單後再執行：
+
+```sh
+python3 scripts/depositarai.py --config "$product_config" retire-catalogs --dry-run
+python3 scripts/depositarai.py --config "$product_config" retire-catalogs
+```
+
+命令保留現役、仍被 release、gateway（含待命與回退）、候選或有效預檢使用的 slot，
+以及最近兩個有停止收據的 slot。兩個最近的 slot 便於交接及事後比對，同時保留刷新
+所需空間。缺少停止收據的 slot 會保留。以 slot ID 和匯出 manifest 摘要辨認的向量
+來源，也會保留到候選完成第一個可獨立接續的 pass，或經既有流程停止該候選。
+`--dry-run` 列出各 slot 的處置、待移除的索引 volume 和可回收的向量快取用量。
+
+在同一操作主機與 Docker daemon 執行所有產品寫入。退役持有 product lock 與待退
+slot 的寫入鎖，逐筆核對鎖、引用、停止收據與索引 volume。操作帳號必須能解析
+容器掛載來源與 volume 路徑。退役檢查所有容器（包含 created、exited），解析
+符號連結後核對 slot、封存目的地及 volume 與掛載來源是否重疊，包含祖先及子孫。
+完整清查確認仍被掛載的槽列為 `volume_in_use`，接著檢查其他槽。清冊不完整、
+路徑無法解析或已留下 intent 的槽仍被掛載時，退役會拒絕。
+遇到 `runtime_remaining`，先確認舊 catalog
+沒有使用者，再用 `stop-catalog` 清理留下的合法容器和專用網路。
+
+命令逐筆回收已驗證的索引 volume 與 slot 內的可再生向量快取，並將收據與
+紀錄搬入 `retired-catalogs/`。快照、bundle、模型與其他封存均保留。
+`status` 顯示 `catalog_retirement_pending` 時，確認原 Docker daemon 的身分與
+非空的絕對資料根目錄後重跑 `retire-catalogs --dry-run`，再重跑 `retire-catalogs`。
+命令會依 `catalog-retirement.json` 驗證並完成該筆退役，再處理其他候選。
+能確認使用其他 catalog 的 `recover-runtime` 仍可執行。無路由的維護時段請勿
+啟動人工退役。若已有未完成的 intent，先接續退役至完成，再執行只復原 Redis 的
+`recover-runtime`。
+
+### 重建已退役的 catalog
+
+從封存的 `plan.json` 找到原 bundle、manifest SHA256 與 catalog revision，並從
+對應的同步收據找到保留的 metadata snapshot。以相容的 clean checkout 執行
+`sync --snapshot "$saved_snapshot"`。原 bundle 若有資源摘要，須帶入原先核對的
+摘要選取。比對輸出 bundle ID 和 manifest SHA256 與封存值一致才繼續：
+
+```sh
+$cli prepare-index --catalog-revision "$original_catalog_revision"
+$cli build-catalog-images
+$cli start-index
+$cli import-index
+$cli build-vectors
+$cli prepare-query
+```
+
+來源配方不相容或重建身分不符時，保留原快照和 bundle，改用相符的 checkout
+與隔離的復原狀態。查詢驗證完成後，再依正式的版本旁啟及切換流程交付。
+
 <a id="catalog-daily-refresh"></a>
 
 ## 每日更新 catalog
@@ -1370,7 +1425,13 @@ Metadata builder 或資料配方變更時，需要新 catalog、重新匯入及�
 搜尋文件有變更、且消失或修改的筆數在門檻內時，先在現役網站旁準備新 catalog 與新
 release，再切換 gateway（網站只在交換 gateway 時中斷，摘要記錄實際秒數），最後
 停止舊 release 與舊 catalog slot。推論服務也要換或剩餘時間不足以切換時，
-排程會在啟動新 release 前暫停。收據容量不足時先退役收據；同步後若沒有變更，
+排程會在啟動新 release 前暫停。Slot 滿額時，排程在同一把 product lock 內、
+預檢前依[退役規則](#retire-catalog-slots)至多退役一個 slot。先查核其他
+前置條件，metadata run 滿額或收據仍需騰出空間時保留所有 catalog。若整體期限
+剩餘不足 5 分鐘，
+排程會以 `refresh_catalog_slots_full` 暫停，退役摘要記為 `catalog_retire_deadline`。退役已記錄 intent 但未完成時，以
+`refresh_catalog_retirement_pending` 暫停，等人工接續。
+收據容量不足時先退役收據。同步後若沒有變更，
 這次執行就結束。Product lock 被占用就跳過，超過變更門檻就暫停。暫時性下載錯誤
 會在本次期限內重試，失敗時依 `status` 的錯誤代碼判斷處置。
 可安裝成每日一次的 systemd user timer；安裝、驗證排程、最長延遲、停用與故障處理見

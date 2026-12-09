@@ -18,6 +18,7 @@ from search.operations.metadata import sync as catalog_sync
 from search.operations.shared import phase_timer, private_io
 from search.operations.shared.source_identity import require_clean_revision
 from search.operations.state import (
+    CATALOG_RETIREMENT,
     MAX_OPERATIONS,
     OPERATION_BUSY,
     ProductStateError,
@@ -362,6 +363,14 @@ def status(
             "withdrawals": withdrawals.summary(store),
             "image_sources": staging.retained_sources(store),
             "catalog_slots": catalog_stop.summary(store),
+            **(
+                {
+                    "catalog_retirement_pending": True,
+                    "catalog_retirement": "needs_attention",
+                }
+                if CATALOG_RETIREMENT in os.listdir(store.fd)
+                else {}
+            ),
             "catalog_refresh": refresh.summary(store),
             "runtime_verified": False,
         }
@@ -963,7 +972,12 @@ def recover_runtime(
                 docker_runner=docker_runner,
                 catalog_runner=catalog_runner,
             ) as recovery,
-            operation(store, "recover-runtime", source_revision) as receipt,
+            operation(
+                store,
+                "recover-runtime",
+                source_revision,
+                recovery_catalog=plan.get("project"),
+            ) as receipt,
             phase_timer.recording() as timings,
         ):
             report = recovery.recover(
@@ -2177,6 +2191,20 @@ def _stop_catalog_locked(
         return report
 
 
+def retire_catalogs(
+    config, *, dry_run=False, repo_root=ROOT, docker_runner=None
+):
+    """Retire stopped catalogs from a clean operator checkout."""
+    from search.operations.deployment import catalog_retire
+
+    source_revision = revision(repo_root)
+    with _runtime_state(config, inspect_models=False) as store:
+        _require_revision(source_revision, repo_root)
+        return catalog_retire.retire(
+            config, store, dry_run=dry_run, docker_runner=docker_runner
+        )
+
+
 def retire_receipts(config: ProductConfig):
     """Archive finished and acknowledged failed operation receipts."""
     from search.operations.deployment import teardown
@@ -2392,6 +2420,11 @@ def refresh_catalog(
 
 
 def _refresh_locked(config, store, source_revision, run, options):
+    _refresh_retirement(config, store, source_revision, run, options)
+    if CATALOG_RETIREMENT in os.listdir(store.fd):
+        return run.finish(
+            "paused", reason="refresh_catalog_retirement_pending"
+        )
     targets = run.step(
         "preflight",
         lambda: _refresh_preflight(config, store, source_revision, options),
@@ -2522,12 +2555,63 @@ def _refresh_open_outage(config, store, run, options, stop):
     return None
 
 
-def _refresh_preflight(config, store, source_revision, options):
+def _refresh_retirement(config, store, source_revision, run, options):
+    from search.operations import refresh
+    from search.operations.deployment import catalog_retire, catalog_stop
+
+    if CATALOG_RETIREMENT in os.listdir(store.fd):
+        return
+    facts = run.checked(
+        "preflight", lambda: _refresh_facts(store, source_revision)
+    )
+    if (
+        refresh.preflight(facts) is not None
+        or refresh.sync_pause(facts) != "refresh_catalog_slots_full"
+        or not _refresh_receipts_fit(facts["receipts"])
+    ):
+        return
+    run.checked(
+        "preflight",
+        lambda: _refresh_preflight(
+            config,
+            store,
+            source_revision,
+            options,
+            facts={**facts, "catalog_room": True},
+        ),
+    )
+
+    def attempt():
+        try:
+            return catalog_retire.retire(
+                config,
+                store,
+                docker_runner=options["docker_runner"],
+                limit=1,
+                deadline=refresh.transport_deadline(options["deadline"]),
+            )
+        except (
+            catalog_retire.CatalogRetireError,
+            catalog_stop.CatalogStopError,
+            ProductStateError,
+        ) as error:
+            status = (
+                "needs_attention"
+                if CATALOG_RETIREMENT in os.listdir(store.fd)
+                else "refused"
+            )
+            return {"status": status, "reason": str(error)}
+
+    run.note(catalog_retirement=run.step("retire-catalogs", attempt))
+
+
+def _refresh_preflight(config, store, source_revision, options, *, facts=None):
     """Check local records; name the release and catalog slot to replace."""
     from search.operations import refresh
     from search.operations.deployment import catalog_stop
 
-    facts = _refresh_facts(store, source_revision)
+    if facts is None:
+        facts = _refresh_facts(store, source_revision)
     reason = refresh.preflight(facts)
     if reason is not None:
         return {"status": "paused", "reason": reason}
@@ -2611,22 +2695,26 @@ def _child_names(store, *path):
             return None
 
 
+def _refresh_receipts_fit(receipts):
+    from search.operations import refresh
+
+    return receipts <= MAX_OPERATIONS - 1 - refresh.RECEIPTS_AFTER_SYNC
+
+
 def _refresh_room(config, store, run, receipts):
     """Reserve receipts for sync and any stages that follow.
 
     The preflight already required a clean local state, so no failed or
     started receipt is moved away from an operator's attention.
     """
-    from search.operations import refresh
     from search.operations.deployment import teardown
 
-    limit = MAX_OPERATIONS - 1 - refresh.RECEIPTS_AFTER_SYNC
-    if receipts <= limit:
+    if _refresh_receipts_fit(receipts):
         return True
     run.step(
         "retire-receipts", lambda: teardown.retire_receipts(config, store)
     )
-    return len(operation_receipts(store)) <= limit
+    return _refresh_receipts_fit(len(operation_receipts(store)))
 
 
 def _refresh_sync(config, store, source_revision, run, options, baseline):

@@ -30,11 +30,13 @@ from search.catalog.bundle import CatalogBundle
 from search.catalog.resources import resource_url
 from search.operations import cli, lifecycle, local_status, refresh
 from search.operations.config import ProductConfig
-from search.operations.deployment import teardown
+from search.operations.deployment import catalog_retire, teardown
 from search.operations.deployment.release.controller import ReleaseError
 from search.operations.lifecycle_errors import ProductLifecycleError
 from search.operations.metadata import source, sync, visibility
+from search.operations.shared import private_io
 from search.operations.state import (
+    CATALOG_RETIREMENT,
     MAX_OPERATIONS,
     StateStore,
     locked_state,
@@ -42,6 +44,7 @@ from search.operations.state import (
     operation_receipts,
     sync_failure_name,
 )
+from tests.unit.deployment import test_catalog_stop
 from tests.unit.deployment.test_composition import product
 from tests.unit.operations.metadata.fixtures import keyset_page
 
@@ -1325,11 +1328,236 @@ class RefreshTests(unittest.TestCase):
     def add_release(self):
         os.mkdir(self.config.state_root / "releases/release-x", 0o700)
 
-    def fill_catalog_slots(self):
-        for index in range(15):
-            os.mkdir(
-                self.config.state_root / f"catalogs/{index:012x}-x", 0o700
+    def fill_catalog_slots(self, stopped=0):
+        plan = self.record("index-candidate.json")
+        slot = self.config.state_root / "catalogs" / self.catalog_slot
+        self.write_test_record(slot / "plan.json", plan)
+        gateway = self.config.state_root / "gateway"
+        gateway.mkdir(mode=0o700)
+        self.write_test_record(
+            gateway / "intent.json",
+            {"release_project": self.pointer["release_project"]},
+        )
+        self.write_test_record(
+            self.config.state_root
+            / "releases"
+            / self.release_slot
+            / "lease.json",
+            {
+                "release_project": self.pointer["release_project"],
+                "catalog_project": plan["project"],
+                "bundle_id": self.pointer["bundle_id"],
+                "manifest_sha256": self.pointer["manifest_sha256"],
+            },
+        )
+        for index in range(15 - stopped):
+            name = f"{index:012x}-{'0' * 12}"
+            child = self.config.state_root / "catalogs" / name
+            child.mkdir(mode=0o700)
+            self.write_test_record(
+                child / "plan.json",
+                {"project": "depositar-ai-catalog-" + name},
             )
+
+    @staticmethod
+    def write_test_record(path, value):
+        path.write_bytes(private_io.canonical(value))
+        path.chmod(0o600)
+
+    def full_store_with_retirement_candidates(self):
+        self.fill_catalog_slots(stopped=4)
+        fixture = test_catalog_stop.CatalogStopTests()
+        fixture.config = self.config
+        fixture.docker = test_catalog_stop.FakeDocker()
+        fixture.ids = {}
+        return fixture.docker, [
+            fixture.add_retirement_slot(i) for i in range(1, 5)
+        ]
+
+    def test_full_catalog_store_retires_one_before_preflight_and_sync(self):
+        docker, (oldest, second, *_recent) = (
+            self.full_store_with_retirement_candidates()
+        )
+        report = self.refresh(self.changed_rows(), docker_runner=docker)
+        self.assertEqual("refreshed", report["status"])
+        self.assertEqual(
+            ["retire-catalogs", "preflight", "sync"],
+            [item["step"] for item in report["steps"][:3]],
+        )
+        (retired,) = report["catalog_retirement"]["retired"]
+        self.assertEqual(oldest, retired["slot"])
+        self.assertIsNone(self.record(CATALOG_RETIREMENT))
+        root = self.config.state_root
+        self.assertTrue(
+            (root / retired["archive"] / "retirement.json").exists()
+        )
+        self.assertFalse((root / "catalogs" / oldest).exists())
+        self.assertTrue((root / "catalogs" / second).exists())
+        self.assertNotIn(retired["volume"], docker.volumes)
+        self.assertIn("stage-catalog", self.events)
+
+    def test_full_catalog_refresh_capacity_refusal_and_pending_attention(self):
+        docker, (oldest, second, *_recent) = (
+            self.full_store_with_retirement_candidates()
+        )
+        outsider = docker.container("unrelated", "search")
+        docker.containers[outsider].update(
+            status="created",
+            mounts=[
+                {
+                    "Type": "bind",
+                    "Source": str(self.config.state_root / "docker-fixture"),
+                }
+            ],
+        )
+        refused = self.refresh(docker_runner=docker)
+        self.assertEqual("refresh_catalog_slots_full", refused["reason"])
+        docker.partial_mount_inventory = True
+        incomplete = self.refresh(docker_runner=docker)
+        self.assertEqual("refused", incomplete["catalog_retirement"]["status"])
+        docker.partial_mount_inventory = False
+        self.assertEqual([], refused["catalog_retirement"]["retired"])
+        self.assertIsNone(self.record(CATALOG_RETIREMENT))
+        self.assertEqual([], self.events)
+        del docker.containers[outsider]
+        docker.fail_volume_remove = True
+        pending = self.refresh(docker_runner=docker)
+        self.assertEqual(
+            "refresh_catalog_retirement_pending", pending["reason"]
+        )
+        self.assertEqual(
+            "needs_attention", pending["catalog_retirement"]["status"]
+        )
+        self.assertEqual(oldest, self.record(CATALOG_RETIREMENT)["slot"])
+        status = lifecycle.status(self.config)
+        self.assertTrue(status["catalog_retirement_pending"])
+        self.assertEqual("needs_attention", status["catalog_retirement"])
+        self.assertEqual(self.pointer, self.record("active.json"))
+        self.assertTrue(
+            (self.config.state_root / "catalogs" / second).exists()
+        )
+        self.assertEqual([], self.events)
+        calls = len(docker.calls)
+        self.assertEqual(
+            pending["reason"], self.refresh(docker_runner=docker)["reason"]
+        )
+        self.assertEqual(calls, len(docker.calls))
+
+    def test_full_catalog_refresh_keeps_mounted_slot_and_retires_next(self):
+        docker, (protected, eligible, *_recent) = (
+            self.full_store_with_retirement_candidates()
+        )
+        root = self.config.state_root / "catalogs"
+        outsider = docker.container("unrelated", "backup")
+        docker.containers[outsider].update(
+            status="exited",
+            mounts=[{"Type": "bind", "Source": str(root / protected)}],
+        )
+        report = self.refresh(self.changed_rows(), docker_runner=docker)
+        self.assertEqual("refreshed", report["status"])
+        retirement = report["catalog_retirement"]
+        self.assertEqual(
+            [eligible], [row["slot"] for row in retirement["retired"]]
+        )
+        self.assertEqual(
+            "volume_in_use",
+            {row["slot"]: row["reason"] for row in retirement["kept"]}[
+                protected
+            ],
+        )
+        self.assertTrue((root / protected).exists())
+        self.assertFalse((root / eligible).exists())
+        self.assertIn(
+            test_catalog_stop.project(protected) + "-index", docker.volumes
+        )
+        self.assertIn("stage-catalog", self.events)
+
+    def test_full_catalog_refresh_keeps_storage_if_metadata_full_or_late(
+        self,
+    ):
+        for blocker in (
+            "metadata",
+            "receipts",
+            "expired",
+            "short",
+            "spent_during_checks",
+        ):
+            with self.subTest(blocker=blocker):
+                self.new_case()
+                docker, _ = self.full_store_with_retirement_candidates()
+                if blocker == "metadata":
+                    self.fill_metadata_runs()
+                if blocker == "receipts":
+                    self.add_sync_receipts(
+                        MAX_OPERATIONS - len(self.receipts())
+                    )
+                names = set((self.config.state_root / "catalogs").iterdir())
+                volumes = set(docker.volumes)
+                calls = len(docker.calls)
+                if blocker == "expired":
+                    with patch.object(
+                        refresh, "cutover_deadline", return_value=0
+                    ):
+                        report = self.refresh(docker_runner=docker)
+                elif blocker == "spent_during_checks":
+                    with patch.object(
+                        catalog_retire,
+                        "monotonic",
+                        side_effect=[0, float("inf")],
+                    ):
+                        report = self.refresh(
+                            docker_runner=docker, deadline_seconds=600
+                        )
+                else:
+                    seconds = 1 if blocker == "short" else None
+                    report = self.refresh(
+                        docker_runner=docker, deadline_seconds=seconds
+                    )
+                expected = (
+                    "refresh_metadata_runs_full"
+                    if blocker == "metadata"
+                    else "refresh_catalog_slots_full"
+                )
+                self.assertEqual(
+                    ("paused", expected), (report["status"], report["reason"])
+                )
+                if blocker in ("expired", "short", "spent_during_checks"):
+                    self.assertEqual(
+                        "catalog_retire_deadline",
+                        report["catalog_retirement"]["reason"],
+                    )
+                if blocker != "spent_during_checks":
+                    self.assertEqual(calls, len(docker.calls))
+                self.assertEqual(
+                    names, set((self.config.state_root / "catalogs").iterdir())
+                )
+                self.assertEqual(volumes, set(docker.volumes))
+                self.assertIsNone(self.record(CATALOG_RETIREMENT))
+
+    def test_early_catalog_facts_failure_records_preflight_without_docker(
+        self,
+    ):
+        docker, _ = self.full_store_with_retirement_candidates()
+        self.assertEqual(
+            "unchanged", self.refresh(docker_runner=docker)["status"]
+        )
+        self.write("candidate.json", {})
+        calls = len(docker.calls)
+        with self.assertRaisesRegex(
+            ProductLifecycleError, "product_candidate_invalid"
+        ):
+            self.refresh(
+                docker_runner=docker,
+                describe=lambda error: cli._operator_error_code(
+                    error, "refresh-catalog"
+                ),
+            )
+        report = self.record(refresh.SUMMARY)
+        self.assertEqual(
+            ("failed", "preflight", "product_candidate_invalid"),
+            (report["status"], report["failed_step"], report["error_code"]),
+        )
+        self.assertEqual(calls, len(docker.calls))
 
     def test_preflight_pauses_before_any_sync(self):
         for prepare, reason in (
@@ -1350,10 +1578,17 @@ class RefreshTests(unittest.TestCase):
                     ("paused", reason), (report["status"], report["reason"])
                 )
                 self.assertEqual(
-                    ["preflight"], [item["step"] for item in report["steps"]]
+                    self.capacity_steps(reason),
+                    [item["step"] for item in report["steps"]],
                 )
                 self.assertEqual(before, self.receipts())
                 self.assertEqual([], self.events)
+
+    @staticmethod
+    def capacity_steps(reason):
+        if reason == "refresh_catalog_slots_full":
+            return ["retire-catalogs", "preflight"]
+        return ["preflight"]
 
     def write(self, name, value):
         with locked_state(self.config) as store:
