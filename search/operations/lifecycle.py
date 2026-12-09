@@ -44,6 +44,7 @@ UP_PRIVATE_ERROR_CODES = frozenset(
         "product_private_gateway_inventory_unverified",
         "product_private_catalog_unverified",
         "product_private_step_unverified",
+        "release_session_project_collision",
     }
 )
 
@@ -331,6 +332,7 @@ def status(
         return {
             "schema_version": 1,
             **expiry,
+            "session_project": config.session_project,
             "status": "not_initialized",
             "active_release": None,
             "standby_release": None,
@@ -353,6 +355,7 @@ def status(
             "schema_version": 1,
             **expiry,
             **local,
+            "session_project": config.session_project,
             "candidate": candidate,
             "operations": operations,
             "runtime_epoch": runtime_epoch,
@@ -912,7 +915,7 @@ def recover_runtime(
         if "active.json" not in os.listdir(store.fd):
             with (
                 restart.unrouted_sessions(
-                    store, docker_runner, sleep
+                    store, docker_runner, sleep, project=config.session_project
                 ) as recover,
                 operation(store, "recover-runtime", source_revision),
             ):
@@ -2775,7 +2778,9 @@ def up_private(
         _require_revision(source_revision, repo_root)
         try:
             first_activation.require_first_activation(
-                store, docker_runner=docker_runner
+                store,
+                session_project=config.session_project,
+                docker_runner=docker_runner,
             )
         except first_activation.FirstActivationError as error:
             raise UpPrivateError(*error.args) from None

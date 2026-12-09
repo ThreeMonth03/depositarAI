@@ -27,6 +27,7 @@ from unittest import mock
 
 from search.operations import lifecycle, local_status
 from search.operations.catalog import client_lease, execution, query
+from search.operations.config import DEFAULT_SESSION_PROJECT
 from search.operations.deployment import (
     composition,
     credentials,
@@ -161,20 +162,23 @@ class FakeDocker:
                     name
                 ] = {}
 
-    def attach_sessions(self, root):
+    def attach_sessions(self, root, project):
+        self.session_network_name = session_store.network_name(project)
         webs = [roles["web"] for roles in self.ids.values() if "web" in roles]
         # Recovery rejects arbitrary peers before starting any recorded layer.
         for identifier in webs:
             row = self.containers[identifier]
-            row["NetworkSettings"]["Networks"][session_store.NETWORK] = {
+            row["NetworkSettings"]["Networks"][self.session_network_name] = {
                 "NetworkID": SESSION_IDENTITY["network"],
             }
         (redis,), self.session_network = session_snapshot(
-            root, [self.containers[identifier] for identifier in webs]
+            root,
+            [self.containers[identifier] for identifier in webs],
+            project=project,
         )
         self.containers[redis["Id"]] = redis
         self.ids["sessions"] = {session_store.SERVICE: redis["Id"]}
-        self.networks[session_store.NETWORK] = SESSION_IDENTITY["network"]
+        self.networks[self.session_network_name] = SESSION_IDENTITY["network"]
         self.launch(redis["Id"])
 
     # Process changes ----------------------------------------------------
@@ -236,7 +240,7 @@ class FakeDocker:
             return b"".join(json.dumps(row).encode() + b"\n" for row in rows)
         if arguments[:2] == ["network", "ls"]:
             if "--filter" in arguments:
-                return json.dumps({"Name": session_store.NETWORK}).encode()
+                return json.dumps({"Name": self.session_network_name}).encode()
             return b"".join(
                 json.dumps({"Name": name}).encode() + b"\n"
                 for name in self.networks
@@ -274,7 +278,7 @@ class FakeDocker:
             if row["State"]["Running"]
             and name in row["NetworkSettings"]["Networks"]
         }
-        if name == session_store.NETWORK:
+        if name == getattr(self, "session_network_name", None):
             return {**self.session_network, "Containers": members}
         return {"Name": name, "Id": self.networks[name], "Containers": members}
 
@@ -287,18 +291,22 @@ class RuntimeRecoveryTests(unittest.TestCase):
     standby = True
     standby_catalog = CATALOG
     sessions = False
+    session_project = DEFAULT_SESSION_PROJECT
 
     def setUp(self):
         temporary = tempfile.TemporaryDirectory(prefix="depositar-restart-")
         self.addCleanup(temporary.cleanup)
         self.config = replace(
-            product(), state_root=Path(temporary.name) / "state"
+            product(),
+            state_root=Path(temporary.name) / "state",
+            session_project=self.session_project,
         )
         self.repo = Path(temporary.name)
         self.docker = FakeDocker(self.standby)
         if self.sessions:
             self.docker.attach_sessions(
-                self.config.state_root / session_store.DIRECTORY
+                self.config.state_root / session_store.DIRECTORY,
+                self.session_project,
             )
         self.events, self.sleeps = [], []
         self.write_records()
@@ -337,8 +345,9 @@ class RuntimeRecoveryTests(unittest.TestCase):
             "networks": {"website": {"name": project + "_website"}},
         }
         if self.sessions:
-            shared += (session_store.NETWORK,)
-            compose["networks"]["sessions"] = {"name": session_store.NETWORK}
+            name = self.docker.session_network_name
+            shared += (name,)
+            compose["networks"]["sessions"] = {"name": name}
             compose["services"] = {
                 "web": {
                     "volumes": [
@@ -541,7 +550,9 @@ class RuntimeRecoveryTests(unittest.TestCase):
             store.fd, session_store.DIRECTORY, create=True
         )
         try:
-            session_store._provision(root, fd, session_store._config(root))
+            session_store._provision(
+                root, fd, session_store._config(root, self.session_project)
+            )
             write(fd, {"identity.json": SESSION_IDENTITY})
         finally:
             os.close(fd)
@@ -749,6 +760,7 @@ class RuntimeRecoveryTests(unittest.TestCase):
 
 class SessionRecoveryTests(RuntimeRecoveryTests):
     sessions = True
+    session_project = "rehearsal-sessions"
 
     def test_starts_recorded_store_before_release_and_keeps_its_identity(self):
         self.docker.stop("sessions", "release", "standby", "gateway")

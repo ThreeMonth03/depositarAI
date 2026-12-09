@@ -22,6 +22,7 @@ from search.serialization import canonical_json
 
 ROOT = Path(__file__).resolve().parents[2]
 MAX_CONFIG_BYTES = 16 * 1024
+DEFAULT_SESSION_PROJECT = "depositar-search-sessions"
 _LOCAL_FILESYSTEMS = frozenset(
     {"bcachefs", "btrfs", "ext2", "ext3", "ext4", "f2fs", "xfs", "zfs"}
 )
@@ -126,6 +127,7 @@ class ProductConfig:
     trace_protected_inputs: tuple[Path, ...] = ()
     model_volume: str | None = None
     heartbeat: heartbeat_settings.Heartbeat | None = None
+    session_project: str = DEFAULT_SESSION_PROJECT
 
     def model_roots(self) -> dict[str, Path]:
         return (
@@ -156,6 +158,9 @@ class ProductConfig:
             },
             "cache_ttl_seconds": self.cache_ttl_seconds,
         }
+        project = validate_session_project(self.session_project)
+        if project != DEFAULT_SESSION_PROJECT:
+            value["session_project"] = project
         if self.model_digests is not None:
             value["model_digests"] = self.model_digests.to_dict()
         if self.native_public_entry is not None:
@@ -369,6 +374,17 @@ def _validate_model_volume(name, digests):
         raise ValueError("product_model_volume_invalid")
 
 
+def validate_session_project(raw):
+    """Validate a Compose name outside the other managed project namespace."""
+    if (
+        type(raw) is not str
+        or re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,62}", raw) is None
+        or raw.startswith("depositar-ai-")
+    ):
+        raise ValueError("product_session_project_invalid")
+    return raw
+
+
 def _model_config(value):
     digests = _model_digests(value)
     if "model_volume" in value:
@@ -379,7 +395,12 @@ def _model_config(value):
         }
     else:
         fields = CONFIG_KEYS | ({"model_digests"} & value.keys())
-    optional = {"native_public_entry", native_traces.FIELD, "heartbeat"}
+    optional = {
+        "native_public_entry",
+        native_traces.FIELD,
+        "heartbeat",
+        "session_project",
+    }
     if value.keys() - optional != fields:
         raise ValueError("product_config_fields")
     return digests
@@ -458,6 +479,9 @@ def validate_config(
         trace_protected_inputs=trace_inputs,
         model_digests=digests,
         model_volume=value.get("model_volume"),
+        session_project=validate_session_project(
+            value.get("session_project", DEFAULT_SESSION_PROJECT)
+        ),
         heartbeat=(
             heartbeat_settings.parse(value["heartbeat"], home)
             if "heartbeat" in value

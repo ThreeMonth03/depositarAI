@@ -28,10 +28,7 @@ import re
 
 from search.operations import model_mount
 from search.operations.catalog import policy
-from search.operations.deployment import source_bundle
-from search.operations.deployment.session_store import (
-    NETWORK as SESSION_NETWORK,
-)
+from search.operations.deployment import session_store, source_bundle
 from search.operations.shared import private_io
 
 
@@ -346,11 +343,10 @@ def _identity(lease, catalog, compose, image):
         raise LeaseError("catalog_client_compose_binding_changed")
 
 
-def _network_plan(lease, compose):
+def _network_plan(lease, compose, session_network):
     definitions = compose["networks"]
-    sessions = "sessions" in definitions
-    if sessions and definitions["sessions"] != {
-        "name": SESSION_NETWORK,
+    if session_network and definitions["sessions"] != {
+        "name": session_network,
         "external": True,
     }:
         raise LeaseError("catalog_client_network_plan_invalid")
@@ -395,8 +391,8 @@ def _network_plan(lease, compose):
         or names["ranking"] != inference[1] + "_ranking"
     ):
         raise LeaseError("catalog_client_network_plan_invalid")
-    if sessions:
-        names["sessions"] = SESSION_NETWORK
+    if session_network:
+        names["sessions"] = session_network
     network_ids = _closed(
         lease["network_ids"],
         set(names.values()),
@@ -776,7 +772,13 @@ def _validate_client_member(
     """
     try:
         _identity(lease, catalog_identity, release_compose, image_proof)
-        network_ids = _network_plan(lease, release_compose)
+        project = session_store.release_project(release_compose)
+        session_network = (
+            session_store.network_name(project)
+            if project is not None
+            else None
+        )
+        network_ids = _network_plan(lease, release_compose, session_network)
         expected, mounts = _service_plan(lease, release_compose)
         try:
             image_env = source_bundle.parse_image_environment(
@@ -794,7 +796,7 @@ def _validate_client_member(
         api_network_ids = {
             key: value
             for key, value in network_ids.items()
-            if key != SESSION_NETWORK
+            if key != session_network
         }
         _actual(
             lease, expected, mounts, api_network_ids, image_env, api_container

@@ -105,6 +105,27 @@ class ProductConfigTests(unittest.TestCase):
     def load(self):
         return load_config(self.path, repo_root=self.repo)
 
+    def test_optional_session_project_round_trips_without_changing_defaults(
+        self,
+    ):
+        self.assertEqual(
+            self.load().session_project, "depositar-search-sessions"
+        )
+        self.assertNotIn("session_project", self.load().to_dict())
+        self.value["session_project"] = "rehearsal_2-sessions"
+        self.save()
+        self.assertEqual(self.load().to_dict(), self.value)
+
+    def test_invalid_session_project_is_rejected(self):
+        for raw in (None, "", "Upper", "bad/name", "x" * 64):
+            with (
+                self.subTest(raw=raw),
+                self.assertRaisesRegex(
+                    ValueError, "^product_session_project_invalid$"
+                ),
+            ):
+                self.validate({**self.value, "session_project": raw})
+
     def initialize_from_main(self):
         source = self.root / "legacy-source"
         for relative in (

@@ -1,13 +1,19 @@
 """Product-owned Redis for private release BFFs on one Docker host."""
 
 from contextlib import contextmanager
+import errno
 import os
 from pathlib import Path
 import re
 import secrets
+import socket
 import stat
 import time
 
+from search.operations.config import (
+    DEFAULT_SESSION_PROJECT,
+    validate_session_project,
+)
 from search.operations.deployment import runtime_docker
 from search.operations.shared import network_pool
 from search.operations.deployment.images import build as image_build
@@ -22,8 +28,11 @@ REDIS_IMAGE = (
     "e1b6db24cb4fdd89f4bc9be09f671ea3bec92fbd7042554f76c34aa2be9b59ad"
 )
 DIRECTORY = "sessions"
-PROJECT = "depositar-search-sessions"
-NETWORK = PROJECT + "_private"
+PROJECT_COLLISION = "release_session_project_collision"
+NETWORK_SUFFIX = "_private"
+# Stored release sources can import the current module when re-rendered.
+PROJECT = DEFAULT_SESSION_PROJECT
+NETWORK = PROJECT + NETWORK_SUFFIX
 SERVICE = "session-redis"
 PASSWORD = "password"
 SECRET_TARGET = "/run/secrets/session_redis_password"
@@ -87,8 +96,8 @@ loglevel warning
 
 
 class SessionStoreError(ValueError):
-    def __init__(self):
-        super().__init__("release_session_store_unverified")
+    def __init__(self, code="release_session_store_unverified"):
+        super().__init__(code)
 
 
 def _require(condition):
@@ -107,6 +116,19 @@ def web_mount(state_root):
     from search.operations.deployment.composition import _mount
 
     return _mount(Path(state_root) / DIRECTORY / PASSWORD, SECRET_TARGET)
+
+
+def network_name(project):
+    return project + NETWORK_SUFFIX
+
+
+def release_project(compose):
+    """Recover the project name from the sealed release network binding."""
+    if not enabled(compose):
+        return None
+    name = compose["networks"]["sessions"]["name"]
+    _require(type(name) is str and name.endswith(NETWORK_SUFFIX))
+    return validate_session_project(name.removesuffix(NETWORK_SUFFIX))
 
 
 def render(root, uid, gid, *, project):
@@ -145,7 +167,7 @@ def render(root, uid, gid, *, project):
         },
         "networks": {
             "private": {
-                "name": project + "_private",
+                "name": network_name(project),
                 "internal": True,
                 "attachable": False,
             }
@@ -286,25 +308,25 @@ def _identity(fd):
     return value
 
 
-def _network(network, peers):
+def _network(network, peers, project):
     _require(
-        network["Name"] == NETWORK
+        network["Name"] == network_name(project)
         and network["Driver"] == "bridge"
         and network["Scope"] == "local"
         and network["Internal"] is True
         and network["Attachable"] is False
         and network["Ingress"] is False
         and network["EnableIPv6"] is False
-        and network["Labels"]["com.docker.compose.project"] == PROJECT
+        and network["Labels"]["com.docker.compose.project"] == project
         and network["Labels"]["com.docker.compose.network"] == "private"
         and set(network["Containers"] or {}) == peers
     )
 
 
-def _container(row, service, network_id, *, running, ready):
+def _container(row, service, network, project, *, running, ready):
     config, host = row["Config"], row["HostConfig"]
     _require(
-        config["Labels"]["com.docker.compose.project"] == PROJECT
+        config["Labels"]["com.docker.compose.project"] == project
         and config["Labels"]["com.docker.compose.service"] == SERVICE
         and config["Labels"]["com.docker.compose.oneoff"] == "False"
         and config["Image"] == REDIS_IMAGE
@@ -348,11 +370,12 @@ def _container(row, service, network_id, *, running, ready):
         and len(row["Mounts"]) == len(expected_mounts)
     )
     attached = row["NetworkSettings"]["Networks"]
+    name, network_id = network["Name"], network["Id"]
     allowed_id = (network_id,) if running else (network_id, "")
     _require(
-        set(attached) == {NETWORK}
-        and attached[NETWORK]["NetworkID"] in allowed_id
-        and SERVICE in (attached[NETWORK]["Aliases"] or [])
+        set(attached) == {name}
+        and attached[name]["NetworkID"] in allowed_id
+        and SERVICE in (attached[name]["Aliases"] or [])
     )
     if ready:
         state = row["State"]
@@ -377,18 +400,19 @@ def _verify(
     if not running:
         _require(set(network["Containers"] or {}) <= peers)
         peers = set(network["Containers"] or {})
-    _network(network, peers)
+    _network(network, peers, compose["name"])
     _container(
         row,
         compose["services"][SERVICE],
-        network["Id"],
+        network,
+        compose["name"],
         running=running,
         ready=ready,
     )
 
 
-def _config(root):
-    return render(root, os.geteuid(), os.getegid(), project=PROJECT)
+def _config(root, project=DEFAULT_SESSION_PROJECT):
+    return render(root, os.geteuid(), os.getegid(), project=project)
 
 
 def recorded(release):
@@ -396,7 +420,7 @@ def recorded(release):
     root = root_for(release)
     fd = private_io.open_directory(root)
     try:
-        _verify_assets(root, fd, _config(root))
+        _verify_assets(root, fd, _config(root, release_project(release)))
         return _identity(fd)
     finally:
         os.close(fd)
@@ -406,12 +430,19 @@ def verify(release, rows, network, webs):
     """Prove the store plus precisely the expected BFF peers."""
     try:
         root = root_for(release)
+        project = release_project(release)
         identity = recorded(release)
         _verify(
-            _config(root), rows, network, {web["Id"] for web in webs}, identity
+            _config(root, project),
+            rows,
+            network,
+            {web["Id"] for web in webs},
+            identity,
         )
         for web in webs:
-            attachment = web["NetworkSettings"]["Networks"][NETWORK]
+            attachment = web["NetworkSettings"]["Networks"][
+                network_name(project)
+            ]
             _require(
                 attachment["NetworkID"] == network["Id"]
                 and attachment["EndpointID"]
@@ -425,15 +456,16 @@ def verify_recoverable(release, docker, web_ids, identity, *, running):
     """Check the recorded store capability before recovery can start it."""
     try:
         root = root_for(release)
+        project = release_project(release)
         if not running:
             fd = private_io.open_directory(root)
             try:
                 _verify_aof(fd)
             finally:
                 os.close(fd)
-        rows, network = _observe(docker)
+        rows, network = _observe(docker, project)
         _verify(
-            _config(root),
+            _config(root, project),
             rows,
             network,
             web_ids,
@@ -476,6 +508,7 @@ def _start(docker, root, *, pull_missing):
             str(root / "compose.json"),
             "up",
             "--detach",
+            "--no-recreate",
             "--no-build",
             "--pull",
             "missing" if pull_missing else "never",
@@ -488,22 +521,29 @@ def _start(docker, root, *, pull_missing):
     )
 
 
-def _observe(docker):
-    ids, names = runtime_docker.project_inventory(docker, PROJECT)
-    _require(len(ids) == 1 and names == {NETWORK})
-    rows = image_build._json(docker.call(["inspect", *ids]))
-    (network,) = image_build._json(
-        docker.call(["network", "inspect", NETWORK])
+def _inventory(docker, project):
+    return runtime_docker.project_inventory(
+        docker, project, exact_network=network_name(project)
     )
+
+
+def _observe(docker, project, inventory=None):
+    ids, names = (
+        _inventory(docker, project) if inventory is None else inventory
+    )
+    name = network_name(project)
+    _require(len(ids) == 1 and names == {name})
+    rows = image_build._json(docker.call(["inspect", *ids]))
+    (network,) = image_build._json(docker.call(["network", "inspect", name]))
     return rows, network
 
 
-def _verified_restart(root, fd, docker):
-    compose = _config(root)
+def _verified_restart(root, fd, docker, project):
+    compose = _config(root, project)
     _verify_assets(root, fd, compose)
     _verify_aof(fd)
     identity = _identity(fd)
-    rows, network = _observe(docker)
+    rows, network = _observe(docker, project)
     (row,) = rows
     running = host._running(row)
     _verify(
@@ -511,7 +551,7 @@ def _verified_restart(root, fd, docker):
     )
     layer = host.Layer(
         "sessions",
-        PROJECT,
+        project,
         {SERVICE: identity["container"]},
         {SERVICE: identity["image"]},
     )
@@ -523,23 +563,62 @@ def _restart_verified(docker, prepared, sleep):
     if running:
         return False
     host.start(docker, [layer], {identity["container"]: False}, sleep)
-    rows, network = _observe(docker)
+    rows, network = _observe(docker, compose["name"])
     _verify(compose, rows, network, set(), identity)
     return True
 
 
-def _ensure(root, fd, docker, *, pull_missing, reserved):
+def observe_existing(docker, root, project):
+    """Check Docker name ownership before provisioning or cutover."""
+    inventory = _inventory(docker, project)
+    if not any(inventory):
+        return None
+    ids, networks = inventory
+    if len(ids) != 1 or networks != {network_name(project)}:
+        raise SessionStoreError(PROJECT_COLLISION)
+    rows, network = _observe(docker, project, inventory)
+    (row,) = rows
+    if not any(
+        mount["Type"] == "bind"
+        and mount["Destination"] == "/data"
+        and mount["Source"] == str(root / "data")
+        for mount in row["Mounts"]
+    ):
+        raise SessionStoreError(PROJECT_COLLISION)
+    return rows, network
+
+
+@contextmanager
+def _project_lock(project):
+    # State locks are per root. The local Docker daemon shares one namespace.
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as lock:
+        try:
+            lock.bind("\0depositarai-session-project-" + project)
+        except OSError as error:
+            if error.errno == errno.EADDRINUSE:
+                raise SessionStoreError(PROJECT_COLLISION) from None
+            raise
+        yield
+
+
+def _ensure(root, fd, docker, project, *, pull_missing, reserved):
     if "identity.json" in os.listdir(fd):
-        _restart_verified(
-            docker, _verified_restart(root, fd, docker), time.sleep
-        )
+        prepared = _verified_restart(root, fd, docker, project)
+        _restart_verified(docker, prepared, time.sleep)
         return
-    compose = _config(root)
+    with _project_lock(project):
+        _provision_runtime(root, fd, docker, project, pull_missing, reserved)
+
+
+def _provision_runtime(root, fd, docker, project, pull_missing, reserved):
+    existing = observe_existing(docker, root, project)
+    compose = _config(root, project)
     _provision(root, fd, compose)
-    if runtime_docker.project_inventory(docker, PROJECT) == ([], set()):
+    if existing is None:
         with network_pool.provision(docker.call, compose, reserved=reserved):
             _start(docker, root, pull_missing=pull_missing)
-    rows, network = _observe(docker)
+        existing = _observe(docker, project)
+    rows, network = existing
     (row,) = rows
     image = docker.inspect(REDIS_IMAGE)
     identity = {
@@ -553,12 +632,20 @@ def _ensure(root, fd, docker, *, pull_missing, reserved):
     )
 
 
-def ensure(store, docker, *, pull_missing=True, reserved=()):
+def ensure(
+    store,
+    docker,
+    *,
+    project=DEFAULT_SESSION_PROJECT,
+    pull_missing=True,
+    reserved=(),
+):
     """Provision once under the product lock, then keep the same runtime.
 
     Set pull_missing to False when the caller has preloaded the pinned image.
     """
     try:
+        project = validate_session_project(project)
         fd = private_io.open_child_directory(
             store.fd, DIRECTORY, create=DIRECTORY not in os.listdir(store.fd)
         )
@@ -567,25 +654,26 @@ def ensure(store, docker, *, pull_missing=True, reserved=()):
                 store.root / DIRECTORY,
                 fd,
                 docker,
+                project,
                 pull_missing=pull_missing,
                 reserved=reserved,
             )
         finally:
             os.close(fd)
-    except network_pool.NetworkPoolError:
+    except (network_pool.NetworkPoolError, SessionStoreError):
         raise
     except (OSError, ValueError, KeyError, TypeError):
         raise SessionStoreError() from None
 
 
 @contextmanager
-def maintenance_recovery(store, docker, sleep):
+def maintenance_recovery(store, docker, sleep, *, project):
     """Verify a recorded store with no release peers under the product lock."""
     try:
         root = store.root / DIRECTORY
         fd = private_io.open_child_directory(store.fd, DIRECTORY)
         try:
-            prepared = _verified_restart(root, fd, docker)
+            prepared = _verified_restart(root, fd, docker, project)
             yield lambda: _restart_verified(docker, prepared, sleep)
         finally:
             os.close(fd)

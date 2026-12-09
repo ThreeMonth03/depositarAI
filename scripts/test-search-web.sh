@@ -249,8 +249,7 @@ from search.operations.deployment import runtime_docker, session_store
 from search.operations.shared import private_io
 
 root = Path(sys.argv[1])
-session_store.PROJECT = sys.argv[2]
-session_store.NETWORK = session_store.PROJECT + "_private"
+project = sys.argv[2]
 client = root / "docker-client"
 client.mkdir(mode=0o700)
 docker = runtime_docker.Docker(client, None)
@@ -264,8 +263,8 @@ if status:
 fd = private_io.open_directory(root)
 try:
     store = SimpleNamespace(root=root, fd=fd)
-    session_store.ensure(store, docker, pull_missing=False)
-    session_store.ensure(store, docker, pull_missing=False)
+    session_store.ensure(store, docker, project=project, pull_missing=False)
+    session_store.ensure(store, docker, project=project, pull_missing=False)
 finally:
     os.close(fd)
 SESSION_FIXTURE

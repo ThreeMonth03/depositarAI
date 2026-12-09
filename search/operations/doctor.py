@@ -681,6 +681,7 @@ def run_doctor(
         "status": "blocked",
         "source_revision": "unknown",
         "verification": "deep" if deep_verify else "light",
+        "session_project": config.session_project,
         "hardware": {
             "cpu_count": os.cpu_count(),
             "ram_bytes": None,

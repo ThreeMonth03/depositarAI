@@ -312,7 +312,7 @@ def _routed(store, revision):
 
 
 @contextmanager
-def unrouted_sessions(store, docker_runner, sleep):
+def unrouted_sessions(store, docker_runner, sleep, *, project):
     """Verify Redis during the outage window before a recovery receipt."""
     with _closed(), ExitStack() as transport:
         names = set(os.listdir(store.fd))
@@ -327,7 +327,10 @@ def unrouted_sessions(store, docker_runner, sleep):
             transport, docker_runner, time.monotonic() + PREFLIGHT_SECONDS, 128
         )
         with session_store.maintenance_recovery(
-            store, docker, time.sleep if sleep is None else sleep
+            store,
+            docker,
+            time.sleep if sleep is None else sleep,
+            project=project,
         ) as recover:
             yield recover
 
@@ -587,15 +590,17 @@ class _Recovery(switch._Switch):
                 )
         if self.session_identity is not None:
             identity = self.session_identity
+            project = session_store.release_project(self.compose)
             _require(
-                networks.get(session_store.NETWORK) == identity["network"],
+                networks.get(session_store.network_name(project))
+                == identity["network"],
                 "records_invalid",
             )
             layers.insert(
                 0,
                 host.Layer(
                     "sessions",
-                    session_store.PROJECT,
+                    project,
                     {session_store.SERVICE: identity["container"]},
                     {session_store.SERVICE: identity["image"]},
                 ),

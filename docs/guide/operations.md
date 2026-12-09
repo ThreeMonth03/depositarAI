@@ -32,6 +32,17 @@ named volume，metadata、配置、憑證及模型另存於私有目錄。
 repository、home 根目錄或 symlink；設定檔設為0600，state 使用私有目錄。
 範本的路徑與 UUID 都要替換，不能直接當成可用設定。
 
+同一台 Docker 主機若要用另一個 `state_root` 部署第二套產品，請在第二套
+`product.json` 加入 `"session_project": "depositar-rehearsal-sessions"`，
+並在啟動窗口另外騰出 GPU 和入口 port。名稱需以小寫英文字母或數字開頭，
+其餘可用小寫英文字母、數字、`-`、`_`，全名最多 63 字元。`depositar-ai-`
+前綴保留給其他產品服務。`doctor` 與 `status` 會顯示 `session_project`，
+省略時使用 `depositar-search-sessions`。
+
+請在首次啟動前選定名稱，後續更新與復原都使用原名稱。Docker 已有另一套
+state 的同名容器或網路時，啟動會回報 `release_session_project_collision`。
+如果兩份設定都還未建立任何 Docker 資源，請事先確認名稱不同。
+
 後續命令使用同一個設定路徑。先將它指向已寫好的私有設定檔：
 
 ```sh

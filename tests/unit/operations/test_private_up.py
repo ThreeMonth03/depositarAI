@@ -161,7 +161,8 @@ class PrivateUpTests(unittest.TestCase):
         if self.data_drift_step == name:
             self.replace_candidate()
 
-    def barrier(self, store, *, docker_runner=None):
+    def barrier(self, store, *, session_project, docker_runner=None):
+        self.assertEqual(session_project, self.config.session_project)
         self.store = store
         self.assert_locked(store=store)
         self.events.append("barrier")
@@ -570,8 +571,8 @@ class PrivateUpTests(unittest.TestCase):
             with self.subTest(code=code):
                 self.new_case()
 
-                def blocked(store, *, docker_runner=None):
-                    self.barrier(store, docker_runner=docker_runner)
+                def blocked(store, **options):
+                    self.barrier(store, **options)
                     raise first_activation.FirstActivationError(code)
 
                 self.owners["require_first_activation"].side_effect = blocked

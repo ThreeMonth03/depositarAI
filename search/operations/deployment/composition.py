@@ -831,7 +831,7 @@ def render_composition(
         release["x-depositar-plan"]["site_notice"] = True
         release["networks"]["sessions"] = {
             "external": True,
-            "name": session_store.NETWORK,
+            "name": session_store.network_name(config.session_project),
         }
     native_public = _native_public_plan(config, services["web"])
     if native_public is not None:

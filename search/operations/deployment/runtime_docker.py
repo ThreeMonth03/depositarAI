@@ -185,7 +185,7 @@ def network_references(docker, row):
     return set(_container_ids(raw)) | set(row.get("Containers") or {})
 
 
-def project_inventory(docker, project):
+def project_inventory(docker, project, *, exact_network=None):
     """Read bounded container IDs and network names for one Compose project."""
     raw = docker.call(
         [
@@ -208,15 +208,19 @@ def project_inventory(docker, project):
             "--format",
             "{{json .}}",
             "--filter",
-            "name=" + project + "_",
+            "name=" + (exact_network or project + "_"),
         ]
     )
     networks = [image_build._json(line) for line in raw.splitlines()]
-    if len(networks) > 2 or any(type(value) is not dict for value in networks):
+    if any(type(value) is not dict for value in networks):
         raise InferenceError("inference_network_inventory_invalid")
     names = [value.get("Name") for value in networks]
-    if any(type(name) is not str for name in names) or len(set(names)) != len(
-        names
+    if exact_network is not None:
+        names = [name for name in names if name == exact_network]
+    if (
+        len(names) > 2
+        or any(type(name) is not str for name in names)
+        or len(set(names)) != len(names)
     ):
         raise InferenceError("inference_network_inventory_invalid")
     return ids, set(names)
@@ -276,14 +280,18 @@ def _inventory_container_groups(rows, projects):
     return groups
 
 
-def _inventory_network_groups(rows, projects):
+def _inventory_network_groups(rows, projects, exact_networks):
     names = [row["Name"] for row in rows]
     if any(type(name) is not str or not name for name in names):
         raise InferenceError("inference_network_inventory_invalid")
     if len(set(names)) != len(names):
         raise InferenceError("inference_network_inventory_invalid")
+    present = set(names)
+    other = present - set(exact_networks.values())
     groups = {
-        project: {name for name in names if project + "_" in name}
+        project: present & {exact_networks[project]}
+        if project in exact_networks
+        else {name for name in other if project + "_" in name}
         for project in projects
     }
     if any(len(values) > 2 for values in groups.values()):
@@ -291,7 +299,7 @@ def _inventory_network_groups(rows, projects):
     return groups
 
 
-def project_inventories(docker, projects):
+def project_inventories(docker, projects, *, exact_networks=None):
     """Discover full project membership with two minimal metadata commands.
 
     Inspect callers receive only requested project IDs and network names.
@@ -326,5 +334,5 @@ def project_inventories(docker, projects):
         {"Name"},
         "inference_network_inventory_invalid",
     )
-    names = _inventory_network_groups(networks, projects)
+    names = _inventory_network_groups(networks, projects, exact_networks or {})
     return {project: (ids[project], names[project]) for project in projects}

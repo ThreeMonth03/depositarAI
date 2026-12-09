@@ -43,6 +43,7 @@ def evidence(
     api_id=API_ID,
     image_id=IMAGE,
     shared_sessions=True,
+    session_project=None,
     trace_directory=None,
     native_public_entry=None,
     model_digests=None,
@@ -67,6 +68,8 @@ def evidence(
         trace_directory=trace_directory,
         native_public_entry=native_public_entry,
     )
+    if session_project is not None:
+        config = replace(config, session_project=session_project)
     if model_digests is not None:
         config = replace(
             config,
