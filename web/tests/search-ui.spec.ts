@@ -703,6 +703,52 @@ for (const [device, viewport] of Object.entries(viewports)) {
       await captureHeaderPanel(page, prefix, viewport.width);
     });
 
+    test.describe(`help focus: ${device} ${scheme}`, () => {
+      test.use({
+        viewport,
+        colorScheme: scheme,
+        hasTouch: device === "mobile",
+      });
+
+      test("moves focus on pointer and keyboard navigation", async ({
+        page,
+      }) => {
+        await page.goto("/");
+        const help = page.getByRole("link", { name: "說明", exact: true });
+        const title = page.getByRole("heading", { name: "說明", level: 1 });
+        const back = page.getByRole("link", { name: "返回搜尋" });
+        const activate = (link: Locator) =>
+          device === "mobile" ? link.tap() : link.click();
+
+        // Exercise pointer activation on platforms that do not focus links
+        // before the application moves focus to the new page.
+        await textbox(page).focus();
+        await help.evaluate((link) =>
+          link.addEventListener(
+            "mousedown",
+            (event) => event.preventDefault(),
+            {
+              once: true,
+            },
+          ),
+        );
+        await activate(help);
+        await expect(title).toBeFocused();
+        await expect(title).toHaveCSS("outline-style", "none");
+        await capture(page, `${device}-${scheme}`, "help-pointer");
+        await activate(back);
+        await expect(help).toBeFocused();
+        await expect(help).toHaveCSS("outline-style", "none");
+
+        await help.press("Enter");
+        await expect(title).toBeFocused();
+        await expect(title).toHaveCSS("outline-style", "solid");
+        await back.press("Enter");
+        await expect(help).toBeFocused();
+        await expect(help).toHaveCSS("outline-style", "solid");
+      });
+    });
+
     test(`show more at the bottom of results: ${device} ${scheme}`, async ({
       page,
     }) => {

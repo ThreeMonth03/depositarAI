@@ -120,6 +120,10 @@ button:disabled {
   outline-offset: var(--space-1);
 }
 
+.pointer-navigation-focus:focus {
+  outline: none;
+}
+
 .app-shell {
   display: flex;
   flex-direction: column;

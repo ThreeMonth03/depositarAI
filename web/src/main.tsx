@@ -39,8 +39,14 @@ const examples = [
 ];
 
 function SearchApp() {
-  const { showHelp, helpPath, helpLink, openHelp, returnToSearch } =
-    useHelpNavigation();
+  const {
+    showHelp,
+    helpPath,
+    helpLink,
+    openHelp,
+    returnToSearch,
+    focusDestination,
+  } = useHelpNavigation();
   const [openResults, setOpenResults] = useState<Set<string>>(() => new Set());
   const {
     messages,
@@ -434,6 +440,7 @@ function SearchApp() {
           clock={clock}
           access={accessInfo}
           returnToSearch={returnToSearch}
+          focusDestination={focusDestination}
         />
       )}
     </AssistantRuntimeProvider>
