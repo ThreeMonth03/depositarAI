@@ -14,6 +14,7 @@ from pydantic import Field, ValidationError
 
 from search.catalog.errors import BundleError
 from search.catalog.policy import CATALOG_FIELDS
+from search.catalog.query import MAX_QUERY_CHARS
 from search.planning.clock import normalize_context
 from search.planning.predicates import (
     MAX_DAY,
@@ -535,7 +536,8 @@ def _new_temporal_request(request):
 
 
 async def _scope_response(request, call, response):
-    """Return an admission reply before planning, or None."""
+    """Return an admission reply and whether scope approved this query."""
+    decision = None
     for query, catalogue_lookup in _scope_queries(request):
         verdict = await call("scope", {"query": query}, 20)
         if (
@@ -549,20 +551,20 @@ async def _scope_response(request, call, response):
                 "clarification_required",
                 MESSAGES["missing_topic"],
                 reason="missing_topic",
-            )
+            ), False
         decision = verdict["decision"]
         if decision == "out_of_scope" and catalogue_lookup:
             continue
         if decision != "search":
             reason = "unsafe" if decision == "unsafe" else "off_topic"
-            return response("rejected", MESSAGES[reason], reason=reason)
+            return response("rejected", MESSAGES[reason], reason=reason), False
     if has_spatial_constraint(request.query):
         return response(
             "clarification_required",
             MESSAGES["location_not_supported"],
             reason="location_not_supported",
-        )
-    return None
+        ), False
+    return None, decision == "search" and not literal_refinement(request)
 
 
 def _time_question(text, state, calendar=None):
@@ -649,7 +651,9 @@ def _planning_inputs(
         )
     planning_request = PlanRequest.model_validate(
         {
-            **request.model_dump(exclude={"state": set(CATALOG_FIELDS)}),
+            **request.model_dump(
+                exclude={"state": set(CATALOG_FIELDS), "previous_search": True}
+            ),
             "query": calendar.query,
             "pending": corrected_pending(request.pending, calendar),
             # The scope gate read this question framed as a search; the
@@ -1709,6 +1713,49 @@ def _limit_plan(plan, request, limits):
     return plan
 
 
+async def _override_rejected_search(
+    plan, request, scope_search, found, translate
+):
+    if not (
+        scope_search
+        and isinstance(plan, TurnResponse)
+        and plan.status == "rejected"
+        and plan.reason == "off_topic"
+    ):
+        return None
+    if request.state.topic:
+        return _repeat_rejected_search(request)
+    search = TurnPlan(
+        action="new_search",
+        topic=request.query,
+        time_op="keep",
+        time=None,
+        formats="keep",
+        reason="none",
+    )
+    search, english = await _translated_plan(request, search, found, translate)
+    return search, english, None, (), None
+
+
+def _repeat_rejected_search(request):
+    previous = request.previous_search
+    if previous is None or previous.query != _state_query(request.state):
+        return None
+    repeat = TurnPlan(
+        action="refine",
+        topic=None,
+        topic_zh=previous.query_zh,
+        time_op="keep",
+        time=None,
+        formats="keep",
+        reason="none",
+    )
+    key = "followup_not_answered"
+    if needs_translation(request.query):
+        key += "_en"
+    return repeat, (), None, (), MESSAGES[key]
+
+
 async def _plan(
     request, request_id, call, response, translate, deadline, limits
 ):
@@ -1728,13 +1775,14 @@ async def _plan(
         )
     waived = waived_time(request)
     found = cues.read(_cue_text(request, waived))
+    scope_search = False
     if waived:
         # Skips the scope gate: the closed reply cannot carry an
         # instruction, and the planner sees only the fixed phrase.
         request = request.model_copy(update={"query": ANY_TIME})
         calendar = calendar_text(ANY_TIME)
     else:
-        scoped = await _scope_response(request, call, response)
+        scoped, scope_search = await _scope_response(request, call, response)
         if scoped is not None:
             return scoped
     plan = None if waived else _explicit_refinement(request, calendar)
@@ -1758,6 +1806,10 @@ async def _plan(
             request,
             limits,
         )
+        if override := await _override_rejected_search(
+            plan, request, scope_search, found, translate
+        ):
+            return override
         plan = _checked_model_clear(plan, original, waived, response)
     sources = _format_sources(
         original, inputs[0], answered=confirmed is not None or waived
@@ -1783,7 +1835,14 @@ async def _plan(
     plan, omitted_subjects = _complete_research_plan(plan, subjects)
     notices.extend(omitted_subjects)
     plan, english = await _translated_plan(request, plan, found, translate)
-    return plan, english, calendar, notices + _cue_notices(found, waived)
+    return plan, english, calendar, notices + _cue_notices(found, waived), None
+
+
+def _state_query(state):
+    if state.unapplied_time:
+        suffix = " " + state.unapplied_time.text
+        return state.topic[: MAX_QUERY_CHARS - len(suffix)].rstrip() + suffix
+    return state.topic
 
 
 def _retrieval_text(request, state, plan, english):
@@ -1792,11 +1851,10 @@ def _retrieval_text(request, state, plan, english):
         if request.retrieval_text is not None:
             return request.retrieval_text
         state = request.state
-    query = state.topic
-    if state.unapplied_time:
-        query += " " + state.unapplied_time.text
     return RetrievalText(
-        query=query, query_zh=plan.topic_zh, query_en=list(english)
+        query=_state_query(state),
+        query_zh=plan.topic_zh,
+        query_en=list(english),
     )
 
 
@@ -1958,7 +2016,7 @@ class ConversationEngine:
     ):
         if isinstance(request, ConditionEditRequest):
             await self._validate_catalog_edit(request)
-            return request.plan(), (), None, ()
+            return request.plan(), (), None, (), None
         with observe_stage("planning"):
             return await _plan(
                 request,
@@ -2039,6 +2097,7 @@ class ConversationEngine:
                 notices=(),
                 plan=None,
                 retrieval_text=None,
+                followup_notice=None,
             ):
                 timing["total"] = round((time.monotonic() - start) * 1000, 3)
                 return TurnResponse(
@@ -2052,9 +2111,12 @@ class ConversationEngine:
                     notices=list(notices),
                     plan=plan,
                     retrieval_text=retrieval_text,
-                    condition_choices=limits.choices if status == "ok" else [],
+                    followup_notice=followup_notice,
+                    condition_choices=limits.choices
+                    if status == "ok" and not followup_notice
+                    else [],
                     condition_warning=_condition_warning(limits)
-                    if status == "ok"
+                    if status == "ok" and not followup_notice
                     else None,
                 )
 
@@ -2077,7 +2139,7 @@ class ConversationEngine:
                     )
                     if isinstance(planned, TurnResponse):
                         return planned
-                    plan, english, calendar, cue_notices = planned
+                    plan, english, calendar, cue_notices, followup = planned
                     stage = "state_application"
                     state = _applied_state(plan, request, response, calendar)
                     if isinstance(state, TurnResponse):
@@ -2086,8 +2148,10 @@ class ConversationEngine:
                     notices = _turn_notices(
                         cue_notices, state, calendar, request.query
                     )
-                    retrieval_text = _retrieval_text(
-                        request, state, plan, english
+                    retrieval_text = (
+                        request.previous_search
+                        if followup
+                        else _retrieval_text(request, state, plan, english)
                     )
                     query = RetrievalRequest(
                         **retrieval_text.model_dump(),
@@ -2137,6 +2201,7 @@ class ConversationEngine:
                         notices=notices,
                         plan=plan,
                         retrieval_text=retrieval_text,
+                        followup_notice=followup,
                     )
             except UnreadablePlan as unreadable:
                 LOGGER.warning(

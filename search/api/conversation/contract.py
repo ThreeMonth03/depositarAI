@@ -1177,7 +1177,7 @@ class InvalidCatalogCondition(ValueError):
 
 
 class SearchState(CatalogConditions):
-    topic: str = Field(default="", max_length=256)
+    topic: str = Field(default="", max_length=512)
     time: Interval | None = None
     formats: FormatCondition | None = None
     extensions: ExtensionCondition | None = None
@@ -1203,6 +1203,9 @@ class TurnRequest(StrictModel):
     pending: str | None = Field(default=None, max_length=512)
     context: QueryContext | None = None
     top_k: int = Field(default=5, ge=1, le=20)
+    previous_search: RetrievalText | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
     @field_validator("query", "pending")
     @classmethod
@@ -1220,6 +1223,7 @@ class PlanRequest(TurnRequest):
     untrusted turn.
     """
 
+    previous_search: None = Field(default=None, exclude=True)
     value_question: bool = False
     retry_after: (
         Literal[
@@ -1442,7 +1446,7 @@ Clarification = (
 
 class TurnPlan(StrictModel):
     action: Literal["new_search", "refine", "clarify", "reject"]
-    topic: str | None = Field(max_length=256)
+    topic: str | None = Field(max_length=512)
     # The searched topic in Chinese when it is written in another language,
     # for ranking Chinese metadata. The turn translates it after planning
     # if the planner did not supply it. Defaults to None so that recorded
@@ -1555,6 +1559,7 @@ class TurnPlan(StrictModel):
 class PlannerTurnPlan(TurnPlan):
     """A compiled reply uses only the formats supported by text planning."""
 
+    topic: str | None = Field(max_length=256)
     formats: Literal["keep", "clear"] | FormatEdit
 
 
@@ -1923,6 +1928,9 @@ class TurnResponse(StrictModel):
     timing_ms: dict[str, float] = Field(default_factory=dict)
     revision: str
     notices: list[str] = Field(default_factory=list, max_length=4)
+    followup_notice: str | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     condition_choices: list[ConditionChoice] = Field(
         default_factory=list,
         max_length=MAX_FORMAT_VALUES,
@@ -2358,6 +2366,15 @@ MESSAGES = {
     "preference_unapplied": "偏好未作為篩選條件，可在資料集頁面確認。",
     "value_not_answered": (
         "相關資料集可能含有你要的數據，可開啟資料集頁面查閱原始數值。"
+    ),
+    "followup_not_answered": (
+        "我沒辦法直接回答這個問題。已重新搜尋目前的主題，"
+        "可開啟資料集查看內容與欄位。"
+    ),
+    "followup_not_answered_en": (
+        "I can't answer this question directly. I searched the current "
+        "topic again. You can open the datasets to check their contents "
+        "and fields."
     ),
     "result_contents": (
         "數值需從原始檔案取得。想找哪類數據？例如各測站的水質監測資料。"

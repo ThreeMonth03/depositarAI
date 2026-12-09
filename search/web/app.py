@@ -150,7 +150,12 @@ def _upstream_turn(payload, session, sessions, context):
     fields = dict(state=session.state, context=context, top_k=payload.top_k)
     if isinstance(payload, UserTurn):
         return TurnRequest(
-            query=payload.query, pending=session.pending, **fields
+            query=payload.query,
+            pending=session.pending,
+            previous_search=session.retrieval_text
+            if session.has_previous_results
+            else None,
+            **fields,
         )
     edit = (
         _condition_choice(payload.edit, session, sessions)

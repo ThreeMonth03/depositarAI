@@ -78,6 +78,8 @@ def _output(session, result, reason):
     value = result.model_dump(
         include={"status", "reason", "message", "state", "notices"}
     )
+    if result.followup_notice:
+        value["notices"].insert(0, result.followup_notice)
     return {
         **value,
         "version": session.version,

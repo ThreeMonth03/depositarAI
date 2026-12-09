@@ -416,6 +416,39 @@ class WebHTTPTests(unittest.TestCase):
         self.assertEqual(self.upstream.calls[0]["top_k"], 20)
         self.assertNotIn("messages", self.upstream.calls[-1])
 
+    def test_repeated_search_overview_uses_the_committed_topic(self):
+        from search.tests.web_fixture import Backend
+
+        engine = ConversationEngine(
+            Settings(
+                "a" * 40, "b" * 64, Path("/catalog"), Path("/unused"), True, 20
+            ),
+            Backend(),
+        )
+
+        async def run(payload, *_keys):
+            return await engine.turn(
+                TurnRequest.model_validate(payload), "test"
+            )
+
+        query = "請用目前的主題幫我想一個咖啡店名"
+        forged = self.turn(query=query, previous_search={"query": "颱風路徑"})
+        self.assertEqual(422, forged.status_code)
+        with patch.object(self.upstream, "turn", side_effect=run) as upstream:
+            first = self.turn(query="颱風路徑")
+            self.assertEqual(200, first.status_code, first.text)
+            repeated = self.turn(query=query, version=1)
+            self.assertEqual(200, repeated.status_code, repeated.text)
+        self.assertNotIn("previous_search", upstream.call_args_list[0].args[0])
+        self.assertIn("previous_search", upstream.call_args_list[1].args[0])
+        value = repeated.json()
+        self.assertEqual(2, value["version"])
+        self.assertEqual(
+            MESSAGES["followup_not_answered"],
+            value["result"]["followup_notice"],
+        )
+        self.assertEqual("颱風路徑", self.store.get(self.token).overview.query)
+
     def edit(self, edit, version=1, *, attempt=None, **extra):
         return self.client.post(
             "/api/turn",

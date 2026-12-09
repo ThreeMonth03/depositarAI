@@ -501,6 +501,8 @@ export function TurnNotice({
   result: TurnResult;
   hasEarlierResults: boolean;
 }) {
+  if (result.followup_notice)
+    return <p className="turn-notice">{result.followup_notice}</p>;
   if (result.status === "clarification_required")
     return <p className="turn-notice">新條件尚未套用。</p>;
   if (result.status === "rejected" && hasEarlierResults)

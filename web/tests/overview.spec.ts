@@ -39,6 +39,51 @@ test("summarizes relevant results with citations to their cards", async ({
   await expect(cards.nth(1)).toBeInViewport();
 });
 
+for (const [device, viewport] of Object.entries({
+  desktop: { width: 1280, height: 900 },
+  mobile: { width: 390, height: 844 },
+})) {
+  for (const colorScheme of ["light", "dark"] as const) {
+    test(`shows the resumed search notice on ${device} in ${colorScheme} mode`, async ({
+      page,
+    }) => {
+      await page.setViewportSize(viewport);
+      await page.emulateMedia({ colorScheme });
+      await page.goto("/");
+      await ask(page, "颱風路徑");
+      const cards = page.locator(".results").last().locator(".result-card");
+      await expect(cards).toHaveCount(5);
+      const titles = await cards.locator("h3").allInnerTexts();
+      const english = colorScheme === "dark";
+      await ask(
+        page,
+        english
+          ? "Name a café after the current topic."
+          : "請用目前的主題幫我想一個咖啡店名",
+      );
+      const notice = page.locator(".turn-notice");
+      await expect(notice).toHaveText(
+        english
+          ? "I can't answer this question directly. I searched the current topic again. You can open the datasets to check their contents and fields."
+          : "我沒辦法直接回答這個問題。已重新搜尋目前的主題，可開啟資料集查看內容與欄位。",
+      );
+      await expect(cards.locator("h3")).toHaveText(titles);
+      await expect(overview(page)).toContainText("颱風路徑的觀測紀錄");
+      await expect(page.getByText("可開啟資料集頁面查閱原始數值")).toHaveCount(
+        0,
+      );
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth),
+      ).toBe(viewport.width);
+      await notice.scrollIntoViewIfNeeded();
+      await page.screenshot({
+        path: `test-results/ui-preview/followup-notice-${device}-${colorScheme}.png`,
+        animations: "disabled",
+      });
+    });
+  }
+}
+
 test("browser Back restores the native scroll position after an overview citation", async ({
   page,
 }) => {
