@@ -148,6 +148,8 @@ Anubis 資料庫、模式選擇或目前與上一版所用的入口封存。
 其他建立錯誤回報 `network_create_failed`。使用正常退役流程釋放已不用的 bridge。
 首次啟動 catalog 或 gateway 時，若位址池或配置預檢失敗，可修正後直接重試。
 
+<a id="local-model-volume"></a>
+
 ### 預先同步到本機 Docker volume（網站繼續服務）
 
 當操作帳號可寫的目錄都在 NFS 時，讓同一台主機的 Docker daemon 把模型快取
@@ -592,7 +594,26 @@ python3 scripts/depositarai.py --config "$product_config" prepare-query
 開始前，確認四張指定 GPU、私有 gateway 的 loopback port，以及 gateway、
 catalog 和設定中的 `session_project` 所需的 Docker 資源。
 以[前一節的 Compose project 核對方式](#first-build-from-source)檢查同名容器及網路。
-若有其他部署的同名資源，請由管理者安排隔離環境或協調專用窗口，再依序執行：
+若有其他部署的同名資源，請由管理者安排隔離環境或協調專用窗口。
+
+首次 `start-inference` 還會核對整台主機執行中的容器、掛載與 GPU 程序。
+不同的 Compose project 和已釋放的 GPU 仍須通過這一關。安排共用主機的窗口前，
+請由管理者一起核對這些資源：
+
+- **主機 TLS origin**的私有掛載由同一產品 state 的 origin 封存授權。另一個
+  state 啟動推論時，請依[主機代理的維護流程](#rotate-office-edge-tls)安排暫停與還原。
+  APISIX 等入口元件依[入口維護順序](#stop-native-public-entry)處理 gateway 的網路依賴。
+- **現役 release 與推論**有自己的 runtime 收據。首次啟動無法從設定列出另一套
+  產品的 GPU 容器或 trace 掛載來認領。窗口須先依各自的停機流程解除這些資源。
+- **CPU embedding** 的唯讀模型 volume 也要符合目前配置的 `model_volume`
+  和該角色的子路徑。若其他 catalog 或 release 使用不相容的掛載，安排停止其
+  容器並保留索引與模型資料，或依[模型 volume 準備](#local-model-volume)核對相容素材。
+  其他需要主機 namespace、裝置或特權的容器也須納入同一清冊。
+
+先處理不相容的資源，再在窗口中啟動。若需要保留這些工作負載，安排可獨立維護的
+主機，使用相容的 Docker runtime，並確認 NVIDIA inventory 與設定中的四張 GPU 相符。
+遇到 `inference_gpu_ownership_blocked`
+時，保留私有診斷並核對整份主機快照，以便發現第一個拒絕之後的其他問題。
 
 ```sh
 python3 scripts/depositarai.py --config "$product_config" start-inference
