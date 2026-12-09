@@ -364,6 +364,10 @@ const UNKNOWN_CONDITIONS_CAPTION = "本輪條件套用狀態未確認";
 
 const PLACE_EXCLUSION_NOTICE =
   /未套用的條件：(排除[^。]+)。(目前不支援排除地點，結果可能包含這些地點。)/g;
+const SEARCH_CLARIFICATION_NOTICES = new Set([
+  "要找哪一筆資料？請提供名稱、來源，或其他能辨識的線索。",
+  "想找哪一類資料集？例如河川水質或氣候觀測。",
+]);
 
 function ResultNotices({
   result,
@@ -386,9 +390,13 @@ function ResultNotices({
     )
     .filter(Boolean);
   const label = [...places].join("、");
+  const question = notices.find((notice) =>
+    SEARCH_CLARIFICATION_NOTICES.has(notice),
+  );
 
   return (
     <>
+      {question && <p className="turn-notice">{question}</p>}
       {label && !dismissed && (
         <div className="conditions place-exclusion-notice">
           <span className="condition-chip condition-control">
@@ -413,7 +421,10 @@ function ResultNotices({
           </span>
         </div>
       )}
-      <AboutResult result={{ ...result, notices }} unconfirmed={unconfirmed} />
+      <AboutResult
+        result={{ ...result, notices: notices.filter((n) => n !== question) }}
+        unconfirmed={unconfirmed}
+      />
     </>
   );
 }
