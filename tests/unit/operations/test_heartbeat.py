@@ -21,6 +21,7 @@ from time import monotonic, sleep
 from types import SimpleNamespace
 import unittest
 from unittest.mock import call, patch
+from zipfile import ZipFile
 
 from search.operations import cli, config
 from search.operations.heartbeat import operator, runner, settings, units
@@ -361,7 +362,7 @@ class HeartbeatDeliveryTests(HeartbeatFixtures):
                 "-subj",
                 "/CN=127.0.0.1",
                 "-addext",
-                "subjectAltName=IP:127.0.0.1",
+                f"subjectAltName=IP:127.0.0.1,DNS:{PING_HOST}",
                 "-days",
                 "1",
                 "-keyout",
@@ -455,6 +456,74 @@ class HeartbeatDeliveryTests(HeartbeatFixtures):
             ["fault", "recovered", "fault"],
         )
 
+    def test_vm_bundle_restarts_with_only_loopback_services(self):
+        bundle = self.root / "heartbeat.pyz"
+        # Preserve the installed entry point and pin fixture DNS to loopback.
+        dns = b"""import socket
+resolve = socket.getaddrinfo
+socket.getaddrinfo = lambda _, *args, **kw: resolve("127.0.0.1", *args, **kw)
+"""
+        with (
+            ZipFile(io.BytesIO(operator._bundle())) as source,
+            ZipFile(bundle, "w") as local,
+        ):
+            self.assertFalse(
+                any(name.endswith("/alert.py") for name in source.namelist())
+            )
+            for name in source.namelist():
+                local.writestr(
+                    name,
+                    (dns if name == "__main__.py" else b"")
+                    + source.read(name),
+                )
+        origin = f"https://{PING_HOST}:{self.sink.server_port}"
+        marker = {"managed_by": units.VM_OWNER}
+        self.write(
+            self.urls_path, dict(marker, office_vm=f"{origin}/{OFFICE_ID}")
+        )
+        self.write(
+            self.root / "probe.json",
+            dict(
+                marker,
+                origin=origin,
+                allowed_hosts=[PING_HOST],
+                ca=None,
+                schedule={},
+            ),
+        )
+        command = [sys.executable, "-ISB", bundle]
+        for health, delivery, transitions in (
+            (503, "delivered", ["fault"]),
+            (503, "delivered", []),
+            (200, "delivered", ["recovered"]),
+            (200, "http_error", []),
+        ):
+            self.sink.health_status = health
+            self.sink.ping_status.append(
+                302 if delivery == "http_error" else 200
+            )
+            run = subprocess.run(
+                command, cwd=self.root, capture_output=True, timeout=8
+            )
+            self.assert_sanitized(run.stdout, run.stderr)
+            last = strict_json(run.stdout)
+            self.assertEqual(last.pop("transitions"), transitions)
+            self.assertEqual(last["last_attempt"]["delivery"], delivery)
+            endpoint, body = self.sink.pings[-1]
+            self.assertEqual(endpoint.endswith("/fail"), health != 200)
+            self.assertEqual(
+                body,
+                {"status": "success", "code": "ok"}
+                if health == 200
+                else {"status": "fail", "code": "health_failed"},
+            )
+        receipt = subprocess.check_output(
+            [*command, "status"], cwd=self.root, timeout=8
+        )
+        self.assert_sanitized(receipt)
+        self.assertEqual(strict_json(receipt), {"state": "available", **last})
+        self.assertEqual(last["last_sent"]["code"], "ok")
+
     def test_timeout_still_delivers_fail_within_total_budget(self):
         self.website.stall = 2
         start = monotonic()
@@ -464,6 +533,7 @@ class HeartbeatDeliveryTests(HeartbeatFixtures):
         self.assertEqual(self.sink.pings[0][0].endswith("/fail"), True)
 
     def test_retry_limit_last_sent_and_never_follow_redirect(self):
+        self.receipts = self.root / "state" / "heartbeat"
         sent = self.heartbeat()
         self.sink.ping_status.extend((503, 503, 200))
         failed = self.heartbeat()
@@ -476,7 +546,16 @@ class HeartbeatDeliveryTests(HeartbeatFixtures):
         rejected = self.heartbeat()
         self.assertEqual(rejected["last_attempt"]["delivery"], "http_error")
         self.assertEqual(len(self.sink.pings), 4)
-        self.assert_sanitized(runner.delivery_status(self.receipts))
+        with patch.object(
+            operator, "_office_origin", return_value=OFFICE_ORIGIN
+        ):
+            code, report = self.call_cli(
+                "doctor", "--heartbeat-only", heartbeat=self.config.to_dict()
+            )
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            report["heartbeat"]["host"], runner.delivery_status(self.receipts)
+        )
 
     def test_2xx_requires_provider_acknowledgment_before_updating_last_sent(
         self,
@@ -767,15 +846,6 @@ class HeartbeatInstallationTests(HeartbeatFixtures):
                     strict_json(result.stdout), {"state": "no_receipt"}
                 )
                 self.assert_sanitized(result.stdout, result.stderr)
-                with patch.object(
-                    sys, "argv", [str(path / "heartbeat.pyz"), "run"]
-                ):
-                    with patch.object(runner, "run_once") as run:
-                        runner._vm_run(path)
-                self.assertEqual(
-                    run.call_args.args[2:6],
-                    (URLS["office_vm"], OFFICE_ORIGIN, True, 20),
-                )
                 self.install_office(data)
                 units._office_apply("disable")
                 self.assertTrue((path / "urls.json").exists())

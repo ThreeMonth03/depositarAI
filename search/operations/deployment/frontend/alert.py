@@ -1,48 +1,39 @@
-"""Evaluate cron snapshots and publish sanitized frontend alert transitions."""
+"""Replay archived cron checker receipts and report incident transitions."""
 
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from contextlib import suppress
 from dataclasses import asdict, dataclass, fields
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 import fcntl
 from hashlib import sha256
-import logging
 import os
 from pathlib import Path
 import re
-import stat
-from time import monotonic, sleep
-from typing import Optional
 from uuid import uuid4
 
+from search.operations.heartbeat import incident
+from search.operations.heartbeat.incident import (
+    matches as _matches,
+    timestamp as _timestamp,
+)
 from search.operations.shared import private_io
 from search.serialization import strict_json
-from search.transport.version import CONVERSATION_CONTRACT_VERSION
 
 
-_LOG = logging.getLogger(__name__)
-_STATE_FILES = ("alert-state.json", "alert-state-backup.json")
-_RUN_FILE = "last-run.json"
-_OUTPUT_FILE = "last-check.json"
-_SEQUENCE_FILE = ".run-sequence"
 _JSON_RECORD_LIMIT = 4096
-_STATE_LIMIT = 64 * 1024
 _OUTPUT_LIMIT = 128 * 1024
 _SCHEMA_VERSION = 1
 _RECEIPT_VERSION = 1
-# Retained checker receipts use this success-report schema.
+# Versions used by the archived checker and the previous observer.
 _CHECK_SCHEMA_VERSION = 3
+_CHECK_CONVERSATION_VERSIONS = (12, 15)
 _MAX_HOMEPAGE_ASSETS = 8
 _UNKNOWN = "unknown"
 _REVISION = re.compile(r"[0-9a-f]{40}")
 _EVENT_ID = re.compile(r"[0-9a-f]{32}")
 _DIGEST = re.compile(r"[0-9a-f]{64}")
 _RUN_ID = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
-_UTC = re.compile(r"[0-9]{4}(-[0-9]{2}){2}T[0-9]{2}(:[0-9]{2}){2}Z")
-_RETRY_DELAYS = (0.05, 0.05)
-_RETRYABLE = frozenset({"digest_mismatch", "heartbeat_missing"})
 _REVISION_FIELDS = ("frontend_revision", "api_revision")
 _FAULTS = frozenset(
     {
@@ -57,7 +48,6 @@ _FAULTS = frozenset(
 _RUN_RESULTS = frozenset({"ok", "checker_failed", "checker_output_invalid"})
 _SUCCESS_INTEGERS = {
     "schema_version": _CHECK_SCHEMA_VERSION,
-    "conversation_contract_version": CONVERSATION_CONTRACT_VERSION,
     "authenticated_version_status": 200,
     "unauthenticated_version_status": 401,
 }
@@ -66,7 +56,6 @@ _SUCCESS_FLAGS = (
     "backend_identity_verified",
     "upstream_tls_verified",
 )
-_Snapshot = tuple[Optional[bytes], Optional[bytes]]
 
 
 class AlertMonitorError(ValueError):
@@ -101,13 +90,6 @@ class _State:
     pending_event: dict | None = None
 
 
-@dataclass(frozen=True)
-class _Completion:
-    key: str
-    sequence: int | None
-    epoch: str | None
-
-
 _STATE_FIELDS = {field.name for field in fields(_State)}
 _EVENT_FIELDS = {field.name for field in fields(Observation)} | {
     "kind",
@@ -125,19 +107,6 @@ class MockSink:
 
     def __call__(self, event: dict) -> None:
         self.events.setdefault(event["event_id"], event)
-
-
-def _matches(pattern, value):
-    return isinstance(value, str) and pattern.fullmatch(value) is not None
-
-
-def _timestamp(value):
-    if _matches(_UTC, value):
-        try:
-            return datetime.fromisoformat(value[:-1] + "+00:00")
-        except ValueError:
-            pass
-    return None
 
 
 def _exit_code(value):
@@ -196,9 +165,12 @@ def _valid_success(value):
     if value is None or value.get("status") != "frontend_checked":
         return False
     assets = value.get("assets_verified")
+    contract = value.get("conversation_contract_version")
     return (
         type(assets) is int
         and 1 <= assets <= _MAX_HOMEPAGE_ASSETS
+        and type(contract) is int
+        and contract in _CHECK_CONVERSATION_VERSIONS
         and all(value.get(key) is True for key in _SUCCESS_FLAGS)
         and all(
             type(value.get(key)) is int and value[key] == expected
@@ -224,9 +196,9 @@ def _inspect_output(output, checked_at, exit_code, verified_revisions):
 
 
 def _receipt_record(receipt):
-    run, status = _record(receipt, _JSON_RECORD_LIMIT, _RECEIPT_VERSION)
+    run, _ = _record(receipt, _JSON_RECORD_LIMIT, _RECEIPT_VERSION)
     if run is None:
-        return None, status
+        return None
     if (
         _timestamp(run.get("checked_at")) is None
         or not _exit_code(run.get("exit_code"))
@@ -234,8 +206,8 @@ def _receipt_record(receipt):
         or ("run_id" in run and not _matches(_RUN_ID, run["run_id"]))
         or not _valid_receipt_ordering(run)
     ):
-        return None, "invalid"
-    return run, "ok"
+        return None
+    return run
 
 
 def _valid_receipt_ordering(run):
@@ -250,104 +222,11 @@ def _valid_receipt_ordering(run):
     )
 
 
-def _open_cron_file(path, flags):
-    return os.open(path, flags | os.O_NOFOLLOW | os.O_NONBLOCK)
-
-
-def _read_cron_file(path, limit):
-    try:
-        with open(path, "rb", opener=_open_cron_file) as stream:
-            if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
-                raise ValueError("cron_record_unsafe")
-            return stream.read(limit + 1)
-    except FileNotFoundError:
-        return None
-
-
-def _sequence_record(raw):
-    if raw and len(raw) <= 20 and raw.endswith(b"\n") and raw[:-1].isdigit():
-        sequence = int(raw)
-        if _valid_sequence(sequence):
-            return (None, sequence), "ok"
-    value, status = _record(raw, _JSON_RECORD_LIMIT, _RECEIPT_VERSION)
-    if value is None:
-        return None, status
-    if "schema_version" in value and _valid_receipt_ordering(value):
-        return (value["run_epoch"], value["run_sequence"]), "ok"
-    return None, "invalid"
-
-
-def _next_sequence(counter, receipt):
-    if counter is None:
-        if receipt is None or "run_sequence" not in receipt:
-            return str(uuid4()), 1
-        return receipt.get("run_epoch"), receipt["run_sequence"] + 1
-    epoch, sequence = counter
-    if receipt is not None and receipt.get("run_epoch") == epoch:
-        sequence = max(sequence, receipt.get("run_sequence", 0))
-    return epoch, sequence + 1
-
-
-def _previous_output_status(path):
-    try:
-        raw = _read_cron_file(path, _OUTPUT_LIMIT)
-    except (OSError, ValueError):
-        # Prior output is diagnostic only. The canonical rename does not
-        # follow symlinks and rejects a directory at the destination.
-        return "invalid"
-    value, status = _record(raw, _OUTPUT_LIMIT, _CHECK_SCHEMA_VERSION)
-    if value is not None and "conversation_contract_version" in value:
-        if not _version_matches(
-            value["conversation_contract_version"],
-            CONVERSATION_CONTRACT_VERSION,
-        ):
-            return "version"
-    return status
-
-
-def reserve_cron_sequence(root, temporary):
-    """Reserve a sequence under the caller's cron publication lock."""
-    old_receipt = _read_cron_file(root / _RUN_FILE, _JSON_RECORD_LIMIT)
-    receipt, receipt_status = _receipt_record(old_receipt)
-    old_counter = _read_cron_file(root / _SEQUENCE_FILE, _JSON_RECORD_LIMIT)
-    counter, counter_status = _sequence_record(old_counter)
-    output_status = _previous_output_status(root / _OUTPUT_FILE)
-    epoch, sequence = _next_sequence(counter, receipt)
-    if not _valid_sequence(sequence):
-        epoch, sequence = str(uuid4()), 1
-        counter_status = "exhausted"
-    temporary.write_bytes(
-        private_io.canonical(
-            {
-                "schema_version": _RECEIPT_VERSION,
-                "run_epoch": epoch,
-                "run_sequence": sequence,
-            }
-        )
-    )
-    temporary.replace(root / _SEQUENCE_FILE)
-    return sequence, epoch, receipt_status, counter_status, output_status
-
-
-def _completion(run):
-    sequence = run.get("run_sequence")
-    if sequence is not None:
-        identity = str(sequence)
-    else:
-        legacy_key = f"{run['exit_code']}:{run['output_sha256']}"
-        identity = run.get("run_id", legacy_key)
-    return _Completion(
-        sha256(identity.encode("ascii")).hexdigest(),
-        sequence,
-        run.get("run_epoch"),
-    )
-
-
 def _inspect(snapshot, now, ttl_seconds, lock_skipped, verified_revisions):
     receipt, output = snapshot
     if receipt is None or output is None:
         return Observation("heartbeat_missing"), None
-    run, _ = _receipt_record(receipt)
+    run = _receipt_record(receipt)
     if run is None or not isinstance(output, bytes):
         return Observation("heartbeat_invalid"), None
     stamp = _timestamp(run["checked_at"])
@@ -358,30 +237,14 @@ def _inspect(snapshot, now, ttl_seconds, lock_skipped, verified_revisions):
     digest = run["output_sha256"]
     if sha256(output).hexdigest() != digest:
         return Observation("digest_mismatch"), None
-    completion = _completion(run)
     if (now - stamp).total_seconds() >= ttl_seconds:
-        return Observation("stale", checked_at, exit_code), completion
+        return Observation("stale", checked_at, exit_code), run
     if lock_skipped:
-        return Observation("lock_skipped", checked_at, exit_code), completion
+        return Observation("lock_skipped", checked_at, exit_code), run
     return (
         _inspect_output(output, checked_at, exit_code, verified_revisions),
-        completion,
+        run,
     )
-
-
-def _sample(snapshot, retry_snapshot, inspect, now):
-    start = monotonic()
-    sampled_at = now
-    observation, completion = inspect(snapshot, sampled_at)
-    if retry_snapshot is not None:
-        for delay in _RETRY_DELAYS:
-            if observation.status not in _RETRYABLE:
-                break
-            sleep(delay)
-            snapshot = retry_snapshot()
-            sampled_at = now + timedelta(seconds=monotonic() - start)
-            observation, completion = inspect(snapshot, sampled_at)
-    return observation, completion, _utc_stamp(sampled_at)
 
 
 def _valid_event_header(event, incident_open):
@@ -468,18 +331,8 @@ def _valid_state(value):
     )
 
 
-def _state_record(fd, name):
-    try:
-        raw = private_io.read_file(
-            fd, name, mode=0o600, max_bytes=_STATE_LIMIT
-        )
-    except FileNotFoundError:
-        return None, "missing"
-    except ValueError as error:
-        if str(error) != "private_io_file_size_invalid":
-            raise
-        return None, "invalid"
-    value, status = _record(raw, _STATE_LIMIT, _SCHEMA_VERSION)
+def _decode_state(raw):
+    value, status = _record(raw, incident.STATE_LIMIT, _SCHEMA_VERSION)
     if value is None:
         return None, status
     value.setdefault("runs", None)
@@ -489,65 +342,6 @@ def _state_record(fd, name):
     if not _valid_state(value):
         return None, "invalid"
     return _State(**value), "ok"
-
-
-def _read_state(fd):
-    copies = []
-    damaged = False
-    for name in _STATE_FILES:
-        state, status = _state_record(fd, name)
-        copies.append(state)
-        damaged |= status in ("invalid", "version")
-        if status != "ok":
-            _LOG.warning(
-                "frontend_monitor_reset file=%s reason=%s", name, status
-            )
-    return copies[0] or copies[1] or _State(ordering_lost=damaged)
-
-
-def _write_state_file(fd, name, encoded):
-    try:
-        private_io.write_file(
-            fd,
-            name,
-            encoded,
-            replace=True,
-            max_bytes=_STATE_LIMIT,
-        )
-    except ValueError as error:
-        if str(error) != "private_io_file_size_invalid":
-            raise
-        _repair_state_file(fd, name, encoded)
-
-
-def _repair_state_file(fd, name, encoded):
-    # The strict writer already verified the record bytes and target safety.
-    # Replace the invalid-sized file atomically while holding the alert lock.
-    temporary = ".alert-repair-" + uuid4().hex
-    descriptor = os.open(
-        temporary,
-        os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
-        0o600,
-        dir_fd=fd,
-    )
-    try:
-        with os.fdopen(descriptor, "wb") as stream:
-            stream.write(encoded)
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(temporary, name, src_dir_fd=fd, dst_dir_fd=fd)
-        os.fsync(fd)
-    finally:
-        with suppress(FileNotFoundError):
-            os.unlink(temporary, dir_fd=fd)
-
-
-def _write_state(fd, state):
-    encoded = private_io.canonical(asdict(state))
-    # The primary is the commit point. Delivery starts once both copies are
-    # durable, so either surviving copy can replay the same pending event ID.
-    for name in reversed(_STATE_FILES):
-        _write_state_file(fd, name, encoded)
 
 
 def _deliver_pending(fd, state, sink, verified_revisions):
@@ -560,8 +354,8 @@ def _deliver_pending(fd, state, sink, verified_revisions):
     except Exception:
         raise AlertMonitorError("alert_sink_failed") from None
     state.pending_event = None
-    _write_state(fd, state)
-    _LOG.info("%s", private_io.canonical(event).decode("ascii").rstrip())
+    incident.write_state(fd, asdict(state))
+    incident.log_event(event)
 
 
 def _awaiting_update(observation):
@@ -580,23 +374,27 @@ def _track_legacy_run(state, observation, key):
     elif observation.status == "ok" and state.incident_open:
         # A legacy receipt cannot establish recovery within the same second.
         return _awaiting_update(observation)
-    if checked_at < state.last_checked_at:
-        if observation.status in _RUN_RESULTS:
-            return _awaiting_update(observation)
-        return observation
-    return _judge_run(state, observation, key)
+    if checked_at >= state.last_checked_at:
+        return _judge_run(state, observation, key)
+    if observation.status in _RUN_RESULTS:
+        return _awaiting_update(observation)
+    return observation
 
 
-def _track_run(state, observation, completion):
-    if completion is None:
+def _track_run(state, observation, run):
+    if run is None:
         return observation
     if state.ordering_lost:
         return _track_unordered(observation)
-    key, sequence = completion.key, completion.sequence
+    sequence = run.get("run_sequence")
     if sequence is None:
-        return _track_legacy_run(state, observation, key)
+        identity = run.get(
+            "run_id", f"{run['exit_code']}:{run['output_sha256']}"
+        )
+        return _track_legacy_run(state, observation, _run_key(identity))
+    epoch = run.get("run_epoch")
     previous = state.last_run_sequence
-    if previous is not None and completion.epoch != state.run_epoch:
+    if previous is not None and epoch != state.run_epoch:
         # Neither sequence source survived. Across epochs even a higher
         # sequence or a later wall clock cannot prove causal ordering.
         state.ordering_lost = True
@@ -605,10 +403,14 @@ def _track_run(state, observation, completion):
         return _awaiting_update(observation)
     if previous != sequence:
         state.last_run_sequence = sequence
-        state.run_epoch = completion.epoch
+        state.run_epoch = epoch
         state.last_checked_at = observation.checked_at
         state.runs = {}
-    return _judge_run(state, observation, key)
+    return _judge_run(state, observation, _run_key(str(sequence)))
+
+
+def _run_key(identity):
+    return sha256(identity.encode("ascii")).hexdigest()
 
 
 def _track_unordered(observation):
@@ -643,7 +445,7 @@ def _advance(state, observation, observed_at):
         kind = "recovered"
         state.incident_open = False
     else:
-        return observation
+        return
     state.pending_event = {
         "schema_version": _SCHEMA_VERSION,
         "event_id": uuid4().hex,
@@ -651,21 +453,6 @@ def _advance(state, observation, observed_at):
         "observed_at": observed_at,
         **asdict(observation),
     }
-    return observation
-
-
-def _apply(fd, sample, observed_at, sink, verified_revisions):
-    state = _read_state(fd)
-    _deliver_pending(fd, state, sink, verified_revisions)
-    if state.last_observed_at and observed_at < state.last_observed_at:
-        raise AlertMonitorError("alert_observation_out_of_order")
-    observation, completion, observed_at = sample()
-    state.last_observed_at = observed_at
-    observation = _track_run(state, observation, completion)
-    result = _advance(state, observation, observed_at)
-    _write_state(fd, state)
-    _deliver_pending(fd, state, sink, verified_revisions)
-    return result
 
 
 def _observed_at(now, ttl_seconds, lock_skipped):
@@ -688,7 +475,7 @@ def _utc_stamp(now):
     )
 
 
-def observe_cron(
+def replay_cron_receipt(
     state_root: str | Path,
     receipt: bytes | None,
     output: bytes | None,
@@ -698,53 +485,37 @@ def observe_cron(
     sink: Callable[[dict], None],
     lock_skipped: bool = False,
     verified_revisions: Mapping[str, str] | None = None,
-    retry_snapshot: Callable[[], _Snapshot] | None = None,
 ) -> Observation:
-    """Evaluate one captured pair with a private state directory and a sink.
+    """Interpret one captured pair offline using a separate private state root.
 
-    The sink acknowledges a stable event ID on successful return. It must
-    handle replay after an interruption between delivery and acknowledgement.
+    The sink acknowledges a stable event ID and must handle replay.
     Set lock_skipped only with independent evidence of that specific attempt.
     Supply verified_revisions from independently checked deployment identities.
-    For live cron files, retry_snapshot must capture both files with bounded
-    reads. Missing or unpaired files are resampled before opening an incident.
     """
     observed_at = _observed_at(now, ttl_seconds, lock_skipped)
-    now = now.astimezone(timezone.utc)
     verified_revisions = verified_revisions or {}
-
-    def inspect(snapshot, sampled_at):
-        return _inspect(
-            snapshot, sampled_at, ttl_seconds, lock_skipped, verified_revisions
-        )
-
-    def sample():
-        return _sample((receipt, output), retry_snapshot, inspect, now)
-
-    return _observe(state_root, sample, observed_at, sink, verified_revisions)
-
-
-def observe_live(state_root, *, now, healthy, frontend_checked, sink):
-    """Apply incident transitions to one new, locally executed health probe."""
-    observed_at = _observed_at(now, 1, False)
-    observation = Observation(
-        "ok" if healthy else "checker_failed",
-        checked_at=observed_at,
-        frontend="ok" if healthy and frontend_checked else _UNKNOWN,
-    )
-
-    def sample():
-        return observation, None, observed_at
-
-    return _observe(state_root, sample, observed_at, sink, {})
-
-
-def _observe(state_root, sample, observed_at, sink, verified_revisions):
     try:
         fd = private_io.open_directory(state_root)
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            return _apply(fd, sample, observed_at, sink, verified_revisions)
+            state, damaged = incident.read_state(fd, _decode_state)
+            state = state or _State(ordering_lost=damaged)
+            _deliver_pending(fd, state, sink, verified_revisions)
+            if state.last_observed_at and observed_at < state.last_observed_at:
+                raise AlertMonitorError("alert_observation_out_of_order")
+            observation, run = _inspect(
+                (receipt, output),
+                now.astimezone(timezone.utc),
+                ttl_seconds,
+                lock_skipped,
+                verified_revisions,
+            )
+            state.last_observed_at = observed_at
+            observation = _track_run(state, observation, run)
+            _advance(state, observation, observed_at)
+            incident.write_state(fd, asdict(state))
+            _deliver_pending(fd, state, sink, verified_revisions)
+            return observation
         finally:
             os.close(fd)
     except AlertMonitorError:

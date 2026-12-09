@@ -41,16 +41,14 @@ _VM_SOURCE_FILES = (
     "search/operations/__init__.py",
     "search/operations/deployment/__init__.py",
     "search/operations/deployment/frontend/__init__.py",
-    "search/operations/deployment/frontend/alert.py",
     "search/operations/deployment/frontend/health.py",
     "search/operations/heartbeat/__init__.py",
+    "search/operations/heartbeat/incident.py",
     "search/operations/heartbeat/runner.py",
     "search/operations/heartbeat/settings.py",
     "search/operations/heartbeat/units.py",
     "search/operations/shared/__init__.py",
     "search/operations/shared/private_io.py",
-    "search/transport/__init__.py",
-    "search/transport/version.py",
 )
 
 
