@@ -146,6 +146,35 @@ _TITLE_OR_QUOTE = re.compile(
     rf'({BOOK_TITLE.pattern}|「[^」]*」|『[^』]*』|“[^”]*”|"[^"]*"'
     r"|‘.*?’(?![a-zA-Z0-9])|(?<![a-zA-Z0-9])'.*?'(?![a-zA-Z0-9]))"
 )
+_DISTANCE_NUMBER = r"[0-9]+(?:\.[0-9]+)?|[零〇一二兩两三四五六七八九十百千]+"
+_DISTANCE_AMOUNT = rf"(?:{_DISTANCE_NUMBER})\s*(?:公里|公尺)"
+_COORDINATE = r"[+-]?[0-9]{1,3}(?:\.[0-9]+)?"
+_DECIMAL_COORDINATE = r"[+-]?[0-9]{1,3}\.[0-9]+"
+_COORDINATE_PAIR = rf"{_COORDINATE}\s*[,、]\s*{_COORDINATE}"
+_SPATIAL_WORDING = re.compile(
+    rf"{_TITLE_OR_QUOTE.pattern}|(?P<spatial>"
+    rf"(?:(?:附近|[鄰邻]近|半[徑径]|方[圓圆])"
+    rf"(?:\s*{_DISTANCE_AMOUNT}(?:\s*以?[內内])?)?"
+    rf"|{_DISTANCE_AMOUNT}\s*以?[內内])\s*的?"
+    r"|\bnearby\b"
+    rf"|\bnear\s+(?={_ENGLISH_PLACE.pattern})"
+    r"|\b(?:within\s+|(?:a\s+)?radius\s+of\s+)[0-9]+(?:\.[0-9]+)?"
+    r"\s*(?:km|kilomet(?:er|re)s?|meters?)\b(?:\s+(?:of|from)\b)?"
+    rf"|(?:以\s*)?(?:座[標标]|[經经]緯度|coordinates?)\s*[:=]?\s*"
+    rf"(?:\({_COORDINATE_PAIR}\)|{_COORDINATE_PAIR})(?:\s*[為为]中心)?"
+    rf"|\({_COORDINATE_PAIR}\)|\[{_COORDINATE_PAIR}\]"
+    rf"|\b(?:lat(?:itude)?|lon(?:gitude)?|lng)\b\s*[:=]?\s*{_COORDINATE}"
+    rf"(?![0-9.])|(?:[南北][緯纬]|[東东西][經经])\s*{_COORDINATE}\s*度?"
+    rf"|(?<![0-9.]){_DECIMAL_COORDINATE}\s*[,、]\s*{_DECIMAL_COORDINATE}"
+    r"(?![0-9.]))",
+    re.IGNORECASE,
+)
+_DISTANCE_FILLER = re.compile(
+    r"(?:(?:請|请)?(?:幫我|帮我)?(?:找|尋找|寻找|搜尋|搜索|查詢|查询|改成|只要)?"
+    r"\s*(?:我(?:的位置)?|這裡|这里)?\s*的?\s*(?:[資资]料集?|[數数][據据])?"
+    r"|(?:(?:please|find|search for|show me|me|here|data(?:sets?)?)\b\s*)*)",
+    re.IGNORECASE,
+)
 # Skip cues inside literal text while letting a cue outside name a quoted
 # place, as in 不含「台北」.
 _PLACE_EXCLUSIONS = tuple(
@@ -311,6 +340,29 @@ class Cues:
 
 def _normalized(text):
     return unicodedata.normalize("NFKC", text)
+
+
+def without_distance(text):
+    """Strip distance and coordinate cues outside literal quotes."""
+    stripped = _SPATIAL_WORDING.sub(
+        lambda match: " " if match["spatial"] else match[0], text
+    )
+    if stripped == text:
+        return text
+    remaining = " ".join(stripped.split()).strip(" ,、;。.!?:")
+    return "" if _DISTANCE_FILLER.fullmatch(remaining) else remaining
+
+
+def place_replacement(text):
+    """Recognize a bare request to change the place in a committed search."""
+    return bool(
+        re.fullmatch(rf"改(?:成|[為为])\s*(?:{_PLACE})", text)
+        or re.fullmatch(
+            rf"(?:change|switch)\s+(?:it\s+)?to\s+{_ENGLISH_PLACE.pattern}",
+            text,
+            re.IGNORECASE,
+        )
+    )
 
 
 def school_grade(query):

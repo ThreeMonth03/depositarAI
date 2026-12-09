@@ -126,6 +126,7 @@ VALUE_FRAME = "找可能含有所需數據的公開資料集，不直接回答�
 LOOKUP_FRAME = "查找公開資料目錄中的資料："
 # The planner reads a reply waiving a pending time question as this phrase.
 ANY_TIME = "不限時間"
+DISTANCE_CONDITION = "附近或距離篩選"
 UNAVAILABLE = "搜尋暫時無法完成。請稍後重試，本輪條件未變更。"
 # Unreadable worker output allows a retry before plain search.
 UNREADABLE_PLANS = ("planner_incomplete", "planner_invalid_output")
@@ -177,19 +178,6 @@ def has_bare_recent(query):
         re.search(
             r"最近|近期|\brecent(?:ly)?\b",
             _NARRATIVE_RECENT.sub("", text),
-            re.IGNORECASE,
-        )
-    )
-
-
-def has_spatial_constraint(query):
-    """Conservatively explain unsupported spatial wording; never geocode it."""
-    return bool(
-        re.search(
-            r"附近|鄰近|邻近|半徑|半径|方圓|方圆|"
-            r"[0-9一二兩三四五六七八九十百]+\s*(?:公里|公尺)\s*(?:以?內|以?内)|"
-            r"\bnearby\b|\bwithin\s+[0-9]+\s*(?:km|kilomet(?:er|re)s?|meters?)\b",
-            query,
             re.IGNORECASE,
         )
     )
@@ -376,13 +364,12 @@ def waived_time(request):
     more than a waiver, still goes through the gate. So does a waiver of
     a range order question, which is asked before the gate.
     """
-    pending = request.pending
+    pending = cues.without_distance(request.pending or "")
     if not (pending and cues.waives_time(request.query)):
         return False
     reason = calendar_text(pending).reason
     return bool(
         reason != "reversed_time"
-        and not has_spatial_constraint(pending)
         and not cross_field_alternatives(pending)
         and (has_bare_recent(pending) or relative_literals(pending) or reason)
     )
@@ -543,10 +530,10 @@ def _new_temporal_request(request):
     )
 
 
-async def _scope_response(request, call, response):
+async def _scope_response(raw, request, call, response):
     """Return an admission reply and whether scope approved this query."""
     decision = None
-    for query, catalogue_lookup in _scope_queries(request):
+    for query, catalogue_lookup in _scope_queries(raw):
         verdict = await call("scope", {"query": query}, 20)
         if (
             type(verdict) is not dict
@@ -554,7 +541,11 @@ async def _scope_response(request, call, response):
             or verdict["decision"] not in {"search", "unsafe", "out_of_scope"}
         ):
             raise ValueError("invalid scope verdict")
-        if verdict["decision"] != "unsafe" and _new_temporal_request(request):
+        if (
+            verdict["decision"] != "unsafe"
+            and request.query
+            and _new_temporal_request(request)
+        ):
             return response(
                 "clarification_required",
                 MESSAGES["missing_topic"],
@@ -566,13 +557,13 @@ async def _scope_response(request, call, response):
         if decision != "search":
             reason = "unsafe" if decision == "unsafe" else "off_topic"
             return response("rejected", MESSAGES[reason], reason=reason), False
-    if has_spatial_constraint(request.query):
+    if not request.query:
         return response(
             "clarification_required",
             MESSAGES["location_not_supported"],
             reason="location_not_supported",
         ), False
-    return None, decision == "search" and not literal_refinement(request)
+    return None, decision == "search" and not literal_refinement(raw)
 
 
 def _time_question(text, state, calendar=None):
@@ -1447,13 +1438,12 @@ def _literal_dates_covered(dates, low, high, modified, request, text):
 
 def _date_commit_question(request, state, calendar):
     """Check literal coverage against the actual candidate retrieval bounds."""
-    if state.time is None and (
-        cues.before_final_time_clear(request.query) is not None
-    ):
+    query = cues.without_distance(request.query)
+    if state.time is None and cues.before_final_time_clear(query) is not None:
         return None
     if calendar.lunar_date and state.unapplied_time:
         return None
-    text = without_titles(english_month_text(request.query)[0])
+    text = without_titles(english_month_text(query)[0])
     dates = tuple(stated_date_literals(text))
     modified = modified_date_scope(text, [match for match, _ in dates])
     time = state.time
@@ -1461,7 +1451,7 @@ def _date_commit_question(request, state, calendar):
     named = "、".join(dict.fromkeys(match[0] for match, _ in dates))
     if (
         dates
-        and not _satisfied_lower_bound(state, calendar, request.query)
+        and not _satisfied_lower_bound(state, calendar, query)
         and (
             not time
             or not _literal_dates_covered(
@@ -1480,7 +1470,7 @@ def _date_commit_question(request, state, calendar):
         return f"「{named}」應涵蓋哪一段期間？請提供起訖年份。"
     if _narrows_to_closed_period(
         request.state.time, time, (low, high)
-    ) and _negated_exclusivity(request.query):
+    ) and _negated_exclusivity(query):
         named = named or range_text(time.start, time.end)
         return f"「{named}」應涵蓋哪一段期間？請提供起訖日期。"
     return None
@@ -1544,9 +1534,22 @@ def _satisfied_lower_bound(state, calendar, query):
     return None
 
 
-def _turn_notices(cue_notices, state, calendar, query):
+def _distance_omitted(request, query):
+    if query != request.query:
+        return True
+    if not isinstance(request, TurnRequest) or not request.pending:
+        return False
+    resumed, _ = confirmed_range(_resumable(request))
+    source = _cue_text(resumed, waived_time(resumed))
+    return source != cues.without_distance(source)
+
+
+def _turn_notices(cue_notices, state, calendar, request):
     """Reserve a notice for any stated value omitted by the plan."""
     notices = list(cue_notices)
+    query = cues.without_distance(request.query)
+    if _distance_omitted(request, query):
+        notices.append(_omitted_notice([DISTANCE_CONDITION]))
     if state.unapplied_time:
         notices.append(MESSAGES["lunar_time_unapplied"])
     elif calendar is not None:
@@ -1868,6 +1871,35 @@ def _repeat_rejected_search(request):
     return repeat, (), None, (), MESSAGES[key]
 
 
+def _distance_free_request(request):
+    return request.model_copy(
+        update={
+            "query": cues.without_distance(request.query),
+            "pending": cues.without_distance(request.pending or "") or None,
+        }
+    )
+
+
+def _keep_nearby_refinement(plan, request, raw):
+    """A bare place change has no new time or file conditions."""
+    if (
+        isinstance(plan, TurnPlan)
+        and request.state.topic
+        and not request.pending
+        and request.query != raw.query
+        and cues.place_replacement(request.query)
+    ):
+        plan = plan.model_copy(
+            update={
+                "action": "refine",
+                "formats": "keep",
+                "extensions": "keep",
+            }
+        )
+        return _carried_time(plan, request.state)
+    return plan
+
+
 async def _plan(
     request, request_id, call, response, translate, deadline, limits
 ):
@@ -1876,16 +1908,18 @@ async def _plan(
 
     :raises UnreadablePlan: when the planner gave no readable plan twice.
     """
-    original = _resumable(request)
+    raw_original = _resumable(request)
     # A yes takes the offered order before any gate reads the turn.
-    request, confirmed = confirmed_range(original)
-    calendar = calendar_text(request.query)
+    raw, confirmed = confirmed_range(raw_original)
+    request = _distance_free_request(raw)
+    original = _distance_free_request(raw_original)
+    calendar = calendar_text(request.query or raw.query)
     if calendar.reason == "reversed_time":
         # Only digits from the user's own dates; no model reads the turn.
         return response(
             "clarification_required", calendar.message, reason=calendar.reason
         )
-    waived = waived_time(request)
+    waived = waived_time(raw)
     found = cues.read(_cue_text(request, waived))
     scope_search = False
     if waived:
@@ -1894,7 +1928,9 @@ async def _plan(
         request = request.model_copy(update={"query": ANY_TIME})
         calendar = calendar_text(ANY_TIME)
     else:
-        scoped, scope_search = await _scope_response(request, call, response)
+        scoped, scope_search = await _scope_response(
+            raw, request, call, response
+        )
         if scoped is not None:
             return scoped
     plan = None if waived else _explicit_refinement(request, calendar)
@@ -1924,6 +1960,7 @@ async def _plan(
             plan, request, scope_search, found, translate
         ):
             return override
+        plan = _keep_nearby_refinement(plan, request, raw)
         plan = _checked_model_clear(plan, original, waived, response)
     sources = _format_sources(
         original, inputs[0], answered=confirmed is not None or waived
@@ -2187,7 +2224,7 @@ class ConversationEngine:
             timing = {"queue": round((start - arrived) * 1000, 3)}
             stage = "scope"
             limits = (
-                _condition_limits(request.query)
+                _condition_limits(cues.without_distance(request.query))
                 if isinstance(request, TurnRequest)
                 else ConditionLimits()
             )
@@ -2260,7 +2297,7 @@ class ConversationEngine:
                         return state
                     applied = plan
                     notices = _turn_notices(
-                        cue_notices, state, calendar, request.query
+                        cue_notices, state, calendar, request
                     )
                     retrieval_text = (
                         request.previous_search
@@ -2431,16 +2468,23 @@ class ConversationEngine:
                 revision=self.settings.revision,
             )
 
-        if question := _plain_question(request):
+        original = plain_text(request)
+        text = cues.without_distance(original)
+        plain_request = _distance_free_request(request)
+        if question := plain_request.query and _plain_question(plain_request):
             return response(
                 "clarification_required",
                 question[0],
                 clarification=question[1],
             )
-        try:
-            query = RetrievalRequest(
-                query=plain_text(request), top_k=request.top_k
+        if not text:
+            return response(
+                "clarification_required",
+                MESSAGES["location_not_supported"],
+                clarification="location_not_supported",
             )
+        try:
+            query = RetrievalRequest(query=text, top_k=request.top_k)
             async with asyncio.timeout_at(deadline):
                 result = await self.search.plain_search(query, request_id)
             result["context_used"] = normalize_context(
@@ -2459,8 +2503,12 @@ class ConversationEngine:
         if search.status != "ok":
             return response("unavailable", UNAVAILABLE)
         message = MESSAGES["degraded" if reason == "none" else reason]
-        if omitted := _stated_condition_notice(request.query, SearchState()):
+        if omitted := _stated_condition_notice(
+            plain_request.query, SearchState()
+        ):
             message += omitted
+        if text != original:
+            message += _omitted_notice([DISTANCE_CONDITION])
         return response("degraded", message, search)
 
 

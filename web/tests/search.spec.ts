@@ -254,7 +254,7 @@ test("mobile layout, rejection and geographic clarification", async ({
     "請描述你想找的公開資料集",
   );
   await expect(page.locator(".result-card")).toHaveCount(0);
-  await ask(page, "找附近水質資料");
+  await ask(page, "只要附近的資料");
   await expect(page.locator(".assistant").last()).toContainText(
     "目前未提供附近或距離篩選",
   );
@@ -264,6 +264,16 @@ test("mobile layout, rejection and geographic clarification", async ({
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   ).toBe(true);
+});
+
+test("a place and distance search displays an unapplied condition", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await ask(page, "找澎湖方圓六公里的古蹟資料");
+  await expect(latest(page).locator(".result-card").first()).toBeVisible();
+  await expect(latest(page).locator(".search-topic")).toContainText("澎湖");
+  await expect(latest(page).getByText("未套用：附近或距離篩選")).toBeVisible();
 });
 
 test("update-date and numeric questions explain the next step", async ({

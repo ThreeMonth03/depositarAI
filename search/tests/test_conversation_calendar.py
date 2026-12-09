@@ -1145,11 +1145,13 @@ class CalendarEngineTests(unittest.TestCase):
             "topic": None,
             "reason": "location_not_supported",
         }
-        result = self.turn("民國111年", pending="111年附近5公里的PDF資料")
+        result = self.turn(
+            "民國111年", pending="111年嘉義附近5公里的濕地PDF資料"
+        )
         self.assertEqual(result.reason, "location_not_supported")
         self.assertIsNone(result.state.time)
         self.assertEqual(
-            self.backend.calls[0][1]["pending"], "2022年附近5公里的PDF資料"
+            self.backend.calls[0][1]["pending"], "2022年嘉義 濕地PDF資料"
         )
 
     def test_reversed_range_asks_before_any_model_and_keeps_state(self):
