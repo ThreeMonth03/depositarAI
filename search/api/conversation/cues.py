@@ -11,10 +11,13 @@ import unicodedata
 from search.api.conversation.calendar import (
     BOOK_TITLE,
     literal_interval,
+    stated_record_counts,
+    stated_years,
     time_wording,
+    without_titles,
 )
 from search.api.conversation.contract import NUMBER_WORD, stated_formats
-from search.api.conversation.time import relative_literals
+from search.api.conversation.time import relative_literals, time_only
 from search.catalog.formats import EXTENSION_FORMATS
 from search.planning.conditions import FORMATS
 
@@ -229,6 +232,38 @@ _FILE_WORDS = re.compile(
 _FORMAT_FILLER = re.compile(
     r"\s+|不限|只要|限定|不要|不含|排除|但|或|以及|[、與与和跟]"
 )
+_DEFERRED_LOOKUP = re.compile(
+    r"先.{0,12}(?:[選选][擇择]|[選选]一|[確确][認认].{0,12}哪)"
+    r"|等.{0,12}(?:[選选]好|[確确][認认]|[決决]定)"
+    r"|(?:還[沒没]|尚未).{0,8}(?:[選选]|[決决]定)"
+    r"|不[確确]定.{0,12}哪(?:[種种個个一份本筆笔項项])"
+    r"|(?:[編编][號号]|代[碼码]|型[號号]|版本).{0,8}"
+    r"(?:得|要|[須须]).{0,4}[確确][認认]"
+    r"|\b(?:before (?:you )?search(?:ing)?|after I (?:choose|decide)|"
+    r"let me (?:choose|decide)|not sure which)\b",
+    re.IGNORECASE,
+)
+_CREATIVE_REQUEST = re.compile(
+    r"(?:[幫帮]我|[請请])\s*(?:想(?:一|幾|几)?[個个]|"
+    r"[寫写](?:一|首|篇)|[設设][計计](?:一|[個个]))"
+)
+_CLUE_FILLER = re.compile(
+    rf"{_SEARCH_VERB}|(?:不(?:知道|清楚|記得)(?:資料集的?)?(?:正式|官方)?"
+    r"(?:名稱|名称|名字|全名))|[幫帮]我|[給给]我|我(?:想|要)|"
+    r"需要|想要|看看|[請请]|麻[煩烦]|謝謝|谢谢|提供|可不可以|可以|"
+    r"(?:這|这|那|某)(?:一)?[些個个筆笔份項项包本]|任[何意]|"
+    r"(?:資料|资料|數據|数据)(?:集|包)?|[資资]源|[檔档]案|"
+    r"公[開开]|[開开]放|不限|只要|不要|排除|格式|副[檔档]名|"
+    r"最新|近期|最近|目前|其他|時間|时间|日期|年份|年度|"
+    r"之前|之後|之后|以前|以後|以后|"
+    r"[的了嗎吗呢吧就有是]"
+    r"|\b(?:please|find|search|look|for|show|give|help|me|i|want|some|"
+    r"the|that|this|any|a|an|public|data|datasets?|files?|format|thanks|"
+    r"you|in|as|on|with|from|to|until|since|before|after|year|month|"
+    r"named|official)\b",
+    re.IGNORECASE,
+)
+_CLUE_WORD = re.compile(r"[\u3400-\u9fff]{2,}|[a-z][a-z0-9_-]+", re.I)
 _TOPIC_UNCERTAINTY = re.compile(
     r"""[《》〈〉「」『』“”‘’"'()\[\]]|除外|而非|而是|不想|不找|不查"""
     r"|改找|改查|改搜|改成|改[為为]|換|换|算了|不要了|取消"
@@ -583,6 +618,24 @@ def _topic_suffix(clause):
             )
         )
     return bool(literal_interval(clause))
+
+
+def searchable_clue(query):
+    """Find a topic word beyond dates, file formats and search wording."""
+    if (
+        _DEFERRED_LOOKUP.search(query)
+        or _CREATIVE_REQUEST.search(query)
+        or time_only(query)
+    ):
+        return False
+    for match, _ in reversed(stated_years(without_titles(query))):
+        query = query[: match.start()] + " " + query[match.end() :]
+    for phrase in relative_literals(query):
+        query = query.replace(phrase, " ")
+    for count in stated_record_counts(query):
+        query = query.replace(count, " ")
+    text = _CLUE_FILLER.sub(" ", _FILE_WORDS.sub(" ", query))
+    return any(not stated_formats(word) for word in _CLUE_WORD.findall(text))
 
 
 def _subject_clause(query):

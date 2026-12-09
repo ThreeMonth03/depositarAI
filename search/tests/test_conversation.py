@@ -168,6 +168,30 @@ class PlanSequence(ConversationFixture):
 
 
 class CueTests(unittest.TestCase):
+    def test_searchable_clue_leaves_identifiers_sites_and_variables(self):
+        for query in (
+            "請找 AX-918 這包資料",
+            "想找潭邊測站的日照和濕度 CSV",
+            "2021 年的潮位，謝謝",
+            "Looking for wetland canopy height in 2023",
+        ):
+            with self.subTest(query=query):
+                self.assertTrue(cues.searchable_clue(query))
+
+    def test_searchable_clue_ignores_conditions_and_deferred_choices(self):
+        for query in (
+            "幫我找資料",
+            "請給我 2022 年的 CSV 檔案",
+            "幫我找最新的公開資料，至少 2400 筆，不要 PDF",
+            "Please find a 2023 dataset in PDF format",
+            "請幫我想一個腳踏車店名",
+            "風速和降雨量先選一項，等我選好再找",
+            "堤防的裂縫紀錄，我不確定當時選的是哪種",
+            "想找一份港區貨運月報，版本得再確認",
+        ):
+            with self.subTest(query=query):
+                self.assertFalse(cues.searchable_clue(query))
+
     def test_value_questions_are_read_from_question_wording_only(self):
         for query in (
             *DATA_QUESTIONS,
@@ -1682,6 +1706,100 @@ class ConversationHTTPTests(unittest.TestCase):
             ),
         }
         return generate
+
+    def test_specific_clue_fallback_applies_year_and_csv(self):
+        query = "找 2021 年港口照度監測的 CSV 資料"
+        self.backend.plan = {
+            **PLAN,
+            "action": "clarify",
+            "topic": None,
+            "reason": "missing_topic",
+            "clarification": "identifying_detail",
+        }
+        with patch.object(cues, "searchable_clue", return_value=False):
+            clarification = self.send(query=query).json()["message"]
+        self.backend.calls.clear()
+        value = self.send(query=query).json()
+        self.assertEqual("ok", value["status"], value)
+        self.assertIn(clarification, value["notices"])
+        self.assertEqual(query, value["state"]["topic"])
+        (retrieval,) = [
+            p for op, p, _ in self.backend.calls if op == "retrieve"
+        ]
+        self.assertEqual(query, retrieval["query"])
+        self.assertEqual(
+            {
+                "formats": format_state(["CSV"]),
+                "time": {"start": "2021-01-01", "end": "2021-12-31"},
+            },
+            retrieval["conditions"],
+        )
+        operations = [op for op, _, _ in self.backend.calls]
+        self.assertEqual(1, operations.count("conversation_plan"))
+
+    def test_missing_subject_and_user_choice_still_ask(self):
+        for query, detail, expected in (
+            ("幫我找資料", None, MESSAGES["missing_topic"]),
+            ("2023 年", None, MESSAGES["missing_topic"]),
+            (
+                "堤防裂縫或渠道水深，等我選好再查",
+                "identifying_detail",
+                "其他能辨識的線索",
+            ),
+            (
+                "要查老街排水或河堤照明，等我選再查",
+                {"options": ["老街排水", "河堤照明"]},
+                "「老街排水」、「河堤照明」",
+            ),
+        ):
+            with self.subTest(query=query):
+                self.backend.calls.clear()
+                self.backend.plan = {
+                    **PLAN,
+                    "action": "clarify",
+                    "reason": "missing_topic",
+                    "topic": None,
+                    "clarification": detail,
+                }
+                value = self.send(query=query, clarification=True).json()
+                self.assertEqual("clarification_required", value["status"])
+                self.assertEqual("missing_topic", value["reason"])
+                self.assertIn(expected, value["message"])
+                self.assertEqual(SearchState().model_dump(), value["state"])
+                self.assertIsNone(value["search"])
+                self.assertNotIn(
+                    "retrieve", [op for op, _, _ in self.backend.calls]
+                )
+
+    def test_specific_clues_do_not_override_scope_or_planner_refusals(self):
+        state = SearchState(topic="潮位").model_dump()
+        for decision, reason, expected_calls in (
+            ("out_of_scope", "off_topic", ["scope"]),
+            ("unsafe", "unsafe", ["scope"]),
+            ("search", "unsafe", ["scope", "conversation_plan"]),
+        ):
+            with self.subTest(decision=decision):
+                self.backend.calls.clear()
+                self.backend.scope = {"decision": decision}
+                self.backend.plan = {
+                    **PLAN,
+                    "action": "reject",
+                    "reason": "unsafe",
+                    "topic": None,
+                }
+                value = self.send(
+                    query="竹圍站有風速和風向的 CSV 嗎？", state=state
+                ).json()
+                self.assertEqual(
+                    ("rejected", reason),
+                    (value["status"], value["reason"]),
+                )
+                self.assertEqual(state, value["state"])
+                self.assertIsNone(value["search"])
+                self.assertEqual(
+                    expected_calls,
+                    [op for op, _, _ in self.backend.calls],
+                )
 
     def test_structured_questions_leave_committed_state_untouched(self):
         generate = self.use_model_output(action="clarify", topic=None)
