@@ -1,3 +1,5 @@
+import { z } from "zod/mini";
+
 // conditions-v1: a dataset-level format group, or null for no format filter.
 // include+any: lists at least one; include+all: lists every one;
 // exclude: lists none of them. Absence counts only with complete metadata.
@@ -108,11 +110,20 @@ export type Overview = {
   status: "ok" | "none";
   sentences: OverviewSentence[];
 };
-export type TracePolicy = {
-  available: boolean;
-  notice_version: "search-trace-v1" | "search-trace-v2" | "search-trace-v3";
-  retention_days: number;
+const traceNotice = {
+  notice_version: z.enum([
+    "search-trace-v1",
+    "search-trace-v2",
+    "search-trace-v3",
+  ]),
+  retention_days: z.number().check(z.positive()),
 };
+const tracePolicySchema = z.looseObject({
+  ...traceNotice,
+  available: z.boolean(),
+});
+export type TracePolicy = z.infer<typeof tracePolicySchema>;
+
 export const CAPTURE_STATUSES = [
   "disabled",
   "ready",
@@ -128,37 +139,82 @@ export const CAPTURE_STATUSES = [
   "shutdown",
   "projection_invalid",
 ] as const;
-export type CaptureStatus = (typeof CAPTURE_STATUSES)[number];
-export type TraceStatus = {
-  enabled: boolean;
-  test_session_id: string | null;
-  notice_version: TracePolicy["notice_version"];
-  retention_days: number;
-  capture_status: CaptureStatus;
-  deletion_status: "none" | "pending" | "complete" | "unavailable";
-};
-export type Session = {
-  token: string;
-  version: number;
-  expires_in: number;
-  trace?: TraceStatus;
-  max_turns: number;
-};
-export type SiteNotice = {
-  start: string;
-  end: string;
-  kind: "scheduled" | "degraded";
-  text: string;
-};
+const traceSchema = z
+  .looseObject({
+    ...traceNotice,
+    enabled: z.boolean(),
+    test_session_id: z.nullable(z.string().check(z.regex(/^[a-f0-9]{32}$/))),
+    capture_status: z.enum(CAPTURE_STATUSES),
+    deletion_status: z.enum(["none", "pending", "complete", "unavailable"]),
+  })
+  .check(
+    z.refine(
+      ({ enabled, test_session_id }) => !enabled || test_session_id !== null,
+    ),
+  );
+export type TraceStatus = z.infer<typeof traceSchema>;
+export type CaptureStatus = TraceStatus["capture_status"];
 
-export type Access = {
-  site_notice?: SiteNotice;
-  trace_policy?: TracePolicy;
-  mode: "private" | "anonymous";
-  principal: { kind: "private" | "guest"; id: string | null };
-  can_search: true;
-  limits: { turns: number | null; window_seconds: number | null };
+const sessionSchema = z.looseObject({
+  token: z.string().check(z.regex(/^[A-Za-z0-9_-]+$/)),
+  version: z.number().check(z.refine((version) => version === 0)),
+  expires_in: z.number().check(
+    z.positive(),
+    z.refine((seconds) => seconds * 1000 <= 2_147_483_647),
+  ),
+  max_turns: z.int().check(z.positive()),
+  trace: z.optional(traceSchema),
+});
+export type Session = z.infer<typeof sessionSchema>;
+
+const siteNoticeSchema = z
+  .looseObject({
+    start: z.string(),
+    end: z.string(),
+    kind: z.enum(["scheduled", "degraded"]),
+    text: z
+      .string()
+      .check(z.refine((text) => boundedText(text, 120) && !!text.trim())),
+  })
+  .check(z.refine(({ start, end }) => Date.parse(start) < Date.parse(end)));
+export type SiteNotice = z.infer<typeof siteNoticeSchema>;
+
+const accessFields = {
+  can_search: z.literal(true),
+  trace_policy: z.optional(tracePolicySchema),
+  site_notice: z.catch(z.optional(siteNoticeSchema), undefined),
 };
+const accessSchema = z
+  .discriminatedUnion("mode", [
+    z.looseObject({
+      ...accessFields,
+      mode: z.literal("private"),
+      principal: z.looseObject({ kind: z.literal("private"), id: z.null() }),
+      limits: z.looseObject({ turns: z.null(), window_seconds: z.null() }),
+    }),
+    z.looseObject({
+      ...accessFields,
+      mode: z.literal("anonymous"),
+      principal: z.looseObject({
+        kind: z.literal("guest"),
+        id: z.string().check(z.regex(/^[a-f0-9]{64}$/)),
+      }),
+      limits: z.looseObject({
+        turns: z.int().check(z.positive()),
+        window_seconds: z.int().check(z.minimum(60)),
+      }),
+    }),
+  ])
+  // Older BFFs may include both legacy login fields, with null values.
+  .check(
+    z.refine(
+      (value) =>
+        (!("login_url" in value) && !("logout_url" in value)) ||
+        (value.login_url === null && value.logout_url === null),
+    ),
+  );
+export type Access = z.infer<typeof accessSchema>;
+
 const conditionGroups = [
   "time",
   "formats_include",
@@ -489,35 +545,10 @@ function result(value: unknown): boolean {
   );
 }
 
-function tracePolicy(value: unknown): value is TracePolicy {
-  return (
-    record(value) &&
-    typeof value.available === "boolean" &&
-    (value.notice_version === "search-trace-v1" ||
-      value.notice_version === "search-trace-v2" ||
-      value.notice_version === "search-trace-v3") &&
-    typeof value.retention_days === "number" &&
-    Number.isFinite(value.retention_days) &&
-    value.retention_days > 0
-  );
-}
-
 export function decodeTrace(value: unknown): TraceStatus {
-  if (
-    !record(value) ||
-    !tracePolicy({ ...value, available: true }) ||
-    typeof value.enabled !== "boolean" ||
-    (value.test_session_id !== null &&
-      (typeof value.test_session_id !== "string" ||
-        !/^[a-f0-9]{32}$/.test(value.test_session_id))) ||
-    (value.enabled && value.test_session_id === null) ||
-    !CAPTURE_STATUSES.includes(value.capture_status as CaptureStatus) ||
-    !["none", "pending", "complete", "unavailable"].includes(
-      value.deletion_status as string,
-    )
-  )
-    throw new Error("invalid_trace_response");
-  return value as TraceStatus;
+  const parsed = traceSchema.safeParse(value);
+  if (!parsed.success) throw new Error("invalid_trace_response");
+  return parsed.data;
 }
 
 function optionalTrace(value: unknown): TraceStatus | undefined {
@@ -531,25 +562,12 @@ export function decodeTraceReply(value: unknown): TraceStatus {
   return trace;
 }
 
-// Check the values used by the UI before committing session state. Extra fields
-// are intentionally accepted; this is not a copy of the backend's full schema.
 export function decodeSession(value: unknown): Session {
-  if (
-    !record(value) ||
-    typeof value.token !== "string" ||
-    !/^[A-Za-z0-9_-]+$/.test(value.token) ||
-    value.version !== 0 ||
-    typeof value.expires_in !== "number" ||
-    !Number.isFinite(value.expires_in) ||
-    value.expires_in <= 0 ||
-    value.expires_in * 1000 > 2_147_483_647 ||
-    typeof value.max_turns !== "number" ||
-    !Number.isSafeInteger(value.max_turns) ||
-    value.max_turns < 1
-  )
-    throw new Error("invalid_session_response");
-  optionalTrace(value);
-  return value as Session;
+  const parsed = sessionSchema.safeParse(value);
+  if (parsed.success) return parsed.data;
+  if (parsed.error.issues.every(({ path }) => path[0] === "trace"))
+    throw new Error("invalid_trace_response");
+  throw new Error("invalid_session_response");
 }
 
 function conditionId(value: unknown): boolean {
@@ -657,56 +675,11 @@ export function decodeOverview(
   return value.overview as Overview;
 }
 
-function siteNotice(value: unknown): value is SiteNotice {
-  return (
-    record(value) &&
-    (value.kind === "scheduled" || value.kind === "degraded") &&
-    boundedText(value.text, 120) &&
-    value.text.trim().length > 0 &&
-    typeof value.start === "string" &&
-    typeof value.end === "string" &&
-    Date.parse(value.start) < Date.parse(value.end)
-  );
-}
-
 export function decodeAccess(value: unknown): Access {
-  if (
-    !record(value) ||
-    (value.mode !== "private" && value.mode !== "anonymous") ||
-    !record(value.principal) ||
-    value.can_search !== true ||
-    !record(value.limits) ||
-    (value.trace_policy !== undefined && !tracePolicy(value.trace_policy))
-  )
-    throw new Error("invalid_access_response");
-
-  // An older BFF sends both fields as null. Remove this fallback in the next
-  // breaking release.
-  if (
-    ("login_url" in value || "logout_url" in value) &&
-    (value.login_url !== null || value.logout_url !== null)
-  )
-    throw new Error("invalid_access_response");
-
-  const { principal, limits } = value;
-  const valid =
-    value.mode === "private"
-      ? principal.kind === "private" &&
-        principal.id === null &&
-        limits.turns === null &&
-        limits.window_seconds === null
-      : typeof principal.id === "string" &&
-        /^[a-f0-9]{64}$/.test(principal.id) &&
-        Number.isSafeInteger(limits.turns) &&
-        (limits.turns as number) > 0 &&
-        Number.isSafeInteger(limits.window_seconds) &&
-        (limits.window_seconds as number) >= 60 &&
-        principal.kind === "guest";
-  if (!valid) throw new Error("invalid_access_response");
-  const { site_notice, ...access } = value;
-  return (
-    siteNotice(site_notice) ? { ...access, site_notice } : access
-  ) as Access;
+  const parsed = accessSchema.safeParse(value);
+  if (!parsed.success) throw new Error("invalid_access_response");
+  const { site_notice, ...access } = parsed.data;
+  return site_notice === undefined ? access : { ...access, site_notice };
 }
 
 export class ApiError extends Error {
