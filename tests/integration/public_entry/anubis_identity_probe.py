@@ -316,7 +316,7 @@ def _native_turn(source, expected):
     with _request("POST", "/api/session", **browser) as session:
         assert session.status == 200, ("native session", session.status)
         value = json.load(session)
-        assert value.get("revision") == "", "public session revision marker"
+        assert "revision" not in value, "public session revision"
         guest = _response_cookies(session).get(GUEST_NAME)
         assert guest and guest["secure"] and guest["httponly"], "guest flags"
     headers = {
@@ -345,7 +345,7 @@ def _native_turn(source, expected):
             assert result["version"] == 1, "search turn committed"
             value = result["result"]
             assert value["search"] is None, "quota fixture returned results"
-            assert value.get("revision") == "", "public turn revision marker"
+            assert "revision" not in value, "public turn revision"
             assert "X-BFF-Revision" not in turn.headers, "public source header"
 
 

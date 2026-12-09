@@ -125,18 +125,20 @@ class PublicReplyTests(unittest.TestCase):
             "Authorization": "Bearer " + self.token,
             "X-Search-Turn": "0:" + "c" * 32,
         }
+        self.opened_session = session
+
+    def test_new_session_uses_public_fields(self):
         self.assertEqual(
-            set(session.json()),
+            set(self.opened_session.json()),
             {
                 "token",
                 "version",
                 "expires_in",
                 "max_turns",
                 "trace",
-                "revision",
             },
         )
-        self.assertEqual(session.json()["revision"], "")
+        self.assertNotIn("X-BFF-Revision", self.opened_session.headers)
 
     def post_turn(self, *, path="/api/turn"):
         return self.client.post(
@@ -161,7 +163,6 @@ class PublicReplyTests(unittest.TestCase):
                 "search",
                 "timing_ms",
                 "notices",
-                "revision",
             },
         )
         self.assertEqual(result["timing_ms"], {"total": 12})
@@ -176,19 +177,12 @@ class PublicReplyTests(unittest.TestCase):
                 "condition_counts",
                 "relevant_count",
                 "data_version",
-                "catalog_manifest_sha256",
-                "filter_scope",
             },
         )
         self.assertEqual(search["warnings"], ["rerank_fallback"])
         version = data_version("b" * 64, self.key)
         self.assertEqual(search["data_version"], version)
-        self.assertEqual(result["revision"], version)
-        self.assertEqual(response.headers["X-BFF-Revision"], version)
-        self.assertEqual(
-            search["catalog_manifest_sha256"], version[5:] + "0" * 40
-        )
-        self.assertEqual(search["filter_scope"], "none")
+        self.assertNotIn("X-BFF-Revision", response.headers)
         return value
 
     def test_live_and_legacy_recovery_use_the_same_projection(self):
@@ -233,15 +227,16 @@ class PublicReplyTests(unittest.TestCase):
             public["search"]["cards"][0]["condition_parts"]["language"],
         )
 
-    def test_missing_data_version_uses_neutral_compatibility_fields(self):
+    def test_missing_data_version_does_not_expose_private_identity(self):
         self.key_file.unlink()
         response = self.post_turn()
         self.assertEqual(response.status_code, 200, response.text)
         self.assertNotIn("X-BFF-Revision", response.headers)
         result = response.json()["result"]
-        self.assertEqual(result["revision"], "")
+        self.assertNotIn("revision", result)
         self.assertNotIn("data_version", result["search"])
-        self.assertEqual(result["search"]["catalog_manifest_sha256"], "")
+        self.assertNotIn("catalog_manifest_sha256", result["search"])
+        self.assertNotIn("filter_scope", result["search"])
 
     def test_degraded_and_operator_replies_have_their_own_contracts(self):
         self.upstream.status = "degraded"
@@ -410,7 +405,7 @@ class WebHTTPTests(unittest.TestCase):
         self.assertEqual(value["version"], 1)
         self.assertEqual(value["context_used"]["timezone"], "Asia/Taipei")
         self.assertNotIn("plan", value["result"])
-        self.assertEqual(value["result"]["revision"], "")
+        self.assertNotIn("revision", value["result"])
         self.assertNotIn("X-BFF-Revision", response.headers)
         self.assertEqual(
             self.store.get(self.token).state.formats.model_dump(),
@@ -2083,7 +2078,7 @@ class NativePublicBoundaryTests(unittest.TestCase):
         response = self.client.post(path, headers=self.headers, json={})
         self.assertEqual(200, response.status_code, response.text)
         session = response.json()
-        self.assertEqual(session.get("revision"), "")
+        self.assertNotIn("revision", session)
         token = session["token"]
         headers = {**self.headers, "Authorization": "Bearer " + token}
         foreign = {**headers, "X-Depositar-Subject": "b" * 64}
@@ -2129,7 +2124,7 @@ class NativePublicBoundaryTests(unittest.TestCase):
         self.assertEqual(200, response.status_code, response.text)
         result = response.json()["result"]
         self.assertIsNone(result["search"])
-        self.assertEqual(result.get("revision"), "")
+        self.assertNotIn("revision", result)
         self.assertNotIn("X-BFF-Revision", response.headers)
         self.assertEqual(
             [self.store.network_key("192.0.2.0/24")], self.upstream.networks

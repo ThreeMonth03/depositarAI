@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
-import type { Locator, Page, Route } from "@playwright/test";
+import type { Locator, Page, Response, Route } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Overview, Reply } from "../src/api";
@@ -863,25 +863,29 @@ async function savedExport(page: Page) {
   return JSON.parse(await readFile((await file.path())!, "utf8"));
 }
 
-async function expectExportRevision(
+async function expectExport(
   page: Page,
   turnVersion: number,
-  dataVersion: string,
+  dataVersion?: string,
 ) {
   const metadata = (await savedExport(page)).metadata;
   expect(metadata.turn_version).toBe(turnVersion);
-  // The base bundle is whatever main currently builds. Bundles before the
-  // public-field allowlist record both revisions; later ones record only the
-  // public data version.
-  if ("api_revision" in metadata) {
-    expect(metadata).toMatchObject({
-      api_revision: dataVersion,
-      bff_revision: dataVersion,
-    });
-  } else {
-    expect(metadata).not.toHaveProperty("bff_revision");
-    expect(metadata.data_version).toBe(dataVersion);
-  }
+  expect(metadata).not.toHaveProperty("api_revision");
+  expect(metadata).not.toHaveProperty("bff_revision");
+  expect(metadata.data_version).toBe(dataVersion);
+}
+
+async function expectSlimSearch(response: Response) {
+  expect(response.status()).toBe(200);
+  expect(response.headers()["x-bff-revision"]).toBeUndefined();
+  const { result } = await response.json();
+  expect(result).not.toHaveProperty("revision");
+  expect(result.timing_ms).toEqual({ total: expect.any(Number) });
+  expect(result.search).not.toHaveProperty("catalog_manifest_sha256");
+  expect(result.search).not.toHaveProperty("filter_scope");
+  expect(result.search.data_version).toMatch(/^data-[0-9a-f]{24}$/);
+  expect(result.state.formats.include).toEqual(["CSV"]);
+  return result.search.data_version as string;
 }
 
 async function expectGeneralOrder(page: Page) {
@@ -895,7 +899,7 @@ async function expectGeneralOrder(page: Page) {
   ).toBeVisible();
 }
 
-test("the open main bundle keeps its token and ordering notice through switch and rollback", async ({
+test("an open release bundle keeps its token through a slim BFF switch, recovery and rollback", async ({
   page,
   baseURL,
 }) => {
@@ -916,24 +920,22 @@ test("the open main bundle keeps its token and ordering notice through switch an
   await page.route(api, useLegacyReplies);
   await page.goto("/");
   const opened = page.waitForResponse("**/api/session");
+  const initialTurn = page.waitForResponse("**/api/turn");
   await search(page, "排序逾時測試");
-  const token = (await (await opened).json()).token;
+  const { token } = await (await opened).json();
   expect(token).toBeTruthy();
-  expect((await savedExport(page)).metadata.turn_version).toBe(1);
+  const first = await (await initialTurn).json();
+  await expectExport(page, 1, first.result.search.data_version);
   await expectGeneralOrder(page);
 
-  await page.unroute(api);
+  await page.unroute(api, useLegacyReplies);
   const followup = page.waitForResponse("**/api/turn");
   await search(page, "只要 CSV");
   const turn = await followup;
-  const publicReply = await turn.json();
-  expect(turn.status()).toBe(200);
   expect(turn.request().headers().authorization).toBe("Bearer " + token);
   expect(turn.request().postDataJSON().version).toBe(1);
-  const dataVersion = publicReply.result.search.data_version;
-  expect(dataVersion).toMatch(/^data-[0-9a-f]{24}$/);
-  expect(Object.keys(publicReply.result.timing_ms)).toEqual(["total"]);
-  await expectExportRevision(page, 2, dataVersion);
+  const dataVersion = await expectSlimSearch(turn);
+  await expectExport(page, 2, dataVersion);
   await expectGeneralOrder(page);
 
   let attempt: string | undefined;
@@ -949,16 +951,16 @@ test("the open main bundle keeps its token and ordering notice through switch an
   );
   await search(page, "改為 2024 年");
   const recovered = await recovery;
-  expect(recovered.status()).toBe(200);
-  // The open page is built from main. Bundles with protected attempts mark
-  // the submission with "v2:" and look it up by turn version and attempt ID.
+  // Bundles with protected attempts look up the version and ID of the
+  // interrupted submission.
   expect(attempt).toMatch(/^(?:v2:)?2:[0-9a-f]{32}$/);
   const lookup = recovered.request().headers();
   expect(lookup.authorization).toBe("Bearer " + token);
   expect(lookup["x-search-turn"]?.replace(/^v2:/, "")).toBe(
     attempt!.replace(/^v2:/, ""),
   );
-  await expectExportRevision(page, 3, dataVersion);
+  expect(await expectSlimSearch(recovered)).toBe(dataVersion);
+  await expectExport(page, 3, dataVersion);
   await expectGeneralOrder(page);
 
   await page.unroute("**/api/turn");
@@ -969,6 +971,7 @@ test("the open main bundle keeps its token and ordering notice through switch an
   expect(restored.status()).toBe(200);
   expect(restored.request().headers().authorization).toBe("Bearer " + token);
   expect(restored.request().postDataJSON().version).toBe(3);
-  expect((await savedExport(page)).metadata.turn_version).toBe(4);
+  const rolledBack = await restored.json();
+  await expectExport(page, 4, rolledBack.result.search.data_version);
   await expectGeneralOrder(page);
 });

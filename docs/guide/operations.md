@@ -874,8 +874,10 @@ GPU ownership 快照會檢查執行中的 Redis，接受其在 `/run/session-sto
 最多 20 輪。瀏覽器重整會開啟空白頁面；需要保留對話時請保持原頁，
 待網站恢復後再送下一輪。
 
-回退到首次套用公開回應欄位清單之前的版本，會恢復舊的公開格式，其中包含原始碼
-版本、catalog 雜湊、分階段計時與排序實作名稱。
+使用站台操作手冊列出的回退版本，並核對 release、catalog 與 `status` 相符。
+切換前確認現役與回退版本的網頁都能讀取精簡的
+[網站 HTTP 契約](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/SEARCH_WEBSITE.md#瀏覽器-http-契約)。
+已開啟的頁面沿用同一個 token 搜尋、復原與匯出；回退期間回應採回退版本的格式。
 
 若 session 遺失、已到期或 schema 不相容，介面會保留既有畫面並提示「新搜尋」。
 儲存待選澄清選項的 session 使用 schema 3。回退到只讀取 schema 2 的 BFF 時，

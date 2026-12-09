@@ -18,7 +18,6 @@ _FIELDS = strict_json(
 _WARNINGS = _FIELDS["warningCodes"]
 _HEADERS = frozenset(_FIELDS["responseHeaders"])
 _CONDITION_TOOLS = "x-search-condition-tools"
-_LEGACY_REVISION = "x-bff-revision"
 
 
 def _project(value, fields):
@@ -48,13 +47,11 @@ def public_fields(name, value):
     return _project(value, _FIELDS[name])
 
 
-def filter_headers(headers, version=None):
+def filter_headers(headers):
     """Keep browser HTTP metadata and the entrance's quota-refund proof."""
     for name in list(headers):
-        if name.lower() not in _HEADERS or name.lower() == _LEGACY_REVISION:
+        if name.lower() not in _HEADERS:
             del headers[name]
-    if version and _LEGACY_REVISION in _HEADERS:
-        headers[_LEGACY_REVISION] = version
     if _CONDITION_TOOLS in headers:
         try:
             value = strict_json(headers[_CONDITION_TOOLS].encode("ascii"))
@@ -94,11 +91,6 @@ def _browser_search(search, key_file):
         version = None
     if version is not None:
         search["data_version"] = version
-    # The old export requires a 64-digit value in this slot.
-    search["catalog_manifest_sha256"] = (
-        version.removeprefix("data-").ljust(64, "0") if version else ""
-    )
-    search["filter_scope"] = "none"
     search["warnings"] = list(
         dict.fromkeys(
             _WARNINGS[warning]
@@ -113,8 +105,6 @@ def browser_turn(value, key_file):
     """Project a live or recovered reply without mutating its stored result."""
     result = value["result"].copy()
     search = result.get("search")
-    result["revision"] = ""
     if isinstance(search, dict):
         result["search"] = _browser_search(search, key_file)
-        result["revision"] = result["search"].get("data_version", "")
     return public_fields("turn", {**value, "result": result})

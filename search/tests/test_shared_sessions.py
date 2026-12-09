@@ -897,7 +897,8 @@ class SharedSessionsTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(committed.status_code, 200, committed.text)
         version = committed.json()["result"]["search"]["data_version"]
-        self.assertEqual(committed.headers["X-BFF-Revision"], version)
+        self.assertRegex(version, r"^data-[a-f0-9]{24}$")
+        self.assertNotIn("X-BFF-Revision", committed.headers)
         state = await self.store_a.redis.get(self.store_a._key(token))
         self.assertNotIn(b'"result":', state)
         self.assertEqual(
@@ -907,7 +908,7 @@ class SharedSessionsTests(unittest.IsolatedAsyncioTestCase):
         recovered = await self.b.get("/api/session", headers=headers)
         self.assertEqual(recovered.status_code, 200, recovered.text)
         self.assertEqual(recovered.json(), committed.json())
-        self.assertEqual(recovered.headers["X-BFF-Revision"], version)
+        self.assertNotIn("X-BFF-Revision", recovered.headers)
         self.assertEqual(self.upstream_b.calls, [])
         mismatch = await self.b.get(
             "/api/session",
@@ -1512,7 +1513,8 @@ return redis.call('SET', KEYS[1], string.rep('x', ARGV[1]), 'EX', 60)
         )
         self.assertEqual(response.status_code, 200, response.text)
         version = response.json()["result"]["search"]["data_version"]
-        self.assertEqual(response.headers["X-BFF-Revision"], version)
+        self.assertRegex(version, r"^data-[a-f0-9]{24}$")
+        self.assertNotIn("X-BFF-Revision", response.headers)
         self.assertEqual(response.json()["version"], 1)
         state = response.json()["result"]["state"]
         self.assertEqual(state["topic"], "河川水質")
