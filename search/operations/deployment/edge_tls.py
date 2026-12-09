@@ -675,6 +675,12 @@ def main():
     )
     vm.add_argument("--public-origin", required=True)
     vm.add_argument(
+        "--allow-client-cidr",
+        action="append",
+        required=True,
+        help="approved client IPv4 CIDR, repeat for each range",
+    )
+    vm.add_argument(
         "--hsts",
         action="store_true",
         help="enable one-day HSTS with an approved certificate renewal policy",
@@ -699,7 +705,11 @@ def main():
         if options.action == "inventory-vm":
             return _vm_inventory(options.vm_dir)
         _operate(options)
-    except (tls.ConnectionBudgetError, tls.NativeEndpointConflictError) as exc:
+    except (
+        tls.ConnectionBudgetError,
+        tls.NativeEndpointConflictError,
+        tls.VMClientAllowlistError,
+    ) as exc:
         print(exc.code, file=sys.stderr)
         return 1
     except (
@@ -737,6 +747,7 @@ def _operate(options):
                 options.origin_port,
                 transport=options.transport,
                 vm_bind_address=options.vm_bind_address,
+                client_cidrs=options.allow_client_cidr,
                 hsts=options.hsts,
             )
         )

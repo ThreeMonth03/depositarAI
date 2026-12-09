@@ -782,6 +782,7 @@ class SSHReverseOfficeEdgeTests(NativePublicGatewayFixture):
             identity = self.command([*vm, "ps", "-q", "edge"]).stdout.strip()
             self.assertTrue(identity)
             self.assert_vm_ready()
+            self.assert_vm_rejects_unlisted_peer()
             relay.stalled.set()
             self.office.assert_vm_maintenance(self.public_port)
             relay.stalled.clear()
@@ -796,6 +797,18 @@ class SSHReverseOfficeEdgeTests(NativePublicGatewayFixture):
             self.assert_vm_ready()
             current = self.command([*vm, "ps", "-q", "edge"]).stdout.strip()
             self.assertEqual(current, identity)
+
+    def assert_vm_rejects_unlisted_peer(self):
+        with create_connection(
+            (edge_tls_config.LOOPBACK, self.public_port),
+            timeout=2,
+            source_address=("127.0.0.2", 0),
+        ) as peer:
+            try:
+                received = peer.recv(1)
+            except ConnectionResetError:
+                return
+            self.assertEqual(received, b"")
 
     def assert_upstream_maintenance(self, relay, *, status):
         with tls_upstream(self.office.certs / "origin", status=status) as (

@@ -218,6 +218,7 @@ class OfficeEdgeFixture:
             ORIGIN_NAME,
             str(self.subnet[2]),
             edge_tls_config.PORT,
+            client_cidrs=(str(self.subnet.supernet(new_prefix=16)),),
             hsts=self.hsts,
         )
         # Serve a bounded fixture at the outer HTTPS writer. The production
@@ -278,6 +279,7 @@ class OfficeEdgeFixture:
             forward_port,
             transport=edge_tls_config.SSH_REVERSE,
             vm_bind_address="127.0.0.1",
+            client_cidrs=(f"{edge_tls_config.LOOPBACK}/32",),
         )
         (vm_dir / "nginx.conf").write_bytes(
             config.replace(

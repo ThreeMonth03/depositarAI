@@ -381,6 +381,15 @@ assert not runner.actions, runner.actions
             "--origin-port",
             "18443",
         ]
+        missing = subprocess.run(
+            [*cli, "--origin-address", edge.LOOPBACK],
+            capture_output=True,
+            check=False,
+        )
+        self.assertNotEqual(missing.returncode, 0)
+        self.assertEqual(missing.stdout, b"")
+        self.assertIn(b"--allow-client-cidr", missing.stderr)
+        cli.extend(("--allow-client-cidr", f"{edge.LOOPBACK}/32"))
         direct = subprocess.check_output(
             [*cli, "--origin-address", "192.0.2.10"], text=True
         )
@@ -439,12 +448,15 @@ assert not runner.actions, runner.actions
         self.assertNotEqual(rejected.returncode, 0)
         self.assertEqual(rejected.stdout, b"")
 
-    def test_vm_limits_http_by_trusted_client_address_for_both_transports(
-        self,
-    ):
+    def test_vm_limits_and_allowlist_apply_to_both_transports(self):
+        cidrs = (f"{edge.LOOPBACK}/32", "192.0.2.0/24")
         for config in (
             edge.render_vm(
-                self.entry.public_origin, "origin.test", edge.LOOPBACK, 443
+                self.entry.public_origin,
+                "origin.test",
+                edge.LOOPBACK,
+                443,
+                client_cidrs=cidrs,
             ),
             edge.render_vm(
                 self.entry.public_origin,
@@ -453,8 +465,18 @@ assert not runner.actions, runner.actions
                 18443,
                 transport=edge.SSH_REVERSE,
                 vm_bind_address=edge.LOOPBACK,
+                client_cidrs=cidrs,
             ),
         ):
+            stream, http = config.split(b"\nhttp {", 1)
+            self.assertIn(
+                (
+                    "\n".join(f"        allow {cidr};" for cidr in cidrs)
+                    + "\n        deny all;"
+                ).encode(),
+                stream,
+            )
+            self.assertNotIn(b"deny all;", http)
             for directive in (
                 b"proxy_protocol on;",
                 b"listen unix:/tmp/edge-https.sock ssl proxy_protocol;",
@@ -469,6 +491,31 @@ assert not runner.actions, runner.actions
                 b"limit_conn_status 429;",
             ):
                 self.assertIn(directive, config)
+
+    def test_render_vm_refuses_invalid_or_empty_client_allowlists(self):
+        for cidrs in (
+            (),
+            ("0.0.0.0/0",),
+            ("2001:db8::/32",),
+            ("192.0.2.1/24",),
+            ("192.0.2.1/33",),
+            ("192.0.2.0/255.255.255.0",),
+            (edge.LOOPBACK,),
+            ("192.0.2.0/24 ",),
+            (None,),
+            ("192.0.2.0/24", "bad"),
+        ):
+            with (
+                self.subTest(cidrs=cidrs),
+                self.assertRaises(edge.VMClientAllowlistError),
+            ):
+                edge.render_vm(
+                    self.entry.public_origin,
+                    "origin.test",
+                    edge.LOOPBACK,
+                    443,
+                    client_cidrs=cidrs,
+                )
 
 
 class NativeBudgetTests(unittest.TestCase):
