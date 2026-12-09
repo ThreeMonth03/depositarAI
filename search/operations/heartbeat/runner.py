@@ -16,8 +16,8 @@ import sys
 from time import monotonic
 from urllib.parse import urlsplit
 
-from search.operations.deployment.frontend import alert, health
-from search.operations.heartbeat import settings, units
+from search.operations.deployment.frontend import health
+from search.operations.heartbeat import incident, settings, units
 from search.operations.shared import private_io
 from search.serialization import canonical_json, strict_json
 
@@ -296,22 +296,18 @@ def _save_delivery(fd, code, delivery):
 
 
 def _observe(fd, root, code, homepage):
-    incident = private_io.open_directory(root / "incident", create=True)
-    os.close(incident)
     private_io.verify_directory(fd, root)
-    event_kind = []
-
-    def remember(event):
-        event_kind.append(event["kind"])
-
-    alert.observe_live(
-        root / "incident",
-        now=datetime.now(timezone.utc),
-        healthy=code == "ok",
-        frontend_checked=homepage,
-        sink=remember,
-    )
-    return event_kind
+    child = _open_state_child(fd, "incident")
+    try:
+        fcntl.flock(child, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return incident.observe_live(
+            child,
+            observed_at=_timestamp(),
+            healthy=code == "ok",
+            frontend_checked=homepage,
+        )
+    finally:
+        os.close(child)
 
 
 def _open_state_child(parent, name):
