@@ -611,6 +611,12 @@ def _network_pool_error_policy(_owner):
     return network_pool.NetworkPoolError, network_pool.ERROR_CODES
 
 
+def _notice_error_policy(_owner):
+    from search.web import site_notice
+
+    return site_notice.NoticeError, site_notice.ERROR_CODES
+
+
 def _cutover_error_policy(_owner):
     from search.operations.deployment import cutover
 
@@ -620,6 +626,7 @@ def _cutover_error_policy(_owner):
 # The literal registry is authority for both owners and commands. Resolvers use
 # static imports; an exception's metadata can never select another module.
 _ERROR_POLICIES = {
+    "search.web.site_notice": (frozenset({"notice"}), _notice_error_policy),
     "search.operations.catalog.policy": (None, _catalog_error_policy),
     "search.operations.catalog.access": (None, _catalog_error_policy),
     "search.operations.catalog.projection": (None, _catalog_error_policy),
@@ -972,6 +979,18 @@ def _heartbeat_parser(commands):
             office.add_argument("--office-ca", type=Path)
 
 
+def _notice_parser(commands):
+    notice = commands.add_parser(
+        "notice", help="manage a website announcement"
+    )
+    actions = notice.add_subparsers(dest="notice_action", required=True)
+    publish = actions.add_parser("set")
+    for field in ("start", "end", "kind", "text"):
+        publish.add_argument("--" + field, required=True)
+    actions.add_parser("show")
+    actions.add_parser("clear")
+
+
 def parser():
     result = argparse.ArgumentParser(description=__doc__)
     result.add_argument(
@@ -981,6 +1000,7 @@ def parser():
     )
     commands = result.add_subparsers(dest="command", required=True)
     _heartbeat_parser(commands)
+    _notice_parser(commands)
     _provider_parsers(commands)
     _model_commands(commands)
     restore = commands.add_parser(
@@ -1880,7 +1900,19 @@ def _heartbeat_report(options):
     return operator.command(config, options)
 
 
+def _notice_report(options):
+    from search.operations.config import load_config
+    from search.web import site_notice
+
+    config = load_config(
+        options.config, repo_root=ROOT, inspect_models=False, inspect_tls=False
+    )
+    return site_notice.command(config.state_root, options)
+
+
 def _command_report(options):
+    if options.command == "notice":
+        return _notice_report(options)
     if options.command == "heartbeat" or _heartbeat_only(options):
         return _heartbeat_report(options)
     if options.command in PROVIDER_COMMANDS:

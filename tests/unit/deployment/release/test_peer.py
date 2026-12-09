@@ -223,6 +223,25 @@ class LoadPeerTests(unittest.TestCase):
             self.reader.call_args.args[3], self.identity["revision"]
         )
 
+    def test_current_renderer_can_verify_a_release_without_the_notice_mount(
+        self,
+    ):
+        legacy = copy.deepcopy(self.peer.compose)
+        legacy["x-depositar-plan"].pop("site_notice")
+        volumes = legacy["services"]["web"]["volumes"]
+        notice = next(
+            mount for mount in volumes if mount["target"] == "/site-notice"
+        )
+        volumes.remove(notice)
+        config = replace(self.config, state_root=Path(notice["source"]).parent)
+        release_peer._require_profile(
+            config,
+            replace(self.peer, compose=legacy),
+            self.plans,
+            self.authority,
+            self.complete,
+        )
+
     def test_no_peer_without_pointer_or_when_b_is_the_routed_release(self):
         self.assertIsNone(
             self.load({**self.beside, "project": self.peer.project})

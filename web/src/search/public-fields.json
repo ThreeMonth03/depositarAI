@@ -42,6 +42,7 @@
   },
   "health": { "status": true },
   "access": {
+    "site_notice": { "start": true, "end": true, "kind": true, "text": true },
     "mode": true,
     "principal": { "kind": true, "id": true },
     "can_search": true,

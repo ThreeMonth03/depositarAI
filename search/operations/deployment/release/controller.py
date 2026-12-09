@@ -42,6 +42,7 @@ from search import eligibility
 from search.operations.shared import network_pool, private_io
 from search.operations.shared import phase_timer
 from search.operations.state import StateStore
+from search.web import site_notice
 
 
 SLOT = re.compile(r"release-[0-9a-f]{12}-[0-9a-f]{12}\Z")
@@ -1178,13 +1179,13 @@ def _start_services(
     private_io.verify_directory(parent_fd, parent)
     private_io.verify_directory(slot_fd, parent / name)
     _require_operation_time(deadline, reserve=MIN_START_SECONDS)
-    # Docker must not create mount sources; an empty directory means
-    # nothing has been withdrawn yet.
-    os.close(
-        private_io.open_directory(
-            config.state_root / eligibility.DIRECTORY, create=True
+    # Bind the directories so atomic record replacements are visible in Docker.
+    for directory in (eligibility.DIRECTORY, site_notice.DIRECTORY):
+        os.close(
+            private_io.open_directory(
+                config.state_root / directory, create=True
+            )
         )
-    )
     with (
         network_pool.provision(
             docker.call,

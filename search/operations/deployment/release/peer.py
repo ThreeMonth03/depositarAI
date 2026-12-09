@@ -496,6 +496,14 @@ def _require_profile(config, peer, plans, authority, complete):
     would report A as changed, so the start is refused up front.
     """
     compose = copy.deepcopy(plans["release"])
+    plan = compose["x-depositar-plan"]
+    # Preserve the sealed layout of releases created before the notice mount.
+    if "site_notice" not in peer.compose["x-depositar-plan"] and plan.pop(
+        "site_notice", False
+    ):
+        compose["services"]["web"]["volumes"].remove(
+            composition.notice_mount(config.state_root)
+        )
     for role, image in peer.images.items():
         service = compose["services"][role]
         service["image"] = image["Id"]

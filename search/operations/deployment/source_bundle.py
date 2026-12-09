@@ -144,7 +144,7 @@ WEB = _paths(
     "search/web/",
     "__init__.py app.py identity.py origin.py redis_sessions.py "
     "public_reply.py session_limits.py sessions.py trace.py turn.py "
-    "upstream.py "
+    "upstream.py site_notice.py "
     "requirements.lock",
 )
 TRACE_RUNTIME = _paths(
@@ -212,8 +212,8 @@ RECIPES = {
         "dockerfile": "deploy/docker/web/Dockerfile",
         "dockerfile_sha256": "2b9b3abd50e6c027a28e2e571e8308"
         "e54924d71e2d1978a55abc73153da481d0",
-        "dockerignore_sha256": "77d9d3a56af96b1391411e7367428e12"
-        "7cff765427b09a4e2ec2984873d6d699",
+        "dockerignore_sha256": "61c2c0143ac48c39350786daa46dde8a"
+        "4abe913dd180025f97ffcaeb515b7799",
         "bases": (PYTHON_BASE,),
         "inputs": WEB_CONTRACT
         | HTTP

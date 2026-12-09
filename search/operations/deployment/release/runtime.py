@@ -212,6 +212,11 @@ def _web_plan(compose, lease, web, api):
         environment.update(session_store.web_environment())
         state_root = PurePosixPath(api_key["source"]).parents[1]
         volumes.append(session_store.web_mount(state_root))
+    plan = compose["x-depositar-plan"]
+    if "site_notice" in plan:
+        if plan["site_notice"] is not True or state_root is None:
+            raise ReleaseRuntimeError("release_runtime_mount_plan_invalid")
+        volumes.append(composition.notice_mount(state_root))
     composition.native_public_web(
         compose["x-depositar-plan"].get("native_public"), environment, volumes
     )

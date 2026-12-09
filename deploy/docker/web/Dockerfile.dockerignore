@@ -69,6 +69,7 @@ search/trace/**
 search/web/**
 !search/web/__init__.py
 !search/web/app.py
+!search/web/site_notice.py
 !search/web/trace.py
 !search/web/turn.py
 !search/web/identity.py

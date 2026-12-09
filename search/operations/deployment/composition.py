@@ -27,6 +27,7 @@ from search.operations.config import (
 from search.operations.deployment import session_store, tls
 from search.operations.shared import native_traces
 from search.operations.shared.network_pool import INFERENCE_BRIDGE_ROLES
+from search.web import site_notice
 from search.web.origin import NATIVE_PUBLIC_VERSION, validate_origin
 
 
@@ -251,6 +252,10 @@ def _mount(source, target):
         "read_only": True,
         "bind": {"create_host_path": False},
     }
+
+
+def notice_mount(state_root):
+    return _mount(state_root / site_notice.DIRECTORY, str(site_notice.MOUNT))
 
 
 def _model_mount(config, role, target):
@@ -822,6 +827,8 @@ def render_composition(
         web["networks"]["sessions"] = {}
         web["environment"].update(session_store.web_environment())
         web["volumes"].append(session_store.web_mount(config.state_root))
+        web["volumes"].append(notice_mount(config.state_root))
+        release["x-depositar-plan"]["site_notice"] = True
         release["networks"]["sessions"] = {
             "external": True,
             "name": session_store.NETWORK,
