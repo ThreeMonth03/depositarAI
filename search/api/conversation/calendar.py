@@ -77,20 +77,30 @@ _RELATIVE_PREFIX = re.compile(
 _RELATIVE_SUFFIX = re.compile(r"\s*(?:前|後|后|來|来|內|内)")
 # The whole text between two dates of one range: 2025年到2020年, 2020-2025年.
 _RANGE_LINK = re.compile(r"\s*(?:起\s*)?(?:到|至|~|〜|—|–|-)\s*")
+# Short classifiers can also begin a subject after a bare calendar year.
 _RECORD_UNIT = (
     r"(?:[筆笔](?![記记录錄])|件(?![數数])|列(?![車车為为])|份(?![額额])|"
-    r"[個个](?:案|樣本|样本|[資资]料集|(?=\s*[,.;!?，。]|$))|"
-    r"\b(?:records?|rows?|samples?|observations?|entries|cases?)\b)"
+    r"[個个](?:案|樣本|样本|[資资]料集|人(?=\s*[,.;!?，。]|$)|"
+    r"(?!人|[資资](?![源料])|\s*(?:年|月(?![台臺])|[週周](?!期)|"
+    r"星期|[禮礼]拜|小[時时])))|"
+    r"人次|人(?![口均民員员事力工文才體体身權权類类])|次(?![世級级數数要序])|"
+    r"[張张](?![貼贴力量])|[項项](?!目)|[組组](?![織织成合別别])|"
+    r"(?:樣本|样本)(?![數数]|[規规]模)|"
+    r"(?:records?|rows?|samples?|observations?|entries|cases?|"
+    r"participants?|items?)\b)"
 )
 _MEASUREMENT_UNIT = (
-    r"(?:公尺|公分|公里|公釐|毫米|公斤|公噸|人次|元(?!旦)|%|"
+    r"(?:公尺|公分|公里|公釐|毫米|公斤|公噸|元(?!旦)|%|"
     r"\b(?:mm|cm|km|kg|kwh|mwh|kb|mb|gb|tb)\b)"
 )
 _COUNT_LABEL = (
-    r"(?:[資资][料源]量|[資资]料(?:[筆笔][數数]|[規规]模)|[筆笔列行件][數数]|"
-    r"(?:樣本|样本|紀錄|記錄|记录|觀測|观测|案件|事件)[數数]|"
-    r"\b(?:(?:record|row|sample|observation|case) count|dataset size)\b)"
+    r"(?:[資资][料源]量|[資资]料[筆笔][數数]|[筆笔列行件][數数]|"
+    r"(?:紀錄|記錄|记录|觀測|观测|案件|事件)[數数]|"
+    r"(?:樣本|样本)[數数]量?|(?:[資资]料|樣本|样本)?[規规]模|[數数]量|"
+    r"\b(?:(?:record|row|sample|observation|case) count|"
+    r"(?:dataset|sample) size)\b)"
 )
+_COUNT_TOTAL = r"(?:[總总一]共|(?<!公)共)(?:有|[計计])?"
 _COUNT_LIMIT = (
     r"(?:至少|至多|最[多少]|超[過过]|多[於于]|少[於于]|不少[於于]|"
     r"不低[於于]|不[超高][過过於于]|[約约]|"
@@ -98,23 +108,26 @@ _COUNT_LIMIT = (
 )
 _COUNT_AMOUNT = r"(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:\.[0-9]+)?"
 _COUNT_RANGE = rf"{_COUNT_AMOUNT}(?:\s*(?:到|至|[-~〜—–])\s*{_COUNT_AMOUNT})?"
-_COUNT_UNIT = (
-    rf"\s*(?:[多餘余萬万億亿]\s*)?(?:{_RECORD_UNIT}|{_MEASUREMENT_UNIT})"
-)
+_UNIT_GAP = r"\s*(?:[多餘余萬万億亿]\s*)?"
+_COUNT_UNIT = rf"{_UNIT_GAP}(?:{_RECORD_UNIT}|{_MEASUREMENT_UNIT})"
+_RECORD_SUFFIX = rf"{_UNIT_GAP}{_RECORD_UNIT}"
+_AMOUNT_END = r"(?![0-9.]|[-/][0-9]|\s*[年月日])"
 _LABEL_AMOUNT = (
     rf"{_COUNT_LABEL}\s*[:：]?\s*"
-    rf"(?:{_COUNT_LIMIT}|[為为是]|[<>=≥≤]{{1,2}})?\s*{_COUNT_RANGE}"
-    r"(?![0-9.]|[-/][0-9]|\s*[年月日])"
+    rf"(?:{_COUNT_LIMIT}|[為为是]|[<>=≥≤]{{1,2}}|\b(?:is|was|of)\b)?"
+    rf"\s*{_COUNT_RANGE}{_AMOUNT_END}"
 )
 _QUANTITY = re.compile(
-    rf"{_LABEL_AMOUNT}(?:{_COUNT_UNIT})?"
-    rf"|(?<![a-z0-9_.]){_COUNT_RANGE}{_COUNT_UNIT}",
+    rf"(?:{_LABEL_AMOUNT}|{_COUNT_TOTAL}\s*{_COUNT_RANGE}{_AMOUNT_END})"
+    rf"(?:{_COUNT_UNIT})?"
+    rf"|(?<![a-z0-9_.])(?:{_COUNT_LIMIT}\s*)?"
+    rf"{_COUNT_RANGE}{_COUNT_UNIT}",
     re.IGNORECASE,
 )
 _RECORD_COUNT_CONDITION = re.compile(
-    rf"{_LABEL_AMOUNT}(?:\s*{_RECORD_UNIT})?"
-    rf"|{_COUNT_LIMIT}\s*{_COUNT_RANGE}\s*{_RECORD_UNIT}"
-    rf"|(?<![a-z0-9_.]){_COUNT_RANGE}\s*{_RECORD_UNIT}\s*以[上下]",
+    rf"{_LABEL_AMOUNT}(?:{_RECORD_SUFFIX})?"
+    rf"|(?:{_COUNT_LIMIT}|{_COUNT_TOTAL})\s*{_COUNT_RANGE}{_RECORD_SUFFIX}"
+    rf"|(?<![a-z0-9_.]){_COUNT_RANGE}{_RECORD_SUFFIX}\s*以[上下]",
     re.IGNORECASE,
 )
 _SHARED_ERA_LINK = re.compile(
@@ -299,6 +312,11 @@ def without_titled_fiscal_years(query):
 def without_titles(query):
     """Mask book titles without shifting the offsets of surrounding text."""
     return BOOK_TITLE.sub(lambda title: " " * len(title[0]), query)
+
+
+def without_quantities(query):
+    """Mask recognized amounts and their limits without shifting date spans."""
+    return _QUANTITY.sub(lambda quantity: " " * len(quantity[0]), query)
 
 
 @dataclass(frozen=True)
@@ -880,7 +898,7 @@ def _written_date(query, match):
     return (
         not query[match.start() - 1].isalnum()
         or query[match.end() :].startswith("的")
-        or _adjacent_date_modifier(query, match)
+        or _adjacent_date_modifier(without_quantities(query), match)
     )
 
 
@@ -1040,11 +1058,12 @@ def _adjacent_date_modifier(query, match):
 
 def modified_date_scope(query, matches):
     """Recognize temporal modifiers next to a date or in a scope clause."""
+    scope = without_quantities(query)
     return bool(
-        _NONEXCLUSIVE_PERIOD.search(query)
-        or _DETACHED_DATE_SCOPE.search(query)
+        _NONEXCLUSIVE_PERIOD.search(scope)
+        or _DETACHED_DATE_SCOPE.search(scope)
         or next(_range_pairs(query), None) is not None
-        or any(_adjacent_date_modifier(query, match) for match in matches)
+        or any(_adjacent_date_modifier(scope, match) for match in matches)
     )
 
 
@@ -1071,7 +1090,9 @@ def _exact_date_context(query, source, matches):
 def _civil_calendar(query, unquoted, normalized, dates, matches, notices):
     if len(matches) == 1 and any(
         _UNRESOLVED_ONE_YEAR.search(modifier[0])
-        for modifier in _NONEXCLUSIVE_PERIOD.finditer(unquoted)
+        for modifier in _NONEXCLUSIVE_PERIOD.finditer(
+            without_quantities(unquoted)
+        )
     ):
         return CalendarText(
             query,

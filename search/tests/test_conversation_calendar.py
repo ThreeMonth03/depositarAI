@@ -19,6 +19,7 @@ from search.api.conversation.calendar import (
     range_text,
     stated_civil_periods,
     stated_date_literals,
+    stated_record_counts,
     stated_years,
 )
 from search.api.conversation.contract import (
@@ -58,6 +59,20 @@ class CalendarTextTests(unittest.TestCase):
             "渠道長度 1720 公尺",
             "浮標風速取樣 2600–3100 筆",
             "港口通行量 2200 至 1750 件",
+            "井水檢測有 2370 個採樣點",
+            "居民調查有 2910 人參與",
+            "雨量站校正 1540 次",
+            "航照圖 1870 張",
+            "設施盤點 2310 項",
+            "浮標部署 1520 組",
+            "森林土壤 2680 樣本",
+            "sample size of 1760",
+            "survey with 2350 participants",
+            "inventory with 2390 items",
+            "樣本規模為 2240",
+            "規模為 2270",
+            "數量為 2750",
+            "校正紀錄共 2670",
         ):
             with self.subTest(query=query):
                 self.assertEqual([], stated_years(query))
@@ -65,15 +80,40 @@ class CalendarTextTests(unittest.TestCase):
                 self.assertEqual(set(), stated_civil_periods(query))
                 self.assertEqual("", calendar_text(query).reason)
 
+    def test_stated_size_and_total_are_omitted_record_counts(self):
+        for query, count in (
+            ("樣本規模為 2760 個測站", "樣本規模為 2760 個"),
+            ("設施總共 2310 項", "總共 2310 項"),
+            ("樣本數量為 1780 份", "樣本數量為 1780 份"),
+            ("人員調查至少 1850 人次", "至少 1850 人次"),
+            ("sample size of 1760 items", "sample size of 1760 items"),
+            (
+                "survey with at least 2540 participants",
+                "at least 2540 participants",
+            ),
+        ):
+            with self.subTest(query=query):
+                self.assertEqual((count,), stated_record_counts(query))
+
+    def test_duration_limits_are_not_stated_record_counts(self):
+        for query in (
+            "2021 年至少 2 個月",
+            "至少 3 個年度的樣本",
+            "連續不少於 4 個星期",
+        ):
+            with self.subTest(query=query):
+                self.assertEqual((), stated_record_counts(query))
+
     def test_dates_keep_their_spans_next_to_quantities(self):
         for literal, start, end in (
             ("2021", date(2021, 1, 1), date(2021, 12, 31)),
+            ("2022 年", date(2022, 1, 1), date(2022, 12, 31)),
             ("西元 2021 年", date(2021, 1, 1), date(2021, 12, 31)),
             ("民國 109 年", date(2020, 1, 1), date(2020, 12, 31)),
             ("令和 4 年", date(2022, 1, 1), date(2022, 12, 31)),
             ("2024-02", date(2024, 2, 1), date(2024, 2, 29)),
         ):
-            query = f"找 {literal} 的港口風速，至少 2350 筆"
+            query = f"找 {literal} 的港口風速，樣本規模為 2730 個測點"
             with self.subTest(literal=literal):
                 ((match, year),) = stated_years(query)
                 self.assertEqual((literal, start.year), (match[0], year))
@@ -89,7 +129,7 @@ class CalendarTextTests(unittest.TestCase):
                 )
 
     def test_quantities_preserve_range_and_ambiguity_handling(self):
-        query = "2020 至 2022 年的潮位資料，至少 2450 筆"
+        query = "2020 至 2022 年的潮位資料，共 2340 樣本"
         self.assertEqual(
             {(date(2020, 1, 1).toordinal(), date(2022, 12, 31).toordinal())},
             stated_civil_periods(query),
@@ -103,7 +143,17 @@ class CalendarTextTests(unittest.TestCase):
             calendar_text("找 112 年的棚架，至少 2450 筆").reason,
         )
         self.assertEqual("2024", calendar_text("2024").exact)
-        for query in ("找 2024 列車資料", "找 2024 筆記", "找 2024 個人所得"):
+        for query in (
+            "找 2024 列車資料",
+            "找 2024 筆記",
+            "找 2024 個人所得",
+            "找 2024 人口普查",
+            "找 2024 次世代能源報告",
+            "找 2024 張貼規範",
+            "找 2024 項目名錄",
+            "找 2024 組織章程",
+            "找 2024 年度報告",
+        ):
             with self.subTest(query=query):
                 self.assertEqual([2024], [y for _, y in stated_years(query)])
         title = "《2024 坡地野外筆記》"
